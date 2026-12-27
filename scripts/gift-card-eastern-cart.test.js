@@ -168,5 +168,54 @@ test("invalidGiftDeliver flags past-dated gift cards against Eastern Time and ig
   assert.strictEqual(cart.invalidGiftDeliver([validItem, immediateItem], LATE_NIGHT_PT_EDT), null);
 });
 
+test("giftDeliverError and giftDeliverHtml resolve translations through window.YL_T", () => {
+  const vm = require("vm");
+  const fs = require("fs");
+  const path = require("path");
+  const esPhrases = require("../assets/data/locales/es.json").phrases;
+  const src = fs.readFileSync(path.join(__dirname, "..", "assets/js/dispatch.js"), "utf8");
+  const sandbox = {
+    window: {
+      YL_T: (k) => esPhrases[k] || k
+    }
+  };
+  vm.runInNewContext(src, sandbox);
+  const esDispatch = sandbox.window.YL_DISPATCH;
+  const min = "2026-07-16";
+
+  assert.strictEqual(
+    esDispatch.giftDeliverError("not-a-date", min),
+    esPhrases["gift.invalidDeliverOn"]
+  );
+  assert.strictEqual(
+    esDispatch.giftDeliverError("2026-07-15", min),
+    esPhrases["gift.cartPastDeliverOn"]
+  );
+  assert.strictEqual(
+    esDispatch.giftDeliverError("2027-07-17", min),
+    esPhrases["gift.cartMaxDeliverOn"]
+  );
+
+  const htmlEs = esDispatch.giftDeliverHtml(
+    "2026-07-15",
+    "yallternative-gift-card|gc-es",
+    0,
+    min,
+    utils.escapeHtml
+  );
+  assert.ok(
+    htmlEs.includes(esPhrases["gift.cartSendOnEt"]),
+    "label uses Spanish gift.cartSendOnEt"
+  );
+  assert.ok(
+    htmlEs.includes(esPhrases["orders.giftSendNow"]),
+    "button uses Spanish orders.giftSendNow"
+  );
+  assert.ok(
+    htmlEs.includes(esPhrases["gift.cartPastDeliverOn"]),
+    "alert uses Spanish gift.cartPastDeliverOn"
+  );
+});
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

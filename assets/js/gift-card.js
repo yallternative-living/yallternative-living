@@ -28,483 +28,499 @@
     return out && out !== key ? out : english;
   }
 
-  var presetBtns = document.querySelectorAll(".preset-btn");
-  var customAmountGroup = document.getElementById("customAmountGroup");
-  var customGiftAmount = document.getElementById("customGiftAmount");
-  var giftCardAmountDisplay = document.getElementById("giftCardAmountDisplay");
-  var addGiftCardBtn = document.getElementById("addGiftCardBtn");
-  var giftRecipientEmail = document.getElementById("giftRecipientEmail");
-  var giftSenderName = document.getElementById("giftSenderName");
-  var giftMessage = document.getElementById("giftMessage");
-  var giftDeliverOn = document.getElementById("giftDeliverOn");
+  var giftCardInitialized = false;
 
-  // Tab switcher elements
-  var tabPurchase = document.getElementById("tabPurchaseGiftCard");
-  var tabCheckBalance = document.getElementById("tabCheckGiftCardBalance");
-  var purchasePanel =
-    document.getElementById("giftCardPurchasePanel") || document.querySelector(".gift-card-widget");
-  var balancePanel = document.getElementById("giftCardBalancePanel");
+  function initGiftCardWidget() {
+    if (giftCardInitialized) return;
+    if (
+      !document.getElementById("addGiftCardBtn") &&
+      !document.getElementById("giftCardBalanceForm") &&
+      !document.getElementById("tabPurchaseGiftCard")
+    ) {
+      return;
+    }
+    giftCardInitialized = true;
 
-  // Balance checker form & elements
-  var balanceForm = document.getElementById("giftCardBalanceForm");
-  var balanceInput = document.getElementById("giftCardBalanceInput");
-  var balanceResult = document.getElementById("giftCardBalanceResult");
-  var checkBalanceBtn = document.getElementById("checkBalanceSubmitBtn");
+    var presetBtns = document.querySelectorAll(".preset-btn");
+    var customAmountGroup = document.getElementById("customAmountGroup");
+    var customGiftAmount = document.getElementById("customGiftAmount");
+    var giftCardAmountDisplay = document.getElementById("giftCardAmountDisplay");
+    var addGiftCardBtn = document.getElementById("addGiftCardBtn");
+    var giftRecipientEmail = document.getElementById("giftRecipientEmail");
+    var giftSenderName = document.getElementById("giftSenderName");
+    var giftMessage = document.getElementById("giftMessage");
+    var giftDeliverOn = document.getElementById("giftDeliverOn");
 
-  // --- Tab Switcher Logic ---
-  if (tabPurchase && tabCheckBalance && purchasePanel && balancePanel) {
-    function setAttr(el, name, value) {
-      if (el && typeof el.setAttribute === "function") el.setAttribute(name, value);
+    // Tab switcher elements
+    var tabPurchase = document.getElementById("tabPurchaseGiftCard");
+    var tabCheckBalance = document.getElementById("tabCheckGiftCardBalance");
+    var purchasePanel =
+      document.getElementById("giftCardPurchasePanel") ||
+      document.querySelector(".gift-card-widget");
+    var balancePanel = document.getElementById("giftCardBalancePanel");
+
+    // Balance checker form & elements
+    var balanceForm = document.getElementById("giftCardBalanceForm");
+    var balanceInput = document.getElementById("giftCardBalanceInput");
+    var balanceResult = document.getElementById("giftCardBalanceResult");
+    var checkBalanceBtn = document.getElementById("checkBalanceSubmitBtn");
+
+    // --- Tab Switcher Logic ---
+    if (tabPurchase && tabCheckBalance && purchasePanel && balancePanel) {
+      function setAttr(el, name, value) {
+        if (el && typeof el.setAttribute === "function") el.setAttribute(name, value);
+      }
+
+      function activateTab(mode, options) {
+        var opts = options || {};
+        var isBalance = mode === "balance";
+        var activeTab = isBalance ? tabCheckBalance : tabPurchase;
+        var inactiveTab = isBalance ? tabPurchase : tabCheckBalance;
+
+        activeTab.classList.add("btn-primary", "active");
+        activeTab.classList.remove("btn-outline");
+        setAttr(activeTab, "aria-selected", "true");
+        setAttr(activeTab, "tabindex", "0");
+
+        inactiveTab.classList.remove("btn-primary", "active");
+        inactiveTab.classList.add("btn-outline");
+        setAttr(inactiveTab, "aria-selected", "false");
+        setAttr(inactiveTab, "tabindex", "-1");
+
+        purchasePanel.hidden = isBalance;
+        purchasePanel.style.display = isBalance ? "none" : "";
+        balancePanel.hidden = !isBalance;
+        balancePanel.style.display = isBalance ? "block" : "none";
+
+        if (opts.focusTab && typeof activeTab.focus === "function") {
+          activeTab.focus();
+        } else if (
+          isBalance &&
+          opts.focusInput &&
+          balanceInput &&
+          typeof balanceInput.focus === "function"
+        ) {
+          balanceInput.focus();
+        }
+      }
+
+      tabPurchase.addEventListener("click", function () {
+        activateTab("purchase");
+      });
+
+      tabCheckBalance.addEventListener("click", function () {
+        activateTab("balance", { focusInput: true });
+      });
+
+      function onTabKeydown(currentMode, e) {
+        var key = e && e.key;
+        if (key === "ArrowRight" || key === "ArrowLeft") {
+          if (typeof e.preventDefault === "function") e.preventDefault();
+          activateTab(currentMode === "purchase" ? "balance" : "purchase", { focusTab: true });
+        } else if (key === "Home") {
+          if (typeof e.preventDefault === "function") e.preventDefault();
+          activateTab("purchase", { focusTab: true });
+        } else if (key === "End") {
+          if (typeof e.preventDefault === "function") e.preventDefault();
+          activateTab("balance", { focusTab: true });
+        }
+      }
+
+      tabPurchase.addEventListener("keydown", function (e) {
+        onTabKeydown("purchase", e);
+      });
+      tabCheckBalance.addEventListener("keydown", function (e) {
+        onTabKeydown("balance", e);
+      });
     }
 
-    function activateTab(mode, options) {
-      var opts = options || {};
-      var isBalance = mode === "balance";
-      var activeTab = isBalance ? tabCheckBalance : tabPurchase;
-      var inactiveTab = isBalance ? tabPurchase : tabCheckBalance;
+    // --- Live Balance Lookup Logic ---
+    if (balanceForm && balanceInput && balanceResult) {
+      var balanceLookupInFlight = false;
+      var lastBalanceState = null;
 
-      activeTab.classList.add("btn-primary", "active");
-      activeTab.classList.remove("btn-outline");
-      setAttr(activeTab, "aria-selected", "true");
-      setAttr(activeTab, "tabindex", "0");
-
-      inactiveTab.classList.remove("btn-primary", "active");
-      inactiveTab.classList.add("btn-outline");
-      setAttr(inactiveTab, "aria-selected", "false");
-      setAttr(inactiveTab, "tabindex", "-1");
-
-      purchasePanel.hidden = isBalance;
-      purchasePanel.style.display = isBalance ? "none" : "";
-      balancePanel.hidden = !isBalance;
-      balancePanel.style.display = isBalance ? "block" : "none";
-
-      if (opts.focusTab && typeof activeTab.focus === "function") {
-        activeTab.focus();
-      } else if (
-        isBalance &&
-        opts.focusInput &&
-        balanceInput &&
-        typeof balanceInput.focus === "function"
-      ) {
-        balanceInput.focus();
+      function syncBalanceBtnLabel() {
+        if (!checkBalanceBtn) return;
+        checkBalanceBtn.textContent = balanceLookupInFlight
+          ? say("gift.checking", null, "Checking...")
+          : say("gift.checkBalance", null, "Check Balance");
       }
-    }
 
-    tabPurchase.addEventListener("click", function () {
-      activateTab("purchase");
-    });
-
-    tabCheckBalance.addEventListener("click", function () {
-      activateTab("balance", { focusInput: true });
-    });
-
-    function onTabKeydown(currentMode, e) {
-      var key = e && e.key;
-      if (key === "ArrowRight" || key === "ArrowLeft") {
-        if (typeof e.preventDefault === "function") e.preventDefault();
-        activateTab(currentMode === "purchase" ? "balance" : "purchase", { focusTab: true });
-      } else if (key === "Home") {
-        if (typeof e.preventDefault === "function") e.preventDefault();
-        activateTab("purchase", { focusTab: true });
-      } else if (key === "End") {
-        if (typeof e.preventDefault === "function") e.preventDefault();
-        activateTab("balance", { focusTab: true });
-      }
-    }
-
-    tabPurchase.addEventListener("keydown", function (e) {
-      onTabKeydown("purchase", e);
-    });
-    tabCheckBalance.addEventListener("keydown", function (e) {
-      onTabKeydown("balance", e);
-    });
-  }
-
-  // --- Live Balance Lookup Logic ---
-  if (balanceForm && balanceInput && balanceResult) {
-    var balanceLookupInFlight = false;
-    var lastBalanceState = null;
-
-    function syncBalanceBtnLabel() {
-      if (!checkBalanceBtn) return;
-      checkBalanceBtn.textContent = balanceLookupInFlight
-        ? say("gift.checking", null, "Checking...")
-        : say("gift.checkBalance", null, "Check Balance");
-    }
-
-    function renderBalanceState() {
-      syncBalanceBtnLabel();
-      if (!lastBalanceState) return;
-      balanceResult.hidden = false;
-      var st = lastBalanceState;
-      if (st.kind === "loading") {
-        balanceResult.innerHTML =
-          '<p class="muted" style="font-size: 0.9rem;">' +
-          escapeHtml(say("gift.lookingUp", null, "Looking up gift card balance...")) +
-          "</p>";
-        return;
-      }
-      if (st.kind === "error") {
-        balanceResult.innerHTML = errorBox(say(st.key, null, st.fallback));
-        return;
-      }
-      if (st.kind === "redeemed") {
-        balanceResult.innerHTML =
-          '<div style="background: var(--ink-2); border: 1px solid var(--hide); border-radius: var(--radius); padding: 14px; margin-top: 12px; text-align: center;">' +
-          '  <p style="margin: 0; color: var(--rose-text); font-weight: 600;">' +
-          escapeHtml(say("gift.fullyRedeemed", null, "Card Fully Redeemed")) +
-          "</p>" +
-          '  <p class="muted" style="font-size: 0.82rem; margin: 4px 0 0 0;">' +
-          escapeHtml(
-            say("gift.remainingZero", null, "This gift code has a remaining balance of $0.")
-          ) +
-          "</p>" +
-          "</div>";
-        return;
-      }
-      if (st.kind === "balance") {
-        var data = st.data;
-        var rawCode = st.rawCode;
-        var formatted = escapeHtml(data.formattedBalance || money(data.balance));
-        var initial = data.initialAmount
-          ? " " +
+      function renderBalanceState() {
+        syncBalanceBtnLabel();
+        if (!lastBalanceState) return;
+        balanceResult.hidden = false;
+        var st = lastBalanceState;
+        if (st.kind === "loading") {
+          balanceResult.innerHTML =
+            '<p class="muted" style="font-size: 0.9rem;">' +
+            escapeHtml(say("gift.lookingUp", null, "Looking up gift card balance...")) +
+            "</p>";
+          return;
+        }
+        if (st.kind === "error") {
+          balanceResult.innerHTML = errorBox(say(st.key, null, st.fallback));
+          return;
+        }
+        if (st.kind === "redeemed") {
+          balanceResult.innerHTML =
+            '<div style="background: var(--ink-2); border: 1px solid var(--hide); border-radius: var(--radius); padding: 14px; margin-top: 12px; text-align: center;">' +
+            '  <p style="margin: 0; color: var(--rose-text); font-weight: 600;">' +
+            escapeHtml(say("gift.fullyRedeemed", null, "Card Fully Redeemed")) +
+            "</p>" +
+            '  <p class="muted" style="font-size: 0.82rem; margin: 4px 0 0 0;">' +
             escapeHtml(
-              say(
-                "tpl.giftInitialAmount",
-                { amount: money(data.initialAmount) },
-                "(of " + money(data.initialAmount) + " initial)"
-              )
-            )
-          : "";
-        /* Money a checkout in progress is holding is already out of the
-           balance; say so, or the card looks short (verify-D M-5). */
-        var pendingCents = Number(data.pendingCents) || 0;
-        var pendingNote =
-          pendingCents > 0
-            ? '<p class="muted" style="font-size: 0.82rem; margin: 0 0 12px 0;">' +
+              say("gift.remainingZero", null, "This gift code has a remaining balance of $0.")
+            ) +
+            "</p>" +
+            "</div>";
+          return;
+        }
+        if (st.kind === "balance") {
+          var data = st.data;
+          var rawCode = st.rawCode;
+          var formatted = escapeHtml(data.formattedBalance || money(data.balance));
+          var initial = data.initialAmount
+            ? " " +
               escapeHtml(
                 say(
-                  "tpl.giftPendingHold",
-                  { amount: money(pendingCents / 100) },
-                  money(pendingCents / 100) +
-                    " is held by a checkout that is still in progress; it comes back to the card if that checkout is abandoned."
-                )
-              ) +
-              "</p>"
-            : "";
-
-        balanceResult.innerHTML =
-          '<div style="background: var(--ink-2); border: 1px solid var(--whiskey); border-radius: var(--radius); padding: 16px; margin-top: 12px; text-align: center;">' +
-          '  <span style="font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--whiskey); font-weight: 700; display: block; margin-bottom: 4px;">' +
-          escapeHtml(say("gift.availableBalance", null, "Available Balance")) +
-          "</span>" +
-          '  <div style="font-size: 2rem; font-weight: 700; color: var(--paper); margin-bottom: 4px;">' +
-          formatted +
-          "</div>" +
-          '  <p class="muted" style="font-size: 0.82rem; margin: 0 0 12px 0;">' +
-          escapeHtml(say("gift.codePrefix", null, "Code:")) +
-          " <strong>" +
-          escapeHtml(normalizeGiftCardCode(data.code) || rawCode) +
-          "</strong>" +
-          initial +
-          " · " +
-          escapeHtml(say("gift.neverExpires", null, "Never Expires")) +
-          "</p>" +
-          pendingNote +
-          '  <button type="button" class="btn btn-sm btn-primary" id="applyCheckedGiftCardBtn" style="border-radius: 20px;">' +
-          escapeHtml(say("gift.applyToCartNow", null, "Apply to Cart Now")) +
-          "</button>" +
-          '  <p class="muted" id="giftCardApplyStatus" role="status" style="font-size: 0.8rem; margin: 8px 0 0 0;"' +
-          (st.applyFailed ? "" : " hidden") +
-          ">" +
-          (st.applyFailed
-            ? escapeHtml(
-                say(
-                  "gift.applyFailed",
-                  null,
-                  "We couldn't apply this card automatically. Enter the code in the cart at checkout."
+                  "tpl.giftInitialAmount",
+                  { amount: money(data.initialAmount) },
+                  "(of " + money(data.initialAmount) + " initial)"
                 )
               )
-            : "") +
-          "</p>" +
-          "</div>";
+            : "";
+          /* Money a checkout in progress is holding is already out of the
+           balance; say so, or the card looks short (verify-D M-5). */
+          var pendingCents = Number(data.pendingCents) || 0;
+          var pendingNote =
+            pendingCents > 0
+              ? '<p class="muted" style="font-size: 0.82rem; margin: 0 0 12px 0;">' +
+                escapeHtml(
+                  say(
+                    "tpl.giftPendingHold",
+                    { amount: money(pendingCents / 100) },
+                    money(pendingCents / 100) +
+                      " is held by a checkout that is still in progress; it comes back to the card if that checkout is abandoned."
+                  )
+                ) +
+                "</p>"
+              : "";
 
-        var applyBtn = document.getElementById("applyCheckedGiftCardBtn");
-        if (applyBtn) {
-          applyBtn.addEventListener("click", function () {
-            /* This used to write yl_applied_gift_card into localStorage
+          balanceResult.innerHTML =
+            '<div style="background: var(--ink-2); border: 1px solid var(--whiskey); border-radius: var(--radius); padding: 16px; margin-top: 12px; text-align: center;">' +
+            '  <span style="font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--whiskey); font-weight: 700; display: block; margin-bottom: 4px;">' +
+            escapeHtml(say("gift.availableBalance", null, "Available Balance")) +
+            "</span>" +
+            '  <div style="font-size: 2rem; font-weight: 700; color: var(--paper); margin-bottom: 4px;">' +
+            formatted +
+            "</div>" +
+            '  <p class="muted" style="font-size: 0.82rem; margin: 0 0 12px 0;">' +
+            escapeHtml(say("gift.codePrefix", null, "Code:")) +
+            " <strong>" +
+            escapeHtml(normalizeGiftCardCode(data.code) || rawCode) +
+            "</strong>" +
+            initial +
+            " · " +
+            escapeHtml(say("gift.neverExpires", null, "Never Expires")) +
+            "</p>" +
+            pendingNote +
+            '  <button type="button" class="btn btn-sm btn-primary" id="applyCheckedGiftCardBtn" style="border-radius: 20px;">' +
+            escapeHtml(say("gift.applyToCartNow", null, "Apply to Cart Now")) +
+            "</button>" +
+            '  <p class="muted" id="giftCardApplyStatus" role="status" style="font-size: 0.8rem; margin: 8px 0 0 0;"' +
+            (st.applyFailed ? "" : " hidden") +
+            ">" +
+            (st.applyFailed
+              ? escapeHtml(
+                  say(
+                    "gift.applyFailed",
+                    null,
+                    "We couldn't apply this card automatically. Enter the code in the cart at checkout."
+                  )
+                )
+              : "") +
+            "</p>" +
+            "</div>";
+
+          var applyBtn = document.getElementById("applyCheckedGiftCardBtn");
+          if (applyBtn) {
+            applyBtn.addEventListener("click", function () {
+              /* This used to write yl_applied_gift_card into localStorage
                directly, inside a try/catch that swallowed every failure:
                in private mode the click did nothing at all, and even when
                it worked the open drawer went on showing the old total
                because nothing told the cart to re-read storage. The cart
                owns its own state -- hand the card to it. */
-            var applied =
-              window.YLCart &&
-              typeof window.YLCart.applyGiftCard === "function" &&
-              window.YLCart.applyGiftCard({
-                code: normalizeGiftCardCode(data.code) || rawCode,
-                balance: data.balance,
-                valid: true
-              });
+              var applied =
+                window.YLCart &&
+                typeof window.YLCart.applyGiftCard === "function" &&
+                window.YLCart.applyGiftCard({
+                  code: normalizeGiftCardCode(data.code) || rawCode,
+                  balance: data.balance,
+                  valid: true
+                });
 
-            if (!applied) {
-              st.applyFailed = true;
-              var status = document.getElementById("giftCardApplyStatus");
-              if (status) {
-                status.hidden = false;
-                status.textContent = say(
-                  "gift.applyFailed",
-                  null,
-                  "We couldn't apply this card automatically. Enter the code in the cart at checkout."
+              if (!applied) {
+                st.applyFailed = true;
+                var status = document.getElementById("giftCardApplyStatus");
+                if (status) {
+                  status.hidden = false;
+                  status.textContent = say(
+                    "gift.applyFailed",
+                    null,
+                    "We couldn't apply this card automatically. Enter the code in the cart at checkout."
+                  );
+                }
+                return;
+              }
+
+              var modal = document.getElementById("giftCardModal");
+              if (modal && modal.open && typeof modal.close === "function") modal.close();
+
+              // Open cart drawer if available
+              var cartToggle =
+                document.getElementById("cartToggle") || document.querySelector(".cart-toggle");
+              if (cartToggle) cartToggle.click();
+            });
+          }
+        }
+      }
+
+      function setBalanceInputInvalid(key, fallback) {
+        lastBalanceState = { kind: "error", key: key, fallback: fallback };
+        renderBalanceState();
+        if (typeof balanceInput.setAttribute === "function") {
+          balanceInput.setAttribute("aria-invalid", "true");
+          balanceInput.setAttribute("aria-describedby", "giftCardBalanceResult");
+        }
+      }
+
+      function clearBalanceInputInvalid() {
+        if (typeof balanceInput.removeAttribute === "function") {
+          balanceInput.removeAttribute("aria-invalid");
+          balanceInput.removeAttribute("aria-describedby");
+        }
+      }
+
+      function finishBalanceLookup() {
+        balanceLookupInFlight = false;
+        if (checkBalanceBtn) {
+          if (typeof checkBalanceBtn.removeAttribute === "function") {
+            checkBalanceBtn.removeAttribute("aria-disabled");
+          }
+          syncBalanceBtnLabel();
+        }
+      }
+
+      if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+        document.addEventListener("yl-language-changed", renderBalanceState);
+      }
+
+      if (typeof balanceInput.addEventListener === "function") {
+        balanceInput.addEventListener("input", clearBalanceInputInvalid);
+      }
+
+      if (checkBalanceBtn && typeof checkBalanceBtn.addEventListener === "function") {
+        checkBalanceBtn.addEventListener("click", function (e) {
+          if (balanceLookupInFlight && e && typeof e.preventDefault === "function") {
+            e.preventDefault();
+          }
+        });
+      }
+
+      balanceForm.addEventListener("submit", function (e) {
+        e.preventDefault();
+        if (balanceLookupInFlight) return;
+
+        var rawCode = normalizeGiftCardCode(balanceInput.value);
+        if (!rawCode) {
+          setBalanceInputInvalid(
+            "gift.enterCode",
+            "Please enter a gift card code (for example, YALL-XXXX-XXXX-XXXX)."
+          );
+          if (typeof balanceInput.focus === "function") balanceInput.focus();
+          return;
+        }
+
+        clearBalanceInputInvalid();
+        balanceLookupInFlight = true;
+
+        if (checkBalanceBtn) {
+          if (typeof checkBalanceBtn.setAttribute === "function") {
+            checkBalanceBtn.setAttribute("aria-disabled", "true");
+          }
+        }
+
+        lastBalanceState = { kind: "loading" };
+        renderBalanceState();
+
+        // POSTed, not GETed: a code in the query string is logged by every
+        // proxy in the path, kept in browser history and sent on in Referer.
+        // The Worker takes {code} as a JSON body and answers no-store.
+        fetchBalanceWithTimeout(BALANCE_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Accept: "application/json" },
+          body: JSON.stringify({ code: rawCode })
+        })
+          .then(function (out) {
+            var data = out.isJson ? out.data : null;
+            finishBalanceLookup();
+
+            if (out.status === 429) {
+              // Rate-limited, not rejected. "Not found" here would send the
+              // shopper hunting for a card that is sitting in their hand.
+              lastBalanceState = {
+                kind: "error",
+                key: "cart.promoThrottled",
+                fallback: "Too many attempts, try again in a minute."
+              };
+              renderBalanceState();
+            } else if (!data || out.status >= 500) {
+              // Our failure, not a missing card.
+              lastBalanceState = {
+                kind: "error",
+                key: "gift.checkError",
+                fallback:
+                  "We couldn't check the balance just now. Your card is fine; please try again in a moment."
+              };
+              renderBalanceState();
+            } else if (data && data.valid && data.balance > 0) {
+              clearBalanceInputInvalid();
+              lastBalanceState = {
+                kind: "balance",
+                data: data,
+                rawCode: rawCode,
+                applyFailed: false
+              };
+              renderBalanceState();
+            } else if (data && data.valid && data.balance === 0) {
+              clearBalanceInputInvalid();
+              lastBalanceState = { kind: "redeemed" };
+              renderBalanceState();
+            } else {
+              if (data && typeof data.error === "string" && /format/i.test(data.error)) {
+                setBalanceInputInvalid(
+                  "gift.badFormat",
+                  "That code doesn't look right. It should read YALL-XXXX-XXXX-XXXX (dashes optional)."
+                );
+              } else {
+                setBalanceInputInvalid(
+                  "gift.notFound",
+                  "We couldn't find a gift card with that code. Check the code in your gift email and try again."
                 );
               }
-              return;
             }
-
-            var modal = document.getElementById("giftCardModal");
-            if (modal && modal.open && typeof modal.close === "function") modal.close();
-
-            // Open cart drawer if available
-            var cartToggle =
-              document.getElementById("cartToggle") || document.querySelector(".cart-toggle");
-            if (cartToggle) cartToggle.click();
+          })
+          .catch(function () {
+            finishBalanceLookup();
+            lastBalanceState = {
+              kind: "error",
+              key: "gift.networkError",
+              fallback: "Network error checking balance. Please try again."
+            };
+            renderBalanceState();
           });
-        }
-      }
-    }
-
-    function setBalanceInputInvalid(key, fallback) {
-      lastBalanceState = { kind: "error", key: key, fallback: fallback };
-      renderBalanceState();
-      if (typeof balanceInput.setAttribute === "function") {
-        balanceInput.setAttribute("aria-invalid", "true");
-        balanceInput.setAttribute("aria-describedby", "giftCardBalanceResult");
-      }
-    }
-
-    function clearBalanceInputInvalid() {
-      if (typeof balanceInput.removeAttribute === "function") {
-        balanceInput.removeAttribute("aria-invalid");
-        balanceInput.removeAttribute("aria-describedby");
-      }
-    }
-
-    function finishBalanceLookup() {
-      balanceLookupInFlight = false;
-      if (checkBalanceBtn) {
-        if (typeof checkBalanceBtn.removeAttribute === "function") {
-          checkBalanceBtn.removeAttribute("aria-disabled");
-        }
-        syncBalanceBtnLabel();
-      }
-    }
-
-    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
-      document.addEventListener("yl-language-changed", renderBalanceState);
-    }
-
-    if (typeof balanceInput.addEventListener === "function") {
-      balanceInput.addEventListener("input", clearBalanceInputInvalid);
-    }
-
-    if (checkBalanceBtn && typeof checkBalanceBtn.addEventListener === "function") {
-      checkBalanceBtn.addEventListener("click", function (e) {
-        if (balanceLookupInFlight && e && typeof e.preventDefault === "function") {
-          e.preventDefault();
-        }
       });
     }
 
-    balanceForm.addEventListener("submit", function (e) {
-      e.preventDefault();
-      if (balanceLookupInFlight) return;
-
-      var rawCode = normalizeGiftCardCode(balanceInput.value);
-      if (!rawCode) {
-        setBalanceInputInvalid(
-          "gift.enterCode",
-          "Please enter a gift card code (for example, YALL-XXXX-XXXX-XXXX)."
-        );
-        if (typeof balanceInput.focus === "function") balanceInput.focus();
-        return;
+    /**
+     * Calls the shared fetchWithTimeoutJson helper when loaded, or falls back to
+     * a local AbortController timeout + safe JSON parse when running standalone.
+     */
+    function fetchBalanceWithTimeout(url, options) {
+      if (
+        typeof window !== "undefined" &&
+        window.YL_FETCH_JSON &&
+        typeof window.YL_FETCH_JSON.fetchWithTimeoutJson === "function"
+      ) {
+        return window.YL_FETCH_JSON.fetchWithTimeoutJson(url, options);
       }
-
-      clearBalanceInputInvalid();
-      balanceLookupInFlight = true;
-
-      if (checkBalanceBtn) {
-        if (typeof checkBalanceBtn.setAttribute === "function") {
-          checkBalanceBtn.setAttribute("aria-disabled", "true");
+      var controller = typeof AbortController === "function" ? new AbortController() : null;
+      var timer =
+        typeof setTimeout === "function"
+          ? setTimeout(function () {
+              if (controller) controller.abort();
+            }, 15000)
+          : null;
+      var clear = function () {
+        if (timer !== null && typeof clearTimeout === "function") {
+          clearTimeout(timer);
+          timer = null;
         }
-      }
-
-      lastBalanceState = { kind: "loading" };
-      renderBalanceState();
-
-      // POSTed, not GETed: a code in the query string is logged by every
-      // proxy in the path, kept in browser history and sent on in Referer.
-      // The Worker takes {code} as a JSON body and answers no-store.
-      fetchBalanceWithTimeout(BALANCE_URL, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ code: rawCode })
-      })
-        .then(function (out) {
-          var data = out.isJson ? out.data : null;
-          finishBalanceLookup();
-
-          if (out.status === 429) {
-            // Rate-limited, not rejected. "Not found" here would send the
-            // shopper hunting for a card that is sitting in their hand.
-            lastBalanceState = {
-              kind: "error",
-              key: "cart.promoThrottled",
-              fallback: "Too many attempts, try again in a minute."
-            };
-            renderBalanceState();
-          } else if (!data || out.status >= 500) {
-            // Our failure, not a missing card.
-            lastBalanceState = {
-              kind: "error",
-              key: "gift.checkError",
-              fallback:
-                "We couldn't check the balance just now. Your card is fine; please try again in a moment."
-            };
-            renderBalanceState();
-          } else if (data && data.valid && data.balance > 0) {
-            clearBalanceInputInvalid();
-            lastBalanceState = {
-              kind: "balance",
+      };
+      var opts = Object.assign({}, options);
+      if (controller) opts.signal = controller.signal;
+      return fetch(url, opts)
+        .then(function (res) {
+          return readJson(res).then(function (data) {
+            clear();
+            return {
+              res: res,
+              ok: !!(res && res.ok),
+              status: res ? res.status : 0,
               data: data,
-              rawCode: rawCode,
-              applyFailed: false
+              isJson: data !== null
             };
-            renderBalanceState();
-          } else if (data && data.valid && data.balance === 0) {
-            clearBalanceInputInvalid();
-            lastBalanceState = { kind: "redeemed" };
-            renderBalanceState();
-          } else {
-            if (data && typeof data.error === "string" && /format/i.test(data.error)) {
-              setBalanceInputInvalid(
-                "gift.badFormat",
-                "That code doesn't look right. It should read YALL-XXXX-XXXX-XXXX (dashes optional)."
-              );
-            } else {
-              setBalanceInputInvalid(
-                "gift.notFound",
-                "We couldn't find a gift card with that code. Check the code in your gift email and try again."
-              );
-            }
-          }
+          });
         })
-        .catch(function () {
-          finishBalanceLookup();
-          lastBalanceState = {
-            kind: "error",
-            key: "gift.networkError",
-            fallback: "Network error checking balance. Please try again."
-          };
-          renderBalanceState();
-        });
-    });
-  }
-
-  /**
-   * Calls the shared fetchWithTimeoutJson helper when loaded, or falls back to
-   * a local AbortController timeout + safe JSON parse when running standalone.
-   */
-  function fetchBalanceWithTimeout(url, options) {
-    if (
-      typeof window !== "undefined" &&
-      window.YL_FETCH_JSON &&
-      typeof window.YL_FETCH_JSON.fetchWithTimeoutJson === "function"
-    ) {
-      return window.YL_FETCH_JSON.fetchWithTimeoutJson(url, options);
-    }
-    var controller = typeof AbortController === "function" ? new AbortController() : null;
-    var timer =
-      typeof setTimeout === "function"
-        ? setTimeout(function () {
-            if (controller) controller.abort();
-          }, 15000)
-        : null;
-    var clear = function () {
-      if (timer !== null && typeof clearTimeout === "function") {
-        clearTimeout(timer);
-        timer = null;
-      }
-    };
-    var opts = Object.assign({}, options);
-    if (controller) opts.signal = controller.signal;
-    return fetch(url, opts)
-      .then(function (res) {
-        return readJson(res).then(function (data) {
+        .catch(function (err) {
           clear();
-          return {
-            res: res,
-            ok: !!(res && res.ok),
-            status: res ? res.status : 0,
-            data: data,
-            isJson: data !== null
-          };
+          throw err;
         });
-      })
-      .catch(function (err) {
-        clear();
-        throw err;
-      });
-  }
+    }
 
-  /**
-   * Constructs an HTML markup string for an error alert box.
-   *
-   * Every message that reaches this box is server-supplied or shopper-typed:
-   * escape it on the way in, once, here.
-   *
-   * @param {string} msg Raw error message text to escape and display.
-   * @return {string} HTML markup string representing the error box.
-   */
-  function errorBox(msg) {
-    return (
-      '<div style="background: oklch(from var(--error) l c h / 0.12); border: 1px solid var(--error); border-radius: var(--radius); padding: 14px; margin-top: 12px; text-align: center;">' +
-      '  <p style="margin: 0; color: var(--paper); font-size: 0.88rem;">' +
-      escapeHtml(msg) +
-      "</p>" +
-      "</div>"
-    );
-  }
+    /**
+     * Constructs an HTML markup string for an error alert box.
+     *
+     * Every message that reaches this box is server-supplied or shopper-typed:
+     * escape it on the way in, once, here.
+     *
+     * @param {string} msg Raw error message text to escape and display.
+     * @return {string} HTML markup string representing the error box.
+     */
+    function errorBox(msg) {
+      return (
+        '<div style="background: oklch(from var(--error) l c h / 0.12); border: 1px solid var(--error); border-radius: var(--radius); padding: 14px; margin-top: 12px; text-align: center;">' +
+        '  <p style="margin: 0; color: var(--paper); font-size: 0.88rem;">' +
+        escapeHtml(msg) +
+        "</p>" +
+        "</div>"
+      );
+    }
 
-  /**
-   * Whether the Worker will accept this as a gift card recipient's address.
-   *
-   * The same rule as validateGiftRecipientEmail() in workers/checkout.js,
-   * character for character: control bytes and all whitespace removed, at
-   * most 254 characters, and a domain with at least one dot. The form used
-   * to ask the browser instead (checkValidity on type="email"), and a
-   * browser calls "mama@gmail" a valid address -- so the card went into the
-   * cart, and the shopper was only told at Checkout, by the Worker, about a
-   * field on a form that had already closed (2026-12 rendered audit).
-   * scripts/cart-engine.test.js runs both against the same addresses.
-   *
-   * @param {?string} raw The address as typed.
-   * @return {boolean} True when checkout will take it.
-   */
-  function recipientEmailOk(raw) {
-    var clean = String(raw === null || raw === undefined ? "" : raw)
-      // eslint-disable-next-line no-control-regex
-      .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "")
-      .trim()
-      .replace(/\s+/g, "");
-    return (
-      !!clean && clean.length <= 254 && /^[^\s@,;<>]+@[^\s@,;<>.]+(?:\.[^\s@,;<>.]+)+$/.test(clean)
-    );
-  }
+    /**
+     * Whether the Worker will accept this as a gift card recipient's address.
+     *
+     * The same rule as validateGiftRecipientEmail() in workers/checkout.js,
+     * character for character: control bytes and all whitespace removed, at
+     * most 254 characters, and a domain with at least one dot. The form used
+     * to ask the browser instead (checkValidity on type="email"), and a
+     * browser calls "mama@gmail" a valid address -- so the card went into the
+     * cart, and the shopper was only told at Checkout, by the Worker, about a
+     * field on a form that had already closed (2026-12 rendered audit).
+     * scripts/cart-engine.test.js runs both against the same addresses.
+     *
+     * @param {?string} raw The address as typed.
+     * @return {boolean} True when checkout will take it.
+     */
+    function recipientEmailOk(raw) {
+      var clean = String(raw === null || raw === undefined ? "" : raw)
+        // eslint-disable-next-line no-control-regex
+        .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, "")
+        .trim()
+        .replace(/\s+/g, "");
+      return (
+        !!clean &&
+        clean.length <= 254 &&
+        /^[^\s@,;<>]+@[^\s@,;<>.]+(?:\.[^\s@,;<>.]+)+$/.test(clean)
+      );
+    }
 
-  // --- Purchase Flow Logic ---
-  if (!presetBtns.length || !addGiftCardBtn) return;
+    // --- Purchase Flow Logic ---
+    if (!presetBtns.length || !addGiftCardBtn) return;
 
-  /* The button's label is composed with the amount in the middle ("Add $25
+    /* The button's label is composed with the amount in the middle ("Add $25
      Gift Card to Cart"), so the whole-text-node matcher in translator.js can
      never match it -- no single English phrase equals every amount's version
      of it (live audit LOW-1). tpl.addGiftCard is the template dictionary key
@@ -514,42 +530,64 @@
      unit tests, which run without it). lastGiftAmount is remembered so the
      "yl-language-changed" listener below can re-render the button in the
      newly selected language without needing the amount passed back in. */
-  var lastGiftAmount = 25;
+    var lastGiftAmount = 25;
 
-  /**
-   * Computes localized label text for the gift card add-to-cart button.
-   *
-   * @param {number} amount Dollar amount selected for the gift card.
-   * @return {string} Localized button label text.
-   */
-  function giftButtonText(amount) {
-    if (typeof window !== "undefined" && typeof window.YL_T === "function") {
-      return window.YL_T("tpl.addGiftCard", { amount: "$" + amount });
+    /**
+     * Computes localized label text for the gift card add-to-cart button.
+     *
+     * @param {number} amount Dollar amount selected for the gift card.
+     * @return {string} Localized button label text.
+     */
+    function giftButtonText(amount) {
+      if (typeof window !== "undefined" && typeof window.YL_T === "function") {
+        return window.YL_T("tpl.addGiftCard", { amount: "$" + amount });
+      }
+      return "Add $" + amount + " Gift Card to Cart";
     }
-    return "Add $" + amount + " Gift Card to Cart";
-  }
 
-  /**
-   * Updates the button label text for the add-to-cart gift card button.
-   *
-   * @param {number} amount Dollar amount selected for the gift card.
-   * @return {void}
-   */
-  function renderGiftButtonText(amount) {
-    lastGiftAmount = amount;
-    var btnTextEl = document.getElementById("addGiftCardBtnText");
-    if (btnTextEl) {
-      btnTextEl.textContent = giftButtonText(amount);
+    /**
+     * Updates the button label text for the add-to-cart gift card button.
+     *
+     * @param {number} amount Dollar amount selected for the gift card.
+     * @return {void}
+     */
+    function renderGiftButtonText(amount) {
+      lastGiftAmount = amount;
+      var btnTextEl = document.getElementById("addGiftCardBtnText");
+      if (btnTextEl) {
+        btnTextEl.textContent = giftButtonText(amount);
+      }
     }
-  }
 
-  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
-    document.addEventListener("yl-language-changed", function () {
-      renderGiftButtonText(lastGiftAmount);
-    });
-  }
+    function renderGiftPointsBadge(amount) {
+      var badge = document.querySelector(".pdp-price-row .alt-points-badge");
+      if (
+        !badge ||
+        !window.YL_UTILS ||
+        typeof window.YL_UTILS.loyaltyPointsForPrice !== "function"
+      ) {
+        return;
+      }
+      var site = (window.YL_CONTENT && window.YL_CONTENT.site) || {};
+      var emoji = site.loyaltyBadgeEmoji || "★";
+      var unit = site.loyaltyPointsName || "Alt-Points";
+      var pts = String(window.YL_UTILS.loyaltyPointsForPrice(amount, 1));
+      var vars = { emoji: emoji, points: pts, unit: unit };
+      var english = emoji + " Earn " + pts + " " + unit;
+      badge.setAttribute("data-i18n-tpl", "tpl.earnPoints");
+      badge.setAttribute("data-i18n-vars", JSON.stringify(vars));
+      badge.__ylOriginalText = english;
+      badge.textContent = say("tpl.earnPoints", vars, english);
+    }
 
-  /* Render once at load, in whatever language is already active, instead of
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      document.addEventListener("yl-language-changed", function () {
+        renderGiftButtonText(lastGiftAmount);
+        renderGiftPointsBadge(lastGiftAmount);
+      });
+    }
+
+    /* Render once at load, in whatever language is already active, instead of
      waiting for the first amount change or the next "yl-language-changed"
      event. Loading the page with ?lang=es (or a saved preference) runs
      translator.js's init() -- and its language switch, and the event this
@@ -559,321 +597,311 @@
      Cart" at load). The build always marks one preset .active (25 by
      default); read it instead of assuming, so a custom-picked amount
      mid-session survives a reload of this script correctly too. */
-  (function renderInitialGiftButtonText() {
-    var activePreset = null;
-    for (var i = 0; i < presetBtns.length; i++) {
-      if (presetBtns[i].classList.contains("active")) {
-        activePreset = presetBtns[i];
-        break;
+    (function renderInitialGiftButtonText() {
+      var activePreset = null;
+      for (var i = 0; i < presetBtns.length; i++) {
+        if (presetBtns[i].classList.contains("active")) {
+          activePreset = presetBtns[i];
+          break;
+        }
       }
-    }
-    var initialAmount =
-      activePreset && activePreset.getAttribute("data-amount")
-        ? parseInt(activePreset.getAttribute("data-amount"), 10)
-        : customGiftAmount && customGiftAmount.value
-          ? parseInt(customGiftAmount.value, 10)
-          : 25;
-    var resolvedAmount = isNaN(initialAmount) ? 25 : initialAmount;
-    if (resolvedAmount < 10) resolvedAmount = 10;
-    if (resolvedAmount > 500) resolvedAmount = 500;
-    var initialStickyPrice = document.querySelector("#pdpStickyBar .pdp-sticky-price");
-    if (initialStickyPrice) {
-      initialStickyPrice.textContent = "$" + resolvedAmount;
-    }
-    renderGiftButtonText(resolvedAmount);
-  })();
-
-  /**
-   * Clamps and updates the selected gift card denomination across UI elements.
-   *
-   * Constrains the amount between $10 and $500, updates display elements,
-   * sets the custom cart attribute, and updates button text.
-   *
-   * @param {number} amount Requested gift card dollar amount.
-   * @return {void}
-   */
-  function updateGiftCardAmount(amount) {
-    var finalAmount = amount;
-    if (finalAmount < 10) finalAmount = 10;
-    if (finalAmount > 500) finalAmount = 500;
-
-    if (giftCardAmountDisplay) {
-      giftCardAmountDisplay.textContent = "$" + finalAmount;
-    }
-    var gcPtsVal = document.querySelector(".pdp-price-row .alt-points-badge .pts-val");
-    if (
-      gcPtsVal &&
-      window.YL_UTILS &&
-      typeof window.YL_UTILS.loyaltyPointsForPrice === "function"
-    ) {
-      gcPtsVal.textContent = String(window.YL_UTILS.loyaltyPointsForPrice(finalAmount, 1));
-    }
-    var stickyPrice = document.querySelector("#pdpStickyBar .pdp-sticky-price");
-    if (stickyPrice) {
-      stickyPrice.textContent = "$" + finalAmount;
-    }
-    if (customGiftAmount) {
-      customGiftAmount.value = finalAmount;
-    }
-    addGiftCardBtn.setAttribute("data-item-custom1-value", "Preset $" + finalAmount);
-    renderGiftButtonText(finalAmount);
-  }
-
-  presetBtns.forEach(function (btn) {
-    btn.addEventListener("click", function () {
-      presetBtns.forEach(function (b) {
-        b.classList.remove("active");
-        b.setAttribute("aria-pressed", "false");
-      });
-      btn.classList.add("active");
-      btn.setAttribute("aria-pressed", "true");
-
-      if (btn.id === "customPresetBtn") {
-        if (customAmountGroup) customAmountGroup.style.display = "block";
-        updateGiftCardAmount(parseInt(customGiftAmount.value, 10) || 25);
-      } else {
-        if (customAmountGroup) customAmountGroup.style.display = "none";
-        updateGiftCardAmount(parseInt(btn.getAttribute("data-amount"), 10));
+      var initialAmount =
+        activePreset && activePreset.getAttribute("data-amount")
+          ? parseInt(activePreset.getAttribute("data-amount"), 10)
+          : customGiftAmount && customGiftAmount.value
+            ? parseInt(customGiftAmount.value, 10)
+            : 25;
+      var resolvedAmount = isNaN(initialAmount) ? 25 : initialAmount;
+      if (resolvedAmount < 10) resolvedAmount = 10;
+      if (resolvedAmount > 500) resolvedAmount = 500;
+      var initialStickyPrice = document.querySelector("#pdpStickyBar .pdp-sticky-price");
+      if (initialStickyPrice) {
+        initialStickyPrice.textContent = "$" + resolvedAmount;
       }
-    });
-  });
-
-  if (customGiftAmount) {
-    var amountNote = document.getElementById("customGiftAmountNote");
+      renderGiftButtonText(resolvedAmount);
+    })();
 
     /**
-     * Updates helper text describing custom gift card denomination constraints.
+     * Clamps and updates the selected gift card denomination across UI elements.
      *
-     * @param {string} raw Raw value typed into input.
-     * @param {number} clamped Value clamped to allowed limits ($10 to $500).
+     * Constrains the amount between $10 and $500, updates display elements,
+     * sets the custom cart attribute, and updates button text.
+     *
+     * @param {number} amount Requested gift card dollar amount.
      * @return {void}
      */
-    function noteAmount(raw, clamped) {
-      if (!amountNote) return;
-      var typed = Number(raw);
-      if (raw === "" || isNaN(typed))
-        amountNote.textContent = say(
-          "gift.wholeDollar",
-          null,
-          "Any whole-dollar amount from $10 to $500."
-        );
-      else if (typed < 10)
-        amountNote.textContent = say(
-          "gift.amountMin",
-          null,
-          "The minimum is $10, so we've set it to $10."
-        );
-      else if (typed > 500)
-        amountNote.textContent = say(
-          "gift.amountMax",
-          null,
-          "The maximum is $500, so we've set it to $500."
-        );
-      else if (typed !== clamped)
-        amountNote.textContent = say(
-          "tpl.gcRounded",
-          { amount: "$" + clamped },
-          "Whole dollars only: rounded to $" + clamped + "."
-        );
-      else
-        amountNote.textContent = say(
-          "gift.wholeDollar",
-          null,
-          "Any whole-dollar amount from $10 to $500."
-        );
+    function updateGiftCardAmount(amount) {
+      var finalAmount = amount;
+      if (finalAmount < 10) finalAmount = 10;
+      if (finalAmount > 500) finalAmount = 500;
+
+      if (giftCardAmountDisplay) {
+        giftCardAmountDisplay.textContent = "$" + finalAmount;
+      }
+      renderGiftPointsBadge(finalAmount);
+      var stickyPrice = document.querySelector("#pdpStickyBar .pdp-sticky-price");
+      if (stickyPrice) {
+        stickyPrice.textContent = "$" + finalAmount;
+      }
+      if (customGiftAmount) {
+        customGiftAmount.value = finalAmount;
+      }
+      addGiftCardBtn.setAttribute("data-item-custom1-value", "Preset $" + finalAmount);
+      renderGiftButtonText(finalAmount);
     }
-    customGiftAmount.addEventListener("input", function () {
-      var val = parseInt(customGiftAmount.value, 10);
-      if (!isNaN(val)) {
-        var clamped = val;
-        if (clamped < 10) clamped = 10;
-        if (clamped > 500) clamped = 500;
-        noteAmount(customGiftAmount.value, clamped);
-        if (giftCardAmountDisplay) giftCardAmountDisplay.textContent = "$" + clamped;
-        var gcPtsValInput = document.querySelector(".pdp-price-row .alt-points-badge .pts-val");
-        if (
-          gcPtsValInput &&
-          window.YL_UTILS &&
-          typeof window.YL_UTILS.loyaltyPointsForPrice === "function"
-        ) {
-          gcPtsValInput.textContent = String(window.YL_UTILS.loyaltyPointsForPrice(clamped, 1));
+
+    presetBtns.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        presetBtns.forEach(function (b) {
+          b.classList.remove("active");
+          b.setAttribute("aria-pressed", "false");
+        });
+        btn.classList.add("active");
+        btn.setAttribute("aria-pressed", "true");
+
+        if (btn.id === "customPresetBtn") {
+          if (customAmountGroup) customAmountGroup.style.display = "block";
+          updateGiftCardAmount(parseInt(customGiftAmount.value, 10) || 25);
+        } else {
+          if (customAmountGroup) customAmountGroup.style.display = "none";
+          updateGiftCardAmount(parseInt(btn.getAttribute("data-amount"), 10));
         }
-        var stickyPriceInput = document.querySelector("#pdpStickyBar .pdp-sticky-price");
-        if (stickyPriceInput) stickyPriceInput.textContent = "$" + clamped;
-        addGiftCardBtn.setAttribute("data-item-custom1-value", "Preset $" + clamped);
-        /* The button kept whatever amount was last committed ("Add $25 Gift
+      });
+    });
+
+    if (customGiftAmount) {
+      var amountNote = document.getElementById("customGiftAmountNote");
+
+      /**
+       * Updates helper text describing custom gift card denomination constraints.
+       *
+       * @param {string} raw Raw value typed into input.
+       * @param {number} clamped Value clamped to allowed limits ($10 to $500).
+       * @return {void}
+       */
+      function noteAmount(raw, clamped) {
+        if (!amountNote) return;
+        var typed = Number(raw);
+        if (raw === "" || isNaN(typed))
+          amountNote.textContent = say(
+            "gift.wholeDollar",
+            null,
+            "Any whole-dollar amount from $10 to $500."
+          );
+        else if (typed < 10)
+          amountNote.textContent = say(
+            "gift.amountMin",
+            null,
+            "The minimum is $10, so we've set it to $10."
+          );
+        else if (typed > 500)
+          amountNote.textContent = say(
+            "gift.amountMax",
+            null,
+            "The maximum is $500, so we've set it to $500."
+          );
+        else if (typed !== clamped)
+          amountNote.textContent = say(
+            "tpl.gcRounded",
+            { amount: "$" + clamped },
+            "Whole dollars only: rounded to $" + clamped + "."
+          );
+        else
+          amountNote.textContent = say(
+            "gift.wholeDollar",
+            null,
+            "Any whole-dollar amount from $10 to $500."
+          );
+      }
+      customGiftAmount.addEventListener("input", function () {
+        var val = parseInt(customGiftAmount.value, 10);
+        if (!isNaN(val)) {
+          var clamped = val;
+          if (clamped < 10) clamped = 10;
+          if (clamped > 500) clamped = 500;
+          noteAmount(customGiftAmount.value, clamped);
+          if (giftCardAmountDisplay) giftCardAmountDisplay.textContent = "$" + clamped;
+          renderGiftPointsBadge(clamped);
+          var stickyPriceInput = document.querySelector("#pdpStickyBar .pdp-sticky-price");
+          if (stickyPriceInput) stickyPriceInput.textContent = "$" + clamped;
+          addGiftCardBtn.setAttribute("data-item-custom1-value", "Preset $" + clamped);
+          /* The button kept whatever amount was last committed ("Add $25 Gift
            Card to Cart") while the display and the cart attribute had already
            moved on, so the button contradicted the price beside it. */
-        renderGiftButtonText(clamped);
-      }
-    });
+          renderGiftButtonText(clamped);
+        }
+      });
 
-    customGiftAmount.addEventListener("change", function () {
-      var raw = customGiftAmount.value;
-      var parsed = parseInt(raw, 10);
-      var val = isNaN(parsed) ? 25 : parsed;
-      if (val < 10) val = 10;
-      if (val > 500) val = 500;
-      noteAmount(raw, val);
-      customGiftAmount.value = val;
-      updateGiftCardAmount(val);
-    });
-  }
-
-  if (giftRecipientEmail) {
-    giftRecipientEmail.addEventListener("input", function () {
-      var err = document.getElementById("giftRecipientEmailError");
-      if (err) err.hidden = true;
-      giftRecipientEmail.removeAttribute("aria-invalid");
-      addGiftCardBtn.setAttribute("data-item-custom2-value", giftRecipientEmail.value.trim());
-    });
-  }
-  if (giftSenderName) {
-    giftSenderName.addEventListener("input", function () {
-      var err = document.getElementById("giftSenderNameError");
-      if (err) err.hidden = true;
-      giftSenderName.removeAttribute("aria-invalid");
-      addGiftCardBtn.setAttribute("data-item-custom3-value", giftSenderName.value.trim());
-    });
-  }
-  if (giftMessage) {
-    giftMessage.addEventListener("input", function () {
-      addGiftCardBtn.setAttribute("data-item-custom4-value", giftMessage.value.trim());
-    });
-  }
-
-  function deliverOnBounds(now) {
-    var min = todayInEastern(now);
-    var p = min.split("-");
-    var max = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + 365)).toISOString().slice(0, 10);
-    return { min: min, max: max };
-  }
-
-  function validateDeliverOnInput(raw, now) {
-    var val = String(raw || "").trim();
-    if (!val) return "";
-    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(val);
-    if (!m) {
-      return say("gift.invalidDeliverOn", null, "Please pick a valid send date.");
+      customGiftAmount.addEventListener("change", function () {
+        var raw = customGiftAmount.value;
+        var parsed = parseInt(raw, 10);
+        var val = isNaN(parsed) ? 25 : parsed;
+        if (val < 10) val = 10;
+        if (val > 500) val = 500;
+        noteAmount(raw, val);
+        customGiftAmount.value = val;
+        updateGiftCardAmount(val);
+      });
     }
-    var y = parseInt(m[1], 10);
-    var mo = parseInt(m[2], 10);
-    var da = parseInt(m[3], 10);
-    var probe = new Date(Date.UTC(y, mo - 1, da));
-    if (
-      probe.getUTCFullYear() !== y ||
-      probe.getUTCMonth() + 1 !== mo ||
-      probe.getUTCDate() !== da
-    ) {
-      return say("gift.invalidDeliverOn", null, "Please pick a valid send date.");
-    }
-    var bounds = deliverOnBounds(now);
-    if (val < bounds.min) {
-      return say("gift.pastDeliverOn", null, "Send date cannot be in the past.");
-    }
-    if (val > bounds.max) {
-      return say(
-        "gift.maxDeliverOn",
-        null,
-        "Gift cards can be scheduled up to 365 days in advance."
-      );
-    }
-    return "";
-  }
 
-  function refreshDeliverOnBounds() {
-    var bounds = deliverOnBounds();
-    if (giftDeliverOn) {
-      giftDeliverOn.setAttribute("min", bounds.min);
-      giftDeliverOn.setAttribute("max", bounds.max);
-    }
-    return bounds;
-  }
-
-  if (giftDeliverOn) {
-    refreshDeliverOnBounds();
-    var syncDeliverOn = function () {
-      refreshDeliverOnBounds();
-      var err = document.getElementById("giftDeliverOnError");
-      if (err) err.hidden = true;
-      giftDeliverOn.removeAttribute("aria-invalid");
-      addGiftCardBtn.setAttribute("data-item-custom5-value", giftDeliverOn.value.trim());
-    };
-    giftDeliverOn.addEventListener("input", syncDeliverOn);
-    giftDeliverOn.addEventListener("change", syncDeliverOn);
-  }
-
-  addGiftCardBtn.addEventListener("click", function (e) {
-    if (giftDeliverOn) refreshDeliverOnBounds();
     if (giftRecipientEmail) {
-      addGiftCardBtn.setAttribute("data-item-custom2-value", giftRecipientEmail.value.trim());
+      giftRecipientEmail.addEventListener("input", function () {
+        var err = document.getElementById("giftRecipientEmailError");
+        if (err) err.hidden = true;
+        giftRecipientEmail.removeAttribute("aria-invalid");
+        addGiftCardBtn.setAttribute("data-item-custom2-value", giftRecipientEmail.value.trim());
+      });
     }
     if (giftSenderName) {
-      addGiftCardBtn.setAttribute("data-item-custom3-value", giftSenderName.value.trim());
+      giftSenderName.addEventListener("input", function () {
+        var err = document.getElementById("giftSenderNameError");
+        if (err) err.hidden = true;
+        giftSenderName.removeAttribute("aria-invalid");
+        addGiftCardBtn.setAttribute("data-item-custom3-value", giftSenderName.value.trim());
+      });
     }
     if (giftMessage) {
-      addGiftCardBtn.setAttribute("data-item-custom4-value", giftMessage.value.trim());
-    }
-    if (giftDeliverOn) {
-      addGiftCardBtn.setAttribute("data-item-custom5-value", giftDeliverOn.value.trim());
+      giftMessage.addEventListener("input", function () {
+        addGiftCardBtn.setAttribute("data-item-custom4-value", giftMessage.value.trim());
+      });
     }
 
-    var emailError = document.getElementById("giftRecipientEmailError");
-    if (giftRecipientEmail && !recipientEmailOk(giftRecipientEmail.value)) {
-      if (emailError) {
-        emailError.textContent = giftRecipientEmail.value.trim()
-          ? say("gift.invalidEmail", null, "That doesn't look like an email address.")
-          : say(
-              "gift.missingEmail",
-              null,
-              "Add the recipient's email so we know where to send the card."
-            );
-        emailError.hidden = false;
-      }
-      giftRecipientEmail.setAttribute("aria-invalid", "true");
-      giftRecipientEmail.focus();
-      e.stopPropagation();
-      e.preventDefault();
-      return;
+    function deliverOnBounds(now) {
+      var min = todayInEastern(now);
+      var p = min.split("-");
+      var max = new Date(Date.UTC(+p[0], +p[1] - 1, +p[2] + 365)).toISOString().slice(0, 10);
+      return { min: min, max: max };
     }
-    var senderError = document.getElementById("giftSenderNameError");
-    if (
-      giftSenderName &&
-      (!giftSenderName.value.trim() ||
-        (typeof giftSenderName.checkValidity === "function" && !giftSenderName.checkValidity()))
-    ) {
-      if (senderError) {
-        senderError.textContent = say(
-          "gift.missingSenderName",
+
+    function validateDeliverOnInput(raw, now) {
+      var val = String(raw || "").trim();
+      if (!val) return "";
+      var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(val);
+      if (!m) {
+        return say("gift.invalidDeliverOn", null, "Please pick a valid send date.");
+      }
+      var y = parseInt(m[1], 10);
+      var mo = parseInt(m[2], 10);
+      var da = parseInt(m[3], 10);
+      var probe = new Date(Date.UTC(y, mo - 1, da));
+      if (
+        probe.getUTCFullYear() !== y ||
+        probe.getUTCMonth() + 1 !== mo ||
+        probe.getUTCDate() !== da
+      ) {
+        return say("gift.invalidDeliverOn", null, "Please pick a valid send date.");
+      }
+      var bounds = deliverOnBounds(now);
+      if (val < bounds.min) {
+        return say("gift.pastDeliverOn", null, "Send date cannot be in the past.");
+      }
+      if (val > bounds.max) {
+        return say(
+          "gift.maxDeliverOn",
           null,
-          "Add your name so they know who the gift card is from."
+          "Gift cards can be scheduled up to 365 days in advance."
         );
-        senderError.hidden = false;
       }
-      giftSenderName.setAttribute("aria-invalid", "true");
-      giftSenderName.focus();
-      e.stopPropagation();
-      e.preventDefault();
-      return;
+      return "";
     }
 
-    var deliverError = document.getElementById("giftDeliverOnError");
-    var deliverMsg = giftDeliverOn ? validateDeliverOnInput(giftDeliverOn.value) : "";
-    if (giftDeliverOn && deliverMsg) {
-      if (deliverError) {
-        deliverError.textContent = deliverMsg;
-        deliverError.hidden = false;
+    function refreshDeliverOnBounds() {
+      var bounds = deliverOnBounds();
+      if (giftDeliverOn) {
+        giftDeliverOn.setAttribute("min", bounds.min);
+        giftDeliverOn.setAttribute("max", bounds.max);
       }
-      giftDeliverOn.setAttribute("aria-invalid", "true");
-      giftDeliverOn.focus();
-      e.stopPropagation();
-      e.preventDefault();
-      return;
+      return bounds;
     }
 
-    /* Leave #giftCardModal open for cart.js's delegated click handler so
+    if (giftDeliverOn) {
+      refreshDeliverOnBounds();
+      var syncDeliverOn = function () {
+        refreshDeliverOnBounds();
+        var err = document.getElementById("giftDeliverOnError");
+        if (err) err.hidden = true;
+        giftDeliverOn.removeAttribute("aria-invalid");
+        addGiftCardBtn.setAttribute("data-item-custom5-value", giftDeliverOn.value.trim());
+      };
+      giftDeliverOn.addEventListener("input", syncDeliverOn);
+      giftDeliverOn.addEventListener("change", syncDeliverOn);
+    }
+
+    addGiftCardBtn.addEventListener("click", function (e) {
+      if (giftDeliverOn) refreshDeliverOnBounds();
+      if (giftRecipientEmail) {
+        addGiftCardBtn.setAttribute("data-item-custom2-value", giftRecipientEmail.value.trim());
+      }
+      if (giftSenderName) {
+        addGiftCardBtn.setAttribute("data-item-custom3-value", giftSenderName.value.trim());
+      }
+      if (giftMessage) {
+        addGiftCardBtn.setAttribute("data-item-custom4-value", giftMessage.value.trim());
+      }
+      if (giftDeliverOn) {
+        addGiftCardBtn.setAttribute("data-item-custom5-value", giftDeliverOn.value.trim());
+      }
+
+      var emailError = document.getElementById("giftRecipientEmailError");
+      if (giftRecipientEmail && !recipientEmailOk(giftRecipientEmail.value)) {
+        if (emailError) {
+          emailError.textContent = giftRecipientEmail.value.trim()
+            ? say("gift.invalidEmail", null, "That doesn't look like an email address.")
+            : say(
+                "gift.missingEmail",
+                null,
+                "Add the recipient's email so we know where to send the card."
+              );
+          emailError.hidden = false;
+        }
+        giftRecipientEmail.setAttribute("aria-invalid", "true");
+        giftRecipientEmail.focus();
+        e.stopPropagation();
+        e.preventDefault();
+        return;
+      }
+      var senderError = document.getElementById("giftSenderNameError");
+      if (
+        giftSenderName &&
+        (!giftSenderName.value.trim() ||
+          (typeof giftSenderName.checkValidity === "function" && !giftSenderName.checkValidity()))
+      ) {
+        if (senderError) {
+          senderError.textContent = say(
+            "gift.missingSenderName",
+            null,
+            "Add your name so they know who the gift card is from."
+          );
+          senderError.hidden = false;
+        }
+        giftSenderName.setAttribute("aria-invalid", "true");
+        giftSenderName.focus();
+        e.stopPropagation();
+        e.preventDefault();
+        return;
+      }
+
+      var deliverError = document.getElementById("giftDeliverOnError");
+      var deliverMsg = giftDeliverOn ? validateDeliverOnInput(giftDeliverOn.value) : "";
+      if (giftDeliverOn && deliverMsg) {
+        if (deliverError) {
+          deliverError.textContent = deliverMsg;
+          deliverError.hidden = false;
+        }
+        giftDeliverOn.setAttribute("aria-invalid", "true");
+        giftDeliverOn.focus();
+        e.stopPropagation();
+        e.preventDefault();
+        return;
+      }
+
+      /* Leave #giftCardModal open for cart.js's delegated click handler so
        handoffModalDialog transfers opener focus cleanly and avoids dropping
        focus to document.body. */
-    return;
-  });
+      return;
+    });
+  }
+
+  if (typeof window !== "undefined") window.YL_INIT_GIFT_CARD = initGiftCardWidget;
+  initGiftCardWidget();
 })();

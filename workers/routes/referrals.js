@@ -44,11 +44,12 @@ import {
   getReferralStats,
   hasPriorBuyerOrder,
   hasReferredCanonical,
+  listActiveReferralRewards,
   markReferralAttributionRevoked,
   saveReferralAttribution,
   saveReferralCode
 } from "../state/referrals.js";
-import { isPromoExhaustedInD1 } from "../state/promo-redemptions.js";
+import { hasCommittedPromoRedemption } from "../state/promo-redemptions.js";
 import { alertOwner } from "./alerts.js";
 import {
   buyerEmailOf,
@@ -184,14 +185,18 @@ export async function getReferralSummaryForBuyer(env, db, email, now = Date.now(
   try {
     const issued = await getOrCreateReferralCode(env, db, email, now);
     if (!issued || !issued.configured || !issued.code) return null;
-    const stats = await getReferralStats(db, issued.canonicalEmail);
+    const [stats, activeRewards] = await Promise.all([
+      getReferralStats(db, issued.canonicalEmail),
+      listActiveReferralRewards(db, issued.canonicalEmail, now, 20, REFERRAL_DISCOUNT_CENTS)
+    ]);
     return {
       code: issued.code,
       shareUrl: issued.shareUrl,
       completedReferrals: stats.completedReferrals,
       earnedRewards: stats.earnedRewards,
       discountCents: REFERRAL_DISCOUNT_CENTS,
-      minimumCents: REFERRAL_MIN_SUBTOTAL_CENTS
+      minimumCents: REFERRAL_MIN_SUBTOTAL_CENTS,
+      activeRewards
     };
   } catch (err) {
     console.warn("referrals: could not build buyer summary:", err && err.message);
@@ -482,7 +487,12 @@ export async function attributeReferralForOrder(env, ctx, session, now = Date.no
   if (existing) {
     // Recover a lost reward email if a previous webhook delivery recorded the
     // attribution row and died before enqueueEmail() succeeded.
-    if (existing.status === "rewarded" && existing.reward_email_id && existing.reward_code) {
+    if (
+      existing.status === "rewarded" &&
+      existing.reward_email_id &&
+      existing.reward_code &&
+      !(await isSuppressed(db, referral.email, "lifecycle"))
+    ) {
       await enqueueEmail(
         db,
         {
@@ -518,36 +528,19 @@ export async function attributeReferralForOrder(env, ctx, session, now = Date.no
     return { attributed: false, reason: "existing_customer" };
   }
 
-  const suppressed = await isSuppressed(db, referral.email, "lifecycle");
-  if (suppressed) {
-    await saveReferralAttribution(
-      db,
-      {
-        referredSessionId: session.id,
-        referrerCanonical: referral.canonical_email,
-        referrerEmailHash: referral.email_hash,
-        referredCanonicalHash: buyerCanonicalHash,
-        friendCode: referral.code,
-        friendPromoId: referral.promo_id,
-        status: "suppressed"
-      },
-      now
-    );
-    return { attributed: true, rewarded: false, reason: "suppressed" };
-  }
-
   const config = retentionConfig(env);
   if (!config.referralCouponId) {
     console.error("referrals: STRIPE_REFERRAL_COUPON_ID is not set -- reward cannot be minted");
     return { attributed: false, reason: "unconfigured" };
   }
 
+  const expiresAt = Math.floor(now / 1000) + REFERRAL_REWARD_DAYS * 86400;
   const promo = await createPromotionCode(
     env,
     {
       couponId: config.referralCouponId,
       maxRedemptions: 1,
-      expiresAt: Math.floor(now / 1000) + REFERRAL_REWARD_DAYS * 86400,
+      expiresAt,
       metadata: {
         purpose: "referral_reward",
         email_hash: referral.email_hash,
@@ -560,7 +553,12 @@ export async function attributeReferralForOrder(env, ctx, session, now = Date.no
     throw new Error(`Stripe refused the referral reward promotion code for order ${session.id}`);
   }
 
-  const emailId = `referral-reward:${referral.email_hash}:${session.id}`;
+  // Skip only the marketing email when lifecycle mail is suppressed: the code
+  // is still minted and stored in referral_attributions so earned rewards are
+  // always spendable in /orders.html and the cart drawer.
+  const suppressed = await isSuppressed(db, referral.email, "lifecycle");
+  const emailId = suppressed ? null : `referral-reward:${referral.email_hash}:${session.id}`;
+  const rewardExpiresAt = Number(promo.expiresAt) || expiresAt;
   const saved = await saveReferralAttribution(
     db,
     {
@@ -573,6 +571,7 @@ export async function attributeReferralForOrder(env, ctx, session, now = Date.no
       rewardPromoId: promo.id,
       rewardCode: promo.code,
       rewardEmailId: emailId,
+      rewardExpiresAt,
       status: "rewarded"
     },
     now
@@ -586,29 +585,33 @@ export async function attributeReferralForOrder(env, ctx, session, now = Date.no
     return { attributed: false, duplicate: true };
   }
 
-  await enqueueEmail(
-    db,
-    {
-      id: emailId,
-      kind: "referral-reward",
-      email: referral.email,
-      payload: {
-        code: promo.code,
-        promoId: promo.id,
-        sessionId: session.id,
-        amountCents: REFERRAL_DISCOUNT_CENTS
+  if (!suppressed && emailId) {
+    await enqueueEmail(
+      db,
+      {
+        id: emailId,
+        kind: "referral-reward",
+        email: referral.email,
+        payload: {
+          code: promo.code,
+          promoId: promo.id,
+          sessionId: session.id,
+          amountCents: REFERRAL_DISCOUNT_CENTS
+        },
+        sendAfter: now
       },
-      sendAfter: now
-    },
-    now
-  );
+      now
+    );
+  }
 
   return {
     attributed: true,
     rewarded: true,
     rewardCode: promo.code,
     rewardPromoId: promo.id,
-    emailId
+    rewardExpiresAt,
+    emailId,
+    emailSuppressed: suppressed
   };
 }
 
@@ -653,29 +656,32 @@ export async function revokeReferralForOrder(
   }
 
   let promoDeactivated = false;
-  let alreadyRedeemed = false;
+  let alreadyRedeemed = attribution.status === "redeemed";
   const rewardPromoId =
     typeof attribution.reward_promo_id === "string" ? attribution.reward_promo_id.trim() : "";
   if (rewardPromoId) {
-    const exhaustedInD1 = await isPromoExhaustedInD1(env, {
-      id: rewardPromoId,
-      max_redemptions: 1,
-      times_redeemed: 0
-    });
-    if (exhaustedInD1) {
-      alreadyRedeemed = true;
-    } else if (env.STRIPE_SECRET_KEY) {
+    if (!alreadyRedeemed) {
+      const committedInD1 = await hasCommittedPromoRedemption(db, rewardPromoId);
+      if (committedInD1) {
+        alreadyRedeemed = true;
+      }
+    }
+    if (env.STRIPE_SECRET_KEY) {
       const promoObj = await stripeGet(env, `/promotion_codes/${encodeURIComponent(rewardPromoId)}`);
       if (!promoObj) {
-        throw new Error(
-          `referrals: Stripe lookup returned null for reward promo ${rewardPromoId} (${reason})`
-        );
-      }
-      if (promoObj.active === false || Number(promoObj.times_redeemed || 0) > 0) {
+        if (!alreadyRedeemed) {
+          throw new Error(
+            `referrals: Stripe lookup returned null for reward promo ${rewardPromoId} (${reason})`
+          );
+        }
+      } else if (promoObj.active === false || Number(promoObj.times_redeemed || 0) > 0) {
         alreadyRedeemed = true;
+        if (promoObj.active !== false) {
+          promoDeactivated = await deactivatePromotionCode(env, rewardPromoId).catch(() => false);
+        }
       } else {
         promoDeactivated = await deactivatePromotionCode(env, rewardPromoId);
-        if (!promoDeactivated) {
+        if (!promoDeactivated && !alreadyRedeemed) {
           throw new Error(
             `referrals: Stripe refused to deactivate reward promo ${rewardPromoId} (${reason})`
           );

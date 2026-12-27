@@ -12,6 +12,9 @@
  *   7. Bare `/` does not hijack focus into #globalSearchInput, while Ctrl+K / Cmd+K toggles search.
  *   8. Review photo upload errors link #review_photos_error in aria-describedby and clear cleanly.
  *   9. Lightbox exposes aria-current="true" on active .lightbox-dot and sets review vs product dialog aria-label.
+ *  10. Product page controls inside overflow: hidden containers (.pdp-accordion-summary, .pdp-qty-input,
+ *      .related-card-link) draw inset :focus-visible rings that stay inside their parent clip box at
+ *      desktop (1280x800) and mobile (390x844) viewports.
  */
 
 const path = require("path");
@@ -783,6 +786,354 @@ async function run() {
       wishReset.btnText.includes("Share Wishlist") && wishReset.activeId === "wishShareBtn",
       JSON.stringify(wishReset)
     );
+
+    /* 10. Product page inset focus rings inside overflow: hidden parents (WCAG 2.4.7) */
+    console.log(
+      "\n[10] Product page inset focus rings inside overflow: hidden parents (WCAG 2.4.7)"
+    );
+    const pdpTargets = [
+      {
+        path: "/products/sleep-salve.html",
+        controls: [
+          { selector: "summary.pdp-accordion-summary", parent: ".pdp-accordion", testOpen: true },
+          { selector: "input.pdp-qty-input", parent: ".pdp-qty", testOpen: false },
+          { selector: "a.related-card-link", parent: ".card", testOpen: false }
+        ]
+      },
+      {
+        path: "/products/unisex-tshirt.html",
+        controls: [
+          { selector: "summary.pdp-accordion-summary", parent: ".pdp-accordion", testOpen: true },
+          { selector: "input.pdp-qty-input", parent: ".pdp-qty", testOpen: false },
+          { selector: "a.related-card-link", parent: ".card", testOpen: false }
+        ]
+      },
+      {
+        path: "/products/yallternative-gift-card.html",
+        controls: [
+          { selector: "summary.pdp-accordion-summary", parent: ".pdp-accordion", testOpen: true },
+          { selector: "a.related-card-link", parent: ".card", testOpen: false }
+        ]
+      }
+    ];
+    const pdpViewports = [
+      { name: "1280x800", width: 1280, height: 800 },
+      { name: "390x844", width: 390, height: 844 }
+    ];
+
+    async function measureInsetFocusRing(targetPage, selector, parentSelector) {
+      return targetPage.evaluate(
+        ({ sel, parentSel }) => {
+          const el = document.querySelector(sel);
+          if (!el) return { found: false };
+          const clipParent = el.closest(parentSel);
+          if (!clipParent) return { found: true, hasClipParent: false };
+
+          const style = getComputedStyle(el);
+          const parentStyle = getComputedStyle(clipParent);
+          const outlineWidth = parseFloat(style.outlineWidth) || 0;
+          const outlineOffset = parseFloat(style.outlineOffset) || 0;
+          const outwardReach = outlineOffset + outlineWidth;
+
+          const elRect = el.getBoundingClientRect();
+          const pRect = clipParent.getBoundingClientRect();
+          const bTop = parseFloat(parentStyle.borderTopWidth) || 0;
+          const bRight = parseFloat(parentStyle.borderRightWidth) || 0;
+          const bBottom = parseFloat(parentStyle.borderBottomWidth) || 0;
+          const bLeft = parseFloat(parentStyle.borderLeftWidth) || 0;
+
+          const clipTop = pRect.top + bTop;
+          const clipRight = pRect.right - bRight;
+          const clipBottom = pRect.bottom - bBottom;
+          const clipLeft = pRect.left + bLeft;
+
+          const outTop = elRect.top - outwardReach;
+          const outRight = elRect.right + outwardReach;
+          const outBottom = elRect.bottom + outwardReach;
+          const outLeft = elRect.left - outwardReach;
+
+          const tol = 0.5;
+          return {
+            found: true,
+            hasClipParent: true,
+            parentOverflow: parentStyle.overflow,
+            isActive: document.activeElement === el,
+            focusVisible: el.matches(":focus-visible"),
+            outlineStyle: style.outlineStyle,
+            outlineWidth,
+            outlineOffset,
+            withinTop: outTop >= clipTop - tol,
+            withinRight: outRight <= clipRight + tol,
+            withinBottom: outBottom <= clipBottom + tol,
+            withinLeft: outLeft >= clipLeft - tol,
+            detailsOpen:
+              clipParent.tagName === "DETAILS" ? clipParent.hasAttribute("open") : undefined
+          };
+        },
+        { sel: selector, parentSel: parentSelector }
+      );
+    }
+
+    for (const vp of pdpViewports) {
+      const vpContext = await browser.newContext({
+        viewport: { width: vp.width, height: vp.height }
+      });
+      const vpPage = await vpContext.newPage();
+      try {
+        for (const target of pdpTargets) {
+          await vpPage.goto(`${baseUrl}${target.path}`, { waitUntil: "networkidle" });
+          for (const ctrl of target.controls) {
+            const exists = (await vpPage.locator(ctrl.selector).count()) > 0;
+            check(
+              `${target.path} (${vp.name}): ${ctrl.selector} exists`,
+              exists,
+              `missing ${ctrl.selector}`
+            );
+            if (!exists) continue;
+
+            // Focus target, then Shift+Tab and Tab so keyboard modality triggers :focus-visible
+            await vpPage.evaluate((sel) => {
+              const el = document.querySelector(sel);
+              if (el) {
+                el.scrollIntoView({ block: "center" });
+                el.focus();
+              }
+            }, ctrl.selector);
+            await vpPage.keyboard.press("Shift+Tab");
+            await vpPage.keyboard.press("Tab");
+
+            const ring = await measureInsetFocusRing(vpPage, ctrl.selector, ctrl.parent);
+            const ok =
+              ring.found &&
+              ring.hasClipParent &&
+              ring.isActive &&
+              ring.focusVisible &&
+              ring.outlineStyle !== "none" &&
+              ring.outlineWidth >= 2 &&
+              ring.outlineOffset <= -2 &&
+              ring.withinTop &&
+              ring.withinRight &&
+              ring.withinBottom &&
+              ring.withinLeft;
+            check(
+              `${target.path} (${vp.name}): ${ctrl.selector} inset focus ring stays inside ${ctrl.parent}`,
+              ok,
+              JSON.stringify(ring)
+            );
+
+            if (ctrl.testOpen) {
+              await vpPage.keyboard.press("Enter");
+              const openRing = await measureInsetFocusRing(vpPage, ctrl.selector, ctrl.parent);
+              const openOk =
+                openRing.detailsOpen === true &&
+                openRing.isActive &&
+                openRing.focusVisible &&
+                openRing.outlineStyle !== "none" &&
+                openRing.outlineWidth >= 2 &&
+                openRing.outlineOffset <= -2 &&
+                openRing.withinTop &&
+                openRing.withinRight &&
+                openRing.withinBottom &&
+                openRing.withinLeft;
+              check(
+                `${target.path} (${vp.name}): open ${ctrl.selector} inset focus ring stays inside ${ctrl.parent}`,
+                openOk,
+                JSON.stringify(openRing)
+              );
+            }
+          }
+        }
+      } finally {
+        await vpContext.close();
+      }
+    }
+
+    /* 11. Mobile navigation drawer semantics, ancestor-aware inert, Tab trap & Spanish label (WCAG 2.4.3 / 2.5.3 / 4.1.2) */
+    console.log("\n[11] Mobile nav drawer a11y @390x844 (WCAG 2.4.3 / 2.5.3 / 4.1.2)");
+    const mobileCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const mobilePage = await mobileCtx.newPage();
+    try {
+      await mobilePage.goto(`${baseUrl}/index.html`, { waitUntil: "networkidle" });
+      await mobilePage.waitForFunction(() => !!window.YL_A11y);
+
+      await mobilePage.click(".nav-toggle");
+      await mobilePage.waitForSelector(".nav-links.open");
+
+      const openDialogState = await mobilePage.evaluate(() => {
+        const nav = document.querySelector("ul.nav-links");
+        const brand = document.querySelector(".brand");
+        const toggle = document.querySelector(".nav-toggle");
+        const ctaSiblings = Array.from(document.querySelectorAll(".nav-cta > *")).filter(
+          (el) => el !== toggle
+        );
+        const main = document.querySelector("main");
+        const firstLink = nav.querySelector("a");
+        return {
+          role: nav.getAttribute("role"),
+          ariaModal: nav.getAttribute("aria-modal"),
+          ariaLabel: nav.getAttribute("aria-label"),
+          firstFocused: document.activeElement === firstLink,
+          brandInert: brand?.hasAttribute("inert") && brand?.getAttribute("data-nav-inert") === "1",
+          mainInert: main?.hasAttribute("inert") && main?.getAttribute("data-nav-inert") === "1",
+          toggleNotInert: !toggle.hasAttribute("inert"),
+          ctaCount: ctaSiblings.length,
+          allCtaSiblingsInert:
+            ctaSiblings.length > 0 &&
+            ctaSiblings.every(
+              (el) => el.hasAttribute("inert") && el.getAttribute("data-nav-inert") === "1"
+            )
+        };
+      });
+      check(
+        "Open mobile drawer preserves semantic <ul> (no disallowed dialog role), sets aria-label, and marks .brand, non-toggle .nav-cta buttons, and main inert",
+        openDialogState.role === null &&
+          openDialogState.ariaModal === null &&
+          Boolean(openDialogState.ariaLabel) &&
+          openDialogState.firstFocused &&
+          openDialogState.brandInert &&
+          openDialogState.mainInert &&
+          openDialogState.toggleNotInert &&
+          openDialogState.allCtaSiblingsInert,
+        JSON.stringify(openDialogState)
+      );
+
+      if (process.env.CAPTURE_A11Y_SCREENSHOTS === "1") {
+        await mobilePage.waitForTimeout(450);
+        await mobilePage.screenshot({ path: "/tmp/a11y-mobile-drawer-en.png" });
+      }
+
+      // Backward Shift+Tab from first drawer link -> .nav-toggle -> #mobileLangSelect
+      await mobilePage.keyboard.press("Shift+Tab");
+      const afterShiftTab1 = await mobilePage.evaluate(
+        () => document.activeElement?.classList.contains("nav-toggle") || false
+      );
+      await mobilePage.keyboard.press("Shift+Tab");
+      const afterShiftTab2 = await mobilePage.evaluate(() => document.activeElement?.id || "");
+      check(
+        "Backward Shift+Tab from first drawer link moves to .nav-toggle and then #mobileLangSelect",
+        afterShiftTab1 && afterShiftTab2 === "mobileLangSelect",
+        JSON.stringify({ afterShiftTab1, afterShiftTab2 })
+      );
+
+      // Forward Tab from #mobileLangSelect -> .nav-toggle -> first drawer link
+      await mobilePage.keyboard.press("Tab");
+      const afterTab1 = await mobilePage.evaluate(
+        () => document.activeElement?.classList.contains("nav-toggle") || false
+      );
+      await mobilePage.keyboard.press("Tab");
+      const afterTab2 = await mobilePage.evaluate(
+        () => document.activeElement === document.querySelector("ul.nav-links a")
+      );
+      check(
+        "Forward Tab from #mobileLangSelect moves directly to .nav-toggle and wraps to first drawer link",
+        afterTab1 && afterTab2,
+        JSON.stringify({ afterTab1, afterTab2 })
+      );
+
+      // Escape closes drawer and restores focus to .nav-toggle
+      await mobilePage.keyboard.press("Escape");
+      const afterEsc = await mobilePage.evaluate(() => {
+        const nav = document.querySelector("ul.nav-links");
+        const toggle = document.querySelector(".nav-toggle");
+        return {
+          open: nav.classList.contains("open"),
+          role: nav.getAttribute("role"),
+          ariaModal: nav.getAttribute("aria-modal"),
+          ariaLabel: nav.getAttribute("aria-label"),
+          remainingNavInert: document.querySelectorAll('[data-nav-inert="1"]').length,
+          focusedToggle: document.activeElement === toggle
+        };
+      });
+      check(
+        "Escape closes mobile drawer, removes dialog/inert attrs, and restores focus to .nav-toggle",
+        !afterEsc.open &&
+          afterEsc.role === null &&
+          afterEsc.ariaModal === null &&
+          afterEsc.ariaLabel === null &&
+          afterEsc.remainingNavInert === 0 &&
+          afterEsc.focusedToggle,
+        JSON.stringify(afterEsc)
+      );
+
+      // Reopen, resize above 1024px -> removes dialog attrs and data-nav-inert
+      await mobilePage.click(".nav-toggle");
+      await mobilePage.waitForSelector(".nav-links.open");
+      await mobilePage.setViewportSize({ width: 1200, height: 800 });
+      await mobilePage.waitForTimeout(100);
+      const afterDesktopResize = await mobilePage.evaluate(() => {
+        const nav = document.querySelector("ul.nav-links");
+        return {
+          open: nav.classList.contains("open"),
+          role: nav.getAttribute("role"),
+          ariaModal: nav.getAttribute("aria-modal"),
+          ariaLabel: nav.getAttribute("aria-label"),
+          navInert: nav.hasAttribute("inert"),
+          remainingNavInert: document.querySelectorAll('[data-nav-inert="1"]').length
+        };
+      });
+      check(
+        "Resizing above 1024px closes drawer, clears aria-label, and releases all data-nav-inert markers",
+        !afterDesktopResize.open &&
+          afterDesktopResize.role === null &&
+          afterDesktopResize.ariaModal === null &&
+          afterDesktopResize.ariaLabel === null &&
+          !afterDesktopResize.navInert &&
+          afterDesktopResize.remainingNavInert === 0,
+        JSON.stringify(afterDesktopResize)
+      );
+
+      // Spanish mode: #mobileLangSelect exposes accessible name "Idioma" and keeps native option names
+      await mobilePage.setViewportSize({ width: 390, height: 844 });
+      await mobilePage.evaluate(() => {
+        localStorage.setItem("yl-lang", "es");
+      });
+      await mobilePage.reload({ waitUntil: "networkidle" });
+      await mobilePage.waitForFunction(
+        () =>
+          document.querySelector('label[for="mobileLangSelect"]')?.textContent.trim() === "Idioma"
+      );
+      await mobilePage.click(".nav-toggle");
+      await mobilePage.waitForSelector(".nav-links.open");
+
+      const esState = await mobilePage.evaluate(() => {
+        const nav = document.querySelector("ul.nav-links");
+        const sel = document.getElementById("mobileLangSelect");
+        const lbl = document.querySelector('label[for="mobileLangSelect"]');
+        const options = Array.from(sel.options).map((o) => ({
+          value: o.value,
+          text: o.textContent.trim(),
+          lang: o.getAttribute("lang")
+        }));
+        return {
+          navAriaLabel: nav.getAttribute("aria-label"),
+          selectAriaLabel: sel.getAttribute("aria-label"),
+          selectTranslate: sel.getAttribute("translate"),
+          labelText: lbl ? lbl.textContent.trim() : "",
+          options
+        };
+      });
+      const esLangBox = await mobilePage.getByRole("combobox", { name: "Idioma" }).count();
+      check(
+        "Spanish mode exposes accessible name 'Idioma' on #mobileLangSelect while preserving native option labels",
+        esState.selectAriaLabel === null &&
+          esState.selectTranslate === "no" &&
+          esState.labelText === "Idioma" &&
+          esLangBox === 1 &&
+          esState.navAriaLabel === "Navegación principal" &&
+          esState.options.some(
+            (o) => o.value === "en" && o.text === "English" && o.lang === "en"
+          ) &&
+          esState.options.some((o) => o.value === "es" && o.text === "Español" && o.lang === "es"),
+        JSON.stringify({ esState, esLangBox })
+      );
+
+      if (process.env.CAPTURE_A11Y_SCREENSHOTS === "1") {
+        await mobilePage.waitForTimeout(450);
+        await mobilePage.screenshot({ path: "/tmp/a11y-mobile-drawer-es.png" });
+      }
+    } finally {
+      await mobileCtx.close();
+    }
   } finally {
     await browser.close();
     server.close();
