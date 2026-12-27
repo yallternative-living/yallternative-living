@@ -1971,7 +1971,7 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 768px), (max-height: 500px) {
   .fulfillment-workspace {
     padding: 0;
   }
@@ -2043,23 +2043,6 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     justify-content: flex-start;
   }
 
-  .fulfillment-btn,
-  .fulfillment-btn--ghost,
-  .fulfillment-tab,
-  .fulfillment-chip,
-  .fulfillment-filter-input,
-  .fulfillment-workspace .btn-copy-email,
-  .fulfillment-workspace .btn-print-slip,
-  .fulfillment-workspace .inventory-step-btn,
-  .fulfillment-workspace .inventory-input,
-  .fulfillment-workspace .inventory-save-btn,
-  .fulfillment-workspace .fulfillment-inline-recovery-btn,
-  .fulfillment-workspace .btn-retry {
-    min-height: 44px;
-    min-width: 44px;
-    box-sizing: border-box;
-  }
-
   .fulfillment-workspace__actions .fulfillment-btn--ghost {
     padding: 6px 11px;
   }
@@ -2078,15 +2061,6 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   .fulfillment-workspace .fulfillment-form button {
     flex: 0 0 auto;
     width: 100%;
-    min-height: 44px;
-    min-width: 44px;
-  }
-
-  .fulfillment-filter-input,
-  .fulfillment-workspace .fulfillment-form input,
-  .fulfillment-workspace .fulfillment-form select,
-  .fulfillment-workspace .inventory-input {
-    font-size: 16px;
   }
 
   .fulfillment-tabs {
@@ -2134,7 +2108,7 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     padding: 6px 12px;
   }
 
-  /* Responsive stacked Live Inventory cards below 600px */
+  /* Responsive stacked Live Inventory cards on narrow and short viewports */
   .fulfillment-workspace .inventory-table-wrap {
     overflow-x: visible;
     border: none;
@@ -2247,6 +2221,86 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   .fulfillment-workspace .inventory-save-btn {
     flex: 1 0 auto;
     padding: 6px 14px;
+  }
+}
+
+@media (max-width: 768px), (pointer: coarse), (max-height: 500px) {
+  .fulfillment-btn,
+  .fulfillment-btn--ghost,
+  .fulfillment-tab,
+  .fulfillment-chip,
+  .fulfillment-filter-input,
+  .fulfillment-workspace .fulfillment-form input,
+  .fulfillment-workspace .fulfillment-form select,
+  .fulfillment-workspace .fulfillment-form button,
+  .fulfillment-workspace .btn-copy-email,
+  .fulfillment-workspace .btn-print-slip,
+  .fulfillment-workspace .inventory-step-btn,
+  .fulfillment-workspace .inventory-input,
+  .fulfillment-workspace .inventory-save-btn,
+  .fulfillment-workspace .fulfillment-inline-recovery-btn,
+  .fulfillment-workspace .btn-retry {
+    min-height: 44px;
+    min-width: 44px;
+    box-sizing: border-box;
+  }
+
+  .fulfillment-filter-input,
+  .fulfillment-workspace .fulfillment-form input,
+  .fulfillment-workspace .fulfillment-form select,
+  .fulfillment-workspace .inventory-input {
+    font-size: 16px;
+  }
+}
+
+@media (max-height: 500px) {
+  .fulfillment-workspace__panel {
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .fulfillment-workspace__header {
+    flex-wrap: nowrap;
+    padding: 6px 12px;
+    gap: 8px;
+  }
+
+  .fulfillment-workspace__title-group {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .fulfillment-workspace__title-group h1 {
+    font-size: 15px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .fulfillment-workspace__summary {
+    display: none;
+  }
+
+  .fulfillment-workspace__actions {
+    width: auto;
+    flex-shrink: 0;
+    flex-wrap: nowrap;
+    gap: 6px;
+  }
+
+  .fulfillment-tabs {
+    padding: 0 12px;
+  }
+
+  .fulfillment-filter-bar {
+    padding: 6px 12px;
+    gap: 6px;
+  }
+
+  .fulfillment-workspace__body {
+    flex: 1 0 auto;
+    overflow-y: visible;
+    padding: 10px 12px 16px;
   }
 }
 
