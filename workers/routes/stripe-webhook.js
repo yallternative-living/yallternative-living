@@ -1007,11 +1007,12 @@ function matchWorkshopEvents(events, workshopIds) {
 
 export function workshopGoogleCalendarUrl(evt) {
   if (!evt) return "";
-  const startRaw = String(evt.date || "").trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(startRaw)) return "";
-  const endRaw = /^\d{4}-\d{2}-\d{2}$/.test(String(evt.endDate || "").trim())
-    ? String(evt.endDate).trim()
-    : startRaw;
+  const rawStart = String(evt.date || "").trim();
+  const startMatch = /^(\d{4}-\d{2}-\d{2})/.exec(rawStart);
+  if (!startMatch) return "";
+  const startRaw = startMatch[1];
+  const endMatch = /^(\d{4}-\d{2}-\d{2})/.exec(String(evt.endDate || "").trim());
+  const endRaw = endMatch ? endMatch[1] : startRaw;
   const startStamp = startRaw.replace(/-/g, "");
   const endStamp = nextDayStamp(endRaw);
   if (!endStamp) return "";

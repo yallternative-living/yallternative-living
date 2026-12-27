@@ -289,7 +289,11 @@ import {
 } from "./state/crypto.js";
 import { handleReferralIssue } from "./routes/referrals.js";
 import { getRewardByPromoId } from "./state/loyalty.js";
-import { hasPriorBuyerOrder, hasReferredCanonical } from "./state/referrals.js";
+import {
+  getReferralAttributionByRewardPromoId,
+  hasPriorBuyerOrder,
+  hasReferredCanonical
+} from "./state/referrals.js";
 import { canonicalEmailForDedupe, hashEmail, normalizeEmail } from "./state/retention.js";
 import { giftCardLedger, LedgerError, normalizeCode } from "./state/gift-card-ledger.js";
 import {
@@ -3028,6 +3032,10 @@ async function handleCheckout(request, env, ctx, origin) {
               if (vaultReward && vaultReward.status !== "active") {
                 refuse("expired", PROMO_COPY.expired);
               }
+              const refReward = await getReferralAttributionByRewardPromoId(env.STATE_DB, found.id);
+              if (refReward && refReward.status !== "rewarded") {
+                refuse("expired", PROMO_COPY.expired);
+              }
             } catch (err) {
               console.warn("checkout: loyalty_rewards check failed:", err && err.message);
             }
@@ -4162,6 +4170,10 @@ async function handleExpressCheckout(request, env, ctx, origin) {
           try {
             const vaultReward = await getRewardByPromoId(env.STATE_DB, found.id);
             if (vaultReward && vaultReward.status !== "active") {
+              refuse("expired", PROMO_COPY.expired);
+            }
+            const refReward = await getReferralAttributionByRewardPromoId(env.STATE_DB, found.id);
+            if (refReward && refReward.status !== "rewarded") {
               refuse("expired", PROMO_COPY.expired);
             }
           } catch (err) {

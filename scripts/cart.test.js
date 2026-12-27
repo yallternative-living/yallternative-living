@@ -5925,6 +5925,16 @@ assert(
     /* ---- Batched DOM reads & deferred drawer open work ---- */
     {
       YLCart.close();
+      if (!YLCart.items().length) {
+        YLCart.addItem({
+          id: "salve-ok",
+          name: "Salve OK",
+          price: 20,
+          variantLabel: "2 oz",
+          qty: 1
+        });
+        YLCart.close();
+      }
       let captureCalls = 0;
       let restoreCalls = 0;
       let gutterOrder = [];

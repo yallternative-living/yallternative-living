@@ -241,10 +241,14 @@ async function run() {
       );
 
       const vaultInfo = await page.evaluate(() => {
-        const heading = document.querySelector(".orders-referral-rewards .orders-loyalty-section-title");
+        const heading = document.querySelector(
+          ".orders-referral-rewards .orders-loyalty-section-title"
+        );
         const desc = document.querySelector(".orders-referral-copy p.muted");
         const rows = Array.from(document.querySelectorAll(".orders-referral-reward-row"));
-        const codes = rows.map((r) => (r.querySelector(".orders-loyalty-code") || {}).textContent || "");
+        const codes = rows.map(
+          (r) => (r.querySelector(".orders-loyalty-code") || {}).textContent || ""
+        );
         return {
           heading: heading ? heading.textContent.trim() : "",
           desc: desc ? desc.textContent.trim() : "",
@@ -292,15 +296,17 @@ async function run() {
       );
       const appliedFromOrders = await page.evaluate(() => {
         const promo = JSON.parse(localStorage.getItem("yl_applied_promo") || "null");
-        const drawer = document.querySelector(".yl-cart-drawer.open, [aria-modal='true'].yl-cart-drawer");
+        const drawer = document.querySelector(
+          ".yl-cart-drawer.open, [aria-modal='true'].yl-cart-drawer"
+        );
         return { promo, drawerOpen: Boolean(drawer) };
       });
       check(
         "Apply to cart applies $5 referral reward to YLCart",
         Boolean(
           appliedFromOrders.promo &&
-            appliedFromOrders.promo.code === "REF-9M2X" &&
-            appliedFromOrders.promo.amountOffCents === 500
+          appliedFromOrders.promo.code === "REF-9M2X" &&
+          appliedFromOrders.promo.amountOffCents === 500
         ),
         JSON.stringify(appliedFromOrders)
       );
@@ -471,8 +477,8 @@ async function run() {
         "clicking Apply $5 reward in cart drawer applies referral code",
         Boolean(
           appliedFromDrawer &&
-            appliedFromDrawer.code === "REF-CART5" &&
-            appliedFromDrawer.amountOffCents === 500
+          appliedFromDrawer.code === "REF-CART5" &&
+          appliedFromDrawer.amountOffCents === 500
         ),
         JSON.stringify(appliedFromDrawer)
       );

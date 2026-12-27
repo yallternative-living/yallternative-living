@@ -113,9 +113,23 @@ export function getAllowedChangeActions(order, context = {}) {
   );
   if (hasActiveChange) return [];
 
-  const delivery = String(ctx.delivery != null ? ctx.delivery : order.delivery || "")
+  let delivery = String(ctx.delivery != null ? ctx.delivery : order.delivery || "")
     .trim()
     .toLowerCase();
+  if (!delivery && Array.isArray(order.items) && order.items.length > 0) {
+    const allTickets = order.items.every(
+      (it) =>
+        it &&
+        typeof it === "object" &&
+        (String(it.kind || "")
+          .trim()
+          .toLowerCase() === "ticket" ||
+          String(it.productId || "")
+            .trim()
+            .startsWith("ticket-"))
+    );
+    if (allTickets) delivery = "workshop";
+  }
 
   // Mixed orders (ship/pickup/workshop + digital gift card) also emit
   // gift_card_deliveries rows that send immediately on payment; never allow

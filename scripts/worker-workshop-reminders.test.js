@@ -169,9 +169,8 @@ async function main() {
   const { suppressEmail } = await import("../workers/state/retention.js");
   const { recordChangeRequest } = await import("../workers/state/change-requests.js");
   const { hashEmail } = await import("../workers/state/retention.js");
-  const { orderEmailSent, WORKSHOP_REMINDER, workshopReminderSendId } = await import(
-    "../workers/state/order-emails.js"
-  );
+  const { orderEmailSent, WORKSHOP_REMINDER, workshopReminderSendId } =
+    await import("../workers/state/order-emails.js");
 
   console.log("1. Pure helpers: workshopsStartingOn, orderMatchesWorkshop, workshopReminderEmail");
   {
@@ -298,11 +297,70 @@ async function main() {
       requestType: "cancel_order",
       status: "pending"
     });
-    // Non-workshop order -> MUST BE SKIPPED
+    // Cancelled workshop order via resolved cancel_order (e.g. before refund webhook) -> MUST BE SKIPPED
+    await seedWorkshopOrder(env, {
+      sessionId: "cs_ws_cancel_resolved",
+      email: "cancelled-resolved@example.com"
+    });
+    await recordChangeRequest(env.STATE_DB, {
+      id: "YL-CR-ABCD-1235",
+      sessionId: "cs_ws_cancel_resolved",
+      emailHash: await hashEmail("cancelled-resolved@example.com"),
+      requestType: "cancel_order",
+      status: "resolved"
+    });
+    // Transferred workshop order (resolved transfer_seat) -> MUST BE SKIPPED for original buyer
+    await seedWorkshopOrder(env, {
+      sessionId: "cs_ws_transfer_resolved",
+      email: "transferred-out@example.com"
+    });
+    await recordChangeRequest(env.STATE_DB, {
+      id: "YL-CR-ABCD-1236",
+      sessionId: "cs_ws_transfer_resolved",
+      emailHash: await hashEmail("transferred-out@example.com"),
+      requestType: "transfer_seat",
+      status: "resolved"
+    });
+    // Mixed physical + workshop order (parcel shipped) -> MUST STILL RECEIVE workshop reminder
+    await seedWorkshopOrder(env, {
+      sessionId: "cs_ws_mixed_shipped",
+      email: "mixed@example.com",
+      delivery: "ship",
+      status: "shipped",
+      items: [
+        {
+          name: "Sleep Salve",
+          quantity: 1,
+          unitCents: 1800,
+          productId: "sleep-salve",
+          variant: "2 oz",
+          kind: "product"
+        },
+        {
+          name: `Ticket: ${WORKSHOP_TOMORROW.name}`,
+          quantity: 1,
+          unitCents: 4500,
+          productId: `ticket-${WORKSHOP_TOMORROW.id}`,
+          variant: "",
+          kind: "ticket"
+        }
+      ]
+    });
+    // Non-workshop order (physical goods only) -> MUST BE SKIPPED
     await seedWorkshopOrder(env, {
       sessionId: "cs_ship_order",
       email: "shipper@example.com",
-      delivery: "ship"
+      delivery: "ship",
+      items: [
+        {
+          name: "Sleep Salve",
+          quantity: 1,
+          unitCents: 1800,
+          productId: "sleep-salve",
+          variant: "2 oz",
+          kind: "product"
+        }
+      ]
     });
     // Order for next week's workshop -> MUST BE SKIPPED
     await seedWorkshopOrder(env, {
@@ -318,16 +376,20 @@ async function main() {
       await withMocks(async (calls) => {
         const first = await mod.runWorkshopReminders(env, null, DEC_10_10AM_NY);
         eq(first.reason, "ran", "first run completes");
-        eq(first.sent, 2, "sends to active + marketing-unsubscribed buyers only");
+        eq(
+          first.sent,
+          3,
+          "sends to active, mixed physical+workshop, and marketing-unsubscribed buyers"
+        );
         eq(first.skipped, 1, "skips bounced buyer");
         eq(first.failed, 0, "zero failures");
-        eq(calls.resend.length, 2, "Resend called twice");
+        eq(calls.resend.length, 3, "Resend called three times");
 
         const recipients = calls.resend.map((c) => c.message.to).sort();
         eq(
           recipients,
-          ["active@example.com", "unsub@example.com"],
-          "exact recipient set matches active + unsubscribed"
+          ["active@example.com", "mixed@example.com", "unsub@example.com"],
+          "exact recipient set includes active, mixed-order, and unsubscribed buyers only"
         );
         assert(
           calls.resend.every((c) => c.headers["Idempotency-Key"].startsWith("workshop-reminder-")),
@@ -352,7 +414,7 @@ async function main() {
         // Running cron twice on same day sends ZERO duplicates
         const second = await mod.runWorkshopReminders(env, null, DEC_10_10AM_NY + 3600000);
         eq(second.reason, "already-ran", "second run on same day returns already-ran");
-        eq(calls.resend.length, 2, "zero duplicate emails on second run");
+        eq(calls.resend.length, 3, "zero duplicate emails on second run");
       });
     } finally {
       console.log = origLog;
@@ -360,7 +422,8 @@ async function main() {
 
     assert(
       capturedLogs.every(
-        (line) => !line.includes("@example.com") && !line.includes("active@") && !line.includes("unsub@")
+        (line) =>
+          !line.includes("@example.com") && !line.includes("active@") && !line.includes("unsub@")
       ),
       "Worker logs contain zero customer email PII"
     );

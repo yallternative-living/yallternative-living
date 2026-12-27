@@ -9,7 +9,7 @@
 
 26 small ES modules that give the Worker the server-side state a static site
 plus Stripe cannot provide on their own: strongly consistent gift-card balances,
-exact rate limits, D1 schema migrations (`SCHEMA_VERSION = 21` across 29 tables
+exact rate limits, D1 schema migrations (`SCHEMA_VERSION = 22` across 29 tables
 in `workers/schema.sql`), live inventory and workshop ticket ledgers, Square POS
 sync, order history, claims and change requests, scheduled gift card deliveries,
 retention/automation tables, and resilient cached reads of the storefront's own
@@ -265,7 +265,7 @@ not an enumeration oracle. **Rate-limit it by IP in the caller.**
 await ensureSchema(env.STATE_DB); // top of any handler that touches D1
 ```
 
-Applies `workers/schema.sql` (`SCHEMA_VERSION = 21`, 29 tables, transcribed into
+Applies `workers/schema.sql` (`SCHEMA_VERSION = 22`, 29 tables, transcribed into
 `SCHEMA_STATEMENTS` plus additive `SCHEMA_ALTERS`, because a Worker cannot read
 files at runtime). This includes the two route-owned D1 tables (`adverse_events`
 from `workers/routes/safety-report.js` and `market_alert_subscribers` from
@@ -450,9 +450,9 @@ Stripe coupons alongside gift cards, and Express Checkout `pi_*` PaymentIntents
 enforce `max_redemptions` limits atomically across concurrent checkouts.
 
 - **Key exports:** `PROMO_HOLD_TTL_MS` (35m), `ASYNC_PROMO_HOLD_MS` (14d),
-  `countPromoRedemptions`, `isPromoExhaustedInD1`, `hasPromoRedemptionCap`,
-  `reservePromoRedemption`, `commitPromoRedemption`, `releasePromoRedemption`,
-  `extendPromoRedemption`, `sweepStalePromoHolds`.
+  `countPromoRedemptions`, `hasCommittedPromoRedemption`, `isPromoExhaustedInD1`,
+  `hasPromoRedemptionCap`, `reservePromoRedemption`, `commitPromoRedemption`,
+  `releasePromoRedemption`, `extendPromoRedemption`, `sweepStalePromoHolds`.
 - **Contract:** Counts committed plus non-stale active holds in D1 alongside
   Stripe's own `times_redeemed`. Standard Checkout Session holds expire after
   35m (`PROMO_HOLD_TTL_MS`); unexpiring Express Checkout `pi_*` PaymentIntents

@@ -52,6 +52,7 @@ import { ensureSchema } from "../state/migrations.js";
 import { hasOrders } from "../state/orders.js";
 import { isPromoExhaustedInD1 } from "../state/promo-redemptions.js";
 import { getRewardByPromoId } from "../state/loyalty.js";
+import { getReferralAttributionByRewardPromoId } from "../state/referrals.js";
 
 /** Lookups per client per minute. Fails open: a limiter that cannot count
  *  must not hide a working code. */
@@ -379,6 +380,10 @@ export async function handlePromoPreview(request, env, origin, ctx, deps) {
     try {
       const vaultReward = await getRewardByPromoId(env.STATE_DB, found.id);
       if (vaultReward && vaultReward.status !== "active") {
+        return json(miss("expired"), 200, origin, env);
+      }
+      const refReward = await getReferralAttributionByRewardPromoId(env.STATE_DB, found.id);
+      if (refReward && refReward.status !== "rewarded") {
         return json(miss("expired"), 200, origin, env);
       }
     } catch (err) {

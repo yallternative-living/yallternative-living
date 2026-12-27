@@ -1698,14 +1698,19 @@ export async function handleLoyaltyRedeem(request, env, origin, ctx) {
       const existing = await getRewardById(env.STATE_DB, refId, email);
       if (existing) {
         const isActive = existing.status === "active" && existing.expiresAt > nowSec;
-        const snapshot = await buildLoyaltySnapshot(env.STATE_DB, email, config, now);
+        const [snapshot, activeRewards] = await Promise.all([
+          buildLoyaltySnapshot(env.STATE_DB, email, config, now),
+          site && site.enablePromoCodes === false
+            ? Promise.resolve([])
+            : listActiveReferralRewards(env.STATE_DB, canonicalEmailForDedupe(email), now)
+        ]);
         return json(
           {
             ok: true,
             duplicate: true,
             reward: existing,
             promo: isActive ? buildRewardPromoVerdict(existing) : null,
-            loyalty: snapshot
+            loyalty: { ...snapshot, activeRewards }
           },
           200,
           origin,
@@ -1755,14 +1760,19 @@ export async function handleLoyaltyRedeem(request, env, origin, ctx) {
           );
           if (reward) {
             const isActive = reward.status === "active" && reward.expiresAt > nowSec;
-            const snapshot = await buildLoyaltySnapshot(env.STATE_DB, email, config, now);
+            const [snapshot, activeRewards] = await Promise.all([
+              buildLoyaltySnapshot(env.STATE_DB, email, config, now),
+              site && site.enablePromoCodes === false
+                ? Promise.resolve([])
+                : listActiveReferralRewards(env.STATE_DB, canonicalEmailForDedupe(email), now)
+            ]);
             return json(
               {
                 ok: true,
                 duplicate: true,
                 reward,
                 promo: isActive ? buildRewardPromoVerdict(reward) : null,
-                loyalty: snapshot
+                loyalty: { ...snapshot, activeRewards }
               },
               200,
               origin,

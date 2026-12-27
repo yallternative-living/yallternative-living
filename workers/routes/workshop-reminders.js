@@ -27,7 +27,6 @@ import { claimDaily, nyClock, setJobState, withD1Retry } from "../state/job-stat
 import { loadEvents, loadSiteSettings } from "../state/site-data.js";
 import { TICKET_ID_PREFIX, workshopIdOf } from "../state/tickets.js";
 import { emailForHash, shortOrderRef } from "../state/orders.js";
-import { CLOSED_CHANGE_REQUEST_STATUSES } from "../state/change-requests.js";
 import { getOrderSignal, suppressionReason } from "../state/retention.js";
 import {
   orderEmailSent,
@@ -67,8 +66,9 @@ export const DEFAULT_WORKSHOP_REMINDER_INTRO =
   "Quick reminder that your workshop is tomorrow! We'll have all your supplies ready and waiting.";
 
 function intOr(value, fallback) {
+  if (value === "" || value === null || value === undefined) return fallback;
   const parsed = Number(value);
-  return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed) : fallback;
+  return Number.isFinite(parsed) && parsed >= 0 && parsed <= 23 ? Math.round(parsed) : fallback;
 }
 
 /** Workshops in `events.workshops` that start on `day` (America/New_York). */
@@ -112,7 +112,10 @@ export function orderMatchesWorkshop(orderRow, workshopId) {
  */
 export function workshopReminderEmail(workshop, orderRef, siteOrigin, intro) {
   const origin = String(siteOrigin || "https://yallternativeliving.com").replace(/\/+$/, "");
-  const name = String((workshop && workshop.name) || "Your Y'allternative Living Workshop").trim();
+  const name = String((workshop && workshop.name) || "Your Y'allternative Living Workshop")
+    .replace(/[\r\n]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
   const when = String(
     (workshop && workshop.dateLabel) || eventStartDay(workshop) || "tomorrow"
   ).trim();
@@ -244,25 +247,30 @@ export async function runWorkshopReminders(env, ctx, now = Date.now()) {
     };
     if (!workshops.length) return { ...result, reason: "no-workshop-tomorrow" };
 
-    const closedMarks = CLOSED_CHANGE_REQUEST_STATUSES.map(() => "?").join(", ");
     const pendingOrdersRes = await withD1Retry(
       () =>
         db
           .prepare(
             `SELECT o.session_id, o.email_hash, o.line_items_json
                FROM orders o
-              WHERE o.delivery = 'workshop'
-                AND LOWER(o.status) = 'processing'
+              WHERE (
+                  (o.delivery = 'workshop' AND LOWER(o.status) IN ('processing', 'paid'))
+                  OR (
+                    o.line_items_json LIKE '%ticket-%'
+                    AND LOWER(o.status) IN ('processing', 'paid', 'shipped')
+                  )
+                )
                 AND NOT EXISTS (
                   SELECT 1
                     FROM order_change_requests ocr
                    WHERE ocr.session_id = o.session_id
-                     AND ocr.request_type = 'cancel_order'
-                     AND ocr.status NOT IN (${closedMarks})
+                     AND (
+                       (ocr.request_type = 'cancel_order' AND LOWER(ocr.status) != 'rejected')
+                       OR (ocr.request_type = 'transfer_seat' AND LOWER(ocr.status) IN ('resolved', 'completed'))
+                     )
                 )
               ORDER BY o.created ASC, o.session_id ASC`
           )
-          .bind(...CLOSED_CHANGE_REQUEST_STATUSES)
           .all(),
       { label: "workshop-reminders:select-orders" }
     );

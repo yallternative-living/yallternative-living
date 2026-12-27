@@ -43,9 +43,12 @@ export const WORKSHOP_REMINDER = "workshop-reminder";
  */
 export function workshopReminderSendId(sessionId, workshopId) {
   const sid = String(sessionId || "").trim();
+  const maxWidLen = Math.max(1, 254 - sid.length);
   const wid = String(workshopId || "")
     .trim()
-    .slice(0, 160);
+    .replace(/[^A-Za-z0-9_-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, maxWidLen);
   if (!sid || !wid) {
     throw new TypeError("order-emails: sessionId and workshopId are required.");
   }

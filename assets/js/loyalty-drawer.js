@@ -294,7 +294,7 @@
           .redeemLoyaltyPoints({ idempotencyKey: idemKey })
           .then(function (data) {
             cache.redeeming = false;
-            if (data && data.loyalty) cache.snapshot = data.loyalty;
+            if (data && data.loyalty) setSnapshot(data.loyalty);
             ctx.render();
           })
           .catch(function (err) {

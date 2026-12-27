@@ -781,11 +781,7 @@ async function run() {
       )
       .run();
 
-    const activeBefore = await listActiveReferralRewards(
-      db,
-      "vault.owner@example.com",
-      now + 2000
-    );
+    const activeBefore = await listActiveReferralRewards(db, "vault.owner@example.com", now + 2000);
     eq(activeBefore.length, 2, "activeRewards returns only the 2 unexpired rewards");
 
     // 6a. Cart-applied redemption via metadata.promo_id
@@ -900,6 +896,67 @@ async function run() {
     const { markReferralRewardRedeemed } = await import("../workers/state/referrals.js");
     const marked = await markReferralRewardRedeemed(migDb, "promo_r1");
     eq(marked.redeemed, true, "migrated table accepts status='redeemed'");
+  }
+
+  console.log(
+    "8. Unpaid active promo hold does not bypass Stripe deactivation during referral clawback"
+  );
+  {
+    const { env, db } = await makeEnv();
+    const { reservePromoRedemption } = await import("../workers/state/promo-redemptions.js");
+    const { getReferralAttributionByRewardPromoId, saveReferralAttribution } =
+      await import("../workers/state/referrals.js");
+    const holdPromoId = "promo_reward_active_hold";
+    await saveReferralAttribution(db, {
+      referredSessionId: "cs_test_ref_active_hold",
+      referrerCanonical: "holder@example.com",
+      referrerEmailHash: await hashEmail("holder@example.com"),
+      referredCanonicalHash: await hashEmail("friendhold@example.com"),
+      friendCode: "FRIENDHOLD",
+      friendPromoId: "promo_friend_hold",
+      rewardPromoId: holdPromoId,
+      rewardCode: "REF-HOLD-5",
+      rewardEmailId: null,
+      rewardExpiresAt: Math.floor(Date.now() / 1000) + 86400,
+      status: "rewarded"
+    });
+    await reservePromoRedemption(db, {
+      sessionId: "cs_abandoned_checkout",
+      promoId: holdPromoId,
+      couponId: "coup_ref_5",
+      maxPromoRedemptions: 1
+    });
+
+    const deactivatedIds = [];
+    const prevFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      const u = String(url);
+      if (u.includes(`/promotion_codes/${holdPromoId}`)) {
+        if (init && init.method === "POST") {
+          deactivatedIds.push(holdPromoId);
+          return new Response(JSON.stringify({ id: holdPromoId, active: false }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" }
+          });
+        }
+        return new Response(JSON.stringify({ id: holdPromoId, active: true, times_redeemed: 0 }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" }
+        });
+      }
+      return prevFetch(url, init);
+    };
+    try {
+      const rev = await revokeReferralForOrder(env, "cs_test_ref_active_hold", "order_refunded");
+      eq(rev.revoked, true, "attribution revoked despite unpaid active hold");
+      eq(rev.alreadyRedeemed, false, "unpaid active hold is NOT treated as redeemed");
+      eq(rev.promoDeactivated, true, "Stripe reward promo deactivated despite unpaid active hold");
+      eq(deactivatedIds.length, 1, "Stripe POST deactivation fired once");
+      const lookup = await getReferralAttributionByRewardPromoId(db, holdPromoId);
+      eq(lookup && lookup.status, "revoked", "lookup by reward_promo_id reports revoked");
+    } finally {
+      globalThis.fetch = prevFetch;
+    }
   }
 
   console.log(`\nworker-referrals.test.js: ${passed} passed, ${failed} failed`);

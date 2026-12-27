@@ -299,6 +299,8 @@
         }
 
         var rangeStr = minItems + (maxItems > minItems ? "\u2013" + maxItems : "");
+        section.removeAttribute?.("aria-label");
+        section.setAttribute?.("aria-labelledby", "customBoxHeading");
         card.innerHTML =
           '<div class="custom-box-head">' +
           '<span class="eyebrow custom-box-badge">Build Your Own Box</span>' +

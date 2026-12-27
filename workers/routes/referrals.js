@@ -49,7 +49,7 @@ import {
   saveReferralAttribution,
   saveReferralCode
 } from "../state/referrals.js";
-import { isPromoExhaustedInD1 } from "../state/promo-redemptions.js";
+import { hasCommittedPromoRedemption } from "../state/promo-redemptions.js";
 import { alertOwner } from "./alerts.js";
 import {
   buyerEmailOf,
@@ -659,26 +659,29 @@ export async function revokeReferralForOrder(
   let alreadyRedeemed = attribution.status === "redeemed";
   const rewardPromoId =
     typeof attribution.reward_promo_id === "string" ? attribution.reward_promo_id.trim() : "";
-  if (rewardPromoId && !alreadyRedeemed) {
-    const exhaustedInD1 = await isPromoExhaustedInD1(env, {
-      id: rewardPromoId,
-      max_redemptions: 1,
-      times_redeemed: 0
-    });
-    if (exhaustedInD1) {
-      alreadyRedeemed = true;
-    } else if (env.STRIPE_SECRET_KEY) {
+  if (rewardPromoId) {
+    if (!alreadyRedeemed) {
+      const committedInD1 = await hasCommittedPromoRedemption(db, rewardPromoId);
+      if (committedInD1) {
+        alreadyRedeemed = true;
+      }
+    }
+    if (env.STRIPE_SECRET_KEY) {
       const promoObj = await stripeGet(env, `/promotion_codes/${encodeURIComponent(rewardPromoId)}`);
       if (!promoObj) {
-        throw new Error(
-          `referrals: Stripe lookup returned null for reward promo ${rewardPromoId} (${reason})`
-        );
-      }
-      if (promoObj.active === false || Number(promoObj.times_redeemed || 0) > 0) {
+        if (!alreadyRedeemed) {
+          throw new Error(
+            `referrals: Stripe lookup returned null for reward promo ${rewardPromoId} (${reason})`
+          );
+        }
+      } else if (promoObj.active === false || Number(promoObj.times_redeemed || 0) > 0) {
         alreadyRedeemed = true;
+        if (promoObj.active !== false) {
+          promoDeactivated = await deactivatePromotionCode(env, rewardPromoId).catch(() => false);
+        }
       } else {
         promoDeactivated = await deactivatePromotionCode(env, rewardPromoId);
-        if (!promoDeactivated) {
+        if (!promoDeactivated && !alreadyRedeemed) {
           throw new Error(
             `referrals: Stripe refused to deactivate reward promo ${rewardPromoId} (${reason})`
           );

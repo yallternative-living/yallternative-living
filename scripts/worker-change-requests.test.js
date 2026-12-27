@@ -1503,12 +1503,14 @@ async function run() {
       const okData = await okRes.json();
       assert(okData.ok === true, "response ok is true");
       assert(/^YL-CR-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(okData.reference), "returns YL-CR reference");
-      eq(okData.changeRequest.requestType, "transfer_seat", "changeRequest has requestType=transfer_seat");
+      eq(
+        okData.changeRequest.requestType,
+        "transfer_seat",
+        "changeRequest has requestType=transfer_seat"
+      );
 
       // Zero PII in order_change_requests table
-      const d1Row = await env.STATE_DB.prepare(
-        "SELECT * FROM order_change_requests WHERE id = ?"
-      )
+      const d1Row = await env.STATE_DB.prepare("SELECT * FROM order_change_requests WHERE id = ?")
         .bind(okData.reference)
         .first();
       assert(Boolean(d1Row), "non-PII row persisted in order_change_requests");

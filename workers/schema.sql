@@ -546,7 +546,7 @@ CREATE INDEX IF NOT EXISTS promo_redemptions_coupon ON promo_redemptions (coupon
 -- v14 (2026-12-25): order_change_requests -- authenticated pre-fulfillment
 -- cancel, shipping-address edit, and workshop seat transfer requests from
 -- /orders.html (workers/state/change-requests.js, workers/routes/change-requests.js).
--- (v21 2026-12-26 adds 'transfer_seat' for workshop orders.)
+-- (v22 2026-12-26 adds 'transfer_seat' for workshop orders.)
 --
 -- Stores ONLY non-PII request metadata (reference id, session_id, email_hash,
 -- request_type, status, timestamps). Raw customer names, street addresses,

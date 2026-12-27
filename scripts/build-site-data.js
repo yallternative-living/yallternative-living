@@ -9465,7 +9465,10 @@ function renderStickyBarHtml(product, categoryLabel, imageManifest) {
 
 /** Absolute-root image path ("assets/img/x.jpg" -> "/assets/img/x.jpg"). */
 function rootImage(imgPath) {
-  const clean = String(imgPath || "").replace(/^\/+/, "");
+  const raw = String(imgPath || "").trim();
+  if (!raw || /^(?:javascript|vbscript|data):/i.test(raw)) return "";
+  if (/^https?:\/\//i.test(raw)) return raw;
+  const clean = raw.replace(/^(?:\/+|\.\.?\/)+/, "");
   return clean ? "/" + clean : "";
 }
 

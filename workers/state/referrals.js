@@ -349,3 +349,32 @@ export async function markReferralRewardRedeemed(db, rewardPromoId, now = Date.n
     .run();
   return { redeemed: Number(res && res.meta && res.meta.changes) > 0 };
 }
+
+/**
+ * Looks up a referral attribution row by its minted referrer reward
+ * `reward_promo_id` so preview and checkout paths can reject codes whose
+ * attribution was already redeemed or revoked in D1.
+ *
+ * @param {object} db D1 binding
+ * @param {string} rewardPromoId
+ * @returns {Promise<{referredSessionId: string, status: string, rewardExpiresAt: number|null}|null>}
+ */
+export async function getReferralAttributionByRewardPromoId(db, rewardPromoId) {
+  const pid = typeof rewardPromoId === "string" ? rewardPromoId.trim() : "";
+  if (!db || !pid) return null;
+  const row = await db
+    .prepare(
+      `SELECT referred_session_id, status, reward_expires_at
+       FROM referral_attributions
+       WHERE reward_promo_id = ?
+       LIMIT 1`
+    )
+    .bind(pid)
+    .first();
+  if (!row) return null;
+  return {
+    referredSessionId: String(row.referred_session_id),
+    status: String(row.status),
+    rewardExpiresAt: row.reward_expires_at != null ? Number(row.reward_expires_at) : null
+  };
+}

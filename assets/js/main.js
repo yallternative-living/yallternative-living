@@ -6468,25 +6468,44 @@
       return;
     }
     var tpl = bundlesList.querySelector?.("template");
+    var hash = window.location?.hash || "";
+    var hashTargetsBundles = /^#(?:gift-sets|(?:set|bundle)-)/.test(hash);
     if (
       tpl &&
       !(query && query.trim()) &&
       (!concern || concern === "all") &&
       (!scent || scent === "all") &&
+      (!price || price === "all") &&
       !(tags && tags.length) &&
       !(excludeAllergens && excludeAllergens.length) &&
-      window.location?.hash !== "#gift-sets" &&
+      !hashTargetsBundles &&
       window.YL_UTILS?.observeNear
     ) {
+      if (bundlesSection) bundlesSection.style.display = "";
       if (!tpl._o) {
-        tpl._o = window.YL_UTILS.observeNear(bundlesSection || bundlesList, () => {
+        var hydrateBundles = () => {
+          if (bundlesSection && bundlesSection.style.display === "none") return;
+          if (tpl._o) tpl._o.disconnect();
           tpl.remove();
           renderBundles(data);
-        });
+        };
+        tpl._o = window.YL_UTILS.observeNear(bundlesSection || bundlesList, hydrateBundles);
+        if (!tpl._h && typeof window.addEventListener === "function") {
+          tpl._h = () => {
+            if (/^#(?:gift-sets|(?:set|bundle)-)/.test(window.location?.hash || "")) {
+              hydrateBundles();
+              window.removeEventListener("hashchange", tpl._h);
+            }
+          };
+          window.addEventListener("hashchange", tpl._h);
+        }
       }
       return;
     }
     if (tpl?._o) tpl._o.disconnect();
+    if (tpl?._h && typeof window.removeEventListener === "function") {
+      window.removeEventListener("hashchange", tpl._h);
+    }
     var pMap = getProductMap();
     var filteredBundles = filterBundlesList(
       data.bundles,
@@ -15556,13 +15575,16 @@
 
   function swapPdpGalleryImage(src, activeThumb) {
     if (!src) return;
+    var safe = safeImageSrc(src);
+    if (!safe) return;
     var doc = document;
     var mainImg = byId("pdpMainImage");
     if (!mainImg) return;
     var gallery =
       (typeof mainImg.closest === "function" && mainImg.closest(".pdp-gallery")) ||
       qs(".pdp-gallery");
-    var normalized = String(src).replace(/^\/+/, "");
+    var normalized = String(safe).replace(/^(?:\/+|\.\.?\/)+/, "");
+    var resolvedUrl = rootAbsImage(normalized);
     var thumbs =
       gallery && typeof gallery.querySelectorAll === "function"
         ? Array.from(gallery.querySelectorAll(".pdp-thumb"))
@@ -15573,7 +15595,7 @@
         return (
           String(
             (typeof t.getAttribute === "function" && t.getAttribute("data-image")) || ""
-          ).replace(/^\/+/, "") === normalized
+          ).replace(/^(?:\/+|\.\.?\/)+/, "") === normalized
         );
       }) ||
       null;
@@ -15583,6 +15605,14 @@
         : "";
     var product = productId ? getProductMap().get(productId) : null;
     var picture = typeof mainImg.closest === "function" ? mainImg.closest("picture") : null;
+    var fallbackSwap = function () {
+      if (picture && typeof picture.querySelectorAll === "function") {
+        Array.from(picture.querySelectorAll("source")).forEach(function (s) {
+          s.remove();
+        });
+      }
+      mainImg.src = resolvedUrl;
+    };
     if (product) {
       var idx = matchedThumb ? parseInt(matchedThumb.getAttribute("data-idx"), 10) || 0 : 0;
       var alt =
@@ -15610,14 +15640,17 @@
         }
         target.replaceWith(fresh);
       } else {
-        mainImg.src = src;
+        fallbackSwap();
       }
     } else {
-      mainImg.src = src;
+      fallbackSwap();
     }
-    if (matchedThumb && thumbs.length) {
+    if (gallery && gallery.dataset) {
+      gallery.dataset.currentImage = resolvedUrl;
+    }
+    if (thumbs.length) {
       thumbs.forEach(function (t) {
-        var active = t === matchedThumb;
+        var active = Boolean(matchedThumb && t === matchedThumb);
         t.classList.toggle("is-active", active);
         t.setAttribute("aria-pressed", active ? "true" : "false");
       });
@@ -15996,7 +16029,9 @@
           var all = (gallery.getAttribute("data-images") || "").split("|").filter(Boolean);
           var current = (byId("pdpMainImage") || {}).currentSrc || all[0];
           var activeThumb = gallery.querySelector(".pdp-thumb.is-active");
-          var chosen = activeThumb ? activeThumb.getAttribute("data-image") : all[0];
+          var swapped = (gallery.dataset && gallery.dataset.currentImage) || "";
+          var chosen = swapped || (activeThumb ? activeThumb.getAttribute("data-image") : all[0]);
+          if (chosen && all.indexOf(chosen) === -1) all = [chosen].concat(all);
           if (typeof window.openLightbox === "function" && all.length) {
             window.openLightbox(all, chosen || current, productId);
           }

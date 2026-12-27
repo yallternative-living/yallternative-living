@@ -922,15 +922,19 @@ function describeChangeRequestHold(activeHold) {
   if (!activeHold) return "Change request";
   if (activeHold.requestType === "cancel_order") return "Cancellation requested";
   if (activeHold.requestType === "edit_address") return "Address update requested";
+  if (activeHold.requestType === "transfer_seat") return "Seat transfer requested";
   return "Change requested";
 }
 
 function buildHoldConflictResponse(activeHold, origin, env) {
   const label = describeChangeRequestHold(activeHold);
   const ref = activeHold.id ? ` (${activeHold.id})` : "";
+  const isTransfer = activeHold && activeHold.requestType === "transfer_seat";
   return json(
     {
-      error: `Order is on hold: ${label}${ref}. Resolve or decline the change request before marking shipped.`,
+      error: isTransfer
+        ? `Order is on hold: ${label}${ref}. Update the workshop roster and resolve or decline the request before marking fulfilled.`
+        : `Order is on hold: ${label}${ref}. Resolve or decline the change request before marking shipped.`,
       code: "fulfillment_hold",
       fulfillment_hold: true,
       change_request: {
