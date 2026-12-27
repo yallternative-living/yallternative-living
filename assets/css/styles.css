@@ -1092,6 +1092,7 @@ section {
   border: 1px solid var(--control-border);
   border-radius: var(--radius, 6px);
   padding: 6px 12px;
+  min-height: 44px;
   /* 16px, not 0.9rem: iOS Safari zooms the page into any form control
      under 16px the moment it takes focus, and this select only exists in
      the phone/tablet drawer (14.4px at 375px, red team 2026-10-09). */
@@ -4086,10 +4087,10 @@ section {
   line-height: 1;
   cursor: pointer;
   /* Every other icon control on the site (wish/cart toggles, gallery dots)
-     is explicitly sized to clear WCAG 2.2's 24x24 CSS px target-size floor
+     is explicitly sized to clear WCAG 2.2's 44x44 CSS px touch-target floor
      -- this one only had font-metrics deciding its hit box until now. */
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -12175,7 +12176,9 @@ dialog.yl-compare-modal::backdrop {
 }
 
 .yl-compare-prod-name {
-  display: block;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
   color: var(--paper);
   font-family: var(--font-display);
   font-size: var(--font-size-md);
@@ -12332,7 +12335,12 @@ dialog.yl-compare-modal::backdrop {
   }
 }
 
-@media (max-width: 768px), (pointer: coarse) {
+@media (max-width: 1024px), (pointer: coarse) {
+  #wishDrawer .btn-sm,
+  #ylCompareModal .btn-sm {
+    min-height: 44px;
+  }
+
   .yl-compare-variant-select {
     min-height: 44px;
     font-size: max(16px, 1rem);
