@@ -32,6 +32,7 @@
  *   POST /api/orders/claims          self-serve exchange / damage claim  (routes/claims.js)
  *   POST /api/orders/change-request  pre-fulfillment cancel / address edit (routes/change-requests.js)
  *   POST /api/orders/gift-card-resend self-serve gift card resend / send-now (routes/gift-card-deliveries.js)
+ *   POST /api/orders/email-preferences self-serve email topic preferences (routes/orders.js)
  *   GET  /api/unfulfilled-orders     admin fulfillment order list (routes/fulfillment.js)
  *   GET  /api/fulfillment/orders     admin fulfillment order list (routes/fulfillment.js)
  *   GET/POST /api/fulfillment/inventory  admin live inventory read/update (routes/fulfillment.js)
@@ -254,6 +255,7 @@ import { handleGiftReceipt } from "./routes/gift-receipt.js";
 import { handleMarketAlerts } from "./routes/market-alerts.js";
 import { handleSquareWebhook } from "./routes/square-webhook.js";
 import {
+  handleOrdersEmailPreferences,
   handleOrdersList,
   handleOrdersRequestCode,
   handleOrdersRequestLink,
@@ -2402,6 +2404,7 @@ const ROUTES = {
   "/orders/request-code": handleOrdersRequestCode,
   "/orders/verify-code": handleOrdersVerifyCode,
   "/orders": handleOrdersList,
+  "/orders/email-preferences": handleOrdersEmailPreferences,
   "/orders/claims": handleOrderClaim,
   "/orders/change-request": handleOrderChangeRequest,
   "/orders/gift-card-resend": handleGiftCardResend,

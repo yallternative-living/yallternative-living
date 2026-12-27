@@ -144,6 +144,7 @@ async function pageWith(browser, base, scenario) {
     claims: [],
     changeRequests: [],
     giftCardResends: [],
+    emailPreferences: [],
     orderStatus: [],
     loyaltyRedeem: [],
     loyaltyBalance: []
@@ -181,6 +182,33 @@ async function pageWith(browser, base, scenario) {
     if (pathname === "/api/orders/request-link") {
       seen.link.push({ method: req.method(), body: req.postData() || "" });
       const answer = scenario.link || { status: 200, body: { ok: true, message: "neutral" } };
+      return respond(answer.status, answer.body);
+    }
+    if (pathname === "/api/orders/email-preferences") {
+      const postBody = req.postData() || "";
+      seen.emailPreferences.push({
+        method: req.method(),
+        auth: req.headers().authorization || "",
+        body: postBody
+      });
+      const answer =
+        typeof scenario.emailPreferences === "function"
+          ? scenario.emailPreferences({
+              method: req.method(),
+              auth: req.headers().authorization || "",
+              body: postBody
+            })
+          : scenario.emailPreferences || {
+              status: 200,
+              body: {
+                ok: true,
+                emailPreferences: {
+                  bounced: false,
+                  manualSuppressed: false,
+                  topics: { lifecycle: true, restock: true, market: true, birthday: true }
+                }
+              }
+            };
       return respond(answer.status, answer.body);
     }
     if (pathname === "/api/orders/claims") {
@@ -3577,6 +3605,193 @@ async function main() {
       capPage.pageErrors.join(" | ")
     );
     await capPage.context.close();
+
+    /* ── 12. Inline Email preferences card (re-opt-in, unsubscribe, reload, read-only) ── */
+    console.log("\n12. Inline Email preferences card");
+    let serverPrefs = {
+      bounced: false,
+      manualSuppressed: false,
+      topics: { lifecycle: false, restock: false, market: false, birthday: false }
+    };
+    const prefsPage = await pageWith(browser, base, {
+      list: () => ({
+        status: 200,
+        body: {
+          ...ORDERS,
+          sessionToken: "v1.prefs-session-token.sig",
+          emailPreferences: {
+            bounced: serverPrefs.bounced,
+            manualSuppressed: serverPrefs.manualSuppressed,
+            topics: { ...serverPrefs.topics }
+          }
+        }
+      }),
+      emailPreferences: ({ body }) => {
+        const parsed = JSON.parse(body || "{}");
+        if (parsed.unsubscribeAll) {
+          serverPrefs.topics = { lifecycle: false, restock: false, market: false, birthday: false };
+        } else if (parsed.topics) {
+          serverPrefs.topics = {
+            lifecycle: Boolean(parsed.topics.lifecycle),
+            restock: Boolean(parsed.topics.restock),
+            market: Boolean(parsed.topics.market),
+            birthday: Boolean(parsed.topics.birthday)
+          };
+        }
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            emailPreferences: {
+              bounced: false,
+              manualSuppressed: false,
+              topics: { ...serverPrefs.topics }
+            }
+          }
+        };
+      }
+    });
+    await prefsPage.page.goto(`${base}/orders.html?token=v1.prefs-magic.sig`, {
+      waitUntil: "networkidle2"
+    });
+    const initialPrefsUi = await waitFor(prefsPage.page, () => {
+      const card = document.querySelector("#ordersList .orders-email-prefs");
+      if (!card) return null;
+      const checks = Array.from(card.querySelectorAll('input[type="checkbox"][data-topic]'));
+      return {
+        count: checks.length,
+        states: Object.fromEntries(checks.map((c) => [c.getAttribute("data-topic"), c.checked])),
+        hasSave: !!card.querySelector(".orders-email-prefs-save"),
+        hasUnsub: !!card.querySelector(".orders-email-prefs-unsub"),
+        hasFieldset: !!card.querySelector("fieldset > legend")
+      };
+    });
+    check(
+      "email preferences card renders all 4 topic checkboxes, fieldset/legend, and action buttons",
+      !!initialPrefsUi &&
+        initialPrefsUi.count === 4 &&
+        initialPrefsUi.hasSave &&
+        initialPrefsUi.hasUnsub &&
+        initialPrefsUi.hasFieldset &&
+        initialPrefsUi.states.lifecycle === false &&
+        initialPrefsUi.states.restock === false &&
+        initialPrefsUi.states.market === false &&
+        initialPrefsUi.states.birthday === false,
+      JSON.stringify(initialPrefsUi)
+    );
+
+    // Unsubscribed buyer re-enables Back-in-stock alerts and Birthday club rewards
+    await prefsPage.page.click('.orders-email-prefs input[data-topic="restock"]');
+    await prefsPage.page.click('.orders-email-prefs input[data-topic="birthday"]');
+    await prefsPage.page.click(".orders-email-prefs-save");
+    const savedMsg = await waitFor(prefsPage.page, () => {
+      const el = document.querySelector(".orders-email-prefs-status");
+      return el && /Preferences saved/i.test(el.textContent) ? el.textContent.trim() : null;
+    });
+    check(
+      "saving selected topics shows inline Preferences saved confirmation",
+      !!savedMsg,
+      savedMsg
+    );
+    check(
+      "POST /api/orders/email-preferences sends Bearer session token and 4 topic booleans",
+      prefsPage.seen.emailPreferences.length === 1 &&
+        prefsPage.seen.emailPreferences[0].auth === "Bearer v1.prefs-session-token.sig" &&
+        JSON.parse(prefsPage.seen.emailPreferences[0].body).topics.restock === true &&
+        JSON.parse(prefsPage.seen.emailPreferences[0].body).topics.birthday === true &&
+        JSON.parse(prefsPage.seen.emailPreferences[0].body).topics.lifecycle === false &&
+        JSON.parse(prefsPage.seen.emailPreferences[0].body).topics.market === false,
+      JSON.stringify(prefsPage.seen.emailPreferences)
+    );
+
+    // Reloading /orders.html with the active session token displays the updated topic states
+    await prefsPage.page.reload({ waitUntil: "networkidle2" });
+    const reloadedPrefs = await waitFor(prefsPage.page, () => {
+      const card = document.querySelector("#ordersList .orders-email-prefs");
+      if (!card) return null;
+      const checks = Array.from(card.querySelectorAll('input[type="checkbox"][data-topic]'));
+      return Object.fromEntries(checks.map((c) => [c.getAttribute("data-topic"), c.checked]));
+    });
+    check(
+      "reloading /orders.html with active session token displays updated topic states",
+      !!reloadedPrefs &&
+        reloadedPrefs.restock === true &&
+        reloadedPrefs.birthday === true &&
+        reloadedPrefs.lifecycle === false &&
+        reloadedPrefs.market === false,
+      JSON.stringify(reloadedPrefs)
+    );
+
+    // Clicking Unsubscribe from all emails turns all four topics off
+    await prefsPage.page.click(".orders-email-prefs-unsub");
+    const unsubState = await waitFor(prefsPage.page, () => {
+      const status = document.querySelector(".orders-email-prefs-status");
+      if (!status || !/Unsubscribed/i.test(status.textContent)) return null;
+      const checks = Array.from(
+        document.querySelectorAll('.orders-email-prefs input[type="checkbox"][data-topic]')
+      );
+      return {
+        status: status.textContent.trim(),
+        allOff: checks.every((c) => c.checked === false)
+      };
+    });
+    check(
+      "Unsubscribe from all emails unchecks all topics and shows confirmation",
+      !!unsubState && unsubState.allOff === true,
+      JSON.stringify(unsubState)
+    );
+    check(
+      "no uncaught page errors during editable email preferences flow",
+      prefsPage.pageErrors.length === 0,
+      prefsPage.pageErrors.join(" | ")
+    );
+    await prefsPage.context.close();
+
+    // Hard-bounced buyer sees read-only notice and disabled topic controls
+    const bouncedPage = await pageWith(browser, base, {
+      list: {
+        status: 200,
+        body: {
+          ...ORDERS,
+          sessionToken: "v1.bounced-session.sig",
+          emailPreferences: {
+            bounced: true,
+            manualSuppressed: false,
+            topics: { lifecycle: false, restock: false, market: false, birthday: false }
+          }
+        }
+      }
+    });
+    await bouncedPage.page.goto(`${base}/orders.html?token=v1.bounced-magic.sig`, {
+      waitUntil: "networkidle2"
+    });
+    const bouncedUi = await waitFor(bouncedPage.page, () => {
+      const card = document.querySelector("#ordersList .orders-email-prefs");
+      if (!card) return null;
+      const notice = card.querySelector(".orders-email-prefs-notice");
+      const mail = card.querySelector(".orders-email-prefs-support-link");
+      const checks = Array.from(card.querySelectorAll('input[type="checkbox"][data-topic]'));
+      return {
+        hasNotice: !!notice,
+        noticeText: notice ? notice.textContent : "",
+        mailto: mail ? mail.getAttribute("href") : "",
+        allDisabled: checks.length === 4 && checks.every((c) => c.disabled === true),
+        hasSaveBtn: !!card.querySelector(".orders-email-prefs-save"),
+        hasUnsubBtn: !!card.querySelector(".orders-email-prefs-unsub")
+      };
+    });
+    check(
+      "hard-bounced buyer sees read-only delivery paused notice, support email, and disabled checkboxes",
+      !!bouncedUi &&
+        bouncedUi.hasNotice &&
+        /bounced/i.test(bouncedUi.noticeText) &&
+        bouncedUi.mailto === "mailto:orders@yallternativeliving.com" &&
+        bouncedUi.allDisabled &&
+        !bouncedUi.hasSaveBtn &&
+        !bouncedUi.hasUnsubBtn,
+      JSON.stringify(bouncedUi)
+    );
+    await bouncedPage.context.close();
   } finally {
     await browser.close();
     server.close();
