@@ -873,6 +873,275 @@ async function run() {
 
       await page.close();
     }
+
+    // ---- Mobile #giftCardModal interactive validation, custom amount, and balance tab ----
+    for (const vp of [
+      { width: 375, height: 812 },
+      { width: 390, height: 844 }
+    ]) {
+      const tag = `Modal (${vp.width}x${vp.height}): `;
+      const page = await browser.newPage();
+      await page.evaluateOnNewDocument(() => {
+        try {
+          localStorage.removeItem("yl-lang");
+          localStorage.removeItem("yl-cart-v1");
+          localStorage.removeItem("yl_applied_gift_card");
+        } catch {
+          /* ignore */
+        }
+      });
+      await page.setViewport({
+        width: vp.width,
+        height: vp.height,
+        deviceScaleFactor: 1,
+        isMobile: true,
+        hasTouch: true
+      });
+      await page.setRequestInterception(true);
+      page.on("request", (req) => {
+        if (req.url().endsWith("/api/gift-card-balance")) {
+          return void req
+            .respond({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({
+                valid: true,
+                code: "YALL-ABCD-2345-EFGH",
+                balance: 42.5,
+                formattedBalance: "$42.50",
+                initialAmount: 50
+              })
+            })
+            .catch(() => {});
+        }
+        req.continue().catch(() => {});
+      });
+
+      const pageErrors = [];
+      page.on("pageerror", (err) => pageErrors.push(err.message));
+
+      await page.goto(base + "/shop.html#gift-cards", {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+      await page.waitForSelector("#giftCardModal[open]", { timeout: 5000 });
+
+      // 1. Balance-tab input checks (font-size >= 16px, tap height >= 44px, empty validation, lookup)
+      await page.click("#tabCheckGiftCardBalance");
+      const balanceTabState = await page.evaluate(() => {
+        const panel = document.getElementById("giftCardBalancePanel");
+        const input = document.getElementById("giftCardBalanceInput");
+        const submitBtn = document.getElementById("checkBalanceSubmitBtn");
+        const modal = document.getElementById("giftCardModal");
+        const inputRect = input ? input.getBoundingClientRect() : null;
+        const btnRect = submitBtn ? submitBtn.getBoundingClientRect() : null;
+        return {
+          panelVisible: !!panel && !panel.hidden && getComputedStyle(panel).display !== "none",
+          inputFontSize: input ? parseFloat(getComputedStyle(input).fontSize) : 0,
+          inputHeight: inputRect ? Math.round(inputRect.height * 10) / 10 : 0,
+          btnHeight: btnRect ? Math.round(btnRect.height * 10) / 10 : 0,
+          modalOverflow: modal ? modal.scrollWidth - modal.clientWidth : 0
+        };
+      });
+      check(
+        `${tag}#giftCardBalancePanel opens with >= 16px input font-size (got ${balanceTabState.inputFontSize}px) and >= 44px tap targets`,
+        balanceTabState.panelVisible &&
+          balanceTabState.inputFontSize >= 16 &&
+          balanceTabState.inputHeight >= 44 &&
+          balanceTabState.btnHeight >= 44 &&
+          balanceTabState.modalOverflow <= 1,
+        JSON.stringify(balanceTabState)
+      );
+
+      // Empty balance submit sets aria-invalid + visible error
+      await page.click("#checkBalanceSubmitBtn");
+      const mobileEmptyBalance = await page.evaluate(() => {
+        const input = document.getElementById("giftCardBalanceInput");
+        const result = document.getElementById("giftCardBalanceResult");
+        return {
+          ariaInvalid: input ? input.getAttribute("aria-invalid") : null,
+          ariaDescribedBy: input ? input.getAttribute("aria-describedby") : null,
+          visible: !!result && !result.hidden && result.textContent.trim().length > 0
+        };
+      });
+      check(
+        `${tag}empty balance submit shows accessible error state`,
+        mobileEmptyBalance.ariaInvalid === "true" &&
+          mobileEmptyBalance.ariaDescribedBy === "giftCardBalanceResult" &&
+          mobileEmptyBalance.visible,
+        JSON.stringify(mobileEmptyBalance)
+      );
+
+      // Valid balance lookup renders result without overflow
+      await page.type("#giftCardBalanceInput", "yallabcd2345efgh");
+      await page.click("#checkBalanceSubmitBtn");
+      await page.waitForSelector("#applyCheckedGiftCardBtn", { timeout: 5000 });
+      const mobileBalanceResult = await page.evaluate(() => {
+        const modal = document.getElementById("giftCardModal");
+        const result = document.getElementById("giftCardBalanceResult");
+        return {
+          hasAmount: !!result && result.textContent.includes("$42.50"),
+          modalOverflow: modal ? modal.scrollWidth - modal.clientWidth : 0
+        };
+      });
+      check(
+        `${tag}balance lookup renders $42.50 result with no modal overflow`,
+        mobileBalanceResult.hasAmount && mobileBalanceResult.modalOverflow <= 1,
+        JSON.stringify(mobileBalanceResult)
+      );
+
+      // 2. Switch back to Purchase tab and test custom-amount entry (49.99, 1e2, empty)
+      await page.click("#tabPurchaseGiftCard");
+      await page.click("#customPresetBtn");
+
+      const decimalEntry = await page.evaluate(() => {
+        const input = document.getElementById("customGiftAmount");
+        const display = document.getElementById("giftCardAmountDisplay");
+        const cta = document.getElementById("addGiftCardBtnText");
+        const note = document.getElementById("customGiftAmountNote");
+        input.value = "49.99";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        const afterInput = {
+          display: display ? display.textContent.trim() : "",
+          cta: cta ? cta.textContent.trim() : "",
+          note: note ? note.textContent.trim() : ""
+        };
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        return {
+          afterInput,
+          afterChangeVal: input.value,
+          afterChangeDisplay: display ? display.textContent.trim() : "",
+          inputFontSize: parseFloat(getComputedStyle(input).fontSize)
+        };
+      });
+      check(
+        `${tag}custom amount 49.99 rounds to $50 on input and change`,
+        decimalEntry.afterInput.display === "$50" &&
+          decimalEntry.afterInput.cta === "Add $50 Gift Card to Cart" &&
+          /rounded to \$50\./i.test(decimalEntry.afterInput.note) &&
+          decimalEntry.afterChangeVal === "50" &&
+          decimalEntry.afterChangeDisplay === "$50" &&
+          decimalEntry.inputFontSize >= 16,
+        JSON.stringify(decimalEntry)
+      );
+
+      const sciEntry = await page.evaluate(() => {
+        const input = document.getElementById("customGiftAmount");
+        const display = document.getElementById("giftCardAmountDisplay");
+        const cta = document.getElementById("addGiftCardBtnText");
+        input.value = "1e2";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        const afterInputDisplay = display ? display.textContent.trim() : "";
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        return {
+          afterInputDisplay,
+          afterChangeVal: input.value,
+          afterChangeDisplay: display ? display.textContent.trim() : "",
+          cta: cta ? cta.textContent.trim() : ""
+        };
+      });
+      check(
+        `${tag}custom amount 1e2 sets amount to $100 on input and change`,
+        sciEntry.afterInputDisplay === "$100" &&
+          sciEntry.afterChangeVal === "100" &&
+          sciEntry.afterChangeDisplay === "$100" &&
+          sciEntry.cta === "Add $100 Gift Card to Cart",
+        JSON.stringify(sciEntry)
+      );
+
+      // Clearing custom amount resets stale $100 display back to $25
+      const clearedEntry = await page.evaluate(() => {
+        const input = document.getElementById("customGiftAmount");
+        const display = document.getElementById("giftCardAmountDisplay");
+        input.value = "";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        return { display: display ? display.textContent.trim() : "" };
+      });
+      check(
+        `${tag}clearing custom amount does not leave stale $100 price`,
+        clearedEntry.display === "$25",
+        JSON.stringify(clearedEntry)
+      );
+
+      // Re-enter 49.99 so the mobile modal screenshot & cart add reflect $50
+      await page.evaluate(() => {
+        const input = document.getElementById("customGiftAmount");
+        input.value = "49.99";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      });
+
+      // 3. Interactive email validation: reject internal space, accept padded email
+      await page.evaluate(() => {
+        const email = document.getElementById("giftRecipientEmail");
+        const sender = document.getElementById("giftSenderName");
+        email.value = "john doe@example.com";
+        email.dispatchEvent(new Event("input", { bubbles: true }));
+        sender.value = "Savanna";
+        sender.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await page.click("#addGiftCardBtn");
+      const spaceEmailState = await page.evaluate(() => {
+        const email = document.getElementById("giftRecipientEmail");
+        const err = document.getElementById("giftRecipientEmailError");
+        let cartItems;
+        try {
+          const parsed = JSON.parse(localStorage.getItem("yl-cart-v1") || "[]");
+          cartItems = Array.isArray(parsed) ? parsed : (parsed && parsed.items) || [];
+        } catch {
+          cartItems = [];
+        }
+        return {
+          ariaInvalid: email ? email.getAttribute("aria-invalid") : null,
+          errorVisible: !!err && !err.hidden && err.textContent.trim().length > 0,
+          cartCount: cartItems.length
+        };
+      });
+      check(
+        `${tag}internal-space email "john doe@example.com" is rejected inline`,
+        spaceEmailState.ariaInvalid === "true" &&
+          spaceEmailState.errorVisible &&
+          spaceEmailState.cartCount === 0,
+        JSON.stringify(spaceEmailState)
+      );
+
+      if (process.env.CAPTURE_SCREENSHOTS === "1" && vp.width === 390) {
+        await page.screenshot({ path: "/tmp/gift-card-modal-mobile.png" });
+      }
+
+      // Outer whitespace email is accepted and trimmed when adding to cart
+      await page.evaluate(() => {
+        const email = document.getElementById("giftRecipientEmail");
+        email.value = "  mama@gmail.com  ";
+        email.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await page.click("#addGiftCardBtn");
+      await new Promise((r) => setTimeout(r, 200));
+      const addedMobile = await page.evaluate(() => {
+        let items;
+        try {
+          const parsed = JSON.parse(localStorage.getItem("yl-cart-v1") || "[]");
+          items = Array.isArray(parsed) ? parsed : (parsed && parsed.items) || [];
+        } catch {
+          items = [];
+        }
+        return {
+          count: items.length,
+          first: items[0] || null
+        };
+      });
+      check(
+        `${tag}padded email "  mama@gmail.com  " adds $50 gift card with trimmed email`,
+        addedMobile.count === 1 &&
+          addedMobile.first &&
+          addedMobile.first.giftRecipientEmail === "mama@gmail.com" &&
+          addedMobile.first.variantLabel === "Preset $50",
+        JSON.stringify(addedMobile)
+      );
+
+      check(`${tag}zero uncaught page errors`, pageErrors.length === 0, pageErrors.join("; "));
+      await page.close();
+    }
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));
