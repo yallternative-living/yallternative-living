@@ -1674,6 +1674,97 @@ async function run() {
       );
       await page.browserContext().close();
     }
+
+    {
+      console.log(
+        `\n10d. Desktop intro wraps without clipping and filter drawer title tracks viewport`
+      );
+      const WIDE = { name: "desktop 1440x900", width: 1440, height: 900 };
+      const page = await openPage(browser, base, WIDE, "/shop.html");
+      const desktopIntro = await page.evaluate(() => {
+        const lede = document.getElementById("shopLede");
+        const more = document.getElementById("shopLedeMoreBtn");
+        const title = document.getElementById("shopFilterSheetTitle");
+        if (!lede || !more || !title) return null;
+        return {
+          textLen: lede.textContent.trim().length,
+          scrollW: lede.scrollWidth,
+          clientW: lede.clientWidth,
+          scrollH: lede.scrollHeight,
+          clientH: lede.clientHeight,
+          moreShown: more.offsetParent !== null,
+          pageOverflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+          sheetTitle: title.textContent.trim()
+        };
+      });
+      check("desktop #shopLede, #shopLedeMoreBtn, and #shopFilterSheetTitle exist", !!desktopIntro);
+      if (desktopIntro) {
+        check(
+          "desktop #shopLede wraps cleanly with no horizontal or vertical clipping",
+          desktopIntro.textLen > 80 &&
+            desktopIntro.clientW > 0 &&
+            desktopIntro.scrollW <= desktopIntro.clientW + 1 &&
+            desktopIntro.scrollH <= desktopIntro.clientH + 1 &&
+            !desktopIntro.pageOverflow,
+          JSON.stringify(desktopIntro)
+        );
+        check(
+          "desktop keeps #shopLedeMoreBtn hidden",
+          !desktopIntro.moreShown,
+          JSON.stringify(desktopIntro)
+        );
+        check(
+          "desktop #shopFilterSheetTitle reads Filter",
+          desktopIntro.sheetTitle === "Filter",
+          JSON.stringify(desktopIntro)
+        );
+      }
+
+      await page.setViewport({
+        width: PHONE.width,
+        height: PHONE.height,
+        deviceScaleFactor: 1
+      });
+      await sleep(200);
+      const resizedPhoneTitle = await page.evaluate(() => {
+        const title = document.getElementById("shopFilterSheetTitle");
+        return title ? title.textContent.trim() : null;
+      });
+      check(
+        "resizing to phone width updates #shopFilterSheetTitle to Filter & sort",
+        resizedPhoneTitle === "Filter & sort",
+        `title=${JSON.stringify(resizedPhoneTitle)}`
+      );
+
+      await page.setViewport({
+        width: DESKTOP.width,
+        height: DESKTOP.height,
+        deviceScaleFactor: 1
+      });
+      await sleep(200);
+      const resizedDesktopTitle = await page.evaluate(() => {
+        const title = document.getElementById("shopFilterSheetTitle");
+        return title ? title.textContent.trim() : null;
+      });
+      check(
+        "resizing back to desktop width restores #shopFilterSheetTitle to Filter",
+        resizedDesktopTitle === "Filter",
+        `title=${JSON.stringify(resizedDesktopTitle)}`
+      );
+      await page.browserContext().close();
+
+      const phonePage = await openPage(browser, base, PHONE, "/shop.html");
+      const phoneSheetTitle = await phonePage.evaluate(() => {
+        const title = document.getElementById("shopFilterSheetTitle");
+        return title ? title.textContent.trim() : null;
+      });
+      check(
+        "fresh phone load sets #shopFilterSheetTitle to Filter & sort",
+        phoneSheetTitle === "Filter & sort",
+        `title=${JSON.stringify(phoneSheetTitle)}`
+      );
+      await phonePage.browserContext().close();
+    }
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));
