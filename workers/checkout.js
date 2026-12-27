@@ -1492,7 +1492,7 @@ function truncate(s, max) {
 const MAX_EMAIL_LEN = 254; // RFC 5321 practical maximum
 
 function validateGiftRecipientEmail(raw) {
-  const clean = stripControlChars(raw).replace(/\s+/g, "");
+  const clean = stripControlChars(raw);
   if (
     !clean ||
     clean.length > MAX_EMAIL_LEN ||
