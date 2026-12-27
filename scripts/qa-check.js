@@ -4082,23 +4082,25 @@ try {
 section("Minified output is not committed");
 (function () {
   var marker = "/*! minified by scripts/minify-assets.js */";
-  ["assets/js", "assets/js/locales", "assets/css"].forEach(function (dir) {
-    var abs = path.join(ROOT, dir);
-    if (!fs.existsSync(abs)) return;
-    fs.readdirSync(abs)
-      .filter(function (f) {
-        return /\.(js|css)$/.test(f);
-      })
-      .forEach(function (f) {
-        var rel = dir + "/" + f;
-        var text = fs.readFileSync(path.join(abs, f), "utf8");
-        if (text.trimEnd().endsWith(marker)) {
-          fail(rel, "carries the minify marker -- minified output was committed");
-        } else {
-          ok(rel + " is readable source");
-        }
-      });
-  });
+  ["assets/js", "assets/js/modules", "assets/js/locales", "assets/css", "admin"].forEach(
+    function (dir) {
+      var abs = path.join(ROOT, dir);
+      if (!fs.existsSync(abs)) return;
+      fs.readdirSync(abs)
+        .filter(function (f) {
+          return /\.(js|css)$/.test(f);
+        })
+        .forEach(function (f) {
+          var rel = dir + "/" + f;
+          var text = fs.readFileSync(path.join(abs, f), "utf8");
+          if (text.trimEnd().endsWith(marker)) {
+            fail(rel, "carries the minify marker -- minified output was committed");
+          } else {
+            ok(rel + " is readable source");
+          }
+        });
+    }
+  );
 })();
 
 section("Lockfile hygiene (one package manager, in sync with package.json)");
