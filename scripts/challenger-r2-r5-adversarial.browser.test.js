@@ -214,7 +214,7 @@ function testGoogleMerchantJsonLd() {
     if (crumbMatch && rawProd) {
       const crumb = crumbMatch[1];
       assert(
-        crumb.includes('<a href="../index.html">Home</a>') &&
+        crumb.includes('<a href="/">Home</a>') &&
           crumb.includes('<a href="../shop.html">Shop</a>') &&
           crumb.includes(`href="../shop.html#${rawProd.category}"`),
         `[${file}] breadcrumb is Home > Shop > Category(#${rawProd && rawProd.category}) > Product`

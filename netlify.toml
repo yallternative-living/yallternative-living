@@ -270,6 +270,12 @@
 # could shadow the /api/* proxy above. Generated from the page list by
 # scripts/build-security-headers.js; add a page and its rule appears.
 [[redirects]]
+  from = "/index.html"
+  to = "/"
+  status = 301
+  force = true
+
+[[redirects]]
   from = "/about"
   to = "/about.html"
   status = 301
