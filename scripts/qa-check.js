@@ -5422,6 +5422,114 @@ try {
     }
   });
 
+  // Verify PDP section order (#pdpReviews after .pdp-info and before upsells)
+  // and that .pdp-related does not duplicate #pdpRitualSection companions.
+  var pdpOrderChecked = 0;
+  var pdpDedupeChecked = 0;
+  PRODUCTS.forEach(function (p) {
+    var pdpHtmlPath = path.join(ROOT, "products", p.id + ".html");
+    if (!fs.existsSync(pdpHtmlPath)) return;
+    var pdpHtml = fs.readFileSync(pdpHtmlPath, "utf8");
+    var infoIdx = pdpHtml.indexOf('class="pdp-info"');
+    var reviewsIdx = pdpHtml.indexOf('id="pdpReviews"');
+    var bundlesIdx = pdpHtml.indexOf('id="pdpBundlesSection"');
+    var ritualIdx = pdpHtml.indexOf('id="pdpRitualSection"');
+    var relatedIdx = pdpHtml.indexOf('class="pdp-related');
+    pdpOrderChecked++;
+
+    if (infoIdx === -1 || reviewsIdx === -1 || !(infoIdx < reviewsIdx)) {
+      fail(
+        p.id + ": #pdpReviews must appear after .pdp-info",
+        "Check renderProductPdpHtml in scripts/build-site-data.js"
+      );
+    } else if (bundlesIdx !== -1 && !(reviewsIdx < bundlesIdx)) {
+      fail(
+        p.id + ": #pdpReviews must precede #pdpBundlesSection",
+        "Move renderPdpReviewsHtml above bundlesSectionHtml in scripts/build-site-data.js"
+      );
+    } else if (ritualIdx !== -1 && !(reviewsIdx < ritualIdx)) {
+      fail(
+        p.id + ": #pdpReviews must precede #pdpRitualSection",
+        "Move renderPdpReviewsHtml above ritualSectionHtml in scripts/build-site-data.js"
+      );
+    } else if (bundlesIdx !== -1 && ritualIdx !== -1 && !(bundlesIdx < ritualIdx)) {
+      fail(
+        p.id + ": #pdpBundlesSection must precede #pdpRitualSection",
+        "Keep bundlesSectionHtml before ritualSectionHtml in scripts/build-site-data.js"
+      );
+    } else if (relatedIdx !== -1 && !(reviewsIdx < relatedIdx)) {
+      fail(
+        p.id + ": #pdpReviews must precede .pdp-related",
+        "Keep renderPdpReviewsHtml before renderRelatedProductsHtml in scripts/build-site-data.js"
+      );
+    } else {
+      ok(p.id + ": PDP places #pdpReviews after .pdp-info and before upsell sections");
+    }
+
+    if (ritualIdx !== -1 && relatedIdx !== -1) {
+      pdpDedupeChecked++;
+      var ritualEnd = pdpHtml.indexOf("</section>", ritualIdx);
+      var ritualSlice = ritualEnd !== -1 ? pdpHtml.slice(ritualIdx, ritualEnd) : "";
+      var relatedEnd = pdpHtml.indexOf("</section>", relatedIdx);
+      var relatedSlice = relatedEnd !== -1 ? pdpHtml.slice(relatedIdx, relatedEnd) : "";
+
+      var ritualIds = [];
+      var ritualRe = /class="pdp-ritual-item[^"]*"\s+data-product-id="([^"]+)"/g;
+      var rm;
+      while ((rm = ritualRe.exec(ritualSlice)) !== null) {
+        if (rm[1] !== p.id) ritualIds.push(rm[1]);
+      }
+
+      var relatedIds = [];
+      var relatedRe = /class="card related-card"\s+data-id="([^"]+)"/g;
+      var relm;
+      while ((relm = relatedRe.exec(relatedSlice)) !== null) {
+        relatedIds.push(relm[1]);
+      }
+
+      var overlap = relatedIds.filter(function (id) {
+        return ritualIds.indexOf(id) !== -1;
+      });
+      if (ritualIds.length === 0 || relatedIds.length === 0) {
+        fail(
+          p.id + ": could not extract ritual or related IDs for deduplication check",
+          "Verify .pdp-ritual-item data-product-id and .related-card data-id markup"
+        );
+      } else if (overlap.length > 0) {
+        fail(
+          p.id + ": .pdp-related duplicates #pdpRitualSection item(s): " + overlap.join(", "),
+          "Filter ritual companion IDs out of renderRelatedProductsHtml"
+        );
+      } else {
+        ok(
+          p.id +
+            ": .pdp-related (" +
+            relatedIds.length +
+            " cards) has zero overlap with #pdpRitualSection (" +
+            ritualIds.length +
+            " companions)"
+        );
+      }
+    }
+  });
+  if (pdpOrderChecked >= 10 && pdpDedupeChecked >= 4) {
+    ok(
+      "PDP ordering (" +
+        pdpOrderChecked +
+        " pages) and ritual-related deduplication (" +
+        pdpDedupeChecked +
+        " pages) verified"
+    );
+  } else {
+    fail(
+      "PDP ordering/deduplication check covered too few pages (order=" +
+        pdpOrderChecked +
+        ", dedupe=" +
+        pdpDedupeChecked +
+        ")"
+    );
+  }
+
   // Verify CMS config declarations
   var cmsConfig = fs.readFileSync(path.join(ROOT, "admin/config.yml"), "utf8");
   if (/name:\s*pairsWith/.test(cmsConfig) && /name:\s*ritualTitle/.test(cmsConfig)) {
