@@ -2105,7 +2105,6 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   .fulfillment-status-chips {
     flex-wrap: nowrap;
     overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
     gap: 6px;
   }
@@ -2162,7 +2161,7 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     padding: 0;
     margin: -1px;
     overflow: hidden;
-    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
     white-space: nowrap;
     border: 0;
   }

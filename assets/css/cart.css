@@ -859,7 +859,6 @@
   overflow-x: auto;
   scroll-snap-type: x mandatory;
   padding: 2px 2px 6px;
-  -webkit-overflow-scrolling: touch;
   scrollbar-width: thin;
 }
 .yl-cart-upsell-list::-webkit-scrollbar {

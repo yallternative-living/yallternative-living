@@ -222,10 +222,11 @@ section("CSS Safari / WebKit parity");
     var stack = [];
     var buf = "";
     var line = 1;
+    var declStartLine = null;
     var parenDepth = 0;
     var quote = null;
 
-    function flushDecl(target, raw) {
+    function flushDecl(target, raw, startLine) {
       var text = raw.trim();
       if (!text) return;
       var colon = text.indexOf(":");
@@ -235,7 +236,8 @@ section("CSS Safari / WebKit parity");
         val: text
           .slice(colon + 1)
           .trim()
-          .replace(/\s+/g, " ")
+          .replace(/\s+/g, " "),
+        line: startLine || line
       });
     }
 
@@ -267,6 +269,7 @@ section("CSS Safari / WebKit parity");
       }
 
       if (ch === '"' || ch === "'") {
+        if (declStartLine === null) declStartLine = line;
         quote = ch;
         buf += ch;
         continue;
@@ -279,6 +282,7 @@ section("CSS Safari / WebKit parity");
       }
 
       if (ch === "(") {
+        if (declStartLine === null) declStartLine = line;
         parenDepth++;
         buf += ch;
         continue;
@@ -290,8 +294,9 @@ section("CSS Safari / WebKit parity");
       }
 
       if (parenDepth === 0 && ch === ";") {
-        if (stack.length) flushDecl(stack[stack.length - 1], buf);
+        if (stack.length) flushDecl(stack[stack.length - 1], buf, declStartLine);
         buf = "";
+        declStartLine = null;
         continue;
       }
 
@@ -302,19 +307,24 @@ section("CSS Safari / WebKit parity");
           declarations: []
         });
         buf = "";
+        declStartLine = null;
         continue;
       }
 
       if (parenDepth === 0 && ch === "}") {
         if (stack.length) {
           var closed = stack.pop();
-          flushDecl(closed, buf);
+          flushDecl(closed, buf, declStartLine);
           blocks.push(closed);
         }
         buf = "";
+        declStartLine = null;
         continue;
       }
 
+      if (declStartLine === null && !/\s/.test(ch)) {
+        declStartLine = line;
+      }
       buf += ch;
     }
 
@@ -417,6 +427,94 @@ section("CSS Safari / WebKit parity");
       "all " +
         vhMaxHeightBlocksChecked +
         " 100vh max-height blocks across styles.css & cart.css carry a 100dvh override"
+    );
+  }
+
+  /* Deprecated / non-standard CSS property guard across assets/css/ and admin/.
+     Scoped strictly to verified obsolete properties so valid vendor prefixes
+     like -webkit-backdrop-filter and -webkit-line-clamp never trigger false positives. */
+  var DEPRECATED_CSS_PROPS = {
+    "-webkit-overflow-scrolling": "remove (native momentum scrolling is standard)",
+    clip: "use clip-path: inset(50%) instead",
+    "page-break-before": "use break-before instead",
+    "page-break-after": "use break-after instead",
+    "page-break-inside": "use break-inside instead"
+  };
+
+  function collectCssFiles(dirRel) {
+    var base = path.join(ROOT, dirRel);
+    if (!fs.existsSync(base)) {
+      fail("CSS deprecation scan", dirRel + " directory is missing");
+      return [];
+    }
+    var found = [];
+    (function walkCss(dir) {
+      fs.readdirSync(dir)
+        .sort()
+        .forEach(function (entry) {
+          if (entry.startsWith(".")) return;
+          var full = path.join(dir, entry);
+          var stat = fs.statSync(full);
+          if (stat.isDirectory()) walkCss(full);
+          else if (entry.endsWith(".css")) {
+            found.push(path.relative(ROOT, full).replace(/\\/g, "/"));
+          }
+        });
+    })(base);
+    return found;
+  }
+
+  var deprecatedScanFiles = collectCssFiles("assets/css").concat(collectCssFiles("admin"));
+  var deprecatedHits = [];
+  var deprecatedDeclsScanned = 0;
+
+  deprecatedScanFiles.forEach(function (rel) {
+    var full = path.join(ROOT, rel);
+    var src = fs.readFileSync(full, "utf8");
+    var blocks = parseCssBlocks(src);
+    blocks.forEach(function (block) {
+      block.declarations.forEach(function (decl) {
+        deprecatedDeclsScanned++;
+        if (Object.prototype.hasOwnProperty.call(DEPRECATED_CSS_PROPS, decl.prop)) {
+          deprecatedHits.push(
+            rel +
+              ":" +
+              decl.line +
+              " (" +
+              (block.selector || "<anonymous>") +
+              ") declares deprecated " +
+              decl.prop +
+              ": " +
+              decl.val +
+              " (" +
+              DEPRECATED_CSS_PROPS[decl.prop] +
+              ")"
+          );
+        }
+      });
+    });
+  });
+
+  if (!deprecatedScanFiles.length || !deprecatedDeclsScanned) {
+    fail(
+      "CSS deprecated-property scan",
+      "scanned " +
+        deprecatedScanFiles.length +
+        " file(s) and " +
+        deprecatedDeclsScanned +
+        " declaration(s) -- nothing was checked"
+    );
+  } else if (deprecatedHits.length) {
+    deprecatedHits.forEach(function (msg) {
+      fail("deprecated CSS property", msg);
+    });
+  } else {
+    ok(
+      "zero deprecated CSS properties across " +
+        deprecatedScanFiles.length +
+        " stylesheets (" +
+        deprecatedDeclsScanned +
+        " declarations checked in assets/css/ & admin/)"
     );
   }
 })();
