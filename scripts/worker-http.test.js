@@ -32,10 +32,13 @@ async function runWorkerHttpTests() {
     clientIp,
     stripControlChars,
     cleanText,
+    cleanSingleLine,
     bearerToken,
     clientErrorBody,
     ClientError,
-    readJson
+    readJson,
+    isFormContentType,
+    readRequestBody
   } = await import("../workers/routes/http.js");
 
   // clientErrorBody: the shopper-safe body -- the message, plus any details a
@@ -147,6 +150,192 @@ async function runWorkerHttpTests() {
   eq(cleanText(null, 20), "", "cleanText handles null");
   eq(cleanText(undefined, 20), "", "cleanText handles undefined");
   eq(cleanText("a\nb\tc", 20), "a\nb\tc", "cleanText preserves newline and tab");
+
+  // cleanSingleLine: replaces all ASCII control chars (including CR, LF, tab) with spaces
+  eq(
+    cleanSingleLine("  hello\r\nworld\t\x00\x7F  "),
+    "hello  world",
+    "cleanSingleLine replaces CR, LF, tab, NUL, and DEL with spaces and trims"
+  );
+  eq(
+    cleanSingleLine("line1\nline2\ttab", 8),
+    "line1 li",
+    "cleanSingleLine truncates to max when provided"
+  );
+  eq(
+    cleanSingleLine("a\rb\nc\td"),
+    "a b c d",
+    "cleanSingleLine leaves full string when max is omitted"
+  );
+  eq(cleanSingleLine(null), "", "cleanSingleLine handles null");
+  eq(cleanSingleLine(undefined, 10), "", "cleanSingleLine handles undefined");
+
+  // isFormContentType: detects urlencoded and multipart headers case-insensitively
+  eq(
+    isFormContentType(req({ "Content-Type": "application/x-www-form-urlencoded; charset=utf-8" })),
+    true,
+    "isFormContentType detects application/x-www-form-urlencoded"
+  );
+  eq(
+    isFormContentType(req({ "Content-Type": "Multipart/Form-Data; boundary=---abc" })),
+    true,
+    "isFormContentType detects multipart/form-data case-insensitively"
+  );
+  eq(
+    isFormContentType(req({ "Content-Type": "application/json" })),
+    false,
+    "isFormContentType returns false for application/json"
+  );
+  eq(isFormContentType(req({})), false, "isFormContentType returns false when header is missing");
+
+  // readRequestBody: JSON, urlencoded, multipart, duplicate rules, multiValueFields, fileFilter, and errors
+  {
+    const jsonRes = await readRequestBody(
+      new Request("https://example.test/api/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: "a@example.com", outcomes: ["infection", "doctor-visit"] })
+      }),
+      { multiValueFields: ["outcomes"] }
+    );
+    eq(jsonRes.isForm, false, "readRequestBody marks JSON requests as isForm=false");
+    eq(jsonRes.data.email, "a@example.com", "readRequestBody parses JSON fields");
+    eq(
+      jsonRes.multi.outcomes,
+      ["infection", "doctor-visit"],
+      "readRequestBody extracts JSON multiValueFields"
+    );
+    eq(jsonRes.files, [], "readRequestBody returns empty files array for JSON");
+
+    const dupParams = new URLSearchParams();
+    dupParams.append("name", "First");
+    dupParams.append("name", "Second");
+    dupParams.append("outcomes", "infection");
+    dupParams.append("outcomes", "cleared-up");
+
+    const lastWins = await readRequestBody(
+      new Request("https://example.test/api/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: dupParams.toString()
+      }),
+      { multiValueFields: ["outcomes"] }
+    );
+    eq(lastWins.isForm, true, "readRequestBody marks urlencoded requests as isForm=true");
+    eq(lastWins.data.name, "Second", "readRequestBody defaults to last-value-wins");
+    eq(
+      lastWins.multi.outcomes,
+      ["infection", "cleared-up"],
+      "readRequestBody extracts multiValueFields from formData"
+    );
+
+    const firstWins = await readRequestBody(
+      new Request("https://example.test/api/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: dupParams.toString()
+      }),
+      { keepFirstDuplicate: true }
+    );
+    eq(
+      firstWins.data.name,
+      "First",
+      "readRequestBody keeps first duplicate when keepFirstDuplicate=true"
+    );
+
+    const fd = new FormData();
+    fd.append("name", "Photo Tester");
+    fd.append("photos", new File([new Uint8Array([1, 2, 3])], "pic.jpg", { type: "image/jpeg" }));
+    fd.append("other", new File([new Uint8Array([4, 5])], "notes.txt", { type: "text/plain" }));
+    const withFiles = await readRequestBody(
+      new Request("https://example.test/api/test", { method: "POST", body: fd }),
+      {
+        strictContentType: true,
+        keepFirstDuplicate: true,
+        fileFilter: (k, v) => k === "photos" && typeof v !== "string" && v.size > 0
+      }
+    );
+    eq(withFiles.isForm, true, "readRequestBody parses multipart/form-data");
+    eq(withFiles.data, { name: "Photo Tester" }, "readRequestBody omits file entries from data");
+    eq(withFiles.files.length, 1, "readRequestBody keeps only fileFilter-matching files");
+    eq(withFiles.files[0].name, "pic.jpg", "readRequestBody preserves matching File object");
+
+    let badFormErr = null;
+    try {
+      await readRequestBody(
+        new Request("https://example.test/api/test", {
+          method: "POST",
+          headers: { "Content-Type": "multipart/form-data" },
+          body: "not a valid multipart body"
+        }),
+        { invalidFormMessage: "Invalid form submission." }
+      );
+    } catch (err) {
+      badFormErr = err;
+    }
+    eq(badFormErr instanceof ClientError, true, "readRequestBody throws ClientError on bad form");
+    eq(badFormErr && badFormErr.status, 400, "readRequestBody bad form has status 400");
+    eq(
+      badFormErr && badFormErr.message,
+      "Invalid form submission.",
+      "readRequestBody uses custom invalidFormMessage"
+    );
+    eq(
+      Boolean(badFormErr && badFormErr.cause),
+      true,
+      "readRequestBody preserves err.cause on malformed formData"
+    );
+
+    let tooLargeErr = null;
+    try {
+      await readRequestBody(
+        new Request("https://example.test/api/test", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: "x".repeat(200) })
+        }),
+        { maxBytes: 50, tooLargeMessage: "Custom too large." }
+      );
+    } catch (err) {
+      tooLargeErr = err;
+    }
+    eq(
+      tooLargeErr instanceof ClientError,
+      true,
+      "readRequestBody throws ClientError when oversized"
+    );
+    eq(tooLargeErr && tooLargeErr.status, 413, "readRequestBody oversized error has status 413");
+    eq(
+      tooLargeErr && tooLargeErr.message,
+      "Custom too large.",
+      "readRequestBody uses custom tooLargeMessage"
+    );
+
+    let unsupportedErr = null;
+    try {
+      await readRequestBody(
+        new Request("https://example.test/api/test", {
+          method: "POST",
+          headers: { "Content-Type": "text/plain" },
+          body: "hello"
+        }),
+        { strictContentType: true }
+      );
+    } catch (err) {
+      unsupportedErr = err;
+    }
+    eq(
+      unsupportedErr instanceof ClientError,
+      true,
+      "readRequestBody throws ClientError on unsupported content type when strictContentType=true"
+    );
+    eq(unsupportedErr && unsupportedErr.status, 415, "readRequestBody strict mismatch is 415");
+    eq(
+      unsupportedErr && unsupportedErr.message,
+      "Unsupported content type.",
+      "readRequestBody strict mismatch message is exact"
+    );
+  }
 
   // bearerToken: strict /^Bearer\s+(\S+)$/i parsing
   eq(
