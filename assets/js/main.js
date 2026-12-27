@@ -56,6 +56,7 @@
   var bundleMembersAvailable = utils.bundleMembersAvailable;
   var getLoyaltyConfig = utils.getLoyaltyConfig;
   var loyaltyPointsForPrice = utils.loyaltyPointsForPrice;
+  var siteFlagEnabled = utils.siteFlagEnabled;
   var isSoldOutProduct =
     cardUtils.isSoldOutProduct ||
     function () {
@@ -1781,17 +1782,6 @@
      meant flipping one in the dashboard changed nothing in the browser.
      Absent means on: that is how each of these features shipped, and a page
      that loads without content-data.js must not silently lose them. */
-
-  /**
-   * Evaluates whether a CMS feature switch in content.json is enabled.
-   * Defaults to true if the switch is absent.
-   * @param {string} name Feature switch identifier.
-   * @return {boolean} True if enabled or omitted.
-   */
-  function siteFlagEnabled(name) {
-    var site = (window.YL_CONTENT && window.YL_CONTENT.site) || {};
-    return site[name] !== false;
-  }
 
   /* ---------- shared: CMS text into a CSS attribute selector ----------
      `input[name="' + name + '"]` throws a SyntaxError inside querySelector()
@@ -3816,7 +3806,10 @@
       '" data-i18n-aria-label="wish.close">&times;</button></div>' +
       '<div class="wish-drawer-body" id="wishBody"></div>' +
       '<div class="wish-drawer-foot">' +
-      '<button class="btn btn-primary btn-block" type="button" data-yl-cart-open data-i18n="wish.viewCartCheckout">' +
+      '<button class="btn btn-primary btn-block wish-add-all-btn" id="wishAddAllBtn" type="button" data-i18n="pdp.addAllToCart">' +
+      attrEsc(tr("pdp.addAllToCart", null, "Add All to Cart")) +
+      "</button>" +
+      '<button class="btn btn-outline btn-block" type="button" data-yl-cart-open data-i18n="wish.viewCartCheckout">' +
       attrEsc(tr("wish.viewCartCheckout", null, "View Cart & Checkout")) +
       "</button>" +
       '<button class="btn btn-outline btn-block wish-share-btn" id="wishShareBtn" type="button" data-i18n="wish.share">' +
@@ -3894,6 +3887,11 @@
       if (closeEl) {
         closeEl.setAttribute("aria-label", tr("wish.close", null, "Close saved items"));
         closeEl.__ylOriginalAriaLabel = "Close saved items";
+      }
+      var addAllEl = byId("wishAddAllBtn");
+      if (addAllEl) {
+        addAllEl.textContent = tr("pdp.addAllToCart", null, "Add All to Cart");
+        addAllEl.__ylOriginalText = "Add All to Cart";
       }
       var checkoutEl =
         typeof drawer.querySelector === "function"
@@ -4111,6 +4109,86 @@
       .filter(Boolean);
   }
 
+  function buildWishlistCartLines(resolvedItems) {
+    var items = [];
+    var skippedCount = 0;
+    (resolvedItems || []).forEach(function (entry) {
+      var p = entry && entry.product;
+      if (
+        !p ||
+        p.id === "yallternative-gift-card" ||
+        p.comingSoon ||
+        p.stock === 0 ||
+        p.inStock === false
+      ) {
+        skippedCount++;
+        return;
+      }
+      var opts = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
+      var avail = opts.filter(function (o) {
+        return o && !o.soldOut;
+      });
+      var req = typeof entry.variantLabel === "string" ? entry.variantLabel.trim() : "";
+      var reqOpt = req ? findVariantOption(p, req) : null;
+      if ((opts.length && !avail.length) || (reqOpt && reqOpt.soldOut)) {
+        skippedCount++;
+        return;
+      }
+      var opt = reqOpt && !reqOpt.soldOut ? reqOpt : avail[0] || null;
+      var cap = sizeStockLeft(p, opt ? opt.label : null);
+      if (cap === 0) {
+        skippedCount++;
+        return;
+      }
+      var line = {
+        id: p.id,
+        name: p.name,
+        price: p.price,
+        image: p.image || p.img || "",
+        category: p.category || "",
+        qty: 1
+      };
+      if (typeof cap === "number" && cap > 0) line.maxQty = cap;
+      if (opt) {
+        line.variantName = p.variants.name || "Option";
+        line.variantLabel = opt.label;
+        line.variantDelta = Number(opt.priceDelta) || 0;
+      }
+      items.push(line);
+    });
+    return { items: items, skippedCount: skippedCount };
+  }
+
+  function addAllWishlistToCart(source) {
+    var bulk = buildWishlistCartLines(
+      resolveWishItems(source === "shared" ? sharedWishlist : getWishlist(), getProductMap())
+    );
+    if (!bulk.items.length) return false;
+    closeWishDrawer();
+    if (window.YLCart && typeof window.YLCart.addItems === "function") {
+      window.YLCart.addItems(bulk.items);
+    } else if (window.YLCart && typeof window.YLCart.addItem === "function") {
+      bulk.items.forEach(window.YLCart.addItem);
+    }
+    if (bulk.skippedCount > 0 && a11y && typeof a11y.announce === "function") {
+      var n = bulk.items.length;
+      var s = bulk.skippedCount;
+      var cartDrawer = byId("yl-cart-drawer");
+      a11y.announce(
+        n +
+          (n === 1 ? " item" : " items") +
+          " added to cart. " +
+          s +
+          (s === 1
+            ? " unavailable or gift card item was"
+            : " unavailable or gift card items were") +
+          " skipped.",
+        cartDrawer ? { container: cartDrawer } : undefined
+      );
+    }
+    return true;
+  }
+
   function wishItemHTML(item, isShared) {
     var p = item.product;
     var v = item.variantLabel;
@@ -4177,6 +4255,13 @@
     var pMap = getProductMap();
     var items = resolveWishItems(getWishlist(), pMap);
     var sharedItems = resolveWishItems(sharedWishlist, pMap);
+    var personalBulk = buildWishlistCartLines(items);
+    var sharedBulk = buildWishlistCartLines(sharedItems);
+    var addAllBtn =
+      byId("wishAddAllBtn") ||
+      (foot && typeof foot.querySelector === "function"
+        ? foot.querySelector("#wishAddAllBtn")
+        : null);
     var noticeText = buildSharedWishlistNotice(sharedItems.length, sharedWishlistMeta);
     var hasSharedSection = !!(sharedItems.length || noticeText);
     var hasUndoBar = !!wishUndoState;
@@ -4189,6 +4274,7 @@
 
     if (!items.length && !hasSharedSection && !hasUndoBar) {
       if (foot) foot.hidden = true;
+      if (addAllBtn) addAllBtn.hidden = true;
       var loc = typeof window !== "undefined" && window.location;
       var onShop = !!(
         loc &&
@@ -4222,6 +4308,7 @@
     }
 
     if (foot) foot.hidden = !items.length;
+    if (addAllBtn) addAllBtn.hidden = !personalBulk.items.length;
     var html = "";
     if (hasSharedSection) {
       var sn = sharedItems.length;
@@ -4239,8 +4326,15 @@
         attrEsc(sharedHeading) +
         "</h4>" +
         '<div class="wish-shared-actions">' +
+        (sharedBulk.items.length
+          ? '<button class="btn btn-primary btn-sm wish-shared-add-all" type="button">' +
+            attrEsc(tr("pdp.addAllToCart", null, "Add All to Cart")) +
+            "</button>"
+          : "") +
         (sn
-          ? '<button class="btn btn-primary btn-sm wish-save-all" type="button">' +
+          ? '<button class="btn ' +
+            (sharedBulk.items.length ? "btn-outline" : "btn-primary") +
+            ' btn-sm wish-save-all" type="button">' +
             attrEsc(tr("wish.saveAll", null, "Save All to My List")) +
             "</button>"
           : "") +
@@ -4330,6 +4424,8 @@
   document.addEventListener("click", (e) => {
     var btn = e.target.closest(".wish-btn");
     var removeBtn = e.target.closest(".wish-remove");
+    var addAllPersonalBtn = e.target.closest("#wishAddAllBtn");
+    var addAllSharedBtn = e.target.closest(".wish-shared-add-all");
     var saveAllBtn = e.target.closest(".wish-save-all");
     var undoBtn = e.target.closest(".wish-undo");
     var dismissBtn = e.target.closest(".wish-dismiss");
@@ -4337,6 +4433,10 @@
     if (btn) {
       e.preventDefault();
       toggleWish(btn.getAttribute("data-id"), getActiveVariantForWishBtn(btn));
+    } else if (addAllPersonalBtn) {
+      addAllWishlistToCart("personal");
+    } else if (addAllSharedBtn) {
+      addAllWishlistToCart("shared");
     } else if (saveAllBtn) {
       saveAllSharedWishlist();
       focusWishControl(".wish-undo");
@@ -4833,7 +4933,7 @@
   if (shopTools) shopTools.initCustomBox();
 
   /* ---------- Restock / Launch Alert Modal Controller ---------- */
-  function openRestockModal(productId, state, variant) {
+  function openRestockModal(productId, state, variant, fallback) {
     state.lastFocusedElement = document.activeElement;
 
     // Reset state
@@ -4856,6 +4956,8 @@
     // Find product details
     var p = getProductMap().get(productId);
     var chosenVariant = typeof variant === "string" ? variant.trim() : "";
+    var fallbackName = fallback && typeof fallback.name === "string" ? fallback.name.trim() : "";
+    var fallbackImage = fallback && typeof fallback.image === "string" ? fallback.image.trim() : "";
 
     var prodIdInput = byId("restockProductId");
     var prodNameInput = byId("restockProductNameInput");
@@ -4864,7 +4966,8 @@
     var badge = byId("restockProductBadge");
     var img = byId("restockProductImg");
 
-    var productName = p ? p.name : productId;
+    var productName = (p && p.name) || fallbackName || productId;
+    var productImage = (p && p.image) || fallbackImage;
     if (prodIdInput) prodIdInput.value = productId;
     if (prodNameInput) prodNameInput.value = productName;
     if (variantInput) variantInput.value = chosenVariant;
@@ -4881,9 +4984,9 @@
     }
 
     if (img) {
-      if (p && p.image) {
-        img.src = rootAbsImage(p.image);
-        img.alt = p.name;
+      if (productImage) {
+        img.src = rootAbsImage(productImage);
+        img.alt = productName;
         img.hidden = false;
       } else {
         img.hidden = true;
@@ -5059,7 +5162,11 @@
         e.preventDefault();
         var productId = toggle.getAttribute("data-notify-for");
         var variant = toggle.getAttribute("data-notify-variant") || "";
-        if (productId) openRestockModal(productId, state, variant);
+        var fallback = {
+          name: toggle.getAttribute("data-notify-name") || "",
+          image: toggle.getAttribute("data-notify-image") || ""
+        };
+        if (productId) openRestockModal(productId, state, variant, fallback);
         return;
       }
 
@@ -6088,14 +6195,50 @@
     );
   }
 
-  function filterBundlesList(bundles, pMap, q, concern, scent, tags, excl, expandedTokens) {
+  function matchesPriceBand(price, band) {
+    if (!band || band === "all") return true;
+    var n = Number(price);
+    if (!Number.isFinite(n)) return false;
+    if (band === "under-15") return n < 15;
+    if (band === "15-25") return n >= 15 && n < 25;
+    if (band === "25-40") return n >= 25 && n < 40;
+    if (band === "40-plus") return n >= 40;
+    return true;
+  }
+
+  function productMatchesPrice(p, band) {
+    if (!band || band === "all") return true;
+    if (!p || typeof p.price !== "number") return false;
+    var opts = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
+    var open = opts.filter((o) => {
+      return o && !o.soldOut;
+    });
+    var pool = open.length ? open : opts;
+    if (pool.length) {
+      return pool.some((o) => {
+        return matchesPriceBand(p.price + (Number(o.priceDelta) || 0), band);
+      });
+    }
+    return matchesPriceBand(cardDisplayPrice(p), band);
+  }
+
+  function bundleBasePrice(b, pMap) {
+    var full = (b.productIds || []).reduce((sum, id) => {
+      var p = pMap ? pMap.get(id) : null;
+      return sum + (p ? p.originalPrice || p.price || 0 : 0);
+    }, 0);
+    return bundlePriceFor(b, full, 0);
+  }
+
+  function filterBundlesList(bundles, pMap, q, concern, scent, tags, excl, expandedTokens, price) {
     var c = (concern || "all").trim();
     return (bundles || []).filter((b) => {
       if (
         !isBundleAvailable(b, pMap) ||
         !bundleMatchesScent(b, scent, pMap) ||
         !bundleMatchesAttributes(b, tags, excl, pMap) ||
-        (c !== "all" && !b.concerns?.includes(c))
+        (c !== "all" && !b.concerns?.includes(c)) ||
+        (price && price !== "all" && !matchesPriceBand(bundleBasePrice(b, pMap), price))
       )
         return false;
       if (!q) return true;
@@ -6324,7 +6467,7 @@
     });
   });
 
-  function renderBundles(data, query, concern, scent, tags, excludeAllergens) {
+  function renderBundles(data, query, concern, scent, tags, excludeAllergens, price) {
     var bundlesList = byId("bundlesList");
     var bundlesSection = qs(".bundles-section");
     if (!bundlesList) return;
@@ -6342,7 +6485,9 @@
       concern,
       scent,
       tags,
-      excludeAllergens
+      excludeAllergens,
+      null,
+      price
     );
 
     if (!filteredBundles.length) {
@@ -8378,9 +8523,6 @@
     };
   }
 
-  /* The image a ticket line shows in the cart when the workshop has none. */
-  var TICKET_IMAGE = "assets/img/logo.png";
-
   function formatTicketPrice(price) {
     return (
       "$" + (Math.round(price * 100) % 100 === 0 ? String(Math.round(price)) : price.toFixed(2))
@@ -8402,6 +8544,8 @@
      out the button (a CMS count of 0 is the one static exception: nothing was
      ever on sale). Returns `{ info, cta }`. */
   function workshopTicketHTML(ev) {
+    /* The image a ticket line shows in the cart/waitlist modal when the workshop has none. */
+    var TICKET_IMAGE = "assets/img/logo.png";
     var ticket = classifyWorkshopTicket(ev, {
       requireId: true,
       lowStock: LOW_STOCK_THRESHOLD,
@@ -8414,7 +8558,16 @@
     if (ticket.state === "sold-out") {
       return {
         info: info + '<p class="event-spots sold-out">Sold out</p>',
-        cta: '<button type="button" class="btn btn-primary btn-sm btn-block" disabled>Sold Out</button>'
+        cta: siteFlagEnabled("enableRestockAlerts")
+          ? '<button type="button" class="btn btn-outline btn-sm btn-block yl-notify-toggle"' +
+            ' data-notify-for="' +
+            attrEsc(ev.ticketId) +
+            '" data-notify-name="' +
+            attrEsc(ev.name) +
+            '" data-notify-image="' +
+            attrEsc(ev.image || TICKET_IMAGE) +
+            '">Join Waitlist</button>'
+          : '<button type="button" class="btn btn-outline btn-sm btn-block" disabled>Sold Out</button>'
       };
     }
     if (ticket.state === "low-stock" || ticket.state === "available") {
@@ -8938,6 +9091,7 @@
     var state = {
       filter: "all",
       concern: "all",
+      price: "all",
       sort: sortSelect ? sortSelect.value : "featured",
       query: "",
       scent: "all",
@@ -8948,6 +9102,7 @@
     };
 
     var siteCfg = (window.YL_CONTENT && window.YL_CONTENT.site) || {};
+    var priceRow = byId("priceFilterRow");
     var attrWrap = byId("attributeFiltersWrap");
     var tagRow = byId("tagFilterRow");
     var allergenRow = byId("allergenFilterRow");
@@ -9905,18 +10060,14 @@
           state.scent,
           state.tags,
           state.excl,
-          qCtx.expandedTokens
+          qCtx.expandedTokens,
+          state.price
         );
 
         if (typeof sortProducts === "function" && state.sort && state.sort !== "featured") {
           filteredBundles = sortProducts(
             filteredBundles.map(function (b) {
-              var full = (b.productIds || []).reduce(function (sum, id) {
-                var p = pMap ? pMap.get(id) : null;
-                return sum + (p ? p.originalPrice || p.price || 0 : 0);
-              }, 0);
-              var bundlePrice = bundlePriceFor(b, full, 0);
-              return Object.assign({}, b, { price: bundlePrice });
+              return Object.assign({}, b, { price: bundleBasePrice(b, pMap) });
             }),
             state.sort
           );
@@ -9969,6 +10120,12 @@
           });
         }
 
+        if (state.price && state.price !== "all") {
+          filtered = filtered.filter((p) => {
+            return productMatchesPrice(p, state.price);
+          });
+        }
+
         if (state.scent && state.scent !== "all") {
           filtered = filtered.filter((p) => {
             return (p.scent || "") === state.scent;
@@ -10018,7 +10175,15 @@
         state.lastResultCount = sortedProducts.length;
 
         if (!medicalOnly && state.filter === "all") {
-          renderBundles(window.YL_PRODUCTS, q, state.concern, state.scent, state.tags, state.excl);
+          renderBundles(
+            window.YL_PRODUCTS,
+            q,
+            state.concern,
+            state.scent,
+            state.tags,
+            state.excl,
+            state.price
+          );
         } else {
           if (bundlesSection) bundlesSection.style.display = "none";
         }
@@ -10219,6 +10384,9 @@
       if (state.concern !== "all") {
         chips.push({ kind: "concern", label: concernLabel[state.concern] || state.concern });
       }
+      if (state.price !== "all") {
+        chips.push({ kind: "price", label: btnLabel(priceRow, "data-price", state.price) });
+      }
       if (state.scent !== "all") chips.push({ kind: "scent", label: state.scent });
       state.tags.forEach((t) => {
         chips.push({ kind: "tag", value: t, label: btnLabel(tagRow, "data-tag", t) });
@@ -10287,6 +10455,9 @@
       } else if (kind === "concern" && concernRow) {
         allPill = concernRow.querySelector('.concern-pill[data-concern="all"]');
         if (allPill) allPill.click();
+      } else if (kind === "price" && priceRow) {
+        allPill = priceRow.querySelector('.concern-pill[data-price="all"]');
+        if (allPill) allPill.click();
       } else if (kind === "scent" && scentSelect) {
         scentSelect.value = "all";
         scentSelect.dispatchEvent(new Event("change"));
@@ -10332,6 +10503,18 @@
         if (nextConcern === state.concern) return;
         state.concern = nextConcern;
         syncBtns(concernRow, "data-concern", [state.concern]);
+        renderFromUser();
+      });
+    }
+
+    if (priceRow) {
+      priceRow.addEventListener("click", (e) => {
+        var btn = e.target.closest(".concern-pill[data-price]");
+        if (!btn) return;
+        var nextPrice = btn.getAttribute("data-price");
+        if (nextPrice === state.price) return;
+        state.price = nextPrice;
+        syncBtns(priceRow, "data-price", [state.price]);
         renderFromUser();
       });
     }
@@ -10387,6 +10570,7 @@
         };
         setOrDrop("category", state.filter, state.filter === "all");
         setOrDrop("concern", state.concern, state.concern === "all");
+        setOrDrop("price", state.price, state.price === "all");
         setOrDrop("scent", state.scent, state.scent === "all");
         setOrDrop("tags", state.tags.join(","), !state.tags.length);
         setOrDrop("exclude", state.excl.join(","), !state.excl.length);
@@ -10420,6 +10604,7 @@
     function clearFilters() {
       state.filter = "all";
       state.concern = "all";
+      state.price = "all";
       state.scent = "all";
       state.tags = [];
       state.excl = [];
@@ -10431,6 +10616,7 @@
       if (scentSelectEl) scentSelectEl.value = "all";
       syncBtns(row, "data-filter", ["all"]);
       syncBtns(concernRow, "data-concern", ["all"]);
+      syncBtns(priceRow, "data-price", ["all"]);
       syncAttrButtons();
     }
 
@@ -10591,6 +10777,17 @@
         if (urlScent && scentSelect && selectHasOption(scentSelect, urlScent)) {
           scentSelect.value = urlScent;
           state.scent = urlScent;
+        }
+        var urlPrice = searchParams.get("price");
+        if (
+          urlPrice &&
+          priceRow &&
+          [...priceRow.querySelectorAll("[data-price]")].some((b) => {
+            return b.getAttribute("data-price") === urlPrice;
+          })
+        ) {
+          state.price = urlPrice;
+          syncBtns(priceRow, "data-price", [urlPrice]);
         }
         var readListParam = function (key, root, attr, dest) {
           var raw = searchParams.get(key);
@@ -16202,6 +16399,8 @@
       saveOneSharedWishlistItem: saveOneSharedWishlistItem,
       currentTheme: currentTheme,
       renderWishDrawer: renderWishDrawer,
+      buildWishlistCartLines: buildWishlistCartLines,
+      addAllWishlistToCart: addAllWishlistToCart,
       trapDialogTabFocus: trapDialogTabFocus,
       getEventDateParts: getEventDateParts,
       getNextDayStr: getNextDayStr,

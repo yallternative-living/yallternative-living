@@ -12,7 +12,7 @@
 const fs = require("fs");
 const path = require("path");
 const puppeteer = require("puppeteer");
-const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const { startStaticServer } = require("./serve.js");
 const axeCore = require("axe-core");
 
 const PORT = 8085;
@@ -21,14 +21,6 @@ let URL_BASE = `http://127.0.0.1:${PORT}`;
 
 let server;
 let browser;
-
-function createServer() {
-  // serve.js's server, not a copy of path.join(ROOT, req.url): the copy that
-  // lived here served /../../etc/passwd, /.git and node_modules and had no
-  // symlink or Host check (red team, 2026-10-09).
-  // A taken port moves to a free one: never test whatever already holds it.
-  return listenLoopback(createSiteServer(ROOT), PORT, { fallbackToEphemeral: true });
-}
 
 let passed = 0;
 let failed = 0;
@@ -61,7 +53,7 @@ async function runTests() {
   console.log("MILESTONE 2 EMPIRICAL TEST SUITE: UGC / SOCIAL FEED");
   console.log("==================================================\n");
 
-  server = await createServer();
+  server = await startStaticServer({ root: ROOT, port: PORT, fallbackToEphemeral: true });
   URL_BASE = `http://127.0.0.1:${server.address().port}`;
   console.log(`Local test server running on ${URL_BASE}`);
 

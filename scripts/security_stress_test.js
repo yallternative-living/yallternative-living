@@ -8,7 +8,7 @@
 const fs = require("fs");
 const path = require("path");
 const puppeteer = require("puppeteer");
-const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const { startStaticServer } = require("./serve.js");
 
 /**
  * The path of the synthetic page this harness serves to prove the CSP it is
@@ -60,31 +60,6 @@ function readSiteCsp() {
   return csp;
 }
 
-function createStaticServer(port = 8086) {
-  const cspHeader = readSiteCsp();
-  // serve.js's server, not a copy of path.join(ROOT, req.url): the copy that
-  // lived here served /../../etc/passwd, /.git and node_modules and had no
-  // symlink or Host check (red team, 2026-10-09).
-  const server = createSiteServer(path.resolve(__dirname, ".."), {
-    // The positive control: a page carrying the site's own policy.
-    onRequest(req, res, ctx) {
-      if (ctx.pathname !== CSP_CONTROL_PATH) return false;
-      res.writeHead(200, {
-        "Content-Type": "text/html",
-        "Content-Security-Policy": cspHeader
-      });
-      res.end(CSP_CONTROL_HTML);
-      return true;
-    },
-    // Every HTML response -- the 404 page included -- carries the site's CSP.
-    headers: (info) =>
-      info.filePath && path.extname(info.filePath).toLowerCase() === ".html"
-        ? { "Content-Security-Policy": cspHeader }
-        : {}
-  });
-  return listenLoopback(server, port);
-}
-
 (async () => {
   console.log("Starting Security & CSP Stress Test Harness...");
   let server;
@@ -105,7 +80,26 @@ function createStaticServer(port = 8086) {
     // A pre-existing server would not serve the positive-control page below and
     // might serve no CSP at all, so an occupied port is fatal rather than
     // something to shrug at.
-    server = await createStaticServer(port);
+    const cspHeader = readSiteCsp();
+    server = await startStaticServer({
+      root: path.resolve(__dirname, ".."),
+      port,
+      // The positive control: a page carrying the site's own policy.
+      onRequest(req, res, ctx) {
+        if (ctx.pathname !== CSP_CONTROL_PATH) return false;
+        res.writeHead(200, {
+          "Content-Type": "text/html",
+          "Content-Security-Policy": cspHeader
+        });
+        res.end(CSP_CONTROL_HTML);
+        return true;
+      },
+      // Every HTML response -- the 404 page included -- carries the site's CSP.
+      headers: (info) =>
+        info.filePath && path.extname(info.filePath).toLowerCase() === ".html"
+          ? { "Content-Security-Policy": cspHeader }
+          : {}
+    });
     console.log(`Started local static server on ${baseUrl}`);
 
     browser = await puppeteer.launch({ headless: "new", args: ["--no-sandbox"] });

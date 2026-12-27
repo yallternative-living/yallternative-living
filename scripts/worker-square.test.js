@@ -308,7 +308,7 @@ function makeSquare({
     }
     if (pathname === "/v2/inventory/counts/batch-retrieve" && method === "POST") {
       const counts = (body.catalog_object_ids || [])
-        .filter((id) => Object.prototype.hasOwnProperty.call(state.squareCounts, id))
+        .filter((id) => Object.hasOwn(state.squareCounts, id))
         .map((id) => ({
           catalog_object_id: id,
           catalog_object_type: "ITEM_VARIATION",

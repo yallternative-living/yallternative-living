@@ -194,7 +194,10 @@ async function run() {
       "card, blank spots with a ticketId anyway: still 'Tickets coming soon'"
     );
     const zero = card({ ...blankBuilt, spots: 0, ticketId: "ticket-blank-2099-12-05" });
-    assert(/Sold Out/.test(zero), "card, an explicit 0 spots: Sold Out");
+    assert(
+      /Sold out/i.test(zero) && zero.includes("Join Waitlist") && zero.includes("yl-notify-toggle"),
+      "card, an explicit 0 spots: Sold out with Join Waitlist CTA"
+    );
     const twelve = card({ ...blankBuilt, spots: 12, ticketId: "ticket-blank-2099-12-05" });
     assert(twelve.includes("Buy Tickets"), "card, 12 spots: Buy Tickets");
   }
@@ -210,7 +213,7 @@ async function run() {
       { name: "No Price Yet", date: "2099-12-03" }
     ]
   };
-  const built = build.mergeWorkshopsIntoUpcoming(JSON.parse(JSON.stringify(fixture)));
+  const built = build.mergeWorkshopsIntoUpcoming(structuredClone(fixture));
   const cardIds = built.upcoming.map((e) => e.ticketId).filter(Boolean);
   const workerIds = tickets.ticketEntriesOf(fixture, "2000-01-01").map((t) => t.id);
   eq(
@@ -224,7 +227,7 @@ async function run() {
     "workshops are folded into upcoming with kind 'workshop', and the list removed"
   );
 
-  const realBuilt = build.mergeWorkshopsIntoUpcoming(JSON.parse(JSON.stringify(realEvents)));
+  const realBuilt = build.mergeWorkshopsIntoUpcoming(structuredClone(realEvents));
   eq(
     realBuilt.upcoming.map((e) => e.ticketId).filter(Boolean),
     tickets.ticketEntriesOf(realEvents, "2000-01-01").map((t) => t.id),
@@ -234,7 +237,7 @@ async function run() {
      the only one did on 2026-10-08), so it can examine nothing. The same
      real workshops, switched to selling on the site, must still agree -- and
      there must be some to compare. */
-  const onSite = JSON.parse(JSON.stringify(realEvents));
+  const onSite = structuredClone(realEvents);
   const seedWorkshops =
     onSite.workshops && onSite.workshops.length
       ? onSite.workshops
@@ -243,7 +246,7 @@ async function run() {
     Object.assign({}, w, { ticketUrl: "", price: Number(w.price) > 0 ? w.price : 25, spots: 10 })
   );
   const onSiteCards = build
-    .mergeWorkshopsIntoUpcoming(JSON.parse(JSON.stringify(onSite)))
+    .mergeWorkshopsIntoUpcoming(structuredClone(onSite))
     .upcoming.map((e) => e.ticketId)
     .filter(Boolean);
   assert(

@@ -119,9 +119,9 @@ export async function debit(db, args, now = Date.now()) {
       `INSERT INTO loyalty_ledger (email, points, order_id, reason, ref_id, created_at)
        SELECT ?, ?, NULL, ?, ?, ?
         WHERE (SELECT COALESCE(SUM(points), 0) FROM loyalty_ledger WHERE email = ?) >= ?
-          AND NOT EXISTS (SELECT 1 FROM loyalty_ledger WHERE ref_id = ? AND points < 0)`
+          AND NOT EXISTS (SELECT 1 FROM loyalty_ledger WHERE email = ? AND ref_id = ? AND points < 0)`
     )
-    .bind(email, -points, reason, refId, now, email, points, refId)
+    .bind(email, -points, reason, refId, now, email, points, email, refId)
     .run();
 
   const current = await balance(db, email);
@@ -129,8 +129,10 @@ export async function debit(db, args, now = Date.now()) {
 
   // The conditional insert cannot tell us which clause failed, so ask once.
   const dupe = await db
-    .prepare("SELECT 1 AS hit FROM loyalty_ledger WHERE ref_id = ? AND points < 0 LIMIT 1")
-    .bind(refId)
+    .prepare(
+      "SELECT 1 AS hit FROM loyalty_ledger WHERE email = ? AND ref_id = ? AND points < 0 LIMIT 1"
+    )
+    .bind(email, refId)
     .first();
   return { ok: false, reason: dupe ? "duplicate" : "insufficient", balance: current };
 }
@@ -153,3 +155,195 @@ export async function statement(db, email, limit = 50) {
     .all();
   return { email: key, balance: await balance(db, key), entries: (res && res.results) || [] };
 }
+
+function serializeRewardRow(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    code: row.code,
+    promoId: row.promo_id,
+    amountCents: Number(row.amount_cents) || 0,
+    pointsSpent: Number(row.points_spent) || 0,
+    orderId: row.order_id || null,
+    status: row.status,
+    expiresAt: Number(row.expires_at) || 0,
+    createdAt: Number(row.created_at) || 0,
+    updatedAt: Number(row.updated_at) || 0
+  };
+}
+
+/**
+ * Persists a minted Alt-Points Stripe promotion code to the customer's reward vault.
+ * Idempotent on `id` (the redemption `ref_id`).
+ *
+ * @param {object} db D1 binding
+ * @param {{id: string, email: string, code: string, promoId: string, amountCents: number, pointsSpent: number, orderId?: string|null, expiresAt: number}} args
+ * @returns {Promise<{recorded: boolean, reward: object|null}>}
+ */
+export async function recordReward(db, args, now = Date.now()) {
+  const params = args || {};
+  const id = assertRef(params.id, "id");
+  const email = normalizeEmail(params.email);
+  const code = assertRef(params.code, "code");
+  const promoId = assertRef(params.promoId, "promoId");
+  const amountCents = assertPoints(Math.round(Number(params.amountCents)));
+  const pointsSpent = assertPoints(Math.round(Number(params.pointsSpent)));
+  const orderId =
+    typeof params.orderId === "string" && params.orderId.trim() ? params.orderId.trim() : null;
+  const expiresAt = Math.floor(Number(params.expiresAt) || 0);
+  if (!(expiresAt > 0)) {
+    throw new TypeError("loyalty: expiresAt must be a positive epoch-seconds integer.");
+  }
+
+  const res = await db
+    .prepare(
+      `INSERT OR IGNORE INTO loyalty_rewards
+         (id, email, code, promo_id, amount_cents, points_spent, order_id, status, expires_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`
+    )
+    .bind(id, email, code, promoId, amountCents, pointsSpent, orderId, expiresAt, now, now)
+    .run();
+  const recorded = (res && res.meta && res.meta.changes) === 1;
+  const reward = await getRewardById(db, id);
+  return { recorded, reward };
+}
+
+/**
+ * Fetches a single reward row by its primary key (`ref_id`), optionally scoped
+ * to the owning customer email so callers can never read another user's code.
+ */
+export async function getRewardById(db, id, email = null) {
+  const clean = typeof id === "string" ? id.trim() : "";
+  if (!clean) return null;
+  let row;
+  if (email !== null && email !== undefined) {
+    const key = normalizeEmail(email);
+    row = await db
+      .prepare(
+        `SELECT id, email, code, promo_id, amount_cents, points_spent, order_id, status, expires_at, created_at, updated_at
+           FROM loyalty_rewards WHERE id = ? AND email = ? LIMIT 1`
+      )
+      .bind(clean, key)
+      .first();
+  } else {
+    row = await db
+      .prepare(
+        `SELECT id, email, code, promo_id, amount_cents, points_spent, order_id, status, expires_at, created_at, updated_at
+           FROM loyalty_rewards WHERE id = ? LIMIT 1`
+      )
+      .bind(clean)
+      .first();
+  }
+  return serializeRewardRow(row);
+}
+
+/**
+ * Fetches a reward row by its Stripe promotion code ID (`promo_...`).
+ */
+export async function getRewardByPromoId(db, promoId) {
+  const clean = typeof promoId === "string" ? promoId.trim() : "";
+  if (!clean) return null;
+  const row = await db
+    .prepare(
+      `SELECT id, email, code, promo_id, amount_cents, points_spent, order_id, status, expires_at, created_at, updated_at
+         FROM loyalty_rewards WHERE promo_id = ? LIMIT 1`
+    )
+    .bind(clean)
+    .first();
+  return serializeRewardRow(row);
+}
+
+/**
+ * Finds the reward minted for a given order payout (if any).
+ */
+export async function findRewardForOrder(db, orderId) {
+  const clean = typeof orderId === "string" ? orderId.trim() : "";
+  if (!clean) return null;
+  const row = await db
+    .prepare(
+      `SELECT id, email, code, promo_id, amount_cents, points_spent, order_id, status, expires_at, created_at, updated_at
+         FROM loyalty_rewards WHERE order_id = ? ORDER BY created_at DESC LIMIT 1`
+    )
+    .bind(clean)
+    .first();
+  return serializeRewardRow(row);
+}
+
+/**
+ * Lists unexpired active rewards for a customer, newest first.
+ */
+export async function listActiveRewards(db, email, now = Date.now(), limit = 20) {
+  const key = normalizeEmail(email);
+  const cap = Math.min(Math.max(Number(limit) || 20, 1), 50);
+  const nowSec = Math.floor(now / 1000);
+  const res = await db
+    .prepare(
+      `SELECT id, email, code, promo_id, amount_cents, points_spent, order_id, status, expires_at, created_at, updated_at
+         FROM loyalty_rewards
+        WHERE email = ? AND status = 'active' AND expires_at > ?
+        ORDER BY created_at DESC
+        LIMIT ?`
+    )
+    .bind(key, nowSec, cap)
+    .all();
+  return ((res && res.results) || []).map(serializeRewardRow);
+}
+
+/**
+ * Transitions a reward row to 'redeemed' or 'revoked' by id, promoId, or orderId.
+ */
+export async function markRewardStatus(db, lookup, status, now = Date.now()) {
+  if (status !== "redeemed" && status !== "revoked") {
+    throw new TypeError("loyalty: status must be 'redeemed' or 'revoked'.");
+  }
+  const by = lookup || {};
+  let res = null;
+  if (typeof by.id === "string" && by.id.trim()) {
+    res = await db
+      .prepare("UPDATE loyalty_rewards SET status = ?, updated_at = ? WHERE id = ?")
+      .bind(status, now, by.id.trim())
+      .run();
+  } else if (typeof by.promoId === "string" && by.promoId.trim()) {
+    res = await db
+      .prepare("UPDATE loyalty_rewards SET status = ?, updated_at = ? WHERE promo_id = ?")
+      .bind(status, now, by.promoId.trim())
+      .run();
+  } else if (typeof by.orderId === "string" && by.orderId.trim()) {
+    res = await db
+      .prepare("UPDATE loyalty_rewards SET status = ?, updated_at = ? WHERE order_id = ?")
+      .bind(status, now, by.orderId.trim())
+      .run();
+  }
+  return Boolean(res && res.meta && res.meta.changes > 0);
+}
+
+/**
+ * Builds the full Alt-Points snapshot returned by GET /api/orders,
+ * POST /api/loyalty-balance, and POST /api/loyalty/redeem.
+ */
+export async function buildLoyaltySnapshot(db, email, config, now = Date.now(), limit = 25) {
+  const [stmt, rewards] = await Promise.all([
+    statement(db, email, limit),
+    listActiveRewards(db, email, now)
+  ]);
+  const threshold = Number(config && config.loyaltyThreshold) || 100;
+  const rewardCents = Number(config && config.loyaltyRewardCents) || 500;
+  const canRedeem = stmt.balance >= threshold && Boolean(config && config.loyaltyCouponId);
+  return {
+    balance: stmt.balance,
+    threshold,
+    rewardCents,
+    pointsToReward: Math.max(0, threshold - stmt.balance),
+    canRedeem,
+    entries: stmt.entries.map((entry) => ({
+      id: entry.id,
+      points: Number(entry.points) || 0,
+      orderId: entry.order_id || null,
+      reason: entry.reason || "",
+      refId: entry.ref_id || null,
+      createdAt: Number(entry.created_at) || 0
+    })),
+    rewards
+  };
+}
+

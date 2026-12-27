@@ -113,6 +113,94 @@ export async function readJson(request, message = "Invalid request payload.", de
 }
 
 /**
+ * Returns true when a request's Content-Type header declares an HTML form
+ * submission (`application/x-www-form-urlencoded` or `multipart/form-data`).
+ */
+export function isFormContentType(request) {
+  const type = String(request.headers.get("Content-Type") || "").toLowerCase();
+  return type.includes("application/x-www-form-urlencoded") || type.includes("multipart/form-data");
+}
+
+/**
+ * Shared bounded body reader for public POST routes accepting JSON and/or
+ * HTML form submissions. Enforces byte limits via `readBoundedRequest`,
+ * converts malformed JSON or form payloads into HTTP 400 `ClientError`s with
+ * the underlying cause preserved, and optionally enforces strict content types,
+ * first-value-wins deduplication, multi-value field extraction, and file
+ * entry filtering.
+ *
+ * @param {Request} request
+ * @param {object} [options]
+ * @param {number} [options.maxBytes=MAX_TEXT_FORM_BYTES]
+ * @param {string} [options.tooLargeMessage="Request body is too large."]
+ * @param {string} [options.invalidJsonMessage="Invalid request payload."]
+ * @param {string} [options.invalidFormMessage="Invalid request payload."]
+ * @param {boolean} [options.strictContentType=false]
+ * @param {boolean} [options.keepFirstDuplicate=false]
+ * @param {string[]} [options.multiValueFields]
+ * @param {((key: string, value: unknown) => boolean)|null} [options.fileFilter]
+ * @returns {Promise<{data: object, isForm: boolean, files: Array<File>, multi: Record<string, string[]>}>}
+ */
+export async function readRequestBody(request, options = {}) {
+  const {
+    maxBytes = MAX_TEXT_FORM_BYTES,
+    tooLargeMessage = "Request body is too large.",
+    invalidJsonMessage = "Invalid request payload.",
+    invalidFormMessage = "Invalid request payload.",
+    strictContentType = false,
+    keepFirstDuplicate = false,
+    multiValueFields = null,
+    fileFilter = null
+  } = options;
+
+  const isForm = isFormContentType(request);
+  const ct = String(request.headers.get("Content-Type") || "").toLowerCase();
+  if (strictContentType && !isForm && !ct.includes("application/json")) {
+    throw new ClientError("Unsupported content type.", 415);
+  }
+
+  const bounded = await readBoundedRequest(request, maxBytes, tooLargeMessage);
+  const multi = {};
+
+  if (isForm) {
+    let form;
+    try {
+      form = await bounded.formData();
+    } catch (err) {
+      throw new ClientError(invalidFormMessage, 400, undefined, { cause: err });
+    }
+    const data = {};
+    const files = [];
+    const hasFileFilter = typeof fileFilter === "function";
+    for (const [key, value] of form.entries()) {
+      if (typeof value === "string") {
+        if (!keepFirstDuplicate || !(key in data)) {
+          data[key] = value;
+        }
+      } else if (hasFileFilter) {
+        if (fileFilter(key, value)) files.push(value);
+      } else if (!keepFirstDuplicate) {
+        data[key] = "";
+      }
+    }
+    if (Array.isArray(multiValueFields)) {
+      for (const field of multiValueFields) {
+        multi[field] = form.getAll(field).filter((v) => typeof v === "string");
+      }
+    }
+    return { data, isForm: true, files, multi };
+  }
+
+  const data = await readJson(bounded, invalidJsonMessage);
+  if (Array.isArray(multiValueFields)) {
+    for (const field of multiValueFields) {
+      multi[field] = Array.isArray(data[field]) ? data[field] : [];
+    }
+  }
+  return { data, isForm: false, files: [], multi };
+}
+
+/**
  * Best-effort client IP, for rate-limit keys only.
  *
  * The site reaches this Worker through a Netlify proxy (`netlify.toml`'s
@@ -196,6 +284,19 @@ export function cleanText(value, max) {
       .trim()
       .slice(0, max)
   );
+}
+
+/**
+ * Replaces all ASCII control characters (including CR, LF, and tab) with
+ * spaces, trims, and optionally truncates to `max` so single-line email
+ * headers, subjects, and fields cannot be split or injected.
+ */
+export function cleanSingleLine(value, max) {
+  const cleaned = String(value === null || value === undefined ? "" : value)
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\x00-\x1F\x7F]/g, " ")
+    .trim();
+  return max === undefined || max === null ? cleaned : cleaned.slice(0, max);
 }
 
 /**

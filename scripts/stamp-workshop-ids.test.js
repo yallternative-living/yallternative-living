@@ -39,7 +39,7 @@ function eq(actual, expected, label) {
 }
 
 function clone(v) {
-  return JSON.parse(JSON.stringify(v));
+  return structuredClone(v);
 }
 
 /** The error a call throws, or null. */
