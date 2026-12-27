@@ -262,7 +262,8 @@ const expectedClasses = [
   ".announcement-accent-whiskey",
   ".announcement-accent-moss",
   ".announcement-accent-lavender",
-  ".announcement-accent-rust"
+  ".announcement-accent-rust",
+  ".badge-batch-date"
 ];
 const expectedPdpClasses = [
   ".pdp-accordion",
@@ -275,7 +276,6 @@ const expectedPdpClasses = [
   ".scent-notes-grid",
   ".scent-note-card",
   ".pdp-batch-date",
-  ".badge-batch-date",
   ".pdp-ritual-section",
   ".pdp-ritual-header",
   ".pdp-ritual-title",

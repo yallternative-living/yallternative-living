@@ -3286,7 +3286,9 @@ const RUNTIME_CONTENT_SITE_KEYS = [
   "loyaltyBadgeEmoji",
   "enableApothecaryQuiz",
   "enableDispatchCountdown",
-  "dispatch"
+  "dispatch",
+  "enableGiftOrders",
+  "enableShareCart"
 ];
 
 const RUNTIME_CONTENT_SECTION_KEYS = {

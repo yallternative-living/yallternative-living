@@ -370,11 +370,13 @@ async function runInvalidCodeChangeResendTurnstileAndInputScoping(browser, base)
       `got "${inputScopeOk}"`
     );
 
-    // 3. Resend code renders busy state BEFORE Turnstile resolves and does NOT show "Verifying…"
+    // 3. Resend code renders busy state BEFORE Turnstile resolves, keeps card attached, and does NOT show "Verifying…"
     await page.evaluate(() => {
       window.__resolveTurnstile = null;
+      window.__turnstileCardConnected = null;
       window.YL_TELEMETRY = Object.assign({}, window.YL_TELEMETRY || {}, {
-        waitForTurnstileToken() {
+        waitForTurnstileToken(card) {
+          window.__turnstileCardConnected = Boolean(card && card.isConnected);
           return new Promise((resolve) => {
             window.__resolveTurnstile = resolve;
           });
@@ -394,12 +396,14 @@ async function runInvalidCodeChangeResendTurnstileAndInputScoping(browser, base)
         submitDisabled: !!submitBtn?.disabled,
         resendText: resendBtn?.textContent?.trim() || "",
         resendDisabled: !!resendBtn?.disabled,
+        cardConnected: window.__turnstileCardConnected === true,
         hasTurnstileResolver: typeof window.__resolveTurnstile === "function"
       };
     });
     check(
-      "Resend code disables controls BEFORE Turnstile resolves",
+      "Resend code disables controls BEFORE Turnstile resolves while keeping Turnstile card attached",
       midTurnstile.hasTurnstileResolver &&
+        midTurnstile.cardConnected &&
         midTurnstile.submitDisabled &&
         midTurnstile.resendDisabled,
       JSON.stringify(midTurnstile)

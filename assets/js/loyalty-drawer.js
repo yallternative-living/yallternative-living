@@ -209,9 +209,23 @@
     if (!isCode) auth.email = clean;
     auth.busy = isCode ? "verify" : "send";
     auth.error = "";
-    ctx.render();
     const tel = root.YL_TELEMETRY;
+    if (isCode) {
+      ctx.render();
+    } else if (card) {
+      card
+        .querySelectorAll?.(".yl-cart-lv-submit, .yl-cart-lv-resend, .yl-cart-lv-change")
+        ?.forEach((b) => {
+          b.disabled = true;
+        });
+      const busyBtn = card.querySelector?.(
+        auth.step === "code" ? ".yl-cart-lv-resend" : ".yl-cart-lv-submit"
+      );
+      if (busyBtn) busyBtn.textContent = "Sending…";
+      card.querySelector?.(".yl-cart-lv-err")?.remove?.();
+    }
     Promise.resolve(!isCode && tel?.waitForTurnstileToken?.(card)).then((ts) => {
+      if (!isCode) ctx.render();
       return postJson(
         "/api/orders/" + (isCode ? "verify-code" : "request-code"),
         isCode
@@ -258,7 +272,7 @@
       const cl = b?.classList;
       if (!cl) return;
       const is = (k) => cl.contains("yl-cart-lv-" + k);
-      if (is("change")) {
+      if (is("change") && !auth.busy) {
         auth = { step: "email", email: auth.email };
         ctx.render();
         focusIn();

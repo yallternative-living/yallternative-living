@@ -2613,12 +2613,28 @@ assert(
     let savedTok = "";
     const fakeCardListeners = {};
     const fakeInput = { value: "" };
+    const fakeSubmitBtn = { disabled: false, textContent: "Verify & unlock" };
+    const fakeResendBtn = { disabled: false, textContent: "Resend code" };
+    const fakeChangeBtn = { disabled: false, textContent: "Change" };
+    let fakeCardConnected = true;
     const fakeCard = {
+      get isConnected() {
+        return fakeCardConnected;
+      },
       addEventListener(ev, fn) {
         fakeCardListeners[ev] = fn;
       },
       querySelector(sel) {
-        return sel === "#yl-cart-lv-in" ? fakeInput : null;
+        if (sel === "#yl-cart-lv-in") return fakeInput;
+        if (sel === ".yl-cart-lv-resend") return fakeResendBtn;
+        if (sel === ".yl-cart-lv-submit") return fakeSubmitBtn;
+        return null;
+      },
+      querySelectorAll(sel) {
+        if (sel.includes(".yl-cart-lv-submit")) {
+          return [fakeSubmitBtn, fakeResendBtn, fakeChangeBtn];
+        }
+        return [];
       }
     };
     const fakeFoot = {
@@ -2641,6 +2657,8 @@ assert(
       tr: (_k, p, fb) => (typeof p === "string" ? p : fb || ""),
       render: () => {
         signInStepRenders++;
+        // Simulate real cart.js footEl.innerHTML rebuild detaching the prior card
+        fakeCardConnected = false;
       },
       applyPromoCode: () => {},
       removePromo: () => {},
@@ -2743,14 +2761,23 @@ assert(
       "Loyalty inline sign-in: input listener updates auth only for #yl-cart-lv-in"
     );
 
-    // Resend code renders busy state BEFORE Turnstile resolves and shows Sending… instead of Verifying…
+    // Resend code disables controls in place BEFORE Turnstile resolves WITHOUT detaching card
     let resolveTurnstile = null;
+    let turnstileCardWasConnected = false;
+    fakeCardConnected = true;
+    fakeSubmitBtn.disabled = false;
+    fakeSubmitBtn.textContent = "Verify & unlock";
+    fakeResendBtn.disabled = false;
+    fakeResendBtn.textContent = "Resend code";
+    fakeChangeBtn.disabled = false;
     const savedTelemetry = global.window.YL_TELEMETRY;
     global.window.YL_TELEMETRY = {
-      waitForTurnstileToken: () =>
-        new Promise((resolve) => {
+      waitForTurnstileToken: (cardEl) => {
+        turnstileCardWasConnected = Boolean(cardEl && cardEl.isConnected);
+        return new Promise((resolve) => {
           resolveTurnstile = resolve;
-        }),
+        });
+      },
       resetTurnstile: () => {}
     };
     const reqCountBefore = apiCalls.filter((c) => c.url === "/api/orders/request-code").length;
@@ -2762,12 +2789,17 @@ assert(
     });
     const resendingHtml = loyaltyDrawer.renderHTML(signInCtx);
     assert(
-      signInStepRenders === rendersBeforeResend + 1 &&
+      signInStepRenders === rendersBeforeResend &&
+        turnstileCardWasConnected &&
+        fakeSubmitBtn.disabled &&
+        fakeResendBtn.disabled &&
+        fakeChangeBtn.disabled &&
+        fakeResendBtn.textContent === "Sending…" &&
         typeof resolveTurnstile === "function" &&
         !resendingHtml.includes("Verifying…") &&
         resendingHtml.includes("Sending…") &&
         resendingHtml.includes("disabled"),
-      "Loyalty inline sign-in: Resend code renders busy Sending… state before Turnstile resolves and never shows Verifying…"
+      "Loyalty inline sign-in: Resend code keeps Turnstile card connected while disabling controls in place with Sending… state"
     );
     resolveTurnstile("ts_unit_tok_1");
     await new Promise((r) => setTimeout(r, 10));

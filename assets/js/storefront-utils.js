@@ -13,7 +13,7 @@
     isFn = (v) => typeof v == "function",
     isNum = (v) => typeof v == "number",
     posNum = (v) => ((v = +v) > 0 && isFinite(v) ? v : 0),
-    cents = (n) => Math.round((+n || 0) * 100),
+    cents = (n) => (isFinite((n = +n)) ? Math.round(n * 100) : 0),
     resolveGlobal = (n) => G.window?.[n] || root?.[n] || G[n],
     resolveFn = (n) => (isFn((n = resolveGlobal(n))) ? n : 0),
     once = (el, ev, fn) => el.addEventListener?.(ev, fn, { once: true }),

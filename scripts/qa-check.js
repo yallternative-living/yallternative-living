@@ -8053,6 +8053,7 @@ section("Localization: dictionary coverage");
         "tpl.reviewViewPhoto",
         "tpl.reviewViewPhotoMulti",
         "tpl.reviewDistStar",
+        "tpl.reviewDistStarOne",
         "tpl.reviewDistLabel",
         "tpl.reviewDistLabelOne",
         "tpl.reviewsStarAria",

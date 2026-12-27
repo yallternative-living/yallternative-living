@@ -2173,8 +2173,20 @@ section {
 .card-size-stock:empty {
   display: none;
 }
+.badge-batch-date {
+  display: inline-block;
+  background: var(--ink-3);
+  color: var(--whiskey);
+  border: 1px solid var(--whiskey);
+  border-radius: var(--radius-sm);
+  padding: 2px 8px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  margin-top: 4px;
+}
 .card-price-block .badge-batch-date {
   color: var(--paper-dim);
+  font-weight: 600;
 }
 
 /* On a card that cannot be bought this is the row's one action (the inert
@@ -4362,7 +4374,7 @@ section {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 10px;
+    gap: 12px;
     font-size: 0.88rem;
     color: var(--paper-dim);
   }
@@ -6586,6 +6598,61 @@ dialog.gift-modal::backdrop {
   opacity: 1;
   transform: scale(1.06);
 }
+/* ---- Global Lightbox Zoom (shared across PDP, reviews.html, and index.html) ---- */
+.pdp-zoom-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: 44px;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: 999px;
+  background: rgba(13, 9, 10, 0.72);
+  border: 1px solid rgba(243, 234, 217, 0.28);
+  color: var(--on-fill);
+  font-family: var(--font-body);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  cursor: pointer;
+  z-index: 10;
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease,
+    transform 0.2s var(--ease-spring-soft);
+}
+.lightbox-modal .pdp-zoom-btn {
+  position: absolute;
+  top: 24px;
+  right: 84px;
+}
+.pdp-zoom-btn:hover,
+.pdp-zoom-btn:focus-visible {
+  background: var(--rose-dim);
+  border-color: var(--on-fill);
+  transform: scale(1.04);
+}
+.pdp-zoom-btn[aria-pressed="true"] {
+  background: var(--whiskey);
+  border-color: var(--whiskey);
+  color: var(--ink);
+}
+.lightbox-stage {
+  overflow: hidden;
+}
+.lightbox-stage img {
+  cursor: zoom-in;
+  transform-origin: center center;
+  transition: transform 0.28s var(--ease-spring-soft);
+}
+.lightbox-stage.is-zoomed {
+  overflow: auto;
+  cursor: zoom-out;
+}
+.lightbox-stage.is-zoomed img {
+  transform: scale(2);
+  cursor: zoom-out;
+}
 .lightbox-prev,
 .lightbox-next {
   position: absolute;
@@ -6680,6 +6747,10 @@ dialog.gift-modal::backdrop {
   .lightbox-modal[open] {
     gap: 12px;
     padding: 68px 12px calc(16px + env(safe-area-inset-bottom));
+  }
+  .lightbox-modal .pdp-zoom-btn {
+    top: 16px;
+    right: 76px;
   }
   .lightbox-content {
     max-width: 100%;
@@ -6795,8 +6866,8 @@ dialog.gift-modal::backdrop {
   .carousel-dot,
   .carousel-pause,
   .ugc-product-link,
+  .ugc-post-link,
   .wish-drawer-close,
-  .announcement-bar a,
   .brand,
   .event-empty-shop-link,
   .pdp-rating-summary,
@@ -6816,8 +6887,8 @@ dialog.gift-modal::backdrop {
   .carousel-pause::after,
   .ugc-product-tag::after,
   .ugc-product-link::after,
+  .ugc-post-link::after,
   .wish-drawer-close::after,
-  .announcement-bar a::after,
   .brand::after,
   .event-empty-shop-link::after,
   .pdp-rating-summary::after,
@@ -6833,6 +6904,30 @@ dialog.gift-modal::backdrop {
     min-height: 100%;
     transform: translate(-50%, -50%);
     z-index: 1;
+  }
+
+  /* Size announcement-bar links natively inside a 44px bar so .is-alternating
+     (overflow: hidden) never clips an ::after expander and sticky bars never
+     overhang .site-header below them. */
+  .announcement-bar {
+    min-height: var(--touch-target-min);
+    padding-block: 4px;
+  }
+
+  .announcement-bar a {
+    min-height: var(--touch-target-min);
+    padding-block: 4px;
+    margin-block: -4px;
+    box-sizing: border-box;
+  }
+
+  .announcement-bar a.ticker-link {
+    display: inline-block;
+    align-content: center;
+    min-height: var(--touch-target-min);
+    padding-block: 6px;
+    margin-block: -4px;
+    box-sizing: border-box;
   }
 
   /* Keep 44x44px .carousel-dot::after and .carousel-pause::after hit boxes
@@ -6856,6 +6951,10 @@ dialog.gift-modal::backdrop {
   /* Override safety.css's 18x18px .safety-check input via higher specificity
      so native checkboxes and radios stay 44x44px across Chromium/Safari/Firefox
      without appearance: none breaking native focus rings. */
+  .safety-form .safety-check {
+    align-items: center;
+  }
+
   .safety-form .safety-check input {
     width: var(--touch-target-min);
     height: var(--touch-target-min);
@@ -10508,6 +10607,48 @@ dialog.yl-compare-modal::backdrop {
   outline: 2px solid var(--whiskey);
   outline-offset: 1px;
   border-color: var(--whiskey);
+}
+
+.yl-compare-badges,
+.yl-compare-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.yl-compare-allergen-badge,
+.yl-compare-tag-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.yl-compare-allergen-badge {
+  background: rgba(185, 68, 56, 0.18);
+  border: 1px solid rgba(224, 114, 102, 0.45);
+  color: #f7c5be;
+}
+
+:root[data-theme="light"] .yl-compare-allergen-badge {
+  background: rgba(164, 42, 34, 0.1);
+  border-color: rgba(164, 42, 34, 0.35);
+  color: #7c1d17;
+}
+
+.yl-compare-tag-pill {
+  background: rgba(224, 138, 60, 0.14);
+  border: 1px solid rgba(224, 138, 60, 0.38);
+  color: var(--paper);
+}
+
+:root[data-theme="light"] .yl-compare-tag-pill {
+  background: rgba(164, 88, 24, 0.1);
+  border-color: rgba(164, 88, 24, 0.32);
+  color: var(--paper);
 }
 
 .yl-compare-none {

@@ -1618,8 +1618,7 @@ a.pdp-ritual-item-name:focus-visible {
   }
 }
 
-.pdp-batch-date,
-.badge-batch-date {
+.pdp-batch-date {
   display: inline-block;
   background: var(--ink-3);
   color: var(--whiskey);
@@ -2006,38 +2005,6 @@ a.pdp-ritual-item-name:focus-visible {
   border-radius: var(--radius-lg);
 }
 
-/* PDP sticky bar on narrow phones (verify-C H-7): the variant select must not
-   crush the name and price to nothing. */
-.pdp-sticky-info {
-  min-width: 64px;
-  flex: 1 1 0;
-}
-.pdp-sticky-variant-wrap {
-  flex: 0 0 auto;
-  min-width: 0;
-}
-.pdp-sticky-variant-trigger {
-  max-width: 148px;
-}
-@media (max-width: 360px) {
-  /* One row. Keep price, trigger button, and Add to Cart on a single compact row. */
-  .pdp-sticky-title {
-    display: none;
-  }
-  .pdp-sticky-info {
-    flex: 0 0 auto;
-    min-width: 0;
-  }
-  .pdp-sticky-variant-wrap {
-    flex: 1 1 0;
-    min-width: 0;
-  }
-  .pdp-sticky-variant-trigger {
-    width: 100%;
-    max-width: 100%;
-  }
-}
-
 /* ---- PDP Apparel Size Chart ---- */
 .pdp-size-chart {
   margin-top: var(--space-4);
@@ -2138,72 +2105,45 @@ a.pdp-ritual-item-name:focus-visible {
   line-height: 1.5;
 }
 
-/* ---- PDP Lightbox Zoom ---- */
-.pdp-zoom-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  min-width: 44px;
-  min-height: 44px;
-  padding: var(--space-2) var(--space-3);
-  border-radius: 999px;
-  background: rgba(13, 9, 10, 0.72);
-  border: 1px solid rgba(243, 234, 217, 0.28);
-  color: var(--on-fill);
-  font-family: var(--font-body);
-  font-size: var(--font-size-sm);
-  font-weight: 600;
-  cursor: pointer;
-  z-index: 10;
-  transition:
-    background 0.2s ease,
-    border-color 0.2s ease,
-    transform 0.2s var(--ease-spring-soft);
+@media (prefers-reduced-motion: reduce) {
+  .pdp-thumb,
+  .pdp-wish-btn {
+    transition: none;
+  }
 }
 
-.lightbox-modal .pdp-zoom-btn {
-  position: absolute;
-  top: 24px;
-  right: 84px;
+@media (prefers-contrast: more) {
+  .pdp-size-chart,
+  .pdp-trust {
+    border-width: 1.5px;
+  }
 }
 
-.pdp-zoom-btn:hover,
-.pdp-zoom-btn:focus-visible {
-  background: var(--rose-dim);
-  border-color: var(--on-fill);
-  transform: scale(1.04);
-}
+@media (forced-colors: active) {
+  .pdp-wish-btn {
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+    box-shadow: none;
+  }
 
-.pdp-zoom-btn[aria-pressed="true"] {
-  background: var(--whiskey);
-  border-color: var(--whiskey);
-  color: var(--ink);
-}
+  .pdp-trust,
+  .pdp-size-chart {
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
 
-.lightbox-stage {
-  overflow: hidden;
-}
+  .pdp-batch-date {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
 
-.lightbox-stage img {
-  cursor: zoom-in;
-  transform-origin: center center;
-  transition: transform 0.28s var(--ease-spring-soft);
-}
-
-.lightbox-stage.is-zoomed {
-  overflow: auto;
-  cursor: zoom-out;
-}
-
-.lightbox-stage.is-zoomed img {
-  transform: scale(2);
-  cursor: zoom-out;
-}
-
-@media (max-width: 768px) {
-  .lightbox-modal .pdp-zoom-btn {
-    top: 16px;
-    right: 76px;
+  .pdp-thumb.is-active,
+  .pdp-thumb[aria-pressed="true"] {
+    forced-color-adjust: none;
+    border: 2px solid Highlight;
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
   }
 }

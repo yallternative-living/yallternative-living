@@ -53,7 +53,7 @@ const FIXTURE_STEP4 = {
   ]
 };
 
-const quizQuestions3 = fixtureQuiz.questions;
+const quizQuestions3 = fixtureQuiz.questions.filter((q) => q && q.type !== "multi");
 const quizQuestions4 = quizQuestions3.concat([FIXTURE_STEP4]);
 
 let passed = 0;

@@ -5093,16 +5093,34 @@ assert(
     "projectRuntimeContent emits only runtime-consumed top-level sections"
   );
 
+  const expectedPresentSiteKeys = buildScript.RUNTIME_CONTENT_SITE_KEYS.filter((k) =>
+    Object.hasOwn(fullContent.site, k)
+  ).sort();
   eq(
     Object.keys(projected.site).sort(),
-    buildScript.RUNTIME_CONTENT_SITE_KEYS.slice().sort(),
-    "projectRuntimeContent emits exactly the 30 allowlisted site keys"
+    expectedPresentSiteKeys,
+    "projectRuntimeContent emits exactly the allowlisted site keys present in content.json"
   );
-  eq(buildScript.RUNTIME_CONTENT_SITE_KEYS.length, 30, "RUNTIME_CONTENT_SITE_KEYS has 30 entries");
+  eq(buildScript.RUNTIME_CONTENT_SITE_KEYS.length, 32, "RUNTIME_CONTENT_SITE_KEYS has 32 entries");
 
-  for (const key of buildScript.RUNTIME_CONTENT_SITE_KEYS) {
+  for (const key of expectedPresentSiteKeys) {
     eq(projected.site[key], fullContent.site[key], `projectRuntimeContent preserves site.${key}`);
   }
+
+  const withCartFlags = structuredClone(fullContent);
+  withCartFlags.site.enableGiftOrders = false;
+  withCartFlags.site.enableShareCart = false;
+  const projectedWithCartFlags = buildScript.projectRuntimeContent(withCartFlags);
+  eq(
+    projectedWithCartFlags.site.enableGiftOrders,
+    false,
+    "projectRuntimeContent preserves site.enableGiftOrders when configured"
+  );
+  eq(
+    projectedWithCartFlags.site.enableShareCart,
+    false,
+    "projectRuntimeContent preserves site.enableShareCart when configured"
+  );
 
   for (const omittedSection of ["about", "home", "events", "orders", "legal", "faq"]) {
     assert(

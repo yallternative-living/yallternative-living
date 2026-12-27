@@ -221,7 +221,16 @@ async function newPage(browser, base, inventoryBody = "{}", opts = {}) {
         page.waitForNavigation({ waitUntil: "networkidle2", timeout: 45000 }),
         page.click("#pdpBundlesSection .pdp-custom-box-link")
       ]);
-      await sleep(250);
+      await page.evaluate(async () => {
+        if (document.activeViewTransition && document.activeViewTransition.finished) {
+          await document.activeViewTransition.finished.catch(() => {});
+        }
+        const vtAnims = document
+          .getAnimations({ subtree: true })
+          .filter((a) => a.effect?.pseudoElement?.startsWith("::view-transition"));
+        await Promise.all(vtAnims.map((a) => a.finished.catch(() => {})));
+      });
+      await sleep(150);
       const boxRes = await page.evaluate(() => {
         const sec = document.getElementById("custom-box-section");
         const cb = document.querySelector(
