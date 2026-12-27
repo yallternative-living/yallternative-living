@@ -16,11 +16,13 @@
  * (scripts/minified-build.browser.test.js does exactly that).
  *
  * WHAT IT TOUCHES, AND WHAT IT MUST NOT
- *   - assets/js/*.js and assets/js/locales/*.js: minified with esbuild's
- *     transform API. No bundling, no renaming of files, no source maps.
- *   - assets/css/*.css: minified with esbuild's CSS minifier, with NO browser
- *     target, so native CSS nesting (`&:hover {}`) and `@container` stay
- *     exactly as written instead of being flattened for older engines.
+ *   - assets/js/*.js, assets/js/modules/*.js, assets/js/locales/*.js, and
+ *     admin/*.js: minified with esbuild's transform API. No bundling, no
+ *     renaming of files, no source maps.
+ *   - assets/css/*.css and admin/*.css: minified with esbuild's CSS minifier,
+ *     with NO browser target, so native CSS nesting (`&:hover {}`) and
+ *     `@container` stay exactly as written instead of being flattened for
+ *     older engines.
  *   - sw.js is NEVER touched: the deploy check in AGENTS.md greps its
  *     CACHE_NAME line on the live site and compares it byte-for-byte to git.
  *   - HTML is NEVER touched: every inline <script> is pinned by a CSP hash
@@ -61,8 +63,8 @@ const rootFlag = args.indexOf("--root");
 const ROOT = rootFlag !== -1 ? path.resolve(args[rootFlag + 1]) : path.resolve(__dirname, "..");
 
 const JS_TARGET = "es2020";
-const JS_DIRS = ["assets/js", "assets/js/modules", "assets/js/locales"];
-const CSS_DIRS = ["assets/css"];
+const JS_DIRS = ["assets/js", "assets/js/modules", "assets/js/locales", "admin"];
+const CSS_DIRS = ["assets/css", "admin"];
 /* Paths that must come out of this script byte-identical. sw.js is not under
    any of the directories above, but it is listed so a future re-organisation
    cannot pull it in silently. */
@@ -148,8 +150,8 @@ async function main() {
     .concat(...CSS_DIRS.map((d) => listFiles(d, ".css")));
   if (!files.length) throw new Error("minify-assets: found nothing to minify");
 
-  // Every HTML page at every depth the build emits: top level, products/, journal/.
-  const html = [""].concat(["products", "journal"]).flatMap((dir) => {
+  // Every HTML page at every depth the build emits: top level, products/, journal/, admin/.
+  const html = [""].concat(["products", "journal", "admin"]).flatMap((dir) => {
     const abs = path.join(ROOT, dir);
     if (!fs.existsSync(abs)) return [];
     return fs

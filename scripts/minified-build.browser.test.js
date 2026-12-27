@@ -64,7 +64,7 @@ async function waitFor(fn, timeoutMs) {
 
 /* ---------- filesystem helpers ---------- */
 
-const OWNED_DIRS = ["assets/js", "assets/js/modules", "assets/js/locales", "assets/css"];
+const OWNED_DIRS = ["assets/js", "assets/js/modules", "assets/js/locales", "assets/css", "admin"];
 function ownedFiles(root) {
   const out = [];
   for (const dir of OWNED_DIRS) {
@@ -78,7 +78,7 @@ function ownedFiles(root) {
 }
 function htmlFiles(root) {
   const top = fs.readdirSync(root).filter((f) => f.endsWith(".html"));
-  const nested = ["products", "journal"].flatMap((dir) => {
+  const nested = ["products", "journal", "admin"].flatMap((dir) => {
     const abs = path.join(root, dir);
     if (!fs.existsSync(abs)) return [];
     return fs
@@ -231,6 +231,14 @@ function readNav(page) {
       "minified styles.css still carries native nesting and @container",
       css.status === 200 && /@container\s*\(/.test(css.body) && /[{;]&[:.[ ]/.test(css.body),
       `status ${css.status}`
+    );
+    const adminJs = await fetchText(`${base}/admin/preview-templates.js`);
+    check(
+      "the server hands out the minified admin/preview-templates.js with marker",
+      adminJs.status === 200 &&
+        adminJs.body.trimEnd().endsWith(MARKER) &&
+        !adminJs.body.includes("\n  "),
+      `status ${adminJs.status}, ${adminJs.body.length} bytes`
     );
 
     browser = await puppeteer.launch({

@@ -149,16 +149,7 @@
     "instant-delivery": "Instant Delivery"
   };
 
-  var ALLERGEN_MAP = (sharedCardUtils && sharedCardUtils.ALLERGEN_MAP) || {
-    "tree-nuts": "Tree Nuts",
-    beeswax: "Beeswax",
-    "baking-soda": "Baking Soda",
-    "essential-oils": "Essential Oils",
-    lanolin: "Lanolin",
-    soy: "Soy",
-    fragrance: "Fragrance",
-    sls: "Sodium Lauryl Sulfate (SLS)"
-  };
+  var ALLERGEN_MAP = (sharedCardUtils && sharedCardUtils.ALLERGEN_MAP) || {};
 
   var FREE_GIFT_ALLERGEN_LABELS = {
     "tree-nuts": "Contains Tree Nuts (Almond Oil)",
@@ -591,124 +582,28 @@
     return "★★★★★".slice(0, fullCount) + "☆☆☆☆☆".slice(fullCount, 5);
   }
 
-  function isOptionSoldOut(opt) {
-    if (sharedCardUtils && typeof sharedCardUtils.isOptionSoldOut === "function") {
-      return sharedCardUtils.isOptionSoldOut(opt);
-    }
-    if (!opt || typeof opt !== "object") return false;
-    if (opt.soldOut === true) return true;
-    if (typeof opt.stock === "number" && isFinite(opt.stock) && opt.stock <= 0) return true;
-    return false;
-  }
-
-  function isSoldOutProduct(p) {
-    if (sharedCardUtils && typeof sharedCardUtils.isSoldOutProduct === "function") {
-      return sharedCardUtils.isSoldOutProduct(p);
-    }
-    if (!p || typeof p !== "object") return false;
-    var opts =
-      p.variants && Array.isArray(p.variants.options)
-        ? p.variants.options.filter(function (o) {
-            return o && typeof o === "object";
-          })
-        : [];
-    return (
-      p.inStock === false ||
-      (typeof p.stock === "number" && isFinite(p.stock) && p.stock <= 0) ||
-      (opts.length > 0 && opts.every(isOptionSoldOut))
-    );
-  }
-
-  function getCardFlag(p, saleLabel) {
-    if (sharedCardUtils && typeof sharedCardUtils.getCardFlag === "function") {
-      return sharedCardUtils.getCardFlag(p, saleLabel);
-    }
-    if (!p || typeof p !== "object") return null;
-    if (p.comingSoon) {
-      return { type: "soon", className: "card-flag card-flag-soon", label: "Coming Soon" };
-    }
-    if (isSoldOutProduct(p)) {
-      return { type: "sold-out", className: "card-flag card-flag-sold-out", label: "Sold out" };
-    }
-    var sl =
-      typeof saleLabel === "string" && saleLabel
-        ? saleLabel
-        : p.sale && typeof p.sale.label === "string"
-          ? p.sale.label
-          : "";
-    if (sl) return { type: "sale", className: "card-flag card-flag-sale", label: sl };
-    if (p.bestseller === true || (Array.isArray(p.tags) && p.tags.indexOf("bestseller") !== -1)) {
-      return {
-        type: "bestseller",
-        className: "card-flag card-flag-bestseller",
-        label: "Bestseller"
-      };
-    }
-    return null;
-  }
-
-  function cardHasPicker(p) {
-    if (sharedCardUtils && typeof sharedCardUtils.cardHasPicker === "function") {
-      return sharedCardUtils.cardHasPicker(p);
-    }
-    if (!p || typeof p !== "object" || p.id === "yallternative-gift-card") return false;
-    if (p.comingSoon || isSoldOutProduct(p)) return false;
-    return !!(
-      p.variants &&
-      Array.isArray(p.variants.options) &&
-      p.variants.options.some(function (o) {
-        return o && typeof o === "object";
-      })
-    );
-  }
-
-  function cardDefaultOptionIndex(p) {
-    if (sharedCardUtils && typeof sharedCardUtils.cardDefaultOptionIndex === "function") {
-      return sharedCardUtils.cardDefaultOptionIndex(p);
-    }
-    if (!cardHasPicker(p)) return -1;
-    var opts = p.variants.options;
-    for (var i = 0; i < opts.length; i++) {
-      if (opts[i] && typeof opts[i] === "object" && !isOptionSoldOut(opts[i])) return i;
-    }
-    return -1;
-  }
+  var isOptionSoldOut = sharedCardUtils.isOptionSoldOut;
+  var isSoldOutProduct = sharedCardUtils.isSoldOutProduct;
+  var getCardFlag = sharedCardUtils.getCardFlag;
+  var cardHasPicker = sharedCardUtils.cardHasPicker;
+  var cardDefaultOptionIndex = sharedCardUtils.cardDefaultOptionIndex;
 
   function formatCompactMoney(val) {
     var n = Number(val);
-    if (!isFinite(n) || n < 0) n = 0;
-    if (sharedUtils && typeof sharedUtils.money === "function") {
-      return sharedUtils.money(n);
-    }
-    var cents = Math.round(n * 100);
-    return cents % 100 === 0 ? "$" + cents / 100 : "$" + (cents / 100).toFixed(2);
+    return sharedUtils.money(isFinite(n) && n >= 0 ? n : 0);
   }
 
   function resolveLoyaltyConfig() {
-    if (sharedUtils && typeof sharedUtils.getLoyaltyConfig === "function") {
-      return sharedUtils.getLoyaltyConfig(catalogState.content);
-    }
-    var s = (catalogState.content && catalogState.content.site) || {};
-    var rate = Number(s.loyaltyPointsPerDollar);
-    return {
-      name: s.loyaltyPointsName || "Alt-Points",
-      singular: s.loyaltyPointsSingular || "Alt-Point",
-      rate: isFinite(rate) && rate > 0 ? rate : 1,
-      emoji: s.loyaltyBadgeEmoji || "★",
-      enabled: s.enableLoyaltyPoints !== false
-    };
+    return sharedUtils.getLoyaltyConfig(catalogState.content);
   }
 
   function getMatchingVolumeRuleForPreview(product, selectedLabel) {
     if (!product || !catalogState.volumePricing.length) return null;
-    if (sharedCardUtils && typeof sharedCardUtils.getMatchingVolumeRule === "function") {
-      return sharedCardUtils.getMatchingVolumeRule(
-        product,
-        catalogState.volumePricing,
-        selectedLabel
-      );
-    }
-    return null;
+    return sharedCardUtils.getMatchingVolumeRule(
+      product,
+      catalogState.volumePricing,
+      selectedLabel
+    );
   }
 
   function computeProductPricing(data, selectedOption) {
@@ -768,14 +663,12 @@
         ? selectedOption.priceDelta
         : 0;
 
-    var vp =
-      sharedCardUtils && typeof sharedCardUtils.resolveVariantSalePricing === "function"
-        ? sharedCardUtils.resolveVariantSalePricing(effectiveBase, originalBase, delta, activeSale)
-        : (function () {
-            var p = Math.max(0, effectiveBase + delta);
-            var strike = !!(activeSale && !delta && isFinite(originalBase) && originalBase > p);
-            return { price: p, showStrike: strike, originalPrice: strike ? originalBase : null };
-          })();
+    var vp = sharedCardUtils.resolveVariantSalePricing(
+      effectiveBase,
+      originalBase,
+      delta,
+      activeSale
+    );
 
     return {
       activeSale: activeSale,
@@ -852,6 +745,61 @@
           "Light"
         )
       )
+    );
+  }
+
+  function createPreviewClass(spec) {
+    var withCatalog = Boolean(spec.subscribeCatalog);
+    var def = {
+      getInitialState: function () {
+        var state = { previewTheme: "dark" };
+        if (withCatalog) state.catalogRevision = catalogState.revision;
+        if (spec.initialState) Object.assign(state, spec.initialState);
+        return state;
+      },
+      render: spec.render
+    };
+    if (withCatalog) {
+      def.componentDidMount = function () {
+        subscribeCatalog(this);
+      };
+      def.componentWillUnmount = function () {
+        unsubscribeCatalog(this);
+      };
+    }
+    return createClass(def);
+  }
+
+  function renderPreviewShell(inst, label, ...children) {
+    var previewTheme = inst.state && inst.state.previewTheme === "light" ? "light" : "dark";
+    syncPreviewDocumentTheme(inst.props, previewTheme);
+    return h(
+      "div",
+      { className: "cms-preview-wrapper", "data-preview-theme": previewTheme },
+      renderPreviewToolbar(label, previewTheme, function (nextTheme) {
+        inst.setState({ previewTheme: nextTheme });
+      }),
+      ...children
+    );
+  }
+
+  function renderSectionCard(opts, ...children) {
+    var props = Object.assign(
+      { className: opts.className ? "cms-section-card " + opts.className : "cms-section-card" },
+      opts.props
+    );
+    var heading = opts.title
+      ? h("h2", { className: "cms-section-title" }, opts.title)
+      : opts.subtitle
+        ? h("h3", { className: "cms-section-subtitle" }, opts.subtitle)
+        : null;
+    return h(
+      "section",
+      props,
+      opts.beforeHeader || null,
+      opts.eyebrow ? h("div", { className: "cms-section-eyebrow" }, opts.eyebrow) : null,
+      heading,
+      ...children
     );
   }
 
@@ -1131,30 +1079,13 @@
     );
   }
 
-  var ProductPreview = createClass({
-    getInitialState: function () {
-      return {
-        activeImageIndex: 0,
-        selectedVariantIndex: null,
-        previewTheme: "dark",
-        catalogRevision: catalogState.revision
-      };
-    },
-
-    componentDidMount: function () {
-      subscribeCatalog(this);
-    },
-
-    componentWillUnmount: function () {
-      unsubscribeCatalog(this);
-    },
+  var ProductPreview = createPreviewClass({
+    subscribeCatalog: true,
+    initialState: { activeImageIndex: 0, selectedVariantIndex: null },
 
     render: function () {
       var self = this;
       var data = resolveEntryData(this.props);
-
-      var previewTheme = this.state && this.state.previewTheme === "light" ? "light" : "dark";
-      syncPreviewDocumentTheme(this.props, previewTheme);
       var getAsset = this.props && this.props.getAsset;
 
       // Title, Blurb & Main Image Alt (Type guarded to avoid React child object errors)
@@ -1558,12 +1489,9 @@
       var pdpDetailsEl = renderPdpDetailsSection(data);
 
       // Assemble Product Card + PDP Details
-      return h(
-        "div",
-        { className: "cms-preview-wrapper", "data-preview-theme": previewTheme },
-        renderPreviewToolbar("Live Storefront Preview", previewTheme, function (nextTheme) {
-          self.setState({ previewTheme: nextTheme });
-        }),
+      return renderPreviewShell(
+        this,
+        "Live Storefront Preview",
         h(
           "div",
           { className: "cms-preview-card-wrap" },
@@ -1846,25 +1774,11 @@
     return JOURNAL_MONTHS[monthIdx] + " " + day + ", " + m[1];
   }
 
-  var JournalPreview = createClass({
-    getInitialState: function () {
-      return { previewTheme: "dark", catalogRevision: catalogState.revision };
-    },
-
-    componentDidMount: function () {
-      subscribeCatalog(this);
-    },
-
-    componentWillUnmount: function () {
-      unsubscribeCatalog(this);
-    },
+  var JournalPreview = createPreviewClass({
+    subscribeCatalog: true,
 
     render: function () {
-      var self = this;
       var data = resolveEntryData(this.props);
-
-      var previewTheme = this.state && this.state.previewTheme === "light" ? "light" : "dark";
-      syncPreviewDocumentTheme(this.props, previewTheme);
       var getAsset = this.props && this.props.getAsset;
 
       var title = safeString(data.title, "Untitled Post");
@@ -1918,12 +1832,9 @@
 
       var featuredProductEl = renderJournalFeaturedProduct(data.featuredProductId);
 
-      return h(
-        "div",
-        { className: "cms-preview-wrapper", "data-preview-theme": previewTheme },
-        renderPreviewToolbar("Live Journal Preview", previewTheme, function (nextTheme) {
-          self.setState({ previewTheme: nextTheme });
-        }),
+      return renderPreviewShell(
+        this,
+        "Live Journal Preview",
         h(
           "article",
           { className: "cms-journal-preview" },
@@ -2101,30 +2012,17 @@
     };
   }
 
-  var StoreConfigPreview = createClass({
-    getInitialState: function () {
-      return {
-        previewTheme: "dark",
-        catalogRevision: catalogState.revision,
-        giftWrapChecked: true,
-        selectedFreeGiftId: null,
-        freeGiftIngredientsOpen: true
-      };
-    },
-
-    componentDidMount: function () {
-      subscribeCatalog(this);
-    },
-
-    componentWillUnmount: function () {
-      unsubscribeCatalog(this);
+  var StoreConfigPreview = createPreviewClass({
+    subscribeCatalog: true,
+    initialState: {
+      giftWrapChecked: true,
+      selectedFreeGiftId: null,
+      freeGiftIngredientsOpen: true
     },
 
     render: function () {
       var self = this;
       var data = resolveEntryData(this.props);
-      var previewTheme = this.state && this.state.previewTheme === "light" ? "light" : "dark";
-      syncPreviewDocumentTheme(this.props, previewTheme);
 
       var shop = data.shop && typeof data.shop === "object" ? data.shop : {};
       var shopName = safeString(shop.name, "Y'allternative Living");
@@ -2531,21 +2429,15 @@
         freeGiftPillClass += " is-warning";
       }
 
-      return h(
-        "div",
-        { className: "cms-preview-wrapper", "data-preview-theme": previewTheme },
-        renderPreviewToolbar("Shop & Catalog Settings Preview", previewTheme, function (nextTheme) {
-          self.setState({ previewTheme: nextTheme });
-        }),
+      return renderPreviewShell(
+        this,
+        "Shop & Catalog Settings Preview",
         h(
           "div",
           { className: "cms-singleton-preview" },
           // Shop Summary
-          h(
-            "section",
-            { className: "cms-section-card" },
-            h("div", { className: "cms-section-eyebrow" }, "Storefront Header & Cart Bar"),
-            h("h2", { className: "cms-section-title" }, shopName),
+          renderSectionCard(
+            { eyebrow: "Storefront Header & Cart Bar", title: shopName },
             h(
               "div",
               { className: "cms-stat-row" },
@@ -2920,11 +2812,8 @@
           ),
 
           // Active Sales & Volume Pricing
-          h(
-            "section",
-            { className: "cms-section-card" },
-            h("div", { className: "cms-section-eyebrow" }, "Promotions & Multi-Buy"),
-            h("h3", { className: "cms-section-subtitle" }, "Category Sales (" + sales.length + ")"),
+          renderSectionCard(
+            { eyebrow: "Promotions & Multi-Buy", subtitle: "Category Sales (" + sales.length + ")" },
             sales.length > 0
               ? h(
                   "div",
@@ -2997,15 +2886,8 @@
           ),
 
           // Categories & Concerns
-          h(
-            "section",
-            { className: "cms-section-card" },
-            h("div", { className: "cms-section-eyebrow" }, "Shop Filter Chips"),
-            h(
-              "h3",
-              { className: "cms-section-subtitle" },
-              "Categories (" + categories.length + ")"
-            ),
+          renderSectionCard(
+            { eyebrow: "Shop Filter Chips", subtitle: "Categories (" + categories.length + ")" },
             h(
               "div",
               { className: "cms-chip-list" },
@@ -3041,11 +2923,8 @@
 
           // Gift Sets / Bundles
           bundles.length > 0
-            ? h(
-                "section",
-                { className: "cms-section-card" },
-                h("div", { className: "cms-section-eyebrow" }, "Curated Gift Sets"),
-                h("h3", { className: "cms-section-subtitle" }, "Bundles (" + bundles.length + ")"),
+            ? renderSectionCard(
+                { eyebrow: "Curated Gift Sets", subtitle: "Bundles (" + bundles.length + ")" },
                 h(
                   "div",
                   { className: "cms-card-grid" },
@@ -3087,11 +2966,8 @@
 
           // FAQ Preview
           faq.length > 0
-            ? h(
-                "section",
-                { className: "cms-section-card" },
-                h("div", { className: "cms-section-eyebrow" }, "Help & Policies"),
-                h("h3", { className: "cms-section-subtitle" }, "FAQ (" + faq.length + ")"),
+            ? renderSectionCard(
+                { eyebrow: "Help & Policies", subtitle: "FAQ (" + faq.length + ")" },
                 h(
                   "div",
                   { className: "cms-faq-list" },
@@ -3120,24 +2996,11 @@
   // =========================================================================
 
   function classifyPreviewWorkshopTicket(ev) {
-    if (sharedWorkshopUtils && typeof sharedWorkshopUtils.classifyWorkshopTicket === "function") {
-      return sharedWorkshopUtils.classifyWorkshopTicket(ev, {
-        useCms: true,
-        lowStock: LOW_STOCK_THRESHOLD,
-        safeUrl: sanitizeLinkUrl
-      });
-    }
-    var price = Number(ev && ev.price);
-    var priceText = isFinite(price) && price > 0 ? "$" + price.toFixed(0) : "";
-    var url = sanitizeLinkUrl(ev && ev.ticketUrl);
-    return {
-      state: url ? "external" : "coming-soon",
-      price: price,
-      priceText: priceText,
-      left: null,
-      maxQty: null,
-      ticketUrl: url
-    };
+    return sharedWorkshopUtils.classifyWorkshopTicket(ev, {
+      useCms: true,
+      lowStock: LOW_STOCK_THRESHOLD,
+      safeUrl: sanitizeLinkUrl
+    });
   }
 
   function diagnosePreviewWorkshopTicket(ev) {
@@ -3147,10 +3010,7 @@
     var priceNum = Number(ev.price);
     var validPrice = priceGiven && isFinite(priceNum) && priceNum > 0;
 
-    var spotsGiven =
-      sharedWorkshopUtils && typeof sharedWorkshopUtils.workshopSpotsGiven === "function"
-        ? sharedWorkshopUtils.workshopSpotsGiven(ev.spots)
-        : typeof ev.spots === "number" || (typeof ev.spots === "string" && ev.spots.trim() !== "");
+    var spotsGiven = sharedWorkshopUtils.workshopSpotsGiven(ev.spots);
     var spotsNum = Number(ev.spots);
     var validSpots =
       spotsGiven && isFinite(spotsNum) && Number.isInteger(spotsNum) && spotsNum >= 0;
@@ -3374,16 +3234,9 @@
     );
   }
 
-  var EventsPreview = createClass({
-    getInitialState: function () {
-      return { previewTheme: "dark" };
-    },
-
+  var EventsPreview = createPreviewClass({
     render: function () {
-      var self = this;
       var data = resolveEntryData(this.props);
-      var previewTheme = this.state && this.state.previewTheme === "light" ? "light" : "dark";
-      syncPreviewDocumentTheme(this.props, previewTheme);
       var getAsset = this.props && this.props.getAsset;
 
       var upcoming = Array.isArray(data.upcoming)
@@ -3408,24 +3261,17 @@
             .slice(0, MAX_LIST_ITEMS)
         : [];
 
-      return h(
-        "div",
-        { className: "cms-preview-wrapper", "data-preview-theme": previewTheme },
-        renderPreviewToolbar("Markets & Pop-Ups Preview", previewTheme, function (nextTheme) {
-          self.setState({ previewTheme: nextTheme });
-        }),
+      return renderPreviewShell(
+        this,
+        "Markets & Pop-Ups Preview",
         h(
           "div",
           { className: "cms-singleton-preview" },
-          h(
-            "section",
-            { className: "cms-section-card" },
-            h("div", { className: "cms-section-eyebrow" }, "Events Calendar"),
-            h(
-              "h2",
-              { className: "cms-section-title" },
-              "Upcoming Markets & Pop-Ups (" + upcoming.length + ")"
-            ),
+          renderSectionCard(
+            {
+              eyebrow: "Events Calendar",
+              title: "Upcoming Markets & Pop-Ups (" + upcoming.length + ")"
+            },
             upcoming.length > 0
               ? h(
                   "div",
@@ -3442,15 +3288,11 @@
           ),
 
           workshops.length > 0
-            ? h(
-                "section",
-                { className: "cms-section-card" },
-                h("div", { className: "cms-section-eyebrow" }, "After Dark & Gatherings"),
-                h(
-                  "h3",
-                  { className: "cms-section-subtitle" },
-                  "Workshops (" + workshops.length + ")"
-                ),
+            ? renderSectionCard(
+                {
+                  eyebrow: "After Dark & Gatherings",
+                  subtitle: "Workshops (" + workshops.length + ")"
+                },
                 h(
                   "div",
                   { className: "cms-card-grid" },
@@ -3462,11 +3304,8 @@
             : null,
 
           past.length > 0
-            ? h(
-                "section",
-                { className: "cms-section-card" },
-                h("div", { className: "cms-section-eyebrow" }, "Archive"),
-                h("h3", { className: "cms-section-subtitle" }, "Past Events (" + past.length + ")"),
+            ? renderSectionCard(
+                { eyebrow: "Archive", subtitle: "Past Events (" + past.length + ")" },
                 h(
                   "div",
                   { className: "cms-card-grid" },
@@ -3496,24 +3335,12 @@
   // 5. ReviewsPreview (assets/data/site-reviews.json)
   // =========================================================================
 
-  var ReviewsPreview = createClass({
-    getInitialState: function () {
-      return { previewTheme: "dark", catalogRevision: catalogState.revision };
-    },
-
-    componentDidMount: function () {
-      subscribeCatalog(this);
-    },
-
-    componentWillUnmount: function () {
-      unsubscribeCatalog(this);
-    },
+  var ReviewsPreview = createPreviewClass({
+    subscribeCatalog: true,
 
     render: function () {
       var self = this;
       var data = resolveEntryData(this.props);
-      var previewTheme = this.state && this.state.previewTheme === "light" ? "light" : "dark";
-      syncPreviewDocumentTheme(this.props, previewTheme);
 
       var reviews = Array.isArray(data.reviews)
         ? data.reviews
@@ -3529,20 +3356,14 @@
       });
       var avg = reviews.length > 0 ? sum / reviews.length : 5;
 
-      return h(
-        "div",
-        { className: "cms-preview-wrapper", "data-preview-theme": previewTheme },
-        renderPreviewToolbar("Customer Reviews Preview", previewTheme, function (nextTheme) {
-          self.setState({ previewTheme: nextTheme });
-        }),
+      return renderPreviewShell(
+        this,
+        "Customer Reviews Preview",
         h(
           "div",
           { className: "cms-singleton-preview" },
-          h(
-            "section",
-            { className: "cms-section-card" },
-            h("div", { className: "cms-section-eyebrow" }, "Social Proof"),
-            h("h2", { className: "cms-section-title" }, "What Y'all Are Saying"),
+          renderSectionCard(
+            { eyebrow: "Social Proof", title: "What Y'all Are Saying" },
             h(
               "div",
               { className: "cms-stat-row" },
@@ -3786,55 +3607,19 @@
   }
 
   function resolveSiteLoyalty(site) {
-    if (sharedUtils && typeof sharedUtils.getLoyaltyConfig === "function") {
-      return sharedUtils.getLoyaltyConfig({ site: site });
-    }
-    var rate = Number(site.loyaltyPointsPerDollar);
-    return {
-      name: safeString(site.loyaltyPointsName, "Alt-Points"),
-      singular: safeString(site.loyaltyPointsSingular, "Alt-Point"),
-      rate: isFinite(rate) && rate > 0 ? rate : 1,
-      emoji: safeString(site.loyaltyBadgeEmoji, "★"),
-      enabled: site.enableLoyaltyPoints !== false
-    };
+    return sharedUtils.getLoyaltyConfig({ site: site });
   }
 
   function formatLoyaltySample(price, loyalty) {
-    var activeCfg = Object.assign({}, loyalty, { enabled: true });
-    if (sharedUtils && typeof sharedUtils.formatLoyaltyBadgeText === "function") {
-      return sharedUtils.formatLoyaltyBadgeText(price, activeCfg);
-    }
-    var pts = Math.floor(Math.floor(price) * activeCfg.rate);
-    var unit = pts === 1 && activeCfg.singular ? activeCfg.singular : activeCfg.name;
-    return { points: pts, unit: unit, text: activeCfg.emoji + " Earn " + pts + " " + unit };
+    return sharedUtils.formatLoyaltyBadgeText(price, Object.assign({}, loyalty, { enabled: true }));
   }
 
   function resolveSiteDispatchCutoff(site) {
-    var dispatch = safeObj(site.dispatch);
-    if (sharedDispatch && typeof sharedDispatch.cutoff === "function") {
-      return sharedDispatch.cutoff(dispatch);
-    }
-    var parsePart = function (v, max, fb) {
-      if (v === "" || v === null || v === undefined || typeof v === "boolean") return fb;
-      var n = Number(v);
-      return isFinite(n) && n >= 0 && n <= max ? Math.floor(n) : fb;
-    };
-    var hour = parsePart(dispatch.cutoffHour, 23, 14);
-    var minute = parsePart(dispatch.cutoffMinute, 59, 0);
-    var hh = hour % 12 || 12;
-    var mm = minute < 10 ? "0" + minute : String(minute);
-    return {
-      hour: hour,
-      minute: minute,
-      label: hh + (minute ? ":" + mm : "") + (hour < 12 ? " AM" : " PM") + " ET"
-    };
+    return sharedDispatch.cutoff(safeObj(site.dispatch));
   }
 
   function resolveSitePromoPrompt(site) {
-    if (sharedUtils && typeof sharedUtils.promoCodePromptFor === "function") {
-      return sharedUtils.promoCodePromptFor(site);
-    }
-    return safeString(site.promoCodePrompt, "Add promo code");
+    return sharedUtils.promoCodePromptFor(site);
   }
 
   function resolveUsageGuideSchedule(site) {
@@ -4042,11 +3827,8 @@
             )
           )
         : null,
-      h(
-        "section",
-        { className: "cms-section-card" },
-        h("div", { className: "cms-section-eyebrow" }, "Switches & Branding"),
-        h("h2", { className: "cms-section-title" }, "Newsletter, Birthday Club & Brand"),
+      renderSectionCard(
+        { eyebrow: "Switches & Branding", title: "Newsletter, Birthday Club & Brand" },
         h(
           "div",
           { className: "cms-card-grid" },
@@ -4134,11 +3916,12 @@
           ? h("p", { className: "cms-muted-note" }, "Footer: " + safeString(site.footerTagline))
           : null
       ),
-      h(
-        "section",
-        { className: "cms-section-card", "data-content-card": "storefront-experience" },
-        h("div", { className: "cms-section-eyebrow" }, "Storefront Experience & Timing"),
-        h("h2", { className: "cms-section-title" }, "Rewards, Shipping, Promo & Emails"),
+      renderSectionCard(
+        {
+          eyebrow: "Storefront Experience & Timing",
+          title: "Rewards, Shipping, Promo & Emails",
+          props: { "data-content-card": "storefront-experience" }
+        },
         h(
           "div",
           { className: "cms-card-grid cms-storefront-grid" },
@@ -4313,11 +4096,8 @@
           )
         )
       ),
-      h(
-        "section",
-        { className: "cms-section-card" },
-        h("div", { className: "cms-section-eyebrow" }, "Storefront Feature Switches"),
-        h("h3", { className: "cms-section-subtitle" }, "Active & Inactive Features"),
+      renderSectionCard(
+        { eyebrow: "Storefront Feature Switches", subtitle: "Active & Inactive Features" },
         h(
           "div",
           { className: "cms-flag-groups" },
@@ -4347,11 +4127,12 @@
           })
         )
       ),
-      h(
-        "section",
-        { className: "cms-section-card", "data-content-card": "automations" },
-        h("div", { className: "cms-section-eyebrow" }, "Automated Email Messages"),
-        h("h3", { className: "cms-section-subtitle" }, "Customer Email Openings"),
+      renderSectionCard(
+        {
+          eyebrow: "Automated Email Messages",
+          subtitle: "Customer Email Openings",
+          props: { "data-content-card": "automations" }
+        },
         h(
           "div",
           { className: "cms-card-grid" },
@@ -4404,18 +4185,19 @@
     return h(
       "div",
       { className: "cms-content-group", "data-content-section": "home" },
-      h(
-        "section",
-        { className: "cms-section-card cms-hero-card" },
-        heroImg
-          ? h("img", {
-              className: "cms-hero-img",
-              src: heroImg,
-              alt: safeString(home.heroImageAlt, heroTitle),
-              loading: "lazy"
-            })
-          : null,
-        h("div", { className: "cms-section-eyebrow" }, "Homepage Hero"),
+      renderSectionCard(
+        {
+          className: "cms-hero-card",
+          beforeHeader: heroImg
+            ? h("img", {
+                className: "cms-hero-img",
+                src: heroImg,
+                alt: safeString(home.heroImageAlt, heroTitle),
+                loading: "lazy"
+              })
+            : null,
+          eyebrow: "Homepage Hero"
+        },
         h("h1", { className: "cms-hero-title" }, heroTitle),
         heroText ? h("p", { className: "cms-hero-sub" }, heroText) : null,
         trustBadges.length > 0
@@ -4434,13 +4216,12 @@
           : null
       ),
       safeString(story.title) || safeString(story.body) || featureImg
-        ? h(
-            "section",
-            { className: "cms-section-card", "data-content-card": "home-story" },
-            h("div", { className: "cms-section-eyebrow" }, safeString(story.eyebrow, "Our Story")),
-            safeString(story.title)
-              ? h("h2", { className: "cms-section-title" }, safeString(story.title))
-              : null,
+        ? renderSectionCard(
+            {
+              eyebrow: safeString(story.eyebrow, "Our Story"),
+              title: safeString(story.title),
+              props: { "data-content-card": "home-story" }
+            },
             featureImg
               ? h("img", {
                   className: "cms-story-img",
@@ -4457,10 +4238,8 @@
         safeString(reviews.title) ||
         safeString(community.title) ||
         safeString(findUs.title)
-        ? h(
-            "section",
-            { className: "cms-section-card" },
-            h("div", { className: "cms-section-eyebrow" }, "Homepage Sections"),
+        ? renderSectionCard(
+            { eyebrow: "Homepage Sections" },
             h(
               "div",
               { className: "cms-card-grid" },
@@ -4508,15 +4287,12 @@
     var community = safeObj(about.community);
     var closing = safeObj(about.closing);
 
-    return h(
-      "section",
-      { className: "cms-section-card", "data-content-section": "about" },
-      h("div", { className: "cms-section-eyebrow" }, "About Page"),
-      h(
-        "h2",
-        { className: "cms-section-title" },
-        safeString(about.heroTitle, "About Y'allternative Living")
-      ),
+    return renderSectionCard(
+      {
+        eyebrow: "About Page",
+        title: safeString(about.heroTitle, "About Y'allternative Living"),
+        props: { "data-content-section": "about" }
+      },
       safeString(about.heroIntro)
         ? h("p", { className: "cms-hero-sub" }, safeString(about.heroIntro))
         : null,
@@ -4623,11 +4399,12 @@
       return c.title || c.text;
     });
 
-    return h(
-      "section",
-      { className: "cms-section-card", "data-content-section": "shop" },
-      h("div", { className: "cms-section-eyebrow" }, "Shop Page"),
-      h("h2", { className: "cms-section-title" }, safeString(shop.heroTitle, "Shop Collection")),
+    return renderSectionCard(
+      {
+        eyebrow: "Shop Page",
+        title: safeString(shop.heroTitle, "Shop Collection"),
+        props: { "data-content-section": "shop" }
+      },
       safeString(shop.heroIntro)
         ? h("p", { className: "cms-hero-sub" }, safeString(shop.heroIntro))
         : null,
@@ -4696,11 +4473,12 @@
       return c.title || c.text;
     });
 
-    return h(
-      "section",
-      { className: "cms-section-card", "data-content-section": "events" },
-      h("div", { className: "cms-section-eyebrow" }, "Events Page"),
-      h("h2", { className: "cms-section-title" }, safeString(events.heroTitle, "Events & Pop-Ups")),
+    return renderSectionCard(
+      {
+        eyebrow: "Events Page",
+        title: safeString(events.heroTitle, "Events & Pop-Ups"),
+        props: { "data-content-section": "events" }
+      },
       safeString(events.heroIntro)
         ? h("p", { className: "cms-hero-sub" }, safeString(events.heroIntro))
         : null,
@@ -4722,15 +4500,12 @@
   }
 
   function renderContentOrdersSection(orders) {
-    return h(
-      "section",
-      { className: "cms-section-card", "data-content-section": "orders" },
-      h(
-        "div",
-        { className: "cms-section-eyebrow" },
-        safeString(orders.eyebrow, "Your Orders Page")
-      ),
-      h("h2", { className: "cms-section-title" }, safeString(orders.headline, "Your Orders")),
+    return renderSectionCard(
+      {
+        eyebrow: safeString(orders.eyebrow, "Your Orders Page"),
+        title: safeString(orders.headline, "Your Orders"),
+        props: { "data-content-section": "orders" }
+      },
       safeString(orders.lede)
         ? h("p", { className: "cms-hero-sub" }, safeString(orders.lede))
         : null,
@@ -4764,11 +4539,12 @@
         ? resolveAssetUrl(getAsset, contact.image.trim())
         : null;
 
-    return h(
-      "section",
-      { className: "cms-section-card", "data-content-section": "contact" },
-      h("div", { className: "cms-section-eyebrow" }, "Contact Page"),
-      h("h2", { className: "cms-section-title" }, safeString(contact.heroTitle, "Contact Us")),
+    return renderSectionCard(
+      {
+        eyebrow: "Contact Page",
+        title: safeString(contact.heroTitle, "Contact Us"),
+        props: { "data-content-section": "contact" }
+      },
       safeString(contact.heroIntro)
         ? h("p", { className: "cms-hero-sub" }, safeString(contact.heroIntro))
         : null,
@@ -4818,15 +4594,12 @@
   }
 
   function renderContentFaqSection(faq) {
-    return h(
-      "section",
-      { className: "cms-section-card", "data-content-section": "faq" },
-      h("div", { className: "cms-section-eyebrow" }, "FAQ Page"),
-      h(
-        "h2",
-        { className: "cms-section-title" },
-        safeString(faq.heroTitle, "Frequently Asked Questions")
-      ),
+    return renderSectionCard(
+      {
+        eyebrow: "FAQ Page",
+        title: safeString(faq.heroTitle, "Frequently Asked Questions"),
+        props: { "data-content-section": "faq" }
+      },
       safeString(faq.heroIntro)
         ? h("p", { className: "cms-hero-sub" }, safeString(faq.heroIntro))
         : null
@@ -4840,11 +4613,12 @@
       safeString(journal.olderLabel)
     ].filter(Boolean);
 
-    return h(
-      "section",
-      { className: "cms-section-card", "data-content-section": "journal" },
-      h("div", { className: "cms-section-eyebrow" }, "Journal Page"),
-      h("h2", { className: "cms-section-title" }, safeString(journal.title, "Journal")),
+    return renderSectionCard(
+      {
+        eyebrow: "Journal Page",
+        title: safeString(journal.title, "Journal"),
+        props: { "data-content-section": "journal" }
+      },
       safeString(journal.lede)
         ? h("p", { className: "cms-hero-sub" }, safeString(journal.lede))
         : null,
@@ -4876,15 +4650,12 @@
           .slice(0, MAX_LIST_ITEMS)
       : [];
 
-    return h(
-      "section",
-      { className: "cms-section-card", "data-content-section": "search" },
-      h("div", { className: "cms-section-eyebrow" }, "Search Settings"),
-      h(
-        "h2",
-        { className: "cms-section-title" },
-        safeString(search.chipsTitle, "Popular Searches")
-      ),
+    return renderSectionCard(
+      {
+        eyebrow: "Search Settings",
+        title: safeString(search.chipsTitle, "Popular Searches"),
+        props: { "data-content-section": "search" }
+      },
       chips.length > 0
         ? h(
             "div",
@@ -4914,11 +4685,12 @@
     var terms = safeObj(legal.terms);
     var policies = safeObj(legal.policies);
 
-    return h(
-      "section",
-      { className: "cms-section-card", "data-content-section": "legal" },
-      h("div", { className: "cms-section-eyebrow" }, "Legal Pages"),
-      h("h2", { className: "cms-section-title" }, "Privacy, Terms & Store Policies"),
+    return renderSectionCard(
+      {
+        eyebrow: "Legal Pages",
+        title: "Privacy, Terms & Store Policies",
+        props: { "data-content-section": "legal" }
+      },
       h(
         "div",
         { className: "cms-card-grid" },
@@ -4942,16 +4714,12 @@
     );
   }
 
-  var ContentPreview = createClass({
-    getInitialState: function () {
-      return { previewTheme: "dark", activeSection: "all" };
-    },
+  var ContentPreview = createPreviewClass({
+    initialState: { activeSection: "all" },
 
     render: function () {
       var self = this;
       var data = resolveEntryData(this.props);
-      var previewTheme = this.state && this.state.previewTheme === "light" ? "light" : "dark";
-      syncPreviewDocumentTheme(this.props, previewTheme);
       var getAsset = this.props && this.props.getAsset;
       var activeSection =
         this.state && typeof this.state.activeSection === "string"
@@ -4964,12 +4732,9 @@
 
       var tabItems = [{ id: "all", label: "All" }].concat(CONTENT_SECTIONS);
 
-      return h(
-        "div",
-        { className: "cms-preview-wrapper", "data-preview-theme": previewTheme },
-        renderPreviewToolbar("Site Settings & Copy Preview", previewTheme, function (nextTheme) {
-          self.setState({ previewTheme: nextTheme });
-        }),
+      return renderPreviewShell(
+        this,
+        "Site Settings & Copy Preview",
         h(
           "div",
           {
@@ -5018,24 +4783,11 @@
   // 7. QuizPreview (assets/data/quiz.json)
   // =========================================================================
 
-  var QuizPreview = createClass({
-    getInitialState: function () {
-      return { previewTheme: "dark", catalogRevision: catalogState.revision };
-    },
-
-    componentDidMount: function () {
-      subscribeCatalog(this);
-    },
-
-    componentWillUnmount: function () {
-      unsubscribeCatalog(this);
-    },
+  var QuizPreview = createPreviewClass({
+    subscribeCatalog: true,
 
     render: function () {
-      var self = this;
       var data = resolveEntryData(this.props);
-      var previewTheme = this.state && this.state.previewTheme === "light" ? "light" : "dark";
-      syncPreviewDocumentTheme(this.props, previewTheme);
 
       var eyebrow = safeString(data.eyebrow, "Apothecary Matchmaker");
       var title = safeString(data.title, "Find Your Custom Self-Care Match");
@@ -5052,31 +4804,22 @@
             .slice(0, MAX_QUIZ_QUESTIONS)
         : [];
 
-      return h(
-        "div",
-        { className: "cms-preview-wrapper", "data-preview-theme": previewTheme },
-        renderPreviewToolbar("Apothecary Quiz Preview", previewTheme, function (nextTheme) {
-          self.setState({ previewTheme: nextTheme });
-        }),
+      return renderPreviewShell(
+        this,
+        "Apothecary Quiz Preview",
         h(
           "div",
           { className: "cms-singleton-preview" },
           // Intro Banner
-          h(
-            "section",
-            { className: "cms-section-card cms-quiz-banner" },
-            h("div", { className: "cms-section-eyebrow" }, eyebrow),
-            h("h2", { className: "cms-section-title" }, title),
+          renderSectionCard(
+            { className: "cms-quiz-banner", eyebrow: eyebrow, title: title },
             subtitle ? h("p", { className: "cms-pdp-copy" }, subtitle) : null,
             h("span", { className: "btn btn-primary btn-sm cms-preview-inert-btn" }, buttonText)
           ),
 
           // Modal Questions Preview
-          h(
-            "section",
-            { className: "cms-section-card" },
-            h("div", { className: "cms-section-eyebrow" }, "Quiz Modal Steps"),
-            h("h3", { className: "cms-section-subtitle" }, modalTitle),
+          renderSectionCard(
+            { eyebrow: "Quiz Modal Steps", subtitle: modalTitle },
             modalSubtitle ? h("p", { className: "cms-muted-note" }, modalSubtitle) : null,
             questions.length > 0
               ? questions.map(function (q, qIdx) {
@@ -5324,24 +5067,11 @@
   // 8. SocialFeedPreview (assets/data/social-feed.json)
   // =========================================================================
 
-  var SocialFeedPreview = createClass({
-    getInitialState: function () {
-      return { previewTheme: "dark", catalogRevision: catalogState.revision };
-    },
-
-    componentDidMount: function () {
-      subscribeCatalog(this);
-    },
-
-    componentWillUnmount: function () {
-      unsubscribeCatalog(this);
-    },
+  var SocialFeedPreview = createPreviewClass({
+    subscribeCatalog: true,
 
     render: function () {
-      var self = this;
       var data = resolveEntryData(this.props);
-      var previewTheme = this.state && this.state.previewTheme === "light" ? "light" : "dark";
-      syncPreviewDocumentTheme(this.props, previewTheme);
       var getAsset = this.props && this.props.getAsset;
 
       var posts = Array.isArray(data.posts)
@@ -5352,24 +5082,17 @@
             .slice(0, MAX_SOCIAL_POSTS)
         : [];
 
-      return h(
-        "div",
-        { className: "cms-preview-wrapper", "data-preview-theme": previewTheme },
-        renderPreviewToolbar("Social Feed Backup Preview", previewTheme, function (nextTheme) {
-          self.setState({ previewTheme: nextTheme });
-        }),
+      return renderPreviewShell(
+        this,
+        "Social Feed Backup Preview",
         h(
           "div",
           { className: "cms-singleton-preview" },
-          h(
-            "section",
-            { className: "cms-section-card" },
-            h("div", { className: "cms-section-eyebrow" }, "Customer Community"),
-            h(
-              "h2",
-              { className: "cms-section-title" },
-              "Backup Social Photo Strip (" + posts.length + ")"
-            ),
+          renderSectionCard(
+            {
+              eyebrow: "Customer Community",
+              title: "Backup Social Photo Strip (" + posts.length + ")"
+            },
             posts.length > 0
               ? h(
                   "div",
