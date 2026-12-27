@@ -2498,10 +2498,7 @@ function bundlePricing(b, productsMap) {
    making sense after a component's price moves: a set that costs the same as
    (or more than) buying the pieces separately is worse than no set at all,
    and one that has drifted to a huge discount is usually a typo. Fail the
-   build on the first, warn on the second. MIN/MAX bracket the 5-20% the
-   handmade market actually runs at. */
-const BUNDLE_DISCOUNT_MIN_PCT = cmsRules.BUNDLE_DISCOUNT_MIN_PCT;
-const BUNDLE_DISCOUNT_MAX_PCT = cmsRules.BUNDLE_DISCOUNT_MAX_PCT;
+   build on the first, warn on the second (enforced via cmsRules.validateBundles). */
 function assertBundlePricesSane(bundles, productsMap) {
   const issues = cmsRules.validateBundles(bundles || [], {
     productsById: productsMap || PRODUCTS_BY_ID || {},
