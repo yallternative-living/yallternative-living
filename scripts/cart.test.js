@@ -11,51 +11,11 @@ const mockLocalStorage = {
   clear: () => storage.clear()
 };
 
-function createMockElement(tagName = "div") {
-  const attrs = new Map();
-  const children = [];
-  const el = {
-    tagName: tagName.toUpperCase(),
-    attributes: attrs,
-    setAttribute: (name, val) => attrs.set(name, String(val)),
-    getAttribute: (name) => attrs.get(name) || null,
-    removeAttribute: (name) => attrs.delete(name),
-    hasAttribute: (name) => attrs.has(name),
-    dataset: {},
-    style: {},
-    classList: {
-      _list: new Set(),
-      add: function (...names) {
-        names.forEach((n) => this._list.add(n));
-      },
-      remove: function (...names) {
-        names.forEach((n) => this._list.delete(n));
-      },
-      contains: function (name) {
-        return this._list.has(name);
-      },
-      toggle: function (name) {
-        if (this._list.has(name)) this._list.delete(name);
-        else this._list.add(name);
-      }
-    },
-    _innerHTML: "",
-    get innerHTML() {
-      return this._innerHTML;
-    },
-    set innerHTML(val) {
-      this._innerHTML = val;
-    },
-    textContent: "",
-    _listeners: {},
-    addEventListener: function (type, fn) {
-      if (!this._listeners[type]) this._listeners[type] = [];
-      this._listeners[type].push(fn);
-    },
-    removeEventListener: function (type, fn) {
-      const list = this._listeners[type];
-      if (list) this._listeners[type] = list.filter((f) => f !== fn);
-    },
+const { createMockElement } = require("./lib/mock-dom.js");
+
+const CART_MOCK_OPTS = {
+  autoCreateQuerySelector: true,
+  overrides: {
     // Test-only: run the handlers a real click would.
     _fire: function (type) {
       (this._listeners[type] || []).slice().forEach((fn) =>
@@ -66,46 +26,19 @@ function createMockElement(tagName = "div") {
           stopPropagation: () => {}
         })
       );
-    },
-    appendChild: (child) => {
-      children.push(child);
-      return child;
-    },
-    insertBefore: (newNode) => {
-      children.push(newNode);
-      return newNode;
-    },
-    get children() {
-      return children;
-    },
-    querySelector: function (sel) {
-      if (!this._mockQs) this._mockQs = {};
-      if (!this._mockQs[sel]) {
-        this._mockQs[sel] = createMockElement("div");
-        // if querying id, set the id
-        if (sel.startsWith("#")) {
-          this._mockQs[sel].id = sel.substring(1);
-        }
-      }
-      return this._mockQs[sel];
-    },
-    querySelectorAll: function (sel) {
-      return [this.querySelector(sel)];
-    },
-    closest: () => null,
-    focus: () => {}
-  };
-  return el;
-}
+    }
+  }
+};
+const createEl = (tagName = "div") => createMockElement(tagName, CART_MOCK_OPTS);
 
 const mockDocument = {
-  documentElement: createMockElement("html"),
-  createElement: (tag) => createMockElement(tag),
-  body: createMockElement("body"),
+  documentElement: createEl("html"),
+  createElement: (tag) => createEl(tag),
+  body: createEl("body"),
   addEventListener: () => {},
   readyState: "complete",
   querySelectorAll: function () {
-    return [createMockElement("div")];
+    return [createEl("div")];
   }
 };
 
@@ -3709,7 +3642,7 @@ assert(
         }
         return null;
       };
-      const pdpParent = createMockElement("div");
+      const pdpParent = createEl("div");
       const origAppend = pdpParent.appendChild;
       pdpParent.appendChild = (ch) => {
         ch.parentNode = pdpParent;
@@ -3722,7 +3655,7 @@ assert(
         return ch;
       };
       pdpParent.querySelector = (sel) => findByClass(pdpParent, sel.replace(/^\./, ""));
-      const pdpBtn14 = createMockElement("button");
+      const pdpBtn14 = createEl("button");
       pdpBtn14.textContent = "Buy Now";
       pdpBtn14.parentNode = pdpParent;
       pdpBtn14.dataset = { itemId: "item-14", itemName: "Salve 14", itemQuantity: "1" };
@@ -3758,7 +3691,7 @@ assert(
       // Eligible $25 item: simulate return from hosted checkout (pageshow) then verify discountCode
       (windowListeners.pageshow || []).forEach((fn) => fn({ type: "pageshow", persisted: true }));
       checkoutBodies.length = 0;
-      const pdpBtn25 = createMockElement("button");
+      const pdpBtn25 = createEl("button");
       pdpBtn25.dataset = { itemId: "item-25", itemName: "Salve 25", itemQuantity: "1" };
       await YLCart.buyNow(pdpBtn25, pdpBtn25);
       eq(checkoutBodies.length, 1, "eligible PDP Buy Now posts to /api/checkout");
@@ -3893,7 +3826,7 @@ assert(
           removeProperty: (k) => cssVars.delete(k)
         };
         const mountedNodes = [];
-        const mainLandmark = createMockElement("main");
+        const mainLandmark = createEl("main");
         mainLandmark.focus = () => {
           mockDocument.activeElement = mainLandmark;
         };
@@ -4051,10 +3984,10 @@ assert(
          mark there would be nothing for setBackgroundInert to do and every
          assertion below would pass over an empty list (AGENTS.md: "an absent
          subject is a failure, not an exemption"). */
-      const landmark = createMockElement("main");
+      const landmark = createEl("main");
       mockDocument.body.appendChild(landmark);
       // Something inert for its own reasons must still be inert afterwards.
-      const alreadyInert = createMockElement("div");
+      const alreadyInert = createEl("div");
       alreadyInert.setAttribute("inert", "");
       mockDocument.body.appendChild(alreadyInert);
 
@@ -4066,7 +3999,7 @@ assert(
         return el;
       };
       focusable(closeBtn);
-      const opener = focusable(createMockElement("button"));
+      const opener = focusable(createEl("button"));
       mockDocument.activeElement = opener;
 
       YLCart.open();
@@ -4097,7 +4030,7 @@ assert(
       /* Add to Cart auto-opens the drawer. The audit measured
          document.activeElement becoming <body> on this path; it has to route
          through the same focus handling as the cart button. */
-      const addBtn = focusable(createMockElement("button"));
+      const addBtn = focusable(createEl("button"));
       mockDocument.activeElement = addBtn;
       YLCart.addItem({ id: "focus-probe", name: "Focus Probe", price: 5 });
       assert(
@@ -4163,12 +4096,12 @@ assert(
         };
 
         // 1. Blocking modal without opt-out closes synchronously and hands off opener
-        const trigger = focusable(createMockElement("button"));
-        const modal = createMockElement("dialog");
+        const trigger = focusable(createEl("button"));
+        const modal = createEl("dialog");
         modal.open = true;
         modal.setAttribute("open", "");
         modal._ylOpener = trigger;
-        const innerBtn = focusable(createMockElement("button"));
+        const innerBtn = focusable(createEl("button"));
         modal.appendChild(innerBtn);
         modal.close = () => {
           modal.open = false;
@@ -4197,11 +4130,11 @@ assert(
         assert(!landmark.hasAttribute("inert"), "...and clears inert on close");
 
         // 2. Opt-out modal (data-yl-keep-open-on-cart) stays open and suppresses drawer
-        const searchModal = createMockElement("dialog");
+        const searchModal = createEl("dialog");
         searchModal.open = true;
         searchModal.setAttribute("open", "");
         searchModal.setAttribute("data-yl-keep-open-on-cart", "1");
-        const searchBtn = focusable(createMockElement("button"));
+        const searchBtn = focusable(createEl("button"));
         searchBtn.textContent = "+ Add";
         searchBtn.closest = (sel) => (sel === "[data-yl-keep-open-on-cart]" ? searchModal : null);
         searchModal.appendChild(searchBtn);
@@ -4223,13 +4156,13 @@ assert(
         );
 
         // 3. Unclosable modal without opt-out suppresses drawer and triggers fallback confirmation
-        const stuckModal = createMockElement("dialog");
+        const stuckModal = createEl("dialog");
         stuckModal.open = true;
         stuckModal.setAttribute("open", "");
         stuckModal.close = () => {
           /* intentionally refuses to close */
         };
-        const fallbackBtn = focusable(createMockElement("button"));
+        const fallbackBtn = focusable(createEl("button"));
         fallbackBtn.textContent = "Add to Cart";
         fallbackBtn.closest = () => null;
         stuckModal.appendChild(fallbackBtn);
@@ -4502,7 +4435,7 @@ assert(
 
         /* 4. buyNow(): stays locked during delayed embedded mount, then unlocks on mount. */
         const makeBuyNowBtn = () => {
-          const parent = createMockElement("div");
+          const parent = createEl("div");
           parent.querySelector = function (sel) {
             if (sel === ".yl-buy-now-error") {
               return (
@@ -4513,7 +4446,7 @@ assert(
             }
             return null;
           };
-          const btn = createMockElement("button");
+          const btn = createEl("button");
           btn.textContent = "Buy Now";
           btn.disabled = false;
           btn.parentNode = parent;
@@ -4808,7 +4741,7 @@ assert(
         const tpl = esLocale.phrases && esLocale.phrases[key];
         if (!tpl) return key;
         return tpl.replace(/\{(\w+)\}/g, (_, k) =>
-          vars && Object.prototype.hasOwnProperty.call(vars, k) ? String(vars[k]) : "{" + k + "}"
+          vars && Object.hasOwn(vars, k) ? String(vars[k]) : "{" + k + "}"
         );
       };
 
@@ -5153,21 +5086,21 @@ assert(
       // 5. Changing <select> updates sibling button price & data-upsell-variant, and clicking adds variant metadata
       YLCart.clear();
       YLCart.addItem({ id: "cheap-short", name: "Cheap Balm", price: 28, qty: 1 });
-      const mockLabel = createMockElement("span");
+      const mockLabel = createEl("span");
       mockLabel.textContent = "+ Add $12.00";
-      const mockBtn = createMockElement("button");
+      const mockBtn = createEl("button");
       mockBtn.setAttribute("data-upsell-add", "gap-12-fit");
       mockBtn.setAttribute("data-upsell-variant", "10 oz");
       mockBtn.querySelector = (sel) => (sel === ".yl-cart-upsell-add" ? mockLabel : null);
       mockBtn.closest = (sel) => (sel === "[data-upsell-add]" ? mockBtn : null);
-      const mockWrap = createMockElement("div");
+      const mockWrap = createEl("div");
       mockWrap.querySelector = (sel) => (sel === "[data-upsell-add]" ? mockBtn : null);
-      const mockOpt24 = createMockElement("option");
+      const mockOpt24 = createEl("option");
       mockOpt24.setAttribute("data-price", "20");
-      const mockSelect = createMockElement("select");
+      const mockSelect = createEl("select");
       mockSelect.value = "24 oz";
       mockSelect.selectedIndex = 1;
-      mockSelect.options = [createMockElement("option"), mockOpt24];
+      mockSelect.options = [createEl("option"), mockOpt24];
       mockSelect.closest = (sel) =>
         sel === ".yl-cart-upsell-variant"
           ? mockSelect

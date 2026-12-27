@@ -29,6 +29,7 @@
       ? require("./storefront-utils.js")
       : {});
   var money = utils.money;
+  var pickupLabelFor = utils.pickupLabelFor;
 
   /* Both of those are once-per-order actions, but nothing stopped this page
      from running them again on every load of the same URL. Refreshing the
@@ -43,18 +44,6 @@
   var SEEN_KEY = "yl-thankyou-session";
   var PICKUP_MARKET_STORAGE_KEY = "yl_cart_pickup_market";
   var PICKUP_SNAPSHOT_PREFIX = "yl-thankyou-pickup:";
-
-  function pickupLabelFor(evt) {
-    if (!evt) return "";
-    return (
-      (evt.name || "Pop-up Market") +
-      " \u2014 " +
-      (evt.dateLabel || "") +
-      " (" +
-      (evt.location || "Landrum, SC") +
-      ")"
-    );
-  }
 
   function snapshotPickupMarket(id) {
     var raw;

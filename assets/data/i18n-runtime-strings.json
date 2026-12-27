@@ -2714,6 +2714,14 @@
       ]
     },
     {
+      "key": "orders.giftResendLimitAria",
+      "text": "Resend limit reached for {email}",
+      "source": "assets/js/orders.js",
+      "verify": [
+        "orders.giftResendLimitAria"
+      ]
+    },
+    {
       "key": "orders.giftResentConfirm",
       "text": "Gift card resent to {email}.",
       "source": "assets/js/orders.js",
@@ -2747,7 +2755,7 @@
     },
     {
       "key": "orders.giftSendNowAria",
-      "text": "Send gift card now to {email}",
+      "text": "Send now: gift card to {email}",
       "source": "assets/js/orders.js",
       "verify": [
         "orders.giftSendNowAria"

@@ -200,7 +200,7 @@ async function withMocks(fn, options = {}) {
       // share a path and answer different shapes -- a list versus one object.
       if (u.includes("payment_intent=")) {
         calls.sessionLookups.push(u);
-        const found = Object.prototype.hasOwnProperty.call(options, "session")
+        const found = Object.hasOwn(options, "session")
           ? options.session
           : { id: "cs_test_shipped", customer_details: { email: "Parcel@Example.com" } };
         return { ok: true, status: 200, json: async () => ({ data: found ? [found] : [] }) };
@@ -246,7 +246,7 @@ async function withMocks(fn, options = {}) {
       }
       const wanted = new URL(u).searchParams.get("email_address");
       const known = options.kit || {};
-      const subscribers = Object.prototype.hasOwnProperty.call(known, wanted)
+      const subscribers = Object.hasOwn(known, wanted)
         ? [{ id: 1, email_address: wanted, state: known[wanted] }]
         : [];
       return { ok: true, status: 200, json: async () => ({ subscribers, pagination: {} }) };
@@ -1436,6 +1436,20 @@ async function testRoutes() {
     "...and links back to the form to try again"
   );
 
+  // Malformed multipart form body on /api/birthday-club -> 400 (not 500)
+  const badBdayFormReq = new Request("https://example.com/api/birthday-club", {
+    method: "POST",
+    headers: { "Content-Type": "multipart/form-data" },
+    body: "not a valid multipart payload"
+  });
+  const badBdayFormRes = await handleBirthdayClub(badBdayFormReq, directEnv, origin);
+  eq(badBdayFormRes.status, 400, "malformed multipart form on /api/birthday-club returns 400");
+  const badBdayFormHtml = await badBdayFormRes.text();
+  assert(
+    badBdayFormHtml.includes("Invalid request payload."),
+    "malformed multipart form on /api/birthday-club surfaces the 400 message"
+  );
+
   // --- /api/welcome-code -------------------------------------------------
   // The code is EMAILED, never returned: welcome.html asks for an address
   // because Kit's redirect does not carry one, so the address in the request
@@ -1784,6 +1798,27 @@ async function testRoutes() {
     );
     eq(calls.promoBodies.length, 1, "plain-HTML form signup still mints a welcome code");
     eq(calls.resend.length, 1, "plain-HTML form signup still sends the welcome email");
+
+    const badNewsletterFormReq = new Request(`${SITE}/api/newsletter-signup`, {
+      method: "POST",
+      headers: {
+        Origin: SITE,
+        "Content-Type": "multipart/form-data",
+        "X-Forwarded-For": freshIp()
+      },
+      body: "not a valid multipart payload"
+    });
+    const badNewsletterFormRes = await worker.fetch(badNewsletterFormReq, formSignupEnv, noCtx);
+    eq(
+      badNewsletterFormRes.status,
+      400,
+      "malformed multipart form on /api/newsletter-signup returns 400"
+    );
+    const badNewsletterFormHtml = await badNewsletterFormRes.text();
+    assert(
+      badNewsletterFormHtml.includes("Invalid request payload."),
+      "malformed multipart form on /api/newsletter-signup surfaces the 400 message"
+    );
   });
 
   // Returning customer on /api/newsletter-signup -> neutral 200, no code minted or emailed
@@ -3514,7 +3549,7 @@ async function testFrontEnd() {
       setAttribute: (k, v) => {
         attrs[k] = String(v);
       },
-      getAttribute: (k) => (Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null),
+      getAttribute: (k) => (Object.hasOwn(attrs, k) ? attrs[k] : null),
       removeAttribute: (k) => {
         delete attrs[k];
       },

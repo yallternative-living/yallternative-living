@@ -12,17 +12,7 @@
 
 const path = require("path");
 const puppeteer = require("puppeteer");
-const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
-
-function createStaticServer(port = 8083) {
-  // serve.js's server, not a copy of path.join(ROOT, req.url): the copy that
-  // lived here served /../../etc/passwd, /.git and node_modules and had no
-  // symlink or Host check (red team, 2026-10-09).
-  // A taken port moves to a free one: never test whatever already holds it.
-  return listenLoopback(createSiteServer(path.resolve(__dirname, "..")), port, {
-    fallbackToEphemeral: true
-  });
-}
+const { startStaticServer } = require("./serve.js");
 
 (async () => {
   console.log("Starting Extended QA Empirical Tests...");
@@ -44,7 +34,11 @@ function createStaticServer(port = 8083) {
   };
 
   try {
-    localServer = await createStaticServer(8083);
+    localServer = await startStaticServer({
+      root: path.resolve(__dirname, ".."),
+      port: 8083,
+      fallbackToEphemeral: true
+    });
     url = `http://127.0.0.1:${localServer.address().port}`;
     console.log(`Started local static server on ${url}`);
 
