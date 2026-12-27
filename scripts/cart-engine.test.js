@@ -1032,7 +1032,14 @@ else global.window.YL_PRODUCTS = savedWindowYlProducts;
        "network", an HTTP status number, or a summary body. The last repeats. */
     let requests = 0;
     const delays = [];
-    global.fetch = () => {
+    global.fetch = (url) => {
+      if (String(url || "").includes("/api/referral")) {
+        return syncResolved({
+          ok: true,
+          status: 200,
+          json: () => syncResolved({ configured: false })
+        });
+      }
       requests += 1;
       let step = summary === null ? "network" : summary;
       if (opts.responses) {
@@ -1122,6 +1129,56 @@ else global.window.YL_PRODUCTS = savedWindowYlProducts;
     good.els.thankYouEyebrow.textContent,
     "Order Confirmed \u00b7 Receipt Issued",
     "thank-you: confirmed order says so"
+  );
+
+  // Single-item Buy Now / PDP Express Checkout: server-verified checkoutSource="buy_now"
+  // fires Purchase once and claims the session, but leaves the saved cart intact.
+  const buyNowSession = runThankYou("?session_id=cs_test_buyNow001", null, {
+    summary: Object.assign({}, PAID_SUMMARY, { checkoutSource: "buy_now" })
+  });
+  eq(
+    buyNowSession.purchases.length,
+    1,
+    "thank-you: buy_now session still fires one Purchase event"
+  );
+  eq(buyNowSession.cleared, 0, "thank-you: buy_now session does not clear YLCart");
+
+  const buyNowRepeat = runThankYou("?session_id=cs_test_buyNow001", "cs_test_buyNow001", {
+    summary: Object.assign({}, PAID_SUMMARY, { checkoutSource: "buy_now" })
+  });
+  eq(
+    buyNowRepeat.purchases.length,
+    0,
+    "thank-you: repeating a claimed buy_now session does not re-fire Purchase"
+  );
+  eq(buyNowRepeat.cleared, 0, "thank-you: repeating a claimed buy_now session does not clear cart");
+
+  const buyNowExpress = runThankYou("?payment_intent=pi_test_pdpExpress01", null, {
+    summary: Object.assign({}, PAID_SUMMARY, { checkoutSource: "buy_now" })
+  });
+  eq(
+    buyNowExpress.purchases.length,
+    1,
+    "thank-you: buy_now Express PaymentIntent still fires one Purchase event"
+  );
+  eq(buyNowExpress.cleared, 0, "thank-you: buy_now Express PaymentIntent does not clear YLCart");
+
+  // Full-cart checkout (explicit "cart" or legacy omitted) still clears YLCart once,
+  // and client-editable URL query parameters cannot override the server verdict.
+  const cartWithTamperedQuery = runThankYou(
+    "?session_id=cs_test_cartTamper1&checkoutSource=buy_now&checkout_source=buy_now",
+    null,
+    { summary: Object.assign({}, PAID_SUMMARY, { checkoutSource: "cart" }) }
+  );
+  eq(
+    cartWithTamperedQuery.purchases.length,
+    1,
+    "thank-you: cart session with tampered query fires one Purchase event"
+  );
+  eq(
+    cartWithTamperedQuery.cleared,
+    1,
+    "thank-you: cart session ignores URL checkoutSource param and clears YLCart"
   );
 
   // The same redirect with the Worker unable to vouch for it: nothing is
@@ -2610,6 +2667,62 @@ delete global.window.YL_PRODUCTS;
       .changed,
     false,
     "changeVariantInList ignores composite bundle lines"
+  );
+}
+
+// makeCartLine (used by addItem and addItems) preserves normalized bundleVariants and boxProductIds
+{
+  const hydratedSet = cart.makeCartLine({
+    id: "bundle-pride-set",
+    name: "Y'all Means All Pride Set",
+    price: 45,
+    qty: 2,
+    bundleVariants: { "unisex-tshirt": "M", "shimmer-oil": "Lavender", bad: 42 }
+  });
+  eq(
+    hydratedSet.bundleVariants,
+    { "shimmer-oil": "Lavender", "unisex-tshirt": "M" },
+    "makeCartLine preserves normalized bundleVariants and drops non-string entries"
+  );
+  eq(hydratedSet.boxProductIds, undefined, "makeCartLine omits boxProductIds on bundle lines");
+
+  const hydratedBox = cart.makeCartLine({
+    id: "custom-box",
+    name: "Build-Your-Own Box (3 items)",
+    price: 50.4,
+    qty: 1,
+    boxProductIds: ["sleep-salve", "miracle-balm", "shimmer-oil", "  ", 123],
+    bundleVariants: { "shimmer-oil": "Lavender" }
+  });
+  eq(
+    hydratedBox.boxProductIds,
+    ["sleep-salve", "miracle-balm", "shimmer-oil"],
+    "makeCartLine preserves sanitized boxProductIds on custom-box lines"
+  );
+  eq(
+    hydratedBox.bundleVariants,
+    { "shimmer-oil": "Lavender" },
+    "makeCartLine preserves bundleVariants on custom-box lines"
+  );
+
+  let bulk = [];
+  bulk = cart.addToList(bulk, hydratedSet);
+  bulk = cart.addToList(bulk, hydratedBox);
+  const payload = cart.toCheckoutPayload(bulk);
+  eq(
+    payload.items[0].bundleVariants,
+    { "shimmer-oil": "Lavender", "unisex-tshirt": "M" },
+    "hydrated gift-set line carries bundleVariants into checkout payload"
+  );
+  eq(
+    payload.items[1].boxProductIds,
+    ["sleep-salve", "miracle-balm", "shimmer-oil"],
+    "hydrated custom-box line carries boxProductIds into checkout payload"
+  );
+  eq(
+    payload.items[1].bundleVariants,
+    { "shimmer-oil": "Lavender" },
+    "hydrated custom-box line carries bundleVariants into checkout payload"
   );
 }
 

@@ -298,7 +298,9 @@ export async function createPromotionCode(env, options, idempotencyKey) {
   // welcome, birthday and loyalty code on 2026-09-02.
   params.append("promotion[type]", "coupon");
   params.append("promotion[coupon]", String(opts.couponId));
-  params.append("max_redemptions", String(Math.max(1, Number(opts.maxRedemptions) || 1)));
+  if (opts.maxRedemptions !== null) {
+    params.append("max_redemptions", String(Math.max(1, Number(opts.maxRedemptions) || 1)));
+  }
   if (Number.isFinite(Number(opts.expiresAt)) && Number(opts.expiresAt) > 0) {
     params.append("expires_at", String(Math.round(Number(opts.expiresAt))));
   }

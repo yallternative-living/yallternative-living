@@ -325,6 +325,40 @@
         lang = tx?.getCurrentLanguage?.();
       if (lang && lang !== "en") tx.translateTree?.(dialog, lang);
       return true;
+    },
+
+    getGiftWrapConfig(shop) {
+      var gw = shop && shop.giftWrap;
+      var p = gw && gw.enabled === true ? Number(gw.price) : 0;
+      if (!Number.isFinite(p) || p <= 0) return null;
+      var c = Math.round(p * 100);
+      if (!(c > 0)) return null;
+      return {
+        enabled: true,
+        label: String(gw.label || "").trim() || "Add gift wrapping",
+        description: String(gw.description || "").trim(),
+        price: c / 100,
+        priceCents: c
+      };
+    },
+
+    renderGiftOptionRow(id, name, chk, title, desc, price) {
+      return (
+        '<label class="yl-gift-opt" for="' +
+        id +
+        '"><input type="checkbox" id="' +
+        id +
+        '" name="' +
+        name +
+        '"' +
+        (chk ? " checked" : "") +
+        "><span>" +
+        (price
+          ? "<span><b>" + title + "</b><em>" + price + "</em></span>"
+          : "<b>" + title + "</b>") +
+        (desc ? "<small>" + desc + "</small>" : "") +
+        "</span></label>"
+      );
     }
   };
 

@@ -261,15 +261,15 @@ function section(title) {
       }
     }
 
-    // 9. Alt-Points redemption is switched off until a server-side ledger
-    // exists (audit C-1): the network helper must be gone, and the public
-    // entry point must refuse without touching the network.
+    // 9. Alt-Points redemption requires a signed session/points token (audit C-1):
+    // the legacy cart.redeemPoints helper must stay gone, and calling
+    // redeemLoyaltyPoints without auth must reject without touching the network.
     if (typeof cart.redeemPoints === "function") {
-      fail("cart.redeemPoints still exists -- Alt-Points minting must stay unreachable");
+      fail("cart.redeemPoints still exists -- legacy client-side minting must stay removed");
     } else if (typeof cart.redeemLoyaltyPoints !== "function") {
-      fail("cart.redeemLoyaltyPoints is missing -- expected an inert stub that rejects");
+      fail("cart.redeemLoyaltyPoints is missing");
     } else {
-      let rejectedInert = false;
+      let rejectedUnauth = false;
       const fetchBefore = global.fetch;
       let fetched = false;
       global.fetch = async () => {
@@ -277,18 +277,18 @@ function section(title) {
         return { ok: true, json: async () => ({}) };
       };
       try {
-        await cart.redeemLoyaltyPoints(500);
+        await cart.redeemLoyaltyPoints();
       } catch (e) {
-        rejectedInert = /not available/i.test(String(e && e.message));
+        rejectedUnauth = /orders link|redeem/i.test(String(e && e.message));
       } finally {
         global.fetch = fetchBefore;
       }
-      if (rejectedInert && !fetched) {
-        pass("Alt-Points redemption is inert: rejects as unavailable and makes no network call");
+      if (rejectedUnauth && !fetched) {
+        pass("Alt-Points redemption rejects unauthenticated callers without touching the network");
       } else {
         fail(
-          "Alt-Points redemption is not inert",
-          `rejectedAsUnavailable=${rejectedInert} networkCalled=${fetched}`
+          "Alt-Points redemption did not guard unauthenticated callers",
+          `rejectedUnauth=${rejectedUnauth} networkCalled=${fetched}`
         );
       }
     }

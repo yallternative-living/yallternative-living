@@ -27,6 +27,8 @@ import {
   CHANGE_REQUEST_TYPES,
   findActiveChangeRequest,
   findOrderForChangeRequest,
+  getAllowedChangeActions,
+  hasSentGiftCardDelivery,
   recordChangeRequest
 } from "../state/change-requests.js";
 import { generateReferenceCode } from "./gift-cards.js";
@@ -386,27 +388,33 @@ export async function handleOrderChangeRequest(request, env, origin, ctx) {
     },
     findOrder: findOrderForChangeRequest,
     async prepareRecord(db, { order, validated }) {
-      if (
-        validated.requestType === "edit_address" &&
-        (order.delivery === "pickup" || order.delivery === "digital")
-      ) {
-        return {
-          conflict: {
-            status: 409,
-            body: {
-              error: "Shipping address updates are not available for pickup or digital orders."
+      const [existing, hasSentGiftCard] = await Promise.all([
+        findActiveChangeRequest(db, validated.sessionId),
+        hasSentGiftCardDelivery(db, validated.sessionId)
+      ]);
+      const allowedActions = getAllowedChangeActions(order, {
+        activeChangeRequest: existing,
+        hasSentGiftCard
+      });
+
+      if (!allowedActions.includes(validated.requestType)) {
+        if (
+          validated.requestType === "edit_address" &&
+          (order.delivery === "pickup" ||
+            order.delivery === "digital" ||
+            order.delivery === "workshop")
+        ) {
+          return {
+            conflict: {
+              status: 409,
+              body: {
+                error:
+                  "Shipping address updates are not available for pickup, workshop, or digital orders."
+              }
             }
-          }
-        };
-      }
-      if (validated.requestType === "cancel_order" && order.delivery === "digital") {
-        const alreadySent = await db
-          .prepare(
-            "SELECT 1 FROM gift_card_deliveries WHERE session_id = ? AND status = 'sent' LIMIT 1"
-          )
-          .bind(validated.sessionId)
-          .first();
-        if (alreadySent) {
+          };
+        }
+        if (validated.requestType === "cancel_order" && hasSentGiftCard) {
           return {
             conflict: {
               status: 409,
@@ -417,27 +425,34 @@ export async function handleOrderChangeRequest(request, env, origin, ctx) {
             }
           };
         }
-      }
-      if (order.status !== "processing" || Boolean(order.trackingUrl)) {
+        if (order.status !== "processing" || Boolean(order.trackingUrl)) {
+          return {
+            conflict: {
+              status: 409,
+              body: {
+                error:
+                  "This order has already shipped or is no longer eligible for pre-fulfillment changes."
+              }
+            }
+          };
+        }
+        if (existing) {
+          return {
+            conflict: {
+              status: 409,
+              body: {
+                error: `A pre-fulfillment change request is already open for this order (${existing.id}).`,
+                reference: existing.id
+              }
+            }
+          };
+        }
         return {
           conflict: {
             status: 409,
             body: {
               error:
                 "This order has already shipped or is no longer eligible for pre-fulfillment changes."
-            }
-          }
-        };
-      }
-
-      const existing = await findActiveChangeRequest(db, validated.sessionId);
-      if (existing) {
-        return {
-          conflict: {
-            status: 409,
-            body: {
-              error: `A pre-fulfillment change request is already open for this order (${existing.id}).`,
-              reference: existing.id
             }
           }
         };

@@ -95,17 +95,17 @@
 
       var loc = window.location || {};
       var sid = loc.search && new URLSearchParams(loc.search).get("box");
-      var sidNotice = "";
+      var sidSoldOutName = "";
+      var sidSoldOutMsg = (name) =>
+        name +
+        " is currently sold out and couldn\u2019t be preselected. Pick from the in-stock items below.";
       var updateSidNotice = () => {
         if (!sid || eligibleMap.has(sid)) {
-          sidNotice = "";
+          sidSoldOutName = "";
           return;
         }
         var preProd = (data.products || []).find((p) => p && p.id === sid);
-        sidNotice = preProd
-          ? preProd.name +
-            " is currently sold out and couldn\u2019t be preselected. Pick from the in-stock items below."
-          : "";
+        sidSoldOutName = preProd ? preProd.name : "";
       };
       if (sid && eligibleMap.has(sid)) chosen.push(sid);
       updateSidNotice();
@@ -319,9 +319,11 @@
           '<div class="custom-box-tracker" role="group" aria-label="Box progress">' +
           trackerHtml +
           "</div>" +
-          (sidNotice
-            ? '<p class="bundle-variant-error custom-box-notice" role="alert">' +
-              attrEsc(sidNotice) +
+          (sidSoldOutName
+            ? '<p class="bundle-variant-error custom-box-notice" role="alert"' +
+              tpl("tpl.boxSoldOut", { product: sidSoldOutName }) +
+              ">" +
+              attrEsc(sidSoldOutMsg(sidSoldOutName)) +
               "</p>"
             : "") +
           "</div>" +
@@ -479,6 +481,14 @@
         var err = qs(card, ".custom-box-choice-error"),
           w = err && !err.hidden && missingChoice();
         if (w) setMissingErr(w);
+        var notice = sidSoldOutName && qs(card, ".custom-box-notice");
+        if (notice) {
+          notice.textContent = tr(
+            "tpl.boxSoldOut",
+            { product: sidSoldOutName },
+            sidSoldOutMsg(sidSoldOutName)
+          );
+        }
       });
 
       var rendered = false;
@@ -1099,7 +1109,9 @@
           var recCtaHtml = isGiftCardMatch
             ? '<a class="btn btn-primary btn-block" href="' +
               attrEsc(rootAbsLink("shop.html#gift-cards")) +
-              '">Choose Gift Card Amount</a>'
+              '" data-i18n="quiz.chooseGiftCardAmount">' +
+              attrEsc(tr("quiz.chooseGiftCardAmount", null, "Choose Gift Card Amount")) +
+              "</a>"
             : bundleVariantMembers.length
               ? '<a class="btn btn-primary btn-block" href="' +
                 attrEsc(quizItemHref(match)) +
@@ -1113,8 +1125,15 @@
                   ? '"' +
                     addAttrs +
                     quizVariantAttrs(match, 1) +
-                    ' aria-describedby="quizRecHint">Add to Cart</button><p class="quiz-rec-hint" id="quizRecHint" role="status"></p>'
-                  : ' yl-add-item"' + addAttrs + quizVariantAttrs(match) + ">Add to Cart</button>");
+                    ' aria-describedby="quizRecHint" data-i18n="shop.addToCart">' +
+                    attrEsc(tr("shop.addToCart", null, "Add to Cart")) +
+                    '</button><p class="quiz-rec-hint" id="quizRecHint" role="status"></p>'
+                  : ' yl-add-item"' +
+                    addAttrs +
+                    quizVariantAttrs(match) +
+                    ' data-i18n="shop.addToCart">' +
+                    attrEsc(tr("shop.addToCart", null, "Add to Cart")) +
+                    "</button>");
           var recPriceHtml = itemPriceHtml(match, recPrice);
           var runnersHtml = scored
             .filter((r) => r.item !== match && r.score > 0 && !isOff(r.item))
@@ -1139,7 +1158,9 @@
             .join("");
 
           results.innerHTML =
-            '<div class="card quiz-recommended-card reveal"><span class="card-cat">Your Apothecary Match</span><div class="quiz-rec-main"><div class="quiz-rec-media">' +
+            '<div class="card quiz-recommended-card reveal"><span class="card-cat" data-i18n="quiz.resultsTitle">' +
+            attrEsc(tr("quiz.resultsTitle", null, "Your Apothecary Match")) +
+            '</span><div class="quiz-rec-main"><div class="quiz-rec-media">' +
             pictureHTML(
               { name: match.name, image: itemImage },
               { single: true, alt: "", width: 160, height: 160, loading: "eager" }
@@ -1166,13 +1187,19 @@
             recCtaHtml +
             '<a class="quiz-rec-details" href="' +
             attrEsc(quizItemHref(match)) +
-            '">See full details</a>' +
+            '" data-i18n="quiz.seeFullDetails">' +
+            attrEsc(tr("quiz.seeFullDetails", null, "See full details")) +
+            "</a>" +
             (runnersHtml
-              ? '<div class="quiz-runners"><h4 class="quiz-runners-title">Also a good fit</h4><ul class="quiz-runners-list">' +
+              ? '<div class="quiz-runners"><h4 class="quiz-runners-title" data-i18n="quiz.alsoGoodFit">' +
+                attrEsc(tr("quiz.alsoGoodFit", null, "Also a good fit")) +
+                '</h4><ul class="quiz-runners-list">' +
                 runnersHtml +
                 "</ul></div>"
               : "") +
-            '<button type="button" class="btn btn-link btn-sm quiz-retake-btn" id="quizRetakeBtn">Take Quiz Again</button></div>';
+            '<button type="button" class="btn btn-link btn-sm quiz-retake-btn" id="quizRetakeBtn" data-i18n="quiz.retake">' +
+            attrEsc(tr("quiz.retake", null, "Take Quiz Again")) +
+            "</button></div>";
 
           results.style.display = "block";
           syncQuizControls();
@@ -1195,6 +1222,14 @@
           retakeBtn && retakeBtn.addEventListener("click", resetQuiz);
         }
       };
+
+      onLang?.(() => {
+        if (!results || results.style.display !== "block") return;
+        qsa(results, "[data-i18n]").forEach((el) => {
+          var key = el.getAttribute("data-i18n");
+          if (key) el.textContent = tr(key, null, el.textContent);
+        });
+      });
 
       /* A reload can bring a checked radio back with it (form restoration);
          start the buttons from what is actually checked. */
