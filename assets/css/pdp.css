@@ -761,4 +761,1429 @@ a.pdp-ritual-item-name:focus-visible {
   }
 }
 
+/* PDP Layout & Container */
+.pdp-page {
+  background: var(--ink);
+  color: var(--paper);
+  min-height: 100vh;
+}
 
+.pdp-container {
+  padding: 1.25rem 1.5rem 4rem;
+  max-width: 1100px;
+  margin: 0 auto;
+}
+
+/* The product-page breadcrumb is one line at every width, and each link in it
+   is a 44px target. It used to wrap to two lines on a phone (45px of the
+   first screen) with links 17px tall: 43x17, 40x17 and 92x17 (rendered audit
+   2026-12-11). The row is the links' own height, so their hit areas reach
+   nothing above or below; the current page's name, which the <h1> repeats a
+   few lines down, is what gives way when the line runs out. */
+.pdp-container .breadcrumb-nav {
+  margin-bottom: 0.25rem;
+}
+
+.pdp-container .breadcrumb-nav .breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 0.4em;
+  margin: 0;
+  white-space: nowrap;
+  overflow-x: clip;
+}
+
+.pdp-container .breadcrumb-nav .breadcrumb a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  min-width: 44px;
+  min-height: 44px;
+  outline-offset: -2px;
+}
+
+.pdp-container .breadcrumb-nav .breadcrumb [aria-current="page"] {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pdp-layout {
+  display: grid;
+  grid-template-columns: 1fr 1.15fr;
+  gap: 2.5rem;
+  align-items: start;
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+  padding: 2rem;
+  box-shadow: var(--shadow);
+}
+.pdp-layout-gc {
+  gap: 1.5rem 2.5rem;
+}
+.pdp-layout-gc > .pdp-details {
+  grid-area: 1 / 2 / span 2 / 3;
+  gap: 0.75rem;
+}
+.pdp-layout-gc > section {
+  grid-area: 2 / 1;
+  align-self: start;
+  background: var(--ink);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-md);
+  padding: 1.25rem;
+  gap: 8px;
+}
+.pdp-layout-gc :is(input, textarea) {
+  background: var(--ink);
+  min-height: 44px;
+}
+.pdp-gc {
+  gap: 12px;
+}
+.pdp-gc textarea {
+  height: 44px;
+  padding: 10px 14px;
+}
+.pdp-gc .gift-optional-grid {
+  gap: 6px 14px;
+}
+.pdp-gc .gift-optional-grid > #giftDeliverOnNote {
+  grid-column: 1 / -1;
+  font-size: 0.8rem;
+  margin: 0;
+}
+.pdp-layout-gc .gift-card-actions {
+  margin-top: 2px;
+}
+.pdp-layout-gc h2 {
+  font-size: 1.25rem;
+  margin: 0;
+}
+.pdp-layout-gc > section p {
+  margin: 0;
+}
+.pdp-layout-gc form.field {
+  flex-flow: row wrap;
+  gap: 8px;
+}
+.pdp-layout-gc form input {
+  flex: 1 1 180px;
+  width: auto;
+}
+
+@media (max-width: 820px) {
+  .pdp-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5rem;
+    padding: 1.25rem;
+  }
+  .pdp-layout-gc > :is(.pdp-details, section) {
+    grid-area: auto;
+  }
+}
+
+/* Phones: the first screen is the photo, the name and the price, and the buy
+   box follows as soon as it honestly can. Before this the product card sat
+   inside two sets of padding, so a 390px screen showed a 300px photo, the
+   <h1> began at y=667 on a 375x667 phone on 15 of 22 pages, and Add to Cart
+   was above the fold on none (rendered audit 2026-12-11).
+
+   The card goes edge to edge and loses its side borders; the photo fills the
+   width and takes its height from the viewport (42% of the SMALL viewport
+   height, so it never resizes as the browser's toolbar slides away), which
+   leaves room under it for the name and price on a 667px-tall phone and
+   grows to a near-square on a tall one. It is a centred crop of the same
+   photo the lightbox shows whole on a tap. */
+@media (max-width: 640px) {
+  .pdp-container {
+    padding: 0 1rem 3rem;
+  }
+  .pdp-container .breadcrumb-nav {
+    margin-bottom: 0;
+  }
+  .pdp-layout {
+    margin-inline: -1rem;
+    padding: 0 0 1.25rem;
+    gap: 0.75rem;
+    border-width: 0 0 1px;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .pdp-layout .pdp-gallery-main {
+    border-radius: 0;
+  }
+  .pdp-layout .pdp-main-image {
+    aspect-ratio: auto;
+    height: 42vh;
+    height: clamp(220px, 42svh, 100vw);
+    border-width: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .pdp-layout .pdp-thumbs {
+    gap: 8px;
+    margin-top: 8px;
+    padding: 0 1rem 2px;
+  }
+  .pdp-layout .pdp-thumb {
+    width: 48px;
+    height: 48px;
+  }
+  .pdp-layout .pdp-details {
+    padding-inline: 1rem;
+    gap: 0.6rem;
+  }
+  .pdp-layout .pdp-eyebrow,
+  .pdp-layout .pdp-rating-summary {
+    margin-bottom: 0;
+  }
+  .pdp-layout .pdp-title {
+    font-size: 1.5rem;
+    line-height: 1.15;
+  }
+  .pdp-layout .pdp-variant-group {
+    margin: 4px 0 0;
+  }
+  .pdp-layout .pdp-actions {
+    margin-top: 6px;
+  }
+  .pdp-layout-gc > section {
+    margin-inline: 1rem;
+  }
+}
+
+.pdp-gallery {
+  position: relative;
+  min-width: 0;
+}
+
+.pdp-main-image {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--hide);
+  box-shadow: var(--shadow);
+  display: block;
+}
+
+.pdp-details {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+}
+
+.pdp-details .eyebrow {
+  color: var(--whiskey);
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+}
+
+.pdp-title {
+  font-family: var(--font-heading);
+  font-size: 1.85rem;
+  line-height: 1.2;
+  margin: 0;
+  color: var(--paper);
+}
+
+.pdp-price-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.75rem;
+}
+
+.pdp-price-row .alt-points-badge {
+  margin-top: 0;
+}
+
+.pdp-price {
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--whiskey);
+}
+
+:root[data-theme="light"] .pdp-price {
+  color: var(--whiskey-dim);
+}
+
+.pdp-price-row .original-price {
+  font-size: 1.1rem;
+  color: var(--paper-dim);
+  text-decoration: line-through;
+}
+
+.pdp-volume-deal {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--whiskey);
+}
+
+:root[data-theme="light"] .pdp-volume-deal {
+  color: var(--whiskey-dim);
+}
+
+.pdp-volume-deal strong {
+  font-weight: 700;
+}
+
+.pdp-blurb {
+  font-size: 0.98rem;
+  line-height: 1.6;
+  color: var(--paper-dim);
+  margin: 0;
+}
+
+/* Small-Batch Freshness Trust Badge */
+.pdp-freshness-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  background: oklch(from var(--whiskey) l c h / 0.12);
+  border: 1px solid oklch(from var(--whiskey) l c h / 0.35);
+  border-radius: 999px;
+  color: var(--whiskey);
+  font-size: 0.82rem;
+  font-weight: 600;
+  width: fit-content;
+}
+
+:root[data-theme="light"] .pdp-freshness-badge {
+  color: var(--whiskey-dim);
+  border-color: oklch(from var(--whiskey-dim) l c h / 0.4);
+  background: oklch(from var(--whiskey-dim) l c h / 0.1);
+}
+
+.pdp-freshness-icon {
+  flex-shrink: 0;
+  stroke: currentColor;
+}
+
+/* Scent Profile & Notes */
+.pdp-info-main > :is(.pdp-scent-profile, .pdp-ingredients-block) {
+  margin-top: 12px;
+}
+.pdp-scent-profile {
+  background: var(--ink-3);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-md);
+  padding: 1.25rem;
+}
+
+.pdp-scent-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 0.85rem;
+  padding-bottom: 0.6rem;
+  border-bottom: 1px solid var(--hide);
+}
+
+.pdp-section-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  color: var(--paper);
+}
+
+.pdp-intensity-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+  color: var(--paper-dim);
+  background: var(--ink-2);
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hide);
+}
+
+.pdp-intensity-bar strong {
+  color: var(--whiskey);
+}
+
+:root[data-theme="light"] .pdp-intensity-bar strong {
+  color: var(--whiskey-dim);
+}
+
+.intensity-meter {
+  display: inline-block;
+  width: 50px;
+  height: 6px;
+  background: var(--ink-1);
+  border-radius: 3px;
+  overflow: hidden;
+  vertical-align: middle;
+}
+
+.intensity-fill {
+  display: block;
+  height: 100%;
+  background: var(--whiskey);
+  border-radius: 3px;
+}
+
+:root[data-theme="light"] .intensity-fill {
+  background: var(--whiskey-dim);
+}
+
+.scent-notes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 10px;
+}
+
+.scent-note-card {
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+}
+
+.scent-note-card .note-label {
+  display: block;
+  font-size: 0.68rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 700;
+  color: var(--whiskey);
+  margin-bottom: 4px;
+}
+
+:root[data-theme="light"] .scent-note-card .note-label {
+  color: var(--whiskey-dim);
+}
+
+.scent-note-card .note-desc {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--paper);
+  line-height: 1.35;
+}
+
+.pdp-scent-unscented-note {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--paper-dim);
+  line-height: 1.5;
+}
+
+/* Ingredients Block */
+.pdp-ingredients-block {
+  background: var(--ink-3);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-md);
+  padding: 1.25rem;
+}
+
+.pdp-ingredients-list {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+  color: var(--paper-dim);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.pdp-ingredients-note {
+  margin: 0.5rem 0 0;
+  color: var(--paper-muted);
+}
+
+/* Expandable Usage Accordions */
+.pdp-accordions-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0.5rem 0;
+}
+
+.pdp-accordion {
+  background: var(--ink-3);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.pdp-accordion:hover,
+.pdp-accordion:has(:focus-visible) {
+  border-color: var(--whiskey);
+}
+
+.pdp-accordion-summary {
+  cursor: pointer;
+  color: var(--paper);
+  font-weight: 600;
+  font-size: 0.92rem;
+  list-style: none;
+  padding: 12px 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  user-select: none;
+}
+
+.pdp-accordion-summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.pdp-accordion-summary::-webkit-details-marker {
+  display: none;
+}
+
+.pdp-accordion-summary::after {
+  content: "+";
+  color: var(--whiskey);
+  font-size: 1.2rem;
+  font-weight: 400;
+  transition: transform 0.2s ease;
+}
+
+:root[data-theme="light"] .pdp-accordion-summary::after {
+  color: var(--whiskey-dim);
+}
+
+.pdp-accordion[open] .pdp-accordion-summary::after {
+  transform: rotate(45deg);
+}
+
+.pdp-accordion-content {
+  padding: 0 16px 14px;
+  color: var(--paper-dim);
+  font-size: 0.88rem;
+  line-height: 1.55;
+}
+
+.pdp-accordion-content p {
+  margin: 0;
+}
+
+.pdp-fit-help {
+  margin-top: 14px;
+  padding: 16px;
+  background: var(--ink);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-sm);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.pdp-fit-help-title {
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: var(--paper);
+  line-height: 1.3;
+}
+
+.pdp-fit-help-copy {
+  color: var(--paper-dim);
+  font-size: 0.88rem;
+  line-height: 1.55;
+}
+
+.pdp-fit-help-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 20px;
+}
+
+.pdp-fit-help-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 2px;
+  font-size: 0.88rem;
+  font-weight: 500;
+  color: var(--paper-dim);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  transition: color 0.2s ease;
+}
+
+.pdp-fit-help-link:hover {
+  color: var(--paper);
+}
+
+.pdp-fit-help-link--primary {
+  color: var(--whiskey);
+}
+
+:root[data-theme="light"] .pdp-fit-help-link--primary {
+  color: var(--whiskey-dim);
+}
+
+.pdp-fit-help-link--primary:hover {
+  color: var(--paper);
+}
+
+.pdp-fit-help-link:focus-visible,
+.pdp-fit-help-policy-link:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.pdp-fit-help-policy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--hide);
+  font-size: 0.82rem;
+  color: var(--paper-dim);
+  line-height: 1.45;
+}
+
+.pdp-fit-help-policy-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--paper);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  font-weight: 500;
+  transition: color 0.2s ease;
+}
+
+.pdp-fit-help-policy-link:hover {
+  color: var(--whiskey);
+}
+
+:root[data-theme="light"] .pdp-fit-help-policy-link:hover {
+  color: var(--whiskey-dim);
+}
+
+/* PDP Call to Action */
+.pdp-actions {
+  margin-top: 0.5rem;
+}
+
+.pdp-cta-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  padding: 14px 20px;
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+/* ── Recently Viewed Products Carousel (R4) ── */
+.recently-viewed-section {
+  position: relative;
+  margin-top: 2.5rem;
+  margin-bottom: 2.5rem;
+}
+
+.recently-viewed-track {
+  display: flex;
+  gap: 1rem;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  padding: 0.5rem 0.25rem 1rem;
+  scrollbar-width: thin;
+  scrollbar-color: var(--whiskey) transparent;
+}
+
+.recently-viewed-track::-webkit-scrollbar {
+  height: 6px;
+}
+
+.recently-viewed-track::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.recently-viewed-track::-webkit-scrollbar-thumb {
+  background: var(--hide);
+  border-radius: 4px;
+}
+
+.recently-viewed-track:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.recently-viewed-card {
+  scroll-snap-align: start;
+  flex: 0 0 240px;
+  max-width: 240px;
+  background: var(--ink-1);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition:
+    transform 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.recently-viewed-card:hover,
+.recently-viewed-card:has(:focus-visible) {
+  transform: translateY(-2px);
+  border-color: var(--whiskey);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
+}
+
+.recently-viewed-card.card-unavailable .recently-viewed-img {
+  opacity: 0.72;
+}
+
+.recently-viewed-media {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  background: var(--ink-2);
+  overflow: hidden;
+}
+
+.recently-viewed-media a {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.recently-viewed-media .card-flag {
+  top: 8px;
+  left: 8px;
+  max-width: calc(100% - 16px);
+}
+
+.recently-viewed-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transition: transform 0.3s ease;
+}
+
+.recently-viewed-card:hover .recently-viewed-img {
+  transform: scale(1.03);
+}
+
+.recently-viewed-body {
+  padding: 0.85rem 1rem 1rem;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+
+.recently-viewed-cat {
+  display: inline-block;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--whiskey);
+  margin-bottom: 0.35rem;
+}
+
+.recently-viewed-title {
+  font-size: 0.95rem;
+  font-family: var(--font-heading);
+  font-weight: 600;
+  line-height: 1.3;
+  margin: 0 0 0.5rem 0;
+  color: var(--paper);
+}
+
+.recently-viewed-title a {
+  color: inherit;
+  text-decoration: none;
+  transition: color 0.15s ease;
+}
+
+.recently-viewed-title a:hover,
+.recently-viewed-title a:focus-visible {
+  color: var(--whiskey);
+  text-decoration: underline;
+}
+
+.recently-viewed-foot {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.5rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--ink-2);
+}
+
+.recently-viewed-foot .variant-pill-group {
+  margin: 0;
+  gap: 6px;
+}
+
+.recently-viewed-foot .variant-select-label {
+  margin-bottom: 4px;
+  font-size: 0.68rem;
+}
+
+.recently-viewed-foot .pdp-variant-option {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 4px 10px;
+  font-size: 0.76rem;
+}
+
+.recently-viewed-foot-row {
+  padding-top: 0;
+  gap: 0.5rem;
+}
+
+.recently-viewed-foot .price {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--paper);
+}
+
+.recently-viewed-foot .recently-viewed-btn,
+.recently-viewed-foot .yl-notify-toggle {
+  flex: 1 1 100%;
+  width: 100%;
+  font-size: 0.78rem;
+  padding: 6px 10px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+@media (max-width: 600px) {
+  .recently-viewed-card {
+    flex: 0 0 190px;
+    max-width: 190px;
+  }
+  .recently-viewed-body {
+    padding: 0.7rem 0.75rem 0.85rem;
+  }
+  .recently-viewed-title {
+    font-size: 0.88rem;
+  }
+  .recently-viewed-foot .pdp-variant-option {
+    min-width: 44px;
+    min-height: 44px;
+    padding: 3px 8px;
+    font-size: 0.72rem;
+  }
+  .recently-viewed-foot .recently-viewed-btn,
+  .recently-viewed-foot .yl-notify-toggle {
+    min-height: 44px;
+    font-size: 0.76rem;
+    padding: 6px 8px;
+  }
+}
+
+.pdp-batch-date,
+.badge-batch-date {
+  display: inline-block;
+  background: var(--ink-3);
+  color: var(--whiskey);
+  border: 1px solid var(--whiskey);
+  border-radius: var(--radius-sm);
+  padding: 2px 8px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  margin-top: 4px;
+}
+
+/* ── Product detail pages (real pages since 2026-09-01) ─────────── */
+.pdp-eyebrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 8px;
+}
+.pdp-size-label {
+  font-size: 0.78rem;
+  color: var(--paper-dim);
+  letter-spacing: 0.04em;
+}
+.pdp-rating-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.9rem;
+  color: var(--paper-dim);
+  text-decoration: none;
+  margin-bottom: 8px;
+}
+.pdp-rating-summary .stars,
+.pdp-reviews-summary .stars,
+.pdp-etsy-proof .stars {
+  color: var(--whiskey);
+  letter-spacing: 0.05em;
+}
+.pdp-rating-summary:hover {
+  color: var(--paper);
+  text-decoration: underline;
+}
+.pdp-gallery-main {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: zoom-in;
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+}
+.pdp-gallery-main:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 4px;
+}
+.pdp-main-image {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1 / 1;
+  object-fit: cover;
+  display: block;
+}
+.pdp-thumbs {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: none;
+}
+.pdp-thumbs::-webkit-scrollbar {
+  display: none;
+}
+.pdp-thumb {
+  flex: 0 0 auto;
+  width: 72px;
+  height: 72px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--ink-2);
+  cursor: pointer;
+  transition: border-color 0.2s ease;
+}
+.pdp-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.pdp-thumb.is-active,
+.pdp-thumb:hover {
+  border-color: var(--whiskey);
+}
+.pdp-thumb:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 2px;
+}
+.pdp-dispatch:empty {
+  display: none;
+}
+.pdp-dispatch {
+  margin: 4px 0 12px;
+}
+
+.pdp-actions [hidden],
+.pdp-sticky-bar [hidden] {
+  display: none;
+}
+/* "Size & fit guide" (charted) or "Fit notes & sizing help" (uncharted),
+   on the row of the size pills it explains (apparel). */
+.pdp-size-guide-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 4px;
+  font-size: 0.88rem;
+  color: var(--whiskey);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+:root[data-theme="light"] .pdp-size-guide-link {
+  color: var(--whiskey-dim);
+}
+.pdp-size-guide-link:hover {
+  color: var(--paper);
+}
+.pdp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: stretch;
+  gap: 12px;
+  margin-top: 16px;
+}
+.pdp-actions .pdp-cta-btn {
+  flex: 1 1 220px;
+  justify-content: center;
+}
+.pdp-qty {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1.5px solid var(--control-border);
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--ink-2);
+}
+.pdp-qty-btn {
+  width: 44px;
+  min-height: 44px;
+  border: 0;
+  background: transparent;
+  color: var(--paper);
+  font-size: 1.2rem;
+  cursor: pointer;
+}
+.pdp-qty-btn:hover {
+  background: var(--ink-3);
+}
+.pdp-qty-btn:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: -2px;
+}
+.pdp-qty-input {
+  width: 52px;
+  text-align: center;
+  border: 0;
+  background: transparent;
+  color: var(--paper);
+  font-weight: 700;
+  font-size: 1rem;
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+.pdp-qty-input:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: -2px;
+}
+.pdp-qty-input::-webkit-outer-spin-button,
+.pdp-qty-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.pdp-wish-btn {
+  /* .wish-btn is written for a shop card's photo corner (top/right 10px on a
+     relatively positioned button), which on this page nudged the heart 10px
+     down and 10px out of the column it sits in. */
+  top: auto;
+  right: auto;
+  width: 48px;
+  min-height: 48px;
+  border: 1.5px solid var(--control-border);
+  border-radius: 999px;
+  background: var(--ink-2);
+  color: var(--paper);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition:
+    color 0.2s ease,
+    border-color 0.2s ease;
+}
+.pdp-wish-btn:hover,
+.pdp-wish-btn.active {
+  color: var(--crimson);
+  border-color: var(--crimson);
+}
+.pdp-wish-btn.active svg {
+  fill: currentColor;
+}
+.pdp-express {
+  font-size: 0.82rem;
+  margin: 10px 0 0;
+}
+/* Phones: two rows, not four. Quantity and Add to Cart share the first; Buy
+   Now and the save-for-later heart share the second. The heart used to wrap
+   onto a row of its own under Buy Now, a 48px circle alone on 72px of page.
+   Source order is the visual order (quantity, add, buy, save). */
+@media (max-width: 640px) {
+  .pdp-actions {
+    gap: 10px;
+  }
+  .pdp-actions .pdp-cta-btn {
+    flex: 1 1 150px;
+    min-width: 0;
+  }
+  .pdp-actions.gift-card-actions .pdp-cta-btn {
+    flex: 0 0 auto;
+  }
+  .pdp-actions .pdp-wish-btn {
+    flex: 0 0 48px;
+  }
+}
+.pdp-trust {
+  list-style: none;
+  padding: 14px 16px;
+  margin: 18px 0 0;
+  display: grid;
+  gap: 10px;
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  font-size: 0.86rem;
+  color: var(--paper-dim);
+}
+.pdp-trust li {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+.pdp-trust .yl-icon {
+  flex-shrink: 0;
+  color: var(--whiskey);
+  margin-top: 2px;
+}
+.pdp-safety-foot a {
+  text-decoration: underline;
+}
+.pdp-policy-link {
+  font-size: 0.82rem;
+  margin: 8px 0 0;
+}
+.pdp-etsy-proof {
+  font-size: 0.86rem;
+  color: var(--paper-dim);
+  margin: 14px 0 0;
+}
+.pdp-info {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 32px;
+  margin: 40px 0;
+  align-items: start;
+}
+@media (max-width: 820px) {
+  .pdp-info {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+}
+.pdp-facts {
+  margin: 0;
+  padding: 18px 20px;
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  display: grid;
+  gap: 12px;
+}
+.pdp-facts div {
+  display: grid;
+  gap: 2px;
+}
+.pdp-facts dt {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--paper-dim);
+  font-weight: 700;
+}
+.pdp-facts dd {
+  margin: 0;
+  color: var(--paper);
+}
+.pdp-ingredients-lead {
+  margin: -4px 0 8px;
+}
+.pdp-reviews {
+  margin: 40px 0;
+}
+.pdp-reviews-summary {
+  margin: 6px 0 0;
+}
+.pdp-reviews-disclosure {
+  margin: 6px 0 0;
+}
+.pdp-reviews .review-text {
+  margin: 8px 0;
+  font-style: normal;
+}
+.pdp-reviews .review-meta {
+  font-size: 0.82rem;
+  color: var(--paper-dim);
+}
+.pdp-reviews .review-form-wrap {
+  margin-top: 24px;
+}
+.pdp-related .related-grid {
+  gap: 20px;
+}
+.grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px;
+}
+@media (max-width: 1024px) {
+  .grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 480px) {
+  .grid-4 {
+    grid-template-columns: 1fr;
+  }
+}
+/* Two across on a phone. .grid-4 drops to one column at 480px, which made
+   "You might also like" four full-width cards stacked for 1,869px at the
+   bottom of a page that is already long (rendered audit 2026-12-11). */
+@media (max-width: 480px) {
+  .pdp-related .related-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .pdp-related .related-card .card-body {
+    padding: 10px 12px 12px;
+  }
+  .pdp-related .related-card h3 {
+    font-size: 0.98rem;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+}
+.related-card-link {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+.related-card-link .card-media img {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 600 / 510;
+  object-fit: cover;
+  display: block;
+}
+.related-card-link:hover h3 {
+  color: var(--whiskey);
+}
+.related-card-link:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: -2px;
+  border-radius: var(--radius-lg);
+}
+
+/* PDP sticky bar on narrow phones (verify-C H-7): the variant select must not
+   crush the name and price to nothing. */
+.pdp-sticky-info {
+  min-width: 64px;
+  flex: 1 1 0;
+}
+.pdp-sticky-variant-wrap {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+.pdp-sticky-variant-trigger {
+  max-width: 148px;
+}
+@media (max-width: 360px) {
+  /* One row. Keep price, trigger button, and Add to Cart on a single compact row. */
+  .pdp-sticky-title {
+    display: none;
+  }
+  .pdp-sticky-info {
+    flex: 0 0 auto;
+    min-width: 0;
+  }
+  .pdp-sticky-variant-wrap {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .pdp-sticky-variant-trigger {
+    width: 100%;
+    max-width: 100%;
+  }
+}
+
+/* ---- PDP Apparel Size Chart ---- */
+.pdp-size-chart {
+  margin-top: var(--space-4);
+  padding: var(--space-4);
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.pdp-size-chart > summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: var(--font-size-sm);
+  color: var(--whiskey);
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  list-style: none;
+}
+
+.pdp-size-chart > summary::-webkit-details-marker {
+  display: none;
+}
+
+.pdp-size-chart > summary::after {
+  content: "+";
+  font-size: var(--font-size-md);
+  line-height: 1;
+  color: var(--whiskey);
+  flex-shrink: 0;
+}
+
+.pdp-size-chart[open] > summary::after {
+  content: "\2212";
+}
+
+.pdp-size-chart-scroll {
+  overflow-x: auto;
+  max-width: 100%;
+}
+
+.pdp-size-chart-table {
+  width: 100%;
+  min-width: 320px;
+  border-collapse: collapse;
+  margin-top: var(--space-3);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  color: var(--paper);
+  text-align: left;
+}
+
+.pdp-size-chart-table thead th {
+  font-size: var(--font-size-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-weight: 700;
+  color: var(--whiskey);
+  background: var(--ink-3);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1.5px solid var(--hide);
+  white-space: nowrap;
+}
+
+.pdp-size-chart-table tbody th {
+  font-weight: 700;
+  color: var(--paper);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--hide);
+  white-space: nowrap;
+}
+
+.pdp-size-chart-table td {
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--hide);
+  color: var(--paper);
+  white-space: nowrap;
+}
+
+.pdp-size-chart-table tbody tr:nth-child(even) th,
+.pdp-size-chart-table tbody tr:nth-child(even) td {
+  background: color-mix(in srgb, var(--ink-3) 45%, transparent);
+}
+
+.pdp-size-chart-table tbody tr:last-child th,
+.pdp-size-chart-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.pdp-size-chart-note {
+  margin: var(--space-3) 0 0;
+  font-size: var(--font-size-xs);
+  color: var(--paper-dim);
+  line-height: 1.5;
+}
+
+/* ---- PDP Lightbox Zoom ---- */
+.pdp-zoom-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-width: 44px;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: 999px;
+  background: rgba(13, 9, 10, 0.72);
+  border: 1px solid rgba(243, 234, 217, 0.28);
+  color: var(--on-fill);
+  font-family: var(--font-body);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  cursor: pointer;
+  z-index: 10;
+  transition:
+    background 0.2s ease,
+    border-color 0.2s ease,
+    transform 0.2s var(--ease-spring-soft);
+}
+
+.lightbox-modal .pdp-zoom-btn {
+  position: absolute;
+  top: 24px;
+  right: 84px;
+}
+
+.pdp-zoom-btn:hover,
+.pdp-zoom-btn:focus-visible {
+  background: var(--rose-dim);
+  border-color: var(--on-fill);
+  transform: scale(1.04);
+}
+
+.pdp-zoom-btn[aria-pressed="true"] {
+  background: var(--whiskey);
+  border-color: var(--whiskey);
+  color: var(--ink);
+}
+
+.lightbox-stage {
+  overflow: hidden;
+}
+
+.lightbox-stage img {
+  cursor: zoom-in;
+  transform-origin: center center;
+  transition: transform 0.28s var(--ease-spring-soft);
+}
+
+.lightbox-stage.is-zoomed {
+  overflow: auto;
+  cursor: zoom-out;
+}
+
+.lightbox-stage.is-zoomed img {
+  transform: scale(2);
+  cursor: zoom-out;
+}
+
+@media (max-width: 768px) {
+  .lightbox-modal .pdp-zoom-btn {
+    top: 16px;
+    right: 76px;
+  }
+}

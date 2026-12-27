@@ -259,6 +259,12 @@ const stylesCss = fs.readFileSync(stylesCssPath, "utf8");
 const pdpCssPath = path.join(ROOT, "assets/css/pdp.css");
 const pdpCss = fs.readFileSync(pdpCssPath, "utf8");
 const expectedClasses = [
+  ".announcement-accent-whiskey",
+  ".announcement-accent-moss",
+  ".announcement-accent-lavender",
+  ".announcement-accent-rust"
+];
+const expectedPdpClasses = [
   ".pdp-accordion",
   ".pdp-accordion-summary",
   ".pdp-accordion-content",
@@ -268,14 +274,8 @@ const expectedClasses = [
   ".pdp-layout",
   ".scent-notes-grid",
   ".scent-note-card",
-  ".announcement-accent-whiskey",
-  ".announcement-accent-moss",
-  ".announcement-accent-lavender",
-  ".announcement-accent-rust",
   ".pdp-batch-date",
-  ".badge-batch-date"
-];
-const expectedPdpClasses = [
+  ".badge-batch-date",
   ".pdp-ritual-section",
   ".pdp-ritual-header",
   ".pdp-ritual-title",
