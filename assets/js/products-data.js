@@ -1979,6 +1979,12 @@ window.YL_PRODUCTS = {
       "threshold": 60,
       "name": "Free Handcrafted Pocket Salve"
     },
+    "giftWrap": {
+      "enabled": true,
+      "label": "Add gift wrapping",
+      "description": "Hand-wrapped in kraft paper, twine, and dried botanical sprig.",
+      "price": 5
+    },
     "shippingMilestones": [
       {
         "threshold": 40,

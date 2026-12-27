@@ -588,6 +588,97 @@ async function run() {
           boxed.text
         );
       }
+
+      // YLCart.addItems (used by orders.js reorder) must also preserve bundleVariants & boxProductIds
+      const bulkHydrated = await page.evaluate(() => {
+        window.YLCart.clear();
+        const catalog = window.YL_PRODUCTS || {};
+        const products = catalog.products || [];
+        const pride = (catalog.bundles || []).find((b) => b && b.id === "pride-set");
+        const setChoices = {};
+        if (pride && Array.isArray(pride.productIds)) {
+          pride.productIds.forEach((pid) => {
+            const p = products.find((x) => x && x.id === pid);
+            const open =
+              p && p.variants && Array.isArray(p.variants.options)
+                ? p.variants.options.find((o) => o && !o.soldOut)
+                : null;
+            if (open) setChoices[pid] = open.label;
+          });
+        }
+        const boxIds = ["frankincense-salve", "miracle-balm", "sleep-salve"];
+        const boxChoices = {};
+        boxIds.forEach((pid) => {
+          const p = products.find((x) => x && x.id === pid);
+          const open =
+            p && p.variants && Array.isArray(p.variants.options)
+              ? p.variants.options.find((o) => o && !o.soldOut)
+              : null;
+          if (open) boxChoices[pid] = open.label;
+        });
+        window.YLCart.addItems([
+          {
+            id: "bundle-pride-set",
+            name: (pride && pride.name) || "Y'all Means All Pride Set",
+            price: (pride && pride.price) || 45,
+            qty: 1,
+            bundleVariants: setChoices
+          },
+          {
+            id: "custom-box",
+            name: "Build-Your-Own Box (3 items)",
+            price: 43.18,
+            qty: 1,
+            boxProductIds: boxIds,
+            ...(Object.keys(boxChoices).length ? { bundleVariants: boxChoices } : {})
+          }
+        ]);
+        const items = window.YLCart.items();
+        return {
+          items,
+          setChoices,
+          boxIds,
+          boxChoices
+        };
+      });
+      const sortObj = (obj) =>
+        Object.fromEntries(
+          Object.keys(obj || {})
+            .sort()
+            .map((k) => [k, obj[k]])
+        );
+      const addedSet = bulkHydrated.items.find((i) => i.id === "bundle-pride-set");
+      const addedBox = bulkHydrated.items.find((i) => i.id === "custom-box");
+      check(
+        "YLCart.addItems hydrates bundle-pride-set with bundleVariants",
+        Boolean(
+          addedSet &&
+          JSON.stringify(sortObj(addedSet.bundleVariants)) ===
+            JSON.stringify(sortObj(bulkHydrated.setChoices))
+        ),
+        JSON.stringify(addedSet)
+      );
+      check(
+        "YLCart.addItems hydrates custom-box with boxProductIds and bundleVariants",
+        Boolean(
+          addedBox &&
+          JSON.stringify(addedBox.boxProductIds) === JSON.stringify(bulkHydrated.boxIds) &&
+          (!Object.keys(bulkHydrated.boxChoices).length ||
+            JSON.stringify(sortObj(addedBox.bundleVariants)) ===
+              JSON.stringify(sortObj(bulkHydrated.boxChoices)))
+        ),
+        JSON.stringify(addedBox)
+      );
+      await page.reload({ waitUntil: "networkidle2" });
+      await page.waitForFunction(() => Boolean(window.YLCart), { timeout: 10000 });
+      const persistedBulk = await page.evaluate(() => window.YLCart.items());
+      check(
+        "addItems-hydrated gift set and custom box survive reload (sanitizeStoredItems)",
+        persistedBulk.length === 2 &&
+          persistedBulk.some((i) => i.id === "bundle-pride-set") &&
+          persistedBulk.some((i) => i.id === "custom-box"),
+        JSON.stringify(persistedBulk)
+      );
       await page.close();
     }
   } finally {

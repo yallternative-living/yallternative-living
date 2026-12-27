@@ -275,12 +275,10 @@
    browsers and not guaranteed visible against this dark UI.
 
    `summary` is in the list because <summary> is focusable with no tabindex
-   and matches none of the other selectors here. .card-ingredients summary and
-   .faq-accordion-summary each ship their own ring, but .pdp-accordion-summary
-   (three per product page) had nothing of its own -- only
-   `.pdp-accordion:has(:focus-visible) { border-color }`, a colour-only change
-   on the parent, which is exactly the weak indicator this baseline exists to
-   replace. */
+   and matches none of the other selectors here. .card-ingredients summary,
+   .faq-accordion-summary, and .pdp-accordion-summary each ship their own
+   inset ring so overflow: hidden ancestors never clip them, while this rule
+   remains the fallback for any other <summary> on the site. */
 a:focus-visible,
 button:focus-visible,
 input:focus-visible,
@@ -4219,7 +4217,8 @@ section {
   gap: 6px;
 }
 
-.wish-save-all {
+.wish-save-all,
+.wish-shared-add-all {
   min-height: 44px;
   padding: 8px 12px;
   font-size: 0.78rem;
@@ -4301,7 +4300,7 @@ section {
 .wish-drawer-foot {
   padding: 18px 24px calc(18px + env(safe-area-inset-bottom, 0px));
   border-top: 1px solid var(--hide);
-  & .wish-share-btn {
+  & .btn-block:not([hidden]) ~ .btn-block {
     margin-top: 8px;
   }
   & p {
@@ -5765,10 +5764,8 @@ hr.rule {
     & p.shop-lede {
       margin: 0;
       font-size: 0.82rem;
-      max-width: 54ch;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
+      line-height: 1.45;
+      max-width: 60ch;
     }
   }
   .shop-hero-layout {
@@ -6890,21 +6887,26 @@ dialog.gift-modal::backdrop {
   background: rgba(13, 9, 10, 0.88);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  padding: 24px;
+  padding: 76px 24px 24px;
   box-sizing: border-box;
-  gap: 24px;
+  gap: 16px;
   max-width: 100vw;
   max-height: 100vh;
   max-height: 100dvh;
   width: 100%;
   height: 100%;
+  flex-direction: column;
   justify-content: center;
   align-items: center;
+  overflow: hidden;
   display: none;
   color: var(--on-fill);
 }
 .lightbox-modal[open] {
   display: flex;
+}
+.lightbox-toolbar {
+  display: contents;
 }
 .lightbox-modal::backdrop {
   background: rgba(13, 9, 10, 0.85);
@@ -6916,9 +6918,11 @@ dialog.gift-modal::backdrop {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 90%;
-  max-width: 900px;
-  height: 80vh;
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  max-width: 1100px;
+  height: 100%;
 }
 /* The photo is now a <picture> inside a stage wrapper (AVIF/WebP via the
    image manifest); the stage takes the content box so the img rules below
@@ -6936,6 +6940,8 @@ dialog.gift-modal::backdrop {
   display: contents;
 }
 .lightbox-content img {
+  width: auto;
+  height: auto;
   max-width: 100%;
   max-height: 100%;
   object-fit: contain;
@@ -7006,13 +7012,14 @@ dialog.gift-modal::backdrop {
   right: 20px;
 }
 .lightbox-dots {
-  position: absolute;
-  bottom: 40px;
-  left: 50%;
-  transform: translateX(-50%);
   display: flex;
+  justify-content: center;
+  flex: 0 0 auto;
   gap: 2px;
   z-index: 5;
+}
+.lightbox-dots:empty {
+  display: none;
 }
 /* Same WCAG 2.5.8 target-size pattern the shop-card gallery dots already use
    (see .card-gallery-dot): the button itself is the tap target and the
@@ -7057,49 +7064,15 @@ dialog.gift-modal::backdrop {
   border-radius: 50%;
 }
 
-/* Adjust layout on smaller screens.
-   .lightbox-modal is display:flex with no flex-direction, so its two in-flow
-   children -- the photo column and the "Complete the Ritual" panel -- sat
-   SIDE BY SIDE at every width. On a 375px screen that left the photo column
-   119px wide (a 119x90 thumbnail with the arrows on top of it), pushed the
-   ritual panel's heading above the viewport and put "Add All to Cart" 73px
-   below the fold with no way to scroll to it (live audit H2). Stack them,
-   and let the dialog itself scroll. */
+/* Adjust spacing and touch targets on smaller screens while keeping the photo
+   centered across the full viewport height without vertical modal scrolling. */
 @media (max-width: 768px) {
   .lightbox-modal[open] {
-    flex-direction: column;
-    flex-wrap: nowrap;
-    align-items: stretch;
-    justify-content: flex-start;
     gap: 12px;
-    padding: 56px 12px calc(20px + env(safe-area-inset-bottom));
-    overflow-y: auto;
-    overscroll-behavior: contain;
+    padding: 68px 12px calc(16px + env(safe-area-inset-bottom));
   }
   .lightbox-content {
-    width: 100%;
     max-width: 100%;
-    height: auto;
-    max-height: 44dvh;
-    flex: 0 0 auto;
-  }
-  .lightbox-content img {
-    width: 100%;
-    max-height: 44dvh;
-  }
-  /* Absolutely positioned, this floated over whatever the column happened to
-     scroll under it. In a stacked layout it belongs in flow. */
-  .lightbox-dots {
-    position: static;
-    transform: none;
-    justify-content: center;
-    flex: 0 0 auto;
-  }
-  .lightbox-ritual-wrap {
-    margin-top: 0;
-    width: 100%;
-    max-width: 100%;
-    flex: 0 0 auto;
   }
   .lightbox-prev,
   .lightbox-next {
@@ -7905,6 +7878,108 @@ dialog.restock-alert-modal {
 .thank-you-retry .btn {
   min-height: 44px;
 }
+.thank-you-referral-card {
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-top: 2px solid var(--whiskey);
+  border-radius: var(--radius-lg, 16px);
+  padding: 26px 30px;
+  max-width: 720px;
+  margin: 0 auto 30px;
+  text-align: left;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+}
+.thank-you-referral-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  gap: 24px;
+  align-items: center;
+}
+.thank-you-referral-eyebrow {
+  display: block;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--whiskey);
+  margin-bottom: 6px;
+}
+.thank-you-referral-title {
+  font-family: var(--font-display);
+  font-size: clamp(1.5rem, 2.6vw, 1.95rem);
+  line-height: 1.15;
+  margin: 0 0 8px;
+  color: var(--paper);
+}
+.thank-you-referral-lede {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--paper-dim);
+}
+.thank-you-referral-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.thank-you-referral-input-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+.thank-you-referral-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--hide);
+  border-radius: 8px;
+  background: var(--ink-1);
+  color: var(--paper);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.82rem;
+}
+.thank-you-referral-input:focus {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 1px;
+}
+.thank-you-referral-copy-btn {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 10px 16px;
+}
+.thank-you-referral-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+.thank-you-referral-share-btn {
+  min-height: 44px;
+}
+.thank-you-referral-fallback {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--paper-dim);
+}
+.thank-you-referral-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--paper);
+  font-weight: 600;
+}
+@media (max-width: 720px) {
+  .thank-you-referral-card {
+    padding: 22px 20px;
+  }
+  .thank-you-referral-grid {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+  .thank-you-referral-input-row {
+    flex-direction: column;
+  }
+}
 .btn-copy-ref {
   display: inline-flex;
   align-items: center;
@@ -7928,13 +8003,40 @@ dialog.restock-alert-modal {
   background: var(--ink-3);
 }
 
-.thank-you-pickup {
-  padding: 14px 16px;
+.thank-you-pickup,
+.thank-you-workshop {
+  padding: 16px 18px;
   background: var(--ink-1);
   border: 1px solid var(--hide);
   border-radius: 8px;
   margin-bottom: 20px;
   text-align: left;
+}
+.thank-you-workshop-item + .thank-you-workshop-item {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hide);
+}
+.workshop-card-name {
+  font-family: var(--font-display, Georgia, serif);
+  font-size: 1.15rem;
+  font-weight: 600;
+  margin: 0 0 8px;
+}
+.workshop-meta-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.workshop-meta-icon {
+  color: var(--whiskey);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.workshop-calendar-pills .event-cal-btn {
+  gap: 8px;
+  flex: 1 1 160px;
+  justify-content: center;
 }
 .pickup-card-label {
   display: block;
@@ -8691,6 +8793,11 @@ dialog.restock-alert-modal {
   justify-content: space-between;
   align-items: center;
   user-select: none;
+}
+
+.pdp-accordion-summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
 }
 
 .pdp-accordion-summary::-webkit-details-marker {
@@ -10159,6 +10266,10 @@ dialog.global-search-modal::backdrop {
   -moz-appearance: textfield;
   appearance: textfield;
 }
+.pdp-qty-input:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: -2px;
+}
 .pdp-qty-input::-webkit-outer-spin-button,
 .pdp-qty-input::-webkit-inner-spin-button {
   -webkit-appearance: none;
@@ -10361,7 +10472,7 @@ dialog.global-search-modal::backdrop {
 }
 .related-card-link:focus-visible {
   outline: 2px solid var(--whiskey);
-  outline-offset: 4px;
+  outline-offset: -2px;
   border-radius: var(--radius-lg, 16px);
 }
 /* A title is one 18px line; its tap target is 44px (the same invisible
@@ -11861,6 +11972,10 @@ body:has(.yl-cart-drawer[data-open="true"]) .yl-compare-bar {
   gap: var(--space-2);
   flex-shrink: 0;
 }
+.yl-compare-open-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
 
 .yl-compare-modal {
   padding: 0;
@@ -11937,18 +12052,25 @@ dialog.yl-compare-modal::backdrop {
   border-color: var(--control-border);
 }
 
-.yl-compare-modal-body,
-.yl-compare-table-wrap {
+.yl-compare-modal-body {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0;
+}
+
+.yl-compare-modal-body > p {
+  margin: 0;
   padding: var(--space-4) var(--space-5);
 }
 
 .yl-compare-table {
   width: 100%;
   min-width: 520px;
-  border-collapse: collapse;
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: var(--font-size-sm);
   color: var(--paper);
   text-align: left;
@@ -11961,16 +12083,74 @@ dialog.yl-compare-modal::backdrop {
   vertical-align: top;
 }
 
+.yl-compare-table thead tr {
+  height: 1px;
+}
+
 .yl-compare-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: inherit;
   background: var(--ink-3);
   color: var(--paper);
   font-family: var(--font-display);
   font-size: var(--font-size-md);
   border-bottom: 1.5px solid var(--hide);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+}
+
+:root[data-theme="light"] .yl-compare-table thead th {
+  box-shadow: 0 2px 8px rgba(38, 29, 20, 0.08);
+}
+
+.yl-compare-table thead th:first-child {
+  width: 148px;
+  min-width: 140px;
+  left: 0;
+  z-index: 3;
+  border-right: 1px solid var(--hide);
+}
+
+.yl-compare-col-head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+  height: 100%;
+}
+
+.yl-compare-col-head > a:first-child {
+  display: inline-block;
+  line-height: 0;
+  flex-shrink: 0;
+}
+
+.yl-compare-prod-name {
+  display: block;
+  color: var(--paper);
+  font-family: var(--font-display);
+  font-size: var(--font-size-md);
+  font-weight: 700;
+  line-height: 1.3;
+  text-decoration: none;
+}
+
+.yl-compare-prod-name:hover,
+.yl-compare-prod-name:focus-visible {
+  color: var(--whiskey);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.yl-compare-remove-btn {
+  margin-top: auto;
+  align-self: flex-start;
 }
 
 .yl-compare-table tbody th {
-  width: 140px;
+  width: 148px;
+  min-width: 140px;
   font-size: var(--font-size-xs);
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -11994,12 +12174,13 @@ dialog.yl-compare-modal::backdrop {
 }
 
 .yl-compare-table img {
+  display: block;
   width: 72px;
   height: 72px;
   object-fit: cover;
   border-radius: var(--radius-sm);
   border: 1px solid var(--hide);
-  margin-bottom: var(--space-2);
+  margin-bottom: 0;
 }
 
 .yl-compare-variant-select {
@@ -12108,6 +12289,10 @@ dialog.yl-compare-modal::backdrop {
     min-height: 44px;
     font-size: max(16px, 1rem);
   }
+
+  .yl-compare-remove-btn {
+    min-height: 44px;
+  }
 }
 
 @media (max-width: 600px) {
@@ -12116,9 +12301,12 @@ dialog.yl-compare-modal::backdrop {
     padding: var(--space-2) var(--space-3);
   }
 
-  .yl-compare-modal-body,
-  .yl-compare-table-wrap {
-    padding: var(--space-3);
+  .yl-compare-modal-head {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .yl-compare-table {
+    table-layout: auto;
   }
 
   .yl-compare-table th,
@@ -12126,8 +12314,24 @@ dialog.yl-compare-modal::backdrop {
     padding: var(--space-2) var(--space-3);
   }
 
+  .yl-compare-table thead th:first-child,
   .yl-compare-table tbody th {
-    width: 108px;
+    width: 104px;
+    min-width: 104px;
+  }
+
+  .yl-compare-table thead th:not(:first-child),
+  .yl-compare-table tbody td {
+    min-width: 156px;
+  }
+
+  .yl-compare-table img {
+    width: 56px;
+    height: 56px;
+  }
+
+  .yl-compare-prod-name {
+    font-size: var(--font-size-sm);
   }
 }
 

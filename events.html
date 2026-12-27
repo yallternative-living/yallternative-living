@@ -161,13 +161,13 @@
 <a href="#main-content" class="skip-link">Skip to main content</a>
 <header class="site-header">
   <nav class="nav" aria-label="Main Navigation">
-    <a class="brand" href="index.html" aria-label="Y&#39;allternative Living home">
+    <a class="brand" href="/" aria-label="Y&#39;allternative Living home">
       <picture><source type="image/avif" srcset="/assets/img-optimized/logo-48.avif 48w, /assets/img-optimized/logo-96.avif 96w, /assets/img-optimized/logo-144.avif 144w, /assets/img-optimized/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img-optimized/logo-48.webp 48w, /assets/img-optimized/logo-96.webp 96w, /assets/img-optimized/logo-144.webp 144w, /assets/img-optimized/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living icon" width="48" height="48" decoding="async" class="logo-desktop"></picture>
       <picture><source type="image/avif" srcset="/assets/img-optimized/logo-48.avif 48w, /assets/img-optimized/logo-96.avif 96w, /assets/img-optimized/logo-144.avif 144w, /assets/img-optimized/logo-192.avif 192w" sizes="48px"><source type="image/webp" srcset="/assets/img-optimized/logo-48.webp 48w, /assets/img-optimized/logo-96.webp 96w, /assets/img-optimized/logo-144.webp 144w, /assets/img-optimized/logo-192.webp 192w" sizes="48px"><img src="/assets/img/logo.png" alt="Y&#39;allternative Living logo" width="48" height="48" decoding="async" class="logo-mobile"></picture>
       <span class="brand-word">Y'allternative <small>Living</small></span>
     </a>
     <ul class="nav-links" id="navLinks">
-      <li><a href="index.html">Home</a></li>
+      <li><a href="/">Home</a></li>
       <li><a href="shop.html">Shop</a></li>
       <li><a href="events.html" class="active" aria-current="page">Events</a></li>
       <li><a href="about.html">Our Story</a></li>
@@ -197,7 +197,7 @@
   <div class="page-hero">
     <div class="container">
       <nav class="breadcrumb-nav" aria-label="Breadcrumb">
-        <p class="breadcrumb"><a href="index.html">Home</a> / <span aria-current="page">Events</span></p>
+        <p class="breadcrumb"><a href="/">Home</a> / <span aria-current="page">Events</span></p>
       </nav>
       <h1><!--YL:events.heroTitle-->Catch Us In Person<!--/YL:events.heroTitle--></h1>
       <p class="lede"><!--YL:events.heroIntro-->We bring our small-batch apothecary goods, queer apparel, and good vibes directly to local farmers markets, artisan fairs, and Pride events all around Upstate South Carolina and beyond. Every confirmed date lands on this page first.<!--/YL:events.heroIntro--></p>    </div>
@@ -290,6 +290,51 @@
     </div>
   </section>
 
+  <!-- RESTOCK ALERT MODAL -->
+  <dialog id="restock-alert-modal" class="restock-alert-modal gift-modal" role="dialog" aria-modal="true" aria-labelledby="restockModalTitle">
+    <button type="button" class="gift-modal-close" id="closeRestockModalBtn" data-action="close-restock-modal" aria-label="Close dialog">&times;</button>
+
+    <div class="gift-modal-header">
+      <h2 id="restockModalTitle">Restock &amp; Launch Alert</h2>
+      <p class="muted" id="restockModalSubtitle">Get an email as soon as this item is back in stock or ready to ship.</p>
+    </div>
+
+    <div id="restockModalProductInfo" class="restock-product-preview" style="display: flex; align-items: center; gap: 16px; margin: 16px 0 24px; padding: 14px 18px; background: var(--ink-1); border-radius: var(--radius-md); border: 1px solid var(--hide);">
+      <img id="restockProductImg" alt="" style="width: 56px; height: 56px; object-fit: cover; border-radius: var(--radius-sm);" hidden>
+      <div>
+        <h3 id="restockProductName" style="margin: 0; font-size: 1.1rem; color: var(--paper);">Product Name</h3>
+        <span id="restockProductBadge" class="stock-badge coming-soon" style="margin-top: 4px; display: inline-block;">Coming Soon</span>
+      </div>
+    </div>
+
+    <form id="restockAlertForm" class="restock-alert-form" novalidate>
+      <input type="hidden" id="restockProductId" name="product_id" value="">
+      <input type="hidden" id="restockProductNameInput" name="product_name" value="">
+
+      <div class="field">
+        <label for="restock-email-input">Email Address <span style="color: var(--crimson);">*</span></label>
+        <input type="email" id="restock-email-input" name="email" placeholder="you@example.com" autocomplete="email" required>
+        <span class="field-error" id="restockEmailError" aria-live="assertive" hidden style="color: var(--crimson); font-size: 0.85rem; margin-top: 4px; display: block;"></span>
+      </div>
+
+      <button type="submit" id="restockSubmitBtn" class="btn btn-primary btn-block" style="margin-top: 1.25rem;">
+        <span>Notify Me When in Stock</span>
+      </button>
+
+      <!-- Honeypot field for bot protection -->
+      <div class="form-hp" aria-hidden="true" inert>
+        <label for="restock-hp-field">Leave this field blank</label>
+        <input type="text" id="restock-hp-field" name="website_hp" tabindex="-1" autocomplete="section-hp off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" aria-hidden="true">
+      </div>
+    </form>
+
+    <div id="restockSuccessMessage" class="restock-success-state" aria-live="polite" style="margin-top: 1.25rem; text-align: center;" hidden>
+      <p style="color: var(--success); font-weight: 600; font-size: 1.1rem; margin-bottom: 8px;"><svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg> You're on the list!</p>
+      <p class="muted" style="font-size: 0.9rem;">We'll drop an email in your inbox the second this batch lands.</p>
+      <button type="button" class="btn btn-outline btn-sm" id="restockDoneBtn" style="margin-top: 12px;">Close</button>
+    </div>
+  </dialog>
+
 </main>
 <footer class="site-footer">
   <div class="container">
@@ -306,7 +351,7 @@
       <div>
         <h3>Explore</h3>
         <ul>
-          <li><a href="/index.html">Home</a></li>
+          <li><a href="/">Home</a></li>
           <li><a href="/shop.html">Shop All</a></li>
           <li><a href="/events.html">Events &amp; Fairs</a></li>
           <li><a href="/journal.html">Journal</a></li>

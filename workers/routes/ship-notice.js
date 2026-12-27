@@ -46,7 +46,11 @@ import {
   renderEmailButton,
   renderEmailShell
 } from "./email-shell.js";
-import { safeUrl } from "../state/stripe-orders.js";
+import {
+  deliveryKindOf,
+  deliveryKindOfPaymentIntent,
+  safeUrl
+} from "../state/stripe-orders.js";
 import { loadSiteSettings } from "../state/site-data.js";
 import { orderEmailSent, recordOrderEmail, SHIP_NOTICE } from "../state/order-emails.js";
 import { emailForHash, findOrderByPaymentIntent, mergeShipment } from "../state/orders.js";
@@ -244,18 +248,28 @@ export async function emailShipNotice(intent, env, ctx, now = Date.now()) {
   const session = await findSessionByPaymentIntent(env, intentId);
   let orderRef;
   let to;
+  let deliveryKind;
   if (session) {
     orderRef = session.id;
     to = buyerEmailOf(session);
+    deliveryKind = deliveryKindOf(session);
   } else if (metadata.yl_checkout_flow === "express") {
     orderRef = intentId;
     to = await resolveExpressBuyerEmail(intent, db, env);
+    deliveryKind = deliveryKindOfPaymentIntent(intent, null);
   } else {
     return { skipped: "no-session" };
   }
+  const trackingUrl = safeUrl(metadata.tracking_url);
+  if (
+    deliveryKind === "workshop" ||
+    (deliveryKind === "pickup" && !trackingUrl) ||
+    (metadata.yl_has_physical === "false" && !trackingUrl)
+  ) {
+    return { skipped: `non-shipping:${deliveryKind}` };
+  }
   if (!to) return { skipped: "no-buyer-email" };
 
-  const trackingUrl = safeUrl(metadata.tracking_url);
   const siteOrigin = env.SITE_ORIGIN || "https://yallternativeliving.com";
   const site = await loadSiteSettings(env, ctx).catch(() => ({}));
   const automations =

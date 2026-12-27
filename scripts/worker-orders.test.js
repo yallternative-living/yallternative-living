@@ -1180,9 +1180,10 @@ async function testList() {
       "giftCardDeliveries",
       "loyalty",
       "orders",
+      "referral",
       "sessionToken"
     ],
-    "the body holds orders, loyalty, claims, changeRequests, giftCardDeliveries, claimToken, claimTokenExpiresAt, and sessionToken"
+    "the body holds orders, loyalty, referral, claims, changeRequests, giftCardDeliveries, claimToken, claimTokenExpiresAt, and sessionToken"
   );
   assert(
     typeof data.sessionToken === "string" && data.sessionToken.startsWith("v1."),
@@ -1203,7 +1204,9 @@ async function testList() {
   eq(
     Object.keys(data.orders[0]).sort(),
     [
+      "allowedChangeActions",
       "amountTotalCents",
+      "changeRequestEligible",
       "changeRequests",
       "claims",
       "currency",
@@ -1216,7 +1219,7 @@ async function testList() {
       "status",
       "trackingUrl"
     ],
-    "each order: date, items, total, currency, status, tracking, shippedAt, delivery, reference, claims, changeRequests, giftCardDeliveries"
+    "each order: date, items, total, currency, status, tracking, shippedAt, delivery, reference, claims, changeRequests, giftCardDeliveries, allowedChangeActions, changeRequestEligible"
   );
   eq(
     Object.keys(data.orders[0].items[0]).sort(),
@@ -1277,9 +1280,10 @@ async function testList() {
         "claims",
         "giftCardDeliveries",
         "loyalty",
-        "orders"
+        "orders",
+        "referral"
       ],
-      "Bearer replay returns orders, loyalty, claims, changeRequests, giftCardDeliveries, and a fresh in-memory claimToken without re-minting a sliding sessionToken"
+      "Bearer replay returns orders, loyalty, referral, claims, changeRequests, giftCardDeliveries, and a fresh in-memory claimToken without re-minting a sliding sessionToken"
     );
     eq(
       firstBody.orders.map((o) => o.sessionId),
@@ -1655,6 +1659,7 @@ async function testOrderStatusClaimTokenAndEnrichment() {
     eq(data.claims.length, 1, "order-status returns existing claims for the order");
     eq(data.claims[0].id, "YL-RC-1111-2222", "returned claim id matches recorded claim");
     eq(data.changeRequests, [], "shipped order with no change requests returns empty array");
+    eq(data.allowedChangeActions, [], "shipped order has empty allowedChangeActions");
     eq(data.changeRequestEligible, false, "shipped order is not eligible for change request");
     eq(data.items[0].productId, "sleep-salve", "first item enriched with productId");
     eq(data.items[0].variant, "2 oz tin", "first item enriched with variant");
@@ -1674,6 +1679,11 @@ async function testOrderStatusClaimTokenAndEnrichment() {
     eq(procRes.status, 200, "order-status returns 200 for processing order");
     const procData = await procRes.json();
     eq(procData.status, "complete", "Stripe checkout session status remains complete");
+    eq(
+      procData.allowedChangeActions,
+      ["cancel_order", "edit_address"],
+      "processing ship order without tracking returns both change actions"
+    );
     eq(
       procData.changeRequestEligible,
       true,
@@ -1725,6 +1735,16 @@ async function testOrderStatusClaimTokenAndEnrichment() {
     eq(procReloadRes.status, 200, "order-status reload returns 200");
     const procReloadData = await procReloadRes.json();
     eq(
+      procReloadData.allowedChangeActions,
+      [],
+      "order with active changeRequest returns empty allowedChangeActions"
+    );
+    eq(
+      procReloadData.changeRequestEligible,
+      false,
+      "order with active changeRequest returns changeRequestEligible: false"
+    );
+    eq(
       procReloadData.changeRequests.length,
       1,
       "reloaded order-status includes active changeRequest"
@@ -1753,11 +1773,146 @@ async function testOrderStatusClaimTokenAndEnrichment() {
     );
     eq(trackedRes.status, 200, "order-status returns 200 for tracked processing order");
     const trackedData = await trackedRes.json();
+    eq(trackedData.allowedChangeActions, [], "tracked order has empty allowedChangeActions");
     eq(
       trackedData.changeRequestEligible,
       false,
       "order with D1 trackingUrl is not eligible for change request"
     );
+
+    // 1d. Pickup, unsent digital, and sent-gift-card digital capability checks
+    {
+      const { recordGiftCardDelivery } = await import("../workers/state/gift-card-deliveries.js");
+      const pickupSid = "cs_test_status_pickup1";
+      const unsentDigSid = "cs_test_status_digunsent1";
+      const sentDigSid = "cs_test_status_digsent1";
+      for (const [sid, delivery] of [
+        [pickupSid, "pickup"],
+        [unsentDigSid, "digital"],
+        [sentDigSid, "digital"]
+      ]) {
+        await recordOrderRow(env.STATE_DB, {
+          sessionId: sid,
+          email,
+          paymentIntent: `pi_${sid}`,
+          created: Date.now() - 3600_000,
+          amountTotal: 2500,
+          currency: "usd",
+          status: "processing",
+          delivery,
+          items: [
+            { name: "Digital Gift Card ($25.00)", quantity: 1, unitCents: 2500, kind: "gift-card" }
+          ]
+        });
+      }
+      await recordGiftCardDelivery(env.STATE_DB, {
+        sessionId: unsentDigSid,
+        unitKey: "1-1",
+        buyerEmailHash: emailHash,
+        amountCents: 2500,
+        recipientEmail: "future@example.com",
+        status: "scheduled",
+        deliverAt: Date.now() + 86400_000
+      });
+      await recordGiftCardDelivery(env.STATE_DB, {
+        sessionId: sentDigSid,
+        unitKey: "1-1",
+        buyerEmailHash: emailHash,
+        amountCents: 2500,
+        recipientEmail: "done@example.com",
+        status: "sent",
+        sentAt: Date.now() - 1000
+      });
+      await recordGiftCardDelivery(env.STATE_DB, {
+        sessionId: sentDigSid,
+        unitKey: "1-2",
+        buyerEmailHash: emailHash,
+        amountCents: 2500,
+        recipientEmail: "later@example.com",
+        status: "scheduled",
+        deliverAt: Date.now() + 86400_000
+      });
+
+      const prevFetch = global.fetch;
+      global.fetch = async (url, opts) => {
+        const u = String(url);
+        const makeRes = (payload) => ({
+          ok: true,
+          status: 200,
+          clone: () => ({ body: null }),
+          json: async () => payload,
+          text: async () => JSON.stringify(payload)
+        });
+        if (u.includes(`/checkout/sessions/${pickupSid}`)) {
+          return makeRes({
+            ...makeStripeSession(pickupSid, { fulfillmentStatus: "processing" }),
+            collected_information: null,
+            metadata: { pickup_market: "Landrum Farmers Market" }
+          });
+        }
+        if (u.includes(`/checkout/sessions/${unsentDigSid}`)) {
+          return makeRes({
+            ...makeStripeSession(unsentDigSid, { fulfillmentStatus: "processing" }),
+            collected_information: null,
+            metadata: {}
+          });
+        }
+        if (u.includes(`/checkout/sessions/${sentDigSid}`)) {
+          return makeRes({
+            ...makeStripeSession(sentDigSid, { fulfillmentStatus: "processing" }),
+            collected_information: null,
+            metadata: {}
+          });
+        }
+        return prevFetch(url, opts);
+      };
+      try {
+        const pickupRes = await worker.fetch(
+          post("/api/order-status", { sessionId: pickupSid, email }),
+          env,
+          {}
+        );
+        const pickupData = await pickupRes.json();
+        eq(
+          pickupData.allowedChangeActions,
+          ["cancel_order"],
+          "order-status pickup order returns allowedChangeActions: ['cancel_order']"
+        );
+        eq(pickupData.changeRequestEligible, true, "order-status pickup order is eligible");
+
+        const unsentRes = await worker.fetch(
+          post("/api/order-status", { sessionId: unsentDigSid, email }),
+          env,
+          {}
+        );
+        const unsentData = await unsentRes.json();
+        eq(
+          unsentData.allowedChangeActions,
+          ["cancel_order"],
+          "order-status unsent digital order returns allowedChangeActions: ['cancel_order']"
+        );
+        eq(unsentData.changeRequestEligible, true, "order-status unsent digital order is eligible");
+
+        const sentRes = await worker.fetch(
+          post("/api/order-status", { sessionId: sentDigSid, email }),
+          env,
+          {}
+        );
+        const sentData = await sentRes.json();
+        eq(
+          sentData.allowedChangeActions,
+          [],
+          "order-status digital order with sent gift card returns allowedChangeActions: []"
+        );
+        eq(
+          sentData.changeRequestEligible,
+          false,
+          "order-status digital order with sent gift card returns changeRequestEligible: false"
+        );
+      } finally {
+        global.fetch = prevFetch;
+      }
+    }
 
     // 2. End-to-end acceptance by POST /api/orders/claims
     const fd = new FormData();
@@ -2507,6 +2662,246 @@ async function testRound3OrderAndHttpGuards() {
   }
 }
 
+async function testKitChoiceMetadataAndReorderability() {
+  console.log(
+    "\n5d. Kit choice metadata (yl_bundle_variants, yl_box_product_ids) & reorderability"
+  );
+  const worker = (await import("../workers/checkout.js")).default;
+  const { recordOrderRow, listOrders, normalizeLineItems } =
+    await import("../workers/state/orders.js");
+  const { hashEmail } = await import("../workers/state/retention.js");
+
+  const kitCatalog = {
+    products: [
+      { id: "sleep-salve", name: "Sleep Salve", category: "salves", price: 18, inStock: true },
+      { id: "miracle-balm", name: "Miracle Balm", category: "salves", price: 16, inStock: true },
+      {
+        id: "shimmer-oil",
+        name: "Shimmer Body Oil",
+        category: "body-care",
+        price: 22,
+        inStock: true,
+        variants: {
+          name: "Scent",
+          options: [{ label: "Lavender" }, { label: "Peach", priceDelta: 2 }]
+        }
+      },
+      {
+        id: "unisex-tshirt",
+        name: "Y'all Means All Tee",
+        category: "apparel",
+        price: 28,
+        inStock: true,
+        variants: { name: "Size", options: [{ label: "M" }, { label: "L" }] }
+      }
+    ],
+    bundles: [
+      {
+        id: "pride-set",
+        name: "Y'all Means All Pride Set",
+        price: 45,
+        inStock: true,
+        productIds: ["unisex-tshirt", "shimmer-oil"]
+      }
+    ],
+    sales: [],
+    shop: {
+      freeShippingThreshold: 40,
+      customBox: {
+        minItems: 3,
+        maxItems: 5,
+        discountPercent: 10,
+        eligibleCategories: ["salves", "body-care"]
+      }
+    }
+  };
+
+  const env = await makeEnv();
+  const origFetch = global.fetch;
+  const sessionBodies = [];
+  let webhookLines = [];
+  global.fetch = async (url, opts) => {
+    const u = String(url);
+    const body = (opts && opts.body) || "";
+    const jsonRes = (data, status = 200) => ({
+      ok: status < 400,
+      status,
+      clone: () => ({ body: null }),
+      json: async () => data,
+      text: async () => JSON.stringify(data)
+    });
+    if (u.includes("products.json")) return jsonRes(kitCatalog);
+    if (u.includes("content.json")) return jsonRes({ site: { loyaltyPointsPerDollar: 2 } });
+    if (u.includes("events.json")) return jsonRes({ events: [] });
+    if (/checkout\/sessions\/[^/]+\/line_items/.test(u)) {
+      return jsonRes({ data: webhookLines, has_more: false });
+    }
+    if (u.includes("api.stripe.com/v1/checkout/sessions")) {
+      sessionBodies.push(new URLSearchParams(body));
+      return jsonRes({ id: "cs_test_kit_meta", url: "https://checkout.stripe.com/pay/kit" });
+    }
+    if (u.includes("api.stripe.com")) return jsonRes({});
+    if (u.includes("api.resend.com")) return jsonRes({ id: "email_kit" });
+    return jsonRes({}, 404);
+  };
+
+  try {
+    const checkoutRes = await worker.fetch(
+      post("/api/checkout", {
+        items: [
+          {
+            id: "bundle-pride-set",
+            qty: 1,
+            bundleVariants: { "unisex-tshirt": "M", "shimmer-oil": "Peach" }
+          },
+          {
+            id: "custom-box",
+            qty: 1,
+            boxProductIds: ["sleep-salve", "miracle-balm", "shimmer-oil"],
+            bundleVariants: { "shimmer-oil": "Lavender" }
+          }
+        ]
+      }),
+      env,
+      noCtx
+    );
+    eq(checkoutRes.status, 200, "checkout with variant gift set + custom box succeeds");
+    const params = sessionBodies[0];
+    assert(Boolean(params), "Stripe Checkout session params recorded");
+    eq(
+      params.get("line_items[0][price_data][product_data][metadata][yl_kind]"),
+      "gift-set",
+      "variant bundle is tagged yl_kind=gift-set"
+    );
+    eq(
+      params.get("line_items[0][price_data][product_data][metadata][yl_product_id]"),
+      "pride-set",
+      "variant bundle stamps bare catalog id in yl_product_id"
+    );
+    const rawSetMeta = params.get(
+      "line_items[0][price_data][product_data][metadata][yl_bundle_variants]"
+    );
+    eq(
+      JSON.parse(rawSetMeta || "{}"),
+      { "shimmer-oil": "Peach", "unisex-tshirt": "M" },
+      "gift set writes canonical yl_bundle_variants JSON to Stripe line metadata"
+    );
+    assert(rawSetMeta && rawSetMeta.length <= 500, "yl_bundle_variants stays within 500 chars");
+
+    eq(
+      params.get("line_items[1][price_data][product_data][metadata][yl_kind]"),
+      "custom-box",
+      "custom box is tagged yl_kind=custom-box"
+    );
+    const rawBoxIds = params.get(
+      "line_items[1][price_data][product_data][metadata][yl_box_product_ids]"
+    );
+    const rawBoxVariants = params.get(
+      "line_items[1][price_data][product_data][metadata][yl_bundle_variants]"
+    );
+    eq(
+      JSON.parse(rawBoxIds || "[]"),
+      ["sleep-salve", "miracle-balm", "shimmer-oil"],
+      "custom box writes yl_box_product_ids JSON to Stripe line metadata"
+    );
+    eq(
+      JSON.parse(rawBoxVariants || "{}"),
+      { "shimmer-oil": "Lavender" },
+      "custom box writes yl_bundle_variants JSON to Stripe line metadata"
+    );
+
+    // Round-trip through webhook -> D1 -> listOrders
+    webhookLines = [
+      stripeLine("pride-set", "Y'all Means All Pride Set", 4700, 1, {
+        yl_kind: "gift-set",
+        yl_bundle_variants: rawSetMeta
+      }),
+      stripeLine("custom-box", "Build-Your-Own Box (3 items)", 5040, 1, {
+        yl_kind: "custom-box",
+        yl_box_product_ids: rawBoxIds,
+        yl_bundle_variants: rawBoxVariants
+      })
+    ];
+    const whRes = await worker.fetch(
+      webhookRequest(completedEvent("evt_kit_rt", "cs_test_kit_rt", "kits@example.com")),
+      env,
+      noCtx
+    );
+    eq(whRes.status, 200, "webhook persists gift-set and custom-box metadata");
+
+    const emailHash = await hashEmail("kits@example.com");
+    const listed = await listOrders(env.STATE_DB, emailHash);
+    eq(listed.length, 1, "one kit order persisted in D1");
+    eq(listed[0].items[0].kind, "gift-set", "persisted gift-set kind");
+    eq(
+      listed[0].items[0].bundleVariants,
+      { "shimmer-oil": "Peach", "unisex-tshirt": "M" },
+      "listOrders returns saved bundleVariants for gift-set"
+    );
+    eq(listed[0].items[0].reorderable, true, "gift-set with saved bundleVariants is reorderable");
+    eq(listed[0].items[1].kind, "custom-box", "persisted custom-box kind");
+    eq(
+      listed[0].items[1].boxProductIds,
+      ["sleep-salve", "miracle-balm", "shimmer-oil"],
+      "listOrders returns saved boxProductIds for custom-box"
+    );
+    eq(
+      listed[0].items[1].bundleVariants,
+      { "shimmer-oil": "Lavender" },
+      "listOrders returns saved bundleVariants for custom-box"
+    );
+    eq(listed[0].items[1].reorderable, true, "custom-box with saved boxProductIds is reorderable");
+
+    // Legacy D1 rows lacking bundleVariants / boxProductIds stay non-reorderable
+    await recordOrderRow(env.STATE_DB, {
+      sessionId: "cs_test_legacy_kits",
+      email: "legacy-kits@example.com",
+      created: 1_750_000_000_000,
+      amountTotal: 9500,
+      items: [
+        {
+          name: "Legacy Pride Set",
+          quantity: 1,
+          unitCents: 4500,
+          productId: "pride-set",
+          kind: "gift-set"
+        },
+        {
+          name: "Legacy Box",
+          quantity: 1,
+          unitCents: 5000,
+          productId: "custom-box",
+          kind: "custom-box"
+        }
+      ]
+    });
+    const legacyListed = await listOrders(env.STATE_DB, await hashEmail("legacy-kits@example.com"));
+    eq(
+      legacyListed[0].items[0].reorderable,
+      false,
+      "legacy gift-set without bundleVariants remains reorderable: false"
+    );
+    eq(
+      legacyListed[0].items[1].reorderable,
+      false,
+      "legacy custom-box without boxProductIds remains reorderable: false"
+    );
+
+    // Malformed / prototype-polluting metadata is sanitized safely
+    const sanitized = normalizeLineItems([
+      stripeLine("pride-set", "Bad Meta Set", 4500, 1, {
+        yl_kind: "gift-set",
+        yl_bundle_variants: "{not-json",
+        yl_box_product_ids: "not-an-array"
+      })
+    ]);
+    eq(sanitized[0].bundleVariants, undefined, "invalid yl_bundle_variants JSON is dropped");
+    eq(sanitized[0].boxProductIds, undefined, "invalid yl_box_product_ids JSON is dropped");
+  } finally {
+    global.fetch = origFetch;
+  }
+}
+
 /* ==========================================================================
    Runner
    ========================================================================== */
@@ -2520,6 +2915,7 @@ async function testRound3OrderAndHttpGuards() {
   await testOrderStatusClaimTokenAndEnrichment();
   await testExpressPaymentIntentPostPurchase();
   await testRound3OrderAndHttpGuards();
+  await testKitChoiceMetadataAndReorderability();
   testDocsAndPages();
 
   const { resetSchemaMemo } = await import("../workers/state/migrations.js");

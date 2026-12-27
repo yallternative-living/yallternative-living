@@ -120,13 +120,19 @@
       }
       /* orders.html says "Delivered" for this status; this page said "Shipped"
          for the same order. */
-      if (fulfilment === "delivered") return "Delivered";
+      if (fulfilment === "delivered") return delivery === "workshop" ? "Attended" : "Delivered";
       if (fulfilment === "shipped" || fulfilment === "fulfilled") {
-        return delivery === "pickup" ? "Picked up" : delivery === "digital" ? "Sent" : "Shipped";
+        return (
+          { pickup: "Picked up", workshop: "Attended", digital: "Sent" }[delivery] || "Shipped"
+        );
       }
-      if (delivery === "pickup") return "Paid, market pick-up";
-      if (delivery === "digital") return "Paid, delivered by email";
-      return "Paid, being packed";
+      return (
+        {
+          pickup: "Paid, market pick-up",
+          workshop: "Seat reserved",
+          digital: "Paid, delivered by email"
+        }[delivery] || "Paid, being packed"
+      );
     }
 
     /**
@@ -136,7 +142,10 @@
      * there is nothing true to add. The heading alone ("Paid, being packed")
      * left a shopper to guess whether that meant today or next week.
      */
-    function orderStatusNextStep(order) {
+    var PARTIAL_REFUND_NOTE = "Part of this order was refunded.";
+    var isPartialRefund = (o) => String(o?.refund || "").toLowerCase() === "partial";
+
+    function orderStatusNextStep(order, noPartial) {
       var o = order || {};
       var words = orderStatusPlainWords(o);
       var market = typeof o.pickupMarket === "string" ? o.pickupMarket.trim() : "";
@@ -151,6 +160,8 @@
         next =
           (market ? "Pick-up at " + market + ". " : "") +
           "We'll have it packed and waiting at our table, no shipping needed.";
+      } else if (words === "Seat reserved") {
+        next = "Your workshop seat is reserved. Venue details and directions are below.";
       } else if (words === "Paid, delivered by email") {
         next =
           "Nothing to ship: this order is delivered by email. Check the inbox, and the spam folder if it is hiding.";
@@ -160,8 +171,8 @@
       }
       /* Said in every state, not only when nothing else is: a part refund on
          an order still being packed went unmentioned. */
-      if (String(o.refund || "").toLowerCase() === "partial") {
-        next = (next ? next + " " : "") + "Part of this order was refunded.";
+      if (!noPartial && isPartialRefund(o)) {
+        next = (next ? next + " " : "") + PARTIAL_REFUND_NOTE;
       }
       return next;
     }
@@ -206,11 +217,12 @@
         return n;
       }
 
+      var words = orderStatusPlainWords(order);
       var card = el("div", "order-status-result");
       card.setAttribute("role", "status");
-      card.appendChild(el("h2", "order-status-result-heading", orderStatusPlainWords(order)));
+      card.appendChild(el("h2", "order-status-result-heading", words));
 
-      var nextStep = orderStatusNextStep(order);
+      var nextStep = orderStatusNextStep(order, true);
       if (nextStep) {
         var nextP = el("p", "order-status-next");
         var market = /^Pick-up at (.+)\. We'll have it/.exec(nextStep);
@@ -218,17 +230,17 @@
         else nextP.textContent = nextStep;
         card.appendChild(nextP);
       }
+      if (words !== "Refunded" && words !== "On hold" && isPartialRefund(order)) {
+        var partP = el("p", "order-status-next", PARTIAL_REFUND_NOTE);
+        partP.setAttribute("data-i18n", "status.partialRefund");
+        card.appendChild(partP);
+      }
 
       var fulfillmentMod =
         (typeof window !== "undefined" && window.YL_ORDER_FULFILLMENT) ||
         (typeof require === "function" ? require("./order-fulfillment.js") : null);
-      if (fulfillmentMod && typeof fulfillmentMod.renderFulfillment === "function") {
-        card.appendChild(
-          fulfillmentMod.renderFulfillment(doc, order, {
-            safeLinkUrl: safeLinkUrl,
-            setTpl: setTpl
-          })
-        );
+      if (isFn(fulfillmentMod?.renderFulfillment)) {
+        card.appendChild(fulfillmentMod.renderFulfillment(doc, order, { safeLinkUrl, setTpl }));
       }
 
       var placed = formatOrderPlacedAt(order?.placedAt);
@@ -274,6 +286,7 @@
 
       var ordersApi = typeof window !== "undefined" ? window.YL_ORDERS_PAGE : null;
       if (order?.claimToken) ordersApi?.setClaimToken?.(order.claimToken);
+      ordersApi?.renderWorkshopCard?.(card, order, safeLinkUrl);
 
       var badgesWrap = el("div", "orders-claim-badges");
       badgesWrap.hidden = true;
@@ -319,13 +332,22 @@
       );
 
       if (sid && order.claimToken && ordersApi) {
-        var addDrawerBtn = (slug, label, fn) => {
+        var addDrawerBtn = (slug, label, fn, customAria) => {
           if (!isFn(fn)) return;
-          var btn = mkActionBtn(slug, label, () => fn(order, badgesWrap, btn), 1);
+          var btn = mkActionBtn(slug, label, () => fn(order, badgesWrap, btn), customAria ? 0 : 1);
+          if (customAria) btn.setAttribute("aria-label", customAria);
           actions.appendChild(btn);
         };
         if (ordersApi.isEligibleForChangeRequest?.(order)) {
-          addDrawerBtn("change", "Cancel or edit address", ordersApi.openChangeRequestDrawer);
+          var changeMeta = isFn(ordersApi.getChangeActionMeta)
+            ? ordersApi.getChangeActionMeta(order, orderRef)
+            : { label: "Cancel or edit address", ariaLabel: "" };
+          addDrawerBtn(
+            "change",
+            changeMeta.label,
+            ordersApi.openChangeRequestDrawer,
+            changeMeta.ariaLabel
+          );
         }
         addDrawerBtn("claim", "Request exchange or report damage", ordersApi.openClaimDrawer);
       }
@@ -341,28 +363,20 @@
     function orderStatusLookupRequest(sessionId, email, fetchImpl) {
       var doFetch =
         fetchImpl ||
-        (typeof window !== "undefined" && typeof window.fetch === "function"
-          ? function () {
-              return window.fetch.apply(window, arguments);
-            }
-          : null);
+        (typeof window !== "undefined" && isFn(window.fetch) ? (...a) => window.fetch(...a) : null);
       if (!doFetch) return Promise.reject(new Error("fetch unavailable"));
       /* POSTed, never GETed: a reference in the query string is kept in
          history, sent on in Referer and logged by every proxy in the path. */
       return doFetch(ORDER_STATUS_ENDPOINT, {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ sessionId: sessionId, email: email })
-      }).then(function (res) {
+        body: JSON.stringify({ sessionId, email })
+      }).then((res) => {
         var status = res && typeof res.status === "number" ? res.status : 0;
-        if (!res || typeof res.json !== "function") return { status: status, data: null };
+        if (!res || !isFn(res.json)) return { status, data: null };
         return res.json().then(
-          function (data) {
-            return { status: status, data: data };
-          },
-          function () {
-            return { status: status, data: null };
-          }
+          (data) => ({ status, data }),
+          () => ({ status, data: null })
         );
       });
     }
@@ -631,14 +645,14 @@
            put the shopper's email in the URL (verify-D M-1). */
         var pageSubmitBtn = byId("orderLookupSubmitBtn");
         if (pageSubmitBtn) pageSubmitBtn.disabled = false;
-        form.addEventListener("submit", function (e) {
+        form.addEventListener("submit", (e) => {
           e.preventDefault();
           runOrderStatusLookup({
             referenceInput: input,
-            emailInput: emailInput,
+            emailInput,
             errorEl: errorDiv,
             resultContainer: timelineContainer,
-            resultSection: resultSection,
+            resultSection,
             submitBtn: pageSubmitBtn,
             submitLabel: "Look up this order"
           });
@@ -651,21 +665,18 @@
          field and looked up on load, which put a customer's address on screen
          (and into any screenshot or shared link) without them typing it. */
       try {
-        if (typeof window !== "undefined" && window.location && window.location.search) {
-          var sessionParam = new URLSearchParams(window.location.search).get("session_id");
-          if (sessionParam && input && /^(cs|pi)_[a-zA-Z0-9_]+$/.test(sessionParam)) {
-            input.value = sessionParam;
-            var receiptDetails = byId("ordersReceiptLookup");
-            if (receiptDetails) {
-              receiptDetails.open = true;
-              if (typeof receiptDetails.setAttribute === "function") {
-                receiptDetails.setAttribute("open", "");
-              }
-            }
+        var search = typeof window !== "undefined" ? window.location?.search : "";
+        var sessionParam = search ? new URLSearchParams(search).get("session_id") : "";
+        if (sessionParam && input && /^(cs|pi)_[a-zA-Z0-9_]+$/.test(sessionParam)) {
+          input.value = sessionParam;
+          var receiptDetails = byId("ordersReceiptLookup");
+          if (receiptDetails) {
+            receiptDetails.open = true;
+            receiptDetails.setAttribute?.("open", "");
           }
         }
-      } catch (e) {
-        void e;
+      } catch {
+        /* ignore */
       }
     }
 

@@ -265,8 +265,8 @@ async function run() {
     );
     await soakPage.close();
 
-    // 3. Shop quick-view modal (#modalRitualSection) on non-PDP page (shop.html)
-    console.log("\n3. Shop quick-view modal ritual variant pickers (shop.html)");
+    // 3. Photo lightbox on non-PDP page (shop.html) stays focused on photos (no #modalRitualSection)
+    console.log("\n3. Photo lightbox omits duplicate ritual panel (shop.html)");
     const shopPage = await browser.newPage();
     await shopPage.setViewport({ width: 1280, height: 900 });
     await shopPage.goto(`${base}/shop.html`, { waitUntil: "networkidle2" });
@@ -277,95 +277,19 @@ async function run() {
         "backroad-soak"
       );
     });
-    await shopPage.waitForSelector("#modalRitualSection .pdp-ritual-variant-group", {
+    await shopPage.waitForSelector("#imageLightboxModal[open] #lightboxImage", {
       timeout: 5000
     });
 
-    const modalCheck = await shopPage.evaluate(() => {
-      const modal = document.getElementById("modalRitualSection");
-      const groups = Array.from(modal.querySelectorAll(".pdp-ritual-variant-group"));
-      const innerIds = modal.querySelectorAll("[id]").length;
-      const innerFors = modal.querySelectorAll("[for]").length;
-      const nativeSelects = modal.querySelectorAll("select").length;
-      return {
-        selectPids: groups.map((s) => s.getAttribute("data-product-id")),
-        innerIds,
-        innerFors,
-        nativeSelects,
-        initialTotal: modal.querySelector(".pdp-ritual-total-price").textContent.trim()
-      };
-    });
+    const lightboxCheck = await shopPage.evaluate(() => ({
+      open: Boolean(document.querySelector("#imageLightboxModal[open]")),
+      hasRitualWrap: Boolean(document.getElementById("lightboxRitualWrap")),
+      hasModalRitual: Boolean(document.getElementById("modalRitualSection"))
+    }));
     check(
-      "modal renders inline radio pills on primary multi-variant product with zero inner ids/for attrs and zero <select>",
-      modalCheck.selectPids.includes("backroad-soak") &&
-        modalCheck.innerIds === 0 &&
-        modalCheck.innerFors === 0 &&
-        modalCheck.nativeSelects === 0,
-      modalCheck
-    );
-
-    // Upgrade primary item in modal from 10 oz to 24 oz (+$8)
-    await shopPage.evaluate(() => {
-      const r = Array.from(
-        document.querySelectorAll(
-          '#modalRitualSection .pdp-ritual-variant-group[data-product-id="backroad-soak"] .pdp-ritual-variant-radio'
-        )
-      ).find((el) => el.value === "24 oz");
-      if (r) r.click();
-    });
-    const modalAfter = await shopPage.evaluate(() => {
-      const modal = document.getElementById("modalRitualSection");
-      return {
-        total: modal.querySelector(".pdp-ritual-total-price").textContent.trim(),
-        firstPrice: modal
-          .querySelector('.pdp-ritual-item[data-product-id="backroad-soak"] .pdp-ritual-item-price')
-          .textContent.trim()
-      };
-    });
-    const toNum = (s) => Number(s.replace("$", ""));
-    check(
-      "changing modal primary variant updates tile price to $18 and total by +$8",
-      modalAfter.firstPrice === "$18" &&
-        toNum(modalAfter.total) === toNum(modalCheck.initialTotal) + 8,
-      { before: modalCheck.initialTotal, after: modalAfter }
-    );
-
-    // Verify sold-out variant option renders disabled in modal selector
-    await shopPage.evaluate(() => {
-      const p = window.YL_PRODUCTS.products.find((item) => item.id === "backroad-soak");
-      if (p && p.variants && p.variants.options && p.variants.options[0]) {
-        p.variants.options[0].soldOut = true;
-      }
-      window.openLightbox(
-        ["assets/img/backroad-soak.jpg"],
-        "assets/img/backroad-soak.jpg",
-        "backroad-soak"
-      );
-    });
-    await shopPage.waitForSelector(
-      '#modalRitualSection .pdp-ritual-variant-group[data-product-id="backroad-soak"]',
-      { timeout: 5000 }
-    );
-    const soldOutOpt = await shopPage.evaluate(() => {
-      const grp = document.querySelector(
-        '#modalRitualSection .pdp-ritual-variant-group[data-product-id="backroad-soak"]'
-      );
-      const radios = Array.from(grp.querySelectorAll(".pdp-ritual-variant-radio"));
-      const optFirst = radios[0];
-      const optLabel = optFirst ? optFirst.closest(".pdp-variant-option") : null;
-      const checked = grp.querySelector(".pdp-ritual-variant-radio:checked");
-      return {
-        disabled: Boolean(optFirst && optFirst.disabled),
-        text: optLabel ? optLabel.textContent : "",
-        selectedVal: checked ? checked.value : ""
-      };
-    });
-    check(
-      "sold-out option 10 oz is disabled with sold-out label and first in-stock 24 oz is pre-selected",
-      soldOutOpt.disabled === true &&
-        soldOutOpt.text.includes("sold out") &&
-        soldOutOpt.selectedVal === "24 oz",
-      soldOutOpt
+      "photo lightbox opens cleanly without #lightboxRitualWrap or #modalRitualSection",
+      lightboxCheck.open && !lightboxCheck.hasRitualWrap && !lightboxCheck.hasModalRitual,
+      lightboxCheck
     );
     await shopPage.close();
   } finally {
