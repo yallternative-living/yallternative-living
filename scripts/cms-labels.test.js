@@ -1314,33 +1314,47 @@ assert(
     adminCss.includes("var(--cms-keyboard-offset, 0px)"),
   "admin/admin.css must apply safe-area insets and --cms-keyboard-offset to bottom-anchored overlays"
 );
-const mobileMediaMatch = adminCss.match(/@media\s*\(max-width:\s*768px\)\s*\{([\s\S]*?)\n\}/);
-assert(mobileMediaMatch, "admin/admin.css must define @media (max-width: 768px) rules");
+const mobileMediaMatch = adminCss.match(/@media\s*\(max-width:\s*767px\)\s*\{([\s\S]*?)\n\}/);
+assert(mobileMediaMatch, "admin/admin.css must define @media (max-width: 767px) rules");
 assert(
   mobileMediaMatch[1].includes(
     "bottom: calc(64px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px))"
-  ) && mobileMediaMatch[1].includes('.fulfillment-link[data-cms-view="collection-list"]'),
-  "admin/admin.css @media (max-width: 768px) must keep narrow-viewport bottom-bar positioning and collection-list hiding"
+  ) &&
+    mobileMediaMatch[1].includes('.fulfillment-link[data-cms-view="collection-list"]') &&
+    mobileMediaMatch[1].includes("100vh") &&
+    mobileMediaMatch[1].includes("100dvh") &&
+    mobileMediaMatch[1].includes("max-height: min(40vh, 240px)") &&
+    mobileMediaMatch[1].includes("max-height: min(40dvh, 240px)"),
+  "admin/admin.css @media (max-width: 767px) must keep narrow-viewport bottom-bar positioning, collection-list hiding, and dvh/vh fallbacks"
+);
+assert(
+  /\.cms-overlay-dock\s*\{[^}]*100vh[\s\S]*?100dvh/i.test(adminCss) &&
+    /\.cms-validation-banner\s*\{[^}]*min\(60vh,\s*420px\)[\s\S]*?min\(60dvh,\s*420px\)/i.test(
+      adminCss
+    ) &&
+    /\.unsaved-guard-dialog\s*\{[^}]*100vh[\s\S]*?100dvh[\s\S]*?overflow-y:\s*auto/i.test(adminCss),
+  "admin/admin.css must declare dvh with vh fallbacks on .cms-overlay-dock, .cms-validation-banner, and .unsaved-guard-dialog with overflow-y: auto"
 );
 const overlayTouchMediaMatch = adminCss.match(
-  /@media\s*\(max-width:\s*768px\),\s*\(pointer:\s*coarse\),\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
+  /@media\s*\(max-width:\s*767px\),\s*\(pointer:\s*coarse\),\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
 );
 assert(
   overlayTouchMediaMatch,
-  "admin/admin.css must define @media (max-width: 768px), (pointer: coarse), (max-height: 500px) overlay touch rules"
+  "admin/admin.css must define @media (max-width: 767px), (pointer: coarse), (max-height: 500px) overlay touch rules"
 );
 for (const mobileSelector of [
   ".fulfillment-link",
   ".admin-help-link",
   '.admin-help-link[data-cms-view="editor"]',
   ".publish-now-btn",
-  ".cms-error-card__dismiss"
+  ".cms-error-card__dismiss",
+  ".unsaved-guard-btn"
 ]) {
   assert(
     overlayTouchMediaMatch[1].includes(mobileSelector) &&
       overlayTouchMediaMatch[1].includes("min-width: 44px") &&
       overlayTouchMediaMatch[1].includes("min-height: 44px"),
-    `admin/admin.css @media (max-width: 768px), (pointer: coarse), (max-height: 500px) must enforce 44x44px touch targets including ${mobileSelector}`
+    `admin/admin.css @media (max-width: 767px), (pointer: coarse), (max-height: 500px) must enforce 44x44px touch targets including ${mobileSelector}`
   );
 }
 assert(
@@ -3092,6 +3106,130 @@ assert(
   );
 
   resetUnsavedGuardState();
+
+  // 7e. #unsaved-guard-dialog focus capture, restoration, detached/hidden guard, and reset
+  {
+    const { openUnsavedGuardDialog, closeUnsavedGuardDialog } = cmsLabels;
+    const prevDocument = global.document;
+    try {
+      const mockBody = { tagName: "BODY" };
+      const mockTrigger = {
+        tagName: "BUTTON",
+        isConnected: true,
+        disabled: false,
+        hidden: false,
+        focusCount: 0,
+        focus() {
+          this.focusCount += 1;
+          mockDoc.activeElement = this;
+        }
+      };
+      const mockSaveAction = {
+        id: "unsaved-guard-save",
+        focusCount: 0,
+        focus() {
+          this.focusCount += 1;
+          mockDoc.activeElement = this;
+        }
+      };
+      const mockDlg = {
+        id: "unsaved-guard-dialog",
+        open: false,
+        contains(el) {
+          return el === mockSaveAction;
+        },
+        showModal() {
+          this.open = true;
+        },
+        close() {
+          this.open = false;
+        },
+        removeAttribute(attr) {
+          if (attr === "open") this.open = false;
+        }
+      };
+      const mockDoc = {
+        body: mockBody,
+        documentElement: { tagName: "HTML" },
+        activeElement: mockTrigger,
+        getElementById(id) {
+          if (id === "unsaved-guard-dialog") return mockDlg;
+          if (id === "unsaved-guard-save") return mockSaveAction;
+          return null;
+        }
+      };
+      global.document = mockDoc;
+
+      assert.strictEqual(
+        openUnsavedGuardDialog({ type: "back", button: mockTrigger }),
+        true,
+        "openUnsavedGuardDialog must open dialog and return true"
+      );
+      assert.strictEqual(
+        getUnsavedGuardState().unsavedGuardTriggerEl,
+        mockTrigger,
+        "openUnsavedGuardDialog must capture document.activeElement"
+      );
+      assert.strictEqual(
+        mockDoc.activeElement,
+        mockSaveAction,
+        "openUnsavedGuardDialog must move focus to #unsaved-guard-save"
+      );
+
+      closeUnsavedGuardDialog();
+      assert.strictEqual(
+        mockDoc.activeElement,
+        mockTrigger,
+        "closeUnsavedGuardDialog must restore focus to triggering element"
+      );
+      assert.strictEqual(
+        getUnsavedGuardState().unsavedGuardTriggerEl,
+        null,
+        "closeUnsavedGuardDialog must clear stored trigger reference"
+      );
+
+      // Detached element must not be focused on close
+      mockTrigger.focusCount = 0;
+      mockDoc.activeElement = mockTrigger;
+      openUnsavedGuardDialog({ type: "back", button: mockTrigger });
+      mockTrigger.isConnected = false;
+      closeUnsavedGuardDialog();
+      assert.strictEqual(
+        mockTrigger.focusCount,
+        0,
+        "closeUnsavedGuardDialog must not focus a detached trigger element"
+      );
+
+      // restoreFocus: false skips restoring focus (used by Leave Without Saving)
+      mockTrigger.isConnected = true;
+      mockTrigger.focusCount = 0;
+      mockDoc.activeElement = mockTrigger;
+      openUnsavedGuardDialog({ type: "back", button: mockTrigger });
+      closeUnsavedGuardDialog({ restoreFocus: false });
+      assert.strictEqual(
+        mockTrigger.focusCount,
+        0,
+        "closeUnsavedGuardDialog({ restoreFocus: false }) must not focus trigger element"
+      );
+
+      // resetUnsavedGuardState clears stored reference
+      mockDoc.activeElement = mockTrigger;
+      openUnsavedGuardDialog({ type: "back", button: mockTrigger });
+      resetUnsavedGuardState();
+      assert.strictEqual(
+        getUnsavedGuardState().unsavedGuardTriggerEl,
+        null,
+        "resetUnsavedGuardState must clear unsavedGuardTriggerEl"
+      );
+    } finally {
+      if (prevDocument === undefined) {
+        delete global.document;
+      } else {
+        global.document = prevDocument;
+      }
+      resetUnsavedGuardState();
+    }
+  }
 }
 
 console.log("✓ Unsaved-changes navigation guard verified");
