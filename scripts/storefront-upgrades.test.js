@@ -1444,10 +1444,10 @@ async function run() {
         assert.strictEqual(postedBodies.length, 1);
         const body = postedBodies[0];
         assert.deepStrictEqual(body.items, [{ id: "sleep-salve", qty: 1 }]);
-        assert.strictEqual(body.pickupMarket, "Landrum Farmers Market");
+        assert.strictEqual(body.pickupMarket, undefined);
         assert.deepStrictEqual(body.giftCardCodes, ["YALL-ABCD-EFGH-2345"]);
-        assert.strictEqual(body.isGiftOrder, true);
-        assert.strictEqual(body.giftMessage, "Enjoy!");
+        assert.strictEqual(body.isGiftOrder, undefined);
+        assert.strictEqual(body.giftMessage, undefined);
         assert.strictEqual(body.discountCode, "WELCOME10");
         assert.deepStrictEqual(body.priorSessions, ["cs_test_prev_999"]);
 
@@ -1591,27 +1591,34 @@ async function run() {
           "retains promo on express quote"
         );
 
-        // Activating pickup unmounts PDP Express Checkout on no-arg syncPdp()
+        // Activating cart pickup keeps PDP Express Checkout mounted on physical products
         pickupActive = true;
         const pickupRes = await expressMod.syncPdp();
-        assert.strictEqual(pickupRes.mounted, false, "unmounts PDP Express Checkout during pickup");
-        assert.strictEqual(unmountedCount, 1, "element.unmount() called on pickup");
-        assert.strictEqual(mountEl.hidden, true, "mountEl hidden when pickup is active");
-        assert.strictEqual(fallbackEl.hidden, false, "fallback visible when pickup is active");
+        assert.strictEqual(
+          pickupRes.mounted,
+          true,
+          "keeps PDP Express Checkout mounted during cart pickup"
+        );
+        assert.strictEqual(unmountedCount, 0, "does not unmount PDP Express Checkout on pickup");
+        assert.strictEqual(
+          mountEl.hidden,
+          false,
+          "mountEl stays visible when cart pickup is active"
+        );
 
-        // Digital item remains eligible even when pickup is active
+        // Digital item also stays mounted when pickup is active
         buyBtn.dataset.itemId = "yallternative-gift-card";
         const digitalRes = await expressMod.syncPdp();
         assert.strictEqual(digitalRes.mounted, true, "digital item stays mounted during pickup");
 
-        // Turning pickup off remounts physical item
+        // Physical item remains mounted when pickup turns off
         buyBtn.dataset.itemId = "sleep-salve";
         pickupActive = false;
         const restoredRes = await expressMod.syncPdp();
         assert.strictEqual(
           restoredRes.mounted,
           true,
-          "remounts physical item when pickup turns off"
+          "keeps physical item mounted when pickup turns off"
         );
 
         expressMod.unmount("pdp");

@@ -5441,6 +5441,162 @@ assert(
       );
     }
 
+    // ------------------------------------------------------------------
+    // Decouple Buy Now from cart fulfillment flags + reset flags on last item removal
+    // ------------------------------------------------------------------
+    {
+      const origEvents = mockWindow.YL_EVENTS;
+      const origFetch = global.fetch;
+      const origLocation = mockWindow.location;
+      const futureIso = new Date(Date.now() + 7 * 86400 * 1000).toISOString();
+      const marketEvt = {
+        name: "Landrum Farmers Market",
+        date: futureIso,
+        dateLabel: "Sat Next",
+        city: "Landrum, SC",
+        pickupEnabled: true
+      };
+      const marketLabel = require("../assets/js/cart.js").pickupLabelFor(marketEvt);
+      mockWindow.YL_EVENTS = { upcoming: [marketEvt] };
+
+      const postedBodies = [];
+      global.fetch = (url, opts) => {
+        if (String(url).includes("/api/checkout")) {
+          postedBodies.push(JSON.parse(opts.body));
+          return Promise.resolve({
+            ok: false,
+            status: 400,
+            json: async () => ({ error: "mock stop" })
+          });
+        }
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+      };
+
+      storage.clear();
+      storage.set(
+        "yl-cart-v1",
+        JSON.stringify({
+          version: 1,
+          items: [
+            { id: "salve-ok", name: "Salve OK", price: 20, variantLabel: "2 oz", qty: 1 },
+            { id: "balm-ok", name: "Balm OK", price: 14, qty: 1 }
+          ]
+        })
+      );
+      storage.set("yl_cart_is_pickup", "true");
+      storage.set("yl_cart_pickup_market", marketLabel);
+      storage.set("yl_is_gift_order", "true");
+      storage.set("yl_gift_message", "Happy birthday!");
+      YLCart.init({ force: true });
+
+      // 1) Buy Now omits cart pickup and gift flags by default
+      await YLCart.buyNow({
+        id: "salve-ok",
+        name: "Salve OK",
+        price: 20,
+        variantLabel: "2 oz",
+        qty: 1
+      });
+      const buyNowBody = postedBodies[postedBodies.length - 1];
+      eq(buyNowBody?.pickupMarket, undefined, "Buy Now omits cart pickupMarket");
+      eq(buyNowBody?.pickup_market, undefined, "Buy Now omits cart pickup_market");
+      eq(buyNowBody?.isGiftOrder, undefined, "Buy Now omits cart isGiftOrder");
+      eq(buyNowBody?.is_gift_order, undefined, "Buy Now omits cart is_gift_order");
+      eq(buyNowBody?.giftMessage, undefined, "Buy Now omits cart giftMessage");
+      eq(buyNowBody?.gift_message, undefined, "Buy Now omits cart gift_message");
+
+      // 2) Direct buildBuyNowPayload still accepts explicit option overrides
+      const explicitPayload = YLCart.buildBuyNowPayload(
+        { id: "salve-ok", name: "Salve OK", price: 20, variantLabel: "2 oz", qty: 1 },
+        {
+          pickupMarket: marketLabel,
+          isGiftOrder: true,
+          giftMessage: "Explicit note",
+          discountCode: "SAVE10"
+        }
+      );
+      eq(
+        explicitPayload.pickupMarket,
+        marketLabel,
+        "buildBuyNowPayload accepts explicit pickupMarket"
+      );
+      eq(explicitPayload.isGiftOrder, true, "buildBuyNowPayload accepts explicit isGiftOrder");
+      eq(
+        explicitPayload.giftMessage,
+        "Explicit note",
+        "buildBuyNowPayload accepts explicit giftMessage"
+      );
+      eq(
+        explicitPayload.discountCode,
+        "SAVE10",
+        "buildBuyNowPayload preserves explicit discountCode"
+      );
+
+      // 3) Cart drawer checkout still sends pickupMarket, isGiftOrder, and giftMessage
+      checkoutButton()._listeners = {};
+      YLCart.open();
+      checkoutButton()._fire("click");
+      await new Promise((r) => setTimeout(r, 20));
+      const cartBody = postedBodies[postedBodies.length - 1];
+      eq(cartBody?.pickupMarket, marketLabel, "Cart drawer checkout sends pickupMarket");
+      eq(cartBody?.isGiftOrder, true, "Cart drawer checkout sends isGiftOrder");
+      eq(cartBody?.giftMessage, "Happy birthday!", "Cart drawer checkout sends giftMessage");
+
+      // 4) Removing a non-final item preserves pickup and gift flags
+      const fireDrawerClick = (action, key) => {
+        const fakeBtn = {
+          getAttribute: (a) => (a === "data-cart-action" ? action : a === "data-key" ? key : null),
+          closest: (s) => (s === "[data-cart-action]" ? fakeBtn : null)
+        };
+        (drawer._listeners.click || []).slice().forEach((fn) =>
+          fn({
+            type: "click",
+            target: fakeBtn,
+            preventDefault: () => {},
+            stopPropagation: () => {}
+          })
+        );
+      };
+      fireDrawerClick("remove", "salve-ok|2 oz");
+      eq(YLCart.items().length, 1, "one item remains after removing first of two");
+      eq(storage.get("yl_cart_is_pickup"), "true", "pickup flag preserved while cart has items");
+      eq(storage.get("yl_is_gift_order"), "true", "gift flag preserved while cart has items");
+
+      // 5) Removing the final item clears pickup and gift flags from localStorage and memory
+      fireDrawerClick("remove", require("../assets/js/cart.js").lineKey(YLCart.items()[0]));
+      eq(YLCart.items().length, 0, "cart is empty after removing final item");
+      eq(
+        storage.get("yl_cart_is_pickup"),
+        undefined,
+        "removing last item clears yl_cart_is_pickup"
+      );
+      eq(
+        storage.get("yl_cart_pickup_market"),
+        undefined,
+        "removing last item clears yl_cart_pickup_market"
+      );
+      eq(storage.get("yl_is_gift_order"), undefined, "removing last item clears yl_is_gift_order");
+      eq(storage.get("yl_gift_message"), undefined, "removing last item clears yl_gift_message");
+
+      // 6) ?pickup= URL activation still works on an empty cart
+      mockWindow.location = {
+        pathname: "/shop.html",
+        search: "?pickup=" + encodeURIComponent(marketEvt.name),
+        hash: ""
+      };
+      YLCart.init({ force: true });
+      eq(storage.get("yl_cart_is_pickup"), "true", "?pickup= activates pickup on an empty cart");
+      eq(
+        storage.get("yl_cart_pickup_market"),
+        marketLabel,
+        "?pickup= persists matched pickupMarket on an empty cart"
+      );
+
+      mockWindow.location = origLocation;
+      mockWindow.YL_EVENTS = origEvents;
+      global.fetch = origFetch;
+    }
+
     // Clean up
     mockWindow.YL_PRODUCTS = null;
     storage.clear();

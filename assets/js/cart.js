@@ -3983,6 +3983,12 @@
       armUndoTimer(UNDO_MS);
     }
     state.items = state.items.filter((it) => lineKey(it) !== key);
+    if (!state.items.length) {
+      state.isPickup = false;
+      state.pickupMarket = "";
+      state.isGiftOrder = false;
+      state.giftMessage = "";
+    }
     save();
     render();
     if (!removed) return;
@@ -4177,12 +4183,9 @@
       buildBuyNowPayload: (item, opts) => {
         var o = opts || {};
         var merged = {
-          pickupMarket: o.includePickup !== false && state.isPickup ? state.pickupMarket : null,
           giftCardCodes: state.appliedGiftCards.length
             ? state.appliedGiftCards.map((c) => c.code)
             : null,
-          isGiftOrder: state.isGiftOrder,
-          giftMessage: state.giftMessage,
           discountCode: promoCodeToSend(),
           priorSessions: recentCheckoutSessions().map((e) => e.id),
           priorSessionTokens: recentCheckoutSessionTokens(),
@@ -4191,7 +4194,6 @@
         if (o.includePickup === false) merged.pickupMarket = null;
         return buildBuyNowPayload(item, merged);
       },
-      isPickup: () => !!state.isPickup,
       computeSubtotalCents: (item) => {
         if (!item?.id) return 0;
         var qty = Math.max(1, Number(item.qty) || 1);

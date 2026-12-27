@@ -481,6 +481,122 @@ async function run() {
         }
       }
     );
+
+    await checkAsync(
+      "Physical PDP with cart pickup and gift flags keeps #pdpExpressCheckout mounted and omits cart flags on #pdpBuyNow",
+      async () => {
+        const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+        const page = await context.newPage();
+        const checkoutPayloads = [];
+        try {
+          await page.addInitScript(() => {
+            localStorage.setItem("yl_cart_is_pickup", "true");
+            localStorage.setItem("yl_cart_pickup_market", "Landrum Farmers Market — Sat");
+            localStorage.setItem("yl_is_gift_order", "true");
+            localStorage.setItem("yl_gift_message", "Stale gift note from cart");
+            window.__stripeLog = { mountCount: 0, listeners: {} };
+            window.Stripe = function () {
+              return {
+                elements: function () {
+                  return {
+                    update: function () {},
+                    create: function () {
+                      return {
+                        on: function (ev, cb) {
+                          window.__stripeLog.listeners[ev] = cb;
+                        },
+                        mount: function (el) {
+                          window.__stripeLog.mountCount++;
+                          if (el) {
+                            el.innerHTML =
+                              '<div class="mock-express-btn" style="padding:10px;border:1px solid #888;border-radius:6px;text-align:center;font-weight:600;">Mock Express Checkout</div>';
+                          }
+                          if (typeof window.__stripeLog.listeners.ready === "function") {
+                            window.__stripeLog.listeners.ready({
+                              availablePaymentMethods: { applePay: true }
+                            });
+                          }
+                        },
+                        unmount: function () {},
+                        destroy: function () {}
+                      };
+                    }
+                  };
+                }
+              };
+            };
+          });
+
+          await page.route("**/*", (route) => {
+            const url = route.request().url();
+            if (url === baseUrl + "/sw.js") return route.abort();
+            if (url.startsWith(baseUrl + "/assets/js/content-data.js")) {
+              return route.fetch().then(async (res) => {
+                const body = await res.text();
+                await route.fulfill({
+                  status: res.status(),
+                  contentType: "application/javascript",
+                  body:
+                    body +
+                    '\nif (window.YL_CONTENT && window.YL_CONTENT.site) { window.YL_CONTENT.site.stripePublishableKey = "pk_test_pdp_browser_check"; }\n'
+                });
+              });
+            }
+            if (url.includes("/api/checkout")) {
+              const postData = route.request().postData();
+              if (postData) checkoutPayloads.push(JSON.parse(postData));
+              return route.fulfill({
+                status: 200,
+                contentType: "application/json",
+                body: JSON.stringify({ error: "mock stop" })
+              });
+            }
+            if (url.startsWith(baseUrl + "/api/")) {
+              return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+            }
+            if (url.startsWith(baseUrl) || url.startsWith("data:")) return route.continue();
+            return route.abort();
+          });
+
+          await page.goto(baseUrl + "/products/frankincense-salve.html", {
+            waitUntil: "networkidle"
+          });
+          await page.waitForFunction(() => window.__stripeLog.mountCount >= 1, null, {
+            timeout: 10000
+          });
+
+          const state = await page.evaluate(() => ({
+            mountCount: window.__stripeLog.mountCount,
+            expressHidden: document.getElementById("pdpExpressCheckout").hidden,
+            pickupStored: localStorage.getItem("yl_cart_is_pickup")
+          }));
+          assert.strictEqual(state.pickupStored, "true", "pickup flag is active in localStorage");
+          assert.strictEqual(
+            state.mountCount >= 1,
+            true,
+            "#pdpExpressCheckout mounts with pickup flag"
+          );
+          assert.strictEqual(state.expressHidden, false, "#pdpExpressCheckout stays visible");
+
+          if (process.env.SAVE_SCREENSHOTS === "1") {
+            await page.screenshot({ path: "/tmp/pdp-express-checkout-with-pickup-flag.png" });
+          }
+
+          await page.click("#pdpBuyNow");
+          await page.waitForTimeout(250);
+          assert.strictEqual(checkoutPayloads.length, 1, "#pdpBuyNow posted to /api/checkout");
+          const payload = checkoutPayloads[0];
+          assert.strictEqual(payload.pickupMarket, undefined, "no pickupMarket sent");
+          assert.strictEqual(payload.pickup_market, undefined, "no pickup_market sent");
+          assert.strictEqual(payload.isGiftOrder, undefined, "no isGiftOrder sent");
+          assert.strictEqual(payload.is_gift_order, undefined, "no is_gift_order sent");
+          assert.strictEqual(payload.giftMessage, undefined, "no giftMessage sent");
+          assert.strictEqual(payload.gift_message, undefined, "no gift_message sent");
+        } finally {
+          await context.close();
+        }
+      }
+    );
   } finally {
     await browser.close();
     server.close();

@@ -689,13 +689,6 @@
       item.id === "yallternative-gift-card" ||
       String(item.id).indexOf("workshop-") === 0 ||
       String(item.id).indexOf("ticket-") === 0;
-    var isPickup =
-      typeof opts.isPickup === "function" ? Boolean(opts.isPickup()) : Boolean(opts.isPickup);
-    if (isPickup && !isDigital) {
-      unmount("pdp");
-      setFallbackState(mountEl, fallbackEl, false);
-      return Promise.resolve({ mounted: false });
-    }
     var thresholdCents = Math.round(Number(opts.freeShippingThresholdCents || 4000) || 0);
     var shippingCents =
       subtotalCents > 0 && !isDigital && !(thresholdCents > 0 && subtotalCents >= thresholdCents)
@@ -987,7 +980,6 @@
         : {
             pk: pkOrCfg,
             freeShippingThresholdCents: freeShippingThresholdCents,
-            isPickup: buyNowCtx && buyNowCtx.isPickup,
             computeSubtotalCents: buyNowCtx && buyNowCtx.computeSubtotalCents,
             computeNetAmountCents: buyNowCtx && buyNowCtx.computeNetAmountCents,
             formatError:
@@ -1044,7 +1036,6 @@
       mountEl: mountEl,
       buyNowBtn: buyBtn,
       freeShippingThresholdCents: cfg.freeShippingThresholdCents,
-      isPickup: cfg.isPickup,
       computeSubtotalCents: cfg.computeSubtotalCents,
       computeNetAmountCents: cfg.computeNetAmountCents,
       formatError: cfg.formatError,
