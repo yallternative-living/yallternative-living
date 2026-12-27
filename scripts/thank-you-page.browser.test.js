@@ -209,7 +209,15 @@ async function testConfirmations(browser, base) {
         document.getElementById("thankYouTimeline") &&
         !document.getElementById("thankYouTimeline").hidden
     );
-    check(`${label}: one request to the Worker`, calls.length === 1, JSON.stringify(calls));
+    const summaryCalls = calls.filter((c) => c.path === "/api/order-summary");
+    const referralCalls = calls.filter((c) => c.path === "/api/referral");
+    check(
+      `${label}: one order-summary request (and at most one referral lookup) to the Worker`,
+      summaryCalls.length === 1 &&
+        referralCalls.length <= 1 &&
+        calls.length === summaryCalls.length + referralCalls.length,
+      JSON.stringify(calls)
+    );
     const lede = await text(page, "#thankYouLede");
     check(`${label}: the lede is the ${kind} sentence, word for word`, lede === EN[key], lede);
     check(
