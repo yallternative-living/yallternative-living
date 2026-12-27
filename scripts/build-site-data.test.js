@@ -2468,7 +2468,7 @@ assert(
   );
 
   // Corrupted protected term in non-English locale
-  const invalidLocales = JSON.parse(JSON.stringify(validLocales));
+  const invalidLocales = structuredClone(validLocales);
   invalidLocales.es.phrases.prod = "Compre Niebla Limpiadora de Porche hoy"; // translated proprietary name!
   assert(
     throwsMatching(

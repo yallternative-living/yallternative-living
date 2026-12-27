@@ -20,7 +20,7 @@ Your dashboard is organized into clean, partitioned sections in the left sidebar
 
 ### Store Operations (Sections)
 1. **Shop & Catalog Settings** — Your store mechanics:
-   - **Shop details & shipping** (first thing in the form): Etsy sync counters, free shipping threshold, cart reward tiers, and Build-Your-Own Box settings.
+   - **Shop details & shipping** (first thing in the form): Etsy sync counters, free shipping threshold, **Free gift** threshold and name, cart reward tiers, and Build-Your-Own Box settings.
    - **Multi-buy deals**: Set up mix-and-match multi-buy category tiers (like *Any 2+ 2 oz Salves for $15 each*).
    - **Category sales**: Put whole categories on sale at once with percentage discounts (e.g. *15% off Body & Skin*).
    - **Gift bundles**: Create curated gift sets (*Discovery Flight*, *Everyday Armor Kit*) at a price you set.
@@ -39,7 +39,7 @@ Your dashboard is organized into clean, partitioned sections in the left sidebar
 
 ## 2. How to Log In
 
-Go to `yallternativeliving.com/admin` and press **Sign in with GitHub** (or **Sign in with Token** if you're using an access token). The browser remembers you after that.
+Go to `yallternativeliving.com/admin` and press **Sign in with GitHub** (or **Sign In Using Access Token** if you're using an access token). The browser remembers you after that.
 
 ---
 
@@ -64,15 +64,24 @@ gets translated in one batch. Product names always stay as they are.
 
 ### A note on wording, and the check that reads it
 
-After you save, a check reads only the wording you just changed — not the whole
-shop, and never anything you left alone. If something in it reads like a health
-promise ("brings the itch right down", "helps with eczema") or a bug-repellent
-promise ("keeps the mosquitoes off"), you get an email with your own sentence
-quoted, one plain line about why that particular wording is the kind the FDA or
-the EPA cares about, and one or two ways to say the same thing that sound like
-you. That is all it does. **It never changes your words**, it cannot stop your
-edit going live, and there is nothing to approve or dismiss — if the note is
-not useful, ignore it.
+Two checks watch for wording that reads like a health promise ("brings the itch
+right down", "helps with eczema") or a bug-repellent promise ("keeps the
+mosquitoes off"):
+
+- **Live pre-save claims warning banner in `/admin`:** While you type in any
+  open field across the editor, a live warning banner (`#cms-claims-banner`)
+  appears in the bottom-right overlay dock above the publish bar before you
+  save if a phrase matches a health or pesticide claim (collapsed sections are
+  checked as soon as you open them; see `Help` inside `/admin` for a quick
+  summary). It never changes your words and still lets you save.
+- **Post-save email review:** After you save, a second check reads only the
+  wording you just changed — not the whole shop, and never anything you left
+  alone. If anything slipped through, you get an email with your own sentence
+  quoted, one plain line about why that particular wording is the kind the FDA
+  or the EPA cares about, and one or two ways to say the same thing that sound
+  like you. That is all it does. **It never changes your words**, it cannot stop
+  your edit going live, and there is nothing to approve or dismiss — if the note
+  is not useful, ignore it.
 
 Two things it will not pester you about. The four wordings from the September
 review that are still your decision — "Y'all Heal Now", "Sleep Salve",
@@ -163,7 +172,7 @@ Manage stock with complete transparency and urgency without artificial hype.
 
 **Sizes that run out separately.** A tee with 1 L and 3 1X on the shelf should not say "Only 4 left" on L. Open **Variants → Options** and give **every** option its own **Stock count for this option**. Once every option has a number, each size counts down on its own, the product page shows the count for the size being looked at, a size that reaches 0 greys out by itself, and the product-level Stock count is ignored. It is all or none: fill in every option, or leave them all blank to keep one shared count. The editor warns you, and the publish checks refuse, if only some are filled in.
 
-**Your Square register counts the same number.** Once Square is connected (SETUP-GUIDE Step 10), every sale rung up at a market — cash, card, tap, or a freebie rung as a 100% discount — comes off the Stock count within seconds, and the live count is sent back to Square so the register shows what's left. The match is the item's **SKU in Square**: set it to the product's ID (`lavender-soak`), or the ID plus a size (`lavender-soak/24-oz` — every size shares one count), or list your existing SKUs under the product's **Square SKUs** field here. If a register sale can't be matched you get an email naming the item; fix its SKU, then adjust the Stock count for the ones already sold. **Site Settings → Switches & branding → Shop · Sync stock with Square** pauses it. Correct counts here, never in Square — the site is the boss of the number and overwrites Square's within the hour.
+**Your Square register counts the same number.** Once Square is connected (SETUP-GUIDE Step 10), every sale rung up at a market — cash, card, tap, or a freebie rung as a 100% discount — comes off the Stock count within seconds, and the live count is sent back to Square so the register shows what's left. The match is the item's **SKU in Square**: set it to the product's ID (`lavender-soak`), or the ID plus a size (`lavender-soak/24-oz` — which shares one shelf count by default, or counts down that size's own stock when every option has its own **Stock count for this option** above), or list your existing SKUs under the product's **Square SKUs** field here. If a register sale can't be matched you get an email naming the item; fix its SKU, then adjust the Stock count for the ones already sold. **Site Settings → Switches & branding → Shop · Sync stock with Square** pauses it. Correct counts here, never in Square — the site is the boss of the number and overwrites Square's within the hour.
 
 
 | Desired Storefront Experience | What Customers See | How to Configure in `/admin` |
@@ -192,7 +201,7 @@ Multi-buy deals encourage customers to mix and match multiple items within a cat
 1. In `/admin`, open **Shop & Catalog Settings** in the left sidebar.
 2. Click to expand **Multi-buy deals**.
 3. Click an existing rule (e.g., `2 oz Salve Multi-Buy`) or click **Add Deal**:
-   - **Deal ID**: A clean lowercase code with dashes (e.g. `salves-2oz`, `soaks-multi`).
+   - **Deal ID**: Read-only (`readonly: true`) and auto-generated from the deal name when you save a new deal — leave it blank on a new deal and never change it once the deal is live.
    - **Deal name**: A descriptive title for your reference (e.g. `2 oz Salve Multi-Buy`).
    - **Category**: Select the category from the dropdown (e.g. `Salves & Balms`).
    - **Qualifying variant** *(optional)*:
@@ -250,6 +259,7 @@ At the top of **Shop & Catalog Settings**:
 | Setting | Where to Find It | What It Controls |
 |---|---|---|
 | **Free shipping threshold** | `Shop details & shipping` | Set the dollar amount where shipping becomes free (default is `$40`). Set to `0` to disable free shipping. |
+| **Free gift** | `Shop details & shipping` | Set **Free gift threshold** (`freeGift.threshold`, default `$60`; set to `0` to turn the free gift off) and **Free gift name** (`freeGift.name`, e.g. `Free Handcrafted Pocket Salve`) for the automatic $0 gift added to the cart drawer and Stripe Checkout once physical items reach that subtotal. |
 | **Etsy Live Counters** | `Shop details & shipping` | Update your live Etsy star rating (e.g. `4.9`), review count (e.g. `32`), and total sales (e.g. `105`) to keep your site trust badges synced. |
 | **Build-Your-Own Box** | `Shop details & shipping` | Set minimum items (e.g. `3`), maximum items (e.g. `5`), discount percent (e.g. `10%`), and select eligible categories for custom boxes. |
 | **Product categories** | `Product categories` | Add or rename category buttons across the top of `/shop.html`. |
@@ -320,7 +330,7 @@ Things worth knowing:
 
 ### Walkthrough 5b: Marking an order shipped
 
-Use **Orders & Fulfillment** — the button at the bottom left of `/admin` — to send your customer their tracking number without logging into Stripe:
+Use **Orders & Fulfillment** — the button at the bottom left of `/admin` (hidden while you are signed out; it appears once you sign in) — to send your customer their tracking number without logging into Stripe:
 
 1. Open **Orders & Fulfillment** and look under **To Ship**.
 2. Paste the carrier's tracking link (`http://` or `https://` — anything else is refused with a message rather than saved).
@@ -473,16 +483,20 @@ Whenever you post photos or reels on Instagram, they automatically appear on the
    any six-hour stretch, so a bad night is one message, not fifty. If an alert
    arrives and you are not sure what it means, forward it to Steven.
 
-   **Two switches in that panel do less than their labels suggest.**
+   **Two switches in that panel worth understanding in detail:**
 
-   - **Show Customer Rewards Points** (`enableLoyaltyPoints`, and the four
-     related "Rewards" fields). Points are credited server-side from every paid
-     order and paid out automatically as a $5 discount code at 100 points,
-     whatever this switch says. What the switch DOES control is the
-     customer-facing display: whether the cart shows the points-earned preview
-     card (how many points the order will earn, plus a link to check their
-     balance) and whether the customer's balance is shown on the **Your Orders**
-     page (`/orders.html`, Walkthrough 5c) -- off hides both.
+   - **Show Customer Rewards Points** (`enableLoyaltyPoints`) and the four
+     related **Rewards** fields (`loyaltyPointsName`, `loyaltyPointsSingular`,
+     `loyaltyPointsPerDollar`, and `loyaltyBadgeEmoji`). All five settings are
+     normalized server-side by `workers/state/site-data.js` so the Worker and
+     the storefront use the same earn rate, singular/plural label, badge
+     symbol, and on/off state. Together they control customer-facing rewards
+     across product cards, product detail pages (PDPs), the cart drawer's
+     points-earned preview, thank-you page badges, the **Your Orders** page
+     (`/orders.html`, Walkthrough 5c), and customer emails (turning the switch
+     off hides points badges across those screens and suppresses rewards
+     mentions in customer emails, while the configured points-per-dollar rate
+     and labels drive what is earned and displayed when on).
    - **Show Order Lookup Tool** (`enableOrderStatusLookup`). Order lookup is
      now consolidated into **Your Orders** (`/orders.html`), and `/order-status`
      and `/order-status.html` permanently redirect (301) there (`netlify.toml`);
@@ -512,7 +526,8 @@ Shoppers on the Shop page can take a 3-step quiz to find their personalized prod
      - **Recommended products**: Specific products to recommend when chosen.
      - **Recommended gift sets**: Curated gift sets to recommend when chosen.
      - **Recommended categories**: Whole categories this answer counts towards (e.g., salves, soaks).
-4. All technical plumbing (DOM IDs, input names, scoring weights) is managed automatically behind the scenes!
+     - **Weight** (`scoreWeight`): An editable whole number from `1` to `100` (default `5`) that controls how strongly this answer counts towards its recommendations; the live Quiz preview shows a `Weight` chip next to each answer so you can compare scoring at a glance.
+4. Only the internal technical keys (`value`, `id`, and `name`) stay hidden and managed automatically behind the scenes!
 
 ---
 

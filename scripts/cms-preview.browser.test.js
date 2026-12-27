@@ -20,7 +20,7 @@
 const puppeteer = require("puppeteer");
 const fs = require("fs");
 const path = require("path");
-const { createStaticServer, listenLoopback } = require("./serve.js");
+const { startStaticServer } = require("./serve.js");
 
 const ROOT_DIR = path.resolve(__dirname, "..");
 const PORT = 8105;
@@ -133,7 +133,9 @@ function startServer() {
     return Promise.reject(new Error("_headers has no Content-Security-Policy for /admin/*"));
   }
   const adminCsp = match[1].trim();
-  server = createStaticServer(ROOT_DIR, {
+  return startStaticServer({
+    root: ROOT_DIR,
+    port: PORT,
     headers: (info) =>
       info.pathname.startsWith("/admin") ? { "Content-Security-Policy": adminCsp } : {},
     onRequest(req, res, ctx) {
@@ -299,8 +301,10 @@ function startServer() {
       }
       return false;
     }
+  }).then((s) => {
+    server = s;
+    return s;
   });
-  return listenLoopback(server, PORT);
 }
 
 async function run() {
@@ -424,17 +428,65 @@ async function run() {
         },
         storeConfig: {
           shop: { name: "Y'allternative Living", rating: 4.9, reviewCount: 35 },
-          categories: [{ id: "soaks", label: "Soaks" }]
+          categories: [{ id: "soaks", label: "Soaks" }],
+          bundles: [
+            {
+              id: "fixture-savings-bundle",
+              name: "Fixture Savings Bundle",
+              price: 40,
+              discountPercent: 10,
+              productIds: ["fixture-salve-a", "fixture-scrub-b", "fixture-spray-c"]
+            }
+          ]
         },
         events: {
           upcoming: [{ name: "Night Market", dateLabel: "May 1", location: "Landrum, SC" }]
         },
         reviews: {
-          reviews: [{ name: "Valerie", rating: 5, text: "Amazing salve!", verifiedBuyer: true }]
+          reviews: [
+            { name: "Valerie", rating: 5, text: "Amazing salve!", verifiedBuyer: true },
+            {
+              name: "Jordan",
+              rating: 5,
+              text: "Fast shipping and smells incredible!",
+              verifiedBuyer: false,
+              orderRef: "ORD-2026-001"
+            },
+            {
+              name: "Alex",
+              rating: 4,
+              text: "Picked up at the market.",
+              verifiedBuyer: false,
+              orderRef: "   "
+            }
+          ]
         },
         content: {
-          site: { announcement: { enabled: true, text: "Free shipping $40+" } },
-          home: { heroTitle: "Self-Care For Bold Hearts" }
+          site: {
+            announcement: {
+              enabled: true,
+              text: "Free shipping $40+",
+              accent: "whiskey",
+              link: "shop.html"
+            },
+            seasonalNotice: {
+              enabled: true,
+              text: "Holiday cutoff Dec 18",
+              link: "events.html",
+              showInHeader: true,
+              showInCart: true
+            },
+            logoDesktop: "assets/img/logo.png",
+            logoMobile: "assets/img/logo.png",
+            logoMobileAlt: "Mobile logo alt",
+            ogImage: "assets/img/og-image.jpg",
+            ogImageAlt: "Social share preview"
+          },
+          home: {
+            heroTitle: "Self-Care For Bold Hearts",
+            featureImage: "assets/img/shea-butter.jpg",
+            featureImageAlt: "Small batch shea butter"
+          }
         },
         quiz: {
           title: "Find Your Match",
@@ -445,33 +497,400 @@ async function run() {
         }
       };
 
+      const getChildren = (node) => {
+        if (!node || typeof node !== "object") return [];
+        const raw =
+          node.props && node.props.children !== undefined ? node.props.children : node.children;
+        return Array.isArray(raw) ? raw : raw !== undefined && raw !== null ? [raw] : [];
+      };
+      const collectText = (node) => {
+        if (node === null || node === undefined || typeof node === "boolean") return "";
+        if (typeof node === "string" || typeof node === "number") return String(node);
+        if (Array.isArray(node)) return node.map(collectText).join(" ");
+        return getChildren(node).map(collectText).join(" ");
+      };
+      const findCards = (node, acc = []) => {
+        if (!node || typeof node !== "object") return acc;
+        if (Array.isArray(node)) {
+          node.forEach((n) => findCards(n, acc));
+          return acc;
+        }
+        const cls = (node.props && node.props.className) || "";
+        if (typeof cls === "string" && cls.split(/\s+/).includes("cms-review-card")) {
+          acc.push(node);
+        }
+        getChildren(node).forEach((child) => findCards(child, acc));
+        return acc;
+      };
+      const checkReviewsTree = (tree) => {
+        const cards = findCards(tree);
+        const cardTexts = cards.map(collectText);
+        const fullText = collectText(tree);
+        return (
+          cards.length === 3 &&
+          cardTexts[0].includes("Verified Buyer") &&
+          cardTexts[1].includes("Verified Buyer") &&
+          !cardTexts[2].includes("Verified Buyer") &&
+          !fullText.includes("ORD-2026-001")
+        );
+      };
+      const extractTreeText = (node) => {
+        if (node === null || node === undefined || typeof node === "boolean") return "";
+        if (typeof node === "string" || typeof node === "number") return String(node);
+        if (Array.isArray(node)) return node.map(extractTreeText).join("");
+        if (node && node.props && node.props.children !== undefined) {
+          return extractTreeText(node.props.children);
+        }
+        return "";
+      };
+
       const results = {};
+      let storeConfigBundleText = "";
       for (const [key, data] of Object.entries(samples)) {
+        if (key === "storeConfig") {
+          previews.setCatalogData({
+            products: [
+              { id: "fixture-salve-a", name: "Fixture Salve", price: 18 },
+              { id: "fixture-scrub-b", name: "Fixture Scrub", price: 14 },
+              { id: "fixture-spray-c", name: "Fixture Spray", price: 12 }
+            ]
+          });
+        }
         const Comp = previews[key];
         const inst = new Comp({ entry: { data } });
         if (typeof inst.componentDidMount === "function") inst.componentDidMount();
         const darkTree = inst.render();
+        if (key === "storeConfig") {
+          storeConfigBundleText = extractTreeText(darkTree);
+        }
         inst.state = Object.assign({}, inst.state, { previewTheme: "light" });
         const lightTree = inst.render();
         if (typeof inst.componentWillUnmount === "function") inst.componentWillUnmount();
         results[key] = {
-          darkOk: Boolean(
-            darkTree && darkTree.props && darkTree.props["data-preview-theme"] === "dark"
-          ),
-          lightOk: Boolean(
-            lightTree && lightTree.props && lightTree.props["data-preview-theme"] === "light"
-          )
+          darkOk:
+            Boolean(
+              darkTree && darkTree.props && darkTree.props["data-preview-theme"] === "dark"
+            ) &&
+            (key !== "reviews" || checkReviewsTree(darkTree)),
+          lightOk:
+            Boolean(
+              lightTree && lightTree.props && lightTree.props["data-preview-theme"] === "light"
+            ) &&
+            (key !== "reviews" || checkReviewsTree(lightTree))
         };
       }
-      return results;
+      const ProductComp = previews.products;
+      const variantInst = new ProductComp({
+        entry: {
+          data: {
+            name: "Rainbow Stag Tank",
+            category: "apparel",
+            price: 28,
+            stock: 4,
+            variants: {
+              name: "Size",
+              options: [
+                { label: "S", priceDelta: 0, stock: 8 },
+                { label: "M", priceDelta: 0, stock: 3 }
+              ]
+            }
+          }
+        }
+      });
+      if (typeof variantInst.componentDidMount === "function") variantInst.componentDidMount();
+      const wellStockedText = extractTreeText(variantInst.render());
+      variantInst.state = Object.assign({}, variantInst.state, { selectedVariantIndex: 1 });
+      const lowStockVariantText = extractTreeText(variantInst.render());
+      variantInst.state = Object.assign({}, variantInst.state, { selectedVariantIndex: 0 });
+      const backToWellStockedText = extractTreeText(variantInst.render());
+      if (typeof variantInst.componentWillUnmount === "function") {
+        variantInst.componentWillUnmount();
+      }
+
+      const sharedStockInst = new ProductComp({
+        entry: {
+          data: {
+            name: "Shared Stock Tank",
+            category: "apparel",
+            price: 26,
+            stock: 4,
+            variants: {
+              name: "Size",
+              options: [
+                { label: "S", priceDelta: 0 },
+                { label: "M", priceDelta: 0 }
+              ]
+            }
+          }
+        }
+      });
+      if (typeof sharedStockInst.componentDidMount === "function") {
+        sharedStockInst.componentDidMount();
+      }
+      const sharedStockText = extractTreeText(sharedStockInst.render());
+      if (typeof sharedStockInst.componentWillUnmount === "function") {
+        sharedStockInst.componentWillUnmount();
+      }
+
+      return {
+        results,
+        storeConfigBundleText,
+        variantStockCheck: {
+          wellStockedHasBadge: wellStockedText.includes("Only "),
+          lowStockHasOnly3: lowStockVariantText.includes("Only 3 left"),
+          backToWellStockedHasBadge: backToWellStockedText.includes("Only "),
+          sharedStockHasOnly4: sharedStockText.includes("Only 4 left")
+        }
+      };
     });
-    const failedTemplates = Object.entries(previewRenderCheck).filter(
+    const failedTemplates = Object.entries(previewRenderCheck.results).filter(
       ([, r]) => !r.darkOk || !r.lightOk
     );
     if (failedTemplates.length > 0) {
       throw new Error(`Preview template render check failed: ${JSON.stringify(failedTemplates)}`);
     }
-    console.log("  ✓ All 8 CMS preview templates render cleanly in Dark and Light themes");
+    if (
+      !previewRenderCheck.storeConfigBundleText.includes("$40.00") ||
+      !previewRenderCheck.storeConfigBundleText.includes("Save 9%") ||
+      previewRenderCheck.storeConfigBundleText.includes("Save 10%")
+    ) {
+      throw new Error(
+        `StoreConfigPreview bundle savings mismatch in browser preview: ${previewRenderCheck.storeConfigBundleText}`
+      );
+    }
+    const vsc = previewRenderCheck.variantStockCheck;
+    if (
+      vsc.wellStockedHasBadge ||
+      !vsc.lowStockHasOnly3 ||
+      vsc.backToWellStockedHasBadge ||
+      !vsc.sharedStockHasOnly4
+    ) {
+      throw new Error(
+        `ProductPreview variant stock threshold mismatch in browser preview: ${JSON.stringify(vsc)}`
+      );
+    }
+    console.log(
+      "  ✓ All 8 CMS preview templates render cleanly in Dark and Light themes (including computed bundle savings and variant stock badges)"
+    );
+
+    // 1b. ContentPreview parity: all 5 banner accents (with computed light/dark styles),
+    // safe & rejected links, seasonal placement badges, and logoMobile/ogImage/featureImage
+    const contentParityCheck = await page.evaluate(async () => {
+      const previews = window.YL_CMS_PREVIEWS;
+      const ContentPreview = previews.content;
+
+      const getChildren = (node) => {
+        if (!node || typeof node !== "object") return [];
+        const raw =
+          node.props && node.props.children !== undefined ? node.props.children : node.children;
+        return Array.isArray(raw) ? raw : raw !== undefined && raw !== null ? [raw] : [];
+      };
+      const walk = (node, fn) => {
+        if (!node || typeof node !== "object") return;
+        if (Array.isArray(node)) {
+          node.forEach((n) => walk(n, fn));
+          return;
+        }
+        fn(node);
+        getChildren(node).forEach((child) => walk(child, fn));
+      };
+      const findByClass = (tree, cls) => {
+        const out = [];
+        walk(tree, (n) => {
+          const c = (n.props && n.props.className) || "";
+          if (typeof c === "string" && c.split(/\s+/).includes(cls)) out.push(n);
+        });
+        return out;
+      };
+      const findByProp = (tree, prop, val) => {
+        const out = [];
+        walk(tree, (n) => {
+          if (n.props && n.props[prop] !== undefined) {
+            if (val === undefined || n.props[prop] === val) out.push(n);
+          }
+        });
+        return out;
+      };
+
+      // Load admin/preview.css into a temporary style tag so computed accent colors are verified
+      const cssText = await fetch("/admin/preview.css").then((r) => r.text());
+      const styleEl = document.createElement("style");
+      styleEl.id = "test-preview-css";
+      styleEl.textContent = cssText;
+      document.head.appendChild(styleEl);
+
+      const host = document.createElement("div");
+      host.id = "test-content-preview-host";
+      document.body.appendChild(host);
+
+      const accents = ["default", "whiskey", "moss", "lavender", "rust"];
+      const accentResults = {};
+      for (const accent of accents) {
+        const inst = new ContentPreview({
+          entry: {
+            data: {
+              site: {
+                announcement: {
+                  enabled: true,
+                  text: "Accent " + accent,
+                  accent,
+                  link: "shop.html"
+                }
+              }
+            }
+          }
+        });
+        accentResults[accent] = {};
+        for (const theme of ["dark", "light"]) {
+          inst.state = Object.assign({}, inst.state, { previewTheme: theme });
+          const tree = inst.render();
+          const banner = findByClass(tree, "cms-banner-announcement")[0];
+          const cls = (banner && banner.props && banner.props.className) || "";
+          const dataAccent = banner && banner.props && banner.props["data-banner-accent"];
+          const links = findByProp(banner, "data-banner-link", "/shop.html");
+
+          host.innerHTML = "";
+          const wrap = document.createElement("div");
+          wrap.className = "cms-preview-wrapper";
+          wrap.setAttribute("data-preview-theme", theme);
+          const bar = document.createElement("div");
+          bar.className = cls;
+          bar.textContent = "Accent " + accent;
+          wrap.appendChild(bar);
+          host.appendChild(wrap);
+          const cs = window.getComputedStyle(bar);
+
+          accentResults[accent][theme] = {
+            classOk:
+              accent === "default"
+                ? !cls.includes("announcement-accent-")
+                : cls.includes("announcement-accent-" + accent),
+            attrOk: accent === "default" ? dataAccent === undefined : dataAccent === accent,
+            linkOk: links.length === 1,
+            bg: cs.backgroundColor,
+            color: cs.color
+          };
+        }
+      }
+
+      // Unsafe links + inactive seasonal placement + brand & story images (blank story copy)
+      const fullInst = new ContentPreview({
+        entry: {
+          data: {
+            site: {
+              announcement: {
+                enabled: true,
+                text: "Unsafe link check",
+                accent: "bogus",
+                link: "javascript:alert(1)"
+              },
+              seasonalNotice: {
+                enabled: true,
+                text: "Paused notice",
+                link: "data:text/html,x",
+                showInHeader: false,
+                showInCart: false
+              },
+              logoDesktop: "assets/img/logo.png",
+              logoMobile: "assets/img/logo.png",
+              logoMobileAlt: "Mobile logo alt",
+              ogImage: "assets/img/og-image.jpg",
+              ogImageAlt: "Social share preview"
+            },
+            home: {
+              heroTitle: "Bold Hearts",
+              featureImage: "assets/img/shea-butter.jpg",
+              featureImageAlt: "Small batch shea butter"
+            }
+          }
+        }
+      });
+      const fullTree = fullInst.render();
+      const unsafeLinkCount = findByClass(fullTree, "cms-banner-link").length;
+      const inactivePills = findByProp(fullTree, "data-seasonal-placement", "none");
+      const mobileMedia = findByProp(fullTree, "data-brand-media", "logoMobile");
+      const ogMedia = findByProp(fullTree, "data-brand-media", "ogImage");
+      const storyMedia = findByProp(fullTree, "data-home-media", "featureImage");
+
+      // Active header + cart placement badges
+      const activeSeasonalTree = new ContentPreview({
+        entry: {
+          data: {
+            site: {
+              seasonalNotice: {
+                enabled: true,
+                text: "Active notice",
+                link: "events.html",
+                showInHeader: true,
+                showInCart: true
+              }
+            }
+          }
+        }
+      }).render();
+      const activePlacements = findByProp(activeSeasonalTree, "data-seasonal-placement").map(
+        (n) => n.props["data-seasonal-placement"]
+      );
+
+      styleEl.remove();
+      host.remove();
+
+      return {
+        accentResults,
+        unsafeLinkCount,
+        inactiveCount: inactivePills.length,
+        activePlacements,
+        mobileOk: mobileMedia.length === 1,
+        ogOk: ogMedia.length === 1,
+        storyOk: storyMedia.length === 1 && storyMedia[0].props.alt === "Small batch shea butter"
+      };
+    });
+
+    for (const accent of ["default", "whiskey", "moss", "lavender", "rust"]) {
+      for (const theme of ["dark", "light"]) {
+        const r = contentParityCheck.accentResults[accent][theme];
+        if (!r.classOk || !r.attrOk || !r.linkOk) {
+          throw new Error(
+            `ContentPreview accent ${accent} (${theme}) check failed: ${JSON.stringify(r)}`
+          );
+        }
+      }
+    }
+    if (
+      contentParityCheck.accentResults.whiskey.dark.bg ===
+      contentParityCheck.accentResults.whiskey.light.bg
+    ) {
+      throw new Error(
+        `ContentPreview whiskey accent must adapt between dark and light themes: ${JSON.stringify(contentParityCheck.accentResults.whiskey)}`
+      );
+    }
+    if (
+      contentParityCheck.accentResults.default.dark.bg ===
+        contentParityCheck.accentResults.moss.dark.bg ||
+      contentParityCheck.accentResults.moss.dark.bg ===
+        contentParityCheck.accentResults.lavender.dark.bg ||
+      contentParityCheck.accentResults.lavender.dark.bg ===
+        contentParityCheck.accentResults.rust.dark.bg
+    ) {
+      throw new Error(
+        `ContentPreview banner accents must render distinct background colors: ${JSON.stringify(contentParityCheck.accentResults)}`
+      );
+    }
+    if (
+      contentParityCheck.unsafeLinkCount !== 0 ||
+      contentParityCheck.inactiveCount !== 1 ||
+      JSON.stringify(contentParityCheck.activePlacements) !== JSON.stringify(["header", "cart"]) ||
+      !contentParityCheck.mobileOk ||
+      !contentParityCheck.ogOk ||
+      !contentParityCheck.storyOk
+    ) {
+      throw new Error(
+        `ContentPreview links/placement/media browser check failed: ${JSON.stringify(contentParityCheck)}`
+      );
+    }
+    console.log(
+      "  ✓ ContentPreview verifies all 5 banner accents (dark/light CSS), links, seasonal placement badges, and mobile/OG/story images"
+    );
 
     // 2. Signed-out state -> #fulfillment-toggle is hidden, and ?panel=fulfillment opens
     // the signed-out dialog with 0 API calls, background inert, Tab trapped, Escape closes
@@ -1022,31 +1441,53 @@ async function run() {
       throw new Error(`+5 stepper API call mismatch: ${JSON.stringify(apiLog.inventorySetCalls)}`);
     }
 
-    // Print Market Prep sheet populates #packing-slip-sheet safely AND cleans up on afterprint
-    const printResult = await page.evaluate(() => {
+    // Print Market Prep sheet stays populated past 2s during a non-blocking mobile print
+    // session, handles back-to-back clicks cleanly, and cleans up on afterprint
+    const printResult = await page.evaluate(async () => {
       let printed = 0;
       let htmlDuringPrint = "";
       const origPrint = window.print;
-      window.print = () => {
-        printed += 1;
+      try {
+        window.print = () => {
+          printed += 1;
+          const sheet = document.getElementById("packing-slip-sheet");
+          htmlDuringPrint = sheet ? sheet.innerHTML : "";
+        };
+        document.getElementById("inventory-print-prep").click();
+        await new Promise((r) => setTimeout(r, 2100));
         const sheet = document.getElementById("packing-slip-sheet");
-        htmlDuringPrint = sheet ? sheet.innerHTML : "";
-      };
-      document.getElementById("inventory-print-prep").click();
-      window.dispatchEvent(new window.Event("afterprint"));
-      window.print = origPrint;
-      const sheet = document.getElementById("packing-slip-sheet");
-      return {
-        printed,
-        htmlDuringPrint,
-        cleanedHidden: Boolean(sheet && sheet.hidden),
-        cleanedEmpty: Boolean(sheet && sheet.innerHTML === "")
-      };
+        const hiddenAfterDelay = Boolean(sheet && sheet.hidden);
+        const htmlAfterDelay = sheet ? sheet.innerHTML : "";
+
+        // Back-to-back print click before afterprint should detach prior listeners cleanly
+        document.getElementById("inventory-print-prep").click();
+        const hiddenAfterSecondClick = Boolean(sheet && sheet.hidden);
+        const htmlAfterSecondClick = sheet ? sheet.innerHTML : "";
+
+        window.dispatchEvent(new window.Event("afterprint"));
+        return {
+          printed,
+          htmlDuringPrint,
+          hiddenAfterDelay,
+          htmlAfterDelay,
+          hiddenAfterSecondClick,
+          htmlAfterSecondClick,
+          cleanedHidden: Boolean(sheet && sheet.hidden),
+          cleanedEmpty: Boolean(sheet && sheet.innerHTML === "")
+        };
+      } finally {
+        window.print = origPrint;
+      }
     });
     if (
-      printResult.printed !== 1 ||
+      printResult.printed !== 2 ||
       !printResult.htmlDuringPrint.includes("Market-Day Prep") ||
       !printResult.htmlDuringPrint.includes("Sleep Salve") ||
+      printResult.hiddenAfterDelay ||
+      !printResult.htmlAfterDelay.includes("Market-Day Prep") ||
+      !printResult.htmlAfterDelay.includes("Sleep Salve") ||
+      printResult.hiddenAfterSecondClick ||
+      !printResult.htmlAfterSecondClick.includes("Market-Day Prep") ||
       !printResult.cleanedHidden ||
       !printResult.cleanedEmpty
     ) {

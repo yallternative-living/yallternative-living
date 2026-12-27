@@ -481,6 +481,179 @@ async function run() {
         }
       }
     );
+
+    await checkAsync(
+      "/products/frankincense-salve.html keeps keyboard focus on .yl-buy-now-promo-msg after confirming ineligible promo",
+      async () => {
+        const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+        const page = await context.newPage();
+        try {
+          await page.addInitScript(() => {
+            localStorage.setItem(
+              "yl_applied_promo",
+              JSON.stringify({
+                code: "MIN50",
+                kind: "percent",
+                percentOff: 20,
+                minimumAmountCents: 5000,
+                checkedAt: Date.now()
+              })
+            );
+            window.__stripeLog = { created: [], updated: [], mountCount: 0, listeners: {} };
+            window.Stripe = function () {
+              return {
+                elements: function (cfg) {
+                  window.__stripeLog.created.push(cfg);
+                  return {
+                    update: function (u) {
+                      window.__stripeLog.updated.push(u);
+                    },
+                    create: function () {
+                      return {
+                        on: function (ev, cb) {
+                          window.__stripeLog.listeners[ev] = cb;
+                        },
+                        mount: function (el) {
+                          window.__stripeLog.mountCount++;
+                          if (el) {
+                            el.innerHTML =
+                              '<div class="mock-express-btn" style="padding:10px;border:1px solid #888;border-radius:6px;text-align:center;font-weight:600;">Mock Express Checkout</div>';
+                          }
+                          if (typeof window.__stripeLog.listeners.ready === "function") {
+                            window.__stripeLog.listeners.ready({
+                              availablePaymentMethods: { applePay: true }
+                            });
+                          }
+                        },
+                        unmount: function () {},
+                        destroy: function () {}
+                      };
+                    }
+                  };
+                }
+              };
+            };
+          });
+
+          await page.route("**/*", (route) => {
+            const url = route.request().url();
+            if (url === baseUrl + "/sw.js") return route.abort();
+            if (url.startsWith(baseUrl + "/assets/js/content-data.js")) {
+              return route.fetch().then(async (res) => {
+                const body = await res.text();
+                await route.fulfill({
+                  status: res.status(),
+                  contentType: "application/javascript",
+                  body:
+                    body +
+                    '\nif (window.YL_CONTENT && window.YL_CONTENT.site) { window.YL_CONTENT.site.stripePublishableKey = "pk_test_pdp_browser_check"; }\n'
+                });
+              });
+            }
+            if (url.startsWith(baseUrl + "/api/promo-preview")) {
+              return route.fulfill({
+                status: 200,
+                contentType: "application/json",
+                body: JSON.stringify({
+                  valid: false,
+                  reason: "minimum_not_met",
+                  minimumAmountCents: 5000
+                })
+              });
+            }
+            if (url.startsWith(baseUrl + "/api/")) {
+              return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+            }
+            if (url.startsWith(baseUrl) || url.startsWith("data:")) return route.continue();
+            return route.abort();
+          });
+
+          await page.goto(baseUrl + "/products/frankincense-salve.html", {
+            waitUntil: "networkidle"
+          });
+          await page.waitForFunction(
+            () => window.__stripeLog && window.__stripeLog.mountCount >= 1,
+            null,
+            { timeout: 10000 }
+          );
+
+          // Trigger Express Checkout confirm with an ineligible promo -> renders inline confirmation gate
+          await page.evaluate(() => {
+            window.__stripeLog.listeners.confirm({
+              paymentFailed: () => {},
+              shippingAddress: {
+                name: "Alex",
+                address: { country: "US", state: "SC", postal_code: "29356" }
+              },
+              billingDetails: { email: "buyer@example.com" }
+            });
+          });
+
+          await page.waitForSelector(".yl-buy-now-promo-confirm", { timeout: 5000 });
+          const beforeConfirm = await page.evaluate(() => ({
+            activeClass: document.activeElement ? document.activeElement.className : ""
+          }));
+          assert(
+            beforeConfirm.activeClass.includes("yl-buy-now-promo-confirm"),
+            `confirm button should be focused on open, got: ${beforeConfirm.activeClass}`
+          );
+
+          // Activate the confirmation button via keyboard (Enter)
+          await page.keyboard.press("Enter");
+          await page.waitForFunction(
+            () => !document.querySelector(".yl-buy-now-promo-confirm"),
+            null,
+            { timeout: 5000 }
+          );
+
+          const afterConfirm = await page.evaluate(() => {
+            const active = document.activeElement;
+            const style = active ? window.getComputedStyle(active) : null;
+            return {
+              isBody: active === document.body,
+              className: active ? active.className : "",
+              tabindex: active ? active.getAttribute("tabindex") : null,
+              text: active ? active.textContent : "",
+              outlineStyle: style ? style.outlineStyle : "",
+              matchesFocusVisible: active ? active.matches(":focus-visible") : false
+            };
+          });
+
+          assert.strictEqual(
+            afterConfirm.isBody,
+            false,
+            "focus must not drop to document.body after removing confirm button"
+          );
+          assert(
+            afterConfirm.className.includes("yl-buy-now-promo-msg"),
+            `expected focus on .yl-buy-now-promo-msg, got: ${afterConfirm.className}`
+          );
+          assert.strictEqual(
+            afterConfirm.tabindex,
+            "-1",
+            "status message receives tabindex=-1 for programmatic focus"
+          );
+          assert(
+            /Full price confirmed/i.test(afterConfirm.text),
+            `expected updated confirmation message, got: ${afterConfirm.text}`
+          );
+          if (afterConfirm.matchesFocusVisible) {
+            assert.notStrictEqual(
+              afterConfirm.outlineStyle,
+              "none",
+              "focused status message has a visible focus outline"
+            );
+          }
+
+          if (process.env.SAVE_SCREENSHOTS === "1") {
+            await page.locator(".yl-buy-now-promo-note").scrollIntoViewIfNeeded();
+            await page.screenshot({ path: "/tmp/pdp-promo-confirm-focus.png" });
+          }
+        } finally {
+          await context.close();
+        }
+      }
+    );
   } finally {
     await browser.close();
     server.close();

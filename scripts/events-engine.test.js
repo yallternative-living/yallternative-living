@@ -9,55 +9,10 @@
 const fs = require("fs");
 const path = require("path");
 
-// Mock browser environment for Node.js test execution
-const storage = new Map();
-const mockLocalStorage = {
-  getItem: (key) => storage.get(key) || null,
-  setItem: (key, val) => storage.set(key, String(val)),
-  removeItem: (key) => storage.delete(key),
-  clear: () => storage.clear()
-};
+const { createMockElement, createMockStorage } = require("./lib/mock-dom.js");
 
-function createMockElement(tagName = "div") {
-  const attrs = new Map();
-  const children = [];
-  const el = {
-    tagName: tagName.toUpperCase(),
-    attributes: attrs,
-    setAttribute: (name, val) => attrs.set(name, String(val)),
-    getAttribute: (name) => attrs.get(name) || null,
-    removeAttribute: (name) => attrs.delete(name),
-    hasAttribute: (name) => attrs.has(name),
-    style: {},
-    classList: {
-      _list: new Set(),
-      add: function (...names) {
-        names.forEach((n) => this._list.add(n));
-      },
-      remove: function (...names) {
-        names.forEach((n) => this._list.delete(n));
-      },
-      contains: function (name) {
-        return this._list.has(name);
-      },
-      toggle: function (name) {
-        if (this._list.has(name)) this._list.delete(name);
-        else this._list.add(name);
-      }
-    },
-    innerHTML: "",
-    textContent: "",
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    appendChild: (child) => {
-      children.push(child);
-      return child;
-    },
-    querySelector: () => createMockElement("div"),
-    querySelectorAll: () => []
-  };
-  return el;
-}
+// Mock browser environment for Node.js test execution
+const mockLocalStorage = createMockStorage();
 
 const mockDocument = {
   documentElement: createMockElement("html"),

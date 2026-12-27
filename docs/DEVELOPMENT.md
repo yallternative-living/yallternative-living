@@ -44,7 +44,7 @@ To start taking payments, sending newsletters, or moderating reviews directly on
 4. [ ] Contact Form, Customer Reviews & Restock Alerts (First-party Cloudflare Worker + Resend): Handled directly by the checkout Worker (`POST /api/contact`, `POST /api/review`, and `POST /api/restock`) and delivered through Resend, no third-party Formspree account required. (Details in [Section 16](#16-on-site-review-submissions-explained) and `workers/README.md`).
 5. [ ] Gift Card Emails (Resend): Required for the built-in gift-card system (item 2's checkout Worker uses it) to actually email a redeemable code once someone buys one, not optional. (Setup steps in `workers/README.md`.)
 6. [ ] Customer Live Chat (Tawk.to - Optional): Adds a small chat bubble to the bottom of the pages so customers can ask you questions. (Setup steps in [Section 19](#19-live-chat-explained)).
-7. [ ] Store Management (Sveltia CMS): Log in to your secure admin panel at `https://yallternativeliving.com/admin` using either **Sign in with GitHub** (backed by the `cms-auth/` Cloudflare Worker) or **Sign in with Token** (`auth_methods: [oauth, token]` in `admin/config.yml`). **Netlify is not involved** (its old Git Gateway login is deprecated). See [Section 20](#20-product-editor-sveltia-cms-at-admin-explained).
+7. [ ] Store Management (Sveltia CMS): Log in to your secure admin panel at `https://yallternativeliving.com/admin` using either **Sign In with GitHub** (backed by the `cms-auth/` Cloudflare Worker) or **Sign In Using Access Token** (`auth_methods: [oauth, token]` in `admin/config.yml`). **Netlify is not involved** (its old Git Gateway login is deprecated). See [Section 20](#20-product-editor-sveltia-cms-at-admin-explained).
 
 ### 3. Website Domain (`yallternativeliving.com`)
 
@@ -995,7 +995,7 @@ in `assets/data/content.json` remains stored for legacy/fallback reference.)
 4. Grab the form's real HTML embed code from Kit's "Embed" tab and copy
    just its `<form action="...">` URL (looks like
    `https://app.kit.com/forms/1234567/subscriptions`).
-5. Enter the form action URL in the Website Dashboard (`/admin` → Page Wording → Global Site Assets & Configurations → Kit Form Action URL) or in `assets/data/content.json` under `site.kitFormAction`. The build script will automatically propagate it to all pages.
+5. Edit `site.kitFormAction` in `assets/data/content.json` (the field is declared as `widget: hidden` under **Site Settings → Switches & branding** in `admin/config.yml` so editors do not accidentally break it; to edit it in `/admin`, temporarily unhide it as `widget: string`). The build script will automatically propagate it to all pages.
 6. Test a real signup once deployed: submit the form, confirm you land
    back on the site with the "you're on the list" message, and check
    that the email actually lands in your Kit subscriber list.
@@ -1132,12 +1132,12 @@ Two changes, both aimed at real Core Web Vitals wins, not just theory:
 
 - Product Photos: Rendered dynamically at runtime by `pictureHTML()` in `assets/js/main.js` reading from the manifest.
 - Static Editorial Images (hero, bio, logos, etc.): Compiled and statically injected at build time by `node scripts/build-site-data.js` parsing clean outer HTML comments (e.g., `<!--YL:home.heroImage-->...<!--/YL:home.heroImage-->`).
-- Format & Skip Support: Supports JPEGs and PNGs. The optimizer (`scripts/optimize-images.js`) caches processed images and runs in milliseconds on subsequent builds by comparing file sizes, completely avoiding deployment timeouts. Real stats: AVIF brings up to **89% smaller** payloads for mobile devices!
+- Format & Skip Support: Accepts `.jpg`, `.jpeg`, `.png`, and `.webp` source files in `assets/img/` as first-class inputs (including Sveltia browser-converted WebP uploads). The optimizer (`scripts/optimize-images.js`) caches processed images and runs in milliseconds on subsequent builds by comparing file sizes, completely avoiding deployment timeouts. Real stats: AVIF brings up to **89% smaller** payloads for mobile devices!
 
 **How to add a new photo and keep this working:**
 
 ```
-1. Drop the new .jpg or .png into assets/img/ (or upload it via /admin).
+1. Drop the new .jpg, .jpeg, .png, or .webp into assets/img/ (or upload it via /admin).
 2. Run node scripts/build-site-data.js (rebuilds data and wires static images).
 3. npm run optimize-images   (or: node scripts/optimize-images.js to generate the modern variants; it only processes new/modified files).
 ```
@@ -1291,7 +1291,7 @@ For tracked products, live inventory is maintained server-side in **Cloudflare D
 
 ## 18. Digital gift cards, explained
 
-**Custom Stripe-integrated checkout by default.** The Digital Gift Card is fully integrated as a featured item inside the catalog (`products.json`). When a user clicks "Configure Card" on the shop grid, it triggers a state-of-the-art native `<dialog id="giftCardModal">` modal. This modal allows customers to choose preset amounts ($10, $25, $50, $100, $200) or enter a custom amount (from $10 to $500). They can fill out custom purchase fields (Recipient Email, Sender Name, and an optional Message) and add the gift card directly to the on-site cart, alongside any physical products, checking out in one Stripe session.
+**Custom Stripe-integrated checkout by default.** The Digital Gift Card is fully integrated as a featured item inside the catalog (`products.json`). When a user clicks "Configure Card" on the shop grid, it triggers a state-of-the-art native `<dialog id="giftCardModal">` modal. This modal allows customers to choose preset amounts (`$25`, `$50`, `$100`, `$200`) or select **Custom** to enter any whole-dollar amount from `$10` to `$500`. They can fill out Recipient Email, Your Name, an optional **Send on** scheduled delivery date (`#giftDeliverOn`, validated in Eastern Time from today up to 365 days ahead in `assets/js/gift-card.js` — leave blank to send right away, or pick a future date to send at 9:00 AM ET), and an optional Personal Message, then add the gift card directly to the on-site cart alongside any physical products, checking out in one Stripe session.
 
 Fulfillment is automatic, not manual: once payment completes, the Stripe webhook handler in `workers/routes/stripe-webhook.js` (listening at `/api/stripe-webhook`, see section 8) generates a redemption code, registers it in the Durable Object ledger, and emails it to the recipient via Resend, Savanna doesn't have to read orders and hand-create anything. The recipient later enters that code at checkout to redeem it.
 
@@ -1342,17 +1342,20 @@ the widget can be turned on at any time from `/admin` → **Site Settings**
 available to staff it. **Only turn it on when someone can answer it** — an
 unanswered chat bubble looks worse than no chat at all.
 
-When `enableLiveChat` is `false`, the Tawk.to script is not emitted on site
-pages. When enabled, `scripts/build-security-headers.js` adds `embed.tawk.to`
-and `*.tawk.to` to the CSP, and Tawk.to is disclosed in `privacy.html` as a
-third-party processor.
+When `enableLiveChat` is `false`, `renderTawkChatHtml` in
+`scripts/build-site-data.js` still emits the inline Tawk.to loader on site
+pages with empty `propertyId` and `widgetId` strings; the loader's guard exits
+immediately as a no-op so the page CSP inline-script hash stays stable across
+builds without requesting `embed.tawk.to`. When enabled,
+`scripts/build-security-headers.js` adds `embed.tawk.to` and `*.tawk.to` to the
+CSP, and Tawk.to is disclosed in `privacy.html` as a third-party processor.
 
 **The steps that were originally needed to turn it on (kept for reference):**
 
 1. [Sign up for a free Tawk.to account](https://www.tawk.to).
 2. From Administration → Chat Widget, copy your real embed script , 
    it has your real property ID and widget ID baked into the `src` URL.
-3. Enter the property ID and widget ID in the Website Dashboard (`/admin` → Page Wording → Global Site Assets & Configurations → Tawk.to Property ID / Widget ID) or in `assets/data/content.json` under `site.tawkToPropertyId` and `site.tawkToWidgetId`.
+3. Edit `site.tawkToPropertyId` and `site.tawkToWidgetId` in `assets/data/content.json` (`tawkToPropertyId` and `tawkToWidgetId` are declared as `widget: hidden` under **Site Settings → Switches & branding** in `admin/config.yml` so they stay protected from accidental edits; temporarily unhide them as `widget: string` if you ever need to change them in `/admin`).
 4. Set your availability hours in the Tawk.to dashboard so it shows
    "offline" (with a leave-a-message form) outside them, rather than
    looking staffed 24/7 when no one's actually watching it.
@@ -1377,9 +1380,15 @@ settings) in the GitHub repo, no text editor or JSON syntax required.
 files into `assets/data/products.json` on deploy. Since 2026-09-08 it runs
 Sveltia's editorial workflow (`publish_mode: editorial_workflow` in
 `admin/config.yml`): **Save** commits to a `cms/...` branch and opens a
-pull request, further saves pile onto that branch, and **Publish** merges
-it into `main`, so one Netlify build per finished edit rather than one
-per keystroke-and-save. The comment above that line in the config says why.
+pull request, and the two-job **CMS Auto-Publisher** workflow
+(`.github/workflows/cms-publish.yml`) handles publishing automatically without
+manual PR merges — `debounce` (`cancel-in-progress: true`) waits out a 3-minute
+quiet window to batch consecutive saves (or is bypassed immediately via
+**Publish Now**), and `batch-and-publish` (`cancel-in-progress: false`) enforces
+a content-only allow-list, runs content QA (`smoke`, `npm test`,
+`a11y-check.js`, and `text-layout.browser.test.js`), merges all valid branches
+into `main` in one push (spending exactly one Netlify production build per
+editing session), and cleans up merged branches and PRs.
 
 **Why Sveltia over Decap CMS** (the older, much more widely-known
 option this space defaults to): Decap is still functional but is now in
@@ -1391,22 +1400,19 @@ deprecated Netlify Identity service. It reads the exact same
 `config.yml` format Decap popularized, so switching later (either
 direction) wouldn't require re-learning a schema.
 
-**Honest disclosure, this is pre-1.0 software.** Sveltia's own docs
-say so directly: _"Stable Version Not Yet Available... there might
-still be breaking changes before the stable 1.0 release."_ That's a
-real risk, in the same category as this project's other third-party
-dependencies (Decap/Netlify Identity's own deprecation is exactly the
-kind of thing that can happen to a pre-1.0 tool too), worth knowing
-before treating `/admin` as a permanent, unchanging fixture. If a future
-breaking release ever changes `config.yml`'s field syntax, that file
-(and this DEVELOPMENT.md section) would need a re-check against Sveltia's
-current docs at that time.
+**Pinned version and Subresource Integrity (SRI).** `admin/index.html` pins
+`@sveltia/cms@5.1.0` from `unpkg.com` (never `^` or `latest`) with a SHA-384
+`integrity="sha384-..."` attribute and `crossorigin="anonymous"` so the browser
+verifies the exact bundle bytes before executing them in a page that holds a
+GitHub write token. Whenever you bump `@sveltia/cms` in `admin/index.html`, you
+**must** recompute the SHA-384 SRI hash (using the `openssl dgst -sha384`
+command documented in `admin/index.html`) or `/admin` will refuse to load.
 
 **What's already built and wired in (nothing left for me to do here):**
 
 - `admin/index.html`, the exact CDN-loader snippet from Sveltia's own
-  docs (no local install, no build step, it loads `sveltia-cms.js`
-  straight from unpkg.com).
+  docs (no local install, no build step; it loads pinned `@sveltia/cms@5.1.0`
+  with SRI straight from unpkg.com).
 - `admin/config.yml`, the full field schema, mapped 1:1 to the canonical catalog
   sources — the `assets/data/products/*.json` folder collection (per-product
   fields including variants/ratings/stock/ingredients) and
@@ -1418,17 +1424,18 @@ current docs at that time.
   fallback and server-side validation). Nothing was invented — if a field isn't
   in this file, it isn't part of the real catalog schema.
 - `cms-auth/`, the self-hosted GitHub login Worker
-  (`sveltia-auth.js` + `wrangler.toml`) for the permanent "Sign in with
-  GitHub" button (Option B under authentication below). Written and
-  committed; it just needs the one-time deploy + GitHub OAuth App in that
-  same section. Nothing secret is in the repo. (It's a top-level folder,
-  deliberately not under `workers/`, so it doesn't share the checkout
-  Worker's Workers Builds root, see its `wrangler.toml` header.)
+  (`sveltia-auth.js` + `wrangler.toml`) for the permanent "Sign In with
+  GitHub" button (**Option A** under authentication below). Already deployed to
+  `https://yallternative-cms-auth.y-allternative-living.workers.dev` and wired
+  to `backend.base_url` in `admin/config.yml`. Nothing secret is in the repo.
+  (It's a top-level folder, deliberately not under `workers/`, so it doesn't
+  share the checkout Worker's Workers Builds root, see its `wrangler.toml`
+  header.)
 - A path-scoped CSP for `/admin/*` in `_headers` and
   `netlify.toml` (separate from, and more permissive than, the main
   site's strict CSP, see the `adminCsp` comment in
   `scripts/build-security-headers.js` for exactly what it allows and
-  why). The OAuth login popup (Option B) needs no CSP change: it's a
+  why). The OAuth login popup (Option A) needs no CSP change: it's a
   `window.open` navigation to the login Worker plus a `postMessage` back,
   neither of which the page's CSP governs.
 - The required build step (section 12) in the deploy config, so
@@ -1451,15 +1458,16 @@ current docs at that time.
    warning). Sveltia does not need Netlify for login at all.
 
    `admin/config.yml` enables `auth_methods: [oauth, token]`, so `/admin`
-   offers both **Option A — "Sign in with GitHub"** (1-click OAuth via the
-   `cms-auth/` Cloudflare Worker) and **Option B — "Sign in with Token"**
-   (a fine-grained GitHub Personal Access Token scoped to
-   `yallternative-living/yallternative-living` with **Contents: Read and
-   write** and **Pull requests: Read and write** — instant fallback while
-   OAuth is being finished or on any device).
+   offers both **Option A — "Sign In with GitHub"** (1-click OAuth via the
+   already-deployed `cms-auth/` Cloudflare Worker at
+   `https://yallternative-cms-auth.y-allternative-living.workers.dev`) and
+   **Option B — "Sign In Using Access Token"** (a fine-grained GitHub Personal
+   Access Token scoped to `yallternative-living/yallternative-living` with
+   **Contents: Read and write** and **Pull requests: Read and write** — instant
+   backup fallback on any device).
 
    - **Option A: Self-hosted GitHub OAuth on Cloudflare Workers
-     ("Sign in with GitHub").** This is the modern replacement for the
+     ("Sign In with GitHub").** This is the modern replacement for the
      deprecated Netlify path, and it reuses the Cloudflare Workers setup
      this site already runs for checkout. The login Worker lives in the
      repo at **`cms-auth/`** (`sveltia-auth.js` + `wrangler.toml`), a
@@ -1482,8 +1490,11 @@ current docs at that time.
         (or via `wrangler secret put GITHUB_CLIENT_ID` and
         `wrangler secret put GITHUB_CLIENT_SECRET` in `cms-auth/`), add
         `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` as **Secrets** (from step 1).
-        `ALLOWED_DOMAINS` is already set in `wrangler.toml` (`yallternativeliving.com,localhost`)
-        and restricts token issuance to this site.
+        `ALLOWED_DOMAINS` is already set in `cms-auth/wrangler.toml`
+        (`yallternativeliving.com,www.yallternativeliving.com`) and restricts
+        token issuance to the production hosts. `localhost` is intentionally
+        excluded because `sveltia-auth.js` prefixes each host with `https://`
+        and revokes tokens for non-matching origins.
      4. **Connect the URLs.** The Worker URL is already configured in
         `admin/config.yml` as `backend.base_url: https://yallternative-cms-auth.y-allternative-living.workers.dev`.
         Set the GitHub OAuth App's **Redirect URI** (formerly "Authorization
@@ -1492,20 +1503,22 @@ current docs at that time.
         and leave **Allow wildcard matching**, **Enable Device Flow**, and
         **Expire user access tokens** unchecked (`sveltia-auth.js` does not
         implement refresh-token rotation). These must match exactly.
-        After that, `/admin` provides a 1-click **Sign in with GitHub** button and
+        After that, `/admin` provides a 1-click **Sign In with GitHub** button and
         nobody has to manually paste tokens. The Worker never touches catalog data, it only
         performs the OAuth handshake and hands the browser an authentication token; the client
         secret lives securely as a Cloudflare Secret, never in the repository.
 
-3. **Visit `https://yallternativeliving.com/admin` and click Sign in with GitHub**
+3. **Visit `https://yallternativeliving.com/admin` and click Sign In with GitHub**
    (1-click GitHub OAuth). You will see:
    - **Products** (folder collection with dedicated per-product editors, search, and sorting)
    - **Shop & Catalog Settings** (bundles, multi-buy deals, category sales, FAQ, shop details)
-   - **Markets & Pop-Ups**, **Customer Reviews**, **Journal**, **Social Media Feed**, **Site Settings**, and **Quiz**.
+   - **Markets & Pop-Ups**, **Customer Reviews**, **Journal**, **Social Feed Backup**, **Site Settings**, and **Quiz**.
    Editing any product writes directly to `assets/data/products/<slug>.json`, and
-   saving publishes via the editorial workflow pull request. On deploy,
-   `node scripts/build-site-data.js` compiles the catalog into `assets/data/products.json`
-   and regenerates the static site.
+   saving commits to a `cms/...` editorial workflow branch so the two-job
+   **CMS Auto-Publisher** (`.github/workflows/cms-publish.yml`: `debounce` →
+   `batch-and-publish`) validates and merges batched edits into `main`
+   automatically. On deploy, `node scripts/build-site-data.js` compiles the
+   catalog into `assets/data/products.json` and regenerates the static site.
 4. **Test with something low-stakes first**, e.g. edit one product's
    `blurb` by a word, save, confirm the live site updates after the
    deploy finishes, then move on to real catalog changes.

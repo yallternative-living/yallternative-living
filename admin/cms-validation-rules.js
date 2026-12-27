@@ -225,6 +225,29 @@
     return { fullPrice: fullPrice, bundlePrice: bundlePrice };
   }
 
+  function formatDisplayValue(value) {
+    if (value === null || value === undefined) return "blank";
+    if (typeof value === "string") {
+      var trimmed = value.trim();
+      return trimmed ? '"' + trimmed + '"' : "blank";
+    }
+    if (typeof value === "number") {
+      if (Number.isNaN(value)) return "not a number";
+      if (!Number.isFinite(value)) return "not a valid number";
+      return String(value);
+    }
+    if (typeof value === "boolean") {
+      return String(value);
+    }
+    if (Array.isArray(value)) {
+      return value.length === 0 ? "blank" : "a list";
+    }
+    if (typeof value === "object") {
+      return "an unexpected value";
+    }
+    return String(value);
+  }
+
   /**
    * Rule 1: Positive product price.
    */
@@ -239,7 +262,7 @@
           "error",
           "Price",
           "price",
-          "Product price must be greater than $0 (currently " + JSON.stringify(price) + ").",
+          "Product price must be greater than $0 (currently " + formatDisplayValue(price) + ").",
           "Enter a positive dollar amount in Price, such as 16 or 16.50."
         )
       );
@@ -534,8 +557,8 @@
           "error",
           "Sale -> Sale price",
           "sale.price",
-          "Sale price (" +
-            JSON.stringify(s.price) +
+          "Sale price (currently " +
+            formatDisplayValue(s.price) +
             ") must be a positive number lower than the regular Price ($" +
             (Number.isFinite(regularPrice) ? regularPrice.toFixed(2) : "?") +
             ").",
@@ -683,7 +706,7 @@
             "error",
             "Pairs well with",
             "pairsWith",
-            "Product '" + id + "' pairsWith must be an array.",
+            "Product '" + id + "' Pairs well with must be a list of products.",
             "Pick paired products from the list or leave it empty."
           )
         );
@@ -697,7 +720,7 @@
                 "error",
                 "Pairs well with",
                 "pairsWith." + i,
-                "Product '" + id + "' pairsWith contains an empty or invalid product ID.",
+                "Product '" + id + "' Pairs well with contains an empty or invalid product selection.",
                 "Remove the blank entry and select an existing product."
               )
             );
@@ -708,7 +731,7 @@
                 "error",
                 "Pairs well with",
                 "pairsWith." + i,
-                "Product '" + id + "' cannot pair with itself in pairsWith.",
+                "Product '" + id + "' cannot pair with itself in Pairs well with.",
                 "Remove this product from its own Pairs well with list."
               )
             );
@@ -724,7 +747,7 @@
                   "pairsWith." + i,
                   "Product '" +
                     id +
-                    "' pairsWith references '" +
+                    "' Pairs well with references '" +
                     draftPairedLabel +
                     "' (" +
                     pairedId +
@@ -741,7 +764,7 @@
                   ctx.liveDataUnavailable ? "warning" : "error",
                   "Pairs well with",
                   "pairsWith." + i,
-                  "Product '" + id + "' pairsWith references unknown product ID: '" + pairedId + "'.",
+                  "Product '" + id + "' Pairs well with references an unknown product: '" + pairedId + "'.",
                   "Remove '" + pairedId + "' and select an existing product."
                 )
               );
@@ -763,7 +786,7 @@
             "error",
             "Ritual section headline",
             "ritualTitle",
-            "Product '" + id + "' ritualTitle must be a non-empty string or left blank.",
+            "Product '" + id + "' Ritual section headline must be a non-empty text value or left blank.",
             "Enter a heading for the paired products section, or clear the field to use the default."
           )
         );
@@ -796,7 +819,7 @@
           "error",
           "Expected launch or restock",
           "estimatedBatchDate",
-          "Product '" + id + "' estimatedBatchDate must be a non-empty text string or left blank.",
+          "Product '" + id + "' Expected launch or restock must be a non-empty text value or left blank.",
           "Enter an expected launch or restock date (e.g. Early Autumn 2026), or clear the field."
         )
       );
@@ -974,7 +997,7 @@
             "error",
             "Social profile links -> " + label,
             "site.social." + key,
-            "Social link '" + label + "' must start with https:// (found " + JSON.stringify(val) + ").",
+            "Social link '" + label + "' must start with https:// (currently " + formatDisplayValue(val) + ").",
             "Enter a full https:// URL for " + label + ", or leave the field blank to hide it."
           )
         );
@@ -1197,9 +1220,9 @@
               "error",
               "Multi-buy deal (" + tag + ") -> Qualifying variant",
               pathPrefix + ".qualifyingVariant",
-              "Volume pricing rule '" +
+              "Multi-buy deal '" +
                 tag +
-                "': qualifyingVariant cannot contain [, ], or |.",
+                "': Qualifying variant cannot contain [, ], or |.",
               "Remove [, ], and | from Qualifying variant."
             )
           );
@@ -1213,10 +1236,10 @@
                 "error",
                 "Multi-buy deal (" + tag + ") -> Qualifying variant",
                 pathPrefix + ".qualifyingVariant",
-                "Volume pricing rule '" +
+                "Multi-buy deal '" +
                   tag +
-                  '\': qualifyingVariant must use the "N oz" form (' +
-                  JSON.stringify(r.qualifyingVariant) +
+                  '\': Qualifying variant must use the "N oz" form (currently ' +
+                  formatDisplayValue(r.qualifyingVariant) +
                   ").",
                 'Write ounce sizes with one space and lowercase "oz" (for example, "2 oz").'
               )
@@ -1804,8 +1827,8 @@
             pathPrefix + ".price",
             'Workshop "' +
               label +
-              '" has an invalid Ticket price (' +
-              JSON.stringify(w.price) +
+              '" has an invalid Ticket price (currently ' +
+              formatDisplayValue(w.price) +
               "). Ticket price must be greater than 0.",
             "Enter a price above 0 (for example, 60), or leave Ticket price blank while tickets are not on sale yet."
           )
@@ -1821,8 +1844,8 @@
             pathPrefix + ".spots",
             'Workshop "' +
               label +
-              '" has an invalid Tickets available count (' +
-              JSON.stringify(w.spots) +
+              '" has an invalid Tickets available count (currently ' +
+              formatDisplayValue(w.spots) +
               "). Tickets available must be a whole number 0 or greater.",
             "Enter a whole number 0 or greater (0 means sold out), or leave Tickets available blank while tickets are not on sale yet."
           )
@@ -1838,8 +1861,8 @@
             pathPrefix + ".ticketUrl",
             'Workshop "' +
               label +
-              '" has an unsupported Outside ticket link (' +
-              JSON.stringify(rawUrl) +
+              '" has an unsupported Outside ticket link (currently ' +
+              formatDisplayValue(rawUrl) +
               "). Only https://, http://, or mailto: links are allowed.",
             "Use a full https:// link (for example, https://checkout.square.site/...), or clear Outside ticket link to sell tickets on this website."
           )
@@ -2694,6 +2717,33 @@
           );
           continue;
         }
+        if (
+          opt.scoreWeight !== undefined &&
+          (typeof opt.scoreWeight !== "number" ||
+            !Number.isFinite(opt.scoreWeight) ||
+            opt.scoreWeight <= 0)
+        ) {
+          var rawWeight =
+            typeof opt.scoreWeight === "string"
+              ? '"' + opt.scoreWeight + '"'
+              : String(opt.scoreWeight);
+          issues.push(
+            makeIssue(
+              "quiz-invalid-score-weight",
+              "error",
+              "Quiz answer '" + (opt.label || opt.value || optIdx) + "' -> Weight",
+              optPath + ".scoreWeight",
+              "Quiz option '" +
+                (opt.value || opt.label || optIdx) +
+                "' in question '" +
+                (q.id || qIdx) +
+                "' has invalid Weight (" +
+                rawWeight +
+                "). Weight must be a positive number (at least 1).",
+              "Enter a positive whole number (at least 1, such as 5) in Weight."
+            )
+          );
+        }
         if (Array.isArray(opt.recommendedProductIds) && (hasProducts || ctx.strictRefs)) {
           for (var rp = 0; rp < opt.recommendedProductIds.length; rp++) {
             var pid = opt.recommendedProductIds[rp];
@@ -3159,6 +3209,103 @@
           'Replace "prescription" with "match" or "recommendation" in the Quiz popup subtitle.'
         )
       );
+    }
+
+    return issues;
+  }
+
+  /**
+   * Rule 16b: Store FAQ structure, whitespace, and duplicate validation.
+   */
+  function validateStoreFaq(faqList) {
+    var issues = [];
+    if (!Array.isArray(faqList)) return issues;
+
+    if (faqList.length === 0) {
+      issues.push(
+        makeIssue(
+          "store-faq-empty",
+          "error",
+          "FAQ",
+          "faq",
+          "FAQ list must contain at least one question.",
+          "Add at least one FAQ question and answer before saving."
+        )
+      );
+      return issues;
+    }
+
+    var seenQuestions = Object.create(null);
+
+    for (var i = 0; i < faqList.length; i++) {
+      var item = faqList[i];
+      var isObj = Boolean(item && typeof item === "object");
+      var rawQuestion = isObj && typeof item.question === "string" ? item.question : "";
+      var trimmedQuestion = rawQuestion.trim();
+      var rawAnswer = isObj && typeof item.answer === "string" ? item.answer : "";
+      var trimmedAnswer = rawAnswer.trim();
+      var cardLabel = trimmedQuestion ? 'FAQ -> "' + trimmedQuestion + '"' : "FAQ #" + (i + 1);
+      var questionPath = "faq." + i + ".question";
+      var answerPath = "faq." + i + ".answer";
+
+      if (!isObj || typeof item.question !== "string" || !trimmedQuestion) {
+        issues.push(
+          makeIssue(
+            "store-faq-question-required",
+            "error",
+            "FAQ #" + (i + 1) + " -> Question",
+            questionPath,
+            "FAQ question cannot be blank.",
+            "Enter a question or remove this empty FAQ item."
+          )
+        );
+      } else {
+        if (rawQuestion !== trimmedQuestion) {
+          issues.push(
+            makeIssue(
+              "store-faq-question-whitespace",
+              "error",
+              cardLabel,
+              questionPath,
+              "FAQ question has leading or trailing spaces, which breaks FAQ page matching.",
+              "Remove any extra spaces at the start or end of this question."
+            )
+          );
+        }
+
+        var normKey = trimmedQuestion.toLowerCase();
+        if (seenQuestions[normKey] !== undefined) {
+          issues.push(
+            makeIssue(
+              "store-faq-duplicate-question",
+              "error",
+              cardLabel,
+              questionPath,
+              'Duplicate FAQ question "' +
+                trimmedQuestion +
+                '" (already appears at FAQ #' +
+                (seenQuestions[normKey] + 1) +
+                ").",
+              "Merge or reword this question so every FAQ heading is unique."
+            )
+          );
+        } else {
+          seenQuestions[normKey] = i;
+        }
+      }
+
+      if (!isObj || typeof item.answer !== "string" || !trimmedAnswer) {
+        issues.push(
+          makeIssue(
+            "store-faq-answer-required",
+            "error",
+            cardLabel + " -> Answer",
+            answerPath,
+            "FAQ answer cannot be blank.",
+            "Write an answer for this question or remove the FAQ item."
+          )
+        );
+      }
     }
 
     return issues;
@@ -3836,6 +3983,7 @@
           includeBundleDiscountWarnings: true
         })
       )
+      .concat(validateStoreFaq(data.faq))
       .concat(validateShippingCopy(data, ctx));
   }
 
@@ -4274,6 +4422,152 @@
     return issues;
   }
 
+  var PRESCRIPTION_CHECK_TARGETS = {
+    content: true,
+    storeConfig: true,
+    events: true,
+    reviews: true,
+    journal: true,
+    quiz: true,
+    socialFeed: true,
+    products: true,
+    product: true
+  };
+
+  var PRESCRIPTION_LABEL_OVERRIDES = {
+    faq: "FAQ",
+    seo: "SEO",
+    seoTitle: "Google / tab title",
+    seoDescription: "Google search description",
+    ogImage: "Link preview image",
+    blurb: "Short description",
+    cta: "Button text",
+    url: "Link",
+    id: "ID",
+    sku: "SKU",
+    usageGuide: "Usage guide",
+    howToApply: "How to apply",
+    ingredientsNote: "Ingredients note",
+    extraSynonyms: "Extra search words",
+    modalSubtitle: "Quiz popup subtitle"
+  };
+
+  function humanizeFieldKey(key) {
+    if (Object.prototype.hasOwnProperty.call(PRESCRIPTION_LABEL_OVERRIDES, key)) {
+      return PRESCRIPTION_LABEL_OVERRIDES[key];
+    }
+    var spaced = String(key)
+      .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+      .replace(/[_-]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (!spaced) return "Field";
+    return spaced.charAt(0).toUpperCase() + spaced.slice(1).toLowerCase();
+  }
+
+  function formatPrescriptionFieldLabel(labelParts) {
+    if (!labelParts || labelParts.length === 0) return "Copy";
+    return labelParts.join(" -> ");
+  }
+
+  /**
+   * Cross-collection pre-save check matching scripts/qa-check.js (/prescription/i):
+   * blocks saving any CMS entry that renders into TOP_PAGES when any string field
+   * contains "prescription" (case-insensitive, including plurals and hyphenated
+   * forms like "non-prescription").
+   *
+   * Skips quiz.subtitle, quiz.modalSubtitle (covered by validateQuizCopy /
+   * quiz-copy-prescription) and content.search.extraSynonyms (covered by
+   * validateSearchExtraSynonyms) so existing rules never emit duplicate errors.
+   */
+  function validatePrescriptionCopy(target, data) {
+    var issues = [];
+    if (!target || !PRESCRIPTION_CHECK_TARGETS[target]) return issues;
+    if (!data || typeof data !== "object") return issues;
+
+    function shouldSkipPath(fieldPath) {
+      if (target === "quiz" && (fieldPath === "subtitle" || fieldPath === "modalSubtitle")) {
+        return true;
+      }
+      if (
+        target === "content" &&
+        (fieldPath === "search.extraSynonyms" || fieldPath.indexOf("search.extraSynonyms.") === 0)
+      ) {
+        return true;
+      }
+      return false;
+    }
+
+    function walk(node, pathParts, labelParts) {
+      if (node === null || node === undefined) return;
+      var fieldPath = pathParts.join(".");
+      if (fieldPath && shouldSkipPath(fieldPath)) return;
+
+      if (typeof node === "string") {
+        if (QUIZ_PRESCRIPTION_RE.test(node)) {
+          var fieldLabel = formatPrescriptionFieldLabel(labelParts);
+          issues.push(
+            makeIssue(
+              "copy-prescription-word",
+              "error",
+              fieldLabel,
+              fieldPath || "copy",
+              fieldLabel +
+                ' uses the word "prescription", which reads as a drug/medical claim and blocks publishing.',
+              "Rephrase " +
+                fieldLabel +
+                ' without the word "prescription" (for example, use "match", "recommendation", or "routine").'
+            )
+          );
+        }
+        return;
+      }
+
+      if (Array.isArray(node)) {
+        for (var i = 0; i < node.length; i++) {
+          var item = node[i];
+          var itemPath = pathParts.concat([String(i)]);
+          var itemLabelParts = labelParts.slice();
+          var itemIndexTag = "#" + (i + 1);
+          if (itemLabelParts.length > 0) {
+            itemLabelParts[itemLabelParts.length - 1] =
+              itemLabelParts[itemLabelParts.length - 1] + " " + itemIndexTag;
+          } else {
+            itemLabelParts.push("Item " + itemIndexTag);
+          }
+          walk(item, itemPath, itemLabelParts);
+        }
+        return;
+      }
+
+      if (typeof node === "object") {
+        var keys = Object.keys(node);
+        for (var k = 0; k < keys.length; k++) {
+          var key = keys[k];
+          walk(
+            node[key],
+            pathParts.concat([key]),
+            labelParts.concat([humanizeFieldKey(key)])
+          );
+        }
+      }
+    }
+
+    if (Array.isArray(data)) {
+      if (target === "reviews") {
+        walk(data, ["reviews"], ["Review"]);
+      } else if (target === "socialFeed") {
+        walk(data, ["posts"], ["Social post"]);
+      } else {
+        walk(data, [], []);
+      }
+    } else {
+      walk(data, [], []);
+    }
+
+    return issues;
+  }
+
   /**
    * Unified entry-point for Sveltia CMS preSave validation.
    * @param {string} target - "products" | "storeConfig" | "events" | "content" | "journal" | "quiz" | "reviews" | "socialFeed"
@@ -4301,6 +4595,7 @@
     }
 
     issues = issues.concat(validateEntryImages(target, data));
+    issues = issues.concat(validatePrescriptionCopy(target, data));
 
     var errors = issues.filter(function (item) {
       return item.severity === "error";
@@ -4329,6 +4624,7 @@
     INGREDIENTS_EXEMPT_CATEGORIES: INGREDIENTS_EXEMPT_CATEGORIES,
     ALLOWED_IMAGE_EXTENSIONS: ALLOWED_IMAGE_EXTENSIONS,
     malformedOzFragments: malformedOzFragments,
+    formatDisplayValue: formatDisplayValue,
     optionStockKey: optionStockKey,
     normalizeSynonymKey: normalizeSynonymKey,
     normalizeSquareSku: normalizeSquareSku,
@@ -4359,6 +4655,7 @@
     validateQuizCopy: validateQuizCopy,
     validateQuizReferences: validateQuizReferences,
     validateProductDraftReferences: validateProductDraftReferences,
+    validateStoreFaq: validateStoreFaq,
     validateShippingFaq: validateShippingFaq,
     validateShippingCopy: validateShippingCopy,
     validateAnnouncementCopy: validateAnnouncementCopy,
@@ -4374,6 +4671,7 @@
     validateReviews: validateReviews,
     validateImagePath: validateImagePath,
     validateEntryImages: validateEntryImages,
+    validatePrescriptionCopy: validatePrescriptionCopy,
     validateEntry: validateEntry
   };
 

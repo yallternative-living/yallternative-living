@@ -133,60 +133,10 @@ function validateXmlStrict(xmlString) {
   };
 }
 
-// Minimal browser mock for Node unit tests
-function createMockElement(tagName = "div") {
-  const attrs = new Map();
-  const children = [];
-  const el = {
-    tagName: tagName.toUpperCase(),
-    attributes: attrs,
-    setAttribute: (name, val) => attrs.set(name, String(val)),
-    getAttribute: (name) => attrs.get(name) || null,
-    removeAttribute: (name) => attrs.delete(name),
-    hasAttribute: (name) => attrs.has(name),
-    style: {},
-    classList: {
-      _list: new Set(),
-      add: function (...names) {
-        names.forEach((n) => this._list.add(n));
-      },
-      remove: function (...names) {
-        names.forEach((n) => this._list.delete(n));
-      },
-      contains: function (name) {
-        return this._list.has(name);
-      },
-      toggle: function (name) {
-        if (this._list.has(name)) this._list.delete(name);
-        else this._list.add(name);
-      }
-    },
-    innerHTML: "",
-    textContent: "",
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    appendChild: (child) => {
-      children.push(child);
-      return child;
-    },
-    insertBefore: (newNode) => {
-      children.unshift(newNode);
-      return newNode;
-    },
-    firstChild: null,
-    querySelector: () => createMockElement("div"),
-    querySelectorAll: () => []
-  };
-  return el;
-}
+const { createMockElement, createMockStorage } = require("./lib/mock-dom.js");
 
-const storage = new Map();
-const mockLocalStorage = {
-  getItem: (key) => storage.get(key) || null,
-  setItem: (key, val) => storage.set(key, String(val)),
-  removeItem: (key) => storage.delete(key),
-  clear: () => storage.clear()
-};
+// Minimal browser mock for Node unit tests
+const mockLocalStorage = createMockStorage();
 
 const mockDocument = {
   documentElement: createMockElement("html"),

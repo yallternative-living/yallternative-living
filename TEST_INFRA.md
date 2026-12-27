@@ -186,13 +186,16 @@ section is held to.
   13 passed / 7 failed.
 
 - **`scripts/translator-lazy-locales.browser.test.js`** (integration pool).
-  The dictionaries are one file per language, fetched on demand. Three
-  scenarios: an English visit requests NO `/assets/js/locales/*.js` at all and
-  leaves the registry empty (the whole point of the split, and the assertion
-  that fails if someone folds the phrase data back into the core or preloads
-  every language); switching to Spanish fetches exactly `es` and `en`, `en`
-  because the matcher looks a node's text up in the English index first, and
-  a second switch to the same language re-fetches nothing; and a BLOCKED
+  The dictionaries are one file per language: `locales/en.js` loads eagerly
+  because English pages render `tpl.*` templates, while non-English
+  dictionaries (`locales/es.js`) are fetched on demand. Three scenarios:
+  Scenario 1 asserts that an English visit requests `en` alone (no other
+  `/assets/js/locales/*.js` files) and keeps `en` alone in `window.YL_LOCALES`
+  so `tpl.*` templates render English copy rather than raw keys; Scenario 2
+  asserts that switching to Spanish fetches `es` on demand without re-fetching
+  `en` (two total requests across the visit: `en` on load and `es` on switch),
+  and a second switch to the same language re-fetches nothing; and Scenario 3
+  asserts that a BLOCKED
   dictionary fetch leaves the page English, `setLanguage` returning `"en"`,
   the badge not claiming ES, and nothing written to storage. That last one is
   the point of the suite: on-demand loading puts a network request between
@@ -262,8 +265,11 @@ text is, and reports three sets against `assets/data/locales/en.json`:
   `digestEnglish`, imported rather than reimplemented, so this tool and
   `validateDictionaryCoverage` rule 4 can never disagree.
 - **ORPHANED** dictionary keys reachable nowhere: in the render, in the runtime
-  manifest, or verbatim in a built page. Reported only. Nothing is ever
-  deleted.
+  manifest, or verbatim in a built page. On `npm run i18n:new -- --write`,
+  `prunableOrphans()` and `applyWrite()` prune CMS-owned orphaned keys
+  (`auto.*` and manual keys sourced from CMS-editable files) from `en.json`,
+  `i18n-translation-basis.json`, and `es.json`; code-owned orphans remain
+  report-only so a human can decide whether the copy is returning.
 
 Strings that are reachable but not for translating, product names, INCI
 ingredients, verbatim Etsy review text, prices, filled `tpl.*` templates, are
@@ -353,16 +359,14 @@ a literal, never a patch to a filter. The same arrays generate the prompt
 the gate that judges its answer cannot drift, the same reasoning as
 `scripts/lib/i18n-claims-rules.js`.
 
-### TODO(legal-brief): where the build and the policy currently disagree
+### Build and policy reconciliation (`QUERY_SIDE_BLOCKED_BY_BUILD_ONLY`)
 
-`SEARCH_SYNONYM_BANNED` in `scripts/build-site-data.js` throws on **wound**,
-**infection** and **psoriasis** on the query side too, which this policy would
-allow there. The build wins until the brief lands: the bot refuses them as well,
-with a drop reason that names the conflict, so the tracking issue says exactly
-what is pending. `QUERY_SIDE_BLOCKED_BY_BUILD_ONLY` is **computed** from the
-build's own array rather than typed, so shortening that array is a one-commit
-reconciliation and this list empties itself. `scripts/search-enrich.test.js`
-pins it at exactly those three words, so it cannot go stale in silence.
+`QUERY_SIDE_BLOCKED_BY_BUILD_ONLY` is **computed** from `SEARCH_SYNONYM_BANNED`
+in `scripts/build-site-data.js` so any disagreement between the build gate and
+the enrichment policy surfaces automatically. The 2026-09-04 brief moved
+`wound`, `infection`, and `psoriasis` into `MEDICAL_QUERY_TERMS`, so the build
+and policy no longer disagree and `scripts/search-enrich.test.js` pins
+`QUERY_SIDE_BLOCKED_BY_BUILD_ONLY` to `[]`.
 
 ### Regeneration, and why two runs make no diff
 
@@ -700,7 +704,9 @@ two places the implementation deliberately differs from the brief's own wording.
 > historical context from before those four locales were removed.
 
 `scripts/lib/i18n-claims-rules.js`, gated by `scripts/i18n-claims.test.js`
-(228 pins, up from 59 at the 2026-09-04 brief rollout). The source-parity design
+(run `node scripts/i18n-claims.test.js` to verify source-parity triggers,
+`CLAIM_NOT_INSIDE` exclusions, prompt-fragment generation, and shipped-locale
+claims gates). The source-parity design
 is unchanged: a banned word is an offence unless the key's own English contains
 one of its licensed triggers, protected brand terms are stripped from the English
 first, and a term with no trigger list can never be licensed by anything.
@@ -772,7 +778,9 @@ prompt carries it.
 ## Claims reviewer: four new categories
 
 `scripts/lib/copy-claims-rules.js`, pinned by `scripts/claims-review.test.js`
-(196 pins, up from 153). A term may now carry a `pattern`, a regular
+(run `node scripts/claims-review.test.js` to verify category patterns,
+collocation positives/negatives, JSON overlay validation, republished-review
+scanning, and the 0-hit live-catalogue canary). A term may now carry a `pattern`, a regular
 expression, with `term` kept as the label a finding quotes, because three of
 these rules are about a shape rather than a word. Patterns run before plain
 terms so the better-explained finding wins the span; an unparseable pattern
@@ -794,10 +802,10 @@ approved rewrites use it; a reviewer that flags "soothing scent" is a reviewer
 she stops reading. It fires only when the word is pointed at a symptom or an
 inflamed body part, which is precisely what FDA quoted at Om Botanical.
 
-**The live-catalogue canary.** A pin asserts that **exactly one** string in
-`assets/data/products.json` trips a new category today: the beard salve's "calms
-the itch underneath", which both reviews already named and which is the owner's
-call. If that count moves, either the catalogue changed or a pattern got greedy.
+**The live-catalogue canary.** `scripts/claims-review.test.js` asserts `0` live
+hits across `assets/data/products.json` after the beard salve anti-itch claim
+was remediated. If that count moves above `0`, either the catalogue introduced a
+new claim or a pattern got greedy.
 
 **Republished reviews go through the same table**, as they already did --
 § 255.2(a) converts a review into the shop's own claim, and now reach the new
@@ -985,23 +993,24 @@ Every row above was re-measured after the router moved into the engines on
 2026-09-05 and is identical before and after, which is the whole acceptance
 criterion for that change.
 
-63 checks in `scripts/medical-query-router.browser.test.js`, plus 483 in
-`scripts/search-enrich.test.js`. `scripts/text-layout.browser.test.js` is green
-with the note rendering, and the note was measured at 320/375/768px: no
+`scripts/medical-query-router.browser.test.js` (run
+`node scripts/medical-query-router.browser.test.js`) pins the live routing
+matrix, shelf invitations, and rendered-word allowlist, while
+`scripts/search-enrich.test.js` (run `node scripts/search-enrich.test.js`) pins
+the enrichment filters, build-gate parity, and empty
+`QUERY_SIDE_BLOCKED_BY_BUILD_ONLY`. `scripts/text-layout.browser.test.js` is
+green with the note rendering, and the note was measured at 320/375/768px: no
 horizontal overflow, no clipping.
 
 ### What this does NOT do
 
-- **The note is English in both shipped locales.** It is declared in
-  `assets/data/i18n-runtime-strings.json` (so the coverage gate re-checks its
-  wording against `main.js` on every build, with every routed variant in
-  `verify`) but it has **no dictionary key**, so `translator.js` falls back to
-  English for it. Giving it a key would mean hand-writing "diagnose, treat, cure
-  or prevent" into Spanish (`es.json`; historically five languages when this note
-  was written on 2026-09-04), where a legal sentence mistranslated into a
-  regulated register (e.g., es _curar_) is a worse outcome than an English one.
-  The follow-up is one key plus a Spanish translation plus one re-recorded basis
-  digest, authored with the claims gate rather than around it.
+- **The note is localized under `es` (previously English-only).** The lede is
+  keyed as `search.medicalNoteLede` via `data-i18n="search.medicalNoteLede"` in
+  `assets/js/main.js`, declared in `assets/data/i18n-runtime-strings.json`
+  (with every routed variant in `verify`), and translated in
+  `assets/data/locales/en.json` and `assets/data/locales/es.json` (compiled to
+  `assets/js/locales/es.js`) alongside the shelf invitation keys and
+  `search.medicalStartHere`, so the full note renders in Spanish under `es`.
 - **Nothing gates the note's WORDING against the brief.** The runtime manifest
   proves the string still exists in `main.js`; no test proves it still says what
   a lawyer approved.

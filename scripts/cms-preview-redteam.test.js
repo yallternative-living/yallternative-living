@@ -694,6 +694,133 @@ runTest(
 );
 
 runTest(
+  "ProductPreview does not fall back to stale top-level stock when selected variant has stock > 5",
+  () => {
+    const inst = new ProductPreview({
+      entry: {
+        data: {
+          name: "Rainbow Stag Tank",
+          price: 28,
+          stock: 4,
+          variants: {
+            name: "Size",
+            options: [
+              { label: "S", priceDelta: 0, stock: 8 },
+              { label: "M", priceDelta: 0, stock: 10 }
+            ]
+          }
+        }
+      }
+    });
+    const vdom = inst.render();
+    const lowStockBadges = findNodesByClass(vdom, "low-stock");
+    assert.strictEqual(
+      lowStockBadges.length,
+      0,
+      "Well-stocked variant (stock: 8) must not render a low-stock badge from stale data.stock: 4"
+    );
+    const priceBlockText = extractText(findNodesByClass(vdom, "card-price-block")[0]);
+    assert(
+      !priceBlockText.includes("Only"),
+      "Price block must not show 'Only N left' when selected option has stock > LOW_STOCK_THRESHOLD"
+    );
+  }
+);
+
+runTest(
+  "ProductPreview toggles low-stock badge when switching radios between low-stock and well-stocked variants",
+  () => {
+    const inst = new ProductPreview({
+      entry: {
+        data: {
+          name: "Whipped Shea Butter",
+          price: 20,
+          stock: 4,
+          variants: {
+            name: "Scent",
+            options: [
+              { label: "Lavender", priceDelta: 0, stock: 3 },
+              { label: "Unscented", priceDelta: 0, stock: 8 }
+            ]
+          }
+        }
+      }
+    });
+
+    const initialVdom = inst.render();
+    const initialPriceBlock = extractText(findNodesByClass(initialVdom, "card-price-block")[0]);
+    assert(
+      initialPriceBlock.includes("Only 3 left"),
+      "Initial low-stock option (stock: 3) must render 'Only 3 left'"
+    );
+
+    const initialRadios = findNodesByType(initialVdom, "input").filter(
+      (n) => n.props.type === "radio"
+    );
+    assert.strictEqual(initialRadios.length, 2);
+    initialRadios[1].props.onChange();
+
+    const switchedVdom = inst.render();
+    assert.strictEqual(
+      findNodesByClass(switchedVdom, "low-stock").length,
+      0,
+      "Switching to well-stocked option (stock: 8) must remove the low-stock badge despite data.stock: 4"
+    );
+    const switchedPriceBlock = extractText(findNodesByClass(switchedVdom, "card-price-block")[0]);
+    assert(
+      !switchedPriceBlock.includes("Only"),
+      "Well-stocked option must not display any 'Only N left' badge"
+    );
+
+    const switchedRadios = findNodesByType(switchedVdom, "input").filter(
+      (n) => n.props.type === "radio"
+    );
+    switchedRadios[0].props.onChange();
+
+    const restoredVdom = inst.render();
+    const restoredPriceBlock = extractText(findNodesByClass(restoredVdom, "card-price-block")[0]);
+    assert(
+      restoredPriceBlock.includes("Only 3 left"),
+      "Switching back to low-stock option (stock: 3) must restore 'Only 3 left'"
+    );
+  }
+);
+
+runTest(
+  "ProductPreview falls back to top-level data.stock for shared-stock variant products without per-option stock",
+  () => {
+    const inst = new ProductPreview({
+      entry: {
+        data: {
+          name: "Shared Stock Tank",
+          price: 26,
+          stock: 4,
+          variants: {
+            name: "Size",
+            options: [
+              { label: "S", priceDelta: 0 },
+              { label: "M", priceDelta: 0 }
+            ]
+          }
+        }
+      }
+    });
+    const vdom = inst.render();
+    const lowStockBadges = findNodesByClass(vdom, "low-stock");
+    assert.strictEqual(
+      lowStockBadges.length,
+      1,
+      "Shared-stock variant product must render low-stock badge from top-level data.stock"
+    );
+    const priceBlockText = extractText(findNodesByClass(vdom, "card-price-block")[0]);
+    assert(
+      priceBlockText.includes("Only 4 left"),
+      "Shared-stock variant product with data.stock: 4 must render 'Only 4 left'"
+    );
+  }
+);
+
+runTest(
   "ProductPreview triggers Bestseller photo flag from boolean bestseller or tags, excludes bestseller pill",
   () => {
     // 1. data.bestseller = true WITHOUT tag -> Bestseller photo flag shown (matches #211)
@@ -879,18 +1006,46 @@ const SINGLETON_CASES = [
     Comp: ContentPreview,
     sample: {
       site: {
-        announcement: { enabled: true, text: "Free shipping $40+" },
-        seasonalNotice: { enabled: true, text: "Holiday cutoff Dec 18" },
+        announcement: {
+          enabled: true,
+          text: "Free shipping $40+",
+          accent: "whiskey",
+          link: "shop.html"
+        },
+        seasonalNotice: {
+          enabled: true,
+          text: "Holiday cutoff Dec 18",
+          link: "events.html",
+          showInHeader: true,
+          showInCart: true
+        },
+        logoDesktop: "assets/img/logo.png",
+        logoDesktopAlt: "Desktop brand mark",
+        logoMobile: "assets/img/logo.png",
+        logoMobileAlt: "Mobile brand mark",
+        ogImage: "assets/img/og-image.jpg",
+        ogImageAlt: "Social share card",
         newsletterTitle: "Join The Inner Circle",
         welcomeCode: "YALL10"
       },
       home: {
         heroTitle: "Bold Self-Care",
         heroImage: "javascript:alert(1)",
+        featureImage: "assets/img/shea-butter.jpg",
+        featureImageAlt: "Small-batch shea butter jar",
         badges: { badge1Title: "Small Batch", badge1Text: "Made by hand." }
       }
     },
-    expectText: ["Free shipping $40+", "Holiday cutoff Dec 18", "Bold Self-Care", "YALL10"]
+    expectText: [
+      "Free shipping $40+",
+      "/shop.html",
+      "Holiday cutoff Dec 18",
+      "/events.html",
+      "Header",
+      "Cart Drawer",
+      "Bold Self-Care",
+      "YALL10"
+    ]
   },
   {
     name: "QuizPreview",
@@ -969,6 +1124,82 @@ SINGLETON_CASES.forEach(({ name, Comp, sample, expectText }) => {
   });
 });
 
+runTest(
+  "ReviewsPreview honors non-empty orderRef for Verified Buyer badge without leaking orderRef",
+  () => {
+    const inst = new ReviewsPreview({
+      entry: {
+        data: {
+          reviews: [
+            {
+              name: "OrderRef Only",
+              rating: 5,
+              text: "Matched via order reference.",
+              verifiedBuyer: false,
+              orderRef: "ORD-1042"
+            },
+            {
+              name: "Trimmed OrderRef",
+              rating: 5,
+              text: "Matched with surrounding spaces.",
+              verifiedBuyer: false,
+              orderRef: "  ORD-1043  "
+            },
+            {
+              name: "Whitespace OrderRef",
+              rating: 4,
+              text: "Blank spaces should not verify.",
+              verifiedBuyer: false,
+              orderRef: "   "
+            },
+            {
+              name: "Unverified Reviewer",
+              rating: 4,
+              text: "No orderRef and verifiedBuyer false.",
+              verifiedBuyer: false
+            },
+            {
+              name: "Adversarial Non-String",
+              rating: 5,
+              text: "Non-string orderRef and truthy string verifiedBuyer.",
+              verifiedBuyer: "true",
+              orderRef: 12345
+            },
+            {
+              name: "Legacy Verified",
+              rating: 5,
+              text: "Explicit boolean verifiedBuyer.",
+              verifiedBuyer: true
+            }
+          ]
+        }
+      }
+    });
+
+    ["dark", "light"].forEach((theme) => {
+      inst.setState({ previewTheme: theme });
+      const vdom = inst.render();
+      const cards = findNodesByClass(vdom, "cms-review-card");
+      assert.strictEqual(cards.length, 6, `renders all 6 review cards in ${theme} theme`);
+
+      const fullText = extractText(vdom);
+      assert(!fullText.includes("ORD-1042"), `orderRef never renders as visible text (${theme})`);
+      assert(!fullText.includes("ORD-1043"), `trimmed orderRef never renders (${theme})`);
+
+      const expectVerified = [true, true, false, false, false, true];
+      cards.forEach((card, i) => {
+        const cardText = extractText(card);
+        const hasBadge = cardText.includes("Verified Buyer");
+        assert.strictEqual(
+          hasBadge,
+          expectVerified[i],
+          `card ${i} Verified Buyer state in ${theme} theme`
+        );
+      });
+    });
+  }
+);
+
 // --- SECTION 9: CMS CONFIG COVERAGE & ZERO dangerouslySetInnerHTML ---
 console.log("\n9. CMS Config Coverage & Security Invariants:");
 
@@ -1010,7 +1241,7 @@ function findNodesByProp(node, propName, propValue) {
   if (!node || typeof node !== "object") return matches;
   if (
     node.props &&
-    Object.prototype.hasOwnProperty.call(node.props, propName) &&
+    Object.hasOwn(node.props, propName) &&
     (propValue === undefined || node.props[propName] === propValue)
   ) {
     matches.push(node);
@@ -1184,6 +1415,228 @@ runTest(
       assert(
         String(nodes[0].props.className || "").includes("is-muted"),
         `Switch '${flagKey}' must have is-muted class when off`
+      );
+    });
+  }
+);
+
+runTest(
+  "ContentPreview renders all 5 announcement accents, safe/rejected banner links, and seasonal placement badges in dark and light themes",
+  () => {
+    const accents = ["default", "whiskey", "moss", "lavender", "rust"];
+    accents.forEach((accent) => {
+      const inst = new ContentPreview({
+        entry: {
+          data: {
+            site: {
+              announcement: {
+                enabled: true,
+                text: "Promo for " + accent,
+                accent,
+                link: "shop.html"
+              }
+            }
+          }
+        }
+      });
+      ["dark", "light"].forEach((theme) => {
+        inst.setState({ previewTheme: theme });
+        const vdom = inst.render();
+        assert.strictEqual(vdom.props["data-preview-theme"], theme);
+        const banners = findNodesByClass(vdom, "cms-banner-announcement");
+        assert.strictEqual(banners.length, 1, `Expected announcement banner for ${accent}`);
+        const cls = String(banners[0].props.className || "");
+        if (accent === "default") {
+          assert(
+            !cls.includes("announcement-accent-"),
+            `default accent must not add announcement-accent-* class (got '${cls}')`
+          );
+          assert.strictEqual(
+            banners[0].props["data-banner-accent"],
+            undefined,
+            "default accent must omit data-banner-accent"
+          );
+        } else {
+          assert(
+            cls.includes("announcement-accent-" + accent),
+            `${accent} must add announcement-accent-${accent} class (got '${cls}')`
+          );
+          assert.strictEqual(
+            banners[0].props["data-banner-accent"],
+            accent,
+            `${accent} must set data-banner-accent='${accent}'`
+          );
+        }
+        const links = findNodesByProp(banners[0], "data-banner-link", "/shop.html");
+        assert.strictEqual(links.length, 1, `Expected safe link label on ${accent} (${theme})`);
+      });
+    });
+
+    // Unrecognized, missing, and prototype-key accents fall back to default; unsafe links are dropped
+    [undefined, "", "neon-pink", "toString", "__proto__"].forEach((badAccent) => {
+      const vdom = new ContentPreview({
+        entry: {
+          data: {
+            site: {
+              announcement: {
+                enabled: true,
+                text: "Fallback test",
+                accent: badAccent,
+                link: "javascript:alert(1)"
+              },
+              seasonalNotice: {
+                enabled: true,
+                text: "Unsafe seasonal link",
+                link: "data:text/html,<script>alert(1)</script>",
+                showInHeader: false,
+                showInCart: false
+              }
+            }
+          }
+        }
+      }).render();
+      const ann = findNodesByClass(vdom, "cms-banner-announcement")[0];
+      assert(
+        !String(ann.props.className || "").includes("announcement-accent-"),
+        `Invalid accent '${String(badAccent)}' must fall back to default`
+      );
+      assert.strictEqual(ann.props["data-banner-accent"], undefined);
+      assert.strictEqual(
+        findNodesByClass(vdom, "cms-banner-link").length,
+        0,
+        "Unsafe javascript: and data: banner links must be dropped"
+      );
+      const text = extractText(vdom);
+      assert(!text.includes("javascript:"), "javascript: link must not appear in preview text");
+      assert(!text.includes("data:text/html"), "data: link must not appear in preview text");
+    });
+
+    // Seasonal placement badge matrix: header only, cart only, both, neither
+    const placementCases = [
+      { showInHeader: true, showInCart: false, expected: ["header"], inactive: false },
+      { showInHeader: false, showInCart: true, expected: ["cart"], inactive: false },
+      { showInHeader: true, showInCart: true, expected: ["header", "cart"], inactive: false },
+      { showInHeader: false, showInCart: false, expected: ["none"], inactive: true }
+    ];
+    placementCases.forEach(({ showInHeader, showInCart, expected, inactive }) => {
+      const vdom = new ContentPreview({
+        entry: {
+          data: {
+            site: {
+              seasonalNotice: {
+                enabled: true,
+                text: "Foraging break",
+                link: "events.html",
+                showInHeader,
+                showInCart
+              }
+            }
+          }
+        }
+      }).render();
+      const seasonalBars = findNodesByClass(vdom, "cms-banner-seasonal");
+      assert.strictEqual(seasonalBars.length, 1, "Enabled seasonal notice must stay visible");
+      const pills = findNodesByProp(seasonalBars[0], "data-seasonal-placement");
+      assert.deepStrictEqual(
+        pills.map((p) => p.props["data-seasonal-placement"]),
+        expected,
+        `Placement badges mismatch for header=${showInHeader}, cart=${showInCart}`
+      );
+      if (inactive) {
+        assert(
+          String(pills[0].props.className || "").includes("is-inactive"),
+          "Inactive placement badge must carry is-inactive class"
+        );
+      }
+      assert.strictEqual(
+        findNodesByProp(seasonalBars[0], "data-banner-link", "/events.html").length,
+        1,
+        "Seasonal notice must display sanitized link target"
+      );
+    });
+  }
+);
+
+runTest(
+  "ContentPreview renders site.logoMobile, site.ogImage, and home.featureImage with alt text and URL sanitization",
+  () => {
+    const getAsset = (p) => ({ url: "/resolved/" + p });
+    const inst = new ContentPreview({
+      getAsset,
+      entry: {
+        data: {
+          site: {
+            logoDesktop: "assets/img/logo.png",
+            logoDesktopAlt: "Desktop Logo Alt",
+            logoMobile: "assets/img/logo-mobile.png",
+            logoMobileAlt: "Mobile Logo Alt",
+            ogImage: "assets/img/og-image.jpg",
+            ogImageAlt: "Social Share Alt"
+          },
+          home: {
+            heroTitle: "Homepage",
+            featureImage: "assets/img/shea-butter.jpg",
+            featureImageAlt: "Hand-poured shea butter"
+            // Intentionally omit home.story.title and home.story.body to verify image-only story card renders
+          }
+        }
+      }
+    });
+
+    ["dark", "light"].forEach((theme) => {
+      inst.setState({ previewTheme: theme });
+      const vdom = inst.render();
+      assert.strictEqual(vdom.props["data-preview-theme"], theme);
+
+      const desktopWrap = findNodesByProp(vdom, "data-brand-media", "logoDesktop");
+      const mobileWrap = findNodesByProp(vdom, "data-brand-media", "logoMobile");
+      const ogWrap = findNodesByProp(vdom, "data-brand-media", "ogImage");
+      assert.strictEqual(desktopWrap.length, 1, "Expected logoDesktop figure");
+      assert.strictEqual(mobileWrap.length, 1, "Expected logoMobile figure");
+      assert.strictEqual(ogWrap.length, 1, "Expected ogImage figure");
+
+      const desktopImg = findNodesByType(desktopWrap[0], "img")[0];
+      const mobileImg = findNodesByType(mobileWrap[0], "img")[0];
+      const ogImg = findNodesByType(ogWrap[0], "img")[0];
+      assert.strictEqual(desktopImg.props.src, "/resolved/assets/img/logo.png");
+      assert.strictEqual(desktopImg.props.alt, "Desktop Logo Alt");
+      assert.strictEqual(mobileImg.props.src, "/resolved/assets/img/logo-mobile.png");
+      assert.strictEqual(mobileImg.props.alt, "Mobile Logo Alt");
+      assert.strictEqual(ogImg.props.src, "/resolved/assets/img/og-image.jpg");
+      assert.strictEqual(ogImg.props.alt, "Social Share Alt");
+
+      const storyCards = findNodesByProp(vdom, "data-content-card", "home-story");
+      assert.strictEqual(
+        storyCards.length,
+        1,
+        "Story card must render when home.featureImage is set even if story title and body are blank"
+      );
+      const storyImgs = findNodesByProp(storyCards[0], "data-home-media", "featureImage");
+      assert.strictEqual(storyImgs.length, 1, "Expected home.featureImage inside story card");
+      assert.strictEqual(storyImgs[0].props.src, "/resolved/assets/img/shea-butter.jpg");
+      assert.strictEqual(storyImgs[0].props.alt, "Hand-poured shea butter");
+    });
+
+    // Malicious image URLs on logoMobile, ogImage, and featureImage are replaced with safe placeholder
+    const badVdom = new ContentPreview({
+      entry: {
+        data: {
+          site: {
+            logoMobile: "javascript:alert(1)",
+            ogImage: "data:text/html,<b>bad</b>"
+          },
+          home: {
+            featureImage: "//evil.example/x.jpg"
+          }
+        }
+      }
+    }).render();
+    findNodesByType(badVdom, "img").forEach((img) => {
+      const src = String(img.props.src || "");
+      assert.strictEqual(
+        src,
+        "/assets/img/placeholder-coming-soon-1200.png",
+        `Malicious image URL must sanitize to placeholder, got '${src}'`
       );
     });
   }
@@ -2093,6 +2546,208 @@ runTest(
 );
 
 runTest(
+  "StoreConfigPreview computes bundle savings from set price and constituent products instead of backup discountPercent",
+  () => {
+    resetCatalogData();
+    const bundles = [
+      {
+        name: "Starter Self-Care Set",
+        price: 40,
+        discountPercent: 10,
+        productIds: ["salve-18", "scrub-14", "spray-12"] // sum = 44 -> 9%
+      },
+      {
+        name: "Bourbon and Grit Set",
+        price: 23,
+        discountPercent: 10,
+        productIds: ["beard-12", "scrub-14"] // sum = 26 -> 12%
+      },
+      {
+        name: "Night Ritual Set",
+        price: 34,
+        discountPercent: 10,
+        productIds: ["sleep-18", "shea-20"] // sum = 38 -> 11%
+      },
+      {
+        name: "On-Sale Component Bundle",
+        price: 40,
+        discountPercent: 10,
+        productIds: ["sale-item-orig-20", "butter-24"] // originalPrice 20 + 24 = 44 -> 9%
+      },
+      {
+        name: "Equal Price Bundle",
+        price: 26,
+        discountPercent: 10,
+        productIds: ["beard-12", "scrub-14"] // sum = 26 -> 0% (omit)
+      },
+      {
+        name: "Overpriced Bundle",
+        price: 30,
+        discountPercent: 10,
+        productIds: ["beard-12", "scrub-14"] // sum = 26 -> negative (omit)
+      },
+      {
+        name: "Rounds To Zero Bundle",
+        price: 999,
+        discountPercent: 10,
+        productIds: ["luxury-1000"] // 0.1% rounds to 0% (omit)
+      },
+      {
+        name: "Unresolved Product Explicit Price",
+        price: 34,
+        discountPercent: 10,
+        productIds: ["salve-18", "missing-id"] // explicit $34.00, omit Save
+      },
+      {
+        name: "Unset Price Fallback Discount",
+        price: "",
+        discountPercent: 15,
+        productIds: ["beard-12", "scrub-14"] // fallback Save 15%
+      },
+      {
+        name: "Unset Price Zero Discount",
+        price: null,
+        discountPercent: 0,
+        productIds: ["beard-12", "scrub-14"] // omit Save
+      }
+    ];
+
+    const inst = new StoreConfigPreview({ entry: { data: { bundles } } });
+    inst.componentDidMount();
+
+    // Before catalog loads: explicit-price bundle keeps price badge and omits Save X%
+    const beforeCards = findNodesByClass(inst.render(), "cms-mini-card");
+    const beforeStarterMeta = extractText(
+      findNodesByClass(beforeCards[0], "cms-mini-card-meta")[0]
+    );
+    const beforeStarterPrice = extractText(findNodesByClass(beforeCards[0], "price")[0]);
+    assert.strictEqual(beforeStarterPrice, "$40.00", "Explicit price renders before catalog loads");
+    assert(
+      !beforeStarterMeta.includes("Save"),
+      `Explicit-price bundle must omit Save label before catalog loads, got: ${beforeStarterMeta}`
+    );
+
+    // Load catalog data
+    setCatalogData({
+      products: [
+        { id: "salve-18", name: "Salve", price: 18 },
+        { id: "scrub-14", name: "Scrub", price: 14 },
+        { id: "spray-12", name: "Spray", price: 12 },
+        { id: "beard-12", name: "Beard Salve", price: 12 },
+        { id: "sleep-18", name: "Sleep Salve", price: 18 },
+        { id: "shea-20", name: "Shea Butter", price: 20 },
+        { id: "sale-item-orig-20", name: "On-Sale Salve", price: 16, originalPrice: 20 },
+        { id: "butter-24", name: "Body Butter", price: 24 },
+        { id: "luxury-1000", name: "Luxury Item", price: 1000 }
+      ]
+    });
+
+    const cards = findNodesByClass(inst.render(), "cms-mini-card");
+    const cardMeta = (idx) => extractText(findNodesByClass(cards[idx], "cms-mini-card-meta")[0]);
+    const cardPrice = (idx) => {
+      const nodes = findNodesByClass(cards[idx], "price");
+      return nodes.length ? extractText(nodes[0]) : null;
+    };
+
+    assert.strictEqual(cardMeta(0), "3 items · Save 9%", "40 vs 44 shows Save 9%, not backup 10%");
+    assert.strictEqual(
+      cardMeta(1),
+      "2 items · Save 12%",
+      "23 vs 26 shows Save 12%, not backup 10%"
+    );
+    assert.strictEqual(
+      cardMeta(2),
+      "2 items · Save 11%",
+      "34 vs 38 shows Save 11%, not backup 10%"
+    );
+    assert.strictEqual(
+      cardMeta(3),
+      "2 items · Save 9%",
+      "On-sale component uses originalPrice || price (40 vs 44 -> Save 9%)"
+    );
+    assert.strictEqual(cardPrice(4), "$26.00", "Equal-price bundle still renders explicit price");
+    assert.strictEqual(cardMeta(4), "2 items", "price === fullPrice omits Save label");
+    assert.strictEqual(cardPrice(5), "$30.00", "Overpriced bundle still renders explicit price");
+    assert.strictEqual(cardMeta(5), "2 items", "price > fullPrice omits Save label");
+    assert.strictEqual(cardPrice(6), "$999.00", "Sub-0.5% discount bundle still renders price");
+    assert.strictEqual(cardMeta(6), "1 item", "Savings rounding to 0% omits Save label");
+    assert.strictEqual(
+      cardPrice(7),
+      "$34.00",
+      "Unresolved product with explicit price still renders price"
+    );
+    assert.strictEqual(
+      cardMeta(7),
+      "2 items",
+      "Unresolved product with explicit price omits Save label instead of using backup discountPercent"
+    );
+    assert.strictEqual(cardPrice(8), "$22.10", "Unset price computes fallback discounted price");
+    assert.strictEqual(
+      cardMeta(8),
+      "2 items · Save 15%",
+      "Unset price falls back to discountPercent for Save label"
+    );
+    assert.strictEqual(cardMeta(9), "2 items", "Unset price with 0% discount omits Save label");
+
+    inst.componentWillUnmount();
+    resetCatalogData();
+  }
+);
+
+runTest(
+  "StoreConfigPreview bundle savings parity across live bundles in assets/data/catalog-config.json",
+  () => {
+    resetCatalogData();
+    const catalogConfig = JSON.parse(
+      fs.readFileSync(path.join(__dirname, "../assets/data/catalog-config.json"), "utf8")
+    );
+    const catalogProducts = JSON.parse(
+      fs.readFileSync(path.join(__dirname, "../assets/data/products.json"), "utf8")
+    );
+    const liveBundles = Array.isArray(catalogConfig.bundles) ? catalogConfig.bundles : [];
+    assert(liveBundles.length > 0, "Expected live bundles in catalog-config.json");
+
+    setCatalogData({
+      products: catalogProducts.products,
+      catalogConfig
+    });
+
+    const prodMap = new Map(catalogProducts.products.map((p) => [p.id, p]));
+    const inst = new StoreConfigPreview({ entry: { data: catalogConfig } });
+    const cards = findNodesByClass(inst.render(), "cms-mini-card");
+    assert.strictEqual(
+      cards.length,
+      liveBundles.length,
+      "Every live bundle renders a preview card"
+    );
+
+    liveBundles.forEach((b, idx) => {
+      const meta = extractText(findNodesByClass(cards[idx], "cms-mini-card-meta")[0]);
+      const fullPrice = (b.productIds || []).reduce((sum, id) => {
+        const p = prodMap.get(id);
+        return sum + (p ? Number(p.originalPrice) || Number(p.price) : 0);
+      }, 0);
+      const hasSetPrice = typeof b.price === "number" && Number.isFinite(b.price) && b.price > 0;
+      const expectedSavings = hasSetPrice
+        ? fullPrice > b.price
+          ? Math.round(((fullPrice - b.price) / fullPrice) * 100)
+          : 0
+        : Math.round(Math.max(0, Math.min(99, Number(b.discountPercent) || 0)));
+      if (expectedSavings > 0) {
+        assert(
+          meta.includes(`Save ${expectedSavings}%`),
+          `Live bundle ${b.id} must show Save ${expectedSavings}%, got: ${meta}`
+        );
+      } else {
+        assert(!meta.includes("Save"), `Live bundle ${b.id} must omit Save label, got: ${meta}`);
+      }
+    });
+
+    resetCatalogData();
+  }
+);
+
+runTest(
   "StoreConfigPreview renders volumePricing category, optional qualifyingVariant, minQuantity, unitPrice, and paused state",
   () => {
     resetCatalogData();
@@ -2445,6 +3100,192 @@ runTest(
       !clearedText.includes("Backwoods Burnout Recovery Kit") &&
         clearedText.includes("night-ritual-set"),
       "Clearing bundles via bundles: [] empties bundlesById and reverts QuizPreview to raw bundle slug"
+    );
+
+    inst.componentWillUnmount();
+    resetCatalogData();
+  }
+);
+
+runTest(
+  "QuizPreview renders question subtitles and scoring/matching chips with concern resolution, weight defaults, caps, and prototype-key safety",
+  () => {
+    resetCatalogData();
+    const manyCategories = [];
+    for (let i = 0; i < 25; i++) {
+      manyCategories.push("cat-" + i);
+    }
+    const inst = new QuizPreview({
+      entry: {
+        data: {
+          title: "Apothecary Match",
+          questions: [
+            {
+              title: "Step 1 of 3: Choose Your Vibe",
+              subtitle: "Pick the mood that matches your evening.",
+              options: [
+                {
+                  label: "Southern Gothic Calm",
+                  description: "Lavender & dark cedar",
+                  shopConcern: "sleep-relaxation",
+                  scoreWeight: 12,
+                  categories: ["salves", "body", "custom-unknown-cat"],
+                  matchBundles: true,
+                  matchFeatured: true
+                },
+                {
+                  label: "Zero Weight Option",
+                  scoreWeight: 0,
+                  shopConcern: "__proto__",
+                  categories: ["toString", "__proto__"],
+                  matchBundles: false,
+                  matchFeatured: false
+                },
+                {
+                  label: "Omitted Weight & Flood Categories",
+                  shopConcern: "toString",
+                  categories: manyCategories
+                }
+              ]
+            },
+            {
+              title: "Step 2 of 3: No Subtitle Step",
+              options: [
+                {
+                  label: "Non-Finite Weight Option",
+                  scoreWeight: NaN
+                }
+              ]
+            }
+          ]
+        }
+      }
+    });
+
+    inst.componentDidMount();
+    const beforeVdom = inst.render();
+    const steps = findNodesByClass(beforeVdom, "cms-quiz-step");
+    assert.strictEqual(steps.length, 2, "Both quiz steps should render");
+
+    const step0Subtitles = findNodesByClass(steps[0], "cms-quiz-step-subtitle");
+    assert.strictEqual(step0Subtitles.length, 1, "Question subtitle renders when present");
+    assert(
+      extractText(step0Subtitles[0]).includes("Pick the mood that matches your evening."),
+      "Question subtitle text matches q.subtitle"
+    );
+    assert.strictEqual(
+      findNodesByClass(steps[1], "cms-quiz-step-subtitle").length,
+      0,
+      "Question subtitle is omitted when q.subtitle is absent"
+    );
+
+    const step0Cards = findNodesByClass(steps[0], "cms-mini-card");
+    assert.strictEqual(step0Cards.length, 3, "All 3 options in Step 1 should render");
+
+    // Option 0 before catalog loads: raw concern slug, default category labels, explicit weight, both toggles
+    const opt0ChipsBefore = findNodesByClass(step0Cards[0], "cms-stat-pill").map(extractText);
+    assert(opt0ChipsBefore.includes("Weight: 12"), "Positive scoreWeight renders as Weight: 12");
+    assert(
+      opt0ChipsBefore.includes("Shop shelf: sleep-relaxation"),
+      "Unknown/unloaded shopConcern falls back to raw slug"
+    );
+    assert(
+      opt0ChipsBefore.includes("Category: Salves & Balms"),
+      "Known category resolves via resolveCategoryLabel"
+    );
+    assert(
+      opt0ChipsBefore.includes("Category: Body & Skin"),
+      "Second known category resolves via resolveCategoryLabel"
+    );
+    assert(
+      opt0ChipsBefore.includes("Category: custom-unknown-cat"),
+      "Unknown category falls back to raw slug"
+    );
+    assert(
+      opt0ChipsBefore.includes("Matches gift bundles"),
+      "Truthy matchBundles renders plain-language chip"
+    );
+    assert(
+      opt0ChipsBefore.includes("Matches featured products"),
+      "Truthy matchFeatured renders plain-language chip"
+    );
+
+    // Option 1: scoreWeight: 0 is explicit (not default 5), prototype keys safe, falsy toggles omitted
+    const opt1Chips = findNodesByClass(step0Cards[1], "cms-stat-pill").map(extractText);
+    assert(opt1Chips.includes("Weight: 0"), "scoreWeight: 0 renders as Weight: 0, not default");
+    assert(
+      !opt1Chips.some((t) => t.includes("(default)")),
+      "scoreWeight: 0 must not fall back to default"
+    );
+    assert(
+      opt1Chips.includes("Shop shelf: __proto__"),
+      "Prototype key __proto__ in shopConcern falls back safely to raw string"
+    );
+    assert(
+      opt1Chips.includes("Category: toString") && opt1Chips.includes("Category: __proto__"),
+      "Prototype keys in categories fall back safely to raw strings"
+    );
+    assert(
+      !opt1Chips.some((t) => t.includes("[Function") || t.includes("function ")),
+      "Prototype keys must never resolve to Object.prototype functions"
+    );
+    assert(
+      !opt1Chips.includes("Matches gift bundles") &&
+        !opt1Chips.includes("Matches featured products"),
+      "Falsy matchBundles and matchFeatured omit toggle chips"
+    );
+
+    // Option 2: omitted weight defaults to 5, categories capped at MAX_TAG_PILLS (20)
+    const opt2Chips = findNodesByClass(step0Cards[2], "cms-stat-pill").map(extractText);
+    assert(
+      opt2Chips.includes("Weight: 5 (default)"),
+      "Omitted scoreWeight renders as Weight: 5 (default)"
+    );
+    assert(
+      opt2Chips.includes("Shop shelf: toString"),
+      "Prototype key toString in shopConcern falls back safely"
+    );
+    const opt2CatChips = opt2Chips.filter((t) => t.startsWith("Category: "));
+    assert.strictEqual(opt2CatChips.length, 20, "Rendered category chips are capped at 20");
+
+    // Step 2 option: NaN weight falls back to default 5
+    const step1Cards = findNodesByClass(steps[1], "cms-mini-card");
+    const nanChips = findNodesByClass(step1Cards[0], "cms-stat-pill").map(extractText);
+    assert(
+      nanChips.includes("Weight: 5 (default)"),
+      "Non-finite scoreWeight (NaN) falls back to Weight: 5 (default)"
+    );
+
+    // Load concerns and custom category via setCatalogData -> resolves concern shelf name & custom category label
+    setCatalogData({
+      concerns: [{ id: "sleep-relaxation", name: "Wind-Down & Relaxation", icon: "🌙" }],
+      categories: [{ id: "custom-unknown-cat", label: "Custom Rituals" }]
+    });
+    const afterVdom = inst.render();
+    const opt0ChipsAfter = findNodesByClass(
+      findNodesByClass(findNodesByClass(afterVdom, "cms-quiz-step")[0], "cms-mini-card")[0],
+      "cms-stat-pill"
+    ).map(extractText);
+    assert(
+      opt0ChipsAfter.includes("Shop shelf: Wind-Down & Relaxation"),
+      "shopConcern resolves to concern name from catalogState.concernsById"
+    );
+    assert(
+      opt0ChipsAfter.includes("Category: Custom Rituals"),
+      "Custom category resolves to label from catalogState.categories"
+    );
+
+    // Clearing concerns via concerns: [] reverts to raw concern slug
+    setCatalogData({ concerns: [] });
+    const clearedVdom = inst.render();
+    const opt0ChipsCleared = findNodesByClass(
+      findNodesByClass(findNodesByClass(clearedVdom, "cms-quiz-step")[0], "cms-mini-card")[0],
+      "cms-stat-pill"
+    ).map(extractText);
+    assert(
+      opt0ChipsCleared.includes("Shop shelf: sleep-relaxation") &&
+        !opt0ChipsCleared.includes("Shop shelf: Wind-Down & Relaxation"),
+      "Clearing concerns via concerns: [] reverts shopConcern to raw slug"
     );
 
     inst.componentWillUnmount();

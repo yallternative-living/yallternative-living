@@ -792,10 +792,67 @@ body {
 }
 
 .cms-banner-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
   padding: 10px 14px;
   border-radius: 10px;
   font-size: 0.84rem;
   border: 1px solid var(--hide);
+}
+
+.cms-banner-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.cms-banner-link {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  color: inherit;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cms-banner-badges {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.cms-banner-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  background: rgba(214, 155, 92, 0.24);
+  border: 1px solid rgba(214, 155, 92, 0.5);
+  color: var(--paper);
+}
+
+.cms-preview-wrapper[data-preview-theme="light"] .cms-banner-pill {
+  background: rgba(127, 74, 19, 0.12);
+  border-color: rgba(127, 74, 19, 0.38);
+  color: var(--paper);
+}
+
+.cms-banner-pill.is-inactive {
+  background: var(--ink-3);
+  border-color: var(--hide);
+  color: var(--paper-dim);
+  font-weight: 600;
 }
 
 .cms-banner-announcement {
@@ -804,10 +861,59 @@ body {
   border-color: rgba(255, 255, 255, 0.16);
 }
 
+.cms-banner-announcement.announcement-accent-whiskey {
+  background: #d69b5c;
+  color: #17130f;
+  border-color: rgba(23, 19, 15, 0.22);
+}
+
+.cms-banner-announcement.announcement-accent-whiskey .cms-banner-link {
+  background: rgba(23, 19, 15, 0.14);
+}
+
+.cms-preview-wrapper[data-preview-theme="light"]
+  .cms-banner-announcement.announcement-accent-whiskey {
+  background: var(--whiskey, #7f4a13);
+  color: var(--ink, #faf5ea);
+  border-color: rgba(250, 245, 234, 0.22);
+}
+
+.cms-preview-wrapper[data-preview-theme="light"]
+  .cms-banner-announcement.announcement-accent-whiskey
+  .cms-banner-link {
+  background: rgba(250, 245, 234, 0.18);
+}
+
+.cms-banner-announcement.announcement-accent-moss {
+  background: #3e5a4a;
+  color: #f3ead9;
+  border-color: rgba(243, 234, 217, 0.2);
+}
+
+.cms-banner-announcement.announcement-accent-lavender {
+  background: #4a385c;
+  color: #f3ead9;
+  border-color: rgba(243, 234, 217, 0.2);
+}
+
+.cms-banner-announcement.announcement-accent-rust {
+  background: #8a381e;
+  color: #f3ead9;
+  border-color: rgba(243, 234, 217, 0.2);
+}
+
 .cms-banner-seasonal {
   background: rgba(214, 155, 92, 0.16);
   color: var(--paper);
   border-color: rgba(214, 155, 92, 0.45);
+}
+
+.cms-banner-seasonal .cms-banner-link {
+  background: rgba(214, 155, 92, 0.18);
+}
+
+.cms-preview-wrapper[data-preview-theme="light"] .cms-banner-seasonal .cms-banner-link {
+  background: rgba(127, 74, 19, 0.12);
 }
 
 .cms-banner-draft {
@@ -931,10 +1037,56 @@ body {
   display: block;
 }
 
+.cms-brand-media-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.cms-brand-media-item {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--hide);
+  background: var(--ink-2);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cms-brand-media-label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--paper-dim);
+}
+
 .cms-brand-logo-thumb {
   max-height: 44px;
   width: auto;
   object-fit: contain;
+  display: block;
+}
+
+.cms-brand-og-thumb {
+  max-height: 72px;
+  width: auto;
+  max-width: 144px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--hide);
+  display: block;
+}
+
+.cms-story-img {
+  width: 100%;
+  max-height: 190px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid var(--hide);
+  margin: 10px 0;
   display: block;
 }
 
@@ -983,6 +1135,14 @@ body {
   margin: 0 0 8px;
   font-size: 0.94rem;
   color: var(--paper);
+}
+
+.cms-quiz-step-subtitle {
+  margin: 0 0 8px;
+}
+
+.cms-quiz-rule-chips {
+  margin-top: 8px;
 }
 
 .cms-social-grid {

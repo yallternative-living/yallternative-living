@@ -12,15 +12,7 @@
 const fs = require("fs");
 const path = require("path");
 const puppeteer = require("puppeteer");
-const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
-
-function createTestServer() {
-  // serve.js's server, not a copy of path.join(ROOT, req.url): the copy that
-  // lived here served /../../etc/passwd, /.git and node_modules and had no
-  // symlink or Host check (red team, 2026-10-09).
-  const server = createSiteServer(path.resolve(__dirname, ".."));
-  return listenLoopback(server, 0).then(() => ({ server, port: server.address().port }));
-}
+const { startStaticServer } = require("./serve.js");
 
 function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
@@ -88,9 +80,9 @@ function recordFail(msg) {
       recordPass(`Identified exact 9 multi-variant catalog products for comprehensive testing`);
     }
 
-    const { server, port } = await createTestServer();
+    const server = await startStaticServer({ root: path.resolve(__dirname, "..") });
     serverInstance = server;
-    const baseUrl = `http://127.0.0.1:${port}`;
+    const baseUrl = `http://127.0.0.1:${server.address().port}`;
     console.log(`Test server running at ${baseUrl}\n`);
 
     browser = await puppeteer.launch({
