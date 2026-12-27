@@ -566,9 +566,9 @@ a.pdp-ritual-item-name:focus-visible {
     padding-bottom: 72px;
   }
   /* The compare tray and the "new version" toast are pinned to the same
-     bottom edge. The bar is on screen from the first paint now, so they sit
-     on top of it instead of over it; main.js publishes the bar's measured
-     height as --pdp-sticky-h. */
+     bottom edge. Once the sticky bar becomes visible after scrolling past the
+     buy button, they sit on top of it instead of over it; main.js publishes
+     the bar's measured height as --pdp-sticky-h. */
   body.pdp-page:has(.pdp-sticky-bar.is-visible) .yl-compare-bar {
     bottom: calc(var(--pdp-sticky-h, 61px) + var(--space-2));
   }

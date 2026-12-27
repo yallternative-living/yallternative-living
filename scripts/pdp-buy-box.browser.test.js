@@ -34,6 +34,13 @@ const { createStaticServer, listenLoopback } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const PHONE = { width: 375, height: 667, isMobile: true, hasTouch: true, deviceScaleFactor: 1 };
+const PHONE_TALL = {
+  width: 375,
+  height: 812,
+  isMobile: true,
+  hasTouch: true,
+  deviceScaleFactor: 1
+};
 const DESKTOP = { width: 1280, height: 800, deviceScaleFactor: 1 };
 /* The share of the page's own button that has to be on screen (clear of the
    sticky header) before it counts as "the shopper can see it". The same line
@@ -125,13 +132,25 @@ function readFirstScreen(page, onScreen) {
     }
     const bar = q("#pdpStickyBar");
     const barBox = box(bar);
+    const barHasVisibleClass = !!bar && bar.classList.contains("is-visible");
+    const barAriaHidden = bar ? bar.getAttribute("aria-hidden") : null;
     const barShown =
-      !!bar &&
-      bar.classList.contains("is-visible") &&
-      bar.getAttribute("aria-hidden") === "false" &&
+      barHasVisibleClass &&
+      barAriaHidden === "false" &&
       getComputedStyle(bar).visibility !== "hidden" &&
       barBox.top < vh &&
       barBox.bottom <= vh + 1;
+    const variantGroupBox = box(q(".pdp-details .pdp-variant-group"));
+    let variantGroupOverlap = 0;
+    if (barShown && barBox && variantGroupBox) {
+      variantGroupOverlap = Math.max(
+        0,
+        Math.round(
+          Math.min(barBox.bottom, variantGroupBox.bottom) -
+            Math.max(barBox.top, variantGroupBox.top)
+        )
+      );
+    }
     const barBtn = bar ? bar.querySelector(".pdp-sticky-add-btn") : null;
     const isConfiguratorAnchor =
       !!barBtn && barBtn.getAttribute("href") === "#giftCardConfigurator";
@@ -140,6 +159,8 @@ function readFirstScreen(page, onScreen) {
       !!configuratorBox &&
       configuratorBox.h > 0 &&
       Math.min(configuratorBox.bottom, vh) > Math.max(configuratorBox.top, headerBottom);
+    const ctaTargetBox = isConfiguratorAnchor ? configuratorBox : ctaBox;
+    const scrolledPastCta = !!ctaTargetBox && ctaTargetBox.top < headerBottom;
     const title = box(q(".pdp-title"));
     const price = box(q(".pdp-price-row"));
     const details = q(".pdp-details");
@@ -159,8 +180,12 @@ function readFirstScreen(page, onScreen) {
       ctaBottom: ctaBox ? Math.round(ctaBox.bottom) : null,
       ctaOnScreen: isConfiguratorAnchor ? configuratorOnScreen : ctaShare >= onScreenShare,
       ctaFullyOnScreen: !!ctaBox && ctaBox.top >= headerBottom && ctaBox.bottom <= vh,
+      scrolledPastCta,
       hasBar: !!bar,
+      barHasVisibleClass,
+      barAriaHidden,
       barShown,
+      variantGroupOverlap,
       barHasButton: !!barBtn && barBtn.getBoundingClientRect().height >= 44,
       titleBottom: title ? Math.round(title.bottom) : null,
       titleTop: title ? Math.round(title.top) : null,
@@ -199,12 +224,22 @@ async function run() {
   try {
     browser = await puppeteer.launch({ headless: true, args: ["--no-sandbox"] });
 
-    /* ---- 1-3: every page, phone then desktop ---- */
-    const phoneFails = { name: [], price: [], oneAdd: [], scroll: [], order: [], crumb: [] };
+    /* ---- 1-3: every page, phone (375x667 + 375x812) then desktop ---- */
+    const phoneFails = {
+      name: [],
+      price: [],
+      initialHidden: [],
+      variantOverlap: [],
+      scrollPastShow: [],
+      scrollBackHide: [],
+      tallInitialHidden: [],
+      tallVariantOverlap: [],
+      scroll: [],
+      order: [],
+      crumb: []
+    };
     const deskFails = { cta: [], bar: [] };
     const reserveFails = [];
-    let barAtLoad = 0;
-    let buttonAtLoad = 0;
     let spoofHeld = true;
     let maxShift = 0;
     let shiftMeasured = true;
@@ -221,18 +256,61 @@ async function run() {
       if (!(m.priceBottom !== null && m.priceBottom <= m.vh)) {
         phoneFails.price.push(`${slug} price bottom ${m.priceBottom}`);
       }
-      /* Exactly one: the bar while the button is off screen, the button
-         alone once it is on. Both missing subjects fail too. */
-      if (!m.hasCta || !m.hasBar || !m.barHasButton || m.ctaOnScreen === m.barShown) {
-        phoneFails.oneAdd.push(
-          `${slug} button ${m.ctaTop}-${m.ctaBottom} onScreen=${m.ctaOnScreen} bar=${m.barShown}`
+      /* At scroll position 0, #pdpStickyBar must stay hidden (no .is-visible,
+         aria-hidden="true") and overlap .pdp-variant-group by 0px. */
+      if (
+        !m.hasCta ||
+        !m.hasBar ||
+        !m.barHasButton ||
+        m.barHasVisibleClass ||
+        m.barAriaHidden !== "true"
+      ) {
+        phoneFails.initialHidden.push(
+          `${slug} visible=${m.barHasVisibleClass} ariaHidden=${m.barAriaHidden} ctaTop=${m.ctaTop}`
         );
       }
-      if (m.barShown) barAtLoad++;
-      else if (m.ctaOnScreen) buttonAtLoad++;
-      if (m.barShown && m.bodyPadBottom < m.barHeight) {
-        reserveFails.push(`${slug} pad ${m.bodyPadBottom} < bar ${m.barHeight}`);
+      if (m.variantGroupOverlap > 0) {
+        phoneFails.variantOverlap.push(`${slug} overlap=${m.variantGroupOverlap}px`);
       }
+
+      /* Scroll past the primary CTA (or #giftCardConfigurator) and verify the
+         sticky bar activates and reserves bottom padding. */
+      await page.evaluate(() =>
+        window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" })
+      );
+      await sleep(250);
+      const afterScroll = await readFirstScreen(page, ON_SCREEN);
+      if (afterScroll.shift !== null) maxShift = Math.max(maxShift, afterScroll.shift);
+      if (!afterScroll.barShown || afterScroll.ctaOnScreen) {
+        phoneFails.scrollPastShow.push(
+          `${slug} barShown=${afterScroll.barShown} ctaOnScreen=${afterScroll.ctaOnScreen}`
+        );
+      }
+      if (afterScroll.barShown && afterScroll.bodyPadBottom < afterScroll.barHeight) {
+        reserveFails.push(
+          `${slug} pad ${afterScroll.bodyPadBottom} < bar ${afterScroll.barHeight}`
+        );
+      }
+
+      /* Scroll back so the primary CTA (or configurator) is in view and verify
+         the sticky bar hides again. */
+      await page.evaluate(() => {
+        const barBtn = document.querySelector("#pdpStickyBar .pdp-sticky-add-btn");
+        const isGc = barBtn && barBtn.getAttribute("href") === "#giftCardConfigurator";
+        const target = isGc
+          ? document.getElementById("giftCardConfigurator")
+          : document.querySelector(".pdp-actions .pdp-cta-btn");
+        if (target) target.scrollIntoView({ block: "center", behavior: "instant" });
+      });
+      await sleep(250);
+      const backInView = await readFirstScreen(page, ON_SCREEN);
+      if (backInView.shift !== null) maxShift = Math.max(maxShift, backInView.shift);
+      if (backInView.barHasVisibleClass || backInView.barAriaHidden !== "true") {
+        phoneFails.scrollBackHide.push(
+          `${slug} visible=${backInView.barHasVisibleClass} ariaHidden=${backInView.barAriaHidden}`
+        );
+      }
+
       if (m.docWidth > m.vw) phoneFails.scroll.push(`${slug} ${m.docWidth}px wide`);
       const iPrice = m.order.indexOf("pdp-price-row");
       const iActions = m.order.indexOf("pdp-actions");
@@ -257,6 +335,24 @@ async function run() {
         );
       }
 
+      /* Also verify scrollY = 0 at 375x812 (tall mobile viewport) */
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+      await page.setViewport(PHONE_TALL);
+      await page.reload({ waitUntil: "networkidle2" });
+      await page.evaluate(() => document.fonts && document.fonts.ready);
+      await sleep(250);
+      const tall = await readFirstScreen(page, ON_SCREEN);
+      if (tall.shift !== null) maxShift = Math.max(maxShift, tall.shift);
+      if (tall.barHasVisibleClass || tall.barAriaHidden !== "true") {
+        phoneFails.tallInitialHidden.push(
+          `${slug} visible=${tall.barHasVisibleClass} ariaHidden=${tall.barAriaHidden}`
+        );
+      }
+      if (tall.variantGroupOverlap > 0) {
+        phoneFails.tallVariantOverlap.push(`${slug} overlap=${tall.variantGroupOverlap}px`);
+      }
+
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
       await page.setViewport(DESKTOP);
       await page.reload({ waitUntil: "networkidle2" });
       await page.evaluate(() => document.fonts && document.fonts.ready);
@@ -267,7 +363,9 @@ async function run() {
       await page.browserContext().close();
     }
 
-    console.log(`\n1. first screen at ${PHONE.width}x${PHONE.height}, all ${pages.length} pages`);
+    console.log(
+      `\n1. first screen & scroll-past at ${PHONE.width}x${PHONE.height} and ${PHONE_TALL.width}x${PHONE_TALL.height}, all ${pages.length} pages`
+    );
     check("navigator.webdriver was false on every page (the spoof held)", spoofHeld);
     check(
       "the product name is fully on the first screen",
@@ -280,22 +378,43 @@ async function run() {
       phoneFails.price.join("; ")
     );
     check(
-      "exactly one Add control is on the first screen: the page's own button, or the sticky bar",
-      phoneFails.oneAdd.length === 0,
-      phoneFails.oneAdd.join("; ")
+      "at 375x667 scrollY=0, #pdpStickyBar is hidden (.is-visible absent, aria-hidden='true') on all pages",
+      phoneFails.initialHidden.length === 0,
+      phoneFails.initialHidden.join("; ")
     );
     check(
-      `both cases were exercised (bar on ${barAtLoad} pages, the page's own button on ${buttonAtLoad})`,
-      barAtLoad > 0 && barAtLoad + buttonAtLoad === pages.length
+      "at 375x667 scrollY=0, #pdpStickyBar overlaps .pdp-variant-group by 0px on all pages",
+      phoneFails.variantOverlap.length === 0,
+      phoneFails.variantOverlap.join("; ")
     );
     check(
-      "the page reserves the bar's height at the bottom, so it never covers the last of the footer",
+      "at 375x812 scrollY=0, #pdpStickyBar is hidden (.is-visible absent, aria-hidden='true') on all pages",
+      phoneFails.tallInitialHidden.length === 0,
+      phoneFails.tallInitialHidden.join("; ")
+    );
+    check(
+      "at 375x812 scrollY=0, #pdpStickyBar overlaps .pdp-variant-group by 0px on all pages",
+      phoneFails.tallVariantOverlap.length === 0,
+      phoneFails.tallVariantOverlap.join("; ")
+    );
+    check(
+      "scrolling past the primary buy button activates #pdpStickyBar on all pages",
+      phoneFails.scrollPastShow.length === 0,
+      phoneFails.scrollPastShow.join("; ")
+    );
+    check(
+      "scrolling back to the primary buy button hides #pdpStickyBar on all pages",
+      phoneFails.scrollBackHide.length === 0,
+      phoneFails.scrollBackHide.join("; ")
+    );
+    check(
+      "the page reserves the bar's height at the bottom when active, so it never covers the last of the footer",
       reserveFails.length === 0,
       reserveFails.join("; ")
     );
     check("no page scrolls sideways", phoneFails.scroll.length === 0, phoneFails.scroll.join("; "));
     check(
-      "layout shift was measured, and no page shifts while it loads (max " +
+      "layout shift was measured, and no page shifts while loading or scrolling (max " +
         maxShift.toFixed(4) +
         ")",
       shiftMeasured && maxShift < 0.01
@@ -333,8 +452,11 @@ async function run() {
       const page = await openPage(browser, base, "/products/frankincense-salve.html", PHONE);
       const start = await readFirstScreen(page, ON_SCREEN);
       check(
-        "the bar is up at first paint (the button starts below the fold here)",
-        start.barShown && !start.ctaOnScreen
+        "the bar stays hidden at first paint while the button starts below the fold",
+        !start.barHasVisibleClass &&
+          start.barAriaHidden === "true" &&
+          !start.ctaOnScreen &&
+          start.variantGroupOverlap === 0
       );
       const total = await page.evaluate(
         () => document.documentElement.scrollHeight - window.innerHeight
@@ -348,21 +470,24 @@ async function run() {
         await sleep(120);
         const s = await readFirstScreen(page, ON_SCREEN);
         steps++;
-        if (s.ctaOnScreen === s.barShown)
-          bad.push(`y=${y} button=${s.ctaOnScreen} bar=${s.barShown}`);
+        const expectedBar = !s.ctaOnScreen && s.scrolledPastCta;
+        if (s.barShown !== expectedBar || (s.ctaOnScreen && s.barShown))
+          bad.push(`y=${y} button=${s.ctaOnScreen} past=${s.scrolledPastCta} bar=${s.barShown}`);
         if (s.ctaOnScreen && !s.barShown) sawButtonAlone = true;
         if (sawButtonAlone && s.barShown && !s.ctaOnScreen) sawBarAfter = true;
       }
       check(
-        `at every one of ${steps} scroll positions exactly one Add control is on screen`,
+        `at every one of ${steps} scroll positions #pdpStickyBar activates only after scrolling past the CTA and never doubles up`,
         steps > 10 && bad.length === 0,
         bad.slice(0, 5).join("; ")
       );
-      /* The edge the 90px steps can walk straight over: the button whole and
-         just under the stuck header. The bar's observer used to discount the
-         header's position at LOAD, 38px lower than where it sticks on a
-         phone (the announcement bar above it scrolls away), and showed the
-         bar here over a button in full view. */
+      /* Open the sticky variant sheet while scrolled past CTA, then scroll back
+         to 14px under the stuck header and verify both bar and sheet close. */
+      await page.evaluate(() => {
+        const trigger = document.getElementById("pdpStickyVariantTrigger");
+        if (trigger) trigger.click();
+      });
+      await sleep(100);
       const stuck = await page.evaluate(() => {
         const header = document.querySelector(".site-header");
         const cta = document.querySelector(".pdp-actions .pdp-cta-btn");
@@ -376,16 +501,27 @@ async function run() {
       });
       await sleep(400);
       const under = await readFirstScreen(page, ON_SCREEN);
+      const sheetClosed = await page.evaluate(() => {
+        const sheet = document.getElementById("pdpStickyVariantSheet");
+        return !sheet || sheet.hidden;
+      });
       check(
-        "with the button whole and 14px under the stuck header, the bar stays away",
+        "with the button whole and 14px under the stuck header, the bar hides and closes #pdpStickyVariantSheet",
         stuck !== null &&
           under.ctaOnScreen &&
           !under.barShown &&
+          sheetClosed &&
           Math.abs(under.ctaTop - (stuck + 14)) <= 2,
-        JSON.stringify({ stuck, ctaTop: under.ctaTop, bar: under.barShown, on: under.ctaOnScreen })
+        JSON.stringify({
+          stuck,
+          ctaTop: under.ctaTop,
+          bar: under.barShown,
+          on: under.ctaOnScreen,
+          sheetClosed
+        })
       );
-      check("the bar steps aside while the page's own button is on screen", sawButtonAlone);
-      check("and comes back once the button has scrolled away above", sawBarAfter);
+      check("the bar stays away while the page's own button is on screen", sawButtonAlone);
+      check("and appears once the button has scrolled away above", sawBarAfter);
       const end = await readFirstScreen(page, ON_SCREEN);
       check(
         "showing and hiding the bar moves nothing on the page (shift " +
@@ -462,10 +598,12 @@ async function run() {
           reloaded.barSelect === "1 oz",
         JSON.stringify(reloaded)
       );
-      // Add from the bar while the page's own button is still below the fold.
-      await page.evaluate(() => window.scrollTo(0, 0));
+      // Scroll past the buy button so the bar activates, then add from the bar.
+      await page.evaluate(() =>
+        window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" })
+      );
       await sleep(250);
-      const top = await readFirstScreen(page, ON_SCREEN);
+      const scrolled = await readFirstScreen(page, ON_SCREEN);
       await page.evaluate(() => document.querySelector(".pdp-sticky-add-btn").click());
       await sleep(600);
       const cart = await page.evaluate(() => {
@@ -476,8 +614,8 @@ async function run() {
         }
       });
       check(
-        "the bar adds the chosen size from the first screen, at that size's price",
-        top.barShown &&
+        "the bar adds the chosen size after scrolling past the buy button, at that size's price",
+        scrolled.barShown &&
           Array.isArray(cart) &&
           cart.length === 1 &&
           cart[0].id === "frankincense-salve" &&

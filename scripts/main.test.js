@@ -2991,11 +2991,10 @@ eq(
   "sticky bar observer discounts the sticky header: a button behind it is not on screen"
 );
 
-/* The bug this replaces: the bar only ever appeared once the buy box had been
-   scrolled PAST (boundingClientRect.top < 0). On a phone the buy box starts
-   below the first screen, so between the first paint and the button there was
-   no Add control at all. A button that is not on screen means the bar is,
-   whichever side of the viewport the button is on. */
+/* Sticky bar stays hidden on initial load while the buy button is below the
+   fold (boundingClientRect.top >= headerBottom), avoiding first-paint clipping
+   of above-the-fold variant pills. It appears only after scrolling past the
+   buy button above the sticky header with < 60% visibility. */
 mockWindow.innerWidth = 375;
 observerCb([
   {
@@ -3006,8 +3005,63 @@ observerCb([
   }
 ]);
 assert(
+  !testStickyBarEl.classList.contains("is-visible"),
+  "sticky bar stays hidden on a phone while the buy button is still BELOW the fold"
+);
+assert(
+  testStickyBarEl.getAttribute("aria-hidden") === "true",
+  "sticky bar keeps aria-hidden='true' while hidden below the fold"
+);
+eq(
+  mockDocument.documentElement.style.getPropertyValue("--pdp-sticky-h") || "",
+  "",
+  "sticky bar does not publish --pdp-sticky-h while hidden"
+);
+
+// A sliver of the button peeking in from below the fold keeps the bar hidden.
+observerCb([
+  {
+    target: testPrimaryCtaEl,
+    isIntersecting: true,
+    intersectionRatio: 0.3,
+    boundingClientRect: { top: 829 }
+  }
+]);
+assert(
+  !testStickyBarEl.classList.contains("is-visible"),
+  "sticky bar stays hidden while the buy button enters from below the fold"
+);
+
+// The real button is on screen: one Add control, not two.
+observerCb([
+  {
+    target: testPrimaryCtaEl,
+    isIntersecting: true,
+    intersectionRatio: 1,
+    boundingClientRect: { top: 400 }
+  }
+]);
+assert(
+  !testStickyBarEl.classList.contains("is-visible"),
+  "sticky bar stays hidden when the buy button is on screen (never two Add controls)"
+);
+assert(
+  testStickyBarEl.getAttribute("aria-hidden") === "true",
+  "sticky bar sets aria-hidden='true' when hidden"
+);
+
+// Button scrolled above sticky header (headerBottom=103) with < 60% visible: bar appears.
+observerCb([
+  {
+    target: testPrimaryCtaEl,
+    isIntersecting: true,
+    intersectionRatio: 0.3,
+    boundingClientRect: { top: 80 }
+  }
+]);
+assert(
   testStickyBarEl.classList.contains("is-visible"),
-  "sticky bar is visible on a phone while the buy button is still BELOW the fold"
+  "sticky bar appears when the buy button scrolls above the sticky header with < 60% visible"
 );
 assert(
   testStickyBarEl.getAttribute("aria-hidden") === "false",
@@ -3024,39 +3078,7 @@ eq(
   "syncStickyReserve leaves scroll-padding-bottom to CSS tokens rather than writing inline styles"
 );
 
-// A sliver of the button peeking in is not a usable button: the bar stays.
-observerCb([
-  {
-    target: testPrimaryCtaEl,
-    isIntersecting: true,
-    intersectionRatio: 0.3,
-    boundingClientRect: { top: 829 }
-  }
-]);
-assert(
-  testStickyBarEl.classList.contains("is-visible"),
-  "sticky bar stays while less than 60% of the buy button is on screen"
-);
-
-// The real button is on screen: one Add control, not two.
-observerCb([
-  {
-    target: testPrimaryCtaEl,
-    isIntersecting: true,
-    intersectionRatio: 1,
-    boundingClientRect: { top: 400 }
-  }
-]);
-assert(
-  !testStickyBarEl.classList.contains("is-visible"),
-  "sticky bar loses .is-visible when the buy button is on screen (never two Add controls)"
-);
-assert(
-  testStickyBarEl.getAttribute("aria-hidden") === "true",
-  "sticky bar sets aria-hidden='true' when hidden"
-);
-
-// Scrolled past the buy box: the bar comes back.
+// Scrolled completely past the buy box: the bar stays visible.
 observerCb([
   {
     target: testPrimaryCtaEl,
@@ -3067,7 +3089,27 @@ observerCb([
 ]);
 assert(
   testStickyBarEl.classList.contains("is-visible"),
-  "sticky bar gains .is-visible when the buy button scrolls past the top on mobile"
+  "sticky bar stays .is-visible when the buy button scrolls past the top on mobile"
+);
+
+// Scrolling back so the button is on screen hides the bar and clears reserve.
+observerCb([
+  {
+    target: testPrimaryCtaEl,
+    isIntersecting: true,
+    intersectionRatio: 0.7,
+    boundingClientRect: { top: 120 }
+  }
+]);
+assert(
+  !testStickyBarEl.classList.contains("is-visible") &&
+    testStickyBarEl.getAttribute("aria-hidden") === "true",
+  "sticky bar hides when scrolling back to the buy button"
+);
+eq(
+  mockDocument.documentElement.style.getPropertyValue("--pdp-sticky-h") || "",
+  "",
+  "syncStickyReserve clears --pdp-sticky-h when the sticky bar hides"
 );
 
 // Desktop: hidden wherever the button is.
@@ -3304,6 +3346,20 @@ assert(
   !gcStickyBarEl.classList.contains("is-visible") &&
     gcStickyBarEl.getAttribute("aria-hidden") === "true",
   "gift card sticky bar stays hidden on mobile when #giftCardConfigurator intersects at scrollY=0"
+);
+
+observerCb([
+  {
+    target: gcConfiguratorEl,
+    isIntersecting: false,
+    intersectionRatio: 0,
+    boundingClientRect: { top: 900 }
+  }
+]);
+assert(
+  !gcStickyBarEl.classList.contains("is-visible") &&
+    gcStickyBarEl.getAttribute("aria-hidden") === "true",
+  "gift card sticky bar stays hidden on mobile when #giftCardConfigurator starts below the fold"
 );
 
 observerCb([
