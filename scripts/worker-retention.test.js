@@ -3489,7 +3489,7 @@ async function testFrontEnd() {
     "welcome.html gives Start Shopping id=welcomeShopCta and keeps .btn-primary as the no-JS default"
   );
   assert(
-    /<a\s+class="btn btn-ghost"\s+href="index\.html">Back To Home<\/a>/.test(welcomeHtml),
+    /<a\s+class="btn btn-ghost"\s+href="\/">Back To Home<\/a>/.test(welcomeHtml),
     "welcome.html styles Back To Home as .btn-ghost"
   );
 

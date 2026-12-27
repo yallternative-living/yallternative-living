@@ -613,8 +613,19 @@ dialog.shop-filter-sheet[open]::backdrop {
   border-top: 1px solid var(--hide);
   flex: 0 0 auto;
   & .btn {
-    flex: 1 1 0;
+    flex: 0 1 auto;
+    min-width: 0;
     min-height: 44px;
+    padding: 10px 14px;
+    flex-wrap: wrap;
+    row-gap: 2px;
+    column-gap: 0.35em;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.25;
+  }
+  & #shopSheetApplyBtn {
+    flex: 1 1 auto;
   }
 }
 body.shop-sheet-open {
@@ -624,7 +635,10 @@ body.shop-sheet-open {
    (syncSheetApplyCount in main.js). */
 .shop-sheet-apply-count {
   font-weight: 500;
-  white-space: nowrap;
+  white-space: normal;
+}
+.shop-sheet-apply-count:empty {
+  display: none;
 }
 
 @media (max-width: 767px) {
@@ -758,14 +772,38 @@ body.shop-sheet-open {
     box-shadow: 0 -8px 22px rgba(60, 40, 20, 0.16);
   }
 }
-/* Isolate layout/style recalculations without collapsing off-screen geometry
-   (content-visibility: auto on variable-height sections causes overlap blind spots in axe). */
-#shopGrid > .card,
+/* Isolate layout/style recalculations; defer rendering of off-screen catalog cards
+   (past the first above-the-fold row) and below-the-fold sections with explicit
+   intrinsic size hints so variable-height sections do not collapse to zero height. */
+#shopGrid > .card {
+  contain: layout style;
+}
+#shopGrid > .card:nth-child(n + 4) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 560px;
+}
 #gift-sets,
 #custom-box-section,
 #apothecary-quiz-section,
-#shopSocialFeed {
+#shopSocialFeed,
+#shop-faq {
   contain: layout style;
+  content-visibility: auto;
+}
+#gift-sets {
+  contain-intrinsic-block-size: auto 1200px;
+}
+#custom-box-section {
+  contain-intrinsic-block-size: auto 900px;
+}
+#apothecary-quiz-section {
+  contain-intrinsic-block-size: auto 260px;
+}
+#shopSocialFeed {
+  contain-intrinsic-block-size: auto 640px;
+}
+#shop-faq {
+  contain-intrinsic-block-size: auto 620px;
 }
 @media (max-width: 359px) {
   /* 320px: the row must stay on one line; the labels stay (an icon-only

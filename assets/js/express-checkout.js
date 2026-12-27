@@ -183,6 +183,14 @@
     return raw;
   }
 
+  function tr(opts, key, fallback) {
+    var fn = opts && typeof opts.tr === "function" ? opts.tr : null;
+    if (fn) return fn(key, null, fallback);
+    var t = root && typeof root.YL_T === "function" ? root.YL_T : null;
+    var r = t ? t(key) : "";
+    return r && r !== key ? r : fallback;
+  }
+
   function quoteErrorMessage(current, res, data) {
     if (current && typeof current.formatError === "function") {
       var formatted = current.formatError(res, data);
@@ -191,7 +199,11 @@
     if (data && typeof data.error === "string" && data.error.trim()) {
       return data.error.trim();
     }
-    return "Unable to update shipping. Please check your address and try again.";
+    return tr(
+      current,
+      "cart.err_express_shipping_failed",
+      "Unable to update shipping. Please check your address and try again."
+    );
   }
 
   /**
@@ -201,6 +213,57 @@
    * @param {!Object} opts
    * @return {!Promise<{mounted: boolean, available?: boolean}>}
    */
+  function resolvePayload(current, forConfirm) {
+    return Promise.resolve(
+      typeof current.getPayload === "function" ? current.getPayload(forConfirm) : null
+    );
+  }
+
+  function refreshPickupQuote(c) {
+    if (!c || !c.opts || !c.opts.isPickup) return;
+    var qSeq = (c.pickupQuoteSeq = (c.pickupQuoteSeq || 0) + 1);
+    resolvePayload(c.opts, false)
+      .then(function (payload) {
+        if (
+          c.pickupQuoteSeq !== qSeq ||
+          controllers[c.surface] !== c ||
+          !payload ||
+          payload.__promoGate ||
+          !Array.isArray(payload.items) ||
+          !payload.items.length ||
+          !payload.pickupMarket
+        ) {
+          return null;
+        }
+        return postExpress(Object.assign({}, payload, { action: "quote" }));
+      })
+      .then(function (out) {
+        if (c.pickupQuoteSeq !== qSeq || controllers[c.surface] !== c || !out) return;
+        var res = out.res;
+        var data = out.data;
+        if (!res || !res.ok || !data || !data.ok) return;
+        if (typeof data.amountCents === "number" && data.amountCents >= STRIPE_MIN_CHARGE_CENTS) {
+          c.pickupQuote = {
+            amountCents: data.amountCents,
+            lineItems: Array.isArray(data.lineItems) ? data.lineItems : null
+          };
+          if (
+            c.amountCents !== data.amountCents &&
+            c.elements &&
+            typeof c.elements.update === "function"
+          ) {
+            c.amountCents = data.amountCents;
+            try {
+              c.elements.update({ amount: data.amountCents });
+            } catch {
+              /* ignore transient update error */
+            }
+          }
+        }
+      })
+      .catch(function () {});
+  }
+
   function mount(opts) {
     opts = opts || {};
     var surface = opts.surface || "cart";
@@ -218,6 +281,12 @@
     var existing = controllers[surface];
     if (existing && existing.mountEl === mountEl && existing.pk === pk && existing.elements) {
       existing.opts = opts;
+      if (opts.isPickup) {
+        existing.lastShippingAddress = null;
+      } else {
+        existing.pickupQuote = null;
+        existing.pickupQuoteSeq = (existing.pickupQuoteSeq || 0) + 1;
+      }
       if (typeof existing.elements.update === "function" && existing.amountCents !== amountCents) {
         existing.amountCents = amountCents;
         try {
@@ -226,6 +295,7 @@
           /* ignore transient update error */
         }
       }
+      if (opts.isPickup) refreshPickupQuote(existing);
       if (existing.ready) {
         setFallbackState(mountEl, fallbackEl, existing.available);
       } else {
@@ -272,10 +342,13 @@
           available: false,
           ready: false,
           lastShippingAddress: null,
+          pickupQuote: null,
+          pickupQuoteSeq: 0,
           opts: opts
         };
         controllers[surface] = ctrl;
         watchTheme();
+        if (opts.isPickup) refreshPickupQuote(ctrl);
 
         element.on("ready", function (ev) {
           var available = hasAnyWallet(ev && ev.availablePaymentMethods);
@@ -303,27 +376,32 @@
               ? current.hasPhysicalItems()
               : current.hasPhysicalItems !== false
           );
+          var isPickup = Boolean(
+            typeof current.isPickup === "function" ? current.isPickup() : current.isPickup
+          );
+          var needsShipping = hasPhysical && !isPickup;
           var subCents = Math.round(Number(current.subtotalCents || ctrl.amountCents) || 0);
           var thresholdCents = Math.round(Number(current.freeShippingThresholdCents || 4000) || 0);
           var resolveOpts = {
             emailRequired: true,
-            billingAddressRequired: !hasPhysical,
-            shippingAddressRequired: hasPhysical
+            billingAddressRequired: !needsShipping,
+            shippingAddressRequired: needsShipping
           };
-          if (hasPhysical) {
+          if (needsShipping) {
             resolveOpts.allowedShippingCountries = ["US"];
             resolveOpts.shippingRates = defaultShippingRatesFor(true, subCents, thresholdCents);
+          } else if (
+            isPickup &&
+            ctrl.pickupQuote &&
+            Array.isArray(ctrl.pickupQuote.lineItems) &&
+            ctrl.pickupQuote.lineItems.length
+          ) {
+            resolveOpts.lineItems = ctrl.pickupQuote.lineItems;
           }
           if (ev && typeof ev.resolve === "function") {
             ev.resolve(resolveOpts);
           }
         });
-
-        function resolvePayload(current, forConfirm) {
-          return Promise.resolve(
-            typeof current.getPayload === "function" ? current.getPayload(forConfirm) : null
-          );
-        }
 
         element.on("shippingaddresschange", function (ev) {
           var current = ctrl.opts;
@@ -479,13 +557,18 @@
                   fail(submitRes.error.message);
                   return null;
                 }
-                var shippingAddress =
-                  (ev && ev.shippingAddress && ev.shippingAddress.address) ||
-                  ctrl.lastShippingAddress ||
-                  null;
+                var isPickup = Boolean(
+                  typeof current.isPickup === "function" ? current.isPickup() : current.isPickup
+                );
+                var shippingAddress = isPickup
+                  ? null
+                  : (ev && ev.shippingAddress && ev.shippingAddress.address) ||
+                    ctrl.lastShippingAddress ||
+                    null;
                 var billingDetails = (ev && ev.billingDetails) || {};
                 var createBody = Object.assign({}, payload, {
                   action: "create",
+                  checkoutSource: ctrl.surface === "pdp" ? "buy_now" : "cart",
                   shippingAddress: shippingAddress,
                   shippingName:
                     (ev && ev.shippingAddress && ev.shippingAddress.name) ||
@@ -525,6 +608,11 @@
               if (!out) return null;
               var res = out.res;
               var data = out.data;
+              var genericFailMsg = tr(
+                current,
+                "cart.err_express_checkout_failed",
+                "Express checkout failed. Please try again."
+              );
               var clientSecret = data && (data.clientSecret || data.client_secret);
               if (!res || !res.ok || !clientSecret) {
                 rejectPaymentSheet();
@@ -534,7 +622,7 @@
                       fail(
                         (typeof msg === "string" && msg) ||
                           (data && typeof data.error === "string" && data.error) ||
-                          "Express checkout failed. Please try again."
+                          genericFailMsg
                       );
                       return null;
                     }
@@ -545,7 +633,7 @@
                 fail(
                   formatted ||
                     (data && typeof data.error === "string" && data.error) ||
-                    "Express checkout failed. Please try again."
+                    genericFailMsg
                 );
                 return null;
               }
@@ -559,8 +647,11 @@
               }
               var amountChanged =
                 typeof data.amountCents === "number" && data.amountCents !== ctrl.amountCents;
-              var taxFallbackMsg =
-                "Sales tax updated your order total. Please complete your order using standard Checkout.";
+              var taxFallbackMsg = tr(
+                current,
+                "cart.err_express_tax_updated",
+                "Sales tax updated your order total. Please complete your order using standard Checkout."
+              );
               if (amountChanged) {
                 ctrl.amountCents = data.amountCents;
                 if (
@@ -588,7 +679,12 @@
                     fail(
                       amountChanged
                         ? taxFallbackMsg
-                        : confirmRes.error.message || "Payment could not be confirmed."
+                        : confirmRes.error.message ||
+                            tr(
+                              current,
+                              "cart.err_express_payment_unconfirmed",
+                              "Payment could not be confirmed."
+                            )
                     );
                     return;
                   }
@@ -598,7 +694,15 @@
                 });
             })
             .catch(function (err) {
-              fail(err && err.message ? err.message : "Express checkout failed. Please try again.");
+              fail(
+                err && err.message
+                  ? err.message
+                  : tr(
+                      current,
+                      "cart.err_express_checkout_failed",
+                      "Express checkout failed. Please try again."
+                    )
+              );
             });
         });
 
@@ -679,14 +783,12 @@
       String(item.id).indexOf("ticket-") === 0;
     var isPickup =
       typeof opts.isPickup === "function" ? Boolean(opts.isPickup()) : Boolean(opts.isPickup);
-    if (isPickup && !isDigital) {
-      unmount("pdp");
-      setFallbackState(mountEl, fallbackEl, false);
-      return Promise.resolve({ mounted: false });
-    }
     var thresholdCents = Math.round(Number(opts.freeShippingThresholdCents || 4000) || 0);
     var shippingCents =
-      subtotalCents > 0 && !isDigital && !(thresholdCents > 0 && subtotalCents >= thresholdCents)
+      subtotalCents > 0 &&
+      !isDigital &&
+      !isPickup &&
+      !(thresholdCents > 0 && subtotalCents >= thresholdCents)
         ? 1000
         : 0;
     var fullPriceCents =
@@ -732,6 +834,7 @@
       subtotalCents: subtotalCents,
       freeShippingThresholdCents: thresholdCents,
       hasPhysicalItems: !isDigital,
+      isPickup: isPickup,
       getPayload: function (forConfirm) {
         var latestBtn =
           (typeof document !== "undefined" && document.getElementById("pdpBuyNow")) || buyBtn;
@@ -843,6 +946,7 @@
         }
       },
       formatError: opts.formatError,
+      tr: opts.tr || (opts.promoUiCtx && opts.promoUiCtx.tr),
       onRefusal: opts.onRefusal,
       onError: opts.onError,
       onConfirmStart: opts.onConfirmStart,
@@ -917,13 +1021,20 @@
             open: open,
             footEl: ctx && ctx.footEl,
             hasItems: Boolean(state && state.items && state.items.length > 0),
-            isPickup: Boolean(state && state.isPickup && ctx && ctx.hasPhysical),
+            isPickup: Boolean(
+              state &&
+              state.isPickup &&
+              ctx &&
+              ctx.hasPhysical &&
+              state.pickupMarket &&
+              state.pickupMarket !== "Local Market Pick-up (Selected at Market)"
+            ),
             totalDue: ctx && ctx.totalDue,
             subtotalCents: Math.round(physicalSubtotalFn((state && state.items) || []) * 100),
             freeShippingThresholdCents: Math.round(freeShipThresholdFn() * 100),
             hasPhysicalItems: Boolean(ctx && ctx.hasPhysical),
             getPayload: function () {
-              return buildBodyFn(false);
+              return buildBodyFn(true);
             },
             formatError: cartCtx
               ? function (res, data) {
@@ -953,12 +1064,13 @@
                   }
                 : null,
             onError: onError,
-            onReady: onReady
+            onReady: onReady,
+            tr: cartCtx && cartCtx.tr
           };
     var mountEl = cfg.footEl && cfg.footEl.querySelector(".yl-cart-express-slot");
     var badgesEl = cfg.footEl && cfg.footEl.querySelector(".yl-cart-trust-badges");
     var amountCents = Math.round((Number(cfg.totalDue) || 0) * 100);
-    if (!cfg.pk || !cfg.open || !mountEl || !cfg.hasItems || cfg.isPickup || amountCents < 50) {
+    if (!cfg.pk || !cfg.open || !mountEl || !cfg.hasItems || amountCents < 50) {
       unmount("cart");
       setFallbackState(mountEl, badgesEl, false);
       return Promise.resolve({ mounted: false });
@@ -972,8 +1084,10 @@
       subtotalCents: cfg.subtotalCents,
       freeShippingThresholdCents: cfg.freeShippingThresholdCents,
       hasPhysicalItems: cfg.hasPhysicalItems,
+      isPickup: Boolean(cfg.isPickup),
       getPayload: cfg.getPayload,
       formatError: cfg.formatError,
+      tr: cfg.tr,
       onRefusal: cfg.onRefusal,
       onError: cfg.onError,
       onReady: cfg.onReady
@@ -1002,7 +1116,8 @@
               buyNowMod && typeof buyNowMod.handleCheckoutRefusal === "function" && buyNowCtx
                 ? function (res, data, payload) {
                     var c = Object.assign({}, buyNowCtx, {
-                      checkoutItems: payload && payload.items
+                      checkoutItems: payload && payload.items,
+                      isBuyNow: true
                     });
                     return buyNowMod.handleCheckoutRefusal(res, data, c).message;
                   }
@@ -1013,10 +1128,7 @@
             buildBuyNowPayload: function (item, extra) {
               return (
                 buyNowMod &&
-                buyNowCtx.buildBuyNowPayload(
-                  item,
-                  Object.assign({ uiMode: "", includePickup: false }, extra || {})
-                )
+                buyNowCtx.buildBuyNowPayload(item, Object.assign({ uiMode: "" }, extra || {}))
               );
             },
             resolvePdpPromo: buyNowCtx && buyNowCtx.resolvePdpPromo,
@@ -1048,6 +1160,7 @@
       computeSubtotalCents: cfg.computeSubtotalCents,
       computeNetAmountCents: cfg.computeNetAmountCents,
       formatError: cfg.formatError,
+      tr: cfg.tr || (cfg.promoUiCtx && cfg.promoUiCtx.tr),
       onRefusal: cfg.onRefusal,
       readBuyNowItem: cfg.readBuyNowItem,
       buildBuyNowPayload: cfg.buildBuyNowPayload,

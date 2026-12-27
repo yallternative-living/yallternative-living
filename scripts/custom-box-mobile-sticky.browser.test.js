@@ -60,6 +60,10 @@ async function openPage(browser, base, vp, theme) {
     (local ? req.continue() : req.abort("blockedbyclient")).catch(() => {});
   });
   await page.goto(base + "/shop.html", { waitUntil: "networkidle2", timeout: 45000 });
+  await page.evaluate(() => {
+    const sec = document.getElementById("custom-box-section");
+    if (sec) sec.scrollIntoView({ behavior: "instant" });
+  });
   await page.waitForSelector("#customBoxCard .custom-box-option", { timeout: 15000 });
   await page.evaluate(() => document.fonts && document.fonts.ready);
   await sleep(150);

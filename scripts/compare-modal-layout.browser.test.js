@@ -1,0 +1,438 @@
+/**
+ * @fileoverview Cross-viewport Playwright regression suite for the Product
+ * Comparison modal (#ylCompareModal):
+ *   1. Single scroll viewport (#ylCompareModalBody direct child of dialog) with
+ *      scrollHeight > clientHeight across 1440x900, 1280x800, 768x1024, and
+ *      390x844 viewports in English and Spanish.
+ *   2. Real wheel scrolling advances scrollTop > 0 and scrolling to the bottom
+ *      completely reveals the Rating and Action rows below the sticky thead.
+ *   3. Sticky column headers (thead th) stay pinned while scrolling vertically
+ *      and the top-left corner cell stacks above sticky row headers (tbody th)
+ *      during horizontal scroll.
+ *   4. Zero bounding-box overlap between thumbnail link, a.yl-compare-prod-name,
+ *      and button.yl-compare-remove-btn, with aligned Remove button baselines.
+ *   5. Touch-friendly Remove button sizing (>= 44px) on mobile (390x844), plus
+ *      backdrop click and Escape dismissal.
+ *
+ * Run: node scripts/compare-modal-layout.browser.test.js
+ * Optional screenshots: YL_SCREENSHOT_DIR=/tmp node scripts/compare-modal-layout.browser.test.js
+ */
+"use strict";
+
+const path = require("path");
+const { chromium } = require("playwright");
+const { startStaticServer } = require("./serve.js");
+
+const ROOT = path.resolve(__dirname, "..");
+const SCREENSHOT_DIR = process.env.YL_SCREENSHOT_DIR || "";
+
+const VIEWPORTS = [
+  { name: "desktop-1440", width: 1440, height: 900, mobile: false },
+  { name: "desktop-1280", width: 1280, height: 800, mobile: false },
+  { name: "tablet-768", width: 768, height: 1024, mobile: false },
+  { name: "mobile-390", width: 390, height: 844, mobile: true }
+];
+
+const LOCALES = ["en", "es"];
+
+let passed = 0;
+let failed = 0;
+const errors = [];
+
+function check(desc, ok, detail) {
+  if (ok) {
+    passed++;
+    console.log(`  ✓ ${desc}`);
+  } else {
+    failed++;
+    const msg = `  ✗ ${desc}${detail !== undefined ? " -- " + JSON.stringify(detail) : ""}`;
+    console.error(msg);
+    errors.push(msg);
+  }
+}
+
+async function createOfflineContext(browser, baseUrl, { width, height, mobile, lang, theme }) {
+  const context = await browser.newContext({
+    viewport: { width, height },
+    isMobile: !!mobile,
+    hasTouch: !!mobile
+  });
+  await context.addInitScript(
+    ({ initialLang, initialTheme }) => {
+      try {
+        localStorage.clear();
+        sessionStorage.clear();
+        localStorage.setItem("yl-lang", initialLang);
+        if (initialTheme) localStorage.setItem("yl-theme", initialTheme);
+      } catch {
+        /* ignore storage errors */
+      }
+    },
+    { initialLang: lang, initialTheme: theme }
+  );
+  const page = await context.newPage();
+  await page.route("**/*", (route) => {
+    const url = route.request().url();
+    if (url === baseUrl + "/sw.js") return route.abort("blockedbyclient");
+    if (url.startsWith(baseUrl + "/api/")) {
+      return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+    }
+    if (url.startsWith(baseUrl) || url.startsWith("data:")) return route.continue();
+    return route.abort("blockedbyclient");
+  });
+  return { context, page };
+}
+
+async function openCompareModalWithThreeProducts(page, baseUrl, lang) {
+  await page.goto(baseUrl + "/shop.html", { waitUntil: "networkidle", timeout: 45000 });
+  if (lang === "es") {
+    await page.waitForFunction(() => document.documentElement.getAttribute("lang") === "es", null, {
+      timeout: 15000
+    });
+  }
+  await page.waitForFunction(
+    () => document.querySelectorAll("#shopGrid .card-compare-btn").length >= 3,
+    null,
+    { timeout: 15000 }
+  );
+  const pickedCount = await page.evaluate(() => {
+    const btns = Array.from(document.querySelectorAll("#shopGrid .card-compare-btn"));
+    for (let i = 0; i < 3 && i < btns.length; i++) {
+      btns[i].click();
+    }
+    return Math.min(3, btns.length);
+  });
+  await page.waitForSelector(".yl-compare-open-btn", { state: "visible", timeout: 10000 });
+  await page.click(".yl-compare-open-btn");
+  await page.waitForSelector("#ylCompareModal[open] .yl-compare-table thead th", {
+    state: "visible",
+    timeout: 10000
+  });
+  await page.waitForTimeout(150);
+  return pickedCount;
+}
+
+async function verifyViewportLocale(browser, baseUrl, vp, lang, theme) {
+  const label = `${vp.name} [${lang}${theme ? "/" + theme : ""}]`;
+  console.log(`\nChecking ${label}`);
+  const { context, page } = await createOfflineContext(browser, baseUrl, {
+    width: vp.width,
+    height: vp.height,
+    mobile: vp.mobile,
+    lang,
+    theme
+  });
+
+  try {
+    const picked = await openCompareModalWithThreeProducts(page, baseUrl, lang);
+    check(`${label}: picked 3 products for comparison`, picked === 3, { picked });
+
+    const structure = await page.evaluate(() => {
+      const modal = document.getElementById("ylCompareModal");
+      const head = modal && modal.querySelector(":scope > .yl-compare-modal-head");
+      const body = modal && modal.querySelector(":scope > #ylCompareModalBody");
+      const inner = modal && modal.querySelector(".yl-compare-modal-inner");
+      const wrap = body && body.querySelector(".yl-compare-table-wrap");
+      const bodyStyle = body ? getComputedStyle(body) : null;
+      const wrapStyle = wrap ? getComputedStyle(wrap) : null;
+      return {
+        hasDirectHead: !!head,
+        hasDirectBody: !!body,
+        hasRemovedInnerWrapper: !inner,
+        scrollHeight: body ? body.scrollHeight : 0,
+        clientHeight: body ? body.clientHeight : 0,
+        bodyOverflowY: bodyStyle ? bodyStyle.overflowY : "",
+        wrapOverflowY: wrapStyle ? wrapStyle.overflowY : "",
+        wrapPaddingTop: wrapStyle ? parseFloat(wrapStyle.paddingTop) : -1
+      };
+    });
+
+    check(
+      `${label}: modal head and #ylCompareModalBody are direct flex children without .yl-compare-modal-inner`,
+      structure.hasDirectHead && structure.hasDirectBody && structure.hasRemovedInnerWrapper,
+      structure
+    );
+    check(
+      `${label}: #ylCompareModalBody is vertically scrollable (scrollHeight > clientHeight)`,
+      structure.scrollHeight > structure.clientHeight &&
+        structure.clientHeight > 0 &&
+        (structure.bodyOverflowY === "auto" || structure.bodyOverflowY === "scroll") &&
+        structure.wrapOverflowY === "visible" &&
+        structure.wrapPaddingTop === 0,
+      structure
+    );
+
+    // Header geometry check: zero overlap & aligned Remove buttons
+    const headerGeom = await page.evaluate(() => {
+      const cols = Array.from(document.querySelectorAll("#ylCompareModal .yl-compare-col-head"));
+      const overlaps = [];
+      const removeTops = [];
+      const removeBottoms = [];
+      const removeHeights = [];
+      const rectsOverlap = (a, b) =>
+        a.left < b.right - 0.5 &&
+        a.right > b.left + 0.5 &&
+        a.top < b.bottom - 0.5 &&
+        a.bottom > b.top + 0.5;
+
+      for (let i = 0; i < cols.length; i++) {
+        const col = cols[i];
+        const imgLink = col.querySelector(":scope > a:first-child");
+        const nameLink = col.querySelector("a.yl-compare-prod-name");
+        const removeBtn = col.querySelector("button.yl-compare-remove-btn");
+        if (!imgLink || !nameLink || !removeBtn) {
+          overlaps.push({ col: i, missing: true });
+          continue;
+        }
+        const ir = imgLink.getBoundingClientRect();
+        const nr = nameLink.getBoundingClientRect();
+        const rr = removeBtn.getBoundingClientRect();
+        if (rectsOverlap(nr, rr)) {
+          overlaps.push({ col: i, pair: "name-vs-remove", nr, rr });
+        }
+        if (rectsOverlap(ir, nr)) {
+          overlaps.push({ col: i, pair: "img-vs-name", ir, nr });
+        }
+        if (rectsOverlap(ir, rr)) {
+          overlaps.push({ col: i, pair: "img-vs-remove", ir, rr });
+        }
+        removeTops.push(rr.top);
+        removeBottoms.push(rr.bottom);
+        removeHeights.push(rr.height);
+      }
+
+      const topSpread = removeTops.length
+        ? Math.max(...removeTops) - Math.min(...removeTops)
+        : Infinity;
+      const bottomSpread = removeBottoms.length
+        ? Math.max(...removeBottoms) - Math.min(...removeBottoms)
+        : Infinity;
+      const minRemoveHeight = removeHeights.length ? Math.min(...removeHeights) : 0;
+
+      return {
+        colCount: cols.length,
+        overlaps,
+        topSpread,
+        bottomSpread,
+        minRemoveHeight
+      };
+    });
+
+    check(
+      `${label}: zero bounding-box overlap in .yl-compare-col-head across all ${headerGeom.colCount} columns`,
+      headerGeom.colCount === 3 && headerGeom.overlaps.length === 0,
+      headerGeom
+    );
+    check(
+      `${label}: Remove buttons align along a shared horizontal baseline`,
+      headerGeom.colCount === 3 && headerGeom.topSpread <= 1.5 && headerGeom.bottomSpread <= 1.5,
+      { topSpread: headerGeom.topSpread, bottomSpread: headerGeom.bottomSpread }
+    );
+    if (vp.mobile) {
+      check(
+        `${label}: Remove buttons meet 44px touch-target height on mobile`,
+        headerGeom.minRemoveHeight >= 44,
+        { minRemoveHeight: headerGeom.minRemoveHeight }
+      );
+    }
+
+    // Real mouse wheel scroll check
+    const bodyBox = await page.locator("#ylCompareModalBody").boundingBox();
+    check(
+      `${label}: #ylCompareModalBody has visible bounding box`,
+      !!bodyBox && bodyBox.height > 0
+    );
+    if (bodyBox) {
+      await page.mouse.move(bodyBox.x + bodyBox.width / 2, bodyBox.y + bodyBox.height / 2);
+      await page.mouse.wheel(0, 320);
+      await page
+        .waitForFunction(
+          () => {
+            const body = document.getElementById("ylCompareModalBody");
+            return !!body && body.scrollTop > 0;
+          },
+          null,
+          { timeout: 3000 }
+        )
+        .catch(() => {});
+    }
+    const afterWheel = await page.evaluate(() => {
+      const body = document.getElementById("ylCompareModalBody");
+      return body ? body.scrollTop : 0;
+    });
+    check(`${label}: wheel scroll advances #ylCompareModalBody.scrollTop`, afterWheel > 0, {
+      afterWheel
+    });
+
+    // Scroll to bottom and verify Rating & Action rows + sticky thead
+    const bottomState = await page.evaluate(() => {
+      const body = document.getElementById("ylCompareModalBody");
+      body.scrollTop = body.scrollHeight;
+      const bodyRect = body.getBoundingClientRect();
+      const theadThs = Array.from(body.querySelectorAll(".yl-compare-table thead th"));
+      const cornerTh = theadThs[0];
+      const tbodyRows = Array.from(body.querySelectorAll(".yl-compare-table tbody tr"));
+      const ratingRow = tbodyRows[tbodyRows.length - 2];
+      const actionRow = tbodyRows[tbodyRows.length - 1];
+      const ratingRect = ratingRow ? ratingRow.getBoundingClientRect() : null;
+      const actionRect = actionRow ? actionRow.getBoundingClientRect() : null;
+      const theadBottom = Math.max(...theadThs.map((th) => th.getBoundingClientRect().bottom));
+      const theadTops = theadThs.map((th) => th.getBoundingClientRect().top);
+      const maxStickyDrift = Math.max(...theadTops.map((t) => Math.abs(t - bodyRect.top)));
+      const cornerZ = cornerTh ? parseInt(getComputedStyle(cornerTh).zIndex, 10) || 0 : 0;
+      const rowTh = tbodyRows[0] && tbodyRows[0].querySelector("th");
+      const rowThZ = rowTh ? parseInt(getComputedStyle(rowTh).zIndex, 10) || 0 : 0;
+      const theadPosition = cornerTh ? getComputedStyle(cornerTh).position : "";
+      const actionButtons = actionRow
+        ? Array.from(actionRow.querySelectorAll(".yl-add-item, a.btn")).map((el) => {
+            const r = el.getBoundingClientRect();
+            return {
+              top: r.top,
+              bottom: r.bottom,
+              visibleBelowHeader: r.top >= theadBottom - 1 && r.bottom <= bodyRect.bottom + 1.5
+            };
+          })
+        : [];
+      return {
+        scrollTop: body.scrollTop,
+        bodyTop: bodyRect.top,
+        bodyBottom: bodyRect.bottom,
+        theadPosition,
+        theadBottom,
+        maxStickyDrift,
+        cornerZ,
+        rowThZ,
+        ratingReachable:
+          !!ratingRect &&
+          ratingRect.top >= theadBottom - 1 &&
+          ratingRect.bottom <= bodyRect.bottom + 1.5,
+        actionReachable:
+          !!actionRect &&
+          actionRect.top >= theadBottom - 1 &&
+          actionRect.bottom <= bodyRect.bottom + 1.5,
+        actionButtonCount: actionButtons.length,
+        allActionButtonsVisible:
+          actionButtons.length > 0 && actionButtons.every((b) => b.visibleBelowHeader)
+      };
+    });
+
+    check(
+      `${label}: sticky thead remains pinned at top of #ylCompareModalBody when scrolled to bottom`,
+      bottomState.scrollTop > 0 &&
+        bottomState.theadPosition === "sticky" &&
+        bottomState.maxStickyDrift <= 2,
+      bottomState
+    );
+    check(
+      `${label}: top-left corner th z-index (${bottomState.cornerZ}) sits above sticky row th (${bottomState.rowThZ})`,
+      bottomState.cornerZ > bottomState.rowThZ,
+      { cornerZ: bottomState.cornerZ, rowThZ: bottomState.rowThZ }
+    );
+    check(
+      `${label}: Rating and Action rows (and buttons) are completely reachable at bottom scroll`,
+      bottomState.ratingReachable &&
+        bottomState.actionReachable &&
+        bottomState.allActionButtonsVisible,
+      bottomState
+    );
+
+    if (SCREENSHOT_DIR) {
+      const suffix = theme ? `${vp.name}-${lang}-${theme}` : `${vp.name}-${lang}`;
+      await page.screenshot({
+        path: path.join(SCREENSHOT_DIR, `compare-modal-${suffix}-scrolled.png`)
+      });
+    }
+
+    // Two-axis horizontal scroll check on mobile (or whenever scrollWidth > clientWidth)
+    const horizState = await page.evaluate(() => {
+      const body = document.getElementById("ylCompareModalBody");
+      const canScrollX = body.scrollWidth > body.clientWidth + 2;
+      if (!canScrollX) return { canScrollX: false };
+      body.scrollLeft = body.scrollWidth;
+      const bodyRect = body.getBoundingClientRect();
+      const cornerRect = body
+        .querySelector(".yl-compare-table thead th:first-child")
+        .getBoundingClientRect();
+      const rowThRects = Array.from(body.querySelectorAll(".yl-compare-table tbody th")).map((th) =>
+        th.getBoundingClientRect()
+      );
+      const maxRowLeftDrift = Math.max(...rowThRects.map((r) => Math.abs(r.left - bodyRect.left)));
+      return {
+        canScrollX: true,
+        scrollLeft: body.scrollLeft,
+        cornerLeftDrift: Math.abs(cornerRect.left - bodyRect.left),
+        cornerTopDrift: Math.abs(cornerRect.top - bodyRect.top),
+        maxRowLeftDrift
+      };
+    });
+    if (horizState.canScrollX) {
+      check(
+        `${label}: two-axis scroll keeps corner th and sticky row labels pinned cleanly`,
+        horizState.scrollLeft > 0 &&
+          horizState.cornerLeftDrift <= 2 &&
+          horizState.cornerTopDrift <= 2 &&
+          horizState.maxRowLeftDrift <= 2,
+        horizState
+      );
+    }
+
+    // Escape close check
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(100);
+    const closedByEsc = await page.evaluate(() => !document.querySelector("#ylCompareModal[open]"));
+    check(`${label}: Escape closes #ylCompareModal`, closedByEsc);
+
+    // Reopen and verify backdrop click-to-close (e.target === modal)
+    await page.click(".yl-compare-open-btn");
+    await page.waitForSelector("#ylCompareModal[open]", { state: "visible", timeout: 5000 });
+    await page.mouse.click(4, 4);
+    await page.waitForTimeout(100);
+    const closedByBackdrop = await page.evaluate(
+      () => !document.querySelector("#ylCompareModal[open]")
+    );
+    check(`${label}: backdrop click closes #ylCompareModal`, closedByBackdrop);
+  } finally {
+    await context.close();
+  }
+}
+
+async function run() {
+  const server = await startStaticServer({ root: ROOT });
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  let browser;
+
+  try {
+    const launchOpts = { headless: true };
+    const execPath =
+      process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || process.env.PLAYWRIGHT_EXECUTABLE_PATH;
+    if (execPath) launchOpts.executablePath = execPath;
+    browser = await chromium.launch(launchOpts);
+
+    for (const vp of VIEWPORTS) {
+      for (const lang of LOCALES) {
+        const theme = vp.name === "desktop-1440" && lang === "en" ? "light" : "";
+        await verifyViewportLocale(browser, baseUrl, vp, lang, theme);
+      }
+    }
+
+    // Also verify dark theme explicitly at desktop-1440 EN
+    await verifyViewportLocale(browser, baseUrl, VIEWPORTS[0], "en", "dark");
+  } finally {
+    if (browser) await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+
+  console.log("\n================================================================");
+  console.log(`compare-modal-layout.browser.test.js: ${passed} passed, ${failed} failed`);
+  console.log("================================================================");
+  if (failed > 0) {
+    console.error("\nFAILURES:");
+    errors.forEach((e) => console.error(e));
+    process.exit(1);
+  }
+}
+
+run().catch((err) => {
+  console.error("FATAL ERROR IN compare-modal-layout.browser.test.js:", err);
+  process.exit(1);
+});

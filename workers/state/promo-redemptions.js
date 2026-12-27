@@ -65,6 +65,30 @@ export async function countPromoRedemptions(db, promoId, couponId = null, now = 
 }
 
 /**
+ * Returns true strictly when `promoId` has at least one permanently committed
+ * redemption (`state = 'committed'`) in D1, ignoring unpaid `'active'` holds
+ * that may still expire or be released.
+ *
+ * @param {object} db D1 binding
+ * @param {string} promoId Stripe promotion_code id
+ * @returns {Promise<boolean>}
+ */
+export async function hasCommittedPromoRedemption(db, promoId) {
+  const pid = typeof promoId === "string" ? promoId.trim() : "";
+  if (!db || !pid) return false;
+  await ensureSchema(db);
+  const row = await db
+    .prepare(
+      `SELECT 1 AS hit FROM promo_redemptions
+        WHERE promo_id = ? AND state = 'committed'
+        LIMIT 1`
+    )
+    .bind(pid)
+    .first();
+  return Boolean(row);
+}
+
+/**
  * Checks whether a promotion code (or its coupon) has hit max_redemptions
  * when combining Stripe's `times_redeemed` with D1-tracked redemptions.
  *

@@ -79,6 +79,40 @@
     "</div>" +
     '<button type="button" class="btn btn-link btn-sm quiz-retake-btn" id="quizRetakeBtn">Take Quiz Again</button></div>';
 
+  var getRecPrice = (it, pMap, bundlePriceFor) =>
+    typeof it.price == "number"
+      ? it.price
+      : typeof it.bundlePrice == "number"
+        ? it.bundlePrice
+        : typeof it.regularPrice == "number"
+          ? it.regularPrice
+          : isArr(it.productIds)
+            ? bundlePriceFor(
+                it,
+                it.productIds.reduce((s, id) => {
+                  var p = pMap.get(id);
+                  return s + (p ? p.originalPrice || p.price || 0 : 0);
+                }, 0),
+                0
+              )
+            : 0;
+
+  var itemAddAttrs = (it, priceVal, ctx) =>
+    ' data-item-id="' +
+    ctx.attrEsc(it.isBundle ? "bundle-" + it.id : it.id) +
+    '" data-item-name="' +
+    ctx.attrEsc(it.name) +
+    '" data-item-price="' +
+    (Number(priceVal) || 0).toFixed(2) +
+    '" data-item-image="' +
+    ctx.attrEsc(ctx.quizItemImage(it)) +
+    '" data-item-description="' +
+    ctx.attrEsc(it.blurb || "") +
+    '"' +
+    (typeof it.stock == "number" && it.stock > 0
+      ? ' data-item-max-quantity="' + it.stock + '"'
+      : "");
+
   var buildRunnersHtml = (runnerItems, ctx) =>
     runnerItems
       .map((it) => {
@@ -86,7 +120,7 @@
         var ready = ctx.isDirectAddReady(it);
         var actionHtml = ready
           ? '<button type="button" class="quiz-runner-add yl-add-item"' +
-            ctx.itemAddAttrs(it, pVal) +
+            itemAddAttrs(it, pVal, ctx) +
             ctx.quizVariantAttrs(it) +
             ">Add to Cart</button>"
           : '<a class="quiz-runner-choose" href="' +
@@ -112,6 +146,67 @@
         );
       })
       .join("");
+
+  var buildResultFooterHtml = (retakeLabel, attrEsc) =>
+    '<button type="button" class="btn btn-outline btn-block quiz-routine-add" id="quizAddRoutineBtn" hidden></button>' +
+    '<div class="quiz-result-footer">' +
+    '<button type="button" class="btn btn-link btn-sm quiz-share-btn" id="quizShareBtn">Share Result Link</button>' +
+    '<span class="quiz-footer-sep" aria-hidden="true">|</span>' +
+    '<button type="button" class="btn btn-link btn-sm quiz-retake-btn" id="quizRetakeBtn" data-i18n="quiz.retake">' +
+    attrEsc(retakeLabel) +
+    "</button></div>" +
+    '<p class="quiz-share-status" id="quizShareStatus" role="status" aria-live="polite"></p></div>';
+
+  var wireResultActions = (opts) => {
+    var byId = opts.byId;
+    var routineBtn = byId("quizAddRoutineBtn");
+    var updateRoutineBtn = () => {
+      if (!routineBtn) return;
+      var ready = opts.getReadyRoutine();
+      if (ready.length < 2) {
+        routineBtn.hidden = true;
+        return;
+      }
+      var total = ready.reduce((s, x) => s + x.price + (x.variantDelta || 0), 0);
+      routineBtn.textContent =
+        "Add Full Routine (" + ready.length + " items \u00b7 " + opts.formatMoney(total) + ")";
+      routineBtn.hidden = false;
+    };
+    updateRoutineBtn();
+    if (routineBtn) {
+      routineBtn.addEventListener("click", () => {
+        var ready = opts.getReadyRoutine();
+        if (ready.length < 2) return;
+        if (opts.modal) opts.modal._ylCartHandoff = true;
+        opts.closeQuizModal();
+        root.YLCart?.addItems?.(ready);
+      });
+    }
+    byId("quizEditAllergensBtn")?.addEventListener("click", opts.goToAllergenStep);
+    byId("quizShareBtn")?.addEventListener("click", () => copyShareLink(byId("quizShareStatus")));
+    return updateRoutineBtn;
+  };
+
+  var restoreQuizInputs = (quizSection, quizGroupNames, parsed, cssAttrEsc) => {
+    parsed.singleQs.forEach((entry, i) => {
+      var inp = quizSection.querySelector(
+        'input[name="' +
+          cssAttrEsc(quizGroupNames[entry.idx]) +
+          '"][value="' +
+          cssAttrEsc(parsed.singleVals[i]) +
+          '"]'
+      );
+      if (inp) inp.checked = true;
+    });
+    if (parsed.multiQ) {
+      var mName = cssAttrEsc(quizGroupNames[parsed.multiQ.idx]);
+      quizSection.querySelectorAll('input[name="' + mName + '"]').forEach((cb) => {
+        cb.checked = parsed.allergenVals.length
+          ? parsed.allergenVals.includes(cb.value)
+          : cb.dataset.exclusive === "true" || cb.value === "none";
+      });
+    }
+  };
 
   var buildCartLine = (it, chosenLabel, ctx) => {
     var basePrice = Number(ctx.getRecPrice(it)) || 0;
@@ -264,7 +359,12 @@
     syncQuizUrl,
     buildSafetyBarHtml,
     buildEmptyStateHtml,
+    getRecPrice,
+    itemAddAttrs,
     buildRunnersHtml,
+    buildResultFooterHtml,
+    wireResultActions,
+    restoreQuizInputs,
     buildCartLine,
     getReadyRoutine,
     copyShareLink,

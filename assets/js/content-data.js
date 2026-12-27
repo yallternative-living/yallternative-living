@@ -82,6 +82,7 @@ window.YL_CONTENT = {
     "enableLowStockAlerts": false,
     "enableOrderDigest": true,
     "enableMarketReminders": true,
+    "enableWorkshopReminders": true,
     "enableReactionExport": true,
     "alertEmail": "",
     "automations": {

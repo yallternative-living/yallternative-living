@@ -214,7 +214,7 @@ function testGoogleMerchantJsonLd() {
     if (crumbMatch && rawProd) {
       const crumb = crumbMatch[1];
       assert(
-        crumb.includes('<a href="../index.html">Home</a>') &&
+        crumb.includes('<a href="/">Home</a>') &&
           crumb.includes('<a href="../shop.html">Shop</a>') &&
           crumb.includes(`href="../shop.html#${rawProd.category}"`),
         `[${file}] breadcrumb is Home > Shop > Category(#${rawProd && rawProd.category}) > Product`
@@ -548,9 +548,9 @@ async function testRitualInteractivity() {
   );
 
   // ---------------------------------------------------------------------------
-  // VECTOR 4: SHOP QUICK-VIEW MODAL RITUAL BUNDLE FLOW
+  // VECTOR 4: FOCUSED PHOTO LIGHTBOX (NO DUPLICATE RITUAL UPSELL)
   // ---------------------------------------------------------------------------
-  console.log("\n>>> VECTOR 4: Shop Quick-View Modal Ritual Bundle Flow");
+  console.log("\n>>> VECTOR 4: Focused Photo Lightbox (No Duplicate Ritual Upsell)");
 
   await page.goto(`${BASE}/shop.html`, { waitUntil: "networkidle0" });
 
@@ -567,48 +567,29 @@ async function testRitualInteractivity() {
     return false;
   });
   assert(openedLightbox === true, "window.openLightbox function executed on shop.html");
-  await new Promise((r) => setTimeout(r, 300));
+  await page.waitForSelector("#imageLightboxModal[open] #lightboxImage", { timeout: 5000 });
 
-  const modalRitualExists = await page.$("#lightboxRitualWrap #modalRitualSection");
+  const lightboxCheck = await page.evaluate(() => {
+    const dialog = document.getElementById("imageLightboxModal");
+    const img = document.getElementById("lightboxImage");
+    return {
+      open: Boolean(dialog && dialog.open),
+      hasImage: Boolean(img && img.getAttribute("src")),
+      hasRitualWrap: Boolean(document.getElementById("lightboxRitualWrap")),
+      hasModalRitual: Boolean(document.getElementById("modalRitualSection"))
+    };
+  });
   assert(
-    Boolean(modalRitualExists),
-    "Shop lightbox modal successfully renders #modalRitualSection for frankincense-salve"
+    lightboxCheck.open && lightboxCheck.hasImage,
+    "Shop lightbox modal opens and displays product image"
+  );
+  assert(
+    !lightboxCheck.hasRitualWrap && !lightboxCheck.hasModalRitual,
+    "Shop lightbox modal renders no #lightboxRitualWrap or #modalRitualSection upsell"
   );
 
-  if (modalRitualExists) {
-    const modalCheckboxes = await page.$$("#lightboxRitualWrap .pdp-ritual-checkbox");
-    assert(
-      modalCheckboxes.length === 3,
-      `Modal ritual section renders 3 checkboxes (found ${modalCheckboxes.length})`
-    );
-
-    const modalPrice = await page.$eval("#lightboxRitualWrap .pdp-ritual-total-price", (el) =>
-      el.textContent.trim()
-    );
-    assert(modalPrice === "$40", `Modal ritual bundle initial total is $40 (got ${modalPrice})`);
-
-    // Uncheck one item in modal (miracle balm $8.00)
-    await modalCheckboxes[2].click();
-    await new Promise((r) => setTimeout(r, 100));
-
-    const modalRecalcPrice = await page.$eval("#lightboxRitualWrap .pdp-ritual-total-price", (el) =>
-      el.textContent.trim()
-    );
-    assert(
-      modalRecalcPrice === "$32",
-      `Modal ritual bundle recalculates to $32 on checkbox toggle (got ${modalRecalcPrice})`
-    );
-
-    // Add selected from modal
-    await page.click("#lightboxRitualWrap .pdp-ritual-add-btn");
-    await new Promise((r) => setTimeout(r, 300));
-
-    const modalCartCount = await page.evaluate(() => (window.YLCart ? window.YLCart.count() : 0));
-    assert(
-      modalCartCount >= 2,
-      `Adding selected items from modal successfully updated cart count (got ${modalCartCount})`
-    );
-  }
+  await page.click("#imageLightboxModal .lightbox-close");
+  await page.waitForFunction(() => !document.querySelector("#imageLightboxModal[open]"));
 
   // ---------------------------------------------------------------------------
   // VECTOR 5: CONCURRENCY & RAPID MULTI-CLICK STRESS

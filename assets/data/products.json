@@ -131,11 +131,13 @@
         "options": [
           {
             "label": "10 oz",
-            "priceDelta": 0
+            "priceDelta": 0,
+            "image": "assets/img/backroad-soak.jpg"
           },
           {
             "label": "24 oz",
-            "priceDelta": 8
+            "priceDelta": 8,
+            "image": "assets/img/backroad-soak-alt2.jpg"
           }
         ]
       },
@@ -632,15 +634,18 @@
         "options": [
           {
             "label": "Seduction",
-            "priceDelta": 0
+            "priceDelta": 0,
+            "image": "assets/img/shimmer-oil-alt2.jpg"
           },
           {
             "label": "Y'all Means All",
-            "priceDelta": 0
+            "priceDelta": 0,
+            "image": "assets/img/shimmer-oil-alt3.jpg"
           },
           {
             "label": "Coconut Barefoot & Dangerous",
-            "priceDelta": 0
+            "priceDelta": 0,
+            "image": "assets/img/shimmer-oil.jpg"
           }
         ]
       },
@@ -970,15 +975,18 @@
         "options": [
           {
             "label": "Black Lava & Pink Himalayan Salt (Protection + Self Love)",
-            "priceDelta": 0
+            "priceDelta": 0,
+            "image": "assets/img/protection-keychain.jpg"
           },
           {
             "label": "Black Lava Salt & Rosemary (Protect + Purify)",
-            "priceDelta": 0
+            "priceDelta": 0,
+            "image": "assets/img/protection-keychain-alt1.jpg"
           },
           {
             "label": "Black Lava Salt & Myrrh (Protect + Guard)",
-            "priceDelta": 0
+            "priceDelta": 0,
+            "image": "assets/img/protection-keychain-alt2.jpg"
           }
         ]
       },

@@ -1566,7 +1566,7 @@
 }
 .yl-cart-giftmessage-input::placeholder {
   color: var(--paper-dim);
-  opacity: 0.8;
+  opacity: 1;
 }
 
 /* Gift Card / Stored-Value Voucher */
