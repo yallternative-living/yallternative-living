@@ -5019,5 +5019,193 @@ assert(
   );
 })();
 
+/* projectClientCatalog */
+(function testProjectClientCatalog() {
+  const input = {
+    products: [
+      {
+        id: "salve",
+        name: "Miracle Salve",
+        description: "",
+        price: 18,
+        originalPrice: null,
+        etsyUrl: "https://www.etsy.com/listing/123",
+        ritualTitle: "Working Hands Ritual",
+        usageGuide: {
+          howToApply: "Apply a small dab.",
+          storage: "Store in a cool, dry place.",
+          patchTest: "Patch test first."
+        }
+      },
+      {
+        id: "gift-card",
+        name: "Gift Card",
+        description: "Delivered straight to their inbox.",
+        price: 25,
+        originalPrice: 30,
+        etsyUrl: "https://www.etsy.com/shop/YallternativeLivinCO",
+        usageGuide: {
+          howToApply: "Redeem at checkout.",
+          storage: ""
+        }
+      },
+      {
+        id: "tee",
+        name: "Unisex Tee",
+        description: "",
+        price: 28,
+        originalPrice: null,
+        usageGuide: {
+          howToApply: "Wash cold."
+        }
+      }
+    ],
+    faq: [{ question: "Shipping?", answer: "Ships in 2 days." }],
+    bundles: [{ id: "set-1" }],
+    shop: { freeShippingThreshold: 40 }
+  };
+
+  const snapshot = JSON.stringify(input);
+  const projected = buildScript.projectClientCatalog(input);
+
+  eq(
+    JSON.stringify(input),
+    snapshot,
+    "projectClientCatalog does not mutate the input catalog or products"
+  );
+  assert(!Object.hasOwn(projected, "faq"), "projectClientCatalog omits top-level faq");
+  eq(projected.bundles, input.bundles, "projectClientCatalog preserves bundles");
+  eq(projected.shop, input.shop, "projectClientCatalog preserves shop");
+
+  const [salve, giftCard, tee] = projected.products;
+  assert(!Object.hasOwn(salve, "etsyUrl"), "projectClientCatalog omits etsyUrl");
+  assert(!Object.hasOwn(salve, "ritualTitle"), "projectClientCatalog omits ritualTitle");
+  assert(!Object.hasOwn(salve, "description"), "projectClientCatalog omits empty description");
+  assert(!Object.hasOwn(salve, "originalPrice"), "projectClientCatalog omits null originalPrice");
+  eq(
+    salve.usageGuide,
+    { storage: "Store in a cool, dry place." },
+    "projectClientCatalog retains only usageGuide.storage when non-empty"
+  );
+
+  eq(
+    giftCard.description,
+    "Delivered straight to their inbox.",
+    "projectClientCatalog retains non-empty description"
+  );
+  eq(giftCard.originalPrice, 30, "projectClientCatalog retains numeric originalPrice");
+  assert(
+    !Object.hasOwn(giftCard, "usageGuide"),
+    "projectClientCatalog omits usageGuide when storage is empty string"
+  );
+  assert(
+    !Object.hasOwn(tee, "usageGuide"),
+    "projectClientCatalog omits usageGuide when storage is absent"
+  );
+})();
+
+/* projectRuntimeContent: allowlisted runtime YL_CONTENT projection */
+(function testProjectRuntimeContent() {
+  const fullContent = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "..", "assets", "data", "content.json"), "utf8")
+  );
+  fullContent.quiz = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "..", "assets", "data", "quiz.json"), "utf8")
+  );
+  const snapshot = structuredClone(fullContent);
+  const projected = buildScript.projectRuntimeContent(fullContent);
+
+  eq(fullContent, snapshot, "projectRuntimeContent does not mutate input content object");
+
+  eq(
+    Object.keys(projected).sort(),
+    ["contact", "journal", "quiz", "search", "shop", "site"],
+    "projectRuntimeContent emits only runtime-consumed top-level sections"
+  );
+
+  const expectedPresentSiteKeys = buildScript.RUNTIME_CONTENT_SITE_KEYS.filter((k) =>
+    Object.hasOwn(fullContent.site, k)
+  ).sort();
+  eq(
+    Object.keys(projected.site).sort(),
+    expectedPresentSiteKeys,
+    "projectRuntimeContent emits exactly the allowlisted site keys present in content.json"
+  );
+  eq(buildScript.RUNTIME_CONTENT_SITE_KEYS.length, 32, "RUNTIME_CONTENT_SITE_KEYS has 32 entries");
+
+  for (const key of expectedPresentSiteKeys) {
+    eq(projected.site[key], fullContent.site[key], `projectRuntimeContent preserves site.${key}`);
+  }
+
+  const withCartFlags = structuredClone(fullContent);
+  withCartFlags.site.enableGiftOrders = false;
+  withCartFlags.site.enableShareCart = false;
+  const projectedWithCartFlags = buildScript.projectRuntimeContent(withCartFlags);
+  eq(
+    projectedWithCartFlags.site.enableGiftOrders,
+    false,
+    "projectRuntimeContent preserves site.enableGiftOrders when configured"
+  );
+  eq(
+    projectedWithCartFlags.site.enableShareCart,
+    false,
+    "projectRuntimeContent preserves site.enableShareCart when configured"
+  );
+
+  for (const omittedSection of ["about", "home", "events", "orders", "legal", "faq"]) {
+    assert(
+      !Object.hasOwn(projected, omittedSection),
+      `projectRuntimeContent omits build-only section '${omittedSection}'`
+    );
+  }
+  for (const omittedSiteKey of [
+    "automations",
+    "logoDesktop",
+    "footerTagline",
+    "kitFormAction",
+    "umamiWebsiteId",
+    "birthdayTitle",
+    "enableLowStockAlerts"
+  ]) {
+    assert(
+      !Object.hasOwn(projected.site, omittedSiteKey),
+      `projectRuntimeContent omits non-runtime site key '${omittedSiteKey}'`
+    );
+  }
+
+  eq(Object.keys(projected.shop), ["safetyNotes"], "projected.shop keeps only safetyNotes");
+  eq(
+    projected.shop.safetyNotes,
+    fullContent.shop.safetyNotes,
+    "projected.shop.safetyNotes matches source"
+  );
+  eq(Object.keys(projected.contact), ["email"], "projected.contact keeps only email");
+  eq(projected.contact.email, fullContent.contact.email, "projected.contact.email matches source");
+  eq(Object.keys(projected.journal), ["title"], "projected.journal keeps only title");
+  eq(projected.journal.title, fullContent.journal.title, "projected.journal.title matches source");
+  eq(Object.keys(projected.search), ["popularChips"], "projected.search keeps only popularChips");
+  eq(
+    projected.search.popularChips,
+    fullContent.search.popularChips,
+    "projected.search.popularChips matches source"
+  );
+  eq(
+    Object.keys(projected.quiz).sort(),
+    ["eyebrow", "questions", "subtitle", "title"],
+    "projected.quiz keeps only eyebrow, title, subtitle, and questions"
+  );
+  eq(
+    projected.quiz.questions,
+    fullContent.quiz.questions,
+    "projected.quiz.questions matches source"
+  );
+  assert(
+    !Object.hasOwn(projected.quiz, "buttonText") &&
+      !Object.hasOwn(projected.quiz, "modalTitle") &&
+      !Object.hasOwn(projected.quiz, "modalSubtitle"),
+    "projected.quiz omits unused static modal/button keys"
+  );
+})();
+
 console.log(`\nbuild-site-data.test.js: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

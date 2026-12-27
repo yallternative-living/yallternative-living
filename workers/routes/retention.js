@@ -1007,28 +1007,41 @@ function newsletterPage(ok, message, status, siteOrigin) {
  * suppressed, and returning addresses, and never exposes a promo code in the
  * response.
  */
-export async function handleNewsletterSignup(request, env, origin) {
-  const config = retentionConfig(env);
-  let data;
+async function readFormOrJson(request, env, origin, siteOrigin, page, unavailableMsg, fallbackMsg) {
   let isForm = isFormContentType(request);
-
   const done = (payload, status) => {
     if (!isForm) return json(payload, status, origin, env);
     const ok = Boolean(payload && payload.success);
     const message = ok
       ? payload.message
       : status === 503
-        ? "Newsletter signup is temporarily unavailable. Please try again shortly."
-        : (payload && payload.error) || "That didn't go through. Please try again.";
-    return newsletterPage(ok, message, status, config.siteOrigin);
+        ? unavailableMsg
+        : (payload && payload.error) || fallbackMsg;
+    return page(ok, message, status, siteOrigin);
   };
-
   try {
-    ({ data, isForm } = await readRequestBody(request));
+    const parsed = await readRequestBody(request);
+    isForm = parsed.isForm;
+    return { data: parsed.data, isForm, done };
   } catch (err) {
-    if (err instanceof ClientError) return done({ error: err.message }, err.status || 400);
+    if (err instanceof ClientError) return { err: done({ error: err.message }, err.status || 400) };
     throw err;
   }
+}
+
+export async function handleNewsletterSignup(request, env, origin) {
+  const config = retentionConfig(env);
+  const parsed = await readFormOrJson(
+    request,
+    env,
+    origin,
+    config.siteOrigin,
+    newsletterPage,
+    "Newsletter signup is temporarily unavailable. Please try again shortly.",
+    "That didn't go through. Please try again."
+  );
+  if (parsed.err) return parsed.err;
+  const { data, done } = parsed;
 
   if (typeof data.footer_website === "string" && data.footer_website.trim()) {
     return done({ error: "Submission rejected." }, 400);
@@ -1298,26 +1311,17 @@ function birthdayPage(ok, message, status, siteOrigin) {
  */
 export async function handleBirthdayClub(request, env, origin) {
   const config = retentionConfig(env);
-  let data;
-  let isForm = isFormContentType(request);
-
-  const done = (payload, status) => {
-    if (!isForm) return json(payload, status, origin, env);
-    const ok = Boolean(payload && payload.success);
-    const message = ok
-      ? payload.message
-      : status === 503
-        ? "The birthday club is temporarily unavailable. Please try again later."
-        : (payload && payload.error) || "That didn't save. Please try again.";
-    return birthdayPage(ok, message, status, config.siteOrigin);
-  };
-
-  try {
-    ({ data, isForm } = await readRequestBody(request));
-  } catch (err) {
-    if (err instanceof ClientError) return done({ error: err.message }, err.status || 400);
-    throw err;
-  }
+  const parsed = await readFormOrJson(
+    request,
+    env,
+    origin,
+    config.siteOrigin,
+    birthdayPage,
+    "The birthday club is temporarily unavailable. Please try again later.",
+    "That didn't save. Please try again."
+  );
+  if (parsed.err) return parsed.err;
+  const { data, isForm, done } = parsed;
 
   // Same silent honeypot the restock route uses: a bot that can tell it was
   // caught is a bot that stops filling the field in.
@@ -1636,18 +1640,69 @@ export async function handleLoyaltyBalance(request, env, origin, ctx) {
   }
 
   const now = Date.now();
-  const [snapshot, activeRewards] = await Promise.all([
-    buildLoyaltySnapshot(env.STATE_DB, email, config, now),
-    site && site.enablePromoCodes === false
-      ? Promise.resolve([])
-      : listActiveReferralRewards(env.STATE_DB, canonicalEmailForDedupe(email), now)
-  ]);
-  return json({ ...snapshot, activeRewards }, 200, origin, env);
+  return json(await loadLoyaltyWithRewards(env.STATE_DB, email, config, site, now), 200, origin, env);
 }
 
 /* --------------------------------------------------- POST /api/loyalty/redeem */
 
 const BAD_REDEEM_AUTH_MESSAGE = "Please open your orders link to redeem Alt-Points.";
+
+async function loadLoyaltyWithRewards(db, email, config, site, now) {
+  const [snapshot, activeRewards] = await Promise.all([
+    buildLoyaltySnapshot(db, email, config, now),
+    site && site.enablePromoCodes === false
+      ? Promise.resolve([])
+      : listActiveReferralRewards(db, canonicalEmailForDedupe(email), now)
+  ]);
+  return { ...snapshot, activeRewards };
+}
+
+async function mintLoyaltyReward(env, config, email, hash, refId, expiresAt, now, label) {
+  let promo = null;
+  try {
+    promo = await createPromotionCode(
+      env,
+      {
+        couponId: config.loyaltyCouponId,
+        maxRedemptions: 1,
+        expiresAt,
+        metadata: { purpose: "loyalty", email_hash: hash, ref_id: refId }
+      },
+      refId
+    );
+  } catch (err) {
+    console.error(`loyalty: Stripe promo ${label} failed:`, err && err.message);
+  }
+  if (!promo || !promo.code || !promo.id) return { promo: null, reward: null };
+  const { reward } = await recordReward(
+    env.STATE_DB,
+    {
+      id: refId,
+      email,
+      code: promo.code,
+      promoId: promo.id,
+      amountCents: config.loyaltyRewardCents,
+      pointsSpent: config.loyaltyThreshold,
+      orderId: null,
+      expiresAt: Number(promo.expiresAt) || expiresAt
+    },
+    now
+  );
+  return { promo, reward };
+}
+
+async function redeemResponse(env, origin, email, config, site, now, nowSec, reward, duplicate) {
+  const loyalty = await loadLoyaltyWithRewards(env.STATE_DB, email, config, site, now);
+  const isActive = !duplicate || (reward.status === "active" && reward.expiresAt > nowSec);
+  const body = {
+    ok: true,
+    reward,
+    promo: isActive ? buildRewardPromoVerdict(reward) : null,
+    loyalty
+  };
+  if (duplicate) body.duplicate = true;
+  return json(body, 200, origin, env);
+}
 
 /**
  * Redeems 100 Alt-Points for a single-use expiring $5 Stripe promotion code,
@@ -1708,25 +1763,7 @@ export async function handleLoyaltyRedeem(request, env, origin, ctx) {
     if (spent.reason === "duplicate") {
       const existing = await getRewardById(env.STATE_DB, refId, email);
       if (existing) {
-        const isActive = existing.status === "active" && existing.expiresAt > nowSec;
-        const [snapshot, activeRewards] = await Promise.all([
-          buildLoyaltySnapshot(env.STATE_DB, email, config, now),
-          site && site.enablePromoCodes === false
-            ? Promise.resolve([])
-            : listActiveReferralRewards(env.STATE_DB, canonicalEmailForDedupe(email), now)
-        ]);
-        return json(
-          {
-            ok: true,
-            duplicate: true,
-            reward: existing,
-            promo: isActive ? buildRewardPromoVerdict(existing) : null,
-            loyalty: { ...snapshot, activeRewards }
-          },
-          200,
-          origin,
-          env
-        );
+        return redeemResponse(env, origin, email, config, site, now, nowSec, existing, true);
       }
       // If a previous attempt failed and refunded the debit, ask the caller
       // to retry with a fresh request rather than re-minting on a refunded key.
@@ -1739,57 +1776,18 @@ export async function handleLoyaltyRedeem(request, env, origin, ctx) {
         // Debit succeeded previously, but recordReward did not finish (e.g.
         // isolate crash after Stripe mint). Replay Stripe under the same
         // Idempotency-Key to recover the already-minted code cleanly.
-        let recovered = null;
-        try {
-          recovered = await createPromotionCode(
-            env,
-            {
-              couponId: config.loyaltyCouponId,
-              maxRedemptions: 1,
-              expiresAt,
-              metadata: { purpose: "loyalty", email_hash: hash, ref_id: refId }
-            },
-            refId
-          );
-        } catch (err) {
-          console.error("loyalty: Stripe promo recovery failed:", err && err.message);
-        }
-        if (recovered && recovered.code && recovered.id) {
-          const { reward } = await recordReward(
-            env.STATE_DB,
-            {
-              id: refId,
-              email,
-              code: recovered.code,
-              promoId: recovered.id,
-              amountCents: config.loyaltyRewardCents,
-              pointsSpent: config.loyaltyThreshold,
-              orderId: null,
-              expiresAt: Number(recovered.expiresAt) || expiresAt
-            },
-            now
-          );
-          if (reward) {
-            const isActive = reward.status === "active" && reward.expiresAt > nowSec;
-            const [snapshot, activeRewards] = await Promise.all([
-              buildLoyaltySnapshot(env.STATE_DB, email, config, now),
-              site && site.enablePromoCodes === false
-                ? Promise.resolve([])
-                : listActiveReferralRewards(env.STATE_DB, canonicalEmailForDedupe(email), now)
-            ]);
-            return json(
-              {
-                ok: true,
-                duplicate: true,
-                reward,
-                promo: isActive ? buildRewardPromoVerdict(reward) : null,
-                loyalty: { ...snapshot, activeRewards }
-              },
-              200,
-              origin,
-              env
-            );
-          }
+        const { reward } = await mintLoyaltyReward(
+          env,
+          config,
+          email,
+          hash,
+          refId,
+          expiresAt,
+          now,
+          "recovery"
+        );
+        if (reward) {
+          return redeemResponse(env, origin, email, config, site, now, nowSec, reward, true);
         }
       }
       return json(
@@ -1811,24 +1809,18 @@ export async function handleLoyaltyRedeem(request, env, origin, ctx) {
     );
   }
 
-  let promo;
-  try {
-    promo = await createPromotionCode(
-      env,
-      {
-        couponId: config.loyaltyCouponId,
-        maxRedemptions: 1,
-        expiresAt,
-        metadata: { purpose: "loyalty", email_hash: hash, ref_id: refId }
-      },
-      refId
-    );
-  } catch (err) {
-    console.error("loyalty: Stripe promo mint failed:", err && err.message);
-    promo = null;
-  }
+  const { promo, reward } = await mintLoyaltyReward(
+    env,
+    config,
+    email,
+    hash,
+    refId,
+    expiresAt,
+    now,
+    "mint"
+  );
 
-  if (!promo || !promo.code || !promo.id) {
+  if (!promo) {
     // Refund the atomic debit so a transient Stripe error never loses points.
     await credit(
       env.STATE_DB,
@@ -1848,36 +1840,5 @@ export async function handleLoyaltyRedeem(request, env, origin, ctx) {
     );
   }
 
-  const { reward } = await recordReward(
-    env.STATE_DB,
-    {
-      id: refId,
-      email,
-      code: promo.code,
-      promoId: promo.id,
-      amountCents: config.loyaltyRewardCents,
-      pointsSpent: config.loyaltyThreshold,
-      orderId: null,
-      expiresAt: Number(promo.expiresAt) || expiresAt
-    },
-    now
-  );
-
-  const [snapshot, activeRewards] = await Promise.all([
-    buildLoyaltySnapshot(env.STATE_DB, email, config, now),
-    site && site.enablePromoCodes === false
-      ? Promise.resolve([])
-      : listActiveReferralRewards(env.STATE_DB, canonicalEmailForDedupe(email), now)
-  ]);
-  return json(
-    {
-      ok: true,
-      reward,
-      promo: buildRewardPromoVerdict(reward),
-      loyalty: { ...snapshot, activeRewards }
-    },
-    200,
-    origin,
-    env
-  );
+  return redeemResponse(env, origin, email, config, site, now, nowSec, reward, false);
 }

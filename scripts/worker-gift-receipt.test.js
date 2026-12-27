@@ -684,6 +684,40 @@ async function main() {
         .first();
       eq(qRow.status, "skipped", "pending review-request email suppressed on damaged gift claim");
 
+      // 4d-dup. Submitting a second damaged claim for the same gift order returns 409
+      const dupRes = await worker.fetch(
+        new Request(`${SITE}/api/orders/claims`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${tokenA}`,
+            Origin: SITE,
+            "CF-Connecting-IP": freshIp()
+          },
+          body: makeClaimForm(
+            {
+              claim_type: "damaged",
+              resolution: "replacement",
+              recipient_email: recipientEmail,
+              notes: "Duplicate damaged claim submission.",
+              items: [{ productId: "p-salve", name: "Tallow Balm — Lavender", quantity: 1 }]
+            },
+            true
+          )
+        }),
+        env
+      );
+      eq(dupRes.status, 409, "duplicate gift recipient claim for same claim_type returns 409");
+      const dupBody = await dupRes.json();
+      eq(
+        dupBody.reference,
+        claimData.reference,
+        "409 duplicate claim response returns existing claim reference"
+      );
+      assert(
+        typeof dupBody.error === "string" && dupBody.error.includes(claimData.reference),
+        "409 duplicate claim error cites existing claim reference"
+      );
+
       // Verify GET /api/gift-receipt now returns the active claim without prices or sessionId
       const afterReceiptRes = await worker.fetch(
         new Request(`${SITE}/api/gift-receipt?token=${encodeURIComponent(tokenA)}`, {
@@ -827,6 +861,86 @@ async function main() {
       "packing slip includes signed gift-receipt URL when hide_prices is active"
     );
     assert(html.includes("Enjoy this care package!"), "packing slip preserves gift message");
+  }
+
+  console.log(
+    "\n7. GET /api/gift-receipt supports Bearer header auth, pi_ PaymentIntent IDs, and enableOrderHistory=false"
+  );
+  {
+    const env = await makeEnv();
+    const piOrderId = "pi_3GiftReceiptTestIntent9988";
+    await seedGiftOrder(env, {
+      sessionId: piOrderId,
+      email: "express-buyer@example.com",
+      isGiftOrder: true,
+      hidePrices: true
+    });
+
+    const piSigned = await signGiftReceiptToken(SIGNING_SECRET, piOrderId);
+    assert(Boolean(piSigned && piSigned.token), "signGiftReceiptToken accepts pi_ prefix IDs");
+    assert(
+      !piSigned.token.includes(piOrderId) && !/\bpi_/.test(piSigned.token),
+      "sealed pi_ gift_receipt token never leaks plaintext PaymentIntent ID"
+    );
+    const piVerified = await verifyGiftReceiptToken(SIGNING_SECRET, piSigned.token);
+    eq(piVerified.valid, true, "verifyGiftReceiptToken validates pi_ token");
+    eq(piVerified.sessionId, piOrderId, "verifyGiftReceiptToken recovers pi_ PaymentIntent ID");
+
+    // 7a. Bearer Authorization header (no ?token= query param) resolves pi_ gift order
+    await withMocks(async () => {
+      const bearerRes = await worker.fetch(
+        new Request(`${SITE}/api/gift-receipt`, {
+          method: "GET",
+          headers: {
+            Authorization: `Bearer ${piSigned.token}`,
+            Origin: SITE,
+            "CF-Connecting-IP": freshIp()
+          }
+        }),
+        env
+      );
+      eq(bearerRes.status, 200, "GET /api/gift-receipt accepts Authorization: Bearer token");
+      const bearerBody = await bearerRes.json();
+      const rawBearer = JSON.stringify(bearerBody);
+      eq(bearerBody.ok, true, "Bearer lookup returns ok=true");
+      eq(bearerBody.giftReceipt, true, "Bearer lookup returns giftReceipt=true");
+      eq(
+        bearerBody.order.orderNumber,
+        "TENT9988",
+        "pi_ gift order formats short orderNumber from last 8 alnum chars"
+      );
+      assert(!rawBearer.includes(piOrderId), "Bearer lookup never leaks raw pi_ PaymentIntent ID");
+      assert(
+        !rawBearer.includes("express-buyer@example.com"),
+        "Bearer lookup never leaks buyer email"
+      );
+      assert(!("unitCents" in bearerBody.order.items[0]), "Bearer lookup strips item unitCents");
+    });
+
+    // 7b. Disabled enableOrderHistory flag returns 404
+    await withMocks(
+      async () => {
+        const disabledRes = await worker.fetch(
+          new Request(`${SITE}/api/gift-receipt?token=${encodeURIComponent(piSigned.token)}`, {
+            method: "GET",
+            headers: { Origin: SITE, "CF-Connecting-IP": freshIp() }
+          }),
+          env
+        );
+        eq(
+          disabledRes.status,
+          404,
+          "GET /api/gift-receipt returns 404 when enableOrderHistory is false"
+        );
+        const disabledBody = await disabledRes.json();
+        assert(
+          typeof disabledBody.error === "string" &&
+            disabledBody.error.toLowerCase().includes("switched off"),
+          "404 response explains order history is switched off"
+        );
+      },
+      { content: { site: { enableOrderHistory: false } } }
+    );
   }
 
   console.log(`\nworker-gift-receipt.test.js: ${passed} passed, ${failed} failed`);

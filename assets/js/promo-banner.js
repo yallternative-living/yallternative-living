@@ -7,6 +7,11 @@
 (function (root) {
   "use strict";
 
+  var utils =
+    (root && root.YL_UTILS) ||
+    (typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require("./storefront-utils.js")
+      : {});
   var BANNER_ID = "yl-promo-banner";
   var DISMISSED_KEY = "yl_promo_banner_dismissed";
   var MIN_KEY = "yl_pending_promo_min";
@@ -80,9 +85,7 @@
   }
 
   function formatMoney(dollars) {
-    var n = Math.max(0, Number(dollars) || 0);
-    var cents = Math.round(n * 100);
-    return cents % 100 === 0 ? "$" + cents / 100 : "$" + (cents / 100).toFixed(2);
+    return utils.money(Math.max(0, Number(dollars) || 0));
   }
 
   function buildBannerModel(ctx) {

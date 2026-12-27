@@ -13,7 +13,7 @@
     isFn = (v) => typeof v == "function",
     isNum = (v) => typeof v == "number",
     posNum = (v) => ((v = +v) > 0 && isFinite(v) ? v : 0),
-    cents = (n) => Math.round((+n || 0) * 100),
+    cents = (n) => (isFinite((n = +n)) ? Math.round(n * 100) : 0),
     resolveGlobal = (n) => G.window?.[n] || root?.[n] || G[n],
     resolveFn = (n) => (isFn((n = resolveGlobal(n))) ? n : 0),
     once = (el, ev, fn) => el.addEventListener?.(ev, fn, { once: true }),
@@ -132,6 +132,21 @@
     },
 
     promoCodePromptFor: (s) => strTrim(s?.promoCodePrompt) || "Add promo code",
+
+    tr(key, vars, fb) {
+      if (fb === undefined) {
+        fb = vars;
+        vars = 0;
+      }
+      var t = resolveFn("YL_T");
+      if (!t) return fb;
+      try {
+        var out = t(key, vars || {});
+        return typeof out == "string" && out && out !== key ? out : fb;
+      } catch {
+        return fb;
+      }
+    },
 
     escapeHtml: (s) =>
       str(s).replace(
@@ -325,41 +340,31 @@
     },
 
     getGiftWrapConfig(shop) {
-      var gw = shop && shop.giftWrap;
-      if (!gw || typeof gw != "object" || Array.isArray(gw) || gw.enabled !== true) return null;
-      if (typeof gw.price == "boolean" || (typeof gw.price == "object" && gw.price !== null))
+      var gw = shop?.giftWrap,
+        p,
+        c;
+      if (
+        !gw ||
+        typeof gw != "object" ||
+        isArr(gw) ||
+        gw.enabled !== true ||
+        (!isNum(gw.price) && typeof gw.price != "string") ||
+        (p = posNum(gw.price)) < 0.01 ||
+        p > 100 ||
+        !(c = cents(p))
+      )
         return null;
-      var p = Number(gw.price);
-      if (!Number.isFinite(p) || p < 0.01 || p > 100) return null;
-      var c = Math.round(p * 100);
-      if (!(c > 0)) return null;
       return {
         enabled: true,
-        label: String(gw.label || "").trim() || "Add gift wrapping",
-        description: String(gw.description || "").trim(),
+        label: str(gw.label || "").trim() || "Add gift wrapping",
+        description: str(gw.description || "").trim(),
         price: c / 100,
         priceCents: c
       };
     },
 
-    renderGiftOptionRow(id, name, chk, title, desc, price) {
-      return (
-        '<label class="yl-gift-opt" for="' +
-        id +
-        '"><input type="checkbox" id="' +
-        id +
-        '" name="' +
-        name +
-        '"' +
-        (chk ? " checked" : "") +
-        "><span>" +
-        (price
-          ? "<span><b>" + title + "</b><em>" + price + "</em></span>"
-          : "<b>" + title + "</b>") +
-        (desc ? "<small>" + desc + "</small>" : "") +
-        "</span></label>"
-      );
-    },
+    renderGiftOptionRow: (id, name, chk, title, desc, price) =>
+      `<label class="yl-gift-opt" for="${id}"><input type="checkbox" id="${id}" name="${name}"${chk ? " checked" : ""}><span>${price ? `<span><b>${title}</b><em>${price}</em></span>` : `<b>${title}</b>`}${desc ? `<small>${desc}</small>` : ""}</span></label>`,
 
     isValidGiftEmail(raw) {
       var v = String(raw || "").trim();

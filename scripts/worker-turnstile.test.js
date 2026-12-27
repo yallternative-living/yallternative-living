@@ -49,13 +49,24 @@ async function run() {
 
   console.log("--- 1. Static configuration & CSP invariants ---");
   {
+    const TURNSTILE_SITEKEY_RE = /^(?:0x4|[1-3]x)[A-Za-z0-9_-]{16,64}$/;
     const content = JSON.parse(
       fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8")
     );
-    eq(
-      content.site.turnstileSiteKey,
-      "0x4AAAAAAGXyowaK4IwhuFdn",
-      "assets/data/content.json configures the provided Turnstile sitekey"
+    const liveSiteKey = content.site && content.site.turnstileSiteKey;
+    ok(
+      typeof liveSiteKey === "string" &&
+        (liveSiteKey === "" || TURNSTILE_SITEKEY_RE.test(liveSiteKey)),
+      "assets/data/content.json turnstileSiteKey is empty or a valid Cloudflare Turnstile sitekey"
+    );
+
+    const fixtureContent = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "scripts/fixtures/catalog/content.json"), "utf8")
+    );
+    const fixtureSiteKey = fixtureContent.site && fixtureContent.site.turnstileSiteKey;
+    ok(
+      typeof fixtureSiteKey === "string" && TURNSTILE_SITEKEY_RE.test(fixtureSiteKey),
+      "scripts/fixtures/catalog/content.json carries a valid non-empty Turnstile sitekey"
     );
 
     const wranglerToml = fs.readFileSync(path.join(ROOT, "workers/wrangler.toml"), "utf8");

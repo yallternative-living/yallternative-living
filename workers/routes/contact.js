@@ -40,7 +40,8 @@ import {
   CANONICAL_SHOP_EMAIL,
   emailP,
   renderEmailButton,
-  renderEmailShell
+  renderEmailShell,
+  renderKeyValueTable
 } from "./email-shell.js";
 import {
   MAX_PHOTO_REQUEST_BYTES,
@@ -184,25 +185,18 @@ export function buildNotificationEmail(
       : [])
   ].filter(([, val]) => val);
 
-  const tableRowsHtml = rows
-    .map(([label, val, isEmail]) => {
-      let cell;
-      if (isEmail) {
-        cell = `<a class="yl-link" href="mailto:${encodeURIComponent(val)}" style="color:#7f4a13;text-decoration:underline;">${escapeHtml(val)}</a>`;
-      } else if (label === "Rating" && starCount) {
-        const stars = `${"★".repeat(starCount)}${"☆".repeat(5 - starCount)}`;
-        cell = `<span class="yl-accent" style="color:#7f4a13;letter-spacing:0.05em;">${stars}</span> (${starCount}/5)`;
-      } else {
-        cell = escapeHtml(val);
-      }
-      return (
-        "<tr>" +
-        `<td width="76" class="yl-muted" style="width:76px;padding:5px 12px 5px 0;font-size:13px;color:#5b4d3d;white-space:nowrap;vertical-align:top;">${escapeHtml(label)}</td>` +
-        `<td class="yl-body" style="padding:5px 0;font-size:14px;color:#221a14;vertical-align:top;word-break:break-word;">${cell}</td>` +
-        "</tr>"
-      );
-    })
-    .join("");
+  const formattedRows = rows.map(([label, val, isEmail]) => {
+    let cell;
+    if (isEmail) {
+      cell = `<a class="yl-link" href="mailto:${encodeURIComponent(val)}" style="color:#7f4a13;text-decoration:underline;">${escapeHtml(val)}</a>`;
+    } else if (label === "Rating" && starCount) {
+      const stars = `${"★".repeat(starCount)}${"☆".repeat(5 - starCount)}`;
+      cell = `<span class="yl-accent" style="color:#7f4a13;letter-spacing:0.05em;">${stars}</span> (${starCount}/5)`;
+    } else {
+      cell = escapeHtml(val);
+    }
+    return [label, cell];
+  });
 
   const replyHref = email
     ? `mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(
@@ -214,9 +208,7 @@ export function buildNotificationEmail(
   const replyButtonHtml = email ? renderEmailButton(replyHref, `Reply to ${subjectName}`) : "";
 
   const bodyHtml =
-    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;margin:0 0 20px;">' +
-    tableRowsHtml +
-    "</table>" +
+    renderKeyValueTable(formattedRows, { width: 76, nowrap: true, raw: true }) +
     '<div class="yl-rule yl-body" style="border-top:1px solid #e3d8c4;padding-top:20px;font-size:15px;line-height:1.65;color:#221a14;white-space:pre-wrap;word-break:break-word;">' +
     escapeHtml(message).replace(/\n/g, "<br>") +
     "</div>" +

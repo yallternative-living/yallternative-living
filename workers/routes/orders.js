@@ -211,7 +211,7 @@ export async function sendOrderLink(env, email, emailHash, now = Date.now(), int
 
 /* --------------------------------------------- POST /api/orders/request-link */
 
-export async function handleOrdersRequestLink(request, env, origin, ctx) {
+async function orderAuthPrelude(request, env, origin, ctx, isCode, validateBody) {
   const body = await readJson(request);
   let email;
   try {
@@ -219,18 +219,31 @@ export async function handleOrdersRequestLink(request, env, origin, ctx) {
   } catch {
     throw new ClientError("Please enter the email address you ordered with.");
   }
-
+  if (validateBody) validateBody(body);
   const config = retentionConfig(env);
   if (!env.STATE_DB || !config.signingSecret) {
-    return unavailable(origin, env, "Order history is temporarily unavailable.");
+    return { res: unavailable(origin, env, "Order history is temporarily unavailable.") };
   }
   const site = await loadSiteSettings(env, ctx);
-  if (site.enableOrderHistory === false) return switchedOff(origin, env);
-  const automations =
-    (site && site.automations && typeof site.automations === "object" && site.automations) || {};
+  if (
+    isCode
+      ? site.enableOrderHistory === false && site.enableLoyaltyPoints === false
+      : site.enableOrderHistory === false
+  ) {
+    return { res: switchedOff(origin, env) };
+  }
+  return { body, email, config, site };
+}
 
+async function handleOrdersAuth(request, env, origin, ctx, isCode) {
+  const auth = await orderAuthPrelude(request, env, origin, ctx, isCode);
+  if (auth.res) return auth.res;
+  const { body, email, site } = auth;
+
+  const prefix = isCode ? "orders-code" : "orders-link";
+  const message = isCode ? NEUTRAL_CODE_MESSAGE : NEUTRAL_MESSAGE;
   const emailHash = await hashEmail(email);
-  const perClient = await checkRateLimit(env, `orders-link:${clientIp(request)}`, {
+  const perClient = await checkRateLimit(env, `${prefix}:${clientIp(request)}`, {
     ...ORDERS_LINK_RATE_LIMIT,
     failOpen: true
   });
@@ -244,7 +257,7 @@ export async function handleOrdersRequestLink(request, env, origin, ctx) {
     request,
     env,
     token: turnstileToken,
-    expectedAction: TURNSTILE_ACTIONS.ORDER_LINK
+    expectedAction: isCode ? TURNSTILE_ACTIONS.ORDER_CODE : TURNSTILE_ACTIONS.ORDER_LINK
   });
   if (!turnstileCheck.ok) {
     return json(
@@ -260,7 +273,7 @@ export async function handleOrdersRequestLink(request, env, origin, ctx) {
     );
   }
 
-  const perAddress = await checkRateLimit(env, `orders-link:h:${emailHash}`, {
+  const perAddress = await checkRateLimit(env, `${prefix}:h:${emailHash}`, {
     ...ORDERS_LINK_RATE_LIMIT,
     failOpen: true
   });
@@ -272,26 +285,32 @@ export async function handleOrdersRequestLink(request, env, origin, ctx) {
     // Return the same neutral 200 without sending so an attacker flooding a
     // victim's email cannot turn the daily allowance into a visible lockout
     // or existence oracle.
-    return json({ ok: true, message: NEUTRAL_MESSAGE }, 200, origin, env);
+    return json({ ok: true, message }, 200, origin, env);
   }
 
   await ensureSchema(env.STATE_DB);
+  const intro =
+    (site && site.automations && typeof site.automations === "object"
+      ? site.automations.orderLinkIntro
+      : "") || "";
   // Behind waitUntil so the answer takes the same time whether or not an
   // email goes out. A ctx without waitUntil (the unit harness) awaits it.
-  const work = sendOrderLink(
-    env,
-    email,
-    emailHash,
-    Date.now(),
-    automations.orderLinkIntro || ""
+  const work = (
+    isCode
+      ? sendOrderCode(env, email, emailHash, Date.now())
+      : sendOrderLink(env, email, emailHash, Date.now(), intro)
   ).catch((err) => {
-    console.error("orders: link send failed:", err && err.message);
+    console.error(`orders: ${isCode ? "code" : "link"} send failed:`, err && err.message);
     return { sent: false, reason: "threw" };
   });
   if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(work);
   else await work;
 
-  return json({ ok: true, message: NEUTRAL_MESSAGE }, 200, origin, env);
+  return json({ ok: true, message }, 200, origin, env);
+}
+
+export async function handleOrdersRequestLink(request, env, origin, ctx) {
+  return handleOrdersAuth(request, env, origin, ctx, false);
 }
 
 /* ------------------------------------------- POST /api/orders/request-code */
@@ -399,100 +418,21 @@ export async function sendOrderCode(env, email, emailHash, now = Date.now()) {
 }
 
 export async function handleOrdersRequestCode(request, env, origin, ctx) {
-  const body = await readJson(request);
-  let email;
-  try {
-    email = normalizeEmail(body.email);
-  } catch {
-    throw new ClientError("Please enter the email address you ordered with.");
-  }
-
-  const config = retentionConfig(env);
-  if (!env.STATE_DB || !config.signingSecret) {
-    return unavailable(origin, env, "Order history is temporarily unavailable.");
-  }
-  const site = await loadSiteSettings(env, ctx);
-  if (site.enableOrderHistory === false && site.enableLoyaltyPoints === false) {
-    return switchedOff(origin, env);
-  }
-
-  const emailHash = await hashEmail(email);
-  const perClient = await checkRateLimit(env, `orders-code:${clientIp(request)}`, {
-    ...ORDERS_LINK_RATE_LIMIT,
-    failOpen: true
-  });
-  if (!perClient.success) {
-    return json({ error: "Too many requests. Please try again in ten minutes." }, 429, origin, env);
-  }
-
-  const turnstileToken =
-    typeof body["cf-turnstile-response"] === "string" ? body["cf-turnstile-response"].trim() : "";
-  const turnstileCheck = await verifyTurnstileToken({
-    request,
-    env,
-    token: turnstileToken,
-    expectedAction: TURNSTILE_ACTIONS.ORDER_CODE
-  });
-  if (!turnstileCheck.ok) {
-    return json(
-      {
-        error:
-          turnstileCheck.reason === "unavailable"
-            ? "Verification is temporarily unavailable. Please try again in a minute."
-            : "Bot check failed. Please try again."
-      },
-      turnstileCheck.reason === "unavailable" ? 503 : 403,
-      origin,
-      env
-    );
-  }
-
-  const perAddress = await checkRateLimit(env, `orders-code:h:${emailHash}`, {
-    ...ORDERS_LINK_RATE_LIMIT,
-    failOpen: true
-  });
-  const perAddressDaily = await checkRateLimit(env, `orders-auth:d:${emailHash}`, {
-    ...ORDERS_LINK_DAILY_LIMIT,
-    failOpen: true
-  });
-  if (!perAddress.success || !perAddressDaily.success) {
-    return json({ ok: true, message: NEUTRAL_CODE_MESSAGE }, 200, origin, env);
-  }
-
-  await ensureSchema(env.STATE_DB);
-  const work = sendOrderCode(env, email, emailHash, Date.now()).catch((err) => {
-    console.error("orders: code send failed:", err && err.message);
-    return { sent: false, reason: "threw" };
-  });
-  if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(work);
-  else await work;
-
-  return json({ ok: true, message: NEUTRAL_CODE_MESSAGE }, 200, origin, env);
+  return handleOrdersAuth(request, env, origin, ctx, true);
 }
 
 /* -------------------------------------------- POST /api/orders/verify-code */
 
 export async function handleOrdersVerifyCode(request, env, origin, ctx) {
-  const body = await readJson(request);
-  let email;
-  try {
-    email = normalizeEmail(body.email);
-  } catch {
-    throw new ClientError("Please enter the email address you ordered with.");
-  }
-  const rawCode = typeof body.code === "string" ? body.code.replace(/[\s-]+/g, "") : "";
-  if (!/^\d{6}$/.test(rawCode)) {
-    throw new ClientError("Please enter the 6-digit code from your email.");
-  }
-
-  const config = retentionConfig(env);
-  if (!env.STATE_DB || !config.signingSecret) {
-    return unavailable(origin, env, "Order history is temporarily unavailable.");
-  }
-  const site = await loadSiteSettings(env, ctx);
-  if (site.enableOrderHistory === false && site.enableLoyaltyPoints === false) {
-    return switchedOff(origin, env);
-  }
+  let rawCode;
+  const auth = await orderAuthPrelude(request, env, origin, ctx, true, (body) => {
+    rawCode = typeof body.code === "string" ? body.code.replace(/[\s-]+/g, "") : "";
+    if (!/^\d{6}$/.test(rawCode)) {
+      throw new ClientError("Please enter the 6-digit code from your email.");
+    }
+  });
+  if (auth.res) return auth.res;
+  const { email, config } = auth;
 
   const emailHash = await hashEmail(email);
   const ipLimit = await checkRateLimit(env, `orders-verify:${clientIp(request)}`, {

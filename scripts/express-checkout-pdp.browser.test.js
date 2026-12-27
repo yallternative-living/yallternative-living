@@ -16,6 +16,11 @@
 const assert = require("assert");
 const { chromium } = require("playwright");
 const { createStaticServer, listenLoopback } = require("./serve.js");
+const {
+  playwrightMobileContextOptions,
+  measureHorizontalOverflow,
+  inspectTouchControls
+} = require("./lib/mobile-viewport.js");
 
 let passed = 0;
 let failed = 0;
@@ -47,8 +52,11 @@ async function run() {
     args: ["--no-sandbox", "--disable-setuid-sandbox"]
   });
   try {
-    async function openPdpWithMockStripe(urlPath) {
-      const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+    async function openPdpWithMockStripe(urlPath, opts = {}) {
+      const contextOpts = opts.mobile
+        ? playwrightMobileContextOptions(opts.mobile === true ? "iphone" : opts.mobile)
+        : { viewport: { width: 1280, height: 800 } };
+      const context = await browser.newContext(contextOpts);
       const page = await context.newPage();
 
       await page.addInitScript(() => {
@@ -765,6 +773,63 @@ async function run() {
           assert.strictEqual(payload.is_gift_order, undefined, "no is_gift_order sent");
           assert.strictEqual(payload.giftMessage, undefined, "no giftMessage sent");
           assert.strictEqual(payload.gift_message, undefined, "no gift_message sent");
+        } finally {
+          await context.close();
+        }
+      }
+    );
+
+    await checkAsync(
+      "[mobile 390x844] /products/frankincense-salve.html Express Checkout updates on size tap with zero overflow and usable touch controls",
+      async () => {
+        const { context, page } = await openPdpWithMockStripe("/products/frankincense-salve.html", {
+          mobile: "iphone"
+        });
+        try {
+          const overflowBefore = await measureHorizontalOverflow(page);
+          assert.strictEqual(
+            overflowBefore.hasOverflow,
+            false,
+            `mobile PDP overflow before tap: ${JSON.stringify(overflowBefore)}`
+          );
+
+          const touch = await inspectTouchControls(
+            page,
+            [
+              'label[for="pdpVariant0"]',
+              'label[for="pdpVariant1"]',
+              "#pdpAddToCart",
+              "#pdpBuyNow",
+              "#pdpExpressCheckout .mock-express-btn"
+            ],
+            { minHeight: 36, minWidth: 44 }
+          );
+          assert.strictEqual(
+            touch.ok,
+            true,
+            `mobile Express Checkout controls failed touch/fit check: ${JSON.stringify(touch.results)}`
+          );
+
+          await page.click('label[for="pdpVariant1"]');
+          await page.waitForFunction(
+            () =>
+              window.__stripeLog.updated.some(
+                (u) => typeof u.amount === "number" && u.amount === 2400
+              ),
+            null,
+            { timeout: 5000 }
+          );
+
+          const overflowAfter = await measureHorizontalOverflow(page);
+          assert.strictEqual(
+            overflowAfter.hasOverflow,
+            false,
+            `mobile PDP overflow after variant tap: ${JSON.stringify(overflowAfter)}`
+          );
+
+          if (process.env.SAVE_SCREENSHOTS === "1") {
+            await page.screenshot({ path: "/tmp/pdp-express-mobile.png" });
+          }
         } finally {
           await context.close();
         }

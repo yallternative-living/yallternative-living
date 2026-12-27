@@ -2304,7 +2304,7 @@ async function runSessionRecoveryTests() {
     );
     const layoutCss = layoutMediaMatch ? layoutMediaMatch[1] : "";
     const touchMediaMatch = adminCss.match(
-      /@media\s*\(max-width:\s*768px\),\s*\(pointer:\s*coarse\),\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
+      /@media\s*\(max-width:\s*767px\),\s*\(pointer:\s*coarse\),\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
     );
     const touchCss = touchMediaMatch ? touchMediaMatch[1] : "";
     const landscapeMediaMatch = adminCss.match(
@@ -2353,6 +2353,42 @@ async function runSessionRecoveryTests() {
         layoutCss.includes('content: attr(data-label) / ""'),
       'admin/admin.css includes CSS Content Level 3 empty alt text (content: attr(data-label) / "") after fallback on mobile inventory cell labels'
     );
+    const extractRule = (css, selector) => {
+      const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const m = css.match(new RegExp(`${escaped}\\s*\\{([\\s\\S]*?)\\}`));
+      return m ? m[1] : "";
+    };
+    for (const [blockName, cssBlock] of [
+      ["mobile (@media (max-width: 768px), (max-height: 500px))", layoutCss],
+      ["short-landscape (@media (max-height: 500px))", landscapeCss]
+    ]) {
+      const headerRule = extractRule(cssBlock, ".fulfillment-workspace__header");
+      const tabsRule = extractRule(cssBlock, ".fulfillment-tabs");
+      const filterRule = extractRule(cssBlock, ".fulfillment-filter-bar");
+      const bodyRule = extractRule(cssBlock, ".fulfillment-workspace__body");
+      assert(
+        headerRule.includes("env(safe-area-inset-top, 0px)") &&
+          headerRule.includes("env(safe-area-inset-right, 0px)") &&
+          headerRule.includes("env(safe-area-inset-left, 0px)"),
+        `admin/admin.css ${blockName} .fulfillment-workspace__header includes top/right/left env(safe-area-inset-*) padding`
+      );
+      assert(
+        tabsRule.includes("env(safe-area-inset-left, 0px)") &&
+          tabsRule.includes("env(safe-area-inset-right, 0px)"),
+        `admin/admin.css ${blockName} .fulfillment-tabs includes left/right env(safe-area-inset-*) padding`
+      );
+      assert(
+        filterRule.includes("env(safe-area-inset-left, 0px)") &&
+          filterRule.includes("env(safe-area-inset-right, 0px)"),
+        `admin/admin.css ${blockName} .fulfillment-filter-bar includes left/right env(safe-area-inset-*) padding`
+      );
+      assert(
+        bodyRule.includes("env(safe-area-inset-right, 0px)") &&
+          bodyRule.includes("env(safe-area-inset-bottom, 0px)") &&
+          bodyRule.includes("env(safe-area-inset-left, 0px)"),
+        `admin/admin.css ${blockName} .fulfillment-workspace__body includes right/bottom/left env(safe-area-inset-*) padding`
+      );
+    }
 
     // 7e. Round 3 regression guards: late-mounted app-shell inert helper, WebKit WebP CSP, and Market Prep table class
     const fulfillmentSrc = fs.readFileSync(path.join(ROOT, "admin/fulfillment.js"), "utf8");

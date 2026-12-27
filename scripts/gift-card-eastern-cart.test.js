@@ -173,13 +173,19 @@ test("giftDeliverError and giftDeliverHtml resolve translations through window.Y
   const fs = require("fs");
   const path = require("path");
   const esPhrases = require("../assets/data/locales/es.json").phrases;
+  const utilsSrc = fs.readFileSync(
+    path.join(__dirname, "..", "assets/js/storefront-utils.js"),
+    "utf8"
+  );
   const src = fs.readFileSync(path.join(__dirname, "..", "assets/js/dispatch.js"), "utf8");
   const sandbox = {
     window: {
       YL_T: (k) => esPhrases[k] || k
     }
   };
-  vm.runInNewContext(src, sandbox);
+  vm.createContext(sandbox);
+  vm.runInContext(utilsSrc, sandbox, { filename: "storefront-utils.js" });
+  vm.runInContext(src, sandbox, { filename: "dispatch.js" });
   const esDispatch = sandbox.window.YL_DISPATCH;
   const min = "2026-07-16";
 

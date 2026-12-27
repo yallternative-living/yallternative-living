@@ -2157,6 +2157,7 @@
   var trackedEditorHash = "";
   var trackedEditorDirty = false;
   var newEntryUserEdited = false;
+  var unsavedGuardTriggerEl = null;
 
   function getCurrentRouteHash() {
     return typeof location !== "undefined" && typeof location.hash === "string"
@@ -2513,7 +2514,8 @@
       pendingSaveAndLeave: pendingSaveAndLeave,
       trackedEditorHash: trackedEditorHash,
       trackedEditorDirty: trackedEditorDirty,
-      newEntryUserEdited: newEntryUserEdited
+      newEntryUserEdited: newEntryUserEdited,
+      unsavedGuardTriggerEl: unsavedGuardTriggerEl
     };
   }
 
@@ -2535,16 +2537,66 @@
     trackedEditorHash = "";
     trackedEditorDirty = false;
     newEntryUserEdited = false;
+    unsavedGuardTriggerEl = null;
   }
 
-  function closeUnsavedGuardDialog() {
+  function isRestorableUnsavedGuardTarget(el) {
+    if (!el || typeof el.focus !== "function") return false;
+    if (typeof document !== "undefined") {
+      if (el === document.body || el === document.documentElement) return false;
+      if (typeof el.isConnected === "boolean" && !el.isConnected) return false;
+      if (
+        typeof document.contains === "function" &&
+        typeof el.nodeType === "number" &&
+        !document.contains(el)
+      ) {
+        return false;
+      }
+    }
+    if (el.disabled || el.hidden) return false;
+    if (typeof el.getAttribute === "function" && el.getAttribute("aria-hidden") === "true") {
+      return false;
+    }
+    if (typeof el.closest === "function" && el.closest("[hidden], [inert]")) {
+      return false;
+    }
+    if (typeof el.getBoundingClientRect === "function") {
+      var rect = el.getBoundingClientRect();
+      if (rect && rect.width === 0 && rect.height === 0) return false;
+    }
+    return true;
+  }
+
+  function restoreUnsavedGuardFocus() {
+    var target = unsavedGuardTriggerEl;
+    unsavedGuardTriggerEl = null;
+    if (!isRestorableUnsavedGuardTarget(target)) return false;
+    try {
+      target.focus();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function closeUnsavedGuardDialog(options) {
+    var shouldRestore = !(options && options.restoreFocus === false);
+    if (!shouldRestore) {
+      unsavedGuardTriggerEl = null;
+    }
     if (typeof document === "undefined") return;
     var dlg = document.getElementById("unsaved-guard-dialog");
-    if (!dlg) return;
+    if (!dlg) {
+      if (shouldRestore) restoreUnsavedGuardFocus();
+      return;
+    }
     if (typeof dlg.close === "function" && dlg.open) {
       dlg.close();
     } else {
       dlg.removeAttribute("open");
+    }
+    if (shouldRestore) {
+      restoreUnsavedGuardFocus();
     }
   }
 
@@ -2552,6 +2604,28 @@
     if (typeof document === "undefined") return false;
     var dlg = document.getElementById("unsaved-guard-dialog");
     if (!dlg) return false;
+    if (!dlg.open) {
+      var active = document.activeElement;
+      var insideDialog = active && typeof dlg.contains === "function" && dlg.contains(active);
+      if (
+        active &&
+        active !== document.body &&
+        active !== document.documentElement &&
+        !insideDialog &&
+        typeof active.focus === "function"
+      ) {
+        unsavedGuardTriggerEl = active;
+      } else if (
+        target &&
+        typeof target === "object" &&
+        target.button &&
+        typeof target.button.focus === "function"
+      ) {
+        unsavedGuardTriggerEl = target.button;
+      } else {
+        unsavedGuardTriggerEl = null;
+      }
+    }
     pendingExit = normalizePendingExit(target);
     if (!dlg.open) {
       if (typeof dlg.showModal === "function") {
@@ -2579,7 +2653,7 @@
     saveAction.addEventListener("click", function () {
       var exitTarget = pendingExit || normalizePendingExit(findEditorBackButton());
       var currentHash = getCurrentRouteHash();
-      closeUnsavedGuardDialog();
+      closeUnsavedGuardDialog({ restoreFocus: false });
       var editorSave = findEditorSaveButton();
       if (editorSave && isSaveButtonDirty(editorSave)) {
         armPendingSaveAndLeave(exitTarget, currentHash, editorSave);
@@ -2606,9 +2680,13 @@
       pendingExit = null;
     });
 
+    dlg.addEventListener("close", function () {
+      restoreUnsavedGuardFocus();
+    });
+
     leaveAction.addEventListener("click", function () {
       var targetExit = pendingExit || normalizePendingExit(findEditorBackButton());
-      closeUnsavedGuardDialog();
+      closeUnsavedGuardDialog({ restoreFocus: false });
       executePendingExit(targetExit);
     });
 
@@ -5095,19 +5173,32 @@
     return true;
   }
 
-  var SAFE_VIEWPORT_CONTENT = "width=device-width, initial-scale=1.0";
+  var SAFE_VIEWPORT_CONTENT = "width=device-width, initial-scale=1.0, viewport-fit=cover";
   var ZOOM_BLOCK_RE = /\b(?:maximum-scale\s*=\s*[\d.]+|user-scalable\s*=\s*(?:no|0|false))\b/i;
+  var VIEWPORT_FIT_RE = /^viewport-fit\s*=/i;
 
   /**
    * Strips zoom-blocking directives (`maximum-scale=...`, `user-scalable=no`)
    * injected by @sveltia/cms@5.1.0 so mobile pinch-to-zoom (WCAG 2.2 SC 1.4.4)
-   * stays enabled. Returns the input unchanged when already zoom-safe.
+   * stays enabled while preserving safe directives and `viewport-fit=cover` for
+   * iOS safe-area insets. Returns the input unchanged when already zoom-safe.
    */
   function sanitizeViewportContent(content) {
     var raw = typeof content === "string" ? content.trim() : "";
     if (!raw) return SAFE_VIEWPORT_CONTENT;
     if (!ZOOM_BLOCK_RE.test(raw)) return raw;
-    return SAFE_VIEWPORT_CONTENT;
+    var parts = raw.split(",");
+    var kept = [];
+    var hasViewportFit = false;
+    for (var i = 0; i < parts.length; i++) {
+      var token = parts[i].trim();
+      if (!token || ZOOM_BLOCK_RE.test(token)) continue;
+      if (VIEWPORT_FIT_RE.test(token)) hasViewportFit = true;
+      kept.push(token);
+    }
+    if (kept.length === 0) return SAFE_VIEWPORT_CONTENT;
+    if (!hasViewportFit) kept.push("viewport-fit=cover");
+    return kept.join(", ");
   }
 
   function restoreZoomableViewport(root) {
@@ -5261,6 +5352,8 @@
       shouldInterceptHashNavigation: shouldInterceptHashNavigation,
       getUnsavedGuardState: getUnsavedGuardState,
       resetUnsavedGuardState: resetUnsavedGuardState,
+      openUnsavedGuardDialog: openUnsavedGuardDialog,
+      closeUnsavedGuardDialog: closeUnsavedGuardDialog,
       sanitizeViewportContent: sanitizeViewportContent,
       restoreZoomableViewport: restoreZoomableViewport,
       observeViewportMeta: observeViewportMeta,

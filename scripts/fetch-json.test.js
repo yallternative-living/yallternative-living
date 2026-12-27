@@ -6,7 +6,7 @@
  *   - AbortController timeout aborts on stalled requests (and timer cleanup)
  *   - Strict JSON parsing that detects HTTP 200 HTML proxy/captive-portal bodies
  *   - Server error propagation for 400 and 429 JSON responses
- *   - Safe inline fallback in gift-card.js when YL_FETCH_JSON is absent
+ *   - Delegation in gift-card.js through YL_FETCH_JSON to abort stalled lookups
  *   - HTML script load order and sw.js precache inclusion
  */
 
@@ -227,7 +227,8 @@ async function run() {
     assert.ok(caught && caught.name === "AbortError");
   });
 
-  await test("gift-card.js inline fallback aborts stalled lookup and restores button when YL_FETCH_JSON is absent", async () => {
+  await test("gift-card.js delegates stalled lookup to YL_FETCH_JSON and restores button on timeout", async () => {
+    const utilsSrc = fs.readFileSync(path.join(ROOT, "assets/js/storefront-utils.js"), "utf8");
     const giftCardSrc = fs.readFileSync(path.join(ROOT, "assets/js/gift-card.js"), "utf8");
     const listeners = {};
     const btn = {
@@ -255,15 +256,6 @@ async function run() {
     let aborted = false;
     const sandbox = {
       window: {},
-      YL_UTILS: {
-        money: (n) => "$" + n,
-        normalizeGiftCardCode: (c) => String(c || "").trim(),
-        readJsonSafely: (res) =>
-          res && typeof res.json === "function"
-            ? res.json().catch(() => null)
-            : Promise.resolve(null),
-        escapeHtml: (s) => String(s || "")
-      },
       document: {
         getElementById(id) {
           if (id === "giftCardBalanceForm") return formEl;
@@ -308,6 +300,7 @@ async function run() {
     };
     sandbox.window = sandbox;
     vm.createContext(sandbox);
+    vm.runInContext(utilsSrc, sandbox, { filename: "storefront-utils.js" });
     vm.runInContext(giftCardSrc, sandbox, { filename: "gift-card.js" });
 
     assert.strictEqual(typeof listeners.submit, "function", "submit handler registered");
@@ -320,7 +313,7 @@ async function run() {
     assert.strictEqual(btn.disabled, false, "button stays focusable (not disabled) during request");
 
     await new Promise((r) => setTimeout(r, 40));
-    assert.strictEqual(aborted, true, "inline fallback aborts stalled request");
+    assert.strictEqual(aborted, true, "YL_FETCH_JSON aborts stalled request");
     assert.strictEqual(
       btn.getAttribute("aria-disabled"),
       null,

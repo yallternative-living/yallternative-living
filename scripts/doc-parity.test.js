@@ -1818,17 +1818,18 @@ test("Editing guide parity passes on clean fixture and rejects stale claims and 
       name: "stale automatic hidden scoring weights claim",
       mutate: (doc) =>
         doc.replace(
-          "Only the internal technical keys (`value`, `id`, and `name`) stay hidden and managed automatically behind the scenes!",
+          "Internal technical identifiers stay hidden and managed automatically behind the scenes.",
           "All technical plumbing (DOM IDs, input names, scoring weights) is managed automatically behind the scenes!"
         ),
       expectedSource: "admin/config.yml",
       expectedToken: "scoring weights"
     },
     {
-      name: "missing editable Weight (scoreWeight) documentation in Quiz section",
-      mutate: (doc) => doc.replace(/\bscoreWeight\b/g, "removedField"),
+      name: "missing editable Weight documentation in Quiz section",
+      mutate: (doc) =>
+        doc.replace(/\*\*Weight\*\*/g, "**RemovedField**").replace(/`Weight`/g, "`Removed`"),
       expectedSource: "admin/config.yml",
-      expectedToken: "scoreWeight"
+      expectedToken: "Weight"
     },
     {
       name: "missing Weight preview chip documentation in Quiz section",
@@ -2032,6 +2033,190 @@ test("Journal redirect doc parity passes on clean fixture and rejects stale main
   });
 });
 
+test("Editor docs hidden-key & drift guard passes on clean fixture and rejects leaks, stale claims, and vacuous sources", () => {
+  function seedEditorDocsFixture(dir) {
+    [
+      "admin/config.yml",
+      "docs/EDITING-GUIDE.md",
+      "admin/help.html",
+      "workers/checkout.js",
+      "assets/js/shop-tools.js",
+      "admin/index.html",
+      "admin/fulfillment.js"
+    ].forEach((rel) => copyRel(dir, rel));
+  }
+
+  // Positive fixture: clean copy passes (including ordinary English words like "name", "value", "ID")
+  withTempDir((dir) => {
+    seedEditorDocsFixture(dir);
+    const guideFile = path.join(dir, "docs/EDITING-GUIDE.md");
+    fs.appendFileSync(
+      guideFile,
+      "\nOrdinary prose mentioning name, value, and id stays completely allowed.\n",
+      "utf8"
+    );
+    const c = makeCollector();
+    docParity.checkEditorDocsHiddenKeysAndDriftParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
+  });
+
+  // Negative fixtures: hidden key leaks and editorial drift must fail
+  const regressions = [
+    {
+      name: "reintroduced backticked hidden quiz key `value` in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) =>
+        src.replace(
+          "Internal technical identifiers stay hidden and managed automatically behind the scenes.",
+          "Only the internal technical keys (`value`, `id`, and `name`) stay hidden."
+        ),
+      expectedToken: "`value`"
+    },
+    {
+      name: "reintroduced hidden key `mpn` in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) =>
+        src.replace("Find the **Price (USD)** field", "Find the **Price (USD)** and mpn fields"),
+      expectedToken: "mpn"
+    },
+    {
+      name: "reintroduced hidden key `<code>value</code>` in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) =>
+        src.replace(
+          "<h2>Promo codes</h2>",
+          "<h2>Promo codes</h2><p>Internal <code>value</code> key</p>"
+        ),
+      expectedToken: "value"
+    },
+    {
+      name: "reintroduced hidden integration identifier umamiWebsiteId in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) =>
+        src.replace(
+          "<h2>Words and photos</h2>",
+          "<h2>Words and photos</h2><p>Set umamiWebsiteId in settings.</p>"
+        ),
+      expectedToken: "umamiWebsiteId"
+    },
+    {
+      name: "contradictory promo-stacking hint in admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) =>
+        src.replace(
+          "Promo codes stack with up to 5 gift cards at checkout, and never discount gift-card purchases or shipping.",
+          "Codes can't combine with gift cards or discount gift-card purchases."
+        ),
+      expectedToken: "can't combine with gift cards"
+    },
+    {
+      name: "stale 3-step quiz wording in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) => src.replace(/4-step quiz/g, "3-step quiz"),
+      expectedToken: "3-step quiz"
+    },
+    {
+      name: "stale three-answers scoreWeight hint in admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) =>
+        src.replace(
+          "In the 4-step quiz, weights from the first three preference questions are added up for each product and the highest total wins (Step 4 is an optional allergen exclusions step that filters out sensitivities without adding weight).",
+          "The three answers a customer picks are added up for each product and the highest total wins."
+        ),
+      expectedToken: "scoreWeight hint"
+    },
+    {
+      name: "stale direct Stripe Coupons path omitting More menu in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) =>
+        src.replace(
+          "Open <b>Orders &amp; Fulfillment</b>, open <b>More</b>, and\n          press <b>Stripe Coupons</b>.",
+          "Open <b>Orders &amp; Fulfillment</b> and press <b>Stripe Coupons</b>."
+        ),
+      expectedToken: "More"
+    },
+    {
+      name: "missing Print Packing Slip in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) => src.replace(/Print Packing Slip/g, "Print Order"),
+      expectedToken: "Print Packing Slip"
+    }
+  ];
+
+  regressions.forEach(({ name, file, mutate, expectedToken }) => {
+    withTempDir((dir) => {
+      seedEditorDocsFixture(dir);
+      const target = path.join(dir, file);
+      const before = fs.readFileSync(target, "utf8");
+      const after = mutate(before);
+      assert.notStrictEqual(after, before, `fixture mutator for ${name} must modify ${file}`);
+      fs.writeFileSync(target, after, "utf8");
+
+      const c = makeCollector();
+      docParity.checkEditorDocsHiddenKeysAndDriftParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected failure for ${name}`);
+      assert.ok(
+        c.fails.some((f) => f.includes(expectedToken)),
+        `failure for ${name} must mention ${expectedToken}: ${c.fails.join("; ")}`
+      );
+    });
+  });
+
+  // Non-vacuous source-contract guards: removing source contracts must fail
+  const vacuousCases = [
+    {
+      name: "removed MAX_GIFT_CARDS_PER_ORDER from workers/checkout.js",
+      file: "workers/checkout.js",
+      mutate: (src) => src.replace("MAX_GIFT_CARDS_PER_ORDER = 5", "OTHER_LIMIT = 5"),
+      expectedToken: "MAX_GIFT_CARDS_PER_ORDER"
+    },
+    {
+      name: "removed excludedAllergens from assets/js/shop-tools.js",
+      file: "assets/js/shop-tools.js",
+      mutate: (src) => src.replace(/\bexcludedAllergens\b/g, "removedParam"),
+      expectedToken: "excludedAllergens"
+    },
+    {
+      name: "removed #fulfillment-more-btn from admin/index.html",
+      file: "admin/index.html",
+      mutate: (src) => src.replace('id="fulfillment-more-btn"', 'id="fulfillment-other-btn"'),
+      expectedToken: "#fulfillment-more-btn"
+    },
+    {
+      name: "removed Print Packing Slip from admin/fulfillment.js",
+      file: "admin/fulfillment.js",
+      mutate: (src) => src.replace(/Print Packing Slip/g, "Removed Control"),
+      expectedToken: "Print Packing Slip"
+    },
+    {
+      name: "removed widget: hidden fields from admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) => src.replace(/widget:\s*hidden/g, "widget: string"),
+      expectedToken: "widget: hidden"
+    }
+  ];
+
+  vacuousCases.forEach(({ name, file, mutate, expectedToken }) => {
+    withTempDir((dir) => {
+      seedEditorDocsFixture(dir);
+      const target = path.join(dir, file);
+      const before = fs.readFileSync(target, "utf8");
+      const after = mutate(before);
+      assert.notStrictEqual(after, before, `vacuous mutator for ${name} must modify ${file}`);
+      fs.writeFileSync(target, after, "utf8");
+
+      const c = makeCollector();
+      docParity.checkEditorDocsHiddenKeysAndDriftParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected non-vacuous failure for ${name}`);
+      assert.ok(
+        c.fails.some((f) => f.includes(expectedToken)),
+        `vacuous failure for ${name} must mention ${expectedToken}: ${c.fails.join("; ")}`
+      );
+    });
+  });
+});
+
 /* ---------- 3) Owner-safety & CI --hygiene-only integration ---------- */
 console.log("\n3. Owner-safety & qa-check.js --hygiene-only integration");
 
@@ -2049,7 +2234,7 @@ test("doc-parity.js uses only built-in Node modules and never reads assets/data/
   );
 });
 
-test("node scripts/qa-check.js --hygiene-only runs all 25 parity checks and exits 0", () => {
+test("node scripts/qa-check.js --hygiene-only runs all 26 parity checks and exits 0", () => {
   const res = spawnSync(process.execPath, [QA_CHECK, "--hygiene-only"], {
     cwd: ROOT,
     encoding: "utf8"
@@ -2082,7 +2267,8 @@ test("node scripts/qa-check.js --hygiene-only runs all 25 parity checks and exit
       res.stdout.includes("Stripe orders lookup parity") &&
       res.stdout.includes("Retired Netlify & loyalty parity") &&
       res.stdout.includes("Editing guide parity") &&
-      res.stdout.includes("Journal redirect doc parity"),
+      res.stdout.includes("Journal redirect doc parity") &&
+      res.stdout.includes("Editor docs hidden-key & drift guard"),
     "expected all parity checks in --hygiene-only output"
   );
 });

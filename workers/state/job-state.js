@@ -11,6 +11,8 @@
  * own (email idempotency keys, notified_at flags).
  */
 
+import { pause } from "./site-fetch.js";
+
 /** Default attempts (initial + 2 retries) for transient D1 errors. */
 export const D1_RETRY_ATTEMPTS = 3;
 
@@ -62,10 +64,6 @@ export function isTransientD1Error(err) {
     cur = cur.cause;
   }
   return TRANSIENT_D1_RE.test(msg);
-}
-
-function pause(ms) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 /**

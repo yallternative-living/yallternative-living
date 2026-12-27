@@ -193,3 +193,33 @@ export function emailP(innerHtml, { muted = false, margin = "0 0 15px" } = {}) {
 export function emailLink(href, label) {
   return `<a class="yl-link" href="${escapeHtml(href)}" style="color:#7f4a13;text-decoration:underline;">${escapeHtml(label)}</a>`;
 }
+
+/** Muted bold section label for grouped details inside an email body. */
+export function renderEmailSectionLabel(label, margin = "0 0 8px") {
+  return `<p class="yl-muted" style="margin:${margin};font-size:13px;font-weight:600;color:#5b4d3d;">${escapeHtml(label)}</p>`;
+}
+
+/** Styled unordered list matching light/dark body tokens. */
+export function renderEmailList(innerHtml, margin = "0", fontSize = 14, paddingLeft = 20) {
+  return `<ul class="yl-body" style="margin:${margin};padding-left:${paddingLeft}px;font-size:${fontSize}px;line-height:${fontSize > 14 ? "1.65" : "1.6"};color:#221a14;">${innerHtml}</ul>`;
+}
+
+/** Two-column key-value detail table with light/dark inline styling. */
+export function renderKeyValueTable(
+  rows,
+  { width = 136, margin = "0 0 20px", pad = 5, nowrap = false, raw = false } = {}
+) {
+  const lStyle = `width:${width}px;padding:${pad}px 12px ${pad}px 0;font-size:13px;color:#5b4d3d;${nowrap ? "white-space:nowrap;" : ""}vertical-align:top;`;
+  const vStyle = `padding:${pad}px 0;font-size:14px;color:#221a14;vertical-align:top;${pad === 5 ? "word-break:break-word;" : ""}`;
+  return (
+    `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;margin:${margin};">` +
+    rows
+      .map(
+        ([k, v]) =>
+          `<tr><td width="${width}" class="yl-muted" style="${lStyle}">${escapeHtml(k)}</td>` +
+          `<td class="yl-body" style="${vStyle}">${raw ? v : escapeHtml(v)}</td></tr>`
+      )
+      .join("") +
+    "</table>"
+  );
+}

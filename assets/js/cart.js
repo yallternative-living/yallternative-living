@@ -26,7 +26,8 @@
     escapeHtml,
     safeLinkUrl,
     pickupLabelFor,
-    deltaForLabel
+    deltaForLabel,
+    tr
   } = utils;
   var a11y = root.YL_A11y || cjsReq("./modules/a11y-focus-live.js");
 
@@ -692,28 +693,6 @@
      mapping written here. */
   var CHECKOUT_LOCALES = ["en", "es"];
 
-  /* Render a dictionary key through the translator, with the English as the
-     fallback when the engine is not on the page (the Node harness, or a page
-     where translator.js failed to load). Same shape as the milestone copy
-     used already; extracted because the audit found seven more strings that
-     were concatenated in English and unreachable by both the matcher and
-     t(). A key the engine cannot resolve comes back as the key itself, which
-     is refused here -- the English is always better than "tpl.something". */
-  var tr = (key, vars, fallbackEn) => {
-    if (fallbackEn === undefined) {
-      fallbackEn = vars;
-      vars = 0;
-    }
-    var t = root.YL_T;
-    if (!isFn(t)) return fallbackEn;
-    try {
-      var out = t(key, vars || {});
-      return isStr(out) && out && out !== key ? out : fallbackEn;
-    } catch {
-      return fallbackEn;
-    }
-  };
-
   var checkoutLocale = () => {
     var raw = null;
     try {
@@ -1072,8 +1051,12 @@
     var subCents = Math.round((Number(physSub) || 0) * 100);
     if (subCents < Math.round(threshold * 100)) return null;
     var byId = getCartProductMap(getCatalog() || {});
-    var options = (fg && isArr(fg.options) ? fg.options : []).reduce((acc, rawId) => {
-      var p = isStr(rawId) && byId.get(rawId.trim());
+    var rawOpts =
+      fg && isArr(fg.options)
+        ? fg.options.map((id) => (isStr(id) ? id.trim() : "")).filter(Boolean)
+        : [];
+    var options = rawOpts.reduce((acc, rawId) => {
+      var p = byId.get(rawId);
       if (p && !p.comingSoon && p.inStock !== false && p.stock !== 0)
         acc.push({
           id: p.id,
@@ -1086,6 +1069,7 @@
         });
       return acc;
     }, []);
+    if (rawOpts.length && !options.length) return null;
     return { name: name, threshold: threshold, options: options };
   };
   var selectedFreeGiftOption = (fg) =>
@@ -2022,7 +2006,10 @@
         return setGiftRecipientEmail(el.getAttribute("data-key"), el.value);
       if ((el = closestAct("free-gift-select"))) {
         state.freeGiftId = el.value;
-        return updateFreeGift("free-gift-select");
+        updateFreeGift("free-gift-select");
+        var selOpt = selectedFreeGiftOption(freeGiftFor(physicalSubtotal(state.items)));
+        if (selOpt) announce("Free salve changed to " + selOpt.name + ".");
+        return;
       }
       var sel = e.target?.closest?.(".yl-cart-upsell-variant");
       var btn = sel?.closest(".yl-cart-upsell-wrap")?.querySelector("[data-upsell-add]");
@@ -3049,9 +3036,13 @@
               "100 " + loyalty.name + " = $5 off code emailed automatically."
             )
           ) +
-          '</span> <button type="button" class="yl-cart-loyalty-signin">' +
-          escapeHtml(tr("loyalty.signInToRedeem", "Sign in to redeem")) +
-          "</button></div></div>";
+          "</span>" +
+          (ordersSess
+            ? ""
+            : ' <button type="button" class="yl-cart-loyalty-signin">' +
+              escapeHtml(tr("loyalty.signInToRedeem", "Sign in to redeem")) +
+              "</button>") +
+          "</div></div>";
       }
     }
 

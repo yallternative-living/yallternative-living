@@ -47,6 +47,9 @@
       : utils);
   var todayInEastern = utils.todayInEastern;
   var attrEsc = utils.escapeHtml;
+  var escapeSearchHtml = attrEsc;
+  var formatMoney = utils.money;
+  var tr = utils.tr;
   var safeLinkUrl = utils.safeLinkUrl;
   var instagramPermalink = utils.instagramPermalink || cardUtils.instagramPermalink;
   var rootAbsImage = utils.rootAbsImage;
@@ -1492,18 +1495,6 @@
      Loaded only on reviews.html and product detail pages before main.js. */
   var MAX_REVIEW_PHOTOS = 3;
 
-  function tr(key, vars, fallbackEn) {
-    var t = typeof window !== "undefined" ? window.YL_T : null;
-    if (typeof t !== "function") return fallbackEn;
-    var out;
-    try {
-      out = t(key, vars || {});
-    } catch {
-      return fallbackEn;
-    }
-    return typeof out === "string" && out && out !== key ? out : fallbackEn;
-  }
-
   var reviewForm = (function () {
     var make = window.YL_REVIEW_FORM;
     if (!make && typeof module !== "undefined" && module.exports && typeof require === "function") {
@@ -1525,25 +1516,7 @@
 
   /* Shared fetch-with-timeout + safe JSON helper (assets/js/storefront-utils.js). */
   function callFetchWithTimeoutJson(url, options) {
-    var helper =
-      window.YL_FETCH_JSON ||
-      (utils && utils.YL_FETCH_JSON) ||
-      (typeof module !== "undefined" && module.exports && typeof require === "function"
-        ? require("./storefront-utils.js").YL_FETCH_JSON
-        : null);
-    if (helper && typeof helper.fetchWithTimeoutJson === "function") {
-      return helper.fetchWithTimeoutJson(url, options);
-    }
-    return fetch(url, options).then(function (res) {
-      return res.json().then(
-        function (data) {
-          return { res: res, ok: !!res.ok, status: res.status, data: data, isJson: true };
-        },
-        function () {
-          return { res: res, ok: !!res.ok, status: res.status, data: null, isJson: false };
-        }
-      );
-    });
+    return (window.YL_FETCH_JSON || utils.YL_FETCH_JSON).fetchWithTimeoutJson(url, options);
   }
 
   /* Inline "this form isn't hooked up yet" notice, used by the contact and
@@ -1892,18 +1865,6 @@
      them. cart.js money(), gift-card.js and thank-you.js apply the same rule.
      Machine-facing values (data-item-price, the [+6.00] option tokens, JSON-LD)
      keep toFixed(2). */
-
-  /**
-   * Formats a monetary number into whole dollars or dollar and cents string.
-   * @param {number|string} n Amount in dollars.
-   * @return {string} Formatted string like "$20" or "$21.60".
-   */
-  function formatMoney(n) {
-    var v = Number(n);
-    if (!isFinite(v)) return "$0";
-    var cents = Math.round(v * 100);
-    return cents % 100 === 0 ? "$" + cents / 100 : "$" + (cents / 100).toFixed(2);
-  }
 
   /* ---------- shared: only allow http(s)/relative links into href= ----------
      attrEsc() alone stops attribute-breakout but not a same-quote-safe
@@ -8130,14 +8091,6 @@
     var status = scope.querySelector ? scope.querySelector("#eventsMarketAlertStatus") : null;
     if (!status) return;
 
-    function tr(key, fallback) {
-      if (typeof window !== "undefined" && typeof window.YL_T === "function") {
-        var translated = window.YL_T(key);
-        if (translated && translated !== key) return translated;
-      }
-      return fallback;
-    }
-
     function say(message, isError, i18nKey) {
       if (i18nKey && status.setAttribute) {
         status.setAttribute("data-i18n", i18nKey);
@@ -12617,16 +12570,6 @@
   if (shopTools && siteFlagEnabled("enableApothecaryQuiz")) shopTools.initApothecaryQuiz();
   /* ==================== GLOBAL SEARCH SUITE ==================== */
   var searchIndexCache = null;
-
-  function escapeSearchHtml(str) {
-    if (!str) return "";
-    return String(str)
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#39;");
-  }
 
   var searchIndexLoadPromise = null;
 

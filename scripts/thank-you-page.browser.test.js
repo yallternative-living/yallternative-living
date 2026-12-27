@@ -27,6 +27,11 @@ const fs = require("fs");
 const path = require("path");
 const puppeteer = require("puppeteer");
 const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const {
+  applyPuppeteerMobileViewport,
+  measureHorizontalOverflow,
+  inspectTouchControls
+} = require("./lib/mobile-viewport.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const SESSION = "cs_test_a1B2c3D4e5F6g7H8i9J0";
@@ -100,7 +105,11 @@ async function openPage(browser, base, opts) {
     await closePage();
     await context.close();
   };
-  await page.setViewport({ width: 1280, height: 900 });
+  if (opts.mobile) {
+    await applyPuppeteerMobileViewport(page, opts.mobile === true ? "iphone" : opts.mobile);
+  } else {
+    await page.setViewport({ width: 1280, height: 900 });
+  }
   if (opts.upcomingEvents || opts.workshops) await page.setCacheEnabled(false);
   const calls = [];
   await page.setRequestInterception(true);
@@ -928,6 +937,80 @@ async function testWorkshopDetails(browser, base) {
   await mixed.page.close();
 }
 
+async function testMobileViewport(browser, base) {
+  console.log(
+    "\n8. Mobile viewport (390x844 & 375x667) order confirmation layout & touch controls"
+  );
+  const { page } = await openPage(browser, base, {
+    mobile: "iphone",
+    respond: (call) => {
+      if (call.path === "/api/referral") {
+        return {
+          status: 200,
+          body: {
+            configured: true,
+            code: "YALL-MOB5",
+            shareUrl: "https://yallternativeliving.com/shop.html?ref=YALL-MOB5",
+            discountCents: 500,
+            minimumCents: 2000
+          }
+        };
+      }
+      return { status: 200, body: summary({ fulfillment: "ship", amountTotalCents: 4200 }) };
+    }
+  });
+  await page.waitForFunction(
+    () =>
+      document.getElementById("thankYouTimeline") &&
+      !document.getElementById("thankYouTimeline").hidden
+  );
+  const overflow = await measureHorizontalOverflow(page);
+  check(
+    "[mobile 390x844] confirmed shipping order has zero horizontal overflow",
+    !overflow.hasOverflow,
+    JSON.stringify(overflow)
+  );
+  const touch = await inspectTouchControls(page, ["#thankYouOrdersLink", "#copyReferralLinkBtn"], {
+    minHeight: 36,
+    minWidth: 44
+  });
+  check(
+    "[mobile 390x844] Your Orders CTA and referral Copy Link button fit viewport with usable touch targets",
+    touch.ok,
+    JSON.stringify(touch.results)
+  );
+  await page.close();
+
+  const se = await openPage(browser, base, {
+    mobile: "se",
+    respond: () => ({
+      status: 200,
+      body: summary({ fulfillment: "pickup", amountTotalCents: 3500 })
+    })
+  });
+  await se.page.waitForFunction(
+    () =>
+      document.getElementById("thankYouTimeline") &&
+      !document.getElementById("thankYouTimeline").hidden
+  );
+  const seOverflow = await measureHorizontalOverflow(se.page);
+  check(
+    "[mobile 375x667] confirmed pickup order has zero horizontal overflow",
+    !seOverflow.hasOverflow,
+    JSON.stringify(seOverflow)
+  );
+  const seTouch = await inspectTouchControls(se.page, ["#thankYouOrdersLink"], {
+    minHeight: 36,
+    minWidth: 44
+  });
+  check(
+    "[mobile 375x667] Your Orders CTA fits viewport with usable touch target",
+    seTouch.ok,
+    JSON.stringify(seTouch.results)
+  );
+  await se.page.close();
+}
+
 (async () => {
   if (!CART_LINE) {
     console.error("thank-you-page: no plain in-stock product to put in the cart");
@@ -944,6 +1027,7 @@ async function testWorkshopDetails(browser, base) {
     await testPickupDetails(browser, base);
     await testLoyaltyNetGoods(browser, base);
     await testWorkshopDetails(browser, base);
+    await testMobileViewport(browser, base);
   } catch (err) {
     failed++;
     errors.push("  ✗ suite crashed: " + (err && err.stack ? err.stack : err));

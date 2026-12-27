@@ -31,7 +31,14 @@ import {
   stripClaimItemPrices
 } from "../state/claims.js";
 import { generateReferenceCode } from "./gift-cards.js";
-import { CANONICAL_ORDERS_EMAIL, emailP, renderEmailShell } from "./email-shell.js";
+import {
+  CANONICAL_ORDERS_EMAIL,
+  emailP,
+  renderEmailList,
+  renderEmailSectionLabel,
+  renderEmailShell,
+  renderKeyValueTable
+} from "./email-shell.js";
 import { ORDER_CLAIM_TOKEN_PURPOSE, runOrderSelfService } from "./order-self-service.js";
 import {
   MAX_PHOTO_REQUEST_BYTES,
@@ -260,34 +267,27 @@ export function ownerClaimEmailBody({
     ["Photos attached", String(photoCount)]
   ];
 
-  const tableHtml =
-    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;margin:0 0 18px;">' +
-    rows
-      .map(
-        (r) =>
-          "<tr>" +
-          `<td width="144" class="yl-muted" style="width:144px;padding:5px 12px 5px 0;font-size:13px;color:#5b4d3d;vertical-align:top;">${escapeHtml(r[0])}</td>` +
-          `<td class="yl-body" style="padding:5px 0;font-size:14px;color:#221a14;vertical-align:top;word-break:break-word;">${escapeHtml(r[1])}</td>` +
-          "</tr>"
-      )
-      .join("") +
-    "</table>";
+  const tableHtml = renderKeyValueTable(rows, { width: 144, margin: "0 0 18px" });
 
   const itemsHtml =
     '<div class="yl-rule" style="border-top:1px solid #e3d8c4;padding-top:14px;margin-bottom:16px;">' +
-    '<p class="yl-muted" style="margin:0 0 8px;font-size:13px;font-weight:600;color:#5b4d3d;">Selected items</p>' +
-    '<ul style="margin:0;padding-left:18px;font-size:14px;line-height:1.6;color:#221a14;">' +
-    items
-      .map(
-        (item) =>
-          `<li>${escapeHtml(item.name)}${item.variant ? ` (${escapeHtml(item.variant)})` : ""} &times; ${escapeHtml(String(item.quantity))}</li>`
-      )
-      .join("") +
-    "</ul></div>";
+    renderEmailSectionLabel("Selected items") +
+    renderEmailList(
+      items
+        .map(
+          (item) =>
+            `<li>${escapeHtml(item.name)}${item.variant ? ` (${escapeHtml(item.variant)})` : ""} &times; ${escapeHtml(String(item.quantity))}</li>`
+        )
+        .join(""),
+      "0",
+      14,
+      18
+    ) +
+    "</div>";
 
   const notesHtml = notes
     ? '<div class="yl-rule" style="border-top:1px solid #e3d8c4;padding-top:14px;">' +
-      '<p class="yl-muted" style="margin:0 0 8px;font-size:13px;font-weight:600;color:#5b4d3d;">Customer notes</p>' +
+      renderEmailSectionLabel("Customer notes") +
       '<div class="yl-body" style="font-size:14px;line-height:1.6;color:#221a14;white-space:pre-wrap;word-break:break-word;">' +
       escapeHtml(notes).replace(/\n/g, "<br>") +
       "</div></div>"

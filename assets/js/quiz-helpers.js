@@ -20,9 +20,12 @@
     var raw = search && new URLSearchParams(search).get("quiz");
     if (!raw || !isArr(quizQuestions) || !quizQuestions.length) return null;
     var parts = raw.split("~");
-    if (parts.length > 2) return null;
+    if (parts.length > 2 || (parts.length === 2 && !parts[1])) return null;
     var singleVals = parts[0] ? parts[0].split(".") : [];
-    var allergenVals = parts[1] ? parts[1].split(",").filter(Boolean) : [];
+    var allergenVals = parts.length === 2 ? parts[1].split(",") : [];
+    if (allergenVals.some((k) => !k) || new Set(allergenVals).size !== allergenVals.length) {
+      return null;
+    }
     var singleQs = [];
     var multiQ = null;
     quizQuestions.forEach((q, idx) => {
@@ -66,18 +69,27 @@
         '</span><button type="button" class="quiz-edit-allergens" id="quizEditAllergensBtn">Edit sensitivities</button></div>'
       : "";
 
-  var buildEmptyStateHtml = (safetyBarHtml, exclLabels, attrEsc) =>
-    '<div class="card quiz-recommended-card quiz-empty-state reveal"><span class="card-cat">Your Apothecary Match</span>' +
-    safetyBarHtml +
-    '<h3 class="quiz-rec-name" tabindex="-1">No matches with those exclusions</h3>' +
-    '<p class="quiz-empty-copy">Excluding ' +
-    attrEsc(exclLabels.join(", ")) +
-    " filtered out all matching in-stock items for your answers.</p>" +
-    '<div class="quiz-empty-actions">' +
-    '<button type="button" class="btn btn-primary" id="quizEditAllergensCta">Edit Sensitivities</button>' +
-    '<button type="button" class="btn btn-outline" id="quizClearAllergensBtn">Clear Filters &amp; View Safe Picks</button>' +
-    "</div>" +
-    '<button type="button" class="btn btn-link btn-sm quiz-retake-btn" id="quizRetakeBtn">Take Quiz Again</button></div>';
+  var buildEmptyStateHtml = (safetyBarHtml, exclLabels, attrEsc) => {
+    var labels = isArr(exclLabels) ? exclLabels.filter(Boolean) : [];
+    var copy = labels.length
+      ? "Excluding " +
+        attrEsc(labels.join(", ")) +
+        " filtered out all matching in-stock items for your answers."
+      : "No matching in-stock items were found for your answers.";
+    return (
+      '<div class="card quiz-recommended-card quiz-empty-state reveal"><span class="card-cat">Your Apothecary Match</span>' +
+      safetyBarHtml +
+      '<h3 class="quiz-rec-name" tabindex="-1">No matches with those exclusions</h3>' +
+      '<p class="quiz-empty-copy">' +
+      copy +
+      "</p>" +
+      '<div class="quiz-empty-actions">' +
+      '<button type="button" class="btn btn-primary" id="quizEditAllergensCta">Edit Sensitivities</button>' +
+      '<button type="button" class="btn btn-outline" id="quizClearAllergensBtn">Clear Filters &amp; View Safe Picks</button>' +
+      "</div>" +
+      '<button type="button" class="btn btn-link btn-sm quiz-retake-btn" id="quizRetakeBtn">Take Quiz Again</button></div>'
+    );
+  };
 
   var getRecPrice = (it, pMap, bundlePriceFor) =>
     typeof it.price == "number"

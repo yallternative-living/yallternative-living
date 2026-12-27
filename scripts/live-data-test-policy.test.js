@@ -79,7 +79,13 @@ function stripCommentsPreserveLines(source) {
  */
 function detectLiveDataReads(strippedSource) {
   const reads = new Set();
-  const liveFiles = ["products.json", "catalog-config.json", "content.json", "events.json"];
+  const liveFiles = [
+    "products.json",
+    "catalog-config.json",
+    "content.json",
+    "events.json",
+    "quiz.json"
+  ];
   const lines = strippedSource.split("\n");
   for (let idx = 0; idx < lines.length; idx++) {
     const windowText = lines.slice(idx, idx + 3).join(" ");
@@ -187,6 +193,31 @@ const RULES = [
     pattern: /\breadFileSync\s*\([^;\n]*["']products\/[a-z0-9-]+\.html["']/g,
     message:
       "Hard-coded live products/<slug>.html read while inspecting live assets/data/products.json (iterate live product IDs dynamically or use fixtures)"
+  },
+  {
+    id: "live-turnstile-sitekey-pin",
+    requiresAny: ["content.json"],
+    pattern:
+      /\b(?:eq|assert\.strictEqual|assert\.equal)\s*\(\s*(?!fixture|Fixture|FIXTURE)[\w.]*turnstileSiteKey\s*,\s*["'](?:0x4|[1-3]x)[A-Za-z0-9_-]{10,}["']/g,
+    message:
+      "Hard-coded live Turnstile sitekey pin against assets/data/content.json (assert format invariant on live content.json or test fixed sitekey against scripts/fixtures/catalog/content.json)"
+  },
+  {
+    id: "live-pdp-checked-count-pin",
+    requiresAny: ["products.json"],
+    pattern:
+      /\bassert(?:\.ok)?\s*\(\s*(?!fixture|Fixture|FIXTURE)(?:eligibleChecked|omittedChecked|ritualOrderChecked)\s*(?:===|==|>=|>)\s*[1-9]\d*/g,
+    message:
+      "Hard-coded live PDP checked-count minimum against assets/data/products.json (assert structural parity on live products and subject floors against scripts/fixtures/catalog/products.json)"
+  },
+  {
+    id: "live-quiz-option-pin",
+    requiresAny: ["quiz.json"],
+    nearLiveRead: "assets/data/quiz.json",
+    pattern:
+      /\b(?:rankQuizItems\s*\(\s*(?!fixture|Fixture|FIXTURE)[\w.]+\.questions|CANONICAL\b[^;\n]*\b(?:tree-nuts|beeswax|baking-soda|essential-oils)\b)/g,
+    message:
+      "Hard-coded live quiz allergen/option pin near live assets/data/quiz.json read (load scripts/fixtures/catalog/quiz.json for fixed allergen-matrix assertions)"
   }
 ];
 
@@ -324,6 +355,36 @@ if (require.main === module) {
     assert(
       hits.some((h) => h.rule === "live-named-pdp-read"),
       "Expected live-named-pdp-read violation"
+    );
+  });
+
+  test("flags hard-coded live Turnstile sitekey pin against assets/data/content.json", () => {
+    const sample = `
+      const content = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8"));
+      eq(content.site.turnstileSiteKey, "0x4AAAAAAGXyowaK4IwhuFdn", "sitekey");
+    `;
+    const hits = checkTestSourceForLiveSnapshotPins(sample, "synthetic-sitekey.test.js");
+    assert(
+      hits.some((h) => h.rule === "live-turnstile-sitekey-pin"),
+      `Expected live-turnstile-sitekey-pin violation, got: ${JSON.stringify(hits)}`
+    );
+  });
+
+  test("flags live PDP checked-count pins and live quiz allergen pins", () => {
+    const sample = `
+      const catalog = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8"));
+      const shippedQuiz = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/quiz.json"), "utf8"));
+      assert(eligibleChecked >= 10, "eligible");
+      const CANONICAL = ["tree-nuts", "beeswax"];
+    `;
+    const hits = checkTestSourceForLiveSnapshotPins(sample, "synthetic-pdp-quiz.test.js");
+    assert(
+      hits.some((h) => h.rule === "live-pdp-checked-count-pin"),
+      `Expected live-pdp-checked-count-pin violation, got: ${JSON.stringify(hits)}`
+    );
+    assert(
+      hits.some((h) => h.rule === "live-quiz-option-pin"),
+      `Expected live-quiz-option-pin violation, got: ${JSON.stringify(hits)}`
     );
   });
 

@@ -61,6 +61,7 @@ import {
   emailLink,
   emailP,
   renderEmailButton,
+  renderEmailList,
   renderEmailShell,
   renderQuoteWell
 } from "./email-shell.js";
@@ -227,16 +228,7 @@ export async function emailGiftNoteLink(session, env) {
     (flagsText ? `${flagsText}\n\n` : "") +
     `Open this link, press Print, and slip the card into the parcel:\n${link}\n\n` +
     `The link works for six months and can be printed more than once. The gift details are also on the order in Stripe.`;
-  const flagBadgesHtml = [
-    hasGiftWrap
-      ? '<span style="display:inline-block;margin:0 6px 8px 0;padding:3px 9px;border-radius:999px;background:#7f4a13;color:#ffffff;font-size:12px;font-weight:700;letter-spacing:0.04em;">GIFT WRAP</span>'
-      : "",
-    hidePrices
-      ? '<span style="display:inline-block;margin:0 6px 8px 0;padding:3px 9px;border-radius:999px;background:#f1e9d8;border:1px solid #b58c55;color:#4a2b09;font-size:12px;font-weight:700;letter-spacing:0.04em;">HIDE PRICES</span>'
-      : ""
-  ]
-    .filter(Boolean)
-    .join("");
+  const flagBadgesHtml = renderGiftBadgesHtml(hasGiftWrap, hidePrices);
   const html = renderEmailShell({
     preheader: `Printable gift slip ready for order ${session.id}.`,
     heading: `Gift note to print`,
@@ -564,39 +556,121 @@ function placedAtOf(session) {
  *   `truncated`: Stripe had more lines than were read; `giftNoteEmailed`: the
  *   "Gift note to print" email went out for this order, so it can be pointed at
  */
-export function ownerOrderEmail(session, items, opts = {}) {
-  const metadata = session.metadata || {};
-  const lines = Array.isArray(items) ? describeLineItems(items) : null;
-  const truncated = opts.truncated === true;
-  const totals = session.total_details || {};
-  const totalCents = Number(session.amount_total);
+function renderGiftBadgesHtml(hasGiftWrap, hidePrices) {
+  const pillStyle =
+    "display:inline-block;margin:0 6px 8px 0;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:0.04em;";
+  return [
+    hasGiftWrap
+      ? `<span style="${pillStyle}background:#7f4a13;color:#ffffff;">GIFT WRAP</span>`
+      : "",
+    hidePrices
+      ? `<span style="${pillStyle}background:#f1e9d8;border:1px solid #b58c55;color:#4a2b09;">HIDE PRICES</span>`
+      : ""
+  ]
+    .filter(Boolean)
+    .join("");
+}
+
+function extractOrderEmailSummary(session, isBuyer, hasWorkshop) {
+  const s = session || {};
+  const metadata = s.metadata || {};
+  const totals = s.total_details || {};
+  const totalCents = Number(s.amount_total);
   const giftCardCents = Math.max(0, Number(metadata.gift_card_amount_applied_cents || 0));
   const giftCardShipCents = Math.max(0, Number(metadata.gift_card_shipping_applied_cents || 0));
-  const giftCardGoodsCents = Math.max(0, giftCardCents - giftCardShipCents);
   const explicitPromoCents = Number(metadata.promo_discount_cents);
   const discountCents =
     Number.isFinite(explicitPromoCents) && explicitPromoCents > 0
       ? Math.round(explicitPromoCents)
-      : Math.max(0, Number(totals.amount_discount || 0) - giftCardGoodsCents);
+      : Math.max(0, Number(totals.amount_discount || 0) - Math.max(0, giftCardCents - giftCardShipCents));
   const shippingCents = Number(totals.amount_shipping || 0);
   const taxCents = Number(totals.amount_tax || 0);
   const discountCode = oneLine(metadata.discount_code);
   const pickupMarket = oneLine(metadata.pickup_market);
+  const shipTo = pickupMarket ? [] : shipToLinesOf(s);
+  const noShip = !pickupMarket && !shipTo.length && !(shippingCents > 0);
+  const isWorkshopOnly = isBuyer ? noShip && hasWorkshop : deliveryKindOf(s) === "workshop";
+  const isDigital = isBuyer ? noShip && !hasWorkshop : noShip && !isWorkshopOnly;
+  const notes = giftNoteRowsOf(s);
+  const buyerName = oneLine(s.customer_details && s.customer_details.name);
+  const total = Number.isFinite(totalCents) ? dollars(totalCents) : "";
+
+  const moneyRows = [];
+  if (Number.isFinite(Number(s.amount_subtotal))) {
+    moneyRows.push(["Subtotal", dollars(s.amount_subtotal)]);
+  }
+  if (discountCents > 0) {
+    moneyRows.push([
+      "Discount",
+      `-${dollars(discountCents)}${discountCode ? ` (${discountCode})` : ""}`
+    ]);
+  }
+  if (giftCardCents > 0) {
+    moneyRows.push(["Gift card", `-${dollars(giftCardCents)}${isBuyer ? "" : " applied"}`]);
+  }
+  if (!pickupMarket && !isDigital && (!isBuyer || !isWorkshopOnly)) {
+    moneyRows.push(["Shipping", shippingCents > 0 ? dollars(shippingCents) : "Free"]);
+  }
+  if (taxCents > 0) moneyRows.push(["Tax", dollars(taxCents)]);
+  if (total) {
+    moneyRows.push([
+      isBuyer ? "Total paid" : "Total",
+      isBuyer && totalCents === 0 && giftCardCents > 0 ? "$0 (covered by gift card)" : total
+    ]);
+  }
+
+  return {
+    metadata,
+    totalCents,
+    pickupMarket,
+    shipTo,
+    isWorkshopOnly,
+    isDigital,
+    notes,
+    buyerName,
+    total,
+    moneyRows
+  };
+}
+
+function renderMoneyTableHtml(moneyRows, isBuyer) {
+  const padY = isBuyer ? 3 : 2;
+  const totalLabel = isBuyer ? "Total paid" : "Total";
+  return (
+    `<table role="presentation" class="yl-body" style="margin:${isBuyer ? "0 0 18px" : "14px 0"};border-collapse:collapse;font-size:14px;color:#221a14;">` +
+    moneyRows
+      .map(
+        ([label, value]) =>
+          `<tr><td class="yl-muted" style="padding:${padY}px ${isBuyer ? 16 : 12}px ${padY}px 0;color:#5b4d3d;">${escapeHtml(label)}</td>` +
+          `<td style="padding:${padY}px 0;${label === totalLabel ? `font-weight:${isBuyer ? 700 : "bold"};` : ""}">${escapeHtml(value)}</td></tr>`
+      )
+      .join("") +
+    "</table>"
+  );
+}
+
+export function ownerOrderEmail(session, items, opts = {}) {
+  const {
+    metadata,
+    totalCents,
+    pickupMarket,
+    shipTo,
+    isWorkshopOnly,
+    isDigital,
+    notes,
+    buyerName,
+    total,
+    moneyRows
+  } = extractOrderEmailSummary(session, false);
+  const lines = Array.isArray(items) ? describeLineItems(items) : null;
+  const truncated = opts.truncated === true;
   const pickupRejected = metadata.pickup_market_rejected === "true";
-  const shipTo = pickupMarket ? [] : shipToLinesOf(session);
-  // Nothing collected for shipping and nothing charged for it: a digital order.
-  // Nothing collected but shipping charged is a session shape this code does
-  // not expect, and says so rather than guessing.
-  const isWorkshopOnly = deliveryKindOf(session) === "workshop";
-  const isDigital = !pickupMarket && !shipTo.length && !(shippingCents > 0) && !isWorkshopOnly;
   const contents = contentsOf(session);
-  const notes = giftNoteRowsOf(session);
   const hasGiftWrap = metadata.gift_wrap === "true";
   const hidePrices =
     metadata.hide_prices === "true" ||
     (metadata.is_gift_order === "true" && metadata.hide_prices !== "false");
   const isGift = metadata.is_gift_order === "true" || hasGiftWrap || notes.length > 0;
-  const buyerName = oneLine(session.customer_details && session.customer_details.name);
   const buyerEmail = oneLine(buyerEmailOf(session));
   const paymentIntentId = paymentIntentIdOf(session);
   const dashboardLink = paymentIntentId
@@ -604,7 +678,6 @@ export function ownerOrderEmail(session, items, opts = {}) {
     : "";
   const placedAt = placedAtOf(session);
 
-  const total = Number.isFinite(totalCents) ? dollars(totalCents) : "";
   const lead = lines && lines.length ? `${lines[0].qty}× ${lines[0].label}` : `order ${session.id}`;
   // "+N more" only when N is known: a truncated read says "more" and no number.
   const more = truncated ? " +more" : lines && lines.length > 1 ? ` +${lines.length - 1} more` : "";
@@ -619,22 +692,6 @@ export function ownerOrderEmail(session, items, opts = {}) {
     (Number.isFinite(line.lineCents)
       ? ` -- ${dollars(line.unitCents)} each, ${dollars(line.lineCents)}`
       : "");
-  const moneyRows = [];
-  if (Number.isFinite(Number(session.amount_subtotal))) {
-    moneyRows.push(["Subtotal", dollars(session.amount_subtotal)]);
-  }
-  if (discountCents > 0) {
-    moneyRows.push([
-      "Discount",
-      `-${dollars(discountCents)}${discountCode ? ` (${discountCode})` : ""}`
-    ]);
-  }
-  if (giftCardCents > 0) moneyRows.push(["Gift card", `-${dollars(giftCardCents)} applied`]);
-  if (!pickupMarket && !isDigital) {
-    moneyRows.push(["Shipping", shippingCents > 0 ? dollars(shippingCents) : "Free"]);
-  }
-  if (taxCents > 0) moneyRows.push(["Tax", dollars(taxCents)]);
-  if (total) moneyRows.push(["Total", total]);
   const pad = (label) => `${label}:`.padEnd(11);
   const MORE_LINES = "... and more lines -- see the Stripe Dashboard";
   const NO_LINES = "(Line items could not be read from Stripe -- open the order for them.)";
@@ -697,23 +754,8 @@ export function ownerOrderEmail(session, items, opts = {}) {
     : `<li>${escapeHtml(NO_LINES)}</li>`;
   const htmlMore = truncated ? `<li>${escapeHtml(MORE_LINES)}</li>` : "";
   const htmlContents = contents.map((row) => `<li>${escapeHtml(row)}</li>`).join("");
-  const htmlMoney = moneyRows
-    .map(
-      ([label, value]) =>
-        `<tr><td class="yl-muted" style="padding:2px 12px 2px 0;color:#5b4d3d;">${escapeHtml(label)}</td>` +
-        `<td style="padding:2px 0;${label === "Total" ? "font-weight:bold;" : ""}">${escapeHtml(value)}</td></tr>`
-    )
-    .join("");
-  const htmlGiftBadges = [
-    hasGiftWrap
-      ? '<span style="display:inline-block;margin:0 6px 8px 0;padding:3px 9px;border-radius:999px;background:#7f4a13;color:#ffffff;font-size:12px;font-weight:700;letter-spacing:0.04em;">GIFT WRAP</span>'
-      : "",
-    hidePrices
-      ? '<span style="display:inline-block;margin:0 6px 8px 0;padding:3px 9px;border-radius:999px;background:#f1e9d8;border:1px solid #b58c55;color:#4a2b09;font-size:12px;font-weight:700;letter-spacing:0.04em;">HIDE PRICES</span>'
-      : ""
-  ]
-    .filter(Boolean)
-    .join("");
+  const htmlMoneyTable = renderMoneyTableHtml(moneyRows, false);
+  const htmlGiftBadges = renderGiftBadgesHtml(hasGiftWrap, hidePrices);
   const htmlGift = isGift
     ? h2("Gift note") +
       (htmlGiftBadges ? `<p style="margin:4px 0 8px;">${htmlGiftBadges}</p>` : "") +
@@ -749,8 +791,8 @@ export function ownerOrderEmail(session, items, opts = {}) {
 
   const bodyHtml =
     (placedAt ? emailP(escapeHtml(placedAt), { muted: true, margin: "0 0 14px" }) : "") +
-    `<ul class="yl-body" style="margin:0;padding-left:20px;font-size:14px;line-height:1.6;color:#221a14;">${htmlLines}${htmlMore}${htmlContents}</ul>` +
-    `<table role="presentation" class="yl-body" style="margin:14px 0;border-collapse:collapse;font-size:14px;color:#221a14;">${htmlMoney}</table>` +
+    renderEmailList(`${htmlLines}${htmlMore}${htmlContents}`) +
+    htmlMoneyTable +
     p(
       `<strong>Buyer:</strong> ${escapeHtml(buyerName || "(no name)")}` +
         (buyerEmail
@@ -902,7 +944,7 @@ function metadataFallbackLines(session) {
   return fallback;
 }
 
-function pickupLabelFor(evt) {
+export function pickupLabelFor(evt) {
   if (!evt) return "";
   return `${evt.name || "Pop-up Market"} — ${evt.dateLabel || ""} (${evt.location || "Landrum, SC"})`;
 }
@@ -1090,7 +1132,6 @@ function formatWorkshopConfirmationBlocks(workshopEvents, eventsUrl) {
  * @returns {{subject: string, text: string, html: string}}
  */
 export function buyerOrderConfirmationEmail(session, items, opts = {}) {
-  const metadata = (session && session.metadata) || {};
   const siteOrigin = String(opts.siteOrigin || "https://yallternativeliving.com").replace(
     /\/+$/,
     ""
@@ -1101,36 +1142,26 @@ export function buyerOrderConfirmationEmail(session, items, opts = {}) {
   const displayLines = parsedLines || fallbackLines;
   const truncated = opts.truncated === true;
 
-  const totals = (session && session.total_details) || {};
-  const totalCents = Number(session && session.amount_total);
-  const giftCardCents = Math.max(0, Number(metadata.gift_card_amount_applied_cents || 0));
-  const giftCardShipCents = Math.max(0, Number(metadata.gift_card_shipping_applied_cents || 0));
-  const giftCardGoodsCents = Math.max(0, giftCardCents - giftCardShipCents);
-  const explicitPromoCents = Number(metadata.promo_discount_cents);
-  const discountCents =
-    Number.isFinite(explicitPromoCents) && explicitPromoCents > 0
-      ? Math.round(explicitPromoCents)
-      : Math.max(0, Number(totals.amount_discount || 0) - giftCardGoodsCents);
-  const shippingCents = Number(totals.amount_shipping || 0);
-  const taxCents = Number(totals.amount_tax || 0);
-  const discountCode = oneLine(metadata.discount_code);
-  const pickupMarket = oneLine(metadata.pickup_market);
-  const shipTo = pickupMarket ? [] : shipToLinesOf(session || {});
   const workshopEvents = Array.isArray(opts.workshopEvents)
     ? opts.workshopEvents.filter((ev) => ev && typeof ev === "object")
     : [];
   const hasWorkshop =
     workshopEvents.length > 0 || workshopIdsFromOrder(session, items).length > 0;
-  const isWorkshopOnly = !pickupMarket && !shipTo.length && !(shippingCents > 0) && hasWorkshop;
-  const isDigital = !pickupMarket && !shipTo.length && !(shippingCents > 0) && !hasWorkshop;
-  const notes = giftNoteRowsOf(session || {});
+  const {
+    metadata,
+    pickupMarket,
+    isWorkshopOnly,
+    isDigital,
+    notes,
+    buyerName,
+    total: totalDisplay,
+    moneyRows
+  } = extractOrderEmailSummary(session, true, hasWorkshop);
   const isGift = metadata.is_gift_order === "true" || notes.length > 0;
-  const buyerName = oneLine(session && session.customer_details && session.customer_details.name);
   const loyaltyPoints = Math.max(0, Math.floor(Number(opts.loyaltyPoints) || 0));
   const loyalty = normalizeLoyaltyConfig(opts.loyalty || opts.site);
   const showLoyalty = loyalty.enabled && loyaltyPoints > 0;
   const loyaltyUnit = loyaltyPoints === 1 ? loyalty.singular : loyalty.name;
-  const totalDisplay = Number.isFinite(totalCents) ? dollars(totalCents) : "";
 
   const sessionId = String((session && session.id) || "");
   const orderStatusUrl = `${siteOrigin}/order-status.html?session_id=${encodeURIComponent(sessionId)}`;
@@ -1140,32 +1171,6 @@ export function buyerOrderConfirmationEmail(session, items, opts = {}) {
   const subject = oneLine(`Order confirmed (${ref}) — Y'allternative Living`);
   const greeting = buyerName ? `Hey ${buyerName},` : "Hey y'all,";
   const customIntro = typeof opts.intro === "string" ? opts.intro.trim() : "";
-
-  const moneyRows = [];
-  if (Number.isFinite(Number(session && session.amount_subtotal))) {
-    moneyRows.push(["Subtotal", dollars(session.amount_subtotal)]);
-  }
-  if (discountCents > 0) {
-    moneyRows.push([
-      "Discount",
-      `-${dollars(discountCents)}${discountCode ? ` (${discountCode})` : ""}`
-    ]);
-  }
-  if (giftCardCents > 0) {
-    moneyRows.push(["Gift card", `-${dollars(giftCardCents)}`]);
-  }
-  if (!pickupMarket && !isDigital && !isWorkshopOnly) {
-    moneyRows.push(["Shipping", shippingCents > 0 ? dollars(shippingCents) : "Free"]);
-  }
-  if (taxCents > 0) {
-    moneyRows.push(["Tax", dollars(taxCents)]);
-  }
-  if (totalDisplay) {
-    moneyRows.push([
-      "Total paid",
-      totalCents === 0 && giftCardCents > 0 ? "$0 (covered by gift card)" : totalDisplay
-    ]);
-  }
 
   const pickupEvent =
     pickupMarket && opts.pickupEvent && typeof opts.pickupEvent === "object"
@@ -1280,32 +1285,24 @@ export function buyerOrderConfirmationEmail(session, items, opts = {}) {
 
   // HTML body
   const htmlItems = displayLines.length
-    ? '<ul class="yl-body" style="margin:0 0 16px;padding-left:20px;font-size:15px;line-height:1.65;color:#221a14;">' +
-      displayLines
-        .map(
-          (line) =>
-            `<li style="margin:0 0 6px;">${escapeHtml(`${line.qty}× ${line.label}`)}` +
-            (Number.isFinite(line.lineCents)
-              ? ` <span class="yl-muted" style="color:#5b4d3d;">— ${escapeHtml(dollars(line.lineCents))}</span>`
-              : "") +
-            "</li>"
-        )
-        .join("") +
-      (truncated ? "<li>&hellip;plus additional items (view full order online)</li>" : "") +
-      "</ul>"
+    ? renderEmailList(
+        displayLines
+          .map(
+            (line) =>
+              `<li style="margin:0 0 6px;">${escapeHtml(`${line.qty}× ${line.label}`)}` +
+              (Number.isFinite(line.lineCents)
+                ? ` <span class="yl-muted" style="color:#5b4d3d;">— ${escapeHtml(dollars(line.lineCents))}</span>`
+                : "") +
+              "</li>"
+          )
+          .join("") +
+          (truncated ? "<li>&hellip;plus additional items (view full order online)</li>" : ""),
+        "0 0 16px",
+        15
+      )
     : "";
 
-  const htmlMoney = moneyRows.length
-    ? '<table role="presentation" class="yl-body" style="margin:0 0 18px;border-collapse:collapse;font-size:14px;color:#221a14;">' +
-      moneyRows
-        .map(
-          ([label, value]) =>
-            `<tr><td class="yl-muted" style="padding:3px 16px 3px 0;color:#5b4d3d;">${escapeHtml(label)}</td>` +
-            `<td style="padding:3px 0;${label === "Total paid" ? "font-weight:700;" : ""}">${escapeHtml(value)}</td></tr>`
-        )
-        .join("") +
-      "</table>"
-    : "";
+  const htmlMoney = moneyRows.length ? renderMoneyTableHtml(moneyRows, true) : "";
 
   const htmlLoyalty = showLoyalty
     ? emailP(
@@ -1757,6 +1754,16 @@ async function issuePurchasedCards(session, env, ctx) {
     });
 
     const isScheduled = Number.isFinite(unit.deliverAtMs) && unit.deliverAtMs > now;
+    const deliveryPayload = (extra) => ({
+      sessionId: session.id,
+      unitKey: unit.unitKey,
+      buyerEmailHash,
+      amountCents: unit.amountCents,
+      recipientEmail,
+      senderName: unit.senderName || "",
+      personalMessage: unit.personalMessage || "",
+      ...extra
+    });
 
     if (isScheduled) {
       if (!env.STATE_DB) {
@@ -1767,19 +1774,12 @@ async function issuePurchasedCards(session, env, ctx) {
       await ensureSchema(env.STATE_DB);
       await recordGiftCardDelivery(
         env.STATE_DB,
-        {
-          sessionId: session.id,
-          unitKey: unit.unitKey,
-          buyerEmailHash,
-          amountCents: unit.amountCents,
-          recipientEmail,
-          senderName: unit.senderName || "",
-          personalMessage: unit.personalMessage || "",
+        deliveryPayload({
           deliverOn: unit.deliverOn,
           deliverAt: unit.deliverAtMs,
           status: "scheduled",
           sentAt: null
-        },
+        }),
         now
       );
     } else {
@@ -1810,19 +1810,12 @@ async function issuePurchasedCards(session, env, ctx) {
           await ensureSchema(env.STATE_DB);
           await recordGiftCardDelivery(
             env.STATE_DB,
-            {
-              sessionId: session.id,
-              unitKey: unit.unitKey,
-              buyerEmailHash,
-              amountCents: unit.amountCents,
-              recipientEmail,
-              senderName: unit.senderName || "",
-              personalMessage: unit.personalMessage || "",
+            deliveryPayload({
               deliverOn: null,
               deliverAt: now,
               status: "sent",
               sentAt: now
-            },
+            }),
             now
           );
         } catch (err) {
@@ -2703,6 +2696,14 @@ function expressPaymentIntentToSession(pi) {
  * succeeded Express Checkout PaymentIntents.
  */
 async function fulfillPaidSession(session, env, ctx, outcome, failures) {
+  const runStep = async (key, label, fn) => {
+    try {
+      outcome[key] = await fn();
+    } catch (err) {
+      failures.push(`${label}: ${err && err.message}`);
+    }
+  };
+
   const meta = (session && session.metadata) || {};
   if (
     meta.yl_checkout_flow === "express" &&
@@ -2732,16 +2733,8 @@ async function fulfillPaidSession(session, env, ctx, outcome, failures) {
           failures.push(`redemption: ${err && err.message}`);
         }
       }
-      try {
-        outcome.inventory = await commitInventoryForSession(session, env, ctx);
-      } catch (err) {
-        failures.push(`inventory: ${err && err.message}`);
-      }
-      try {
-        outcome.orderHistory = await persistOrder(session, env);
-      } catch (err) {
-        failures.push(`order-history: ${err && err.message}`);
-      }
+      await runStep("inventory", "inventory", () => commitInventoryForSession(session, env, ctx));
+      await runStep("orderHistory", "order-history", () => persistOrder(session, env));
       alertOwner(env, ctx, {
         key: `express-shipping-tampered:${session.id}`,
         subject: "Express order held — shipping address changed during payment confirmation",
@@ -2780,67 +2773,53 @@ async function fulfillPaidSession(session, env, ctx, outcome, failures) {
     }
     failures.push(`redemption: ${err && err.message}`);
   }
-  try {
-    outcome.inventory = await commitInventoryForSession(session, env, ctx);
-  } catch (err) {
-    failures.push(`inventory: ${err && err.message}`);
+  for (const [key, label, fn] of [
+    ["inventory", "inventory", () => commitInventoryForSession(session, env, ctx)],
+    ["issued", "gift-card issue", () => issuePurchasedCards(session, env, ctx)],
+    ["retention", "retention", () => recordAndSchedule(session, env, ctx)],
+    ["loyalty", "loyalty", () => creditPoints(session, env, ctx)],
+    ["referral", "referral", () => attributeReferralForOrder(env, ctx, session)],
+    ["orderHistory", "order-history", () => persistOrder(session, env)],
+    ["giftNote", "gift-note", () => emailGiftNoteLink(session, env)],
+    ["sizeConfirmation", "size-confirmation", () => emailSizeConfirmation(session, env, ctx)]
+  ]) {
+    await runStep(key, label, fn);
   }
-  try {
-    outcome.issued = await issuePurchasedCards(session, env, ctx);
-  } catch (err) {
-    failures.push(`gift-card issue: ${err && err.message}`);
-  }
-  try {
-    outcome.retention = await recordAndSchedule(session, env, ctx);
-  } catch (err) {
-    failures.push(`retention: ${err && err.message}`);
-  }
-  try {
-    outcome.loyalty = await creditPoints(session, env, ctx);
-  } catch (err) {
-    failures.push(`loyalty: ${err && err.message}`);
-  }
-  try {
-    outcome.referral = await attributeReferralForOrder(env, ctx, session);
-  } catch (err) {
-    failures.push(`referral: ${err && err.message}`);
-  }
-  try {
-    outcome.orderHistory = await persistOrder(session, env);
-  } catch (err) {
-    failures.push(`order-history: ${err && err.message}`);
-  }
-  try {
-    outcome.giftNote = await emailGiftNoteLink(session, env);
-  } catch (err) {
-    failures.push(`gift-note: ${err && err.message}`);
-  }
-  try {
-    outcome.sizeConfirmation = await emailSizeConfirmation(session, env, ctx);
-  } catch (err) {
-    failures.push(`size-confirmation: ${err && err.message}`);
-  }
-  try {
-    outcome.ownerNotice = await emailOwnerOrderNotice(session, env, ctx);
-  } catch (err) {
-    console.warn("Non-fatal: owner order email threw (ignored):", err && err.message);
-    outcome.ownerNotice = { ok: false, reason: "threw" };
-  }
-  try {
-    const loyaltyPoints =
-      outcome.loyalty && Number(outcome.loyalty.points) > 0 ? Number(outcome.loyalty.points) : 0;
-    outcome.buyerConfirmation = await emailBuyerOrderConfirmation(session, env, ctx, {
-      loyaltyPoints
-    });
-  } catch (err) {
-    console.warn("Non-fatal: buyer order confirmation threw (ignored):", err && err.message);
-    outcome.buyerConfirmation = { ok: false, reason: "threw" };
-  }
-  try {
-    outcome.revenue = await reportRevenue(session, env, ctx);
-  } catch (err) {
-    console.error("analytics: revenue reporting threw (ignored):", err && err.message);
-    outcome.revenue = { sent: false, reason: "threw" };
+  for (const [key, fallback, logFn, msg, fn] of [
+    [
+      "ownerNotice",
+      { ok: false, reason: "threw" },
+      console.warn,
+      "Non-fatal: owner order email threw (ignored):",
+      () => emailOwnerOrderNotice(session, env, ctx)
+    ],
+    [
+      "buyerConfirmation",
+      { ok: false, reason: "threw" },
+      console.warn,
+      "Non-fatal: buyer order confirmation threw (ignored):",
+      () =>
+        emailBuyerOrderConfirmation(session, env, ctx, {
+          loyaltyPoints:
+            outcome.loyalty && Number(outcome.loyalty.points) > 0
+              ? Number(outcome.loyalty.points)
+              : 0
+        })
+    ],
+    [
+      "revenue",
+      { sent: false, reason: "threw" },
+      console.error,
+      "analytics: revenue reporting threw (ignored):",
+      () => reportRevenue(session, env, ctx)
+    ]
+  ]) {
+    try {
+      outcome[key] = await fn();
+    } catch (err) {
+      logFn(msg, err && err.message);
+      outcome[key] = fallback;
+    }
   }
   return { halted: false };
 }

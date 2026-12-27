@@ -535,7 +535,8 @@
       if (isDeepLink) {
         hydrateBox();
         if (loc.hash === "#custom-box-section" && section.scrollIntoView) {
-          section.scrollIntoView();
+          section.scrollIntoView({ behavior: "instant" });
+          requestAnimationFrame?.(() => section.scrollIntoView({ behavior: "instant" }));
         }
       } else {
         var boxObserver = root?.YL_UTILS?.observeNear

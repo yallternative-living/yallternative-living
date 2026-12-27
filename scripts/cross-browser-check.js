@@ -537,6 +537,71 @@ async function runEngine(engine, check, log) {
 
       await context.close();
     }
+
+    // -- 6. /admin tablet (768x1024) bottom inset & landscape (667x375) #unsaved-guard-dialog containment
+    {
+      const tabletCtx = await makeContext(browser, {
+        device: { viewport: { width: 768, height: 1024 }, hasTouch: true }
+      });
+      const tabletPage = await tabletCtx.newPage();
+      await tabletPage.goto(`${BASE}/admin/index.html`, { waitUntil: "domcontentloaded" });
+      await sleep(300);
+      const tabletMetrics = await tabletPage.evaluate(() => {
+        const fulfillment = document.getElementById("fulfillment-toggle");
+        const dock = document.getElementById("cms-overlay-dock");
+        if (!fulfillment || !dock) return null;
+        fulfillment.hidden = false;
+        const fulfillmentBottom = parseFloat(getComputedStyle(fulfillment).bottom) || 0;
+        const dockBottom = parseFloat(getComputedStyle(dock).bottom) || 0;
+        const supportsDvh = typeof CSS !== "undefined" && CSS.supports("height", "100dvh");
+        return { fulfillmentBottom, dockBottom, supportsDvh };
+      });
+      check(
+        `${engine.name}: /admin at 768x1024 uses 14px bottom inset (no mobile bottom-nav gap)`,
+        !!tabletMetrics &&
+          Math.abs(tabletMetrics.fulfillmentBottom - 14) <= 1.5 &&
+          Math.abs(tabletMetrics.dockBottom - 14) <= 1.5 &&
+          tabletMetrics.supportsDvh,
+        JSON.stringify(tabletMetrics)
+      );
+      await tabletCtx.close();
+
+      const landscapeCtx = await makeContext(browser, {
+        device: { viewport: { width: 667, height: 375 }, hasTouch: true }
+      });
+      const landscapePage = await landscapeCtx.newPage();
+      await landscapePage.goto(`${BASE}/admin/index.html`, { waitUntil: "domcontentloaded" });
+      await sleep(300);
+      const landscapeMetrics = await landscapePage.evaluate(() => {
+        const dlg = document.getElementById("unsaved-guard-dialog");
+        if (!dlg) return null;
+        if (!dlg.open && typeof dlg.showModal === "function") dlg.showModal();
+        const rect = dlg.getBoundingClientRect();
+        const cs = getComputedStyle(dlg);
+        const btnHeights = Array.from(dlg.querySelectorAll(".unsaved-guard-btn")).map(
+          (b) => b.getBoundingClientRect().height
+        );
+        if (dlg.open && typeof dlg.close === "function") dlg.close();
+        return {
+          height: Math.round(rect.height * 10) / 10,
+          innerHeight: window.innerHeight,
+          overflowY: cs.overflowY,
+          btnCount: btnHeights.length,
+          minBtnHeight: btnHeights.length ? Math.min(...btnHeights) : 0
+        };
+      });
+      check(
+        `${engine.name}: /admin #unsaved-guard-dialog fits 667x375 with overflow-y: auto and >=44px buttons`,
+        !!landscapeMetrics &&
+          landscapeMetrics.height > 0 &&
+          landscapeMetrics.height <= landscapeMetrics.innerHeight &&
+          (landscapeMetrics.overflowY === "auto" || landscapeMetrics.overflowY === "scroll") &&
+          landscapeMetrics.btnCount === 3 &&
+          landscapeMetrics.minBtnHeight >= 43.5,
+        JSON.stringify(landscapeMetrics)
+      );
+      await landscapeCtx.close();
+    }
   } finally {
     await browser.close();
   }
