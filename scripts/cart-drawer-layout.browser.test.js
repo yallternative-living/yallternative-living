@@ -1958,7 +1958,8 @@ async function testFreeGiftLine(browser, base) {
           ? {
               name: gift.querySelector(".yl-cart-name").textContent.trim(),
               price: gift.querySelector(".yl-cart-gift-price").textContent.trim(),
-              controls: gift.querySelectorAll("button, input, a").length,
+              hasDeclineBtn: !!gift.querySelector('[data-cart-action="decline-free-gift"]'),
+              hasKey: gift.hasAttribute("data-key"),
               isLine: gift.classList.contains("yl-cart-line")
             }
           : null
@@ -1997,9 +1998,10 @@ async function testFreeGiftLine(browser, base) {
     JSON.stringify(above.gift)
   );
   check(
-    `${tag}: it has nothing to press and is not counted as one of the shopper's lines`,
+    `${tag}: it offers an opt-out control and is not counted as one of the shopper's lines`,
     !!above.gift &&
-      above.gift.controls === 0 &&
+      above.gift.hasDeclineBtn === true &&
+      above.gift.hasKey === false &&
       above.gift.isLine === false &&
       above.lines === 1 &&
       above.cartLines === 1,

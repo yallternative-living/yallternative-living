@@ -3,6 +3,8 @@
   "keys": [
     "announcement.shipping",
     "box.title",
+    "cart.allergenBeeswax",
+    "cart.allergenEssentialOils",
     "cart.apply",
     "cart.catSoak",
     "cart.freePocketSalve",

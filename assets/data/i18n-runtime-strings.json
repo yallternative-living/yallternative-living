@@ -510,6 +510,70 @@
       ]
     },
     {
+      "key": "cart.allergenBeeswax",
+      "text": "Contains Beeswax",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.allergenBeeswax"
+      ]
+    },
+    {
+      "key": "cart.allergenEssentialOils",
+      "text": "Contains Essential Oils",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.allergenEssentialOils"
+      ]
+    },
+    {
+      "key": "cart.allergenTreeNuts",
+      "text": "Contains Tree Nuts (Almond Oil)",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.allergenTreeNuts"
+      ]
+    },
+    {
+      "key": "cart.freeGiftDecline",
+      "text": "No thanks, skip free gift",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.freeGiftDecline"
+      ]
+    },
+    {
+      "key": "cart.freeGiftDeclined",
+      "text": "Opted out — not included in your order.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.freeGiftDeclined"
+      ]
+    },
+    {
+      "key": "cart.freeGiftDeclinedMsg",
+      "text": "Free salve removed from your order.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.freeGiftDeclinedMsg"
+      ]
+    },
+    {
+      "key": "cart.freeGiftFormulaLabel",
+      "text": "Choose free salve formula",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.freeGiftFormulaLabel"
+      ]
+    },
+    {
+      "key": "cart.freeGiftIngredients",
+      "text": "Ingredients",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.freeGiftIngredients"
+      ]
+    },
+    {
       "key": "cart.freeGiftNote",
       "text": "Added to your order at checkout.",
       "source": "assets/js/cart.js",
@@ -517,6 +581,22 @@
         "cart.freeGiftNote"
       ],
       "note": "under the free pocket salve line the drawer shows once the order has earned it"
+    },
+    {
+      "key": "cart.freeGiftRestore",
+      "text": "Add back",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.freeGiftRestore"
+      ]
+    },
+    {
+      "key": "cart.freeGiftRestoredMsg",
+      "text": "Free salve added back to your order.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "cart.freeGiftRestoredMsg"
+      ]
     },
     {
       "key": "cart.freePocketSalve",

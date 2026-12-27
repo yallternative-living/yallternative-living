@@ -722,7 +722,8 @@
     isGiftOrder,
     giftMessage,
     discountCode,
-    giftOptions
+    giftOptions,
+    freeGiftPrefs
   ) => {
     var payload = {
       items: (items || []).map((it) => {
@@ -775,6 +776,11 @@
       var gOpts = giftOptions || {};
       setDual("hidePrices", "hide_prices", gOpts.hidePrices !== false);
       if (gOpts.giftWrap) setDual("giftWrap", "gift_wrap", true);
+    }
+    if (freeGiftPrefs && freeGiftPrefs.optOut) {
+      setDual("freeGiftOptOut", "free_gift_opt_out", true);
+    } else if (freeGiftPrefs && freeGiftPrefs.id) {
+      setDual("freeGiftId", "free_gift_id", String(freeGiftPrefs.id));
     }
     return payload;
   };
@@ -1006,6 +1012,7 @@
      shop.freeGift is absent from an older products.json. */
   var DEFAULT_FREE_GIFT_THRESHOLD = 60;
   var DEFAULT_FREE_GIFT_NAME = "Free Handcrafted Pocket Salve";
+  var DEFAULT_FREE_GIFT_OPTIONS = ["frankincense-salve", "sleep-salve", "beard-salve"];
   var normGiftName = (s) => {
     var t = String(s || "").trim();
     return !t ? DEFAULT_FREE_GIFT_NAME : /^free /i.test(t) ? t : "Free " + t;
@@ -1038,7 +1045,28 @@
       }
     }
     var subCents = Math.round((Number(physSub) || 0) * 100);
-    return subCents >= Math.round(threshold * 100) ? { name: name, threshold: threshold } : null;
+    if (subCents < Math.round(threshold * 100)) return null;
+    var rawOpts =
+      fg && isArr(fg.options) ? fg.options : /salve/i.test(name) ? DEFAULT_FREE_GIFT_OPTIONS : [];
+    var cat = getCatalog();
+    var prods = cat && isArr(cat.products) ? cat.products : [];
+    var options = [];
+    rawOpts.forEach((rawId) => {
+      var id = isStr(rawId) ? rawId.trim() : "";
+      if (!id) return;
+      var p = prods.find((x) => x && x.id === id);
+      if (!p) return;
+      options.push({
+        id: p.id,
+        name: p.name || p.id,
+        ingredients: isArr(p.ingredients)
+          ? p.ingredients.map((x) => (isStr(x) ? x : x?.name || "")).filter(Boolean)
+          : [],
+        allergens: isArr(p.allergens) ? p.allergens.slice() : [],
+        ingredientsNote: isStr(p.ingredientsNote) ? p.ingredientsNote.trim() : ""
+      });
+    });
+    return { name: name, threshold: threshold, options: options };
   };
 
   var giftWrapConfig = () =>
@@ -1394,6 +1422,8 @@
       hidePrices: true,
       isPickup: false,
       pickupMarket: "",
+      freeGiftId: "",
+      declineFreeGift: false,
       optionsOpen: null,
       storageNotice: "",
       recoveryNotice: null,
@@ -1421,6 +1451,8 @@
   var HIDE_PRICES_KEY = "yl_hide_prices";
   var PICKUP_KEY = "yl_cart_is_pickup";
   var PICKUP_MARKET_KEY = "yl_cart_pickup_market";
+  var FREE_GIFT_ID_KEY = "yl_free_gift_id";
+  var DECLINE_FREE_GIFT_KEY = "yl_decline_free_gift";
 
   /* Every key load() reads. A `storage` event on any of them means another
      tab changed something this drawer renders. */
@@ -1433,7 +1465,9 @@
     GIFT_WRAP_KEY,
     HIDE_PRICES_KEY,
     PICKUP_KEY,
-    PICKUP_MARKET_KEY
+    PICKUP_MARKET_KEY,
+    FREE_GIFT_ID_KEY,
+    DECLINE_FREE_GIFT_KEY
   ];
 
   /* Shown when there are no upcoming markets to choose from (see render()). */
@@ -1751,6 +1785,8 @@
     state.hidePrices = lsGet(HIDE_PRICES_KEY) !== "false";
     state.isPickup = lsGet(PICKUP_KEY) === "true";
     state.pickupMarket = lsGet(PICKUP_MARKET_KEY) || "";
+    state.freeGiftId = lsGet(FREE_GIFT_ID_KEY) || "";
+    state.declineFreeGift = lsGet(DECLINE_FREE_GIFT_KEY) === "true";
     var upcoming = upcomingPickupEvents();
     if (isArr(root.YL_EVENTS?.upcoming) && !upcoming.length) {
       state.isPickup = false;
@@ -1796,6 +1832,8 @@
     lsPut(HIDE_PRICES_KEY, state.hidePrices ? "" : "false");
     lsPut(PICKUP_KEY, state.isPickup ? "true" : "");
     lsPut(PICKUP_MARKET_KEY, state.isPickup && state.pickupMarket ? state.pickupMarket : "");
+    lsPut(FREE_GIFT_ID_KEY, state.freeGiftId || "");
+    lsPut(DECLINE_FREE_GIFT_KEY, state.declineFreeGift ? "true" : "");
   };
 
   var normalizeGiftCard = (gc) => {
@@ -1931,7 +1969,19 @@
       else if (action === "remove") removeLine(key);
       else if (action === "save") saveForLater(key);
       else if (action === "undo") undoRemove();
-      else if (action === "close") closeDrawer();
+      else if (action === "decline-free-gift") {
+        state.declineFreeGift = true;
+        save();
+        render();
+        announce(tr("cart.freeGiftDeclinedMsg", "Free salve removed from your order."));
+        drawer.querySelector('[data-cart-action="restore-free-gift"]')?.focus?.();
+      } else if (action === "restore-free-gift") {
+        state.declineFreeGift = false;
+        save();
+        render();
+        announce(tr("cart.freeGiftRestoredMsg", "Free salve added back to your order."));
+        drawer.querySelector('[data-cart-action="decline-free-gift"]')?.focus?.();
+      } else if (action === "close") closeDrawer();
     });
 
     drawer.addEventListener("change", (e) => {
@@ -1939,6 +1989,14 @@
       if (variantSel) return changeVariant(variantSel.getAttribute("data-key"), variantSel.value);
       var deliverIn = e.target?.closest?.('[data-cart-action="deliver-date"]');
       if (deliverIn) return setGiftDeliverOn(deliverIn.getAttribute("data-key"), deliverIn.value);
+      var freeGiftSel = e.target?.closest?.('[data-cart-action="free-gift-select"]');
+      if (freeGiftSel) {
+        state.freeGiftId = freeGiftSel.value;
+        save();
+        render();
+        drawer.querySelector('[data-cart-action="free-gift-select"]')?.focus?.();
+        return;
+      }
       var sel = e.target?.closest?.(".yl-cart-upsell-variant");
       var btn = sel?.closest(".yl-cart-upsell-wrap")?.querySelector("[data-upsell-add]");
       if (!btn || btn.classList.contains("is-added")) return;
@@ -2644,26 +2702,118 @@
        the order it belongs to. Deliberately NOT a .yl-cart-line: it has no
        quantity, no remove button and no key, and nothing that counts or
        walks the shopper's own lines should ever see it. */
+    var selectedFreeGiftOption = (fg) =>
+      fg && isArr(fg.options) && fg.options.length
+        ? fg.options.find((o) => o.id === state.freeGiftId) || fg.options[0]
+        : null;
+    var allergenLabel = (key) =>
+      ({
+        "tree-nuts": tr("cart.allergenTreeNuts", "Contains Tree Nuts (Almond Oil)"),
+        beeswax: tr("cart.allergenBeeswax", "Contains Beeswax"),
+        "essential-oils": tr("cart.allergenEssentialOils", "Contains Essential Oils"),
+        "baking-soda": "Baking Soda",
+        lanolin: "Lanolin",
+        sls: "SLS"
+      })[key] || key;
     var freeGift = hasPhysical ? freeGiftFor(physSub) : null;
     var freeGiftHTML = "";
     if (freeGift) {
-      freeGiftHTML =
-        '<div class="yl-cart-gift-line">' +
-        '<span class="yl-cart-thumb yl-cart-gift-thumb" aria-hidden="true">' +
-        cartSvg("gift", 26, "", "1.6") +
-        "</span>" +
-        '<div class="yl-cart-details">' +
-        '<span class="yl-cart-name">' +
-        escapeHtml(freeGift.name) +
-        "</span>" +
-        '<span class="yl-cart-variant">' +
-        escapeHtml(tr("cart.freeGiftNote", "Added to your order at checkout.")) +
-        "</span>" +
-        "</div>" +
-        '<span class="yl-cart-line-total yl-cart-gift-price">' +
-        escapeHtml(tr("cart.shippingFree", "Free")) +
-        "</span>" +
-        "</div>";
+      if (state.declineFreeGift) {
+        freeGiftHTML =
+          '<div class="yl-cart-gift-line is-declined">' +
+          '<span class="yl-cart-thumb yl-cart-gift-thumb" aria-hidden="true">' +
+          cartSvg("gift", 26, "", "1.6") +
+          "</span>" +
+          '<div class="yl-cart-details">' +
+          '<span class="yl-cart-name">' +
+          escapeHtml(freeGift.name) +
+          "</span>" +
+          '<span class="yl-cart-variant">' +
+          escapeHtml(tr("cart.freeGiftDeclined", "Opted out — not included in your order.")) +
+          "</span>" +
+          '<button type="button" class="yl-cart-save-btn yl-cart-gift-toggle" data-cart-action="restore-free-gift">' +
+          escapeHtml(tr("cart.freeGiftRestore", "Add back")) +
+          "</button>" +
+          "</div>" +
+          "</div>";
+      } else {
+        var selGift = selectedFreeGiftOption(freeGift);
+        var giftBodyHTML;
+        if (selGift) {
+          var optHtml = freeGift.options
+            .map(
+              (o) =>
+                '<option value="' +
+                escapeHtml(o.id) +
+                '"' +
+                (o.id === selGift.id ? " selected" : "") +
+                ">" +
+                escapeHtml(o.name) +
+                "</option>"
+            )
+            .join("");
+          var allergenHtml = selGift.allergens.length
+            ? '<div class="yl-cart-gift-allergens">' +
+              selGift.allergens
+                .map(
+                  (a) =>
+                    '<span class="yl-cart-allergen-tag" data-allergen="' +
+                    escapeHtml(a) +
+                    '">' +
+                    escapeHtml(allergenLabel(a)) +
+                    "</span>"
+                )
+                .join("") +
+              "</div>"
+            : "";
+          var ingHtml =
+            selGift.ingredients.length || selGift.ingredientsNote
+              ? '<details class="yl-cart-gift-ing"><summary>' +
+                escapeHtml(tr("cart.freeGiftIngredients", "Ingredients")) +
+                "</summary>" +
+                (selGift.ingredients.length
+                  ? "<p>" + escapeHtml(selGift.ingredients.join(", ")) + "</p>"
+                  : "") +
+                (selGift.ingredientsNote
+                  ? '<p class="yl-cart-gift-note">' + escapeHtml(selGift.ingredientsNote) + "</p>"
+                  : "") +
+                "</details>"
+              : "";
+          giftBodyHTML =
+            '<select class="yl-cart-variant-select yl-cart-gift-select" name="free_gift_formula" data-cart-action="free-gift-select" aria-label="' +
+            escapeHtml(tr("cart.freeGiftFormulaLabel", "Choose free salve formula")) +
+            '">' +
+            optHtml +
+            "</select>" +
+            allergenHtml +
+            ingHtml;
+        } else {
+          giftBodyHTML =
+            '<span class="yl-cart-variant">' +
+            escapeHtml(tr("cart.freeGiftNote", "Added to your order at checkout.")) +
+            "</span>";
+        }
+        freeGiftHTML =
+          '<div class="yl-cart-gift-line">' +
+          '<span class="yl-cart-thumb yl-cart-gift-thumb" aria-hidden="true">' +
+          cartSvg("gift", 26, "", "1.6") +
+          "</span>" +
+          '<div class="yl-cart-details">' +
+          '<div class="yl-cart-title-row">' +
+          '<span class="yl-cart-name">' +
+          escapeHtml(freeGift.name) +
+          "</span>" +
+          '<span class="yl-cart-line-total yl-cart-gift-price">' +
+          escapeHtml(tr("cart.shippingFree", "Free")) +
+          "</span>" +
+          "</div>" +
+          giftBodyHTML +
+          '<button type="button" class="yl-cart-save-btn yl-cart-gift-toggle" data-cart-action="decline-free-gift">' +
+          escapeHtml(tr("cart.freeGiftDecline", "No thanks, skip free gift")) +
+          "</button>" +
+          "</div>" +
+          "</div>";
+      }
     }
     itemsEl.innerHTML = linesHTML + freeGiftHTML;
     var milestoneStatus = calculateMilestoneStatus(
@@ -4223,6 +4373,18 @@
 
   var buildCartCheckoutBody = (includePickup) => {
     var ships = state.items.some((it) => !shipsNothing(it));
+    var fg = ships ? freeGiftFor(physicalSubtotal(state.items)) : null;
+    var fgSel =
+      fg && isArr(fg.options) && fg.options.length
+        ? fg.options.find((o) => o.id === state.freeGiftId) || fg.options[0]
+        : null;
+    var fgPrefs = fg
+      ? state.declineFreeGift
+        ? { optOut: true }
+        : fgSel
+          ? { id: fgSel.id }
+          : null
+      : null;
     var body = toCheckoutPayload(
       state.items,
       includePickup && state.isPickup && ships ? state.pickupMarket : null,
@@ -4232,7 +4394,8 @@
       state.isGiftOrder && ships,
       state.giftMessage,
       promoCodeToSend(),
-      state.isGiftOrder && ships ? giftPayloadOpts() : null
+      state.isGiftOrder && ships ? giftPayloadOpts() : null,
+      fgPrefs
     );
     var earlier = recentCheckoutSessions().map((e) => e.id);
     if (earlier.length && state.items.some((it) => it && it.id !== GIFT_CARD_ID)) {

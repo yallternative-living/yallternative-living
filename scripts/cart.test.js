@@ -949,9 +949,10 @@ assert(
     assert(html.includes("Free Handcrafted Pocket Salve"), "...named for what it is");
     assert(/yl-cart-gift-price">Free</.test(html), '...priced "Free"');
     assert(
-      !/<button|<input|<a\b|data-key|data-cart-action/.test(html),
-      "...with nothing to press: no quantity, no remove, no key"
+      !/data-key|data-cart-action="(?:inc|dec|remove|save)"/.test(html),
+      "...with no key and no line quantity/remove controls"
     );
+    assert(html.includes('data-cart-action="decline-free-gift"'), "...with an opt-out control");
     assert(
       !giftLines[0].className.split(/\s+/).includes("yl-cart-line"),
       "...and not a .yl-cart-line, so nothing that counts the shopper's lines sees it"
@@ -959,6 +960,177 @@ assert(
     eq(overTop.indexOf(giftLines[0]), overTop.length - 1, "...after the shopper's own lines");
   }
   eq(YLCart.items().length, 1, "...and the cart itself still holds one line");
+
+  /* Free gift formula options, allergen tags, collapsible ingredients, opt-out persistence, and payload. */
+  mockWindow.YL_PRODUCTS = {
+    products: [
+      {
+        id: "frankincense-salve",
+        name: "Y'all Heal Now Miracle Frankincense Salve",
+        price: 20,
+        category: "salves",
+        ingredients: ["Beeswax", "Almond Oil", "Essential Oils (Lavender)"],
+        allergens: ["tree-nuts", "beeswax", "essential-oils"],
+        ingredientsNote:
+          "Now made with almond oil (a tree nut). Not recommended if you have a nut allergy."
+      },
+      {
+        id: "sleep-salve",
+        name: "Hush Y'all Magnesium Arnica Sleep Salve",
+        price: 20,
+        category: "salves",
+        ingredients: ["Shea Butter", "Sweet Almond Oil", "Beeswax", "Essential Oils (Lavender)"],
+        allergens: ["tree-nuts", "beeswax", "essential-oils"]
+      },
+      {
+        id: "beard-salve",
+        name: "Bourbon Beard Salve",
+        price: 14,
+        category: "body",
+        ingredients: ["Shea Butter", "Sweet Almond Oil", "Beeswax", "Fragrance & Essential Oils"],
+        allergens: ["tree-nuts", "beeswax", "essential-oils"]
+      }
+    ],
+    shop: {
+      freeShippingThreshold: 40,
+      freeGift: {
+        threshold: 60,
+        name: "Free Handcrafted Pocket Salve",
+        options: ["frankincense-salve", "sleep-salve", "beard-salve"]
+      }
+    }
+  };
+  const resolvedGift = internals.freeGiftFor(60);
+  eq(resolvedGift && resolvedGift.options.length, 3, "freeGiftFor resolves all 3 salve options");
+  eq(
+    resolvedGift.options[0].ingredientsNote,
+    "Now made with almond oil (a tree nut). Not recommended if you have a nut allergy.",
+    "freeGiftFor preserves ingredientsNote on resolved option"
+  );
+  eq(
+    resolvedGift.options[1].allergens.join(","),
+    "tree-nuts,beeswax,essential-oils",
+    "freeGiftFor resolves allergen list on each option"
+  );
+
+  storage.delete("yl_free_gift_id");
+  storage.delete("yl_decline_free_gift");
+  const salveHtml = giftCart([
+    {
+      id: "frankincense-salve",
+      qty: 4,
+      price: 20,
+      name: "Y'all Heal Now Miracle Frankincense Salve"
+    }
+  ]);
+  assert(
+    salveHtml.includes('data-cart-action="free-gift-select"') &&
+      salveHtml.includes('value="frankincense-salve"') &&
+      salveHtml.includes('value="sleep-salve"') &&
+      salveHtml.includes('value="beard-salve"'),
+    "drawer renders formula selector with all configured salve options"
+  );
+  assert(
+    salveHtml.includes('data-allergen="tree-nuts"') &&
+      salveHtml.includes('data-allergen="beeswax"') &&
+      salveHtml.includes('data-allergen="essential-oils"'),
+    "drawer renders allergen tags for tree-nuts, beeswax, and essential-oils"
+  );
+  assert(
+    salveHtml.includes('<details class="yl-cart-gift-ing">') &&
+      salveHtml.includes("Now made with almond oil (a tree nut)"),
+    "drawer renders collapsible ingredient list and nut allergy note"
+  );
+
+  storage.set("yl_free_gift_id", "sleep-salve");
+  const sleepSelectedHtml = giftCart([
+    {
+      id: "frankincense-salve",
+      qty: 4,
+      price: 20,
+      name: "Y'all Heal Now Miracle Frankincense Salve"
+    }
+  ]);
+  assert(
+    sleepSelectedHtml.includes('value="sleep-salve" selected'),
+    "persisted yl_free_gift_id selects Sleep Salve on reload"
+  );
+
+  storage.set("yl_decline_free_gift", "true");
+  const declinedHtml = giftCart([
+    {
+      id: "frankincense-salve",
+      qty: 4,
+      price: 20,
+      name: "Y'all Heal Now Miracle Frankincense Salve"
+    }
+  ]);
+  assert(
+    declinedHtml.includes("yl-cart-gift-line is-declined") &&
+      declinedHtml.includes('data-cart-action="restore-free-gift"') &&
+      !declinedHtml.includes('data-cart-action="free-gift-select"'),
+    "persisted opt-out renders declined state with restore button"
+  );
+
+  const declinedUnderHtml = giftCart([
+    {
+      id: "frankincense-salve",
+      qty: 1,
+      price: 20,
+      name: "Y'all Heal Now Miracle Frankincense Salve"
+    }
+  ]);
+  assert(
+    !declinedUnderHtml.includes("yl-cart-gift-line") &&
+      storage.get("yl_decline_free_gift") === "true",
+    "declined flag stays inert below $60 while remaining persisted"
+  );
+  const declinedAgainHtml = giftCart([
+    {
+      id: "frankincense-salve",
+      qty: 4,
+      price: 20,
+      name: "Y'all Heal Now Miracle Frankincense Salve"
+    }
+  ]);
+  assert(
+    declinedAgainHtml.includes("yl-cart-gift-line is-declined"),
+    "declined state resumes when cart qualifies at $60+ again"
+  );
+  storage.delete("yl_free_gift_id");
+  storage.delete("yl_decline_free_gift");
+
+  const payloadOptOut = internals.toCheckoutPayload(
+    [{ id: "physical-item", qty: 2 }],
+    null,
+    null,
+    false,
+    "",
+    null,
+    null,
+    { optOut: true }
+  );
+  eq(payloadOptOut.freeGiftOptOut, true, "toCheckoutPayload sets freeGiftOptOut");
+  eq(payloadOptOut.free_gift_opt_out, true, "toCheckoutPayload sets free_gift_opt_out");
+  eq(payloadOptOut.freeGiftId, undefined, "toCheckoutPayload omits freeGiftId on opt-out");
+
+  const payloadFormula = internals.toCheckoutPayload(
+    [{ id: "physical-item", qty: 2 }],
+    null,
+    null,
+    false,
+    "",
+    null,
+    null,
+    { id: "beard-salve" }
+  );
+  eq(payloadFormula.freeGiftId, "beard-salve", "toCheckoutPayload sets freeGiftId");
+  eq(payloadFormula.free_gift_id, "beard-salve", "toCheckoutPayload sets free_gift_id");
+  eq(
+    payloadFormula.freeGiftOptOut,
+    undefined,
+    "toCheckoutPayload omits freeGiftOptOut when active"
+  );
 
   /* Drawer with freeGift disabled hides gift line even above $60. */
   mockWindow.YL_PRODUCTS = {
