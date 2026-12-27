@@ -47,11 +47,11 @@ function isSessionId(value) {
   return typeof value === "string" && /^cs_[A-Za-z0-9_]{8,255}$/.test(value);
 }
 
-function isPaymentIntentId(value) {
+export function isPaymentIntentId(value) {
   return typeof value === "string" && /^pi_[A-Za-z0-9_]{8,255}$/.test(value);
 }
 
-function isOrderId(value) {
+export function isOrderId(value) {
   return isSessionId(value) || isPaymentIntentId(value);
 }
 

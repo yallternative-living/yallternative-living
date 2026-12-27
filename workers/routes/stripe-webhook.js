@@ -902,7 +902,7 @@ function metadataFallbackLines(session) {
   return fallback;
 }
 
-function pickupLabelFor(evt) {
+export function pickupLabelFor(evt) {
   if (!evt) return "";
   return `${evt.name || "Pop-up Market"} — ${evt.dateLabel || ""} (${evt.location || "Landrum, SC"})`;
 }

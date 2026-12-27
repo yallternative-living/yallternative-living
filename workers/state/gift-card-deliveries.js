@@ -7,6 +7,7 @@
  * via `deriveGiftCardCode(sessionId, unitKey, env.STRIPE_WEBHOOK_SECRET)`.
  */
 
+import { isNoSuchTable } from "./migrations.js";
 import { text } from "./orders.js";
 
 /** Maximum buyer-initiated resends per purchased gift card unit. */
@@ -22,12 +23,37 @@ export const MAX_DELIVERY_ATTEMPTS = 5;
 /** Atomic send lease duration so cron, send-now, and edits never race on Resend. */
 export const GIFT_CARD_SEND_LEASE_MS = 5 * 60 * 1000;
 
+const BUYER_DELIVERY_COLUMNS =
+  "session_id, unit_key, amount_cents, recipient_email, sender_name, personal_message, deliver_on, deliver_at, status, sent_at, resend_count, last_resent_at";
+
+const FULL_DELIVERY_COLUMNS = `${BUYER_DELIVERY_COLUMNS}, buyer_email_hash, attempts, sending_at, edit_version, created_at, updated_at`;
+
 function isCancelledOrderStatus(orderStatus) {
   return orderStatus === "cancelled" || orderStatus === "canceled";
 }
 
-function isNoSuchTable(err) {
-  return /no such table/i.test(String((err && err.message) || err));
+function mapDeliveryRow(row) {
+  if (!row) return null;
+  return {
+    sessionId: row.session_id,
+    unitKey: row.unit_key,
+    buyerEmailHash: row.buyer_email_hash,
+    amountCents: Number(row.amount_cents) || 0,
+    recipientEmail: row.recipient_email,
+    senderName: row.sender_name || "",
+    personalMessage: row.personal_message || "",
+    deliverOn: row.deliver_on || null,
+    deliverAt: Number(row.deliver_at) || 0,
+    status: row.status,
+    attempts: Number(row.attempts) || 0,
+    sentAt: row.sent_at == null ? null : Number(row.sent_at),
+    sendingAt: row.sending_at == null ? null : Number(row.sending_at),
+    editVersion: Number(row.edit_version) || 0,
+    resendCount: Number(row.resend_count) || 0,
+    lastResentAt: row.last_resent_at == null ? null : Number(row.last_resent_at),
+    createdAt: Number(row.created_at) || 0,
+    updatedAt: Number(row.updated_at) || 0
+  };
 }
 
 function toEpochSeconds(ms) {
@@ -238,10 +264,7 @@ export async function listDueGiftCardDeliveries(db, now = Date.now(), limit = 50
   try {
     res = await db
       .prepare(
-        `SELECT d.session_id, d.unit_key, d.buyer_email_hash, d.amount_cents, d.recipient_email,
-                d.sender_name, d.personal_message, d.deliver_on, d.deliver_at, d.status,
-                d.attempts, d.sent_at, d.sending_at, d.edit_version, d.resend_count,
-                d.last_resent_at, d.created_at, d.updated_at
+        `SELECT ${FULL_DELIVERY_COLUMNS}
            FROM gift_card_deliveries d
           WHERE d.status = 'scheduled' AND d.deliver_at <= ?
             AND d.sent_at IS NULL
@@ -266,26 +289,7 @@ export async function listDueGiftCardDeliveries(db, now = Date.now(), limit = 50
     if (isNoSuchTable(err)) return [];
     throw err;
   }
-  return ((res && res.results) || []).map((row) => ({
-    sessionId: row.session_id,
-    unitKey: row.unit_key,
-    buyerEmailHash: row.buyer_email_hash,
-    amountCents: Number(row.amount_cents) || 0,
-    recipientEmail: row.recipient_email,
-    senderName: row.sender_name || "",
-    personalMessage: row.personal_message || "",
-    deliverOn: row.deliver_on || null,
-    deliverAt: Number(row.deliver_at) || 0,
-    status: row.status,
-    attempts: Number(row.attempts) || 0,
-    sentAt: row.sent_at == null ? null : Number(row.sent_at),
-    sendingAt: row.sending_at == null ? null : Number(row.sending_at),
-    editVersion: Number(row.edit_version) || 0,
-    resendCount: Number(row.resend_count) || 0,
-    lastResentAt: row.last_resent_at == null ? null : Number(row.last_resent_at),
-    createdAt: Number(row.created_at) || 0,
-    updatedAt: Number(row.updated_at) || 0
-  }));
+  return ((res && res.results) || []).map(mapDeliveryRow);
 }
 
 /**
@@ -464,9 +468,7 @@ export async function listGiftCardDeliveriesForOrders(db, buyerEmailHash, sessio
       const placeholders = ids.map(() => "?").join(", ");
       res = await db
         .prepare(
-          `SELECT session_id, unit_key, amount_cents, recipient_email, sender_name,
-                  personal_message, deliver_on, deliver_at, status, sent_at, resend_count,
-                  last_resent_at
+          `SELECT ${BUYER_DELIVERY_COLUMNS}
              FROM gift_card_deliveries
             WHERE buyer_email_hash = ?
               AND session_id IN (${placeholders})
@@ -477,9 +479,7 @@ export async function listGiftCardDeliveriesForOrders(db, buyerEmailHash, sessio
     } else {
       res = await db
         .prepare(
-          `SELECT session_id, unit_key, amount_cents, recipient_email, sender_name,
-                  personal_message, deliver_on, deliver_at, status, sent_at, resend_count,
-                  last_resent_at
+          `SELECT ${BUYER_DELIVERY_COLUMNS}
              FROM gift_card_deliveries
             WHERE buyer_email_hash = ?
             ORDER BY created_at DESC, unit_key ASC
@@ -513,10 +513,7 @@ export async function findGiftCardDelivery(db, sessionId, unitKey, buyerEmailHas
   try {
     row = await db
       .prepare(
-        `SELECT session_id, unit_key, buyer_email_hash, amount_cents, recipient_email,
-                sender_name, personal_message, deliver_on, deliver_at, status,
-                attempts, sent_at, sending_at, edit_version, resend_count,
-                last_resent_at, created_at, updated_at
+        `SELECT ${FULL_DELIVERY_COLUMNS}
            FROM gift_card_deliveries
           WHERE session_id = ? AND unit_key = ? AND buyer_email_hash = ?`
       )
@@ -526,27 +523,7 @@ export async function findGiftCardDelivery(db, sessionId, unitKey, buyerEmailHas
     if (isNoSuchTable(err)) return null;
     throw err;
   }
-  if (!row) return null;
-  return {
-    sessionId: row.session_id,
-    unitKey: row.unit_key,
-    buyerEmailHash: row.buyer_email_hash,
-    amountCents: Number(row.amount_cents) || 0,
-    recipientEmail: row.recipient_email,
-    senderName: row.sender_name || "",
-    personalMessage: row.personal_message || "",
-    deliverOn: row.deliver_on || null,
-    deliverAt: Number(row.deliver_at) || 0,
-    status: row.status,
-    attempts: Number(row.attempts) || 0,
-    sentAt: row.sent_at == null ? null : Number(row.sent_at),
-    sendingAt: row.sending_at == null ? null : Number(row.sending_at),
-    editVersion: Number(row.edit_version) || 0,
-    resendCount: Number(row.resend_count) || 0,
-    lastResentAt: row.last_resent_at == null ? null : Number(row.last_resent_at),
-    createdAt: Number(row.created_at) || 0,
-    updatedAt: Number(row.updated_at) || 0
-  };
+  return mapDeliveryRow(row);
 }
 
 /**
@@ -618,17 +595,7 @@ export async function recordGiftCardResend(
     .bind(now, now, sid, ukey, MAX_GIFT_CARD_RESENDS, expectedCount, expectedCount, cooldownCutoff)
     .run();
   if (Number((res && res.meta && res.meta.changes) || 0) !== 1) return null;
-  const row = await db
-    .prepare(
-      `SELECT session_id, unit_key, amount_cents, recipient_email, sender_name,
-              personal_message, deliver_on, deliver_at, status, sent_at, resend_count,
-              last_resent_at
-         FROM gift_card_deliveries
-        WHERE session_id = ? AND unit_key = ?`
-    )
-    .bind(sid, ukey)
-    .first();
-  return serializeGiftCardDelivery(row, context);
+  return getSerializedGiftCardDelivery(db, sid, ukey, context);
 }
 
 /**
@@ -734,9 +701,7 @@ export async function getSerializedGiftCardDelivery(db, sessionId, unitKey, cont
   if (!db) return null;
   const row = await db
     .prepare(
-      `SELECT session_id, unit_key, amount_cents, recipient_email, sender_name,
-              personal_message, deliver_on, deliver_at, status, sent_at, resend_count,
-              last_resent_at
+      `SELECT ${BUYER_DELIVERY_COLUMNS}
          FROM gift_card_deliveries
         WHERE session_id = ? AND unit_key = ?`
     )

@@ -468,29 +468,10 @@ export function shortOrderRef(sessionId) {
   return clean ? clean.slice(-8).toUpperCase() : "";
 }
 
-/**
- * Looks up a stored order row verifying that it belongs to `emailHash`,
- * hydrating normalized line items and returning both `status` and `trackingUrl`.
- *
- * @param {object} db D1 binding
- * @param {string} sessionId Stripe Checkout Session id (`cs_...`)
- * @param {string} emailHash SHA-256 hex digest of normalized buyer email
- * @returns {Promise<object|null>}
- */
-export async function findOrderForEmailHash(db, sessionId, emailHash) {
-  const sid = text(sessionId, 255).trim();
-  const hash = text(emailHash, 128).trim();
-  if (!db || !sid || !hash) return null;
-  const row = await db
-    .prepare(
-      `SELECT session_id, email_hash, created, amount_total, currency, status,
-              line_items_json, tracking_url, shipped_at, delivery, is_gift_order, hide_prices
-         FROM orders
-        WHERE session_id = ? AND email_hash = ?
-        LIMIT 1`
-    )
-    .bind(sid, hash)
-    .first();
+const ORDER_COLUMNS =
+  "session_id, email_hash, created, amount_total, currency, status, line_items_json, tracking_url, shipped_at, delivery, is_gift_order, hide_prices";
+
+function mapOrderRow(row) {
   if (!row) return null;
   let items;
   try {
@@ -516,6 +497,31 @@ export async function findOrderForEmailHash(db, sessionId, emailHash) {
 }
 
 /**
+ * Looks up a stored order row verifying that it belongs to `emailHash`,
+ * hydrating normalized line items and returning both `status` and `trackingUrl`.
+ *
+ * @param {object} db D1 binding
+ * @param {string} sessionId Stripe Checkout Session id (`cs_...`)
+ * @param {string} emailHash SHA-256 hex digest of normalized buyer email
+ * @returns {Promise<object|null>}
+ */
+export async function findOrderForEmailHash(db, sessionId, emailHash) {
+  const sid = text(sessionId, 255).trim();
+  const hash = text(emailHash, 128).trim();
+  if (!db || !sid || !hash) return null;
+  const row = await db
+    .prepare(
+      `SELECT ${ORDER_COLUMNS}
+         FROM orders
+        WHERE session_id = ? AND email_hash = ?
+        LIMIT 1`
+    )
+    .bind(sid, hash)
+    .first();
+  return mapOrderRow(row);
+}
+
+/**
  * Looks up a stored order row by `session_id` alone. Used strictly after
  * verifying a scoped `gift_receipt` HMAC token bound to `session_id`.
  * Callers MUST strip prices and buyer hashes before returning any data to a
@@ -530,36 +536,14 @@ export async function findOrderBySessionId(db, sessionId) {
   if (!db || !sid) return null;
   const row = await db
     .prepare(
-      `SELECT session_id, email_hash, created, amount_total, currency, status,
-              line_items_json, tracking_url, shipped_at, delivery, is_gift_order, hide_prices
+      `SELECT ${ORDER_COLUMNS}
          FROM orders
         WHERE session_id = ?
         LIMIT 1`
     )
     .bind(sid)
     .first();
-  if (!row) return null;
-  let items;
-  try {
-    items = normalizeLineItems(JSON.parse(row.line_items_json || "[]"));
-  } catch {
-    items = [];
-  }
-  return {
-    sessionId: row.session_id,
-    emailHash: row.email_hash,
-    created: whole(row.created),
-    placedAt: Math.floor(Number(row.created) / 1000) || null,
-    amountTotalCents: whole(row.amount_total),
-    currency: row.currency || "usd",
-    status: row.status || "processing",
-    trackingUrl: text(row.tracking_url, 500).trim() || null,
-    shippedAt: row.shipped_at || null,
-    delivery: normalizeDelivery(row.delivery),
-    isGiftOrder: Boolean(row.is_gift_order),
-    hidePrices: Boolean(row.hide_prices),
-    items
-  };
+  return mapOrderRow(row);
 }
 
 /**

@@ -467,7 +467,7 @@ function isDuplicateColumn(err) {
   return /duplicate column/i.test(String((err && err.message) || err));
 }
 
-function isNoSuchTable(err) {
+export function isNoSuchTable(err) {
   return /no such table/i.test(String((err && err.message) || err));
 }
 
