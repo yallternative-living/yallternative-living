@@ -6568,9 +6568,9 @@ assert(
     console.log("✓ Sign-in hierarchy, token modal copy rewrite, and signed-out toggle verified");
   }
 
-  // 12. Expanded live DOM claims banner: 68-rule parity, multi-collection scanning,
+  // 12. Expanded live DOM claims banner: 70-rule parity, multi-collection scanning,
   //     field label reporting, non-copy filtering, and debouncing
-  console.log("--- 12. Testing expanded live CMS claims banner & 68-rule copy-claims parity ---");
+  console.log("--- 12. Testing expanded live CMS claims banner & 70-rule copy-claims parity ---");
   {
     const browserClaimsRules = require("../admin/copy-claims-rules.js");
     const nodeClaimsRules = require("./lib/copy-claims-rules.js");
@@ -6583,7 +6583,7 @@ assert(
       CLAIMS_SCAN_DEBOUNCE_MS
     } = cmsLabels;
 
-    // 11a. Single-source 68-rule parity & browser bundle guardrails
+    // 11a. Single-source 70-rule parity & browser bundle guardrails
     assert.strictEqual(
       browserClaimsRules.CLAIM_TABLE,
       nodeClaimsRules.CLAIM_TABLE,
@@ -6591,7 +6591,7 @@ assert(
     );
     const flatBrowser = browserClaimsRules.flattenTerms(browserClaimsRules.CLAIM_TABLE);
     const flatNode = nodeClaimsRules.flattenTerms(nodeClaimsRules.CLAIM_TABLE);
-    assert.strictEqual(flatBrowser.length, 68, "Shared CLAIM_TABLE must contain all 68 rules");
+    assert.strictEqual(flatBrowser.length, 70, "Shared CLAIM_TABLE must contain all 70 rules");
     assert.strictEqual(
       flatBrowser.length,
       flatNode.length,
@@ -6605,6 +6605,11 @@ assert(
     assert(
       flatBrowser.some((r) => r.term === "bites" && r.category === "pesticide"),
       "Shared CLAIM_TABLE must include 'bites' under pesticide"
+    );
+    assert(
+      flatBrowser.some((r) => r.term === "prescription" && r.category === "drug") &&
+        flatBrowser.some((r) => r.term === "prescriptions" && r.category === "drug"),
+      "Shared CLAIM_TABLE must include 'prescription' and 'prescriptions' under drug"
     );
     assert.deepStrictEqual(
       flatBrowser.map((r) => r.term).sort(),
@@ -6633,7 +6638,25 @@ assert(
       "admin/index.html must load copy-claims-rules.js before cms-labels.js"
     );
 
-    // 11b. All 8 regex patterns, 'bites', and alert-fatigue bare-word exclusions
+    // 11b. All 8 regex patterns, 'bites', 'prescription', and alert-fatigue bare-word exclusions
+    assert(
+      browserClaimsRules
+        .findLiveClaimMatches("Take our quiz for your custom apothecary prescription.")
+        .includes("prescription"),
+      "findLiveClaimMatches must flag 'prescription'"
+    );
+    assert(
+      browserClaimsRules
+        .findLiveClaimMatches("No prescriptions required for our daily balms.")
+        .includes("prescriptions"),
+      "findLiveClaimMatches must flag plural 'prescriptions'"
+    );
+    assert(
+      findClaimTermsInText("Non-prescription botanical balm for daily comfort").includes(
+        "prescription"
+      ),
+      "Live claims matcher must catch hyphenated 'Non-prescription'"
+    );
     assert(
       findClaimTermsInText("Keeps mosquitoes and bites away on the porch").includes("bites"),
       "Live claims matcher must catch 'bites'"
@@ -7059,7 +7082,34 @@ assert(
     assert.strictEqual(mockBanner.hidden, true, "Banner must hide when leaving an editor route");
     assert.strictEqual(mockBanner.textContent, "", "Banner text must clear when hidden");
 
-    // 11g. Help page reflects expanded behavior and collapsed sections note
+    // 11g. Live claims banner flags "prescription" while editing FAQ/copy fields
+    const faqPrescriptionControl = {
+      tagName: "TEXTAREA",
+      type: "textarea",
+      value: "No prescription is needed for any of our handmade salves.",
+      disabled: false,
+      readOnly: false,
+      getAttribute(name) {
+        return name === "aria-label" ? "FAQ Answer" : null;
+      },
+      closest() {
+        return null;
+      }
+    };
+    const faqPrescriptionMsg = inspectEditorClaimInputs(
+      {
+        querySelectorAll() {
+          return [faqPrescriptionControl];
+        }
+      },
+      "#/collections/storeConfig/entries/catalog-config"
+    );
+    assert(
+      faqPrescriptionMsg.includes('"prescription"') && faqPrescriptionMsg.includes("FAQ Answer"),
+      "Live claims banner must flag 'prescription' with field label while editing"
+    );
+
+    // 11h. Help page reflects expanded behavior and collapsed sections note
     const helpPlain = screenText(helpHtml);
     assert(
       helpPlain.includes("any open field across the editor") &&
@@ -7067,7 +7117,7 @@ assert(
       "admin/help.html must document the expanded live banner and collapsed sections behavior"
     );
 
-    console.log("✓ Expanded live CMS claims banner & 68-rule copy-claims parity verified");
+    console.log("✓ Expanded live CMS claims banner & 70-rule copy-claims parity verified");
   }
 
   console.log("==================================================");
