@@ -791,6 +791,7 @@
   // re-paint customer PII after sign-out.
   var fetchSeq = 0;
   var activeController = null;
+  var activePrintCleanup = null;
   var previousFocusEl = null;
   var inertNodes = [];
 
@@ -843,6 +844,9 @@
     lastLoadedAt = null;
     cachedOrders = { unfulfilled: [], all: [] };
     cachedInventory = { items: [], restockSummary: [] };
+    if (typeof activePrintCleanup === "function") {
+      activePrintCleanup();
+    }
     if (packingSlipEl) {
       packingSlipEl.hidden = true;
       packingSlipEl.innerHTML = "";
@@ -1500,25 +1504,70 @@
 
   function printSheetHtml(html) {
     if (!packingSlipEl || !html) return;
+    if (typeof activePrintCleanup === "function") {
+      activePrintCleanup();
+    }
     packingSlipEl.innerHTML = html;
     packingSlipEl.hidden = false;
 
     var cleaned = false;
-    var timer = null;
+    var printMediaQuery = null;
+    var mediaListenerAttached = false;
+    var usesLegacyMediaListener = false;
+
+    function onPrintMediaChange(event) {
+      if (event && !event.matches) {
+        cleanup();
+      }
+    }
+
     function cleanup() {
       if (cleaned) return;
       cleaned = true;
+      if (activePrintCleanup === cleanup) {
+        activePrintCleanup = null;
+      }
       packingSlipEl.hidden = true;
       packingSlipEl.innerHTML = "";
-      if (timer !== null) {
-        clearTimeout(timer);
-        timer = null;
-      }
       window.removeEventListener("afterprint", cleanup);
+      window.removeEventListener("pagehide", cleanup);
+      if (printMediaQuery && mediaListenerAttached) {
+        mediaListenerAttached = false;
+        if (
+          !usesLegacyMediaListener &&
+          typeof printMediaQuery.removeEventListener === "function"
+        ) {
+          printMediaQuery.removeEventListener("change", onPrintMediaChange);
+        } else if (
+          usesLegacyMediaListener &&
+          typeof printMediaQuery.removeListener === "function"
+        ) {
+          printMediaQuery.removeListener(onPrintMediaChange);
+        }
+      }
     }
 
+    activePrintCleanup = cleanup;
     window.addEventListener("afterprint", cleanup);
-    timer = setTimeout(cleanup, 1500);
+    window.addEventListener("pagehide", cleanup);
+    if (typeof window.matchMedia === "function") {
+      try {
+        printMediaQuery = window.matchMedia("print");
+        if (printMediaQuery) {
+          if (typeof printMediaQuery.addEventListener === "function") {
+            printMediaQuery.addEventListener("change", onPrintMediaChange);
+            mediaListenerAttached = true;
+          } else if (typeof printMediaQuery.addListener === "function") {
+            printMediaQuery.addListener(onPrintMediaChange);
+            mediaListenerAttached = true;
+            usesLegacyMediaListener = true;
+          }
+        }
+      } catch (e) {
+        printMediaQuery = null;
+      }
+    }
+
     if (typeof window.print === "function") {
       try {
         window.print();

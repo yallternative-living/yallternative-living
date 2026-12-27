@@ -545,6 +545,33 @@ console.log("--- 4b. Live Inventory Prep, Steppers & Market Post Red-Team Checks
       fulfillmentSrc.includes('typeof rollbackValue === "string" && input'),
     "admin/fulfillment.js cleans up Market Prep print sheet via printSheetHtml and rolls back failed steppers"
   );
+
+  // Mobile non-blocking print regression: printSheetHtml must use event-driven cleanup, never a fixed timeout
+  const printFnStart = fulfillmentSrc.indexOf("function printSheetHtml(");
+  const printFnEnd = fulfillmentSrc.indexOf("function printPackingSlip(", printFnStart);
+  const printSheetHtmlSrc =
+    printFnStart !== -1 && printFnEnd > printFnStart
+      ? fulfillmentSrc.slice(printFnStart, printFnEnd)
+      : "";
+  assert(
+    printSheetHtmlSrc.length > 0 &&
+      !printSheetHtmlSrc.includes("setTimeout(") &&
+      printSheetHtmlSrc.includes('"afterprint"') &&
+      printSheetHtmlSrc.includes('"pagehide"') &&
+      printSheetHtmlSrc.includes('matchMedia("print")'),
+    "printSheetHtml uses event-driven cleanup (afterprint, pagehide, matchMedia) with no fixed setTimeout"
+  );
+
+  const wipeFnStart = fulfillmentSrc.indexOf("function wipeWorkspacePii(");
+  const wipeFnEnd = fulfillmentSrc.indexOf("function handleSessionReset(", wipeFnStart);
+  const wipeWorkspacePiiSrc =
+    wipeFnStart !== -1 && wipeFnEnd > wipeFnStart
+      ? fulfillmentSrc.slice(wipeFnStart, wipeFnEnd)
+      : "";
+  assert(
+    wipeWorkspacePiiSrc.length > 0 && wipeWorkspacePiiSrc.includes("activePrintCleanup()"),
+    "wipeWorkspacePii tears down active print listeners on sign-out/session reset"
+  );
 }
 
 /* ============================================================================
