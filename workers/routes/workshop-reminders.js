@@ -51,7 +51,8 @@ import {
   emailLink,
   emailP,
   renderEmailButton,
-  renderEmailShell
+  renderEmailShell,
+  renderKeyValueTable
 } from "./email-shell.js";
 import { retentionConfig } from "./retention-emails.js";
 
@@ -133,25 +134,18 @@ export function workshopReminderEmail(workshop, orderRef, siteOrigin, intro) {
     ...(orderRef ? [["Order", `#${orderRef}`]] : [])
   ];
 
-  const rowsHtml = detailRows
-    .map(
-      (r) =>
-        "<tr>" +
-        `<td width="86" class="yl-muted" style="width:86px;padding:6px 12px 6px 0;font-size:13px;color:#5b4d3d;white-space:nowrap;vertical-align:top;">${escapeHtml(r[0])}</td>` +
-        `<td class="yl-body" style="padding:6px 0;font-size:14px;color:#221a14;vertical-align:top;">${escapeHtml(r[1])}</td>` +
-        "</tr>"
-    )
-    .join("");
-
   const utilityLinks = [];
   if (mapsUrl) utilityLinks.push(emailLink(mapsUrl, "Get directions"));
   if (calUrl) utilityLinks.push(emailLink(calUrl, "Add to Google Calendar"));
 
   const bodyHtml =
     emailP(escapeHtml(lead)) +
-    '<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="width:100%;border-collapse:collapse;margin:8px 0 12px;">' +
-    rowsHtml +
-    "</table>" +
+    renderKeyValueTable(detailRows, {
+      width: 86,
+      margin: "8px 0 12px",
+      pad: 6,
+      nowrap: true
+    }) +
     (utilityLinks.length ? emailP(utilityLinks.join(" &middot; ")) : "") +
     renderEmailButton(ordersUrl, "Manage your seat") +
     emailP(
