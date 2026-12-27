@@ -12,6 +12,9 @@
  *   7. Bare `/` does not hijack focus into #globalSearchInput, while Ctrl+K / Cmd+K toggles search.
  *   8. Review photo upload errors link #review_photos_error in aria-describedby and clear cleanly.
  *   9. Lightbox exposes aria-current="true" on active .lightbox-dot and sets review vs product dialog aria-label.
+ *  10. Product page controls inside overflow: hidden containers (.pdp-accordion-summary, .pdp-qty-input,
+ *      .related-card-link) draw inset :focus-visible rings that stay inside their parent clip box at
+ *      desktop (1280x800) and mobile (390x844) viewports.
  */
 
 const path = require("path");
@@ -783,6 +786,167 @@ async function run() {
       wishReset.btnText.includes("Share Wishlist") && wishReset.activeId === "wishShareBtn",
       JSON.stringify(wishReset)
     );
+
+    /* 10. Product page inset focus rings inside overflow: hidden parents (WCAG 2.4.7) */
+    console.log(
+      "\n[10] Product page inset focus rings inside overflow: hidden parents (WCAG 2.4.7)"
+    );
+    const pdpTargets = [
+      {
+        path: "/products/sleep-salve.html",
+        controls: [
+          { selector: "summary.pdp-accordion-summary", parent: ".pdp-accordion", testOpen: true },
+          { selector: "input.pdp-qty-input", parent: ".pdp-qty", testOpen: false },
+          { selector: "a.related-card-link", parent: ".card", testOpen: false }
+        ]
+      },
+      {
+        path: "/products/unisex-tshirt.html",
+        controls: [
+          { selector: "summary.pdp-accordion-summary", parent: ".pdp-accordion", testOpen: true },
+          { selector: "input.pdp-qty-input", parent: ".pdp-qty", testOpen: false },
+          { selector: "a.related-card-link", parent: ".card", testOpen: false }
+        ]
+      },
+      {
+        path: "/products/yallternative-gift-card.html",
+        controls: [
+          { selector: "summary.pdp-accordion-summary", parent: ".pdp-accordion", testOpen: true },
+          { selector: "a.related-card-link", parent: ".card", testOpen: false }
+        ]
+      }
+    ];
+    const pdpViewports = [
+      { name: "1280x800", width: 1280, height: 800 },
+      { name: "390x844", width: 390, height: 844 }
+    ];
+
+    async function measureInsetFocusRing(targetPage, selector, parentSelector) {
+      return targetPage.evaluate(
+        ({ sel, parentSel }) => {
+          const el = document.querySelector(sel);
+          if (!el) return { found: false };
+          const clipParent = el.closest(parentSel);
+          if (!clipParent) return { found: true, hasClipParent: false };
+
+          const style = getComputedStyle(el);
+          const parentStyle = getComputedStyle(clipParent);
+          const outlineWidth = parseFloat(style.outlineWidth) || 0;
+          const outlineOffset = parseFloat(style.outlineOffset) || 0;
+          const outwardReach = outlineOffset + outlineWidth;
+
+          const elRect = el.getBoundingClientRect();
+          const pRect = clipParent.getBoundingClientRect();
+          const bTop = parseFloat(parentStyle.borderTopWidth) || 0;
+          const bRight = parseFloat(parentStyle.borderRightWidth) || 0;
+          const bBottom = parseFloat(parentStyle.borderBottomWidth) || 0;
+          const bLeft = parseFloat(parentStyle.borderLeftWidth) || 0;
+
+          const clipTop = pRect.top + bTop;
+          const clipRight = pRect.right - bRight;
+          const clipBottom = pRect.bottom - bBottom;
+          const clipLeft = pRect.left + bLeft;
+
+          const outTop = elRect.top - outwardReach;
+          const outRight = elRect.right + outwardReach;
+          const outBottom = elRect.bottom + outwardReach;
+          const outLeft = elRect.left - outwardReach;
+
+          const tol = 0.5;
+          return {
+            found: true,
+            hasClipParent: true,
+            parentOverflow: parentStyle.overflow,
+            isActive: document.activeElement === el,
+            focusVisible: el.matches(":focus-visible"),
+            outlineStyle: style.outlineStyle,
+            outlineWidth,
+            outlineOffset,
+            withinTop: outTop >= clipTop - tol,
+            withinRight: outRight <= clipRight + tol,
+            withinBottom: outBottom <= clipBottom + tol,
+            withinLeft: outLeft >= clipLeft - tol,
+            detailsOpen:
+              clipParent.tagName === "DETAILS" ? clipParent.hasAttribute("open") : undefined
+          };
+        },
+        { sel: selector, parentSel: parentSelector }
+      );
+    }
+
+    for (const vp of pdpViewports) {
+      const vpContext = await browser.newContext({
+        viewport: { width: vp.width, height: vp.height }
+      });
+      const vpPage = await vpContext.newPage();
+      try {
+        for (const target of pdpTargets) {
+          await vpPage.goto(`${baseUrl}${target.path}`, { waitUntil: "networkidle" });
+          for (const ctrl of target.controls) {
+            const exists = (await vpPage.locator(ctrl.selector).count()) > 0;
+            check(
+              `${target.path} (${vp.name}): ${ctrl.selector} exists`,
+              exists,
+              `missing ${ctrl.selector}`
+            );
+            if (!exists) continue;
+
+            // Focus target, then Shift+Tab and Tab so keyboard modality triggers :focus-visible
+            await vpPage.evaluate((sel) => {
+              const el = document.querySelector(sel);
+              if (el) {
+                el.scrollIntoView({ block: "center" });
+                el.focus();
+              }
+            }, ctrl.selector);
+            await vpPage.keyboard.press("Shift+Tab");
+            await vpPage.keyboard.press("Tab");
+
+            const ring = await measureInsetFocusRing(vpPage, ctrl.selector, ctrl.parent);
+            const ok =
+              ring.found &&
+              ring.hasClipParent &&
+              ring.isActive &&
+              ring.focusVisible &&
+              ring.outlineStyle !== "none" &&
+              ring.outlineWidth >= 2 &&
+              ring.outlineOffset <= -2 &&
+              ring.withinTop &&
+              ring.withinRight &&
+              ring.withinBottom &&
+              ring.withinLeft;
+            check(
+              `${target.path} (${vp.name}): ${ctrl.selector} inset focus ring stays inside ${ctrl.parent}`,
+              ok,
+              JSON.stringify(ring)
+            );
+
+            if (ctrl.testOpen) {
+              await vpPage.keyboard.press("Enter");
+              const openRing = await measureInsetFocusRing(vpPage, ctrl.selector, ctrl.parent);
+              const openOk =
+                openRing.detailsOpen === true &&
+                openRing.isActive &&
+                openRing.focusVisible &&
+                openRing.outlineStyle !== "none" &&
+                openRing.outlineWidth >= 2 &&
+                openRing.outlineOffset <= -2 &&
+                openRing.withinTop &&
+                openRing.withinRight &&
+                openRing.withinBottom &&
+                openRing.withinLeft;
+              check(
+                `${target.path} (${vp.name}): open ${ctrl.selector} inset focus ring stays inside ${ctrl.parent}`,
+                openOk,
+                JSON.stringify(openRing)
+              );
+            }
+          }
+        }
+      } finally {
+        await vpContext.close();
+      }
+    }
   } finally {
     await browser.close();
     server.close();
