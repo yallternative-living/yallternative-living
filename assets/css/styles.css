@@ -10673,6 +10673,16 @@ html:has(.yl-compare-bar:not([hidden])):has(.yl-promo-banner) {
     --sticky-top-offset: 144px;
   }
 }
+/* Controls inside the sticky .shop-controls bar sit at top ~65px..126px,
+   above the 144px root scroll-padding-top that clears them for catalog cards.
+   Without resetting scroll-padding-top while .shop-controls holds focus,
+   focusing or typing in #shopSearch from deep scroll triggers a compositor
+   smooth-scroll upward that races with anchorResults()'s instant scrollTo. */
+@media (max-width: 767px) {
+  html:has(.shop-controls:focus-within) {
+    scroll-padding-top: 0;
+  }
+}
 
 /* --- 2. shop.html toolbar -------------------------------------------
    #filterRow, #concernFilterRow and #scentFieldWrap all ship empty and are
