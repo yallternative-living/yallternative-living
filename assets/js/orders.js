@@ -1163,6 +1163,7 @@
 
         var feedback = el("p", "orders-gift-feedback", "");
         feedback.setAttribute("role", "status");
+        feedback.setAttribute("tabindex", "-1");
         feedback.hidden = true;
         info.appendChild(feedback);
 
@@ -1294,9 +1295,9 @@
               label(
                 actionBtn,
                 tr(
-                  "orders.giftResendAria",
+                  "orders.giftResendLimitAria",
                   { email: state.recipientEmail || "" },
-                  "Resend gift card to " + (state.recipientEmail || "")
+                  "Resend limit reached for " + (state.recipientEmail || "")
                 )
               );
             } else {
@@ -1312,7 +1313,7 @@
               tr(
                 "orders.giftSendNowAria",
                 { email: state.recipientEmail || "" },
-                "Send gift card now to " + (state.recipientEmail || "")
+                "Send now: gift card to " + (state.recipientEmail || "")
               )
             );
           } else {
@@ -1348,6 +1349,22 @@
             resendMeta.textContent = "";
             resendMeta.hidden = true;
           }
+        }
+
+        function focusAfterSend() {
+          var candidates =
+            !actionBtn.hidden && !actionBtn.disabled ? [actionBtn, feedback] : [feedback];
+          var a11y = getA11y();
+          if (a11y && typeof a11y.focusFallback === "function") {
+            return a11y.focusFallback(candidates, { allowProgrammatic: true });
+          }
+          if (!actionBtn.hidden && !actionBtn.disabled) {
+            return focusControl(actionBtn);
+          }
+          if (!feedback.hidden) {
+            return focusControl(feedback);
+          }
+          return false;
         }
 
         function performSend(confirmEarlySend) {
@@ -1388,9 +1405,7 @@
                       );
                 feedback.className = "orders-gift-feedback is-ok";
                 feedback.hidden = false;
-                if (!actionBtn.hidden && !actionBtn.disabled) {
-                  focusControl(actionBtn);
-                }
+                focusAfterSend();
                 return;
               }
               if (res && res.data && res.data.delivery) {
@@ -1409,9 +1424,7 @@
               feedback.textContent = errMsg;
               feedback.className = "orders-gift-feedback is-error";
               feedback.hidden = false;
-              if (!actionBtn.hidden && !actionBtn.disabled) {
-                focusControl(actionBtn);
-              }
+              focusAfterSend();
             })
             .catch(function () {
               closeConfirm(false);
@@ -1423,9 +1436,7 @@
               );
               feedback.className = "orders-gift-feedback is-error";
               feedback.hidden = false;
-              if (!actionBtn.hidden && !actionBtn.disabled) {
-                focusControl(actionBtn);
-              }
+              focusAfterSend();
             });
         }
 
