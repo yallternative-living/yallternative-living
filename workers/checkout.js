@@ -271,6 +271,7 @@ import {
   handleBirthdayConfirmGet,
   handleKitWebhook,
   handleLoyaltyBalance,
+  handleLoyaltyRedeem,
   handleNewsletterSignup,
   handleUnsubscribe,
   handleUnsubscribeGet,
@@ -2284,6 +2285,7 @@ const ROUTES = {
   // button (below); the POST it submits applies the new date.
   "/birthday-club/confirm": handleBirthdayConfirm,
   "/loyalty-balance": handleLoyaltyBalance,
+  "/loyalty/redeem": handleLoyaltyRedeem,
   "/referral": handleReferralIssue,
   // The passwordless order history (routes/orders.js). Same STATE_DB +
   // MAGIC_LINK_SECRET requirement as the retention routes, same 503 without.

@@ -628,6 +628,8 @@ CREATE INDEX IF NOT EXISTS gift_card_deliveries_buyer ON gift_card_deliveries (b
 -- buyer email. `referral_attributions` records each qualifying referred order
 -- (keyed by referred_session_id for webhook idempotency) and tracks the
 -- single-use referrer reward promotion code for refund/dispute clawback.
+-- Status `'revoked_redeemed'` records a refunded/disputed order whose reward
+-- was already spent so the same referred buyer cannot farm infinite rewards.
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS referral_codes (
   canonical_email TEXT PRIMARY KEY,
@@ -649,12 +651,38 @@ CREATE TABLE IF NOT EXISTS referral_attributions (
   reward_promo_id         TEXT,
   reward_code             TEXT,
   reward_email_id         TEXT,
-  status                  TEXT NOT NULL CHECK (status IN ('rewarded','suppressed','revoked')),
+  status                  TEXT NOT NULL CHECK (status IN ('rewarded','suppressed','revoked','revoked_redeemed')),
   created_at              INTEGER NOT NULL,
   updated_at              INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS referral_attributions_referrer ON referral_attributions (referrer_canonical, status);
 CREATE INDEX IF NOT EXISTS referral_attributions_referrer_hash ON referral_attributions (referrer_email_hash, status);
 CREATE INDEX IF NOT EXISTS referral_attributions_referred_hash ON referral_attributions (referred_canonical_hash, status);
+CREATE UNIQUE INDEX IF NOT EXISTS referral_attributions_one_buyer ON referral_attributions (referred_canonical_hash) WHERE status != 'revoked';
+
+-- ---------------------------------------------------------------------------
+-- v20 (2026-12-26): loyalty_rewards -- self-serve Alt-Points reward vault.
+--
+-- Stores minted single-use expiring Stripe promotion codes issued either
+-- automatically by payOutLoyalty (including for lifecycle-unsubscribed buyers
+-- so earned points are never stranded) or manually via POST /api/loyalty/redeem.
+-- `id` matches the corresponding debit `ref_id` in `loyalty_ledger` so retries
+-- stay idempotent.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS loyalty_rewards (
+  id           TEXT PRIMARY KEY,
+  email        TEXT NOT NULL,
+  code         TEXT NOT NULL,
+  promo_id     TEXT NOT NULL,
+  amount_cents INTEGER NOT NULL CHECK (amount_cents > 0),
+  points_spent INTEGER NOT NULL CHECK (points_spent > 0),
+  order_id     TEXT,
+  status       TEXT NOT NULL CHECK (status IN ('active','redeemed','revoked')),
+  expires_at   INTEGER NOT NULL,
+  created_at   INTEGER NOT NULL,
+  updated_at   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS loyalty_rewards_email ON loyalty_rewards (email, status, expires_at);
+CREATE INDEX IF NOT EXISTS loyalty_rewards_promo ON loyalty_rewards (promo_id);
 
 

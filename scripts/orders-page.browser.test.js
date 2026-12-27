@@ -144,7 +144,9 @@ async function pageWith(browser, base, scenario) {
     claims: [],
     changeRequests: [],
     giftCardResends: [],
-    orderStatus: []
+    orderStatus: [],
+    loyaltyRedeem: [],
+    loyaltyBalance: []
   };
   const pageErrors = [];
   page.on("pageerror", (err) => pageErrors.push(String(err)));
@@ -253,6 +255,38 @@ async function pageWith(browser, base, scenario) {
               status: 200,
               body: { ok: true, action: "resent" }
             };
+      return respond(answer.status, answer.body);
+    }
+    if (pathname === "/api/loyalty/redeem") {
+      seen.loyaltyRedeem.push({
+        method: req.method(),
+        auth: req.headers().authorization || "",
+        body: req.postData() || ""
+      });
+      const answer =
+        typeof scenario.loyaltyRedeem === "function"
+          ? scenario.loyaltyRedeem({
+              method: req.method(),
+              auth: req.headers().authorization || "",
+              body: req.postData() || ""
+            })
+          : scenario.loyaltyRedeem || { status: 403, body: { error: "Unauthenticated" } };
+      return respond(answer.status, answer.body);
+    }
+    if (pathname === "/api/loyalty-balance") {
+      seen.loyaltyBalance.push({
+        method: req.method(),
+        auth: req.headers().authorization || "",
+        body: req.postData() || ""
+      });
+      const answer =
+        typeof scenario.loyaltyBalance === "function"
+          ? scenario.loyaltyBalance({
+              method: req.method(),
+              auth: req.headers().authorization || "",
+              body: req.postData() || ""
+            })
+          : scenario.loyaltyBalance || { status: 404, body: { error: "Not mocked" } };
       return respond(answer.status, answer.body);
     }
     if (pathname && pathname.startsWith("/api/orders")) {
@@ -3053,6 +3087,202 @@ async function main() {
       kitPage.pageErrors.join(" | ")
     );
     await kitPage.context.close();
+
+    // --- Alt-Points statement, reward vault, manual redemption, and cart drawer ---
+    console.log("\n--- Alt-Points statement, reward vault, and cart drawer ---");
+    const initialLoyalty = {
+      balance: 140,
+      threshold: 100,
+      rewardCents: 500,
+      pointsToReward: 0,
+      canRedeem: true,
+      entries: [
+        {
+          id: "loy_1",
+          points: 80,
+          reason: "order",
+          orderId: "cs_test_newest",
+          createdAt: Date.UTC(2026, 11, 20)
+        },
+        {
+          id: "loy_2",
+          points: -100,
+          reason: "redemption",
+          orderId: "cs_test_older",
+          createdAt: Date.UTC(2026, 11, 14)
+        },
+        {
+          id: "loy_3",
+          points: 160,
+          reason: "order",
+          orderId: "cs_test_older",
+          createdAt: Date.UTC(2026, 11, 12)
+        }
+      ],
+      rewards: [
+        {
+          id: "rw_1",
+          code: "ALT5-8K2M",
+          amountCents: 500,
+          pointsSpent: 100,
+          expiresAt: Math.floor(Date.now() / 1000) + 90 * 86400,
+          status: "active",
+          createdAt: 1760500000
+        }
+      ]
+    };
+    const afterRedeemLoyalty = {
+      balance: 40,
+      threshold: 100,
+      rewardCents: 500,
+      pointsToReward: 60,
+      canRedeem: false,
+      entries: [
+        {
+          id: "loy_4",
+          points: -100,
+          reason: "redemption",
+          orderId: null,
+          createdAt: Date.now()
+        },
+        ...initialLoyalty.entries
+      ],
+      rewards: [
+        {
+          id: "rw_2",
+          code: "ALT5-NEW1",
+          amountCents: 500,
+          pointsSpent: 100,
+          expiresAt: Math.floor(Date.now() / 1000) + 90 * 86400,
+          status: "active",
+          createdAt: Math.floor(Date.now() / 1000)
+        },
+        ...initialLoyalty.rewards
+      ]
+    };
+    let currentLoyalty = initialLoyalty;
+    const loyPage = await pageWith(browser, base, {
+      list: {
+        status: 200,
+        body: {
+          ...ORDERS,
+          sessionToken: "sess_loyalty_vault_tok",
+          loyalty: initialLoyalty
+        }
+      },
+      loyaltyBalance: () => ({ status: 200, body: currentLoyalty }),
+      loyaltyRedeem: () => {
+        currentLoyalty = afterRedeemLoyalty;
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            reward: afterRedeemLoyalty.rewards[0],
+            promo: {
+              valid: true,
+              code: "ALT5-NEW1",
+              kind: "amount",
+              amountOffCents: 500,
+              minimumAmountCents: 0,
+              firstTimeOnly: false
+            },
+            loyalty: afterRedeemLoyalty
+          }
+        };
+      }
+    });
+    await loyPage.page.goto(`${base}/orders.html?token=loyalty_tok#list`, {
+      waitUntil: "networkidle0"
+    });
+    const vaultInitial = await waitFor(loyPage.page, () => {
+      const bal = document.querySelector(".orders-loyalty-balance");
+      const code = document.querySelector(".orders-loyalty-code");
+      const rows = document.querySelectorAll(".orders-loyalty-table tbody tr");
+      const redeemBtn = document.querySelector(".orders-loyalty-redeem-btn");
+      if (!bal || !code || !rows.length || !redeemBtn) return null;
+      return {
+        balText: bal.textContent.trim(),
+        codeText: code.textContent.trim(),
+        historyRows: rows.length,
+        redeemText: redeemBtn.textContent.trim(),
+        hasCopy: !!document.querySelector(".orders-loyalty-copy-btn"),
+        hasApply: !!document.querySelector(".orders-loyalty-apply-btn")
+      };
+    });
+    check(
+      "Alt-Points vault renders balance (140), active code (ALT5-8K2M), Copy/Apply buttons, redeem CTA, and history table",
+      !!vaultInitial &&
+        /140/.test(vaultInitial.balText) &&
+        vaultInitial.codeText === "ALT5-8K2M" &&
+        vaultInitial.historyRows === 3 &&
+        vaultInitial.hasCopy &&
+        vaultInitial.hasApply &&
+        /100/.test(vaultInitial.redeemText),
+      JSON.stringify(vaultInitial)
+    );
+
+    // Click Redeem 100 points for $5
+    await loyPage.page.click(".orders-loyalty-redeem-btn");
+    const vaultAfterRedeem = await waitFor(loyPage.page, () => {
+      const bal = document.querySelector(".orders-loyalty-balance");
+      const codes = Array.from(document.querySelectorAll(".orders-loyalty-code")).map((el) =>
+        el.textContent.trim()
+      );
+      const rows = document.querySelectorAll(".orders-loyalty-table tbody tr");
+      if (!bal || !/40/.test(bal.textContent) || !codes.includes("ALT5-NEW1")) return null;
+      return {
+        balText: bal.textContent.trim(),
+        codes,
+        historyRows: rows.length,
+        redeemGone: !document.querySelector(".orders-loyalty-redeem-btn")
+      };
+    });
+    check(
+      "manual Redeem calls POST /api/loyalty/redeem with Bearer token, updates balance to 40, and adds ALT5-NEW1 to vault & history",
+      !!vaultAfterRedeem &&
+        loyPage.seen.loyaltyRedeem.length === 1 &&
+        loyPage.seen.loyaltyRedeem[0].auth === "Bearer sess_loyalty_vault_tok" &&
+        vaultAfterRedeem.codes.includes("ALT5-NEW1") &&
+        vaultAfterRedeem.codes.includes("ALT5-8K2M") &&
+        vaultAfterRedeem.historyRows === 4 &&
+        vaultAfterRedeem.redeemGone,
+      JSON.stringify({ vaultAfterRedeem, seen: loyPage.seen.loyaltyRedeem })
+    );
+
+    // Seed an item in cart (keeping drawer closed) and click Apply to cart on ALT5-NEW1
+    await loyPage.page.evaluate((prod) => {
+      if (window.YLCart && typeof window.YLCart.addItem === "function") {
+        window.YLCart.addItem({ id: prod.id, name: prod.name, price: prod.price, qty: 1 });
+        if (typeof window.YLCart.close === "function") window.YLCart.close();
+      }
+    }, plainProduct);
+    await loyPage.page.click(".orders-loyalty-apply-btn");
+    const drawerAfterApply = await waitFor(loyPage.page, () => {
+      const drawer = document.querySelector(".yl-cart-drawer.is-open, #yl-cart-drawer.is-open");
+      const foot = document.getElementById("yl-cart-foot");
+      const applied = localStorage.getItem("yl_applied_promo");
+      if (!foot || !applied) return null;
+      const html = foot.innerHTML || "";
+      if (!html.includes("ALT5-NEW1")) return null;
+      return {
+        open: !!drawer,
+        appliedCode: JSON.parse(applied).code,
+        hasVault: html.includes("yl-cart-loyalty-vault")
+      };
+    });
+    check(
+      "clicking Apply to cart applies ALT5-NEW1 to localStorage and opens cart drawer with live Alt-Points vault",
+      !!drawerAfterApply &&
+        drawerAfterApply.appliedCode === "ALT5-NEW1" &&
+        drawerAfterApply.hasVault,
+      JSON.stringify(drawerAfterApply)
+    );
+    check(
+      "no uncaught page errors during Alt-Points vault & cart drawer flow",
+      loyPage.pageErrors.length === 0,
+      loyPage.pageErrors.join(" | ")
+    );
+    await loyPage.context.close();
   } finally {
     await browser.close();
     server.close();

@@ -38,7 +38,8 @@ live behind the same router:
 | `POST /api/welcome-code`              | `{email}` -> EMAILS a single-use Stripe Promotion Code (never in response); `{token}` -> verifies signed inbox claim token and returns `{code}` for `welcome.html` |
 | `POST /api/birthday-club`             | `{email, birthday}` (MM/DD, never a year) -> stored with consent time               |
 | `GET/POST /api/birthday-club/confirm` | `?t=<token>` from the emailed link -> applies a member's birthday change (GET renders a button, POST applies) |
-| `POST /api/loyalty-balance`           | `{email, token}` -> Alt-Points balance; the signed token is REQUIRED                |
+| `POST /api/loyalty-balance`           | `Authorization: Bearer <orders-session>` or `{email, token}` -> Alt-Points balance, ledger statement (`entries`), and active reward codes (`rewards`); signed auth is REQUIRED |
+| `POST /api/loyalty/redeem`            | `Authorization: Bearer <orders-session>` or `{email, token}` (+ optional `idempotencyKey`) -> atomically debits 100 Alt-Points, mints a single-use expiring $5 Stripe Promotion Code, persists it to `loyalty_rewards`, and returns `{ok, reward, promo, loyalty}` |
 | `POST /api/orders/request-link`       | `{email}` -> emails a one-time order-history link; the SAME 200 for every address   |
 | `GET /api/orders?token=`              | the orders behind that link (newest 25) + points balance + short-lived claim token; burns the link token |
 | `POST /api/orders/claims`             | authenticated self-serve exchange / damage / wrong-item claim (`YL-RC-...` row in D1 + Resend attachments) |
@@ -476,7 +477,8 @@ by a signed token, all 503 without `STATE_DB`):
 | `POST /api/welcome-code`    | `{email}` or `{token}` | Email-only `{email}` mints one Promotion Code per address (`max_redemptions: 1`, 45-day expiry) and **emails** it with a signed claim link; the response is always `{configured: true, emailed: true, message}` with no code. Signed `{token}` verifies the `welcome-claim` HMAC token against `welcome_codes` and returns `{configured: true, code, expiresAt}` for `welcome.html` auto-apply (403 with no code on any invalid/tampered token). |
 | `POST /api/birthday-club`   | `{email, birthday}` | `MM/DD` only. A different date for an address already in the club is NOT written: the address is emailed a 24-hour single-use link that applies it. Accepts a plain form post too and answers it with a small HTML page of its own (no script). |
 | `GET/POST /api/birthday-club/confirm` | `?t=<token>` | The link in that email. GET renders a "Yes, change it" button and changes nothing (mail scanners fetch links); the button's POST applies the date and burns the token. |
-| `POST /api/loyalty-balance` | `{email, token}`    | The signed `points` token from a post-purchase email. A balance is never readable by email alone.              |
+| `POST /api/loyalty-balance` | `Authorization: Bearer` or `{email, token}` | Signed `orders-session` Bearer token or `points` token from a post-purchase email. Returns balance, points history (`entries`), and active `loyalty_rewards` (`rewards`). Never readable by email alone. |
+| `POST /api/loyalty/redeem`  | `Authorization: Bearer` or `{email, token}` | Signed `orders-session` Bearer token or `points` token + matching email (never raw email alone). Atomically debits 100 Alt-Points, mints a single-use expiring $5 Stripe Promotion Code, persists to `loyalty_rewards`, and returns the minted code + updated statement. |
 
 ### 2b-ii. The order history (`/orders.html`)
 

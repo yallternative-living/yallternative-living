@@ -886,14 +886,16 @@
     );
   };
 
-  /* Alt-Points redemption is switched off end to end. The old redeem-points
-     endpoint is gone (it is deleted and mints nothing), so there is no
-     voucher to hand back and nothing left to call: the whole helper went with
-     it. All that survives is the redeemLoyaltyPoints stub on the public
-     surface, so a cached page or an old inline handler gets a clean rejection
-     instead of a TypeError. The wallet helpers below stay for the same
-     reason. */
-  var REDEEM_UNAVAILABLE = "Alt-Points redemption is not available yet.";
+  var ORDERS_SESSION_KEY = "yl_orders_session_token";
+  var getOrdersSessionToken = () => {
+    try {
+      return (
+        (typeof sessionStorage !== "undefined" && sessionStorage.getItem(ORDERS_SESSION_KEY)) || ""
+      );
+    } catch {
+      return "";
+    }
+  };
 
   /* Generate a shareable link that encodes the current cart state. */
   var generateShareCartUrl = (items) => {
@@ -2758,44 +2760,69 @@
     var enableGiftOrders = siteCfg.enableGiftOrders !== false;
     var enableShareCart = siteCfg.enableShareCart !== false;
 
-    /* Alt-Points credit server-side on paid orders; show whole-dollar preview. */
+    /* Alt-Points credit server-side on paid orders; show whole-dollar preview
+       or the live vault/redemption panel when an orders session is active. */
     var loyalty = getLoyaltyConfig();
     var loyaltyHTML = "";
+    var ordersSess = loyalty.enabled ? getOrdersSessionToken() : "";
     if (loyalty.enabled) {
-      var promoOff =
-        siteCfg.enablePromoCodes !== false && state.appliedPromo && !buyingGiftCard()
-          ? promoDiscountFor(state.appliedPromo, sub)
-          : 0;
-      var gcGoodsOff = buyingGiftCard()
-        ? 0
-        : Math.min(Math.max(0, sub - promoOff), gcBalanceCents() / 100);
-      var netGoods = Math.max(0, sub - promoOff - gcGoodsOff);
-      var earnedPts = loyaltyPointsForCents(Math.round(netGoods * 100), loyalty);
-      if (earnedPts > 0) {
-        var ptsLabel = earnedPts === 1 ? loyalty.singular : loyalty.name;
-        var lang = root.YL_TRANSLATOR?.getCurrentLanguage?.();
-        loyaltyHTML =
-          '<div class="yl-cart-loyalty-card"' +
-          (lang && lang !== "en" ? ' data-yl-localized="' + escapeHtml(lang) + '"' : "") +
-          '><div class="yl-cart-loyalty-earn"><span class="yl-cart-loyalty-earn-text">' +
-          escapeHtml(
-            tr(
-              "tpl.cartLoyaltyEarn",
-              { emoji: loyalty.emoji, points: "__PTS__", unit: ptsLabel },
-              loyalty.emoji + " This order earns __PTS__ " + ptsLabel
-            )
-          ).replace("__PTS__", '<strong id="yl-cart-earn-points">' + earnedPts + "</strong>") +
-          '</span></div><div class="yl-cart-loyalty-summary"><span>' +
-          escapeHtml(
-            tr(
-              "tpl.cartLoyaltyRate",
-              { unit: loyalty.name },
-              "100 " + loyalty.name + " = $5 off code emailed automatically."
-            )
-          ) +
-          '</span> <a class="yl-cart-loyalty-link" href="/orders.html">' +
-          escapeHtml(tr("loyalty.checkBalance", "Check balance")) +
-          "</a></div></div>";
+      var lvCtx = ordersSess
+        ? {
+            sessionToken: ordersSess,
+            loyalty,
+            appliedPromo: state.appliedPromo,
+            escapeHtml,
+            tr,
+            render,
+            applyPromoCode,
+            removePromo,
+            redeemLoyaltyPoints
+          }
+        : null;
+      if (lvCtx && root.YL_LOYALTY_DRAWER) {
+        loyaltyHTML = root.YL_LOYALTY_DRAWER.renderHTML(lvCtx) || "";
+      } else if (lvCtx) {
+        loadModule("loyalty-drawer", "YL_LOYALTY_DRAWER").then(
+          (m) => m.ensureLoaded(lvCtx),
+          () => {}
+        );
+      }
+      if (!loyaltyHTML) {
+        var promoOff =
+          siteCfg.enablePromoCodes !== false && state.appliedPromo && !buyingGiftCard()
+            ? promoDiscountFor(state.appliedPromo, sub)
+            : 0;
+        var gcGoodsOff = buyingGiftCard()
+          ? 0
+          : Math.min(Math.max(0, sub - promoOff), gcBalanceCents() / 100);
+        var netGoods = Math.max(0, sub - promoOff - gcGoodsOff);
+        var earnedPts = loyaltyPointsForCents(Math.round(netGoods * 100), loyalty);
+        if (earnedPts > 0) {
+          var ptsLabel = earnedPts === 1 ? loyalty.singular : loyalty.name;
+          var lang = root.YL_TRANSLATOR?.getCurrentLanguage?.();
+          loyaltyHTML =
+            '<div class="yl-cart-loyalty-card"' +
+            (lang && lang !== "en" ? ' data-yl-localized="' + escapeHtml(lang) + '"' : "") +
+            '><div class="yl-cart-loyalty-earn"><span class="yl-cart-loyalty-earn-text">' +
+            escapeHtml(
+              tr(
+                "tpl.cartLoyaltyEarn",
+                { emoji: loyalty.emoji, points: "__PTS__", unit: ptsLabel },
+                loyalty.emoji + " This order earns __PTS__ " + ptsLabel
+              )
+            ).replace("__PTS__", '<strong id="yl-cart-earn-points">' + earnedPts + "</strong>") +
+            '</span></div><div class="yl-cart-loyalty-summary"><span>' +
+            escapeHtml(
+              tr(
+                "tpl.cartLoyaltyRate",
+                { unit: loyalty.name },
+                "100 " + loyalty.name + " = $5 off code emailed automatically."
+              )
+            ) +
+            '</span> <a class="yl-cart-loyalty-link" href="/orders.html">' +
+            escapeHtml(tr("loyalty.checkBalance", "Check balance")) +
+            "</a></div></div>";
+        }
       }
     }
 
@@ -3386,6 +3413,7 @@
     bindGcRemove(footEl, GC_TOGGLE, false);
 
     bindPromoControls();
+    if (lvCtx && root.YL_LOYALTY_DRAWER) root.YL_LOYALTY_DRAWER.bind(footEl, lvCtx);
 
     var bindGiftCb = (id, fn) => {
       var sel = "#yl-cart-" + id + "-checkbox";
@@ -4933,13 +4961,21 @@
     return true;
   };
 
-  /* Kept on the public surface so an old inline handler or a cached page
-     gets a rejected promise rather than a TypeError. It never touches the
-     network: redeem-points is deleted and mints nothing, and deducting the
-     wallet balance for a voucher that will never exist is worse than doing
-     nothing at all. */
-  function redeemLoyaltyPoints() {
-    return Promise.reject(new Error(REDEEM_UNAVAILABLE));
+  function redeemLoyaltyPoints(opts) {
+    var o = opts && typeof opts === "object" ? opts : {};
+    var tok = (isStr(o.sessionToken) && o.sessionToken.trim()) || getOrdersSessionToken();
+    var hasPts = isStr(o.email) && o.email.trim() && isStr(o.token) && o.token.trim();
+    if (!tok && !hasPts) {
+      return Promise.reject(
+        new Error(tr("cart.loyaltyAuthRequired", "Open your orders link to redeem Alt-Points."))
+      );
+    }
+    var ctx = { sessionToken: tok, tr, applyPromoCode };
+    var mod =
+      root.YL_LOYALTY_DRAWER ||
+      (typeof require === "function" ? require("./loyalty-drawer.js") : null);
+    if (mod && typeof mod.redeem === "function") return mod.redeem(o, ctx);
+    return loadModule("loyalty-drawer", "YL_LOYALTY_DRAWER").then((m) => m.redeem(o, ctx));
   }
 
   var noticeBlockHTML = (withUndo) => {

@@ -62,7 +62,7 @@ import {
   signToken,
   verifyToken
 } from "../state/magic-link.js";
-import { balance } from "../state/loyalty.js";
+import { buildLoyaltySnapshot } from "../state/loyalty.js";
 import { hashEmail, normalizeEmail, suppressionReason } from "../state/retention.js";
 import { emailForHash, hasOrders, listOrders, MAX_ORDERS_LISTED } from "../state/orders.js";
 import { listClaimsForOrders } from "../state/claims.js";
@@ -347,26 +347,6 @@ export async function handleOrdersList(request, env, origin, ctx) {
     giftCardDeliveries: giftCardsBySession.get(order.sessionId) || []
   }));
 
-  let loyalty = null;
-  let referral = null;
-  const site = await loadSiteSettings(env, ctx);
-  const buyerEmail =
-    site.enableLoyaltyPoints !== false || site.enablePromoCodes !== false
-      ? await emailForHash(env.STATE_DB, emailHash)
-      : null;
-  if (site.enableLoyaltyPoints !== false && buyerEmail) {
-    const points = await balance(env.STATE_DB, buyerEmail);
-    loyalty = {
-      balance: points,
-      threshold: config.loyaltyThreshold,
-      rewardCents: config.loyaltyRewardCents,
-      pointsToReward: Math.max(0, config.loyaltyThreshold - points)
-    };
-  }
-  if (site.enablePromoCodes !== false && buyerEmail) {
-    referral = await getReferralSummaryForBuyer(env, env.STATE_DB, buyerEmail);
-  }
-
   let sessionToken = null;
   if (usingMagicLink) {
     const first = await burnToken(env.STATE_DB, check.tokenId, check.expiresAt);
@@ -377,6 +357,20 @@ export async function handleOrdersList(request, env, origin, ctx) {
       ttlSeconds: ORDERS_SESSION_TTL_SECONDS
     });
     sessionToken = session.token;
+  }
+
+  let loyalty = null;
+  let referral = null;
+  const site = await loadSiteSettings(env, ctx);
+  const buyerEmail =
+    site.enableLoyaltyPoints !== false || site.enablePromoCodes !== false
+      ? await emailForHash(env.STATE_DB, emailHash)
+      : null;
+  if (site.enableLoyaltyPoints !== false && buyerEmail) {
+    loyalty = await buildLoyaltySnapshot(env.STATE_DB, buyerEmail, config);
+  }
+  if (site.enablePromoCodes !== false && buyerEmail) {
+    referral = await getReferralSummaryForBuyer(env, env.STATE_DB, buyerEmail);
   }
 
   const claimSession = await signToken(config.signingSecret, {

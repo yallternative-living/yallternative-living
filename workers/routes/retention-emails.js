@@ -68,7 +68,14 @@ import {
   loadSiteSettings,
   normalizeLoyaltyConfig
 } from "../state/site-data.js";
-import { balance, credit, debit } from "../state/loyalty.js";
+import {
+  balance,
+  credit,
+  debit,
+  findRewardForOrder,
+  markRewardStatus,
+  recordReward
+} from "../state/loyalty.js";
 import { signToken } from "../state/magic-link.js";
 import { getOrderLineItems, hasOrders } from "../state/orders.js";
 import { checkRateLimit } from "../state/rate-limit.js";
@@ -1619,11 +1626,6 @@ export async function payOutLoyalty(env, db, args, now = Date.now()) {
 
   const current = await balance(db, email);
   if (current < config.loyaltyThreshold) return { paid: false, reason: "below_threshold" };
-  // Never debit points and mint a 30-day code if "lifecycle" mail is
-  // suppressed: the reward email would be skipped and the points lost.
-  if (await isSuppressed(db, email, "lifecycle")) {
-    return { paid: false, reason: "suppressed" };
-  }
   if (!config.loyaltyCouponId) {
     console.error("retention: STRIPE_LOYALTY_COUPON_ID is not set -- points cannot be paid out");
     return { paid: false, reason: "unconfigured" };
@@ -1640,12 +1642,13 @@ export async function payOutLoyalty(env, db, args, now = Date.now()) {
   }
 
   const hash = await hashEmail(email);
+  const expiresAt = Math.floor(now / 1000) + REWARD_CODE_DAYS * 86400;
   const promo = await createPromotionCode(
     env,
     {
       couponId: config.loyaltyCouponId,
       maxRedemptions: 1,
-      expiresAt: Math.floor(now / 1000) + REWARD_CODE_DAYS * 86400,
+      expiresAt,
       metadata: { purpose: "loyalty", email_hash: hash, order_id: orderId }
     },
     `loyalty-${hash}-${orderId}`
@@ -1657,24 +1660,51 @@ export async function payOutLoyalty(env, db, args, now = Date.now()) {
     throw new Error(`Stripe refused the loyalty promotion code for order ${orderId}`);
   }
 
-  await enqueueEmail(
+  await recordReward(
     db,
     {
-      id: `loyalty-reward:${hash}:${orderId}`,
-      kind: "loyalty-reward",
+      id: refId,
       email,
-      payload: {
-        code: promo.code,
-        promoId: promo.id,
-        orderId,
-        amountCents: config.loyaltyRewardCents,
-        points: config.loyaltyThreshold
-      },
-      sendAfter: now
+      code: promo.code,
+      promoId: promo.id,
+      amountCents: config.loyaltyRewardCents,
+      pointsSpent: config.loyaltyThreshold,
+      orderId,
+      expiresAt: Number(promo.expires_at) || expiresAt
     },
     now
   );
-  return { paid: true, code: promo.code, points: config.loyaltyThreshold };
+
+  // Skip only the marketing email when lifecycle mail is suppressed: the code
+  // is still minted and stored in the customer's reward vault so earned points
+  // are never stranded.
+  const lifecycleSuppressed = await isSuppressed(db, email, "lifecycle");
+  if (!lifecycleSuppressed) {
+    await enqueueEmail(
+      db,
+      {
+        id: `loyalty-reward:${hash}:${orderId}`,
+        kind: "loyalty-reward",
+        email,
+        payload: {
+          code: promo.code,
+          promoId: promo.id,
+          orderId,
+          amountCents: config.loyaltyRewardCents,
+          points: config.loyaltyThreshold
+        },
+        sendAfter: now
+      },
+      now
+    );
+  }
+  return {
+    paid: true,
+    code: promo.code,
+    promoId: promo.id,
+    points: config.loyaltyThreshold,
+    emailSuppressed: lifecycleSuppressed
+  };
 }
 
 /**
@@ -1708,13 +1738,16 @@ export async function revokeLoyaltyForOrder(env, sessionId, reason = "refund", n
     .prepare("SELECT id, status, payload FROM email_queue WHERE kind = 'loyalty-reward' AND id LIKE ? LIMIT 1")
     .bind(`%:${sid}`)
     .first();
-  if (rewardRow) {
-    if (rewardRow.status === "pending") {
+  const vaultRow = await findRewardForOrder(db, sid);
+  if (rewardRow || vaultRow) {
+    if (rewardRow && rewardRow.status === "pending") {
       await markEmailSkipped(db, rewardRow.id, now);
     }
-    const qPayload = payloadOf(rewardRow);
-    const promoId = typeof qPayload.promoId === "string" ? qPayload.promoId.trim() : "";
-    let unredeemed = rewardRow.status === "pending";
+    const qPayload = rewardRow ? payloadOf(rewardRow) : {};
+    const promoId =
+      (vaultRow && typeof vaultRow.promoId === "string" && vaultRow.promoId.trim()) ||
+      (typeof qPayload.promoId === "string" ? qPayload.promoId.trim() : "");
+    let unredeemed = Boolean(rewardRow && rewardRow.status === "pending");
     if (promoId && env.STRIPE_SECRET_KEY) {
       try {
         const promoObj = await stripeGet(env, `/promotion_codes/${encodeURIComponent(promoId)}`);
@@ -1726,7 +1759,12 @@ export async function revokeLoyaltyForOrder(env, sessionId, reason = "refund", n
         console.warn(`loyalty: could not deactivate reward promo ${promoId}:`, err && err.message);
       }
     }
-    if (unredeemed && (promoDeactivated || rewardRow.status === "pending")) {
+    if (unredeemed && (promoDeactivated || (rewardRow && rewardRow.status === "pending"))) {
+      if (vaultRow) {
+        await markRewardStatus(db, { id: vaultRow.id }, "revoked", now);
+      } else if (promoId) {
+        await markRewardStatus(db, { promoId }, "revoked", now);
+      }
       const payoutDebit = await db
         .prepare("SELECT points FROM loyalty_ledger WHERE ref_id = ? AND points < 0 LIMIT 1")
         .bind(`loyalty-${sid}`)
