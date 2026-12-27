@@ -112,6 +112,7 @@ const {
 
 let passed = 0;
 let failed = 0;
+const asyncTests = [];
 
 function runTest(name, fn) {
   try {
@@ -123,6 +124,10 @@ function runTest(name, fn) {
     console.error(`  ✗ ${name}`);
     console.error(`    ${err.message}`);
   }
+}
+
+function runAsyncTest(name, fn) {
+  asyncTests.push({ name, fn });
 }
 
 console.log("Running Sveltia CMS Preview Red-Team & Adversarial Fuzzing Tests...\n");
@@ -3601,6 +3606,132 @@ runTest(
   }
 );
 
+runAsyncTest(
+  "QuizPreview resolves human concern names and live renames from cms-labels.js startup sync and storeConfig saves",
+  async () => {
+    const cmsLabels = require("../admin/cms-labels.js");
+    const prevFetch = global.fetch;
+    const prevPreviews = global.window.YL_CMS_PREVIEWS;
+    const prevLocation = global.window.location;
+    const prevLocalStorage = global.window.localStorage;
+
+    const quizEntry = {
+      title: "Apothecary Match",
+      questions: [
+        {
+          title: "What do you need?",
+          options: [
+            {
+              label: "Deep Sleep",
+              shopConcern: "sleep-relaxation",
+              scoreWeight: 8
+            }
+          ]
+        }
+      ]
+    };
+
+    try {
+      resetCatalogData();
+      cmsLabels.invalidateValidationContext();
+      global.window.YL_CMS_PREVIEWS = { setCatalogData };
+      global.window.location = { hostname: "localhost" };
+      global.window.localStorage = {
+        getItem: () => null,
+        setItem: () => {},
+        removeItem: () => {}
+      };
+      global.fetch = async (url) => {
+        if (url === "/assets/data/products.json") {
+          return { ok: true, status: 200, json: async () => ({ products: [] }) };
+        }
+        if (url === "/assets/data/catalog-config.json") {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              categories: [{ id: "salves", label: "Salves" }],
+              concerns: [{ id: "sleep-relaxation", name: "Sleep & Wind-Down", icon: "🌙" }],
+              sales: [],
+              bundles: []
+            })
+          };
+        }
+        return { ok: true, status: 200, json: async () => ({}) };
+      };
+
+      const inst = new QuizPreview({ entry: { data: quizEntry } });
+      inst.componentDidMount();
+
+      // Startup sync pushes concerns through pushCatalogSnapshotToPreviews -> setCatalogData
+      await cmsLabels.loadValidationContext();
+      const startupChips = findNodesByClass(
+        findNodesByClass(findNodesByClass(inst.render(), "cms-quiz-step")[0], "cms-mini-card")[0],
+        "cms-stat-pill"
+      ).map(extractText);
+      assert(
+        startupChips.includes("Shop shelf: Sleep & Wind-Down"),
+        "QuizPreview must render human concern name after cms-labels startup sync"
+      );
+
+      // Live storeConfig edit renames the concern
+      cmsLabels.recordSessionSave("storeConfig", {
+        categories: [{ id: "salves", label: "Salves" }],
+        concerns: [{ id: "sleep-relaxation", name: "Nighttime Calm", icon: "🌙" }],
+        sales: [],
+        bundles: []
+      });
+      const renamedChips = findNodesByClass(
+        findNodesByClass(findNodesByClass(inst.render(), "cms-quiz-step")[0], "cms-mini-card")[0],
+        "cms-stat-pill"
+      ).map(extractText);
+      assert(
+        renamedChips.includes("Shop shelf: Nighttime Calm") &&
+          !renamedChips.includes("Shop shelf: Sleep & Wind-Down"),
+        "QuizPreview must reflect live concern rename from recordSessionSave('storeConfig')"
+      );
+
+      // Clearing all concerns reverts cleanly to raw slug
+      cmsLabels.recordSessionSave("storeConfig", {
+        categories: [{ id: "salves", label: "Salves" }],
+        concerns: [],
+        sales: [],
+        bundles: []
+      });
+      const clearedChips = findNodesByClass(
+        findNodesByClass(findNodesByClass(inst.render(), "cms-quiz-step")[0], "cms-mini-card")[0],
+        "cms-stat-pill"
+      ).map(extractText);
+      assert(
+        clearedChips.includes("Shop shelf: sleep-relaxation") &&
+          !clearedChips.includes("Shop shelf: Nighttime Calm"),
+        "QuizPreview must fall back to raw slug after clearing concerns via recordSessionSave('storeConfig')"
+      );
+
+      inst.componentWillUnmount();
+    } finally {
+      cmsLabels.invalidateValidationContext();
+      resetCatalogData();
+      global.fetch = prevFetch;
+      if (prevPreviews === undefined) {
+        delete global.window.YL_CMS_PREVIEWS;
+      } else {
+        global.window.YL_CMS_PREVIEWS = prevPreviews;
+      }
+      if (prevLocation === undefined) {
+        delete global.window.location;
+      } else {
+        global.window.location = prevLocation;
+      }
+      if (prevLocalStorage === undefined) {
+        delete global.window.localStorage;
+      } else {
+        global.window.localStorage = prevLocalStorage;
+      }
+    }
+  }
+);
+
 runTest(
   "QuizPreview renders Step 4 allergen multi-select parity, exclusive badge, option icons, and suppresses Weight chips",
   () => {
@@ -5676,8 +5807,22 @@ runTest(
   }
 );
 
-console.log(`\nRed-Team Test Summary: ${passed} passed, ${failed} failed.\n`);
+(async () => {
+  for (const t of asyncTests) {
+    try {
+      await t.fn();
+      passed++;
+      console.log(`  ✓ ${t.name}`);
+    } catch (err) {
+      failed++;
+      console.error(`  ✗ ${t.name}`);
+      console.error(`    ${err.message}`);
+    }
+  }
 
-if (failed > 0) {
-  process.exit(1);
-}
+  console.log(`\nRed-Team Test Summary: ${passed} passed, ${failed} failed.\n`);
+
+  if (failed > 0) {
+    process.exit(1);
+  }
+})();

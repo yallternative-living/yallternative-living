@@ -6699,11 +6699,42 @@ assert(
       );
 
       // 9h. Preview bridge: merged overlays forward explicit arrays to window.YL_CMS_PREVIEWS.setCatalogData
-      const { recordSessionSave } = cmsLabels;
+      const { recordSessionSave, buildValidationContextFromPayloads } = cmsLabels;
       assert.strictEqual(
         typeof recordSessionSave,
         "function",
         "cms-labels.js must export recordSessionSave"
+      );
+
+      // buildValidationContextFromPayloads returns concerns alongside concernsById
+      const builtConcernsCtx = buildValidationContextFromPayloads(
+        { products: [] },
+        { concerns: [{ id: "sleep-relaxation", name: "Sleep & Wind-Down", icon: "🌙" }] },
+        null,
+        false,
+        null
+      );
+      assert.deepStrictEqual(
+        builtConcernsCtx.concerns,
+        [{ id: "sleep-relaxation", name: "Sleep & Wind-Down", icon: "🌙" }],
+        "buildValidationContextFromPayloads must return concerns array"
+      );
+      assert.strictEqual(
+        builtConcernsCtx.concernsById["sleep-relaxation"].name,
+        "Sleep & Wind-Down",
+        "buildValidationContextFromPayloads must preserve concernsById map"
+      );
+      const builtEmptyConcernsCtx = buildValidationContextFromPayloads(
+        { products: [] },
+        {},
+        null,
+        false,
+        null
+      );
+      assert.deepStrictEqual(
+        builtEmptyConcernsCtx.concerns,
+        [],
+        "buildValidationContextFromPayloads must default missing concerns to []"
       );
 
       invalidateValidationContext();
@@ -6843,14 +6874,20 @@ assert(
       );
       assert(
         Array.isArray(previewCalls[0].categories) &&
+          Array.isArray(previewCalls[0].concerns) &&
           Array.isArray(previewCalls[0].sales) &&
           Array.isArray(previewCalls[0].bundles) &&
           Array.isArray(previewCalls[0].products),
-        "Snapshot must pass explicit arrays for categories, sales, bundles, and products"
+        "Snapshot must pass explicit arrays for categories, concerns, sales, bundles, and products"
       );
       assert.strictEqual(previewCalls[0].products.length, 2);
       assert.strictEqual(previewCalls[0].sales.length, 1);
       assert.strictEqual(previewCalls[0].bundles[0].name, "Night Ritual Set");
+      assert.deepStrictEqual(
+        previewCalls[0].concerns,
+        [{ id: "sleep", name: "Sleep" }],
+        "loadValidationContext must push live concerns on startup"
+      );
 
       // recordSessionSave: add product, draft product, clear all sales
       recordSessionSave("products", {
@@ -6882,6 +6919,7 @@ assert(
       recordSessionSave("storeConfig", {
         shop: { freeShippingThreshold: 40 },
         categories: [{ id: "salves", label: "Botanical Salves" }],
+        concerns: [{ id: "sleep", name: "Evening Wind-Down" }],
         sales: [],
         bundles: [
           { id: "night-ritual-set", name: "Renamed Night Ritual", productIds: ["sleep-salve"] }
@@ -6895,6 +6933,27 @@ assert(
       );
       assert.strictEqual(afterConfig.categories[0].label, "Botanical Salves");
       assert.strictEqual(afterConfig.bundles[0].name, "Renamed Night Ritual");
+      assert.deepStrictEqual(
+        afterConfig.concerns,
+        [{ id: "sleep", name: "Evening Wind-Down" }],
+        "recordSessionSave(storeConfig) must push renamed concerns to previews"
+      );
+
+      recordSessionSave("storeConfig", {
+        shop: { freeShippingThreshold: 40 },
+        categories: [{ id: "salves", label: "Botanical Salves" }],
+        concerns: [],
+        sales: [],
+        bundles: [
+          { id: "night-ritual-set", name: "Renamed Night Ritual", productIds: ["sleep-salve"] }
+        ]
+      });
+      const afterClearedConcerns = previewCalls[previewCalls.length - 1];
+      assert.deepStrictEqual(
+        afterClearedConcerns.concerns,
+        [],
+        "Clearing all concerns via recordSessionSave(storeConfig) must push explicit empty concerns array"
+      );
 
       // syncPendingBranchOverlayFromRefs: adds branch-potion, deletes old-balm (404), drafts sleep-salve
       bridgeRefs = [
@@ -6965,6 +7024,24 @@ assert(
         category: "salves",
         price: 12
       });
+
+      // Offline startup with all empty arrays (including concerns) must not erase preview state
+      invalidateValidationContext();
+      const offlinePreviewCalls = [];
+      global.window.YL_CMS_PREVIEWS = {
+        setCatalogData: (payload) => {
+          offlinePreviewCalls.push(payload);
+        }
+      };
+      global.fetch = async () => ({ ok: false, status: 503, json: async () => null });
+      const offlineCtx = await loadValidationContext();
+      assert.strictEqual(offlineCtx.liveDataUnavailable, true);
+      assert.deepStrictEqual(offlineCtx.concerns, []);
+      assert.strictEqual(
+        offlinePreviewCalls.length,
+        0,
+        "Offline startup with empty catalog arrays including concerns must not call setCatalogData"
+      );
 
       // Journal pending-branch overlay (add, edit, delete, draft) & session-save SERP blocking
       invalidateValidationContext();

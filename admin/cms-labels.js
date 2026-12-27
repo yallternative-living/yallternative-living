@@ -3945,6 +3945,7 @@
       return false;
     }
     var categories = Array.isArray(ctx.categories) ? ctx.categories : [];
+    var concerns = Array.isArray(ctx.concerns) ? ctx.concerns : [];
     var sales = Array.isArray(ctx.sales) ? ctx.sales : [];
     var bundles = Array.isArray(ctx.bundles) ? ctx.bundles : [];
     var products = Array.isArray(ctx.products) ? ctx.products : [];
@@ -3955,6 +3956,7 @@
       ctx.liveDataUnavailable &&
       !products.length &&
       !categories.length &&
+      !concerns.length &&
       !sales.length &&
       !bundles.length &&
       !volumePricing.length &&
@@ -3964,6 +3966,7 @@
     }
     var payload = {
       categories: categories,
+      concerns: concerns,
       sales: sales,
       bundles: bundles,
       products: products
@@ -4280,6 +4283,7 @@
       site: site,
       categoriesById: categoriesById,
       categoryIds: categoryIds,
+      concerns: concerns,
       concernsById: concernsById,
       productOrder: productOrder,
       siteReviews: siteReviews,
