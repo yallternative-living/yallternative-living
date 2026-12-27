@@ -10,7 +10,7 @@
 
 `checkout.js` is the live backend for **the entire money path**. The on-site
 cart (`assets/js/cart.js`) POSTs to it and gets back a Stripe Checkout URL, and
-all **38 active backend endpoints** (`/checkout` plus the 37 entries in `ROUTES`
+all **39 active backend endpoints** (`/checkout` plus the 38 entries in `ROUTES`
 in `workers/checkout.js`, including the handlers migrated from Netlify Functions)
 live behind the same router:
 
@@ -49,6 +49,7 @@ live behind the same router:
 | `POST /api/orders/claims`             | authenticated self-serve exchange / damage / wrong-item claim (`YL-RC-...` row in D1 + Resend attachments) |
 | `POST /api/orders/change-request`     | authenticated pre-fulfillment cancel or shipping-address edit request (`YL-CR-...` non-PII row in D1 + urgent email to shop) |
 | `POST /api/orders/gift-card-resend`   | authenticated buyer self-serve gift card resend (sent/failed cards, up to 5 resends with 5-min cooldown) or early "Send now" (scheduled cards, requiring `confirm_early_send: true` or returning `400 confirm_early_send_required`); refuses orders with blocked statuses (`refunded`, `disputed`, `disputed_lost`) or pending cancel requests (`409`) via Resend (`workers/routes/gift-card-deliveries.js`) |
+| `POST /api/orders/gift-card-update`   | authenticated buyer self-serve update of recipient email, scheduled delivery date (`deliver_on` / `deliver_at`), and personal message on `scheduled` or `failed` gift card deliveries (resets `failed` rows back to `scheduled` with `attempts = 0` and versioned Resend idempotency key); refuses `sent`/`cancelled` cards and orders with blocked statuses or pending cancel requests (`409`) (`workers/routes/gift-card-deliveries.js`) |
 | `GET /api/unfulfilled-orders`         | the owner's dashboard: lists `processing` and `paid` orders (including paid orders restored after won disputes); `Authorization: Bearer <GitHub OAuth token>`, verified with GitHub for repo write + push access (30 checks/min shared, fails open) |
 | `GET /api/fulfillment/orders`         | admin fulfillment order list supporting `?scope=...` (same GitHub token check + limiter as `/api/unfulfilled-orders`) |
 | `GET/POST /api/fulfillment/inventory` | admin live inventory listing (GET) and on-hand stock adjustment (POST) (same GitHub token check + limiter) |

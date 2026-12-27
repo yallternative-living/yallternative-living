@@ -381,11 +381,11 @@ self-serve resends from `/orders.html`.
   `GIFT_CARD_RESEND_COOLDOWN_MS` (5m), `GIFT_CARD_RESEND_COOLDOWN_SECONDS`
   (`300`), `MAX_DELIVERY_ATTEMPTS` (`5`),
   `evaluateGiftCardDeliveryEligibility`, `withGiftCardDeliveryEligibility`,
-  `serializeGiftCardDelivery`, `recordGiftCardDelivery`,
-  `listDueGiftCardDeliveries`, `markGiftCardDeliverySent`,
-  `fulfillDigitalOrderIfAllGiftCardsSent`,
+  `evaluateGiftCardEditEligibility`, `serializeGiftCardDelivery`,
+  `recordGiftCardDelivery`, `listDueGiftCardDeliveries`,
+  `markGiftCardDeliverySent`, `fulfillDigitalOrderIfAllGiftCardsSent`,
   `recordGiftCardDeliveryAttemptFailure`, `listGiftCardDeliveriesForOrders`,
-  `findGiftCardDelivery`, `recordGiftCardResend`,
+  `findGiftCardDelivery`, `recordGiftCardResend`, `updateGiftCardDelivery`,
   `getSerializedGiftCardDelivery`, `cancelScheduledGiftCardDeliveries`,
   `hasPendingCancelRequest`.
 - **Contract:** Plaintext gift card codes are **never** stored in D1 or returned

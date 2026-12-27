@@ -17,10 +17,11 @@
  *     per-card 5-minute cooldown and 5-resend cap.
  */
 
-import { ClientError, cleanText, json, readJson } from "./http.js";
+import { ClientError, cleanText, json, readJson, stripControlChars } from "./http.js";
 import { findOrderForEmailHash } from "../state/orders.js";
 import {
   evaluateGiftCardDeliveryEligibility,
+  evaluateGiftCardEditEligibility,
   findGiftCardDelivery,
   fulfillDigitalOrderIfAllGiftCardsSent,
   getSerializedGiftCardDelivery,
@@ -32,20 +33,48 @@ import {
   MAX_GIFT_CARD_RESENDS,
   recordGiftCardDeliveryAttemptFailure,
   recordGiftCardResend,
-  serializeGiftCardDelivery
+  serializeGiftCardDelivery,
+  updateGiftCardDelivery
 } from "../state/gift-card-deliveries.js";
 import { ensureSchema } from "../state/migrations.js";
 import { loadSiteSettings } from "../state/site-data.js";
 import { CANONICAL_ORDERS_EMAIL } from "./email-shell.js";
-import { deriveGiftCardCode, fromAddress, recipientEmailBody, sendEmail } from "./gift-cards.js";
+import {
+  deriveGiftCardCode,
+  fromAddress,
+  recipientEmailBody,
+  sendEmail,
+  validateGiftCardDeliverOn
+} from "./gift-cards.js";
 import { alertOwner } from "./alerts.js";
 import { runOrderSelfService } from "./order-self-service.js";
 
 export const GIFT_CARD_RESEND_IP_RATE_LIMIT = { limit: 10, period: 600 };
 export const GIFT_CARD_RESEND_EMAIL_RATE_LIMIT = { limit: 10, period: 3600 };
+export const GIFT_CARD_UPDATE_IP_RATE_LIMIT = { limit: 15, period: 600 };
+export const GIFT_CARD_UPDATE_EMAIL_RATE_LIMIT = { limit: 20, period: 3600 };
+
+const MAX_RECIPIENT_EMAIL_LEN = 254;
+const MAX_PERSONAL_MESSAGE_LEN = 500;
+const RECIPIENT_EMAIL_RE = /^[^\s@,;<>]+@[^\s@,;<>.]+(?:\.[^\s@,;<>.]+)+$/;
 
 const BAD_SESSION_MESSAGE =
-  "Your order session has expired or is invalid. Request a fresh link on Your Orders to resend a gift card.";
+  "Your order session has expired or is invalid. Request a fresh link on Your Orders to manage your gift card.";
+
+/**
+ * Builds the Resend idempotency key for an initial, scheduled, or edited-retry
+ * gift card delivery. Unedited rows retain `gift-email-${sessionId}-${unitKey}`;
+ * edited rows append `-v${updatedAt}` so Resend accepts the updated payload.
+ */
+export function giftCardDeliveryIdempotencyKey(row) {
+  const base = `gift-email-${row.sessionId}-${row.unitKey}`;
+  const createdAt = Number(row.createdAt) || 0;
+  const updatedAt = Number(row.updatedAt) || 0;
+  if (updatedAt > 0 && createdAt > 0 && updatedAt > createdAt) {
+    return `${base}-v${updatedAt}`;
+  }
+  return base;
+}
 
 /**
  * Hourly transactional cron step: delivers all due `scheduled` gift cards
@@ -97,7 +126,7 @@ export async function runScheduledGiftCardDeliveries(env, ctx, now = Date.now())
           reply_to: CANONICAL_ORDERS_EMAIL,
           ...body
         },
-        `gift-email-${row.sessionId}-${row.unitKey}`
+        giftCardDeliveryIdempotencyKey(row)
       );
       deliveryOk = Boolean(res && res.ok);
       if (!deliveryOk) errorDetail = `Resend HTTP ${res ? res.status : "unknown"}`;
@@ -319,7 +348,7 @@ export async function handleGiftCardResend(request, env, origin, ctx) {
       );
 
       const idempotencyKey = isEarlyOrRetrySend
-        ? `gift-email-${validated.sessionId}-${validated.unitKey}`
+        ? giftCardDeliveryIdempotencyKey(delivery)
         : `gift-resend-${validated.sessionId}-${validated.unitKey}-${delivery.resendCount + 1}`;
 
       let sendRes;
@@ -399,6 +428,214 @@ export async function handleGiftCardResend(request, env, origin, ctx) {
         {
           ok: true,
           action: isEarlyOrRetrySend ? "sent_now" : "resent",
+          delivery: updated
+        },
+        200,
+        execOrigin,
+        execEnv
+      );
+    }
+  });
+}
+
+function validateUpdatedRecipientEmail(raw) {
+  const clean = stripControlChars(raw).replace(/\s+/g, "");
+  if (!clean || clean.length > MAX_RECIPIENT_EMAIL_LEN || !RECIPIENT_EMAIL_RE.test(clean)) {
+    throw new ClientError("Please enter a valid email address for your gift card recipient.", 400);
+  }
+  return clean;
+}
+
+function validateUpdatedPersonalMessage(raw) {
+  if (raw === undefined || raw === null) return "";
+  const clean = stripControlChars(String(raw).replace(/\r\n?/g, "\n")).trim();
+  if (clean.length > MAX_PERSONAL_MESSAGE_LEN) {
+    throw new ClientError(
+      `Personal message must be ${MAX_PERSONAL_MESSAGE_LEN} characters or fewer.`,
+      400
+    );
+  }
+  return clean;
+}
+
+/**
+ * `POST /api/orders/gift-card-update` -- authenticated buyer self-serve editor
+ * for `scheduled` or `failed` gift cards (recipient email, delivery date, and
+ * personal message). Never returns plaintext gift card codes.
+ */
+export async function handleGiftCardUpdate(request, env, origin, ctx) {
+  return runOrderSelfService(request, env, origin, ctx, {
+    unavailableMessage: "Gift card editing is temporarily unavailable.",
+    rateLimitPrefix: "gift-card-update",
+    ipRateLimit: GIFT_CARD_UPDATE_IP_RATE_LIMIT,
+    ipRateLimitMessage: "Too many edit requests. Please wait a few minutes and try again.",
+    emailRateLimit: GIFT_CARD_UPDATE_EMAIL_RATE_LIMIT,
+    emailRateLimitMessage: "You've reached the hourly gift card edit limit. Please try again later.",
+    badSessionMessage: BAD_SESSION_MESSAGE,
+    logPrefix: "gift-card-update",
+    requireInboxAuth: true,
+    parsePayload: async (req) => {
+      const fields = await readJson(req);
+      return { fields };
+    },
+    validateFields: (fields) => {
+      const sessionId = cleanText(fields.session_id || fields.sessionId, 255);
+      const unitKey = cleanText(fields.unit_key || fields.unitKey, 64);
+      if (!sessionId || !/^(cs|pi)_[A-Za-z0-9_]+$/.test(sessionId)) {
+        throw new ClientError("A valid order reference is required.", 400);
+      }
+      if (!unitKey || !/^\d+-\d+$/.test(unitKey)) {
+        throw new ClientError("A valid gift card unit identifier is required.", 400);
+      }
+
+      const rawRecipient =
+        fields.recipient_email !== undefined ? fields.recipient_email : fields.recipientEmail;
+      const recipientEmail = validateUpdatedRecipientEmail(rawRecipient);
+
+      const hasDeliverOn = fields.deliver_on !== undefined || fields.deliverOn !== undefined;
+      const rawDeliverOn = fields.deliver_on !== undefined ? fields.deliver_on : fields.deliverOn;
+      let deliverOnProvided = false;
+      let deliverOn = null;
+      let deliverAtMs = null;
+      if (hasDeliverOn) {
+        deliverOnProvided = true;
+        const trimmedDate =
+          rawDeliverOn === null || rawDeliverOn === undefined ? "" : String(rawDeliverOn).trim();
+        if (trimmedDate) {
+          const dateCheck = validateGiftCardDeliverOn(trimmedDate);
+          if (!dateCheck || !dateCheck.valid) {
+            throw new ClientError(
+              (dateCheck && dateCheck.error) || "Please enter a valid send date (YYYY-MM-DD).",
+              400
+            );
+          }
+          deliverOn = dateCheck.deliverOn;
+          deliverAtMs = dateCheck.deliverAtMs;
+        }
+      }
+
+      const hasPersonalMessage =
+        fields.personal_message !== undefined || fields.personalMessage !== undefined;
+      const rawMessage =
+        fields.personal_message !== undefined ? fields.personal_message : fields.personalMessage;
+      const personalMessage = hasPersonalMessage ? validateUpdatedPersonalMessage(rawMessage) : null;
+
+      return {
+        sessionId,
+        unitKey,
+        recipientEmail,
+        deliverOnProvided,
+        deliverOn,
+        deliverAtMs,
+        hasPersonalMessage,
+        personalMessage,
+        actionType: "gift_card_update"
+      };
+    },
+    findOrder: (db, sessionId, emailHash) => findOrderForEmailHash(db, sessionId, emailHash),
+    prepareRecord: async (db, { order, validated }) => {
+      const [delivery, pendingCancel] = await Promise.all([
+        findGiftCardDelivery(db, validated.sessionId, validated.unitKey, order.emailHash),
+        hasPendingCancelRequest(db, validated.sessionId)
+      ]);
+      if (!delivery) {
+        return {
+          conflict: {
+            status: 404,
+            body: { error: "That gift card could not be found on this order." }
+          }
+        };
+      }
+      const eligibilityContext = {
+        orderStatus: order.status,
+        hasPendingCancel: pendingCancel
+      };
+      const editEligibility = evaluateGiftCardEditEligibility(delivery, eligibilityContext);
+      const serializedDelivery = serializeGiftCardDelivery(delivery, eligibilityContext);
+
+      if (!editEligibility.canEdit) {
+        let errorMessage = "This gift card can no longer be edited.";
+        if (editEligibility.blockedReason === "already_sent") {
+          errorMessage = "This gift card has already been sent and can no longer be edited.";
+        } else if (editEligibility.blockedReason === "cancelled") {
+          errorMessage = "This gift card delivery has been cancelled and cannot be edited.";
+        } else if (
+          editEligibility.blockedReason === "order_refunded" ||
+          editEligibility.blockedReason === "order_disputed" ||
+          editEligibility.blockedReason === "pending_cancel"
+        ) {
+          errorMessage =
+            "Gift cards on a refunded, disputed, or cancelling order cannot be edited.";
+        }
+        return {
+          conflict: {
+            status: 409,
+            body: {
+              error: errorMessage,
+              code: editEligibility.blockedReason,
+              delivery: serializedDelivery
+            }
+          }
+        };
+      }
+      return { delivery, eligibilityContext };
+    },
+    execute: async ({ env: execEnv, origin: execOrigin, order, validated, prepared, now }) => {
+      const { delivery, eligibilityContext } = prepared;
+      let nextDeliverOn;
+      let nextDeliverAt;
+      if (validated.deliverOnProvided) {
+        nextDeliverOn = validated.deliverOn;
+        nextDeliverAt = validated.deliverAtMs != null ? validated.deliverAtMs : now;
+      } else if (delivery.status === "failed") {
+        nextDeliverOn = null;
+        nextDeliverAt = now;
+      } else {
+        nextDeliverOn = delivery.deliverOn;
+        nextDeliverAt = delivery.deliverAt || now;
+      }
+
+      const nextPersonalMessage = validated.hasPersonalMessage
+        ? validated.personalMessage
+        : delivery.personalMessage || "";
+
+      const updated = await updateGiftCardDelivery(
+        execEnv.STATE_DB,
+        validated.sessionId,
+        validated.unitKey,
+        order.emailHash,
+        {
+          recipientEmail: validated.recipientEmail,
+          personalMessage: nextPersonalMessage,
+          deliverOn: nextDeliverOn,
+          deliverAt: nextDeliverAt
+        },
+        now,
+        eligibilityContext
+      );
+
+      if (!updated) {
+        const current = await getSerializedGiftCardDelivery(
+          execEnv.STATE_DB,
+          validated.sessionId,
+          validated.unitKey,
+          eligibilityContext
+        );
+        return json(
+          {
+            error: "This gift card could not be updated because its delivery status changed.",
+            code: "status_changed",
+            delivery: current
+          },
+          409,
+          execOrigin,
+          execEnv
+        );
+      }
+
+      return json(
+        {
+          ok: true,
           delivery: updated
         },
         200,

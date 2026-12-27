@@ -358,6 +358,24 @@
       );
     },
 
+    isValidGiftEmail(raw) {
+      var v = String(raw || "").trim();
+      return !v || (v.length <= 254 && /^[^\s@,;<>]+@[^\s@,;<>.]+(?:\.[^\s@,;<>.]+)+$/.test(v));
+    },
+
+    giftRecipientHtml(email, key, idx, lbl, err) {
+      var v = String(email || "").trim(),
+        e = api.escapeHtml,
+        c = "yl-cart-deliver",
+        id = "yl-r-" + idx;
+      return (
+        `<div class="yl-cart-recipient-edit${err ? " is-invalid" : ""}"><label class="${c}-label" for="${id}">${e(lbl)}</label>` +
+        `<div class="${c}-row"><input type="email" id="${id}" class="${c}-input" data-cart-action="recipient-email" data-key="${e(key)}" value="${e(v)}" autocomplete="email"${err ? ` aria-invalid="true" aria-describedby="${id}e"` : ""}></div>` +
+        (err ? `<p class="${c}-alert" id="${id}e" role="alert">${e(err)}</p>` : "") +
+        "</div>"
+      );
+    },
+
     hydrateDialog(dialog) {
       if (!dialog || dialog._ylHydrated) return false;
       var tpl = dialog.querySelector?.("template");
