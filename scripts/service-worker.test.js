@@ -182,6 +182,9 @@ function loadServiceWorker(options) {
     caches,
     fetch(request, init) {
       fetchCalls.push({ url: String(request.url || request), init: init || null });
+      if (typeof options.fetchImpl === "function") {
+        return options.fetchImpl(request, init, makeResponse);
+      }
       if (options.networkFails) return Promise.reject(new Error("offline"));
       return Promise.resolve(
         makeResponse(
@@ -498,22 +501,108 @@ it("non-GET requests are ignored outright", () => {
 
 /* ---------- 3. The fix under test --------------------------------------- */
 [
-  ["/assets/js/main.js?v=2.0", "JS"],
-  ["/assets/css/styles.css?v=2.0", "CSS"]
-].forEach(([p, label]) => {
-  it(`network-first ${label} fetch conditionally revalidates against origin (cache: "no-cache")`, async () => {
+  ["/assets/js/main.js?v=2.0", "/assets/js/main.js", "JS"],
+  ["/assets/css/styles.css?v=2.0", "/assets/css/styles.css", "CSS"]
+].forEach(([p, cleanPath, label]) => {
+  it(`stale-while-revalidate ${label} serves cached entry immediately before background conditional revalidation completes`, async () => {
+    let resolveNetwork;
+    const cached = { __body: `cached:${cleanPath}`, status: 200 };
+    const sw = loadServiceWorker({
+      cacheStore: { [ORIGIN + cleanPath]: cached },
+      fetchImpl: (req, init, makeResponse) =>
+        new Promise((resolve) => {
+          resolveNetwork = () => resolve(makeResponse(`fresh:${cleanPath}`, 200));
+        })
+    });
+    const ev = makeFetchEvent(sw, ORIGIN + p);
+    sw.listeners.fetch(ev.event);
+
+    const [res] = await Promise.all(ev.responses);
+    assert.strictEqual(
+      res.__body,
+      `cached:${cleanPath}`,
+      `${label} did not return the cached response immediately`
+    );
+    assert.strictEqual(sw.fetchCalls.length, 1, `expected background fetch for ${p}`);
+    const init = sw.fetchCalls[0].init;
+    assert.ok(
+      init && init.cache === "no-cache",
+      `background fetch() for ${p} was called without { cache: "no-cache" } -- conditional ETag ` +
+        "revalidation must run instead of serving unvalidated disk cache or stripping ETags"
+    );
+    assert.strictEqual(
+      sw.cachePuts.length,
+      0,
+      `cache.put() ran before the background fetch resolved for ${p}`
+    );
+
+    resolveNetwork();
+    await Promise.all(ev.waits);
+    assert.strictEqual(
+      sw.cachePuts.length,
+      1,
+      `expected background revalidation to update cache for ${p}`
+    );
+    assert.strictEqual(sw.cachePuts[0].url, ORIGIN + cleanPath);
+    assert.strictEqual(sw.cachePuts[0].response.__body, `fresh:${cleanPath}`);
+  });
+
+  it(`cold-cache ${label} waits for conditional fetch (cache: "no-cache"), returns it, and caches under query-stripped key`, async () => {
     const sw = loadServiceWorker();
     const ev = makeFetchEvent(sw, ORIGIN + p);
     sw.listeners.fetch(ev.event);
-    return Promise.all(ev.responses).then(() => {
-      assert.strictEqual(sw.fetchCalls.length, 1, `expected exactly one fetch for ${p}`);
-      const init = sw.fetchCalls[0].init;
-      assert.ok(
-        init && init.cache === "no-cache",
-        `fetch() for ${p} was called without { cache: "no-cache" } -- conditional ETag ` +
-          "revalidation must run instead of serving unvalidated disk cache or stripping ETags"
-      );
+    const [res] = await Promise.all(ev.responses);
+    assert.strictEqual(res.__body, `fresh:${ORIGIN + p}`);
+    assert.strictEqual(sw.fetchCalls.length, 1, `expected exactly one fetch for ${p}`);
+    const init = sw.fetchCalls[0].init;
+    assert.ok(
+      init && init.cache === "no-cache",
+      `fetch() for ${p} was called without { cache: "no-cache" } -- conditional ETag ` +
+        "revalidation must run instead of serving unvalidated disk cache or stripping ETags"
+    );
+    assert.strictEqual(sw.cachePuts.length, 1, `expected one cache.put for ${p}`);
+    assert.strictEqual(sw.cachePuts[0].url, ORIGIN + cleanPath);
+  });
+
+  it(`warm-cache ${label} background revalidation with Cache-Control: no-store does not call cache.put()`, async () => {
+    const cached = { __body: `cached:${cleanPath}`, status: 200 };
+    const sw = loadServiceWorker({
+      cacheStore: { [ORIGIN + cleanPath]: cached },
+      responseHeaders: { "Cache-Control": "private, NO-STORE, max-age=0" }
     });
+    const ev = makeFetchEvent(sw, ORIGIN + p);
+    sw.listeners.fetch(ev.event);
+    const [res] = await Promise.all(ev.responses);
+    await Promise.all(ev.waits);
+    assert.strictEqual(res.__body, `cached:${cleanPath}`);
+    assert.strictEqual(
+      sw.cachePuts.length,
+      0,
+      `cache.put() was called for ${p} despite Cache-Control: no-store`
+    );
+  });
+
+  it(`offline ${label} returns cached entry without unhandled rejections and Response.error() when uncached`, async () => {
+    const cached = { __body: `cached:${cleanPath}`, status: 200 };
+    const swWarm = loadServiceWorker({
+      networkFails: true,
+      cacheStore: { [ORIGIN + cleanPath]: cached }
+    });
+    const evWarm = makeFetchEvent(swWarm, ORIGIN + p);
+    swWarm.listeners.fetch(evWarm.event);
+    const [warmRes] = await Promise.all(evWarm.responses);
+    await Promise.all(evWarm.waits);
+    assert.strictEqual(warmRes.__body, `cached:${cleanPath}`);
+
+    const swCold = loadServiceWorker({ networkFails: true });
+    const evCold = makeFetchEvent(swCold, ORIGIN + p);
+    swCold.listeners.fetch(evCold.event);
+    const [coldRes] = await Promise.all(evCold.responses);
+    assert.strictEqual(
+      coldRes.__networkError,
+      true,
+      `expected Response.error() for uncached offline ${label}`
+    );
   });
 });
 
@@ -559,9 +648,10 @@ it("the network-first response is written to the cache under a query-stripped ke
 
 [
   ["no-store", ORIGIN + "/shop.html", { mode: "navigate", accept: "text/html" }],
-  ["private, NO-STORE, max-age=0", ORIGIN + "/assets/js/main.js?v=2.0", { accept: "*/*" }]
+  ["private, NO-STORE, max-age=0", ORIGIN + "/assets/js/main.js?v=2.0", { accept: "*/*" }],
+  ["no-store", ORIGIN + "/assets/css/styles.css?v=2.0", { accept: "text/css" }]
 ].forEach(([cacheControl, url, opts]) => {
-  it(`network-first returns HTTP 200 with Cache-Control: ${cacheControl} without calling cache.put()`, async () => {
+  it(`returns HTTP 200 with Cache-Control: ${cacheControl} for ${new URL(url).pathname} without calling cache.put()`, async () => {
     const sw = loadServiceWorker({ responseHeaders: { "Cache-Control": cacheControl } });
     const ev = makeFetchEvent(sw, url, opts);
     sw.listeners.fetch(ev.event);
