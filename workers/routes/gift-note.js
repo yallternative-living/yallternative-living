@@ -81,7 +81,7 @@ export function giftNotesOf(session) {
   const metadata = (session && session.metadata) || {};
   const notes = [];
   const orderMessage = String(metadata.gift_message || "").trim();
-  if (metadata.is_gift_order === "true" && orderMessage) {
+  if (metadata.is_gift_order === "true") {
     notes.push({ kind: "order", message: orderMessage, recipient: "", sender: "" });
   }
   Object.keys(metadata).forEach((key) => {
@@ -150,6 +150,7 @@ const PAGE_STYLE = `
   .brand { font-size: 18px; font-weight: 400; text-align: center; margin: 6px 0 0; }
   .for { font-family: system-ui, sans-serif; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: #5b4d3d; margin: 0.35in 0 0.12in; }
   .msg { font-size: 15px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+  .receipt { font-style: italic; font-size: 14px; color: #5b4d3d; margin: 0; }
   .from { font-style: italic; font-size: 14px; margin: 0.3in 0 0; }
   .foot { font-family: system-ui, sans-serif; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: #5b4d3d; text-align: center; margin-top: 0.3in; }
   .empty { max-width: 32em; margin: 48px auto; padding: 0 24px; font-family: system-ui, sans-serif; line-height: 1.5; }
@@ -173,9 +174,9 @@ export function renderGiftNoteHtml(session, notes) {
         '<p class="for">' +
         (to ? "For " + to : "A little something for you") +
         "</p>" +
-        '<p class="msg">' +
-        escapeHtml(n.message) +
-        "</p>" +
+        (n.message
+          ? '<p class="msg">' + escapeHtml(n.message) + "</p>"
+          : '<p class="receipt">Gift receipt &middot; prices omitted</p>') +
         (from ? '<p class="from">&mdash; ' + escapeHtml(from) + "</p>" : "") +
         "</div>" +
         '<p class="foot">Small-batch self-care &middot; y&#39;all means all</p>' +

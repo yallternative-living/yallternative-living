@@ -1000,6 +1000,45 @@ singletons:
                   default: "Free Handcrafted Pocket Salve",
                   hint: "Shown in the cart drawer, milestone bar, and Stripe Checkout receipt, e.g. Free Handcrafted Pocket Salve."
                 }
+          - name: giftWrap
+            label: "Gift wrapping"
+            widget: object
+            required: false
+            collapsed: false
+            hint: "Optional paid gift wrap add-on shown in the cart drawer when a buyer marks their order as a gift."
+            fields:
+              - {
+                  name: enabled,
+                  label: "Enable gift wrapping",
+                  widget: boolean,
+                  default: true,
+                  required: false
+                }
+              - {
+                  name: label,
+                  label: "Gift wrap label",
+                  widget: string,
+                  required: false,
+                  default: "Add gift wrapping"
+                }
+              - {
+                  name: description,
+                  label: "Gift wrap description",
+                  widget: string,
+                  required: false,
+                  default: "Hand-wrapped in kraft paper, twine, and dried botanical sprig."
+                }
+              - {
+                  name: price,
+                  label: "Gift wrap price",
+                  widget: number,
+                  value_type: float,
+                  min: 0,
+                  max: 100,
+                  before_input: "$",
+                  default: 5,
+                  required: false
+                }
           - name: shippingMilestones
             label: "Cart reward tiers"
             widget: list

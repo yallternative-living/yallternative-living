@@ -721,7 +721,8 @@
     giftCardCodes,
     isGiftOrder,
     giftMessage,
-    discountCode
+    discountCode,
+    giftOptions
   ) => {
     var payload = {
       items: (items || []).map((it) => {
@@ -771,6 +772,9 @@
     if (isGiftOrder) {
       setDual("isGiftOrder", "is_gift_order", true);
       if (giftMessage) setDual("giftMessage", "gift_message", String(giftMessage).slice(0, 500));
+      var gOpts = giftOptions || {};
+      setDual("hidePrices", "hide_prices", gOpts.hidePrices !== false);
+      if (gOpts.giftWrap) setDual("giftWrap", "gift_wrap", true);
     }
     return payload;
   };
@@ -1035,6 +1039,9 @@
     return subCents >= Math.round(threshold * 100) ? { name: name, threshold: threshold } : null;
   };
 
+  var giftWrapConfig = () =>
+    utils.getGiftWrapConfig ? utils.getGiftWrapConfig(shopConfig()) : null;
+
   var calculateMilestoneStatus = (physSub, milestones, isPickup) => {
     var list = isArr(milestones) && milestones.length > 0 ? milestones : getShippingMilestones();
     var maxThreshold = list.length > 0 ? list[list.length - 1].threshold : 0;
@@ -1245,7 +1252,10 @@
       normalized.id === GIFT_CARD_ID ? null : o.giftCardCodes || null,
       Boolean(ships && o.isGiftOrder),
       o.giftMessage,
-      normalized.id === GIFT_CARD_ID ? null : o.discountCode
+      normalized.id === GIFT_CARD_ID ? null : o.discountCode,
+      ships && o.isGiftOrder
+        ? { giftWrap: Boolean(o.giftWrap), hidePrices: o.hidePrices !== false }
+        : null
     );
     if (normalized.id !== GIFT_CARD_ID && isArr(o.priorSessions) && o.priorSessions.length) {
       payload.priorSessions = o.priorSessions.slice();
@@ -1331,6 +1341,7 @@
       getShippingMilestones,
       calculateMilestoneStatus,
       freeGiftFor,
+      giftWrapConfig,
       pickupLabelFor,
       pickupOptionText,
       pickupDetailFor,
@@ -1376,6 +1387,8 @@
       upsellHold: null,
       isGiftOrder: false,
       giftMessage: "",
+      giftWrap: false,
+      hidePrices: true,
       isPickup: false,
       pickupMarket: "",
       optionsOpen: null,
@@ -1401,6 +1414,8 @@
   var PROMO_RECHECK_MS = 15 * 60 * 1000;
   var GIFT_ORDER_KEY = "yl_is_gift_order";
   var GIFT_MESSAGE_KEY = "yl_gift_message";
+  var GIFT_WRAP_KEY = "yl_gift_wrap";
+  var HIDE_PRICES_KEY = "yl_hide_prices";
   var PICKUP_KEY = "yl_cart_is_pickup";
   var PICKUP_MARKET_KEY = "yl_cart_pickup_market";
 
@@ -1412,6 +1427,8 @@
     PROMO_STORAGE_KEY,
     GIFT_ORDER_KEY,
     GIFT_MESSAGE_KEY,
+    GIFT_WRAP_KEY,
+    HIDE_PRICES_KEY,
     PICKUP_KEY,
     PICKUP_MARKET_KEY
   ];
@@ -1727,6 +1744,8 @@
     state.appliedPromo = readJsonKey(PROMO_STORAGE_KEY, normalizeAppliedPromo, null);
     state.isGiftOrder = lsGet(GIFT_ORDER_KEY) === "true";
     state.giftMessage = lsGet(GIFT_MESSAGE_KEY) || "";
+    state.giftWrap = lsGet(GIFT_WRAP_KEY) === "true";
+    state.hidePrices = lsGet(HIDE_PRICES_KEY) !== "false";
     state.isPickup = lsGet(PICKUP_KEY) === "true";
     state.pickupMarket = lsGet(PICKUP_MARKET_KEY) || "";
     var upcoming = upcomingPickupEvents();
@@ -1770,6 +1789,8 @@
     lsPut(PROMO_STORAGE_KEY, state.appliedPromo ? JSON.stringify(state.appliedPromo) : "");
     lsPut(GIFT_ORDER_KEY, state.isGiftOrder ? "true" : "");
     lsPut(GIFT_MESSAGE_KEY, state.giftMessage);
+    lsPut(GIFT_WRAP_KEY, state.giftWrap ? "true" : "");
+    lsPut(HIDE_PRICES_KEY, state.hidePrices ? "" : "false");
     lsPut(PICKUP_KEY, state.isPickup ? "true" : "");
     lsPut(PICKUP_MARKET_KEY, state.isPickup && state.pickupMarket ? state.pickupMarket : "");
   };
@@ -2130,13 +2151,17 @@
         ? FLAT_SHIPPING
         : 0;
 
+    var gwCfg = giftWrapConfig();
+    var giftWrapCost =
+      physSub > 0 && state.isGiftOrder && state.giftWrap && gwCfg ? gwCfg.price : 0;
     var buyingGC = buyingGiftCard();
     var siteCfg = siteConf();
     var promoEnabled = siteCfg.enablePromoCodes !== false;
     var promoActive = promoEnabled && !!state.appliedPromo && !buyingGC;
-    var promoDiscount = promoActive ? promoDiscountFor(state.appliedPromo, sub) : 0;
+    var goodsCents = Math.round(sub * 100) + Math.round(giftWrapCost * 100);
+    var promoDiscount = promoActive ? promoDiscountFor(state.appliedPromo, goodsCents / 100) : 0;
 
-    var remGoodsCents = Math.max(0, Math.round(sub * 100) - Math.round(promoDiscount * 100));
+    var remGoodsCents = Math.max(0, goodsCents - Math.round(promoDiscount * 100));
     var shipCents = Math.round(shippingCost * 100);
     var maxCoverableCents = remGoodsCents + shipCents;
     var gcDiscountCents = 0;
@@ -2159,6 +2184,7 @@
     return {
       subtotal: sub,
       physicalSubtotal: physSub,
+      giftWrapCost: giftWrapCost,
       shippingCost: shippingCost,
       gcDiscount: gcDiscount,
       gcShares: gcShares,
@@ -2956,29 +2982,47 @@
        own message to its recipient.) The tick itself is kept in state, so
        adding something that ships brings it back as the shopper left it. */
     var giftOrderHTML = "";
+    var gwCfg = giftWrapConfig();
     if (enableGiftOrders && hasPhysical) {
+      var giftOpt = utils.renderGiftOptionRow;
       giftOrderHTML =
-        '<div class="yl-cart-giftorder-wrap">' +
+        '<div class="yl-cart-giftorder-wrap' +
+        (state.isGiftOrder ? " is-active" : "") +
+        '">' +
         '<label class="yl-cart-giftorder-label" for="yl-cart-giftorder-checkbox">' +
         '<input type="checkbox" id="yl-cart-giftorder-checkbox" name="gift_order"' +
         (state.isGiftOrder ? " checked" : "") +
-        ">" +
-        '<span class="yl-cart-giftorder-custom-check" aria-hidden="true"></span>' +
-        '<span class="yl-cart-giftorder-title">' +
+        '><span class="yl-cart-giftorder-title">' +
         cartSvg("gift", 14) +
-        " This order is a gift</span>" +
-        "</label>" +
+        " This order is a gift</span></label>" +
         '<div class="yl-cart-giftmessage-container"' +
         (state.isGiftOrder ? ' style="display: block;"' : ' style="display: none;"') +
         ">" +
-        '<textarea id="yl-cart-giftmessage-input" name="gift_message" class="yl-cart-giftmessage-input" placeholder="Add a free gift note for the packing slip (Max 500 characters)..." maxlength="500" rows="2" aria-label="Gift note message">' +
+        giftOpt(
+          "yl-cart-hideprices-checkbox",
+          "hide_prices",
+          state.hidePrices !== false,
+          "Hide prices on packing slip",
+          "Recipient receives a price-free gift slip, even without a note."
+        ) +
+        (gwCfg
+          ? giftOpt(
+              "yl-cart-giftwrap-checkbox",
+              "gift_wrap",
+              state.giftWrap,
+              escapeHtml(gwCfg.label),
+              gwCfg.description ? escapeHtml(gwCfg.description) : "",
+              "+" + money(gwCfg.price)
+            )
+          : "") +
+        '<label class="yl-gift-note-lbl" for="yl-cart-giftmessage-input">Gift note (optional)</label>' +
+        '<textarea id="yl-cart-giftmessage-input" name="gift_message" class="yl-cart-giftmessage-input" placeholder="Add a free gift note for the packing slip (Max 500 characters)..." maxlength="500" rows="2">' +
         escapeHtml(state.giftMessage || "") +
-        "</textarea>" +
-        "</div>" +
-        "</div>";
+        "</textarea></div></div>";
     }
 
     var totals = cartTotals();
+    var giftWrapCost = totals.giftWrapCost || 0;
     var shippingCost = totals.shippingCost;
     var gcShares = totals.gcShares || [];
     var buyingGC = totals.buyingGiftCard;
@@ -3086,6 +3130,11 @@
       '<div class="yl-cart-subtotal"><span>Subtotal</span><strong>' +
       money(sub) +
       "</strong></div>" +
+      (giftWrapCost > 0
+        ? '<div class="yl-cart-subtotal yl-cart-total-giftwrap"><span>Gift wrap</span><strong>' +
+          money(giftWrapCost) +
+          "</strong></div>"
+        : "") +
       '<div class="yl-cart-subtotal yl-cart-total-shipping"><span>Shipping</span><strong>' +
       (shippingCost > 0 ? money(shippingCost) : escapeHtml(tr("cart.shippingFree", "Free"))) +
       "</strong></div>" +
@@ -3338,20 +3387,34 @@
 
     bindPromoControls();
 
-    var giftOrderCb = footQuery("#yl-cart-giftorder-checkbox");
+    var bindGiftCb = (id, fn) => {
+      var sel = "#yl-cart-" + id + "-checkbox";
+      var cb = footQuery(sel);
+      if (cb) {
+        cb.addEventListener("change", () => {
+          var msg = fn(cb.checked);
+          save();
+          render();
+          restoreFooterFocus(sel);
+          announce(msg);
+        });
+      }
+    };
+    bindGiftCb("giftorder", (on) => {
+      state.isGiftOrder = on;
+      if (!on) state.giftWrap = false;
+      state.optionsOpen = true;
+      return on ? "Gift order on." : "Gift order off.";
+    });
+    bindGiftCb("hideprices", (on) => {
+      state.hidePrices = on;
+      return on ? "Prices hidden." : "Prices shown.";
+    });
+    bindGiftCb("giftwrap", (on) => {
+      state.giftWrap = on;
+      return on ? "Gift wrap added." : "Gift wrap removed.";
+    });
     var giftMsgInput = footQuery("#yl-cart-giftmessage-input");
-    if (giftOrderCb) {
-      giftOrderCb.addEventListener("change", () => {
-        state.isGiftOrder = giftOrderCb.checked;
-        state.optionsOpen = true;
-        save();
-        render();
-        restoreFooterFocus("#yl-cart-giftorder-checkbox");
-        announce(
-          state.isGiftOrder ? "Gift order on. A gift note can be added below." : "Gift order off."
-        );
-      });
-    }
     if (giftMsgInput) {
       giftMsgInput.addEventListener("input", () => {
         state.giftMessage = giftMsgInput.value.slice(0, 500);
@@ -4123,6 +4186,11 @@
 
   var lastExpressCtx = null;
 
+  var giftPayloadOpts = () => ({
+    giftWrap: !!(state.giftWrap && giftWrapConfig()),
+    hidePrices: state.hidePrices !== false
+  });
+
   var buildCartCheckoutBody = (includePickup) => {
     var ships = state.items.some((it) => !shipsNothing(it));
     var body = toCheckoutPayload(
@@ -4133,7 +4201,8 @@
         : null,
       state.isGiftOrder && ships,
       state.giftMessage,
-      promoCodeToSend()
+      promoCodeToSend(),
+      state.isGiftOrder && ships ? giftPayloadOpts() : null
     );
     var earlier = recentCheckoutSessions().map((e) => e.id);
     if (earlier.length && state.items.some((it) => it && it.id !== GIFT_CARD_ID)) {
@@ -4180,6 +4249,7 @@
             : null,
           isGiftOrder: state.isGiftOrder,
           giftMessage: state.giftMessage,
+          ...giftPayloadOpts(),
           discountCode: promoCodeToSend(),
           priorSessions: recentCheckoutSessions().map((e) => e.id),
           priorSessionTokens: recentCheckoutSessionTokens(),

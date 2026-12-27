@@ -1371,7 +1371,8 @@
     background 0.2s ease;
 }
 .yl-cart-giftorder-wrap:hover,
-.yl-cart-giftorder-wrap:focus-within {
+.yl-cart-giftorder-wrap:focus-within,
+.yl-cart-giftorder-wrap.is-active {
   border-color: var(--whiskey);
 }
 .yl-cart-giftorder-label {
@@ -1406,6 +1407,62 @@
   margin-top: 8px;
   padding-top: 8px;
   border-top: 1px solid oklch(from var(--whiskey) l c h / 0.15);
+}
+.yl-gift-opt {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 0 8px;
+  cursor: pointer;
+  user-select: none;
+  margin: 0;
+}
+.yl-gift-opt input[type="checkbox"] {
+  accent-color: var(--whiskey);
+  cursor: pointer;
+  margin: 2px 0 0;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+.yl-gift-opt > span {
+  flex: 1;
+  min-width: 0;
+}
+.yl-gift-opt > span > span {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.yl-gift-opt b {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--paper);
+  line-height: 1.35;
+}
+.yl-gift-opt em {
+  font-style: normal;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--whiskey);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.yl-gift-opt small {
+  display: block;
+  font-size: 0.77rem;
+  color: var(--paper-dim);
+  line-height: 1.35;
+  margin-top: 2px;
+}
+.yl-gift-note-lbl {
+  display: block;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--paper-dim);
+  margin: 4px 0 6px;
 }
 .yl-cart-giftmessage-input {
   width: 100%;
