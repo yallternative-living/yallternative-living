@@ -5928,7 +5928,7 @@ assert(
             {
               id: "q1",
               prompt: "Goal?",
-              options: [{ id: "o1", label: "Calm", products: ["moon-balm"] }]
+              options: [{ id: "o1", label: "Calm", products: ["moon-balm"], scoreWeight: 5 }]
             }
           ]
         }),

@@ -2718,15 +2718,17 @@
           continue;
         }
         if (
-          opt.scoreWeight !== undefined &&
+          q.type !== "multi" &&
           (typeof opt.scoreWeight !== "number" ||
             !Number.isFinite(opt.scoreWeight) ||
             opt.scoreWeight <= 0)
         ) {
           var rawWeight =
-            typeof opt.scoreWeight === "string"
-              ? '"' + opt.scoreWeight + '"'
-              : String(opt.scoreWeight);
+            opt.scoreWeight === undefined
+              ? "missing"
+              : typeof opt.scoreWeight === "string"
+                ? '"' + opt.scoreWeight + '"'
+                : String(opt.scoreWeight);
           issues.push(
             makeIssue(
               "quiz-invalid-score-weight",

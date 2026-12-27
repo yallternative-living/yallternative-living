@@ -1846,7 +1846,8 @@ const validQuiz = {
         {
           value: "gothic-calm",
           recommendedProductIds: ["sleep-salve", "night-ritual-set"],
-          categories: ["salves"]
+          categories: ["salves"],
+          scoreWeight: 5
         }
       ]
     }
@@ -1865,7 +1866,9 @@ try {
       questions: [
         {
           id: "vibe",
-          options: [{ value: "bad", recommendedProductIds: ["non-existent-product"] }]
+          options: [
+            { value: "bad", recommendedProductIds: ["non-existent-product"], scoreWeight: 5 }
+          ]
         }
       ]
     },
@@ -1885,7 +1888,7 @@ try {
       questions: [
         {
           id: "need",
-          options: [{ value: "bad-cat", categories: ["non-existent-category"] }]
+          options: [{ value: "bad-cat", categories: ["non-existent-category"], scoreWeight: 5 }]
         }
       ]
     },
@@ -1906,7 +1909,10 @@ assert(
   buildScript.validateQuizData(
     {
       questions: [
-        { id: "vibe", options: [{ value: "ok", recommendedBundleIds: ["night-ritual-set"] }] }
+        {
+          id: "vibe",
+          options: [{ value: "ok", recommendedBundleIds: ["night-ritual-set"], scoreWeight: 5 }]
+        }
       ]
     },
     testProductsMap,
@@ -1919,7 +1925,11 @@ assert(
   let message = "";
   try {
     buildScript.validateQuizData(
-      { questions: [{ id: "vibe", options: [{ value: "bad", recommendedBundleIds: [badId] }] }] },
+      {
+        questions: [
+          { id: "vibe", options: [{ value: "bad", recommendedBundleIds: [badId], scoreWeight: 5 }] }
+        ]
+      },
       testProductsMap,
       testCategoriesMap,
       testBundlesMap
@@ -1938,7 +1948,9 @@ assert(
    named; blank means "no shelf" and passes. */
 const testConcernsMap = { "sleep-relaxation": { id: "sleep-relaxation" } };
 const shelfQuiz = (shopConcern) => ({
-  questions: [{ id: "vibe", options: [{ value: "gothic-calm", shopConcern: shopConcern }] }]
+  questions: [
+    { id: "vibe", options: [{ value: "gothic-calm", shopConcern: shopConcern, scoreWeight: 5 }] }
+  ]
 });
 assert(
   buildScript.validateQuizData(
