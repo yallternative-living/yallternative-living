@@ -28,7 +28,8 @@ export const TURNSTILE_ACTIONS = Object.freeze({
   REVIEW: "review",
   RESTOCK_ALERT: "restock_alert",
   MARKET_ALERT: "market_alert",
-  ORDER_LINK: "order_link"
+  ORDER_LINK: "order_link",
+  ORDER_CODE: "order_code"
 });
 
 const ACTION_RE = /^[A-Za-z0-9_-]{1,32}$/;
@@ -142,8 +143,7 @@ export async function verifyTurnstileToken({ request, env, token, expectedAction
 
   const verifiedHost =
     result && typeof result.hostname === "string" ? result.hostname.trim().toLowerCase() : "";
-  const verifiedAction =
-    result && typeof result.action === "string" ? result.action.trim() : "";
+  const verifiedAction = result && typeof result.action === "string" ? result.action.trim() : "";
 
   if (!result || result.success !== true) {
     return {

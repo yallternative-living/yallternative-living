@@ -1063,6 +1063,7 @@
     "journal.smallBatchCare": "Small-Batch Botanical Care",
     "legal.englishGoverns": "Heads up: we keep this page in English on purpose. If your browser or our language picker shows it another way, the English text is the one that counts.",
     "loyalty.checkBalance": "Check balance",
+    "loyalty.signInToRedeem": "Sign in to redeem",
     "market.check": "That didn't save. Check the email address and try again.",
     "market.conn": "That didn't save. Please check your connection and try again.",
     "market.error": "That didn't save. Please try again in a moment.",

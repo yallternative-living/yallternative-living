@@ -1497,8 +1497,10 @@ assert(
   "Loyalty: Explains 100-point $5 automatic email reward rule"
 );
 assert(
-  footHTML.includes('href="/orders.html"'),
-  "Loyalty: Links to /orders.html for balance lookup"
+  footHTML.includes("yl-cart-loyalty-signin") &&
+    footHTML.includes("Sign in to redeem") &&
+    !footHTML.includes('href="/orders.html"'),
+  "Loyalty: Renders inline Sign in to redeem button instead of /orders.html navigation"
 );
 assert(
   !footHTML.includes("yl-loyalty-wallet-balance") && !footHTML.includes("150"),
@@ -2600,6 +2602,210 @@ assert(
       );
       YLCart.init({ force: true });
     }
+
+    // Verify inline two-step sign-in flow in loyalty-drawer.js + BroadcastChannel sync
+    const loyaltyDrawer = require("../assets/js/loyalty-drawer.js");
+    loyaltyDrawer.reset();
+    global.window.YL_LOYALTY_DRAWER = loyaltyDrawer;
+
+    const apiCalls = [];
+    let signInStepRenders = 0;
+    let savedTok = "";
+    const fakeCardListeners = {};
+    const fakeInput = { value: "" };
+    const fakeCard = {
+      addEventListener(ev, fn) {
+        fakeCardListeners[ev] = fn;
+      },
+      querySelector(sel) {
+        return sel === "#yl-cart-lv-in" ? fakeInput : null;
+      }
+    };
+    const fakeFoot = {
+      querySelector(sel) {
+        return sel === ".yl-cart-loyalty-vault" ? fakeCard : null;
+      }
+    };
+    const signInCtx = {
+      sessionToken: "",
+      signInOpen: true,
+      earnHtml: '<div class="yl-cart-earn-points">Earn <strong>36</strong> Alt-Points</div>',
+      loyalty: { name: "Alt-Points", pointsPerDollar: 1, rewardThreshold: 100, rewardCents: 500 },
+      appliedPromo: null,
+      promosAllowed: true,
+      escapeHtml: (s) =>
+        String(s || "").replace(
+          /[&<>"']/g,
+          (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]
+        ),
+      tr: (_k, p, fb) => (typeof p === "string" ? p : fb || ""),
+      render: () => {
+        signInStepRenders++;
+      },
+      applyPromoCode: () => {},
+      removePromo: () => {},
+      redeemLoyaltyPoints: () => Promise.resolve({}),
+      onSession: (tok) => {
+        savedTok = tok;
+        signInCtx.sessionToken = tok;
+      }
+    };
+
+    loyaltyDrawer.openSignIn(signInCtx);
+    const emailStepHtml = loyaltyDrawer.renderHTML(signInCtx);
+    assert(
+      emailStepHtml.includes('data-turnstile-action="order_code"') &&
+        emailStepHtml.includes('type="email"') &&
+        emailStepHtml.includes("Send 6-digit code"),
+      "Loyalty inline sign-in: renders email step with Turnstile hook"
+    );
+
+    global.fetch = async (url, init = {}) => {
+      const body = init.body ? JSON.parse(init.body) : {};
+      apiCalls.push({ url, body, auth: init.headers?.Authorization || "" });
+      if (url === "/api/orders/request-code") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ ok: true, message: "Code sent to shopper@example.com." })
+        };
+      }
+      if (url === "/api/orders/verify-code") {
+        if (body.code === "000000") {
+          return {
+            ok: false,
+            status: 403,
+            json: async () => ({ error: "That code is invalid or expired." })
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            sessionToken: "sess_inline_tok_123",
+            expiresInSeconds: 1800
+          })
+        };
+      }
+      if (url === "/api/loyalty-balance") {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            balance: 140,
+            threshold: 100,
+            rewardCents: 500,
+            canRedeem: true,
+            rewards: [{ code: "ALT5-LIVE", amountCents: 500, status: "active" }]
+          })
+        };
+      }
+      return { ok: false, status: 404, json: async () => ({}) };
+    };
+
+    loyaltyDrawer.bind(fakeFoot, signInCtx);
+    fakeInput.value = "shopper@example.com";
+    fakeCardListeners.submit({ preventDefault() {}, target: fakeCard });
+    await new Promise((r) => setTimeout(r, 10));
+
+    const codeStepHtml = loyaltyDrawer.renderHTML(signInCtx);
+    assert(
+      apiCalls.some(
+        (c) => c.url === "/api/orders/request-code" && c.body.email === "shopper@example.com"
+      ),
+      "Loyalty inline sign-in: submitting email posts /api/orders/request-code"
+    );
+    assert(
+      codeStepHtml.includes('inputmode="numeric"') &&
+        codeStepHtml.includes('autocomplete="one-time-code"') &&
+        codeStepHtml.includes("Verify & unlock") &&
+        codeStepHtml.includes("Resend code"),
+      "Loyalty inline sign-in: transitions to 6-digit numeric code step with Resend control"
+    );
+
+    // Wrong code -> inline role="alert" error
+    fakeInput.value = "000000";
+    fakeCardListeners.submit({ preventDefault() {}, target: fakeCard });
+    await new Promise((r) => setTimeout(r, 10));
+    const errHtml = loyaltyDrawer.renderHTML(signInCtx);
+    assert(
+      errHtml.includes('role="alert"') && errHtml.includes("invalid or expired"),
+      "Loyalty inline sign-in: invalid code displays inline alert error"
+    );
+
+    // Resend code calls /api/orders/request-code again
+    const reqCountBefore = apiCalls.filter((c) => c.url === "/api/orders/request-code").length;
+    fakeCardListeners.click({
+      target: {
+        closest: () => ({ classList: { contains: (k) => k === "yl-cart-lv-resend" } })
+      }
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    assert(
+      apiCalls.filter((c) => c.url === "/api/orders/request-code").length === reqCountBefore + 1,
+      "Loyalty inline sign-in: Resend code requests a fresh code"
+    );
+
+    // Valid code -> verifies, saves session token, calls ensureLoaded -> renders live vault
+    fakeInput.value = "654 321";
+    fakeCardListeners.submit({ preventDefault() {}, target: fakeCard });
+    await new Promise((r) => setTimeout(r, 10));
+    const vaultHtml = loyaltyDrawer.renderHTML(signInCtx);
+    assert(
+      savedTok === "sess_inline_tok_123" &&
+        apiCalls.some(
+          (c) => c.url === "/api/loyalty-balance" && c.auth === "Bearer sess_inline_tok_123"
+        ) &&
+        vaultHtml.includes("140 Alt-Points available") &&
+        vaultHtml.includes("ALT5-LIVE") &&
+        signInStepRenders >= 3,
+      "Loyalty inline sign-in: valid code stores session token and immediately unlocks live vault"
+    );
+
+    // BroadcastChannel sync from /orders.html unlocks cart drawer
+    let bcInstance = null;
+    const origBC = global.window.BroadcastChannel;
+    global.window.BroadcastChannel = class FakeBC {
+      constructor(name) {
+        this.name = name;
+        this.listeners = {};
+        bcInstance = this;
+      }
+      addEventListener(ev, fn) {
+        this.listeners[ev] = fn;
+      }
+      postMessage() {}
+      close() {}
+    };
+    const ssMap = new Map();
+    const origSS = global.sessionStorage;
+    global.sessionStorage = {
+      getItem: (k) => (ssMap.has(k) ? ssMap.get(k) : null),
+      setItem: (k, v) => ssMap.set(k, String(v)),
+      removeItem: (k) => ssMap.delete(k)
+    };
+    loyaltyDrawer.reset();
+    YLCart.init({ force: true });
+    assert(
+      bcInstance &&
+        bcInstance.name === "yl_orders_session" &&
+        typeof bcInstance.listeners.message === "function",
+      "Loyalty BroadcastChannel: cart subscribes to yl_orders_session"
+    );
+    bcInstance.listeners.message({ data: { type: "session", token: "sess_from_orders_tab" } });
+    await new Promise((r) => setTimeout(r, 10));
+    assert(
+      ssMap.get("yl_orders_session_token") === "sess_from_orders_tab" &&
+        apiCalls.some(
+          (c) => c.url === "/api/loyalty-balance" && c.auth === "Bearer sess_from_orders_tab"
+        ),
+      "Loyalty BroadcastChannel: session broadcast from /orders.html unlocks cart drawer automatically"
+    );
+    global.window.BroadcastChannel = origBC;
+    global.sessionStorage = origSS;
+    loyaltyDrawer.reset();
+    delete global.window.YL_LOYALTY_DRAWER;
 
     global.fetch = originalFetch;
 

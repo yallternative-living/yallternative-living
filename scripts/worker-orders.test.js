@@ -2904,6 +2904,255 @@ async function testKitChoiceMetadataAndReorderability() {
   }
 }
 
+async function testInlineOrderCodeFlow() {
+  console.log("\n3b. POST /api/orders/request-code and POST /api/orders/verify-code");
+  const { default: worker } = await import("../workers/checkout.js");
+  const routes = await import("../workers/routes/orders.js");
+  const { verifyToken } = await import("../workers/state/magic-link.js");
+  const { recordOrderRow } = await import("../workers/state/orders.js");
+  const { hashEmail, recordOrder, suppressEmail } = await import("../workers/state/retention.js");
+  const env = await makeEnv();
+
+  await recordOrderRow(env.STATE_DB, {
+    sessionId: "cs_code_known",
+    email: "coder@example.com",
+    created: 1_750_000_000_000,
+    amountTotal: 4200,
+    items: [{ name: "Sleep Salve", quantity: 1, unitCents: 2000, productId: "sleep-salve" }]
+  });
+  await recordOrder(env.STATE_DB, { orderId: "cs_code_known", email: "coder@example.com" }, 1);
+  await recordOrderRow(env.STATE_DB, {
+    sessionId: "cs_code_bounced",
+    email: "bounced-code@example.com",
+    created: 1_750_000_000_000,
+    amountTotal: 2000,
+    items: []
+  });
+  await suppressEmail(env.STATE_DB, "bounced-code@example.com", "bounce");
+
+  // Malformed email -> 400
+  const badReq = await worker.fetch(
+    post("/api/orders/request-code", { email: "not-an-email" }),
+    env,
+    collectingCtx()
+  );
+  eq(badReq.status, 400, "request-code: malformed email returns 400");
+
+  // Known email -> neutral 200 + 6-digit code emailed
+  const bodies = {};
+  let issuedCode = "";
+  await withMocks(async (calls) => {
+    const ctx = collectingCtx();
+    const res = await worker.fetch(
+      post("/api/orders/request-code", { email: "  CODER@Example.com " }),
+      env,
+      ctx
+    );
+    await ctx.settle();
+    eq(res.status, 200, "request-code: known address gets 200");
+    eq(res.headers.get("Cache-Control"), "no-store", "request-code: never cached");
+    bodies.known = await res.json();
+    eq(bodies.known.ok, true, "request-code: ok is true");
+    eq(calls.resend.length, 1, "request-code: sends 1 email for known address");
+    const msg = calls.resend[0].message;
+    eq(msg.to, "coder@example.com", "request-code: normalized recipient");
+    const m = /\b(\d{6})\b/.exec(msg.text);
+    assert(m !== null, "request-code: plain-text email contains a 6-digit code");
+    issuedCode = m[1];
+    assert(
+      msg.html.includes(issuedCode),
+      "request-code: HTML email contains the same 6-digit code"
+    );
+    assert(!/unsubscribe/i.test(msg.html), "request-code: transactional email has no unsubscribe");
+  });
+
+  // Unknown email -> identical neutral 200, 0 emails
+  await withMocks(async (calls) => {
+    const ctx = collectingCtx();
+    const res = await worker.fetch(
+      post("/api/orders/request-code", { email: "nobody-here@example.com" }),
+      env,
+      ctx
+    );
+    await ctx.settle();
+    eq(res.status, 200, "request-code: unknown address gets 200");
+    bodies.unknown = await res.json();
+    eq(calls.resend.length, 0, "request-code: sends 0 emails for unknown address");
+  });
+  eq(bodies.unknown, bodies.known, "request-code: unknown and known responses are identical");
+
+  // Bounced email -> identical neutral 200, 0 emails
+  await withMocks(async (calls) => {
+    const ctx = collectingCtx();
+    const res = await worker.fetch(
+      post("/api/orders/request-code", { email: "bounced-code@example.com" }),
+      env,
+      ctx
+    );
+    await ctx.settle();
+    eq(res.status, 200, "request-code: bounced address gets 200");
+    eq(await res.json(), bodies.known, "request-code: bounced response matches known response");
+    eq(calls.resend.length, 0, "request-code: sends 0 emails for bounced address");
+  });
+
+  // Verify-code: malformed inputs -> 400
+  const badVerify = await worker.fetch(
+    post("/api/orders/verify-code", { email: "coder@example.com", code: "abc" }),
+    env,
+    collectingCtx()
+  );
+  eq(badVerify.status, 400, "verify-code: non-6-digit code returns 400");
+
+  // Verify-code: valid code (with spaces) -> 200 + 30-min orders-session Bearer token
+  const spacedCode = `${issuedCode.slice(0, 3)} ${issuedCode.slice(3)}`;
+  const okVerify = await worker.fetch(
+    post("/api/orders/verify-code", { email: "coder@example.com", code: spacedCode }),
+    env,
+    collectingCtx()
+  );
+  eq(okVerify.status, 200, "verify-code: valid 6-digit code returns 200");
+  eq(okVerify.headers.get("Cache-Control"), "no-store", "verify-code: never cached");
+  const verifyBody = await okVerify.json();
+  eq(verifyBody.ok, true, "verify-code: ok is true");
+  assert(typeof verifyBody.expiresAt === "number", "verify-code: returns numeric expiresAt");
+  assert(
+    typeof verifyBody.sessionToken === "string" && verifyBody.sessionToken.length > 20,
+    "verify-code: returns signed sessionToken"
+  );
+  const sessCheck = await verifyToken(SIGNING_SECRET, verifyBody.sessionToken, {
+    purpose: routes.ORDERS_SESSION_PURPOSE
+  });
+  eq(sessCheck.valid, true, "verify-code: token verifies for orders-session purpose");
+  const ttlLeft = sessCheck.expiresAt - Math.floor(Date.now() / 1000);
+  assert(ttlLeft <= 1800 && ttlLeft > 1700, "verify-code: token expires in ~30 minutes");
+
+  // Returned sessionToken immediately unlocks POST /api/loyalty-balance
+  const balRes = await worker.fetch(
+    post("/api/loyalty-balance", {}, { Authorization: `Bearer ${verifyBody.sessionToken}` }),
+    env,
+    collectingCtx()
+  );
+  eq(balRes.status, 200, "verify-code: returned sessionToken unlocks /api/loyalty-balance");
+  const balJson = await balRes.json();
+  assert(
+    typeof balJson.balance === "number",
+    "verify-code: loyalty-balance returns numeric balance"
+  );
+
+  // Replay of already-used code -> 403 (challenge burned atomically)
+  const replay = await worker.fetch(
+    post("/api/orders/verify-code", { email: "coder@example.com", code: issuedCode }),
+    env,
+    collectingCtx()
+  );
+  eq(replay.status, 403, "verify-code: replaying a burned code returns 403");
+
+  // 5-attempt lockout: issue a fresh code, send 4 wrong codes (403), 5th wrong -> 429 & deletes challenge
+  let secondCode = "";
+  await withMocks(async (calls) => {
+    const ctx = collectingCtx();
+    await worker.fetch(
+      post(
+        "/api/orders/request-code",
+        { email: "coder@example.com" },
+        { "X-Forwarded-For": "198.51.100.21" }
+      ),
+      env,
+      ctx
+    );
+    await ctx.settle();
+    secondCode = /\b(\d{6})\b/.exec(calls.resend[0].message.text)[1];
+  });
+  const wrongCode = secondCode === "000000" ? "111111" : "000000";
+  const attemptStatuses = [];
+  for (let i = 0; i < 5; i++) {
+    const r = await worker.fetch(
+      post(
+        "/api/orders/verify-code",
+        { email: "coder@example.com", code: wrongCode },
+        { "X-Forwarded-For": "198.51.100.21" }
+      ),
+      env,
+      collectingCtx()
+    );
+    attemptStatuses.push(r.status);
+  }
+  eq(
+    attemptStatuses,
+    [403, 403, 403, 403, 429],
+    "verify-code: 4 wrong attempts 403, 5th locks out with 429"
+  );
+  const afterLock = await worker.fetch(
+    post(
+      "/api/orders/verify-code",
+      { email: "coder@example.com", code: secondCode },
+      { "X-Forwarded-For": "198.51.100.21" }
+    ),
+    env,
+    collectingCtx()
+  );
+  eq(afterLock.status, 403, "verify-code: challenge is deleted after 5th failed attempt");
+
+  // Expired code -> 403
+  let thirdCode = "";
+  await withMocks(async (calls) => {
+    const ctx = collectingCtx();
+    await worker.fetch(
+      post(
+        "/api/orders/request-code",
+        { email: "coder@example.com" },
+        { "X-Forwarded-For": "198.51.100.22" }
+      ),
+      env,
+      ctx
+    );
+    await ctx.settle();
+    thirdCode = /\b(\d{6})\b/.exec(calls.resend[0].message.text)[1];
+  });
+  const coderHash = await hashEmail("coder@example.com");
+  await env.STATE_DB.prepare("UPDATE order_auth_codes SET expires_at = ? WHERE email_hash = ?")
+    .bind(Math.floor(Date.now() / 1000) - 60, coderHash)
+    .run();
+  const expiredRes = await worker.fetch(
+    post(
+      "/api/orders/verify-code",
+      { email: "coder@example.com", code: thirdCode },
+      { "X-Forwarded-For": "198.51.100.22" }
+    ),
+    env,
+    collectingCtx()
+  );
+  eq(expiredRes.status, 403, "verify-code: expired code returns 403");
+
+  // IP rate limit on request-code (3 per 10-min window, 4th -> 429)
+  await withMocks(async () => {
+    const statuses = [];
+    for (let i = 0; i < 4; i++) {
+      const ctx = collectingCtx();
+      const r = await worker.fetch(
+        post(
+          "/api/orders/request-code",
+          { email: `rl${i}@example.com` },
+          { "X-Forwarded-For": "198.51.100.99" }
+        ),
+        env,
+        ctx
+      );
+      await ctx.settle();
+      statuses.push(r.status);
+    }
+    eq(statuses, [200, 200, 200, 429], "request-code: 3 per client per window, 4th is 429");
+  });
+
+  // Daily per-address counter is consulted
+  assert(
+    [...env.RATE_LIMIT_COUNTER._instances.keys()].some((k) =>
+      k.startsWith("86400:10:orders-code:d:")
+    ),
+    "request-code: daily per-address counter was consulted"
+  );
+}
+
 /* ==========================================================================
    Runner
    ========================================================================== */
@@ -2913,6 +3162,7 @@ async function testKitChoiceMetadataAndReorderability() {
   await testOrdersState();
   await testCheckoutAndWebhook();
   await testRequestLink();
+  await testInlineOrderCodeFlow();
   await testList();
   await testOrderStatusClaimTokenAndEnrichment();
   await testExpressPaymentIntentPostPurchase();
