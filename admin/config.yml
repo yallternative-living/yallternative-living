@@ -1007,38 +1007,41 @@ singletons:
             collapsed: false
             hint: "Optional paid gift wrap add-on shown in the cart drawer when a buyer marks their order as a gift."
             fields:
-              - {
-                  name: enabled,
-                  label: "Enable gift wrapping",
-                  widget: boolean,
-                  default: true,
-                  required: false
-                }
-              - {
-                  name: label,
-                  label: "Gift wrap label",
-                  widget: string,
-                  required: false,
-                  default: "Add gift wrapping"
-                }
-              - {
-                  name: description,
-                  label: "Gift wrap description",
-                  widget: string,
-                  required: false,
-                  default: "Hand-wrapped in kraft paper, twine, and dried botanical sprig."
-                }
-              - {
-                  name: price,
-                  label: "Gift wrap price",
-                  widget: number,
-                  value_type: float,
-                  min: 0,
-                  max: 100,
-                  before_input: "$",
-                  default: 5,
-                  required: false
-                }
+              - name: enabled
+                label: "Enable gift wrapping"
+                widget: boolean
+                default: true
+                required: false
+              - name: label
+                label: "Gift wrap label"
+                widget: string
+                required: false
+                default: "Add gift wrapping"
+                condition:
+                  field: enabled
+                  eq: true
+              - name: description
+                label: "Gift wrap description"
+                widget: string
+                required: false
+                default: "Hand-wrapped in kraft paper, twine, and dried botanical sprig."
+                condition:
+                  field: enabled
+                  eq: true
+              - name: price
+                label: "Gift wrap price"
+                widget: number
+                value_type: float
+                min: 0.01
+                max: 100
+                step: 0.01
+                before_input: "$"
+                default: 5
+                required: false
+                hint: "Paid gift wrap requires a positive price between $0.01 and $100.00. A $0 or blank price disables gift wrapping at runtime."
+                condition:
+                  field: enabled
+                  eq: true
           - name: shippingMilestones
             label: "Cart reward tiers"
             widget: list

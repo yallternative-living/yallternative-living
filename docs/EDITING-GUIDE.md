@@ -20,7 +20,7 @@ Your dashboard is organized into clean, partitioned sections in the left sidebar
 
 ### Store Operations (Sections)
 1. **Shop & Catalog Settings** — Your store mechanics:
-   - **Shop details & shipping** (first thing in the form): Etsy sync counters, free shipping threshold, **Free gift** threshold and name, cart reward tiers, and Build-Your-Own Box settings.
+   - **Shop details & shipping** (first thing in the form): Etsy sync counters, free shipping threshold, **Free gift** threshold and name, **Gift wrapping** add-on settings, cart reward tiers, and Build-Your-Own Box settings.
    - **Multi-buy deals**: Set up mix-and-match multi-buy category tiers (like *Any 2+ 2 oz Salves for $15 each*).
    - **Category sales**: Put whole categories on sale at once with percentage discounts (e.g. *15% off Body & Skin*).
    - **Gift bundles**: Create curated gift sets (*Discovery Flight*, *Everyday Armor Kit*) at a price you set.
@@ -260,6 +260,7 @@ At the top of **Shop & Catalog Settings**:
 |---|---|---|
 | **Free shipping threshold** | `Shop details & shipping` | Set the dollar amount where shipping becomes free (default is `$40`). Set to `0` to disable free shipping. |
 | **Free gift** | `Shop details & shipping` | Set **Free gift threshold** (`freeGift.threshold`, default `$60`; set to `0` to turn the free gift off) and **Free gift name** (`freeGift.name`, e.g. `Free Handcrafted Pocket Salve`) for the automatic $0 gift added to the cart drawer and Stripe Checkout once physical items reach that subtotal. |
+| **Gift wrapping** | `Shop details & shipping` | Toggle **Enable gift wrapping** (`giftWrap.enabled`) to show or hide the paid gift-wrap add-on in the cart drawer and Stripe Checkout. When enabled, edit **Gift wrap label** (blank falls back to `"Add gift wrapping"` with a non-blocking warning), **Gift wrap description**, and **Gift wrap price** (`$0.01`–`$100.00`). Saving with a `$0`, negative, or blank price while enabled is blocked because non-positive prices hide gift wrapping at runtime; toggle **Enable gift wrapping** off to pause it without erasing your saved copy or price. Check the live **Cart Drawer Gift Wrap Preview** card in the preview pane before publishing. |
 | **Etsy Live Counters** | `Shop details & shipping` | Update your live Etsy star rating (e.g. `4.9`), review count (e.g. `32`), and total sales (e.g. `105`) to keep your site trust badges synced. |
 | **Build-Your-Own Box** | `Shop details & shipping` | Set minimum items (e.g. `3`), maximum items (e.g. `5`), discount percent (e.g. `10%`), and select eligible categories for custom boxes. |
 | **Product categories** | `Product categories` | Add or rename category buttons across the top of `/shop.html`. |
@@ -579,6 +580,7 @@ The dashboard gives you control over your entire catalog, promotions, pricing, m
 | **Run category % off sale** | `Shop & Catalog Settings` → `Category sales` | Sale banner, strikethrough prices & cart discounts |
 | **Create gift bundle** | `Shop & Catalog Settings` → `Gift bundles` → Pick products & set the price | Pre-made set at the price you typed |
 | **Change free shipping minimum** | `Shop & Catalog Settings` → `Shop details & shipping` → `Free shipping threshold` | Progress bar & checkout threshold update |
+| **Update or pause gift wrapping** | `Shop & Catalog Settings` → `Shop details & shipping` → `Gift wrapping` | Toggle `Enable gift wrapping` or set `Gift wrap price` (`$0.01`–`$100.00`) and wording; preview updates live |
 | **Add market / pop-up date** | `Markets & Pop-Ups` → Add event (include ZIP code!) | Shows on event list & calculates pickup tax |
 | **Sell tickets to a workshop** | `Markets & Pop-Ups` → `Workshops & classes` → Add workshop (price + tickets available, no outside link) | Buy Tickets button on the Events page; spots count down as they sell |
 | **Feature customer review** | `Customer Reviews` → Check "Feature on homepage?" | Displays in homepage testimonials carousel |

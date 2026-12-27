@@ -2924,6 +2924,147 @@ runTest(
 );
 
 runTest(
+  "StoreConfigPreview renders Gift Wrap pill, live cart-row card, alerts, and dark/light themes",
+  () => {
+    // 1. Active valid giftWrap
+    const activeInst = new StoreConfigPreview({
+      entry: {
+        data: {
+          shop: {
+            giftWrap: {
+              enabled: true,
+              label: "Add gift wrapping",
+              description: "Hand-wrapped in kraft paper, twine, and dried botanical sprig.",
+              price: 5
+            }
+          }
+        }
+      }
+    });
+    const darkVdom = activeInst.render();
+    assert.strictEqual(darkVdom.props["data-preview-theme"], "dark");
+    const activePill = findNodesByClass(darkVdom, "cms-stat-pill").find((p) =>
+      extractText(p).includes("Gift Wrap:")
+    );
+    assert(activePill, "Active giftWrap renders Gift Wrap status pill");
+    assert.strictEqual(extractText(activePill), "Gift Wrap: +$5.00");
+    assert(
+      String(activePill.props.className || "").includes("is-accent"),
+      "Valid active giftWrap pill uses is-accent class"
+    );
+    const activeCards = findNodesByClass(darkVdom, "cms-gift-wrap-card");
+    assert.strictEqual(activeCards.length, 1, "Active giftWrap renders live preview card");
+    const cardText = extractText(activeCards[0]);
+    assert(cardText.includes("Add gift wrapping"), "Preview card shows gift wrap label");
+    assert(cardText.includes("+$5.00"), "Preview card shows formatted price");
+    assert(
+      cardText.includes("Hand-wrapped in kraft paper, twine, and dried botanical sprig."),
+      "Preview card shows gift wrap description"
+    );
+    assert(
+      cardText.includes("Positive price verified"),
+      "Valid preview card shows positive verification status"
+    );
+    assert.strictEqual(
+      findNodesByClass(darkVdom, "cms-gift-wrap-alert").length,
+      0,
+      "Valid giftWrap must not render an inline alert"
+    );
+
+    // Light theme toggle keeps pill and card intact
+    activeInst.setState({ previewTheme: "light" });
+    const lightVdom = activeInst.render();
+    assert.strictEqual(lightVdom.props["data-preview-theme"], "light");
+    assert.strictEqual(
+      findNodesByClass(lightVdom, "cms-gift-wrap-card").length,
+      1,
+      "Light theme renders giftWrap preview card"
+    );
+
+    // 2. Disabled giftWrap renders muted Off pill and hides active preview card
+    const offVdom = new StoreConfigPreview({
+      entry: {
+        data: {
+          shop: {
+            giftWrap: {
+              enabled: false,
+              label: "Add gift wrapping",
+              price: 5
+            }
+          }
+        }
+      }
+    }).render();
+    const offPill = findNodesByClass(offVdom, "cms-stat-pill").find((p) =>
+      extractText(p).includes("Gift Wrap:")
+    );
+    assert(offPill, "Disabled giftWrap renders Gift Wrap: Off pill");
+    assert.strictEqual(extractText(offPill), "Gift Wrap: Off");
+    assert(
+      String(offPill.props.className || "").includes("is-muted"),
+      "Disabled giftWrap pill carries is-muted class"
+    );
+    assert.strictEqual(
+      findNodesByClass(offVdom, "cms-gift-wrap-card").length,
+      0,
+      "Disabled giftWrap omits active cart-row preview card"
+    );
+
+    // 3. Enabled with $0 price renders warning pill and blocking inline role="alert"
+    const zeroPriceVdom = new StoreConfigPreview({
+      entry: {
+        data: {
+          shop: {
+            giftWrap: {
+              enabled: true,
+              label: "Add gift wrapping",
+              price: 0
+            }
+          }
+        }
+      }
+    }).render();
+    const zeroPill = findNodesByClass(zeroPriceVdom, "cms-stat-pill").find((p) =>
+      extractText(p).includes("Gift Wrap:")
+    );
+    assert(
+      zeroPill && String(zeroPill.props.className || "").includes("is-warning"),
+      "Zero-price giftWrap pill carries is-warning class"
+    );
+    const zeroAlerts = findNodesByClass(zeroPriceVdom, "cms-gift-wrap-alert");
+    assert.strictEqual(zeroAlerts.length, 1, "Zero-price giftWrap renders inline alert");
+    assert.strictEqual(zeroAlerts[0].props.role, "alert");
+    assert(
+      extractText(zeroAlerts[0]).includes("$0.01"),
+      "Zero-price inline alert explains positive price requirement"
+    );
+
+    // 4. Enabled with blank label falls back to "Add gift wrapping" and shows warning alert
+    const blankLabelVdom = new StoreConfigPreview({
+      entry: {
+        data: {
+          shop: {
+            giftWrap: {
+              enabled: true,
+              label: "",
+              price: 5
+            }
+          }
+        }
+      }
+    }).render();
+    const blankLabelCard = findNodesByClass(blankLabelVdom, "cms-gift-wrap-card")[0];
+    assert(
+      extractText(blankLabelCard).includes("Add gift wrapping"),
+      "Blank label falls back to 'Add gift wrapping' in preview card"
+    );
+    const blankLabelAlerts = findNodesByClass(blankLabelVdom, "cms-gift-wrap-alert");
+    assert.strictEqual(blankLabelAlerts.length, 1, "Blank label renders inline warning alert");
+    assert.strictEqual(blankLabelAlerts[0].props.role, "alert");
+  }
+);
+
+runTest(
   "SocialFeedPreview mirrors storefront Instagram/Reel badges, View Post, Shop fallback, and invalid URL notice",
   () => {
     const vdom = new SocialFeedPreview({

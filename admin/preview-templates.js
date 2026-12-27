@@ -1935,7 +1935,11 @@
 
   var StoreConfigPreview = createClass({
     getInitialState: function () {
-      return { previewTheme: "dark", catalogRevision: catalogState.revision };
+      return {
+        previewTheme: "dark",
+        catalogRevision: catalogState.revision,
+        giftWrapChecked: true
+      };
     },
 
     componentDidMount: function () {
@@ -2174,6 +2178,59 @@
           (customBoxEligibleCount !== null ? " \u00b7 " + customBoxEligibleCount + " eligible" : "")
         : "";
 
+      var giftWrap = shop.giftWrap && typeof shop.giftWrap === "object" ? shop.giftWrap : null;
+      var giftWrapEnabled = Boolean(giftWrap && giftWrap.enabled === true);
+      var giftWrapIssues =
+        giftWrap && validationRules && typeof validationRules.validateGiftWrap === "function"
+          ? validationRules.validateGiftWrap(giftWrap)
+          : [];
+      var giftWrapErrors = giftWrapIssues.filter(function (issue) {
+        return issue && issue.severity === "error";
+      });
+      var giftWrapWarnings = giftWrapIssues.filter(function (issue) {
+        return issue && issue.severity !== "error";
+      });
+      var rawGiftWrapPrice = giftWrap ? giftWrap.price : null;
+      var isGiftWrapPriceBlank =
+        rawGiftWrapPrice === null ||
+        rawGiftWrapPrice === undefined ||
+        (typeof rawGiftWrapPrice === "string" && !rawGiftWrapPrice.trim());
+      var parsedGiftWrapPrice =
+        !isGiftWrapPriceBlank &&
+        typeof rawGiftWrapPrice !== "boolean" &&
+        typeof rawGiftWrapPrice !== "object"
+          ? Number(rawGiftWrapPrice)
+          : NaN;
+      var giftWrapPriceValid =
+        isFinite(parsedGiftWrapPrice) &&
+        parsedGiftWrapPrice >= 0.01 &&
+        parsedGiftWrapPrice <= 100;
+      var giftWrapPriceStr = giftWrapPriceValid
+        ? "+$" + (Math.round(parsedGiftWrapPrice * 100) / 100).toFixed(2)
+        : "";
+      var giftWrapLabel = safeString(giftWrap && giftWrap.label, "Add gift wrapping");
+      var giftWrapDescription = safeString(giftWrap && giftWrap.description, "");
+      var giftWrapChecked =
+        this.state && typeof this.state.giftWrapChecked === "boolean"
+          ? this.state.giftWrapChecked
+          : true;
+      var giftWrapHasError = giftWrapErrors.length > 0 || (giftWrapEnabled && !giftWrapPriceValid);
+      var giftWrapHasWarning = !giftWrapHasError && giftWrapWarnings.length > 0;
+      var giftWrapPillClass = "cms-stat-pill";
+      var giftWrapPillText = "Gift Wrap: Off";
+      if (!giftWrapEnabled) {
+        giftWrapPillClass += " is-muted";
+      } else if (giftWrapHasError) {
+        giftWrapPillClass += " is-warning";
+        giftWrapPillText = "Gift Wrap: Needs price";
+      } else if (giftWrapHasWarning) {
+        giftWrapPillClass += " is-warning";
+        giftWrapPillText = "Gift Wrap: " + giftWrapPriceStr;
+      } else {
+        giftWrapPillClass += " is-accent";
+        giftWrapPillText = "Gift Wrap: " + giftWrapPriceStr;
+      }
+
       return h(
         "div",
         { className: "cms-preview-wrapper", "data-preview-theme": previewTheme },
@@ -2220,7 +2277,8 @@
                     },
                     customBoxPillText
                   )
-                : null
+                : null,
+              h("span", { className: giftWrapPillClass }, giftWrapPillText)
             ),
             customBoxHasIssues
               ? h(
@@ -2249,6 +2307,79 @@
                       );
                     })
                   )
+                )
+              : null,
+            giftWrapEnabled
+              ? h(
+                  "div",
+                  { className: "cms-gift-wrap-card" },
+                  h("div", { className: "cms-gift-wrap-eyebrow" }, "Cart Drawer Gift Wrap Preview"),
+                  h(
+                    "label",
+                    { className: "cms-gift-wrap-row" },
+                    h("input", {
+                      type: "checkbox",
+                      className: "cms-gift-wrap-checkbox",
+                      checked: giftWrapChecked,
+                      onChange: function (e) {
+                        self.setState({ giftWrapChecked: Boolean(e && e.target && e.target.checked) });
+                      }
+                    }),
+                    h(
+                      "span",
+                      { className: "cms-gift-wrap-content" },
+                      h(
+                        "span",
+                        { className: "cms-gift-wrap-head" },
+                        h("span", { className: "cms-gift-wrap-label" }, giftWrapLabel),
+                        h(
+                          "span",
+                          {
+                            className:
+                              "cms-gift-wrap-price" + (giftWrapHasError ? " is-invalid" : "")
+                          },
+                          giftWrapPriceValid ? giftWrapPriceStr : "Price required"
+                        )
+                      ),
+                      giftWrapDescription
+                        ? h("span", { className: "cms-gift-wrap-desc" }, giftWrapDescription)
+                        : null
+                    )
+                  ),
+                  giftWrapIssues.length > 0
+                    ? h(
+                        "div",
+                        {
+                          className:
+                            "cms-gift-wrap-alert" + (giftWrapHasError ? " is-error" : ""),
+                          role: "alert"
+                        },
+                        h(
+                          "div",
+                          { className: "cms-gift-wrap-alert-title" },
+                          giftWrapHasError
+                            ? "Gift wrap needs attention before saving"
+                            : "Gift wrap notice"
+                        ),
+                        h(
+                          "ul",
+                          { className: "cms-gift-wrap-alert-list" },
+                          giftWrapIssues.map(function (issue, idx) {
+                            return h(
+                              "li",
+                              { key: issue.ruleId || idx },
+                              issue.message + (issue.fix ? " " + issue.fix : "")
+                            );
+                          })
+                        )
+                      )
+                    : h(
+                        "p",
+                        { className: "cms-gift-wrap-status" },
+                        giftWrapChecked
+                          ? "Paid gift wrap active \u00b7 Positive price verified ($0.01\u2013$100.00)"
+                          : "Paid gift wrap unchecked \u00b7 Option remains available in cart drawer"
+                      )
                 )
               : null,
             milestones.length > 0

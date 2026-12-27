@@ -3954,6 +3954,120 @@
   }
 
   /**
+   * Validates shop.giftWrap settings in assets/data/catalog-config.json.
+   *
+   * Paid gift wrap is silently hidden by assets/js/storefront-utils.js and
+   * workers/checkout.js whenever enabled !== true or price <= 0. When enabled,
+   * block saves with a blank, non-numeric, <= 0 (or sub-cent), or > 100 price,
+   * and warn when label is blank so editors know the storefront falls back to
+   * "Add gift wrapping".
+   */
+  function validateGiftWrap(giftWrap) {
+    var issues = [];
+    if (giftWrap === null || giftWrap === undefined) return issues;
+
+    if (typeof giftWrap !== "object" || Array.isArray(giftWrap)) {
+      issues.push(
+        makeIssue(
+          "gift-wrap-object",
+          "error",
+          "Gift wrapping",
+          "shop.giftWrap",
+          "Gift wrapping settings are malformed and could not be read.",
+          "Re-enter the Gift wrapping toggle, wording, and price in Shop & Catalog Settings."
+        )
+      );
+      return issues;
+    }
+
+    if (giftWrap.enabled !== true) {
+      return issues;
+    }
+
+    var rawPrice = giftWrap.price;
+    var isBlankPrice =
+      rawPrice === null ||
+      rawPrice === undefined ||
+      (typeof rawPrice === "string" && !rawPrice.trim());
+
+    if (isBlankPrice) {
+      issues.push(
+        makeIssue(
+          "gift-wrap-price",
+          "error",
+          "Gift wrapping -> Gift wrap price",
+          "shop.giftWrap.price",
+          "Gift wrap price is required when gift wrapping is enabled — a blank price hides gift wrapping in the cart drawer and Stripe Checkout.",
+          "Enter a positive price from $0.01 to $100.00, or toggle Enable gift wrapping off."
+        )
+      );
+    } else if (typeof rawPrice === "boolean" || typeof rawPrice === "object") {
+      issues.push(
+        makeIssue(
+          "gift-wrap-price",
+          "error",
+          "Gift wrapping -> Gift wrap price",
+          "shop.giftWrap.price",
+          "Gift wrap price must be a number between $0.01 and $100.00.",
+          "Enter a positive price from $0.01 to $100.00, or toggle Enable gift wrapping off."
+        )
+      );
+    } else {
+      var parsedPrice = Number(rawPrice);
+      if (!Number.isFinite(parsedPrice)) {
+        issues.push(
+          makeIssue(
+            "gift-wrap-price",
+            "error",
+            "Gift wrapping -> Gift wrap price",
+            "shop.giftWrap.price",
+            "Gift wrap price must be a number between $0.01 and $100.00.",
+            "Enter a positive price from $0.01 to $100.00, or toggle Enable gift wrapping off."
+          )
+        );
+      } else if (parsedPrice < 0.01) {
+        issues.push(
+          makeIssue(
+            "gift-wrap-price",
+            "error",
+            "Gift wrapping -> Gift wrap price",
+            "shop.giftWrap.price",
+            "Gift wrap price must be at least $0.01 when gift wrapping is enabled — a $0 or negative price hides gift wrapping at runtime.",
+            "Enter a positive price from $0.01 to $100.00, or toggle Enable gift wrapping off."
+          )
+        );
+      } else if (parsedPrice > 100) {
+        issues.push(
+          makeIssue(
+            "gift-wrap-price",
+            "error",
+            "Gift wrapping -> Gift wrap price",
+            "shop.giftWrap.price",
+            "Gift wrap price cannot exceed $100.00.",
+            "Enter a positive price from $0.01 to $100.00, or toggle Enable gift wrapping off."
+          )
+        );
+      }
+    }
+
+    var rawLabel = giftWrap.label;
+    if (typeof rawLabel !== "string" || !rawLabel.trim()) {
+      issues.push(
+        makeIssue(
+          "gift-wrap-label-blank",
+          "warning",
+          "Gift wrapping -> Gift wrap label",
+          "shop.giftWrap.label",
+          'Gift wrap label is blank, so the cart drawer will fall back to "Add gift wrapping".',
+          "Enter a custom Gift wrap label if you want different copy, or leave it blank to use the default."
+        )
+      );
+    }
+
+    return issues;
+  }
+
+  /**
    * Validates the storeConfig singleton (assets/data/catalog-config.json).
    */
   function validateStoreConfig(configData, context) {
@@ -3975,6 +4089,7 @@
           liveDataUnavailable: ctx.liveDataUnavailable
         })
       )
+      .concat(validateGiftWrap(data.shop && data.shop.giftWrap))
       .concat(
         validateBundles(data.bundles, {
           productsById: ctx.productsById,
@@ -4646,6 +4761,7 @@
     isCustomBoxEligibleProduct: isCustomBoxEligibleProduct,
     countEligibleCustomBoxProducts: countEligibleCustomBoxProducts,
     validateCustomBox: validateCustomBox,
+    validateGiftWrap: validateGiftWrap,
     validateSearchExtraSynonyms: validateSearchExtraSynonyms,
     validateEventDateRanges: validateEventDateRanges,
     validateWorkshopTicketing: validateWorkshopTicketing,
