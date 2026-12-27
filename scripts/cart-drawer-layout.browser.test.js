@@ -2084,6 +2084,40 @@ async function testFreeGiftLine(browser, base) {
     JSON.stringify(giftSelectWraps)
   );
   await page.close();
+
+  // Desktop 1280x800: verify free-gift block select wrapper matches <select> width and right edge
+  // (open a fresh desktop page rather than toggling isMobile via setViewport, which reloads).
+  const desk = await openCatalogueCart(browser, base, 1280, 800, { count: 1 });
+  await desk.evaluate(async () => {
+    let n = 0;
+    while (n < 40 && !document.querySelector("#yl-cart-items .yl-cart-gift-line")) {
+      const inc = document.querySelector('#yl-cart-items [data-cart-action="inc"]');
+      if (!inc || inc.disabled) break;
+      inc.click();
+      n++;
+      await new Promise((r) => setTimeout(r, 30));
+    }
+  });
+  const desktopGiftSelectWraps = await desk.evaluate(() => {
+    const drawer = document.getElementById("yl-cart-drawer");
+    return Array.from(drawer.querySelectorAll(".yl-select-wrap > select")).map((s) => {
+      const sr = s.getBoundingClientRect();
+      const wr = s.parentElement.getBoundingClientRect();
+      return {
+        cls: s.className,
+        selW: Math.round(sr.width * 10) / 10,
+        wrapW: Math.round(wr.width * 10) / 10,
+        rightDiff: Math.round(Math.abs(sr.right - wr.right) * 10) / 10
+      };
+    });
+  });
+  check(
+    `1280x800: .yl-select-wrap matches <select> width and right edge within 1px`,
+    desktopGiftSelectWraps.some((g) => /\byl-cart-gift-select\b/.test(g.cls)) &&
+      desktopGiftSelectWraps.every((g) => g.rightDiff <= 1 && Math.abs(g.selW - g.wrapW) <= 1),
+    JSON.stringify(desktopGiftSelectWraps)
+  );
+  await desk.close();
 }
 
 async function testVariantSwitcherAndSaveForLater(browser, base) {

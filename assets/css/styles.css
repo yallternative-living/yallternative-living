@@ -10652,6 +10652,9 @@ dialog.yl-compare-modal::backdrop {
   display: flex;
   width: 100%;
 }
+.yl-select-wrap-block > select {
+  width: 100%;
+}
 .yl-compare-table .yl-select-wrap-block {
   max-width: 220px;
 }
