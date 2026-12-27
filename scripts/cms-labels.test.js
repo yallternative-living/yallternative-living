@@ -7059,12 +7059,205 @@ assert(
     assert.strictEqual(mockBanner.hidden, true, "Banner must hide when leaving an editor route");
     assert.strictEqual(mockBanner.textContent, "", "Banner text must clear when hidden");
 
-    // 11g. Help page reflects expanded behavior and collapsed sections note
+    // 11g. Claims banner dismiss button, hide/re-show state, and route reset
+    {
+      function makeMockEl(tagName) {
+        const el = {
+          tagName: String(tagName || "div").toUpperCase(),
+          className: "",
+          type: "",
+          _textContent: "",
+          hidden: false,
+          attributes: {},
+          listeners: {},
+          childNodes: [],
+          get textContent() {
+            if (this.childNodes.length) {
+              return this.childNodes.map((c) => c.textContent).join("");
+            }
+            return this._textContent;
+          },
+          set textContent(val) {
+            this._textContent = String(val == null ? "" : val);
+            this.childNodes = [];
+          },
+          setAttribute(name, value) {
+            this.attributes[name] = String(value);
+          },
+          getAttribute(name) {
+            return Object.prototype.hasOwnProperty.call(this.attributes, name)
+              ? this.attributes[name]
+              : null;
+          },
+          addEventListener(type, fn) {
+            if (!this.listeners[type]) this.listeners[type] = [];
+            this.listeners[type].push(fn);
+          },
+          click() {
+            const fns = this.listeners.click || [];
+            for (const fn of fns) fn({ target: this });
+          },
+          appendChild(child) {
+            this.childNodes.push(child);
+            return child;
+          }
+        };
+        return el;
+      }
+
+      const domBanner = makeMockEl("div");
+      domBanner.hidden = true;
+      let activeControls = [
+        makeMockControl({
+          tagName: "TEXTAREA",
+          keyPath: "blurb",
+          label: "Short blurb",
+          value: "Soothes inflamed skin fast."
+        })
+      ];
+      const domDoc = {
+        createElement(tag) {
+          return makeMockEl(tag);
+        },
+        querySelectorAll() {
+          return activeControls;
+        },
+        getElementById(id) {
+          return id === "cms-claims-banner" ? domBanner : null;
+        }
+      };
+
+      const routeA = "#/collections/products/entries/woodland-salve";
+      syncClaimsWarningBanner(domDoc, routeA);
+      assert.strictEqual(domBanner.hidden, false, "DOM claims banner must show when claim matched");
+      assert.strictEqual(domBanner.childNodes.length, 1, "DOM claims banner must render a header");
+      const header = domBanner.childNodes[0];
+      assert.strictEqual(header.className, "cms-error-card__header");
+      const textNode = header.childNodes[0];
+      const dismissBtn = header.childNodes[1];
+      assert(
+        textNode && textNode.textContent.includes('"Soothes inflamed"'),
+        "Claims banner header must include warning text"
+      );
+      assert(dismissBtn && dismissBtn.tagName === "BUTTON", "Claims banner must render a button");
+      assert.strictEqual(dismissBtn.type, "button", "Dismiss control must be type=button");
+      assert.strictEqual(
+        dismissBtn.className,
+        "cms-error-card__dismiss",
+        "Dismiss control must use .cms-error-card__dismiss"
+      );
+      assert.strictEqual(
+        dismissBtn.getAttribute("aria-label"),
+        "Dismiss claims heads-up",
+        "Dismiss button must have accessible aria-label"
+      );
+
+      // Clicking Dismiss hides the banner and keeps it hidden on repeated scans of the same claim
+      dismissBtn.click();
+      assert.strictEqual(domBanner.hidden, true, "Clicking Dismiss must hide #cms-claims-banner");
+      syncClaimsWarningBanner(domDoc, routeA);
+      assert.strictEqual(
+        domBanner.hidden,
+        true,
+        "Repeated scan with same claim on same route must keep banner dismissed"
+      );
+
+      // A new or changed claim re-shows the banner
+      activeControls = [
+        makeMockControl({
+          tagName: "TEXTAREA",
+          keyPath: "blurb",
+          label: "Short blurb",
+          value: "Soothes inflamed skin and keeps mosquitoes away."
+        })
+      ];
+      syncClaimsWarningBanner(domDoc, routeA);
+      assert.strictEqual(
+        domBanner.hidden,
+        false,
+        "New or changed claim text must re-show #cms-claims-banner"
+      );
+
+      // Dismiss again, then clear all claims -> re-entering same claim must show banner
+      domBanner.childNodes[0].childNodes[1].click();
+      assert.strictEqual(domBanner.hidden, true, "Second dismissal must hide banner");
+      activeControls = [
+        makeMockControl({
+          tagName: "TEXTAREA",
+          keyPath: "blurb",
+          label: "Short blurb",
+          value: "Warm pine and beeswax scent."
+        })
+      ];
+      syncClaimsWarningBanner(domDoc, routeA);
+      assert.strictEqual(domBanner.hidden, true, "Resolving claims must keep banner hidden");
+      activeControls = [
+        makeMockControl({
+          tagName: "TEXTAREA",
+          keyPath: "blurb",
+          label: "Short blurb",
+          value: "Soothes inflamed skin and keeps mosquitoes away."
+        })
+      ];
+      syncClaimsWarningBanner(domDoc, routeA);
+      assert.strictEqual(
+        domBanner.hidden,
+        false,
+        "Re-introducing a claim after resolving all claims must re-show banner"
+      );
+
+      // Dismiss, leave route, and re-enter with the same claim -> must show banner again
+      domBanner.childNodes[0].childNodes[1].click();
+      assert.strictEqual(domBanner.hidden, true, "Dismissal before route exit must hide banner");
+      syncClaimsWarningBanner(domDoc, "#/collections/products");
+      assert.strictEqual(domBanner.hidden, true, "Non-editor route must hide banner");
+      syncClaimsWarningBanner(domDoc, routeA);
+      assert.strictEqual(
+        domBanner.hidden,
+        false,
+        "Re-entering editor route after leaving must reset dismissal and show banner"
+      );
+
+      // Clean up module state
+      syncClaimsWarningBanner(domDoc, "#/collections/products");
+    }
+
+    // 11h. Editor bottom scroll padding & claims dismiss CSS invariants
+    assert(
+      adminCss.includes(
+        'body:has(.cms-overlay-dock[data-cms-view="editor"]) .app-shell .content'
+      ) &&
+        adminCss.includes(
+          "padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px))"
+        ) &&
+        mobileMediaMatch[1].includes(
+          'body:has(.cms-overlay-dock[data-cms-view="editor"]) .app-shell .content'
+        ) &&
+        mobileMediaMatch[1].includes(
+          "padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px))"
+        ),
+      "admin/admin.css must reserve 64px desktop and 76px mobile bottom scroll padding on .app-shell .content in editor view"
+    );
+    assert(
+      /#cms-claims-banner\s+\.cms-error-card__dismiss\s*\{[^}]*min-width:\s*44px;[^}]*min-height:\s*44px;/s.test(
+        adminCss
+      ),
+      "admin/admin.css must size #cms-claims-banner .cms-error-card__dismiss to at least 44x44px"
+    );
+
+    // 11i. Help page reflects expanded behavior, collapsed sections note, bottom-right position, and dismissal
     const helpPlain = screenText(helpHtml);
     assert(
       helpPlain.includes("any open field across the editor") &&
         helpPlain.includes("collapsed sections are checked once opened"),
       "admin/help.html must document the expanded live banner and collapsed sections behavior"
+    );
+    assert(
+      helpPlain.includes("bottom-right corner") &&
+        helpPlain.includes("dismiss it while drafting") &&
+        !helpPlain.includes("banner appears at the top") &&
+        !helpPlain.includes("banner at the top of the editor"),
+      "admin/help.html must state that claims and pre-save banners appear in the bottom-right corner and that the live claims banner can be dismissed"
     );
 
     console.log("✓ Expanded live CMS claims banner & 68-rule copy-claims parity verified");
