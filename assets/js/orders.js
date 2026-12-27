@@ -1552,7 +1552,11 @@
   var activeClaimState = null;
 
   function getA11y() {
-    return typeof window !== "undefined" && window.YL_A11y ? window.YL_A11y : null;
+    if (typeof window !== "undefined" && window.YL_A11y) return window.YL_A11y;
+    if (typeof module !== "undefined" && module.exports && typeof require === "function") {
+      return require("./modules/a11y-focus-live.js");
+    }
+    return null;
   }
 
   function focusControl(el) {
@@ -1569,51 +1573,12 @@
     }
   }
 
-  function toElementList(target) {
-    if (!target) return [];
-    if (typeof target.getAttribute === "function" && typeof target.setAttribute === "function") {
-      return [target];
-    }
-    if (Array.isArray(target)) return target;
-    if (typeof target.length === "number" && typeof target !== "string") {
-      return Array.from(target);
-    }
-    return [];
-  }
-
   function setFieldErrorState(target, errorId, options) {
     var a11y = getA11y();
     if (a11y && typeof a11y.setFieldError === "function") {
       return a11y.setFieldError(target, errorId, options);
     }
-    var opts = options && typeof options === "object" ? options : {};
-    var elements = toElementList(target);
-    var idToken = typeof errorId === "string" ? errorId.trim() : "";
-    var updated = false;
-    for (var i = 0; i < elements.length; i++) {
-      var node = elements[i];
-      if (!node || typeof node.setAttribute !== "function") continue;
-      node.setAttribute("aria-invalid", "true");
-      if (idToken) {
-        var existing =
-          typeof node.getAttribute === "function"
-            ? node.getAttribute("aria-describedby") || ""
-            : "";
-        var tokens = existing
-          .trim()
-          .split(/\s+/)
-          .filter(function (token) {
-            return token && token !== idToken;
-          });
-        tokens.unshift(idToken);
-        node.setAttribute("aria-describedby", tokens.join(" "));
-      }
-      updated = true;
-    }
-    if (opts.focus && elements.length) {
-      focusControl(elements[0]);
-    }
-    return updated;
+    return false;
   }
 
   function clearFieldErrorState(target, errorId) {
@@ -1621,32 +1586,7 @@
     if (a11y && typeof a11y.clearFieldError === "function") {
       return a11y.clearFieldError(target, errorId);
     }
-    var elements = toElementList(target);
-    var idToken = typeof errorId === "string" ? errorId.trim() : "";
-    var updated = false;
-    for (var i = 0; i < elements.length; i++) {
-      var node = elements[i];
-      if (!node || typeof node.removeAttribute !== "function") continue;
-      node.removeAttribute("aria-invalid");
-      if (idToken && typeof node.getAttribute === "function") {
-        var existing = node.getAttribute("aria-describedby") || "";
-        if (existing.trim()) {
-          var remaining = existing
-            .trim()
-            .split(/\s+/)
-            .filter(function (token) {
-              return token && token !== idToken;
-            });
-          if (remaining.length) {
-            node.setAttribute("aria-describedby", remaining.join(" "));
-          } else {
-            node.removeAttribute("aria-describedby");
-          }
-        }
-      }
-      updated = true;
-    }
-    return updated;
+    return false;
   }
 
   function ensureClaimPhotoStatusRegion(parentEl) {
