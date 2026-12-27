@@ -3937,6 +3937,91 @@ async function run() {
   );
 
   await checkAsync(
+    "syncPdp keeps #pdpExpressCheckout mounted on physical products when cart opts.isPickup() is true",
+    async () => {
+      const origWindow = global.window;
+      const origDoc = global.document;
+      let mountedCount = 0;
+      let unmountedCount = 0;
+
+      const mountEl = {
+        id: "pdpExpressCheckout",
+        hidden: true,
+        parentNode: null,
+        setAttribute() {},
+        getAttribute() {
+          return null;
+        }
+      };
+      const buyBtn = {
+        id: "pdpBuyNow",
+        hidden: false,
+        disabled: false,
+        dataset: {
+          itemId: "sleep-salve",
+          itemName: "Sleep Salve",
+          itemPrice: "22",
+          itemQuantity: "1"
+        },
+        getAttribute(name) {
+          if (name === "data-item-id") return this.dataset.itemId;
+          if (name === "data-item-price") return this.dataset.itemPrice;
+          if (name === "data-item-quantity") return this.dataset.itemQuantity;
+          return null;
+        }
+      };
+      global.window = {
+        Stripe: () => ({
+          elements: () => ({
+            create: () => ({
+              on: (ev, cb) => {
+                if (ev === "ready") cb({ availablePaymentMethods: { applePay: true } });
+              },
+              mount: () => {
+                mountedCount++;
+              },
+              unmount: () => {
+                unmountedCount++;
+              },
+              destroy: () => {}
+            }),
+            update: () => {}
+          })
+        })
+      };
+      global.document = {
+        getElementById: (id) =>
+          id === "pdpExpressCheckout" ? mountEl : id === "pdpBuyNow" ? buyBtn : null
+      };
+
+      try {
+        delete require.cache[require.resolve(path.join(ROOT, "assets/js/express-checkout.js"))];
+        const freshClient = require(path.join(ROOT, "assets/js/express-checkout.js"));
+        const res = await freshClient.syncPdp({
+          pk: "pk_test_pdp_pickup_decoupled",
+          mountEl,
+          buyNowBtn: buyBtn,
+          freeShippingThresholdCents: 4000,
+          isPickup: () => true,
+          readBuyNowItem: () => ({ id: "sleep-salve", qty: 1 }),
+          buildBuyNowPayload: (it, extra) => ({ items: [it], ...(extra || {}) })
+        });
+        assert.strictEqual(
+          res.mounted,
+          true,
+          "physical PDP stays mounted even when isPickup() is true"
+        );
+        assert.strictEqual(mountedCount, 1, "mounts Express Checkout element");
+        assert.strictEqual(unmountedCount, 0, "never unmounts due to cart pickup flag");
+        assert.strictEqual(mountEl.hidden, false, "#pdpExpressCheckout remains visible");
+      } finally {
+        global.window = origWindow;
+        global.document = origDoc;
+      }
+    }
+  );
+
+  await checkAsync(
     "Round 3: shippingTampered settles GC/inventory/order while halting fulfillment and alerting owner",
     async () => {
       const origFetch = global.fetch;
@@ -4353,6 +4438,200 @@ async function run() {
         assert.notStrictEqual(parsed[0].v, parsed[1].v, "variants remain distinct");
       } finally {
         global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
+    "checkoutSource propagates through express-checkout.js, /api/express-checkout metadata, and /api/order-summary",
+    async () => {
+      const origFetch = global.fetch;
+      const capturedSources = [];
+      try {
+        global.fetch = makeFetchMock(async (url, opts) => {
+          if (url.includes("/v1/payment_intents") && opts && opts.method === "POST") {
+            const params = new URLSearchParams(opts.body);
+            capturedSources.push(params.get("metadata[yl_checkout_source]"));
+            return new Response(
+              JSON.stringify({ id: "pi_src_test_001", client_secret: "pi_src_test_001_secret" }),
+              { status: 200 }
+            );
+          }
+          return null;
+        });
+        const env = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          STRIPE_TAX_ENABLED: "false"
+        };
+
+        for (const [input, expected] of [
+          ["buy_now", "buy_now"],
+          ["cart", "cart"],
+          [undefined, "cart"],
+          ["BUY_NOW", "cart"],
+          ["tampered", "cart"],
+          [123, "cart"]
+        ]) {
+          const payload = {
+            action: "create",
+            items: [{ id: sampleProduct.id, qty: 1 }],
+            shippingAddress: { country: "US", state: "SC", postal_code: "29356" }
+          };
+          if (input !== undefined) payload.checkoutSource = input;
+          const res = await worker.fetch(
+            new Request(`${SITE}/api/express-checkout`, {
+              method: "POST",
+              headers: { "Content-Type": "application/json", Origin: SITE },
+              body: JSON.stringify(payload)
+            }),
+            env,
+            { waitUntil() {} }
+          );
+          assert.strictEqual(
+            res.status,
+            200,
+            `express create accepts checkoutSource=${String(input)}`
+          );
+          assert.strictEqual(
+            capturedSources[capturedSources.length - 1],
+            expected,
+            `express metadata.yl_checkout_source coerces ${String(input)} -> ${expected}`
+          );
+        }
+      } finally {
+        global.fetch = origFetch;
+      }
+
+      // Order summary returns checkoutSource for PaymentIntents and defaults legacy PIs to "cart"
+      const summaryMod = await import(
+        pathToFileURL(path.join(ROOT, "workers/routes/order-summary.js")).href
+      );
+      for (const [metaSource, expected] of [
+        ["buy_now", "buy_now"],
+        ["cart", "cart"],
+        [undefined, "cart"],
+        ["invalid", "cart"]
+      ]) {
+        const meta = {
+          yl_checkout_flow: "express",
+          yl_subtotal_cents: "2200",
+          yl_shipping_cents: "1000",
+          yl_has_physical: "true"
+        };
+        if (metaSource !== undefined) meta.yl_checkout_source = metaSource;
+        const sumEnv = {
+          SITE_ORIGIN: SITE,
+          STRIPE_SECRET_KEY: "sk_test_express",
+          fetchImpl: async () =>
+            new Response(
+              JSON.stringify({
+                id: "pi_test_src_999",
+                status: "succeeded",
+                amount: 3200,
+                amount_received: 3200,
+                currency: "usd",
+                created: 1700000000,
+                metadata: meta
+              }),
+              { status: 200 }
+            )
+        };
+        const sumReq = new Request(`${SITE}/api/order-summary`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: SITE },
+          body: JSON.stringify({ sessionId: "pi_test_src_999" })
+        });
+        const sumRes = await summaryMod.handleOrderSummary(sumReq, sumEnv, SITE);
+        const sumData = await sumRes.json();
+        assert.strictEqual(sumRes.status, 200);
+        assert.strictEqual(
+          sumData.checkoutSource,
+          expected,
+          `order-summary PI checkoutSource maps ${String(metaSource)} -> ${expected}`
+        );
+      }
+
+      // Client express-checkout.js sends checkoutSource="buy_now" on pdp surface and "cart" on cart surface
+      const origWindow = global.window;
+      const origFetchClient = global.fetch;
+      try {
+        for (const [surface, expected] of [
+          ["pdp", "buy_now"],
+          ["cart", "cart"]
+        ]) {
+          const listeners = {};
+          let postedCreateBody = null;
+          global.window = {
+            location: { origin: SITE },
+            Stripe: () => ({
+              elements: () => ({
+                update: () => {},
+                submit: async () => ({}),
+                create: () => ({
+                  on: (ev, cb) => {
+                    listeners[ev] = cb;
+                  },
+                  mount: () => {},
+                  unmount: () => {},
+                  destroy: () => {}
+                })
+              }),
+              confirmPayment: async () => ({ paymentIntent: { status: "succeeded" } })
+            })
+          };
+          Object.defineProperty(global.window, "location", {
+            configurable: true,
+            get: () => ({ origin: SITE }),
+            set: () => {}
+          });
+          global.fetch = async (url, opts) => {
+            if (String(url).includes("/api/express-checkout")) {
+              postedCreateBody = JSON.parse(opts.body);
+              return {
+                ok: true,
+                status: 200,
+                json: async () => ({
+                  ok: true,
+                  paymentIntentId: "pi_client_src_1",
+                  clientSecret: "pi_client_src_1_secret"
+                })
+              };
+            }
+            throw new Error("Unexpected client fetch: " + url);
+          };
+
+          const mountEl = {
+            hidden: true,
+            setAttribute: () => {},
+            removeAttribute: () => {}
+          };
+          await expressClient.mount({
+            surface,
+            pk: "pk_test_surface_12345",
+            mountEl,
+            amountCents: 2200,
+            getPayload: () => ({ items: [{ id: sampleProduct.id, qty: 1 }] })
+          });
+          listeners.confirm({
+            billingDetails: { email: "buyer@example.com", name: "Buyer" },
+            shippingAddress: {
+              name: "Buyer",
+              address: { country: "US", state: "SC", postal_code: "29356" }
+            }
+          });
+          await new Promise((r) => setTimeout(r, 20));
+          assert.ok(postedCreateBody, `express-checkout.js posted create body for ${surface}`);
+          assert.strictEqual(
+            postedCreateBody.checkoutSource,
+            expected,
+            `express-checkout.js surface="${surface}" sends checkoutSource="${expected}"`
+          );
+          expressClient.unmount(surface);
+        }
+      } finally {
+        global.window = origWindow;
+        global.fetch = origFetchClient;
       }
     }
   );

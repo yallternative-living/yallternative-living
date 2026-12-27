@@ -359,16 +359,24 @@ async function run() {
         check("the sheet holds a Salves category pill", pill !== null);
         await sleep(400);
         const apply = await page.evaluate(() => {
+          const clear = document.getElementById("shopSheetClearBtn");
           const btn = document.getElementById("shopSheetApplyBtn");
           const count = document.getElementById("shopSheetApplyCount");
-          if (!btn || !count) return null;
+          if (!clear || !btn || !count) return null;
           const r = btn.getBoundingClientRect();
+          const cr = clear.getBoundingClientRect();
           return {
             text: btn.textContent.replace(/\s+/g, " ").trim(),
             count: count.textContent.trim(),
             cards: document.querySelectorAll("#shopGrid > .card").length,
             h: Math.round(r.height),
-            visible: btn.offsetParent !== null
+            scrollWidth: btn.scrollWidth,
+            clientWidth: btn.clientWidth,
+            visible: btn.offsetParent !== null,
+            clearH: Math.round(cr.height),
+            clearScrollWidth: clear.scrollWidth,
+            clearClientWidth: clear.clientWidth,
+            clearVisible: clear.offsetParent !== null
           };
         });
         check("the sheet's Apply button and its count exist", apply !== null);
@@ -385,6 +393,18 @@ async function run() {
             apply.text
           );
           check("Apply is a 44px target", apply.visible && apply.h >= 44, `h=${apply.h}`);
+          check(
+            "Apply label does not clip horizontally",
+            apply.scrollWidth <= apply.clientWidth,
+            `scrollWidth=${apply.scrollWidth} clientWidth=${apply.clientWidth}`
+          );
+          check(
+            "Clear all is a 44px target without horizontal clipping",
+            apply.clearVisible &&
+              apply.clearH >= 44 &&
+              apply.clearScrollWidth <= apply.clearClientWidth,
+            `h=${apply.clearH} scrollWidth=${apply.clearScrollWidth} clientWidth=${apply.clearClientWidth}`
+          );
         }
         await shot(page, `grid-sheet-apply-${vp.width}`);
         await page.click("#shopSheetApplyBtn");
@@ -1673,6 +1693,169 @@ async function run() {
         JSON.stringify(flags.filter((f) => f.underHeart).slice(0, 4))
       );
       await page.browserContext().close();
+
+      /* Filter sheet footer buttons: no horizontal clipping and >= 44px height
+         at 390x844 and 320x568 in both English and Spanish. */
+      for (const vp of [PHONE, NARROW]) {
+        for (const lang of ["en", "es"]) {
+          console.log(
+            `\n10d. Filter sheet footer buttons fit without clipping [${vp.name}, ${lang}]`
+          );
+          const pagePath = lang === "es" ? "/shop.html?lang=es" : "/shop.html";
+          const sheetPage = await openPage(browser, base, vp, pagePath);
+          if (lang === "es") {
+            await sheetPage.waitForFunction(
+              () =>
+                document.documentElement.getAttribute("data-yl-lang") === "es" ||
+                document.documentElement.lang === "es",
+              { timeout: 10000 }
+            );
+            await sleep(250);
+          }
+          const openBtn = await sheetPage.$("#shopFilterOpenBtn");
+          check(`Filter button exists [${vp.name}, ${lang}]`, openBtn !== null);
+          if (openBtn) {
+            await openBtn.click();
+            await sleep(400);
+            const footerMetrics = await sheetPage.evaluate(() => {
+              const clear = document.getElementById("shopSheetClearBtn");
+              const applyBtn = document.getElementById("shopSheetApplyBtn");
+              const count = document.getElementById("shopSheetApplyCount");
+              if (!clear || !applyBtn || !count) return null;
+              const cr = clear.getBoundingClientRect();
+              const ar = applyBtn.getBoundingClientRect();
+              return {
+                clearText: clear.textContent.replace(/\s+/g, " ").trim(),
+                applyText: applyBtn.textContent.replace(/\s+/g, " ").trim(),
+                countText: count.textContent.trim(),
+                clearVisible: clear.offsetParent !== null,
+                applyVisible: applyBtn.offsetParent !== null,
+                clearHeight: Math.round(cr.height),
+                clearScrollWidth: clear.scrollWidth,
+                clearClientWidth: clear.clientWidth,
+                applyHeight: Math.round(ar.height),
+                applyScrollWidth: applyBtn.scrollWidth,
+                applyClientWidth: applyBtn.clientWidth
+              };
+            });
+            check(
+              `sheet footer buttons render [${vp.name}, ${lang}]`,
+              footerMetrics !== null &&
+                footerMetrics.clearVisible &&
+                footerMetrics.applyVisible &&
+                footerMetrics.countText.length > 0,
+              JSON.stringify(footerMetrics)
+            );
+            if (footerMetrics) {
+              check(
+                `#shopSheetClearBtn does not clip and is >= 44px [${vp.name}, ${lang}]`,
+                footerMetrics.clearScrollWidth <= footerMetrics.clearClientWidth &&
+                  footerMetrics.clearHeight >= 44,
+                JSON.stringify(footerMetrics)
+              );
+              check(
+                `#shopSheetApplyBtn does not clip and is >= 44px [${vp.name}, ${lang}]`,
+                footerMetrics.applyScrollWidth <= footerMetrics.applyClientWidth &&
+                  footerMetrics.applyHeight >= 44,
+                JSON.stringify(footerMetrics)
+              );
+            }
+            await shot(sheetPage, `grid-sheet-footer-${vp.width}-${lang}`);
+          }
+          await sheetPage.browserContext().close();
+        }
+      }
+    }
+
+    {
+      console.log(
+        `\n10d. Desktop intro wraps without clipping and filter drawer title tracks viewport`
+      );
+      const WIDE = { name: "desktop 1440x900", width: 1440, height: 900 };
+      const page = await openPage(browser, base, WIDE, "/shop.html");
+      const desktopIntro = await page.evaluate(() => {
+        const lede = document.getElementById("shopLede");
+        const more = document.getElementById("shopLedeMoreBtn");
+        const title = document.getElementById("shopFilterSheetTitle");
+        if (!lede || !more || !title) return null;
+        return {
+          textLen: lede.textContent.trim().length,
+          scrollW: lede.scrollWidth,
+          clientW: lede.clientWidth,
+          scrollH: lede.scrollHeight,
+          clientH: lede.clientHeight,
+          moreShown: more.offsetParent !== null,
+          pageOverflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+          sheetTitle: title.textContent.trim()
+        };
+      });
+      check("desktop #shopLede, #shopLedeMoreBtn, and #shopFilterSheetTitle exist", !!desktopIntro);
+      if (desktopIntro) {
+        check(
+          "desktop #shopLede wraps cleanly with no horizontal or vertical clipping",
+          desktopIntro.textLen > 80 &&
+            desktopIntro.clientW > 0 &&
+            desktopIntro.scrollW <= desktopIntro.clientW + 1 &&
+            desktopIntro.scrollH <= desktopIntro.clientH + 1 &&
+            !desktopIntro.pageOverflow,
+          JSON.stringify(desktopIntro)
+        );
+        check(
+          "desktop keeps #shopLedeMoreBtn hidden",
+          !desktopIntro.moreShown,
+          JSON.stringify(desktopIntro)
+        );
+        check(
+          "desktop #shopFilterSheetTitle reads Filter",
+          desktopIntro.sheetTitle === "Filter",
+          JSON.stringify(desktopIntro)
+        );
+      }
+
+      await page.setViewport({
+        width: PHONE.width,
+        height: PHONE.height,
+        deviceScaleFactor: 1
+      });
+      await sleep(200);
+      const resizedPhoneTitle = await page.evaluate(() => {
+        const title = document.getElementById("shopFilterSheetTitle");
+        return title ? title.textContent.trim() : null;
+      });
+      check(
+        "resizing to phone width updates #shopFilterSheetTitle to Filter & sort",
+        resizedPhoneTitle === "Filter & sort",
+        `title=${JSON.stringify(resizedPhoneTitle)}`
+      );
+
+      await page.setViewport({
+        width: DESKTOP.width,
+        height: DESKTOP.height,
+        deviceScaleFactor: 1
+      });
+      await sleep(200);
+      const resizedDesktopTitle = await page.evaluate(() => {
+        const title = document.getElementById("shopFilterSheetTitle");
+        return title ? title.textContent.trim() : null;
+      });
+      check(
+        "resizing back to desktop width restores #shopFilterSheetTitle to Filter",
+        resizedDesktopTitle === "Filter",
+        `title=${JSON.stringify(resizedDesktopTitle)}`
+      );
+      await page.browserContext().close();
+
+      const phonePage = await openPage(browser, base, PHONE, "/shop.html");
+      const phoneSheetTitle = await phonePage.evaluate(() => {
+        const title = document.getElementById("shopFilterSheetTitle");
+        return title ? title.textContent.trim() : null;
+      });
+      check(
+        "fresh phone load sets #shopFilterSheetTitle to Filter & sort",
+        phoneSheetTitle === "Filter & sort",
+        `title=${JSON.stringify(phoneSheetTitle)}`
+      );
+      await phonePage.browserContext().close();
     }
 
     {

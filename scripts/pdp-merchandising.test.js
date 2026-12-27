@@ -643,64 +643,8 @@ assert(
   "main.js exports initPdpRitualSection function"
 );
 assert(
-  typeof mainJs.renderModalRitualHtml === "function",
-  "main.js exports renderModalRitualHtml function"
-);
-
-const modalRitualHtml = mainJs.renderModalRitualHtml(frankincenseProd, {
-  get: (id) => fixedMap[id]
-});
-assert(
-  modalRitualHtml.includes('class="pdp-ritual-section pdp-ritual-compact"'),
-  "renderModalRitualHtml produces compact modal ritual section"
-);
-assert(
-  modalRitualHtml.includes("Complete the Ritual: " + mainJs.attrEsc(frankincenseProd.ritualTitle)),
-  "renderModalRitualHtml includes ritualTitle"
-);
-assert(
-  !modalRitualHtml.includes('<label class="pdp-ritual-item') &&
-    modalRitualHtml.includes('<div class="pdp-ritual-item is-checked"'),
-  "renderModalRitualHtml wraps tiles in non-label div.pdp-ritual-item"
-);
-assert(
-  modalRitualHtml.includes(
-    'class="pdp-ritual-variant-wrap pdp-variant-group pdp-ritual-variant-group"'
-  ) &&
-    modalRitualHtml.includes('class="pdp-ritual-variant-radio"') &&
-    modalRitualHtml.includes('data-product-id="frankincense-salve"'),
-  "renderModalRitualHtml renders inline variant radio pills for multi-variant primary product"
-);
-assert(
-  !modalRitualHtml.includes(" for=") && (modalRitualHtml.match(/ id="/g) || []).length === 1,
-  "renderModalRitualHtml has no for attributes and only the outer modalRitualSection id"
-);
-
-/* Test ritualDefaults fallback */
-mockWin.YL_CONTENT = {
-  site: {
-    ritualDefaults: {
-      title: "Botanical Pairing",
-      subtitle: "Custom ritual pairing for maximum wellness."
-    }
-  }
-};
-const customRitualProd = {
-  id: "test-prod",
-  name: "Test Prod",
-  price: 15,
-  pairsWith: ["lavender-soak"]
-};
-const ritualFallbackHtml = mainJs.renderModalRitualHtml(customRitualProd, {
-  get: (id) => fixedMap[id] || { id: "lavender-soak", name: "Lavender Soak", price: 16, stock: 5 }
-});
-assert(
-  ritualFallbackHtml.includes("Complete the Ritual: Botanical Pairing"),
-  "renderModalRitualHtml falls back to ritualDefaults.title when ritualTitle is omitted"
-);
-assert(
-  ritualFallbackHtml.includes("Custom ritual pairing for maximum wellness."),
-  "renderModalRitualHtml renders ritualDefaults.subtitle"
+  mainJs.renderModalRitualHtml === undefined,
+  "main.js retires renderModalRitualHtml so photo lightbox stays focused on photos"
 );
 
 /* Test stockBadgeHTML with estimatedBatchDate */
