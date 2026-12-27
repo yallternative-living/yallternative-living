@@ -397,7 +397,9 @@ a.pdp-ritual-item-name:focus-visible {
   font-weight: 600;
   color: var(--paper, #f5efe6);
   margin: 0;
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
   overflow: hidden;
   text-overflow: ellipsis;
   line-height: 1.25;
@@ -551,22 +553,30 @@ a.pdp-ritual-item-name:focus-visible {
     padding: 8px 10px max(8px, env(safe-area-inset-bottom, 8px));
   }
   .pdp-sticky-inner {
+    flex-wrap: wrap;
     gap: 6px;
+    row-gap: 6px;
   }
+  .pdp-sticky-inner > picture,
   .pdp-sticky-thumb {
     display: none;
   }
   .pdp-sticky-info {
-    min-width: 0;
+    flex: 1 1 78px;
+    min-width: 78px;
+  }
+  :lang(es) .pdp-sticky-inner:has(.pdp-sticky-variant-wrap) .pdp-sticky-info {
+    flex: 1 1 100%;
+    min-width: 120px;
   }
   .pdp-sticky-variant-trigger {
     min-width: 88px;
     max-width: 118px;
-    padding: 0 10px;
+    padding: 0 8px;
     font-size: 0.8rem;
   }
   .pdp-sticky-add-btn {
-    padding: 0 10px;
+    padding: 0 8px;
     font-size: 0.82rem;
   }
 }
