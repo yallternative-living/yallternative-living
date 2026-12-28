@@ -716,9 +716,20 @@
   /** Where Sveltia CMS keeps the signed-in user. See readGitHubToken(). */
   var USER_STORAGE_KEY = "sveltia-cms.user";
 
+  var cachedAdminSession = null;
+
   function getAdminSession() {
     if (typeof window !== "undefined" && window && window.YL_ADMIN_SESSION) {
       return window.YL_ADMIN_SESSION;
+    }
+    if (cachedAdminSession) return cachedAdminSession;
+    if (typeof require === "function") {
+      try {
+        cachedAdminSession = require("./admin-session.js");
+        return cachedAdminSession;
+      } catch (e) {
+        return null;
+      }
     }
     return null;
   }
@@ -809,22 +820,7 @@
     if (session && typeof session.readSveltiaToken === "function") {
       return session.readSveltiaToken();
     }
-    var raw;
-    try {
-      raw = window.localStorage.getItem(USER_STORAGE_KEY);
-    } catch (e) {
-      return null;
-    }
-    if (!raw) return null;
-
-    var user;
-    try {
-      user = JSON.parse(raw);
-    } catch (e) {
-      return null;
-    }
-    if (!user || typeof user.token !== "string" || !user.token) return null;
-    return user.token;
+    return null;
   }
 
   function notifyAdminSessionExpired(status, token) {
@@ -864,20 +860,6 @@
       return;
     }
     wipeWorkspacePii();
-    try {
-      window.localStorage.removeItem(USER_STORAGE_KEY);
-    } catch (e) {
-      /* Storage unavailable */
-    }
-    if (window.location) {
-      if (typeof window.location.assign === "function") {
-        window.location.assign("/admin/");
-      } else if (typeof window.location.reload === "function") {
-        window.location.reload();
-      } else {
-        window.location.href = "/admin/";
-      }
-    }
   }
 
   /**
