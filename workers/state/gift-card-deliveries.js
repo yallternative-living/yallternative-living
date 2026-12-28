@@ -61,6 +61,38 @@ function toEpochSeconds(ms) {
   return Number.isFinite(n) && n > 0 ? Math.floor(n / 1000) : null;
 }
 
+function activeOrderDeliveryGuardSql(tableRef) {
+  return `AND NOT EXISTS (
+            SELECT 1 FROM orders o
+             WHERE o.session_id = ${tableRef}.session_id
+               AND LOWER(o.status) IN ('refunded', 'disputed', 'disputed_lost', 'cancelled', 'canceled')
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM order_change_requests r
+             WHERE r.session_id = ${tableRef}.session_id
+               AND r.request_type = 'cancel_order'
+               AND r.status = 'pending'
+          )`;
+}
+
+function mutableDeliveryGuard(now, options = {}) {
+  const leaseCutoff = now - GIFT_CARD_SEND_LEASE_MS;
+  const expectedUpdatedAt =
+    options &&
+    options.expectedUpdatedAt != null &&
+    Number.isFinite(Number(options.expectedUpdatedAt))
+      ? Math.floor(Number(options.expectedUpdatedAt))
+      : null;
+  return {
+    sql: `AND status IN ('scheduled', 'failed')
+          AND sent_at IS NULL
+          AND (sending_at IS NULL OR sending_at < ?)
+          AND (? IS NULL OR updated_at = ?)
+          ${activeOrderDeliveryGuardSql("gift_card_deliveries")}`,
+    params: [leaseCutoff, expectedUpdatedAt, expectedUpdatedAt]
+  };
+}
+
 /**
  * Evaluates buyer actionability for a gift card delivery given its own state
  * and its parent order context (order status + pending `cancel_order` hold).
@@ -269,17 +301,7 @@ export async function listDueGiftCardDeliveries(db, now = Date.now(), limit = 50
           WHERE d.status = 'scheduled' AND d.deliver_at <= ?
             AND d.sent_at IS NULL
             AND (d.sending_at IS NULL OR d.sending_at < ?)
-            AND NOT EXISTS (
-              SELECT 1 FROM orders o
-               WHERE o.session_id = d.session_id
-                 AND LOWER(o.status) IN ('refunded', 'disputed', 'disputed_lost', 'cancelled', 'canceled')
-            )
-            AND NOT EXISTS (
-              SELECT 1 FROM order_change_requests r
-               WHERE r.session_id = d.session_id
-                 AND r.request_type = 'cancel_order'
-                 AND r.status = 'pending'
-            )
+            ${activeOrderDeliveryGuardSql("d")}
           ORDER BY d.deliver_at ASC, d.session_id ASC, d.unit_key ASC
           LIMIT ?`
       )
@@ -314,34 +336,16 @@ export async function claimGiftCardDeliveryForSend(
   if (!db) return { claimed: false, leaseAt: 0 };
   const sid = text(sessionId, 255).trim();
   const ukey = text(unitKey, 64).trim();
-  const leaseCutoff = now - GIFT_CARD_SEND_LEASE_MS;
-  const expectedUpdatedAt =
-    options && Number.isFinite(Number(options.expectedUpdatedAt))
-      ? Math.floor(Number(options.expectedUpdatedAt))
-      : null;
+  const guard = mutableDeliveryGuard(now, options);
   const res = await db
     .prepare(
       `UPDATE gift_card_deliveries
           SET sending_at = ?
         WHERE session_id = ?
           AND unit_key = ?
-          AND status IN ('scheduled', 'failed')
-          AND sent_at IS NULL
-          AND (sending_at IS NULL OR sending_at < ?)
-          AND (? IS NULL OR updated_at = ?)
-          AND NOT EXISTS (
-            SELECT 1 FROM orders o
-             WHERE o.session_id = gift_card_deliveries.session_id
-               AND LOWER(o.status) IN ('refunded', 'disputed', 'disputed_lost', 'cancelled', 'canceled')
-          )
-          AND NOT EXISTS (
-            SELECT 1 FROM order_change_requests r
-             WHERE r.session_id = gift_card_deliveries.session_id
-               AND r.request_type = 'cancel_order'
-               AND r.status = 'pending'
-          )`
+          ${guard.sql}`
     )
-    .bind(now, sid, ukey, leaseCutoff, expectedUpdatedAt, expectedUpdatedAt)
+    .bind(now, sid, ukey, ...guard.params)
     .run();
   return { claimed: Number((res && res.meta && res.meta.changes) || 0) === 1, leaseAt: now };
 }
@@ -633,11 +637,7 @@ export async function updateGiftCardDelivery(
   const personalMessage = text(p.personalMessage, 1000).trim();
   const deliverOn = p.deliverOn ? text(p.deliverOn, 16).trim() : null;
   const deliverAt = Number.isFinite(Number(p.deliverAt)) ? Math.floor(Number(p.deliverAt)) : now;
-  const leaseCutoff = now - GIFT_CARD_SEND_LEASE_MS;
-  const expectedUpdatedAt =
-    options && Number.isFinite(Number(options.expectedUpdatedAt))
-      ? Math.floor(Number(options.expectedUpdatedAt))
-      : null;
+  const guard = mutableDeliveryGuard(now, options);
 
   const res = await db
     .prepare(
@@ -653,21 +653,7 @@ export async function updateGiftCardDelivery(
         WHERE session_id = ?
           AND unit_key = ?
           AND buyer_email_hash = ?
-          AND status IN ('scheduled', 'failed')
-          AND sent_at IS NULL
-          AND (sending_at IS NULL OR sending_at < ?)
-          AND (? IS NULL OR updated_at = ?)
-          AND NOT EXISTS (
-            SELECT 1 FROM orders o
-             WHERE o.session_id = gift_card_deliveries.session_id
-               AND LOWER(o.status) IN ('refunded', 'disputed', 'disputed_lost', 'cancelled', 'canceled')
-          )
-          AND NOT EXISTS (
-            SELECT 1 FROM order_change_requests r
-             WHERE r.session_id = gift_card_deliveries.session_id
-               AND r.request_type = 'cancel_order'
-               AND r.status = 'pending'
-          )`
+          ${guard.sql}`
     )
     .bind(
       recipientEmail,
@@ -679,9 +665,7 @@ export async function updateGiftCardDelivery(
       sid,
       ukey,
       hash,
-      leaseCutoff,
-      expectedUpdatedAt,
-      expectedUpdatedAt
+      ...guard.params
     )
     .run();
   if (Number((res && res.meta && res.meta.changes) || 0) !== 1) return null;

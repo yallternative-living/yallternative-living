@@ -360,67 +360,59 @@ function createClient(options, env) {
   /** One HTTP attempt. Throws errors carrying {status, retryable}. */
   async function requestOnce(model, spec) {
     const req = buildRequest(model, spec);
-    const controller = new AbortController();
-    const timer = setTimeout(function () {
-      controller.abort();
-    }, cfg.timeoutMs);
-    try {
-      const res = await doFetch(req.url, {
-        method: "POST",
-        headers: req.headers,
-        body: JSON.stringify(req.body),
-        signal: controller.signal
-      });
-      if (!res.ok) {
-        /* The body may name the model or the quota, which is exactly what a
-           maintainer needs, and never contains the key -- but truncate it so a
-           provider that echoes the request cannot paste one into a log. */
-        let detail = "";
-        try {
-          detail = String(await res.text()).slice(0, 400);
-        } catch {
-          detail = "";
-        }
-        /* A Google-style error body is {error:{status, message, details:[{reason}]}}.
-           Fold it into one line -- "PERMISSION_DENIED (API_KEY_SERVICE_BLOCKED):
-           Requests to this API ... are blocked." -- so a log, an issue row and a
-           test assertion all get the reason without the raw JSON. */
-        let compact = detail;
-        let reason = "";
-        try {
-          const parsed = JSON.parse(detail);
-          const e = Array.isArray(parsed) ? parsed[0] && parsed[0].error : parsed && parsed.error;
-          if (e && (e.status || e.message)) {
-            const info = (e.details || []).find(function (d) {
-              return d && d.reason;
-            });
-            reason = info ? String(info.reason) : "";
-            compact =
-              String(e.status || "error") +
-              (reason ? " (" + reason + ")" : "") +
-              (e.message ? ": " + String(e.message).slice(0, 200) : "");
-          }
-        } catch {
-          /* not JSON -- keep the truncated text */
-        }
-        const err = new Error(
-          "HTTP " +
-            res.status +
-            " from " +
-            cfg.provider +
-            "/" +
-            model +
-            (compact ? ": " + compact : "")
-        );
-        err.status = res.status;
-        err.reason = reason;
-        err.retryable = isRetryableStatus(res.status);
-        throw err;
+    const res = await doFetch(req.url, {
+      method: "POST",
+      headers: req.headers,
+      body: JSON.stringify(req.body),
+      signal: AbortSignal.timeout(cfg.timeoutMs)
+    });
+    if (!res.ok) {
+      /* The body may name the model or the quota, which is exactly what a
+         maintainer needs, and never contains the key -- but truncate it so a
+         provider that echoes the request cannot paste one into a log. */
+      let detail = "";
+      try {
+        detail = String(await res.text()).slice(0, 400);
+      } catch {
+        /* unreadable body -- leave detail empty */
       }
-      return await res.json();
-    } finally {
-      clearTimeout(timer);
+      /* A Google-style error body is {error:{status, message, details:[{reason}]}}.
+         Fold it into one line -- "PERMISSION_DENIED (API_KEY_SERVICE_BLOCKED):
+         Requests to this API ... are blocked." -- so a log, an issue row and a
+         test assertion all get the reason without the raw JSON. */
+      let compact = detail;
+      let reason = "";
+      try {
+        const parsed = JSON.parse(detail);
+        const e = Array.isArray(parsed) ? parsed[0] && parsed[0].error : parsed && parsed.error;
+        if (e && (e.status || e.message)) {
+          const info = (e.details || []).find(function (d) {
+            return d && d.reason;
+          });
+          reason = info ? String(info.reason) : "";
+          compact =
+            String(e.status || "error") +
+            (reason ? " (" + reason + ")" : "") +
+            (e.message ? ": " + String(e.message).slice(0, 200) : "");
+        }
+      } catch {
+        /* not JSON -- keep the truncated text */
+      }
+      const err = new Error(
+        "HTTP " +
+          res.status +
+          " from " +
+          cfg.provider +
+          "/" +
+          model +
+          (compact ? ": " + compact : "")
+      );
+      err.status = res.status;
+      err.reason = reason;
+      err.retryable = isRetryableStatus(res.status);
+      throw err;
     }
+    return await res.json();
   }
 
   /**
@@ -463,7 +455,12 @@ function createClient(options, env) {
           return JSON.parse(content);
         } catch (err) {
           lastError = err;
-          const retryable = err && (err.retryable || err.name === "AbortError" || !err.status);
+          const retryable =
+            err &&
+            (err.retryable ||
+              err.name === "TimeoutError" ||
+              err.name === "AbortError" ||
+              !err.status);
           if (retryable && attempt < cfg.maxRetries) {
             telemetry.retries++;
             await sleep(backoffMs(attempt, err && err.status));

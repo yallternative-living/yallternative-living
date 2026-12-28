@@ -27,11 +27,11 @@ Your dashboard is organized into clean, partitioned sections in the left sidebar
    - **FAQ**: Update questions and answers on shipping, returns, paying, gift cards, promo codes, ingredients, shelf life, and custom orders.
 2. **Markets & Pop-Ups** — Add upcoming pop-up markets, craft fairs, and Pride events. Upcoming dates display chronologically, and past appearances automatically archive themselves under "Where We've Been."
 3. **Customer Reviews** — Publish customer reviews and choose which glowing testimonials feature on the homepage carousel.
-4. **Social Feed Backup** — Backup Instagram posts shown in the homepage photo strip if the live Behold feed from `@yallternativeliving` is off, blank, or temporarily unreachable.
 
 ### Global Configuration (Sections)
-5. **Site Settings** — Update homepage hero copy, About page story, bio photos, logos, social share images, and toggle site features on or off.
-6. **Quiz** — The questions, answer options, and product recommendations behind the Apothecary Recommendation Quiz.
+4. **Site Settings** — Update homepage hero copy, About page story, bio photos, logos, social share images, and toggle site features on or off.
+5. **Quiz** — The questions, answer options, and product recommendations behind the Apothecary Recommendation Quiz.
+6. **Social Feed Backup** — Backup Instagram posts shown in the homepage photo strip if the live Behold feed from `@yallternativeliving` is off, blank, or temporarily unreachable.
 
 > **💡 The "Hit Save and Done" Rule:** Whenever you edit products, prices, or settings in `/admin`, simply click **Save**. You never have to worry about git branches or pull requests. Consecutive edits automatically batch together after a 3-minute quiet window and publish in one build — or whenever you want changes live right away, tap the **Publish Now** button in the bottom-right corner (it shows a badge with your pending edits) to skip the wait and publish immediately.
 
@@ -73,7 +73,10 @@ mosquitoes off"):
   appears in the bottom-right overlay dock above the publish bar before you
   save if a phrase matches a health or pesticide claim (collapsed sections are
   checked as soon as you open them; see `Help` inside `/admin` for a quick
-  summary). It never changes your words and still lets you save.
+  summary). For most flagged phrases, it never changes your words and still
+  lets you save — **the one exception is the word `"prescription"` (or
+  `"prescriptions"`)**, which hard-blocks saving in `/admin` until you rephrase
+  it (for example, to "match", "recommendation", or "routine").
 - **Post-save email review:** After you save, a second check reads only the
   wording you just changed — not the whole shop, and never anything you left
   alone. If anything slipped through, you get an email with your own sentence
@@ -106,11 +109,15 @@ changed or removed, and if the site had already added a word you later type
 yourself, yours is the one that stays. None of the added words are written into
 your product — they exist only so the search box can find the right thing.
 
-Symptoms and conditions still stay out of Search keywords, exactly as the hint
-under the field says: those go under **Site Settings → Search settings → Extra
-search words**, which only translate what a customer typed and are never shown
-anywhere. The site follows the same rule when it adds words for you, and Steven
-gets a list of anything it decided not to add.
+Symptoms, named conditions, medical/treatment words, pest/repellency words, and
+substantiation claims (like "natural", "organic", "clean", or "baby safe") must
+stay out of **both** product **Search keywords** and **Site Settings → Search
+settings → Extra search words** — entering a medical, condition, pest, or
+substantiation term in **Extra search words** hard-blocks saving in `/admin`
+(rule `search-synonyms-banned-term`). Use **Extra search words** only for
+everyday lay sensory phrases (like `"dry skin"`, `"itchy skin"`, `"sore feet"`,
+or `"porch nights"`). The site follows the same rule when it adds words for you,
+and Steven gets a list of anything it decided not to add.
 
 ### When somebody searches a medical word
 

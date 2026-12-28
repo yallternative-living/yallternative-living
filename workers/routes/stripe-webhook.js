@@ -42,6 +42,7 @@ import {
   deactivatePromotionCode,
   deleteCoupon,
   findSessionByPaymentIntent,
+  resolveSessionPromoIds,
   stripeGet,
   STRIPE_API_BASE,
   STRIPE_API_VERSION
@@ -339,7 +340,7 @@ function quoted(value) {
  * instead. A session that arrives with them already expanded (the daily
  * digest's list call) is used as-is.
  *
- * One AbortController deadline covers every page, as the analytics send has.
+ * One AbortSignal.timeout() deadline covers every page, as the analytics send has.
  * The webhook is not waiting on this -- it runs behind ctx.waitUntil -- but a
  * Stripe that never answers must not hold the isolate open either.
  *
@@ -368,8 +369,7 @@ async function lineItemsFor(session, env) {
 }
 
 async function fetchLineItems(session, env) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), OWNER_EMAIL_STRIPE_TIMEOUT_MS);
+  const signal = AbortSignal.timeout(OWNER_EMAIL_STRIPE_TIMEOUT_MS);
   const items = [];
   // `transient`: Stripe could not be asked (network, timeout, 5xx, 429) as
   // opposed to Stripe answering that there is nothing to read (a 4xx). Only
@@ -394,7 +394,7 @@ async function fetchLineItems(session, env) {
             Authorization: `Bearer ${env.STRIPE_SECRET_KEY}`,
             "Stripe-Version": STRIPE_API_VERSION
           },
-          signal: controller.signal
+          signal
         }
       );
       if (!res || !res.ok) {
@@ -409,15 +409,14 @@ async function fetchLineItems(session, env) {
     }
     return { items, truncated: true };
   } catch (err) {
+    const timedOut = err && (err.name === "TimeoutError" || err.name === "AbortError");
     console.warn(
       "Non-fatal: could not read the line items for",
       session.id,
-      err && err.name === "AbortError" ? "(timed out)" : err && err.message
+      timedOut ? "(timed out)" : err && err.message
     );
     transient = true;
     return partial();
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -1567,40 +1566,7 @@ async function settleRedemption(session, env) {
   ) {
     // Handle promotion codes entered manually inside Stripe's hosted Checkout
     // (`allow_promotion_codes=true`), where metadata.promo_id is absent.
-    const manualPromoIds = new Set();
-    const collectPromoIds = (list) => {
-      if (!Array.isArray(list)) return;
-      for (const entry of list) {
-        const d = (entry && entry.discount) || entry;
-        const pc = d && d.promotion_code;
-        if (typeof pc === "string" && pc.trim()) manualPromoIds.add(pc.trim());
-        else if (pc && typeof pc.id === "string" && pc.id.trim()) manualPromoIds.add(pc.id.trim());
-      }
-    };
-    collectPromoIds(session.discounts);
-    collectPromoIds(session.total_details && session.total_details.breakdown && session.total_details.breakdown.discounts);
-    if (
-      manualPromoIds.size === 0 &&
-      env.STRIPE_SECRET_KEY &&
-      typeof session.id === "string" &&
-      session.id.startsWith("cs_")
-    ) {
-      try {
-        const expanded = await stripeGet(
-          env,
-          `/checkout/sessions/${encodeURIComponent(session.id)}?expand[]=total_details.breakdown`
-        );
-        collectPromoIds(expanded && expanded.discounts);
-        collectPromoIds(
-          expanded &&
-            expanded.total_details &&
-            expanded.total_details.breakdown &&
-            expanded.total_details.breakdown.discounts
-        );
-      } catch (err) {
-        console.warn("stripe-webhook: manual promo breakdown lookup failed:", err && err.message);
-      }
-    }
+    const manualPromoIds = await resolveSessionPromoIds(env, session);
     for (const promoId of manualPromoIds) {
       try {
         await markRewardStatus(env.STATE_DB, { promoId }, "redeemed");

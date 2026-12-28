@@ -55,6 +55,7 @@ import {
   buyerEmailOf,
   createPromotionCode,
   deactivatePromotionCode,
+  resolveSessionPromoIds,
   STRIPE_API_BASE,
   STRIPE_API_VERSION,
   stripeGet
@@ -375,55 +376,6 @@ export async function handleReferralIssue(request, env, origin, ctx) {
   );
 }
 
-function promoIdFromSession(session) {
-  const s = session || {};
-  const meta = s.metadata || {};
-  if (typeof meta.promo_id === "string" && meta.promo_id.trim()) {
-    return meta.promo_id.trim();
-  }
-  const scan = (list) => {
-    if (!Array.isArray(list)) return "";
-    for (const entry of list) {
-      const d = (entry && entry.discount) || entry;
-      const pc = d && d.promotion_code;
-      if (typeof pc === "string" && pc.trim()) return pc.trim();
-      if (pc && typeof pc.id === "string" && pc.id.trim()) return pc.id.trim();
-    }
-    return "";
-  };
-  return (
-    scan(s.discounts) ||
-    scan(s.total_details && s.total_details.breakdown && s.total_details.breakdown.discounts)
-  );
-}
-
-async function resolvePromoIdForAttribution(env, session) {
-  const direct = promoIdFromSession(session);
-  if (direct) return direct;
-  // Manual promotion codes entered directly inside Stripe's hosted Checkout
-  // (`allow_promotion_codes=true`) do not appear in session.metadata.promo_id
-  // and may not be expanded in the webhook payload.
-  if (
-    env &&
-    env.STRIPE_SECRET_KEY &&
-    session &&
-    typeof session.id === "string" &&
-    session.id.startsWith("cs_") &&
-    Number(session.total_details && session.total_details.amount_discount) > 0
-  ) {
-    try {
-      const expanded = await stripeGet(
-        env,
-        `/checkout/sessions/${encodeURIComponent(session.id)}?expand[]=discounts&expand[]=total_details.breakdown`
-      );
-      if (expanded) return promoIdFromSession(expanded);
-    } catch (err) {
-      console.warn("referrals: could not expand manual promo on session:", err && err.message);
-    }
-  }
-  return "";
-}
-
 function sessionBuyerEmail(session) {
   const fromCheckout = buyerEmailOf(session);
   if (fromCheckout) return fromCheckout;
@@ -456,7 +408,7 @@ export async function attributeReferralForOrder(env, ctx, session, now = Date.no
     return { attributed: false, reason: "disabled" };
   }
 
-  const promoId = await resolvePromoIdForAttribution(env, session);
+  const [promoId] = await resolveSessionPromoIds(env, session);
   if (!promoId) return { attributed: false, reason: "no_promo" };
 
   const referral = await getReferralCodeByPromoId(db, promoId);

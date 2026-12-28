@@ -53,7 +53,13 @@ import {
 } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { loadProductIndex, loadSiteSettings } from "../state/site-data.js";
-import { isOptionCounted, optionKey, optionsOf, productStock } from "../state/stock-units.js";
+import {
+  findVariantOption,
+  isOptionCounted,
+  optionKey,
+  optionStock,
+  productStock
+} from "../state/stock-units.js";
 import { availableCounts, trackedProductsOf } from "../state/inventory.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
 import { TURNSTILE_ACTIONS, verifyTurnstileToken } from "./turnstile.js";
@@ -160,19 +166,7 @@ export function findProduct(index, candidates) {
 
 /* ------------------------------------------------------------- the emails */
 
-/**
- * Resolves an optional variant label against a product's catalogue options.
- * Matches trimmed case-insensitively and returns the canonical option object.
- */
-export function findVariantOption(entry, rawVariant) {
-  const wanted = cleanSingleLine(rawVariant).toLowerCase();
-  if (!wanted || !entry) return null;
-  const options = optionsOf(entry);
-  for (const opt of options) {
-    if (cleanSingleLine(opt.label).toLowerCase() === wanted) return opt;
-  }
-  return null;
-}
+export { findVariantOption };
 
 /**
  * Is a specific variant (or the whole product when `variant` is empty) buyable
@@ -185,11 +179,7 @@ export function isVariantInStock(entry, variant, liveCounts) {
   const opt = findVariantOption(entry, wanted);
   if (!opt || opt.soldOut === true) return false;
   if (isOptionCounted(entry)) {
-    const unitKey = `${entry.id}::${optionKey(opt.label)}`;
-    if (liveCounts instanceof Map && liveCounts.has(unitKey)) {
-      return Math.max(0, Math.floor(Number(liveCounts.get(unitKey)) || 0)) > 0;
-    }
-    return Number(opt.stock) > 0;
+    return optionStock(entry, opt, liveCounts) > 0;
   }
   const count = stockLevel(entry, liveCounts);
   return count === null || count > 0;

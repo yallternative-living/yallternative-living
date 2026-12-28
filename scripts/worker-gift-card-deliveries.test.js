@@ -1546,6 +1546,268 @@ async function testSelfServeGiftCardUpdate() {
   });
 }
 
+async function testSqlGuardsAndRouteLookupResponses() {
+  console.log("\n8. SQL mutation guards (stale lock, lease, blocked orders) & 400/404/503 routes");
+  const { default: worker } = await import("../workers/checkout.js");
+  const {
+    claimGiftCardDeliveryForSend,
+    GIFT_CARD_SEND_LEASE_MS,
+    listDueGiftCardDeliveries,
+    updateGiftCardDelivery
+  } = await import("../workers/state/gift-card-deliveries.js");
+  const { recordOrderRow } = await import("../workers/state/orders.js");
+  const { hashEmail } = await import("../workers/state/retention.js");
+  const { sealSubject, signToken } = await import("../workers/state/magic-link.js");
+
+  const env = await makeEnv();
+  const ctx = { waitUntil: () => {} };
+  const now = Date.now();
+  const buyerEmail = "guard-buyer@example.com";
+  const buyerHash = await hashEmail(buyerEmail);
+  const baseUpdatedAt = now - 10_000;
+
+  const insertOrderAndCard = async (sid, orderStatus, opts = {}) => {
+    await recordOrderRow(env.STATE_DB, {
+      sessionId: sid,
+      email: buyerEmail,
+      paymentIntent: `pi_${sid}`,
+      created: baseUpdatedAt,
+      amountTotal: 2500,
+      currency: "usd",
+      status: orderStatus,
+      delivery: "digital",
+      items: []
+    });
+    if (opts.withCard !== false) {
+      await env.STATE_DB.prepare(
+        `INSERT INTO gift_card_deliveries
+           (session_id, unit_key, buyer_email_hash, amount_cents, recipient_email,
+            sender_name, personal_message, deliver_on, deliver_at, status,
+            attempts, sent_at, sending_at, resend_count, last_resent_at, created_at, updated_at)
+         VALUES (?, '1-1', ?, 2500, 'rec@example.com', 'Alex', 'Hi', NULL, ?, 'scheduled', 0, NULL, ?, 0, NULL, ?, ?)`
+      )
+        .bind(
+          sid,
+          buyerHash,
+          now - 5000,
+          opts.sendingAt != null ? opts.sendingAt : null,
+          baseUpdatedAt,
+          baseUpdatedAt
+        )
+        .run();
+    }
+    if (opts.pendingCancel) {
+      await env.STATE_DB.prepare(
+        `INSERT INTO order_change_requests
+           (id, session_id, email_hash, request_type, status, created_at, updated_at)
+         VALUES (?, ?, ?, 'cancel_order', 'pending', ?, ?)`
+      )
+        .bind(`CHG-${sid}`, sid, buyerHash, now - 1000, now - 1000)
+        .run();
+    }
+  };
+
+  // 8a. Stale expectedUpdatedAt rejected by both claim and update
+  await insertOrderAndCard("cs_guard_active", "processing");
+  const staleClaim = await claimGiftCardDeliveryForSend(
+    env.STATE_DB,
+    "cs_guard_active",
+    "1-1",
+    now,
+    { expectedUpdatedAt: baseUpdatedAt - 1 }
+  );
+  eq(staleClaim.claimed, false, "claimGiftCardDeliveryForSend rejects stale expectedUpdatedAt");
+  const staleUpdate = await updateGiftCardDelivery(
+    env.STATE_DB,
+    "cs_guard_active",
+    "1-1",
+    buyerHash,
+    {
+      recipientEmail: "new@example.com",
+      personalMessage: "Updated",
+      deliverOn: null,
+      deliverAt: now
+    },
+    now,
+    {},
+    { expectedUpdatedAt: baseUpdatedAt - 1 }
+  );
+  eq(staleUpdate, null, "updateGiftCardDelivery rejects stale expectedUpdatedAt");
+
+  // 8b. Active lease blocks both claim and update; expired lease allows mutation
+  await insertOrderAndCard("cs_guard_leased", "processing", {
+    sendingAt: now - GIFT_CARD_SEND_LEASE_MS + 10_000
+  });
+  const activeLeaseClaim = await claimGiftCardDeliveryForSend(
+    env.STATE_DB,
+    "cs_guard_leased",
+    "1-1",
+    now,
+    { expectedUpdatedAt: baseUpdatedAt }
+  );
+  eq(activeLeaseClaim.claimed, false, "claimGiftCardDeliveryForSend rejects active send lease");
+  const activeLeaseUpdate = await updateGiftCardDelivery(
+    env.STATE_DB,
+    "cs_guard_leased",
+    "1-1",
+    buyerHash,
+    {
+      recipientEmail: "new@example.com",
+      personalMessage: "Updated",
+      deliverOn: null,
+      deliverAt: now
+    },
+    now,
+    {},
+    { expectedUpdatedAt: baseUpdatedAt }
+  );
+  eq(activeLeaseUpdate, null, "updateGiftCardDelivery rejects active send lease");
+
+  const expiredLeaseTime = now + GIFT_CARD_SEND_LEASE_MS + 20_000;
+  const expiredLeaseUpdate = await updateGiftCardDelivery(
+    env.STATE_DB,
+    "cs_guard_leased",
+    "1-1",
+    buyerHash,
+    {
+      recipientEmail: "after-lease@example.com",
+      personalMessage: "Updated",
+      deliverOn: null,
+      deliverAt: expiredLeaseTime
+    },
+    expiredLeaseTime,
+    {},
+    { expectedUpdatedAt: baseUpdatedAt }
+  );
+  eq(
+    expiredLeaseUpdate && expiredLeaseUpdate.recipientEmail,
+    "after-lease@example.com",
+    "updateGiftCardDelivery succeeds once send lease expires"
+  );
+
+  // 8c. Blocked order statuses and pending cancel_order block listDue, claim, and update
+  const blockedOrderCases = [
+    ["cs_guard_refunded", "refunded", false],
+    ["cs_guard_disputed", "disputed", false],
+    ["cs_guard_disputed_lost", "disputed_lost", false],
+    ["cs_guard_cancelled", "cancelled", false],
+    ["cs_guard_canceled", "canceled", false],
+    ["cs_guard_pending_cancel", "processing", true]
+  ];
+  for (const [sid, status, pendingCancel] of blockedOrderCases) {
+    await insertOrderAndCard(sid, status, { pendingCancel });
+    const label = pendingCancel ? "pending cancel_order" : `order status=${status}`;
+    const due = await listDueGiftCardDeliveries(env.STATE_DB, now, 50);
+    eq(
+      due.some((r) => r.sessionId === sid),
+      false,
+      `listDueGiftCardDeliveries excludes ${label}`
+    );
+    const claimRes = await claimGiftCardDeliveryForSend(env.STATE_DB, sid, "1-1", now, {
+      expectedUpdatedAt: baseUpdatedAt
+    });
+    eq(claimRes.claimed, false, `claimGiftCardDeliveryForSend blocks ${label}`);
+    const updRes = await updateGiftCardDelivery(
+      env.STATE_DB,
+      sid,
+      "1-1",
+      buyerHash,
+      {
+        recipientEmail: "blocked@example.com",
+        personalMessage: "Blocked",
+        deliverOn: null,
+        deliverAt: now
+      },
+      now,
+      {},
+      { expectedUpdatedAt: baseUpdatedAt }
+    );
+    eq(updRes, null, `updateGiftCardDelivery blocks ${label}`);
+  }
+
+  // 8d. Route 400 (invalid session_id / unit_key), 404 (missing card), and 503 precedence
+  await insertOrderAndCard("cs_guard_no_card", "processing", { withCard: false });
+  const claimToken = (
+    await signToken(SIGNING_SECRET, {
+      subject: await sealSubject(SIGNING_SECRET, buyerHash),
+      purpose: "order_claim",
+      ttlSeconds: 3600
+    })
+  ).token;
+
+  const postRoute = (path, body, customEnv = env) =>
+    worker.fetch(
+      new Request(`${SITE}${path}`, {
+        method: "POST",
+        headers: {
+          Origin: SITE,
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${claimToken}`,
+          "CF-Connecting-IP": freshIp()
+        },
+        body: JSON.stringify(body)
+      }),
+      customEnv,
+      ctx
+    );
+
+  await withMockFetch({}, async () => {
+    for (const [path, extra] of [
+      ["/api/orders/gift-card-resend", {}],
+      ["/api/orders/gift-card-update", { recipient_email: "ok@example.com" }]
+    ]) {
+      const badSidRes = await postRoute(path, {
+        session_id: "invalid_ref",
+        unit_key: "1-1",
+        ...extra
+      });
+      eq(badSidRes.status, 400, `${path} rejects invalid session_id with 400`);
+      eq(
+        (await badSidRes.json()).error,
+        "A valid order reference is required.",
+        `${path} returns expected error message for invalid session_id`
+      );
+
+      const badUnitRes = await postRoute(path, {
+        session_id: "cs_guard_active",
+        unit_key: "bad-unit",
+        ...extra
+      });
+      eq(badUnitRes.status, 400, `${path} rejects invalid unit_key with 400`);
+      eq(
+        (await badUnitRes.json()).error,
+        "A valid gift card unit identifier is required.",
+        `${path} returns expected error message for invalid unit_key`
+      );
+
+      const notFoundRes = await postRoute(path, {
+        session_id: "cs_guard_no_card",
+        unit_key: "9-9",
+        ...extra
+      });
+      eq(notFoundRes.status, 404, `${path} returns 404 when gift card delivery is missing`);
+      eq(
+        (await notFoundRes.json()).error,
+        "That gift card could not be found on this order.",
+        `${path} returns expected 404 message`
+      );
+    }
+
+    // 503 precedence on gift-card-resend stays ahead of 404 lookup when RESEND_API_KEY is missing
+    const envNoResend = { ...env, RESEND_API_KEY: "" };
+    const unavailableRes = await postRoute(
+      "/api/orders/gift-card-resend",
+      { session_id: "cs_guard_no_card", unit_key: "9-9" },
+      envNoResend
+    );
+    eq(
+      unavailableRes.status,
+      503,
+      "gift-card-resend returns 503 before 404 lookup when RESEND_API_KEY is unset"
+    );
+  });
+}
+
 (async () => {
   await testDateParsingAndValidation();
   await testCheckoutMetadata();
@@ -1554,6 +1816,7 @@ async function testSelfServeGiftCardUpdate() {
   await testRedTeamRefundAndPiResend();
   await testEligibilityHelperAndConflictStates();
   await testSelfServeGiftCardUpdate();
+  await testSqlGuardsAndRouteLookupResponses();
   console.log(`\nworker-gift-card-deliveries.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })();
