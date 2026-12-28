@@ -4547,6 +4547,13 @@
       typeof contact.image === "string" && contact.image.trim()
         ? resolveAssetUrl(getAsset, contact.image.trim())
         : null;
+    var contactEmail = safeString(contact.email);
+    var directTitle = safeString(sections.directTitle);
+    var findTitle = safeString(sections.findTitle);
+    var findText1 = safeString(sections.findText1);
+    var findText2 = safeString(sections.findText2);
+    var closingTitle = safeString(sections.closingTitle);
+    var closingText = safeString(sections.closingText);
 
     return renderSectionCard(
       {
@@ -4570,32 +4577,37 @@
         { className: "cms-card-grid" },
         h(
           "div",
-          { className: "cms-mini-card" },
+          { className: "cms-mini-card", "data-contact-card": "form" },
           h("strong", null, safeString(sections.formTitle, "Send a Message")),
           safeString(sections.formDesc)
             ? h("p", { className: "cms-mini-card-copy" }, safeString(sections.formDesc))
-            : null,
-          safeString(contact.email)
-            ? h("p", { className: "cms-muted-note" }, "Email: " + safeString(contact.email))
             : null
         ),
-        safeString(sections.findTitle) ||
-          safeString(sections.findText1) ||
-          safeString(sections.closingTitle)
+        directTitle || contactEmail
           ? h(
               "div",
-              { className: "cms-mini-card" },
-              h(
-                "strong",
-                null,
-                safeString(sections.findTitle, safeString(sections.directTitle, "Find Us"))
-              ),
-              safeString(sections.findText1)
-                ? h("p", { className: "cms-mini-card-copy" }, safeString(sections.findText1))
-                : null,
-              safeString(sections.closingTitle)
-                ? h("p", { className: "cms-muted-note" }, safeString(sections.closingTitle))
+              { className: "cms-mini-card", "data-contact-card": "direct" },
+              h("strong", null, directTitle || "Direct & Socials"),
+              contactEmail
+                ? h("p", { className: "cms-muted-note" }, "Email: " + contactEmail)
                 : null
+            )
+          : null,
+        findTitle || findText1 || findText2
+          ? h(
+              "div",
+              { className: "cms-mini-card", "data-contact-card": "find" },
+              h("strong", null, findTitle || "Find Us In Person"),
+              findText1 ? h("p", { className: "cms-mini-card-copy" }, findText1) : null,
+              findText2 ? h("p", { className: "cms-mini-card-copy" }, findText2) : null
+            )
+          : null,
+        closingTitle || closingText
+          ? h(
+              "div",
+              { className: "cms-mini-card", "data-contact-card": "closing" },
+              closingTitle ? h("strong", null, closingTitle) : null,
+              closingText ? h("p", { className: "cms-mini-card-copy" }, closingText) : null
             )
           : null
       )
@@ -4643,6 +4655,71 @@
     );
   }
 
+  // Static allowlist of vDOM SVG icon descriptors matching SEARCH_CHIP_ICONS in
+  // scripts/build-site-data.js and assets/js/main.js (zero dangerouslySetInnerHTML).
+  var SEARCH_CHIP_ICON_SPECS = {
+    moon: [["path", { d: "M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" }]],
+    waves: [
+      ["path", { d: "M2 6c2 0 3-1.5 5-1.5S10 6 12 6s3-1.5 5-1.5S20 6 22 6" }],
+      ["path", { d: "M2 12c2 0 3-1.5 5-1.5S10 12 12 12s3-1.5 5-1.5S20 12 22 12" }],
+      ["path", { d: "M2 18c2 0 3-1.5 5-1.5S10 18 12 18s3-1.5 5-1.5S20 18 22 18" }]
+    ],
+    droplet: [["path", { d: "M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z" }]],
+    shield: [["path", { d: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" }]],
+    calendar: [
+      ["rect", { x: "3", y: "4", width: "18", height: "18", rx: "2", ry: "2" }],
+      ["line", { x1: "16", y1: "2", x2: "16", y2: "6" }],
+      ["line", { x1: "8", y1: "2", x2: "8", y2: "6" }],
+      ["line", { x1: "3", y1: "10", x2: "21", y2: "10" }]
+    ],
+    gift: [
+      ["polyline", { points: "20 12 20 22 4 22 4 12" }],
+      ["rect", { x: "2", y: "7", width: "20", height: "5" }],
+      ["line", { x1: "12", y1: "22", x2: "12", y2: "7" }],
+      ["path", { d: "M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z" }],
+      ["path", { d: "M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z" }]
+    ],
+    sparkle: [["path", { d: "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" }]],
+    leaf: [
+      [
+        "path",
+        {
+          d: "M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10z"
+        }
+      ],
+      ["path", { d: "M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12" }]
+    ]
+  };
+
+  function resolveSearchChipIconKey(rawIcon) {
+    var key = safeString(rawIcon, "");
+    return key && Object.hasOwn(SEARCH_CHIP_ICON_SPECS, key) ? key : "sparkle";
+  }
+
+  function renderSearchChipIcon(rawIcon) {
+    var iconKey = resolveSearchChipIconKey(rawIcon);
+    var shapes = SEARCH_CHIP_ICON_SPECS[iconKey];
+    return h(
+      "svg",
+      {
+        className: "cms-search-chip-icon",
+        "data-search-icon": iconKey,
+        "aria-hidden": "true",
+        width: "14",
+        height: "14",
+        viewBox: "0 0 24 24",
+        fill: "none",
+        stroke: "currentColor",
+        strokeWidth: "2",
+        strokeLinecap: "round",
+        strokeLinejoin: "round"
+      },
+      shapes.map(function (shape, idx) {
+        return h(shape[0], Object.assign({ key: idx }, shape[1]));
+      })
+    );
+  }
+
   function renderContentSearchSection(search) {
     var chips = Array.isArray(search.popularChips)
       ? search.popularChips
@@ -4673,8 +4750,13 @@
               var q = safeString(c.query);
               return h(
                 "span",
-                { className: "cms-filter-chip", key: idx },
-                safeString(c.label) + (q ? " → " + q : "")
+                { className: "cms-filter-chip cms-search-chip", key: idx },
+                renderSearchChipIcon(c.icon),
+                h(
+                  "span",
+                  { className: "cms-search-chip-text" },
+                  safeString(c.label) + (q ? " → " + q : "")
+                )
               );
             })
           )
@@ -5207,6 +5289,15 @@
                         )
                       : null;
 
+                    var customImageAlt = safeString(post.imageAlt, "");
+                    var fallbackAltText = safeString(post.altText, "");
+                    var imgAlt =
+                      customImageAlt ||
+                      fallbackAltText ||
+                      (caption
+                        ? "Instagram post: " + caption.slice(0, 80)
+                        : "Y'allternative Living customer post");
+
                     return h(
                       "article",
                       { className: "cms-social-card", key: idx },
@@ -5216,7 +5307,7 @@
                         h("img", {
                           className: "cms-social-img",
                           src: imgUrl,
-                          alt: prodName || handle,
+                          alt: imgAlt,
                           loading: "lazy"
                         }),
                         badgeNode
@@ -5227,6 +5318,13 @@
                         h("div", { className: "cms-social-handle" }, handle),
                         caption ? h("p", { className: "cms-mini-card-copy" }, caption) : null,
                         prodName ? h("span", { className: "cms-journal-tag" }, prodName) : null,
+                        customImageAlt
+                          ? h(
+                              "p",
+                              { className: "cms-muted-note cms-social-alt-note" },
+                              "Alt: " + customImageAlt
+                            )
+                          : null,
                         invalidUrlNotice,
                         actionLinkNode
                       )
@@ -5281,6 +5379,7 @@
       ALL_PREVIEWS: ALL_PREVIEWS,
       CATEGORY_MAP: CATEGORY_MAP,
       TAG_MAP: TAG_MAP,
+      SEARCH_CHIP_ICON_SPECS: SEARCH_CHIP_ICON_SPECS,
       sanitizeImageUrl: sanitizeImageUrl,
       sanitizeLinkUrl: sanitizeLinkUrl,
       setCatalogData: setCatalogData,
