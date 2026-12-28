@@ -2007,22 +2007,22 @@ section("Content integrity: claims the rest of the site contradicts");
   } else {
     fail("'prescription' still ships on a page", drugWordPages.join(", "));
   }
-  /* The quiz's RESULT header is built at runtime by shop-tools.js, so it is on no
+  /* The quiz's RESULT header is built at runtime by apothecary-quiz.js, so it is on no
      page for the sweep above to find -- and that is exactly how the first
      pass at this fix missed it. The word also appears in
      SEARCH_SYNONYM_BANNED in build-site-data.js: this repo already refuses
      "prescription" as a search synonym because it reads as a treatment
      claim, while the shop's own quiz was saying it out loud. */
-  var quizResultCopy = fs.readFileSync(path.join(ROOT, "assets/js/shop-tools.js"), "utf8");
+  var quizResultCopy = fs.readFileSync(path.join(ROOT, "assets/js/apothecary-quiz.js"), "utf8");
   if (quizResultCopy.indexOf("Your Apothecary Match") === -1) {
     fail(
-      "the quiz result header is missing from shop-tools.js",
+      "the quiz result header is missing from apothecary-quiz.js",
       "M1 has no runtime subject to check"
     );
   } else if (/Your Apothecary Prescription/i.test(quizResultCopy)) {
     fail(
       "the quiz still hands the shopper a 'Prescription'",
-      "assets/js/shop-tools.js result card"
+      "assets/js/apothecary-quiz.js result card"
     );
   } else {
     ok("the quiz result card offers a match, not a prescription");

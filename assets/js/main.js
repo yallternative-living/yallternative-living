@@ -4842,39 +4842,40 @@
     });
   });
 
-  /* The box builder and the quiz are in assets/js/shop-tools.js, which only
-     shop.html loads (before this file): no other page has their markup. */
+  /* The box builder is in assets/js/shop-tools.js (loaded by shop.html); the
+     Apothecary Quiz is lazy-loaded on demand from assets/js/apothecary-quiz.js. */
+  var shopToolsDeps = {
+    attrEsc: attrEsc,
+    cssAttrEsc: cssAttrEsc,
+    i18nVarsAttr: i18nVarsAttr,
+    i18nTplAttr: i18nTplAttr,
+    i18nTr: i18nTr,
+    variantAttrs: variantAttrs,
+    onLang: function (fn) {
+      document.addEventListener("yl-language-changed", fn);
+    },
+    formatMoney: formatMoney,
+    pictureHTML: pictureHTML,
+    wireReveal: wireReveal,
+    rootAbsLink: rootAbsLink,
+    pricePrefixFrom: pricePrefixFrom,
+    priceFromHTML: priceFromHTML,
+    getProductMap: getProductMap,
+    bundlePriceFor: bundlePriceFor,
+    getLoyaltyConfig: getLoyaltyConfig,
+    loyaltyPointsForPrice: loyaltyPointsForPrice,
+    quizParamName: quizParamName,
+    onStockChange: function (listener) {
+      stockListeners.push(listener);
+    }
+  };
   var shopTools = (function () {
     var make = window.YL_SHOP_TOOLS;
     if (!make && typeof module !== "undefined" && module.exports && typeof require === "function") {
       make = require("./shop-tools.js");
     }
     if (typeof make !== "function") return null;
-    return make({
-      attrEsc: attrEsc,
-      cssAttrEsc: cssAttrEsc,
-      i18nVarsAttr: i18nVarsAttr,
-      i18nTplAttr: i18nTplAttr,
-      i18nTr: i18nTr,
-      variantAttrs: variantAttrs,
-      onLang: function (fn) {
-        document.addEventListener("yl-language-changed", fn);
-      },
-      formatMoney: formatMoney,
-      pictureHTML: pictureHTML,
-      wireReveal: wireReveal,
-      rootAbsLink: rootAbsLink,
-      pricePrefixFrom: pricePrefixFrom,
-      priceFromHTML: priceFromHTML,
-      getProductMap: getProductMap,
-      bundlePriceFor: bundlePriceFor,
-      getLoyaltyConfig: getLoyaltyConfig,
-      loyaltyPointsForPrice: loyaltyPointsForPrice,
-      quizParamName: quizParamName,
-      onStockChange: function (listener) {
-        stockListeners.push(listener);
-      }
-    });
+    return make(shopToolsDeps);
   })();
   if (shopTools) shopTools.initCustomBox();
 
@@ -12576,7 +12577,143 @@
     return (q && q.name) || "quiz-" + ((q && q.id) || "step" + (idx + 1));
   }
 
-  if (shopTools && siteFlagEnabled("enableApothecaryQuiz")) shopTools.initApothecaryQuiz();
+  var apothecaryQuiz = null;
+  var apothecaryQuizApi = null;
+  var apothecaryQuizLoadPromise = null;
+
+  function ensureApothecaryQuiz(fn) {
+    if (!apothecaryQuiz && typeof fn === "function") {
+      apothecaryQuiz = fn(shopToolsDeps);
+    }
+    return apothecaryQuiz;
+  }
+
+  if (typeof window !== "undefined" && window.YL_APOTHECARY_QUIZ) {
+    ensureApothecaryQuiz(window.YL_APOTHECARY_QUIZ);
+  } else if (typeof module !== "undefined" && module.exports && typeof require === "function") {
+    ensureApothecaryQuiz(require("./apothecary-quiz.js"));
+  }
+
+  function loadApothecaryQuiz() {
+    if (apothecaryQuiz) return Promise.resolve(apothecaryQuiz);
+    if (typeof window !== "undefined" && window.YL_APOTHECARY_QUIZ) {
+      return Promise.resolve(ensureApothecaryQuiz(window.YL_APOTHECARY_QUIZ));
+    }
+    if (apothecaryQuizLoadPromise) return apothecaryQuizLoadPromise;
+    if (typeof document === "undefined" || typeof document.createElement !== "function") {
+      return Promise.resolve(null);
+    }
+    apothecaryQuizLoadPromise = new Promise(function (resolve, reject) {
+      var existing =
+        typeof document.querySelector === "function" ? qs("script[data-yl-apothecary-quiz]") : null;
+      var s = existing || document.createElement("script");
+      var onFail = function () {
+        apothecaryQuizLoadPromise = null;
+        if (s.parentNode) s.parentNode.removeChild(s);
+        reject(new Error("Failed to load assets/js/apothecary-quiz.js"));
+      };
+      s.addEventListener(
+        "load",
+        function () {
+          var mod = ensureApothecaryQuiz(
+            typeof window !== "undefined" ? window.YL_APOTHECARY_QUIZ : null
+          );
+          if (mod) resolve(mod);
+          else onFail();
+        },
+        { once: true }
+      );
+      s.addEventListener("error", onFail, { once: true });
+      if (!existing) {
+        s.src = "assets/js/apothecary-quiz.js?v=2.0";
+        s.async = true;
+        s.setAttribute("data-yl-apothecary-quiz", "1");
+        (document.head || document.body || document.documentElement).appendChild(s);
+      }
+    });
+    return apothecaryQuizLoadPromise;
+  }
+
+  function initApothecaryQuizLazy() {
+    if (!siteFlagEnabled("enableApothecaryQuiz")) return;
+    if (!byId("apothecary-quiz-section")) return;
+    if (apothecaryQuiz) {
+      apothecaryQuizApi = apothecaryQuiz.initApothecaryQuiz() || {};
+      return;
+    }
+    var pendingOpen = null;
+    var openBtn = byId("open-apothecary-quiz-btn");
+    var entryLink = byId("shop-quiz-entry-link");
+
+    var activateQuiz = function (openOpts) {
+      if (openOpts) pendingOpen = openOpts;
+      loadApothecaryQuiz()
+        .then(function (mod) {
+          if (!mod) return;
+          if (!apothecaryQuizApi) {
+            apothecaryQuizApi = mod.initApothecaryQuiz() || {};
+          }
+          var req = pendingOpen;
+          pendingOpen = null;
+          if (req) {
+            if (typeof apothecaryQuizApi.openQuizModal === "function") {
+              apothecaryQuizApi.openQuizModal(req.opener);
+            }
+            if (req.closeFilterSheet) {
+              var fs = byId("shopFilterSheet");
+              if (fs && fs.open && typeof fs.close === "function") fs.close();
+            }
+          }
+        })
+        .catch(function () {
+          pendingOpen = null;
+        });
+    };
+
+    if (openBtn) {
+      openBtn.addEventListener("click", function () {
+        if (apothecaryQuizApi) return;
+        activateQuiz({ opener: document.activeElement || openBtn });
+      });
+    }
+    if (entryLink) {
+      entryLink.addEventListener("click", function (e) {
+        if (apothecaryQuizApi) return;
+        if (e && typeof e.preventDefault === "function") e.preventDefault();
+        var fs = byId("shopFilterSheet");
+        var opener = (fs && fs._ylOpener) || byId("shopFilterOpenBtn");
+        activateQuiz({ opener: opener, closeFilterSheet: true });
+      });
+    }
+
+    var isQuizHash = function () {
+      var h = String(
+        (typeof window !== "undefined" && window.location && window.location.hash) || ""
+      ).toLowerCase();
+      return h === "#apothecary-quiz-section" || h === "#quiz";
+    };
+    var hasQuizQuery = /(?:^|[?&])quiz=/.test(
+      String((typeof window !== "undefined" && window.location && window.location.search) || "")
+    );
+    if (hasQuizQuery) {
+      activateQuiz(null);
+    } else if (isQuizHash()) {
+      activateQuiz({ opener: openBtn || null });
+    }
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener("hashchange", function () {
+        if (!isQuizHash()) return;
+        if (apothecaryQuizApi) {
+          if (typeof apothecaryQuizApi.openQuizModal === "function") {
+            apothecaryQuizApi.openQuizModal(openBtn || null);
+          }
+        } else {
+          activateQuiz({ opener: openBtn || null });
+        }
+      });
+    }
+  }
+  initApothecaryQuizLazy();
   /* ==================== GLOBAL SEARCH SUITE ==================== */
   var searchIndexCache = null;
 
@@ -16222,7 +16359,7 @@
       syncVariantSelection: syncVariantSelection,
       quizVibeShopConcern: quizVibeShopConcern,
       quizParamName: quizParamName,
-      rankQuizItems: shopTools.rankQuizItems,
+      rankQuizItems: apothecaryQuiz.rankQuizItems,
       formatMoney: formatMoney,
       safeUrl: safeUrl,
       paintIsStale: paintIsStale,
@@ -16376,7 +16513,7 @@
       instagramPermalink: instagramPermalink,
       shouldFetchLiveSocialFeed: shouldFetchLiveSocialFeed,
       renderUgcFeed: renderUgcFeed,
-      initApothecaryQuiz: shopTools.initApothecaryQuiz,
+      initApothecaryQuiz: apothecaryQuiz.initApothecaryQuiz,
       analyticsBeforeSend: analyticsBeforeSend,
       analyticsAllowedQuery: analyticsAllowedQuery,
       setupPastEventsRotation: setupPastEventsRotation,
