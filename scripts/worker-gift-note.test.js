@@ -392,6 +392,9 @@ function stripeStub(body, status) {
       const u = String(url);
       if (/api\.stripe\.com\/v1\/checkout\/sessions\//.test(u)) {
         calls.stripe.push({ url: new URL(u), init });
+        if (options.stripeThrows) {
+          throw options.stripeThrows;
+        }
         if (options.stripeHangs) {
           return new Promise((_, reject) => {
             const signal = init && init.signal;
@@ -531,17 +534,50 @@ function stripeStub(body, status) {
     /* The real 5-second deadline (OWNER_EMAIL_STRIPE_TIMEOUT_MS) is what is
        under test, so this takes five seconds; raced against a longer one so
        an implementation with no deadline fails instead of hanging the suite. */
-    const result = await Promise.race([
-      run(order({}), { stripeHangs: true }),
-      new Promise((resolve) => setTimeout(() => resolve("hung"), 8000))
-    ]);
+    const warnings = [];
+    const origWarn = console.warn;
+    console.warn = (...args) => warnings.push(args.join(" "));
+    let result;
+    try {
+      result = await Promise.race([
+        run(order({}), { stripeHangs: true }),
+        new Promise((resolve) => setTimeout(() => resolve("hung"), 8000))
+      ]);
+    } finally {
+      console.warn = origWarn;
+    }
     assert.notStrictEqual(result, "hung", "the read was never abandoned");
     const [, notice, calls] = result;
     assert.strictEqual(calls.stripe.length, 1);
+    assert.ok(
+      warnings.some((w) => w.includes("(timed out)")),
+      "logs (timed out) on AbortError"
+    );
     const { body } = ownerMails(calls)[0];
     assert.strictEqual(body.subject, `New order $30 -- order ${SESSION_ID}`);
     assert.ok(body.text.includes("Line items could not be read from Stripe"));
     assert.deepStrictEqual(notice, { emailed: "savanna@example.com", ok: true, lines: null });
+
+    /* AbortSignal.timeout() rejects with DOMException("...", "TimeoutError"). */
+    const timeoutWarnings = [];
+    console.warn = (...args) => timeoutWarnings.push(args.join(" "));
+    let timeoutNotice;
+    try {
+      [, timeoutNotice] = await run(order({}), {
+        stripeThrows: Object.assign(new Error("The operation timed out"), { name: "TimeoutError" })
+      });
+    } finally {
+      console.warn = origWarn;
+    }
+    assert.ok(
+      timeoutWarnings.some((w) => w.includes("(timed out)")),
+      "logs (timed out) on TimeoutError"
+    );
+    assert.deepStrictEqual(timeoutNotice, {
+      emailed: "savanna@example.com",
+      ok: true,
+      lines: null
+    });
   });
 
   await it("a Resend failure on the owner copy never rejects the webhook", async () => {
@@ -830,6 +866,12 @@ function stripeStub(body, status) {
   await it("more lines than were read: says so, and never claims a wrong +N", async () => {
     const [, notice, calls] = await run(order({}), { lines: [TANK_LINE, SCRUB_X3], hasMore: true });
     assert.strictEqual(calls.stripe.length, 2, "walks a second page");
+    assert.ok(calls.stripe[0].init.signal instanceof AbortSignal, "passes an AbortSignal");
+    assert.strictEqual(
+      calls.stripe[0].init.signal,
+      calls.stripe[1].init.signal,
+      "shares one AbortSignal deadline across all pages"
+    );
     assert.strictEqual(
       calls.stripe[1].url.searchParams.get("starting_after"),
       "li_scrub",
