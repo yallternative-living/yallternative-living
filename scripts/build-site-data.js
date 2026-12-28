@@ -2912,7 +2912,7 @@ function quizParamName(q, idx) {
      they never gave.
    - Each question's options are a radiogroup named by its heading, and the
      heading takes focus when its screen appears (tabindex="-1"): that is what
-     reads "Step 2 of 3: ..." to a screen reader.
+     reads "Step 2 of 4: ..." to a screen reader.
    - Every screen ends in one nav row. Back is always there from the second
      question on; Next / Find My Match ship `hidden` and main.js reveals them
      once that question has an answer. They are the keyboard path, and the way
@@ -6814,13 +6814,13 @@ function buildSiteData() {
         threshold > 0
           ? "Free within the United States on orders of " +
             dollars +
-            " or more (before tax). Under that, a flat $10."
+            " or more in physical goods (before tax). Under that, a flat $10."
           : "A flat $10 on every order shipped within the United States.",
       "shop.shippingPolicy":
         threshold > 0
-          ? "Orders of " +
+          ? "Orders with " +
             dollars +
-            " or more (before tax) ship free within the United States. Under " +
+            " or more in physical goods (before tax) ship free within the United States. Under " +
             dollars +
             ", a flat $10 shipping charge is added at checkout. The free-shipping line in the " +
             "cart tracks your subtotal so there are no surprises on the final screen."
@@ -7034,17 +7034,17 @@ function buildSiteData() {
         key: "quiz.subtitle",
         val:
           quiz.subtitle ||
-          "Answer 3 quick questions in our popup quiz to discover your personalized salve, soak, or potion match."
+          "Answer 4 quick questions in our popup quiz to discover your personalized salve, soak, or potion match."
       },
       { key: "quiz.buttonText", val: quiz.buttonText || "Take the Quiz" },
       { key: "quiz.modalEyebrow", val: "Interactive Apothecary" },
-      { key: "quiz.modalTitle", val: quiz.modalTitle || "Your Three Questions" },
+      { key: "quiz.modalTitle", val: quiz.modalTitle || "Your Four Questions" },
       {
         key: "quiz.modalSubtitle",
         val:
           quiz.modalSubtitle ||
           quiz.subtitle ||
-          "Answer 3 quick questions to discover your personalized salve, soak, or potion match."
+          "Answer 4 quick questions to discover your personalized salve, soak, or potion match."
       }
     ];
 
@@ -10231,7 +10231,7 @@ function renderPdpPurchaseHtml(p, categoryLabel) {
       '          <div class="gift-fields-grid gift-optional-grid">\n' +
       '            <div class="field">\n' +
       '              <label for="giftMessage">Personal Message <span class="optional-tag">(Optional)</span></label>\n' +
-      '              <textarea id="giftMessage" name="gift_message" rows="2" placeholder="Write a warm note for the recipient..."></textarea>\n' +
+      '              <textarea id="giftMessage" name="gift_message" rows="2" placeholder="Write a warm note for the recipient…"></textarea>\n' +
       "            </div>\n" +
       '            <div class="field">\n' +
       '              <label for="giftDeliverOn">Send on <span class="optional-tag">(Optional)</span></label>\n' +

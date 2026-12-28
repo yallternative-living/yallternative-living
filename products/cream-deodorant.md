@@ -6,7 +6,7 @@
 - **Canonical HTML**: https://yallternativeliving.com/products/cream-deodorant.html
 - **Live stock API**: https://yallternativeliving.com/api/catalog.json
 ## Description
-A rich, aluminum-free cream deodorant that melts on contact and dries smooth—no grease, no stickiness. Fresh, earthy lavender, cedarwood, orange, and tea tree in a 2 oz amber glass jar.
+A rich, aluminum-free cream deodorant that melts on contact and dries down smooth and non-greasy. Fresh, earthy lavender, cedarwood, orange, and tea tree in a 2 oz amber glass jar.
 
 ## Ingredients
 

@@ -288,7 +288,7 @@ window.YL_CONTENT = {
         "id": "intent",
         "name": "quiz-intent",
         "step": 3,
-        "title": "Step 3 of 4: Who's It For?",
+        "title": "Step 3 of 4: What's It For?",
         "options": [
           {
             "value": "treat-myself",
