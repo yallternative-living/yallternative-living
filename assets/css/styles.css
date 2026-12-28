@@ -1439,6 +1439,7 @@ section {
   --sx: 0.99rem;
   --sf: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Cpath fill='%23000' d='M10 1l2.6 5.8H19l-5 4 1.9 6.2L10 13.4 4.1 17 6 10.8l-5-4h6.4Z'/%3E%3C/svg%3E");
   position: relative;
+  pointer-events: none;
   display: inline-block;
   width: calc(5 * var(--sx));
   height: var(--ss);
