@@ -2647,6 +2647,46 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
       file: "admin/help.html",
       mutate: (src) => src.replace(/Print Packing Slip/g, "Print Order"),
       expectedToken: "Print Packing Slip"
+    },
+    {
+      name: "reintroduced toggle-gated gift wrap phrasing in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) =>
+        src.replace(
+          /You can edit <b>Gift wrap label<\/b>,[\s\S]*?cart and checkout\./,
+          "Switch <b>Enable gift wrapping</b> on to edit the <b>Gift wrap label</b>, <b>Gift wrap description</b>, and <b>Gift wrap price</b>."
+        ),
+      expectedToken: "Switch Enable gift wrapping on to edit"
+    },
+    {
+      name: "reintroduced toggle-gated gift wrap phrasing in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) =>
+        src.replace(
+          /\*\*Gift wrap label\*\* \(blank falls back to `"Add gift wrapping"` with a non-blocking warning\), \*\*Gift wrap description\*\*, and \*\*Gift wrap price\*\* \(`\$0\.01`–`\$100\.00`\) stay editable at any time, even when \*\*Enable gift wrapping\*\* is off\./,
+          'When enabled, edit **Gift wrap label** (blank falls back to `"Add gift wrapping"` with a non-blocking warning), **Gift wrap description**, and **Gift wrap price** (`$0.01`–`$100.00`).'
+        ),
+      expectedToken: "When enabled, edit"
+    },
+    {
+      name: "omitted paused-edit wording for gift wrap in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) =>
+        src.replace(
+          /You can edit <b>Gift wrap label<\/b>,[\s\S]*?cart and checkout\./,
+          "Edit <b>Gift wrap label</b>, <b>Gift wrap description</b>, and <b>Gift wrap price</b> here."
+        ),
+      expectedToken: "giftWrap"
+    },
+    {
+      name: "added condition: rule to shop.giftWrap.label in admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) =>
+        src.replace(
+          '              - name: label\n                label: "Gift wrap label"',
+          '              - name: label\n                label: "Gift wrap label"\n                condition: { field: "shop.giftWrap.enabled", value: true }'
+        ),
+      expectedToken: "condition:"
     }
   ];
 
@@ -2700,6 +2740,12 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
       file: "admin/config.yml",
       mutate: (src) => src.replace(/widget:\s*hidden/g, "widget: string"),
       expectedToken: "widget: hidden"
+    },
+    {
+      name: "removed shop.giftWrap from admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) => src.replace("- name: giftWrap", "- name: removedGiftWrap"),
+      expectedToken: "shop.giftWrap"
     }
   ];
 
