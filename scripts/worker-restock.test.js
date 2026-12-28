@@ -1348,6 +1348,70 @@ async function testVariantRestockFlow() {
     },
     { catalog: restockedSCatalog }
   );
+
+  // Spaced variant label ("2 oz") resolves to catalog option "2oz" in both
+  // findVariantOption / POST /api/restock and isVariantInStock.
+  const salveCatalog = {
+    products: [
+      {
+        id: "frankincense-salve",
+        name: "Frankincense Salve",
+        category: "salves",
+        inStock: true,
+        variants: {
+          name: "Size",
+          options: [
+            { label: "2oz", priceDelta: 0, soldOut: false, stock: 0 },
+            { label: "4oz", priceDelta: 8, soldOut: false, stock: 2 }
+          ]
+        }
+      }
+    ],
+    bundles: [],
+    shop: { freeShippingThreshold: 40 }
+  };
+  const salveEntry = salveCatalog.products[0];
+  eq(
+    mod.findVariantOption(salveEntry, "2 oz"),
+    salveEntry.variants.options[0],
+    'restock findVariantOption resolves spaced "2 oz" to catalog option "2oz"'
+  );
+  eq(
+    mod.isVariantInStock(salveEntry, "2 oz", new Map([["frankincense-salve::2oz", 3]])),
+    true,
+    'isVariantInStock resolves spaced "2 oz" against live counts for "2oz"'
+  );
+  eq(
+    mod.isVariantInStock(salveEntry, "2 oz", new Map([["frankincense-salve::2oz", 0]])),
+    false,
+    'isVariantInStock returns false when live count for "2oz" is 0'
+  );
+
+  const salveEnv = await makeEnv();
+  await withMocks(
+    async () => {
+      const subSalve = await withConsole(() =>
+        worker.fetch(
+          post("/api/restock", {
+            email: "salve-fan@example.com",
+            product_id: "frankincense-salve",
+            variant: "2 oz"
+          }),
+          salveEnv,
+          noCtx
+        )
+      );
+      allLogLines.push(...subSalve.lines);
+      eq(subSalve.value.status, 200, 'POST /api/restock accepts spaced "2 oz" for "2oz" option');
+      const storedSalve = rows(salveEnv, "SELECT product_id, variant, email FROM restock_signups");
+      eq(
+        storedSalve,
+        [{ product_id: "frankincense-salve", variant: "2oz", email: "salve-fan@example.com" }],
+        'POST /api/restock canonicalizes spaced "2 oz" to catalog label "2oz"'
+      );
+    },
+    { catalog: salveCatalog }
+  );
 }
 
 async function testWorkshopWaitlistFlow() {

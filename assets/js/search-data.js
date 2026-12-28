@@ -74,17 +74,18 @@ window.YL_SEARCH_INDEX = (function () {
     },
     "miracle-balm": {
       "autoKeywords": [
-        "lip balm",
-        "pocket balm",
-        "fragrance-free",
-        "castor seed oil",
-        "sweet almond oil",
-        "hand-poured",
+        "shea butter",
+        "castor oil",
+        "beeswax",
+        "hardworking hands",
         "rough dry patches",
-        "thirsty skin",
+        "pocket size",
+        "stocking stuffer",
+        "salve",
+        "sweet almond oil",
         "yallternative",
-        "calandula",
-        "lanoline"
+        "meracle",
+        "calandula"
       ]
     },
     "sleep-salve": {
@@ -119,17 +120,18 @@ window.YL_SEARCH_INDEX = (function () {
     },
     "cream-deodorant": {
       "autoKeywords": [
-        "arrowroot",
+        "arrowroot powder",
         "zinc oxide",
+        "tea tree",
+        "amber glass jar",
+        "armpit paste",
         "pit paste",
-        "armpit cream",
-        "sweat odor",
-        "hand-poured",
-        "appalachian",
-        "cedarwood",
+        "woodsy",
+        "stocking stuffer",
         "mango butter",
+        "sweet orange",
         "deoderant",
-        "deodarant"
+        "deoderent"
       ]
     },
     "shimmer-oil": {
@@ -1316,14 +1318,12 @@ window.YL_SEARCH_INDEX = (function () {
       "dirty hands",
       "greasy hands",
       "calloused hands",
-      "dry lips",
-      "flaky patches",
-      "itchy skin",
+      "dry patches",
       "flaky skin",
+      "cracked knuckles",
       "cracked skin",
       "scaly legs",
       "ashy elbows",
-      "dry patches",
       "rough legs",
       "dead skin buildup",
       "ashy skin",
@@ -1337,8 +1337,9 @@ window.YL_SEARCH_INDEX = (function () {
       "wonder salve",
       "tin balm",
       "pocket balm",
-      "lip salve",
-      "mini balm",
+      "all purpose balm",
+      "skin balm",
+      "everyday balm",
       "sleep tin",
       "night rub",
       "sleep balm"
@@ -1404,13 +1405,35 @@ window.YL_SEARCH_INDEX = (function () {
       "ward charm"
     ],
     "deodorant": [
-      "underarm paste",
+      "pit paste",
       "armpit cream",
-      "smelly pits"
+      "underarm paste",
+      "deo cream"
+    ],
+    "tea_tree": [
+      "tea tree deodorant"
+    ],
+    "woodsy": [
+      "earthy scent",
+      "forest scent",
+      "cedar scent"
     ],
     "cedarwood": [
-      "cedarwood deodorant",
-      "woodsy deodorant"
+      "cedar deodorant",
+      "cedarwood cream"
+    ],
+    "citrus": [
+      "orange deodorant",
+      "citrus underarm",
+      "citrus scrub",
+      "fruity scrub",
+      "peach lotion",
+      "citrus body butter",
+      "peach cream"
+    ],
+    "fresh": [
+      "crisp scent",
+      "daily pits"
     ],
     "frankincense": [
       "frankincense balm",
@@ -1479,17 +1502,25 @@ window.YL_SEARCH_INDEX = (function () {
       "lavender body cream"
     ],
     "sensitive_skin": [
-      "fragrance free balm",
-      "unscented balm",
-      "gentle balm"
+      "no essential oils",
+      "gentle balm",
+      "plain balm"
+    ],
+    "shea": [
+      "shea butter balm",
+      "shea salve",
+      "african shea butter",
+      "shea lotion",
+      "shea butter cream",
+      "mango shea"
+    ],
+    "beeswax": [
+      "beeswax balm",
+      "bees wax"
     ],
     "lanolin": [
-      "lanoline balm",
-      "lanolin cream"
-    ],
-    "unscented": [
-      "no perfume",
-      "without scent"
+      "lanolin salve",
+      "wool wax balm"
     ],
     "palo_santo": [
       "palo santo mist",
@@ -1501,12 +1532,6 @@ window.YL_SEARCH_INDEX = (function () {
       "whipped cream body",
       "fluffy body cream",
       "rainbow lotion"
-    ],
-    "shea": [
-      "african shea butter",
-      "shea lotion",
-      "shea butter cream",
-      "mango shea"
     ],
     "shimmer_oil": [
       "sparkle oil",
@@ -1539,13 +1564,6 @@ window.YL_SEARCH_INDEX = (function () {
       "magnesium lotion",
       "magnesium cream",
       "magnesum rub"
-    ],
-    "citrus": [
-      "citrus scrub",
-      "fruity scrub",
-      "peach lotion",
-      "citrus body butter",
-      "peach cream"
     ],
     "apparel": [
       "sleeveless shirt",

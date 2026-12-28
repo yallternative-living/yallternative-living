@@ -61,9 +61,49 @@ export const GIFT_CARD_UPDATE_EMAIL_RATE_LIMIT = { limit: 20, period: 3600 };
 const MAX_RECIPIENT_EMAIL_LEN = 254;
 const MAX_PERSONAL_MESSAGE_LEN = 500;
 const RECIPIENT_EMAIL_RE = /^[^\s@,;<>]+@[^\s@,;<>.]+(?:\.[^\s@,;<>.]+)+$/;
+const SESSION_ID_RE = /^(cs|pi)_[A-Za-z0-9_]+$/;
+const UNIT_KEY_RE = /^\d+-\d+$/;
 
 const BAD_SESSION_MESSAGE =
   "Your order session has expired or is invalid. Request a fresh link on Your Orders to manage your gift card.";
+
+async function parseJsonPayload(req) {
+  const fields = await readJson(req);
+  return { fields };
+}
+
+function parseGiftCardIdentifiers(fields) {
+  const sessionId = cleanText(fields.session_id || fields.sessionId, 255);
+  const unitKey = cleanText(fields.unit_key || fields.unitKey, 64);
+  if (!sessionId || !SESSION_ID_RE.test(sessionId)) {
+    throw new ClientError("A valid order reference is required.", 400);
+  }
+  if (!unitKey || !UNIT_KEY_RE.test(unitKey)) {
+    throw new ClientError("A valid gift card unit identifier is required.", 400);
+  }
+  return { sessionId, unitKey };
+}
+
+async function loadGiftCardDeliveryForOrder(db, order, validated) {
+  const [delivery, pendingCancel] = await Promise.all([
+    findGiftCardDelivery(db, validated.sessionId, validated.unitKey, order.emailHash),
+    hasPendingCancelRequest(db, validated.sessionId)
+  ]);
+  if (!delivery) {
+    return {
+      conflict: {
+        status: 404,
+        body: { error: "That gift card could not be found on this order." }
+      }
+    };
+  }
+  const eligibilityContext = {
+    orderStatus: order.status,
+    hasPendingCancel: pendingCancel
+  };
+  const serializedDelivery = serializeGiftCardDelivery(delivery, eligibilityContext);
+  return { delivery, eligibilityContext, serializedDelivery };
+}
 
 /**
  * Builds the Resend idempotency key for an initial, scheduled, or edited-retry
@@ -220,24 +260,14 @@ export async function handleGiftCardResend(request, env, origin, ctx) {
     badSessionMessage: BAD_SESSION_MESSAGE,
     logPrefix: "gift-card-resend",
     requireInboxAuth: true,
-    parsePayload: async (req) => {
-      const fields = await readJson(req);
-      return { fields };
-    },
+    parsePayload: parseJsonPayload,
     validateFields: (fields) => {
-      const sessionId = cleanText(fields.session_id || fields.sessionId, 255);
-      const unitKey = cleanText(fields.unit_key || fields.unitKey, 64);
+      const { sessionId, unitKey } = parseGiftCardIdentifiers(fields);
       const confirmEarlySend =
         fields.confirm_early_send === true || fields.confirmEarlySend === true;
-      if (!sessionId || !/^(cs|pi)_[A-Za-z0-9_]+$/.test(sessionId)) {
-        throw new ClientError("A valid order reference is required.", 400);
-      }
-      if (!unitKey || !/^\d+-\d+$/.test(unitKey)) {
-        throw new ClientError("A valid gift card unit identifier is required.", 400);
-      }
       return { sessionId, unitKey, confirmEarlySend, actionType: "gift_card_resend" };
     },
-    findOrder: (db, sessionId, emailHash) => findOrderForEmailHash(db, sessionId, emailHash),
+    findOrder: findOrderForEmailHash,
     prepareRecord: async (db, { order, validated }) => {
       if (!env.STRIPE_WEBHOOK_SECRET || !env.RESEND_API_KEY) {
         return {
@@ -247,24 +277,10 @@ export async function handleGiftCardResend(request, env, origin, ctx) {
           }
         };
       }
-      const [delivery, pendingCancel] = await Promise.all([
-        findGiftCardDelivery(db, validated.sessionId, validated.unitKey, order.emailHash),
-        hasPendingCancelRequest(db, validated.sessionId)
-      ]);
-      if (!delivery) {
-        return {
-          conflict: {
-            status: 404,
-            body: { error: "That gift card could not be found on this order." }
-          }
-        };
-      }
-      const eligibilityContext = {
-        orderStatus: order.status,
-        hasPendingCancel: pendingCancel
-      };
+      const loaded = await loadGiftCardDeliveryForOrder(db, order, validated);
+      if (loaded.conflict) return loaded;
+      const { delivery, eligibilityContext, serializedDelivery } = loaded;
       const eligibility = evaluateGiftCardDeliveryEligibility(delivery, eligibilityContext);
-      const serializedDelivery = serializeGiftCardDelivery(delivery, eligibilityContext);
 
       if (!eligibility.canAct) {
         if (eligibility.blockedReason === "resend_limit_reached") {
@@ -547,19 +563,9 @@ export async function handleGiftCardUpdate(request, env, origin, ctx) {
     badSessionMessage: BAD_SESSION_MESSAGE,
     logPrefix: "gift-card-update",
     requireInboxAuth: true,
-    parsePayload: async (req) => {
-      const fields = await readJson(req);
-      return { fields };
-    },
+    parsePayload: parseJsonPayload,
     validateFields: (fields) => {
-      const sessionId = cleanText(fields.session_id || fields.sessionId, 255);
-      const unitKey = cleanText(fields.unit_key || fields.unitKey, 64);
-      if (!sessionId || !/^(cs|pi)_[A-Za-z0-9_]+$/.test(sessionId)) {
-        throw new ClientError("A valid order reference is required.", 400);
-      }
-      if (!unitKey || !/^\d+-\d+$/.test(unitKey)) {
-        throw new ClientError("A valid gift card unit identifier is required.", 400);
-      }
+      const { sessionId, unitKey } = parseGiftCardIdentifiers(fields);
 
       const rawRecipient =
         fields.recipient_email !== undefined ? fields.recipient_email : fields.recipientEmail;
@@ -608,26 +614,12 @@ export async function handleGiftCardUpdate(request, env, origin, ctx) {
         actionType: "gift_card_update"
       };
     },
-    findOrder: (db, sessionId, emailHash) => findOrderForEmailHash(db, sessionId, emailHash),
+    findOrder: findOrderForEmailHash,
     prepareRecord: async (db, { order, validated }) => {
-      const [delivery, pendingCancel] = await Promise.all([
-        findGiftCardDelivery(db, validated.sessionId, validated.unitKey, order.emailHash),
-        hasPendingCancelRequest(db, validated.sessionId)
-      ]);
-      if (!delivery) {
-        return {
-          conflict: {
-            status: 404,
-            body: { error: "That gift card could not be found on this order." }
-          }
-        };
-      }
-      const eligibilityContext = {
-        orderStatus: order.status,
-        hasPendingCancel: pendingCancel
-      };
+      const loaded = await loadGiftCardDeliveryForOrder(db, order, validated);
+      if (loaded.conflict) return loaded;
+      const { delivery, eligibilityContext, serializedDelivery } = loaded;
       const editEligibility = evaluateGiftCardEditEligibility(delivery, eligibilityContext);
-      const serializedDelivery = serializeGiftCardDelivery(delivery, eligibilityContext);
 
       if (!editEligibility.canEdit) {
         let errorMessage = "This gift card can no longer be edited.";

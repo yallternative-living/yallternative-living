@@ -322,7 +322,12 @@ import {
   unwindRefusedSession
 } from "./routes/inventory.js";
 import { fetchCachedSiteResponse, responseServedAt } from "./state/site-fetch.js";
-import { productStock, unitFor } from "./state/stock-units.js";
+import {
+  findVariantOption,
+  normalizeVariantLabel,
+  productStock,
+  unitFor
+} from "./state/stock-units.js";
 
 const GIFT_CARD_ID = "yallternative-gift-card";
 const GIFT_CARD_MIN = 10;
@@ -724,32 +729,9 @@ function findEntry(catalog, id) {
 }
 
 // Variant labels arrive from the client and are matched against the catalog's
-// own option list, never trusted as free text. Normalisation is deliberately
-// forgiving about the things a copy/paste or a stale cart mangles (case and
-// whitespace, ALL of it: "2oz" and "2 oz" are one size, and a cart saved
-// before the catalog's labels were tidied must keep checking out rather than
-// be refused for a space) and deliberately strict about everything else:
-// "S " is the sold-out "S", but "24 oz" is not "4 oz".
-function normalizeVariantLabel(value) {
-  return String(value === null || value === undefined ? "" : value)
-    .toLowerCase()
-    .replace(/\s+/g, "");
-}
-
-/**
- * Resolve a client-sent variant label to the real catalog option.
- *
- * Returns the matching option object, or null when the item is not
- * purchasable as sent. Callers must treat null as "fail closed":
- *   - the entry has options and the client named one that doesn't exist
- *     (previously this silently charged the base price -- a shopper who
- *     edited the label got a real product at a price no page ever offered),
- *   - the named option is sold out,
- *   - the entry has options and the client named none (an order can't be
- *     packed without knowing which size shipped).
- * An entry with no options at all returns null too; callers distinguish that
- * case with hasVariantOptions() before deciding it's an error.
- */
+// own option list via normalizeVariantLabel/findVariantOption (imported from
+// ./state/stock-units.js), never trusted as free text. Callers treat null as
+// "fail closed" when hasVariantOptions(entry) is true.
 function hasVariantOptions(entry) {
   return Boolean(
     entry &&
@@ -757,15 +739,6 @@ function hasVariantOptions(entry) {
     Array.isArray(entry.variants.options) &&
     entry.variants.options.length
   );
-}
-
-function findVariantOption(entry, variantLabel) {
-  if (!hasVariantOptions(entry)) return null;
-  if (variantLabel === null || variantLabel === undefined || variantLabel === "") return null;
-  const wanted = normalizeVariantLabel(variantLabel);
-  if (!wanted) return null;
-  const opt = entry.variants.options.find((o) => o && normalizeVariantLabel(o.label) === wanted);
-  return opt || null;
 }
 
 /**

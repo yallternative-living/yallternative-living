@@ -330,10 +330,11 @@ Once you're in:
 
 1. Visit `/admin` → click **Sign in with GitHub** (or **Sign In Using Access Token** if you're using an access token).
 2. **Switches & branding** (first thing in the Site Settings section):
-   - **Integration codes (developer-managed, hidden in `/admin`)**: All seven
-     integration fields — `kitFormAction` (Kit newsletter link),
-     `tawkToPropertyId` and `tawkToWidgetId` (Tawk.to live chat),
-     `formspreeContactId`, `formspreeReviewId`, and `formspreeRestockId`
+   - **Integration codes (developer-managed, hidden in `/admin`)**: All nine
+     integration fields — `stripePublishableKey` (Stripe publishable key),
+     `turnstileSiteKey` (Cloudflare Turnstile site key), `kitFormAction` (Kit
+     newsletter link), `tawkToPropertyId` and `tawkToWidgetId` (Tawk.to live
+     chat), `formspreeContactId`, `formspreeReviewId`, and `formspreeRestockId`
      (legacy optional Formspree fallbacks), and `umamiWebsiteId` (Umami
      analytics) — use `widget: hidden` in `admin/config.yml` so they cannot be
      overwritten by mistake. They do not appear in `/admin` and require a

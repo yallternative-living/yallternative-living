@@ -10,7 +10,7 @@
 
 `checkout.js` is the live backend for **the entire money path**. The on-site
 cart (`assets/js/cart.js`) POSTs to it and gets back a Stripe Checkout URL, and
-all **39 active backend endpoints** (`/checkout` plus the 38 entries in `ROUTES`
+all **43 active backend endpoints** (`/checkout` plus the 42 entries in `ROUTES`
 in `workers/checkout.js`, including the handlers migrated from Netlify Functions)
 live behind the same router:
 
@@ -40,7 +40,7 @@ live behind the same router:
 | `POST /api/birthday-club`             | `{email, birthday}` (MM/DD, never a year) -> stored with consent time               |
 | `GET/POST /api/birthday-club/confirm` | `?t=<token>` from the emailed link -> applies a member's birthday change (GET renders a button, POST applies) |
 | `POST /api/loyalty-balance`           | `Authorization: Bearer <orders-session>` or `{email, token}` -> Alt-Points balance, ledger statement (`entries`), and active reward codes (`rewards`); signed auth is REQUIRED |
-| `POST /api/loyalty/redeem`            | `Authorization: Bearer <orders-session>` or `{email, token}` (+ optional `idempotencyKey`) -> atomically debits 100 Alt-Points, mints a single-use expiring $5 Stripe Promotion Code, persists it to `loyalty_rewards`, and returns `{ok, reward, promo, loyalty}` |
+| `POST /api/loyalty/redeem`            | `Authorization: Bearer <orders-session>` (+ optional `idempotencyKey`; rejects `points` tokens and raw email with `403`) -> atomically debits 100 Alt-Points, mints a single-use expiring $5 Stripe Promotion Code, persists it to `loyalty_rewards`, and returns `{ok, reward, promo, loyalty}` |
 | `POST /api/orders/request-link`       | `{email}` -> emails a one-time order-history link; the SAME 200 for every address   |
 | `POST /api/orders/request-code`       | `{email}` -> emails a 10-minute 6-digit sign-in code for inline cart drawer auth; the SAME neutral 200 for every address |
 | `POST /api/orders/verify-code`        | `{email, code}` -> verifies the 6-digit code (5-attempt cap, burned atomically) and returns a 30-minute signed `orders-session` Bearer token |
@@ -226,7 +226,7 @@ as "try this," not a guarantee.
    alone refuses everyone.
 4. **Settings -> Domains & Routes.** Optional, see Option B step 5. If you do
    add a route, it is `yallternativeliving.com/api/*`, not just
-   `/api/checkout`: the Worker answers all 35 `/api/*` paths listed above.
+   `/api/checkout`: the Worker answers all 43 `/api/*` paths listed above.
 
    _Checked 2026-09-08, and not doable from this repository._ A route (or a
    custom domain) on a Worker requires the hostname to be a zone on
@@ -484,14 +484,19 @@ by a signed token, all 503 without `STATE_DB`):
 | `POST /api/birthday-club`   | `{email, birthday}` | `MM/DD` only. A different date for an address already in the club is NOT written: the address is emailed a 24-hour single-use link that applies it. Accepts a plain form post too and answers it with a small HTML page of its own (no script). |
 | `GET/POST /api/birthday-club/confirm` | `?t=<token>` | The link in that email. GET renders a "Yes, change it" button and changes nothing (mail scanners fetch links); the button's POST applies the date and burns the token. |
 | `POST /api/loyalty-balance` | `Authorization: Bearer` or `{email, token}` | Signed `orders-session` Bearer token or `points` token from a post-purchase email. Returns balance, points history (`entries`), and active `loyalty_rewards` (`rewards`). Never readable by email alone. |
-| `POST /api/loyalty/redeem`  | `Authorization: Bearer` or `{email, token}` | Signed `orders-session` Bearer token or `points` token + matching email (never raw email alone). Atomically debits 100 Alt-Points, mints a single-use expiring $5 Stripe Promotion Code, persists to `loyalty_rewards`, and returns the minted code + updated statement. |
+| `POST /api/loyalty/redeem`  | `Authorization: Bearer <orders-session>` | Requires a short-lived signed `orders-session` Bearer token; rejects `points` tokens and raw email with `403`. Atomically debits 100 Alt-Points, mints a single-use expiring $5 Stripe Promotion Code, persists to `loyalty_rewards`, and returns the minted code + updated statement. |
 
 ### 2b-ii. The order history (`/orders.html`)
 
-**Nothing new to set up.** It runs on the two secrets the retention layer
-already needs, `MAGIC_LINK_SECRET` signs the link, `RESEND_API_KEY` sends it
--- plus `STATE_DB`. Both routes answer 503 when either is missing, and 404
-when the owner switches the page off in /admin (`site.enableOrderHistory`).
+**Nothing new to set up.** It runs on the bindings the retention layer already
+needs: `MAGIC_LINK_SECRET` signs tokens and hashes codes, `STATE_DB` stores
+order history and sign-in challenges, and `RESEND_API_KEY` delivers the emailed
+links and 6-digit codes. All 5 routes answer `503` when `STATE_DB` or
+`MAGIC_LINK_SECRET` is missing. `request-link`, `GET /api/orders`, and
+`email-preferences` answer `404` when `site.enableOrderHistory` is `false`,
+while the inline code routes (`request-code` and `verify-code`) answer `404`
+only when both `site.enableOrderHistory` and `site.enableLoyaltyPoints` are
+`false`.
 
 | Route                           | Body / query | Notes                                                                                                                                                                                                                                                                                                              |
 | ------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -510,9 +515,14 @@ address to anyone with a list of likely addresses to hash. The page scrubs
 it from the address bar on load (`assets/js/orders.js`). 24 hours, one use,
 burned after the list is read so an error mid-request does not spend it.
 
-**Storage** is one additive table, `orders` (schema v9, `workers/state/orders.js`):
-`session_id`, `email_hash`, `payment_intent`, `created`, `amount_total`,
-`currency`, `status`, `line_items_json`, `tracking_url`. Written once per paid
+**Storage** uses two tables in `workers/schema.sql` (`workers/state/orders.js`):
+`orders` (schema v9, extended in v15 with `shipped_at` and `delivery` and in
+v23 with `is_gift_order` and `hide_prices`: `session_id`, `email_hash`,
+`payment_intent`, `created`, `amount_total`, `currency`, `status`,
+`line_items_json`, `tracking_url`, `shipped_at`, `delivery`, `is_gift_order`,
+`hide_prices`, `updated_at`) and `order_auth_codes` (schema v24: `email_hash`,
+`code_hash`, `attempts`, `expires_at`, `created_at`, swept daily by
+`sweepExpiredOrderAuthCodes`). `orders` is written once per paid
 session by the webhook's `persistOrder` step, `INSERT OR IGNORE`, so a
 redelivery writes nothing, and updated by the hourly ship-notice sweep, which
 merges `fulfillment_status` and `tracking_url` in by PaymentIntent (a write only
@@ -669,8 +679,8 @@ suppression list itself is unaffected, it is keyed on the address, not the
 token, but old links stop resolving, so rotate only when you mean to.
 
 **The cron.** `workers/wrangler.toml` has `[triggers] crons = ["7 * * * *"]`.
-One hourly tick runs, in order, the `steps` array in `workers/checkout.js` (8
-daily-gated maintenance sweeps plus 11 hourly/cadence jobs):
+One hourly tick runs, in order, the `steps` array in `workers/checkout.js` (20
+steps: 8 daily-gated maintenance sweeps plus 12 hourly/cadence jobs):
 
 - `webhook-events sweep` — daily-gated 30-day default sweep of `webhook_events`
 - `burned-token sweep` — daily-gated sweep of expired `burned_tokens`
@@ -785,10 +795,11 @@ product's `variants`, the same file the shop pages render from, so the pick
 list cannot drift from the label. If it is unreachable the digest still goes out
 with the Stripe line names unexpanded, and the size question is simply not asked.
 
-### 2e. Restock alerts, low-stock notes, market reminders and the monthly reaction export
+### 2e. Restock alerts, low-stock notes, market reminders, workshop reminders and the monthly reaction export
 
-Four more jobs the hourly cron runs (`scheduled` in `checkout.js`, after the
-order digest). Like the digest, none of them is on the money path: each is gated
+Five more jobs the hourly cron runs (`scheduled` in `checkout.js`): `restock alerts`
+and `low-stock check` run before `order digest`, while `market reminders`,
+`workshop reminders`, and `reaction export` run after it. Like the digest, none of them is on the money path: each is gated
 by a switch in `assets/data/content.json` (`site.*`, editable under Site
 settings in `/admin`), each degrades to one logged line when its secrets are
 unset, and none can stop a checkout. The daily and monthly ones keep their "last
@@ -797,11 +808,14 @@ turns twenty-four hourly ticks into one run.
 
 **Back-in-stock alerts** (`runRestockAlerts` in `routes/restock.js`, every
 tick). `POST /api/restock`, the "Notify me when it's back" box, stores the
-address in `restock_signups` as well as emailing the owner. Each tick, every
-pending signup whose product `products.json` now shows as buyable gets one
-email opening with `site.automations.restockEmailIntro`, through
-`sendMarketingEmail` (suppression list, `List-Unsubscribe`, the visible opt-out
-line), keyed `restock-<product id>-<hash>` at Resend. `notified_at` is set
+address in `restock_signups` as well as emailing the owner. Each tick, it loads
+`products.json` plus workshops from `events.json` (`loadProductIndex`), overlays
+live D1 `inventory` counts (`availableCounts`), and sends every pending signup
+whose product/variant (or workshop) is now buyable one email opening with
+`site.automations.restockEmailIntro`, through `sendMarketingEmail` (suppression
+list, `List-Unsubscribe`, the visible opt-out line), keyed
+`restock-${product.id}${variantSlug}-${hash}` at Resend (appending
+`-${optionKey(variant)}` when a variant is set). `notified_at` is set
 after a successful send, and for a suppressed address, so it is not
 reconsidered every hour, while a Resend refusal leaves the row for the next
 tick. At most 50 rows per tick. Off when `site.enableRestockAlerts` is `false`.

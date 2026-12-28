@@ -5370,5 +5370,258 @@ assert(
   );
 })();
 
+/* Shared variant pill rendering across PDP, sticky bar, ritual, and bundle pickers */
+(function testSharedVariantPillRendering() {
+  const spreadProduct = {
+    id: "test-pill-salve",
+    name: "Test Pill Salve",
+    category: "salves",
+    price: 20,
+    image: "/assets/img/frankincense-salve.jpg",
+    blurb: "Test salve blurb",
+    variants: {
+      name: "Size",
+      options: [
+        { label: "Travel", priceDelta: -6, soldOut: true, image: "/assets/img/travel.jpg" },
+        { label: "Standard", priceDelta: 0, image: "/assets/img/standard.jpg" },
+        { label: "Large", priceDelta: 8 }
+      ]
+    }
+  };
+
+  /* 1. Main PDP picker: clickable sold-out pill, explicit for/id, data-image, price spread */
+  const pdpHtml = buildScript.renderProductPdpHtml(
+    spreadProduct,
+    "https://yallternativeliving.com",
+    "Salves & Balms"
+  );
+  assert(
+    pdpHtml.includes('<label class="pdp-variant-option is-sold-out" for="pdpVariant0">') &&
+      pdpHtml.includes(
+        '<input type="radio" name="pdpVariant" id="pdpVariant0" value="Travel" data-delta="-6" data-image="/assets/img/travel.jpg" data-sold-out="true">'
+      ) &&
+      !pdpHtml.includes('id="pdpVariant0" value="Travel" data-delta="-6" disabled') &&
+      pdpHtml.includes("<span>Travel <small>sold out</small></span>"),
+    "main PDP keeps sold-out variant pill clickable (no disabled attr) with for/id and data-image"
+  );
+  assert(
+    pdpHtml.includes(
+      '<input type="radio" name="pdpVariant" id="pdpVariant1" value="Standard" data-delta="0" data-image="/assets/img/standard.jpg" checked>'
+    ) &&
+      pdpHtml.includes(
+        '<span>Standard <small class="pdp-variant-price">&middot; $20</small></span>'
+      ) &&
+      pdpHtml.includes('<span>Large <small class="pdp-variant-price">&middot; $28</small></span>'),
+    "main PDP selects first available option and renders price spread suffixes"
+  );
+
+  /* 2. Sticky bar picker: clickable sold-out pill, data-image, initialLabel from first available */
+  const stickyHtml = buildScript.renderStickyBarHtml(spreadProduct, "Salves & Balms");
+  assert(
+    stickyHtml.includes('<strong class="pdp-sticky-variant-value">Standard</strong>'),
+    "renderStickyBarHtml resolves initialLabel from first available option"
+  );
+  assert(
+    stickyHtml.includes(
+      '<input type="radio" name="pdpStickyVariant" value="Travel" data-delta="-6" data-image="/assets/img/travel.jpg" data-sold-out="true">'
+    ) &&
+      !stickyHtml.includes('name="pdpStickyVariant" value="Travel" data-delta="-6" disabled') &&
+      stickyHtml.includes(
+        '<input type="radio" name="pdpStickyVariant" value="Standard" data-delta="0" data-image="/assets/img/standard.jpg" checked>'
+      ) &&
+      stickyHtml.includes(
+        '<span>Large <small class="pdp-variant-price">&middot; $28</small></span>'
+      ),
+    "renderStickyBarHtml renders clickable sold-out pill, data-image, checked first available, and price spread"
+  );
+
+  /* 3. Ritual picker: disables sold-out option, includes data-product-id, selects first available */
+  const ritualBase = {
+    id: "test-ritual-base",
+    name: "Ritual Base",
+    category: "salves",
+    price: 15,
+    image: "/assets/img/bug-spray.jpg",
+    pairsWith: ["test-pill-salve"]
+  };
+  const ritualHtml = buildScript.renderRitualSectionHtml(
+    ritualBase,
+    { "test-ritual-base": ritualBase, "test-pill-salve": spreadProduct },
+    { salves: "Salves" }
+  );
+  assert(
+    ritualHtml.includes(
+      '<input type="radio" class="pdp-ritual-variant-radio" name="ritual_variant_test-pill-salve" value="Travel" data-delta="-6" data-product-id="test-pill-salve" disabled aria-disabled="true" data-sold-out="true">'
+    ) &&
+      ritualHtml.includes(
+        '<input type="radio" class="pdp-ritual-variant-radio" name="ritual_variant_test-pill-salve" value="Standard" data-delta="0" data-product-id="test-pill-salve" checked>'
+      ),
+    "renderRitualSectionHtml disables sold-out option and checks first available option"
+  );
+
+  /* 4. Non-finite priceDelta fallbacks (NaN, Infinity, -Infinity, undefined) do not trigger price spread */
+  const nonFiniteProd = {
+    id: "test-non-finite",
+    name: "Non-Finite Delta Product",
+    category: "salves",
+    price: 18,
+    image: "/assets/img/bug-spray.jpg",
+    blurb: "Test",
+    variants: {
+      name: "Scent",
+      options: [
+        { label: "Pine", priceDelta: NaN },
+        { label: "Cedar", priceDelta: Infinity },
+        { label: "Moss", priceDelta: -Infinity },
+        { label: "Sage" }
+      ]
+    }
+  };
+  const nonFinitePdp = buildScript.renderProductPdpHtml(
+    nonFiniteProd,
+    "https://yallternativeliving.com",
+    "Salves"
+  );
+  assert(
+    nonFinitePdp.includes('value="Pine" data-delta="0" checked') &&
+      nonFinitePdp.includes('value="Cedar" data-delta="0"') &&
+      nonFinitePdp.includes('value="Moss" data-delta="0"') &&
+      nonFinitePdp.includes('value="Sage" data-delta="0"') &&
+      !nonFinitePdp.includes("pdp-variant-price"),
+    "non-finite priceDelta values normalize to data-delta=0 and omit price spread suffixes"
+  );
+  const nonFiniteSticky = buildScript.renderStickyBarHtml(nonFiniteProd, "Salves");
+  assert(
+    nonFiniteSticky.includes('value="Cedar" data-delta="0"') &&
+      !nonFiniteSticky.includes("pdp-variant-price"),
+    "renderStickyBarHtml normalizes non-finite priceDelta to 0 without bogus price spread"
+  );
+
+  /* 5. Missing base price omits price suffix even when deltas differ */
+  const noPriceProd = {
+    id: "test-no-price",
+    name: "No Base Price",
+    category: "salves",
+    image: "/assets/img/bug-spray.jpg",
+    blurb: "Test",
+    variants: {
+      name: "Size",
+      options: [
+        { label: "Small", priceDelta: 0 },
+        { label: "Large", priceDelta: 5 }
+      ]
+    }
+  };
+  const noPriceSticky = buildScript.renderStickyBarHtml(noPriceProd, "Salves");
+  assert(
+    noPriceSticky.includes('value="Large" data-delta="5"') &&
+      !noPriceSticky.includes("pdp-variant-price"),
+    "renderStickyBarHtml omits .pdp-variant-price when base price is missing"
+  );
+  const noPriceRitual = buildScript.renderRitualSectionHtml(
+    {
+      id: "ritual-host",
+      name: "Host",
+      category: "salves",
+      price: 10,
+      image: "/assets/img/bug-spray.jpg",
+      pairsWith: ["test-no-price"]
+    },
+    { "test-no-price": noPriceProd },
+    { salves: "Salves" }
+  );
+  assert(
+    noPriceRitual.includes('value="Large" data-delta="5"') &&
+      !noPriceRitual.includes("pdp-variant-price"),
+    "renderRitualSectionHtml omits .pdp-variant-price when base price is missing"
+  );
+
+  /* 6. All sold-out options: no checked radio, sticky bar falls back to options[0].label */
+  const allSoldOutProd = {
+    id: "test-all-sold-out",
+    name: "All Sold Out",
+    category: "salves",
+    price: 20,
+    image: "/assets/img/bug-spray.jpg",
+    blurb: "Test",
+    variants: {
+      name: "Size",
+      options: [
+        { label: "Small", priceDelta: 0, soldOut: true },
+        { label: "Large", priceDelta: 4, soldOut: true }
+      ]
+    }
+  };
+  const allSoldOutSticky = buildScript.renderStickyBarHtml(allSoldOutProd, "Salves");
+  assert(
+    allSoldOutSticky.includes('<strong class="pdp-sticky-variant-value">Small</strong>') &&
+      !allSoldOutSticky.includes(" checked>") &&
+      allSoldOutSticky.includes('value="Small" data-delta="0" data-sold-out="true"') &&
+      allSoldOutSticky.includes('value="Large" data-delta="4" data-sold-out="true"'),
+    "all-sold-out sticky bar omits checked radio and falls back to first option label"
+  );
+
+  /* 7. Bundle picker: no default checked radio, disables sold-out, respects memberBase > 0 */
+  const bundleMemberPriced = {
+    id: "bundle-salve",
+    name: "Bundle Salve",
+    price: 20,
+    image: "/assets/img/frankincense-salve.jpg",
+    variants: {
+      name: "Size",
+      options: [
+        { label: "1 oz", priceDelta: -6 },
+        { label: "2 oz", priceDelta: 0, soldOut: true }
+      ]
+    }
+  };
+  const bundleMemberZeroBase = {
+    id: "bundle-freebie",
+    name: "Bundle Freebie",
+    price: 0,
+    image: "/assets/img/bug-spray.jpg",
+    variants: {
+      name: "Style",
+      options: [
+        { label: "A", priceDelta: 0 },
+        { label: "B", priceDelta: 3 }
+      ]
+    }
+  };
+  const bundleHtml = buildScript.renderBundleCardHtml(
+    {
+      id: "test-gift-set",
+      name: "Test Gift Set",
+      blurb: "A test set",
+      productIds: ["bundle-salve", "bundle-freebie"],
+      discountPercent: 10
+    },
+    {
+      "bundle-salve": bundleMemberPriced,
+      "bundle-freebie": bundleMemberZeroBase
+    },
+    {}
+  );
+  assert(
+    !bundleHtml.includes(" checked>") &&
+      bundleHtml.includes(
+        '<input type="radio" class="bundle-variant-radio" name="bundle-variant-test-gift-set-bundle-salve" value="1 oz" data-delta="-6" data-product-id="bundle-salve">'
+      ) &&
+      bundleHtml.includes(
+        '<span>1 oz <small class="pdp-variant-price">&middot; $14</small></span>'
+      ) &&
+      bundleHtml.includes(
+        '<input type="radio" class="bundle-variant-radio" name="bundle-variant-test-gift-set-bundle-salve" value="2 oz" data-delta="0" data-product-id="bundle-salve" disabled aria-disabled="true" data-sold-out="true">'
+      ),
+    "renderBundleCardHtml omits default checked radio, disables sold-out option, and shows price suffix when memberBase > 0"
+  );
+  assert(
+    bundleHtml.includes(
+      '<input type="radio" class="bundle-variant-radio" name="bundle-variant-test-gift-set-bundle-freebie" value="B" data-delta="3" data-product-id="bundle-freebie"><span>B</span>'
+    ),
+    "renderBundleCardHtml omits .pdp-variant-price when memberBase is 0"
+  );
+})();
+
 console.log(`\nbuild-site-data.test.js: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

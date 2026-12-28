@@ -206,6 +206,102 @@ async function run() {
       "y-all-means-all",
       "...punctuation and edges dropped"
     );
+    eq(
+      units.normalizeVariantLabel("  2 OZ  "),
+      "2oz",
+      "normalizeVariantLabel lowercases and strips all whitespace"
+    );
+    eq(units.normalizeVariantLabel(null), "", "normalizeVariantLabel treats null as empty string");
+    eq(
+      units.normalizeVariantLabel(undefined),
+      "",
+      "normalizeVariantLabel treats undefined as empty string"
+    );
+    eq(
+      units.findVariantOption(salve, "2oz").label,
+      "2 oz",
+      "findVariantOption matches stripped whitespace labels against catalog options"
+    );
+    eq(
+      units.findVariantOption(salve, "  1   OZ ").label,
+      "1 oz",
+      "findVariantOption ignores case and internal whitespace"
+    );
+    eq(
+      units.findVariantOption(salve, ""),
+      null,
+      "findVariantOption returns null for an empty label"
+    );
+    eq(
+      units.findVariantOption(salve, "   "),
+      null,
+      "findVariantOption returns null for a whitespace-only label"
+    );
+    eq(
+      units.findVariantOption(salve, null),
+      null,
+      "findVariantOption returns null for a null label"
+    );
+    eq(
+      units.findVariantOption(salve, undefined),
+      null,
+      "findVariantOption returns null for an undefined label"
+    );
+    eq(
+      units.findVariantOption(salve, "4 oz"),
+      null,
+      "findVariantOption returns null for an unknown label"
+    );
+    eq(
+      units.findVariantOption(byId.get("plain-body"), "L"),
+      null,
+      "findVariantOption returns null for a product without options"
+    );
+    eq(
+      units.optionStock(tee, tee.variants.options[1]),
+      3,
+      "optionStock falls back to clamped catalog opt.stock when counts is omitted"
+    );
+    eq(
+      units.optionStock(tee, tee.variants.options[1], new Map([["sized-tee::s", 0]])),
+      3,
+      "optionStock falls back to catalog opt.stock when counts lacks the unit key"
+    );
+    eq(
+      units.optionStock(tee, tee.variants.options[1], new Map([["sized-tee::l", 7]])),
+      7,
+      "optionStock reads live count by unitId when present"
+    );
+    eq(
+      units.optionStock(tee, tee.variants.options[1], new Map([["sized-tee::l", -4]])),
+      0,
+      "optionStock clamps negative live counts to 0"
+    );
+    eq(
+      units.optionStock(tee, tee.variants.options[1], new Map([["sized-tee::l", 2.9]])),
+      2,
+      "optionStock floors fractional live counts"
+    );
+    eq(
+      units.optionStock(tee, { label: "L", stock: -2 }),
+      0,
+      "optionStock clamps negative catalog stock to 0"
+    );
+    eq(
+      units.optionStock(tee, { label: "L", stock: 3.8 }),
+      3,
+      "optionStock floors fractional catalog stock"
+    );
+    eq(
+      units.optionStock(tee, { label: "L" }),
+      0,
+      "optionStock returns 0 when catalog stock is missing"
+    );
+    eq(
+      units.optionStock(null, { label: "L", stock: 3 }),
+      0,
+      "optionStock returns 0 when entry is missing"
+    );
     eq(units.unitId("sized-tee", "L"), "sized-tee::l", "a size's unit id is <product>::<size>");
     eq(
       units.splitUnitId("sized-tee::l"),

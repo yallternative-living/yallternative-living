@@ -63,14 +63,31 @@ export function optionKey(label) {
     .replace(/^-+|-+$/g, "");
 }
 
+/**
+ * Normalises a variant label for matching: lower-cased with all whitespace
+ * removed ("2 oz" and "2oz" are the same size).
+ */
+export function normalizeVariantLabel(value) {
+  return String(value === null || value === undefined ? "" : value)
+    .toLowerCase()
+    .replace(/\s+/g, "");
+}
+
 /** How a chosen label is compared to an option's (the rule checkout.js uses). */
 function labelsMatch(a, b) {
-  const norm = (v) =>
-    String(v === null || v === undefined ? "" : v)
-      .toLowerCase()
-      .replace(/\s+/g, "");
-  const left = norm(a);
-  return Boolean(left) && left === norm(b);
+  const left = normalizeVariantLabel(a);
+  return Boolean(left) && left === normalizeVariantLabel(b);
+}
+
+/**
+ * Resolves a variant label against a product's catalogue options using
+ * `normalizeVariantLabel`. Returns `null` for empty, null, or whitespace-only
+ * labels, or when no option matches.
+ */
+export function findVariantOption(entry, label) {
+  const wanted = normalizeVariantLabel(label);
+  if (!wanted) return null;
+  return optionsOf(entry).find((o) => labelsMatch(wanted, o.label)) || null;
 }
 
 /** The id of an option's stock unit. */
@@ -148,7 +165,7 @@ function defaultOption(entry) {
 export function unitFor(entry, label) {
   if (!entry || typeof entry.id !== "string") return null;
   if (isOptionCounted(entry)) {
-    const chosen = optionsOf(entry).find((o) => labelsMatch(label, o.label));
+    const chosen = findVariantOption(entry, label);
     return unitOfOption(entry, chosen || defaultOption(entry));
   }
   if (!isCount(entry.stock)) return null;
@@ -170,6 +187,28 @@ export function unitsOf(entry) {
 }
 
 /**
+ * Live or catalogue stock count for a single option of an option-counted
+ * product, clamped to a non-negative integer. Reads `counts` by `unitId`
+ * when present, otherwise falls back to clamped catalogue `opt.stock`.
+ *
+ * @param {object} entry
+ * @param {object} opt
+ * @param {Map<string, number>} [counts] live `available` by unit id
+ * @returns {number}
+ */
+export function optionStock(entry, opt, counts) {
+  if (!entry || typeof entry.id !== "string" || !opt || typeof opt.label !== "string") {
+    return 0;
+  }
+  const id = unitId(entry.id, opt.label);
+  if (counts instanceof Map && counts.has(id)) {
+    return Math.max(0, Math.floor(Number(counts.get(id)) || 0));
+  }
+  const raw = Number(opt.stock);
+  return Number.isFinite(raw) ? clampCount(raw) : 0;
+}
+
+/**
  * What a product has left as a whole, or `undefined` when it is not counted.
  * For an option-counted product that is the sum of the options still on sale
  * ("Sold out?" off); `counts` supplies live numbers by unit id where the
@@ -186,7 +225,7 @@ export function productStock(entry, counts) {
   if (isOptionCounted(entry)) {
     return optionsOf(entry)
       .filter((opt) => !opt.soldOut)
-      .reduce((sum, opt) => sum + read(unitOfOption(entry, opt)), 0);
+      .reduce((sum, opt) => sum + optionStock(entry, opt, live), 0);
   }
   const own = unitFor(entry);
   return own ? read(own) : undefined;

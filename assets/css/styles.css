@@ -1948,10 +1948,6 @@ section {
     background: rgba(180, 70, 70, 0.16);
     color: var(--rose-text);
   }
-  &.sale-badge {
-    background: var(--rose-dim);
-    color: var(--on-fill);
-  }
 }
 
 /* In light theme the .16 amber tint darkens the badge fill to ~#edddc4.
@@ -8154,7 +8150,6 @@ dialog.restock-alert-modal {
   .skip-link,
   #order-status-modal,
   #yl-cart-drawer,
-  #yl-cart-backdrop,
   #sw-update-toast {
     display: none !important;
   }
@@ -11469,7 +11464,7 @@ dialog.yl-compare-modal::backdrop {
     border-color: var(--control-border);
   }
 
-  main a:not(.btn):not(.card-link):not(.journal-card-link) {
+  main a:not(.btn):not(.journal-card-link) {
     text-underline-offset: 3px;
     text-decoration-thickness: 1.5px;
   }

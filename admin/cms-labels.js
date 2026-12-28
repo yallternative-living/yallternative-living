@@ -677,30 +677,7 @@
     if (session && typeof session.readSveltiaToken === "function") {
       return session.readSveltiaToken(storage);
     }
-    var store = storage;
-    if (!store) {
-      try {
-        store = typeof window !== "undefined" ? window.localStorage : null;
-      } catch (e) {
-        return null;
-      }
-    }
-    if (!store || typeof store.getItem !== "function") return null;
-    var raw;
-    try {
-      raw = store.getItem(USER_STORAGE_KEY);
-    } catch (e) {
-      return null;
-    }
-    if (!raw) return null;
-    try {
-      var parsed = JSON.parse(raw);
-      return parsed && typeof parsed.token === "string" && parsed.token.trim()
-        ? parsed.token.trim()
-        : null;
-    } catch (e) {
-      return null;
-    }
+    return null;
   }
 
   function summarizePendingRefs(refs) {
@@ -1392,22 +1369,7 @@
     if (session && typeof session.clearStaleSveltiaSession === "function") {
       return session.clearStaleSveltiaSession(storage);
     }
-    var store = storage;
-    if (!store) {
-      try {
-        store = typeof window !== "undefined" ? window.localStorage : null;
-      } catch (e) {
-        return false;
-      }
-    }
-    if (!store || typeof store.removeItem !== "function") return false;
-    try {
-      store.removeItem(USER_STORAGE_KEY);
-      return true;
-    } catch (e) {
-      /* Storage unavailable */
-      return false;
-    }
+    return false;
   }
 
   function enterExpiredSessionMode(token, options) {
@@ -1438,15 +1400,6 @@
       return;
     }
     clearPublishTimers();
-    clearStaleSveltiaSession();
-    if (typeof window === "undefined" || !window.location) return;
-    if (typeof window.location.assign === "function") {
-      window.location.assign("/admin/");
-    } else if (typeof window.location.reload === "function") {
-      window.location.reload();
-    } else {
-      window.location.href = "/admin/";
-    }
   }
 
   function renderPublishControl() {

@@ -579,7 +579,7 @@
               onDone("copied");
             },
             function () {
-              selectAndExecCopy(doc, codeEl, onDone);
+              selectForManualCopy(doc, codeEl, onDone);
             }
           );
           return;
@@ -588,11 +588,10 @@
         void e;
       }
     }
-    selectAndExecCopy(doc, codeEl, onDone);
+    selectForManualCopy(doc, codeEl, onDone);
   }
 
-  function selectAndExecCopy(doc, codeEl, onDone) {
-    var copied = false;
+  function selectForManualCopy(doc, codeEl, onDone) {
     try {
       if (
         codeEl &&
@@ -607,14 +606,11 @@
           sel.removeAllRanges();
           sel.addRange(range);
         }
-        if (typeof doc.execCommand === "function") {
-          copied = Boolean(doc.execCommand("copy"));
-        }
       }
     } catch (e) {
       void e;
     }
-    onDone(copied ? "copied" : "selected");
+    onDone("selected");
   }
 
   /**

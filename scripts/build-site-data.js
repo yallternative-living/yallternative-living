@@ -998,6 +998,105 @@ function formatMoney(n) {
   return cents % 100 === 0 ? "$" + cents / 100 : "$" + (cents / 100).toFixed(2);
 }
 
+/**
+ * Renders `<label class="pdp-variant-option">` radio pill items for a product
+ * or bundle variant option list. Shared across product cards, PDP rituals,
+ * mobile sticky variant sheets, main PDP pickers, and gift-set bundle pickers.
+ */
+function renderVariantPillOptionsHtml(options, opts) {
+  if (!Array.isArray(options) || !options.length) return "";
+  const cfg = opts || {};
+  const radioName = escapeHtml(cfg.radioName || "");
+  const hasFiniteBase = typeof cfg.basePrice === "number" && Number.isFinite(cfg.basePrice);
+  const basePrice = hasFiniteBase ? cfg.basePrice : 0;
+  const showPriceSuffix = cfg.showPriceSuffix !== false && hasFiniteBase;
+  const disableSoldOut = Boolean(cfg.disableSoldOut);
+  const selectFirstAvailable = Boolean(cfg.selectFirstAvailable);
+  const inputClassAttr = cfg.inputClass ? ' class="' + escapeHtml(cfg.inputClass) + '"' : "";
+  const productIdAttr = cfg.productId ? ' data-product-id="' + escapeHtml(cfg.productId) + '"' : "";
+  const idPrefix = cfg.idPrefix ? escapeHtml(cfg.idPrefix) : "";
+  const includeImage = Boolean(cfg.includeImage);
+  const indent = typeof cfg.indent === "string" ? cfg.indent : "";
+  const innerIndent = indent ? indent + "  " : "";
+  const nl = indent ? "\n" : "";
+
+  const pricesDiffer = options.some(function (o) {
+    const d = Number(o && o.priceDelta);
+    return (Number.isFinite(d) ? d : 0) !== 0;
+  });
+
+  let firstSelected = false;
+  return options
+    .map(function (o, i) {
+      const opt = o || {};
+      const label = opt.label != null ? String(opt.label) : "";
+      const escapedLabel = escapeHtml(label);
+      const rawDelta = Number(opt.priceDelta);
+      const delta = Number.isFinite(rawDelta) ? rawDelta : 0;
+      const optImg = includeImage && opt.image ? rootImage(opt.image) : "";
+      const imgAttr = optImg ? ' data-image="' + escapeHtml(optImg) + '"' : "";
+      const id = idPrefix ? idPrefix + i : "";
+      const forAttr = id ? ' for="' + id + '"' : "";
+      const idAttr = id ? ' id="' + id + '"' : "";
+
+      let stateAttrs = "";
+      let suffixHtml = "";
+      if (opt.soldOut) {
+        stateAttrs = disableSoldOut
+          ? ' disabled aria-disabled="true" data-sold-out="true"'
+          : ' data-sold-out="true"';
+        suffixHtml = " <small>sold out</small>";
+      } else {
+        if (pricesDiffer && showPriceSuffix) {
+          suffixHtml =
+            ' <small class="pdp-variant-price">&middot; ' +
+            formatMoney(basePrice + delta) +
+            "</small>";
+        }
+        if (selectFirstAvailable && !firstSelected) {
+          firstSelected = true;
+          stateAttrs = " checked";
+        }
+      }
+
+      return (
+        indent +
+        '<label class="pdp-variant-option' +
+        (opt.soldOut ? " is-sold-out" : "") +
+        '"' +
+        forAttr +
+        ">" +
+        nl +
+        innerIndent +
+        '<input type="radio"' +
+        inputClassAttr +
+        ' name="' +
+        radioName +
+        '"' +
+        idAttr +
+        ' value="' +
+        escapedLabel +
+        '" data-delta="' +
+        delta +
+        '"' +
+        productIdAttr +
+        imgAttr +
+        stateAttrs +
+        ">" +
+        nl +
+        innerIndent +
+        "<span>" +
+        escapedLabel +
+        suffixHtml +
+        "</span>" +
+        nl +
+        indent +
+        "</label>"
+      );
+    })
+    .join(nl);
+}
+
 function resolveIngredientsLabel(p) {
   if (p && typeof p.ingredientsLabel === "string" && p.ingredientsLabel.trim()) {
     return p.ingredientsLabel.trim();
@@ -6067,53 +6166,16 @@ function buildSiteData() {
     }
     function variantSelectHtml(p) {
       if (!cardHasPicker(p)) return "";
-      let firstAvailableSelected = false;
       const basePrice = typeof p.price === "number" ? p.price : 0;
-      const pricesDiffer = p.variants.options.some(function (o) {
-        return o && Number(o.priceDelta);
+      const options = renderVariantPillOptionsHtml(p.variants.options, {
+        radioName: "variant-" + p.id,
+        basePrice: basePrice,
+        showPriceSuffix: typeof p.price === "number",
+        disableSoldOut: true,
+        selectFirstAvailable: true,
+        inputClass: "variant-pill-input",
+        indent: ""
       });
-      const radioName = "variant-" + escapeHtml(p.id);
-      const options = p.variants.options
-        .map(function (o) {
-          const delta = Number(o.priceDelta) || 0;
-          let stateAttrs = "";
-          let suffixHtml = "";
-          if (o.soldOut) {
-            stateAttrs = ' disabled aria-disabled="true" data-sold-out="true"';
-            suffixHtml = " <small>sold out</small>";
-          } else {
-            if (pricesDiffer && typeof p.price === "number") {
-              suffixHtml =
-                ' <small class="pdp-variant-price">&middot; ' +
-                formatMoney(basePrice + delta) +
-                "</small>";
-            }
-            if (!firstAvailableSelected) {
-              firstAvailableSelected = true;
-              stateAttrs = " checked";
-            }
-          }
-          return (
-            '<label class="pdp-variant-option' +
-            (o.soldOut ? " is-sold-out" : "") +
-            '">' +
-            '<input type="radio" class="variant-pill-input" name="' +
-            radioName +
-            '" value="' +
-            escapeHtml(o.label) +
-            '" data-delta="' +
-            delta +
-            '"' +
-            stateAttrs +
-            ">" +
-            "<span>" +
-            escapeHtml(o.label) +
-            suffixHtml +
-            "</span>" +
-            "</label>"
-          );
-        })
-        .join("");
       return (
         '<fieldset class="variant-pill-group pdp-variant-group" data-base-price="' +
         p.price +
@@ -9347,54 +9409,16 @@ function renderRitualSectionHtml(
     }
     const vName = p.variants.name || "Option";
     const basePrice = typeof p.price === "number" ? p.price : 0;
-    const pricesDiffer = p.variants.options.some(function (o) {
-      return o && Number(o.priceDelta);
+    const optionsHtml = renderVariantPillOptionsHtml(p.variants.options, {
+      radioName: "ritual_variant_" + p.id,
+      basePrice: basePrice,
+      showPriceSuffix: typeof p.price === "number",
+      disableSoldOut: true,
+      selectFirstAvailable: true,
+      inputClass: "pdp-ritual-variant-radio",
+      productId: p.id,
+      indent: "            "
     });
-    const radioName = "ritual_variant_" + escapeHtml(p.id);
-    let firstSelected = false;
-    const optionsHtml = p.variants.options
-      .map(function (o) {
-        const delta = Number.isFinite(Number(o.priceDelta)) ? Number(o.priceDelta) : 0;
-        let stateAttrs = "";
-        let suffixHtml = "";
-        if (o.soldOut) {
-          stateAttrs = ' disabled aria-disabled="true" data-sold-out="true"';
-          suffixHtml = " <small>sold out</small>";
-        } else {
-          if (pricesDiffer && typeof p.price === "number") {
-            suffixHtml =
-              ' <small class="pdp-variant-price">&middot; ' +
-              formatMoney(basePrice + delta) +
-              "</small>";
-          }
-          if (!firstSelected) {
-            firstSelected = true;
-            stateAttrs = " checked";
-          }
-        }
-        return (
-          '            <label class="pdp-variant-option' +
-          (o.soldOut ? " is-sold-out" : "") +
-          '">\n' +
-          '              <input type="radio" class="pdp-ritual-variant-radio" name="' +
-          radioName +
-          '" value="' +
-          escapeHtml(o.label) +
-          '" data-delta="' +
-          delta +
-          '" data-product-id="' +
-          escapeHtml(p.id) +
-          '"' +
-          stateAttrs +
-          ">\n" +
-          "              <span>" +
-          escapeHtml(o.label) +
-          suffixHtml +
-          "</span>\n" +
-          "            </label>"
-        );
-      })
-      .join("\n");
 
     return (
       '          <fieldset class="pdp-ritual-variant-wrap pdp-variant-group pdp-ritual-variant-group" data-product-id="' +
@@ -9633,53 +9657,20 @@ function renderStickyBarHtml(product, categoryLabel, imageManifest) {
   if (p.variants && Array.isArray(p.variants.options) && p.variants.options.length) {
     const vName = p.variants.name || "Option";
     const basePrice = typeof p.price === "number" ? p.price : 0;
-    const hasPriceSpread = p.variants.options.some(function (o) {
-      return (Number(o && o.priceDelta) || 0) !== 0;
-    });
-    let firstSelected = false;
-    let initialLabel =
+    const initialLabel = String(
       (availableOptions[0] && availableOptions[0].label) ||
-      (p.variants.options[0] && p.variants.options[0].label) ||
-      "";
-    const optionsHtml = p.variants.options
-      .map(function (o) {
-        const delta = Number.isFinite(Number(o.priceDelta)) ? Number(o.priceDelta) : 0;
-        const optImg = o && o.image ? rootImage(o.image) : "";
-        const imgAttr = optImg ? ' data-image="' + escapeHtml(optImg) + '"' : "";
-        let stateAttrs = "";
-        if (o.soldOut) {
-          stateAttrs = ' data-sold-out="true"';
-        } else if (!firstSelected) {
-          firstSelected = true;
-          initialLabel = String(o.label || "");
-          stateAttrs = " checked";
-        }
-        return (
-          '            <label class="pdp-variant-option' +
-          (o.soldOut ? " is-sold-out" : "") +
-          '">\n' +
-          '              <input type="radio" name="pdpStickyVariant" value="' +
-          escapeHtml(o.label) +
-          '" data-delta="' +
-          delta +
-          '"' +
-          imgAttr +
-          stateAttrs +
-          ">\n" +
-          "              <span>" +
-          escapeHtml(o.label) +
-          (o.soldOut
-            ? " <small>sold out</small>"
-            : hasPriceSpread
-              ? ' <small class="pdp-variant-price">&middot; ' +
-                formatMoney(basePrice + delta) +
-                "</small>"
-              : "") +
-          "</span>\n" +
-          "            </label>"
-        );
-      })
-      .join("\n");
+        (p.variants.options[0] && p.variants.options[0].label) ||
+        ""
+    );
+    const optionsHtml = renderVariantPillOptionsHtml(p.variants.options, {
+      radioName: "pdpStickyVariant",
+      basePrice: basePrice,
+      showPriceSuffix: typeof p.price === "number",
+      disableSoldOut: false,
+      selectFirstAvailable: true,
+      includeImage: true,
+      indent: "            "
+    });
 
     variantWrapHtml =
       '        <div class="pdp-sticky-variant-wrap">\n' +
@@ -10161,52 +10152,16 @@ function renderVariantControlHtml(p) {
   const basePrice = typeof p.price === "number" ? p.price : 0;
   const price = basePrice.toFixed(2);
   const name = (p.variants && p.variants.name) || "Option";
-  const hasPriceSpread = options.some(function (o) {
-    return (Number(o && o.priceDelta) || 0) !== 0;
+  const items = renderVariantPillOptionsHtml(options, {
+    radioName: "pdpVariant",
+    basePrice: basePrice,
+    showPriceSuffix: typeof p.price === "number",
+    disableSoldOut: false,
+    selectFirstAvailable: true,
+    idPrefix: "pdpVariant",
+    includeImage: true,
+    indent: "          "
   });
-  let firstChecked = false;
-  const items = options
-    .map(function (o, i) {
-      const delta = Number(o.priceDelta) || 0;
-      const optionPrice = basePrice + delta;
-      const id = "pdpVariant" + i;
-      const optImg = o && o.image ? rootImage(o.image) : "";
-      const imgAttr = optImg ? ' data-image="' + escapeHtml(optImg) + '"' : "";
-      let state = "";
-      if (o.soldOut) {
-        state = ' data-sold-out="true"';
-      } else if (!firstChecked) {
-        firstChecked = true;
-        state = " checked";
-      }
-      return (
-        '          <label class="pdp-variant-option' +
-        (o.soldOut ? " is-sold-out" : "") +
-        '" for="' +
-        id +
-        '">\n' +
-        '            <input type="radio" name="pdpVariant" id="' +
-        id +
-        '" value="' +
-        escapeHtml(o.label) +
-        '" data-delta="' +
-        delta +
-        '"' +
-        imgAttr +
-        state +
-        ">\n" +
-        "            <span>" +
-        escapeHtml(o.label) +
-        (o.soldOut
-          ? " <small>sold out</small>"
-          : hasPriceSpread
-            ? ' <small class="pdp-variant-price">&middot; ' + formatMoney(optionPrice) + "</small>"
-            : "") +
-        "</span>\n" +
-        "          </label>"
-      );
-    })
-    .join("\n");
   /* Apparel only: the fit notes live in a closed accordion (or, when the
      product carries a sizeChart, in a table) a long scroll below the pills,
      and nothing beside the pills said so. A plain in-page link: it works
@@ -12951,42 +12906,16 @@ function renderBundleCardHtml(b, productsById, manifest, opts) {
       .map(function (m) {
         const radioName = "bundle-variant-" + b.id + "-" + m.productId;
         const memberBase = m.product && typeof m.product.price === "number" ? m.product.price : 0;
-        const pricesDiffer = m.options.some(function (o) {
-          return o && Number(o.priceDelta);
+        const options = renderVariantPillOptionsHtml(m.options, {
+          radioName: radioName,
+          basePrice: memberBase,
+          showPriceSuffix: memberBase > 0,
+          disableSoldOut: true,
+          selectFirstAvailable: false,
+          inputClass: "bundle-variant-radio",
+          productId: m.productId,
+          indent: ""
         });
-        const options = m.options
-          .map(function (o) {
-            const delta = Number(o.priceDelta) || 0;
-            const suffixHtml = o.soldOut
-              ? " <small>sold out</small>"
-              : pricesDiffer && memberBase > 0
-                ? ' <small class="pdp-variant-price">&middot; ' +
-                  formatMoney(memberBase + delta) +
-                  "</small>"
-                : "";
-            return (
-              '<label class="pdp-variant-option' +
-              (o.soldOut ? " is-sold-out" : "") +
-              '">' +
-              '<input type="radio" class="bundle-variant-radio" name="' +
-              escapeHtml(radioName) +
-              '" value="' +
-              escapeHtml(o.label) +
-              '" data-delta="' +
-              delta +
-              '" data-product-id="' +
-              escapeHtml(m.productId) +
-              '"' +
-              (o.soldOut ? ' disabled aria-disabled="true" data-sold-out="true"' : "") +
-              ">" +
-              "<span>" +
-              escapeHtml(String(o.label || "")) +
-              suffixHtml +
-              "</span>" +
-              "</label>"
-            );
-          })
-          .join("");
         return (
           '<fieldset class="bundle-variant-field pdp-variant-group bundle-variant-group" data-product-id="' +
           escapeHtml(m.productId) +

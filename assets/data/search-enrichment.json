@@ -280,42 +280,72 @@
   },
   "cream-deodorant": {
     "keywords": [
-      "arrowroot",
+      "arrowroot powder",
       "zinc oxide",
+      "tea tree",
+      "amber glass jar",
+      "armpit paste",
       "pit paste",
-      "armpit cream",
-      "sweat odor",
-      "hand-poured",
-      "appalachian",
-      "cedarwood",
+      "woodsy",
+      "stocking stuffer",
       "mango butter",
+      "sweet orange",
       "deoderant",
-      "deodarant"
+      "deoderent"
     ],
     "querySynonyms": [
       {
         "key": "deodorant",
         "terms": [
-          "pit cream",
-          "underarm paste",
+          "pit paste",
           "armpit cream",
-          "smelly pits",
+          "underarm paste",
+          "deo cream",
           "deoderant"
+        ]
+      },
+      {
+        "key": "tea_tree",
+        "terms": [
+          "melaleuca",
+          "tea tree deodorant"
+        ]
+      },
+      {
+        "key": "woodsy",
+        "terms": [
+          "earthy scent",
+          "forest scent",
+          "cedar scent"
         ]
       },
       {
         "key": "cedarwood",
         "terms": [
-          "cedarwood deodorant",
-          "woodsy deodorant"
+          "cedar deodorant",
+          "cedarwood cream"
+        ]
+      },
+      {
+        "key": "citrus",
+        "terms": [
+          "orange deodorant",
+          "citrus underarm"
+        ]
+      },
+      {
+        "key": "fresh",
+        "terms": [
+          "crisp scent",
+          "daily pits"
         ]
       }
     ],
     "source": {
       "model": "gemini-3.8-flash",
-      "digest": "0863461464",
+      "digest": "34ee1bdd10",
       "policy": "2026-09-10",
-      "date": "2026-12-27"
+      "date": "2026-12-28"
     }
   },
   "frankincense-salve": {
@@ -568,66 +598,75 @@
   },
   "miracle-balm": {
     "keywords": [
-      "lip balm",
-      "pocket balm",
-      "fragrance-free",
-      "castor seed oil",
-      "sweet almond oil",
-      "hand-poured",
+      "shea butter",
+      "castor oil",
+      "beeswax",
+      "hardworking hands",
       "rough dry patches",
-      "thirsty skin",
+      "pocket size",
+      "stocking stuffer",
+      "salve",
+      "sweet almond oil",
       "yallternative",
-      "calandula",
-      "lanoline"
+      "meracle",
+      "calandula"
     ],
     "querySynonyms": [
       {
         "key": "dry_skin",
         "terms": [
-          "chapped lips",
-          "dry lips",
-          "flaky patches",
-          "rough skin",
-          "itchy skin"
-        ]
-      },
-      {
-        "key": "sensitive_skin",
-        "terms": [
-          "fragrance free balm",
-          "unscented balm",
-          "gentle balm"
+          "dry patches",
+          "chapped",
+          "rough hands",
+          "flaky skin",
+          "cracked knuckles"
         ]
       },
       {
         "key": "salve",
         "terms": [
-          "lip salve",
-          "pocket balm",
-          "mini balm"
+          "lip balm",
+          "all purpose balm",
+          "skin balm",
+          "everyday balm"
+        ]
+      },
+      {
+        "key": "sensitive_skin",
+        "terms": [
+          "fragrance free",
+          "no essential oils",
+          "gentle balm",
+          "plain balm"
+        ]
+      },
+      {
+        "key": "shea",
+        "terms": [
+          "shea butter balm",
+          "shea salve"
+        ]
+      },
+      {
+        "key": "beeswax",
+        "terms": [
+          "beeswax balm",
+          "bees wax"
         ]
       },
       {
         "key": "lanolin",
         "terms": [
-          "lanoline balm",
-          "lanolin cream"
-        ]
-      },
-      {
-        "key": "unscented",
-        "terms": [
-          "fragrance free",
-          "no perfume",
-          "without scent"
+          "lanolin salve",
+          "wool wax balm"
         ]
       }
     ],
     "source": {
       "model": "gemini-3.8-flash",
-      "digest": "9dd035c1cd",
+      "digest": "cca801b1c4",
       "policy": "2026-09-10",
-      "date": "2026-12-25"
+      "date": "2026-12-28"
     }
   },
   "not-today-satan-spell-bottle": {

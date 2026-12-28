@@ -82,7 +82,7 @@ import { signToken } from "../state/magic-link.js";
 import { getOrderLineItems, hasOrders } from "../state/orders.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { availableCounts, trackedProductsOf } from "../state/inventory.js";
-import { isOptionCounted, optionKey, optionsOf } from "../state/stock-units.js";
+import { isOptionCounted, optionStock, optionsOf } from "../state/stock-units.js";
 import { isVariantInStock, stockLevel } from "./restock.js";
 import {
   birthdaysOn,
@@ -1079,11 +1079,7 @@ function isConsumableInStock(entry, variant, liveCounts) {
     const anyAvailable = options.some((opt) => {
       if (!opt || opt.soldOut === true) return false;
       if (isOptionCounted(entry)) {
-        const unitKey = `${entry.id}::${optionKey(opt.label)}`;
-        if (liveCounts instanceof Map && liveCounts.has(unitKey)) {
-          return Math.max(0, Math.floor(Number(liveCounts.get(unitKey)) || 0)) > 0;
-        }
-        return Number(opt.stock) > 0;
+        return optionStock(entry, opt, liveCounts) > 0;
       }
       return true;
     });

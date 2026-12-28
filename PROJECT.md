@@ -219,17 +219,18 @@ selectors are excluded from both halves). Re-derive, never quote:
   build derives ("Showing 20 of 20 goods", event dates). Both want `tpl.*`
   templates, not dictionary entries.
 - **`data-i18n` is actively used in shipped markup alongside exact-text lookup
-  and `data-i18n-tpl`.** `faq.html`, `reviews.html`, and 22 `products/*.html`
-  pages carry 240 `data-i18n` attributes in the shipped build, while unkeyed
-  copy falls back to exact-text lookup, build-injected copy uses `<!--YL:key-->`
-  markers, and `data-i18n-tpl` carries templated strings.
-- **`<html lang>` stays `"en"` on purpose.** About half of every page's text
-  nodes stay English, so declaring the document Spanish would be a WCAG 2.1
-  SC 3.1.1 failure. Elements whose text was actually replaced are marked
-  instead (153 on `/`, 487 on `/shop.html` under `es`), with `lang="en"`
-  counter-marks where an untranslated element sits under a marked one, and
-  every language-selector option carries its own `lang` (SC 3.1.2). Revisit
-  when coverage approaches 100%.
+  and `data-i18n-tpl`.** `faq.html`, `reviews.html`, `thank-you.html`, and the
+  shipped `products/*.html` pages carry active `data-i18n` attributes in the
+  built site, while unkeyed copy falls back to exact-text lookup,
+  build-injected copy uses `<!--YL:key-->` markers, and `data-i18n-tpl` carries
+  templated strings.
+- **`html[lang]` and `data-yl-lang` synchronize to the active locale (`es`).**
+  `assets/js/translator.js` updates `document.documentElement`'s `lang`, `dir`,
+  and `data-yl-lang` attributes to the active locale (`es` in Spanish mode) per
+  WCAG 2.1 SC 3.1.1 (Technique H57), so translated elements inherit the active
+  document language cleanly. Untranslated English regions on non-English pages
+  are marked `lang="en"` by `applyLangMarks()` (SC 3.1.2, Technique H58), and
+  every language-selector option carries its own `lang`.
 - **Meta is never translated.** `translateTree` runs on `document.body`, so
   `<meta name="description">`, `og:title` and `og:description` stay English.
 - **Search does not follow the UI language.** The index is English-only:
