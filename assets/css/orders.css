@@ -1850,13 +1850,6 @@
     box-shadow: none;
   }
 
-  .timeline-step.step-done {
-    forced-color-adjust: none;
-    background: Highlight;
-    color: HighlightText;
-    border: 2px solid Highlight;
-  }
-
   .orders-claim-dialog :focus-visible {
     outline: 2px solid Highlight !important;
     outline-offset: 2px !important;
