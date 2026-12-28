@@ -467,6 +467,70 @@ async function main() {
     assertEqual(client.fallbackWarning(), null, "nothing to warn about: the pin held");
   }
 
+  /* Same guarantee when AbortSignal.timeout() rejects with TimeoutError. */
+  {
+    const seen = [];
+    const reasonNames = [];
+    const client = llm.createClient(
+      {
+        provider: "gemini",
+        apiKey: "x",
+        timeoutMs: 5,
+        maxRetries: 2,
+        sleep: async function () {},
+        fetchImpl: function (url, init) {
+          seen.push(JSON.parse(init.body).model);
+          return new Promise(function (resolve, reject) {
+            const keepAlive = setTimeout(function () {}, 1000);
+            init.signal.addEventListener(
+              "abort",
+              function () {
+                clearTimeout(keepAlive);
+                reasonNames.push(init.signal.reason && init.signal.reason.name);
+                reject(init.signal.reason);
+              },
+              { once: true }
+            );
+          });
+        }
+      },
+      {}
+    );
+    let thrown = null;
+    try {
+      await client.completeJSON(spec());
+    } catch (err) {
+      thrown = err;
+    }
+    assert(thrown, "TimeoutError attempts fail rather than inventing an answer");
+    assertEqual(thrown.name, "TimeoutError", "AbortSignal.timeout() rejects with TimeoutError");
+    assertEqual(
+      client.telemetry.modelFallbacks.length,
+      0,
+      "TimeoutError does NOT fall through to the alias"
+    );
+    assertEqual(seen.length, 3, "three TimeoutError attempts were dispatched");
+    assertEqual(
+      reasonNames.every(function (n) {
+        return n === "TimeoutError";
+      }),
+      true,
+      "every attempt aborted with TimeoutError: " + reasonNames.join(",")
+    );
+    assertEqual(
+      seen.every(function (m) {
+        return m === "gemini-3.8-flash";
+      }),
+      true,
+      "every TimeoutError retry stayed on the pinned model: " + seen.join(",")
+    );
+    assert(
+      thrown && thrown.retryable === true,
+      "TimeoutError is marked retryable for caller deferral"
+    );
+    assertEqual(client.fallbackWarning(), null, "pin held on TimeoutError");
+  }
+
   // -------------------------------------------------------------------------
   // 3. The model fallback, which must be permanent and loud.
   // -------------------------------------------------------------------------

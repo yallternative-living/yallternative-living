@@ -340,7 +340,7 @@ function quoted(value) {
  * instead. A session that arrives with them already expanded (the daily
  * digest's list call) is used as-is.
  *
- * One AbortController deadline covers every page, as the analytics send has.
+ * One AbortSignal.timeout() deadline covers every page, as the analytics send has.
  * The webhook is not waiting on this -- it runs behind ctx.waitUntil -- but a
  * Stripe that never answers must not hold the isolate open either.
  *
@@ -369,8 +369,7 @@ async function lineItemsFor(session, env) {
 }
 
 async function fetchLineItems(session, env) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), OWNER_EMAIL_STRIPE_TIMEOUT_MS);
+  const signal = AbortSignal.timeout(OWNER_EMAIL_STRIPE_TIMEOUT_MS);
   const items = [];
   // `transient`: Stripe could not be asked (network, timeout, 5xx, 429) as
   // opposed to Stripe answering that there is nothing to read (a 4xx). Only
@@ -395,7 +394,7 @@ async function fetchLineItems(session, env) {
             Authorization: `Bearer ${env.STRIPE_SECRET_KEY}`,
             "Stripe-Version": STRIPE_API_VERSION
           },
-          signal: controller.signal
+          signal
         }
       );
       if (!res || !res.ok) {
@@ -410,15 +409,14 @@ async function fetchLineItems(session, env) {
     }
     return { items, truncated: true };
   } catch (err) {
+    const timedOut = err && (err.name === "TimeoutError" || err.name === "AbortError");
     console.warn(
       "Non-fatal: could not read the line items for",
       session.id,
-      err && err.name === "AbortError" ? "(timed out)" : err && err.message
+      timedOut ? "(timed out)" : err && err.message
     );
     transient = true;
     return partial();
-  } finally {
-    clearTimeout(timer);
   }
 }
 
