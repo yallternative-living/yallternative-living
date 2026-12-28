@@ -2446,6 +2446,32 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
       calc(16px + env(safe-area-inset-bottom, 0px))
       calc(12px + env(safe-area-inset-left, 0px));
   }
+
+  /* Give Sveltia's left sidebar scroll container bottom clearance on short
+     landscape viewports so the last section (Site Settings, Quiz, Social Feed
+     Backup) scrolls clear of fixed bottom-left pills. Targets stable Light
+     DOM sidebar containers (excluding dialog.sui.modal.popup). */
+  .app-shell .primary-sidebar [role="tree"],
+  .app-shell .primary-sidebar [role="listbox"],
+  .app-shell :not(dialog.sui.modal.popup) > [role="listbox"]:has(button[role="option"][data-label]) {
+    padding-bottom: calc(
+      120px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px)
+    ) !important;
+  }
+
+  /* Hide the redundant Orders & Fulfillment pill on collection lists in short
+     landscape viewports alongside the @media (max-width: 767px) rule. */
+  .fulfillment-link[data-cms-view="collection-list"] {
+    display: none !important;
+  }
+}
+
+@media (min-width: 768px) and (max-height: 500px) {
+  /* Dock Help cleanly at the bottom-left once Orders & Fulfillment hides on
+     collection lists in wide landscape viewports (no mobile bottom nav bar). */
+  .admin-help-link[data-cms-view="collection-list"] {
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px));
+  }
 }
 
 /* Mobile, coarse-pointer, and short landscape viewport (max-height: 500px)
