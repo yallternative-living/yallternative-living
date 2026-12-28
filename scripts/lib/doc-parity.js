@@ -2055,12 +2055,35 @@ function checkProjectI18nParity(root, { ok, fail }) {
   const mainPath = "assets/js/main.js";
   const cartPath = "assets/js/cart.js";
   const checkoutPath = "workers/checkout.js";
+  const translatorPath = "assets/js/translator.js";
 
   const doc = readRel(root, docPath, { fail });
   const mainSrc = readRel(root, mainPath, { fail });
   const cartSrc = readRel(root, cartPath, { fail });
   const checkoutSrc = readRel(root, checkoutPath, { fail });
-  if (doc === null || mainSrc === null || cartSrc === null || checkoutSrc === null) return;
+  const translatorSrc = readRel(root, translatorPath, { fail });
+  if (
+    doc === null ||
+    mainSrc === null ||
+    cartSrc === null ||
+    checkoutSrc === null ||
+    translatorSrc === null
+  ) {
+    return;
+  }
+
+  // Non-vacuous source contract assertion on assets/js/translator.js
+  if (
+    !/document\.documentElement\.setAttribute\(\s*["']lang["']\s*,\s*target\s*\)/.test(
+      translatorSrc
+    )
+  ) {
+    fail(
+      `Project i18n parity (${translatorPath} -> ${docPath})`,
+      `could not locate document.documentElement.setAttribute("lang", target) contract in ${translatorPath}`
+    );
+    return;
+  }
 
   // Non-vacuous source contract assertions on assets/js/main.js
   const eagerScripts = [
@@ -2108,7 +2131,7 @@ function checkProjectI18nParity(root, { ok, fail }) {
   }
 
   // Non-vacuous source contract assertion on shipped HTML data-i18n attributes
-  const htmlCandidates = ["faq.html", "reviews.html"];
+  const htmlCandidates = ["faq.html", "reviews.html", "thank-you.html"];
   const productsDir = path.join(root, "products");
   if (fs.existsSync(productsDir)) {
     for (const f of fs.readdirSync(productsDir).sort()) {
@@ -2210,10 +2233,24 @@ function checkProjectI18nParity(root, { ok, fail }) {
     foundFailure = true;
   }
 
+  // 4) Retired <html lang> stays "en" claim
+  const staleHtmlLangRe = /`?(?:<html\s+lang>|html\[lang\])`?\s+stays\s+`?"?en"?`?/i;
+  for (const para of paragraphs) {
+    const m = staleHtmlLangRe.exec(para);
+    if (m) {
+      fail(
+        `Project i18n parity (${translatorPath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts document.documentElement.setAttribute("lang", target) in ${translatorPath}`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+
   if (foundFailure) return;
 
   ok(
-    `Project i18n parity: ${docPath} matches eager en.js loading in ${mainPath}, active data-i18n markup, and Stripe Checkout locale forwarding in ${cartPath} and ${checkoutPath}`
+    `Project i18n parity: ${docPath} matches eager en.js loading in ${mainPath}, html[lang] sync in ${translatorPath}, active data-i18n markup, and Stripe Checkout locale forwarding in ${cartPath} and ${checkoutPath}`
   );
 }
 
@@ -2235,6 +2272,8 @@ function checkTestInfraParity(root, { ok, fail }) {
   const esLocalePath = "assets/js/locales/es.js";
   const searchEnrichTestPath = "scripts/search-enrich.test.js";
   const claimsReviewTestPath = "scripts/claims-review.test.js";
+  const translatorPath = "assets/js/translator.js";
+  const translatorTestPath = "scripts/translator.test.js";
 
   const doc = readRel(root, docPath, { fail });
   const lazyTestSrc = readRel(root, lazyTestPath, { fail });
@@ -2243,6 +2282,8 @@ function checkTestInfraParity(root, { ok, fail }) {
   const esLocaleSrc = readRel(root, esLocalePath, { fail });
   const searchEnrichTestSrc = readRel(root, searchEnrichTestPath, { fail });
   const claimsReviewTestSrc = readRel(root, claimsReviewTestPath, { fail });
+  const translatorSrc = readRel(root, translatorPath, { fail });
+  const translatorTestSrc = readRel(root, translatorTestPath, { fail });
   if (
     doc === null ||
     lazyTestSrc === null ||
@@ -2250,12 +2291,36 @@ function checkTestInfraParity(root, { ok, fail }) {
     mainSrc === null ||
     esLocaleSrc === null ||
     searchEnrichTestSrc === null ||
-    claimsReviewTestSrc === null
+    claimsReviewTestSrc === null ||
+    translatorSrc === null ||
+    translatorTestSrc === null
   ) {
     return;
   }
 
   // Non-vacuous source contract assertions
+  if (
+    !/document\.documentElement\.setAttribute\(\s*["']lang["']\s*,\s*target\s*\)/.test(
+      translatorSrc
+    )
+  ) {
+    fail(
+      `Test infra parity (${translatorPath} -> ${docPath})`,
+      `could not locate document.documentElement.setAttribute("lang", target) contract in ${translatorPath}`
+    );
+    return;
+  }
+  if (
+    !/mockDocument\.documentElement\.getAttribute\(\s*["']lang["']\s*\)\s*,\s*["']es["']/.test(
+      translatorTestSrc
+    )
+  ) {
+    fail(
+      `Test infra parity (${translatorTestPath} -> ${docPath})`,
+      `could not locate lang="es" assertion on mockDocument.documentElement in ${translatorTestPath}`
+    );
+    return;
+  }
   if (
     !/localeRequests\.length\s*===\s*1\s*&&\s*localeRequests\[0\]\s*===\s*["']en["']/.test(
       lazyTestSrc
@@ -2418,10 +2483,24 @@ function checkTestInfraParity(root, { ok, fail }) {
     foundFailure = true;
   }
 
+  // 6) Retired <html lang> stays "en" claim
+  const staleHtmlLangRe = /`?(?:<html\s+lang>|html\[lang\])`?\s+stays\s+`?"?en"?`?/i;
+  for (const para of paragraphs) {
+    const m = staleHtmlLangRe.exec(para);
+    if (m) {
+      fail(
+        `Test infra parity (${translatorPath}, ${translatorTestPath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts html[lang] = "es" contract in ${translatorPath} and ${translatorTestPath}`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+
   if (foundFailure) return;
 
   ok(
-    `Test infra parity: ${docPath} matches lazy-locale Scenario 1, CMS orphan pruning, localized search.medicalNoteLede, empty QUERY_SIDE_BLOCKED_BY_BUILD_ONLY, and 0-hit live-catalogue canary`
+    `Test infra parity: ${docPath} matches html[lang] = "es" contract, lazy-locale Scenario 1, CMS orphan pruning, localized search.medicalNoteLede, empty QUERY_SIDE_BLOCKED_BY_BUILD_ONLY, and 0-hit live-catalogue canary`
   );
 }
 
@@ -4381,7 +4460,203 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
 }
 
 /**
- * Runs all twenty-six zero-dependency code-to-documentation parity checks.
+ * 27. Netlify build and minifier parity: verifies that `AGENTS.md` documents
+ *     every `JS_DIRS` and `CSS_DIRS` directory from `scripts/minify-assets.js`
+ *     (including `admin`), states that `scripts/minify-assets.js` runs in place
+ *     before `scripts/prepare-publish.js` copies into `dist/` (matching
+ *     `netlify.toml` `[build] command`), and matches the exact `[build] ignore`
+ *     excluded path list and count in `netlify.toml`.
+ *
+ *     Reads ONLY code/config/docs (never live CMS JSON under assets/data/).
+ */
+function checkNetlifyBuildAndMinifierParity(root, { ok, fail }) {
+  const docPath = "AGENTS.md";
+  const minifyPath = "scripts/minify-assets.js";
+  const netlifyPath = "netlify.toml";
+
+  const doc = readRel(root, docPath, { fail });
+  const minifySrc = readRel(root, minifyPath, { fail });
+  const netlifySrc = readRel(root, netlifyPath, { fail });
+  if (doc === null || minifySrc === null || netlifySrc === null) return;
+
+  // 1) Non-vacuous extraction of JS_DIRS and CSS_DIRS from scripts/minify-assets.js
+  function extractStringArray(src, varName) {
+    const m = new RegExp(`\\bconst\\s+${varName}\\s*=\\s*\\[([^\\]]*)\\]`).exec(src);
+    if (!m) return [];
+    return [...m[1].matchAll(/["']([^"']+)["']/g)].map((hit) => hit[1]);
+  }
+
+  const jsDirs = extractStringArray(minifySrc, "JS_DIRS");
+  if (jsDirs.length === 0) {
+    fail(
+      `Netlify build & minifier parity (${minifyPath} -> ${docPath})`,
+      `could not extract non-empty JS_DIRS array from ${minifyPath}`
+    );
+    return;
+  }
+  const cssDirs = extractStringArray(minifySrc, "CSS_DIRS");
+  if (cssDirs.length === 0) {
+    fail(
+      `Netlify build & minifier parity (${minifyPath} -> ${docPath})`,
+      `could not extract non-empty CSS_DIRS array from ${minifyPath}`
+    );
+    return;
+  }
+
+  // 2) Non-vacuous extraction of pre-publish command order from netlify.toml
+  const cmdMatch = /^\s*command\s*=\s*"([^"]+)"/m.exec(netlifySrc);
+  if (!cmdMatch) {
+    fail(
+      `Netlify build & minifier parity (${netlifyPath} -> ${docPath})`,
+      `could not extract [build] command from ${netlifyPath}`
+    );
+    return;
+  }
+  const buildCmd = cmdMatch[1];
+  const minifyIdx = buildCmd.indexOf("scripts/minify-assets.js");
+  const prepareIdx = buildCmd.indexOf("scripts/prepare-publish.js");
+  if (minifyIdx === -1 || prepareIdx === -1 || minifyIdx > prepareIdx) {
+    fail(
+      `Netlify build & minifier parity (${netlifyPath} -> ${docPath})`,
+      `could not verify scripts/minify-assets.js runs before scripts/prepare-publish.js in ${netlifyPath} [build] command`
+    );
+    return;
+  }
+
+  // 3) Non-vacuous extraction of [build] ignore exclude pathspecs from netlify.toml
+  const ignoreMatch = /^\s*ignore\s*=\s*"([^"]+)"/m.exec(netlifySrc);
+  if (!ignoreMatch) {
+    fail(
+      `Netlify build & minifier parity (${netlifyPath} -> ${docPath})`,
+      `could not extract [build] ignore from ${netlifyPath}`
+    );
+    return;
+  }
+  const excludeTokenRe = /'(:(?:\([^)]*exclude[^)]*\))[^']+)'/g;
+  const liveIgnoreTokens = [...ignoreMatch[1].matchAll(excludeTokenRe)].map((m) => m[1]);
+  if (liveIgnoreTokens.length === 0) {
+    fail(
+      `Netlify build & minifier parity (${netlifyPath} -> ${docPath})`,
+      `could not extract any :(...exclude)... tokens from [build] ignore in ${netlifyPath}`
+    );
+    return;
+  }
+
+  let foundFailure = false;
+
+  // Check A: Minifier JS_DIRS and CSS_DIRS scope in AGENTS.md
+  const missingGlobs = [];
+  for (const dir of jsDirs) {
+    const glob = `${dir}/*.js`;
+    if (!doc.includes(glob)) missingGlobs.push(glob);
+  }
+  for (const dir of cssDirs) {
+    const glob = `${dir}/*.css`;
+    if (!doc.includes(glob)) missingGlobs.push(glob);
+  }
+  if (missingGlobs.length) {
+    fail(
+      `Netlify build & minifier parity (${minifyPath} -> ${docPath})`,
+      `missing minification scope token(s) ${missingGlobs.join(", ")} in ${docPath} (JS_DIRS/CSS_DIRS in ${minifyPath})`
+    );
+    foundFailure = true;
+  }
+
+  const minifyRowMatch = /^\|[^\n]*`npm run minify`[^\n]*$/m.exec(doc);
+  if (minifyRowMatch) {
+    const row = minifyRowMatch[0];
+    const rowMissing = [];
+    for (const dir of jsDirs) {
+      const glob = `${dir}/*.js`;
+      if (!row.includes(glob)) rowMissing.push(glob);
+    }
+    for (const dir of cssDirs) {
+      const glob = `${dir}/*.css`;
+      if (!row.includes(glob)) rowMissing.push(glob);
+    }
+    if (rowMissing.length) {
+      fail(
+        `Netlify build & minifier parity (${minifyPath} -> ${docPath})`,
+        `npm run minify table row in ${docPath} is missing ${rowMissing.join(", ")} (JS_DIRS/CSS_DIRS in ${minifyPath})`
+      );
+      foundFailure = true;
+    }
+  }
+
+  // Check B: In-place minification order (must not claim minification runs inside dist/ or publish directory)
+  const staleInsideDistRe =
+    /(?:rewrites|minif(?:y|ies))\b[^\n]{0,260}\binside\s+(?:the\s+publish\s+directory|`?dist\/?`?)/i;
+  const staleInsideMatch = staleInsideDistRe.exec(doc);
+  if (staleInsideMatch) {
+    fail(
+      `Netlify build & minifier parity (${netlifyPath}, ${minifyPath} -> ${docPath})`,
+      `stale claim "${staleInsideMatch[0]}" in ${docPath} contradicts ${minifyPath} running in place before scripts/prepare-publish.js in ${netlifyPath}`
+    );
+    foundFailure = true;
+  }
+  if (
+    !/(?:scripts\/minify-assets\.js|Minifies)\b[^\n]{0,260}\bbefore\s+`?scripts\/prepare-publish\.js`?/i.test(
+      doc
+    )
+  ) {
+    fail(
+      `Netlify build & minifier parity (${netlifyPath} -> ${docPath})`,
+      `${docPath} must document that scripts/minify-assets.js runs before scripts/prepare-publish.js (matching ${netlifyPath})`
+    );
+    foundFailure = true;
+  }
+
+  // Check C: [build] ignore excluded path list and count in AGENTS.md
+  const docIgnoreTokens = [...doc.matchAll(excludeTokenRe)].map((m) => m[1]);
+  const liveSet = new Set(liveIgnoreTokens);
+  const docSet = new Set(docIgnoreTokens);
+
+  const missingIgnore = liveIgnoreTokens.filter((tok) => !docSet.has(tok));
+  if (missingIgnore.length) {
+    fail(
+      `Netlify build & minifier parity (${netlifyPath} -> ${docPath})`,
+      `missing [build] ignore token(s) ${missingIgnore.join(", ")} in ${docPath} (live list in ${netlifyPath})`
+    );
+    foundFailure = true;
+  }
+  const extraIgnore = [...docSet].filter((tok) => !liveSet.has(tok));
+  if (extraIgnore.length) {
+    fail(
+      `Netlify build & minifier parity (${netlifyPath} -> ${docPath})`,
+      `stale [build] ignore token(s) ${extraIgnore.join(", ")} in ${docPath} not present in ${netlifyPath}`
+    );
+    foundFailure = true;
+  }
+
+  const countMatches = [...doc.matchAll(/\b(\d+)\s+excluded\s+paths\b/g)];
+  if (countMatches.length === 0) {
+    fail(
+      `Netlify build & minifier parity (${netlifyPath} -> ${docPath})`,
+      `missing "${liveIgnoreTokens.length} excluded paths" count in ${docPath} (live list in ${netlifyPath})`
+    );
+    foundFailure = true;
+  } else {
+    const staleCounts = countMatches
+      .map((m) => Number(m[1]))
+      .filter((n) => n !== liveIgnoreTokens.length);
+    if (staleCounts.length) {
+      fail(
+        `Netlify build & minifier parity (${netlifyPath} -> ${docPath})`,
+        `stale count "${staleCounts.join(", ")} excluded paths" in ${docPath} disagrees with ${liveIgnoreTokens.length} excluded paths in ${netlifyPath}`
+      );
+      foundFailure = true;
+    }
+  }
+
+  if (foundFailure) return;
+
+  ok(
+    `Netlify build & minifier parity: ${docPath} matches JS_DIRS (${jsDirs.length}), CSS_DIRS (${cssDirs.length}) in ${minifyPath}, pre-publish order, and ${liveIgnoreTokens.length} [build] ignore paths in ${netlifyPath}`
+  );
+}
+
+/**
+ * Runs all twenty-seven zero-dependency code-to-documentation parity checks.
  *
  * @param {string} root
  * @param {{ ok: Function, fail: Function }} reporters
@@ -4413,6 +4688,7 @@ function runDocParityChecks(root, reporters) {
   checkEditingGuideParity(root, reporters);
   checkJournalRedirectDocParity(root, reporters);
   checkEditorDocsHiddenKeysAndDriftParity(root, reporters);
+  checkNetlifyBuildAndMinifierParity(root, reporters);
   // workers/wrangler.toml.example was retired in favor of single-source
   // workers/wrangler.toml + repo-hygiene's runWorkerConfigHygiene check.
 }
@@ -4448,6 +4724,7 @@ module.exports = {
   checkEditingGuideParity,
   checkJournalRedirectDocParity,
   checkEditorDocsHiddenKeysAndDriftParity,
+  checkNetlifyBuildAndMinifierParity,
   checkWranglerConfigParity,
   runDocParityChecks
 };
