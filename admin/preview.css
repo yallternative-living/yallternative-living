@@ -459,6 +459,18 @@ body {
   color: var(--paper);
 }
 
+.cms-search-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cms-search-chip-icon {
+  flex-shrink: 0;
+  color: var(--whiskey);
+  display: block;
+}
+
 .cms-stat-pill.is-muted {
   opacity: 0.55;
 }
@@ -1510,6 +1522,13 @@ body {
   font-size: 0.78rem;
   font-weight: 700;
   color: var(--whiskey);
+}
+
+.cms-social-alt-note {
+  margin: 2px 0 0;
+  font-size: 0.74rem;
+  line-height: 1.4;
+  color: var(--paper-dim);
 }
 
 .cms-social-link {
