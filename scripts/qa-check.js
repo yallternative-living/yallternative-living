@@ -4370,15 +4370,38 @@ try {
   // certificate are gone from the markup (H-6); their stylesheet rules went
   // with them so they cannot quietly come back styled.
   var stylesCssSrc = fs.readFileSync(path.join(ROOT, "assets/css/styles.css"), "utf8");
-  [".packing-slip-", ".order-status-card", ".reorder-past-order-btn", ".gift-cert-"].forEach(
-    function (deadSelector) {
+  if (stylesCssSrc.length > 0) {
+    [
+      ".packing-slip-",
+      ".order-status-card",
+      ".reorder-past-order-btn",
+      ".gift-cert-",
+      ".sale-badge",
+      "#yl-cart-backdrop",
+      ".card-link"
+    ].forEach(function (deadSelector) {
       if (stylesCssSrc.indexOf(deadSelector) === -1) {
         ok("styles.css carries no rules for retired markup: " + deadSelector);
       } else {
         fail("styles.css retired-markup rules (H-6)", "still defines " + deadSelector);
       }
-    }
-  );
+    });
+  } else {
+    fail("styles.css retired-markup rules (H-6)", "assets/css/styles.css is empty");
+  }
+
+  var ordersCssSrc = fs.readFileSync(path.join(ROOT, "assets/css/orders.css"), "utf8");
+  if (ordersCssSrc.length > 0) {
+    [".timeline-step.step-done"].forEach(function (deadSelector) {
+      if (ordersCssSrc.indexOf(deadSelector) === -1) {
+        ok("orders.css carries no rules for retired markup: " + deadSelector);
+      } else {
+        fail("orders.css retired-markup rules", "still defines " + deadSelector);
+      }
+    });
+  } else {
+    fail("orders.css retired-markup rules", "assets/css/orders.css is empty");
+  }
 } catch (e) {
   fail("Milestone 6 QA assertions", e.message);
 }
