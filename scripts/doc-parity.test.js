@@ -3136,6 +3136,47 @@ test("doc-parity.js uses only built-in Node modules and never reads assets/data/
   );
 });
 
+test("stripJsComments handles regex literals, division, and template expressions", () => {
+  const regexSample = [
+    "const re = /can(?:'t|not)/i;",
+    "/* secret assets/data/ */",
+    "const a = /[\"']\\/checkout[\"']/;",
+    "// trailing comment"
+  ].join("\n");
+  const strippedRegex = docParity.stripJsComments(regexSample);
+  assert.ok(strippedRegex.includes("/can(?:'t|not)/i"), "preserves apostrophe regex literal");
+  assert.ok(
+    strippedRegex.includes("/[\"']\\/checkout[\"']/"),
+    "preserves quote/slash regex literal"
+  );
+  assert.ok(
+    !strippedRegex.includes("assets/data/"),
+    "strips block comment after regex with unmatched apostrophe"
+  );
+  assert.ok(!strippedRegex.includes("trailing comment"), "strips line comment after regex");
+
+  const divSample = [
+    "const ratio = total / 2; /* strip me */",
+    "const second = obj.return / 3; // strip div comment",
+    "const lit = returnValue && return /foo'bar/;"
+  ].join("\n");
+  const strippedDiv = docParity.stripJsComments(divSample);
+  assert.ok(strippedDiv.includes("total / 2;"), "preserves division operator");
+  assert.ok(strippedDiv.includes("obj.return / 3;"), "treats property named return as division");
+  assert.ok(!strippedDiv.includes("strip me"), "strips block comment after division");
+  assert.ok(!strippedDiv.includes("strip div comment"), "strips line comment after division");
+
+  const tplSample = [
+    "const msg = `hello ${/['\"]/.test(x) /* tpl comment */ ? 'y' : \"n\"}!`;",
+    "/* after template */",
+    "const done = true;"
+  ].join("\n");
+  const strippedTpl = docParity.stripJsComments(tplSample);
+  assert.ok(!strippedTpl.includes("tpl comment"), "strips comment inside template expression");
+  assert.ok(!strippedTpl.includes("after template"), "stays synced after template expression");
+  assert.ok(strippedTpl.includes("const done = true;"), "preserves code after template");
+});
+
 test("node scripts/qa-check.js --hygiene-only runs all 28 parity checks and exits 0", () => {
   const res = spawnSync(process.execPath, [QA_CHECK, "--hygiene-only"], {
     cwd: ROOT,

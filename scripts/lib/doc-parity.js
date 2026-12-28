@@ -135,6 +135,23 @@ function extractBalancedBlock(src, openIndex, openChar, closeChar) {
  * @param {string} src
  * @returns {string}
  */
+const REGEX_PRECEDING_KEYWORDS = new Set([
+  "return",
+  "case",
+  "throw",
+  "typeof",
+  "void",
+  "delete",
+  "in",
+  "instanceof",
+  "new",
+  "of",
+  "do",
+  "else",
+  "yield",
+  "await"
+]);
+
 function stripJsComments(src) {
   let out = "";
   let inSingle = false;
@@ -142,6 +159,11 @@ function stripJsComments(src) {
   let inTemplate = false;
   let inLineComment = false;
   let inBlockComment = false;
+  let inRegex = false;
+  let inRegexClass = false;
+  const templateBraceStack = [];
+  let canStartRegex = true;
+  let prevNonSpace = "";
 
   for (let i = 0; i < src.length; i++) {
     const ch = src[i];
@@ -169,7 +191,11 @@ function stripJsComments(src) {
         out += src[++i];
         continue;
       }
-      if (ch === "'") inSingle = false;
+      if (ch === "'") {
+        inSingle = false;
+        canStartRegex = false;
+        prevNonSpace = "";
+      }
       continue;
     }
     if (inDouble) {
@@ -178,7 +204,11 @@ function stripJsComments(src) {
         out += src[++i];
         continue;
       }
-      if (ch === '"') inDouble = false;
+      if (ch === '"') {
+        inDouble = false;
+        canStartRegex = false;
+        prevNonSpace = "";
+      }
       continue;
     }
     if (inTemplate) {
@@ -187,7 +217,48 @@ function stripJsComments(src) {
         out += src[++i];
         continue;
       }
-      if (ch === "`") inTemplate = false;
+      if (ch === "$" && next === "{") {
+        out += src[++i];
+        inTemplate = false;
+        templateBraceStack.push(0);
+        canStartRegex = true;
+        prevNonSpace = "{";
+        continue;
+      }
+      if (ch === "`") {
+        inTemplate = false;
+        canStartRegex = false;
+        prevNonSpace = "";
+      }
+      continue;
+    }
+    if (inRegex) {
+      out += ch;
+      if (ch === "\\" && i + 1 < src.length) {
+        out += src[++i];
+        continue;
+      }
+      if (ch === "\n" || ch === "\r") {
+        // Regex literals cannot span raw newlines; fail-safe recovery.
+        inRegex = false;
+        inRegexClass = false;
+        canStartRegex = true;
+        prevNonSpace = "";
+        continue;
+      }
+      if (ch === "[" && !inRegexClass) {
+        inRegexClass = true;
+        continue;
+      }
+      if (ch === "]" && inRegexClass) {
+        inRegexClass = false;
+        continue;
+      }
+      if (ch === "/" && !inRegexClass) {
+        inRegex = false;
+        canStartRegex = false;
+        prevNonSpace = "";
+      }
       continue;
     }
 
@@ -201,9 +272,96 @@ function stripJsComments(src) {
       i++;
       continue;
     }
-    if (ch === "'") inSingle = true;
-    else if (ch === '"') inDouble = true;
-    else if (ch === "`") inTemplate = true;
+    if (ch === "/" && canStartRegex) {
+      inRegex = true;
+      inRegexClass = false;
+      out += ch;
+      continue;
+    }
+
+    if (ch === "'") {
+      inSingle = true;
+      out += ch;
+      continue;
+    }
+    if (ch === '"') {
+      inDouble = true;
+      out += ch;
+      continue;
+    }
+    if (ch === "`") {
+      inTemplate = true;
+      out += ch;
+      continue;
+    }
+
+    if (ch === "{") {
+      if (templateBraceStack.length > 0) {
+        templateBraceStack[templateBraceStack.length - 1]++;
+      }
+      canStartRegex = true;
+      prevNonSpace = "{";
+      out += ch;
+      continue;
+    }
+    if (ch === "}") {
+      if (templateBraceStack.length > 0) {
+        if (templateBraceStack[templateBraceStack.length - 1] === 0) {
+          templateBraceStack.pop();
+          inTemplate = true;
+          out += ch;
+          continue;
+        }
+        templateBraceStack[templateBraceStack.length - 1]--;
+      }
+      canStartRegex = true;
+      prevNonSpace = "}";
+      out += ch;
+      continue;
+    }
+
+    if (/[A-Za-z_$]/.test(ch)) {
+      let j = i + 1;
+      while (j < src.length && /[A-Za-z0-9_$]/.test(src[j])) j++;
+      const word = src.slice(i, j);
+      out += word;
+      canStartRegex = prevNonSpace !== "." && REGEX_PRECEDING_KEYWORDS.has(word);
+      prevNonSpace = "";
+      i = j - 1;
+      continue;
+    }
+
+    if (/[0-9]/.test(ch)) {
+      let j = i + 1;
+      while (j < src.length && /[0-9a-zA-Z._]/.test(src[j])) j++;
+      out += src.slice(i, j);
+      canStartRegex = false;
+      prevNonSpace = "";
+      i = j - 1;
+      continue;
+    }
+
+    if (/\s/.test(ch)) {
+      out += ch;
+      continue;
+    }
+
+    if (ch === ")" || ch === "]") {
+      canStartRegex = false;
+      prevNonSpace = ch;
+      out += ch;
+      continue;
+    }
+
+    if ((ch === "+" && next === "+") || (ch === "-" && next === "-")) {
+      out += ch + next;
+      prevNonSpace = ch;
+      i++;
+      continue;
+    }
+
+    canStartRegex = true;
+    prevNonSpace = ch;
     out += ch;
   }
   return out;
