@@ -2448,13 +2448,13 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   }
 }
 
-/* Mobile & coarse-pointer typography and 44px touch targets for Sveltia CMS 5.1.0
-   Light DOM controls. Scoped strictly to .app-shell so floating overlays
-   (.fulfillment-link, .admin-help-link, .publish-now-control, .cms-banner-stack)
-   and the Orders & Fulfillment workspace keep their existing layout.
-   Targets stable HTML elements, ARIA roles, and ARIA labels (never hashed
-   svelte-* classes). */
-@media (max-width: 768px), (pointer: coarse) {
+/* Mobile, coarse-pointer, and short landscape viewport (max-height: 500px)
+   typography and 44px touch targets for Sveltia CMS 5.1.0 Light DOM controls.
+   Scoped strictly to .app-shell so floating overlays (.fulfillment-link,
+   .admin-help-link, .publish-now-control, .cms-banner-stack) and the Orders &
+   Fulfillment workspace keep their existing layout. Targets stable HTML
+   elements, ARIA roles, and ARIA labels (never hashed svelte-* classes). */
+@media (max-width: 768px), (pointer: coarse), (max-height: 500px) {
   /* 16px floor prevents iOS Safari auto-zoom on focus across all editor & search fields. */
   .app-shell input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]),
   .app-shell textarea,
