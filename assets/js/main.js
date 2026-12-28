@@ -5838,11 +5838,14 @@
     );
   }
 
-  var matchList = (arr, req, negate) =>
-    !req?.length ||
-    (negate
-      ? !req.some((v) => (arr || []).includes(v))
-      : req.every((v) => (arr || []).includes(v)));
+  function matchList(arr, req, negate) {
+    return (
+      !req?.length ||
+      (negate
+        ? !req.some((v) => (arr || []).includes(v))
+        : req.every((v) => (arr || []).includes(v)))
+    );
+  }
 
   function bundleMatchesAttributes(b, tags, excl, pMap) {
     if (!tags?.length && !excl?.length) return true;
