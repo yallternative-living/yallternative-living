@@ -266,7 +266,7 @@ body {
 
 .cms-journal-body {
   font-size: 1rem;
-  line-height: 1.7;
+  line-height: 1.68;
   color: var(--paper);
 }
 
@@ -280,8 +280,9 @@ body {
 
 .cms-journal-body h3 {
   margin: 1.2em 0 0.45em;
-  font-family: var(--font-heading, Georgia, serif);
-  font-size: 1.12rem;
+  font-family: var(--font-body);
+  font-size: 1.2rem;
+  font-weight: 700;
   line-height: 1.35;
   color: var(--paper);
 }
@@ -459,6 +460,12 @@ body {
   background: var(--ink-3);
   border: 1px solid var(--hide);
   color: var(--paper);
+}
+
+.cms-stat-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .cms-search-chip {
@@ -976,11 +983,6 @@ body {
   align-items: center;
   gap: 6px;
   margin-bottom: 8px;
-}
-
-.cms-review-stars {
-  color: var(--whiskey);
-  letter-spacing: 0.05em;
 }
 
 .cms-review-quote {
