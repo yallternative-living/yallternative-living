@@ -32,7 +32,7 @@ const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
 const { spawnSync } = require("child_process");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
 const { MARKER } = require("./minify-assets.js");
 
@@ -241,10 +241,7 @@ function readNav(page) {
       `status ${adminJs.status}, ${adminJs.body.length} bytes`
     );
 
-    browser = await puppeteer.launch({
-      headless: "new",
-      args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"]
-    });
+    browser = await launchBrowser();
 
     /* -- home -- */
     console.log("\nStep 2: home page");

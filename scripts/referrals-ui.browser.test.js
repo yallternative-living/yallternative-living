@@ -13,7 +13,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
 const {
   applyPuppeteerMobileViewport,
@@ -43,11 +43,7 @@ async function run() {
   const server = await listenLoopback(createSiteServer(ROOT), 0);
   const { port } = server.address();
   const BASE = `http://127.0.0.1:${port}`;
-  const browser = await puppeteer.launch({
-    headless: "new",
-    executablePath: CHROME_PATH,
-    args: ["--no-sandbox", "--disable-setuid-sandbox"]
-  });
+  const browser = await launchBrowser(CHROME_PATH ? { executablePath: CHROME_PATH } : undefined);
 
   try {
     // 1. Confirmed thank-you.html shows Give $5, Get $5 card

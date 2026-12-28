@@ -37,7 +37,7 @@
  */
 
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -136,10 +136,7 @@ async function run() {
   let browser;
 
   try {
-    browser = await puppeteer.launch({
-      headless: "new",
-      args: ["--no-sandbox", "--disable-setuid-sandbox"]
-    });
+    browser = await launchBrowser();
 
     // ---- H1: no horizontal overflow, at $25 and at the widest label ----
     for (const width of H1_WIDTHS) {

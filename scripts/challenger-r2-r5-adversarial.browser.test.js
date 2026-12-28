@@ -13,7 +13,7 @@ const path = require("path");
 const PRODUCT_COUNT = JSON.parse(
   fs.readFileSync(path.join(__dirname, "..", "assets", "data", "products.json"), "utf8")
 ).products.length;
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -645,10 +645,7 @@ async function run() {
   console.log("Starting Empirical Challenger 2 Test Suite (R2 & R5)...");
   await startServer();
 
-  browser = await puppeteer.launch({
-    headless: "new",
-    args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"]
-  });
+  browser = await launchBrowser();
 
   try {
     testGoogleMerchantJsonLd();
