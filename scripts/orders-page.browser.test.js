@@ -967,8 +967,12 @@ async function main() {
     });
     check("claimToken is never stored in URL, localStorage, or sessionStorage", !tokenLeaked);
 
-    // Open claim drawer on first order card
+    // Open claim drawer on first order card (lazy-loads orders-claim-drawer.js on first click)
     await claimPage.page.click(".orders-claim-btn");
+    await waitFor(claimPage.page, () => {
+      const dlg = document.getElementById("ordersClaimDialog");
+      return !!(dlg && dlg.open);
+    });
     const drawerState = await claimPage.page.evaluate(() => {
       const dlg = document.getElementById("ordersClaimDialog");
       const items = document.querySelectorAll("#ordersClaimItems .orders-claim-item-row");
@@ -1407,8 +1411,12 @@ async function main() {
       JSON.stringify(changeButtonCounts)
     );
 
-    // Open dialog on the processing order
+    // Open dialog on the processing order (lazy-loads orders-change-request.js on first click)
     await changePage.page.click(".orders-card:first-child .orders-change-btn");
+    await waitFor(changePage.page, () => {
+      const dlg = document.getElementById("ordersChangeDialog");
+      return !!(dlg && dlg.open);
+    });
     const changeDlgOpen = await changePage.page.evaluate(() => {
       const dlg = document.getElementById("ordersChangeDialog");
       const addr = document.getElementById("ordersChangeAddressFields");
@@ -1685,6 +1693,10 @@ async function main() {
     });
     await waitFor(stalePage.page, () => document.querySelectorAll(".orders-card").length === 3);
     await stalePage.page.click(".orders-card:first-child .orders-change-btn");
+    await waitFor(stalePage.page, () => {
+      const dlg = document.getElementById("ordersChangeDialog");
+      return !!(dlg && dlg.open);
+    });
     await stalePage.page.click("#ordersChangeSubmitBtn");
     const stale409State = await waitFor(stalePage.page, () => {
       const err = document.getElementById("ordersChangeError");
@@ -1916,6 +1928,10 @@ async function main() {
 
     // Open change-request drawer from single-order card and submit address edit
     await singlePage.page.click("#orderTimelineContainer .orders-change-btn");
+    await waitFor(singlePage.page, () => {
+      const dlg = document.getElementById("ordersChangeDialog");
+      return !!(dlg && dlg.open);
+    });
     await singlePage.page.select("#ordersChangeType", "edit_address");
     await singlePage.page.type("#ordersChangeAddrLine1", "456 Trade St");
     await singlePage.page.type("#ordersChangeAddrCity", "Landrum");
@@ -2475,6 +2491,10 @@ async function main() {
 
     // Submitting cancel_order on cs_gc_active_order immediately pauses remaining scheduled card 1-2 without reload
     await gcPage.page.click(".orders-card:first-child .orders-change-btn");
+    await waitFor(gcPage.page, () => {
+      const dlg = document.getElementById("ordersChangeDialog");
+      return !!(dlg && dlg.open);
+    });
     await gcPage.page.click("#ordersChangeSubmitBtn");
     const cancelSuccess = await waitFor(gcPage.page, () => {
       const box = document.getElementById("ordersChangeSuccess");
@@ -3482,6 +3502,10 @@ async function main() {
 
     // Open cancel-only dialog for pickup order -> cancel-only heading, hidden type selector, focus on notes
     await capPage.page.click(".orders-card:nth-child(2) .orders-change-btn");
+    await waitFor(capPage.page, () => {
+      const dlg = document.getElementById("ordersChangeDialog");
+      return !!(dlg && dlg.open);
+    });
     const pickupDialog = await capPage.page.evaluate(() => {
       const title = document.getElementById("ordersChangeTitle");
       const typeField = document.getElementById("ordersChangeTypeField");
@@ -4073,6 +4097,118 @@ async function main() {
       editPage.pageErrors.join(" | ")
     );
     await editPage.context.close();
+
+    /* ------------------------------------------------------------ 13 */
+    console.log("\nScenario 13: lazy-loading order sub-flows, caching, and retry recovery");
+    const lazyPage = await pageWith(browser, base, {
+      list: () => ({ status: 200, body: CHANGE_ORDERS })
+    });
+    await lazyPage.page.setBypassServiceWorker(true);
+    const requestedSubflows = [];
+    lazyPage.page.on("request", (req) => {
+      const u = req.url();
+      if (/\/assets\/js\/orders-(gift-cards|claim-drawer|change-request)\.js/.test(u)) {
+        requestedSubflows.push(new URL(u).pathname);
+      }
+    });
+    await lazyPage.page.goto(`${base}/orders.html?token=v1.lazy-check.sig`, {
+      waitUntil: "networkidle2"
+    });
+    await waitFor(lazyPage.page, () => document.querySelectorAll(".orders-card").length === 3);
+    check(
+      "initial orders.html load without gift cards does not request any extracted sub-flow scripts",
+      requestedSubflows.length === 0,
+      JSON.stringify(requestedSubflows)
+    );
+
+    // Click change-request button twice -> script requested once and cached
+    await lazyPage.page.click(".orders-card:first-child .orders-change-btn");
+    await waitFor(lazyPage.page, () => {
+      const dlg = document.getElementById("ordersChangeDialog");
+      return !!(dlg && dlg.open);
+    });
+    await lazyPage.page.click("#ordersChangeCloseBtn");
+    await lazyPage.page.click(".orders-card:first-child .orders-change-btn");
+    const changeReqs = requestedSubflows.filter((p) => p.endsWith("orders-change-request.js"));
+    check(
+      "change-request module loads once on click and is cached for repeat clicks",
+      changeReqs.length === 1 && requestedSubflows.length === 1,
+      JSON.stringify(requestedSubflows)
+    );
+    await lazyPage.page.click("#ordersChangeCloseBtn");
+
+    // Click claim button twice -> script requested once and cached
+    await lazyPage.page.click(".orders-card:first-child .orders-claim-btn");
+    await waitFor(lazyPage.page, () => {
+      const dlg = document.getElementById("ordersClaimDialog");
+      return !!(dlg && dlg.open);
+    });
+    await lazyPage.page.click("#ordersClaimCloseBtn");
+    await lazyPage.page.click(".orders-card:first-child .orders-claim-btn");
+    const claimReqs = requestedSubflows.filter((p) => p.endsWith("orders-claim-drawer.js"));
+    check(
+      "claim drawer module loads once on click and is cached for repeat clicks",
+      claimReqs.length === 1 &&
+        requestedSubflows.filter((p) => p.endsWith("orders-gift-cards.js")).length === 0,
+      JSON.stringify(requestedSubflows)
+    );
+    await lazyPage.context.close();
+
+    // Script load failure recovery: first request fails, retry succeeds
+    const retryContext = await browser.createBrowserContext();
+    const retryPage = await retryContext.newPage();
+    await retryPage.setBypassServiceWorker(true);
+    const retryPageErrors = [];
+    retryPage.on("pageerror", (e) => retryPageErrors.push(e.message));
+    await retryPage.setRequestInterception(true);
+    let failClaimOnce = true;
+    retryPage.on("request", (req) => {
+      const u = req.url();
+      if (u.includes("/api/orders?token=") || u.endsWith("/api/orders")) {
+        return req.respond({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify(ORDERS)
+        });
+      }
+      if (u.includes("/assets/js/orders-claim-drawer.js") && failClaimOnce) {
+        failClaimOnce = false;
+        return req.abort("failed");
+      }
+      return req.continue();
+    });
+    await retryPage.goto(`${base}/orders.html?token=v1.retry-check.sig`, {
+      waitUntil: "networkidle2"
+    });
+    await waitFor(retryPage, () => document.querySelectorAll(".orders-card").length === 2);
+    await retryPage.click(".orders-card:first-child .orders-claim-btn");
+    const retryNotice = await waitFor(retryPage, () => {
+      const box = document.querySelector(".orders-card:first-child .orders-module-error");
+      const btn = box && box.querySelector("button");
+      return box && btn
+        ? {
+            role: box.getAttribute("role"),
+            text: box.textContent.trim(),
+            btnText: btn.textContent.trim()
+          }
+        : null;
+    });
+    check(
+      "failed sub-flow script load shows recoverable role=alert retry notice",
+      !!retryNotice && retryNotice.role === "alert" && /Try again/i.test(retryNotice.btnText),
+      JSON.stringify(retryNotice)
+    );
+    await retryPage.click(".orders-card:first-child .orders-module-error button");
+    const recoveredOpen = await waitFor(retryPage, () => {
+      const dlg = document.getElementById("ordersClaimDialog");
+      return !!(dlg && dlg.open);
+    });
+    check(
+      "clicking Try again clears failed loader cache and opens the claim drawer",
+      recoveredOpen === true && retryPageErrors.length === 0,
+      JSON.stringify({ recoveredOpen, retryPageErrors })
+    );
+    await retryContext.close();
   } finally {
     await browser.close();
     server.close();

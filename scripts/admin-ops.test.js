@@ -229,6 +229,37 @@ assert(
   "packing slip omits Gift Note box when gift_note is empty"
 );
 
+eq(
+  fulfillment.safeHttpUrl("https://tools.usps.com/go/TrackConfirmAction?tLabels=9400"),
+  "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400",
+  "admin safeHttpUrl preserves valid absolute https URL via shared helper"
+);
+eq(
+  fulfillment.safeHttpUrl("/track/123"),
+  "",
+  "admin safeHttpUrl rejects relative paths (requires absolute http/https)"
+);
+eq(
+  fulfillment.safeHttpUrl("javascript:alert(1)"),
+  "",
+  "admin safeHttpUrl rejects javascript: URLs"
+);
+eq(
+  fulfillment.formatOrderAmount("not-a-number", "usd"),
+  "$?",
+  "admin formatOrderAmount preserves $? fallback for non-finite amounts"
+);
+eq(
+  fulfillment.formatOrderAmount(4250, "usd"),
+  "$42.50",
+  "admin formatOrderAmount delegates finite amounts to shared helper"
+);
+eq(
+  fulfillment.shortOrderRef("cs_live_1234567890abcdef"),
+  "90ABCDEF",
+  "admin shortOrderRef delegates to shared YL_ORDER_FULFILLMENT helper"
+);
+
 assert(
   fulfillment.matchesStatusFilter("delivered", "shipped") &&
     fulfillment.matchesStatusFilter("fulfilled", "shipped") &&
@@ -1455,8 +1486,13 @@ function createFulfillmentHarness({ initialToken, fetchImpl, autoOpen = false })
     console
   };
 
+  const orderFulfillmentSrc = fs.readFileSync(
+    path.join(ROOT, "assets/js/order-fulfillment.js"),
+    "utf8"
+  );
   const sessionSrc = fs.readFileSync(path.join(ROOT, "admin/admin-session.js"), "utf8");
   const fulfillmentSrc = fs.readFileSync(path.join(ROOT, "admin/fulfillment.js"), "utf8");
+  vm.runInNewContext(orderFulfillmentSrc, sandbox, { filename: "assets/js/order-fulfillment.js" });
   vm.runInNewContext(sessionSrc, sandbox, { filename: "admin/admin-session.js" });
   vm.runInNewContext(fulfillmentSrc, sandbox, { filename: "admin/fulfillment.js" });
 
