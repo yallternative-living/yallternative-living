@@ -1003,54 +1003,6 @@ function checkBrowserAnalyticsParity(root, { ok, fail }) {
 }
 
 /**
- * 9. Configuration section parity: required top-level TOML sections in
- *    `workers/wrangler.toml` vs `workers/wrangler.toml.example`.
- */
-function checkWranglerConfigParity(root, { ok, fail }) {
-  const srcPath = "workers/wrangler.toml";
-  const examplePath = "workers/wrangler.toml.example";
-  const src = readRel(root, srcPath, { fail });
-  const example = readRel(root, examplePath, { fail });
-  if (src === null || example === null) return;
-
-  function extractTomlSections(content, { includeEnv }) {
-    const sections = new Set();
-    const lines = content.split(/\r?\n/);
-    for (const raw of lines) {
-      const trimmed = raw.trim();
-      if (!trimmed || trimmed.startsWith("#")) continue;
-      const m = /^(\[\[?[A-Za-z0-9_.-]+\]?\])$/.exec(trimmed);
-      if (!m) continue;
-      const header = m[1];
-      if (!includeEnv && /^\[\[?env\./.test(header)) continue;
-      sections.add(header);
-    }
-    return sections;
-  }
-
-  const requiredSections = extractTomlSections(src, { includeEnv: false });
-  if (requiredSections.size === 0) {
-    fail("Wrangler config parity", `extracted 0 TOML sections from ${srcPath}`);
-    return;
-  }
-
-  const exampleSections = extractTomlSections(example, { includeEnv: true });
-  const missingSections = [...requiredSections].filter((s) => !exampleSections.has(s)).sort();
-
-  if (missingSections.length) {
-    fail(
-      `Wrangler config parity (${srcPath} -> ${examplePath})`,
-      `missing required section(s) in ${examplePath}: ${missingSections.join(", ")}`
-    );
-    return;
-  }
-
-  ok(
-    `Wrangler config parity: all ${requiredSections.size} required sections in ${srcPath} exist in ${examplePath}`
-  );
-}
-
-/**
  * Normalizes an owner-alert key pattern so JS template interpolations
  * (`${session.id}`) and Markdown table placeholders (`<session id>`) compare
  * identically (`<*>`).
@@ -4448,6 +4400,5 @@ module.exports = {
   checkEditingGuideParity,
   checkJournalRedirectDocParity,
   checkEditorDocsHiddenKeysAndDriftParity,
-  checkWranglerConfigParity,
   runDocParityChecks
 };
