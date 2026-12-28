@@ -45,7 +45,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -112,10 +112,7 @@ function check(cond, msg, detail) {
     const baseUrl = "http://127.0.0.1:" + server.address().port;
     console.log("Test server on " + baseUrl + "\n");
 
-    browser = await puppeteer.launch({
-      headless: "new",
-      args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"]
-    });
+    browser = await launchBrowser();
     const page = await browser.newPage();
     await page.setViewport({ width: 1280, height: 900 });
 

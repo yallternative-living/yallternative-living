@@ -104,7 +104,7 @@ body {
   background: transparent;
   color: var(--paper-dim);
   font-family: inherit;
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   font-weight: 600;
   padding: 4px 11px;
   border-radius: 999px;
@@ -265,7 +265,7 @@ body {
 }
 
 .cms-journal-body {
-  font-size: 0.98rem;
+  font-size: 1rem;
   line-height: 1.7;
   color: var(--paper);
 }
@@ -366,6 +366,7 @@ body {
 
 .cms-pdp-heading {
   margin: 0 0 6px;
+  font-family: var(--font-body, "DM Sans", sans-serif);
   font-size: 0.78rem;
   font-weight: 700;
   letter-spacing: 0.05em;
@@ -376,7 +377,7 @@ body {
 .cms-pdp-note-row,
 .cms-pdp-copy {
   margin: 0 0 6px;
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   line-height: 1.5;
   color: var(--paper);
 }
@@ -434,6 +435,7 @@ body {
 .cms-size-chart-table th {
   color: var(--paper-dim);
   font-weight: 700;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   font-size: 0.7rem;
 }
@@ -450,13 +452,25 @@ body {
 .cms-pair-pill,
 .cms-filter-chip,
 .cms-stat-pill {
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   font-weight: 600;
   padding: 4px 10px;
   border-radius: 999px;
   background: var(--ink-3);
   border: 1px solid var(--hide);
   color: var(--paper);
+}
+
+.cms-search-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cms-search-chip-icon {
+  flex-shrink: 0;
+  color: var(--whiskey);
+  display: block;
 }
 
 .cms-stat-pill.is-muted {
@@ -498,7 +512,7 @@ body {
 
 .cms-journal-featured-pill {
   display: inline-block;
-  font-size: 0.68rem;
+  font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -616,7 +630,7 @@ body {
 
 .cms-muted-note {
   margin: 8px 0 0;
-  font-size: 0.84rem;
+  font-size: 0.85rem;
   line-height: 1.5;
   color: var(--paper-dim);
 }
@@ -646,14 +660,14 @@ body {
 }
 
 .cms-mini-card-meta {
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   color: var(--whiskey);
   margin-bottom: 6px;
 }
 
 .cms-mini-card-copy {
   margin: 6px 0 0;
-  font-size: 0.83rem;
+  font-size: 0.85rem;
   line-height: 1.5;
   color: var(--paper-dim);
 }
@@ -693,7 +707,7 @@ body {
 }
 
 .cms-storefront-card-head strong {
-  font-size: 0.84rem;
+  font-size: 0.85rem;
   color: var(--paper);
 }
 
@@ -726,7 +740,7 @@ body {
   gap: 4px;
   padding: 4px 10px;
   border-radius: 999px;
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.02em;
   background: rgba(214, 155, 92, 0.14);
@@ -828,7 +842,7 @@ body {
 }
 
 .cms-milestone-item {
-  font-size: 0.84rem;
+  font-size: 0.85rem;
   padding: 6px 10px;
   border-radius: 8px;
   background: var(--ink-2);
@@ -888,6 +902,7 @@ body {
 .cms-faq-answer h5,
 .cms-faq-answer h6 {
   margin: 10px 0 4px;
+  font-family: var(--font-body, "DM Sans", sans-serif);
   font-size: 0.88rem;
   font-weight: 700;
   color: var(--paper);
@@ -932,7 +947,7 @@ body {
 
 .cms-event-name {
   margin: 0 0 4px;
-  font-size: 0.98rem;
+  font-size: 1rem;
   color: var(--paper);
 }
 
@@ -970,13 +985,13 @@ body {
 
 .cms-review-quote {
   margin: 0 0 8px;
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   line-height: 1.55;
   color: var(--paper);
 }
 
 .cms-review-meta {
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   color: var(--paper-dim);
 }
 
@@ -997,7 +1012,7 @@ body {
   gap: 6px 10px;
   padding: 10px 14px;
   border-radius: 10px;
-  font-size: 0.84rem;
+  font-size: 0.85rem;
   border: 1px solid var(--hide);
 }
 
@@ -1009,7 +1024,7 @@ body {
 .cms-banner-link {
   display: inline-flex;
   align-items: center;
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   font-weight: 600;
   padding: 2px 8px;
   border-radius: 999px;
@@ -1146,7 +1161,7 @@ body {
   background: var(--ink-2);
   color: var(--paper-dim);
   font-family: inherit;
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   font-weight: 600;
   padding: 5px 11px;
   border-radius: 999px;
@@ -1200,7 +1215,7 @@ body {
   margin: 12px 0 0;
   padding-top: 10px;
   border-top: 1px solid var(--hide);
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   line-height: 1.4;
   color: var(--paper-dim);
 }
@@ -1317,7 +1332,6 @@ body {
   background: var(--ink-2);
   border-radius: 6px;
   font-size: 0.85rem;
-  font-style: italic;
   color: var(--paper-dim);
 }
 
@@ -1361,7 +1375,7 @@ body {
 
 .cms-quiz-step-title {
   margin: 0;
-  font-size: 0.94rem;
+  font-size: 0.95rem;
   color: var(--paper);
 }
 
@@ -1483,7 +1497,7 @@ body {
   padding: 3px 9px;
   background: rgba(23, 19, 15, 0.85);
   color: #f3ead9;
-  font-size: 0.68rem;
+  font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -1510,6 +1524,13 @@ body {
   font-size: 0.78rem;
   font-weight: 700;
   color: var(--whiskey);
+}
+
+.cms-social-alt-note {
+  margin: 2px 0 0;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--paper-dim);
 }
 
 .cms-social-link {
@@ -1612,7 +1633,7 @@ body {
 }
 
 .cms-gift-wrap-eyebrow {
-  font-size: 0.68rem;
+  font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -1651,7 +1672,7 @@ body {
 }
 
 .cms-gift-wrap-label {
-  font-size: 0.94rem;
+  font-size: 0.95rem;
   font-weight: 600;
   color: var(--paper);
   line-height: 1.35;
@@ -1682,7 +1703,7 @@ body {
   margin: 0;
   padding-top: 8px;
   border-top: 1px solid var(--hide);
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   line-height: 1.4;
   color: #add0aa;
 }
@@ -1697,7 +1718,7 @@ body {
   border: 1px solid rgba(224, 142, 69, 0.55);
   background: rgba(224, 142, 69, 0.14);
   color: #f6c992;
-  font-size: 0.77rem;
+  font-size: 0.75rem;
   line-height: 1.45;
 }
 
@@ -1781,7 +1802,7 @@ body {
 }
 
 .cms-free-gift-eyebrow {
-  font-size: 0.68rem;
+  font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -1812,7 +1833,7 @@ body {
 }
 
 .cms-free-gift-title {
-  font-size: 0.96rem;
+  font-size: 0.95rem;
   font-weight: 600;
   color: var(--paper);
   line-height: 1.35;
@@ -1936,7 +1957,7 @@ body {
   background: rgba(224, 142, 69, 0.2);
   border: 1px solid rgba(224, 142, 69, 0.5);
   color: #f6c992;
-  font-size: 0.66rem;
+  font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.03em;
   text-transform: uppercase;
@@ -2033,7 +2054,7 @@ body {
 
 .cms-free-gift-ingredients-note {
   margin: 0;
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   line-height: 1.45;
   color: var(--whiskey);
 }
@@ -2044,7 +2065,7 @@ body {
   border: 1px solid rgba(224, 142, 69, 0.55);
   background: rgba(224, 142, 69, 0.14);
   color: #f6c992;
-  font-size: 0.77rem;
+  font-size: 0.75rem;
   line-height: 1.45;
 }
 
@@ -2075,7 +2096,7 @@ body {
 .cms-free-gift-status,
 .cms-free-gift-empty {
   margin: 0;
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   line-height: 1.4;
   color: var(--paper-dim);
 }
@@ -2088,14 +2109,16 @@ body {
   color: #7c350a;
 }
 
-/* Mobile & coarse-pointer 44px touch targets for preview theme toggles and
-   ContentPreview section filter pills across all 8 preview templates.
-   Uses max-width: 540px (rather than 768px) inside the preview iframe because
-   Sveltia's 1280x800 desktop split-pane renders the preview iframe at ~614px
-   wide; portrait phones (375x812, 390x844, <= 540px) and all touch tablets /
-   landscape phones (pointer: coarse) receive 44px targets while desktop
-   split-pane previews with fine pointers stay at baseline dimensions. */
-@media (max-width: 540px), (pointer: coarse) {
+/* Mobile, coarse-pointer, and short landscape phone (max-height: 500px) 44px
+   touch targets for preview theme toggles and ContentPreview section filter
+   pills across all 8 preview templates. Uses max-width: 540px (rather than
+   768px) inside the preview iframe because Sveltia's 1280x800 desktop
+   split-pane renders the preview iframe at ~614px wide; portrait phones
+   (375x812, 390x844, <= 540px), short landscape phones (max-height: 500px),
+   and touch tablets (pointer: coarse) receive 44px targets while desktop
+   split-pane previews taller than 500px with fine pointers stay at baseline
+   dimensions. */
+@media (max-width: 540px), (pointer: coarse), (max-height: 500px) {
   .cms-preview-wrapper {
     padding: 18px 12px calc(88px + env(safe-area-inset-bottom, 0px));
   }

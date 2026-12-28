@@ -146,12 +146,6 @@
   }
 }
 
-@font-face {
-  font-family: "CleanAmpersand";
-  src: local("DM Sans"), local("Helvetica Neue"), local("Arial"), sans-serif;
-  unicode-range: U+0026; /* Match ONLY the & character */
-}
-
 :root {
   /* Fixed (non-theme-flipping) pair for solid rose-filled buttons/badges.
      --paper flips to a DARK color in light mode (right for body text on
@@ -163,10 +157,8 @@
 
   --pride: linear-gradient(90deg, #e0505a, #e8935a, #e8c65a, #5fae7a, #4f8fc7, #9a6bc9);
 
-  --font-display: "CleanAmpersand", "Gloock", "Gloock Fallback", "Georgia", serif;
-  --font-body:
-    "CleanAmpersand", "DM Sans", "DM Sans Fallback", -apple-system, BlinkMacSystemFont, "Segoe UI",
-    sans-serif;
+  --font-display: "Gloock", "Gloock Fallback", "Georgia", serif;
+  --font-body: "DM Sans", "DM Sans Fallback", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 
   --container: 1320px;
   --radius: 8px;
@@ -755,9 +747,6 @@ section {
        six header controls left it drawing under the wishlist heart. */
     overflow: hidden;
     text-overflow: ellipsis;
-    font-variation-settings:
-      "opsz" 40,
-      "wght" 420;
 
     /* "Living" inherits the same styling as "Y'allternative" appearing on the same line separated by a real space character. */
     & small {
@@ -769,7 +758,6 @@ section {
       text-transform: none;
       color: inherit;
       font-weight: inherit;
-      font-variation-settings: inherit;
 
       @media (max-width: 600px) {
         display: none !important;
@@ -855,7 +843,7 @@ section {
   }
 
   & a {
-    font-size: 0.86rem;
+    font-size: 0.85rem;
     letter-spacing: 0.06em;
     text-transform: uppercase;
     font-weight: 600;
@@ -999,7 +987,7 @@ section {
       padding: 0 16px;
       border: 1px solid var(--hide);
       border-radius: 999px;
-      font-size: 0.86rem;
+      font-size: 0.85rem;
       letter-spacing: 0.03em;
       text-transform: none;
 
@@ -1292,11 +1280,11 @@ section {
      (.thank-you-title); a bare `& h1` was overriding those too (red-team M-1). */
   & .hero-grid h1 {
     margin-bottom: 0.45em;
-    font-size: clamp(2.25rem, 4vw, 3.65rem);
+    font-size: clamp(2.6rem, 4.1vw, 3.65rem);
     line-height: 1.1;
 
     @container (max-width: 900px) {
-      font-size: clamp(1.65rem, 7.5vw, 4.25rem);
+      font-size: clamp(1.85rem, 4.6vw, 2.6rem);
     }
   }
   & .lede {
@@ -1445,6 +1433,76 @@ section {
   }
 }
 
+:where(.stars, .card-rating > span:first-child) {
+  --sc: 5;
+  --ss: 0.9rem;
+  --sx: 0.99rem;
+  --sf: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 20 20'%3E%3Cpath fill='%23000' d='M10 1l2.6 5.8H19l-5 4 1.9 6.2L10 13.4 4.1 17 6 10.8l-5-4h6.4Z'/%3E%3C/svg%3E");
+  position: relative;
+  display: inline-block;
+  width: calc(5 * var(--sx));
+  height: var(--ss);
+  font-size: 0;
+  line-height: 0;
+  vertical-align: -0.1rem;
+  flex-shrink: 0;
+  overflow: hidden;
+  color: var(--whiskey);
+  &::before,
+  &::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    height: 100%;
+    background: currentColor;
+    -webkit-mask-image: var(--sf);
+    mask-image: var(--sf);
+    -webkit-mask-repeat: repeat-x;
+    mask-repeat: repeat-x;
+    -webkit-mask-position: left center;
+    mask-position: left center;
+    -webkit-mask-size: var(--sx) var(--ss);
+    mask-size: var(--sx) var(--ss);
+  }
+  &::before {
+    left: 0;
+    width: calc(var(--sc) * var(--sx));
+  }
+  &::after {
+    left: calc(var(--sc) * var(--sx));
+    width: calc((5 - var(--sc)) * var(--sx));
+    opacity: 0.28;
+  }
+  &[data-stars="0"] {
+    --sc: 0;
+  }
+  &[data-stars="0"]::before,
+  &[data-stars="5"]::after {
+    content: none;
+  }
+  &[data-stars="1"] {
+    --sc: 1;
+  }
+  &[data-stars="2"] {
+    --sc: 2;
+  }
+  &[data-stars="3"] {
+    --sc: 3;
+  }
+  &[data-stars="4"] {
+    --sc: 4;
+  }
+}
+.yl-compare-modal .stars {
+  width: var(--sx);
+  &::after {
+    content: none;
+  }
+}
+.review-meta cite {
+  font-style: normal;
+}
+
 .shop-rating-inline {
   display: inline-flex;
   align-items: center;
@@ -1456,10 +1514,8 @@ section {
 
   & .stars {
     color: var(--whiskey);
-    letter-spacing: 1px;
-    font-size: 0.88rem;
-    display: inline-flex;
-    align-items: center;
+    --ss: 0.85rem;
+    --sx: 0.935rem;
   }
 
   & b {
@@ -1526,7 +1582,7 @@ section {
     letter-spacing: 0.02em;
   }
   & p {
-    font-size: 0.86rem;
+    font-size: 0.85rem;
     line-height: 1.55;
     margin: 0;
   }
@@ -1750,7 +1806,7 @@ section {
   border-radius: 20px;
   background: #14100e;
   color: #fff;
-  font-size: 0.68rem;
+  font-size: 0.72rem;
   font-weight: 700;
   line-height: 1.25;
   letter-spacing: 0.06em;
@@ -1979,7 +2035,7 @@ section {
   border: 0;
   border-radius: 0;
   background: none;
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   letter-spacing: 0.01em;
   text-transform: none;
 }
@@ -2024,7 +2080,7 @@ section {
 
 .bundle-variants-hint {
   margin: 0;
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   color: var(--paper-dim);
 }
 
@@ -2036,7 +2092,7 @@ section {
 .bundle-variant-label {
   width: 100%;
   margin-bottom: 4px;
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.02em;
   text-transform: none;
@@ -2091,7 +2147,7 @@ section {
       color: var(--whiskey);
       font-size: 1.2rem;
       line-height: 1;
-      font-weight: 300;
+      font-weight: 400;
     }
     &:focus-visible {
       outline: 2px solid var(--whiskey);
@@ -2117,7 +2173,6 @@ section {
 
 .ingredients-note {
   margin: 12px 0 16px;
-  font-style: italic;
 }
 .ingredients-caveat {
   margin: 12px 0 16px;
@@ -2226,6 +2281,7 @@ section {
   margin: 0;
   font-size: 0.75rem;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   color: var(--whiskey);
 
   &[hidden] {
@@ -2270,7 +2326,7 @@ section {
       display: none;
     }
     & .card-body h3 {
-      font-size: 0.86rem;
+      font-size: 0.85rem;
       line-height: 1.3;
     }
     /* Straight under the photo here, where the dots' own tap targets end:
@@ -2287,7 +2343,11 @@ section {
     & .card-rating {
       flex-wrap: wrap;
       margin: 0;
-      font-size: 0.74rem;
+      font-size: 0.75rem;
+    }
+    & .card-rating > span:first-child {
+      --ss: 0.78rem;
+      --sx: 0.858rem;
     }
     & .card-rating-count {
       font-size: 0.7rem;
@@ -2326,7 +2386,7 @@ section {
       max-width: calc(100% - 60px);
       padding: 4px 7px;
       border-radius: 12px;
-      font-size: 0.62rem;
+      font-size: 0.6875rem;
       letter-spacing: 0.02em;
       white-space: normal;
       overflow-wrap: anywhere;
@@ -2371,14 +2431,12 @@ section {
 
   & .stars {
     color: var(--whiskey);
-    letter-spacing: 2px;
     margin-bottom: 10px;
     display: block;
   }
   & p {
     font-size: 1rem;
     color: var(--paper);
-    font-style: italic;
   }
   & footer {
     font-size: 0.8rem;
@@ -2607,7 +2665,7 @@ section {
   border: 1px solid var(--control-border);
   border-radius: 20px;
   padding: 7px 32px 7px 14px;
-  font-size: 0.84rem;
+  font-size: 0.85rem;
   font-weight: 500;
   min-height: 36px;
   max-width: 100%;
@@ -2846,6 +2904,7 @@ section {
      h2, so h5 skipped two levels there too. Now matches the newsletter
      heading beside it, which was already h3. */
   & h3 {
+    font-family: var(--font-body);
     font-size: 0.72rem;
     text-transform: uppercase;
     letter-spacing: 0.16em;
@@ -3305,7 +3364,7 @@ section {
   border-radius: var(--radius);
   background: var(--ink-2);
   color: var(--paper);
-  font-size: 0.96rem;
+  font-size: 0.95rem;
   line-height: 1.6;
   align-items: flex-start;
   gap: 12px;
@@ -3327,7 +3386,7 @@ section {
   border-radius: var(--radius);
   background: var(--ink-2);
   color: var(--error);
-  font-size: 0.94rem;
+  font-size: 0.95rem;
   line-height: 1.5;
   scroll-margin-top: 120px;
 }
@@ -3424,6 +3483,7 @@ section {
 
 .filter-pill {
   position: relative;
+  font-family: inherit;
   border: 1px solid var(--control-border);
   background: transparent;
   color: var(--paper-dim);
@@ -3478,7 +3538,7 @@ section {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   font-weight: 600;
   color: var(--whiskey);
   background: oklch(from var(--whiskey) l c h / 0.12);
@@ -3904,7 +3964,7 @@ section {
 }
 
 .wish-saved-empty {
-  font-size: 0.84rem;
+  font-size: 0.85rem;
   margin: 8px 0 12px;
 }
 
@@ -3982,7 +4042,7 @@ section {
 
 .wish-share-status {
   margin: 6px 0 0;
-  font-size: 0.76rem;
+  font-size: 0.75rem;
 }
 
 /* =============== WELCOME PAGE (post-confirm discount) =============== */
@@ -4035,7 +4095,7 @@ section {
 .welcome-footnote {
   max-width: 46ch;
   margin: 28px auto 0;
-  font-size: 0.84rem;
+  font-size: 0.85rem;
   color: var(--paper-dim);
   /* Already inherits the global `p { text-wrap: pretty }`, but pretty only
      avoids the single-word-orphan worst case -- at 390px this still wrapped
@@ -4319,7 +4379,7 @@ section {
   & h3 {
     font-family: var(--font-display);
     font-size: clamp(1.45rem, 2.4vw, 1.75rem);
-    font-weight: 700;
+    font-weight: 400;
     margin: 0 0 12px;
   }
   & .event-empty-copy {
@@ -4423,13 +4483,9 @@ section {
   & .container > * {
     max-width: 960px;
   }
-  /* 56rem, down from 1040px: at 1280px a lede ran 132 characters to the
-     line (counted from the rendered line boxes, 2026-12-11). 46rem was
-     tried first and cost too much height: the shop's lede went from four
-     lines to six. At 56rem a line is about 105 characters and the longest
-     lede gains one line. */
+  /* 48rem (768px): keeps hero ledes comfortable without wide desktop lines. */
   & p:not(.breadcrumb) {
-    max-width: 56rem;
+    max-width: 48rem;
     margin: 14px 0 0;
     font-size: 1.05rem;
   }
@@ -4443,14 +4499,11 @@ section {
   }
 }
 
-/* One reading measure for long-form copy. In rem, not ch: `ch` is the width
-   of a zero, and DM Sans sets about 1.3 real characters per zero, so the old
-   `76ch` here was a 100-character line and the FAQ's 960px column was 133
-   (counted from rendered line boxes at 1280px, 2026-12-11). 40rem is about
-   85 characters of 16px body copy and 80 of the journal's 17.6px. Phones
-   are narrower than this anyway (40-51 characters) and are unaffected. */
+/* One reading measure for long-form copy. 37rem (~592px) sets about 72-78
+   characters of 16px DM Sans and 68-73 of the journal's 17.6px. Phones are
+   narrower than this anyway and are unaffected. */
 :root {
-  --measure: 40rem;
+  --measure: 37rem;
 }
 /* The policy pages set 760px, and faq.html 960px, in their own inline
    <style>; `main` outranks both without touching four pages' CSP hashes. */
@@ -4557,7 +4610,7 @@ nav.page-index summary {
     content: "+";
     content: "+" / "";
     font-size: 1.5rem;
-    font-weight: 300;
+    font-weight: 400;
     line-height: 1;
     letter-spacing: 0;
     transition: transform 0.2s ease;
@@ -4747,10 +4800,10 @@ section.policy-glance {
 }
 
 .breadcrumb {
-  font-size: 0.78rem;
+  font-size: 0.8rem;
   color: var(--paper-dim);
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  letter-spacing: 0.01em;
+  text-transform: none;
   margin-bottom: 18px;
   & a {
     color: var(--whiskey);
@@ -4763,7 +4816,7 @@ section.policy-glance {
   }
 }
 .page-hero .breadcrumb {
-  font-size: 0.78rem;
+  font-size: 0.8rem;
 }
 
 /* =============== UTILS =============== */
@@ -5089,6 +5142,10 @@ hr.rule {
 .announcement-bar a:focus-visible {
   outline-color: currentColor;
 }
+.announcement-bar a {
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
+}
 
 /* The whole countdown is one link to the events page. No underline at rest:
    it is the entire bar, and 80 underlined capitals read as an error state. */
@@ -5152,7 +5209,7 @@ hr.rule {
   align-items: center;
   justify-content: center;
   line-height: 1;
-  font-size: 0.65rem;
+  font-size: 0.72rem;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   font-weight: 600;
@@ -5428,7 +5485,7 @@ hr.rule {
   }
   .shop-lede {
     margin-bottom: 0;
-    font-size: 0.98rem;
+    font-size: 1rem;
   }
   .shop-lede:not(.is-expanded) {
     display: -webkit-box;
@@ -5695,7 +5752,7 @@ dialog.gift-modal::backdrop {
      from a stacked-mobile 208px preview up past a two-column 620px one, well
      clear of the 26.5% line with margin to spare.  */
   font-size: 5cqi;
-  font-weight: 700;
+  font-weight: 400;
   font-family: var(--font-display);
   color: #d69b5c;
   background: rgba(18, 14, 11, 0.88);
@@ -5907,7 +5964,7 @@ dialog.gift-modal::backdrop {
   margin: 0;
   width: 100%;
   min-height: 48px;
-  font-size: 0.96rem;
+  font-size: 0.95rem;
   font-weight: 700;
   /* This CTA is always full-width (width: 100% above), so there is never a
      visual reason for `.btn`'s global white-space: nowrap to hold its label
@@ -6041,7 +6098,7 @@ dialog.gift-modal::backdrop {
   justify-content: center;
   flex-wrap: wrap;
   gap: 6px;
-  font-size: 0.84rem;
+  font-size: 0.85rem;
   color: var(--paper-dim);
   margin: 0 auto 6px;
   line-height: 1.4;
@@ -6244,7 +6301,7 @@ dialog.gift-modal::backdrop {
   margin: 0 auto 12px;
   padding: 0;
   max-width: 92%;
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   line-height: 1.45;
   color: var(--paper);
   text-align: center;
@@ -6259,7 +6316,6 @@ dialog.gift-modal::backdrop {
 .event-goodtoknow {
   font-size: 0.82rem;
   line-height: 1.45;
-  font-style: italic;
   color: var(--paper-dim);
   margin: 0 auto 12px;
   max-width: 92%;
@@ -6310,7 +6366,7 @@ dialog.gift-modal::backdrop {
   border: 1px solid var(--control-border);
   background: var(--ink-2);
   color: var(--paper);
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
@@ -6444,7 +6500,7 @@ dialog.gift-modal::backdrop {
   justify-content: center;
   gap: 4px 10px;
   margin-top: 1.5rem;
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   color: var(--paper-dim);
 }
 .not-found-links a {
@@ -7166,7 +7222,7 @@ dialog.gift-modal::backdrop {
   align-items: center;
   gap: 4px;
   align-self: flex-start;
-  font-size: 0.84rem;
+  font-size: 0.85rem;
   font-weight: 600;
   color: var(--whiskey);
   text-decoration: none;
@@ -7249,7 +7305,7 @@ dialog.gift-modal::backdrop {
   gap: 16px;
   font-family: var(--font-display);
   font-size: 1.2rem;
-  font-weight: 600;
+  font-weight: 400;
   color: var(--paper);
   list-style: none;
   /* Same reasoning as the card titles above: a question that wraps was
@@ -7272,7 +7328,7 @@ dialog.gift-modal::backdrop {
   content: "+";
   font-family: var(--font-body);
   font-size: 1.5rem;
-  font-weight: 300;
+  font-weight: 400;
   color: var(--whiskey);
   transition:
     transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1),
@@ -7298,7 +7354,7 @@ dialog.gift-modal::backdrop {
 .faq-accordion-content {
   padding: 0 24px 20px;
   color: var(--paper-dim);
-  font-size: 0.98rem;
+  font-size: 1rem;
   line-height: 1.65;
   border-top: 1px solid color-mix(in oklch, var(--hide) 30%, transparent);
   margin-top: 4px;
@@ -7552,7 +7608,7 @@ dialog.restock-alert-modal {
   display: none !important;
 }
 .amount-group .amount-label {
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--paper-dim);
@@ -7561,7 +7617,7 @@ dialog.restock-alert-modal {
 }
 .amount-group .amount-val {
   font-size: 2.2rem;
-  font-weight: 700;
+  font-weight: 400;
   font-family: var(--font-display);
   color: var(--paper);
   font-variant-numeric: tabular-nums;
@@ -7584,7 +7640,7 @@ dialog.restock-alert-modal {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   color: var(--whiskey);
   background: var(--ink-1);
   padding: 6px 12px;
@@ -7638,7 +7694,7 @@ dialog.restock-alert-modal {
   background: var(--ink-1);
   border: 1px solid var(--hide);
   border-radius: 8px;
-  font-size: 0.84rem;
+  font-size: 0.85rem;
   margin-bottom: 20px;
   text-align: left;
 }
@@ -7694,7 +7750,7 @@ dialog.restock-alert-modal {
 }
 .thank-you-referral-eyebrow {
   display: block;
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -7817,7 +7873,7 @@ dialog.restock-alert-modal {
 .workshop-card-name {
   font-family: var(--font-display);
   font-size: 1.15rem;
-  font-weight: 600;
+  font-weight: 400;
   margin: 0 0 8px;
 }
 .workshop-meta-row {
@@ -8003,7 +8059,7 @@ dialog.restock-alert-modal {
   border: 1px solid var(--hide);
   border-radius: var(--radius);
   text-align: left;
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   color: var(--paper-dim);
   max-width: 580px;
 }
@@ -8093,7 +8149,7 @@ dialog.restock-alert-modal {
 }
 
 :where(.breadcrumb-nav) .breadcrumb {
-  font-size: 0.85rem;
+  font-size: 0.8rem;
   color: var(--paper-dim);
 }
 
@@ -8310,7 +8366,7 @@ dialog.global-search-modal::backdrop {
   min-width: 0;
   border: none;
   background: transparent;
-  font-family: var(--font-sans, inherit);
+  font-family: var(--font-body);
   font-size: 1rem;
   color: var(--paper);
   padding: 10px 8px;
@@ -8401,13 +8457,13 @@ dialog.global-search-modal::backdrop {
 }
 
 .global-search-chips-title {
-  font-family: var(--font-heading);
+  font-family: var(--font-body);
   text-transform: uppercase;
   font-size: 0.75rem;
-  letter-spacing: 1px;
+  letter-spacing: 0.12em;
   color: var(--whiskey);
   margin: 0 0 10px 0;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .global-search-chips-list {
@@ -8455,8 +8511,8 @@ dialog.global-search-modal::backdrop {
   gap: 8px;
   padding: 8px 14px;
   border-radius: 999px;
-  font-size: 0.84rem;
-  font-family: var(--font-sans, inherit);
+  font-size: 0.85rem;
+  font-family: var(--font-body);
   background: var(--ink-3);
   border: 1px solid var(--control-border);
   color: var(--paper);
@@ -8525,11 +8581,11 @@ dialog.global-search-modal::backdrop {
   background: var(--ink-3);
   border-top: 1px solid var(--hide);
   border-bottom: 1px solid var(--hide);
-  font-family: var(--font-heading);
+  font-family: var(--font-body);
   font-size: 0.85rem;
-  font-weight: 600;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.75px;
+  letter-spacing: 0.12em;
   color: var(--whiskey);
 }
 
@@ -8544,7 +8600,7 @@ dialog.global-search-modal::backdrop {
   font-size: 0.72rem;
   padding: 2px 8px;
   border-radius: 999px;
-  font-family: var(--font-sans, inherit);
+  font-family: var(--font-body);
   font-weight: 600;
 }
 
@@ -8649,7 +8705,7 @@ dialog.global-search-modal::backdrop {
 
 .search-item-title {
   font-weight: 600;
-  font-size: 0.94rem;
+  font-size: 0.95rem;
   color: var(--paper);
   margin: 0;
   white-space: nowrap;
@@ -8661,7 +8717,7 @@ dialog.global-search-modal::backdrop {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 0.84rem;
+  font-size: 0.85rem;
   flex-wrap: wrap;
 }
 
@@ -8680,7 +8736,7 @@ dialog.global-search-modal::backdrop {
   justify-content: center;
   text-align: center;
   line-height: 1;
-  font-size: 0.62rem;
+  font-size: 0.6875rem;
   padding: 2px 6px;
   margin: 0;
   border-radius: 3px;
@@ -8787,8 +8843,8 @@ dialog.global-search-modal::backdrop {
   border: 1px solid var(--control-border);
   background: var(--ink-3);
   color: var(--paper);
-  font-family: var(--font-sans, inherit);
-  font-size: 0.74rem;
+  font-family: var(--font-body);
+  font-size: 0.75rem;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -9712,7 +9768,7 @@ html[data-yl-lang="es"] {
   align-items: baseline;
   gap: 4px;
   margin-top: 5px;
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   line-height: 1.3;
   color: var(--paper-dim);
   min-width: 0;
@@ -9872,6 +9928,13 @@ html[data-yl-lang="es"] {
   font-family: "DM Sans";
   src: url("../fonts/dm-sans-500.woff2") format("woff2");
   font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Sans";
+  src: url("../fonts/dm-sans-600.woff2") format("woff2");
+  font-weight: 600;
   font-style: normal;
   font-display: swap;
 }
@@ -10541,7 +10604,7 @@ dialog.yl-compare-modal::backdrop {
   color: var(--paper);
   font-family: var(--font-display);
   font-size: var(--font-size-md);
-  font-weight: 700;
+  font-weight: 400;
   line-height: 1.3;
   text-decoration: none;
 }
@@ -10693,7 +10756,6 @@ dialog.yl-compare-modal::backdrop {
 
 .yl-compare-none {
   color: var(--paper-dim);
-  font-style: italic;
 }
 
 .yl-compare-actions {
@@ -10793,13 +10855,13 @@ dialog.yl-compare-modal::backdrop {
 }
 
 .search-recent-title {
-  font-family: var(--font-heading);
+  font-family: var(--font-body);
   text-transform: uppercase;
   font-size: var(--font-size-xs);
-  letter-spacing: 1px;
+  letter-spacing: 0.12em;
   color: var(--whiskey);
   margin: 0;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .search-recent-clear {
@@ -11162,7 +11224,6 @@ dialog.yl-compare-modal::backdrop {
 .quiz-rec-rationale {
   font-size: 0.82rem;
   color: var(--whiskey);
-  font-style: italic;
   margin: 0 0 var(--space-3);
   text-align: left;
 }
@@ -11655,5 +11716,24 @@ dialog.yl-compare-modal::backdrop {
   }
   .yl-select-wrap::after {
     display: none;
+  }
+  :is(.stars, .card-rating > span:first-child),
+  .yl-compare-modal .stars {
+    width: auto;
+    height: auto;
+    font-size: 0.88rem;
+    line-height: 1;
+    overflow: visible;
+    background: none;
+    -webkit-mask-image: none;
+    mask-image: none;
+    color: CanvasText;
+    &::before,
+    &::after {
+      display: none;
+    }
+  }
+  .card-rating > span:first-child {
+    font-size: inherit;
   }
 }

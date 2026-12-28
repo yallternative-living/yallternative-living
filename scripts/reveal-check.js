@@ -31,7 +31,7 @@
 /* global document, window, getComputedStyle, scrollY */
 
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
 
 const PORT = 8087;
@@ -98,7 +98,7 @@ async function assertReal(page, label) {
 (async () => {
   console.log("Starting scroll-reveal regression gate...\n");
   const server = await startStaticServer({ root: ROOT, port: PORT });
-  const browser = await puppeteer.launch({ args: ["--no-sandbox", "--disable-setuid-sandbox"] });
+  const browser = await launchBrowser();
 
   try {
     /* ---- 1. The original bug: main.js never arrives at all ----

@@ -9,7 +9,7 @@
 "use strict";
 
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
 const {
   applyPuppeteerMobileViewport,
@@ -61,14 +61,7 @@ async function newPage(browser, base, inventoryBody = "{}", opts = {}) {
   const server = createStaticServer(ROOT);
   await listenLoopback(server, 0);
   const base = "http://127.0.0.1:" + server.address().port;
-  const launchOpts = {
-    headless: true,
-    args: ["--no-sandbox", "--disable-setuid-sandbox"]
-  };
-  if (process.env.PUPPETEER_EXECUTABLE_PATH) {
-    launchOpts.executablePath = process.env.PUPPETEER_EXECUTABLE_PATH;
-  }
-  const browser = await puppeteer.launch(launchOpts);
+  const browser = await launchBrowser();
 
   try {
     console.log("1. Testing products/frankincense-salve.html bundle cards & cart flow...");

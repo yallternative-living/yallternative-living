@@ -33,21 +33,16 @@
 
 const fs = require("fs");
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
 const { emitWorkflowError } = require("./lib/gh-annotations.js");
 
 const ROOT = path.resolve(__dirname, "..");
 
-/* Orphan budget: re-measured 2026-09-04 after `text-wrap: balance` landed on
-   `.field label`, which cleared the two form labels that had pushed this to 5
-   (reviews.html's "Email (private -- we never publish this)" and safety.html's
-   "Date the reaction started (optional)"). Lowered 4 -> 3 to lock that in, as
-   this gate's own output asks. Every survivor is a string with no better break
-   available at that width (an eyebrow at 320px, a variant label naming a
-   product whose name is itself longer than the column). Lower it whenever a
-   fix removes some; a rise means new copy or a new rule introduced one. */
-const ORPHAN_BUDGET = 3;
+/* Orphan budget: re-measured 2026-12-28 after typography polish cleared
+   remaining card/eyebrow stubs (3 -> 1). Lowered to 1 to lock that in.
+   The lone survivor is orders.html's receipt summary at 430px. */
+const ORPHAN_BUDGET = 1;
 
 const PAGES = [
   "/index.html",
@@ -243,11 +238,7 @@ async function run() {
   let renders = 0;
 
   try {
-    browser = await puppeteer.launch({
-      headless: "new",
-      protocolTimeout: 120000,
-      args: ["--no-sandbox", "--disable-setuid-sandbox"]
-    });
+    browser = await launchBrowser({ protocolTimeout: 120000 });
     const page = await browser.newPage();
 
     for (const width of VIEWPORTS) {

@@ -11,7 +11,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
 
 (async () => {
@@ -30,7 +30,7 @@ const { startStaticServer } = require("./serve.js");
     url = `http://127.0.0.1:${localServer.address().port}`;
     console.log(`Started local static server on ${url}`);
 
-    browser = await puppeteer.launch({ headless: "new", args: ["--no-sandbox"] });
+    browser = await launchBrowser();
     const page = await browser.newPage();
 
     // 1. Check for Broken Links (Internal)

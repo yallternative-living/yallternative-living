@@ -20,7 +20,7 @@
  */
 
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -46,14 +46,7 @@ async function run() {
   await listenLoopback(server, 0);
   const port = server.address().port;
   const baseUrl = "http://127.0.0.1:" + port;
-  const launchOpts = {
-    headless: "new",
-    args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"]
-  };
-  if (process.env.PUPPETEER_EXECUTABLE_PATH) {
-    launchOpts.executablePath = process.env.PUPPETEER_EXECUTABLE_PATH;
-  }
-  const browser = await puppeteer.launch(launchOpts);
+  const browser = await launchBrowser();
 
   try {
     console.log("\n[1] Default unfiltered /shop.html: single LCP preload & in-place hydration");

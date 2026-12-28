@@ -277,7 +277,7 @@
 
 .orders-claim-hint {
   margin: 6px 0 0;
-  font-size: 0.83rem;
+  font-size: 0.85rem;
   color: var(--paper-dim);
 }
 
@@ -504,9 +504,9 @@
 }
 
 .orders-loyalty-balance {
-  font-family: var(--font-display);
+  font-family: var(--font-body);
   font-size: 1.25rem;
-  font-weight: 600;
+  font-weight: 700;
   font-variant-numeric: tabular-nums;
   color: var(--paper);
 }
@@ -539,6 +539,7 @@
 
 .orders-loyalty-section-title {
   margin: 0 0 10px;
+  font-family: var(--font-body);
   font-size: 0.75rem;
   font-weight: 600;
   letter-spacing: 0.06em;
@@ -758,7 +759,7 @@
 }
 
 .orders-referral-stat-label {
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   color: var(--paper-dim);
 }
 
@@ -1048,7 +1049,7 @@
 
 .yl-tracking-code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   letter-spacing: 0.04em;
   color: var(--paper);
   word-break: break-all;
@@ -1279,7 +1280,9 @@
 
 .orders-gift-cards-heading {
   margin: 0 0 8px;
+  font-family: var(--font-body);
   font-size: 0.82rem;
+  font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--paper-dim);
@@ -1463,7 +1466,7 @@
 
 .orders-gift-confirm-text {
   margin: 0 0 8px;
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   color: var(--paper);
 }
 
@@ -1568,7 +1571,7 @@
 
 .gift-receipt-section-label {
   margin: 0 0 10px;
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--paper-dim);
@@ -1715,7 +1718,7 @@
 }
 
 .orders-email-prefs-desc {
-  font-size: 0.84rem;
+  font-size: 0.85rem;
   color: var(--paper-dim);
   line-height: 1.4;
 }

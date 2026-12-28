@@ -17,7 +17,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -580,14 +580,7 @@ async function runBuyerCardClipboardCheck(browser, base) {
 async function main() {
   const server = await startStaticServer({ root: ROOT });
   const base = `http://127.0.0.1:${server.address().port}`;
-  const launchOpts = {
-    headless: true,
-    args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-gpu"]
-  };
-  if (process.env.PUPPETEER_EXECUTABLE_PATH) {
-    launchOpts.executablePath = process.env.PUPPETEER_EXECUTABLE_PATH;
-  }
-  const browser = await puppeteer.launch(launchOpts);
+  const browser = await launchBrowser({ extraArgs: ["--disable-gpu"] });
   const screenshotDir = process.env.GIFT_RECEIPT_SCREENSHOT_DIR || "";
 
   try {

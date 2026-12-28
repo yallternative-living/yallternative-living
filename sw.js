@@ -5,7 +5,7 @@
  */
 
 /** @const {string} Cache name key, updated on assets release. */
-const CACHE_NAME = "yallternative-cache-vf7baf836c069";
+const CACHE_NAME = "yallternative-cache-v47df1a33e8e3";
 
 /**
  * The site not-found page is deliberately NOT on this list. A host answers a
@@ -69,14 +69,15 @@ const ASSETS_TO_CACHE = [
   // asserts both halves of that.
   '/assets/js/locales-data.js',
   '/assets/js/locales/en.js',
-  // Self-hosted webfonts (2026-09 perf pass). Precaching them is cheap -- 69KB
-  // of WOFF2 all told -- and it is what makes an offline repeat visit render
-  // in the real typefaces instead of the metric-matched fallback stack. They
-  // were never cacheable while they came from fonts.gstatic.com: those are
-  // opaque cross-origin responses.
+  // Self-hosted webfonts (2026-09 perf pass, plus dm-sans-600). Precaching
+  // them is cheap -- 83KB of WOFF2 all told -- and it is what makes an offline
+  // repeat visit render in the real typefaces instead of the metric-matched
+  // fallback stack. They were never cacheable while they came from
+  // fonts.gstatic.com: those are opaque cross-origin responses.
   '/assets/fonts/gloock-400.woff2',
   '/assets/fonts/dm-sans-400.woff2',
   '/assets/fonts/dm-sans-500.woff2',
+  '/assets/fonts/dm-sans-600.woff2',
   '/assets/fonts/dm-sans-700.woff2',
   '/site.webmanifest',
   '/favicon.ico',

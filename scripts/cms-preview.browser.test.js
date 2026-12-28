@@ -17,7 +17,7 @@
  * 6. Visiting legacy /admin/fulfillment.html redirects cleanly to /admin/?panel=fulfillment.
  */
 
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const fs = require("fs");
 const path = require("path");
 const { startStaticServer } = require("./serve.js");
@@ -313,10 +313,7 @@ async function run() {
 
   const errors = [];
   try {
-    browser = await puppeteer.launch({
-      headless: "new",
-      args: ["--no-sandbox", "--disable-setuid-sandbox"]
-    });
+    browser = await launchBrowser();
 
     const page = await browser.newPage();
     await page.evaluateOnNewDocument((port) => {

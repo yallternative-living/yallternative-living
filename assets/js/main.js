@@ -6527,7 +6527,7 @@
      a shop-wide average. */
   function ratingHTML(p) {
     if (!p.rating || !(p.rating.count >= 1)) return "";
-    var full = Math.max(0, Math.min(5, Math.round(p.rating.value)));
+    var full = Math.max(0, Math.min(5, Math.round(Number(p.rating.value) || 0)));
     var stars = "";
     for (var i = 0; i < 5; i++) stars += i < full ? "★" : "☆";
     var reviewWord = p.rating.count === 1 ? "review" : "reviews";
@@ -6536,7 +6536,9 @@
     var ratingVars = i18nVarsAttr({ value: valueText, count: p.rating.count });
     return (
       '<div class="card-rating">' +
-      '<span aria-hidden="true">' +
+      '<span data-stars="' +
+      full +
+      '" aria-hidden="true">' +
       stars +
       "</span>" +
       /* Visible, but aria-hidden: the sr-only span right after it already

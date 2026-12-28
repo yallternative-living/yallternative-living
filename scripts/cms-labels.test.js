@@ -1269,6 +1269,7 @@ for (const tabBarHash of [
 }
 
 const adminCss = fs.readFileSync(path.join(ROOT, "admin/admin.css"), "utf8");
+const previewCss = fs.readFileSync(path.join(ROOT, "admin/preview.css"), "utf8");
 const adminHtml = fs.readFileSync(path.join(ROOT, "admin/index.html"), "utf8");
 assert(
   adminCss.includes(
@@ -1360,6 +1361,42 @@ for (const mobileSelector of [
       overlayTouchMediaMatch[1].includes("min-width: 44px") &&
       overlayTouchMediaMatch[1].includes("min-height: 44px"),
     `admin/admin.css @media (max-width: 767px), (pointer: coarse), (max-height: 500px) must enforce 44x44px touch targets including ${mobileSelector}`
+  );
+}
+const sveltiaTouchMediaMatch = adminCss.match(
+  /@media\s*\(max-width:\s*768px\),\s*\(pointer:\s*coarse\),\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
+);
+assert(
+  sveltiaTouchMediaMatch,
+  "admin/admin.css must define @media (max-width: 768px), (pointer: coarse), (max-height: 500px) Sveltia Light DOM touch rules"
+);
+assert(
+  sveltiaTouchMediaMatch[1].includes("font-size: 16px !important") &&
+    sveltiaTouchMediaMatch[1].includes("min-height: 44px !important") &&
+    sveltiaTouchMediaMatch[1].includes("min-width: 44px !important"),
+  "admin/admin.css @media (max-width: 768px), (pointer: coarse), (max-height: 500px) must retain 44px touch targets and the 16px input font floor"
+);
+const previewTouchMediaMatch = previewCss.match(
+  /@media\s*\(max-width:\s*540px\),\s*\(pointer:\s*coarse\),\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
+);
+assert(
+  previewTouchMediaMatch,
+  "admin/preview.css must define @media (max-width: 540px), (pointer: coarse), (max-height: 500px) preview iframe touch rules"
+);
+for (const previewSelector of [
+  ".cms-free-gift-chip",
+  ".cms-free-gift-ingredients-toggle",
+  ".cms-gift-wrap-row",
+  ".cms-preview-theme-btn",
+  ".cms-section-tab",
+  ".cms-pdp-summary",
+  ".cms-faq-item summary"
+]) {
+  assert(
+    previewTouchMediaMatch[1].includes(previewSelector) &&
+      previewTouchMediaMatch[1].includes("min-height: 44px") &&
+      previewTouchMediaMatch[1].includes("min-width: 44px"),
+    `admin/preview.css @media (max-width: 540px), (pointer: coarse), (max-height: 500px) must enforce 44px touch targets including ${previewSelector}`
   );
 }
 assert(

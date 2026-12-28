@@ -14,7 +14,7 @@ const path = require("path");
 const PRODUCT_COUNT = JSON.parse(
   fs.readFileSync(path.join(__dirname, "..", "assets", "data", "products.json"), "utf8")
 ).products.length;
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
 const buildScript = require("./build-site-data.js");
 
@@ -474,10 +474,7 @@ async function runAdversarialStressTests() {
         : body
   });
   const serverPort = server.address().port;
-  const browser = await puppeteer.launch({
-    headless: "new",
-    args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"]
-  });
+  const browser = await launchBrowser();
 
   try {
     const page = await browser.newPage();

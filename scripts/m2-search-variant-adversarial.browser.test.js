@@ -11,7 +11,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
 
 function sleep(ms) {
@@ -85,15 +85,8 @@ function recordFail(msg) {
     const baseUrl = `http://127.0.0.1:${server.address().port}`;
     console.log(`Test server running at ${baseUrl}\n`);
 
-    browser = await puppeteer.launch({
-      headless: "new",
-      args: [
-        "--no-sandbox",
-        "--disable-setuid-sandbox",
-        "--disable-dev-shm-usage",
-        "--disable-accelerated-2d-canvas",
-        "--disable-gpu"
-      ]
+    browser = await launchBrowser({
+      extraArgs: ["--disable-accelerated-2d-canvas", "--disable-gpu"]
     });
 
     const page = await browser.newPage();
