@@ -355,6 +355,11 @@ test("retires workers/wrangler.toml.example in favor of single-source workers/wr
     true,
     "workers/wrangler.toml exists as the single config reference"
   );
+  assert.strictEqual(
+    docParity.checkWranglerConfigParity,
+    undefined,
+    "retired checkWranglerConfigParity export is removed"
+  );
 });
 
 function copyWorkerJsTree(destDir) {
