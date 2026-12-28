@@ -11,7 +11,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
 const buildScript = require("./build-site-data.js");
 
@@ -660,10 +660,7 @@ async function runAllTests() {
 
   let browser;
   try {
-    browser = await puppeteer.launch({
-      headless: "new",
-      args: ["--no-sandbox", "--disable-setuid-sandbox"]
-    });
+    browser = await launchBrowser();
 
     const page = await browser.newPage();
     // Spoof navigator.webdriver = false per AGENTS.md scroll-reveal requirements

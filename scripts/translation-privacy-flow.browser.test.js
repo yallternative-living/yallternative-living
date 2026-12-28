@@ -18,7 +18,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
 
 function createTestServer() {
@@ -70,15 +70,7 @@ async function runChallenger2Tests() {
   const baseUrl = server.url;
   console.log(`📡 Local static test server active at ${baseUrl}\n`);
 
-  const browser = await puppeteer.launch({
-    headless: "new",
-    args: [
-      "--no-sandbox",
-      "--disable-setuid-sandbox",
-      "--disable-dev-shm-usage",
-      "--disable-web-security"
-    ]
-  });
+  const browser = await launchBrowser({ extraArgs: ["--disable-web-security"] });
 
   let testCount = 0;
   function pass(msg) {

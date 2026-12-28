@@ -24,7 +24,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -129,7 +129,7 @@ async function run() {
   const server = createStaticServer(ROOT);
   await listenLoopback(server);
   const base = `http://127.0.0.1:${server.address().port}`;
-  const browser = await puppeteer.launch({ headless: true, args: ["--no-sandbox"] });
+  const browser = await launchBrowser();
   try {
     console.log("\n1. the box builder follows the live count");
     let page = await newPage(browser, base);

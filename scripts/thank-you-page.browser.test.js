@@ -25,7 +25,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
 const {
   applyPuppeteerMobileViewport,
@@ -1018,7 +1018,7 @@ async function testMobileViewport(browser, base) {
   }
   const server = await listenLoopback(createSiteServer(ROOT), 0);
   const base = "http://127.0.0.1:" + server.address().port;
-  const browser = await puppeteer.launch({ headless: true, args: ["--no-sandbox"] });
+  const browser = await launchBrowser();
   try {
     await testConfirmations(browser, base);
     await testUnconfirmedAndRetry(browser, base);

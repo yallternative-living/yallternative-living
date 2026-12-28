@@ -17,7 +17,7 @@ const path = require("path");
 const PRODUCT_COUNT = JSON.parse(
   fs.readFileSync(path.join(__dirname, "..", "assets", "data", "products.json"), "utf8")
 ).products.length;
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
 
 function assert(condition, message) {
@@ -35,15 +35,7 @@ async function runEmpiricalChallengerTests() {
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
   console.log(`📡 Local static server active on ${baseUrl}\n`);
 
-  const browser = await puppeteer.launch({
-    headless: "new",
-    args: [
-      "--no-sandbox",
-      "--disable-setuid-sandbox",
-      "--disable-dev-shm-usage",
-      "--disable-web-security"
-    ]
-  });
+  const browser = await launchBrowser({ extraArgs: ["--disable-web-security"] });
 
   let testCount = 0;
   function pass(msg) {

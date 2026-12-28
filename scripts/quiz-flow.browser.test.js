@@ -28,7 +28,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -272,7 +272,7 @@ async function run() {
   const base = `http://127.0.0.1:${server.address().port}`;
   let browser;
   try {
-    browser = await puppeteer.launch({ headless: true, args: ["--no-sandbox"] });
+    browser = await launchBrowser();
 
     /* ---- 1 + 2: touch on a phone ---- */
     console.log(`\n1. the way in, ${PHONE.width}x${PHONE.height}`);

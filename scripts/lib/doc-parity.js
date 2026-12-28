@@ -4825,7 +4825,70 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
     return;
   }
 
+  // 6) Non-vacuous source contract: shop.giftWrap child fields omit condition: in admin/config.yml
+  const configLines = adminConfigSrc.split(/\r?\n/);
+  const giftWrapStartIdx = configLines.findIndex((line) => /^\s*-\s+name:\s*giftWrap\b/.test(line));
+  if (giftWrapStartIdx === -1) {
+    fail(
+      `Editor docs hidden-key & drift guard (${adminConfigPath})`,
+      `could not locate shop.giftWrap field definition in ${adminConfigPath}`
+    );
+    return;
+  }
+  const giftWrapIndent = configLines[giftWrapStartIdx].match(/^(\s*)/)[1].length;
+  const giftWrapLines = [configLines[giftWrapStartIdx]];
+  for (let i = giftWrapStartIdx + 1; i < configLines.length; i++) {
+    const line = configLines[i];
+    if (line.trim() === "" || /^\s*#/.test(line)) {
+      giftWrapLines.push(line);
+      continue;
+    }
+    const indent = line.match(/^(\s*)/)[1].length;
+    if (indent <= giftWrapIndent) break;
+    giftWrapLines.push(line);
+  }
+
+  const giftWrapChildBlocks = {};
+  for (const childName of ["enabled", "label", "description", "price"]) {
+    const childRe = new RegExp(`^(\\s*)-\\s+(?:\\{[^}]*\\b)?name:\\s*${childName}\\b`);
+    const childIdx = giftWrapLines.findIndex((line) => childRe.test(line));
+    if (childIdx === -1) {
+      fail(
+        `Editor docs hidden-key & drift guard (${adminConfigPath})`,
+        `could not locate shop.giftWrap.${childName} field definition in ${adminConfigPath}`
+      );
+      return;
+    }
+    const childIndent = giftWrapLines[childIdx].match(/^(\s*)/)[1].length;
+    const blockLines = [giftWrapLines[childIdx]];
+    for (let i = childIdx + 1; i < giftWrapLines.length; i++) {
+      const line = giftWrapLines[i];
+      if (line.trim() === "" || /^\s*#/.test(line)) {
+        blockLines.push(line);
+        continue;
+      }
+      const indent = line.match(/^(\s*)/)[1].length;
+      if (indent <= childIndent) break;
+      blockLines.push(line);
+    }
+    giftWrapChildBlocks[childName] = blockLines.join("\n");
+  }
+
   let foundFailure = false;
+
+  for (const childName of ["label", "description", "price"]) {
+    const childBlock = giftWrapChildBlocks[childName];
+    if (
+      /^\s*condition\s*:/m.test(childBlock) ||
+      /^[^\n]*\{[^}\n]*\bcondition\s*:/m.test(childBlock)
+    ) {
+      fail(
+        `Editor docs hidden-key & drift guard (${adminConfigPath})`,
+        `shop.giftWrap.${childName} must omit condition: in ${adminConfigPath} so paused gift wrap fields stay editable`
+      );
+      foundFailure = true;
+    }
+  }
 
   // Strip developer-only Section 5 from docs/EDITING-GUIDE.md before scanning editor prose
   const editorFacingGuide = editingGuideSrc.replace(
@@ -4980,10 +5043,73 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
     foundFailure = true;
   }
 
+  // Gift wrap toggle-visibility prose checks (admin/help.html #giftwrap and docs/EDITING-GUIDE.md row)
+  const helpGiftWrapMatch = /<section\s+id=["']giftwrap["']>[\s\S]*?<\/section>/i.exec(
+    helpWithoutComments
+  );
+  if (!helpGiftWrapMatch) {
+    fail(
+      `Editor docs hidden-key & drift guard (${adminConfigPath} -> ${helpHtmlPath})`,
+      `could not locate <section id="giftwrap"> in ${helpHtmlPath}`
+    );
+    foundFailure = true;
+  }
+  const guideGiftWrapMatch = /^\|\s*\*\*Gift wrapping\*\*\s*\|.*$/m.exec(editingGuideSrc);
+  if (!guideGiftWrapMatch) {
+    fail(
+      `Editor docs hidden-key & drift guard (${adminConfigPath} -> ${editingGuidePath})`,
+      `could not locate **Gift wrapping** table row in ${editingGuidePath}`
+    );
+    foundFailure = true;
+  }
+
+  const toggleGatedGiftWrapRe =
+    /\b(?:switch|turn|toggle)\s+Enable\s+gift\s+wrapping\s+on\s+to\s+edit\b|\bwhen\s+enabled,\s*edit\b|\bturn\s+on\s+Enable\s+gift\s+wrapping\s+(?:first\s+)?to\s+edit\b|\bmust\s+be\s+enabled\s+to\s+edit\b/i;
+  const pausedEditableGiftWrapRe =
+    /\bedit\b[^.]{0,180}\b(?:at\s+any\s+time|while\s+paused|even\s+when\b[^.]{0,50}\boff)\b|\b(?:stay|remain)s?\s+editable\b[^.]{0,140}\b(?:at\s+any\s+time|while\s+paused|even\s+when\b[^.]{0,50}\boff)\b/i;
+
+  if (helpGiftWrapMatch) {
+    const helpGiftWrapText = helpGiftWrapMatch[0].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    const badHelpMatch = toggleGatedGiftWrapRe.exec(helpGiftWrapText);
+    if (badHelpMatch) {
+      fail(
+        `Editor docs hidden-key & drift guard (${adminConfigPath} -> ${helpHtmlPath})`,
+        `stale toggle-gated giftWrap phrasing "${badHelpMatch[0]}" in ${helpHtmlPath} contradicts unconditional shop.giftWrap.{label,description,price} fields in ${adminConfigPath}`
+      );
+      foundFailure = true;
+    }
+    if (!pausedEditableGiftWrapRe.test(helpGiftWrapText)) {
+      fail(
+        `Editor docs hidden-key & drift guard (${adminConfigPath} -> ${helpHtmlPath})`,
+        `<section id="giftwrap"> in ${helpHtmlPath} must state that giftWrap copy and price fields can be edited at any time including while paused`
+      );
+      foundFailure = true;
+    }
+  }
+
+  if (guideGiftWrapMatch) {
+    const guideGiftWrapText = guideGiftWrapMatch[0].replace(/\*\*/g, "").replace(/\s+/g, " ");
+    const badGuideMatch = toggleGatedGiftWrapRe.exec(guideGiftWrapText);
+    if (badGuideMatch) {
+      fail(
+        `Editor docs hidden-key & drift guard (${adminConfigPath} -> ${editingGuidePath})`,
+        `stale toggle-gated giftWrap phrasing "${badGuideMatch[0]}" in ${editingGuidePath} contradicts unconditional shop.giftWrap.{label,description,price} fields in ${adminConfigPath}`
+      );
+      foundFailure = true;
+    }
+    if (!pausedEditableGiftWrapRe.test(guideGiftWrapText)) {
+      fail(
+        `Editor docs hidden-key & drift guard (${adminConfigPath} -> ${editingGuidePath})`,
+        `**Gift wrapping** row in ${editingGuidePath} must state that giftWrap copy and price fields stay editable even when Enable gift wrapping is off`
+      );
+      foundFailure = true;
+    }
+  }
+
   if (foundFailure) return;
 
   ok(
-    `Editor docs hidden-key & drift guard: ${hiddenKeys.length} hidden CMS keys scrubbed from ${editingGuidePath} and ${helpHtmlPath}; promo stacking (up to ${maxGiftCards} gift cards), 4-step quiz, More -> Stripe Coupons, and Print Packing Slip synced`
+    `Editor docs hidden-key & drift guard: ${hiddenKeys.length} hidden CMS keys scrubbed from ${editingGuidePath} and ${helpHtmlPath}; promo stacking (up to ${maxGiftCards} gift cards), 4-step quiz, More -> Stripe Coupons, Print Packing Slip, and unconditional giftWrap fields synced`
   );
 }
 

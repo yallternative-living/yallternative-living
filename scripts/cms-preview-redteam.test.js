@@ -105,6 +105,7 @@ const {
   QuizPreview,
   SocialFeedPreview,
   ALL_PREVIEWS,
+  SEARCH_CHIP_ICON_SPECS,
   sanitizeImageUrl,
   setCatalogData,
   resetCatalogData
@@ -4049,7 +4050,11 @@ runTest(
       "Shop fallback link uses resolved catalog product name"
     );
     const img0 = findNodesByType(afterCards[0], "img")[0];
-    assert.strictEqual(img0.props.alt, "Midnight Cedar Salve", "Image alt uses resolved name");
+    assert.strictEqual(
+      img0.props.alt,
+      "Instagram post: No explicit productName",
+      "Image alt follows storefront caption fallback when imageAlt/altText are unset"
+    );
 
     // Explicit productName still takes precedence
     assert(
@@ -5804,6 +5809,264 @@ runTest(
     assert(fuzzText.includes("Good Salve"), "Valid product still renders alongside hostile keys");
 
     resetCatalogData();
+  }
+);
+
+console.log("\n16. Contact Sections, Search Chip Icons & Social Feed Alt Parity:");
+
+runTest(
+  "ContentPreview renders all six Contact section fields without shadowing directTitle",
+  () => {
+    const vdom = new ContentPreview({
+      entry: {
+        data: {
+          contact: {
+            heroTitle: "Let's Talk, Y'all",
+            heroIntro: "Reach out anytime.",
+            email: "hello@yallternativeliving.com",
+            sections: {
+              formTitle: "Send a Message",
+              formDesc: "We usually reply within two business days.",
+              directTitle: "Direct & Socials",
+              findTitle: "Find Us In Person",
+              findText1: "Based in Landrum, SC, popping up at local markets.",
+              findText2: "Follow @yallternativeliving on socials to see where we're heading next.",
+              closingTitle: "Can't Wait To Hear From You",
+              closingText:
+                "While you wait on us to write back, go on and treat yourself to small-batch salves."
+            }
+          }
+        }
+      }
+    }).render();
+
+    const contactSection = findNodesByClass(vdom, "cms-section-card").find(
+      (n) => n.props && n.props["data-content-section"] === "contact"
+    );
+    assert(contactSection, "Contact section card must render");
+
+    const miniCards = findNodesByClass(contactSection, "cms-mini-card");
+    assert.strictEqual(
+      miniCards.length,
+      4,
+      "Contact section must render 4 distinct cards (form, direct, find, closing)"
+    );
+
+    const byType = {};
+    miniCards.forEach((card) => {
+      byType[card.props["data-contact-card"]] = extractText(card);
+    });
+
+    assert(byType.form.includes("Send a Message"), "Form card renders formTitle");
+    assert(
+      byType.form.includes("We usually reply within two business days."),
+      "Form card renders formDesc"
+    );
+    assert(
+      !byType.form.includes("hello@yallternativeliving.com"),
+      "Email moves to Direct & Socials card rather than Form card"
+    );
+
+    assert(
+      byType.direct.includes("Direct & Socials"),
+      "Direct card renders directTitle without being shadowed by findTitle"
+    );
+    assert(
+      byType.direct.includes("Email: hello@yallternativeliving.com"),
+      "Direct card renders contact.email"
+    );
+
+    assert(byType.find.includes("Find Us In Person"), "Find card renders findTitle");
+    assert(
+      byType.find.includes("Based in Landrum, SC, popping up at local markets."),
+      "Find card renders findText1"
+    );
+    assert(
+      byType.find.includes(
+        "Follow @yallternativeliving on socials to see where we're heading next."
+      ),
+      "Find card renders findText2"
+    );
+
+    assert(
+      byType.closing.includes("Can't Wait To Hear From You"),
+      "Closing card renders closingTitle"
+    );
+    assert(
+      byType.closing.includes(
+        "While you wait on us to write back, go on and treat yourself to small-batch salves."
+      ),
+      "Closing card renders closingText"
+    );
+
+    // Closing card also renders when only closingText is populated (closingTitle blank)
+    const closingOnlyTextVdom = new ContentPreview({
+      entry: {
+        data: {
+          contact: {
+            sections: {
+              closingTitle: "",
+              closingText: "Only closing paragraph text"
+            }
+          }
+        }
+      }
+    }).render();
+    const closingOnlyCards = findNodesByClass(closingOnlyTextVdom, "cms-mini-card").filter(
+      (c) => c.props && c.props["data-contact-card"] === "closing"
+    );
+    assert.strictEqual(closingOnlyCards.length, 1, "Closing card renders with closingText alone");
+    assert(extractText(closingOnlyCards[0]).includes("Only closing paragraph text"));
+  }
+);
+
+runTest(
+  "ContentPreview renders all 8 search chip inline SVG icons with sparkle fallback and build-site-data parity",
+  () => {
+    const buildSiteData = require("./build-site-data.js");
+    const storefrontIconKeys = Object.keys(buildSiteData.SEARCH_CHIP_ICONS).sort();
+    const previewIconKeys = Object.keys(SEARCH_CHIP_ICON_SPECS).sort();
+
+    assert.strictEqual(storefrontIconKeys.length, 8, "Expected 8 storefront search chip icons");
+    assert.deepStrictEqual(
+      previewIconKeys,
+      storefrontIconKeys,
+      "Preview SEARCH_CHIP_ICON_SPECS keys must match build-site-data.js SEARCH_CHIP_ICONS"
+    );
+
+    const chips = storefrontIconKeys
+      .map((icon) => ({
+        label: "Chip " + icon,
+        query: icon,
+        icon
+      }))
+      .concat([
+        { label: "Missing Icon", query: "missing" },
+        { label: "Blank Icon", query: "blank", icon: "   " },
+        { label: "Unknown Icon", query: "unknown", icon: "rocket" },
+        { label: "Proto Icon", query: "proto", icon: "toString" },
+        { label: "Dunder Proto", query: "dunder", icon: "__proto__" }
+      ]);
+
+    const vdom = new ContentPreview({
+      entry: {
+        data: {
+          search: {
+            chipsTitle: "Popular Searches",
+            popularChips: chips
+          }
+        }
+      }
+    }).render();
+
+    const searchSection = findNodesByClass(vdom, "cms-section-card").find(
+      (n) => n.props && n.props["data-content-section"] === "search"
+    );
+    assert(searchSection, "Search section card must render");
+
+    const renderedChips = findNodesByClass(searchSection, "cms-search-chip");
+    assert.strictEqual(renderedChips.length, chips.length, "All configured chips must render");
+
+    renderedChips.forEach((chipNode, idx) => {
+      const svgs = findNodesByType(chipNode, "svg");
+      assert.strictEqual(svgs.length, 1, `Chip ${idx} must contain exactly one inline <svg>`);
+      assert.strictEqual(
+        svgs[0].props["aria-hidden"],
+        "true",
+        `Chip ${idx} <svg> must set aria-hidden="true"`
+      );
+      assert(
+        Array.isArray(svgs[0].children) && svgs[0].children.length > 0,
+        `Chip ${idx} <svg> must render vDOM shape children`
+      );
+      const expectedIcon = idx < storefrontIconKeys.length ? storefrontIconKeys[idx] : "sparkle";
+      assert.strictEqual(
+        svgs[0].props["data-search-icon"],
+        expectedIcon,
+        `Chip ${idx} should resolve to icon '${expectedIcon}'`
+      );
+    });
+  }
+);
+
+runTest(
+  "SocialFeedPreview resolves img alt with storefront priority chain and surfaces custom imageAlt note",
+  () => {
+    const longCaption =
+      "A very long Instagram caption about whipping up small-batch lavender shea body butter in Landrum SC for the weekend market.";
+    const vdom = new SocialFeedPreview({
+      entry: {
+        data: {
+          posts: [
+            {
+              image: "assets/img/shea-butter.jpg",
+              imageAlt: "Glass jar of whipped lavender shea body butter on rustic wood table",
+              altText: "Ignored fallback altText",
+              caption: "Ignored caption for alt",
+              handle: "@yallternativeliving",
+              productName: "Lavender Shea Body Butter"
+            },
+            {
+              image: "assets/img/backroad-soak.jpg",
+              imageAlt: "   ",
+              altText: "Synced Instagram alt text",
+              caption: "Caption should not override altText",
+              handle: "@yallternativeliving"
+            },
+            {
+              image: "assets/img/sleep-salve.jpg",
+              imageAlt: "",
+              altText: "",
+              caption: longCaption,
+              handle: "@yallternativeliving"
+            },
+            {
+              image: "assets/img/sleep-salve.jpg",
+              imageAlt: { malicious: true },
+              altText: null,
+              caption: "",
+              handle: "@yallternativeliving",
+              productName: "Sleep Salve"
+            }
+          ]
+        }
+      }
+    }).render();
+
+    const cards = findNodesByClass(vdom, "cms-social-card");
+    assert.strictEqual(cards.length, 4, "All 4 social feed cards must render");
+
+    // Card 0: post.imageAlt wins and renders muted Alt note
+    const img0 = findNodesByType(cards[0], "img")[0];
+    assert.strictEqual(
+      img0.props.alt,
+      "Glass jar of whipped lavender shea body butter on rustic wood table"
+    );
+    const altNotes0 = findNodesByClass(cards[0], "cms-social-alt-note");
+    assert.strictEqual(altNotes0.length, 1, "Custom imageAlt renders muted alt note");
+    assert.strictEqual(
+      extractText(altNotes0[0]),
+      "Alt: Glass jar of whipped lavender shea body butter on rustic wood table"
+    );
+
+    // Card 1: whitespace imageAlt falls back to post.altText and omits muted alt note
+    const img1 = findNodesByType(cards[1], "img")[0];
+    assert.strictEqual(img1.props.alt, "Synced Instagram alt text");
+    assert.strictEqual(
+      findNodesByClass(cards[1], "cms-social-alt-note").length,
+      0,
+      "Blank imageAlt must not render muted alt note"
+    );
+
+    // Card 2: falls back to 80-char caption snippet and omits muted alt note
+    const img2 = findNodesByType(cards[2], "img")[0];
+    assert.strictEqual(img2.props.alt, "Instagram post: " + longCaption.slice(0, 80));
+    assert.strictEqual(findNodesByClass(cards[2], "cms-social-alt-note").length, 0);
+
+    // Card 3: falls back to default customer post label (not prodName || handle) and omits alt note
+    const img3 = findNodesByType(cards[3], "img")[0];
+    assert.strictEqual(img3.props.alt, "Y'allternative Living customer post");
+    assert.strictEqual(findNodesByClass(cards[3], "cms-social-alt-note").length, 0);
   }
 );
 

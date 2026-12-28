@@ -1,6 +1,13 @@
 import js from "@eslint/js";
 import globals from "globals";
 
+const PUPPETEER_LAUNCH_RESTRICTED_SYNTAX = {
+  selector:
+    "CallExpression[callee.type='MemberExpression'][callee.object.name='puppeteer'][callee.property.name='launch']",
+  message:
+    "Use launchBrowser() from scripts/lib/puppeteer-launch.js instead of calling puppeteer.launch(...) directly."
+};
+
 const SCRIPT_RESTRICTED_SYNTAX = [
   {
     selector:
@@ -13,7 +20,8 @@ const SCRIPT_RESTRICTED_SYNTAX = [
       "CallExpression[callee.property.name='apply'][callee.object.object.name='Math'][callee.object.property.name=/^(min|max)$/]",
     message:
       "Use spread syntax (Math.min(...arr) / Math.max(...arr)) instead of Math.min/max.apply(...) in Node 24 scripts."
-  }
+  },
+  PUPPETEER_LAUNCH_RESTRICTED_SYNTAX
 ];
 
 export default [
@@ -108,6 +116,15 @@ export default [
           message:
             "build-site-data.js writes CMS/JSON data into pages: pass .replace() a function (`function () { return x; }`), never a built-up string. A replacement STRING expands $&, $' and $` -- a social URL carrying one pasted half the page into its own JSON-LD block (red team, 2026-10-09)."
         }
+      ]
+    }
+  },
+  {
+    files: ["scripts/lib/puppeteer-launch.js"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        ...SCRIPT_RESTRICTED_SYNTAX.filter((rule) => rule !== PUPPETEER_LAUNCH_RESTRICTED_SYNTAX)
       ]
     }
   }

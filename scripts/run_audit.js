@@ -1,5 +1,5 @@
 /* global document, window, axe */
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const fs = require("fs");
 const path = require("path");
 const { startStaticServer } = require("./serve.js");
@@ -47,11 +47,7 @@ const axeCoreSource = fs.readFileSync(axeCorePath, "utf8");
   const server = await startStaticServer({ root: path.resolve(__dirname, ".."), port: PORT });
 
   console.log("Launching Puppeteer for comprehensive UI/UX and Accessibility Audit...");
-  const browser = await puppeteer.launch({
-    headless: true,
-    protocolTimeout: 120000,
-    args: ["--no-sandbox", "--disable-setuid-sandbox"]
-  });
+  const browser = await launchBrowser({ protocolTimeout: 120000 });
 
   const auditResults = {
     pages: {},

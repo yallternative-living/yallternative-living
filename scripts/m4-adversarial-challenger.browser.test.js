@@ -14,7 +14,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
 // Required unguarded on purpose. This used to sit in a try/catch that set
 // `playwright = null`, and Dimension 6 then logged "skipping" and passed --
@@ -150,11 +150,7 @@ async function runAdversarialStressSuite() {
       }
     });
     const PORT = server.address().port;
-    browser = await puppeteer.launch({
-      headless: true,
-      protocolTimeout: 60000,
-      args: ["--no-sandbox", "--disable-setuid-sandbox"]
-    });
+    browser = await launchBrowser({ protocolTimeout: 60000 });
 
     // =========================================================================
     // DIMENSION 1: Mini-Card 1-Click Add to Cart DOM & Viewport Layout Reflow

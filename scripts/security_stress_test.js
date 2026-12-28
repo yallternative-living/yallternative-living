@@ -7,7 +7,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
 
 /**
@@ -102,7 +102,7 @@ function readSiteCsp() {
     });
     console.log(`Started local static server on ${baseUrl}`);
 
-    browser = await puppeteer.launch({ headless: "new", args: ["--no-sandbox"] });
+    browser = await launchBrowser();
     const page = await browser.newPage();
 
     let consoleErrors = [];

@@ -24,7 +24,7 @@ const fs = require("fs");
 const path = require("path");
 
 const { spawnSync } = require("child_process");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -464,10 +464,7 @@ console.log("===================================================================
   await listenLoopback(server, 0);
   const PORT = server.address().port;
 
-  const browser = await puppeteer.launch({
-    headless: true,
-    args: ["--no-sandbox", "--disable-setuid-sandbox"]
-  });
+  const browser = await launchBrowser();
 
   try {
     const page = await browser.newPage();

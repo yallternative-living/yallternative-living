@@ -18,7 +18,7 @@
  */
 
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
 const assert = require("assert");
 
@@ -612,15 +612,7 @@ async function runBrowserStressTests() {
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
   console.log(`📡 Local static server listening at ${baseUrl}\n`);
 
-  const browser = await puppeteer.launch({
-    headless: "new",
-    args: [
-      "--no-sandbox",
-      "--disable-setuid-sandbox",
-      "--disable-dev-shm-usage",
-      "--disable-web-security"
-    ]
-  });
+  const browser = await launchBrowser({ extraArgs: ["--disable-web-security"] });
 
   try {
     const page = await browser.newPage();
