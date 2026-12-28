@@ -6045,6 +6045,43 @@ try {
   } else {
     fail("assets/css/pdp.css missing .pdp-sticky-bar style rules");
   }
+
+  // Verify shop.html decoupling from pdp.css and dedicated recently-viewed.css extraction
+  var shopHtmlDecouple = fs.readFileSync(path.join(ROOT, "shop.html"), "utf8");
+  if (shopHtmlDecouple.indexOf("assets/css/pdp.css") === -1) {
+    ok("shop.html does not link render-blocking assets/css/pdp.css");
+  } else {
+    fail("shop.html still links assets/css/pdp.css");
+  }
+  var shopCssDecouple = fs.readFileSync(path.join(ROOT, "assets/css/shop.css"), "utf8");
+  if (
+    shopCssDecouple.indexOf(".card .yl-add-item") !== -1 &&
+    shopCssDecouple.indexOf(".card.is-deep-linked") !== -1
+  ) {
+    ok("assets/css/shop.css contains relocated .card .yl-add-item and .card.is-deep-linked rules");
+  } else {
+    fail("assets/css/shop.css missing relocated catalog card rules");
+  }
+  var rvCssPath = path.join(ROOT, "assets/css/recently-viewed.css");
+  if (fs.existsSync(rvCssPath)) {
+    var rvCss = fs.readFileSync(rvCssPath, "utf8");
+    if (
+      rvCss.indexOf(".recently-viewed-section") !== -1 &&
+      rvCss.indexOf(".recently-viewed-card") !== -1
+    ) {
+      ok("assets/css/recently-viewed.css exists with .recently-viewed-* rules");
+    } else {
+      fail("assets/css/recently-viewed.css missing required .recently-viewed-* rules");
+    }
+  } else {
+    fail("assets/css/recently-viewed.css is missing");
+  }
+  var swDecoupleSrc = fs.readFileSync(path.join(ROOT, "sw.js"), "utf8");
+  if (swDecoupleSrc.indexOf("/assets/css/recently-viewed.css") === -1) {
+    ok("sw.js does not precache on-demand /assets/css/recently-viewed.css");
+  } else {
+    fail("sw.js must not precache on-demand /assets/css/recently-viewed.css");
+  }
 } catch (e) {
   fail("Mobile Sticky Add-to-Cart Bottom Bar QA check failed", e.message);
 }
