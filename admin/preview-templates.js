@@ -501,6 +501,21 @@
     return safeLookup(catalogState.concernsById, concernId.trim(), null);
   }
 
+  function formatConcernLabel(concernId, localConcernsById) {
+    if (typeof concernId !== "string") return "";
+    var cleanId = concernId.trim();
+    if (!cleanId) return "";
+    var concern =
+      (localConcernsById ? safeLookup(localConcernsById, cleanId, null) : null) ||
+      resolveConcernById(cleanId);
+    if (concern && typeof concern === "object") {
+      var label = safeString(concern.name);
+      var icon = safeString(concern.icon);
+      if (label) return (icon ? icon + " " : "") + label;
+    }
+    return cleanId;
+  }
+
   function preventLinkClick(e) {
     if (e && typeof e.preventDefault === "function") e.preventDefault();
   }
@@ -1193,6 +1208,31 @@
         }
       }
 
+      // 3b. Featured Badge & Vibe / Concern Chips
+      var featuredBadgeEl =
+        data.featured === true
+          ? h("span", { className: "cms-featured-badge" }, "★ Featured")
+          : null;
+
+      var concernChipsEl = null;
+      if (Array.isArray(data.concerns) && data.concerns.length > 0) {
+        var concernPills = data.concerns
+          .filter(function (cid) {
+            return typeof cid === "string" && cid.trim().length > 0;
+          })
+          .slice(0, MAX_TAG_PILLS)
+          .map(function (cid, idx) {
+            return h(
+              "span",
+              { className: "cms-filter-chip cms-vibe-chip", key: cid.trim() + "-" + idx },
+              formatConcernLabel(cid)
+            );
+          });
+        if (concernPills.length > 0) {
+          concernChipsEl = h("div", { className: "cms-chip-list cms-product-concerns" }, concernPills);
+        }
+      }
+
       // 4. Star Rating (Safe number parsing & bounds clamping)
       var ratingEl = null;
       if (data.rating && typeof data.rating === "object") {
@@ -1522,7 +1562,12 @@
             h(
               "div",
               { className: "card-body" },
-              h("span", { className: "card-cat" }, catLabel),
+              h(
+                "div",
+                { className: "cms-card-eyebrow-row" },
+                h("span", { className: "card-cat" }, catLabel),
+                featuredBadgeEl
+              ),
               h(
                 "h3",
                 null,
@@ -1539,6 +1584,7 @@
               ratingEl,
               h("p", { className: "card-blurb" }, blurbText),
               tagPills,
+              concernChipsEl,
               ingredientsEl,
               h(
                 "div",
@@ -2037,6 +2083,17 @@
       var shopName = safeString(shop.name, "Y'allternative Living");
       var shopRating = clampRating(shop.rating);
       var reviewCount = Math.max(0, parseInt(shop.reviewCount, 10) || 0);
+      var rawShopSales = shop.sales;
+      var parsedShopSales =
+        rawShopSales !== null &&
+        rawShopSales !== undefined &&
+        typeof rawShopSales !== "boolean" &&
+        typeof rawShopSales !== "object" &&
+        String(rawShopSales).trim() !== ""
+          ? Number(rawShopSales)
+          : NaN;
+      var shopSalesCount = isFinite(parsedShopSales) ? Math.floor(parsedShopSales) : 0;
+      var safeEtsyShopUrl = sanitizeLinkUrl(shop.etsyShopUrl);
       var rawFreeShip = shop.freeShippingThreshold;
       var isFreeShipBlank =
         rawFreeShip === null ||
@@ -2169,6 +2226,24 @@
         ? data.concerns
             .filter(function (c) {
               return c && typeof c === "object";
+            })
+            .slice(0, MAX_LIST_ITEMS)
+        : [];
+
+      var localConcernsById = Object.create(null);
+      concerns.forEach(function (c) {
+        if (typeof c.id === "string" && c.id.trim()) {
+          localConcernsById[c.id.trim()] = c;
+        }
+      });
+
+      var productOrder = Array.isArray(data.productOrder)
+        ? data.productOrder
+            .filter(function (pid) {
+              return typeof pid === "string" && pid.trim().length > 0;
+            })
+            .map(function (pid) {
+              return pid.trim();
             })
             .slice(0, MAX_LIST_ITEMS)
         : [];
@@ -2460,6 +2535,24 @@
                   reviewCount +
                   " reviews)"
               ),
+              shopSalesCount > 0
+                ? h(
+                    "span",
+                    { className: "cms-stat-pill cms-etsy-sales-pill" },
+                    shopSalesCount + "+ orders"
+                  )
+                : null,
+              safeEtsyShopUrl
+                ? h(
+                    "a",
+                    {
+                      className: "cms-stat-pill cms-etsy-link",
+                      href: safeEtsyShopUrl,
+                      onClick: preventLinkClick
+                    },
+                    "Etsy: " + safeEtsyShopUrl
+                  )
+                : null,
               h(
                 "span",
                 { className: "cms-stat-pill" + (freeShipDisabled ? " is-muted" : "") },
@@ -2948,6 +3041,13 @@
                         ? bundlePricing.savingsPercent
                         : 0;
                     var prodCount = Array.isArray(b.productIds) ? b.productIds.length : 0;
+                    var bundleConcerns = Array.isArray(b.concerns)
+                      ? b.concerns
+                          .filter(function (cid) {
+                            return typeof cid === "string" && cid.trim().length > 0;
+                          })
+                          .slice(0, MAX_TAG_PILLS)
+                      : [];
                     return h(
                       "div",
                       { className: "cms-mini-card", key: idx },
@@ -2966,7 +3066,52 @@
                       ),
                       safeString(b.blurb)
                         ? h("p", { className: "cms-mini-card-copy" }, safeString(b.blurb))
+                        : null,
+                      bundleConcerns.length > 0
+                        ? h(
+                            "div",
+                            { className: "cms-chip-list cms-bundle-concerns" },
+                            bundleConcerns.map(function (cid, cIdx) {
+                              return h(
+                                "span",
+                                {
+                                  className: "cms-filter-chip cms-vibe-chip",
+                                  key: cid.trim() + "-" + cIdx
+                                },
+                                formatConcernLabel(cid, localConcernsById)
+                              );
+                            })
+                          )
                         : null
+                    );
+                  })
+                )
+              )
+            : null,
+
+          // Product Display Order
+          productOrder.length > 0
+            ? renderSectionCard(
+                {
+                  eyebrow: "Catalog Merchandising",
+                  subtitle: "Product Display Order (" + productOrder.length + ")"
+                },
+                h(
+                  "ol",
+                  { className: "cms-product-order-list" },
+                  productOrder.map(function (pid, idx) {
+                    var linkedProduct = resolveProductById(pid);
+                    var displayName =
+                      linkedProduct && typeof linkedProduct.name === "string" && linkedProduct.name.trim()
+                        ? linkedProduct.name.trim()
+                        : hasLoadedProducts
+                          ? "Missing product (" + pid + ")"
+                          : pid;
+                    return h(
+                      "li",
+                      { className: "cms-product-order-item", key: pid + "-" + idx },
+                      h("span", { className: "cms-product-order-index" }, String(idx + 1) + "."),
+                      h("span", { className: "cms-product-order-name" }, displayName)
                     );
                   })
                 )
@@ -2981,10 +3126,20 @@
                   "div",
                   { className: "cms-faq-list" },
                   faq.map(function (item, idx) {
+                    var faqCategory = safeString(item.category, "General");
                     return h(
                       "details",
                       { className: "cms-faq-item", key: idx },
-                      h("summary", null, safeString(item.question, "Untitled Question")),
+                      h(
+                        "summary",
+                        { className: "cms-faq-summary" },
+                        h(
+                          "span",
+                          { className: "cms-faq-question" },
+                          safeString(item.question, "Untitled Question")
+                        ),
+                        h("span", { className: "cms-faq-category-pill" }, faqCategory)
+                      ),
                       h(
                         "div",
                         { className: "cms-faq-answer" },
@@ -3110,6 +3265,17 @@
     var venue = safeString(ev.venue);
     var location = safeString(ev.location);
     var address = safeString(ev.address);
+    var zip = safeString(ev.zip);
+    var includeZip = Boolean(zip && location.indexOf(zip) === -1 && address.indexOf(zip) === -1);
+    var locationWithZip = location ? (includeZip ? location + " " + zip : location) : "";
+    var placeParts = [venue, locationWithZip].filter(Boolean);
+    if (!locationWithZip && includeZip && !address) {
+      placeParts.push(zip);
+    }
+    var addressWithZip = address ? (!locationWithZip && includeZip ? address + " " + zip : address) : "";
+    var placeText =
+      placeParts.join(" · ") +
+      (addressWithZip ? (placeParts.length > 0 ? " (" + addressWithZip + ")" : addressWithZip) : "");
     var note = safeString(ev.note);
     var goodToKnow = safeString(ev.goodToKnow);
     var includes = Array.isArray(ev.includes)
@@ -3217,14 +3383,7 @@
       ),
       h("h4", { className: "cms-event-name" }, (emoji ? emoji + " " : "") + name),
       h("div", { className: "cms-event-date" }, dateLabel),
-      venue || location
-        ? h(
-            "div",
-            { className: "cms-event-place" },
-            [venue, location].filter(Boolean).join(" · "),
-            address ? " (" + address + ")" : ""
-          )
-        : null,
+      placeText ? h("div", { className: "cms-event-place" }, placeText) : null,
       note ? h("p", { className: "cms-mini-card-copy" }, note) : null,
       includes.length > 0
         ? h(
@@ -4728,13 +4887,47 @@
           })
           .slice(0, MAX_LIST_ITEMS)
       : [];
-    var synonyms = Array.isArray(search.extraSynonyms)
-      ? search.extraSynonyms
-          .filter(function (s) {
-            return (typeof s === "string" && s.trim()) || (s && typeof s === "object");
-          })
-          .slice(0, MAX_LIST_ITEMS)
-      : [];
+    var synonymRows = [];
+    if (Array.isArray(search.extraSynonyms)) {
+      search.extraSynonyms.slice(0, MAX_LIST_ITEMS).forEach(function (s, idx) {
+        if (typeof s === "string" && s.trim()) {
+          synonymRows.push(
+            h(
+              "div",
+              { className: "cms-synonym-row", key: "str-" + idx },
+              h("span", { className: "cms-synonym-key" }, s.trim())
+            )
+          );
+          return;
+        }
+        if (!s || typeof s !== "object") return;
+        var synKey = safeString(s.key);
+        var terms = Array.isArray(s.terms)
+          ? s.terms
+              .slice(0, MAX_LIST_ITEMS)
+              .map(function (t) {
+                if (typeof t === "string") return t.trim();
+                if (t && typeof t === "object") return safeString(t.term);
+                return "";
+              })
+              .filter(Boolean)
+          : [];
+        if (!synKey && terms.length === 0) return;
+        synonymRows.push(
+          h(
+            "div",
+            { className: "cms-synonym-row", key: (synKey || "syn") + "-" + idx },
+            h("span", { className: "cms-synonym-key" }, synKey || "—"),
+            h("span", { className: "cms-synonym-arrow", "aria-hidden": "true" }, "→"),
+            h(
+              "span",
+              { className: "cms-synonym-terms" },
+              terms.length > 0 ? terms.join(", ") : "No search terms yet"
+            )
+          )
+        );
+      });
+    }
 
     return renderSectionCard(
       {
@@ -4761,11 +4954,16 @@
             })
           )
         : h("p", { className: "cms-muted-note" }, "No popular search chips configured yet."),
-      synonyms.length > 0
+      synonymRows.length > 0
         ? h(
-            "p",
-            { className: "cms-muted-note" },
-            "Extra synonyms: " + synonyms.length + " configured"
+            "div",
+            { className: "cms-subblock" },
+            h(
+              "h4",
+              { className: "cms-pdp-heading" },
+              "Extra Search Synonyms (" + synonymRows.length + ")"
+            ),
+            h("div", { className: "cms-synonym-list" }, synonymRows)
           )
         : null
     );

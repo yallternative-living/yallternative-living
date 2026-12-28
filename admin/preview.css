@@ -2109,6 +2109,170 @@ body {
   color: #7c350a;
 }
 
+/* =========================================================
+   Featured Indicator, Vibe Chips, Etsy Link, FAQ Category,
+   Product Display Order & Search Synonym Rows
+   ========================================================= */
+
+.cms-card-eyebrow-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.cms-featured-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: rgba(214, 155, 92, 0.18);
+  border: 1px solid rgba(214, 155, 92, 0.55);
+  color: var(--whiskey);
+}
+
+.cms-preview-wrapper[data-preview-theme="light"] .cms-featured-badge {
+  background: rgba(127, 74, 19, 0.1);
+  border-color: rgba(127, 74, 19, 0.45);
+  color: var(--whiskey);
+}
+
+.cms-product-concerns {
+  margin-top: 8px;
+}
+
+.cms-bundle-concerns {
+  margin-top: 8px;
+}
+
+.cms-vibe-chip {
+  font-size: 0.72rem;
+  padding: 3px 9px;
+}
+
+.cms-etsy-link {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  color: var(--whiskey);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+  cursor: default;
+  pointer-events: none;
+}
+
+.cms-preview-wrapper[data-preview-theme="light"] .cms-etsy-link {
+  color: var(--whiskey);
+}
+
+.cms-faq-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+
+.cms-faq-question {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+
+.cms-faq-category-pill {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  background: var(--ink-3);
+  border: 1px solid var(--hide);
+  color: var(--whiskey);
+}
+
+.cms-preview-wrapper[data-preview-theme="light"] .cms-faq-category-pill {
+  background: rgba(127, 74, 19, 0.1);
+  border-color: rgba(127, 74, 19, 0.35);
+  color: var(--whiskey);
+}
+
+.cms-product-order-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 6px 10px;
+}
+
+.cms-product-order-item {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  font-size: 0.82rem;
+  color: var(--paper);
+}
+
+.cms-product-order-index {
+  flex-shrink: 0;
+  font-weight: 700;
+  color: var(--whiskey);
+  font-variant-numeric: tabular-nums;
+}
+
+.cms-product-order-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.cms-synonym-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cms-synonym-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
+.cms-synonym-key {
+  font-weight: 700;
+  color: var(--paper);
+}
+
+.cms-synonym-arrow {
+  color: var(--whiskey);
+  font-weight: 700;
+}
+
+.cms-synonym-terms {
+  color: var(--paper-dim);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 /* Mobile, coarse-pointer, and short landscape phone (max-height: 500px) 44px
    touch targets for preview theme toggles and ContentPreview section filter
    pills across all 8 preview templates. Uses max-width: 540px (rather than

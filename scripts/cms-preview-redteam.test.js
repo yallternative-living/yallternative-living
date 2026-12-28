@@ -4753,11 +4753,14 @@ runTest(
       ),
       `Expected Scent row without scentProfile, got: ${JSON.stringify(scentRowsOnly)}`
     );
-    const fullTextOnly = extractText(vdomScentOnly);
-    assert(!fullTextOnly.includes("dry-skin"), "concerns must remain excluded from PDP preview");
+    const pdpTextOnly = extractText(findNodesByClass(vdomScentOnly, "cms-pdp-details"));
     assert(
-      !fullTextOnly.includes("muscle-tension"),
-      "concerns must remain excluded from PDP preview"
+      !pdpTextOnly.includes("dry-skin"),
+      "concerns must remain excluded from PDP scent details"
+    );
+    assert(
+      !pdpTextOnly.includes("muscle-tension"),
+      "concerns must remain excluded from PDP scent details"
     );
 
     // 2. Scent alongside scentProfile renders Scent row plus note rows
@@ -6067,6 +6070,447 @@ runTest(
     const img3 = findNodesByType(cards[3], "img")[0];
     assert.strictEqual(img3.props.alt, "Y'allternative Living customer post");
     assert.strictEqual(findNodesByClass(cards[3], "cms-social-alt-note").length, 0);
+  }
+);
+
+// --- SECTION 17: ALL 12 PREVIOUSLY OMITTED STOREFRONT PREVIEW FIELDS ---
+console.log("\n17. All 12 Storefront-Visible Preview Fields & Adversarial Defenses:");
+
+runTest(
+  "StoreConfigPreview renders shop.sales, sanitized inert shop.etsyShopUrl, faq[].category, bundles[].concerns, and productOrder[]",
+  () => {
+    resetCatalogData();
+    setCatalogData({
+      products: [
+        { id: "frankincense-salve", name: "Frankincense & Myrrh Salve", price: 18 },
+        { id: "backroad-soak", name: "Backroad Botanical Soak", price: 16 }
+      ],
+      concerns: [
+        { id: "dry-skin", name: "Dry Skin Relief", icon: "💧" },
+        { id: "sleep-relaxation", name: "Wind-Down & Relaxation", icon: "🌙" }
+      ]
+    });
+
+    const entryData = {
+      shop: {
+        name: "Y'allternative Living",
+        rating: 4.9,
+        reviewCount: 42,
+        sales: 325,
+        etsyShopUrl: "https://www.etsy.com/shop/YallternativeLivinCO"
+      },
+      concerns: [{ id: "local-vibe", name: "Porch Nights", icon: "🕯️" }],
+      bundles: [
+        {
+          id: "starter-set",
+          name: "Starter Set",
+          productIds: ["frankincense-salve", "backroad-soak"],
+          price: 30,
+          concerns: ["dry-skin", "local-vibe", "unmapped-vibe", "toString", "__proto__"]
+        }
+      ],
+      productOrder: ["frankincense-salve", "backroad-soak", "missing-id", "constructor"],
+      faq: [
+        { category: "Shipping & Markets", question: "Where do you ship?", answer: "Landrum, SC." },
+        { category: "   ", question: "Blank category?", answer: "Defaults to General." },
+        { question: "Omitted category?", answer: "Also defaults to General." }
+      ]
+    };
+
+    ["dark", "light"].forEach((theme) => {
+      const inst = new StoreConfigPreview({ entry: { data: entryData } });
+      inst.setState({ previewTheme: theme });
+      const vdom = inst.render();
+
+      // 1. shop.sales
+      const salesPills = findNodesByClass(vdom, "cms-etsy-sales-pill");
+      assert.strictEqual(salesPills.length, 1, `sales pill renders in ${theme}`);
+      assert.strictEqual(extractText(salesPills[0]).trim(), "325+ orders");
+
+      // 2. shop.etsyShopUrl (sanitized + inert)
+      const etsyLinks = findNodesByClass(vdom, "cms-etsy-link");
+      assert.strictEqual(etsyLinks.length, 1, `Etsy link renders in ${theme}`);
+      assert.strictEqual(etsyLinks[0].type, "a");
+      assert.strictEqual(etsyLinks[0].props.href, "https://www.etsy.com/shop/YallternativeLivinCO");
+      let prevented = false;
+      etsyLinks[0].props.onClick({ preventDefault: () => (prevented = true) });
+      assert.strictEqual(prevented, true, "Etsy preview link must remain inert");
+
+      // 3. faq[].category
+      const faqCats = findNodesByClass(vdom, "cms-faq-category-pill").map((n) =>
+        extractText(n).trim()
+      );
+      assert.deepStrictEqual(faqCats, ["Shipping & Markets", "General", "General"]);
+
+      // 4. bundles[].concerns
+      const bundleConcernChips = findNodesByClass(vdom, "cms-bundle-concerns")[0];
+      assert(bundleConcernChips, `bundle concerns container renders in ${theme}`);
+      const chipTexts = findNodesByClass(bundleConcernChips, "cms-vibe-chip").map((n) =>
+        extractText(n).trim()
+      );
+      assert.deepStrictEqual(chipTexts, [
+        "💧 Dry Skin Relief",
+        "🕯️ Porch Nights",
+        "unmapped-vibe",
+        "toString",
+        "__proto__"
+      ]);
+
+      // 5. productOrder[]
+      const orderItems = findNodesByClass(vdom, "cms-product-order-item").map((n) =>
+        extractText(n).trim()
+      );
+      assert.deepStrictEqual(orderItems, [
+        "1. Frankincense & Myrrh Salve",
+        "2. Backroad Botanical Soak",
+        "3. Missing product (missing-id)",
+        "4. Missing product (constructor)"
+      ]);
+      assert(
+        !extractText(vdom).includes("[Function"),
+        "Prototype keys must not leak function bodies"
+      );
+    });
+
+    // Adversarial checks: malicious URL schemes, invalid sales, and list caps
+    [
+      "javascript:alert(1)",
+      "vbscript:msgbox(1)",
+      "//evil.example/shop",
+      "data:text/html,x"
+    ].forEach((badUrl) => {
+      const vdomBadUrl = new StoreConfigPreview({
+        entry: {
+          data: {
+            shop: { etsyShopUrl: badUrl, sales: 0 }
+          }
+        }
+      }).render();
+      assert.strictEqual(
+        findNodesByClass(vdomBadUrl, "cms-etsy-link").length,
+        0,
+        `Malicious etsyShopUrl must be blocked: ${badUrl}`
+      );
+      assert.strictEqual(
+        findNodesByClass(vdomBadUrl, "cms-etsy-sales-pill").length,
+        0,
+        "Zero sales must omit orders pill"
+      );
+    });
+
+    [false, true, -5, NaN, "  ", { valueOf: () => 99 }].forEach((badSales) => {
+      const vdomBadSales = new StoreConfigPreview({
+        entry: { data: { shop: { sales: badSales } } }
+      }).render();
+      assert.strictEqual(findNodesByClass(vdomBadSales, "cms-etsy-sales-pill").length, 0);
+    });
+
+    const floodVdom = new StoreConfigPreview({
+      entry: {
+        data: {
+          bundles: [
+            {
+              name: "Flood Bundle",
+              concerns: Array.from({ length: 80 }, (_, i) => "vibe-" + i)
+            }
+          ],
+          productOrder: Array.from({ length: 120 }, (_, i) => "prod-" + i)
+        }
+      }
+    }).render();
+    assert.strictEqual(
+      findNodesByClass(floodVdom, "cms-vibe-chip").length,
+      20,
+      "bundles[].concerns must be capped at 20"
+    );
+    assert.strictEqual(
+      findNodesByClass(floodVdom, "cms-product-order-item").length,
+      40,
+      "productOrder must be capped at 40"
+    );
+
+    resetCatalogData();
+  }
+);
+
+runTest(
+  "EventsPreview renders ev.zip across upcoming, workshops, and past without duplicating existing ZIP codes",
+  () => {
+    const vdom = new EventsPreview({
+      entry: {
+        data: {
+          upcoming: [
+            {
+              name: "Spring Market",
+              venue: "Main Plaza",
+              location: "Greenville, SC",
+              address: "100 Main St",
+              zip: "29601"
+            },
+            {
+              name: "Dup Location Market",
+              venue: "Trailblazer Park",
+              location: "Travelers Rest, SC 29690",
+              address: "235 Trailblazer Dr",
+              zip: "29690"
+            }
+          ],
+          workshops: [
+            {
+              name: "Salve Workshop",
+              venue: "Half Rooted",
+              location: "Greenville, SC",
+              address: "1419 Wade Hampton Blvd",
+              zip: "29609"
+            },
+            {
+              name: "Dup Address Workshop",
+              venue: "Studio",
+              location: "Landrum, SC",
+              address: "55 Trade Ave, 29356",
+              zip: "29356"
+            }
+          ],
+          past: [
+            {
+              name: "Holiday Market",
+              venue: "Depot",
+              location: "Spartanburg, SC",
+              address: "298 Magnolia St",
+              zip: "29306"
+            },
+            {
+              name: "Bad Zip Past",
+              venue: "Barn",
+              location: "Tryon, NC",
+              zip: { toString: () => "28782" }
+            }
+          ]
+        }
+      }
+    }).render();
+
+    const places = findNodesByClass(vdom, "cms-event-place").map((n) => extractText(n).trim());
+    assert.strictEqual(places[0], "Main Plaza · Greenville, SC 29601 (100 Main St)");
+    assert.strictEqual(
+      places[1],
+      "Trailblazer Park · Travelers Rest, SC 29690 (235 Trailblazer Dr)"
+    );
+    assert.strictEqual(places[2], "Half Rooted · Greenville, SC 29609 (1419 Wade Hampton Blvd)");
+    assert.strictEqual(places[3], "Studio · Landrum, SC (55 Trade Ave, 29356)");
+    assert.strictEqual(places[4], "Depot · Spartanburg, SC 29306 (298 Magnolia St)");
+    assert.strictEqual(places[5], "Barn · Tryon, NC");
+  }
+);
+
+runTest(
+  "ProductPreview renders featured badge alongside photo flag and resolves concerns as Vibe chips",
+  () => {
+    resetCatalogData();
+    setCatalogData({
+      concerns: [
+        { id: "dry-skin", name: "Dry Skin Relief", icon: "💧" },
+        { id: "sore-muscles", name: "After a Long Day", icon: "🌿" }
+      ]
+    });
+
+    const entryData = {
+      id: "frankincense-salve",
+      name: "Frankincense Salve",
+      category: "salves",
+      price: 18,
+      bestseller: true,
+      featured: true,
+      concerns: ["dry-skin", "sore-muscles", "custom-vibe", "__proto__", "toString"]
+    };
+
+    ["dark", "light"].forEach((theme) => {
+      const inst = new ProductPreview({ entry: { data: entryData } });
+      inst.setState({ previewTheme: theme });
+      const vdom = inst.render();
+
+      const featuredBadges = findNodesByClass(vdom, "cms-featured-badge");
+      assert.strictEqual(featuredBadges.length, 1, `Featured badge renders in ${theme}`);
+      assert(extractText(featuredBadges[0]).includes("Featured"));
+
+      // Existing bestseller photo flag in .card-media stays intact
+      const cardFlags = findNodesByClass(vdom, "card-flag");
+      assert.strictEqual(cardFlags.length, 1, `Bestseller photo flag preserved in ${theme}`);
+      assert.strictEqual(extractText(cardFlags[0]).trim(), "Bestseller");
+
+      // Resolved Vibe chips
+      const vibeChips = findNodesByClass(vdom, "cms-vibe-chip").map((n) => extractText(n).trim());
+      assert.deepStrictEqual(vibeChips, [
+        "💧 Dry Skin Relief",
+        "🌿 After a Long Day",
+        "custom-vibe",
+        "__proto__",
+        "toString"
+      ]);
+    });
+
+    // Non-true featured values must not render badge; concerns list capped at 20
+    const nonFeaturedVdom = new ProductPreview({
+      entry: {
+        data: {
+          name: "Plain Balm",
+          featured: "true",
+          concerns: Array.from({ length: 60 }, (_, i) => "concern-" + i)
+        }
+      }
+    }).render();
+    assert.strictEqual(findNodesByClass(nonFeaturedVdom, "cms-featured-badge").length, 0);
+    assert.strictEqual(findNodesByClass(nonFeaturedVdom, "cms-vibe-chip").length, 20);
+
+    resetCatalogData();
+  }
+);
+
+runTest(
+  "ContentPreview renders search.extraSynonyms key -> terms rows with flood caps and type safety",
+  () => {
+    const inst = new ContentPreview({
+      entry: {
+        data: {
+          search: {
+            chipsTitle: "Popular Searches",
+            popularChips: [{ label: "Sleep", query: "lavender", icon: "moon" }],
+            extraSynonyms: [
+              { key: "bath tea", terms: ["tub tea", "herbal soak"] },
+              { key: "salve", terms: [{ term: "balm" }, "ointment", { bad: true }] },
+              { key: "toString", terms: ["__proto__", "constructor"] },
+              { key: { evil: true }, terms: [] }
+            ]
+          }
+        }
+      }
+    });
+
+    ["dark", "light"].forEach((theme) => {
+      inst.setState({ previewTheme: theme, activeTab: "all" });
+      const vdom = inst.render();
+      const rows = findNodesByClass(vdom, "cms-synonym-row");
+      assert.strictEqual(rows.length, 3, `3 valid synonym rows render in ${theme}`);
+      assert(extractText(rows[0]).includes("bath tea"));
+      assert(extractText(rows[0]).includes("tub tea, herbal soak"));
+      assert(extractText(rows[1]).includes("salve"));
+      assert(extractText(rows[1]).includes("balm, ointment"));
+      assert(extractText(rows[2]).includes("toString"));
+      assert(extractText(rows[2]).includes("__proto__, constructor"));
+      assert(!extractText(vdom).includes("[object Object]"));
+    });
+
+    // Flood cap on both extraSynonyms rows and terms per row
+    const floodVdom = new ContentPreview({
+      entry: {
+        data: {
+          search: {
+            extraSynonyms: Array.from({ length: 80 }, (_, i) => ({
+              key: "key-" + i,
+              terms: Array.from({ length: 80 }, (_, j) => "term-" + j)
+            }))
+          }
+        }
+      }
+    }).render();
+    const floodRows = findNodesByClass(floodVdom, "cms-synonym-row");
+    assert.strictEqual(floodRows.length, 40, "extraSynonyms rows capped at 40");
+    const firstTerms = extractText(findNodesByClass(floodRows[0], "cms-synonym-terms")[0]).split(
+      ", "
+    );
+    assert.strictEqual(firstTerms.length, 40, "extraSynonyms terms per row capped at 40");
+  }
+);
+
+runTest(
+  "Mutating every one of the 12 previously omitted fields produces a distinct VDOM diff",
+  () => {
+    resetCatalogData();
+    const serialize = (PreviewClass, data) =>
+      JSON.stringify(new PreviewClass({ entry: { data } }).render());
+
+    const checks = [
+      [
+        "storeConfig.shop.etsyShopUrl",
+        StoreConfigPreview,
+        { shop: { etsyShopUrl: "https://www.etsy.com/shop/One" } },
+        { shop: { etsyShopUrl: "https://www.etsy.com/shop/Two" } }
+      ],
+      [
+        "storeConfig.shop.sales",
+        StoreConfigPreview,
+        { shop: { sales: 100 } },
+        { shop: { sales: 250 } }
+      ],
+      [
+        "storeConfig.faq[].category",
+        StoreConfigPreview,
+        { faq: [{ category: "Shipping", question: "Q?", answer: "A." }] },
+        { faq: [{ category: "Orders", question: "Q?", answer: "A." }] }
+      ],
+      [
+        "storeConfig.bundles[].concerns",
+        StoreConfigPreview,
+        { bundles: [{ name: "Set", concerns: ["dry-skin"] }] },
+        { bundles: [{ name: "Set", concerns: ["sore-muscles"] }] }
+      ],
+      [
+        "storeConfig.productOrder[]",
+        StoreConfigPreview,
+        { productOrder: ["salve-a", "salve-b"] },
+        { productOrder: ["salve-b", "salve-a"] }
+      ],
+      [
+        "events.upcoming[].zip",
+        EventsPreview,
+        { upcoming: [{ name: "M1", location: "Greenville, SC", zip: "29601" }] },
+        { upcoming: [{ name: "M1", location: "Greenville, SC", zip: "29609" }] }
+      ],
+      [
+        "events.workshops[].zip",
+        EventsPreview,
+        { workshops: [{ name: "W1", location: "Greenville, SC", zip: "29601" }] },
+        { workshops: [{ name: "W1", location: "Greenville, SC", zip: "29609" }] }
+      ],
+      [
+        "events.past[].zip",
+        EventsPreview,
+        { past: [{ name: "P1", location: "Greenville, SC", zip: "29601" }] },
+        { past: [{ name: "P1", location: "Greenville, SC", zip: "29609" }] }
+      ],
+      [
+        "products.featured",
+        ProductPreview,
+        { name: "Balm", featured: false },
+        { name: "Balm", featured: true }
+      ],
+      [
+        "products.concerns",
+        ProductPreview,
+        { name: "Balm", concerns: ["dry-skin"] },
+        { name: "Balm", concerns: ["sore-muscles"] }
+      ],
+      [
+        "content.search.extraSynonyms[].key",
+        ContentPreview,
+        { search: { extraSynonyms: [{ key: "bath tea", terms: ["soak"] }] } },
+        { search: { extraSynonyms: [{ key: "tub soak", terms: ["soak"] }] } }
+      ],
+      [
+        "content.search.extraSynonyms[].terms[]",
+        ContentPreview,
+        { search: { extraSynonyms: [{ key: "bath tea", terms: ["soak"] }] } },
+        { search: { extraSynonyms: [{ key: "bath tea", terms: ["herbal soak"] }] } }
+      ]
+    ];
+
+    checks.forEach(([label, PreviewClass, before, after]) => {
+      assert.notStrictEqual(
+        serialize(PreviewClass, before),
+        serialize(PreviewClass, after),
+        `Mutating ${label} must produce a non-empty VDOM diff`
+      );
+    });
   }
 );
 
