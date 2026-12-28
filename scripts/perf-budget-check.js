@@ -36,11 +36,17 @@ const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 181;
 /* Loaded by one page, or only on demand: held to a ceiling of their own and
    left out of the core total, which is what EVERY page downloads. */
 const PAGE_BUDGETS_GZ_KB = {
+  "assets/css/compare.css": 2.1,
+  "assets/css/events.css": 2.6,
+  "assets/css/gift-card.css": 1.9,
   "assets/css/journal.css": 3,
   "assets/css/orders.css": 5.4,
   "assets/css/pdp.css": 6.5,
+  "assets/css/quiz.css": 2.3,
+  "assets/css/reviews.css": 2.4,
   "assets/css/safety.css": 3,
   "assets/css/shop.css": 5.5,
+  "assets/css/thank-you.css": 2.8,
   "assets/js/buy-now.js": 3.3,
   "assets/js/search-data.js": 22,
   "assets/js/webmcp-tools.js": 6,

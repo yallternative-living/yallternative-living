@@ -324,6 +324,15 @@
           : modal.removeAttribute("open");
         restore();
       };
+      var ensureCss = () => {
+        var head = doc.head || doc.getElementsByTagName?.("head")?.[0];
+        if (!head || doc.getElementById?.("ylCompareStyles")) return;
+        var link = doc.createElement("link");
+        link.id = "ylCompareStyles";
+        link.rel = "stylesheet";
+        link.href = rootAbsLink ? rootAbsLink("assets/css/compare.css") : "/assets/css/compare.css";
+        head.appendChild(link);
+      };
       var syncUI = (full) => {
         lastFull = !!full;
         var ids = getCompareIds(),
@@ -357,6 +366,7 @@
           }
           return;
         }
+        ensureCss();
         if (!bar) {
           bar = Object.assign(doc.createElement("div"), {
             className: "yl-compare-bar",
@@ -398,6 +408,7 @@
       var open = () => {
         var ps = prods();
         if (ps.length < 2) return;
+        ensureCss();
         var ae = doc.activeElement;
         opener = ae && ae !== doc.body && ae !== doc.documentElement ? ae : 0;
         if (!modal) {

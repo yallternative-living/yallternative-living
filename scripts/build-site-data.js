@@ -11541,6 +11541,10 @@ function renderProductPdpHtml(
     '  <link rel="stylesheet" href="/assets/css/styles.css?v=2.0">\n' +
     '  <link rel="stylesheet" href="/assets/css/cart.css">\n' +
     '  <link rel="stylesheet" href="/assets/css/pdp.css">\n' +
+    '  <link rel="stylesheet" href="/assets/css/reviews.css">\n' +
+    (product.id === "yallternative-gift-card"
+      ? '  <link rel="stylesheet" href="/assets/css/gift-card.css">\n'
+      : "") +
     "  <script>\n" +
     "  // No-flash theme init: runs before paint, before main.js.\n" +
     "  (function(){\n" +

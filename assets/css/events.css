@@ -1,0 +1,685 @@
+/* ---- events.html: markets, fairs, countdown & workshop cards ---- */
+
+/* =============== EVENTS =============== */
+.event-card {
+  & .card-body {
+    gap: 6px;
+  }
+}
+
+/* ── Past-events carousel ────────────────────────────── */
+
+/* Wide screens: all cards visible side by side */
+.events-carousel {
+  position: relative;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.events-carousel-inner {
+  display: flex;
+  gap: 24px;
+  width: 100%;
+}
+
+.events-carousel .event-card {
+  flex: 1 1 0;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+/* Hide carousel controls on wide screens */
+.carousel-arrow,
+.carousel-dots,
+.carousel-pause {
+  display: none;
+}
+
+/* ── Narrow screens: single-card sliding carousel ──── */
+@media (max-width: 768px) {
+  .events-carousel {
+    overflow: hidden;
+  }
+
+  .events-carousel-inner {
+    gap: 0;
+    transition: transform 0.6s cubic-bezier(0.25, 1, 0.5, 1);
+  }
+
+  .events-carousel .event-card {
+    flex: 0 0 100%;
+    width: 100%;
+    opacity: 0.4;
+    transition: opacity 0.6s ease;
+  }
+
+  .events-carousel .event-card.active {
+    opacity: 1;
+  }
+
+  /* Arrow controls */
+  .carousel-arrow {
+    display: flex;
+    position: absolute;
+    top: 50%;
+    transform: translateY(-60%);
+    background: var(--ink-2);
+    color: var(--paper);
+    border: 1px solid var(--control-border);
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    font-size: 1.4rem;
+    line-height: 1;
+    cursor: pointer;
+    z-index: 3;
+    align-items: center;
+    justify-content: center;
+    transition:
+      background 0.2s,
+      border-color 0.2s;
+  }
+  .carousel-arrow:hover {
+    background: var(--whiskey);
+    border-color: var(--whiskey);
+    color: var(--ink);
+  }
+  .carousel-prev {
+    left: 6px;
+  }
+  .carousel-next {
+    right: 6px;
+  }
+  .events-carousel .event-card .card-body {
+    padding-inline: 46px;
+  }
+  @media (max-width: 360px) {
+    .events-carousel .event-card .card-body {
+      padding-inline: 42px;
+    }
+  }
+
+  /* Dot indicators */
+  .carousel-dots {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 0;
+    margin-top: 16px;
+  }
+  /* WCAG 2.2 SC 2.5.8 wants a 24x24 CSS-pixel target. These were 10x10 with
+     an 8px gap, so axe measured 12px of safe clickable space -- the only
+     violation in the whole static sweep (audit C, finding L1). The BUTTON is
+     now 24x24 and the 10px dot is drawn by ::before, so nothing looks
+     different; the gap drops to 0 because the padding now supplies the
+     visual spacing (24px pitch vs the old 18px) and touching 24x24 targets
+     still satisfy the SC. */
+  .carousel-dot {
+    width: 24px;
+    height: 24px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    padding: 0;
+  }
+  .carousel-dot::before {
+    content: "";
+    display: block;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    border: 1.5px solid var(--paper-dim);
+    background: transparent;
+    box-sizing: border-box;
+    transition:
+      background 0.25s,
+      border-color 0.25s;
+  }
+  .carousel-dot.active::before {
+    background: var(--whiskey);
+    border-color: var(--whiskey);
+  }
+  .carousel-dot:hover::before {
+    border-color: var(--paper);
+  }
+  .carousel-pause {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 28px;
+    height: 28px;
+    margin-left: 8px;
+    padding: 0 6px;
+    border-radius: 999px;
+    border: 1px solid var(--hide);
+    background: var(--ink-2);
+    color: var(--paper);
+    font-size: 0.7rem;
+    line-height: 1;
+    cursor: pointer;
+    transition:
+      background 0.2s,
+      border-color 0.2s,
+      color 0.2s;
+  }
+  .carousel-pause:hover,
+  .carousel-pause[aria-pressed="true"] {
+    border-color: var(--whiskey);
+    color: var(--whiskey);
+  }
+  .carousel-pause:focus-visible {
+    outline: 2px solid var(--whiskey);
+    outline-offset: 2px;
+  }
+}
+
+/* ── Event Card Specifics ──────────────────────────── */
+.event-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  text-align: center;
+}
+.event-card .card-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  flex: 1;
+}
+.event-card .card-cat {
+  align-self: center;
+  margin: 0 auto 6px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--whiskey);
+}
+.event-card .card-body h3 {
+  font-size: 1.25rem;
+  margin-top: 2px;
+  margin-bottom: 12px;
+  line-height: 1.3;
+  text-align: center;
+}
+.event-date {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-weight: 600;
+  font-size: 0.88rem;
+  color: var(--paper);
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: 9999px;
+  padding: 6px 16px;
+  margin: 0 auto 12px;
+  line-height: 1.35;
+  width: fit-content;
+  max-width: 100%;
+  text-align: center;
+}
+.event-date svg {
+  color: var(--whiskey);
+  flex-shrink: 0;
+}
+.event-location {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--paper);
+  margin: 0 auto 4px;
+  line-height: 1.4;
+  text-align: center;
+  width: 100%;
+}
+.event-venue-name {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.event-venue-name svg {
+  color: var(--whiskey);
+  flex-shrink: 0;
+}
+.event-venue-address {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+  margin: 0 auto 6px;
+  line-height: 1.4;
+  text-align: center;
+  width: 100%;
+}
+.event-place {
+  font-weight: 500;
+  color: var(--paper);
+}
+.event-addr-divider {
+  color: var(--paper-muted);
+  font-size: 0.8em;
+}
+.event-street {
+  color: var(--paper-dim);
+}
+.event-directions-links {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: var(--paper-muted);
+  margin: 0 auto 10px;
+  width: 100%;
+  text-align: center;
+}
+.event-directions-links .event-map-link {
+  color: var(--whiskey);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  transition: color 0.15s ease;
+}
+.event-directions-links .event-map-link:hover,
+.event-directions-links .event-map-link:focus-visible {
+  color: var(--paper);
+}
+/* Phones: what the event is and what a ticket includes are the reason to
+   come; 14px and 13.8px were the smallest body copy on the site. */
+@media (max-width: 600px) {
+  .event-card .event-desc,
+  .event-card .event-includes {
+    font-size: 0.95rem;
+  }
+}
+.event-desc {
+  font-size: 0.88rem;
+  line-height: 1.55;
+  color: var(--paper-dim);
+  margin: 0 auto 16px;
+  max-width: 92%;
+  text-align: center;
+  flex: 1;
+}
+/* Workshop cards: the ticket price and, from the live count, spots left. */
+.event-price,
+.event-spots {
+  font-size: 0.9rem;
+  line-height: 1.4;
+  color: var(--paper);
+  margin: 0 auto 8px;
+  text-align: center;
+}
+.event-spots {
+  font-size: 0.82rem;
+  color: var(--paper-dim);
+}
+.event-spots.low-stock,
+.event-spots.sold-out {
+  font-weight: 700;
+  color: var(--paper);
+}
+/* Share: a small icon in the top-right corner of every upcoming card --
+   the phone's share sheet, or a copied link with a "Link copied!" bubble. */
+.event-share-btn {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 9999px;
+  border: 1px solid var(--control-border);
+  background: var(--ink-2);
+  color: var(--whiskey);
+  cursor: pointer;
+  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+/* Touch targets on the page people use one-handed, standing at a market
+   (measured at 375px, 2026-12-11): the two map links were 85x23 and 77x23
+   side by side, the calendar buttons 34px tall, the share button 36x36, the
+   journal tags 23px, the star filters 32px. Each gets a 44px hit area on
+   touch; a mouse keeps the tighter layout. */
+.event-share-btn::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+}
+@media (pointer: coarse) {
+  .event-directions-links .event-map-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding-inline: 4px;
+  }
+  .event-cal-btn {
+    min-height: 44px;
+  }
+}
+.event-share-btn:hover,
+.event-share-btn:focus-visible {
+  background: var(--ink-3);
+  border-color: var(--whiskey);
+}
+.event-share-btn.is-copied::after {
+  content: "Link copied!";
+  position: absolute;
+  /* left/bottom are named because the button's enlarged touch area
+     (::after { inset: -4px }) shares this pseudo-element: left over, they
+     pinned all four sides and crushed the tip to a sliver. */
+  inset: calc(100% + 6px) 0 auto auto;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+  pointer-events: none;
+}
+/* Event cards read from one left edge: label, title, date pill, place,
+   description, lists and price all start at the same x, with the buttons
+   full-width underneath. Centring the header over left-aligned paragraphs
+   put two alignment axes in one card. The label and title stop short of
+   the share icon in the corner. */
+.event-card,
+.event-card .card-body,
+.event-card .card-body h3 {
+  text-align: left;
+}
+.event-card .card-body {
+  align-items: stretch;
+}
+.event-card .card-cat,
+.event-card .event-date {
+  align-self: flex-start;
+  margin-left: 0;
+  margin-right: 0;
+}
+.event-card .card-cat,
+.event-card .card-body h3 {
+  padding-right: 44px;
+}
+.event-card .event-location,
+.event-card .event-venue-name,
+.event-card .event-venue-address,
+.event-card .event-directions-links {
+  justify-content: flex-start;
+  margin-left: 0;
+  margin-right: 0;
+  text-align: left;
+}
+.event-card .event-desc,
+.event-card .event-includes-label,
+.event-card .event-includes,
+.event-card .event-goodtoknow,
+.event-card .event-price,
+.event-card .event-spots {
+  align-self: stretch;
+  max-width: none;
+  margin-left: 0;
+  margin-right: 0;
+  text-align: left;
+}
+/* Workshop cards: "What's included" and "Good to know". */
+.event-includes-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--paper-dim);
+  margin: 0 auto 6px;
+  text-align: center;
+}
+.event-includes {
+  list-style: none;
+  margin: 0 auto 12px;
+  padding: 0;
+  max-width: 92%;
+  font-size: 0.85rem;
+  line-height: 1.45;
+  color: var(--paper);
+  text-align: center;
+}
+.event-includes li + li {
+  margin-top: 3px;
+}
+.event-includes li::before {
+  content: "✦ ";
+  color: var(--paper-dim);
+}
+.event-goodtoknow {
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--paper-dim);
+  margin: 0 auto 12px;
+  max-width: 92%;
+  text-align: center;
+}
+.event-actions-row {
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid var(--hide);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+.event-cta-main {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.event-calendar-row {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+}
+.event-calendar-pills {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+  width: 100%;
+}
+.event-calendar-pills a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 9999px;
+  border: 1px solid var(--control-border);
+  background: var(--ink-2);
+  color: var(--paper);
+  font-size: 0.75rem;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.event-calendar-pills a .cal-btn-visible {
+  text-align: center;
+  white-space: normal;
+}
+.event-calendar-pills a svg {
+  flex-shrink: 0;
+  color: var(--whiskey);
+  opacity: 0.85;
+}
+.event-calendar-pills a:hover,
+.event-calendar-pills a:focus-visible {
+  background: var(--ink-3);
+  border-color: var(--whiskey);
+  color: var(--whiskey);
+  transform: translateY(-1px);
+}
+.event-calendar-pills a:hover svg,
+.event-calendar-pills a:focus-visible svg {
+  opacity: 1;
+}
+
+/* --- 4. events.html countdown banner + upcoming grid -----------------
+   #eventsCountdownBanner carried a hand-set inline min-height of 76px that
+   was less than half the 162-191px it actually renders at. #upcomingEvents
+   ships empty and renders one card per upcoming event in events.json.
+   Both sit above the fold, so together they were displacing #pastEvents by
+   ~480px. Unlike the shop grid these are SMALL blocks whose real height is
+   close to the reservation, so the ladders below are sized to the measured
+   render rather than rounded up -- over-reserving here would trade a
+   downward shift for an equally expensive upward one. */
+#eventsCountdownBanner:not([hidden]):empty {
+  min-height: 191px;
+}
+@media (min-width: 432px) {
+  #eventsCountdownBanner:not([hidden]):empty {
+    min-height: 162px;
+  }
+}
+@media (min-width: 712px) {
+  #eventsCountdownBanner:not([hidden]):empty {
+    min-height: 167px;
+  }
+}
+#upcomingEvents:not([hidden]):empty {
+  min-height: 391px;
+}
+@media (min-width: 336px) {
+  #upcomingEvents:not([hidden]):empty {
+    min-height: 367px;
+  }
+}
+@media (min-width: 464px) {
+  #upcomingEvents:not([hidden]):empty {
+    min-height: 344px;
+  }
+}
+@media (min-width: 608px) {
+  #upcomingEvents:not([hidden]):empty {
+    min-height: 393px;
+  }
+}
+@media (min-width: 696px) {
+  #upcomingEvents:not([hidden]):empty {
+    min-height: 370px;
+  }
+}
+
+/* "Invite us to your market" line + the event-specific "email me the next
+   market date" capture, rendered under the upcoming events list by main.js
+   (eventInviteOrganizerHTML / eventEmailCaptureHTML). .events-market-alert-
+   form's honeypot div reuses the shared .form-hp rule defined above. */
+.events-invite-organizer {
+  color: var(--paper-dim);
+  /* `auto` inline margins on purpose: the fit-content rule near .cta-band
+     centres this paragraph as a block, and a plain `margin: 0 0 16px` here
+     (same specificity, later in the file) was resetting them -- the line
+     sat flush left with 749px of empty panel beside it (red-team H-2). */
+  margin: 0 auto 16px;
+}
+.events-invite-organizer a {
+  color: var(--whiskey);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.events-market-alert-form {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  max-width: 420px;
+  margin: 0 auto;
+}
+.events-market-alert-form input[type="email"] {
+  flex: 1 1 220px;
+  padding: 10px 14px;
+  background: var(--ink-2);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-md);
+  color: var(--paper);
+  font-size: 0.9rem;
+}
+.events-market-alert-form input[type="email"]:focus {
+  border-color: var(--whiskey);
+  outline: 2px solid var(--whiskey);
+  outline-offset: 1px;
+}
+
+/* Events page: the market-date signup gets its own heading so it is not
+   read as the "invite us" form above it (verify-A M4). */
+.events-market-alert-title {
+  flex: 1 1 100%;
+  margin: 0 0 4px;
+  font-size: 0.92rem;
+  color: var(--paper);
+  text-align: center;
+}
+
+/* events.html: when the calendar holds only workshops, #upcomingEvents is
+   marked [hidden] so the empty markets grid neither reserves 370px of blank
+   skeleton space nor adds a second 88px section gap above #workshopsSection.
+   .grid sets display: grid, so [hidden] needs an explicit display: none. */
+#upcomingEvents[hidden] {
+  display: none;
+}
+section:has(> .container > #upcomingEvents[hidden]) {
+  padding-bottom: 0;
+}
+section:has(> .container > #upcomingEvents[hidden]) .countdown-card {
+  margin-bottom: 0 !important;
+}
+
+/* .countdown-card shares the left alignment axis of the page hero and
+   .event-card below it; .event-location defaults to justify-content: center
+   unless overridden, which left the city pin floating in the middle of the
+   otherwise left-aligned countdown card. */
+.countdown-card {
+  border: 1px solid var(--hide);
+  box-shadow: var(--shadow);
+}
+.countdown-card .event-location {
+  justify-content: flex-start;
+  text-align: left;
+  gap: 6px;
+  margin-left: 0;
+  margin-right: 0;
+  width: auto;
+}
+.countdown-card .event-location svg,
+.countdown-card .event-timer-clock svg {
+  color: var(--whiskey);
+  flex-shrink: 0;
+}
+
+/* When only a single market or workshop is in its grid, let it span a
+   comfortable reading width rather than squeezing into 1/3 of the desktop
+   container with two empty columns beside it. */
+#upcomingEvents > .event-card:only-child,
+#upcomingWorkshops > .event-card:only-child {
+  grid-column: 1 / -1;
+  max-width: 680px;
+}
