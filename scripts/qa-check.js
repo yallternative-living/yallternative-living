@@ -8002,8 +8002,8 @@ section("Localization: dictionary coverage");
       ]
     },
     {
-      surface: "Wishlist drawer (main.js)",
-      file: "assets/js/main.js",
+      surface: "Wishlist drawer (wishlist-drawer.js)",
+      file: "assets/js/wishlist-drawer.js",
       keys: [
         "wish.title",
         "wish.close",

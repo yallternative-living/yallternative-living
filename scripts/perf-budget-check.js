@@ -25,13 +25,13 @@ const BUDGETS_GZ_KB = {
   "assets/css/cart.css": 7.8,
   "assets/js/storefront-utils.js": 3.9,
   "assets/js/dispatch.js": 2.1,
-  "assets/js/main.js": 78,
+  "assets/js/main.js": 66,
   "assets/js/cart.js": 31.6,
   "assets/js/telemetry.js": 6,
   "assets/js/products-data.js": 20
 };
 
-const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 181;
+const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 169;
 
 /* Loaded by one page, or only on demand: held to a ceiling of their own and
    left out of the core total, which is what EVERY page downloads. */
@@ -58,7 +58,9 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/product-compare.js": 4.2,
   "assets/js/workshop-utils.js": 1,
   "assets/js/product-card-utils.js": 1.5,
-  "assets/js/loyalty-drawer.js": 3.4
+  "assets/js/loyalty-drawer.js": 3.4,
+  "assets/js/global-search.js": 11.5,
+  "assets/js/wishlist-drawer.js": 5.2
 };
 
 async function measureAsset(rel) {
