@@ -103,7 +103,9 @@ const liveChecks = [
   ["Retired Netlify & loyalty parity", docParity.checkRetiredNetlifyAndLoyaltyDocParity],
   ["Editing guide parity", docParity.checkEditingGuideParity],
   ["Journal redirect doc parity", docParity.checkJournalRedirectDocParity],
-  ["Netlify build & minifier parity", docParity.checkNetlifyBuildAndMinifierParity]
+  ["Editor docs hidden-key & drift guard", docParity.checkEditorDocsHiddenKeysAndDriftParity],
+  ["Netlify build & minifier parity", docParity.checkNetlifyBuildAndMinifierParity],
+  ["Worker runtime contract parity", docParity.checkWorkerRuntimeContractParity]
 ];
 
 liveChecks.forEach(([name, checkFn]) => {
@@ -2862,6 +2864,261 @@ test("Netlify build & minifier parity passes on clean fixture and rejects drift 
   });
 });
 
+test("Worker runtime contract parity passes on clean fixture and rejects doc drift and vacuous sources", () => {
+  const fixtureFiles = [
+    "workers/checkout.js",
+    "workers/routes/retention.js",
+    "workers/routes/retention-emails.js",
+    "workers/routes/orders.js",
+    "workers/schema.sql",
+    "workers/state/orders.js",
+    "workers/routes/http.js",
+    "workers/routes/restock.js",
+    "workers/README.md",
+    "workers/state/README.md",
+    "docs/STATE-LAYER.md"
+  ];
+  function seedWorkerRuntimeFixture(dir) {
+    fixtureFiles.forEach((rel) => copyRel(dir, rel));
+  }
+
+  // Positive control: clean fixture passes
+  withTempDir((dir) => {
+    seedWorkerRuntimeFixture(dir);
+    const c = makeCollector();
+    docParity.checkWorkerRuntimeContractParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.strictEqual(c.oks.length, 1);
+  });
+
+  // Negative doc drift cases across all audited contract areas
+  const docDriftCases = [
+    {
+      name: "stale 39 active backend endpoints in workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) =>
+        s.replace(
+          "**43 active backend endpoints** (`/checkout` plus the 42 entries in `ROUTES`",
+          "**39 active backend endpoints** (`/checkout` plus the 38 entries in `ROUTES`"
+        ),
+      expectedTokens: ["workers/checkout.js", "workers/README.md", "43 active backend endpoints"]
+    },
+    {
+      name: "stale 35 /api/* paths in workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) => s.replace("all 43 `/api/*` paths", "all 35 `/api/*` paths"),
+      expectedTokens: ["workers/checkout.js", "workers/README.md", "/api/*"]
+    },
+    {
+      name: "stale 35-route inventory in docs/STATE-LAYER.md",
+      file: "docs/STATE-LAYER.md",
+      mutate: (s) => s.replace("43-route inventory", "35-route inventory"),
+      expectedTokens: ["workers/checkout.js", "docs/STATE-LAYER.md", "43-route inventory"]
+    },
+    {
+      name: "stale loyalty/redeem {email, token} claim in workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) =>
+        s.replace(
+          "`Authorization: Bearer <orders-session>` (+ optional `idempotencyKey`; rejects `points` tokens and raw email with `403`)",
+          "`Authorization: Bearer <orders-session>` or `{email, token}` (+ optional `idempotencyKey`)"
+        ),
+      expectedTokens: ["workers/routes/retention.js", "workers/README.md", "{email, token}"]
+    },
+    {
+      name: "omitted payOutLoyalty webhook debit in workers/state/README.md",
+      file: "workers/state/README.md",
+      mutate: (s) => s.replace("payOutLoyalty", "manualDebitOnly"),
+      expectedTokens: [
+        "workers/routes/retention-emails.js",
+        "workers/state/README.md",
+        "payOutLoyalty"
+      ]
+    },
+    {
+      name: "omitted orders-session on /api/loyalty-balance in docs/STATE-LAYER.md",
+      file: "docs/STATE-LAYER.md",
+      mutate: (s) =>
+        s.replace(
+          "Either a signed\n  `orders-session` Bearer token or a signed `points` token",
+          "The signed `points` token"
+        ),
+      expectedTokens: ["workers/routes/retention.js", "docs/STATE-LAYER.md", "orders-session"]
+    },
+    {
+      name: "stale 2-route / 1-table order history in workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) => s.replace("All 5 routes answer `503`", "Both routes answer 503"),
+      expectedTokens: ["workers/routes/orders.js", "workers/README.md"]
+    },
+    {
+      name: "omitted order_auth_codes in docs/STATE-LAYER.md section 4.10",
+      file: "docs/STATE-LAYER.md",
+      mutate: (s) =>
+        s.replace(
+          "and `order_auth_codes` (schema v24, swept daily by `sweepExpiredOrderAuthCodes`)",
+          "and no auth code table"
+        ),
+      expectedTokens: ["workers/schema.sql", "docs/STATE-LAYER.md", "order_auth_codes"]
+    },
+    {
+      name: "omitted bundleVariants and referral_codes in workers/state/README.md",
+      file: "workers/state/README.md",
+      mutate: (s) =>
+        s.replace("bundleVariants", "legacyVariants").replace("referral_codes", "legacy_codes"),
+      expectedTokens: ["workers/state/orders.js", "workers/state/README.md", "bundleVariants"]
+    },
+    {
+      name: "stale 11 hourly/cadence jobs count in workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) =>
+        s.replace(
+          "8 daily-gated maintenance sweeps plus 12 hourly/cadence jobs",
+          "8 daily-gated maintenance sweeps plus 11 hourly/cadence jobs"
+        ),
+      expectedTokens: ["workers/checkout.js", "workers/README.md", "12 hourly/cadence jobs"]
+    },
+    {
+      name: "stale section 2e cron order in workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) =>
+        s.replace(
+          "Five more jobs the hourly cron runs (`scheduled` in `checkout.js`): `restock alerts`\nand `low-stock check` run before `order digest`, while `market reminders`,\n`workshop reminders`, and `reaction export` run after it.",
+          "Four more jobs the hourly cron runs (`scheduled` in `checkout.js`, after the\norder digest)."
+        ),
+      expectedTokens: ["workers/checkout.js", "workers/README.md", "order digest"]
+    },
+    {
+      name: "omitted runWorkshopReminders in docs/STATE-LAYER.md",
+      file: "docs/STATE-LAYER.md",
+      mutate: (s) => s.replace(/runWorkshopReminders/g, "removedWorkshopJob"),
+      expectedTokens: ["workers/checkout.js", "docs/STATE-LAYER.md", "runWorkshopReminders"]
+    },
+    {
+      name: "inverted clientIp() first X-Forwarded-For entry in docs/STATE-LAYER.md",
+      file: "docs/STATE-LAYER.md",
+      mutate: (s) =>
+        s.replace("last non-Cloudflare\n`X-Forwarded-For` hop", "first `X-Forwarded-For` entry"),
+      expectedTokens: ["workers/routes/http.js", "docs/STATE-LAYER.md", "X-Forwarded-For"]
+    },
+    {
+      name: "stale restock-<product id>-<hash> key in workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) =>
+        s.replace("restock-${product.id}${variantSlug}-${hash}", "restock-<product id>-<hash>"),
+      expectedTokens: [
+        "workers/routes/restock.js",
+        "workers/README.md",
+        "restock-<product id>-<hash>"
+      ]
+    }
+  ];
+
+  docDriftCases.forEach(({ name, file, mutate, expectedTokens }) => {
+    withTempDir((dir) => {
+      seedWorkerRuntimeFixture(dir);
+      const target = path.join(dir, file);
+      const before = fs.readFileSync(target, "utf8");
+      const after = mutate(before);
+      assert.notStrictEqual(after, before, `mutator for ${name} must modify ${file}`);
+      fs.writeFileSync(target, after, "utf8");
+
+      const c = makeCollector();
+      docParity.checkWorkerRuntimeContractParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected failure for ${name}`);
+      expectedTokens.forEach((tok) => {
+        assert.ok(
+          c.fails.some((f) => f.includes(tok)),
+          `failure for ${name} must mention ${tok}: ${c.fails.join("; ")}`
+        );
+      });
+    });
+  });
+
+  // Non-vacuous source-extraction guards
+  const vacuousSourceCases = [
+    {
+      name: "missing ROUTES object in workers/checkout.js",
+      file: "workers/checkout.js",
+      mutate: (s) => s.replace("const ROUTES = {", "const REMOVED_ROUTES = {"),
+      expectedToken: "workers/checkout.js"
+    },
+    {
+      name: "missing handleLoyaltyRedeem 403 guard in workers/routes/retention.js",
+      file: "workers/routes/retention.js",
+      mutate: (s) =>
+        s.replace(
+          "return json({ error: BAD_REDEEM_AUTH_MESSAGE }, 403, origin, env);",
+          "return json({ ok: true }, 200, origin, env);"
+        ),
+      expectedToken: "workers/routes/retention.js"
+    },
+    {
+      name: "missing payOutLoyalty debit() in workers/routes/retention-emails.js",
+      file: "workers/routes/retention-emails.js",
+      mutate: (s) => s.replace("const spent = await debit(", "const spent = await noop("),
+      expectedToken: "workers/routes/retention-emails.js"
+    },
+    {
+      name: "missing dual feature gate in workers/routes/orders.js",
+      file: "workers/routes/orders.js",
+      mutate: (s) =>
+        s.replace(
+          "site.enableOrderHistory === false && site.enableLoyaltyPoints === false",
+          "site.enableOrderHistory === false"
+        ),
+      expectedToken: "workers/routes/orders.js"
+    },
+    {
+      name: "missing order_auth_codes table in workers/schema.sql",
+      file: "workers/schema.sql",
+      mutate: (s) =>
+        s.replace(
+          "CREATE TABLE IF NOT EXISTS order_auth_codes",
+          "CREATE TABLE IF NOT EXISTS removed_codes"
+        ),
+      expectedToken: "workers/schema.sql"
+    },
+    {
+      name: "missing referral_codes fallback in workers/state/orders.js",
+      file: "workers/state/orders.js",
+      mutate: (s) => s.replace("FROM referral_codes", "FROM removed_table"),
+      expectedToken: "workers/state/orders.js"
+    },
+    {
+      name: "missing return hops[hops.length - 1] in workers/routes/http.js",
+      file: "workers/routes/http.js",
+      mutate: (s) => s.replace("return hops[hops.length - 1]", "return hops[0]"),
+      expectedToken: "workers/routes/http.js"
+    },
+    {
+      name: "missing availableCounts overlay in workers/routes/restock.js",
+      file: "workers/routes/restock.js",
+      mutate: (s) => s.replace("availableCounts(db, trackedIds)", "nullCounts(db, trackedIds)"),
+      expectedToken: "workers/routes/restock.js"
+    }
+  ];
+
+  vacuousSourceCases.forEach(({ name, file, mutate, expectedToken }) => {
+    withTempDir((dir) => {
+      seedWorkerRuntimeFixture(dir);
+      const target = path.join(dir, file);
+      const before = fs.readFileSync(target, "utf8");
+      const after = mutate(before);
+      assert.notStrictEqual(after, before, `vacuous mutator for ${name} must modify ${file}`);
+      fs.writeFileSync(target, after, "utf8");
+
+      const c = makeCollector();
+      docParity.checkWorkerRuntimeContractParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected non-vacuous failure for ${name}`);
+      assert.ok(
+        c.fails.some((f) => f.includes(expectedToken)),
+        `vacuous failure for ${name} must mention ${expectedToken}: ${c.fails.join("; ")}`
+      );
+    });
+  });
+});
+
 /* ---------- 3) Owner-safety & CI --hygiene-only integration ---------- */
 console.log("\n3. Owner-safety & qa-check.js --hygiene-only integration");
 
@@ -2879,7 +3136,7 @@ test("doc-parity.js uses only built-in Node modules and never reads assets/data/
   );
 });
 
-test("node scripts/qa-check.js --hygiene-only runs all 27 parity checks and exits 0", () => {
+test("node scripts/qa-check.js --hygiene-only runs all 28 parity checks and exits 0", () => {
   const res = spawnSync(process.execPath, [QA_CHECK, "--hygiene-only"], {
     cwd: ROOT,
     encoding: "utf8"
@@ -2914,7 +3171,8 @@ test("node scripts/qa-check.js --hygiene-only runs all 27 parity checks and exit
       res.stdout.includes("Editing guide parity") &&
       res.stdout.includes("Journal redirect doc parity") &&
       res.stdout.includes("Editor docs hidden-key & drift guard") &&
-      res.stdout.includes("Netlify build & minifier parity"),
+      res.stdout.includes("Netlify build & minifier parity") &&
+      res.stdout.includes("Worker runtime contract parity"),
     "expected all parity checks in --hygiene-only output"
   );
 });

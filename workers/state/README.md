@@ -165,7 +165,9 @@ refuses a repeated `refId`, reported as `reason: "duplicate"` rather than
 `"insufficient"`.
 
 Never credit or debit on the strength of a request body. Credits come from a
-verified Stripe webhook; debits from a magic-link-authenticated caller.
+verified Stripe webhook; debits come either from a verified Stripe webhook's
+automatic payout (`payOutLoyalty` in `workers/routes/retention-emails.js`) or
+from a self-serve `orders-session` Bearer caller (`POST /api/loyalty/redeem`).
 
 ## `rate-limit.js` — two backends
 
@@ -226,14 +228,17 @@ const orders = await listOrders(db, await hashEmail(email)); // newest 25
 
 One row per paid Checkout Session, keyed by the SHA-256 of the address
 (`retention.js` `hashEmail`) — the address itself is never written. Lines
-are stored as JSON `{name, quantity, unitCents, productId, variant, kind}`,
+are stored as JSON `{name, quantity, unitCents, productId, variant, kind}`
+(plus optional `bundleVariants` and `boxProductIds` when present),
 read off Stripe's line items with `price.product` expanded (the checkout
-stamps `yl_product_id` / `yl_variant` / `yl_kind` on every line).
+stamps `yl_product_id` / `yl_variant` / `yl_kind` / `yl_bundle_variants` /
+`yl_box_product_ids` on every line).
 `recordOrderRow` is `INSERT OR IGNORE`; `mergeShipment` is a conditional
 `UPDATE` by PaymentIntent that costs a write only when the status or link
 changed, because the hourly ship-notice sweep calls it for the same parcel
-every pass. `emailForHash` reads the address back from `order_signals` for
-the one caller that needs it (the points balance). **No sweeper**: this is
+every pass. `emailForHash` reads the address back from `order_signals` (falling
+back to `referral_codes` when no `order_signals` row exists) for callers that
+need it (such as the points balance). **No sweeper**: this is
 the customer's history, not operational state.
 
 Short-lived 6-digit email sign-in challenges for the inline cart drawer flow
