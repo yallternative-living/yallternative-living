@@ -1447,6 +1447,7 @@ section {
   vertical-align: -0.1rem;
   flex-shrink: 0;
   overflow: hidden;
+  pointer-events: none;
   color: var(--whiskey);
   &::before,
   &::after {
