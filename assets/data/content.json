@@ -233,7 +233,7 @@
   "orders": {
     "eyebrow": "Apothecary Dispatch · Landrum, SC",
     "headline": "Your Orders",
-    "lede": "No account, no password. Enter your checkout email for a link to every order you've placed—what you bought, where it is, and one-click reordering.",
+    "lede": "No account, no password. Enter your checkout email for a link to every order placed with it—what you bought, where it is, and a Reorder button that refills your cart.",
     "emailLabel": "Email used at checkout:",
     "emailHint": "We'll email a one-time link to that address. It opens once and expires in 24 hours.",
     "buttonText": "Email me a link",

@@ -422,7 +422,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-1",
       "question": "Do you offer free shipping?",
-      "answer": "Yes! Orders of $40 or more (before tax) ship free anywhere in the US. Under that it's a flat $10—your cart meter tracks how close you are. Everything applies automatically at checkout. US addresses only for now, and gift cards are emailed, so no postage.",
+      "answer": "Yes! Orders with $40 or more in physical goods (before tax) ship free anywhere in the US—gift cards, workshop tickets, and gift wrap don't count toward it. Under that it's a flat $10, and your cart meter tracks how close you are. Everything applies automatically at checkout. US addresses only for now, and gift cards are emailed, so no postage.",
       "category": "Shipping & Markets",
       "keywords": [],
       "url": "faq.html#faq-1"
@@ -470,7 +470,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-7",
       "question": "How do refunds work?",
-      "answer": "Refunds go back to your original payment method, usually within 5–10 business days. On full refunds involving a gift card, that share returns to the card automatically with an updated balance email. On partial refunds, only the card or bank portion returns automatically—email us and we'll restore the gift-card share by hand.",
+      "answer": "Refunds go back to your original payment method, usually within 5–10 business days after we confirm the issue. On full refunds involving a gift card, that share returns to the card automatically with an updated balance email. On partial refunds, only the card or bank portion returns automatically—email us and we'll restore the gift-card share by hand.",
       "category": "Returns & Orders",
       "keywords": [],
       "url": "faq.html#faq-7"
@@ -478,7 +478,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-8",
       "question": "How do I pay, and is sales tax added?",
-      "answer": "Checkout happens on Stripe's secure page, so your card number never touches our site. Cards work, plus Apple Pay or Google Pay when your device offers them. Any sales tax is added right on Stripe's page before you pay. Everything's in US dollars—no account needed.",
+      "answer": "Checkout happens on Stripe's secure page, so your card number never touches our site. Cards work, plus Apple Pay or Google Pay when your device offers them. Any sales tax is calculated by Stripe and shown before you pay. Everything's in US dollars—no account needed.",
       "category": "Payments & Gift Cards",
       "keywords": [],
       "url": "faq.html#faq-8"
@@ -486,7 +486,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-9",
       "question": "How do I use a promo code?",
-      "answer": "Open your cart, tap \"Add promo code,\" and enter it. Your cart previews the discount and Stripe applies it at checkout. One promo code per order—it never discounts shipping and can't be used to buy a gift card, though it stacks with gift cards when you redeem them. Join our newsletter for 10% off your first order, or the Birthday Club for a $5 birthday code.",
+      "answer": "Open your cart, tap \"Add promo code,\" and enter it. Your cart previews the discount and Stripe applies it at checkout. One promo code per order—it never discounts shipping and can't be used on an order that includes a gift card purchase, though it stacks with gift cards you redeem. Join our newsletter for 10% off your first order, or the Birthday Club for a $5 birthday code.",
       "category": "Payments & Gift Cards",
       "keywords": [],
       "url": "faq.html#faq-9"
@@ -502,7 +502,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-11",
       "question": "How do I use a gift card, or check what's left on it?",
-      "answer": "Open your cart, tap \"Add gift card,\" and enter the code (YALL-XXXX-XXXX-XXXX). It covers as much of the order as it can, and the rest stays on the code—the recipient gets an email with the remaining balance after each order. Check balances anytime under Check Balance on the shop page. Gift cards stack with promo codes, and they can't be used to buy another gift card.",
+      "answer": "Open your cart, tap \"Add gift card,\" and enter the code (YALL-XXXX-XXXX-XXXX). It covers as much of the order as it can, and the rest stays on the code—the email address the card was sent to gets a remaining-balance update after each order. Check balances anytime under Check Balance on the shop page. Gift cards stack with promo codes, and they can't be used to buy another gift card.",
       "category": "Payments & Gift Cards",
       "keywords": [],
       "url": "faq.html#faq-11"

@@ -236,7 +236,7 @@
       "usageGuide": {
         "howToApply": "Soft triblend racerback cut for markets, Pride, and hot summer days.",
         "storage": "Machine wash cold with like colors. Tumble dry low or hang dry.",
-        "patchTest": "100% skin-safe triblend fabric. Non-irritating and breathable."
+        "patchTest": "Soft, breathable triblend fabric."
       },
       "sizeChart": {
         "fitNote": "Soft triblend racerback with a gently contoured drape. 1X offers more chest and hem ease than a standard XL (about one full size up from L) — size up for a looser fit.",
@@ -391,7 +391,7 @@
       "price": 8,
       "originalPrice": null,
       "image": "assets/img/miracle-balm.jpg",
-      "blurb": "No essential oils, no added fragrance. Just a rich little 0.5 oz balm for lips, cuticles, and anywhere skin needs backup. Gentle enough for family use (supervise young children).",
+      "blurb": "No essential oils, no added fragrance. Just a rich little 0.5 oz balm for lips, cuticles, and anywhere skin needs backup. Made for family use (supervise young children).",
       "etsyUrl": "https://www.etsy.com/shop/YallternativeLivinCO",
       "stock": 185,
       "ingredients": [
@@ -428,7 +428,7 @@
         "intensityScore": 0
       },
       "usageGuide": {
-        "howToApply": "Smooth a small dab onto lips, cuticles, knuckles, elbows, or sensitive patches. Gentle enough for daily face and body use.",
+        "howToApply": "Smooth a small dab onto lips, cuticles, knuckles, elbows, or dry patches on face or body. No essential oils, no added fragrance—just the basics.",
         "storage": "Store cool and dry, away from heat. Shelf life: 12 months.",
         "patchTest": "Formulated without essential oils or added fragrances for sensitive skin. Contains sweet almond oil (tree nut) and lanolin (wool-derived) — skip if allergic to either. Test a small dab on inner wrist 24 hours before first full use."
       },
@@ -598,7 +598,7 @@
           "photo": "assets/img/cream-deodorant-alt1.jpg"
         }
       ],
-      "blurb": "A rich, aluminum-free cream deodorant that melts on contact and dries smooth—no grease, no stickiness. Fresh, earthy lavender, cedarwood, orange, and tea tree in a 2 oz amber glass jar.",
+      "blurb": "A rich, aluminum-free cream deodorant that melts on contact and dries down smooth and non-greasy. Fresh, earthy lavender, cedarwood, orange, and tea tree in a 2 oz amber glass jar.",
       "etsyUrl": "https://www.etsy.com/listing/4563048393/feral-but-fresh-cream-deodorant-natural",
       "ingredients": [
         "Shea Butter",
@@ -633,7 +633,7 @@
         "intensityScore": 3
       },
       "usageGuide": {
-        "howToApply": "Massage a small scoop into clean, dry underarms. Start with less than you think you need—you can always add more.",
+        "howToApply": "Scoop a little with clean, dry fingers and massage into clean, dry underarms. Start with less than you think you need—you can always add more.",
         "storage": "Keep cool; the butters soften in summer heat and firm back up when chilled. Shelf life: 12 months.",
         "patchTest": "Baking soda can irritate freshly shaved or sensitive underarms. Try a small amount for a day or two first. Contains essential oils and almond oil."
       },
@@ -1125,9 +1125,9 @@
         "intensityScore": 4
       },
       "usageGuide": {
-        "howToApply": "Shake well before each use. Mist exposed skin and outer clothing before heading outdoors; reapply every 2 hours as needed.",
+        "howToApply": "Shake well before each use. Mist over skin or clothing whenever you want the scent; keep it away from eyes and face.",
         "storage": "Store cool, out of direct sun and car heat. Shelf life: 12 months.",
-        "patchTest": "DEET-free: essential oils in an alcohol base with a preservative to keep it shelf-stable. Keep away from cats and pets; contains tea tree and peppermint essential oils. Spray a small test patch on forearm 24 hours before first full outdoor use."
+        "patchTest": "Essential oils in an alcohol base with a preservative to keep it shelf-stable. Keep away from cats and pets; contains tea tree and peppermint essential oils. Spray a small test patch on forearm 24 hours before first full outdoor use."
       },
       "keywords": [
         "bug spray",
@@ -1660,7 +1660,7 @@
       ],
       "discountPercent": 10,
       "price": 40,
-      "blurb": "The essential trio for anyone navigating life south of the Mason-Dixon: the do-everything salve folks keep reordering, the bourbon-vanilla scrub that gets your hands actually clean, and the outdoor mist nobody admits they need until August. Three of our most-reviewed goods, one easy yes.",
+      "blurb": "The essential trio for anyone navigating life south of the Mason-Dixon: the do-everything salve folks keep reordering, the bourbon-vanilla scrub that gets your hands actually clean, and the citronella porch mist that smells like August on the back steps. Three of our most-reviewed goods, one easy yes.",
       "concerns": [
         "dry-skin",
         "sore-muscles",
@@ -1723,7 +1723,7 @@
       ],
       "discountPercent": 10,
       "price": 27,
-      "blurb": "Everyday witchy armor, boxed up: a wax-sealed protection spell jar for your keys, the bug spray that tells mosquitoes to buzz off, naturally, and a lavender soak for taking up all the space you want in the tub. Grit and glitter for the ones who need it.",
+      "blurb": "Everyday witchy armor, boxed up: a wax-sealed protection spell jar for your keys, a citronella porch mist for long summer evenings, and a lavender soak for taking up all the space you want in the tub. Grit and glitter for the ones who need it.",
       "concerns": [
         "outdoor-defense",
         "sleep-relaxation",
@@ -1757,7 +1757,7 @@
       ],
       "discountPercent": 15,
       "price": 46,
-      "blurb": "Can't decide? Try a little of everything. Four bestselling picks for less than buying them solo: the salve everyone reorders, the bourbon-vanilla scrub, a lavender soak, and our DEET-free outdoor mist. A full tour of the shop in one box.",
+      "blurb": "Can't decide? Try a little of everything. Four bestselling picks for less than buying them solo: the salve everyone reorders, the bourbon-vanilla scrub, a lavender soak, and our citronella porch mist for long Southern evenings. A full tour of the shop in one box.",
       "concerns": [
         "dry-skin",
         "sore-muscles",
@@ -1792,7 +1792,7 @@
     {
       "category": "Shipping & Markets",
       "question": "Do you offer free shipping?",
-      "answer": "Yes! Orders of $40 or more (before tax) ship free anywhere in the US. Under that it's a flat $10—your cart meter tracks how close you are. Everything applies automatically at checkout. US addresses only for now, and gift cards are emailed, so no postage."
+      "answer": "Yes! Orders with $40 or more in physical goods (before tax) ship free anywhere in the US—gift cards, workshop tickets, and gift wrap don't count toward it. Under that it's a flat $10, and your cart meter tracks how close you are. Everything applies automatically at checkout. US addresses only for now, and gift cards are emailed, so no postage."
     },
     {
       "category": "Shipping & Markets",
@@ -1822,17 +1822,17 @@
     {
       "category": "Returns & Orders",
       "question": "How do refunds work?",
-      "answer": "Refunds go back to your original payment method, usually within 5–10 business days. On full refunds involving a gift card, that share returns to the card automatically with an updated balance email. On partial refunds, only the card or bank portion returns automatically—email us and we'll restore the gift-card share by hand."
+      "answer": "Refunds go back to your original payment method, usually within 5–10 business days after we confirm the issue. On full refunds involving a gift card, that share returns to the card automatically with an updated balance email. On partial refunds, only the card or bank portion returns automatically—email us and we'll restore the gift-card share by hand."
     },
     {
       "category": "Payments & Gift Cards",
       "question": "How do I pay, and is sales tax added?",
-      "answer": "Checkout happens on Stripe's secure page, so your card number never touches our site. Cards work, plus Apple Pay or Google Pay when your device offers them. Any sales tax is added right on Stripe's page before you pay. Everything's in US dollars—no account needed."
+      "answer": "Checkout happens on Stripe's secure page, so your card number never touches our site. Cards work, plus Apple Pay or Google Pay when your device offers them. Any sales tax is calculated by Stripe and shown before you pay. Everything's in US dollars—no account needed."
     },
     {
       "category": "Payments & Gift Cards",
       "question": "How do I use a promo code?",
-      "answer": "Open your cart, tap \"Add promo code,\" and enter it. Your cart previews the discount and Stripe applies it at checkout. One promo code per order—it never discounts shipping and can't be used to buy a gift card, though it stacks with gift cards when you redeem them. Join our newsletter for 10% off your first order, or the Birthday Club for a $5 birthday code."
+      "answer": "Open your cart, tap \"Add promo code,\" and enter it. Your cart previews the discount and Stripe applies it at checkout. One promo code per order—it never discounts shipping and can't be used on an order that includes a gift card purchase, though it stacks with gift cards you redeem. Join our newsletter for 10% off your first order, or the Birthday Club for a $5 birthday code."
     },
     {
       "category": "Payments & Gift Cards",
@@ -1842,7 +1842,7 @@
     {
       "category": "Payments & Gift Cards",
       "question": "How do I use a gift card, or check what's left on it?",
-      "answer": "Open your cart, tap \"Add gift card,\" and enter the code (YALL-XXXX-XXXX-XXXX). It covers as much of the order as it can, and the rest stays on the code—the recipient gets an email with the remaining balance after each order. Check balances anytime under Check Balance on the [shop page](shop.html#gift-cards). Gift cards stack with promo codes, and they can't be used to buy another gift card."
+      "answer": "Open your cart, tap \"Add gift card,\" and enter the code (YALL-XXXX-XXXX-XXXX). It covers as much of the order as it can, and the rest stays on the code—the email address the card was sent to gets a remaining-balance update after each order. Check balances anytime under Check Balance on the [shop page](shop.html#gift-cards). Gift cards stack with promo codes, and they can't be used to buy another gift card."
     },
     {
       "category": "Returns & Orders",

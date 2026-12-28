@@ -213,7 +213,7 @@ const INCOMPLETE_BASELINE = {
      makes without a developer -- so the pin is a base for the page chrome
      plus one node per rendered button. Adding an event never moves it;
      a new undecidable element on the page still does. With nothing on the
-     calendar the cards give way to the "New Pop-Ups Land Here" block, whose
+     calendar the cards give way to the "Between Market Seasons" block, whose
      Instagram and TikTok buttons are the same undecidable kind (measured
      2026-10-08: 21 nodes = 19 chrome + those 2), so they count the same way. */
   "events.html [dark]": {

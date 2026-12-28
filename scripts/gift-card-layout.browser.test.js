@@ -46,6 +46,27 @@ let passed = 0;
 let failed = 0;
 const errors = [];
 
+/**
+ * Clicks #addGiftCardBtn after the layout has settled. A failed validation
+ * focuses the email field, which under `html { scroll-behavior: smooth }`
+ * starts a scroll, and showing or hiding the inline error reflows the form, so
+ * the button can move between Puppeteer computing its hit point and the mouse
+ * event landing (seen on the 4-worker CI shard). Puppeteer's own coverage check
+ * still runs inside page.click(), so a button genuinely covered by another
+ * element (e.g. the sticky bar) still fails the test instead of being skipped.
+ */
+async function clickAddGiftCardSettled(page) {
+  await page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const btn = document.getElementById("addGiftCardBtn");
+        if (btn) btn.scrollIntoView({ block: "center", behavior: "instant" });
+        requestAnimationFrame(() => requestAnimationFrame(resolve));
+      })
+  );
+  await page.click("#addGiftCardBtn");
+}
+
 function check(desc, ok, extra = "") {
   if (ok) {
     passed++;
@@ -454,7 +475,7 @@ async function run() {
           return orig();
         };
       });
-      await page.click("#addGiftCardBtn");
+      await clickAddGiftCardSettled(page);
       const emptyEmailState = await page.evaluate(() => {
         const err = document.getElementById("giftRecipientEmailError");
         const input = document.getElementById("giftRecipientEmail");
@@ -477,7 +498,7 @@ async function run() {
       // Email validation rejects invalid email
       await page.type("#giftRecipientEmail", "bad@email");
       await page.type("#giftSenderName", "Savanna");
-      await page.click("#addGiftCardBtn");
+      await clickAddGiftCardSettled(page);
       const invalidEmailState = await page.evaluate(() => {
         const err = document.getElementById("giftRecipientEmailError");
         const input = document.getElementById("giftRecipientEmail");
@@ -511,7 +532,7 @@ async function run() {
         sender.value = "   ";
         sender.dispatchEvent(new Event("input", { bubbles: true }));
       });
-      await page.click("#addGiftCardBtn");
+      await clickAddGiftCardSettled(page);
       const invalidSenderState = await page.evaluate(() => {
         const input = document.getElementById("giftSenderName");
         const err = document.getElementById("giftSenderNameError");
@@ -586,7 +607,7 @@ async function run() {
       await page.type("#giftRecipientEmail", "friend@example.com");
       await page.type("#giftMessage", "Happy birthday!");
       await page.click('.preset-btn[data-amount="50"]');
-      await page.click("#addGiftCardBtn");
+      await clickAddGiftCardSettled(page);
       await new Promise((r) => setTimeout(r, 200));
 
       const afterAdd = await page.evaluate(() => {
@@ -813,19 +834,7 @@ async function run() {
         JSON.stringify(esCopy)
       );
 
-      const clickAddGiftCard = async () => {
-        await page.evaluate(
-          () =>
-            new Promise((resolve) => {
-              const btn = document.getElementById("addGiftCardBtn");
-              if (btn) btn.scrollIntoView({ block: "center", behavior: "instant" });
-              requestAnimationFrame(() => requestAnimationFrame(resolve));
-            })
-        );
-        await page.click("#addGiftCardBtn");
-      };
-
-      await clickAddGiftCard();
+      await clickAddGiftCardSettled(page);
       const esEmptyEmail = await page.evaluate(() => {
         const err = document.getElementById("giftRecipientEmailError");
         return {
@@ -840,7 +849,7 @@ async function run() {
       );
 
       await page.type("#giftRecipientEmail", "bad@email");
-      await clickAddGiftCard();
+      await clickAddGiftCardSettled(page);
       const esInvalidEmail = await page.evaluate(() => {
         const err = document.getElementById("giftRecipientEmailError");
         return {
@@ -859,7 +868,7 @@ async function run() {
         email.value = "amiga@example.com";
         email.dispatchEvent(new Event("input", { bubbles: true }));
       });
-      await clickAddGiftCard();
+      await clickAddGiftCardSettled(page);
       const esMissingSender = await page.evaluate(() => {
         const input = document.getElementById("giftSenderName");
         const err = document.getElementById("giftSenderNameError");
@@ -1092,7 +1101,7 @@ async function run() {
         sender.value = "Savanna";
         sender.dispatchEvent(new Event("input", { bubbles: true }));
       });
-      await page.click("#addGiftCardBtn");
+      await clickAddGiftCardSettled(page);
       const spaceEmailState = await page.evaluate(() => {
         const email = document.getElementById("giftRecipientEmail");
         const err = document.getElementById("giftRecipientEmailError");
@@ -1127,7 +1136,7 @@ async function run() {
         email.value = "  mama@gmail.com  ";
         email.dispatchEvent(new Event("input", { bubbles: true }));
       });
-      await page.click("#addGiftCardBtn");
+      await clickAddGiftCardSettled(page);
       await new Promise((r) => setTimeout(r, 200));
       const addedMobile = await page.evaluate(() => {
         let items;
