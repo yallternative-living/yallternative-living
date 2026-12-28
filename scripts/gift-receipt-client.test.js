@@ -6,7 +6,7 @@
  *   - Claim form validation (items, photos for damaged/wrong_item, recipient email)
  *   - Claim submission: form hide/reset + duplicate-submit prevention, emailed:true/false
  *     confirmation copy, and 409 conflict handling
- *   - Clipboard copy handling (Clipboard API resolve/reject, execCommand fallback)
+ *   - Clipboard copy handling (Clipboard API resolve/reject, missing Clipboard API)
  *   - 15-second fetch timeout aborts on loadGiftReceipt and submitGiftClaimRequest
  *
  * Grounded exclusively in static fixtures under scripts/fixtures/catalog/ with
@@ -414,8 +414,7 @@ function loadOrdersSandbox(options = {}) {
     querySelectorAll(sel) {
       return dom.body.querySelectorAll(sel);
     },
-    addEventListener() {},
-    execCommand: options.execCommand
+    addEventListener() {}
   };
 
   const fetchCalls = [];
@@ -833,10 +832,9 @@ async function main() {
       `rejected clipboard write shows failure notice (got "${copyBtnReject.textContent}")`
     );
 
-    // 4c. Buyer order card enhanceGiftOrderCard with execCommand fallback returning false
+    // 4c. Buyer order card enhanceGiftOrderCard when navigator.clipboard is missing
     const envFallbackFail = loadOrdersSandbox({
-      navigator: {},
-      execCommand: () => false
+      navigator: {}
     });
     const buyerCard = makeFakeElement("article");
     buyerCard.className = "orders-card";
@@ -856,31 +854,11 @@ async function main() {
     await flushMicrotasks();
     assert(
       buyerCopyBtn.textContent !== "Link copied",
-      "execCommand('copy') returning false does NOT show 'Link copied'"
+      "missing navigator.clipboard does NOT show 'Link copied'"
     );
     assert(
       /couldn't copy|copy failed|unable to copy/i.test(buyerCopyBtn.textContent),
-      `execCommand('copy') returning false shows failure notice (got "${buyerCopyBtn.textContent}")`
-    );
-
-    // 4d. execCommand fallback returning true -> "Link copied"
-    const envFallbackOk = loadOrdersSandbox({
-      navigator: {},
-      execCommand: () => true
-    });
-    envFallbackOk.sandbox.YL_ORDERS_PAGE.renderGiftReceiptView(
-      envFallbackOk.dom.ordersList,
-      sampleGiftOrder(),
-      "tok.1.sig",
-      shareUrl
-    );
-    const fallbackBtnOk = envFallbackOk.dom.ordersList.querySelector(".orders-copy-gift-btn");
-    fallbackBtnOk.click();
-    await flushMicrotasks();
-    eq(
-      fallbackBtnOk.textContent,
-      "Link copied",
-      "execCommand('copy') returning true shows 'Link copied'"
+      `missing navigator.clipboard shows failure notice (got "${buyerCopyBtn.textContent}")`
     );
   }
 

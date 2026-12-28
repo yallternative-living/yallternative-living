@@ -732,32 +732,7 @@
       navigator.clipboard.writeText(link).then(showCopied, showFailed);
       return;
     }
-    var copied = false;
-    var ta = null;
-    try {
-      if (
-        typeof document !== "undefined" &&
-        typeof document.createElement === "function" &&
-        document.body &&
-        typeof document.execCommand === "function"
-      ) {
-        ta = document.createElement("textarea");
-        ta.value = link;
-        ta.setAttribute("readonly", "");
-        ta.style.position = "fixed";
-        ta.style.opacity = "0";
-        document.body.appendChild(ta);
-        ta.select();
-        copied = Boolean(document.execCommand("copy"));
-      }
-    } catch (e) {
-      void e;
-      copied = false;
-    } finally {
-      if (ta && ta.parentNode) ta.parentNode.removeChild(ta);
-    }
-    if (copied) showCopied();
-    else showFailed();
+    showFailed();
   }
 
   /**

@@ -3931,14 +3931,7 @@
           }, 3000);
         };
         copyViaClipboard(url, markCopied, function () {
-          var ok = false;
-          try {
-            ok = !!document.execCommand?.("copy");
-          } catch {
-            /* ignore */
-          }
-          if (ok) markCopied();
-          else if (wishShareStatus) {
+          if (wishShareStatus) {
             wishShareStatus.textContent = "Link selected \u2014 press Ctrl+C or Cmd+C to copy.";
           }
         });
