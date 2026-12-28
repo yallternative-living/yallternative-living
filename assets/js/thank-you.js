@@ -1090,15 +1090,42 @@
               !isBuyNow && kind === "pickup" ? readPickupMarket(sessionId) : "";
             var savedWorkshopIds = !isBuyNow ? readWorkshopIds(sessionId) : [];
             confirmOrder(summary.checkoutSource);
-            var hasPickupDetails = renderPickupDetails(kind, savedPickupMarket);
-            var hasWorkshopDetails = renderWorkshopDetails(kind, savedWorkshopIds);
-            if (ledeEl) {
-              ledeEl.textContent = nextStepsLede(
-                kind,
-                covered,
-                hasPickupDetails,
-                hasWorkshopDetails
-              );
+            var renderEventCards = function () {
+              var hasPickupDetails = renderPickupDetails(kind, savedPickupMarket);
+              var hasWorkshopDetails = renderWorkshopDetails(kind, savedWorkshopIds);
+              if (ledeEl) {
+                ledeEl.textContent = nextStepsLede(
+                  kind,
+                  covered,
+                  hasPickupDetails,
+                  hasWorkshopDetails
+                );
+              }
+            };
+            var needsEventHelpers =
+              (kind === "pickup" && Boolean(savedPickupMarket)) ||
+              (kind === "workshop" && savedWorkshopIds.length > 0);
+            if (
+              needsEventHelpers &&
+              typeof window !== "undefined" &&
+              !window.YL_EVENT_HELPERS &&
+              typeof document !== "undefined" &&
+              typeof document.createElement === "function" &&
+              (document.head || document.body)
+            ) {
+              var evScript = document.createElement("script");
+              evScript.src = "/assets/js/events-engine.js?v=2.0";
+              evScript.async = true;
+              evScript.onload = function () {
+                if (typeof window.YL_EVENTS_ENGINE === "function" && !window.YL_EVENT_HELPERS) {
+                  window.YL_EVENTS_ENGINE(window.__ylEventClock || {});
+                }
+                renderEventCards();
+              };
+              evScript.onerror = renderEventCards;
+              (document.head || document.body).appendChild(evScript);
+            } else {
+              renderEventCards();
             }
             if (amountDisplay) {
               amountDisplay.textContent = money(summary.amountTotalCents / 100);

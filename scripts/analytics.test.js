@@ -618,6 +618,8 @@ assert(
 /* --------------------------------------------------------------- 4. events */
 
 const mainJs = read("assets/js/main.js");
+const eventsEngineJs = read("assets/js/events-engine.js");
+const shopFiltersJs = read("assets/js/shop-filters.js");
 const shopToolsJs = read("assets/js/shop-tools.js");
 const cartJs = read("assets/js/cart.js");
 const thankYouJs = read("assets/js/thank-you.js");
@@ -629,11 +631,11 @@ const EVENTS = {
   "Add to Cart": [mainJs, ["product"]],
   "Variant Selected": [mainJs, ["product", "variant"]],
   "Wishlist Add": [mainJs, ["product"]],
-  "Site Search": [mainJs, ["length", "hasResults"]],
+  "Site Search": [shopFiltersJs, ["length", "hasResults"]],
   "Quiz Completed": [shopToolsJs, ["result"]],
   "Newsletter Signup": [mainJs, []],
   "Restock Alert": [mainJs, ["product"]],
-  "Market Alert Signup": [mainJs, []],
+  "Market Alert Signup": [eventsEngineJs, []],
   "Outbound Click": [mainJs, ["destination"]],
   "PWA Installed": [mainJs, []],
   "App Updated": [mainJs, []],
@@ -692,6 +694,8 @@ const FORBIDDEN_IN_CALLS =
   /\b(email|emailInput|typed|giftMessage|giftNote|recipient|sender|sessionId|session_id|normalized\.code|state\.giftMessage|searchInput\.value|value\.trim\(\)(?!\.length))\b/;
 [
   ["assets/js/main.js", mainJs],
+  ["assets/js/events-engine.js", eventsEngineJs],
+  ["assets/js/shop-filters.js", shopFiltersJs],
   ["assets/js/shop-tools.js", shopToolsJs],
   ["assets/js/cart.js", cartJs],
   ["assets/js/thank-you.js", thankYouJs]
@@ -711,7 +715,7 @@ const FORBIDDEN_IN_CALLS =
 /* Site Search specifically: the raw query used to be a property. */
 assert(
   /window\.plausible\("Site Search", \{\s*props: \{\s*length: value\.trim\(\)\.length,\s*hasResults:/.test(
-    mainJs
+    shopFiltersJs
   ),
   "Site Search reports the LENGTH of the query and whether it matched, never the query"
 );

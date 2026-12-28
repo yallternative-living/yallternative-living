@@ -247,10 +247,10 @@ function subscribe(env, email, createdAt, consentText) {
 
   /* ================================================ the consent sentence */
   console.log("\n--- the consent sentence ---");
-  await it("CONSENT_TEXT is the exact sentence assets/js/main.js renders under the input", () => {
-    const src = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
+  await it("CONSENT_TEXT is the exact sentence assets/js/events-engine.js renders under the input", () => {
+    const src = fs.readFileSync(path.join(ROOT, "assets/js/events-engine.js"), "utf8");
     const match = /var MARKET_ALERT_CONSENT = "([^"]+)";/.exec(src);
-    assert.ok(match, "main.js declares MARKET_ALERT_CONSENT");
+    assert.ok(match, "events-engine.js declares MARKET_ALERT_CONSENT");
     assert.equal(match[1], CONSENT_TEXT);
     assert.ok(src.includes('name="website_hp"'), "the form carries the website_hp honeypot");
     assert.ok(src.includes('action="/api/market-alerts"'), "and posts to /api/market-alerts");

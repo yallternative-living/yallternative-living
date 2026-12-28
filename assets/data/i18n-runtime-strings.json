@@ -13,7 +13,7 @@
     {
       "key": "auto.moreInfoRsvp.b097db",
       "text": "More Info / RSVP",
-      "source": "assets/js/main.js",
+      "source": "assets/js/events-engine.js",
       "verify": [
         "More Info / RSVP"
       ],
@@ -1413,7 +1413,7 @@
     {
       "key": "events.addToGoogleCalendar",
       "text": "Add to Google Calendar",
-      "source": "assets/js/main.js",
+      "source": "assets/js/events-engine.js",
       "verify": [
         "Add to Google Calendar<span class=\"sr-only\">"
       ],
@@ -1422,7 +1422,7 @@
     {
       "key": "events.directionsLabel",
       "text": "directions (opens in new tab)",
-      "source": "assets/js/main.js",
+      "source": "assets/js/events-engine.js",
       "verify": [
         "directions (opens in new tab)"
       ],
@@ -1431,7 +1431,7 @@
     {
       "key": "events.emailForMarketDates",
       "text": "Email address for market dates",
-      "source": "assets/js/main.js",
+      "source": "assets/js/events-engine.js",
       "verify": [
         "Email address for market dates"
       ],
@@ -1440,7 +1440,7 @@
     {
       "key": "events.emailMeNextMarketDate",
       "text": "Email Me the Next Market Date",
-      "source": "assets/js/main.js",
+      "source": "assets/js/events-engine.js",
       "verify": [
         "Email Me the Next Market Date"
       ],
@@ -1449,7 +1449,7 @@
     {
       "key": "events.emptyBody",
       "text": "No upcoming pop-ups are on the calendar yet. Every confirmed date lands on this page first, and we can send you a quick note before the next one.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/events-engine.js",
       "verify": [
         "No upcoming pop-ups are on the calendar yet.",
         "send you a quick note before the next one."
@@ -1459,7 +1459,7 @@
     {
       "key": "events.emptyTitle",
       "text": "Between Market Seasons",
-      "source": "assets/js/main.js",
+      "source": "assets/js/events-engine.js",
       "verify": [
         "Between Market Seasons"
       ],
@@ -1468,7 +1468,7 @@
     {
       "key": "events.hostEventCta",
       "text": "Run a market, fair, or Pride event and want us at your table?",
-      "source": "assets/js/main.js",
+      "source": "assets/js/events-engine.js",
       "verify": [
         "Run a market, fair, or Pride event and want us at your table?"
       ],
@@ -1477,7 +1477,7 @@
     {
       "key": "events.icalAppleCalendar",
       "text": "iCal / Apple Calendar (.ics)",
-      "source": "assets/js/main.js",
+      "source": "assets/js/events-engine.js",
       "verify": [
         "iCal / Apple Calendar (.ics)"
       ],
@@ -1486,7 +1486,7 @@
     {
       "key": "events.inviteUs",
       "text": "Invite us",
-      "source": "assets/js/main.js",
+      "source": "assets/js/events-engine.js",
       "verify": [
         "data-i18n=\"events.inviteUs\">Invite us<"
       ],
@@ -1495,7 +1495,7 @@
     {
       "key": "events.marketAlertConsent",
       "text": "One email the day before each market. Unsubscribe any time.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/events-engine.js",
       "verify": [
         "One email the day before each market. Unsubscribe any time."
       ],
@@ -1504,7 +1504,7 @@
     {
       "key": "events.reserveBooth",
       "text": "Reserve / Pick Up at This Booth",
-      "source": "assets/js/main.js",
+      "source": "assets/js/events-engine.js",
       "verify": [
         "Reserve / Pick Up at This Booth"
       ],
@@ -1513,7 +1513,7 @@
     {
       "key": "events.wantNextMarketDate",
       "text": "Want the next market date in your inbox?",
-      "source": "assets/js/main.js",
+      "source": "assets/js/events-engine.js",
       "verify": [
         "Want the next market date in your inbox?"
       ],
@@ -1865,7 +1865,7 @@
     {
       "key": "market.check",
       "text": "That didn't save. Check the email address and try again.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/events-engine.js",
       "verify": [
         "That didn't save. Check the email address and try again."
       ],
@@ -1874,7 +1874,7 @@
     {
       "key": "market.conn",
       "text": "That didn't save. Please check your connection and try again.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/events-engine.js",
       "verify": [
         "That didn't save. Please check your connection and try again."
       ],
@@ -1883,7 +1883,7 @@
     {
       "key": "market.error",
       "text": "That didn't save. Please try again in a moment.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/events-engine.js",
       "verify": [
         "market.error"
       ],
@@ -1892,7 +1892,7 @@
     {
       "key": "market.need",
       "text": "We need an email address to send the reminder to.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/events-engine.js",
       "verify": [
         "We need an email address to send the reminder to."
       ],
@@ -1901,7 +1901,7 @@
     {
       "key": "market.saved",
       "text": "You're on the list. We'll write the day before each market.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/events-engine.js",
       "verify": [
         "You're on the list. We'll write the day before each market."
       ],
@@ -1910,7 +1910,7 @@
     {
       "key": "market.saving",
       "text": "Saving...",
-      "source": "assets/js/main.js",
+      "source": "assets/js/events-engine.js",
       "verify": [
         "market.saving"
       ],
@@ -3289,7 +3289,7 @@
     {
       "key": "pdp.addItemToCart",
       "text": "Add Item to Cart",
-      "source": "assets/js/main.js",
+      "source": "assets/js/pdp-engine.js",
       "verify": [
         "pdp.addItemToCart"
       ]
@@ -3397,7 +3397,7 @@
     {
       "key": "pdp.selectItems",
       "text": "Select Items",
-      "source": "assets/js/main.js",
+      "source": "assets/js/pdp-engine.js",
       "verify": [
         "pdp.selectItems"
       ]
@@ -3907,7 +3907,7 @@
     {
       "key": "shop.inStockOnly",
       "text": "In-Stock Only",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-filters.js",
       "verify": [
         "In-Stock Only"
       ],
@@ -4588,7 +4588,7 @@
     {
       "key": "tpl.addSelectedToCart",
       "text": "Add Selected ({count}) to Cart",
-      "source": "assets/js/main.js",
+      "source": "assets/js/pdp-engine.js",
       "verify": [
         "tpl.addSelectedToCart"
       ]
@@ -4605,7 +4605,7 @@
     {
       "key": "tpl.allPastPopups",
       "text": "See All Past Pop-ups ({count})",
-      "source": "assets/js/main.js",
+      "source": "assets/js/events-engine.js",
       "verify": [
         "tpl.allPastPopups"
       ],
@@ -4720,7 +4720,7 @@
     {
       "key": "tpl.buyTickets",
       "text": "Buy Tickets — {price}",
-      "source": "assets/js/main.js",
+      "source": "assets/js/events-engine.js",
       "verify": [
         "tpl.buyTickets"
       ],
@@ -5100,7 +5100,7 @@
     {
       "key": "tpl.directionsApple",
       "text": "Get directions to {event} on Apple Maps",
-      "source": "assets/js/main.js",
+      "source": "assets/js/events-engine.js",
       "verify": [
         "tpl.directionsApple"
       ],
@@ -5109,7 +5109,7 @@
     {
       "key": "tpl.directionsGoogle",
       "text": "Get directions to {event} on Google Maps",
-      "source": "assets/js/main.js",
+      "source": "assets/js/events-engine.js",
       "verify": [
         "tpl.directionsGoogle"
       ],
@@ -5297,7 +5297,7 @@
     {
       "key": "tpl.getTickets",
       "text": "Get Tickets — {price}",
-      "source": "assets/js/main.js",
+      "source": "assets/js/events-engine.js",
       "verify": [
         "tpl.getTickets"
       ],
@@ -5322,7 +5322,7 @@
     {
       "key": "tpl.goToSlide",
       "text": "Go to slide {n}",
-      "source": "assets/js/main.js",
+      "source": "assets/js/events-engine.js",
       "verify": [
         "tpl.goToSlide"
       ],
@@ -6008,7 +6008,7 @@
     {
       "key": "tpl.sheetResultsOne",
       "text": "({count} result)",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-filters.js",
       "verify": [
         "tpl.sheetResultsOne"
       ],
@@ -6017,7 +6017,7 @@
     {
       "key": "tpl.sheetResultsOther",
       "text": "({count} results)",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-filters.js",
       "verify": [
         "tpl.sheetResultsOther"
       ],
@@ -6035,7 +6035,7 @@
     {
       "key": "tpl.shopCount",
       "text": "Showing {shown} of {total} goods",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-filters.js",
       "verify": [
         "tpl.shopCount"
       ],
@@ -6044,7 +6044,7 @@
     {
       "key": "tpl.shopNoMatch",
       "text": "Nothing matches \"{query}\" — try resetting your filters with the button below.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-filters.js",
       "verify": [
         "tpl.shopNoMatch"
       ],
@@ -6053,7 +6053,7 @@
     {
       "key": "tpl.shopNoMatchFilters",
       "text": "Nothing matches those filters — try resetting your filters with the button below.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-filters.js",
       "verify": [
         "tpl.shopNoMatchFilters"
       ],
@@ -6062,7 +6062,7 @@
     {
       "key": "tpl.shopSetCount",
       "text": "Showing {shown} of {total} gift sets",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-filters.js",
       "verify": [
         "tpl.shopSetCount"
       ],

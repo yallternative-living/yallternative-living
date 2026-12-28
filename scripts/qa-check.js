@@ -2647,12 +2647,14 @@ section("Retired third-party gift-card placeholder is gone; the real gift-card p
 /* ---------- 17) Shop on-site search wired ---------- */
 section("Shop on-site search wired");
 var mainJsText = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
+var shopFiltersJsText = fs.readFileSync(path.join(ROOT, "assets/js/shop-filters.js"), "utf8");
 if (/id="shopSearch"/.test(shopHtml)) ok("shop.html has #shopSearch input");
 else fail("shop.html", "#shopSearch input not found");
-if (/getElementById\("shopSearch"\)/.test(mainJsText)) ok("main.js reads #shopSearch");
+if (/getElementById\("shopSearch"\)/.test(mainJsText + "\n" + shopFiltersJsText))
+  ok("shop-filters.js reads #shopSearch");
 else
   fail(
-    "main.js",
+    "shop-filters.js",
     "doesn't reference #shopSearch -- search box would be inert markup with no listener"
   );
 
@@ -3755,6 +3757,9 @@ section("Every CMS feature switch is wired to real code");
   var haystack =
     [
       "assets/js/main.js",
+      "assets/js/events-engine.js",
+      "assets/js/shop-filters.js",
+      "assets/js/pdp-engine.js",
       "assets/js/shop-tools.js",
       "assets/js/order-status.js",
       "assets/js/cart.js",
