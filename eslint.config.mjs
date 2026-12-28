@@ -33,6 +33,7 @@ export default [
       "assets/js/events-data.js",
       "assets/js/site-reviews-data.js",
       "assets/js/content-data.js",
+      "assets/js/quiz-data.js",
       "assets/js/journal-data.js",
       "assets/js/social-feed-data.js",
       "assets/js/image-manifest.js"
