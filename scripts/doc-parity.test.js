@@ -102,7 +102,8 @@ const liveChecks = [
   ["Stripe orders lookup parity", docParity.checkStripeOrdersLookupParity],
   ["Retired Netlify & loyalty parity", docParity.checkRetiredNetlifyAndLoyaltyDocParity],
   ["Editing guide parity", docParity.checkEditingGuideParity],
-  ["Journal redirect doc parity", docParity.checkJournalRedirectDocParity]
+  ["Journal redirect doc parity", docParity.checkJournalRedirectDocParity],
+  ["Netlify build & minifier parity", docParity.checkNetlifyBuildAndMinifierParity]
 ];
 
 liveChecks.forEach(([name, checkFn]) => {
@@ -844,9 +845,11 @@ test("Project i18n parity passes on clean fixture and rejects retired claims and
       "PROJECT.md",
       "assets/js/main.js",
       "assets/js/cart.js",
+      "assets/js/translator.js",
       "workers/checkout.js",
       "faq.html",
-      "reviews.html"
+      "reviews.html",
+      "thank-you.html"
     ].forEach((rel) => copyRel(dir, rel));
   }
 
@@ -886,6 +889,12 @@ test("Project i18n parity passes on clean fixture and rejects retired claims and
         "\n- **Checkout strings are out of reach.** `workers/checkout.js` returns English JSON error strings, with no `locale` passed.\n",
       expectedSource: "workers/checkout.js",
       expectedToken: "Checkout strings are out of reach"
+    },
+    {
+      name: "retired <html lang> stays en claim",
+      snippet: '\n- **`<html lang>` stays `"en"` on purpose.**\n',
+      expectedSource: "assets/js/translator.js",
+      expectedToken: 'stays `"en"`'
     }
   ];
 
@@ -927,7 +936,7 @@ test("Project i18n parity passes on clean fixture and rejects retired claims and
   // Non-vacuous source check: stripping data-i18n from shipped HTML must fail
   withTempDir((dir) => {
     seedProjectFixture(dir);
-    ["faq.html", "reviews.html"].forEach((rel) => {
+    ["faq.html", "reviews.html", "thank-you.html"].forEach((rel) => {
       const p = path.join(dir, rel);
       fs.writeFileSync(
         p,
@@ -994,6 +1003,36 @@ test("Project i18n parity passes on clean fixture and rejects retired claims and
       "failure must name workers/checkout.js, params.append, and PROJECT.md: " + c.fails.join("; ")
     );
   });
+
+  // Non-vacuous source check: removing html[lang] synchronization from assets/js/translator.js must fail
+  withTempDir((dir) => {
+    seedProjectFixture(dir);
+    const translatorPath = path.join(dir, "assets/js/translator.js");
+    const before = fs.readFileSync(translatorPath, "utf8");
+    const mutated = before.replace(
+      /document\.documentElement\.setAttribute\(\s*["']lang["']\s*,\s*target\s*\)/,
+      "/* removed lang sync */"
+    );
+    assert.notStrictEqual(mutated, before, "translator.js mutation must apply");
+    fs.writeFileSync(translatorPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkProjectI18nParity(dir, c);
+    assert.ok(
+      c.fails.length > 0,
+      "expected non-vacuous failure when translator.js omits setAttribute('lang', target)"
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("assets/js/translator.js") &&
+          f.includes('document.documentElement.setAttribute("lang", target)') &&
+          f.includes("PROJECT.md")
+      ),
+      "failure must name assets/js/translator.js, setAttribute, and PROJECT.md: " +
+        c.fails.join("; ")
+    );
+  });
 });
 
 test("Test infra parity passes on clean fixture and rejects retired claims and vacuous sources", () => {
@@ -1004,6 +1043,8 @@ test("Test infra parity passes on clean fixture and rejects retired claims and v
       "scripts/i18n-new-strings.js",
       "assets/js/main.js",
       "assets/js/locales/es.js",
+      "assets/js/translator.js",
+      "scripts/translator.test.js",
       "scripts/search-enrich.test.js",
       "scripts/claims-review.test.js"
     ].forEach((rel) => copyRel(dir, rel));
@@ -1053,6 +1094,12 @@ test("Test infra parity passes on clean fixture and rejects retired claims and v
         "\nA pin asserts that **exactly one** string in `assets/data/products.json` trips a new category today.\n",
       expectedSource: "scripts/claims-review.test.js",
       expectedToken: "exactly one"
+    },
+    {
+      name: "retired <html lang> stays en claim",
+      snippet: '\nIt pins the language marking: `<html lang>` stays `"en"`.\n',
+      expectedSource: "scripts/translator.test.js",
+      expectedToken: 'stays `"en"`'
     }
   ];
 
@@ -1151,6 +1198,66 @@ test("Test infra parity passes on clean fixture and rejects retired claims and v
           f.includes("TEST_INFRA.md")
       ),
       "failure must name scripts/claims-review.test.js, liveHits.length === 0, and TEST_INFRA.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // Non-vacuous source check: removing html[lang] sync from assets/js/translator.js must fail
+  withTempDir((dir) => {
+    seedTestInfraFixture(dir);
+    const translatorPath = path.join(dir, "assets/js/translator.js");
+    const before = fs.readFileSync(translatorPath, "utf8");
+    const mutated = before.replace(
+      /document\.documentElement\.setAttribute\(\s*["']lang["']\s*,\s*target\s*\)/,
+      "/* removed */"
+    );
+    assert.notStrictEqual(mutated, before, "translator.js mutation must apply");
+    fs.writeFileSync(translatorPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkTestInfraParity(dir, c);
+    assert.ok(
+      c.fails.length > 0,
+      "expected non-vacuous failure when translator.js omits setAttribute('lang', target)"
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("assets/js/translator.js") &&
+          f.includes('document.documentElement.setAttribute("lang", target)') &&
+          f.includes("TEST_INFRA.md")
+      ),
+      "failure must name assets/js/translator.js, setAttribute, and TEST_INFRA.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // Non-vacuous source check: mutating lang="es" assertions in scripts/translator.test.js must fail
+  withTempDir((dir) => {
+    seedTestInfraFixture(dir);
+    const translatorTestPath = path.join(dir, "scripts/translator.test.js");
+    const before = fs.readFileSync(translatorTestPath, "utf8");
+    const mutated = before.replace(
+      /mockDocument\.documentElement\.getAttribute\(\s*["']lang["']\s*\)\s*,\s*["']es["']/g,
+      'mockDocument.documentElement.getAttribute("lang"), "en"'
+    );
+    assert.notStrictEqual(mutated, before, "translator.test.js mutation must apply");
+    fs.writeFileSync(translatorTestPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkTestInfraParity(dir, c);
+    assert.ok(
+      c.fails.length > 0,
+      'expected non-vacuous failure when translator.test.js no longer asserts lang="es"'
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("scripts/translator.test.js") &&
+          f.includes('lang="es"') &&
+          f.includes("TEST_INFRA.md")
+      ),
+      'failure must name scripts/translator.test.js, lang="es", and TEST_INFRA.md: ' +
         c.fails.join("; ")
     );
   });
@@ -2614,6 +2721,147 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
   });
 });
 
+test("Netlify build & minifier parity passes on clean fixture and rejects drift and vacuous sources", () => {
+  function seedNetlifyMinifyFixture(dir) {
+    ["AGENTS.md", "scripts/minify-assets.js", "netlify.toml"].forEach((rel) => copyRel(dir, rel));
+  }
+
+  // Positive fixture: clean copy passes
+  withTempDir((dir) => {
+    seedNetlifyMinifyFixture(dir);
+    const c = makeCollector();
+    docParity.checkNetlifyBuildAndMinifierParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
+  });
+
+  // Negative drift fixtures on AGENTS.md
+  const regressions = [
+    {
+      name: "omitting admin/*.js from AGENTS.md",
+      mutate: (src) => src.replace(/admin\/\*\.js/g, "other/*.js"),
+      expectedSource: "scripts/minify-assets.js",
+      expectedToken: "admin/*.js"
+    },
+    {
+      name: "omitting admin/*.css from AGENTS.md",
+      mutate: (src) => src.replace(/admin\/\*\.css/g, "other/*.css"),
+      expectedSource: "scripts/minify-assets.js",
+      expectedToken: "admin/*.css"
+    },
+    {
+      name: "claiming minification runs inside the publish directory",
+      mutate: (src) =>
+        src.replace(
+          "in place in the repo checkout before `scripts/prepare-publish.js` copies the allow-list into `dist/`",
+          "in place inside the publish directory"
+        ),
+      expectedSource: "netlify.toml",
+      expectedToken: "inside the publish directory"
+    },
+    {
+      name: "omitting ':(exclude)scripts/fixtures' from AGENTS.md",
+      mutate: (src) => src.replace(" ':(exclude)scripts/fixtures'", ""),
+      expectedSource: "netlify.toml",
+      expectedToken: ":(exclude)scripts/fixtures"
+    },
+    {
+      name: "adding stale extra exclude path to AGENTS.md",
+      mutate: (src) =>
+        src.replace(
+          "':(exclude)scripts/fixtures'",
+          "':(exclude)scripts/fixtures' ':(exclude)stale-extra'"
+        ),
+      expectedSource: "netlify.toml",
+      expectedToken: ":(exclude)stale-extra"
+    },
+    {
+      name: "stale 13 excluded paths count in AGENTS.md",
+      mutate: (src) => src.replace("14 excluded paths", "13 excluded paths"),
+      expectedSource: "netlify.toml",
+      expectedToken: "13 excluded paths"
+    }
+  ];
+
+  regressions.forEach(({ name, mutate, expectedSource, expectedToken }) => {
+    withTempDir((dir) => {
+      seedNetlifyMinifyFixture(dir);
+      const target = path.join(dir, "AGENTS.md");
+      const before = fs.readFileSync(target, "utf8");
+      const after = mutate(before);
+      assert.notStrictEqual(after, before, `fixture mutator for ${name} must modify AGENTS.md`);
+      fs.writeFileSync(target, after, "utf8");
+
+      const c = makeCollector();
+      docParity.checkNetlifyBuildAndMinifierParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected failure for ${name}`);
+      assert.ok(
+        c.fails.some(
+          (f) => f.includes(expectedSource) && f.includes(expectedToken) && f.includes("AGENTS.md")
+        ),
+        `failure for ${name} must name ${expectedSource}, ${expectedToken}, and AGENTS.md: ${c.fails.join("; ")}`
+      );
+    });
+  });
+
+  // Non-vacuous source-contract guards
+  const vacuousCases = [
+    {
+      name: "emptied JS_DIRS in scripts/minify-assets.js",
+      file: "scripts/minify-assets.js",
+      mutate: (src) => src.replace(/const JS_DIRS = \[[^\]]*\];/, "const JS_DIRS = [];"),
+      expectedSource: "scripts/minify-assets.js",
+      expectedToken: "JS_DIRS"
+    },
+    {
+      name: "emptied CSS_DIRS in scripts/minify-assets.js",
+      file: "scripts/minify-assets.js",
+      mutate: (src) => src.replace(/const CSS_DIRS = \[[^\]]*\];/, "const CSS_DIRS = [];"),
+      expectedSource: "scripts/minify-assets.js",
+      expectedToken: "CSS_DIRS"
+    },
+    {
+      name: "reordered minify-assets.js after prepare-publish.js in netlify.toml",
+      file: "netlify.toml",
+      mutate: (src) =>
+        src.replace(
+          "node scripts/minify-assets.js && node scripts/prepare-publish.js",
+          "node scripts/prepare-publish.js && node scripts/minify-assets.js"
+        ),
+      expectedSource: "netlify.toml",
+      expectedToken: "scripts/minify-assets.js"
+    },
+    {
+      name: "stripped exclude tokens from [build] ignore in netlify.toml",
+      file: "netlify.toml",
+      mutate: (src) => src.replace(/'(:(?:\([^)]*exclude[^)]*\))[^']+)'/g, ""),
+      expectedSource: "netlify.toml",
+      expectedToken: "[build] ignore"
+    }
+  ];
+
+  vacuousCases.forEach(({ name, file, mutate, expectedSource, expectedToken }) => {
+    withTempDir((dir) => {
+      seedNetlifyMinifyFixture(dir);
+      const target = path.join(dir, file);
+      const before = fs.readFileSync(target, "utf8");
+      const after = mutate(before);
+      assert.notStrictEqual(after, before, `vacuous mutator for ${name} must modify ${file}`);
+      fs.writeFileSync(target, after, "utf8");
+
+      const c = makeCollector();
+      docParity.checkNetlifyBuildAndMinifierParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected non-vacuous failure for ${name}`);
+      assert.ok(
+        c.fails.some(
+          (f) => f.includes(expectedSource) && f.includes(expectedToken) && f.includes("AGENTS.md")
+        ),
+        `vacuous failure for ${name} must name ${expectedSource}, ${expectedToken}, and AGENTS.md: ${c.fails.join("; ")}`
+      );
+    });
+  });
+});
+
 /* ---------- 3) Owner-safety & CI --hygiene-only integration ---------- */
 console.log("\n3. Owner-safety & qa-check.js --hygiene-only integration");
 
@@ -2631,7 +2879,7 @@ test("doc-parity.js uses only built-in Node modules and never reads assets/data/
   );
 });
 
-test("node scripts/qa-check.js --hygiene-only runs all 26 parity checks and exits 0", () => {
+test("node scripts/qa-check.js --hygiene-only runs all 27 parity checks and exits 0", () => {
   const res = spawnSync(process.execPath, [QA_CHECK, "--hygiene-only"], {
     cwd: ROOT,
     encoding: "utf8"
@@ -2665,7 +2913,8 @@ test("node scripts/qa-check.js --hygiene-only runs all 26 parity checks and exit
       res.stdout.includes("Retired Netlify & loyalty parity") &&
       res.stdout.includes("Editing guide parity") &&
       res.stdout.includes("Journal redirect doc parity") &&
-      res.stdout.includes("Editor docs hidden-key & drift guard"),
+      res.stdout.includes("Editor docs hidden-key & drift guard") &&
+      res.stdout.includes("Netlify build & minifier parity"),
     "expected all parity checks in --hygiene-only output"
   );
 });
