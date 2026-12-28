@@ -97,7 +97,7 @@ yourself.
 - **Price**: $8 USD
 - **Category**: Salves & Balms
 - **Availability**: In stock
-- **Description**: No essential oils, no added fragrance. Just a rich little 0.5 oz balm for lips, cuticles, and anywhere skin needs backup. Gentle enough for family use (supervise young children).
+- **Description**: No essential oils, no added fragrance. Just a rich little 0.5 oz balm for lips, cuticles, and anywhere skin needs backup. Made for family use (supervise young children).
 - **Product page**: https://yallternativeliving.com/products/miracle-balm.html
 
 ### Hush Y'all Magnesium Arnica Sleep Salve
@@ -123,7 +123,7 @@ yourself.
 - **Price**: $15 USD
 - **Category**: Body & Skin
 - **Availability**: Out of stock / coming soon (notify-me only)
-- **Description**: A rich, aluminum-free cream deodorant that melts on contact and dries smooth—no grease, no stickiness. Fresh, earthy lavender, cedarwood, orange, and tea tree in a 2 oz amber glass jar.
+- **Description**: A rich, aluminum-free cream deodorant that melts on contact and dries down smooth and non-greasy. Fresh, earthy lavender, cedarwood, orange, and tea tree in a 2 oz amber glass jar.
 - **Product page**: https://yallternativeliving.com/products/cream-deodorant.html
 - **Also on Etsy**: https://www.etsy.com/listing/4563048393/feral-but-fresh-cream-deodorant-natural
 
@@ -255,7 +255,7 @@ yourself.
 - **ID / slug**: `starter-self-care-set`
 - **Price**: $40 ($44 bought separately, 9% off)
 - **Includes**: Y'all Heal Now Miracle Frankincense Salve, Bourbon Vanilla Hand Scrub, Bug Off B*tch Natural Bug Spray
-- **Description**: The essential trio for anyone navigating life south of the Mason-Dixon: the do-everything salve folks keep reordering, the bourbon-vanilla scrub that gets your hands actually clean, and the outdoor mist nobody admits they need until August. Three of our most-reviewed goods, one easy yes.
+- **Description**: The essential trio for anyone navigating life south of the Mason-Dixon: the do-everything salve folks keep reordering, the bourbon-vanilla scrub that gets your hands actually clean, and the citronella porch mist that smells like August on the back steps. Three of our most-reviewed goods, one easy yes.
 
 ### Bourbon & Grit Gift Set
 - **ID / slug**: `bourbon-and-grit-set`
@@ -279,7 +279,7 @@ yourself.
 - **ID / slug**: `everyday-armor-kit`
 - **Price**: $27 ($30 bought separately, 10% off)
 - **Includes**: Protection Potion Keychain, Bug Off B*tch Natural Bug Spray, Lavender Epsom Salt Soak
-- **Description**: Everyday witchy armor, boxed up: a wax-sealed protection spell jar for your keys, the bug spray that tells mosquitoes to buzz off, naturally, and a lavender soak for taking up all the space you want in the tub. Grit and glitter for the ones who need it.
+- **Description**: Everyday witchy armor, boxed up: a wax-sealed protection spell jar for your keys, a citronella porch mist for long summer evenings, and a lavender soak for taking up all the space you want in the tub. Grit and glitter for the ones who need it.
 
 ### Gentle Landing Set
 - **ID / slug**: `gentle-landing-set`
@@ -291,7 +291,7 @@ yourself.
 - **ID / slug**: `discovery-flight`
 - **Price**: $46 ($54 bought separately, 15% off)
 - **Includes**: Y'all Heal Now Miracle Frankincense Salve, Bourbon Vanilla Hand Scrub, Lavender Epsom Salt Soak, Bug Off B*tch Natural Bug Spray
-- **Description**: Can't decide? Try a little of everything. Four bestselling picks for less than buying them solo: the salve everyone reorders, the bourbon-vanilla scrub, a lavender soak, and our DEET-free outdoor mist. A full tour of the shop in one box.
+- **Description**: Can't decide? Try a little of everything. Four bestselling picks for less than buying them solo: the salve everyone reorders, the bourbon-vanilla scrub, a lavender soak, and our citronella porch mist for long Southern evenings. A full tour of the shop in one box.
 
 ### Frost & Flannel Reset
 - **ID / slug**: `frost-flannel-reset`

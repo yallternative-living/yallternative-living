@@ -514,7 +514,7 @@ assert(botanicals.length > 0, "the glossary lists INCI botanicals to check again
   }
 
   const quizKey = keyFor(
-    "Answer 3 quick questions in our popup quiz to discover your personalized salve, soak, or " +
+    "Answer 4 quick questions in our popup quiz to discover your personalized salve, soak, or " +
       "potion match."
   );
   assert(quizKey !== null, "the quiz subtitle is in the dictionary");

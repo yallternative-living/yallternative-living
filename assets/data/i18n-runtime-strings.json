@@ -4393,10 +4393,11 @@
     },
     {
       "key": "thankYou.ledeWorkshopCovered",
-      "text": "Your workshop seat is reserved. Nothing was charged, so Stripe won't send a receipt: your confirmation comes by email from us at Y'allternative Living with your venue address, directions, and calendar links.",
+      "text": "Your workshop seat is reserved. Nothing was charged, so Stripe won't send a receipt: your confirmation email comes from us at Y'allternative Living with your venue address, directions, and calendar links.",
       "source": "assets/js/thank-you.js",
       "verify": [
         "Your workshop seat is reserved. ",
+        "Nothing was charged, so Stripe won't send a receipt: your confirmation email comes from us at Y'allternative Living",
         " with your venue address, directions, and calendar links."
       ],
       "note": "nextStepsLede(): $0, workshop"

@@ -317,7 +317,7 @@ window.YL_PRODUCTS = {
       "category": "salves",
       "price": 8,
       "image": "assets/img/miracle-balm.jpg",
-      "blurb": "No essential oils, no added fragrance. Just a rich little 0.5 oz balm for lips, cuticles, and anywhere skin needs backup. Gentle enough for family use (supervise young children).",
+      "blurb": "No essential oils, no added fragrance. Just a rich little 0.5 oz balm for lips, cuticles, and anywhere skin needs backup. Made for family use (supervise young children).",
       "stock": 185,
       "ingredients": [
         "Beeswax (Cera alba)",
@@ -512,7 +512,7 @@ window.YL_PRODUCTS = {
           "photo": "assets/img/cream-deodorant-alt1.jpg"
         }
       ],
-      "blurb": "A rich, aluminum-free cream deodorant that melts on contact and dries smooth—no grease, no stickiness. Fresh, earthy lavender, cedarwood, orange, and tea tree in a 2 oz amber glass jar.",
+      "blurb": "A rich, aluminum-free cream deodorant that melts on contact and dries down smooth and non-greasy. Fresh, earthy lavender, cedarwood, orange, and tea tree in a 2 oz amber glass jar.",
       "ingredients": [
         "Shea Butter",
         "Mango Butter",
@@ -1516,7 +1516,7 @@ window.YL_PRODUCTS = {
       ],
       "discountPercent": 10,
       "price": 40,
-      "blurb": "The essential trio for anyone navigating life south of the Mason-Dixon: the do-everything salve folks keep reordering, the bourbon-vanilla scrub that gets your hands actually clean, and the outdoor mist nobody admits they need until August. Three of our most-reviewed goods, one easy yes.",
+      "blurb": "The essential trio for anyone navigating life south of the Mason-Dixon: the do-everything salve folks keep reordering, the bourbon-vanilla scrub that gets your hands actually clean, and the citronella porch mist that smells like August on the back steps. Three of our most-reviewed goods, one easy yes.",
       "concerns": [
         "dry-skin",
         "sore-muscles",
@@ -1579,7 +1579,7 @@ window.YL_PRODUCTS = {
       ],
       "discountPercent": 10,
       "price": 27,
-      "blurb": "Everyday witchy armor, boxed up: a wax-sealed protection spell jar for your keys, the bug spray that tells mosquitoes to buzz off, naturally, and a lavender soak for taking up all the space you want in the tub. Grit and glitter for the ones who need it.",
+      "blurb": "Everyday witchy armor, boxed up: a wax-sealed protection spell jar for your keys, a citronella porch mist for long summer evenings, and a lavender soak for taking up all the space you want in the tub. Grit and glitter for the ones who need it.",
       "concerns": [
         "outdoor-defense",
         "sleep-relaxation",
@@ -1613,7 +1613,7 @@ window.YL_PRODUCTS = {
       ],
       "discountPercent": 15,
       "price": 46,
-      "blurb": "Can't decide? Try a little of everything. Four bestselling picks for less than buying them solo: the salve everyone reorders, the bourbon-vanilla scrub, a lavender soak, and our DEET-free outdoor mist. A full tour of the shop in one box.",
+      "blurb": "Can't decide? Try a little of everything. Four bestselling picks for less than buying them solo: the salve everyone reorders, the bourbon-vanilla scrub, a lavender soak, and our citronella porch mist for long Southern evenings. A full tour of the shop in one box.",
       "concerns": [
         "dry-skin",
         "sore-muscles",
