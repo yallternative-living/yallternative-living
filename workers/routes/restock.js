@@ -49,6 +49,7 @@ import {
   escapeHtml,
   json,
   readJson,
+  resolveSiteOrigin,
   stripControlChars
 } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
@@ -95,14 +96,8 @@ export const DEFAULT_RESTOCK_INTRO =
 export const LOW_STOCK_JOB = "low-stock";
 export const LOW_STOCK_HOUR = 8;
 
-const SITE_ORIGIN_FALLBACK = "https://yallternativeliving.com";
-
 /** A product id, as the catalogue spells them: `sleep-salve`, `tank-top`. */
 const PRODUCT_ID_RE = /^[a-z0-9][a-z0-9-]{0,80}$/;
-
-function siteOriginOf(env) {
-  return (env && env.SITE_ORIGIN) || SITE_ORIGIN_FALLBACK;
-}
 
 /** `site.automations` from content.json, or `{}`. */
 function automationsOf(site) {
@@ -594,7 +589,7 @@ export async function runRestockAlerts(env, ctx, now = Date.now()) {
 
   const { sendMarketingEmail } = await import("./retention-emails.js");
   const { hashEmail } = await import("../state/retention.js");
-  const siteOrigin = siteOriginOf(env);
+  const siteOrigin = resolveSiteOrigin(env);
   const intro = automationsOf(site).restockEmailIntro;
 
   let budget = RESTOCK_BATCH_LIMIT;
@@ -760,7 +755,7 @@ export async function runLowStockCheck(env, ctx, now = Date.now()) {
     row.waiting = pendingMap.get(row.id) || 0;
   }
 
-  const message = lowStockEmail(low, threshold, siteOriginOf(env));
+  const message = lowStockEmail(low, threshold, resolveSiteOrigin(env));
   const to = env.ORDER_NOTIFY_EMAIL || env.RESTOCK_NOTIFY_EMAIL || DEFAULT_NOTIFY_EMAIL;
   let ok = false;
   try {

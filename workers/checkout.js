@@ -218,8 +218,8 @@ import { checkRateLimit } from "./state/rate-limit.js";
 // each with its own copy of the string. The functions are retired and the
 // version is pinned once, in routes/stripe.js.
 import {
-  STRIPE_API_VERSION,
   cancelPaymentIntent,
+  stripeFetch,
   stripeGet,
   deleteCoupon,
   expireSession,
@@ -543,12 +543,7 @@ async function isTaxEnabled(env, ctx) {
   let probeSucceeded = false;
   let probeFailure = "";
   try {
-    const res = await fetch("https://api.stripe.com/v1/tax/settings", {
-      headers: {
-        Authorization: `Bearer ${env.STRIPE_SECRET_KEY}`,
-        "Stripe-Version": STRIPE_API_VERSION
-      }
-    });
+    const res = await stripeFetch(env, "/tax/settings");
     if (res.ok) {
       const settings = await res.json();
       active = settings && settings.status === "active";
@@ -672,13 +667,9 @@ async function createPickupCustomer(env, address, marketLabel) {
   params.append("shipping[address][country]", address.country);
   params.append("metadata[pickup_market]", truncate(marketLabel, 250));
 
-  const res = await fetch("https://api.stripe.com/v1/customers", {
+  const res = await stripeFetch(env, "/customers", {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${env.STRIPE_SECRET_KEY}`,
-      "Content-Type": "application/x-www-form-urlencoded",
-      "Stripe-Version": STRIPE_API_VERSION
-    },
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: params.toString()
   });
   if (!res.ok) return null;
@@ -3736,13 +3727,9 @@ async function handleCheckout(request, env, ctx, origin) {
       params.append("expires_at", String(Math.floor(Date.now() / 1000) + SESSION_EXPIRES_SECONDS));
 
       const createSession = async (body) => {
-        const res = await fetch("https://api.stripe.com/v1/checkout/sessions", {
+        const res = await stripeFetch(env, "/checkout/sessions", {
           method: "POST",
-          headers: {
-            Authorization: `Bearer ${env.STRIPE_SECRET_KEY}`,
-            "Content-Type": "application/x-www-form-urlencoded",
-            "Stripe-Version": STRIPE_API_VERSION
-          },
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
           body
         });
         return res.json();
