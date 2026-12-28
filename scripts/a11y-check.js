@@ -553,11 +553,17 @@ const INTERACTIVE_STATES = [
     pages: ["shop.html"],
     settle: 400,
     open: `
+      return (async function () {
       ${OPEN_HELPERS}
       var wishBtn = assertPresent(".wish-btn[data-id]", "a wishlist save button");
       wishBtn.click();
       var toggle = assertPresent("#wishToggle", "the wishlist drawer toggle");
       toggle.click();
+      /* wishlist-drawer.js loads on demand when #wishToggle is clicked. */
+      var deadline = Date.now() + 5000;
+      while (!document.querySelector("#wishDrawer.open") && Date.now() < deadline) {
+        await new Promise(function (r) { setTimeout(r, 25); });
+      }
       var drawer = assertPresent("#wishDrawer.open", "the wishlist drawer, open");
       if (drawer.getAttribute("role") !== "dialog") {
         throw new Error("expected #wishDrawer role=dialog, got " + drawer.getAttribute("role"));
@@ -576,6 +582,7 @@ const INTERACTIVE_STATES = [
         "#wishDrawer button, #wishDrawer a[href], #wishDrawer input," +
         " #wishDrawer select, #wishDrawer textarea"
       ).length + " controls";
+      })();
     `
   },
   {
