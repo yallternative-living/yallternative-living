@@ -261,6 +261,61 @@
       .catch(function () {});
   }
 
+  function handleShippingQuoteChange(ctrl, ev, extraQuoteFields, includeShippingRates) {
+    var current = ctrl.opts;
+    resolvePayload(current)
+      .then(function (payload) {
+        if (!payload || !Array.isArray(payload.items) || !payload.items.length) {
+          if (ev && typeof ev.reject === "function") ev.reject();
+          return null;
+        }
+        var quoteBody = Object.assign(
+          {},
+          payload,
+          {
+            action: "quote",
+            shippingAddress: ctrl.lastShippingAddress
+          },
+          extraQuoteFields || null
+        );
+        return postExpress(quoteBody);
+      })
+      .then(function (out) {
+        if (!out) return;
+        var res = out.res;
+        var data = out.data;
+        if (!res || !res.ok || !data || !data.ok) {
+          if (typeof current.onError === "function") {
+            current.onError(quoteErrorMessage(current, res, data));
+          }
+          if (ev && typeof ev.reject === "function") ev.reject();
+          return;
+        }
+        if (
+          typeof data.amountCents === "number" &&
+          data.amountCents >= STRIPE_MIN_CHARGE_CENTS &&
+          typeof ctrl.elements.update === "function"
+        ) {
+          ctrl.amountCents = data.amountCents;
+          ctrl.elements.update({ amount: data.amountCents });
+        }
+        if (ev && typeof ev.resolve === "function") {
+          var resolved = {};
+          if (includeShippingRates) {
+            resolved.shippingRates = Array.isArray(data.shippingRates) ? data.shippingRates : [];
+          }
+          resolved.lineItems = Array.isArray(data.lineItems) ? data.lineItems : undefined;
+          ev.resolve(resolved);
+        }
+      })
+      .catch(function () {
+        if (typeof current.onError === "function") {
+          current.onError(quoteErrorMessage(current, null, null));
+        }
+        if (ev && typeof ev.reject === "function") ev.reject();
+      });
+  }
+
   function mount(opts) {
     opts = opts || {};
     var surface = opts.surface || "cart";
@@ -401,100 +456,17 @@
         });
 
         element.on("shippingaddresschange", function (ev) {
-          var current = ctrl.opts;
           ctrl.lastShippingAddress = (ev && ev.address) || null;
-          resolvePayload(current)
-            .then(function (payload) {
-              if (!payload || !Array.isArray(payload.items) || !payload.items.length) {
-                if (ev && typeof ev.reject === "function") ev.reject();
-                return null;
-              }
-              var quoteBody = Object.assign({}, payload, {
-                action: "quote",
-                shippingAddress: ctrl.lastShippingAddress
-              });
-              return postExpress(quoteBody);
-            })
-            .then(function (out) {
-              if (!out) return;
-              var res = out.res;
-              var data = out.data;
-              if (!res || !res.ok || !data || !data.ok) {
-                if (typeof current.onError === "function") {
-                  current.onError(quoteErrorMessage(current, res, data));
-                }
-                if (ev && typeof ev.reject === "function") ev.reject();
-                return;
-              }
-              if (
-                typeof data.amountCents === "number" &&
-                data.amountCents >= STRIPE_MIN_CHARGE_CENTS &&
-                typeof ctrl.elements.update === "function"
-              ) {
-                ctrl.amountCents = data.amountCents;
-                ctrl.elements.update({ amount: data.amountCents });
-              }
-              if (ev && typeof ev.resolve === "function") {
-                ev.resolve({
-                  shippingRates: Array.isArray(data.shippingRates) ? data.shippingRates : [],
-                  lineItems: Array.isArray(data.lineItems) ? data.lineItems : undefined
-                });
-              }
-            })
-            .catch(function () {
-              if (typeof current.onError === "function") {
-                current.onError(quoteErrorMessage(current, null, null));
-              }
-              if (ev && typeof ev.reject === "function") ev.reject();
-            });
+          handleShippingQuoteChange(ctrl, ev, null, true);
         });
 
         element.on("shippingratechange", function (ev) {
-          var current = ctrl.opts;
-          resolvePayload(current)
-            .then(function (payload) {
-              if (!payload || !Array.isArray(payload.items) || !payload.items.length) {
-                if (ev && typeof ev.reject === "function") ev.reject();
-                return null;
-              }
-              var quoteBody = Object.assign({}, payload, {
-                action: "quote",
-                shippingAddress: ctrl.lastShippingAddress,
-                shippingRate: (ev && ev.shippingRate) || null
-              });
-              return postExpress(quoteBody);
-            })
-            .then(function (out) {
-              if (!out) return;
-              var res = out.res;
-              var data = out.data;
-              if (!res || !res.ok || !data || !data.ok) {
-                if (typeof current.onError === "function") {
-                  current.onError(quoteErrorMessage(current, res, data));
-                }
-                if (ev && typeof ev.reject === "function") ev.reject();
-                return;
-              }
-              if (
-                typeof data.amountCents === "number" &&
-                data.amountCents >= STRIPE_MIN_CHARGE_CENTS &&
-                typeof ctrl.elements.update === "function"
-              ) {
-                ctrl.amountCents = data.amountCents;
-                ctrl.elements.update({ amount: data.amountCents });
-              }
-              if (ev && typeof ev.resolve === "function") {
-                ev.resolve({
-                  lineItems: Array.isArray(data.lineItems) ? data.lineItems : undefined
-                });
-              }
-            })
-            .catch(function () {
-              if (typeof current.onError === "function") {
-                current.onError(quoteErrorMessage(current, null, null));
-              }
-              if (ev && typeof ev.reject === "function") ev.reject();
-            });
+          handleShippingQuoteChange(
+            ctrl,
+            ev,
+            { shippingRate: (ev && ev.shippingRate) || null },
+            false
+          );
         });
 
         element.on("confirm", function (ev) {
