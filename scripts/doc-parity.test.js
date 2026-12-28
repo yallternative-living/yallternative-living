@@ -460,7 +460,10 @@ test("Development guide parity passes on clean fixture and rejects each retired 
       "scripts/optimize-images.js",
       ".github/workflows/cms-publish.yml",
       "admin/cms-labels.js",
-      "cms-auth/wrangler.toml"
+      "cms-auth/wrangler.toml",
+      "scripts/minify-assets.js",
+      "netlify.toml",
+      "workers/checkout.js"
     ].forEach((rel) => copyRel(dir, rel));
   }
 
@@ -624,6 +627,63 @@ test("Development guide parity passes on clean fixture and rejects each retired 
         ),
       expectedSource: "cms-auth/wrangler.toml",
       expectedToken: "www.yallternativeliving.com"
+    },
+    {
+      name: "stale minute or two publish timing in Quick-Start Guide",
+      mutate: (doc) =>
+        doc.replace(
+          /waits through a 3-minute quiet debounce window[^\n]*/,
+          "automatically sends the updates to the website. The live site will rebuild and update itself in about a minute or two."
+        ),
+      expectedSource: ".github/workflows/cms-publish.yml",
+      expectedToken: "minute or two"
+    },
+    {
+      name: "stale href=index.html in Section 5 header boilerplate",
+      mutate: (doc) =>
+        doc.replace('<a class="brand" href="/"', '<a class="brand" href="index.html"'),
+      expectedSource: "netlify.toml",
+      expectedToken: 'href="index.html"'
+    },
+    {
+      name: "stale /index.html in Section 6 footer root-absolute link example",
+      mutate: (doc) =>
+        doc.replace(
+          "path (`/`, `/shop.html`, `/faq.html`, etc.)",
+          "path (`/index.html`, `/shop.html`, `/faq.html`, etc.)"
+        ),
+      expectedSource: "netlify.toml",
+      expectedToken: "/index.html"
+    },
+    {
+      name: "missing admin/*.js and admin/*.css from Section 12 minifier scope",
+      mutate: (doc) =>
+        doc.replace(
+          "`admin/*.js`, `assets/css/*.css`, and `admin/*.css`",
+          "and `assets/css/*.css`"
+        ),
+      expectedSource: "scripts/minify-assets.js",
+      expectedToken: "admin/*.js"
+    },
+    {
+      name: "stale Stripe Promotion Code gift card redemption claim in Section 18",
+      mutate: (doc) =>
+        doc.replace(
+          /Gift card balances live in the `GiftCardLedger` Durable Object[\s\S]*?altogether\)\./,
+          "This site redeems a gift card as a Stripe Promotion Code (an `amount_off` coupon)."
+        ),
+      expectedSource: "workers/checkout.js",
+      expectedToken: "Stripe Promotion Code"
+    },
+    {
+      name: "stale unbuilt balance-tracking backend claim in Section 18",
+      mutate: (doc) =>
+        doc.replace(
+          /3\. \*\*Apply stored-value balances[\s\S]*?custom payment flow\./,
+          "3. **Replace coupons with real stored-value balances**, so a redemption is applied after tax rather than before. Correct, and much more work, it means a balance-tracking backend."
+        ),
+      expectedSource: "workers/checkout.js",
+      expectedToken: "balance-tracking backend"
     }
   ];
 
@@ -710,6 +770,66 @@ test("Development guide parity passes on clean fixture and rejects each retired 
       "failure must name scripts/build-site-data.js, renderTawkChatHtml, and docs/DEVELOPMENT.md: " +
         c.fails.join("; ")
     );
+  });
+
+  // Vacuous-extraction guards for newly added dev-guide source contracts
+  const newDevVacuousCases = [
+    {
+      name: "removed admin from JS_DIRS in scripts/minify-assets.js",
+      file: "scripts/minify-assets.js",
+      mutate: (src) =>
+        src.replace(
+          'const JS_DIRS = ["assets/js", "assets/js/modules", "assets/js/locales", "admin"];',
+          'const JS_DIRS = ["assets/js", "assets/js/modules", "assets/js/locales"];'
+        ),
+      expectedSource: "scripts/minify-assets.js",
+      expectedToken: "JS_DIRS"
+    },
+    {
+      name: "removed /index.html -> / redirect in netlify.toml",
+      file: "netlify.toml",
+      mutate: (src) => src.replace('from = "/index.html"', 'from = "/removed.html"'),
+      expectedSource: "netlify.toml",
+      expectedToken: "/index.html"
+    },
+    {
+      name: "removed ephemeral /coupons creation in workers/checkout.js",
+      file: "workers/checkout.js",
+      mutate: (src) => src.replace('stripePost(env, "/coupons"', 'stripePost(env, "/removed"'),
+      expectedSource: "workers/checkout.js",
+      expectedToken: "/coupons"
+    },
+    {
+      name: "removed sleep 180 debounce in .github/workflows/cms-publish.yml",
+      file: ".github/workflows/cms-publish.yml",
+      mutate: (src) => src.replace("sleep 180", "sleep 0"),
+      expectedSource: ".github/workflows/cms-publish.yml",
+      expectedToken: "sleep 180"
+    }
+  ];
+
+  newDevVacuousCases.forEach(({ name, file, mutate, expectedSource, expectedToken }) => {
+    withTempDir((dir) => {
+      seedDevGuideFixture(dir);
+      const target = path.join(dir, file);
+      const before = fs.readFileSync(target, "utf8");
+      const after = mutate(before);
+      assert.notStrictEqual(after, before, `vacuous mutator for ${name} must modify ${file}`);
+      fs.writeFileSync(target, after, "utf8");
+
+      const c = makeCollector();
+      docParity.checkDevelopmentGuideParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected vacuous-extraction failure for ${name}`);
+      assert.ok(
+        c.fails.some(
+          (f) =>
+            f.includes(expectedSource) &&
+            f.includes(expectedToken) &&
+            f.includes("docs/DEVELOPMENT.md")
+        ),
+        `vacuous failure for ${name} must name ${expectedSource}, ${expectedToken}, and docs/DEVELOPMENT.md: ${c.fails.join("; ")}`
+      );
+    });
   });
 });
 
@@ -1427,6 +1547,76 @@ test("Setup guide hidden fields parity passes on clean fixture and rejects owner
       "failure must report 0 extracted hidden fields, source, and target doc: " + c.fails.join("; ")
     );
   });
+
+  // Negative fixture 4: omitting stripePublishableKey or turnstileSiteKey fails
+  for (const field of ["stripePublishableKey", "turnstileSiteKey"]) {
+    withTempDir((dir) => {
+      copyRel(dir, "admin/config.yml");
+      const setupPath = copyRel(dir, "docs/SETUP-GUIDE.md");
+      const doc = fs.readFileSync(setupPath, "utf8");
+      const mutated = doc.replace(new RegExp("`" + field + "`", "g"), "`removedKey`");
+      assert.notStrictEqual(mutated, doc, `missing ${field} mutation must apply`);
+      fs.writeFileSync(setupPath, mutated, "utf8");
+
+      const c = makeCollector();
+      docParity.checkSetupGuideHiddenFieldsParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected failure when ${field} is missing from Step 9`);
+      assert.ok(
+        c.fails.some(
+          (f) =>
+            f.includes("admin/config.yml") && f.includes(field) && f.includes("docs/SETUP-GUIDE.md")
+        ),
+        `failure must name admin/config.yml, ${field}, and docs/SETUP-GUIDE.md: ${c.fails.join("; ")}`
+      );
+    });
+  }
+
+  // Negative fixture 5: stale "All seven integration fields" count fails
+  withTempDir((dir) => {
+    copyRel(dir, "admin/config.yml");
+    const setupPath = copyRel(dir, "docs/SETUP-GUIDE.md");
+    const doc = fs.readFileSync(setupPath, "utf8");
+    const mutated = doc.replace("All nine", "All seven");
+    assert.notStrictEqual(mutated, doc, "stale seven count mutation must apply");
+    fs.writeFileSync(setupPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkSetupGuideHiddenFieldsParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure on stale All seven integration fields count");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("admin/config.yml") &&
+          f.includes("All seven integration fields") &&
+          f.includes("docs/SETUP-GUIDE.md")
+      ),
+      "failure must name admin/config.yml, All seven integration fields, and docs/SETUP-GUIDE.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // Negative fixture 6: vacuous extraction guard (missing Checkout & spam protection anchor)
+  withTempDir((dir) => {
+    const cfgPath = copyRel(dir, "admin/config.yml");
+    copyRel(dir, "docs/SETUP-GUIDE.md");
+    const cfg = fs.readFileSync(cfgPath, "utf8");
+    const mutated = cfg.replace("# --- Checkout & spam protection", "# --- Removed anchor");
+    assert.notStrictEqual(mutated, cfg, "anchor removal mutation must apply");
+    fs.writeFileSync(cfgPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkSetupGuideHiddenFieldsParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected non-vacuous failure when section anchor is missing");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("Checkout & spam protection") &&
+          f.includes("admin/config.yml") &&
+          f.includes("docs/SETUP-GUIDE.md")
+      ),
+      "failure must report missing Checkout & spam protection anchor: " + c.fails.join("; ")
+    );
+  });
 });
 
 test("Owner guide login label parity passes on clean fixture and rejects Sign in with Token", () => {
@@ -1780,10 +1970,13 @@ test("Editing guide parity passes on clean fixture and rejects stale claims and 
   function seedEditingGuideFixture(dir) {
     [
       "docs/EDITING-GUIDE.md",
+      "admin/help.html",
       "admin/index.html",
       "admin/admin.css",
       "admin/config.yml",
-      "admin/preview-templates.js"
+      "admin/preview-templates.js",
+      "admin/cms-validation-rules.js",
+      "admin/copy-claims-rules.js"
     ].forEach((rel) => copyRel(dir, rel));
   }
 
@@ -1911,6 +2104,41 @@ test("Editing guide parity passes on clean fixture and rejects stale claims and 
       mutate: (doc) => doc.replace("Enter the **Sale price**", "Enter the **Sale price ($)**"),
       expectedSource: "admin/config.yml",
       expectedToken: "Sale price ($)"
+    },
+    {
+      name: "stale Social Feed Backup placed under Store Operations",
+      mutate: (doc) =>
+        doc
+          .replace(
+            "6. **Social Feed Backup** — Backup Instagram posts shown in the homepage photo strip if the live Behold feed from `@yallternativeliving` is off, blank, or temporarily unreachable.\n",
+            ""
+          )
+          .replace(
+            "3. **Customer Reviews** — Publish customer reviews and choose which glowing testimonials feature on the homepage carousel.",
+            "3. **Customer Reviews** — Publish customer reviews and choose which glowing testimonials feature on the homepage carousel.\n4. **Social Feed Backup** — Backup Instagram posts."
+          ),
+      expectedSource: "admin/config.yml",
+      expectedToken: "Social Feed Backup"
+    },
+    {
+      name: "stale Extra search words instruction telling editors to add symptoms and conditions",
+      mutate: (doc) =>
+        doc.replace(
+          /Symptoms, named conditions, medical\/treatment words[\s\S]*?or `"porch nights"`\)\./,
+          "Symptoms and conditions still stay out of Search keywords: those go under **Site Settings → Search settings → Extra search words**."
+        ),
+      expectedSource: "admin/cms-validation-rules.js",
+      expectedToken: "search-synonyms-banned-term"
+    },
+    {
+      name: "missing prescription hard-block note in docs/EDITING-GUIDE.md",
+      mutate: (doc) =>
+        doc.replace(
+          /For most flagged phrases, it never changes your words[\s\S]*?or "routine"\)\./,
+          "It never changes your words and still lets you save."
+        ),
+      expectedSource: "admin/copy-claims-rules.js",
+      expectedToken: "prescription"
     }
   ];
 
@@ -1936,6 +2164,33 @@ test("Editing guide parity passes on clean fixture and rejects stale claims and 
         `failure for ${name} must name ${expectedSource}, ${expectedToken}, and docs/EDITING-GUIDE.md: ${c.fails.join("; ")}`
       );
     });
+  });
+
+  // Negative fixture: missing prescription hard-block note in admin/help.html
+  withTempDir((dir) => {
+    seedEditingGuideFixture(dir);
+    const helpFile = path.join(dir, "admin/help.html");
+    const before = fs.readFileSync(helpFile, "utf8");
+    const after = before.replace(
+      /however, "prescription" and "prescriptions" hard-block saving until you rephrase them;\s*/i,
+      ""
+    );
+    assert.notStrictEqual(after, before, "admin/help.html prescription mutator must modify file");
+    fs.writeFileSync(helpFile, after, "utf8");
+
+    const c = makeCollector();
+    docParity.checkEditingGuideParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure when admin/help.html omits prescription block");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("admin/copy-claims-rules.js") &&
+          f.includes("prescription") &&
+          f.includes("admin/help.html")
+      ),
+      "failure must name admin/copy-claims-rules.js, prescription, and admin/help.html: " +
+        c.fails.join("; ")
+    );
   });
 
   // Vacuous-extraction guards: removing any source contract must fail
@@ -2003,6 +2258,34 @@ test("Editing guide parity passes on clean fixture and rejects stale claims and 
       mutate: (src) => src.replace("- name: squareSkus", "- name: removedSquareSkus"),
       expectedSource: "admin/config.yml",
       expectedToken: "squareSkus"
+    },
+    {
+      name: "removed Social Feed Backup from Global Configuration singletons in admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) => src.replace('label: "Social Feed Backup"', 'label: "Removed Backup"'),
+      expectedSource: "admin/config.yml",
+      expectedToken: "Social Feed Backup"
+    },
+    {
+      name: "removed search-synonyms-banned-term from admin/cms-validation-rules.js",
+      file: "admin/cms-validation-rules.js",
+      mutate: (src) => src.replace(/"search-synonyms-banned-term"/g, '"removed-synonym-rule"'),
+      expectedSource: "admin/cms-validation-rules.js",
+      expectedToken: "search-synonyms-banned-term"
+    },
+    {
+      name: "removed prescription term from admin/copy-claims-rules.js",
+      file: "admin/copy-claims-rules.js",
+      mutate: (src) => src.replace('term: "prescription"', 'term: "removed_term"'),
+      expectedSource: "admin/copy-claims-rules.js",
+      expectedToken: "prescription"
+    },
+    {
+      name: "removed copy-prescription-word from admin/cms-validation-rules.js",
+      file: "admin/cms-validation-rules.js",
+      mutate: (src) => src.replace(/"copy-prescription-word"/g, '"removed-prescription-rule"'),
+      expectedSource: "admin/cms-validation-rules.js",
+      expectedToken: "copy-prescription-word"
     }
   ];
 

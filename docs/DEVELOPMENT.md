@@ -31,7 +31,7 @@ I've set up a simple **Website Dashboard** where you can edit the site's content
   - Markets & Events: Add upcoming market dates or move past dates to "recent appearances."
   - FAQ List: Change the customer questions and answers.
   - Shop Info: Edit the shop description or banner texts.
-- How it works: When you make changes and click **Save**, the system automatically sends the updates to the website. The live site will rebuild and update itself in about a minute or two.
+- How it works: When you make changes and click **Save**, the system waits through a 3-minute quiet debounce window (`sleep 180` in `.github/workflows/cms-publish.yml`) to batch consecutive edits together, then runs the ~5–10 minute build and QA pipeline (`admin/config.yml`) before updating the live site — or tap **Publish Now** in the bottom-right corner of `/admin` to skip the 3-minute wait.
 - For technical setup (if you want me to walk you through it): See [Section 20 (CMS Auth Setup)](#20-product-editor-sveltia-cms-at-admin-explained).
 
 ### 2. Checklist to Launch Your Store (Linking Your Tools)
@@ -294,7 +294,7 @@ whichever nav link matches the current page; the others should have no
   <a class="skip-link" href="#main-content">Skip to content</a>
   <header class="site-header">
     <nav class="nav" aria-label="Main Navigation">
-      <a class="brand" href="index.html" aria-label="Y'allternative Living home">
+      <a class="brand" href="/" aria-label="Y'allternative Living home">
         <picture>
           <source type="image/avif" srcset="/assets/img-optimized/logo-48.avif 48w, /assets/img-optimized/logo-96.avif 96w, /assets/img-optimized/logo-144.avif 144w, /assets/img-optimized/logo-192.avif 192w" sizes="48px" />
           <source type="image/webp" srcset="/assets/img-optimized/logo-48.webp 48w, /assets/img-optimized/logo-96.webp 96w, /assets/img-optimized/logo-144.webp 144w, /assets/img-optimized/logo-192.webp 192w" sizes="48px" />
@@ -308,7 +308,7 @@ whichever nav link matches the current page; the others should have no
         <span class="brand-word">Y'allternative <small>Living</small></span>
       </a>
       <ul class="nav-links" id="navLinks">
-        <li><a href="index.html">Home</a></li>
+        <li><a href="/">Home</a></li>
         <li><a href="shop.html">Shop</a></li>
         <li><a href="events.html">Events</a></li>
         <li><a href="about.html">Our Story</a></li>
@@ -412,9 +412,10 @@ Notes:
 - `<main id="main-content">` opens in the header block above and is closed
   right before the footer, everything page-specific goes between them.
 - Every internal link inside `assets/data/footer.html` uses a root-absolute
-  path (`/index.html`, `/shop.html`, `/faq.html`, etc.) so the same injected
+  path (`/`, `/shop.html`, `/faq.html`, etc.) so the same injected
   footer resolves cleanly from top-level pages, nested `products/*.html` and
-  `journal/*.html` pages, and `404.html` served at arbitrary paths.
+  `journal/*.html` pages, and `404.html` served at arbitrary paths (and matches
+  the 301 redirect from `/index.html` to canonical `/` in `netlify.toml`).
 - The deferred script list above matches `index.html`; other pages load the
   shared core (`content-data.js`, `products-data.js`, `storefront-utils.js`,
   `modules/a11y-focus-live.js`, `dispatch.js`, `main.js`, `cart.js`,
@@ -872,8 +873,8 @@ minification (`minify-assets.js`), and finally `prepare-publish.js` to assemble
 the allow-listed `dist/` publish directory. `optimize-images.js` requires
 **sharp**, a devDependency, while `minify-assets.js` requires **esbuild**,
 another. The minifier runs after everything that writes those files, on purpose:
-it shrinks `assets/js/*.js`, `assets/js/modules/*.js`, `assets/js/locales/*.js`
-and `assets/css/*.css` in place in Netlify's checkout and nothing it writes is
+it shrinks `assets/js/*.js`, `assets/js/modules/*.js`, `assets/js/locales/*.js`,
+`admin/*.js`, `assets/css/*.css`, and `admin/*.css` in place in Netlify's checkout and nothing it writes is
 ever committed, the
 repository stays readable source, which is what every test runs against. It
 never touches `sw.js` or any HTML, and file names do not change.
@@ -1304,15 +1305,19 @@ returns the code's current and original amounts from the Durable Object ledger. 
 section 8a.
 
 **Gift cards and sales tax, a known gap, only relevant once tax is on.**
-This site redeems a gift card as a Stripe Promotion Code (an `amount_off`
-coupon), which means Stripe classifies a redemption as a _discount_ and
-rates the reduced amount. Tax law generally treats a gift card as a _payment
-method_ instead: tax the full price, then let the card pay part of the total
-including that tax. Combined with the fact that gift cards are correctly
-untaxed at purchase (tax code `txcd_10502000`), an order paid entirely with
-a gift card currently collects no sales tax at either end, purchase or
-redemption. Nobody is over-charged; the shortfall would land on Savanna at
-filing time.
+Gift card balances live in the `GiftCardLedger` Durable Object
+(`workers/state/gift-card-ledger.js`), and at checkout `workers/checkout.js`
+applies a redemption to Stripe as a single-use ephemeral `amount_off` Stripe
+Coupon (`duration: "once"`, `max_redemptions: "1"` — not a Stripe Promotion
+Code; `workers/routes/stripe-webhook.js` ignores Promotion Codes altogether).
+Because the redemption reaches Stripe as an `amount_off` coupon, Stripe
+classifies it as a _discount_ and rates the reduced amount. Tax law generally
+treats a gift card as a _payment method_ instead: tax the full price, then let
+the card pay part of the total including that tax. Combined with the fact that
+gift cards are correctly untaxed at purchase (tax code `txcd_10502000`), an
+order paid entirely with a gift card currently collects no sales tax at either
+end, purchase or redemption. Nobody is over-charged; the shortfall would land
+on Savanna at filing time.
 
 Scale matters here before anyone panics: this only bites once
 `STRIPE_TAX_ENABLED` is on (see section 8), and only in proportion to how
@@ -1327,10 +1332,12 @@ cheapest first:
    _total_ tax, just at the wrong moment and from the buyer rather than the
    recipient. Most states specifically prohibit taxing a gift-card sale, so
    check before choosing this.
-3. **Replace coupons with real stored-value balances**, so a redemption is
-   applied after tax rather than before. Correct, and much more work, it
-   means a balance-tracking backend (the gift-card ledger Durable Object in
-   `workers/state/` is the natural home for it).
+3. **Apply stored-value balances after tax at payment time.** The
+   `GiftCardLedger` Durable Object in `workers/state/` already tracks real
+   balances, holds, partial redemptions, and refunds; the remaining blocker is
+   that Stripe Checkout does not accept external stored value as a post-tax
+   payment method, so changing the tax treatment would require Stripe support
+   for stored-value tender or a custom payment flow.
 
 ## 19. Live chat, explained
 

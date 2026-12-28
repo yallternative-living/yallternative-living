@@ -1568,6 +1568,9 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
   const cmsPublishPath = ".github/workflows/cms-publish.yml";
   const cmsLabelsPath = "admin/cms-labels.js";
   const cmsAuthWranglerPath = "cms-auth/wrangler.toml";
+  const minifyAssetsPath = "scripts/minify-assets.js";
+  const netlifyTomlPath = "netlify.toml";
+  const checkoutWorkerPath = "workers/checkout.js";
 
   const doc = readRel(root, docPath, { fail });
   const buildSrc = readRel(root, buildPath, { fail });
@@ -1583,6 +1586,9 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
   const cmsPublishSrc = readRel(root, cmsPublishPath, { fail });
   const cmsLabelsSrc = readRel(root, cmsLabelsPath, { fail });
   const cmsAuthWranglerSrc = readRel(root, cmsAuthWranglerPath, { fail });
+  const minifyAssetsSrc = readRel(root, minifyAssetsPath, { fail });
+  const netlifyTomlSrc = readRel(root, netlifyTomlPath, { fail });
+  const checkoutWorkerSrc = readRel(root, checkoutWorkerPath, { fail });
   if (
     doc === null ||
     buildSrc === null ||
@@ -1597,7 +1603,10 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
     optimizeImagesSrc === null ||
     cmsPublishSrc === null ||
     cmsLabelsSrc === null ||
-    cmsAuthWranglerSrc === null
+    cmsAuthWranglerSrc === null ||
+    minifyAssetsSrc === null ||
+    netlifyTomlSrc === null ||
+    checkoutWorkerSrc === null
   ) {
     return;
   }
@@ -1751,10 +1760,101 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
     return;
   }
 
+  // Non-vacuous extraction of JS_DIRS and CSS_DIRS from scripts/minify-assets.js
+  const jsDirsMatch = /\bconst\s+JS_DIRS\s*=\s*\[([^\]]+)\]/.exec(minifyAssetsSrc);
+  const cssDirsMatch = /\bconst\s+CSS_DIRS\s*=\s*\[([^\]]+)\]/.exec(minifyAssetsSrc);
+  const jsDirs = jsDirsMatch
+    ? [...jsDirsMatch[1].matchAll(/["']([^"']+)["']/g)].map((m) => m[1])
+    : [];
+  const cssDirs = cssDirsMatch
+    ? [...cssDirsMatch[1].matchAll(/["']([^"']+)["']/g)].map((m) => m[1])
+    : [];
+  if (
+    jsDirs.length === 0 ||
+    cssDirs.length === 0 ||
+    !jsDirs.includes("admin") ||
+    !cssDirs.includes("admin")
+  ) {
+    fail(
+      `Development guide parity (${minifyAssetsPath} -> ${docPath})`,
+      `could not extract non-empty JS_DIRS/CSS_DIRS including "admin" in ${minifyAssetsPath}`
+    );
+    return;
+  }
+
+  // Non-vacuous extraction of canonical / redirect from netlify.toml
+  if (
+    !/\[\[redirects\]\][\s\S]{0,120}?from\s*=\s*["']\/index\.html["'][\s\S]{0,120}?to\s*=\s*["']\/["'][\s\S]{0,120}?status\s*=\s*301\b/.test(
+      netlifyTomlSrc
+    )
+  ) {
+    fail(
+      `Development guide parity (${netlifyTomlPath} -> ${docPath})`,
+      `could not locate 301 redirect from "/index.html" to "/" in ${netlifyTomlPath}`
+    );
+    return;
+  }
+
+  // Non-vacuous extraction of GiftCardLedger + ephemeral /coupons contract from workers/checkout.js
+  if (
+    !/\bGiftCardLedger\b/.test(checkoutWorkerSrc) ||
+    !/stripePost\s*\(\s*env\s*,\s*["']\/coupons["'][\s\S]{0,300}?\bamount_off\b[\s\S]{0,200}?\bmax_redemptions\s*:\s*["']1["']/.test(
+      checkoutWorkerSrc
+    )
+  ) {
+    fail(
+      `Development guide parity (${checkoutWorkerPath} -> ${docPath})`,
+      `could not locate GiftCardLedger and single-use ephemeral /coupons redemption contract in ${checkoutWorkerPath}`
+    );
+    return;
+  }
+
+  // Non-vacuous extraction of 3-minute debounce (sleep 180) from .github/workflows/cms-publish.yml
+  // and ~5-10 min pipeline timing from admin/config.yml
+  if (!/\bsleep\s+180\b/.test(cmsPublishSrc)) {
+    fail(
+      `Development guide parity (${cmsPublishPath} -> ${docPath})`,
+      `could not locate 3-minute debounce ("sleep 180") in ${cmsPublishPath}`
+    );
+    return;
+  }
+  if (!/5[–-]10\s*min\b/i.test(adminConfigSrc)) {
+    fail(
+      `Development guide parity (${adminConfigPath} -> ${docPath})`,
+      `could not locate 5–10 min publish pipeline timing in ${adminConfigPath}`
+    );
+    return;
+  }
+
+  const quickStartSection = extractMarkdownSection(doc, /^### 1\. How to Edit\b/m, /^### 2\./m);
+  const section5 = extractMarkdownSection(doc, /^## 5\./m, /^## 6\./m);
+  const section6 = extractMarkdownSection(doc, /^## 6\./m, /^## 7\./m);
+  const section12 = extractMarkdownSection(doc, /^## 12\./m, /^## 13\./m);
   const section15 = extractMarkdownSection(doc, /^## 15\./m, /^## \d+\./m);
   const section18 = extractMarkdownSection(doc, /^## 18\./m, /^## \d+\./m);
   const section19 = extractMarkdownSection(doc, /^## 19\./m, /^## \d+\./m);
   const section20 = extractMarkdownSection(doc, /^## 20\./m, /^## \d+\./m);
+  if (!quickStartSection) {
+    fail(
+      `Development guide parity (${cmsPublishPath} -> ${docPath})`,
+      `could not locate "### 1. How to Edit" section in ${docPath}`
+    );
+    return;
+  }
+  if (!section5 || !section6) {
+    fail(
+      `Development guide parity (${netlifyTomlPath} -> ${docPath})`,
+      `could not locate Section 5 or Section 6 in ${docPath}`
+    );
+    return;
+  }
+  if (!section12) {
+    fail(
+      `Development guide parity (${minifyAssetsPath} -> ${docPath})`,
+      `could not locate Section 12 in ${docPath}`
+    );
+    return;
+  }
   if (!section15) {
     fail(
       `Development guide parity (${optimizeImagesPath} -> ${docPath})`,
@@ -2036,10 +2136,125 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
     }
   }
 
+  // 13) Quick-Start publish timing parity (.github/workflows/cms-publish.yml & admin/config.yml)
+  const quickStartNorm = quickStartSection.replace(/\s+/g, " ");
+  const staleMinuteOrTwoMatch = /\bminute\s+or\s+two\b/i.exec(quickStartNorm);
+  if (staleMinuteOrTwoMatch) {
+    fail(
+      `Development guide parity (${cmsPublishPath}, ${adminConfigPath} -> ${docPath})`,
+      `stale publish latency "${staleMinuteOrTwoMatch[0]}" in ${docPath} contradicts 3-minute debounce (sleep 180) in ${cmsPublishPath} and 5–10 min pipeline in ${adminConfigPath}`
+    );
+    foundFailure = true;
+  }
+  if (!/\b3-minute\b|\bsleep\s+180\b/i.test(quickStartNorm)) {
+    fail(
+      `Development guide parity (${cmsPublishPath} -> ${docPath})`,
+      `missing 3-minute debounce timing ("3-minute" / "sleep 180") in ${docPath} Quick-Start Guide required by ${cmsPublishPath}`
+    );
+    foundFailure = true;
+  }
+  if (!/\b5[–-]10\s*minute/i.test(quickStartNorm)) {
+    fail(
+      `Development guide parity (${adminConfigPath} -> ${docPath})`,
+      `missing 5–10 minute build/QA pipeline timing in ${docPath} Quick-Start Guide required by ${adminConfigPath}`
+    );
+    foundFailure = true;
+  }
+
+  // 14) Canonical / home links in Sections 5 & 6 (netlify.toml)
+  const staleHeaderHrefMatch = /\bhref=["']\/?index\.html["']/i.exec(section5);
+  if (staleHeaderHrefMatch) {
+    fail(
+      `Development guide parity (${netlifyTomlPath} -> ${docPath})`,
+      `stale link "${staleHeaderHrefMatch[0]}" in ${docPath} Section 5 contradicts canonical "/" redirect in ${netlifyTomlPath}`
+    );
+    foundFailure = true;
+  }
+  if (!/\bhref=["']\/["']/.test(section5)) {
+    fail(
+      `Development guide parity (${netlifyTomlPath} -> ${docPath})`,
+      `missing canonical href="/" home link in ${docPath} Section 5 required by ${netlifyTomlPath}`
+    );
+    foundFailure = true;
+  }
+  const section6Norm = section6.replace(/\s+/g, " ");
+  const staleFooterPathMatch = /\(\s*`?\/index\.html`?\s*,/i.exec(section6Norm);
+  if (staleFooterPathMatch) {
+    fail(
+      `Development guide parity (${netlifyTomlPath} -> ${docPath})`,
+      `stale footer path "${staleFooterPathMatch[0]}" in ${docPath} Section 6 contradicts canonical "/" redirect in ${netlifyTomlPath}`
+    );
+    foundFailure = true;
+  }
+  if (!/\(\s*`\/`\s*,/.test(section6Norm)) {
+    fail(
+      `Development guide parity (${netlifyTomlPath} -> ${docPath})`,
+      `missing canonical \`/\` root-absolute link example in ${docPath} Section 6 required by ${netlifyTomlPath}`
+    );
+    foundFailure = true;
+  }
+
+  // 15) Asset minifier scope in Section 12 (scripts/minify-assets.js)
+  const section12Norm = section12.replace(/\s+/g, " ");
+  for (const dir of jsDirs) {
+    const glob = `${dir}/*.js`;
+    if (!section12Norm.includes(glob)) {
+      fail(
+        `Development guide parity (${minifyAssetsPath} -> ${docPath})`,
+        `missing minified JS scope "${glob}" in ${docPath} Section 12 required by JS_DIRS in ${minifyAssetsPath}`
+      );
+      foundFailure = true;
+    }
+  }
+  for (const dir of cssDirs) {
+    const glob = `${dir}/*.css`;
+    if (!section12Norm.includes(glob)) {
+      fail(
+        `Development guide parity (${minifyAssetsPath} -> ${docPath})`,
+        `missing minified CSS scope "${glob}" in ${docPath} Section 12 required by CSS_DIRS in ${minifyAssetsPath}`
+      );
+      foundFailure = true;
+    }
+  }
+
+  // 16) Live GiftCardLedger ephemeral Coupons in Section 18 (workers/checkout.js)
+  const stalePromoCodeRedeemMatch =
+    /redeems\s+a\s+gift\s+card\s+as\s+a\s+Stripe\s+Promotion\s+Code/i.exec(section18Norm);
+  if (stalePromoCodeRedeemMatch) {
+    fail(
+      `Development guide parity (${checkoutWorkerPath} -> ${docPath})`,
+      `stale claim "${stalePromoCodeRedeemMatch[0]}" in ${docPath} Section 18 contradicts GiftCardLedger ephemeral Coupons in ${checkoutWorkerPath}`
+    );
+    foundFailure = true;
+  }
+  const staleUnbuiltLedgerMatch = /it\s+means\s+a\s+balance-tracking\s+backend/i.exec(
+    section18Norm
+  );
+  if (staleUnbuiltLedgerMatch) {
+    fail(
+      `Development guide parity (${checkoutWorkerPath} -> ${docPath})`,
+      `stale unbuilt-ledger claim "${staleUnbuiltLedgerMatch[0]}" in ${docPath} Section 18 contradicts live GiftCardLedger Durable Object in ${checkoutWorkerPath}`
+    );
+    foundFailure = true;
+  }
+  for (const [tokenLabel, tokenRe] of [
+    ["GiftCardLedger", /\bGiftCardLedger\b/],
+    ["ephemeral Coupon", /\bephemeral\b[^.\n]{0,60}\bCoupon\b/i],
+    ["single-use", /\bsingle-use\b/i]
+  ]) {
+    if (!tokenRe.test(section18Norm)) {
+      fail(
+        `Development guide parity (${checkoutWorkerPath} -> ${docPath})`,
+        `missing "${tokenLabel}" documentation in ${docPath} Section 18 required by ${checkoutWorkerPath}`
+      );
+      foundFailure = true;
+    }
+  }
+
   if (foundFailure) return;
 
   ok(
-    `Development guide parity: ${docPath} matches catalog, welcome-code, review, contact, D1 schema v9, CMS settings/labels/publish, ALLOWED_DOMAINS, renderTawkChatHtml, gift card, and image optimizer contracts`
+    `Development guide parity: ${docPath} matches catalog, welcome-code, review, contact, D1 schema v9, CMS settings/labels/publish, debounce timing, canonical /, minifier scope, GiftCardLedger ephemeral Coupons, ALLOWED_DOMAINS, renderTawkChatHtml, gift card, and image optimizer contracts`
   );
 }
 
@@ -2809,12 +3024,12 @@ function checkSetupGuideHiddenFieldsParity(root, { ok, fail }) {
   const doc = readRel(root, docPath, { fail });
   if (cfg === null || doc === null) return;
 
-  const connStart = cfg.indexOf("# --- Connection codes");
+  const connStart = cfg.indexOf("# --- Checkout & spam protection");
   const connEnd = connStart !== -1 ? cfg.indexOf("- name: home", connStart) : -1;
   if (connStart === -1 || connEnd === -1) {
     fail(
       `Setup guide hidden fields parity (${srcPath} -> ${docPath})`,
-      `could not locate Connection codes section in ${srcPath}`
+      `could not locate Checkout & spam protection through home hidden fields section in ${srcPath}`
     );
     return;
   }
@@ -2886,6 +3101,18 @@ function checkSetupGuideHiddenFieldsParity(root, { ok, fail }) {
     fail(
       `Setup guide hidden fields parity (${srcPath} -> ${docPath})`,
       `Step 9 in ${docPath} must explain that widget: hidden integration fields (${hiddenFields.join(", ")}) in ${srcPath} require a developer edit`
+    );
+    hadFailure = true;
+  }
+
+  // 2b) Reject stale "All seven integration fields" count when hiddenFields.length !== 7.
+  if (
+    hiddenFields.length !== 7 &&
+    /\ball\s+seven\s+integration\s+fields\b/i.test(normalizedStep9)
+  ) {
+    fail(
+      `Setup guide hidden fields parity (${srcPath} -> ${docPath})`,
+      `stale count "All seven integration fields" in ${docPath} Step 9 contradicts ${hiddenFields.length} widget: hidden site fields in ${srcPath}`
     );
     hadFailure = true;
   }
@@ -3381,22 +3608,31 @@ function checkRetiredNetlifyAndLoyaltyDocParity(root, { ok, fail }) {
  */
 function checkEditingGuideParity(root, { ok, fail }) {
   const docPath = "docs/EDITING-GUIDE.md";
+  const adminHelpPath = "admin/help.html";
   const adminIndexPath = "admin/index.html";
   const adminCssPath = "admin/admin.css";
   const adminConfigPath = "admin/config.yml";
   const previewTemplatesPath = "admin/preview-templates.js";
+  const validationRulesPath = "admin/cms-validation-rules.js";
+  const claimsRulesPath = "admin/copy-claims-rules.js";
 
   const doc = readRel(root, docPath, { fail });
+  const adminHelpSrc = readRel(root, adminHelpPath, { fail });
   const adminIndexSrc = readRel(root, adminIndexPath, { fail });
   const adminCssSrc = readRel(root, adminCssPath, { fail });
   const adminConfigSrc = readRel(root, adminConfigPath, { fail });
   const previewTemplatesSrc = readRel(root, previewTemplatesPath, { fail });
+  const validationRulesSrc = readRel(root, validationRulesPath, { fail });
+  const claimsRulesSrc = readRel(root, claimsRulesPath, { fail });
   if (
     doc === null ||
+    adminHelpSrc === null ||
     adminIndexSrc === null ||
     adminCssSrc === null ||
     adminConfigSrc === null ||
-    previewTemplatesSrc === null
+    previewTemplatesSrc === null ||
+    validationRulesSrc === null ||
+    claimsRulesSrc === null
   ) {
     return;
   }
@@ -3687,8 +3923,98 @@ function checkEditingGuideParity(root, { ok, fail }) {
     }
   }
 
-  // Non-vacuous section extraction in docs/EDITING-GUIDE.md
+  // Non-vacuous source contract 10: sidebar singleton groups in admin/config.yml
+  const singletonsIdx = adminConfigSrc.search(/^singletons:\s*$/m);
+  const singletonGroups = [];
+  if (singletonsIdx !== -1) {
+    const singletonsSlice = adminConfigSrc.slice(singletonsIdx);
+    const lines = singletonsSlice.split(/\r?\n/);
+    let currentGroup = null;
+    for (let i = 1; i < lines.length; i++) {
+      const line = lines[i];
+      if (/^[A-Za-z0-9_-]+:/.test(line)) break;
+      if (/^ {2}-\s+divider:\s*true\b/.test(line)) {
+        currentGroup = [];
+        singletonGroups.push(currentGroup);
+        continue;
+      }
+      const nameMatch = /^ {2}-\s+name:\s*(\w+)\b/.exec(line);
+      if (nameMatch) {
+        if (!currentGroup) {
+          currentGroup = [];
+          singletonGroups.push(currentGroup);
+        }
+        let label = null;
+        for (let j = i + 1; j < Math.min(i + 8, lines.length); j++) {
+          const lm = /^ {4}label:\s*(?:"([^"]+)"|'([^']+)')/.exec(lines[j]);
+          if (lm) {
+            label = lm[1] || lm[2];
+            break;
+          }
+          if (/^ {2}-/.test(lines[j])) break;
+        }
+        if (label) currentGroup.push({ name: nameMatch[1], label });
+      }
+    }
+  }
+  const globalConfigGroup = singletonGroups.length >= 2 ? singletonGroups[1] : [];
+  const socialFeedLastInGlobal =
+    globalConfigGroup.length >= 3 &&
+    globalConfigGroup[globalConfigGroup.length - 1].label === "Social Feed Backup";
+  if (!socialFeedLastInGlobal) {
+    fail(
+      `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+      `could not verify "Social Feed Backup" last under Global Configuration singletons in ${adminConfigPath}`
+    );
+    return;
+  }
+
+  // Non-vacuous source contract 11: search-synonyms-banned-term error in admin/cms-validation-rules.js
+  if (!/"search-synonyms-banned-term"[\s\S]{0,60}?"error"/.test(validationRulesSrc)) {
+    fail(
+      `Editing guide parity (${validationRulesPath} -> ${docPath})`,
+      `could not verify "search-synonyms-banned-term" error rule in ${validationRulesPath}`
+    );
+    return;
+  }
+
+  // Non-vacuous source contract 12: prescription / prescriptions hard-block in copy-claims-rules.js and cms-validation-rules.js
+  if (
+    !/term:\s*["']prescription["']/.test(claimsRulesSrc) ||
+    !/term:\s*["']prescriptions["']/.test(claimsRulesSrc)
+  ) {
+    fail(
+      `Editing guide parity (${claimsRulesPath} -> ${docPath}, ${adminHelpPath})`,
+      `could not verify "prescription" and "prescriptions" entries in ${claimsRulesPath}`
+    );
+    return;
+  }
+  if (
+    !/"quiz-copy-prescription"[\s\S]{0,60}?"error"/.test(validationRulesSrc) ||
+    !/"copy-prescription-word"[\s\S]{0,60}?"error"/.test(validationRulesSrc)
+  ) {
+    fail(
+      `Editing guide parity (${validationRulesPath} -> ${docPath}, ${adminHelpPath})`,
+      `could not verify "quiz-copy-prescription" and "copy-prescription-word" error rules in ${validationRulesPath}`
+    );
+    return;
+  }
+
+  // Non-vacuous section extraction in docs/EDITING-GUIDE.md and admin/help.html
+  const storeOpsSection = extractMarkdownSection(
+    doc,
+    /^### Store Operations\b/m,
+    /^### Global Configuration\b/m
+  );
+  const globalConfigSection = extractMarkdownSection(doc, /^### Global Configuration\b/m, /^---$/m);
   const claimsSection = extractMarkdownSection(doc, /^### A note on wording\b/m, /^### /m);
+  const searchWordsSection = extractMarkdownSection(
+    doc,
+    /^### A note on search words\b/m,
+    /^### /m
+  );
+  const helpNewMatch = /<section\s+id=["']new["']>[\s\S]*?<\/section>/i.exec(adminHelpSrc);
+  const helpNewSection = helpNewMatch ? helpNewMatch[0] : null;
   const quizSection = extractMarkdownSection(
     doc,
     /^#### G\. Interactive Apothecary Product Quiz\b/m,
@@ -3703,10 +4029,31 @@ function checkEditingGuideParity(root, { ok, fail }) {
   const walkthrough1Section = extractMarkdownSection(doc, /^### Walkthrough 1:/m, /^---$/m);
   const walkthrough2Section = extractMarkdownSection(doc, /^### Walkthrough 2:/m, /^---$/m);
   const walkthrough3Section = extractMarkdownSection(doc, /^### Walkthrough 3:/m, /^---$/m);
+  if (!storeOpsSection || !globalConfigSection) {
+    fail(
+      `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+      `could not locate "### Store Operations" or "### Global Configuration" section in ${docPath}`
+    );
+    return;
+  }
   if (!claimsSection) {
     fail(
       `Editing guide parity (${adminIndexPath} -> ${docPath})`,
       `could not locate "### A note on wording" section in ${docPath}`
+    );
+    return;
+  }
+  if (!searchWordsSection) {
+    fail(
+      `Editing guide parity (${validationRulesPath} -> ${docPath})`,
+      `could not locate "### A note on search words" section in ${docPath}`
+    );
+    return;
+  }
+  if (!helpNewSection) {
+    fail(
+      `Editing guide parity (${validationRulesPath} -> ${adminHelpPath})`,
+      `could not locate <section id="new"> in ${adminHelpPath}`
     );
     return;
   }
@@ -3955,10 +4302,81 @@ function checkEditingGuideParity(root, { ok, fail }) {
     }
   }
 
+  // 6) Sidebar order: Social Feed Backup must be last under Global Configuration, not under Store Operations
+  if (/\bSocial Feed Backup\b/.test(storeOpsSection)) {
+    fail(
+      `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+      `stale placement of "Social Feed Backup" under Store Operations in ${docPath} contradicts Global Configuration singleton order in ${adminConfigPath}`
+    );
+    foundFailure = true;
+  }
+  const globalOrderLabels = globalConfigGroup.map((g) => g.label);
+  const globalIndices = globalOrderLabels.map((lbl) => globalConfigSection.indexOf(`**${lbl}**`));
+  if (
+    globalIndices.some((idx) => idx === -1) ||
+    !globalIndices.every((idx, i) => i === 0 || idx > globalIndices[i - 1])
+  ) {
+    fail(
+      `Editing guide parity (${adminConfigPath} -> ${docPath})`,
+      `Global Configuration sidebar order in ${docPath} must list ${globalOrderLabels.join(" -> ")} (with "Social Feed Backup" last) matching ${adminConfigPath}`
+    );
+    foundFailure = true;
+  }
+
+  // 7) Extra search words must not instruct placing symptoms/conditions there and must note hard-blocking
+  const searchWordsNorm = searchWordsSection.replace(/\s+/g, " ");
+  const staleSearchSynonymsMatch =
+    /symptoms\s+and\s+conditions[^.\n]{0,140}(?:go\s+under|belong\s+(?:in|under))[^.\n]{0,80}Extra\s+search\s+words/i.exec(
+      searchWordsNorm
+    );
+  if (staleSearchSynonymsMatch) {
+    fail(
+      `Editing guide parity (${validationRulesPath} -> ${docPath})`,
+      `stale instruction "${staleSearchSynonymsMatch[0]}" in ${docPath} contradicts search-synonyms-banned-term error in ${validationRulesPath}`
+    );
+    foundFailure = true;
+  }
+  if (
+    !/Extra search words/i.test(searchWordsNorm) ||
+    !/\bsearch-synonyms-banned-term\b/.test(searchWordsNorm) ||
+    !/\b(?:hard-?blocks?|blocks?\s+saving)\b/i.test(searchWordsNorm)
+  ) {
+    fail(
+      `Editing guide parity (${validationRulesPath} -> ${docPath})`,
+      `missing "search-synonyms-banned-term" hard-block note for Extra search words in ${docPath} required by ${validationRulesPath}`
+    );
+    foundFailure = true;
+  }
+
+  // 8) Prescription hard-block note in docs/EDITING-GUIDE.md and admin/help.html
+  if (
+    !/\bprescription\b/i.test(claimsNorm) ||
+    !/\bprescriptions\b/i.test(claimsNorm) ||
+    !/\b(?:hard-?blocks?|blocks?\s+saving)\b/i.test(claimsNorm)
+  ) {
+    fail(
+      `Editing guide parity (${claimsRulesPath}, ${validationRulesPath} -> ${docPath})`,
+      `missing "prescription" / "prescriptions" hard-block note in ${docPath} required by ${claimsRulesPath} and ${validationRulesPath}`
+    );
+    foundFailure = true;
+  }
+  const helpNewNorm = helpNewSection.replace(/\s+/g, " ");
+  if (
+    !/\bprescription\b/i.test(helpNewNorm) ||
+    !/\bprescriptions\b/i.test(helpNewNorm) ||
+    !/\b(?:hard-?blocks?|blocks?\s+saving)\b/i.test(helpNewNorm)
+  ) {
+    fail(
+      `Editing guide parity (${claimsRulesPath}, ${validationRulesPath} -> ${adminHelpPath})`,
+      `missing "prescription" / "prescriptions" hard-block note in ${adminHelpPath} required by ${claimsRulesPath} and ${validationRulesPath}`
+    );
+    foundFailure = true;
+  }
+
   if (foundFailure) return;
 
   ok(
-    `Editing guide parity: ${docPath} matches bottom-right overlay dock claims banner placement, editable Quiz "${weightLabel}" (${weightMin}-${weightMax}, default ${weightDefault}), filterUi (${filterUiKeys.length} fields), customer emails (${customerEmailKeys.length} settings + ${automationsVisibleFields.length} Automated Email Messages), shipping cutoff controls, and ${walkthroughChecks.length} walkthrough labels`
+    `Editing guide parity: ${docPath} and ${adminHelpPath} match sidebar order, Extra search words medical blocking, prescription hard-block, bottom-right overlay dock claims banner placement, editable Quiz "${weightLabel}" (${weightMin}-${weightMax}, default ${weightDefault}), filterUi (${filterUiKeys.length} fields), customer emails (${customerEmailKeys.length} settings + ${automationsVisibleFields.length} Automated Email Messages), shipping cutoff controls, and ${walkthroughChecks.length} walkthrough labels`
   );
 }
 
