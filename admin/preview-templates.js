@@ -577,9 +577,26 @@
     return Math.max(0, Math.min(5, num));
   }
 
+  function getStarCount(val) {
+    return Math.round(clampRating(val));
+  }
+
   function renderStarsText(val) {
-    var fullCount = Math.round(clampRating(val));
+    var fullCount = getStarCount(val);
     return "★★★★★".slice(0, fullCount) + "☆☆☆☆☆".slice(fullCount, 5);
+  }
+
+  function renderStarsNode(val, className) {
+    var fullCount = getStarCount(val);
+    var resolvedClass = className === undefined ? "stars" : className;
+    var props = {
+      "data-stars": String(fullCount),
+      "aria-hidden": "true"
+    };
+    if (resolvedClass) {
+      props.className = resolvedClass;
+    }
+    return h("span", props, renderStarsText(fullCount));
   }
 
   var isOptionSoldOut = sharedCardUtils.isOptionSoldOut;
@@ -1203,14 +1220,13 @@
 
         if (ratingCount >= 1) {
           ratingVal = Math.max(0, Math.min(5, ratingVal));
-          var stars = renderStarsText(ratingVal);
           var reviewSuffix = ratingCount === 1 ? " review" : " reviews";
           var ratingText = ratingVal.toFixed(1) + " · " + ratingCount + reviewSuffix;
 
           ratingEl = h(
             "div",
             { className: "card-rating" },
-            h("span", { "aria-hidden": "true" }, stars),
+            renderStarsNode(ratingVal, ""),
             h("span", { className: "card-rating-count" }, ratingText)
           );
         }
@@ -2453,12 +2469,8 @@
               h(
                 "span",
                 { className: "cms-stat-pill" },
-                renderStarsText(shopRating) +
-                  " " +
-                  shopRating.toFixed(1) +
-                  " (" +
-                  reviewCount +
-                  " reviews)"
+                renderStarsNode(shopRating),
+                shopRating.toFixed(1) + " (" + reviewCount + " reviews)"
               ),
               h(
                 "span",
@@ -3379,9 +3391,8 @@
               h(
                 "span",
                 { className: "cms-stat-pill" },
-                renderStarsText(avg) +
-                  " " +
-                  avg.toFixed(1) +
+                renderStarsNode(avg),
+                avg.toFixed(1) +
                   " average across " +
                   reviews.length +
                   (reviews.length === 1 ? " review" : " reviews")
@@ -3392,7 +3403,6 @@
                   "div",
                   { className: "cms-card-grid" },
                   reviews.map(function (r, idx) {
-                    var stars = renderStarsText(r.rating);
                     var reviewer = safeString(r.name, "Anonymous");
                     var text = safeString(r.text, "");
                     var dateStr = safeString(r.date);
@@ -3409,7 +3419,7 @@
                       h(
                         "div",
                         { className: "cms-review-head" },
-                        h("span", { className: "cms-review-stars", "aria-hidden": "true" }, stars),
+                        renderStarsNode(r.rating),
                         isVerified
                           ? h("span", { className: "cms-journal-tag" }, "Verified Buyer")
                           : null,

@@ -6070,6 +6070,178 @@ runTest(
   }
 );
 
+// --- SECTION 17: STAR ATTRIBUTE & JOURNAL H3 TYPOGRAPHY PARITY ---
+console.log("\n17. Star Attribute & Journal H3 Typography Parity:");
+
+runTest(
+  "ProductPreview emits half-up data-stars (0..5) and 5-char forced-colors fallback on .card-rating > span:first-child",
+  () => {
+    const cases = [
+      { value: 0, expectedStars: "0", expectedGlyphs: "☆☆☆☆☆" },
+      { value: 2.4, expectedStars: "2", expectedGlyphs: "★★☆☆☆" },
+      { value: 2.5, expectedStars: "3", expectedGlyphs: "★★★☆☆" },
+      { value: 3.0, expectedStars: "3", expectedGlyphs: "★★★☆☆" },
+      { value: 4.2, expectedStars: "4", expectedGlyphs: "★★★★☆" },
+      { value: 5.0, expectedStars: "5", expectedGlyphs: "★★★★★" },
+      { value: -2, expectedStars: "0", expectedGlyphs: "☆☆☆☆☆" },
+      { value: 9.9, expectedStars: "5", expectedGlyphs: "★★★★★" },
+      { value: NaN, expectedStars: "5", expectedGlyphs: "★★★★★" }
+    ];
+
+    for (const tc of cases) {
+      const vdom = new ProductPreview({
+        entry: { data: { name: "Test Balm", rating: { value: tc.value, count: 7 } } }
+      }).render();
+      const ratingBlocks = findNodesByClass(vdom, "card-rating");
+      assert.strictEqual(ratingBlocks.length, 1, `Expected 1 .card-rating for value=${tc.value}`);
+      const starSpan = ratingBlocks[0].children[0];
+      assert.strictEqual(starSpan.type, "span", "First child of .card-rating must be a <span>");
+      assert.strictEqual(
+        starSpan.props["data-stars"],
+        tc.expectedStars,
+        `ProductPreview rating ${tc.value} must emit data-stars="${tc.expectedStars}"`
+      );
+      assert.strictEqual(
+        starSpan.props["aria-hidden"],
+        "true",
+        "Star span must remain aria-hidden='true'"
+      );
+      const glyphText = extractText(starSpan);
+      assert.strictEqual(
+        glyphText,
+        tc.expectedGlyphs,
+        `ProductPreview rating ${tc.value} must keep 5-char fallback "${tc.expectedGlyphs}"`
+      );
+      assert.strictEqual(glyphText.length, 5, "Forced-colors star fallback must be 5 characters");
+    }
+  }
+);
+
+runTest(
+  "StoreConfigPreview renders .stars with half-up data-stars and 5-char fallback inside shop rating pill",
+  () => {
+    const cases = [
+      { rating: 0, count: 3, expectedStars: "0", expectedGlyphs: "☆☆☆☆☆" },
+      { rating: 2.4, count: 10, expectedStars: "2", expectedGlyphs: "★★☆☆☆" },
+      { rating: 2.5, count: 10, expectedStars: "3", expectedGlyphs: "★★★☆☆" },
+      { rating: 4.9, count: 42, expectedStars: "5", expectedGlyphs: "★★★★★" }
+    ];
+
+    for (const tc of cases) {
+      const vdom = new StoreConfigPreview({
+        entry: { data: { shop: { rating: tc.rating, reviewCount: tc.count } } }
+      }).render();
+      const pills = findNodesByClass(vdom, "cms-stat-pill");
+      assert(pills.length >= 1, "StoreConfigPreview must render stat pills");
+      const ratingPill = pills[0];
+      const starNodes = findNodesByClass(ratingPill, "stars");
+      assert.strictEqual(
+        starNodes.length,
+        1,
+        `StoreConfigPreview rating pill must contain a .stars node for rating=${tc.rating}`
+      );
+      assert.strictEqual(starNodes[0].props["data-stars"], tc.expectedStars);
+      assert.strictEqual(starNodes[0].props["aria-hidden"], "true");
+      assert.strictEqual(extractText(starNodes[0]), tc.expectedGlyphs);
+      assert(
+        extractText(ratingPill).includes(`${tc.rating.toFixed(1)} (${tc.count} reviews)`),
+        "Rating pill must retain numeric rating and review count text"
+      );
+    }
+  }
+);
+
+runTest(
+  "ReviewsPreview renders .stars with accurate data-stars on summary pill and every review card with zero .cms-review-stars",
+  () => {
+    // Average of [0, 2.4, 2.5, 4.2, 5.0] = 14.1 / 5 = 2.82 -> rounds half-up to "3"
+    const reviews = [
+      { name: "Zero Star", rating: 0, text: "Not for me" },
+      { name: "Two Four", rating: 2.4, text: "Okay" },
+      { name: "Two Five", rating: 2.5, text: "Half up to 3" },
+      { name: "Four Two", rating: 4.2, text: "Great" },
+      { name: "Five Zero", rating: 5.0, text: "Amazing" }
+    ];
+    const expectedCardStars = [
+      { stars: "0", glyphs: "☆☆☆☆☆" },
+      { stars: "2", glyphs: "★★☆☆☆" },
+      { stars: "3", glyphs: "★★★☆☆" },
+      { stars: "4", glyphs: "★★★★☆" },
+      { stars: "5", glyphs: "★★★★★" }
+    ];
+
+    const vdom = new ReviewsPreview({ entry: { data: { reviews } } }).render();
+
+    assert.strictEqual(
+      findNodesByClass(vdom, "cms-review-stars").length,
+      0,
+      "ReviewsPreview must emit zero obsolete .cms-review-stars nodes"
+    );
+
+    const pills = findNodesByClass(vdom, "cms-stat-pill");
+    assert.strictEqual(pills.length, 1, "ReviewsPreview must render the average rating pill");
+    const avgStars = findNodesByClass(pills[0], "stars");
+    assert.strictEqual(avgStars.length, 1, "Average rating pill must contain a .stars node");
+    assert.strictEqual(avgStars[0].props["data-stars"], "3", "Average 2.82 must round to 3 stars");
+    assert.strictEqual(avgStars[0].props["aria-hidden"], "true");
+    assert.strictEqual(extractText(avgStars[0]), "★★★☆☆");
+
+    const cards = findNodesByClass(vdom, "cms-review-card");
+    assert.strictEqual(cards.length, reviews.length, "All review cards must render");
+    cards.forEach((card, idx) => {
+      const head = findNodesByClass(card, "cms-review-head")[0];
+      assert(head, `Review card ${idx} must have .cms-review-head`);
+      const cardStars = findNodesByClass(head, "stars");
+      assert.strictEqual(cardStars.length, 1, `Review card ${idx} header must contain 1 .stars`);
+      assert.strictEqual(cardStars[0].props["data-stars"], expectedCardStars[idx].stars);
+      assert.strictEqual(cardStars[0].props["aria-hidden"], "true");
+      assert.strictEqual(extractText(cardStars[0]), expectedCardStars[idx].glyphs);
+    });
+  }
+);
+
+runTest(
+  "admin/preview.css matches production journal h3 typography, aligns .cms-stat-pill, and removes .cms-review-stars",
+  () => {
+    const previewCssPath = path.join(__dirname, "..", "admin", "preview.css");
+    const previewCss = fs.readFileSync(previewCssPath, "utf8");
+
+    const bodyMatch = previewCss.match(/\.cms-journal-body\s*\{([^}]*)\}/);
+    assert(bodyMatch, "admin/preview.css must define .cms-journal-body");
+    assert(
+      /line-height:\s*1\.68\b/.test(bodyMatch[1]),
+      ".cms-journal-body must set line-height: 1.68"
+    );
+
+    const h3Match = previewCss.match(/\.cms-journal-body\s+h3\s*\{([^}]*)\}/);
+    assert(h3Match, "admin/preview.css must define .cms-journal-body h3");
+    assert(
+      /font-family:\s*var\(--font-body\)/.test(h3Match[1]),
+      ".cms-journal-body h3 must use var(--font-body)"
+    );
+    assert(
+      /font-weight:\s*700\b/.test(h3Match[1]),
+      ".cms-journal-body h3 must use font-weight: 700"
+    );
+    assert(
+      /font-size:\s*1\.2rem\b/.test(h3Match[1]),
+      ".cms-journal-body h3 must use font-size: 1.2rem"
+    );
+
+    const pillMatch = previewCss.match(/\.cms-stat-pill\s*\{([^}]*display:\s*inline-flex[^}]*)\}/);
+    assert(pillMatch, ".cms-stat-pill must define display: inline-flex for star alignment");
+    assert(
+      /align-items:\s*center\b/.test(pillMatch[1]),
+      ".cms-stat-pill must vertically center stars with align-items: center"
+    );
+
+    assert(
+      !/\.cms-review-stars\b/.test(previewCss),
+      "Obsolete .cms-review-stars rule must be removed from admin/preview.css"
+    );
+  }
+);
+
 (async () => {
   for (const t of asyncTests) {
     try {
