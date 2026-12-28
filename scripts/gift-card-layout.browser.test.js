@@ -813,7 +813,19 @@ async function run() {
         JSON.stringify(esCopy)
       );
 
-      await page.click("#addGiftCardBtn");
+      const clickAddGiftCard = async () => {
+        await page.evaluate(
+          () =>
+            new Promise((resolve) => {
+              const btn = document.getElementById("addGiftCardBtn");
+              if (btn) btn.scrollIntoView({ block: "center", behavior: "instant" });
+              requestAnimationFrame(() => requestAnimationFrame(resolve));
+            })
+        );
+        await page.click("#addGiftCardBtn");
+      };
+
+      await clickAddGiftCard();
       const esEmptyEmail = await page.evaluate(() => {
         const err = document.getElementById("giftRecipientEmailError");
         return {
@@ -828,7 +840,7 @@ async function run() {
       );
 
       await page.type("#giftRecipientEmail", "bad@email");
-      await page.click("#addGiftCardBtn");
+      await clickAddGiftCard();
       const esInvalidEmail = await page.evaluate(() => {
         const err = document.getElementById("giftRecipientEmailError");
         return {
@@ -847,7 +859,7 @@ async function run() {
         email.value = "amiga@example.com";
         email.dispatchEvent(new Event("input", { bubbles: true }));
       });
-      await page.click("#addGiftCardBtn");
+      await clickAddGiftCard();
       const esMissingSender = await page.evaluate(() => {
         const input = document.getElementById("giftSenderName");
         const err = document.getElementById("giftSenderNameError");

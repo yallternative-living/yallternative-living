@@ -1516,7 +1516,7 @@ window.YL_PRODUCTS = {
       ],
       "discountPercent": 10,
       "price": 40,
-      "blurb": "The essential trio for anyone navigating life south of the Mason-Dixon: the do-everything salve folks keep reordering, the bourbon-vanilla scrub that gets your hands actually clean, and the bug spray nobody admits they need until August. Three of our most-reviewed goods, one easy yes.",
+      "blurb": "The essential trio for anyone navigating life south of the Mason-Dixon: the do-everything salve folks keep reordering, the bourbon-vanilla scrub that gets your hands actually clean, and the outdoor mist nobody admits they need until August. Three of our most-reviewed goods, one easy yes.",
       "concerns": [
         "dry-skin",
         "sore-muscles",
@@ -1613,7 +1613,7 @@ window.YL_PRODUCTS = {
       ],
       "discountPercent": 15,
       "price": 46,
-      "blurb": "Can't decide? Try a little of everything. Four bestselling picks for less than buying them solo: the salve everyone reorders, the bourbon-vanilla scrub, a lavender soak, and our DEET-free bug spray. A full tour of the shop in one box.",
+      "blurb": "Can't decide? Try a little of everything. Four bestselling picks for less than buying them solo: the salve everyone reorders, the bourbon-vanilla scrub, a lavender soak, and our DEET-free outdoor mist. A full tour of the shop in one box.",
       "concerns": [
         "dry-skin",
         "sore-muscles",

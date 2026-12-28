@@ -33,6 +33,7 @@
 
 "use strict";
 
+const { spawnSync } = require("child_process");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -1067,6 +1068,69 @@ function product(over) {
         system.indexOf(String(rules.LIMITS.maxKeywords)) !== -1,
         "and the caps the filter will enforce"
       );
+
+      // -----------------------------------------------------------------
+      // 14. The declined-items issue step in search-enrich.yml parses as
+      //     valid bash and safely formats markdown without quote breakage.
+      // -----------------------------------------------------------------
+      const wfText = fs.readFileSync(
+        path.join(ROOT, ".github/workflows/search-enrich.yml"),
+        "utf8"
+      );
+      const stepMatch = wfText.match(
+        /- name: File or update the declined-items issue[\s\S]*?\n {8}run: \|\n([\s\S]*)$/
+      );
+      assert(Boolean(stepMatch), "search-enrich.yml contains the declined-items issue step");
+      if (stepMatch) {
+        const stepScript = stepMatch[1].replace(/^ {10}/gm, "");
+        const bashCheck = spawnSync("bash", ["-n"], { input: stepScript, encoding: "utf8" });
+        assert(
+          bashCheck.status === 0,
+          "declined-items step passes bash -n syntax check",
+          bashCheck.stderr
+        );
+
+        const bodyMatch = stepScript.match(/BODY=\$\(node - <<'EOF'\n([\s\S]*?)\nEOF\n\)/);
+        assert(Boolean(bodyMatch), "declined-items step passes inline JS via quoted heredoc");
+        if (bodyMatch) {
+          const tmpSummary = path.join(
+            os.tmpdir(),
+            "yl-search-enrich-wf-test-" + process.pid + ".json"
+          );
+          fs.writeFileSync(
+            tmpSummary,
+            JSON.stringify({
+              dropped: [{ id: "bug-spray", item: "```<bad> @user", reason: "pipe | line\nbreak" }],
+              buildVeto: "vetoed ```code```",
+              fallbackWarning: "used fallback"
+            })
+          );
+          try {
+            const nodeRun = spawnSync(process.execPath, ["-"], {
+              input: bodyMatch[1],
+              encoding: "utf8",
+              env: Object.assign({}, process.env, {
+                SUMMARY_PATH: tmpSummary,
+                RUN_URL: "https://example.test/runs/1"
+              })
+            });
+            assert(
+              nodeRun.status === 0,
+              "declined-items formatter runs cleanly on adversarial summary",
+              nodeRun.stderr
+            );
+            assert(
+              nodeRun.stdout.indexOf("'''") !== -1 &&
+                nodeRun.stdout.indexOf("@\u200buser") !== -1 &&
+                nodeRun.stdout.indexOf("pipe \\| line break") !== -1,
+              "declined-items formatter escapes triple backticks, @mentions, pipes, and newlines",
+              nodeRun.stdout
+            );
+          } finally {
+            if (fs.existsSync(tmpSummary)) fs.unlinkSync(tmpSummary);
+          }
+        }
+      }
     })
     .then(function () {
       console.log("\n" + passed + " passed, " + failed + " failed");
