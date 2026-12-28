@@ -341,3 +341,78 @@ export function buyerEmailOf(session) {
   const email = (source.customer_details && source.customer_details.email) || source.customer_email;
   return typeof email === "string" && email.trim() ? email.trim() : null;
 }
+
+/**
+ * Collect unique, trimmed Stripe Promotion Code IDs from a Checkout Session
+ * (or Express PaymentIntent) in deterministic priority order:
+ *   1. `session.metadata.promo_id`
+ *   2. `session.discounts`
+ *   3. `session.total_details.breakdown.discounts`
+ *
+ * Lives here alongside `buyerEmailOf` so referral attribution and webhook
+ * reward settlement read the exact same discount fields.
+ *
+ * @param {object|null|undefined} session
+ * @returns {string[]}
+ */
+export function extractSessionPromoIds(session) {
+  const s = session || {};
+  const ids = new Set();
+  const meta = s.metadata || {};
+  if (typeof meta.promo_id === "string" && meta.promo_id.trim()) {
+    ids.add(meta.promo_id.trim());
+  }
+  const collect = (list) => {
+    if (!Array.isArray(list)) return;
+    for (const entry of list) {
+      const d = (entry && entry.discount) || entry;
+      const pc = d && d.promotion_code;
+      if (typeof pc === "string" && pc.trim()) ids.add(pc.trim());
+      else if (pc && typeof pc.id === "string" && pc.id.trim()) ids.add(pc.id.trim());
+    }
+  };
+  collect(s.discounts);
+  collect(s.total_details && s.total_details.breakdown && s.total_details.breakdown.discounts);
+  return Array.from(ids);
+}
+
+/**
+ * Resolve Stripe Promotion Code IDs applied to a Checkout Session (or Express
+ * PaymentIntent), falling back to a single expanded Checkout Session fetch
+ * when manual promotion codes entered inside Stripe Checkout are not expanded
+ * on the webhook payload.
+ *
+ * Logs a warning and returns `[]` if the Stripe expansion request returns null
+ * or throws, so webhook processing never fails on a lookup error.
+ *
+ * @param {object} env
+ * @param {object|null|undefined} session
+ * @returns {Promise<string[]>}
+ */
+export async function resolveSessionPromoIds(env, session) {
+  const direct = extractSessionPromoIds(session);
+  if (direct.length > 0) return direct;
+  if (
+    env &&
+    env.STRIPE_SECRET_KEY &&
+    session &&
+    typeof session.id === "string" &&
+    session.id.startsWith("cs_") &&
+    Number(session.total_details && session.total_details.amount_discount) > 0
+  ) {
+    try {
+      const expanded = await stripeGet(
+        env,
+        `/checkout/sessions/${encodeURIComponent(session.id)}?expand[]=discounts&expand[]=total_details.breakdown`
+      );
+      if (expanded) return extractSessionPromoIds(expanded);
+      console.warn(
+        "stripe: could not expand manual promo on session (empty response):",
+        session.id
+      );
+    } catch (err) {
+      console.warn("stripe: could not expand manual promo on session:", err && err.message);
+    }
+  }
+  return [];
+}

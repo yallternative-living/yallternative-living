@@ -42,6 +42,7 @@ import {
   deactivatePromotionCode,
   deleteCoupon,
   findSessionByPaymentIntent,
+  resolveSessionPromoIds,
   stripeGet,
   STRIPE_API_BASE,
   STRIPE_API_VERSION
@@ -1567,40 +1568,7 @@ async function settleRedemption(session, env) {
   ) {
     // Handle promotion codes entered manually inside Stripe's hosted Checkout
     // (`allow_promotion_codes=true`), where metadata.promo_id is absent.
-    const manualPromoIds = new Set();
-    const collectPromoIds = (list) => {
-      if (!Array.isArray(list)) return;
-      for (const entry of list) {
-        const d = (entry && entry.discount) || entry;
-        const pc = d && d.promotion_code;
-        if (typeof pc === "string" && pc.trim()) manualPromoIds.add(pc.trim());
-        else if (pc && typeof pc.id === "string" && pc.id.trim()) manualPromoIds.add(pc.id.trim());
-      }
-    };
-    collectPromoIds(session.discounts);
-    collectPromoIds(session.total_details && session.total_details.breakdown && session.total_details.breakdown.discounts);
-    if (
-      manualPromoIds.size === 0 &&
-      env.STRIPE_SECRET_KEY &&
-      typeof session.id === "string" &&
-      session.id.startsWith("cs_")
-    ) {
-      try {
-        const expanded = await stripeGet(
-          env,
-          `/checkout/sessions/${encodeURIComponent(session.id)}?expand[]=total_details.breakdown`
-        );
-        collectPromoIds(expanded && expanded.discounts);
-        collectPromoIds(
-          expanded &&
-            expanded.total_details &&
-            expanded.total_details.breakdown &&
-            expanded.total_details.breakdown.discounts
-        );
-      } catch (err) {
-        console.warn("stripe-webhook: manual promo breakdown lookup failed:", err && err.message);
-      }
-    }
+    const manualPromoIds = await resolveSessionPromoIds(env, session);
     for (const promoId of manualPromoIds) {
       try {
         await markRewardStatus(env.STATE_DB, { promoId }, "redeemed");
