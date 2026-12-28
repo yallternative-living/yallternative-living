@@ -2286,8 +2286,8 @@ test("Editing guide parity passes on clean fixture and rejects stale claims and 
     const helpFile = path.join(dir, "admin/help.html");
     const before = fs.readFileSync(helpFile, "utf8");
     const after = before.replace(
-      /however, "prescription" and "prescriptions" hard-block saving until you rephrase them;\s*/i,
-      ""
+      /— except\s+"prescription" and "prescriptions", which hard-block saving until you rephrase them\./i,
+      "."
     );
     assert.notStrictEqual(after, before, "admin/help.html prescription mutator must modify file");
     fs.writeFileSync(helpFile, after, "utf8");
