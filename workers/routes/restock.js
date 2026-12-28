@@ -77,9 +77,10 @@ import {
   pendingRestockCountsFor,
   pendingRestockSignups
 } from "../state/restock-signups.js";
-import { withD1Retry } from "../state/job-state.js";
+import { claimDaily, nyClock, setJobState, withD1Retry } from "../state/job-state.js";
 import { ensureSchema } from "../state/migrations.js";
-import { enableEmailTopic } from "../state/retention.js";
+import { enableEmailTopic, hashEmail } from "../state/retention.js";
+import { sendMarketingEmail } from "./retention-emails.js";
 
 export const RESTOCK_RATE_LIMIT = { limit: 5, period: 60 };
 export const DEFAULT_NOTIFY_EMAIL = CANONICAL_SHOP_EMAIL;
@@ -592,8 +593,6 @@ export async function runRestockAlerts(env, ctx, now = Date.now()) {
     }
   }
 
-  const { sendMarketingEmail } = await import("./retention-emails.js");
-  const { hashEmail } = await import("../state/retention.js");
   const siteOrigin = siteOriginOf(env);
   const intro = automationsOf(site).restockEmailIntro;
 
@@ -673,7 +672,6 @@ export async function runLowStockCheck(env, ctx, now = Date.now()) {
     return { skipped: "no-state-db" };
   }
 
-  const { claimDaily, nyClock, setJobState } = await import("../state/job-state.js");
   const clock = nyClock(now);
   // The hour gate first, so 23 of the 24 daily ticks cost nothing at all -- no
   // catalogue fetch, no D1 read.

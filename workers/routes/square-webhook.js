@@ -88,6 +88,8 @@ import { ensureSchema } from "../state/migrations.js";
 import { loadProductIndex, loadSiteSettings } from "../state/site-data.js";
 import { claimEvent, getEvent, markEventDone, releaseEvent } from "../state/webhook-events.js";
 import { alertOwner } from "./alerts.js";
+import { announceSoldOut } from "./inventory.js";
+import { readBoundedRequest } from "./photo-uploads.js";
 import { readAvailability, syncFromCatalog } from "../state/inventory.js";
 import { resolveUnit } from "../state/stock-units.js";
 import {
@@ -626,7 +628,6 @@ export async function applySquareOrder(env, ctx, order, now = Date.now()) {
   if (unmapped.length) alertUnmapped(env, ctx, unmapped, order.id);
   alertShortfall(env, ctx, out.applied, order.id);
   if (out.soldOut.length) {
-    const { announceSoldOut } = await import("./inventory.js");
     announceSoldOut(env, ctx, out.soldOut, `square order ${order.id}`);
   }
   pushCountsForProducts(
@@ -837,7 +838,6 @@ export async function handleSquareWebhook(request, env, origin, ctx) {
   if (!sigHeader) {
     return json({ error: "Invalid signature" }, 400, origin, env);
   }
-  const { readBoundedRequest } = await import("./photo-uploads.js");
   let rawBody;
   try {
     const bounded = await readBoundedRequest(request, 1024 * 1024, "Webhook payload too large.");

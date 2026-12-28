@@ -245,8 +245,8 @@ test("detects undocumented scheduled() cron job in workers/checkout.js", () => {
     copyRel(dir, "workers/README.md");
     const src = fs.readFileSync(checkoutPath, "utf8");
     const mutated = src.replace(
-      '          ["email queue drain", () => jobs.drainEmailQueue(env, ctx)]',
-      '          ["undocumented nightly job", async () => {}],\n          ["email queue drain", () => jobs.drainEmailQueue(env, ctx)]'
+      '          ["email queue drain", () => drainEmailQueue(env, ctx)]',
+      '          ["undocumented nightly job", async () => {}],\n          ["email queue drain", () => drainEmailQueue(env, ctx)]'
     );
     assert.notStrictEqual(mutated, src, "cron mutation must apply");
     fs.writeFileSync(checkoutPath, mutated, "utf8");
