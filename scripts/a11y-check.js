@@ -55,7 +55,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
 const { shardFrom, sliceUnits } = require("./integration-shards.js");
 const { emitWorkflowError, extractMentionedPages } = require("./lib/gh-annotations.js");
@@ -1452,11 +1452,15 @@ async function checkPlaceholderContrast(page, checks, label, violationDetails = 
       `${myInteractiveCount * THEMES.length} interactive-state scans...${shardNote}`
   );
 
-  let browser = await puppeteer.launch({
-    headless: true,
-    protocolTimeout: 120000,
-    args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage", "--disable-gpu"]
-  });
+  async function ensureConnectedBrowser(currentBrowser) {
+    if (currentBrowser && currentBrowser.connected) return currentBrowser;
+    return launchBrowser({
+      protocolTimeout: 120000,
+      extraArgs: ["--disable-gpu"]
+    });
+  }
+
+  let browser = await ensureConnectedBrowser(null);
 
   let violationCount = 0;
   const violationDetails = [];
@@ -1467,18 +1471,7 @@ async function checkPlaceholderContrast(page, checks, label, violationDetails = 
   try {
     for (const pageName of myPages) {
       for (const theme of THEMES) {
-        if (!browser.connected) {
-          browser = await puppeteer.launch({
-            headless: true,
-            protocolTimeout: 120000,
-            args: [
-              "--no-sandbox",
-              "--disable-setuid-sandbox",
-              "--disable-dev-shm-usage",
-              "--disable-gpu"
-            ]
-          });
-        }
+        browser = await ensureConnectedBrowser(browser);
         /* A fresh page per theme, with the theme seeded before the document
            loads. Flipping data-theme on an already-scanned page and re-running
            axe does NOT work: axe-core caches resolved ancestor background
@@ -1491,18 +1484,7 @@ async function checkPlaceholderContrast(page, checks, label, violationDetails = 
         let attempts = 0;
         while (!scanned && attempts < 3) {
           attempts++;
-          if (!browser.connected) {
-            browser = await puppeteer.launch({
-              headless: true,
-              protocolTimeout: 120000,
-              args: [
-                "--no-sandbox",
-                "--disable-setuid-sandbox",
-                "--disable-dev-shm-usage",
-                "--disable-gpu"
-              ]
-            });
-          }
+          browser = await ensureConnectedBrowser(browser);
           const page = await browser.newPage();
           try {
             await page.evaluateOnNewDocument((t) => {
@@ -1582,18 +1564,7 @@ async function checkPlaceholderContrast(page, checks, label, violationDetails = 
         }
         if (!mine.has(stateUnit(state, pageName))) continue;
         for (const theme of THEMES) {
-          if (!browser.connected) {
-            browser = await puppeteer.launch({
-              headless: true,
-              protocolTimeout: 120000,
-              args: [
-                "--no-sandbox",
-                "--disable-setuid-sandbox",
-                "--disable-dev-shm-usage",
-                "--disable-gpu"
-              ]
-            });
-          }
+          browser = await ensureConnectedBrowser(browser);
           const label = `${pageName} [${theme}] {${state.name}}`;
           /* A context of its own, so every scan starts with empty storage.
              These pages used to share one profile, and the cart-drawer state

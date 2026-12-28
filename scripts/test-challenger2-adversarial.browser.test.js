@@ -11,7 +11,7 @@
  */
 
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
 
 function sleep(ms) {
@@ -47,10 +47,7 @@ function assert(condition, message) {
     const baseUrl = `http://127.0.0.1:${server.address().port}`;
     console.log(`Test server running at ${baseUrl}\n`);
 
-    browser = await puppeteer.launch({
-      headless: "new",
-      args: ["--no-sandbox", "--disable-setuid-sandbox"]
-    });
+    browser = await launchBrowser();
 
     /* =========================================================================
        SUITE 1: Multi-Facet Filtering on shop.html (R2)

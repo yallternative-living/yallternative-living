@@ -7,7 +7,7 @@
  * naming contract.
  */
 
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
@@ -1958,10 +1958,7 @@ async function run() {
     const { port } = server.address();
     const baseUrl = `http://localhost:${port}`;
 
-    browser = await puppeteer.launch({
-      headless: "new",
-      args: ["--no-sandbox", "--disable-setuid-sandbox"]
-    });
+    browser = await launchBrowser();
 
     await verifyMobileViewport(browser, baseUrl, tree, { width: 375, height: 812 });
     await verifyMobileViewport(browser, baseUrl, tree, { width: 390, height: 844 });

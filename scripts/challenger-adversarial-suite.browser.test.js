@@ -12,7 +12,7 @@
 
 const assert = require("assert");
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
 
 const cart = require("../assets/js/cart.js");
@@ -431,10 +431,7 @@ async function runAsyncTest(name, fn) {
   const serverPort = server.address().port;
   const baseUrl = `http://127.0.0.1:${serverPort}`;
 
-  const browser = await puppeteer.launch({
-    headless: "new",
-    args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"]
-  });
+  const browser = await launchBrowser();
 
   try {
     await runAsyncTest(

@@ -9,7 +9,7 @@
  */
 
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -76,15 +76,7 @@ async function run() {
   const port = server.address().port;
   const base = `http://127.0.0.1:${port}`;
 
-  const launchOpts = {
-    headless: "new",
-    args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"]
-  };
-  if (process.env.PUPPETEER_EXECUTABLE_PATH) {
-    launchOpts.executablePath = process.env.PUPPETEER_EXECUTABLE_PATH;
-  }
-
-  const browser = await puppeteer.launch(launchOpts);
+  const browser = await launchBrowser();
   try {
     console.log(
       "\n1. Mobile 375x812 sticky footer, rounded-square checkboxes, and validation scroll"

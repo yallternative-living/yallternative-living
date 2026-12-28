@@ -33,7 +33,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
 const { emitWorkflowError } = require("./lib/gh-annotations.js");
 
@@ -243,11 +243,7 @@ async function run() {
   let renders = 0;
 
   try {
-    browser = await puppeteer.launch({
-      headless: "new",
-      protocolTimeout: 120000,
-      args: ["--no-sandbox", "--disable-setuid-sandbox"]
-    });
+    browser = await launchBrowser({ protocolTimeout: 120000 });
     const page = await browser.newPage();
 
     for (const width of VIEWPORTS) {

@@ -9,7 +9,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
 const { chromium, firefox, webkit } = require("playwright");
 
@@ -258,10 +258,7 @@ async function runAdversarialSuite() {
 
   let browser;
   try {
-    browser = await puppeteer.launch({
-      headless: "new",
-      args: ["--no-sandbox", "--disable-setuid-sandbox"]
-    });
+    browser = await launchBrowser();
 
     const viewports = [
       { name: "Desktop", width: 1200, height: 800 },

@@ -11,7 +11,7 @@
 /* global document, window */
 
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
 
 (async () => {
@@ -42,11 +42,7 @@ const { startStaticServer } = require("./serve.js");
     url = `http://127.0.0.1:${localServer.address().port}`;
     console.log(`Started local static server on ${url}`);
 
-    browser = await puppeteer.launch({
-      headless: "new",
-      args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"],
-      protocolTimeout: 120000
-    });
+    browser = await launchBrowser({ protocolTimeout: 120000 });
     const page = await browser.newPage();
 
     // 1. Wishlist Drawer State Handling Verification

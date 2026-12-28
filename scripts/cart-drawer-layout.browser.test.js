@@ -43,7 +43,7 @@
  */
 
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -1047,9 +1047,7 @@ async function testScrollLock(browser, base) {
    scrollbars by default, and macOS overlays them), so the measurement means
    the same thing on every machine. */
 async function testScrollbarGutter(base) {
-  const browser = await puppeteer.launch({
-    headless: true,
-    args: ["--no-sandbox"],
+  const browser = await launchBrowser({
     ignoreDefaultArgs: ["--hide-scrollbars"]
   });
   try {
@@ -1441,10 +1439,8 @@ async function testCheckoutFailure(browser, base) {
    unresolvable instead of blocked. */
 async function testBackFromStripe(base) {
   const tag = "375x667 back/forward cache";
-  const browser = await puppeteer.launch({
-    headless: true,
-    args: [
-      "--no-sandbox",
+  const browser = await launchBrowser({
+    extraArgs: [
       "--enable-features=BackForwardCache",
       "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"
     ]
@@ -2414,7 +2410,7 @@ async function run() {
   const base = `http://127.0.0.1:${server.address().port}`;
   let browser;
   try {
-    browser = await puppeteer.launch({ headless: true, args: ["--no-sandbox"] });
+    browser = await launchBrowser();
 
     for (const [w, h] of VIEWPORTS) {
       const tag = `${w}x${h}`;

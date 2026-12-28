@@ -14,7 +14,7 @@
 "use strict";
 
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -90,11 +90,7 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
   const server = createStaticServer(ROOT);
   await listenLoopback(server, 0);
   const base = "http://127.0.0.1:" + server.address().port;
-  const browser = await puppeteer.launch({
-    headless: "new",
-    executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || undefined,
-    args: ["--no-sandbox", "--disable-setuid-sandbox"]
-  });
+  const browser = await launchBrowser();
 
   try {
     // -----------------------------------------------------------------------

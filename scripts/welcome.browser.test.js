@@ -29,7 +29,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
 const {
   applyPuppeteerMobileViewport,
@@ -138,12 +138,7 @@ async function run() {
   console.log("Running welcome.html / assets/js/welcome.js browser tests...\n");
   const server = await listenLoopback(createStaticServer(ROOT), 0);
   const base = `http://127.0.0.1:${server.address().port}`;
-  const launchOpts = {
-    headless: true,
-    args: ["--no-sandbox", "--disable-setuid-sandbox"]
-  };
-  if (CHROME_PATH) launchOpts.executablePath = CHROME_PATH;
-  const browser = await puppeteer.launch(launchOpts);
+  const browser = await launchBrowser(CHROME_PATH ? { executablePath: CHROME_PATH } : undefined);
 
   try {
     /* 1. ?t= token claim + URL scrubbing (desktop + mobile) */

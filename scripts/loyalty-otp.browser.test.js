@@ -10,7 +10,7 @@
  */
 
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -674,17 +674,9 @@ async function run() {
   const port = server.address().port;
   const base = `http://127.0.0.1:${port}`;
 
-  const launchOpts = {
-    headless: "new",
-    args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"]
-  };
-  if (process.env.PUPPETEER_EXECUTABLE_PATH) {
-    launchOpts.executablePath = process.env.PUPPETEER_EXECUTABLE_PATH;
-  }
-
   let browser;
   try {
-    browser = await puppeteer.launch(launchOpts);
+    browser = await launchBrowser();
 
     console.log(
       "\n1. Happy-path OTP sign-in, >=16px input font, >=44px tap targets & scroll reachability"

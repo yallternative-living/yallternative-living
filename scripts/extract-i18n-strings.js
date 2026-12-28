@@ -46,7 +46,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { digestEnglish } = require("./build-site-data.js");
 const {
   DOM_SKIP_RULES,
@@ -411,11 +411,7 @@ async function collectFrom(browser, origin, pageName, surface) {
   const server = baseUrl ? null : await createStaticServer(PORT);
   const origin = baseUrl || "http://127.0.0.1:" + server.address().port;
   if (baseUrl) console.log("Rendering the site served at " + origin);
-  const browser = await puppeteer.launch({
-    headless: true,
-    protocolTimeout: 120000,
-    args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage", "--disable-gpu"]
-  });
+  const browser = await launchBrowser({ protocolTimeout: 120000, extraArgs: ["--disable-gpu"] });
 
   const registry = new Map();
   function record(entry, page, surfaceName) {

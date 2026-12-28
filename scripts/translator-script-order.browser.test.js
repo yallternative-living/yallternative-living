@@ -34,7 +34,7 @@
  */
 
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -103,10 +103,7 @@ async function main() {
   const base = `http://127.0.0.1:${port}`;
   console.log(`\n=== Translator script-order race regression (${base}) ===\n`);
 
-  const browser = await puppeteer.launch({
-    headless: "new",
-    args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage"]
-  });
+  const browser = await launchBrowser();
 
   try {
     /* ------------------------------------------------------------------
