@@ -213,7 +213,7 @@
     {
       "key": "cart.both",
       "text": "both",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.both"
       ],
@@ -222,7 +222,7 @@
     {
       "key": "cart.catSalve",
       "text": "salve",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.catSalve"
       ]
@@ -230,7 +230,7 @@
     {
       "key": "cart.catSoak",
       "text": "soak",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.catSoak"
       ]
@@ -238,7 +238,7 @@
     {
       "key": "cart.checking",
       "text": "Checking…",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "Checking…"
       ]
@@ -264,7 +264,7 @@
     {
       "key": "cart.chooseMarket",
       "text": "Choose Upcoming Market Location:",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "Choose Upcoming Market Location:"
       ]
@@ -272,7 +272,7 @@
     {
       "key": "cart.close",
       "text": "Close cart",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "Close cart"
       ]
@@ -280,7 +280,7 @@
     {
       "key": "cart.empty",
       "text": "Your cart is empty.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "Your cart is empty."
       ]
@@ -523,7 +523,7 @@
     {
       "key": "cart.estimatedTotal",
       "text": "Estimated total (before tax)",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "Estimated total (before tax)"
       ]
@@ -531,7 +531,7 @@
     {
       "key": "cart.allergenBeeswax",
       "text": "Contains Beeswax",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.allergenBeeswax"
       ]
@@ -539,7 +539,7 @@
     {
       "key": "cart.allergenEssentialOils",
       "text": "Contains Essential Oils",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.allergenEssentialOils"
       ]
@@ -547,7 +547,7 @@
     {
       "key": "cart.allergenTreeNuts",
       "text": "Contains Tree Nuts (Almond Oil)",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.allergenTreeNuts"
       ]
@@ -555,7 +555,7 @@
     {
       "key": "cart.freeGiftDecline",
       "text": "No thanks, skip free gift",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.freeGiftDecline"
       ]
@@ -563,7 +563,7 @@
     {
       "key": "cart.freeGiftDeclined",
       "text": "Opted out — not included in your order.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.freeGiftDeclined"
       ]
@@ -571,7 +571,7 @@
     {
       "key": "cart.freeGiftDeclinedMsg",
       "text": "Free salve removed from your order.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.freeGiftDeclinedMsg"
       ]
@@ -579,7 +579,7 @@
     {
       "key": "cart.freeGiftFormulaLabel",
       "text": "Choose free salve formula",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.freeGiftFormulaLabel"
       ]
@@ -587,7 +587,7 @@
     {
       "key": "cart.freeGiftIngredients",
       "text": "Ingredients",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.freeGiftIngredients"
       ]
@@ -595,7 +595,7 @@
     {
       "key": "cart.freeGiftNote",
       "text": "Added to your order at checkout.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.freeGiftNote"
       ],
@@ -604,7 +604,7 @@
     {
       "key": "cart.freeGiftRestore",
       "text": "Add back",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.freeGiftRestore"
       ]
@@ -612,7 +612,7 @@
     {
       "key": "cart.freeGiftRestoredMsg",
       "text": "Free salve added back to your order.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.freeGiftRestoredMsg"
       ]
@@ -629,7 +629,7 @@
     {
       "key": "cart.freeShippingLower",
       "text": "free shipping",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.freeShippingLower"
       ]
@@ -637,7 +637,7 @@
     {
       "key": "cart.giftCardCheckFailed",
       "text": "Could not check gift card balance.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "Could not check gift card balance."
       ]
@@ -661,7 +661,7 @@
     {
       "key": "cart.giftCardDiscount",
       "text": "Gift Card Discount",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.giftCardDiscount"
       ],
@@ -695,7 +695,7 @@
     {
       "key": "cart.giftCardPaused",
       "text": "Paused — gift cards cannot be used to buy another gift card.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.giftCardPaused"
       ],
@@ -712,7 +712,7 @@
     {
       "key": "cart.giftNoteLabel",
       "text": "Gift note (optional)",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "Gift note (optional)"
       ]
@@ -720,7 +720,7 @@
     {
       "key": "cart.giftNotePlaceholder",
       "text": "Add a free gift note for the packing slip (Max 500 characters)…",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "Add a free gift note for the packing slip (Max 500 characters)…"
       ]
@@ -728,7 +728,7 @@
     {
       "key": "cart.haveGiftCard",
       "text": "Add gift card",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "Add gift card"
       ]
@@ -745,7 +745,7 @@
     {
       "key": "cart.isGift",
       "text": "This order is a gift",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "This order is a gift"
       ]
@@ -753,7 +753,7 @@
     {
       "key": "cart.keepBrowsing",
       "text": "Keep browsing",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "Keep browsing"
       ],
@@ -762,7 +762,7 @@
     {
       "key": "cart.marketPickup",
       "text": "Local Market Pick-up (Free)",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "Local Market Pick-up (Free)"
       ]
@@ -770,7 +770,7 @@
     {
       "key": "cart.maxReached",
       "text": "That's all we have of this one.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "That's all we have of this one."
       ],
@@ -788,7 +788,7 @@
     {
       "key": "cart.milestoneFreePocketSalve",
       "text": "Free Pocket Salve",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.milestoneFreePocketSalve",
         "Free Pocket Salve"
@@ -797,7 +797,7 @@
     {
       "key": "cart.milestoneFreeShipping",
       "text": "Free shipping",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.milestoneFreeShipping",
         "Free shipping"
@@ -806,7 +806,7 @@
     {
       "key": "cart.milestones",
       "text": "Shipping and reward milestones",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "Shipping and reward milestones"
       ]
@@ -814,7 +814,7 @@
     {
       "key": "cart.mixMatchLabel",
       "text": "Mix & Match:",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.mixMatchLabel"
       ],
@@ -831,7 +831,7 @@
     {
       "key": "cart.optGift",
       "text": "Gift",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.optGift",
         "Gift"
@@ -840,7 +840,7 @@
     {
       "key": "cart.optGiftCard",
       "text": "Gift card",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.optGiftCard",
         "Gift card"
@@ -849,7 +849,7 @@
     {
       "key": "cart.optPickup",
       "text": "Pickup",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.optPickup",
         "Pickup"
@@ -858,7 +858,7 @@
     {
       "key": "cart.optPromo",
       "text": "Promo",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.optPromo",
         "Promo"
@@ -867,7 +867,7 @@
     {
       "key": "cart.optionsSub",
       "text": "Gift card, promo, gift note, pickup, share",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.optionsSub",
         "Gift card, promo, gift note, pickup, share"
@@ -876,7 +876,7 @@
     {
       "key": "cart.optionsTitle",
       "text": "Order options & codes",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.optionsTitle",
         "Order options & codes"
@@ -894,7 +894,7 @@
     {
       "key": "cart.pickupOff",
       "text": "Local market pick-up deselected. Shipping applies.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.pickupOff"
       ],
@@ -903,7 +903,7 @@
     {
       "key": "cart.pickupOn",
       "text": "Local market pick-up selected. Shipping is free.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.pickupOn"
       ],
@@ -921,7 +921,7 @@
     {
       "key": "cart.promoDisabled",
       "text": "Promo codes aren't available right now.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "Promo codes aren't available right now."
       ]
@@ -929,7 +929,7 @@
     {
       "key": "cart.promoEnterCode",
       "text": "Please enter a promo code.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "Please enter a promo code."
       ]
@@ -937,7 +937,7 @@
     {
       "key": "cart.promoExpired",
       "text": "That code has expired or has already been used.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "That code has expired or has already been used."
       ]
@@ -945,7 +945,7 @@
     {
       "key": "cart.promoFirstOrder",
       "text": "first order only",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "first order only"
       ]
@@ -962,7 +962,7 @@
     {
       "key": "cart.promoLooksLikeGiftCard",
       "text": "That looks like a gift card. Enter it in the gift card box instead.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "That looks like a gift card. Enter it in the gift card box instead."
       ]
@@ -970,7 +970,7 @@
     {
       "key": "cart.promoMalformed",
       "text": "Codes are letters and numbers only, up to 40 characters.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "Codes are letters and numbers only, up to 40 characters."
       ]
@@ -978,7 +978,7 @@
     {
       "key": "cart.promoNotApplicable",
       "text": "That code doesn't apply to anything in this cart.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "That code doesn't apply to anything in this cart."
       ]
@@ -994,7 +994,7 @@
     {
       "key": "cart.promoRejected",
       "text": "That code couldn't be applied to this order.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "That code couldn't be applied to this order."
       ]
@@ -1002,7 +1002,7 @@
     {
       "key": "cart.promoRemove",
       "text": "Remove promo code",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "Remove promo code"
       ]
@@ -1035,7 +1035,7 @@
     {
       "key": "cart.promoUnknown",
       "text": "That code isn't valid.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "That code isn't valid."
       ]
@@ -1060,7 +1060,7 @@
     {
       "key": "cart.removeItem",
       "text": "Remove item",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "Remove item"
       ]
@@ -1068,7 +1068,7 @@
     {
       "key": "cart.saveForLater",
       "text": "Save for later",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.saveForLater"
       ],
@@ -1077,7 +1077,7 @@
     {
       "key": "cart.seasonalNotice",
       "text": "Seasonal announcement",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "Seasonal announcement"
       ]
@@ -1085,7 +1085,7 @@
     {
       "key": "cart.secureStripe",
       "text": "Secure checkout via Stripe",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "Secure checkout via Stripe"
       ],
@@ -1094,7 +1094,7 @@
     {
       "key": "cart.shareCart",
       "text": "Share Cart with Friend",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "Share Cart with Friend"
       ]
@@ -1102,7 +1102,7 @@
     {
       "key": "cart.shareCartLink",
       "text": "Share cart link",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "Share cart link"
       ]
@@ -1110,7 +1110,7 @@
     {
       "key": "cart.shippingFree",
       "text": "Free",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.shippingFree"
       ],
@@ -1119,7 +1119,7 @@
     {
       "key": "cart.skipShipping",
       "text": "Skip shipping & collect at our next market booth",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "Skip shipping & collect at our next market booth"
       ]
@@ -1144,7 +1144,7 @@
     {
       "key": "cart.taxesNote",
       "text": "Shipping & sales tax finalized at checkout.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "Shipping & sales tax finalized at checkout."
       ]
@@ -1152,7 +1152,7 @@
     {
       "key": "cart.title",
       "text": "Your Cart",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "Your Cart"
       ]
@@ -1160,7 +1160,7 @@
     {
       "key": "cart.undo",
       "text": "Undo",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.undo"
       ],
@@ -1169,7 +1169,7 @@
     {
       "key": "cart.upsellAdded",
       "text": "Added",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "cart.upsellAdded"
       ],
@@ -3439,7 +3439,7 @@
     {
       "key": "pdp.youMightAlsoLike",
       "text": "You Might Also Like",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "You Might Also Like"
       ]
@@ -4596,7 +4596,7 @@
     {
       "key": "tpl.allN",
       "text": "all {n}",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "tpl.allN"
       ],
@@ -4774,7 +4774,7 @@
     {
       "key": "tpl.cartCardLeft",
       "text": "{amount} available",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "tpl.cartCardLeft"
       ],
@@ -4783,7 +4783,7 @@
     {
       "key": "tpl.cartEach",
       "text": "{price} ea",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "tpl.cartEach"
       ],
@@ -4801,7 +4801,7 @@
     {
       "key": "tpl.cartGiftCardAmount",
       "text": "Amount: {amount}",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "tpl.cartGiftCardAmount"
       ],
@@ -4819,7 +4819,7 @@
     {
       "key": "tpl.cartLoyaltyEarn",
       "text": "{emoji} This order earns {points} {unit}",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "tpl.cartLoyaltyEarn"
       ]
@@ -4827,7 +4827,7 @@
     {
       "key": "tpl.cartLoyaltyRate",
       "text": "100 {unit} = $5 off code emailed automatically.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "tpl.cartLoyaltyRate"
       ]
@@ -4835,7 +4835,7 @@
     {
       "key": "tpl.cartMilestoneFreeItem",
       "text": "Free {item}",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "tpl.cartMilestoneFreeItem"
       ]
@@ -4852,7 +4852,7 @@
     {
       "key": "tpl.cartOptGiftCards",
       "text": "Gift cards ({count})",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "tpl.cartOptGiftCards"
       ]
@@ -4869,7 +4869,7 @@
     {
       "key": "tpl.cartRecipient",
       "text": "For: {email}",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "tpl.cartRecipient"
       ],
@@ -4965,7 +4965,7 @@
     {
       "key": "tpl.cartTier",
       "text": "{min}+ for {price} applied",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "tpl.cartTier"
       ],
@@ -5412,7 +5412,7 @@
     {
       "key": "tpl.mixMatchApplied",
       "text": "{price}/ea {item} volume tier applied!",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "tpl.mixMatchApplied"
       ],
@@ -5421,7 +5421,7 @@
     {
       "key": "tpl.mixMatchNeed",
       "text": "Add {needed} more {item} to get {all} for {price} each!",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "tpl.mixMatchNeed"
       ],
@@ -5430,7 +5430,7 @@
     {
       "key": "tpl.mixMatchNext",
       "text": "Add {amount} for {perk}!",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "tpl.mixMatchNext"
       ],
@@ -5632,7 +5632,7 @@
     {
       "key": "tpl.promoAmountOff",
       "text": "{amount} off",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "tpl.promoAmountOff"
       ],
@@ -5690,7 +5690,7 @@
     {
       "key": "tpl.promoDiscountLine",
       "text": "Promo code ({code})",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "tpl.promoDiscountLine"
       ],
@@ -5699,7 +5699,7 @@
     {
       "key": "tpl.promoMinimum",
       "text": "This code needs a subtotal of at least {amount}.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "tpl.promoMinimum"
       ],
@@ -5708,7 +5708,7 @@
     {
       "key": "tpl.promoPercentOff",
       "text": "{percent}% off",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "tpl.promoPercentOff"
       ],
@@ -6106,7 +6106,7 @@
     {
       "key": "tpl.upsellAdd",
       "text": "+ Add {price}",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "tpl.upsellAdd"
       ],

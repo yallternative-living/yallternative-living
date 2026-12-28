@@ -26,12 +26,12 @@ const BUDGETS_GZ_KB = {
   "assets/js/storefront-utils.js": 3.9,
   "assets/js/dispatch.js": 2.1,
   "assets/js/main.js": 78,
-  "assets/js/cart.js": 31.6,
+  "assets/js/cart.js": 19,
   "assets/js/telemetry.js": 6,
   "assets/js/products-data.js": 20
 };
 
-const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 181;
+const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 168;
 
 /* Loaded by one page, or only on demand: held to a ceiling of their own and
    left out of the core total, which is what EVERY page downloads. */
@@ -42,6 +42,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/css/safety.css": 3,
   "assets/css/shop.css": 5.5,
   "assets/js/buy-now.js": 3.3,
+  "assets/js/cart-drawer.js": 16.5,
   "assets/js/search-data.js": 22,
   "assets/js/webmcp-tools.js": 6,
   "assets/js/shop-tools.js": 8.5,
