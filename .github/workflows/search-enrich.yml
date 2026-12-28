@@ -347,7 +347,7 @@ jobs:
           TITLE: "Search enrichment: items the bot declined"
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          BODY=$(node -e '
+          BODY=$(node - <<'EOF'
             const s = require(process.env.SUMMARY_PATH);
             if (!s.dropped.length && !s.fallbackWarning && !s.buildVeto) process.exit(0);
             const lines = [
@@ -395,7 +395,8 @@ jobs:
             lines.push("");
             lines.push("Run: " + process.env.RUN_URL);
             console.log(lines.join("\n"));
-          ')
+          EOF
+          )
           if [ -z "$BODY" ]; then
             echo "Nothing was declined -- no issue to file."
             exit 0
