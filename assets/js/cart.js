@@ -2007,14 +2007,20 @@
   var openDrawer = (opener) => {
     var dm = getDrawer();
     if (dm) return dm.openDrawer(opener);
-    if (a11y?.hasOtherModalDialog?.(null)) {
+    var h = a11y?.handoffModalDialog?.(null);
+    if (h?.blocked || a11y?.hasOtherModalDialog?.(null)) {
       updateBadges();
       syncPromoBanner();
       if (state.items.length) root.YL_REFRESH_STOCK?.();
       return false;
     }
     var capturedOpener =
-      opener || (typeof document !== "undefined" ? document.activeElement : null);
+      a11y?.pickOpener?.(opener || h?.opener, null) ||
+      h?.opener ||
+      (typeof document !== "undefined" ? document.activeElement : null);
+    if (capturedOpener && h?.dialog?.contains?.(capturedOpener)) {
+      capturedOpener = h.opener || null;
+    }
     var openId = ++pendingOpenId;
     loadCartDrawer().then(
       (d) => {
