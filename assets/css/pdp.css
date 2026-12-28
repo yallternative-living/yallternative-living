@@ -171,7 +171,7 @@
 }
 
 .pdp-ritual-item-tag {
-  font-size: 0.68rem;
+  font-size: 0.72rem;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--whiskey);
@@ -294,7 +294,7 @@ a.pdp-ritual-item-name:focus-visible {
 .pdp-ritual-add-btn {
   min-height: 48px;
   padding: 0 22px;
-  font-size: 0.96rem;
+  font-size: 0.95rem;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
@@ -723,7 +723,7 @@ a.pdp-ritual-item-name:focus-visible {
   align-items: center;
   padding: 2px 9px;
   border-radius: 999px;
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.03em;
   background: var(--whiskey);
@@ -740,7 +740,7 @@ a.pdp-ritual-item-name:focus-visible {
   align-items: center;
   min-height: 36px;
   margin-top: 6px;
-  font-size: 0.84rem;
+  font-size: 0.85rem;
   font-weight: 600;
   color: var(--whiskey);
   text-decoration: underline;
@@ -1075,7 +1075,7 @@ a.pdp-ritual-item-name:focus-visible {
 }
 
 .pdp-blurb {
-  font-size: 0.98rem;
+  font-size: 1rem;
   line-height: 1.6;
   color: var(--paper-dim);
   margin: 0;
@@ -1091,7 +1091,7 @@ a.pdp-ritual-item-name:focus-visible {
   border: 1px solid oklch(from var(--whiskey) l c h / 0.35);
   border-radius: 999px;
   color: var(--whiskey);
-  font-size: clamp(0.74rem, 3.3vw, 0.82rem);
+  font-size: clamp(0.75rem, 3.3vw, 0.82rem);
   font-weight: 600;
   width: fit-content;
 }
@@ -1192,7 +1192,7 @@ a.pdp-ritual-item-name:focus-visible {
 
 .scent-note-card .note-label {
   display: block;
-  font-size: 0.68rem;
+  font-size: 0.72rem;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   font-weight: 700;
@@ -1326,7 +1326,7 @@ a.pdp-ritual-item-name:focus-visible {
 .pdp-fit-help-title {
   font-family: var(--font-display);
   font-size: 1.05rem;
-  font-weight: 600;
+  font-weight: 400;
   color: var(--paper);
   line-height: 1.3;
 }
@@ -1537,8 +1537,8 @@ a.pdp-ritual-item-name:focus-visible {
 
 .recently-viewed-title {
   font-size: 0.95rem;
-  font-family: var(--font-heading);
-  font-weight: 600;
+  font-family: var(--font-body);
+  font-weight: 700;
   line-height: 1.3;
   margin: 0 0 0.5rem 0;
   color: var(--paper);
@@ -1573,14 +1573,14 @@ a.pdp-ritual-item-name:focus-visible {
 
 .recently-viewed-foot .variant-select-label {
   margin-bottom: 4px;
-  font-size: 0.68rem;
+  font-size: 0.72rem;
 }
 
 .recently-viewed-foot .pdp-variant-option {
   min-width: 44px;
   min-height: 44px;
   padding: 4px 10px;
-  font-size: 0.76rem;
+  font-size: 0.75rem;
 }
 
 .recently-viewed-foot-row {
@@ -1627,7 +1627,7 @@ a.pdp-ritual-item-name:focus-visible {
   .recently-viewed-foot .recently-viewed-btn,
   .recently-viewed-foot .yl-notify-toggle {
     min-height: 44px;
-    font-size: 0.76rem;
+    font-size: 0.75rem;
     padding: 6px 8px;
   }
 }
@@ -1656,6 +1656,11 @@ a.pdp-ritual-item-name:focus-visible {
   font-size: 0.78rem;
   color: var(--paper-dim);
   letter-spacing: 0.04em;
+}
+.pdp-size-label::before {
+  content: "·";
+  margin-right: 10px;
+  color: var(--paper-dim);
 }
 .pdp-rating-summary {
   display: inline-flex;
@@ -1871,7 +1876,7 @@ a.pdp-ritual-item-name:focus-visible {
   background: var(--ink-2);
   border: 1px solid var(--hide);
   border-radius: var(--radius);
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   color: var(--paper-dim);
 }
 .pdp-trust li {
@@ -1892,7 +1897,7 @@ a.pdp-ritual-item-name:focus-visible {
   margin: 8px 0 0;
 }
 .pdp-etsy-proof {
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   color: var(--paper-dim);
   margin: 14px 0 0;
 }
@@ -1986,7 +1991,7 @@ a.pdp-ritual-item-name:focus-visible {
     padding: 10px 12px 12px;
   }
   .pdp-related .related-card h3 {
-    font-size: 0.98rem;
+    font-size: 1rem;
     line-height: 1.25;
     overflow-wrap: anywhere;
   }

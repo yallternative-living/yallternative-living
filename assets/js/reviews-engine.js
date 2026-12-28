@@ -189,7 +189,7 @@
     var renderReviewCardHtml = (r, product, opts) => {
       if (!r) return "";
       var isPdp = !!opts?.isPdp;
-      var full = Math.max(0, Math.min(5, Math.round(r.rating || 0)));
+      var full = Math.max(0, Math.min(5, Math.round(Number(r.rating) || 0)));
       var stars = "★".repeat(full) + "☆".repeat(5 - full);
       var verified =
         r.orderRef || r.verifiedBuyer === true
@@ -217,7 +217,9 @@
           .filter(Boolean)
           .join(" · ");
       return (
-        '<div class="quote-card review-card reveal"><div class="review-card-top"><span class="stars" aria-hidden="true">' +
+        '<div class="quote-card review-card reveal"><div class="review-card-top"><span class="stars" data-stars="' +
+        full +
+        '" aria-hidden="true">' +
         stars +
         '</span><span class="sr-only" data-i18n-tpl="tpl.reviewRatedSr" data-i18n-vars="' +
         i18nVarsAttr({ value: String(r.rating) }) +

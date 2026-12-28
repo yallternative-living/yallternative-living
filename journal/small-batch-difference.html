@@ -52,13 +52,13 @@
 </script>
   <style>
   .journal-detail { max-width: 800px; margin: 20px auto 0; }
-  .journal-detail h1 { font-family: var(--font-display); font-size: 2.5rem; margin-bottom: 8px; }
+  .journal-detail h1 { font-family: var(--font-display); font-size: clamp(1.75rem, 4.5vw, 2.5rem); line-height: 1.15; margin-bottom: 8px; }
   .journal-detail .meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 0.9rem; color: var(--paper-dim); margin-bottom: 24px; }
   .journal-detail .journal-hero { width: 100%; height: auto; max-height: 450px; object-fit: cover; border-radius: var(--radius-lg); margin-bottom: 32px; border: 1px solid var(--hide); }
-  .journal-detail .content { line-height: 1.8; font-size: 1.1rem; }
+  .journal-detail .content { line-height: 1.68; font-size: 1.1rem; }
   .journal-detail .content p { margin-bottom: 1.5em; }
   .journal-detail .content h2 { font-family: var(--font-display); font-size: 1.6rem; margin: 1.8em 0 0.5em; }
-  .journal-detail .content h3 { font-size: 1.2rem; font-weight: 700; margin: 1.5em 0 0.4em; }
+  .journal-detail .content h3 { font-family: var(--font-body); font-size: 1.2rem; font-weight: 700; margin: 1.5em 0 0.4em; }
   .journal-detail .content ul, .journal-detail .content ol { margin: 0 0 1.5em; padding-left: 1.5em; }
   .journal-detail .content ul { list-style: disc; }
   .journal-detail .content ol { list-style: decimal; }

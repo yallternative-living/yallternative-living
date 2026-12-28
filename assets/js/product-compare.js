@@ -240,7 +240,7 @@
         row("Rating", (p) => {
           var c = p.rating?.count;
           return c > 0
-            ? '<span class="stars" aria-hidden="true">★</span> ' +
+            ? '<span class="stars" data-stars="1" aria-hidden="true">★</span> ' +
                 Number(p.rating.value).toFixed(1) +
                 " <span" +
                 tpl(c === 1 ? "tpl.cmpRev1" : "tpl.cmpRevN", { count: c }) +

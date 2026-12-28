@@ -6075,16 +6075,17 @@ function buildSiteData() {
     }
     function ratingHtml(p) {
       if (!p.rating || !(p.rating.count >= 1)) return "";
-      const full = Math.max(0, Math.min(5, Math.round(p.rating.value)));
-      let stars = "";
-      for (let i = 0; i < 5; i++) stars += i < full ? "★" : "☆";
+      const full = fullStars(p.rating.value);
+      const stars = starsHtml(p.rating.value);
       const reviewWord = p.rating.count === 1 ? "review" : "reviews";
       const valueText = p.rating.value.toFixed(1);
       const plural = p.rating.count === 1 ? "One" : "Other";
       const ratingVars = i18nVars({ value: valueText, count: p.rating.count });
       return (
         '<div class="card-rating">' +
-        '<span aria-hidden="true">' +
+        '<span data-stars="' +
+        full +
+        '" aria-hidden="true">' +
         stars +
         "</span>" +
         '<span class="card-rating-count" aria-hidden="true" data-i18n-tpl="tpl.cardRatingVisible' +
@@ -6811,11 +6812,14 @@ function buildSiteData() {
       // range: `Array(Math.round("x") + 1)` threw and killed the build, and a
       // rating of 500 rendered 500 stars into the page. Clamp, then escape --
       // the value is also read out to screen readers as text.
-      const ratingValue = clampRating(r.rating, 5);
-      const stars = Array(Math.round(ratingValue) + 1).join("★");
+      const ratingValue = clampRating(r.rating, 0);
+      const full = fullStars(ratingValue);
+      const stars = starsHtml(ratingValue);
       cardsHtml += '        <div class="quote-card reveal">\n';
       cardsHtml +=
-        '          <span class="stars" aria-hidden="true">' +
+        '          <span class="stars" data-stars="' +
+        full +
+        '" aria-hidden="true">' +
         stars +
         '</span><span class="sr-only" data-i18n-tpl="tpl.reviewRatedSr" data-i18n-vars="' +
         escapeHtml(JSON.stringify({ value: String(ratingValue) })) +
@@ -9978,10 +9982,14 @@ function productSizeLabel(p) {
   return "";
 }
 
-/* A half rounds DOWN: 4.5 drawn as five full stars claims more than the
-   number beside it. */
+function fullStars(value) {
+  return Math.max(0, Math.min(5, Math.round(Number(value) || 0)));
+}
+
+/* Half rounds UP: 4.5 draws as five full stars, matching common shopper
+   expectation across product cards, PDP headers, and review cards. */
 function starsHtml(value) {
-  const full = Math.max(0, Math.min(5, Math.ceil((Number(value) || 0) - 0.5)));
+  const full = fullStars(value);
   let s = "";
   for (let i = 0; i < 5; i++) s += i < full ? "★" : "☆";
   return s;
@@ -10443,7 +10451,9 @@ function renderEtsyProofHtml(shop) {
       : "";
   return (
     '        <p class="pdp-etsy-proof">' +
-    '<span class="stars" aria-hidden="true">' +
+    '<span class="stars" data-stars="' +
+    fullStars(shop.rating) +
+    '" aria-hidden="true">' +
     starsHtml(shop.rating) +
     "</span> " +
     '<strong data-i18n-tpl="tpl.avgOutOf5" data-i18n-vars="' +
@@ -10508,7 +10518,9 @@ function renderPdpReviewsHtml(p, reviews, options) {
       return (
         '          <article class="quote-card review-card">\n' +
         '            <div class="review-card-top">\n' +
-        '              <span class="stars" aria-hidden="true">' +
+        '              <span class="stars" data-stars="' +
+        fullStars(r.rating) +
+        '" aria-hidden="true">' +
         starsHtml(r.rating) +
         "</span>\n" +
         '              <span class="sr-only">Rated ' +
@@ -10543,7 +10555,9 @@ function renderPdpReviewsHtml(p, reviews, options) {
         count +
         (count === 1 ? " review" : " reviews") +
         " of this one, all from earlier batches. We are not putting a star rating on a batch nobody has held yet.</p>\n"
-      : '        <p class="pdp-reviews-summary"><span class="stars" aria-hidden="true">' +
+      : '        <p class="pdp-reviews-summary"><span class="stars" data-stars="' +
+        fullStars(avg) +
+        '" aria-hidden="true">' +
         starsHtml(avg) +
         /* Both spans below carry a variable in the middle (the average, the
            review count) that no single English phrase can stand in for, so
@@ -11354,7 +11368,9 @@ function renderProductPdpHtml(
         : "";
 
   const ratingSummary = reviewCount
-    ? '        <a class="pdp-rating-summary" href="#pdpReviews"><span class="stars" aria-hidden="true">' +
+    ? '        <a class="pdp-rating-summary" href="#pdpReviews"><span class="stars" data-stars="' +
+      fullStars(reviewAvg) +
+      '" aria-hidden="true">' +
       starsHtml(reviewAvg) +
       '</span> <span data-i18n-tpl="tpl.cardRatingVisible' +
       (reviewCount === 1 ? "One" : "Other") +
@@ -12414,13 +12430,13 @@ function renderJournalPagerHtml(newer, older, wording) {
 const JOURNAL_POST_STYLE =
   "  <style>\n" +
   "  .journal-detail { max-width: 800px; margin: 20px auto 0; }\n" +
-  "  .journal-detail h1 { font-family: var(--font-display); font-size: 2.5rem; margin-bottom: 8px; }\n" +
+  "  .journal-detail h1 { font-family: var(--font-display); font-size: clamp(1.75rem, 4.5vw, 2.5rem); line-height: 1.15; margin-bottom: 8px; }\n" +
   "  .journal-detail .meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 0.9rem; color: var(--paper-dim); margin-bottom: 24px; }\n" +
   "  .journal-detail .journal-hero { width: 100%; height: auto; max-height: 450px; object-fit: cover; border-radius: var(--radius-lg); margin-bottom: 32px; border: 1px solid var(--hide); }\n" +
-  "  .journal-detail .content { line-height: 1.8; font-size: 1.1rem; }\n" +
+  "  .journal-detail .content { line-height: 1.68; font-size: 1.1rem; }\n" +
   "  .journal-detail .content p { margin-bottom: 1.5em; }\n" +
   "  .journal-detail .content h2 { font-family: var(--font-display); font-size: 1.6rem; margin: 1.8em 0 0.5em; }\n" +
-  "  .journal-detail .content h3 { font-size: 1.2rem; font-weight: 700; margin: 1.5em 0 0.4em; }\n" +
+  "  .journal-detail .content h3 { font-family: var(--font-body); font-size: 1.2rem; font-weight: 700; margin: 1.5em 0 0.4em; }\n" +
   "  .journal-detail .content ul, .journal-detail .content ol { margin: 0 0 1.5em; padding-left: 1.5em; }\n" +
   "  .journal-detail .content ul { list-style: disc; }\n" +
   "  .journal-detail .content ol { list-style: decimal; }\n" +
@@ -13472,9 +13488,8 @@ function renderReviewPhotosHtmlStatic(r, product, indent) {
 function renderReviewCardHtmlStatic(r, product) {
   if (!r) return "";
   const ratingValue = clampRating(r.rating, 0);
-  const full = Math.max(0, Math.min(5, Math.round(ratingValue)));
-  let stars = "";
-  for (let i = 0; i < 5; i++) stars += i < full ? "★" : "☆";
+  const full = fullStars(ratingValue);
+  const stars = starsHtml(ratingValue);
 
   const isVerified = Boolean(r.orderRef) || r.verifiedBuyer === true;
   const verifiedBadgeHtml = isVerified
@@ -13511,7 +13526,9 @@ function renderReviewCardHtmlStatic(r, product) {
   return (
     '<div class="quote-card review-card reveal">' +
     '<div class="review-card-top">' +
-    '<span class="stars" aria-hidden="true">' +
+    '<span class="stars" data-stars="' +
+    full +
+    '" aria-hidden="true">' +
     stars +
     "</span>" +
     '<span class="sr-only" data-i18n-tpl="tpl.reviewRatedSr" data-i18n-vars="' +
