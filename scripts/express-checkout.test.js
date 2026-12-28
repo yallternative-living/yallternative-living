@@ -3295,6 +3295,198 @@ async function run() {
   );
 
   await checkAsync(
+    "shippingratechange forwards shippingRate, updates elements amount, omits shippingRates on resolve, and handles empty items and network errors",
+    async () => {
+      const origWindow = global.window;
+      const origFetch = global.fetch;
+      const listeners = {};
+      const updatedAmounts = [];
+      const events = [];
+      let payloadItems = [{ id: sampleProduct.id, qty: 1 }];
+
+      try {
+        global.window = {
+          location: { origin: SITE },
+          Stripe: () => ({
+            elements: () => ({
+              update: (opts) => {
+                if (opts && typeof opts.amount === "number") updatedAmounts.push(opts.amount);
+              },
+              create: () => ({
+                on: (ev, cb) => {
+                  listeners[ev] = cb;
+                },
+                mount: () => {},
+                unmount: () => {},
+                destroy: () => {}
+              })
+            })
+          })
+        };
+
+        delete require.cache[require.resolve(path.join(ROOT, "assets/js/express-checkout.js"))];
+        const freshClient = require(path.join(ROOT, "assets/js/express-checkout.js"));
+
+        await freshClient.mount({
+          surface: "cart",
+          pk: "pk_test_rate_change",
+          mountEl: { hidden: true },
+          fallbackEl: { hidden: false },
+          amountCents: 3000,
+          hasPhysicalItems: true,
+          getPayload: () => ({ items: payloadItems }),
+          onError: (msg) => events.push({ type: "error", msg })
+        });
+
+        // Prime lastShippingAddress via shippingaddresschange
+        const shipAddr = { country: "US", state: "SC", postal_code: "29356" };
+        let lastQuoteBody = null;
+        global.fetch = async (_url, opts) => {
+          lastQuoteBody = JSON.parse(opts.body);
+          return {
+            ok: true,
+            json: async () => ({
+              ok: true,
+              amountCents: 3200,
+              shippingRates: [{ id: "standard-shipping", displayName: "Standard", amount: 1000 }],
+              lineItems: [{ name: "Subtotal", amount: 2200 }]
+            })
+          };
+        };
+        let resolvedAddr = null;
+        listeners.shippingaddresschange({
+          address: shipAddr,
+          resolve: (r) => {
+            resolvedAddr = r;
+          },
+          reject: () => {
+            throw new Error("should not reject valid address");
+          }
+        });
+        await new Promise((r) => setTimeout(r, 20));
+        assert(resolvedAddr && Object.hasOwn(resolvedAddr, "shippingRates"));
+
+        // 1. shippingratechange happy path -> forwards shippingRate + lastShippingAddress, updates amount, omits shippingRates
+        const chosenRate = { id: "priority-shipping", displayName: "Priority", amount: 1500 };
+        let resolvedRate = null;
+        global.fetch = async (_url, opts) => {
+          lastQuoteBody = JSON.parse(opts.body);
+          return {
+            ok: true,
+            json: async () => ({
+              ok: true,
+              amountCents: 3750,
+              shippingRates: [{ id: "priority-shipping", displayName: "Priority", amount: 1500 }],
+              lineItems: [
+                { name: "Subtotal", amount: 2200 },
+                { name: "Shipping", amount: 1500 }
+              ]
+            })
+          };
+        };
+        listeners.shippingratechange({
+          shippingRate: chosenRate,
+          resolve: (r) => {
+            resolvedRate = r;
+          },
+          reject: () => {
+            throw new Error("should not reject valid shipping rate");
+          }
+        });
+        await new Promise((r) => setTimeout(r, 20));
+        assert.strictEqual(lastQuoteBody.action, "quote");
+        assert.deepStrictEqual(lastQuoteBody.shippingAddress, shipAddr);
+        assert.deepStrictEqual(lastQuoteBody.shippingRate, chosenRate);
+        assert.strictEqual(updatedAmounts[updatedAmounts.length - 1], 3750);
+        assert(resolvedRate, "resolved shippingratechange");
+        assert.strictEqual(
+          Object.hasOwn(resolvedRate, "shippingRates"),
+          false,
+          "shippingratechange resolve must omit shippingRates"
+        );
+        assert.deepStrictEqual(resolvedRate.lineItems, [
+          { name: "Subtotal", amount: 2200 },
+          { name: "Shipping", amount: 1500 }
+        ]);
+
+        // 2. Amount below STRIPE_MIN_CHARGE_CENTS (50) skips elements.update
+        const updateCountBefore = updatedAmounts.length;
+        global.fetch = async () => ({
+          ok: true,
+          json: async () => ({
+            ok: true,
+            amountCents: 49,
+            lineItems: [{ name: "Subtotal", amount: 49 }]
+          })
+        });
+        let resolvedLow = null;
+        listeners.shippingratechange({
+          shippingRate: chosenRate,
+          resolve: (r) => {
+            resolvedLow = r;
+          },
+          reject: () => {
+            throw new Error("should not reject low amount quote");
+          }
+        });
+        await new Promise((r) => setTimeout(r, 20));
+        assert(resolvedLow, "resolved low amount quote");
+        assert.strictEqual(
+          updatedAmounts.length,
+          updateCountBefore,
+          "must skip elements.update when amountCents < STRIPE_MIN_CHARGE_CENTS"
+        );
+
+        // 3. Empty items payload rejects without calling fetch or onError
+        payloadItems = [];
+        events.length = 0;
+        let fetchCalledOnEmpty = false;
+        global.fetch = async () => {
+          fetchCalledOnEmpty = true;
+          throw new Error("fetch should not be called for empty items");
+        };
+        listeners.shippingratechange({
+          shippingRate: chosenRate,
+          resolve: () => {
+            throw new Error("should not resolve empty items");
+          },
+          reject: () => events.push({ type: "reject" })
+        });
+        await new Promise((r) => setTimeout(r, 20));
+        assert.strictEqual(fetchCalledOnEmpty, false);
+        assert.deepStrictEqual(events, [{ type: "reject" }]);
+
+        // 4. Network error (rejected fetch) invokes onError fallback before ev.reject()
+        payloadItems = [{ id: sampleProduct.id, qty: 1 }];
+        events.length = 0;
+        global.fetch = async () => {
+          throw new Error("network down");
+        };
+        listeners.shippingratechange({
+          shippingRate: chosenRate,
+          resolve: () => {
+            throw new Error("should not resolve on network error");
+          },
+          reject: () => events.push({ type: "reject" })
+        });
+        await new Promise((r) => setTimeout(r, 20));
+        assert.strictEqual(events.length, 2);
+        assert.strictEqual(events[0].type, "error");
+        assert(
+          typeof events[0].msg === "string" && events[0].msg.length > 0,
+          "fallback error message is non-empty"
+        );
+        assert.deepStrictEqual(events[1], { type: "reject" });
+
+        freshClient.unmount("cart");
+      } finally {
+        global.window = origWindow;
+        global.fetch = origFetch;
+      }
+    }
+  );
+
+  await checkAsync(
     "confirm failures route through shared buy-now.js refusal handler to reconcile 409 gift cards, promos, unavailable items, and shortened quantities (and preserve state on 5xx)",
     async () => {
       const origWindow = global.window;
