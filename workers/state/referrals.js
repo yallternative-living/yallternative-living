@@ -48,25 +48,6 @@ export async function getReferralCodeByPromoId(db, promoId) {
 }
 
 /**
- * Looks up a referral code record by customer-facing code string.
- *
- * @param {object} db D1 binding
- * @param {string} code
- * @returns {Promise<object|null>}
- */
-export async function getReferralCodeByCode(db, code) {
-  if (!db || !code) return null;
-  const row = await db
-    .prepare(
-      `SELECT canonical_email, email, email_hash, code, promo_id, created_at
-       FROM referral_codes WHERE code = ? LIMIT 1`
-    )
-    .bind(String(code).trim().toUpperCase())
-    .first();
-  return row || null;
-}
-
-/**
  * Idempotently persists a buyer's stable referral code (`INSERT OR IGNORE`).
  *
  * @param {object} db D1 binding
