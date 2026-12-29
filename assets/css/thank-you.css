@@ -1,0 +1,674 @@
+/* ---- thank-you.html: post-checkout receipt, pickup & referral styles ---- */
+
+/* Pickup directions links (shared with events.html) */
+.event-directions-links {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 0.82rem;
+  color: var(--paper-muted);
+  margin: 0 auto 10px;
+  width: 100%;
+  text-align: center;
+}
+.event-directions-links .event-map-link {
+  color: var(--whiskey);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  transition: color 0.15s ease;
+}
+.event-directions-links .event-map-link:hover,
+.event-directions-links .event-map-link:focus-visible {
+  color: var(--paper);
+}
+@media (pointer: coarse) {
+  .event-directions-links .event-map-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding-inline: 4px;
+  }
+}
+
+/* ── Thank You / Order Confirmation Page ── */
+.thank-you-hero {
+  padding: 48px 0 56px;
+}
+.thank-you-badge-wrap {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 16px;
+}
+.thank-you-badge {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: oklch(from var(--whiskey) l c h / 0.12);
+  border: 1.5px solid var(--whiskey);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--whiskey);
+  box-shadow: 0 0 24px oklch(from var(--whiskey) l c h / 0.3);
+}
+.thank-you-check-icon {
+  width: 26px;
+  height: 26px;
+}
+.thank-you-title {
+  font-family: var(--font-display);
+  font-size: clamp(2.2rem, 4.5vw, 3.2rem);
+  margin: 10px 0 12px;
+  color: var(--paper);
+}
+.thank-you-lede {
+  max-width: 600px;
+  margin: 0 auto 32px;
+  color: var(--paper-dim);
+  font-size: 1.05rem;
+  line-height: 1.6;
+}
+
+/* Order Receipt & Details Card */
+.thank-you-card {
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+  padding: 28px 32px;
+  max-width: 580px;
+  margin: 0 auto 32px;
+  text-align: left;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.4);
+}
+.thank-you-card-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--hide);
+}
+.receipt-status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--success);
+  background: oklch(from var(--success) l c h / 0.12);
+  border: 1px solid oklch(from var(--success) l c h / 0.3);
+  padding: 4px 12px;
+  border-radius: 20px;
+}
+.status-pulse {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 8px currentColor;
+}
+/* "Not confirmed yet" is not a success: neutral, not green. */
+.is-unconfirmed .receipt-status-badge {
+  color: var(--paper-dim);
+  background: transparent;
+  border-color: var(--hide);
+}
+.receipt-date-label {
+  font-size: 0.82rem;
+  color: var(--paper-dim);
+  font-weight: 500;
+}
+
+.thank-you-amount-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  padding: 20px 0 16px;
+}
+/* Several blocks here set their own `display`, which beats the UA's
+   `[hidden]` rule -- the Order Reference row rendered (empty, with a live
+   Copy button) on every URL without a session because of exactly that. */
+.thank-you-hero [hidden] {
+  display: none !important;
+}
+.amount-group .amount-label {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--paper-dim);
+  font-weight: 700;
+  display: block;
+}
+.amount-group .amount-val {
+  font-size: 2.2rem;
+  font-weight: 400;
+  font-family: var(--font-display);
+  color: var(--paper);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+  margin-top: 4px;
+}
+.receipt-discount-note {
+  display: block;
+  width: fit-content;
+  font-size: 0.75rem;
+  color: var(--whiskey);
+  background: oklch(from var(--whiskey) l c h / 0.12);
+  border: 1px solid oklch(from var(--whiskey) l c h / 0.25);
+  padding: 3px 8px;
+  border-radius: 4px;
+  margin-top: 6px;
+  font-weight: 600;
+}
+.receipt-secure-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.75rem;
+  color: var(--whiskey);
+  background: var(--ink-1);
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--hide);
+  font-weight: 500;
+}
+
+.thank-you-session-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--ink-1);
+  border: 1px solid var(--hide);
+  border-radius: 8px;
+  font-size: 0.8rem;
+  margin-bottom: 20px;
+}
+.session-label-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow: hidden;
+  text-align: left;
+}
+.session-label {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--paper-dim);
+  font-weight: 700;
+}
+.session-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--whiskey);
+  font-size: 0.8rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 360px;
+}
+.thank-you-loyalty-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px 14px;
+  background: var(--ink-1);
+  border: 1px solid var(--hide);
+  border-radius: 8px;
+  font-size: 0.85rem;
+  margin-bottom: 20px;
+  text-align: left;
+}
+.thank-you-loyalty-row[hidden] {
+  display: none;
+}
+.thank-you-loyalty-earned {
+  color: var(--paper);
+  font-weight: 600;
+}
+.thank-you-loyalty-link {
+  color: var(--whiskey);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  white-space: nowrap;
+}
+.thank-you-loyalty-link:hover,
+.thank-you-loyalty-link:focus-visible {
+  color: var(--paper);
+}
+.thank-you-retry {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin: 14px auto 24px;
+  max-width: 46ch;
+  color: var(--paper-dim);
+}
+.thank-you-retry[hidden] {
+  display: none;
+}
+.thank-you-retry .btn {
+  min-height: 44px;
+}
+.thank-you-referral-card {
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-top: 2px solid var(--whiskey);
+  border-radius: var(--radius-lg);
+  padding: 26px 30px;
+  max-width: 720px;
+  margin: 0 auto 30px;
+  text-align: left;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+}
+.thank-you-referral-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+  gap: 24px;
+  align-items: center;
+}
+.thank-you-referral-eyebrow {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--whiskey);
+  margin-bottom: 6px;
+}
+.thank-you-referral-title {
+  font-family: var(--font-display);
+  font-size: clamp(1.5rem, 2.6vw, 1.95rem);
+  line-height: 1.15;
+  margin: 0 0 8px;
+  color: var(--paper);
+}
+.thank-you-referral-lede {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--paper-dim);
+}
+.thank-you-referral-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.thank-you-referral-input-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+}
+.thank-you-referral-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid var(--hide);
+  border-radius: 8px;
+  background: var(--ink-1);
+  color: var(--paper);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.82rem;
+}
+.thank-you-referral-input:focus {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 1px;
+}
+.thank-you-referral-copy-btn {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding: 10px 16px;
+}
+.thank-you-referral-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+.thank-you-referral-share-btn {
+  min-height: 44px;
+}
+.thank-you-referral-fallback {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--paper-dim);
+}
+.thank-you-referral-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  color: var(--paper);
+  font-weight: 600;
+}
+@media (max-width: 720px) {
+  .thank-you-referral-card {
+    padding: 22px 20px;
+  }
+  .thank-you-referral-grid {
+    grid-template-columns: 1fr;
+    gap: 18px;
+  }
+  .thank-you-referral-input-row {
+    flex-direction: column;
+  }
+}
+.btn-copy-ref {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: var(--ink-2);
+  border: 1px solid var(--control-border);
+  color: var(--paper);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  flex-shrink: 0;
+}
+.btn-copy-ref:hover {
+  border-color: var(--whiskey);
+  color: var(--whiskey);
+  background: var(--ink-3);
+}
+
+.thank-you-pickup,
+.thank-you-workshop {
+  padding: 16px 18px;
+  background: var(--ink-1);
+  border: 1px solid var(--hide);
+  border-radius: 8px;
+  margin-bottom: 20px;
+  text-align: left;
+}
+.thank-you-workshop-item + .thank-you-workshop-item {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--hide);
+}
+.workshop-card-name {
+  font-family: var(--font-display);
+  font-size: 1.15rem;
+  font-weight: 400;
+  margin: 0 0 8px;
+}
+.workshop-meta-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.workshop-meta-icon {
+  color: var(--whiskey);
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.workshop-calendar-pills .event-cal-btn {
+  gap: 8px;
+  flex: 1 1 160px;
+  justify-content: center;
+}
+.pickup-card-label {
+  display: block;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--whiskey);
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+.pickup-card-name {
+  margin: 0 0 4px;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--paper);
+}
+.pickup-card-meta,
+.pickup-card-venue {
+  margin: 0 0 4px;
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+  line-height: 1.45;
+}
+.pickup-card-actions {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pickup-directions-links {
+  justify-content: flex-start;
+  margin: 0;
+  width: auto;
+  text-align: left;
+}
+.pickup-calendar-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pickup-calendar-pills .event-cal-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: var(--ink-2);
+  border: 1px solid var(--control-border);
+  color: var(--paper);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color 0.2s ease, color 0.2s ease, background 0.2s ease;
+}
+.pickup-calendar-pills .event-cal-btn:hover,
+.pickup-calendar-pills .event-cal-btn:focus-visible {
+  border-color: var(--whiskey);
+  color: var(--whiskey);
+  background: var(--ink-3);
+}
+.thank-you-pickup-fallback {
+  margin: 0 0 18px;
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+}
+.thank-you-pickup-fallback a {
+  color: var(--whiskey);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Timeline Tracker inside Receipt Card */
+.thank-you-timeline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 20px;
+  border-top: 1px solid var(--hide);
+  gap: 8px;
+}
+.thank-you-timeline .timeline-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 0 0 auto;
+}
+.thank-you-timeline .timeline-marker {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.75rem;
+  font-weight: 700;
+  background: var(--ink-1);
+  border: 1.5px solid var(--hide);
+  color: var(--paper-dim);
+  flex-shrink: 0;
+}
+.thank-you-timeline .step-complete .timeline-marker {
+  background: var(--whiskey);
+  border-color: var(--whiskey);
+  color: var(--ink);
+}
+.thank-you-timeline .step-current .timeline-marker {
+  border-color: var(--whiskey);
+  background: oklch(from var(--whiskey) l c h / 0.15);
+  color: var(--whiskey);
+  box-shadow: 0 0 12px oklch(from var(--whiskey) l c h / 0.35);
+}
+.thank-you-timeline .timeline-title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  display: block;
+  color: var(--paper);
+}
+.thank-you-timeline .timeline-sub {
+  font-size: 0.72rem;
+  color: var(--paper-dim);
+  display: block;
+}
+.thank-you-timeline .timeline-line {
+  flex: 1 1 auto;
+  height: 2px;
+  background: var(--hide);
+  margin: 0 6px;
+}
+.thank-you-timeline .timeline-line.complete {
+  background: var(--whiskey);
+}
+
+.thank-you-actions-wrap {
+  margin: 0 auto;
+  max-width: 580px;
+}
+.thank-you-actions {
+  display: flex;
+  justify-content: center;
+  gap: 14px;
+  margin: 0 auto;
+  flex-wrap: wrap;
+}
+.thank-you-sub-actions {
+  margin-top: 14px;
+  text-align: center;
+}
+.thank-you-home-link {
+  font-size: 0.88rem;
+  color: var(--paper-dim);
+  text-decoration: none;
+  font-weight: 500;
+  transition: color 0.2s ease;
+}
+.thank-you-home-link:hover {
+  color: var(--whiskey);
+  text-decoration: underline;
+}
+
+.thank-you-support-callout {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 24px auto 0;
+  padding: 14px 20px;
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  text-align: left;
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+  max-width: 580px;
+}
+.thank-you-support-callout .support-callout-icon {
+  font-size: 1.25rem;
+  color: var(--whiskey);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+}
+.thank-you-support-callout p {
+  margin: 0;
+  line-height: 1.5;
+}
+.thank-you-support-callout a {
+  color: var(--whiskey);
+  text-decoration: underline;
+}
+.thank-you-support-callout a:hover {
+  color: var(--paper);
+}
+
+@media (max-width: 600px) {
+  .thank-you-hero {
+    padding: 32px 0 44px;
+  }
+  .thank-you-card {
+    padding: 20px 18px;
+  }
+  .thank-you-timeline {
+    position: relative;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 16px;
+    padding-left: 6px;
+  }
+  .thank-you-timeline::before {
+    content: "";
+    position: absolute;
+    left: 20px;
+    top: 24px;
+    bottom: 24px;
+    width: 2px;
+    background: var(--hide);
+    z-index: 1;
+  }
+  .thank-you-timeline .timeline-step {
+    position: relative;
+    z-index: 2;
+    gap: 12px;
+  }
+  .thank-you-timeline .timeline-line {
+    display: none;
+  }
+  .thank-you-actions {
+    flex-direction: column;
+    width: 100%;
+  }
+  .thank-you-actions .btn {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+/* thank-you.html: the receipt card and badge ship [hidden] but keep their
+   box until thank-you.js decides (a real redirect reveals them, a session-
+   less visit adds .is-gone), so the common path paints without a shift on
+   desktop too (verify-D M-6). */
+.thank-you-card[hidden]:not(.is-gone),
+.thank-you-badge-wrap[hidden]:not(.is-gone) {
+  display: block !important;
+  visibility: hidden;
+}
+.thank-you-card.is-pending .receipt-status-badge {
+  opacity: 0.75;
+}
+/* The reference is the one string a shopper may have to read aloud: never
+   cut it with an ellipsis (verify-D M-7). */
+.session-code {
+  max-width: none;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}

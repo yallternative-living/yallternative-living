@@ -21,41 +21,20 @@
 (function (root) {
   "use strict";
 
-  var sharedUtils =
-    (root && root.YL_UTILS) ||
-    (typeof require === "function"
-      ? (function () {
-          try {
-            return require("../assets/js/storefront-utils.js");
-          } catch {
-            return null;
-          }
-        })()
-      : null);
+  function loadModule(globalName, modulePath) {
+    try {
+      return (
+        (root && root[globalName]) || (typeof require === "function" ? require(modulePath) : null)
+      );
+    } catch {
+      return null;
+    }
+  }
 
-  var workshopUtils =
-    (root && root.YL_WORKSHOP_UTILS) ||
-    (typeof require === "function"
-      ? (function () {
-          try {
-            return require("../assets/js/workshop-utils.js");
-          } catch {
-            return null;
-          }
-        })()
-      : null);
-
-  var searchQueryPolicy =
-    (root && root.SearchQueryPolicy) ||
-    (typeof require === "function"
-      ? (function () {
-          try {
-            return require("./search-query-policy.js");
-          } catch {
-            return null;
-          }
-        })()
-      : null);
+  var sharedUtils = loadModule("YL_UTILS", "../assets/js/storefront-utils.js");
+  var cardUtils = loadModule("YL_CARD_UTILS", "../assets/js/product-card-utils.js");
+  var workshopUtils = loadModule("YL_WORKSHOP_UTILS", "../assets/js/workshop-utils.js");
+  var searchQueryPolicy = loadModule("SearchQueryPolicy", "./search-query-policy.js");
 
   function safeLinkUrl(url) {
     if (sharedUtils && typeof sharedUtils.safeLinkUrl === "function") {
@@ -89,6 +68,9 @@
   function instagramPermalink(url) {
     if (sharedUtils && typeof sharedUtils.instagramPermalink === "function") {
       return sharedUtils.instagramPermalink(url);
+    }
+    if (cardUtils && typeof cardUtils.instagramPermalink === "function") {
+      return cardUtils.instagramPermalink(url);
     }
     var cleaned = url ? String(url).trim() : "";
     return /^https:\/\/(?:www\.)?instagram\.com\/(?:p|reel|tv)\/[A-Za-z0-9_-]+(?:\/)?(?:[?#].*)?$/i.test(
@@ -4065,70 +4047,37 @@
       return issues;
     }
 
-    var rawPrice = giftWrap.price;
-    var isBlankPrice =
-      rawPrice === null ||
-      rawPrice === undefined ||
-      (typeof rawPrice === "string" && !rawPrice.trim());
+    function pushGiftWrapPriceError(message) {
+      issues.push(
+        makeIssue(
+          "gift-wrap-price",
+          "error",
+          "Gift wrapping -> Gift wrap price",
+          "shop.giftWrap.price",
+          message,
+          "Enter a positive price from $0.01 to $100.00, or toggle Enable gift wrapping off."
+        )
+      );
+    }
 
-    if (isBlankPrice) {
-      issues.push(
-        makeIssue(
-          "gift-wrap-price",
-          "error",
-          "Gift wrapping -> Gift wrap price",
-          "shop.giftWrap.price",
-          "Gift wrap price is required when gift wrapping is enabled — a blank price hides gift wrapping in the cart drawer and Stripe Checkout.",
-          "Enter a positive price from $0.01 to $100.00, or toggle Enable gift wrapping off."
-        )
+    var rawPrice = giftWrap.price;
+    var parsedPrice = Number(rawPrice);
+    if (rawPrice == null || (typeof rawPrice === "string" && !rawPrice.trim())) {
+      pushGiftWrapPriceError(
+        "Gift wrap price is required when gift wrapping is enabled — a blank price hides gift wrapping in the cart drawer and Stripe Checkout."
       );
-    } else if (typeof rawPrice === "boolean" || typeof rawPrice === "object") {
-      issues.push(
-        makeIssue(
-          "gift-wrap-price",
-          "error",
-          "Gift wrapping -> Gift wrap price",
-          "shop.giftWrap.price",
-          "Gift wrap price must be a number between $0.01 and $100.00.",
-          "Enter a positive price from $0.01 to $100.00, or toggle Enable gift wrapping off."
-        )
+    } else if (
+      typeof rawPrice === "boolean" ||
+      typeof rawPrice === "object" ||
+      !Number.isFinite(parsedPrice)
+    ) {
+      pushGiftWrapPriceError("Gift wrap price must be a number between $0.01 and $100.00.");
+    } else if (parsedPrice < 0.01) {
+      pushGiftWrapPriceError(
+        "Gift wrap price must be at least $0.01 when gift wrapping is enabled — a $0 or negative price hides gift wrapping at runtime."
       );
-    } else {
-      var parsedPrice = Number(rawPrice);
-      if (!Number.isFinite(parsedPrice)) {
-        issues.push(
-          makeIssue(
-            "gift-wrap-price",
-            "error",
-            "Gift wrapping -> Gift wrap price",
-            "shop.giftWrap.price",
-            "Gift wrap price must be a number between $0.01 and $100.00.",
-            "Enter a positive price from $0.01 to $100.00, or toggle Enable gift wrapping off."
-          )
-        );
-      } else if (parsedPrice < 0.01) {
-        issues.push(
-          makeIssue(
-            "gift-wrap-price",
-            "error",
-            "Gift wrapping -> Gift wrap price",
-            "shop.giftWrap.price",
-            "Gift wrap price must be at least $0.01 when gift wrapping is enabled — a $0 or negative price hides gift wrapping at runtime.",
-            "Enter a positive price from $0.01 to $100.00, or toggle Enable gift wrapping off."
-          )
-        );
-      } else if (parsedPrice > 100) {
-        issues.push(
-          makeIssue(
-            "gift-wrap-price",
-            "error",
-            "Gift wrapping -> Gift wrap price",
-            "shop.giftWrap.price",
-            "Gift wrap price cannot exceed $100.00.",
-            "Enter a positive price from $0.01 to $100.00, or toggle Enable gift wrapping off."
-          )
-        );
-      }
+    } else if (parsedPrice > 100) {
+      pushGiftWrapPriceError("Gift wrap price cannot exceed $100.00.");
     }
 
     var rawLabel = giftWrap.label;
