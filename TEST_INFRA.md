@@ -56,7 +56,17 @@ Node-only. The naming is the contract the runners glob on, and it is why the CI
   one, in a worker pool. A suite on the fixed list that has gone missing is a
   hard failure, not a silent skip. CI runs the pool as three shards
   (`--shard=N/3`, planned in `scripts/integration-shards.js`); a local run
-  with no shard runs everything.
+  with no shard runs everything. Every discovered integration suite must have a
+  positive entry in `SUITE_SECONDS` in `scripts/integration-shards.js` —
+  `scripts/integration-shards.test.js` (part of `npm test`, or standalone via
+  `node scripts/integration-shards.test.js`) fails on any missing or stale key.
+  `planShards()` accounts for `PLAYWRIGHT_SHARD` (shard 1) Playwright cache and
+  install setup overhead (`PLAYWRIGHT_SETUP_WALL_SECONDS * POOL_WORKERS`) and
+  weights `SERIAL_SUITES` by `POOL_WORKERS` so shards paying setup or post-pool
+  serial execution time receive proportionally less parallel work. To refresh
+  weights after major test changes, extract per-suite durations from CI
+  `integration` logs (`--- <file> (<secs>s) ---`), update `SUITE_SECONDS`, and
+  verify balance locally with `node scripts/integration-shards.test.js`.
   - `scripts/minified-build.browser.test.js` (ephemeral port): the only suite
     that runs the bytes Netlify actually serves. During Netlify builds,
     `scripts/minify-assets.js` minifies the shipped JS/CSS directories in place
