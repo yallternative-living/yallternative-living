@@ -37,21 +37,11 @@
 import { ensureSchema } from "./migrations.js";
 import { findSessionIdByShortRef, normalizeShortOrderRef } from "./orders.js";
 import { hashEmail } from "./retention.js";
-import { stripeFetch } from "../routes/stripe.js";
+import { fetchStripeOrder, isOrderId, isPaymentIntentId } from "../routes/stripe.js";
 
 const NOT_FOUND = Object.freeze({ found: false, error: "not_found" });
 
-function isSessionId(value) {
-  return typeof value === "string" && /^cs_[A-Za-z0-9_]{8,255}$/.test(value);
-}
-
-export function isPaymentIntentId(value) {
-  return typeof value === "string" && /^pi_[A-Za-z0-9_]{8,255}$/.test(value);
-}
-
-export function isOrderId(value) {
-  return isSessionId(value) || isPaymentIntentId(value);
-}
+export { isOrderId, isPaymentIntentId };
 
 function normalizeEmail(value) {
   return typeof value === "string" ? value.trim().toLowerCase() : "";
@@ -317,26 +307,26 @@ export async function lookupOrder(env, args) {
     sessionId = resolved;
   }
 
-  const key = env && env.STRIPE_SECRET_KEY;
-  if (!key) throw new Error("stripe-orders: STRIPE_SECRET_KEY is not configured.");
-
-  if (isPaymentIntentId(sessionId)) {
-    const piRes = await stripeFetch(
-      env,
-      `/payment_intents/${encodeURIComponent(sessionId)}?expand[]=latest_charge`,
-      { method: "GET", fetchImpl: params.fetchImpl || (env && env.fetchImpl) }
-    );
-
-    if (!piRes || !piRes.ok) {
-      if (piRes && (piRes.status === 404 || piRes.status === 400)) return { ...NOT_FOUND };
-      throw new Error(`stripe-orders: Stripe returned ${piRes ? piRes.status : "no response"}.`);
+  // The charge rides along for its refund state; expanding it expands the
+  // PaymentIntent it hangs off as well.
+  const lookup = await fetchStripeOrder(env, sessionId, {
+    fetchImpl: params.fetchImpl,
+    paymentIntentExpand: "expand[]=latest_charge",
+    sessionExpand: "expand[]=line_items&expand[]=payment_intent.latest_charge"
+  });
+  if (!lookup.ok) {
+    if (lookup.reason === "missing_key") {
+      throw new Error("stripe-orders: STRIPE_SECRET_KEY is not configured.");
     }
-
-    const pi = await piRes.json();
-    const meta = pi && pi.metadata && typeof pi.metadata === "object" ? pi.metadata : {};
-    if (!pi || pi.error || pi.id !== sessionId || meta.yl_checkout_flow !== "express") {
+    if (lookup.reason === "not_found" || lookup.reason === "invalid_id") {
       return { ...NOT_FOUND };
     }
+    throw new Error(`stripe-orders: Stripe returned ${lookup.status || "no response"}.`);
+  }
+
+  if (lookup.kind === "payment_intent") {
+    const pi = lookup.order;
+    const meta = pi && pi.metadata && typeof pi.metadata === "object" ? pi.metadata : {};
 
     const latestCharge =
       pi.latest_charge && typeof pi.latest_charge === "object" ? pi.latest_charge : null;
@@ -379,22 +369,7 @@ export async function lookupOrder(env, args) {
     };
   }
 
-  // The charge rides along for its refund state; expanding it expands the
-  // PaymentIntent it hangs off as well.
-  const res = await stripeFetch(
-    env,
-    `/checkout/sessions/${encodeURIComponent(sessionId)}?expand[]=line_items&expand[]=payment_intent.latest_charge`,
-    { method: "GET", fetchImpl: params.fetchImpl || (env && env.fetchImpl) }
-  );
-
-  if (!res || !res.ok) {
-    if (res && (res.status === 404 || res.status === 400)) return { ...NOT_FOUND };
-    throw new Error(`stripe-orders: Stripe returned ${res ? res.status : "no response"}.`);
-  }
-
-  const session = await res.json();
-  if (!session || session.error || session.id !== sessionId) return { ...NOT_FOUND };
-
+  const session = lookup.order;
   const onFile = normalizeEmail(
     (session.customer_details && session.customer_details.email) || session.customer_email
   );
