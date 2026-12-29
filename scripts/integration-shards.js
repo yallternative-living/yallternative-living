@@ -47,24 +47,26 @@ const SUITE_SECONDS = {
   "reveal-check.js": 47,
   "gift-card-layout.browser.test.js": 43,
   "shop-audit-fixes.browser.test.js": 40,
+  "post-purchase-live-audit.browser.test.js": 39,
+  "translation-privacy-flow.browser.test.js": 37,
   "cart-drawer-layout.browser.test.js": 35,
-  "translation-privacy-flow.browser.test.js": 31,
   "security_stress_test.js": 30,
   "promo-code-drawer.browser.test.js": 30,
   "challenger-search-interaction.browser.test.js": 29,
+  "modal-cart-handoff.browser.test.js": 27,
+  "challenger1-translation-adversarial.browser.test.js": 25,
   "gift-set-variants.browser.test.js": 24,
   "m2-search-variant-adversarial.browser.test.js": 23,
   "test-challenger2-m3-m4-adversarial.browser.test.js": 21,
   "test-challenger2-adversarial.browser.test.js": 20,
-  "test-challenger-final-r3.browser.test.js": 18,
+  "test-challenger-final-r3.browser.test.js": 20,
   "test-m2-ugc-strip.js": 16,
+  "medical-query-router.browser.test.js": 15,
   "challenger-adversarial-suite.browser.test.js": 14,
-  "challenger1-translation-adversarial.browser.test.js": 14,
   "orders-page.browser.test.js": 14,
+  "challenger-r2-r5-adversarial.browser.test.js": 12,
   "cms-preview.browser.test.js": 11,
-  "minified-build.browser.test.js": 11,
-  "challenger-r2-r5-adversarial.browser.test.js": 11,
-  "medical-query-router.browser.test.js": 10
+  "minified-build.browser.test.js": 11
 };
 const DEFAULT_SUITE_SECONDS = 15;
 

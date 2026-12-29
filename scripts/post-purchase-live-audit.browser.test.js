@@ -18,6 +18,11 @@ const fs = require("fs");
 const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
+const {
+  applyPuppeteerMobileViewport,
+  measureHorizontalOverflow,
+  inspectTouchControls
+} = require("./lib/mobile-viewport.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const SESSION = "cs_test_a1B2c3D4e5F6g7H8i9J0";
@@ -38,10 +43,14 @@ function check(desc, ok, extra = "") {
 }
 
 /** `respond` answers /api/*; returning null leaves that request hanging. */
-async function open(browser, url, { respond, lang, before } = {}) {
+async function open(browser, url, { respond, lang, before, mobile } = {}) {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
-  await page.setViewport({ width: 1280, height: 900 });
+  if (mobile) {
+    await applyPuppeteerMobileViewport(page, mobile === true ? "iphone" : mobile);
+  } else {
+    await page.setViewport({ width: 1280, height: 900 });
+  }
   const base = new URL(url).origin;
   const calls = [];
   await page.setRequestInterception(true);
@@ -334,6 +343,186 @@ async function testSpanish(browser, base) {
   await status.close();
 }
 
+async function testMobileViewports(browser, base) {
+  console.log("\n6. Mobile viewports (390x844 & 375x667) post-purchase, safety & Spanish orders");
+  const presets = [
+    { key: "iphone", label: "390x844" },
+    { key: "se", label: "375x667" }
+  ];
+
+  for (const preset of presets) {
+    // 6a. thank-you.html timeout recovery & digital-vs-ship review gating
+    const url = base + "/thank-you.html?session_id=" + SESSION;
+    const hung = await open(browser, url, {
+      mobile: preset.key,
+      respond: () => null,
+      before: () => {
+        const real = AbortSignal.timeout.bind(AbortSignal);
+        AbortSignal.timeout = () => real(200);
+      }
+    });
+    const offered = await hung.page
+      .waitForSelector("#thankYouCheckAgain", { visible: true, timeout: 25000 })
+      .then(() => true)
+      .catch(() => false);
+    const hungOverflow = await measureHorizontalOverflow(hung.page);
+    const hungTouch = await inspectTouchControls(hung.page, ["#thankYouCheckAgain"], {
+      minHeight: 36,
+      minWidth: 44
+    });
+    check(
+      `[mobile ${preset.label}] thank-you.html timeout recovery shows Check again with zero overflow and valid touch target`,
+      offered && !hungOverflow.hasOverflow && hungTouch.ok,
+      JSON.stringify({ offered, hungOverflow, hungTouch })
+    );
+    await hung.close();
+
+    for (const [kind, wanted] of [
+      ["ship", true],
+      ["digital", false]
+    ]) {
+      const shown = await open(browser, url, {
+        mobile: preset.key,
+        respond: () => summary({ fulfillment: kind })
+      });
+      await shown.page.waitForSelector("#thankYouTimeline", { visible: true });
+      const visible = await shown.page.evaluate(() => {
+        const links = Array.from(document.querySelectorAll('main a[href*="reviews"]'));
+        return { count: links.length, seen: links.some((a) => a.getClientRects().length > 0) };
+      });
+      const tyOverflow = await measureHorizontalOverflow(shown.page);
+      check(
+        `[mobile ${preset.label}] thank-you.html ${kind} review gating (${wanted ? "shown" : "hidden"}) with zero overflow`,
+        visible.count > 0 && visible.seen === wanted && !tyOverflow.hasOverflow,
+        JSON.stringify({ visible, tyOverflow })
+      );
+      await shown.close();
+    }
+
+    // 6b. safety.html reaction date validation on mobile
+    const safety = await open(browser, base + "/safety.html", {
+      mobile: preset.key,
+      respond: () => ({ status: 200, body: { success: true, reference: "AE-MOB" } })
+    });
+    const safetyOverflow = await measureHorizontalOverflow(safety.page);
+    const safetyTouch = await inspectTouchControls(
+      safety.page,
+      ["#safety-first-use", "#safety-reaction-date"],
+      { minHeight: 36, minWidth: 44 }
+    );
+    const safetyAttempt = async (first, reaction) => {
+      await safety.page.evaluate(
+        (a, b) => {
+          for (const [id, value] of [
+            ["safety-first-use", a],
+            ["safety-reaction-date", b]
+          ]) {
+            const el = document.getElementById(id);
+            el.value = value;
+            el.dispatchEvent(new Event("input", { bubbles: true }));
+          }
+          document.getElementById("safetyForm").requestSubmit();
+        },
+        first,
+        reaction
+      );
+      return safety.page.evaluate(() =>
+        ["safety-first-use", "safety-reaction-date"].map((id) => {
+          const error = document.getElementById(id + "-error");
+          return !error.hidden && error.textContent.trim().length > 0;
+        })
+      );
+    };
+    const badOrder = await safetyAttempt("2026-03-10", "2026-03-01");
+    check(
+      `[mobile ${preset.label}] safety.html flags reaction before first use with zero overflow and valid touch targets`,
+      JSON.stringify(badOrder) === "[false,true]" &&
+        safety.calls.length === 0 &&
+        !safetyOverflow.hasOverflow &&
+        safetyTouch.ok,
+      JSON.stringify({ badOrder, calls: safety.calls.length, safetyOverflow, safetyTouch })
+    );
+    await safety.close();
+
+    // 6c. Spanish orders.html status card on mobile
+    const status = await open(browser, base + "/orders.html", {
+      mobile: preset.key,
+      lang: "es",
+      respond: () => ({
+        status: 200,
+        body: {
+          found: true,
+          status: "complete",
+          paymentStatus: "paid",
+          amountTotalCents: 4200,
+          currency: "usd",
+          placedAt: Date.UTC(2026, 0, 5, 17) / 1000,
+          delivery: "ship",
+          fulfillment: { status: "processing" },
+          items: [{ name: "Sleep Salve", quantity: 1 }],
+          shipping: { city: "Landrum", state: "SC" }
+        }
+      })
+    });
+    await status.page.evaluate((ref) => {
+      const details = document.getElementById("ordersReceiptLookup");
+      if (details) details.open = true;
+      document.getElementById("orderEmailInput").value = "shopper@example.com";
+      document.getElementById("orderQueryInput").value = ref;
+      document.getElementById("orderStatusPageForm").requestSubmit();
+    }, SESSION);
+    const spanishOk = await status.page
+      .waitForFunction(
+        (want) => {
+          const card = document.querySelector(".order-status-result");
+          return card && want.every((w) => card.textContent.includes(w));
+        },
+        { timeout: 15000 },
+        [
+          ES["orders.processing"],
+          ES["tpl.orderTotal"].replace("{total}", "$42"),
+          ES["tpl.shippingTo"].replace("{place}", "Landrum, SC")
+        ]
+      )
+      .then(() => true)
+      .catch(() => false);
+    const ordersOverflow = await measureHorizontalOverflow(status.page);
+    const ordersTouch = await inspectTouchControls(
+      status.page,
+      ["#orderQueryInput", "#orderEmailInput"],
+      { minHeight: 36, minWidth: 44 }
+    );
+    check(
+      `[mobile ${preset.label}] Spanish orders.html status card renders with zero overflow and valid touch targets`,
+      spanishOk && !ordersOverflow.hasOverflow && ordersTouch.ok,
+      JSON.stringify({ spanishOk, ordersOverflow, ordersTouch })
+    );
+    await status.close();
+  }
+
+  // 6d. Cleared-cart pickup reset at 390x844
+  const pickup = await open(browser, base + "/shop.html", { mobile: "iphone" });
+  await pickup.page.evaluate(() => {
+    localStorage.setItem("yl_cart_is_pickup", "true");
+    localStorage.setItem("yl_cart_pickup_market", "some-market");
+  });
+  await pickup.page.reload({ waitUntil: "load" });
+  const before = await pickup.page.evaluate(
+    () => localStorage.getItem("yl_cart_is_pickup") === "true"
+  );
+  await pickup.page.evaluate(() => window.YLCart.clear());
+  const after = await pickup.page.evaluate(
+    () => localStorage.getItem("yl_cart_is_pickup") === "true"
+  );
+  const pickupOverflow = await measureHorizontalOverflow(pickup.page);
+  check(
+    "[mobile 390x844] cleared cart resets pickup choice with zero overflow",
+    before === true && after === false && !pickupOverflow.hasOverflow,
+    JSON.stringify({ before, after, pickupOverflow })
+  );
+  await pickup.close();
+}
+
 (async () => {
   const server = createStaticServer(ROOT);
   await listenLoopback(server);
@@ -344,6 +533,7 @@ async function testSpanish(browser, base) {
     await testPickupAndMarkets(browser, base);
     await testSafetyDates(browser, base);
     await testSpanish(browser, base);
+    await testMobileViewports(browser, base);
   } catch (e) {
     failed++;
     console.error("  ✗ FAIL: the suite stopped early — " + (e && e.stack));

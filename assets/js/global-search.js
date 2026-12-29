@@ -1882,7 +1882,11 @@
         }
         chip.classList.add("is-added");
         var addedText = chip.textContent;
-        chip.textContent = "\u2713 Added";
+        var bundleAddedLabel =
+          window.YL_TRANSLATOR && typeof window.YL_TRANSLATOR.t === "function"
+            ? window.YL_TRANSLATOR.t("cart.upsellAdded", "Added")
+            : "Added";
+        chip.textContent = "\u2713 " + bundleAddedLabel;
         setTimeout(function () {
           chip.classList.remove("is-added");
           chip.textContent = addedText;
@@ -2056,7 +2060,11 @@
                 }
                 chip.classList.add("is-added");
                 var originalText = chip.textContent;
-                chip.textContent = "\u2713 Added";
+                var addedLabel =
+                  window.YL_TRANSLATOR && typeof window.YL_TRANSLATOR.t === "function"
+                    ? window.YL_TRANSLATOR.t("cart.upsellAdded", "Added")
+                    : "Added";
+                chip.textContent = "\u2713 " + addedLabel;
                 setTimeout(function () {
                   chip.classList.remove("is-added");
                   chip.textContent = originalText;
@@ -2072,7 +2080,11 @@
             if (addBtn) {
               addBtn.classList.add("is-added");
               var orig = addBtn.textContent;
-              addBtn.textContent = "\u2713 Added";
+              var btnAddedLabel =
+                window.YL_TRANSLATOR && typeof window.YL_TRANSLATOR.t === "function"
+                  ? window.YL_TRANSLATOR.t("cart.upsellAdded", "Added")
+                  : "Added";
+              addBtn.textContent = "\u2713 " + btnAddedLabel;
               setTimeout(function () {
                 addBtn.classList.remove("is-added");
                 addBtn.textContent = orig;

@@ -19,6 +19,11 @@ const PRODUCT_COUNT = JSON.parse(
 ).products.length;
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
+const {
+  applyPuppeteerMobileViewport,
+  measureHorizontalOverflow,
+  inspectTouchControls
+} = require("./lib/mobile-viewport.js");
 
 function assert(condition, message) {
   if (!condition) {
@@ -566,6 +571,166 @@ async function runEmpiricalChallengerTests() {
     pass(
       "Shared cart URL (?cart=...) accurately parsed, hydrated items/variants/quantities, and opened drawer."
     );
+
+    /* =========================================================================
+       SECTION 5: MOBILE VIEWPORT (390x844) FILTERING, LOOKUP & SHARE-CART
+       ========================================================================= */
+    console.log("\n--- 5. Testing Mobile Viewport (390x844) Filtering, Lookup & Share-Cart ---");
+    {
+      const mobilePage = await browser.newPage();
+      await applyPuppeteerMobileViewport(mobilePage, "iphone");
+
+      // 5.1 Multi-facet filtering & #resetFiltersBtn recovery on mobile
+      await mobilePage.goto(`${baseUrl}/shop.html`, { waitUntil: "networkidle0" });
+      const shopOverflow = await measureHorizontalOverflow(mobilePage);
+      assert(
+        !shopOverflow.hasOverflow,
+        `[mobile 390x844] shop.html has zero horizontal overflow (${JSON.stringify(shopOverflow)})`
+      );
+      const shopMobileBarTouch = await inspectTouchControls(
+        mobilePage,
+        ["#shopFilterOpenBtn", "#shopSortOpenBtn"],
+        { minHeight: 36, minWidth: 44 }
+      );
+      assert(
+        shopMobileBarTouch.ok,
+        `[mobile 390x844] mobile Filter & Sort triggers have usable touch targets (${JSON.stringify(shopMobileBarTouch.results)})`
+      );
+      await mobilePage.click("#shopFilterOpenBtn");
+      await mobilePage.waitForSelector("#shopFilterSheet[open]", { visible: true, timeout: 5000 });
+      const shopTouch = await inspectTouchControls(
+        mobilePage,
+        ["#sortSelect", "#shopSheetApplyBtn"],
+        { minHeight: 36, minWidth: 44 }
+      );
+      const pillTouch = await inspectTouchControls(
+        mobilePage,
+        ['.filter-pill[data-filter="salves"]'],
+        { minHeight: 32, minWidth: 44 }
+      );
+      assert(
+        shopTouch.ok && pillTouch.ok,
+        `[mobile 390x844] shop filter sheet controls have usable touch targets (${JSON.stringify(shopTouch.results.concat(pillTouch.results))})`
+      );
+
+      await mobilePage.evaluate(() => {
+        const salvesPill = document.querySelector('.filter-pill[data-filter="salves"]');
+        if (salvesPill) salvesPill.click();
+        const drySkinPill = document.querySelector('.concern-pill[data-concern="dry-skin"]');
+        if (drySkinPill) drySkinPill.click();
+        const sortSelect = document.getElementById("sortSelect");
+        if (sortSelect) {
+          sortSelect.value = "price-asc";
+          sortSelect.dispatchEvent(new Event("change"));
+        }
+      });
+      await mobilePage.click("#shopSheetApplyBtn");
+      await new Promise((r) => setTimeout(r, 150));
+
+      const mFiltered = await mobilePage.evaluate(() => {
+        const cards = document.querySelectorAll("#shopGrid article.card");
+        const prices = Array.from(cards).map((c) => {
+          const priceText = c.querySelector(".price")?.textContent || "$0";
+          return parseFloat(priceText.replace(/[^0-9.]/g, ""));
+        });
+        return { count: cards.length, prices };
+      });
+      assert(
+        mFiltered.count > 0,
+        `[mobile 390x844] salves + dry-skin returned ${mFiltered.count} products`
+      );
+      for (let i = 1; i < mFiltered.prices.length; i++) {
+        assert(
+          mFiltered.prices[i] >= mFiltered.prices[i - 1],
+          `[mobile 390x844] prices ascending: ${mFiltered.prices[i]} >= ${mFiltered.prices[i - 1]}`
+        );
+      }
+
+      // Zero-match state and #resetFiltersBtn recovery on mobile
+      await mobilePage.evaluate(() => {
+        const search =
+          document.getElementById("shopSearchInput") || document.getElementById("shopSearch");
+        if (search) {
+          search.value = "nonexistent_impossible_query_xyz";
+          search.dispatchEvent(new Event("input"));
+        }
+      });
+      await new Promise((r) => setTimeout(r, 250));
+      const mZeroOverflow = await measureHorizontalOverflow(mobilePage);
+      assert(
+        !mZeroOverflow.hasOverflow,
+        `[mobile 390x844] zero-match state has zero horizontal overflow (${JSON.stringify(mZeroOverflow)})`
+      );
+      const resetTouch = await inspectTouchControls(mobilePage, ["#resetFiltersBtn"], {
+        minHeight: 36,
+        minWidth: 44
+      });
+      assert(
+        resetTouch.ok,
+        `[mobile 390x844] #resetFiltersBtn has usable touch target (${JSON.stringify(resetTouch.results)})`
+      );
+      await mobilePage.click("#resetFiltersBtn");
+      await new Promise((r) => setTimeout(r, 250));
+      const restoredCount = await mobilePage.evaluate(
+        () => document.querySelectorAll("#shopGrid article.card").length
+      );
+      assert(
+        restoredCount === PRODUCT_COUNT,
+        `[mobile 390x844] #resetFiltersBtn restored all ${PRODUCT_COUNT} products (got ${restoredCount})`
+      );
+      pass("[mobile 390x844] Multi-facet filtering and #resetFiltersBtn recovery passed.");
+
+      // 5.2 orders.html receipt lookup on mobile
+      await mobilePage.goto(`${baseUrl}/orders.html`, { waitUntil: "networkidle0" });
+      await mobilePage.click("#ordersReceiptLookup summary");
+      await new Promise((r) => setTimeout(r, 150));
+      const ordersOverflow = await measureHorizontalOverflow(mobilePage);
+      assert(
+        !ordersOverflow.hasOverflow,
+        `[mobile 390x844] orders.html receipt lookup has zero horizontal overflow (${JSON.stringify(ordersOverflow)})`
+      );
+      const ordersTouch = await inspectTouchControls(
+        mobilePage,
+        ["#orderQueryInput", "#orderEmailInput"],
+        { minHeight: 36, minWidth: 44 }
+      );
+      assert(
+        ordersTouch.ok,
+        `[mobile 390x844] orders.html receipt inputs have usable touch targets (${JSON.stringify(ordersTouch.results)})`
+      );
+      pass("[mobile 390x844] orders.html receipt lookup layout and touch controls passed.");
+
+      // 5.3 ?cart= share-cart hydration on mobile
+      await mobilePage.evaluate(() => {
+        if (window.YLCart && typeof window.YLCart.clear === "function") window.YLCart.clear();
+        localStorage.removeItem("yl-cart-items");
+      });
+      await mobilePage.goto(`${baseUrl}/shop.html?cart=${encodeURIComponent(cartParamValue)}`, {
+        waitUntil: "networkidle0"
+      });
+      await new Promise((r) => setTimeout(r, 250));
+      const mHydration = await mobilePage.evaluate(() => {
+        const drawer = document.getElementById("yl-cart-drawer");
+        const isDrawerOpen =
+          drawer &&
+          (drawer.matches(":popover-open") ||
+            drawer.getAttribute("data-open") === "true" ||
+            drawer.classList.contains("open") ||
+            window.getComputedStyle(drawer).display !== "none");
+        const items =
+          window.YLCart && typeof window.YLCart.items === "function"
+            ? window.YLCart.items()
+            : JSON.parse(localStorage.getItem("yl-cart-items") || "[]");
+        return { isDrawerOpen, count: items.length };
+      });
+      const mCartOverflow = await measureHorizontalOverflow(mobilePage);
+      assert(
+        mHydration.isDrawerOpen && mHydration.count === 2 && !mCartOverflow.hasOverflow,
+        `[mobile 390x844] ?cart= hydration opened drawer with 2 items and zero overflow (${JSON.stringify({ mHydration, mCartOverflow })})`
+      );
+      pass("[mobile 390x844] ?cart= share-cart hydration passed with zero overflow.");
+      await mobilePage.close();
+    }
 
     console.log("\n===============================================================");
     console.log(`🎉 ALL ${testCount} EMPIRICAL CHALLENGER TESTS PASSED WITH 0 ERRORS!`);
