@@ -10,6 +10,7 @@
 
 const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
+const { applyPuppeteerMobileViewport } = require("./lib/mobile-viewport.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -30,15 +31,25 @@ function check(desc, ok, extra = "") {
   }
 }
 
-async function openWishlistPage(browser, base, width, height, itemCount) {
+async function openWishlistPage(browser, base, viewport, itemCount) {
   const page = await browser.newPage();
-  await page.setViewport({
-    width,
-    height,
-    deviceScaleFactor: 1,
-    isMobile: width <= 600 || height <= 500,
-    hasTouch: width <= 600 || height <= 500
-  });
+  let width;
+  let height;
+  if (typeof viewport === "string") {
+    const vp = await applyPuppeteerMobileViewport(page, viewport);
+    width = vp.width;
+    height = vp.height;
+  } else {
+    width = viewport.width;
+    height = viewport.height;
+    await page.setViewport({
+      width,
+      height,
+      deviceScaleFactor: 1,
+      isMobile: false,
+      hasTouch: false
+    });
+  }
   await page.setRequestInterception(true);
   page.on("request", (req) => {
     const url = req.url();
@@ -167,7 +178,7 @@ async function run() {
     // 1. Landscape short viewport: 640x360
     {
       const tag = "640x360";
-      const page = await openWishlistPage(browser, base, 640, 360, 3);
+      const page = await openWishlistPage(browser, base, "motoG5Landscape", 3);
       const m = await measureWishlist(page);
       check(
         `${tag}: drawer, header, body, footer and 3 saved items all exist`,
@@ -220,7 +231,7 @@ async function run() {
     // 2. Compact portrait phone: 360x640
     {
       const tag = "360x640";
-      const page = await openWishlistPage(browser, base, 360, 640, 3);
+      const page = await openWishlistPage(browser, base, "motoG5", 3);
       const m = await measureWishlist(page);
       const chromeH = m.head.h + m.foot.h;
       const chromeRatio = chromeH / m.vh;
@@ -273,7 +284,7 @@ async function run() {
     // 3. Empty wishlist keeps .wish-drawer-foot hidden on mobile
     {
       const tag = "360x640 empty";
-      const page = await openWishlistPage(browser, base, 360, 640, 0);
+      const page = await openWishlistPage(browser, base, "motoG5", 0);
       const m = await measureWishlist(page);
       check(
         `${tag}: empty wishlist keeps .wish-drawer-foot hidden`,
@@ -286,7 +297,7 @@ async function run() {
     // 4. Desktop 1200x800 layout preserved (stacked footer buttons + visible storage note)
     {
       const tag = "1200x800 desktop";
-      const page = await openWishlistPage(browser, base, 1200, 800, 3);
+      const page = await openWishlistPage(browser, base, { width: 1200, height: 800 }, 3);
       const m = await measureWishlist(page);
       check(
         `${tag}: desktop footer keeps stacked buttons and visible storage disclaimer`,
