@@ -1,7 +1,7 @@
 /* global module */
 /**
  * @fileoverview Events & workshops rendering, past-events carousel, ICS export,
- * Event JSON-LD, and market alerts. Loaded only by index.html and events.html
+ * Event JSON-LD, and market alerts. Loaded only by events.html
  * (and on demand by thank-you.js for pickup/workshop orders) as a plain deferred
  * <script> BEFORE main.js.
  */
@@ -1517,54 +1517,6 @@
         card.scrollIntoView({ block: "start" });
       }
     }
-
-    /* page.html#section in Spanish: the browser scrolls to the anchor, THEN the
-     translator swaps the words, the page above the target changes height and
-     the section the link was for ends up hundreds of pixels away (faq.html
-     #faq-12 landed 981px down a 667px screen). Put it back -- but only while
-     the visitor has not touched the page, so choosing a language by hand
-     never moves them. */
-    (function keepLinkedSectionAfterTranslation() {
-      if (
-        typeof document === "undefined" ||
-        typeof document.addEventListener !== "function" ||
-        typeof window.addEventListener !== "function"
-      ) {
-        return;
-      }
-      var touched = false;
-      ["wheel", "touchstart", "pointerdown", "keydown"].forEach(function (type) {
-        window.addEventListener(
-          type,
-          () => {
-            touched = true;
-          },
-          { passive: true }
-        );
-      });
-      document.addEventListener("yl-language-changed", function () {
-        if (touched) return;
-        var hash = window.location && window.location.hash ? window.location.hash.slice(1) : "";
-        if (!hash) return;
-        var id;
-        try {
-          id = decodeURIComponent(hash);
-        } catch {
-          return;
-        }
-        var target = byId(id);
-        if (!target || typeof target.scrollIntoView !== "function") return;
-        var settle =
-          typeof window.requestAnimationFrame === "function"
-            ? window.requestAnimationFrame
-            : function (fn) {
-                return setTimeout(fn, 0);
-              };
-        settle(function () {
-          if (!touched) target.scrollIntoView({ block: "start" });
-        });
-      });
-    })();
 
     function renderWorkshops(container, list) {
       var section = byId("workshopsSection");

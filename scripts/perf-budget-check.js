@@ -25,13 +25,13 @@ const BUDGETS_GZ_KB = {
   "assets/css/cart.css": 7.8,
   "assets/js/storefront-utils.js": 3.9,
   "assets/js/dispatch.js": 2.1,
-  "assets/js/main.js": 55,
+  "assets/js/main.js": 43,
   "assets/js/cart.js": 19,
   "assets/js/telemetry.js": 6,
   "assets/js/products-data.js": 20
 };
 
-const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 160;
+const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 120;
 const WORKER_BUNDLE_GZ_BUDGET_KB = 175;
 
 /* Loaded by one page, or only on demand: held to a ceiling of their own and
@@ -53,7 +53,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/cart-drawer.js": 16.5,
   "assets/js/search-data.js": 22,
   "assets/js/webmcp-tools.js": 6,
-  "assets/js/shop-tools.js": 8.5,
+  "assets/js/shop-tools.js": 4.6,
   "assets/js/apothecary-quiz.js": 5.8,
   "assets/js/quiz-helpers.js": 3.6,
   "assets/js/shared-cart.js": 2,

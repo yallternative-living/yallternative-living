@@ -3281,7 +3281,7 @@
     {
       "key": "pdp.addAllToCart",
       "text": "Add All to Cart",
-      "source": "assets/js/main.js",
+      "source": "assets/js/pdp-engine.js",
       "verify": [
         "pdp.addAllToCart"
       ]
@@ -3832,7 +3832,7 @@
     {
       "key": "search.pastEvent",
       "text": "Past event",
-      "source": "assets/js/main.js",
+      "source": "assets/js/global-search.js",
       "verify": [
         "Past event"
       ],

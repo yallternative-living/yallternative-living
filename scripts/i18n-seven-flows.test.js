@@ -397,9 +397,8 @@ function makeFakeElement(id) {
   );
 
   // ---------------------------------------------------------------------------
-  // 5. Source-level guards for main.js, cart.js, apothecary-quiz.js
+  // 5. Source-level guards for pdp-engine.js, wishlist-drawer.js, cart.js, apothecary-quiz.js
   // ---------------------------------------------------------------------------
-  const mainSrc = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
   const pdpEngineSrc = fs.readFileSync(path.join(ROOT, "assets/js/pdp-engine.js"), "utf8");
   const wishlistDrawerSrc = fs.readFileSync(
     path.join(ROOT, "assets/js/wishlist-drawer.js"),

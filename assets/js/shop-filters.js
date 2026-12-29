@@ -24,6 +24,8 @@
       damerauLevenshtein,
       directStaticCards,
       ensureSearchIndexLoaded,
+      ensureGlobalSearchLoaded,
+      hasGlobalSearch,
       filterBundlesList,
       getActiveVariantForWishBtn,
       getCompareIds,
@@ -1111,9 +1113,10 @@
         var hypernymTargets = new Set();
 
         var directAndSpanishTokens = tokens.slice();
+        var aliases = SPANISH_SEARCH_ALIASES || {};
         tokens.forEach(function (t) {
-          if (Object.prototype.hasOwnProperty.call(SPANISH_SEARCH_ALIASES, t)) {
-            SPANISH_SEARCH_ALIASES[t].split(" ").forEach((enTok) => {
+          if (Object.prototype.hasOwnProperty.call(aliases, t)) {
+            aliases[t].split(" ").forEach((enTok) => {
               expandedTokens.add(enTok);
               if (!directAndSpanishTokens.includes(enTok)) directAndSpanishTokens.push(enTok);
             });
@@ -1890,9 +1893,16 @@
       }
 
       function warmShopSearch() {
-        if (window.YL_SEARCH_INDEX) return;
-        ensureSearchIndexLoaded().then(() => {
-          if (window.YL_SEARCH_INDEX && state.query.trim()) render();
+        var needIdx = !window.YL_SEARCH_INDEX;
+        var needMod = typeof hasGlobalSearch === "function" && !hasGlobalSearch();
+        if (!needIdx && !needMod) return;
+        var jobs = [];
+        if (needIdx) jobs.push(ensureSearchIndexLoaded());
+        if (needMod && typeof ensureGlobalSearchLoaded === "function") {
+          jobs.push(ensureGlobalSearchLoaded().catch(() => null));
+        }
+        Promise.all(jobs).then(() => {
+          if (state.query.trim()) render();
         });
       }
 

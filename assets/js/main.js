@@ -47,7 +47,6 @@
       : utils);
   var todayInEastern = utils.todayInEastern;
   var attrEsc = utils.escapeHtml;
-  var escapeSearchHtml = attrEsc;
   var formatMoney = utils.money;
   var tr = utils.tr;
   var safeLinkUrl = utils.safeLinkUrl;
@@ -113,6 +112,10 @@
       ? require
       : null;
   var modLoads = {};
+  var SPANISH_SEARCH_ALIASES = {};
+  var searchIndexLoadPromise = null;
+  var globalSearch = null;
+  var globalSearchModalReady = false;
   function loadLazyModule(name, globalName) {
     if (typeof window !== "undefined" && window[globalName]) {
       return Promise.resolve(window[globalName]);
@@ -135,15 +138,37 @@
             resolve(window[globalName]);
           } else {
             modLoads[name] = null;
+            if (s.parentNode) s.parentNode.removeChild(s);
             reject(new Error("Unavailable"));
           }
         };
         s.onerror = function (e) {
           modLoads[name] = null;
+          if (s.parentNode) s.parentNode.removeChild(s);
           reject(e);
         };
         (document.head || document.body || document.documentElement).appendChild(s);
       }));
+  }
+
+  function notifyLazyLoadError(msg) {
+    if (a11y && typeof a11y.announce === "function") a11y.announce(msg);
+    if (typeof document === "undefined" || !document.body) return;
+    var el = byId("yl-lazy-load-alert");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "yl-lazy-load-alert";
+      el.setAttribute("role", "alert");
+      el.style.cssText =
+        "position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:9999;background:var(--ink-2,#1c1612);color:var(--paper,#fffaf0);border:1px solid var(--error,#ff9b9b);padding:10px 16px;border-radius:8px;max-width:min(92vw,420px);font-size:0.9rem;box-shadow:0 8px 24px rgba(0,0,0,.35);";
+      document.body.appendChild(el);
+    }
+    el.textContent = msg;
+    el.hidden = false;
+    clearTimeout(el._ylHideT);
+    el._ylHideT = setTimeout(function () {
+      el.hidden = true;
+    }, 5000);
   }
 
   function normalizeSearchDiacritics(raw) {
@@ -3314,19 +3339,21 @@
     var param = params.get("wishlist");
     if (!param) return false;
     var parsed = parseSharedWishlistParam(param);
-    if (window.history && typeof window.history.replaceState === "function") {
-      try {
-        params.delete("wishlist");
-        var nextSearch = params.toString();
-        var nextUrl =
-          (window.location.pathname || "") +
-          (nextSearch ? "?" + nextSearch : "") +
-          (window.location.hash || "");
-        window.history.replaceState(null, "", nextUrl);
-      } catch {
-        /* ignore history restriction */
+    var stripWishlistParam = function () {
+      if (window.history && typeof window.history.replaceState === "function") {
+        try {
+          params.delete("wishlist");
+          var nextSearch = params.toString();
+          var nextUrl =
+            (window.location.pathname || "") +
+            (nextSearch ? "?" + nextSearch : "") +
+            (window.location.hash || "");
+          window.history.replaceState(null, "", nextUrl);
+        } catch {
+          /* ignore history restriction */
+        }
       }
-    }
+    };
     sharedWishlist = parsed.slice();
     sharedWishlistMeta = {
       unavailableCount: parsed.unavailableCount || 0,
@@ -3335,7 +3362,7 @@
     };
     wishUndoState = null;
     wishStatusMessage = "";
-    openWishDrawer();
+    openWishDrawer(stripWishlistParam);
     return true;
   }
 
@@ -3534,18 +3561,29 @@
       return ensureWishlistDrawerInstance(fn);
     });
   }
-  function openWishDrawer() {
+  var pendingWishOpenId = 0;
+  function openWishDrawer(onOpened) {
     if (wishlistDrawer) {
       wishlistDrawer.openWishDrawer();
+      if (typeof onOpened === "function") onOpened();
       return;
     }
+    var reqId = ++pendingWishOpenId;
     ensureWishlistDrawerLoaded()
       .then(function (mod) {
-        if (mod) mod.openWishDrawer();
+        if (!mod || reqId !== pendingWishOpenId) return;
+        mod.openWishDrawer();
+        if (typeof onOpened === "function") onOpened();
       })
-      .catch(function () {});
+      .catch(function () {
+        if (reqId !== pendingWishOpenId) return;
+        notifyLazyLoadError(
+          "Couldn't open your saved items right now. Please check your connection and try again."
+        );
+      });
   }
   function closeWishDrawer() {
+    pendingWishOpenId++;
     if (wishlistDrawer) wishlistDrawer.closeWishDrawer();
   }
   function renderWishDrawer() {
@@ -6164,6 +6202,10 @@
       damerauLevenshtein: damerauLevenshtein,
       directStaticCards: directStaticCards,
       ensureSearchIndexLoaded: ensureSearchIndexLoaded,
+      ensureGlobalSearchLoaded: ensureGlobalSearchLoaded,
+      hasGlobalSearch: function () {
+        return !!globalSearch;
+      },
       filterBundlesList: filterBundlesList,
       getActiveVariantForWishBtn: getActiveVariantForWishBtn,
       getCompareIds: getCompareIds,
@@ -7610,7 +7652,6 @@
 
   var apothecaryQuiz = null;
   var apothecaryQuizApi = null;
-  var apothecaryQuizLoadPromise = null;
 
   function ensureApothecaryQuiz(fn) {
     if (!apothecaryQuiz && typeof fn === "function") {
@@ -7621,48 +7662,15 @@
 
   if (typeof window !== "undefined" && window.YL_APOTHECARY_QUIZ) {
     ensureApothecaryQuiz(window.YL_APOTHECARY_QUIZ);
-  } else if (typeof module !== "undefined" && module.exports && typeof require === "function") {
-    ensureApothecaryQuiz(require("./apothecary-quiz.js"));
+  } else if (cjsReq) {
+    ensureApothecaryQuiz(cjsReq("./apothecary-quiz.js"));
   }
 
   function loadApothecaryQuiz() {
     if (apothecaryQuiz) return Promise.resolve(apothecaryQuiz);
-    if (typeof window !== "undefined" && window.YL_APOTHECARY_QUIZ) {
-      return Promise.resolve(ensureApothecaryQuiz(window.YL_APOTHECARY_QUIZ));
-    }
-    if (apothecaryQuizLoadPromise) return apothecaryQuizLoadPromise;
-    if (typeof document === "undefined" || typeof document.createElement !== "function") {
-      return Promise.resolve(null);
-    }
-    apothecaryQuizLoadPromise = new Promise(function (resolve, reject) {
-      var existing =
-        typeof document.querySelector === "function" ? qs("script[data-yl-apothecary-quiz]") : null;
-      var s = existing || document.createElement("script");
-      var onFail = function () {
-        apothecaryQuizLoadPromise = null;
-        if (s.parentNode) s.parentNode.removeChild(s);
-        reject(new Error("Failed to load assets/js/apothecary-quiz.js"));
-      };
-      s.addEventListener(
-        "load",
-        function () {
-          var mod = ensureApothecaryQuiz(
-            typeof window !== "undefined" ? window.YL_APOTHECARY_QUIZ : null
-          );
-          if (mod) resolve(mod);
-          else onFail();
-        },
-        { once: true }
-      );
-      s.addEventListener("error", onFail, { once: true });
-      if (!existing) {
-        s.src = "assets/js/apothecary-quiz.js?v=2.0";
-        s.async = true;
-        s.setAttribute("data-yl-apothecary-quiz", "1");
-        (document.head || document.body || document.documentElement).appendChild(s);
-      }
+    return loadLazyModule("apothecary-quiz", "YL_APOTHECARY_QUIZ").then(function (fn) {
+      return ensureApothecaryQuiz(fn);
     });
-    return apothecaryQuizLoadPromise;
   }
 
   function initApothecaryQuizLazy() {
@@ -7697,9 +7705,27 @@
           }
         })
         .catch(function () {
+          var failedReq = pendingOpen;
           pendingOpen = null;
+          notifyLazyLoadError(
+            "Couldn't load the Apothecary Quiz right now. Please check your connection and try again."
+          );
+          if (failedReq && failedReq.scrollOnFail) {
+            var fsFail = byId("shopFilterSheet");
+            if (fsFail && fsFail.open && typeof fsFail.close === "function") fsFail.close();
+            var quizSec = byId("apothecary-quiz-section");
+            if (quizSec && typeof quizSec.scrollIntoView === "function") {
+              quizSec.scrollIntoView({ behavior: "smooth", block: "start" });
+            }
+          }
         });
     };
+
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape" && pendingOpen) pendingOpen = null;
+      });
+    }
 
     if (openBtn) {
       openBtn.addEventListener("click", function () {
@@ -7713,7 +7739,7 @@
         if (e && typeof e.preventDefault === "function") e.preventDefault();
         var fs = byId("shopFilterSheet");
         var opener = (fs && fs._ylOpener) || byId("shopFilterOpenBtn");
-        activateQuiz({ opener: opener, closeFilterSheet: true });
+        activateQuiz({ opener: opener, closeFilterSheet: true, scrollOnFail: true });
       });
     }
 
@@ -7721,7 +7747,7 @@
       var h = String(
         (typeof window !== "undefined" && window.location && window.location.hash) || ""
       ).toLowerCase();
-      return h === "#apothecary-quiz-section" || h === "#quiz";
+      return h === "#quiz";
     };
     var hasQuizQuery = /(?:^|[?&])quiz=/.test(
       String((typeof window !== "undefined" && window.location && window.location.search) || "")
@@ -7746,8 +7772,6 @@
   }
   initApothecaryQuizLazy();
   /* ==================== GLOBAL SEARCH SUITE (lazy-loaded assets/js/global-search.js) ==================== */
-
-  var searchIndexLoadPromise = null;
 
   function ensureSearchIndexLoaded() {
     if (typeof window !== "undefined" && window.YL_SEARCH_INDEX) {
@@ -7791,9 +7815,6 @@
     return searchIndexLoadPromise;
   }
 
-  var globalSearch = null;
-  var globalSearchModalReady = false;
-  var SPANISH_SEARCH_ALIASES = {};
   function ensureGlobalSearchInstance(fn) {
     if (!globalSearch && typeof fn === "function") {
       globalSearch = fn({
@@ -7828,7 +7849,7 @@
         trapDialogTabFocus: trapDialogTabFocus
       });
       if (globalSearch && globalSearch.SPANISH_SEARCH_ALIASES) {
-        SPANISH_SEARCH_ALIASES = globalSearch.SPANISH_SEARCH_ALIASES;
+        Object.assign(SPANISH_SEARCH_ALIASES, globalSearch.SPANISH_SEARCH_ALIASES);
       }
     }
     return globalSearch;
@@ -7899,6 +7920,9 @@
         })
         .catch(function () {
           pendingSearchAction = null;
+          notifyLazyLoadError(
+            "Couldn't load search right now. Please check your connection and try again."
+          );
         });
     };
 
@@ -7931,6 +7955,10 @@
 
     document.addEventListener("keydown", function (e) {
       if (globalSearchModalReady || !byId("global-search-modal")) return;
+      if (e.key === "Escape" && pendingSearchAction) {
+        pendingSearchAction = null;
+        return;
+      }
       var isMac =
         typeof navigator !== "undefined" && /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform);
       var isCmdK = (isMac ? e.metaKey : e.ctrlKey) && (e.key === "k" || e.key === "K");
@@ -8317,10 +8345,70 @@
     var s = doc.createElement("script");
     s.src = "/assets/js/webmcp-tools.js?v=2.0";
     s.async = true;
+    if (typeof s.addEventListener === "function") {
+      s.addEventListener(
+        "load",
+        function () {
+          ensureGlobalSearchLoaded().catch(function () {
+            return null;
+          });
+        },
+        { once: true }
+      );
+    }
     parent.appendChild(s);
     return true;
   }
   ensureWebMcpLoaded();
+
+  /* page.html#section in Spanish: the browser scrolls to the anchor, THEN the
+     translator swaps the words, the page above the target changes height and
+     the section the link was for ends up hundreds of pixels away (faq.html
+     #faq-12 landed 981px down a 667px screen). Put it back -- but only while
+     the visitor has not touched the page, so choosing a language by hand
+     never moves them. */
+  (function keepLinkedSectionAfterTranslation() {
+    if (
+      typeof document === "undefined" ||
+      typeof document.addEventListener !== "function" ||
+      typeof window === "undefined" ||
+      typeof window.addEventListener !== "function"
+    ) {
+      return;
+    }
+    var touched = false;
+    ["wheel", "touchstart", "pointerdown", "keydown"].forEach(function (type) {
+      window.addEventListener(
+        type,
+        () => {
+          touched = true;
+        },
+        { passive: true }
+      );
+    });
+    document.addEventListener("yl-language-changed", function () {
+      if (touched) return;
+      var hash = window.location && window.location.hash ? window.location.hash.slice(1) : "";
+      if (!hash) return;
+      var id;
+      try {
+        id = decodeURIComponent(hash);
+      } catch {
+        return;
+      }
+      var target = byId(id);
+      if (!target || typeof target.scrollIntoView !== "function") return;
+      var settle =
+        typeof window.requestAnimationFrame === "function"
+          ? window.requestAnimationFrame
+          : function (fn) {
+              return setTimeout(fn, 0);
+            };
+      settle(function () {
+        if (!touched) target.scrollIntoView({ block: "start" });
+      });
+    });
+  })();
 
   if (typeof window !== "undefined") {
     window.__ylEventClock = {

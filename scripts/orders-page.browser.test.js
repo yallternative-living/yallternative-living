@@ -1927,11 +1927,15 @@ async function main() {
     );
 
     // Open change-request drawer from single-order card and submit address edit
+    await singlePage.page.$eval("#orderTimelineContainer .orders-change-btn", (el) => {
+      el.scrollIntoView({ behavior: "instant", block: "center" });
+    });
     await singlePage.page.click("#orderTimelineContainer .orders-change-btn");
-    await waitFor(singlePage.page, () => {
+    const singleChangeDlgOpen = await waitFor(singlePage.page, () => {
       const dlg = document.getElementById("ordersChangeDialog");
       return !!(dlg && dlg.open);
     });
+    check("single-order change-request dialog opened", !!singleChangeDlgOpen);
     await singlePage.page.select("#ordersChangeType", "edit_address");
     await singlePage.page.type("#ordersChangeAddrLine1", "456 Trade St");
     await singlePage.page.type("#ordersChangeAddrCity", "Landrum");
@@ -2300,7 +2304,9 @@ async function main() {
     });
     const gcCardsReady = await waitFor(
       gcPage.page,
-      () => document.querySelectorAll(".orders-card").length === 5
+      () =>
+        document.querySelectorAll(".orders-card").length === 5 &&
+        !document.querySelector(".orders-gift-cards-loading")
     );
     check("five gift-card eligibility order cards rendered", !!gcCardsReady);
 
@@ -3029,9 +3035,22 @@ async function main() {
 
     // 1. Reorder valid gift-set + custom-box
     await kitPage.page.click('.orders-reorder-btn[data-session-id="cs_test_kits_valid"]');
-    await kitPage.page.waitForFunction(() => window.YLCart && window.YLCart.items().length === 2, {
-      timeout: 5000
-    });
+    await kitPage.page.waitForFunction(
+      () => {
+        const d = document.getElementById("yl-cart-drawer");
+        return (
+          window.YLCart &&
+          window.YLCart.items().length === 2 &&
+          Boolean(
+            d &&
+            (d.matches(":popover-open") ||
+              d.getAttribute("data-open") === "true" ||
+              d.classList.contains("open"))
+          )
+        );
+      },
+      { timeout: 5000 }
+    );
     const reorderedKits = await kitPage.page.evaluate(() => {
       const d = document.getElementById("yl-cart-drawer");
       return {

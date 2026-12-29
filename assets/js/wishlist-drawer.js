@@ -401,18 +401,26 @@
       if (bulk.skippedCount > 0 && a11y && typeof a11y.announce === "function") {
         var n = bulk.items.length;
         var s = bulk.skippedCount;
-        var cartDrawer = byId("yl-cart-drawer");
-        a11y.announce(
+        var skipMsg =
           n +
-            (n === 1 ? " item" : " items") +
-            " added to cart. " +
-            s +
-            (s === 1
-              ? " unavailable or gift card item was"
-              : " unavailable or gift card items were") +
-            " skipped.",
-          cartDrawer ? { container: cartDrawer } : undefined
-        );
+          (n === 1 ? " item" : " items") +
+          " added to cart. " +
+          s +
+          (s === 1
+            ? " unavailable or gift card item was"
+            : " unavailable or gift card items were") +
+          " skipped.";
+        var emitSkip = function () {
+          var cartDrawer = byId("yl-cart-drawer");
+          a11y.announce(skipMsg, cartDrawer ? { container: cartDrawer } : undefined);
+        };
+        if (byId("yl-cart-drawer")) {
+          emitSkip();
+        } else if (window.YLCart && typeof window.YLCart.whenDrawerReady === "function") {
+          window.YLCart.whenDrawerReady().then(emitSkip, emitSkip);
+        } else {
+          emitSkip();
+        }
       }
       return true;
     }
@@ -696,9 +704,7 @@
         } else if (saveOneBtn) {
           var bodyOne = byId("wishBody");
           var idxOne = bodyOne
-            ? Array.prototype.slice
-                .call(bodyOne.querySelectorAll(".wish-save-one"))
-                .indexOf(saveOneBtn)
+            ? Array.from(bodyOne.querySelectorAll(".wish-save-one")).indexOf(saveOneBtn)
             : -1;
           saveOneSharedWishlistItem(
             saveOneBtn.getAttribute("data-id"),

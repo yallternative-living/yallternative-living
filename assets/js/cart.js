@@ -2004,30 +2004,52 @@
       "Codes can't be used to buy gift cards. Take the gift card out of the cart to use one."
     );
   };
+  var showCartLoadError = (msg) => {
+    announce(msg);
+    if (typeof document === "undefined" || !document.body) return;
+    var el = document.getElementById("yl-lazy-load-alert");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "yl-lazy-load-alert";
+      el.setAttribute("role", "alert");
+      el.style.cssText =
+        "position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:9999;background:var(--ink-2,#1c1612);color:var(--paper,#fffaf0);border:1px solid var(--error,#ff9b9b);padding:10px 16px;border-radius:8px;max-width:min(92vw,420px);font-size:0.9rem;box-shadow:0 8px 24px rgba(0,0,0,.35);";
+      document.body.appendChild(el);
+    }
+    el.textContent = msg;
+    el.hidden = false;
+    clearTimeout(el._ylHideT);
+    el._ylHideT = setTimeout(() => {
+      el.hidden = true;
+    }, 5000);
+  };
   var openDrawer = (opener) => {
     var dm = getDrawer();
     if (dm) return dm.openDrawer(opener);
-    var h = a11y?.handoffModalDialog?.(null);
-    if (h?.blocked || a11y?.hasOtherModalDialog?.(null)) {
-      updateBadges();
-      syncPromoBanner();
-      if (state.items.length) root.YL_REFRESH_STOCK?.();
-      return false;
-    }
     var capturedOpener =
-      a11y?.pickOpener?.(opener || h?.opener, null) ||
-      h?.opener ||
+      a11y?.pickOpener?.(opener, null) ||
       (typeof document !== "undefined" ? document.activeElement : null);
-    if (capturedOpener && h?.dialog?.contains?.(capturedOpener)) {
-      capturedOpener = h.opener || null;
-    }
     var openId = ++pendingOpenId;
     loadCartDrawer().then(
       (d) => {
-        if (d && openId === pendingOpenId) d.openDrawer(capturedOpener);
+        if (!d || openId !== pendingOpenId) return;
+        var h = a11y?.handoffModalDialog?.(null);
+        if (h?.blocked) {
+          updateBadges();
+          syncPromoBanner();
+          if (state.items.length) root.YL_REFRESH_STOCK?.();
+          return;
+        }
+        var target =
+          capturedOpener && h?.dialog?.contains?.(capturedOpener)
+            ? h.opener || null
+            : capturedOpener || h?.opener || null;
+        d.openDrawer(target);
       },
       () => {
-        announce("Couldn't open your cart right now. Please check your connection and try again.");
+        showCartLoadError(
+          "Couldn't open your cart right now. Please check your connection and try again."
+        );
       }
     );
     return true;
@@ -3484,11 +3506,8 @@
     };
   };
   var runPromo = (fn, fb) =>
-    Promise.all([
-      loadModule("promo-banner", "YL_PROMO_BANNER"),
-      loadCartDrawer().catch(() => null)
-    ]).then(
-      ([pb]) => fn(pb, promoCtx()),
+    loadModule("promo-banner", "YL_PROMO_BANNER").then(
+      (pb) => fn(pb, promoCtx()),
       () => (typeof fb === "function" ? fb() : fb)
     );
 
@@ -3527,6 +3546,7 @@
     init: init,
     open: openDrawer,
     close: closeDrawer,
+    whenDrawerReady: () => loadCartDrawer(),
     render: render,
     clear: clear,
     add: addItem,

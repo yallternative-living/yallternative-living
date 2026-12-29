@@ -29,15 +29,6 @@
 let passed = 0;
 let failed = 0;
 
-function assert(condition, label) {
-  if (condition) {
-    passed++;
-  } else {
-    failed++;
-    console.error(`  ✗ ${label}`);
-  }
-}
-
 function eq(actual, expected, label) {
   const a = JSON.stringify(actual);
   const e = JSON.stringify(expected);

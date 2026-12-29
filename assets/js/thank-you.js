@@ -1103,8 +1103,7 @@
               }
             };
             var needsEventHelpers =
-              (kind === "pickup" && Boolean(savedPickupMarket)) ||
-              (kind === "workshop" && savedWorkshopIds.length > 0);
+              (kind === "pickup" && Boolean(savedPickupMarket)) || savedWorkshopIds.length > 0;
             if (
               needsEventHelpers &&
               typeof window !== "undefined" &&

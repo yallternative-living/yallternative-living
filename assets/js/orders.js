@@ -2726,12 +2726,34 @@
     host.appendChild(box);
   }
 
+  var pendingGiftCards = [];
+  function flushPendingGiftCards(inst) {
+    var items = pendingGiftCards.splice(0, pendingGiftCards.length);
+    for (var i = 0; i < items.length; i++) {
+      var entry = items[i];
+      if (entry.placeholder && entry.placeholder.parentNode) {
+        entry.placeholder.parentNode.replaceChild(
+          inst.renderGiftCardDeliveries(entry.order),
+          entry.placeholder
+        );
+      }
+    }
+  }
+
   function loadGiftCardsInto(placeholder, order) {
     while (placeholder.firstChild) placeholder.removeChild(placeholder.firstChild);
+    if (
+      !pendingGiftCards.some(function (item) {
+        return item.placeholder === placeholder;
+      })
+    ) {
+      pendingGiftCards.push({ placeholder: placeholder, order: order });
+    }
     return loadOrderModule("orders-gift-cards", "YL_ORDERS_GIFT_CARDS").then(
       function (inst) {
         var rendered = inst.renderGiftCardDeliveries(order);
         if (placeholder.parentNode) placeholder.parentNode.replaceChild(rendered, placeholder);
+        flushPendingGiftCards(inst);
         return rendered;
       },
       function () {
@@ -2750,9 +2772,11 @@
     return placeholder;
   }
 
+  var pendingDrawerSeq = 0;
   function openLazyDrawer(name, globalName, method, args, triggerBtn, card) {
     var inst = getMod(name, globalName);
     if (inst) {
+      pendingDrawerSeq++;
       inst[method].apply(null, args);
       return Promise.resolve();
     }
@@ -2760,6 +2784,7 @@
       return modLoads[name] || Promise.resolve();
     }
     if (triggerBtn) triggerBtn.setAttribute("aria-busy", "true");
+    var seq = ++pendingDrawerSeq;
     var host =
       card ||
       (triggerBtn &&
@@ -2773,10 +2798,12 @@
     return loadOrderModule(name, globalName).then(
       function (loaded) {
         if (triggerBtn) triggerBtn.removeAttribute("aria-busy");
+        if (seq !== pendingDrawerSeq) return;
         loaded[method].apply(null, args);
       },
       function () {
         if (triggerBtn) triggerBtn.removeAttribute("aria-busy");
+        if (seq !== pendingDrawerSeq) return;
         showModuleLoadNotice(host, function () {
           openLazyDrawer(name, globalName, method, args, triggerBtn, card);
         });
