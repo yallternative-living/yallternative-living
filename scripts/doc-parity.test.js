@@ -2254,7 +2254,7 @@ test("Editing guide parity passes on clean fixture and rejects stale claims and 
       name: "missing prescription hard-block note in docs/EDITING-GUIDE.md",
       mutate: (doc) =>
         doc.replace(
-          /For most flagged phrases, it never changes your words[\s\S]*?or "routine"\)\./,
+          /For most flagged phrases, it never changes your words[\s\S]*?or\s+"routine"\)\./,
           "It never changes your words and still lets you save."
         ),
       expectedSource: "admin/copy-claims-rules.js",

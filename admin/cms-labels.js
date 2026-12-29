@@ -2930,8 +2930,11 @@
       : Array.isArray(policy.SUBSTANTIATION_WORDS)
         ? policy.SUBSTANTIATION_WORDS
         : null;
-    var normalized = text.replace(/_/g, " ");
-    var candidates = normalized === text ? [text] : [text, normalized];
+    var normalizedSpace = text.replace(/[_.-]+/g, " ");
+    var normalizedCompact = text.replace(/[-.]+/g, "");
+    var candidates = [text];
+    if (candidates.indexOf(normalizedSpace) === -1) candidates.push(normalizedSpace);
+    if (candidates.indexOf(normalizedCompact) === -1) candidates.push(normalizedCompact);
     var hits = [];
     function collectFrom(list) {
       if (!list) return;
@@ -3233,11 +3236,11 @@
     for (var f = 0; f < fields.length; f++) {
       var control = fields[f];
       var val = readControlText(control);
-      if (!looksLikeCopy(val)) continue;
+      if (!val || typeof val !== "string" || !val.trim()) continue;
       var keyPath = extractKeyPath(control);
       var isExtraSynonym = isSearchExtraSynonymsKeyPath(keyPath);
       var policyBlocking = isExtraSynonym ? findSearchQueryPolicyBlockingTerms(val, keyPath) : [];
-      var matched = findClaimTermsInText(val);
+      var matched = looksLikeCopy(val) ? findClaimTermsInText(val) : [];
       // Match validatePrescriptionCopy(), which skips content.search.extraSynonyms
       // so live blocking parity matches validateSearchExtraSynonyms() exactly.
       var hasPrescription = !isExtraSynonym && PRESCRIPTION_BLOCK_RE.test(val);
@@ -5161,7 +5164,9 @@
     var plainData = normalizeDecimalsInValue(toPlainValue(rawData), "");
     plainData = ensureAutoIdsInValue(plainData);
     plainData = normalizeOzLabelsInValue(plainData);
+    var isNewProd = target === "products" && isNewProductEntry(entry);
     if (
+      !isNewProd &&
       (target === "products" || target === "journal") &&
       plainData &&
       typeof plainData === "object" &&
@@ -5173,13 +5178,27 @@
       }
     }
 
+    function applyNewProductIdForValidation(dataObj, ctx) {
+      if (!isNewProd || !dataObj || typeof dataObj !== "object") return dataObj;
+      var derived = slugifyProductId(dataObj.name);
+      var safeId = derived && !isExistingProductId(ctx, derived) ? derived : "";
+      return Object.assign({}, dataObj, { id: safeId });
+    }
+
     if (opts.context) {
-      return runPreSaveValidation(target, plainData, opts.context, opts.banner, opts.hash);
+      return runPreSaveValidation(
+        target,
+        applyNewProductIdForValidation(plainData, opts.context),
+        opts.context,
+        opts.banner,
+        opts.hash
+      );
     }
     if (cachedValidationContext && !pendingBranchSyncIncomplete) {
+      var validatedData = applyNewProductIdForValidation(plainData, cachedValidationContext);
       runPreSaveValidation(
         target,
-        plainData,
+        validatedData,
         cachedValidationContext,
         opts.banner,
         opts.hash
@@ -5188,7 +5207,8 @@
       return;
     }
     return loadValidationContext().then(function (ctx) {
-      runPreSaveValidation(target, plainData, ctx, opts.banner, opts.hash);
+      var validatedData = applyNewProductIdForValidation(plainData, ctx);
+      runPreSaveValidation(target, validatedData, ctx, opts.banner, opts.hash);
       recordSessionSave(target, plainData);
     });
   }
@@ -5244,10 +5264,39 @@
     );
   }
 
+  function isExistingProductId(ctx, candidateId) {
+    if (!candidateId || !ctx || typeof ctx !== "object") return false;
+    var id = String(candidateId).trim();
+    if (!id) return false;
+    if (ctx.productsById && Object.prototype.hasOwnProperty.call(ctx.productsById, id)) {
+      return true;
+    }
+    if (Array.isArray(ctx.productIds) && ctx.productIds.indexOf(id) !== -1) {
+      return true;
+    }
+    if (Array.isArray(ctx.serpEntries)) {
+      for (var i = 0; i < ctx.serpEntries.length; i++) {
+        var s = ctx.serpEntries[i];
+        if (s && (s.kind === "product" || s.kind === "products") && s.id === id) return true;
+      }
+    }
+    if (Array.isArray(ctx.products)) {
+      for (var j = 0; j < ctx.products.length; j++) {
+        if (ctx.products[j] && ctx.products[j].id === id) return true;
+      }
+    }
+    if (ctx.squareSkusByProduct && Object.prototype.hasOwnProperty.call(ctx.squareSkusByProduct, id)) {
+      return true;
+    }
+    return false;
+  }
+
   /**
-   * Syncs `id` from `name` when saving a new or duplicated product entry so
-   * Sveltia's `slug: "{{id}}"` writes a matching filename and ID. Existing
-   * published entries are left untouched to protect live URLs, bundles, and reviews.
+   * Syncs `id` from `name` when saving a new or duplicated product entry so it
+   * matches Sveltia's `slug: "{{name}}"` filename (and clears a stale copied id
+   * if the new name has no ASCII slug so `scripts/stamp-product-ids.js` stamps
+   * the generated filename). Existing published entries are left untouched to
+   * protect live URLs, bundles, and reviews.
    */
   function handlePreSaveSyncProductId(event) {
     try {
@@ -5257,14 +5306,14 @@
       if (!data) return;
       var name = getEntryProp(data, "name");
       var derivedId = slugifyProductId(name);
-      if (!derivedId) return;
       var currentId = getEntryProp(data, "id");
-      if (currentId === derivedId) return;
+      var nextId = derivedId || "";
+      if ((currentId || "") === nextId) return;
       if (typeof data.set === "function") {
-        return data.set("id", derivedId);
+        return data.set("id", nextId);
       }
       if (Object.prototype.toString.call(data) === "[object Object]") {
-        return Object.assign({}, data, { id: derivedId });
+        return Object.assign({}, data, { id: nextId });
       }
     } catch (err) {
       if (typeof console !== "undefined" && console.warn) {
@@ -5302,7 +5351,7 @@
    * (`copy`, `ingredientsLabel`, `questions.*.options.*.concerns`) map to `""`
    * (Sveltia's whole-entry keyPath) so Sveltia never warns about unknown fields.
    */
-  function formatValidatorFieldErrors(errors) {
+  function formatValidatorFieldErrors(errors, target) {
     var map = {};
     if (!Array.isArray(errors) || errors.length === 0) return map;
     for (var i = 0; i < errors.length; i++) {
@@ -5310,9 +5359,12 @@
       if (!issue || !issue.message) continue;
       var rawPath = typeof issue.fieldPath === "string" ? issue.fieldPath.trim() : "";
       var keyPath = rawPath.replace(/\[(\d+)\]/g, ".$1").replace(/^\.+/, "");
-      if (
+      if (target === "products" && /^bundles\.\d+\.price$/.test(keyPath)) {
+        keyPath = "price";
+      } else if (
         keyPath === "copy" ||
         keyPath === "ingredientsLabel" ||
+        (target === "journal" && keyPath === "summary") ||
         /^questions\.\d+\.options\.\d+\.concerns$/.test(keyPath)
       ) {
         keyPath = "";
@@ -5351,25 +5403,6 @@
           : null;
     if (!target || !opts.data || typeof opts.data !== "object") return undefined;
 
-    var plainData = normalizeDecimalsInValue(toPlainValue(opts.data), "");
-    plainData = ensureAutoIdsInValue(plainData);
-    plainData = normalizeOzLabelsInValue(plainData);
-    var hasSlug = typeof opts.slug === "string" && opts.slug.trim();
-    var isNewProduct =
-      target === "products" && (opts.isNew === true || (opts.isNew !== false && !hasSlug));
-    if (isNewProduct && plainData && typeof plainData === "object") {
-      var derivedId = slugifyProductId(plainData.name);
-      plainData = Object.assign({}, plainData, { id: derivedId });
-    } else if (
-      (target === "products" || target === "journal") &&
-      plainData &&
-      typeof plainData === "object" &&
-      !plainData.id &&
-      hasSlug
-    ) {
-      plainData = Object.assign({}, plainData, { id: opts.slug.trim() });
-    }
-
     var ctx;
     if (opts.context) {
       ctx = opts.context;
@@ -5384,11 +5417,31 @@
       if (opts.signal && opts.signal.aborted) return undefined;
     }
 
+    var plainData = normalizeDecimalsInValue(toPlainValue(opts.data), "");
+    plainData = ensureAutoIdsInValue(plainData);
+    plainData = normalizeOzLabelsInValue(plainData);
+    var hasSlug = typeof opts.slug === "string" && opts.slug.trim();
+    var isNewProduct =
+      target === "products" && (opts.isNew === true || (opts.isNew !== false && !hasSlug));
+    if (isNewProduct && plainData && typeof plainData === "object") {
+      var derivedId = slugifyProductId(plainData.name);
+      var safeNewId = derivedId && !isExistingProductId(ctx, derivedId) ? derivedId : "";
+      plainData = Object.assign({}, plainData, { id: safeNewId });
+    } else if (
+      (target === "products" || target === "journal") &&
+      plainData &&
+      typeof plainData === "object" &&
+      !plainData.id &&
+      hasSlug
+    ) {
+      plainData = Object.assign({}, plainData, { id: opts.slug.trim() });
+    }
+
     var result = rules.validateEntry(target, plainData, ctx);
     if (!result || !Array.isArray(result.errors) || result.errors.length === 0) {
       return undefined;
     }
-    var fieldErrors = formatValidatorFieldErrors(result.errors);
+    var fieldErrors = formatValidatorFieldErrors(result.errors, target);
     return Object.keys(fieldErrors).length > 0 ? fieldErrors : undefined;
   }
 

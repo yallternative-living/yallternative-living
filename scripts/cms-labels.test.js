@@ -1786,9 +1786,9 @@ assert.deepStrictEqual(
       ["docs/EDITING-GUIDE.md", editingGuide]
     ]) {
       assert(
-        guideText.includes("Sign in with GitHub") &&
+        /Sign [Ii]n with GitHub/.test(guideText) &&
           guideText.includes("Sign In Using Access Token"),
-        `${guideName} must document both "Sign in with GitHub" and "Sign In Using Access Token" when auth_methods is [oauth, token]`
+        `${guideName} must document both "Sign in/In with GitHub" and "Sign In Using Access Token" when auth_methods is [oauth, token]`
       );
       assert(
         !/sign in with token/i.test(guideText),
@@ -9413,9 +9413,11 @@ assert(
       "handleCmsValidator reports inline error on 'price' keyPath for non-positive price"
     );
 
-    // New product derives id from name so pairs-with-self catches self-pairing inline
-    const newProductPairsSelf = await cmsLabels.handleCmsValidator({
+    // Existing product (slug present) catches pairs-with-self inline even when data.id is omitted
+    const existingProductPairsSelf = await cmsLabels.handleCmsValidator({
       collection: "products",
+      isNew: false,
+      slug: "new-salve",
       context: {
         productsById: { "new-salve": { id: "new-salve", name: "New Salve" } }
       },
@@ -9430,10 +9432,62 @@ assert(
       }
     });
     assert(
-      newProductPairsSelf &&
-        Array.isArray(newProductPairsSelf["pairsWith.0"]) &&
-        newProductPairsSelf["pairsWith.0"].length > 0,
-      "handleCmsValidator derives product id from name so pairs-with-self reports inline on 'pairsWith.0'"
+      existingProductPairsSelf &&
+        Array.isArray(existingProductPairsSelf["pairsWith.0"]) &&
+        existingProductPairsSelf["pairsWith.0"].length > 0,
+      "handleCmsValidator uses slug on existing product so pairs-with-self reports inline on 'pairsWith.0'"
+    );
+
+    // New/duplicated product whose name slugifies to an ALREADY-EXISTING product ID must NOT
+    // adopt that existing ID (which would bypass SERP/SKU checks or falsely trigger pairs-with-self)
+    const dupCollidingName = await cmsLabels.handleCmsValidator({
+      collection: "products",
+      isNew: true,
+      slug: "",
+      context: {
+        products: [
+          {
+            id: "new-salve",
+            name: "New Salve",
+            blurb: "Warm botanical salve.",
+            squareSkus: ["SKU-EXISTING"]
+          }
+        ],
+        productsById: {
+          "new-salve": {
+            id: "new-salve",
+            name: "New Salve",
+            blurb: "Warm botanical salve."
+          }
+        }
+      },
+      data: {
+        id: "new-salve",
+        name: "New Salve",
+        category: "salves",
+        price: 16,
+        blurb: "Warm botanical salve.",
+        image: "/assets/img/logo.png",
+        ingredients: ["Shea butter"],
+        pairsWith: ["new-salve"],
+        squareSkus: ["SKU-EXISTING"]
+      }
+    });
+    assert(
+      dupCollidingName && !dupCollidingName["pairsWith.0"],
+      "handleCmsValidator does not falsely reject pairing a new colliding-name draft with the existing product"
+    );
+    assert(
+      dupCollidingName &&
+        Array.isArray(dupCollidingName["squareSkus.0"]) &&
+        dupCollidingName["squareSkus.0"].length > 0,
+      "handleCmsValidator still catches colliding Square SKU when new draft name matches an existing product ID"
+    );
+    assert(
+      dupCollidingName &&
+        Array.isArray(dupCollidingName.blurb) &&
+        dupCollidingName.blurb.length > 0,
+      "handleCmsValidator still catches duplicate SERP blurb when new draft name matches an existing product ID"
     );
 
     // square-sku-matches-id checks against OTHER product/bundle IDs (never self)
@@ -9460,8 +9514,10 @@ assert(
       "handleCmsValidator reports inline square-sku-matches-id error on 'squareSkus.0' when matching another product ID"
     );
 
-    const newProductOwnSku = await cmsLabels.handleCmsValidator({
+    const existingProductOwnSku = await cmsLabels.handleCmsValidator({
       collection: "products",
+      isNew: false,
+      slug: "new-salve",
       context: {
         products: [{ id: "new-salve", name: "New Salve" }],
         productsById: { "new-salve": { id: "new-salve", name: "New Salve" } }
@@ -9477,9 +9533,9 @@ assert(
       }
     });
     assert.strictEqual(
-      newProductOwnSku,
+      existingProductOwnSku,
       undefined,
-      "handleCmsValidator derives self id from name so a product's own id in squareSkus does not trigger square-sku-matches-id"
+      "handleCmsValidator uses slug on existing product so its own id in squareSkus does not trigger square-sku-matches-id"
     );
 
     // Duplicated product (isNew: true, slug: "", copied source id) derives id from its new name

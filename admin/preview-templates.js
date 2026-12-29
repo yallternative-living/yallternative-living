@@ -4912,7 +4912,7 @@
                     var isReel = Boolean(
                       post.isReel ||
                       post.mediaType === "VIDEO" ||
-                      (postLink && /\/reel\//i.test(postLink))
+                      (postLink && /^https:\/\/(?:www\.)?instagram\.com\/reel\//i.test(postLink))
                     );
                     var badgeLabel = isReel ? "Reel" : safeString(post.badge, "Instagram");
                     var badgeNode = postLink

@@ -69,7 +69,9 @@ const SUITE_SECONDS = {
   "cms-preview.browser.test.js": 11,
   "minified-build.browser.test.js": 11,
   "safety-report.browser.test.js": 20,
-  "recently-viewed.browser.test.js": 25
+  "recently-viewed.browser.test.js": 25,
+  "mobile-variant-select-font-size.browser.test.js": 55,
+  "cms-new-entry-unsaved-guard.browser.test.js": 35
 };
 const DEFAULT_SUITE_SECONDS = 15;
 

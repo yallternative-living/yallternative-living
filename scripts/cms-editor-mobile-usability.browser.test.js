@@ -195,11 +195,62 @@ const MOCK_FULFILLMENT_INVENTORY = [
   }
 ];
 
+const LOCAL_SVELTIA_ROOT = path.resolve(__dirname, "..", "node_modules", "@sveltia", "cms");
+const LOCAL_SVELTIA_MIME = {
+  ".js": "application/javascript; charset=utf-8",
+  ".mjs": "application/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".wasm": "application/wasm",
+  ".woff2": "font/woff2"
+};
+
 function installGitHubMock(page, tree, { commitOid = "deadbeef1234" } = {}) {
+  const safeRespond = (req, payload) => Promise.resolve(req.respond(payload)).catch(() => {});
+  const safeContinue = (req) => Promise.resolve(req.continue()).catch(() => {});
+
   page.on("request", (req) => {
     const url = req.url();
+    if (url.startsWith("https://www.githubstatus.com/")) {
+      return safeRespond(req, {
+        status: 200,
+        headers: CORS_HEADERS,
+        contentType: "application/json",
+        body: JSON.stringify({
+          status: { indicator: "none", description: "All Systems Operational" }
+        })
+      });
+    }
+    if (url === "https://unpkg.com/@sveltia/cms/package.json") {
+      return safeRespond(req, {
+        status: 200,
+        headers: CORS_HEADERS,
+        contentType: "application/json",
+        body: JSON.stringify({ name: "@sveltia/cms", version: "5.26.2" })
+      });
+    }
+    const localSveltiaMatch = url.match(
+      /^https:\/\/unpkg\.com\/@sveltia\/cms@[^/]+\/(.+?)(?:[?#].*)?$/
+    );
+    if (localSveltiaMatch) {
+      const rel = localSveltiaMatch[1];
+      const abs = path.resolve(LOCAL_SVELTIA_ROOT, rel);
+      if (
+        abs.startsWith(LOCAL_SVELTIA_ROOT + path.sep) &&
+        fs.existsSync(abs) &&
+        fs.statSync(abs).isFile()
+      ) {
+        const ext = path.extname(abs).toLowerCase();
+        return safeRespond(req, {
+          status: 200,
+          headers: CORS_HEADERS,
+          contentType: LOCAL_SVELTIA_MIME[ext] || "application/octet-stream",
+          body: fs.readFileSync(abs)
+        });
+      }
+    }
     if (url.includes("/api/unfulfilled-orders")) {
-      return req.respond({
+      return safeRespond(req, {
         status: 200,
         headers: CORS_HEADERS,
         contentType: "application/json",
@@ -209,7 +260,7 @@ function installGitHubMock(page, tree, { commitOid = "deadbeef1234" } = {}) {
       });
     }
     if (url.includes("/api/fulfillment/orders")) {
-      return req.respond({
+      return safeRespond(req, {
         status: 200,
         headers: CORS_HEADERS,
         contentType: "application/json",
@@ -217,7 +268,7 @@ function installGitHubMock(page, tree, { commitOid = "deadbeef1234" } = {}) {
       });
     }
     if (url.includes("/api/fulfillment/inventory")) {
-      return req.respond({
+      return safeRespond(req, {
         status: 200,
         headers: CORS_HEADERS,
         contentType: "application/json",
@@ -225,13 +276,13 @@ function installGitHubMock(page, tree, { commitOid = "deadbeef1234" } = {}) {
       });
     }
     if (!url.includes("api.github.com")) {
-      return req.continue();
+      return safeContinue(req);
     }
     if (req.method() === "OPTIONS") {
-      return req.respond({ status: 204, headers: CORS_HEADERS });
+      return safeRespond(req, { status: 204, headers: CORS_HEADERS });
     }
     if (url.endsWith("/user")) {
-      return req.respond({
+      return safeRespond(req, {
         status: 200,
         headers: CORS_HEADERS,
         contentType: "application/json",

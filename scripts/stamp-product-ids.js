@@ -7,7 +7,7 @@
  *
  * The CMS's "Product ID" field is read-only to protect live URLs
  * (`products/<id>.html`), bundles, and reviews, and the products collection
- * sets `slug: "{{id}}"`. When an editor duplicates a product and saves without
+ * sets `slug: "{{name}}"`. When an editor duplicates a product and saves without
  * renaming (or when a copy retains the original read-only `id`), Sveltia
  * writes a new file such as `<original-id>-1.json` still carrying
  * `"id": "<original-id>"`. `loadCatalog()` in scripts/build-site-data.js

@@ -497,16 +497,19 @@ eq(utils.rootAbsImage("data:image/png;base64,abc"), "data:image/png;base64,abc",
     "sw.js precaches /assets/js/storefront-utils.js"
   );
 
+  const journalDir = path.join(ROOT, "journal");
   const htmlFiles = [
     ...fs.readdirSync(ROOT).filter((f) => f.endsWith(".html")),
     ...fs
       .readdirSync(path.join(ROOT, "products"))
       .filter((f) => f.endsWith(".html"))
       .map((f) => "products/" + f),
-    ...fs
-      .readdirSync(path.join(ROOT, "journal"))
-      .filter((f) => f.endsWith(".html"))
-      .map((f) => "journal/" + f)
+    ...(fs.existsSync(journalDir)
+      ? fs
+          .readdirSync(journalDir)
+          .filter((f) => f.endsWith(".html"))
+          .map((f) => "journal/" + f)
+      : [])
   ];
   const consumers = ["gift-card.js", "markdown.js", "main.js", "cart.js", "thank-you.js"];
   let checkedPages = 0;

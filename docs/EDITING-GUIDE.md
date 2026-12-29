@@ -31,7 +31,7 @@ Your dashboard is organized into clean, partitioned sections in the left sidebar
 ### Global Configuration (Sections)
 4. **Site Settings** — Update homepage hero copy, About page story, bio photos, logos, social share images, and toggle site features on or off.
 5. **Quiz** — The questions, answer options, and product recommendations behind the Apothecary Recommendation Quiz.
-6. **Social Feed Backup** *(under **Administration → Site Settings**)* — Backup Instagram posts shown in the homepage photo strip if the live Behold feed from `@yallternativeliving` is off, blank, or temporarily unreachable.
+6. **Social Feed Backup** *(under **Administration → Site Settings**; on mobile open **Menu → Administration → Site Settings**)* — Backup Instagram posts shown in the homepage photo strip if the live Behold feed from `@yallternativeliving` is off, blank, or temporarily unreachable.
 
 > **💡 The "Hit Save and Done" Rule:** Whenever you edit products, prices, or settings in `/admin`, simply click **Save**. You never have to worry about git branches or pull requests. Consecutive edits automatically batch together after a 3-minute quiet window and publish in one build — or whenever you want changes live right away, tap the **Publish Now** button in the bottom-right corner (it shows a badge with your pending edits) to skip the wait and publish immediately.
 
@@ -39,7 +39,7 @@ Your dashboard is organized into clean, partitioned sections in the left sidebar
 
 ## 2. How to Log In
 
-Go to `yallternativeliving.com/admin` and press **Sign in with GitHub** (or **Sign In Using Access Token** if you're using an access token). The browser remembers you after that.
+Go to `yallternativeliving.com/admin` and press **Sign In with GitHub** (or **Sign In Using Access Token** if you're using an access token). The browser remembers you after that.
 
 ---
 
@@ -74,9 +74,12 @@ mosquitoes off"):
   save if a phrase matches a health or pesticide claim (collapsed sections are
   checked as soon as you open them; see `Help` inside `/admin` for a quick
   summary). For most flagged phrases, it never changes your words and still
-  lets you save — **the one exception is the word `"prescription"` (or
-  `"prescriptions"`)**, which hard-blocks saving in `/admin` until you rephrase
-  it (for example, to "match", "recommendation", or "routine").
+  lets you save — the exceptions are the word `"prescription"` (or
+  `"prescriptions"`) in regular copy fields and restricted medical, pest, or
+  substantiation terms in **Extra search words**, both of which switch the
+  banner to red and hard-block saving in `/admin` until you rephrase them (for
+  example, replacing `"prescription"` with "match", "recommendation", or
+  "routine").
 - **Post-save email review:** After you save, a second check reads only the
   wording you just changed — not the whole shop, and never anything you left
   alone. If anything slipped through, you get an email with your own sentence

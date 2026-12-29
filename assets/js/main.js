@@ -6791,11 +6791,12 @@
           : [];
       gridElem.innerHTML = posts
         .map((post) => {
+          var captionText = typeof post.caption === "string" ? post.caption : "";
           var altText =
             (post.imageAlt && String(post.imageAlt).trim()) ||
             post.altText ||
-            (post.caption
-              ? "Instagram post: " + post.caption.slice(0, 80)
+            (captionText
+              ? "Instagram post: " + captionText.slice(0, 80)
               : "Y'allternative Living customer post");
           var productId = typeof post.productId === "string" ? post.productId.trim() : "";
           var resolvedProductName =
@@ -6813,10 +6814,11 @@
             }
           }
           var productTagHtml = "";
+          var encodedProductId = productId ? encodeURIComponent(productId) : "";
           if (productId && resolvedProductName) {
             productTagHtml =
               '<a href="shop.html#' +
-              attrEsc(productId) +
+              attrEsc(encodedProductId) +
               '" class="ugc-product-tag" aria-label="View ' +
               attrEsc(resolvedProductName) +
               ' in shop">' +
@@ -6842,7 +6844,7 @@
           } else if (productId && resolvedProductName) {
             linkHtml =
               '<a href="shop.html#' +
-              attrEsc(productId) +
+              attrEsc(encodedProductId) +
               '" class="ugc-product-link">Shop ' +
               attrEsc(resolvedProductName) +
               ' <span aria-hidden="true">&#8594;</span></a>';
@@ -6851,9 +6853,12 @@
           var badgeHtml = "";
           if (postLink) {
             var isReel = Boolean(
-              post.isReel || post.mediaType === "VIDEO" || /\/reel\//i.test(postLink)
+              post.isReel ||
+              post.mediaType === "VIDEO" ||
+              /^https:\/\/(?:www\.)?instagram\.com\/reel\//i.test(postLink)
             );
-            var badgeLabel = isReel ? "Reel" : post.badge || "Instagram";
+            var trimmedBadge = typeof post.badge === "string" ? post.badge.trim() : "";
+            var badgeLabel = isReel ? "Reel" : trimmedBadge || "Instagram";
             var badgeIcon = isReel
               ? '<svg class="yl-icon" aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="6 3 20 12 6 21 6 3"/></svg>'
               : '<svg class="yl-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.2" cy="6.8" r="1"/></svg>';
@@ -6932,10 +6937,18 @@
             fallbackToStaticFeed();
             return;
           }
-          var defaultUsername = (data && data.username) || "yallternativeliving";
+          var defaultUsername =
+            String((data && data.username) || "yallternativeliving")
+              .trim()
+              .replace(/^@+/, "") || "yallternativeliving";
           var normalized = rawPosts
             .map((p) => {
-              var isReel = Boolean(p.isReel || p.mediaType === "VIDEO");
+              var safePermalink = instagramPermalink(p.permalink);
+              var isReel = Boolean(
+                p.isReel ||
+                p.mediaType === "VIDEO" ||
+                /^https:\/\/(?:www\.)?instagram\.com\/reel\//i.test(safePermalink)
+              );
               var img =
                 (p.sizes && p.sizes.medium && p.sizes.medium.mediaUrl) ||
                 (p.sizes && p.sizes.small && p.sizes.small.mediaUrl) ||
@@ -6944,7 +6957,9 @@
                 (!isReel ? p.mediaUrl : "") ||
                 "";
               var cap = p.prunedCaption || p.caption || "";
-              var handle = p.username ? "@" + p.username : "@" + defaultUsername;
+              var rawUser =
+                typeof p.username === "string" ? p.username.trim().replace(/^@+/, "") : "";
+              var handle = "@" + (rawUser || defaultUsername);
               return {
                 image: img,
                 caption: cap,
