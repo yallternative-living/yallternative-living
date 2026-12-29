@@ -4191,7 +4191,8 @@ section {
 /* ── Narrow screens: single-card sliding carousel ──── */
 @media (max-width: 768px) {
   .events-carousel {
-    overflow: hidden;
+    overflow-x: clip;
+    overflow-y: visible;
   }
 
   .events-carousel-inner {
