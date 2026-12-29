@@ -1391,6 +1391,212 @@ async function run() {
       );
       await page.browserContext().close();
     }
+
+    /* ---- 12: Mobile & landscape modal scroll bounds, close reachability, and runner-up wrapping ---- */
+    console.log(
+      "\n12. mobile & landscape modal scroll bounds, bottom actions, and runner-up wrapping"
+    );
+    {
+      const viewports = [
+        {
+          name: "390x844",
+          width: 390,
+          height: 844,
+          isMobile: true,
+          hasTouch: true,
+          deviceScaleFactor: 1
+        },
+        {
+          name: "360x640",
+          width: 360,
+          height: 640,
+          isMobile: true,
+          hasTouch: true,
+          deviceScaleFactor: 1
+        },
+        {
+          name: "320x568",
+          width: 320,
+          height: 568,
+          isMobile: true,
+          hasTouch: true,
+          deviceScaleFactor: 1
+        },
+        {
+          name: "640x360",
+          width: 640,
+          height: 360,
+          isMobile: true,
+          hasTouch: true,
+          deviceScaleFactor: 1
+        }
+      ];
+      for (const vp of viewports) {
+        const page = await openShop(browser, base, vp);
+        await page.goto(base + "/shop.html?quiz=daily-soothe.herbal-salve.treat-myself", {
+          waitUntil: "networkidle2",
+          timeout: 45000
+        });
+        await waitForResult(page);
+        await sleep(READ_MS);
+
+        const metrics = await page.evaluate(() => {
+          const modal = document.getElementById("apothecary-quiz-modal");
+          const content = modal && modal.querySelector(".quiz-modal-content");
+          const closeBtn = document.getElementById("close-apothecary-quiz-modal");
+          if (!modal || !content || !closeBtn) return null;
+
+          const vw = window.innerWidth;
+          const vh = window.innerHeight;
+          const cr = content.getBoundingClientRect();
+          const closeR = closeBtn.getBoundingClientRect();
+          const closeHit = document.elementFromPoint(
+            closeR.left + closeR.width / 2,
+            closeR.top + closeR.height / 2
+          );
+          const initialScrollTop = content.scrollTop;
+          const canScroll = content.scrollHeight > content.clientHeight + 1;
+          const overflowY = getComputedStyle(content).overflowY;
+          const horizontalOverflow = content.scrollWidth > content.clientWidth + 1;
+
+          const runnerRows = [...content.querySelectorAll(".quiz-runner-row")].map((row) => {
+            const runner = row.querySelector(".quiz-runner");
+            const name = row.querySelector(".quiz-runner-name");
+            const price = row.querySelector(".quiz-runner-price");
+            const action = row.querySelector(".quiz-runner-add, .quiz-runner-choose");
+            const rr = runner ? runner.getBoundingClientRect() : null;
+            const nr = name ? name.getBoundingClientRect() : null;
+            const pr = price ? price.getBoundingClientRect() : null;
+            const ar = action ? action.getBoundingClientRect() : null;
+            return {
+              hasAll: !!(rr && nr && pr && ar),
+              namePriceOverlap: !!(nr && pr && nr.right > pr.left + 1),
+              actionWrapped: !!(rr && ar && ar.top >= rr.bottom - 1),
+              actionFullWidth: !!(rr && ar && Math.abs(ar.width - rr.width) <= 4)
+            };
+          });
+
+          content.scrollTop = content.scrollHeight;
+          const scrolledTop = content.scrollTop;
+          const bottomIds = ["quizAddRoutineBtn", "quizShareBtn", "quizRetakeBtn"];
+          const bottomActions = bottomIds.map((id) => {
+            const el = document.getElementById(id);
+            if (!el || el.hidden) return { id, present: false, visible: false };
+            const r = el.getBoundingClientRect();
+            const visible =
+              r.top >= cr.top - 1 &&
+              r.bottom <= cr.bottom + 1 &&
+              r.top >= 0 &&
+              r.bottom <= vh + 1 &&
+              r.width > 0 &&
+              r.height > 0;
+            return {
+              id,
+              present: true,
+              visible,
+              top: Math.round(r.top),
+              bottom: Math.round(r.bottom)
+            };
+          });
+
+          return {
+            vw,
+            vh,
+            contentRect: {
+              top: Math.round(cr.top),
+              bottom: Math.round(cr.bottom),
+              left: Math.round(cr.left),
+              right: Math.round(cr.right)
+            },
+            withinViewport:
+              cr.top >= -1 && cr.left >= -1 && cr.bottom <= vh + 1 && cr.right <= vw + 1,
+            initialScrollTop,
+            closeReachable:
+              closeR.top >= 0 &&
+              closeR.bottom <= vh &&
+              closeR.left >= 0 &&
+              closeR.right <= vw &&
+              !!closeHit &&
+              (closeHit === closeBtn || closeBtn.contains(closeHit)),
+            canScroll,
+            scrolledTop,
+            overflowY,
+            horizontalOverflow,
+            runnerRows,
+            bottomActions
+          };
+        });
+
+        check(
+          `${vp.name}: quiz modal content stays within viewport bounds`,
+          !!metrics && metrics.withinViewport,
+          JSON.stringify(metrics && metrics.contentRect)
+        );
+        check(
+          `${vp.name}: close button is reachable at scrollTop=0`,
+          !!metrics && metrics.initialScrollTop === 0 && metrics.closeReachable,
+          JSON.stringify(
+            metrics && {
+              scrollTop: metrics.initialScrollTop,
+              closeReachable: metrics.closeReachable
+            }
+          )
+        );
+        check(
+          `${vp.name}: modal scrolls internally to expose routine, share, and retake actions`,
+          !!metrics &&
+            (metrics.overflowY === "auto" || metrics.overflowY === "scroll") &&
+            (!metrics.canScroll || metrics.scrolledTop > 0) &&
+            !metrics.horizontalOverflow &&
+            metrics.bottomActions.every((a) => a.present && a.visible),
+          JSON.stringify(
+            metrics && {
+              scrolledTop: metrics.scrolledTop,
+              overflowY: metrics.overflowY,
+              horizontalOverflow: metrics.horizontalOverflow,
+              bottomActions: metrics.bottomActions
+            }
+          )
+        );
+        check(
+          `${vp.name}: runner-up rows wrap cleanly with zero name/price overlap`,
+          !!metrics &&
+            metrics.runnerRows.length >= 1 &&
+            metrics.runnerRows.every(
+              (r) => r.hasAll && !r.namePriceOverlap && r.actionWrapped && r.actionFullWidth
+            ),
+          JSON.stringify(metrics && metrics.runnerRows)
+        );
+
+        if (vp.name === "390x844") {
+          await page.click("#quizRetakeBtn");
+          await waitForStep(page, "quiz-step-1");
+          await sleep(150);
+          const resetScrollTop = await page.evaluate(() => {
+            const c = document.querySelector("#apothecary-quiz-modal .quiz-modal-content");
+            return c ? c.scrollTop : -1;
+          });
+          check(
+            "390x844: retaking the quiz resets .quiz-modal-content scrollTop to 0",
+            resetScrollTop === 0,
+            `scrollTop=${resetScrollTop}`
+          );
+          await page.click("#close-apothecary-quiz-modal");
+          await sleep(100);
+          const closed = await page.evaluate(
+            () => !document.getElementById("apothecary-quiz-modal").open
+          );
+          check("390x844: clicking #close-apothecary-quiz-modal closes the modal", closed);
+        }
+
+        check(
+          `${vp.name}: no script errors`,
+          page.__errors.length === 0,
+          page.__errors.join(" | ")
+        );
+        await page.browserContext().close();
+      }
+    }
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));
