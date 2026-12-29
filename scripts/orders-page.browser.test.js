@@ -4229,6 +4229,202 @@ async function main() {
       JSON.stringify({ recoveredOpen, retryPageErrors })
     );
     await retryContext.close();
+
+    /* ------------------------------------------------------------ 14 */
+    console.log("\nScenario 14: mobile viewport workshop transfer_seat validation and submission");
+    const WORKSHOP_TRANSFER_ORDERS = {
+      orders: [
+        {
+          sessionId: "cs_test_workshop_mobile",
+          placedAt: 1759000000,
+          amountTotalCents: 4500,
+          currency: "usd",
+          status: "processing",
+          delivery: "workshop",
+          allowedChangeActions: ["transfer_seat", "cancel_order"],
+          trackingUrl: "",
+          items: [
+            {
+              name: "Herbal Salve Workshop Seat",
+              quantity: 1,
+              unitCents: 4500,
+              productId: "workshop-salve",
+              variant: "Oct 18 · 2:00 PM",
+              kind: "workshop",
+              reorderable: false
+            }
+          ],
+          claims: [],
+          changeRequests: []
+        }
+      ],
+      loyalty: { balance: 25, threshold: 100, rewardCents: 500, pointsToReward: 75 },
+      claims: [],
+      changeRequests: [],
+      claimToken: "v1.mock-workshop-token.sig"
+    };
+
+    const mobileWorkshop = await pageWith(browser, base, {
+      list: { status: 200, body: WORKSHOP_TRANSFER_ORDERS },
+      changeRequest: ({ body }) => {
+        const parsedBody = JSON.parse(body || "{}");
+        return {
+          status: 201,
+          body: {
+            ok: true,
+            reference: "YL-CR-WKS-42",
+            emailed: true,
+            changeRequest: {
+              id: "YL-CR-WKS-42",
+              sessionId: parsedBody.session_id,
+              requestType: parsedBody.request_type,
+              status: "pending",
+              createdAt: 1760100000
+            }
+          }
+        };
+      }
+    });
+    await mobileWorkshop.page.setViewport({
+      width: 375,
+      height: 667,
+      isMobile: true,
+      hasTouch: true
+    });
+    await mobileWorkshop.page.goto(`${base}/orders.html?token=v1.workshop-mobile.sig`, {
+      waitUntil: "networkidle2"
+    });
+    await waitFor(
+      mobileWorkshop.page,
+      () => document.querySelectorAll(".orders-card").length === 1
+    );
+
+    await mobileWorkshop.page.click(".orders-card:first-child .orders-change-btn");
+    const mobileTransferOpen = await waitFor(mobileWorkshop.page, () => {
+      const dlg = document.getElementById("ordersChangeDialog");
+      const sel = document.getElementById("ordersChangeType");
+      const tf = document.getElementById("ordersChangeTransferFields");
+      const af = document.getElementById("ordersChangeAddressFields");
+      if (!dlg || !dlg.open || !sel || !tf || !af) return null;
+      return {
+        requestType: sel.value,
+        transferVisible: !tf.hidden,
+        addressHidden: !!af.hidden
+      };
+    });
+    check(
+      "mobile workshop drawer opens with transfer_seat selected and attendee fields visible",
+      !!mobileTransferOpen &&
+        mobileTransferOpen.requestType === "transfer_seat" &&
+        mobileTransferOpen.transferVisible === true &&
+        mobileTransferOpen.addressHidden === true,
+      JSON.stringify(mobileTransferOpen)
+    );
+
+    // 1. Missing attendee name shows accessible inline error with zero requests
+    await mobileWorkshop.page.click("#ordersChangeSubmitBtn");
+    const missingNameState = await waitFor(mobileWorkshop.page, () => {
+      const err = document.getElementById("ordersChangeError");
+      const inp = document.getElementById("ordersChangeAttendeeName");
+      if (!err || err.hidden) return null;
+      return {
+        role: err.getAttribute("role"),
+        text: err.textContent.trim(),
+        ariaInvalid: inp ? inp.getAttribute("aria-invalid") : null
+      };
+    });
+    check(
+      "empty attendee name shows accessible inline error and sends no request",
+      !!missingNameState &&
+        missingNameState.role === "alert" &&
+        /attendee/i.test(missingNameState.text) &&
+        missingNameState.ariaInvalid === "true" &&
+        mobileWorkshop.seen.changeRequests.length === 0,
+      JSON.stringify(missingNameState)
+    );
+
+    // 2. Invalid attendee email shows inline error on email field with zero requests
+    await mobileWorkshop.page.evaluate(() => {
+      document.getElementById("ordersChangeAttendeeName").value = "Jordan Avery";
+      document.getElementById("ordersChangeAttendeeEmail").value = "not-an-email";
+    });
+    await mobileWorkshop.page.click("#ordersChangeSubmitBtn");
+    const badEmailState = await waitFor(mobileWorkshop.page, () => {
+      const err = document.getElementById("ordersChangeError");
+      const inp = document.getElementById("ordersChangeAttendeeEmail");
+      if (!err || err.hidden || !inp || inp.getAttribute("aria-invalid") !== "true") return null;
+      return {
+        text: err.textContent.trim(),
+        ariaInvalid: inp.getAttribute("aria-invalid")
+      };
+    });
+    check(
+      "invalid attendee email shows accessible inline error and sends no request",
+      !!badEmailState &&
+        /email/i.test(badEmailState.text) &&
+        badEmailState.ariaInvalid === "true" &&
+        mobileWorkshop.seen.changeRequests.length === 0,
+      JSON.stringify(badEmailState)
+    );
+
+    // 3. Valid attendee submits transfer_seat payload and paints pending hold badge
+    await mobileWorkshop.page.evaluate(() => {
+      document.getElementById("ordersChangeAttendeeEmail").value = "jordan.avery@example.com";
+      document.getElementById("ordersChangeNotes").value = "Friend taking my workshop seat";
+    });
+    await mobileWorkshop.page.click("#ordersChangeSubmitBtn");
+    const transferSuccess = await waitFor(mobileWorkshop.page, () => {
+      const box = document.getElementById("ordersChangeSuccess");
+      if (!box || box.hidden) return null;
+      return {
+        text: box.textContent.replace(/\s+/g, " ").trim(),
+        formHidden: !!document.getElementById("ordersChangeForm").hidden
+      };
+    });
+    const transferSent = mobileWorkshop.seen.changeRequests[0]
+      ? JSON.parse(mobileWorkshop.seen.changeRequests[0].body)
+      : null;
+    check(
+      "valid mobile transfer_seat submits expected payload and shows confirmation reference",
+      !!transferSuccess &&
+        transferSuccess.formHidden === true &&
+        transferSuccess.text.includes("YL-CR-WKS-42") &&
+        mobileWorkshop.seen.changeRequests.length === 1 &&
+        !!transferSent &&
+        transferSent.session_id === "cs_test_workshop_mobile" &&
+        transferSent.request_type === "transfer_seat" &&
+        transferSent.attendee_name === "Jordan Avery" &&
+        transferSent.attendee_email === "jordan.avery@example.com" &&
+        transferSent.notes === "Friend taking my workshop seat",
+      JSON.stringify({ transferSuccess, transferSent })
+    );
+
+    await mobileWorkshop.page.click("#ordersChangeSuccess button");
+    const afterTransferCard = await waitFor(mobileWorkshop.page, () => {
+      const dlg = document.getElementById("ordersChangeDialog");
+      const card = document.querySelector(".orders-card:first-child");
+      if (!card || (dlg && dlg.open)) return null;
+      const btn = card.querySelector(".orders-change-btn");
+      return {
+        cardText: card.textContent.replace(/\s+/g, " ").trim(),
+        btnDisabled: !!(btn && btn.disabled),
+        badgeCount: card.querySelectorAll(".orders-claim-badge, .orders-change-badge").length
+      };
+    });
+    check(
+      "workshop order card reflects pending transfer hold badge and disables trigger button",
+      !!afterTransferCard &&
+        afterTransferCard.cardText.includes("YL-CR-WKS-42") &&
+        afterTransferCard.btnDisabled === true &&
+        afterTransferCard.badgeCount >= 1,
+      JSON.stringify(afterTransferCard)
+    );
+    check(
+      "no uncaught page errors during mobile workshop transfer_seat flow",
+      mobileWorkshop.pageErrors.length === 0,
+      mobileWorkshop.pageErrors.join(" | ")
+    );
+    await mobileWorkshop.context.close();
   } finally {
     await browser.close();
     server.close();

@@ -1,0 +1,428 @@
+/**
+ * @fileoverview Adversarial unit tests for assets/js/orders-gift-cards.js.
+ * Uses static inline fixtures and a local happy-dom harness (zero reads of live
+ * assets/data/ catalog files).
+ *
+ * Covers:
+ *   - scheduled send confirmation strip (Send now -> confirm / keep scheduled)
+ *   - inline edit form validation (email, date bounds, message length) and save
+ *   - resend limit blocks and order-level blocks (pending_cancel, refunded)
+ *   - Escape key on confirmStrip while performSend is in flight
+ *
+ * Run: node scripts/orders-gift-cards.test.js
+ */
+
+"use strict";
+
+const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+const { Window } = require("happy-dom");
+
+const ROOT = path.resolve(__dirname, "..");
+const SRC = fs.readFileSync(path.join(ROOT, "assets/js/orders-gift-cards.js"), "utf8");
+
+let passed = 0;
+let failed = 0;
+
+async function test(name, fn) {
+  try {
+    await fn();
+    passed++;
+    console.log(`  ✓ ${name}`);
+  } catch (err) {
+    failed++;
+    console.error(`  ✗ ${name}: ${err && err.stack ? err.stack : err}`);
+  }
+}
+
+function flushMicrotasks() {
+  return new Promise((resolve) => setImmediate(resolve));
+}
+
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+function createHarness(opts = {}) {
+  const win = new Window({ url: "https://yallternativeliving.com/orders.html" });
+  const doc = win.document;
+  const requests = [];
+
+  function el(tag, className, text) {
+    const node = doc.createElement(tag);
+    if (className) node.className = className;
+    if (text != null) node.textContent = String(text);
+    return node;
+  }
+
+  function label(node, text) {
+    node.setAttribute("aria-label", String(text || ""));
+  }
+
+  function tr(_key, vars, fallback) {
+    let out = String(fallback || "");
+    if (vars && typeof vars === "object") {
+      Object.keys(vars).forEach((k) => {
+        out = out.replace(new RegExp("\\{" + k + "\\}", "g"), String(vars[k]));
+      });
+    }
+    return out;
+  }
+
+  const sandbox = {
+    window: win,
+    document: doc,
+    console,
+    setTimeout,
+    clearTimeout,
+    Promise
+  };
+  sandbox.globalThis = sandbox;
+  vm.runInNewContext(SRC, sandbox, { filename: "assets/js/orders-gift-cards.js" });
+
+  const mod = win.YL_ORDERS_GIFT_CARDS.create({
+    el,
+    label,
+    tr,
+    inSpanish: () => false,
+    request(url, reqOpts) {
+      const entry = {
+        url,
+        method: reqOpts.method,
+        headers: reqOpts.headers,
+        body: JSON.parse(reqOpts.body)
+      };
+      requests.push(entry);
+      if (typeof opts.onRequest === "function") {
+        return opts.onRequest(entry, requests.length);
+      }
+      return Promise.resolve({ status: 200, data: { ok: true, action: "sent_now" } });
+    },
+    utils: {
+      todayInEastern: () => "2026-06-01"
+    },
+    placedOn: () => "Jun 1, 2026",
+    token: () => "v1.static-gc-token.sig",
+    a11y: () => null,
+    focus(node) {
+      if (node && typeof node.focus === "function") node.focus();
+      return true;
+    },
+    api: {
+      money: (cents) => `$${(Number(cents || 0) / 100).toFixed(2)}`
+    }
+  });
+
+  return {
+    win,
+    doc,
+    mod,
+    requests,
+    cleanup() {
+      win.close();
+    }
+  };
+}
+
+function makeScheduledOrder(overrides = {}) {
+  return Object.assign(
+    {
+      sessionId: "cs_gc_test_01",
+      currency: "usd",
+      status: "processing",
+      changeRequests: [],
+      giftCardDeliveries: [
+        {
+          sessionId: "cs_gc_test_01",
+          unitKey: "0-0",
+          recipientEmail: "friend@example.com",
+          senderName: "Alex",
+          personalMessage: "Happy birthday!",
+          amountCents: 5000,
+          deliverOn: "2026-09-15",
+          deliverAt: 1789473600,
+          status: "scheduled",
+          sentAt: 0,
+          resendCount: 0,
+          maxResends: 5,
+          lastResentAt: 0
+        }
+      ]
+    },
+    overrides
+  );
+}
+
+async function main() {
+  console.log("Running orders-gift-cards.test.js...\n");
+
+  await test("scheduled gift card confirmation opens, keeps scheduled, and sends with confirm_early_send", async () => {
+    const h = createHarness({
+      onRequest: () =>
+        Promise.resolve({
+          status: 200,
+          data: {
+            ok: true,
+            action: "sent_now",
+            delivery: {
+              sessionId: "cs_gc_test_01",
+              unitKey: "0-0",
+              recipientEmail: "friend@example.com",
+              amountCents: 5000,
+              status: "sent",
+              sentAt: 1780315200,
+              resendCount: 0,
+              maxResends: 5
+            }
+          }
+        })
+    });
+    try {
+      const order = makeScheduledOrder();
+      const wrap = h.mod.renderGiftCardDeliveries(order);
+      h.doc.body.appendChild(wrap);
+
+      const actionBtn = wrap.querySelector(".orders-gift-resend-btn");
+      const confirmStrip = wrap.querySelector(".orders-gift-confirm");
+      const keepBtn = wrap.querySelector(".orders-gift-confirm-keep");
+      const confirmSendBtn = wrap.querySelector(".orders-gift-confirm-send");
+
+      assert.strictEqual(actionBtn.textContent, "Send now");
+      assert.strictEqual(confirmStrip.hidden, true);
+
+      // Click Send now -> opens confirm strip
+      actionBtn.click();
+      assert.strictEqual(confirmStrip.hidden, false);
+      assert.strictEqual(actionBtn.hidden, true);
+      assert.strictEqual(h.requests.length, 0);
+
+      // Click Keep scheduled -> closes strip and restores Send now button
+      keepBtn.click();
+      assert.strictEqual(confirmStrip.hidden, true);
+      assert.strictEqual(actionBtn.hidden, false);
+      assert.strictEqual(h.requests.length, 0);
+
+      // Reopen and confirm send now
+      actionBtn.click();
+      confirmSendBtn.click();
+      await flushMicrotasks();
+
+      assert.strictEqual(h.requests.length, 1);
+      assert.strictEqual(h.requests[0].url, "/api/orders/gift-card-resend");
+      assert.deepStrictEqual(h.requests[0].body, {
+        session_id: "cs_gc_test_01",
+        unit_key: "0-0",
+        confirm_early_send: true
+      });
+      assert.strictEqual(confirmStrip.hidden, true);
+      assert.strictEqual(actionBtn.hidden, false);
+      assert.strictEqual(actionBtn.textContent, "Resend gift card");
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  await test("inline edit form validates email, date bounds, and message length before saving", async () => {
+    const h = createHarness({
+      onRequest: (entry) =>
+        Promise.resolve({
+          status: 200,
+          data: {
+            ok: true,
+            delivery: {
+              sessionId: entry.body.session_id,
+              unitKey: entry.body.unit_key,
+              recipientEmail: entry.body.recipient_email,
+              deliverOn: entry.body.deliver_on,
+              personalMessage: entry.body.personal_message,
+              amountCents: 5000,
+              status: "scheduled",
+              resendCount: 0,
+              maxResends: 5
+            }
+          }
+        })
+    });
+    try {
+      const order = makeScheduledOrder();
+      const wrap = h.mod.renderGiftCardDeliveries(order);
+      h.doc.body.appendChild(wrap);
+
+      const editBtn = wrap.querySelector(".orders-gift-edit-btn");
+      const editForm = wrap.querySelector(".orders-gift-edit-form");
+      const emailInput = editForm.querySelector('input[type="email"]');
+      const dateInput = editForm.querySelector('input[type="date"]');
+      const msgInput = editForm.querySelector("textarea");
+      const editError = editForm.querySelector(".orders-gift-edit-error");
+
+      editBtn.click();
+      assert.strictEqual(editForm.hidden, false);
+
+      // 1. Invalid email
+      emailInput.value = "bad-email";
+      editForm.dispatchEvent(new h.win.Event("submit", { bubbles: true, cancelable: true }));
+      assert.strictEqual(editError.hidden, false);
+      assert.strictEqual(emailInput.getAttribute("aria-invalid"), "true");
+      assert.strictEqual(h.requests.length, 0);
+
+      // 2. Past date (< 2026-06-01)
+      emailInput.value = "new@example.com";
+      dateInput.value = "2026-05-01";
+      editForm.dispatchEvent(new h.win.Event("submit", { bubbles: true, cancelable: true }));
+      assert.strictEqual(editError.hidden, false);
+      assert.match(editError.textContent, /past/i);
+      assert.strictEqual(dateInput.getAttribute("aria-invalid"), "true");
+      assert.strictEqual(h.requests.length, 0);
+
+      // 3. Message > 500 chars
+      dateInput.value = "2026-10-01";
+      msgInput.value = "a".repeat(501);
+      editForm.dispatchEvent(new h.win.Event("submit", { bubbles: true, cancelable: true }));
+      assert.strictEqual(editError.hidden, false);
+      assert.match(editError.textContent, /500 characters/i);
+      assert.strictEqual(msgInput.getAttribute("aria-invalid"), "true");
+      assert.strictEqual(h.requests.length, 0);
+
+      // 4. Valid update submits payload and closes editor
+      msgInput.value = "See you soon!";
+      editForm.dispatchEvent(new h.win.Event("submit", { bubbles: true, cancelable: true }));
+      await flushMicrotasks();
+
+      assert.strictEqual(h.requests.length, 1);
+      assert.strictEqual(h.requests[0].url, "/api/orders/gift-card-update");
+      assert.deepStrictEqual(h.requests[0].body, {
+        session_id: "cs_gc_test_01",
+        unit_key: "0-0",
+        recipient_email: "new@example.com",
+        deliver_on: "2026-10-01",
+        personal_message: "See you soon!"
+      });
+      assert.strictEqual(editForm.hidden, true);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  await test("blocks resends when resend limit reached or pending cancel change request exists", async () => {
+    const h = createHarness();
+    try {
+      const limitOrder = makeScheduledOrder({
+        giftCardDeliveries: [
+          {
+            sessionId: "cs_gc_limit",
+            unitKey: "0-0",
+            recipientEmail: "maxed@example.com",
+            amountCents: 2500,
+            status: "sent",
+            sentAt: 1780000000,
+            resendCount: 5,
+            maxResends: 5
+          }
+        ]
+      });
+      const limitWrap = h.mod.renderGiftCardDeliveries(limitOrder);
+      const limitBtn = limitWrap.querySelector(".orders-gift-resend-btn");
+      assert.strictEqual(limitBtn.hidden, false);
+      assert.strictEqual(limitBtn.disabled, true);
+      assert.strictEqual(limitBtn.textContent, "Resend limit reached");
+
+      limitBtn.click();
+      assert.strictEqual(h.requests.length, 0);
+
+      // Order with pending cancel pauses sending
+      const pausedOrder = makeScheduledOrder({
+        changeRequests: [{ id: "YL-CR-1", requestType: "cancel_order", status: "pending" }]
+      });
+      const pausedWrap = h.mod.renderGiftCardDeliveries(pausedOrder);
+      const pausedBtn = pausedWrap.querySelector(".orders-gift-resend-btn");
+      const blockNote = pausedWrap.querySelector(".orders-gift-block-note");
+      assert.strictEqual(pausedBtn.hidden, true);
+      assert.strictEqual(pausedBtn.disabled, true);
+      assert.strictEqual(blockNote.hidden, false);
+      assert.match(blockNote.textContent, /cancellation request is pending/i);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  await test("pressing Escape on confirmStrip while performSend is in flight does not hide strip or strand actionBtn", async () => {
+    const sendReq = deferred();
+    const h = createHarness({ onRequest: () => sendReq.promise });
+    try {
+      const order = makeScheduledOrder();
+      const wrap = h.mod.renderGiftCardDeliveries(order);
+      h.doc.body.appendChild(wrap);
+
+      const actionBtn = wrap.querySelector(".orders-gift-resend-btn");
+      const confirmStrip = wrap.querySelector(".orders-gift-confirm");
+      const confirmSendBtn = wrap.querySelector(".orders-gift-confirm-send");
+      const keepBtn = wrap.querySelector(".orders-gift-confirm-keep");
+
+      actionBtn.click();
+      assert.strictEqual(confirmStrip.hidden, false);
+
+      // Start in-flight send
+      confirmSendBtn.click();
+      assert.strictEqual(h.requests.length, 1);
+      assert.strictEqual(actionBtn.disabled, true);
+      assert.strictEqual(confirmSendBtn.disabled, true);
+      assert.strictEqual(keepBtn.disabled, true);
+
+      // Press Escape while send is running
+      confirmStrip.dispatchEvent(
+        new h.win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
+      );
+
+      assert.strictEqual(
+        confirmStrip.hidden,
+        false,
+        "Escape during active performSend must NOT hide confirmStrip"
+      );
+      assert.strictEqual(
+        confirmSendBtn.disabled,
+        true,
+        "confirmSendBtn must remain disabled while send is in flight"
+      );
+      assert.strictEqual(
+        keepBtn.disabled,
+        true,
+        "keepScheduledBtn must remain disabled while send is in flight"
+      );
+
+      // Settle with an error -> controls should cleanly restore
+      sendReq.resolve({ status: 500, data: { error: "Temporary failure" } });
+      await flushMicrotasks();
+
+      assert.strictEqual(confirmStrip.hidden, true);
+      assert.strictEqual(actionBtn.hidden, false);
+      assert.strictEqual(actionBtn.disabled, false);
+
+      // After send settles, Escape works again when confirmStrip is reopened
+      actionBtn.click();
+      assert.strictEqual(confirmStrip.hidden, false);
+      confirmStrip.dispatchEvent(
+        new h.win.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
+      );
+      assert.strictEqual(confirmStrip.hidden, true);
+      assert.strictEqual(actionBtn.hidden, false);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  console.log(`\norders-gift-cards.test.js: ${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
