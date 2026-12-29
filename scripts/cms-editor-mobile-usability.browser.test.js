@@ -77,42 +77,67 @@ const MOTO_G5_LANDSCAPE = {
 
 const MOCK_FULFILLMENT_ORDERS = [
   {
-    id: "cs_test_1001",
-    orderRef: "YL-1001",
-    created: 1766244600,
-    customer_email: "long.customer.email.address.for.testing@example-domain.com",
+    session_id: "cs_test_1001",
+    payment_intent: "pi_test_1001",
+    created: 1766244600000,
+    email: "long.customer.email.address.for.testing@example-domain.com",
     customer_name: "Alexandria Montgomery-Smith",
+    amount_total: 4800,
+    currency: "usd",
     status: "processing",
-    delivery_method: "shipping",
+    shipping_address: "123 Long Hollow Creek Road, Landrum, SC 29356",
     gift_note: "Happy holidays! Hope you love the salve.",
-    items_json: JSON.stringify([
-      { id: "cleansing-spray", name: "Appalachian Pine & Sage Cleansing Spray (4 oz)", qty: 2 },
-      { id: "magnesium-salve", name: "Magnesium Muscle & Sleep Salve (2 oz)", qty: 1 }
+    line_items_json: JSON.stringify([
+      {
+        id: "cleansing-spray",
+        name: "Appalachian Pine & Sage Cleansing Spray",
+        variant: "4 oz",
+        quantity: 2
+      },
+      {
+        id: "magnesium-salve",
+        name: "Magnesium Muscle & Sleep Salve",
+        variant: "2 oz",
+        quantity: 1
+      }
     ])
   },
   {
-    id: "cs_test_1002",
-    orderRef: "YL-1002",
-    created: 1766158200,
-    customer_email: "held.order@example.com",
+    session_id: "cs_test_1002",
+    payment_intent: "pi_test_1002",
+    created: 1766158200000,
+    email: "held.order@example.com",
     customer_name: "Jordan Lee",
+    amount_total: 2400,
+    currency: "usd",
     status: "processing",
     fulfillment_hold: 1,
     fulfillment_hold_reason: "Address verification requested before shipping.",
-    delivery_method: "shipping",
-    items_json: JSON.stringify([{ id: "cleansing-spray", name: "Cleansing Spray", qty: 1 }])
+    change_request: {
+      id: "cr_test_1002",
+      request_type: "edit_address",
+      note: "Updated apartment number to Apt 4B"
+    },
+    shipping_address: "45 Mountain View Ave, Greenville, SC 29601",
+    line_items_json: JSON.stringify([
+      { id: "cleansing-spray", name: "Cleansing Spray", quantity: 1 }
+    ])
   },
   {
-    id: "cs_test_1003",
-    orderRef: "YL-1003",
-    created: 1766071800,
-    customer_email: "shipped@example.com",
+    session_id: "cs_test_1003",
+    payment_intent: "pi_test_1003",
+    created: 1766071800000,
+    email: "shipped@example.com",
     customer_name: "Taylor Brooks",
+    amount_total: 2400,
+    currency: "usd",
     status: "shipped",
     carrier: "USPS",
     tracking_number: "9400111899223456789012",
     tracking_url: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400111899223456789012",
-    items_json: JSON.stringify([{ id: "cleansing-spray", name: "Cleansing Spray", qty: 1 }])
+    line_items_json: JSON.stringify([
+      { id: "cleansing-spray", name: "Cleansing Spray", quantity: 1 }
+    ])
   }
 ];
 
@@ -123,7 +148,7 @@ const MOCK_FULFILLMENT_INVENTORY = [
     onHand: 4,
     reserved: 1,
     available: 3,
-    waitlistCount: 4
+    restockWaiting: 4
   },
   {
     productId: "magnesium-salve",
@@ -131,7 +156,7 @@ const MOCK_FULFILLMENT_INVENTORY = [
     onHand: 0,
     reserved: 0,
     available: 0,
-    waitlistCount: 9
+    restockWaiting: 9
   },
   {
     productId: "whiskey-lip-balm",
@@ -139,7 +164,7 @@ const MOCK_FULFILLMENT_INVENTORY = [
     onHand: 20,
     reserved: 2,
     available: 18,
-    waitlistCount: 0
+    restockWaiting: 0
   }
 ];
 
@@ -1953,18 +1978,27 @@ async function verifyFulfillmentMobileErgonomics(browser, baseUrl, tree, viewpor
       status.hidden = false;
       const link = status.querySelector(".publish-now-status__link");
       const r = link ? link.getBoundingClientRect() : null;
+      const docScrollW = document.documentElement.scrollWidth;
+      const docClientW = document.documentElement.clientWidth;
       status.innerHTML = prevHtml;
       status.hidden = prevStatusHidden;
       pub.hidden = prevPubHidden;
       return {
         missing: false,
         width: r ? r.width : 0,
-        height: r ? r.height : 0
+        height: r ? r.height : 0,
+        docScrollW,
+        docClientW
       };
     });
-    if (statusLinkAudit.missing || statusLinkAudit.width < 43.5 || statusLinkAudit.height < 43.5) {
+    if (
+      statusLinkAudit.missing ||
+      statusLinkAudit.width < 43.5 ||
+      statusLinkAudit.height < 43.5 ||
+      statusLinkAudit.docScrollW > statusLinkAudit.docClientW + 1
+    ) {
       throw new Error(
-        `[${label}] .publish-now-status__link missing or below 44x44px: ${JSON.stringify(statusLinkAudit)}`
+        `[${label}] .publish-now-status__link missing, below 44x44px, or caused overflow: ${JSON.stringify(statusLinkAudit)}`
       );
     }
 
@@ -2043,9 +2077,22 @@ async function verifyFulfillmentMobileErgonomics(browser, baseUrl, tree, viewpor
           bodyScrollW: body.scrollWidth,
           bodyClientW: body.clientWidth,
           innerWidth: window.innerWidth,
+          holdButtons: ws.querySelectorAll(".order-hold-btn").length,
+          waitlistBadges: ws.querySelectorAll(".inventory-waitlist-badge").length,
           controls
         };
       });
+
+      if (tab.id === "fulfillment-tab-unfulfilled" && audit.holdButtons < 2) {
+        throw new Error(
+          `[${label} / ${tab.name}] Expected held order action buttons (.order-hold-btn) to render, found ${audit.holdButtons}`
+        );
+      }
+      if (tab.id === "fulfillment-tab-inventory" && audit.waitlistBadges < 2) {
+        throw new Error(
+          `[${label} / ${tab.name}] Expected inventory waitlist badges (.inventory-waitlist-badge) to render, found ${audit.waitlistBadges}`
+        );
+      }
 
       if (audit.docScrollW > audit.docClientW + 1) {
         throw new Error(

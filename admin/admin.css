@@ -2422,6 +2422,10 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     box-sizing: border-box;
   }
 
+  .publish-now-status__link {
+    margin-left: 0;
+  }
+
   .fulfillment-filter-input,
   .fulfillment-workspace .fulfillment-form input,
   .fulfillment-workspace .fulfillment-form select,
