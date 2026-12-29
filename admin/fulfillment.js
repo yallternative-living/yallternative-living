@@ -31,6 +31,12 @@
 (function () {
   "use strict";
 
+  var sharedFulfillment =
+    (typeof window !== "undefined" && window.YL_ORDER_FULFILLMENT) ||
+    (typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require("../assets/js/order-fulfillment.js")
+      : {});
+
   var CSV_HEADERS = [
     "Date",
     "Order ID",
@@ -59,14 +65,10 @@
   function safeHttpUrl(value) {
     if (typeof value !== "string") return "";
     var trimmed = value.trim();
-    if (!trimmed) return "";
     if (!/^https?:\/\//i.test(trimmed)) return "";
-    try {
-      var parsed = new URL(trimmed);
-      return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.href : "";
-    } catch (e) {
-      return "";
-    }
+    return typeof sharedFulfillment.safeHttpUrl === "function"
+      ? sharedFulfillment.safeHttpUrl(trimmed)
+      : "";
   }
 
   function timestampToDate(raw) {
@@ -101,15 +103,9 @@
       typeof currency === "string" && /^[a-zA-Z]{3}$/.test(currency.trim())
         ? currency.trim().toUpperCase()
         : "USD";
-    try {
-      return new Intl.NumberFormat("en-US", {
-        style: "currency",
-        currency: code
-      }).format(cents / 100);
-    } catch (e) {
-      /* fall back to USD prefix below */
-    }
-    return "$" + (cents / 100).toFixed(2);
+    return typeof sharedFulfillment.formatOrderAmount === "function"
+      ? sharedFulfillment.formatOrderAmount(cents, code) || "$?"
+      : "$" + (cents / 100).toFixed(2);
   }
 
   function formatUsdPlain(amountCents) {
@@ -119,10 +115,9 @@
   }
 
   function shortOrderRef(sessionId) {
-    var raw = String(sessionId || "").trim();
-    if (!raw) return "";
-    var tail = raw.split("_").pop() || raw;
-    return tail.length > 12 ? tail.slice(-12) : tail;
+    return typeof sharedFulfillment.shortOrderRef === "function"
+      ? sharedFulfillment.shortOrderRef(sessionId)
+      : "";
   }
 
   function orderEmail(order) {
@@ -703,9 +698,7 @@
   var secondaryActionsEl = document.getElementById("fulfillment-secondary-actions");
   var exportCsvBtn = document.getElementById("fulfillment-export-csv");
   var packingSlipEl = document.getElementById("packing-slip-sheet");
-  var tabButtons = workspace
-    ? Array.from(workspace.querySelectorAll('[role="tab"]'))
-    : [];
+  var tabButtons = workspace ? Array.from(workspace.querySelectorAll('[role="tab"]')) : [];
   var chipButtons = statusChipsWrap
     ? Array.from(statusChipsWrap.querySelectorAll("[data-status-filter]"))
     : [];
@@ -1667,7 +1660,8 @@
       );
       if (form) {
         var nextFocus =
-          form.querySelector('input[name="tracking"]') || form.querySelector('button[type="submit"]');
+          form.querySelector('input[name="tracking"]') ||
+          form.querySelector('button[type="submit"]');
         if (nextFocus && typeof nextFocus.focus === "function") {
           nextFocus.focus();
         }

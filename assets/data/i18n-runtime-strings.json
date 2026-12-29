@@ -1981,7 +1981,7 @@
     {
       "key": "orders.changeAddrCity",
       "text": "City (required)",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-change-request.js",
       "verify": [
         "City (required)"
       ],
@@ -1990,7 +1990,7 @@
     {
       "key": "orders.changeAddrLine1",
       "text": "Street address (required)",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-change-request.js",
       "verify": [
         "Street address (required)"
       ],
@@ -1999,7 +1999,7 @@
     {
       "key": "orders.changeAddrLine2",
       "text": "Apt, suite, or unit (optional)",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-change-request.js",
       "verify": [
         "Apt, suite, or unit (optional)"
       ],
@@ -2008,7 +2008,7 @@
     {
       "key": "orders.changeAddrName",
       "text": "Recipient name (optional)",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-change-request.js",
       "verify": [
         "Recipient name (optional)"
       ],
@@ -2017,7 +2017,7 @@
     {
       "key": "orders.changeAddrState",
       "text": "State (required)",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-change-request.js",
       "verify": [
         "State (required)"
       ],
@@ -2026,7 +2026,7 @@
     {
       "key": "orders.changeAddrStateSelect",
       "text": "Select state",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-change-request.js",
       "verify": [
         "Select state"
       ],
@@ -2035,7 +2035,7 @@
     {
       "key": "orders.changeAddrZip",
       "text": "ZIP code (required)",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-change-request.js",
       "verify": [
         "ZIP code (required)"
       ],
@@ -2044,7 +2044,7 @@
     {
       "key": "orders.changeAddressLegend",
       "text": "Replacement US shipping address",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-change-request.js",
       "verify": [
         "Replacement US shipping address"
       ],
@@ -2134,7 +2134,7 @@
     {
       "key": "orders.changeClose",
       "text": "Close pre-fulfillment request dialog",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-change-request.js",
       "verify": [
         "Close pre-fulfillment request dialog"
       ],
@@ -2224,7 +2224,7 @@
     {
       "key": "orders.changeNoSession",
       "text": "Your order session has expired. Request a fresh link on this page or email orders@yallternativeliving.com.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Your order session has expired. Request a fresh link on this page or email orders@yallternativeliving.com."
       ],
@@ -2233,7 +2233,7 @@
     {
       "key": "orders.changeNotesLabel",
       "text": "Notes (optional)",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-change-request.js",
       "verify": [
         "Notes (optional)"
       ],
@@ -2242,7 +2242,7 @@
     {
       "key": "orders.changeNotesPlaceholder",
       "text": "Anything helpful for our packing desk (for example, wrong scent or missing apartment number).",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-change-request.js",
       "verify": [
         "Anything helpful for our packing desk (for example, wrong scent or missing apartment number)."
       ],
@@ -2269,7 +2269,7 @@
     {
       "key": "orders.changePolicyNote",
       "text": "Submitting this request places a hold flag on your unshipped order and alerts our packing desk right away. A real person handles refunds, gift-card balance restoration, and label updates before anything leaves Landrum.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-change-request.js",
       "verify": [
         "Submitting this request places a hold flag on your unshipped order and alerts our packing desk right away. A real person handles refunds, gift-card balance restoration, and label updates before anything leaves Landrum."
       ],
@@ -2278,7 +2278,7 @@
     {
       "key": "orders.changeSavedAddress",
       "text": "Your address update request is on file.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-change-request.js",
       "verify": [
         "Your address update request is on file."
       ],
@@ -2287,7 +2287,7 @@
     {
       "key": "orders.changeSavedCancel",
       "text": "Your cancellation request is on file.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-change-request.js",
       "verify": [
         "Your cancellation request is on file."
       ],
@@ -2296,7 +2296,7 @@
     {
       "key": "orders.changeSavedEmailed",
       "text": "We've placed a hold flag on your order and emailed this reference to the address on your order.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-change-request.js",
       "verify": [
         "We've placed a hold flag on your order and emailed this reference to the address on your order."
       ],
@@ -2305,7 +2305,7 @@
     {
       "key": "orders.changeSavedNoEmail",
       "text": "We've placed a hold flag on your order. Keep this reference handy while our packing desk reviews it.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-change-request.js",
       "verify": [
         "We've placed a hold flag on your order. Keep this reference handy while our packing desk reviews it."
       ],
@@ -2314,7 +2314,7 @@
     {
       "key": "orders.changeSubmit",
       "text": "Submit request",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-change-request.js",
       "verify": [
         "Submit request"
       ],
@@ -2332,7 +2332,7 @@
     {
       "key": "orders.changeTypeLabel",
       "text": "What do you need before your order ships?",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-change-request.js",
       "verify": [
         "What do you need before your order ships?"
       ],
@@ -2350,7 +2350,7 @@
     {
       "key": "orders.claimClose",
       "text": "Close claim dialog",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Close claim dialog"
       ],
@@ -2359,7 +2359,7 @@
     {
       "key": "orders.claimDamageRule",
       "text": "Broken, damaged, or wrong items are on us within 7 days of delivery. Attach 1–3 clear photos of the item and packaging and we'll make it right with a replacement or refund.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Broken, damaged, or wrong items are on us within 7 days of delivery. Attach 1–3 clear photos of the item and packaging and we'll make it right with a replacement or refund."
       ],
@@ -2377,7 +2377,7 @@
     {
       "key": "orders.claimDone",
       "text": "Done",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Done"
       ],
@@ -2386,7 +2386,7 @@
     {
       "key": "orders.claimExchangeRule",
       "text": "Unworn apparel and sealed, unopened products can be exchanged within 14 days of delivery. Unless we made a mistake with your order, exchange return shipping is paid by the customer.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Unworn apparel and sealed, unopened products can be exchanged within 14 days of delivery. Unless we made a mistake with your order, exchange return shipping is paid by the customer."
       ],
@@ -2395,7 +2395,7 @@
     {
       "key": "orders.claimFailed",
       "text": "We couldn't submit your claim right now. Please try again or email orders@yallternativeliving.com.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "We couldn't submit your claim right now. Please try again or email orders@yallternativeliving.com."
       ],
@@ -2404,7 +2404,7 @@
     {
       "key": "orders.claimHygieneRule",
       "text": "Opened or used salves, scrubs, balms, and soaks are final sale for hygiene reasons and cannot be returned. Special question? ",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Opened or used salves, scrubs, balms, and soaks are final sale for hygiene reasons and cannot be returned. Special question? "
       ],
@@ -2413,7 +2413,7 @@
     {
       "key": "orders.claimItemsLabel",
       "text": "Select items from this order",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Select items from this order"
       ],
@@ -2422,7 +2422,7 @@
     {
       "key": "orders.claimNoItems",
       "text": "Line items aren't available for this order. Please email orders@yallternativeliving.com with your order number.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Line items aren't available for this order. Please email orders@yallternativeliving.com with your order number."
       ],
@@ -2431,7 +2431,7 @@
     {
       "key": "orders.claimNoSession",
       "text": "Your order session has expired. Request a fresh link on this page or email orders@yallternativeliving.com.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Your order session has expired. Request a fresh link on this page or email orders@yallternativeliving.com."
       ],
@@ -2449,7 +2449,7 @@
     {
       "key": "orders.claimNotesPlaceholder",
       "text": "Tell us what arrived damaged, which size you need for an exchange, or anything else helpful.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Tell us what arrived damaged, which size you need for an exchange, or anything else helpful."
       ],
@@ -2458,7 +2458,7 @@
     {
       "key": "orders.claimOptDamaged",
       "text": "Item arrived broken or damaged (7-day guarantee)",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Item arrived broken or damaged (7-day guarantee)"
       ],
@@ -2467,7 +2467,7 @@
     {
       "key": "orders.claimOptExchange",
       "text": "Exchange unworn apparel or sealed item (14 days)",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Exchange unworn apparel or sealed item (14 days)"
       ],
@@ -2476,7 +2476,7 @@
     {
       "key": "orders.claimOptWrong",
       "text": "Wrong item received (7-day guarantee)",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Wrong item received (7-day guarantee)"
       ],
@@ -2485,7 +2485,7 @@
     {
       "key": "orders.claimOver14Days",
       "text": "Heads up: this order was placed {days} days ago, which may be past the 14-day delivery window.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "orders.claimOver14Days"
       ],
@@ -2494,7 +2494,7 @@
     {
       "key": "orders.claimOver7Days",
       "text": "Heads up: this order was placed {days} days ago. If it arrived more than 7 days ago, include delivery details in your notes or use \"Need help?\".",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "orders.claimOver7Days"
       ],
@@ -2557,7 +2557,7 @@
     {
       "key": "orders.claimPhotosHint",
       "text": "JPEG, PNG, or WebP. Up to 3 photos, max 4 MB each (10 MB total). Required for broken or wrong items.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "JPEG, PNG, or WebP. Up to 3 photos, max 4 MB each (10 MB total). Required for broken or wrong items."
       ],
@@ -2566,7 +2566,7 @@
     {
       "key": "orders.claimPhotosLabel",
       "text": "Photos (up to 3)",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Photos (up to 3)"
       ],
@@ -2602,7 +2602,7 @@
     {
       "key": "orders.claimQtyAria",
       "text": "Quantity for {name}",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "orders.claimQtyAria"
       ],
@@ -2638,7 +2638,7 @@
     {
       "key": "orders.claimResReplacement",
       "text": "Replacement",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Replacement"
       ],
@@ -2656,7 +2656,7 @@
     {
       "key": "orders.claimSavedEmailed",
       "text": "We've emailed this reference to the address on your order. A real person will review it and follow up within 1–2 business days.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "We've emailed this reference to the address on your order. A real person will review it and follow up within 1–2 business days."
       ],
@@ -2665,7 +2665,7 @@
     {
       "key": "orders.claimSavedLead",
       "text": "Your claim is on file.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Your claim is on file."
       ],
@@ -2674,7 +2674,7 @@
     {
       "key": "orders.claimSavedNoEmail",
       "text": "Keep this reference handy. A real person will review your claim and follow up within 1–2 business days.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Keep this reference handy. A real person will review your claim and follow up within 1–2 business days."
       ],
@@ -2728,7 +2728,7 @@
     {
       "key": "orders.claimSubmit",
       "text": "Submit claim",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Submit claim"
       ],
@@ -2737,7 +2737,7 @@
     {
       "key": "orders.claimSubmitting",
       "text": "Submitting claim…",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Submitting claim…"
       ],
@@ -2827,7 +2827,7 @@
     {
       "key": "orders.giftCardRecipient",
       "text": "{amount} gift card · {email}",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-gift-cards.js",
       "verify": [
         "orders.giftCardRecipient"
       ]
@@ -2835,7 +2835,7 @@
     {
       "key": "orders.giftConfirmEarlyPrompt",
       "text": "Send this scheduled gift card now to {email}?",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-gift-cards.js",
       "verify": [
         "orders.giftConfirmEarlyPrompt"
       ]
@@ -2843,7 +2843,7 @@
     {
       "key": "orders.giftConfirmEarlyPromptDate",
       "text": "Send now to {email} instead of {date}?",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-gift-cards.js",
       "verify": [
         "orders.giftConfirmEarlyPromptDate"
       ]
@@ -2851,7 +2851,7 @@
     {
       "key": "orders.giftEditDetailsAria",
       "text": "Edit details for gift card to {email}",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-gift-cards.js",
       "verify": [
         "orders.giftEditDetailsAria"
       ]
@@ -2859,7 +2859,7 @@
     {
       "key": "orders.giftEditSaved",
       "text": "Gift card details updated for {email}.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-gift-cards.js",
       "verify": [
         "orders.giftEditSaved"
       ]
@@ -2867,7 +2867,7 @@
     {
       "key": "orders.giftResendAria",
       "text": "Resend gift card to {email}",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-gift-cards.js",
       "verify": [
         "orders.giftResendAria"
       ]
@@ -2875,7 +2875,7 @@
     {
       "key": "orders.giftResendLimitAria",
       "text": "Resend limit reached for {email}",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-gift-cards.js",
       "verify": [
         "orders.giftResendLimitAria"
       ]
@@ -2883,7 +2883,7 @@
     {
       "key": "orders.giftResentConfirm",
       "text": "Gift card resent to {email}.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-gift-cards.js",
       "verify": [
         "orders.giftResentConfirm"
       ]
@@ -2891,7 +2891,7 @@
     {
       "key": "orders.giftResentCount",
       "text": "Resent {count}/{max}",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-gift-cards.js",
       "verify": [
         "orders.giftResentCount"
       ]
@@ -2899,7 +2899,7 @@
     {
       "key": "orders.giftResentCountDate",
       "text": "Resent {count}/{max} · last {date}",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-gift-cards.js",
       "verify": [
         "orders.giftResentCountDate"
       ]
@@ -2907,7 +2907,7 @@
     {
       "key": "orders.giftScheduledFor",
       "text": "Scheduled for {date}",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-gift-cards.js",
       "verify": [
         "orders.giftScheduledFor"
       ]
@@ -2915,7 +2915,7 @@
     {
       "key": "orders.giftSendNowAria",
       "text": "Send now: gift card to {email}",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-gift-cards.js",
       "verify": [
         "orders.giftSendNowAria"
       ]
@@ -2923,7 +2923,7 @@
     {
       "key": "orders.giftSentNowConfirm",
       "text": "Gift card sent to {email}.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-gift-cards.js",
       "verify": [
         "orders.giftSentNowConfirm"
       ]
@@ -2931,7 +2931,7 @@
     {
       "key": "orders.giftSentOn",
       "text": "Sent {date}",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-gift-cards.js",
       "verify": [
         "orders.giftSentOn"
       ]
