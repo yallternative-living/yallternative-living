@@ -90,7 +90,7 @@ async function waitForDrawerOpen(page) {
       const r = d.getBoundingClientRect();
       return open && r.width > 0 && r.right <= document.documentElement.clientWidth + 0.5;
     },
-    { timeout: 3000, polling: "raf" }
+    { timeout: 5000, polling: "raf" }
   );
 }
 
@@ -773,7 +773,7 @@ async function testMobileRitualInteractivity() {
       for (let i = 0; i < 5; i++) btn.click();
     }
   });
-  await new Promise((r) => setTimeout(r, 500));
+  await waitForDrawerOpen(page);
   const stressCart = await page.evaluate(() => ({
     items: window.YLCart ? window.YLCart.items() : [],
     count: window.YLCart ? window.YLCart.count() : 0

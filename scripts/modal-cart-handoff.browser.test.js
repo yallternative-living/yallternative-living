@@ -53,7 +53,7 @@ async function waitForDrawerOpen(page) {
       const r = d.getBoundingClientRect();
       return open && r.width > 0 && r.right <= document.documentElement.clientWidth + 0.5;
     },
-    { timeout: 3000, polling: "raf" }
+    { timeout: 5000, polling: "raf" }
   );
 }
 

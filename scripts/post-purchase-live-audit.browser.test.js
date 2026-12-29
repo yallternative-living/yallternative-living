@@ -402,7 +402,7 @@ async function testMobileViewports(browser, base) {
     // 6b. safety.html reaction date validation on mobile
     const safety = await open(browser, base + "/safety.html", {
       mobile: preset.key,
-      respond: () => ({ status: 200, body: { success: true, reference: "AE-MOB" } })
+      respond: () => ({ status: 200, body: { ok: true, reference: "AE-MOB", emailed: true } })
     });
     const safetyOverflow = await measureHorizontalOverflow(safety.page);
     const safetyTouch = await inspectTouchControls(

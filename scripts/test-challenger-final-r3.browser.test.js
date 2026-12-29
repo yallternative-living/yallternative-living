@@ -531,7 +531,16 @@ async function runEmpiricalChallengerTests() {
     await page.goto(`${baseUrl}/shop.html?cart=${encodeURIComponent(cartParamValue)}`, {
       waitUntil: "networkidle0"
     });
-    await new Promise((r) => setTimeout(r, 200));
+    await page.waitForFunction(
+      () => {
+        const d = document.getElementById("yl-cart-drawer");
+        if (!d) return false;
+        const open = d.matches(":popover-open") || d.getAttribute("data-open") === "true";
+        const r = d.getBoundingClientRect();
+        return open && r.width > 0 && r.right <= document.documentElement.clientWidth + 0.5;
+      },
+      { timeout: 5000, polling: "raf" }
+    );
 
     const hydrationResult = await page.evaluate(() => {
       const drawer = document.getElementById("yl-cart-drawer");
@@ -597,7 +606,22 @@ async function runEmpiricalChallengerTests() {
         `[mobile 390x844] mobile Filter & Sort triggers have usable touch targets (${JSON.stringify(shopMobileBarTouch.results)})`
       );
       await mobilePage.click("#shopFilterOpenBtn");
-      await mobilePage.waitForSelector("#shopFilterSheet[open]", { visible: true, timeout: 5000 });
+      await mobilePage.waitForFunction(
+        () => {
+          const sheet = document.getElementById("shopFilterSheet");
+          const btn = document.getElementById("shopSheetApplyBtn");
+          if (!sheet || !sheet.open || !btn) return false;
+          const sr = sheet.getBoundingClientRect();
+          const br = btn.getBoundingClientRect();
+          return (
+            sr.height > 0 &&
+            sr.bottom <= window.innerHeight + 1 &&
+            br.height > 0 &&
+            br.bottom <= window.innerHeight + 1
+          );
+        },
+        { timeout: 5000, polling: "raf" }
+      );
       const shopTouch = await inspectTouchControls(
         mobilePage,
         ["#sortSelect", "#shopSheetApplyBtn"],
@@ -655,7 +679,7 @@ async function runEmpiricalChallengerTests() {
           search.dispatchEvent(new Event("input"));
         }
       });
-      await new Promise((r) => setTimeout(r, 250));
+      await mobilePage.waitForSelector("#resetFiltersBtn", { visible: true, timeout: 5000 });
       const mZeroOverflow = await measureHorizontalOverflow(mobilePage);
       assert(
         !mZeroOverflow.hasOverflow,
@@ -670,7 +694,11 @@ async function runEmpiricalChallengerTests() {
         `[mobile 390x844] #resetFiltersBtn has usable touch target (${JSON.stringify(resetTouch.results)})`
       );
       await mobilePage.click("#resetFiltersBtn");
-      await new Promise((r) => setTimeout(r, 250));
+      await mobilePage.waitForFunction(
+        (expected) => document.querySelectorAll("#shopGrid article.card").length === expected,
+        { timeout: 5000 },
+        PRODUCT_COUNT
+      );
       const restoredCount = await mobilePage.evaluate(
         () => document.querySelectorAll("#shopGrid article.card").length
       );
@@ -708,7 +736,16 @@ async function runEmpiricalChallengerTests() {
       await mobilePage.goto(`${baseUrl}/shop.html?cart=${encodeURIComponent(cartParamValue)}`, {
         waitUntil: "networkidle0"
       });
-      await new Promise((r) => setTimeout(r, 250));
+      await mobilePage.waitForFunction(
+        () => {
+          const d = document.getElementById("yl-cart-drawer");
+          if (!d) return false;
+          const open = d.matches(":popover-open") || d.getAttribute("data-open") === "true";
+          const r = d.getBoundingClientRect();
+          return open && r.width > 0 && r.right <= document.documentElement.clientWidth + 0.5;
+        },
+        { timeout: 5000, polling: "raf" }
+      );
       const mHydration = await mobilePage.evaluate(() => {
         const drawer = document.getElementById("yl-cart-drawer");
         const isDrawerOpen =

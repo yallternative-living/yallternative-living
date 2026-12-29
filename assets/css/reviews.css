@@ -109,8 +109,8 @@
   appearance: none;
   background-color: var(--ink-2);
   color: var(--paper);
-  border: 1px solid var(--control-border);
-  border-radius: 20px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-md);
   padding: 7px 32px 7px 14px;
   font-size: 0.85rem;
   font-weight: 500;

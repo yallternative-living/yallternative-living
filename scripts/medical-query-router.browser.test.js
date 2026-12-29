@@ -539,13 +539,29 @@ function check(cond, msg, detail) {
       await applyPuppeteerMobileViewport(mobilePage, "iphone");
 
       await mobilePage.goto(baseUrl + "/shop.html", { waitUntil: "networkidle2" });
-      const mobileSearch = async (text) => {
+      const mobileSearch = async (text, expectCards) => {
         await mobilePage.evaluate((t) => {
           const input = document.getElementById("shopSearch");
           input.value = t;
           input.dispatchEvent(new Event("input", { bubbles: true }));
         }, text);
-        await sleep(400);
+        await mobilePage.waitForFunction(
+          (mode) => {
+            const terms =
+              window.YL_SEARCH_INDEX && Array.isArray(window.YL_SEARCH_INDEX.medicalQueryTerms)
+                ? window.YL_SEARCH_INDEX.medicalQueryTerms
+                : [];
+            const note = document.getElementById("shopMedicalNote");
+            const grid = document.getElementById("shopGrid");
+            if (!terms.length || !note || note.hidden || !note.offsetParent || !grid) return false;
+            const count = grid.querySelectorAll("article.card").length;
+            if (mode === "none") return count === 0;
+            if (mode === "some") return count > 0;
+            return true;
+          },
+          { timeout: 5000 },
+          expectCards || "any"
+        );
         return mobilePage.evaluate(() => {
           const note = document.getElementById("shopMedicalNote");
           const grid = document.getElementById("shopGrid");
@@ -568,7 +584,7 @@ function check(cond, msg, detail) {
         });
       };
 
-      const mPsoriasis = await mobileSearch("psoriasis");
+      const mPsoriasis = await mobileSearch("psoriasis", "none");
       const mOverflow1 = await measureHorizontalOverflow(mobilePage);
       const mTouch1 = await inspectTouchControls(
         mobilePage,
@@ -591,7 +607,7 @@ function check(cond, msg, detail) {
         JSON.stringify({ mOverflow1, mTouch1 })
       );
 
-      const mWound = await mobileSearch("wound salve");
+      const mWound = await mobileSearch("wound salve", "some");
       const mOverflow2 = await measureHorizontalOverflow(mobilePage);
       check(
         mWound.noteVisible && mWound.cardCount > 0 && !mOverflow2.hasOverflow,
@@ -610,7 +626,17 @@ function check(cond, msg, detail) {
         input.value = "psoriasis";
         input.dispatchEvent(new Event("input", { bubbles: true }));
       });
-      await sleep(600);
+      await mobilePage.waitForFunction(
+        () => {
+          const terms =
+            window.YL_SEARCH_INDEX && Array.isArray(window.YL_SEARCH_INDEX.medicalQueryTerms)
+              ? window.YL_SEARCH_INDEX.medicalQueryTerms
+              : [];
+          const note = document.getElementById("globalSearchMedicalNote");
+          return terms.length > 0 && !!note && !note.hidden && !!note.offsetParent;
+        },
+        { timeout: 5000 }
+      );
       const mModal = await mobilePage.evaluate(() => {
         const note = document.getElementById("globalSearchMedicalNote");
         const list = document.getElementById("globalSearchResultsList");
@@ -643,7 +669,7 @@ function check(cond, msg, detail) {
         () => window.YL_TRANSLATOR && window.YL_TRANSLATOR.getCurrentLanguage() === "es",
         { timeout: 10000 }
       );
-      const mEsPsoriasis = await mobileSearch("psoriasis");
+      const mEsPsoriasis = await mobileSearch("psoriasis", "none");
       const mEsOverflow = await measureHorizontalOverflow(mobilePage);
       check(
         mEsPsoriasis.noteVisible &&

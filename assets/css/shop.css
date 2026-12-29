@@ -100,6 +100,7 @@
       & input {
         padding: 8px 14px 8px 38px;
         font-size: 0.88rem;
+        border-radius: var(--radius);
       }
     }
     & .shop-controls-actions {
@@ -129,10 +130,8 @@
     }
     & #filterRow {
       grid-column: 1 / -1;
-      flex-wrap: nowrap;
-      overflow-x: auto;
-      gap: 6px;
-      scrollbar-width: none;
+      flex-wrap: wrap;
+      gap: 6px 8px;
       & .filter-pill {
         padding: 5px 12px;
         font-size: 0.75rem;

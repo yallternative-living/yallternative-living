@@ -66,7 +66,9 @@ const SUITE_SECONDS = {
   "orders-page.browser.test.js": 14,
   "challenger-r2-r5-adversarial.browser.test.js": 12,
   "cms-preview.browser.test.js": 11,
-  "minified-build.browser.test.js": 11
+  "minified-build.browser.test.js": 11,
+  "safety-report.browser.test.js": 20,
+  "recently-viewed.browser.test.js": 25
 };
 const DEFAULT_SUITE_SECONDS = 15;
 
