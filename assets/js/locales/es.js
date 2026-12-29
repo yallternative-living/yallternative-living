@@ -924,7 +924,7 @@
     "footer.privacy": "Política de privacidad",
     "footer.queerOwned": "Propiedad queer · Raíces sureñas · Inspiración alternativa",
     "footer.reportReaction": "Reportar una reacción",
-    "footer.rights": "Y'allternative Living. Hecho a mano con agallas y brillo. ·",
+    "footer.rights": "Y'allternative Living. Hecho a mano con agallas y brillo.",
     "footer.sayHey": "Salúdanos",
     "footer.shippingReturns": "Envíos y devoluciones",
     "footer.shopAll": "Comprar todo",
