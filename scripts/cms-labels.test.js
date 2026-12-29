@@ -1333,6 +1333,40 @@ assert(
     mobileMediaMatch[1].includes("max-height: min(40dvh, 240px)"),
   "admin/admin.css @media (max-width: 767px) must keep narrow-viewport bottom-bar positioning, collection-list hiding, and dvh/vh fallbacks"
 );
+const shortLandscapeMediaMatch = adminCss.match(
+  /@media\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
+);
+assert(
+  shortLandscapeMediaMatch,
+  "admin/admin.css must define @media (max-height: 500px) short-viewport rules"
+);
+assert(
+  shortLandscapeMediaMatch[1].includes("120px + env(safe-area-inset-bottom, 0px)") &&
+    !shortLandscapeMediaMatch[1].includes('.fulfillment-link[data-cms-view="collection-list"]'),
+  'admin/admin.css @media (max-height: 500px) must keep 120px sidebar bottom clearance and must not hide .fulfillment-link[data-cms-view="collection-list"]'
+);
+const wideTouchHelpMatch = adminCss.match(
+  /@media\s*\(min-width:\s*768px\)\s+and\s+\(pointer:\s*coarse\),\s*\(min-width:\s*768px\)\s+and\s+\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
+);
+assert(
+  wideTouchHelpMatch &&
+    wideTouchHelpMatch[1].includes(
+      '.admin-help-link:not([data-cms-view="editor"]):not([data-cms-view="tab-bar"])'
+    ) &&
+    wideTouchHelpMatch[1].includes(
+      "bottom: calc(66px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px))"
+    ),
+  "admin/admin.css must stack #admin-help-link at 66px on wide touch/short viewports while excluding editor and tab-bar views"
+);
+const wideTabBarHelpMatch = adminCss.match(/@media\s*\(min-width:\s*768px\)\s*\{([\s\S]*?)\n\}/);
+assert(
+  wideTabBarHelpMatch &&
+    wideTabBarHelpMatch[1].includes('.admin-help-link[data-cms-view="tab-bar"]') &&
+    wideTabBarHelpMatch[1].includes(
+      "bottom: calc(14px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px))"
+    ),
+  'admin/admin.css must dock .admin-help-link[data-cms-view="tab-bar"] at 14px for min-width: 768px'
+);
 assert(
   /\.cms-overlay-dock\s*\{[^}]*100vh[\s\S]*?100dvh/i.test(adminCss) &&
     /\.cms-validation-banner\s*\{[^}]*min\(60vh,\s*420px\)[\s\S]*?min\(60dvh,\s*420px\)/i.test(
