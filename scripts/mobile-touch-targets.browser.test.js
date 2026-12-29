@@ -395,8 +395,112 @@ async function run() {
       await sContext.close();
     }
 
-    // 4. Desktop 1280x800 layout preservation
-    console.log("\n=== 4. Desktop 1280x800 layout preservation ===");
+    // 4. Landscape mobile 640x360 PDP sticky bar guard & touch card summary targets
+    console.log("\n=== 4. Landscape mobile 640x360 PDP sticky bar & card summaries ===");
+    const lContext = await browser.newContext(playwrightMobileContextOptions("motoG5Landscape"));
+    const lPage = await lContext.newPage();
+    try {
+      for (const route of [
+        "/products/whipped-body-butter.html",
+        "/products/frankincense-salve.html"
+      ]) {
+        await lPage.goto(baseUrl + route, { waitUntil: "networkidle" });
+        await lPage.waitForTimeout(200);
+        await lPage.evaluate(() => window.scrollTo(0, 700));
+        await lPage.waitForTimeout(300);
+        const stickyState = await lPage.evaluate(() => {
+          const bar = document.getElementById("pdpStickyBar");
+          if (!bar) return { found: false };
+          const st = window.getComputedStyle(bar);
+          const rect = bar.getBoundingClientRect();
+          const bodyPad = parseFloat(window.getComputedStyle(document.body).paddingBottom) || 0;
+          const inlinePad = document.body.style.paddingBottom;
+          const stickyH = document.documentElement.style.getPropertyValue("--pdp-sticky-h").trim();
+          return {
+            found: true,
+            display: st.display,
+            height: Math.round(rect.height * 10) / 10,
+            bodyPad: Math.round(bodyPad * 10) / 10,
+            inlinePad,
+            stickyH
+          };
+        });
+        check(
+          `${route} @640x360 scrolled: #pdpStickyBar stays hidden with no bottom reserve`,
+          stickyState.found &&
+            stickyState.display === "none" &&
+            stickyState.height === 0 &&
+            stickyState.bodyPad === 0 &&
+            stickyState.inlinePad === "" &&
+            stickyState.stickyH === "",
+          JSON.stringify(stickyState)
+        );
+      }
+
+      // Portrait -> landscape -> portrait rotation clears and restores sticky reserve cleanly
+      await lPage.setViewportSize({ width: 360, height: 640 });
+      await lPage.goto(baseUrl + "/products/frankincense-salve.html", { waitUntil: "networkidle" });
+      await lPage.waitForTimeout(200);
+      await lPage.evaluate(() => window.scrollTo(0, 900));
+      await lPage.waitForTimeout(300);
+      const portraitSticky = await lPage.evaluate(() => {
+        const bar = document.getElementById("pdpStickyBar");
+        if (!bar) return { found: false };
+        const st = window.getComputedStyle(bar);
+        const rect = bar.getBoundingClientRect();
+        return {
+          found: true,
+          display: st.display,
+          height: Math.round(rect.height * 10) / 10,
+          stickyH: document.documentElement.style.getPropertyValue("--pdp-sticky-h").trim()
+        };
+      });
+      await lPage.setViewportSize({ width: 640, height: 360 });
+      await lPage.waitForTimeout(250);
+      const rotatedLandscape = await lPage.evaluate(() => {
+        const bar = document.getElementById("pdpStickyBar");
+        if (!bar) return { found: false };
+        const st = window.getComputedStyle(bar);
+        const rect = bar.getBoundingClientRect();
+        return {
+          found: true,
+          display: st.display,
+          height: Math.round(rect.height * 10) / 10,
+          inlinePad: document.body.style.paddingBottom,
+          stickyH: document.documentElement.style.getPropertyValue("--pdp-sticky-h").trim()
+        };
+      });
+      check(
+        "PDP rotation 360x640 -> 640x360: hides #pdpStickyBar and clears inline reserve",
+        portraitSticky.found &&
+          portraitSticky.display !== "none" &&
+          portraitSticky.height > 0 &&
+          portraitSticky.stickyH !== "" &&
+          rotatedLandscape.found &&
+          rotatedLandscape.display === "none" &&
+          rotatedLandscape.height === 0 &&
+          rotatedLandscape.inlinePad === "" &&
+          rotatedLandscape.stickyH === "",
+        JSON.stringify({ portraitSticky, rotatedLandscape })
+      );
+
+      for (const route of ["/", "/shop.html"]) {
+        await lPage.goto(baseUrl + route, { waitUntil: "networkidle" });
+        await lPage.waitForTimeout(250);
+        const summaries = await measureGroup(lPage, ".card-ingredients summary");
+        const ov = await measureHorizontalOverflow(lPage);
+        check(
+          `${route} @640x360: .card-ingredients summary >= 44px tall with 0px overflow`,
+          summaries.count > 0 && summaries.allAtLeast44 && !ov.hasOverflow,
+          JSON.stringify({ summaries, overflowPx: ov.overflowPx })
+        );
+      }
+    } finally {
+      await lContext.close();
+    }
+
+    // 5. Desktop 1280x800 layout preservation
+    console.log("\n=== 5. Desktop 1280x800 layout preservation ===");
     const dContext = await browser.newContext({
       viewport: { width: 1280, height: 800 },
       isMobile: false,
@@ -410,6 +514,12 @@ async function run() {
         "Desktop /: footer .social-row a preserves 38x38px sizing",
         desktopSocial.count >= 4 && desktopSocial.minW === 38 && desktopSocial.minH === 38,
         JSON.stringify(desktopSocial)
+      );
+      const desktopSummaries = await measureGroup(dPage, ".card-ingredients summary");
+      check(
+        "Desktop /: .card-ingredients summary preserves compact desktop height (< 44px)",
+        desktopSummaries.count > 0 && desktopSummaries.minH > 0 && desktopSummaries.minH < 44,
+        JSON.stringify(desktopSummaries)
       );
 
       await dPage.goto(baseUrl + "/products/frankincense-salve.html", { waitUntil: "networkidle" });
