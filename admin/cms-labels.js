@@ -3548,12 +3548,6 @@
         }
         return new TextDecoder("utf-8").decode(bytes);
       }
-      var pct = "";
-      for (var j = 0; j < binary.length; j++) {
-        var hex = binary.charCodeAt(j).toString(16);
-        pct += "%" + (hex.length < 2 ? "0" + hex : hex);
-      }
-      return decodeURIComponent(pct);
     }
     return "";
   }
