@@ -3933,19 +3933,23 @@ assert(
   /function rootAbsLink\(url\) \{\s*var s = safeLinkUrl\(url\);/.test(mainJsSource),
   "rootAbsLink sanitises through safeLinkUrl before making the path root-absolute"
 );
+const globalSearchSource = require("fs").readFileSync(
+  require("path").join(__dirname, "..", "assets", "js", "global-search.js"),
+  "utf8"
+);
 ["prod", "art", "ev", "f"].forEach((v) => {
   assert(
-    mainJsSource.indexOf("attrEsc(rootAbsLink(" + v + ".url))") !== -1,
+    globalSearchSource.indexOf("attrEsc(rootAbsLink(" + v + ".url))") !== -1,
     `search result URLs for ${v} go through rootAbsLink (and so safeLinkUrl)`
   );
   assert(
-    mainJsSource.indexOf("attrEsc(" + v + ".url)") === -1,
+    globalSearchSource.indexOf("attrEsc(" + v + ".url)") === -1,
     `no unchecked ${v}.url is left in a search result href`
   );
 });
 assert(
-  mainJsSource.indexOf("window.location.href = activeItemMeta.url") === -1 &&
-    mainJsSource.indexOf(
+  globalSearchSource.indexOf("window.location.href = activeItemMeta.url") === -1 &&
+    globalSearchSource.indexOf(
       "var target = activeItemMeta ? safeLinkUrl(rootAbsLink(activeItemMeta.url))"
     ) !== -1,
   "the search modal's navigation sink runs the URL through safeLinkUrl"
@@ -3964,13 +3968,18 @@ assert(
 );
 
 /* Analytics must never carry the raw search string. */
+const shopFiltersJsSource = fs404.readFileSync(
+  path404.join(repoRoot, "assets/js/shop-filters.js"),
+  "utf8"
+);
 assert(
-  mainJsSource.indexOf("props: { query: value.trim() }") === -1,
+  mainJsSource.indexOf("props: { query: value.trim() }") === -1 &&
+    shopFiltersJsSource.indexOf("props: { query: value.trim() }") === -1,
   "the Site Search event no longer sends the raw query"
 );
 assert(
   /window\.plausible\("Site Search", \{\s*props: \{\s*length: value\.trim\(\)\.length,\s*hasResults:/.test(
-    mainJsSource
+    shopFiltersJsSource
   ),
   "the Site Search event sends only {length, hasResults}"
 );

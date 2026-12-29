@@ -388,10 +388,6 @@ console.log("\n3. .github/ workflow and action pins & routing");
 
 {
   const testYml = fs.readFileSync(path.join(ROOT, ".github/workflows/test.yml"), "utf8");
-  const setupSiteYml = fs.readFileSync(
-    path.join(ROOT, ".github/actions/setup-site/action.yml"),
-    "utf8"
-  );
   const searchEnrichYml = fs.readFileSync(
     path.join(ROOT, ".github/workflows/search-enrich.yml"),
     "utf8"
@@ -418,8 +414,8 @@ console.log("\n3. .github/ workflow and action pins & routing");
   );
 
   assert(
-    setupSiteYml.includes(`actions/setup-node@${EXPECTED_SETUP_NODE_SHA}`),
-    "setup-site/action.yml pins actions/setup-node at v7.2.0 SHA"
+    searchEnrichYml.includes(`actions/setup-node@${EXPECTED_SETUP_NODE_SHA}`),
+    "search-enrich.yml pins actions/setup-node at v7.2.0 SHA"
   );
   assert(
     testYml.includes(`actions/setup-node@${EXPECTED_SETUP_NODE_SHA}`),

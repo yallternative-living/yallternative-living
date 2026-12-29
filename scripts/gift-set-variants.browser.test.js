@@ -555,7 +555,7 @@ async function run() {
       await page.goto(`${base}/shop.html`, { waitUntil: "networkidle2" });
       await page.waitForFunction(() => Boolean(window.YLCart), { timeout: 10000 });
 
-      const boxed = await page.evaluate(() => {
+      const boxedNames = await page.evaluate(() => {
         const ids = ["frankincense-salve", "miracle-balm", "sleep-salve"];
         const catalog = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
         const choices = {};
@@ -568,15 +568,19 @@ async function run() {
           if (open.length) choices[id] = open[0].label;
         });
         window.YLCart.addCustomBox({ productIds: ids, choices, price: 43.18 });
+        return ids.map((id) => {
+          const p = catalog.find((x) => x.id === id);
+          return p ? p.name : id;
+        });
+      });
+      await page.waitForSelector(".yl-cart-line-contents", { timeout: 5000 }).catch(() => {});
+      const boxed = await page.evaluate((names) => {
         const el = document.querySelector(".yl-cart-line-contents");
         return {
           text: el ? el.textContent.trim() : null,
-          names: ids.map((id) => {
-            const p = catalog.find((x) => x.id === id);
-            return p ? p.name : id;
-          })
+          names
         };
-      });
+      }, boxedNames);
       check("the box line renders a contents list", Boolean(boxed.text), String(boxed.text));
       if (boxed.text) {
         check(

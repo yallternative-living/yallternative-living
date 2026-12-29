@@ -500,7 +500,7 @@ Whenever you post photos or reels on Instagram, they automatically appear on the
 
 #### E. Site Settings (Site Settings)
 1. Click **Site Settings**.
-2. Update homepage headlines, About page story text, or swap non-product photos (homepage hero banner, About bio photo, site logos).
+2. Update homepage headlines, the footer message and newsletter sign-up copy (shown across every page), About page story text, Contact page copy and form example hints (Name, Email, and Message boxes), or swap non-product photos (homepage hero banner, About bio photo, site logos).
 3. Under **Switches & branding** (the first thing in the Site Settings section), you can toggle features on or off anytime with simple checkboxes -- including **Show live chat (Tawk.to)**, which hides the chat bubble everywhere without losing your Tawk.to IDs:
    - Restock Email Alerts (a request now really is emailed to the shop -- it
      used to be accepted and discarded)
@@ -559,7 +559,7 @@ Shoppers on the Shop page can take a 4-step quiz — three preference questions 
 1. Open **Quiz** in the sidebar.
 2. Edit quiz banner headers:
    - **Banner eyebrow**, **Banner title**, and **Banner subtitle**.
-3. Edit questions & options:
+3. Edit questions & options (drag questions up or down in the list to change the order shoppers see them):
    - For each answer on the first three preference questions, you can select:
      - **Shop shelf this answer opens**: Which vibe shelf the shop link opens (e.g., Wind-Down & Relaxation, Sore Muscles; used by the first question).
      - **Recommended products**: Specific products to recommend when chosen.

@@ -354,8 +354,34 @@ runTest("Caps gallery dots at MAX_GALLERY_DOTS (8) when 100 images provided", ()
     entry: { data: { images: massiveImages } }
   });
   const vdom = inst.render();
-  const dots = findNodesByClass(vdom, "card-gallery-dot");
+  const cardMedia = findNodesByClass(vdom, "card-media")[0];
+  assert(cardMedia, "ProductPreview must render .card-media");
+  const galleries = findNodesByClass(cardMedia, "card-gallery");
+  assert.strictEqual(galleries.length, 1, "Multi-photo preview must render one .card-gallery");
+  assert.strictEqual(
+    findNodesByType(galleries[0], "img").length,
+    1,
+    ".card-gallery must wrap the preview <img>"
+  );
+  assert.strictEqual(
+    findNodesByClass(galleries[0], "card-gallery-dots").length,
+    1,
+    ".card-gallery must wrap .card-gallery-dots"
+  );
+  const dots = findNodesByClass(galleries[0], "card-gallery-dot");
   assert.strictEqual(dots.length, 8, "Gallery dots must be capped at 8 to prevent DOM overflow");
+  assert.strictEqual(
+    dots[0].props["aria-pressed"],
+    "true",
+    "Active dot must have aria-pressed=true"
+  );
+  for (let i = 1; i < dots.length; i++) {
+    assert.strictEqual(
+      dots[i].props["aria-pressed"],
+      "false",
+      `Inactive dot ${i} must have aria-pressed=false`
+    );
+  }
 });
 
 runTest("Caps ingredients list at MAX_INGREDIENTS (100) and filters non-primitives", () => {
@@ -5378,6 +5404,11 @@ runTest(
       4,
       "Duplicate primary URL must be deduplicated, leaving 4 unique slides"
     );
+    assert.deepStrictEqual(
+      dots0.map((d) => d.props["aria-pressed"]),
+      ["true", "false", "false", "false"],
+      "Initial aria-pressed state must mark dot 0 active"
+    );
     const img0 = findNodesByType(vdom0, "img")[0];
     assert.strictEqual(img0.props.src, "/assets/img/beard-main.jpg");
     assert.strictEqual(img0.props.alt, "2 oz amber tin of Bourbon Beard Salve");
@@ -5385,23 +5416,136 @@ runTest(
     // Click dot 1 -> custom per-photo alt
     dots0[1].props.onClick();
     const vdom1 = inst.render();
+    const dots1 = findNodesByClass(vdom1, "card-gallery-dot");
+    assert.deepStrictEqual(
+      dots1.map((d) => d.props["aria-pressed"]),
+      ["false", "true", "false", "false"],
+      "Clicking dot 1 must update aria-pressed"
+    );
     const img1 = findNodesByType(vdom1, "img")[0];
     assert.strictEqual(img1.props.src, "/assets/img/beard-open.jpg");
     assert.strictEqual(img1.props.alt, "Open tin showing golden beeswax texture");
 
     // Click dot 2 -> blank alt falls back to nameText (not data.imageAlt)
-    findNodesByClass(vdom1, "card-gallery-dot")[2].props.onClick();
+    dots1[2].props.onClick();
     const vdom2 = inst.render();
+    const dots2 = findNodesByClass(vdom2, "card-gallery-dot");
+    assert.deepStrictEqual(
+      dots2.map((d) => d.props["aria-pressed"]),
+      ["false", "false", "true", "false"],
+      "Clicking dot 2 must update aria-pressed"
+    );
     const img2 = findNodesByType(vdom2, "img")[0];
     assert.strictEqual(img2.props.src, "/assets/img/beard-label.jpg");
     assert.strictEqual(img2.props.alt, "Bourbon Beard Salve");
 
     // Click dot 3 -> string path entry falls back to nameText
-    findNodesByClass(vdom2, "card-gallery-dot")[3].props.onClick();
+    dots2[3].props.onClick();
     const vdom3 = inst.render();
+    const dots3 = findNodesByClass(vdom3, "card-gallery-dot");
+    assert.deepStrictEqual(
+      dots3.map((d) => d.props["aria-pressed"]),
+      ["false", "false", "false", "true"],
+      "Clicking dot 3 must update aria-pressed"
+    );
     const img3 = findNodesByType(vdom3, "img")[0];
     assert.strictEqual(img3.props.src, "/assets/img/beard-lifestyle.jpg");
     assert.strictEqual(img3.props.alt, "Bourbon Beard Salve");
+  }
+);
+
+runTest(
+  "ProductPreview wraps multi-photo img and dots in .card-gallery, omits wrapper for single-photo, and keeps .card-flag inside .card-media",
+  () => {
+    const multiInst = new ProductPreview({
+      entry: {
+        data: {
+          id: "backroad-soak",
+          name: "Backroad Recovery Epsom Salt Soak",
+          image: "assets/img/backroad-soak.jpg",
+          images: [{ photo: "assets/img/backroad-soak-alt1.jpg" }],
+          tags: ["bestseller"]
+        }
+      }
+    });
+    const multiVdom = multiInst.render();
+    const multiCard = findNodesByClass(multiVdom, "card")[0];
+    const multiMedia = findNodesByClass(multiVdom, "card-media")[0];
+    assert(multiCard && multiMedia, "Multi-photo preview must render .card and .card-media");
+    assert.strictEqual(
+      multiCard.props["data-id"],
+      undefined,
+      "Preview card must not expose data-id"
+    );
+
+    const directGallery = multiMedia.children.find(
+      (c) => c.props && c.props.className === "card-gallery"
+    );
+    assert(directGallery, "Multi-photo .card-media must contain direct child .card-gallery");
+    assert.strictEqual(
+      directGallery.props["data-product-id"],
+      undefined,
+      ".card-gallery must not expose data-product-id"
+    );
+    assert.strictEqual(
+      directGallery.props["data-id"],
+      undefined,
+      ".card-gallery must not expose data-id"
+    );
+    assert(
+      directGallery.children.some((c) => c.type === "img"),
+      ".card-gallery must directly contain <img>"
+    );
+    assert(
+      directGallery.children.some((c) => c.props && c.props.className === "card-gallery-dots"),
+      ".card-gallery must directly contain .card-gallery-dots"
+    );
+    assert(
+      multiMedia.children.some(
+        (c) => c.props && c.props.className && c.props.className.split(" ").includes("card-flag")
+      ),
+      ".card-flag must remain a direct child of .card-media"
+    );
+    assert.strictEqual(
+      findNodesByClass(directGallery, "card-flag").length,
+      0,
+      ".card-flag must not be nested inside .card-gallery"
+    );
+
+    // Single-photo product omits .card-gallery and keeps <img> and .card-flag directly in .card-media
+    const singleInst = new ProductPreview({
+      entry: {
+        data: {
+          id: "single-salve",
+          name: "Single Photo Salve",
+          image: "assets/img/single-salve.jpg",
+          tags: ["bestseller"]
+        }
+      }
+    });
+    const singleVdom = singleInst.render();
+    const singleMedia = findNodesByClass(singleVdom, "card-media")[0];
+    assert(singleMedia, "Single-photo preview must render .card-media");
+    assert.strictEqual(
+      findNodesByClass(singleVdom, "card-gallery").length,
+      0,
+      "Single-photo preview must omit .card-gallery"
+    );
+    assert.strictEqual(
+      findNodesByClass(singleVdom, "card-gallery-dots").length,
+      0,
+      "Single-photo preview must omit .card-gallery-dots"
+    );
+    assert(
+      singleMedia.children.some((c) => c.type === "img"),
+      "Single-photo .card-media must directly contain <img>"
+    );
+    assert(
+      singleMedia.children.some(
+        (c) => c.props && c.props.className && c.props.className.split(" ").includes("card-flag")
+      ),
+      "Single-photo .card-flag must remain a direct child of .card-media"
+    );
   }
 );
 
@@ -6682,6 +6826,172 @@ runTest(
     assert(
       !/\.cms-review-stars\b/.test(previewCss),
       "Obsolete .cms-review-stars rule must be removed from admin/preview.css"
+    );
+  }
+);
+
+runTest(
+  "admin/preview.css aligns light-mode product preview card colors with storefront tokens",
+  () => {
+    const previewCssPath = path.join(__dirname, "..", "admin", "preview.css");
+    const stylesCssPath = path.join(__dirname, "..", "assets", "css", "styles.css");
+    const previewCss = fs.readFileSync(previewCssPath, "utf8");
+    const stylesCss = fs.readFileSync(stylesCssPath, "utf8");
+
+    const extractBalancedBlock = (css, headerRe) => {
+      const m = headerRe.exec(css);
+      if (!m) return null;
+      const openIdx = m.index + m[0].length - 1;
+      let depth = 0;
+      for (let i = openIdx; i < css.length; i++) {
+        if (css[i] === "{") depth++;
+        else if (css[i] === "}") {
+          depth--;
+          if (depth === 0) return css.slice(openIdx + 1, i);
+        }
+      }
+      return null;
+    };
+
+    const previewLightBlock = extractBalancedBlock(
+      previewCss,
+      /\.cms-preview-wrapper\[data-preview-theme="light"\]\s*\{/
+    );
+    assert(previewLightBlock, "admin/preview.css must define light-mode token block");
+
+    assert(
+      !/\[data-preview-theme=["']light["']\][^{}]*\.card-body\s+p\b/.test(previewCss) &&
+        !/\.card-body\s+p\b/.test(previewLightBlock),
+      "admin/preview.css must not override .card-body p color in light mode"
+    );
+
+    const cardRuleMatch = previewCss.match(
+      /\.cms-preview-card-wrap\s+\.card,\s*\.cms-preview-card-wrap\s+\.card\.reveal\s*\{([^}]*)\}/
+    );
+    assert(
+      cardRuleMatch,
+      "admin/preview.css must define .cms-preview-card-wrap .card and .card.reveal"
+    );
+    assert(
+      /background:\s*var\(--ink-2\)\s*;/.test(cardRuleMatch[1]),
+      ".cms-preview-card-wrap .card must use background: var(--ink-2)"
+    );
+
+    const titlePriceMatch =
+      previewLightBlock.match(/\.card-title-link,\s*\.price\s*\{([^}]*)\}/) ||
+      previewCss.match(
+        /\.cms-preview-wrapper\[data-preview-theme="light"\]\s+\.card-title-link,\s*\.cms-preview-wrapper\[data-preview-theme="light"\]\s+\.price\s*\{([^}]*)\}/
+      );
+    assert(
+      titlePriceMatch,
+      "admin/preview.css must define light-mode .card-title-link and .price color rule"
+    );
+    assert(
+      /color:\s*var\(--paper\)\s*;/.test(titlePriceMatch[1]),
+      "Light-mode .card-title-link and .price must use color: var(--paper)"
+    );
+
+    assert(
+      /--card-bg:\s*#ffffff\s*;/i.test(previewLightBlock),
+      "admin/preview.css must keep light-mode --card-bg: #ffffff for non-storefront CMS panels"
+    );
+
+    const storefrontLightMatch = stylesCss.match(/:root\[data-theme="light"\]\s*\{([^}]*)\}/);
+    assert(storefrontLightMatch, 'assets/css/styles.css must define :root[data-theme="light"]');
+
+    const readToken = (block, token) => {
+      const m = block.match(new RegExp(`${token}:\\s*([^;]+);`));
+      return m ? m[1].trim().toLowerCase() : null;
+    };
+
+    for (const token of ["--ink-2", "--paper", "--paper-dim", "--whiskey"]) {
+      const previewVal = readToken(previewLightBlock, token);
+      const storefrontVal = readToken(storefrontLightMatch[1], token);
+      assert(previewVal, `admin/preview.css light theme must define ${token}`);
+      assert(storefrontVal, `assets/css/styles.css light theme must define ${token}`);
+      assert.strictEqual(
+        previewVal,
+        storefrontVal,
+        `Light-mode ${token} in admin/preview.css (${previewVal}) must match assets/css/styles.css (${storefrontVal})`
+      );
+    }
+  }
+);
+
+runTest(
+  "Contact preview renders form placeholder hints, Shop preview ignores faqBannerTitle, and Past Events preview omits emoji",
+  () => {
+    const contactVdom = new ContentPreview({
+      entry: {
+        data: {
+          contact: {
+            heroTitle: "Reach Out",
+            namePlaceholder: "Custom Name Hint",
+            emailPlaceholder: "custom@example.com",
+            messagePlaceholder: "Tell us about your custom batch"
+          }
+        }
+      }
+    }).render();
+    const contactFormCard = findNodesByClass(contactVdom, "cms-mini-card").find(
+      (n) => n.props && n.props["data-contact-card"] === "form"
+    );
+    assert(contactFormCard, "Contact form preview card must render");
+    const formCardText = extractText(contactFormCard);
+    assert(
+      formCardText.includes("Custom Name Hint"),
+      "Contact preview must render contact.namePlaceholder"
+    );
+    assert(
+      formCardText.includes("custom@example.com"),
+      "Contact preview must render contact.emailPlaceholder"
+    );
+    assert(
+      formCardText.includes("Tell us about your custom batch"),
+      "Contact preview must render contact.messagePlaceholder"
+    );
+
+    const shopVdom = new ContentPreview({
+      entry: {
+        data: {
+          shop: {
+            sections: {
+              faqTitle: "",
+              faqBannerTitle: "Legacy Dead Banner Heading",
+              faqText: "FAQ summary copy"
+            }
+          }
+        }
+      }
+    }).render();
+    const shopSection = findNodesByClass(shopVdom, "cms-section-card").find(
+      (n) => n.props && n.props["data-content-section"] === "shop"
+    );
+    assert(shopSection, "Shop preview section must render");
+    assert(
+      !extractText(shopSection).includes("Legacy Dead Banner Heading"),
+      "Shop preview must ignore deprecated shop.sections.faqBannerTitle fallback"
+    );
+
+    const eventsVdom = new EventsPreview({
+      entry: {
+        data: {
+          upcoming: [{ name: "Spring Market", dateLabel: "May 2027", emoji: "🌿" }],
+          past: [{ name: "Autumn Market", dateLabel: "Oct 2026", emoji: "🎃" }]
+        }
+      }
+    }).render();
+    const allCards = findNodesByClass(eventsVdom, "cms-event-card");
+    const upcomingCard = allCards.find((c) => !c.props.className.includes("is-past"));
+    const pastCard = allCards.find((c) => c.props.className.includes("is-past"));
+    assert(upcomingCard && pastCard, "Both upcoming and past event preview cards must render");
+    assert(
+      extractText(upcomingCard).includes("🌿 Spring Market"),
+      "Upcoming event preview card still renders emoji"
+    );
+    assert(
+      !extractText(pastCard).includes("🎃") && extractText(pastCard).includes("Autumn Market"),
+      "Past event preview card omits emoji to match live storefront rendering"
     );
   }
 );
