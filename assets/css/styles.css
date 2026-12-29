@@ -4103,6 +4103,7 @@ section {
 main .policy-prose,
 main .contact-faq {
   max-width: var(--measure);
+  overflow-wrap: break-word;
 }
 /* A journal post is one column: title, photo, words, product card and pager
    share the measure and one left edge (the pages' inline <style> says 800px,
@@ -5270,9 +5271,10 @@ dialog.gift-modal::backdrop {
   }
 }
 
-@media (pointer: coarse) {
+@media (max-width: 1024px), (pointer: coarse) {
   .journal-detail .back-link {
-    min-height: 44px;
+    min-width: var(--touch-target-min);
+    min-height: var(--touch-target-min);
     display: inline-flex;
     align-items: center;
   }
@@ -5854,6 +5856,21 @@ dialog.gift-modal::backdrop {
   .not-found-chips .search-chip,
   .not-found-links a {
     min-height: var(--touch-target-min);
+  }
+
+  .not-found-links a {
+    min-width: var(--touch-target-min);
+    justify-content: center;
+  }
+
+  .not-found-popular-head {
+    align-items: center;
+  }
+
+  .not-found-view-all {
+    min-width: var(--touch-target-min);
+    min-height: var(--touch-target-min);
+    justify-content: center;
   }
 
   .not-found-search-kbd {
@@ -6574,6 +6591,7 @@ dialog.global-search-modal::backdrop {
 .global-search-input {
   width: 100%;
   min-width: 0;
+  min-height: var(--touch-target-min);
   border: none;
   background: transparent;
   font-family: var(--font-body);
@@ -6656,6 +6674,22 @@ dialog.global-search-modal::backdrop {
 .global-search-close-btn:hover {
   color: var(--whiskey);
   transform: scale(1.1);
+}
+
+@media (max-width: 1024px), (pointer: coarse) {
+  .global-search-clear-btn {
+    min-width: var(--touch-target-min);
+    min-height: var(--touch-target-min);
+  }
+
+  .global-search-close-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    min-width: var(--touch-target-min);
+    min-height: var(--touch-target-min);
+  }
 }
 
 /* --- Popular Search Quick Chips --- */
@@ -7885,19 +7919,8 @@ html[data-yl-lang="es"] {
     max-height: none;
     padding-bottom: env(safe-area-inset-bottom, 0px);
   }
-  /* 34x36 and 26x26, side by side: the two controls that dismiss things. */
   .global-search-close-btn {
-    min-width: 44px;
-    min-height: 44px;
     margin-right: -6px;
-  }
-  .global-search-clear-btn {
-    position: relative;
-  }
-  .global-search-clear-btn::after {
-    content: "";
-    position: absolute;
-    inset: -9px;
   }
   /* A 353px row cut every product name off mid-word ("Y'all Heal Now
      Miracle Frankin..."), and the names are how a shopper tells three

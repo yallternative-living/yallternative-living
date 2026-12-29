@@ -3159,16 +3159,14 @@ if (!fs.existsSync(configYmlPath)) {
       parsed.media_libraries.default &&
       parsed.media_libraries.default.config;
     var libraryAccept = mediaLibraryConfig && mediaLibraryConfig.accept;
-    if (libraryAccept === EXPECTED_ACCEPT) {
-      ok("CMS media_libraries.default.config enforces accept: " + EXPECTED_ACCEPT);
+    if (libraryAccept === undefined) {
+      ok(
+        "CMS media_libraries.default.config omits ignored top-level accept (each widget: image field enforces accept)"
+      );
     } else {
       fail(
         "admin/config.yml media_libraries",
-        'missing or mismatched accept under media_libraries.default.config (expected "' +
-          EXPECTED_ACCEPT +
-          '", got ' +
-          JSON.stringify(libraryAccept) +
-          ")"
+        "media_libraries.default.config.accept is ignored by Sveltia's schema and emits a console warning; keep accept on each widget: image field"
       );
     }
 

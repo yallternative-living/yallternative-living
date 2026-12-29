@@ -571,20 +571,21 @@ function run() {
   // dynamically loading @discourse/heic@1.0.0 inside a `blob:` module Web
   // Worker and instantiating its Emscripten WASM decoder (`heic_dec.wasm`).
   // On Safari/iOS WebKit, `OffscreenCanvas.convertToBlob({ type: "image/webp" })`
-  // is unsupported and returns PNG bytes; Sveltia falls back to
-  // @jsquash/webp@1.5.0 (plus its unpkg wasm-feature-detect redirect) to encode
-  // genuine WebP files, and loads @sveltia/ui + @shikijs for Markdown code view.
+  // is unsupported and returns PNG bytes; Sveltia 5.26.2 bundles its WebP
+  // encoder (`dist/chunks/webp.js` + `dist/chunks/assets/webp_enc*.wasm`) under
+  // `@sveltia/cms@5.26.2/dist/` and loads `@sveltia/ui` + `@shikijs` for
+  // Markdown code view.
   // Without an explicit `worker-src`, browsers fall back to `script-src`
   // (which omits `blob:`) and block the worker; without `'wasm-unsafe-eval'`,
   // `WebAssembly.instantiate()` fails with a CompileError. `'wasm-unsafe-eval'`
   // permits WebAssembly compilation only -- arbitrary JS `eval()` stays blocked.
   var adminCsp = [
     "default-src 'self'",
-    "script-src 'self' 'wasm-unsafe-eval' https://unpkg.com/@sveltia/cms@5.1.0/dist/ https://unpkg.com/immutable@5.2.1/ https://unpkg.com/@sindresorhus/transliterate@3.1.0/ https://unpkg.com/exifr@7.1.3/ https://unpkg.com/@discourse/heic@1.0.0/ https://unpkg.com/@jsquash/webp@1.5.0/ https://unpkg.com/wasm-feature-detect@%5E1.2.11 https://unpkg.com/wasm-feature-detect@1.10.1/ https://unpkg.com/@sveltia/ui@0.97.0/ https://unpkg.com/@shikijs/langs@4.6.0/ https://unpkg.com/@shikijs/themes@4.6.0/ https://unpkg.com/turndown@7.2.5/ https://unpkg.com/dayjs@1.11.23/",
+    "script-src 'self' 'wasm-unsafe-eval' https://unpkg.com/@sveltia/cms@5.26.2/dist/ https://unpkg.com/immutable@5.2.1/ https://unpkg.com/@sindresorhus/transliterate@3.1.0/ https://unpkg.com/exifr@7.1.3/ https://unpkg.com/@discourse/heic@1.0.0/ https://unpkg.com/@sveltia/ui@0.113.1/ https://unpkg.com/@shikijs/langs@4.8.2/ https://unpkg.com/@shikijs/themes@4.8.2/ https://unpkg.com/turndown@7.2.5/ https://unpkg.com/dayjs@1.11.23/",
     "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com",
     "img-src 'self' data: blob: https://*.githubusercontent.com",
     "font-src 'self' data: https://cdn.jsdelivr.net https://fonts.gstatic.com",
-    "connect-src 'self' blob: data: https://unpkg.com/@sveltia/cms@5.1.0/ https://unpkg.com/@sveltia/cms/ https://unpkg.com/immutable@5.2.1/ https://unpkg.com/@sindresorhus/transliterate@3.1.0/ https://unpkg.com/exifr@7.1.3/ https://unpkg.com/@discourse/heic@1.0.0/ https://unpkg.com/@jsquash/webp@1.5.0/ https://unpkg.com/@sveltia/ui@0.97.0/ https://unpkg.com/@shikijs/langs@4.6.0/ https://unpkg.com/@shikijs/themes@4.6.0/ https://unpkg.com/turndown@7.2.5/ https://unpkg.com/dayjs@1.11.23/ https://cdn.jsdelivr.net https://api.github.com https://*.githubusercontent.com https://www.githubstatus.com",
+    "connect-src 'self' blob: data: https://unpkg.com/@sveltia/cms@5.26.2/ https://unpkg.com/@sveltia/cms/ https://unpkg.com/immutable@5.2.1/ https://unpkg.com/@sindresorhus/transliterate@3.1.0/ https://unpkg.com/exifr@7.1.3/ https://unpkg.com/@discourse/heic@1.0.0/ https://unpkg.com/@sveltia/ui@0.113.1/ https://unpkg.com/@shikijs/langs@4.8.2/ https://unpkg.com/@shikijs/themes@4.8.2/ https://unpkg.com/turndown@7.2.5/ https://unpkg.com/dayjs@1.11.23/ https://cdn.jsdelivr.net https://api.github.com https://*.githubusercontent.com https://www.githubstatus.com",
     "worker-src 'self' blob:",
     "manifest-src 'self' blob:",
     "media-src blob:",

@@ -1927,6 +1927,8 @@
     "tpl.reviewsStarAriaOne": "{star} star, {count} review",
     "tpl.ritualStepTag": "Step {n}: {category}",
     "tpl.saveForLater": "Save {product} for later",
+    "tpl.searchAddVariant": "Add {product}: choose {variant}",
+    "tpl.searchAddVariantOptions": "Add {product}: choose options",
     "tpl.searchNoResults": "No results found for {query}",
     "tpl.searchResultsFound": "Found {products}, {events}, and {faqs} for {query}",
     "tpl.searchResultsFoundWithJournal": "Found {products}, {journal}, {events}, and {faqs} for {query}",

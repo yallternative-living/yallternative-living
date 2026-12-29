@@ -1,11 +1,11 @@
-# yaml-language-server: $schema=https://unpkg.com/@sveltia/cms@5.1.0/schema/sveltia-cms.json
+# yaml-language-server: $schema=https://unpkg.com/@sveltia/cms@5.26.2/schema/sveltia-cms.json
 # ^ pinned to the version in admin/index.html; bump both together.
 #
 # Y'ALLTERNATIVE LIVING -- Sveltia CMS configuration
 # ----------------------------------------------------------------------
 # This is the editor Savanna uses at /admin instead of hand-editing JSON
-# files in a text editor. It's split into seven separate top-level
-# sections in the /admin sidebar (in this order), on purpose, so Savanna sees exactly
+# files in a text editor. The 7 everyday sections live in the primary
+# /admin sidebar (in this order), on purpose, so Savanna sees exactly
 # what she can do at a glance instead of hunting through one generic
 # "catalog" menu:
 #   - Products                     -- assets/data/products/*.json (one file per product)
@@ -15,6 +15,8 @@
 #   - Customer Reviews             -- assets/data/site-reviews.json
 #   - Site Settings                -- assets/data/content.json
 #   - Quiz                         -- assets/data/quiz.json
+# Social Feed Backup (assets/data/social-feed.json, admin: true) lives
+# under Administration → Site Settings.
 #
 # Products and the Journal are Sveltia `folder collections` (one JSON file per item):
 # they show full table/grid lists with search, sorting, and 'New Item' buttons.
@@ -57,7 +59,7 @@
 # board in the sidebar, and **Publish** merges the PR and deletes the
 # branch -- one build per body of work, which is the "Batch" rule from
 # AGENTS.md applied to the CMS. Checked against the pinned bundle
-# (@sveltia/cms 5.1.0 ships the Editorial Workflow board and only warns
+# (@sveltia/cms 5.26.2 ships the Editorial Workflow board and only warns
 # for backends other than GitHub/GitLab) and sveltiacms.app/en/docs/
 # workflows/editorial. Two side effects worth knowing: each CMS pull
 # request runs .github/workflows/test.yml like any other PR (free on a
@@ -72,7 +74,15 @@
 # merges branches whose changes stay inside what this file lets Sveltia
 # write (assets/data/*.json and assets/img/ uploads); a `cms/*` branch that
 # touches anything else is refused with an error and never auto-published.
-publish_mode: editorial_workflow
+#
+# Sveltia 5.26.2 defaults `allow_incomplete_drafts: true`, which skips
+# `required: true` checks and `CMS.registerValidator()` on Save. Because
+# Savanna's workflow is "Hit Save and Done" with cms-publish.yml publishing
+# `cms/*` branches directly from Draft, `allow_incomplete_drafts: false`
+# keeps required fields and inline validation enforced on Save.
+publish_mode:
+  type: editorial_workflow
+  allow_incomplete_drafts: false
 
 backend:
   name: github
@@ -105,6 +115,24 @@ app_title: "Y'allternative Living"
 logo:
   src: /assets/img/logo.png
   show_in_header: true
+
+# Brand theme tokens matching assets/css/styles.css (warm whiskey accent,
+# leather/parchment neutrals, self-hosted DM Sans & Gloock from admin.css).
+theme:
+  colors:
+    accent:
+      light: "#7f4a13"
+      dark: "#d69b5c"
+    neutral:
+      light: "#5b4d3d"
+      dark: "#4a3a2e"
+    background:
+      light: "#f1e9d8"
+      dark: "#17130f"
+  fonts:
+    body: "'DM Sans', system-ui, -apple-system, sans-serif"
+    heading: "'Gloock', Georgia, serif"
+  border_radius: 6
 
 # media_folder = where uploads are stored in the repo; public_folder = the path
 # written into products.json for each uploaded image. Both are /assets/img.
@@ -143,7 +171,6 @@ media_libraries:
       folders: [global]
       slugify_filename: true
       max_file_size: 26214400 # 25 MB (25 * 1024 * 1024)
-      accept: "image/jpeg,image/png,image/webp,image/heic,image/heif"
       transformations:
         raster_image:
           format: webp
@@ -171,6 +198,8 @@ collections:
     summary: "{{name}} — ${{price}} ({{category}})"
     preview_path: "products/{{fields.id}}.html"
     aliases_field: false
+    pagination:
+      per_page: 25
     search_fields: [name, blurb, category, id]
     sortable_fields:
       fields: [name, price, stock, category]
@@ -361,9 +390,9 @@ collections:
                 label: "Option name"
                 widget: string
                 pattern:
-                  - "^(?!.*\\d(?! oz\\b)\\s*[oO][zZ]\\b)[^\\[\\]|]+$"
-                  - "Do not use [ ] or |, and write ounce sizes with one space and lowercase oz (e.g. 2 oz)."
-                hint: "e.g. 8 oz, Lavender, or Preset $25 for gift cards (gift card options must start with Preset $). Don't use [ ] or | — they break the cart."
+                  - "^[^\\[\\]|]+$"
+                  - "Do not use [ ] or | — they break the shopping cart."
+                hint: "e.g. 8 oz, Lavender, or Preset $25 for gift cards (gift card options must start with Preset $). Typing '2oz' is auto-tidied to '2 oz' on save. Don't use [ ] or | — they break the cart."
               - {
                   name: priceDelta,
                   label: "Price difference",
@@ -798,6 +827,8 @@ collections:
     summary: "{{title}} ({{date}})"
     preview_path: "journal/{{slug}}.html"
     aliases_field: false
+    pagination:
+      per_page: 25
     search_fields: [title, excerpt, tags]
     sortable_fields:
       fields: [date, title]
@@ -1155,8 +1186,8 @@ singletons:
               label: "Qualifying variant",
               widget: string,
               required: false,
-              pattern: ["^$|^(?!.*\\d(?! oz\\b)\\s*[oO][zZ]\\b)[^\\[\\]|]+$", "Write ounce sizes with one space and lowercase oz (e.g. 2 oz), without [ ] or |, or leave blank."],
-              hint: "e.g. 2 oz. Leave blank to count every size in the category."
+              pattern: ["^$|^[^\\[\\]|]+$", "Do not use [ ] or | — they break the shopping cart (or leave blank)."],
+              hint: "e.g. 2 oz (typing '2oz' is auto-tidied to '2 oz' on save). Leave blank to count every size in the category."
             }
           - {
               name: minQuantity,
@@ -1198,6 +1229,7 @@ singletons:
       - name: sales
         label: "Category sales"
         widget: list
+        required: false
         label_singular: Sale
         add_to_top: true
         collapsed: true
@@ -1723,7 +1755,7 @@ singletons:
               hint: "Optional final day for weekend events."
             }
           - { name: dateLabel, label: "Date as shown", widget: string, hint: "e.g. June 2026" }
-          - { name: emoji, widget: hidden, required: false }
+          - { name: emoji, widget: hidden }
           - { name: location, label: "Location", widget: string, required: false }
           - {
               name: venue,
@@ -1746,7 +1778,7 @@ singletons:
               required: false
             }
           - { name: type, label: "Type", widget: string, required: false }
-          - { name: url, widget: hidden, required: false }
+          - { name: url, widget: hidden }
           - {
               name: note,
               label: "Note",
@@ -2184,7 +2216,7 @@ singletons:
             label: "Site · Behold Instagram Feed ID"
             widget: string
             required: false
-            hint: "Usually leave alone unless connecting a new Behold feed. Leave blank to show your Social Feed Backup photos instead. Your feed ID stays saved if the social media feed is turned off."
+            hint: "Usually leave alone unless connecting a new Behold feed. Leave blank to show your Social Feed Backup photos (under Administration → Site Settings) instead. Your feed ID stays saved if the social media feed is turned off."
           - {
               name: enableCountdownTicker,
               label: "Site · Show event countdown ticker",
@@ -2608,8 +2640,8 @@ singletons:
           # a Stripe secret key (sk_live_/sk_test_) in the public repo. Enforced
           # by SITE_ID_RULES in scripts/build-site-data.js. Left declared so the
           # CMS preserves saved values instead of dropping them.
-          - { name: stripePublishableKey, widget: hidden, required: false, default: "" }
-          - { name: turnstileSiteKey, widget: hidden, required: false, default: "" }
+          - { name: stripePublishableKey, widget: hidden, default: "" }
+          - { name: turnstileSiteKey, widget: hidden, default: "" }
 
           # --- Connection codes (paste once, rarely touched) ------------
           # Hidden on purpose: these are pasted once from another dashboard and
@@ -2913,7 +2945,7 @@ singletons:
             collapsed: true
             fields:
               - { name: giftSetsTitle, label: "“Gift Sets” heading", widget: string }
-              - { name: faqBannerTitle, widget: hidden, required: false }
+              - { name: faqBannerTitle, widget: hidden }
               - { name: customTitle, label: "Custom Orders band — heading", widget: string }
               - { name: customText, label: "Custom Orders band — text", widget: text }
               - { name: reviewsTitle, label: "“Customer Reviews” heading", widget: string }
@@ -3284,7 +3316,7 @@ singletons:
         fields:
           - { name: title, label: "Question", widget: string }
           - { name: subtitle, label: "Question subtitle", widget: string, required: false }
-          - { name: step, widget: hidden, required: false }
+          - { name: step, widget: hidden }
           - name: type
             label: "Step mode"
             widget: select
@@ -3437,6 +3469,7 @@ singletons:
   # ==================================================================
   - name: socialFeed
     label: "Social Feed Backup"
+    admin: true
     preview_path: "index.html"
     icon: photo_library
     file: assets/data/social-feed.json

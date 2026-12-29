@@ -358,9 +358,9 @@ the event still books the order.
 **What must never happen.** A failure here must not reach the webhook's response.
 A non-2xx makes Stripe redeliver, which re-runs the money path, and no dashboard
 number is worth that. The send is fire-and-forget behind `ctx.waitUntil` with a
-3-second `AbortController` timeout, every failure is logged rather than thrown,
-and the call site is deliberately outside the `failures` array the other steps
-push to.
+3-second `AbortSignal.timeout(3000)` deadline, every failure is logged rather
+than thrown, and the call site is deliberately outside the `failures` array the
+other steps push to.
 
 **No personal data leaves the Worker.** Not the buyer's address, not their name,
 and not the Stripe session id, that id is the token `/api/order-summary` looks
