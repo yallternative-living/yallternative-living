@@ -3831,6 +3831,98 @@ section {
   }
 }
 
+@media (max-width: 600px), (max-height: 500px) {
+  .wish-drawer-head {
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 16px 8px;
+  }
+  .wish-drawer-body {
+    padding: 4px 16px;
+  }
+  .wish-item {
+    gap: 12px;
+    padding: 12px 0;
+  }
+}
+
+@media (max-width: 600px) {
+  .wish-drawer-foot:not([hidden]) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+  .wish-drawer-foot .btn-block {
+    margin-top: 0;
+    min-height: 44px;
+    padding: 8px 10px;
+    font-size: 0.8rem;
+    line-height: 1.2;
+    white-space: normal;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .wish-drawer-foot .btn-block:not([hidden]) ~ .btn-block {
+    margin-top: 0;
+  }
+  .wish-drawer-foot .wish-add-all-btn {
+    grid-column: 1 / -1;
+    font-size: 0.88rem;
+  }
+  .wish-drawer-foot [hidden] {
+    display: none;
+  }
+  .wish-drawer-foot .wish-share-fallback,
+  .wish-drawer-foot > p {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+  .wish-drawer-foot > p {
+    font-size: 0.72rem;
+    line-height: 1.35;
+  }
+}
+
+@media (max-height: 500px) {
+  .wish-drawer-head {
+    padding: calc(4px + env(safe-area-inset-top, 0px)) 16px 4px;
+  }
+  .wish-drawer-foot:not([hidden]) {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    padding: 6px 16px calc(6px + env(safe-area-inset-bottom, 0px));
+  }
+  .wish-drawer-foot:not([hidden]):has(.wish-add-all-btn[hidden]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .wish-drawer-foot .btn-block {
+    grid-column: auto;
+    margin-top: 0;
+    min-height: 44px;
+    padding: 6px 8px;
+    font-size: 0.75rem;
+    line-height: 1.15;
+    white-space: normal;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .wish-drawer-foot .btn-block:not([hidden]) ~ .btn-block {
+    margin-top: 0;
+  }
+  .wish-drawer-foot [hidden] {
+    display: none;
+  }
+  .wish-drawer-foot .wish-share-fallback {
+    grid-column: 1 / -1;
+    margin-top: 2px;
+  }
+  .wish-drawer-foot > p[data-i18n="wish.storageNote"] {
+    display: none;
+  }
+}
+
 .wish-share-fallback {
   margin-top: 10px;
 }
