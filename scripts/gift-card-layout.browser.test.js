@@ -1160,6 +1160,164 @@ async function run() {
       check(`${tag}zero uncaught page errors`, pageErrors.length === 0, pageErrors.join("; "));
       await page.close();
     }
+
+    // ---- Mobile 16px font-size floor & desktop font-size preservation ----
+    // Prevents iOS Safari auto-zoom on focus for gift card configurator,
+    // balance check, and wishlist share fallback inputs on mobile / coarse
+    // pointer viewports while preserving <16px desktop typography.
+    const FONT_FLOOR_VIEWPORTS = [
+      { width: 360, height: 640, isMobile: true, hasTouch: true, expectFloor: true },
+      { width: 390, height: 844, isMobile: true, hasTouch: true, expectFloor: true },
+      { width: 640, height: 360, isMobile: true, hasTouch: true, expectFloor: true },
+      { width: 1280, height: 800, isMobile: false, hasTouch: false, expectFloor: false }
+    ];
+    const GIFT_CARD_INPUT_SELECTORS = [
+      "#giftRecipientEmail",
+      "#giftSenderName",
+      "#giftMessage",
+      "#giftDeliverOn",
+      "#giftCardBalanceInput"
+    ];
+
+    for (const vp of FONT_FLOOR_VIEWPORTS) {
+      const label = `${vp.width}x${vp.height} ${vp.expectFloor ? "mobile" : "desktop"}`;
+      const page = await browser.newPage();
+      const pageErrors = [];
+      page.on("pageerror", (err) => pageErrors.push(err.message));
+
+      await page.evaluateOnNewDocument(() => {
+        try {
+          localStorage.removeItem("yl-lang");
+          localStorage.setItem("yl-wishlist", JSON.stringify(["yallternative-gift-card"]));
+        } catch {
+          /* ignore */
+        }
+        try {
+          Object.defineProperty(navigator, "clipboard", {
+            configurable: true,
+            value: {
+              writeText: () => Promise.reject(new Error("clipboard blocked in test"))
+            }
+          });
+        } catch {
+          /* ignore */
+        }
+      });
+
+      await page.setViewport({
+        width: vp.width,
+        height: vp.height,
+        deviceScaleFactor: 1,
+        isMobile: vp.isMobile,
+        hasTouch: vp.hasTouch
+      });
+
+      await page.goto(base + "/products/yallternative-gift-card.html", {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+
+      const giftCardMetrics = await page.evaluate((selectors) => {
+        const controls = selectors.map((sel) => {
+          const el = document.querySelector(sel);
+          if (!el) return { sel, exists: false, visible: false, fontSize: 0, overRight: 0 };
+          const cs = getComputedStyle(el);
+          const rect = el.getBoundingClientRect();
+          const parent = el.parentElement;
+          const parentRect = parent ? parent.getBoundingClientRect() : null;
+          return {
+            sel,
+            exists: true,
+            visible:
+              cs.display !== "none" &&
+              cs.visibility !== "hidden" &&
+              rect.width > 0 &&
+              rect.height > 0,
+            fontSize: Number(parseFloat(cs.fontSize).toFixed(2)),
+            overRight: parentRect ? Math.round((rect.right - parentRect.right) * 10) / 10 : 0
+          };
+        });
+        return {
+          controls,
+          docOverflow: document.documentElement.scrollWidth > window.innerWidth,
+          scrollWidth: document.documentElement.scrollWidth,
+          innerWidth: window.innerWidth
+        };
+      }, GIFT_CARD_INPUT_SELECTORS);
+
+      const allGiftExistAndVisible =
+        giftCardMetrics.controls.length === GIFT_CARD_INPUT_SELECTORS.length &&
+        giftCardMetrics.controls.every((c) => c.exists && c.visible);
+      const giftFontOk = vp.expectFloor
+        ? giftCardMetrics.controls.every((c) => c.fontSize >= 16)
+        : giftCardMetrics.controls.every((c) => c.fontSize > 0 && c.fontSize < 16);
+      const giftNoControlOverflow = giftCardMetrics.controls.every((c) => c.overRight <= 0.5);
+
+      check(
+        `Font floor (${label}): gift card inputs (${GIFT_CARD_INPUT_SELECTORS.join(", ")}) compute to ${vp.expectFloor ? ">= 16px" : "< 16px"} with zero overflow`,
+        allGiftExistAndVisible &&
+          giftFontOk &&
+          !giftCardMetrics.docOverflow &&
+          giftNoControlOverflow,
+        JSON.stringify(giftCardMetrics)
+      );
+
+      // Open wishlist drawer and trigger the share URL fallback row so .wish-share-input is visible
+      await page.click("#wishToggle");
+      await page.waitForSelector("#wishDrawer.open #wishShareBtn", { timeout: 5000 });
+      await page.click("#wishShareBtn");
+      await page.waitForSelector("#wishShareFallback:not([hidden]) .wish-share-input", {
+        timeout: 5000
+      });
+
+      const wishMetrics = await page.evaluate(() => {
+        const input = document.querySelector(".wish-share-input");
+        const drawer = document.getElementById("wishDrawer");
+        const row = document.querySelector(".wish-share-fallback-row");
+        if (!input) return { exists: false };
+        const cs = getComputedStyle(input);
+        const rect = input.getBoundingClientRect();
+        const rowRect = row ? row.getBoundingClientRect() : null;
+        return {
+          exists: true,
+          visible:
+            cs.display !== "none" &&
+            cs.visibility !== "hidden" &&
+            rect.width > 0 &&
+            rect.height > 0,
+          fontSize: Number(parseFloat(cs.fontSize).toFixed(2)),
+          valueLength: input.value.length,
+          docOverflow: document.documentElement.scrollWidth > window.innerWidth,
+          drawerOverflow: drawer ? drawer.scrollWidth > drawer.clientWidth + 1 : false,
+          rowOverflow: row ? row.scrollWidth > row.clientWidth + 1 : false,
+          inputExceedsRow: rowRect ? rect.right - rowRect.right > 0.5 : false
+        };
+      });
+
+      const wishFontOk = vp.expectFloor
+        ? wishMetrics.fontSize >= 16
+        : wishMetrics.fontSize > 0 && wishMetrics.fontSize < 16;
+
+      check(
+        `Font floor (${label}): .wish-share-input computes to ${vp.expectFloor ? ">= 16px" : "< 16px"} with zero overflow`,
+        wishMetrics.exists &&
+          wishMetrics.visible &&
+          wishMetrics.valueLength > 0 &&
+          wishFontOk &&
+          !wishMetrics.docOverflow &&
+          !wishMetrics.drawerOverflow &&
+          !wishMetrics.rowOverflow &&
+          !wishMetrics.inputExceedsRow,
+        JSON.stringify(wishMetrics)
+      );
+
+      check(
+        `Font floor (${label}): zero uncaught page errors`,
+        pageErrors.length === 0,
+        pageErrors.join("; ")
+      );
+      await page.close();
+    }
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));
