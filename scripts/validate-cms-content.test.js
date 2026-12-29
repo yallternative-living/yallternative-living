@@ -17,7 +17,11 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const yaml = require("js-yaml");
-const { validateCmsContent, closeValidationWindow } = require("./validate-cms-content.js");
+const {
+  installUint8ArrayPolyfills,
+  validateCmsContent,
+  closeValidationWindow
+} = require("./validate-cms-content.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const CONFIG_PATH = path.join(ROOT, "admin", "config.yml");
@@ -224,6 +228,62 @@ async function runTests() {
         pkgVer,
         `scripts/build-security-headers.js @sveltia/cms@${headersMatch[1]} does not match package.json ${pkgVer}`
       );
+    });
+
+    await test("7. Node 24 Uint8Array hex/base64 polyfill works and supports Sveltia schema hashing", async () => {
+      const origDescriptors = {
+        toHex: Object.getOwnPropertyDescriptor(Uint8Array.prototype, "toHex"),
+        toBase64: Object.getOwnPropertyDescriptor(Uint8Array.prototype, "toBase64"),
+        fromHex: Object.getOwnPropertyDescriptor(Uint8Array, "fromHex"),
+        fromBase64: Object.getOwnPropertyDescriptor(Uint8Array, "fromBase64")
+      };
+
+      try {
+        delete Uint8Array.prototype.toHex;
+        delete Uint8Array.prototype.toBase64;
+        delete Uint8Array.fromHex;
+        delete Uint8Array.fromBase64;
+
+        installUint8ArrayPolyfills(Uint8Array);
+
+        assert.strictEqual(new Uint8Array([0x0a, 0xff]).toHex(), "0aff");
+        const backing = new Uint8Array([0xde, 0xad, 0xbe, 0xef]);
+        const sliced = backing.subarray(1, 3);
+        assert.strictEqual(sliced.byteOffset, 1);
+        assert.strictEqual(sliced.toHex(), "adbe");
+
+        assert.deepStrictEqual([...Uint8Array.fromHex("0aff")], [0x0a, 0xff]);
+        assert.throws(() => Uint8Array.fromHex("abc"), SyntaxError);
+        assert.throws(() => Uint8Array.fromHex("zz"), SyntaxError);
+
+        const sample = new Uint8Array([0xfb, 0xff, 0xfe]);
+        assert.strictEqual(sample.toBase64(), "+//+");
+        assert.strictEqual(sample.toBase64({ alphabet: "base64url", omitPadding: true }), "-__-");
+        assert.deepStrictEqual([...Uint8Array.fromBase64("+//+")], [0xfb, 0xff, 0xfe]);
+        assert.deepStrictEqual(
+          [...Uint8Array.fromBase64("-__-", { alphabet: "base64url" })],
+          [0xfb, 0xff, 0xfe]
+        );
+
+        const result = await validateCmsContent({
+          root: ROOT,
+          config: structuredClone(baseConfig),
+          silent: true
+        });
+        assert.strictEqual(result.ok, true, "expected ok === true with polyfilled Uint8Array");
+        assert.strictEqual(result.errors.length, 0);
+        assert.strictEqual(result.warnings.length, 0);
+      } finally {
+        for (const [key, desc] of Object.entries(origDescriptors)) {
+          const targetObj =
+            key === "fromHex" || key === "fromBase64" ? Uint8Array : Uint8Array.prototype;
+          if (desc) {
+            Object.defineProperty(targetObj, key, desc);
+          } else {
+            delete targetObj[key];
+          }
+        }
+      }
     });
   } finally {
     await closeValidationWindow();

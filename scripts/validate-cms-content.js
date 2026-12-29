@@ -24,6 +24,62 @@ const CONFIG_PATH = path.join(ROOT, "admin/config.yml");
 let validationWindow = null;
 let cachedCms = null;
 
+/**
+ * Polyfills ES2025 Uint8Array hex/base64 helpers missing on Node 24 LTS (CI).
+ * `@sveltia/cms@5.26.2`'s `getHash` calls `new Uint8Array(i).toHex()`, which
+ * crashes without this when running under Node 24 instead of Node 25+.
+ *
+ * @param {Uint8ArrayConstructor} [target]
+ */
+function installUint8ArrayPolyfills(target = Uint8Array) {
+  const proto = target.prototype;
+  if (typeof proto.toHex !== "function") {
+    Object.defineProperty(proto, "toHex", {
+      value: function toHex() {
+        return Buffer.from(this.buffer, this.byteOffset, this.byteLength).toString("hex");
+      },
+      configurable: true,
+      writable: true
+    });
+  }
+  if (typeof proto.toBase64 !== "function") {
+    Object.defineProperty(proto, "toBase64", {
+      value: function toBase64(options) {
+        const encoding = options && options.alphabet === "base64url" ? "base64url" : "base64";
+        const out = Buffer.from(this.buffer, this.byteOffset, this.byteLength).toString(encoding);
+        return options && options.omitPadding === true ? out.replace(/=+$/, "") : out;
+      },
+      configurable: true,
+      writable: true
+    });
+  }
+  if (typeof target.fromHex !== "function") {
+    Object.defineProperty(target, "fromHex", {
+      value: function fromHex(str) {
+        if (typeof str !== "string" || str.length % 2 !== 0 || !/^[0-9a-fA-F]*$/.test(str)) {
+          throw new SyntaxError("Invalid hex string");
+        }
+        return new target(Buffer.from(str, "hex"));
+      },
+      configurable: true,
+      writable: true
+    });
+  }
+  if (typeof target.fromBase64 !== "function") {
+    Object.defineProperty(target, "fromBase64", {
+      value: function fromBase64(str, options) {
+        if (typeof str !== "string") {
+          throw new TypeError("Expected base64 string");
+        }
+        const encoding = options && options.alphabet === "base64url" ? "base64url" : "base64";
+        return new target(Buffer.from(str, encoding));
+      },
+      configurable: true,
+      writable: true
+    });
+  }
+}
+
 function installHappyDomGlobals(WindowCtor) {
   const win = new WindowCtor({ url: "http://localhost/" });
   // Node 24 defines built-in lazy localStorage/sessionStorage getters on
@@ -46,6 +102,7 @@ function installHappyDomGlobals(WindowCtor) {
 }
 
 async function ensureValidationContext() {
+  installUint8ArrayPolyfills();
   if (!validationWindow) {
     const { Window } = await import("happy-dom");
     validationWindow = installHappyDomGlobals(Window);
@@ -260,6 +317,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  installUint8ArrayPolyfills,
   validateCmsContent,
   closeValidationWindow
 };
