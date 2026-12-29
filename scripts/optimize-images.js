@@ -34,10 +34,10 @@
    new photo gets the same fast, responsive treatment automatically
    -- nobody has to remember a manual conversion step.
 
-   This is a dev-time build tool only. Requires the "sharp"
-   devDependency (see package.json). The deployed site itself
-   stays 100% static HTML/CSS/JS -- sharp never ships, it just
-   pre-generates files that get committed/deployed alongside
+   This is a deploy-time build tool only. Requires the "sharp"
+   package in package.json dependencies. The deployed site itself
+   stays 100% static HTML/CSS/JS -- sharp never ships to dist/, it
+   just pre-generates files that get committed/deployed alongside
    everything else.
    ========================================================== */
 
@@ -45,14 +45,13 @@ const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 
-// sharp is a devDependency, and this script now runs as the first step of
-// every deploy (see netlify.toml). If a host ever skips
-// devDependencies -- setting NODE_ENV=production is the usual way -- a hard
-// require here would abort the whole build, which on this site means a CMS
-// edit silently never goes live. Photos being unoptimized is a slow page;
-// a failed deploy is no page at all, so degrade instead of dying: warn,
-// leave whatever variants are already committed in place, and let the rest
-// of the build run.
+// sharp is a deploy-time build tool in package.json's dependencies, and this
+// script runs as the first step of every deploy (see netlify.toml). If a host
+// or local checkout ever runs without dependencies installed, a hard require
+// here would abort the whole build, which on this site means a CMS edit
+// silently never goes live. Photos being unoptimized is a slow page; a failed
+// deploy is no page at all, so degrade instead of dying: warn, leave whatever
+// variants are already committed in place, and let the rest of the build run.
 const IS_CHECK_MODE = process.argv.indexOf("--check") !== -1;
 const REQUIRE_SHARP =
   process.argv.indexOf("--require-sharp") !== -1 ||
@@ -73,16 +72,16 @@ if (!IS_CHECK_MODE) {
       "\n[optimize-images] sharp is not installed -- skipping image optimization.\n" +
         "  Already-committed AVIF/WebP variants still ship; only brand-new photos\n" +
         "  stay full-size. Run `npm install` locally, or make sure the deploy\n" +
-        "  installs devDependencies, then re-run to generate the missing ones.\n"
+        "  installs dependencies, then re-run to generate the missing ones.\n"
     );
     process.exit(0);
   }
 }
 
-// Same degrade-instead-of-dying reasoning as sharp above: prettier is a
-// devDependency too, and a host that skips devDependencies must still be
-// able to finish a build (with an unformatted manifest, see writeManifest())
-// rather than crash.
+// prettier stays in devDependencies and is omitted during Netlify deploys
+// (`NPM_FLAGS = "--omit=dev"`). Tolerate its absence here so deploys still
+// finish cleanly (scripts/minify-assets.js minifies image-manifest.js
+// immediately afterward, while local `npm run optimize-images` formats it).
 let prettier;
 try {
   prettier = require("prettier");
