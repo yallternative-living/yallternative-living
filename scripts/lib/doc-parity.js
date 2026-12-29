@@ -6332,7 +6332,7 @@ function fontMentionedInSnippet(snippet, fontFile) {
 }
 
 /**
- * 29) Developer, font, and setup guides parity:
+ * 30) Developer, font, and setup guides parity:
  *     - Self-hosted `.woff2` files across `assets/fonts/`, `assets/css/styles.css`,
  *       and `sw.js` `ASSETS_TO_CACHE` match all four font mentions in
  *       `docs/DEVELOPMENT.md` and `docs/SELF-HOSTING-FONTS.md` (§1 & §5).

@@ -440,6 +440,57 @@ assert(
   "admin/index.html contains zero inline on* event handlers"
 );
 
+// Sveltia UI CSS token parity guard (@sveltia/cms@5.26.2 / @sveltia/ui@0.113.1)
+{
+  const sveltiaBundlePath = path.join(ROOT, "node_modules/@sveltia/cms/dist/sveltia-cms.js");
+  const sveltiaBundle = fs.readFileSync(sveltiaBundlePath, "utf8");
+  const adminCssNoComments = adminCss.replace(/\/\*[\s\S]*?\*\//g, "");
+  const suiTokens = [...new Set(adminCssNoComments.match(/--sui-[a-z0-9-]+/g) || [])].sort();
+  assert(
+    suiTokens.length >= 10,
+    `admin/admin.css references at least 10 --sui-* tokens (found ${suiTokens.length})`
+  );
+  const missingSuiTokens = suiTokens.filter((tok) => !sveltiaBundle.includes(tok + ":"));
+  assert(
+    missingSuiTokens.length === 0,
+    `all --sui-* tokens in admin/admin.css are defined in @sveltia/cms@5.26.2 (missing: ${missingSuiTokens.join(", ") || "none"})`
+  );
+
+  const signInWithMatch = adminCssNoComments.match(
+    /button\[data-label\*="Sign In with"\]\s*\{([^}]*)\}/
+  );
+  const signInWithBlock = signInWithMatch ? signInWithMatch[1] : "";
+  assert(
+    signInWithBlock.includes("--sui-button-primary-color") &&
+      !signInWithBlock.includes("--sui-button-primary-foreground-color") &&
+      !signInWithBlock.includes("--sui-primary-accent-color-inverted"),
+    'admin/admin.css button[data-label*="Sign In with"] references --sui-button-primary-color without removed Sveltia tokens'
+  );
+
+  const signInWithHoverMatch = adminCssNoComments.match(
+    /button\[data-label\*="Sign In with"\]:hover,\s*button\[data-label\*="Sign In with"\]:focus-visible\s*\{([^}]*)\}/
+  );
+  const signInWithHoverBlock = signInWithHoverMatch ? signInWithHoverMatch[1] : "";
+  assert(
+    signInWithHoverBlock.includes("--sui-button-primary-color-hover") &&
+      !signInWithHoverBlock.includes("--sui-button-primary-foreground-color-focus") &&
+      !signInWithHoverBlock.includes("--sui-button-primary-background-color-focus") &&
+      !signInWithHoverBlock.includes("--sui-primary-accent-color-inverted") &&
+      !signInWithHoverBlock.includes("--sui-primary-accent-color-light"),
+    'admin/admin.css button[data-label*="Sign In with"]:hover/:focus-visible uses Sveltia 5.26.2 hover tokens'
+  );
+
+  const accessTokenMatch = adminCssNoComments.match(
+    /button\[data-label="Sign In Using Access Token"\]\s*\{([^}]*)\}/
+  );
+  const accessTokenBlock = accessTokenMatch ? accessTokenMatch[1] : "";
+  assert(
+    accessTokenBlock.includes("--sui-color-text-secondary") &&
+      !accessTokenBlock.includes("#6b7280"),
+    'admin/admin.css button[data-label="Sign In Using Access Token"] references --sui-color-text-secondary without #6b7280 fallback'
+  );
+}
+
 /* ============================================================================
    4b. Live Inventory Waitlist, Steppers, Market Prep Sheet & Social Post Copy
    ============================================================================ */

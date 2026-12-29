@@ -95,7 +95,8 @@
     Duplicate: "Make a copy of this entry — great for launching a new scent or similar product.",
     "Sign In with GitHub": "Sign in to the shop editor with your GitHub account (recommended for everyday use).",
     "Sign In Using Access Token": "Backup sign-in using a saved access key if Sign In with GitHub is unavailable.",
-    "Cancel Editing": "Go back to the list (asks first if you have unsaved changes)."
+    "Cancel Editing": "Go back to the list (asks first if you have unsaved changes).",
+    Administration: "Rarely touched settings like Social Feed Backup."
   };
 
   var labels = {};
@@ -5142,7 +5143,9 @@
    * `CMS.registerValidator()` return shape (`{ [dotKeyPath]: string[] }`).
    * Bracket indices (`variants.options[0].priceDelta`) are converted to
    * Sveltia dot paths (`variants.options.0.priceDelta`) so inline errors attach
-   * directly to the offending field.
+   * directly to the offending field. Entry-level / non-schema fallback paths
+   * (`copy`, `ingredientsLabel`, `questions.*.options.*.concerns`) map to `""`
+   * (Sveltia's whole-entry keyPath) so Sveltia never warns about unknown fields.
    */
   function formatValidatorFieldErrors(errors) {
     var map = {};
@@ -5151,9 +5154,14 @@
       var issue = errors[i];
       if (!issue || !issue.message) continue;
       var rawPath = typeof issue.fieldPath === "string" ? issue.fieldPath.trim() : "";
-      var keyPath = rawPath
-        .replace(/\[(\d+)\]/g, ".$1")
-        .replace(/^\.+/, "");
+      var keyPath = rawPath.replace(/\[(\d+)\]/g, ".$1").replace(/^\.+/, "");
+      if (
+        keyPath === "copy" ||
+        keyPath === "ingredientsLabel" ||
+        /^questions\.\d+\.options\.\d+\.concerns$/.test(keyPath)
+      ) {
+        keyPath = "";
+      }
       var text = issue.fix ? issue.message + " " + issue.fix : issue.message;
       if (!map[keyPath]) {
         map[keyPath] = [text];
@@ -5165,16 +5173,19 @@
   }
 
   /**
-   * Draft-friendly inline field validator registered via Sveltia 5.22+'s
-   * `CMS.registerValidator()`. Under `editorial_workflow`, Sveltia skips this
-   * when saving an incomplete draft and runs it before Review / Ready / Publish.
-   * Normalizes decimals, auto-IDs, and ounce labels first so auto-tidied values
-   * like "2oz" never trigger false inline errors.
+   * Inline field validator registered via Sveltia 5.22+'s
+   * `CMS.registerValidator()`. With `publish_mode.allow_incomplete_drafts: false`,
+   * Sveltia runs this validator on Save (and via Sveltia's 300ms live debounced
+   * reruns) and natively awaits the returned Promise, while
+   * `handlePreSaveValidate` remains as defense-in-depth for warnings and
+   * `recordSessionSave()`. Normalizes decimals, auto-IDs, and ounce labels first
+   * so auto-tidied values like "2oz" never trigger false inline errors.
    */
-  function handleCmsValidator(params) {
+  async function handleCmsValidator(params) {
+    var opts = params || {};
+    if (opts.signal && opts.signal.aborted) return undefined;
     var rules = getValidationRules();
     if (!rules || typeof rules.validateEntry !== "function") return undefined;
-    var opts = params || {};
     var target =
       opts.collection === "_singletons"
         ? typeof opts.file === "string" && opts.file.trim()
@@ -5188,20 +5199,42 @@
     var plainData = normalizeDecimalsInValue(toPlainValue(opts.data), "");
     plainData = ensureAutoIdsInValue(plainData);
     plainData = normalizeOzLabelsInValue(plainData);
+    var hasSlug = typeof opts.slug === "string" && opts.slug.trim();
     if (
       (target === "products" || target === "journal") &&
       plainData &&
       typeof plainData === "object" &&
       !plainData.id &&
-      typeof opts.slug === "string" &&
-      opts.slug.trim()
+      hasSlug
     ) {
       plainData = Object.assign({}, plainData, { id: opts.slug.trim() });
+    } else if (
+      target === "products" &&
+      plainData &&
+      typeof plainData === "object" &&
+      !plainData.id &&
+      !hasSlug &&
+      typeof plainData.name === "string" &&
+      plainData.name.trim()
+    ) {
+      var derivedId = slugifyProductId(plainData.name);
+      if (derivedId) plainData = Object.assign({}, plainData, { id: derivedId });
     }
 
-    var ctx =
-      opts.context ||
-      (cachedValidationContext && !pendingBranchSyncIncomplete ? cachedValidationContext : {});
+    var ctx;
+    if (opts.context) {
+      ctx = opts.context;
+    } else if (cachedValidationContext && !pendingBranchSyncIncomplete) {
+      ctx = cachedValidationContext;
+    } else {
+      try {
+        ctx = (await loadValidationContext()) || {};
+      } catch (err) {
+        ctx = {};
+      }
+      if (opts.signal && opts.signal.aborted) return undefined;
+    }
+
     var result = rules.validateEntry(target, plainData, ctx);
     if (!result || !Array.isArray(result.errors) || result.errors.length === 0) {
       return undefined;

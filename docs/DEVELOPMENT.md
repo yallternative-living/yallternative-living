@@ -1418,8 +1418,9 @@ command documented in `admin/index.html`) or `/admin` will refuse to load.
 **What's already built and wired in (nothing left for me to do here):**
 
 - `admin/index.html`, the exact CDN-loader snippet from Sveltia's own
-  docs (no local install, no build step; it loads pinned `@sveltia/cms@5.26.2`
-  with SRI straight from unpkg.com).
+  docs (no build step; the browser loads pinned `@sveltia/cms@5.26.2` with SRI
+  straight from unpkg.com, while `package.json` pins `@sveltia/cms@5.26.2` in
+  `devDependencies` solely for the CI `npm run test:cms-schema` gate).
 - `admin/config.yml`, the full field schema, mapped 1:1 to the canonical catalog
   sources — the `assets/data/products/*.json` folder collection (per-product
   fields including variants/ratings/stock/ingredients) and

@@ -9097,21 +9097,38 @@ assert(
         fieldPath: "price",
         message: "Must be positive.",
         fix: ""
+      },
+      {
+        fieldPath: "copy",
+        message: "No prescription.",
+        fix: ""
+      },
+      {
+        fieldPath: "ingredientsLabel",
+        message: "Must be text.",
+        fix: ""
+      },
+      {
+        fieldPath: "questions.0.options.0.concerns",
+        message: "Unknown concern.",
+        fix: ""
       }
     ]);
     assert.deepStrictEqual(
       formatted,
       {
         "variants.options.0.priceDelta": ["Missing base option. Set one option to 0."],
-        price: ["Must be positive."]
+        price: ["Must be positive."],
+        "": ["No prescription.", "Must be text.", "Unknown concern."]
       },
-      "formatValidatorFieldErrors converts bracket indices to Sveltia dot keyPaths"
+      "formatValidatorFieldErrors converts bracket indices to dot keyPaths and maps non-schema fallbacks to ''"
     );
 
     // Typing "2oz" on a valid product must not fail inline CMS.registerValidator (preSave auto-tidies it)
-    const validWith2oz = cmsLabels.handleCmsValidator({
+    const validWith2oz = await cmsLabels.handleCmsValidator({
       collection: "products",
       slug: "test-salve",
+      context: {},
       data: {
         id: "test-salve",
         name: "Test Salve",
@@ -9130,9 +9147,10 @@ assert(
     );
 
     // Cart-breaking pipe character in variant label still surfaces inline on variants.options.0.label
-    const invalidPipeVariant = cmsLabels.handleCmsValidator({
+    const invalidPipeVariant = await cmsLabels.handleCmsValidator({
       collection: "products",
       slug: "test-salve",
+      context: {},
       data: {
         id: "test-salve",
         name: "Test Salve",
@@ -9152,9 +9170,10 @@ assert(
     );
 
     // Genuine error (price <= 0) must surface inline on the 'price' keyPath
-    const invalidPrice = cmsLabels.handleCmsValidator({
+    const invalidPrice = await cmsLabels.handleCmsValidator({
       collection: "products",
       slug: "test-salve",
+      context: {},
       data: {
         id: "test-salve",
         name: "Test Salve",
@@ -9170,8 +9189,170 @@ assert(
       "handleCmsValidator reports inline error on 'price' keyPath for non-positive price"
     );
 
-    // Config assertions for Sveltia 5.26.2 theme, pagination, admin: true singletons, and schema hygiene
+    // New product derives id from name so pairs-with-self catches self-pairing inline
+    const newProductPairsSelf = await cmsLabels.handleCmsValidator({
+      collection: "products",
+      context: {
+        productsById: { "new-salve": { id: "new-salve", name: "New Salve" } }
+      },
+      data: {
+        name: "New Salve",
+        category: "salves",
+        price: 16,
+        blurb: "Warm botanical salve.",
+        image: "/assets/img/logo.png",
+        ingredients: ["Shea butter"],
+        pairsWith: ["new-salve"]
+      }
+    });
+    assert(
+      newProductPairsSelf &&
+        Array.isArray(newProductPairsSelf["pairsWith.0"]) &&
+        newProductPairsSelf["pairsWith.0"].length > 0,
+      "handleCmsValidator derives product id from name so pairs-with-self reports inline on 'pairsWith.0'"
+    );
+
+    // square-sku-matches-id checks against OTHER product/bundle IDs (never self)
+    const newProductSkuClash = await cmsLabels.handleCmsValidator({
+      collection: "products",
+      context: {
+        products: [{ id: "other-salve", name: "Other Salve" }],
+        productsById: { "other-salve": { id: "other-salve", name: "Other Salve" } }
+      },
+      data: {
+        name: "New Salve",
+        category: "salves",
+        price: 16,
+        blurb: "Warm botanical salve.",
+        image: "/assets/img/logo.png",
+        ingredients: ["Shea butter"],
+        squareSkus: ["other-salve"]
+      }
+    });
+    assert(
+      newProductSkuClash &&
+        Array.isArray(newProductSkuClash["squareSkus.0"]) &&
+        newProductSkuClash["squareSkus.0"].length > 0,
+      "handleCmsValidator reports inline square-sku-matches-id error on 'squareSkus.0' when matching another product ID"
+    );
+
+    const newProductOwnSku = await cmsLabels.handleCmsValidator({
+      collection: "products",
+      context: {
+        products: [{ id: "new-salve", name: "New Salve" }],
+        productsById: { "new-salve": { id: "new-salve", name: "New Salve" } }
+      },
+      data: {
+        name: "New Salve",
+        category: "salves",
+        price: 16,
+        blurb: "Warm botanical salve.",
+        image: "/assets/img/logo.png",
+        ingredients: ["Shea butter"],
+        squareSkus: ["new-salve"]
+      }
+    });
+    assert.strictEqual(
+      newProductOwnSku,
+      undefined,
+      "handleCmsValidator derives self id from name so a product's own id in squareSkus does not trigger square-sku-matches-id"
+    );
+
+    // Aborted signal exits immediately without validating or fetching
+    const savedFetch12 = global.fetch;
+    try {
+      cmsLabels.resetValidationContextCache();
+      let fetchCalls = 0;
+      global.fetch = async (url) => {
+        fetchCalls++;
+        if (url === "/assets/data/products.json") {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              products: [{ id: "existing-salve", name: "Existing Salve", squareSkus: ["DUP-SKU"] }]
+            })
+          };
+        }
+        if (url === "/assets/data/catalog-config.json") {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ categories: [{ id: "salves", label: "Salves" }], concerns: [] })
+          };
+        }
+        return { ok: true, status: 200, json: async () => ({}) };
+      };
+
+      const abortedResult = await cmsLabels.handleCmsValidator({
+        collection: "products",
+        slug: "test-salve",
+        signal: { aborted: true },
+        data: { name: "Test Salve", price: 0 }
+      });
+      assert.strictEqual(
+        abortedResult,
+        undefined,
+        "handleCmsValidator returns undefined immediately when signal.aborted is true"
+      );
+      assert.strictEqual(
+        fetchCalls,
+        0,
+        "handleCmsValidator does not fetch validation context when signal.aborted is true"
+      );
+
+      // Cold-cache path awaits loadValidationContext() so cross-entry rules fire inline
+      const coldCacheError = await cmsLabels.handleCmsValidator({
+        collection: "products",
+        slug: "other-salve",
+        data: {
+          id: "other-salve",
+          name: "Other Salve",
+          category: "salves",
+          price: 16,
+          blurb: "Warm botanical salve.",
+          image: "/assets/img/logo.png",
+          ingredients: ["Shea butter"],
+          squareSkus: ["DUP-SKU"]
+        }
+      });
+      assert(fetchCalls > 0, "handleCmsValidator fetches cross-entry context when cache is cold");
+      assert(
+        coldCacheError &&
+          Array.isArray(coldCacheError["squareSkus.0"]) &&
+          coldCacheError["squareSkus.0"].length > 0,
+        "handleCmsValidator awaits cold-cache context and reports duplicate Square SKU inline"
+      );
+    } finally {
+      cmsLabels.resetValidationContextCache();
+      global.fetch = savedFetch12;
+    }
+
+    // Administration route view state and tooltip coverage
+    assert.strictEqual(
+      cmsLabels.resolveCmsViewState("#/admin"),
+      "tab-bar",
+      "resolveCmsViewState('#/admin') must resolve to 'tab-bar'"
+    );
+    assert.strictEqual(
+      cmsLabels.resolveCmsViewState("#/admin/site"),
+      "tab-bar",
+      "resolveCmsViewState('#/admin/site') must resolve to 'tab-bar'"
+    );
+    assert.strictEqual(
+      cmsLabels.TOOLTIP_BY_LABEL.Administration,
+      "Rarely touched settings like Social Feed Backup.",
+      "TOOLTIP_BY_LABEL must define the tooltip for 'Administration'"
+    );
+
+    // Config assertions for Sveltia 5.26.2 publish_mode, theme, pagination, admin: true singletons, and schema hygiene
     const freshConfig = yaml.load(fs.readFileSync(path.join(ROOT, "admin/config.yml"), "utf8"));
+    assert(
+      freshConfig.publish_mode &&
+        freshConfig.publish_mode.type === "editorial_workflow" &&
+        freshConfig.publish_mode.allow_incomplete_drafts === false,
+      "admin/config.yml must set publish_mode.type='editorial_workflow' and allow_incomplete_drafts=false"
+    );
     assert(
       freshConfig.theme &&
         freshConfig.theme.colors &&

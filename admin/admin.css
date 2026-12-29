@@ -121,15 +121,15 @@ button[data-label*="Sign In with"] {
   font-size: 16px !important;
   font-weight: 600 !important;
   border-radius: 8px !important;
-  background-color: var(--sui-button-primary-background-color, var(--sui-primary-accent-color)) !important;
-  color: var(--sui-button-primary-foreground-color, var(--sui-primary-accent-color-inverted, #fff)) !important;
-  border-color: var(--sui-button-primary-border-color, var(--sui-primary-accent-color)) !important;
+  background-color: var(--sui-button-primary-background-color, var(--sui-color-accent, #7f4a13)) !important;
+  color: var(--sui-button-primary-color, var(--sui-color-on-accent, #ffffff)) !important;
+  border-color: var(--sui-button-primary-border-color, var(--sui-color-accent, #7f4a13)) !important;
 }
 
 button[data-label*="Sign In with"]:hover,
 button[data-label*="Sign In with"]:focus-visible {
-  background-color: var(--sui-button-primary-background-color-focus, var(--sui-primary-accent-color-light, #1a75ff)) !important;
-  color: var(--sui-button-primary-foreground-color-focus, var(--sui-primary-accent-color-inverted, #fff)) !important;
+  background-color: var(--sui-button-primary-background-color-hover, var(--sui-color-accent-hover, #6a3d10)) !important;
+  color: var(--sui-button-primary-color-hover, var(--sui-button-primary-color, var(--sui-color-on-accent, #ffffff))) !important;
 }
 
 /* Demote "Sign In Using Access Token" to a quiet secondary link while keeping a 44px touch target */
@@ -141,7 +141,7 @@ button[data-label="Sign In Using Access Token"] {
   background-color: transparent !important;
   border: 1px solid transparent !important;
   box-shadow: none !important;
-  color: var(--sui-secondary-foreground-color, #6b7280) !important;
+  color: var(--sui-color-text-secondary, inherit) !important;
   font-size: 14px !important;
   font-weight: 500 !important;
   text-decoration: underline !important;
@@ -153,7 +153,7 @@ button[data-label="Sign In Using Access Token"]:focus-visible {
   background: transparent !important;
   background-color: transparent !important;
   border-color: transparent !important;
-  color: var(--sui-primary-foreground-color, inherit) !important;
+  color: var(--sui-color-text-strong, inherit) !important;
   text-decoration: underline !important;
 }
 
@@ -201,7 +201,7 @@ button[data-label="Sign In Using Access Token"]:focus-visible {
   min-height: 38px;
   border-radius: 999px;
   text-decoration: none;
-  font-family: var(--sui-font-family-default, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+  font-family: var(--sui-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
   font-size: 13px;
   font-weight: 600;
   letter-spacing: 0.015em;
@@ -277,7 +277,7 @@ html[data-theme="light"] .fulfillment-link {
   border-radius: 999px;
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
   font-family: var(
-    --sui-font-family-default,
+    --sui-font-family-body,
     -apple-system,
     BlinkMacSystemFont,
     "Segoe UI",
@@ -379,7 +379,7 @@ body:has(.cms-overlay-dock[data-cms-view="editor"]) .app-shell .content {
     calc(100vw - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
   );
   pointer-events: none;
-  font-family: var(--sui-font-family-default, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+  font-family: var(--sui-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
 }
 
 .publish-now-control > * {
@@ -581,7 +581,7 @@ body:has(.cms-overlay-dock[data-cms-view="editor"]) .app-shell .content {
   border-left: 4px solid #f0c28a;
   border-radius: 10px;
   padding: 12px 14px;
-  font-family: var(--sui-font-family-default, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+  font-family: var(--sui-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
   font-size: 12.5px;
   line-height: 1.45;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
@@ -725,8 +725,8 @@ body:has(.cms-overlay-dock[data-cms-view="editor"]) .app-shell .content {
   padding: 0;
   border: 1px solid var(--sui-control-border-color, #4a3f38);
   border-radius: 12px;
-  background: var(--sui-secondary-background-color, #202429);
-  color: var(--sui-primary-foreground-color, #f4ece1);
+  background: var(--sui-color-background-secondary, #202429);
+  color: var(--sui-color-text, #f4ece1);
   max-width: min(420px, calc(100vw - 32px));
   max-height: calc(100vh - 32px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
   max-height: calc(100dvh - 32px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
@@ -734,7 +734,7 @@ body:has(.cms-overlay-dock[data-cms-view="editor"]) .app-shell .content {
   overflow-y: auto;
   box-sizing: border-box;
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
-  font-family: var(--sui-font-family-default, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+  font-family: var(--sui-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
 }
 
 .unsaved-guard-dialog::backdrop {
@@ -760,7 +760,7 @@ body:has(.cms-overlay-dock[data-cms-view="editor"]) .app-shell .content {
   margin: 0;
   font-size: 14px;
   line-height: 1.45;
-  color: var(--sui-secondary-foreground-color, #c4beb6);
+  color: var(--sui-color-text-secondary, #c4beb6);
 }
 
 .unsaved-guard-dialog__actions {
@@ -801,8 +801,8 @@ body:has(.cms-overlay-dock[data-cms-view="editor"]) .app-shell .content {
 }
 
 .unsaved-guard-btn--secondary {
-  background: var(--sui-tertiary-background-color, #2b3038);
-  color: var(--sui-primary-foreground-color, #f4ece1);
+  background: var(--sui-color-background-tertiary, #2b3038);
+  color: var(--sui-color-text, #f4ece1);
   border-color: var(--sui-control-border-color, #4c5560);
 }
 
@@ -812,12 +812,12 @@ body:has(.cms-overlay-dock[data-cms-view="editor"]) .app-shell .content {
 
 .unsaved-guard-btn--ghost {
   background: transparent;
-  color: var(--sui-secondary-foreground-color, #c4beb6);
+  color: var(--sui-color-text-secondary, #c4beb6);
   margin-inline-start: auto;
 }
 
 .unsaved-guard-btn--ghost:hover {
-  color: var(--sui-primary-foreground-color, #ffffff);
+  color: var(--sui-color-text, #ffffff);
   background: rgba(127, 127, 127, 0.14);
 }
 
@@ -841,19 +841,19 @@ body:has(.cms-overlay-dock[data-cms-view="editor"]) .app-shell .content {
    ========================================================================== */
 
 .fulfillment-workspace {
-  --fw-bg: var(--sui-primary-background-color, #171a1d);
-  --fw-surface: var(--sui-secondary-background-color, #202429);
-  --fw-surface-alt: var(--sui-tertiary-background-color, #272c33);
-  --fw-ink: var(--sui-primary-foreground-color, #e9e4dc);
-  --fw-muted: var(--sui-secondary-foreground-color, #a7b0ba);
+  --fw-bg: var(--sui-color-background, #171a1d);
+  --fw-surface: var(--sui-color-background-secondary, #202429);
+  --fw-surface-alt: var(--sui-color-background-tertiary, #272c33);
+  --fw-ink: var(--sui-color-text, #e9e4dc);
+  --fw-muted: var(--sui-color-text-secondary, #a7b0ba);
   --fw-border: var(--sui-control-border-color, #384049);
   --fw-accent: #7a263a;
   --fw-accent-hover: #943148;
   --fw-accent-ink: #ffffff;
   --fw-badge-bg: rgba(214, 155, 92, 0.16);
   --fw-badge-ink: #e4b179;
-  --fw-error-bg: var(--sui-error-background-color, #4a1c1c);
-  --fw-error-ink: var(--sui-error-foreground-color, #ffadad);
+  --fw-error-bg: var(--sui-color-error-background, #4a1c1c);
+  --fw-error-ink: var(--sui-color-error-text, #ffadad);
   --fw-success-bg: #193826;
   --fw-success-ink: #a6e3be;
   --fw-focus-ring: #d69b5c;
@@ -866,16 +866,16 @@ body:has(.cms-overlay-dock[data-cms-view="editor"]) .app-shell .content {
   justify-content: center;
   padding: 20px;
   box-sizing: border-box;
-  font-family: var(--sui-font-family-default, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
+  font-family: var(--sui-font-family-body, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif);
   color: var(--fw-ink);
 }
 
 html[data-theme="light"] .fulfillment-workspace {
-  --fw-bg: var(--sui-primary-background-color, #f6f3ee);
-  --fw-surface: var(--sui-secondary-background-color, #ffffff);
-  --fw-surface-alt: var(--sui-tertiary-background-color, #f3efe8);
-  --fw-ink: var(--sui-primary-foreground-color, #231d19);
-  --fw-muted: var(--sui-secondary-foreground-color, #5c534a);
+  --fw-bg: var(--sui-color-background, #f6f3ee);
+  --fw-surface: var(--sui-color-background-secondary, #ffffff);
+  --fw-surface-alt: var(--sui-color-background-tertiary, #f3efe8);
+  --fw-ink: var(--sui-color-text, #231d19);
+  --fw-muted: var(--sui-color-text-secondary, #5c534a);
   --fw-border: var(--sui-control-border-color, #d8cfc2);
   --fw-accent: #7a263a;
   --fw-accent-hover: #5e1c2c;
@@ -2637,8 +2637,8 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
 
   .app-shell .sui.checkbox button[role="checkbox"][aria-checked="true"]::before,
   .app-shell .sui.checkbox button[role="checkbox"][aria-checked="mixed"]::before {
-    border-color: var(--sui-primary-accent-color, #1466b8);
-    background: var(--sui-primary-accent-color, #1466b8);
+    border-color: var(--sui-color-accent, #7f4a13);
+    background: var(--sui-color-accent, #7f4a13);
   }
 
   .app-shell .sui.checkbox button[role="checkbox"] > .sui.icon {
@@ -2661,7 +2661,7 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   }
 
   .app-shell .sui.radio button[role="radio"][aria-checked="true"]::after {
-    border-color: var(--sui-primary-accent-color, #1466b8);
+    border-color: var(--sui-color-accent, #7f4a13);
   }
 
   .app-shell .sui.radio button[role="radio"]::before {
@@ -2722,7 +2722,7 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     height: 44px !important;
     padding: 0 !important;
     border: 1px solid var(--sui-control-border-color, rgba(127, 127, 127, 0.4)) !important;
-    border-radius: var(--sui-control-medium-border-radius, 4px) !important;
+    border-radius: var(--sui-border-radius-md, 4px) !important;
   }
 
   /* Secondary field, list header/footer, image, and date action buttons */
@@ -2800,10 +2800,11 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     height: auto !important;
   }
 
-  /* Media Picker and modal / alert dialog toolbar & footer buttons */
+  /* Media Picker, toast alert action ("Show Errors"), and modal / alert dialog toolbar & footer buttons */
   .app-shell dialog.sui.modal.dialog .filter-tools button,
   .app-shell dialog.sui.modal.dialog .footer button,
-  .app-shell dialog[role="alertdialog"] .footer button {
+  .app-shell dialog[role="alertdialog"] .footer button,
+  .app-shell .toast .alert button {
     min-width: 44px !important;
     min-height: 44px !important;
     height: auto !important;

@@ -9,7 +9,7 @@
  *
  * Exit codes:
  *   0 - All collections and singletons conform to admin/config.yml.
- *   1 - One or more validation errors were found (printed as file: keyPath: message).
+ *   1 - One or more validation errors or config warnings were found.
  */
 
 "use strict";
@@ -20,6 +20,9 @@ const yaml = require("js-yaml");
 
 const ROOT = path.resolve(__dirname, "..");
 const CONFIG_PATH = path.join(ROOT, "admin/config.yml");
+
+let validationWindow = null;
+let cachedCms = null;
 
 function installHappyDomGlobals(WindowCtor) {
   const win = new WindowCtor({ url: "http://localhost/" });
@@ -42,6 +45,35 @@ function installHappyDomGlobals(WindowCtor) {
   return win;
 }
 
+async function ensureValidationContext() {
+  if (!validationWindow) {
+    const { Window } = await import("happy-dom");
+    validationWindow = installHappyDomGlobals(Window);
+  }
+  if (!cachedCms) {
+    const mod = await import("@sveltia/cms");
+    cachedCms = mod.default;
+  }
+  // Clear Sveltia's `sveltia-cms.validated-configs` cache before every run so
+  // mutated configs are never skipped via cached schema hashes.
+  if (globalThis.localStorage && typeof globalThis.localStorage.clear === "function") {
+    globalThis.localStorage.clear();
+  }
+  return { win: validationWindow, CMS: cachedCms };
+}
+
+async function closeValidationWindow() {
+  const win = validationWindow;
+  validationWindow = null;
+  if (win && typeof win.close === "function") {
+    try {
+      await win.close();
+    } catch {
+      // Ignore happy-dom teardown noise on exit
+    }
+  }
+}
+
 function collectJsonFiles(dirPath) {
   if (!fs.existsSync(dirPath)) return [];
   return fs
@@ -51,49 +83,84 @@ function collectJsonFiles(dirPath) {
     .map((name) => path.join(dirPath, name));
 }
 
-async function run() {
-  const { Window } = await import("happy-dom");
-  const win = installHappyDomGlobals(Window);
+function formatValidationError(err) {
+  return `${err.file}: ${err.keyPath}: ${err.message} (${err.type})`;
+}
 
-  // Silence Sveltia's verbose startup debug dump while preserving warnings/errors.
+/**
+ * Validates CMS-managed content files against a Sveltia config.
+ *
+ * When reusing the process-wide validation window, callers passing `config`
+ * directly should provide a fresh object (e.g. `structuredClone(baseConfig)`)
+ * because Sveltia caches the last applied config by object identity.
+ *
+ * @param {object} [options]
+ * @param {string} [options.root]
+ * @param {string} [options.configPath]
+ * @param {object} [options.config]
+ * @param {boolean} [options.silent]
+ * @returns {Promise<{ ok: boolean, checkedFiles: number, errors: Array<{file: string, keyPath: string, message: string, type: string}>, warnings: string[] }>}
+ */
+async function validateCmsContent(options = {}) {
+  const { root = ROOT, configPath = CONFIG_PATH, config: configOverride, silent = false } = options;
+  const { CMS } = await ensureValidationContext();
+
+  // Silence Sveltia's verbose startup debug dump while capturing all warnings.
   const origDebug = console.debug;
   console.debug = () => {};
 
-  const configWarnings = [];
+  const warnings = [];
   const origWarn = console.warn;
   console.warn = (...args) => {
     const msg = args.map((a) => String(a)).join(" ");
-    if (/not defined in the Sveltia CMS configuration schema|configuration/i.test(msg)) {
-      configWarnings.push(msg);
+    warnings.push(msg);
+    if (!silent) {
+      origWarn.apply(console, args);
     }
-    origWarn.apply(console, args);
   };
 
-  try {
-    const { default: CMS } = await import("@sveltia/cms");
-    const config = yaml.load(fs.readFileSync(CONFIG_PATH, "utf8"));
-    if (!config || typeof config !== "object") {
-      throw new Error("Could not parse admin/config.yml");
-    }
+  const validationErrors = [];
+  let checkedFiles = 0;
 
-    let checkedFiles = 0;
-    let totalErrors = 0;
+  function recordError(file, keyPath, message, type = "error") {
+    const entry = {
+      file,
+      keyPath: keyPath || "entry",
+      message,
+      type: type || "error"
+    };
+    validationErrors.push(entry);
+    if (!silent) {
+      console.error(formatValidationError(entry));
+    }
+  }
+
+  try {
+    const config =
+      configOverride !== undefined
+        ? configOverride
+        : yaml.load(fs.readFileSync(configPath, "utf8"));
+    if (!config || typeof config !== "object") {
+      throw new Error(`Could not parse ${path.relative(root, configPath) || configPath}`);
+    }
 
     // 1. Validate folder collections (e.g. products, journal)
     const collections = Array.isArray(config.collections) ? config.collections : [];
     for (const col of collections) {
       if (!col || col.divider || !col.folder || !col.name) continue;
-      const folderAbs = path.join(ROOT, col.folder);
+      const folderAbs = path.join(root, col.folder);
       const files = collectJsonFiles(folderAbs);
       if (files.length === 0) {
-        console.error(
-          `${col.folder}: expected at least one .json entry for collection "${col.name}"`
+        recordError(
+          col.folder,
+          "entry",
+          `expected at least one .json entry for collection "${col.name}"`,
+          "missing"
         );
-        totalErrors += 1;
         continue;
       }
       for (const fileAbs of files) {
-        const rel = path.relative(ROOT, fileAbs);
+        const rel = path.relative(root, fileAbs);
         const data = JSON.parse(fs.readFileSync(fileAbs, "utf8"));
         const { valid, errors } = await CMS.validateContent({
           config,
@@ -101,12 +168,13 @@ async function run() {
           data
         });
         checkedFiles += 1;
-        if (!valid && Array.isArray(errors)) {
-          for (const err of errors) {
-            console.error(
-              `${rel}: ${err.keyPath || "entry"}: ${err.message} (${err.type || "error"})`
-            );
-            totalErrors += 1;
+        if (!valid) {
+          if (Array.isArray(errors) && errors.length > 0) {
+            for (const err of errors) {
+              recordError(rel, err.keyPath || "entry", err.message, err.type || "error");
+            }
+          } else {
+            recordError(rel, "entry", "validation failed without error details", "error");
           }
         }
       }
@@ -116,11 +184,10 @@ async function run() {
     const singletons = Array.isArray(config.singletons) ? config.singletons : [];
     for (const singleton of singletons) {
       if (!singleton || singleton.divider || !singleton.file || !singleton.name) continue;
-      const fileAbs = path.join(ROOT, singleton.file);
-      const rel = path.relative(ROOT, fileAbs);
+      const fileAbs = path.join(root, singleton.file);
+      const rel = path.relative(root, fileAbs);
       if (!fs.existsSync(fileAbs)) {
-        console.error(`${rel}: singleton file missing for "${singleton.name}"`);
-        totalErrors += 1;
+        recordError(rel, "entry", `singleton file missing for "${singleton.name}"`, "missing");
         continue;
       }
       const data = JSON.parse(fs.readFileSync(fileAbs, "utf8"));
@@ -131,55 +198,68 @@ async function run() {
         data
       });
       checkedFiles += 1;
-      if (!valid && Array.isArray(errors)) {
-        for (const err of errors) {
-          console.error(
-            `${rel}: ${err.keyPath || "entry"}: ${err.message} (${err.type || "error"})`
-          );
-          totalErrors += 1;
+      if (!valid) {
+        if (Array.isArray(errors) && errors.length > 0) {
+          for (const err of errors) {
+            recordError(rel, err.keyPath || "entry", err.message, err.type || "error");
+          }
+        } else {
+          recordError(rel, "entry", "validation failed without error details", "error");
         }
       }
     }
 
-    if (checkedFiles === 0) {
+    const ok = checkedFiles > 0 && validationErrors.length === 0 && warnings.length === 0;
+    return {
+      ok,
+      checkedFiles,
+      errors: validationErrors,
+      warnings
+    };
+  } finally {
+    console.debug = origDebug;
+    console.warn = origWarn;
+  }
+}
+
+async function run() {
+  try {
+    const result = await validateCmsContent({ silent: false });
+
+    if (result.checkedFiles === 0) {
       console.error("CMS content validation checked 0 files — refusing vacuous pass.");
-      process.exitCode = 1;
-      return;
     }
-
-    if (configWarnings.length > 0) {
+    if (result.warnings.length > 0) {
       console.error(
-        `CMS config schema emitted ${configWarnings.length} warning(s) while validating admin/config.yml.`
+        `CMS config schema emitted ${result.warnings.length} warning(s) while validating admin/config.yml.`
       );
-      process.exitCode = 1;
-      return;
     }
-
-    if (totalErrors > 0) {
+    if (result.errors.length > 0) {
       console.error(
-        `\nCMS content schema validation FAILED: ${totalErrors} error(s) across ${checkedFiles} file(s).`
+        `\nCMS content schema validation FAILED: ${result.errors.length} error(s) across ${result.checkedFiles} file(s).`
       );
+    }
+    if (!result.ok) {
       process.exitCode = 1;
       return;
     }
 
     console.log(
-      `CMS content schema validation passed: ${checkedFiles} file(s) validated against admin/config.yml with 0 errors and 0 config schema warnings.`
+      `CMS content schema validation passed: ${result.checkedFiles} file(s) validated against admin/config.yml with 0 errors and 0 config schema warnings.`
     );
   } finally {
-    console.debug = origDebug;
-    console.warn = origWarn;
-    if (win && typeof win.close === "function") {
-      try {
-        await win.close();
-      } catch {
-        // Ignore happy-dom teardown noise on exit
-      }
-    }
+    await closeValidationWindow();
   }
 }
 
-run().catch((err) => {
-  console.error("CMS content schema validation crashed:", err && err.stack ? err.stack : err);
-  process.exit(1);
-});
+if (require.main === module) {
+  run().catch((err) => {
+    console.error("CMS content schema validation crashed:", err && err.stack ? err.stack : err);
+    process.exit(1);
+  });
+}
+
+module.exports = {
+  validateCmsContent,
+  closeValidationWindow
+};

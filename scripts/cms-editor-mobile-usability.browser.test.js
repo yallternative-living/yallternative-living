@@ -848,7 +848,7 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
     await page.keyboard.press("Escape");
     await new Promise((r) => setTimeout(r, 250));
 
-    // 1e. Save-error alertdialog OK button (>= 44x44px, zero overflow)
+    // 1e. Validation error toast "Show Errors" button (>= 44x44px, zero overflow)
     const originalProductName = await page.evaluate(() => {
       const inp = document.querySelector('.app-shell input[role="textbox"]');
       const orig = inp.value;
@@ -864,38 +864,46 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
       ).find((b) => b.textContent.trim() === "Save");
       if (saveBtn) saveBtn.click();
     });
-    await page.waitForSelector('.app-shell dialog[role="alertdialog"] .footer button', {
+    await page.waitForSelector('.app-shell .toast .alert[role="alert"] button', {
       timeout: 8000
     });
     await new Promise((r) => setTimeout(r, 250));
-    const alertDialogAudit = await page.evaluate(() => {
-      const dlg = document.querySelector('.app-shell dialog[role="alertdialog"]');
-      if (!dlg) return { found: false };
-      const okBtn = Array.from(dlg.querySelectorAll(".footer button")).find(
-        (b) => (b.textContent || "").trim() === "OK"
+    const validationToastAudit = await page.evaluate(() => {
+      const alert = document.querySelector('.app-shell .toast .alert[role="alert"]');
+      if (!alert) return { found: false };
+      const showErrorsBtn = Array.from(alert.querySelectorAll("button")).find(
+        (b) => (b.textContent || "").trim() === "Show Errors"
       );
-      const r = okBtn ? okBtn.getBoundingClientRect() : null;
+      const r = showErrorsBtn ? showErrorsBtn.getBoundingClientRect() : null;
       return {
         found: true,
-        ok: r ? { width: r.width, height: r.height } : null,
+        showErrors: r ? { width: r.width, height: r.height } : null,
         scrollWidth: document.documentElement.scrollWidth,
         innerWidth: window.innerWidth
       };
     });
     if (
-      !alertDialogAudit.found ||
-      !alertDialogAudit.ok ||
-      alertDialogAudit.ok.width < 43.5 ||
-      alertDialogAudit.ok.height < 43.5
+      !validationToastAudit.found ||
+      !validationToastAudit.showErrors ||
+      validationToastAudit.showErrors.width < 43.5 ||
+      validationToastAudit.showErrors.height < 43.5
     ) {
       throw new Error(
-        `[${label}] Save-error alertdialog OK button missing or below 44x44px: ${JSON.stringify(alertDialogAudit)}`
+        `[${label}] Validation error toast "Show Errors" button missing or below 44x44px: ${JSON.stringify(validationToastAudit)}`
       );
     }
-    if (alertDialogAudit.scrollWidth > alertDialogAudit.innerWidth + 1) {
-      throw new Error(`[${label}] Horizontal overflow with alertdialog open`);
+    if (validationToastAudit.scrollWidth > validationToastAudit.innerWidth + 1) {
+      throw new Error(`[${label}] Horizontal overflow with validation error toast open`);
     }
-    await page.click('.app-shell dialog[role="alertdialog"] .footer button');
+    await page.click('.app-shell .toast .alert[role="alert"] button');
+    await new Promise((r) => setTimeout(r, 250));
+    const validationSheetOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1
+    );
+    if (validationSheetOverflow) {
+      throw new Error(`[${label}] Horizontal overflow with Validation bottom sheet open`);
+    }
+    await page.keyboard.press("Escape");
     await new Promise((r) => setTimeout(r, 250));
     // Restore original Name value so subsequent navigation does not trigger unsaved-changes prompts
     await page.evaluate((orig) => {
