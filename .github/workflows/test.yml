@@ -231,28 +231,31 @@ jobs:
         with:
           node-version: "24"
           cache: "npm"
-      # No PUPPETEER_SKIP_DOWNLOAD here: test:integration needs that Chromium.
       - run: npm ci --no-audit --no-fund
-      # Only shard 1 gets the Playwright engines: the runner pins every suite
-      # that requires "playwright" to it (PLAYWRIGHT_SHARD in
-      # scripts/integration-shards.js), so the other shards skip a download
-      # and an apt install they would never use.
+      # Every shard shares Playwright's cached Chromium (via puppeteer-core in
+      # scripts/lib/puppeteer-launch.js). Shard 1 also pins the multi-engine
+      # Playwright suites (PLAYWRIGHT_SHARD in scripts/integration-shards.js),
+      # so shard 1 caches and installs Chromium, Firefox, and WebKit while
+      # shards 2 and 3 cache and install Chromium only.
       - name: Cache Playwright engines
-        if: matrix.shard == 1
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          key: playwright${{ matrix.shard == 1 && '' || '-chromium' }}-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
           # Without restore-keys, any lockfile change is a total cache miss and
-          # all three engines are re-downloaded. A prefix match reuses the last
-          # run's engines and lets `playwright install` fetch only what moved.
+          # browsers are re-downloaded. Prefix matches reuse the last run's
+          # binaries and let `playwright install` fetch only what moved.
           restore-keys: |
+            playwright${{ matrix.shard == 1 && '' || '-chromium' }}-${{ runner.os }}-
             playwright-${{ runner.os }}-
       # Left unconditional even on a cache hit: the download is skipped but the
-      # system libraries WebKit needs are not part of the cache.
+      # system libraries browsers need are not part of the cache.
       - name: Install Playwright engines
         if: matrix.shard == 1
         run: npx playwright install --with-deps chromium firefox webkit
+      - name: Install Playwright Chromium
+        if: matrix.shard != 1
+        run: npx playwright install --with-deps chromium
       - run: npm run test:integration -- --shard=${{ matrix.shard }}/3
 
   cross-browser:

@@ -213,10 +213,35 @@ console.log("\n--- The workflow runs the shards the plan makes ---");
     workflow.includes("npm run test:integration -- --shard=${{ matrix.shard }}/"),
     "the shard is passed to npm run test:integration"
   );
-  const install = /if: matrix\.shard == (\d+)\n\s*run: npx playwright install/.exec(workflow);
+  const install =
+    /if: matrix\.shard == (\d+)\n\s*run: npx playwright install --with-deps chromium firefox webkit/.exec(
+      workflow
+    );
   ok(
     !!install && Number(install[1]) === PLAYWRIGHT_SHARD,
-    `Playwright is installed on shard ${PLAYWRIGHT_SHARD}, where its suites are pinned`
+    `Playwright full engines are installed on shard ${PLAYWRIGHT_SHARD}, where its suites are pinned`
+  );
+  const integrationBlock = workflow.split(/\n {2}integration:/)[1].split(/\n {2}cross-browser:/)[0];
+  ok(
+    /-\s*name:\s*Cache Playwright engines\n\s*uses:\s*actions\/cache@/.test(integrationBlock),
+    "integration caches ~/.cache/ms-playwright on every shard (not gated to shard 1)"
+  );
+  ok(
+    /if: matrix\.shard != 1\n\s*run: npx playwright install --with-deps chromium\b/.test(
+      integrationBlock
+    ),
+    "non-Playwright shards install Playwright Chromium only"
+  );
+  ok(!workflow.includes("puppeteer/install.mjs"), "test.yml does not run puppeteer/install.mjs");
+  const cmsWorkflow = fs.readFileSync(path.join(ROOT, ".github/workflows/cms-publish.yml"), "utf8");
+  ok(
+    cmsWorkflow.includes("path: ~/.cache/ms-playwright") &&
+      cmsWorkflow.includes("npx playwright install --with-deps chromium"),
+    "cms-publish.yml caches ~/.cache/ms-playwright and installs Playwright Chromium"
+  );
+  ok(
+    !cmsWorkflow.includes("puppeteer/install.mjs"),
+    "cms-publish.yml does not run puppeteer/install.mjs"
   );
   ok(
     /\n {2}browser:\n\s+needs: \[changes, qa, integration, cross-browser\]/.test(workflow),

@@ -51,7 +51,7 @@ run-name: >-
 #    fixture data on purpose) and the Firefox/WebKit cross-browser gate. A content-only
 #    merge cannot change what they test, test.yml runs all of them on every code change,
 #    and each one added here is one more way a timing flake the owner cannot diagnose
-#    holds back a product edit. Chromium only, so no Playwright engines to download.
+#    holds back a product edit. Chromium only, reused from cached Playwright Chromium.
 #    All of it runs WITHOUT ambient git credentials (`persist-credentials: false`); the
 #    token is only handed to the fetch (unset before any merge) and to the push step,
 #    which also disables git hooks.
@@ -173,7 +173,6 @@ jobs:
     env:
       PUPPETEER_SKIP_DOWNLOAD: "true"
       PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "true"
-      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
     steps:
       - name: Check Out Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -777,23 +776,31 @@ jobs:
           echo "rejected=" >> "$GITHUB_OUTPUT"
           echo "isolation_halted=false" >> "$GITHUB_OUTPUT"
 
+      - name: Cache Playwright Chromium
+        if: steps.sanity-gates.outputs.has_changes == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            playwright-chromium-${{ runner.os }}-
+            playwright-${{ runner.os }}-
+
       - name: Accessibility & Text-Layout Gates
         id: browser-gates
         if: steps.sanity-gates.outputs.has_changes == 'true'
         # The two browser gates content can fail (step 6 in the header says which, and
         # why the rest are left to test.yml). Same rule as the step above: no token
-        # here. The job-level skip switches keep `npm ci` light; this step installs the
-        # one browser it is about to open.
+        # here. Restores cached Playwright Chromium and ensures system deps are present
+        # before launching a11y-check.js and text-layout.browser.test.js via puppeteer-core.
         env:
-          PUPPETEER_SKIP_DOWNLOAD: "false"
-          PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "false"
           BASE_HEAD: ${{ steps.merge-cms.outputs.base_head }}
           MERGED_BRANCHES: ${{ steps.sanity-gates.outputs.merged_branches }}
         run: |
           set -euo pipefail
           GATE_LOG=$(mktemp)
           trap 'rm -f "$GATE_LOG"' EXIT
-          node node_modules/puppeteer/install.mjs
+          npx playwright install --with-deps chromium
 
           echo "Running accessibility gate..."
           set +e
