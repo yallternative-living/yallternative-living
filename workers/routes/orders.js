@@ -749,7 +749,7 @@ export async function handleOrdersEmailPreferences(request, env, origin, ctx) {
     }
     for (const topic of EMAIL_TOPICS) {
       if (
-        !Object.prototype.hasOwnProperty.call(body.topics, topic) ||
+        !Object.hasOwn(body.topics, topic) ||
         typeof body.topics[topic] !== "boolean"
       ) {
         throw new ClientError("Please specify a boolean preference for every email topic.", 400);

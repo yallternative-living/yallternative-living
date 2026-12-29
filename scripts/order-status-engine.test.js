@@ -1570,6 +1570,22 @@ console.log("  ✓ Both the reference and the email are required and shape-check
   );
 
   assert.strictEqual(
+    fulfillmentMod.shortOrderRef("cs_live_1234567890abcdef"),
+    "90ABCDEF",
+    "shortOrderRef returns last 8 alphanumeric characters uppercased"
+  );
+  assert.strictEqual(
+    fulfillmentMod.shortOrderRef("cs_test_ab-cd_12"),
+    "STABCD12",
+    "shortOrderRef strips non-alphanumeric characters before slicing"
+  );
+  assert.strictEqual(
+    fulfillmentMod.shortOrderRef(""),
+    "",
+    "shortOrderRef returns empty string for empty input"
+  );
+
+  assert.strictEqual(
     fulfillmentMod.formatOrderPlacedAt(0),
     "",
     "formatOrderPlacedAt returns empty string for 0"
