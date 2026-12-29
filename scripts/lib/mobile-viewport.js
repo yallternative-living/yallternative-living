@@ -75,18 +75,6 @@ function playwrightMobileContextOptions(viewport, extra = {}) {
 }
 
 /**
- * Creates a Playwright BrowserContext configured for a mobile viewport.
- *
- * @param {object} browser Playwright Browser instance
- * @param {string|object} [viewport]
- * @param {object} [extra]
- * @returns {Promise<object>}
- */
-async function createPlaywrightMobileContext(browser, viewport, extra = {}) {
-  return browser.newContext(playwrightMobileContextOptions(viewport, extra));
-}
-
-/**
  * Applies a mobile viewport to a Puppeteer Page instance.
  *
  * @param {object} page Puppeteer Page instance
@@ -211,11 +199,7 @@ async function inspectTouchControls(page, selectors, options = {}) {
 }
 
 module.exports = {
-  MOBILE_VIEWPORTS,
-  DEFAULT_MOBILE_VIEWPORT,
-  resolveMobileViewport,
   playwrightMobileContextOptions,
-  createPlaywrightMobileContext,
   applyPuppeteerMobileViewport,
   measureHorizontalOverflow,
   inspectTouchControls
