@@ -353,6 +353,12 @@
     grid-template-columns: 1fr;
   }
 }
+@media (max-width: 768px), (pointer: coarse) {
+  .gift-card-controls .field input,
+  .gift-card-controls .field textarea {
+    font-size: max(16px, 1rem);
+  }
+}
 @media (max-width: 600px) {
   .gift-card-actions {
     flex-direction: column;

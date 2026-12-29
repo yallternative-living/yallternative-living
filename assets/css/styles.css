@@ -3864,6 +3864,12 @@ section {
   font-size: 0.75rem;
 }
 
+@media (max-width: 768px), (pointer: coarse) {
+  .wish-share-input {
+    font-size: max(16px, 1rem);
+  }
+}
+
 /* =============== WELCOME PAGE (post-confirm discount) =============== */
 /* Shown on welcome.html only, where Kit sends a subscriber after they click
    the confirmation link. The code is a thing people retype into Stripe's
