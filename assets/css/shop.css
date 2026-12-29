@@ -601,12 +601,15 @@ dialog.shop-filter-sheet[open]::backdrop {
   font-size: 0.78rem;
 }
 @media (max-width: 1024px), (pointer: coarse) {
+  .shop-sheet-group .filter-pill,
   .shop-sheet-group .concern-pill {
+    min-width: 44px;
     min-height: 44px;
     display: inline-flex;
     align-items: center;
     padding: 8px 14px;
   }
+  .shop-sheet-group .filter-row,
   .shop-sheet-group .concern-filter-row {
     gap: 8px;
   }
@@ -1164,7 +1167,7 @@ body.shop-sheet-open {
 }
 #shopGrid > .card:nth-child(n + 4) {
   content-visibility: auto;
-  contain-intrinsic-block-size: auto 560px;
+  contain-intrinsic-block-size: auto 660px;
 }
 #gift-sets,
 #custom-box-section,
