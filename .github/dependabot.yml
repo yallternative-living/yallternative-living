@@ -26,6 +26,15 @@ updates:
       prefix: "chore(deps)"
     labels:
       - "dependencies"
+    ignore:
+      # Routine @sveltia/cms bumps require syncing admin/index.html SRI,
+      # admin/config.yml $schema, and transitive unpkg.com CSP pins via
+      # `npm run sync-sveltia`. Ignore routine minor/patch version updates
+      # while keeping GitHub security advisories visible.
+      - dependency-name: "@sveltia/cms"
+        update-types:
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

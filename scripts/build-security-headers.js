@@ -61,6 +61,7 @@ var crypto = require("crypto");
    those paths resolve; see scripts/lib/analytics-proxy.js for why they exist
    and why they are named the way they are. */
 var analyticsProxy = require("./lib/analytics-proxy");
+var sveltiaPinsLib = require("./lib/sveltia-pins");
 
 var ROOT = path.join(__dirname, "..");
 
@@ -579,13 +580,21 @@ function run() {
   // (which omits `blob:`) and block the worker; without `'wasm-unsafe-eval'`,
   // `WebAssembly.instantiate()` fails with a CompileError. `'wasm-unsafe-eval'`
   // permits WebAssembly compilation only -- arbitrary JS `eval()` stays blocked.
+  var sveltiaPins = sveltiaPinsLib.resolveSveltiaPins(ROOT);
+  var sveltiaTransitiveCsp = sveltiaPins.transitiveOrigins.join(" ");
   var adminCsp = [
     "default-src 'self'",
-    "script-src 'self' 'wasm-unsafe-eval' https://unpkg.com/@sveltia/cms@5.26.2/dist/ https://unpkg.com/immutable@5.2.1/ https://unpkg.com/@sindresorhus/transliterate@3.1.0/ https://unpkg.com/exifr@7.1.3/ https://unpkg.com/@discourse/heic@1.0.0/ https://unpkg.com/@sveltia/ui@0.113.1/ https://unpkg.com/@shikijs/langs@4.8.2/ https://unpkg.com/@shikijs/themes@4.8.2/ https://unpkg.com/turndown@7.2.5/ https://unpkg.com/dayjs@1.11.23/",
+    "script-src 'self' 'wasm-unsafe-eval' " + sveltiaPins.distOrigin + " " + sveltiaTransitiveCsp,
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https://*.githubusercontent.com",
     "font-src 'self' data: https://cdn.jsdelivr.net/fontsource/fonts/",
-    "connect-src 'self' blob: data: https://unpkg.com/@sveltia/cms@5.26.2/ https://unpkg.com/@sveltia/cms/package.json https://unpkg.com/immutable@5.2.1/ https://unpkg.com/@sindresorhus/transliterate@3.1.0/ https://unpkg.com/exifr@7.1.3/ https://unpkg.com/@discourse/heic@1.0.0/ https://unpkg.com/@sveltia/ui@0.113.1/ https://unpkg.com/@shikijs/langs@4.8.2/ https://unpkg.com/@shikijs/themes@4.8.2/ https://unpkg.com/turndown@7.2.5/ https://unpkg.com/dayjs@1.11.23/ https://api.github.com https://*.githubusercontent.com https://www.githubstatus.com",
+    "connect-src 'self' blob: data: " +
+      sveltiaPins.packageOrigin +
+      " " +
+      sveltiaPins.packageJsonUrl +
+      " " +
+      sveltiaTransitiveCsp +
+      " https://api.github.com https://*.githubusercontent.com https://www.githubstatus.com",
     "worker-src 'self' blob:",
     "manifest-src 'self' blob:",
     "media-src blob:",
@@ -1164,6 +1173,7 @@ if (typeof module !== "undefined" && module.exports) {
     CLEAN_URL_SKIP: CLEAN_URL_SKIP,
     shippedHtmlPages: shippedHtmlPages,
     cleanUrlRedirects: cleanUrlRedirects,
-    analyticsProxyRules: analyticsProxyRules
+    analyticsProxyRules: analyticsProxyRules,
+    run: run
   };
 }

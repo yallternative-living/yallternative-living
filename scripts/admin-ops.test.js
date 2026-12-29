@@ -10,8 +10,10 @@ const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 const yaml = require("js-yaml");
+const { resolveSveltiaPins } = require("./lib/sveltia-pins");
 
 const ROOT = path.resolve(__dirname, "..");
+const sveltiaPins = resolveSveltiaPins(ROOT);
 
 let passed = 0;
 let failed = 0;
@@ -412,10 +414,8 @@ assert(
   "admin/index.html and admin/admin.css include #packing-slip-sheet and @media print rules"
 );
 assert(
-  /src="https:\/\/unpkg\.com\/@sveltia\/cms@5\.26\.2\/dist\/sveltia-cms\.js"/.test(adminHtml) &&
-    /integrity="sha384-y\+Gxdeyv\+f6MdeDqOCnY0SWnzPrjH4Bzg\+gLBhZrV9uCTYriDnhlLuJxcsLdanmp"/.test(
-      adminHtml
-    ) &&
+  adminHtml.includes(`src="${sveltiaPins.scriptUrl}"`) &&
+    adminHtml.includes(`integrity="${sveltiaPins.integrity}"`) &&
     /crossorigin="anonymous"/.test(adminHtml),
   "admin/index.html preserves Sveltia CMS script tag with pinned version and SRI integrity"
 );
@@ -453,7 +453,7 @@ assert(
   const missingSuiTokens = suiTokens.filter((tok) => !sveltiaBundle.includes(tok + ":"));
   assert(
     missingSuiTokens.length === 0,
-    `all --sui-* tokens in admin/admin.css are defined in @sveltia/cms@5.26.2 (missing: ${missingSuiTokens.join(", ") || "none"})`
+    `all --sui-* tokens in admin/admin.css are defined in @sveltia/cms@${sveltiaPins.version} (missing: ${missingSuiTokens.join(", ") || "none"})`
   );
 
   const signInWithMatch = adminCssNoComments.match(
@@ -2543,9 +2543,9 @@ async function runSessionRecoveryTests() {
       "Market-Day Prep sheet avoids packing-slip 72px right-aligned Notes column"
     );
     assert(
-      headersFile.includes("https://unpkg.com/@sveltia/cms@5.26.2/dist/") &&
+      headersFile.includes(sveltiaPins.distOrigin) &&
         !headersFile.includes("https://unpkg.com/@jsquash/webp@1.5.0/"),
-      "_headers /admin/* CSP allows @sveltia/cms@5.26.2/dist/ (bundled WebP encoder) and drops @jsquash/webp@1.5.0"
+      `_headers /admin/* CSP allows @sveltia/cms@${sveltiaPins.version}/dist/ (bundled WebP encoder) and drops @jsquash/webp@1.5.0`
     );
 
     // 7f. Held order lock, inline resolution with confirmation, packing slip warning, and 409 conflict

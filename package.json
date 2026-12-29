@@ -16,6 +16,7 @@
     "indexnow": "node scripts/submit-indexnow.js",
     "minify": "node scripts/minify-assets.js",
     "sync-etsy": "node scripts/apply-etsy-snapshot.js",
+    "sync-sveltia": "node scripts/sync-sveltia.js",
     "i18n:new": "node scripts/i18n-new-strings.js",
     "i18n:coverage": "node scripts/i18n-coverage-report.js",
     "test": "node scripts/run-test.js",
