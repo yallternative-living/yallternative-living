@@ -43,6 +43,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const vm = require("vm");
 
 // sharp is a devDependency, and this script now runs as the first step of
 // every deploy (see netlify.toml). If a host ever skips
@@ -94,6 +95,7 @@ const IMG_DIR = path.join(ROOT, "assets", "img");
 const OPT_DIR = path.join(ROOT, "assets", "img-optimized");
 const OPT_REL_PREFIX = "assets/img-optimized/";
 const MANIFEST_PATH = path.join(ROOT, "assets", "js", "image-manifest.js");
+const META_PATH = path.join(ROOT, "scripts", "image-manifest-meta.json");
 
 const WIDTHS = [480, 800]; // plus one "full" variant at the source's own width
 
@@ -400,25 +402,122 @@ async function optimizeOne(filename, opts) {
 }
 
 /**
- * Writes the image manifest file with a descriptive JSDoc header.
+ * Encodes a single manifest entry as a compact tuple for the runtime hydrator:
+ *   [filename, width, height, resizedWidths, flags?, prefixOverride?]
+ *
+ * `flags` is a bitmask:
+ *   - bit 1 (1): include full-size variant at source width (omitted for WIDTH_OVERRIDES)
+ *   - bit 2 (2): full-size WebP reuses `assets/img/<filename>` (standalone .webp source)
+ * When `flags === 1` and there is no `prefixOverride`, `flags` is omitted to save bytes.
+ *
+ * @param {string} key Manifest key (e.g. "assets/img/backroad-soak-alt1.jpg").
+ * @param {!Object} entry Manifest entry object.
+ * @return {!Array<*>} Compact tuple row.
+ */
+function serializeManifestRow(key, entry) {
+  const filename = key.startsWith("assets/img/") ? key.slice("assets/img/".length) : key;
+  const rawBase = filename.replace(SOURCE_EXT_RE, "");
+  const avif = (entry && entry.variants && entry.variants.avif) || [];
+  const webp = (entry && entry.variants && entry.variants.webp) || [];
+  const srcWidth = entry.width;
+  const srcHeight = entry.height;
+
+  let prefix = rawBase;
+  const resizedWidths = [];
+  let hasFull = false;
+
+  for (let i = 0; i < avif.length; i++) {
+    const v = avif[i];
+    if (!v || typeof v.file !== "string") continue;
+    const isFullCandidate = v.width === srcWidth && v.file.endsWith(".avif");
+    const resizedSuffix = "-" + v.width + ".avif";
+    if (!isFullCandidate && v.file.startsWith(OPT_REL_PREFIX) && v.file.endsWith(resizedSuffix)) {
+      prefix = v.file.slice(OPT_REL_PREFIX.length, -resizedSuffix.length);
+      resizedWidths.push(v.width);
+    } else if (v.file.startsWith(OPT_REL_PREFIX) && v.file.endsWith(".avif")) {
+      const candidatePrefix = v.file.slice(OPT_REL_PREFIX.length, -".avif".length);
+      if (v.width === srcWidth) {
+        prefix = candidatePrefix;
+        hasFull = true;
+      }
+    }
+  }
+
+  const webpReusesSource =
+    hasFull &&
+    webp.some(function (v) {
+      return v && v.width === srcWidth && v.file === key;
+    });
+
+  const flags = (hasFull ? 1 : 0) | (webpReusesSource ? 2 : 0);
+  const row = [filename, srcWidth, srcHeight, resizedWidths];
+  if (prefix !== rawBase) {
+    row.push(flags, prefix);
+  } else if (flags !== 1) {
+    row.push(flags);
+  }
+  return row;
+}
+
+/**
+ * Loads build-only source byte sizes used for incremental skip detection.
+ * Stored outside published directories so `size` never ships in image-manifest.js.
+ *
+ * @param {string=} metaPath Optional path override (defaults to META_PATH).
+ * @return {!Object<string, number>} Map of manifest key to source file byte size.
+ */
+function loadImageMeta(metaPath) {
+  const targetPath = metaPath || META_PATH;
+  if (!fs.existsSync(targetPath)) return {};
+  try {
+    const parsed = JSON.parse(fs.readFileSync(targetPath, "utf8"));
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+/**
+ * Writes build-only source byte sizes deterministically (sorted keys).
+ *
+ * @param {!Object<string, number>} meta Map of manifest key to source file byte size.
+ * @param {string=} metaPath Optional path override (defaults to META_PATH).
+ */
+function writeImageMeta(meta, metaPath) {
+  const targetPath = metaPath || META_PATH;
+  const sorted = {};
+  Object.keys(meta || {})
+    .sort()
+    .forEach(function (key) {
+      if (typeof meta[key] === "number" && Number.isFinite(meta[key])) {
+        sorted[key] = meta[key];
+      }
+    });
+  const dir = path.dirname(targetPath);
+  if (!fs.existsSync(dir)) {
+    fs.mkdirSync(dir, { recursive: true });
+  }
+  fs.writeFileSync(targetPath, JSON.stringify(sorted, null, 2) + "\n");
+}
+
+/**
+ * Writes the image manifest file as a compact tuple table with an IIFE hydrator
+ * that reconstructs the exact runtime `window.YL_IMAGES` object shape.
  *
  * Formatted with prettier (same config `npm run format` uses) before it
- * touches disk. Netlify's build runs this script directly, with no `npm run
- * format` step after it (see netlify.toml), while a local
- * `npm run build-data` runs build-site-data.js and then `npm run format`.
- * Those two pipelines used to disagree on quoted-vs-unquoted object keys
- * (raw `JSON.stringify` quotes every key; prettier's default `quoteProps:
- * "as-needed"` drops the quotes on the identifier-shaped ones), so the
- * sha256 digest scripts/build-site-data.js's updateServiceWorker() computes
- * over this file -- to name the service-worker cache -- never matched what a
- * real Netlify deploy actually shipped. Formatting here, at the source,
- * makes both pipelines emit the exact same bytes.
+ * touches disk so Netlify builds and local `npm run build-data` runs emit
+ * identical bytes.
  *
  * @param {!Object} manifest The manifest object containing image details and responsive sizes.
  * @param {string=} manifestPath Optional path override (defaults to MANIFEST_PATH).
  */
 async function writeManifest(manifest, manifestPath) {
   const targetPath = manifestPath || MANIFEST_PATH;
+  const rows = Object.keys(manifest || {})
+    .sort()
+    .map(function (key) {
+      return serializeManifestRow(key, manifest[key]);
+    });
   const header =
     "/**\n" +
     " * @fileoverview Auto-generated image manifest mapping original product photos\n" +
@@ -426,7 +525,45 @@ async function writeManifest(manifest, manifestPath) {
     " * Do not hand-edit this file.\n" +
     " * @const {!Object}\n" +
     " */\n";
-  const body = "window.YL_IMAGES = " + JSON.stringify(manifest, null, 2) + ";\n";
+  const body =
+    "window.YL_IMAGES = (function () {\n" +
+    "  var rows = " +
+    JSON.stringify(rows, null, 2) +
+    ";\n" +
+    "  var out = {};\n" +
+    '  var imgPrefix = "assets/img/";\n' +
+    '  var optPrefix = "assets/img-optimized/";\n' +
+    "  var extRe = /\\.(jpe?g|png|webp)$/i;\n" +
+    "  for (var i = 0; i < rows.length; i++) {\n" +
+    "    var r = rows[i];\n" +
+    "    var file = r[0];\n" +
+    "    var w = r[1];\n" +
+    "    var h = r[2];\n" +
+    "    var widths = r[3];\n" +
+    "    var flags = r.length > 4 ? r[4] : 1;\n" +
+    '    var base = r[5] || file.replace(extRe, "");\n' +
+    "    var key = imgPrefix + file;\n" +
+    "    var avif = [];\n" +
+    "    var webp = [];\n" +
+    "    for (var j = 0; j < widths.length; j++) {\n" +
+    "      var vw = widths[j];\n" +
+    '      var stem = optPrefix + base + "-" + vw;\n' +
+    '      avif.push({ width: vw, file: stem + ".avif" });\n' +
+    '      webp.push({ width: vw, file: stem + ".webp" });\n' +
+    "    }\n" +
+    "    if (flags & 1) {\n" +
+    '      avif.push({ width: w, file: optPrefix + base + ".avif" });\n' +
+    '      webp.push({ width: w, file: flags & 2 ? key : optPrefix + base + ".webp" });\n' +
+    "    }\n" +
+    "    out[key] = {\n" +
+    "      key: key,\n" +
+    "      width: w,\n" +
+    "      height: h,\n" +
+    "      variants: { avif: avif, webp: webp }\n" +
+    "    };\n" +
+    "  }\n" +
+    "  return out;\n" +
+    "})();\n";
   let output = header + body;
   if (prettier) {
     try {
@@ -454,17 +591,9 @@ function loadExistingManifest(manifestPath) {
   if (!fs.existsSync(targetPath)) return {};
   try {
     const raw = fs.readFileSync(targetPath, "utf8");
-    const match = /window\.YL_IMAGES\s*=\s*(\{[\s\S]*\})\s*;?\s*$/.exec(raw);
-    if (!match) return {};
-    // Prettier formats generated JS with unquoted identifier keys (e.g. `width: 480`).
-    // Quote bare keys safely outside string literals before JSON.parse so no eval() runs.
-    const jsonLike = match[1].replace(
-      /"(?:\\.|[^"\\])*"|(\b[A-Za-z_$][A-Za-z0-9_$]*)\s*:/g,
-      function (tok, bareKey) {
-        return bareKey ? '"' + bareKey + '":' : tok;
-      }
-    );
-    const parsed = JSON.parse(jsonLike);
+    const sandbox = { window: {} };
+    vm.runInNewContext(raw, sandbox);
+    const parsed = sandbox.window && sandbox.window.YL_IMAGES;
     return parsed && typeof parsed === "object" ? parsed : {};
   } catch (e) {
     return {};
@@ -622,6 +751,9 @@ async function run(opts) {
   const manifestPath =
     options.manifestPath ||
     (options.rootDir ? path.join(rootDir, "assets", "js", "image-manifest.js") : MANIFEST_PATH);
+  const metaPath =
+    options.metaPath ||
+    (options.rootDir ? path.join(rootDir, "scripts", "image-manifest-meta.json") : META_PATH);
   const cliArgs = Array.isArray(options.argv) ? options.argv : process.argv.slice(2);
   const checkMode =
     options.checkMode !== undefined
@@ -686,9 +818,13 @@ async function run(opts) {
   }
 
   const manifest = loadExistingManifest(manifestPath);
+  const imageMeta = loadImageMeta(metaPath);
   let prunedKeys = [];
   if (isFullRun) {
     prunedKeys = pruneManifestKeys(manifest, sources);
+    prunedKeys.forEach(function (key) {
+      delete imageMeta[key];
+    });
     if (prunedKeys.length) {
       console.log(
         "Pruned " + prunedKeys.length + " deleted source key(s): " + prunedKeys.join(", ")
@@ -719,12 +855,16 @@ async function run(opts) {
     const filename = source.filename;
     const fullPath = path.join(imgDir, filename);
     const currentSize = fs.statSync(fullPath).size;
-    let entry = manifest["assets/img/" + filename];
+    const entryKey = "assets/img/" + filename;
+    let entry = manifest[entryKey];
+    const recordedSize = Object.hasOwn(imageMeta, entryKey)
+      ? imageMeta[entryKey]
+      : entry && entry.size;
 
     if (
       !force &&
       entry &&
-      entry.size === currentSize &&
+      recordedSize === currentSize &&
       entry.variants &&
       variantPrefixMatches(entry, source.variantPrefix)
     ) {
@@ -738,7 +878,7 @@ async function run(opts) {
 
       if (allExist) {
         console.log(filename + " is already optimized. Skipping.");
-        beforeSize = entry.size || currentSize;
+        beforeSize = recordedSize || currentSize;
         beforeTotal += beforeSize;
         avifSizes = entry.variants.avif.map(function (v) {
           return getSize(path.join(rootDir, v.file));
@@ -759,8 +899,10 @@ async function run(opts) {
       optDir: optDir
     });
     manifest[entry.key] = entry;
+    imageMeta[entry.key] = entry.size;
     optimizedCount++;
     await writeManifest(manifest, manifestPath); // persist after every photo, not just at the end
+    writeImageMeta(imageMeta, metaPath);
 
     beforeSize = entry.size || currentSize;
     beforeTotal += beforeSize;
@@ -811,9 +953,13 @@ async function run(opts) {
 
   if (optimizedCount > 0 || prunedKeys.length > 0 || !fs.existsSync(manifestPath)) {
     await writeManifest(manifest, manifestPath);
+    writeImageMeta(imageMeta, metaPath);
     console.log("");
     console.log("wrote assets/js/image-manifest.js (" + sources.length + " photos)");
   } else {
+    if (!fs.existsSync(metaPath) && Object.keys(imageMeta).length > 0) {
+      writeImageMeta(imageMeta, metaPath);
+    }
     console.log("");
     console.log("assets/js/image-manifest.js is up to date (" + sources.length + " photos)");
   }
@@ -874,6 +1020,9 @@ if (typeof module !== "undefined" && module.exports) {
     findStrayFilesInImgDir,
     variantPrefixMatches,
     optimizeOne,
+    serializeManifestRow,
+    loadImageMeta,
+    writeImageMeta,
     writeManifest,
     loadExistingManifest,
     pruneManifestKeys,

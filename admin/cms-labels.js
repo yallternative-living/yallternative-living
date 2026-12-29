@@ -95,100 +95,46 @@
      file has been read, which leaves the entry visible. */
   var journalEnabled = null;
 
+  var JARGON_REPLACEMENTS = {
+    "Edit Slug": "Edit Web Address",
+    "Edit slug": "Edit web address",
+    Slug: "Web Address",
+    "The slug cannot be empty.": "The web address cannot be empty.",
+    "The slug cannot contain special characters, including slashes and spaces.":
+      "The web address cannot contain special characters, including slashes and spaces.",
+    "This slug is used for another entry.": "This web address is already used for another entry.",
+    "Revert All Changes": "Discard All Changes",
+    "Revert Changes": "Discard Changes",
+    "View in Repository": "View on GitHub",
+    "Show Second Pane": "Show Side-by-Side Preview",
+    "Swap Panes": "Swap Preview Sides",
+    "Editorial Workflow": "Pending Publishes",
+    "Unpublished Entries": "Waiting to Go Live",
+    "Send for Review": "Ready to Publish",
+    [REVIEW_PROMPT_TEXT]: REVIEW_PROMPT_REPLACEMENT,
+    "Enter your token below. It must have read/write access to the repository content. Since Editorial Workflow is enabled, it must also have read/write access to pull requests.":
+      "Paste your backup access key below to sign in to the shop editor. Only use this backup option if Sign In with GitHub is unavailable.",
+    "Enter your token below. It must have read/write access to the repository content.":
+      "Paste your backup access key below to sign in to the shop editor.",
+    "Since Editorial Workflow is enabled, it must also have read/write access to pull requests.":
+      "Only use this backup option if Sign In with GitHub is unavailable.",
+    "You can generate a token on the": "Need a backup key? Create one on your"
+  };
+
+  var NAV_JARGON_REPLACEMENTS = {
+    Assets: "Photos & Media",
+    Contents: "Shop & Pages"
+  };
+
   function replaceJargonInText(rawText, options) {
     if (!rawText || typeof rawText !== "string") return rawText;
     var clean = rawText.replace(ISOLATE, "").trim();
-    if (!clean) return rawText;
-    var allowNav = !options || options.allowNav !== false;
-
-    if (clean === "Edit Slug") {
-      return rawText.replace("Edit Slug", "Edit Web Address");
-    }
-    if (clean === "Edit slug") {
-      return rawText.replace("Edit slug", "Edit web address");
-    }
-    if (clean === "Slug") {
-      return rawText.replace("Slug", "Web Address");
-    }
-    if (clean === "The slug cannot be empty.") {
-      return rawText.replace("The slug cannot be empty.", "The web address cannot be empty.");
-    }
-    if (clean === "The slug cannot contain special characters, including slashes and spaces.") {
-      return rawText.replace(
-        "The slug cannot contain special characters, including slashes and spaces.",
-        "The web address cannot contain special characters, including slashes and spaces."
-      );
-    }
-    if (clean === "This slug is used for another entry.") {
-      return rawText.replace(
-        "This slug is used for another entry.",
-        "This web address is already used for another entry."
-      );
-    }
-    if (clean === "Revert All Changes") {
-      return rawText.replace("Revert All Changes", "Discard All Changes");
-    }
-    if (clean === "Revert Changes") {
-      return rawText.replace("Revert Changes", "Discard Changes");
-    }
-    if (clean === "View in Repository") {
-      return rawText.replace("View in Repository", "View on GitHub");
-    }
-    if (clean === "Show Second Pane") {
-      return rawText.replace("Show Second Pane", "Show Side-by-Side Preview");
-    }
-    if (clean === "Swap Panes") {
-      return rawText.replace("Swap Panes", "Swap Preview Sides");
-    }
-    if (clean === "Editorial Workflow") {
-      return rawText.replace("Editorial Workflow", "Pending Publishes");
-    }
-    if (clean === "Unpublished Entries") {
-      return rawText.replace("Unpublished Entries", "Waiting to Go Live");
-    }
-    if (clean === "Send for Review") {
-      return rawText.replace("Send for Review", "Ready to Publish");
-    }
-    if (clean === REVIEW_PROMPT_TEXT) {
-      return rawText.replace(REVIEW_PROMPT_TEXT, REVIEW_PROMPT_REPLACEMENT);
-    }
-    if (
-      clean ===
-      "Enter your token below. It must have read/write access to the repository content. Since Editorial Workflow is enabled, it must also have read/write access to pull requests."
-    ) {
-      return rawText.replace(
-        "Enter your token below. It must have read/write access to the repository content. Since Editorial Workflow is enabled, it must also have read/write access to pull requests.",
-        "Paste your backup access key below to sign in to the shop editor. Only use this backup option if Sign In with GitHub is unavailable."
-      );
-    }
-    if (clean === "Enter your token below. It must have read/write access to the repository content.") {
-      return rawText.replace(
-        "Enter your token below. It must have read/write access to the repository content.",
-        "Paste your backup access key below to sign in to the shop editor."
-      );
-    }
-    if (
-      clean ===
-      "Since Editorial Workflow is enabled, it must also have read/write access to pull requests."
-    ) {
-      return rawText.replace(
-        "Since Editorial Workflow is enabled, it must also have read/write access to pull requests.",
-        "Only use this backup option if Sign In with GitHub is unavailable."
-      );
-    }
-    if (clean === "You can generate a token on the") {
-      return rawText.replace(
-        "You can generate a token on the",
-        "Need a backup key? Create one on your"
-      );
-    }
-    if (allowNav && clean === "Assets") {
-      return rawText.replace("Assets", "Photos & Media");
-    }
-    if (allowNav && clean === "Contents") {
-      return rawText.replace("Contents", "Shop & Pages");
-    }
-    return rawText;
+    var map = Object.hasOwn(JARGON_REPLACEMENTS, clean)
+      ? JARGON_REPLACEMENTS
+      : (!options || options.allowNav !== false) && Object.hasOwn(NAV_JARGON_REPLACEMENTS, clean)
+        ? NAV_JARGON_REPLACEMENTS
+        : null;
+    return map ? rawText.replace(clean, map[clean]) : rawText;
   }
 
   /**

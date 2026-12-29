@@ -910,6 +910,7 @@
 }
 
 .yl-fulfillment-stepper.thank-you-timeline .timeline-step {
+  display: flex;
   flex-direction: column;
   align-items: center;
   text-align: center;
@@ -920,7 +921,29 @@
 .yl-fulfillment-stepper.thank-you-timeline .timeline-marker {
   width: 32px;
   height: 32px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.75rem;
+  font-weight: 700;
+  border: 1.5px solid var(--hide);
+  color: var(--paper-dim);
+  flex-shrink: 0;
   background: var(--ink);
+}
+
+.yl-fulfillment-stepper.thank-you-timeline .timeline-title {
+  font-size: 0.82rem;
+  font-weight: 700;
+  display: block;
+  color: var(--paper);
+}
+
+.yl-fulfillment-stepper.thank-you-timeline .timeline-sub {
+  font-size: 0.72rem;
+  color: var(--paper-dim);
+  display: block;
 }
 
 .yl-fulfillment-stepper.thank-you-timeline .step-complete .timeline-marker {

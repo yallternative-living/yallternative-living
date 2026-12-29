@@ -28,6 +28,7 @@
  */
 
 import { escapeHtml } from "./http.js";
+import { importHmacKey } from "../state/crypto.js";
 import {
   emailLink,
   emailP,
@@ -145,18 +146,11 @@ export function randomGiftCardCode(getRandomValues) {
  * @param {string} secret    STRIPE_WEBHOOK_SECRET
  */
 export async function deriveGiftCardCode(sessionId, unitKey, secret) {
-  const encoder = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    "raw",
-    encoder.encode(String(secret || "")),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"]
-  );
+  const key = await importHmacKey(String(secret || ""), ["sign"]);
   const signature = await crypto.subtle.sign(
     "HMAC",
     key,
-    encoder.encode(`gift-code-${sessionId}-${unitKey}`)
+    new TextEncoder().encode(`gift-code-${sessionId}-${unitKey}`)
   );
   const bytes = new Uint8Array(signature);
   const size = CODE_ALPHABET.length;
