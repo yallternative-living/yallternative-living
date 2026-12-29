@@ -575,6 +575,16 @@
   text-decoration: underline;
 }
 
+@media (max-width: 1024px), (pointer: coarse) {
+  .thank-you-home-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--touch-target-min, 44px);
+    min-height: var(--touch-target-min, 44px);
+  }
+}
+
 .thank-you-support-callout {
   display: flex;
   align-items: center;
