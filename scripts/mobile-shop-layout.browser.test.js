@@ -395,6 +395,37 @@ async function run() {
           JSON.stringify(shopInputs)
         );
 
+        // Open mobile filter sheet and verify #sortSelect (and #scentSelect if visible) compute to >= 16px
+        await mPage.click("#shopFilterOpenBtn");
+        await mPage.waitForSelector("#shopFilterSheet[open]", { timeout: 5000 });
+        const sheetSelects = await mPage.evaluate(() => {
+          const isVisible = (el) => {
+            if (!el || el.closest("[hidden]")) return false;
+            const s = getComputedStyle(el);
+            const r = el.getBoundingClientRect();
+            return s.display !== "none" && s.visibility !== "hidden" && r.width > 0 && r.height > 0;
+          };
+          const sortEl = document.getElementById("sortSelect");
+          const scentEl = document.getElementById("scentSelect");
+          const sortVisible = isVisible(sortEl);
+          const scentVisible = isVisible(scentEl);
+          return {
+            sortVisible,
+            sortFs: sortEl ? Number(parseFloat(getComputedStyle(sortEl).fontSize).toFixed(2)) : 0,
+            scentVisible,
+            scentFs: scentEl ? Number(parseFloat(getComputedStyle(scentEl).fontSize).toFixed(2)) : 0
+          };
+        });
+        check(
+          `shop.html @${label}: open filter sheet #sortSelect (and #scentSelect if visible) has font-size >= 16px`,
+          sheetSelects.sortVisible &&
+            sheetSelects.sortFs >= 16 &&
+            (!sheetSelects.scentVisible || sheetSelects.scentFs >= 16),
+          JSON.stringify(sheetSelects)
+        );
+        await mPage.click("#shopFilterSheetClose");
+        await mPage.waitForSelector("#shopFilterSheet:not([open])", { timeout: 5000 });
+
         // Events page (empty upcoming state): overflow, #events_alert_email >= 16px,
         // .site-header .brand, .event-empty-shop-link, and "Invite us" link >= 44x44px
         await mPage.goto(emptyBase + "/events.html", { waitUntil: "networkidle" });
@@ -484,15 +515,22 @@ async function run() {
       await dPage.goto(emptyBase + "/shop.html", { waitUntil: "networkidle" });
       const desktopShop = await dPage.evaluate(() => {
         const search = document.getElementById("shopSearch");
+        const sort = document.getElementById("sortSelect");
         return {
           hasSearch: Boolean(search),
           searchFs: search ? Number(parseFloat(getComputedStyle(search).fontSize).toFixed(2)) : 0,
+          hasSort: Boolean(sort),
+          sortFs: sort ? Number(parseFloat(getComputedStyle(sort).fontSize).toFixed(2)) : 0,
           overflow: document.documentElement.scrollWidth > window.innerWidth
         };
       });
       check(
-        "shop.html @1280x800 desktop: preserves desktop #shopSearch font-size (<16px) and zero overflow",
-        desktopShop.hasSearch && desktopShop.searchFs < 16 && !desktopShop.overflow,
+        "shop.html @1280x800 desktop: preserves desktop #shopSearch and #sortSelect font-size (<16px) and zero overflow",
+        desktopShop.hasSearch &&
+          desktopShop.searchFs < 16 &&
+          desktopShop.hasSort &&
+          desktopShop.sortFs < 16 &&
+          !desktopShop.overflow,
         JSON.stringify(desktopShop)
       );
 

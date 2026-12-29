@@ -140,16 +140,6 @@
   }
 }
 
-@media (max-width: 767px), (pointer: coarse) {
-  .shop-controls .shop-search input,
-  .shop-search input,
-  .shop-controls .shop-sort select,
-  .shop-sort select,
-  .shop-sheet-group-scent select {
-    font-size: 16px; /* iOS Safari auto-zoom prevention */
-  }
-}
-
 @media (max-width: 1024px), (pointer: coarse) {
   .shop-controls .shop-search input,
   .shop-controls #shopFilterOpenBtn,
@@ -292,6 +282,15 @@
   }
 }
 
+@media (max-width: 767px), (pointer: coarse) {
+  .shop-controls .shop-search input,
+  .shop-search input,
+  .shop-controls .shop-sort select,
+  .shop-sort select,
+  .shop-sheet-group-scent select {
+    font-size: 16px; /* iOS Safari auto-zoom prevention */
+  }
+}
 
 /* Sits under the grid (shop.html), so the space goes above it. */
 .shop-policy-note {
