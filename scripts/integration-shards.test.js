@@ -26,10 +26,14 @@ const path = require("path");
 const { spawnSync } = require("child_process");
 const {
   SUITE_SECONDS,
+  POOL_WORKERS,
+  PLAYWRIGHT_SETUP_WALL_SECONDS,
   SPLIT_SUITE,
   PLAYWRIGHT_SHARD,
+  SERIAL_SUITES,
   parseShard,
   shardFrom,
+  estimateShardLoad,
   planShards,
   sliceUnits
 } = require("./integration-shards.js");
@@ -78,6 +82,11 @@ ok(playwrightSuites.length > 0, "at least one integration suite requires Playwri
 ok(
   runnerSource.includes("planShards(allSuites, shard.total, playwrightSuites)"),
   "the runner takes its slice from the plan over the full list"
+);
+ok(
+  runnerSource.includes("SERIAL_SUITES") &&
+    !runnerSource.includes("const SERIAL_SUITES = new Set("),
+  "the runner imports SERIAL_SUITES from integration-shards.js rather than duplicating it"
 );
 
 console.log("\n--- parseShard / shardFrom ---");
@@ -151,16 +160,84 @@ console.log("\n--- The plan is the same on every runner ---");
 
 console.log("\n--- Three shards are roughly even ---");
 {
-  const seconds = (f) =>
-    f === SPLIT_SUITE ? SUITE_SECONDS[f] / 3 : f in SUITE_SECONDS ? SUITE_SECONDS[f] : 15;
-  const loads = planShards(all, 3, playwrightSuites).map((bin) =>
-    bin.reduce((n, f) => n + seconds(f), 0)
+  const bins = planShards(all, 3, playwrightSuites);
+  const loads = bins.map((bin, i) =>
+    estimateShardLoad(bin, {
+      total: 3,
+      shardIndex: i + 1,
+      hasPlaywrightSetup: playwrightSuites.length > 0
+    })
   );
   ok(Math.min(...loads) > 0, "no shard is empty", loads.join(", "));
   ok(
     Math.max(...loads) / Math.min(...loads) < 1.5,
-    "the heaviest shard is under 1.5x the lightest",
+    "the heaviest shard is under 1.5x the lightest (including Shard 1 Playwright setup & serial cost)",
     loads.map((n) => Math.round(n)).join(", ")
+  );
+
+  const suiteOnlyLoads = bins.map((bin, i) =>
+    estimateShardLoad(bin, {
+      total: 3,
+      shardIndex: i + 1,
+      hasPlaywrightSetup: false
+    })
+  );
+  const pwIdx = PLAYWRIGHT_SHARD - 1;
+  const otherSuiteLoads = suiteOnlyLoads.filter((_, i) => i !== pwIdx);
+  ok(
+    PLAYWRIGHT_SETUP_WALL_SECONDS > 0 && suiteOnlyLoads[pwIdx] < Math.min(...otherSuiteLoads),
+    `shard ${PLAYWRIGHT_SHARD} receives less suite load to offset its ${PLAYWRIGHT_SETUP_WALL_SECONDS}s Playwright setup`,
+    suiteOnlyLoads.map((n) => Math.round(n)).join(", ")
+  );
+
+  /* Serial post-pool weighting: a shard carrying a serial suite must receive
+     proportionally less parallel suite work. */
+  const serialSuite = [...SERIAL_SUITES][0];
+  ok(
+    !!serialSuite && all.includes(serialSuite),
+    "SERIAL_SUITES names an existing discovered integration suite",
+    serialSuite || "(empty)"
+  );
+  if (serialSuite) {
+    const synthetic = [
+      serialSuite,
+      "synthetic-a.browser.test.js",
+      "synthetic-b.browser.test.js",
+      "synthetic-c.browser.test.js",
+      "synthetic-d.browser.test.js",
+      "synthetic-e.browser.test.js",
+      "synthetic-f.browser.test.js",
+      "synthetic-g.browser.test.js"
+    ];
+    const [binA, binB] = planShards(synthetic, 2, [], [serialSuite]);
+    const serialBin = binA.includes(serialSuite) ? binA : binB;
+    const otherBin = serialBin === binA ? binB : binA;
+    ok(
+      POOL_WORKERS > 1 && serialBin.length - 1 < otherBin.length,
+      "a shard carrying a serial post-pool suite receives fewer parallel suites",
+      `serial shard has ${serialBin.length - 1} parallel suites vs ${otherBin.length}`
+    );
+  }
+
+  const missing = all.filter((f) => !Object.hasOwn(SUITE_SECONDS, f));
+  ok(
+    !missing.length,
+    "every discovered integration suite has a timing entry in SUITE_SECONDS (scripts/integration-shards.js)",
+    `missing from SUITE_SECONDS in scripts/integration-shards.js: ${missing.join(", ")}`
+  );
+  const nonPositive = all.filter(
+    (f) =>
+      Object.hasOwn(SUITE_SECONDS, f) &&
+      !(
+        typeof SUITE_SECONDS[f] === "number" &&
+        Number.isFinite(SUITE_SECONDS[f]) &&
+        SUITE_SECONDS[f] > 0
+      )
+  );
+  ok(
+    !nonPositive.length,
+    "every SUITE_SECONDS entry is a positive finite number",
+    nonPositive.join(", ")
   );
   const stale = Object.keys(SUITE_SECONDS).filter((f) => !all.includes(f));
   ok(!stale.length, "every suite timed in SUITE_SECONDS still exists", stale.join(", "));
