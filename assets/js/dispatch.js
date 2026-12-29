@@ -50,7 +50,10 @@
     return holidays;
   }
 
-  var isPostalHoliday = (y, m, d) => !!getPostalHolidays(y)[iso(y, m - 1, d)];
+  var isPostalHoliday = (y, m, d) => {
+    var k = iso(y, m - 1, d);
+    return !!(getPostalHolidays(y)[k] || (m === 12 && d === 31 && getPostalHolidays(y + 1)[k]));
+  };
 
   var isDispatchBusinessDay = (y, m, d, wd) => wd !== 0 && wd !== 6 && !isPostalHoliday(y, m, d);
 
