@@ -23,8 +23,8 @@
  * when no name was given (the part before the @).
  */
 
-import { STRIPE_API_BASE, STRIPE_API_VERSION } from "./stripe.js";
-import { escapeHtml } from "./http.js";
+import { stripeFetch } from "./stripe.js";
+import { escapeHtml, resolveSiteOrigin } from "./http.js";
 import { shortOrderRef } from "../state/orders.js";
 import { isOrderId, isPaymentIntentId } from "../state/stripe-orders.js";
 import { giftReceiptLink } from "./gift-receipt.js";
@@ -266,14 +266,13 @@ export async function handleGiftNote(request, env) {
 
   const key = env.STRIPE_SECRET_KEY;
   if (!key) throw new Error("gift-note: STRIPE_SECRET_KEY is not configured.");
-  const doFetch = env.fetchImpl || fetch;
   const isPaymentIntent = isPaymentIntentId(sessionId);
-  const stripeUrl = isPaymentIntent
-    ? `${STRIPE_API_BASE}/payment_intents/${encodeURIComponent(sessionId)}?expand[]=latest_charge`
-    : `${STRIPE_API_BASE}/checkout/sessions/${encodeURIComponent(sessionId)}`;
-  const res = await doFetch(stripeUrl, {
+  const stripePath = isPaymentIntent
+    ? `/payment_intents/${encodeURIComponent(sessionId)}?expand[]=latest_charge`
+    : `/checkout/sessions/${encodeURIComponent(sessionId)}`;
+  const res = await stripeFetch(env, stripePath, {
     method: "GET",
-    headers: { Authorization: `Bearer ${key}`, "Stripe-Version": STRIPE_API_VERSION }
+    fetchImpl: env && env.fetchImpl
   });
   if (!res || !res.ok) {
     if (res && (res.status === 404 || res.status === 400)) {
@@ -316,7 +315,7 @@ export async function handleGiftNote(request, env) {
     (metadata.is_gift_order === "true" && metadata.hide_prices !== "false");
   let slipOpts = {};
   if (hidePrices) {
-    const siteOrigin = (env && env.SITE_ORIGIN) || "https://yallternativeliving.com";
+    const siteOrigin = resolveSiteOrigin(env);
     const receipt = await giftReceiptLink(secret, sessionId, siteOrigin);
     slipOpts = {
       orderRef: shortOrderRef(sessionId),

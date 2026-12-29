@@ -39,7 +39,7 @@ import { json, clientIp } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
 import { loadProductIndex } from "../state/site-data.js";
-import { deleteCoupon, expireSession, findSessionByPaymentIntent } from "./stripe.js";
+import { deleteCoupon, expireSession, findSessionByPaymentIntent, stripeFetch } from "./stripe.js";
 import { alertOwner } from "./alerts.js";
 import { pushCountsForProducts } from "./square-webhook.js";
 import {
@@ -451,15 +451,7 @@ export async function restockInventoryForRefund(charge, env, ctx) {
   if (!targetSessionId) {
     // Express Checkout charges directly against a PaymentIntent with no
     // Checkout Session behind it; holds are recorded under pi.id.
-    const piRes = await fetch(
-      `https://api.stripe.com/v1/payment_intents/${encodeURIComponent(paymentIntentId)}`,
-      {
-        headers: {
-          Authorization: `Bearer ${env.STRIPE_SECRET_KEY}`,
-          "Stripe-Version": "2026-06-24.dahlia"
-        }
-      }
-    );
+    const piRes = await stripeFetch(env, `/payment_intents/${encodeURIComponent(paymentIntentId)}`);
     if (!piRes || (!piRes.ok && piRes.status !== 404)) {
       throw new Error(`Could not look up the payment intent ${paymentIntentId} for restock`);
     }

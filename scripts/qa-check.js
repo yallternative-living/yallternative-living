@@ -3586,7 +3586,14 @@ if (!fs.existsSync(checkoutWorkerPath)) {
   if (/export default\s*\{/.test(checkoutText))
     ok("workers/checkout.js: exports default worker object");
   else fail("workers/checkout.js", "missing export default");
-  if (/Stripe-Version/.test(checkoutText))
+  var stripeRoutePath = path.join(ROOT, "workers/routes/stripe.js");
+  var stripeRouteText = fs.existsSync(stripeRoutePath)
+    ? fs.readFileSync(stripeRoutePath, "utf8")
+    : "";
+  if (
+    /Stripe-Version/.test(checkoutText) ||
+    (/from "\.\/routes\/stripe\.js"/.test(checkoutText) && /Stripe-Version/.test(stripeRouteText))
+  )
     ok("workers/checkout.js: includes Stripe-Version header");
   else fail("workers/checkout.js", "missing Stripe-Version header");
   if (/SITE_ORIGIN/.test(checkoutText)) ok("workers/checkout.js: references SITE_ORIGIN in CORS");
