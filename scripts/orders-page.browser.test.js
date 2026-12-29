@@ -3544,8 +3544,9 @@ async function main() {
       "Spanish locale renders Cancelar o editar dirección for ship and Cancelar pedido for pickup/unsent digital",
       !!esCards &&
         esCards[0].changeText === "Cancelar o editar dirección" &&
+        /^Cancelar o editar dirección\b/.test(esCards[0].changeAria || "") &&
         esCards[1].changeText === "Cancelar pedido" &&
-        /^Cancelar el pedido\b/.test(esCards[1].changeAria || "") &&
+        /^Cancelar pedido\b/.test(esCards[1].changeAria || "") &&
         esCards[2].changeText === "Cancelar pedido" &&
         esCards[3].changeText === null,
       JSON.stringify(esCards)
