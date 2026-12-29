@@ -17,9 +17,23 @@ const { createStaticServer, listenLoopback } = require("./serve.js");
 const ROOT = path.resolve(__dirname, "..");
 
 const MOBILE_VIEWPORTS = [
-  { name: "390x844", width: 390, height: 844, isMobile: true, hasTouch: true },
-  { name: "375x667", width: 375, height: 667, isMobile: true, hasTouch: true },
-  { name: "360x640", width: 360, height: 640, isMobile: true, hasTouch: true }
+  {
+    name: "390x844",
+    width: 390,
+    height: 844,
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true
+  },
+  {
+    name: "375x667",
+    width: 375,
+    height: 667,
+    deviceScaleFactor: 2,
+    isMobile: true,
+    hasTouch: true
+  },
+  { name: "360x640", width: 360, height: 640, deviceScaleFactor: 3, isMobile: true, hasTouch: true }
 ];
 
 const DESKTOP_VIEWPORT = {
@@ -54,7 +68,7 @@ async function openPage(browser, base, urlPath, vp) {
   await page.setViewport({
     width: vp.width,
     height: vp.height,
-    deviceScaleFactor: 1,
+    deviceScaleFactor: vp.deviceScaleFactor || 1,
     isMobile: !!vp.isMobile,
     hasTouch: !!vp.hasTouch
   });

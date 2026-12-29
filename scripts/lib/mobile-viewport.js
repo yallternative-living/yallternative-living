@@ -22,13 +22,29 @@ const MOBILE_VIEWPORTS = Object.freeze({
     deviceScaleFactor: 2,
     isMobile: true,
     hasTouch: true
+  }),
+  motoG5: Object.freeze({
+    name: "mobile-360x640",
+    width: 360,
+    height: 640,
+    deviceScaleFactor: 3,
+    isMobile: true,
+    hasTouch: true
+  }),
+  motoG5Landscape: Object.freeze({
+    name: "mobile-640x360",
+    width: 640,
+    height: 360,
+    deviceScaleFactor: 3,
+    isMobile: true,
+    hasTouch: true
   })
 });
 
 const DEFAULT_MOBILE_VIEWPORT = MOBILE_VIEWPORTS.iphone;
 
 /**
- * Resolves a preset name ("iphone" | "se") or custom viewport object.
+ * Resolves a preset name ("iphone" | "se" | "motoG5" | "motoG5Landscape") or custom viewport object.
  *
  * @param {string|object} [viewport]
  * @returns {{name: string, width: number, height: number, deviceScaleFactor: number, isMobile: boolean, hasTouch: boolean}}
@@ -199,6 +215,8 @@ async function inspectTouchControls(page, selectors, options = {}) {
 }
 
 module.exports = {
+  MOBILE_VIEWPORTS,
+  resolveMobileViewport,
   playwrightMobileContextOptions,
   applyPuppeteerMobileViewport,
   measureHorizontalOverflow,

@@ -629,6 +629,21 @@
   outline: 2px solid var(--whiskey);
   outline-offset: 1px;
 }
+@media (max-width: 767px), (pointer: coarse) {
+  .events-market-alert-form input[type="email"] {
+    min-height: var(--touch-target-min, 44px);
+    font-size: 16px; /* iOS Safari auto-zoom prevention */
+  }
+}
+@media (max-width: 1024px), (pointer: coarse) {
+  .events-invite-organizer a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--touch-target-min, 44px);
+    min-height: var(--touch-target-min, 44px);
+  }
+}
 
 /* Events page: the market-date signup gets its own heading so it is not
    read as the "invite us" form above it (verify-A M4). */
