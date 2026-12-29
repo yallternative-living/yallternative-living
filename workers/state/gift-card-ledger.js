@@ -53,6 +53,8 @@
  * is left.
  */
 
+import { cancelPaymentIntent } from "../routes/stripe.js";
+
 /** Stripe Checkout Sessions live at most 24h; a reservation must not outlive one. */
 export const RESERVATION_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -696,7 +698,6 @@ export class GiftCardLedger {
         )
         .toArray();
       if (stalePis.length > 0) {
-        const { cancelPaymentIntent } = await import("../routes/stripe.js");
         for (const row of stalePis) {
           const sid = row && row.session_id ? String(row.session_id) : "";
           if (!sid) continue;

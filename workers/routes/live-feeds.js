@@ -13,6 +13,7 @@
  * from a database blip.
  */
 
+import { resolveSiteOrigin } from "./http.js";
 import { availabilityForCheckout } from "./inventory.js";
 import {
   resolveVariantDimension,
@@ -21,7 +22,6 @@ import {
 } from "../state/merchant-variants.js";
 import { isOptionCounted, productStock, unitFor } from "../state/stock-units.js";
 
-const DEFAULT_ORIGIN = "https://yallternativeliving.com";
 const GIFT_CARD_ID = "yallternative-gift-card";
 const DEFAULT_FREE_SHIPPING_THRESHOLD = 40;
 const FLAT_SHIPPING_DOLLARS = 10;
@@ -52,10 +52,6 @@ export function xmlText(value) {
 
 function roundMoney(value) {
   return Math.round((Number(value) || 0) * 100) / 100;
-}
-
-function siteOriginOf(env) {
-  return String((env && env.SITE_ORIGIN) || DEFAULT_ORIGIN).replace(/\/+$/, "");
 }
 
 function absImageUrl(origin, rawPath) {
@@ -150,7 +146,7 @@ function resolveBundlePrice(bundle, productMap) {
  * directly as well as through the Worker router.
  */
 export function buildCatalogJson(catalog, liveMap, origin, now = new Date()) {
-  const base = String(origin || DEFAULT_ORIGIN).replace(/\/+$/, "");
+  const base = resolveSiteOrigin(origin);
   const rawProducts = Array.isArray(catalog && catalog.products) ? catalog.products : [];
   const shopProducts = rawProducts.filter((p) => p && p.id && p.isTicket !== true);
   const productMap = new Map(shopProducts.map((p) => [p.id, p]));
@@ -243,7 +239,7 @@ export function buildCatalogJson(catalog, liveMap, origin, now = new Date()) {
  * `?variant=<encoded>` `<g:link>`, and live `<g:availability>` from D1.
  */
 export function buildMerchantFeedXml(catalog, liveMap, origin) {
-  const base = String(origin || DEFAULT_ORIGIN).replace(/\/+$/, "");
+  const base = resolveSiteOrigin(origin);
   const freeShipFloor = freeShippingThresholdOf(catalog);
   const categoryLabels = {};
   for (const cat of Array.isArray(catalog && catalog.categories) ? catalog.categories : []) {
@@ -495,7 +491,7 @@ export async function handleCatalogJson(request, env, origin, ctx, deps) {
   }
   const catalog = await loadCatalog(env, ctx);
   const liveMap = await availabilityForCheckout(env, catalog, warnLiveAvailabilityError);
-  const payload = buildCatalogJson(catalog, liveMap, siteOriginOf(env));
+  const payload = buildCatalogJson(catalog, liveMap, resolveSiteOrigin(env));
   return new Response(JSON.stringify(payload), {
     status: 200,
     headers: {
@@ -520,7 +516,7 @@ export async function handleMerchantFeed(request, env, origin, ctx, deps) {
   }
   const catalog = await loadCatalog(env, ctx);
   const liveMap = await availabilityForCheckout(env, catalog, warnLiveAvailabilityError);
-  const xml = buildMerchantFeedXml(catalog, liveMap, siteOriginOf(env));
+  const xml = buildMerchantFeedXml(catalog, liveMap, resolveSiteOrigin(env));
   return new Response(xml, {
     status: 200,
     headers: {
