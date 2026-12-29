@@ -5283,11 +5283,31 @@
     return bundlePriceFor(b, full, 0);
   }
 
-  function filterBundlesList(bundles, pMap, q, concern, scent, tags, excl, expandedTokens, price) {
+  function filterBundlesList(
+    bundles,
+    pMap,
+    q,
+    concern,
+    scent,
+    tags,
+    excl,
+    expandedTokens,
+    price,
+    inStock
+  ) {
     var c = (concern || "all").trim();
     return (bundles || []).filter((b) => {
       if (
         !isBundleAvailable(b, pMap) ||
+        (inStock &&
+          (b.comingSoon === true ||
+            b.inStock === false ||
+            (typeof b.stock === "number" && b.stock <= 0) ||
+            (Array.isArray(b.productIds) &&
+              b.productIds.some((id) => {
+                var p = pMap?.get?.(id);
+                return !p || !pdpProductBuyable(p);
+              })))) ||
         !bundleMatchesScent(b, scent, pMap) ||
         !bundleMatchesAttributes(b, tags, excl, pMap) ||
         (c !== "all" && !b.concerns?.includes(c)) ||
@@ -5520,7 +5540,7 @@
     });
   });
 
-  function renderBundles(data, query, concern, scent, tags, excludeAllergens, price) {
+  function renderBundles(data, query, concern, scent, tags, excludeAllergens, price, inStock) {
     var bundlesList = byId("bundlesList");
     var bundlesSection = qs(".bundles-section");
     if (!bundlesList) return;
@@ -5541,6 +5561,7 @@
       (!price || price === "all") &&
       !(tags && tags.length) &&
       !(excludeAllergens && excludeAllergens.length) &&
+      !inStock &&
       !hashTargetsBundles &&
       window.YL_UTILS?.observeNear
     ) {
@@ -5579,7 +5600,8 @@
       tags,
       excludeAllergens,
       null,
-      price
+      price,
+      inStock
     );
 
     if (!filteredBundles.length) {
@@ -6199,6 +6221,7 @@
       canHydrateStaticCards: canHydrateStaticCards,
       cardHTML: cardHTML,
       compareAscii: compareAscii,
+      cssAttrEsc: cssAttrEsc,
       damerauLevenshtein: damerauLevenshtein,
       directStaticCards: directStaticCards,
       ensureSearchIndexLoaded: ensureSearchIndexLoaded,
