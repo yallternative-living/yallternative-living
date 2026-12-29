@@ -39,8 +39,9 @@ import { json, clientIp } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
 import { loadProductIndex } from "../state/site-data.js";
-import { deleteCoupon, expireSession, findSessionByPaymentIntent } from "./stripe.js";
+import { deleteCoupon, expireSession, findSessionByPaymentIntent, stripeFetch } from "./stripe.js";
 import { alertOwner } from "./alerts.js";
+import { pushCountsForProducts } from "./square-webhook.js";
 import {
   InventoryError,
   availableCounts,
@@ -343,16 +344,16 @@ export function announceSoldOut(env, ctx, productIds, sessionId) {
 
 /**
  * The shelf moved online; tell the market register (routes/square-webhook.js
- * writes the live count to Square). Fire-and-forget behind ctx.waitUntil, a
- * dynamic import so this file and the Square route never import each other
- * at load, and a no-op until SQUARE_ACCESS_TOKEN is set. Never on the money
- * path: a register that did not hear costs a stale number at the table, not
- * an order.
+ * writes the live count to Square). Fire-and-forget behind ctx.waitUntil in a
+ * detached promise so register push errors never throw synchronously on the
+ * checkout path, and a no-op until SQUARE_ACCESS_TOKEN is set. Never on the
+ * money path: a register that did not hear costs a stale number at the table,
+ * not an order.
  */
 export function tellRegister(env, ctx, productIds) {
   if (!env || !env.SQUARE_ACCESS_TOKEN || !Array.isArray(productIds) || !productIds.length) return;
-  const work = import("./square-webhook.js")
-    .then((square) => square.pushCountsForProducts(env, ctx || null, productIds))
+  const work = Promise.resolve()
+    .then(() => pushCountsForProducts(env, ctx || null, productIds))
     .catch((err) => console.error(`${LOG_MARKER} Square push failed:`, err && err.message));
   try {
     if (ctx && typeof ctx.waitUntil === "function") ctx.waitUntil(work);
@@ -450,15 +451,7 @@ export async function restockInventoryForRefund(charge, env, ctx) {
   if (!targetSessionId) {
     // Express Checkout charges directly against a PaymentIntent with no
     // Checkout Session behind it; holds are recorded under pi.id.
-    const piRes = await fetch(
-      `https://api.stripe.com/v1/payment_intents/${encodeURIComponent(paymentIntentId)}`,
-      {
-        headers: {
-          Authorization: `Bearer ${env.STRIPE_SECRET_KEY}`,
-          "Stripe-Version": "2026-06-24.dahlia"
-        }
-      }
-    );
+    const piRes = await stripeFetch(env, `/payment_intents/${encodeURIComponent(paymentIntentId)}`);
     if (!piRes || (!piRes.ok && piRes.status !== 404)) {
       throw new Error(`Could not look up the payment intent ${paymentIntentId} for restock`);
     }

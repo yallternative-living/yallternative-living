@@ -36,7 +36,7 @@
  * and a refused send records nothing, so the next pass retries it.
  */
 
-import { escapeHtml } from "./http.js";
+import { escapeHtml, resolveSiteOrigin } from "./http.js";
 import { buyerEmailOf, findSessionByPaymentIntent, stripeGet } from "./stripe.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
 import {
@@ -103,7 +103,7 @@ export function shipNoticeEmail(reference, trackingUrl, siteOrigin, intro) {
     emailP(escapeHtml(lead)) +
     track +
     emailP(
-      `Your reference is <strong>${escapeHtml(reference)}</strong>. You can check where it stands any time on ${emailLink(statusUrl, "order status")}.`,
+      `Your reference is <strong>${escapeHtml(reference)}</strong>. You can check where it stands anytime on ${emailLink(statusUrl, "order status")}.`,
       { muted: true }
     ) +
     emailP(
@@ -124,7 +124,7 @@ export function shipNoticeEmail(reference, trackingUrl, siteOrigin, intro) {
       ? `Track this shipment: ${trackingUrl}\n\n`
       : "No tracking link on this one yet. If it has not turned up in a few days, hit reply and " +
         "we will chase it down.\n\n") +
-    `Your reference is ${reference}. Check where it stands any time:\n${statusUrl}\n\n` +
+    `Your reference is ${reference}. Check where it stands anytime:\n${statusUrl}\n\n` +
     "Anything not right when it lands, hit reply. A real person reads it.";
 
   return { subject: "Your order just left Landrum", html, text };
@@ -270,7 +270,7 @@ export async function emailShipNotice(intent, env, ctx, now = Date.now()) {
   }
   if (!to) return { skipped: "no-buyer-email" };
 
-  const siteOrigin = env.SITE_ORIGIN || "https://yallternativeliving.com";
+  const siteOrigin = resolveSiteOrigin(env);
   const site = await loadSiteSettings(env, ctx).catch(() => ({}));
   const automations =
     (site && site.automations && typeof site.automations === "object" && site.automations) || {};

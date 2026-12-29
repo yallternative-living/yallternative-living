@@ -1428,11 +1428,12 @@ async function main() {
   const adminHtml = fs.readFileSync(path.join(ROOT, "admin", "index.html"), "utf8");
   const html = fs.readFileSync(path.join(ROOT, "admin", "fulfillment.html"), "utf8");
   const pageScript = fs.readFileSync(path.join(ROOT, "admin", "fulfillment.js"), "utf8");
+  const sessionScript = fs.readFileSync(path.join(ROOT, "admin", "admin-session.js"), "utf8");
   const headers = fs.readFileSync(path.join(ROOT, "_headers"), "utf8");
 
   assert(
-    adminHtml.length > 0 && html.length > 0 && pageScript.length > 0,
-    "admin/index.html, admin/fulfillment.html and admin/fulfillment.js exist"
+    adminHtml.length > 0 && html.length > 0 && pageScript.length > 0 && sessionScript.length > 0,
+    "admin/index.html, admin/fulfillment.html, admin/fulfillment.js and admin/admin-session.js exist"
   );
   const adminInlineScripts =
     adminHtml.match(/<script(?![^>]*\bsrc=)[^>]*>[\s\S]*?<\/script>/gi) || [];
@@ -1494,20 +1495,32 @@ async function main() {
   // dashboard had started keeping a credential on the storefront origin.
   assert(
     !/(?:sessionStorage|localStorage)\.setItem/.test(pageScript) &&
-      !/sessionStorage/.test(pageScript),
-    "fulfillment.js never writes a credential to web storage"
+      !/sessionStorage/.test(pageScript) &&
+      !/(?:sessionStorage|localStorage)\.setItem/.test(sessionScript) &&
+      !/sessionStorage/.test(sessionScript),
+    "fulfillment.js and admin-session.js never write a credential to web storage"
   );
   assert(
-    /localStorage\.getItem\(/.test(pageScript) && /sveltia-cms\.user/.test(pageScript),
-    "fulfillment.js reads the CMS sign-in from sveltia-cms.user"
+    /YL_ADMIN_SESSION/.test(pageScript) &&
+      /readSveltiaToken/.test(pageScript) &&
+      /resetSessionAndReload/.test(pageScript),
+    "fulfillment.js delegates session reads and resets to YL_ADMIN_SESSION"
   );
   assert(
-    /typeof\s+user\.token\s*!==\s*["']string["']/.test(pageScript),
-    "fulfillment.js gates on a string token (Sveltia writes {} on sign-out)"
+    /\bgetItem\(/.test(sessionScript) && /sveltia-cms\.user/.test(sessionScript),
+    "admin-session.js reads the CMS sign-in from sveltia-cms.user"
+  );
+  assert(
+    /typeof\s+parsed\.token\s*===\s*["']string["']/.test(sessionScript),
+    "admin-session.js gates on a string token (Sveltia writes {} on sign-out)"
   );
   // Comments may still explain why the password went away; code may not ask
   // for one, and the Authorization header must carry the GitHub token.
   const scriptCode = pageScript.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  assert(
+    !/localStorage\.(?:getItem|removeItem|setItem)/.test(scriptCode),
+    "fulfillment.js code performs no inline localStorage reads, writes, or removals"
+  );
   assert(
     !/prompt\(/.test(scriptCode) && !/password/i.test(scriptCode),
     "fulfillment.js code never asks for or handles a password"

@@ -1269,6 +1269,7 @@ for (const tabBarHash of [
 }
 
 const adminCss = fs.readFileSync(path.join(ROOT, "admin/admin.css"), "utf8");
+const previewCss = fs.readFileSync(path.join(ROOT, "admin/preview.css"), "utf8");
 const adminHtml = fs.readFileSync(path.join(ROOT, "admin/index.html"), "utf8");
 assert(
   adminCss.includes(
@@ -1332,6 +1333,40 @@ assert(
     mobileMediaMatch[1].includes("max-height: min(40dvh, 240px)"),
   "admin/admin.css @media (max-width: 767px) must keep narrow-viewport bottom-bar positioning, collection-list hiding, and dvh/vh fallbacks"
 );
+const shortLandscapeMediaMatch = adminCss.match(
+  /@media\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
+);
+assert(
+  shortLandscapeMediaMatch,
+  "admin/admin.css must define @media (max-height: 500px) short-viewport rules"
+);
+assert(
+  shortLandscapeMediaMatch[1].includes("120px + env(safe-area-inset-bottom, 0px)") &&
+    !shortLandscapeMediaMatch[1].includes('.fulfillment-link[data-cms-view="collection-list"]'),
+  'admin/admin.css @media (max-height: 500px) must keep 120px sidebar bottom clearance and must not hide .fulfillment-link[data-cms-view="collection-list"]'
+);
+const wideTouchHelpMatch = adminCss.match(
+  /@media\s*\(min-width:\s*768px\)\s+and\s+\(pointer:\s*coarse\),\s*\(min-width:\s*768px\)\s+and\s+\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
+);
+assert(
+  wideTouchHelpMatch &&
+    wideTouchHelpMatch[1].includes(
+      '.admin-help-link:not([data-cms-view="editor"]):not([data-cms-view="tab-bar"])'
+    ) &&
+    wideTouchHelpMatch[1].includes(
+      "bottom: calc(66px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px))"
+    ),
+  "admin/admin.css must stack #admin-help-link at 66px on wide touch/short viewports while excluding editor and tab-bar views"
+);
+const wideTabBarHelpMatch = adminCss.match(/@media\s*\(min-width:\s*768px\)\s*\{([\s\S]*?)\n\}/);
+assert(
+  wideTabBarHelpMatch &&
+    wideTabBarHelpMatch[1].includes('.admin-help-link[data-cms-view="tab-bar"]') &&
+    wideTabBarHelpMatch[1].includes(
+      "bottom: calc(14px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px))"
+    ),
+  'admin/admin.css must dock .admin-help-link[data-cms-view="tab-bar"] at 14px for min-width: 768px'
+);
 assert(
   /\.cms-overlay-dock\s*\{[^}]*100vh[\s\S]*?100dvh/i.test(adminCss) &&
     /\.cms-validation-banner\s*\{[^}]*min\(60vh,\s*420px\)[\s\S]*?min\(60dvh,\s*420px\)/i.test(
@@ -1360,6 +1395,42 @@ for (const mobileSelector of [
       overlayTouchMediaMatch[1].includes("min-width: 44px") &&
       overlayTouchMediaMatch[1].includes("min-height: 44px"),
     `admin/admin.css @media (max-width: 767px), (pointer: coarse), (max-height: 500px) must enforce 44x44px touch targets including ${mobileSelector}`
+  );
+}
+const sveltiaTouchMediaMatch = adminCss.match(
+  /@media\s*\(max-width:\s*768px\),\s*\(pointer:\s*coarse\),\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
+);
+assert(
+  sveltiaTouchMediaMatch,
+  "admin/admin.css must define @media (max-width: 768px), (pointer: coarse), (max-height: 500px) Sveltia Light DOM touch rules"
+);
+assert(
+  sveltiaTouchMediaMatch[1].includes("font-size: 16px !important") &&
+    sveltiaTouchMediaMatch[1].includes("min-height: 44px !important") &&
+    sveltiaTouchMediaMatch[1].includes("min-width: 44px !important"),
+  "admin/admin.css @media (max-width: 768px), (pointer: coarse), (max-height: 500px) must retain 44px touch targets and the 16px input font floor"
+);
+const previewTouchMediaMatch = previewCss.match(
+  /@media\s*\(max-width:\s*540px\),\s*\(pointer:\s*coarse\),\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
+);
+assert(
+  previewTouchMediaMatch,
+  "admin/preview.css must define @media (max-width: 540px), (pointer: coarse), (max-height: 500px) preview iframe touch rules"
+);
+for (const previewSelector of [
+  ".cms-free-gift-chip",
+  ".cms-free-gift-ingredients-toggle",
+  ".cms-gift-wrap-row",
+  ".cms-preview-theme-btn",
+  ".cms-section-tab",
+  ".cms-pdp-summary",
+  ".cms-faq-item summary"
+]) {
+  assert(
+    previewTouchMediaMatch[1].includes(previewSelector) &&
+      previewTouchMediaMatch[1].includes("min-height: 44px") &&
+      previewTouchMediaMatch[1].includes("min-width: 44px"),
+    `admin/preview.css @media (max-width: 540px), (pointer: coarse), (max-height: 500px) must enforce 44px touch targets including ${previewSelector}`
   );
 }
 assert(
@@ -3955,10 +4026,47 @@ assert(
 );
 
 const pastList = eventsSingleton && eventsSingleton.fields.find((f) => f.name === "past");
+const pastEmojiField = byName(pastList && pastList.fields, "emoji");
+const pastUrlField = byName(pastList && pastList.fields, "url");
+const pastNoteField = byName(pastList && pastList.fields, "note");
 assert(
-  byName(pastList && pastList.fields, "emoji") && byName(pastList && pastList.fields, "endDate"),
-  "events.past must expose optional emoji and endDate fields"
+  pastEmojiField &&
+    pastEmojiField.widget === "hidden" &&
+    !pastEmojiField.label &&
+    pastUrlField &&
+    pastUrlField.widget === "hidden" &&
+    !pastUrlField.label &&
+    byName(pastList && pastList.fields, "endDate"),
+  "events.past must keep emoji and url as widget: hidden (unlabeled) alongside editable endDate"
 );
+assert(
+  pastNoteField &&
+    typeof pastNoteField.hint === "string" &&
+    !/calendar invite/i.test(pastNoteField.hint),
+  "events.past.note hint must not mention calendar invites"
+);
+
+const shopSection = byName(contentSingleton && contentSingleton.fields, "shop");
+const shopSectionsObj = byName(shopSection && shopSection.fields, "sections");
+const faqBannerTitleField = byName(shopSectionsObj && shopSectionsObj.fields, "faqBannerTitle");
+assert(
+  faqBannerTitleField && faqBannerTitleField.widget === "hidden" && !faqBannerTitleField.label,
+  "shop.sections.faqBannerTitle must be declared with widget: hidden and no editor label"
+);
+
+{
+  const quizCfg = config.singletons.find((s) => s && s.name === "quiz");
+  const quizQuestions = byName(quizCfg && quizCfg.fields, "questions");
+  const quizStepField = byName(quizQuestions && quizQuestions.fields, "step");
+  assert(
+    quizQuestions && quizQuestions.summary === "{{fields.title}}",
+    "quiz.questions summary must be '{{fields.title}}' so order follows list drag order"
+  );
+  assert(
+    quizStepField && quizStepField.widget === "hidden" && !quizStepField.label,
+    "quiz.questions[].step must be declared with widget: hidden and no editor label"
+  );
+}
 
 for (const prodKey of ["imageAlt", "seoTitle", "mpn"]) {
   assert(byName(productsCollection.fields, prodKey), `products must declare ${prodKey}`);
@@ -5650,16 +5758,16 @@ assert(
       null,
       "events branches must be ignored"
     );
-    assert.strictEqual(
-      resolvePendingBranchTarget("cms/_singletons/quiz"),
-      null,
-      "quiz branches must be ignored"
-    );
-    assert.strictEqual(
-      resolvePendingBranchTarget("cms/_singletons/socialFeed"),
-      null,
-      "socialFeed branches must be ignored"
-    );
+    assert.deepStrictEqual(resolvePendingBranchTarget("cms/_singletons/quiz"), {
+      kind: "quiz",
+      slug: "quiz",
+      path: "assets/data/quiz.json"
+    });
+    assert.deepStrictEqual(resolvePendingBranchTarget("cms/_singletons/socialFeed"), {
+      kind: "socialFeed",
+      slug: "socialFeed",
+      path: "assets/data/social-feed.json"
+    });
     assert.strictEqual(
       resolvePendingBranchTarget("cms/products/../evil"),
       null,
@@ -5928,7 +6036,7 @@ assert(
             {
               id: "q1",
               prompt: "Goal?",
-              options: [{ id: "o1", label: "Calm", products: ["moon-balm"] }]
+              options: [{ id: "o1", label: "Calm", products: ["moon-balm"], scoreWeight: 5 }]
             }
           ]
         }),
@@ -6088,6 +6196,42 @@ assert(
               })
             };
           }
+          if (url.includes("assets/data/quiz.json")) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                encoding: "base64",
+                content: encodeB64({
+                  questions: [
+                    {
+                      id: "vibe",
+                      options: [
+                        {
+                          value: "calm",
+                          label: "Calm",
+                          shopConcern: "sleep",
+                          categories: ["salves"]
+                        }
+                      ]
+                    }
+                  ]
+                })
+              })
+            };
+          }
+          if (url.includes("assets/data/social-feed.json")) {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({
+                encoding: "base64",
+                content: encodeB64({
+                  posts: [{ id: "ugc-pending", productId: "moon-balm", caption: "Pending post" }]
+                })
+              })
+            };
+          }
         }
         return { ok: false, status: 404, json: async () => null };
       };
@@ -6134,15 +6278,25 @@ assert(
         "Pending reviews branch must update reviewedProductIds"
       );
       assert.strictEqual(
-        ghContentsCalls.length,
-        6,
-        "Only the 6 validation-relevant branches should fetch /contents/ (events/quiz/socialFeed ignored)"
+        reloadedCtx.quiz &&
+          reloadedCtx.quiz.questions &&
+          reloadedCtx.quiz.questions[0].options[0].shopConcern,
+        "sleep",
+        "Pending quiz branch must update ctx.quiz"
       );
       assert(
-        ghContentsCalls.every(
-          (u) => !u.includes("events") && !u.includes("quiz") && !u.includes("social-feed")
-        ),
-        "Ignored cms/* branches must not trigger /contents/ requests"
+        Array.isArray(reloadedCtx.socialFeedPosts) &&
+          reloadedCtx.socialFeedPosts.some((p) => p.id === "ugc-pending"),
+        "Pending socialFeed branch must update ctx.socialFeedPosts"
+      );
+      assert.strictEqual(
+        ghContentsCalls.length,
+        8,
+        "Only the 8 validation-relevant branches should fetch /contents/ (events ignored)"
+      );
+      assert(
+        ghContentsCalls.every((u) => !u.includes("events")),
+        "Ignored cms/* branches (events) must not trigger /contents/ requests"
       );
 
       // Companion Site Content save for $55 passes after reload!
@@ -6699,11 +6853,42 @@ assert(
       );
 
       // 9h. Preview bridge: merged overlays forward explicit arrays to window.YL_CMS_PREVIEWS.setCatalogData
-      const { recordSessionSave } = cmsLabels;
+      const { recordSessionSave, buildValidationContextFromPayloads } = cmsLabels;
       assert.strictEqual(
         typeof recordSessionSave,
         "function",
         "cms-labels.js must export recordSessionSave"
+      );
+
+      // buildValidationContextFromPayloads returns concerns alongside concernsById
+      const builtConcernsCtx = buildValidationContextFromPayloads(
+        { products: [] },
+        { concerns: [{ id: "sleep-relaxation", name: "Sleep & Wind-Down", icon: "🌙" }] },
+        null,
+        false,
+        null
+      );
+      assert.deepStrictEqual(
+        builtConcernsCtx.concerns,
+        [{ id: "sleep-relaxation", name: "Sleep & Wind-Down", icon: "🌙" }],
+        "buildValidationContextFromPayloads must return concerns array"
+      );
+      assert.strictEqual(
+        builtConcernsCtx.concernsById["sleep-relaxation"].name,
+        "Sleep & Wind-Down",
+        "buildValidationContextFromPayloads must preserve concernsById map"
+      );
+      const builtEmptyConcernsCtx = buildValidationContextFromPayloads(
+        { products: [] },
+        {},
+        null,
+        false,
+        null
+      );
+      assert.deepStrictEqual(
+        builtEmptyConcernsCtx.concerns,
+        [],
+        "buildValidationContextFromPayloads must default missing concerns to []"
       );
 
       invalidateValidationContext();
@@ -6843,14 +7028,20 @@ assert(
       );
       assert(
         Array.isArray(previewCalls[0].categories) &&
+          Array.isArray(previewCalls[0].concerns) &&
           Array.isArray(previewCalls[0].sales) &&
           Array.isArray(previewCalls[0].bundles) &&
           Array.isArray(previewCalls[0].products),
-        "Snapshot must pass explicit arrays for categories, sales, bundles, and products"
+        "Snapshot must pass explicit arrays for categories, concerns, sales, bundles, and products"
       );
       assert.strictEqual(previewCalls[0].products.length, 2);
       assert.strictEqual(previewCalls[0].sales.length, 1);
       assert.strictEqual(previewCalls[0].bundles[0].name, "Night Ritual Set");
+      assert.deepStrictEqual(
+        previewCalls[0].concerns,
+        [{ id: "sleep", name: "Sleep" }],
+        "loadValidationContext must push live concerns on startup"
+      );
 
       // recordSessionSave: add product, draft product, clear all sales
       recordSessionSave("products", {
@@ -6882,6 +7073,7 @@ assert(
       recordSessionSave("storeConfig", {
         shop: { freeShippingThreshold: 40 },
         categories: [{ id: "salves", label: "Botanical Salves" }],
+        concerns: [{ id: "sleep", name: "Evening Wind-Down" }],
         sales: [],
         bundles: [
           { id: "night-ritual-set", name: "Renamed Night Ritual", productIds: ["sleep-salve"] }
@@ -6895,6 +7087,27 @@ assert(
       );
       assert.strictEqual(afterConfig.categories[0].label, "Botanical Salves");
       assert.strictEqual(afterConfig.bundles[0].name, "Renamed Night Ritual");
+      assert.deepStrictEqual(
+        afterConfig.concerns,
+        [{ id: "sleep", name: "Evening Wind-Down" }],
+        "recordSessionSave(storeConfig) must push renamed concerns to previews"
+      );
+
+      recordSessionSave("storeConfig", {
+        shop: { freeShippingThreshold: 40 },
+        categories: [{ id: "salves", label: "Botanical Salves" }],
+        concerns: [],
+        sales: [],
+        bundles: [
+          { id: "night-ritual-set", name: "Renamed Night Ritual", productIds: ["sleep-salve"] }
+        ]
+      });
+      const afterClearedConcerns = previewCalls[previewCalls.length - 1];
+      assert.deepStrictEqual(
+        afterClearedConcerns.concerns,
+        [],
+        "Clearing all concerns via recordSessionSave(storeConfig) must push explicit empty concerns array"
+      );
 
       // syncPendingBranchOverlayFromRefs: adds branch-potion, deletes old-balm (404), drafts sleep-salve
       bridgeRefs = [
@@ -6965,6 +7178,107 @@ assert(
         category: "salves",
         price: 12
       });
+
+      // Offline startup with all empty arrays (including concerns) must not erase preview state
+      invalidateValidationContext();
+      const offlinePreviewCalls = [];
+      global.window.YL_CMS_PREVIEWS = {
+        setCatalogData: (payload) => {
+          offlinePreviewCalls.push(payload);
+        }
+      };
+      global.fetch = async () => ({ ok: false, status: 503, json: async () => null });
+      const offlineCtx = await loadValidationContext();
+      assert.strictEqual(offlineCtx.liveDataUnavailable, true);
+      assert.deepStrictEqual(offlineCtx.concerns, []);
+      assert.strictEqual(
+        offlinePreviewCalls.length,
+        0,
+        "Offline startup with empty catalog arrays including concerns must not call setCatalogData"
+      );
+
+      // shop.freeGift extraction in buildValidationContextFromPayloads & session storeConfig overlay
+      const fgCtxFromConfig = cmsLabels.buildValidationContextFromPayloads(
+        {
+          products: [{ id: "frankincense-salve", name: "Frankincense Salve", inStock: true }],
+          shop: {
+            freeGift: { threshold: 50, name: "Fallback Gift", options: ["sleep-salve"] }
+          }
+        },
+        {
+          shop: {
+            freeGift: {
+              threshold: 60,
+              name: "Free Handcrafted Pocket Salve",
+              options: ["frankincense-salve"]
+            }
+          }
+        },
+        { reviews: [] },
+        false,
+        { site: {} }
+      );
+      assert.deepStrictEqual(
+        fgCtxFromConfig.freeGift,
+        {
+          threshold: 60,
+          name: "Free Handcrafted Pocket Salve",
+          options: ["frankincense-salve"]
+        },
+        "buildValidationContextFromPayloads must prefer configJson.shop.freeGift"
+      );
+
+      const fgCtxFallback = cmsLabels.buildValidationContextFromPayloads(
+        {
+          products: [{ id: "sleep-salve", name: "Sleep Salve", inStock: true }],
+          shop: {
+            freeGift: { threshold: 55, name: "Fallback Gift", options: ["sleep-salve"] }
+          }
+        },
+        null,
+        { reviews: [] },
+        false,
+        { site: {} }
+      );
+      assert.deepStrictEqual(
+        fgCtxFallback.freeGift,
+        { threshold: 55, name: "Fallback Gift", options: ["sleep-salve"] },
+        "buildValidationContextFromPayloads must fall back to productsJson.shop.freeGift"
+      );
+
+      // Saving storeConfig in session immediately updates ctx.freeGift for subsequent product draft checks
+      recordSessionSave("storeConfig", {
+        shop: {
+          freeShippingThreshold: 40,
+          freeGift: {
+            threshold: 70,
+            name: "Free Session Salve",
+            options: ["published-elixir"]
+          }
+        },
+        categories: [{ id: "salves", label: "Salves" }],
+        sales: [],
+        bundles: []
+      });
+      const updatedSessionCtx = await loadValidationContext();
+      assert.deepStrictEqual(
+        updatedSessionCtx.freeGift,
+        {
+          threshold: 70,
+          name: "Free Session Salve",
+          options: ["published-elixir"]
+        },
+        "Saving storeConfig in a session must immediately update ctx.freeGift"
+      );
+      const cmsRulesMod = require(path.join(ROOT, "admin/cms-validation-rules.js"));
+      const sessionDraftWarns = cmsRulesMod.validateProductDraftReferences(
+        { id: "published-elixir", name: "Published Elixir", draft: true },
+        updatedSessionCtx
+      );
+      assert(
+        sessionDraftWarns.some((w) => w.ruleId === "product-draft-referenced-free-gift"),
+        "Subsequent product draft validation in the same session must see updated ctx.freeGift"
+      );
 
       // Journal pending-branch overlay (add, edit, delete, draft) & session-save SERP blocking
       invalidateValidationContext();
@@ -7194,6 +7508,206 @@ assert(
         serpBanner.hidden,
         false,
         "Over-155 explicit blurb error must display #cms-validation-banner"
+      );
+
+      // Quiz & socialFeed overlay sync: resolvePendingBranchTarget, pending branch sync, session override, and storeConfig validation
+      const rules = require("../admin/cms-validation-rules.js");
+      assert.deepStrictEqual(
+        cmsLabels.resolvePendingBranchTarget("cms/quiz"),
+        { kind: "quiz", slug: "quiz", path: "assets/data/quiz.json" },
+        "resolvePendingBranchTarget must resolve cms/quiz"
+      );
+      assert.deepStrictEqual(
+        cmsLabels.resolvePendingBranchTarget("cms/_singletons/quiz"),
+        { kind: "quiz", slug: "quiz", path: "assets/data/quiz.json" },
+        "resolvePendingBranchTarget must resolve cms/_singletons/quiz"
+      );
+      assert.deepStrictEqual(
+        cmsLabels.resolvePendingBranchTarget("cms/socialFeed"),
+        { kind: "socialFeed", slug: "socialFeed", path: "assets/data/social-feed.json" },
+        "resolvePendingBranchTarget must resolve cms/socialFeed"
+      );
+      assert.deepStrictEqual(
+        cmsLabels.resolvePendingBranchTarget("cms/_singletons/socialFeed"),
+        { kind: "socialFeed", slug: "socialFeed", path: "assets/data/social-feed.json" },
+        "resolvePendingBranchTarget must resolve cms/_singletons/socialFeed"
+      );
+
+      invalidateValidationContext();
+      const liveQuizSocialBase = {
+        "/assets/data/products.json": {
+          products: [
+            {
+              id: "sleep-salve",
+              name: "Sleep Salve",
+              category: "salves",
+              concerns: ["dry-skin"],
+              price: 18,
+              inStock: true
+            }
+          ]
+        },
+        "/assets/data/catalog-config.json": {
+          categories: [{ id: "salves", label: "Salves" }],
+          concerns: [
+            { id: "sleep-relaxation", name: "Wind-Down & Relaxation" },
+            { id: "dry-skin", name: "Dry Skin" }
+          ],
+          bundles: []
+        },
+        "/assets/data/site-reviews.json": { reviews: [] },
+        "/assets/data/content.json": { site: {} },
+        "/assets/data/quiz.json": {
+          questions: [
+            {
+              id: "vibe",
+              options: [
+                {
+                  value: "gothic-calm",
+                  label: "Southern Gothic Calm",
+                  shopConcern: "sleep-relaxation",
+                  categories: ["salves"]
+                }
+              ]
+            }
+          ]
+        },
+        "/assets/data/journal-refs.json": { posts: [] },
+        "/assets/data/social-feed.json": {
+          posts: [{ id: "ugc-live", productId: "sleep-salve", caption: "Live post" }]
+        },
+        "/assets/data/product-draft-refs.json": { drafts: [] }
+      };
+      let pendingQuizPayload = {
+        questions: [
+          {
+            id: "vibe",
+            options: [
+              {
+                value: "gothic-calm",
+                label: "Southern Gothic Calm",
+                shopConcern: "dry-skin",
+                categories: ["salves"]
+              }
+            ]
+          }
+        ]
+      };
+      let pendingSocialPayload = {
+        posts: [{ id: "ugc-branch", productId: "sleep-salve", caption: "Branch post" }]
+      };
+      global.fetch = async (url) => {
+        if (url.startsWith("/assets/data/")) {
+          return { ok: true, status: 200, json: async () => liveQuizSocialBase[url] };
+        }
+        if (url.includes("/git/matching-refs/heads/cms/")) {
+          return { ok: true, status: 200, json: async () => [] };
+        }
+        if (url.includes("/contents/assets/data/quiz.json")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ encoding: "base64", content: encodeB64(pendingQuizPayload) })
+          };
+        }
+        if (url.includes("/contents/assets/data/social-feed.json")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ encoding: "base64", content: encodeB64(pendingSocialPayload) })
+          };
+        }
+        return { ok: false, status: 404, json: async () => null };
+      };
+
+      const baseQsCtx = await loadValidationContext();
+      const staleWarnings = rules.validateStoreConfig(
+        {
+          categories: [{ id: "salves", label: "Salves" }],
+          concerns: [{ id: "dry-skin", name: "Dry Skin" }],
+          bundles: []
+        },
+        baseQsCtx
+      );
+      assert(
+        staleWarnings.some((i) => i.ruleId === "store-config-removed-concern-in-use"),
+        "Before quiz overlay update, removing sleep-relaxation must warn about live quiz answer"
+      );
+
+      // Sync pending cms/quiz and cms/socialFeed branches
+      await syncPendingBranchOverlayFromRefs([
+        { ref: "refs/heads/cms/quiz", object: { sha: "sha-quiz-branch-1" } },
+        { ref: "refs/heads/cms/socialFeed", object: { sha: "sha-social-branch-1" } }
+      ]);
+      const branchQsCtx = await loadValidationContext();
+      assert.strictEqual(
+        branchQsCtx.quiz.questions[0].options[0].shopConcern,
+        "dry-skin",
+        "Pending cms/quiz branch must update ctx.quiz"
+      );
+      assert.deepStrictEqual(
+        branchQsCtx.socialFeedPosts.map((p) => p.id),
+        ["ugc-branch"],
+        "Pending cms/socialFeed branch must update ctx.socialFeedPosts"
+      );
+      const afterBranchWarnings = rules.validateStoreConfig(
+        {
+          categories: [{ id: "salves", label: "Salves" }],
+          concerns: [{ id: "dry-skin", name: "Dry Skin" }],
+          bundles: []
+        },
+        branchQsCtx
+      );
+      assert.strictEqual(
+        afterBranchWarnings.filter((i) => i.ruleId === "store-config-removed-concern-in-use")
+          .length,
+        0,
+        "After pending quiz branch cleans up sleep-relaxation, validateStoreConfig must emit 0 stale warnings"
+      );
+
+      // Session saves override pending branches for both quiz and socialFeed
+      recordSessionSave("quiz", {
+        questions: [
+          {
+            id: "vibe",
+            options: [
+              {
+                value: "gothic-calm",
+                label: "Southern Gothic Calm",
+                shopConcern: "sleep-relaxation",
+                categories: ["salves"]
+              }
+            ]
+          }
+        ]
+      });
+      recordSessionSave("socialFeed", {
+        posts: [{ id: "ugc-session", productId: "sleep-salve", caption: "Session post" }]
+      });
+      const sessionQsCtx = await loadValidationContext();
+      assert.strictEqual(
+        sessionQsCtx.quiz.questions[0].options[0].shopConcern,
+        "sleep-relaxation",
+        "recordSessionSave('quiz') must override pending branch quiz"
+      );
+      assert.deepStrictEqual(
+        sessionQsCtx.socialFeedPosts.map((p) => p.id),
+        ["ugc-session"],
+        "recordSessionSave('socialFeed') must override pending branch socialFeed"
+      );
+      const afterSessionWarnings = rules.validateStoreConfig(
+        {
+          categories: [{ id: "salves", label: "Salves" }],
+          concerns: [{ id: "dry-skin", name: "Dry Skin" }],
+          bundles: []
+        },
+        sessionQsCtx
+      );
+      assert.strictEqual(
+        afterSessionWarnings.filter((i) => i.ruleId === "store-config-removed-concern-in-use")
+          .length,
+        1,
+        "After session quiz save re-adds sleep-relaxation, validateStoreConfig must warn again"
       );
     } finally {
       clearPublishTimers();

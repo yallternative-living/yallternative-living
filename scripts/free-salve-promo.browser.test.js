@@ -22,7 +22,7 @@
  */
 
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -84,10 +84,7 @@ async function run() {
 
   let browser;
   try {
-    browser = await puppeteer.launch({
-      headless: "new",
-      args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-gpu"]
-    });
+    browser = await launchBrowser({ extraArgs: ["--disable-gpu"] });
     const page = await browser.newPage();
     await page.setViewport(VIEWPORT);
 

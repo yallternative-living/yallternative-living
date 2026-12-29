@@ -43,7 +43,7 @@
  */
 
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -621,11 +621,37 @@ async function testDesktopSingleScroller(browser, base) {
     `band=${m.band}`
   );
 
-  // Expand options and Tab forward + Shift+Tab backward across all controls in the drawer.
-  await page.evaluate(() => {
-    const toggle = document.querySelector("#yl-cart-foot .yl-cart-options-toggle");
-    if (toggle && toggle.getAttribute("aria-expanded") === "false") toggle.click();
+  // Expand options and verify aria-expanded + panel[hidden] toggle in lockstep, then Tab through.
+  const optsToggleStates = await page.evaluate(() => {
+    const read = () => {
+      const t = document.querySelector("#yl-cart-foot .yl-cart-options-toggle");
+      const p = document.getElementById("yl-cart-options-panel");
+      return {
+        expanded: t ? t.getAttribute("aria-expanded") : null,
+        hidden: p ? p.hasAttribute("hidden") : null
+      };
+    };
+    const before = read();
+    document.querySelector("#yl-cart-foot .yl-cart-options-toggle")?.click();
+    const afterOpen = read();
+    document.querySelector("#yl-cart-foot .yl-cart-options-toggle")?.click();
+    const afterClose = read();
+    document.querySelector("#yl-cart-foot .yl-cart-options-toggle")?.click();
+    const reOpened = read();
+    return { before, afterOpen, afterClose, reOpened };
   });
+  check(
+    `${tag}: .yl-cart-options-toggle flips aria-expanded and #yl-cart-options-panel[hidden] together`,
+    optsToggleStates.before.expanded === "false" &&
+      optsToggleStates.before.hidden === true &&
+      optsToggleStates.afterOpen.expanded === "true" &&
+      optsToggleStates.afterOpen.hidden === false &&
+      optsToggleStates.afterClose.expanded === "false" &&
+      optsToggleStates.afterClose.hidden === true &&
+      optsToggleStates.reOpened.expanded === "true" &&
+      optsToggleStates.reOpened.hidden === false,
+    JSON.stringify(optsToggleStates)
+  );
   await sleep(150);
   await page.focus("#yl-cart-drawer .yl-cart-close");
   const focusViolations = [];
@@ -1021,9 +1047,7 @@ async function testScrollLock(browser, base) {
    scrollbars by default, and macOS overlays them), so the measurement means
    the same thing on every machine. */
 async function testScrollbarGutter(base) {
-  const browser = await puppeteer.launch({
-    headless: true,
-    args: ["--no-sandbox"],
+  const browser = await launchBrowser({
     ignoreDefaultArgs: ["--hide-scrollbars"]
   });
   try {
@@ -1415,10 +1439,8 @@ async function testCheckoutFailure(browser, base) {
    unresolvable instead of blocked. */
 async function testBackFromStripe(base) {
   const tag = "375x667 back/forward cache";
-  const browser = await puppeteer.launch({
-    headless: true,
-    args: [
-      "--no-sandbox",
+  const browser = await launchBrowser({
+    extraArgs: [
       "--enable-features=BackForwardCache",
       "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"
     ]
@@ -2007,7 +2029,91 @@ async function testFreeGiftLine(browser, base) {
       above.cartLines === 1,
     JSON.stringify(above)
   );
+  const milestoneLabels = await page.evaluate(() => {
+    const drawer = document.getElementById("yl-cart-drawer");
+    const dr = drawer.getBoundingClientRect();
+    const labels = Array.from(drawer.querySelectorAll(".yl-cart-milestone-label"));
+    const rects = labels.map((el) => {
+      const r = el.getBoundingClientRect();
+      return {
+        text: el.textContent.trim(),
+        left: Math.round(r.left * 100) / 100,
+        right: Math.round(r.right * 100) / 100
+      };
+    });
+    let minGap = Infinity;
+    for (let i = 1; i < rects.length; i++) {
+      minGap = Math.min(minGap, rects[i].left - rects[i - 1].right);
+    }
+    const inside = rects.every((r) => r.left >= dr.left - 0.5 && r.right <= dr.right + 0.5);
+    return {
+      count: rects.length,
+      rects,
+      minGap,
+      inside,
+      drawerLeft: dr.left,
+      drawerRight: dr.right
+    };
+  });
+  check(
+    `${tag}: milestone labels stay inside drawer bounds with >=8px gap`,
+    milestoneLabels.count >= 2 && milestoneLabels.inside && milestoneLabels.minGap >= 8,
+    JSON.stringify(milestoneLabels)
+  );
+  const giftSelectWraps = await page.evaluate(() => {
+    const drawer = document.getElementById("yl-cart-drawer");
+    return Array.from(drawer.querySelectorAll(".yl-select-wrap > select")).map((s) => {
+      const sr = s.getBoundingClientRect();
+      const wr = s.parentElement.getBoundingClientRect();
+      return {
+        cls: s.className,
+        selW: Math.round(sr.width * 10) / 10,
+        wrapW: Math.round(wr.width * 10) / 10,
+        rightDiff: Math.round(Math.abs(sr.right - wr.right) * 10) / 10
+      };
+    });
+  });
+  check(
+    `${tag}: .yl-select-wrap matches <select> width and right edge within 1px`,
+    giftSelectWraps.length > 0 &&
+      giftSelectWraps.every((g) => g.rightDiff <= 1 && Math.abs(g.selW - g.wrapW) <= 1),
+    JSON.stringify(giftSelectWraps)
+  );
   await page.close();
+
+  // Desktop 1280x800: verify free-gift block select wrapper matches <select> width and right edge
+  // (open a fresh desktop page rather than toggling isMobile via setViewport, which reloads).
+  const desk = await openCatalogueCart(browser, base, 1280, 800, { count: 1 });
+  await desk.evaluate(async () => {
+    let n = 0;
+    while (n < 40 && !document.querySelector("#yl-cart-items .yl-cart-gift-line")) {
+      const inc = document.querySelector('#yl-cart-items [data-cart-action="inc"]');
+      if (!inc || inc.disabled) break;
+      inc.click();
+      n++;
+      await new Promise((r) => setTimeout(r, 30));
+    }
+  });
+  const desktopGiftSelectWraps = await desk.evaluate(() => {
+    const drawer = document.getElementById("yl-cart-drawer");
+    return Array.from(drawer.querySelectorAll(".yl-select-wrap > select")).map((s) => {
+      const sr = s.getBoundingClientRect();
+      const wr = s.parentElement.getBoundingClientRect();
+      return {
+        cls: s.className,
+        selW: Math.round(sr.width * 10) / 10,
+        wrapW: Math.round(wr.width * 10) / 10,
+        rightDiff: Math.round(Math.abs(sr.right - wr.right) * 10) / 10
+      };
+    });
+  });
+  check(
+    `1280x800: .yl-select-wrap matches <select> width and right edge within 1px`,
+    desktopGiftSelectWraps.some((g) => /\byl-cart-gift-select\b/.test(g.cls)) &&
+      desktopGiftSelectWraps.every((g) => g.rightDiff <= 1 && Math.abs(g.selW - g.wrapW) <= 1),
+    JSON.stringify(desktopGiftSelectWraps)
+  );
+  await desk.close();
 }
 
 async function testVariantSwitcherAndSaveForLater(browser, base) {
@@ -2089,11 +2195,22 @@ async function testVariantSwitcherAndSaveForLater(browser, base) {
     const gcSave = saveBtns.some((b) =>
       (b.getAttribute("data-key") || "").startsWith("yallternative-gift-card")
     );
+    const wrapGaps = Array.from(drawer.querySelectorAll(".yl-select-wrap > select")).map((s) => {
+      const sr = s.getBoundingClientRect();
+      const wr = s.parentElement.getBoundingClientRect();
+      return {
+        cls: s.className,
+        selW: Math.round(sr.width * 10) / 10,
+        wrapW: Math.round(wr.width * 10) / 10,
+        rightDiff: Math.round(Math.abs(sr.right - wr.right) * 10) / 10
+      };
+    });
     return {
       selectCount: selects.length,
       saveCount: saveBtns.length,
       gcSave,
       overflow,
+      wrapGaps,
       disabledSoldOut: !!(
         disabledOpt &&
         disabledOpt.disabled &&
@@ -2115,6 +2232,12 @@ async function testVariantSwitcherAndSaveForLater(browser, base) {
     JSON.stringify(initial)
   );
   check(`${tag}: no horizontal overflow with long variant labels`, !initial.overflow);
+  check(
+    `${tag}: desktop .yl-select-wrap matches <select> width and right edge within 1px`,
+    initial.wrapGaps.length === 3 &&
+      initial.wrapGaps.every((g) => g.rightDiff <= 1 && Math.abs(g.selW - g.wrapW) <= 1),
+    JSON.stringify(initial.wrapGaps)
+  );
 
   // Switch backroad-soak to its positive-delta option and verify total + focus restoration
   const switched = await page.evaluate(() => {
@@ -2226,11 +2349,22 @@ async function testVariantSwitcherAndSaveForLater(browser, base) {
     const drawer = document.getElementById("yl-cart-drawer");
     const sel = drawer.querySelector("select.yl-cart-variant-select");
     const save = drawer.querySelector("button.yl-cart-save-btn");
+    const wrapGaps = Array.from(drawer.querySelectorAll(".yl-select-wrap > select")).map((s) => {
+      const sr = s.getBoundingClientRect();
+      const wr = s.parentElement.getBoundingClientRect();
+      return {
+        cls: s.className,
+        selW: Math.round(sr.width * 10) / 10,
+        wrapW: Math.round(wr.width * 10) / 10,
+        rightDiff: Math.round(Math.abs(sr.right - wr.right) * 10) / 10
+      };
+    });
     return {
       overflow: drawer.scrollWidth > drawer.clientWidth + 1,
       selH: sel ? Math.round(sel.getBoundingClientRect().height) : 0,
       selFont: sel ? parseFloat(getComputedStyle(sel).fontSize) : 0,
-      saveH: save ? Math.round(save.getBoundingClientRect().height) : 0
+      saveH: save ? Math.round(save.getBoundingClientRect().height) : 0,
+      wrapGaps
     };
   });
   check(
@@ -2240,6 +2374,12 @@ async function testVariantSwitcherAndSaveForLater(browser, base) {
       mobMetrics.selFont >= 16 &&
       mobMetrics.saveH >= 44,
     JSON.stringify(mobMetrics)
+  );
+  check(
+    `${tag}: mobile 375x667 .yl-select-wrap matches <select> width and right edge within 1px`,
+    mobMetrics.wrapGaps.length > 0 &&
+      mobMetrics.wrapGaps.every((g) => g.rightDiff <= 1 && Math.abs(g.selW - g.wrapW) <= 1),
+    JSON.stringify(mobMetrics.wrapGaps)
   );
   await mob.close();
 }
@@ -2270,7 +2410,7 @@ async function run() {
   const base = `http://127.0.0.1:${server.address().port}`;
   let browser;
   try {
-    browser = await puppeteer.launch({ headless: true, args: ["--no-sandbox"] });
+    browser = await launchBrowser();
 
     for (const [w, h] of VIEWPORTS) {
       const tag = `${w}x${h}`;

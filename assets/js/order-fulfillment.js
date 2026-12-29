@@ -48,6 +48,11 @@
     }
   }
 
+  function shortOrderRef(sessionId) {
+    var clean = String(sessionId || "").replace(/[^A-Za-z0-9]/g, "");
+    return clean ? clean.slice(-8).toUpperCase() : "";
+  }
+
   function formatOrderPlacedAt(seconds, locale) {
     var n = Number(seconds);
     if (!isFinite(n) || n <= 0) return "";
@@ -579,7 +584,7 @@
               onDone("copied");
             },
             function () {
-              selectAndExecCopy(doc, codeEl, onDone);
+              selectForManualCopy(doc, codeEl, onDone);
             }
           );
           return;
@@ -588,11 +593,10 @@
         void e;
       }
     }
-    selectAndExecCopy(doc, codeEl, onDone);
+    selectForManualCopy(doc, codeEl, onDone);
   }
 
-  function selectAndExecCopy(doc, codeEl, onDone) {
-    var copied = false;
+  function selectForManualCopy(doc, codeEl, onDone) {
     try {
       if (
         codeEl &&
@@ -607,14 +611,11 @@
           sel.removeAllRanges();
           sel.addRange(range);
         }
-        if (typeof doc.execCommand === "function") {
-          copied = Boolean(doc.execCommand("copy"));
-        }
       }
     } catch (e) {
       void e;
     }
-    onDone(copied ? "copied" : "selected");
+    onDone("selected");
   }
 
   /**
@@ -826,6 +827,7 @@
   var api = {
     safeHttpUrl: safeHttpUrl,
     formatOrderAmount: formatOrderAmount,
+    shortOrderRef: shortOrderRef,
     formatOrderPlacedAt: formatOrderPlacedAt,
     parseTrackingInfo: parseTrackingInfo,
     formatDate: formatDate,

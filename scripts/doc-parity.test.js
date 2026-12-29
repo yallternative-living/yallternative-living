@@ -102,7 +102,10 @@ const liveChecks = [
   ["Stripe orders lookup parity", docParity.checkStripeOrdersLookupParity],
   ["Retired Netlify & loyalty parity", docParity.checkRetiredNetlifyAndLoyaltyDocParity],
   ["Editing guide parity", docParity.checkEditingGuideParity],
-  ["Journal redirect doc parity", docParity.checkJournalRedirectDocParity]
+  ["Journal redirect doc parity", docParity.checkJournalRedirectDocParity],
+  ["Editor docs hidden-key & drift guard", docParity.checkEditorDocsHiddenKeysAndDriftParity],
+  ["Netlify build & minifier parity", docParity.checkNetlifyBuildAndMinifierParity],
+  ["Worker runtime contract parity", docParity.checkWorkerRuntimeContractParity]
 ];
 
 liveChecks.forEach(([name, checkFn]) => {
@@ -242,8 +245,8 @@ test("detects undocumented scheduled() cron job in workers/checkout.js", () => {
     copyRel(dir, "workers/README.md");
     const src = fs.readFileSync(checkoutPath, "utf8");
     const mutated = src.replace(
-      '          ["email queue drain", () => jobs.drainEmailQueue(env, ctx)]',
-      '          ["undocumented nightly job", async () => {}],\n          ["email queue drain", () => jobs.drainEmailQueue(env, ctx)]'
+      '          ["email queue drain", () => drainEmailQueue(env, ctx)]',
+      '          ["undocumented nightly job", async () => {}],\n          ["email queue drain", () => drainEmailQueue(env, ctx)]'
     );
     assert.notStrictEqual(mutated, src, "cron mutation must apply");
     fs.writeFileSync(checkoutPath, mutated, "utf8");
@@ -317,6 +320,7 @@ test("detects undocumented browser analytics events in main.js and telemetry.js"
       "assets/js/cart.js",
       "assets/js/buy-now.js",
       "assets/js/shop-tools.js",
+      "assets/js/apothecary-quiz.js",
       "assets/js/thank-you.js",
       "assets/js/translator.js",
       "docs/ANALYTICS.md"
@@ -354,6 +358,11 @@ test("retires workers/wrangler.toml.example in favor of single-source workers/wr
     fs.existsSync(path.join(ROOT, "workers/wrangler.toml")),
     true,
     "workers/wrangler.toml exists as the single config reference"
+  );
+  assert.strictEqual(
+    docParity.checkWranglerConfigParity,
+    undefined,
+    "retired checkWranglerConfigParity export is removed"
   );
 });
 
@@ -460,7 +469,10 @@ test("Development guide parity passes on clean fixture and rejects each retired 
       "scripts/optimize-images.js",
       ".github/workflows/cms-publish.yml",
       "admin/cms-labels.js",
-      "cms-auth/wrangler.toml"
+      "cms-auth/wrangler.toml",
+      "scripts/minify-assets.js",
+      "netlify.toml",
+      "workers/checkout.js"
     ].forEach((rel) => copyRel(dir, rel));
   }
 
@@ -624,6 +636,63 @@ test("Development guide parity passes on clean fixture and rejects each retired 
         ),
       expectedSource: "cms-auth/wrangler.toml",
       expectedToken: "www.yallternativeliving.com"
+    },
+    {
+      name: "stale minute or two publish timing in Quick-Start Guide",
+      mutate: (doc) =>
+        doc.replace(
+          /waits through a 3-minute quiet debounce window[^\n]*/,
+          "automatically sends the updates to the website. The live site will rebuild and update itself in about a minute or two."
+        ),
+      expectedSource: ".github/workflows/cms-publish.yml",
+      expectedToken: "minute or two"
+    },
+    {
+      name: "stale href=index.html in Section 5 header boilerplate",
+      mutate: (doc) =>
+        doc.replace('<a class="brand" href="/"', '<a class="brand" href="index.html"'),
+      expectedSource: "netlify.toml",
+      expectedToken: 'href="index.html"'
+    },
+    {
+      name: "stale /index.html in Section 6 footer root-absolute link example",
+      mutate: (doc) =>
+        doc.replace(
+          "path (`/`, `/shop.html`, `/faq.html`, etc.)",
+          "path (`/index.html`, `/shop.html`, `/faq.html`, etc.)"
+        ),
+      expectedSource: "netlify.toml",
+      expectedToken: "/index.html"
+    },
+    {
+      name: "missing admin/*.js and admin/*.css from Section 12 minifier scope",
+      mutate: (doc) =>
+        doc.replace(
+          "`admin/*.js`, `assets/css/*.css`, and `admin/*.css`",
+          "and `assets/css/*.css`"
+        ),
+      expectedSource: "scripts/minify-assets.js",
+      expectedToken: "admin/*.js"
+    },
+    {
+      name: "stale Stripe Promotion Code gift card redemption claim in Section 18",
+      mutate: (doc) =>
+        doc.replace(
+          /Gift card balances live in the `GiftCardLedger` Durable Object[\s\S]*?altogether\)\./,
+          "This site redeems a gift card as a Stripe Promotion Code (an `amount_off` coupon)."
+        ),
+      expectedSource: "workers/checkout.js",
+      expectedToken: "Stripe Promotion Code"
+    },
+    {
+      name: "stale unbuilt balance-tracking backend claim in Section 18",
+      mutate: (doc) =>
+        doc.replace(
+          /3\. \*\*Apply stored-value balances[\s\S]*?custom payment flow\./,
+          "3. **Replace coupons with real stored-value balances**, so a redemption is applied after tax rather than before. Correct, and much more work, it means a balance-tracking backend."
+        ),
+      expectedSource: "workers/checkout.js",
+      expectedToken: "balance-tracking backend"
     }
   ];
 
@@ -711,6 +780,66 @@ test("Development guide parity passes on clean fixture and rejects each retired 
         c.fails.join("; ")
     );
   });
+
+  // Vacuous-extraction guards for newly added dev-guide source contracts
+  const newDevVacuousCases = [
+    {
+      name: "removed admin from JS_DIRS in scripts/minify-assets.js",
+      file: "scripts/minify-assets.js",
+      mutate: (src) =>
+        src.replace(
+          'const JS_DIRS = ["assets/js", "assets/js/modules", "assets/js/locales", "admin"];',
+          'const JS_DIRS = ["assets/js", "assets/js/modules", "assets/js/locales"];'
+        ),
+      expectedSource: "scripts/minify-assets.js",
+      expectedToken: "JS_DIRS"
+    },
+    {
+      name: "removed /index.html -> / redirect in netlify.toml",
+      file: "netlify.toml",
+      mutate: (src) => src.replace('from = "/index.html"', 'from = "/removed.html"'),
+      expectedSource: "netlify.toml",
+      expectedToken: "/index.html"
+    },
+    {
+      name: "removed ephemeral /coupons creation in workers/checkout.js",
+      file: "workers/checkout.js",
+      mutate: (src) => src.replace('stripePost(env, "/coupons"', 'stripePost(env, "/removed"'),
+      expectedSource: "workers/checkout.js",
+      expectedToken: "/coupons"
+    },
+    {
+      name: "removed sleep 180 debounce in .github/workflows/cms-publish.yml",
+      file: ".github/workflows/cms-publish.yml",
+      mutate: (src) => src.replace("sleep 180", "sleep 0"),
+      expectedSource: ".github/workflows/cms-publish.yml",
+      expectedToken: "sleep 180"
+    }
+  ];
+
+  newDevVacuousCases.forEach(({ name, file, mutate, expectedSource, expectedToken }) => {
+    withTempDir((dir) => {
+      seedDevGuideFixture(dir);
+      const target = path.join(dir, file);
+      const before = fs.readFileSync(target, "utf8");
+      const after = mutate(before);
+      assert.notStrictEqual(after, before, `vacuous mutator for ${name} must modify ${file}`);
+      fs.writeFileSync(target, after, "utf8");
+
+      const c = makeCollector();
+      docParity.checkDevelopmentGuideParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected vacuous-extraction failure for ${name}`);
+      assert.ok(
+        c.fails.some(
+          (f) =>
+            f.includes(expectedSource) &&
+            f.includes(expectedToken) &&
+            f.includes("docs/DEVELOPMENT.md")
+        ),
+        `vacuous failure for ${name} must name ${expectedSource}, ${expectedToken}, and docs/DEVELOPMENT.md: ${c.fails.join("; ")}`
+      );
+    });
+  });
 });
 
 test("Project i18n parity passes on clean fixture and rejects retired claims and vacuous sources", () => {
@@ -719,9 +848,11 @@ test("Project i18n parity passes on clean fixture and rejects retired claims and
       "PROJECT.md",
       "assets/js/main.js",
       "assets/js/cart.js",
+      "assets/js/translator.js",
       "workers/checkout.js",
       "faq.html",
-      "reviews.html"
+      "reviews.html",
+      "thank-you.html"
     ].forEach((rel) => copyRel(dir, rel));
   }
 
@@ -761,6 +892,12 @@ test("Project i18n parity passes on clean fixture and rejects retired claims and
         "\n- **Checkout strings are out of reach.** `workers/checkout.js` returns English JSON error strings, with no `locale` passed.\n",
       expectedSource: "workers/checkout.js",
       expectedToken: "Checkout strings are out of reach"
+    },
+    {
+      name: "retired <html lang> stays en claim",
+      snippet: '\n- **`<html lang>` stays `"en"` on purpose.**\n',
+      expectedSource: "assets/js/translator.js",
+      expectedToken: 'stays `"en"`'
     }
   ];
 
@@ -802,7 +939,7 @@ test("Project i18n parity passes on clean fixture and rejects retired claims and
   // Non-vacuous source check: stripping data-i18n from shipped HTML must fail
   withTempDir((dir) => {
     seedProjectFixture(dir);
-    ["faq.html", "reviews.html"].forEach((rel) => {
+    ["faq.html", "reviews.html", "thank-you.html"].forEach((rel) => {
       const p = path.join(dir, rel);
       fs.writeFileSync(
         p,
@@ -869,6 +1006,36 @@ test("Project i18n parity passes on clean fixture and rejects retired claims and
       "failure must name workers/checkout.js, params.append, and PROJECT.md: " + c.fails.join("; ")
     );
   });
+
+  // Non-vacuous source check: removing html[lang] synchronization from assets/js/translator.js must fail
+  withTempDir((dir) => {
+    seedProjectFixture(dir);
+    const translatorPath = path.join(dir, "assets/js/translator.js");
+    const before = fs.readFileSync(translatorPath, "utf8");
+    const mutated = before.replace(
+      /document\.documentElement\.setAttribute\(\s*["']lang["']\s*,\s*target\s*\)/,
+      "/* removed lang sync */"
+    );
+    assert.notStrictEqual(mutated, before, "translator.js mutation must apply");
+    fs.writeFileSync(translatorPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkProjectI18nParity(dir, c);
+    assert.ok(
+      c.fails.length > 0,
+      "expected non-vacuous failure when translator.js omits setAttribute('lang', target)"
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("assets/js/translator.js") &&
+          f.includes('document.documentElement.setAttribute("lang", target)') &&
+          f.includes("PROJECT.md")
+      ),
+      "failure must name assets/js/translator.js, setAttribute, and PROJECT.md: " +
+        c.fails.join("; ")
+    );
+  });
 });
 
 test("Test infra parity passes on clean fixture and rejects retired claims and vacuous sources", () => {
@@ -879,6 +1046,8 @@ test("Test infra parity passes on clean fixture and rejects retired claims and v
       "scripts/i18n-new-strings.js",
       "assets/js/main.js",
       "assets/js/locales/es.js",
+      "assets/js/translator.js",
+      "scripts/translator.test.js",
       "scripts/search-enrich.test.js",
       "scripts/claims-review.test.js"
     ].forEach((rel) => copyRel(dir, rel));
@@ -928,6 +1097,12 @@ test("Test infra parity passes on clean fixture and rejects retired claims and v
         "\nA pin asserts that **exactly one** string in `assets/data/products.json` trips a new category today.\n",
       expectedSource: "scripts/claims-review.test.js",
       expectedToken: "exactly one"
+    },
+    {
+      name: "retired <html lang> stays en claim",
+      snippet: '\nIt pins the language marking: `<html lang>` stays `"en"`.\n',
+      expectedSource: "scripts/translator.test.js",
+      expectedToken: 'stays `"en"`'
     }
   ];
 
@@ -1026,6 +1201,66 @@ test("Test infra parity passes on clean fixture and rejects retired claims and v
           f.includes("TEST_INFRA.md")
       ),
       "failure must name scripts/claims-review.test.js, liveHits.length === 0, and TEST_INFRA.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // Non-vacuous source check: removing html[lang] sync from assets/js/translator.js must fail
+  withTempDir((dir) => {
+    seedTestInfraFixture(dir);
+    const translatorPath = path.join(dir, "assets/js/translator.js");
+    const before = fs.readFileSync(translatorPath, "utf8");
+    const mutated = before.replace(
+      /document\.documentElement\.setAttribute\(\s*["']lang["']\s*,\s*target\s*\)/,
+      "/* removed */"
+    );
+    assert.notStrictEqual(mutated, before, "translator.js mutation must apply");
+    fs.writeFileSync(translatorPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkTestInfraParity(dir, c);
+    assert.ok(
+      c.fails.length > 0,
+      "expected non-vacuous failure when translator.js omits setAttribute('lang', target)"
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("assets/js/translator.js") &&
+          f.includes('document.documentElement.setAttribute("lang", target)') &&
+          f.includes("TEST_INFRA.md")
+      ),
+      "failure must name assets/js/translator.js, setAttribute, and TEST_INFRA.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // Non-vacuous source check: mutating lang="es" assertions in scripts/translator.test.js must fail
+  withTempDir((dir) => {
+    seedTestInfraFixture(dir);
+    const translatorTestPath = path.join(dir, "scripts/translator.test.js");
+    const before = fs.readFileSync(translatorTestPath, "utf8");
+    const mutated = before.replace(
+      /mockDocument\.documentElement\.getAttribute\(\s*["']lang["']\s*\)\s*,\s*["']es["']/g,
+      'mockDocument.documentElement.getAttribute("lang"), "en"'
+    );
+    assert.notStrictEqual(mutated, before, "translator.test.js mutation must apply");
+    fs.writeFileSync(translatorTestPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkTestInfraParity(dir, c);
+    assert.ok(
+      c.fails.length > 0,
+      'expected non-vacuous failure when translator.test.js no longer asserts lang="es"'
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("scripts/translator.test.js") &&
+          f.includes('lang="es"') &&
+          f.includes("TEST_INFRA.md")
+      ),
+      'failure must name scripts/translator.test.js, lang="es", and TEST_INFRA.md: ' +
         c.fails.join("; ")
     );
   });
@@ -1427,6 +1662,76 @@ test("Setup guide hidden fields parity passes on clean fixture and rejects owner
       "failure must report 0 extracted hidden fields, source, and target doc: " + c.fails.join("; ")
     );
   });
+
+  // Negative fixture 4: omitting stripePublishableKey or turnstileSiteKey fails
+  for (const field of ["stripePublishableKey", "turnstileSiteKey"]) {
+    withTempDir((dir) => {
+      copyRel(dir, "admin/config.yml");
+      const setupPath = copyRel(dir, "docs/SETUP-GUIDE.md");
+      const doc = fs.readFileSync(setupPath, "utf8");
+      const mutated = doc.replace(new RegExp("`" + field + "`", "g"), "`removedKey`");
+      assert.notStrictEqual(mutated, doc, `missing ${field} mutation must apply`);
+      fs.writeFileSync(setupPath, mutated, "utf8");
+
+      const c = makeCollector();
+      docParity.checkSetupGuideHiddenFieldsParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected failure when ${field} is missing from Step 9`);
+      assert.ok(
+        c.fails.some(
+          (f) =>
+            f.includes("admin/config.yml") && f.includes(field) && f.includes("docs/SETUP-GUIDE.md")
+        ),
+        `failure must name admin/config.yml, ${field}, and docs/SETUP-GUIDE.md: ${c.fails.join("; ")}`
+      );
+    });
+  }
+
+  // Negative fixture 5: stale "All seven integration fields" count fails
+  withTempDir((dir) => {
+    copyRel(dir, "admin/config.yml");
+    const setupPath = copyRel(dir, "docs/SETUP-GUIDE.md");
+    const doc = fs.readFileSync(setupPath, "utf8");
+    const mutated = doc.replace("All nine", "All seven");
+    assert.notStrictEqual(mutated, doc, "stale seven count mutation must apply");
+    fs.writeFileSync(setupPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkSetupGuideHiddenFieldsParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure on stale All seven integration fields count");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("admin/config.yml") &&
+          f.includes("All seven integration fields") &&
+          f.includes("docs/SETUP-GUIDE.md")
+      ),
+      "failure must name admin/config.yml, All seven integration fields, and docs/SETUP-GUIDE.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // Negative fixture 6: vacuous extraction guard (missing Checkout & spam protection anchor)
+  withTempDir((dir) => {
+    const cfgPath = copyRel(dir, "admin/config.yml");
+    copyRel(dir, "docs/SETUP-GUIDE.md");
+    const cfg = fs.readFileSync(cfgPath, "utf8");
+    const mutated = cfg.replace("# --- Checkout & spam protection", "# --- Removed anchor");
+    assert.notStrictEqual(mutated, cfg, "anchor removal mutation must apply");
+    fs.writeFileSync(cfgPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkSetupGuideHiddenFieldsParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected non-vacuous failure when section anchor is missing");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("Checkout & spam protection") &&
+          f.includes("admin/config.yml") &&
+          f.includes("docs/SETUP-GUIDE.md")
+      ),
+      "failure must report missing Checkout & spam protection anchor: " + c.fails.join("; ")
+    );
+  });
 });
 
 test("Owner guide login label parity passes on clean fixture and rejects Sign in with Token", () => {
@@ -1780,10 +2085,13 @@ test("Editing guide parity passes on clean fixture and rejects stale claims and 
   function seedEditingGuideFixture(dir) {
     [
       "docs/EDITING-GUIDE.md",
+      "admin/help.html",
       "admin/index.html",
       "admin/admin.css",
       "admin/config.yml",
-      "admin/preview-templates.js"
+      "admin/preview-templates.js",
+      "admin/cms-validation-rules.js",
+      "admin/copy-claims-rules.js"
     ].forEach((rel) => copyRel(dir, rel));
   }
 
@@ -1837,6 +2145,115 @@ test("Editing guide parity passes on clean fixture and rejects stale claims and 
         doc.replace(/the live Quiz preview shows a `Weight` chip/i, "the editor saves it"),
       expectedSource: "admin/preview-templates.js",
       expectedToken: "Weight"
+    },
+    {
+      name: "reintroduced stale Vibe group heading in phone filter bar table",
+      mutate: (doc) => doc.replace("**Vibe filter label**", "**Vibe group heading**"),
+      expectedSource: "admin/config.yml",
+      expectedToken: "Vibe group heading"
+    },
+    {
+      name: "missing Price filter label in phone filter bar table",
+      mutate: (doc) => doc.replace("**Price filter label**", "**Removed price label**"),
+      expectedSource: "admin/config.yml",
+      expectedToken: "Price filter label"
+    },
+    {
+      name: "reintroduced stale The two customer-email settings heading",
+      mutate: (doc) =>
+        doc.replace(
+          "#### Customer email settings, automated email wording, and shipping cutoff controls",
+          "#### The two customer-email settings"
+        ),
+      expectedSource: "admin/config.yml",
+      expectedToken: "Customer email settings"
+    },
+    {
+      name: "missing customer email setting (workshop reminders)",
+      mutate: (doc) =>
+        doc.replace(
+          "**Emails to customers · Remind attendees before a workshop**",
+          "**Removed workshop reminder**"
+        ),
+      expectedSource: "admin/config.yml",
+      expectedToken: "enableWorkshopReminders"
+    },
+    {
+      name: "missing Automated Email Messages field (Order confirmation email)",
+      mutate: (doc) =>
+        doc.replace("**Order confirmation email**", "**Removed confirmation email**"),
+      expectedSource: "admin/config.yml",
+      expectedToken: "orderConfirmationIntro"
+    },
+    {
+      name: "exposed hidden operational key lowStockThreshold under site.automations",
+      mutate: (doc) =>
+        doc.replace(
+          "The tracking email itself has no switch:",
+          "The lowStockThreshold key and tracking email itself have no switch:"
+        ),
+      expectedSource: "admin/config.yml",
+      expectedToken: "lowStockThreshold"
+    },
+    {
+      name: "missing shipping cutoff control (Cutoff hour)",
+      mutate: (doc) =>
+        doc.replace("**Cutoff hour (0–23, Eastern Time)**", "**Removed cutoff hour**"),
+      expectedSource: "admin/config.yml",
+      expectedToken: "cutoffHour"
+    },
+    {
+      name: "reintroduced drifted walkthrough label Price (USD)",
+      mutate: (doc) => doc.replace("Find the **Price** field", "Find the **Price (USD)** field"),
+      expectedSource: "admin/config.yml",
+      expectedToken: "Price (USD)"
+    },
+    {
+      name: "reintroduced drifted walkthrough label Discounted unit price ($)",
+      mutate: (doc) => doc.replace("**Discounted unit price**:", "**Discounted unit price ($)**:"),
+      expectedSource: "admin/config.yml",
+      expectedToken: "Discounted unit price ($)"
+    },
+    {
+      name: "reintroduced drifted walkthrough label Sale price ($)",
+      mutate: (doc) => doc.replace("Enter the **Sale price**", "Enter the **Sale price ($)**"),
+      expectedSource: "admin/config.yml",
+      expectedToken: "Sale price ($)"
+    },
+    {
+      name: "stale Social Feed Backup placed under Store Operations",
+      mutate: (doc) =>
+        doc
+          .replace(
+            "6. **Social Feed Backup** — Backup Instagram posts shown in the homepage photo strip if the live Behold feed from `@yallternativeliving` is off, blank, or temporarily unreachable.\n",
+            ""
+          )
+          .replace(
+            "3. **Customer Reviews** — Publish customer reviews and choose which glowing testimonials feature on the homepage carousel.",
+            "3. **Customer Reviews** — Publish customer reviews and choose which glowing testimonials feature on the homepage carousel.\n4. **Social Feed Backup** — Backup Instagram posts."
+          ),
+      expectedSource: "admin/config.yml",
+      expectedToken: "Social Feed Backup"
+    },
+    {
+      name: "stale Extra search words instruction telling editors to add symptoms and conditions",
+      mutate: (doc) =>
+        doc.replace(
+          /Symptoms, named conditions, medical\/treatment words[\s\S]*?or `"porch nights"`\)\./,
+          "Symptoms and conditions still stay out of Search keywords: those go under **Site Settings → Search settings → Extra search words**."
+        ),
+      expectedSource: "admin/cms-validation-rules.js",
+      expectedToken: "search-synonyms-banned-term"
+    },
+    {
+      name: "missing prescription hard-block note in docs/EDITING-GUIDE.md",
+      mutate: (doc) =>
+        doc.replace(
+          /For most flagged phrases, it never changes your words[\s\S]*?or "routine"\)\./,
+          "It never changes your words and still lets you save."
+        ),
+      expectedSource: "admin/copy-claims-rules.js",
+      expectedToken: "prescription"
     }
   ];
 
@@ -1862,6 +2279,33 @@ test("Editing guide parity passes on clean fixture and rejects stale claims and 
         `failure for ${name} must name ${expectedSource}, ${expectedToken}, and docs/EDITING-GUIDE.md: ${c.fails.join("; ")}`
       );
     });
+  });
+
+  // Negative fixture: missing prescription hard-block note in admin/help.html
+  withTempDir((dir) => {
+    seedEditingGuideFixture(dir);
+    const helpFile = path.join(dir, "admin/help.html");
+    const before = fs.readFileSync(helpFile, "utf8");
+    const after = before.replace(
+      /— except\s+"prescription" and "prescriptions", which hard-block saving until you rephrase them\./i,
+      "."
+    );
+    assert.notStrictEqual(after, before, "admin/help.html prescription mutator must modify file");
+    fs.writeFileSync(helpFile, after, "utf8");
+
+    const c = makeCollector();
+    docParity.checkEditingGuideParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure when admin/help.html omits prescription block");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("admin/copy-claims-rules.js") &&
+          f.includes("prescription") &&
+          f.includes("admin/help.html")
+      ),
+      "failure must name admin/copy-claims-rules.js, prescription, and admin/help.html: " +
+        c.fails.join("; ")
+    );
   });
 
   // Vacuous-extraction guards: removing any source contract must fail
@@ -1893,6 +2337,70 @@ test("Editing guide parity passes on clean fixture and rejects stale claims and 
       mutate: (src) => src.replace(/opt\.scoreWeight/g, "opt.removedWeight"),
       expectedSource: "admin/preview-templates.js",
       expectedToken: "opt.scoreWeight"
+    },
+    {
+      name: "removed filterUi object from admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) => src.replace("- name: filterUi", "- name: removedFilterUi"),
+      expectedSource: "admin/config.yml",
+      expectedToken: "filterUi"
+    },
+    {
+      name: "removed enableReplenishmentEmails from admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) =>
+        src.replace("name: enableReplenishmentEmails", "name: removedReplenishmentEmails"),
+      expectedSource: "admin/config.yml",
+      expectedToken: "enableReplenishmentEmails"
+    },
+    {
+      name: "removed automations object from admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) => src.replace("- name: automations", "- name: removedAutomations"),
+      expectedSource: "admin/config.yml",
+      expectedToken: "automations"
+    },
+    {
+      name: "removed dispatch object from admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) => src.replace("- name: dispatch", "- name: removedDispatch"),
+      expectedSource: "admin/config.yml",
+      expectedToken: "dispatch"
+    },
+    {
+      name: "removed squareSkus field from admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) => src.replace("- name: squareSkus", "- name: removedSquareSkus"),
+      expectedSource: "admin/config.yml",
+      expectedToken: "squareSkus"
+    },
+    {
+      name: "removed Social Feed Backup from Global Configuration singletons in admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) => src.replace('label: "Social Feed Backup"', 'label: "Removed Backup"'),
+      expectedSource: "admin/config.yml",
+      expectedToken: "Social Feed Backup"
+    },
+    {
+      name: "removed search-synonyms-banned-term from admin/cms-validation-rules.js",
+      file: "admin/cms-validation-rules.js",
+      mutate: (src) => src.replace(/"search-synonyms-banned-term"/g, '"removed-synonym-rule"'),
+      expectedSource: "admin/cms-validation-rules.js",
+      expectedToken: "search-synonyms-banned-term"
+    },
+    {
+      name: "removed prescription term from admin/copy-claims-rules.js",
+      file: "admin/copy-claims-rules.js",
+      mutate: (src) => src.replace('term: "prescription"', 'term: "removed_term"'),
+      expectedSource: "admin/copy-claims-rules.js",
+      expectedToken: "prescription"
+    },
+    {
+      name: "removed copy-prescription-word from admin/cms-validation-rules.js",
+      file: "admin/cms-validation-rules.js",
+      mutate: (src) => src.replace(/"copy-prescription-word"/g, '"removed-prescription-rule"'),
+      expectedSource: "admin/cms-validation-rules.js",
+      expectedToken: "copy-prescription-word"
     }
   ];
 
@@ -2040,7 +2548,7 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
       "docs/EDITING-GUIDE.md",
       "admin/help.html",
       "workers/checkout.js",
-      "assets/js/shop-tools.js",
+      "assets/js/apothecary-quiz.js",
       "admin/index.html",
       "admin/fulfillment.js"
     ].forEach((rel) => copyRel(dir, rel));
@@ -2076,8 +2584,7 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
     {
       name: "reintroduced hidden key `mpn` in docs/EDITING-GUIDE.md",
       file: "docs/EDITING-GUIDE.md",
-      mutate: (src) =>
-        src.replace("Find the **Price (USD)** field", "Find the **Price (USD)** and mpn fields"),
+      mutate: (src) => src.replace("Find the **Price** field", "Find the **Price** and mpn fields"),
       expectedToken: "mpn"
     },
     {
@@ -2141,6 +2648,46 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
       file: "admin/help.html",
       mutate: (src) => src.replace(/Print Packing Slip/g, "Print Order"),
       expectedToken: "Print Packing Slip"
+    },
+    {
+      name: "reintroduced toggle-gated gift wrap phrasing in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) =>
+        src.replace(
+          /You can edit <b>Gift wrap label<\/b>,[\s\S]*?cart and checkout\./,
+          "Switch <b>Enable gift wrapping</b> on to edit the <b>Gift wrap label</b>, <b>Gift wrap description</b>, and <b>Gift wrap price</b>."
+        ),
+      expectedToken: "Switch Enable gift wrapping on to edit"
+    },
+    {
+      name: "reintroduced toggle-gated gift wrap phrasing in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) =>
+        src.replace(
+          /\*\*Gift wrap label\*\* \(blank falls back to `"Add gift wrapping"` with a non-blocking warning\), \*\*Gift wrap description\*\*, and \*\*Gift wrap price\*\* \(`\$0\.01`–`\$100\.00`\) stay editable at any time, even when \*\*Enable gift wrapping\*\* is off\./,
+          'When enabled, edit **Gift wrap label** (blank falls back to `"Add gift wrapping"` with a non-blocking warning), **Gift wrap description**, and **Gift wrap price** (`$0.01`–`$100.00`).'
+        ),
+      expectedToken: "When enabled, edit"
+    },
+    {
+      name: "omitted paused-edit wording for gift wrap in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) =>
+        src.replace(
+          /You can edit <b>Gift wrap label<\/b>,[\s\S]*?cart and checkout\./,
+          "Edit <b>Gift wrap label</b>, <b>Gift wrap description</b>, and <b>Gift wrap price</b> here."
+        ),
+      expectedToken: "giftWrap"
+    },
+    {
+      name: "added condition: rule to shop.giftWrap.label in admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) =>
+        src.replace(
+          '              - name: label\n                label: "Gift wrap label"',
+          '              - name: label\n                label: "Gift wrap label"\n                condition: { field: "shop.giftWrap.enabled", value: true }'
+        ),
+      expectedToken: "condition:"
     }
   ];
 
@@ -2172,8 +2719,8 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
       expectedToken: "MAX_GIFT_CARDS_PER_ORDER"
     },
     {
-      name: "removed excludedAllergens from assets/js/shop-tools.js",
-      file: "assets/js/shop-tools.js",
+      name: "removed excludedAllergens from assets/js/apothecary-quiz.js",
+      file: "assets/js/apothecary-quiz.js",
       mutate: (src) => src.replace(/\bexcludedAllergens\b/g, "removedParam"),
       expectedToken: "excludedAllergens"
     },
@@ -2194,6 +2741,12 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
       file: "admin/config.yml",
       mutate: (src) => src.replace(/widget:\s*hidden/g, "widget: string"),
       expectedToken: "widget: hidden"
+    },
+    {
+      name: "removed shop.giftWrap from admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) => src.replace("- name: giftWrap", "- name: removedGiftWrap"),
+      expectedToken: "shop.giftWrap"
     }
   ];
 
@@ -2208,6 +2761,402 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
 
       const c = makeCollector();
       docParity.checkEditorDocsHiddenKeysAndDriftParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected non-vacuous failure for ${name}`);
+      assert.ok(
+        c.fails.some((f) => f.includes(expectedToken)),
+        `vacuous failure for ${name} must mention ${expectedToken}: ${c.fails.join("; ")}`
+      );
+    });
+  });
+});
+
+test("Netlify build & minifier parity passes on clean fixture and rejects drift and vacuous sources", () => {
+  function seedNetlifyMinifyFixture(dir) {
+    ["AGENTS.md", "scripts/minify-assets.js", "netlify.toml"].forEach((rel) => copyRel(dir, rel));
+  }
+
+  // Positive fixture: clean copy passes
+  withTempDir((dir) => {
+    seedNetlifyMinifyFixture(dir);
+    const c = makeCollector();
+    docParity.checkNetlifyBuildAndMinifierParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
+  });
+
+  // Negative drift fixtures on AGENTS.md
+  const regressions = [
+    {
+      name: "omitting admin/*.js from AGENTS.md",
+      mutate: (src) => src.replace(/admin\/\*\.js/g, "other/*.js"),
+      expectedSource: "scripts/minify-assets.js",
+      expectedToken: "admin/*.js"
+    },
+    {
+      name: "omitting admin/*.css from AGENTS.md",
+      mutate: (src) => src.replace(/admin\/\*\.css/g, "other/*.css"),
+      expectedSource: "scripts/minify-assets.js",
+      expectedToken: "admin/*.css"
+    },
+    {
+      name: "claiming minification runs inside the publish directory",
+      mutate: (src) =>
+        src.replace(
+          "in place in the repo checkout before `scripts/prepare-publish.js` copies the allow-list into `dist/`",
+          "in place inside the publish directory"
+        ),
+      expectedSource: "netlify.toml",
+      expectedToken: "inside the publish directory"
+    },
+    {
+      name: "omitting ':(exclude)scripts/fixtures' from AGENTS.md",
+      mutate: (src) => src.replace(" ':(exclude)scripts/fixtures'", ""),
+      expectedSource: "netlify.toml",
+      expectedToken: ":(exclude)scripts/fixtures"
+    },
+    {
+      name: "adding stale extra exclude path to AGENTS.md",
+      mutate: (src) =>
+        src.replace(
+          "':(exclude)scripts/fixtures'",
+          "':(exclude)scripts/fixtures' ':(exclude)stale-extra'"
+        ),
+      expectedSource: "netlify.toml",
+      expectedToken: ":(exclude)stale-extra"
+    },
+    {
+      name: "stale 13 excluded paths count in AGENTS.md",
+      mutate: (src) => src.replace("14 excluded paths", "13 excluded paths"),
+      expectedSource: "netlify.toml",
+      expectedToken: "13 excluded paths"
+    }
+  ];
+
+  regressions.forEach(({ name, mutate, expectedSource, expectedToken }) => {
+    withTempDir((dir) => {
+      seedNetlifyMinifyFixture(dir);
+      const target = path.join(dir, "AGENTS.md");
+      const before = fs.readFileSync(target, "utf8");
+      const after = mutate(before);
+      assert.notStrictEqual(after, before, `fixture mutator for ${name} must modify AGENTS.md`);
+      fs.writeFileSync(target, after, "utf8");
+
+      const c = makeCollector();
+      docParity.checkNetlifyBuildAndMinifierParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected failure for ${name}`);
+      assert.ok(
+        c.fails.some(
+          (f) => f.includes(expectedSource) && f.includes(expectedToken) && f.includes("AGENTS.md")
+        ),
+        `failure for ${name} must name ${expectedSource}, ${expectedToken}, and AGENTS.md: ${c.fails.join("; ")}`
+      );
+    });
+  });
+
+  // Non-vacuous source-contract guards
+  const vacuousCases = [
+    {
+      name: "emptied JS_DIRS in scripts/minify-assets.js",
+      file: "scripts/minify-assets.js",
+      mutate: (src) => src.replace(/const JS_DIRS = \[[^\]]*\];/, "const JS_DIRS = [];"),
+      expectedSource: "scripts/minify-assets.js",
+      expectedToken: "JS_DIRS"
+    },
+    {
+      name: "emptied CSS_DIRS in scripts/minify-assets.js",
+      file: "scripts/minify-assets.js",
+      mutate: (src) => src.replace(/const CSS_DIRS = \[[^\]]*\];/, "const CSS_DIRS = [];"),
+      expectedSource: "scripts/minify-assets.js",
+      expectedToken: "CSS_DIRS"
+    },
+    {
+      name: "reordered minify-assets.js after prepare-publish.js in netlify.toml",
+      file: "netlify.toml",
+      mutate: (src) =>
+        src.replace(
+          "node scripts/minify-assets.js && node scripts/prepare-publish.js",
+          "node scripts/prepare-publish.js && node scripts/minify-assets.js"
+        ),
+      expectedSource: "netlify.toml",
+      expectedToken: "scripts/minify-assets.js"
+    },
+    {
+      name: "stripped exclude tokens from [build] ignore in netlify.toml",
+      file: "netlify.toml",
+      mutate: (src) => src.replace(/'(:(?:\([^)]*exclude[^)]*\))[^']+)'/g, ""),
+      expectedSource: "netlify.toml",
+      expectedToken: "[build] ignore"
+    }
+  ];
+
+  vacuousCases.forEach(({ name, file, mutate, expectedSource, expectedToken }) => {
+    withTempDir((dir) => {
+      seedNetlifyMinifyFixture(dir);
+      const target = path.join(dir, file);
+      const before = fs.readFileSync(target, "utf8");
+      const after = mutate(before);
+      assert.notStrictEqual(after, before, `vacuous mutator for ${name} must modify ${file}`);
+      fs.writeFileSync(target, after, "utf8");
+
+      const c = makeCollector();
+      docParity.checkNetlifyBuildAndMinifierParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected non-vacuous failure for ${name}`);
+      assert.ok(
+        c.fails.some(
+          (f) => f.includes(expectedSource) && f.includes(expectedToken) && f.includes("AGENTS.md")
+        ),
+        `vacuous failure for ${name} must name ${expectedSource}, ${expectedToken}, and AGENTS.md: ${c.fails.join("; ")}`
+      );
+    });
+  });
+});
+
+test("Worker runtime contract parity passes on clean fixture and rejects doc drift and vacuous sources", () => {
+  const fixtureFiles = [
+    "workers/checkout.js",
+    "workers/routes/retention.js",
+    "workers/routes/retention-emails.js",
+    "workers/routes/orders.js",
+    "workers/schema.sql",
+    "workers/state/orders.js",
+    "workers/routes/http.js",
+    "workers/routes/restock.js",
+    "workers/README.md",
+    "workers/state/README.md",
+    "docs/STATE-LAYER.md"
+  ];
+  function seedWorkerRuntimeFixture(dir) {
+    fixtureFiles.forEach((rel) => copyRel(dir, rel));
+  }
+
+  // Positive control: clean fixture passes
+  withTempDir((dir) => {
+    seedWorkerRuntimeFixture(dir);
+    const c = makeCollector();
+    docParity.checkWorkerRuntimeContractParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.strictEqual(c.oks.length, 1);
+  });
+
+  // Negative doc drift cases across all audited contract areas
+  const docDriftCases = [
+    {
+      name: "stale 39 active backend endpoints in workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) =>
+        s.replace(
+          "**43 active backend endpoints** (`/checkout` plus the 42 entries in `ROUTES`",
+          "**39 active backend endpoints** (`/checkout` plus the 38 entries in `ROUTES`"
+        ),
+      expectedTokens: ["workers/checkout.js", "workers/README.md", "43 active backend endpoints"]
+    },
+    {
+      name: "stale 35 /api/* paths in workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) => s.replace("all 43 `/api/*` paths", "all 35 `/api/*` paths"),
+      expectedTokens: ["workers/checkout.js", "workers/README.md", "/api/*"]
+    },
+    {
+      name: "stale 35-route inventory in docs/STATE-LAYER.md",
+      file: "docs/STATE-LAYER.md",
+      mutate: (s) => s.replace("43-route inventory", "35-route inventory"),
+      expectedTokens: ["workers/checkout.js", "docs/STATE-LAYER.md", "43-route inventory"]
+    },
+    {
+      name: "stale loyalty/redeem {email, token} claim in workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) =>
+        s.replace(
+          "`Authorization: Bearer <orders-session>` (+ optional `idempotencyKey`; rejects `points` tokens and raw email with `403`)",
+          "`Authorization: Bearer <orders-session>` or `{email, token}` (+ optional `idempotencyKey`)"
+        ),
+      expectedTokens: ["workers/routes/retention.js", "workers/README.md", "{email, token}"]
+    },
+    {
+      name: "omitted payOutLoyalty webhook debit in workers/state/README.md",
+      file: "workers/state/README.md",
+      mutate: (s) => s.replace("payOutLoyalty", "manualDebitOnly"),
+      expectedTokens: [
+        "workers/routes/retention-emails.js",
+        "workers/state/README.md",
+        "payOutLoyalty"
+      ]
+    },
+    {
+      name: "omitted orders-session on /api/loyalty-balance in docs/STATE-LAYER.md",
+      file: "docs/STATE-LAYER.md",
+      mutate: (s) =>
+        s.replace(
+          "Either a signed\n  `orders-session` Bearer token or a signed `points` token",
+          "The signed `points` token"
+        ),
+      expectedTokens: ["workers/routes/retention.js", "docs/STATE-LAYER.md", "orders-session"]
+    },
+    {
+      name: "stale 2-route / 1-table order history in workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) => s.replace("All 5 routes answer `503`", "Both routes answer 503"),
+      expectedTokens: ["workers/routes/orders.js", "workers/README.md"]
+    },
+    {
+      name: "omitted order_auth_codes in docs/STATE-LAYER.md section 4.10",
+      file: "docs/STATE-LAYER.md",
+      mutate: (s) =>
+        s.replace(
+          "and `order_auth_codes` (schema v24, swept daily by `sweepExpiredOrderAuthCodes`)",
+          "and no auth code table"
+        ),
+      expectedTokens: ["workers/schema.sql", "docs/STATE-LAYER.md", "order_auth_codes"]
+    },
+    {
+      name: "omitted bundleVariants and referral_codes in workers/state/README.md",
+      file: "workers/state/README.md",
+      mutate: (s) =>
+        s.replace("bundleVariants", "legacyVariants").replace("referral_codes", "legacy_codes"),
+      expectedTokens: ["workers/state/orders.js", "workers/state/README.md", "bundleVariants"]
+    },
+    {
+      name: "stale 11 hourly/cadence jobs count in workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) =>
+        s.replace(
+          "8 daily-gated maintenance sweeps plus 12 hourly/cadence jobs",
+          "8 daily-gated maintenance sweeps plus 11 hourly/cadence jobs"
+        ),
+      expectedTokens: ["workers/checkout.js", "workers/README.md", "12 hourly/cadence jobs"]
+    },
+    {
+      name: "stale section 2e cron order in workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) =>
+        s.replace(
+          "Five more jobs the hourly cron runs (`scheduled` in `checkout.js`): `restock alerts`\nand `low-stock check` run before `order digest`, while `market reminders`,\n`workshop reminders`, and `reaction export` run after it.",
+          "Four more jobs the hourly cron runs (`scheduled` in `checkout.js`, after the\norder digest)."
+        ),
+      expectedTokens: ["workers/checkout.js", "workers/README.md", "order digest"]
+    },
+    {
+      name: "omitted runWorkshopReminders in docs/STATE-LAYER.md",
+      file: "docs/STATE-LAYER.md",
+      mutate: (s) => s.replace(/runWorkshopReminders/g, "removedWorkshopJob"),
+      expectedTokens: ["workers/checkout.js", "docs/STATE-LAYER.md", "runWorkshopReminders"]
+    },
+    {
+      name: "inverted clientIp() first X-Forwarded-For entry in docs/STATE-LAYER.md",
+      file: "docs/STATE-LAYER.md",
+      mutate: (s) =>
+        s.replace("last non-Cloudflare\n`X-Forwarded-For` hop", "first `X-Forwarded-For` entry"),
+      expectedTokens: ["workers/routes/http.js", "docs/STATE-LAYER.md", "X-Forwarded-For"]
+    },
+    {
+      name: "stale restock-<product id>-<hash> key in workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) =>
+        s.replace("restock-${product.id}${variantSlug}-${hash}", "restock-<product id>-<hash>"),
+      expectedTokens: [
+        "workers/routes/restock.js",
+        "workers/README.md",
+        "restock-<product id>-<hash>"
+      ]
+    }
+  ];
+
+  docDriftCases.forEach(({ name, file, mutate, expectedTokens }) => {
+    withTempDir((dir) => {
+      seedWorkerRuntimeFixture(dir);
+      const target = path.join(dir, file);
+      const before = fs.readFileSync(target, "utf8");
+      const after = mutate(before);
+      assert.notStrictEqual(after, before, `mutator for ${name} must modify ${file}`);
+      fs.writeFileSync(target, after, "utf8");
+
+      const c = makeCollector();
+      docParity.checkWorkerRuntimeContractParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected failure for ${name}`);
+      expectedTokens.forEach((tok) => {
+        assert.ok(
+          c.fails.some((f) => f.includes(tok)),
+          `failure for ${name} must mention ${tok}: ${c.fails.join("; ")}`
+        );
+      });
+    });
+  });
+
+  // Non-vacuous source-extraction guards
+  const vacuousSourceCases = [
+    {
+      name: "missing ROUTES object in workers/checkout.js",
+      file: "workers/checkout.js",
+      mutate: (s) => s.replace("const ROUTES = {", "const REMOVED_ROUTES = {"),
+      expectedToken: "workers/checkout.js"
+    },
+    {
+      name: "missing handleLoyaltyRedeem 403 guard in workers/routes/retention.js",
+      file: "workers/routes/retention.js",
+      mutate: (s) =>
+        s.replace(
+          "return json({ error: BAD_REDEEM_AUTH_MESSAGE }, 403, origin, env);",
+          "return json({ ok: true }, 200, origin, env);"
+        ),
+      expectedToken: "workers/routes/retention.js"
+    },
+    {
+      name: "missing payOutLoyalty debit() in workers/routes/retention-emails.js",
+      file: "workers/routes/retention-emails.js",
+      mutate: (s) => s.replace("const spent = await debit(", "const spent = await noop("),
+      expectedToken: "workers/routes/retention-emails.js"
+    },
+    {
+      name: "missing dual feature gate in workers/routes/orders.js",
+      file: "workers/routes/orders.js",
+      mutate: (s) =>
+        s.replace(
+          "site.enableOrderHistory === false && site.enableLoyaltyPoints === false",
+          "site.enableOrderHistory === false"
+        ),
+      expectedToken: "workers/routes/orders.js"
+    },
+    {
+      name: "missing order_auth_codes table in workers/schema.sql",
+      file: "workers/schema.sql",
+      mutate: (s) =>
+        s.replace(
+          "CREATE TABLE IF NOT EXISTS order_auth_codes",
+          "CREATE TABLE IF NOT EXISTS removed_codes"
+        ),
+      expectedToken: "workers/schema.sql"
+    },
+    {
+      name: "missing referral_codes fallback in workers/state/orders.js",
+      file: "workers/state/orders.js",
+      mutate: (s) => s.replace("FROM referral_codes", "FROM removed_table"),
+      expectedToken: "workers/state/orders.js"
+    },
+    {
+      name: "missing resolved = hops[hops.length - 1] in workers/routes/http.js",
+      file: "workers/routes/http.js",
+      mutate: (s) => s.replace("resolved = hops[hops.length - 1]", "resolved = hops[0]"),
+      expectedToken: "workers/routes/http.js"
+    },
+    {
+      name: "missing availableCounts overlay in workers/routes/restock.js",
+      file: "workers/routes/restock.js",
+      mutate: (s) => s.replace("availableCounts(db, trackedIds)", "nullCounts(db, trackedIds)"),
+      expectedToken: "workers/routes/restock.js"
+    }
+  ];
+
+  vacuousSourceCases.forEach(({ name, file, mutate, expectedToken }) => {
+    withTempDir((dir) => {
+      seedWorkerRuntimeFixture(dir);
+      const target = path.join(dir, file);
+      const before = fs.readFileSync(target, "utf8");
+      const after = mutate(before);
+      assert.notStrictEqual(after, before, `vacuous mutator for ${name} must modify ${file}`);
+      fs.writeFileSync(target, after, "utf8");
+
+      const c = makeCollector();
+      docParity.checkWorkerRuntimeContractParity(dir, c);
       assert.ok(c.fails.length > 0, `expected non-vacuous failure for ${name}`);
       assert.ok(
         c.fails.some((f) => f.includes(expectedToken)),
@@ -2234,7 +3183,48 @@ test("doc-parity.js uses only built-in Node modules and never reads assets/data/
   );
 });
 
-test("node scripts/qa-check.js --hygiene-only runs all 26 parity checks and exits 0", () => {
+test("stripJsComments handles regex literals, division, and template expressions", () => {
+  const regexSample = [
+    "const re = /can(?:'t|not)/i;",
+    "/* secret assets/data/ */",
+    "const a = /[\"']\\/checkout[\"']/;",
+    "// trailing comment"
+  ].join("\n");
+  const strippedRegex = docParity.stripJsComments(regexSample);
+  assert.ok(strippedRegex.includes("/can(?:'t|not)/i"), "preserves apostrophe regex literal");
+  assert.ok(
+    strippedRegex.includes("/[\"']\\/checkout[\"']/"),
+    "preserves quote/slash regex literal"
+  );
+  assert.ok(
+    !strippedRegex.includes("assets/data/"),
+    "strips block comment after regex with unmatched apostrophe"
+  );
+  assert.ok(!strippedRegex.includes("trailing comment"), "strips line comment after regex");
+
+  const divSample = [
+    "const ratio = total / 2; /* strip me */",
+    "const second = obj.return / 3; // strip div comment",
+    "const lit = returnValue && return /foo'bar/;"
+  ].join("\n");
+  const strippedDiv = docParity.stripJsComments(divSample);
+  assert.ok(strippedDiv.includes("total / 2;"), "preserves division operator");
+  assert.ok(strippedDiv.includes("obj.return / 3;"), "treats property named return as division");
+  assert.ok(!strippedDiv.includes("strip me"), "strips block comment after division");
+  assert.ok(!strippedDiv.includes("strip div comment"), "strips line comment after division");
+
+  const tplSample = [
+    "const msg = `hello ${/['\"]/.test(x) /* tpl comment */ ? 'y' : \"n\"}!`;",
+    "/* after template */",
+    "const done = true;"
+  ].join("\n");
+  const strippedTpl = docParity.stripJsComments(tplSample);
+  assert.ok(!strippedTpl.includes("tpl comment"), "strips comment inside template expression");
+  assert.ok(!strippedTpl.includes("after template"), "stays synced after template expression");
+  assert.ok(strippedTpl.includes("const done = true;"), "preserves code after template");
+});
+
+test("node scripts/qa-check.js --hygiene-only runs all 28 parity checks and exits 0", () => {
   const res = spawnSync(process.execPath, [QA_CHECK, "--hygiene-only"], {
     cwd: ROOT,
     encoding: "utf8"
@@ -2268,7 +3258,9 @@ test("node scripts/qa-check.js --hygiene-only runs all 26 parity checks and exit
       res.stdout.includes("Retired Netlify & loyalty parity") &&
       res.stdout.includes("Editing guide parity") &&
       res.stdout.includes("Journal redirect doc parity") &&
-      res.stdout.includes("Editor docs hidden-key & drift guard"),
+      res.stdout.includes("Editor docs hidden-key & drift guard") &&
+      res.stdout.includes("Netlify build & minifier parity") &&
+      res.stdout.includes("Worker runtime contract parity"),
     "expected all parity checks in --hygiene-only output"
   );
 });

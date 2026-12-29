@@ -31,7 +31,8 @@ import {
   isFormContentType,
   json,
   readJson,
-  readRequestBody
+  readRequestBody,
+  resolveSiteOrigin
 } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
@@ -363,7 +364,7 @@ function preferenceCopy(lang) {
 
 function renderStorefrontLinks(siteOrigin, lang) {
   const copy = preferenceCopy(lang);
-  const base = String(siteOrigin || "https://yallternativeliving.com").replace(/\/+$/, "");
+  const base = resolveSiteOrigin(siteOrigin);
   const shop = `${base}/shop.html`;
   const home = `${base}/index.html`;
   return (

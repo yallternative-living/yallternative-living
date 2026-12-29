@@ -300,6 +300,7 @@ button.back-link {
 .journal-featured-price {
   font-size: 1.15rem;
   font-weight: 700;
+  font-variant-numeric: tabular-nums;
   color: var(--paper);
 }
 

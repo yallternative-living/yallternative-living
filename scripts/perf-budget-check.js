@@ -21,34 +21,48 @@ const ROOT = path.resolve(__dirname, "..");
 // Strict budgets (gzipped bytes after esbuild minification).
 // Set intentionally tight around current baselines so bloat triggers CI immediately.
 const BUDGETS_GZ_KB = {
-  "assets/css/styles.css": 30,
+  "assets/css/styles.css": 24,
   "assets/css/cart.css": 7.8,
   "assets/js/storefront-utils.js": 3.9,
   "assets/js/dispatch.js": 2.1,
-  "assets/js/main.js": 78,
-  "assets/js/cart.js": 31.6,
+  "assets/js/main.js": 43,
+  "assets/js/cart.js": 19,
   "assets/js/telemetry.js": 6,
   "assets/js/products-data.js": 20
 };
 
-const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 181;
+const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 120;
+const WORKER_BUNDLE_GZ_BUDGET_KB = 175;
 
 /* Loaded by one page, or only on demand: held to a ceiling of their own and
    left out of the core total, which is what EVERY page downloads. */
 const PAGE_BUDGETS_GZ_KB = {
+  "assets/css/compare.css": 2.1,
+  "assets/css/events.css": 2.6,
+  "assets/css/gift-card.css": 1.9,
   "assets/css/journal.css": 3,
   "assets/css/orders.css": 5.4,
   "assets/css/pdp.css": 6.5,
+  "assets/css/quiz.css": 2.3,
+  "assets/css/recently-viewed.css": 1.2,
+  "assets/css/reviews.css": 2.4,
   "assets/css/safety.css": 3,
   "assets/css/shop.css": 5.5,
+  "assets/css/thank-you.css": 2.8,
   "assets/js/buy-now.js": 3.3,
+  "assets/js/cart-drawer.js": 16.5,
   "assets/js/search-data.js": 22,
   "assets/js/webmcp-tools.js": 6,
-  "assets/js/shop-tools.js": 8.5,
+  "assets/js/shop-tools.js": 4.6,
+  "assets/js/apothecary-quiz.js": 5.8,
   "assets/js/quiz-helpers.js": 3.6,
   "assets/js/shared-cart.js": 2,
   "assets/js/order-status.js": 5.3,
   "assets/js/order-fulfillment.js": 5,
+  "assets/js/orders.js": 20.5,
+  "assets/js/orders-gift-cards.js": 4.9,
+  "assets/js/orders-claim-drawer.js": 4.6,
+  "assets/js/orders-change-request.js": 5.7,
   "assets/js/embedded-checkout.js": 2,
   "assets/js/express-checkout.js": 6,
   "assets/js/faq-filter.js": 2,
@@ -58,7 +72,12 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/product-compare.js": 4.2,
   "assets/js/workshop-utils.js": 1,
   "assets/js/product-card-utils.js": 1.5,
-  "assets/js/loyalty-drawer.js": 3.4
+  "assets/js/loyalty-drawer.js": 3.4,
+  "assets/js/events-engine.js": 11.2,
+  "assets/js/shop-filters.js": 12.2,
+  "assets/js/pdp-engine.js": 8.6,
+  "assets/js/global-search.js": 11.5,
+  "assets/js/wishlist-drawer.js": 5.2
 };
 
 async function measureAsset(rel) {
@@ -88,6 +107,7 @@ async function verifyWorkerBundlesCleanly() {
   const res = await esbuild.build({
     entryPoints: [entry],
     bundle: true,
+    minify: true,
     write: false,
     format: "esm",
     platform: "neutral",
@@ -100,6 +120,54 @@ async function verifyWorkerBundlesCleanly() {
   }
   const gzKb = zlib.gzipSync(out.contents, { level: 9 }).length / 1024;
   return { rawKb: out.contents.length / 1024, gzKb };
+}
+
+function parseWranglerMinifySections(tomlText) {
+  const sections = new Map();
+  let currentSection = "";
+  for (const rawLine of tomlText.split(/\r?\n/)) {
+    const line = rawLine.replace(/#.*$/, "").trim();
+    if (!line) continue;
+    const headerMatch = line.match(/^\[\[?([^\]]+)\]\]?$/);
+    if (headerMatch) {
+      currentSection = headerMatch[1].trim();
+      continue;
+    }
+    const minifyMatch = line.match(/^minify\s*=\s*(true|false)$/);
+    if (minifyMatch) {
+      sections.set(currentSection, minifyMatch[1] === "true");
+    }
+  }
+  return sections;
+}
+
+function verifyWranglerMinification(root = ROOT) {
+  const checks = [
+    { rel: "workers/wrangler.toml", requiredSections: ["", "env.staging"] },
+    { rel: "cms-auth/wrangler.toml", requiredSections: [""] }
+  ];
+  const results = [];
+  for (const { rel, requiredSections } of checks) {
+    const abs = path.join(root, rel);
+    if (!fs.existsSync(abs)) {
+      results.push({ rel, ok: false, reason: `missing ${rel}` });
+      continue;
+    }
+    const toml = fs.readFileSync(abs, "utf8");
+    const sections = parseWranglerMinifySections(toml);
+    const missing = requiredSections.filter((sec) => sections.get(sec) !== true);
+    if (missing.length) {
+      const labels = missing.map((sec) => (sec ? `[${sec}]` : "top-level")).join(", ");
+      results.push({
+        rel,
+        ok: false,
+        reason: `${rel} must set minify = true (${labels})`
+      });
+    } else {
+      results.push({ rel, ok: true });
+    }
+  }
+  return results;
 }
 
 async function main() {
@@ -140,16 +208,26 @@ async function main() {
 
   try {
     const worker = await verifyWorkerBundlesCleanly();
-    // Cloudflare Workers Free tier limit is 3 MB gzipped (1 MB historically); keep well under 250 KB gz.
-    const wStatus = worker.gzKb <= 250 ? "PASS" : "FAIL";
+    // Cloudflare Workers Free tier limit is 3 MB gzipped (1 MB historically); keep minified bundle under 185 KB gz.
+    const wStatus = worker.gzKb <= WORKER_BUNDLE_GZ_BUDGET_KB ? "PASS" : "FAIL";
     console.log(
-      `  [${wStatus}] ${"workers/checkout.js bundle".padEnd(28)} raw=${worker.rawKb.toFixed(1)}KB gz=${worker.gzKb.toFixed(1)}KB (limit 250KB)`
+      `  [${wStatus}] ${"workers/checkout.js bundle".padEnd(28)} raw=${worker.rawKb.toFixed(1)}KB gz=${worker.gzKb.toFixed(1)}KB (limit ${WORKER_BUNDLE_GZ_BUDGET_KB}KB)`
     );
-    if (worker.gzKb > 250) {
-      failures.push(`Worker bundle ${worker.gzKb.toFixed(1)}KB gz exceeds 250KB budget`);
+    if (worker.gzKb > WORKER_BUNDLE_GZ_BUDGET_KB) {
+      failures.push(
+        `Worker bundle ${worker.gzKb.toFixed(1)}KB gz exceeds ${WORKER_BUNDLE_GZ_BUDGET_KB}KB budget`
+      );
     }
   } catch (err) {
     failures.push(`Worker bundle check failed: ${err && err.message}`);
+  }
+
+  for (const cfg of verifyWranglerMinification()) {
+    const status = cfg.ok ? "PASS" : "FAIL";
+    console.log(`  [${status}] ${cfg.rel.padEnd(28)} ${cfg.ok ? "minify = true" : cfg.reason}`);
+    if (!cfg.ok) {
+      failures.push(cfg.reason);
+    }
   }
 
   if (failures.length) {
@@ -160,7 +238,13 @@ async function main() {
   console.log("\nAll performance and Worker bundle budgets passed.");
 }
 
-module.exports = { BUDGETS_GZ_KB, measureAsset, verifyWorkerBundlesCleanly };
+module.exports = {
+  BUDGETS_GZ_KB,
+  WORKER_BUNDLE_GZ_BUDGET_KB,
+  measureAsset,
+  verifyWorkerBundlesCleanly,
+  verifyWranglerMinification
+};
 
 if (require.main === module) {
   main().catch((err) => {

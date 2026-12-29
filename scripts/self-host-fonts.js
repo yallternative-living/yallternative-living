@@ -23,7 +23,7 @@ const OUT_DIR = path.join(__dirname, "..", "assets", "fonts");
 // family slug -> variant ids to pull (gwfh uses "regular" for 400)
 const FONTS = {
   gloock: ["regular"],
-  "dm-sans": ["regular", "500", "700"]
+  "dm-sans": ["regular", "500", "600", "700"]
 };
 
 function getJson(url) {

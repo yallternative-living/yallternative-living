@@ -113,9 +113,10 @@ D1's free limits are enforced daily and **hard**, over the line, writes fail
 rather than bill. Operational tables are bounded by daily-gated sweepers:
 `sweepOldEvents` prunes `webhook_events` after its 30-day default
 (`DEFAULT_SWEEP_DAYS = 30` in `workers/state/webhook-events.js`),
-`sweepBurnedTokens` removes expired `burned_tokens`, and 90-day retention sweeps
-bound `analytics_sends`, known admin tokens, `order_emails`, `email_queue`, and
-`square_sales`. Customer and regulatory records (`orders`, `adverse_events`, and
+`sweepBurnedTokens` removes expired `burned_tokens`,
+`sweepExpiredOrderAuthCodes` removes expired `order_auth_codes`, and 90-day
+retention sweeps bound `analytics_sends`, known admin tokens, `order_emails`,
+`email_queue`, and `square_sales`. Customer and regulatory records (`orders`, `adverse_events`, and
 `gift_card_deliveries`) are intentionally not swept.
 
 ## 4. What is wired to what
@@ -138,7 +139,7 @@ works either way (§6.1).
 
 ### 4.2 The route contract and envelope
 
-For the complete 35-route inventory (methods, request shapes, and status codes),
+For the complete 43-route inventory (methods, request shapes, and status codes),
 see the route table in [`workers/README.md`](../workers/README.md). Every route
 shares these architectural guarantees:
 
@@ -168,10 +169,11 @@ Key security and privacy invariants across the routes:
   and it reveals nothing.
 - **The restock honeypot returns the success shape**, sends nothing, and logs
   nothing. The birthday-club honeypot behaves identically.
-- **`/api/loyalty-balance` never answers on an email alone.** The signed
-  `points` token from a post-purchase email is required, and it must have been
-  minted for the address in the request. This is audit finding C-1 in read-only
-  form: knowing somebody's address is not authorisation to see what they spent.
+- **`/api/loyalty-balance` never answers on an email alone.** Either a signed
+  `orders-session` Bearer token or a signed `points` token from a post-purchase
+  email (minted for the address in the request) is required. This is audit
+  finding C-1 in read-only form: knowing somebody's address is not
+  authorisation to see what they spent.
 - **No unsubscribe URL contains an address.** The token is
   `<unsub_id>.<signature>` where `unsub_id` is an HMAC of the address under
   `MAGIC_LINK_SECRET`, truncated, one-way, unguessable, and resolved back to an
@@ -181,11 +183,12 @@ Key security and privacy invariants across the routes:
   form, no column that could hold one, and the route refuses `1990-06-14`.
 
 Rate limits, per IP, via `checkRateLimit`: 10/min on the balance route, 5/min on
-order status and restock. The IP is the first `X-Forwarded-For` entry (Netlify's
-record of the client) falling back to `CF-Connecting-IP`, `CF-Connecting-IP`
-alone would be Netlify's edge address and put every visitor in one bucket. That
-first entry is client-influenced, which is acceptable only because nothing is
-authorised by it.
+order status and restock. `clientIp()` (`workers/routes/http.js`) drops trailing
+Cloudflare hops matching `CF-Connecting-IP` and extracts the last non-Cloudflare
+`X-Forwarded-For` hop (the entry Netlify appended) only when
+`env.API_PROXY_SIGNING_SECRET` is configured and the `x-nf-sign` HS256 JWT
+verifies, falling back to `CF-Connecting-IP` (or `"unknown"` when absent) on
+unsigned or direct traffic so callers cannot spoof rate-limit buckets.
 
 ### 4.3 Gift cards: what each event does
 
@@ -272,18 +275,20 @@ by hand; and a dropped alarm is silent, while an undrained row is visible to
 `scheduled()` handler already existed for the webhook sweep, so this is a query,
 not a subsystem.
 
-**The cron (`crons = ["7 * * * *"]`)** in `workers/checkout.js` runs, in order:
+**The cron (`crons = ["7 * * * *"]`)** in `workers/checkout.js` runs, in order
+(20 steps: 8 daily-gated maintenance sweeps plus 12 hourly/cadence jobs):
 daily-gated maintenance sweeps (`sweepOldEvents` at 30 days,
-`sweepBurnedTokens` for expired tokens, and 90-day sweeps for `analytics_sends`,
+`sweepBurnedTokens` for expired tokens, `sweepExpiredOrderAuthCodes` for
+expired `order_auth_codes`, and 90-day sweeps for `analytics_sends`,
 known admin tokens, `order_emails`, `email_queue`, and `square_sales`), the
 hourly `inventory_holds` sweep (`sweepStaleHolds`), and then the scheduled
 domain jobs: Square POS reconciliation (`runSquareReconcile`), ship-notice sweep
 (`runShipNoticeSweep`), birthday club (`runBirthdayClub`), restock alerts
 (`runRestockAlerts`), low-stock check (`runLowStockCheck`), daily order digest
-(`runOrderDigest`), market reminders (`runMarketReminders`), monthly reaction
-export (`runReactionExport`), scheduled gift card deliveries
-(`runScheduledGiftCardDeliveries`), and the email-queue drain
-(`drainEmailQueue`). Every step is idempotent and independently try/caught, so a
+(`runOrderDigest`), market reminders (`runMarketReminders`), workshop reminders
+(`runWorkshopReminders`), monthly reaction export (`runReactionExport`),
+scheduled gift card deliveries (`runScheduledGiftCardDeliveries`), and the
+email-queue drain (`drainEmailQueue`). Every step is idempotent and independently try/caught, so a
 failure in one job (such as minting a birthday code) never blocks later steps.
 Hourly rather than daily because recovery mail, scheduled gift cards, and stale
 inventory-hold releases want to run within the hour and an hourly job retries
@@ -438,9 +443,13 @@ by the same webhook that recorded it.
 
 ### 4.10 The order history (schema version 9)
 
-One additive table, `orders` (extended with `shipped_at` and `delivery` in
-schema v15), and two routes (`POST /api/orders/request-link` and
-`GET /api/orders` in `workers/routes/orders.js`).
+Two additive tables — `orders` (extended with `shipped_at` and `delivery` in
+schema v15, plus `is_gift_order` and `hide_prices` gift columns in schema v23)
+and `order_auth_codes` (schema v24, swept daily by `sweepExpiredOrderAuthCodes`)
+— and five routes (`POST /api/orders/request-link`,
+`POST /api/orders/request-code`, `POST /api/orders/verify-code`,
+`GET /api/orders`, and `POST /api/orders/email-preferences` in
+`workers/routes/orders.js`).
 
 | Table    | Holds                                                                                              | Idempotency                                   |
 | -------- | -------------------------------------------------------------------------------------------------- | --------------------------------------------- |
@@ -585,14 +594,16 @@ architecture context:
   `scripts/build-security-headers.js`, not hand-written, that script rewrites
   `netlify.toml` on every deploy, so an edit made directly there vanishes.
 - **Cron.** Active in `workers/wrangler.toml` as `[triggers] crons = ["7 * * * *"]`.
-  The hourly `scheduled()` handler in `workers/checkout.js` runs daily-gated
-  maintenance sweeps (30-day default `webhook_events` sweep via
-  `sweepOldEvents`, expired `burned_tokens` sweep, and 90-day retention sweeps
-  for `analytics_sends`, known admin tokens, `order_emails`, `email_queue`, and
+  The hourly `scheduled()` handler in `workers/checkout.js` runs 20 steps:
+  daily-gated maintenance sweeps (30-day default `webhook_events` sweep via
+  `sweepOldEvents`, expired `burned_tokens` sweep, expired `order_auth_codes`
+  sweep via `sweepExpiredOrderAuthCodes`, and 90-day retention sweeps for
+  `analytics_sends`, known admin tokens, `order_emails`, `email_queue`, and
   `square_sales`), hourly stale `inventory_holds` sweeps, Square POS
   reconciliation, the ship-notice sweep, birthday club, restock/low-stock checks,
-  order digest, market reminders, monthly reaction export, scheduled gift card
-  deliveries, and the email-queue drain.
+  order digest, market reminders, workshop reminders (`runWorkshopReminders`),
+  monthly reaction export, scheduled gift card deliveries, and the email-queue
+  drain.
 
 ## 6. Two things to verify in a dashboard before relying on them
 

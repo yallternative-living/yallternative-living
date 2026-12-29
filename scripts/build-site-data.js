@@ -72,6 +72,7 @@
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const vm = require("vm");
 /* The Markdown renderer for journal post text -- the SAME file journal.html
    loads in the browser, so a post renders identically on its static page
    and in the in-page fallback (see the header of assets/js/markdown.js). */
@@ -558,6 +559,43 @@ function dropRemovedProducts(source) {
     post.productId = "";
     post.productName = "";
   });
+  const freeGift =
+    source.shop &&
+    source.shop.freeGift &&
+    typeof source.shop.freeGift === "object" &&
+    !Array.isArray(source.shop.freeGift)
+      ? source.shop.freeGift
+      : null;
+  if (freeGift && Array.isArray(freeGift.options)) {
+    const rawOptions = freeGift.options
+      .map(function (id) {
+        return typeof id === "string" ? id.trim() : "";
+      })
+      .filter(Boolean);
+    const keptOptions = [];
+    const removedOptions = [];
+    rawOptions.forEach(function (id) {
+      if (live[id]) {
+        keptOptions.push(id);
+      } else {
+        removedOptions.push(id);
+      }
+    });
+    if (removedOptions.length) {
+      freeGift.options = keptOptions;
+      if (rawOptions.length && !keptOptions.length) {
+        freeGift.enabled = false;
+        freeGift.threshold = 0;
+        notes.push(
+          "free gift is OFF the shop: all configured free gift options (" +
+            removedOptions.join(", ") +
+            ") were removed"
+        );
+      } else {
+        notes.push("free gift options dropped removed product(s): " + removedOptions.join(", "));
+      }
+    }
+  }
   return { bundles: bundles, notes: notes };
 }
 
@@ -685,6 +723,48 @@ function applyFreeGiftToCatalog(catalog) {
       return !isGiftTier(t);
     });
     return catalog;
+  }
+  const fg =
+    catalog.shop.freeGift &&
+    typeof catalog.shop.freeGift === "object" &&
+    !Array.isArray(catalog.shop.freeGift)
+      ? catalog.shop.freeGift
+      : null;
+  if (fg && Array.isArray(fg.options) && Array.isArray(catalog.products)) {
+    const configuredOptions = fg.options
+      .map(function (id) {
+        return typeof id === "string" ? id.trim() : "";
+      })
+      .filter(Boolean);
+    if (configuredOptions.length > 0) {
+      const productsById = {};
+      catalog.products.forEach(function (p) {
+        if (p && p.id) productsById[p.id] = p;
+      });
+      const hasValidOption = configuredOptions.some(function (id) {
+        const p = productsById[id];
+        return Boolean(
+          p &&
+          p.draft !== true &&
+          !p.comingSoon &&
+          p.inStock !== false &&
+          !(typeof p.stock === "number" && p.stock <= 0)
+        );
+      });
+      if (!hasValidOption) {
+        fg.enabled = false;
+        fg.threshold = 0;
+        catalog.shop.shippingMilestones = tiers.filter(function (t) {
+          return !isGiftTier(t);
+        });
+        console.warn(
+          "[build] WARNING free gift: disabled because none of the configured options (" +
+            configuredOptions.join(", ") +
+            ") are currently live and in stock."
+        );
+        return catalog;
+      }
+    }
   }
   let updated = false;
   const next = tiers.map(function (t) {
@@ -837,7 +917,11 @@ function loadCatalog() {
       return a.id.localeCompare(b.id);
     });
   }
-  const cleaned = dropRemovedProducts({ products: products, bundles: config.bundles });
+  const cleaned = dropRemovedProducts({
+    products: products,
+    bundles: config.bundles,
+    shop: config.shop
+  });
   warnRemovedProducts(cleaned.notes);
   const catalog = {
     products: products,
@@ -913,6 +997,105 @@ function formatMoney(n) {
   if (!isFinite(v)) return "$0";
   const cents = Math.round(v * 100);
   return cents % 100 === 0 ? "$" + cents / 100 : "$" + (cents / 100).toFixed(2);
+}
+
+/**
+ * Renders `<label class="pdp-variant-option">` radio pill items for a product
+ * or bundle variant option list. Shared across product cards, PDP rituals,
+ * mobile sticky variant sheets, main PDP pickers, and gift-set bundle pickers.
+ */
+function renderVariantPillOptionsHtml(options, opts) {
+  if (!Array.isArray(options) || !options.length) return "";
+  const cfg = opts || {};
+  const radioName = escapeHtml(cfg.radioName || "");
+  const hasFiniteBase = typeof cfg.basePrice === "number" && Number.isFinite(cfg.basePrice);
+  const basePrice = hasFiniteBase ? cfg.basePrice : 0;
+  const showPriceSuffix = cfg.showPriceSuffix !== false && hasFiniteBase;
+  const disableSoldOut = Boolean(cfg.disableSoldOut);
+  const selectFirstAvailable = Boolean(cfg.selectFirstAvailable);
+  const inputClassAttr = cfg.inputClass ? ' class="' + escapeHtml(cfg.inputClass) + '"' : "";
+  const productIdAttr = cfg.productId ? ' data-product-id="' + escapeHtml(cfg.productId) + '"' : "";
+  const idPrefix = cfg.idPrefix ? escapeHtml(cfg.idPrefix) : "";
+  const includeImage = Boolean(cfg.includeImage);
+  const indent = typeof cfg.indent === "string" ? cfg.indent : "";
+  const innerIndent = indent ? indent + "  " : "";
+  const nl = indent ? "\n" : "";
+
+  const pricesDiffer = options.some(function (o) {
+    const d = Number(o && o.priceDelta);
+    return (Number.isFinite(d) ? d : 0) !== 0;
+  });
+
+  let firstSelected = false;
+  return options
+    .map(function (o, i) {
+      const opt = o || {};
+      const label = opt.label != null ? String(opt.label) : "";
+      const escapedLabel = escapeHtml(label);
+      const rawDelta = Number(opt.priceDelta);
+      const delta = Number.isFinite(rawDelta) ? rawDelta : 0;
+      const optImg = includeImage && opt.image ? rootImage(opt.image) : "";
+      const imgAttr = optImg ? ' data-image="' + escapeHtml(optImg) + '"' : "";
+      const id = idPrefix ? idPrefix + i : "";
+      const forAttr = id ? ' for="' + id + '"' : "";
+      const idAttr = id ? ' id="' + id + '"' : "";
+
+      let stateAttrs = "";
+      let suffixHtml = "";
+      if (opt.soldOut) {
+        stateAttrs = disableSoldOut
+          ? ' disabled aria-disabled="true" data-sold-out="true"'
+          : ' data-sold-out="true"';
+        suffixHtml = " <small>sold out</small>";
+      } else {
+        if (pricesDiffer && showPriceSuffix) {
+          suffixHtml =
+            ' <small class="pdp-variant-price">&middot; ' +
+            formatMoney(basePrice + delta) +
+            "</small>";
+        }
+        if (selectFirstAvailable && !firstSelected) {
+          firstSelected = true;
+          stateAttrs = " checked";
+        }
+      }
+
+      return (
+        indent +
+        '<label class="pdp-variant-option' +
+        (opt.soldOut ? " is-sold-out" : "") +
+        '"' +
+        forAttr +
+        ">" +
+        nl +
+        innerIndent +
+        '<input type="radio"' +
+        inputClassAttr +
+        ' name="' +
+        radioName +
+        '"' +
+        idAttr +
+        ' value="' +
+        escapedLabel +
+        '" data-delta="' +
+        delta +
+        '"' +
+        productIdAttr +
+        imgAttr +
+        stateAttrs +
+        ">" +
+        nl +
+        innerIndent +
+        "<span>" +
+        escapedLabel +
+        suffixHtml +
+        "</span>" +
+        nl +
+        indent +
+        "</label>"
+      );
+    })
+    .join(nl);
 }
 
 function resolveIngredientsLabel(p) {
@@ -2165,6 +2348,48 @@ function newsletterAction(rawUrl, placeholder) {
   return url && url !== placeholder ? escapeHtml(url) : placeholder;
 }
 
+// Default storefront copy for optional footer and newsletter CMS fields when left blank.
+const SITE_FOOTER_COPY_DEFAULTS = {
+  footerTagline:
+    "Handmade self-care for the black sheep & bold hearts. Mixed, poured, and stirred in small batches.",
+  newsletterTitle: "Get 10% Off Your First Order",
+  newsletterSubtext:
+    "Drop your email for a welcome code, plus new batch alerts, market dates, and the occasional bad pun. No spam, unsubscribe whenever."
+};
+
+function resolveSiteFooterCopy(site, key) {
+  const raw = site && typeof site[key] === "string" ? site[key].trim() : "";
+  return raw || SITE_FOOTER_COPY_DEFAULTS[key] || "";
+}
+
+const CONTACT_PLACEHOLDER_DEFAULTS = {
+  name: "Your name or handle",
+  email: "you@email.com",
+  message:
+    "Got a custom salve blend in mind, need 50 favors for your gay wedding, or checking market stock before Saturday?"
+};
+
+// Rewrite the placeholder="" of an <input> or <textarea> carrying id="elementId".
+// HTML comment markers cannot live inside attribute values (see stripMarkersInsideAttributes),
+// so contact form placeholders are updated idempotently by element id.
+function setControlPlaceholder(html, elementId, placeholderValue) {
+  const targetId = String(elementId || "");
+  if (!targetId) return html;
+  const escaped = escapeHtml(String(placeholderValue || ""));
+  return html.replace(/<(?:input|textarea)\b[^>]*>/gi, function (tag) {
+    const idAttr = /\sid=(["'])([^"']*)\1/i.exec(tag);
+    if (!idAttr || idAttr[2] !== targetId) return tag;
+    if (/\splaceholder=(["'])[^"']*\1/i.test(tag)) {
+      return tag.replace(/(\splaceholder=)(["'])[^"']*\2/i, function (m, pre) {
+        return pre + '"' + escaped + '"';
+      });
+    }
+    return tag.replace(/(\s*\/?>)$/, function (m, end) {
+      return ' placeholder="' + escaped + '"' + end;
+    });
+  });
+}
+
 // Rewrite the action="" of every <form> carrying `className`. Class matching
 // is by whole token, so "contact-form" never matches "contact-form-col".
 function setFormAction(html, className, actionValue) {
@@ -2498,10 +2723,7 @@ function bundlePricing(b, productsMap) {
    making sense after a component's price moves: a set that costs the same as
    (or more than) buying the pieces separately is worse than no set at all,
    and one that has drifted to a huge discount is usually a typo. Fail the
-   build on the first, warn on the second. MIN/MAX bracket the 5-20% the
-   handmade market actually runs at. */
-const BUNDLE_DISCOUNT_MIN_PCT = cmsRules.BUNDLE_DISCOUNT_MIN_PCT;
-const BUNDLE_DISCOUNT_MAX_PCT = cmsRules.BUNDLE_DISCOUNT_MAX_PCT;
+   build on the first, warn on the second (enforced via cmsRules.validateBundles). */
 function assertBundlePricesSane(bundles, productsMap) {
   const issues = cmsRules.validateBundles(bundles || [], {
     productsById: productsMap || PRODUCTS_BY_ID || {},
@@ -2651,6 +2873,98 @@ function resolveEventDetails(ev) {
     street: street,
     note: note
   };
+}
+
+const EVENT_CALENDAR_ICON_SVG =
+  '<svg class="yl-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>';
+
+const EVENT_MAP_PIN_ICON_SVG =
+  '<svg class="yl-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"></path><circle cx="12" cy="10" r="3"></circle></svg>';
+
+/* Renders the shared <div class="card-body"> markup used by both the
+   past-events carousel and the upcoming-markets grid in events.html. */
+function renderEventCardBodyHtml(ev, opts) {
+  const event = ev || {};
+  const cfg = opts || {};
+  const indent =
+    typeof cfg.indent === "string"
+      ? cfg.indent
+      : typeof cfg.indent === "number"
+        ? " ".repeat(cfg.indent)
+        : "";
+  const inner = indent + "  ";
+  const category = event.type || cfg.defaultCategory || "";
+  const cardCat = category
+    ? inner + '<span class="card-cat">' + escapeHtml(category) + "</span>\n"
+    : "";
+  const details = resolveEventDetails(event);
+  const venue = details.venue;
+  const street = details.street;
+  /* A past card kept its invitation ("Come find our table.") after
+     the market closed (2026-12 audit); main.js trims it the same way. */
+  const note = cfg.trimPastInvitation
+    ? String(details.note || "")
+        .replace(/\s*Come find our table\.?\s*$/i, "")
+        .trim()
+    : details.note;
+
+  let venueAddressHtml = "";
+  if (venue && street) {
+    venueAddressHtml =
+      inner +
+      '<p class="event-venue-address">' +
+      '<span class="event-place">' +
+      escapeHtml(venue) +
+      '</span> <span class="event-addr-divider" aria-hidden="true">·</span> <span class="event-street">' +
+      escapeHtml(street) +
+      "</span></p>\n";
+  } else if (venue) {
+    venueAddressHtml =
+      inner +
+      '<p class="event-venue-address"><span class="event-place">' +
+      escapeHtml(venue) +
+      "</span></p>\n";
+  } else if (street) {
+    venueAddressHtml =
+      inner +
+      '<p class="event-venue-address"><span class="event-street">' +
+      escapeHtml(street) +
+      "</span></p>\n";
+  }
+
+  const cardNote = note ? inner + '<p class="event-desc">' + escapeHtml(note) + "</p>\n" : "";
+  const actionsHtml = cfg.actionsHtml || "";
+
+  return (
+    indent +
+    '<div class="card-body">\n' +
+    cardCat +
+    inner +
+    "<h3>" +
+    escapeHtml(event.name) +
+    "</h3>\n" +
+    inner +
+    '<p class="event-date"><time datetime="' +
+    escapeHtml(event.date || "") +
+    '">' +
+    EVENT_CALENDAR_ICON_SVG +
+    " " +
+    escapeHtml(event.dateLabel) +
+    "</time></p>\n" +
+    (event.location
+      ? inner +
+        '<p class="event-location"><span class="event-venue-name">' +
+        EVENT_MAP_PIN_ICON_SVG +
+        " " +
+        escapeHtml(event.location) +
+        "</span></p>\n"
+      : "") +
+    venueAddressHtml +
+    cardNote +
+    actionsHtml +
+    indent +
+    "</div>\n"
+  );
 }
 
 function generateGoogleMapsDirUrl(ev) {
@@ -2832,7 +3146,7 @@ function quizParamName(q, idx) {
      they never gave.
    - Each question's options are a radiogroup named by its heading, and the
      heading takes focus when its screen appears (tabindex="-1"): that is what
-     reads "Step 2 of 3: ..." to a screen reader.
+     reads "Step 2 of 4: ..." to a screen reader.
    - Every screen ends in one nav row. Back is always there from the second
      question on; Next / Find My Match ship `hidden` and main.js reveals them
      once that question has an answer. They are the keyboard path, and the way
@@ -3295,9 +3609,10 @@ const RUNTIME_CONTENT_SECTION_KEYS = {
   shop: ["safetyNotes"],
   contact: ["email"],
   journal: ["title"],
-  search: ["popularChips"],
-  quiz: ["eyebrow", "title", "subtitle", "questions"]
+  search: ["popularChips"]
 };
+
+const RUNTIME_QUIZ_KEYS = ["eyebrow", "title", "subtitle", "questions"];
 
 function pickAllowedKeys(source, allowedKeys) {
   if (!source || typeof source !== "object") return undefined;
@@ -3322,6 +3637,10 @@ function projectRuntimeContent(content) {
     if (sectionObj) projected[section] = sectionObj;
   }
   return projected;
+}
+
+function projectRuntimeQuiz(quiz) {
+  return pickAllowedKeys(quiz, RUNTIME_QUIZ_KEYS) || {};
 }
 
 function buildSiteData() {
@@ -3376,6 +3695,7 @@ function buildSiteData() {
     dropRemovedProducts({
       products: PRODUCTS,
       bundles: BUNDLES,
+      shop: CATALOG.shop,
       quiz: CONTENT.quiz,
       categories: CATALOG.categories,
       concerns: CATALOG.concerns,
@@ -3834,18 +4154,18 @@ function buildSiteData() {
   writeFile("assets/js/site-reviews-data.js", reviewsDataJs);
 
   /* ---------- assets/js/content-data.js ----------
-   window.YL_CONTENT runtime projection of assets/data/content.json + quiz.json.
+   window.YL_CONTENT runtime projection of assets/data/content.json.
 
    assets/js/cart.js and assets/js/main.js read window.YL_CONTENT.site for
    runtime feature switches and config, plus narrow sub-keys in shop, contact,
-   journal, search, and quiz. Project through an explicit allowlist so
-   build-only static HTML copy and Worker-only automation settings never leak
-   into the core browser bundle. */
+   journal, and search. Project through an explicit allowlist so build-only
+   static HTML copy and Worker-only automation settings never leak into the
+   core browser bundle. Shop-only quiz copy lives in assets/js/quiz-data.js. */
   const runtimeContent = projectRuntimeContent(CONTENT);
   const contentDataJs =
     "/**\n" +
     " * @fileoverview Auto-generated runtime site content/config.\n" +
-    " * Allowlisted runtime projection of assets/data/content.json (and quiz.json)\n" +
+    " * Allowlisted runtime projection of assets/data/content.json\n" +
     " * into a global variable YL_CONTENT.\n" +
     " * Do not hand-edit this file -- edit assets/data/content.json (or use\n" +
     " * the CMS at /admin) and re-run scripts/build-site-data.js.\n" +
@@ -3855,6 +4175,25 @@ function buildSiteData() {
     JSON.stringify(runtimeContent, null, 2) +
     ";\n";
   writeFile("assets/js/content-data.js", contentDataJs);
+
+  /* ---------- assets/js/quiz-data.js ----------
+   Shop-only runtime projection of assets/data/quiz.json, loaded on shop.html
+   immediately after assets/js/content-data.js so window.YL_CONTENT.quiz stays
+   identical for shop-tools.js and main.js without shipping quiz copy on the
+   other 39 pages or in the service worker precache. */
+  const runtimeQuiz = projectRuntimeQuiz(CONTENT.quiz);
+  const quizDataJs =
+    "/**\n" +
+    " * @fileoverview Auto-generated Apothecary Quiz runtime data (shop-only).\n" +
+    " * Allowlisted runtime projection of assets/data/quiz.json attached to\n" +
+    " * window.YL_CONTENT.quiz.\n" +
+    " * Do not hand-edit this file -- edit assets/data/quiz.json (or use\n" +
+    " * the CMS at /admin) and re-run scripts/build-site-data.js.\n" +
+    " */\n" +
+    "(window.YL_CONTENT = window.YL_CONTENT || {}).quiz = " +
+    JSON.stringify(runtimeQuiz, null, 2) +
+    ";\n";
+  writeFile("assets/js/quiz-data.js", quizDataJs);
 
   /* With the Journal switched off in /admin the page is unlinked, noindexed
    and out of the sitemap -- but both posts still shipped here in full, so an
@@ -5211,7 +5550,7 @@ function buildSiteData() {
     '      <div class="faq-filters" id="faqFilters" hidden>\n' +
     '        <div class="faq-filter-search">\n' +
     '          <label class="sr-only" for="faqSearchInput" data-i18n="faq.searchLabel">Search frequently asked questions</label>\n' +
-    '          <input type="search" id="faqSearchInput" name="faq-search" class="faq-search-input" placeholder="Search questions (e.g. shipping, returns, almond, gift card)..." data-i18n-placeholder="faq.searchPlaceholder" autocomplete="off">\n' +
+    '          <input type="search" id="faqSearchInput" name="faq-search" class="faq-search-input" placeholder="Search questions (e.g., shipping, returns, almond, gift card)…" data-i18n-placeholder="faq.searchPlaceholder" autocomplete="off">\n' +
     "        </div>\n" +
     '        <div class="filter-row faq-filter-pills" role="group" aria-label="Filter questions by topic" data-i18n-aria-label="faq.filterByTopic">\n' +
     faqFilterPillsHtml +
@@ -5446,43 +5785,6 @@ function buildSiteData() {
       displayPast
         .map(function (ev, index) {
           const activeClass = index === 0 ? "active" : "";
-          const cardCat = ev.type
-            ? '              <span class="card-cat">' + escapeHtml(ev.type) + "</span>\n"
-            : "";
-          const details = resolveEventDetails(ev);
-          const venue = details.venue;
-          const street = details.street;
-          /* A past card kept its invitation ("Come find our table.") after
-             the market closed (2026-12 audit); main.js trims it the same way. */
-          const note = String(details.note || "")
-            .replace(/\s*Come find our table\.?\s*$/i, "")
-            .trim();
-
-          let venueAddressHtml = "";
-          if (venue && street) {
-            venueAddressHtml =
-              '              <p class="event-venue-address">' +
-              '<span class="event-place">' +
-              escapeHtml(venue) +
-              '</span> <span class="event-addr-divider" aria-hidden="true">·</span> <span class="event-street">' +
-              escapeHtml(street) +
-              "</span>" +
-              "</p>\n";
-          } else if (venue) {
-            venueAddressHtml =
-              '              <p class="event-venue-address"><span class="event-place">' +
-              escapeHtml(venue) +
-              "</span></p>\n";
-          } else if (street) {
-            venueAddressHtml =
-              '              <p class="event-venue-address"><span class="event-street">' +
-              escapeHtml(street) +
-              "</span></p>\n";
-          }
-
-          const cardNote = note
-            ? '              <p class="event-desc">' + escapeHtml(note) + "</p>\n"
-            : "";
           return (
             '          <div class="card event-card ' +
             activeClass +
@@ -5491,24 +5793,10 @@ function buildSiteData() {
             " of " +
             displayPast.length +
             '">\n' +
-            '            <div class="card-body">\n' +
-            cardCat +
-            "              <h3>" +
-            escapeHtml(ev.name) +
-            "</h3>\n" +
-            '              <p class="event-date"><time datetime="' +
-            escapeHtml(ev.date || "") +
-            '"><svg class="yl-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg> ' +
-            escapeHtml(ev.dateLabel) +
-            "</time></p>\n" +
-            (ev.location
-              ? '              <p class="event-location"><span class="event-venue-name"><svg class="yl-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"></path><circle cx="12" cy="10" r="3"></circle></svg> ' +
-                escapeHtml(ev.location) +
-                "</span></p>\n"
-              : "") +
-            venueAddressHtml +
-            cardNote +
-            "            </div>\n" +
+            renderEventCardBodyHtml(ev, {
+              indent: "            ",
+              trimPastInvitation: true
+            }) +
             "          </div>"
           );
         })
@@ -5558,67 +5846,24 @@ function buildSiteData() {
     upcomingEventsHtml = upcomingMarkets
       .map(function (ev) {
         const idAttr = ev.id ? ' id="' + escapeHtml(ev.id) + '"' : "";
-        const cardCat =
-          '            <span class="card-cat">' +
-          escapeHtml(ev.type || "Pop-Up Market") +
-          "</span>\n";
-        const details = resolveEventDetails(ev);
-        const venue = details.venue;
-        const street = details.street;
-        const note = details.note;
-        let venueAddressHtml = "";
-        if (venue && street) {
-          venueAddressHtml =
-            '            <p class="event-venue-address">' +
-            '<span class="event-place">' +
-            escapeHtml(venue) +
-            '</span> <span class="event-addr-divider" aria-hidden="true">·</span> <span class="event-street">' +
-            escapeHtml(street) +
-            "</span></p>\n";
-        } else if (venue) {
-          venueAddressHtml =
-            '            <p class="event-venue-address"><span class="event-place">' +
-            escapeHtml(venue) +
-            "</span></p>\n";
-        } else if (street) {
-          venueAddressHtml =
-            '            <p class="event-venue-address"><span class="event-street">' +
-            escapeHtml(street) +
-            "</span></p>\n";
-        }
-        const cardNote = note
-          ? '            <p class="event-desc">' + escapeHtml(note) + "</p>\n"
-          : "";
         const pickupParam = encodeURIComponent(ev.id || ev.name || "Pop-up Market");
-        return (
-          '        <article class="card event-card"' +
-          idAttr +
-          ">\n" +
-          '          <div class="card-body">\n' +
-          cardCat +
-          "            <h3>" +
-          escapeHtml(ev.name) +
-          "</h3>\n" +
-          '            <p class="event-date"><time datetime="' +
-          escapeHtml(ev.date || "") +
-          '"><svg class="yl-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg> ' +
-          escapeHtml(ev.dateLabel) +
-          "</time></p>\n" +
-          (ev.location
-            ? '            <p class="event-location"><span class="event-venue-name"><svg class="yl-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"></path><circle cx="12" cy="10" r="3"></circle></svg> ' +
-              escapeHtml(ev.location) +
-              "</span></p>\n"
-            : "") +
-          venueAddressHtml +
-          cardNote +
+        const actionsHtml =
           '            <div class="event-actions-row">\n' +
           '              <div class="event-cta-main">\n' +
           '                <a class="btn btn-primary btn-sm btn-block" href="shop.html?pickup_market=' +
           pickupParam +
           '#shop-catalog">Reserve / Pick Up at This Booth</a>\n' +
           "              </div>\n" +
-          "            </div>\n" +
-          "          </div>\n" +
+          "            </div>\n";
+        return (
+          '        <article class="card event-card"' +
+          idAttr +
+          ">\n" +
+          renderEventCardBodyHtml(ev, {
+            indent: "          ",
+            defaultCategory: "Pop-Up Market",
+            actionsHtml: actionsHtml
+          }) +
           "        </article>"
         );
       })
@@ -5895,16 +6140,17 @@ function buildSiteData() {
     }
     function ratingHtml(p) {
       if (!p.rating || !(p.rating.count >= 1)) return "";
-      const full = Math.max(0, Math.min(5, Math.round(p.rating.value)));
-      let stars = "";
-      for (let i = 0; i < 5; i++) stars += i < full ? "★" : "☆";
+      const full = fullStars(p.rating.value);
+      const stars = starsHtml(p.rating.value);
       const reviewWord = p.rating.count === 1 ? "review" : "reviews";
       const valueText = p.rating.value.toFixed(1);
       const plural = p.rating.count === 1 ? "One" : "Other";
       const ratingVars = i18nVars({ value: valueText, count: p.rating.count });
       return (
         '<div class="card-rating">' +
-        '<span aria-hidden="true">' +
+        '<span data-stars="' +
+        full +
+        '" aria-hidden="true">' +
         stars +
         "</span>" +
         '<span class="card-rating-count" aria-hidden="true" data-i18n-tpl="tpl.cardRatingVisible' +
@@ -5964,53 +6210,16 @@ function buildSiteData() {
     }
     function variantSelectHtml(p) {
       if (!cardHasPicker(p)) return "";
-      let firstAvailableSelected = false;
       const basePrice = typeof p.price === "number" ? p.price : 0;
-      const pricesDiffer = p.variants.options.some(function (o) {
-        return o && Number(o.priceDelta);
+      const options = renderVariantPillOptionsHtml(p.variants.options, {
+        radioName: "variant-" + p.id,
+        basePrice: basePrice,
+        showPriceSuffix: typeof p.price === "number",
+        disableSoldOut: true,
+        selectFirstAvailable: true,
+        inputClass: "variant-pill-input",
+        indent: ""
       });
-      const radioName = "variant-" + escapeHtml(p.id);
-      const options = p.variants.options
-        .map(function (o) {
-          const delta = Number(o.priceDelta) || 0;
-          let stateAttrs = "";
-          let suffixHtml = "";
-          if (o.soldOut) {
-            stateAttrs = ' disabled aria-disabled="true" data-sold-out="true"';
-            suffixHtml = " <small>sold out</small>";
-          } else {
-            if (pricesDiffer && typeof p.price === "number") {
-              suffixHtml =
-                ' <small class="pdp-variant-price">&middot; ' +
-                formatMoney(basePrice + delta) +
-                "</small>";
-            }
-            if (!firstAvailableSelected) {
-              firstAvailableSelected = true;
-              stateAttrs = " checked";
-            }
-          }
-          return (
-            '<label class="pdp-variant-option' +
-            (o.soldOut ? " is-sold-out" : "") +
-            '">' +
-            '<input type="radio" class="variant-pill-input" name="' +
-            radioName +
-            '" value="' +
-            escapeHtml(o.label) +
-            '" data-delta="' +
-            delta +
-            '"' +
-            stateAttrs +
-            ">" +
-            "<span>" +
-            escapeHtml(o.label) +
-            suffixHtml +
-            "</span>" +
-            "</label>"
-          );
-        })
-        .join("");
       return (
         '<fieldset class="variant-pill-group pdp-variant-group" data-base-price="' +
         p.price +
@@ -6668,11 +6877,14 @@ function buildSiteData() {
       // range: `Array(Math.round("x") + 1)` threw and killed the build, and a
       // rating of 500 rendered 500 stars into the page. Clamp, then escape --
       // the value is also read out to screen readers as text.
-      const ratingValue = clampRating(r.rating, 5);
-      const stars = Array(Math.round(ratingValue) + 1).join("★");
+      const ratingValue = clampRating(r.rating, 0);
+      const full = fullStars(ratingValue);
+      const stars = starsHtml(ratingValue);
       cardsHtml += '        <div class="quote-card reveal">\n';
       cardsHtml +=
-        '          <span class="stars" aria-hidden="true">' +
+        '          <span class="stars" data-stars="' +
+        full +
+        '" aria-hidden="true">' +
         stars +
         '</span><span class="sr-only" data-i18n-tpl="tpl.reviewRatedSr" data-i18n-vars="' +
         escapeHtml(JSON.stringify({ value: String(ratingValue) })) +
@@ -6699,6 +6911,21 @@ function buildSiteData() {
 
   injectPageCopy("about.html", "about");
   injectPageCopy("contact.html", "contact");
+  (function injectContactPlaceholders() {
+    const contact = pageCopy("contact") || {};
+    const fields = [
+      { id: "name", key: "namePlaceholder", fallback: CONTACT_PLACEHOLDER_DEFAULTS.name },
+      { id: "email", key: "emailPlaceholder", fallback: CONTACT_PLACEHOLDER_DEFAULTS.email },
+      { id: "message", key: "messagePlaceholder", fallback: CONTACT_PLACEHOLDER_DEFAULTS.message }
+    ];
+    let html = readText("contact.html", "contact.html page");
+    const before = html;
+    fields.forEach(function (f) {
+      const raw = typeof contact[f.key] === "string" ? contact[f.key].trim() : "";
+      html = setControlPlaceholder(html, f.id, raw || f.fallback);
+    });
+    if (html !== before) writeFile("contact.html", html);
+  })();
   injectPageCopy("shop.html", "shop");
   injectPageCopy("events.html", "events");
   injectPageCopy("faq.html", "faq");
@@ -6733,13 +6960,13 @@ function buildSiteData() {
         threshold > 0
           ? "Free within the United States on orders of " +
             dollars +
-            " or more (before tax). Under that, a flat $10."
+            " or more in physical goods (before tax). Under that, a flat $10."
           : "A flat $10 on every order shipped within the United States.",
       "shop.shippingPolicy":
         threshold > 0
-          ? "Orders of " +
+          ? "Orders with " +
             dollars +
-            " or more (before tax) ship free within the United States. Under " +
+            " or more in physical goods (before tax) ship free within the United States. Under " +
             dollars +
             ", a flat $10 shipping charge is added at checkout. The free-shipping line in the " +
             "cart tracks your subtotal so there are no surprises on the final screen."
@@ -6953,17 +7180,17 @@ function buildSiteData() {
         key: "quiz.subtitle",
         val:
           quiz.subtitle ||
-          "Answer 3 quick questions in our popup quiz to discover your personalized salve, soak, or potion match."
+          "Answer 4 quick questions in our popup quiz to discover your personalized salve, soak, or potion match."
       },
       { key: "quiz.buttonText", val: quiz.buttonText || "Take the Quiz" },
       { key: "quiz.modalEyebrow", val: "Interactive Apothecary" },
-      { key: "quiz.modalTitle", val: quiz.modalTitle || "Your Three Questions" },
+      { key: "quiz.modalTitle", val: quiz.modalTitle || "Your Four Questions" },
       {
         key: "quiz.modalSubtitle",
         val:
           quiz.modalSubtitle ||
           quiz.subtitle ||
-          "Answer 3 quick questions to discover your personalized salve, soak, or potion match."
+          "Answer 4 quick questions to discover your personalized salve, soak, or potion match."
       }
     ];
 
@@ -7060,6 +7287,24 @@ function buildSiteData() {
       return open + escapeHtml(etsyUrl) + close;
     });
   }
+
+  // Inject optional footer tagline and newsletter copy into footer template with defaults when blank
+  Object.keys(SITE_FOOTER_COPY_DEFAULTS).forEach(function (key) {
+    const reFooterCopy = new RegExp(
+      "(<!--YL:site\\." +
+        escapeRegExp(key) +
+        "-->)[\\s\\S]*?(<!--\\/YL:site\\." +
+        escapeRegExp(key) +
+        "-->)",
+      "g"
+    );
+    if (reFooterCopy.test(FOOTER_INNER)) {
+      const resolved = escapeHtml(resolveSiteFooterCopy(CONTENT.site, key));
+      FOOTER_INNER = FOOTER_INNER.replace(reFooterCopy, function (match, open, close) {
+        return open + resolved + close;
+      });
+    }
+  });
 
   const FOOTER_BLOCK = '<footer class="site-footer">\n' + FOOTER_INNER + "\n</footer>";
   /* welcome.html is the post-signup confirmation page, so omit the redundant
@@ -8095,6 +8340,17 @@ function buildSiteData() {
               "\n<!--/YL:site.logoDesktop-->"
             );
           }
+          if (Object.hasOwn(SITE_FOOTER_COPY_DEFAULTS, key)) {
+            return (
+              "<!--YL:site." +
+              key +
+              "-->" +
+              escapeHtml(resolveSiteFooterCopy(site, key)) +
+              "<!--/YL:site." +
+              key +
+              "-->"
+            );
+          }
           if (site[key] !== undefined) {
             /* Straight into element text on every page -- birthdayTitle,
                loyaltyPointsName, footerTagline and friends are all CMS
@@ -8196,16 +8452,18 @@ function buildSiteData() {
      generated page below (products/*.html and journal/*.html). */
   let pdpManifest = {};
   (function loadPageManifest() {
+    const manifestFile = path.join(ROOT, "assets/js/image-manifest.js");
+    if (!fs.existsSync(manifestFile)) return;
     try {
-      const manifestText = fs.readFileSync(path.join(ROOT, "assets/js/image-manifest.js"), "utf8");
-      const markerIdx = manifestText.indexOf("window.YL_IMAGES =");
-      if (markerIdx !== -1) {
-        let jsonText = manifestText.substring(
-          manifestText.indexOf("{", markerIdx),
-          manifestText.lastIndexOf("}") + 1
-        );
-        jsonText = jsonText.replace(/([{,]\s*)([A-Za-z_][A-Za-z0-9_]*)\s*:/g, '$1"$2":');
-        pdpManifest = JSON.parse(jsonText);
+      const manifestText = fs.readFileSync(manifestFile, "utf8");
+      const sandbox = { window: {} };
+      vm.runInNewContext(manifestText, sandbox);
+      if (
+        sandbox.window &&
+        sandbox.window.YL_IMAGES &&
+        typeof sandbox.window.YL_IMAGES === "object"
+      ) {
+        pdpManifest = sandbox.window.YL_IMAGES;
       }
     } catch (e) {
       console.warn("[build] WARNING: image manifest unavailable for product pages:", e.message);
@@ -9199,54 +9457,16 @@ function renderRitualSectionHtml(
     }
     const vName = p.variants.name || "Option";
     const basePrice = typeof p.price === "number" ? p.price : 0;
-    const pricesDiffer = p.variants.options.some(function (o) {
-      return o && Number(o.priceDelta);
+    const optionsHtml = renderVariantPillOptionsHtml(p.variants.options, {
+      radioName: "ritual_variant_" + p.id,
+      basePrice: basePrice,
+      showPriceSuffix: typeof p.price === "number",
+      disableSoldOut: true,
+      selectFirstAvailable: true,
+      inputClass: "pdp-ritual-variant-radio",
+      productId: p.id,
+      indent: "            "
     });
-    const radioName = "ritual_variant_" + escapeHtml(p.id);
-    let firstSelected = false;
-    const optionsHtml = p.variants.options
-      .map(function (o) {
-        const delta = Number.isFinite(Number(o.priceDelta)) ? Number(o.priceDelta) : 0;
-        let stateAttrs = "";
-        let suffixHtml = "";
-        if (o.soldOut) {
-          stateAttrs = ' disabled aria-disabled="true" data-sold-out="true"';
-          suffixHtml = " <small>sold out</small>";
-        } else {
-          if (pricesDiffer && typeof p.price === "number") {
-            suffixHtml =
-              ' <small class="pdp-variant-price">&middot; ' +
-              formatMoney(basePrice + delta) +
-              "</small>";
-          }
-          if (!firstSelected) {
-            firstSelected = true;
-            stateAttrs = " checked";
-          }
-        }
-        return (
-          '            <label class="pdp-variant-option' +
-          (o.soldOut ? " is-sold-out" : "") +
-          '">\n' +
-          '              <input type="radio" class="pdp-ritual-variant-radio" name="' +
-          radioName +
-          '" value="' +
-          escapeHtml(o.label) +
-          '" data-delta="' +
-          delta +
-          '" data-product-id="' +
-          escapeHtml(p.id) +
-          '"' +
-          stateAttrs +
-          ">\n" +
-          "              <span>" +
-          escapeHtml(o.label) +
-          suffixHtml +
-          "</span>\n" +
-          "            </label>"
-        );
-      })
-      .join("\n");
 
     return (
       '          <fieldset class="pdp-ritual-variant-wrap pdp-variant-group pdp-ritual-variant-group" data-product-id="' +
@@ -9485,53 +9705,20 @@ function renderStickyBarHtml(product, categoryLabel, imageManifest) {
   if (p.variants && Array.isArray(p.variants.options) && p.variants.options.length) {
     const vName = p.variants.name || "Option";
     const basePrice = typeof p.price === "number" ? p.price : 0;
-    const hasPriceSpread = p.variants.options.some(function (o) {
-      return (Number(o && o.priceDelta) || 0) !== 0;
-    });
-    let firstSelected = false;
-    let initialLabel =
+    const initialLabel = String(
       (availableOptions[0] && availableOptions[0].label) ||
-      (p.variants.options[0] && p.variants.options[0].label) ||
-      "";
-    const optionsHtml = p.variants.options
-      .map(function (o) {
-        const delta = Number.isFinite(Number(o.priceDelta)) ? Number(o.priceDelta) : 0;
-        const optImg = o && o.image ? rootImage(o.image) : "";
-        const imgAttr = optImg ? ' data-image="' + escapeHtml(optImg) + '"' : "";
-        let stateAttrs = "";
-        if (o.soldOut) {
-          stateAttrs = ' data-sold-out="true"';
-        } else if (!firstSelected) {
-          firstSelected = true;
-          initialLabel = String(o.label || "");
-          stateAttrs = " checked";
-        }
-        return (
-          '            <label class="pdp-variant-option' +
-          (o.soldOut ? " is-sold-out" : "") +
-          '">\n' +
-          '              <input type="radio" name="pdpStickyVariant" value="' +
-          escapeHtml(o.label) +
-          '" data-delta="' +
-          delta +
-          '"' +
-          imgAttr +
-          stateAttrs +
-          ">\n" +
-          "              <span>" +
-          escapeHtml(o.label) +
-          (o.soldOut
-            ? " <small>sold out</small>"
-            : hasPriceSpread
-              ? ' <small class="pdp-variant-price">&middot; ' +
-                formatMoney(basePrice + delta) +
-                "</small>"
-              : "") +
-          "</span>\n" +
-          "            </label>"
-        );
-      })
-      .join("\n");
+        (p.variants.options[0] && p.variants.options[0].label) ||
+        ""
+    );
+    const optionsHtml = renderVariantPillOptionsHtml(p.variants.options, {
+      radioName: "pdpStickyVariant",
+      basePrice: basePrice,
+      showPriceSuffix: typeof p.price === "number",
+      disableSoldOut: false,
+      selectFirstAvailable: true,
+      includeImage: true,
+      indent: "            "
+    });
 
     variantWrapHtml =
       '        <div class="pdp-sticky-variant-wrap">\n' +
@@ -9906,10 +10093,14 @@ function productSizeLabel(p) {
   return "";
 }
 
-/* A half rounds DOWN: 4.5 drawn as five full stars claims more than the
-   number beside it. */
+function fullStars(value) {
+  return Math.max(0, Math.min(5, Math.round(Number(value) || 0)));
+}
+
+/* Half rounds UP: 4.5 draws as five full stars, matching common shopper
+   expectation across product cards, PDP headers, and review cards. */
 function starsHtml(value) {
-  const full = Math.max(0, Math.min(5, Math.ceil((Number(value) || 0) - 0.5)));
+  const full = fullStars(value);
   let s = "";
   for (let i = 0; i < 5; i++) s += i < full ? "★" : "☆";
   return s;
@@ -10013,52 +10204,16 @@ function renderVariantControlHtml(p) {
   const basePrice = typeof p.price === "number" ? p.price : 0;
   const price = basePrice.toFixed(2);
   const name = (p.variants && p.variants.name) || "Option";
-  const hasPriceSpread = options.some(function (o) {
-    return (Number(o && o.priceDelta) || 0) !== 0;
+  const items = renderVariantPillOptionsHtml(options, {
+    radioName: "pdpVariant",
+    basePrice: basePrice,
+    showPriceSuffix: typeof p.price === "number",
+    disableSoldOut: false,
+    selectFirstAvailable: true,
+    idPrefix: "pdpVariant",
+    includeImage: true,
+    indent: "          "
   });
-  let firstChecked = false;
-  const items = options
-    .map(function (o, i) {
-      const delta = Number(o.priceDelta) || 0;
-      const optionPrice = basePrice + delta;
-      const id = "pdpVariant" + i;
-      const optImg = o && o.image ? rootImage(o.image) : "";
-      const imgAttr = optImg ? ' data-image="' + escapeHtml(optImg) + '"' : "";
-      let state = "";
-      if (o.soldOut) {
-        state = ' data-sold-out="true"';
-      } else if (!firstChecked) {
-        firstChecked = true;
-        state = " checked";
-      }
-      return (
-        '          <label class="pdp-variant-option' +
-        (o.soldOut ? " is-sold-out" : "") +
-        '" for="' +
-        id +
-        '">\n' +
-        '            <input type="radio" name="pdpVariant" id="' +
-        id +
-        '" value="' +
-        escapeHtml(o.label) +
-        '" data-delta="' +
-        delta +
-        '"' +
-        imgAttr +
-        state +
-        ">\n" +
-        "            <span>" +
-        escapeHtml(o.label) +
-        (o.soldOut
-          ? " <small>sold out</small>"
-          : hasPriceSpread
-            ? ' <small class="pdp-variant-price">&middot; ' + formatMoney(optionPrice) + "</small>"
-            : "") +
-        "</span>\n" +
-        "          </label>"
-      );
-    })
-    .join("\n");
   /* Apparel only: the fit notes live in a closed accordion (or, when the
      product carries a sizeChart, in a table) a long scroll below the pills,
      and nothing beside the pills said so. A plain in-page link: it works
@@ -10150,7 +10305,7 @@ function renderPdpPurchaseHtml(p, categoryLabel) {
       '          <div class="gift-fields-grid gift-optional-grid">\n' +
       '            <div class="field">\n' +
       '              <label for="giftMessage">Personal Message <span class="optional-tag">(Optional)</span></label>\n' +
-      '              <textarea id="giftMessage" name="gift_message" rows="1" placeholder="Write a warm note for the recipient..."></textarea>\n' +
+      '              <textarea id="giftMessage" name="gift_message" rows="2" placeholder="Write a warm note for the recipient…"></textarea>\n' +
       "            </div>\n" +
       '            <div class="field">\n' +
       '              <label for="giftDeliverOn">Send on <span class="optional-tag">(Optional)</span></label>\n' +
@@ -10407,7 +10562,9 @@ function renderEtsyProofHtml(shop) {
       : "";
   return (
     '        <p class="pdp-etsy-proof">' +
-    '<span class="stars" aria-hidden="true">' +
+    '<span class="stars" data-stars="' +
+    fullStars(shop.rating) +
+    '" aria-hidden="true">' +
     starsHtml(shop.rating) +
     "</span> " +
     '<strong data-i18n-tpl="tpl.avgOutOf5" data-i18n-vars="' +
@@ -10472,7 +10629,9 @@ function renderPdpReviewsHtml(p, reviews, options) {
       return (
         '          <article class="quote-card review-card">\n' +
         '            <div class="review-card-top">\n' +
-        '              <span class="stars" aria-hidden="true">' +
+        '              <span class="stars" data-stars="' +
+        fullStars(r.rating) +
+        '" aria-hidden="true">' +
         starsHtml(r.rating) +
         "</span>\n" +
         '              <span class="sr-only">Rated ' +
@@ -10507,7 +10666,9 @@ function renderPdpReviewsHtml(p, reviews, options) {
         count +
         (count === 1 ? " review" : " reviews") +
         " of this one, all from earlier batches. We are not putting a star rating on a batch nobody has held yet.</p>\n"
-      : '        <p class="pdp-reviews-summary"><span class="stars" aria-hidden="true">' +
+      : '        <p class="pdp-reviews-summary"><span class="stars" data-stars="' +
+        fullStars(avg) +
+        '" aria-hidden="true">' +
         starsHtml(avg) +
         /* Both spans below carry a variable in the middle (the average, the
            review count) that no single English phrase can stand in for, so
@@ -10587,14 +10748,14 @@ function renderPdpReviewsHtml(p, reviews, options) {
       "</div>\n" +
       '          <div class="reviews-select-group">\n' +
       '            <label for="pdpReviewSort" class="sr-only">Sort reviews</label>\n' +
-      '            <select id="pdpReviewSort" name="pdp_review_sort" class="reviews-select">\n' +
+      '            <span class="yl-select-wrap"><select id="pdpReviewSort" name="pdp_review_sort" class="reviews-select">\n' +
       '              <option value="newest">Sort: Newest first</option>\n' +
       '              <option value="highest">Sort: Highest rated</option>\n' +
       '              <option value="lowest">Sort: Lowest rated</option>\n' +
       '              <option value="photos"' +
       (photoCount === 0 ? " disabled" : "") +
       ">Sort: With photos first</option>\n" +
-      "            </select>\n" +
+      "            </select></span>\n" +
       "          </div>\n" +
       "        </div>\n" +
       '        <div class="reviews-count-banner" id="pdpReviewsCountBanner" aria-live="polite">Showing ' +
@@ -11318,7 +11479,9 @@ function renderProductPdpHtml(
         : "";
 
   const ratingSummary = reviewCount
-    ? '        <a class="pdp-rating-summary" href="#pdpReviews"><span class="stars" aria-hidden="true">' +
+    ? '        <a class="pdp-rating-summary" href="#pdpReviews"><span class="stars" data-stars="' +
+      fullStars(reviewAvg) +
+      '" aria-hidden="true">' +
       starsHtml(reviewAvg) +
       '</span> <span data-i18n-tpl="tpl.cardRatingVisible' +
       (reviewCount === 1 ? "One" : "Other") +
@@ -11489,6 +11652,10 @@ function renderProductPdpHtml(
     '  <link rel="stylesheet" href="/assets/css/styles.css?v=2.0">\n' +
     '  <link rel="stylesheet" href="/assets/css/cart.css">\n' +
     '  <link rel="stylesheet" href="/assets/css/pdp.css">\n' +
+    '  <link rel="stylesheet" href="/assets/css/reviews.css">\n' +
+    (product.id === "yallternative-gift-card"
+      ? '  <link rel="stylesheet" href="/assets/css/gift-card.css">\n'
+      : "") +
     "  <script>\n" +
     "  // No-flash theme init: runs before paint, before main.js.\n" +
     "  (function(){\n" +
@@ -11522,6 +11689,8 @@ function renderProductPdpHtml(
        the better one. */
     '    <article class="pdp-layout' +
     (product.id === "yallternative-gift-card" ? " pdp-layout-gc" : "") +
+    '" data-category="' +
+    escapeHtml(product.category || "") +
     '">\n' +
     renderPdpGalleryHtml(product, manifest) +
     '      <div class="pdp-details">\n' +
@@ -11619,6 +11788,7 @@ function renderProductPdpHtml(
       : "") +
     '  <script src="/assets/js/product-compare.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/review-form.js?v=2.0" defer></script>\n' +
+    '  <script src="/assets/js/pdp-engine.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/main.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/cart.js" defer></script>\n' +
     '  <script src="/assets/js/buy-now.js" defer></script>\n' +
@@ -11816,34 +11986,26 @@ function linkSocialMentions(escaped, social) {
    journal cards need it before that, so it is a function now. */
 function readImageManifest() {
   let MANIFEST = {};
+  const manifestFile = path.join(ROOT, "assets/js/image-manifest.js");
+  if (!fs.existsSync(manifestFile)) return MANIFEST;
   try {
-    const manifestText = fs.readFileSync(path.join(ROOT, "assets/js/image-manifest.js"), "utf8");
-    const startMarker = "window.YL_IMAGES =";
-    const markerIdx = manifestText.indexOf(startMarker);
-    if (markerIdx !== -1) {
-      let jsonText = manifestText.substring(
-        manifestText.indexOf("{", markerIdx),
-        manifestText.lastIndexOf("}") + 1
-      );
-      // image-manifest.js is a JS object literal with UNQUOTED keys
-      // (key:, width:, variants:, ...), which is not valid JSON. The old
-      // JSON.parse here always threw and was swallowed by the catch below,
-      // leaving MANIFEST empty -- so every content.json page-copy image
-      // (homepage hero/feature, About bio/secondary, Contact photo, gift
-      // card bg) was emitted with NO <picture> sources and served the full
-      // raw JPEG. Quote the bare identifier keys first so it parses.
-      jsonText = jsonText.replace(/([{,]\s*)([A-Za-z_][A-Za-z0-9_]*)\s*:/g, '$1"$2":');
-      MANIFEST = JSON.parse(jsonText);
+    const manifestText = fs.readFileSync(manifestFile, "utf8");
+    const sandbox = { window: {} };
+    vm.runInNewContext(manifestText, sandbox);
+    if (
+      sandbox.window &&
+      sandbox.window.YL_IMAGES &&
+      typeof sandbox.window.YL_IMAGES === "object"
+    ) {
+      MANIFEST = sandbox.window.YL_IMAGES;
     }
   } catch (e) {
     // Surface a real parse failure instead of silently shipping unoptimized
     // page-copy images; a genuinely missing manifest still leaves MANIFEST {}.
-    if (fs.existsSync(path.join(ROOT, "assets/js/image-manifest.js"))) {
-      console.warn(
-        "[build] WARNING: could not parse image-manifest.js -- page-copy images will not get responsive sources:",
-        e.message
-      );
-    }
+    console.warn(
+      "[build] WARNING: could not parse image-manifest.js -- page-copy images will not get responsive sources:",
+      e.message
+    );
   }
   return MANIFEST;
 }
@@ -12376,13 +12538,13 @@ function renderJournalPagerHtml(newer, older, wording) {
 const JOURNAL_POST_STYLE =
   "  <style>\n" +
   "  .journal-detail { max-width: 800px; margin: 20px auto 0; }\n" +
-  "  .journal-detail h1 { font-family: var(--font-display); font-size: 2.5rem; margin-bottom: 8px; }\n" +
+  "  .journal-detail h1 { font-family: var(--font-display); font-size: clamp(1.75rem, 4.5vw, 2.5rem); line-height: 1.15; margin-bottom: 8px; }\n" +
   "  .journal-detail .meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 0.9rem; color: var(--paper-dim); margin-bottom: 24px; }\n" +
   "  .journal-detail .journal-hero { width: 100%; height: auto; max-height: 450px; object-fit: cover; border-radius: var(--radius-lg); margin-bottom: 32px; border: 1px solid var(--hide); }\n" +
-  "  .journal-detail .content { line-height: 1.8; font-size: 1.1rem; }\n" +
+  "  .journal-detail .content { line-height: 1.68; font-size: 1.1rem; }\n" +
   "  .journal-detail .content p { margin-bottom: 1.5em; }\n" +
   "  .journal-detail .content h2 { font-family: var(--font-display); font-size: 1.6rem; margin: 1.8em 0 0.5em; }\n" +
-  "  .journal-detail .content h3 { font-size: 1.2rem; font-weight: 700; margin: 1.5em 0 0.4em; }\n" +
+  "  .journal-detail .content h3 { font-family: var(--font-body); font-size: 1.2rem; font-weight: 700; margin: 1.5em 0 0.4em; }\n" +
   "  .journal-detail .content ul, .journal-detail .content ol { margin: 0 0 1.5em; padding-left: 1.5em; }\n" +
   "  .journal-detail .content ul { list-style: disc; }\n" +
   "  .journal-detail .content ol { list-style: decimal; }\n" +
@@ -12801,42 +12963,16 @@ function renderBundleCardHtml(b, productsById, manifest, opts) {
       .map(function (m) {
         const radioName = "bundle-variant-" + b.id + "-" + m.productId;
         const memberBase = m.product && typeof m.product.price === "number" ? m.product.price : 0;
-        const pricesDiffer = m.options.some(function (o) {
-          return o && Number(o.priceDelta);
+        const options = renderVariantPillOptionsHtml(m.options, {
+          radioName: radioName,
+          basePrice: memberBase,
+          showPriceSuffix: memberBase > 0,
+          disableSoldOut: true,
+          selectFirstAvailable: false,
+          inputClass: "bundle-variant-radio",
+          productId: m.productId,
+          indent: ""
         });
-        const options = m.options
-          .map(function (o) {
-            const delta = Number(o.priceDelta) || 0;
-            const suffixHtml = o.soldOut
-              ? " <small>sold out</small>"
-              : pricesDiffer && memberBase > 0
-                ? ' <small class="pdp-variant-price">&middot; ' +
-                  formatMoney(memberBase + delta) +
-                  "</small>"
-                : "";
-            return (
-              '<label class="pdp-variant-option' +
-              (o.soldOut ? " is-sold-out" : "") +
-              '">' +
-              '<input type="radio" class="bundle-variant-radio" name="' +
-              escapeHtml(radioName) +
-              '" value="' +
-              escapeHtml(o.label) +
-              '" data-delta="' +
-              delta +
-              '" data-product-id="' +
-              escapeHtml(m.productId) +
-              '"' +
-              (o.soldOut ? ' disabled aria-disabled="true" data-sold-out="true"' : "") +
-              ">" +
-              "<span>" +
-              escapeHtml(String(o.label || "")) +
-              suffixHtml +
-              "</span>" +
-              "</label>"
-            );
-          })
-          .join("");
         return (
           '<fieldset class="bundle-variant-field pdp-variant-group bundle-variant-group" data-product-id="' +
           escapeHtml(m.productId) +
@@ -13460,9 +13596,8 @@ function renderReviewPhotosHtmlStatic(r, product, indent) {
 function renderReviewCardHtmlStatic(r, product) {
   if (!r) return "";
   const ratingValue = clampRating(r.rating, 0);
-  const full = Math.max(0, Math.min(5, Math.round(ratingValue)));
-  let stars = "";
-  for (let i = 0; i < 5; i++) stars += i < full ? "★" : "☆";
+  const full = fullStars(ratingValue);
+  const stars = starsHtml(ratingValue);
 
   const isVerified = Boolean(r.orderRef) || r.verifiedBuyer === true;
   const verifiedBadgeHtml = isVerified
@@ -13499,7 +13634,9 @@ function renderReviewCardHtmlStatic(r, product) {
   return (
     '<div class="quote-card review-card reveal">' +
     '<div class="review-card-top">' +
-    '<span class="stars" aria-hidden="true">' +
+    '<span class="stars" data-stars="' +
+    full +
+    '" aria-hidden="true">' +
     stars +
     "</span>" +
     '<span class="sr-only" data-i18n-tpl="tpl.reviewRatedSr" data-i18n-vars="' +
@@ -14028,6 +14165,10 @@ if (typeof module !== "undefined" && module.exports) {
     stripMarkersInsideAttributes: stripMarkersInsideAttributes,
     formspreeAction: formspreeAction,
     newsletterAction: newsletterAction,
+    SITE_FOOTER_COPY_DEFAULTS: SITE_FOOTER_COPY_DEFAULTS,
+    resolveSiteFooterCopy: resolveSiteFooterCopy,
+    CONTACT_PLACEHOLDER_DEFAULTS: CONTACT_PLACEHOLDER_DEFAULTS,
+    setControlPlaceholder: setControlPlaceholder,
     setFormAction: setFormAction,
     generateRssFeed: generateRssFeed,
     generateMerchantFeed: generateMerchantFeed,
@@ -14091,6 +14232,7 @@ if (typeof module !== "undefined" && module.exports) {
     gitHistoryIsComplete: gitHistoryIsComplete,
     formatEventMapDestination: formatEventMapDestination,
     resolveEventDetails: resolveEventDetails,
+    renderEventCardBodyHtml: renderEventCardBodyHtml,
     escapeRegExp: escapeRegExp,
     locationPartPattern: locationPartPattern,
     quizParamName: quizParamName,
@@ -14122,7 +14264,9 @@ if (typeof module !== "undefined" && module.exports) {
     renderPdpGalleryHtml: renderPdpGalleryHtml,
     RUNTIME_CONTENT_SITE_KEYS: RUNTIME_CONTENT_SITE_KEYS,
     RUNTIME_CONTENT_SECTION_KEYS: RUNTIME_CONTENT_SECTION_KEYS,
+    RUNTIME_QUIZ_KEYS: RUNTIME_QUIZ_KEYS,
     projectRuntimeContent: projectRuntimeContent,
+    projectRuntimeQuiz: projectRuntimeQuiz,
     buildSiteData: buildSiteData
   };
 }

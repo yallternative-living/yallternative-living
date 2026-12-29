@@ -41,6 +41,7 @@
   <link rel="stylesheet" href="/assets/css/styles.css?v=2.0">
   <link rel="stylesheet" href="/assets/css/cart.css">
   <link rel="stylesheet" href="/assets/css/pdp.css">
+  <link rel="stylesheet" href="/assets/css/reviews.css">
   <script>
   // No-flash theme init: runs before paint, before main.js.
   (function(){
@@ -252,7 +253,7 @@
     <nav class="breadcrumb-nav" aria-label="Breadcrumb">
       <p class="breadcrumb"><a href="/">Home</a> / <a href="../shop.html">Shop</a> / <a href="../shop.html#body">Body &amp; Skin</a> / <span aria-current="page">Y&#39;all Means All Sugar Scrub</span></p>
     </nav>
-    <article class="pdp-layout">
+    <article class="pdp-layout" data-category="body">
       <div class="pdp-gallery" data-product-id="sugar-scrub" data-images="/assets/img/placeholder-coming-soon-1200.png">
         <button type="button" class="pdp-gallery-main" id="pdpGalleryOpen" aria-label="Enlarge photo of Y&#39;all Means All Sugar Scrub" data-i18n-tpl-aria-label="tpl.enlargePhoto" data-i18n-vars="{&quot;product&quot;:&quot;Y&#39;all Means All Sugar Scrub&quot;}">
           <picture><source type="image/avif" srcset="/assets/img-optimized/placeholder-coming-soon-1200-480.avif 480w, /assets/img-optimized/placeholder-coming-soon-1200-800.avif 800w, /assets/img-optimized/placeholder-coming-soon-1200.avif 1200w" sizes="(max-width: 820px) 100vw, 50vw"><source type="image/webp" srcset="/assets/img-optimized/placeholder-coming-soon-1200-480.webp 480w, /assets/img-optimized/placeholder-coming-soon-1200-800.webp 800w, /assets/img-optimized/placeholder-coming-soon-1200.webp 1200w" sizes="(max-width: 820px) 100vw, 50vw"><img src="/assets/img/placeholder-coming-soon-1200.png" alt="Y&#39;all Means All Sugar Scrub" width="800" height="800" loading="eager" decoding="async" fetchpriority="high" class="pdp-main-image pdp-hero-vt" id="pdpMainImage"></picture>
@@ -261,7 +262,7 @@
       <div class="pdp-details">
         <p class="pdp-eyebrow"><span class="eyebrow">Body &amp; Skin</span></p>
         <h1 class="pdp-title">Y&#39;all Means All Sugar Scrub</h1>
-        <a class="pdp-rating-summary" href="#pdpReviews"><span class="stars" aria-hidden="true">★★★★★</span> <span data-i18n-tpl="tpl.cardRatingVisibleOther" data-i18n-vars="{&quot;value&quot;:&quot;5.0&quot;,&quot;count&quot;:3}">5.0 &middot; 3 reviews</span></a>
+        <a class="pdp-rating-summary" href="#pdpReviews"><span class="stars" data-stars="5" aria-hidden="true">★★★★★</span> <span data-i18n-tpl="tpl.cardRatingVisibleOther" data-i18n-vars="{&quot;value&quot;:&quot;5.0&quot;,&quot;count&quot;:3}">5.0 &middot; 3 reviews</span></a>
         <div class="pdp-price-row">
           <span class="price pdp-price">
             $<span class="pdp-price-value">14</span>
@@ -283,7 +284,7 @@
           <li><svg class="yl-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/></svg><span>Handmade in small batches by one person in Landrum, SC</span></li>
         </ul>
         <p class="pdp-policy-link"><a href="../policies.html">Full shipping &amp; returns policy</a></p>
-        <p class="pdp-etsy-proof"><span class="stars" aria-hidden="true">★★★★★</span> <strong data-i18n-tpl="tpl.avgOutOf5" data-i18n-vars="{&quot;avg&quot;:&quot;4.9&quot;}">4.9 out of 5</strong> &middot; <a href="https://www.etsy.com/shop/YallternativeLivinCO" target="_blank" rel="noopener noreferrer">our Etsy shop<span class="sr-only"> (opens in new tab)</span></a></p>
+        <p class="pdp-etsy-proof"><span class="stars" data-stars="5" aria-hidden="true">★★★★★</span> <strong data-i18n-tpl="tpl.avgOutOf5" data-i18n-vars="{&quot;avg&quot;:&quot;4.9&quot;}">4.9 out of 5</strong> &middot; <a href="https://www.etsy.com/shop/YallternativeLivinCO" target="_blank" rel="noopener noreferrer">our Etsy shop<span class="sr-only"> (opens in new tab)</span></a></p>
       </div>
     </article>
     <section class="pdp-info" aria-label="Product details">
@@ -333,13 +334,13 @@
         <details class="pdp-accordion">
           <summary class="pdp-accordion-summary"><span>How to Apply</span></summary>
           <div class="pdp-accordion-content">
-            <p>Buff gently onto wet skin in circular motions during shower or bath. Rinse thoroughly with warm water to reveal silky soft, exfoliated skin.</p>
+            <p>Buff gently onto wet skin in circles in the shower or bath, then rinse with warm water.</p>
           </div>
         </details>
         <details class="pdp-accordion">
           <summary class="pdp-accordion-summary"><span>Storage &amp; Shelf Life</span></summary>
           <div class="pdp-accordion-content">
-            <p>Keep jar sealed tightly and avoid introducing standing water into jar. Shelf life is 6–12 months.</p>
+            <p>Keep tightly sealed and water-free. Shelf life: 6–12 months.</p>
           </div>
         </details>
         <details class="pdp-accordion">
@@ -353,7 +354,7 @@
         <h2 id="pdpSafetyHeading" class="pdp-safety-title">Safety &amp; sensitivities</h2>
         <ul class="pdp-safety-list">
           <li>For external use only. Keep away from eyes and broken skin, and keep out of reach of children.</li>
-          <li>New to it? Dab a little on your inner forearm and wait 24 hours before using it properly.</li>
+          <li>New to it? Dab a little on your inner forearm and wait 24 hours before full use.</li>
           <li>Made with plant butters and oils that can include tree-nut-derived ingredients (see the full ingredient list above). Skip it if you have a nut allergy.</li>
           <li>Stop using it if irritation or a rash develops.</li>
         </ul>
@@ -371,7 +372,7 @@
     <section class="pdp-reviews" id="pdpReviews" aria-labelledby="pdpReviewsHeading">
       <div class="section-head">
         <h2 id="pdpReviewsHeading">Reviews</h2>
-        <p class="pdp-reviews-summary"><span class="stars" aria-hidden="true">★★★★★</span> <strong data-i18n-tpl="tpl.avgOutOf5" data-i18n-vars="{&quot;avg&quot;:&quot;5.0&quot;}">5.0 out of 5</strong> <span data-i18n-tpl="tpl.pdpReviewsSummaryOther" data-i18n-vars="{&quot;count&quot;:3}">from 3 reviews of this product</span></p>
+        <p class="pdp-reviews-summary"><span class="stars" data-stars="5" aria-hidden="true">★★★★★</span> <strong data-i18n-tpl="tpl.avgOutOf5" data-i18n-vars="{&quot;avg&quot;:&quot;5.0&quot;}">5.0 out of 5</strong> <span data-i18n-tpl="tpl.pdpReviewsSummaryOther" data-i18n-vars="{&quot;count&quot;:3}">from 3 reviews of this product</span></p>
         <p class="pdp-reviews-disclosure muted"><small>Reviews marked &ldquo;posted on Etsy&rdquo; were left on our Etsy shop and are reproduced in the reviewer&rsquo;s own words, unedited.</small></p>
       </div>
       <div class="pdp-reviews-distribution" id="pdpReviewsDistribution"><div class="review-distribution" role="img" aria-label="Rating breakdown out of 3 reviews: 3 5-star, 0 4-star, 0 3-star, 0 2-star, 0 1-star"><div aria-hidden="true"><div class="review-dist-row"><span class="review-dist-label">5★</span><span class="review-dist-track"><span class="review-dist-fill" style="width:100%"></span></span><span class="review-dist-count">3</span></div><div class="review-dist-row"><span class="review-dist-label">4★</span><span class="review-dist-track"><span class="review-dist-fill" style="width:0%"></span></span><span class="review-dist-count">0</span></div><div class="review-dist-row"><span class="review-dist-label">3★</span><span class="review-dist-track"><span class="review-dist-fill" style="width:0%"></span></span><span class="review-dist-count">0</span></div><div class="review-dist-row"><span class="review-dist-label">2★</span><span class="review-dist-track"><span class="review-dist-fill" style="width:0%"></span></span><span class="review-dist-count">0</span></div><div class="review-dist-row"><span class="review-dist-label">1★</span><span class="review-dist-track"><span class="review-dist-fill" style="width:0%"></span></span><span class="review-dist-count">0</span></div></div></div></div>
@@ -380,12 +381,12 @@
           <div class="filter-row review-rating-chips" role="group" aria-label="Filter reviews by star rating"><button class="filter-pill active" type="button" data-rating="all" aria-pressed="true" data-i18n-tpl="tpl.reviewsAll" data-i18n-vars="{&quot;count&quot;:3}">All ratings (3)</button><button class="filter-pill" type="button" data-rating="5" aria-pressed="false" data-i18n-tpl-aria-label="tpl.reviewsStarAria" data-i18n-vars="{&quot;star&quot;:5,&quot;count&quot;:3}" aria-label="5 star, 3 reviews">5★ (3)</button><button class="filter-pill" type="button" data-rating="4" aria-pressed="false" disabled aria-disabled="true" data-i18n-tpl-aria-label="tpl.reviewsStarAria" data-i18n-vars="{&quot;star&quot;:4,&quot;count&quot;:0}" aria-label="4 star, 0 reviews">4★ (0)</button><button class="filter-pill" type="button" data-rating="3" aria-pressed="false" disabled aria-disabled="true" data-i18n-tpl-aria-label="tpl.reviewsStarAria" data-i18n-vars="{&quot;star&quot;:3,&quot;count&quot;:0}" aria-label="3 star, 0 reviews">3★ (0)</button><button class="filter-pill" type="button" data-rating="2" aria-pressed="false" disabled aria-disabled="true" data-i18n-tpl-aria-label="tpl.reviewsStarAria" data-i18n-vars="{&quot;star&quot;:2,&quot;count&quot;:0}" aria-label="2 star, 0 reviews">2★ (0)</button><button class="filter-pill" type="button" data-rating="1" aria-pressed="false" disabled aria-disabled="true" data-i18n-tpl-aria-label="tpl.reviewsStarAria" data-i18n-vars="{&quot;star&quot;:1,&quot;count&quot;:0}" aria-label="1 star, 0 reviews">1★ (0)</button><button class="filter-pill" type="button" data-photo-filter="true" aria-pressed="false" disabled aria-disabled="true" aria-label="With photos, 0 reviews">With photos (0)</button></div>
           <div class="reviews-select-group">
             <label for="pdpReviewSort" class="sr-only">Sort reviews</label>
-            <select id="pdpReviewSort" name="pdp_review_sort" class="reviews-select">
+            <span class="yl-select-wrap"><select id="pdpReviewSort" name="pdp_review_sort" class="reviews-select">
               <option value="newest">Sort: Newest first</option>
               <option value="highest">Sort: Highest rated</option>
               <option value="lowest">Sort: Lowest rated</option>
               <option value="photos" disabled>Sort: With photos first</option>
-            </select>
+            </select></span>
           </div>
         </div>
         <div class="reviews-count-banner" id="pdpReviewsCountBanner" aria-live="polite">Showing 3 reviews</div>
@@ -397,7 +398,7 @@
       <div id="pdpReviewsGrid" class="grid grid-3 reviews-list" data-product-id="sugar-scrub">
           <article class="quote-card review-card">
             <div class="review-card-top">
-              <span class="stars" aria-hidden="true">★★★★★</span>
+              <span class="stars" data-stars="5" aria-hidden="true">★★★★★</span>
               <span class="sr-only">Rated 5 out of 5</span>
               <span class="badge badge-verified">Verified buyer</span>
             </div>
@@ -406,7 +407,7 @@
           </article>
           <article class="quote-card review-card">
             <div class="review-card-top">
-              <span class="stars" aria-hidden="true">★★★★★</span>
+              <span class="stars" data-stars="5" aria-hidden="true">★★★★★</span>
               <span class="sr-only">Rated 5 out of 5</span>
               <span class="badge badge-verified">Verified buyer</span>
             </div>
@@ -415,7 +416,7 @@
           </article>
           <article class="quote-card review-card">
             <div class="review-card-top">
-              <span class="stars" aria-hidden="true">★★★★★</span>
+              <span class="stars" data-stars="5" aria-hidden="true">★★★★★</span>
               <span class="sr-only">Rated 5 out of 5</span>
               <span class="badge badge-verified">Verified buyer</span>
             </div>
@@ -589,7 +590,7 @@
 <!--/YL:site.logoDesktop-->
           <span class="brand-word">Y'allternative <small>Living</small></span>
         </div>
-        <p>Handmade self-care for the black sheep &amp; bold hearts. Mixed, poured, and stirred in small batches.</p>
+        <p><!--YL:site.footerTagline-->Handmade self-care for the black sheep &amp; bold hearts. Mixed, poured, and stirred in small batches.<!--/YL:site.footerTagline--></p>
       </div>
       <div>
         <h3>Explore</h3>
@@ -656,8 +657,8 @@
          it is only needed for Kit's own styled widget. -->
     <div class="footer-signup reveal" id="footerSignup">
       <div class="footer-signup-text">
-        <h3>Get 10% Off Your First Order</h3>
-        <p>Drop your email for a welcome code, plus new batch alerts, market dates, and the occasional bad pun. No spam, unsubscribe whenever.</p>
+        <h3><!--YL:site.newsletterTitle-->Get 10% Off Your First Order<!--/YL:site.newsletterTitle--></h3>
+        <p><!--YL:site.newsletterSubtext-->Drop your email for a welcome code, plus new batch alerts, market dates, and the occasional bad pun. No spam, unsubscribe whenever.<!--/YL:site.newsletterSubtext--></p>
       </div>
       <p class="footer-signup-confirm"><span class="glyph" aria-hidden="true">&#10003;</span> You're on the list, y'all! Keep an eye on your inbox.</p>
       <form class="footer-signup-form" action="/api/newsletter-signup" method="post" toolname="subscribe-newsletter" tooldescription="Subscribe to the Y'allternative Living newsletter for updates and discounts.">
@@ -693,6 +694,7 @@
   <script src="/assets/js/reviews-engine.js?v=2.0" defer></script>
   <script src="/assets/js/product-compare.js?v=2.0" defer></script>
   <script src="/assets/js/review-form.js?v=2.0" defer></script>
+  <script src="/assets/js/pdp-engine.js?v=2.0" defer></script>
   <script src="/assets/js/main.js?v=2.0" defer></script>
   <script src="/assets/js/cart.js" defer></script>
   <script src="/assets/js/buy-now.js" defer></script>

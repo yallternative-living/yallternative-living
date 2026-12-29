@@ -17,7 +17,7 @@
  *     `TURNSTILE_HOSTNAMES` (never including localhost/127.0.0.1 in production).
  */
 
-import { clientIp } from "./http.js";
+import { clientIp, resolveSiteOrigin } from "./http.js";
 
 export const TURNSTILE_SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 export const TURNSTILE_TOKEN_MAX_LEN = 2048;
@@ -55,9 +55,7 @@ export function expectedTurnstileHostnames(env) {
   }
 
   const derived = new Set();
-  const siteOrigin =
-    (env && typeof env.SITE_ORIGIN === "string" && env.SITE_ORIGIN.trim()) ||
-    "https://yallternativeliving.com";
+  const siteOrigin = resolveSiteOrigin(env);
   try {
     const host = new URL(siteOrigin).hostname.toLowerCase();
     if (host && !LOOPBACK_HOSTS.has(host)) {

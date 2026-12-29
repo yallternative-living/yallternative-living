@@ -29,6 +29,7 @@ import {
   escapeHtml,
   json,
   readRequestBody,
+  resolveSiteOrigin,
   stripControlChars
 } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
@@ -285,7 +286,7 @@ export async function validateAndEncodeReviewPhotos(files) {
 }
 
 function safeReturnUrl(request, env, kind, statusParam) {
-  const siteOrigin = (env && env.SITE_ORIGIN) || "https://yallternativeliving.com";
+  const siteOrigin = resolveSiteOrigin(env);
   const fallbackPath = kind === "review" ? "/reviews.html" : "/contact.html";
   const confirmHash = kind === "review" ? "#reviewFormConfirm" : "#contactFormConfirm";
   const errorHash = kind === "review" ? "#reviewFormError" : "#contactFormError";

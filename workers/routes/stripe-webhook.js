@@ -32,7 +32,7 @@
  * marketing discount is Stripe's business, not the ledger's.
  */
 
-import { ClientError, escapeHtml, json } from "./http.js";
+import { ClientError, escapeHtml, json, resolveSiteOrigin } from "./http.js";
 import { readBoundedRequest } from "./photo-uploads.js";
 
 const MAX_WEBHOOK_BYTES = 1024 * 1024;
@@ -42,9 +42,9 @@ import {
   deactivatePromotionCode,
   deleteCoupon,
   findSessionByPaymentIntent,
-  stripeGet,
-  STRIPE_API_BASE,
-  STRIPE_API_VERSION
+  resolveSessionPromoIds,
+  stripeFetch,
+  stripeGet
 } from "./stripe.js";
 import {
   balanceUpdateEmailBody,
@@ -118,7 +118,7 @@ import {
 } from "./inventory.js";
 import { buildOrderPaidPayload, sendToUmami } from "./analytics.js";
 import { claimAnalyticsSend, ORDER_PAID, releaseAnalyticsSend } from "../state/analytics-sends.js";
-import { hexToBytes } from "../state/crypto.js";
+import { hexToBytes, hmacVerify, importHmacKey } from "../state/crypto.js";
 
 /** Stripe tolerates clock drift but nothing older than this, to block replay. */
 export const WEBHOOK_TOLERANCE_SECONDS = 300;
@@ -166,22 +166,15 @@ export async function verifyStripeSignature(rawBody, signatureHeader, secret, no
     throw new Error("Webhook timestamp outside tolerance -- possible replay");
   }
 
-  const encoder = new TextEncoder();
-  const key = await crypto.subtle.importKey(
-    "raw",
-    encoder.encode(String(secret)),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["verify"]
-  );
-  const signed = encoder.encode(`${timestamp}.${rawBody}`);
+  const key = await importHmacKey(String(secret), ["verify"]);
+  const signed = new TextEncoder().encode(`${timestamp}.${rawBody}`);
 
   let ok = false;
   for (const candidate of v1Signatures.slice(0, 5)) {
     const bytes = hexToBytes(candidate);
     if (!bytes) continue;
     // No early break: every candidate costs the same work either way.
-    if (await crypto.subtle.verify("HMAC", key, bytes, signed)) ok = true;
+    if (await hmacVerify(key, bytes, signed)) ok = true;
   }
   if (!ok) throw new Error("Signature mismatch");
 
@@ -210,7 +203,7 @@ export async function emailGiftNoteLink(session, env) {
     (metadata.is_gift_order === "true" && metadata.hide_prices !== "false");
   const hasNoteText = notes.some((n) => Boolean(n && n.message));
   const to = env.ORDER_NOTIFY_EMAIL || env.RESTOCK_NOTIFY_EMAIL || REPLY_TO;
-  const siteOrigin = env.SITE_ORIGIN || "https://yallternativeliving.com";
+  const siteOrigin = resolveSiteOrigin(env);
   const link = await giftNoteLink(env.MAGIC_LINK_SECRET, session.id, siteOrigin);
   const count = notes.length;
   const subject = `Gift note to print -- order ${session.id}`;
@@ -339,7 +332,7 @@ function quoted(value) {
  * instead. A session that arrives with them already expanded (the daily
  * digest's list call) is used as-is.
  *
- * One AbortController deadline covers every page, as the analytics send has.
+ * One AbortSignal.timeout() deadline covers every page, as the analytics send has.
  * The webhook is not waiting on this -- it runs behind ctx.waitUntil -- but a
  * Stripe that never answers must not hold the isolate open either.
  *
@@ -368,8 +361,7 @@ async function lineItemsFor(session, env) {
 }
 
 async function fetchLineItems(session, env) {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), OWNER_EMAIL_STRIPE_TIMEOUT_MS);
+  const signal = AbortSignal.timeout(OWNER_EMAIL_STRIPE_TIMEOUT_MS);
   const items = [];
   // `transient`: Stripe could not be asked (network, timeout, 5xx, 429) as
   // opposed to Stripe answering that there is nothing to read (a 4xx). Only
@@ -387,15 +379,10 @@ async function fetchLineItems(session, env) {
       // line, which is how the order history knows what to put back in the cart.
       const params = new URLSearchParams({ limit: "100", "expand[]": "data.price.product" });
       if (startingAfter) params.set("starting_after", startingAfter);
-      const res = await fetch(
-        `${STRIPE_API_BASE}/checkout/sessions/${encodeURIComponent(session.id)}/line_items?${params}`,
-        {
-          headers: {
-            Authorization: `Bearer ${env.STRIPE_SECRET_KEY}`,
-            "Stripe-Version": STRIPE_API_VERSION
-          },
-          signal: controller.signal
-        }
+      const res = await stripeFetch(
+        env,
+        `/checkout/sessions/${encodeURIComponent(session.id)}/line_items?${params}`,
+        { signal }
       );
       if (!res || !res.ok) {
         transient = !res || res.status === 429 || Number(res.status) >= 500;
@@ -409,15 +396,14 @@ async function fetchLineItems(session, env) {
     }
     return { items, truncated: true };
   } catch (err) {
+    const timedOut = err && (err.name === "TimeoutError" || err.name === "AbortError");
     console.warn(
       "Non-fatal: could not read the line items for",
       session.id,
-      err && err.name === "AbortError" ? "(timed out)" : err && err.message
+      timedOut ? "(timed out)" : err && err.message
     );
     transient = true;
     return partial();
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -1132,10 +1118,7 @@ function formatWorkshopConfirmationBlocks(workshopEvents, eventsUrl) {
  * @returns {{subject: string, text: string, html: string}}
  */
 export function buyerOrderConfirmationEmail(session, items, opts = {}) {
-  const siteOrigin = String(opts.siteOrigin || "https://yallternativeliving.com").replace(
-    /\/+$/,
-    ""
-  );
+  const siteOrigin = resolveSiteOrigin(opts.siteOrigin);
   const ref = formatOrderRef(session && session.id);
   const parsedLines = Array.isArray(items) && items.length ? describeLineItems(items) : null;
   const fallbackLines = parsedLines ? [] : metadataFallbackLines(session);
@@ -1391,7 +1374,7 @@ async function sendBuyerOrderConfirmation(session, env, ctx, to, opts) {
       workshopEvents: workshopEvents || [],
       intro: automations.orderConfirmationIntro,
       truncated,
-      siteOrigin: (env && env.SITE_ORIGIN) || "https://yallternativeliving.com"
+      siteOrigin: resolveSiteOrigin(env)
     });
     const delivery = await sendEmail(
       env,
@@ -1567,40 +1550,7 @@ async function settleRedemption(session, env) {
   ) {
     // Handle promotion codes entered manually inside Stripe's hosted Checkout
     // (`allow_promotion_codes=true`), where metadata.promo_id is absent.
-    const manualPromoIds = new Set();
-    const collectPromoIds = (list) => {
-      if (!Array.isArray(list)) return;
-      for (const entry of list) {
-        const d = (entry && entry.discount) || entry;
-        const pc = d && d.promotion_code;
-        if (typeof pc === "string" && pc.trim()) manualPromoIds.add(pc.trim());
-        else if (pc && typeof pc.id === "string" && pc.id.trim()) manualPromoIds.add(pc.id.trim());
-      }
-    };
-    collectPromoIds(session.discounts);
-    collectPromoIds(session.total_details && session.total_details.breakdown && session.total_details.breakdown.discounts);
-    if (
-      manualPromoIds.size === 0 &&
-      env.STRIPE_SECRET_KEY &&
-      typeof session.id === "string" &&
-      session.id.startsWith("cs_")
-    ) {
-      try {
-        const expanded = await stripeGet(
-          env,
-          `/checkout/sessions/${encodeURIComponent(session.id)}?expand[]=total_details.breakdown`
-        );
-        collectPromoIds(expanded && expanded.discounts);
-        collectPromoIds(
-          expanded &&
-            expanded.total_details &&
-            expanded.total_details.breakdown &&
-            expanded.total_details.breakdown.discounts
-        );
-      } catch (err) {
-        console.warn("stripe-webhook: manual promo breakdown lookup failed:", err && err.message);
-      }
-    }
+    const manualPromoIds = await resolveSessionPromoIds(env, session);
     for (const promoId of manualPromoIds) {
       try {
         await markRewardStatus(env.STATE_DB, { promoId }, "redeemed");
@@ -1978,15 +1928,7 @@ async function handleChargeRefunded(charge, env, ctx) {
     // Express Checkout charges directly against a PaymentIntent with no
     // Checkout Session behind it. Fetch the PaymentIntent directly; throw on
     // non-404 / network failure so Stripe retries instead of losing a refund.
-    const piRes = await fetch(
-      `${STRIPE_API_BASE}/payment_intents/${encodeURIComponent(paymentIntentId)}`,
-      {
-        headers: {
-          Authorization: `Bearer ${env.STRIPE_SECRET_KEY}`,
-          "Stripe-Version": STRIPE_API_VERSION
-        }
-      }
-    );
+    const piRes = await stripeFetch(env, `/payment_intents/${encodeURIComponent(paymentIntentId)}`);
     if (!piRes || (!piRes.ok && piRes.status !== 404)) {
       throw new Error(`Could not look up the payment intent ${paymentIntentId} for refund`);
     }

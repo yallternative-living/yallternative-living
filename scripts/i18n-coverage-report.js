@@ -27,7 +27,7 @@
 /* global document, window, NodeFilter, Node */
 
 const fs = require("fs");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const {
   DOM_SKIP_RULES,
   installDomSkipHelper,
@@ -187,6 +187,12 @@ const SURFACES = {
     page: "shop.html",
     open: async (page) => {
       await page.evaluate(() => {
+        const modal = document.getElementById("giftCardModal");
+        if (modal && !modal.open) {
+          const card = document.querySelector('.card[data-id="yallternative-gift-card"]');
+          if (card) card.click();
+          else if (typeof modal.showModal === "function") modal.showModal();
+        }
         const tab = document.getElementById("tabCheckGiftCardBalance");
         if (tab) tab.click();
         const form = document.getElementById("giftCardBalanceForm");
@@ -371,11 +377,7 @@ async function measure(browser, boundPort, target, lang, detail) {
   const targets = PAGES.concat(Object.keys(SURFACES));
   const server = await createStaticServer(PORT);
   const boundPort = server.address().port;
-  const browser = await puppeteer.launch({
-    headless: true,
-    protocolTimeout: 120000,
-    args: ["--no-sandbox", "--disable-setuid-sandbox", "--disable-dev-shm-usage", "--disable-gpu"]
-  });
+  const browser = await launchBrowser({ protocolTimeout: 120000, extraArgs: ["--disable-gpu"] });
 
   const rows = [];
   try {

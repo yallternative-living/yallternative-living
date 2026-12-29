@@ -1,6 +1,6 @@
 # Self-hosting the fonts (Reference Guide)
 
-> **Note**: Self-hosting is fully active sitewide using **Gloock** (display serif) and **DM Sans** (sans-serif) vendored in `assets/fonts/` (`gloock-400.woff2`, `dm-sans-400.woff2`, `dm-sans-500.woff2`, `dm-sans-700.woff2`; see `docs/DEVELOPMENT.md` §3 and §15). Google Fonts is completely removed from the runtime path. This document is preserved as the reference guide on font self-hosting principles, metric-matched fallback overrides, and layout stability.
+> **Note**: Self-hosting is fully active sitewide using **Gloock** (display serif) and **DM Sans** (sans-serif) vendored in `assets/fonts/` (`gloock-400.woff2`, `dm-sans-400.woff2`, `dm-sans-500.woff2`, `dm-sans-600.woff2`, `dm-sans-700.woff2`; see `docs/DEVELOPMENT.md` §3 and §15). Google Fonts is completely removed from the runtime path. This document is preserved as the reference guide on font self-hosting principles, metric-matched fallback overrides, and layout stability.
 
 ## 1. Download the fonts
 
@@ -9,24 +9,15 @@ node scripts/self-host-fonts.js
 ```
 
 This writes `assets/fonts/gloock-400.woff2`, `dm-sans-400.woff2`,
-`dm-sans-500.woff2`, `dm-sans-700.woff2`.
+`dm-sans-500.woff2`, `dm-sans-600.woff2`, `dm-sans-700.woff2`.
 
 ## 2. Add @font-face + metric-matched fallbacks
 
-Keep the `@font-face { font-family: "CleanAmpersand"; ... }` block near the top
-of `assets/css/styles.css` intact—it is scoped to `unicode-range: U+0026` so
-the `&` glyph stays clean and remains first in both font stacks. Declare the
-self-hosted `@font-face` rules (using paths relative to `assets/css/styles.css`),
-the calibrated fallback faces, and the `--font-*` stacks:
+Declare the self-hosted `@font-face` rules (using paths relative to
+`assets/css/styles.css`), the calibrated fallback faces, and the `--font-*`
+stacks:
 
 ```css
-/* Retained near the top of assets/css/styles.css */
-@font-face {
-  font-family: "CleanAmpersand";
-  src: local("DM Sans"), local("Helvetica Neue"), local("Arial"), sans-serif;
-  unicode-range: U+0026; /* Match ONLY the & character */
-}
-
 /* Self-hosted webfonts + metric-matched fallbacks (assets/css/styles.css) */
 @font-face {
   font-family: "Gloock";
@@ -46,6 +37,13 @@ the calibrated fallback faces, and the `--font-*` stacks:
   font-family: "DM Sans";
   src: url("../fonts/dm-sans-500.woff2") format("woff2");
   font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Sans";
+  src: url("../fonts/dm-sans-600.woff2") format("woff2");
+  font-weight: 600;
   font-style: normal;
   font-display: swap;
 }
@@ -74,10 +72,8 @@ the calibrated fallback faces, and the `--font-*` stacks:
 }
 
 :root {
-  --font-display: "CleanAmpersand", "Gloock", "Gloock Fallback", "Georgia", serif;
-  --font-body:
-    "CleanAmpersand", "DM Sans", "DM Sans Fallback", -apple-system, BlinkMacSystemFont, "Segoe UI",
-    sans-serif;
+  --font-display: "Gloock", "Gloock Fallback", "Georgia", serif;
+  --font-body: "DM Sans", "DM Sans Fallback", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 ```
 

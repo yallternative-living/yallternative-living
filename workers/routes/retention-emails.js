@@ -49,7 +49,7 @@
  * has to be unconditional AND disclosed; do not add one here casually.
  */
 
-import { escapeHtml } from "./http.js";
+import { escapeHtml, resolveSiteOrigin } from "./http.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
 import {
   CANONICAL_HELLO_EMAIL,
@@ -82,7 +82,7 @@ import { signToken } from "../state/magic-link.js";
 import { getOrderLineItems, hasOrders } from "../state/orders.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { availableCounts, trackedProductsOf } from "../state/inventory.js";
-import { isOptionCounted, optionKey, optionsOf } from "../state/stock-units.js";
+import { isOptionCounted, optionStock, optionsOf } from "../state/stock-units.js";
 import { isVariantInStock, stockLevel } from "./restock.js";
 import {
   birthdaysOn,
@@ -308,7 +308,7 @@ function intVar(value, fallback) {
 export function retentionConfig(env) {
   const e = env || {};
   return {
-    siteOrigin: e.SITE_ORIGIN || "https://yallternativeliving.com",
+    siteOrigin: resolveSiteOrigin(e),
     from: e.RETENTION_FROM_EMAIL || fromAddress(e),
     signingSecret: e.MAGIC_LINK_SECRET,
     welcomeCouponId: e.STRIPE_WELCOME_COUPON_ID || "",
@@ -652,7 +652,7 @@ export function birthdayEmail(code, amountCents, siteOrigin, intro) {
     }) +
     renderEmailButton(shopUrl, "Go treat yourself") +
     emailP(
-      "Tap the button above to apply it automatically, or enter it at checkout in the box marked &ldquo;Add promotion code&rdquo;.",
+      "Tap the button above to apply it automatically, or enter it in your cart under &ldquo;Add promo code&rdquo;.",
       {
         muted: true,
         margin: "0"
@@ -693,7 +693,7 @@ export function welcomeCodeEmail(code, siteOrigin, claimUrl) {
     }) +
     renderEmailButton(ctaUrl, ctaLabel) +
     emailP(
-      "Tap the button above to apply it automatically, or enter it at checkout in the box marked &ldquo;Add promotion code&rdquo;.",
+      "Tap the button above to apply it automatically, or enter it in your cart under &ldquo;Add promo code&rdquo;.",
       {
         muted: true,
         margin: "0"
@@ -1079,11 +1079,7 @@ function isConsumableInStock(entry, variant, liveCounts) {
     const anyAvailable = options.some((opt) => {
       if (!opt || opt.soldOut === true) return false;
       if (isOptionCounted(entry)) {
-        const unitKey = `${entry.id}::${optionKey(opt.label)}`;
-        if (liveCounts instanceof Map && liveCounts.has(unitKey)) {
-          return Math.max(0, Math.floor(Number(liveCounts.get(unitKey)) || 0)) > 0;
-        }
-        return Number(opt.stock) > 0;
+        return optionStock(entry, opt, liveCounts) > 0;
       }
       return true;
     });

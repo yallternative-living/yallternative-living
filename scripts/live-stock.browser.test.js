@@ -24,7 +24,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -99,7 +99,7 @@ async function newPage(browser, base, { items = [], api = {} } = {}) {
   }
   page.visit = async (url) => {
     await page.goto(base + url, { waitUntil: "load" });
-    await page.waitForFunction(() => window.YLCart && document.querySelector(".yl-cart-drawer"));
+    await page.waitForFunction(() => Boolean(window.YLCart));
   };
   page.cart = () => page.evaluate(() => window.YLCart.items());
   page.notice = () =>
@@ -129,7 +129,7 @@ async function run() {
   const server = createStaticServer(ROOT);
   await listenLoopback(server);
   const base = `http://127.0.0.1:${server.address().port}`;
-  const browser = await puppeteer.launch({ headless: true, args: ["--no-sandbox"] });
+  const browser = await launchBrowser();
   try {
     console.log("\n1. the box builder follows the live count");
     let page = await newPage(browser, base);
@@ -152,6 +152,7 @@ async function run() {
       return window.YLCart.addCustomBox({ productIds: ids, price: 42.3 });
     }, SOLD_OUT);
     check("a box holding it is refused, not reported as added", refused === false, refused);
+    await page.waitForSelector(".yl-cart-storage-notice", { timeout: 5000 }).catch(() => {});
     check("...and the drawer says why", /isn't enough left/.test(await page.notice()));
 
     console.log("\n2. the count follows the shopper to pages that never ask for it");
@@ -166,6 +167,11 @@ async function run() {
     await page.evaluate(() =>
       window.YLCart.addItem({ id: "miracle-balm", name: "Miracle Balm", price: 18, qty: 1 })
     );
+    await page
+      .waitForSelector("[data-upsell-id], .yl-cart-upsell-card, .yl-cart-upsell-item", {
+        timeout: 5000
+      })
+      .catch(() => {});
     const upsells = await page.$$eval(
       "[data-upsell-id], .yl-cart-upsell-card, .yl-cart-upsell-item",
       (els) => els.map((e) => e.textContent)
@@ -305,21 +311,24 @@ async function run() {
     page = await newPage(browser, base);
     await page.visit("/shop.html");
     await page.stockIs(SOLD_OUT, 0);
-    const shared = await page.evaluate(
+    await page.evaluate(
       (boxIds, choices) => {
         window.YLCart.addCustomBox({ productIds: boxIds, choices, price: 1 });
-        let url = "";
-        Object.defineProperty(navigator, "share", { value: undefined, configurable: true });
-        Object.defineProperty(navigator, "clipboard", {
-          value: { writeText: (t) => ((url = t), Promise.resolve()) },
-          configurable: true
-        });
-        document.querySelector(".yl-cart-share-btn").click();
-        return { url, box: window.YLCart.items()[0] };
       },
       ids,
       boxChoices
     );
+    await page.waitForSelector(".yl-cart-share-btn", { timeout: 5000 });
+    const shared = await page.evaluate(() => {
+      let url = "";
+      Object.defineProperty(navigator, "share", { value: undefined, configurable: true });
+      Object.defineProperty(navigator, "clipboard", {
+        value: { writeText: (t) => ((url = t), Promise.resolve()) },
+        configurable: true
+      });
+      document.querySelector(".yl-cart-share-btn").click();
+      return { url, box: window.YLCart.items()[0] };
+    });
     check("subject: the box is in the cart", shared.box && shared.box.id === "custom-box", shared);
     await page.evaluate(() => window.YLCart.clear());
     const lostToken = encodeURIComponent("," + SOLD_OUT + ":1");
@@ -375,6 +384,7 @@ async function run() {
     });
     await page.visit("/about.html");
     await page.evaluate(() => window.YLCart.open());
+    await page.waitForSelector(".yl-cart-checkout", { timeout: 5000 });
     await page.focus(".yl-cart-checkout");
     await page.keyboard.press("Enter");
     await page.waitForSelector(".yl-cart-error");

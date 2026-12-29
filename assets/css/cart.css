@@ -256,7 +256,7 @@
   gap: 12px;
 }
 .yl-cart-giftcard-applied-note {
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   color: var(--paper-dim);
   margin-top: 2px;
 }
@@ -339,7 +339,7 @@
   color: var(--paper);
 }
 .yl-cart-gift-ing {
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   color: var(--paper-dim);
   margin-top: 2px;
 }
@@ -526,16 +526,21 @@
   color: var(--paper-dim);
   line-height: 1.2;
 }
+.yl-cart-details > .yl-select-wrap:not(.yl-select-wrap-block) {
+  align-self: flex-start;
+}
 .yl-cart-variant-select {
   max-width: 100%;
   width: fit-content;
   min-height: 36px;
-  padding: 4px 26px 4px 10px;
+  padding: 4px 32px 4px 10px;
   margin-top: 2px;
   font-size: 0.82rem;
   font-family: inherit;
   color: var(--paper);
   background-color: var(--ink-3);
+  -webkit-appearance: none;
+  appearance: none;
   border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   overflow: hidden;
@@ -728,7 +733,7 @@
 .yl-cart-breakdown .yl-cart-subtotal,
 .yl-cart-breakdown .yl-cart-discount-line {
   margin: 0 0 2px;
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   line-height: 1.35;
   gap: 12px;
 }
@@ -828,7 +833,7 @@
   .yl-cart-foot-dock > .yl-cart-total-due {
     grid-area: total;
     margin: 0;
-    font-size: 0.86rem;
+    font-size: 0.85rem;
     line-height: 1.25;
     gap: 8px;
   }
@@ -1062,7 +1067,7 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 0.84rem;
+  font-size: 0.85rem;
   color: var(--paper);
   line-height: 1.3;
 }
@@ -1071,7 +1076,7 @@
   font-variant-numeric: tabular-nums;
 }
 .yl-cart-loyalty-summary {
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   color: var(--paper-dim);
   line-height: 1.35;
 }
@@ -1163,7 +1168,7 @@
 }
 .yl-cart-lv-note {
   margin: 0;
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   color: var(--paper-dim);
   line-height: 1.35;
 }
@@ -1225,7 +1230,7 @@
 }
 .yl-cart-lv-err {
   margin: 0;
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   color: var(--crimson);
 }
 
@@ -1295,7 +1300,7 @@
   gap: 1px;
 }
 .yl-cart-pickup-title {
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   font-weight: 600;
   color: var(--whiskey);
 }
@@ -1397,7 +1402,7 @@
   flex: 1 1 auto;
 }
 .yl-cart-options-title {
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   font-weight: 600;
   color: var(--paper);
   line-height: 1.25;
@@ -1513,7 +1518,7 @@
   transition: color 0.25s ease;
 }
 .yl-cart-milestone-pin .yl-cart-milestone-label {
-  font-size: 0.625rem;
+  font-size: 0.6875rem;
   font-weight: 500;
   letter-spacing: -0.01em;
   color: var(--paper-dim);
@@ -1530,6 +1535,18 @@
 }
 .yl-cart-milestone-pin.is-reached .yl-cart-milestone-label {
   font-weight: 600;
+}
+@media (max-width: 440px) {
+  .yl-cart-milestones,
+  .yl-cart-ship {
+    padding-inline: 14px;
+  }
+  .yl-cart-milestone-pin:not(:last-child) {
+    transform: translate(-84%, 6px);
+  }
+  .yl-cart-milestone-pin .yl-cart-milestone-label {
+    font-size: 0.65rem;
+  }
 }
 
 .yl-cart-name-link {
@@ -1568,7 +1585,7 @@
   color: var(--whiskey);
   margin: 0;
   user-select: none;
-  font-size: 0.86rem;
+  font-size: 0.85rem;
 }
 .yl-cart-giftorder-label input[type="checkbox"] {
   accent-color: var(--whiskey);
@@ -1624,7 +1641,7 @@
 }
 .yl-gift-opt em {
   font-style: normal;
-  font-size: 0.84rem;
+  font-size: 0.85rem;
   font-weight: 700;
   color: var(--whiskey);
   font-variant-numeric: tabular-nums;
@@ -1632,7 +1649,7 @@
 }
 .yl-gift-opt small {
   display: block;
-  font-size: 0.77rem;
+  font-size: 0.75rem;
   color: var(--paper-dim);
   line-height: 1.35;
   margin-top: 2px;
@@ -1775,7 +1792,7 @@
   letter-spacing: 0.05em;
 }
 .yl-cart-giftcard-applied-bal {
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   color: var(--paper-dim);
 }
 .yl-cart-giftcard-remove {
@@ -1847,7 +1864,7 @@
 }
 .yl-cart-promo-notice,
 .yl-cart-promo-hint {
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   color: var(--paper-dim);
   line-height: 1.35;
   white-space: normal;
@@ -1879,7 +1896,7 @@
 .yl-cart-subtotal strong {
   font-size: 1.35rem;
   color: var(--paper);
-  font-family: var(--font-display);
+  font-family: var(--font-body);
   font-variant-numeric: tabular-nums;
   font-weight: 700;
 }
@@ -1942,7 +1959,7 @@
 .yl-cart-note {
   margin: 8px 0 0;
   text-align: center;
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   color: var(--paper-dim);
 }
 
@@ -1955,7 +1972,7 @@
   border: 1px solid var(--hide);
   border-radius: var(--radius);
   color: var(--paper-dim);
-  font-size: 0.76rem;
+  font-size: 0.75rem;
   line-height: 1.4;
   text-align: center;
 }
@@ -2071,7 +2088,7 @@ html[data-yl-scroll-gutter]:has(.yl-embedded-checkout-dialog[open]) {
   justify-content: center;
   gap: 4px;
   margin-top: 4px;
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.25;
   color: var(--paper-dim);
 }
@@ -2083,6 +2100,12 @@ html[data-yl-scroll-gutter]:has(.yl-embedded-checkout-dialog[open]) {
   border-radius: 3px;
   font-weight: 600;
   color: var(--paper);
+}
+@media (max-width: 440px) {
+  .yl-cart-trust-badges {
+    font-size: 10px;
+    gap: 3px;
+  }
 }
 
 /* ==========================================================
@@ -2386,7 +2409,7 @@ html:has(.yl-embedded-checkout-dialog[open]) {
   background: var(--charcoal, #1e1a17);
   color: var(--paper);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-  font-size: 0.84rem;
+  font-size: 0.85rem;
   line-height: 1.35;
 }
 
@@ -2499,7 +2522,7 @@ body:has(.pdp-sticky-bar.is-visible):has(.yl-compare-bar:not([hidden])) .yl-prom
   border: 1px solid oklch(from var(--whiskey) l c h / 0.45);
   background: oklch(from var(--whiskey) l c h / 0.1);
   color: var(--paper);
-  font-size: 0.84rem;
+  font-size: 0.85rem;
   line-height: 1.45;
   flex-basis: 100%;
   width: 100%;
@@ -2539,4 +2562,9 @@ body:has(.pdp-sticky-bar.is-visible):has(.yl-compare-bar:not([hidden])) .yl-prom
 .yl-buy-now-promo-msg:focus-visible {
   outline: 2px solid var(--whiskey);
   outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .yl-cart-variant-select {
+    appearance: auto;
+  }
 }

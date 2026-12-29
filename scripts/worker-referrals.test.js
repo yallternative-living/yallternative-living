@@ -959,6 +959,246 @@ async function run() {
     }
   }
 
+  console.log(
+    "9. Shared session promo resolution (extractSessionPromoIds & resolveSessionPromoIds)"
+  );
+  {
+    const { extractSessionPromoIds, resolveSessionPromoIds } =
+      await import("../workers/routes/stripe.js");
+
+    // 9a. Pure inline extraction: ordering, trimming, deduplication, string & object shapes
+    eq(extractSessionPromoIds(null), [], "null session returns empty array");
+    eq(extractSessionPromoIds({}), [], "empty session returns empty array");
+    eq(
+      extractSessionPromoIds({
+        metadata: { promo_id: "  promo_meta_1  " },
+        discounts: [
+          null,
+          { promotion_code: "  " },
+          { promotion_code: "promo_disc_2" },
+          { discount: { promotion_code: { id: " promo_disc_3 " } } },
+          { promotion_code: "promo_meta_1" }
+        ],
+        total_details: {
+          breakdown: {
+            discounts: [
+              { discount: { promotion_code: "promo_disc_2" } },
+              { discount: { promotion_code: { id: "promo_brk_4" } } },
+              { discount: { promotion_code: { id: "   " } } }
+            ]
+          }
+        }
+      }),
+      ["promo_meta_1", "promo_disc_2", "promo_disc_3", "promo_brk_4"],
+      "extractSessionPromoIds preserves priority order, trims, and deduplicates"
+    );
+
+    // 9b. Inline IDs short-circuit without calling Stripe
+    const { env, db, stripeCalls, sessions } = await makeEnv();
+    const callsBeforeInline = stripeCalls.length;
+    const inlineResolved = await resolveSessionPromoIds(env, {
+      id: "cs_test_inline_only",
+      discounts: [{ promotion_code: "promo_inline_1" }],
+      total_details: { amount_discount: 500 }
+    });
+    eq(inlineResolved, ["promo_inline_1"], "resolveSessionPromoIds returns inline IDs directly");
+    eq(stripeCalls.length, callsBeforeInline, "inline IDs do not trigger Stripe GET expansion");
+
+    // 9c. Skips Stripe expansion when not cs_, amount_discount <= 0, or missing STRIPE_SECRET_KEY
+    eq(
+      await resolveSessionPromoIds(env, {
+        id: "pi_test_express_123",
+        metadata: {},
+        total_details: { amount_discount: 500 }
+      }),
+      [],
+      "Express PaymentIntent (pi_...) skips Checkout Session expansion"
+    );
+    eq(
+      await resolveSessionPromoIds(env, {
+        id: "cs_test_zero_discount",
+        metadata: {},
+        total_details: { amount_discount: 0 }
+      }),
+      [],
+      "zero amount_discount skips Checkout Session expansion"
+    );
+    eq(
+      await resolveSessionPromoIds(
+        { ...env, STRIPE_SECRET_KEY: "" },
+        {
+          id: "cs_test_no_key",
+          metadata: {},
+          total_details: { amount_discount: 500 }
+        }
+      ),
+      [],
+      "missing STRIPE_SECRET_KEY skips Checkout Session expansion"
+    );
+    eq(stripeCalls.length, callsBeforeInline, "guarded cases make zero Stripe API requests");
+
+    // 9d. Expansion fallback requests exact expand[]=discounts&expand[]=total_details.breakdown
+    sessions.set("cs_test_expand_direct", {
+      id: "cs_test_expand_direct",
+      discounts: [{ promotion_code: { id: "promo_exp_1" } }],
+      total_details: {
+        amount_discount: 1000,
+        breakdown: {
+          discounts: [
+            { discount: { promotion_code: "promo_exp_1" } },
+            { discount: { promotion_code: "promo_exp_2" } }
+          ]
+        }
+      }
+    });
+    const expandedIds = await resolveSessionPromoIds(env, {
+      id: "cs_test_expand_direct",
+      metadata: {},
+      total_details: { amount_discount: 1000 }
+    });
+    eq(
+      expandedIds,
+      ["promo_exp_1", "promo_exp_2"],
+      "resolveSessionPromoIds returns unique IDs from expanded discounts and breakdown"
+    );
+    const directExpandCall = stripeCalls.find(
+      (c) => c.method === "GET" && c.rel.startsWith("/checkout/sessions/cs_test_expand_direct")
+    );
+    eq(
+      directExpandCall && directExpandCall.rel,
+      "/checkout/sessions/cs_test_expand_direct?expand[]=discounts&expand[]=total_details.breakdown",
+      "resolveSessionPromoIds requests exact expand[]=discounts&expand[]=total_details.breakdown"
+    );
+
+    // 9e. Null response (e.g., 404/500) and thrown network error both log warning and return []
+    const origWarn = console.warn;
+    const warnings = [];
+    console.warn = (...args) => warnings.push(args.join(" "));
+    try {
+      const missingRes = await resolveSessionPromoIds(env, {
+        id: "cs_test_missing_404",
+        metadata: {},
+        total_details: { amount_discount: 500 }
+      });
+      eq(missingRes, [], "null Stripe expansion response returns []");
+      assert(warnings.length >= 1, "null Stripe expansion logs a warning");
+
+      const prevFetch = globalThis.fetch;
+      globalThis.fetch = async () => {
+        throw new Error("simulated network outage");
+      };
+      const warnCountBeforeThrow = warnings.length;
+      try {
+        const thrownRes = await resolveSessionPromoIds(env, {
+          id: "cs_test_throw_err",
+          metadata: {},
+          total_details: { amount_discount: 500 }
+        });
+        eq(thrownRes, [], "thrown Stripe expansion error returns [] without throwing");
+        assert(
+          warnings.length > warnCountBeforeThrow,
+          "thrown Stripe expansion error logs a warning"
+        );
+      } finally {
+        globalThis.fetch = prevFetch;
+      }
+    } finally {
+      console.warn = origWarn;
+    }
+
+    // 9f. End-to-end webhook manual-promo redemption when session lacks inline discounts
+    const { processStripeEvent } = await import("../workers/routes/stripe-webhook.js");
+    const { saveReferralAttribution, getReferralAttribution } =
+      await import("../workers/state/referrals.js");
+    const { recordReward, getRewardByPromoId } = await import("../workers/state/loyalty.js");
+    const manualRefPromoId = "promo_manual_expand_ref";
+    const manualLoyPromoId = "promo_manual_expand_loy";
+    const buyerEmail = "manual.expand@example.com";
+    const buyerHash = await hashEmail(buyerEmail);
+    await saveReferralAttribution(db, {
+      referredSessionId: "cs_test_ref_for_expand",
+      referrerCanonical: buyerEmail,
+      referrerEmailHash: buyerHash,
+      referredCanonicalHash: await hashEmail("friend.expand@example.com"),
+      friendCode: "FRIENDEXP",
+      friendPromoId: "promo_friend_exp",
+      rewardPromoId: manualRefPromoId,
+      rewardCode: "YALLREWEXP",
+      rewardEmailId: null,
+      rewardExpiresAt: Math.floor(Date.now() / 1000) + 86400,
+      status: "rewarded"
+    });
+    await recordReward(db, {
+      id: "rew_manual_expand_1",
+      email: buyerEmail,
+      amountCents: 500,
+      pointsSpent: 100,
+      promoId: manualLoyPromoId,
+      code: "YALLLOYEXP",
+      expiresAt: Math.floor(Date.now() / 1000) + 86400
+    });
+
+    sessions.set("cs_test_webhook_manual_expand", {
+      id: "cs_test_webhook_manual_expand",
+      discounts: [{ promotion_code: { id: manualRefPromoId } }],
+      total_details: {
+        amount_discount: 1000,
+        breakdown: {
+          discounts: [{ discount: { promotion_code: manualLoyPromoId } }]
+        }
+      }
+    });
+
+    const stripeCallsBeforeWebhook = stripeCalls.length;
+    await processStripeEvent(
+      {
+        id: "evt_test_webhook_manual_expand",
+        type: "checkout.session.completed",
+        data: {
+          object: {
+            id: "cs_test_webhook_manual_expand",
+            payment_status: "paid",
+            status: "complete",
+            amount_subtotal: 3000,
+            amount_total: 2000,
+            currency: "usd",
+            customer_details: { email: buyerEmail },
+            metadata: {},
+            total_details: { amount_discount: 1000 }
+          }
+        }
+      },
+      env,
+      null
+    );
+
+    const webhookExpandCalls = stripeCalls
+      .slice(stripeCallsBeforeWebhook)
+      .filter(
+        (c) =>
+          c.method === "GET" && c.rel.startsWith("/checkout/sessions/cs_test_webhook_manual_expand")
+      );
+    assert(webhookExpandCalls.length >= 1, "webhook expands paid manual-promo session via Stripe");
+    eq(
+      webhookExpandCalls[0] && webhookExpandCalls[0].rel,
+      "/checkout/sessions/cs_test_webhook_manual_expand?expand[]=discounts&expand[]=total_details.breakdown",
+      "webhook expansion requests exact expand[]=discounts&expand[]=total_details.breakdown"
+    );
+
+    const refAfter = await getReferralAttribution(db, "cs_test_ref_for_expand");
+    eq(
+      refAfter && refAfter.status,
+      "redeemed",
+      "manual referral reward from expanded discounts transitions to redeemed"
+    );
+    const loyRow = await getRewardByPromoId(db, manualLoyPromoId);
+    eq(
+      loyRow && loyRow.status,
+      "redeemed",
+      "manual loyalty reward from expanded breakdown transitions to redeemed"
+    );
+  }
+
   console.log(`\nworker-referrals.test.js: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
 }

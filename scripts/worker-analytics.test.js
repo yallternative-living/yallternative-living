@@ -253,15 +253,44 @@ function makeCtx() {
         timeoutMs: 5,
         fetch: (url, init) =>
           new Promise((resolve, reject) => {
-            init.signal.addEventListener("abort", () => {
-              const err = new Error("aborted");
-              err.name = "AbortError";
-              reject(err);
-            });
+            const keepAlive = setTimeout(() => {}, 1000);
+            init.signal.addEventListener(
+              "abort",
+              () => {
+                clearTimeout(keepAlive);
+                const err = new Error("aborted");
+                err.name = "AbortError";
+                reject(err);
+              },
+              { once: true }
+            );
           })
       }
     );
     assert.deepStrictEqual(slow, { sent: false, reason: "timeout" });
+
+    let signalReasonName = null;
+    const timedOut = await analytics.sendToUmami(
+      {},
+      {
+        timeoutMs: 5,
+        fetch: (url, init) =>
+          new Promise((resolve, reject) => {
+            const keepAlive = setTimeout(() => {}, 1000);
+            init.signal.addEventListener(
+              "abort",
+              () => {
+                clearTimeout(keepAlive);
+                signalReasonName = init.signal.reason && init.signal.reason.name;
+                reject(init.signal.reason);
+              },
+              { once: true }
+            );
+          })
+      }
+    );
+    assert.strictEqual(signalReasonName, "TimeoutError");
+    assert.deepStrictEqual(timedOut, { sent: false, reason: "timeout" });
   });
 
   /* ==================================================================== 3 */

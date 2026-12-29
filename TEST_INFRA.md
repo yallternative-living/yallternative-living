@@ -170,20 +170,24 @@ section is held to.
   right node, and a retranslation must not redden a DOM suite. Each lookup is
   guarded, the key must exist, non-empty, and differ from the English, so
   an absent subject still fails. It also pins the language marking:
-  `<html lang>` stays `"en"`, only fully translated elements are marked, mixed
-  content is left alone, untranslated children under a marked ancestor are
-  counter-marked `lang="en"`, and every mark is removed on the way back.
+  `html[lang]` and `data-yl-lang` synchronize to `"es"` when Spanish is active
+  (WCAG SC 3.1.1 H57), translated elements inherit `lang="es"` from
+  `documentElement`, untranslated English elements and attributes receive
+  `lang="en"` (SC 3.1.2 H58), and every mark is removed with `html[lang]`
+  restored to `"en"` on the way back.
 
-- **`scripts/translator-script-order.browser.test.js`** (integration pool, 20
-  assertions). Loads `/?lang=es` with `locales-data.js` held back 1800ms by
-  Puppeteer request interception and asserts the nav turns Spanish. Its first
+- **`scripts/translator-script-order.browser.test.js`** (integration pool; run
+  `node scripts/translator-script-order.browser.test.js` for the live assertion
+  count). Loads `/?lang=es` with `locales-data.js` held back 1800ms by
+  Puppeteer request interception and asserts the nav turns Spanish and
+  `html[lang]` synchronizes to `"es"`. Its first
   four assertions are harness controls, the request was seen, the nav has
   links to assert over, the dictionaries are still in flight at the sample
   point, and the nav is still English at that point, because an interception
   that silently stopped matching would make every later assertion pass for the
   wrong reason. A second scenario drives the late-`YL_LOCALES` recovery path
-  directly. Reverting both halves of the fix turns 20 passed / 0 failed into
-  13 passed / 7 failed.
+  directly. Reverting both halves of the fix fails assertions across both
+  scenarios.
 
 - **`scripts/translator-lazy-locales.browser.test.js`** (integration pool).
   The dictionaries are one file per language: `locales/en.js` loads eagerly
@@ -203,8 +207,11 @@ section is held to.
   exactly where the 2026-09-02 audit's "English page announcing itself as
   Spanish" defect could come back.
 
-- **`scripts/challenger1-translation-adversarial.browser.test.js`**. 768
-  Node-level stress assertions plus a browser half: 18 rapid switches per page
+- **`scripts/challenger1-translation-adversarial.browser.test.js`**
+  (integration pool; run
+  `node scripts/challenger1-translation-adversarial.browser.test.js` for the
+  live assertion count). Node-level stress assertions plus a browser half: 18
+  rapid switches per page
   across three pages with a byte-identical English restoration check; brand
   and INCI preservation on two PDPs, compared by exact occurrence count
   against an asserted English baseline; and the cart drawer built _after_ the
@@ -1237,15 +1244,6 @@ that defaulted to true. The commit step was LAST, so a failing build, gate or te
 run after the translation step had written files aborted the job and the tree
 went away with the runner, there was no cleanup path to get wrong. No `[skip
 ci]` and no `[skip netlify]`: Netlify honours both and that push had to deploy.
-
-`.github/actions/setup-site` is Node + `npm ci` + a real Chrome, factored out
-for the next bot. The order is not the obvious one: dependencies first with
-`PUPPETEER_SKIP_DOWNLOAD`, THEN the Puppeteer cache restore, THEN an explicit
-`npx puppeteer browsers install chrome` and a `browsers list` that fails loudly
--- downloading before the cache restore wastes the cache, and with modern
-Puppeteer (`^26.3.0` in `package.json`) a green `npm ci` with
-`PUPPETEER_SKIP_DOWNLOAD` does not prove Chrome is on disk. `test.yml` keeps its
-own setup: Playwright engines, two jobs, different browser needs.
 
 Strings the checks refused were filed on ONE tracking issue, found by exact title
 and updated rather than duplicated: key, locale, the rule that fired, the

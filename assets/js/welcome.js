@@ -545,7 +545,6 @@
       }
 
       function fallbackSelect() {
-        var copied = false;
         try {
           var range = document.createRange();
           range.selectNodeContents(codeEl);
@@ -554,15 +553,8 @@
             sel.removeAllRanges();
             sel.addRange(range);
           }
-          if (typeof document.execCommand === "function") {
-            copied = Boolean(document.execCommand("copy"));
-          }
         } catch {
-          /* Ignore selection or copy failures. */
-        }
-        if (copied) {
-          onCopied();
-          return;
+          /* Ignore selection failures. */
         }
         copiedCode = "";
         copyBtn.textContent = "Select & copy";

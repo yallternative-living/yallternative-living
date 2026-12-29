@@ -52,13 +52,13 @@
 </script>
   <style>
   .journal-detail { max-width: 800px; margin: 20px auto 0; }
-  .journal-detail h1 { font-family: var(--font-display); font-size: 2.5rem; margin-bottom: 8px; }
+  .journal-detail h1 { font-family: var(--font-display); font-size: clamp(1.75rem, 4.5vw, 2.5rem); line-height: 1.15; margin-bottom: 8px; }
   .journal-detail .meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 0.9rem; color: var(--paper-dim); margin-bottom: 24px; }
   .journal-detail .journal-hero { width: 100%; height: auto; max-height: 450px; object-fit: cover; border-radius: var(--radius-lg); margin-bottom: 32px; border: 1px solid var(--hide); }
-  .journal-detail .content { line-height: 1.8; font-size: 1.1rem; }
+  .journal-detail .content { line-height: 1.68; font-size: 1.1rem; }
   .journal-detail .content p { margin-bottom: 1.5em; }
   .journal-detail .content h2 { font-family: var(--font-display); font-size: 1.6rem; margin: 1.8em 0 0.5em; }
-  .journal-detail .content h3 { font-size: 1.2rem; font-weight: 700; margin: 1.5em 0 0.4em; }
+  .journal-detail .content h3 { font-family: var(--font-body); font-size: 1.2rem; font-weight: 700; margin: 1.5em 0 0.4em; }
   .journal-detail .content ul, .journal-detail .content ol { margin: 0 0 1.5em; padding-left: 1.5em; }
   .journal-detail .content ul { list-style: disc; }
   .journal-detail .content ol { list-style: decimal; }
@@ -228,7 +228,7 @@
             <div class="journal-featured-details">
               <div class="journal-featured-badges"><span class="journal-featured-cat">Body &amp; Skin</span><span class="journal-featured-scent">Lavender</span></div>
               <h3 class="journal-featured-title"><a href="/products/shea-butter.html">Lavender Shea Body Butter</a></h3>
-              <p class="journal-featured-blurb">Deep Shea Rest, whipped thick with raw African shea and a lavender-forward blend underneath. Massage it into damp skin after your shower and let it work on rough heels and winter-dry patches while you sleep. Built as a night ritual, not just a lotion.</p>
+              <p class="journal-featured-blurb">Whipped thick with raw African shea and a lavender-forward blend. Massage into damp skin after your shower and let it soften rough heels and winter-dry patches overnight—a night ritual, not just a lotion.</p>
               <div class="journal-featured-action">
                 <span class="journal-featured-price">$18</span>
                 <button type="button" class="btn btn-sm btn-primary yl-add-item" data-item-id="shea-butter" data-item-name="Lavender Shea Body Butter" data-item-price="18.00" data-item-image="/assets/img/shea-butter.jpg" data-item-categories="body" data-item-custom1-name="Size" data-item-custom1-options="4 oz[+0.00]|8 oz[+5.00]" data-item-custom1-value="4 oz" data-item-max-quantity="4"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="21" r="1"/><circle cx="19" cy="21" r="1"/><path d="M2.05 2.05h2l2.66 12.42a2 2 0 0 0 2 1.58h9.78a2 2 0 0 0 1.95-1.57l1.65-7.43H5.12"/></svg> + Add to Cart</button>
@@ -293,7 +293,7 @@
 <!--/YL:site.logoDesktop-->
           <span class="brand-word">Y'allternative <small>Living</small></span>
         </div>
-        <p>Handmade self-care for the black sheep &amp; bold hearts. Mixed, poured, and stirred in small batches.</p>
+        <p><!--YL:site.footerTagline-->Handmade self-care for the black sheep &amp; bold hearts. Mixed, poured, and stirred in small batches.<!--/YL:site.footerTagline--></p>
       </div>
       <div>
         <h3>Explore</h3>
@@ -360,8 +360,8 @@
          it is only needed for Kit's own styled widget. -->
     <div class="footer-signup reveal" id="footerSignup">
       <div class="footer-signup-text">
-        <h3>Get 10% Off Your First Order</h3>
-        <p>Drop your email for a welcome code, plus new batch alerts, market dates, and the occasional bad pun. No spam, unsubscribe whenever.</p>
+        <h3><!--YL:site.newsletterTitle-->Get 10% Off Your First Order<!--/YL:site.newsletterTitle--></h3>
+        <p><!--YL:site.newsletterSubtext-->Drop your email for a welcome code, plus new batch alerts, market dates, and the occasional bad pun. No spam, unsubscribe whenever.<!--/YL:site.newsletterSubtext--></p>
       </div>
       <p class="footer-signup-confirm"><span class="glyph" aria-hidden="true">&#10003;</span> You're on the list, y'all! Keep an eye on your inbox.</p>
       <form class="footer-signup-form" action="/api/newsletter-signup" method="post" toolname="subscribe-newsletter" tooldescription="Subscribe to the Y'allternative Living newsletter for updates and discounts.">

@@ -16,7 +16,7 @@
  */
 
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
 
 const ROOT_DIR = path.resolve(__dirname, "..");
@@ -60,17 +60,9 @@ async function run() {
   const server = await listenLoopback(createStaticServer(ROOT_DIR), 0);
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
 
-  const launchOpts = {
-    headless: "new",
-    args: ["--no-sandbox", "--disable-setuid-sandbox"]
-  };
-  if (process.env.PUPPETEER_EXECUTABLE_PATH) {
-    launchOpts.executablePath = process.env.PUPPETEER_EXECUTABLE_PATH;
-  }
-
   let browser;
   try {
-    browser = await puppeteer.launch(launchOpts);
+    browser = await launchBrowser();
 
     // 1. Mobile (375x812) layout, touch targets, sticky bar, anchor jumps, and focus rings
     {

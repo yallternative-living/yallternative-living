@@ -9,18 +9,18 @@ window.YL_SEARCH_INDEX = (function () {
   "productOverlays": {
     "frankincense-salve": {
       "autoKeywords": [
-        "hardworking hands",
-        "rough heels",
-        "post-shave",
-        "small-batch",
-        "hand-poured",
-        "thirsty skin",
-        "rough dry patches",
-        "landrum sc",
-        "frankincence",
-        "frankinsence",
         "arnica",
-        "shea butter"
+        "calendula",
+        "beeswax",
+        "chamomile",
+        "thirsty patches",
+        "hardworking paws",
+        "gardener gift",
+        "appalachian",
+        "frankensence",
+        "frankinsence",
+        "salv",
+        "arnika"
       ]
     },
     "backroad-soak": {
@@ -74,17 +74,18 @@ window.YL_SEARCH_INDEX = (function () {
     },
     "miracle-balm": {
       "autoKeywords": [
-        "lip balm",
-        "pocket balm",
-        "fragrance-free",
-        "castor seed oil",
-        "sweet almond oil",
-        "hand-poured",
+        "shea butter",
+        "castor oil",
+        "beeswax",
+        "hardworking hands",
         "rough dry patches",
-        "thirsty skin",
+        "pocket size",
+        "stocking stuffer",
+        "salve",
+        "sweet almond oil",
         "yallternative",
-        "calandula",
-        "lanoline"
+        "meracle",
+        "calandula"
       ]
     },
     "sleep-salve": {
@@ -119,61 +120,64 @@ window.YL_SEARCH_INDEX = (function () {
     },
     "cream-deodorant": {
       "autoKeywords": [
-        "pit paste",
-        "arrowroot",
-        "amber glass",
-        "mango butter",
+        "arrowroot powder",
+        "zinc oxide",
         "tea tree",
-        "hand-poured",
-        "odor control",
-        "non-greasy",
+        "amber glass jar",
+        "armpit paste",
+        "pit paste",
+        "woodsy",
+        "stocking stuffer",
+        "mango butter",
+        "sweet orange",
         "deoderant",
-        "deodrant"
+        "deoderent"
       ]
     },
     "shimmer-oil": {
       "autoKeywords": [
-        "seduction blend",
         "squalane",
+        "mica",
         "patchouli",
-        "sweet orange",
-        "sparkly oil",
+        "party season",
         "pride parade",
-        "hand-poured",
-        "fast-absorbing",
+        "glistening legs",
+        "body sheen",
+        "shimmering",
+        "sweet orange",
         "shimer",
-        "gliter",
-        "squalan"
+        "squalan",
+        "clitter"
       ]
     },
     "shea-butter": {
       "autoKeywords": [
-        "deep shea rest",
-        "raw african shea",
         "mango butter",
+        "raw african shea",
         "night ritual",
-        "post-shower",
-        "bedtime body cream",
-        "hand-poured",
+        "bedtime lotion",
         "thirsty skin",
+        "rough elbows",
+        "wind-down",
+        "sweet almond oil",
+        "shea buter",
         "lavendar",
-        "shea buter"
+        "body buter"
       ]
     },
     "hand-scrub": {
       "autoKeywords": [
-        "degreaser",
-        "mechanic hands",
         "pumice",
         "himalayan pink salt",
+        "epsom salt",
+        "hardworking hands",
+        "mechanic hands",
+        "kitchen hands",
         "pink clay",
-        "worked-hard hands",
-        "hand-poured",
-        "landrum sc",
         "bourbon and grit",
-        "pumice scrub",
-        "pumise",
-        "bourben"
+        "handscrub",
+        "bourben",
+        "pumace"
       ]
     },
     "lavender-soak": {
@@ -254,31 +258,31 @@ window.YL_SEARCH_INDEX = (function () {
         "white sage",
         "sweetgrass",
         "witch hazel",
-        "folk tradition",
+        "cedar",
+        "doorway spray",
+        "bad vibes",
         "house blessing",
-        "doorway mist",
-        "hand-poured",
-        "landrum sc",
-        "smudge mist",
-        "sage spray",
-        "sweet grass",
-        "apalachian"
+        "landrum",
+        "smudge alternative",
+        "clensing spray",
+        "apalachian",
+        "sweet grass"
       ]
     },
     "bath-tea": {
       "autoKeywords": [
         "muslin bag",
-        "oat straw",
-        "rose petals",
         "chamomile flowers",
         "dried lavender buds",
-        "night ritual",
-        "wind-down",
-        "hand-poured",
-        "compostable",
-        "tub tea bag",
+        "rose petals",
+        "oat straw",
+        "epsom salt",
+        "tub steep",
+        "bedtime tub",
+        "wind-down soak",
+        "bathtea",
         "chamomille",
-        "lavendar"
+        "oatstraw"
       ]
     },
     "porch-sweep-spray": {
@@ -299,52 +303,52 @@ window.YL_SEARCH_INDEX = (function () {
     },
     "not-today-satan-spell-bottle": {
       "autoKeywords": [
-        "wormwood",
         "black lava salt",
-        "red lava salt",
+        "wormwood",
         "wax-sealed",
-        "corked",
-        "peace protector",
-        "pocket spell",
-        "cord necklace",
-        "hand-poured",
-        "landrum sc",
-        "spel bottle",
-        "spel jar"
+        "warding",
+        "talisman",
+        "amulet",
+        "unwanted energy",
+        "cork jar",
+        "southern goth",
+        "keyring",
+        "pendant",
+        "spellbotle"
       ],
       "ingredientsLabel": "Materials"
     },
     "hot-unbothered-spell-bottle": {
       "autoKeywords": [
-        "damiana",
-        "osmanthus",
         "red lava salt",
-        "wax sealed potion",
-        "altar charm",
-        "pocket talisman",
-        "witchy jewelry",
-        "manifestation charm",
-        "unbotherd",
-        "spel bottle",
-        "damina",
-        "spill bottle"
+        "damiana",
+        "jasmine",
+        "osmanthus",
+        "wax-sealed",
+        "passion charm",
+        "allure",
+        "magnetism",
+        "talisman",
+        "speljars",
+        "keyring",
+        "daminia"
       ],
       "ingredientsLabel": "Materials"
     },
     "yallternative-gift-card": {
       "autoKeywords": [
-        "last minute",
-        "stocking stuffer",
-        "secret santa",
-        "store credit",
-        "instant delivery",
-        "email delivery",
-        "holiday shopping",
-        "yallternative",
         "egift",
-        "gftcrd",
+        "e-gift",
+        "last minute present",
+        "instant token",
+        "store credit",
+        "holiday token",
+        "landrum apothecary",
+        "queer gift",
+        "yallternative",
+        "giftcard",
         "vowcher",
-        "presnt"
+        "presant"
       ]
     }
   },
@@ -386,8 +390,8 @@ window.YL_SEARCH_INDEX = (function () {
         "Botanical Care",
         "Self-Care"
       ],
-      "excerpt": "Ready to unwind when the day finally winds down? Here is why our lavender, chamomile, magnesium, and arnica salve belongs on your nightstand.",
-      "content": "We've all been there: staring at the ceiling, mentally sorting through every conversation we've had since 2012, wishing the day would actually feel finished. Modern life is loud, and carving out a quiet ten minutes before lights-out takes intention. That's where our magnesium and arnica bedtime salve fits into the ritual. Whipped into rich shea butter, coconut oil, sweet almond oil, and beeswax, it softens dry skin on contact and gives you a reason to slow down and actually take care of yourself at the end of a long day. To use it, warm a small dab between clean fingertips and massage it into your temples, the back of your neck, your shoulders, or the soles of your feet before bed. Taking a quiet minute to rub it in while lavender, chamomile, and cedarwood fill the air cues your evening wind-down. Sweet dreams, y'all!",
+      "excerpt": "Ready to slow down at lights-out? Here's why our lavender, chamomile, magnesium, and arnica salve belongs on your nightstand.",
+      "content": "We've all been there: staring at the ceiling, mentally replaying every conversation since 2012, wishing the day would just end. Modern life is loud, and carving out ten quiet minutes before lights-out takes intention. That's where our magnesium and arnica bedtime salve fits in. Whipped with shea butter, coconut oil, sweet almond oil, and beeswax, it softens dry skin on contact and gives you a reason to slow down after a long day. Warm a small dab between clean fingertips and massage it into your temples, neck, shoulders, or the soles of your feet before bed. Taking a quiet minute while lavender, chamomile, and cedarwood fill the air cues your evening wind-down. Sweet dreams, y'all!",
       "featuredProductId": "sleep-salve",
       "url": "journal/magnesium-salve-benefits.html"
     },
@@ -420,7 +424,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-1",
       "question": "Do you offer free shipping?",
-      "answer": "Yes! Orders of $40 or more (on the goods, before tax) ship free anywhere in the US. Under that it's a flat $10, and the meter in your cart shows how close you are. It all applies automatically at checkout. We ship to US addresses only for now, and gift cards are emailed, so they never need postage.",
+      "answer": "Yes! Orders with $40 or more in physical goods (before tax) ship free anywhere in the US—gift cards, workshop tickets, and gift wrap don't count toward it. Under that it's a flat $10, and your cart meter tracks how close you are. Everything applies automatically at checkout. US addresses only for now, and gift cards are emailed, so no postage.",
       "category": "Shipping & Markets",
       "keywords": [],
       "url": "faq.html#faq-1"
@@ -428,7 +432,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-2",
       "question": "How will I know when my order ships, and how do I check on it?",
-      "answer": "Stripe emails your receipt right after you pay, and your thank-you page shows your confirmation code. When we mark your box shipped you'll get an \"on its way\" email, with a tracking link when the carrier gives us one. No account needed: visit Your Orders to get a one-time email link for all your past orders (expires in 24 hours), or check a single order right away with your receipt code and checkout email. Spotted a mistake or address typo before your order ships? Open Your Orders from your email link and click Cancel or edit address on any unshipped order to put a hold on packing right away.",
+      "answer": "Stripe emails your receipt right after you pay, and your thank-you page shows your confirmation code. When your box ships you'll get an \"on its way\" email, with tracking when the carrier gives us one. No account needed: visit Your Orders for a one-time email link to all your past orders (expires in 24 hours), or check one order with your receipt code and checkout email. Spotted a typo before it ships? Open Your Orders and click Cancel or edit address on any unshipped order to hold packing right away.",
       "category": "Shipping & Markets",
       "keywords": [],
       "url": "faq.html#faq-2"
@@ -444,7 +448,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-4",
       "question": "How do Alt-Points rewards work?",
-      "answer": "You earn 1 Alt-Point for every whole dollar you spend on paid orders—no account or sign-up needed. Points are tracked automatically by your checkout email, and once you hit 100 Alt-Points, we automatically email you a single-use $5 off reward code for a future order. Check your current balance anytime on Your Orders with a one-time email link.",
+      "answer": "You earn 1 Alt-Point per whole dollar on paid orders—no account needed. Points track automatically by checkout email; at 100 Alt-Points, we email you a single-use $5 off reward code. Check your balance anytime on Your Orders with a one-time email link.",
       "category": "Payments & Gift Cards",
       "keywords": [],
       "url": "faq.html#faq-4"
@@ -460,7 +464,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-6",
       "question": "What's your return policy?",
-      "answer": "Opened or used salves, scrubs, balms, and soaks are final sale for hygiene reasons; once the seal's broken, it's yours. Unworn apparel and still-sealed items can be exchanged within 14 days of delivery: open your order on Your Orders to start a request (or email orders@yallternativeliving.com with your order number; you cover the exchange postage unless we goofed). Arrived broken or wrong? That's on us: submit a damage claim with photos on Your Orders (or email orders@yallternativeliving.com) within 7 days and we'll make it right with a replacement or a refund. The full wording is on our shipping & returns page.",
+      "answer": "Opened or used salves, scrubs, balms, and soaks are final sale for hygiene reasons. Unworn apparel and sealed items can be exchanged within 14 days of delivery on Your Orders (or email orders@yallternativeliving.com with your order number; you cover exchange postage unless we goofed). Arrived broken or wrong? Submit a claim with photos on Your Orders (or email orders@yallternativeliving.com) within 7 days for a replacement or refund. Full details live on our shipping & returns page.",
       "category": "Returns & Orders",
       "keywords": [],
       "url": "faq.html#faq-6"
@@ -468,7 +472,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-7",
       "question": "How do refunds work?",
-      "answer": "Refunds go back to the way you paid, usually within 5–10 business days after we confirm the issue. If part of the order was paid with one of our gift cards and the whole order is refunded, that share lands right back on the card and we email you the new balance. On a partial refund only the card or bank portion comes back automatically, so if gift-card money is involved, email us and we'll square it up by hand.",
+      "answer": "Refunds go back to your original payment method, usually within 5–10 business days after we confirm the issue. On full refunds involving a gift card, that share returns to the card automatically with an updated balance email. On partial refunds, only the card or bank portion returns automatically—email us and we'll restore the gift-card share by hand.",
       "category": "Returns & Orders",
       "keywords": [],
       "url": "faq.html#faq-7"
@@ -476,7 +480,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-8",
       "question": "How do I pay, and is sales tax added?",
-      "answer": "Checkout happens on Stripe's secure page, so your card number never touches our site. Cards work, and wallets like Apple Pay or Google Pay show up when your device offers them. If sales tax applies to your address, Stripe adds it right there, so the total on Stripe's page is the real total. Everything is in US dollars, and there's no account to make.",
+      "answer": "Checkout happens on Stripe's secure page, so your card number never touches our site. Cards work, plus Apple Pay or Google Pay when your device offers them. Any sales tax is calculated by Stripe and shown before you pay. Everything's in US dollars—no account needed.",
       "category": "Payments & Gift Cards",
       "keywords": [],
       "url": "faq.html#faq-8"
@@ -484,7 +488,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-9",
       "question": "How do I use a promo code?",
-      "answer": "Open your cart, tap \"Add promo code\" and type it in. Your cart shows the discount, and Stripe applies it at checkout. One code per order, it never discounts shipping, and it can't be combined with a gift card or used to buy one. Joining our newsletter gets you a 10% welcome code for your first order, and the Birthday Club sends a $5 code on your day.",
+      "answer": "Open your cart, tap \"Add promo code,\" and enter it. Your cart previews the discount and Stripe applies it at checkout. One promo code per order—it never discounts shipping and can't be used on an order that includes a gift card purchase, though it stacks with gift cards you redeem. Join our newsletter for 10% off your first order, or the Birthday Club for a $5 birthday code.",
       "category": "Payments & Gift Cards",
       "keywords": [],
       "url": "faq.html#faq-9"
@@ -492,7 +496,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-10",
       "question": "How do I send someone a gift card?",
-      "answer": "Pick any whole-dollar amount from $10 to $500 on the shop page, add their email, your name and a note if you like, then check out like normal. Once the payment clears, the code lands in their inbox within minutes and you get a copy for safekeeping. Gift cards are emailed, not shipped, and they don't expire.",
+      "answer": "Pick any whole-dollar amount from $10 to $500 on the shop page, add their email, your name, and a note if you like, then check out like normal. Once payment clears, the code lands in their inbox within minutes and you get a copy for safekeeping. Gift cards are emailed, not shipped, and never expire.",
       "category": "Payments & Gift Cards",
       "keywords": [],
       "url": "faq.html#faq-10"
@@ -500,7 +504,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-11",
       "question": "How do I use a gift card, or check what's left on it?",
-      "answer": "In your cart, tap \"Add gift card\" and enter the code (it looks like YALL-XXXX-XXXX-XXXX). It covers as much of the order as it can, and whatever's left stays on the code for next time; the card's owner gets an email with the remaining balance after each order. Check a balance any time with the Check Balance tab on the shop page. A gift card takes the order's one discount slot, so a promo code can't stack on top, and a gift card can't buy another gift card.",
+      "answer": "Open your cart, tap \"Add gift card,\" and enter the code (YALL-XXXX-XXXX-XXXX). It covers as much of the order as it can, and the rest stays on the code—the email address the card was sent to gets a remaining-balance update after each order. Check balances anytime under Check Balance on the shop page. Gift cards stack with promo codes, and they can't be used to buy another gift card.",
       "category": "Payments & Gift Cards",
       "keywords": [],
       "url": "faq.html#faq-11"
@@ -516,7 +520,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-13",
       "question": "What do Coming Soon and Sold Out mean?",
-      "answer": "Coming Soon means that batch hasn't been poured yet; the estimated batch date goes on the product page as soon as we've set one. Sold Out means the last jar walked out the door and a fresh batch is on the list. Either way, hit Notify Me When in Stock and leave your email. Once it's back on the shelf we'll send you a heads-up, and you can unsubscribe any time.",
+      "answer": "Coming Soon means that batch hasn't been poured yet; the estimated batch date goes on the product page once we've set it. Sold Out means the last jar walked out the door and a fresh batch is on the list. Either way, hit Notify Me When in Stock to get an email when it's back—unsubscribe anytime.",
       "category": "Products & Ingredients",
       "keywords": [],
       "url": "faq.html#faq-13"
@@ -524,7 +528,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-14",
       "question": "Where are the ingredients listed, and what should I know if I have allergies?",
-      "answer": "Every ingredient is on each product page under Ingredients, and on the shop page you can open the ingredients list on any card. Worth knowing: most of the balms, butters and scrubs are made with sweet almond oil, which is a tree nut. Most are scented with essential oils or fragrance (the Miracle Balm is unscented and essential-oil-free). Anything with beeswax or lanolin isn't vegan, so look for the Vegan badge. New to something? Dab a little on your inner forearm and wait a day before using it properly.",
+      "answer": "Every ingredient is listed under Ingredients on each product page, and you can open the list from any card on the shop page. Most balms, butters, and scrubs contain sweet almond oil (a tree nut). Most are scented with essential oils or fragrance; Miracle Balm is unscented and essential-oil-free. Items with beeswax or lanolin aren't vegan—look for the Vegan badge. New to something? Patch-test on your inner forearm and wait 24 hours.",
       "category": "Products & Ingredients",
       "keywords": [],
       "url": "faq.html#faq-14"
@@ -540,7 +544,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-16",
       "question": "Do you have unscented or sensitive-skin options?",
-      "answer": "Yes! Our Y'allternative Miracle Balm has zero essential oils and zero added fragrance—just calendula-infused oil, sweet almond oil, castor seed oil, beeswax, lanolin, shea butter, and vitamin E for lips, cuticles, and sensitive skin. Most of our other salves, soaks, and sprays use essential oils, and every ingredient is listed right on each product page so you can check before you buy.",
+      "answer": "Yes! Our Y'allternative Miracle Balm has no essential oils or added fragrance—just calendula-infused oil, sweet almond oil, castor seed oil, beeswax, lanolin, shea butter, and vitamin E for lips, cuticles, and sensitive skin. Most of our other salves, soaks, and sprays use essential oils, and every ingredient is listed on each product page.",
       "category": "Products & Ingredients",
       "keywords": [],
       "url": "faq.html#faq-16"
@@ -548,7 +552,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-17",
       "question": "What is the shelf life of your salves and soaks?",
-      "answer": "Every product page has its own number under Storage & Shelf Life: 6–12 months for most salves, scrubs and body butters, and 12 months for the soaks, deodorant, shimmer oil and sprays. Everything's made in small batches from short ingredient lists, and a few things (the body butters, the sleep salve, the hand scrub, the outdoor spray and the room mists) carry a preservative so they keep; it's right there in the ingredient list. Store them somewhere cool and dry, out of direct sun, with the lid on tight.",
+      "answer": "See Storage & Shelf Life on each product page: 6–12 months for most salves, scrubs, and body butters, and 12 months for soaks, deodorant, shimmer oil, and sprays. Everything's made in small batches with short ingredient lists; a few items (body butters, sleep salve, hand scrub, outdoor spray, and room mists) include a preservative so they keep—listed right in the ingredients. Store cool, dry, out of direct sun, and tightly sealed.",
       "category": "Products & Ingredients",
       "keywords": [],
       "url": "faq.html#faq-17"
@@ -564,7 +568,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-19",
       "question": "What are the shirts made of, what sizes do they come in, and how do I wash them?",
-      "answer": "The Unisex T-Shirt is soft ring-spun cotton with our rainbow stag screen-printed in water-based ink, cut to fit everybody, in S through XL. The Tank Top is a soft triblend racerback in S, M, L, and 1X. Whatever's in stock is on the size picker on each product page (a greyed-out size means we're out of it for now). Wash cold, inside-out, tumble dry low or hang it, and don't iron straight over the print. Unworn apparel can be exchanged within 14 days of delivery; just email us your order number.",
+      "answer": "The Unisex T-Shirt is soft ring-spun cotton with our rainbow stag screen-printed in water-based ink, cut to fit everybody, in S through XL. The Tank Top is a soft triblend racerback in S, M, L, and 1X. Live sizes appear on each product's picker (greyed out means out of stock). Wash cold, inside-out, tumble dry low or hang dry, and don't iron over the print. Unworn apparel can be exchanged within 14 days of delivery on Your Orders (or email us your order number).",
       "category": "Products & Ingredients",
       "keywords": [],
       "url": "faq.html#faq-19"
@@ -588,7 +592,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-22",
       "question": "How do I find the right thing for me?",
-      "answer": "A few ways. On the shop page, take the three-question quiz and it'll hand you a match. Or use the filters: by category, by what you're after (the concern buttons), or by scent. The search box in the header looks through products, the journal, events and this FAQ.",
+      "answer": "Take the four-question quiz on the shop page for a tailored match, filter by category, vibe, or scent, or use the header search across products, the journal, events, and this FAQ.",
       "category": "Products & Ingredients",
       "keywords": [],
       "url": "faq.html#faq-22"
@@ -596,7 +600,7 @@ window.YL_SEARCH_INDEX = (function () {
     {
       "id": "faq-23",
       "question": "Can I shop in another language or currency?",
-      "answer": "The site reads in English and Spanish. Use the globe in the top bar to switch; product names stay as they are. Prices, checkout and gift cards are all in US dollars, and for now we only ship within the US.",
+      "answer": "The site reads in English and Spanish. Use the globe in the top bar to switch; product names stay as they are. Prices, checkout, and gift cards are in US dollars, and we only ship within the US for now.",
       "category": "Payments & Gift Cards",
       "keywords": [],
       "url": "faq.html#faq-23"
@@ -1241,6 +1245,9 @@ window.YL_SEARCH_INDEX = (function () {
   "autoSynonyms": {
     "soak": [
       "body soak",
+      "flower bath soak",
+      "bedtime bath soak",
+      "herbal tub soak",
       "relaxing tub",
       "bath crystals"
     ],
@@ -1249,7 +1256,7 @@ window.YL_SEARCH_INDEX = (function () {
       "sore body",
       "stiff legs",
       "sore feet",
-      "worked hard joints",
+      "stiff joints",
       "sore shoulders",
       "tight neck",
       "restless legs"
@@ -1258,12 +1265,12 @@ window.YL_SEARCH_INDEX = (function () {
       "bedtime bath",
       "can't sleep",
       "night soak",
-      "nighttime soak",
-      "nighttime bath",
+      "sleepy bath",
       "bedtime soak",
-      "bedtime lotion",
-      "night cream body",
-      "wind down lotion",
+      "can't sleep bath",
+      "nighttime bath",
+      "bedtime body butter",
+      "nighttime cream",
       "night owl",
       "trouble sleeping",
       "bedtime cream",
@@ -1280,49 +1287,13 @@ window.YL_SEARCH_INDEX = (function () {
       "mineral bath"
     ],
     "bath_tea": [
-      "tea bath bag",
-      "herbal tub bag",
-      "botanical bath bag"
+      "tea bag for bath",
+      "tub tea bags",
+      "herbal tea bath"
     ],
     "chamomile": [
       "chamomile bath",
-      "chamomille tub"
-    ],
-    "lavender": [
-      "lavender bath tea",
-      "lavendar tub",
-      "lavander bath",
-      "lavender salts",
-      "lavendar lotion",
-      "lavender cream"
-    ],
-    "dry_skin": [
-      "oatmeal bath",
-      "oat bath",
-      "itchy skin bath",
-      "itchy beard",
-      "beard itch",
-      "flaky beard",
-      "dry chin",
-      "rough hands",
-      "dry patches",
-      "flaky skin",
-      "chapped skin",
-      "callused hands",
-      "greasy hands",
-      "dirty hands",
-      "dry lips",
-      "flaky patches",
-      "itchy skin",
-      "flaky legs",
-      "cracked skin",
-      "rough elbows",
-      "thirsty skin",
-      "winter dry skin",
-      "rough legs",
-      "dead skin buildup",
-      "ashy skin",
-      "dry legs"
+      "chamomile soak"
     ],
     "beard": [
       "beard wax",
@@ -1332,18 +1303,43 @@ window.YL_SEARCH_INDEX = (function () {
       "bourbon balm",
       "whiskey scented",
       "borbon",
-      "bourbon scrub",
-      "vanilla scrub"
+      "bourbon vanilla scrub",
+      "bourbon hand soap"
+    ],
+    "dry_skin": [
+      "itchy beard",
+      "beard itch",
+      "flaky beard",
+      "dry chin",
+      "rough patches",
+      "chapped knuckles",
+      "dry elbows",
+      "rough hands",
+      "dirty hands",
+      "greasy hands",
+      "calloused hands",
+      "dry patches",
+      "flaky skin",
+      "cracked knuckles",
+      "cracked skin",
+      "scaly legs",
+      "ashy elbows",
+      "rough legs",
+      "dead skin buildup",
+      "ashy skin",
+      "thirsty skin",
+      "rough elbows",
+      "dry legs"
     ],
     "salve": [
       "beard paste",
       "beard tamer",
-      "skin balm",
-      "herbal ointment",
-      "hand balm",
-      "lip salve",
+      "wonder salve",
+      "tin balm",
       "pocket balm",
-      "mini balm",
+      "all purpose balm",
+      "skin balm",
+      "everyday balm",
       "sleep tin",
       "night rub",
       "sleep balm"
@@ -1372,30 +1368,34 @@ window.YL_SEARCH_INDEX = (function () {
       "southern blessing"
     ],
     "room_spray": [
-      "energy mist",
-      "house spray",
-      "doorway mist",
+      "energy clearing spray",
+      "liquid smudge",
+      "no smoke smudge",
+      "room clearing mist",
       "bad energy spray",
       "porch spray",
       "vibes mist",
       "clearing water"
     ],
     "sage": [
-      "white sage mist",
-      "liquid smudge",
-      "sage room spray"
+      "white sage spray",
+      "smudge mist",
+      "sage mist"
     ],
     "witchy": [
-      "smoke free smudge",
-      "bad vibes spray",
-      "aura spray",
-      "spell vial",
-      "charm jar",
-      "potion necklace",
-      "not today satan",
-      "boundary charm",
-      "spell necklace",
-      "mini spell bottle",
+      "bad energy spray",
+      "banish bad vibes",
+      "house cleansing mist",
+      "love spell jar",
+      "attraction bottle",
+      "passion spell",
+      "lust bottle",
+      "manifestation jar",
+      "protection jar",
+      "warding bottle",
+      "banishing jar",
+      "curse breaker",
+      "hex protection",
       "crystal spray",
       "banishing spray",
       "tourmaline mist",
@@ -1404,35 +1404,59 @@ window.YL_SEARCH_INDEX = (function () {
       "mini potion",
       "ward charm"
     ],
-    "fresh": [
-      "room freshener",
-      "linen mist",
-      "smelly armpits",
-      "sweat odor",
-      "body odor"
-    ],
     "deodorant": [
-      "underarm cream",
-      "armpit paste",
-      "stinky pits"
+      "pit paste",
+      "armpit cream",
+      "underarm paste",
+      "deo cream"
     ],
     "tea_tree": [
       "tea tree deodorant"
     ],
+    "woodsy": [
+      "earthy scent",
+      "forest scent",
+      "cedar scent"
+    ],
+    "cedarwood": [
+      "cedar deodorant",
+      "cedarwood cream"
+    ],
+    "citrus": [
+      "orange deodorant",
+      "citrus underarm",
+      "citrus scrub",
+      "fruity scrub",
+      "peach lotion",
+      "citrus body butter",
+      "peach cream"
+    ],
+    "fresh": [
+      "crisp scent",
+      "daily pits"
+    ],
+    "frankincense": [
+      "frankincense balm",
+      "frankensence",
+      "frankincense rub"
+    ],
     "arnica": [
-      "arnica balm",
+      "arnica ointment",
+      "arnica rub",
+      "arnica paste",
       "arnika salve",
       "arnica cream"
     ],
     "calendula": [
-      "calandula",
+      "calendula ointment",
+      "calendula butter",
       "marigold balm"
     ],
     "scrub": [
       "hand polish",
-      "exfoliating wash",
-      "grit soap",
-      "grimy hand soap",
+      "exfoliating paste",
+      "gritty soap",
+      "hand wash with pumice",
       "shower scrub",
       "sugar polish",
       "body buffer",
@@ -1440,34 +1464,20 @@ window.YL_SEARCH_INDEX = (function () {
     ],
     "pumice": [
       "pumice soap",
-      "pumise",
-      "lava rock soap"
+      "pumice scrub",
+      "pumice hand cleaner"
     ],
     "salt": [
-      "salt scrub",
-      "pink salt hand wash",
-      "red lava salt bottle",
-      "black salt charm",
-      "lava salt jar"
-    ],
-    "keychain": [
-      "charm keychain",
-      "spell bottle keychain",
-      "bottle keyring",
-      "spell jar keychain",
-      "potion keychain",
-      "witchy keychain",
-      "spell keychain"
+      "pink salt scrub",
+      "salt hand scrub"
     ],
     "goth": [
-      "gothic charm",
-      "alt jewelry",
-      "goth talisman",
-      "goth amulet",
-      "goth jewelry",
-      "alt necklace",
-      "alt keychain",
       "goth charm",
+      "alt witch jewelry",
+      "goth keychain",
+      "alt goth jewelry",
+      "gothic charm",
+      "alt keychain",
       "witchy gift",
       "southern goth shirt",
       "goth tank",
@@ -1476,61 +1486,63 @@ window.YL_SEARCH_INDEX = (function () {
       "alt tee",
       "witchy shirt"
     ],
-    "floral": [
-      "damiana charm",
-      "jasmine bottle"
+    "keychain": [
+      "witch keychain",
+      "charm keychain",
+      "spell bottle necklace",
+      "spell jar keychain",
+      "intention bottle keychain",
+      "amulet keychain",
+      "spell keychain"
+    ],
+    "lavender": [
+      "lavander bath",
+      "lavender salts",
+      "lavendar lotion",
+      "lavender body cream"
     ],
     "sensitive_skin": [
-      "fragrance free balm",
-      "unscented balm",
-      "gentle balm"
+      "no essential oils",
+      "gentle balm",
+      "plain balm"
+    ],
+    "shea": [
+      "shea butter balm",
+      "shea salve",
+      "african shea butter",
+      "shea lotion",
+      "shea butter cream",
+      "mango shea"
+    ],
+    "beeswax": [
+      "beeswax balm",
+      "bees wax"
     ],
     "lanolin": [
-      "lanoline balm",
-      "lanolin cream"
-    ],
-    "unscented": [
-      "no perfume",
-      "without scent"
+      "lanolin salve",
+      "wool wax balm"
     ],
     "palo_santo": [
       "palo santo mist",
       "palo santo spray"
     ],
     "body_butter": [
-      "whipped shea",
-      "thick lotion",
-      "body balm",
+      "lavender cream",
+      "thick moisturizer",
       "whipped cream body",
       "fluffy body cream",
       "rainbow lotion"
     ],
-    "shea": [
-      "shea lotion",
-      "shea butter cream",
-      "mango shea"
-    ],
     "shimmer_oil": [
-      "sparkly oil",
-      "glowing body oil",
-      "festival oil"
-    ],
-    "squalane": [
-      "squalene",
-      "squalane oil"
-    ],
-    "citrus": [
-      "orange shimmer",
-      "citrus body oil",
-      "citrus scrub",
-      "fruity scrub",
-      "peach lotion",
-      "citrus body butter",
-      "peach cream"
+      "sparkle oil",
+      "glitter body oil",
+      "shiny oil",
+      "body highlighter oil"
     ],
     "pride": [
-      "pride glitter",
-      "festival sparkle",
+      "pride festival shimmer",
+      "pride body glitter",
+      "queer sparkle",
       "pride scrub",
       "rainbow body scrub",
       "queer bath",
@@ -1544,6 +1556,10 @@ window.YL_SEARCH_INDEX = (function () {
       "rainbow body cream",
       "queer gifts"
     ],
+    "squalane": [
+      "squalane body oil",
+      "squalene oil"
+    ],
     "magnesium": [
       "magnesium lotion",
       "magnesium cream",
@@ -1556,14 +1572,12 @@ window.YL_SEARCH_INDEX = (function () {
       "cotton shirt"
     ],
     "gift_cards": [
-      "giftcard",
-      "egift",
-      "last minute",
-      "secret santa"
+      "egift card",
+      "email gift card",
+      "store voucher"
     ],
     "gift_card_balance": [
-      "balance lookup",
-      "check my balance"
+      "balance check"
     ]
   },
   "medicalQueryTerms": [

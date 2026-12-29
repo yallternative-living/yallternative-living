@@ -749,7 +749,7 @@ it("Executes 10,000 diverse synthetic queries with average latency < 1.0ms per q
 console.log("\n--- 7. Shop-Grid Synonym Table: Adversarial & Precision ---");
 
 function loadShopGridSearchEngine() {
-  const src = fs.readFileSync(path.join(ROOT, "assets", "js", "main.js"), "utf8");
+  const src = fs.readFileSync(path.join(ROOT, "assets", "js", "shop-filters.js"), "utf8");
   const startMarker = "var STOPWORDS = new Set([";
   const fnMarker = "function matchesQuery(p, qContext) {";
   const startIdx = src.indexOf(startMarker);

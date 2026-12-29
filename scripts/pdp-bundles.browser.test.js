@@ -9,7 +9,7 @@
 "use strict";
 
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
 const {
   applyPuppeteerMobileViewport,
@@ -61,14 +61,7 @@ async function newPage(browser, base, inventoryBody = "{}", opts = {}) {
   const server = createStaticServer(ROOT);
   await listenLoopback(server, 0);
   const base = "http://127.0.0.1:" + server.address().port;
-  const launchOpts = {
-    headless: true,
-    args: ["--no-sandbox", "--disable-setuid-sandbox"]
-  };
-  if (process.env.PUPPETEER_EXECUTABLE_PATH) {
-    launchOpts.executablePath = process.env.PUPPETEER_EXECUTABLE_PATH;
-  }
-  const browser = await puppeteer.launch(launchOpts);
+  const browser = await launchBrowser();
 
   try {
     console.log("1. Testing products/frankincense-salve.html bundle cards & cart flow...");
@@ -480,14 +473,14 @@ async function newPage(browser, base, inventoryBody = "{}", opts = {}) {
       );
 
       /* Guard .bundle-add-btn click for a sold-out bundle and variant-free .yl-add-item bundle click */
-      const guardRes = await page.evaluate(() => {
+      const afterBundleBtn = await page.evaluate(() => {
         const flightCard = document.querySelector(
           '#pdpBundlesSection [data-bundle-id="discovery-flight"]'
         );
         flightCard.hidden = false;
         flightCard.querySelector(".bundle-add-btn").click();
         const err = flightCard.querySelector(".bundle-variant-error");
-        const afterBundleBtn = {
+        const res = {
           errVisible: Boolean(err && !err.hidden && err.textContent.trim().length > 0),
           errRole: err ? err.getAttribute("role") : "",
           cartLen: window.YLCart.items().length
@@ -502,15 +495,27 @@ async function newPage(browser, base, inventoryBody = "{}", opts = {}) {
         document.body.appendChild(ylBtn);
         ylBtn.click();
         ylBtn.remove();
+        return res;
+      });
+      await page
+        .waitForFunction(
+          () => {
+            const n = document.querySelector(".yl-cart-storage-notice");
+            return Boolean(n && n.textContent.trim().length > 0);
+          },
+          { timeout: 5000 }
+        )
+        .catch(() => {});
+      const guardRes = await page.evaluate((bundleBtnRes) => {
         const notice = document.querySelector(".yl-cart-storage-notice");
         return {
-          afterBundleBtn,
+          afterBundleBtn: bundleBtnRes,
           afterYlBtn: {
             cartLen: window.YLCart.items().length,
             noticeText: notice ? notice.textContent.trim() : ""
           }
         };
-      });
+      }, afterBundleBtn);
       check(
         "Clicking .bundle-add-btn for sold-out bundle blocks cart add and shows role=alert error",
         guardRes.afterBundleBtn.errVisible &&

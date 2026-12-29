@@ -965,54 +965,106 @@ const SAMPLE_CONTEXT = {
     "Quiz dangling recommendedProductIds fails"
   );
 
-  // Quiz scoreWeight validation (zero, negative, NaN, Infinity, null, empty/non-numeric strings fail; positive integers & omitted pass)
-  for (const badWeight of [0, -1, -5, Number.NaN, Number.POSITIVE_INFINITY, null, "", "5"]) {
-    const badQuiz = {
-      questions: [
-        {
-          id: "vibe",
-          options: [
-            {
-              value: "gothic-calm",
-              label: "Southern Gothic Calm",
-              recommendedProductIds: ["sleep-salve"],
-              scoreWeight: badWeight
-            }
-          ]
-        }
-      ]
-    };
-    const refIssues = rules.validateQuizReferences(badQuiz, SAMPLE_CONTEXT);
-    assert(
-      refIssues.some(
+  // Quiz scoreWeight validation (non-multi: missing, zero, negative, NaN, Infinity, null, empty/non-numeric strings fail; positive numbers pass; multi: scoreWeight ignored)
+  for (const questionType of [undefined, "single"]) {
+    for (const badWeight of [
+      undefined,
+      0,
+      -1,
+      -5,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      null,
+      "",
+      "5"
+    ]) {
+      const opt = {
+        value: "gothic-calm",
+        label: "Southern Gothic Calm",
+        recommendedProductIds: ["sleep-salve"]
+      };
+      if (badWeight !== undefined) opt.scoreWeight = badWeight;
+      const question = { id: "vibe", options: [opt] };
+      if (questionType !== undefined) question.type = questionType;
+      const badQuiz = { questions: [question] };
+      const refIssues = rules.validateQuizReferences(badQuiz, SAMPLE_CONTEXT);
+      const weightIssue = refIssues.find(
         (i) =>
           i.ruleId === "quiz-invalid-score-weight" &&
           i.severity === "error" &&
           i.fieldPath === "questions.0.options.0.scoreWeight"
-      ),
-      `validateQuizReferences must block invalid scoreWeight (${String(badWeight)})`
-    );
-    const entryRes = rules.validateEntry("quiz", badQuiz, SAMPLE_CONTEXT);
-    assert(
-      !entryRes.valid && entryRes.errors.some((i) => i.ruleId === "quiz-invalid-score-weight"),
-      `validateEntry("quiz") must reject invalid scoreWeight (${String(badWeight)})`
-    );
+      );
+      assert(
+        weightIssue,
+        `validateQuizReferences must block invalid scoreWeight (${String(badWeight)}) for type=${String(questionType)}`
+      );
+      if (badWeight === undefined) {
+        assert(
+          weightIssue.message.includes("(missing)"),
+          `quiz-invalid-score-weight message must format undefined as (missing), got: ${weightIssue.message}`
+        );
+      }
+      const entryRes = rules.validateEntry("quiz", badQuiz, SAMPLE_CONTEXT);
+      assert(
+        !entryRes.valid && entryRes.errors.some((i) => i.ruleId === "quiz-invalid-score-weight"),
+        `validateEntry("quiz") must reject invalid scoreWeight (${String(badWeight)}) for type=${String(questionType)}`
+      );
+    }
+    for (const goodWeight of [1, 5, 12]) {
+      const question = {
+        id: "vibe",
+        options: [
+          {
+            value: "gothic-calm",
+            label: "Southern Gothic Calm",
+            recommendedProductIds: ["sleep-salve"],
+            scoreWeight: goodWeight
+          }
+        ]
+      };
+      if (questionType !== undefined) question.type = questionType;
+      const goodQuiz = { questions: [question] };
+      const refIssues = rules.validateQuizReferences(goodQuiz, SAMPLE_CONTEXT);
+      assert(
+        !refIssues.some((i) => i.ruleId === "quiz-invalid-score-weight"),
+        `validateQuizReferences must allow scoreWeight (${String(goodWeight)}) for type=${String(questionType)}`
+      );
+      const entryRes = rules.validateEntry("quiz", goodQuiz, SAMPLE_CONTEXT);
+      assert(
+        entryRes.valid,
+        `validateEntry("quiz") must accept scoreWeight (${String(goodWeight)}) for type=${String(questionType)}`
+      );
+    }
   }
-  for (const goodWeight of [1, 5, 12, undefined]) {
+  for (const multiWeight of [
+    undefined,
+    0,
+    "",
+    null,
+    -1,
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    "5",
+    5
+  ]) {
     const opt = {
-      value: "gothic-calm",
-      label: "Southern Gothic Calm",
-      recommendedProductIds: ["sleep-salve"]
+      value: "no-beeswax",
+      label: "No beeswax"
     };
-    if (goodWeight !== undefined) opt.scoreWeight = goodWeight;
-    const goodQuiz = { questions: [{ id: "vibe", options: [opt] }] };
-    const refIssues = rules.validateQuizReferences(goodQuiz, SAMPLE_CONTEXT);
+    if (multiWeight !== undefined) opt.scoreWeight = multiWeight;
+    const multiQuiz = {
+      questions: [{ id: "allergens", type: "multi", options: [opt] }]
+    };
+    const refIssues = rules.validateQuizReferences(multiQuiz, SAMPLE_CONTEXT);
     assert(
       !refIssues.some((i) => i.ruleId === "quiz-invalid-score-weight"),
-      `validateQuizReferences must allow scoreWeight (${String(goodWeight)})`
+      `validateQuizReferences must ignore scoreWeight (${String(multiWeight)}) on multi questions`
     );
-    const entryRes = rules.validateEntry("quiz", goodQuiz, SAMPLE_CONTEXT);
-    assert(entryRes.valid, `validateEntry("quiz") must accept scoreWeight (${String(goodWeight)})`);
+    const entryRes = rules.validateEntry("quiz", multiQuiz, SAMPLE_CONTEXT);
+    assert(
+      entryRes.valid,
+      `validateEntry("quiz") must accept scoreWeight (${String(multiWeight)}) on multi questions`
+    );
   }
 }
 
@@ -1243,7 +1295,7 @@ console.log(
   assert(priceField && priceField.field.min === 0.01, "products.price must have min: 0.01");
 
   // Every non-delta number field that previously had no min/max must now have both min and max
-  const expectedBounded16 = [
+  const expectedBounded15 = [
     "products.sale.price",
     "products.originalPrice",
     "products.rating.value",
@@ -1258,10 +1310,9 @@ console.log(
     "storeConfig.volumePricing.minQuantity",
     "storeConfig.volumePricing.unitPrice",
     "storeConfig.sales.percentOff",
-    "quiz.questions.step",
     "quiz.questions.options.scoreWeight"
   ];
-  for (const fieldPath of expectedBounded16) {
+  for (const fieldPath of expectedBounded15) {
     const entry = numberFields.find((n) => n.path === fieldPath);
     assert(entry, `Expected numeric field ${fieldPath} in admin/config.yml`);
     assert(
@@ -2562,7 +2613,8 @@ console.log("--- 19. Product draft toggle & non-blocking inbound reference notic
             {
               label: "Better sleep",
               value: "sleep",
-              recommendedProductIds: ["sleep-salve"]
+              recommendedProductIds: ["sleep-salve"],
+              scoreWeight: 5
             }
           ]
         }
@@ -2588,7 +2640,8 @@ console.log("--- 19. Product draft toggle & non-blocking inbound reference notic
             {
               label: "Broken",
               value: "broken",
-              recommendedProductIds: ["deleted-salve"]
+              recommendedProductIds: ["deleted-salve"],
+              scoreWeight: 5
             }
           ]
         }
@@ -5484,6 +5537,621 @@ console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews --
     );
   }
   console.log("✓ shop.giftWrap validation & config.yml conditional schema verified");
+
+  // =========================================================================
+  // CMS label parity for seasonalNotice, quiz subtitles, and announcement bar
+  // =========================================================================
+  {
+    const cmsConfig = yaml.load(fs.readFileSync(path.join(ROOT, "admin/config.yml"), "utf8"));
+    const contentSingleton = (cmsConfig.singletons || []).find((s) => s.name === "content");
+    const quizSingleton = (cmsConfig.singletons || []).find((s) => s.name === "quiz");
+    const siteField = (contentSingleton.fields || []).find((f) => f.name === "site");
+    const seasonalField = (siteField.fields || []).find((f) => f.name === "seasonalNotice");
+    const announcementField = (siteField.fields || []).find((f) => f.name === "announcement");
+
+    const showInHeaderLabel = (seasonalField.fields || []).find(
+      (f) => f.name === "showInHeader"
+    ).label;
+    const announcementTextLabel = (announcementField.fields || []).find(
+      (f) => f.name === "text"
+    ).label;
+    const quizSubtitleLabel = (quizSingleton.fields || []).find((f) => f.name === "subtitle").label;
+    const quizModalSubtitleLabel = (quizSingleton.fields || []).find(
+      (f) => f.name === "modalSubtitle"
+    ).label;
+
+    const headerRes = rules.validateEntry(
+      "content",
+      { site: { seasonalNotice: { enabled: true, text: "Hiatus", showInHeader: "yes" } } },
+      SAMPLE_CONTEXT
+    );
+    const headerIssue = headerRes.errors.find((i) => i.ruleId === "seasonal-notice-show-in-header");
+    assert(headerIssue, "Expected seasonal-notice-show-in-header error");
+    assert.strictEqual(headerIssue.field, showInHeaderLabel);
+    assert(
+      headerIssue.fix.includes(showInHeaderLabel),
+      `Expected fix to reference "${showInHeaderLabel}", got: ${headerIssue.fix}`
+    );
+
+    const quizRes = rules.validateEntry(
+      "quiz",
+      {
+        subtitle: "Get your prescription here.",
+        modalSubtitle: "Your custom prescription awaits.",
+        questions: []
+      },
+      SAMPLE_CONTEXT
+    );
+    const subIssue = quizRes.errors.find(
+      (i) => i.ruleId === "quiz-copy-prescription" && i.fieldPath === "subtitle"
+    );
+    const modalSubIssue = quizRes.errors.find(
+      (i) => i.ruleId === "quiz-copy-prescription" && i.fieldPath === "modalSubtitle"
+    );
+    assert(subIssue && modalSubIssue, "Expected both quiz-copy-prescription errors");
+    assert.strictEqual(subIssue.field, quizSubtitleLabel);
+    assert.strictEqual(modalSubIssue.field, quizModalSubtitleLabel);
+
+    const overDollarRes = rules.validateEntry(
+      "content",
+      { site: { announcement: { enabled: true, text: "Free shipping on orders over $40" } } },
+      SAMPLE_CONTEXT
+    );
+    const overIssue = overDollarRes.errors.find((i) => i.ruleId === "shipping-over-dollar-wording");
+    assert(overIssue, "Expected shipping-over-dollar-wording error");
+    assert.strictEqual(overIssue.field, announcementTextLabel);
+
+    const mismatchRes = rules.validateEntry(
+      "content",
+      {
+        site: { announcement: { enabled: true, text: "Free shipping on orders of $50 or more" } }
+      },
+      { ...SAMPLE_CONTEXT, freeShippingThreshold: 40 }
+    );
+    const mismatchIssue = mismatchRes.errors.find(
+      (i) => i.ruleId === "shipping-threshold-mismatch"
+    );
+    assert(mismatchIssue, "Expected shipping-threshold-mismatch error");
+    assert.strictEqual(mismatchIssue.field, announcementTextLabel);
+    assert(
+      mismatchIssue.fix.includes(announcementTextLabel),
+      `Expected fix to reference "${announcementTextLabel}", got: ${mismatchIssue.fix}`
+    );
+
+    const staleRes = rules.validateEntry(
+      "storeConfig",
+      { shop: { freeShippingThreshold: 50 } },
+      { ...SAMPLE_CONTEXT, announcementText: "Free shipping on orders of $40 or more" }
+    );
+    const staleIssue = staleRes.warnings.find(
+      (i) => i.ruleId === "shipping-threshold-announcement-stale"
+    );
+    assert(staleIssue, "Expected shipping-threshold-announcement-stale warning");
+    assert(
+      staleIssue.fix.includes(announcementTextLabel),
+      `Expected fix to reference "${announcementTextLabel}", got: ${staleIssue.fix}`
+    );
+  }
+  console.log("✓ Validation field labels match admin/config.yml");
+
+  // --- Store config category & concern deletion warnings ---
+  console.log("--- Store config category & concern deletion warnings ---");
+  {
+    const liveConfig = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "assets/data/catalog-config.json"), "utf8")
+    );
+    const liveProductsJson = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
+    );
+    const liveQuiz = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/quiz.json"), "utf8"));
+    const liveCategoriesById = Object.fromEntries(
+      (liveConfig.categories || []).map((c) => [c.id, c])
+    );
+    const liveConcernsById = Object.fromEntries((liveConfig.concerns || []).map((c) => [c.id, c]));
+    const liveProductsById = Object.fromEntries(
+      (liveProductsJson.products || []).map((p) => [p.id, p])
+    );
+    const liveTaxonomyCtx = {
+      products: liveProductsJson.products || [],
+      productsById: liveProductsById,
+      categoriesById: liveCategoriesById,
+      concernsById: liveConcernsById,
+      quiz: liveQuiz,
+      liveDataUnavailable: false
+    };
+
+    // Unmodified live catalog emits zero taxonomy deletion warnings
+    const cleanIssues = rules.validateStoreConfig(liveConfig, liveTaxonomyCtx);
+    const cleanTaxWarns = cleanIssues.filter(
+      (i) =>
+        i.ruleId === "store-config-removed-category-in-use" ||
+        i.ruleId === "store-config-removed-concern-in-use"
+    );
+    assert.strictEqual(
+      cleanTaxWarns.length,
+      0,
+      "Unmodified live catalog-config.json must emit zero category/concern deletion warnings"
+    );
+
+    // Deleting category 'apparel' emits non-blocking warning naming orphaned products and quiz answer
+    const noApparelConfig = Object.assign({}, liveConfig, {
+      categories: liveConfig.categories.filter((c) => c.id !== "apparel")
+    });
+    const noApparelRes = rules.validateEntry("storeConfig", noApparelConfig, liveTaxonomyCtx);
+    assert.strictEqual(
+      noApparelRes.valid,
+      true,
+      "Deleting an in-use category must emit a warning, not a blocking error"
+    );
+    const apparelWarns = noApparelRes.warnings.filter(
+      (i) => i.ruleId === "store-config-removed-category-in-use"
+    );
+    assert.strictEqual(
+      apparelWarns.length,
+      1,
+      "Removing 'apparel' must emit 1 store-config-removed-category-in-use warning"
+    );
+    assert.strictEqual(apparelWarns[0].fieldPath, "categories");
+    assert(
+      apparelWarns[0].message.includes("apparel") &&
+        apparelWarns[0].message.includes("2 products") &&
+        apparelWarns[0].message.includes("Apparel & Accessories"),
+      "Apparel deletion warning must name category, orphaned products, and quiz answer: " +
+        apparelWarns[0].message
+    );
+
+    // Deleting concern 'sleep-relaxation' emits non-blocking warning naming products, bundles, and quiz answers
+    const noSleepConfig = Object.assign({}, liveConfig, {
+      concerns: liveConfig.concerns.filter((c) => c.id !== "sleep-relaxation")
+    });
+    const noSleepRes = rules.validateEntry("storeConfig", noSleepConfig, liveTaxonomyCtx);
+    assert.strictEqual(
+      noSleepRes.valid,
+      true,
+      "Deleting an in-use concern must emit a warning, not a blocking error"
+    );
+    const sleepWarns = noSleepRes.warnings.filter(
+      (i) => i.ruleId === "store-config-removed-concern-in-use"
+    );
+    assert.strictEqual(
+      sleepWarns.length,
+      1,
+      "Removing 'sleep-relaxation' must emit 1 store-config-removed-concern-in-use warning"
+    );
+    assert.strictEqual(sleepWarns[0].fieldPath, "concerns");
+    assert(
+      sleepWarns[0].message.includes("sleep-relaxation") &&
+        sleepWarns[0].message.includes("gift set") &&
+        sleepWarns[0].message.includes("Southern Gothic Calm") &&
+        sleepWarns[0].message.includes("Ritual Rest"),
+      "Sleep concern deletion warning must name concern, bundles, and quiz answers: " +
+        sleepWarns[0].message
+    );
+
+    // Quiz option referencing removed concern in BOTH opt.concerns and opt.shopConcern is deduplicated
+    const dupConcernIssues = rules.validateStoreConfigTaxonomyReferences(
+      {
+        categories: [{ id: "salves", label: "Salves" }],
+        concerns: [{ id: "dry-skin", name: "Dry Skin" }],
+        bundles: [
+          { id: "rest-box", name: "Rest Box", concerns: ["sleep-relaxation", "sleep-relaxation"] }
+        ]
+      },
+      {
+        products: [
+          {
+            id: "sleep-salve",
+            name: "Sleep Salve",
+            category: "salves",
+            concerns: ["sleep-relaxation", "sleep-relaxation"]
+          },
+          {
+            id: "draft-salve",
+            name: "Draft Salve",
+            draft: true,
+            category: "removed-cat",
+            concerns: ["sleep-relaxation"]
+          }
+        ],
+        quiz: {
+          questions: [
+            {
+              id: "vibe",
+              options: [
+                {
+                  value: "calm",
+                  label: "Southern Gothic Calm",
+                  concerns: ["sleep-relaxation"],
+                  shopConcern: "sleep-relaxation"
+                }
+              ]
+            }
+          ]
+        },
+        liveDataUnavailable: false
+      }
+    );
+    assert.strictEqual(
+      dupConcernIssues.length,
+      1,
+      "Should emit 1 concern warning and ignore draft product's removed category"
+    );
+    assert(
+      dupConcernIssues[0].message.includes("1 product (Sleep Salve)") &&
+        dupConcernIssues[0].message.includes("1 gift set (Rest Box)") &&
+        dupConcernIssues[0].message.includes("1 quiz answer (Southern Gothic Calm)"),
+      "Duplicate concern references must be deduplicated per product, bundle, and quiz answer: " +
+        dupConcernIssues[0].message
+    );
+
+    // Partial payloads omitting categories or concerns skip omitted checks gracefully
+    const partialIssues = rules.validateStoreConfigTaxonomyReferences(
+      { shop: { freeShippingThreshold: 40 } },
+      liveTaxonomyCtx
+    );
+    assert.strictEqual(
+      partialIssues.length,
+      0,
+      "Partial storeConfig payload omitting categories and concerns must emit 0 deletion warnings"
+    );
+
+    // liveDataUnavailable skips deletion warnings gracefully
+    const offlineIssues = rules.validateStoreConfigTaxonomyReferences(
+      { categories: [], concerns: [], bundles: liveConfig.bundles },
+      Object.assign({}, liveTaxonomyCtx, { liveDataUnavailable: true })
+    );
+    assert.strictEqual(
+      offlineIssues.length,
+      0,
+      "liveDataUnavailable: true must skip storeConfig deletion warnings gracefully"
+    );
+  }
+  console.log("✓ Store config category & concern deletion warnings verified");
+
+  // ---------------------------------------------------------------------------
+  // shop.freeGift validation & product draft free-gift reference warnings
+  // ---------------------------------------------------------------------------
+  console.log("--- shop.freeGift validation & product draft reference warnings ---");
+  {
+    const freeGiftCtx = {
+      products: [
+        {
+          id: "frankincense-salve",
+          name: "Frankincense Salve",
+          category: "salves",
+          price: 18,
+          inStock: true
+        },
+        {
+          id: "sleep-salve",
+          name: "Sleep Salve",
+          category: "salves",
+          price: 18,
+          inStock: true
+        },
+        {
+          id: "oos-salve",
+          name: "Out of Stock Salve",
+          category: "salves",
+          price: 18,
+          inStock: false
+        },
+        {
+          id: "zero-stock-salve",
+          name: "Zero Stock Salve",
+          category: "salves",
+          price: 18,
+          inStock: true,
+          stock: 0
+        },
+        {
+          id: "coming-soon-salve",
+          name: "Coming Soon Salve",
+          category: "salves",
+          price: 18,
+          inStock: true,
+          comingSoon: true
+        }
+      ],
+      productsById: {
+        "frankincense-salve": {
+          id: "frankincense-salve",
+          name: "Frankincense Salve",
+          category: "salves",
+          price: 18,
+          inStock: true
+        },
+        "sleep-salve": {
+          id: "sleep-salve",
+          name: "Sleep Salve",
+          category: "salves",
+          price: 18,
+          inStock: true
+        },
+        "oos-salve": {
+          id: "oos-salve",
+          name: "Out of Stock Salve",
+          category: "salves",
+          price: 18,
+          inStock: false
+        },
+        "zero-stock-salve": {
+          id: "zero-stock-salve",
+          name: "Zero Stock Salve",
+          category: "salves",
+          price: 18,
+          inStock: true,
+          stock: 0
+        },
+        "coming-soon-salve": {
+          id: "coming-soon-salve",
+          name: "Coming Soon Salve",
+          category: "salves",
+          price: 18,
+          inStock: true,
+          comingSoon: true
+        }
+      },
+      draftProductsById: {
+        "draft-salve": {
+          id: "draft-salve",
+          name: "Draft Salve",
+          draft: true
+        }
+      },
+      freeGift: {
+        threshold: 60,
+        name: "Free Handcrafted Pocket Salve",
+        options: ["frankincense-salve", "sleep-salve"]
+      }
+    };
+
+    // Valid active freeGift passes with zero issues
+    const validFg = rules.validateEntry(
+      "storeConfig",
+      {
+        shop: {
+          freeGift: {
+            threshold: 60,
+            name: "Free Handcrafted Pocket Salve",
+            options: ["frankincense-salve", "sleep-salve"]
+          }
+        }
+      },
+      freeGiftCtx
+    );
+    assert.strictEqual(validFg.valid, true, "Valid freeGift config must pass");
+    assert.strictEqual(
+      validFg.issues.filter((i) => i.fieldPath.startsWith("shop.freeGift")).length,
+      0,
+      "Valid freeGift config must emit zero freeGift issues"
+    );
+
+    // Threshold 0 turns promotion off cleanly even when name is blank and options are unavailable
+    const offFg = rules.validateEntry(
+      "storeConfig",
+      {
+        shop: {
+          freeGift: {
+            threshold: 0,
+            name: "",
+            options: ["unknown-id", "draft-salve", "oos-salve", "coming-soon-salve"]
+          }
+        }
+      },
+      freeGiftCtx
+    );
+    assert.strictEqual(
+      offFg.valid,
+      true,
+      "storeConfig with freeGift.threshold: 0 must return valid: true"
+    );
+    assert.strictEqual(
+      offFg.issues.filter((i) => i.fieldPath.startsWith("shop.freeGift")).length,
+      0,
+      "freeGift.threshold: 0 must emit zero freeGift errors or warnings"
+    );
+
+    // Invalid thresholds: non-numeric, fractional, negative, over-1000
+    for (const [desc, badThreshold] of [
+      ["blank string", ""],
+      ["null", null],
+      ["non-numeric string", "abc"],
+      ["boolean", true],
+      ["fractional", 59.5],
+      ["negative", -10],
+      ["over 1000", 1001]
+    ]) {
+      const issues = rules.validateFreeGift(
+        { threshold: badThreshold, name: "Free Salve", options: ["frankincense-salve"] },
+        freeGiftCtx
+      );
+      const tErrors = issues.filter(
+        (i) => i.ruleId === "free-gift-threshold" && i.severity === "error"
+      );
+      assert.strictEqual(
+        tErrors.length,
+        1,
+        `Invalid freeGift threshold (${desc}) must emit 1 blocking free-gift-threshold error`
+      );
+      assert.strictEqual(tErrors[0].fieldPath, "shop.freeGift.threshold");
+    }
+
+    // Broken combined storeConfig: threshold -10, blank name, unknown + drafted + OOS + coming-soon
+    const brokenFg = rules.validateEntry(
+      "storeConfig",
+      {
+        shop: {
+          freeGift: {
+            threshold: -10,
+            name: "",
+            options: ["unknown-salve", "draft-salve", "oos-salve", "coming-soon-salve"]
+          }
+        }
+      },
+      freeGiftCtx
+    );
+    assert.strictEqual(brokenFg.valid, false, "Broken freeGift config must return valid: false");
+    const brokenErrIds = brokenFg.errors.map((e) => e.ruleId);
+    const brokenWarnIds = brokenFg.warnings.map((w) => w.ruleId);
+    for (const expectedErr of [
+      "free-gift-threshold",
+      "free-gift-option-unknown",
+      "free-gift-no-available-options"
+    ]) {
+      assert(
+        brokenErrIds.includes(expectedErr),
+        `Expected blocking error "${expectedErr}", got: ${JSON.stringify(brokenErrIds)}`
+      );
+    }
+    for (const expectedWarn of [
+      "free-gift-name-blank",
+      "free-gift-option-draft",
+      "free-gift-option-out-of-stock",
+      "free-gift-option-coming-soon"
+    ]) {
+      assert(
+        brokenWarnIds.includes(expectedWarn),
+        `Expected warning "${expectedWarn}", got: ${JSON.stringify(brokenWarnIds)}`
+      );
+    }
+
+    // Duplicate option IDs are blocked
+    const dupFg = rules.validateFreeGift(
+      {
+        threshold: 60,
+        name: "Free Salve",
+        options: ["frankincense-salve", "frankincense-salve"]
+      },
+      freeGiftCtx
+    );
+    assert(
+      dupFg.some((i) => i.ruleId === "free-gift-option-duplicate" && i.severity === "error"),
+      "Duplicate free gift option ID must emit blocking free-gift-option-duplicate error"
+    );
+    assert(
+      !dupFg.some((i) => i.ruleId === "free-gift-no-available-options"),
+      "Duplicate of a valid live option must not emit free-gift-no-available-options"
+    );
+
+    // Mixed live + unavailable options warn but do not block
+    const mixedFg = rules.validateEntry(
+      "storeConfig",
+      {
+        shop: {
+          freeGift: {
+            threshold: 60,
+            name: "Free Salve",
+            options: ["frankincense-salve", "draft-salve", "oos-salve", "coming-soon-salve"]
+          }
+        }
+      },
+      freeGiftCtx
+    );
+    assert.strictEqual(
+      mixedFg.valid,
+      true,
+      "Mixed live + unavailable options must warn without blocking when at least one option is live and in stock"
+    );
+    assert.strictEqual(
+      mixedFg.warnings.filter((w) => w.fieldPath === "shop.freeGift.options").length,
+      3,
+      "Each unavailable option (draft, OOS, coming-soon) must emit a warning"
+    );
+
+    // Offline (liveDataUnavailable: true) skips cross-file product lookups gracefully
+    const offlineFg = rules.validateEntry(
+      "storeConfig",
+      {
+        shop: {
+          freeGift: {
+            threshold: 60,
+            name: "Free Salve",
+            options: ["frankincense-salve", "sleep-salve"]
+          }
+        }
+      },
+      { productsById: {}, draftProductsById: {}, liveDataUnavailable: true }
+    );
+    assert.strictEqual(
+      offlineFg.valid,
+      true,
+      "Offline freeGift validation must skip cross-file product lookups gracefully"
+    );
+
+    // Product draft reference warning: drafting frankincense-salve with another live option remaining
+    const draftFgRes = rules.validateEntry(
+      "products",
+      {
+        id: "frankincense-salve",
+        name: "Frankincense Salve",
+        category: "salves",
+        price: 18,
+        ingredients: ["Beeswax"],
+        draft: true
+      },
+      freeGiftCtx
+    );
+    assert.strictEqual(
+      draftFgRes.valid,
+      true,
+      "Drafting a free gift option must remain saveable (non-blocking warning)"
+    );
+    const fgDraftWarns = draftFgRes.warnings.filter(
+      (w) => w.ruleId === "product-draft-referenced-free-gift"
+    );
+    assert.strictEqual(
+      fgDraftWarns.length,
+      1,
+      "Drafting frankincense-salve must emit product-draft-referenced-free-gift warning"
+    );
+    assert(
+      fgDraftWarns[0].message.includes("shop.freeGift.options"),
+      "Warning must name shop.freeGift.options"
+    );
+    assert(
+      !/leaves zero/i.test(fgDraftWarns[0].message),
+      "Warning must not say zero options remain when sleep-salve is still live and in stock"
+    );
+
+    // Drafting the last remaining live in-stock free gift option highlights zero remaining options
+    const lastOptionCtx = Object.assign({}, freeGiftCtx, {
+      freeGift: {
+        threshold: 60,
+        name: "Free Handcrafted Pocket Salve",
+        options: ["frankincense-salve", "oos-salve"]
+      }
+    });
+    const lastDraftRes = rules.validateProductDraftReferences(
+      { id: "frankincense-salve", name: "Frankincense Salve", draft: true },
+      lastOptionCtx
+    );
+    const lastFgWarn = lastDraftRes.find((w) => w.ruleId === "product-draft-referenced-free-gift");
+    assert(lastFgWarn, "Drafting the last live in-stock free gift option must emit warning");
+    assert(
+      /zero live in-stock/i.test(lastFgWarn.message),
+      "Warning must highlight when drafting leaves zero live in-stock gift options"
+    );
+
+    // No free gift draft warning when freeGift threshold is 0
+    const offDraftCtx = Object.assign({}, freeGiftCtx, {
+      freeGift: {
+        threshold: 0,
+        name: "Free Handcrafted Pocket Salve",
+        options: ["frankincense-salve"]
+      }
+    });
+    const offDraftRes = rules.validateProductDraftReferences(
+      { id: "frankincense-salve", name: "Frankincense Salve", draft: true },
+      offDraftCtx
+    );
+    assert.strictEqual(
+      offDraftRes.filter((w) => w.ruleId === "product-draft-referenced-free-gift").length,
+      0,
+      "Drafting a product must not emit free gift warning when freeGift.threshold is 0"
+    );
+  }
+  console.log("✓ shop.freeGift validation & product draft reference warnings verified");
 
   console.log("==================================================");
   console.log("Shared CMS Validation Rules: All tests passed.");

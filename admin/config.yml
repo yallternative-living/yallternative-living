@@ -735,7 +735,7 @@ collections:
       # Optional Google Shopping MPN code; left declared as hidden so Sveltia
       # preserves any existing value instead of dropping it on save. Defaults
       # to the product ID at build time when blank.
-      - { name: mpn, widget: hidden, required: false }
+      - { name: mpn, widget: hidden }
       - name: etsyUrl
         label: "Etsy listing link"
         widget: string
@@ -1723,13 +1723,7 @@ singletons:
               hint: "Optional final day for weekend events."
             }
           - { name: dateLabel, label: "Date as shown", widget: string, hint: "e.g. June 2026" }
-          - {
-              name: emoji,
-              label: "Event icon (optional)",
-              widget: string,
-              required: false,
-              hint: "Optional single emoji shown beside the event, e.g. 🌲."
-            }
+          - { name: emoji, widget: hidden, required: false }
           - { name: location, label: "Location", widget: string, required: false }
           - {
               name: venue,
@@ -1752,13 +1746,13 @@ singletons:
               required: false
             }
           - { name: type, label: "Type", widget: string, required: false }
-          - { name: url, label: "Link", widget: string, type: url, required: false }
+          - { name: url, widget: hidden, required: false }
           - {
               name: note,
               label: "Note",
               widget: text,
               required: false,
-              hint: "One or two friendly sentences shown on the Events page and calendar invite."
+              hint: "One or two friendly sentences shown on the Events page."
             }
           # readonly: same event id as "Upcoming pop-ups" above -- carried
           # across on archive, and now build-generated if it's ever blank.
@@ -2919,11 +2913,7 @@ singletons:
             collapsed: true
             fields:
               - { name: giftSetsTitle, label: "“Gift Sets” heading", widget: string }
-              - {
-                  name: faqBannerTitle,
-                  label: "“Got Questions?” banner heading",
-                  widget: string
-                }
+              - { name: faqBannerTitle, widget: hidden, required: false }
               - { name: customTitle, label: "Custom Orders band — heading", widget: string }
               - { name: customText, label: "Custom Orders band — text", widget: text }
               - { name: reviewsTitle, label: "“Customer Reviews” heading", widget: string }
@@ -3290,11 +3280,11 @@ singletons:
         min: 1
         label_singular: Question
         collapsed: true
-        summary: "{{fields.step}}. {{fields.title}}"
+        summary: "{{fields.title}}"
         fields:
           - { name: title, label: "Question", widget: string }
           - { name: subtitle, label: "Question subtitle", widget: string, required: false }
-          - { name: step, label: "Step number", widget: number, value_type: int, min: 1, max: 20, hint: "The order the questions are asked in, starting at 1." }
+          - { name: step, widget: hidden, required: false }
           - name: type
             label: "Step mode"
             widget: select
@@ -3438,9 +3428,9 @@ singletons:
               # Internal quiz keys: hidden so editors cannot accidentally break
               # quiz links or scoring; left declared so Sveltia preserves saved
               # values, and blank entries are auto-slugged on save and at build.
-              - { name: value, widget: hidden, required: false }
-          - { name: id, widget: hidden, required: false }
-          - { name: name, widget: hidden, required: false }
+              - { name: value, widget: hidden }
+          - { name: id, widget: hidden }
+          - { name: name, widget: hidden }
 
   # ==================================================================
   # 8. SOCIAL FEED BACKUP (shown if Behold feed is blank or unreachable)

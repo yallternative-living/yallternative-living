@@ -105,6 +105,7 @@ const {
   QuizPreview,
   SocialFeedPreview,
   ALL_PREVIEWS,
+  SEARCH_CHIP_ICON_SPECS,
   sanitizeImageUrl,
   setCatalogData,
   resetCatalogData
@@ -112,6 +113,7 @@ const {
 
 let passed = 0;
 let failed = 0;
+const asyncTests = [];
 
 function runTest(name, fn) {
   try {
@@ -123,6 +125,10 @@ function runTest(name, fn) {
     console.error(`  ✗ ${name}`);
     console.error(`    ${err.message}`);
   }
+}
+
+function runAsyncTest(name, fn) {
+  asyncTests.push({ name, fn });
 }
 
 console.log("Running Sveltia CMS Preview Red-Team & Adversarial Fuzzing Tests...\n");
@@ -348,8 +354,34 @@ runTest("Caps gallery dots at MAX_GALLERY_DOTS (8) when 100 images provided", ()
     entry: { data: { images: massiveImages } }
   });
   const vdom = inst.render();
-  const dots = findNodesByClass(vdom, "card-gallery-dot");
+  const cardMedia = findNodesByClass(vdom, "card-media")[0];
+  assert(cardMedia, "ProductPreview must render .card-media");
+  const galleries = findNodesByClass(cardMedia, "card-gallery");
+  assert.strictEqual(galleries.length, 1, "Multi-photo preview must render one .card-gallery");
+  assert.strictEqual(
+    findNodesByType(galleries[0], "img").length,
+    1,
+    ".card-gallery must wrap the preview <img>"
+  );
+  assert.strictEqual(
+    findNodesByClass(galleries[0], "card-gallery-dots").length,
+    1,
+    ".card-gallery must wrap .card-gallery-dots"
+  );
+  const dots = findNodesByClass(galleries[0], "card-gallery-dot");
   assert.strictEqual(dots.length, 8, "Gallery dots must be capped at 8 to prevent DOM overflow");
+  assert.strictEqual(
+    dots[0].props["aria-pressed"],
+    "true",
+    "Active dot must have aria-pressed=true"
+  );
+  for (let i = 1; i < dots.length; i++) {
+    assert.strictEqual(
+      dots[i].props["aria-pressed"],
+      "false",
+      `Inactive dot ${i} must have aria-pressed=false`
+    );
+  }
 });
 
 runTest("Caps ingredients list at MAX_INGREDIENTS (100) and filters non-primitives", () => {
@@ -3601,6 +3633,132 @@ runTest(
   }
 );
 
+runAsyncTest(
+  "QuizPreview resolves human concern names and live renames from cms-labels.js startup sync and storeConfig saves",
+  async () => {
+    const cmsLabels = require("../admin/cms-labels.js");
+    const prevFetch = global.fetch;
+    const prevPreviews = global.window.YL_CMS_PREVIEWS;
+    const prevLocation = global.window.location;
+    const prevLocalStorage = global.window.localStorage;
+
+    const quizEntry = {
+      title: "Apothecary Match",
+      questions: [
+        {
+          title: "What do you need?",
+          options: [
+            {
+              label: "Deep Sleep",
+              shopConcern: "sleep-relaxation",
+              scoreWeight: 8
+            }
+          ]
+        }
+      ]
+    };
+
+    try {
+      resetCatalogData();
+      cmsLabels.invalidateValidationContext();
+      global.window.YL_CMS_PREVIEWS = { setCatalogData };
+      global.window.location = { hostname: "localhost" };
+      global.window.localStorage = {
+        getItem: () => null,
+        setItem: () => {},
+        removeItem: () => {}
+      };
+      global.fetch = async (url) => {
+        if (url === "/assets/data/products.json") {
+          return { ok: true, status: 200, json: async () => ({ products: [] }) };
+        }
+        if (url === "/assets/data/catalog-config.json") {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              categories: [{ id: "salves", label: "Salves" }],
+              concerns: [{ id: "sleep-relaxation", name: "Sleep & Wind-Down", icon: "🌙" }],
+              sales: [],
+              bundles: []
+            })
+          };
+        }
+        return { ok: true, status: 200, json: async () => ({}) };
+      };
+
+      const inst = new QuizPreview({ entry: { data: quizEntry } });
+      inst.componentDidMount();
+
+      // Startup sync pushes concerns through pushCatalogSnapshotToPreviews -> setCatalogData
+      await cmsLabels.loadValidationContext();
+      const startupChips = findNodesByClass(
+        findNodesByClass(findNodesByClass(inst.render(), "cms-quiz-step")[0], "cms-mini-card")[0],
+        "cms-stat-pill"
+      ).map(extractText);
+      assert(
+        startupChips.includes("Shop shelf: Sleep & Wind-Down"),
+        "QuizPreview must render human concern name after cms-labels startup sync"
+      );
+
+      // Live storeConfig edit renames the concern
+      cmsLabels.recordSessionSave("storeConfig", {
+        categories: [{ id: "salves", label: "Salves" }],
+        concerns: [{ id: "sleep-relaxation", name: "Nighttime Calm", icon: "🌙" }],
+        sales: [],
+        bundles: []
+      });
+      const renamedChips = findNodesByClass(
+        findNodesByClass(findNodesByClass(inst.render(), "cms-quiz-step")[0], "cms-mini-card")[0],
+        "cms-stat-pill"
+      ).map(extractText);
+      assert(
+        renamedChips.includes("Shop shelf: Nighttime Calm") &&
+          !renamedChips.includes("Shop shelf: Sleep & Wind-Down"),
+        "QuizPreview must reflect live concern rename from recordSessionSave('storeConfig')"
+      );
+
+      // Clearing all concerns reverts cleanly to raw slug
+      cmsLabels.recordSessionSave("storeConfig", {
+        categories: [{ id: "salves", label: "Salves" }],
+        concerns: [],
+        sales: [],
+        bundles: []
+      });
+      const clearedChips = findNodesByClass(
+        findNodesByClass(findNodesByClass(inst.render(), "cms-quiz-step")[0], "cms-mini-card")[0],
+        "cms-stat-pill"
+      ).map(extractText);
+      assert(
+        clearedChips.includes("Shop shelf: sleep-relaxation") &&
+          !clearedChips.includes("Shop shelf: Nighttime Calm"),
+        "QuizPreview must fall back to raw slug after clearing concerns via recordSessionSave('storeConfig')"
+      );
+
+      inst.componentWillUnmount();
+    } finally {
+      cmsLabels.invalidateValidationContext();
+      resetCatalogData();
+      global.fetch = prevFetch;
+      if (prevPreviews === undefined) {
+        delete global.window.YL_CMS_PREVIEWS;
+      } else {
+        global.window.YL_CMS_PREVIEWS = prevPreviews;
+      }
+      if (prevLocation === undefined) {
+        delete global.window.location;
+      } else {
+        global.window.location = prevLocation;
+      }
+      if (prevLocalStorage === undefined) {
+        delete global.window.localStorage;
+      } else {
+        global.window.localStorage = prevLocalStorage;
+      }
+    }
+  }
+);
+
 runTest(
   "QuizPreview renders Step 4 allergen multi-select parity, exclusive badge, option icons, and suppresses Weight chips",
   () => {
@@ -3918,7 +4076,11 @@ runTest(
       "Shop fallback link uses resolved catalog product name"
     );
     const img0 = findNodesByType(afterCards[0], "img")[0];
-    assert.strictEqual(img0.props.alt, "Midnight Cedar Salve", "Image alt uses resolved name");
+    assert.strictEqual(
+      img0.props.alt,
+      "Instagram post: No explicit productName",
+      "Image alt follows storefront caption fallback when imageAlt/altText are unset"
+    );
 
     // Explicit productName still takes precedence
     assert(
@@ -4617,11 +4779,14 @@ runTest(
       ),
       `Expected Scent row without scentProfile, got: ${JSON.stringify(scentRowsOnly)}`
     );
-    const fullTextOnly = extractText(vdomScentOnly);
-    assert(!fullTextOnly.includes("dry-skin"), "concerns must remain excluded from PDP preview");
+    const pdpTextOnly = extractText(findNodesByClass(vdomScentOnly, "cms-pdp-details"));
     assert(
-      !fullTextOnly.includes("muscle-tension"),
-      "concerns must remain excluded from PDP preview"
+      !pdpTextOnly.includes("dry-skin"),
+      "concerns must remain excluded from PDP scent details"
+    );
+    assert(
+      !pdpTextOnly.includes("muscle-tension"),
+      "concerns must remain excluded from PDP scent details"
     );
 
     // 2. Scent alongside scentProfile renders Scent row plus note rows
@@ -5239,6 +5404,11 @@ runTest(
       4,
       "Duplicate primary URL must be deduplicated, leaving 4 unique slides"
     );
+    assert.deepStrictEqual(
+      dots0.map((d) => d.props["aria-pressed"]),
+      ["true", "false", "false", "false"],
+      "Initial aria-pressed state must mark dot 0 active"
+    );
     const img0 = findNodesByType(vdom0, "img")[0];
     assert.strictEqual(img0.props.src, "/assets/img/beard-main.jpg");
     assert.strictEqual(img0.props.alt, "2 oz amber tin of Bourbon Beard Salve");
@@ -5246,23 +5416,136 @@ runTest(
     // Click dot 1 -> custom per-photo alt
     dots0[1].props.onClick();
     const vdom1 = inst.render();
+    const dots1 = findNodesByClass(vdom1, "card-gallery-dot");
+    assert.deepStrictEqual(
+      dots1.map((d) => d.props["aria-pressed"]),
+      ["false", "true", "false", "false"],
+      "Clicking dot 1 must update aria-pressed"
+    );
     const img1 = findNodesByType(vdom1, "img")[0];
     assert.strictEqual(img1.props.src, "/assets/img/beard-open.jpg");
     assert.strictEqual(img1.props.alt, "Open tin showing golden beeswax texture");
 
     // Click dot 2 -> blank alt falls back to nameText (not data.imageAlt)
-    findNodesByClass(vdom1, "card-gallery-dot")[2].props.onClick();
+    dots1[2].props.onClick();
     const vdom2 = inst.render();
+    const dots2 = findNodesByClass(vdom2, "card-gallery-dot");
+    assert.deepStrictEqual(
+      dots2.map((d) => d.props["aria-pressed"]),
+      ["false", "false", "true", "false"],
+      "Clicking dot 2 must update aria-pressed"
+    );
     const img2 = findNodesByType(vdom2, "img")[0];
     assert.strictEqual(img2.props.src, "/assets/img/beard-label.jpg");
     assert.strictEqual(img2.props.alt, "Bourbon Beard Salve");
 
     // Click dot 3 -> string path entry falls back to nameText
-    findNodesByClass(vdom2, "card-gallery-dot")[3].props.onClick();
+    dots2[3].props.onClick();
     const vdom3 = inst.render();
+    const dots3 = findNodesByClass(vdom3, "card-gallery-dot");
+    assert.deepStrictEqual(
+      dots3.map((d) => d.props["aria-pressed"]),
+      ["false", "false", "false", "true"],
+      "Clicking dot 3 must update aria-pressed"
+    );
     const img3 = findNodesByType(vdom3, "img")[0];
     assert.strictEqual(img3.props.src, "/assets/img/beard-lifestyle.jpg");
     assert.strictEqual(img3.props.alt, "Bourbon Beard Salve");
+  }
+);
+
+runTest(
+  "ProductPreview wraps multi-photo img and dots in .card-gallery, omits wrapper for single-photo, and keeps .card-flag inside .card-media",
+  () => {
+    const multiInst = new ProductPreview({
+      entry: {
+        data: {
+          id: "backroad-soak",
+          name: "Backroad Recovery Epsom Salt Soak",
+          image: "assets/img/backroad-soak.jpg",
+          images: [{ photo: "assets/img/backroad-soak-alt1.jpg" }],
+          tags: ["bestseller"]
+        }
+      }
+    });
+    const multiVdom = multiInst.render();
+    const multiCard = findNodesByClass(multiVdom, "card")[0];
+    const multiMedia = findNodesByClass(multiVdom, "card-media")[0];
+    assert(multiCard && multiMedia, "Multi-photo preview must render .card and .card-media");
+    assert.strictEqual(
+      multiCard.props["data-id"],
+      undefined,
+      "Preview card must not expose data-id"
+    );
+
+    const directGallery = multiMedia.children.find(
+      (c) => c.props && c.props.className === "card-gallery"
+    );
+    assert(directGallery, "Multi-photo .card-media must contain direct child .card-gallery");
+    assert.strictEqual(
+      directGallery.props["data-product-id"],
+      undefined,
+      ".card-gallery must not expose data-product-id"
+    );
+    assert.strictEqual(
+      directGallery.props["data-id"],
+      undefined,
+      ".card-gallery must not expose data-id"
+    );
+    assert(
+      directGallery.children.some((c) => c.type === "img"),
+      ".card-gallery must directly contain <img>"
+    );
+    assert(
+      directGallery.children.some((c) => c.props && c.props.className === "card-gallery-dots"),
+      ".card-gallery must directly contain .card-gallery-dots"
+    );
+    assert(
+      multiMedia.children.some(
+        (c) => c.props && c.props.className && c.props.className.split(" ").includes("card-flag")
+      ),
+      ".card-flag must remain a direct child of .card-media"
+    );
+    assert.strictEqual(
+      findNodesByClass(directGallery, "card-flag").length,
+      0,
+      ".card-flag must not be nested inside .card-gallery"
+    );
+
+    // Single-photo product omits .card-gallery and keeps <img> and .card-flag directly in .card-media
+    const singleInst = new ProductPreview({
+      entry: {
+        data: {
+          id: "single-salve",
+          name: "Single Photo Salve",
+          image: "assets/img/single-salve.jpg",
+          tags: ["bestseller"]
+        }
+      }
+    });
+    const singleVdom = singleInst.render();
+    const singleMedia = findNodesByClass(singleVdom, "card-media")[0];
+    assert(singleMedia, "Single-photo preview must render .card-media");
+    assert.strictEqual(
+      findNodesByClass(singleVdom, "card-gallery").length,
+      0,
+      "Single-photo preview must omit .card-gallery"
+    );
+    assert.strictEqual(
+      findNodesByClass(singleVdom, "card-gallery-dots").length,
+      0,
+      "Single-photo preview must omit .card-gallery-dots"
+    );
+    assert(
+      singleMedia.children.some((c) => c.type === "img"),
+      "Single-photo .card-media must directly contain <img>"
+    );
+    assert(
+      singleMedia.children.some(
+        (c) => c.props && c.props.className && c.props.className.split(" ").includes("card-flag")
+      ),
+      "Single-photo .card-flag must remain a direct child of .card-media"
+    );
   }
 );
 
@@ -5676,8 +5959,1059 @@ runTest(
   }
 );
 
-console.log(`\nRed-Team Test Summary: ${passed} passed, ${failed} failed.\n`);
+console.log("\n16. Contact Sections, Search Chip Icons & Social Feed Alt Parity:");
 
-if (failed > 0) {
-  process.exit(1);
-}
+runTest(
+  "ContentPreview renders all six Contact section fields without shadowing directTitle",
+  () => {
+    const vdom = new ContentPreview({
+      entry: {
+        data: {
+          contact: {
+            heroTitle: "Let's Talk, Y'all",
+            heroIntro: "Reach out anytime.",
+            email: "hello@yallternativeliving.com",
+            sections: {
+              formTitle: "Send a Message",
+              formDesc: "We usually reply within two business days.",
+              directTitle: "Direct & Socials",
+              findTitle: "Find Us In Person",
+              findText1: "Based in Landrum, SC, popping up at local markets.",
+              findText2: "Follow @yallternativeliving on socials to see where we're heading next.",
+              closingTitle: "Can't Wait To Hear From You",
+              closingText:
+                "While you wait on us to write back, go on and treat yourself to small-batch salves."
+            }
+          }
+        }
+      }
+    }).render();
+
+    const contactSection = findNodesByClass(vdom, "cms-section-card").find(
+      (n) => n.props && n.props["data-content-section"] === "contact"
+    );
+    assert(contactSection, "Contact section card must render");
+
+    const miniCards = findNodesByClass(contactSection, "cms-mini-card");
+    assert.strictEqual(
+      miniCards.length,
+      4,
+      "Contact section must render 4 distinct cards (form, direct, find, closing)"
+    );
+
+    const byType = {};
+    miniCards.forEach((card) => {
+      byType[card.props["data-contact-card"]] = extractText(card);
+    });
+
+    assert(byType.form.includes("Send a Message"), "Form card renders formTitle");
+    assert(
+      byType.form.includes("We usually reply within two business days."),
+      "Form card renders formDesc"
+    );
+    assert(
+      !byType.form.includes("hello@yallternativeliving.com"),
+      "Email moves to Direct & Socials card rather than Form card"
+    );
+
+    assert(
+      byType.direct.includes("Direct & Socials"),
+      "Direct card renders directTitle without being shadowed by findTitle"
+    );
+    assert(
+      byType.direct.includes("Email: hello@yallternativeliving.com"),
+      "Direct card renders contact.email"
+    );
+
+    assert(byType.find.includes("Find Us In Person"), "Find card renders findTitle");
+    assert(
+      byType.find.includes("Based in Landrum, SC, popping up at local markets."),
+      "Find card renders findText1"
+    );
+    assert(
+      byType.find.includes(
+        "Follow @yallternativeliving on socials to see where we're heading next."
+      ),
+      "Find card renders findText2"
+    );
+
+    assert(
+      byType.closing.includes("Can't Wait To Hear From You"),
+      "Closing card renders closingTitle"
+    );
+    assert(
+      byType.closing.includes(
+        "While you wait on us to write back, go on and treat yourself to small-batch salves."
+      ),
+      "Closing card renders closingText"
+    );
+
+    // Closing card also renders when only closingText is populated (closingTitle blank)
+    const closingOnlyTextVdom = new ContentPreview({
+      entry: {
+        data: {
+          contact: {
+            sections: {
+              closingTitle: "",
+              closingText: "Only closing paragraph text"
+            }
+          }
+        }
+      }
+    }).render();
+    const closingOnlyCards = findNodesByClass(closingOnlyTextVdom, "cms-mini-card").filter(
+      (c) => c.props && c.props["data-contact-card"] === "closing"
+    );
+    assert.strictEqual(closingOnlyCards.length, 1, "Closing card renders with closingText alone");
+    assert(extractText(closingOnlyCards[0]).includes("Only closing paragraph text"));
+  }
+);
+
+runTest(
+  "ContentPreview renders all 8 search chip inline SVG icons with sparkle fallback and build-site-data parity",
+  () => {
+    const buildSiteData = require("./build-site-data.js");
+    const storefrontIconKeys = Object.keys(buildSiteData.SEARCH_CHIP_ICONS).sort();
+    const previewIconKeys = Object.keys(SEARCH_CHIP_ICON_SPECS).sort();
+
+    assert.strictEqual(storefrontIconKeys.length, 8, "Expected 8 storefront search chip icons");
+    assert.deepStrictEqual(
+      previewIconKeys,
+      storefrontIconKeys,
+      "Preview SEARCH_CHIP_ICON_SPECS keys must match build-site-data.js SEARCH_CHIP_ICONS"
+    );
+
+    const chips = storefrontIconKeys
+      .map((icon) => ({
+        label: "Chip " + icon,
+        query: icon,
+        icon
+      }))
+      .concat([
+        { label: "Missing Icon", query: "missing" },
+        { label: "Blank Icon", query: "blank", icon: "   " },
+        { label: "Unknown Icon", query: "unknown", icon: "rocket" },
+        { label: "Proto Icon", query: "proto", icon: "toString" },
+        { label: "Dunder Proto", query: "dunder", icon: "__proto__" }
+      ]);
+
+    const vdom = new ContentPreview({
+      entry: {
+        data: {
+          search: {
+            chipsTitle: "Popular Searches",
+            popularChips: chips
+          }
+        }
+      }
+    }).render();
+
+    const searchSection = findNodesByClass(vdom, "cms-section-card").find(
+      (n) => n.props && n.props["data-content-section"] === "search"
+    );
+    assert(searchSection, "Search section card must render");
+
+    const renderedChips = findNodesByClass(searchSection, "cms-search-chip");
+    assert.strictEqual(renderedChips.length, chips.length, "All configured chips must render");
+
+    renderedChips.forEach((chipNode, idx) => {
+      const svgs = findNodesByType(chipNode, "svg");
+      assert.strictEqual(svgs.length, 1, `Chip ${idx} must contain exactly one inline <svg>`);
+      assert.strictEqual(
+        svgs[0].props["aria-hidden"],
+        "true",
+        `Chip ${idx} <svg> must set aria-hidden="true"`
+      );
+      assert(
+        Array.isArray(svgs[0].children) && svgs[0].children.length > 0,
+        `Chip ${idx} <svg> must render vDOM shape children`
+      );
+      const expectedIcon = idx < storefrontIconKeys.length ? storefrontIconKeys[idx] : "sparkle";
+      assert.strictEqual(
+        svgs[0].props["data-search-icon"],
+        expectedIcon,
+        `Chip ${idx} should resolve to icon '${expectedIcon}'`
+      );
+    });
+  }
+);
+
+runTest(
+  "SocialFeedPreview resolves img alt with storefront priority chain and surfaces custom imageAlt note",
+  () => {
+    const longCaption =
+      "A very long Instagram caption about whipping up small-batch lavender shea body butter in Landrum SC for the weekend market.";
+    const vdom = new SocialFeedPreview({
+      entry: {
+        data: {
+          posts: [
+            {
+              image: "assets/img/shea-butter.jpg",
+              imageAlt: "Glass jar of whipped lavender shea body butter on rustic wood table",
+              altText: "Ignored fallback altText",
+              caption: "Ignored caption for alt",
+              handle: "@yallternativeliving",
+              productName: "Lavender Shea Body Butter"
+            },
+            {
+              image: "assets/img/backroad-soak.jpg",
+              imageAlt: "   ",
+              altText: "Synced Instagram alt text",
+              caption: "Caption should not override altText",
+              handle: "@yallternativeliving"
+            },
+            {
+              image: "assets/img/sleep-salve.jpg",
+              imageAlt: "",
+              altText: "",
+              caption: longCaption,
+              handle: "@yallternativeliving"
+            },
+            {
+              image: "assets/img/sleep-salve.jpg",
+              imageAlt: { malicious: true },
+              altText: null,
+              caption: "",
+              handle: "@yallternativeliving",
+              productName: "Sleep Salve"
+            }
+          ]
+        }
+      }
+    }).render();
+
+    const cards = findNodesByClass(vdom, "cms-social-card");
+    assert.strictEqual(cards.length, 4, "All 4 social feed cards must render");
+
+    // Card 0: post.imageAlt wins and renders muted Alt note
+    const img0 = findNodesByType(cards[0], "img")[0];
+    assert.strictEqual(
+      img0.props.alt,
+      "Glass jar of whipped lavender shea body butter on rustic wood table"
+    );
+    const altNotes0 = findNodesByClass(cards[0], "cms-social-alt-note");
+    assert.strictEqual(altNotes0.length, 1, "Custom imageAlt renders muted alt note");
+    assert.strictEqual(
+      extractText(altNotes0[0]),
+      "Alt: Glass jar of whipped lavender shea body butter on rustic wood table"
+    );
+
+    // Card 1: whitespace imageAlt falls back to post.altText and omits muted alt note
+    const img1 = findNodesByType(cards[1], "img")[0];
+    assert.strictEqual(img1.props.alt, "Synced Instagram alt text");
+    assert.strictEqual(
+      findNodesByClass(cards[1], "cms-social-alt-note").length,
+      0,
+      "Blank imageAlt must not render muted alt note"
+    );
+
+    // Card 2: falls back to 80-char caption snippet and omits muted alt note
+    const img2 = findNodesByType(cards[2], "img")[0];
+    assert.strictEqual(img2.props.alt, "Instagram post: " + longCaption.slice(0, 80));
+    assert.strictEqual(findNodesByClass(cards[2], "cms-social-alt-note").length, 0);
+
+    // Card 3: falls back to default customer post label (not prodName || handle) and omits alt note
+    const img3 = findNodesByType(cards[3], "img")[0];
+    assert.strictEqual(img3.props.alt, "Y'allternative Living customer post");
+    assert.strictEqual(findNodesByClass(cards[3], "cms-social-alt-note").length, 0);
+  }
+);
+
+// --- SECTION 17: STAR ATTRIBUTE & JOURNAL H3 TYPOGRAPHY PARITY ---
+console.log("\n17. Star Attribute & Journal H3 Typography Parity:");
+
+runTest(
+  "ProductPreview emits half-up data-stars (0..5) and 5-char forced-colors fallback on .card-rating > span:first-child",
+  () => {
+    const cases = [
+      { value: 0, expectedStars: "0", expectedGlyphs: "☆☆☆☆☆" },
+      { value: 2.4, expectedStars: "2", expectedGlyphs: "★★☆☆☆" },
+      { value: 2.5, expectedStars: "3", expectedGlyphs: "★★★☆☆" },
+      { value: 3.0, expectedStars: "3", expectedGlyphs: "★★★☆☆" },
+      { value: 4.2, expectedStars: "4", expectedGlyphs: "★★★★☆" },
+      { value: 5.0, expectedStars: "5", expectedGlyphs: "★★★★★" },
+      { value: -2, expectedStars: "0", expectedGlyphs: "☆☆☆☆☆" },
+      { value: 9.9, expectedStars: "5", expectedGlyphs: "★★★★★" },
+      { value: NaN, expectedStars: "5", expectedGlyphs: "★★★★★" }
+    ];
+
+    for (const tc of cases) {
+      const vdom = new ProductPreview({
+        entry: { data: { name: "Test Balm", rating: { value: tc.value, count: 7 } } }
+      }).render();
+      const ratingBlocks = findNodesByClass(vdom, "card-rating");
+      assert.strictEqual(ratingBlocks.length, 1, `Expected 1 .card-rating for value=${tc.value}`);
+      const starSpan = ratingBlocks[0].children[0];
+      assert.strictEqual(starSpan.type, "span", "First child of .card-rating must be a <span>");
+      assert.strictEqual(
+        starSpan.props["data-stars"],
+        tc.expectedStars,
+        `ProductPreview rating ${tc.value} must emit data-stars="${tc.expectedStars}"`
+      );
+      assert.strictEqual(
+        starSpan.props["aria-hidden"],
+        "true",
+        "Star span must remain aria-hidden='true'"
+      );
+      const glyphText = extractText(starSpan);
+      assert.strictEqual(
+        glyphText,
+        tc.expectedGlyphs,
+        `ProductPreview rating ${tc.value} must keep 5-char fallback "${tc.expectedGlyphs}"`
+      );
+      assert.strictEqual(glyphText.length, 5, "Forced-colors star fallback must be 5 characters");
+    }
+  }
+);
+
+runTest(
+  "StoreConfigPreview renders .stars with half-up data-stars and 5-char fallback inside shop rating pill",
+  () => {
+    const cases = [
+      { rating: 0, count: 3, expectedStars: "0", expectedGlyphs: "☆☆☆☆☆" },
+      { rating: 2.4, count: 10, expectedStars: "2", expectedGlyphs: "★★☆☆☆" },
+      { rating: 2.5, count: 10, expectedStars: "3", expectedGlyphs: "★★★☆☆" },
+      { rating: 4.9, count: 42, expectedStars: "5", expectedGlyphs: "★★★★★" }
+    ];
+
+    for (const tc of cases) {
+      const vdom = new StoreConfigPreview({
+        entry: { data: { shop: { rating: tc.rating, reviewCount: tc.count } } }
+      }).render();
+      const pills = findNodesByClass(vdom, "cms-stat-pill");
+      assert(pills.length >= 1, "StoreConfigPreview must render stat pills");
+      const ratingPill = pills[0];
+      const starNodes = findNodesByClass(ratingPill, "stars");
+      assert.strictEqual(
+        starNodes.length,
+        1,
+        `StoreConfigPreview rating pill must contain a .stars node for rating=${tc.rating}`
+      );
+      assert.strictEqual(starNodes[0].props["data-stars"], tc.expectedStars);
+      assert.strictEqual(starNodes[0].props["aria-hidden"], "true");
+      assert.strictEqual(extractText(starNodes[0]), tc.expectedGlyphs);
+      assert(
+        extractText(ratingPill).includes(`${tc.rating.toFixed(1)} (${tc.count} reviews)`),
+        "Rating pill must retain numeric rating and review count text"
+      );
+    }
+  }
+);
+
+runTest(
+  "ReviewsPreview renders .stars with accurate data-stars on summary pill and every review card with zero .cms-review-stars",
+  () => {
+    // Average of [0, 2.4, 2.5, 4.2, 5.0] = 14.1 / 5 = 2.82 -> rounds half-up to "3"
+    const reviews = [
+      { name: "Zero Star", rating: 0, text: "Not for me" },
+      { name: "Two Four", rating: 2.4, text: "Okay" },
+      { name: "Two Five", rating: 2.5, text: "Half up to 3" },
+      { name: "Four Two", rating: 4.2, text: "Great" },
+      { name: "Five Zero", rating: 5.0, text: "Amazing" }
+    ];
+    const expectedCardStars = [
+      { stars: "0", glyphs: "☆☆☆☆☆" },
+      { stars: "2", glyphs: "★★☆☆☆" },
+      { stars: "3", glyphs: "★★★☆☆" },
+      { stars: "4", glyphs: "★★★★☆" },
+      { stars: "5", glyphs: "★★★★★" }
+    ];
+
+    const vdom = new ReviewsPreview({ entry: { data: { reviews } } }).render();
+
+    assert.strictEqual(
+      findNodesByClass(vdom, "cms-review-stars").length,
+      0,
+      "ReviewsPreview must emit zero obsolete .cms-review-stars nodes"
+    );
+
+    const pills = findNodesByClass(vdom, "cms-stat-pill");
+    assert.strictEqual(pills.length, 1, "ReviewsPreview must render the average rating pill");
+    const avgStars = findNodesByClass(pills[0], "stars");
+    assert.strictEqual(avgStars.length, 1, "Average rating pill must contain a .stars node");
+    assert.strictEqual(avgStars[0].props["data-stars"], "3", "Average 2.82 must round to 3 stars");
+    assert.strictEqual(avgStars[0].props["aria-hidden"], "true");
+    assert.strictEqual(extractText(avgStars[0]), "★★★☆☆");
+
+    const cards = findNodesByClass(vdom, "cms-review-card");
+    assert.strictEqual(cards.length, reviews.length, "All review cards must render");
+    cards.forEach((card, idx) => {
+      const head = findNodesByClass(card, "cms-review-head")[0];
+      assert(head, `Review card ${idx} must have .cms-review-head`);
+      const cardStars = findNodesByClass(head, "stars");
+      assert.strictEqual(cardStars.length, 1, `Review card ${idx} header must contain 1 .stars`);
+      assert.strictEqual(cardStars[0].props["data-stars"], expectedCardStars[idx].stars);
+      assert.strictEqual(cardStars[0].props["aria-hidden"], "true");
+      assert.strictEqual(extractText(cardStars[0]), expectedCardStars[idx].glyphs);
+    });
+  }
+);
+
+// --- SECTION 18: ALL 12 PREVIOUSLY OMITTED STOREFRONT PREVIEW FIELDS ---
+console.log("\n18. All 12 Storefront-Visible Preview Fields & Adversarial Defenses:");
+
+runTest(
+  "StoreConfigPreview renders shop.sales, sanitized inert shop.etsyShopUrl, faq[].category, bundles[].concerns, and productOrder[]",
+  () => {
+    resetCatalogData();
+    setCatalogData({
+      products: [
+        { id: "frankincense-salve", name: "Frankincense & Myrrh Salve", price: 18 },
+        { id: "backroad-soak", name: "Backroad Botanical Soak", price: 16 }
+      ],
+      concerns: [
+        { id: "dry-skin", name: "Dry Skin Relief", icon: "💧" },
+        { id: "sleep-relaxation", name: "Wind-Down & Relaxation", icon: "🌙" }
+      ]
+    });
+
+    const entryData = {
+      shop: {
+        name: "Y'allternative Living",
+        rating: 4.9,
+        reviewCount: 42,
+        sales: 325,
+        etsyShopUrl: "https://www.etsy.com/shop/YallternativeLivinCO"
+      },
+      concerns: [{ id: "local-vibe", name: "Porch Nights", icon: "🕯️" }],
+      bundles: [
+        {
+          id: "starter-set",
+          name: "Starter Set",
+          productIds: ["frankincense-salve", "backroad-soak"],
+          price: 30,
+          concerns: ["dry-skin", "local-vibe", "unmapped-vibe", "toString", "__proto__"]
+        }
+      ],
+      productOrder: ["frankincense-salve", "backroad-soak", "missing-id", "constructor"],
+      faq: [
+        { category: "Shipping & Markets", question: "Where do you ship?", answer: "Landrum, SC." },
+        { category: "   ", question: "Blank category?", answer: "Defaults to General." },
+        { question: "Omitted category?", answer: "Also defaults to General." }
+      ]
+    };
+
+    ["dark", "light"].forEach((theme) => {
+      const inst = new StoreConfigPreview({ entry: { data: entryData } });
+      inst.setState({ previewTheme: theme });
+      const vdom = inst.render();
+
+      // 1. shop.sales
+      const salesPills = findNodesByClass(vdom, "cms-etsy-sales-pill");
+      assert.strictEqual(salesPills.length, 1, `sales pill renders in ${theme}`);
+      assert.strictEqual(extractText(salesPills[0]).trim(), "325+ orders");
+
+      // 2. shop.etsyShopUrl (sanitized + inert)
+      const etsyLinks = findNodesByClass(vdom, "cms-etsy-link");
+      assert.strictEqual(etsyLinks.length, 1, `Etsy link renders in ${theme}`);
+      assert.strictEqual(etsyLinks[0].type, "a");
+      assert.strictEqual(etsyLinks[0].props.href, "https://www.etsy.com/shop/YallternativeLivinCO");
+      let prevented = false;
+      etsyLinks[0].props.onClick({ preventDefault: () => (prevented = true) });
+      assert.strictEqual(prevented, true, "Etsy preview link must remain inert");
+
+      // 3. faq[].category
+      const faqCats = findNodesByClass(vdom, "cms-faq-category-pill").map((n) =>
+        extractText(n).trim()
+      );
+      assert.deepStrictEqual(faqCats, ["Shipping & Markets", "General", "General"]);
+
+      // 4. bundles[].concerns
+      const bundleConcernChips = findNodesByClass(vdom, "cms-bundle-concerns")[0];
+      assert(bundleConcernChips, `bundle concerns container renders in ${theme}`);
+      const chipTexts = findNodesByClass(bundleConcernChips, "cms-vibe-chip").map((n) =>
+        extractText(n).trim()
+      );
+      assert.deepStrictEqual(chipTexts, [
+        "💧 Dry Skin Relief",
+        "🕯️ Porch Nights",
+        "unmapped-vibe",
+        "toString",
+        "__proto__"
+      ]);
+
+      // 5. productOrder[]
+      const orderItems = findNodesByClass(vdom, "cms-product-order-item").map((n) =>
+        extractText(n).trim()
+      );
+      assert.deepStrictEqual(orderItems, [
+        "1. Frankincense & Myrrh Salve",
+        "2. Backroad Botanical Soak",
+        "3. Missing product (missing-id)",
+        "4. Missing product (constructor)"
+      ]);
+      assert(
+        !extractText(vdom).includes("[Function"),
+        "Prototype keys must not leak function bodies"
+      );
+    });
+
+    // Adversarial checks: malicious URL schemes, invalid sales, and list caps
+    [
+      "javascript:alert(1)",
+      "vbscript:msgbox(1)",
+      "//evil.example/shop",
+      "data:text/html,x"
+    ].forEach((badUrl) => {
+      const vdomBadUrl = new StoreConfigPreview({
+        entry: {
+          data: {
+            shop: { etsyShopUrl: badUrl, sales: 0 }
+          }
+        }
+      }).render();
+      assert.strictEqual(
+        findNodesByClass(vdomBadUrl, "cms-etsy-link").length,
+        0,
+        `Malicious etsyShopUrl must be blocked: ${badUrl}`
+      );
+      assert.strictEqual(
+        findNodesByClass(vdomBadUrl, "cms-etsy-sales-pill").length,
+        0,
+        "Zero sales must omit orders pill"
+      );
+    });
+
+    [false, true, -5, NaN, "  ", { valueOf: () => 99 }].forEach((badSales) => {
+      const vdomBadSales = new StoreConfigPreview({
+        entry: { data: { shop: { sales: badSales } } }
+      }).render();
+      assert.strictEqual(findNodesByClass(vdomBadSales, "cms-etsy-sales-pill").length, 0);
+    });
+
+    const floodVdom = new StoreConfigPreview({
+      entry: {
+        data: {
+          bundles: [
+            {
+              name: "Flood Bundle",
+              concerns: Array.from({ length: 80 }, (_, i) => "vibe-" + i)
+            }
+          ],
+          productOrder: Array.from({ length: 120 }, (_, i) => "prod-" + i)
+        }
+      }
+    }).render();
+    assert.strictEqual(
+      findNodesByClass(floodVdom, "cms-vibe-chip").length,
+      20,
+      "bundles[].concerns must be capped at 20"
+    );
+    assert.strictEqual(
+      findNodesByClass(floodVdom, "cms-product-order-item").length,
+      40,
+      "productOrder must be capped at 40"
+    );
+
+    resetCatalogData();
+  }
+);
+
+runTest(
+  "EventsPreview renders ev.zip across upcoming, workshops, and past without duplicating existing ZIP codes",
+  () => {
+    const vdom = new EventsPreview({
+      entry: {
+        data: {
+          upcoming: [
+            {
+              name: "Spring Market",
+              venue: "Main Plaza",
+              location: "Greenville, SC",
+              address: "100 Main St",
+              zip: "29601"
+            },
+            {
+              name: "Dup Location Market",
+              venue: "Trailblazer Park",
+              location: "Travelers Rest, SC 29690",
+              address: "235 Trailblazer Dr",
+              zip: "29690"
+            }
+          ],
+          workshops: [
+            {
+              name: "Salve Workshop",
+              venue: "Half Rooted",
+              location: "Greenville, SC",
+              address: "1419 Wade Hampton Blvd",
+              zip: "29609"
+            },
+            {
+              name: "Dup Address Workshop",
+              venue: "Studio",
+              location: "Landrum, SC",
+              address: "55 Trade Ave, 29356",
+              zip: "29356"
+            }
+          ],
+          past: [
+            {
+              name: "Holiday Market",
+              venue: "Depot",
+              location: "Spartanburg, SC",
+              address: "298 Magnolia St",
+              zip: "29306"
+            },
+            {
+              name: "Bad Zip Past",
+              venue: "Barn",
+              location: "Tryon, NC",
+              zip: { toString: () => "28782" }
+            }
+          ]
+        }
+      }
+    }).render();
+
+    const places = findNodesByClass(vdom, "cms-event-place").map((n) => extractText(n).trim());
+    assert.strictEqual(places[0], "Main Plaza · Greenville, SC 29601 (100 Main St)");
+    assert.strictEqual(
+      places[1],
+      "Trailblazer Park · Travelers Rest, SC 29690 (235 Trailblazer Dr)"
+    );
+    assert.strictEqual(places[2], "Half Rooted · Greenville, SC 29609 (1419 Wade Hampton Blvd)");
+    assert.strictEqual(places[3], "Studio · Landrum, SC (55 Trade Ave, 29356)");
+    assert.strictEqual(places[4], "Depot · Spartanburg, SC 29306 (298 Magnolia St)");
+    assert.strictEqual(places[5], "Barn · Tryon, NC");
+  }
+);
+
+runTest(
+  "ProductPreview renders featured badge alongside photo flag and resolves concerns as Vibe chips",
+  () => {
+    resetCatalogData();
+    setCatalogData({
+      concerns: [
+        { id: "dry-skin", name: "Dry Skin Relief", icon: "💧" },
+        { id: "sore-muscles", name: "After a Long Day", icon: "🌿" }
+      ]
+    });
+
+    const entryData = {
+      id: "frankincense-salve",
+      name: "Frankincense Salve",
+      category: "salves",
+      price: 18,
+      bestseller: true,
+      featured: true,
+      concerns: ["dry-skin", "sore-muscles", "custom-vibe", "__proto__", "toString"]
+    };
+
+    ["dark", "light"].forEach((theme) => {
+      const inst = new ProductPreview({ entry: { data: entryData } });
+      inst.setState({ previewTheme: theme });
+      const vdom = inst.render();
+
+      const featuredBadges = findNodesByClass(vdom, "cms-featured-badge");
+      assert.strictEqual(featuredBadges.length, 1, `Featured badge renders in ${theme}`);
+      assert(extractText(featuredBadges[0]).includes("Featured"));
+
+      // Existing bestseller photo flag in .card-media stays intact
+      const cardFlags = findNodesByClass(vdom, "card-flag");
+      assert.strictEqual(cardFlags.length, 1, `Bestseller photo flag preserved in ${theme}`);
+      assert.strictEqual(extractText(cardFlags[0]).trim(), "Bestseller");
+
+      // Resolved Vibe chips
+      const vibeChips = findNodesByClass(vdom, "cms-vibe-chip").map((n) => extractText(n).trim());
+      assert.deepStrictEqual(vibeChips, [
+        "💧 Dry Skin Relief",
+        "🌿 After a Long Day",
+        "custom-vibe",
+        "__proto__",
+        "toString"
+      ]);
+    });
+
+    // Non-true featured values must not render badge; concerns list capped at 20
+    const nonFeaturedVdom = new ProductPreview({
+      entry: {
+        data: {
+          name: "Plain Balm",
+          featured: "true",
+          concerns: Array.from({ length: 60 }, (_, i) => "concern-" + i)
+        }
+      }
+    }).render();
+    assert.strictEqual(findNodesByClass(nonFeaturedVdom, "cms-featured-badge").length, 0);
+    assert.strictEqual(findNodesByClass(nonFeaturedVdom, "cms-vibe-chip").length, 20);
+
+    resetCatalogData();
+  }
+);
+
+runTest(
+  "ContentPreview renders search.extraSynonyms key -> terms rows with flood caps and type safety",
+  () => {
+    const inst = new ContentPreview({
+      entry: {
+        data: {
+          search: {
+            chipsTitle: "Popular Searches",
+            popularChips: [{ label: "Sleep", query: "lavender", icon: "moon" }],
+            extraSynonyms: [
+              { key: "bath tea", terms: ["tub tea", "herbal soak"] },
+              { key: "salve", terms: [{ term: "balm" }, "ointment", { bad: true }] },
+              { key: "toString", terms: ["__proto__", "constructor"] },
+              { key: { evil: true }, terms: [] }
+            ]
+          }
+        }
+      }
+    });
+
+    ["dark", "light"].forEach((theme) => {
+      inst.setState({ previewTheme: theme, activeTab: "all" });
+      const vdom = inst.render();
+      const rows = findNodesByClass(vdom, "cms-synonym-row");
+      assert.strictEqual(rows.length, 3, `3 valid synonym rows render in ${theme}`);
+      assert(extractText(rows[0]).includes("bath tea"));
+      assert(extractText(rows[0]).includes("tub tea, herbal soak"));
+      assert(extractText(rows[1]).includes("salve"));
+      assert(extractText(rows[1]).includes("balm, ointment"));
+      assert(extractText(rows[2]).includes("toString"));
+      assert(extractText(rows[2]).includes("__proto__, constructor"));
+      assert(!extractText(vdom).includes("[object Object]"));
+    });
+
+    // Flood cap on both extraSynonyms rows and terms per row
+    const floodVdom = new ContentPreview({
+      entry: {
+        data: {
+          search: {
+            extraSynonyms: Array.from({ length: 80 }, (_, i) => ({
+              key: "key-" + i,
+              terms: Array.from({ length: 80 }, (_, j) => "term-" + j)
+            }))
+          }
+        }
+      }
+    }).render();
+    const floodRows = findNodesByClass(floodVdom, "cms-synonym-row");
+    assert.strictEqual(floodRows.length, 40, "extraSynonyms rows capped at 40");
+    const firstTerms = extractText(findNodesByClass(floodRows[0], "cms-synonym-terms")[0]).split(
+      ", "
+    );
+    assert.strictEqual(firstTerms.length, 40, "extraSynonyms terms per row capped at 40");
+  }
+);
+
+runTest(
+  "Mutating every one of the 12 previously omitted fields produces a distinct VDOM diff",
+  () => {
+    resetCatalogData();
+    const serialize = (PreviewClass, data) =>
+      JSON.stringify(new PreviewClass({ entry: { data } }).render());
+
+    const checks = [
+      [
+        "storeConfig.shop.etsyShopUrl",
+        StoreConfigPreview,
+        { shop: { etsyShopUrl: "https://www.etsy.com/shop/One" } },
+        { shop: { etsyShopUrl: "https://www.etsy.com/shop/Two" } }
+      ],
+      [
+        "storeConfig.shop.sales",
+        StoreConfigPreview,
+        { shop: { sales: 100 } },
+        { shop: { sales: 250 } }
+      ],
+      [
+        "storeConfig.faq[].category",
+        StoreConfigPreview,
+        { faq: [{ category: "Shipping", question: "Q?", answer: "A." }] },
+        { faq: [{ category: "Orders", question: "Q?", answer: "A." }] }
+      ],
+      [
+        "storeConfig.bundles[].concerns",
+        StoreConfigPreview,
+        { bundles: [{ name: "Set", concerns: ["dry-skin"] }] },
+        { bundles: [{ name: "Set", concerns: ["sore-muscles"] }] }
+      ],
+      [
+        "storeConfig.productOrder[]",
+        StoreConfigPreview,
+        { productOrder: ["salve-a", "salve-b"] },
+        { productOrder: ["salve-b", "salve-a"] }
+      ],
+      [
+        "events.upcoming[].zip",
+        EventsPreview,
+        { upcoming: [{ name: "M1", location: "Greenville, SC", zip: "29601" }] },
+        { upcoming: [{ name: "M1", location: "Greenville, SC", zip: "29609" }] }
+      ],
+      [
+        "events.workshops[].zip",
+        EventsPreview,
+        { workshops: [{ name: "W1", location: "Greenville, SC", zip: "29601" }] },
+        { workshops: [{ name: "W1", location: "Greenville, SC", zip: "29609" }] }
+      ],
+      [
+        "events.past[].zip",
+        EventsPreview,
+        { past: [{ name: "P1", location: "Greenville, SC", zip: "29601" }] },
+        { past: [{ name: "P1", location: "Greenville, SC", zip: "29609" }] }
+      ],
+      [
+        "products.featured",
+        ProductPreview,
+        { name: "Balm", featured: false },
+        { name: "Balm", featured: true }
+      ],
+      [
+        "products.concerns",
+        ProductPreview,
+        { name: "Balm", concerns: ["dry-skin"] },
+        { name: "Balm", concerns: ["sore-muscles"] }
+      ],
+      [
+        "content.search.extraSynonyms[].key",
+        ContentPreview,
+        { search: { extraSynonyms: [{ key: "bath tea", terms: ["soak"] }] } },
+        { search: { extraSynonyms: [{ key: "tub soak", terms: ["soak"] }] } }
+      ],
+      [
+        "content.search.extraSynonyms[].terms[]",
+        ContentPreview,
+        { search: { extraSynonyms: [{ key: "bath tea", terms: ["soak"] }] } },
+        { search: { extraSynonyms: [{ key: "bath tea", terms: ["herbal soak"] }] } }
+      ]
+    ];
+
+    checks.forEach(([label, PreviewClass, before, after]) => {
+      assert.notStrictEqual(
+        serialize(PreviewClass, before),
+        serialize(PreviewClass, after),
+        `Mutating ${label} must produce a non-empty VDOM diff`
+      );
+    });
+  }
+);
+
+runTest(
+  "admin/preview.css matches production journal h3 typography, aligns .cms-stat-pill, and removes .cms-review-stars",
+  () => {
+    const previewCssPath = path.join(__dirname, "..", "admin", "preview.css");
+    const previewCss = fs.readFileSync(previewCssPath, "utf8");
+
+    const bodyMatch = previewCss.match(/\.cms-journal-body\s*\{([^}]*)\}/);
+    assert(bodyMatch, "admin/preview.css must define .cms-journal-body");
+    assert(
+      /line-height:\s*1\.68\b/.test(bodyMatch[1]),
+      ".cms-journal-body must set line-height: 1.68"
+    );
+
+    const h3Match = previewCss.match(/\.cms-journal-body\s+h3\s*\{([^}]*)\}/);
+    assert(h3Match, "admin/preview.css must define .cms-journal-body h3");
+    assert(
+      /font-family:\s*var\(--font-body\)/.test(h3Match[1]),
+      ".cms-journal-body h3 must use var(--font-body)"
+    );
+    assert(
+      /font-weight:\s*700\b/.test(h3Match[1]),
+      ".cms-journal-body h3 must use font-weight: 700"
+    );
+    assert(
+      /font-size:\s*1\.2rem\b/.test(h3Match[1]),
+      ".cms-journal-body h3 must use font-size: 1.2rem"
+    );
+
+    const pillMatch = previewCss.match(/\.cms-stat-pill\s*\{([^}]*display:\s*inline-flex[^}]*)\}/);
+    assert(pillMatch, ".cms-stat-pill must define display: inline-flex for star alignment");
+    assert(
+      /align-items:\s*center\b/.test(pillMatch[1]),
+      ".cms-stat-pill must vertically center stars with align-items: center"
+    );
+
+    assert(
+      !/\.cms-review-stars\b/.test(previewCss),
+      "Obsolete .cms-review-stars rule must be removed from admin/preview.css"
+    );
+  }
+);
+
+runTest(
+  "admin/preview.css aligns light-mode product preview card colors with storefront tokens",
+  () => {
+    const previewCssPath = path.join(__dirname, "..", "admin", "preview.css");
+    const stylesCssPath = path.join(__dirname, "..", "assets", "css", "styles.css");
+    const previewCss = fs.readFileSync(previewCssPath, "utf8");
+    const stylesCss = fs.readFileSync(stylesCssPath, "utf8");
+
+    const extractBalancedBlock = (css, headerRe) => {
+      const m = headerRe.exec(css);
+      if (!m) return null;
+      const openIdx = m.index + m[0].length - 1;
+      let depth = 0;
+      for (let i = openIdx; i < css.length; i++) {
+        if (css[i] === "{") depth++;
+        else if (css[i] === "}") {
+          depth--;
+          if (depth === 0) return css.slice(openIdx + 1, i);
+        }
+      }
+      return null;
+    };
+
+    const previewLightBlock = extractBalancedBlock(
+      previewCss,
+      /\.cms-preview-wrapper\[data-preview-theme="light"\]\s*\{/
+    );
+    assert(previewLightBlock, "admin/preview.css must define light-mode token block");
+
+    assert(
+      !/\[data-preview-theme=["']light["']\][^{}]*\.card-body\s+p\b/.test(previewCss) &&
+        !/\.card-body\s+p\b/.test(previewLightBlock),
+      "admin/preview.css must not override .card-body p color in light mode"
+    );
+
+    const cardRuleMatch = previewCss.match(
+      /\.cms-preview-card-wrap\s+\.card,\s*\.cms-preview-card-wrap\s+\.card\.reveal\s*\{([^}]*)\}/
+    );
+    assert(
+      cardRuleMatch,
+      "admin/preview.css must define .cms-preview-card-wrap .card and .card.reveal"
+    );
+    assert(
+      /background:\s*var\(--ink-2\)\s*;/.test(cardRuleMatch[1]),
+      ".cms-preview-card-wrap .card must use background: var(--ink-2)"
+    );
+
+    const titlePriceMatch =
+      previewLightBlock.match(/\.card-title-link,\s*\.price\s*\{([^}]*)\}/) ||
+      previewCss.match(
+        /\.cms-preview-wrapper\[data-preview-theme="light"\]\s+\.card-title-link,\s*\.cms-preview-wrapper\[data-preview-theme="light"\]\s+\.price\s*\{([^}]*)\}/
+      );
+    assert(
+      titlePriceMatch,
+      "admin/preview.css must define light-mode .card-title-link and .price color rule"
+    );
+    assert(
+      /color:\s*var\(--paper\)\s*;/.test(titlePriceMatch[1]),
+      "Light-mode .card-title-link and .price must use color: var(--paper)"
+    );
+
+    assert(
+      /--card-bg:\s*#ffffff\s*;/i.test(previewLightBlock),
+      "admin/preview.css must keep light-mode --card-bg: #ffffff for non-storefront CMS panels"
+    );
+
+    const storefrontLightMatch = stylesCss.match(/:root\[data-theme="light"\]\s*\{([^}]*)\}/);
+    assert(storefrontLightMatch, 'assets/css/styles.css must define :root[data-theme="light"]');
+
+    const readToken = (block, token) => {
+      const m = block.match(new RegExp(`${token}:\\s*([^;]+);`));
+      return m ? m[1].trim().toLowerCase() : null;
+    };
+
+    for (const token of ["--ink-2", "--paper", "--paper-dim", "--whiskey"]) {
+      const previewVal = readToken(previewLightBlock, token);
+      const storefrontVal = readToken(storefrontLightMatch[1], token);
+      assert(previewVal, `admin/preview.css light theme must define ${token}`);
+      assert(storefrontVal, `assets/css/styles.css light theme must define ${token}`);
+      assert.strictEqual(
+        previewVal,
+        storefrontVal,
+        `Light-mode ${token} in admin/preview.css (${previewVal}) must match assets/css/styles.css (${storefrontVal})`
+      );
+    }
+  }
+);
+
+runTest(
+  "Contact preview renders form placeholder hints, Shop preview ignores faqBannerTitle, and Past Events preview omits emoji",
+  () => {
+    const contactVdom = new ContentPreview({
+      entry: {
+        data: {
+          contact: {
+            heroTitle: "Reach Out",
+            namePlaceholder: "Custom Name Hint",
+            emailPlaceholder: "custom@example.com",
+            messagePlaceholder: "Tell us about your custom batch"
+          }
+        }
+      }
+    }).render();
+    const contactFormCard = findNodesByClass(contactVdom, "cms-mini-card").find(
+      (n) => n.props && n.props["data-contact-card"] === "form"
+    );
+    assert(contactFormCard, "Contact form preview card must render");
+    const formCardText = extractText(contactFormCard);
+    assert(
+      formCardText.includes("Custom Name Hint"),
+      "Contact preview must render contact.namePlaceholder"
+    );
+    assert(
+      formCardText.includes("custom@example.com"),
+      "Contact preview must render contact.emailPlaceholder"
+    );
+    assert(
+      formCardText.includes("Tell us about your custom batch"),
+      "Contact preview must render contact.messagePlaceholder"
+    );
+
+    const shopVdom = new ContentPreview({
+      entry: {
+        data: {
+          shop: {
+            sections: {
+              faqTitle: "",
+              faqBannerTitle: "Legacy Dead Banner Heading",
+              faqText: "FAQ summary copy"
+            }
+          }
+        }
+      }
+    }).render();
+    const shopSection = findNodesByClass(shopVdom, "cms-section-card").find(
+      (n) => n.props && n.props["data-content-section"] === "shop"
+    );
+    assert(shopSection, "Shop preview section must render");
+    assert(
+      !extractText(shopSection).includes("Legacy Dead Banner Heading"),
+      "Shop preview must ignore deprecated shop.sections.faqBannerTitle fallback"
+    );
+
+    const eventsVdom = new EventsPreview({
+      entry: {
+        data: {
+          upcoming: [{ name: "Spring Market", dateLabel: "May 2027", emoji: "🌿" }],
+          past: [{ name: "Autumn Market", dateLabel: "Oct 2026", emoji: "🎃" }]
+        }
+      }
+    }).render();
+    const allCards = findNodesByClass(eventsVdom, "cms-event-card");
+    const upcomingCard = allCards.find((c) => !c.props.className.includes("is-past"));
+    const pastCard = allCards.find((c) => c.props.className.includes("is-past"));
+    assert(upcomingCard && pastCard, "Both upcoming and past event preview cards must render");
+    assert(
+      extractText(upcomingCard).includes("🌿 Spring Market"),
+      "Upcoming event preview card still renders emoji"
+    );
+    assert(
+      !extractText(pastCard).includes("🎃") && extractText(pastCard).includes("Autumn Market"),
+      "Past event preview card omits emoji to match live storefront rendering"
+    );
+  }
+);
+
+(async () => {
+  for (const t of asyncTests) {
+    try {
+      await t.fn();
+      passed++;
+      console.log(`  ✓ ${t.name}`);
+    } catch (err) {
+      failed++;
+      console.error(`  ✗ ${t.name}`);
+      console.error(`    ${err.message}`);
+    }
+  }
+
+  console.log(`\nRed-Team Test Summary: ${passed} passed, ${failed} failed.\n`);
+
+  if (failed > 0) {
+    process.exit(1);
+  }
+})();

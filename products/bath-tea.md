@@ -6,7 +6,7 @@
 - **Canonical HTML**: https://yallternativeliving.com/products/bath-tea.html
 - **Live stock API**: https://yallternativeliving.com/api/catalog.json
 ## Description
-Dried lavender, chamomile, rose petals, and oat straw in a reusable muslin bag. Drop it in a warm bath, let it steep five minutes, soak until the day stops mattering. Gentler on your tub than loose herbs, and the bag's good for two or three rounds before you compost the whole thing.
+Dried lavender, chamomile, rose petals, and oat straw in a reusable muslin bag. Steep five minutes in a warm bath, then soak until the day stops mattering. Less mess than loose herbs, and each bag lasts 2–3 soaks before you compost it.
 
 ## Options (Size)
 

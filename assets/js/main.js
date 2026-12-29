@@ -47,7 +47,6 @@
       : utils);
   var todayInEastern = utils.todayInEastern;
   var attrEsc = utils.escapeHtml;
-  var escapeSearchHtml = attrEsc;
   var formatMoney = utils.money;
   var tr = utils.tr;
   var safeLinkUrl = utils.safeLinkUrl;
@@ -108,113 +107,75 @@
      compete with the primary LCP image. */
   var EAGER_CARD_COUNT = 3;
 
-  /* Bilingual Spanish -> English apothecary search aliases (normalized via NFD
-     diacritic stripping in tokenizeQuery). Runs strictly AFTER medicalQueryRoute
-     strips any regulated disease/pest terms. Up here because a ?q= link
-     searches while this file is still running: declared any lower, the map
-     is undefined then and the shop page stops. */
-  var SPANISH_SEARCH_ALIASES = {
-    dormir: "sleep",
-    pomada: "salve balm",
-    unguento: "salve balm",
-    balsamo: "salve balm",
-    bano: "bath soak",
-    sales: "bath soak",
-    lavanda: "lavender",
-    desodorante: "deodorant",
-    exfoliante: "scrub",
-    manteca: "butter",
-    crema: "butter",
-    insectos: "bug spray",
-    repelente: "bug",
-    barba: "beard",
-    camiseta: "tshirt shirt",
-    playera: "tshirt shirt",
-    regalo: "gift card",
-    tarjeta: "gift card",
-    eventos: "events",
-    mercado: "events",
-    envio: "shipping",
-    devolucion: "returns",
-    devoluciones: "returns",
-    incienso: "frankincense",
-    proteccion: "protection",
-    botella: "spell bottle",
-    hechizo: "spell bottle",
-    aceite: "shimmer oil",
-    brillo: "shimmer oil",
-    te: "tea",
-    spray: "spray",
-    rocio: "spray",
-    piel: "skin",
-    seca: "dry",
-    sueno: "sleep",
-    pies: "feet salve",
-    labios: "lips balm",
-    manos: "hand",
-    hidratacion: "moisturizer",
-    hidratante: "moisturizer",
-    jabon: "scrub",
-    vegano: "vegan",
-    vegana: "vegan",
-    llavero: "keychain",
-    llaveros: "keychain"
-  };
-
-  /* Multi-word Spanish -> English phrases replaced before token scoring so
-     negated or compound phrases like "sin aroma" become "unscented" without
-     letting "aroma" match scented items. Runs strictly AFTER medicalQueryRoute. */
-  var SPANISH_SEARCH_PHRASES = {
-    "sin aroma": "unscented",
-    "dolor muscular": "sore muscles"
-  };
-
-  var SPANISH_SEARCH_PHRASE_ENTRIES = Object.keys(SPANISH_SEARCH_PHRASES)
-    .map((phrase) => {
-      return {
-        source: phrase.split(/\s+/).filter(Boolean),
-        target: SPANISH_SEARCH_PHRASES[phrase].split(/\s+/).filter(Boolean)
-      };
-    })
-    .sort(function (a, b) {
-      return b.source.length - a.source.length;
-    });
-
-  function replaceSpanishSearchPhrases(tokens) {
-    if (!Array.isArray(tokens) || !tokens.length) return { tokens: [], changed: false };
-    var out = [];
-    var changed = false;
-    var i = 0;
-    while (i < tokens.length) {
-      var matched = null;
-      for (var p = 0; p < SPANISH_SEARCH_PHRASE_ENTRIES.length; p++) {
-        var entry = SPANISH_SEARCH_PHRASE_ENTRIES[p];
-        var len = entry.source.length;
-        if (i + len > tokens.length) continue;
-        var hit = true;
-        for (var j = 0; j < len; j++) {
-          if (tokens[i + j] !== entry.source[j]) {
-            hit = false;
-            break;
-          }
-        }
-        if (hit) {
-          matched = entry;
-          break;
-        }
-      }
-      if (matched) {
-        for (var k = 0; k < matched.target.length; k++) {
-          out.push(matched.target[k]);
-        }
-        i += matched.source.length;
-        changed = true;
-      } else {
-        out.push(tokens[i]);
-        i += 1;
-      }
+  var cjsReq =
+    typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require
+      : null;
+  var modLoads = {};
+  var SPANISH_SEARCH_ALIASES = {};
+  var searchIndexLoadPromise = null;
+  var globalSearch = null;
+  var globalSearchModalReady = false;
+  function loadLazyModule(name, globalName) {
+    if (typeof window !== "undefined" && window[globalName]) {
+      return Promise.resolve(window[globalName]);
     }
-    return { tokens: out, changed: changed };
+    if (cjsReq) {
+      var mod = cjsReq("./" + name + ".js");
+      if (mod) return Promise.resolve(mod);
+    }
+    if (typeof document === "undefined" || typeof document.createElement !== "function") {
+      return Promise.reject(new Error("Unavailable"));
+    }
+    return (modLoads[name] =
+      modLoads[name] ||
+      new Promise(function (resolve, reject) {
+        var s = document.createElement("script");
+        s.src = "/assets/js/" + name + ".js?v=2.0";
+        s.async = true;
+        s.onload = function () {
+          if (typeof window !== "undefined" && window[globalName]) {
+            resolve(window[globalName]);
+          } else {
+            modLoads[name] = null;
+            if (s.parentNode) s.parentNode.removeChild(s);
+            reject(new Error("Unavailable"));
+          }
+        };
+        s.onerror = function (e) {
+          modLoads[name] = null;
+          if (s.parentNode) s.parentNode.removeChild(s);
+          reject(e);
+        };
+        (document.head || document.body || document.documentElement).appendChild(s);
+      }));
+  }
+
+  function notifyLazyLoadError(msg) {
+    if (a11y && typeof a11y.announce === "function") a11y.announce(msg);
+    if (typeof document === "undefined" || !document.body) return;
+    var el = byId("yl-lazy-load-alert");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "yl-lazy-load-alert";
+      el.setAttribute("role", "alert");
+      el.style.cssText =
+        "position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:9999;background:var(--ink-2,#1c1612);color:var(--paper,#fffaf0);border:1px solid var(--error,#ff9b9b);padding:10px 16px;border-radius:8px;max-width:min(92vw,420px);font-size:0.9rem;box-shadow:0 8px 24px rgba(0,0,0,.35);";
+      document.body.appendChild(el);
+    }
+    el.textContent = msg;
+    el.hidden = false;
+    clearTimeout(el._ylHideT);
+    el._ylHideT = setTimeout(function () {
+      el.hidden = true;
+    }, 5000);
+  }
+
+  function normalizeSearchDiacritics(raw) {
+    var s = String(raw == null ? "" : raw);
+    return typeof s.normalize === "function"
+      ? s.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+      : s;
   }
 
   /* ---------- Analytics: the URL/property scrubber ----------
@@ -2654,64 +2615,6 @@
     );
   }
 
-  function syncPdpVariantActions(val, soldOut) {
-    var doc = document;
-    var actions = doc.querySelector(".pdp-actions");
-    var addBtn =
-      doc.getElementById("pdpAddToCart") || doc.querySelector(".pdp-actions .yl-add-item");
-    var buyBtn = doc.getElementById("pdpBuyNow");
-    if (!actions || (!addBtn && !buyBtn)) return;
-    var stickyAdd = doc.querySelector("#pdpStickyBar .pdp-sticky-add-btn.yl-add-item");
-    [actions.querySelector(".pdp-qty"), addBtn, buyBtn, stickyAdd].forEach((el) => {
-      if (el) el.hidden = soldOut;
-    });
-    var notifyBtn = doc.getElementById("pdpVariantNotifyBtn");
-    var stickyNotify = doc.getElementById("pdpStickyVariantNotifyBtn");
-    if (soldOut) {
-      var id =
-        (addBtn && addBtn.getAttribute("data-item-id")) ||
-        (buyBtn && buyBtn.getAttribute("data-item-id")) ||
-        "";
-      var ensureBtn = function (el, btnId, cls, parent, before) {
-        if (!el && id && parent) {
-          el = doc.createElement("button");
-          el.type = "button";
-          el.id = btnId;
-          el.className = cls + " yl-notify-toggle";
-          parent.insertBefore(el, before);
-        }
-        if (el) {
-          el.setAttribute("data-notify-for", id);
-          el.setAttribute("data-notify-variant", val || "");
-          el.hidden = false;
-        }
-        return el;
-      };
-      notifyBtn = ensureBtn(
-        notifyBtn,
-        "pdpVariantNotifyBtn",
-        "btn btn-primary btn-lg pdp-cta-btn",
-        actions,
-        actions.querySelector(".pdp-wish-btn")
-      );
-      if (notifyBtn) {
-        notifyBtn.textContent = val ? "Notify me when " + val + " is back" : "Notify me when back";
-      }
-      stickyNotify = ensureBtn(
-        stickyNotify,
-        "pdpStickyVariantNotifyBtn",
-        "btn btn-outline btn-sm pdp-sticky-add-btn",
-        stickyAdd && stickyAdd.parentNode,
-        stickyAdd && stickyAdd.nextSibling
-      );
-      if (stickyNotify) stickyNotify.textContent = "Notify Me";
-    } else {
-      if (notifyBtn) notifyBtn.hidden = true;
-      if (stickyNotify) stickyNotify.hidden = true;
-    }
-    if (pdpCtaRewatch) pdpCtaRewatch();
-  }
-
   /* The product page of a product whose sizes are counted separately: a size
      the live count has just sold out is marked sold out like one the page was
      built with (remaining selectable for restock alerts), and if it was the
@@ -2744,37 +2647,6 @@
       label?.classList.remove("is-sold-out");
       if (small?.textContent?.trim() === "sold out") small.remove();
     }
-  }
-
-  function syncPdpSoldOutOptions(p) {
-    var group = qs(".pdp-details .pdp-variant-group");
-    if (!group || !p?.variants?.options?.length) return;
-    var stickyGroup = qs("#pdpStickyBar .pdp-sticky-variant-group");
-    var displaced = false;
-    group.querySelectorAll('input[type="radio"]').forEach((radio) => {
-      var opt = p.variants.options.find((o) => o && o.label === radio.value);
-      if (!opt?.soldOut || radio.getAttribute("data-sold-out") === "true") return;
-      markOptionSoldOut(radio, true);
-      stickyGroup?.querySelectorAll('input[type="radio"]').forEach((sRadio) => {
-        if (sRadio.value === radio.value) markOptionSoldOut(sRadio, true);
-      });
-      if (radio.checked) displaced = !(radio.checked = false);
-    });
-    if (!displaced) return;
-    var next = group.querySelector(
-      'input[type="radio"]:not([data-sold-out="true"]):not([disabled])'
-    );
-    if (!next) return;
-    next.checked = true;
-    next.dispatchEvent(new Event("change", { bubbles: true }));
-  }
-
-  /* What the page's stock badge and quantity cap count: the size selected
-     where sizes are counted separately, else the product. */
-  function pdpStockLeft(p) {
-    if (!p || p.stockByOption !== true || !p.variants) return p ? p.stock : undefined;
-    var radio = qs('.pdp-details .pdp-variant-group input[type="radio"]:checked');
-    return sizeStockLeft(p, radio ? radio.value : null);
   }
 
   function liveStockEnabled() {
@@ -2917,121 +2789,6 @@
     });
   }
 
-  /* Set on a product page whose sizes are counted separately: re-reads the
-     badge and the quantity cap for the size now selected. */
-  var pdpStockRefresh = null;
-  var pdpCtaRewatch = null;
-
-  /* The PDP is static markup: patch its two Add to Cart buttons and the
-     quantity cap from the live count. Sold out swaps the buttons for the
-     same inert button build-site-data.js renders when the CMS says 0. */
-  function applyLiveStockToPdp(p) {
-    if (!p || typeof p.stock !== "number") return;
-    if (p.stockByOption === true && p.stock > 0) syncPdpSoldOutOptions(p);
-    /* `left` is what the badge and the cap count: the whole product's count,
-       or -- sizes counted separately -- the selected size's. The page only
-       goes "Sold Out" when the product as a whole has nothing left. */
-    var left = p.stock <= 0 ? 0 : pdpStockLeft(p);
-    var buttons = qsa("#pdpAddToCart, .pdp-sticky-add-btn.yl-add-item");
-    var qtyInput = byId("pdpQty");
-    var actions = qs(".pdp-actions");
-    if (!buttons.length) {
-      /* Built as sold out, so there are only "Notify me" buttons. Restocked
-         since in /admin's Live Inventory, they become Add to Cart. With sizes
-         nothing is wired to the choice: that page waits for a publish. */
-      var asks = qsa(".pdp-cta-btn.yl-notify-toggle, .pdp-sticky-add-btn.yl-notify-toggle");
-      if (left <= 0 || p.variants || p.inStock === false || !asks.length) return;
-      asks.forEach((ask) => {
-        ask.outerHTML = addToCartHTML(
-          p,
-          ask.classList.contains("pdp-cta-btn") ? "btn-lg pdp-cta-btn" : "pdp-sticky-add-btn"
-        );
-      });
-      qsa(".pdp-express, .pdp-details .stock-badge.sold-out").forEach((el) => {
-        el.remove();
-      });
-    }
-    if (p.stock <= 0) {
-      buttons.forEach((btn) => {
-        var inert = document.createElement("button");
-        inert.type = "button";
-        inert.className = btn.className
-          .replace(/\byl-add-item\b/, "")
-          .replace(/\s+/g, " ")
-          .trim();
-        inert.disabled = true;
-        inert.setAttribute("aria-disabled", "true");
-        inert.textContent = "Sold Out";
-        btn.parentNode.replaceChild(inert, btn);
-      });
-      if (qtyInput) qtyInput.disabled = true;
-      qsa(".pdp-qty-btn").forEach((b) => (b.disabled = true));
-      /* Buy Now was left live beside a disabled "Sold Out": it posts straight
-         to checkout, which refuses the line, so the shopper got an error
-         after "Redirecting..." (live audit 2026-12-09, cream deodorant). A
-         page the BUILD knows is sold out offers the restock list in that
-         spot; a page the LEDGER says is sold out now does the same. */
-      var buyNow = byId("pdpBuyNow");
-      if (buyNow?.parentNode && p.id) {
-        var notify = document.createElement("button");
-        notify.type = "button";
-        notify.className = "btn btn-outline btn-lg pdp-buy-now-btn yl-notify-toggle";
-        notify.setAttribute("data-notify-for", String(p.id));
-        notify.textContent = "Notify me when it is back";
-        buyNow.parentNode.replaceChild(notify, buyNow);
-      }
-    } else if (left <= 0) {
-      var checkedSold = qs('.pdp-details .pdp-variant-group input[type="radio"]:checked');
-      syncPdpVariantActions(checkedSold ? checkedSold.value : "", true);
-    } else {
-      /* Two numbers, kept apart on purpose. The LINE's cap is the shelf:
-         what the cart may hold of this product (or this size), the same
-         number a shop card, a reload (cart.js sanitizeStoredItems) and the
-         Worker use. The stepper's 10 is only how many one tap adds; it used
-         to be written onto the button as the line cap too, so a line added
-         here stopped at 10 and the same line after a reload went to 173. */
-      var cap = Math.min(left, 10);
-      buttons.forEach((btn) => {
-        btn.setAttribute("data-item-max-quantity", String(left));
-        // The button carries its own quantity too; a stale 5 over a cap of 2
-        // only worked because cart.js re-clamps -- keep them in step anyway.
-        if (parseInt(btn.getAttribute("data-item-quantity"), 10) > cap) {
-          btn.setAttribute("data-item-quantity", String(cap));
-        }
-      });
-      if (qtyInput) {
-        qtyInput.setAttribute("max", String(cap));
-        if (parseInt(qtyInput.value, 10) > cap) qtyInput.value = String(cap);
-      }
-    }
-    /* The count baked into the page at build time ("Only 5 left in this
-       batch") stayed on screen next to the live badge, so a sold-out page
-       read "Only 5 left" and "Sold out" at once. The live number replaces
-       it, whatever it says. */
-    qsa(".pdp-details .stock-badge.low-stock").forEach((b) => {
-      if (!b.closest(".pdp-live-stock")) b.remove();
-    });
-    if (actions) {
-      /* The live badge is a SIBLING of .pdp-actions (inserted before it
-         below), so looking for it inside .pdp-actions never found it and a
-         second refresh stacked a second badge. */
-      var badge = actions.parentNode.querySelector(".pdp-live-stock");
-      var html =
-        left <= 0
-          ? '<span class="stock-badge sold-out">Sold out</span>'
-          : left <= LOW_STOCK_THRESHOLD
-            ? lowStockBadgeHTML(left)
-            : "";
-      if (!badge && html) {
-        badge = document.createElement("div");
-        badge.className = "pdp-live-stock";
-        actions.parentNode.insertBefore(badge, actions);
-      }
-      if (badge) badge.innerHTML = html;
-    }
-    syncPdpBundlesSection(p);
-  }
-
   /* Price with an honest markdown: when a category sale is active
      (p.sale + p.originalPrice, both baked by build-site-data.js), show the
      sale price with the pre-sale price struck through -- the exact pattern
@@ -3053,9 +2810,8 @@
     });
     var pool = open.length ? open : opts;
     if (!pool.length) return p.price;
-    return Math.min.apply(
-      null,
-      pool.map((o) => {
+    return Math.min(
+      ...pool.map((o) => {
         return p.price + (Number(o.priceDelta) || 0);
       })
     );
@@ -3583,19 +3339,21 @@
     var param = params.get("wishlist");
     if (!param) return false;
     var parsed = parseSharedWishlistParam(param);
-    if (window.history && typeof window.history.replaceState === "function") {
-      try {
-        params.delete("wishlist");
-        var nextSearch = params.toString();
-        var nextUrl =
-          (window.location.pathname || "") +
-          (nextSearch ? "?" + nextSearch : "") +
-          (window.location.hash || "");
-        window.history.replaceState(null, "", nextUrl);
-      } catch {
-        /* ignore history restriction */
+    var stripWishlistParam = function () {
+      if (window.history && typeof window.history.replaceState === "function") {
+        try {
+          params.delete("wishlist");
+          var nextSearch = params.toString();
+          var nextUrl =
+            (window.location.pathname || "") +
+            (nextSearch ? "?" + nextSearch : "") +
+            (window.location.hash || "");
+          window.history.replaceState(null, "", nextUrl);
+        } catch {
+          /* ignore history restriction */
+        }
       }
-    }
+    };
     sharedWishlist = parsed.slice();
     sharedWishlistMeta = {
       unavailableCount: parsed.unavailableCount || 0,
@@ -3604,7 +3362,7 @@
     };
     wishUndoState = null;
     wishStatusMessage = "";
-    openWishDrawer();
+    openWishDrawer(stripWishlistParam);
     return true;
   }
 
@@ -3748,215 +3506,6 @@
     btn.addEventListener("click", openWishDrawer);
     updateWishBadge();
   }
-  function ensureWishDrawer() {
-    if (byId("wishDrawer")) return;
-    var backdrop = document.createElement("div");
-    backdrop.className = "wish-backdrop";
-    backdrop.id = "wishBackdrop";
-    var drawer = document.createElement("div");
-    drawer.className = "wish-drawer";
-    drawer.id = "wishDrawer";
-    drawer.setAttribute("role", "dialog");
-    drawer.setAttribute("aria-modal", "true");
-    drawer.setAttribute("aria-labelledby", "wishDrawerTitle");
-    /* Same off-canvas-but-still-in-the-DOM issue as the mobile nav below:
-       closed just moves the drawer off-screen via transform, so its
-       close/checkout/remove buttons stay tabbable and screen-reader-
-       visible unless explicitly made inert while closed. */
-    drawer.setAttribute("inert", "");
-    drawer.innerHTML =
-      '<div class="wish-drawer-head"><h3 id="wishDrawerTitle" data-i18n="wish.title">' +
-      attrEsc(tr("wish.title", null, "Saved For Later")) +
-      "</h3>" +
-      '<button class="wish-drawer-close" id="wishClose" type="button" aria-label="' +
-      attrEsc(tr("wish.close", null, "Close saved items")) +
-      '" data-i18n-aria-label="wish.close">&times;</button></div>' +
-      '<div class="wish-drawer-body" id="wishBody"></div>' +
-      '<div class="wish-drawer-foot">' +
-      '<button class="btn btn-primary btn-block wish-add-all-btn" id="wishAddAllBtn" type="button" data-i18n="pdp.addAllToCart">' +
-      attrEsc(tr("pdp.addAllToCart", null, "Add All to Cart")) +
-      "</button>" +
-      '<button class="btn btn-outline btn-block" type="button" data-yl-cart-open data-i18n="wish.viewCartCheckout">' +
-      attrEsc(tr("wish.viewCartCheckout", null, "View Cart & Checkout")) +
-      "</button>" +
-      '<button class="btn btn-outline btn-block wish-share-btn" id="wishShareBtn" type="button" data-i18n="wish.share">' +
-      attrEsc(tr("wish.share", null, "Share Wishlist")) +
-      "</button>" +
-      '<div class="wish-share-fallback" id="wishShareFallback" hidden>' +
-      '<label class="sr-only" for="wishShareInput">Wishlist share link</label>' +
-      '<div class="wish-share-fallback-row">' +
-      '<input class="wish-share-input" id="wishShareInput" name="wishlistShareUrl" type="text" readonly>' +
-      '<button class="btn btn-outline btn-sm wish-share-copy-btn" id="wishShareCopyBtn" type="button">Copy</button>' +
-      "</div>" +
-      '<p class="wish-share-status muted" id="wishShareStatus" role="status" aria-live="polite"></p>' +
-      "</div>" +
-      '<p class="muted" data-i18n="wish.storageNote">' +
-      attrEsc(
-        tr(
-          "wish.storageNote",
-          null,
-          'Saved items live in this browser only. Tap "Add to Cart" on anything above, then check out securely right here.'
-        )
-      ) +
-      "</p>" +
-      "</div>";
-    document.body.appendChild(backdrop);
-    document.body.appendChild(drawer);
-    if (a11y && typeof a11y.announce === "function") {
-      a11y.announce("", { container: drawer });
-    }
-    backdrop.addEventListener("click", closeWishDrawer);
-    byId("wishClose").addEventListener("click", closeWishDrawer);
-    var wishShareBtn = byId("wishShareBtn");
-    var wishShareFallback = byId("wishShareFallback");
-    var wishShareInput = byId("wishShareInput");
-    var wishShareCopyBtn = byId("wishShareCopyBtn");
-    var wishShareStatus = byId("wishShareStatus");
-    var wishShareTimer = null;
-    var wishCopyTimer = null;
-    var selectShareInput = function () {
-      if (!wishShareInput) return;
-      wishShareInput?.focus?.();
-      wishShareInput?.select?.();
-    };
-    var copyViaClipboard = function (url, onOk, onFail) {
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-        navigator.clipboard.writeText(url).then(onOk).catch(onFail);
-      } else {
-        onFail();
-      }
-    };
-    var showShareFallback = function (url) {
-      if (!wishShareFallback || !wishShareInput) return;
-      wishShareInput.value = url;
-      wishShareFallback.hidden = false;
-      if (wishShareStatus) {
-        wishShareStatus.textContent = tr("wish.copyPrompt", null, "Copy your wishlist share link:");
-      }
-      selectShareInput();
-    };
-    function syncWishShareLabel() {
-      if (!wishShareBtn) return;
-      var copied = wishShareTimer !== null;
-      var key = copied ? "wish.linkCopied" : "wish.share";
-      var en = copied ? "Link Copied to Clipboard!" : "Share Wishlist";
-      wishShareBtn.setAttribute("data-i18n", key);
-      wishShareBtn.textContent = tr(key, null, en);
-      wishShareBtn.__ylOriginalText = en;
-    }
-    function syncWishDrawerChrome() {
-      var titleEl = byId("wishDrawerTitle");
-      if (titleEl) {
-        titleEl.textContent = tr("wish.title", null, "Saved For Later");
-        titleEl.__ylOriginalText = "Saved For Later";
-      }
-      var closeEl = byId("wishClose");
-      if (closeEl) {
-        closeEl.setAttribute("aria-label", tr("wish.close", null, "Close saved items"));
-        closeEl.__ylOriginalAriaLabel = "Close saved items";
-      }
-      var addAllEl = byId("wishAddAllBtn");
-      if (addAllEl) {
-        addAllEl.textContent = tr("pdp.addAllToCart", null, "Add All to Cart");
-        addAllEl.__ylOriginalText = "Add All to Cart";
-      }
-      var checkoutEl =
-        typeof drawer.querySelector === "function"
-          ? drawer.querySelector("[data-yl-cart-open]")
-          : null;
-      if (checkoutEl) {
-        checkoutEl.textContent = tr("wish.viewCartCheckout", null, "View Cart & Checkout");
-        checkoutEl.__ylOriginalText = "View Cart & Checkout";
-      }
-      var noteEl =
-        typeof drawer.querySelector === "function"
-          ? drawer.querySelector('[data-i18n="wish.storageNote"]')
-          : null;
-      if (noteEl) {
-        var noteEn =
-          'Saved items live in this browser only. Tap "Add to Cart" on anything above, then check out securely right here.';
-        noteEl.textContent = tr("wish.storageNote", null, noteEn);
-        noteEl.__ylOriginalText = noteEn;
-      }
-      syncWishShareLabel();
-      var wishBodyEl = byId("wishBody");
-      if (wishBodyEl && (wishBodyEl.innerHTML || (drawer && drawer.classList.contains("open")))) {
-        renderWishDrawer();
-      }
-    }
-    syncWishDrawerChrome();
-    document.addEventListener("yl-language-changed", function () {
-      syncWishDrawerChrome();
-      updateWishBadge();
-    });
-    if (wishShareBtn) {
-      wishShareBtn.addEventListener("click", function () {
-        var url = generateShareWishlistUrl(getWishlist());
-        if (!url) return;
-        copyViaClipboard(
-          url,
-          function () {
-            if (wishShareFallback) wishShareFallback.hidden = true;
-            if (wishShareTimer) clearTimeout(wishShareTimer);
-            wishShareTimer = setTimeout(function () {
-              wishShareTimer = null;
-              syncWishShareLabel();
-            }, 3000);
-            syncWishShareLabel();
-            if (a11y && typeof a11y.announce === "function") {
-              a11y.announce(tr("wish.linkCopied", null, "Wishlist link copied to clipboard"), {
-                container: drawer
-              });
-            }
-          },
-          function () {
-            showShareFallback(url);
-          }
-        );
-      });
-    }
-    if (wishShareCopyBtn) {
-      wishShareCopyBtn.addEventListener("click", function () {
-        var url =
-          (wishShareInput && wishShareInput.value) || generateShareWishlistUrl(getWishlist());
-        if (!url) return;
-        selectShareInput();
-        var markCopied = function () {
-          wishShareCopyBtn.textContent = "Copied!";
-          if (wishShareStatus) wishShareStatus.textContent = "Link copied to clipboard.";
-          if (wishCopyTimer) clearTimeout(wishCopyTimer);
-          wishCopyTimer = setTimeout(function () {
-            wishShareCopyBtn.textContent = "Copy";
-            wishCopyTimer = null;
-          }, 3000);
-        };
-        copyViaClipboard(url, markCopied, function () {
-          var ok = false;
-          try {
-            ok = !!document.execCommand?.("copy");
-          } catch {
-            /* ignore */
-          }
-          if (ok) markCopied();
-          else if (wishShareStatus) {
-            wishShareStatus.textContent = "Link selected \u2014 press Ctrl+C or Cmd+C to copy.";
-          }
-        });
-      });
-    }
-    /* Close and release background inert before cart.js's document-level click
-       handler opens #yl-cart-drawer, so the cart drawer is never left inert. */
-    drawer.addEventListener("click", function (e) {
-      if (
-        e.target &&
-        typeof e.target.closest === "function" &&
-        e.target.closest("[data-yl-cart-open], .yl-add-item, [data-yl-add]")
-      ) {
-        closeWishDrawer();
-      }
-    });
-  }
-
   var DIALOG_FOCUSABLE_SELECTOR =
     'button:not(:disabled), a[href], input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not(:disabled)';
 
@@ -3964,492 +3513,88 @@
     a11y?.trapDialogTabFocus?.(e, container, DIALOG_FOCUSABLE_SELECTOR, opts);
   }
 
-  document.addEventListener("keydown", (e) => {
-    var drawer = byId("wishDrawer");
-    if (!drawer) return;
-    if (e.key === "Escape") {
-      closeWishDrawer();
+  /* ---------- Wishlist drawer (lazy-loaded assets/js/wishlist-drawer.js) ---------- */
+  var wishlistDrawer = null;
+  function ensureWishlistDrawerInstance(fn) {
+    if (!wishlistDrawer && typeof fn === "function") {
+      wishlistDrawer = fn({
+        byId: byId,
+        attrEsc: attrEsc,
+        tr: tr,
+        a11y: a11y,
+        _S: _S,
+        getProductMap: getProductMap,
+        findVariantOption: findVariantOption,
+        sizeStockLeft: sizeStockLeft,
+        pictureHTML: pictureHTML,
+        cardPriceHTML: cardPriceHTML,
+        addToCartHTML: addToCartHTML,
+        getWishlist: getWishlist,
+        toggleWish: toggleWish,
+        generateShareWishlistUrl: generateShareWishlistUrl,
+        updateWishBadge: updateWishBadge,
+        saveAllSharedWishlist: saveAllSharedWishlist,
+        undoSaveAllSharedWishlist: undoSaveAllSharedWishlist,
+        dismissSharedWishlist: dismissSharedWishlist,
+        saveOneSharedWishlistItem: saveOneSharedWishlistItem,
+        trapDialogTabFocus: trapDialogTabFocus,
+        getWishState: function () {
+          return {
+            sharedWishlist: sharedWishlist,
+            sharedWishlistMeta: sharedWishlistMeta,
+            wishUndoState: wishUndoState,
+            wishStatusMessage: wishStatusMessage
+          };
+        }
+      });
+    }
+    return wishlistDrawer;
+  }
+  if (typeof window !== "undefined" && window.YL_WISHLIST_DRAWER) {
+    ensureWishlistDrawerInstance(window.YL_WISHLIST_DRAWER);
+  } else if (cjsReq) {
+    ensureWishlistDrawerInstance(cjsReq("./wishlist-drawer.js"));
+  }
+  function ensureWishlistDrawerLoaded() {
+    if (wishlistDrawer) return Promise.resolve(wishlistDrawer);
+    return loadLazyModule("wishlist-drawer", "YL_WISHLIST_DRAWER").then(function (fn) {
+      return ensureWishlistDrawerInstance(fn);
+    });
+  }
+  var pendingWishOpenId = 0;
+  function openWishDrawer(onOpened) {
+    if (wishlistDrawer) {
+      wishlistDrawer.openWishDrawer();
+      if (typeof onOpened === "function") onOpened();
       return;
     }
-    // Focus trap: while open, Tab/Shift+Tab should cycle only through
-    // the drawer's own controls, not escape into the rest of the page
-    // (which a keyboard user would otherwise have to tab all the way
-    // through -- header, hero, every product card -- to get back).
-    if (e.key === "Tab" && drawer.classList.contains("open")) {
-      trapDialogTabFocus(e, drawer);
-    }
-  });
-  function setWishBackgroundInert(on) {
-    a11y?.setSiblingsInert?.(on, [byId("wishDrawer"), byId("wishBackdrop")], "data-wish-inert");
-  }
-  function openWishDrawer() {
-    ensureWishDrawer();
-    renderWishDrawer();
-    var backdrop = byId("wishBackdrop");
-    if (backdrop) backdrop.classList.add("open");
-    var d = byId("wishDrawer");
-    if (d) {
-      d.classList.add("open");
-      d.removeAttribute("inert");
-    }
-    setWishBackgroundInert(true);
-    var wishToggle = byId("wishToggle");
-    if (wishToggle) wishToggle.setAttribute("aria-expanded", "true");
-    var closeBtn = byId("wishClose");
-    if (closeBtn) closeBtn.focus();
+    var reqId = ++pendingWishOpenId;
+    ensureWishlistDrawerLoaded()
+      .then(function (mod) {
+        if (!mod || reqId !== pendingWishOpenId) return;
+        mod.openWishDrawer();
+        if (typeof onOpened === "function") onOpened();
+      })
+      .catch(function () {
+        if (reqId !== pendingWishOpenId) return;
+        notifyLazyLoadError(
+          "Couldn't open your saved items right now. Please check your connection and try again."
+        );
+      });
   }
   function closeWishDrawer() {
-    var b = byId("wishBackdrop"),
-      d = byId("wishDrawer");
-    var wasOpen = !!(d && d.classList.contains("open"));
-    if (b) b.classList.remove("open");
-    if (d) {
-      d.classList.remove("open");
-      d.setAttribute("inert", "");
-    }
-    var fallback = byId("wishShareFallback");
-    if (fallback) fallback.hidden = true;
-    setWishBackgroundInert(false);
-    var wishToggle = byId("wishToggle");
-    if (wishToggle) wishToggle.setAttribute("aria-expanded", "false");
-    // Setting `inert` blurs focus out from under a keyboard user if it was
-    // inside the drawer (e.g. pressing Escape mid-tab) -- send it somewhere
-    // sensible instead of letting it fall back to <body>. Only do this if
-    // the drawer was actually open, since Escape is listened for globally.
-    if (wasOpen) {
-      var trigger = byId("wishToggle");
-      if (trigger) trigger.focus();
-    }
+    pendingWishOpenId++;
+    if (wishlistDrawer) wishlistDrawer.closeWishDrawer();
   }
-  function buildSharedWishlistNotice(sharedCount, meta) {
-    if (!meta) return "";
-    var u = meta.unavailableCount || 0;
-    var d = meta.defaultedVariantCount || 0;
-    var unavailMsg = function (all) {
-      if (all && u > 1) {
-        return tr(
-          "tpl.wishSharedAllUnavailableOther",
-          { count: u },
-          "All " + u + " items in this link are no longer available."
-        );
-      }
-      return tr(
-        u === 1 ? "tpl.wishSharedUnavailableOne" : "tpl.wishSharedUnavailableOther",
-        { count: u },
-        u +
-          (u === 1 ? " item in this link is" : " items in this link are") +
-          " no longer available."
-      );
-    };
-    if (!sharedCount) {
-      if (u > 0) return unavailMsg(true);
-      return meta.emptyInvalid
-        ? tr(
-            "wish.sharedAllUnavailable",
-            null,
-            "The items in this shared link are no longer available."
-          )
-        : "";
-    }
-    var parts = [];
-    if (u > 0) parts.push(unavailMsg(false));
-    if (d > 0) {
-      parts.push(
-        tr(
-          d === 1 ? "tpl.wishSharedDefaultedOne" : "tpl.wishSharedDefaultedOther",
-          { count: d },
-          d +
-            (d === 1 ? " item\u2019s option was" : " items\u2019 options were") +
-            " unavailable and defaulted to the standard option."
-        )
-      );
-    }
-    return parts.join(" ");
-  }
-
-  function resolveWishItems(entries, pMap) {
-    return entries
-      .map((entry) => {
-        var product = pMap.get(entry.id);
-        return product ? { product: product, variantLabel: entry.variantLabel || "" } : null;
-      })
-      .filter(Boolean);
-  }
-
-  function buildWishlistCartLines(resolvedItems) {
-    var items = [];
-    var skippedCount = 0;
-    (resolvedItems || []).forEach(function (entry) {
-      var p = entry && entry.product;
-      if (
-        !p ||
-        p.id === "yallternative-gift-card" ||
-        p.comingSoon ||
-        p.stock === 0 ||
-        p.inStock === false
-      ) {
-        skippedCount++;
-        return;
-      }
-      var opts = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
-      var avail = opts.filter(function (o) {
-        return o && !o.soldOut;
-      });
-      var req = typeof entry.variantLabel === "string" ? entry.variantLabel.trim() : "";
-      var reqOpt = req ? findVariantOption(p, req) : null;
-      if ((opts.length && !avail.length) || (reqOpt && reqOpt.soldOut)) {
-        skippedCount++;
-        return;
-      }
-      var opt = reqOpt && !reqOpt.soldOut ? reqOpt : avail[0] || null;
-      var cap = sizeStockLeft(p, opt ? opt.label : null);
-      if (cap === 0) {
-        skippedCount++;
-        return;
-      }
-      var line = {
-        id: p.id,
-        name: p.name,
-        price: p.price,
-        image: p.image || p.img || "",
-        category: p.category || "",
-        qty: 1
-      };
-      if (typeof cap === "number" && cap > 0) line.maxQty = cap;
-      if (opt) {
-        line.variantName = p.variants.name || "Option";
-        line.variantLabel = opt.label;
-        line.variantDelta = Number(opt.priceDelta) || 0;
-      }
-      items.push(line);
-    });
-    return { items: items, skippedCount: skippedCount };
-  }
-
-  function addAllWishlistToCart(source) {
-    var bulk = buildWishlistCartLines(
-      resolveWishItems(source === "shared" ? sharedWishlist : getWishlist(), getProductMap())
-    );
-    if (!bulk.items.length) return false;
-    closeWishDrawer();
-    if (window.YLCart && typeof window.YLCart.addItems === "function") {
-      window.YLCart.addItems(bulk.items);
-    } else if (window.YLCart && typeof window.YLCart.addItem === "function") {
-      bulk.items.forEach(window.YLCart.addItem);
-    }
-    if (bulk.skippedCount > 0 && a11y && typeof a11y.announce === "function") {
-      var n = bulk.items.length;
-      var s = bulk.skippedCount;
-      var cartDrawer = byId("yl-cart-drawer");
-      a11y.announce(
-        n +
-          (n === 1 ? " item" : " items") +
-          " added to cart. " +
-          s +
-          (s === 1
-            ? " unavailable or gift card item was"
-            : " unavailable or gift card items were") +
-          " skipped.",
-        cartDrawer ? { container: cartDrawer } : undefined
-      );
-    }
-    return true;
-  }
-
-  function wishItemHTML(item, isShared) {
-    var p = item.product;
-    var v = item.variantLabel;
-    var variantHTML = v
-      ? '<p class="wish-item-variant muted">' +
-        attrEsc(p.variants && p.variants.name ? p.variants.name + ": " + v : v) +
-        "</p>"
-      : "";
-    var itemLabel = v ? p.name + " (" + v + ")" : p.name;
-    var secondaryBtn = isShared
-      ? '<button class="wish-text-btn wish-save-one" type="button" aria-label="' +
-        attrEsc(
-          tr("tpl.wishSaveToSaved", { product: itemLabel }, "Save " + itemLabel + " to saved items")
-        ) +
-        '" data-id="' +
-        attrEsc(p.id) +
-        '" data-variant="' +
-        attrEsc(v) +
-        '">' +
-        attrEsc(tr("wish.save", null, "Save")) +
-        "</button>"
-      : '<button class="wish-remove" type="button" aria-label="' +
-        attrEsc(
-          tr(
-            "tpl.removeFromSaved",
-            { product: itemLabel },
-            "Remove " + itemLabel + " from saved items"
-          )
-        ) +
-        '" data-id="' +
-        attrEsc(p.id) +
-        '" data-variant="' +
-        attrEsc(v) +
-        '">' +
-        attrEsc(tr("orders.claimRemovePhoto", null, "Remove")) +
-        "</button>";
-    return (
-      '<div class="wish-item">' +
-      pictureHTML(p, { single: true, width: 64, height: 64 }) +
-      '<div class="wish-item-body">' +
-      "<h4>" +
-      attrEsc(p.name) +
-      "</h4>" +
-      variantHTML +
-      /* The price of the option Add to Cart adds, as on the card: this
-         row said "From $14" beside a button that added the $20 jar. */
-      cardPriceHTML(p, v) +
-      '<div class="wish-item-actions">' +
-      addToCartHTML(p, "", v ? { variantLabel: v } : undefined) +
-      secondaryBtn +
-      "</div>" +
-      "</div></div>"
-    );
-  }
-
   function renderWishDrawer() {
-    var body = byId("wishBody");
-    if (!body) return;
-    var drawer = document.getElementById("wishDrawer");
-    var foot =
-      (drawer && typeof drawer.querySelector === "function"
-        ? drawer.querySelector(".wish-drawer-foot")
-        : null) || document.querySelector(".wish-drawer-foot");
-    var pMap = getProductMap();
-    var items = resolveWishItems(getWishlist(), pMap);
-    var sharedItems = resolveWishItems(sharedWishlist, pMap);
-    var personalBulk = buildWishlistCartLines(items);
-    var sharedBulk = buildWishlistCartLines(sharedItems);
-    var addAllBtn =
-      byId("wishAddAllBtn") ||
-      (foot && typeof foot.querySelector === "function"
-        ? foot.querySelector("#wishAddAllBtn")
-        : null);
-    var noticeText = buildSharedWishlistNotice(sharedItems.length, sharedWishlistMeta);
-    var hasSharedSection = !!(sharedItems.length || noticeText);
-    var hasUndoBar = !!wishUndoState;
-
-    var statusText = wishStatusMessage
-      ? typeof wishStatusMessage === "string"
-        ? wishStatusMessage
-        : tr(wishStatusMessage.k, wishStatusMessage.v || null, wishStatusMessage.f)
-      : "";
-
-    if (!items.length && !hasSharedSection && !hasUndoBar) {
-      if (foot) foot.hidden = true;
-      if (addAllBtn) addAllBtn.hidden = true;
-      var loc = typeof window !== "undefined" && window.location;
-      var onShop = !!(
-        loc &&
-        typeof loc.pathname === "string" &&
-        /\/shop\.html$/.test(loc.pathname)
-      );
-      body.innerHTML =
-        (statusText
-          ? '<p class="wish-status-note muted" role="status" aria-live="polite">' +
-            attrEsc(statusText) +
-            "</p>"
-          : "") +
-        '<div class="wish-empty"><span class="glyph" aria-hidden="true"><svg class="yl-icon" width="20" height="20" ' +
-        _S.b +
-        '><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></span><p>' +
-        attrEsc(
-          tr(
-            "wish.empty",
-            null,
-            "Nothing saved yet. Tap the heart on anything in the shop to keep it here."
-          )
-        ) +
-        "</p>" +
-        (onShop
-          ? ""
-          : '<a class="btn btn-outline btn-sm wish-empty-cta" href="/shop.html">' +
-            attrEsc(tr("wish.browseShop", null, "Browse shop")) +
-            "</a>") +
-        "</div>";
-      return;
-    }
-
-    if (foot) foot.hidden = !items.length;
-    if (addAllBtn) addAllBtn.hidden = !personalBulk.items.length;
-    var html = "";
-    if (hasSharedSection) {
-      var sn = sharedItems.length;
-      var sharedHeading = sn
-        ? tr(
-            sn === 1 ? "tpl.wishSharedWithYouOne" : "tpl.wishSharedWithYouOther",
-            { count: sn },
-            "Shared With You (" + sn + " " + (sn === 1 ? "item" : "items") + ")"
-          )
-        : tr("wish.sharedWithYou", null, "Shared With You");
-      html +=
-        '<section class="wish-shared-card" aria-labelledby="wishSharedHeading">' +
-        '<div class="wish-shared-head">' +
-        '<h4 class="wish-shared-title" id="wishSharedHeading">' +
-        attrEsc(sharedHeading) +
-        "</h4>" +
-        '<div class="wish-shared-actions">' +
-        (sharedBulk.items.length
-          ? '<button class="btn btn-primary btn-sm wish-shared-add-all" type="button">' +
-            attrEsc(tr("pdp.addAllToCart", null, "Add All to Cart")) +
-            "</button>"
-          : "") +
-        (sn
-          ? '<button class="btn ' +
-            (sharedBulk.items.length ? "btn-outline" : "btn-primary") +
-            ' btn-sm wish-save-all" type="button">' +
-            attrEsc(tr("wish.saveAll", null, "Save All to My List")) +
-            "</button>"
-          : "") +
-        '<button class="wish-text-btn wish-dismiss" type="button">' +
-        attrEsc(tr("wish.dismiss", null, "Dismiss")) +
-        "</button>" +
-        "</div></div>" +
-        (noticeText
-          ? '<p class="wish-notice" role="status" aria-live="polite">' +
-            attrEsc(noticeText) +
-            "</p>"
-          : "") +
-        (sn
-          ? '<div class="wish-shared-list">' +
-            sharedItems
-              .map((item) => {
-                return wishItemHTML(item, true);
-              })
-              .join("") +
-            "</div>"
-          : "") +
-        "</section>" +
-        '<hr class="wish-divider">';
-    }
-    if (hasUndoBar) {
-      var ac = wishUndoState.addedCount;
-      var undoText =
-        ac > 0
-          ? tr(
-              ac === 1 ? "tpl.wishSavedSharedOne" : "tpl.wishSavedSharedOther",
-              { count: ac },
-              "Saved " + ac + " shared " + (ac === 1 ? "item" : "items") + " to your list."
-            )
-          : tr("wish.allSharedAlreadySaved", null, "All shared items were already in your list.");
-      html +=
-        '<div class="wish-undo-bar" role="status" aria-live="polite">' +
-        "<span>" +
-        attrEsc(undoText) +
-        "</span>" +
-        '<button class="wish-text-btn wish-undo" type="button">' +
-        attrEsc(tr("cart.undo", null, "Undo")) +
-        "</button>" +
-        "</div>";
-    } else if (statusText) {
-      html +=
-        '<p class="wish-status-note muted" role="status" aria-live="polite">' +
-        attrEsc(statusText) +
-        "</p>";
-    }
-
-    if (hasSharedSection || hasUndoBar) {
-      html +=
-        '<section class="wish-saved-section" aria-labelledby="wishSavedHeading">' +
-        '<h4 class="wish-section-label" id="wishSavedHeading">' +
-        attrEsc(
-          tr(
-            "tpl.wishYourSavedItems",
-            { count: items.length },
-            "Your Saved Items (" + items.length + ")"
-          )
-        ) +
-        "</h4>" +
-        (items.length
-          ? items
-              .map((item) => {
-                return wishItemHTML(item, false);
-              })
-              .join("")
-          : '<p class="wish-saved-empty muted">' +
-            attrEsc(tr("wish.noPersonalSaved", null, "No personal items saved yet.")) +
-            "</p>") +
-        "</section>";
-    } else {
-      html += items
-        .map((item) => {
-          return wishItemHTML(item, false);
-        })
-        .join("");
-    }
-    body.innerHTML = html;
+    if (wishlistDrawer) wishlistDrawer.renderWishDrawer();
   }
-  function focusWishControl(sel) {
-    var body = byId("wishBody");
-    var el = (body && body.querySelector(sel)) || byId("wishClose");
-    if (el) el.focus();
-  }
+
   document.addEventListener("click", (e) => {
     var btn = e.target.closest(".wish-btn");
-    var removeBtn = e.target.closest(".wish-remove");
-    var addAllPersonalBtn = e.target.closest("#wishAddAllBtn");
-    var addAllSharedBtn = e.target.closest(".wish-shared-add-all");
-    var saveAllBtn = e.target.closest(".wish-save-all");
-    var undoBtn = e.target.closest(".wish-undo");
-    var dismissBtn = e.target.closest(".wish-dismiss");
-    var saveOneBtn = e.target.closest(".wish-save-one");
     if (btn) {
       e.preventDefault();
       toggleWish(btn.getAttribute("data-id"), getActiveVariantForWishBtn(btn));
-    } else if (addAllPersonalBtn) {
-      addAllWishlistToCart("personal");
-    } else if (addAllSharedBtn) {
-      addAllWishlistToCart("shared");
-    } else if (saveAllBtn) {
-      saveAllSharedWishlist();
-      focusWishControl(".wish-undo");
-    } else if (undoBtn) {
-      undoSaveAllSharedWishlist();
-      focusWishControl(".wish-save-all");
-    } else if (dismissBtn) {
-      dismissSharedWishlist();
-      focusWishControl(".wish-remove");
-    } else if (saveOneBtn) {
-      var bodyOne = byId("wishBody");
-      var idxOne = bodyOne
-        ? Array.prototype.slice.call(bodyOne.querySelectorAll(".wish-save-one")).indexOf(saveOneBtn)
-        : -1;
-      saveOneSharedWishlistItem(
-        saveOneBtn.getAttribute("data-id"),
-        saveOneBtn.getAttribute("data-variant") || ""
-      );
-      if (bodyOne) {
-        var afterSave = bodyOne.querySelectorAll(".wish-save-one");
-        if (afterSave.length) {
-          afterSave[idxOne >= 0 ? Math.min(idxOne, afterSave.length - 1) : 0].focus();
-        } else {
-          focusWishControl(".wish-dismiss, .wish-remove");
-        }
-      }
-    } else if (removeBtn) {
-      var drawer = document.getElementById("wishDrawer");
-      var drawerOpen = !!(drawer && drawer.classList.contains("open"));
-      var body = document.getElementById("wishBody");
-      var removeIdx = -1;
-      if (drawerOpen && body) {
-        var beforeBtns = Array.from(body.querySelectorAll(".wish-remove"));
-        removeIdx = beforeBtns.indexOf(removeBtn);
-      }
-      toggleWish(removeBtn.getAttribute("data-id"), removeBtn.getAttribute("data-variant") || "");
-      if (drawerOpen && body) {
-        var afterBtns = body.querySelectorAll(".wish-remove");
-        if (afterBtns.length) {
-          var nextIdx = removeIdx >= 0 ? Math.min(removeIdx, afterBtns.length - 1) : 0;
-          afterBtns[nextIdx].focus();
-        } else {
-          var closeBtn = document.getElementById("wishClose");
-          if (closeBtn) closeBtn.focus();
-        }
-      }
     }
   });
   initWishNavButton();
@@ -4504,7 +3649,7 @@
       '  <button type="button" class="pdp-zoom-btn" id="lightboxZoomBtn" aria-pressed="false" aria-label="Zoom image">' +
       '    <svg class="yl-icon" width="18" height="18" ' +
       _S.a +
-      '><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>' +
+      '><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line class="pdp-zoom-plus" x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>' +
       '    <span class="pdp-zoom-label">Zoom</span>' +
       "  </button>" +
       '  <button type="button" class="lightbox-close" aria-label="Close lightbox">&times;</button>' +
@@ -4541,6 +3686,7 @@
 
     function setZoom(nextZoomed, originX, originY) {
       isZoomed = !!nextZoomed;
+      dialog.classList.toggle("is-zoomed", isZoomed);
       if (stageEl) {
         stageEl.classList.toggle("is-zoomed", isZoomed);
       }
@@ -4560,8 +3706,21 @@
       }
       if (zoomBtn) {
         zoomBtn.setAttribute("aria-pressed", isZoomed ? "true" : "false");
-        zoomBtn.setAttribute("aria-label", isZoomed ? "Reset image zoom" : "Zoom image");
+        zoomBtn.setAttribute(
+          "aria-label",
+          isZoomed
+            ? tr("lightbox.resetZoom", null, "Reset image zoom")
+            : tr("auto.zoomImage.30144a", null, "Zoom image")
+        );
         zoomBtn.classList.toggle("is-active", isZoomed);
+        var zoomLabel = zoomBtn.querySelector(".pdp-zoom-label");
+        if (zoomLabel) {
+          zoomLabel.textContent = isZoomed
+            ? tr("lightbox.zoomOut", null, "Zoom Out")
+            : tr("auto.zoom.9b3cbe", null, "Zoom");
+        }
+        var plusLine = zoomBtn.querySelector(".pdp-zoom-plus");
+        if (plusLine) plusLine.style.display = isZoomed ? "none" : "";
       }
     }
 
@@ -4835,39 +3994,40 @@
     });
   });
 
-  /* The box builder and the quiz are in assets/js/shop-tools.js, which only
-     shop.html loads (before this file): no other page has their markup. */
+  /* The box builder is in assets/js/shop-tools.js (loaded by shop.html); the
+     Apothecary Quiz is lazy-loaded on demand from assets/js/apothecary-quiz.js. */
+  var shopToolsDeps = {
+    attrEsc: attrEsc,
+    cssAttrEsc: cssAttrEsc,
+    i18nVarsAttr: i18nVarsAttr,
+    i18nTplAttr: i18nTplAttr,
+    i18nTr: i18nTr,
+    variantAttrs: variantAttrs,
+    onLang: function (fn) {
+      document.addEventListener("yl-language-changed", fn);
+    },
+    formatMoney: formatMoney,
+    pictureHTML: pictureHTML,
+    wireReveal: wireReveal,
+    rootAbsLink: rootAbsLink,
+    pricePrefixFrom: pricePrefixFrom,
+    priceFromHTML: priceFromHTML,
+    getProductMap: getProductMap,
+    bundlePriceFor: bundlePriceFor,
+    getLoyaltyConfig: getLoyaltyConfig,
+    loyaltyPointsForPrice: loyaltyPointsForPrice,
+    quizParamName: quizParamName,
+    onStockChange: function (listener) {
+      stockListeners.push(listener);
+    }
+  };
   var shopTools = (function () {
     var make = window.YL_SHOP_TOOLS;
     if (!make && typeof module !== "undefined" && module.exports && typeof require === "function") {
       make = require("./shop-tools.js");
     }
     if (typeof make !== "function") return null;
-    return make({
-      attrEsc: attrEsc,
-      cssAttrEsc: cssAttrEsc,
-      i18nVarsAttr: i18nVarsAttr,
-      i18nTplAttr: i18nTplAttr,
-      i18nTr: i18nTr,
-      variantAttrs: variantAttrs,
-      onLang: function (fn) {
-        document.addEventListener("yl-language-changed", fn);
-      },
-      formatMoney: formatMoney,
-      pictureHTML: pictureHTML,
-      wireReveal: wireReveal,
-      rootAbsLink: rootAbsLink,
-      pricePrefixFrom: pricePrefixFrom,
-      priceFromHTML: priceFromHTML,
-      getProductMap: getProductMap,
-      bundlePriceFor: bundlePriceFor,
-      getLoyaltyConfig: getLoyaltyConfig,
-      loyaltyPointsForPrice: loyaltyPointsForPrice,
-      quizParamName: quizParamName,
-      onStockChange: function (listener) {
-        stockListeners.push(listener);
-      }
-    });
+    return make(shopToolsDeps);
   })();
   if (shopTools) shopTools.initCustomBox();
 
@@ -5779,8 +4939,9 @@
       if (notFoundPopularGrid)
         renderNotFoundPopular(notFoundPopularGrid, notFoundPopularSection, data);
       if (shopGrid) {
-        if (filterRow) {
-          buildFilters(
+        var sf = getShopFilters();
+        if (filterRow && sf) {
+          sf.buildFilters(
             filterRow,
             data.categories,
             shopGrid,
@@ -5798,7 +4959,8 @@
          put all eight back under ?scent=, ?concern= or ?q= and showed the
          section under a category that hides it (2026-12 audit). */
       if (!(shopGrid && filterRow)) renderBundles(data);
-      handlePickupMarketDeepLink();
+      var sfPickup = getShopFilters();
+      if (sfPickup) sfPickup.handlePickupMarketDeepLink();
 
       // The static cards are painted; now the live count, once. Only the
       // cards whose number moved are re-rendered (see fetchLiveInventory).
@@ -6033,11 +5195,14 @@
     );
   }
 
-  var matchList = (arr, req, negate) =>
-    !req?.length ||
-    (negate
-      ? !req.some((v) => (arr || []).includes(v))
-      : req.every((v) => (arr || []).includes(v)));
+  function matchList(arr, req, negate) {
+    return (
+      !req?.length ||
+      (negate
+        ? !req.some((v) => (arr || []).includes(v))
+        : req.every((v) => (arr || []).includes(v)))
+    );
+  }
 
   function bundleMatchesAttributes(b, tags, excl, pMap) {
     if (!tags?.length && !excl?.length) return true;
@@ -6081,69 +5246,6 @@
       markOptionSoldOut(radio, !!opt.soldOut, true);
     });
     if (displaced) refreshBundleCardPrice(card);
-  }
-
-  function syncPdpBundlesSection(p) {
-    var section = byId("pdpBundlesSection");
-    if (!section) return;
-    var pMap = getProductMap();
-    var vis = [];
-    section.querySelectorAll(".bundle-card[data-bundle-id]").forEach((card) => {
-      var b = pMap.get(card.getAttribute("data-bundle-id"));
-      var ok = !b || isBundleAvailable(b, pMap);
-      card.hidden = !ok;
-      if (ok) {
-        syncBundleCardOptions(card, pMap);
-        if (b) vis.push(b);
-      }
-    });
-    var boxCard = section.querySelector(".pdp-custom-box-card");
-    var hasBox = !!(
-      boxCard && pdpProductBuyable(p || pMap.get(boxCard.getAttribute("data-custom-box-product")))
-    );
-    if (boxCard) boxCard.hidden = !hasBox;
-    var jump = qs(".pdp-bundle-jump");
-    var hide = !vis.length && !hasBox;
-    section.hidden = hide;
-    if (jump) jump.hidden = hide;
-    var span = !hide && jump?.querySelector("span");
-    if (!span) return;
-    var pcts = vis.map((b) => +b.discountPercent || 0).filter(Boolean);
-    var maxP = Math.max(0, ...pcts);
-    var minP = pcts.length ? Math.min(...pcts) : 0;
-    var boxP = hasBox ? +window.YL_PRODUCTS?.shop?.customBox?.discountPercent || 10 : 0;
-    var n = vis.length;
-    var topP = n && hasBox ? Math.max(maxP, boxP) : n ? maxP : boxP;
-    var hasRange = n && (maxP !== minP || (hasBox && boxP && boxP !== topP));
-    var sets = n === 1 ? "a gift set" : n + " gift sets";
-    var jumpKey =
-      n && hasBox
-        ? hasRange
-          ? n === 1
-            ? "tpl.pdpJumpUpToOneOrBox"
-            : "tpl.pdpJumpUpToManyOrBox"
-          : n === 1
-            ? "tpl.pdpJumpOneOrBox"
-            : "tpl.pdpJumpManyOrBox"
-        : n
-          ? hasRange
-            ? n === 1
-              ? "tpl.pdpJumpUpToOne"
-              : "tpl.pdpJumpUpToMany"
-            : n === 1
-              ? "tpl.pdpJumpOne"
-              : "tpl.pdpJumpMany"
-          : "tpl.pdpJumpBox";
-    setTpl(
-      span,
-      "Save " +
-        (hasRange ? "up to " : "") +
-        topP +
-        "% in " +
-        (n && hasBox ? sets + " or a custom box" : n ? sets : "a Pick & Mix custom box"),
-      jumpKey,
-      n > 1 ? { pct: topP, count: n } : { pct: topP }
-    );
   }
 
   function matchesPriceBand(price, band) {
@@ -6520,7 +5622,7 @@
      a shop-wide average. */
   function ratingHTML(p) {
     if (!p.rating || !(p.rating.count >= 1)) return "";
-    var full = Math.max(0, Math.min(5, Math.round(p.rating.value)));
+    var full = Math.max(0, Math.min(5, Math.round(Number(p.rating.value) || 0)));
     var stars = "";
     for (var i = 0; i < 5; i++) stars += i < full ? "★" : "☆";
     var reviewWord = p.rating.count === 1 ? "review" : "reviews";
@@ -6529,7 +5631,9 @@
     var ratingVars = i18nVarsAttr({ value: valueText, count: p.rating.count });
     return (
       '<div class="card-rating">' +
-      '<span aria-hidden="true">' +
+      '<span data-stars="' +
+      full +
+      '" aria-hidden="true">' +
       stars +
       "</span>" +
       /* Visible, but aria-hidden: the sr-only span right after it already
@@ -7011,2009 +6115,42 @@
   })();
   if (orderStatus) orderStatus.initOrderStatusPage();
 
-  /* The sentence shown under the input, and the promise the shop is making.
-     workers/routes/market-alerts.js stores this EXACT string on every row as
-     `consent_text`, so a subscriber's record always says what they were told
-     -- CONSENT_TEXT there and this constant are asserted equal by
-     scripts/worker-market-alerts.test.js. Change one, change the other. */
-  var MARKET_ALERT_CONSENT = "One email the day before each market. Unsubscribe any time.";
-
-  /* ---------- Events page: render from events-data.js ---------- */
-  var upcomingEl = byId("upcomingEvents");
-  var pastEl = byId("pastEvents");
-
-  if (upcomingEl || pastEl) {
-    var events = window.YL_EVENTS || { upcoming: [], past: [] };
-    var rawUpcoming = events.upcoming || [];
-    var rawPast = events.past || [];
-    var todayStr = todayInEastern();
-
-    var upcoming = [];
-    var past = [];
-
-    // Auto-promote upcoming events in the past to the past array
-    rawUpcoming.forEach((ev) => {
-      // Multi-day events stay listed through their final day (endDate); the
-      // countdown still targets the start date so it counts down to opening.
-      var evCutoff = ev.endDate || ev.date;
-      if ((evCutoff && evCutoff < todayStr) || eventIsOver(ev)) {
-        past.push(ev);
-      } else {
-        upcoming.push(ev);
-      }
-    });
-
-    rawPast.forEach((ev) => {
-      past.push(ev);
-    });
-
-    if (upcomingEl) {
-      // Decorate-sort-undecorate: parse each date once (O(n)) instead of
-      // allocating two Date objects on every comparison (O(n log n)).
-      var sortedUpcoming = upcoming
-        .map((ev) => {
-          return { ev: ev, t: new Date(ev.date).getTime() };
-        })
-        .sort(function (a, b) {
-          return a.t - b.t;
-        })
-        .map((x) => {
-          return x.ev;
-        });
-      /* Workshops & classes get their own section (#upcomingWorkshops) when
-         the page has one; markets stay in this grid. A calendar holding only
-         workshops leaves this grid empty rather than saying no dates are
-         booked right above one. */
-      var workshopsEl = byId("upcomingWorkshops");
-      var workshopList = workshopsEl
-        ? sortedUpcoming.filter((ev) => {
-            return ev && ev.kind === "workshop";
-          })
-        : [];
-      var marketList = workshopsEl
-        ? sortedUpcoming.filter((ev) => {
-            return !(ev && ev.kind === "workshop");
-          })
-        : sortedUpcoming;
-      if (workshopsEl) renderWorkshops(workshopsEl, workshopList);
-      if (marketList.length) {
-        upcomingEl.hidden = false;
-        /* No `reveal` on above-the-fold upcoming market cards: #upcomingEvents
-           already shows a loading skeleton until main.js runs, so arming a fade
-           from opacity 0 here blinks the newly-rendered cards out on arrival
-           (same rule as renderWorkshops and .event-empty below; caught by
-           scripts/reveal-check.js). */
-        upcomingEl.innerHTML = marketList
-          .map((ev) => {
-            return eventCardHTML(ev, { noReveal: true });
-          })
-          .join("");
-        wireEventShare(upcomingEl, marketList);
-      } else if (workshopList.length) {
-        upcomingEl.hidden = true;
-        upcomingEl.innerHTML = "";
-      } else {
-        upcomingEl.hidden = false;
-        /* No `reveal` here: this block only exists once main.js has run,
-           and it lands on screen, so a fade-in from opacity 0 read as blank
-           space for as long as the script took (scripts/reveal-check.js,
-           events.html with an empty calendar). It appears as soon as it is
-           inserted. */
-        upcomingEl.innerHTML =
-          '<div class="event-empty">' +
-          '<h3 data-i18n="events.emptyTitle">Between Market Seasons</h3>' +
-          '<p class="event-empty-copy" data-i18n="events.emptyBody">' +
-          "No upcoming pop-ups are on the calendar yet. Every confirmed date lands on this page " +
-          "first, and we can send you a quick note before the next one.</p>" +
-          eventEmailCaptureHTML() +
-          '<div class="event-empty-links">' +
-          '<a class="event-empty-shop-link" href="shop.html" data-i18n="events.shopFullCollection">' +
-          "Shop the full collection online</a>" +
-          eventInviteOrganizerHTML() +
-          "</div>" +
-          "</div>";
-        initMarketAlertForm(upcomingEl);
-      }
-      markReveal(upcomingEl);
-
-      injectEventJsonLd(sortedUpcoming);
-      scrollToLinkedEvent();
+  /* ---------- Events & workshops engine (extracted to assets/js/events-engine.js) ---------- */
+  var eventsEngine = (function () {
+    var make = typeof window !== "undefined" ? window.YL_EVENTS_ENGINE : null;
+    if (!make && typeof module !== "undefined" && module.exports && typeof require === "function") {
+      make = require("./events-engine.js");
     }
-
-    if (pastEl) {
-      // Sort past events: most recent first
-      // Decorate-sort-undecorate: parse each date once (O(n)) instead of
-      // allocating two Date objects on every comparison (O(n log n)).
-      var sortedPast = past
-        .map((ev) => {
-          return { ev: ev, t: new Date(ev.date || "1970-01-01").getTime() };
-        })
-        .sort(function (a, b) {
-          return b.t - a.t;
-        })
-        .map((x) => {
-          return x.ev;
-        });
-
-      renderPastEventsCarousel(pastEl, sortedPast);
-    }
-  }
-
-  function renderPastEventsCarousel(pastEl, sortedPast, opts) {
-    // Slice to top 3 most recent appearances
-    var displayPast = sortedPast.slice(0, 3);
-
-    if (displayPast.length) {
-      pastEl.innerHTML =
-        '<div class="events-carousel-inner">' +
-        displayPast
-          .map((ev, index) => {
-            var cardHtml = eventCardHTML(ev, { past: true })
-              .replace(/^<article\b/, "<div")
-              .replace(/<\/article>$/, "</div>");
-            var slideAttrs =
-              ' role="group" aria-roledescription="slide" aria-label="' +
-              (index + 1) +
-              " of " +
-              displayPast.length +
-              '"';
-            if (index === 0) {
-              return cardHtml.replace(
-                'class="card event-card reveal"',
-                'class="card event-card active"' + slideAttrs
-              );
-            } else {
-              return cardHtml.replace(
-                'class="card event-card reveal"',
-                'class="card event-card"' + slideAttrs
-              );
-            }
-          })
-          .join("") +
-        "</div>" +
-        '<div class="carousel-status sr-only" aria-live="polite" aria-atomic="true"></div>' +
-        '<button type="button" class="carousel-arrow carousel-prev" aria-label="Previous appearance">&#8249;</button>' +
-        '<button type="button" class="carousel-arrow carousel-next" aria-label="Next appearance">&#8250;</button>' +
-        '<div class="carousel-dots">' +
-        displayPast
-          .map((_, i) => {
-            return (
-              '<button type="button" class="carousel-dot' +
-              (i === 0 ? " active" : "") +
-              '"' +
-              (i === 0 ? ' aria-current="true"' : "") +
-              ' aria-label="Go to slide ' +
-              (i + 1) +
-              '" data-i18n-tpl-aria-label="tpl.goToSlide" data-i18n-vars="' +
-              i18nVarsAttr({ n: i + 1 }) +
-              '" data-index="' +
-              i +
-              '"></button>'
-            );
-          })
-          .join("") +
-        '<button type="button" class="carousel-pause" aria-pressed="false" aria-label="Pause slide rotation">&#10074;&#10074;</button>' +
-        "</div>";
-
-      var toggleBtn = null;
-      if (sortedPast.length > 3) {
-        var btnContainer = document.createElement("div");
-        btnContainer.className = "past-events-footer";
-        btnContainer.style.textAlign = "center";
-        btnContainer.style.marginTop = "32px";
-        btnContainer.innerHTML =
-          '<button type="button" class="btn btn-outline btn-sm" id="toggleAllPastEvents" data-i18n-tpl="tpl.allPastPopups" data-i18n-vars="' +
-          i18nVarsAttr({ count: sortedPast.length }) +
-          '">See All Past Pop-ups (' +
-          sortedPast.length +
-          ")</button>";
-        pastEl.appendChild(btnContainer);
-
-        toggleBtn = btnContainer.querySelector("#toggleAllPastEvents");
-        toggleBtn.addEventListener("click", function () {
-          if (pastEventsActiveAutoplay) {
-            pastEventsActiveAutoplay.stop();
-            pastEventsActiveAutoplay = null;
-          }
-          pastEl.removeAttribute("aria-roledescription");
-
-          // Destroy carousel layout and replace with full grid
-          pastEl.innerHTML =
-            '<div class="grid grid-3">' +
-            sortedPast
-              .map((ev) => {
-                return eventCardHTML(ev, { past: true });
-              })
-              .join("") +
-            "</div>" +
-            '<div class="past-events-footer" style="text-align:center; margin-top:32px;">' +
-            '<button type="button" class="btn btn-outline btn-sm" id="toggleAllPastEvents">Show Carousel</button>' +
-            "</div>";
-
-          // Bind event to go back to carousel and restore focus to the replacement toggle
-          var showCarouselBtn = pastEl.querySelector("#toggleAllPastEvents");
-          if (showCarouselBtn) {
-            showCarouselBtn.addEventListener("click", () => {
-              renderPastEventsCarousel(pastEl, sortedPast, { restoreFocus: true });
-            });
-            if (typeof showCarouselBtn.focus === "function") {
-              showCarouselBtn.focus();
-            }
-          }
-
-          // Wire up scroll reveal for the new grid cards
-          wireReveal(pastEl);
-        });
-      }
-
-      setupPastEventsRotation(pastEl);
-      if (opts && opts.restoreFocus && toggleBtn && typeof toggleBtn.focus === "function") {
-        toggleBtn.focus();
-      }
-    } else {
-      pastEl.innerHTML = '<p class="muted center">No past pop-ups logged yet. Check back soon.</p>';
-    }
-    markReveal(pastEl);
-  }
-
-  function getWrappedIndex(index, length) {
-    return ((index % length) + length) % length;
-  }
-
-  function setupCarouselInteraction(container, onPause, onResume) {
-    container.addEventListener("mouseenter", onPause);
-    container.addEventListener("mouseleave", onResume);
-    container.addEventListener("focusin", onPause);
-    container.addEventListener("focusout", onResume);
-  }
-
-  function setupCarouselNavigation(container, dots, inner, onRelativeNav, onAbsoluteNav) {
-    var prev = container.querySelector(".carousel-prev");
-    var next = container.querySelector(".carousel-next");
-    if (prev) {
-      prev.addEventListener("click", () => {
-        onRelativeNav(-1);
-      });
-    }
-    if (next) {
-      next.addEventListener("click", () => {
-        onRelativeNav(1);
-      });
-    }
-
-    dots.forEach(function (dot) {
-      dot.addEventListener("click", function () {
-        onAbsoluteNav(parseInt(this.getAttribute("data-index"), 10));
-      });
-    });
-
-    attachSwipe(
-      inner,
-      function () {
-        onRelativeNav(1); // swipe left (next)
-      },
-      function () {
-        onRelativeNav(-1); // swipe right (prev)
-      }
-    );
-  }
-
-  function createAutoplayManager(onTick, interval) {
-    var intervalId;
-    return {
-      start: function () {
-        this.stop();
-        intervalId = setInterval(onTick, interval);
-      },
-      stop: function () {
-        if (intervalId) {
-          clearInterval(intervalId);
-          intervalId = null;
-        }
-      }
-    };
-  }
-
-  /* setupPastEventsRotation runs again on every past-events re-render, and
-     each run used to add another matchMedia("change") listener that kept a
-     closure over the previous, now-detached cards alive. Bound once. */
-  var pastEventsMqlBound = false;
-  var pastEventsMqlHandler = null;
-  var pastEventsActiveAutoplay = null;
-
-  function setupPastEventsRotation(container) {
-    var inner = container.querySelector(".events-carousel-inner");
-    var cards = container.querySelectorAll(".event-card");
-    var dots = container.querySelectorAll(".carousel-dot");
-    var pauseBtn = container.querySelector(".carousel-pause");
-    var statusEl = container.querySelector(".carousel-status");
-    if (!inner || cards.length <= 1) return;
-
-    if (pastEventsActiveAutoplay) {
-      pastEventsActiveAutoplay.stop();
-    }
-
-    var currentIndex = 0;
-    var reducedMotion = !!(
-      window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches
-    );
-    var userPaused = reducedMotion;
-    var interactionPaused = false;
-
-    var autoplay = createAutoplayManager(function () {
-      if (!container.querySelector(".events-carousel-inner")) {
-        autoplay.stop();
-        return;
-      }
-      if (!userPaused && !interactionPaused) goToIndex(currentIndex + 1);
-    }, 4000);
-    pastEventsActiveAutoplay = autoplay;
-
-    function syncPauseButton() {
-      if (!pauseBtn) return;
-      pauseBtn.setAttribute("aria-pressed", userPaused ? "true" : "false");
-      pauseBtn.setAttribute(
-        "aria-label",
-        userPaused ? "Resume slide rotation" : "Pause slide rotation"
-      );
-      pauseBtn.textContent = userPaused ? "\u25B6" : "\u275A\u275A";
-    }
-
-    function syncSlideState() {
-      for (var i = 0; i < cards.length; i++) {
-        var isActive = i === currentIndex;
-        cards[i].classList.toggle("active", isActive);
-        if (isActive) {
-          cards[i].removeAttribute("inert");
-          cards[i].removeAttribute("aria-hidden");
-        } else {
-          cards[i].setAttribute("inert", "");
-          cards[i].setAttribute("aria-hidden", "true");
-        }
-      }
-      for (var j = 0; j < dots.length; j++) {
-        var isDotActive = j === currentIndex;
-        dots[j].classList.toggle("active", isDotActive);
-        if (isDotActive) {
-          dots[j].setAttribute("aria-current", "true");
-        } else {
-          dots[j].removeAttribute("aria-current");
-        }
-      }
-    }
-
-    function goToIndex(index, announce) {
-      if (!container.querySelector(".events-carousel-inner")) return;
-      currentIndex = getWrappedIndex(index, cards.length);
-      syncSlideState();
-      inner.style.transform = "translateX(-" + currentIndex * 100 + "%)";
-      if (announce && statusEl) {
-        var activeCard = cards[currentIndex];
-        var headingEl =
-          activeCard && activeCard.querySelector ? activeCard.querySelector("h3") : null;
-        var title = headingEl && headingEl.textContent ? headingEl.textContent.trim() : "";
-        statusEl.textContent =
-          "Slide " + (currentIndex + 1) + " of " + cards.length + (title ? ": " + title : "");
-      }
-    }
-
-    function enterCarouselMode() {
-      currentIndex = 0;
-      container.setAttribute("aria-roledescription", "carousel");
-      for (var i = 0; i < cards.length; i++) {
-        cards[i].setAttribute("role", "group");
-        cards[i].setAttribute("aria-roledescription", "slide");
-        cards[i].setAttribute("aria-label", i + 1 + " of " + cards.length);
-      }
-      inner.style.transform = "translateX(0)";
-      syncSlideState();
-      if (!userPaused) {
-        autoplay.start();
-      } else {
-        autoplay.stop();
-      }
-    }
-
-    function exitCarouselMode() {
-      autoplay.stop();
-      container.removeAttribute("aria-roledescription");
-      inner.style.transform = "";
-      for (var i = 0; i < cards.length; i++) {
-        cards[i].classList.remove("active");
-        cards[i].removeAttribute("inert");
-        cards[i].removeAttribute("aria-hidden");
-        cards[i].removeAttribute("role");
-        cards[i].removeAttribute("aria-roledescription");
-        cards[i].removeAttribute("aria-label");
-      }
-      if (statusEl) {
-        statusEl.textContent = "";
-      }
-    }
-
-    var mql = window.matchMedia("(max-width: 768px)");
-    pastEventsMqlHandler = function () {
-      if (!container.querySelector(".events-carousel-inner")) return;
-      if (mql.matches) {
-        enterCarouselMode();
-      } else {
-        exitCarouselMode();
-      }
-    };
-    if (!pastEventsMqlBound) {
-      pastEventsMqlBound = true;
-      mql.addEventListener("change", () => {
-        if (pastEventsMqlHandler) pastEventsMqlHandler();
-      });
-    }
-
-    if (pauseBtn) {
-      syncPauseButton();
-      pauseBtn.addEventListener("click", () => {
-        userPaused = !userPaused;
-        syncPauseButton();
-        if (userPaused) {
-          autoplay.stop();
-        } else if (mql.matches) {
-          autoplay.start();
-        }
-      });
-    }
-
-    setupCarouselInteraction(
-      container,
-      function () {
-        interactionPaused = true;
-      },
-      function () {
-        interactionPaused = false;
-      }
-    );
-
-    setupCarouselNavigation(
-      container,
-      dots,
-      inner,
-      function (delta) {
-        goToIndex(currentIndex + delta, true);
-        if (!userPaused) autoplay.start();
-      },
-      function (index) {
-        goToIndex(index, true);
-        if (!userPaused) autoplay.start();
-      }
-    );
-
-    if (mql.matches) {
-      enterCarouselMode();
-    } else {
-      exitCarouselMode();
-    }
-  }
-
-  /* ---------- Calendar & Event Utility Functions (Milestone 2) ---------- */
-  function getEventDateParts(dateStr) {
-    if (!dateStr) return null;
-    var dateOnly = String(dateStr).slice(0, 10);
-    var parts = dateOnly.split("-").map(Number);
-    if (parts.length !== 3 || isNaN(parts[0]) || isNaN(parts[1]) || isNaN(parts[2])) {
-      return null;
-    }
-    var y = String(parts[0]);
-    var m = String(parts[1]).padStart(2, "0");
-    var d = String(parts[2]).padStart(2, "0");
-    return {
-      year: parts[0],
-      month: parts[1],
-      day: parts[2],
-      str: y + m + d
-    };
-  }
-
-  function getNextDayStr(dateStr) {
-    var p = getEventDateParts(dateStr);
-    if (!p) return "";
-    var d = new Date(Date.UTC(p.year, p.month - 1, p.day));
-    d.setUTCDate(d.getUTCDate() + 1);
-    var y = d.getUTCFullYear();
-    var m = String(d.getUTCMonth() + 1).padStart(2, "0");
-    var day = String(d.getUTCDate()).padStart(2, "0");
-    return "" + y + m + day;
-  }
-
-  function getCalendarDates(ev) {
-    var startP = getEventDateParts(ev && ev.date);
-    var startStr = startP ? startP.str : "";
-    var lastDayStr =
-      ev && (ev.endDate || ev.date) ? String(ev.endDate || ev.date).slice(0, 10) : "";
-    var endStr = lastDayStr ? getNextDayStr(lastDayStr) : startStr;
-    return { start: startStr, end: endStr };
-  }
-
-  /* Where a calendar entry says the event is: the venue and its street
-     address from events.json, so a phone's map can find it. Both exports
-     used to send the event name plus the city ("Sip, Sparkle & Create,
-     Greenville, SC"), which no map resolves (2026-12 audit). */
-  function calendarLocation(ev) {
-    if (!ev) return "Landrum, SC";
-    var clean = function (p) {
-      return typeof p === "string" ? p.trim() : "";
-    };
-    var venue = clean(ev.venue);
-    var address = clean(ev.address);
-    var city = clean(ev.location);
-    if (!venue && !address) {
-      // No venue on file: the event's own name is the best place name there is.
-      if (!city) return "Landrum, SC";
-      return ev.name ? ev.name + ", " + city : city;
-    }
-    var where = [venue, address, city].filter(Boolean).join(", ");
-    var zip = clean(ev.zip);
-    return zip ? where + " " + zip : where;
-  }
-
-  /* The start and end of a one-day event as UTC calendar stamps
-     ("20261211T233000Z"), or null when the entry has to stay all-day.
-
-     Both exports used to be all-day for every event, on the grounds that the
-     hours live only in the free-text dateLabel. But eventStartMs/eventEndMs
-     already read that label, to the minute and in Eastern time, for the
-     countdown: so a ticketed 6:30pm workshop was counted down to the minute
-     in the header and then saved to the shopper's calendar as "all day",
-     with no reminder at a useful time (rendered-page audit, 2026-12-11).
-
-     Timed only when the label gives BOTH ends of ONE day. A multi-day market
-     ("Sat & Sun, 10am-4pm") stays all-day across its days: one timed block
-     from Saturday 10am to Sunday 4pm would be wrong, and a start with no end
-     would mean inventing a duration. UTC stamps rather than TZID, which
-     needs a VTIMEZONE block that not every client forgives the absence of. */
-  function getCalendarTimes(ev) {
-    if (!ev || !/^\d{4}-\d{2}-\d{2}$/.test(String(ev.date || ""))) return null;
-    if (ev.endDate && String(ev.endDate).slice(0, 10) !== String(ev.date)) return null;
-    /* An aside is not the event's hours: "11am-3pm (rain date Dec 12, 1pm)"
-       used to export an entry ending at 1pm, the last clock in the label. */
-    var plain = {};
-    Object.keys(ev).forEach((k) => {
-      plain[k] = ev[k];
-    });
-    plain.dateLabel = String(ev.dateLabel || "").replace(/\([^)]*\)/g, " ");
-    if (!labelStartClock(plain.dateLabel) || !labelEndClock(plain.dateLabel)) return null;
-    var startMs = eventStartMs(plain);
-    var endMs = eventEndMs(plain);
-    if (endMs === null || isNaN(startMs) || isNaN(endMs) || endMs <= startMs) return null;
-    var stamp = function (ms) {
-      return new Date(ms).toISOString().slice(0, 19).split("-").join("").split(":").join("") + "Z";
-    };
-    return { start: stamp(startMs), end: stamp(endMs) };
-  }
-
-  /* The hours as the organiser wrote them, for the description: a timed
-     entry shows them in the reader's own zone, and this line keeps the
-     local wording beside it (and is all an all-day entry has). */
-  function calendarHoursLine(ev) {
-    return ev && typeof ev.dateLabel === "string" && ev.dateLabel.trim()
-      ? "When: " + ev.dateLabel.trim() + "\n\n"
-      : "";
-  }
-
-  function generateGoogleCalendarUrl(ev) {
-    if (!ev) return "";
-    var dates = getCalendarDates(ev);
-    var times = getCalendarTimes(ev);
-    var title =
-      ev.name && ev.name.includes("Y'allternative")
-        ? ev.name
-        : "Y'allternative Living at " + (ev.name || "Pop-Up Market");
-    var details =
-      calendarHoursLine(ev) + (ev.note || "Handmade small-batch apothecary goods & apparel.");
-    if (ev.url) {
-      details += "\n\nMore info: " + ev.url;
-    }
-    var location = calendarLocation(ev);
-
-    return (
-      "https://calendar.google.com/calendar/render?action=TEMPLATE" +
-      "&text=" +
-      encodeURIComponent(title) +
-      "&dates=" +
-      encodeURIComponent(times ? times.start + "/" + times.end : dates.start + "/" + dates.end) +
-      "&details=" +
-      encodeURIComponent(details) +
-      "&location=" +
-      encodeURIComponent(location)
-    );
-  }
-
-  function escapeIcsText(str) {
-    if (!str) return "";
-    return String(str)
-      .replace(/\\/g, "\\\\")
-      .replace(/;/g, "\\;")
-      .replace(/,/g, "\\,")
-      .replace(/\r?\n/g, "\\n");
-  }
-
-  /* RFC 5545 3.1: no content line may exceed 75 octets, and a long one is
-     folded by inserting CRLF followed by a single space. Counted in octets,
-     not characters -- an accented place name or an em dash is 2-3 bytes -- and
-     never split inside a multi-byte character, which would corrupt it. */
-  function utf8OctetLength(ch) {
-    var code = ch.codePointAt(0);
-    if (code < 0x80) return 1;
-    if (code < 0x800) return 2;
-    if (code < 0x10000) return 3;
-    return 4;
-  }
-
-  function foldIcsLine(line) {
-    var str = String(line == null ? "" : line);
-    var out = "";
-    var used = 0;
-    var isContinuation = false;
-    for (var i = 0; i < str.length; i++) {
-      var ch = str.charAt(i);
-      var code = str.charCodeAt(i);
-      // Keep a surrogate pair together.
-      if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) {
-        ch += str.charAt(i + 1);
-        i++;
-      }
-      var octets = utf8OctetLength(ch);
-      // A folded line's leading space counts toward its own 75.
-      var limit = isContinuation ? 74 : 75;
-      if (used + octets > limit) {
-        out += "\r\n ";
-        used = 1;
-        isContinuation = true;
-      }
-      out += ch;
-      used += octets;
-    }
-    return out;
-  }
-
-  function generateIcsContent(ev) {
-    if (!ev) return "";
-    var dates = getCalendarDates(ev);
-    var title =
-      ev.name && ev.name.includes("Y'allternative")
-        ? ev.name
-        : "Y'allternative Living at " + (ev.name || "Pop-Up Market");
-    var slug = (ev.id || ev.name || "event")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "");
-    var uid = "yl-event-" + (slug || "market") + "-" + dates.start + "@yallternativeliving.com";
-    /* Was hardcoded to the day this feature shipped, which made every export
-       claim to have been written on 2026-09-01. Derived from the event's own
-       date instead: still deterministic (the same event always produces a
-       byte-identical file, so re-importing updates rather than duplicates),
-       but no longer a lie about when it was produced. */
-    var dtstamp = (dates.start || "19700101") + "T000000Z";
-    var description =
-      calendarHoursLine(ev) +
-      (ev.note || "Handmade small-batch apothecary goods & apparel in Landrum, SC.");
-    /* events.json is CMS-editable, and this URL is handed to whatever calendar
-       client imports the file. Same gate the event card's link uses. */
-    var eventUrl = safeUrl(ev.url);
-    if (eventUrl) {
-      description += " More info: " + eventUrl;
-    }
-    var location = calendarLocation(ev);
-    var icsTimes = getCalendarTimes(ev);
-
-    var lines = [
-      "BEGIN:VCALENDAR",
-      "VERSION:2.0",
-      "PRODID:-//Y'allternative Living//Pop-Up Calendar//EN",
-      "CALSCALE:GREGORIAN",
-      "METHOD:PUBLISH",
-      "BEGIN:VEVENT",
-      "UID:" + uid,
-      "DTSTAMP:" + dtstamp,
-      icsTimes ? "DTSTART:" + icsTimes.start : "DTSTART;VALUE=DATE:" + dates.start,
-      icsTimes ? "DTEND:" + icsTimes.end : "DTEND;VALUE=DATE:" + dates.end,
-      "SUMMARY:" + escapeIcsText(title),
-      "DESCRIPTION:" + escapeIcsText(description),
-      "LOCATION:" + escapeIcsText(location),
-      "STATUS:CONFIRMED",
-      "END:VEVENT",
-      "END:VCALENDAR"
-    ];
-    return lines.map(foldIcsLine).join("\r\n");
-  }
-
-  function generateIcsDataUri(ev) {
-    var content = generateIcsContent(ev);
-    if (!content) return "";
-    return "data:text/calendar;charset=utf-8," + encodeURIComponent(content);
-  }
-
-  function getEventIcsFilename(ev) {
-    var slug = ((ev && (ev.id || ev.name)) || "event")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-|-$/g, "");
-    return (slug || "event") + ".ics";
-  }
-
-  function formatEventMapDestination(ev) {
-    if (!ev) return "Landrum, SC";
-    if (ev.coordinates) {
-      if (typeof ev.coordinates === "string" && ev.coordinates.trim()) {
-        return ev.coordinates.trim();
-      }
-      if (typeof ev.coordinates === "object" && ev.coordinates !== null) {
-        var lat = ev.coordinates.lat != null ? ev.coordinates.lat : ev.coordinates.latitude;
-        var lng =
-          ev.coordinates.lng != null
-            ? ev.coordinates.lng
-            : ev.coordinates.lon != null
-              ? ev.coordinates.lon
-              : ev.coordinates.longitude;
-        if (lat != null && lng != null) {
-          return lat + "," + lng;
-        }
-      }
-    }
-    if (ev.address) {
-      var addr = String(ev.address).trim();
-      var addrParts = [];
-      if (ev.venue && !addr.includes(ev.venue)) {
-        addrParts.push(String(ev.venue).trim());
-      }
-      addrParts.push(addr);
-      if (ev.location && !addr.includes(ev.location)) {
-        addrParts.push(ev.location);
-      }
-      if (ev.zip && !addr.includes(ev.zip) && (!ev.location || !ev.location.includes(ev.zip))) {
-        addrParts.push(ev.zip);
-      }
-      return addrParts.join(", ");
-    }
-    if (ev.note && ev.zip && ev.note.includes(ev.zip)) {
-      var match = ev.note.match(/^([^.]+?\b\d{5}\b)/);
-      if (match) return match[1].trim();
-    }
-    var parts = [];
-    if (ev.venue) {
-      parts.push(ev.venue);
-    } else if (ev.name) {
-      parts.push(ev.name);
-    }
-    if (ev.location) parts.push(ev.location);
-    if (ev.zip && (!ev.location || !ev.location.includes(ev.zip))) parts.push(ev.zip);
-    return parts.length ? parts.join(", ") : "Landrum, SC";
-  }
-
-  function generateGoogleMapsDirUrl(ev) {
-    var dest = formatEventMapDestination(ev);
-    return "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(dest);
-  }
-
-  function generateAppleMapsDirUrl(ev) {
-    var dest = formatEventMapDestination(ev);
-    return "https://maps.apple.com/?daddr=" + encodeURIComponent(dest);
-  }
-
-  /* Extracts just the street-address portion (before the first comma) from
-     an event note that actually starts with one -- e.g. "575 Fairgrounds
-     Rd, Spartanburg, SC 29303. Two-day punk flea market" -> "575
-     Fairgrounds Rd". Same "note starts with a street address that contains
-     the event's own zip" signal formatEventMapDestination already uses, so
-     a venue-name-first note ("NoDa Brewing Company, 150 W 32nd St...")
-     correctly yields no street rather than a wrong one. Returns "" when
-     the note doesn't start with a street address, so JSON-LD (below) omits
-     streetAddress entirely instead of guessing. */
-  function getEventStreetAddress(ev) {
-    if (ev && ev.address) return String(ev.address).trim();
-    if (!ev || !ev.note || !ev.zip) return "";
-    var note = String(ev.note);
-    if (!/^\d/.test(note.trim())) return "";
-    if (!note.includes(ev.zip)) return "";
-    var match = note.match(/^([^.]+?\b\d{5}\b)/);
-    if (!match) return "";
-    var full = match[1].trim();
-    var commaIdx = full.indexOf(",");
-    return commaIdx > 0 ? full.slice(0, commaIdx).trim() : full;
-  }
-
-  /* Resolves the real America/New_York UTC offset ("-04:00" EDT or "-05:00"
-     EST) for a given calendar date, so a market's start time can be
-     serialized as a correct, DST-aware ISO-8601 timestamp regardless of
-     which side of a March/November transition it falls on. Uses noon UTC
-     of that calendar date -- comfortably inside the same Eastern calendar
-     day on either side of midnight, so it can never resolve to the wrong
-     day's offset near a transition. Returns null if Intl can't answer
-     (extremely old engines only; every call site treats null as "omit the
-     offset" rather than guessing). */
-  function getEasternOffsetForDate(dateObj) {
-    try {
-      var parts = new Intl.DateTimeFormat("en-US", {
-        timeZone: "America/New_York",
-        timeZoneName: "shortOffset"
-      }).formatToParts(dateObj);
-      var tzPart = parts.find((p) => {
-        return p.type === "timeZoneName";
-      });
-      var raw = tzPart ? tzPart.value : "";
-      var m = /GMT([+-])(\d{1,2})(?::?(\d{2}))?/.exec(raw);
-      if (!m) return null;
-      return m[1] + m[2].padStart(2, "0") + ":" + (m[3] || "00");
-    } catch {
-      return null;
-    }
-  }
-
-  /* Builds an ISO-8601 value for one of events.json's date fields, used by
-     buildEventJsonLd below. The CMS's date widget collects date only (no
-     time), so most events have no real start time to report -- those are
-     returned as a bare "YYYY-MM-DD" (a valid, if less precise, ISO-8601
-     date -- Google's own Event docs accept a date-only value; this never
-     fabricates a clock time the shop owner didn't enter). When a date
-     string does carry a time (as the seed data does, e.g.
-     "2026-10-17T09:00:00-04:00"), the real Eastern offset for that
-     specific calendar date is derived fresh via getEasternOffsetForDate
-     rather than trusting whatever offset (if any) the source string
-     already had -- every event here is a Landrum, SC / local market time
-     regardless of what wrote the JSON. */
-  function buildEventDateTimeISO(dateStr) {
-    if (!dateStr) return null;
-    var str = String(dateStr);
-    var datePart = str.slice(0, 10);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(datePart)) return null;
-    var timeMatch = /T(\d{2}:\d{2}:\d{2})/.exec(str);
-    if (!timeMatch) return { iso: datePart, hasTime: false };
-
-    var p = datePart.split("-").map(Number);
-    var noonUtc = new Date(Date.UTC(p[0], p[1] - 1, p[2], 12));
-    var offset = getEasternOffsetForDate(noonUtc);
-    return {
-      iso: datePart + "T" + timeMatch[1] + (offset || ""),
-      hasTime: true
-    };
-  }
-
-  /* location as a schema.org Place/PostalAddress -- never an `organizer`
-     (Y'allternative Living is a vendor/exhibitor at these markets, not the
-     host: see docs/archive/2026-09-01/research/research-E-local-discovery.md §3 on
-     why marking this shop as `organizer` of a market it doesn't run is
-     against Google's own content policy) and never an `offers` block
-     (there is no ticket to buy) -- for a MARKET. A workshop is the shop's own
-     ticketed night and gets both; see buildEventJsonLd. */
-  function buildEventJsonLdLocation(ev) {
-    var address = { "@type": "PostalAddress", addressCountry: "US" };
-    var loc = ev && ev.location ? String(ev.location) : "";
-    var locParts = loc.split(",");
-    var city = locParts[0] ? locParts[0].trim() : "";
-    var region = locParts[1] ? locParts[1].trim() : "";
-    if (city) address.addressLocality = city;
-    if (region) address.addressRegion = region;
-    if (ev && ev.zip) address.postalCode = ev.zip;
-    var street = getEventStreetAddress(ev);
-    if (street) address.streetAddress = street;
-    var place = { "@type": "Place" };
-    if (ev && typeof ev.venue === "string" && ev.venue.trim()) {
-      place.name = ev.venue.trim();
-    }
-    place.address = address;
-    return place;
-  }
-
-  /* One Event JSON-LD object for one upcoming market -- see
-     docs/archive/2026-09-01/research/research-E-local-discovery.md §3/§6 for the
-     eligibility fields and the organizer/offers omissions. endDate is only
-     included for a genuine multi-day event (ev.endDate set, same rule the
-     CMS field itself documents: "only for multi-day events") -- a
-     single-day market with no known closing time gets a startDate alone
-     rather than a fabricated zero-duration endDate equal to its start. */
-  function buildEventJsonLd(ev) {
-    if (!ev || !ev.name) return null;
-    var start = buildEventDateTimeISO(ev.date);
-    if (!start) return null;
-    var isWorkshop = ev.kind === "workshop";
-
-    var ld = {
-      "@context": "https://schema.org",
-      "@type": "Event",
-      name: isWorkshop ? String(ev.name) : "Y'allternative Living at " + ev.name,
-      startDate: start.iso,
-      eventStatus: "https://schema.org/EventScheduled",
-      eventAttendanceMode: "https://schema.org/OfflineEventAttendanceMode",
-      location: buildEventJsonLdLocation(ev)
-    };
-    if (ev.endDate) {
-      var end = buildEventDateTimeISO(ev.endDate);
-      if (end) ld.endDate = end.iso;
-    }
-    if (typeof ev.note === "string" && ev.note.trim()) {
-      ld.description = ev.note.trim();
-    }
-    var rawImg = typeof ev.image === "string" ? ev.image.trim() : "";
-    ld.image = /^https:\/\//i.test(rawImg)
-      ? rawImg
-      : rawImg
-        ? "https://yallternativeliving.com/" + rawImg.replace(/^\/+/, "")
-        : "https://yallternativeliving.com/assets/img/og-image.jpg";
-    ld.performer = {
-      "@type": "PerformingGroup",
-      name: "Y'allternative Living",
-      url: "https://yallternativeliving.com"
-    };
-    /* A workshop is the shop's OWN ticketed night, not a market it vends at,
-       so the two omissions above do not apply to it: it has an organizer
-       (this shop), and an offer when tickets are on sale -- here on the site
-       or through an outside https link. */
-    if (isWorkshop) {
-      ld.organizer = {
-        "@type": "Organization",
-        name: "Y'allternative Living",
-        url: "https://yallternativeliving.com"
-      };
-      var price = Number(ev.price);
-      var outside = typeof ev.ticketUrl === "string" ? ev.ticketUrl.trim() : "";
-      var ticketHref = /^https:\/\//i.test(outside)
-        ? outside
-        : ev.ticketId && ev.id
-          ? "https://yallternativeliving.com/events.html#" + encodeURIComponent(ev.id)
-          : "";
-      if (price > 0 && ticketHref) {
-        ld.offers = {
-          "@type": "Offer",
-          price: price.toFixed(2),
-          priceCurrency: "USD",
-          url: ticketHref
-        };
-        var availability = workshopOfferAvailability(ev);
-        if (availability) ld.offers.availability = availability;
-      }
-    }
-    return ld;
-  }
-
-  /* schema.org availability for a workshop's ticket Offer, read the way the
-     ticket card reads it (workshopTicketHTML): a live count from
-     /api/inventory when there is one, otherwise the CMS's "Tickets
-     available", where 0 means sold out. A blank count makes no claim --
-     tickets not on sale yet, or sold somewhere this site cannot see. Twin of
-     workshopOfferAvailability() in scripts/build-site-data.js, which writes
-     the static block; there is no on-sale date in the CMS, so no validFrom
-     (red team, 2026-10-09). */
-  function workshopOfferAvailability(ev) {
-    if (!ev) return null;
-    var SOLD_OUT = "https://schema.org/SoldOut";
-    var IN_STOCK = "https://schema.org/InStock";
-    if (typeof ev.liveSpots === "number" && isFinite(ev.liveSpots)) {
-      return ev.liveSpots <= 0 ? SOLD_OUT : IN_STOCK;
-    }
-    var raw = ev.spots;
-    if (raw === undefined || raw === null) return null;
-    if (typeof raw === "string" && !raw.trim()) return null;
-    var spots = Number(raw);
-    if (!Number.isInteger(spots) || spots < 0) return null;
-    return spots === 0 ? SOLD_OUT : IN_STOCK;
-  }
-
-  /* All upcoming events, JSON-LD-ready. Filters out anything buildEventJsonLd
-     can't build a valid startDate for (no name, no parseable date) rather
-     than emitting broken structured data for it. */
-  function buildEventsJsonLd(events) {
-    return (Array.isArray(events) ? events : []).map(buildEventJsonLd).filter((ld) => {
-      return !!ld;
-    });
-  }
-
-  /* Appends (or updates, on a re-run) a single <script type="application/
-     ld+json"> in <head> carrying every upcoming event. Gated on
-     site.enableEventJsonLd (admin/config.yml, default true) the same way
-     every other content flag in this file is read -- see siteFlagEnabled.
-     A page with no upcoming events, or the flag switched off, appends
-     nothing rather than an empty/misleading script tag. */
-  function injectEventJsonLd(events) {
-    if (typeof document === "undefined" || !document.head) return;
-    if (!siteFlagEnabled("enableEventJsonLd")) return;
-    var ldObjects = buildEventsJsonLd(events);
-    var script = byId("yl-event-jsonld");
-    if (!ldObjects.length) {
-      // The build writes a static block of the events upcoming at build
-      // time, and a build only runs on a commit. Once every one of them has
-      // ended, leaving that block would tell crawlers past events are still
-      // scheduled (2026-12 audit), so it goes.
-      if (script && script.parentNode) script.parentNode.removeChild(script);
-      return;
-    }
-    if (!script) {
-      script = document.createElement("script");
-      script.id = "yl-event-jsonld";
-      script.type = "application/ld+json";
-      document.head.appendChild(script);
-    }
-    script.textContent = JSON.stringify(ldObjects.length === 1 ? ldObjects[0] : ldObjects);
-  }
-
-  /* "Invite us to your market" -- a plain mailto line under the upcoming
-     events list, for market/Pride organizers browsing the page (a
-     different audience than shoppers). See
-     docs/archive/2026-09-01/research/research-E-local-discovery.md §6 checklist
-     item 8. */
-  function eventInviteOrganizerHTML() {
-    return (
-      '<p class="events-invite-organizer"><span data-i18n="events.hostEventCta">' +
-      "Run a market, fair, or Pride event and want us at your table?</span> " +
-      '<a href="mailto:events@yallternativeliving.com?subject=' +
-      encodeURIComponent("Invite Y'allternative Living to your market") +
-      '" data-i18n="events.inviteUs">Invite us</a>.</p>'
-    );
-  }
-
-  /* Event-specific "email me the next market date" capture, distinct from the
-     generic footer newsletter form.
-
-     It used to post straight to Kit with fields[interest]=events, which meant
-     the thing it promises -- the next market date, in your inbox -- depended on
-     somebody remembering to write a Kit broadcast the night before every
-     market. It now posts to this site's own Worker (POST /api/market-alerts),
-     which stores the address and sends the day-before reminder itself from the
-     same events.json this page renders from.
-
-     Still a plain HTML POST, so it works with JavaScript off: the Worker
-     answers a form post with a 303 back to ?market-alerts=saved.
-     initMarketAlertForm() below upgrades it to a fetch and reads that query
-     parameter, so both paths end up telling the visitor the same thing. */
-  function eventEmailCaptureHTML() {
-    return (
-      '<form class="events-market-alert-form" id="eventsMarketAlertForm" action="/api/market-alerts" method="post">' +
-      '<p class="events-market-alert-title" id="eventsMarketAlertTitle" data-i18n="events.wantNextMarketDate">Want the next market date in your inbox?</p>' +
-      '<label for="events_alert_email" class="sr-only" data-i18n="events.emailForMarketDates">Email address for market dates</label>' +
-      '<input type="email" id="events_alert_email" name="email" placeholder="you@email.com" required autocomplete="email" aria-describedby="eventsMarketAlertTitle eventsMarketAlertConsent">' +
-      '<button class="btn btn-primary btn-sm" type="submit" data-i18n="events.emailMeNextMarketDate">Email Me the Next Market Date</button>' +
-      '<p class="muted events-market-alert-consent" id="eventsMarketAlertConsent" data-i18n="events.marketAlertConsent">' +
-      attrEsc(MARKET_ALERT_CONSENT) +
-      "</p>" +
-      '<p class="muted" id="eventsMarketAlertStatus" role="status" aria-live="polite" hidden></p>' +
-      '<div class="form-hp" aria-hidden="true" inert>' +
-      '<label for="events_alert_website">Leave this field blank</label>' +
-      '<input type="text" id="events_alert_website" name="website_hp" tabindex="-1" autocomplete="section-hp off" data-lpignore="true" data-1p-ignore="true" data-bwignore="true" data-form-type="other" aria-hidden="true">' +
-      "</div>" +
-      "</form>"
-    );
-  }
-
-  /* Wires the market-alert form up to fetch, and shows the no-JS round trip's
-     result. Deliberately mirrors the birthday-club block in thank-you.js:
-     never claim success on a response that did not say so -- the footer
-     newsletter form used to show its confirmation for every outcome,
-     refusals included, which is how someone ends up believing they signed up
-     for something they did not. */
-  function initMarketAlertForm(root) {
-    var scope = root || document;
-    var form = scope.querySelector ? scope.querySelector("#eventsMarketAlertForm") : null;
-    var status = scope.querySelector ? scope.querySelector("#eventsMarketAlertStatus") : null;
-    if (!status) return;
-
-    function say(message, isError, i18nKey) {
-      if (i18nKey && status.setAttribute) {
-        status.setAttribute("data-i18n", i18nKey);
-      } else if (status.removeAttribute) {
-        status.removeAttribute("data-i18n");
-      }
-      status.textContent = message;
-      status.hidden = false;
-      /* A failure has to be announced as one: role="status" is polite and
-         does not imply severity. */
-      status.setAttribute("role", isError ? "alert" : "status");
-    }
-
-    try {
-      var landed = new URLSearchParams(window.location.search).get("market-alerts");
-      if (landed === "saved") {
-        say(
-          tr("market.saved", "You're on the list. We'll write the day before each market."),
-          false,
-          "market.saved"
-        );
-      } else if (landed === "error") {
-        say(
-          tr("market.check", "That didn't save. Check the email address and try again."),
-          true,
-          "market.check"
-        );
-      }
-    } catch {
-      /* A URL we cannot parse is not worth breaking the page over. */
-    }
-
-    if (!form || !form.addEventListener) return;
-
-    form.addEventListener("submit", (e) => {
-      e.preventDefault();
-      var emailInput = form.querySelector('input[name="email"]');
-      var honeypot = form.querySelector('input[name="website_hp"]');
-      if (honeypot && honeypot.value) return; /* silent, same as every other form here */
-
-      var email = emailInput ? String(emailInput.value || "").trim() : "";
-      if (!email) {
-        say(
-          tr("market.need", "We need an email address to send the reminder to."),
-          true,
-          "market.need"
-        );
-        return;
-      }
-
-      var button = form.querySelector('button[type="submit"]');
-      var label = button ? button.textContent : "";
-      if (button) {
-        button.disabled = true;
-        button.textContent = tr("market.saving", "Saving...");
-      }
-
-      var marketPayload = { email: email };
-      waitForFormTurnstile(form)
-        .then((marketTs) => {
-          if (marketTs) marketPayload["cf-turnstile-response"] = marketTs;
-          return callFetchWithTimeoutJson(form.action, {
-            method: "POST",
-            headers: { "Content-Type": "application/json", Accept: "application/json" },
-            body: JSON.stringify(marketPayload)
-          });
-        })
-        .then((result) => {
-          var body =
-            result.isJson && result.data && typeof result.data === "object" ? result.data : {};
-          resetFormTurnstile(form);
-          if (button) {
-            button.disabled = false;
-            button.textContent = label;
-          }
-          if (result.ok && body.ok) {
-            say(
-              body.message ||
-                tr("market.saved", "You're on the list. We'll write the day before each market."),
-              false,
-              body.message ? null : "market.saved"
-            );
-            if (emailInput) emailInput.value = "";
-            /* Confirmed saves only -- never the honeypot branch, never a
-               refusal. No properties: the only thing anyone could attach here
-               is the address that was just typed in. */
-            if (window.plausible) {
-              window.plausible("Market Alert Signup");
-            }
-          } else {
-            say(
-              body.error || tr("market.error", "That didn't save. Please try again in a moment."),
-              true,
-              body.error ? null : "market.error"
-            );
-          }
-        })
-        .catch(() => {
-          resetFormTurnstile(form);
-          if (button) {
-            button.disabled = false;
-            button.textContent = label;
-          }
-          say(
-            tr("market.conn", "That didn't save. Please check your connection and try again."),
-            true,
-            "market.conn"
-          );
-        });
-    });
-  }
-
-  function parsePickupMarketParam(param, events) {
-    if (!param) return null;
-    var decoded = String(param);
-    try {
-      decoded = decodeURIComponent(decoded);
-    } catch {
-      /* URLSearchParams.get() already decoded once; keep raw value on bare % */
-    }
-    decoded = decoded.trim();
-    if (!decoded) return null;
-    var list = (events && events.upcoming) || [];
-    var decodedLower = decoded.toLowerCase();
-    for (var i = 0; i < list.length; i++) {
-      var ev = list[i];
-      if (!ev) continue;
-      var label =
-        (ev.name || "Pop-up Market") +
-        " — " +
-        (ev.dateLabel || "") +
-        " (" +
-        (ev.location || "Landrum, SC") +
-        ")";
-      if (
-        (ev.id && ev.id.toLowerCase() === decodedLower) ||
-        (ev.name && ev.name.toLowerCase() === decodedLower) ||
-        label.toLowerCase() === decodedLower ||
-        (decodedLower.length >= 4 &&
-          ev.location &&
-          ev.location.toLowerCase().includes(decodedLower))
-      ) {
-        return {
-          event: ev,
-          matchedLabel: label,
-          marketName: ev.name || "Pop-up Market"
-        };
-      }
-    }
-    /* No upcoming market matched. This used to fall through with the raw
-       slug as the "market", so a link from a PAST event card (or any
-       hand-typed ?pickup_market=whatever) ticked the pickup box and told the
-       shopper "Free Local Pickup pre-selected" for a booth that no longer
-       exists -- the Worker (findPickupEvent) only honours upcoming markets,
-       so that order would have been charged shipping at Stripe after the
-       page promised it was free. Unknown means unknown: do nothing. */
-    return null;
-  }
-
-  function handlePickupMarketDeepLink() {
-    if (typeof window === "undefined" || !window.location || !window.location.search) return;
-    var params = new URLSearchParams(window.location.search);
-    var pickupParam = params.get("pickup_market") || params.get("pickup");
-    if (!pickupParam) return;
-
-    var events = window.YL_EVENTS || { upcoming: [], past: [] };
-    var result = parsePickupMarketParam(pickupParam, events);
-    if (!result) return;
-
-    var pickupSelect = byId("yl-cart-pickup-select");
-    var pickupCheckbox = byId("yl-cart-pickup-checkbox");
-    var pickupContainer = byId("yl-cart-pickup-select-container");
-
-    if (pickupCheckbox) {
-      pickupCheckbox.checked = true;
-      pickupCheckbox.dispatchEvent(new Event("change", { bubbles: true }));
-    }
-    if (pickupSelect && result.matchedLabel) {
-      for (var i = 0; i < pickupSelect.options.length; i++) {
-        if (
-          pickupSelect.options[i].value === result.matchedLabel ||
-          pickupSelect.options[i].text.toLowerCase().indexOf(result.marketName.toLowerCase()) !== -1
-        ) {
-          pickupSelect.selectedIndex = i;
-          pickupSelect.dispatchEvent(new Event("change", { bubbles: true }));
-          break;
-        }
-      }
-    }
-    if (pickupContainer) {
-      pickupContainer.style.display = "block";
-    }
-
-    // Catalog scroll & announcement on shop page
-    var catalogEl = byId("shop-catalog") || byId("shopGrid");
-    if (catalogEl) {
-      var bannerId = "pickupMarketBanner";
-      if (!byId(bannerId)) {
-        var notice = document.createElement("div");
-        notice.id = bannerId;
-        notice.className = "pickup-market-notice reveal";
-        notice.setAttribute("role", "status");
-        notice.setAttribute("aria-live", "polite");
-        notice.innerHTML =
-          '<div class="container">' +
-          '<div class="pickup-notice-inner">' +
-          '<span><svg class="yl-icon" width="16" height="16" ' +
-          _S.a +
-          ' style="vertical-align:-2px; margin-right:6px;">' +
-          _S.pin +
-          "</svg><strong>Pre-order booth pickup activated:</strong> " +
-          attrEsc(result.marketName) +
-          " (Free Local Pickup pre-selected)</span>" +
-          '<button type="button" class="btn btn-outline btn-sm" id="dismissPickupNotice" aria-label="Dismiss pickup notice">✕</button>' +
-          "</div>" +
-          "</div>";
-        /* Inside the catalog section as its first child, not as the sibling
-           before it. #shop-catalog is the deep link's fragment target, and
-           the browser keeps re-aligning a fragment target on every layout
-           until the page has loaded -- over any scroll we start -- so
-           nothing placed above the section can be on screen at load. Above
-           it, the notice sat just out of view: off the top before, under
-           the sticky header now (measured 2026-09-04 at 1200px: notice at
-           y 36-102 behind a header spanning 38-111, and a tap on its dismiss
-           button landed on .nav-cta). #shopGrid, the fallback target, is the
-           grid itself, so the notice goes inside only when the target is
-           the section. */
-        var host = catalogEl.id === "shop-catalog" ? catalogEl : null;
-        if (host) {
-          host.insertBefore(notice, host.firstChild);
-        } else if (catalogEl.parentNode) {
-          catalogEl.parentNode.insertBefore(notice, catalogEl);
-        }
-        if (notice.parentNode) {
-          var dismissBtn = notice.querySelector("#dismissPickupNotice");
-          if (dismissBtn) {
-            dismissBtn.addEventListener("click", () => {
-              notice.remove();
-            });
-          }
-          wireReveal(notice);
-        }
-      }
-
-      /* Land on the catalog the moment the page has loaded, and land
-         INSTANTLY. The notice is inside the target, so the catalog's top edge
-         is the notice, and scroll-padding-top (styles.css) keeps that edge
-         clear of the sticky chrome. Not smooth, and not before load: the
-         page's own `scroll-behavior: smooth` turns the browser's #shop-catalog
-         fragment scroll into a ~350ms animation that starts at load, and a tap
-         during it lands its mousedown and mouseup on different elements as the
-         notice slides under the finger, so no click reaches the dismiss button
-         (challenger-m2-verification's Playwright pass caught exactly that on
-         CI run 33928717814); on a link with no fragment it is the only scroll
-         there is.
-
-         `behavior: "instant"` alone did NOT settle it, and the previous note
-         here -- that it "cancels that animation and puts the notice where it
-         will stay" -- was wrong. It governs only this call. The fragment
-         animation is already running when load fires, and it survives: it
-         keeps stepping afterwards and finishes wherever it had got to. That
-         resting place is FINAL, not transient -- measured by sampling four
-         seconds past the miss with the CPU brake released, the page never
-         corrects itself.
-
-         Measured at 20x CPU throttle, 2 runs in 8 landed at scrollY 646 and
-         674 instead of 380, putting the notice and its dismiss button
-         entirely above the viewport -- so the shopper cannot see, let alone
-         dismiss, the banner the link was for. The document position of the
-         catalog was identical (498) in all 32 runs across four throttle
-         levels, which is what rules out a layout shift and pins this on the
-         scroll alone.
-
-         So: take smooth off the root for the landing rather than trying to
-         out-run it, then hold the position until it stops moving, because
-         an animation already in flight can outlive the style change. Any
-         real scroll input ends the hold immediately -- a shopper who starts
-         scrolling must never be dragged back. Bounded by frame count so it
-         can never become a scroll jail. */
-      var landOnCatalog = function () {
-        var root = document.documentElement;
-        var priorBehavior = root.style.scrollBehavior;
-        var USER_SCROLL = ["wheel", "touchstart", "keydown", "pointerdown"];
-        var live = true;
-        var frames = 0;
-        var stable = 0;
-        var release = function () {
-          if (!live) return;
-          live = false;
-          USER_SCROLL.forEach((evt) => {
-            window.removeEventListener(evt, release);
-          });
-          root.style.scrollBehavior = priorBehavior;
-        };
-        var place = function () {
-          try {
-            catalogEl.scrollIntoView({ behavior: "instant", block: "start" });
-            return true;
-          } catch (err) {
-            // fallback if scrollIntoView options are unsupported
-            try {
-              catalogEl.scrollIntoView(true);
-            } catch (err2) {
-              return false;
-            }
-            return true;
-          }
-        };
-        root.style.scrollBehavior = "auto";
-        USER_SCROLL.forEach((evt) => {
-          window.addEventListener(evt, release, { passive: true });
-        });
-        if (!place() || typeof window.requestAnimationFrame !== "function") {
-          release();
-          return;
-        }
-        (function hold() {
-          if (!live) return;
-          var before = window.scrollY;
-          place();
-          stable = window.scrollY === before ? stable + 1 : 0;
-          // Three identical frames means the animation is over. The 40-frame
-          // ceiling (~650ms) outlasts the ~350ms fragment scroll either way.
-          if (stable >= 3 || ++frames > 40) {
-            release();
-            return;
-          }
-          window.requestAnimationFrame(hold);
-        })();
-      };
-      if (document.readyState === "complete" || typeof window.addEventListener !== "function") {
-        landOnCatalog();
-      } else {
-        window.addEventListener("load", landOnCatalog, { once: true });
-      }
-    }
-  }
-
-  /* Past events bake the hours into dateLabel ("August 29-30, 2026 - Sat &
-     Sun, 11am-7pm"); the upcoming one did not, so the only event a shopper
-     might actually turn up to was the one that never said what time (live
-     audit L10). The time IS in the data -- ev.date is a full ISO stamp with
-     the event's own UTC offset, which the countdown already reads. Take the
-     clock time from the string literally rather than through Date, so a
-     visitor in another timezone is told the market's local hours and not
-     their own. */
-  function eventStartTimeLabel(isoDate) {
-    var m = /T(\d{2}):(\d{2})/.exec(String(isoDate || ""));
-    if (!m) return "";
-    var hour = parseInt(m[1], 10);
-    var minute = m[2];
-    if (isNaN(hour)) return "";
-    var suffix = hour >= 12 ? "pm" : "am";
-    var display = hour % 12;
-    if (display === 0) display = 12;
-    return display + (minute === "00" ? "" : ":" + minute) + suffix;
-  }
-
-  function eventDateLabelWithTime(ev) {
-    var label = (ev && ev.dateLabel) || "";
-    if (!label) return label;
-    // Already carries hours (every past event does) -- leave it alone.
-    if (/\d\s*(?:am|pm)/i.test(label)) return label;
-    var start = eventStartTimeLabel(ev && ev.date);
-    if (!start) return label;
-    return label + " \u00b7 from " + start;
-  }
-
-  function resolveEventDetails(ev) {
-    var venue = ev && ev.venue ? String(ev.venue).trim() : "";
-    var street = ev && ev.address ? String(ev.address).trim() : "";
-    var rawNote = ev && ev.note ? String(ev.note).trim() : "";
-    var note = rawNote;
-
-    if ((!venue || !street) && rawNote) {
-      var m = rawNote.match(/^([^.]+?\b(?:[A-Z]{2}\s+\d{5}|\d{5})\b)\.?\s*(.*)$/);
-      if (m) {
-        var addrPart = m[1].trim();
-        var rest = m[2] ? m[2].trim() : "";
-        var chunks = addrPart.split(/\s*,\s*/);
-        var locStr = ev && ev.location ? ev.location.toLowerCase() : "";
-        var zipStr = ev && ev.zip ? String(ev.zip).trim() : "";
-        var remaining = [];
-        for (var i = 0; i < chunks.length; i++) {
-          var c = chunks[i].trim();
-          var cLower = c.toLowerCase();
-          if (zipStr && c === zipStr) continue;
-          if (/^[A-Z]{2}\s+\d{5}$/i.test(c)) continue;
-          if (locStr && (locStr.includes(cLower) || cLower.includes(locStr))) continue;
-          if (/^(?:NC|SC|GA|TN|VA)\b/i.test(c) && /\d{5}/.test(c)) continue;
-          remaining.push(c);
-        }
-        if (!venue && !street) {
-          if (remaining.length >= 2) {
-            venue = remaining[0];
-            street = remaining.slice(1).join(", ");
-          } else if (remaining.length === 1) {
-            if (/\d/.test(remaining[0])) {
-              street = remaining[0];
-            } else {
-              venue = remaining[0];
-            }
-          }
-        } else if (!street && remaining.length) {
-          street = remaining.join(", ");
-        }
-        note = rest;
-      }
-    }
-
-    if (street && ev && ev.location) {
-      var locParts = ev.location.split(/\s*,\s*/);
-      for (var j = 0; j < locParts.length; j++) {
-        var lp = locParts[j].trim();
-        if (lp && street.includes(lp)) {
-          /* `(?!\w)`, not `\b`: after a piece ending in punctuation --
-             "Asheville (NC)" -- `\b` needs a word character next, so at the
-             end of the street it never matched and the city showed twice.
-             Same rule as build-site-data.js's locationPartPattern(). */
-          street = street
-            .replace(new RegExp(",?\\s*" + escapeRegExp(lp) + "(?!\\w)", "gi"), "")
-            .trim();
-        }
-      }
-    }
-
-    return {
-      venue: venue,
-      street: street,
-      note: note
-    };
-  }
-
-  function formatTicketPrice(price) {
-    return (
-      "$" + (Math.round(price * 100) % 100 === 0 ? String(Math.round(price)) : price.toFixed(2))
-    );
-  }
-
-  /* The ticket half of a workshop card -- a workshop from the CMS's
-     "Workshops & classes" list, folded into the upcoming calendar by the
-     build with kind "workshop" (scripts/build-site-data.js
-     mergeWorkshopsIntoUpcoming). Three cases:
-       - tickets sold here (`ticketId`): a cart button for that line, which
-         workers/checkout.js prices from the same CMS entry
-         (workers/state/tickets.js) -- the price on the button is display only;
-       - tickets sold elsewhere (`ticketUrl`, e.g. Square): a link out;
-       - no price yet: "Tickets coming soon".
-     `ev.liveSpots` is the live count from /api/inventory once it has
-     answered. The CMS number is where the count STARTED, so it is never shown
-     as what is left -- only a live count says "Only 3 spots left" or sells
-     out the button (a CMS count of 0 is the one static exception: nothing was
-     ever on sale). Returns `{ info, cta }`. */
-  function workshopTicketHTML(ev) {
-    /* The image a ticket line shows in the cart/waitlist modal when the workshop has none. */
-    var TICKET_IMAGE = "assets/img/logo.png";
-    var ticket = classifyWorkshopTicket(ev, {
-      requireId: true,
-      lowStock: LOW_STOCK_THRESHOLD,
-      safeUrl: safeUrl
-    });
-    var priceText = ticket.priceText;
-    var info = priceText
-      ? '<p class="event-price"><strong>' + priceText + "</strong> per person</p>"
-      : "";
-    if (ticket.state === "sold-out") {
-      return {
-        info: info + '<p class="event-spots sold-out">Sold out</p>',
-        cta: siteFlagEnabled("enableRestockAlerts")
-          ? '<button type="button" class="btn btn-outline btn-sm btn-block yl-notify-toggle"' +
-            ' data-notify-for="' +
-            attrEsc(ev.ticketId) +
-            '" data-notify-name="' +
-            attrEsc(ev.name) +
-            '" data-notify-image="' +
-            attrEsc(ev.image || TICKET_IMAGE) +
-            '">Join Waitlist</button>'
-          : '<button type="button" class="btn btn-outline btn-sm btn-block" disabled>Sold Out</button>'
-      };
-    }
-    if (ticket.state === "low-stock" || ticket.state === "available") {
-      if (ticket.state === "low-stock") {
-        info +=
-          '<p class="event-spots low-stock">Only ' +
-          ticket.left +
-          (ticket.left === 1 ? " spot" : " spots") +
-          " left</p>";
-      }
-      return {
-        info: info,
-        cta:
-          '<button type="button" class="btn btn-primary btn-sm btn-block yl-add-item event-ticket-btn"' +
-          ' data-item-id="' +
-          attrEsc(ev.ticketId) +
-          '" data-item-name="' +
-          attrEsc("Ticket: " + ev.name) +
-          '" data-item-price="' +
-          attrEsc(String(ticket.price)) +
-          '" data-item-image="' +
-          attrEsc(ev.image || TICKET_IMAGE) +
-          '" data-item-categories="workshops"' +
-          (ticket.maxQty !== null ? ' data-item-max-quantity="' + ticket.maxQty + '"' : "") +
-          (priceText
-            ? ' data-i18n-tpl="tpl.buyTickets" data-i18n-vars="' +
-              i18nVarsAttr({ price: priceText }) +
-              '"'
-            : "") +
-          ">Buy Tickets — " +
-          priceText +
-          "</button>"
-      };
-    }
-    if (ticket.state === "external") {
-      return {
-        info: info,
-        cta:
-          '<a class="btn btn-primary btn-sm btn-block" href="' +
-          attrEsc(ticket.ticketUrl) +
-          '" target="_blank" rel="noopener noreferrer">' +
-          (priceText
-            ? '<span data-i18n-tpl="tpl.getTickets" data-i18n-vars="' +
-              i18nVarsAttr({ price: priceText }) +
-              '">Get Tickets — ' +
-              priceText +
-              "</span>"
-            : "Get Tickets") +
-          '<span class="sr-only"> (opens in new tab)</span></a>'
-      };
-    }
-    return { info: info + '<p class="event-spots">Tickets coming soon</p>', cta: "" };
-  }
-
-  /* Fills the Workshops & Classes grid and shows its section only while
-     there is one to show, then asks /api/inventory how many spots are left
-     for the ones selling tickets here and redraws with the live counts. No
-     `reveal` on these cards: the section is un-hidden by script, and a fade
-     from opacity 0 there reads as blank space (scripts/reveal-check.js). */
-  /* The link a workshop's Share button hands out: its own card on the events
-     page. The card carries the id (eventCardHTML), and scrollToLinkedEvent()
-     brings it into view once the script has drawn it. */
-  function eventShareUrl(ev) {
-    var origin =
-      window.location && window.location.origin && /^https?:/.test(window.location.origin)
-        ? window.location.origin
-        : "https://yallternativeliving.com";
-    return origin + "/events.html#" + encodeURIComponent(ev.id || "");
-  }
-
-  function eventShareText(ev) {
-    var bits = [ev.dateLabel || ev.date, ev.venue || ev.location].filter(Boolean);
-    var price = Number(ev.price);
-    if (ev.kind === "workshop" && isFinite(price) && price > 0) {
-      bits.push("tickets " + formatTicketPrice(price));
-    }
-    return ev.name + (bits.length ? " — " + bits.join(" · ") : "");
-  }
-
-  /* Share (every upcoming card): the phone's own share sheet where there is one (Messages,
-     Instagram, Facebook...), otherwise the link is copied and the button
-     says so; a browser that allows neither shows it to copy by hand. One
-     listener for the page, since the cards are redrawn with live counts. */
-  function shareEvent(ev, btn) {
-    var url = eventShareUrl(ev);
-    var text = eventShareText(ev);
-    if (window.plausible) {
-      window.plausible("Event Shared", { props: { event: ev.id || "" } });
-    }
-    function copied() {
-      if (!btn) return;
-      var label = btn.querySelector(".event-share-label");
-      var was = label ? label.textContent : "";
-      btn.classList.add("is-copied");
-      if (label) label.textContent = "Link copied";
-      setTimeout(function () {
-        btn.classList.remove("is-copied");
-        if (label) label.textContent = was;
-      }, 2500);
-    }
-    function copyLink() {
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-        navigator.clipboard.writeText(url).then(copied, function () {
-          prompt("Copy this link to share:", url);
-        });
-        return;
-      }
-      prompt("Copy this link to share:", url);
-    }
-    if (navigator.share) {
-      navigator
-        .share({ title: ev.name + " · Y'allternative Living", text: text, url: url })
-        .catch((err) => {
-          /* Dismissed (AbortError): nothing to do. Anything else -- a
-             NotAllowedError in an in-app browser or an iframe, say -- means
-             the share sheet never opened, so copy the link instead of
-             leaving the button dead (red team, 2026-10-08). */
-          if (err && err.name === "AbortError") return;
-          copyLink();
-        });
-      return;
-    }
-    copyLink();
-  }
-
-  function wireEventShare(container, list) {
-    if (!container || container.getAttribute("data-share-wired") === "1") return;
-    container.setAttribute("data-share-wired", "1");
-    container.addEventListener("click", (e) => {
-      var btn = e.target?.closest?.(".event-share-btn");
-      if (!btn) return;
-      var id = btn.getAttribute("data-share-event");
-      for (var i = 0; i < list.length; i++) {
-        if (list[i] && list[i].id === id) {
-          shareEvent(list[i], btn);
-          return;
-        }
-      }
-    });
-  }
-
-  /* events.html#<id> -- a shared workshop link, or a search result. The
-     browser looks for the anchor before main.js has drawn the cards, so it
-     lands at the top; scroll to the card once it exists. */
-  function scrollToLinkedEvent() {
-    var hash = window.location && window.location.hash ? window.location.hash.slice(1) : "";
-    if (!hash) return;
-    var id;
-    try {
-      id = decodeURIComponent(hash);
-    } catch {
-      return;
-    }
-    var card = byId(id);
-    if (card && card.classList && card.classList.contains("event-card") && card.scrollIntoView) {
-      card.scrollIntoView({ block: "start" });
-    }
-  }
-
-  /* page.html#section in Spanish: the browser scrolls to the anchor, THEN the
-     translator swaps the words, the page above the target changes height and
-     the section the link was for ends up hundreds of pixels away (faq.html
-     #faq-12 landed 981px down a 667px screen). Put it back -- but only while
-     the visitor has not touched the page, so choosing a language by hand
-     never moves them. */
-  (function keepLinkedSectionAfterTranslation() {
-    if (
-      typeof document === "undefined" ||
-      typeof document.addEventListener !== "function" ||
-      typeof window.addEventListener !== "function"
-    ) {
-      return;
-    }
-    var touched = false;
-    ["wheel", "touchstart", "pointerdown", "keydown"].forEach(function (type) {
-      window.addEventListener(
-        type,
-        () => {
-          touched = true;
-        },
-        { passive: true }
-      );
-    });
-    document.addEventListener("yl-language-changed", function () {
-      if (touched) return;
-      var hash = window.location && window.location.hash ? window.location.hash.slice(1) : "";
-      if (!hash) return;
-      var id;
-      try {
-        id = decodeURIComponent(hash);
-      } catch {
-        return;
-      }
-      var target = byId(id);
-      if (!target || typeof target.scrollIntoView !== "function") return;
-      var settle =
-        typeof window.requestAnimationFrame === "function"
-          ? window.requestAnimationFrame
-          : function (fn) {
-              return setTimeout(fn, 0);
-            };
-      settle(function () {
-        if (!touched) target.scrollIntoView({ block: "start" });
-      });
+    if (typeof make !== "function") return null;
+    return make({
+      LIVE_INVENTORY_URL: LIVE_INVENTORY_URL,
+      LOW_STOCK_THRESHOLD: LOW_STOCK_THRESHOLD,
+      _S: _S,
+      attachSwipe: attachSwipe,
+      attrEsc: attrEsc,
+      byId: byId,
+      callFetchWithTimeoutJson: callFetchWithTimeoutJson,
+      classifyWorkshopTicket: classifyWorkshopTicket,
+      escapeRegExp: escapeRegExp,
+      eventEndMs: eventEndMs,
+      eventIsOver: eventIsOver,
+      eventStartMs: eventStartMs,
+      getEasternOffsetForDate: getEasternOffsetForDate,
+      i18nVarsAttr: i18nVarsAttr,
+      labelEndClock: labelEndClock,
+      labelStartClock: labelStartClock,
+      liveStockEnabled: liveStockEnabled,
+      markReveal: markReveal,
+      resetFormTurnstile: resetFormTurnstile,
+      safeUrl: safeUrl,
+      siteFlagEnabled: siteFlagEnabled,
+      todayInEastern: todayInEastern,
+      tr: tr,
+      waitForFormTurnstile: waitForFormTurnstile,
+      wireReveal: wireReveal
     });
   })();
-
-  function renderWorkshops(container, list) {
-    var section = byId("workshopsSection");
-    function draw() {
-      container.innerHTML = list
-        .map((ev) => {
-          return eventCardHTML(ev, { noReveal: true });
-        })
-        .join("");
-    }
-    draw();
-    if (section) section.hidden = !list.length;
-    wireEventShare(container, list);
-    var selling = list.filter((ev) => {
-      return ev && ev.ticketId;
-    });
-    if (!selling.length || !liveStockEnabled()) return;
-    fetch(LIVE_INVENTORY_URL, { headers: { Accept: "application/json" }, cache: "no-store" })
-      .then((res) => {
-        return res && res.ok ? res.json() : null;
-      })
-      .then(function (payload) {
-        var live = payload && payload.products;
-        if (!live || typeof live !== "object") return;
-        var moved = false;
-        selling.forEach((ev) => {
-          var row = live[ev.ticketId];
-          /* Only a number is a count -- the same rule applyLiveInventory
-             keeps for products: a broken answer never sells out a night. */
-          if (!row || row.tracked !== true || typeof row.available !== "number") return;
-          if (!isFinite(row.available) || row.available < 0) return;
-          ev.liveSpots = Math.floor(row.available);
-          moved = true;
-        });
-        if (moved) draw();
-      })
-      .catch(() => {
-        /* The cards stand as drawn. */
-      });
-  }
-
-  /* A workshop's "What's included" list and "Good to know" line, from the
-     CMS fields of the same names. Both optional; blank items are skipped. */
-  function workshopDetailsHTML(ev) {
-    var items = Array.isArray(ev.includes)
-      ? ev.includes
-          .map((it) => {
-            return typeof it === "string" ? it.trim() : "";
-          })
-          .filter(Boolean)
-      : [];
-    var html = "";
-    if (items.length) {
-      html +=
-        '<p class="event-includes-label">What\'s included</p>' +
-        '<ul class="event-includes">' +
-        items
-          .map((it) => {
-            return "<li>" + attrEsc(it) + "</li>";
-          })
-          .join("") +
-        "</ul>";
-    }
-    var good = typeof ev.goodToKnow === "string" ? ev.goodToKnow.trim() : "";
-    if (good) html += '<p class="event-goodtoknow">' + attrEsc(good) + "</p>";
-    return html;
-  }
-
-  function eventCardHTML(ev, opts) {
-    var isPast = Boolean(opts && opts.past);
-    var gCalUrl = generateGoogleCalendarUrl(ev);
-    var icsUri = generateIcsDataUri(ev);
-    var icsFilename = getEventIcsFilename(ev);
-    var gMapsUrl = generateGoogleMapsDirUrl(ev);
-    var appleMapsUrl = generateAppleMapsDirUrl(ev);
-    var pickupParam = encodeURIComponent(ev.id || ev.name || "Pop-up Market");
-
-    /* Search results deep-link to events.html#<id>, so the card carries it. */
-    var idAttr = ev.id ? ' id="' + attrEsc(ev.id) + '"' : "";
-
-    var isWorkshop = ev.kind === "workshop";
-    var ticket = isWorkshop && !isPast ? workshopTicketHTML(ev) : { info: "", cta: "" };
-
-    var details = resolveEventDetails(ev);
-    var venue = details.venue;
-    var street = details.street;
-    /* A past card no longer invites anyone to "come find our table"
-       (2026-12 audit); build-site-data.js trims the static cards the same way. */
-    var note = isPast
-      ? String(details.note || "")
-          .replace(/\s*Come find our table\.?\s*$/i, "")
-          .trim()
-      : details.note;
-
-    var venueAddressHtml = "";
-    if (venue && street) {
-      venueAddressHtml =
-        '<p class="event-venue-address">' +
-        '<span class="event-place">' +
-        attrEsc(venue) +
-        '</span> <span class="event-addr-divider" aria-hidden="true">·</span> <span class="event-street">' +
-        attrEsc(street) +
-        "</span>" +
-        "</p>";
-    } else if (venue) {
-      venueAddressHtml =
-        '<p class="event-venue-address"><span class="event-place">' +
-        attrEsc(venue) +
-        "</span></p>";
-    } else if (street) {
-      venueAddressHtml =
-        '<p class="event-venue-address"><span class="event-street">' +
-        attrEsc(street) +
-        "</span></p>";
-    }
-
-    /* A past market is a record of where the table has been. It gets no
-       "Reserve / Pick Up", calendar or RSVP buttons and no directions --
-       every one of those used to be rendered for past dates too, offering
-       pickup at a booth that had already been packed up. */
-    var actionsHtml = isPast
-      ? ""
-      : '<div class="event-actions-row">' +
-        '<div class="event-cta-main">' +
-        ticket.cta +
-        (safeUrl(ev.url)
-          ? '<a class="btn btn-primary btn-sm btn-block" href="' +
-            attrEsc(safeUrl(ev.url)) +
-            '" target="_blank" rel="noopener noreferrer">More Info / RSVP<span class="sr-only"> (opens in new tab)</span></a>'
-          : "") +
-        '<a class="btn ' +
-        (safeUrl(ev.url) || ticket.cta ? "btn-outline" : "btn-primary") +
-        ' btn-sm btn-block" href="shop.html?pickup_market=' +
-        pickupParam +
-        '#shop-catalog">' +
-        '<svg class="yl-icon" width="12" height="12" ' +
-        _S.a +
-        ">" +
-        _S.cart +
-        "</svg> " +
-        // A workshop has no booth: the order is picked up at the night itself.
-        (ev.kind === "workshop"
-          ? "Order Ahead / Pick Up Here"
-          : "Reserve / Pick Up at This Booth") +
-        "</a>" +
-        "</div>" +
-        '<div class="event-calendar-row">' +
-        '<div class="event-calendar-pills">' +
-        '<a class="event-cal-btn" href="' +
-        attrEsc(gCalUrl) +
-        '" target="_blank" rel="noopener noreferrer" title="Add to Google Calendar">' +
-        '<svg class="yl-icon" width="12" height="12" ' +
-        _S.a +
-        '><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg> ' +
-        '<span class="cal-btn-visible" aria-hidden="true">Google Calendar</span>' +
-        '<span class="sr-only">Add to Google Calendar<span class="sr-only"> (opens in new tab)</span></span>' +
-        "</a>" +
-        '<a class="event-cal-btn" href="' +
-        attrEsc(icsUri) +
-        '" download="' +
-        attrEsc(icsFilename) +
-        '" title="iCal / Apple Calendar (.ics)">' +
-        '<svg class="yl-icon" width="12" height="12" ' +
-        _S.a +
-        '><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg> ' +
-        '<span class="cal-btn-visible" aria-hidden="true">Apple / iCal</span>' +
-        '<span class="sr-only">iCal / Apple Calendar (.ics)</span>' +
-        "</a>" +
-        "</div>" +
-        "</div>" +
-        "</div>";
-
-    return (
-      '<article class="card event-card' +
-      (opts && opts.noReveal ? "" : " reveal") +
-      '"' +
-      idAttr +
-      ">" +
-      (isPast
-        ? ""
-        : '<button type="button" class="event-share-btn" data-share-event="' +
-          attrEsc(ev.id || "") +
-          '" title="Share">' +
-          '<svg class="yl-icon" width="16" height="16" ' +
-          _S.a +
-          '><circle cx="18" cy="5" r="3"></circle><circle cx="6" cy="12" r="3"></circle><circle cx="18" cy="19" r="3"></circle><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"></line><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"></line></svg>' +
-          '<span class="sr-only event-share-label">Share ' +
-          attrEsc(ev.name || "this event") +
-          "</span>" +
-          "</button>") +
-      '<div class="card-body">' +
-      '<span class="card-cat">' +
-      attrEsc(ev.type || (isWorkshop ? "Workshop" : "Pop-Up Market")) +
-      "</span>" +
-      "<h3>" +
-      attrEsc(ev.name) +
-      "</h3>" +
-      '<p class="event-date"><time datetime="' +
-      (attrEsc(ev.date) || "") +
-      '">' +
-      '<svg class="yl-icon" width="13" height="13" ' +
-      _S.a +
-      '><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg> ' +
-      attrEsc(eventDateLabelWithTime(ev)) +
-      "</time></p>" +
-      (ev.location
-        ? '<p class="event-location"><span class="event-venue-name"><svg class="yl-icon" width="13" height="13" ' +
-          _S.a +
-          ">" +
-          _S.pin +
-          "</svg> " +
-          attrEsc(ev.location) +
-          "</span></p>"
-        : "") +
-      venueAddressHtml +
-      (isPast || !ev.location
-        ? ""
-        : '<p class="event-directions-links"><a class="event-map-link" href="' +
-          attrEsc(gMapsUrl) +
-          '" target="_blank" rel="noopener noreferrer" aria-label="Get directions to ' +
-          attrEsc(ev.name) +
-          ' on Google Maps" data-i18n-tpl-aria-label="tpl.directionsGoogle" data-i18n-vars="' +
-          i18nVarsAttr({ event: ev.name }) +
-          '">Google Maps<span class="sr-only"> directions (opens in new tab)</span></a> · <a class="event-map-link" href="' +
-          attrEsc(appleMapsUrl) +
-          '" target="_blank" rel="noopener noreferrer" aria-label="Get directions to ' +
-          attrEsc(ev.name) +
-          ' on Apple Maps" data-i18n-tpl-aria-label="tpl.directionsApple" data-i18n-vars="' +
-          i18nVarsAttr({ event: ev.name }) +
-          '">Apple Maps<span class="sr-only"> directions (opens in new tab)</span></a></p>') +
-      (note ? '<p class="event-desc">' + attrEsc(note) + "</p>" : "") +
-      (isWorkshop && !isPast ? workshopDetailsHTML(ev) : "") +
-      ticket.info +
-      actionsHtml +
-      "</div>" +
-      "</article>"
-    );
-  }
-
+  if (eventsEngine) eventsEngine.initEventsPage();
   function markReveal(container) {
     wireReveal(container);
   }
@@ -9041,2145 +6178,64 @@
     return "";
   }
 
-  function buildFilters(row, categories, grid, allProducts, sortSelect, countEl, searchInput) {
-    var concerns = (window.YL_PRODUCTS && window.YL_PRODUCTS.concerns) || [];
-    var concernRow = byId("concernFilterRow");
-
-    var pills = [
-      '<button class="filter-pill active" type="button" data-filter="all" aria-pressed="true">All</button>'
-    ].concat(
-      categories.map((c) => {
-        return (
-          '<button class="filter-pill" type="button" data-filter="' +
-          attrEsc(c.id) +
-          '" aria-pressed="false">' +
-          attrEsc(c.label) +
-          "</button>"
-        );
-      })
-    );
-    row.innerHTML = pills.join("");
-
-    if (concernRow && concerns.length) {
-      var concernPills = [
-        '<button class="concern-pill active" type="button" data-concern="all" aria-pressed="true">All Vibes</button>'
-      ].concat(
-        concerns.map((c) => {
-          return (
-            '<button class="concern-pill" type="button" data-concern="' +
-            attrEsc(c.id) +
-            '" aria-pressed="false">' +
-            (c.icon
-              ? '<span class="concern-icon" aria-hidden="true">' + attrEsc(c.icon) + "</span> "
-              : "") +
-            attrEsc(c.name) +
-            "</button>"
-          );
-        })
-      );
-      concernRow.innerHTML = concernPills.join("");
+  /* ---------- Shop filters & market pickup deep link (extracted to assets/js/shop-filters.js) ---------- */
+  var shopFilters = null;
+  function getShopFilters() {
+    if (shopFilters) return shopFilters;
+    var make = typeof window !== "undefined" ? window.YL_SHOP_FILTERS : null;
+    if (!make && typeof module !== "undefined" && module.exports && typeof require === "function") {
+      make = require("./shop-filters.js");
     }
-
-    var catLabel = {};
-    categories.forEach((c) => {
-      catLabel[c.id] = c.label;
+    if (typeof make !== "function") return null;
+    shopFilters = make({
+      EAGER_CARD_COUNT: EAGER_CARD_COUNT,
+      SPANISH_SEARCH_ALIASES: SPANISH_SEARCH_ALIASES,
+      _S: _S,
+      a11y: a11y,
+      attrEsc: attrEsc,
+      bundleBasePrice: bundleBasePrice,
+      bundlesHTML: bundlesHTML,
+      byId: byId,
+      canHydrateStaticCards: canHydrateStaticCards,
+      cardHTML: cardHTML,
+      compareAscii: compareAscii,
+      damerauLevenshtein: damerauLevenshtein,
+      directStaticCards: directStaticCards,
+      ensureSearchIndexLoaded: ensureSearchIndexLoaded,
+      ensureGlobalSearchLoaded: ensureGlobalSearchLoaded,
+      hasGlobalSearch: function () {
+        return !!globalSearch;
+      },
+      filterBundlesList: filterBundlesList,
+      getActiveVariantForWishBtn: getActiveVariantForWishBtn,
+      getCompareIds: getCompareIds,
+      getHdrBottom: function () {
+        return hdrBottom;
+      },
+      getProductMap: getProductMap,
+      getWishlist: getWishlist,
+      hydrateStaticCards: hydrateStaticCards,
+      isWished: isWished,
+      matchList: matchList,
+      medicalQueryRoute: medicalQueryRoute,
+      normalizeSearchDiacritics: normalizeSearchDiacritics,
+      productMatchesPrice: productMatchesPrice,
+      qs: qs,
+      qsa: qsa,
+      quizVibeShopConcern: quizVibeShopConcern,
+      renderBundles: renderBundles,
+      renderCards: renderCards,
+      renderMedicalNote: renderMedicalNote,
+      replaceSpanishSearchPhrases: replaceSpanishSearchPhrases,
+      scheduleHeaderBottom: scheduleHeaderBottom,
+      setMedicalNoindex: setMedicalNoindex,
+      setTpl: setTpl,
+      sortProducts: sortProducts,
+      syncWishButtons: syncWishButtons,
+      watchHeaderBottom: watchHeaderBottom,
+      wireReveal: wireReveal
     });
-    var concernLabel = {};
-    concerns.forEach((c) => {
-      concernLabel[c.id] = c.name;
-    });
-
-    var state = {
-      filter: "all",
-      concern: "all",
-      price: "all",
-      sort: sortSelect ? sortSelect.value : "featured",
-      query: "",
-      scent: "all",
-      tags: [],
-      excl: [],
-      inStock: false,
-      lastResultCount: 0
-    };
-
-    var siteCfg = (window.YL_CONTENT && window.YL_CONTENT.site) || {};
-    var priceRow = byId("priceFilterRow");
-    var attrWrap = byId("attributeFiltersWrap");
-    var tagRow = byId("tagFilterRow");
-    var allergenRow = byId("allergenFilterRow");
-    var inStockBtn = byId("inStockToggleBtn");
-    if (attrWrap && siteCfg.enableAllergenFilters === false) attrWrap.hidden = true;
-    function syncBtns(root, attr, list) {
-      if (!root) return;
-      root.querySelectorAll("[" + attr + "]").forEach((b) => {
-        var on = list.indexOf(b.getAttribute(attr)) !== -1;
-        b.classList.toggle("active", on);
-        b.setAttribute("aria-pressed", on ? "true" : "false");
-      });
-    }
-    function syncAttrButtons() {
-      syncBtns(tagRow, "data-tag", state.tags);
-      syncBtns(allergenRow, "data-exclude-allergen", state.excl);
-      if (inStockBtn) {
-        inStockBtn.classList.toggle("active", state.inStock);
-        inStockBtn.setAttribute("aria-pressed", state.inStock ? "true" : "false");
-      }
-    }
-
-    /* ---------- Scent filter ----------
-       Driven entirely by the optional `scent` field on each product (editable
-       per product in the CMS). Nothing is hardcoded: the options are the set
-       of scents actually in use. Hidden unless the shop owner has switched it
-       on AND at least two distinct scents exist -- a filter offering a single
-       choice, or none, is just noise.
-       Rendered as a compact <select> next to Sort rather than its own row of
-       pills -- with search, category pills, and sort already stacked above
-       the grid, a whole extra pill row for one secondary facet read as
-       clutter. A select keeps the same functionality in a single control. */
-    var scentWrap = byId("scentFieldWrap");
-    var scentSelect = byId("scentSelect");
-    if (scentWrap && scentSelect) {
-      // Collect distinct scents with a Set (O(1) membership) instead of
-      // Array.indexOf on every product (which made this O(n^2)).
-      var seenScents = new Set();
-      allProducts.forEach((p) => {
-        var s = (p.scent || "").trim();
-        if (s) seenScents.add(s);
-      });
-      var scents = [...seenScents];
-      scents.sort(function (a, b) {
-        // "Unscented" is a fallback rather than a scent -- keep it last.
-        if (a === b) return 0;
-        if (a === "Unscented") return 1;
-        if (b === "Unscented") return -1;
-        return compareAscii(a, b);
-      });
-
-      if (siteCfg.enableScentFilter === false || scents.length < 2) {
-        scentWrap.hidden = true;
-        scentSelect.innerHTML = '<option value="all">Any</option>';
-      } else {
-        scentWrap.hidden = false;
-        scentSelect.innerHTML =
-          '<option value="all">Any</option>' +
-          scents
-            .map((s) => {
-              return '<option value="' + attrEsc(s) + '">' + attrEsc(s) + "</option>";
-            })
-            .join("");
-
-        scentSelect.addEventListener("change", () => {
-          if (scentSelect.value === state.scent) return;
-          state.scent = scentSelect.value;
-          renderFromUser();
-        });
-      }
-    }
-    // Only the very first render of this grid can plausibly be showing
-    // cards that are actually above the fold on initial page load -- every
-    // render after that was triggered by a deliberate filter/sort click,
-    // well after LCP, so it should always load lazily.
-    var isFirstRender = true;
-    var cardCache = new Map();
-    var noResultsEl = null;
-
-    function getNoResultsEl() {
-      if (noResultsEl) return noResultsEl;
-      if (typeof document === "undefined" || typeof document.createElement !== "function") {
-        return null;
-      }
-      var wrap = document.createElement("div");
-      wrap.innerHTML =
-        '<div class="yl-no-results" style="grid-column: 1 / -1; text-align: center; padding: 3rem 1.5rem; background: var(--ink-2); border: 1px dashed var(--hide); border-radius: var(--radius-md); margin: 1rem 0;">' +
-        '  <span style="display: flex; justify-content: center; margin-bottom: 0.75rem;"><svg class="yl-icon" width="36" height="36" ' +
-        _S.b +
-        ' style="color: var(--whiskey);">' +
-        _S.search +
-        '<line x1="8" y1="11" x2="14" y2="11"></line></svg></span>' +
-        '  <h3 style="font-family: var(--font-display); margin-bottom: 0.5rem; color: var(--whiskey);">No Apothecary Items Found</h3>' +
-        '  <p style="color: var(--paper-dim); max-width: 420px; margin: 0 auto 1.25rem; font-size: 0.9rem;">We couldn\'t find any salves, soaks, or goods matching your search or active filter.</p>' +
-        '  <button type="button" class="btn btn-outline btn-sm" id="resetFiltersBtn">Reset Filters & Search</button>' +
-        "</div>";
-      noResultsEl = wrap.firstElementChild;
-      return noResultsEl;
-    }
-
-    function canReconcileGrid(container) {
-      return (
-        !!container &&
-        typeof container.insertBefore === "function" &&
-        typeof container.removeChild === "function" &&
-        typeof document !== "undefined" &&
-        typeof document.createDocumentFragment === "function" &&
-        typeof document.createElement === "function"
-      );
-    }
-
-    function seedCardCacheFromStatic(container, products) {
-      if (!canReconcileGrid(container) || !canHydrateStaticCards(container, products)) {
-        return false;
-      }
-      hydrateStaticCards(container, products);
-      directStaticCards(container).forEach((card) => {
-        var id = card.getAttribute("data-id");
-        if (id) cardCache.set(id, card);
-      });
-      return true;
-    }
-
-    function getOrCreateCardNode(p, eager) {
-      var cached = cardCache.get(p.id);
-      if (cached) return cached;
-      var tpl = document.createElement("div");
-      tpl.innerHTML = cardHTML(p, { eager: eager });
-      var node = tpl.firstElementChild;
-      if (node) cardCache.set(p.id, node);
-      return node;
-    }
-
-    function clearGridChildren(container) {
-      while (container.firstChild) {
-        container.removeChild(container.firstChild);
-      }
-    }
-
-    function showNoResultsInGrid(container) {
-      if (!canReconcileGrid(container)) {
-        renderCards(container, []);
-        return;
-      }
-      var panel = getNoResultsEl();
-      if (!panel) {
-        renderCards(container, []);
-        return;
-      }
-      if (
-        container.children &&
-        container.children.length === 1 &&
-        container.firstElementChild === panel
-      ) {
-        return;
-      }
-      clearGridChildren(container);
-      container.appendChild(panel);
-    }
-
-    function syncReattachedCardState(cards, pMap) {
-      if (!cards.length) return;
-      var compareIds = getCompareIds();
-      var wishList = getWishlist();
-      var wishIds = new Set();
-      for (var w = 0; w < wishList.length; w++) {
-        var entry = wishList[w];
-        if (typeof entry === "string") wishIds.add(entry.split("::")[0]);
-        else if (entry && entry.id) wishIds.add(entry.id);
-      }
-      var needWishSync = false;
-      for (var i = 0; i < cards.length; i++) {
-        var card = cards[i];
-        var id = card.getAttribute("data-id");
-        var p = pMap && id ? pMap.get(id) : null;
-        if (p) {
-          var cBtn = card.querySelector(".card-compare-btn");
-          if (cBtn) {
-            var cmp = compareIds.includes(p.id);
-            var wasCmp = cBtn.classList.contains("is-comparing");
-            if (cmp !== wasCmp) {
-              cBtn.classList.toggle("is-comparing", cmp);
-              cBtn.setAttribute("aria-pressed", cmp ? "true" : "false");
-              cBtn.setAttribute("aria-label", cmp ? "Comparing " + p.name : "Compare " + p.name);
-              var cSpan = cBtn.querySelector("span");
-              if (cSpan) cSpan.textContent = cmp ? "Comparing" : "Compare";
-            }
-          }
-        }
-        var wBtn = card.querySelector(".wish-btn[data-id]");
-        if (wBtn) {
-          var hasWish = wishIds.has(id);
-          if (hasWish || wBtn.classList.contains("active")) {
-            var active = isWished(id, getActiveVariantForWishBtn(wBtn));
-            if (active !== wBtn.classList.contains("active")) {
-              needWishSync = true;
-            }
-          }
-        }
-      }
-      if (needWishSync) syncWishButtons();
-    }
-
-    function reconcileShopGrid(container, products, opts) {
-      opts = opts || {};
-      if (!canReconcileGrid(container)) {
-        if (opts.medicalOnly) {
-          container.innerHTML = "";
-        } else {
-          renderCards(container, products, { eagerFirst: opts.eagerFirst });
-        }
-        return;
-      }
-      if (opts.medicalOnly) {
-        clearGridChildren(container);
-        return;
-      }
-      if (!products || !products.length) {
-        showNoResultsInGrid(container);
-        return;
-      }
-      var eagerFirst = opts.eagerFirst === true;
-      var desired = [];
-      var desiredSet = new Set();
-      for (var i = 0; i < products.length; i++) {
-        var node = getOrCreateCardNode(products[i], eagerFirst && i < EAGER_CARD_COUNT);
-        if (node) {
-          desired.push(node);
-          desiredSet.add(node);
-        }
-      }
-      // Remove any non-matching cards, bundle tiles, or empty-state nodes without
-      // destroying cached product card elements held in cardCache.
-      var child = container.firstChild;
-      while (child) {
-        var next = child.nextSibling;
-        if (!desiredSet.has(child)) {
-          container.removeChild(child);
-        }
-        child = next;
-      }
-      var reattached = [];
-      var children = container.children;
-      for (var idx = 0; idx < desired.length; idx++) {
-        var want = desired[idx];
-        var current = children[idx];
-        if (current === want) continue;
-        if (!current) {
-          var tailFrag = document.createDocumentFragment();
-          for (var j = idx; j < desired.length; j++) {
-            var tailNode = desired[j];
-            if (tailNode.parentNode !== container) reattached.push(tailNode);
-            tailFrag.appendChild(tailNode);
-          }
-          container.appendChild(tailFrag);
-          break;
-        }
-        if (want.parentNode !== container) {
-          var batchFrag = document.createDocumentFragment();
-          while (
-            idx < desired.length &&
-            desired[idx] !== current &&
-            desired[idx].parentNode !== container
-          ) {
-            reattached.push(desired[idx]);
-            batchFrag.appendChild(desired[idx]);
-            idx++;
-          }
-          container.insertBefore(batchFrag, current);
-          idx--;
-          continue;
-        }
-        container.insertBefore(want, current);
-      }
-      if (reattached.length) {
-        syncReattachedCardState(reattached, opts.pMap);
-        var needsReveal = false;
-        for (var r = 0; r < reattached.length; r++) {
-          if (
-            reattached[r].classList.contains("reveal") &&
-            !reattached[r].classList.contains("in")
-          ) {
-            needsReveal = true;
-            break;
-          }
-        }
-        if (needsReveal) wireReveal(container, false);
-      }
-    }
-
-    // 2-Tier FLIR-Style Semantic & Intent Search Ontology
-    var STOPWORDS = new Set([
-      "a",
-      "an",
-      "and",
-      "are",
-      "as",
-      "at",
-      "be",
-      "by",
-      "for",
-      "from",
-      "has",
-      "he",
-      "in",
-      "is",
-      "it",
-      "its",
-      "of",
-      "on",
-      "that",
-      "the",
-      "to",
-      "was",
-      "were",
-      "will",
-      "with",
-      "i",
-      "me",
-      "my",
-      "we",
-      "our",
-      "you",
-      "your",
-      "them",
-      "some",
-      "any",
-      "can",
-      "do",
-      "does",
-      "give",
-      "help",
-      "need",
-      "looking",
-      "want",
-      "find",
-      "good",
-      "best",
-      "something"
-    ]);
-
-    /* SYNONYM_GROUPS holds single-word clusters only (botanical/INCI names,
-       misspellings, plurals, one-word concern terms). expandQuery() below
-       tokenizes the query on whitespace before ever consulting SYNONYM_MAP,
-       so a multi-word member here (e.g. "facial hair") can only ever be
-       *reached* as an expansion sibling of some other single-word member in
-       its own group (typing "beard" pulls in "facial" and "hair" as bonus
-       tokens) -- it can never itself be the trigger a shopper typed, because
-       the tokenized query never contains a space. Phrase-level triggers
-       ("sore muscles", "gift for him") belong in CATEGORY_TERMS instead,
-       which matches against the raw, unsplit query string.
-       Every group is query-side vocabulary only: it widens what a shopper's
-       words match against, it never appears in product copy. A LAY symptom or
-       sensory word may sit in a group so that a shopper's own wording finds a
-       real cosmetic product -- "itchy", "cracked", "restless", "sore", "tired
-       legs" -- and the product's own name/blurb/keywords still claim nothing.
-
-       A NAMED DISEASE MAY NOT, and stopped on 2026-09-04. "insomnia",
-       "anxiety", "arthritis", "pain" and "eczema" left these two tables that
-       day, together with the CATEGORY_TERMS keys of the same names and
-       "stress relief" (the "relief" in it is a 21 CFR 347/358 monograph verb).
-       CATEGORY_TERMS is the sharper half of the problem: it maps a typed
-       phrase straight onto PRODUCT IDS, so `eczema: ["shea-butter", ...]` was
-       a literal disease-to-product mapping in a shipped file -- brief section
-       7(b), and Case C-657/11 para 58, which holds that it is "irrelevant"
-       that such a mapping is invisible to the user. Those words are surface 4
-       now: the router above recognises them, strips them out of the query, and
-       answers with the note. Recognising a condition is lawful; wiring it to a
-       jar is the thing that is not.
-
-       scripts/global-search.test.js pins both tables against
-       MEDICAL_QUERY_TERMS, read from scripts/lib/search-enrichment-rules.js
-       rather than re-typed, so the two lists cannot drift back together. */
-    var SYNONYM_GROUPS = [
-      // ---- Tier 1: botanicals, INCI names, misspellings & plurals ----
-      ["lavender", "lavandula", "lavendula", "lavendar", "lavenders"],
-      ["frankincense", "boswellia", "olibanum", "frankinsense", "frankencense"],
-      ["arnica", "arnika"],
-      ["calendula", "marigold", "calendual"],
-      ["shea", "karite", "butyrospermum", "sheas"],
-      ["cedarwood", "cedar"],
-      ["eucalyptus", "eucalypt", "eucalyptis"],
-      ["peppermint", "mentha", "mint", "pepermint", "peppermints"],
-      ["chamomile", "camomile", "matricaria"],
-      ["magnesium", "mag", "epsom", "magnesium sulfate"],
-      ["beeswax", "cera", "wax"],
-      ["witchhazel", "hamamelis"],
-      ["patchouli", "patchouly"],
-      ["palo", "santo"],
-      // ---- Tier 2: sleep, calm & wind-down intent ----
-      [
-        "sleep",
-        "insomniac",
-        "bedtime",
-        "nighttime",
-        "slumber",
-        "restless",
-        "unwind",
-        "relax",
-        "relaxing",
-        "relaxation",
-        "calm",
-        "calming",
-        "wind-down",
-        "anxious",
-        "stressed",
-        "stress",
-        "sleepy",
-        "drowsy"
-      ],
-      // ---- Tier 2: soreness, tension & recovery intent ----
-      [
-        "sore",
-        "sores",
-        "ache",
-        "aches",
-        "aching",
-        "muscles",
-        "muscle",
-        "joint",
-        "joints",
-        "stiff",
-        "stiffness",
-        "sprain",
-        "bruise",
-        "bruises",
-        "tension",
-        "tight",
-        "tightness",
-        "cramp",
-        "cramps",
-        "knots",
-        "workout",
-        "recovery"
-      ],
-      // ---- Tier 2: dry / rough / irritated skin intent ----
-      [
-        "dry",
-        "chapped",
-        "cracked",
-        "flaky",
-        "flaking",
-        "ashy",
-        "rough",
-        "hydration",
-        "hydrating",
-        "hydrate",
-        "moisturizer",
-        "moisturizing",
-        "moisturize",
-        "itchy",
-        "itch",
-        "windburn",
-        "cuticles",
-        "peeling",
-        "dehydrated"
-      ],
-      /* ---- Tier 2: bug / outdoor-defense intent ----
-         No pest and no bite. FIFRA is not the FD&C Act: 7 USC 136(u) makes an
-         article a pesticide when it is intended for "repelling ... any pest",
-         and 40 CFR 152.15 reaches the claim "(by labeling or otherwise)", so
-         naming the pest IS the claim and there is no lay register that escapes
-         it. "mosquito"/"mosquitoes"/"mosquitos"/"tick"/"ticks"/"bites"/"bite"
-         went to the router on 2026-09-04, where "repellent" already was; brief
-         7(g), the bug-spray paragraph. "bug" and "insect" stay: they name no
-         pest and no effect, and "bug spray" is the shop's own product form. */
-      [
-        "bug",
-        "bugs",
-        "chiggers",
-        "chigger",
-        "gnat",
-        "gnats",
-        "insects",
-        "insect",
-        "camping",
-        "hiking",
-        "outdoors",
-        "trail"
-      ],
-      // ---- Tier 2: witchy / cleansing / protection intent ----
-      [
-        "smudge",
-        "cleansing",
-        "cleanse",
-        "energy",
-        "smoke-free",
-        "aura",
-        "protection",
-        "banishing",
-        "banish",
-        "witchy",
-        "witch",
-        "spell",
-        "spells",
-        "ritual",
-        "amulet",
-        "amulets",
-        "talisman",
-        "talismans",
-        "warding"
-      ],
-      // ---- Tier 2: shimmer / glow intent ----
-      [
-        "shimmer",
-        "glow",
-        "glitter",
-        "sparkle",
-        "radiance",
-        "highlight",
-        "highlighter",
-        "bronzer",
-        "illuminator"
-      ],
-      // ---- Tier 2: beard / facial-hair grooming intent ----
-      ["beard", "mustache", "stubble", "grooming", "beards"],
-      // ---- Tier 2: bath / soak intent ----
-      ["bath", "soak", "soaking", "tub", "epsom", "salts", "soaks"],
-      // ---- Tier 2: exfoliation intent ----
-      ["scrub", "scrubs", "exfoliant", "exfoliate", "exfoliating", "polish"],
-      // ---- Tier 2: fragrance-free / sensitive-skin intent ----
-      // No "hypoallergenic"/"baby-safe": substantiation claims (brief 7(g)),
-      // refused in the build's table for the same reason.
-      ["unscented", "fragrance-free", "sensitive", "gentle", "allergy"],
-      // ---- Tier 2: gifting intent ----
-      [
-        "gift",
-        "gifts",
-        "voucher",
-        "vouchers",
-        "present",
-        "presents",
-        "certificate",
-        "birthday",
-        "gifting"
-      ],
-      // ---- Tier 2: pride / queer / Southern-goth brand vocabulary ----
-      ["pride", "queer", "lgbtq", "rainbow", "stag"],
-      // ---- Tier 2: scent-family vocabulary (matches the p.scent field) ----
-      ["bourbon", "vanilla"],
-      ["citrus", "bright", "citrusy"],
-      ["woodsy", "herbal", "woods"],
-      ["fresh", "crisp"]
-    ];
-
-    /* CATEGORY_TERMS maps a query phrase (checked against the *raw* query
-       string, so multi-word phrases work here even though they can't as
-       SYNONYM_GROUPS members) straight to product ids, adding a flat
-       hypernym bonus in matchesQuery() regardless of what text happens to be
-       in that product's blurb/keywords. Every id below is validated against
-       assets/data/products.json by scripts/semantic-search.test.js -- a
-       stale id here is a silent no-op in the browser (matchesQuery only
-       ever bonuses ids present in the current product list), so the test
-       exists to catch that before a shopper does. */
-    var CATEGORY_TERMS = {
-      // ---- deodorant ----
-      deodorant: ["cream-deodorant"],
-      "aluminum free": ["cream-deodorant"],
-      underarm: ["cream-deodorant"],
-      // ---- sleep / wind-down ----
-      sleep: ["sleep-salve", "lavender-soak", "bath-tea"],
-      bedtime: ["sleep-salve", "lavender-soak", "bath-tea"],
-      relax: ["sleep-salve", "lavender-soak", "bath-tea"],
-      relaxation: ["sleep-salve", "lavender-soak", "bath-tea"],
-      calm: ["sleep-salve", "lavender-soak", "bath-tea"],
-      // ---- sore muscles / joints / recovery ----
-      "sore muscles": ["miracle-balm", "backroad-soak", "frankincense-salve"],
-      muscle: ["miracle-balm", "backroad-soak", "frankincense-salve"],
-      joint: ["miracle-balm", "backroad-soak", "frankincense-salve"],
-      workout: ["backroad-soak", "miracle-balm", "frankincense-salve"],
-      "post workout": ["backroad-soak", "miracle-balm", "frankincense-salve"],
-      gym: ["backroad-soak", "miracle-balm", "frankincense-salve"],
-      // ---- dry / rough / chapped skin ----
-      "dry skin": [
-        "shea-butter",
-        "whipped-body-butter",
-        "hand-scrub",
-        "sugar-scrub",
-        "frankincense-salve"
-      ],
-      chapped: [
-        "shea-butter",
-        "whipped-body-butter",
-        "hand-scrub",
-        "sugar-scrub",
-        "frankincense-salve"
-      ],
-      moisturizer: [
-        "shea-butter",
-        "whipped-body-butter",
-        "hand-scrub",
-        "sugar-scrub",
-        "frankincense-salve"
-      ],
-      hydration: [
-        "shea-butter",
-        "whipped-body-butter",
-        "hand-scrub",
-        "sugar-scrub",
-        "frankincense-salve"
-      ],
-      "hand cream": ["hand-scrub", "miracle-balm", "shea-butter"],
-      "hand lotion": ["miracle-balm", "shea-butter"],
-      cuticles: ["frankincense-salve", "miracle-balm"],
-      windburn: ["frankincense-salve"],
-      // ---- exfoliation ----
-      exfoliate: ["sugar-scrub", "hand-scrub"],
-      exfoliant: ["sugar-scrub", "hand-scrub"],
-      scrub: ["sugar-scrub", "hand-scrub"],
-      // ---- bug / outdoor defense ----
-      bug: ["bug-spray", "miracle-balm"],
-      insect: ["bug-spray", "miracle-balm"],
-      camping: ["bug-spray"],
-      hiking: ["bug-spray"],
-      outdoor: ["bug-spray"],
-      // ---- witchy / cleansing / protection ----
-      smudge: ["cleansing-spray", "porch-sweep-spray", "protection-keychain"],
-      energy: ["cleansing-spray", "porch-sweep-spray", "protection-keychain"],
-      clearing: ["cleansing-spray", "porch-sweep-spray", "protection-keychain"],
-      witchy: ["protection-keychain", "cleansing-spray", "porch-sweep-spray"],
-      ritual: ["protection-keychain", "cleansing-spray", "porch-sweep-spray"],
-      spell: ["protection-keychain", "cleansing-spray", "porch-sweep-spray"],
-      // ---- beard / grooming ----
-      beard: ["beard-salve"],
-      grooming: ["beard-salve"],
-      mustache: ["beard-salve"],
-      "beard oil": ["beard-salve"],
-      "beard balm": ["beard-salve"],
-      // ---- shimmer / glow (single-word "glow" stays shimmer-only on
-      //      purpose -- "daily glow" below is the broader concern-based
-      //      phrase so it doesn't dilute that directional precision) ----
-      shimmer: ["shimmer-oil"],
-      glow: ["shimmer-oil"],
-      glitter: ["shimmer-oil"],
-      highlighter: ["shimmer-oil"],
-      "daily glow": [
-        "miracle-balm",
-        "beard-salve",
-        "shimmer-oil",
-        "sugar-scrub",
-        "whipped-body-butter"
-      ],
-      // ---- fragrance-free / sensitive skin ----
-      unscented: ["miracle-balm"],
-      "fragrance free": ["miracle-balm"],
-      "sensitive skin": ["miracle-balm"],
-      hypoallergenic: ["miracle-balm"],
-      // ---- vegan / plant-based (tag-based, not a haystack field, so this
-      //      hypernym bonus is the only way these queries reach every
-      //      vegan-tagged product) ----
-      vegan: [
-        "shimmer-oil",
-        "hand-scrub",
-        "lavender-soak",
-        "backroad-soak",
-        "bug-spray",
-        "sugar-scrub",
-        "whipped-body-butter",
-        "cleansing-spray",
-        "bath-tea",
-        "porch-sweep-spray"
-      ],
-      woodsy: ["frankincense-salve", "beard-salve"],
-      // ---- gifting ----
-      gift: ["yallternative-gift-card"],
-      voucher: ["yallternative-gift-card"],
-      "gift for him": ["beard-salve", "hand-scrub", "yallternative-gift-card"],
-      "gift for her": [
-        "shea-butter",
-        "shimmer-oil",
-        "sugar-scrub",
-        "whipped-body-butter",
-        "yallternative-gift-card"
-      ],
-      "stocking stuffer": [
-        "miracle-balm",
-        "beard-salve",
-        "protection-keychain",
-        "yallternative-gift-card"
-      ],
-      "self care gift": ["sleep-salve", "lavender-soak", "shea-butter", "yallternative-gift-card"],
-      "bridesmaid gift": ["shimmer-oil", "sugar-scrub", "shea-butter"],
-      "hostess gift": ["cleansing-spray", "porch-sweep-spray", "bath-tea"],
-      // ---- pride / queer apparel ----
-      pride: ["tank-top", "unisex-tshirt", "sugar-scrub", "whipped-body-butter"],
-      queer: ["tank-top", "unisex-tshirt", "sugar-scrub", "whipped-body-butter"],
-      lgbtq: ["tank-top", "unisex-tshirt", "sugar-scrub", "whipped-body-butter"],
-      // ---- apparel ----
-      shirt: ["unisex-tshirt", "tank-top"],
-      tshirt: ["unisex-tshirt", "tank-top"],
-      tank: ["tank-top"]
-    };
-
-    var SYNONYM_MAP = new Map();
-    SYNONYM_GROUPS.forEach(function (group) {
-      group.forEach(function (term) {
-        var termNorm = term.toLowerCase().trim();
-        if (!SYNONYM_MAP.has(termNorm)) {
-          SYNONYM_MAP.set(termNorm, new Set());
-        }
-        group.forEach((sibling) => {
-          if (sibling !== term) {
-            SYNONYM_MAP.get(termNorm).add(sibling.toLowerCase().trim());
-          }
-        });
-      });
-    });
-
-    /* Bilingual Spanish -> English apothecary aliases (accent-stripped).
-       Kept inside the STOPWORDS..matchesQuery slice so the standalone unit
-       harness in scripts/challenger-search-scoring.test.js executes the exact
-       same closure without extra globals. Runs strictly AFTER medicalQueryRoute. */
-    /**
-     * Tokenise and widen a query -- and route it first.
-     *
-     * THE ROUTER LIVES HERE NOW, not in render(). It ran in the UI layer until
-     * 2026-09-05, which meant the shop grid and the modal each stripped the
-     * medical tokens themselves before calling in, and a caller who used the
-     * engine directly got a disease word matched against the catalogue. Nothing
-     * a shopper could reach did that, but "nothing reaches it" is a claim about
-     * today's call sites, and the whole point of surface 4 is that a disease
-     * word maps to no product -- which is a property of the engine or it is not
-     * a property at all.
-     *
-     * The detection result rides along on the context rather than being
-     * re-derived: `medical` is what renderMedicalNote() needs, and
-     * `medicalOnly` is the case where the shopper typed nothing BUT medical
-     * words. That second flag is load-bearing -- an empty query means "match
-     * everything" to matchesQuery(), so without it one disease word would show
-     * the entire catalogue -- and it is enforced inside matchesQuery() for the
-     * same reason the stripping moved here.
-     *
-     * @param {string} rawQuery what the shopper typed, untouched.
-     * @return {{exact: string, tokens: !Array<string>, expandedTokens: !Set,
-     *           hypernymTargets: !Set, medical: ?Object, medicalOnly: boolean}}
-     */
-    function expandQuery(rawQuery) {
-      var medical = medicalQueryRoute(rawQuery);
-      var routed = medical ? medical.strippedQuery : rawQuery;
-      var q = normalizeSearchDiacritics(typeof routed === "string" ? routed : "")
-        .toLowerCase()
-        .trim();
-      if (!q)
-        return {
-          exact: "",
-          tokens: [],
-          expandedTokens: new Set(),
-          hypernymTargets: new Set(),
-          medical: medical,
-          medicalOnly: !!medical
-        };
-
-      var rawTokens = q
-        .replace(/[^\w\s-]/g, " ")
-        .split(/\s+/)
-        .filter(Boolean);
-      var phraseReplaced = replaceSpanishSearchPhrases(rawTokens);
-      var effectiveQ = phraseReplaced.changed ? phraseReplaced.tokens.join(" ") : q;
-      var tokens = phraseReplaced.tokens.filter((w) => {
-        return w.length > 1 && !STOPWORDS.has(w);
-      });
-      var expandedTokens = new Set(tokens);
-      var hypernymTargets = new Set();
-
-      var directAndSpanishTokens = tokens.slice();
-      tokens.forEach(function (t) {
-        if (Object.prototype.hasOwnProperty.call(SPANISH_SEARCH_ALIASES, t)) {
-          SPANISH_SEARCH_ALIASES[t].split(" ").forEach((enTok) => {
-            expandedTokens.add(enTok);
-            if (!directAndSpanishTokens.includes(enTok)) directAndSpanishTokens.push(enTok);
-          });
-        }
-      });
-
-      directAndSpanishTokens.forEach(function (t) {
-        if (SYNONYM_MAP.has(t)) {
-          SYNONYM_MAP.get(t).forEach(function (syn) {
-            syn.split(/\s+/).forEach((st) => {
-              expandedTokens.add(st);
-            });
-          });
-        }
-      });
-
-      Object.keys(CATEGORY_TERMS).forEach(function (cat) {
-        if (effectiveQ.includes(cat) || directAndSpanishTokens.includes(cat)) {
-          CATEGORY_TERMS[cat].forEach((targetId) => {
-            hypernymTargets.add(targetId);
-          });
-        }
-      });
-
-      return {
-        exact: effectiveQ,
-        tokens: tokens,
-        expandedTokens: expandedTokens,
-        hypernymTargets: hypernymTargets,
-        medical: medical,
-        medicalOnly: false
-      };
-    }
-
-    function matchesQuery(p, qContext) {
-      /* A query that was ONLY router words matches nothing -- not "everything",
-         which is what an empty `exact` means one line below. The note above the
-         grid is the answer; a product is not. */
-      if (qContext && qContext.medicalOnly) return { matched: false, score: 0 };
-      if (!qContext || !qContext.exact) return { matched: true, score: 1.0 };
-      var q = qContext.exact;
-      var concernNames = Array.isArray(p.concerns)
-        ? p.concerns
-            .map((cid) => {
-              return concernLabel[cid] || cid;
-            })
-            .join(" ")
-        : "";
-      /* Boolean substring filter, not a ranking, so the bot's keywords widen
-         what the shop box finds without being able to reorder anything. */
-      var keywordList = (Array.isArray(p.keywords) ? p.keywords : [])
-        .concat(Array.isArray(p.autoKeywords) ? p.autoKeywords : [])
-        .join(" ");
-      var ingredientList = Array.isArray(p.ingredients) ? p.ingredients.join(" ") : "";
-      var haystack = (
-        p.name +
-        " " +
-        p.blurb +
-        " " +
-        (catLabel[p.category] || p.category) +
-        " " +
-        (p.scent || "") +
-        " " +
-        concernNames +
-        " " +
-        keywordList +
-        " " +
-        ingredientList
-      ).toLowerCase();
-
-      var score = 0;
-      var isExact = false;
-      var onSale = !(p.comingSoon || p.stock === 0);
-
-      // 1. Exact Substring Match Guarantee (Floored >= 2.0, Ranked Top)
-      if (haystack.includes(q)) {
-        isExact = true;
-        score += 2.0;
-        /* More than any pile of synonyms can add: typing a product's own
-           name put another product first (live audit 2026-12-11). One word
-           of it only does that for something on sale today, so "spell" still
-           leads with the one that can be bought. */
-        if (p.name && p.name.toLowerCase().includes(q)) {
-          score += onSale || q.includes(" ") ? 20 : 3;
-        }
-      }
-
-      // 2. Tier 2 Hypernym Target
-      if (qContext.hypernymTargets.has(p.id)) {
-        score += 1.8;
-      }
-
-      // 3. Token & Synonym Coverage
-      var matchedTokens = 0;
-      qContext.expandedTokens.forEach((tok) => {
-        if (haystack.includes(tok)) {
-          matchedTokens++;
-          score += 0.5;
-          if (p.name && p.name.toLowerCase().includes(tok)) score += 1.0;
-          if (keywordList.includes(tok)) score += 0.8;
-        }
-      });
-
-      /* A single expanded token found only in an ingredient list used to
-         qualify a product ("eczema" returned the keychain and both room
-         mists). A match now needs an exact hit, a hypernym target, or at
-         least one token that landed in the name, the keywords, or two
-         places -- i.e. a score of 1.0 or more. */
-      var passed =
-        isExact || qContext.hypernymTargets.has(p.id) || (matchedTokens > 0 && score >= 1.0);
-
-      // 4. Bounded typo-tolerant fallback (strictly after exact/synonym + medical routing)
-      if (!passed && Array.isArray(qContext.tokens) && qContext.tokens.length) {
-        var ownerFields = (
-          (p.name || "") +
-          " " +
-          (p.scent || "") +
-          " " +
-          (catLabel[p.category] || p.category || "") +
-          " " +
-          (Array.isArray(p.keywords) ? p.keywords.join(" ") : "")
-        )
-          .toLowerCase()
-          .replace(/[^a-z0-9\s]/g, " ")
-          .split(/\s+/)
-          .filter((w) => {
-            return w.length >= 4 && w.length <= 24;
-          });
-        var fuzzyTokens = qContext.tokens.slice(0, 6);
-        var bestFuzzy = 0;
-        for (var fi = 0; fi < fuzzyTokens.length; fi++) {
-          var qTok = fuzzyTokens[fi];
-          if (qTok.length < 4 || qTok.length > 24) continue;
-          var maxDist = qTok.length <= 6 ? 1 : 2;
-          for (var ci = 0; ci < ownerFields.length; ci++) {
-            var dist = damerauLevenshtein(qTok, ownerFields[ci], maxDist);
-            if (dist <= maxDist) {
-              bestFuzzy = Math.max(bestFuzzy, dist === 1 ? 0.45 : 0.25);
-              break;
-            }
-          }
-        }
-        if (bestFuzzy > 0) {
-          return { matched: true, score: bestFuzzy, isExact: false };
-        }
-      }
-
-      return {
-        matched: passed && score > 0,
-        score: score,
-        isExact: isExact
-      };
-    }
-
-    function render() {
-      syncShopUrl();
-      var pMap = getProductMap();
-      /* expandQuery() routes the query itself and hands back what it found, so
-         this reads the answer rather than working it out a second time. "wound
-         salve" is matched as "salve", "cure for itchy skin" as "itchy skin",
-         and `medicalOnly` is the case where nothing ordinary was typed at all
-         -- which matchesQuery() enforces, and which the bundle branch below
-         still has to honour on its own because bundles never go through it. */
-      var qCtx = expandQuery(state.query);
-      var medical = qCtx.medical;
-      var medicalOnly = qCtx.medicalOnly;
-      var q = qCtx.exact;
-      var bundlesSection = qs(".bundles-section");
-      renderMedicalNote(grid, medical, "shopMedicalNote");
-      setMedicalNoindex("shop", !!medical);
-      /* An empty grid normally means "still loading" and draws the skeleton
-         shimmer (see #shopGrid:empty in styles.css). A medical-only query
-         leaves it empty on purpose, and a shimmer there would promise a
-         catalogue that is never coming. */
-      if (grid && grid.classList) grid.classList.toggle("yl-grid-answered", medicalOnly);
-
-      if (isFirstRender) {
-        seedCardCacheFromStatic(grid, sortProducts(allProducts, "featured"));
-      }
-
-      if (state.filter === "gift-sets") {
-        var filteredBundles = filterBundlesList(
-          window.YL_PRODUCTS.bundles,
-          pMap,
-          q,
-          state.concern,
-          state.scent,
-          state.tags,
-          state.excl,
-          qCtx.expandedTokens,
-          state.price
-        );
-
-        if (typeof sortProducts === "function" && state.sort && state.sort !== "featured") {
-          filteredBundles = sortProducts(
-            filteredBundles.map(function (b) {
-              return Object.assign({}, b, { price: bundleBasePrice(b, pMap) });
-            }),
-            state.sort
-          );
-        }
-        /* Same guard as the product grid below: a query that was only medical
-           words has nothing ordinary left to match on, and an empty query here
-           would mean "every set". */
-        if (medicalOnly) filteredBundles = [];
-
-        if (filteredBundles.length || medicalOnly) {
-          grid.innerHTML = bundlesHTML(filteredBundles, pMap);
-          wireReveal(grid);
-        } else {
-          /* Nothing was drawn here, so the empty grid went on shimmering
-             like a page still loading (live audit 2026-12-11). */
-          showNoResultsInGrid(grid);
-        }
-        isFirstRender = false;
-        state.lastResultCount = filteredBundles.length;
-
-        if (bundlesSection) bundlesSection.style.display = "none";
-
-        if (countEl) {
-          if (!filteredBundles.length) {
-            sayNoMatch(countEl, "No gift sets match", q && !medical);
-          } else {
-            setTpl(
-              countEl,
-              "Showing " +
-                filteredBundles.length +
-                " of " +
-                window.YL_PRODUCTS.bundles.length +
-                " gift sets",
-              "tpl.shopSetCount",
-              { shown: filteredBundles.length, total: window.YL_PRODUCTS.bundles.length }
-            );
-          }
-        }
-      } else {
-        var filtered =
-          state.filter === "all"
-            ? allProducts
-            : allProducts.filter((p) => {
-                return p.category === state.filter;
-              });
-
-        if (state.concern && state.concern !== "all") {
-          filtered = filtered.filter((p) => {
-            return Array.isArray(p.concerns) && p.concerns.includes(state.concern);
-          });
-        }
-
-        if (state.price && state.price !== "all") {
-          filtered = filtered.filter((p) => {
-            return productMatchesPrice(p, state.price);
-          });
-        }
-
-        if (state.scent && state.scent !== "all") {
-          filtered = filtered.filter((p) => {
-            return (p.scent || "") === state.scent;
-          });
-        }
-
-        if (state.tags.length || state.excl.length || state.inStock) {
-          filtered = filtered.filter((p) => {
-            return (
-              (!state.inStock ||
-                !(p.comingSoon === true || p.stock === 0 || p.inStock === false)) &&
-              matchList(p.tags, state.tags) &&
-              matchList(p.allergens, state.excl, 1)
-            );
-          });
-        }
-
-        var scoredList = [];
-        filtered.forEach((p) => {
-          var res = matchesQuery(p, qCtx);
-          if (res.matched) {
-            scoredList.push({ product: p, score: res.score });
-          }
-        });
-
-        var sortedProducts;
-        if (q && (!state.sort || state.sort === "featured" || state.sort === "default")) {
-          scoredList.sort(function (a, b) {
-            return b.score - a.score;
-          });
-          sortedProducts = scoredList.map((item) => {
-            return item.product;
-          });
-        } else {
-          var matchedProds = scoredList.map((item) => {
-            return item.product;
-          });
-          sortedProducts = sortProducts(matchedProds, state.sort);
-        }
-
-        reconcileShopGrid(grid, sortedProducts, {
-          eagerFirst: isFirstRender,
-          medicalOnly: medicalOnly,
-          pMap: pMap
-        });
-        isFirstRender = false;
-        state.lastResultCount = sortedProducts.length;
-
-        if (!medicalOnly && state.filter === "all") {
-          renderBundles(
-            window.YL_PRODUCTS,
-            q,
-            state.concern,
-            state.scent,
-            state.tags,
-            state.excl,
-            state.price
-          );
-        } else {
-          if (bundlesSection) bundlesSection.style.display = "none";
-        }
-
-        if (countEl) {
-          if (medicalOnly) {
-            /* Deliberately empty. Every other branch here quotes the shopper's
-               own words back at her, and the one thing this page must never
-               render is the disease word she typed -- a rendered label is what
-               FDA and the CJEU actually cite. The note above the grid is a
-               live region of its own, so nothing is lost to a screen reader. */
-            setTpl(countEl, "");
-          } else if (!sortedProducts.length) {
-            /* "that criteria" is one criterion, "--" is not a dash the rest
-               of the site uses, and the copy told the shopper to reset with
-               no control in the filter bar to reset with. The control does
-               exist -- #resetFiltersBtn, rendered by renderCards() in the
-               empty grid immediately below this line -- so say where it is
-               (live audit L3). The query is quoted back only when the router
-               did not recognise a medical word in it. */
-            sayNoMatch(countEl, "No goods match", q && !medical);
-          } else {
-            var label = state.filter === "all" ? "goods" : catLabel[state.filter] || "goods";
-            var concernNote =
-              state.concern !== "all"
-                ? " for " + (concernLabel[state.concern] || state.concern).toLowerCase()
-                : "";
-            /* Denominator is the size of the thing being counted, not the
-               whole catalog: "Showing 3 of 20 salves & balms" counted salves
-               against every product on the site, while the gift-set branch
-               above correctly counted sets against sets, and the mismatch
-               read as a bug (live audit nit). */
-            var categoryTotal =
-              state.filter === "all"
-                ? allProducts.length
-                : allProducts.filter((p) => {
-                    return p && p.category === state.filter;
-                  }).length;
-            setTpl(
-              countEl,
-              "Showing " +
-                sortedProducts.length +
-                " of " +
-                categoryTotal +
-                " " +
-                label.toLowerCase() +
-                concernNote,
-              "tpl.shopCount",
-              { shown: sortedProducts.length, total: categoryTotal }
-            );
-          }
-        }
-      }
-      var eyebrowProductCount = byId("eyebrowProductCount");
-      if (eyebrowProductCount) {
-        var activeHandmade = allProducts.filter((p) => {
-          return !p.comingSoon && p.id !== "yallternative-gift-card";
-        }).length;
-        eyebrowProductCount.textContent = activeHandmade;
-      }
-      renderActiveFilters(medical);
-      syncSheetApplyCount();
-    }
-
-    /* ---------- Re-anchor after a filter the SHOPPER applied ----------
-       The phone's search / Filter / Sort row is sticky, so it can be used
-       from anywhere in the grid. Typing "deodorant" at scrollY 9000 left the
-       count reading "Showing 1 of 22 goods" with the one result 8,000px above
-       the screen and the reviews section on it (2026-12 shop audit). After a
-       render the shopper asked for, when the top of the grid is above the
-       sticky stack, jump (instantly: a smooth scroll across 8,000px is its
-       own bug, and reduced-motion shoppers must not get one) so the result
-       count sits just under that stack.
-       NOT called for the first render, for a hashchange (applyHashFilter
-       scrolls on its own) or on a Back / bfcache restore, none of which come
-       through these handlers: the browser's own scroll restoration there is
-       exact and must stay that way. And a no-op whenever the grid's top is
-       already on screen, which is every desktop case, where the toolbar is
-       not sticky and sits right above the grid. */
-    function stickyStackBottom() {
-      var bottom = 0;
-      var header = qs(".site-header");
-      if (header) {
-        var hRect = header.getBoundingClientRect();
-        if (hRect.bottom > 0) bottom = hRect.bottom;
-      }
-      var controls = byId("shopControls");
-      if (controls && window.getComputedStyle(controls).position === "sticky") {
-        bottom += controls.getBoundingClientRect().height;
-      }
-      return Math.round(bottom);
-    }
-
-    function anchorResults() {
-      if (!grid || typeof grid.getBoundingClientRect !== "function") return;
-      if (typeof window !== "undefined" && window.scrollY <= 0) return;
-      var stack = stickyStackBottom();
-      if (grid.getBoundingClientRect().top >= stack) return;
-      var chips = byId("shopActiveFilters");
-      var anchor = chips && !chips.hidden && chips.offsetParent !== null ? chips : countEl || grid;
-      var y = window.scrollY + anchor.getBoundingClientRect().top - stack - 8;
-      try {
-        window.scrollTo({ top: Math.max(0, y), left: 0, behavior: "instant" });
-      } catch {
-        window.scrollTo(0, Math.max(0, y));
-      }
-    }
-
-    /* While the phone's filter sheet is open the page behind it is not
-       where the shopper is looking, and body.shop-sheet-open un-sticks the
-       header and the toolbar (measured: the sticky stack read 62px instead
-       of 172px and the results landed under the header). The jump waits for
-       the sheet to close, however it is closed. */
-    var anchorWhenSheetCloses = false;
-    /* What the grid holds, in order. Tapping Soaks and then All in the sheet
-       ends where it began; the page jumped 2,100px anyway because any render
-       armed the anchor. The jump is for a result that changed. */
-    function gridSignature() {
-      if (!grid || typeof grid.querySelectorAll !== "function") return "";
-      return Array.from(grid.querySelectorAll("article.card[data-id]"), function (card) {
-        return card.getAttribute("data-id");
-      }).join("|");
-    }
-    var gridWhenSheetOpened = null;
-    function noteSheetOpened() {
-      gridWhenSheetOpened = gridSignature();
-      anchorWhenSheetCloses = false;
-    }
-    function renderFromUser() {
-      render();
-      if (document.body.classList.contains("shop-sheet-open")) {
-        anchorWhenSheetCloses = gridSignature() !== gridWhenSheetOpened;
-        return;
-      }
-      anchorResults();
-    }
-
-    /* The sheet's primary button says what closing it will show: filters
-       apply live, so a bare "Apply" promised a step that does not exist. The
-       CMS word stays (shop.filterUi.applyButton) and the count follows it:
-       "Apply (5 results)". */
-    function sayNoMatch(el, lead, quoteIt) {
-      var tail = " \u2014 try resetting your filters with the button below.";
-      var typed = state.query.trim();
-      if (quoteIt)
-        setTpl(el, lead + ' "' + typed + '"' + tail, "tpl.shopNoMatch", { query: typed });
-      else setTpl(el, lead + " those filters" + tail, "tpl.shopNoMatchFilters", {});
-    }
-
-    var sheetApplyCount = byId("shopSheetApplyCount");
-    function syncSheetApplyCount() {
-      if (!sheetApplyCount) return;
-      var n = Number(state.lastResultCount) || 0;
-      setTpl(
-        sheetApplyCount,
-        "(" + n + (n === 1 ? " result)" : " results)"),
-        n === 1 ? "tpl.sheetResultsOne" : "tpl.sheetResultsOther",
-        { count: n }
-      );
-      var filterSheet = byId("shopFilterSheet");
-      var sheetOpen = !!(filterSheet && (filterSheet.open || filterSheet.hasAttribute("open")));
-      if (sheetOpen && a11y && typeof a11y.announce === "function") {
-        var announcement = (sheetApplyCount.textContent || "")
-          .trim()
-          .replace(/^\((.*)\)$/, "$1")
-          .trim();
-        if (announcement) {
-          a11y.announce(announcement, { container: filterSheet });
-        }
-      }
-    }
-
-    /* ---------- Active-filter chips + phone Filter badge ----------
-       One chip per non-default control (category, concern, scent, search),
-       each removable on its own, plus "Clear all". Rendered on every
-       render() so the chips, the badge on the phone Filter button and the
-       URL (syncShopUrl) can never disagree about what is applied. Removing
-       a chip goes through the control it mirrors -- a click on the "All"
-       pill, a change on the select -- so the pills' own aria-pressed state
-       and every listener attached to them stay the single source of truth.
-       The markup is static in shop.html (hidden on desktop, where the full
-       toolbar is always visible), so this is a no-op off the shop page. */
-    var activeFiltersWrap = byId("shopActiveFilters");
-    var activeFiltersList = byId("shopActiveFiltersList");
-    var filterCountBadge = byId("shopFilterCount");
-    var filterOpenBtn = byId("shopFilterOpenBtn");
-
-    function btnLabel(container, attr, val) {
-      var el = container ? container.querySelector("[" + attr + '="' + val + '"]') : null;
-      return el ? el.textContent.trim() : val;
-    }
-
-    function renderActiveFilters(medical) {
-      var chips = [];
-      if (state.filter !== "all") {
-        chips.push({ kind: "category", label: catLabel[state.filter] || state.filter });
-      }
-      if (state.concern !== "all") {
-        chips.push({ kind: "concern", label: concernLabel[state.concern] || state.concern });
-      }
-      if (state.price !== "all") {
-        chips.push({ kind: "price", label: btnLabel(priceRow, "data-price", state.price) });
-      }
-      if (state.scent !== "all") chips.push({ kind: "scent", label: state.scent });
-      state.tags.forEach((t) => {
-        chips.push({ kind: "tag", value: t, label: btnLabel(tagRow, "data-tag", t) });
-      });
-      state.excl.forEach((a) => {
-        chips.push({
-          kind: "allergen",
-          value: a,
-          label: btnLabel(allergenRow, "data-exclude-allergen", a)
-        });
-      });
-      if (state.inStock) {
-        chips.push({
-          kind: "instock",
-          label: inStockBtn ? inStockBtn.textContent.trim() : "In-Stock Only"
-        });
-      }
-      var q = String((medical ? medical.strippedQuery : state.query) || "").trim();
-      if (q) chips.push({ kind: "q", label: "“" + q + "”" });
-      /* The badge counts filters, not the search: the search box is always
-         on screen next to the button, so its own text is its indicator. */
-      var filterCount = chips.filter((c) => {
-        return c.kind !== "q";
-      }).length;
-      if (filterCountBadge) {
-        filterCountBadge.textContent = String(filterCount);
-        filterCountBadge.hidden = filterCount === 0;
-      }
-      if (filterOpenBtn) {
-        if (filterCount > 0) {
-          filterOpenBtn.setAttribute("aria-describedby", "shopActiveFiltersLabel shopFilterCount");
-        } else {
-          filterOpenBtn.removeAttribute("aria-describedby");
-        }
-      }
-      if (!activeFiltersWrap || !activeFiltersList) return;
-      activeFiltersWrap.hidden = chips.length === 0;
-      activeFiltersList.innerHTML = chips
-        .map((c) => {
-          var id = "shopChipLabel-" + c.kind + (c.value ? "-" + c.value : "");
-          /* aria-labelledby: the hidden shared "Remove" span first, then the
-             chip's own label -- "Remove Salves & Balms" -- with no string
-             assembled in JS, so both halves stay translatable text nodes. */
-          return (
-            '<button type="button" class="shop-chip" data-chip="' +
-            c.kind +
-            '"' +
-            (c.value ? ' data-chip-value="' + attrEsc(c.value) + '"' : "") +
-            ' aria-labelledby="shopChipRemoveLabel ' +
-            id +
-            '"><span id="' +
-            id +
-            '">' +
-            attrEsc(c.label) +
-            '</span><span class="shop-chip-x" aria-hidden="true">×</span></button>'
-          );
-        })
-        .join("");
-    }
-
-    function clearOneFilter(kind, value) {
-      var allPill;
-      if (kind === "category") {
-        allPill = row.querySelector('.filter-pill[data-filter="all"]');
-        if (allPill) allPill.click();
-      } else if (kind === "concern" && concernRow) {
-        allPill = concernRow.querySelector('.concern-pill[data-concern="all"]');
-        if (allPill) allPill.click();
-      } else if (kind === "price" && priceRow) {
-        allPill = priceRow.querySelector('.concern-pill[data-price="all"]');
-        if (allPill) allPill.click();
-      } else if (kind === "scent" && scentSelect) {
-        scentSelect.value = "all";
-        scentSelect.dispatchEvent(new Event("change"));
-      } else if (kind === "tag" || kind === "allergen" || kind === "instock") {
-        if (kind === "tag") toggleListValue(state.tags, value);
-        else if (kind === "allergen") toggleListValue(state.excl, value);
-        else state.inStock = false;
-        syncAttrButtons();
-        renderFromUser();
-      } else if (kind === "q") {
-        if (searchInput) searchInput.value = "";
-        state.query = "";
-        renderFromUser();
-      }
-    }
-
-    if (activeFiltersList) {
-      activeFiltersList.addEventListener("click", (e) => {
-        var chip = e.target.closest(".shop-chip[data-chip]");
-        if (!chip) return;
-        clearOneFilter(chip.getAttribute("data-chip"), chip.getAttribute("data-chip-value"));
-        /* The chip just clicked is gone; keep the keyboard somewhere useful. */
-        var next = activeFiltersList.querySelector(".shop-chip");
-        (next || filterOpenBtn || searchInput || row).focus();
-      });
-    }
-
-    row.addEventListener("click", (e) => {
-      var btn = e.target.closest(".filter-pill");
-      if (!btn) return;
-      var nextFilter = btn.getAttribute("data-filter");
-      if (nextFilter === state.filter) return;
-      state.filter = nextFilter;
-      syncBtns(row, "data-filter", [state.filter]);
-      renderFromUser();
-    });
-
-    if (concernRow) {
-      concernRow.addEventListener("click", (e) => {
-        var btn = e.target.closest(".concern-pill");
-        if (!btn) return;
-        var nextConcern = btn.getAttribute("data-concern");
-        if (nextConcern === state.concern) return;
-        state.concern = nextConcern;
-        syncBtns(concernRow, "data-concern", [state.concern]);
-        renderFromUser();
-      });
-    }
-
-    if (priceRow) {
-      priceRow.addEventListener("click", (e) => {
-        var btn = e.target.closest(".concern-pill[data-price]");
-        if (!btn) return;
-        var nextPrice = btn.getAttribute("data-price");
-        if (nextPrice === state.price) return;
-        state.price = nextPrice;
-        syncBtns(priceRow, "data-price", [state.price]);
-        renderFromUser();
-      });
-    }
-
-    function toggleListValue(list, val) {
-      var idx = list.indexOf(val);
-      if (idx === -1) list.push(val);
-      else list.splice(idx, 1);
-    }
-    if (tagRow) {
-      tagRow.addEventListener("click", (e) => {
-        var b = e.target.closest("[data-tag],#inStockToggleBtn");
-        if (!b) return;
-        if (b === inStockBtn) state.inStock = !state.inStock;
-        else toggleListValue(state.tags, b.getAttribute("data-tag"));
-        syncAttrButtons();
-        renderFromUser();
-      });
-    }
-    if (allergenRow) {
-      allergenRow.addEventListener("click", (e) => {
-        var b = e.target.closest("[data-exclude-allergen]");
-        if (!b) return;
-        toggleListValue(state.excl, b.getAttribute("data-exclude-allergen"));
-        syncAttrButtons();
-        renderFromUser();
-      });
-    }
-
-    function selectHasOption(select, value) {
-      return [...(select.options || [])].some((o) => {
-        return o.value === value;
-      });
-    }
-
-    /* Mirror the toolbar into the address bar (replaceState: no history
-       spam) so "Soaks + Dry Skin + Price: Low to High" can be shared, saved
-       and returned to with Back -- until 2026-09-09 every click here left
-       the URL at plain /shop.html. Only this toolbar's own keys are touched;
-       anything else on the query string (?lang=, ?market-alerts=) is kept.
-       A category hash (#soaks) is dropped once a category is chosen here,
-       because the hash would win over ?category= on the next load. */
-    var urlSyncReady = false;
-    function syncShopUrl() {
-      if (!urlSyncReady || typeof history === "undefined" || !history.replaceState) return;
-      try {
-        var params = new URLSearchParams(window.location.search);
-        params.delete("filter");
-        params.delete("vibe");
-        var setOrDrop = function (key, value, isDefault) {
-          if (value && !isDefault) params.set(key, value);
-          else params.delete(key);
-        };
-        setOrDrop("category", state.filter, state.filter === "all");
-        setOrDrop("concern", state.concern, state.concern === "all");
-        setOrDrop("price", state.price, state.price === "all");
-        setOrDrop("scent", state.scent, state.scent === "all");
-        setOrDrop("tags", state.tags.join(","), !state.tags.length);
-        setOrDrop("exclude", state.excl.join(","), !state.excl.length);
-        setOrDrop("inStock", "1", !state.inStock);
-        setOrDrop("sort", state.sort, !sortSelect || state.sort === sortSelect.options[0].value);
-        setOrDrop("q", String(state.query || "").trim(), !String(state.query || "").trim());
-        var hash = window.location.hash.replace("#", "");
-        var hashIsCategory = categories.some((c) => {
-          return c.id === hash;
-        });
-        var hashIsConcern = concerns.some((c) => {
-          return c.id === hash;
-        });
-        var query = params.toString();
-        var next =
-          window.location.pathname +
-          (query ? "?" + query : "") +
-          (hash && !hashIsCategory && !hashIsConcern ? "#" + hash : "");
-        var current = window.location.pathname + window.location.search + window.location.hash;
-        if (next !== current) history.replaceState(history.state, "", next);
-      } catch {
-        /* a URL that cannot be written is not worth breaking the shop for */
-      }
-    }
-
-    function handleResetFilters() {
-      clearFilters();
-      renderFromUser();
-    }
-
-    function clearFilters() {
-      state.filter = "all";
-      state.concern = "all";
-      state.price = "all";
-      state.scent = "all";
-      state.tags = [];
-      state.excl = [];
-      state.inStock = false;
-      state.query = "";
-      var shopSearchEl = searchInput || document.getElementById("shopSearch");
-      if (shopSearchEl) shopSearchEl.value = "";
-      var scentSelectEl = scentSelect || byId("scentSelect");
-      if (scentSelectEl) scentSelectEl.value = "all";
-      syncBtns(row, "data-filter", ["all"]);
-      syncBtns(concernRow, "data-concern", ["all"]);
-      syncBtns(priceRow, "data-price", ["all"]);
-      syncAttrButtons();
-    }
-
-    if (grid) {
-      grid.addEventListener("click", (e) => {
-        var btn = e.target.closest("#resetFiltersBtn");
-        if (btn) {
-          handleResetFilters();
-        }
-      });
-    }
-
-    var resetBtn = byId("resetFiltersBtn");
-    if (resetBtn) {
-      resetBtn.addEventListener("click", handleResetFilters);
-    }
-
-    if (sortSelect) {
-      sortSelect.addEventListener("change", () => {
-        if (sortSelect.value === state.sort) return;
-        state.sort = sortSelect.value;
-        renderFromUser();
-      });
-    }
-
-    function warmShopSearch() {
-      if (window.YL_SEARCH_INDEX) return;
-      ensureSearchIndexLoaded().then(() => {
-        if (window.YL_SEARCH_INDEX && state.query.trim()) render();
-      });
-    }
-
-    if (searchInput) {
-      // Light debounce -- purely a courtesy against re-rendering on every
-      // keystroke of a fast typist; even with ~20 products it's imperceptible
-      // either way, but it's free and it's the right habit.
-      var debounceTimer;
-      var analyticsTimer;
-      var lastTrackedQuery = "";
-      searchInput.addEventListener("focus", warmShopSearch);
-      searchInput.addEventListener("input", function () {
-        warmShopSearch();
-        clearTimeout(debounceTimer);
-        clearTimeout(analyticsTimer);
-        var value = searchInput.value;
-
-        // Fast debounce for UI updates
-        debounceTimer = setTimeout(function () {
-          state.query = value;
-          renderFromUser();
-        }, 150);
-
-        // Slow debounce for analytics (wait until they finish typing)
-        analyticsTimer = setTimeout(function () {
-          if (
-            value.trim().length > 2 &&
-            value !== lastTrackedQuery &&
-            typeof window.plausible === "function"
-          ) {
-            /* The raw query used to be sent as an event property. Shop
-               search is where people type "eczema on my toddler", their own
-               name, or an order number -- none of which belongs in an
-               analytics dashboard. The two things worth measuring are how
-               much they typed and whether the catalogue had an answer. */
-            window.plausible("Site Search", {
-              props: {
-                length: value.trim().length,
-                hasResults: state.lastResultCount > 0
-              }
-            });
-            lastTrackedQuery = value;
-          }
-        }, 1500);
-      });
-      searchInput.addEventListener("search", () => {
-        warmShopSearch();
-        clearTimeout(debounceTimer);
-        state.query = searchInput.value;
-        renderFromUser();
-      });
-      /* The FORM, not the input. This used to look up "shopSearch" -- the
-         <input> -- and listen for `submit` on it; inputs never receive
-         submit, so preventDefault() never ran and Enter reloaded shop.html
-         as ?q=..., throwing away every other filter (and the WebMCP
-         agentInvoked branch below was dead). Red team, 2026-10-09. */
-      var searchForm = byId("shopSearchForm") || searchInput.form;
-      if (searchForm) {
-        searchForm.addEventListener("submit", function (e) {
-          e.preventDefault();
-          warmShopSearch();
-          // Enter filters now rather than waiting out the input debounce.
-          clearTimeout(debounceTimer);
-          state.query = searchInput.value;
-          renderFromUser();
-          // For WebMCP agents: respond immediately with the filtered state
-          if (e.agentInvoked && typeof e.respondWith === "function") {
-            e.respondWith(
-              Promise.resolve(
-                "Search complete. The shop catalog is now filtered to show matching products."
-              )
-            );
-          }
-        });
-      }
-    }
-
-    // Deep-linking: URL search params (?vibe=... / ?concern=... / ?category=...) and hash #apparel / #sore-muscles
-    function readUrlFilters() {
-      try {
-        var searchParams = new URLSearchParams(window.location.search);
-        /* `vibe` means two different things. The shop's own filter uses the
-         catalog's concern ids (sleep-relaxation, dry-skin, ...), but the
-         apothecary quiz's FIRST QUESTION is also called `vibe`, with its own
-         vocabulary (gothic-calm, ritual-rest, ...). A link built from a quiz
-         answer therefore matched nothing and silently showed the whole
-         catalog (live audit, 2026-09-16).
-         Each first-question answer now carries `shopConcern` in quiz.json
-         naming the shelf it opens (quizVibeShopConcern), so `?vibe=` honours
-         both vocabularies. It is CMS data, not a table in here, so the shop
-         owner can retarget a vibe without a developer. Only `?vibe=` is
-         remapped -- `?concern=` is always a shelf id -- and an unknown or
-         misspelled value simply falls through to the old no-op rather than
-         filtering to the wrong shelf. */
-        var urlVibe = searchParams.get("vibe");
-        var urlConcern =
-          quizVibeShopConcern(urlVibe, window.YL_CONTENT && window.YL_CONTENT.quiz) ||
-          urlVibe ||
-          searchParams.get("concern");
-        if (
-          urlConcern &&
-          concerns.some((c) => {
-            return c.id === urlConcern;
-          })
-        ) {
-          state.concern = urlConcern;
-          syncBtns(concernRow, "data-concern", [urlConcern]);
-        }
-
-        var urlCat = searchParams.get("category") || searchParams.get("filter");
-        if (
-          urlCat &&
-          categories.some((c) => {
-            return c.id === urlCat;
-          })
-        ) {
-          state.filter = urlCat;
-          syncBtns(row, "data-filter", [urlCat]);
-        }
-        /* The rest of the toolbar state, so a filtered view survives a share,
-         a bookmark and the back button (syncShopUrl below writes these).
-         Each value is validated against the control's own options. */
-        var urlSort = searchParams.get("sort");
-        if (urlSort && sortSelect && selectHasOption(sortSelect, urlSort)) {
-          sortSelect.value = urlSort;
-          state.sort = urlSort;
-        }
-        var urlScent = searchParams.get("scent");
-        if (urlScent && scentSelect && selectHasOption(scentSelect, urlScent)) {
-          scentSelect.value = urlScent;
-          state.scent = urlScent;
-        }
-        var urlPrice = searchParams.get("price");
-        if (
-          urlPrice &&
-          priceRow &&
-          [...priceRow.querySelectorAll("[data-price]")].some((b) => {
-            return b.getAttribute("data-price") === urlPrice;
-          })
-        ) {
-          state.price = urlPrice;
-          syncBtns(priceRow, "data-price", [urlPrice]);
-        }
-        var readListParam = function (key, root, attr, dest) {
-          var raw = searchParams.get(key);
-          if (!raw || !root) return;
-          raw.split(",").forEach((v) => {
-            v = v.trim();
-            if (v && root.querySelector("[" + attr + '="' + v + '"]') && !dest.includes(v))
-              dest.push(v);
-          });
-        };
-        readListParam("tags", tagRow, "data-tag", state.tags);
-        readListParam("exclude", allergenRow, "data-exclude-allergen", state.excl);
-        if (searchParams.get("inStock") === "1") state.inStock = true;
-        syncAttrButtons();
-        /* ?q= is also the SearchAction target index.html's WebSite JSON-LD
-         advertises to search engines. */
-        var urlQuery = searchParams.get("q");
-        if (urlQuery && searchInput) {
-          searchInput.value = String(urlQuery).slice(0, 120);
-          state.query = searchInput.value;
-          if (state.query.trim()) warmShopSearch();
-        }
-      } catch {
-        /* Ignore search param parsing failure */
-      }
-    }
-    readUrlFilters();
-
-    /* Reads #salves / #sleep-and-calm style hashes into the filters. Run on
-       load and again on hashchange: the footer's category links on shop.html
-       itself only change the hash, and with no listener they changed the URL
-       and nothing else (2026-12 audit). */
-    function applyHashFilter() {
-      var hash = window.location.hash.replace("#", "");
-      var hashIsCategory =
-        hash &&
-        categories.some((c) => {
-          return c.id === hash;
-        });
-      var hashIsConcern =
-        hash &&
-        concerns.some((c) => {
-          return c.id === hash;
-        });
-
-      if (hashIsCategory) {
-        state.filter = hash;
-        syncBtns(row, "data-filter", [hash]);
-      } else if (hashIsConcern) {
-        state.concern = hash;
-        syncBtns(concernRow, "data-concern", [hash]);
-      }
-
-      if (hashIsCategory || hashIsConcern) {
-        /* No element carries the category or vibe id, so the browser cannot scroll to
-           it; bring the filtered grid into view ourselves. */
-        var catalogAnchor = byId("shop-catalog") || row;
-        window.requestAnimationFrame(function () {
-          try {
-            catalogAnchor.scrollIntoView({ block: "start" });
-          } catch {
-            /* older engines: leave the page where it is */
-          }
-        });
-      }
-      return !!(hashIsCategory || hashIsConcern);
-    }
-    applyHashFilter();
-    window.addEventListener("hashchange", () => {
-      if (applyHashFilter()) render();
-      showSetFromHash();
-    });
-    /* Back and Forward change the query, not the hash (syncShopUrl turns
-       #soaks into ?category=soaks), so the URL went back and the products
-       stayed where they were (live audit 2026-12-11). */
-    window.addEventListener("popstate", () => {
-      clearFilters();
-      if (sortSelect) {
-        sortSelect.selectedIndex = 0;
-        state.sort = sortSelect.value;
-      }
-      readUrlFilters();
-      applyHashFilter();
-      render();
-    });
-
-    /* #set-<id> or #bundle-<id>: one gift set, from a quiz match, PDP link, or
-       search result. The link used to open the whole list of sets and leave
-       the shopper to find theirs. */
-    function showSetFromHash() {
-      var wanted = /^#(?:set|bundle)-([a-z0-9-]+)$/.exec(window.location.hash);
-      if (!wanted) return;
-      var find = function () {
-        return Array.from(qsa('[data-bundle-id="' + wanted[1] + '"]')).filter((el) => {
-          return el.offsetParent !== null;
-        })[0];
-      };
-      var card = find();
-      if (!card) {
-        clearFilters();
-        state.filter = "gift-sets";
-        render();
-        card = find();
-      }
-      if (!card) return;
-      card.setAttribute("tabindex", "-1");
-      card.focus({ preventScroll: true });
-      card.scrollIntoView({ behavior: "instant", block: "center" });
-      if (typeof window.requestAnimationFrame === "function") {
-        window.requestAnimationFrame(function () {
-          card.scrollIntoView({ behavior: "instant", block: "center" });
-          window.requestAnimationFrame(function () {
-            card.scrollIntoView({ behavior: "instant", block: "center" });
-          });
-        });
-      }
-    }
-    if (document.readyState === "complete") showSetFromHash();
-    else window.addEventListener("load", showSetFromHash);
-
-    /* ---------- Phone bottom sheet (<=767px) ----------
-       The toolbar above the grid was a 520px wall of pills at 375px wide,
-       with the first product 1535px down the page. On phones the SAME
-       nodes -- #filterRow, #concernFilterWrap, .shop-sort (scent + sort) and
-       the Track Order button -- are moved into #shopFilterSheet and a slot
-       below the policy note, and moved back to their original places when
-       the viewport grows. Moving rather than cloning keeps every id, class,
-       data-attribute and listener (the delegated click handlers above are
-       on `row` and `concernRow` themselves), so a script or a test that
-       calls .click() on a hidden pill still filters the grid exactly as
-       before; only what a shopper SEES changes. */
-    function initShopFilterSheet() {
-      var sheet = byId("shopFilterSheet");
-      var controls = byId("shopControls");
-      var sortOpenBtn = byId("shopSortOpenBtn");
-      var sheetTitle = byId("shopFilterSheetTitle");
-      var closeBtn = byId("shopFilterSheetClose");
-      var applyBtn = byId("shopSheetApplyBtn");
-      var sheetClearBtn = byId("shopSheetClearBtn");
-      var chipsClearBtn = byId("shopClearFiltersBtn");
-      if (!sheet || !controls || !filterOpenBtn) return;
-
-      function readOriginalText(el) {
-        if (!el) return "";
-        if (el.childNodes && el.childNodes.length) {
-          for (var i = 0; i < el.childNodes.length; i++) {
-            var child = el.childNodes[i];
-            if (child && child.nodeType === 3 && child.__ylOriginalText !== undefined) {
-              var orig = String(child.__ylOriginalText).trim();
-              if (orig) return orig;
-            }
-          }
-        }
-        return (el.textContent || "").trim();
-      }
-      var filterOpenLabel =
-        typeof filterOpenBtn.querySelector === "function"
-          ? filterOpenBtn.querySelector("span:not(.shop-filter-count)")
-          : null;
-      var phoneSheetTitle = readOriginalText(sheetTitle);
-      var desktopSheetTitle = readOriginalText(filterOpenLabel) || phoneSheetTitle;
-
-      /* Both Clear buttons say the same CMS word; the chips-row one carries
-         the marker (build-data fills a marker once per page). */
-      if (sheetClearBtn && chipsClearBtn && chipsClearBtn.textContent.trim()) {
-        sheetClearBtn.textContent = chipsClearBtn.textContent.trim();
-      }
-      if (chipsClearBtn) chipsClearBtn.addEventListener("click", handleResetFilters);
-      if (sheetClearBtn) sheetClearBtn.addEventListener("click", handleResetFilters);
-
-      var moves = [
-        { node: byId("filterRow"), slot: "shopSheetCategorySlot" },
-        { node: qs("#shopControls .shop-sort"), slot: "shopSheetSortSlot" },
-        { node: byId("shopCount"), slot: "shopMobileCountSlot" }
-      ].filter((m) => {
-        return m.node && byId(m.slot);
-      });
-      moves.forEach((m) => {
-        m.home = m.node.parentNode;
-        m.next = m.node.nextSibling;
-      });
-      var phoneMQ = window.matchMedia("(max-width: 767px)");
-      var onPhone = false;
-
-      function syncSheetTitle() {
-        if (!sheetTitle) return;
-        var baseTitle = phoneMQ.matches ? phoneSheetTitle : desktopSheetTitle;
-        if (!baseTitle) return;
-        var translator = window.YL_TRANSLATOR;
-        var lang =
-          translator && typeof translator.getCurrentLanguage === "function"
-            ? translator.getCurrentLanguage()
-            : "en";
-        if (lang && lang !== "en" && typeof translator.translateTree === "function") {
-          sheetTitle.textContent = baseTitle;
-          translator.translateTree(sheetTitle, lang);
-        } else if (sheetTitle.textContent.trim() !== baseTitle) {
-          sheetTitle.textContent = baseTitle;
-        }
-      }
-
-      function moveIn() {
-        if (onPhone) return;
-        onPhone = true;
-        moves.forEach((m) => {
-          byId(m.slot).appendChild(m.node);
-        });
-      }
-      function moveOut() {
-        if (!onPhone) return;
-        onPhone = false;
-        if (sheet.open) closeSheet();
-        moves.forEach((m) => {
-          if (m.next && m.next.parentNode === m.home) m.home.insertBefore(m.node, m.next);
-          else m.home.appendChild(m.node);
-        });
-      }
-
-      var lastShopBarTop = -1;
-      function applyBarTop(bottom) {
-        if (!phoneMQ.matches) return;
-        if (bottom > 0 && bottom < 200 && bottom !== lastShopBarTop) {
-          lastShopBarTop = bottom;
-          controls.style.setProperty("--shop-bar-top", bottom + "px");
-        }
-      }
-
-      function applyViewport() {
-        if (phoneMQ.matches) {
-          moveIn();
-          if (hdrBottom >= 0) {
-            applyBarTop(hdrBottom);
-            scheduleHeaderBottom();
-          }
-        } else {
-          moveOut();
-        }
-        syncSheetTitle();
-      }
-
-      var lastTrigger = null;
-      var isOpen = false;
-      var savedSheetY = 0;
-
-      function setExpanded(open) {
-        [filterOpenBtn, sortOpenBtn].forEach((b) => {
-          if (b) b.setAttribute("aria-expanded", open ? "true" : "false");
-        });
-      }
-
-      function openSheet(trigger, focusTarget) {
-        lastTrigger = trigger || document.activeElement;
-        sheet._ylOpener = lastTrigger;
-        if (typeof sheet.showModal === "function") {
-          if (!sheet.open) sheet.showModal();
-        } else {
-          sheet.setAttribute("open", "");
-        }
-        if (a11y && typeof a11y.announce === "function") {
-          a11y.announce("", { container: sheet });
-        }
-        isOpen = true;
-        savedSheetY = window.scrollY;
-        noteSheetOpened();
-        document.body.classList.add("shop-sheet-open");
-        setExpanded(true);
-        var target = focusTarget && !focusTarget.hidden ? focusTarget : closeBtn;
-        if (target && typeof target.focus === "function") {
-          try {
-            target.focus({ preventScroll: true });
-          } catch {
-            target.focus();
-          }
-          /* The sheet body scrolls; a control below the fold (Sort sits under
-             the category and concern groups) would be focused but unseen. */
-          if (target !== closeBtn && typeof target.scrollIntoView === "function") {
-            try {
-              target.scrollIntoView({ block: "center" });
-            } catch {
-              /* older engines: the focus alone is still correct */
-            }
-          }
-        }
-      }
-
-      function afterClose() {
-        if (!isOpen) return;
-        isOpen = false;
-        document.body.classList.remove("shop-sheet-open");
-        setExpanded(false);
-        var back = lastTrigger;
-        lastTrigger = null;
-        var handedOff =
-          a11y && typeof a11y.hasOtherModalDialog === "function" && a11y.hasOtherModalDialog(sheet);
-        if (!handedOff) {
-          /* The phone triggers are display:none at desktop widths, so after a
-             rotate-with-sheet-open the trigger cannot take focus; the search
-             box (always visible) is the nearest sensible landing. */
-          if (back && back?.focus && document.contains(back) && back.offsetParent !== null) {
-            /* preventScroll: handing focus back to the sticky Filter button
-               walked the page 6px (scroll-padding) every time the sheet
-               closed, changed or not. */
-            try {
-              back.focus({ preventScroll: true });
-            } catch {
-              back.focus();
-            }
-          } else {
-            var landing = byId("shopSearch");
-            if (landing && typeof landing.focus === "function")
-              landing.focus({ preventScroll: true });
-          }
-        }
-        if (anchorWhenSheetCloses) {
-          anchorWhenSheetCloses = false;
-          anchorResults();
-        } else if (window.scrollY !== savedSheetY) {
-          window.scrollTo({ top: savedSheetY, behavior: "instant" });
-        }
-      }
-
-      function closeSheet() {
-        if (typeof sheet.close === "function" && sheet.open) {
-          sheet.close();
-        } else {
-          sheet.removeAttribute("open");
-          afterClose();
-        }
-      }
-
-      /* Escape fires `cancel` then `close`; close() fires `close`; either
-         way the one `close` handler restores scroll and focus. */
-      sheet.addEventListener("close", afterClose);
-      sheet.addEventListener("click", (e) => {
-        /* A click on the dialog element itself is a click on the backdrop:
-           every real control is inside the header/body/footer wrappers. */
-        if (e.target === sheet) closeSheet();
-      });
-      if (closeBtn) closeBtn.addEventListener("click", closeSheet);
-      if (applyBtn) applyBtn.addEventListener("click", closeSheet);
-
-      filterOpenBtn.addEventListener("click", () => {
-        if (sheet.open) {
-          closeSheet();
-          return;
-        }
-        openSheet(filterOpenBtn, closeBtn);
-      });
-      if (sortOpenBtn) {
-        sortOpenBtn.addEventListener("click", () => {
-          if (sheet.open) {
-            closeSheet();
-            return;
-          }
-          openSheet(sortOpenBtn, sortSelect);
-        });
-      }
-
-      watchHeaderBottom(applyBarTop);
-      applyViewport();
-      phoneMQ.addEventListener("change", applyViewport);
-      document.addEventListener("yl-language-changed", syncSheetTitle);
-    }
-    initShopFilterSheet();
-
-    /* On a phone the hero intro is clamped to two lines (styles.css) so the
-       first products make the first screen; this is the way to the rest of
-       it. One-way: once open it stays open, and focus moves to the text so
-       the button's disappearance does not drop the keyboard on <body>. The
-       full text is in the DOM either way, so a screen reader and a crawler
-       always get all of it. */
-    var ledeMoreBtn = byId("shopLedeMoreBtn");
-    var ledeEl = byId("shopLede");
-    if (ledeMoreBtn && ledeEl) {
-      ledeMoreBtn.addEventListener("click", () => {
-        ledeEl.classList.add("is-expanded");
-        ledeMoreBtn.hidden = true;
-        ledeEl.setAttribute("tabindex", "-1");
-        try {
-          ledeEl.focus({ preventScroll: true });
-        } catch {
-          ledeEl.focus();
-        }
-      });
-    }
-
-    render();
-    /* Armed only now: the first render must not rewrite the URL the shopper
-       arrived on (a #category link, a shared ?concern= link) -- from here on
-       every toolbar change is mirrored. */
-    urlSyncReady = true;
+    return shopFilters;
   }
 
   /* A Snipcart-specific "checkout script failed to load" fallback used to
@@ -12175,6 +7231,33 @@
   }
   if (typeof window !== "undefined") window.YL_EVENT_OVER = eventIsOver;
 
+  /* Resolves the real America/New_York UTC offset ("-04:00" EDT or "-05:00"
+     EST) for a given calendar date, so a market's start time can be
+     serialized as a correct, DST-aware ISO-8601 timestamp regardless of
+     which side of a March/November transition it falls on. Uses noon UTC
+     of that calendar date -- comfortably inside the same Eastern calendar
+     day on either side of midnight, so it can never resolve to the wrong
+     day's offset near a transition. Returns null if Intl can't answer
+     (extremely old engines only; every call site treats null as "omit the
+     offset" rather than guessing). */
+  function getEasternOffsetForDate(dateObj) {
+    try {
+      var parts = new Intl.DateTimeFormat("en-US", {
+        timeZone: "America/New_York",
+        timeZoneName: "shortOffset"
+      }).formatToParts(dateObj);
+      var tzPart = parts.find((p) => {
+        return p.type === "timeZoneName";
+      });
+      var raw = tzPart ? tzPart.value : "";
+      var m = /GMT([+-])(\d{1,2})(?::?(\d{2}))?/.exec(raw);
+      if (!m) return null;
+      return m[1] + m[2].padStart(2, "0") + ":" + (m[3] || "00");
+    } catch {
+      return null;
+    }
+  }
+
   function eventStartMs(evt) {
     var date = String(evt.date);
     var day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
@@ -12567,15 +7650,132 @@
     return (q && q.name) || "quiz-" + ((q && q.id) || "step" + (idx + 1));
   }
 
-  if (shopTools && siteFlagEnabled("enableApothecaryQuiz")) shopTools.initApothecaryQuiz();
-  /* ==================== GLOBAL SEARCH SUITE ==================== */
-  var searchIndexCache = null;
+  var apothecaryQuiz = null;
+  var apothecaryQuizApi = null;
 
-  var searchIndexLoadPromise = null;
+  function ensureApothecaryQuiz(fn) {
+    if (!apothecaryQuiz && typeof fn === "function") {
+      apothecaryQuiz = fn(shopToolsDeps);
+    }
+    return apothecaryQuiz;
+  }
+
+  if (typeof window !== "undefined" && window.YL_APOTHECARY_QUIZ) {
+    ensureApothecaryQuiz(window.YL_APOTHECARY_QUIZ);
+  } else if (cjsReq) {
+    ensureApothecaryQuiz(cjsReq("./apothecary-quiz.js"));
+  }
+
+  function loadApothecaryQuiz() {
+    if (apothecaryQuiz) return Promise.resolve(apothecaryQuiz);
+    return loadLazyModule("apothecary-quiz", "YL_APOTHECARY_QUIZ").then(function (fn) {
+      return ensureApothecaryQuiz(fn);
+    });
+  }
+
+  function initApothecaryQuizLazy() {
+    if (!siteFlagEnabled("enableApothecaryQuiz")) return;
+    if (!byId("apothecary-quiz-section")) return;
+    if (apothecaryQuiz) {
+      apothecaryQuizApi = apothecaryQuiz.initApothecaryQuiz() || {};
+      return;
+    }
+    var pendingOpen = null;
+    var openBtn = byId("open-apothecary-quiz-btn");
+    var entryLink = byId("shop-quiz-entry-link");
+
+    var activateQuiz = function (openOpts) {
+      if (openOpts) pendingOpen = openOpts;
+      loadApothecaryQuiz()
+        .then(function (mod) {
+          if (!mod) return;
+          if (!apothecaryQuizApi) {
+            apothecaryQuizApi = mod.initApothecaryQuiz() || {};
+          }
+          var req = pendingOpen;
+          pendingOpen = null;
+          if (req) {
+            if (typeof apothecaryQuizApi.openQuizModal === "function") {
+              apothecaryQuizApi.openQuizModal(req.opener);
+            }
+            if (req.closeFilterSheet) {
+              var fs = byId("shopFilterSheet");
+              if (fs && fs.open && typeof fs.close === "function") fs.close();
+            }
+          }
+        })
+        .catch(function () {
+          var failedReq = pendingOpen;
+          pendingOpen = null;
+          notifyLazyLoadError(
+            "Couldn't load the Apothecary Quiz right now. Please check your connection and try again."
+          );
+          if (failedReq && failedReq.scrollOnFail) {
+            var fsFail = byId("shopFilterSheet");
+            if (fsFail && fsFail.open && typeof fsFail.close === "function") fsFail.close();
+            var quizSec = byId("apothecary-quiz-section");
+            if (quizSec && typeof quizSec.scrollIntoView === "function") {
+              quizSec.scrollIntoView({ behavior: "smooth", block: "start" });
+            }
+          }
+        });
+    };
+
+    if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+      document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape" && pendingOpen) pendingOpen = null;
+      });
+    }
+
+    if (openBtn) {
+      openBtn.addEventListener("click", function () {
+        if (apothecaryQuizApi) return;
+        activateQuiz({ opener: document.activeElement || openBtn });
+      });
+    }
+    if (entryLink) {
+      entryLink.addEventListener("click", function (e) {
+        if (apothecaryQuizApi) return;
+        if (e && typeof e.preventDefault === "function") e.preventDefault();
+        var fs = byId("shopFilterSheet");
+        var opener = (fs && fs._ylOpener) || byId("shopFilterOpenBtn");
+        activateQuiz({ opener: opener, closeFilterSheet: true, scrollOnFail: true });
+      });
+    }
+
+    var isQuizHash = function () {
+      var h = String(
+        (typeof window !== "undefined" && window.location && window.location.hash) || ""
+      ).toLowerCase();
+      return h === "#quiz";
+    };
+    var hasQuizQuery = /(?:^|[?&])quiz=/.test(
+      String((typeof window !== "undefined" && window.location && window.location.search) || "")
+    );
+    if (hasQuizQuery) {
+      activateQuiz(null);
+    } else if (isQuizHash()) {
+      activateQuiz({ opener: openBtn || null });
+    }
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      window.addEventListener("hashchange", function () {
+        if (!isQuizHash()) return;
+        if (apothecaryQuizApi) {
+          if (typeof apothecaryQuizApi.openQuizModal === "function") {
+            apothecaryQuizApi.openQuizModal(openBtn || null);
+          }
+        } else {
+          activateQuiz({ opener: openBtn || null });
+        }
+      });
+    }
+  }
+  initApothecaryQuizLazy();
+  /* ==================== GLOBAL SEARCH SUITE (lazy-loaded assets/js/global-search.js) ==================== */
 
   function ensureSearchIndexLoaded() {
     if (typeof window !== "undefined" && window.YL_SEARCH_INDEX) {
-      searchIndexCache = window.YL_SEARCH_INDEX;
+      if (globalSearch) globalSearch.onIndexLoaded(window.YL_SEARCH_INDEX);
       return Promise.resolve(window.YL_SEARCH_INDEX);
     }
     if (typeof document === "undefined" || typeof document.createElement !== "function") {
@@ -12587,8 +7787,7 @@
         typeof document.querySelector === "function" ? qs('script[src*="search-data.js"]') : null;
       var finish = function () {
         if (typeof window !== "undefined" && window.YL_SEARCH_INDEX) {
-          searchIndexCache = window.YL_SEARCH_INDEX;
-          if (searchResultCache) searchResultCache.clear();
+          if (globalSearch) globalSearch.onIndexLoaded(window.YL_SEARCH_INDEX);
           resolve(window.YL_SEARCH_INDEX);
         } else {
           resolve(getSearchIndex());
@@ -12616,2098 +7815,169 @@
     return searchIndexLoadPromise;
   }
 
-  function normalizeSearchDiacritics(raw) {
-    var s = String(raw == null ? "" : raw);
-    return typeof s.normalize === "function"
-      ? s.normalize("NFD").replace(/[\u0300-\u036f]/g, "")
-      : s;
-  }
-
-  /**
-   * Bounded Optimal String Alignment / Damerau-Levenshtein distance.
-   * Returns a value > maxDist as soon as the edit distance cannot be <= maxDist.
-   * @param {string} a First normalized string.
-   * @param {string} b Second normalized string.
-   * @param {number=} maxDist Maximum edit distance (default 2).
-   * @return {number}
-   */
-  function damerauLevenshtein(a, b, maxDist) {
-    var limit = typeof maxDist === "number" && maxDist >= 0 ? maxDist : 2;
-    var s1 = String(a || "");
-    var s2 = String(b || "");
-    if (s1 === s2) return 0;
-    var len1 = s1.length;
-    var len2 = s2.length;
-    if (Math.abs(len1 - len2) > limit) return limit + 1;
-    if (!len1) return len2 <= limit ? len2 : limit + 1;
-    if (!len2) return len1 <= limit ? len1 : limit + 1;
-
-    var prev2 = null;
-    var prev = new Array(len2 + 1);
-    var curr = new Array(len2 + 1);
-    for (var j = 0; j <= len2; j++) prev[j] = j;
-
-    for (var i = 1; i <= len1; i++) {
-      curr[0] = i;
-      var rowMin = i;
-      var c1 = s1.charCodeAt(i - 1);
-      for (var k = 1; k <= len2; k++) {
-        var c2 = s2.charCodeAt(k - 1);
-        var cost = c1 === c2 ? 0 : 1;
-        var val = Math.min(prev[k] + 1, curr[k - 1] + 1, prev[k - 1] + cost);
-        if (prev2 && i > 1 && k > 1 && c1 === s2.charCodeAt(k - 2) && s1.charCodeAt(i - 2) === c2) {
-          val = Math.min(val, prev2[k - 2] + 1);
-        }
-        curr[k] = val;
-        if (val < rowMin) rowMin = val;
+  function ensureGlobalSearchInstance(fn) {
+    if (!globalSearch && typeof fn === "function") {
+      globalSearch = fn({
+        byId: byId,
+        qs: qs,
+        qsa: qsa,
+        attrEsc: attrEsc,
+        formatMoney: formatMoney,
+        tr: tr,
+        safeLinkUrl: safeLinkUrl,
+        rootAbsImage: rootAbsImage,
+        rootAbsLink: rootAbsLink,
+        todayInEastern: todayInEastern,
+        _S: _S,
+        normalizeSearchDiacritics: normalizeSearchDiacritics,
+        ensureSearchIndexLoaded: ensureSearchIndexLoaded,
+        isSearchIndexLoading: function () {
+          return !!searchIndexLoadPromise;
+        },
+        getProductMap: getProductMap,
+        bundlePriceFor: bundlePriceFor,
+        bundleMembersAvailable: bundleMembersAvailable,
+        bundleVariantMembers: bundleVariantMembers,
+        pricePrefixFrom: pricePrefixFrom,
+        priceFromHTML: priceFromHTML,
+        medicalQueryTerms: medicalQueryTerms,
+        medicalQueryRoute: medicalQueryRoute,
+        renderMedicalNote: renderMedicalNote,
+        setMedicalNoindex: setMedicalNoindex,
+        stockListeners: stockListeners,
+        closeWishDrawer: closeWishDrawer,
+        trapDialogTabFocus: trapDialogTabFocus
+      });
+      if (globalSearch && globalSearch.SPANISH_SEARCH_ALIASES) {
+        Object.assign(SPANISH_SEARCH_ALIASES, globalSearch.SPANISH_SEARCH_ALIASES);
       }
-      if (rowMin > limit) return limit + 1;
-      prev2 = prev;
-      prev = curr;
-      curr = new Array(len2 + 1);
     }
-    return prev[len2];
+    return globalSearch;
+  }
+  if (typeof window !== "undefined" && window.YL_GLOBAL_SEARCH) {
+    ensureGlobalSearchInstance(window.YL_GLOBAL_SEARCH);
+  } else if (cjsReq) {
+    ensureGlobalSearchInstance(cjsReq("./global-search.js"));
+  }
+  function ensureGlobalSearchLoaded() {
+    if (globalSearch) return Promise.resolve(globalSearch);
+    return loadLazyModule("global-search", "YL_GLOBAL_SEARCH").then(function (fn) {
+      return ensureGlobalSearchInstance(fn);
+    });
   }
 
+  function replaceSpanishSearchPhrases(tokens) {
+    if (globalSearch) return globalSearch.replaceSpanishSearchPhrases(tokens);
+    return { tokens: Array.isArray(tokens) ? tokens.slice() : [], changed: false };
+  }
+  function damerauLevenshtein(a, b, maxDist) {
+    return globalSearch ? globalSearch.damerauLevenshtein(a, b, maxDist) : (maxDist || 0) + 1;
+  }
   function getSearchIndex() {
-    if (searchIndexCache) return searchIndexCache;
-    if (typeof window !== "undefined" && window.YL_SEARCH_INDEX) {
-      searchIndexCache = window.YL_SEARCH_INDEX;
-      return searchIndexCache;
-    }
-    var prods = (typeof window !== "undefined" && window.PRODUCTS) || [];
-    var jrnl =
-      typeof window !== "undefined" && window.JOURNAL
-        ? window.JOURNAL.articles || window.JOURNAL
-        : [];
-    var evts =
-      typeof window !== "undefined" && window.EVENTS
-        ? (window.EVENTS.upcoming || []).concat(window.EVENTS.past || [])
-        : [];
-    var fqs = (typeof window !== "undefined" && window.FAQ) || [];
+    if (globalSearch) return globalSearch.getSearchIndex();
     return {
       version: "fallback",
-      products: prods,
-      journal: jrnl,
-      events: evts,
-      faq: fqs,
+      products: (typeof window !== "undefined" && window.PRODUCTS) || [],
+      journal: [],
+      events: [],
+      faq: [],
       synonyms: {}
     };
   }
-
-  var tokenQueryCache = new Map();
-
-  function tokenizeQuery(rawQuery) {
-    if (!rawQuery || typeof rawQuery !== "string") return [];
-    var hit = tokenQueryCache.get(rawQuery);
-    if (hit !== undefined) return hit;
-    var cleaned = normalizeSearchDiacritics(rawQuery)
-      .toLowerCase()
-      .replace(/[^a-z0-9\s]/g, " ")
-      .trim();
-    if (!cleaned) {
-      if (tokenQueryCache.size < 2000) tokenQueryCache.set(rawQuery, []);
-      return [];
-    }
-    var rawTokens = cleaned.split(/\s+/).filter(Boolean);
-    var seen = new Set();
-    var result = [];
-    for (var i = 0; i < rawTokens.length; i++) {
-      if (!seen.has(rawTokens[i])) {
-        seen.add(rawTokens[i]);
-        result.push(rawTokens[i]);
-      }
-    }
-    if (tokenQueryCache.size < 2000) {
-      tokenQueryCache.set(rawQuery, result);
-    }
-    return result;
-  }
-
-  /* Expanding a token pulls in its synonym group, and a reverse match pulls
-     in every SIBLING of whatever group the token was found in -- tokenised
-     down to single words. That is only safe while a group holds one intent.
-     It did not: "shipping" was a grab-bag carrying "refund", "gift card
-     balance", "balance" and "landrum" together, so typing "refund" injected
-     "gift", "card", "balance" and "landrum" and answered a return-policy
-     question with six gift sets and four farmers' markets (live audit M1).
-     The fix is upstream, in the groups themselves (searchSynonymDefaults in
-     scripts/build-site-data.js, now four separate policy intents); the
-     tokenisation here is deliberate and load-bearing for the ingredient and
-     intent groups, where "body butter" genuinely has to contribute "body"
-     and "butter" for shea-butter to rank first. */
-  var expandCache = new Map();
-
-  function expandTokensWithSynonyms(tokens, synonymsMap, autoSynonymsMap) {
-    if (!tokens || !tokens.length) return [];
-    var idx = !synonymsMap ? getSearchIndex() : null;
-    var synMap = synonymsMap || (idx && idx.synonyms) || {};
-    var autoMap = autoSynonymsMap || (idx && idx.autoSynonyms) || null;
-    var canCache = !synonymsMap && !autoSynonymsMap;
-    var cacheKey = canCache ? tokens.join("\0") : null;
-    if (canCache) {
-      var hit = expandCache.get(cacheKey);
-      if (hit !== undefined) return hit;
-    }
-    var expanded = new Set();
-    var seedTokens = [];
-
-    var normalizedTokens = replaceSpanishSearchPhrases(
-      tokens
-        .map(function (token) {
-          return normalizeSearchDiacritics(token).toLowerCase();
-        })
-        .filter(Boolean)
-    ).tokens;
-
-    normalizedTokens.forEach(function (norm) {
-      if (!norm) return;
-      expanded.add(norm);
-      if (!seedTokens.includes(norm)) seedTokens.push(norm);
-      if (Object.prototype.hasOwnProperty.call(SPANISH_SEARCH_ALIASES, norm)) {
-        tokenizeQuery(SPANISH_SEARCH_ALIASES[norm]).forEach(function (enTok) {
-          expanded.add(enTok);
-          if (!seedTokens.includes(enTok)) seedTokens.push(enTok);
-        });
-      }
-    });
-
-    function matchReverse(map, token) {
-      if (!map) return;
-      Object.keys(map).forEach(function (key) {
-        if (!Array.isArray(map[key])) return;
-        var keyTokens = tokenizeQuery(key.replace(/_/g, " "));
-        map[key].forEach(function (variant) {
-          var varTokens = tokenizeQuery(variant);
-          var isMatch =
-            varTokens.length === 1
-              ? variant === token || varTokens[0] === token
-              : varTokens.length > 1 &&
-                varTokens.every(function (vt) {
-                  return seedTokens.includes(vt);
-                });
-          if (isMatch) {
-            keyTokens.forEach(function (t) {
-              expanded.add(t);
-            });
-            varTokens.forEach(function (t) {
-              expanded.add(t);
-            });
-            if (Array.isArray(synMap[key])) {
-              synMap[key].forEach(function (sibling) {
-                tokenizeQuery(sibling).forEach(function (st) {
-                  expanded.add(st);
-                });
-              });
-            }
-          }
-        });
-      });
-    }
-
-    seedTokens.forEach(function (token) {
-      // 1. Direct key lookup (curated owner synonyms only)
-      if (synMap[token] && Array.isArray(synMap[token])) {
-        tokenizeQuery(token.replace(/_/g, " ")).forEach(function (t) {
-          expanded.add(t);
-        });
-        synMap[token].forEach(function (syn) {
-          tokenizeQuery(syn).forEach(function (t) {
-            expanded.add(t);
-          });
-        });
-      }
-
-      // 2. Reverse variant match (owner synonyms + recall-only bot autoSynonyms)
-      matchReverse(synMap, token);
-      matchReverse(autoMap, token);
-    });
-
-    var result = [...expanded];
-    if (canCache && expandCache.size < 2000) {
-      expandCache.set(cacheKey, result);
-    }
-    return result;
-  }
-
-  /* True once a search-index event's last day is behind us (Eastern). */
-  function searchEventIsPast(ev) {
-    var last = String((ev && (ev.endDate || ev.date)) || "");
-    return /^\d{4}-\d{2}-\d{2}$/.test(last) && last < todayInEastern();
-  }
-
-  function scoreTextMatch(targetText, queryTokens, expandedTokens, weights) {
-    if (!targetText || typeof targetText !== "string") return 0;
-    var lower = targetText.toLowerCase();
-    var targetTokens = tokenizeQuery(targetText);
-    var score = 0;
-    var directWeight = weights && weights.direct ? weights.direct : 10;
-    var synWeight = weights && weights.synonym ? weights.synonym : 4;
-
-    queryTokens.forEach(function (tok) {
-      if (!tok) return;
-      if (lower === tok) {
-        score += directWeight * 3;
-      } else if (targetTokens.includes(tok)) {
-        score += directWeight * 2;
-      } else if (tok.length > 2 && lower.includes(tok)) {
-        score += directWeight;
-      }
-    });
-
-    expandedTokens.forEach(function (tok) {
-      if (!tok || queryTokens.includes(tok)) return;
-      if (lower === tok) {
-        score += synWeight * 3;
-      } else if (targetTokens.includes(tok)) {
-        score += synWeight * 2;
-      } else if (tok.length > 2 && lower.includes(tok)) {
-        score += synWeight;
-      }
-    });
-
-    return score;
-  }
-
-  var searchResultCache = new Map();
-
-  /**
-   * The global search engine, for the modal and for anything that calls in.
-   *
-   * It routes the query itself -- see the note on expandQuery() for why the
-   * router moved out of the two UI call sites and into the engines on
-   * 2026-09-05. A medicalQueryTerms word is stripped before matching and never
-   * reaches the index, so `searchGlobal("eczema")` returns nothing whoever
-   * calls it, and the `medical` field on the envelope is how the caller learns
-   * that the note is owed. An empty `query` with a non-null `medical` is the
-   * "she typed only medical words" case.
-   *
-   * @param {string} rawQuery
-   * @return {{query: string, totalCount: number, products: !Array,
-   *           journal: !Array, events: !Array, faq: !Array, medical: ?Object}}
-   */
-  function searchGlobal(rawQuery) {
-    function emptyResult(medical) {
-      return {
-        query: "",
-        totalCount: 0,
-        products: [],
-        journal: [],
-        events: [],
-        faq: [],
-        medical: medical || null
-      };
-    }
-    if (!rawQuery || typeof rawQuery !== "string") return emptyResult(null);
-    if (searchResultCache.has(rawQuery)) {
-      var cached = searchResultCache.get(rawQuery);
-      return {
-        query: cached.query,
-        totalCount: cached.totalCount,
-        products: cached.products.slice(),
-        journal: cached.journal.slice(),
-        events: cached.events.slice(),
-        faq: cached.faq.slice(),
-        medical: cached.medical
-      };
-    }
-    var medical = medicalQueryRoute(rawQuery);
-    var query = (medical ? medical.strippedQuery : rawQuery).trim();
-    if (!query) return emptyResult(medical);
-
-    var index = getSearchIndex();
-    var queryTokens = replaceSpanishSearchPhrases(tokenizeQuery(query)).tokens;
-    var expandedTokens = expandTokensWithSynonyms(queryTokens, index.synonyms, index.autoSynonyms);
-
-    // 1. Search Products
-    var productEntries = (index.products || []).map(function (prod) {
-      var score = 0;
-      score += scoreTextMatch(prod.name, queryTokens, expandedTokens, {
-        direct: 30,
-        synonym: 12
-      });
-      if (Array.isArray(prod.keywords)) {
-        score += scoreTextMatch(prod.keywords.join(" "), queryTokens, expandedTokens, {
-          direct: 20,
-          synonym: 10
-        });
-      }
-      if (Array.isArray(prod.concerns)) {
-        score += scoreTextMatch(prod.concerns.join(" "), queryTokens, expandedTokens, {
-          direct: 18,
-          synonym: 9
-        });
-      }
-      if (Array.isArray(prod.tags)) {
-        score += scoreTextMatch(prod.tags.join(" "), queryTokens, expandedTokens, {
-          direct: 15,
-          synonym: 8
-        });
-      }
-      if (prod.scent) {
-        score += scoreTextMatch(prod.scent, queryTokens, expandedTokens, {
-          direct: 14,
-          synonym: 7
-        });
-      }
-      if (Array.isArray(prod.ingredients)) {
-        score += scoreTextMatch(prod.ingredients.join(" "), queryTokens, expandedTokens, {
-          direct: 12,
-          synonym: 6
-        });
-      }
-      score += scoreTextMatch(prod.blurb || prod.description || "", queryTokens, expandedTokens, {
-        direct: 8,
-        synonym: 4
-      });
-      score += scoreTextMatch(prod.category || "", queryTokens, expandedTokens, {
-        direct: 6,
-        synonym: 3
-      });
-      if (prod.categoryLabel) {
-        score += scoreTextMatch(prod.categoryLabel, queryTokens, expandedTokens, {
-          direct: 6,
-          synonym: 3
-        });
-      }
-
-      /* RECALL ONLY, AND ONLY WHEN NOTHING THE OWNER WROTE MATCHED.
-         The enrichment bot's keywords used to be appended into `keywords`
-         and scored 20 -- the same as a word the owner typed -- and its first
-         successful run re-ranked eleven curated searches: "woodsy" put the
-         deodorant above the frankincense salve, "pride gift" put a body
-         butter above the Pride bundle. Scoring them low was not enough on
-         its own; at any weight above zero they still decide the ties, and
-         "goth" tipped from the tank top to the keychain on 2 points.
-         So they are not a ranking signal at all. Everything above this line
-         is the owner's: name, keywords, concerns, tags, scent, ingredients,
-         blurb, category. If any of it matched, this product is already
-         ranked by her words and the bot has no vote. Only when none of it
-         matched -- the product would score 0 and never be seen -- do the
-         bot's words put it on the page, below everything that matched
-         honestly. That is the job it was given: find the shopper who typed
-         "that bug stuff", never re-order the shop. */
-      if (score === 0 && Array.isArray(prod.autoKeywords)) {
-        score += scoreTextMatch(prod.autoKeywords.join(" "), queryTokens, expandedTokens, {
-          direct: 2,
-          synonym: 1
-        });
-      }
-
-      // "coming soon" / "preorder" / "waitlist" intent: the flag is a boolean, not text,
-      // so give upcoming products a direct hit when the query is about what's next.
-      if (prod.comingSoon && expandedTokens.includes("soon")) {
-        score += 20;
-      }
-
-      if (prod.outOfStock || prod.inStock === false || prod.stock === 0) {
-        score = score * 0.7;
-      }
-
-      return { item: prod, score: score };
-    });
-
-    /* Bounded typo-tolerant fallback (Damerau-Levenshtein). Runs STRICTLY
-       AFTER medicalQueryRoute() has already stripped medical terms, and ONLY
-       when exact/substring/synonym scoring produced zero product matches for
-       tokens of length >= 4 (so curated exact rankings NEVER shift). */
-    var hasExactProductHit = productEntries.some(function (entry) {
-      return entry.score > 0;
-    });
-    if (!hasExactProductHit && queryTokens.length) {
-      var medicalSet = new Set(
-        medicalQueryTerms().map(function (t) {
-          return String(t || "").toLowerCase();
-        })
-      );
-      var fuzzyQueryTokens = queryTokens
-        .filter(function (tok) {
-          return tok.length >= 4 && tok.length <= 24;
-        })
-        .slice(0, 8);
-      if (fuzzyQueryTokens.length) {
-        productEntries.forEach(function (entry) {
-          var prod = entry.item;
-          var candidateFields = [
-            { text: prod.name || "", weight: 1.8 },
-            { text: Array.isArray(prod.keywords) ? prod.keywords.join(" ") : "", weight: 1.4 },
-            { text: prod.scent || "", weight: 1.2 },
-            { text: (prod.category || "") + " " + (prod.categoryLabel || ""), weight: 1.0 }
-          ];
-          var fScore = 0;
-          for (var fi = 0; fi < fuzzyQueryTokens.length; fi++) {
-            var qTok = fuzzyQueryTokens[fi];
-            var maxDist = qTok.length <= 6 ? 1 : 2;
-            for (var cf = 0; cf < candidateFields.length; cf++) {
-              var candTokens = tokenizeQuery(candidateFields[cf].text);
-              var matchedField = false;
-              for (var ct = 0; ct < candTokens.length; ct++) {
-                var cTok = candTokens[ct];
-                if (cTok.length < 4 || cTok.length > 24 || medicalSet.has(cTok)) continue;
-                var dist = damerauLevenshtein(qTok, cTok, maxDist);
-                if (dist <= maxDist) {
-                  fScore += candidateFields[cf].weight / dist;
-                  matchedField = true;
-                  break;
-                }
-              }
-              if (matchedField) break;
-            }
-          }
-          if (fScore > 0) {
-            if (prod.outOfStock || prod.inStock === false || prod.stock === 0) {
-              fScore = fScore * 0.7;
-            }
-            entry.score = fScore;
-          }
-        });
-      }
-    }
-
-    var scoredProducts = productEntries
-      .filter(function (res) {
-        return res.score > 0;
-      })
-      .sort(function (a, b) {
-        return b.score - a.score;
-      })
-      .slice(0, 6)
-      .map(function (res) {
-        return res.item;
-      });
-
-    // 2. Search Journal
-    var scoredJournal = (index.journal || [])
-      .map(function (art) {
-        var score = 0;
-        score += scoreTextMatch(art.title, queryTokens, expandedTokens, {
-          direct: 25,
-          synonym: 10
-        });
-        if (Array.isArray(art.tags)) {
-          score += scoreTextMatch(art.tags.join(" "), queryTokens, expandedTokens, {
-            direct: 18,
-            synonym: 8
-          });
-        }
-        score += scoreTextMatch(art.excerpt || "", queryTokens, expandedTokens, {
-          direct: 10,
-          synonym: 5
-        });
-        score += scoreTextMatch(art.content || "", queryTokens, expandedTokens, {
-          direct: 4,
-          synonym: 2
-        });
-        return { item: art, score: score };
-      })
-      .filter(function (res) {
-        return res.score > 0;
-      })
-      .sort(function (a, b) {
-        return b.score - a.score;
-      })
-      .slice(0, 4)
-      .map(function (res) {
-        return res.item;
-      });
-
-    // 3. Search Events
-    var scoredEvents = (index.events || [])
-      .map(function (ev) {
-        var score = 0;
-        score += scoreTextMatch(ev.name || ev.title, queryTokens, expandedTokens, {
-          direct: 25,
-          synonym: 10
-        });
-        score += scoreTextMatch(ev.location || "", queryTokens, expandedTokens, {
-          direct: 20,
-          synonym: 8
-        });
-        score += scoreTextMatch(ev.type || "", queryTokens, expandedTokens, {
-          direct: 15,
-          synonym: 6
-        });
-        score += scoreTextMatch(ev.note || ev.description || "", queryTokens, expandedTokens, {
-          direct: 10,
-          synonym: 4
-        });
-
-        /* The generic event words count only when the shopper typed one of
-           them ("market", "fair"). Matched loosely, they gave every event a
-           score, so "deodorant" listed four markets, two of them long over
-           (2026-12 audit). */
-        var eventKeywords = "market booth pop-up festival in-person calendar craft show fair pride";
-        var keywordHit = queryTokens.some(function (tok) {
-          return eventKeywords.split(" ").includes(tok);
-        });
-        if (keywordHit) score += 16;
-        /* ...and synonyms only rank an event, never qualify one: "deodorant"
-           expands to "aluminum free" and "body odor", whose loose words
-           matched "Free family fun" and "body butters". */
-        var ownWords = [ev.name || ev.title, ev.location, ev.type, ev.note || ev.description]
-          .filter(Boolean)
-          .join(" ");
-        if (!keywordHit && !scoreTextMatch(ownWords, queryTokens, [], { direct: 1, synonym: 1 })) {
-          score = 0;
-        }
-
-        // isUpcoming is decided at build time; a market that has ended since
-        // the last deploy is past all the same, and ranks below the ones
-        // still to come.
-        if (ev.isUpcoming && !searchEventIsPast(ev)) {
-          score = score * 1.25;
-        }
-        return { item: ev, score: score };
-      })
-      .filter(function (res) {
-        return res.score > 0;
-      })
-      .sort(function (a, b) {
-        return b.score - a.score;
-      })
-      .slice(0, 4)
-      .map(function (res) {
-        return res.item;
-      });
-
-    // 4. Search FAQ
-    var scoredFaq = (index.faq || [])
-      .map(function (f) {
-        var score = 0;
-        score += scoreTextMatch(f.question, queryTokens, expandedTokens, {
-          direct: 25,
-          synonym: 10
-        });
-        if (Array.isArray(f.keywords)) {
-          score += scoreTextMatch(f.keywords.join(" "), queryTokens, expandedTokens, {
-            direct: 18,
-            synonym: 8
-          });
-        }
-        score += scoreTextMatch(f.answer, queryTokens, expandedTokens, { direct: 10, synonym: 4 });
-        score += scoreTextMatch(f.category || "", queryTokens, expandedTokens, {
-          direct: 8,
-          synonym: 3
-        });
-        return { item: f, score: score };
-      })
-      .filter(function (res) {
-        return res.score > 0;
-      })
-      .sort(function (a, b) {
-        return b.score - a.score;
-      })
-      .slice(0, 4)
-      .map(function (res) {
-        return res.item;
-      });
-
-    var totalCount =
-      scoredProducts.length + scoredJournal.length + scoredEvents.length + scoredFaq.length;
-
-    var result = {
-      query: query,
-      totalCount: totalCount,
-      products: scoredProducts,
-      journal: scoredJournal,
-      events: scoredEvents,
-      faq: scoredFaq,
-      medical: medical
-    };
-    if (searchResultCache.size < 500) {
-      searchResultCache.set(rawQuery, result);
-    }
-    return result;
-  }
-
-  function formatVariantChipLabel(prod, opt) {
-    if (!prod || !opt) return "";
-    var delta = Number(opt.priceDelta) || 0;
-    var finalPrice = prod.price + delta;
-
-    /* A label that already states its own dollar amount ("$25", or the
-       gift card's "Preset $25" that the Worker parses) is self-describing;
-       appending " - $25.00" would just say the price twice. */
-    if (opt.label && /\$\s*\d/.test(opt.label)) {
-      return opt.label;
-    }
-
-    var hasDeltas =
-      prod.variants &&
-      Array.isArray(prod.variants.options) &&
-      prod.variants.options.some(function (o) {
-        return (Number(o.priceDelta) || 0) !== 0;
-      });
-
-    if (hasDeltas || delta !== 0) {
-      return opt.label + " - " + formatMoney(finalPrice);
-    }
-
-    return opt.label;
-  }
-
-  function renderVariantChipsHtml(prod) {
-    if (
-      !prod ||
-      !prod.variants ||
-      !Array.isArray(prod.variants.options) ||
-      prod.variants.options.length <= 1
-    ) {
-      return "";
-    }
-
-    var variantName = prod.variants.name || "Option";
-    var pickerId = "search-variant-picker-" + attrEsc(prod.id);
-    var html =
-      '    <div class="search-variant-picker" id="' +
-      pickerId +
-      '" role="radiogroup" aria-label="' +
-      attrEsc(variantName) +
-      " for " +
-      attrEsc(prod.name) +
-      '" hidden>';
-    html += '      <div class="search-variant-chips">';
-
-    prod.variants.options.forEach(function (opt) {
-      var delta = Number(opt.priceDelta) || 0;
-      var finalPrice = prod.price + delta;
-      var isSold = !!opt.soldOut;
-      var chipText = formatVariantChipLabel(prod, opt);
-      var chipAriaLabel =
-        opt.label +
-        (delta !== 0 ? " (" + formatMoney(finalPrice) + ")" : "") +
-        (isSold ? " (Sold Out)" : "");
-
-      html +=
-        '        <button type="button" class="search-variant-chip' +
-        (isSold ? " is-sold-out" : "") +
-        '" role="radio" aria-checked="false"' +
-        ' data-item-id="' +
-        attrEsc(prod.id) +
-        '" data-variant-name="' +
-        attrEsc(variantName) +
-        '" data-variant-label="' +
-        attrEsc(opt.label) +
-        '" data-variant-delta="' +
-        delta +
-        '" data-price="' +
-        finalPrice.toFixed(2) +
-        '"' +
-        (isSold ? ' disabled aria-disabled="true"' : ' tabindex="-1"') +
-        ' aria-label="' +
-        attrEsc(chipAriaLabel) +
-        '">' +
-        escapeSearchHtml(chipText + (isSold ? " (Sold Out)" : "")) +
-        "</button>";
-    });
-
-    html += "      </div>";
-    html += "    </div>";
-    return html;
-  }
-
-  /* A search hit whose id is "bundle-<id>" is a gift set. The search index
-     records carry no productIds (and variants: null), so the members -- and
-     therefore the choices the set needs -- come from the live catalog, which
-     every page loads. Returns null when the hit is not a set. */
-  function searchBundleRecord(prod) {
-    if (!prod || typeof prod.id !== "string" || prod.id.indexOf("bundle-") !== 0) return null;
-    var bundles = (window.YL_PRODUCTS && window.YL_PRODUCTS.bundles) || [];
-    var bare = prod.id.slice("bundle-".length);
-    for (var i = 0; i < bundles.length; i++) {
-      if (bundles[i] && bundles[i].id === bare) return bundles[i];
-    }
-    return null;
-  }
-
-  function searchBundleMembers(prod) {
-    var bundle = searchBundleRecord(prod);
-    return bundle ? bundleVariantMembers(bundle) : [];
-  }
-
-  /* Same shape as renderVariantChipsHtml() above, but a gift set needs one
-     radiogroup PER member, and the add only fires once every group has an
-     answer -- a set with an unanswered size is exactly the C1 bug. */
-  function renderBundleVariantChipsHtml(prod, members) {
-    if (!members.length) return "";
-    var pickerId = "search-variant-picker-" + attrEsc(prod.id);
-    var html =
-      '    <div class="search-variant-picker search-bundle-picker" id="' +
-      pickerId +
-      '" data-bundle-item-id="' +
-      attrEsc(prod.id) +
-      '" hidden>';
-    members.forEach(function (m) {
-      html +=
-        '      <div class="search-variant-group" role="radiogroup" data-product-id="' +
-        attrEsc(m.productId) +
-        '" aria-label="' +
-        attrEsc(m.variantName + " for " + m.product.name) +
-        '">';
-      html +=
-        '        <span class="search-variant-group-label" aria-hidden="true">' +
-        escapeSearchHtml(m.product.name) +
-        "</span>";
-      html += '        <div class="search-variant-chips">';
-      m.options.forEach(function (opt) {
-        var isSold = !!opt.soldOut;
-        html +=
-          '<button type="button" class="search-variant-chip' +
-          (isSold ? " is-sold-out" : "") +
-          '" role="radio" aria-checked="false"' +
-          ' data-item-id="' +
-          attrEsc(prod.id) +
-          '" data-bundle-product-id="' +
-          attrEsc(m.productId) +
-          '" data-variant-name="' +
-          attrEsc(m.variantName) +
-          '" data-variant-label="' +
-          attrEsc(opt.label) +
-          '" data-variant-delta="' +
-          (Number(opt.priceDelta) || 0) +
-          '"' +
-          (isSold ? ' disabled aria-disabled="true"' : ' tabindex="-1"') +
-          ' aria-label="' +
-          attrEsc(
-            m.product.name + " " + m.variantName + " " + opt.label + (isSold ? " (Sold Out)" : "")
-          ) +
-          '">' +
-          escapeSearchHtml(opt.label + (isSold ? " (Sold Out)" : "")) +
-          "</button>";
-      });
-      html += "        </div>";
-      html += "      </div>";
-    });
-    html += '      <p class="search-bundle-hint" role="status"></p>';
-    html += "    </div>";
-    return html;
-  }
-
-  /* Popular-search chips come from content.json "search" (editable in /admin)
-     via window.YL_CONTENT; the static markup in each page is rendered from the
-     same list by scripts/build-site-data.js. The icon set is duplicated there
-     on purpose (the build cannot load this browser file) and a test keeps the
-     two identical. */
-  var SEARCH_CHIP_ICONS = {
-    moon: '<path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>',
-    waves:
-      '<path d="M2 6c2 0 3-1.5 5-1.5S10 6 12 6s3-1.5 5-1.5S20 6 22 6"/><path d="M2 12c2 0 3-1.5 5-1.5S10 12 12 12s3-1.5 5-1.5S20 12 22 12"/><path d="M2 18c2 0 3-1.5 5-1.5S10 18 12 18s3-1.5 5-1.5S20 18 22 18"/>',
-    droplet: '<path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>',
-    shield: '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
-    calendar:
-      '<rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
-    gift: '<polyline points="20 12 20 22 4 22 4 12"/><rect x="2" y="7" width="20" height="5"/><line x1="12" y1="22" x2="12" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/>',
-    sparkle: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/>',
-    leaf: '<path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>'
-  };
-
-  var DEFAULT_SEARCH_CHIPS = [
-    { label: "Bedtime & Wind-Down", query: "sleep", icon: "moon" },
-    { label: "Bath Soaks", query: "soak", icon: "waves" },
-    { label: "Dry, Rough Skin", query: "dry skin", icon: "droplet" },
-    { label: "Bug Defense", query: "bug spray", icon: "shield" },
-    { label: "Pop-Up Markets", query: "events", icon: "calendar" },
-    { label: "Gift Cards", query: "gift card", icon: "gift" }
-  ];
-
-  function getSearchChips() {
-    var raw = window.YL_CONTENT && window.YL_CONTENT.search;
-    var list = raw && Array.isArray(raw.popularChips) ? raw.popularChips : [];
-    var chips = [];
-    list.forEach(function (c) {
-      if (!c || typeof c.label !== "string" || typeof c.query !== "string") return;
-      var label = c.label.trim().slice(0, 40);
-      var query = c.query.trim().slice(0, 60);
-      if (!label || !query) return;
-      chips.push({
-        label: label,
-        query: query,
-        icon: SEARCH_CHIP_ICONS[c.icon] ? c.icon : "sparkle"
-      });
-    });
-    return chips.length ? chips.slice(0, 8) : DEFAULT_SEARCH_CHIPS.slice();
-  }
-
-  function renderSearchChipsHtml(chips) {
-    return chips
-      .map(function (c) {
-        return (
-          '<button type="button" class="search-chip" data-search-query="' +
-          escapeSearchHtml(c.query) +
-          '"><svg class="yl-icon" width="16" height="16" ' +
-          _S.a +
-          ">" +
-          SEARCH_CHIP_ICONS[c.icon] +
-          "</svg><span>" +
-          escapeSearchHtml(c.label) +
-          "</span></button>"
-        );
-      })
-      .join("");
-  }
-
-  /* Zero-result state for the global search modal. Beyond the popular-search
-     chips, always ends with a suggestion row pointing to the full catalog
-     and the contact page -- a shopper who typed something real and got
-     nothing still has two honest next steps instead of a dead end. */
-  function renderNoResultsHtml(query) {
-    return (
-      '<div class="search-empty-state">' +
-      '  <svg class="yl-icon search-empty-icon" width="36" height="36" ' +
-      _S.b +
-      '><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>' +
-      '  <h3 class="search-empty-title">No potion found for &ldquo;' +
-      escapeSearchHtml(query) +
-      "&rdquo;</h3>" +
-      '  <p class="search-empty-text">Looking for bedtime rituals, bath soaks, bug defense, or upcoming pop-up markets? Try one of these popular searches:</p>' +
-      '  <div class="search-empty-suggestions">' +
-      renderSearchChipsHtml(getSearchChips()) +
-      "  </div>" +
-      '  <div class="search-empty-links">' +
-      '    <a class="search-empty-link" href="/shop.html">Browse the full shop &rarr;</a>' +
-      '    <a class="search-empty-link" href="/contact.html">Can&rsquo;t find it? Ask us directly &rarr;</a>' +
-      "  </div>" +
-      "</div>"
-    );
-  }
-
-  var RECENT_SEARCHES_KEY = "yl-recent-searches";
-  var MAX_RECENT_SEARCHES = 5;
-
-  function getRecentSearches() {
-    try {
-      var raw = localStorage.getItem(RECENT_SEARCHES_KEY);
-      if (!raw) return [];
-      var parsed = JSON.parse(raw);
-      if (!Array.isArray(parsed)) return [];
-      return parsed
-        .filter(function (q) {
-          return typeof q === "string" && q.trim().length > 0;
-        })
-        .slice(0, MAX_RECENT_SEARCHES);
-    } catch {
-      return [];
-    }
-  }
-
-  function recordRecentSearch(rawQuery, results) {
-    var clean = String(rawQuery || "")
-      .trim()
-      .slice(0, 60);
-    if (!clean) return getRecentSearches();
-    if (results && (results.medical || results.totalCount <= 0)) return getRecentSearches();
-    if (!results && medicalQueryRoute(clean)) return getRecentSearches();
-    var existing = getRecentSearches();
-    var lower = clean.toLowerCase();
-    var next = [clean].concat(
-      existing.filter(function (q) {
-        return q.toLowerCase() !== lower;
-      })
-    );
-    next = next.slice(0, MAX_RECENT_SEARCHES);
-    try {
-      localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next));
-    } catch {
-      /* storage unavailable */
-    }
-    return next;
-  }
-
-  function clearRecentSearches() {
-    try {
-      localStorage.removeItem(RECENT_SEARCHES_KEY);
-    } catch {
-      /* storage unavailable */
-    }
-  }
-
-  function renderRecentSearchesInto(chipsSection) {
-    if (!chipsSection) return;
-    var existingGroup =
-      typeof chipsSection.querySelector === "function"
-        ? chipsSection.querySelector(".search-recent-group")
-        : null;
-    var recent = getRecentSearches();
-    if (!recent.length) {
-      if (existingGroup && existingGroup.parentNode) {
-        existingGroup.parentNode.removeChild(existingGroup);
-      }
-      return;
-    }
-    if (!existingGroup) {
-      existingGroup = document.createElement("div");
-      existingGroup.className = "search-recent-group";
-      if (typeof chipsSection.insertBefore === "function" && chipsSection.firstChild) {
-        chipsSection.insertBefore(existingGroup, chipsSection.firstChild);
-      } else if (typeof chipsSection.appendChild === "function") {
-        chipsSection.appendChild(existingGroup);
-      }
-    }
-    existingGroup.innerHTML =
-      '<div class="search-recent-header">' +
-      '  <span class="search-recent-title">Recent Searches</span>' +
-      '  <button type="button" class="search-recent-clear" aria-label="Clear recent searches">Clear</button>' +
-      "</div>" +
-      '<div class="search-recent-chips" role="group" aria-label="Recent searches">' +
-      recent
-        .map(function (q) {
-          return (
-            '<button type="button" class="search-chip search-recent-chip" data-search-query="' +
-            escapeSearchHtml(q) +
-            '">' +
-            escapeSearchHtml(q) +
-            "</button>"
-          );
-        })
-        .join("") +
-      "</div>";
-  }
-
-  if (typeof window !== "undefined") {
-    window.YL_SEARCH = {
-      searchGlobal: searchGlobal,
-      medicalQueryRoute: medicalQueryRoute,
-      damerauLevenshtein: damerauLevenshtein,
-      ensureSearchIndexLoaded: ensureSearchIndexLoaded,
-      getRecentSearches: getRecentSearches,
-      recordRecentSearch: recordRecentSearch,
-      clearRecentSearches: clearRecentSearches
-    };
-  }
-
   function initGlobalSearchModal() {
-    var modal = byId("global-search-modal");
-    if (!modal) return;
-    modal.setAttribute("data-yl-keep-open-on-cart", "1");
+    if (!globalSearch) return;
+    globalSearchModalReady = true;
+    globalSearch.initGlobalSearchModal();
+  }
 
-    var input = null;
-    var clearBtn = null;
-    var closeBtn = null;
-    var chipsSection = null;
-    var resultsList = null;
-    var resultCount = null;
-    var bodyBound = false;
-    var bindSearchModalBody = function () {};
-
-    var lastFocusedElement = null;
-    var debounceTimer = null;
-    var selectedIndex = -1;
-    var currentItems = [];
-    var lastSuccessfulSearch = null;
-
-    /* A count that moved while results are up redraws them, unless the
-       shopper is already on a row. */
-    stockListeners.push(function () {
-      if (modal.hasAttribute("open") && input && input.value.trim() && selectedIndex === -1) {
-        if (!modal.querySelector(".search-item-action.is-expanded")) triggerSearch(input.value);
-      }
-    });
-
-    function openModal(initialQuery) {
-      window.YL_UTILS?.hydrateDialog?.(modal);
-      bindSearchModalBody();
-      if (window.YLCart && typeof window.YLCart.close === "function") window.YLCart.close();
-      if (typeof closeWishDrawer === "function") closeWishDrawer();
-      var openNav = qs(".nav-links.open");
-      if (openNav) {
-        var navToggleBtn = qs(".nav-toggle");
-        if (navToggleBtn && typeof navToggleBtn.click === "function") navToggleBtn.click();
-      }
-      modal.removeAttribute("inert");
-      modal._ylCartHandoff = false;
-      lastFocusedElement = document.activeElement;
-      window.YL_REFRESH_STOCK();
-      if (typeof modal.showModal === "function") {
-        modal.showModal();
-      } else {
-        modal.setAttribute("open", "");
-      }
-
-      var triggers = qsa("#globalSearchTrigger, [data-action='open-global-search']");
-      triggers.forEach(function (btn) {
-        btn.setAttribute("aria-expanded", "true");
-      });
-
-      var indexMissingAtOpen = !(typeof window !== "undefined" && window.YL_SEARCH_INDEX);
-      ensureSearchIndexLoaded().then(function () {
-        if (indexMissingAtOpen && modal.hasAttribute("open") && input && input.value.trim()) {
-          triggerSearch(input.value);
+  /* Lightweight search trigger stub: listens for clicks and Cmd+K / Ctrl+K
+     before global-search.js has loaded, fetches global-search.js and
+     search-data.js in parallel, then hands off all subsequent events to
+     global-search.js's modal controller. */
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    var pendingSearchAction = null;
+    var triggerLazySearch = function (action) {
+      pendingSearchAction = action;
+      if (action && action.open) {
+        var m = byId("global-search-modal");
+        if (m && window.YL_UTILS && typeof window.YL_UTILS.hydrateDialog === "function") {
+          window.YL_UTILS.hydrateDialog(m);
         }
-      });
-
-      if (input) {
-        if (typeof initialQuery === "string") {
-          input.value = initialQuery;
-          triggerSearch(initialQuery);
-        } else if (!input.value) {
-          renderRecentSearchesInto(chipsSection);
-          if (chipsSection) chipsSection.hidden = false;
-          if (resultsList) resultsList.innerHTML = "";
-          setResultsGridRole(false);
-          if (clearBtn) clearBtn.hidden = true;
-          if (resultCount) resultCount.textContent = "";
-          input.setAttribute("aria-expanded", "false");
-        } else {
-          triggerSearch(input.value);
-        }
-
-        /* The fallback below exists for the `setAttribute("open")` path and for
-           browsers whose showModal() does not run the dialog focusing steps.
-           In every current browser showModal() has ALREADY focused this input
-           synchronously -- it is the dialog's first focusable descendant -- so
-           by the time this timer fires, a shopper who pressed Cmd+K or "/" and
-           started typing at once has real characters in here. The old
-           `if (input.value) input.select()` then selected them, and their next
-           keystroke replaced the lot: measured 2026-09-04 by opening the modal
-           and typing "salve" immediately, 16 of 20 trials kept only "e", "ve",
-           "lve" or "alve". So the selection is offered only while the field
-           still holds exactly the value it opened with -- the leftover query a
-           returning shopper wants to overwrite -- and never fresh typing. */
-        var valueAtOpen = input.value;
-        setTimeout(function () {
-          if (document.activeElement !== input) input.focus();
-          if (input.value && input.value === valueAtOpen && document.activeElement === input) {
-            input.select();
+      }
+      ensureSearchIndexLoaded();
+      ensureGlobalSearchLoaded()
+        .then(function (mod) {
+          if (!mod) return;
+          if (!globalSearchModalReady) {
+            globalSearchModalReady = true;
+            mod.initGlobalSearchModal();
           }
-        }, 50);
-      }
-    }
-
-    function onSearchModalClosed() {
-      var triggers = qsa("#globalSearchTrigger, [data-action='open-global-search']");
-      triggers.forEach(function (btn) {
-        btn.setAttribute("aria-expanded", "false");
-      });
-
-      var openPickers = modal.querySelectorAll(".search-item-action.is-expanded");
-      openPickers.forEach(function (wrap) {
-        wrap.classList.remove("is-expanded");
-        var trg = wrap.querySelector(".search-variant-trigger");
-        if (trg) trg.setAttribute("aria-expanded", "false");
-        var pck = wrap.querySelector(".search-variant-picker");
-        if (pck) pck.hidden = true;
-      });
-
-      selectedIndex = -1;
-      if (input) {
-        input.removeAttribute("aria-activedescendant");
-        input.setAttribute("aria-expanded", "false");
-      }
-
-      if (
-        !modal._ylCartHandoff &&
-        lastFocusedElement &&
-        typeof lastFocusedElement.focus === "function"
-      ) {
-        lastFocusedElement.focus();
-      }
-      lastFocusedElement = null;
-      modal._ylCartHandoff = false;
-    }
-
-    function closeModal() {
-      if (typeof modal.close === "function") {
-        modal.close();
-      } else {
-        modal.removeAttribute("open");
-      }
-      onSearchModalClosed();
-    }
-
-    modal.addEventListener("close", onSearchModalClosed);
-
-    function triggerSearch(query) {
-      var trimmed = (query || "").trim();
-      if (!trimmed) {
-        lastSuccessfulSearch = null;
-        renderMedicalNote(resultsList, null, "globalSearchMedicalNote");
-        setMedicalNoindex("search", false);
-        renderRecentSearchesInto(chipsSection);
-        if (chipsSection) chipsSection.hidden = false;
-        if (resultsList) resultsList.innerHTML = "";
-        setResultsGridRole(false);
-        if (clearBtn) clearBtn.hidden = true;
-        if (resultCount) resultCount.textContent = "";
-        if (input) {
-          input.setAttribute("aria-expanded", "false");
-          input.removeAttribute("aria-activedescendant");
-        }
-        currentItems = [];
-        selectedIndex = -1;
-        return;
-      }
-
-      if (chipsSection) chipsSection.hidden = true;
-      if (clearBtn) clearBtn.hidden = false;
-
-      if (!window.YL_SEARCH_INDEX && !searchIndexLoadPromise) {
-        ensureSearchIndexLoaded().then(function () {
-          if (window.YL_SEARCH_INDEX && modal.hasAttribute("open") && input && input.value.trim()) {
-            triggerSearch(input.value);
+          var act = pendingSearchAction;
+          pendingSearchAction = null;
+          if (act && act.open) {
+            mod.openModal(act.query, act.focusEl, act.recordChip);
           }
+        })
+        .catch(function () {
+          pendingSearchAction = null;
+          notifyLazyLoadError(
+            "Couldn't load search right now. Please check your connection and try again."
+          );
         });
-      }
+    };
 
-      /* searchGlobal() routes the query itself and reports what it found, so
-         the modal reads the answer instead of deriving it a second time from
-         the same list. The note is still rendered here, before anything else
-         is decided, because it is a disclosure and its position in the DOM is
-         the thing 16 CFR 465.1(c)(4) is about. */
-      var results = searchGlobal(trimmed);
-      var medical = results.medical;
-      renderMedicalNote(resultsList, medical, "globalSearchMedicalNote");
-      setMedicalNoindex("search", !!medical);
-      lastSuccessfulSearch =
-        !medical && results.totalCount > 0 ? { query: trimmed, results: results } : null;
-
-      if (medical && !results.query) {
-        /* Only medical words were typed. No rows, and no zero-result panel
-           either: that panel names the query in a heading, and the one string
-           this must never render is the word she typed. */
-        if (resultsList) resultsList.innerHTML = "";
-        setResultsGridRole(false);
-        if (resultCount) resultCount.textContent = "";
-        currentItems = [];
-        selectedIndex = -1;
-        if (input) {
-          input.setAttribute("aria-expanded", "false");
-          input.removeAttribute("aria-activedescendant");
-        }
-        return;
-      }
-
-      renderResults(results);
-    }
-
-    /* ---------- combobox popup: an ARIA GRID, not a listbox ----------
-       Each result row carries a link AND (for products) an "+ Add" button.
-       The APG is explicit that the listbox pattern "does not provide an
-       accessible way to present a list of interactive elements, such as
-       links, buttons, or checkboxes" and points at the Grid Pattern
-       instead; axe-core agreed, reporting 13 serious `nested-interactive`
-       nodes for the focusable link/button inside each role="option" (audit
-       C, finding H5). tabindex="-1" is NOT a fix -- axe-core ships a
-       dedicated message saying a negative tabindex does not stop assistive
-       technology focusing the element.
-
-       So: container role="grid", one role="rowgroup" per section, each
-       result a role="row" with a role="gridcell" around the link and a
-       second role="gridcell" around the action buttons. DOM focus stays in
-       the input and aria-activedescendant still names search-opt-N, which
-       is exactly the APG "editable combobox with grid popup" shape and
-       leaves the arrow-key/Enter behaviour (and its tests) untouched.
-
-       The role is applied only while rows exist: an empty grid, or one
-       holding the zero-result panel, would have invalid required children. */
-    function setResultsGridRole(hasRows) {
-      if (!resultsList) return;
-      if (hasRows) {
-        resultsList.setAttribute("role", "grid");
-        resultsList.setAttribute("aria-label", "Search results");
-      } else {
-        /* The name goes with the role. A bare <div> is the generic role,
-           and ARIA 1.2 prohibits aria-label there -- most screen readers
-           drop it anyway (audit C, finding M7). */
-        resultsList.removeAttribute("role");
-        resultsList.removeAttribute("aria-label");
-      }
-    }
-
-    function renderResults(results) {
-      if (!resultsList) return;
-      currentItems = [];
-      selectedIndex = -1;
-
-      if (results.totalCount === 0) {
-        resultsList.innerHTML = renderNoResultsHtml(results.query);
-        /* The zero-result panel is prose and chips, not rows -- a grid whose
-           only child is a <div class="search-empty-state"> would be an
-           invalid structure. The container is only a grid while it actually
-           holds rows (see setResultsGridRole below). */
-        setResultsGridRole(false);
-
-        if (resultCount) {
-          /* This live region's textContent is reassigned directly (not
-             through markup translator.js's tree walk can attach a
-             data-i18n-tpl attribute to), and it carries the shopper's own
-             query in the middle -- no single English phrase matches every
-             query. window.YL_T (see translator.js's file header) fills in
-             tpl.searchNoResults for whatever language is active right now;
-             falling back to plain English when it is not loaded (e.g. this
-             file's own unit tests). */
-          resultCount.textContent =
-            typeof window !== "undefined" && typeof window.YL_T === "function"
-              ? window.YL_T("tpl.searchNoResults", { query: results.query })
-              : "No results found for " + results.query;
-        }
-        if (input) {
-          input.setAttribute("aria-expanded", "false");
-          input.removeAttribute("aria-activedescendant");
-        }
-        return;
-      }
-
-      var html = "";
-      var globalIdx = 0;
-
-      // 1. Products Section
-      if (results.products.length > 0) {
-        html += '<div class="search-results-section" role="rowgroup">';
-        html +=
-          '  <div class="search-section-header" role="row" id="search-section-products-title">';
-        html +=
-          '    <span role="gridcell"><svg class="yl-icon" width="16" height="16" ' +
-          _S.a +
-          ">" +
-          _S.bag +
-          "</svg> Products</span>";
-        html +=
-          '    <span class="search-section-count" role="gridcell">' +
-          results.products.length +
-          "</span>";
-        html += "  </div>";
-        results.products.forEach(function (prod) {
-          var itemOptId = "search-opt-" + globalIdx;
-          currentItems.push({ id: itemOptId, url: prod.url, type: "product", item: prod });
-
-          /* A search row is a card too, so the same "From" rule applies --
-             it must not advertise the ceiling either (audit C, L8). */
-          var searchFrom = pricePrefixFrom(prod);
-          var priceStr = searchFrom === null ? formatMoney(prod.price) : priceFromHTML(searchFrom);
-          /* The index carries inStock (false when sold out) and comingSoon;
-             a product that is not on sale yet must never offer "+ Add" or
-             claim to be in stock -- the PDP's notify-me button is the CTA. */
-          var liveSearchProd = getProductMap().get(prod.id) || null;
-          /* The index is as old as the build; the catalog carries the live
-             count. The badge used to read the index alone, so a sold-out row
-             said "In Stock" and had no button at all. */
-          var soldOut =
-            prod.outOfStock === true ||
-            prod.inStock === false ||
-            prod.stock === 0 ||
-            (!!liveSearchProd &&
-              (liveSearchProd.inStock === false ||
-                liveSearchProd.stock === 0 ||
-                (Array.isArray(liveSearchProd.productIds) &&
-                  !bundleMembersAvailable(liveSearchProd, getProductMap()))));
-          var comingSoon = !!prod.comingSoon;
-          var stockBadge = comingSoon
-            ? '<span class="stock-badge coming-soon">Coming Soon</span>'
-            : soldOut
-              ? '<span class="stock-badge out-of-stock">Sold Out</span>'
-              : '<span class="stock-badge in-stock">In Stock</span>';
-
-          var hasVariants =
-            !soldOut &&
-            !comingSoon &&
-            prod.variants &&
-            Array.isArray(prod.variants.options) &&
-            prod.variants.options.length > 1;
-
-          html +=
-            '<div class="search-result-item" id="' +
-            itemOptId +
-            '" role="row" aria-selected="false" data-item-index="' +
-            globalIdx +
-            '" data-url="' +
-            attrEsc(rootAbsLink(prod.url)) +
-            '">';
-          html += '  <div class="search-item-cell" role="gridcell">';
-          html += '    <a href="' + attrEsc(rootAbsLink(prod.url)) + '" class="search-item-main">';
-          html +=
-            '    <img src="' +
-            attrEsc(rootAbsImage(prod.image)) +
-            '" alt="' +
-            attrEsc(prod.name) +
-            '" class="search-item-thumb" width="52" height="52" loading="lazy">';
-          html += '    <div class="search-item-info">';
-          html += '      <h4 class="search-item-title">' + escapeSearchHtml(prod.name) + "</h4>";
-          html += '      <div class="search-item-meta">';
-          html += '        <span class="search-item-price">' + priceStr + "</span>";
-          html += "        " + stockBadge;
-          html += "      </div>";
-          if (prod.blurb) {
-            html += '      <p class="search-item-blurb">' + escapeSearchHtml(prod.blurb) + "</p>";
-          }
-          html += "    </div>";
-          html += "    </a>";
-          html += "  </div>";
-          html +=
-            '  <div class="search-item-action" role="gridcell" data-product-id="' +
-            attrEsc(prod.id) +
-            '">';
-          var liveStockCap =
-            liveSearchProd && typeof liveSearchProd.stock === "number" && liveSearchProd.stock > 0
-              ? liveSearchProd.stock
-              : typeof prod.stock === "number" && prod.stock > 0
-                ? prod.stock
-                : null;
-          if (comingSoon || (soldOut && !(liveSearchProd && liveSearchProd.productIds))) {
-            html +=
-              '    <a class="btn btn-outline btn-sm search-add-btn search-notify-link" href="' +
-              attrEsc(rootAbsLink(prod.url)) +
-              '">Notify me</a>';
-          } else if (prod.id === "yallternative-gift-card") {
-            /* Gift cards require a recipient email collected via the gift-card
-               configurator — never let search add a recipient-less card that
-               checkout will refuse. */
-            html +=
-              '    <a class="btn btn-outline btn-sm search-notify-link" href="/shop.html#gift-cards">Configure Card</a>';
-          } else if (!soldOut) {
-            var bundleMembers = searchBundleMembers(prod);
-            if (bundleMembers.length) {
-              var bundlePickerId = "search-variant-picker-" + attrEsc(prod.id);
-              html +=
-                '    <button type="button" class="btn btn-primary btn-sm search-add-btn search-variant-trigger"' +
-                ' data-item-id="' +
-                attrEsc(prod.id) +
-                '" data-has-variants="true" aria-expanded="false" aria-controls="' +
-                bundlePickerId +
-                '" aria-label="Add ' +
-                attrEsc(prod.name) +
-                ': choose options">' +
-                "+ Add</button>";
-              html += renderBundleVariantChipsHtml(prod, bundleMembers);
-            } else if (hasVariants) {
-              var pickerId = "search-variant-picker-" + attrEsc(prod.id);
-              var variantName = prod.variants.name || "Option";
-              html +=
-                '    <button type="button" class="btn btn-primary btn-sm search-add-btn search-variant-trigger"' +
-                ' data-item-id="' +
-                attrEsc(prod.id) +
-                '" data-has-variants="true" aria-expanded="false" aria-controls="' +
-                pickerId +
-                '" aria-label="Add ' +
-                attrEsc(prod.name) +
-                ": choose " +
-                attrEsc(variantName) +
-                '">' +
-                "+ Add</button>";
-              html += renderVariantChipsHtml(prod);
-            } else {
-              var maxStockAttr = liveStockCap
-                ? ' data-item-max-quantity="' + liveStockCap + '"'
-                : "";
-              html +=
-                '    <button type="button" class="btn btn-primary btn-sm yl-add-item search-add-btn"' +
-                ' data-item-id="' +
-                attrEsc(prod.id) +
-                '"' +
-                ' data-item-name="' +
-                attrEsc(prod.name) +
-                '"' +
-                ' data-item-price="' +
-                prod.price.toFixed(2) +
-                '"' +
-                ' data-item-image="' +
-                attrEsc(rootAbsImage(prod.image)) +
-                '"' +
-                ' data-item-description="' +
-                attrEsc(prod.blurb || "") +
-                '"' +
-                ' data-item-url="' +
-                attrEsc(prod.url || "") +
-                '"' +
-                maxStockAttr +
-                ">" +
-                "+ Add</button>";
-            }
-          }
-          html += "  </div>";
-          html += "</div>";
-          globalIdx++;
-        });
-        html += "</div>";
-      }
-
-      // 2. Journal Section
-      if (results.journal.length > 0) {
-        html += '<div class="search-results-section" role="rowgroup">';
-        var jTitle =
-          (window.YL_CONTENT && window.YL_CONTENT.journal && window.YL_CONTENT.journal.title) ||
-          "Root & Ritual";
-        html +=
-          '  <div class="search-section-header" role="row" id="search-section-journal-title">';
-        html +=
-          '    <span role="gridcell"><svg class="yl-icon" width="16" height="16" ' +
-          _S.a +
-          ">" +
-          _S.book +
-          "</svg> " +
-          escapeSearchHtml(jTitle) +
-          "</span>";
-        html +=
-          '    <span class="search-section-count" role="gridcell">' +
-          results.journal.length +
-          "</span>";
-        html += "  </div>";
-        results.journal.forEach(function (art) {
-          var itemOptId = "search-opt-" + globalIdx;
-          currentItems.push({ id: itemOptId, url: art.url, type: "journal", item: art });
-
-          html +=
-            '<div class="search-result-item" id="' +
-            itemOptId +
-            '" role="row" aria-selected="false" data-item-index="' +
-            globalIdx +
-            '" data-url="' +
-            attrEsc(rootAbsLink(art.url)) +
-            '">';
-          html += '  <div class="search-item-cell" role="gridcell">';
-          html += '    <a href="' + attrEsc(rootAbsLink(art.url)) + '" class="search-item-main">';
-          html +=
-            '    <div class="search-faq-icon" aria-hidden="true"><svg class="yl-icon" width="18" height="18" ' +
-            _S.a +
-            ">" +
-            _S.book +
-            "</svg></div>";
-          html += '    <div class="search-item-info">';
-          html += '      <h4 class="search-item-title">' + escapeSearchHtml(art.title) + "</h4>";
-          html += '      <div class="search-item-meta">';
-          if (art.readTime) {
-            html +=
-              '        <span class="search-tag-pill">' + escapeSearchHtml(art.readTime) + "</span>";
-          }
-          if (art.date) {
-            html +=
-              '        <span class="search-tag-pill">' + escapeSearchHtml(art.date) + "</span>";
-          }
-          html += "      </div>";
-          if (art.excerpt) {
-            html += '      <p class="search-item-blurb">' + escapeSearchHtml(art.excerpt) + "</p>";
-          }
-          html += "    </div>";
-          html += "    </a>";
-          html += "  </div>";
-          html += "</div>";
-          globalIdx++;
-        });
-        html += "</div>";
-      }
-
-      // 3. Markets & Events Section
-      if (results.events.length > 0) {
-        html += '<div class="search-results-section" role="rowgroup">';
-        html += '  <div class="search-section-header" role="row" id="search-section-events-title">';
-        html +=
-          '    <span role="gridcell"><svg class="yl-icon" width="16" height="16" ' +
-          _S.a +
-          '><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg> Markets &amp; Events</span>';
-        html +=
-          '    <span class="search-section-count" role="gridcell">' +
-          results.events.length +
-          "</span>";
-        html += "  </div>";
-        results.events.forEach(function (ev) {
-          var itemOptId = "search-opt-" + globalIdx;
-          currentItems.push({ id: itemOptId, url: ev.url, type: "event", item: ev });
-
-          html +=
-            '<div class="search-result-item" id="' +
-            itemOptId +
-            '" role="row" aria-selected="false" data-item-index="' +
-            globalIdx +
-            '" data-url="' +
-            attrEsc(rootAbsLink(ev.url)) +
-            '">';
-          html += '  <div class="search-item-cell" role="gridcell">';
-          html += '    <a href="' + attrEsc(rootAbsLink(ev.url)) + '" class="search-item-main">';
-          html +=
-            '    <div class="search-event-badge"><span class="event-badge-day">' +
-            escapeSearchHtml(ev.dateLabel || ev.date || "") +
-            "</span></div>";
-          html += '    <div class="search-item-info">';
-          html +=
-            '      <h4 class="search-item-title">' +
-            escapeSearchHtml(ev.name || ev.title) +
-            "</h4>";
-          html += '      <div class="search-item-meta">';
-          if (ev.location) {
-            html += "        <span>" + escapeSearchHtml(ev.location) + "</span>";
-          }
-          if (ev.type) {
-            html +=
-              '        <span class="search-tag-pill">' + escapeSearchHtml(ev.type) + "</span>";
-          }
-          // A past market used to read exactly like an upcoming one (2026-12 audit).
-          if (searchEventIsPast(ev)) {
-            html += '        <span class="search-tag-pill">Past event</span>';
-          }
-          html += "      </div>";
-          if (ev.note || ev.description) {
-            html +=
-              '      <p class="search-item-blurb">' +
-              escapeSearchHtml(ev.note || ev.description) +
-              "</p>";
-          }
-          html += "    </div>";
-          html += "    </a>";
-          html += "  </div>";
-          html += "</div>";
-          globalIdx++;
-        });
-        html += "</div>";
-      }
-
-      // 4. FAQ Section
-      if (results.faq.length > 0) {
-        html += '<div class="search-results-section" role="rowgroup">';
-        html += '  <div class="search-section-header" role="row" id="search-section-faq-title">';
-        html +=
-          '    <span role="gridcell"><svg class="yl-icon" width="16" height="16" ' +
-          _S.a +
-          ">" +
-          _S.help +
-          "</svg> FAQ &amp; Help</span>";
-        html +=
-          '    <span class="search-section-count" role="gridcell">' +
-          results.faq.length +
-          "</span>";
-        html += "  </div>";
-        results.faq.forEach(function (f) {
-          var itemOptId = "search-opt-" + globalIdx;
-          currentItems.push({ id: itemOptId, url: f.url, type: "faq", item: f });
-
-          html +=
-            '<div class="search-result-item" id="' +
-            itemOptId +
-            '" role="row" aria-selected="false" data-item-index="' +
-            globalIdx +
-            '" data-url="' +
-            attrEsc(rootAbsLink(f.url)) +
-            '">';
-          html += '  <div class="search-item-cell" role="gridcell">';
-          html += '    <a href="' + attrEsc(rootAbsLink(f.url)) + '" class="search-item-main">';
-          html +=
-            '    <div class="search-faq-icon" aria-hidden="true"><svg class="yl-icon" width="18" height="18" ' +
-            _S.a +
-            ">" +
-            _S.help +
-            "</svg></div>";
-          html += '    <div class="search-item-info">';
-          html += '      <h4 class="search-item-title">' + escapeSearchHtml(f.question) + "</h4>";
-          if (f.category) {
-            html +=
-              '      <div class="search-item-meta"><span class="search-tag-pill">' +
-              escapeSearchHtml(f.category) +
-              "</span></div>";
-          }
-          if (f.answer) {
-            html += '      <p class="search-item-blurb">' + escapeSearchHtml(f.answer) + "</p>";
-          }
-          html += "    </div>";
-          html += "    </a>";
-          html += "  </div>";
-          html += "</div>";
-          globalIdx++;
-        });
-        html += "</div>";
-      }
-
-      resultsList.innerHTML = html;
-      setResultsGridRole(currentItems.length > 0);
-
-      // Screen reader announcement
-      if (resultCount) {
-        var hasJournal = (getSearchIndex().journal || []).length > 0;
-        var t = typeof window !== "undefined" ? window.YL_T : null;
-        var summaryVars = {
-          products: results.products.length,
-          journal: hasJournal ? results.journal.length : 0,
-          events: results.events.length,
-          faqs: results.faq.length,
-          query: results.query
-        };
-        /* Same reasoning as the no-results branch above: this is a live
-           region's textContent, reassigned directly, carrying the shopper's
-           own query -- window.YL_T fills in whichever tpl.* key matches
-           whether the journal is in play (see translator.js's file header). */
-        var summary =
-          typeof t === "function"
-            ? t(
-                hasJournal ? "tpl.searchResultsFoundWithJournal" : "tpl.searchResultsFound",
-                summaryVars
-              )
-            : "Found " +
-              results.products.length +
-              " products, " +
-              (hasJournal ? results.journal.length + " articles, " : "") +
-              results.events.length +
-              " events, and " +
-              results.faq.length +
-              " FAQs for " +
-              results.query;
-        resultCount.textContent = summary;
-      }
-
-      if (input) {
-        input.setAttribute("aria-expanded", "true");
-      }
-    }
-
-    function selectOption(index, scrollIntoView) {
-      if (!currentItems.length) {
-        selectedIndex = -1;
-        if (input) input.removeAttribute("aria-activedescendant");
-        return;
-      }
-
-      if (index < 0) index = currentItems.length - 1;
-      if (index >= currentItems.length) index = 0;
-
-      selectedIndex = index;
-      var activeItemMeta = currentItems[selectedIndex];
-
-      var items = resultsList ? resultsList.querySelectorAll(".search-result-item") : [];
-      items.forEach(function (el, idx) {
-        if (idx === selectedIndex) {
-          el.classList.add("is-selected");
-          el.setAttribute("aria-selected", "true");
-          if (scrollIntoView && typeof el.scrollIntoView === "function") {
-            el.scrollIntoView({ block: "nearest", behavior: "smooth" });
-          }
-        } else {
-          el.classList.remove("is-selected");
-          el.setAttribute("aria-selected", "false");
-        }
-      });
-
-      if (input && activeItemMeta) {
-        input.setAttribute("aria-activedescendant", activeItemMeta.id);
-      }
-    }
-
-    function executeOption(index) {
-      if (index < 0 || index >= currentItems.length) return;
-      var activeItemMeta = currentItems[index];
-      /* The index is CMS-editable JSON, and this is a navigation sink: a
-         "javascript:" entry here executes on Enter even though the same
-         string is inert in the href above (the CSP blocks that one). Refuse
-         to navigate rather than sanitising into a broken URL. */
-      var target = activeItemMeta ? safeLinkUrl(rootAbsLink(activeItemMeta.url)) : "";
-      if (target) {
-        if (lastSuccessfulSearch) {
-          recordRecentSearch(lastSuccessfulSearch.query, lastSuccessfulSearch.results);
-        }
-        closeModal();
-        window.location.href = target;
-      }
-    }
-
-    // Event Listeners
     document.addEventListener("click", function (e) {
+      if (globalSearchModalReady || !e.target || typeof e.target.closest !== "function") return;
+      if (!byId("global-search-modal")) return;
       var trigger = e.target.closest("#globalSearchTrigger, [data-action='open-global-search']");
       if (trigger) {
         e.preventDefault();
-        openModal();
+        triggerLazySearch({
+          open: true,
+          query: undefined,
+          focusEl: document.activeElement,
+          recordChip: false
+        });
         return;
       }
-
-      var clearRecent = e.target.closest(".search-recent-clear");
-      if (clearRecent) {
-        e.preventDefault();
-        clearRecentSearches();
-        renderRecentSearchesInto(chipsSection);
-        return;
-      }
-
-      // Quick chip clicks (inside modal, empty state, or inline recovery chips)
       var chip = e.target.closest(".search-chip");
       if (chip) {
         e.preventDefault();
         var query = chip.getAttribute("data-search-query") || chip.textContent.trim();
-        if (!modal.hasAttribute("open")) {
-          openModal(query);
-          if (lastSuccessfulSearch) {
-            recordRecentSearch(lastSuccessfulSearch.query, lastSuccessfulSearch.results);
-          }
-          return;
-        }
-        if (input) {
-          input.value = query;
-          triggerSearch(query);
-          if (lastSuccessfulSearch) {
-            recordRecentSearch(lastSuccessfulSearch.query, lastSuccessfulSearch.results);
-          }
-          input.focus();
-        }
+        triggerLazySearch({
+          open: true,
+          query: query,
+          focusEl: document.activeElement,
+          recordChip: true
+        });
       }
     });
 
-    modal.addEventListener("click", function (e) {
-      if (e.target === modal) {
-        closeModal();
-      }
-    });
-
-    // Focus trapping and modal keydown handler
-    modal.addEventListener("keydown", function (e) {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        closeModal();
+    document.addEventListener("keydown", function (e) {
+      if (globalSearchModalReady || !byId("global-search-modal")) return;
+      if (e.key === "Escape" && pendingSearchAction) {
+        pendingSearchAction = null;
         return;
       }
-
-      if (e.key === "Tab") {
-        trapDialogTabFocus(e, modal);
-      }
-    });
-
-    // Global keyboard shortcut: Cmd+K / Ctrl+K
-    document.addEventListener("keydown", function (e) {
       var isMac =
         typeof navigator !== "undefined" && /(Mac|iPhone|iPod|iPad)/i.test(navigator.platform);
       var isCmdK = (isMac ? e.metaKey : e.ctrlKey) && (e.key === "k" || e.key === "K");
-
       if (isCmdK) {
         e.preventDefault();
-        if (modal.hasAttribute("open")) {
-          closeModal();
-        } else {
-          openModal();
-        }
+        var wantOpen = pendingSearchAction ? !pendingSearchAction.open : true;
+        var focusEl =
+          pendingSearchAction && pendingSearchAction.focusEl
+            ? pendingSearchAction.focusEl
+            : document.activeElement;
+        triggerLazySearch({
+          open: wantOpen,
+          query: undefined,
+          focusEl: focusEl,
+          recordChip: false
+        });
       }
     });
-
-    /* One gift-set chip click: mark the answer inside its own radiogroup,
-       then either move on to the next unanswered group or -- when they are
-       all answered -- add the set with every choice attached. */
-    function handleBundleChipClick(chip) {
-      var picker = chip.closest(".search-bundle-picker");
-      if (!picker) return;
-      var group = chip.closest(".search-variant-group");
-      if (group) {
-        group.querySelectorAll(".search-variant-chip").forEach(function (c) {
-          c.setAttribute("aria-checked", c === chip ? "true" : "false");
-          c.classList.toggle("is-selected", c === chip);
-        });
-      }
-
-      var groups = Array.from(picker.querySelectorAll(".search-variant-group"));
-      var chosen = {};
-      var pending = null;
-      groups.forEach(function (g) {
-        var picked = g.querySelector('.search-variant-chip[aria-checked="true"]');
-        if (picked) {
-          chosen[g.getAttribute("data-product-id")] = picked.getAttribute("data-variant-label");
-        } else if (!pending) {
-          pending = g;
-        }
-      });
-
-      var hint = picker.querySelector(".search-bundle-hint");
-      if (pending) {
-        var pendingLabel = pending.querySelector(".search-variant-group-label");
-        if (hint) {
-          hint.textContent =
-            "Now pick a " +
-            (pending.getAttribute("aria-label") || "option").split(" for ")[0].toLowerCase() +
-            " for " +
-            (pendingLabel ? pendingLabel.textContent : "the other item") +
-            ".";
-        }
-        var nextChip = pending.querySelector(".search-variant-chip:not([disabled])");
-        if (nextChip) {
-          nextChip.setAttribute("tabindex", "0");
-          nextChip.focus();
-        }
-        return;
-      }
-      if (hint) hint.textContent = "";
-
-      var itemId = picker.getAttribute("data-bundle-item-id");
-      var index = getSearchIndex();
-      var prod = (index.products || []).find(function (p) {
-        return p.id === itemId;
-      });
-      if (!prod) return;
-      var bundle = searchBundleRecord(prod);
-      var pMap = getProductMap();
-      var price = prod.price;
-      if (bundle && Array.isArray(bundle.productIds)) {
-        var baseSum = 0;
-        var deltaSum = 0;
-        bundle.productIds.forEach(function (pid) {
-          var member = pMap.get(pid);
-          if (!member) return;
-          baseSum += member.originalPrice || member.price || 0;
-          var label = chosen[pid];
-          if (label && member.variants && Array.isArray(member.variants.options)) {
-            var opt = member.variants.options.find(function (o) {
-              return o && o.label === label;
-            });
-            if (opt && typeof opt.priceDelta === "number") deltaSum += opt.priceDelta;
-          }
-        });
-        if (baseSum > 0) price = bundlePriceFor(bundle, baseSum, deltaSum);
-      }
-
-      if (window.YLCart && typeof window.YLCart.addItem === "function") {
-        window.YLCart.addItem({
-          id: prod.id,
-          name: prod.name,
-          price: price,
-          image: prod.image,
-          category: "bundle",
-          bundleVariants: chosen,
-          qty: 1
-        });
-      }
-      chip.classList.add("is-added");
-      var addedText = chip.textContent;
-      chip.textContent = "\u2713 Added";
-      setTimeout(function () {
-        chip.classList.remove("is-added");
-        chip.textContent = addedText;
-      }, 1000);
-    }
-
-    bindSearchModalBody = function () {
-      if (bodyBound) return;
-      input = byId("globalSearchInput");
-      clearBtn = byId("globalSearchClearBtn");
-      closeBtn = byId("globalSearchCloseBtn");
-      chipsSection = byId("globalSearchChipsSection");
-      resultsList = byId("globalSearchResultsList");
-      resultCount = byId("globalSearchResultCount");
-      if (!input && !resultsList) return;
-      bodyBound = true;
-
-      if (closeBtn) {
-        closeBtn.addEventListener("click", function (e) {
-          e.preventDefault();
-          closeModal();
-        });
-      }
-
-      if (clearBtn) {
-        clearBtn.addEventListener("click", function (e) {
-          e.preventDefault();
-          if (input) {
-            input.value = "";
-            triggerSearch("");
-            input.focus();
-          }
-        });
-      }
-
-      if (input) {
-        input.addEventListener("input", function () {
-          if (debounceTimer) clearTimeout(debounceTimer);
-          debounceTimer = setTimeout(function () {
-            triggerSearch(input.value);
-          }, 150);
-        });
-
-        input.addEventListener("keydown", function (e) {
-          if (e.key === "ArrowDown") {
-            e.preventDefault();
-            selectOption(selectedIndex + 1, true);
-          } else if (e.key === "ArrowUp") {
-            e.preventDefault();
-            selectOption(selectedIndex <= 0 ? currentItems.length - 1 : selectedIndex - 1, true);
-          } else if (e.key === "Enter") {
-            if (selectedIndex >= 0) {
-              e.preventDefault();
-              executeOption(selectedIndex);
-            } else if (currentItems.length > 0) {
-              e.preventDefault();
-              executeOption(0);
-            }
-          }
-        });
-      }
-
-      // Variant Picker and Add to Cart interactions
-      if (resultsList) {
-        resultsList.addEventListener("click", function (e) {
-          if (
-            lastSuccessfulSearch &&
-            e.target.closest(".search-item-main, .search-add-btn, .search-variant-chip")
-          ) {
-            recordRecentSearch(lastSuccessfulSearch.query, lastSuccessfulSearch.results);
-          }
-          // 1. Variant Trigger Button click
-          var variantTrigger = e.target.closest(".search-variant-trigger");
-          if (variantTrigger) {
-            e.preventDefault();
-            e.stopPropagation();
-            var actionWrap = variantTrigger.closest(".search-item-action");
-            if (actionWrap) {
-              var picker = actionWrap.querySelector(".search-variant-picker");
-              if (picker) {
-                var allOpenActions = resultsList.querySelectorAll(
-                  ".search-item-action.is-expanded"
-                );
-                allOpenActions.forEach(function (openAction) {
-                  if (openAction !== actionWrap) {
-                    openAction.classList.remove("is-expanded");
-                    var otherTrigger = openAction.querySelector(".search-variant-trigger");
-                    if (otherTrigger) otherTrigger.setAttribute("aria-expanded", "false");
-                    var otherPicker = openAction.querySelector(".search-variant-picker");
-                    if (otherPicker) otherPicker.hidden = true;
-                  }
-                });
-
-                actionWrap.classList.add("is-expanded");
-                variantTrigger.setAttribute("aria-expanded", "true");
-                picker.hidden = false;
-
-                var chips = Array.from(
-                  picker.querySelectorAll(".search-variant-chip:not([disabled])")
-                );
-                if (chips.length > 0) {
-                  chips.forEach(function (c, idx) {
-                    c.setAttribute("tabindex", idx === 0 ? "0" : "-1");
-                  });
-                  setTimeout(function () {
-                    chips[0].focus();
-                  }, 30);
-                }
-              }
-            }
-            return;
-          }
-
-          // 2. Variant Chip click
-          var chip = e.target.closest(".search-variant-chip");
-          if (chip) {
-            e.preventDefault();
-            e.stopPropagation();
-            if (chip.disabled || chip.classList.contains("is-sold-out")) {
-              return;
-            }
-
-            var itemId = chip.getAttribute("data-item-id");
-            var variantName = chip.getAttribute("data-variant-name") || "";
-            var variantLabel = chip.getAttribute("data-variant-label") || "";
-            var variantDelta = Number(chip.getAttribute("data-variant-delta")) || 0;
-
-            /* Gift set: record this group's answer, and only add once every
-             group has one. Until then the hint says which choice is still
-             outstanding and focus moves to it. */
-            if (chip.hasAttribute("data-bundle-product-id")) {
-              handleBundleChipClick(chip);
-              return;
-            }
-
-            var index = getSearchIndex();
-            var prod = (index.products || []).find(function (p) {
-              return p.id === itemId;
-            });
-
-            var liveMap = getProductMap();
-            var liveProd = liveMap ? liveMap.get(itemId) : null;
-            var resolvedMaxQty =
-              liveProd && typeof liveProd.stock === "number" && liveProd.stock > 0
-                ? liveProd.stock
-                : prod && typeof prod.stock === "number" && prod.stock > 0
-                  ? prod.stock
-                  : null;
-            if (prod) {
-              if (
-                typeof window !== "undefined" &&
-                window.YLCart &&
-                typeof window.YLCart.addItem === "function"
-              ) {
-                window.YLCart.addItem({
-                  id: prod.id,
-                  name: prod.name,
-                  price: prod.price,
-                  image: prod.image,
-                  category: prod.category,
-                  variantName: variantName || (prod.variants ? prod.variants.name : ""),
-                  variantLabel: variantLabel,
-                  variantDelta: variantDelta,
-                  maxQty: resolvedMaxQty,
-                  qty: 1
-                });
-              }
-
-              var chipPicker = chip.closest(".search-variant-picker");
-              if (chipPicker) {
-                var allChips = chipPicker.querySelectorAll(".search-variant-chip");
-                allChips.forEach(function (c) {
-                  c.setAttribute("aria-checked", c === chip ? "true" : "false");
-                });
-              }
-              chip.classList.add("is-added");
-              var originalText = chip.textContent;
-              chip.textContent = "✓ Added";
-              setTimeout(function () {
-                chip.classList.remove("is-added");
-                chip.textContent = originalText;
-              }, 1000);
-            }
-            return;
-          }
-
-          // 3. Regular Add Button click (single items; exclude links like Notify me)
-          var addBtn = e.target.closest(
-            ".search-add-btn:not(.search-variant-trigger):not(.search-notify-link)"
-          );
-          if (addBtn) {
-            addBtn.classList.add("is-added");
-            var orig = addBtn.textContent;
-            addBtn.textContent = "✓ Added";
-            setTimeout(function () {
-              addBtn.classList.remove("is-added");
-              addBtn.textContent = orig;
-            }, 1200);
-          }
-        });
-
-        // Keyboard navigation for chips inside picker
-        resultsList.addEventListener("keydown", function (e) {
-          var chip = e.target.closest(".search-variant-chip");
-          if (chip) {
-            var picker = chip.closest(".search-variant-picker");
-            if (!picker) return;
-            var actionWrap = picker.closest(".search-item-action");
-            var chips = Array.from(picker.querySelectorAll(".search-variant-chip:not([disabled])"));
-            var currentIdx = chips.indexOf(chip);
-
-            if (e.key === "ArrowRight" || e.key === "ArrowDown") {
-              e.preventDefault();
-              if (chips.length > 0) {
-                var nextIdx = (currentIdx + 1) % chips.length;
-                chips.forEach(function (c, idx) {
-                  c.setAttribute("tabindex", idx === nextIdx ? "0" : "-1");
-                });
-                chips[nextIdx].focus();
-              }
-            } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
-              e.preventDefault();
-              if (chips.length > 0) {
-                var prevIdx = (currentIdx - 1 + chips.length) % chips.length;
-                chips.forEach(function (c, idx) {
-                  c.setAttribute("tabindex", idx === prevIdx ? "0" : "-1");
-                });
-                chips[prevIdx].focus();
-              }
-            } else if (e.key === " " || e.key === "Enter" || e.key === "Spacebar") {
-              e.preventDefault();
-              chip.click();
-            } else if (e.key === "Escape") {
-              e.preventDefault();
-              e.stopPropagation();
-              if (actionWrap) {
-                actionWrap.classList.remove("is-expanded");
-                picker.hidden = true;
-                var trigger = actionWrap.querySelector(".search-variant-trigger");
-                if (trigger) {
-                  trigger.setAttribute("aria-expanded", "false");
-                  trigger.focus();
-                }
-              }
-            }
-          }
-        });
-      }
-    };
-    bindSearchModalBody();
   }
-  initGlobalSearchModal();
 
   /* ---------- Speculative hover prefetch & Recently Viewed (assets/js/browsing-extras.js) ---------- */
   var browsingExtras = null;
@@ -14811,603 +8081,6 @@
   }
 
   /**
-   * Initializes the PDP ritual section, dynamic bundle pricing, and 1-click add to cart.
-   */
-  /* A cart line for a ritual/cross-sell add. Reads the tile's inline variant
-     <select> first so shoppers confirm sizes, scents, or blends directly inside
-     the ritual card; falls back to the checked PDP variant radio on the
-     product's own page, or the first in-stock option. */
-  function ritualCartLine(product, section) {
-    var line = {
-      id: product.id,
-      name: product.name,
-      price: product.price,
-      image: product.image,
-      category: product.category,
-      qty: 1
-    };
-    if (typeof product.stock === "number" && product.stock > 0) {
-      line.maxQty = product.stock;
-    }
-    var variants = product.variants;
-    if (!variants || !Array.isArray(variants.options) || !variants.options.length) return line;
-    var chosen = null;
-    var tileRow = null;
-    if (section && typeof section.querySelectorAll === "function") {
-      var rows = section.querySelectorAll(".pdp-ritual-item");
-      for (var ri = 0; ri < rows.length; ri++) {
-        if (rows[ri].getAttribute("data-product-id") === product.id) {
-          tileRow = rows[ri];
-          break;
-        }
-      }
-    }
-    var inlineRadio = tileRow
-      ? tileRow.querySelector('.pdp-ritual-variant-group input[type="radio"]:checked')
-      : null;
-    if (inlineRadio && inlineRadio.value) {
-      var radioVal = inlineRadio.value;
-      chosen = variants.options.find(function (o) {
-        return o && o.label === radioVal && !o.soldOut;
-      });
-    }
-    if (!chosen) {
-      var thisItem = section ? section.querySelector(".pdp-ritual-checkbox[disabled]") : null;
-      var thisRow = thisItem?.closest?.(".pdp-ritual-item");
-      var current = thisRow ? thisRow.getAttribute("data-product-id") : null;
-      var radio = qs('.pdp-variant-group input[type="radio"]:checked');
-      if (radio && document.body.classList.contains("pdp-page") && current === product.id) {
-        var radioLabel = radio.value;
-        chosen = variants.options.find(function (o) {
-          return o && o.label === radioLabel && !o.soldOut;
-        });
-      }
-    }
-    if (!chosen) {
-      chosen = variants.options.find(function (o) {
-        return o && !o.soldOut;
-      });
-    }
-    if (!chosen) return line;
-    var delta = Number(chosen.priceDelta) || 0;
-    line.variantName = variants.name || "Option";
-    line.variantLabel = chosen.label;
-    line.variantDelta = delta;
-    /* Keep base product.price because cart.js computes unitPrice as
-       item.price + item.variantDelta; adding delta here would double-apply it. */
-    line.price = product.price;
-    return line;
-  }
-
-  var pdpRitualRefresh = null;
-  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
-    document.addEventListener("yl-language-changed", function () {
-      if (pdpRitualRefresh) pdpRitualRefresh();
-    });
-  }
-
-  function initPdpRitualSection(containerEl) {
-    if (typeof document === "undefined") return;
-    var section = containerEl || byId("pdpRitualSection");
-    if (!section) return;
-
-    var checkboxes = section.querySelectorAll(".pdp-ritual-checkbox");
-    var variantRadios = section.querySelectorAll(".pdp-ritual-variant-radio");
-    var totalPriceEl =
-      section.querySelector("#pdpRitualTotalPrice") ||
-      section.querySelector(".pdp-ritual-total-price");
-    var btnPriceEl = section.querySelector(".ritual-btn-price");
-    var addBtn =
-      section.querySelector("#pdpRitualAddBtn") || section.querySelector(".pdp-ritual-add-btn");
-    var shippingBadge =
-      section.querySelector("#pdpRitualShippingBadge") ||
-      section.querySelector(".pdp-ritual-shipping-badge");
-
-    function syncThisItemSelectFromPdp() {
-      if (containerEl || !document.body.classList.contains("pdp-page")) return;
-      var thisCb = section.querySelector(".pdp-ritual-checkbox[disabled]");
-      var thisRow = thisCb?.closest?.(".pdp-ritual-item");
-      var thisGroup = thisRow ? thisRow.querySelector(".pdp-ritual-variant-group") : null;
-      if (!thisGroup) return;
-      var radio = qs('.pdp-details .pdp-variant-group input[type="radio"]:checked');
-      if (radio && radio.value) {
-        Array.from(thisGroup.querySelectorAll('input[type="radio"]')).forEach(function (r) {
-          if (r.value === radio.value && !r.checked && !r.disabled) r.checked = true;
-        });
-      }
-    }
-
-    /* Prices come from the line Add All would put in the cart, so the size on
-       screen is the size in the total: the block quoted $30 and added $38
-       after a size picked in the sticky bar, and the photo viewer always
-       quoted the default size (live audit 2026-12-11). A partner that has
-       sold out leaves the block; if this product has, the block goes. */
-    function priceItems() {
-      var pMap = getProductMap();
-      checkboxes = [...checkboxes].filter(function (cb) {
-        var row = cb.closest(".pdp-ritual-item");
-        var product = row && pMap ? pMap.get(row.getAttribute("data-product-id")) : null;
-        if (!product) return true;
-        if (product.comingSoon || product.inStock === false || product.stock === 0) {
-          if (cb.disabled) {
-            section.hidden = true;
-            return true;
-          }
-          var plus = row.previousElementSibling;
-          if (plus && plus.classList.contains("pdp-ritual-plus")) plus.remove();
-          row.remove();
-          return false;
-        }
-        var line = ritualCartLine(product, section);
-        var price = Math.max(0, (Number(line.price) || 0) + (Number(line.variantDelta) || 0));
-        var priceEl = row.querySelector(".pdp-ritual-item-price");
-        cb.setAttribute("data-price", price.toFixed(2));
-        if (priceEl) priceEl.textContent = formatMoney(price);
-        return true;
-      });
-      if (checkboxes.length < 2) section.hidden = true;
-    }
-
-    function updateTotals() {
-      var sum = 0;
-      var count = 0;
-      syncThisItemSelectFromPdp();
-      priceItems();
-      var totalAvailable = checkboxes.length;
-      checkboxes.forEach(function (cb) {
-        var tile = cb.closest(".pdp-ritual-item");
-        var tileGroup = tile ? tile.querySelector(".pdp-ritual-variant-group") : null;
-        if (cb.checked) {
-          sum += parseFloat(cb.getAttribute("data-price")) || 0;
-          count++;
-          if (tile) tile.classList.add("is-checked");
-          if (tileGroup) tileGroup.disabled = false;
-        } else {
-          if (tile) tile.classList.remove("is-checked");
-          if (tileGroup) tileGroup.disabled = true;
-        }
-      });
-
-      if (totalPriceEl) totalPriceEl.textContent = formatMoney(sum);
-      if (btnPriceEl) btnPriceEl.textContent = formatMoney(sum);
-
-      if (addBtn) {
-        var iconSvg =
-          '<svg class="yl-icon" width="18" height="18" ' + _S.a + ">" + _S.cart + "</svg>";
-        var label =
-          count === totalAvailable
-            ? tr("pdp.addAllToCart", null, "Add All to Cart")
-            : count > 1
-              ? tr(
-                  "tpl.addSelectedToCart",
-                  { count: count },
-                  "Add Selected (" + count + ") to Cart"
-                )
-              : count === 1
-                ? tr("pdp.addItemToCart", null, "Add Item to Cart")
-                : tr("pdp.selectItems", null, "Select Items");
-        addBtn.innerHTML =
-          iconSvg +
-          "<span>" +
-          attrEsc(label) +
-          ' · <span class="ritual-btn-price">' +
-          (count > 0 ? formatMoney(sum) : "$0") +
-          "</span></span>";
-        addBtn.disabled = count === 0;
-      }
-
-      if (shippingBadge) {
-        var rawShipThresh =
-          window.YL_PRODUCTS && window.YL_PRODUCTS.shop
-            ? window.YL_PRODUCTS.shop.freeShippingThreshold
-            : undefined;
-        var shipThresh =
-          rawShipThresh === null || rawShipThresh === undefined || rawShipThresh === ""
-            ? 40
-            : isFinite(Number(rawShipThresh))
-              ? Number(rawShipThresh)
-              : 40;
-        if (shipThresh > 0 && sum >= shipThresh) {
-          shippingBadge.hidden = false;
-          shippingBadge.removeAttribute("hidden");
-        } else {
-          shippingBadge.hidden = true;
-          shippingBadge.setAttribute("hidden", "");
-        }
-      }
-    }
-
-    checkboxes.forEach(function (cb) {
-      cb.addEventListener("change", updateTotals);
-    });
-
-    variantRadios.forEach(function (rad) {
-      rad.addEventListener("change", function () {
-        if (!rad.checked) return;
-        var row = rad.closest ? rad.closest(".pdp-ritual-item") : null;
-        var isThisItem = Boolean(row && row.querySelector(".pdp-ritual-checkbox[disabled]"));
-        if (isThisItem && !containerEl && document.body.classList.contains("pdp-page")) {
-          var radios = qsa('.pdp-details .pdp-variant-group input[type="radio"]');
-          for (var i = 0; i < radios.length; i++) {
-            if (radios[i].value === rad.value) {
-              if (!radios[i].checked) {
-                radios[i].checked = true;
-                radios[i].dispatchEvent(new Event("change", { bubbles: true }));
-              }
-              return;
-            }
-          }
-        }
-        updateTotals();
-      });
-    });
-
-    /* The page's own block follows the size picker, the sticky bar's picker
-       (syncVariant, which fires no event) and the live count. */
-    if (!containerEl) {
-      pdpRitualRefresh = updateTotals;
-      stockListeners.push(updateTotals);
-      qsa('.pdp-details .pdp-variant-group input[type="radio"]').forEach(function (radio) {
-        radio.addEventListener("change", updateTotals);
-      });
-    }
-
-    if (addBtn) {
-      addBtn.addEventListener("click", function () {
-        var itemsToAdd = [];
-        var pMap = getProductMap();
-        checkboxes.forEach(function (cb) {
-          if (cb.checked) {
-            var itemLabel = cb.closest(".pdp-ritual-item");
-            var prodId = itemLabel ? itemLabel.getAttribute("data-product-id") : null;
-            if (!prodId && cb.hasAttribute("data-product-id")) {
-              prodId = cb.getAttribute("data-product-id");
-            }
-            var product = pMap ? pMap.get(prodId) : null;
-            if (
-              !product &&
-              window.YL_SEARCH_INDEX &&
-              Array.isArray(window.YL_SEARCH_INDEX.products)
-            ) {
-              product = window.YL_SEARCH_INDEX.products.find(function (p) {
-                return p && p.id === prodId;
-              });
-            }
-            if (
-              product &&
-              !product.comingSoon &&
-              product.inStock !== false &&
-              product.stock !== 0
-            ) {
-              itemsToAdd.push(ritualCartLine(product, section));
-            }
-          }
-        });
-
-        if (itemsToAdd.length) {
-          if (window.YLCart && typeof window.YLCart.addItems === "function") {
-            window.YLCart.addItems(itemsToAdd);
-          } else if (window.YLCart && typeof window.YLCart.addItem === "function") {
-            itemsToAdd.forEach(function (item) {
-              window.YLCart.addItem(item);
-            });
-          }
-        }
-      });
-    }
-
-    updateTotals();
-  }
-
-  /**
-   * Initializes Mobile Sticky Add-to-Cart Bottom Bar on PDPs (R1).
-   * Observes primary purchase CTA container via IntersectionObserver to toggle sticky bar visibility,
-   * provides two-way variant selection and price synchronization, and interfaces with cart.js.
-   */
-  function initPdpStickyBar() {
-    if (typeof document === "undefined") return;
-    var stickyBar = byId("pdpStickyBar");
-    if (!stickyBar) return;
-    /* The bar is 65-141px tall depending on its variant control; the body
-       reserve was a fixed 72px, so on narrow phones the bar sat over the last
-       footer line for good. Measure it instead. */
-    function syncStickyReserve() {
-      var isVisible = stickyBar.classList.contains("is-visible");
-      var h = isVisible ? stickyBar.offsetHeight || 0 : 0;
-      /* At >=768px the bar is display:none (offsetHeight === 0), and while the
-         bar is hidden (initial load or primary CTA in view) no reserve is
-         needed; clear inline bottom padding and --pdp-sticky-h so nothing
-         leaves stale dead space under the PDP footer. */
-      if (!h) {
-        document.body.style.paddingBottom = "";
-        document.documentElement.style.removeProperty("--pdp-sticky-h");
-        return;
-      }
-      document.body.style.paddingBottom = h + 12 + "px";
-      /* For whatever else is pinned to the bottom edge (styles.css lifts the
-         compare tray and the update toast, and reserves root scroll-padding-bottom,
-         using this measured height). */
-      document.documentElement.style.setProperty("--pdp-sticky-h", h + "px");
-    }
-
-    /* Show the sticky bar on mobile only after the shopper scrolls past the
-       primary buy button (or #giftCardConfigurator on the gift card PDP) above
-       the sticky header. Keeping it hidden on initial load avoids clipping
-       above-the-fold variant pills and prevents bottom chrome stacking before
-       scrolling. What is watched is the button itself, not the .pdp-actions
-       row around it: "on screen" means at least 60% of the button is visible
-       below the sticky header, so the bar and real button never double up. */
-    var stickyAddLink = stickyBar.querySelector(".pdp-sticky-add-btn");
-    var isGiftCardAnchor =
-      !!stickyAddLink &&
-      typeof stickyAddLink.getAttribute === "function" &&
-      stickyAddLink.getAttribute("href") === "#giftCardConfigurator";
-
-    function findPrimaryCta() {
-      if (isGiftCardAnchor) {
-        var configurator = byId("giftCardConfigurator");
-        if (configurator) return configurator;
-      }
-      return (
-        qs(".pdp-actions .pdp-cta-btn:not([hidden])") ||
-        qs(".pdp-actions .pdp-cta-btn") ||
-        qs(".pdp-actions") ||
-        qs(".pdp-cta-btn") ||
-        qs(".pdp-details")
-      );
-    }
-    var primaryCta = findPrimaryCta();
-    var ctaObserver = null;
-    var observedHeaderBottom = -1;
-
-    var stickyTrigger = stickyBar.querySelector(".pdp-sticky-variant-trigger");
-    var stickySheet = stickyBar.querySelector(".pdp-sticky-variant-sheet");
-    var stickySheetClose = stickyBar.querySelector(".pdp-sticky-variant-sheet-close");
-    var stickyGroup = stickyBar.querySelector(".pdp-sticky-variant-group");
-    var stickySelect = stickyBar.querySelector(".pdp-sticky-variant-select");
-
-    function setStickySheetOpen(open, restoreFocus) {
-      if (!stickySheet || !stickyTrigger) return;
-      stickySheet.hidden = !open;
-      stickyTrigger.setAttribute("aria-expanded", open ? "true" : "false");
-      if (open) {
-        var target =
-          (stickyGroup &&
-            stickyGroup.querySelector('input[type="radio"]:checked:not(:disabled)')) ||
-          (stickyGroup && stickyGroup.querySelector('input[type="radio"]:not(:disabled)')) ||
-          stickySheetClose;
-        target?.focus?.();
-      } else if (restoreFocus && typeof stickyTrigger.focus === "function") {
-        stickyTrigger.focus();
-      }
-    }
-
-    function setStickyVisible(show) {
-      if (show) {
-        stickyBar.classList.add("is-visible");
-        syncStickyReserve();
-        stickyBar.setAttribute("aria-hidden", "false");
-      } else {
-        setStickySheetOpen(false, false);
-        stickyBar.classList.remove("is-visible");
-        stickyBar.setAttribute("aria-hidden", "true");
-        syncStickyReserve();
-      }
-    }
-
-    function observePrimaryCta(headerBottom) {
-      if (!primaryCta || typeof IntersectionObserver === "undefined") return;
-      if (typeof headerBottom !== "number" || headerBottom < 0) {
-        headerBottom = hdrBottom >= 0 ? hdrBottom : 0;
-      }
-      if (ctaObserver && headerBottom === observedHeaderBottom) return;
-      if (ctaObserver) ctaObserver.disconnect();
-      observedHeaderBottom = headerBottom;
-      var useConfiguratorThreshold =
-        isGiftCardAnchor && primaryCta && primaryCta.id === "giftCardConfigurator";
-      ctaObserver = new IntersectionObserver(
-        function (entries) {
-          var replaced = false;
-          entries.forEach(function (entry) {
-            /* applyLiveStockToPdp swaps a sold-out page's button for an inert
-               one. The observer would go on reporting the detached button as
-               off screen for ever, so pick up the one that replaced it. */
-            if (entry.target && entry.target.isConnected === false) {
-              replaced = true;
-              return;
-            }
-            var isMobile = typeof window !== "undefined" ? window.innerWidth < 768 : true;
-            var ctaOnScreen = useConfiguratorThreshold
-              ? entry.isIntersecting
-              : entry.isIntersecting && entry.intersectionRatio >= 0.6;
-            var scrolledPastCta = Boolean(
-              entry.boundingClientRect && entry.boundingClientRect.top < headerBottom
-            );
-            setStickyVisible(isMobile && !ctaOnScreen && scrolledPastCta);
-          });
-          if (replaced) {
-            primaryCta = findPrimaryCta();
-            observedHeaderBottom = -1;
-            observePrimaryCta(hdrBottom >= 0 ? hdrBottom : 0);
-          }
-        },
-        {
-          threshold: useConfiguratorThreshold ? 0 : [0, 0.6],
-          rootMargin: "-" + headerBottom + "px 0px 0px 0px"
-        }
-      );
-      ctaObserver.observe(primaryCta);
-    }
-    watchHeaderBottom(observePrimaryCta);
-
-    /* IntersectionObserver does not fire when a fast scroll or anchor jump
-       moves primaryCta from below the fold directly above the viewport (0 -> 0)
-       or back to top; a rAF-throttled passive scroll check covers those jumps. */
-    var stickyScrollRaf = 0;
-    function syncStickyFromPosition() {
-      stickyScrollRaf = 0;
-      if (!primaryCta || !primaryCta.isConnected) return;
-      if (typeof primaryCta.getBoundingClientRect !== "function") return;
-      var rect = primaryCta.getBoundingClientRect();
-      var vh = typeof window !== "undefined" ? window.innerHeight || 0 : 0;
-      var hb = observedHeaderBottom >= 0 ? observedHeaderBottom : hdrBottom >= 0 ? hdrBottom : 0;
-      var seen = Math.max(0, Math.min(rect.bottom, vh) - Math.max(rect.top, hb));
-      var ratio = rect.height > 0 ? seen / rect.height : 0;
-      var isIntersecting = seen > 0;
-      var isMobile = typeof window !== "undefined" ? window.innerWidth < 768 : true;
-      var useCfg = isGiftCardAnchor && primaryCta.id === "giftCardConfigurator";
-      var ctaOnScreen = useCfg ? isIntersecting : isIntersecting && ratio >= 0.6;
-      setStickyVisible(isMobile && !ctaOnScreen && rect.top < hb);
-    }
-    window.addEventListener(
-      "scroll",
-      function () {
-        if (stickyScrollRaf) return;
-        stickyScrollRaf =
-          typeof window.requestAnimationFrame === "function"
-            ? window.requestAnimationFrame(syncStickyFromPosition)
-            : setTimeout(syncStickyFromPosition, 16);
-      },
-      { passive: true }
-    );
-    /* Selling out swaps the page's button. If the old one was off screen the
-       observer had nothing more to report, and the bar stayed up over the new
-       one: two "Sold Out" at once (live audit 2026-12-11). */
-    pdpCtaRewatch = function () {
-      var next = findPrimaryCta();
-      if (primaryCta && primaryCta.isConnected && primaryCta === next) return;
-      primaryCta = next;
-      observedHeaderBottom = -1;
-      observePrimaryCta(hdrBottom >= 0 ? hdrBottom : 0);
-    };
-
-    window.addEventListener(
-      "resize",
-      function () {
-        syncStickyReserve();
-      },
-      { passive: true }
-    );
-
-    var mainSelect = qs(".pdp-details .variant-select");
-    var mainGroup = qs(".pdp-details .pdp-variant-group");
-    var variantCurrent = byId("pdpVariantCurrent");
-
-    function syncVariant(selectedOpt, selectEl, targetSelect) {
-      if (!selectedOpt) return;
-      var val = selectedOpt.value;
-      var delta = parseFloat(selectedOpt.getAttribute("data-delta")) || 0;
-      var basePrice = parseFloat(selectEl.getAttribute("data-base-price")) || 0;
-      var newPrice = basePrice + delta;
-
-      if (targetSelect && targetSelect.value !== val) {
-        targetSelect.value = val;
-      }
-      if (mainGroup) {
-        mainGroup.querySelectorAll('input[type="radio"]').forEach(function (r) {
-          if (r.value === val && !r.checked) r.checked = true;
-        });
-      }
-      if (stickyGroup) {
-        stickyGroup.querySelectorAll('input[type="radio"]').forEach(function (r) {
-          if (r.value === val && !r.checked) r.checked = true;
-        });
-      }
-      updatePdpVariantDom(
-        val,
-        newPrice,
-        basePrice,
-        selectedOpt.getAttribute ? selectedOpt.getAttribute("data-image") : "",
-        isVariantElSoldOut(selectedOpt),
-        true
-      );
-      if (pdpStockRefresh) pdpStockRefresh();
-      if (pdpRitualRefresh) pdpRitualRefresh();
-    }
-
-    if (stickyTrigger && stickySheet) {
-      stickyTrigger.addEventListener("click", function () {
-        setStickySheetOpen(stickySheet.hidden, false);
-      });
-      if (stickySheetClose) {
-        stickySheetClose.addEventListener("click", function () {
-          setStickySheetOpen(false, true);
-        });
-      }
-      stickySheet.addEventListener("keydown", function (e) {
-        if (e.key === "Escape") {
-          e.preventDefault();
-          setStickySheetOpen(false, true);
-        } else if (e.key === "Tab") {
-          trapDialogTabFocus(e, stickySheet);
-        } else if ((e.key === "Enter" || e.key === " ") && e.target && e.target.type === "radio") {
-          e.preventDefault();
-          if (!e.target.disabled && !e.target.checked) {
-            e.target.checked = true;
-            syncVariant(e.target, stickyGroup, mainSelect);
-          }
-          setStickySheetOpen(false, true);
-        }
-      });
-      document.addEventListener("keydown", function (e) {
-        if (e.key !== "Escape" || stickySheet.hidden) return;
-        e.preventDefault();
-        setStickySheetOpen(false, true);
-      });
-      document.addEventListener("click", function (e) {
-        if (stickySheet.hidden) return;
-        if (stickySheet.contains(e.target) || stickyTrigger.contains(e.target)) return;
-        setStickySheetOpen(false, false);
-      });
-    }
-
-    if (stickyGroup) {
-      stickyGroup.addEventListener("change", function (e) {
-        var radio = e.target;
-        if (!radio || radio.type !== "radio" || !radio.checked) return;
-        syncVariant(radio, stickyGroup, mainSelect);
-      });
-      stickyGroup.addEventListener("click", function (e) {
-        if (!(e.detail > 0) || !stickySheet || stickySheet.hidden) return;
-        var opt = e.target?.closest?.(".pdp-variant-option");
-        if (!opt) return;
-        var radio = opt.querySelector ? opt.querySelector('input[type="radio"]') : null;
-        if (!radio || radio.disabled) return;
-        if (typeof e.preventDefault === "function") e.preventDefault();
-        if (!radio.checked) {
-          radio.checked = true;
-          syncVariant(radio, stickyGroup, mainSelect);
-        }
-        setStickySheetOpen(false, true);
-      });
-    }
-
-    if (stickySelect) {
-      stickySelect.addEventListener("change", function () {
-        var opt = stickySelect.options[stickySelect.selectedIndex];
-        syncVariant(opt, stickySelect, mainSelect);
-      });
-    }
-
-    if (mainSelect) {
-      mainSelect.addEventListener("change", function () {
-        var opt = mainSelect.options[mainSelect.selectedIndex];
-        syncVariant(opt, mainSelect, stickySelect);
-      });
-    }
-
-    if (mainGroup) {
-      mainGroup.addEventListener("change", function (e) {
-        var radio = e.target;
-        if (!radio || radio.type !== "radio" || !radio.checked) return;
-        syncVariant(radio, mainGroup, stickySelect);
-      });
-      var checked = mainGroup.querySelector('input[type="radio"]:checked');
-      if (checked && variantCurrent) variantCurrent.textContent = ": " + checked.value;
-    }
-  }
-
-  /**
    * Keeps the third-party Tawk.to chat launcher clear of the mobile PDP sticky
    * bar and hides it whenever a site modal or drawer is open.
    */
@@ -15463,326 +8136,6 @@
     };
     document.addEventListener("click", scheduleSync);
     document.addEventListener("keyup", scheduleSync);
-  }
-
-  /* ---------- PDP ?variant= deep-linking & URL sync ---------- */
-  function matchVariantOption(options, rawParam) {
-    if (!Array.isArray(options) || !rawParam || typeof rawParam !== "string") return null;
-    var target = rawParam.trim().toLowerCase();
-    if (!target) return null;
-    for (var i = 0; i < options.length; i++) {
-      var opt = options[i];
-      if (!opt || opt.disabled) continue;
-      var label =
-        typeof opt.value === "string"
-          ? opt.value
-          : typeof opt.label === "string"
-            ? opt.label
-            : typeof opt.getAttribute === "function"
-              ? opt.getAttribute("data-variant-value") || ""
-              : "";
-      if (label.trim().toLowerCase() === target) {
-        return opt;
-      }
-    }
-    return null;
-  }
-
-  function syncPdpVariantUrl(val) {
-    if (!val || typeof window === "undefined" || !window.history || !window.history.replaceState) {
-      return;
-    }
-    try {
-      var params = new URLSearchParams(window.location.search || "");
-      if (params.get("variant") === val) return;
-      params.set("variant", val);
-      var qs = params.toString();
-      var nextUrl = window.location.pathname + (qs ? "?" + qs : "") + (window.location.hash || "");
-      window.history.replaceState(window.history.state, "", nextUrl);
-    } catch {
-      /* ignore history restriction */
-    }
-  }
-
-  function syncPdpPointsBadge(unitPrice, qty) {
-    var doc = document;
-    var badge = doc.querySelector(".pdp-price-row .alt-points-badge");
-    if (!badge) return;
-    var loyalty = getLoyaltyConfig();
-    if (!loyalty.enabled) {
-      badge.hidden = true;
-      return;
-    }
-    badge.hidden = false;
-    var price = unitPrice;
-    if (typeof price !== "number" || !isFinite(price)) {
-      var priceEl =
-        doc.querySelector(".pdp-details .pdp-price") || doc.querySelector(".pdp-price-row .price");
-      var valEl =
-        priceEl && typeof priceEl.querySelector === "function"
-          ? priceEl.querySelector(".pdp-price-value")
-          : null;
-      var rawText = valEl || priceEl ? String((valEl || priceEl).textContent || "") : "";
-      price = parseFloat(rawText.replace(/[^0-9.]/g, "")) || 0;
-      if (!price) {
-        var addBtn = byId("pdpAddToCart") || doc.querySelector(".pdp-details .yl-add-item");
-        price = parseFloat(addBtn && addBtn.getAttribute("data-item-price")) || 0;
-      }
-    }
-    var qtyEl = byId("pdpQty");
-    var q =
-      typeof qty === "number" && isFinite(qty) ? qty : parseInt(qtyEl && qtyEl.value, 10) || 1;
-    var pts = loyaltyPointsForPrice(price, q, loyalty);
-    var ptsUnit = pts === 1 && loyalty.singular ? loyalty.singular : loyalty.name;
-    setTpl(badge, loyalty.emoji + " Earn " + pts + " " + ptsUnit, "tpl.earnPoints", {
-      emoji: loyalty.emoji,
-      points: String(pts),
-      unit: ptsUnit
-    });
-  }
-
-  function swapPdpGalleryImage(src, activeThumb) {
-    if (!src) return;
-    var safe = safeImageSrc(src);
-    if (!safe) return;
-    var doc = document;
-    var mainImg = byId("pdpMainImage");
-    if (!mainImg) return;
-    var gallery =
-      (typeof mainImg.closest === "function" && mainImg.closest(".pdp-gallery")) ||
-      qs(".pdp-gallery");
-    var normalized = String(safe).replace(/^(?:\/+|\.\.?\/)+/, "");
-    var resolvedUrl = rootAbsImage(normalized);
-    var thumbs =
-      gallery && typeof gallery.querySelectorAll === "function"
-        ? Array.from(gallery.querySelectorAll(".pdp-thumb"))
-        : [];
-    var matchedThumb =
-      activeThumb ||
-      thumbs.find(function (t) {
-        return (
-          String(
-            (typeof t.getAttribute === "function" && t.getAttribute("data-image")) || ""
-          ).replace(/^(?:\/+|\.\.?\/)+/, "") === normalized
-        );
-      }) ||
-      null;
-    var productId =
-      gallery && typeof gallery.getAttribute === "function"
-        ? gallery.getAttribute("data-product-id")
-        : "";
-    var product = productId ? getProductMap().get(productId) : null;
-    var picture = typeof mainImg.closest === "function" ? mainImg.closest("picture") : null;
-    var fallbackSwap = function () {
-      if (picture && typeof picture.querySelectorAll === "function") {
-        Array.from(picture.querySelectorAll("source")).forEach(function (s) {
-          s.remove();
-        });
-      }
-      mainImg.src = resolvedUrl;
-    };
-    if (product) {
-      var idx = matchedThumb ? parseInt(matchedThumb.getAttribute("data-idx"), 10) || 0 : 0;
-      var alt =
-        (matchedThumb && matchedThumb.getAttribute("data-alt")) ||
-        (idx > 0
-          ? product.name + ", photo " + (idx + 1)
-          : (product.imageAlt && String(product.imageAlt).trim()) || product.name);
-      var html = pictureHTML(product, {
-        imagePath: normalized,
-        width: 800,
-        height: 800,
-        loading: "eager",
-        sizes: "(max-width: 820px) 100vw, 50vw",
-        alt: alt
-      });
-      var wrap = doc.createElement("div");
-      wrap.innerHTML = html;
-      var fresh = wrap.firstElementChild;
-      var target = picture || mainImg;
-      if (fresh && typeof target.replaceWith === "function") {
-        var freshImg = fresh.tagName === "IMG" ? fresh : fresh.querySelector("img");
-        if (freshImg) {
-          freshImg.id = "pdpMainImage";
-          freshImg.className = "pdp-main-image";
-        }
-        target.replaceWith(fresh);
-      } else {
-        fallbackSwap();
-      }
-    } else {
-      fallbackSwap();
-    }
-    if (gallery && gallery.dataset) {
-      gallery.dataset.currentImage = resolvedUrl;
-    }
-    if (thumbs.length) {
-      thumbs.forEach(function (t) {
-        var active = Boolean(matchedThumb && t === matchedThumb);
-        t.classList.toggle("is-active", active);
-        t.setAttribute("aria-pressed", active ? "true" : "false");
-      });
-    }
-  }
-
-  function updatePdpVariantDom(val, newPrice, basePrice, optImg, soldOut, updateUrl) {
-    var doc = document;
-    var formattedPrice = formatMoney(newPrice);
-    var variantCurrent = doc.getElementById("pdpVariantCurrent");
-    if (variantCurrent) variantCurrent.textContent = ": " + val;
-    var mainPrice =
-      doc.querySelector(".pdp-details .pdp-price") || doc.querySelector(".pdp-price-row .price");
-    if (mainPrice) {
-      var priceVal = mainPrice.querySelector(".pdp-price-value");
-      if (priceVal) priceVal.textContent = formattedPrice.slice(1);
-      else mainPrice.textContent = formattedPrice;
-    }
-    syncPdpPointsBadge(newPrice);
-    var stickyBar = doc.getElementById("pdpStickyBar");
-    var stickyPrice = stickyBar && stickyBar.querySelector(".pdp-sticky-price");
-    if (stickyPrice) stickyPrice.textContent = formattedPrice;
-    var stickySelect = stickyBar && stickyBar.querySelector(".pdp-sticky-variant-select");
-    if (stickySelect && stickySelect.value !== val) stickySelect.value = val;
-    var stickyValEl = stickyBar && stickyBar.querySelector(".pdp-sticky-variant-value");
-    if (stickyValEl) stickyValEl.textContent = val;
-    var stickySheetGroup = stickyBar && stickyBar.querySelector(".pdp-sticky-variant-group");
-    if (stickySheetGroup && typeof stickySheetGroup.querySelectorAll === "function") {
-      stickySheetGroup.querySelectorAll('input[type="radio"]').forEach(function (r) {
-        if (r.value === val && !r.checked) r.checked = true;
-      });
-    }
-    var mainAddBtn =
-      doc.getElementById("pdpAddToCart") || doc.querySelector(".pdp-details .yl-add-item");
-    var stickyAddBtn = stickyBar && stickyBar.querySelector(".pdp-sticky-add-btn");
-    var btns = [mainAddBtn, stickyAddBtn].concat(
-      Array.from(doc.querySelectorAll(".pdp-details .yl-buy-now, .pdp-actions .yl-buy-now"))
-    );
-    btns.forEach(function (btn) {
-      if (!btn) return;
-      if (btn === stickyAddBtn && btn.classList && !btn.classList.contains("yl-add-item")) return;
-      btn.setAttribute("data-item-custom1-value", val);
-      if (basePrice > 0) btn.setAttribute("data-item-price", basePrice.toFixed(2));
-    });
-    if (optImg) {
-      swapPdpGalleryImage(optImg);
-    }
-    syncPdpVariantActions(val, Boolean(soldOut));
-    var pdpWishBtn = doc?.querySelector?.(".pdp-wish-btn[data-id]") ?? null;
-    if (pdpWishBtn) syncWishButtons(pdpWishBtn.getAttribute("data-id"));
-    if (updateUrl) syncPdpVariantUrl(val);
-  }
-
-  function initPdpVariantDeepLink() {
-    if (typeof document === "undefined" || typeof window === "undefined") return false;
-    var mainGroup = qs(".pdp-details .pdp-variant-group");
-    var mainSelect = qs(".pdp-details .variant-select");
-    var variantButtons = Array.from(qsa(".pdp-details [data-variant-value]"));
-
-    function applyChosenVariant(val, delta, basePrice, optImg, updateUrl, soldOut) {
-      updatePdpVariantDom(val, basePrice + delta, basePrice, optImg, soldOut, updateUrl);
-    }
-
-    /* Even if a PDP lacks #pdpStickyBar, variant changes still update price, CTA, and ?variant=. */
-    if (!byId("pdpStickyBar")) {
-      if (mainGroup) {
-        mainGroup.addEventListener("change", function (e) {
-          var r = e.target;
-          if (!r || r.type !== "radio" || !r.checked) return;
-          var base = parseFloat(mainGroup.getAttribute("data-base-price")) || 0;
-          var delta = parseFloat(r.getAttribute("data-delta")) || 0;
-          applyChosenVariant(
-            r.value,
-            delta,
-            base,
-            r.getAttribute("data-image") || "",
-            true,
-            isVariantElSoldOut(r)
-          );
-        });
-      }
-      if (mainSelect) {
-        mainSelect.addEventListener("change", function () {
-          var opt = mainSelect.options[mainSelect.selectedIndex];
-          if (!opt) return;
-          var base = parseFloat(mainSelect.getAttribute("data-base-price")) || 0;
-          var delta = parseFloat(opt.getAttribute("data-delta")) || 0;
-          applyChosenVariant(
-            opt.value,
-            delta,
-            base,
-            opt.getAttribute("data-image") || "",
-            true,
-            isVariantElSoldOut(opt)
-          );
-        });
-      }
-    }
-
-    var rawParam;
-    try {
-      rawParam = new URLSearchParams(window.location.search || "").get("variant") || "";
-    } catch {
-      rawParam = "";
-    }
-    if (!rawParam) return false;
-
-    if (mainGroup) {
-      var radios = Array.from(mainGroup.querySelectorAll('input[type="radio"]'));
-      var matchedRadio = matchVariantOption(radios, rawParam);
-      if (matchedRadio) {
-        matchedRadio.checked = true;
-        var baseG = parseFloat(mainGroup.getAttribute("data-base-price")) || 0;
-        var deltaG = parseFloat(matchedRadio.getAttribute("data-delta")) || 0;
-        applyChosenVariant(
-          matchedRadio.value,
-          deltaG,
-          baseG,
-          matchedRadio.getAttribute("data-image") || "",
-          false,
-          isVariantElSoldOut(matchedRadio)
-        );
-        try {
-          matchedRadio.dispatchEvent(new Event("change", { bubbles: true }));
-        } catch {
-          /* ignore */
-        }
-        return true;
-      }
-    }
-
-    if (mainSelect && mainSelect.options) {
-      var opts = [...mainSelect.options];
-      var matchedOpt = matchVariantOption(opts, rawParam);
-      if (matchedOpt) {
-        mainSelect.value = matchedOpt.value;
-        var baseS = parseFloat(mainSelect.getAttribute("data-base-price")) || 0;
-        var deltaS = parseFloat(matchedOpt.getAttribute("data-delta")) || 0;
-        applyChosenVariant(
-          matchedOpt.value,
-          deltaS,
-          baseS,
-          matchedOpt.getAttribute("data-image") || "",
-          false,
-          isVariantElSoldOut(matchedOpt)
-        );
-        try {
-          mainSelect.dispatchEvent(new Event("change", { bubbles: true }));
-        } catch {
-          /* ignore */
-        }
-        return true;
-      }
-    }
-
-    if (variantButtons.length) {
-      var matchedBtn = matchVariantOption(variantButtons, rawParam);
-      if (matchedBtn && typeof matchedBtn.click === "function") {
-        matchedBtn.click();
-        return true;
-      }
-    }
-
-    return false;
   }
 
   /* ---------- Product Comparison Tray & Modal (extracted to assets/js/product-compare.js) ---------- */
@@ -15850,221 +8203,60 @@
     }
   }
 
-  /* ---------- Product page: quantity, gallery, dispatch promise ---------- */
-  function initPdpPage() {
-    /* The PDP heart is static markup (aria-pressed="false"); reflect the
-       saved state on load or the first tap silently un-saves the item. */
-    syncWishButtons?.();
-    if (typeof document === "undefined") return;
-    var layout = qs(".pdp-layout");
-    if (!layout) return;
-
-    // Quantity stepper -> the add button's data-item-quantity (cart.js reads it).
-    var qtyInput = byId("pdpQty");
-    var addBtn = byId("pdpAddToCart");
-    function clampQty(n) {
-      var max = parseInt(qtyInput && qtyInput.getAttribute("max"), 10) || 10;
-      if (!isFinite(n) || n < 1) n = 1;
-      if (n > max) n = max;
-      return n;
+  /* ---------- Product Detail Page runtime (extracted to assets/js/pdp-engine.js) ---------- */
+  var pdpEngine = (function () {
+    var make = typeof window !== "undefined" ? window.YL_PDP_ENGINE : null;
+    if (!make && typeof module !== "undefined" && module.exports && typeof require === "function") {
+      make = require("./pdp-engine.js");
     }
-    function applyQty(n) {
-      var q = clampQty(n);
-      if (qtyInput) qtyInput.value = String(q);
-      if (addBtn) addBtn.setAttribute("data-item-quantity", String(q));
-      /* The sticky bar's Add is the same purchase: with the stepper at 2 it
-         added 1. */
-      document
-        .querySelectorAll("#pdpStickyBar .pdp-sticky-add-btn.yl-add-item")
-        .forEach(function (stickyBtn) {
-          stickyBtn.setAttribute("data-item-quantity", String(q));
-        });
-      document
-        .querySelectorAll(".pdp-details .yl-buy-now, .pdp-actions .yl-buy-now")
-        .forEach(function (buyBtn) {
-          buyBtn.setAttribute("data-item-quantity", String(q));
-        });
-      syncPdpPointsBadge(undefined, q);
-    }
-    syncPdpPointsBadge();
-    if (qtyInput) {
-      qtyInput.addEventListener("change", function () {
-        applyQty(parseInt(qtyInput.value, 10));
-      });
-      qsa(".pdp-qty-btn[data-qty-step]").forEach(function (btn) {
-        btn.addEventListener("click", function () {
-          applyQty(
-            (parseInt(qtyInput.value, 10) || 1) + parseInt(btn.getAttribute("data-qty-step"), 10)
-          );
-        });
-      });
-    }
-
-    /* "Size & fit guide" beside an apparel page's size pills. The link is a
-       real in-page anchor, so it lands on the fit notes with no script at
-       all; this opens the accordion it lands on (it ships closed) and moves
-       focus there, so a keyboard or screen-reader user arrives at the notes
-       and not at the top of a collapsed widget. */
-    var sizeGuideLink = qs(".pdp-size-guide-link");
-    if (sizeGuideLink) {
-      sizeGuideLink.addEventListener("click", function (e) {
-        var targetId = (sizeGuideLink.getAttribute("href") || "").replace(/^#/, "");
-        var target = targetId ? byId(targetId) : null;
-        if (!target) return;
-        e.preventDefault();
-        if (target.tagName === "DETAILS") target.open = true;
-        var reduce =
-          typeof window.matchMedia === "function" &&
-          window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        if (typeof target.scrollIntoView === "function") {
-          target.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
-        }
-        var focusEl = target.tagName === "DETAILS" ? target.querySelector("summary") : target;
-        if (focusEl && typeof focusEl.focus === "function") {
-          if (focusEl.tagName !== "SUMMARY" && !focusEl.hasAttribute("tabindex")) {
-            focusEl.setAttribute("tabindex", "-1");
-          }
-          try {
-            focusEl.focus({ preventScroll: true });
-          } catch {
-            /* focus fallback */
-          }
-        }
-      });
-    }
-
-    // Gallery: thumbnails swap the main photo; the main photo opens the lightbox.
-    var gallery = qs(".pdp-gallery");
-    if (gallery && byId("pdpMainImage")) {
-      var productId = gallery.getAttribute("data-product-id");
-      var thumbs = gallery.querySelectorAll(".pdp-thumb");
-      thumbs.forEach(function (thumb) {
-        thumb.addEventListener("click", function () {
-          var src = thumb.getAttribute("data-image");
-          if (!src) return;
-          swapPdpGalleryImage(src, thumb);
-        });
-      });
-      /* Step to the next/previous photo by activating its thumbnail, so the
-         main image, the pressed state and the lightbox's "chosen" photo all
-         move together. Until 2026-09-09 the only way to change the photo
-         on a phone was to hit the 120px thumbnails. */
-      function stepGallery(delta, focus) {
-        if (!thumbs.length) return;
-        var activeIdx = 0;
-        thumbs.forEach(function (t, i) {
-          if (t.classList.contains("is-active")) activeIdx = i;
-        });
-        var next = (activeIdx + delta + thumbs.length) % thumbs.length;
-        thumbs[next].click();
-        if (focus) thumbs[next].focus();
-      }
-      var thumbStrip = gallery.querySelector(".pdp-thumbs");
-      if (thumbStrip && thumbs.length > 1) {
-        thumbStrip.addEventListener("keydown", function (e) {
-          if (!e.target.closest(".pdp-thumb")) return;
-          if (e.key === "ArrowRight" || e.key === "ArrowDown") {
-            e.preventDefault();
-            stepGallery(1, true);
-          } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
-            e.preventDefault();
-            stepGallery(-1, true);
-          } else if (e.key === "Home") {
-            e.preventDefault();
-            thumbs[0].click();
-            thumbs[0].focus();
-          } else if (e.key === "End") {
-            e.preventDefault();
-            thumbs[thumbs.length - 1].click();
-            thumbs[thumbs.length - 1].focus();
-          }
-        });
-      }
-      var openBtn = byId("pdpGalleryOpen");
-      if (openBtn && thumbs.length > 1) {
-        attachSwipe(
-          openBtn,
-          function () {
-            stepGallery(1, false);
-          },
-          function () {
-            stepGallery(-1, false);
-          }
-        );
-      }
-      if (openBtn) {
-        openBtn.addEventListener("click", function () {
-          var all = (gallery.getAttribute("data-images") || "").split("|").filter(Boolean);
-          var current = (byId("pdpMainImage") || {}).currentSrc || all[0];
-          var activeThumb = gallery.querySelector(".pdp-thumb.is-active");
-          var swapped = (gallery.dataset && gallery.dataset.currentImage) || "";
-          var chosen = swapped || (activeThumb ? activeThumb.getAttribute("data-image") : all[0]);
-          if (chosen && all.indexOf(chosen) === -1) all = [chosen].concat(all);
-          if (typeof window.openLightbox === "function" && all.length) {
-            window.openLightbox(all, chosen || current, productId);
-          }
-        });
-      }
-    }
-
-    // Delivery promise, the same one the shop cards and cart drawer make.
-    var dispatch = byId("pdpDispatch");
-    var pdpProduct = getProductMap().get(
-      (qs(".pdp-gallery") || {}).getAttribute
-        ? qs(".pdp-gallery").getAttribute("data-product-id")
-        : ""
-    );
-    if (dispatch && pdpProduct) {
-      dispatch.innerHTML = getDispatchBadgeHTML(pdpProduct);
-    }
-  }
-  initPdpPage();
-
-  /* The PDP's live count: the page's own product, found by its add button. */
-  (function () {
-    if (typeof document === "undefined" || !qs(".pdp-layout")) return;
-    var addBtn = byId("pdpAddToCart");
-    var notifyBtn = qs(".pdp-cta-btn[data-notify-for]");
-    var pdpId = addBtn
-      ? addBtn.getAttribute("data-item-id")
-      : notifyBtn && notifyBtn.getAttribute("data-notify-for");
-    var products = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
-    if (!pdpId || !products.length) return;
-    fetchLiveInventory(products, function () {
-      var cur = getProductMap().get(pdpId);
-      applyLiveStockToPdp(cur);
-      syncPdpBundlesSection(cur);
-      if (pdpCtaRewatch) pdpCtaRewatch();
-      // "You might also like" is built with the page: mark what has since gone.
-      qsa(".related-card").forEach(function (card) {
-        var p = getProductMap().get(card.getAttribute("data-id"));
-        var body = card.querySelector(".card-body");
-        if (!p || p.stock !== 0 || !body || card.querySelector(".stock-badge")) return;
-        body.insertAdjacentHTML("beforeend", '<span class="stock-badge sold-out">Sold Out</span>');
-      });
+    if (typeof make !== "function") return null;
+    return make({
+      LOW_STOCK_THRESHOLD: LOW_STOCK_THRESHOLD,
+      _S: _S,
+      addToCartHTML: addToCartHTML,
+      attachSwipe: attachSwipe,
+      attrEsc: attrEsc,
+      byId: byId,
+      fetchLiveInventory: fetchLiveInventory,
+      formatMoney: formatMoney,
+      getDispatchBadgeHTML: getDispatchBadgeHTML,
+      getHdrBottom: function () {
+        return hdrBottom;
+      },
+      getLoyaltyConfig: getLoyaltyConfig,
+      getProductMap: getProductMap,
+      isBundleAvailable: isBundleAvailable,
+      isVariantElSoldOut: isVariantElSoldOut,
+      lowStockBadgeHTML: lowStockBadgeHTML,
+      loyaltyPointsForPrice: loyaltyPointsForPrice,
+      markOptionSoldOut: markOptionSoldOut,
+      pdpProductBuyable: pdpProductBuyable,
+      pictureHTML: pictureHTML,
+      qs: qs,
+      qsa: qsa,
+      rootAbsImage: rootAbsImage,
+      safeImageSrc: safeImageSrc,
+      setTpl: setTpl,
+      sizeStockLeft: sizeStockLeft,
+      stockListeners: stockListeners,
+      syncBundleCardOptions: syncBundleCardOptions,
+      syncWishButtons: syncWishButtons,
+      tr: tr,
+      trapDialogTabFocus: trapDialogTabFocus,
+      watchHeaderBottom: watchHeaderBottom
     });
-    /* Sizes counted separately: "Only 1 left" and the quantity cap belong to
-       the size on screen, so they are re-read whenever another is picked
-       (a tap, or the sticky bar's select, which checks the radio through
-       syncVariant and reaches here by pdpStockRefresh). */
-    var pdpProduct = getProductMap().get(pdpId);
-    if (pdpProduct && pdpProduct.stockByOption === true) {
-      pdpStockRefresh = function () {
-        applyLiveStockToPdp(getProductMap().get(pdpId));
-      };
-      document.addEventListener("change", function (e) {
-        var t = e && e.target;
-        if (t && t.matches && t.matches('.pdp-variant-group input[type="radio"]')) {
-          pdpStockRefresh();
-        }
-      });
-    }
   })();
+  if (pdpEngine) {
+    pdpEngine.initPdpPage();
+    pdpEngine.initPdpLiveStock();
+  }
 
   initRecentlyViewed();
-  initPdpRitualSection();
-  initPdpStickyBar();
-  initPdpVariantDeepLink();
+  if (pdpEngine) {
+    pdpEngine.initPdpRitualSection();
+    pdpEngine.initPdpStickyBar();
+    pdpEngine.initPdpVariantDeepLink();
+  }
   initProductCompare();
   initViewTransitionTrigger();
   initLiveChatPlacement();
@@ -16153,24 +8345,84 @@
     var s = doc.createElement("script");
     s.src = "/assets/js/webmcp-tools.js?v=2.0";
     s.async = true;
+    if (typeof s.addEventListener === "function") {
+      s.addEventListener(
+        "load",
+        function () {
+          ensureGlobalSearchLoaded().catch(function () {
+            return null;
+          });
+        },
+        { once: true }
+      );
+    }
     parent.appendChild(s);
     return true;
   }
   ensureWebMcpLoaded();
 
+  /* page.html#section in Spanish: the browser scrolls to the anchor, THEN the
+     translator swaps the words, the page above the target changes height and
+     the section the link was for ends up hundreds of pixels away (faq.html
+     #faq-12 landed 981px down a 667px screen). Put it back -- but only while
+     the visitor has not touched the page, so choosing a language by hand
+     never moves them. */
+  (function keepLinkedSectionAfterTranslation() {
+    if (
+      typeof document === "undefined" ||
+      typeof document.addEventListener !== "function" ||
+      typeof window === "undefined" ||
+      typeof window.addEventListener !== "function"
+    ) {
+      return;
+    }
+    var touched = false;
+    ["wheel", "touchstart", "pointerdown", "keydown"].forEach(function (type) {
+      window.addEventListener(
+        type,
+        () => {
+          touched = true;
+        },
+        { passive: true }
+      );
+    });
+    document.addEventListener("yl-language-changed", function () {
+      if (touched) return;
+      var hash = window.location && window.location.hash ? window.location.hash.slice(1) : "";
+      if (!hash) return;
+      var id;
+      try {
+        id = decodeURIComponent(hash);
+      } catch {
+        return;
+      }
+      var target = byId(id);
+      if (!target || typeof target.scrollIntoView !== "function") return;
+      var settle =
+        typeof window.requestAnimationFrame === "function"
+          ? window.requestAnimationFrame
+          : function (fn) {
+              return setTimeout(fn, 0);
+            };
+      settle(function () {
+        if (!touched) target.scrollIntoView({ block: "start" });
+      });
+    });
+  })();
+
   if (typeof window !== "undefined") {
-    window.YL_EVENT_HELPERS = {
-      calendarLocation: calendarLocation,
-      generateGoogleCalendarUrl: generateGoogleCalendarUrl,
-      generateIcsDataUri: generateIcsDataUri,
-      getEventIcsFilename: getEventIcsFilename,
-      generateGoogleMapsDirUrl: generateGoogleMapsDirUrl,
-      generateAppleMapsDirUrl: generateAppleMapsDirUrl
+    window.__ylEventClock = {
+      safeUrl: safeUrl,
+      labelStartClock: labelStartClock,
+      labelEndClock: labelEndClock,
+      eventStartMs: eventStartMs,
+      eventEndMs: eventEndMs
     };
   }
 
   /* ---------- Node.js / Unit Test Export ---------- */
   if (typeof module !== "undefined" && module.exports) {
+    var sfExport = getShopFilters();
     module.exports = {
       formatPostDate: journalEngine.formatPostDate,
       bundlePriceFor,
@@ -16182,7 +8434,7 @@
       syncVariantSelection: syncVariantSelection,
       quizVibeShopConcern: quizVibeShopConcern,
       quizParamName: quizParamName,
-      rankQuizItems: shopTools.rankQuizItems,
+      rankQuizItems: apothecaryQuiz.rankQuizItems,
       formatMoney: formatMoney,
       safeUrl: safeUrl,
       paintIsStale: paintIsStale,
@@ -16222,42 +8474,42 @@
       saveOneSharedWishlistItem: saveOneSharedWishlistItem,
       currentTheme: currentTheme,
       renderWishDrawer: renderWishDrawer,
-      buildWishlistCartLines: buildWishlistCartLines,
-      addAllWishlistToCart: addAllWishlistToCart,
+      buildWishlistCartLines: wishlistDrawer ? wishlistDrawer.buildWishlistCartLines : null,
+      addAllWishlistToCart: wishlistDrawer ? wishlistDrawer.addAllWishlistToCart : null,
       trapDialogTabFocus: trapDialogTabFocus,
-      getEventDateParts: getEventDateParts,
-      getNextDayStr: getNextDayStr,
-      getCalendarDates: getCalendarDates,
-      getCalendarTimes: getCalendarTimes,
-      generateGoogleCalendarUrl: generateGoogleCalendarUrl,
-      escapeIcsText: escapeIcsText,
-      foldIcsLine: foldIcsLine,
+      getEventDateParts: eventsEngine.getEventDateParts,
+      getNextDayStr: eventsEngine.getNextDayStr,
+      getCalendarDates: eventsEngine.getCalendarDates,
+      getCalendarTimes: eventsEngine.getCalendarTimes,
+      generateGoogleCalendarUrl: eventsEngine.generateGoogleCalendarUrl,
+      escapeIcsText: eventsEngine.escapeIcsText,
+      foldIcsLine: eventsEngine.foldIcsLine,
       todayInEastern: todayInEastern,
-      generateIcsContent: generateIcsContent,
-      generateIcsDataUri: generateIcsDataUri,
-      getEventIcsFilename: getEventIcsFilename,
-      formatEventMapDestination: formatEventMapDestination,
-      generateGoogleMapsDirUrl: generateGoogleMapsDirUrl,
-      generateAppleMapsDirUrl: generateAppleMapsDirUrl,
-      getEventStreetAddress: getEventStreetAddress,
+      generateIcsContent: eventsEngine.generateIcsContent,
+      generateIcsDataUri: eventsEngine.generateIcsDataUri,
+      getEventIcsFilename: eventsEngine.getEventIcsFilename,
+      formatEventMapDestination: eventsEngine.formatEventMapDestination,
+      generateGoogleMapsDirUrl: eventsEngine.generateGoogleMapsDirUrl,
+      generateAppleMapsDirUrl: eventsEngine.generateAppleMapsDirUrl,
+      getEventStreetAddress: eventsEngine.getEventStreetAddress,
       getEasternOffsetForDate: getEasternOffsetForDate,
-      buildEventDateTimeISO: buildEventDateTimeISO,
-      buildEventJsonLdLocation: buildEventJsonLdLocation,
-      buildEventJsonLd: buildEventJsonLd,
-      workshopOfferAvailability: workshopOfferAvailability,
-      buildEventsJsonLd: buildEventsJsonLd,
+      buildEventDateTimeISO: eventsEngine.buildEventDateTimeISO,
+      buildEventJsonLdLocation: eventsEngine.buildEventJsonLdLocation,
+      buildEventJsonLd: eventsEngine.buildEventJsonLd,
+      workshopOfferAvailability: eventsEngine.workshopOfferAvailability,
+      buildEventsJsonLd: eventsEngine.buildEventsJsonLd,
       countdownParts: countdownParts,
       countdownHeroHtml: countdownHeroHtml,
       countdownBannerTime: countdownBannerTime,
-      injectEventJsonLd: injectEventJsonLd,
-      eventInviteOrganizerHTML: eventInviteOrganizerHTML,
-      eventEmailCaptureHTML: eventEmailCaptureHTML,
-      initMarketAlertForm: initMarketAlertForm,
-      MARKET_ALERT_CONSENT: MARKET_ALERT_CONSENT,
-      parsePickupMarketParam: parsePickupMarketParam,
-      handlePickupMarketDeepLink: handlePickupMarketDeepLink,
-      eventCardHTML: eventCardHTML,
-      shareEvent: shareEvent,
+      injectEventJsonLd: eventsEngine.injectEventJsonLd,
+      eventInviteOrganizerHTML: eventsEngine.eventInviteOrganizerHTML,
+      eventEmailCaptureHTML: eventsEngine.eventEmailCaptureHTML,
+      initMarketAlertForm: eventsEngine.initMarketAlertForm,
+      MARKET_ALERT_CONSENT: eventsEngine.MARKET_ALERT_CONSENT,
+      parsePickupMarketParam: sfExport.parsePickupMarketParam,
+      handlePickupMarketDeepLink: sfExport.handlePickupMarketDeepLink,
+      eventCardHTML: eventsEngine.eventCardHTML,
+      shareEvent: eventsEngine.shareEvent,
       getReadingTime: journalEngine.getReadingTime,
       renderClockIconSvg: journalEngine.renderClockIconSvg,
       renderJournalTagsHtml: journalEngine.renderJournalTagsHtml,
@@ -16288,26 +8540,26 @@
       orderStatusLookupRequest: orderStatus.orderStatusLookupRequest,
       runOrderStatusLookup: orderStatus.runOrderStatusLookup,
       siteFlagEnabled: siteFlagEnabled,
-      searchGlobal: searchGlobal,
+      searchGlobal: globalSearch ? globalSearch.searchGlobal : null,
       medicalQueryRoute: medicalQueryRoute,
       medicalNoteHtml: medicalNoteHtml,
       MEDICAL_NOTE_LEDE: MEDICAL_NOTE_LEDE,
-      tokenizeQuery: tokenizeQuery,
+      tokenizeQuery: globalSearch ? globalSearch.tokenizeQuery : null,
       normalizeSearchDiacritics: normalizeSearchDiacritics,
       damerauLevenshtein: damerauLevenshtein,
-      SPANISH_SEARCH_ALIASES: SPANISH_SEARCH_ALIASES,
-      SPANISH_SEARCH_PHRASES: SPANISH_SEARCH_PHRASES,
+      SPANISH_SEARCH_ALIASES: globalSearch ? globalSearch.SPANISH_SEARCH_ALIASES : {},
+      SPANISH_SEARCH_PHRASES: globalSearch ? globalSearch.SPANISH_SEARCH_PHRASES : {},
       replaceSpanishSearchPhrases: replaceSpanishSearchPhrases,
       ensureSearchIndexLoaded: ensureSearchIndexLoaded,
       ensureWebMcpLoaded: ensureWebMcpLoaded,
-      getRecentSearches: getRecentSearches,
-      recordRecentSearch: recordRecentSearch,
-      clearRecentSearches: clearRecentSearches,
-      expandTokensWithSynonyms: expandTokensWithSynonyms,
+      getRecentSearches: globalSearch ? globalSearch.getRecentSearches : null,
+      recordRecentSearch: globalSearch ? globalSearch.recordRecentSearch : null,
+      clearRecentSearches: globalSearch ? globalSearch.clearRecentSearches : null,
+      expandTokensWithSynonyms: globalSearch ? globalSearch.expandTokensWithSynonyms : null,
       getSearchIndex: getSearchIndex,
-      matchVariantOption: matchVariantOption,
-      syncPdpVariantUrl: syncPdpVariantUrl,
-      initPdpVariantDeepLink: initPdpVariantDeepLink,
+      matchVariantOption: pdpEngine.matchVariantOption,
+      syncPdpVariantUrl: pdpEngine.syncPdpVariantUrl,
+      initPdpVariantDeepLink: pdpEngine.initPdpVariantDeepLink,
       sanitizeOrderRef: sanitizeOrderRef,
       prefillContactOrderRef: prefillContactOrderRef,
       normalizeContactTopic: normalizeContactTopic,
@@ -16317,30 +8569,30 @@
       toggleCompareId: productCompare ? productCompare.toggleCompareId : null,
       clearCompareIds: productCompare ? productCompare.clearCompareIds : null,
       renderCompareTableHtml: productCompare ? productCompare.renderCompareTableHtml : null,
-      formatVariantChipLabel: formatVariantChipLabel,
-      renderVariantChipsHtml: renderVariantChipsHtml,
-      renderNoResultsHtml: renderNoResultsHtml,
-      getSearchChips: getSearchChips,
-      renderSearchChipsHtml: renderSearchChipsHtml,
-      SEARCH_CHIP_ICONS: SEARCH_CHIP_ICONS,
-      DEFAULT_SEARCH_CHIPS: DEFAULT_SEARCH_CHIPS,
+      formatVariantChipLabel: globalSearch ? globalSearch.formatVariantChipLabel : null,
+      renderVariantChipsHtml: globalSearch ? globalSearch.renderVariantChipsHtml : null,
+      renderNoResultsHtml: globalSearch ? globalSearch.renderNoResultsHtml : null,
+      getSearchChips: globalSearch ? globalSearch.getSearchChips : null,
+      renderSearchChipsHtml: globalSearch ? globalSearch.renderSearchChipsHtml : null,
+      SEARCH_CHIP_ICONS: globalSearch ? globalSearch.SEARCH_CHIP_ICONS : {},
+      DEFAULT_SEARCH_CHIPS: globalSearch ? globalSearch.DEFAULT_SEARCH_CHIPS : [],
       initGlobalSearchModal: initGlobalSearchModal,
       initHoverPrefetch: initHoverPrefetch,
       getRecentlyViewed: getRecentlyViewed,
       recordRecentlyViewed: recordRecentlyViewed,
       renderRecentlyViewedCarousel: renderRecentlyViewedCarousel,
       initRecentlyViewed: initRecentlyViewed,
-      initPdpRitualSection: initPdpRitualSection,
-      initPdpStickyBar: initPdpStickyBar,
+      initPdpRitualSection: pdpEngine.initPdpRitualSection,
+      initPdpStickyBar: pdpEngine.initPdpStickyBar,
       announcementBar: announcementBar,
       instagramPermalink: instagramPermalink,
       shouldFetchLiveSocialFeed: shouldFetchLiveSocialFeed,
       renderUgcFeed: renderUgcFeed,
-      initApothecaryQuiz: shopTools.initApothecaryQuiz,
+      initApothecaryQuiz: apothecaryQuiz.initApothecaryQuiz,
       analyticsBeforeSend: analyticsBeforeSend,
       analyticsAllowedQuery: analyticsAllowedQuery,
-      setupPastEventsRotation: setupPastEventsRotation,
-      renderPastEventsCarousel: renderPastEventsCarousel,
+      setupPastEventsRotation: eventsEngine.setupPastEventsRotation,
+      renderPastEventsCarousel: eventsEngine.renderPastEventsCarousel,
       validateReviewPhotos: reviewForm.validateReviewPhotos,
       formatReviewPhotoSize: reviewForm.formatReviewPhotoSize,
       mergeReviewPhotos: reviewForm.mergeReviewPhotos,
@@ -16357,17 +8609,9 @@
         wishStatusMessage = "";
         cachedTheme = null;
         utils?.resetProductMapCache?.();
-        searchIndexCache = null;
+        if (globalSearch && globalSearch._reset) globalSearch._reset();
         if (browsingExtras && browsingExtras._reset) browsingExtras._reset();
-        if (tokenQueryCache) tokenQueryCache.clear();
-        if (expandCache) expandCache.clear();
-        if (searchResultCache) searchResultCache.clear();
-        if (pastEventsActiveAutoplay) {
-          pastEventsActiveAutoplay.stop();
-          pastEventsActiveAutoplay = null;
-        }
-        pastEventsMqlBound = false;
-        pastEventsMqlHandler = null;
+        if (eventsEngine && eventsEngine._resetState) eventsEngine._resetState();
       }
     };
   }

@@ -171,7 +171,7 @@
 }
 
 .pdp-ritual-item-tag {
-  font-size: 0.68rem;
+  font-size: 0.72rem;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--whiskey);
@@ -257,19 +257,6 @@ a.pdp-ritual-item-name:focus-visible {
 /* main.js toggles the `hidden` attribute; the display rule below would
    otherwise beat it and the "Unlocks Free Tracked Shipping!" badge stayed
    on screen for ritual totals under the threshold. */
-/* A product card's Add to Cart is a primary touch target on a phone. */
-@media (max-width: 768px) {
-  .card .yl-add-item {
-    min-height: 44px;
-  }
-}
-/* Landing on shop.html#<product-id> (every generated product page
-   redirects there) scrolls the card into view and marks it for a moment. */
-.card.is-deep-linked {
-  outline: 2px solid var(--whiskey);
-  outline-offset: 4px;
-  transition: outline-color 0.6s ease;
-}
 .pdp-ritual-shipping-badge[hidden] {
   display: none !important;
 }
@@ -294,7 +281,7 @@ a.pdp-ritual-item-name:focus-visible {
 .pdp-ritual-add-btn {
   min-height: 48px;
   padding: 0 22px;
-  font-size: 0.96rem;
+  font-size: 0.95rem;
   font-weight: 700;
   display: inline-flex;
   align-items: center;
@@ -590,6 +577,16 @@ a.pdp-ritual-item-name:focus-visible {
   }
 }
 
+@media (max-width: 360px) {
+  .pdp-sticky-info {
+    flex: 1 1 60px;
+    min-width: 60px;
+  }
+  .pdp-sticky-variant-trigger {
+    max-width: 106px;
+  }
+}
+
 @media (max-width: 767px) {
   body.pdp-page {
     padding-bottom: 72px;
@@ -713,7 +710,7 @@ a.pdp-ritual-item-name:focus-visible {
   align-items: center;
   padding: 2px 9px;
   border-radius: 999px;
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.03em;
   background: var(--whiskey);
@@ -730,7 +727,7 @@ a.pdp-ritual-item-name:focus-visible {
   align-items: center;
   min-height: 36px;
   margin-top: 6px;
-  font-size: 0.84rem;
+  font-size: 0.85rem;
   font-weight: 600;
   color: var(--whiskey);
   text-decoration: underline;
@@ -864,7 +861,8 @@ a.pdp-ritual-item-name:focus-visible {
   gap: 12px;
 }
 .pdp-gc textarea {
-  height: 44px;
+  min-height: 64px;
+  height: auto;
   padding: 10px 14px;
 }
 .pdp-gc .gift-optional-grid {
@@ -877,6 +875,10 @@ a.pdp-ritual-item-name:focus-visible {
 }
 .pdp-layout-gc .gift-card-actions {
   margin-top: 2px;
+}
+.pdp-layout-gc .pdp-main-image {
+  border: 1px solid oklch(from var(--whiskey) l c h / 0.45);
+  background: var(--ink);
 }
 .pdp-layout-gc h2 {
   font-size: 1.25rem;
@@ -942,6 +944,9 @@ a.pdp-ritual-item-name:focus-visible {
     border-width: 0;
     border-radius: 0;
     box-shadow: none;
+  }
+  .pdp-layout[data-category="apparel"] .pdp-main-image {
+    object-position: 50% 18%;
   }
   .pdp-layout .pdp-thumbs {
     gap: 8px;
@@ -1057,7 +1062,7 @@ a.pdp-ritual-item-name:focus-visible {
 }
 
 .pdp-blurb {
-  font-size: 0.98rem;
+  font-size: 1rem;
   line-height: 1.6;
   color: var(--paper-dim);
   margin: 0;
@@ -1067,13 +1072,13 @@ a.pdp-ritual-item-name:focus-visible {
 .pdp-freshness-badge {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 14px;
+  gap: 6px;
+  padding: 6px 12px;
   background: oklch(from var(--whiskey) l c h / 0.12);
   border: 1px solid oklch(from var(--whiskey) l c h / 0.35);
   border-radius: 999px;
   color: var(--whiskey);
-  font-size: 0.82rem;
+  font-size: clamp(0.75rem, 3.3vw, 0.82rem);
   font-weight: 600;
   width: fit-content;
 }
@@ -1174,7 +1179,7 @@ a.pdp-ritual-item-name:focus-visible {
 
 .scent-note-card .note-label {
   display: block;
-  font-size: 0.68rem;
+  font-size: 0.72rem;
   text-transform: uppercase;
   letter-spacing: 0.08em;
   font-weight: 700;
@@ -1308,7 +1313,7 @@ a.pdp-ritual-item-name:focus-visible {
 .pdp-fit-help-title {
   font-family: var(--font-display);
   font-size: 1.05rem;
-  font-weight: 600;
+  font-weight: 400;
   color: var(--paper);
   line-height: 1.3;
 }
@@ -1394,10 +1399,6 @@ a.pdp-ritual-item-name:focus-visible {
 }
 
 /* PDP Call to Action */
-.pdp-actions {
-  margin-top: 0.5rem;
-}
-
 .pdp-cta-btn {
   display: inline-flex;
   align-items: center;
@@ -1407,215 +1408,6 @@ a.pdp-ritual-item-name:focus-visible {
   padding: 14px 20px;
   font-size: 1rem;
   font-weight: 700;
-}
-
-/* ── Recently Viewed Products Carousel (R4) ── */
-.recently-viewed-section {
-  position: relative;
-  margin-top: 2.5rem;
-  margin-bottom: 2.5rem;
-}
-
-.recently-viewed-track {
-  display: flex;
-  gap: 1rem;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  scroll-behavior: smooth;
-  padding: 0.5rem 0.25rem 1rem;
-  scrollbar-width: thin;
-  scrollbar-color: var(--whiskey) transparent;
-}
-
-.recently-viewed-track::-webkit-scrollbar {
-  height: 6px;
-}
-
-.recently-viewed-track::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.recently-viewed-track::-webkit-scrollbar-thumb {
-  background: var(--hide);
-  border-radius: 4px;
-}
-
-.recently-viewed-track:focus-visible {
-  outline: 2px solid var(--whiskey);
-  outline-offset: 2px;
-  border-radius: var(--radius-sm);
-}
-
-.recently-viewed-card {
-  scroll-snap-align: start;
-  flex: 0 0 240px;
-  max-width: 240px;
-  background: var(--ink-1);
-  border: 1px solid var(--hide);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  transition:
-    transform 0.2s ease,
-    border-color 0.2s ease,
-    box-shadow 0.2s ease;
-}
-
-.recently-viewed-card:hover,
-.recently-viewed-card:has(:focus-visible) {
-  transform: translateY(-2px);
-  border-color: var(--whiskey);
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
-}
-
-.recently-viewed-card.card-unavailable .recently-viewed-img {
-  opacity: 0.72;
-}
-
-.recently-viewed-media {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 1 / 1;
-  background: var(--ink-2);
-  overflow: hidden;
-}
-
-.recently-viewed-media a {
-  display: block;
-  width: 100%;
-  height: 100%;
-}
-
-.recently-viewed-media .card-flag {
-  top: 8px;
-  left: 8px;
-  max-width: calc(100% - 16px);
-}
-
-.recently-viewed-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  transition: transform 0.3s ease;
-}
-
-.recently-viewed-card:hover .recently-viewed-img {
-  transform: scale(1.03);
-}
-
-.recently-viewed-body {
-  padding: 0.85rem 1rem 1rem;
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-}
-
-.recently-viewed-cat {
-  display: inline-block;
-  font-size: 0.72rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--whiskey);
-  margin-bottom: 0.35rem;
-}
-
-.recently-viewed-title {
-  font-size: 0.95rem;
-  font-family: var(--font-heading);
-  font-weight: 600;
-  line-height: 1.3;
-  margin: 0 0 0.5rem 0;
-  color: var(--paper);
-}
-
-.recently-viewed-title a {
-  color: inherit;
-  text-decoration: none;
-  transition: color 0.15s ease;
-}
-
-.recently-viewed-title a:hover,
-.recently-viewed-title a:focus-visible {
-  color: var(--whiskey);
-  text-decoration: underline;
-}
-
-.recently-viewed-foot {
-  margin-top: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0.5rem;
-  padding-top: 0.6rem;
-  border-top: 1px solid var(--ink-2);
-}
-
-.recently-viewed-foot .variant-pill-group {
-  margin: 0;
-  gap: 6px;
-}
-
-.recently-viewed-foot .variant-select-label {
-  margin-bottom: 4px;
-  font-size: 0.68rem;
-}
-
-.recently-viewed-foot .pdp-variant-option {
-  min-width: 44px;
-  min-height: 44px;
-  padding: 4px 10px;
-  font-size: 0.76rem;
-}
-
-.recently-viewed-foot-row {
-  padding-top: 0;
-  gap: 0.5rem;
-}
-
-.recently-viewed-foot .price {
-  font-size: 0.95rem;
-  font-weight: 700;
-  color: var(--paper);
-}
-
-.recently-viewed-foot .recently-viewed-btn,
-.recently-viewed-foot .yl-notify-toggle {
-  flex: 1 1 100%;
-  width: 100%;
-  font-size: 0.78rem;
-  padding: 6px 10px;
-  min-height: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-}
-
-@media (max-width: 600px) {
-  .recently-viewed-card {
-    flex: 0 0 190px;
-    max-width: 190px;
-  }
-  .recently-viewed-body {
-    padding: 0.7rem 0.75rem 0.85rem;
-  }
-  .recently-viewed-title {
-    font-size: 0.88rem;
-  }
-  .recently-viewed-foot .pdp-variant-option {
-    min-width: 44px;
-    min-height: 44px;
-    padding: 3px 8px;
-    font-size: 0.72rem;
-  }
-  .recently-viewed-foot .recently-viewed-btn,
-  .recently-viewed-foot .yl-notify-toggle {
-    min-height: 44px;
-    font-size: 0.76rem;
-    padding: 6px 8px;
-  }
 }
 
 .pdp-batch-date {
@@ -1642,6 +1434,11 @@ a.pdp-ritual-item-name:focus-visible {
   font-size: 0.78rem;
   color: var(--paper-dim);
   letter-spacing: 0.04em;
+}
+.pdp-size-label::before {
+  content: "·";
+  margin-right: 10px;
+  color: var(--paper-dim);
 }
 .pdp-rating-summary {
   display: inline-flex;
@@ -1675,13 +1472,6 @@ a.pdp-ritual-item-name:focus-visible {
 .pdp-gallery-main:focus-visible {
   outline: 2px solid var(--whiskey);
   outline-offset: 4px;
-}
-.pdp-main-image {
-  width: 100%;
-  height: auto;
-  aspect-ratio: 1 / 1;
-  object-fit: cover;
-  display: block;
 }
 .pdp-thumbs {
   display: flex;
@@ -1864,7 +1654,7 @@ a.pdp-ritual-item-name:focus-visible {
   background: var(--ink-2);
   border: 1px solid var(--hide);
   border-radius: var(--radius);
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   color: var(--paper-dim);
 }
 .pdp-trust li {
@@ -1885,7 +1675,7 @@ a.pdp-ritual-item-name:focus-visible {
   margin: 8px 0 0;
 }
 .pdp-etsy-proof {
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   color: var(--paper-dim);
   margin: 14px 0 0;
 }
@@ -1979,7 +1769,7 @@ a.pdp-ritual-item-name:focus-visible {
     padding: 10px 12px 12px;
   }
   .pdp-related .related-card h3 {
-    font-size: 0.98rem;
+    font-size: 1rem;
     line-height: 1.25;
     overflow-wrap: anywhere;
   }

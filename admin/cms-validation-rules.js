@@ -21,41 +21,20 @@
 (function (root) {
   "use strict";
 
-  var sharedUtils =
-    (root && root.YL_UTILS) ||
-    (typeof require === "function"
-      ? (function () {
-          try {
-            return require("../assets/js/storefront-utils.js");
-          } catch {
-            return null;
-          }
-        })()
-      : null);
+  function loadModule(globalName, modulePath) {
+    try {
+      return (
+        (root && root[globalName]) || (typeof require === "function" ? require(modulePath) : null)
+      );
+    } catch {
+      return null;
+    }
+  }
 
-  var workshopUtils =
-    (root && root.YL_WORKSHOP_UTILS) ||
-    (typeof require === "function"
-      ? (function () {
-          try {
-            return require("../assets/js/workshop-utils.js");
-          } catch {
-            return null;
-          }
-        })()
-      : null);
-
-  var searchQueryPolicy =
-    (root && root.SearchQueryPolicy) ||
-    (typeof require === "function"
-      ? (function () {
-          try {
-            return require("./search-query-policy.js");
-          } catch {
-            return null;
-          }
-        })()
-      : null);
+  var sharedUtils = loadModule("YL_UTILS", "../assets/js/storefront-utils.js");
+  var cardUtils = loadModule("YL_CARD_UTILS", "../assets/js/product-card-utils.js");
+  var workshopUtils = loadModule("YL_WORKSHOP_UTILS", "../assets/js/workshop-utils.js");
+  var searchQueryPolicy = loadModule("SearchQueryPolicy", "./search-query-policy.js");
 
   function safeLinkUrl(url) {
     if (sharedUtils && typeof sharedUtils.safeLinkUrl === "function") {
@@ -89,6 +68,9 @@
   function instagramPermalink(url) {
     if (sharedUtils && typeof sharedUtils.instagramPermalink === "function") {
       return sharedUtils.instagramPermalink(url);
+    }
+    if (cardUtils && typeof cardUtils.instagramPermalink === "function") {
+      return cardUtils.instagramPermalink(url);
     }
     var cleaned = url ? String(url).trim() : "";
     return /^https:\/\/(?:www\.)?instagram\.com\/(?:p|reel|tv)\/[A-Za-z0-9_-]+(?:\/)?(?:[?#].*)?$/i.test(
@@ -882,10 +864,10 @@
         makeIssue(
           "seasonal-notice-show-in-header",
           "error",
-          "Show in header banner",
+          "Show banner at top of site",
           "site.seasonalNotice.showInHeader",
           "site.seasonalNotice.showInHeader must be true or false.",
-          "Toggle 'Show in header banner' on or off."
+          "Toggle 'Show banner at top of site' on or off."
         )
       );
     }
@@ -2718,15 +2700,17 @@
           continue;
         }
         if (
-          opt.scoreWeight !== undefined &&
+          q.type !== "multi" &&
           (typeof opt.scoreWeight !== "number" ||
             !Number.isFinite(opt.scoreWeight) ||
             opt.scoreWeight <= 0)
         ) {
           var rawWeight =
-            typeof opt.scoreWeight === "string"
-              ? '"' + opt.scoreWeight + '"'
-              : String(opt.scoreWeight);
+            opt.scoreWeight === undefined
+              ? "missing"
+              : typeof opt.scoreWeight === "string"
+                ? '"' + opt.scoreWeight + '"'
+                : String(opt.scoreWeight);
           issues.push(
             makeIssue(
               "quiz-invalid-score-weight",
@@ -3190,10 +3174,10 @@
         makeIssue(
           "quiz-copy-prescription",
           "error",
-          "Quiz subtitle",
+          "Banner subtitle",
           "subtitle",
-          'Quiz subtitle uses the word "prescription", which reads like a medical claim.',
-          'Replace "prescription" with "match" or "recommendation" in the Quiz subtitle.'
+          'Banner subtitle uses the word "prescription", which reads like a medical claim.',
+          'Replace "prescription" with "match" or "recommendation" in the Banner subtitle.'
         )
       );
     }
@@ -3203,10 +3187,10 @@
         makeIssue(
           "quiz-copy-prescription",
           "error",
-          "Quiz popup subtitle",
+          "Quiz window subtitle",
           "modalSubtitle",
-          'Quiz popup subtitle uses the word "prescription", which reads like a medical claim.',
-          'Replace "prescription" with "match" or "recommendation" in the Quiz popup subtitle.'
+          'Quiz window subtitle uses the word "prescription", which reads like a medical claim.',
+          'Replace "prescription" with "match" or "recommendation" in the Quiz window subtitle.'
         )
       );
     }
@@ -3417,7 +3401,7 @@
                 ' or more", which does not match your new $' +
                 activeThreshold +
                 " threshold.",
-              'After saving Store Settings, open Site Content and update the Announcement bar text to say "orders of $' +
+              'After saving Store Settings, open Site Content and update the Banner wording to say "orders of $' +
                 activeThreshold +
                 ' or more".'
             )
@@ -3444,7 +3428,7 @@
         makeIssue(
           "shipping-over-dollar-wording",
           "error",
-          "Announcement bar text",
+          "Banner wording",
           "site.announcement.text",
           'Announcement bar says "over $..." instead of "$... or more", which leaves orders at the exact threshold unclear.',
           'Change "over $..." to "orders of $... or more" so it matches how free shipping applies at checkout.'
@@ -3464,14 +3448,14 @@
             makeIssue(
               "shipping-threshold-mismatch",
               "error",
-              "Announcement bar text",
+              "Banner wording",
               "site.announcement.text",
               'Announcement bar says "orders of $' +
                 promised[i] +
                 ' or more", which does not match the active free-shipping threshold ($' +
                 activeThreshold +
                 ").",
-              'Update the Announcement bar text to say "orders of $' +
+              'Update the Banner wording to say "orders of $' +
                 activeThreshold +
                 ' or more", or update Free Shipping Threshold in Store Settings first.'
             )
@@ -3692,6 +3676,85 @@
           "Optional: update or remove that post in Social Feed so shoppers aren't sent to a paused product."
         )
       );
+    }
+
+    // 8. catalog-config.json shop.freeGift.options
+    var freeGift =
+      ctx.freeGift && typeof ctx.freeGift === "object" && !Array.isArray(ctx.freeGift)
+        ? ctx.freeGift
+        : null;
+    if (freeGift && freeGift.enabled !== false) {
+      var rawFgThreshold = freeGift.threshold;
+      var fgThreshold =
+        rawFgThreshold === null || rawFgThreshold === undefined || rawFgThreshold === ""
+          ? NaN
+          : Number(rawFgThreshold);
+      if (Number.isFinite(fgThreshold) && fgThreshold > 0 && Array.isArray(freeGift.options)) {
+        var fgOptions = [];
+        for (var fgIdx = 0; fgIdx < freeGift.options.length; fgIdx++) {
+          var fgOpt =
+            typeof freeGift.options[fgIdx] === "string" ? freeGift.options[fgIdx].trim() : "";
+          if (fgOpt && fgOptions.indexOf(fgOpt) === -1) {
+            fgOptions.push(fgOpt);
+          }
+        }
+        if (fgOptions.indexOf(id) !== -1) {
+          var otherFgIds = fgOptions.filter(function (optId) {
+            return optId !== id;
+          });
+          var fgLookup = {};
+          if (ctx.productsById && typeof ctx.productsById === "object") {
+            var mapKeys = Object.keys(ctx.productsById);
+            for (var mk = 0; mk < mapKeys.length; mk++) {
+              fgLookup[mapKeys[mk]] = ctx.productsById[mapKeys[mk]];
+            }
+          }
+          for (var fp = 0; fp < products.length; fp++) {
+            if (products[fp] && products[fp].id) {
+              fgLookup[products[fp].id] = products[fp];
+            }
+          }
+          var remainingAvailable = 0;
+          for (var oi = 0; oi < otherFgIds.length; oi++) {
+            var otherProd = fgLookup[otherFgIds[oi]];
+            if (
+              otherProd &&
+              otherProd.draft !== true &&
+              !otherProd.comingSoon &&
+              otherProd.inStock !== false &&
+              !(typeof otherProd.stock === "number" && otherProd.stock <= 0)
+            ) {
+              remainingAvailable++;
+            }
+          }
+          var leavesZeroOptions =
+            otherFgIds.length === 0 || (!ctx.liveDataUnavailable && remainingAvailable === 0);
+          issues.push(
+            makeIssue(
+              "product-draft-referenced-free-gift",
+              "warning",
+              "Save as draft",
+              "draft",
+              leavesZeroOptions
+                ? "'" +
+                    productLabel +
+                    "' is listed in Free gift options (shop.freeGift.options), and drafting it leaves zero live in-stock free gift options."
+                : "'" +
+                    productLabel +
+                    "' is listed in Free gift options (shop.freeGift.options).",
+              leavesZeroOptions
+                ? "Heads up: the site build will remove '" +
+                    productLabel +
+                    "' from compiled free gift options and hide the milestone free gift tier while no live in-stock option remains. Add another in-stock option under Shop & Catalog Settings -> Free gift, or publish '" +
+                    productLabel +
+                    "' again to restore it."
+                : "Heads up: the site build will automatically remove '" +
+                    productLabel +
+                    "' from compiled free gift options while it is a draft and restore it when you publish it again."
+            )
+          );
+        }
+      }
     }
 
     return issues;
@@ -3984,70 +4047,37 @@
       return issues;
     }
 
-    var rawPrice = giftWrap.price;
-    var isBlankPrice =
-      rawPrice === null ||
-      rawPrice === undefined ||
-      (typeof rawPrice === "string" && !rawPrice.trim());
+    function pushGiftWrapPriceError(message) {
+      issues.push(
+        makeIssue(
+          "gift-wrap-price",
+          "error",
+          "Gift wrapping -> Gift wrap price",
+          "shop.giftWrap.price",
+          message,
+          "Enter a positive price from $0.01 to $100.00, or toggle Enable gift wrapping off."
+        )
+      );
+    }
 
-    if (isBlankPrice) {
-      issues.push(
-        makeIssue(
-          "gift-wrap-price",
-          "error",
-          "Gift wrapping -> Gift wrap price",
-          "shop.giftWrap.price",
-          "Gift wrap price is required when gift wrapping is enabled — a blank price hides gift wrapping in the cart drawer and Stripe Checkout.",
-          "Enter a positive price from $0.01 to $100.00, or toggle Enable gift wrapping off."
-        )
+    var rawPrice = giftWrap.price;
+    var parsedPrice = Number(rawPrice);
+    if (rawPrice == null || (typeof rawPrice === "string" && !rawPrice.trim())) {
+      pushGiftWrapPriceError(
+        "Gift wrap price is required when gift wrapping is enabled — a blank price hides gift wrapping in the cart drawer and Stripe Checkout."
       );
-    } else if (typeof rawPrice === "boolean" || typeof rawPrice === "object") {
-      issues.push(
-        makeIssue(
-          "gift-wrap-price",
-          "error",
-          "Gift wrapping -> Gift wrap price",
-          "shop.giftWrap.price",
-          "Gift wrap price must be a number between $0.01 and $100.00.",
-          "Enter a positive price from $0.01 to $100.00, or toggle Enable gift wrapping off."
-        )
+    } else if (
+      typeof rawPrice === "boolean" ||
+      typeof rawPrice === "object" ||
+      !Number.isFinite(parsedPrice)
+    ) {
+      pushGiftWrapPriceError("Gift wrap price must be a number between $0.01 and $100.00.");
+    } else if (parsedPrice < 0.01) {
+      pushGiftWrapPriceError(
+        "Gift wrap price must be at least $0.01 when gift wrapping is enabled — a $0 or negative price hides gift wrapping at runtime."
       );
-    } else {
-      var parsedPrice = Number(rawPrice);
-      if (!Number.isFinite(parsedPrice)) {
-        issues.push(
-          makeIssue(
-            "gift-wrap-price",
-            "error",
-            "Gift wrapping -> Gift wrap price",
-            "shop.giftWrap.price",
-            "Gift wrap price must be a number between $0.01 and $100.00.",
-            "Enter a positive price from $0.01 to $100.00, or toggle Enable gift wrapping off."
-          )
-        );
-      } else if (parsedPrice < 0.01) {
-        issues.push(
-          makeIssue(
-            "gift-wrap-price",
-            "error",
-            "Gift wrapping -> Gift wrap price",
-            "shop.giftWrap.price",
-            "Gift wrap price must be at least $0.01 when gift wrapping is enabled — a $0 or negative price hides gift wrapping at runtime.",
-            "Enter a positive price from $0.01 to $100.00, or toggle Enable gift wrapping off."
-          )
-        );
-      } else if (parsedPrice > 100) {
-        issues.push(
-          makeIssue(
-            "gift-wrap-price",
-            "error",
-            "Gift wrapping -> Gift wrap price",
-            "shop.giftWrap.price",
-            "Gift wrap price cannot exceed $100.00.",
-            "Enter a positive price from $0.01 to $100.00, or toggle Enable gift wrapping off."
-          )
-        );
-      }
+    } else if (parsedPrice > 100) {
+      pushGiftWrapPriceError("Gift wrap price cannot exceed $100.00.");
     }
 
     var rawLabel = giftWrap.label;
@@ -4062,6 +4092,601 @@
           "Enter a custom Gift wrap label if you want different copy, or leave it blank to use the default."
         )
       );
+    }
+
+    return issues;
+  }
+
+  function formatTaxonomyNameList(items) {
+    if (!Array.isArray(items) || !items.length) return "";
+    return items.join(", ");
+  }
+
+  function formatTaxonomyGroupCount(count, singular, plural, names) {
+    var label = count + " " + (count === 1 ? singular : plural);
+    var formattedNames = formatTaxonomyNameList(names);
+    return formattedNames ? label + " (" + formattedNames + ")" : label;
+  }
+
+  function joinNaturalList(parts) {
+    if (!parts.length) return "";
+    if (parts.length === 1) return parts[0];
+    if (parts.length === 2) return parts[0] + " and " + parts[1];
+    return parts.slice(0, -1).join(", ") + ", and " + parts[parts.length - 1];
+  }
+
+  function formatTaxonomyEntityLabel(id, lookupMap, fallbackPrefix) {
+    var existing =
+      lookupMap && Object.prototype.hasOwnProperty.call(lookupMap, id) ? lookupMap[id] : null;
+    var displayName =
+      existing && typeof existing.label === "string" && existing.label.trim()
+        ? existing.label.trim()
+        : existing && typeof existing.name === "string" && existing.name.trim()
+          ? existing.name.trim()
+          : "";
+    if (displayName && displayName !== id) {
+      return fallbackPrefix + " '" + displayName + "' (" + id + ")";
+    }
+    return fallbackPrefix + " '" + id + "'";
+  }
+
+  /**
+   * Warns when saving storeConfig removes a category or concern/vibe that is
+   * still referenced by published products, bundles, or quiz answers.
+   * Non-blocking ("warning") so intentional catalog restructures can still save.
+   */
+  function validateStoreConfigTaxonomyReferences(configData, context) {
+    var issues = [];
+    if (!configData || typeof configData !== "object") return issues;
+    var ctx = context || {};
+    if (ctx.liveDataUnavailable) return issues;
+
+    var hasCategories = Array.isArray(configData.categories);
+    var hasConcerns = Array.isArray(configData.concerns);
+    if (!hasCategories && !hasConcerns) return issues;
+
+    var products = Array.isArray(ctx.products) ? ctx.products : [];
+    var bundles = Array.isArray(configData.bundles) ? configData.bundles : [];
+    var quiz = ctx.quiz && typeof ctx.quiz === "object" ? ctx.quiz : null;
+    var questions = quiz ? quiz.questions || quiz.steps || [] : [];
+
+    if (hasCategories) {
+      var activeCategoryMap = {};
+      for (var c = 0; c < configData.categories.length; c++) {
+        var catEntry = configData.categories[c];
+        var catId = catEntry && typeof catEntry.id === "string" ? catEntry.id.trim() : "";
+        if (catId) activeCategoryMap[catId] = true;
+      }
+
+      var missingCategoryOrder = [];
+      var missingCategoryRefs = {};
+      function getCategoryBucket(id) {
+        if (!Object.prototype.hasOwnProperty.call(missingCategoryRefs, id)) {
+          missingCategoryOrder.push(id);
+          missingCategoryRefs[id] = {
+            products: [],
+            productKeys: {},
+            quizAnswers: [],
+            quizKeys: {}
+          };
+        }
+        return missingCategoryRefs[id];
+      }
+
+      for (var p = 0; p < products.length; p++) {
+        var prod = products[p];
+        if (!prod || typeof prod !== "object" || prod.draft === true) continue;
+        var prodCat = typeof prod.category === "string" ? prod.category.trim() : "";
+        if (!prodCat || activeCategoryMap[prodCat]) continue;
+        var prodBucket = getCategoryBucket(prodCat);
+        var prodKey = prod.id ? String(prod.id) : "#" + p;
+        if (!prodBucket.productKeys[prodKey]) {
+          prodBucket.productKeys[prodKey] = true;
+          prodBucket.products.push(prod.name || prod.id || "Product #" + (p + 1));
+        }
+      }
+
+      if (Array.isArray(questions)) {
+        for (var qIdx = 0; qIdx < questions.length; qIdx++) {
+          var q = questions[qIdx];
+          if (!q || !Array.isArray(q.options)) continue;
+          for (var oIdx = 0; oIdx < q.options.length; oIdx++) {
+            var opt = q.options[oIdx];
+            if (!opt || !Array.isArray(opt.categories)) continue;
+            var optLabel = opt.label || opt.value || "Option #" + (oIdx + 1);
+            var optKey = qIdx + ":" + oIdx;
+            for (var oc = 0; oc < opt.categories.length; oc++) {
+              var optCat = typeof opt.categories[oc] === "string" ? opt.categories[oc].trim() : "";
+              if (!optCat || activeCategoryMap[optCat]) continue;
+              var qBucket = getCategoryBucket(optCat);
+              if (!qBucket.quizKeys[optKey]) {
+                qBucket.quizKeys[optKey] = true;
+                qBucket.quizAnswers.push(optLabel);
+              }
+            }
+          }
+        }
+      }
+
+      for (var mc = 0; mc < missingCategoryOrder.length; mc++) {
+        var missingCatId = missingCategoryOrder[mc];
+        var catRefs = missingCategoryRefs[missingCatId];
+        var catParts = [];
+        var catFixTargets = [];
+        if (catRefs.products.length) {
+          catParts.push(
+            formatTaxonomyGroupCount(catRefs.products.length, "product", "products", catRefs.products)
+          );
+          catFixTargets.push("those products");
+        }
+        if (catRefs.quizAnswers.length) {
+          catParts.push(
+            formatTaxonomyGroupCount(
+              catRefs.quizAnswers.length,
+              "quiz answer",
+              "quiz answers",
+              catRefs.quizAnswers
+            )
+          );
+          catFixTargets.push("those quiz answers");
+        }
+        if (!catParts.length) continue;
+
+        issues.push(
+          makeIssue(
+            "store-config-removed-category-in-use",
+            "warning",
+            "Product categories",
+            "categories",
+            formatTaxonomyEntityLabel(missingCatId, ctx.categoriesById, "Category") +
+              " is still used by " +
+              joinNaturalList(catParts) +
+              ". Removing it will orphan those products from shop category filters and strip the category from quiz answers.",
+            "Keep this category, or reassign " +
+              joinNaturalList(catFixTargets) +
+              " to another category before removing it."
+          )
+        );
+      }
+    }
+
+    if (hasConcerns) {
+      var activeConcernMap = {};
+      for (var v = 0; v < configData.concerns.length; v++) {
+        var concernEntry = configData.concerns[v];
+        var concernId =
+          concernEntry && typeof concernEntry.id === "string" ? concernEntry.id.trim() : "";
+        if (concernId) activeConcernMap[concernId] = true;
+      }
+
+      var missingConcernOrder = [];
+      var missingConcernRefs = {};
+      function getConcernBucket(id) {
+        if (!Object.prototype.hasOwnProperty.call(missingConcernRefs, id)) {
+          missingConcernOrder.push(id);
+          missingConcernRefs[id] = {
+            products: [],
+            productKeys: {},
+            bundles: [],
+            bundleKeys: {},
+            quizAnswers: [],
+            quizKeys: {}
+          };
+        }
+        return missingConcernRefs[id];
+      }
+
+      for (var cp = 0; cp < products.length; cp++) {
+        var cProd = products[cp];
+        if (!cProd || typeof cProd !== "object" || cProd.draft === true) continue;
+        if (!Array.isArray(cProd.concerns)) continue;
+        var cProdKey = cProd.id ? String(cProd.id) : "#" + cp;
+        var cProdLabel = cProd.name || cProd.id || "Product #" + (cp + 1);
+        for (var pc = 0; pc < cProd.concerns.length; pc++) {
+          var prodConcern =
+            typeof cProd.concerns[pc] === "string" ? cProd.concerns[pc].trim() : "";
+          if (!prodConcern || activeConcernMap[prodConcern]) continue;
+          var cpBucket = getConcernBucket(prodConcern);
+          if (!cpBucket.productKeys[cProdKey]) {
+            cpBucket.productKeys[cProdKey] = true;
+            cpBucket.products.push(cProdLabel);
+          }
+        }
+      }
+
+      for (var b = 0; b < bundles.length; b++) {
+        var bundle = bundles[b];
+        if (!bundle || typeof bundle !== "object" || !Array.isArray(bundle.concerns)) continue;
+        var bKey = bundle.id ? String(bundle.id) : "#" + b;
+        var bLabel = bundle.name || bundle.id || "Gift Bundle #" + (b + 1);
+        for (var bc = 0; bc < bundle.concerns.length; bc++) {
+          var bundleConcern =
+            typeof bundle.concerns[bc] === "string" ? bundle.concerns[bc].trim() : "";
+          if (!bundleConcern || activeConcernMap[bundleConcern]) continue;
+          var bBucket = getConcernBucket(bundleConcern);
+          if (!bBucket.bundleKeys[bKey]) {
+            bBucket.bundleKeys[bKey] = true;
+            bBucket.bundles.push(bLabel);
+          }
+        }
+      }
+
+      if (Array.isArray(questions)) {
+        for (var cqIdx = 0; cqIdx < questions.length; cqIdx++) {
+          var cq = questions[cqIdx];
+          if (!cq || !Array.isArray(cq.options)) continue;
+          for (var coIdx = 0; coIdx < cq.options.length; coIdx++) {
+            var cOpt = cq.options[coIdx];
+            if (!cOpt || typeof cOpt !== "object") continue;
+            var cOptLabel = cOpt.label || cOpt.value || "Option #" + (coIdx + 1);
+            var cOptKey = cqIdx + ":" + coIdx;
+
+            if (Array.isArray(cOpt.concerns)) {
+              for (var ov = 0; ov < cOpt.concerns.length; ov++) {
+                var optConcern =
+                  typeof cOpt.concerns[ov] === "string" ? cOpt.concerns[ov].trim() : "";
+                if (!optConcern || activeConcernMap[optConcern]) continue;
+                var ovBucket = getConcernBucket(optConcern);
+                if (!ovBucket.quizKeys[cOptKey]) {
+                  ovBucket.quizKeys[cOptKey] = true;
+                  ovBucket.quizAnswers.push(cOptLabel);
+                }
+              }
+            }
+
+            var shopConcern =
+              typeof cOpt.shopConcern === "string" ? cOpt.shopConcern.trim() : "";
+            if (shopConcern && !activeConcernMap[shopConcern]) {
+              var scBucket = getConcernBucket(shopConcern);
+              if (!scBucket.quizKeys[cOptKey]) {
+                scBucket.quizKeys[cOptKey] = true;
+                scBucket.quizAnswers.push(cOptLabel);
+              }
+            }
+          }
+        }
+      }
+
+      for (var mv = 0; mv < missingConcernOrder.length; mv++) {
+        var missingConcernId = missingConcernOrder[mv];
+        var concernRefs = missingConcernRefs[missingConcernId];
+        var concernParts = [];
+        var concernFixTargets = [];
+        if (concernRefs.products.length) {
+          concernParts.push(
+            formatTaxonomyGroupCount(
+              concernRefs.products.length,
+              "product",
+              "products",
+              concernRefs.products
+            )
+          );
+          concernFixTargets.push("those products");
+        }
+        if (concernRefs.bundles.length) {
+          concernParts.push(
+            formatTaxonomyGroupCount(
+              concernRefs.bundles.length,
+              "gift set",
+              "gift sets",
+              concernRefs.bundles
+            )
+          );
+          concernFixTargets.push("those gift sets");
+        }
+        if (concernRefs.quizAnswers.length) {
+          concernParts.push(
+            formatTaxonomyGroupCount(
+              concernRefs.quizAnswers.length,
+              "quiz answer",
+              "quiz answers",
+              concernRefs.quizAnswers
+            )
+          );
+          concernFixTargets.push("those quiz answers");
+        }
+        if (!concernParts.length) continue;
+
+        issues.push(
+          makeIssue(
+            "store-config-removed-concern-in-use",
+            "warning",
+            "Vibe filters",
+            "concerns",
+            formatTaxonomyEntityLabel(missingConcernId, ctx.concernsById, "Vibe") +
+              " is still used by " +
+              joinNaturalList(concernParts) +
+              ". Removing it will drop this vibe filter from those items and strip it from quiz routing.",
+            "Keep this vibe filter, or update " +
+              joinNaturalList(concernFixTargets) +
+              " to another vibe before removing it."
+          )
+        );
+      }
+    }
+
+    return issues;
+  }
+
+  /**
+   * Validates shop.freeGift settings in assets/data/catalog-config.json.
+   *
+   * Mirrors admin/config.yml bounds (threshold integer 0..1000), warns on
+   * blank names or drafted/out-of-stock/coming-soon options, blocks unknown
+   * or duplicate option IDs, and blocks non-empty option lists with zero live
+   * in-stock products so the storefront milestone bar never promises a gift
+   * that cart.js / workers/checkout.js silently drop.
+   */
+  function validateFreeGift(freeGift, context) {
+    var issues = [];
+    if (freeGift === null || freeGift === undefined || freeGift === false) return issues;
+
+    if (typeof freeGift !== "object" || Array.isArray(freeGift)) {
+      issues.push(
+        makeIssue(
+          "free-gift-object",
+          "error",
+          "Free gift",
+          "shop.freeGift",
+          "Free gift settings are malformed and could not be read.",
+          "Re-enter the Free gift threshold, name, and options in Shop & Catalog Settings."
+        )
+      );
+      return issues;
+    }
+
+    if (freeGift.enabled === false) {
+      return issues;
+    }
+
+    var ctx = context || {};
+    var rawThreshold = freeGift.threshold;
+    var isBlankThreshold =
+      rawThreshold === null ||
+      rawThreshold === undefined ||
+      (typeof rawThreshold === "string" && !rawThreshold.trim());
+    var thresholdValid = false;
+    var parsedThreshold = NaN;
+
+    if (isBlankThreshold || typeof rawThreshold === "boolean" || typeof rawThreshold === "object") {
+      issues.push(
+        makeIssue(
+          "free-gift-threshold",
+          "error",
+          "Free gift -> Free gift threshold",
+          "shop.freeGift.threshold",
+          "Free gift threshold must be a whole dollar amount from $0 to $1,000.",
+          "Enter a whole number from 0 to 1000 (enter 0 to turn the free gift off)."
+        )
+      );
+    } else {
+      parsedThreshold = Number(rawThreshold);
+      if (!Number.isFinite(parsedThreshold)) {
+        issues.push(
+          makeIssue(
+            "free-gift-threshold",
+            "error",
+            "Free gift -> Free gift threshold",
+            "shop.freeGift.threshold",
+            "Free gift threshold must be a whole dollar amount from $0 to $1,000.",
+            "Enter a whole number from 0 to 1000 (enter 0 to turn the free gift off)."
+          )
+        );
+      } else if (!Number.isInteger(parsedThreshold)) {
+        issues.push(
+          makeIssue(
+            "free-gift-threshold",
+            "error",
+            "Free gift -> Free gift threshold",
+            "shop.freeGift.threshold",
+            "Free gift threshold must be a whole dollar amount without cents.",
+            "Enter a whole number from 0 to 1000 (enter 0 to turn the free gift off)."
+          )
+        );
+      } else if (parsedThreshold < 0) {
+        issues.push(
+          makeIssue(
+            "free-gift-threshold",
+            "error",
+            "Free gift -> Free gift threshold",
+            "shop.freeGift.threshold",
+            "Free gift threshold cannot be negative.",
+            "Enter 0 to turn the free gift off, or a whole dollar amount from $1 to $1,000."
+          )
+        );
+      } else if (parsedThreshold > 1000) {
+        issues.push(
+          makeIssue(
+            "free-gift-threshold",
+            "error",
+            "Free gift -> Free gift threshold",
+            "shop.freeGift.threshold",
+            "Free gift threshold cannot exceed $1,000.",
+            "Enter a whole dollar amount from $0 to $1,000."
+          )
+        );
+      } else {
+        thresholdValid = true;
+      }
+    }
+
+    // Threshold 0 turns the promotion off cleanly with zero free gift errors or warnings.
+    if (thresholdValid && parsedThreshold === 0) {
+      return issues;
+    }
+
+    var rawName = freeGift.name;
+    if (typeof rawName !== "string" || !rawName.trim()) {
+      issues.push(
+        makeIssue(
+          "free-gift-name-blank",
+          "warning",
+          "Free gift -> Free gift name",
+          "shop.freeGift.name",
+          'Free gift name is blank, so the storefront will fall back to "Free Handcrafted Pocket Salve".',
+          "Enter a custom Free gift name if you want different copy, or leave it blank to use the default."
+        )
+      );
+    }
+
+    if (freeGift.options !== undefined && freeGift.options !== null) {
+      if (!Array.isArray(freeGift.options)) {
+        issues.push(
+          makeIssue(
+            "free-gift-options-array",
+            "error",
+            "Free gift -> Free gift options",
+            "shop.freeGift.options",
+            "Free gift options must be a list of product IDs.",
+            "Select one or more products in Free gift options, or clear the list."
+          )
+        );
+      } else if (freeGift.options.length > 0) {
+        var seenOptionIds = {};
+        var uniqueOptionIds = [];
+        var hasMalformedOption = false;
+
+        for (var i = 0; i < freeGift.options.length; i++) {
+          var rawOpt = freeGift.options[i];
+          var optId = typeof rawOpt === "string" ? rawOpt.trim() : "";
+          if (!optId) {
+            hasMalformedOption = true;
+            issues.push(
+              makeIssue(
+                "free-gift-option-unknown",
+                "error",
+                "Free gift -> Free gift options",
+                "shop.freeGift.options",
+                "Free gift option #" + (i + 1) + " is blank or invalid.",
+                "Remove the blank entry and select active products in Free gift options."
+              )
+            );
+            continue;
+          }
+          if (seenOptionIds[optId]) {
+            issues.push(
+              makeIssue(
+                "free-gift-option-duplicate",
+                "error",
+                "Free gift -> Free gift options",
+                "shop.freeGift.options",
+                'Free gift option "' + optId + '" is listed more than once.',
+                "Remove the duplicate product from Free gift options."
+              )
+            );
+            continue;
+          }
+          seenOptionIds[optId] = true;
+          uniqueOptionIds.push(optId);
+        }
+
+        // Skip cross-file product lookups gracefully when offline or catalog data wasn't loaded.
+        var hasCatalogData =
+          !ctx.liveDataUnavailable &&
+          ((ctx.productsById && typeof ctx.productsById === "object") ||
+            Array.isArray(ctx.products));
+
+        if (hasCatalogData) {
+          var productsMap = {};
+          if (ctx.productsById && typeof ctx.productsById === "object") {
+            var pKeys = Object.keys(ctx.productsById);
+            for (var pk = 0; pk < pKeys.length; pk++) {
+              productsMap[pKeys[pk]] = ctx.productsById[pKeys[pk]];
+            }
+          }
+          if (Array.isArray(ctx.products)) {
+            for (var pi = 0; pi < ctx.products.length; pi++) {
+              var prodEntry = ctx.products[pi];
+              if (prodEntry && prodEntry.id && !productsMap[prodEntry.id]) {
+                productsMap[prodEntry.id] = prodEntry;
+              }
+            }
+          }
+
+          var availableCount = 0;
+          for (var u = 0; u < uniqueOptionIds.length; u++) {
+            var id = uniqueOptionIds[u];
+            var prod = productsMap[id];
+            var draftProd = getDraftProduct(ctx, id);
+
+            if ((prod && prod.draft === true) || (!prod && draftProd)) {
+              var draftEntry = prod && prod.draft === true ? prod : draftProd;
+              var draftLabel =
+                draftEntry && draftEntry.name ? draftEntry.name + " (" + id + ")" : id;
+              issues.push(
+                makeIssue(
+                  "free-gift-option-draft",
+                  "warning",
+                  "Free gift -> Free gift options",
+                  "shop.freeGift.options",
+                  'Free gift option "' +
+                    draftLabel +
+                    '" is saved as a draft and is hidden from shoppers.',
+                  "Publish the product again to restore it as a free gift option, or remove it from Free gift options."
+                )
+              );
+            } else if (!prod) {
+              issues.push(
+                makeIssue(
+                  "free-gift-option-unknown",
+                  "error",
+                  "Free gift -> Free gift options",
+                  "shop.freeGift.options",
+                  'Free gift option "' + id + '" does not match any product in the catalog.',
+                  "Remove the unknown product ID and choose active products in Free gift options."
+                )
+              );
+            } else {
+              var prodLabel = prod.name ? prod.name + " (" + id + ")" : id;
+              var isComingSoon = Boolean(prod.comingSoon);
+              var isOutOfStock =
+                prod.inStock === false || (typeof prod.stock === "number" && prod.stock <= 0);
+              if (isComingSoon) {
+                issues.push(
+                  makeIssue(
+                    "free-gift-option-coming-soon",
+                    "warning",
+                    "Free gift -> Free gift options",
+                    "shop.freeGift.options",
+                    'Free gift option "' +
+                      prodLabel +
+                      '" is marked Coming soon and is hidden from shoppers.',
+                    "Launch the product or pick an in-stock product in Free gift options."
+                  )
+                );
+              } else if (isOutOfStock) {
+                issues.push(
+                  makeIssue(
+                    "free-gift-option-out-of-stock",
+                    "warning",
+                    "Free gift -> Free gift options",
+                    "shop.freeGift.options",
+                    'Free gift option "' +
+                      prodLabel +
+                      '" is out of stock and is hidden from shoppers.',
+                    "Restock the product or pick another in-stock product in Free gift options."
+                  )
+                );
+              } else {
+                availableCount++;
+              }
+            }
+          }
+
+          if ((uniqueOptionIds.length > 0 || hasMalformedOption) && availableCount === 0) {
+            issues.push(
+              makeIssue(
+                "free-gift-no-available-options",
+                "error",
+                "Free gift -> Free gift options",
+                "shop.freeGift.options",
+                "None of the configured Free gift options are currently published and in stock, so shoppers who reach the threshold would receive no gift.",
+                "Add at least one published, in-stock product to Free gift options, restock/publish an existing option, or set Free gift threshold to 0 to pause the promotion."
+              )
+            );
+          }
+        }
+      }
     }
 
     return issues;
@@ -4089,6 +4714,14 @@
           liveDataUnavailable: ctx.liveDataUnavailable
         })
       )
+      .concat(
+        validateFreeGift(data.shop && data.shop.freeGift, {
+          products: ctx.products,
+          productsById: ctx.productsById,
+          draftProductsById: ctx.draftProductsById,
+          liveDataUnavailable: ctx.liveDataUnavailable
+        })
+      )
       .concat(validateGiftWrap(data.shop && data.shop.giftWrap))
       .concat(
         validateBundles(data.bundles, {
@@ -4098,6 +4731,7 @@
           includeBundleDiscountWarnings: true
         })
       )
+      .concat(validateStoreConfigTaxonomyReferences(data, ctx))
       .concat(validateStoreFaq(data.faq))
       .concat(validateShippingCopy(data, ctx));
   }
@@ -4564,7 +5198,7 @@
     howToApply: "How to apply",
     ingredientsNote: "Ingredients note",
     extraSynonyms: "Extra search words",
-    modalSubtitle: "Quiz popup subtitle"
+    modalSubtitle: "Quiz window subtitle"
   };
 
   function humanizeFieldKey(key) {
@@ -4761,6 +5395,7 @@
     isCustomBoxEligibleProduct: isCustomBoxEligibleProduct,
     countEligibleCustomBoxProducts: countEligibleCustomBoxProducts,
     validateCustomBox: validateCustomBox,
+    validateFreeGift: validateFreeGift,
     validateGiftWrap: validateGiftWrap,
     validateSearchExtraSynonyms: validateSearchExtraSynonyms,
     validateEventDateRanges: validateEventDateRanges,
@@ -4782,6 +5417,7 @@
     validateSerpDescription: validateSerpDescription,
     validateSerpUniqueness: validateSerpUniqueness,
     validateProduct: validateProduct,
+    validateStoreConfigTaxonomyReferences: validateStoreConfigTaxonomyReferences,
     validateStoreConfig: validateStoreConfig,
     validateContent: validateContent,
     validateReviews: validateReviews,

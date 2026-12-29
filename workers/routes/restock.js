@@ -49,11 +49,18 @@ import {
   escapeHtml,
   json,
   readJson,
+  resolveSiteOrigin,
   stripControlChars
 } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { loadProductIndex, loadSiteSettings } from "../state/site-data.js";
-import { isOptionCounted, optionKey, optionsOf, productStock } from "../state/stock-units.js";
+import {
+  findVariantOption,
+  isOptionCounted,
+  optionKey,
+  optionStock,
+  productStock
+} from "../state/stock-units.js";
 import { availableCounts, trackedProductsOf } from "../state/inventory.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
 import { TURNSTILE_ACTIONS, verifyTurnstileToken } from "./turnstile.js";
@@ -71,9 +78,10 @@ import {
   pendingRestockCountsFor,
   pendingRestockSignups
 } from "../state/restock-signups.js";
-import { withD1Retry } from "../state/job-state.js";
+import { claimDaily, nyClock, setJobState, withD1Retry } from "../state/job-state.js";
 import { ensureSchema } from "../state/migrations.js";
-import { enableEmailTopic } from "../state/retention.js";
+import { enableEmailTopic, hashEmail } from "../state/retention.js";
+import { sendMarketingEmail } from "./retention-emails.js";
 
 export const RESTOCK_RATE_LIMIT = { limit: 5, period: 60 };
 export const DEFAULT_NOTIFY_EMAIL = CANONICAL_SHOP_EMAIL;
@@ -89,14 +97,8 @@ export const DEFAULT_RESTOCK_INTRO =
 export const LOW_STOCK_JOB = "low-stock";
 export const LOW_STOCK_HOUR = 8;
 
-const SITE_ORIGIN_FALLBACK = "https://yallternativeliving.com";
-
 /** A product id, as the catalogue spells them: `sleep-salve`, `tank-top`. */
 const PRODUCT_ID_RE = /^[a-z0-9][a-z0-9-]{0,80}$/;
-
-function siteOriginOf(env) {
-  return (env && env.SITE_ORIGIN) || SITE_ORIGIN_FALLBACK;
-}
 
 /** `site.automations` from content.json, or `{}`. */
 function automationsOf(site) {
@@ -160,19 +162,7 @@ export function findProduct(index, candidates) {
 
 /* ------------------------------------------------------------- the emails */
 
-/**
- * Resolves an optional variant label against a product's catalogue options.
- * Matches trimmed case-insensitively and returns the canonical option object.
- */
-export function findVariantOption(entry, rawVariant) {
-  const wanted = cleanSingleLine(rawVariant).toLowerCase();
-  if (!wanted || !entry) return null;
-  const options = optionsOf(entry);
-  for (const opt of options) {
-    if (cleanSingleLine(opt.label).toLowerCase() === wanted) return opt;
-  }
-  return null;
-}
+export { findVariantOption };
 
 /**
  * Is a specific variant (or the whole product when `variant` is empty) buyable
@@ -185,11 +175,7 @@ export function isVariantInStock(entry, variant, liveCounts) {
   const opt = findVariantOption(entry, wanted);
   if (!opt || opt.soldOut === true) return false;
   if (isOptionCounted(entry)) {
-    const unitKey = `${entry.id}::${optionKey(opt.label)}`;
-    if (liveCounts instanceof Map && liveCounts.has(unitKey)) {
-      return Math.max(0, Math.floor(Number(liveCounts.get(unitKey)) || 0)) > 0;
-    }
-    return Number(opt.stock) > 0;
+    return optionStock(entry, opt, liveCounts) > 0;
   }
   const count = stockLevel(entry, liveCounts);
   return count === null || count > 0;
@@ -602,9 +588,7 @@ export async function runRestockAlerts(env, ctx, now = Date.now()) {
     }
   }
 
-  const { sendMarketingEmail } = await import("./retention-emails.js");
-  const { hashEmail } = await import("../state/retention.js");
-  const siteOrigin = siteOriginOf(env);
+  const siteOrigin = resolveSiteOrigin(env);
   const intro = automationsOf(site).restockEmailIntro;
 
   let budget = RESTOCK_BATCH_LIMIT;
@@ -683,7 +667,6 @@ export async function runLowStockCheck(env, ctx, now = Date.now()) {
     return { skipped: "no-state-db" };
   }
 
-  const { claimDaily, nyClock, setJobState } = await import("../state/job-state.js");
   const clock = nyClock(now);
   // The hour gate first, so 23 of the 24 daily ticks cost nothing at all -- no
   // catalogue fetch, no D1 read.
@@ -770,7 +753,7 @@ export async function runLowStockCheck(env, ctx, now = Date.now()) {
     row.waiting = pendingMap.get(row.id) || 0;
   }
 
-  const message = lowStockEmail(low, threshold, siteOriginOf(env));
+  const message = lowStockEmail(low, threshold, resolveSiteOrigin(env));
   const to = env.ORDER_NOTIFY_EMAIL || env.RESTOCK_NOTIFY_EMAIL || DEFAULT_NOTIFY_EMAIL;
   let ok = false;
   try {

@@ -30,7 +30,14 @@
  * only `"market"` for non-bounced addresses without altering other topics.
  */
 
-import { ClientError, clientIp, escapeHtml, json, readRequestBody } from "./http.js";
+import {
+  ClientError,
+  clientIp,
+  escapeHtml,
+  json,
+  readRequestBody,
+  resolveSiteOrigin
+} from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
 import { claimDaily, nyClock, setJobState, withD1Retry } from "../state/job-state.js";
@@ -100,7 +107,7 @@ export async function handleMarketAlerts(request, env, origin) {
         env
       );
     }
-    const siteOrigin = (env && env.SITE_ORIGIN) || "https://yallternativeliving.com";
+    const siteOrigin = resolveSiteOrigin(env);
     return new Response(null, {
       status: 303,
       headers: {
@@ -119,7 +126,7 @@ export async function handleMarketAlerts(request, env, origin) {
     return json({ error: "Invalid request payload." }, 400, origin, env);
   }
   const { data, isForm } = parsed;
-  const siteOrigin = (env && env.SITE_ORIGIN) || "https://yallternativeliving.com";
+  const siteOrigin = resolveSiteOrigin(env);
 
   const done = (payload, status) => {
     if (!isForm) return json(payload, status, origin, env);

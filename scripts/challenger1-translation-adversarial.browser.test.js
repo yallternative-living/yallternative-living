@@ -18,7 +18,7 @@
  */
 
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
 const assert = require("assert");
 
@@ -612,15 +612,7 @@ async function runBrowserStressTests() {
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
   console.log(`📡 Local static server listening at ${baseUrl}\n`);
 
-  const browser = await puppeteer.launch({
-    headless: "new",
-    args: [
-      "--no-sandbox",
-      "--disable-setuid-sandbox",
-      "--disable-dev-shm-usage",
-      "--disable-web-security"
-    ]
-  });
+  const browser = await launchBrowser({ extraArgs: ["--disable-web-security"] });
 
   try {
     const page = await browser.newPage();
@@ -698,7 +690,7 @@ async function runBrowserStressTests() {
              on a page the engine never touched. */
           const ENDONYMS = ".lang-option, #mobileLangSelect option";
           const engineMarks = function (sel) {
-            return Array.prototype.filter.call(document.querySelectorAll(sel), function (el) {
+            return Array.from(document.querySelectorAll(sel)).filter(function (el) {
               return !el.matches(ENDONYMS);
             }).length;
           };
@@ -709,13 +701,10 @@ async function runBrowserStressTests() {
                reason. */
             marked: engineMarks('body [lang="' + code + '"]'),
             anyMarks: engineMarks("body [lang]"),
-            endonymsMarked: Array.prototype.every.call(
-              document.querySelectorAll(ENDONYMS),
-              function (el) {
-                const own = el.getAttribute("data-lang") || el.getAttribute("value");
-                return el.getAttribute("lang") === own;
-              }
-            )
+            endonymsMarked: Array.from(document.querySelectorAll(ENDONYMS)).every(function (el) {
+              const own = el.getAttribute("data-lang") || el.getAttribute("value");
+              return el.getAttribute("lang") === own;
+            })
           };
         }, targetLang);
         assert.ok(

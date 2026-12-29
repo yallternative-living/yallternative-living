@@ -3,7 +3,7 @@
     "logoDesktop": "assets/img/logo.png",
     "logoMobile": "assets/img/logo.png",
     "ogImage": "assets/img/og-image.jpg",
-    "footerTagline": "Southern-raised, alt-inspired self-care, salves, soaks, body care, and apparel. Queer-owned and small-batch brewed in Landrum, SC.",
+    "footerTagline": "Handmade self-care for the black sheep & bold hearts. Mixed, poured, and stirred in small batches.",
     "announcement": {
       "enabled": true,
       "text": "Free shipping on orders of $40 or more",
@@ -29,8 +29,8 @@
       "title": "Botanical Pairing",
       "subtitle": "Goods that pair well with this one."
     },
-    "newsletterTitle": "Join The Inner Circle",
-    "newsletterSubtext": "Get market announcements, secret drop dates, and 10% off your first order.",
+    "newsletterTitle": "Get 10% Off Your First Order",
+    "newsletterSubtext": "Drop your email for a welcome code, plus new batch alerts, market dates, and the occasional bad pun. No spam, unsubscribe whenever.",
     "kitFormAction": "https://app.kit.com/forms/9867317/subscriptions",
     "tawkToPropertyId": "6a9687f6adddbc3447585d73",
     "tawkToWidgetId": "1k1e066pc",
@@ -87,13 +87,13 @@
       "usageGuideIntro": "Here's how to actually use the thing, before you just smell it and put it on a shelf. (We see you. We do it too.)",
       "reviewRequestIntro": "You've had it a little while now, so: tell us the truth. Good, bad, or \"it's fine, I guess.\" We can take it, and the next person reading the page genuinely needs to know.",
       "replenishmentEmailIntro": "Running low? We built you a shortcut before you have to think about it. One click drops your usual back into your cart — no account, no hunting through the shop.",
-      "restockEmailIntro": "Good news: the thing you asked us to watch is back on the shelf. Small batches go fast, so here is your heads-up before anyone else's.",
+      "restockEmailIntro": "Good news: the item you've been watching is back on the shelf. Small batches go fast, so here's your heads-up first.",
       "marketReminderIntro": "Quick reminder that we'll have a table tomorrow. Come say hey, smell everything, and grab whatever you've had your eye on.",
       "sizeConfirmationIntro": "Your set is on the bench. One thing before it ships: a couple of the pieces come in more than one size or scent, and we'd rather ask than guess.",
       "recoveryEmailIntro": "No judgment — checkout is a whole ordeal sometimes. Everything's still where you left it, and this link picks it right back up.",
       "birthdayEmailIntro": "Happy birthday, y'all! Here's a little gift on us, because you told us when to celebrate you and we wrote it down.",
       "giftCardRecipientNote": "",
-      "orderLinkIntro": "Somebody — hopefully you — asked to see the orders placed with this email address. Here is your one-time sign-in link:"
+      "orderLinkIntro": "Somebody — hopefully you — asked to see the orders placed with this email address. Here's your one-time sign-in link:"
     },
     "enableDispatchCountdown": false,
     "dispatch": {
@@ -124,7 +124,7 @@
     "story": {
       "eyebrow": "Our Story",
       "title": "Made By Hand, Made For Y'all",
-      "body": "Y'allternative Living started the way most good things do around here: with someone who was tired of choosing between \"self-care\" and \"actually affordable,\" so she made the stuff herself. Every salve, soak and scrub is stirred, poured, and labeled by hand in Landrum, SC.\n\nSouthern-raised, alt-inspired, and unapologetically queer, we make the stuff we wish existed for us."
+      "body": "Y'allternative Living started with someone tired of choosing between \"self-care\" and \"affordable\"—so she made it herself. Every salve, soak, and scrub is stirred, poured, and labeled by hand in Landrum, SC.\n\nSouthern-raised, alt-inspired, and unapologetically queer, we make the goods we wish existed for us."
     },
     "reviews": {
       "eyebrow": "4.9★ on Etsy",
@@ -138,20 +138,20 @@
     "findUs": {
       "eyebrow": "Find Us In Person",
       "title": "We Pop Up In The Wild",
-      "text": "Farmers markets, Pride events, and everywhere else folks need a little glitter and grit. We keep our folding table moving through the season. Follow along on Instagram and TikTok @yallternativeliving for the schedule so you can shop in person."
+      "text": "Farmers markets, Pride tables, and anywhere folks need a little grit and glitter. Our folding table stays moving all season—follow @yallternativeliving on Instagram and TikTok to catch us in person."
     }
   },
   "about": {
     "heroTitle": "Part Alt, Part Grit, All Heart",
     "heroIntro": "This is the part where we're supposed to sound polished and corporate. Instead, here's the truth: just a girl, a stove full of salves, and a whole lot of us who never fit neatly into one box. Come on in.",
     "bioHeading": "Hey Y'all, I'm Savanna",
-    "bio": "I'm the hands, the nose, and most days the mouth behind Y'allternative Living. Every salve, soak, and scrub gets mixed, poured, and labeled by hand right in Landrum, SC. No factories, no focus groups. Just me, my kitchen, and an unreasonable number of jars.\n\nGrowing up in these foothills, you get handed sweet tea in one hand and a church potluck plate in the other. If you're anything like me, you spend years thinking you have to pick a side: country or alternative, Southern or strange. Turns out, this dirt raised a whole quiet army of us: alt kids working the peach stand, emo kids who still say \"y'all,\" queer folks who never left because this is home too. Backroads, porch lights, and sweet tea still run through everything I make here, eyebrow-raising parts included. Y'allternative Living is for every one of us who got tired of choosing.\n\nWhat started as small batches of soaks and salves a little over a year ago has grown into a proper apothecary. Showing up face-to-face is part of the job, not an afterthought. I built this so people like us have handmade self-care made with them in mind. Creating honest goods was always the whole mission statement.",
+    "bio": "I'm the hands, the nose, and most days the mouth behind Y'allternative Living. Every salve, soak, and scrub gets mixed, poured, and labeled by hand right in Landrum, SC. No factories, no focus groups. Just me, my kitchen, and an unreasonable number of jars.\n\nGrowing up in these foothills, you get handed sweet tea in one hand and a church potluck plate in the other. Spend enough years here and you start thinking you have to pick a side: country or alternative, Southern or strange. Turns out, this dirt raised a whole quiet army of us—alt kids working the peach stand, emo kids who still say \"y'all,\" queer folks who never left because this is home too. Backroads and porch lights still run through everything I make, eyebrow-raising parts included. Y'allternative Living is for everyone who got tired of choosing.\n\nWhat started as kitchen batches of soaks and salves has grown into a full apothecary—and showing up face-to-face is still part of the job, not an afterthought. I built this so people like us get honest, handmade self-care made with us in mind.",
     "bioImage": "assets/img/unisex-tshirt.jpg",
     "secondaryImage": "assets/img/beard-salve.jpg",
     "community": {
       "title": "Find Us In The Wild",
-      "text": "The internet's great, but this business was built on face-to-face, the kind where you can actually smell the shea butter before you buy it. When the calendar lines up, you'll find our folding table at farmers markets, festivals, and Pride events with a little extra glitter on the display. Taking up space in person matters just as much as taking it up online.",
-      "quote": "Follow @yallternativeliving on Instagram and TikTok for the real-time pop-up schedule. That's where we post exactly where the table's landing next."
+      "text": "The internet's great, but this shop was built face-to-face—where you can smell the shea butter before you buy it. Catch our folding table at farmers markets, festivals, and Pride events with a little extra glitter on the display. Taking up space in person matters just as much as online.",
+      "quote": "Follow @yallternativeliving on Instagram and TikTok for real-time updates on where the table lands next."
     },
     "closing": {
       "title": "Ready To Treat Yourself?",
@@ -160,7 +160,7 @@
   },
   "shop": {
     "heroTitle": "The Full Collection, Y'all",
-    "heroIntro": "Salves for rough hands. Soaks for long days. Savanna makes every salve, soak, and scrub in small batches in Landrum, SC. You'll also find tees with our own artwork and a little something for the witchy folks.",
+    "heroIntro": "Salves for rough hands. Soaks for long days. Mixed by hand in small batches in Landrum, SC—plus original-art tees and a little something for the witchy folks.",
     "giftCardImage": "assets/img/gift-card.png",
     "filterUi": {
       "filterButton": "Filter",
@@ -192,7 +192,7 @@
     },
     "safetyNotes": {
       "externalUse": "For external use only. Keep away from eyes and broken skin, and keep out of reach of children.",
-      "patchTest": "New to it? Dab a little on your inner forearm and wait 24 hours before using it properly.",
+      "patchTest": "New to it? Dab a little on your inner forearm and wait 24 hours before full use.",
       "essentialOils": "Contains essential oils. If you are pregnant, nursing, or using it on a child, check with your doctor first.",
       "nutAllergy": "Made with plant butters and oils that can include tree-nut-derived ingredients (see the full ingredient list above). Skip it if you have a nut allergy.",
       "stopUse": "Stop using it if irritation or a rash develops.",
@@ -201,14 +201,14 @@
   },
   "events": {
     "heroTitle": "Catch Us In Person",
-    "heroIntro": "We bring our small-batch apothecary goods, queer apparel, and good vibes directly to local farmers markets, artisan fairs, and Pride events all around Upstate South Carolina and beyond. Every confirmed date lands on this page first.",
+    "heroIntro": "We bring our small-batch apothecary, queer apparel, and good vibes to farmers markets, artisan fairs, and Pride events across Upstate SC and beyond. Every confirmed date lands here first.",
     "sections": {
       "upcomingTitle": "Upcoming Pop-Ups",
       "workshopsTitle": "Workshops & Classes",
-      "workshopsIntro": "Hands-on nights where you make your own self-care goodies and take them home. Grab your ticket right here.",
+      "workshopsIntro": "Hands-on nights where you craft your own self-care and take it home. Grab your ticket below.",
       "recentTitle": "Recent Appearances",
       "followTitle": "Follow Along For The Live Schedule",
-      "followText": "Every confirmed date lands on this page first, and we also share schedule announcements, sneak peeks, and booth updates on Instagram, TikTok, and Facebook."
+      "followText": "Catch schedule announcements, sneak peeks, and booth updates on Instagram, TikTok, and Facebook."
     }
   },
   "contact": {
@@ -221,10 +221,10 @@
     "messagePlaceholder": "Got a custom salve blend in mind, need 50 favors for your gay wedding, or checking market stock before Saturday?",
     "sections": {
       "formTitle": "Send a Message",
-      "formDesc": "Use the form below for custom orders, wholesale inquiries, or support. We typically respond within two business days.",
+      "formDesc": "For custom orders, wholesale, or support. We usually reply within two business days.",
       "directTitle": "Direct & Socials",
       "findTitle": "Find Us In Person",
-      "findText1": "We're based in Landrum, SC, tucked in the foothills. You'll find us popping up at local markets and events throughout the season.",
+      "findText1": "Based in Landrum, SC, in the foothills—popping up at local markets and events all season.",
       "findText2": "Follow @yallternativeliving on socials to see where we're heading next.",
       "closingTitle": "Can't Wait To Hear From You",
       "closingText": "While you wait on us to write back, go on and treat yourself: salves, soaks, and scents for the black sheep & bold hearts are just a click away."
@@ -233,7 +233,7 @@
   "orders": {
     "eyebrow": "Apothecary Dispatch · Landrum, SC",
     "headline": "Your Orders",
-    "lede": "No account, no password. Type the email you ordered with and we'll send a link that opens every order placed with it: what you bought, where it is, and a button to order it all again.",
+    "lede": "No account, no password. Enter your checkout email for a link to every order placed with it—what you bought, where it is, and a Reorder button that refills your cart.",
     "emailLabel": "Email used at checkout:",
     "emailHint": "We'll email a one-time link to that address. It opens once and expires in 24 hours.",
     "buttonText": "Email me a link",
@@ -241,7 +241,7 @@
   },
   "faq": {
     "heroTitle": "Frequently Asked Questions",
-    "heroIntro": "Got questions about shipping, returns, paying, gift cards, ingredients, custom orders, or where to find us? We have answers. Take a look below, and if you still need help, reach out on our contact page."
+    "heroIntro": "Shipping, returns, gift cards, ingredients, custom orders, and where to find us. Still need help? Drop us a line on the contact page."
   },
   "legal": {
     "privacy": {

@@ -1846,7 +1846,8 @@ const validQuiz = {
         {
           value: "gothic-calm",
           recommendedProductIds: ["sleep-salve", "night-ritual-set"],
-          categories: ["salves"]
+          categories: ["salves"],
+          scoreWeight: 5
         }
       ]
     }
@@ -1865,7 +1866,9 @@ try {
       questions: [
         {
           id: "vibe",
-          options: [{ value: "bad", recommendedProductIds: ["non-existent-product"] }]
+          options: [
+            { value: "bad", recommendedProductIds: ["non-existent-product"], scoreWeight: 5 }
+          ]
         }
       ]
     },
@@ -1885,7 +1888,7 @@ try {
       questions: [
         {
           id: "need",
-          options: [{ value: "bad-cat", categories: ["non-existent-category"] }]
+          options: [{ value: "bad-cat", categories: ["non-existent-category"], scoreWeight: 5 }]
         }
       ]
     },
@@ -1906,7 +1909,10 @@ assert(
   buildScript.validateQuizData(
     {
       questions: [
-        { id: "vibe", options: [{ value: "ok", recommendedBundleIds: ["night-ritual-set"] }] }
+        {
+          id: "vibe",
+          options: [{ value: "ok", recommendedBundleIds: ["night-ritual-set"], scoreWeight: 5 }]
+        }
       ]
     },
     testProductsMap,
@@ -1919,7 +1925,11 @@ assert(
   let message = "";
   try {
     buildScript.validateQuizData(
-      { questions: [{ id: "vibe", options: [{ value: "bad", recommendedBundleIds: [badId] }] }] },
+      {
+        questions: [
+          { id: "vibe", options: [{ value: "bad", recommendedBundleIds: [badId], scoreWeight: 5 }] }
+        ]
+      },
       testProductsMap,
       testCategoriesMap,
       testBundlesMap
@@ -1938,7 +1948,9 @@ assert(
    named; blank means "no shelf" and passes. */
 const testConcernsMap = { "sleep-relaxation": { id: "sleep-relaxation" } };
 const shelfQuiz = (shopConcern) => ({
-  questions: [{ id: "vibe", options: [{ value: "gothic-calm", shopConcern: shopConcern }] }]
+  questions: [
+    { id: "vibe", options: [{ value: "gothic-calm", shopConcern: shopConcern, scoreWeight: 5 }] }
+  ]
 });
 assert(
   buildScript.validateQuizData(
@@ -4603,6 +4615,157 @@ assert(
     "freeGiftConfig defaults blank threshold/name to $60 and Free Handcrafted Pocket Salve"
   );
 
+  /* applyFreeGiftToCatalog keeps milestone when at least one configured option is live & in stock,
+     and strips milestone + disables compiled freeGift + logs warning when zero options are valid. */
+  const giftWithValidOption = buildScript.applyFreeGiftToCatalog({
+    products: [
+      { id: "frankincense-salve", name: "Frankincense Salve", inStock: true },
+      { id: "sleep-salve", name: "Sleep Salve", inStock: false }
+    ],
+    shop: {
+      freeShippingThreshold: 40,
+      freeGift: {
+        threshold: 60,
+        name: "Free Handcrafted Pocket Salve",
+        options: ["frankincense-salve", "sleep-salve"]
+      },
+      shippingMilestones: [
+        { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+        { threshold: 60, reward: "Free Handcrafted Pocket Salve", icon: "gift" }
+      ]
+    }
+  });
+  eq(
+    giftWithValidOption.shop.shippingMilestones.length,
+    2,
+    "applyFreeGiftToCatalog keeps the milestone gift tier when at least one configured option is live and in stock"
+  );
+  eq(
+    giftWithValidOption.shop.freeGift.threshold,
+    60,
+    "applyFreeGiftToCatalog keeps compiled freeGift active when a valid option exists"
+  );
+
+  const origConsoleWarn = console.warn;
+  const capturedGiftWarns = [];
+  console.warn = (...args) => capturedGiftWarns.push(args.join(" "));
+  let giftAllUnavailable;
+  try {
+    giftAllUnavailable = buildScript.applyFreeGiftToCatalog({
+      products: [
+        { id: "sleep-salve", name: "Sleep Salve", inStock: false },
+        { id: "beard-salve", name: "Beard Salve", inStock: true, comingSoon: true },
+        { id: "zero-salve", name: "Zero Salve", inStock: true, stock: 0 }
+      ],
+      shop: {
+        freeShippingThreshold: 40,
+        freeGift: {
+          threshold: 60,
+          name: "Free Handcrafted Pocket Salve",
+          options: ["sleep-salve", "beard-salve", "zero-salve"]
+        },
+        shippingMilestones: [
+          { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+          { threshold: 60, reward: "Free Handcrafted Pocket Salve", icon: "gift" }
+        ]
+      }
+    });
+  } finally {
+    console.warn = origConsoleWarn;
+  }
+  eq(
+    giftAllUnavailable.shop.shippingMilestones,
+    [{ threshold: 40, reward: "Free Tracked Shipping", icon: "truck" }],
+    "applyFreeGiftToCatalog strips the milestone gift tier when zero configured options are live and in stock"
+  );
+  eq(
+    giftAllUnavailable.shop.freeGift.enabled,
+    false,
+    "applyFreeGiftToCatalog disables compiled freeGift when zero configured options are live and in stock"
+  );
+  eq(
+    giftAllUnavailable.shop.freeGift.threshold,
+    0,
+    "applyFreeGiftToCatalog zeroes compiled freeGift threshold when zero configured options remain"
+  );
+  assert(
+    capturedGiftWarns.some((w) => /WARNING free gift/i.test(w)),
+    "applyFreeGiftToCatalog logs a build warning when disabling free gift due to zero valid options"
+  );
+
+  /* dropRemovedProducts cleans shop.freeGift.options and never emits options: [] with an active threshold. */
+  const shopPartialRemoved = {
+    freeGift: {
+      threshold: 60,
+      name: "Free Handcrafted Pocket Salve",
+      options: ["a", "gone"]
+    }
+  };
+  const partialGiftDrop = buildScript.dropRemovedProducts({
+    products: [{ id: "a", inStock: true }],
+    bundles: [],
+    shop: shopPartialRemoved
+  });
+  eq(
+    shopPartialRemoved.freeGift.options,
+    ["a"],
+    "dropRemovedProducts strips drafted/removed IDs from shop.freeGift.options"
+  );
+  eq(
+    shopPartialRemoved.freeGift.threshold,
+    60,
+    "dropRemovedProducts keeps freeGift active when live options remain"
+  );
+  assert(
+    partialGiftDrop.notes.some((n) => /free gift/i.test(n) && /gone/.test(n)),
+    "dropRemovedProducts emits a build note when stripping a removed free gift option"
+  );
+
+  const shopAllRemoved = {
+    freeGift: {
+      threshold: 60,
+      name: "Free Handcrafted Pocket Salve",
+      options: ["gone", "also-gone"]
+    },
+    shippingMilestones: [
+      { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+      { threshold: 60, reward: "Free Handcrafted Pocket Salve", icon: "gift" }
+    ]
+  };
+  const allGiftDrop = buildScript.dropRemovedProducts({
+    products: [{ id: "a", inStock: true }],
+    bundles: [],
+    shop: shopAllRemoved
+  });
+  eq(
+    shopAllRemoved.freeGift.options,
+    [],
+    "dropRemovedProducts removes all drafted/deleted IDs from shop.freeGift.options"
+  );
+  eq(
+    shopAllRemoved.freeGift.enabled,
+    false,
+    "dropRemovedProducts disables compiled freeGift instead of leaving options: [] with an active threshold"
+  );
+  eq(
+    shopAllRemoved.freeGift.threshold,
+    0,
+    "dropRemovedProducts zeroes threshold when all configured free gift options were removed"
+  );
+  assert(
+    allGiftDrop.notes.some((n) => /free gift is OFF/i.test(n) && /gone/.test(n)),
+    "dropRemovedProducts logs a build note when all configured free gift options are removed"
+  );
+  const afterAllDropCatalog = buildScript.applyFreeGiftToCatalog({
+    products: [{ id: "a", inStock: true }],
+    shop: shopAllRemoved
+  });
+  eq(
+    afterAllDropCatalog.shop.shippingMilestones,
+    [{ threshold: 40, reward: "Free Tracked Shipping", icon: "truck" }],
+    "applyFreeGiftToCatalog strips the gift milestone after dropRemovedProducts removes all configured options"
+  );
+
   /* A rating stays only while a listing or a review backs it. */
   const rated = [
     { id: "listed", rating: { value: 5 }, etsyUrl: "https://www.etsy.com/listing/111/x" },
@@ -5089,8 +5252,12 @@ assert(
 
   eq(
     Object.keys(projected).sort(),
-    ["contact", "journal", "quiz", "search", "shop", "site"],
-    "projectRuntimeContent emits only runtime-consumed top-level sections"
+    ["contact", "journal", "search", "shop", "site"],
+    "projectRuntimeContent emits only global runtime-consumed top-level sections (excluding shop-only quiz)"
+  );
+  assert(
+    !Object.hasOwn(projected, "quiz"),
+    "projectRuntimeContent excludes shop-only quiz section (emitted in assets/js/quiz-data.js)"
   );
 
   const expectedPresentSiteKeys = buildScript.RUNTIME_CONTENT_SITE_KEYS.filter((k) =>
@@ -5159,21 +5326,514 @@ assert(
     fullContent.search.popularChips,
     "projected.search.popularChips matches source"
   );
+  const projectedQuiz = buildScript.projectRuntimeQuiz(fullContent.quiz);
   eq(
-    Object.keys(projected.quiz).sort(),
+    Object.keys(projectedQuiz).sort(),
     ["eyebrow", "questions", "subtitle", "title"],
-    "projected.quiz keeps only eyebrow, title, subtitle, and questions"
+    "projectRuntimeQuiz keeps only eyebrow, title, subtitle, and questions"
   );
   eq(
-    projected.quiz.questions,
+    projectedQuiz.questions,
     fullContent.quiz.questions,
-    "projected.quiz.questions matches source"
+    "projectRuntimeQuiz.questions matches source"
   );
   assert(
-    !Object.hasOwn(projected.quiz, "buttonText") &&
-      !Object.hasOwn(projected.quiz, "modalTitle") &&
-      !Object.hasOwn(projected.quiz, "modalSubtitle"),
-    "projected.quiz omits unused static modal/button keys"
+    !Object.hasOwn(projectedQuiz, "buttonText") &&
+      !Object.hasOwn(projectedQuiz, "modalTitle") &&
+      !Object.hasOwn(projectedQuiz, "modalSubtitle"),
+    "projectRuntimeQuiz omits unused static modal/button keys"
+  );
+})();
+
+/* Shared variant pill rendering across PDP, sticky bar, ritual, and bundle pickers */
+(function testSharedVariantPillRendering() {
+  const spreadProduct = {
+    id: "test-pill-salve",
+    name: "Test Pill Salve",
+    category: "salves",
+    price: 20,
+    image: "/assets/img/frankincense-salve.jpg",
+    blurb: "Test salve blurb",
+    variants: {
+      name: "Size",
+      options: [
+        { label: "Travel", priceDelta: -6, soldOut: true, image: "/assets/img/travel.jpg" },
+        { label: "Standard", priceDelta: 0, image: "/assets/img/standard.jpg" },
+        { label: "Large", priceDelta: 8 }
+      ]
+    }
+  };
+
+  /* 1. Main PDP picker: clickable sold-out pill, explicit for/id, data-image, price spread */
+  const pdpHtml = buildScript.renderProductPdpHtml(
+    spreadProduct,
+    "https://yallternativeliving.com",
+    "Salves & Balms"
+  );
+  assert(
+    pdpHtml.includes('<label class="pdp-variant-option is-sold-out" for="pdpVariant0">') &&
+      pdpHtml.includes(
+        '<input type="radio" name="pdpVariant" id="pdpVariant0" value="Travel" data-delta="-6" data-image="/assets/img/travel.jpg" data-sold-out="true">'
+      ) &&
+      !pdpHtml.includes('id="pdpVariant0" value="Travel" data-delta="-6" disabled') &&
+      pdpHtml.includes("<span>Travel <small>sold out</small></span>"),
+    "main PDP keeps sold-out variant pill clickable (no disabled attr) with for/id and data-image"
+  );
+  assert(
+    pdpHtml.includes(
+      '<input type="radio" name="pdpVariant" id="pdpVariant1" value="Standard" data-delta="0" data-image="/assets/img/standard.jpg" checked>'
+    ) &&
+      pdpHtml.includes(
+        '<span>Standard <small class="pdp-variant-price">&middot; $20</small></span>'
+      ) &&
+      pdpHtml.includes('<span>Large <small class="pdp-variant-price">&middot; $28</small></span>'),
+    "main PDP selects first available option and renders price spread suffixes"
+  );
+
+  /* 2. Sticky bar picker: clickable sold-out pill, data-image, initialLabel from first available */
+  const stickyHtml = buildScript.renderStickyBarHtml(spreadProduct, "Salves & Balms");
+  assert(
+    stickyHtml.includes('<strong class="pdp-sticky-variant-value">Standard</strong>'),
+    "renderStickyBarHtml resolves initialLabel from first available option"
+  );
+  assert(
+    stickyHtml.includes(
+      '<input type="radio" name="pdpStickyVariant" value="Travel" data-delta="-6" data-image="/assets/img/travel.jpg" data-sold-out="true">'
+    ) &&
+      !stickyHtml.includes('name="pdpStickyVariant" value="Travel" data-delta="-6" disabled') &&
+      stickyHtml.includes(
+        '<input type="radio" name="pdpStickyVariant" value="Standard" data-delta="0" data-image="/assets/img/standard.jpg" checked>'
+      ) &&
+      stickyHtml.includes(
+        '<span>Large <small class="pdp-variant-price">&middot; $28</small></span>'
+      ),
+    "renderStickyBarHtml renders clickable sold-out pill, data-image, checked first available, and price spread"
+  );
+
+  /* 3. Ritual picker: disables sold-out option, includes data-product-id, selects first available */
+  const ritualBase = {
+    id: "test-ritual-base",
+    name: "Ritual Base",
+    category: "salves",
+    price: 15,
+    image: "/assets/img/bug-spray.jpg",
+    pairsWith: ["test-pill-salve"]
+  };
+  const ritualHtml = buildScript.renderRitualSectionHtml(
+    ritualBase,
+    { "test-ritual-base": ritualBase, "test-pill-salve": spreadProduct },
+    { salves: "Salves" }
+  );
+  assert(
+    ritualHtml.includes(
+      '<input type="radio" class="pdp-ritual-variant-radio" name="ritual_variant_test-pill-salve" value="Travel" data-delta="-6" data-product-id="test-pill-salve" disabled aria-disabled="true" data-sold-out="true">'
+    ) &&
+      ritualHtml.includes(
+        '<input type="radio" class="pdp-ritual-variant-radio" name="ritual_variant_test-pill-salve" value="Standard" data-delta="0" data-product-id="test-pill-salve" checked>'
+      ),
+    "renderRitualSectionHtml disables sold-out option and checks first available option"
+  );
+
+  /* 4. Non-finite priceDelta fallbacks (NaN, Infinity, -Infinity, undefined) do not trigger price spread */
+  const nonFiniteProd = {
+    id: "test-non-finite",
+    name: "Non-Finite Delta Product",
+    category: "salves",
+    price: 18,
+    image: "/assets/img/bug-spray.jpg",
+    blurb: "Test",
+    variants: {
+      name: "Scent",
+      options: [
+        { label: "Pine", priceDelta: NaN },
+        { label: "Cedar", priceDelta: Infinity },
+        { label: "Moss", priceDelta: -Infinity },
+        { label: "Sage" }
+      ]
+    }
+  };
+  const nonFinitePdp = buildScript.renderProductPdpHtml(
+    nonFiniteProd,
+    "https://yallternativeliving.com",
+    "Salves"
+  );
+  assert(
+    nonFinitePdp.includes('value="Pine" data-delta="0" checked') &&
+      nonFinitePdp.includes('value="Cedar" data-delta="0"') &&
+      nonFinitePdp.includes('value="Moss" data-delta="0"') &&
+      nonFinitePdp.includes('value="Sage" data-delta="0"') &&
+      !nonFinitePdp.includes("pdp-variant-price"),
+    "non-finite priceDelta values normalize to data-delta=0 and omit price spread suffixes"
+  );
+  const nonFiniteSticky = buildScript.renderStickyBarHtml(nonFiniteProd, "Salves");
+  assert(
+    nonFiniteSticky.includes('value="Cedar" data-delta="0"') &&
+      !nonFiniteSticky.includes("pdp-variant-price"),
+    "renderStickyBarHtml normalizes non-finite priceDelta to 0 without bogus price spread"
+  );
+
+  /* 5. Missing base price omits price suffix even when deltas differ */
+  const noPriceProd = {
+    id: "test-no-price",
+    name: "No Base Price",
+    category: "salves",
+    image: "/assets/img/bug-spray.jpg",
+    blurb: "Test",
+    variants: {
+      name: "Size",
+      options: [
+        { label: "Small", priceDelta: 0 },
+        { label: "Large", priceDelta: 5 }
+      ]
+    }
+  };
+  const noPriceSticky = buildScript.renderStickyBarHtml(noPriceProd, "Salves");
+  assert(
+    noPriceSticky.includes('value="Large" data-delta="5"') &&
+      !noPriceSticky.includes("pdp-variant-price"),
+    "renderStickyBarHtml omits .pdp-variant-price when base price is missing"
+  );
+  const noPriceRitual = buildScript.renderRitualSectionHtml(
+    {
+      id: "ritual-host",
+      name: "Host",
+      category: "salves",
+      price: 10,
+      image: "/assets/img/bug-spray.jpg",
+      pairsWith: ["test-no-price"]
+    },
+    { "test-no-price": noPriceProd },
+    { salves: "Salves" }
+  );
+  assert(
+    noPriceRitual.includes('value="Large" data-delta="5"') &&
+      !noPriceRitual.includes("pdp-variant-price"),
+    "renderRitualSectionHtml omits .pdp-variant-price when base price is missing"
+  );
+
+  /* 6. All sold-out options: no checked radio, sticky bar falls back to options[0].label */
+  const allSoldOutProd = {
+    id: "test-all-sold-out",
+    name: "All Sold Out",
+    category: "salves",
+    price: 20,
+    image: "/assets/img/bug-spray.jpg",
+    blurb: "Test",
+    variants: {
+      name: "Size",
+      options: [
+        { label: "Small", priceDelta: 0, soldOut: true },
+        { label: "Large", priceDelta: 4, soldOut: true }
+      ]
+    }
+  };
+  const allSoldOutSticky = buildScript.renderStickyBarHtml(allSoldOutProd, "Salves");
+  assert(
+    allSoldOutSticky.includes('<strong class="pdp-sticky-variant-value">Small</strong>') &&
+      !allSoldOutSticky.includes(" checked>") &&
+      allSoldOutSticky.includes('value="Small" data-delta="0" data-sold-out="true"') &&
+      allSoldOutSticky.includes('value="Large" data-delta="4" data-sold-out="true"'),
+    "all-sold-out sticky bar omits checked radio and falls back to first option label"
+  );
+
+  /* 7. Bundle picker: no default checked radio, disables sold-out, respects memberBase > 0 */
+  const bundleMemberPriced = {
+    id: "bundle-salve",
+    name: "Bundle Salve",
+    price: 20,
+    image: "/assets/img/frankincense-salve.jpg",
+    variants: {
+      name: "Size",
+      options: [
+        { label: "1 oz", priceDelta: -6 },
+        { label: "2 oz", priceDelta: 0, soldOut: true }
+      ]
+    }
+  };
+  const bundleMemberZeroBase = {
+    id: "bundle-freebie",
+    name: "Bundle Freebie",
+    price: 0,
+    image: "/assets/img/bug-spray.jpg",
+    variants: {
+      name: "Style",
+      options: [
+        { label: "A", priceDelta: 0 },
+        { label: "B", priceDelta: 3 }
+      ]
+    }
+  };
+  const bundleHtml = buildScript.renderBundleCardHtml(
+    {
+      id: "test-gift-set",
+      name: "Test Gift Set",
+      blurb: "A test set",
+      productIds: ["bundle-salve", "bundle-freebie"],
+      discountPercent: 10
+    },
+    {
+      "bundle-salve": bundleMemberPriced,
+      "bundle-freebie": bundleMemberZeroBase
+    },
+    {}
+  );
+  assert(
+    !bundleHtml.includes(" checked>") &&
+      bundleHtml.includes(
+        '<input type="radio" class="bundle-variant-radio" name="bundle-variant-test-gift-set-bundle-salve" value="1 oz" data-delta="-6" data-product-id="bundle-salve">'
+      ) &&
+      bundleHtml.includes(
+        '<span>1 oz <small class="pdp-variant-price">&middot; $14</small></span>'
+      ) &&
+      bundleHtml.includes(
+        '<input type="radio" class="bundle-variant-radio" name="bundle-variant-test-gift-set-bundle-salve" value="2 oz" data-delta="0" data-product-id="bundle-salve" disabled aria-disabled="true" data-sold-out="true">'
+      ),
+    "renderBundleCardHtml omits default checked radio, disables sold-out option, and shows price suffix when memberBase > 0"
+  );
+  assert(
+    bundleHtml.includes(
+      '<input type="radio" class="bundle-variant-radio" name="bundle-variant-test-gift-set-bundle-freebie" value="B" data-delta="3" data-product-id="bundle-freebie"><span>B</span>'
+    ),
+    "renderBundleCardHtml omits .pdp-variant-price when memberBase is 0"
+  );
+})();
+
+/* renderEventCardBodyHtml: shared .card-body helper for past and upcoming events */
+(function eventCardBodyHelperTests() {
+  assert(
+    typeof buildScript.renderEventCardBodyHtml === "function",
+    "renderEventCardBodyHtml is exported"
+  );
+
+  const calSvg =
+    '<svg class="yl-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>';
+  const pinSvg =
+    '<svg class="yl-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"></path><circle cx="12" cy="10" r="3"></circle></svg>';
+
+  /* 1. Past-event rendering: 12-space indent, no defaultCategory, trims trailing invitation */
+  const pastHtml = buildScript.renderEventCardBodyHtml(
+    {
+      name: "Holiday & Craft Market",
+      type: "Holiday Market",
+      date: "2026-12-19",
+      dateLabel: "December 19, 2026 · Saturday, 11am–3pm",
+      location: "Travelers Rest, SC",
+      venue: "Trailblazer Park",
+      address: "235 Trailblazer Dr, Travelers Rest, SC",
+      note: "Handmade salves & soaks. Come find our table."
+    },
+    { indent: "            ", trimPastInvitation: true }
+  );
+  eq(
+    pastHtml,
+    '            <div class="card-body">\n' +
+      '              <span class="card-cat">Holiday Market</span>\n' +
+      "              <h3>Holiday &amp; Craft Market</h3>\n" +
+      '              <p class="event-date"><time datetime="2026-12-19">' +
+      calSvg +
+      " December 19, 2026 · Saturday, 11am–3pm</time></p>\n" +
+      '              <p class="event-location"><span class="event-venue-name">' +
+      pinSvg +
+      " Travelers Rest, SC</span></p>\n" +
+      '              <p class="event-venue-address"><span class="event-place">Trailblazer Park</span> <span class="event-addr-divider" aria-hidden="true">·</span> <span class="event-street">235 Trailblazer Dr</span></p>\n' +
+      '              <p class="event-desc">Handmade salves &amp; soaks.</p>\n' +
+      "            </div>\n",
+    "renderEventCardBodyHtml renders past event with 12-space indent, both venue+street, and trimmed past invitation"
+  );
+
+  /* 2. Past-event note that is ONLY the invitation omits .event-desc completely */
+  const pastOnlyInvite = buildScript.renderEventCardBodyHtml(
+    {
+      name: "Autumn Pop-Up",
+      date: "2026-10-10",
+      dateLabel: "October 10, 2026",
+      note: "  come find our table  "
+    },
+    { indent: "            ", trimPastInvitation: true }
+  );
+  assert(
+    !pastOnlyInvite.includes('class="event-desc"') &&
+      !pastOnlyInvite.includes('class="card-cat"') &&
+      !pastOnlyInvite.includes('class="event-location"') &&
+      !pastOnlyInvite.includes('class="event-venue-address"'),
+    "renderEventCardBodyHtml omits empty category, location, venue/street, and trimmed-to-empty description"
+  );
+
+  /* 3. Upcoming-event rendering: 10-space indent, defaultCategory fallback, preserves invitation, includes actionsHtml */
+  const actionsHtml =
+    '            <div class="event-actions-row">\n' +
+    '              <div class="event-cta-main">\n' +
+    '                <a class="btn btn-primary btn-sm btn-block" href="shop.html?pickup_market=spring-fest#shop-catalog">Reserve / Pick Up at This Booth</a>\n' +
+    "              </div>\n" +
+    "            </div>\n";
+  const upcomingHtml = buildScript.renderEventCardBodyHtml(
+    {
+      id: "spring-fest",
+      name: "Spring Fest",
+      date: "2027-04-12",
+      dateLabel: "April 12, 2027",
+      location: "Landrum, SC",
+      venue: "Depot Park",
+      address: "100 Main St, Landrum, SC",
+      note: "Fresh batches. Come find our table."
+    },
+    {
+      indent: "          ",
+      defaultCategory: "Pop-Up Market",
+      actionsHtml: actionsHtml
+    }
+  );
+  eq(
+    upcomingHtml,
+    '          <div class="card-body">\n' +
+      '            <span class="card-cat">Pop-Up Market</span>\n' +
+      "            <h3>Spring Fest</h3>\n" +
+      '            <p class="event-date"><time datetime="2027-04-12">' +
+      calSvg +
+      " April 12, 2027</time></p>\n" +
+      '            <p class="event-location"><span class="event-venue-name">' +
+      pinSvg +
+      " Landrum, SC</span></p>\n" +
+      '            <p class="event-venue-address"><span class="event-place">Depot Park</span> <span class="event-addr-divider" aria-hidden="true">·</span> <span class="event-street">100 Main St</span></p>\n' +
+      '            <p class="event-desc">Fresh batches. Come find our table.</p>\n' +
+      actionsHtml +
+      "          </div>\n",
+    "renderEventCardBodyHtml renders upcoming event with 10-space indent, defaultCategory, full note, and actionsHtml"
+  );
+
+  /* 4. Venue-only and street-only branches of venueAddressHtml */
+  const venueOnlyHtml = buildScript.renderEventCardBodyHtml(
+    {
+      name: "Venue Only Market",
+      type: "Artisan Fair",
+      date: "2027-05-01",
+      dateLabel: "May 1, 2027",
+      venue: "Aurora Farms"
+    },
+    { indent: "          ", defaultCategory: "Pop-Up Market" }
+  );
+  assert(
+    venueOnlyHtml.includes('<span class="card-cat">Artisan Fair</span>') &&
+      venueOnlyHtml.includes(
+        '            <p class="event-venue-address"><span class="event-place">Aurora Farms</span></p>\n'
+      ) &&
+      !venueOnlyHtml.includes("event-addr-divider") &&
+      !venueOnlyHtml.includes("event-street"),
+    "renderEventCardBodyHtml renders venue-only branch without divider or street and prefers ev.type over defaultCategory"
+  );
+
+  const streetOnlyHtml = buildScript.renderEventCardBodyHtml(
+    {
+      name: "Street Only Market",
+      date: "2027-05-08",
+      dateLabel: "May 8, 2027",
+      address: "420 Trade St"
+    },
+    { indent: "            " }
+  );
+  assert(
+    streetOnlyHtml.includes(
+      '              <p class="event-venue-address"><span class="event-street">420 Trade St</span></p>\n'
+    ) &&
+      !streetOnlyHtml.includes("event-addr-divider") &&
+      !streetOnlyHtml.includes("event-place"),
+    "renderEventCardBodyHtml renders street-only branch without divider or place"
+  );
+})();
+
+(function testFooterCopyDefaultsAndContactPlaceholders() {
+  eq(
+    buildScript.resolveSiteFooterCopy(
+      { footerTagline: "  Custom tagline & notes  " },
+      "footerTagline"
+    ),
+    "Custom tagline & notes",
+    "resolveSiteFooterCopy trims and returns custom footerTagline"
+  );
+  eq(
+    buildScript.resolveSiteFooterCopy({ footerTagline: "   " }, "footerTagline"),
+    buildScript.SITE_FOOTER_COPY_DEFAULTS.footerTagline,
+    "resolveSiteFooterCopy falls back to default when footerTagline is blank"
+  );
+  eq(
+    buildScript.resolveSiteFooterCopy({}, "newsletterTitle"),
+    buildScript.SITE_FOOTER_COPY_DEFAULTS.newsletterTitle,
+    "resolveSiteFooterCopy falls back to default when newsletterTitle is missing"
+  );
+  eq(
+    buildScript.resolveSiteFooterCopy({ newsletterSubtext: "" }, "newsletterSubtext"),
+    buildScript.SITE_FOOTER_COPY_DEFAULTS.newsletterSubtext,
+    "resolveSiteFooterCopy falls back to default when newsletterSubtext is empty"
+  );
+
+  const sampleForm =
+    '<input type="text" id="name" name="name" placeholder="Old name" required>\n' +
+    '<input type="email" id="email" name="_replyto" placeholder="old@example.com" required>\n' +
+    '<textarea id="message" name="message" rows="5" placeholder="Old msg" required></textarea>';
+  const updatedOnce = buildScript.setControlPlaceholder(
+    buildScript.setControlPlaceholder(
+      buildScript.setControlPlaceholder(sampleForm, "name", 'Ada "Ace" & $10 <tag>'),
+      "email",
+      "ada@example.com"
+    ),
+    "message",
+    "Need $40 custom salve order"
+  );
+  const updatedTwice = buildScript.setControlPlaceholder(
+    buildScript.setControlPlaceholder(
+      buildScript.setControlPlaceholder(updatedOnce, "name", 'Ada "Ace" & $10 <tag>'),
+      "email",
+      "ada@example.com"
+    ),
+    "message",
+    "Need $40 custom salve order"
+  );
+  eq(updatedTwice, updatedOnce, "setControlPlaceholder is idempotent across repeated runs");
+  assert(
+    updatedOnce.includes(
+      'id="name" name="name" placeholder="Ada &quot;Ace&quot; &amp; $10 &lt;tag&gt;"'
+    ) &&
+      updatedOnce.includes('id="email" name="_replyto" placeholder="ada@example.com"') &&
+      updatedOnce.includes(
+        'id="message" name="message" rows="5" placeholder="Need $40 custom salve order"'
+      ),
+    "setControlPlaceholder escapes HTML, preserves dollar signs, and updates input and textarea controls"
+  );
+  assert(
+    !updatedOnce.includes("<!--YL:"),
+    "setControlPlaceholder never injects comment markers inside HTML attributes"
+  );
+
+  const repoRoot = path.join(__dirname, "..");
+  const footerTemplate = fs.readFileSync(
+    path.join(repoRoot, "assets", "data", "footer.html"),
+    "utf8"
+  );
+  for (const marker of ["site.footerTagline", "site.newsletterTitle", "site.newsletterSubtext"]) {
+    assert(
+      footerTemplate.includes(`<!--YL:${marker}-->`) &&
+        footerTemplate.includes(`<!--/YL:${marker}-->`),
+      `assets/data/footer.html includes <!--YL:${marker}--> markers`
+    );
+  }
+
+  const indexHtml = fs.readFileSync(path.join(repoRoot, "index.html"), "utf8");
+  const welcomeHtml = fs.readFileSync(path.join(repoRoot, "welcome.html"), "utf8");
+  const contactHtml = fs.readFileSync(path.join(repoRoot, "contact.html"), "utf8");
+  assert(
+    indexHtml.includes("<!--YL:site.footerTagline-->") &&
+      indexHtml.includes("<!--YL:site.newsletterTitle-->") &&
+      indexHtml.includes("<!--YL:site.newsletterSubtext-->"),
+    "index.html carries footerTagline, newsletterTitle, and newsletterSubtext markers"
+  );
+  assert(
+    welcomeHtml.includes("<!--YL:site.footerTagline-->") &&
+      !welcomeHtml.includes('id="footerSignup"'),
+    "welcome.html carries footerTagline marker while omitting #footerSignup"
+  );
+  assert(
+    !/placeholder="[^"]*<!--YL:/.test(contactHtml),
+    "contact.html has zero YL comment markers inside placeholder attributes"
   );
 })();
 

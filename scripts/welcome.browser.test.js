@@ -16,10 +16,8 @@
  *   5. Duplicate Enter-key submission guard while a claim is in flight
  *      (prevents duplicate POST /api/welcome-code requests).
  *   6. Clipboard copy & fallbackSelect behavior:
- *      - clipboard.writeText failure + execCommand("copy") returning false
- *        selects the code and shows manual copy guidance instead of "Copied!".
- *      - clipboard.writeText failure + execCommand("copy") returning true
- *        confirms "Copied!".
+ *      - clipboard.writeText failure selects the code and shows manual copy
+ *        guidance instead of "Copied!".
  *      - clipboard.writeText success confirms "Copied!".
  *   7. Mobile (390x844) zero horizontal overflow and usable touch controls
  *      in both form and code-card states.
@@ -29,7 +27,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
 const {
   applyPuppeteerMobileViewport,
@@ -138,12 +136,7 @@ async function run() {
   console.log("Running welcome.html / assets/js/welcome.js browser tests...\n");
   const server = await listenLoopback(createStaticServer(ROOT), 0);
   const base = `http://127.0.0.1:${server.address().port}`;
-  const launchOpts = {
-    headless: true,
-    args: ["--no-sandbox", "--disable-setuid-sandbox"]
-  };
-  if (CHROME_PATH) launchOpts.executablePath = CHROME_PATH;
-  const browser = await puppeteer.launch(launchOpts);
+  const browser = await launchBrowser(CHROME_PATH ? { executablePath: CHROME_PATH } : undefined);
 
   try {
     /* 1. ?t= token claim + URL scrubbing (desktop + mobile) */
@@ -463,7 +456,7 @@ async function run() {
     /* 6. Clipboard fallback behavior */
     console.log("\n6. Clipboard copy & fallbackSelect behavior");
     {
-      /* 6a. Clipboard API rejects AND execCommand("copy") returns false -> must NOT claim Copied! */
+      /* 6a. Clipboard API rejects -> selects the code and must NOT claim Copied! */
       const { page } = await openWelcome(browser, base, {
         mobile: true,
         query: "?t=copy_fail_tok",
@@ -474,7 +467,6 @@ async function run() {
               writeText: () => Promise.reject(new Error("Clipboard denied"))
             }
           });
-          document.execCommand = () => false;
         },
         onWelcomeApi: () => ({ status: 200, body: { code: "FALLBACK-10" } })
       });
@@ -502,42 +494,7 @@ async function run() {
     }
 
     {
-      /* 6b. Clipboard API rejects BUT execCommand("copy") returns true -> shows Copied! */
-      const { page } = await openWelcome(browser, base, {
-        query: "?t=copy_exec_ok_tok",
-        beforeLoad: () => {
-          Object.defineProperty(navigator, "clipboard", {
-            configurable: true,
-            value: {
-              writeText: () => Promise.reject(new Error("Clipboard unavailable"))
-            }
-          });
-          document.execCommand = (cmd) => cmd === "copy";
-        },
-        onWelcomeApi: () => ({ status: 200, body: { code: "EXEC-OK-10" } })
-      });
-      await page.waitForFunction(() => !document.getElementById("welcomeCodeCard").hidden, {
-        timeout: 5000
-      });
-      await page.click("#welcomeCodeCopyBtn");
-      await page.waitForFunction(
-        () => document.getElementById("welcomeCodeCopyBtn").textContent.trim() === "Copied!",
-        { timeout: 3000 }
-      );
-      const execOk = await page.evaluate(() => ({
-        btnText: document.getElementById("welcomeCodeCopyBtn").textContent.trim(),
-        statusText: document.getElementById("welcomeCodeCopyStatus").textContent.trim()
-      }));
-      check(
-        "fallback execCommand('copy') returning true confirms 'Copied!'",
-        execOk.btnText === "Copied!" && execOk.statusText.includes("EXEC-OK-10"),
-        JSON.stringify(execOk)
-      );
-      await page.close();
-    }
-
-    {
-      /* 6c. Clipboard API succeeds -> shows Copied! */
+      /* 6b. Clipboard API succeeds -> shows Copied! */
       const { page } = await openWelcome(browser, base, {
         query: "?t=copy_api_ok_tok",
         beforeLoad: () => {

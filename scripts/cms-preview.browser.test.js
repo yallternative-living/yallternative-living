@@ -17,7 +17,7 @@
  * 6. Visiting legacy /admin/fulfillment.html redirects cleanly to /admin/?panel=fulfillment.
  */
 
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const fs = require("fs");
 const path = require("path");
 const { startStaticServer } = require("./serve.js");
@@ -313,10 +313,7 @@ async function run() {
 
   const errors = [];
   try {
-    browser = await puppeteer.launch({
-      headless: "new",
-      args: ["--no-sandbox", "--disable-setuid-sandbox"]
-    });
+    browser = await launchBrowser();
 
     const page = await browser.newPage();
     await page.evaluateOnNewDocument((port) => {
@@ -2564,7 +2561,17 @@ async function run() {
       const storeInst = new previews.storeConfig({
         entry: {
           data: {
-            shop: { name: "Y'allternative Living", rating: 4.9, reviewCount: 35 },
+            shop: {
+              name: "Y'allternative Living",
+              rating: 4.9,
+              reviewCount: 35,
+              giftWrap: {
+                enabled: true,
+                label: "Add gift wrapping",
+                price: 5,
+                description: ""
+              }
+            },
             faq: [{ question: "How do I store tallow balms?", answer: "Keep cool and dry." }]
           }
         }
@@ -2590,10 +2597,12 @@ async function run() {
       // Append journal featured card, FAQ item, and section tabs into the main preview wrapper
       // so all interactive controls can be measured and keyboard-focused in both themes.
       const featuredCard = journalDom.querySelector(".cms-journal-featured");
+      const giftWrapCard = storeDom.querySelector(".cms-gift-wrap-card");
       const faqItem = storeDom.querySelector(".cms-faq-item");
       const sectionTabs = contentDom.querySelector(".cms-section-tabs");
       if (sectionTabs) productDom.appendChild(sectionTabs);
       if (featuredCard) productDom.appendChild(featuredCard);
+      if (giftWrapCard) productDom.appendChild(giftWrapCard);
       if (faqItem) productDom.appendChild(faqItem);
 
       host.appendChild(productDom);
@@ -2601,6 +2610,8 @@ async function run() {
       const wrapperCs = window.getComputedStyle(productDom);
       const pdpSummary = productDom.querySelector(".cms-pdp-summary");
       const faqSummary = productDom.querySelector(".cms-faq-item summary");
+      const giftWrapRow = productDom.querySelector(".cms-gift-wrap-row");
+      const giftWrapDesc = productDom.querySelector(".cms-gift-wrap-desc");
       const scrollRegion = productDom.querySelector(".cms-size-chart-scroll");
       const featuredBody = productDom.querySelector(".cms-journal-featured-body");
       const featuredThumb = productDom.querySelector(".cms-journal-featured-thumb");
@@ -2620,6 +2631,8 @@ async function run() {
         pdpSummaryAlign: pdpSummary ? window.getComputedStyle(pdpSummary).alignItems : "",
         faqSummaryHeight: faqSummary ? faqSummary.getBoundingClientRect().height : 0,
         faqSummaryAlign: faqSummary ? window.getComputedStyle(faqSummary).alignItems : "",
+        giftWrapRowHeight: giftWrapRow ? giftWrapRow.getBoundingClientRect().height : 0,
+        giftWrapHasDesc: Boolean(giftWrapDesc),
         scrollRole: scrollRegion ? scrollRegion.getAttribute("role") : null,
         scrollAriaLabel: scrollRegion ? scrollRegion.getAttribute("aria-label") : null,
         scrollTabIndex: scrollRegion ? scrollRegion.tabIndex : -1,
@@ -2643,6 +2656,8 @@ async function run() {
       mobilePreviewSetup.pdpSummaryAlign !== "center" ||
       mobilePreviewSetup.faqSummaryHeight < 44 ||
       mobilePreviewSetup.faqSummaryAlign !== "center" ||
+      mobilePreviewSetup.giftWrapHasDesc ||
+      mobilePreviewSetup.giftWrapRowHeight < 44 ||
       mobilePreviewSetup.scrollRole !== "region" ||
       mobilePreviewSetup.scrollAriaLabel !== "Size chart" ||
       mobilePreviewSetup.scrollTabIndex !== 0 ||
@@ -2665,7 +2680,8 @@ async function run() {
       ".cms-pdp-summary",
       ".cms-size-chart-scroll",
       ".cms-section-tab",
-      ".cms-faq-item summary"
+      ".cms-faq-item summary",
+      ".cms-gift-wrap-checkbox"
     ];
     const focusResults = { dark: {}, light: {} };
     for (const theme of ["dark", "light"]) {

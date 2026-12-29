@@ -7,7 +7,7 @@
  */
 
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -319,7 +319,7 @@ async function testReviewPage(browser, baseUrl, routePath, label) {
   const server = await listenLoopback(createSiteServer(ROOT), 0);
   const { port } = server.address();
   const baseUrl = `http://127.0.0.1:${port}`;
-  const browser = await puppeteer.launch({ args: ["--no-sandbox", "--disable-setuid-sandbox"] });
+  const browser = await launchBrowser();
 
   try {
     await testReviewPage(browser, baseUrl, "/reviews.html", "reviews.html");

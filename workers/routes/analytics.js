@@ -29,7 +29,7 @@
  * (workers/state/analytics-sends.js), which never leaves D1.
  *
  * WHY IT CAN NEVER BREAK THE WEBHOOK
- * Fire-and-forget behind ctx.waitUntil, with an AbortController timeout, and
+ * Fire-and-forget behind ctx.waitUntil, with an AbortSignal.timeout() deadline, and
  * every failure logged rather than thrown. The webhook's own contract is that
  * a non-2xx makes Stripe retry the whole event; an analytics outage must never
  * be able to trigger that, because the retry would re-run the money path. The
@@ -141,9 +141,7 @@ export function buildOrderPaidPayload(session, websiteId) {
  */
 export async function sendToUmami(body, deps = {}) {
   const doFetch = deps.fetch || fetch;
-  const controller = new AbortController();
   const timeoutMs = Number(deps.timeoutMs) || ANALYTICS_TIMEOUT_MS;
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
     const res = await doFetch(UMAMI_SEND_URL, {
@@ -155,7 +153,7 @@ export async function sendToUmami(body, deps = {}) {
         "User-Agent": ORDER_PAID_USER_AGENT
       },
       body: JSON.stringify(body),
-      signal: controller.signal
+      signal: AbortSignal.timeout(timeoutMs)
     });
     if (!res || !res.ok) {
       return { sent: false, reason: `http-${(res && res.status) || "none"}` };
@@ -175,8 +173,7 @@ export async function sendToUmami(body, deps = {}) {
     if (beeped) return { sent: false, reason: "bot-filtered" };
     return { sent: true };
   } catch (err) {
-    return { sent: false, reason: (err && err.name === "AbortError" && "timeout") || "network" };
-  } finally {
-    clearTimeout(timer);
+    const timedOut = err && (err.name === "TimeoutError" || err.name === "AbortError");
+    return { sent: false, reason: timedOut ? "timeout" : "network" };
   }
 }

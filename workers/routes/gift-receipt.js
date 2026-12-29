@@ -15,7 +15,7 @@
  *     buyer email, buyer email_hash, payment details, or street addresses.
  */
 
-import { bearerToken, clientIp, json } from "./http.js";
+import { bearerToken, clientIp, json, resolveSiteOrigin } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
 import {
@@ -135,7 +135,7 @@ export async function verifyGiftReceiptToken(secret, token, now = Date.now()) {
  */
 export async function giftReceiptLink(secret, sessionId, siteOrigin, opts = {}) {
   const signed = await signGiftReceiptToken(secret, sessionId, opts);
-  const base = String(siteOrigin || "https://yallternativeliving.com").replace(/\/+$/, "");
+  const base = resolveSiteOrigin(siteOrigin);
   return {
     url: `${base}/orders.html?gift_receipt=${encodeURIComponent(signed.token)}`,
     token: signed.token,

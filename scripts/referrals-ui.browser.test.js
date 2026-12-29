@@ -13,7 +13,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const puppeteer = require("puppeteer");
+const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
 const {
   applyPuppeteerMobileViewport,
@@ -43,11 +43,7 @@ async function run() {
   const server = await listenLoopback(createSiteServer(ROOT), 0);
   const { port } = server.address();
   const BASE = `http://127.0.0.1:${port}`;
-  const browser = await puppeteer.launch({
-    headless: "new",
-    executablePath: CHROME_PATH,
-    args: ["--no-sandbox", "--disable-setuid-sandbox"]
-  });
+  const browser = await launchBrowser(CHROME_PATH ? { executablePath: CHROME_PATH } : undefined);
 
   try {
     // 1. Confirmed thank-you.html shows Give $5, Get $5 card
@@ -295,9 +291,12 @@ async function run() {
       await page.waitForFunction(
         () => {
           const raw = localStorage.getItem("yl_applied_promo") || "";
-          return raw.includes("REF-9M2X");
+          const drawer = document.querySelector(
+            ".yl-cart-drawer.open, [aria-modal='true'].yl-cart-drawer"
+          );
+          return raw.includes("REF-9M2X") && Boolean(drawer);
         },
-        { timeout: 3000 }
+        { timeout: 5000 }
       );
       const appliedFromOrders = await page.evaluate(() => {
         const promo = JSON.parse(localStorage.getItem("yl_applied_promo") || "null");

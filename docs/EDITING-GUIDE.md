@@ -27,11 +27,11 @@ Your dashboard is organized into clean, partitioned sections in the left sidebar
    - **FAQ**: Update questions and answers on shipping, returns, paying, gift cards, promo codes, ingredients, shelf life, and custom orders.
 2. **Markets & Pop-Ups** — Add upcoming pop-up markets, craft fairs, and Pride events. Upcoming dates display chronologically, and past appearances automatically archive themselves under "Where We've Been."
 3. **Customer Reviews** — Publish customer reviews and choose which glowing testimonials feature on the homepage carousel.
-4. **Social Feed Backup** — Backup Instagram posts shown in the homepage photo strip if the live Behold feed from `@yallternativeliving` is off, blank, or temporarily unreachable.
 
 ### Global Configuration (Sections)
-5. **Site Settings** — Update homepage hero copy, About page story, bio photos, logos, social share images, and toggle site features on or off.
-6. **Quiz** — The questions, answer options, and product recommendations behind the Apothecary Recommendation Quiz.
+4. **Site Settings** — Update homepage hero copy, About page story, bio photos, logos, social share images, and toggle site features on or off.
+5. **Quiz** — The questions, answer options, and product recommendations behind the Apothecary Recommendation Quiz.
+6. **Social Feed Backup** — Backup Instagram posts shown in the homepage photo strip if the live Behold feed from `@yallternativeliving` is off, blank, or temporarily unreachable.
 
 > **💡 The "Hit Save and Done" Rule:** Whenever you edit products, prices, or settings in `/admin`, simply click **Save**. You never have to worry about git branches or pull requests. Consecutive edits automatically batch together after a 3-minute quiet window and publish in one build — or whenever you want changes live right away, tap the **Publish Now** button in the bottom-right corner (it shows a badge with your pending edits) to skip the wait and publish immediately.
 
@@ -73,7 +73,10 @@ mosquitoes off"):
   appears in the bottom-right overlay dock above the publish bar before you
   save if a phrase matches a health or pesticide claim (collapsed sections are
   checked as soon as you open them; see `Help` inside `/admin` for a quick
-  summary). It never changes your words and still lets you save.
+  summary). For most flagged phrases, it never changes your words and still
+  lets you save — **the one exception is the word `"prescription"` (or
+  `"prescriptions"`)**, which hard-blocks saving in `/admin` until you rephrase
+  it (for example, to "match", "recommendation", or "routine").
 - **Post-save email review:** After you save, a second check reads only the
   wording you just changed — not the whole shop, and never anything you left
   alone. If anything slipped through, you get an email with your own sentence
@@ -106,11 +109,15 @@ changed or removed, and if the site had already added a word you later type
 yourself, yours is the one that stays. None of the added words are written into
 your product — they exist only so the search box can find the right thing.
 
-Symptoms and conditions still stay out of Search keywords, exactly as the hint
-under the field says: those go under **Site Settings → Search settings → Extra
-search words**, which only translate what a customer typed and are never shown
-anywhere. The site follows the same rule when it adds words for you, and Steven
-gets a list of anything it decided not to add.
+Symptoms, named conditions, medical/treatment words, pest/repellency words, and
+substantiation claims (like "natural", "organic", "clean", or "baby safe") must
+stay out of **both** product **Search keywords** and **Site Settings → Search
+settings → Extra search words** — entering a medical, condition, pest, or
+substantiation term in **Extra search words** hard-blocks saving in `/admin`
+(rule `search-synonyms-banned-term`). Use **Extra search words** only for
+everyday lay sensory phrases (like `"dry skin"`, `"itchy skin"`, `"sore feet"`,
+or `"porch nights"`). The site follows the same rule when it adds words for you,
+and Steven gets a list of anything it decided not to add.
 
 ### When somebody searches a medical word
 
@@ -146,12 +153,12 @@ it anywhere yourself.
 #### A. Changing a Product's Base Price
 1. In `/admin`, click **Products** under **Collections** in the left sidebar.
 2. Click the item you want to edit (e.g., *Y'all Heal Now Miracle Frankincense Salve*). You can filter the catalog with 1-click preset chips (*In Stock*, *Out of Stock*, *Coming Soon*, *Salves & Balms*, *Bath Soaks*) or use the search bar.
-3. Find the **Price (USD)** field and type the new price (e.g. `20`).
+3. Find the **Price** field and type the new price (e.g. `20`).
 4. Click **Save** in the top bar. All bundle discounts, cart calculations, and SEO tags update automatically!
 
 #### B. Adding Sizes, Scents, or Style Variants (using Price difference)
 For products available in different sizes (e.g. 1 oz vs 2 oz salve, 4 oz vs 8 oz soak) or scent blends:
-1. Open the product and expand the **Variants** section.
+1. Open the product and expand the **Variants (Sizes / Scents)** section.
 2. Set **Variant type** to `Size`, `Scent`, `Blend`, or `Option`.
 3. Under **Options**:
    - **Base Option (Required Rule)**: Exactly **one** option must have a **Price difference** of `0`. This represents your base price entered above (e.g., Option name `2 oz`, Price difference `0`).
@@ -172,7 +179,7 @@ Manage stock with complete transparency and urgency without artificial hype.
 
 **Sizes that run out separately.** A tee with 1 L and 3 1X on the shelf should not say "Only 4 left" on L. Open **Variants → Options** and give **every** option its own **Stock count for this option**. Once every option has a number, each size counts down on its own, the product page shows the count for the size being looked at, a size that reaches 0 greys out by itself, and the product-level Stock count is ignored. It is all or none: fill in every option, or leave them all blank to keep one shared count. The editor warns you, and the publish checks refuse, if only some are filled in.
 
-**Your Square register counts the same number.** Once Square is connected (SETUP-GUIDE Step 10), every sale rung up at a market — cash, card, tap, or a freebie rung as a 100% discount — comes off the Stock count within seconds, and the live count is sent back to Square so the register shows what's left. The match is the item's **SKU in Square**: set it to the product's ID (`lavender-soak`), or the ID plus a size (`lavender-soak/24-oz` — which shares one shelf count by default, or counts down that size's own stock when every option has its own **Stock count for this option** above), or list your existing SKUs under the product's **Square SKUs** field here. If a register sale can't be matched you get an email naming the item; fix its SKU, then adjust the Stock count for the ones already sold. **Site Settings → Switches & branding → Shop · Sync stock with Square** pauses it. Correct counts here, never in Square — the site is the boss of the number and overwrites Square's within the hour.
+**Your Square register counts the same number.** Once Square is connected (SETUP-GUIDE Step 10), every sale rung up at a market — cash, card, tap, or a freebie rung as a 100% discount — comes off the Stock count within seconds, and the live count is sent back to Square so the register shows what's left. The match is the item's **SKU in Square**: set it to the product's ID (`lavender-soak`), or the ID plus a size (`lavender-soak/24-oz` — which shares one shelf count by default, or counts down that size's own stock when every option has its own **Stock count for this option** above), or list your existing SKUs under the product's **Square SKUs (register)** field here. If a register sale can't be matched you get an email naming the item; fix its SKU, then adjust the Stock count for the ones already sold. **Site Settings → Switches & branding → Shop · Sync stock with Square** pauses it. Correct counts here, never in Square — the site is the boss of the number and overwrites Square's within the hour.
 
 
 | Desired Storefront Experience | What Customers See | How to Configure in `/admin` |
@@ -208,7 +215,7 @@ Multi-buy deals encourage customers to mix and match multiple items within a cat
      - Type a specific variant label (e.g. `2 oz`) if the deal only applies to that specific size. (1 oz jars or balves in other sizes remain unaffected).
      - Leave blank if *all* products and sizes in that category qualify.
    - **Minimum quantity**: The quantity threshold needed to activate the discount (e.g. `2`).
-   - **Discounted unit price ($)**: The discounted unit price (e.g. `15`).
+   - **Discounted unit price**: The discounted unit price (e.g. `15`).
    - **Deal badge wording**: The badge copy shown on product cards and cart summaries (e.g. `2+ for $15 each`).
    - **Deal enabled**: Toggle `ON` to run the deal, or toggle `OFF` to pause the promotion anytime without deleting your setup.
 4. Click **Save**.
@@ -230,8 +237,8 @@ Put an entire category on sale at once (e.g. 15% off all *Body & Skin*):
 Put just one item on flash sale:
 1. In **Products**, open the item.
 2. Expand the **Sale** box.
-3. Enter the **Sale price ($)** (e.g. `15.00`) and the **Sale name customers see** (e.g. `Flash Sale`).
-4. Leave **Original price** blank: the crossed-out price fills itself in.
+3. Enter the **Sale price** (e.g. `15.00`) and the **Sale name customers see** (e.g. `Flash Sale`).
+4. Leave **Original price (optional)** blank: the crossed-out price fills itself in.
 5. Click **Save**.
 
 ---
@@ -260,7 +267,7 @@ At the top of **Shop & Catalog Settings**:
 |---|---|---|
 | **Free shipping threshold** | `Shop details & shipping` | Set the dollar amount where shipping becomes free (default is `$40`). Set to `0` to disable free shipping. |
 | **Free gift** | `Shop details & shipping` | Set **Free gift threshold** (default `$60`; set to `0` to pause the promotion while keeping your saved gift choices), **Free gift name** (e.g. `Free Handcrafted Pocket Salve`), and **Free gift options** (pick, reorder, or remove the products eligible shoppers can choose from—or opt out of—in the cart drawer, with their chosen salve printed on the order and packing slip). Any out-of-stock or coming-soon product is hidden from shoppers automatically and flagged in the live **Cart Drawer Free Gift Preview** card so you can verify formulas, allergens, and ingredients before publishing. |
-| **Gift wrapping** | `Shop details & shipping` | Toggle **Enable gift wrapping** to show or hide the paid gift-wrap add-on in the cart drawer and Stripe Checkout. When enabled, edit **Gift wrap label** (blank falls back to `"Add gift wrapping"` with a non-blocking warning), **Gift wrap description**, and **Gift wrap price** (`$0.01`–`$100.00`). Saving with a `$0`, negative, or blank price while enabled is blocked because non-positive prices hide gift wrapping at runtime; toggle **Enable gift wrapping** off to pause it without erasing your saved copy or price. Check the live **Cart Drawer Gift Wrap Preview** card in the preview pane before publishing. When a buyer marks an order as a gift, they also get a shareable price-free gift receipt link that shows the items and gift note while hiding prices, totals, and buyer details. |
+| **Gift wrapping** | `Shop details & shipping` | Toggle **Enable gift wrapping** to show or hide the paid gift-wrap add-on in the cart drawer and Stripe Checkout. **Gift wrap label** (blank falls back to `"Add gift wrapping"` with a non-blocking warning), **Gift wrap description**, and **Gift wrap price** (`$0.01`–`$100.00`) stay editable at any time, even when **Enable gift wrapping** is off. Saving with a `$0`, negative, or blank price while enabled is blocked because non-positive prices hide gift wrapping at runtime; toggle **Enable gift wrapping** off to pause it without erasing your saved copy or price. Check the live **Cart Drawer Gift Wrap Preview** card in the preview pane before publishing. When a buyer marks an order as a gift, they also get a shareable price-free gift receipt link that shows the items and gift note while hiding prices, totals, and buyer details. |
 | **Etsy Live Counters** | `Shop details & shipping` | Update your live Etsy star rating (e.g. `4.9`), review count (e.g. `32`), and total sales (e.g. `105`) to keep your site trust badges synced. |
 | **Build-Your-Own Box** | `Shop details & shipping` | Set minimum items (e.g. `3`), maximum items (e.g. `5`), discount percent (e.g. `10%`), and select eligible categories for custom boxes. |
 | **Product categories** | `Product categories` | Add or rename category buttons across the top of `/shop.html`. |
@@ -286,7 +293,12 @@ yours too: **Site Settings → Shop page → Phone filter bar wording**.
 | **Filter button** | Opens the panel. The count of active filters is added for you. | `Filter` |
 | **Sort button** | Opens the panel at the sort choices. | `Sort` |
 | **Panel heading** | The title at the top of the slide-up panel. | `Filter & sort` |
-| **Category group heading** / **Vibe group heading** | The small headings above each group of buttons inside the panel. | `Category` / `Vibe` |
+| **Category group heading** | Sits above the category buttons inside the panel. | `Category` |
+| **Vibe filter label** | What to call the secondary filter row across the shop (updates the mobile filter panel heading). | `Vibe` |
+| **Price filter label** | Heading for the price-range filter pills inside the filter panel. | `Price` |
+| **Formula & sensitivities label** | Heading for the Vegan, Essential Oil Free, Unscented, and Sensitive Safe filter row. | `Formula & Sensitivities` |
+| **Allergen exclusions label** | Heading for the Avoid Ingredients allergen filter row. | `Avoid Ingredients` |
+| **In-Stock Only toggle** | Label for the button that hides Coming Soon and Sold Out items. | `In-Stock Only` |
 | **Apply button** | Closes the panel and shows the results. | `Apply` |
 | **Clear-all button** | Resets every filter and the search box. Shown in the panel and next to the chips. | `Clear all` |
 | **Active filters label** / **Remove-chip word** | Read aloud by screen readers only (the chip row's name, and the word before a chip's name, e.g. "Remove Salves & Balms"). Never shown on screen. | `Active filters` / `Remove` |
@@ -361,20 +373,44 @@ If you never mark an order shipped, nothing breaks: the customer just does not
 get that email, and the "how to use it" one goes out on an assumed 3-day
 shipping window instead of a real one.
 
-#### The two customer-email settings
+#### Customer email settings, automated email wording, and shipping cutoff controls
 
-Both live in **Site Settings → Switches & branding**, near the "Emails to me"
-switches:
+All of these live in **Site Settings → Switches & branding**:
 
-- **Send a "how to use it" note after delivery** — off stops it completely,
-  including the ones already waiting in the queue. Products with the
-  **Usage & care** section left blank are skipped either way.
-- **Days after shipping to send it** — counted from the day you mark the order
-  shipped, not from when it was paid for. Four days is the default, which lands
-  it just after most parcels do.
+##### Customer email settings
 
-The tracking email itself has no switch: it is a fact about somebody's parcel,
-so it always sends.
+- **Emails to customers · Send a 'how to use it' note after delivery** — off stops it completely, including the ones already waiting in the queue. Products with the **Usage & care** section left blank are skipped either way.
+- **Emails to customers · Days after shipping to send it** — shown when the switch above is on. Counted from the day you mark the order shipped in Orders & Fulfillment (or Stripe), not from when it was paid for. Four days is the default (`0`–`60`), which lands it just after most parcels do.
+- **Emails to customers · Send a restock reminder for consumables** — sends a one-click reorder link for salves, soaks, body care, and ritual items before they run out. Turning it off also stops reminders already waiting to go out. Apparel, potions, and gift cards are never included.
+- **Emails to customers · Days after shipping to send restock reminder** — shown when the switch above is on. Counted from the day you mark the order shipped (`7`–`180`, default `40` days for 2 oz salves). Leave blank to use category defaults (30 days for soaks, 40 for salves, 45 for body and ritual).
+- **Emails to customers · Remind subscribers before a market** — sends one email the day before each market to people who signed up on the Events page.
+- **Emails to customers · Remind attendees before a workshop** — sends one transactional reminder email the day before each workshop with venue directions, calendar link, and seat-management link.
+
+The tracking email itself has no switch: it is a fact about somebody's parcel, so it always sends.
+
+##### Automated Email Messages
+
+Open **Site Settings → Switches & branding → Automated Email Messages** to customize the opening message customers see in each automatic email. Leave any box blank to use the shop's built-in wording — order items, totals, tracking links, gift codes, and buttons are always added automatically:
+
+- **Order confirmation email** — sent right after checkout, above the item list, totals, and order-status button.
+- **Shipping & tracking email** — sent when an order is marked shipped, above the tracking button and reference number.
+- **Post-delivery 'how to use it' email** — opening line above each product's own **Usage & care** tips (edited on each product page).
+- **Review request email** — sent after delivery with a direct button to review the item they bought. Keep this honest and un-incentivized: never offer a discount code or freebie in exchange for a review.
+- **Replenishment reminder email** — sent weeks after delivery for consumable products, above the item list and one-click restock button.
+- **Back-in-stock alert email** — sent to shoppers who asked to be notified when a sold-out or Coming Soon item returns.
+- **Day-before market reminder email** — sent the day before an upcoming market above the date, hours, and location.
+- **Bundle / gift-set size check email** — sent when someone buys a set that still needs their size or scent pick.
+- **Abandoned cart reminder email** — sent once if a shopper leaves checkout unfinished, above the "Finish checking out" link.
+- **Birthday club email** — shown above their personal birthday discount code box (the dollar amount and code are always added automatically).
+- **Gift card delivery email — extra note from the shop** — optional short welcome line shown under who sent the gift card and before the gift code.
+- **Order history login link email** — shown above the one-time "See my orders" button when a shopper looks up past orders.
+
+##### Shipping cutoff controls
+
+- **Site · Show 'order by' shipping countdown** — off by default. When on, shows "Order within 2h 10m to ship today" on cards, product pages, and the cart, counting down to your daily shipping cutoff time. Turn it on only if you can keep that promise every business day.
+- **Site · Shipping cutoff time (Eastern Time)** — collapsed by default and always editable so you can set your daily cutoff before turning the countdown on:
+  - **Cutoff hour (0–23, Eastern Time)** — 24-hour clock (`12` = noon, `14` = 2:00 PM ET default, `16` = 4:00 PM ET).
+  - **Cutoff minute (0–59)** — minutes past the hour (default `0`, e.g. `0` or `30`).
 
 ---
 
@@ -464,7 +500,7 @@ Whenever you post photos or reels on Instagram, they automatically appear on the
 
 #### E. Site Settings (Site Settings)
 1. Click **Site Settings**.
-2. Update homepage headlines, About page story text, or swap non-product photos (homepage hero banner, About bio photo, site logos).
+2. Update homepage headlines, the footer message and newsletter sign-up copy (shown across every page), About page story text, Contact page copy and form example hints (Name, Email, and Message boxes), or swap non-product photos (homepage hero banner, About bio photo, site logos).
 3. Under **Switches & branding** (the first thing in the Site Settings section), you can toggle features on or off anytime with simple checkboxes -- including **Show live chat (Tawk.to)**, which hides the chat bubble everywhere without losing your Tawk.to IDs:
    - Restock Email Alerts (a request now really is emailed to the shop -- it
      used to be accepted and discarded)
@@ -523,7 +559,7 @@ Shoppers on the Shop page can take a 4-step quiz — three preference questions 
 1. Open **Quiz** in the sidebar.
 2. Edit quiz banner headers:
    - **Banner eyebrow**, **Banner title**, and **Banner subtitle**.
-3. Edit questions & options:
+3. Edit questions & options (drag questions up or down in the list to change the order shoppers see them):
    - For each answer on the first three preference questions, you can select:
      - **Shop shelf this answer opens**: Which vibe shelf the shop link opens (e.g., Wind-Down & Relaxation, Sore Muscles; used by the first question).
      - **Recommended products**: Specific products to recommend when chosen.

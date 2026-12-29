@@ -62,8 +62,10 @@ import {
   escapeHtml,
   isFormContentType,
   json,
-  readRequestBody
+  readRequestBody,
+  resolveSiteOrigin
 } from "./http.js";
+import { sha256Hex } from "../state/crypto.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { hashEmail } from "../state/retention.js";
 import { ensureSchema } from "../state/migrations.js";
@@ -164,12 +166,7 @@ export function safetyReference(getRandomValues) {
 /** A one-way, salted handle for the submitting IP. The IP itself is not stored. */
 async function hashIp(env, ip) {
   const salt = (env && env.MAGIC_LINK_SECRET) || "yl-adverse-event";
-  const data = new TextEncoder().encode(`${salt}:${ip}`);
-  const digest = await crypto.subtle.digest("SHA-256", data);
-  return Array.from(new Uint8Array(digest))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("")
-    .slice(0, 32);
+  return (await sha256Hex(`${salt}:${ip}`)).slice(0, 32);
 }
 
 /**
@@ -341,7 +338,7 @@ export function reporterEmailBody(reference) {
 
 export async function handleSafetyReport(request, env, origin) {
   const initialIsForm = isFormContentType(request);
-  const siteOrigin = (env && env.SITE_ORIGIN) || "https://yallternativeliving.com";
+  const siteOrigin = resolveSiteOrigin(env);
 
   let isForm = initialIsForm;
   const done = (payload, status) => {

@@ -8,7 +8,7 @@
   background: var(--ink-2);
   border: 1px solid var(--hide);
   border-radius: var(--radius);
-  font-size: 0.86rem;
+  font-size: 0.85rem;
   line-height: 1.4;
   color: var(--paper-dim);
 }
@@ -135,12 +135,12 @@
       scrollbar-width: none;
       & .filter-pill {
         padding: 5px 12px;
-        font-size: 0.74rem;
+        font-size: 0.75rem;
       }
     }
     & .shop-sort select {
       padding: 7px 30px 7px 12px;
-      font-size: 0.84rem;
+      font-size: 0.85rem;
     }
   }
 }
@@ -201,7 +201,7 @@
   color: var(--paper-dim);
   padding: 4px 11px;
   border-radius: 16px;
-  font-size: 0.74rem;
+  font-size: 0.75rem;
   letter-spacing: 0.02em;
   font-weight: 500;
   cursor: pointer;
@@ -310,17 +310,6 @@
 /* =============== FILTER DRAWER + ACTIVE CHIPS (shop page) =============== */
 .shop-mobile-bar {
   display: none;
-}
-
-.shop-active-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 12px;
-  &[hidden] {
-    display: none;
-  }
 }
 
 .shop-active-filters {
@@ -607,6 +596,17 @@ dialog.shop-filter-sheet[open]::backdrop {
   padding: 6px 14px;
   font-size: 0.78rem;
 }
+@media (max-width: 1024px), (pointer: coarse) {
+  .shop-sheet-group .concern-pill {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    padding: 8px 14px;
+  }
+  .shop-sheet-group .concern-filter-row {
+    gap: 8px;
+  }
+}
 .shop-sheet-group-sort .shop-sort {
   gap: 12px;
   & #scentFieldWrap,
@@ -694,6 +694,8 @@ body.shop-sheet-open {
     max-width: 520px;
     margin: 0 auto 1.25rem;
     font-size: 0.95rem;
+    text-align: center;
+    text-wrap: balance;
   }
 }
 
@@ -1128,7 +1130,7 @@ body.shop-sheet-open {
   .custom-box-price-tag {
     font-size: 0.88rem;
     & strong {
-      font-size: 0.98rem;
+      font-size: 1rem;
     }
   }
   .custom-box-full-price {
@@ -1187,7 +1189,7 @@ body.shop-sheet-open {
   /* 320px: the row must stay on one line; the labels stay (an icon-only
      button is not a translatable one), the buttons just get tighter. */
   .shop-mobile-btn {
-    font-size: 0.76rem;
+    font-size: 0.75rem;
     padding: 0 9px;
     gap: 4px;
   }
@@ -1207,7 +1209,7 @@ body.shop-sheet-open {
 /* =============== APOTHECARY QUIZ: ALLERGENS, RUNNERS & ROUTINE =============== */
 .quiz-step-subtitle {
   margin: -0.5rem 0 var(--space-3);
-  font-size: 0.84rem;
+  font-size: 0.85rem;
   color: var(--paper-dim);
 }
 
@@ -1417,7 +1419,7 @@ body.shop-sheet-open {
   .quiz-runner-add,
   .quiz-runner-choose {
     padding: 0 9px;
-    font-size: 0.74rem;
+    font-size: 0.75rem;
   }
 }
 
@@ -1543,5 +1545,21 @@ body.shop-sheet-open {
     box-shadow: none;
   }
 }
+
+/* A product card's Add to Cart is a primary touch target on a phone. */
+@media (max-width: 768px) {
+  .card .yl-add-item {
+    min-height: 44px;
+  }
+}
+
+/* Landing on shop.html#<product-id> (every generated product page
+   redirects there) scrolls the card into view and marks it for a moment. */
+.card.is-deep-linked {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 4px;
+  transition: outline-color 0.6s ease;
+}
+
 
 

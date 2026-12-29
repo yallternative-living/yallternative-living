@@ -10,7 +10,7 @@
 
 `checkout.js` is the live backend for **the entire money path**. The on-site
 cart (`assets/js/cart.js`) POSTs to it and gets back a Stripe Checkout URL, and
-all **39 active backend endpoints** (`/checkout` plus the 38 entries in `ROUTES`
+all **43 active backend endpoints** (`/checkout` plus the 42 entries in `ROUTES`
 in `workers/checkout.js`, including the handlers migrated from Netlify Functions)
 live behind the same router:
 
@@ -40,7 +40,7 @@ live behind the same router:
 | `POST /api/birthday-club`             | `{email, birthday}` (MM/DD, never a year) -> stored with consent time               |
 | `GET/POST /api/birthday-club/confirm` | `?t=<token>` from the emailed link -> applies a member's birthday change (GET renders a button, POST applies) |
 | `POST /api/loyalty-balance`           | `Authorization: Bearer <orders-session>` or `{email, token}` -> Alt-Points balance, ledger statement (`entries`), and active reward codes (`rewards`); signed auth is REQUIRED |
-| `POST /api/loyalty/redeem`            | `Authorization: Bearer <orders-session>` or `{email, token}` (+ optional `idempotencyKey`) -> atomically debits 100 Alt-Points, mints a single-use expiring $5 Stripe Promotion Code, persists it to `loyalty_rewards`, and returns `{ok, reward, promo, loyalty}` |
+| `POST /api/loyalty/redeem`            | `Authorization: Bearer <orders-session>` (+ optional `idempotencyKey`; rejects `points` tokens and raw email with `403`) -> atomically debits 100 Alt-Points, mints a single-use expiring $5 Stripe Promotion Code, persists it to `loyalty_rewards`, and returns `{ok, reward, promo, loyalty}` |
 | `POST /api/orders/request-link`       | `{email}` -> emails a one-time order-history link; the SAME 200 for every address   |
 | `POST /api/orders/request-code`       | `{email}` -> emails a 10-minute 6-digit sign-in code for inline cart drawer auth; the SAME neutral 200 for every address |
 | `POST /api/orders/verify-code`        | `{email, code}` -> verifies the 6-digit code (5-attempt cap, burned atomically) and returns a 30-minute signed `orders-session` Bearer token |
@@ -96,15 +96,8 @@ from Netlify. It's its own separate Worker in the top-level `cms-auth/` folder
 (see the section below). Optional to deploy: Savanna can also log in immediately
 with a token ("Sign in with Token") and set this up later.
 
-`submit-form.js` is an **optional standalone Worker** kept for isolated form
-deployments. Production contact and review forms already post first-party to
-`POST /api/contact` and `POST /api/review` on `workers/checkout.js` (via
-`workers/routes/contact.js` and Resend), so `submit-form.js` does not need to be
-deployed for the live storefront.
-
-Both `checkout.js` and `submit-form.js` enforce strict origin allowlists, HTML
-escaping, quantity caps, and server-side price validation (see the header
-comment in each file).
+`checkout.js` enforces strict origin allowlists, HTML escaping, quantity caps,
+and server-side price validation (see its header comment).
 
 **One Stripe API version, one file.** It used to be one value copied into four
 files that read and wrote the same Stripe objects, so bumping it in one and not
@@ -230,7 +223,7 @@ as "try this," not a guarantee.
    alone refuses everyone.
 4. **Settings -> Domains & Routes.** Optional, see Option B step 5. If you do
    add a route, it is `yallternativeliving.com/api/*`, not just
-   `/api/checkout`: the Worker answers all 35 `/api/*` paths listed above.
+   `/api/checkout`: the Worker answers all 43 `/api/*` paths listed above.
 
    _Checked 2026-09-08, and not doable from this repository._ A route (or a
    custom domain) on a Worker requires the hostname to be a zone on
@@ -365,50 +358,6 @@ to a window whose origin matches `ALLOWED_DOMAINS`; the callback page is
 `Cache-Control: no-store`; and the client secret is read only from a Cloudflare
 Secret (never committed).
 
-## Deploying `submit-form.js`
-
-1. Verify your sending domain in **Resend** and create an API key.
-   Free tier: 3,000 emails/month **and** 100/day.
-2. Create a **Cloudflare Turnstile** widget (free), you'll get a site key
-   (for the page) and a secret key (for the Worker).
-3. Deploy as a second Worker (`name = "yallternative-forms"`,
-   `main = "submit-form.js"`) with:
-   - vars: `TO_EMAIL`, `FROM_EMAIL`
-   - secrets: `RESEND_API_KEY`, `TURNSTILE_SECRET_KEY` (set them yourself in
-     the dashboard; neither ever goes in a file)
-   - optional, recommended: the checkout Worker's rate-limit counter, bound
-     across scripts so both Workers share one class:
-     ```toml
-     [[durable_objects.bindings]]
-     name = "RATE_LIMIT_COUNTER"
-     class_name = "RateLimitCounter"
-     script_name = "yallternative-checkout"
-     ```
-     Without it the limiter fails open (the form still works, unthrottled).
-4. On the form: add the Turnstile widget and POST the form data to the Worker
-   route. Legacy `_replyto` and `_gotcha` field names are accepted alongside
-   first-party fields. The `/api/*` proxy in `netlify.toml` goes to the checkout
-   Worker, so either give this Worker its own rule ahead of it (generated by
-   `scripts/build-security-headers.js`) or allow its URL in the CSP
-   `form-action` and `connect-src`.
-
-**What the sender gets.** Once the shop's notification is accepted by Resend,
-the Worker sends the person who wrote in a short plain-text confirmation,
-`reply_to` the shop mailbox. It is never sent if the notification failed, and a
-failed confirmation does not fail the request. The text is fixed (nothing the
-visitor typed is copied into it) and repeats only what the page already
-promises: "We typically respond within two business days" for the contact form,
-the moderation delay and "we never publish" for reviews. A review left without
-an email is delivered and gets no confirmation. Each submission with an email
-costs two Resend sends. Rate limits, through `checkRateLimit`: 5 per 10 minutes
-per client IP, 3 per hour per recipient address (keyed by hash).
-`scripts/worker-submit-form.test.js` covers all of it.
-
-Because production contact and review forms already run first-party on
-`checkout.js` (`POST /api/contact` and `POST /api/review`), you can ignore this
-standalone Worker unless you intentionally want form mail isolated on a separate
-Worker.
-
 ## State layer provisioning and configuration
 
 The production state layer is **live** in `workers/wrangler.toml`:
@@ -488,14 +437,19 @@ by a signed token, all 503 without `STATE_DB`):
 | `POST /api/birthday-club`   | `{email, birthday}` | `MM/DD` only. A different date for an address already in the club is NOT written: the address is emailed a 24-hour single-use link that applies it. Accepts a plain form post too and answers it with a small HTML page of its own (no script). |
 | `GET/POST /api/birthday-club/confirm` | `?t=<token>` | The link in that email. GET renders a "Yes, change it" button and changes nothing (mail scanners fetch links); the button's POST applies the date and burns the token. |
 | `POST /api/loyalty-balance` | `Authorization: Bearer` or `{email, token}` | Signed `orders-session` Bearer token or `points` token from a post-purchase email. Returns balance, points history (`entries`), and active `loyalty_rewards` (`rewards`). Never readable by email alone. |
-| `POST /api/loyalty/redeem`  | `Authorization: Bearer` or `{email, token}` | Signed `orders-session` Bearer token or `points` token + matching email (never raw email alone). Atomically debits 100 Alt-Points, mints a single-use expiring $5 Stripe Promotion Code, persists to `loyalty_rewards`, and returns the minted code + updated statement. |
+| `POST /api/loyalty/redeem`  | `Authorization: Bearer <orders-session>` | Requires a short-lived signed `orders-session` Bearer token; rejects `points` tokens and raw email with `403`. Atomically debits 100 Alt-Points, mints a single-use expiring $5 Stripe Promotion Code, persists to `loyalty_rewards`, and returns the minted code + updated statement. |
 
 ### 2b-ii. The order history (`/orders.html`)
 
-**Nothing new to set up.** It runs on the two secrets the retention layer
-already needs, `MAGIC_LINK_SECRET` signs the link, `RESEND_API_KEY` sends it
--- plus `STATE_DB`. Both routes answer 503 when either is missing, and 404
-when the owner switches the page off in /admin (`site.enableOrderHistory`).
+**Nothing new to set up.** It runs on the bindings the retention layer already
+needs: `MAGIC_LINK_SECRET` signs tokens and hashes codes, `STATE_DB` stores
+order history and sign-in challenges, and `RESEND_API_KEY` delivers the emailed
+links and 6-digit codes. All 5 routes answer `503` when `STATE_DB` or
+`MAGIC_LINK_SECRET` is missing. `request-link`, `GET /api/orders`, and
+`email-preferences` answer `404` when `site.enableOrderHistory` is `false`,
+while the inline code routes (`request-code` and `verify-code`) answer `404`
+only when both `site.enableOrderHistory` and `site.enableLoyaltyPoints` are
+`false`.
 
 | Route                           | Body / query | Notes                                                                                                                                                                                                                                                                                                              |
 | ------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -514,9 +468,14 @@ address to anyone with a list of likely addresses to hash. The page scrubs
 it from the address bar on load (`assets/js/orders.js`). 24 hours, one use,
 burned after the list is read so an error mid-request does not spend it.
 
-**Storage** is one additive table, `orders` (schema v9, `workers/state/orders.js`):
-`session_id`, `email_hash`, `payment_intent`, `created`, `amount_total`,
-`currency`, `status`, `line_items_json`, `tracking_url`. Written once per paid
+**Storage** uses two tables in `workers/schema.sql` (`workers/state/orders.js`):
+`orders` (schema v9, extended in v15 with `shipped_at` and `delivery` and in
+v23 with `is_gift_order` and `hide_prices`: `session_id`, `email_hash`,
+`payment_intent`, `created`, `amount_total`, `currency`, `status`,
+`line_items_json`, `tracking_url`, `shipped_at`, `delivery`, `is_gift_order`,
+`hide_prices`, `updated_at`) and `order_auth_codes` (schema v24: `email_hash`,
+`code_hash`, `attempts`, `expires_at`, `created_at`, swept daily by
+`sweepExpiredOrderAuthCodes`). `orders` is written once per paid
 session by the webhook's `persistOrder` step, `INSERT OR IGNORE`, so a
 redelivery writes nothing, and updated by the hourly ship-notice sweep, which
 merges `fulfillment_status` and `tracking_url` in by PaymentIntent (a write only
@@ -673,8 +632,8 @@ suppression list itself is unaffected, it is keyed on the address, not the
 token, but old links stop resolving, so rotate only when you mean to.
 
 **The cron.** `workers/wrangler.toml` has `[triggers] crons = ["7 * * * *"]`.
-One hourly tick runs, in order, the `steps` array in `workers/checkout.js` (8
-daily-gated maintenance sweeps plus 11 hourly/cadence jobs):
+One hourly tick runs, in order, the `steps` array in `workers/checkout.js` (20
+steps: 8 daily-gated maintenance sweeps plus 12 hourly/cadence jobs):
 
 - `webhook-events sweep` — daily-gated 30-day default sweep of `webhook_events`
 - `burned-token sweep` — daily-gated sweep of expired `burned_tokens`
@@ -789,10 +748,11 @@ product's `variants`, the same file the shop pages render from, so the pick
 list cannot drift from the label. If it is unreachable the digest still goes out
 with the Stripe line names unexpanded, and the size question is simply not asked.
 
-### 2e. Restock alerts, low-stock notes, market reminders and the monthly reaction export
+### 2e. Restock alerts, low-stock notes, market reminders, workshop reminders and the monthly reaction export
 
-Four more jobs the hourly cron runs (`scheduled` in `checkout.js`, after the
-order digest). Like the digest, none of them is on the money path: each is gated
+Five more jobs the hourly cron runs (`scheduled` in `checkout.js`): `restock alerts`
+and `low-stock check` run before `order digest`, while `market reminders`,
+`workshop reminders`, and `reaction export` run after it. Like the digest, none of them is on the money path: each is gated
 by a switch in `assets/data/content.json` (`site.*`, editable under Site
 settings in `/admin`), each degrades to one logged line when its secrets are
 unset, and none can stop a checkout. The daily and monthly ones keep their "last
@@ -801,11 +761,14 @@ turns twenty-four hourly ticks into one run.
 
 **Back-in-stock alerts** (`runRestockAlerts` in `routes/restock.js`, every
 tick). `POST /api/restock`, the "Notify me when it's back" box, stores the
-address in `restock_signups` as well as emailing the owner. Each tick, every
-pending signup whose product `products.json` now shows as buyable gets one
-email opening with `site.automations.restockEmailIntro`, through
-`sendMarketingEmail` (suppression list, `List-Unsubscribe`, the visible opt-out
-line), keyed `restock-<product id>-<hash>` at Resend. `notified_at` is set
+address in `restock_signups` as well as emailing the owner. Each tick, it loads
+`products.json` plus workshops from `events.json` (`loadProductIndex`), overlays
+live D1 `inventory` counts (`availableCounts`), and sends every pending signup
+whose product/variant (or workshop) is now buyable one email opening with
+`site.automations.restockEmailIntro`, through `sendMarketingEmail` (suppression
+list, `List-Unsubscribe`, the visible opt-out line), keyed
+`restock-${product.id}${variantSlug}-${hash}` at Resend (appending
+`-${optionKey(variant)}` when a variant is set). `notified_at` is set
 after a successful send, and for a suppressed address, so it is not
 reconsidered every hour, while a Resend refusal leaves the row for the next
 tick. At most 50 rows per tick. Off when `site.enableRestockAlerts` is `false`.
