@@ -777,23 +777,46 @@ jobs:
           echo "rejected=" >> "$GITHUB_OUTPUT"
           echo "isolation_halted=false" >> "$GITHUB_OUTPUT"
 
+      - name: Read Puppeteer version
+        id: puppeteer-version
+        if: steps.sanity-gates.outputs.has_changes == 'true'
+        run: |
+          version=$(node -p 'const v = require("./package-lock.json").packages?.["node_modules/puppeteer"]?.version; if (!v) process.exit(1); v')
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      # Reuse the same key shape as test.yml so batch-and-publish hits the
+      # Puppeteer Chromium cache populated by QA checks on main. Intentionally
+      # omit restore-keys so a puppeteer version upgrade downloads a fresh binary.
+      - name: Cache Puppeteer Chromium
+        id: puppeteer-cache
+        if: steps.sanity-gates.outputs.has_changes == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/puppeteer
+          key: puppeteer-${{ runner.os }}-${{ steps.puppeteer-version.outputs.version }}
+
       - name: Accessibility & Text-Layout Gates
         id: browser-gates
         if: steps.sanity-gates.outputs.has_changes == 'true'
         # The two browser gates content can fail (step 6 in the header says which, and
         # why the rest are left to test.yml). Same rule as the step above: no token
-        # here. The job-level skip switches keep `npm ci` light; this step installs the
-        # one browser it is about to open.
+        # here. The job-level skip switches keep `npm ci` light; this step reuses the
+        # cached Puppeteer Chromium on a cache hit and installs it on a cache miss.
         env:
           PUPPETEER_SKIP_DOWNLOAD: "false"
           PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "false"
+          PUPPETEER_CACHE_HIT: ${{ steps.puppeteer-cache.outputs.cache-hit }}
           BASE_HEAD: ${{ steps.merge-cms.outputs.base_head }}
           MERGED_BRANCHES: ${{ steps.sanity-gates.outputs.merged_branches }}
         run: |
           set -euo pipefail
           GATE_LOG=$(mktemp)
           trap 'rm -f "$GATE_LOG"' EXIT
-          node node_modules/puppeteer/install.mjs
+          if [ "${PUPPETEER_CACHE_HIT:-}" != "true" ]; then
+            node node_modules/puppeteer/install.mjs
+          else
+            echo "Puppeteer Chromium restored from cache; skipping install."
+          fi
 
           echo "Running accessibility gate..."
           set +e

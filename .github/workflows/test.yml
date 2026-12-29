@@ -231,8 +231,28 @@ jobs:
         with:
           node-version: "24"
           cache: "npm"
-      # No PUPPETEER_SKIP_DOWNLOAD here: test:integration needs that Chromium.
-      - run: npm ci --no-audit --no-fund
+      - name: Read Puppeteer version
+        id: puppeteer-version
+        run: |
+          version=$(node -p 'const v = require("./package-lock.json").packages?.["node_modules/puppeteer"]?.version; if (!v) process.exit(1); v')
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+      # Cache Puppeteer's ~150MB Chromium binary keyed on OS and the locked
+      # puppeteer version. Intentionally omit restore-keys so a puppeteer bump
+      # in package-lock.json triggers a cache miss and downloads the matching
+      # Chromium instead of reusing a stale binary.
+      - name: Cache Puppeteer Chromium
+        id: puppeteer-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/puppeteer
+          key: puppeteer-${{ runner.os }}-${{ steps.puppeteer-version.outputs.version }}
+      # Skip Puppeteer's ~150MB Chromium download on an exact cache hit; download
+      # into ~/.cache/puppeteer on a cache miss so subsequent runs reuse it.
+      - name: Install dependencies
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: ${{ steps.puppeteer-cache.outputs.cache-hit == 'true' && 'true' || 'false' }}
+          PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: ${{ steps.puppeteer-cache.outputs.cache-hit == 'true' && 'true' || 'false' }}
+        run: npm ci --no-audit --no-fund
       # Only shard 1 gets the Playwright engines: the runner pins every suite
       # that requires "playwright" to it (PLAYWRIGHT_SHARD in
       # scripts/integration-shards.js), so the other shards skip a download
