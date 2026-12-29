@@ -40,7 +40,7 @@
 const SUITE_SECONDS = {
   "a11y-check.js": 228,
   "text-layout.browser.test.js": 127,
-  "cms-editor-mobile-usability.browser.test.js": 117,
+  "cms-editor-mobile-usability.browser.test.js": 140,
   "puppeteer_tests.js": 95,
   "extended_qa_test.js": 68,
   "challenger-m2-verification.browser.test.js": 56,
@@ -69,7 +69,9 @@ const SUITE_SECONDS = {
   "cms-preview.browser.test.js": 11,
   "minified-build.browser.test.js": 11,
   "safety-report.browser.test.js": 20,
-  "recently-viewed.browser.test.js": 25
+  "recently-viewed.browser.test.js": 25,
+  "mobile-variant-select-font-size.browser.test.js": 55,
+  "cms-new-entry-unsaved-guard.browser.test.js": 35
 };
 const DEFAULT_SUITE_SECONDS = 15;
 

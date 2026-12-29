@@ -2254,7 +2254,7 @@ test("Editing guide parity passes on clean fixture and rejects stale claims and 
       name: "missing prescription hard-block note in docs/EDITING-GUIDE.md",
       mutate: (doc) =>
         doc.replace(
-          /For most flagged phrases, it never changes your words[\s\S]*?or "routine"\)\./,
+          /For most flagged phrases, it never changes your words[\s\S]*?or\s+"routine"\)\./,
           "It never changes your words and still lets you save."
         ),
       expectedSource: "admin/copy-claims-rules.js",
@@ -2292,7 +2292,7 @@ test("Editing guide parity passes on clean fixture and rejects stale claims and 
     const helpFile = path.join(dir, "admin/help.html");
     const before = fs.readFileSync(helpFile, "utf8");
     const after = before.replace(
-      /— except\s+"prescription" and "prescriptions", which hard-block saving until you rephrase them\./i,
+      /— except\s+save-blocking terms like "prescription" and "prescriptions"[\s\S]*?until you remove\s+or rephrase them\./i,
       "."
     );
     assert.notStrictEqual(after, before, "admin/help.html prescription mutator must modify file");
@@ -2643,7 +2643,7 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
       file: "admin/help.html",
       mutate: (src) =>
         src.replace(
-          "Open <b>Orders &amp; Fulfillment</b>, open <b>More</b>, and\n          press <b>Stripe Coupons</b>.",
+          /Open <b>Orders &amp; Fulfillment<\/b> and select\s+<b>Stripe Coupons<\/b> in the header bar \(on narrow or short screens, open <b>More<\/b>\s+first to find <b>Stripe Coupons<\/b>\)\./,
           "Open <b>Orders &amp; Fulfillment</b> and press <b>Stripe Coupons</b>."
         ),
       expectedToken: "More"

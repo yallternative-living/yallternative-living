@@ -5876,6 +5876,130 @@ eq(
     "renderUgcFeed: static card without URL or product metadata renders cleanly with no empty footer link"
   );
 
+  // 5b. Storefront-to-CMS preview parity: catalog productName fallback, /reel/ URL detection, and trimmed blank handle fallback
+  const prevProductsForUgc = window.YL_PRODUCTS;
+  const parityGrid = createEl("div");
+  const paritySection = createEl("section");
+  paritySection.style = { display: "none" };
+  window.YL_CONTENT = { site: { enableSocialFeed: true, instagramFeedId: "" } };
+  window.YL_PRODUCTS = {
+    products: [
+      { id: "catalog-salve", name: "Midnight Cedar Salve" },
+      { id: "override-butter", name: "Catalog Butter Name" }
+    ]
+  };
+  window.YL_SOCIAL_FEED = {
+    posts: [
+      {
+        id: "catalog-fallback-post",
+        image: "assets/img/sleep-salve.jpg",
+        caption: "Catalog lookup when productName is blank",
+        handle: "   ",
+        author: "@legacyauthor",
+        productId: "catalog-salve",
+        productName: "",
+        url: ""
+      },
+      {
+        id: "explicit-override-post",
+        image: "assets/img/shea-butter.jpg",
+        caption: "Explicit productName keeps priority",
+        handle: "  @trimmedhandle  ",
+        productId: "override-butter",
+        productName: "Custom Override Butter",
+        url: ""
+      },
+      {
+        id: "unknown-product-post",
+        image: "assets/img/backroad-soak.jpg",
+        caption: "Unknown productId omits tag and Shop link",
+        handle: "",
+        author: "@ignoredauthor",
+        productId: "removed-product-id",
+        url: ""
+      },
+      {
+        id: "reel-url-only-post",
+        image: "assets/img/sleep-salve.jpg",
+        caption: "Reel detected from URL without isReel or mediaType",
+        handle: "   ",
+        author: "@reelauthor",
+        url: "https://www.instagram.com/reel/ParityReel789/"
+      }
+    ]
+  };
+  main.renderUgcFeed(parityGrid, paritySection);
+  window.YL_CONTENT = prevContent;
+  window.YL_SOCIAL_FEED = prevSocialFeed;
+  window.YL_PRODUCTS = prevProductsForUgc;
+
+  const parityCards = parityGrid.innerHTML.split('<div class="ugc-card reveal"').slice(1);
+  eq(parityCards.length, 4, "renderUgcFeed parity: renders all 4 parity test cards");
+
+  // Card 0: blank productName resolves from window.YL_PRODUCTS.products for both tag and Shop link; whitespace handle ignores author
+  eq(
+    parityCards[0].includes('href="shop.html#catalog-salve" class="ugc-product-tag"') &&
+      parityCards[0].includes('aria-label="View Midnight Cedar Salve in shop"') &&
+      parityCards[0].includes("Midnight Cedar Salve</a>"),
+    true,
+    "renderUgcFeed parity: resolves blank productName from catalog for .ugc-product-tag"
+  );
+  eq(
+    parityCards[0].includes(
+      '<a href="shop.html#catalog-salve" class="ugc-product-link">Shop Midnight Cedar Salve <span aria-hidden="true">&#8594;</span></a>'
+    ),
+    true,
+    "renderUgcFeed parity: resolves blank productName from catalog for .ugc-product-link"
+  );
+  eq(
+    parityCards[0].includes('<span class="ugc-author-handle">@yallternativeliving</span>') &&
+      !parityCards[0].includes("@legacyauthor"),
+    true,
+    "renderUgcFeed parity: whitespace-only handle defaults to @yallternativeliving without reading author"
+  );
+
+  // Card 1: explicit productName keeps priority over catalog name; padded handle is trimmed
+  eq(
+    parityCards[1].includes("Custom Override Butter</a>") &&
+      parityCards[1].includes("Shop Custom Override Butter") &&
+      !parityCards[1].includes("Catalog Butter Name"),
+    true,
+    "renderUgcFeed parity: explicit post.productName takes priority over catalog name"
+  );
+  eq(
+    parityCards[1].includes('<span class="ugc-author-handle">@trimmedhandle</span>'),
+    true,
+    "renderUgcFeed parity: trims whitespace around non-empty post.handle"
+  );
+
+  // Card 2: unknown/removed productId omits both .ugc-product-tag and .ugc-product-link
+  eq(
+    !parityCards[2].includes("ugc-product-tag") && !parityCards[2].includes("ugc-product-link"),
+    true,
+    "renderUgcFeed parity: unknown productId with blank productName omits tag and Shop link"
+  );
+  eq(
+    parityCards[2].includes('<span class="ugc-author-handle">@yallternativeliving</span>') &&
+      !parityCards[2].includes("@ignoredauthor"),
+    true,
+    "renderUgcFeed parity: empty handle defaults to @yallternativeliving without reading author"
+  );
+
+  // Card 3: /reel/ URL renders Reel badge + play icon even when isReel and mediaType are absent; sr-only uses trimmed default handle
+  eq(
+    parityCards[3].includes("<span>Reel</span>") &&
+      parityCards[3].includes('<polygon points="6 3 20 12 6 21 6 3"/>'),
+    true,
+    "renderUgcFeed parity: /reel/ URL renders Reel badge and play icon without isReel or mediaType"
+  );
+  eq(
+    parityCards[3].includes(
+      'data-i18n-vars="{&quot;handle&quot;:&quot;@yallternativeliving&quot;}"> by @yallternativeliving (opens in new tab)</span>'
+    ) && parityCards[3].includes('<span class="ugc-author-handle">@yallternativeliving</span>'),
+    true,
+    "renderUgcFeed parity: /reel/ post with whitespace handle uses @yallternativeliving in both sr-only and handle row"
+  );
+
   // 6. Behold fetch guard: skip live requests on non-production hosts and
   //    under automated browsers (webdriver) so local previews, CI, and audits
   //    render the static fallback without consuming Behold monthly view quota.

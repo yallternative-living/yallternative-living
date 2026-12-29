@@ -31,7 +31,7 @@ Your dashboard is organized into clean, partitioned sections in the left sidebar
 ### Global Configuration (Sections)
 4. **Site Settings** — Update homepage hero copy, About page story, bio photos, logos, social share images, and toggle site features on or off.
 5. **Quiz** — The questions, answer options, and product recommendations behind the Apothecary Recommendation Quiz.
-6. **Social Feed Backup** *(under **Administration → Site Settings**)* — Backup Instagram posts shown in the homepage photo strip if the live Behold feed from `@yallternativeliving` is off, blank, or temporarily unreachable.
+6. **Social Feed Backup** *(under **Administration → Site Settings**; on mobile open **Menu → Administration → Site Settings**)* — Backup Instagram posts shown in the homepage photo strip if the live Behold feed from `@yallternativeliving` is off, blank, or temporarily unreachable.
 
 > **💡 The "Hit Save and Done" Rule:** Whenever you edit products, prices, or settings in `/admin`, simply click **Save**. You never have to worry about git branches or pull requests. Consecutive edits automatically batch together after a 3-minute quiet window and publish in one build — or whenever you want changes live right away, tap the **Publish Now** button in the bottom-right corner (it shows a badge with your pending edits) to skip the wait and publish immediately.
 
@@ -39,7 +39,7 @@ Your dashboard is organized into clean, partitioned sections in the left sidebar
 
 ## 2. How to Log In
 
-Go to `yallternativeliving.com/admin` and press **Sign in with GitHub** (or **Sign In Using Access Token** if you're using an access token). The browser remembers you after that.
+Go to `yallternativeliving.com/admin` and press **Sign In with GitHub** (or **Sign In Using Access Token** if you're using an access token). The browser remembers you after that.
 
 ---
 
@@ -74,9 +74,12 @@ mosquitoes off"):
   save if a phrase matches a health or pesticide claim (collapsed sections are
   checked as soon as you open them; see `Help` inside `/admin` for a quick
   summary). For most flagged phrases, it never changes your words and still
-  lets you save — **the one exception is the word `"prescription"` (or
-  `"prescriptions"`)**, which hard-blocks saving in `/admin` until you rephrase
-  it (for example, to "match", "recommendation", or "routine").
+  lets you save — the exceptions are the word `"prescription"` (or
+  `"prescriptions"`) in regular copy fields and restricted medical, pest, or
+  substantiation terms in **Extra search words**, both of which switch the
+  banner to red and hard-block saving in `/admin` until you rephrase them (for
+  example, replacing `"prescription"` with "match", "recommendation", or
+  "routine").
 - **Post-save email review:** After you save, a second check reads only the
   wording you just changed — not the whole shop, and never anything you left
   alone. If anything slipped through, you get an email with your own sentence
@@ -313,9 +316,10 @@ on Spanish" above).
 
 Promo codes are **not** created in the dashboard -- they live in Stripe, which
 is what actually takes the money off. To jump straight there from `/admin`, open
-**Orders & Fulfillment → More → Stripe Coupons**. The click-by-click for making
-one is in `docs/SETUP-GUIDE.md`, Step 3, part E. What the dashboard controls is
-how the shop *presents* them:
+**Orders & Fulfillment** and select **Stripe Coupons** in the header bar (on
+narrow or short screens, open **Orders & Fulfillment → More → Stripe Coupons**). The
+click-by-click for making one is in `docs/SETUP-GUIDE.md`, Step 3, part E. What
+the dashboard controls is how the shop *presents* them:
 
 | Setting | Where to Find It | What It Controls |
 |---|---|---|
@@ -626,7 +630,7 @@ The dashboard gives you control over your entire catalog, promotions, pricing, m
 | **Publish blog post** | `Journal` → Add post with visual editor | Live blog article with calculated read time |
 | **Update hero / About story** | `Site Settings` | Text and photos update across homepage & About |
 | **Toggle site features** | `Site Settings` → `Switches & branding` | Turn quiz, rewards, ticker, or pickup on/off |
-| **Make a promo code** | `Orders & Fulfillment` → `More` → `Stripe Coupons` (in Stripe, create a Coupon then add a Promotion code; see SETUP-GUIDE Step 3E) | Customers can type it in the cart's "Add promo code" box and see the discount before checkout |
+| **Make a promo code** | `Orders & Fulfillment` → `Stripe Coupons` in the header bar (on narrow or short screens, `Orders & Fulfillment` → `More` → `Stripe Coupons`; in Stripe, create a Coupon then add a Promotion code — see SETUP-GUIDE Step 3E) | Customers can type it in the cart's "Add promo code" box and see the discount before checkout |
 | **Turn the cart's code box off** | `Site Settings` → `Switches & branding` → untick `Shop · Accept promo codes in the cart` | The box disappears; Stripe's own code field at checkout still works |
 | **Edit the "how to use it" email** | `Products` → Click product → `Usage & care` | Same copy the product page shows and the after-delivery email sends |
 | **Turn that email off, or move it** | `Site Settings` → `Switches & branding` → `Emails to customers · …` | Switch it off entirely, or change how many days after shipping it goes |

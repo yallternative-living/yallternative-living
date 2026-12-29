@@ -59,11 +59,6 @@
     <priority>0.3</priority>
   </url>
   <url>
-    <loc>https://yallternativeliving.com/journal.html</loc>
-    <lastmod>2026-12-29</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
     <loc>https://yallternativeliving.com/products/frankincense-salve.html</loc>
     <lastmod>2026-12-29</lastmod>
     <priority>0.8</priority>
@@ -172,15 +167,5 @@
     <loc>https://yallternativeliving.com/products/yallternative-gift-card.html</loc>
     <lastmod>2026-12-29</lastmod>
     <priority>0.8</priority>
-  </url>
-  <url>
-    <loc>https://yallternativeliving.com/journal/magnesium-salve-benefits.html</loc>
-    <lastmod>2026-07-15</lastmod>
-    <priority>0.6</priority>
-  </url>
-  <url>
-    <loc>https://yallternativeliving.com/journal/small-batch-difference.html</loc>
-    <lastmod>2026-07-01</lastmod>
-    <priority>0.6</priority>
   </url>
 </urlset>

@@ -78,24 +78,42 @@ async function runTests() {
           path.join(tmpRoot, "assets", "data", "catalog-config.json")
         );
 
-        const sampleProduct = JSON.parse(
-          fs.readFileSync(
-            path.join(ROOT, "assets", "data", "products", "backroad-soak.json"),
-            "utf8"
-          )
-        );
+        const liveProductsDir = path.join(ROOT, "assets", "data", "products");
+        const sampleFile = fs
+          .readdirSync(liveProductsDir)
+          .filter((f) => f.endsWith(".json"))
+          .sort()
+          .find((f) => {
+            try {
+              const p = JSON.parse(fs.readFileSync(path.join(liveProductsDir, f), "utf8"));
+              return (
+                p &&
+                p.variants &&
+                Array.isArray(p.variants.options) &&
+                p.variants.options.length > 0
+              );
+            } catch (_e) {
+              return false;
+            }
+          });
+        const sampleProduct = sampleFile
+          ? JSON.parse(fs.readFileSync(path.join(liveProductsDir, sampleFile), "utf8"))
+          : {
+              id: "fixture-soak",
+              name: "Fixture Soak",
+              category: "soaks",
+              price: 16,
+              inStock: true,
+              image: "/assets/img/logo.png",
+              blurb: "A synthetic fixture product for schema validation.",
+              variants: { name: "Size", options: [{ label: "10 oz", priceDelta: 0 }] }
+            };
         // Note: `category` is `widget: relation` (referencing `storeConfig`),
         // which Sveltia's standalone `CMS.validateContent()` does not resolve
         // against other files on disk. `tags` is `widget: select`, so invalid
         // values emit `optionMismatch` directly.
         sampleProduct.tags = ["totally-unknown-tag"];
         delete sampleProduct.blurb;
-        assert.ok(
-          sampleProduct.variants &&
-            Array.isArray(sampleProduct.variants.options) &&
-            sampleProduct.variants.options.length > 0,
-          "sample product must have variants.options[0]"
-        );
         sampleProduct.variants.options[0].label = "10 oz | XL";
 
         fs.writeFileSync(
