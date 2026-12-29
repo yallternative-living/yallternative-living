@@ -248,13 +248,13 @@ import {
 import { handleStripeWebhook, pickupLabelFor } from "./routes/stripe-webhook.js";
 import { handleOrderStatus } from "./routes/order-status.js";
 import { handleOrderSummary } from "./routes/order-summary.js";
-import { handleRestock } from "./routes/restock.js";
+import { handleRestock, runLowStockCheck, runRestockAlerts } from "./routes/restock.js";
 import { handleContact, handleReview } from "./routes/contact.js";
 import { handleSafetyReport } from "./routes/safety-report.js";
 import { handleGiftNote } from "./routes/gift-note.js";
 import { handleGiftReceipt } from "./routes/gift-receipt.js";
-import { handleMarketAlerts } from "./routes/market-alerts.js";
-import { handleSquareWebhook } from "./routes/square-webhook.js";
+import { handleMarketAlerts, runMarketReminders } from "./routes/market-alerts.js";
+import { handleSquareWebhook, runSquareReconcile } from "./routes/square-webhook.js";
 import {
   handleOrdersEmailPreferences,
   handleOrdersList,
@@ -264,14 +264,19 @@ import {
 } from "./routes/orders.js";
 import { handleOrderClaim } from "./routes/claims.js";
 import { handleOrderChangeRequest, US_STATE_CODES } from "./routes/change-requests.js";
-import { handleGiftCardResend, handleGiftCardUpdate } from "./routes/gift-card-deliveries.js";
+import {
+  handleGiftCardResend,
+  handleGiftCardUpdate,
+  runScheduledGiftCardDeliveries
+} from "./routes/gift-card-deliveries.js";
 import { validateGiftCardDeliverOn } from "./routes/gift-cards.js";
 import {
   handleUnfulfilledOrders,
   handleFulfillOrder,
   handleFulfillmentInventoryGet,
   handleFulfillmentInventorySet,
-  handleResolveChangeRequest
+  handleResolveChangeRequest,
+  sweepKnownTokens
 } from "./routes/fulfillment.js";
 import { handleHealth } from "./routes/health.js";
 import { handleClientReport } from "./routes/client-report.js";
@@ -298,7 +303,12 @@ import {
   hasPriorBuyerOrder,
   hasReferredCanonical
 } from "./state/referrals.js";
-import { canonicalEmailForDedupe, hashEmail, normalizeEmail } from "./state/retention.js";
+import {
+  canonicalEmailForDedupe,
+  hashEmail,
+  normalizeEmail,
+  sweepEmailQueue
+} from "./state/retention.js";
 import { giftCardLedger, LedgerError, normalizeCode } from "./state/gift-card-ledger.js";
 import {
   hasPromoRedemptionCap,
@@ -328,6 +338,27 @@ import {
   productStock,
   unitFor
 } from "./state/stock-units.js";
+import { sweepOldEvents } from "./state/webhook-events.js";
+import { sweepBurnedTokens } from "./state/magic-link.js";
+import { ensureSchema } from "./state/migrations.js";
+import {
+  d1ErrorMessage,
+  getJobState,
+  isTransientD1Error,
+  nyClock,
+  setJobState,
+  withD1Retry
+} from "./state/job-state.js";
+import { drainEmailQueue, runBirthdayClub } from "./routes/retention-emails.js";
+import { sweepExpiredOrderAuthCodes } from "./state/orders.js";
+import { sweepAnalyticsSends } from "./state/analytics-sends.js";
+import { sweepOrderEmails } from "./state/order-emails.js";
+import { sweepSquareSales } from "./state/square-sync.js";
+import { sweepStaleHolds } from "./state/inventory.js";
+import { runShipNoticeSweep } from "./routes/ship-notice.js";
+import { runOrderDigest } from "./routes/order-digest.js";
+import { runWorkshopReminders } from "./routes/workshop-reminders.js";
+import { runReactionExport } from "./routes/reaction-export.js";
 
 const GIFT_CARD_ID = "yallternative-gift-card";
 const GIFT_CARD_MIN = 10;
@@ -4628,21 +4659,6 @@ export default {
     if (!env.STATE_DB) return;
     ctx.waitUntil(
       (async () => {
-        const [
-          { sweepOldEvents },
-          { sweepBurnedTokens },
-          { ensureSchema },
-          { d1ErrorMessage, getJobState, isTransientD1Error, nyClock, setJobState, withD1Retry },
-          retention,
-          jobs
-        ] = await Promise.all([
-          import("./state/webhook-events.js"),
-          import("./state/magic-link.js"),
-          import("./state/migrations.js"),
-          import("./state/job-state.js"),
-          import("./state/retention.js"),
-          import("./routes/retention-emails.js")
-        ]);
         const now =
           event && Number.isFinite(event.scheduledTime) ? event.scheduledTime : Date.now();
         try {
@@ -4725,8 +4741,8 @@ export default {
                 /* Expired 6-digit cart sign-in challenges (`order_auth_codes`). */
                 [
                   "order-auth-codes sweep",
-                  retrySweep("order-auth-codes sweep", async () =>
-                    (await import("./state/orders.js")).sweepExpiredOrderAuthCodes(env.STATE_DB)
+                  retrySweep("order-auth-codes sweep", () =>
+                    sweepExpiredOrderAuthCodes(env.STATE_DB)
                   )
                 ],
                 /* One row per paid order, kept 90 days so a very late Stripe
@@ -4735,40 +4751,32 @@ export default {
                    forever. */
                 [
                   "analytics-send sweep",
-                  retrySweep("analytics-send sweep", async () =>
-                    (await import("./state/analytics-sends.js")).sweepAnalyticsSends(env.STATE_DB)
-                  )
+                  retrySweep("analytics-send sweep", () => sweepAnalyticsSends(env.STATE_DB))
                 ],
                 /* The fulfilment dashboard's remembered GitHub sign-ins, by digest
                    (routes/fulfillment.js): a row older than 90 days grants nothing,
                    and without this sweep every token ever used stayed forever. */
                 [
                   "known-token sweep",
-                  retrySweep("known-token sweep", async () =>
-                    (await import("./routes/fulfillment.js")).sweepKnownTokens(env.STATE_DB)
-                  )
+                  retrySweep("known-token sweep", () => sweepKnownTokens(env.STATE_DB))
                 ],
                 /* One row per order that has been told it shipped, kept 90 days so a
                    late edit to the fulfilment metadata cannot send the notice twice.
                    Same reason as the row above: without a sweeper it grows forever. */
                 [
                   "order-email sweep",
-                  retrySweep("order-email sweep", async () =>
-                    (await import("./state/order-emails.js")).sweepOrderEmails(env.STATE_DB)
-                  )
+                  retrySweep("order-email sweep", () => sweepOrderEmails(env.STATE_DB))
                 ],
                 [
                   "email-queue sweep",
-                  retrySweep("email-queue sweep", () => retention.sweepEmailQueue(env.STATE_DB))
+                  retrySweep("email-queue sweep", () => sweepEmailQueue(env.STATE_DB))
                 ],
                 /* One row per Square order counted off the shelf, kept 90 days so a
                    late full refund can put back what was taken. Swept for the same
                    reason as the rows above: without it the table grows forever. */
                 [
                   "square-sales sweep",
-                  retrySweep("square-sales sweep", async () =>
-                    (await import("./state/square-sync.js")).sweepSquareSales(env.STATE_DB)
-                  )
+                  retrySweep("square-sales sweep", () => sweepSquareSales(env.STATE_DB))
                 ]
               ]
             : []),
@@ -4795,9 +4803,9 @@ export default {
                 }
                 return true;
               };
-              const inv = await (
-                await import("./state/inventory.js")
-              ).sweepStaleHolds(env.STATE_DB, undefined, undefined, { beforeRelease });
+              const inv = await sweepStaleHolds(env.STATE_DB, undefined, undefined, {
+                beforeRelease
+              });
               const promo = await sweepStalePromoHolds(env.STATE_DB, undefined, undefined, {
                 beforeRelease
               });
@@ -4808,53 +4816,20 @@ export default {
              item list so a SKU fixed in the Square Dashboard maps within the
              hour, then write the live count of every mapped product back to
              the register. A no-op until SQUARE_ACCESS_TOKEN is set. */
-          [
-            "square sync",
-            async () => (await import("./routes/square-webhook.js")).runSquareReconcile(env, ctx)
-          ],
+          ["square sync", () => runSquareReconcile(env, ctx)],
           /* The ship notice's real trigger: Stripe fires no event for a
              metadata edit on a PaymentIntent, so the hourly tick looks for
              orders marked shipped instead (routes/ship-notice.js). */
-          [
-            "ship-notice sweep",
-            async () => (await import("./routes/ship-notice.js")).runShipNoticeSweep(env, ctx)
-          ],
-          ["birthday club", () => jobs.runBirthdayClub(env, ctx)],
-          [
-            "restock alerts",
-            async () => (await import("./routes/restock.js")).runRestockAlerts(env, ctx)
-          ],
-          [
-            "low-stock check",
-            async () => (await import("./routes/restock.js")).runLowStockCheck(env, ctx, now)
-          ],
-          [
-            "order digest",
-            async () => (await import("./routes/order-digest.js")).runOrderDigest(env, ctx)
-          ],
-          [
-            "market reminders",
-            async () => (await import("./routes/market-alerts.js")).runMarketReminders(env, ctx)
-          ],
-          [
-            "workshop reminders",
-            async () =>
-              (await import("./routes/workshop-reminders.js")).runWorkshopReminders(env, ctx, now)
-          ],
-          [
-            "reaction export",
-            async () => (await import("./routes/reaction-export.js")).runReactionExport(env, ctx)
-          ],
-          [
-            "scheduled gift cards",
-            async () =>
-              (await import("./routes/gift-card-deliveries.js")).runScheduledGiftCardDeliveries(
-                env,
-                ctx,
-                now
-              )
-          ],
-          ["email queue drain", () => jobs.drainEmailQueue(env, ctx)]
+          ["ship-notice sweep", () => runShipNoticeSweep(env, ctx)],
+          ["birthday club", () => runBirthdayClub(env, ctx)],
+          ["restock alerts", () => runRestockAlerts(env, ctx)],
+          ["low-stock check", () => runLowStockCheck(env, ctx, now)],
+          ["order digest", () => runOrderDigest(env, ctx)],
+          ["market reminders", () => runMarketReminders(env, ctx)],
+          ["workshop reminders", () => runWorkshopReminders(env, ctx, now)],
+          ["reaction export", () => runReactionExport(env, ctx)],
+          ["scheduled gift cards", () => runScheduledGiftCardDeliveries(env, ctx, now)],
+          ["email queue drain", () => drainEmailQueue(env, ctx)]
         ];
         const transientD1Failures = [];
         for (const [label, run] of steps) {
