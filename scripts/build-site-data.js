@@ -72,6 +72,7 @@
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
+const vm = require("vm");
 /* The Markdown renderer for journal post text -- the SAME file journal.html
    loads in the browser, so a post renders identically on its static page
    and in the in-page fallback (see the header of assets/js/markdown.js). */
@@ -3496,9 +3497,10 @@ const RUNTIME_CONTENT_SECTION_KEYS = {
   shop: ["safetyNotes"],
   contact: ["email"],
   journal: ["title"],
-  search: ["popularChips"],
-  quiz: ["eyebrow", "title", "subtitle", "questions"]
+  search: ["popularChips"]
 };
+
+const RUNTIME_QUIZ_KEYS = ["eyebrow", "title", "subtitle", "questions"];
 
 function pickAllowedKeys(source, allowedKeys) {
   if (!source || typeof source !== "object") return undefined;
@@ -3523,6 +3525,10 @@ function projectRuntimeContent(content) {
     if (sectionObj) projected[section] = sectionObj;
   }
   return projected;
+}
+
+function projectRuntimeQuiz(quiz) {
+  return pickAllowedKeys(quiz, RUNTIME_QUIZ_KEYS) || {};
 }
 
 function buildSiteData() {
@@ -4036,18 +4042,18 @@ function buildSiteData() {
   writeFile("assets/js/site-reviews-data.js", reviewsDataJs);
 
   /* ---------- assets/js/content-data.js ----------
-   window.YL_CONTENT runtime projection of assets/data/content.json + quiz.json.
+   window.YL_CONTENT runtime projection of assets/data/content.json.
 
    assets/js/cart.js and assets/js/main.js read window.YL_CONTENT.site for
    runtime feature switches and config, plus narrow sub-keys in shop, contact,
-   journal, search, and quiz. Project through an explicit allowlist so
-   build-only static HTML copy and Worker-only automation settings never leak
-   into the core browser bundle. */
+   journal, and search. Project through an explicit allowlist so build-only
+   static HTML copy and Worker-only automation settings never leak into the
+   core browser bundle. Shop-only quiz copy lives in assets/js/quiz-data.js. */
   const runtimeContent = projectRuntimeContent(CONTENT);
   const contentDataJs =
     "/**\n" +
     " * @fileoverview Auto-generated runtime site content/config.\n" +
-    " * Allowlisted runtime projection of assets/data/content.json (and quiz.json)\n" +
+    " * Allowlisted runtime projection of assets/data/content.json\n" +
     " * into a global variable YL_CONTENT.\n" +
     " * Do not hand-edit this file -- edit assets/data/content.json (or use\n" +
     " * the CMS at /admin) and re-run scripts/build-site-data.js.\n" +
@@ -4057,6 +4063,25 @@ function buildSiteData() {
     JSON.stringify(runtimeContent, null, 2) +
     ";\n";
   writeFile("assets/js/content-data.js", contentDataJs);
+
+  /* ---------- assets/js/quiz-data.js ----------
+   Shop-only runtime projection of assets/data/quiz.json, loaded on shop.html
+   immediately after assets/js/content-data.js so window.YL_CONTENT.quiz stays
+   identical for shop-tools.js and main.js without shipping quiz copy on the
+   other 39 pages or in the service worker precache. */
+  const runtimeQuiz = projectRuntimeQuiz(CONTENT.quiz);
+  const quizDataJs =
+    "/**\n" +
+    " * @fileoverview Auto-generated Apothecary Quiz runtime data (shop-only).\n" +
+    " * Allowlisted runtime projection of assets/data/quiz.json attached to\n" +
+    " * window.YL_CONTENT.quiz.\n" +
+    " * Do not hand-edit this file -- edit assets/data/quiz.json (or use\n" +
+    " * the CMS at /admin) and re-run scripts/build-site-data.js.\n" +
+    " */\n" +
+    "(window.YL_CONTENT = window.YL_CONTENT || {}).quiz = " +
+    JSON.stringify(runtimeQuiz, null, 2) +
+    ";\n";
+  writeFile("assets/js/quiz-data.js", quizDataJs);
 
   /* With the Journal switched off in /admin the page is unlinked, noindexed
    and out of the sitemap -- but both posts still shipped here in full, so an
@@ -8410,16 +8435,18 @@ function buildSiteData() {
      generated page below (products/*.html and journal/*.html). */
   let pdpManifest = {};
   (function loadPageManifest() {
+    const manifestFile = path.join(ROOT, "assets/js/image-manifest.js");
+    if (!fs.existsSync(manifestFile)) return;
     try {
-      const manifestText = fs.readFileSync(path.join(ROOT, "assets/js/image-manifest.js"), "utf8");
-      const markerIdx = manifestText.indexOf("window.YL_IMAGES =");
-      if (markerIdx !== -1) {
-        let jsonText = manifestText.substring(
-          manifestText.indexOf("{", markerIdx),
-          manifestText.lastIndexOf("}") + 1
-        );
-        jsonText = jsonText.replace(/([{,]\s*)([A-Za-z_][A-Za-z0-9_]*)\s*:/g, '$1"$2":');
-        pdpManifest = JSON.parse(jsonText);
+      const manifestText = fs.readFileSync(manifestFile, "utf8");
+      const sandbox = { window: {} };
+      vm.runInNewContext(manifestText, sandbox);
+      if (
+        sandbox.window &&
+        sandbox.window.YL_IMAGES &&
+        typeof sandbox.window.YL_IMAGES === "object"
+      ) {
+        pdpManifest = sandbox.window.YL_IMAGES;
       }
     } catch (e) {
       console.warn("[build] WARNING: image manifest unavailable for product pages:", e.message);
@@ -11608,6 +11635,10 @@ function renderProductPdpHtml(
     '  <link rel="stylesheet" href="/assets/css/styles.css?v=2.0">\n' +
     '  <link rel="stylesheet" href="/assets/css/cart.css">\n' +
     '  <link rel="stylesheet" href="/assets/css/pdp.css">\n' +
+    '  <link rel="stylesheet" href="/assets/css/reviews.css">\n' +
+    (product.id === "yallternative-gift-card"
+      ? '  <link rel="stylesheet" href="/assets/css/gift-card.css">\n'
+      : "") +
     "  <script>\n" +
     "  // No-flash theme init: runs before paint, before main.js.\n" +
     "  (function(){\n" +
@@ -11937,34 +11968,26 @@ function linkSocialMentions(escaped, social) {
    journal cards need it before that, so it is a function now. */
 function readImageManifest() {
   let MANIFEST = {};
+  const manifestFile = path.join(ROOT, "assets/js/image-manifest.js");
+  if (!fs.existsSync(manifestFile)) return MANIFEST;
   try {
-    const manifestText = fs.readFileSync(path.join(ROOT, "assets/js/image-manifest.js"), "utf8");
-    const startMarker = "window.YL_IMAGES =";
-    const markerIdx = manifestText.indexOf(startMarker);
-    if (markerIdx !== -1) {
-      let jsonText = manifestText.substring(
-        manifestText.indexOf("{", markerIdx),
-        manifestText.lastIndexOf("}") + 1
-      );
-      // image-manifest.js is a JS object literal with UNQUOTED keys
-      // (key:, width:, variants:, ...), which is not valid JSON. The old
-      // JSON.parse here always threw and was swallowed by the catch below,
-      // leaving MANIFEST empty -- so every content.json page-copy image
-      // (homepage hero/feature, About bio/secondary, Contact photo, gift
-      // card bg) was emitted with NO <picture> sources and served the full
-      // raw JPEG. Quote the bare identifier keys first so it parses.
-      jsonText = jsonText.replace(/([{,]\s*)([A-Za-z_][A-Za-z0-9_]*)\s*:/g, '$1"$2":');
-      MANIFEST = JSON.parse(jsonText);
+    const manifestText = fs.readFileSync(manifestFile, "utf8");
+    const sandbox = { window: {} };
+    vm.runInNewContext(manifestText, sandbox);
+    if (
+      sandbox.window &&
+      sandbox.window.YL_IMAGES &&
+      typeof sandbox.window.YL_IMAGES === "object"
+    ) {
+      MANIFEST = sandbox.window.YL_IMAGES;
     }
   } catch (e) {
     // Surface a real parse failure instead of silently shipping unoptimized
     // page-copy images; a genuinely missing manifest still leaves MANIFEST {}.
-    if (fs.existsSync(path.join(ROOT, "assets/js/image-manifest.js"))) {
-      console.warn(
-        "[build] WARNING: could not parse image-manifest.js -- page-copy images will not get responsive sources:",
-        e.message
-      );
-    }
+    console.warn(
+      "[build] WARNING: could not parse image-manifest.js -- page-copy images will not get responsive sources:",
+      e.message
+    );
   }
   return MANIFEST;
 }
@@ -14218,7 +14241,9 @@ if (typeof module !== "undefined" && module.exports) {
     renderPdpGalleryHtml: renderPdpGalleryHtml,
     RUNTIME_CONTENT_SITE_KEYS: RUNTIME_CONTENT_SITE_KEYS,
     RUNTIME_CONTENT_SECTION_KEYS: RUNTIME_CONTENT_SECTION_KEYS,
+    RUNTIME_QUIZ_KEYS: RUNTIME_QUIZ_KEYS,
     projectRuntimeContent: projectRuntimeContent,
+    projectRuntimeQuiz: projectRuntimeQuiz,
     buildSiteData: buildSiteData
   };
 }

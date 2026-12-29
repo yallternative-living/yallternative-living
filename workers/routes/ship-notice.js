@@ -36,7 +36,7 @@
  * and a refused send records nothing, so the next pass retries it.
  */
 
-import { escapeHtml } from "./http.js";
+import { escapeHtml, resolveSiteOrigin } from "./http.js";
 import { buyerEmailOf, findSessionByPaymentIntent, stripeGet } from "./stripe.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
 import {
@@ -270,7 +270,7 @@ export async function emailShipNotice(intent, env, ctx, now = Date.now()) {
   }
   if (!to) return { skipped: "no-buyer-email" };
 
-  const siteOrigin = env.SITE_ORIGIN || "https://yallternativeliving.com";
+  const siteOrigin = resolveSiteOrigin(env);
   const site = await loadSiteSettings(env, ctx).catch(() => ({}));
   const automations =
     (site && site.automations && typeof site.automations === "object" && site.automations) || {};

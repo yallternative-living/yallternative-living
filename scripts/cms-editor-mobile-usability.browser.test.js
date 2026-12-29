@@ -1670,12 +1670,217 @@ async function verifyLandscapeTouchOverlays(browser, baseUrl, tree) {
 
     await verifyEditorScrollAndClaimsDismiss(page, label, true);
 
+    const auditSidebarAtMaxScroll = async (routeHash, expectHomeState) => {
+      await navigateHash(page, routeHash);
+      await page.waitForFunction(
+        () => {
+          const sidebar = document.querySelector(
+            '.app-shell .primary-sidebar [role="tree"], .app-shell .primary-sidebar [role="listbox"]'
+          );
+          if (!sidebar) return false;
+          const items = sidebar.querySelectorAll(
+            '[role="treeitem"], button[role="option"][data-label]'
+          );
+          return items.length >= 2;
+        },
+        { timeout: 12000 }
+      );
+      await new Promise((r) => setTimeout(r, 300));
+
+      return page.evaluate((forceHome) => {
+        const sidebar = document.querySelector(
+          '.app-shell .primary-sidebar [role="tree"], .app-shell .primary-sidebar [role="listbox"]'
+        );
+        const items = sidebar
+          ? Array.from(
+              sidebar.querySelectorAll('[role="treeitem"], button[role="option"][data-label]')
+            )
+          : [];
+        const lastItem = items[items.length - 1];
+        const fulfillment = document.getElementById("fulfillment-toggle");
+        const help = document.getElementById("admin-help-link");
+        if (!sidebar || !lastItem || !fulfillment || !help) {
+          return {
+            missing: {
+              sidebar: !sidebar,
+              lastItem: !lastItem,
+              fulfillment: !fulfillment,
+              help: !help
+            }
+          };
+        }
+
+        const prevFulfillmentView = fulfillment.getAttribute("data-cms-view");
+        const prevHelpView = help.getAttribute("data-cms-view");
+        if (forceHome && prevFulfillmentView !== "home") {
+          fulfillment.setAttribute("data-cms-view", "home");
+          help.setAttribute("data-cms-view", "home");
+        }
+
+        sidebar.scrollTo({ top: sidebar.scrollHeight, behavior: "instant" });
+        const maxScrollTop = sidebar.scrollTop;
+        const sidebarCs = window.getComputedStyle(sidebar);
+        const sidebarPaddingBottom = parseFloat(sidebarCs.paddingBottom) || 0;
+        const sidebarRect = sidebar.getBoundingClientRect();
+        const lastRect = lastItem.getBoundingClientRect();
+        const fulfillmentCs = window.getComputedStyle(fulfillment);
+        const fulfillmentRect = fulfillment.getBoundingClientRect();
+        const helpCs = window.getComputedStyle(help);
+        const helpRect = help.getBoundingClientRect();
+
+        const overlapArea = (a, b) => {
+          if (b.width <= 0 || b.height <= 0) return 0;
+          const w = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+          const h = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+          return w * h;
+        };
+
+        const cx = lastRect.left + lastRect.width / 2;
+        const cy = lastRect.top + lastRect.height / 2;
+        const hitEl = document.elementFromPoint(cx, cy);
+        const describeEl = (el) =>
+          el ? `${el.tagName.toLowerCase()}#${el.id || ""}.${el.className || ""}` : "null";
+
+        const result = {
+          hash: window.location.hash,
+          itemCount: items.length,
+          lastItemLabel: (lastItem.getAttribute("data-label") || lastItem.textContent || "")
+            .trim()
+            .replace(/\s+/g, " "),
+          maxScrollTop,
+          sidebarPaddingBottom,
+          innerHeight: window.innerHeight,
+          sidebarBottom: sidebarRect.bottom,
+          lastRect: {
+            top: lastRect.top,
+            bottom: lastRect.bottom,
+            left: lastRect.left,
+            right: lastRect.right,
+            width: lastRect.width,
+            height: lastRect.height
+          },
+          fulfillment: {
+            view: fulfillment.getAttribute("data-cms-view"),
+            display: fulfillmentCs.display,
+            width: fulfillmentRect.width,
+            height: fulfillmentRect.height,
+            top: fulfillmentRect.top,
+            bottom: fulfillmentRect.bottom
+          },
+          help: {
+            view: help.getAttribute("data-cms-view"),
+            display: helpCs.display,
+            width: helpRect.width,
+            height: helpRect.height,
+            top: helpRect.top,
+            bottom: helpRect.bottom,
+            bottomGap: window.innerHeight - helpRect.bottom
+          },
+          overlapWithFulfillment: overlapArea(lastRect, fulfillmentRect),
+          overlapWithHelp: overlapArea(lastRect, helpRect),
+          centerHitsLastItem:
+            hitEl === lastItem || lastItem.contains(hitEl) || (hitEl && hitEl.contains(lastItem)),
+          hitDesc: describeEl(hitEl)
+        };
+
+        if (forceHome && prevFulfillmentView !== "home") {
+          if (prevFulfillmentView === null) fulfillment.removeAttribute("data-cms-view");
+          else fulfillment.setAttribute("data-cms-view", prevFulfillmentView);
+          if (prevHelpView === null) help.removeAttribute("data-cms-view");
+          else help.setAttribute("data-cms-view", prevHelpView);
+        }
+
+        return result;
+      }, expectHomeState);
+    };
+
+    const homeSidebar = await auditSidebarAtMaxScroll("#/collections", true);
+    if (homeSidebar.missing) {
+      throw new Error(
+        `[${label}] Missing elements in landscape #/collections sidebar audit: ${JSON.stringify(homeSidebar.missing)}`
+      );
+    }
+    if (homeSidebar.maxScrollTop <= 0 || homeSidebar.sidebarPaddingBottom < 120) {
+      throw new Error(
+        `[${label}] Expected scrollable sidebar with padding-bottom >= 120px on #/collections, got scrollTop=${homeSidebar.maxScrollTop}, paddingBottom=${homeSidebar.sidebarPaddingBottom}px`
+      );
+    }
+    if (
+      homeSidebar.fulfillment.display === "none" ||
+      homeSidebar.fulfillment.width < 43.5 ||
+      homeSidebar.fulfillment.height < 43.5
+    ) {
+      throw new Error(
+        `[${label}] Expected #fulfillment-toggle visible (>=44x44px) on home view: ${JSON.stringify(homeSidebar.fulfillment)}`
+      );
+    }
+    if (
+      homeSidebar.help.display === "none" ||
+      homeSidebar.help.width < 43.5 ||
+      homeSidebar.help.height < 43.5
+    ) {
+      throw new Error(
+        `[${label}] Expected #admin-help-link visible (>=44x44px) on home view: ${JSON.stringify(homeSidebar.help)}`
+      );
+    }
+    if (homeSidebar.overlapWithFulfillment > 0 || homeSidebar.overlapWithHelp > 0) {
+      throw new Error(
+        `[${label}] Last sidebar option overlapped fixed pills on home view: ${JSON.stringify(homeSidebar)}`
+      );
+    }
+    if (!homeSidebar.centerHitsLastItem) {
+      throw new Error(
+        `[${label}] elementFromPoint on last sidebar option (${homeSidebar.lastItemLabel}) was intercepted by ${homeSidebar.hitDesc} on home view: ${JSON.stringify(homeSidebar)}`
+      );
+    }
+
+    const listSidebar = await auditSidebarAtMaxScroll("#/collections/products", false);
+    if (listSidebar.missing) {
+      throw new Error(
+        `[${label}] Missing elements in landscape #/collections/products sidebar audit: ${JSON.stringify(listSidebar.missing)}`
+      );
+    }
+    if (listSidebar.maxScrollTop <= 0 || listSidebar.sidebarPaddingBottom < 120) {
+      throw new Error(
+        `[${label}] Expected scrollable sidebar with padding-bottom >= 120px on #/collections/products, got scrollTop=${listSidebar.maxScrollTop}, paddingBottom=${listSidebar.sidebarPaddingBottom}px`
+      );
+    }
+    if (
+      listSidebar.fulfillment.display !== "none" ||
+      listSidebar.fulfillment.width > 0 ||
+      listSidebar.fulfillment.height > 0
+    ) {
+      throw new Error(
+        `[${label}] Expected #fulfillment-toggle hidden on #/collections/products at 812x375: ${JSON.stringify(listSidebar.fulfillment)}`
+      );
+    }
+    if (
+      listSidebar.help.display === "none" ||
+      listSidebar.help.width < 43.5 ||
+      listSidebar.help.height < 43.5 ||
+      listSidebar.help.bottomGap > 20
+    ) {
+      throw new Error(
+        `[${label}] Expected #admin-help-link visible (>=44x44px) and docked near bottom (<=20px) on #/collections/products: ${JSON.stringify(listSidebar.help)}`
+      );
+    }
+    if (listSidebar.overlapWithHelp > 0) {
+      throw new Error(
+        `[${label}] Last sidebar option overlapped #admin-help-link on #/collections/products: ${JSON.stringify(listSidebar)}`
+      );
+    }
+    if (!listSidebar.centerHitsLastItem) {
+      throw new Error(
+        `[${label}] elementFromPoint on last sidebar option (${listSidebar.lastItemLabel}) was intercepted by ${listSidebar.hitDesc} on #/collections/products: ${JSON.stringify(listSidebar)}`
+      );
+    }
+
     if (pageErrors.length > 0) {
       throw new Error(`[${label}] Uncaught page errors: ${pageErrors.join("; ")}`);
     }
 
     console.log(
-      `  ✓ ${label} landscape touch overlays: #admin-help-link=${Math.round(overlayAudit.help.width)}x${Math.round(overlayAudit.help.height)}, #publish-now-btn=${Math.round(overlayAudit.publish.width)}x${Math.round(overlayAudit.publish.height)}, .cms-error-card__dismiss=${Math.round(overlayAudit.dismiss.width)}x${Math.round(overlayAudit.dismiss.height)}, paddingBottom=${Math.round(overlayAudit.paddingBottom)}px`
+      `  ✓ ${label} landscape touch overlays: #admin-help-link=${Math.round(overlayAudit.help.width)}x${Math.round(overlayAudit.help.height)}, #publish-now-btn=${Math.round(overlayAudit.publish.width)}x${Math.round(overlayAudit.publish.height)}, .cms-error-card__dismiss=${Math.round(overlayAudit.dismiss.width)}x${Math.round(overlayAudit.dismiss.height)}, paddingBottom=${Math.round(overlayAudit.paddingBottom)}px; sidebar clearance (${Math.round(listSidebar.sidebarPaddingBottom)}px) & hit-test passed on home + collection-list`
     );
   } finally {
     await page.close();
