@@ -1782,6 +1782,7 @@ const netlifyToml = fs.readFileSync(path.join(__dirname, "..", "netlify.toml"), 
   "/workers/*",
   "/cms-auth/*",
   "/netlify/*",
+  "/.githooks/*",
   "/package.json",
   "/package-lock.json",
   // Per-file rules: Netlify never matched the old "/*.md" glob, so README.md

@@ -332,6 +332,7 @@ console.log("\n2. netlify.toml [build] ignore command behavior");
 
     const shouldSkipFiles = [
       ".claude/settings.json",
+      ".githooks/pre-commit",
       "run-launch-checks.command",
       "eslint.config.mjs",
       ".gitignore",

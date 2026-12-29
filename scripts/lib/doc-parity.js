@@ -6722,7 +6722,240 @@ function checkDeveloperGuidesFontShippingCmsParity(root, { ok, fail }) {
 }
 
 /**
- * Runs all thirty zero-dependency code-to-documentation parity checks.
+ * 31. Local QA & git hooks parity across `package.json`, `.github/workflows/test.yml`,
+ *     `run-launch-checks.command`, `AGENTS.md`, and `.githooks/`.
+ */
+function checkLocalQaAndHooksParity(root, { ok, fail }) {
+  const pkgPath = "package.json";
+  const testYmlPath = ".github/workflows/test.yml";
+  const launchPath = "run-launch-checks.command";
+  const agentsPath = "AGENTS.md";
+  const preCommitPath = ".githooks/pre-commit";
+  const prePushPath = ".githooks/pre-push";
+
+  const pkgRaw = readRel(root, pkgPath, { fail });
+  const testYml = readRel(root, testYmlPath, { fail });
+  const launchSrc = readRel(root, launchPath, { fail });
+  const agentsDoc = readRel(root, agentsPath, { fail });
+  const preCommitSrc = readRel(root, preCommitPath, { fail });
+  const prePushSrc = readRel(root, prePushPath, { fail });
+  if (
+    pkgRaw === null ||
+    testYml === null ||
+    launchSrc === null ||
+    agentsDoc === null ||
+    preCommitSrc === null ||
+    prePushSrc === null
+  ) {
+    return;
+  }
+
+  let pkg;
+  try {
+    pkg = JSON.parse(pkgRaw);
+  } catch (err) {
+    fail("Local QA & git hooks parity", `invalid JSON in ${pkgPath}: ${err.message}`);
+    return;
+  }
+
+  const scripts = (pkg && pkg.scripts) || {};
+  const qaLocalRaw = typeof scripts["qa:local"] === "string" ? scripts["qa:local"].trim() : "";
+  if (!qaLocalRaw) {
+    fail(
+      `Local QA & git hooks parity (${pkgPath})`,
+      `missing or empty "qa:local" script in ${pkgPath}`
+    );
+    return;
+  }
+  const qaLocalGates = qaLocalRaw
+    .split(/\s*&&\s*/)
+    .map((cmd) => cmd.trim())
+    .filter(Boolean);
+  if (qaLocalGates.length === 0) {
+    fail(
+      `Local QA & git hooks parity (${pkgPath})`,
+      `extracted 0 ordered gates from "qa:local" in ${pkgPath}`
+    );
+    return;
+  }
+
+  // Extract ordered npm gates from the `qa:` job in `.github/workflows/test.yml`
+  const ymlLines = testYml.split(/\r?\n/);
+  let inQaJob = false;
+  const ciQaGates = [];
+  for (let i = 0; i < ymlLines.length; i++) {
+    const line = ymlLines[i];
+    if (!inQaJob) {
+      if (/^ {2}qa\s*:/.test(line)) {
+        inQaJob = true;
+      }
+      continue;
+    }
+    if (/^ {2}[A-Za-z0-9_-]+\s*:/.test(line)) {
+      break;
+    }
+    const runMatch = /^\s*(?:-\s*)?run:\s*(.+?)\s*$/.exec(line);
+    if (!runMatch) continue;
+    const cmd = runMatch[1].trim();
+    if (/^npm (?:run [a-zA-Z0-9:_-]+|test)$/.test(cmd)) {
+      ciQaGates.push(cmd);
+    }
+  }
+  if (ciQaGates.length === 0) {
+    fail(
+      `Local QA & git hooks parity (${testYmlPath})`,
+      `extracted 0 npm gates from qa job in ${testYmlPath}`
+    );
+    return;
+  }
+
+  let hadFailure = false;
+
+  // 1) package.json qa:local matches .github/workflows/test.yml qa job gates in exact order
+  if (qaLocalGates.join(" && ") !== ciQaGates.join(" && ")) {
+    fail(
+      `Local QA & git hooks parity (${testYmlPath} -> ${pkgPath})`,
+      `"qa:local" in ${pkgPath} (${qaLocalGates.join(" && ")}) disagrees with qa job in ${testYmlPath} (${ciQaGates.join(" && ")})`
+    );
+    hadFailure = true;
+  }
+
+  // 2) package.json prepare script wires .githooks safely (guarded on .git and CI)
+  const prepareRaw = typeof scripts.prepare === "string" ? scripts.prepare : "";
+  if (
+    !prepareRaw.includes("core.hooksPath") ||
+    !prepareRaw.includes(".githooks") ||
+    !prepareRaw.includes(".git") ||
+    !/\bCI\b/.test(prepareRaw)
+  ) {
+    fail(
+      `Local QA & git hooks parity (${pkgPath})`,
+      `"prepare" script in ${pkgPath} must configure core.hooksPath .githooks with .git and CI guards`
+    );
+    hadFailure = true;
+  }
+
+  // 3) run-launch-checks.command calls npm run qa:local before browser suites and guards read prompt
+  const qaIdx = launchSrc.indexOf("npm run qa:local");
+  const intIdx = launchSrc.indexOf("npm run test:integration");
+  const cbIdx = launchSrc.indexOf("npm run test:cross-browser");
+  if (qaIdx === -1) {
+    fail(
+      `Local QA & git hooks parity (${pkgPath} -> ${launchPath})`,
+      `missing \`npm run qa:local\` invocation in ${launchPath}`
+    );
+    hadFailure = true;
+  } else if (intIdx === -1 || cbIdx === -1 || qaIdx > intIdx || qaIdx > cbIdx) {
+    fail(
+      `Local QA & git hooks parity (${pkgPath} -> ${launchPath})`,
+      `${launchPath} must invoke \`npm run qa:local\` before \`npm run test:integration\` and \`npm run test:cross-browser\``
+    );
+    hadFailure = true;
+  }
+
+  if (
+    !/if\s+\[\s*-t\s+0\s*\]\s*&&\s*\[\s*-t\s+1\s*\];\s*then[\s\S]*?read\s+-n\s+1/.test(launchSrc)
+  ) {
+    fail(
+      `Local QA & git hooks parity (${launchPath})`,
+      `${launchPath} must guard \`read -n 1\` behind \`[ -t 0 ] && [ -t 1 ]\` for non-interactive shells`
+    );
+    hadFailure = true;
+  }
+
+  // 4) AGENTS.md Section 3 mandatory verification table includes qa:local and every qa:local gate + .githooks/
+  const mandatorySection = extractMarkdownSection(
+    agentsDoc,
+    /^## 3\. Maintenance Scripts & Verification Pipeline\b/m,
+    /^### /m
+  );
+  if (!mandatorySection) {
+    fail(
+      `Local QA & git hooks parity (${agentsPath})`,
+      `could not locate Section 3 mandatory verification table in ${agentsPath}`
+    );
+    hadFailure = true;
+  } else {
+    const mandatoryScripts = new Set();
+    for (const line of mandatorySection.split(/\r?\n/)) {
+      if (!line.trim().startsWith("|")) continue;
+      const m = /\|\s*`npm (?:run )?([a-zA-Z0-9:_-]+)`\s*\|/.exec(line);
+      if (m) mandatoryScripts.add(m[1]);
+    }
+    if (mandatoryScripts.size === 0) {
+      fail(
+        `Local QA & git hooks parity (${agentsPath})`,
+        `extracted 0 commands from Section 3 mandatory table in ${agentsPath}`
+      );
+      hadFailure = true;
+    } else {
+      const requiredMandatory = ["qa:local"].concat(
+        qaLocalGates.map((cmd) => cmd.replace(/^npm\s+(?:run\s+)?/, ""))
+      );
+      const missingMandatory = requiredMandatory.filter((s) => !mandatoryScripts.has(s));
+      if (missingMandatory.length) {
+        fail(
+          `Local QA & git hooks parity (${testYmlPath} -> ${agentsPath})`,
+          `Section 3 mandatory verification table in ${agentsPath} is missing: ${missingMandatory.join(", ")}`
+        );
+        hadFailure = true;
+      }
+    }
+  }
+
+  const section3 = extractMarkdownSection(
+    agentsDoc,
+    /^## 3\. Maintenance Scripts & Verification Pipeline\b/m,
+    /^### Page Weight Gate\b/m
+  );
+  if (!section3 || !section3.includes(".githooks/")) {
+    fail(
+      `Local QA & git hooks parity (${preCommitPath} -> ${agentsPath})`,
+      `Section 3 of ${agentsPath} must document \`.githooks/\``
+    );
+    hadFailure = true;
+  }
+
+  // 5) .githooks/pre-commit and .githooks/pre-push run expected strict gates
+  const requiredPreCommit = [
+    "node scripts/qa-check.js --hygiene-only",
+    "npm run lint",
+    "npm run format:check",
+    "npm run test:cms-schema"
+  ];
+  if (!/\bset\s+-[A-Za-z]*e/.test(preCommitSrc)) {
+    fail(
+      `Local QA & git hooks parity (${preCommitPath})`,
+      `${preCommitPath} must enable strict exit-on-error mode (set -euo pipefail)`
+    );
+    hadFailure = true;
+  }
+  const missingPreCommit = requiredPreCommit.filter((cmd) => !preCommitSrc.includes(cmd));
+  if (missingPreCommit.length) {
+    fail(
+      `Local QA & git hooks parity (${preCommitPath})`,
+      `${preCommitPath} is missing required gate(s): ${missingPreCommit.join(", ")}`
+    );
+    hadFailure = true;
+  }
+
+  if (!/\bset\s+-[A-Za-z]*e/.test(prePushSrc) || !prePushSrc.includes("npm run qa:local")) {
+    fail(
+      `Local QA & git hooks parity (${prePushPath})`,
+      `${prePushPath} must enable strict mode and execute \`npm run qa:local\``
+    );
+    hadFailure = true;
+  }
+
+  if (!hadFailure) {
+    ok(
+      `Local QA & git hooks parity: ${qaLocalGates.length} ordered gates match across ${pkgPath}, ${testYmlPath}, ${launchPath}, ${agentsPath}, and .githooks/`
+    );
+  }
+}
+
+/**
+ * Runs all thirty-one zero-dependency code-to-documentation parity checks.
  *
  * @param {string} root
  * @param {{ ok: Function, fail: Function }} reporters
@@ -6758,6 +6991,7 @@ function runDocParityChecks(root, reporters) {
   checkWorkerRuntimeContractParity(root, reporters);
   checkProjectQuizAndRitualParity(root, reporters);
   checkDeveloperGuidesFontShippingCmsParity(root, reporters);
+  checkLocalQaAndHooksParity(root, reporters);
   // workers/wrangler.toml.example was retired in favor of single-source
   // workers/wrangler.toml + repo-hygiene's runWorkerConfigHygiene check.
 }
@@ -6797,5 +7031,6 @@ module.exports = {
   checkWorkerRuntimeContractParity,
   checkProjectQuizAndRitualParity,
   checkDeveloperGuidesFontShippingCmsParity,
+  checkLocalQaAndHooksParity,
   runDocParityChecks
 };

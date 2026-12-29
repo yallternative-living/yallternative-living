@@ -178,6 +178,7 @@ jobs:
           node-version: "24"
           cache: "npm"
       - run: npm ci --no-audit --no-fund
+      # Ordered gates match package.json "qa:local" (enforced by scripts/lib/doc-parity.js)
       - run: npm run lint
       - run: npm run format:check
       - name: Fast Smoke Gate (<3s)
