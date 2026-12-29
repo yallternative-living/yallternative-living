@@ -4026,10 +4026,47 @@ assert(
 );
 
 const pastList = eventsSingleton && eventsSingleton.fields.find((f) => f.name === "past");
+const pastEmojiField = byName(pastList && pastList.fields, "emoji");
+const pastUrlField = byName(pastList && pastList.fields, "url");
+const pastNoteField = byName(pastList && pastList.fields, "note");
 assert(
-  byName(pastList && pastList.fields, "emoji") && byName(pastList && pastList.fields, "endDate"),
-  "events.past must expose optional emoji and endDate fields"
+  pastEmojiField &&
+    pastEmojiField.widget === "hidden" &&
+    !pastEmojiField.label &&
+    pastUrlField &&
+    pastUrlField.widget === "hidden" &&
+    !pastUrlField.label &&
+    byName(pastList && pastList.fields, "endDate"),
+  "events.past must keep emoji and url as widget: hidden (unlabeled) alongside editable endDate"
 );
+assert(
+  pastNoteField &&
+    typeof pastNoteField.hint === "string" &&
+    !/calendar invite/i.test(pastNoteField.hint),
+  "events.past.note hint must not mention calendar invites"
+);
+
+const shopSection = byName(contentSingleton && contentSingleton.fields, "shop");
+const shopSectionsObj = byName(shopSection && shopSection.fields, "sections");
+const faqBannerTitleField = byName(shopSectionsObj && shopSectionsObj.fields, "faqBannerTitle");
+assert(
+  faqBannerTitleField && faqBannerTitleField.widget === "hidden" && !faqBannerTitleField.label,
+  "shop.sections.faqBannerTitle must be declared with widget: hidden and no editor label"
+);
+
+{
+  const quizCfg = config.singletons.find((s) => s && s.name === "quiz");
+  const quizQuestions = byName(quizCfg && quizCfg.fields, "questions");
+  const quizStepField = byName(quizQuestions && quizQuestions.fields, "step");
+  assert(
+    quizQuestions && quizQuestions.summary === "{{fields.title}}",
+    "quiz.questions summary must be '{{fields.title}}' so order follows list drag order"
+  );
+  assert(
+    quizStepField && quizStepField.widget === "hidden" && !quizStepField.label,
+    "quiz.questions[].step must be declared with widget: hidden and no editor label"
+  );
+}
 
 for (const prodKey of ["imageAlt", "seoTitle", "mpn"]) {
   assert(byName(productsCollection.fields, prodKey), `products must declare ${prodKey}`);

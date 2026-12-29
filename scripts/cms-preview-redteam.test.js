@@ -6918,6 +6918,84 @@ runTest(
   }
 );
 
+runTest(
+  "Contact preview renders form placeholder hints, Shop preview ignores faqBannerTitle, and Past Events preview omits emoji",
+  () => {
+    const contactVdom = new ContentPreview({
+      entry: {
+        data: {
+          contact: {
+            heroTitle: "Reach Out",
+            namePlaceholder: "Custom Name Hint",
+            emailPlaceholder: "custom@example.com",
+            messagePlaceholder: "Tell us about your custom batch"
+          }
+        }
+      }
+    }).render();
+    const contactFormCard = findNodesByClass(contactVdom, "cms-mini-card").find(
+      (n) => n.props && n.props["data-contact-card"] === "form"
+    );
+    assert(contactFormCard, "Contact form preview card must render");
+    const formCardText = extractText(contactFormCard);
+    assert(
+      formCardText.includes("Custom Name Hint"),
+      "Contact preview must render contact.namePlaceholder"
+    );
+    assert(
+      formCardText.includes("custom@example.com"),
+      "Contact preview must render contact.emailPlaceholder"
+    );
+    assert(
+      formCardText.includes("Tell us about your custom batch"),
+      "Contact preview must render contact.messagePlaceholder"
+    );
+
+    const shopVdom = new ContentPreview({
+      entry: {
+        data: {
+          shop: {
+            sections: {
+              faqTitle: "",
+              faqBannerTitle: "Legacy Dead Banner Heading",
+              faqText: "FAQ summary copy"
+            }
+          }
+        }
+      }
+    }).render();
+    const shopSection = findNodesByClass(shopVdom, "cms-section-card").find(
+      (n) => n.props && n.props["data-content-section"] === "shop"
+    );
+    assert(shopSection, "Shop preview section must render");
+    assert(
+      !extractText(shopSection).includes("Legacy Dead Banner Heading"),
+      "Shop preview must ignore deprecated shop.sections.faqBannerTitle fallback"
+    );
+
+    const eventsVdom = new EventsPreview({
+      entry: {
+        data: {
+          upcoming: [{ name: "Spring Market", dateLabel: "May 2027", emoji: "🌿" }],
+          past: [{ name: "Autumn Market", dateLabel: "Oct 2026", emoji: "🎃" }]
+        }
+      }
+    }).render();
+    const allCards = findNodesByClass(eventsVdom, "cms-event-card");
+    const upcomingCard = allCards.find((c) => !c.props.className.includes("is-past"));
+    const pastCard = allCards.find((c) => c.props.className.includes("is-past"));
+    assert(upcomingCard && pastCard, "Both upcoming and past event preview cards must render");
+    assert(
+      extractText(upcomingCard).includes("🌿 Spring Market"),
+      "Upcoming event preview card still renders emoji"
+    );
+    assert(
+      !extractText(pastCard).includes("🎃") && extractText(pastCard).includes("Autumn Market"),
+      "Past event preview card omits emoji to match live storefront rendering"
+    );
+  }
+);
+
 (async () => {
   for (const t of asyncTests) {
     try {

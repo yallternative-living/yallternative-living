@@ -3,7 +3,7 @@
     "logoDesktop": "assets/img/logo.png",
     "logoMobile": "assets/img/logo.png",
     "ogImage": "assets/img/og-image.jpg",
-    "footerTagline": "Southern-raised, alt-inspired salves, soaks, body care, and apparel. Queer-owned and small-batch made in Landrum, SC.",
+    "footerTagline": "Handmade self-care for the black sheep & bold hearts. Mixed, poured, and stirred in small batches.",
     "announcement": {
       "enabled": true,
       "text": "Free shipping on orders of $40 or more",
@@ -29,8 +29,8 @@
       "title": "Botanical Pairing",
       "subtitle": "Goods that pair well with this one."
     },
-    "newsletterTitle": "Join The Inner Circle",
-    "newsletterSubtext": "Get market announcements, secret drop dates, and 10% off your first order.",
+    "newsletterTitle": "Get 10% Off Your First Order",
+    "newsletterSubtext": "Drop your email for a welcome code, plus new batch alerts, market dates, and the occasional bad pun. No spam, unsubscribe whenever.",
     "kitFormAction": "https://app.kit.com/forms/9867317/subscriptions",
     "tawkToPropertyId": "6a9687f6adddbc3447585d73",
     "tawkToWidgetId": "1k1e066pc",

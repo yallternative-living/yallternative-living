@@ -5741,5 +5741,101 @@ assert(
   );
 })();
 
+(function testFooterCopyDefaultsAndContactPlaceholders() {
+  eq(
+    buildScript.resolveSiteFooterCopy(
+      { footerTagline: "  Custom tagline & notes  " },
+      "footerTagline"
+    ),
+    "Custom tagline & notes",
+    "resolveSiteFooterCopy trims and returns custom footerTagline"
+  );
+  eq(
+    buildScript.resolveSiteFooterCopy({ footerTagline: "   " }, "footerTagline"),
+    buildScript.SITE_FOOTER_COPY_DEFAULTS.footerTagline,
+    "resolveSiteFooterCopy falls back to default when footerTagline is blank"
+  );
+  eq(
+    buildScript.resolveSiteFooterCopy({}, "newsletterTitle"),
+    buildScript.SITE_FOOTER_COPY_DEFAULTS.newsletterTitle,
+    "resolveSiteFooterCopy falls back to default when newsletterTitle is missing"
+  );
+  eq(
+    buildScript.resolveSiteFooterCopy({ newsletterSubtext: "" }, "newsletterSubtext"),
+    buildScript.SITE_FOOTER_COPY_DEFAULTS.newsletterSubtext,
+    "resolveSiteFooterCopy falls back to default when newsletterSubtext is empty"
+  );
+
+  const sampleForm =
+    '<input type="text" id="name" name="name" placeholder="Old name" required>\n' +
+    '<input type="email" id="email" name="_replyto" placeholder="old@example.com" required>\n' +
+    '<textarea id="message" name="message" rows="5" placeholder="Old msg" required></textarea>';
+  const updatedOnce = buildScript.setControlPlaceholder(
+    buildScript.setControlPlaceholder(
+      buildScript.setControlPlaceholder(sampleForm, "name", 'Ada "Ace" & $10 <tag>'),
+      "email",
+      "ada@example.com"
+    ),
+    "message",
+    "Need $40 custom salve order"
+  );
+  const updatedTwice = buildScript.setControlPlaceholder(
+    buildScript.setControlPlaceholder(
+      buildScript.setControlPlaceholder(updatedOnce, "name", 'Ada "Ace" & $10 <tag>'),
+      "email",
+      "ada@example.com"
+    ),
+    "message",
+    "Need $40 custom salve order"
+  );
+  eq(updatedTwice, updatedOnce, "setControlPlaceholder is idempotent across repeated runs");
+  assert(
+    updatedOnce.includes(
+      'id="name" name="name" placeholder="Ada &quot;Ace&quot; &amp; $10 &lt;tag&gt;"'
+    ) &&
+      updatedOnce.includes('id="email" name="_replyto" placeholder="ada@example.com"') &&
+      updatedOnce.includes(
+        'id="message" name="message" rows="5" placeholder="Need $40 custom salve order"'
+      ),
+    "setControlPlaceholder escapes HTML, preserves dollar signs, and updates input and textarea controls"
+  );
+  assert(
+    !updatedOnce.includes("<!--YL:"),
+    "setControlPlaceholder never injects comment markers inside HTML attributes"
+  );
+
+  const repoRoot = path.join(__dirname, "..");
+  const footerTemplate = fs.readFileSync(
+    path.join(repoRoot, "assets", "data", "footer.html"),
+    "utf8"
+  );
+  for (const marker of ["site.footerTagline", "site.newsletterTitle", "site.newsletterSubtext"]) {
+    assert(
+      footerTemplate.includes(`<!--YL:${marker}-->`) &&
+        footerTemplate.includes(`<!--/YL:${marker}-->`),
+      `assets/data/footer.html includes <!--YL:${marker}--> markers`
+    );
+  }
+
+  const indexHtml = fs.readFileSync(path.join(repoRoot, "index.html"), "utf8");
+  const welcomeHtml = fs.readFileSync(path.join(repoRoot, "welcome.html"), "utf8");
+  const contactHtml = fs.readFileSync(path.join(repoRoot, "contact.html"), "utf8");
+  assert(
+    indexHtml.includes("<!--YL:site.footerTagline-->") &&
+      indexHtml.includes("<!--YL:site.newsletterTitle-->") &&
+      indexHtml.includes("<!--YL:site.newsletterSubtext-->"),
+    "index.html carries footerTagline, newsletterTitle, and newsletterSubtext markers"
+  );
+  assert(
+    welcomeHtml.includes("<!--YL:site.footerTagline-->") &&
+      !welcomeHtml.includes('id="footerSignup"'),
+    "welcome.html carries footerTagline marker while omitting #footerSignup"
+  );
+  assert(
+    !/placeholder="[^"]*<!--YL:/.test(contactHtml),
+    "contact.html has zero YL comment markers inside placeholder attributes"
+  );
+})();
+
 console.log(`\nbuild-site-data.test.js: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
