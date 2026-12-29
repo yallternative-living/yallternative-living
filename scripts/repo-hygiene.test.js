@@ -648,6 +648,93 @@ console.log("\n3. .github/ workflow and action pins & routing");
     );
     assert(!/^\s*node-version:/m.test(wf), `${rel} contains zero hardcoded node-version: inputs`);
   });
+
+  // Verify GitHub App token minting & bot-push loop guards for protect-main ruleset bypass
+  const EXPECTED_APP_TOKEN_SHA = "acaece7d8da19e4b5d04e168913c70a76932682e";
+  const claimsReviewYml = fs.readFileSync(
+    path.join(ROOT, ".github/workflows/claims-review.yml"),
+    "utf8"
+  );
+  const yaml = require("js-yaml");
+  const cmsParsed = yaml.load(cmsPublishYml);
+  const enrichParsed = yaml.load(searchEnrichYml);
+  const claimsParsed = yaml.load(claimsReviewYml);
+
+  const batchJob = cmsParsed.jobs["batch-and-publish"];
+  assert(
+    batchJob.environment === "main-bot-publish",
+    "cms-publish.yml batch-and-publish uses main-bot-publish environment"
+  );
+  assert(
+    batchJob.permissions &&
+      batchJob.permissions.contents === "read" &&
+      !batchJob.permissions["pull-requests"],
+    "cms-publish.yml batch-and-publish scopes GITHUB_TOKEN permissions to contents: read"
+  );
+  const cmsMintStep = batchJob.steps.find(
+    (s) => s && s.id === "app-token" && typeof s.uses === "string"
+  );
+  assert(
+    cmsMintStep &&
+      cmsMintStep.uses === `actions/create-github-app-token@${EXPECTED_APP_TOKEN_SHA}` &&
+      cmsMintStep.with &&
+      cmsMintStep.with["client-id"] === "${{ secrets.MAIN_BOT_APP_CLIENT_ID }}" &&
+      cmsMintStep.with["private-key"] === "${{ secrets.MAIN_BOT_APP_PRIVATE_KEY }}" &&
+      cmsMintStep.with["permission-contents"] === "write" &&
+      cmsMintStep.with["permission-pull-requests"] === "write",
+    "cms-publish.yml mints short-lived GitHub App token with SHA-pinned action and contents+pull-requests write"
+  );
+  const cmsPushStep = batchJob.steps.find((s) => s && s.id === "push-main");
+  assert(
+    cmsPushStep &&
+      cmsPushStep.env &&
+      cmsPushStep.env.GITHUB_TOKEN === "${{ steps.app-token.outputs.token }}" &&
+      cmsPushStep.env.GH_TOKEN === "${{ steps.app-token.outputs.token }}",
+    "cms-publish.yml push-main step uses minted GitHub App token instead of secrets.GITHUB_TOKEN"
+  );
+
+  const enrichJob = enrichParsed.jobs.enrich;
+  assert(
+    enrichJob.environment === "main-bot-publish",
+    "search-enrich.yml enrich job uses main-bot-publish environment"
+  );
+  assert(
+    enrichJob.permissions &&
+      enrichJob.permissions.contents === "read" &&
+      enrichJob.permissions.issues === "write",
+    "search-enrich.yml enrich job scopes GITHUB_TOKEN permissions to contents: read and issues: write"
+  );
+  const enrichMintStep = enrichJob.steps.find(
+    (s) => s && s.id === "app-token" && typeof s.uses === "string"
+  );
+  assert(
+    enrichMintStep &&
+      enrichMintStep.if === "env.DRY_RUN != 'true'" &&
+      enrichMintStep.uses === `actions/create-github-app-token@${EXPECTED_APP_TOKEN_SHA}` &&
+      enrichMintStep.with &&
+      enrichMintStep.with["client-id"] === "${{ secrets.MAIN_BOT_APP_CLIENT_ID }}" &&
+      enrichMintStep.with["private-key"] === "${{ secrets.MAIN_BOT_APP_PRIVATE_KEY }}" &&
+      enrichMintStep.with["permission-contents"] === "write" &&
+      !enrichMintStep.with["permission-pull-requests"],
+    "search-enrich.yml mints short-lived GitHub App token with SHA-pinned action and contents: write only"
+  );
+  const enrichPushStep = enrichJob.steps.find((s) => s && s.name === "Commit and push");
+  assert(
+    enrichPushStep &&
+      enrichPushStep.env &&
+      enrichPushStep.env.GITHUB_TOKEN === "${{ steps.app-token.outputs.token }}",
+    "search-enrich.yml Commit and push step uses minted GitHub App token instead of secrets.GITHUB_TOKEN"
+  );
+
+  assert(
+    typeof enrichJob.if === "string" && enrichJob.if.includes("!endsWith(github.actor, '[bot]')"),
+    "search-enrich.yml skips bot-actor pushes to prevent duplicate triggers and self-loops"
+  );
+  assert(
+    typeof claimsParsed.jobs.review.if === "string" &&
+      claimsParsed.jobs.review.if.includes("!endsWith(github.actor, '[bot]')"),
+    "claims-review.yml skips bot-actor pushes to prevent duplicate triggers on GitHub App pushes"
+  );
 }
 
 console.log("\n" + "=".repeat(50));

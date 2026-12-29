@@ -55,19 +55,25 @@ permissions: {}
 
 jobs:
   enrich:
-    # Skip the bot's own commits on push; always run on explicit workflow_dispatch
-    # (manual runs and CMS Auto-Publisher dispatches).
+    # Skip bot-actor and bot-authored pushes (including GitHub App pushes from
+    # cms-publish.yml and search-enrich.yml) to prevent duplicate runs or
+    # self-loops; always run on explicit workflow_dispatch (manual runs and
+    # CMS Auto-Publisher dispatches).
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' &&
+        !endsWith(github.actor, '[bot]') &&
         github.event.head_commit.author.name != 'github-actions[bot]' &&
         github.event.head_commit.author.name != 'Y''allternative CMS Publisher')
     # Pin the image. `ubuntu-latest` still maps to 24.04, but 26.04 is in preview
     # with a gradual migration, and a job that commits should not move under you.
     runs-on: ubuntu-24.04
+    # Scoped to `main` in GitHub Actions Environment deployment branch policies so
+    # the GitHub App credentials are never accessible from pull requests or branches.
+    environment: main-bot-publish
     timeout-minutes: 20
     permissions:
-      contents: write # push the enrichment file and the regenerated index
+      contents: read # check out the repository (push uses the minted GitHub App token)
       issues: write # open the declined-items tracking issue
     env:
       # Pinned id first, rolling alias last. Re-pinning is this one line;
@@ -201,10 +207,21 @@ jobs:
           retention-days: 14
 
       # --- the real thing --------------------------------------------------
+      - name: Mint Main Bot App Token
+        id: app-token
+        if: env.DRY_RUN != 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.MAIN_BOT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.MAIN_BOT_APP_PRIVATE_KEY }}
+          permission-contents: write
+
       - name: Commit and push
         if: env.DRY_RUN != 'true'
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Short-lived GitHub App token scoped to this step only (explicit push
+          # auth to bypass `protect-main`). Revoked automatically at job end.
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           B64=$(printf '%s' "x-access-token:${GITHUB_TOKEN}" | base64 -w0)
           echo "::add-mask::${B64}"
