@@ -20,6 +20,11 @@
 const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
+const {
+  applyPuppeteerMobileViewport,
+  measureHorizontalOverflow,
+  inspectTouchControls
+} = require("./lib/mobile-viewport.js");
 const assert = require("assert");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -993,9 +998,176 @@ async function runBrowserStressTests() {
     );
 
     // -------------------------------------------------------------
-    // Test 2.4: Zero Uncaught Exceptions Check
+    // Test 2.4: Mobile Viewport (390x844) Churn, PDP Glossary & Cart Drawer Observer
     // -------------------------------------------------------------
-    console.log("\n--- Test 2.4: Zero Uncaught Exceptions ---");
+    console.log(
+      "\n--- Test 2.4: Mobile Viewport (390x844) Churn, PDP Glossary & Cart Drawer Observer ---"
+    );
+    {
+      const mobileContext = await browser.createBrowserContext();
+      const mobilePage = await mobileContext.newPage();
+      mobilePage.on("pageerror", (err) => pageErrors.push("[mobile] " + err.message));
+      await applyPuppeteerMobileViewport(mobilePage, "iphone");
+
+      // Multi-page EN/ES churn on mobile with overflow checks
+      for (const testPath of ["/index.html", "/shop.html", "/about.html"]) {
+        await mobilePage.goto(`${baseUrl}${testPath}`, { waitUntil: "domcontentloaded" });
+        await mobilePage.waitForSelector("#langSelectorWrap", { timeout: 5000 });
+        const enInitial = await mobilePage.evaluate(() => ({
+          title: document.title,
+          h1: document.querySelector("h1") ? document.querySelector("h1").textContent.trim() : ""
+        }));
+
+        for (const targetLang of ["es", "en", "es", "en"]) {
+          await mobilePage.evaluate(async (code) => {
+            await window.YL_TRANSLATOR.setLanguage(code);
+          }, targetLang);
+          const langAttr = await mobilePage.evaluate(() =>
+            document.documentElement.getAttribute("lang")
+          );
+          assert.strictEqual(
+            langAttr,
+            targetLang,
+            `[mobile 390x844] ${testPath} synced <html lang> to '${targetLang}'`
+          );
+          const overflow = await measureHorizontalOverflow(mobilePage);
+          assert.ok(
+            !overflow.hasOverflow,
+            `[mobile 390x844] ${testPath} under '${targetLang}' has zero horizontal overflow (${JSON.stringify(overflow)})`
+          );
+        }
+
+        const enRestored = await mobilePage.evaluate(() => ({
+          title: document.title,
+          h1: document.querySelector("h1") ? document.querySelector("h1").textContent.trim() : ""
+        }));
+        assert.deepStrictEqual(
+          enRestored,
+          enInitial,
+          `[mobile 390x844] ${testPath} restored exact English title & H1 after churn`
+        );
+        console.log(`  ✓ [mobile 390x844] ${testPath}: EN/ES churn passed with zero overflow`);
+      }
+
+      // PDP glossary protection on mobile
+      for (const pdp of glossaryPdps) {
+        await mobilePage.goto(`${baseUrl}${pdp.path}`, { waitUntil: "domcontentloaded" });
+        await mobilePage.waitForSelector("#langSelectorWrap", { timeout: 5000 });
+        const baseline = await mobilePage.evaluate((terms) => {
+          const h1 = document.querySelector("h1");
+          const bodyText = document.body.innerText;
+          const found = {};
+          terms.forEach((t) => {
+            found[t] = bodyText.split(t).length - 1;
+          });
+          return { h1Text: h1 ? h1.textContent.trim() : "", found };
+        }, pdp.bodyTerms);
+        await mobilePage.evaluate(async () => {
+          await window.YL_TRANSLATOR.setLanguage("es");
+        });
+        const pdpEs = await mobilePage.evaluate((terms) => {
+          const h1 = document.querySelector("h1");
+          const bodyText = document.body.innerText;
+          const found = {};
+          terms.forEach((t) => {
+            found[t] = bodyText.split(t).length - 1;
+          });
+          return { h1Text: h1 ? h1.textContent.trim() : "", found };
+        }, pdp.bodyTerms);
+        const pdpOverflow = await measureHorizontalOverflow(mobilePage);
+        assert.strictEqual(
+          pdpEs.h1Text,
+          baseline.h1Text,
+          `[mobile 390x844] ${pdp.path} H1 preserved under 'es'`
+        );
+        pdp.bodyTerms.forEach((term) => {
+          assert.strictEqual(
+            pdpEs.found[term],
+            baseline.found[term],
+            `[mobile 390x844] ${pdp.path} preserves '${term}' count under 'es'`
+          );
+        });
+        assert.ok(
+          !pdpOverflow.hasOverflow,
+          `[mobile 390x844] ${pdp.path} under 'es' has zero horizontal overflow (${JSON.stringify(pdpOverflow)})`
+        );
+        await mobilePage.evaluate(async () => {
+          await window.YL_TRANSLATOR.setLanguage("en");
+        });
+        console.log(`  ✓ [mobile 390x844] ${pdp.path}: glossary preserved with zero overflow`);
+      }
+
+      // Dynamic #yl-cart-drawer MutationObserver translation on mobile
+      await mobilePage.goto(`${baseUrl}/shop.html`, { waitUntil: "networkidle2" });
+      await mobilePage.waitForSelector("#langSelectorWrap", { timeout: 5000 });
+      await mobilePage.evaluate(async () => {
+        await window.YL_TRANSLATOR.setLanguage("es");
+      });
+      await mobilePage.evaluate(() => {
+        window.YLCart.addItem({
+          id: "porch-sweep-spray",
+          name: "Porch Sweep Clearing Mist",
+          price: 18.0,
+          qty: 1
+        });
+      });
+      await mobilePage.waitForSelector(".yl-cart-drawer .yl-cart-foot .yl-cart-checkout", {
+        visible: true,
+        timeout: 5000
+      });
+      await new Promise((r) => setTimeout(r, 400));
+
+      const mCart = await mobilePage.evaluate(() => {
+        const drawer = document.querySelector(".yl-cart-drawer");
+        const checkoutBtn = drawer ? drawer.querySelector(".yl-cart-foot .yl-cart-checkout") : null;
+        const heading = drawer ? drawer.querySelector(".yl-cart-head h2") : null;
+        const closeBtn = drawer ? drawer.querySelector(".yl-cart-close") : null;
+        return {
+          checkoutText: checkoutBtn ? checkoutBtn.textContent.trim() : "",
+          headingText: heading ? heading.textContent.trim() : "",
+          closeLabel: closeBtn ? closeBtn.getAttribute("aria-label") : ""
+        };
+      });
+      const mCartOverflow = await measureHorizontalOverflow(mobilePage);
+      const mCartTouch = await inspectTouchControls(
+        mobilePage,
+        [".yl-cart-drawer .yl-cart-checkout", ".yl-cart-drawer .yl-cart-close"],
+        { minHeight: 36, minWidth: 36 }
+      );
+      assert.strictEqual(
+        mCart.checkoutText,
+        LOCALES.es.phrases["cart.checkout"],
+        `[mobile 390x844] dynamic cart checkout translated (got: "${mCart.checkoutText}")`
+      );
+      assert.strictEqual(
+        mCart.headingText,
+        LOCALES.es.phrases["cart.title"],
+        `[mobile 390x844] dynamic cart heading translated (got: "${mCart.headingText}")`
+      );
+      assert.strictEqual(
+        mCart.closeLabel,
+        LOCALES.es.phrases["cart.close"],
+        `[mobile 390x844] dynamic cart close aria-label translated (got: "${mCart.closeLabel}")`
+      );
+      assert.ok(
+        !mCartOverflow.hasOverflow,
+        `[mobile 390x844] translated cart drawer has zero horizontal overflow (${JSON.stringify(mCartOverflow)})`
+      );
+      assert.ok(
+        mCartTouch.ok,
+        `[mobile 390x844] translated cart drawer touch controls valid (${JSON.stringify(mCartTouch.results)})`
+      );
+      console.log(
+        `  ✓ [mobile 390x844] Dynamic cart drawer translated under ES with zero overflow & valid touch targets`
+      );
+      await mobilePage.close();
+      await mobileContext.close();
+    }
+
+    // -------------------------------------------------------------
+    // Test 2.5: Zero Uncaught Exceptions Check
+    // -------------------------------------------------------------
+    console.log("\n--- Test 2.5: Zero Uncaught Exceptions ---");
     assert.strictEqual(
       pageErrors.length,
       0,
