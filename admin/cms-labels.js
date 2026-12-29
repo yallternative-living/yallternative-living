@@ -3219,6 +3219,7 @@
 
     var blockingHits = [];
     var advisoryHits = [];
+    var blockingFieldLabels = [];
     var fieldLabels = [];
     function pushUniqueTerm(list, term) {
       var lower = String(term || "").toLowerCase();
@@ -3237,9 +3238,12 @@
       var isExtraSynonym = isSearchExtraSynonymsKeyPath(keyPath);
       var policyBlocking = isExtraSynonym ? findSearchQueryPolicyBlockingTerms(val, keyPath) : [];
       var matched = findClaimTermsInText(val);
-      var hasPrescription = PRESCRIPTION_BLOCK_RE.test(val);
+      // Match validatePrescriptionCopy(), which skips content.search.extraSynonyms
+      // so live blocking parity matches validateSearchExtraSynonyms() exactly.
+      var hasPrescription = !isExtraSynonym && PRESCRIPTION_BLOCK_RE.test(val);
       if (!policyBlocking.length && !matched.length && !hasPrescription) continue;
 
+      var fieldHadBlocking = policyBlocking.length > 0 || hasPrescription;
       var fieldHadPrescriptionHit = false;
       for (var p = 0; p < policyBlocking.length; p++) {
         pushUniqueTerm(blockingHits, policyBlocking[p]);
@@ -3249,10 +3253,11 @@
       }
       for (var m = 0; m < matched.length; m++) {
         var term = matched[m];
-        var isTermBlocking =
-          PRESCRIPTION_BLOCK_RE.test(term) ||
-          (isExtraSynonym && findSearchQueryPolicyBlockingTerms(term, keyPath).length > 0);
+        var isTermBlocking = isExtraSynonym
+          ? findSearchQueryPolicyBlockingTerms(term, keyPath).length > 0
+          : PRESCRIPTION_BLOCK_RE.test(term);
         if (isTermBlocking) {
+          fieldHadBlocking = true;
           pushUniqueTerm(blockingHits, term);
           if (PRESCRIPTION_BLOCK_RE.test(term)) {
             fieldHadPrescriptionHit = true;
@@ -3272,25 +3277,26 @@
       if (label && fieldLabels.indexOf(label) === -1) {
         fieldLabels.push(label);
       }
+      if (fieldHadBlocking && label && blockingFieldLabels.indexOf(label) === -1) {
+        blockingFieldLabels.push(label);
+      }
     }
 
     var hasBlocking = blockingHits.length > 0;
-    var hits = blockingHits.slice();
-    for (var a = 0; a < advisoryHits.length; a++) {
-      pushUniqueTerm(hits, advisoryHits[a]);
-    }
-    if (!hits.length) return null;
+    var activeHits = hasBlocking ? blockingHits : advisoryHits;
+    if (!activeHits.length) return null;
 
-    var shownTerms = hits.slice(0, 4).map(function (t) {
+    var activeFieldLabels = hasBlocking ? blockingFieldLabels : fieldLabels;
+    var shownTerms = activeHits.slice(0, 4).map(function (t) {
       return '"' + t + '"';
     });
-    var moreTerms = hits.length > 4 ? " (+ " + (hits.length - 4) + " more)" : "";
+    var moreTerms = activeHits.length > 4 ? " (+ " + (activeHits.length - 4) + " more)" : "";
 
     var fieldClause = "";
-    if (fieldLabels.length) {
-      var shownFields = fieldLabels.slice(0, 4);
+    if (activeFieldLabels.length) {
+      var shownFields = activeFieldLabels.slice(0, 4);
       var moreFields =
-        fieldLabels.length > 4 ? " (+ " + (fieldLabels.length - 4) + " more)" : "";
+        activeFieldLabels.length > 4 ? " (+ " + (activeFieldLabels.length - 4) + " more)" : "";
       fieldClause = " in " + shownFields.join(", ") + moreFields;
     }
 
@@ -3312,7 +3318,7 @@
       hasBlocking: hasBlocking,
       blockingHits: blockingHits,
       advisoryHits: advisoryHits,
-      fieldLabels: fieldLabels
+      fieldLabels: activeFieldLabels
     };
   }
 
@@ -3417,7 +3423,10 @@
         dismissBtn.className = "cms-error-card__dismiss";
         dismissBtn.textContent = "Dismiss";
         if (typeof dismissBtn.setAttribute === "function") {
-          dismissBtn.setAttribute("aria-label", "Dismiss claims heads-up");
+          dismissBtn.setAttribute(
+            "aria-label",
+            isBlocking ? "Dismiss restricted wording warning" : "Dismiss claims heads-up"
+          );
         }
         if (typeof dismissBtn.addEventListener === "function") {
           dismissBtn.addEventListener("focus", function (ev) {

@@ -8650,8 +8650,47 @@ assert(
       mixedMsg.includes("Save blocked") &&
         !mixedMsg.includes("(still lets you save)") &&
         mixedMsg.includes('"prescription"') &&
-        mixedMsg.includes('"Soothes inflamed"'),
-      "Mixed blocking and advisory hits must show save-blocking state and never say '(still lets you save)'"
+        mixedMsg.includes("How to apply") &&
+        !mixedMsg.includes('"Soothes inflamed"') &&
+        !mixedMsg.includes("Short blurb"),
+      "Mixed blocking and advisory hits must report only blocking terms and fields in the save-blocking sentence"
+    );
+
+    // 4 advisory fields before 1 blocking field in DOM order must not hide the blocking field behind (+ 1 more)
+    const advControls = ["Field A", "Field B", "Field C", "Field D"].map((lbl, idx) =>
+      makeMockControl({
+        tagName: "TEXTAREA",
+        keyPath: `extra${idx}`,
+        label: lbl,
+        value: "Soothes dry skin."
+      })
+    );
+    const mixedManyMsg = inspectEditorClaimInputs(
+      makeMockDoc([...advControls, mixedBlockingControl]),
+      "#/collections/products/entries/woodland-salve"
+    );
+    assert(
+      mixedManyMsg.includes("How to apply") && !mixedManyMsg.includes("Field A"),
+      "Mixed screens with 4+ advisory fields must still surface the blocking field label directly"
+    );
+
+    // Plural 'prescriptions' under search.extraSynonyms is advisory (not falsely Save blocked),
+    // matching validatePrescriptionCopy() which skips content.search.extraSynonyms.
+    const extraSynPluralControl = makeMockControl({
+      tagName: "INPUT",
+      type: "text",
+      keyPath: "search.extraSynonyms.0.terms.0",
+      label: "Word or phrase",
+      value: "prescriptions"
+    });
+    const extraSynPluralMsg = inspectEditorClaimInputs(
+      makeMockDoc([extraSynPluralControl]),
+      "#/collections/_singletons/entries/content"
+    );
+    assert(
+      extraSynPluralMsg.includes("Claims heads-up (still lets you save):") &&
+        !extraSynPluralMsg.includes("Save blocked"),
+      "Live claims banner matches validateSearchExtraSynonyms/validatePrescriptionCopy for 'prescriptions' under search.extraSynonyms (advisory, not save-blocking)"
     );
 
     // #cms-claims-banner toggles .cms-validation-banner--warn for advisory vs blocking matches

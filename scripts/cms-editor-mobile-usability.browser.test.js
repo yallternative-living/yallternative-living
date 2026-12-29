@@ -2900,11 +2900,13 @@ async function verifyPaginatedCollectionListOverlays(
       }
 
       const prevHidden = publishControl.hidden;
-      const prevStatusText = publishStatus ? publishStatus.textContent : "";
+      const prevStatusHidden = publishStatus ? publishStatus.hidden : true;
+      const prevStatusHtml = publishStatus ? publishStatus.innerHTML : "";
       publishControl.hidden = false;
       if (publishStatus) {
-        publishStatus.textContent =
-          "Unpublished changes ready — tap Publish to deploy updates to the live storefront";
+        publishStatus.innerHTML =
+          'Unpublished changes ready — tap Publish to deploy updates to the live storefront <a href="#publish-log" class="publish-now-status__link">View details</a>';
+        publishStatus.hidden = false;
       }
 
       const rectOf = (el) => {
@@ -3000,7 +3002,8 @@ async function verifyPaginatedCollectionListOverlays(
 
       publishControl.hidden = prevHidden;
       if (publishStatus) {
-        publishStatus.textContent = prevStatusText;
+        publishStatus.innerHTML = prevStatusHtml;
+        publishStatus.hidden = prevStatusHidden;
       }
       return result;
     });

@@ -40,7 +40,7 @@
 const SUITE_SECONDS = {
   "a11y-check.js": 228,
   "text-layout.browser.test.js": 127,
-  "cms-editor-mobile-usability.browser.test.js": 117,
+  "cms-editor-mobile-usability.browser.test.js": 140,
   "puppeteer_tests.js": 95,
   "extended_qa_test.js": 68,
   "challenger-m2-verification.browser.test.js": 56,
