@@ -354,3 +354,19 @@
     flex-direction: column;
   }
 }
+
+@media (forced-colors: active) {
+  .preset-btn {
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+    box-shadow: none;
+  }
+
+  .preset-btn.active {
+    forced-color-adjust: none;
+    background-color: Highlight;
+    color: HighlightText;
+    border: 2px solid Highlight;
+  }
+}

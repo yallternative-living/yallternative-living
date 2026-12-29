@@ -220,15 +220,21 @@
         rvStylesheetCallbacks.push(onReady);
         if (rvStylesheetState !== "loading") {
           rvStylesheetState = "loading";
-          var onExistingDone = () => {
+          var onExistingLoad = () => {
             if (existing.dataset) existing.dataset.ylLoaded = "true";
             flushRecentlyViewedStylesheet();
           };
+          var onExistingError = () => {
+            rvStylesheetState = "idle";
+            if (existing.parentNode) existing.parentNode.removeChild(existing);
+            var cbs = rvStylesheetCallbacks.splice(0, rvStylesheetCallbacks.length);
+            for (var i = 0; i < cbs.length; i++) cbs[i]();
+          };
           if (typeof existing.addEventListener === "function") {
-            existing.addEventListener("load", onExistingDone, { once: true });
-            existing.addEventListener("error", onExistingDone, { once: true });
+            existing.addEventListener("load", onExistingLoad, { once: true });
+            existing.addEventListener("error", onExistingError, { once: true });
           } else {
-            onExistingDone();
+            onExistingLoad();
           }
         }
         return;
@@ -244,15 +250,21 @@
         link.setAttribute("rel", "stylesheet");
         link.setAttribute("href", RECENTLY_VIEWED_CSS_HREF);
       }
-      var onDone = () => {
+      var onLoad = () => {
         if (link.dataset) link.dataset.ylLoaded = "true";
         flushRecentlyViewedStylesheet();
       };
+      var onError = () => {
+        rvStylesheetState = "idle";
+        if (link.parentNode) link.parentNode.removeChild(link);
+        var cbs = rvStylesheetCallbacks.splice(0, rvStylesheetCallbacks.length);
+        for (var i = 0; i < cbs.length; i++) cbs[i]();
+      };
       if (typeof link.addEventListener === "function") {
-        link.addEventListener("load", onDone, { once: true });
-        link.addEventListener("error", onDone, { once: true });
+        link.addEventListener("load", onLoad, { once: true });
+        link.addEventListener("error", onError, { once: true });
       } else {
-        onDone();
+        onLoad();
       }
       document.head.appendChild(link);
     };

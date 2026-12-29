@@ -36,11 +36,49 @@
   var workshopUtils = loadModule("YL_WORKSHOP_UTILS", "../assets/js/workshop-utils.js");
   var searchQueryPolicy = loadModule("SearchQueryPolicy", "./search-query-policy.js");
 
-  var emptyStr = () => "";
-  var safeLinkUrl = sharedUtils?.safeLinkUrl || emptyStr;
-  var workshopSpotsGiven = workshopUtils.workshopSpotsGiven;
-  var workshopSellsOnSite = workshopUtils.workshopSellsOnSite;
-  var instagramPermalink = sharedUtils?.instagramPermalink || cardUtils?.instagramPermalink || emptyStr;
+  function safeLinkUrl(url) {
+    if (sharedUtils && typeof sharedUtils.safeLinkUrl === "function") {
+      return sharedUtils.safeLinkUrl(url);
+    }
+    // eslint-disable-next-line no-control-regex
+    var s = url ? String(url).replace(/[\u0000-\u0020\u007f]+/g, "") : "";
+    var m = /^([a-z][a-z0-9+.-]*):/i.exec(s);
+    return !s || (m && !/^(https?|mailto)$/i.test(m[1])) ? "" : s;
+  }
+
+  function workshopSpotsGiven(v) {
+    if (workshopUtils && typeof workshopUtils.workshopSpotsGiven === "function") {
+      return workshopUtils.workshopSpotsGiven(v);
+    }
+    return typeof v === "number" || (typeof v === "string" && v.trim() !== "");
+  }
+
+  function workshopSellsOnSite(w) {
+    if (workshopUtils && typeof workshopUtils.workshopSellsOnSite === "function") {
+      return workshopUtils.workshopSellsOnSite(w);
+    }
+    if (!w || typeof w !== "object" || (typeof w.ticketUrl === "string" && w.ticketUrl.trim())) {
+      return false;
+    }
+    var p = +w.price;
+    var s = +w.spots;
+    return workshopSpotsGiven(w.spots) && isFinite(p) && p > 0 && Number.isInteger(s) && s >= 0;
+  }
+
+  function instagramPermalink(url) {
+    if (sharedUtils && typeof sharedUtils.instagramPermalink === "function") {
+      return sharedUtils.instagramPermalink(url);
+    }
+    if (cardUtils && typeof cardUtils.instagramPermalink === "function") {
+      return cardUtils.instagramPermalink(url);
+    }
+    var cleaned = url ? String(url).trim() : "";
+    return /^https:\/\/(?:www\.)?instagram\.com\/(?:p|reel|tv)\/[A-Za-z0-9_-]+(?:\/)?(?:[?#].*)?$/i.test(
+      cleaned
+    )
+      ? cleaned
+      : "";
+  }
 
   var ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
   var OZ_LABEL_RE = /(\d)(\s*)(oz)\b/gi;

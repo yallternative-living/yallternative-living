@@ -565,3 +565,32 @@
     font-size: 1.1rem;
   }
 }
+
+@media (prefers-contrast: more) {
+  .quiz-option-card {
+    border-width: 1.5px;
+  }
+}
+
+@media (forced-colors: active) {
+  .quiz-option-card {
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+    box-shadow: none;
+  }
+
+  .apothecary-quiz-banner,
+  .quiz-modal-content,
+  .quiz-recommended-card {
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+
+  .quiz-option-card:has(input:checked) {
+    forced-color-adjust: none;
+    background-color: Highlight;
+    color: HighlightText;
+    border: 2px solid Highlight;
+  }
+}

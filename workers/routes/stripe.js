@@ -29,8 +29,8 @@ function authHeaders(env, extra) {
 /**
  * Low-level Stripe REST fetch that injects `STRIPE_API_BASE`, Bearer auth, and
  * `STRIPE_API_VERSION`. Supports optional custom headers, fetch options
- * (`method`, `body`, `signal`, etc.), and `options.fetchImpl` / `env.fetchImpl`
- * overrides for tests.
+ * (`method`, `body`, `signal`, etc.), and an explicit `options.fetchImpl`
+ * override for tests.
  *
  * @param {object} env
  * @param {string} pathAndQuery e.g. "/payment_intents/pi_123"
@@ -158,11 +158,9 @@ export async function deactivatePromotionCode(env, promoId) {
  */
 export async function expireSession(env, sessionId) {
   if (!sessionId) return false;
-  const res = await stripeFetch(
-    env,
-    `/checkout/sessions/${encodeURIComponent(sessionId)}/expire`,
-    { method: "POST" }
-  );
+  const res = await stripeFetch(env, `/checkout/sessions/${encodeURIComponent(sessionId)}/expire`, {
+    method: "POST"
+  });
   return Boolean(res && res.ok);
 }
 

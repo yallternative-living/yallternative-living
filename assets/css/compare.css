@@ -393,3 +393,15 @@ dialog.yl-compare-modal::backdrop {
     font-size: var(--font-size-sm);
   }
 }
+
+@media (forced-colors: active) {
+  .yl-compare-bar,
+  .yl-compare-modal {
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+
+  .yl-compare-variant-select {
+    appearance: auto;
+  }
+}

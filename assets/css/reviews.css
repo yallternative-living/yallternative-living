@@ -557,3 +557,30 @@
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
+
+@media (forced-colors: active) {
+  .review-form-wrap {
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+
+  .badge-verified {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  .review-dist-track {
+    border: 1px solid CanvasText;
+    background: Canvas;
+  }
+
+  .review-dist-fill {
+    forced-color-adjust: none;
+    background: Highlight;
+  }
+
+  .reviews-select {
+    appearance: auto;
+  }
+}

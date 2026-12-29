@@ -683,3 +683,17 @@ section:has(> .container > #upcomingEvents[hidden]) .countdown-card {
   grid-column: 1 / -1;
   max-width: 680px;
 }
+
+@media (prefers-contrast: more) {
+  .event-card {
+    border-width: 1.5px;
+  }
+}
+
+@media (forced-colors: active) {
+  .event-card,
+  .countdown-card {
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+}

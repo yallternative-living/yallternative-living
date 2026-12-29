@@ -8310,7 +8310,6 @@ html[data-yl-lang="es"] {
   }
 
   .card,
-  .event-card,
   .review-card,
   .quote-card,
   .journal-card,
@@ -8326,8 +8325,7 @@ html[data-yl-lang="es"] {
   .card-compare-btn,
   .field input,
   .field select,
-  .field textarea,
-  .quiz-option-card {
+  .field textarea {
     border-width: 1.5px;
   }
 
@@ -8396,13 +8394,11 @@ html[data-yl-lang="es"] {
   .card-compare-btn,
   .pdp-zoom-btn,
   .shop-mobile-btn,
-  .preset-btn,
   .search-chip,
   .filter-pill,
   .concern-pill,
   .shop-chip,
-  .pdp-variant-option,
-  .quiz-option-card {
+  .pdp-variant-option {
     border: 1px solid ButtonText;
     background: ButtonFace;
     color: ButtonText;
@@ -8423,21 +8419,13 @@ html[data-yl-lang="es"] {
   }
 
   .card,
-  .event-card,
   .review-card,
   .quote-card,
   .journal-card,
   .orders-card,
   .order-lookup-card,
-  .countdown-card,
-  .review-form-wrap,
-  .apothecary-quiz-banner,
-  .quiz-modal-content,
-  .quiz-recommended-card,
   .pdp-trust,
   .pdp-size-chart,
-  .yl-compare-bar,
-  .yl-compare-modal,
   .global-search-container,
   dialog.gift-modal,
   dialog.lightbox-modal,
@@ -8448,7 +8436,6 @@ html[data-yl-lang="es"] {
 
   .stock-badge,
   .badge,
-  .badge-verified,
   .badge-batch-date,
   .dispatch-badge,
   .ticker-badge,
@@ -8478,13 +8465,11 @@ html[data-yl-lang="es"] {
   .is-active,
   .filter-pill.active,
   .concern-pill.active,
-  .preset-btn.active,
   .nav-links a.active,
   [aria-pressed="true"],
   [aria-selected="true"],
   [aria-current="page"],
-  .pdp-variant-option:has(input:checked),
-  .quiz-option-card:has(input:checked) {
+  .pdp-variant-option:has(input:checked) {
     forced-color-adjust: none;
     background-color: Highlight;
     color: HighlightText;
@@ -8497,16 +8482,6 @@ html[data-yl-lang="es"] {
     border: 2px solid Highlight;
     outline: 2px solid Highlight;
     outline-offset: 2px;
-  }
-
-  .review-dist-track {
-    border: 1px solid CanvasText;
-    background: Canvas;
-  }
-
-  .review-dist-fill {
-    forced-color-adjust: none;
-    background: Highlight;
   }
 
   .card-gallery-dot::after,
@@ -8523,10 +8498,6 @@ html[data-yl-lang="es"] {
     border-color: Highlight;
   }
 
-  .reviews-select,
-  .yl-compare-variant-select {
-    appearance: auto;
-  }
   .yl-select-wrap::after {
     display: none;
   }

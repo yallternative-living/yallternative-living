@@ -21,7 +21,7 @@ const ROOT = path.resolve(__dirname, "..");
 // Strict budgets (gzipped bytes after esbuild minification).
 // Set intentionally tight around current baselines so bloat triggers CI immediately.
 const BUDGETS_GZ_KB = {
-  "assets/css/styles.css": 30,
+  "assets/css/styles.css": 24,
   "assets/css/cart.css": 7.8,
   "assets/js/storefront-utils.js": 3.9,
   "assets/js/dispatch.js": 2.1,
@@ -31,8 +31,8 @@ const BUDGETS_GZ_KB = {
   "assets/js/products-data.js": 20
 };
 
-const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 181;
-const WORKER_BUNDLE_GZ_BUDGET_KB = 185;
+const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 172;
+const WORKER_BUNDLE_GZ_BUDGET_KB = 175;
 
 /* Loaded by one page, or only on demand: held to a ceiling of their own and
    left out of the core total, which is what EVERY page downloads. */
@@ -117,7 +117,7 @@ function parseWranglerMinifySections(tomlText) {
   for (const rawLine of tomlText.split(/\r?\n/)) {
     const line = rawLine.replace(/#.*$/, "").trim();
     if (!line) continue;
-    const headerMatch = line.match(/^\[([^\]]+)\]$/);
+    const headerMatch = line.match(/^\[\[?([^\]]+)\]\]?$/);
     if (headerMatch) {
       currentSection = headerMatch[1].trim();
       continue;
