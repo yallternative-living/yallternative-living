@@ -4145,23 +4145,29 @@ repoHygiene.runWorkerConfigHygiene(ROOT, {
   requireWorkerFiles: ROOT === DEFAULT_ROOT
 });
 
-/* ---------- Deploy build needs devDependencies / Checkout proxy ----------
+/* ---------- Deploy build dependencies / Checkout proxy ----------
    The cart POSTs to a same-origin path; Netlify proxies that path to the
    Cloudflare Worker that answers it. Three files have to agree on it --
    assets/js/cart.js (the path it calls), build-security-headers.js (the
    generator that emits the rule) and netlify.toml (the generated output).
    A mismatch has no visible symptom until a real shopper clicks Checkout and
    gets a 404, so it gets asserted rather than trusted. */
-/* ---------- Deploy build needs devDependencies ----------
-   scripts/optimize-images.js runs first in the deploy command and is the
-   only build step that requires an npm package (sharp, a devDependency).
-   If a deploy config ever asks for the optimizer without also guaranteeing
-   devDependencies get installed, brand-new photos silently ship full-size.
-   The script itself degrades rather than failing the build, which is what
-   makes the regression silent -- so assert the pairing here instead. */
-section("Deploy config installs devDependencies for the image optimizer");
+/* ---------- Deploy build omits devDependencies and declares deploy tools ----------
+   scripts/optimize-images.js (requiring sharp) and scripts/minify-assets.js
+   (requiring esbuild) run during every Netlify deploy. Netlify sets
+   NPM_FLAGS = "--omit=dev" so cache-miss deploys skip local devDependencies
+   (eslint, puppeteer, playwright, etc.). For that to work, both sharp and
+   esbuild MUST live in package.json's dependencies -- if sharp drifts back to
+   devDependencies, optimize-images.js degrades silently and ships unoptimized
+   photos; if esbuild drifts back, minify-assets.js fails the deploy. */
+section("Deploy config omits devDependencies and declares deploy build tools");
 try {
   var netlifyToml = fs.readFileSync(path.join(ROOT, "netlify.toml"), "utf8");
+  var pkgJson = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  var pkgDeps =
+    pkgJson && pkgJson.dependencies && typeof pkgJson.dependencies === "object"
+      ? pkgJson.dependencies
+      : {};
   /* Read the build command itself, not the whole file. A bare
      indexOf("optimize-images.js") is satisfied by any comment that merely
      mentions the script -- including the one this file's own generator writes
@@ -4171,30 +4177,60 @@ try {
   var buildCommand = buildCommandMatch ? buildCommandMatch[1] : "";
   if (!buildCommandMatch) {
     fail("netlify.toml declares a [build] command", 'no command = "..." line found');
-  } else if (buildCommand.indexOf("optimize-images.js") === -1) {
-    /* This branch used to pass, on the reasoning that a build with no image
-       optimizer has no devDependency to guarantee. That let the guard switch
-       itself off exactly when it mattered: scripts/build-security-headers.js
-       regenerates netlify.toml, its template had dropped optimize-images.js,
-       and so running the documented pipeline step took image optimization off
-       the deploy while this check still reported green. The optimizer is
-       supposed to be in the build -- its absence is the failure. */
-    fail(
-      "netlify.toml runs the image optimizer",
-      "optimize-images.js is missing from the build command, so new photos " +
-        "deploy without AVIF/WebP variants"
-    );
-  } else if (/NPM_FLAGS\s*=\s*"[^"]*--include=dev/.test(netlifyToml)) {
-    ok("netlify.toml runs the image optimizer and asks npm for devDependencies");
+  } else {
+    if (buildCommand.indexOf("optimize-images.js") === -1) {
+      /* This branch used to pass, on the reasoning that a build with no image
+         optimizer has no dependency to guarantee. That let the guard switch
+         itself off exactly when it mattered: scripts/build-security-headers.js
+         regenerates netlify.toml, its template had dropped optimize-images.js,
+         and so running the documented pipeline step took image optimization off
+         the deploy while this check still reported green. The optimizer is
+         supposed to be in the build -- its absence is the failure. */
+      fail(
+        "netlify.toml runs the image optimizer",
+        "optimize-images.js is missing from the build command, so new photos " +
+          "deploy without AVIF/WebP variants"
+      );
+    } else {
+      ok("netlify.toml [build] command runs optimize-images.js");
+    }
+
+    if (buildCommand.indexOf("minify-assets.js") === -1) {
+      fail(
+        "netlify.toml runs the asset minifier",
+        "minify-assets.js is missing from the build command, so JS/CSS deploy unminified"
+      );
+    } else {
+      ok("netlify.toml [build] command runs minify-assets.js");
+    }
+  }
+
+  if (/^\s*NPM_FLAGS\s*=\s*"[^"]*--omit=dev/m.test(netlifyToml)) {
+    ok('netlify.toml sets NPM_FLAGS = "--omit=dev" to skip devDependencies on deploy');
   } else {
     fail(
-      'netlify.toml runs optimize-images.js without NPM_FLAGS="--include=dev"',
-      "sharp is a devDependency -- without this, a host that skips devDependencies " +
-        "ships new photos unoptimized"
+      'netlify.toml sets NPM_FLAGS = "--omit=dev"',
+      'expected an active NPM_FLAGS = "--omit=dev" setting in [build.environment] ' +
+        "so Netlify skips unused devDependencies"
+    );
+  }
+
+  var requiredDeployDeps = ["sharp", "esbuild"];
+  var missingDeployDeps = requiredDeployDeps.filter(function (dep) {
+    return typeof pkgDeps[dep] !== "string" || !pkgDeps[dep].trim();
+  });
+  if (missingDeployDeps.length === 0) {
+    ok("package.json declares sharp and esbuild in dependencies");
+  } else {
+    fail(
+      "package.json declares deploy build tools in dependencies",
+      "missing from package.json dependencies: " +
+        missingDeployDeps.join(", ") +
+        ' (required when Netlify runs with NPM_FLAGS="--omit=dev")'
     );
   }
 } catch (e) {
-  fail("netlify.toml devDependency check", e.message);
+  fail("netlify.toml deploy dependency check", e.message);
 }
 
 section("Checkout proxy (cart.js -> netlify.toml -> Cloudflare Worker)");

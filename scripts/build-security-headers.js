@@ -781,50 +781,23 @@ function run() {
     // This block used to be hand-written into netlify.toml, which meant every
     // run of this script silently deleted it -- taking image optimization off
     // the deploy with it. Generated here so the two cannot drift apart again.
-    "# The build needs devDependencies -- scripts/optimize-images.js requires\n" +
-    '# "sharp" to generate each new photo\'s AVIF/WebP variants. Netlify installs\n' +
-    "# devDependencies by default, but setting NODE_ENV=production (easy to do in\n" +
-    "# the UI, and a common habit) silently makes npm skip them. Ask for them\n" +
-    "# explicitly so that can't happen. optimize-images.js also degrades to a\n" +
-    "# warning if sharp is missing anyway, so a mistake here costs unoptimized\n" +
-    "# photos rather than a failed deploy.\n" +
+    "# Deploy-time build tools (sharp and esbuild) live in package.json's\n" +
+    "# dependencies, while local lint, format, CMS-schema, and browser-test\n" +
+    "# packages (eslint, prettier, puppeteer, playwright, @sveltia/cms,\n" +
+    "# happy-dom, etc.) live in devDependencies. Omit devDependencies on\n" +
+    "# Netlify so cache-miss deploys install only the sharp + esbuild closure\n" +
+    "# and never install or download browsers.\n" +
     "#\n" +
-    // Netlify meters this site in credits -- every build spends them -- and
-    // this account's allowance ran out on 2026-09-04, so anything a build
-    // downloads and never opens is worth deleting. Asking for
-    // devDependencies (above) also installs puppeteer
-    // and playwright -- the browser drivers the tests drive -- and their
-    // install steps fetch browsers. Names verified on 2026-09-05 by reading
-    // node_modules, not the docs: puppeteer 25.3.0 declares postinstall
-    // "node install.mjs", whose downloadBrowsers() returns early when
-    // lib/puppeteer/getConfiguration.js finds PUPPETEER_SKIP_DOWNLOAD --
-    // that exact name, the pre-19.x PUPPETEER_SKIP_CHROMIUM_DOWNLOAD being
-    // gone from 25.x, and the same name CI already sets in
-    // .github/workflows/test.yml. playwright 1.62.1 registers no install
-    // script at all, so it downloads nothing today; playwright-core's
-    // installBrowsersForNpmInstall() still gates on
-    // PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD, so that one is set too and a version
-    // bump cannot quietly put the download back. Both read "1" as true. The
-    // deploy launches no browser; the jobs that do run elsewhere, where
-    // neither variable is set and both tools install a browser as usual.
-    "# Asking for devDependencies also installs puppeteer and playwright, the\n" +
-    "# browser drivers the tests drive. Puppeteer's install step downloads\n" +
-    "# ~170MB of Chrome; playwright ships no install script at the version in\n" +
-    "# package-lock.json but has long honoured the variable below, so it is\n" +
-    "# set too rather than waiting for a bump to bring the download back.\n" +
-    "# Nothing in the build command above opens a browser -- it optimizes\n" +
-    "# images, rebuilds site data and rewrites these headers -- so those\n" +
-    "# bytes are credits bought and thrown away. Netlify meters this site in\n" +
-    "# credits, and every build spends them; this account's allowance ran out\n" +
-    "# on 2026-09-04. These two lines are credits back. CI and laptops set\n" +
-    "# neither, so the tests still get real browsers.\n" +
+    "# Netlify meters this site in credits, and every build spends them; this\n" +
+    "# account's allowance ran out on 2026-09-04. Omitting devDependencies\n" +
+    "# keeps deploy installs minimal without needing browser skip flags here\n" +
+    "# (CI still runs full `npm ci` and sets its own browser skip flags where\n" +
+    "# appropriate). Nothing from node_modules ships to dist/.\n" +
     "#\n" +
     "# The Node version for this build is pinned in .nvmrc (Netlify reads that\n" +
     "# ahead of every other source), not here -- one source of truth.\n" +
     "[build.environment]\n" +
-    '  NPM_FLAGS = "--include=dev"\n' +
-    '  PUPPETEER_SKIP_DOWNLOAD = "1"\n' +
-    '  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1"\n\n' +
+    '  NPM_FLAGS = "--omit=dev"\n\n' +
     // ---- deploy-time HTML post-processing: OFF ----
     // See the CLEAN_URL_SKIP comment near the top of this script. Netlify's
     // post-processing re-serialised every page's HTML with single-quoted

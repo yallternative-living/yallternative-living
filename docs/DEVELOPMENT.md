@@ -870,22 +870,25 @@ maskable icon generation (`generate-maskable-icons.js`), Open Graph social card
 generation (`generate-og-cards.js`), site data compilation (`build-site-data.js`),
 security header/redirect generation (`build-security-headers.js`), asset
 minification (`minify-assets.js`), and finally `prepare-publish.js` to assemble
-the allow-listed `dist/` publish directory. `optimize-images.js` requires
-**sharp**, a devDependency, while `minify-assets.js` requires **esbuild**,
-another. The minifier runs after everything that writes those files, on purpose:
+the allow-listed `dist/` publish directory. `optimize-images.js`,
+`generate-maskable-icons.js`, and `generate-og-cards.js` require **sharp**,
+while `minify-assets.js` requires **esbuild**. Both are declared in
+`package.json`'s `dependencies` (deploy-time build tools only — `prepare-publish.js`
+withholds `package.json`, `package-lock.json`, and `node_modules` so nothing
+from npm ever ships in `dist/`). The minifier runs after everything that writes those files, on purpose:
 it shrinks `assets/js/*.js`, `assets/js/modules/*.js`, `assets/js/locales/*.js`,
 `admin/*.js`, `assets/css/*.css`, and `admin/*.css` in place in Netlify's checkout and nothing it writes is
 ever committed, the
 repository stays readable source, which is what every test runs against. It
 never touches `sw.js` or any HTML, and file names do not change.
 `scripts/minified-build.browser.test.js` is the proof that the minified tree
-still runs the shop. Netlify installs devDependencies by default (and
-`netlify.toml` sets `NPM_FLAGS = "--include=dev"` plus
-`PUPPETEER_SKIP_DOWNLOAD = "1"` and `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1"`),
-which is why this works; a host or CI job configured with `--omit=dev` (or
-`NODE_ENV=production`) makes the optimizer degrade silently and ship full-size
-photos. `scripts/qa-check.js` asserts that the build command and the dependency
-install stay paired.
+still runs the shop. `netlify.toml` sets `NPM_FLAGS = "--omit=dev"`, so Netlify
+installs only `dependencies` (`sharp` and `esbuild`) and skips all local
+`devDependencies` (`eslint`, `prettier`, `puppeteer`, `playwright`,
+`@sveltia/cms`, `happy-dom`, etc.). `scripts/qa-check.js` asserts that
+`netlify.toml` runs `optimize-images.js` and `minify-assets.js`, sets
+`NPM_FLAGS = "--omit=dev"`, and that `package.json` declares `sharp` and
+`esbuild` in `dependencies`.
 
 Netlify is the sole static hosting platform for the site, pre-wired with the build command:
 
@@ -1145,10 +1148,11 @@ Two changes, both aimed at real Core Web Vitals wins, not just theory:
 
 That's it, the new photo gets the same responsive treatment
 automatically. If step 3 never happens, nothing breaks: the site falls back to the original image path for any image missing from the manifest.
-`sharp` — along with the rest of the dev-time build, lint, format, and test
-tools in `package.json`'s `devDependencies` (`esbuild`, `eslint`, `prettier`,
-`puppeteer`, `playwright`, `axe-core`, `js-yaml`, `isbot`, etc.) — is dev-time
-only and never ships to the deployed site.
+`sharp` and `esbuild` live in `package.json`'s `dependencies` as deploy-time
+build tools only, while local lint, format, CMS-schema, and test tools (`eslint`,
+`prettier`, `puppeteer`, `playwright`, `axe-core`, `js-yaml`, `isbot`, etc.)
+live in `devDependencies` and are omitted on Netlify — none of them ever ship to
+the deployed site.
 
 **Self-hosted fonts.** **Gloock** (display serif) and **DM Sans** (sans-serif)
 are self-hosted from `assets/fonts/` as five static `.woff2` files:

@@ -2,7 +2,7 @@
   "name": "yallternative-living-site",
   "private": true,
   "version": "1.0.0",
-  "description": "Dev-time build tooling for the Y'allternative Living static site. Nothing here ships to the live site -- the deployed site is still 100% static HTML/CSS/JS with zero runtime dependencies. This just powers a few local maintenance scripts.",
+  "description": "Deploy-time and local build tooling for the Y'allternative Living static site. dependencies holds deploy-time build tools only (sharp, esbuild); nothing here ships to the live site -- dist/ is still 100% static HTML/CSS/JS with zero runtime dependencies.",
   "license": "UNLICENSED",
   "engines": {
     "node": ">=24"
@@ -28,11 +28,14 @@
     "format:check": "prettier --check \"scripts/**/*.js\" \"assets/js/*.js\"",
     "test:cross-browser": "node scripts/cross-browser-check.js"
   },
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "sharp": "^0.35.6"
+  },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@sveltia/cms": "5.26.2",
     "axe-core": "^4.14.1",
-    "esbuild": "0.28.2",
     "eslint": "^10.17.0",
     "globals": "^17.15.1",
     "happy-dom": "^21.0.4",
@@ -40,7 +43,6 @@
     "js-yaml": "^5.6.0",
     "playwright": "^1.66.1",
     "prettier": "^3.10.3",
-    "puppeteer": "^26.3.0",
-    "sharp": "^0.35.6"
+    "puppeteer": "^26.3.0"
   }
 }

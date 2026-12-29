@@ -6,7 +6,7 @@
  *
  * Raw square 800x800 product photos crop awkwardly on iMessage, X/Twitter,
  * Facebook, and Discord (`summary_large_image` expects 1200x630 / 1.91:1).
- * This script uses `sharp` (already in devDependencies) to compose clean,
+ * This script uses `sharp` (in dependencies) to compose clean,
  * deterministic 1200x630 JPEG cards under `assets/img/og/<slug>.jpg` carrying
  * the product or journal hero photo framed beside Y'allternative Living
  * editorial typography, price, and verified star rating.
