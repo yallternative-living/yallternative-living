@@ -2809,15 +2809,27 @@ section {
   padding-right: 84px;
   display: flex;
   justify-content: space-between;
+  align-items: center;
   flex-wrap: wrap;
   gap: 12px;
   font-size: 0.78rem;
   color: var(--paper-dim);
 }
-.footer-bottom > span:has(a) {
-  line-height: 28px;
+.footer-bottom-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.footer-copyright {
+  line-height: 1.5;
+}
+.footer-legal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
 }
 .footer-bottom a {
+  position: relative;
   display: inline-flex;
   align-items: center;
   min-height: 24px;
@@ -2825,6 +2837,18 @@ section {
   /* Keep each legal link on a single line so wrapped rows remain discrete
      targets (WCAG 2.2 SC 2.5.8 / Technique C42). */
   white-space: nowrap;
+}
+.footer-legal a {
+  margin-left: 1.1em;
+}
+.footer-legal a::before {
+  content: "\00b7";
+  position: absolute;
+  right: 100%;
+  width: 1.1em;
+  text-align: center;
+  color: var(--paper-dim);
+  pointer-events: none;
 }
 @media (max-width: 600px) {
   .footer-bottom {
@@ -2847,10 +2871,20 @@ section {
     min-width: var(--touch-target-min);
     min-height: var(--touch-target-min);
   }
-  /* The legal links sit inside a sentence, so the sentence's lines are
-     spaced to the target size and each link fills its line's height. */
-  .footer-bottom > span:has(a) {
-    line-height: var(--touch-target-min);
+  .footer-bottom-meta {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .footer-legal {
+    column-gap: 16px;
+    row-gap: 0;
+  }
+  .footer-legal a {
+    margin-left: 0;
+  }
+  .footer-legal a::before {
+    content: none;
   }
   .footer-bottom a {
     min-height: var(--touch-target-min);
