@@ -180,6 +180,7 @@
     }
 
     function renderPastEventsCarousel(pastEl, sortedPast, opts) {
+      pastEl.classList.add("events-carousel");
       // Slice to top 3 most recent appearances
       var displayPast = sortedPast.slice(0, 3);
 
@@ -255,14 +256,15 @@
               pastEventsActiveAutoplay.stop();
               pastEventsActiveAutoplay = null;
             }
+            pastEl.classList.remove("events-carousel");
             pastEl.removeAttribute("aria-roledescription");
 
             // Destroy carousel layout and replace with full grid
             pastEl.innerHTML =
-              '<div class="grid grid-3">' +
+              '<div class="grid grid-3" tabindex="-1">' +
               sortedPast
                 .map((ev) => {
-                  return eventCardHTML(ev, { past: true });
+                  return eventCardHTML(ev, { past: true, noReveal: true });
                 })
                 .join("") +
               "</div>" +
@@ -276,9 +278,11 @@
               showCarouselBtn.addEventListener("click", () => {
                 renderPastEventsCarousel(pastEl, sortedPast, { restoreFocus: true });
               });
-              if (typeof showCarouselBtn.focus === "function") {
-                showCarouselBtn.focus();
-              }
+            }
+
+            var gridEl = pastEl.querySelector(".grid.grid-3");
+            if (gridEl && typeof gridEl.focus === "function") {
+              gridEl.focus({ preventScroll: true });
             }
 
             // Wire up scroll reveal for the new grid cards

@@ -70,6 +70,8 @@
 
   /* Shared minimum touch-target size (WCAG 2.2 SC 2.5.5 Enhanced) */
   --touch-target-min: 44px;
+  /* Shared mobile micro-label legibility floor (12px at 16px root) */
+  --font-size-micro-mobile: 0.75rem;
 }
 
 :root[data-theme="light"] {
@@ -906,11 +908,11 @@ section {
     background: var(--ink);
     flex-direction: column;
     justify-content: flex-start;
-    padding: 12px 24px calc(48px + env(safe-area-inset-bottom, 0px));
-    /* Rows are 48px tall now (see `& > li > a` below), so the spacing that
-       used to come from an 18px gap between text-sized links comes from the
-       rows themselves. */
-    gap: 2px;
+    padding: 8px 24px calc(20px + env(safe-area-inset-bottom, 0px));
+    /* Rows are 44px tall now (see `& > li > a` below), so the links carry
+       their own vertical rhythm without extra flex gaps pushing preferences
+       below the fold on 390x844 phones. */
+    gap: 0;
     overflow-y: auto;
     /* A swipe that reaches the end of the drawer must not carry on into the
        page behind it. */
@@ -980,7 +982,7 @@ section {
     flex-wrap: wrap;
     justify-content: center;
     gap: 8px;
-    padding: 2px 0 12px;
+    padding: 2px 0 6px;
 
     & a {
       display: inline-flex;
@@ -1042,8 +1044,8 @@ section {
   text-transform: uppercase;
   font-weight: 700;
   color: var(--paper-dim);
-  margin-top: 12px;
-  padding-top: 16px;
+  margin-top: 6px;
+  padding-top: 10px;
   border-top: 1px solid color-mix(in srgb, var(--hide) 70%, transparent);
   width: 100%;
   text-align: center;
@@ -1371,6 +1373,27 @@ section {
     }
     & .hero-actions .btn {
       width: 100%;
+    }
+  }
+
+  @container (max-width: 420px) {
+    padding: 16px 0 28px;
+
+    & .shop-hero-header {
+      margin-top: 0;
+      margin-bottom: 10px;
+      gap: 4px 10px;
+    }
+    & .hero-grid {
+      gap: 18px;
+    }
+    & .hero-grid h1 {
+      line-height: 1.06;
+      margin-bottom: 0.35em;
+    }
+    & .lede {
+      margin-bottom: 14px;
+      line-height: 1.5;
     }
   }
 }
@@ -1796,6 +1819,7 @@ section {
 
 .card-media {
   position: relative;
+  flex-shrink: 0;
   aspect-ratio: 4/3.4;
   overflow: hidden;
   background: var(--ink-2);
@@ -2354,7 +2378,6 @@ section {
   :is(#shopGrid, #featuredGrid) > .card[data-id] {
     & .card-media {
       aspect-ratio: 3 / 2;
-      flex-shrink: 0;
     }
     & .card-body {
       padding: 14px 16px 16px;
@@ -2809,15 +2832,27 @@ section {
   padding-right: 84px;
   display: flex;
   justify-content: space-between;
+  align-items: center;
   flex-wrap: wrap;
   gap: 12px;
   font-size: 0.78rem;
   color: var(--paper-dim);
 }
-.footer-bottom > span:has(a) {
-  line-height: 28px;
+.footer-bottom-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.footer-copyright {
+  line-height: 1.5;
+}
+.footer-legal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
 }
 .footer-bottom a {
+  position: relative;
   display: inline-flex;
   align-items: center;
   min-height: 24px;
@@ -2825,6 +2860,18 @@ section {
   /* Keep each legal link on a single line so wrapped rows remain discrete
      targets (WCAG 2.2 SC 2.5.8 / Technique C42). */
   white-space: nowrap;
+}
+.footer-legal a {
+  margin-left: 1.1em;
+}
+.footer-legal a::before {
+  content: "\00b7";
+  position: absolute;
+  right: 100%;
+  width: 1.1em;
+  text-align: center;
+  color: var(--paper-dim);
+  pointer-events: none;
 }
 @media (max-width: 600px) {
   .footer-bottom {
@@ -2847,10 +2894,20 @@ section {
     min-width: var(--touch-target-min);
     min-height: var(--touch-target-min);
   }
-  /* The legal links sit inside a sentence, so the sentence's lines are
-     spaced to the target size and each link fills its line's height. */
-  .footer-bottom > span:has(a) {
-    line-height: var(--touch-target-min);
+  .footer-bottom-meta {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .footer-legal {
+    column-gap: 16px;
+    row-gap: 0;
+  }
+  .footer-legal a {
+    margin-left: 0;
+  }
+  .footer-legal a::before {
+    content: none;
   }
   .footer-bottom a {
     min-height: var(--touch-target-min);
@@ -2985,6 +3042,12 @@ section {
     margin-bottom: 8px;
     font-weight: 600;
     transition: color 0.25s ease;
+  }
+
+  @media (max-width: 1024px), (pointer: coarse) {
+    & label small.muted {
+      font-size: var(--font-size-micro-mobile, 0.75rem);
+    }
   }
 
   & input,
@@ -3831,6 +3894,98 @@ section {
   }
 }
 
+@media (max-width: 600px), (max-height: 500px) {
+  .wish-drawer-head {
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 16px 8px;
+  }
+  .wish-drawer-body {
+    padding: 4px 16px;
+  }
+  .wish-item {
+    gap: 12px;
+    padding: 12px 0;
+  }
+}
+
+@media (max-width: 600px) {
+  .wish-drawer-foot:not([hidden]) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+  .wish-drawer-foot .btn-block {
+    margin-top: 0;
+    min-height: 44px;
+    padding: 8px 10px;
+    font-size: 0.8rem;
+    line-height: 1.2;
+    white-space: normal;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .wish-drawer-foot .btn-block:not([hidden]) ~ .btn-block {
+    margin-top: 0;
+  }
+  .wish-drawer-foot .wish-add-all-btn {
+    grid-column: 1 / -1;
+    font-size: 0.88rem;
+  }
+  .wish-drawer-foot [hidden] {
+    display: none;
+  }
+  .wish-drawer-foot .wish-share-fallback,
+  .wish-drawer-foot > p {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+  .wish-drawer-foot > p {
+    font-size: var(--font-size-micro-mobile, 0.75rem);
+    line-height: 1.35;
+  }
+}
+
+@media (max-height: 500px) {
+  .wish-drawer-head {
+    padding: calc(4px + env(safe-area-inset-top, 0px)) 16px 4px;
+  }
+  .wish-drawer-foot:not([hidden]) {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    padding: 6px 16px calc(6px + env(safe-area-inset-bottom, 0px));
+  }
+  .wish-drawer-foot:not([hidden]):has(.wish-add-all-btn[hidden]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .wish-drawer-foot .btn-block {
+    grid-column: auto;
+    margin-top: 0;
+    min-height: 44px;
+    padding: 6px 8px;
+    font-size: 0.75rem;
+    line-height: 1.15;
+    white-space: normal;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .wish-drawer-foot .btn-block:not([hidden]) ~ .btn-block {
+    margin-top: 0;
+  }
+  .wish-drawer-foot [hidden] {
+    display: none;
+  }
+  .wish-drawer-foot .wish-share-fallback {
+    grid-column: 1 / -1;
+    margin-top: 2px;
+  }
+  .wish-drawer-foot > p[data-i18n="wish.storageNote"] {
+    display: none;
+  }
+}
+
 .wish-share-fallback {
   margin-top: 10px;
 }
@@ -3862,6 +4017,12 @@ section {
 .wish-share-status {
   margin: 6px 0 0;
   font-size: 0.75rem;
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .wish-share-input {
+    font-size: max(16px, 1rem);
+  }
 }
 
 /* =============== WELCOME PAGE (post-confirm discount) =============== */
@@ -5126,17 +5287,23 @@ hr.rule {
 }
 @media (max-width: 600px) {
   .shop-page-hero {
-    padding: 18px 0 10px;
+    padding: 12px 0 8px;
   }
   .shop-page-hero .breadcrumb {
-    margin-bottom: 6px;
+    margin-bottom: 2px;
   }
   .shop-page-hero .shop-hero-header {
-    margin: 0 0 8px;
+    margin: 0 0 4px;
+    gap: 2px 8px;
   }
-  .shop-lede {
-    margin-bottom: 0;
-    font-size: 1rem;
+  .shop-page-hero h1 {
+    margin: 0 0 4px;
+    line-height: 1.15;
+  }
+  .shop-page-hero p.shop-lede {
+    margin: 0;
+    font-size: 0.92rem;
+    line-height: 1.42;
   }
   .shop-lede:not(.is-expanded) {
     display: -webkit-box;
@@ -5151,6 +5318,7 @@ hr.rule {
   .shop-lede-more {
     display: inline-flex;
     align-items: center;
+    min-width: var(--touch-target-min, 44px);
     min-height: 44px;
     padding: 0 12px 0 0;
     border: 0;
@@ -5173,7 +5341,7 @@ hr.rule {
     }
   }
   #shop-catalog {
-    padding-top: 8px;
+    padding-top: 4px;
   }
 }
 .shop-cta-actions {
@@ -5801,36 +5969,12 @@ dialog.gift-modal::backdrop {
 }
 
 @media (max-width: 1024px), (pointer: coarse) {
-  /* Hosts for ::after hit-area expanders: position: relative (skipping
-     controls that are already position: absolute) and overflow: visible
-     so the 44x44px pseudo-element is never clipped. */
-  .carousel-dot,
-  .carousel-pause,
-  .ugc-product-link,
-  .ugc-post-link,
-  .wish-drawer-close,
-  .pdp-rating-summary,
-  .pdp-ritual-item-name,
-  .pdp-bundle-shop-link {
+  .wish-drawer-close {
     position: relative;
     overflow: visible;
   }
 
-  .carousel-arrow,
-  .ugc-product-tag {
-    overflow: visible;
-  }
-
-  .carousel-arrow::after,
-  .carousel-dot::after,
-  .carousel-pause::after,
-  .ugc-product-tag::after,
-  .ugc-product-link::after,
-  .ugc-post-link::after,
-  .wish-drawer-close::after,
-  .pdp-rating-summary::after,
-  .pdp-ritual-item-name::after,
-  .pdp-bundle-shop-link::after {
+  .wish-drawer-close::after {
     content: "";
     position: absolute;
     top: 50%;
@@ -5841,6 +5985,61 @@ dialog.gift-modal::backdrop {
     min-height: 100%;
     transform: translate(-50%, -50%);
     z-index: 1;
+  }
+
+  /* Mobile nav theme switch: keep the compact visual pill track via ::before
+     while expanding the button's real hit target to >= 44x44px. */
+  .nav-mobile-prefs {
+    margin-top: 2px;
+    padding-top: 0;
+  }
+
+  .nav-mobile-pref-row {
+    margin-bottom: 2px;
+  }
+
+  .nav-mobile-theme-toggle {
+    min-width: var(--touch-target-min);
+    height: var(--touch-target-min);
+    border: 0;
+    background: transparent;
+    border-radius: 10px;
+  }
+
+  .nav-mobile-theme-toggle::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 8px;
+    width: 50px;
+    height: 28px;
+    border-radius: 28px;
+    border: 1px solid var(--control-border);
+    background: var(--ink-3);
+    box-sizing: border-box;
+  }
+
+  .nav-mobile-theme-toggle .knob {
+    top: 11px;
+    left: 3px;
+  }
+
+  @media (max-width: 600px) {
+    .nav-mobile-theme-toggle {
+      width: var(--touch-target-min);
+      height: var(--touch-target-min);
+    }
+
+    .nav-mobile-theme-toggle::before {
+      top: 10px;
+      width: 44px;
+      height: 24px;
+    }
+
+    .nav-mobile-theme-toggle .knob {
+      top: 13px;
+      left: 3px;
+    }
   }
 
   .site-header .brand {
@@ -5878,13 +6077,6 @@ dialog.gift-modal::backdrop {
     padding-block: 0;
     margin-block: -4px;
     box-sizing: border-box;
-  }
-
-  /* Keep 44x44px .carousel-dot::after and .carousel-pause::after hit boxes
-     non-overlapping (24px dot + 20px gap = 44px center-to-center pitch). */
-  .carousel-dots {
-    gap: 20px;
-    flex-wrap: wrap;
   }
 
   /* Controls where ::after is already consumed (e.g. .btn hover sheen with
@@ -5935,6 +6127,18 @@ dialog.gift-modal::backdrop {
 
   .not-found-search-kbd {
     display: none;
+  }
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .social-row {
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .social-row a {
+    width: var(--touch-target-min);
+    height: var(--touch-target-min);
   }
 }
 
@@ -6754,6 +6958,12 @@ dialog.global-search-modal::backdrop {
     min-width: var(--touch-target-min);
     min-height: var(--touch-target-min);
   }
+
+  .global-search-chips-list .search-chip,
+  .search-recent-chips .search-chip,
+  .search-empty-suggestions .search-chip {
+    min-height: var(--touch-target-min);
+  }
 }
 
 /* --- Popular Search Quick Chips --- */
@@ -6779,6 +6989,16 @@ dialog.global-search-modal::backdrop {
   gap: 8px;
 }
 
+.global-search-chips-list .search-chip {
+  white-space: normal;
+  line-height: 1.25;
+}
+
+.global-search-chips-list .search-chip span {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
 @media (max-width: 600px) {
   .global-search-chips-list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -6789,15 +7009,10 @@ dialog.global-search-modal::backdrop {
   .global-search-chips-section {
     padding: 12px 12px;
   }
-  .global-search-chips-list {
-    gap: 6px;
-  }
   .global-search-chips-list .search-chip {
-    padding: 8px 8px;
+    padding: 8px 10px;
     font-size: 0.72rem;
-    gap: 5px;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    gap: 6px;
   }
 }
 
@@ -7433,6 +7648,11 @@ dialog.global-search-modal::backdrop {
   color: var(--paper-dim);
   font-weight: 500;
 }
+@media (max-width: 1024px), (pointer: coarse) {
+  .pdp-variant-option small {
+    font-size: var(--font-size-micro-mobile, 0.75rem);
+  }
+}
 .pdp-variant-option input {
   position: absolute;
   opacity: 0;
@@ -7489,6 +7709,37 @@ dialog.global-search-modal::backdrop {
 .card-title-link:hover {
   color: var(--whiskey);
   text-decoration: underline;
+}
+
+/* Native 44px touch targets placed after base .ugc-* and .card-title-link rules
+   so equal-specificity padding / display / ::after declarations win cleanly. */
+@media (max-width: 1024px), (pointer: coarse) {
+  .ugc-product-tag {
+    min-width: var(--touch-target-min);
+    min-height: var(--touch-target-min);
+    padding: 10px 14px;
+    max-width: calc(100% - 24px);
+    box-sizing: border-box;
+  }
+
+  .ugc-product-link,
+  .ugc-post-link {
+    min-width: var(--touch-target-min);
+    min-height: var(--touch-target-min);
+    padding-block: 10px;
+  }
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .card-title-link {
+    display: flex;
+    align-items: center;
+    min-height: var(--touch-target-min);
+  }
+
+  .card-title-link::after {
+    content: none;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .pdp-thumb,

@@ -2384,6 +2384,111 @@ async function testVariantSwitcherAndSaveForLater(browser, base) {
   await mob.close();
 }
 
+async function testCompactMobileAndLandscapeChrome(browser, base) {
+  // 1. Landscape 640x360: combined header + milestones <= 105px, scrollable items band >= 180px,
+  //    at least one full cart line visible at scrollTop 0, dock <= 35% with trust badges omitted.
+  {
+    const tag = "640x360 compact chrome";
+    const page = await openCartPage(browser, base, 640, 360);
+    const m = await page.evaluate(() => {
+      const drawer = document.getElementById("yl-cart-drawer");
+      const head = drawer && drawer.querySelector(".yl-cart-head");
+      const milestones = drawer && drawer.querySelector(".yl-cart-milestones-slot");
+      const dock = drawer && drawer.querySelector(".yl-cart-foot-dock");
+      const badges = dock && dock.querySelector(".yl-cart-trust-badges");
+      const lines = Array.from(document.querySelectorAll("#yl-cart-items .yl-cart-line"));
+      const hr = head && head.getBoundingClientRect();
+      const mr = milestones && milestones.getBoundingClientRect();
+      const dr = dock && dock.getBoundingClientRect();
+      const l1 = lines[0] && lines[0].getBoundingClientRect();
+      const topChromeBottom = mr && mr.height > 0 ? mr.bottom : hr ? hr.bottom : 0;
+      const headPlusMilestones = (hr ? hr.height : 0) + (mr ? mr.height : 0);
+      return {
+        vh: innerHeight,
+        headH: hr ? Math.round(hr.height) : 0,
+        milestonesH: mr ? Math.round(mr.height) : 0,
+        headPlusMilestones: Math.round(headPlusMilestones),
+        dockH: dr ? Math.round(dr.height) : 0,
+        dockTop: dr ? Math.round(dr.top) : 0,
+        itemsBandH: dr ? Math.round(dr.top - topChromeBottom) : 0,
+        line1Top: l1 ? Math.round(l1.top) : 0,
+        line1Bottom: l1 ? Math.round(l1.bottom) : 0,
+        badgesDisplay: badges ? getComputedStyle(badges).display : "absent",
+        badgesH: badges ? Math.round(badges.getBoundingClientRect().height) : 0
+      };
+    });
+    check(
+      `${tag}: combined header (${m.headH}px) + milestones (${m.milestonesH}px) = ${m.headPlusMilestones}px <= 105px`,
+      m.headH > 0 && m.milestonesH > 0 && m.headPlusMilestones <= 105
+    );
+    check(
+      `${tag}: scrollable cart item band is at least 180px (${m.itemsBandH}px)`,
+      m.itemsBandH >= 180
+    );
+    check(
+      `${tag}: first full cart item is visible at scrollTop 0 (bottom ${m.line1Bottom} <= dock top ${m.dockTop})`,
+      m.line1Bottom > m.line1Top && m.line1Bottom <= m.dockTop + 1
+    );
+    check(
+      `${tag}: dock stays <= 35% (${m.dockH}px / ${m.vh}px) and omits trust badges`,
+      m.dockH <= m.vh * 0.35 && (m.badgesDisplay === "none" || m.badgesH === 0),
+      JSON.stringify(m)
+    );
+    await page.close();
+  }
+
+  // 2. Compact portrait 360x640: two-item cart displays second item title and controls
+  //    above .yl-cart-foot-dock without clipping, while preserving >= 44px touch targets.
+  {
+    const tag = "360x640 compact chrome";
+    const page = await openCartPage(browser, base, 360, 640);
+    const m = await page.evaluate(() => {
+      const drawer = document.getElementById("yl-cart-drawer");
+      const dock = drawer && drawer.querySelector(".yl-cart-foot-dock");
+      const lines = Array.from(document.querySelectorAll("#yl-cart-items .yl-cart-line"));
+      const dr = dock && dock.getBoundingClientRect();
+      const l2 = lines[1];
+      const l2Name = l2 && l2.querySelector(".yl-cart-name");
+      const l2Qty = l2 && l2.querySelector(".yl-cart-qty-pill");
+      const l2Save = l2 && l2.querySelector(".yl-cart-save-btn");
+      const targets = [
+        drawer && drawer.querySelector(".yl-cart-close"),
+        l2 && l2.querySelector(".yl-cart-qty-pill button"),
+        l2Save,
+        dock && dock.querySelector(".yl-cart-checkout")
+      ]
+        .filter(Boolean)
+        .map((el) => {
+          const r = el.getBoundingClientRect();
+          return { cls: el.className, w: Math.round(r.width), h: Math.round(r.height) };
+        });
+      return {
+        dockTop: dr ? Math.round(dr.top) : 0,
+        lineCount: lines.length,
+        l2NameBottom: l2Name ? Math.round(l2Name.getBoundingClientRect().bottom) : 0,
+        l2QtyBottom: l2Qty ? Math.round(l2Qty.getBoundingClientRect().bottom) : 0,
+        l2SaveBottom: l2Save ? Math.round(l2Save.getBoundingClientRect().bottom) : 0,
+        targets
+      };
+    });
+    check(
+      `${tag}: second item title and controls stay visible above dock (name ${m.l2NameBottom}, qty ${m.l2QtyBottom}, save ${m.l2SaveBottom} <= dock ${m.dockTop})`,
+      m.lineCount === 2 &&
+        m.l2NameBottom > 0 &&
+        m.l2NameBottom <= m.dockTop + 1 &&
+        m.l2QtyBottom <= m.dockTop + 1 &&
+        (m.l2SaveBottom === 0 || m.l2SaveBottom <= m.dockTop + 1),
+      JSON.stringify(m)
+    );
+    check(
+      `${tag}: interactive controls keep >= 44x44px touch targets`,
+      m.targets.length >= 3 && m.targets.every((t) => t.w >= 44 && t.h >= 44),
+      JSON.stringify(m.targets)
+    );
+    await page.close();
+  }
+}
+
 async function run() {
   // serve.listenLoopback binds 127.0.0.1 on an ephemeral port (serve.test.js
   // asserts no harness calls listen() itself).
@@ -2583,6 +2688,7 @@ async function run() {
     await testUpsells(browser, base);
     await testFreeGiftLine(browser, base);
     await testVariantSwitcherAndSaveForLater(browser, base);
+    await testCompactMobileAndLandscapeChrome(browser, base);
     /* These two launch browsers of their own (different flags). */
     await testScrollbarGutter(base);
     await testBackFromStripe(base);
