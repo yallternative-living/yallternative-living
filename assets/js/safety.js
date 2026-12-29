@@ -36,7 +36,11 @@
 
   var ENDPOINT = form.getAttribute("action") || "/api/safety-report";
 
-  var tr = window.YL_UTILS.tr;
+  var tr = function (key, fallback) {
+    return window.YL_UTILS && typeof window.YL_UTILS.tr === "function"
+      ? window.YL_UTILS.tr(key, fallback)
+      : fallback;
+  };
 
   /* ------------------------------------------------------------ product list
      Built from the same window.YL_PRODUCTS every other page reads, so a
@@ -187,12 +191,23 @@
 
   // Clear a field's error as soon as it becomes valid, so the message does not
   // sit there contradicting what the person is looking at.
+  var reactionDateSpec = FIELDS.find(function (s) {
+    return s.input === "safety-reaction-date";
+  });
   FIELDS.forEach(function (spec) {
     var input = document.getElementById(spec.input);
     if (!input) return;
-    input.addEventListener("input", function () {
+    function clearIfValid() {
       if (spec.valid(input.value || "")) setFieldError(spec, "");
-    });
+      if (spec.input === "safety-first-use" && reactionDateSpec) {
+        var reactionInput = document.getElementById(reactionDateSpec.input);
+        if (reactionInput && reactionDateSpec.valid(reactionInput.value || "")) {
+          setFieldError(reactionDateSpec, "");
+        }
+      }
+    }
+    input.addEventListener("input", clearIfValid);
+    input.addEventListener("change", clearIfValid);
   });
 
   /* ---------------------------------------------------------------- payload */
@@ -240,6 +255,7 @@
           : tr("safety.refNotShown", "not shown here, so email us and we will look it up"));
     }
     if (emailedNote) emailedNote.hidden = emailed !== true;
+    if (emailUsPanel) emailUsPanel.hidden = true;
     showFormError("");
     if (successPanel) {
       successPanel.hidden = false;
@@ -304,7 +320,13 @@
       );
     }
     if (window.history && window.history.replaceState) {
-      window.history.replaceState({}, "", window.location.pathname + window.location.hash);
+      params.delete("report");
+      params.delete("ref");
+      params.delete("emailed");
+      var remaining = params.toString();
+      var nextUrl =
+        window.location.pathname + (remaining ? "?" + remaining : "") + window.location.hash;
+      window.history.replaceState({}, "", nextUrl);
     }
   }
 

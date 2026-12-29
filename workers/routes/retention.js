@@ -1098,17 +1098,20 @@ export async function handleNewsletterSignup(request, env, origin) {
     );
   }
 
-  // If Kit double opt-in is enabled (Kit returns an inactive subscriber or
-  // KIT_DOUBLE_OPT_IN is set), defer welcome-code minting until the
-  // authenticated `subscriber.subscriber_activate` webhook fires.
+  // Only mint and email a welcome code when KIT_DOUBLE_OPT_IN is not enabled
+  // and Kit confirmed an active subscriber (or accepted via public form
+  // fallback). Inactive subscribers wait for the authenticated
+  // `subscriber.subscriber_activate` webhook; bounced, complained, cancelled,
+  // or unknown states return the same neutral 200 without minting or sending.
   const doubleOptIn =
-    kit.state === "inactive" ||
     String(env.KIT_DOUBLE_OPT_IN || "")
       .trim()
       .toLowerCase() === "true";
+  const canMintWelcome =
+    !doubleOptIn && (kit.state === "active" || kit.state === "form-fallback");
 
   if (
-    !doubleOptIn &&
+    canMintWelcome &&
     config.welcomeCouponId &&
     env.STRIPE_SECRET_KEY &&
     config.signingSecret &&

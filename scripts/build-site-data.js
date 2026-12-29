@@ -12554,7 +12554,6 @@ const JOURNAL_POST_STYLE =
   "  .journal-detail .content hr { border: 0; border-top: 1px solid var(--hide); margin: 2em 0; }\n" +
   "  .journal-detail .back-link { margin-bottom: 24px; display: inline-flex; align-items: center; gap: 8px; font-weight: 600; color: var(--whiskey); text-decoration: none; }\n" +
   "  .journal-detail .back-link:hover { color: var(--paper); }\n" +
-  "  .journal-detail-tags .journal-tag { text-decoration: none; display: inline-block; }\n" +
   "  .journal-pager { max-width: 800px; margin: 2.5rem auto 0; display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }\n" +
   "  .journal-pager-link { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border: 1px solid var(--hide); border-radius: var(--radius-md, 8px); text-decoration: none; color: var(--paper); background: var(--ink-2); min-height: 44px; }\n" +
   "  .journal-pager-link:hover, .journal-pager-link:focus-visible { border-color: var(--whiskey); }\n" +

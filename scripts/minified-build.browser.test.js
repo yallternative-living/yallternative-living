@@ -248,6 +248,7 @@ function readNav(page) {
     {
       const context = await browser.createBrowserContext();
       const page = await context.newPage();
+      await page.setViewport({ width: 1280, height: 800 });
       const state = instrument(page, base);
       await page.goto(`${base}/`, { waitUntil: "networkidle2" });
       const nav = await readNav(page);
@@ -287,6 +288,7 @@ function readNav(page) {
     {
       const context = await browser.createBrowserContext();
       const page = await context.newPage();
+      await page.setViewport({ width: 1280, height: 800 });
       const state = instrument(page, base);
       await page.goto(`${base}/shop.html`, { waitUntil: "networkidle2" });
       const expected = fs
@@ -330,6 +332,7 @@ function readNav(page) {
     {
       const context = await browser.createBrowserContext();
       const page = await context.newPage();
+      await page.setViewport({ width: 1280, height: 800 });
       const state = instrument(page, base);
       await page.goto(`${base}/`, { waitUntil: "networkidle2" });
       await page.click("#globalSearchTrigger");
@@ -426,6 +429,7 @@ function readNav(page) {
     {
       const context = await browser.createBrowserContext();
       const page = await context.newPage();
+      await page.setViewport({ width: 1280, height: 800 });
       const state = instrument(page, base);
       await page.goto(`${base}/`, { waitUntil: "networkidle2" });
       const toggle = await waitFor(() => page.$(".lang-toggle"), SETTLE_TIMEOUT_MS);
