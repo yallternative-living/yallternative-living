@@ -1674,7 +1674,7 @@
       }
     }
 
-    Array.prototype.forEach.call(actionBtns, function (btn) {
+    Array.from(actionBtns).forEach(function (btn) {
       btn.addEventListener("click", function () {
         pendingAction = btn.getAttribute("data-hold-action") || "";
         lastTriggerBtn = btn;
@@ -2027,7 +2027,7 @@
 
   function resolveNextCardFocusTarget(removedCard) {
     if (!container || !removedCard) return null;
-    var cards = Array.prototype.slice.call(container.querySelectorAll(".card"));
+    var cards = Array.from(container.querySelectorAll(".card"));
     var idx = cards.indexOf(removedCard);
     if (idx === -1) return null;
     for (var i = idx + 1; i < cards.length; i++) {

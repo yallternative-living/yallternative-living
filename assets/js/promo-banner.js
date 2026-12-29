@@ -602,7 +602,7 @@
           { code: code },
           "Promo code " + code + " saved — applies when you add an item."
         ];
-        ctx.showNotice(ctx.tr.apply(null, savedSpec), savedSpec);
+        ctx.showNotice(ctx.tr(...savedSpec), savedSpec);
       }
       return Promise.resolve(false);
     }
@@ -628,7 +628,7 @@
                   { code: s.appliedPromo.code },
                   "Promo code " + s.appliedPromo.code + " applied."
                 ];
-          ctx.showNotice(ctx.tr.apply(null, appliedSpec), appliedSpec);
+          ctx.showNotice(ctx.tr(...appliedSpec), appliedSpec);
           return true;
         }
         var reason = ctx.promoReasonClass(data && data.reason);
