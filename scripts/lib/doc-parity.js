@@ -5951,7 +5951,212 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
 }
 
 /**
- * Runs all twenty-eight zero-dependency code-to-documentation parity checks.
+ * 29. Project quiz and ritual contract parity: verifies that `PROJECT.md`
+ *     matches the live split shop-only quiz assets (`assets/css/quiz.css` and
+ *     `assets/js/quiz-data.js` loaded by `shop.html`), the `RUNTIME_QUIZ_KEYS`
+ *     runtime projection in `scripts/build-site-data.js`, and build-only
+ *     `ritualDefaults` (excluded from `RUNTIME_CONTENT_SITE_KEYS` and unread
+ *     by `assets/js/main.js`).
+ */
+function checkProjectQuizAndRitualParity(root, { ok, fail }) {
+  const docPath = "PROJECT.md";
+  const buildPath = "scripts/build-site-data.js";
+  const mainPath = "assets/js/main.js";
+  const quizCssPath = "assets/css/quiz.css";
+  const stylesCssPath = "assets/css/styles.css";
+  const shopHtmlPath = "shop.html";
+
+  const doc = readRel(root, docPath, { fail });
+  const buildSrc = readRel(root, buildPath, { fail });
+  const mainSrc = readRel(root, mainPath, { fail });
+  const quizCssSrc = readRel(root, quizCssPath, { fail });
+  const stylesCssSrc = readRel(root, stylesCssPath, { fail });
+  const shopHtmlSrc = readRel(root, shopHtmlPath, { fail });
+  if (
+    doc === null ||
+    buildSrc === null ||
+    mainSrc === null ||
+    quizCssSrc === null ||
+    stylesCssSrc === null ||
+    shopHtmlSrc === null
+  ) {
+    return;
+  }
+
+  function extractStringArray(src, constName) {
+    const re = new RegExp(`\\bconst\\s+${constName}\\s*=\\s*\\[`);
+    const match = re.exec(src);
+    if (!match) return null;
+    const openIdx = match.index + match[0].length - 1;
+    const block = extractBalancedBlock(src, openIdx, "[", "]");
+    if (!block) return null;
+    const code = stripJsComments(block);
+    return [...code.matchAll(/["']([^"']+)["']/g)].map((m) => m[1]);
+  }
+
+  // 1) Non-vacuous source extraction: RUNTIME_QUIZ_KEYS & quiz-data.js emission
+  const runtimeQuizKeys = extractStringArray(buildSrc, "RUNTIME_QUIZ_KEYS");
+  if (!runtimeQuizKeys || runtimeQuizKeys.length === 0) {
+    fail(
+      `Project quiz and ritual parity (${buildPath} -> ${docPath})`,
+      `could not extract non-empty RUNTIME_QUIZ_KEYS array from ${buildPath}`
+    );
+    return;
+  }
+
+  const buildCodeOnly = stripJsComments(buildSrc);
+  if (!/writeFile\(\s*["']assets\/js\/quiz-data\.js["']/.test(buildCodeOnly)) {
+    fail(
+      `Project quiz and ritual parity (${buildPath} -> ${docPath})`,
+      `could not locate writeFile("assets/js/quiz-data.js", ...) emission in ${buildPath}`
+    );
+    return;
+  }
+
+  // 2) Non-vacuous source extraction: RUNTIME_CONTENT_SITE_KEYS excludes ritualDefaults
+  const runtimeSiteKeys = extractStringArray(buildSrc, "RUNTIME_CONTENT_SITE_KEYS");
+  if (!runtimeSiteKeys || runtimeSiteKeys.length === 0) {
+    fail(
+      `Project quiz and ritual parity (${buildPath} -> ${docPath})`,
+      `could not extract non-empty RUNTIME_CONTENT_SITE_KEYS array from ${buildPath}`
+    );
+    return;
+  }
+  if (runtimeSiteKeys.includes("ritualDefaults")) {
+    fail(
+      `Project quiz and ritual parity (${buildPath} -> ${docPath})`,
+      `unexpected ritualDefaults in RUNTIME_CONTENT_SITE_KEYS in ${buildPath} (expected build-time only)`
+    );
+    return;
+  }
+
+  // 3) Non-vacuous source check: assets/js/main.js does not read ritualDefaults at runtime
+  const mainCodeOnly = stripJsComments(mainSrc);
+  if (/\britualDefaults\b/.test(mainCodeOnly)) {
+    fail(
+      `Project quiz and ritual parity (${mainPath} -> ${docPath})`,
+      `unexpected runtime ritualDefaults reference in ${mainPath}`
+    );
+    return;
+  }
+
+  // 4) Non-vacuous CSS split check: .quiz rules live in assets/css/quiz.css, absent from assets/css/styles.css
+  const stripCssComments = (css) => css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const quizCssClean = stripCssComments(quizCssSrc);
+  const stylesCssClean = stripCssComments(stylesCssSrc);
+  const quizRuleMatches = quizCssClean.match(/\.quiz[\w-]*\b/g);
+  if (!quizRuleMatches || quizRuleMatches.length === 0) {
+    fail(
+      `Project quiz and ritual parity (${quizCssPath} -> ${docPath})`,
+      `found 0 .quiz CSS rules in ${quizCssPath}`
+    );
+    return;
+  }
+  const leakedQuizRule = /\.quiz[\w-]*\b/.exec(stylesCssClean);
+  if (leakedQuizRule) {
+    fail(
+      `Project quiz and ritual parity (${stylesCssPath} -> ${docPath})`,
+      `unexpected ${leakedQuizRule[0]} CSS rule in ${stylesCssPath} (expected shop-only ${quizCssPath})`
+    );
+    return;
+  }
+
+  // 5) Non-vacuous shop.html asset loading check
+  if (!/<link\b[^>]*href=["']assets\/css\/quiz\.css(?:\?[^"']*)?["']/i.test(shopHtmlSrc)) {
+    fail(
+      `Project quiz and ritual parity (${shopHtmlPath} -> ${docPath})`,
+      `could not locate assets/css/quiz.css stylesheet link in ${shopHtmlPath}`
+    );
+    return;
+  }
+  if (!/<script\b[^>]*src=["']assets\/js\/quiz-data\.js(?:\?[^"']*)?["']/i.test(shopHtmlSrc)) {
+    fail(
+      `Project quiz and ritual parity (${shopHtmlPath} -> ${docPath})`,
+      `could not locate assets/js/quiz-data.js script tag in ${shopHtmlPath}`
+    );
+    return;
+  }
+
+  const lines = doc.split(/\r?\n/);
+  let foundFailure = false;
+
+  // 6a) Reject stale claim placing quiz styles under assets/css/styles.css
+  const staleStylesQuizRe = /assets\/css\/styles\.css[^\n]*\bquiz\s+styles?\b/i;
+  for (const line of lines) {
+    const m = staleStylesQuizRe.exec(line);
+    if (m) {
+      fail(
+        `Project quiz and ritual parity (${quizCssPath}, ${stylesCssPath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} places quiz styles in ${stylesCssPath} instead of shop-only ${quizCssPath}`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+
+  // 6b) Reject stale seven-key merge into shared YL_CONTENT.quiz claim
+  const staleQuizMergeRe = /merged\s+into\s+`?YL_CONTENT\.quiz`?\s+by\s+the\s+build/i;
+  for (const line of lines) {
+    const m = staleQuizMergeRe.exec(line);
+    if (m) {
+      fail(
+        `Project quiz and ritual parity (${buildPath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts split shop-only assets/js/quiz-data.js (${runtimeQuizKeys.join(", ")}) emitted by ${buildPath}`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+
+  // 6c) Reject stale main.js runtime consumption of ritualDefaults
+  const staleRitualMainRe =
+    /\britualDefaults\b[^\n]*\b(?:consumed|read|loaded|used)\b[^\n]*`?(?:assets\/js\/)?main\.js`?|\b(?:assets\/js\/)?main\.js`?\s+(?:reads?|consumes?|uses?)\s+[^\n]*\britualDefaults\b/i;
+  for (const line of lines) {
+    const m = staleRitualMainRe.exec(line);
+    if (m) {
+      fail(
+        `Project quiz and ritual parity (${buildPath}, ${mainPath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts build-only ritualDefaults in ${buildPath} (unread in ${mainPath})`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+
+  // 6d) Require current contract tokens in PROJECT.md
+  const requiredTokens = [
+    { token: "assets/css/quiz.css", source: `${quizCssPath}, ${shopHtmlPath}` },
+    { token: "assets/js/quiz-data.js", source: `${buildPath}, ${shopHtmlPath}` },
+    { token: "RUNTIME_QUIZ_KEYS", source: buildPath }
+  ];
+  for (const { token, source } of requiredTokens) {
+    if (!doc.includes(token)) {
+      fail(
+        `Project quiz and ritual parity (${source} -> ${docPath})`,
+        `missing required token ${token} in ${docPath} (live contract in ${source})`
+      );
+      foundFailure = true;
+    }
+  }
+
+  const missingQuizKeys = runtimeQuizKeys.filter((key) => !doc.includes(`\`${key}\``));
+  if (missingQuizKeys.length > 0) {
+    fail(
+      `Project quiz and ritual parity (${buildPath} -> ${docPath})`,
+      `missing RUNTIME_QUIZ_KEYS member(s) ${missingQuizKeys.join(", ")} in ${docPath} (live allowlist in ${buildPath})`
+    );
+    foundFailure = true;
+  }
+
+  if (foundFailure) return;
+
+  ok(
+    `Project quiz and ritual parity: ${docPath} matches shop-only ${quizCssPath} and assets/js/quiz-data.js in ${shopHtmlPath}, ${runtimeQuizKeys.length}-key RUNTIME_QUIZ_KEYS (${runtimeQuizKeys.join(", ")}) in ${buildPath}, and build-only ritualDefaults (unread in ${mainPath})`
+  );
+}
+
+/**
+ * Runs all twenty-nine zero-dependency code-to-documentation parity checks.
  *
  * @param {string} root
  * @param {{ ok: Function, fail: Function }} reporters
@@ -5985,6 +6190,7 @@ function runDocParityChecks(root, reporters) {
   checkEditorDocsHiddenKeysAndDriftParity(root, reporters);
   checkNetlifyBuildAndMinifierParity(root, reporters);
   checkWorkerRuntimeContractParity(root, reporters);
+  checkProjectQuizAndRitualParity(root, reporters);
   // workers/wrangler.toml.example was retired in favor of single-source
   // workers/wrangler.toml + repo-hygiene's runWorkerConfigHygiene check.
 }
@@ -6022,5 +6228,6 @@ module.exports = {
   checkEditorDocsHiddenKeysAndDriftParity,
   checkNetlifyBuildAndMinifierParity,
   checkWorkerRuntimeContractParity,
+  checkProjectQuizAndRitualParity,
   runDocParityChecks
 };

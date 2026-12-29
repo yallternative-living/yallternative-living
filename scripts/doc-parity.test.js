@@ -105,7 +105,8 @@ const liveChecks = [
   ["Journal redirect doc parity", docParity.checkJournalRedirectDocParity],
   ["Editor docs hidden-key & drift guard", docParity.checkEditorDocsHiddenKeysAndDriftParity],
   ["Netlify build & minifier parity", docParity.checkNetlifyBuildAndMinifierParity],
-  ["Worker runtime contract parity", docParity.checkWorkerRuntimeContractParity]
+  ["Worker runtime contract parity", docParity.checkWorkerRuntimeContractParity],
+  ["Project quiz and ritual parity", docParity.checkProjectQuizAndRitualParity]
 ];
 
 liveChecks.forEach(([name, checkFn]) => {
@@ -3166,6 +3167,215 @@ test("Worker runtime contract parity passes on clean fixture and rejects doc dri
   });
 });
 
+test("Project quiz and ritual parity passes on clean fixture and rejects stale claims, missing tokens, and vacuous sources", () => {
+  function seedQuizRitualFixture(dir) {
+    [
+      "PROJECT.md",
+      "scripts/build-site-data.js",
+      "assets/js/main.js",
+      "assets/css/quiz.css",
+      "assets/css/styles.css",
+      "shop.html"
+    ].forEach((rel) => copyRel(dir, rel));
+  }
+
+  // Positive fixture: clean copy passes
+  withTempDir((dir) => {
+    seedQuizRitualFixture(dir);
+    const c = makeCollector();
+    docParity.checkProjectQuizAndRitualParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion on clean fixture");
+  });
+
+  // Negative fixtures: all three retired claims must fail naming source file, stale token, and PROJECT.md
+  const regressions = [
+    {
+      name: "quiz styles placed under assets/css/styles.css",
+      snippet: "\n- `assets/css/styles.css`: Sitewide styles, announcement accents, quiz styles.\n",
+      expectedSource: "assets/css/quiz.css",
+      expectedToken: "quiz styles"
+    },
+    {
+      name: "stale seven-key merge into shared YL_CONTENT.quiz",
+      snippet: "\n6. **`assets/data/quiz.json`** (merged into `YL_CONTENT.quiz` by the build):\n",
+      expectedSource: "scripts/build-site-data.js",
+      expectedToken: "merged into `YL_CONTENT.quiz` by the build"
+    },
+    {
+      name: "stale ritualDefaults consumed by main.js",
+      snippet:
+        "\n| 4 | Global Ritual Defaults | Fallback title and subtitle in `content.json.site.ritualDefaults`, consumed by `build-site-data.js` and `main.js`. |\n",
+      expectedSource: "assets/js/main.js",
+      expectedToken: "ritualDefaults"
+    },
+    {
+      name: "stale main.js reads ritualDefaults phrasing",
+      snippet: "\n- `assets/js/main.js` reads `ritualDefaults` at runtime.\n",
+      expectedSource: "assets/js/main.js",
+      expectedToken: "ritualDefaults"
+    }
+  ];
+
+  regressions.forEach(({ name, snippet, expectedSource, expectedToken }) => {
+    withTempDir((dir) => {
+      seedQuizRitualFixture(dir);
+      fs.appendFileSync(path.join(dir, "PROJECT.md"), snippet, "utf8");
+
+      const c = makeCollector();
+      docParity.checkProjectQuizAndRitualParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected failure for ${name}`);
+      assert.ok(
+        c.fails.some(
+          (f) => f.includes(expectedSource) && f.includes(expectedToken) && f.includes("PROJECT.md")
+        ),
+        `failure for ${name} must name ${expectedSource}, ${expectedToken}, and PROJECT.md: ${c.fails.join("; ")}`
+      );
+    });
+  });
+
+  // Negative fixtures: omitting required current tokens from PROJECT.md must fail
+  const missingTokenCases = [
+    {
+      name: "omitting assets/css/quiz.css",
+      replaceRe: /assets\/css\/quiz\.css/g,
+      replacement: "assets/css/redacted.css",
+      expectedSource: "assets/css/quiz.css",
+      expectedToken: "assets/css/quiz.css"
+    },
+    {
+      name: "omitting assets/js/quiz-data.js",
+      replaceRe: /assets\/js\/quiz-data\.js/g,
+      replacement: "assets/js/redacted-data.js",
+      expectedSource: "scripts/build-site-data.js",
+      expectedToken: "assets/js/quiz-data.js"
+    },
+    {
+      name: "omitting RUNTIME_QUIZ_KEYS",
+      replaceRe: /RUNTIME_QUIZ_KEYS/g,
+      replacement: "REDACTED_KEYS",
+      expectedSource: "scripts/build-site-data.js",
+      expectedToken: "RUNTIME_QUIZ_KEYS"
+    },
+    {
+      name: "omitting a RUNTIME_QUIZ_KEYS member (eyebrow)",
+      replaceRe: /`eyebrow`/g,
+      replacement: "`redactedKey`",
+      expectedSource: "scripts/build-site-data.js",
+      expectedToken: "eyebrow"
+    }
+  ];
+
+  missingTokenCases.forEach(({ name, replaceRe, replacement, expectedSource, expectedToken }) => {
+    withTempDir((dir) => {
+      seedQuizRitualFixture(dir);
+      const docPath = path.join(dir, "PROJECT.md");
+      const before = fs.readFileSync(docPath, "utf8");
+      const after = before.replace(replaceRe, replacement);
+      assert.notStrictEqual(after, before, `mutation for ${name} must modify PROJECT.md`);
+      fs.writeFileSync(docPath, after, "utf8");
+
+      const c = makeCollector();
+      docParity.checkProjectQuizAndRitualParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected failure for ${name}`);
+      assert.ok(
+        c.fails.some(
+          (f) => f.includes(expectedSource) && f.includes(expectedToken) && f.includes("PROJECT.md")
+        ),
+        `failure for ${name} must name ${expectedSource}, ${expectedToken}, and PROJECT.md: ${c.fails.join("; ")}`
+      );
+    });
+  });
+
+  // Non-vacuous source-extraction & source-drift guards
+  const vacuousSourceCases = [
+    {
+      name: "missing RUNTIME_QUIZ_KEYS in scripts/build-site-data.js",
+      file: "scripts/build-site-data.js",
+      mutate: (s) => s.replace(/const RUNTIME_QUIZ_KEYS\s*=\s*\[[^\]]*\];/, "const OTHER = [];"),
+      expectedSource: "scripts/build-site-data.js",
+      expectedToken: "RUNTIME_QUIZ_KEYS"
+    },
+    {
+      name: "missing quiz-data.js writeFile in scripts/build-site-data.js",
+      file: "scripts/build-site-data.js",
+      mutate: (s) =>
+        s.replace(/writeFile\(\s*["']assets\/js\/quiz-data\.js["']/, 'writeFile("other.js"'),
+      expectedSource: "scripts/build-site-data.js",
+      expectedToken: "assets/js/quiz-data.js"
+    },
+    {
+      name: "ritualDefaults added to RUNTIME_CONTENT_SITE_KEYS in scripts/build-site-data.js",
+      file: "scripts/build-site-data.js",
+      mutate: (s) => s.replace('"announcement",', '"announcement",\n  "ritualDefaults",'),
+      expectedSource: "scripts/build-site-data.js",
+      expectedToken: "ritualDefaults"
+    },
+    {
+      name: "runtime ritualDefaults reference added to assets/js/main.js",
+      file: "assets/js/main.js",
+      mutate: (s) =>
+        s + "\nconst leaked = window.YL_CONTENT && window.YL_CONTENT.site.ritualDefaults;\n",
+      expectedSource: "assets/js/main.js",
+      expectedToken: "ritualDefaults"
+    },
+    {
+      name: "0 .quiz rules in assets/css/quiz.css",
+      file: "assets/css/quiz.css",
+      mutate: () => "/* empty quiz css */\n.other-rule { display: block; }\n",
+      expectedSource: "assets/css/quiz.css",
+      expectedToken: ".quiz"
+    },
+    {
+      name: ".quiz rule leaked back into assets/css/styles.css",
+      file: "assets/css/styles.css",
+      mutate: (s) => s + "\n.quiz-leaked { display: block; }\n",
+      expectedSource: "assets/css/styles.css",
+      expectedToken: ".quiz-leaked"
+    },
+    {
+      name: "assets/css/quiz.css link removed from shop.html",
+      file: "shop.html",
+      mutate: (s) =>
+        s.replace(/<link\b[^>]*href=["']assets\/css\/quiz\.css(?:\?[^"']*)?["'][^>]*>/i, ""),
+      expectedSource: "shop.html",
+      expectedToken: "assets/css/quiz.css"
+    },
+    {
+      name: "assets/js/quiz-data.js script removed from shop.html",
+      file: "shop.html",
+      mutate: (s) =>
+        s.replace(
+          /<script\b[^>]*src=["']assets\/js\/quiz-data\.js(?:\?[^"']*)?["'][^>]*><\/script>/i,
+          ""
+        ),
+      expectedSource: "shop.html",
+      expectedToken: "assets/js/quiz-data.js"
+    }
+  ];
+
+  vacuousSourceCases.forEach(({ name, file, mutate, expectedSource, expectedToken }) => {
+    withTempDir((dir) => {
+      seedQuizRitualFixture(dir);
+      const target = path.join(dir, file);
+      const before = fs.readFileSync(target, "utf8");
+      const after = mutate(before);
+      assert.notStrictEqual(after, before, `vacuous mutator for ${name} must modify ${file}`);
+      fs.writeFileSync(target, after, "utf8");
+
+      const c = makeCollector();
+      docParity.checkProjectQuizAndRitualParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected non-vacuous failure for ${name}`);
+      assert.ok(
+        c.fails.some(
+          (f) => f.includes(expectedSource) && f.includes(expectedToken) && f.includes("PROJECT.md")
+        ),
+        `vacuous failure for ${name} must mention ${expectedSource}, ${expectedToken}, and PROJECT.md: ${c.fails.join("; ")}`
+      );
+    });
+  });
+});
+
 /* ---------- 3) Owner-safety & CI --hygiene-only integration ---------- */
 console.log("\n3. Owner-safety & qa-check.js --hygiene-only integration");
 
@@ -3224,7 +3434,7 @@ test("stripJsComments handles regex literals, division, and template expressions
   assert.ok(strippedTpl.includes("const done = true;"), "preserves code after template");
 });
 
-test("node scripts/qa-check.js --hygiene-only runs all 28 parity checks and exits 0", () => {
+test("node scripts/qa-check.js --hygiene-only runs all 29 parity checks and exits 0", () => {
   const res = spawnSync(process.execPath, [QA_CHECK, "--hygiene-only"], {
     cwd: ROOT,
     encoding: "utf8"
@@ -3260,7 +3470,8 @@ test("node scripts/qa-check.js --hygiene-only runs all 28 parity checks and exit
       res.stdout.includes("Journal redirect doc parity") &&
       res.stdout.includes("Editor docs hidden-key & drift guard") &&
       res.stdout.includes("Netlify build & minifier parity") &&
-      res.stdout.includes("Worker runtime contract parity"),
+      res.stdout.includes("Worker runtime contract parity") &&
+      res.stdout.includes("Project quiz and ritual parity"),
     "expected all parity checks in --hygiene-only output"
   );
 });
