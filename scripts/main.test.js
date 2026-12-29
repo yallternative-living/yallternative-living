@@ -3964,13 +3964,18 @@ assert(
 );
 
 /* Analytics must never carry the raw search string. */
+const shopFiltersJsSource = fs404.readFileSync(
+  path404.join(repoRoot, "assets/js/shop-filters.js"),
+  "utf8"
+);
 assert(
-  mainJsSource.indexOf("props: { query: value.trim() }") === -1,
+  mainJsSource.indexOf("props: { query: value.trim() }") === -1 &&
+    shopFiltersJsSource.indexOf("props: { query: value.trim() }") === -1,
   "the Site Search event no longer sends the raw query"
 );
 assert(
   /window\.plausible\("Site Search", \{\s*props: \{\s*length: value\.trim\(\)\.length,\s*hasResults:/.test(
-    mainJsSource
+    shopFiltersJsSource
   ),
   "the Site Search event sends only {length, hasResults}"
 );

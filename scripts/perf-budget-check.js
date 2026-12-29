@@ -25,7 +25,7 @@ const BUDGETS_GZ_KB = {
   "assets/css/cart.css": 7.8,
   "assets/js/storefront-utils.js": 3.9,
   "assets/js/dispatch.js": 2.1,
-  "assets/js/main.js": 78,
+  "assets/js/main.js": 55,
   "assets/js/cart.js": 19,
   "assets/js/telemetry.js": 6,
   "assets/js/products-data.js": 20
@@ -72,7 +72,10 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/product-compare.js": 4.2,
   "assets/js/workshop-utils.js": 1,
   "assets/js/product-card-utils.js": 1.5,
-  "assets/js/loyalty-drawer.js": 3.4
+  "assets/js/loyalty-drawer.js": 3.4,
+  "assets/js/events-engine.js": 11.2,
+  "assets/js/shop-filters.js": 12.2,
+  "assets/js/pdp-engine.js": 8.6
 };
 
 async function measureAsset(rel) {
