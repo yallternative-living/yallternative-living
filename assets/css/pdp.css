@@ -192,12 +192,6 @@
   .pdp-ritual-variant-label {
     font-size: var(--font-size-micro-mobile, 0.75rem);
   }
-
-  a.pdp-ritual-item-name {
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--touch-target-min, 44px);
-  }
 }
 
 a.pdp-ritual-item-name:hover,
@@ -236,12 +230,6 @@ a.pdp-ritual-item-name:focus-visible {
 .pdp-ritual-variant-group .pdp-variant-option {
   font-size: 0.8rem;
   padding: 8px 12px;
-}
-
-@media (max-width: 1024px), (pointer: coarse) {
-  .pdp-ritual-variant-group .pdp-variant-option small {
-    font-size: var(--font-size-micro-mobile, 0.75rem);
-  }
 }
 
 .pdp-ritual-footer {
@@ -751,12 +739,6 @@ a.pdp-ritual-item-name:focus-visible {
   color: var(--whiskey);
   text-decoration: underline;
   text-underline-offset: 2px;
-}
-
-@media (max-width: 1024px), (pointer: coarse) {
-  .pdp-bundle-shop-link {
-    min-height: var(--touch-target-min, 44px);
-  }
 }
 
 :root[data-theme="light"] .pdp-bundle-shop-link {
@@ -1473,11 +1455,6 @@ a.pdp-ritual-item-name:focus-visible {
   color: var(--paper-dim);
   text-decoration: none;
   margin-bottom: 8px;
-}
-@media (max-width: 1024px), (pointer: coarse) {
-  .pdp-rating-summary {
-    min-height: var(--touch-target-min, 44px);
-  }
 }
 .pdp-rating-summary .stars,
 .pdp-reviews-summary .stars,

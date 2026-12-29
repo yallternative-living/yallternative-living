@@ -1044,6 +1044,11 @@ body.shop-sheet-open {
       -16px 0 0 var(--ink),
       16px 0 0 var(--ink);
   }
+  @media (max-width: 600px) {
+    .shop-controls {
+      margin-bottom: 6px;
+    }
+  }
   .shop-controls .shop-search {
     flex: 1 1 auto;
     min-width: 0;

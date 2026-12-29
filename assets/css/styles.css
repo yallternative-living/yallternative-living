@@ -908,11 +908,11 @@ section {
     background: var(--ink);
     flex-direction: column;
     justify-content: flex-start;
-    padding: 12px 24px calc(48px + env(safe-area-inset-bottom, 0px));
-    /* Rows are 48px tall now (see `& > li > a` below), so the spacing that
-       used to come from an 18px gap between text-sized links comes from the
-       rows themselves. */
-    gap: 2px;
+    padding: 8px 24px calc(20px + env(safe-area-inset-bottom, 0px));
+    /* Rows are 44px tall now (see `& > li > a` below), so the links carry
+       their own vertical rhythm without extra flex gaps pushing preferences
+       below the fold on 390x844 phones. */
+    gap: 0;
     overflow-y: auto;
     /* A swipe that reaches the end of the drawer must not carry on into the
        page behind it. */
@@ -982,7 +982,7 @@ section {
     flex-wrap: wrap;
     justify-content: center;
     gap: 8px;
-    padding: 2px 0 12px;
+    padding: 2px 0 6px;
 
     & a {
       display: inline-flex;
@@ -1044,8 +1044,8 @@ section {
   text-transform: uppercase;
   font-weight: 700;
   color: var(--paper-dim);
-  margin-top: 12px;
-  padding-top: 16px;
+  margin-top: 6px;
+  padding-top: 10px;
   border-top: 1px solid color-mix(in srgb, var(--hide) 70%, transparent);
   width: 100%;
   text-align: center;
@@ -1373,6 +1373,27 @@ section {
     }
     & .hero-actions .btn {
       width: 100%;
+    }
+  }
+
+  @container (max-width: 420px) {
+    padding: 16px 0 28px;
+
+    & .shop-hero-header {
+      margin-top: 0;
+      margin-bottom: 10px;
+      gap: 4px 10px;
+    }
+    & .hero-grid {
+      gap: 18px;
+    }
+    & .hero-grid h1 {
+      line-height: 1.06;
+      margin-bottom: 0.35em;
+    }
+    & .lede {
+      margin-bottom: 14px;
+      line-height: 1.5;
     }
   }
 }
@@ -3873,6 +3894,98 @@ section {
   }
 }
 
+@media (max-width: 600px), (max-height: 500px) {
+  .wish-drawer-head {
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 16px 8px;
+  }
+  .wish-drawer-body {
+    padding: 4px 16px;
+  }
+  .wish-item {
+    gap: 12px;
+    padding: 12px 0;
+  }
+}
+
+@media (max-width: 600px) {
+  .wish-drawer-foot:not([hidden]) {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+  .wish-drawer-foot .btn-block {
+    margin-top: 0;
+    min-height: 44px;
+    padding: 8px 10px;
+    font-size: 0.8rem;
+    line-height: 1.2;
+    white-space: normal;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .wish-drawer-foot .btn-block:not([hidden]) ~ .btn-block {
+    margin-top: 0;
+  }
+  .wish-drawer-foot .wish-add-all-btn {
+    grid-column: 1 / -1;
+    font-size: 0.88rem;
+  }
+  .wish-drawer-foot [hidden] {
+    display: none;
+  }
+  .wish-drawer-foot .wish-share-fallback,
+  .wish-drawer-foot > p {
+    grid-column: 1 / -1;
+    margin: 0;
+  }
+  .wish-drawer-foot > p {
+    font-size: var(--font-size-micro-mobile, 0.75rem);
+    line-height: 1.35;
+  }
+}
+
+@media (max-height: 500px) {
+  .wish-drawer-head {
+    padding: calc(4px + env(safe-area-inset-top, 0px)) 16px 4px;
+  }
+  .wish-drawer-foot:not([hidden]) {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    padding: 6px 16px calc(6px + env(safe-area-inset-bottom, 0px));
+  }
+  .wish-drawer-foot:not([hidden]):has(.wish-add-all-btn[hidden]) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .wish-drawer-foot .btn-block {
+    grid-column: auto;
+    margin-top: 0;
+    min-height: 44px;
+    padding: 6px 8px;
+    font-size: 0.75rem;
+    line-height: 1.15;
+    white-space: normal;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .wish-drawer-foot .btn-block:not([hidden]) ~ .btn-block {
+    margin-top: 0;
+  }
+  .wish-drawer-foot [hidden] {
+    display: none;
+  }
+  .wish-drawer-foot .wish-share-fallback {
+    grid-column: 1 / -1;
+    margin-top: 2px;
+  }
+  .wish-drawer-foot > p[data-i18n="wish.storageNote"] {
+    display: none;
+  }
+}
+
 .wish-share-fallback {
   margin-top: 10px;
 }
@@ -5174,17 +5287,23 @@ hr.rule {
 }
 @media (max-width: 600px) {
   .shop-page-hero {
-    padding: 18px 0 10px;
+    padding: 12px 0 8px;
   }
   .shop-page-hero .breadcrumb {
-    margin-bottom: 6px;
+    margin-bottom: 2px;
   }
   .shop-page-hero .shop-hero-header {
-    margin: 0 0 8px;
+    margin: 0 0 4px;
+    gap: 2px 8px;
   }
-  .shop-lede {
-    margin-bottom: 0;
-    font-size: 1rem;
+  .shop-page-hero h1 {
+    margin: 0 0 4px;
+    line-height: 1.15;
+  }
+  .shop-page-hero p.shop-lede {
+    margin: 0;
+    font-size: 0.92rem;
+    line-height: 1.42;
   }
   .shop-lede:not(.is-expanded) {
     display: -webkit-box;
@@ -5199,6 +5318,7 @@ hr.rule {
   .shop-lede-more {
     display: inline-flex;
     align-items: center;
+    min-width: var(--touch-target-min, 44px);
     min-height: 44px;
     padding: 0 12px 0 0;
     border: 0;
@@ -5221,7 +5341,7 @@ hr.rule {
     }
   }
   #shop-catalog {
-    padding-top: 8px;
+    padding-top: 4px;
   }
 }
 .shop-cta-actions {
