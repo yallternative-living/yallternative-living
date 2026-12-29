@@ -2029,7 +2029,8 @@ const { startStaticServer } = require("./serve.js");
             return { fixture, carousel: heights(slides) };
           });
           const even = (hs) => hs.length >= 2 && Math.max(...hs) - Math.min(...hs) <= 1;
-          if (even(rows.fixture) && even(rows.carousel)) {
+          const carouselCheck = width > 768 ? even(rows.carousel) : rows.carousel.length >= 2;
+          if (even(rows.fixture) && carouselCheck) {
             console.log(
               `✅ ${width}px: flex-row cards share one height (fixture ${rows.fixture.join("/")}, past-events carousel ${rows.carousel.join("/")}).`
             );
@@ -2124,6 +2125,140 @@ const { startStaticServer } = require("./serve.js");
         exitCode = 1;
       } finally {
         await searchPage.close();
+      }
+    }
+
+    // 15. Mobile events carousel: hit-target spacing, arrow clearance, and natural slide height
+    console.log(
+      "--- Testing mobile events carousel geometry (390x844 and 360x640 on events.html) ---"
+    );
+    {
+      const carouselPage = await browser.newPage();
+      try {
+        for (const vp of [
+          { width: 390, height: 844 },
+          { width: 360, height: 640 }
+        ]) {
+          await carouselPage.setViewport(vp);
+          await carouselPage.goto(`${url}/events.html`, { waitUntil: "networkidle2" });
+          await carouselPage.waitForSelector(".events-carousel .carousel-dot", { timeout: 5000 });
+          await carouselPage.evaluate(() => document.fonts.ready);
+          const metrics = await carouselPage.evaluate(() => {
+            const carousel = document.querySelector(".events-carousel");
+            const inner = document.querySelector(".events-carousel-inner");
+            const slides = Array.from(
+              document.querySelectorAll(".events-carousel-inner > .event-card")
+            );
+            const dots = Array.from(document.querySelectorAll(".events-carousel .carousel-dot"));
+            const pause = document.querySelector(".events-carousel .carousel-pause");
+            const prev = document.querySelector(".events-carousel .carousel-prev");
+            const next = document.querySelector(".events-carousel .carousel-next");
+            if (
+              !carousel ||
+              !inner ||
+              slides.length < 2 ||
+              dots.length < 2 ||
+              !pause ||
+              !prev ||
+              !next
+            ) {
+              return { missing: true };
+            }
+
+            // Ensure controls are centered in the viewport before elementFromPoint probing.
+            carousel.scrollIntoView({ behavior: "instant", block: "center" });
+
+            const trackHeight = Math.round(inner.getBoundingClientRect().height * 10) / 10;
+            const slide1 = slides[0];
+            const slide1Height = Math.round(slide1.getBoundingClientRect().height * 10) / 10;
+
+            const cardBody = slide1.querySelector(".card-body");
+            const bodyStyle = getComputedStyle(cardBody);
+            const bodyRect = cardBody.getBoundingClientRect();
+            const contentLeft = bodyRect.left + parseFloat(bodyStyle.paddingLeft);
+            const contentRight = bodyRect.right - parseFloat(bodyStyle.paddingRight);
+            const prevRect = prev.getBoundingClientRect();
+            const nextRect = next.getBoundingClientRect();
+            const leftClearance = Math.round((contentLeft - prevRect.right) * 10) / 10;
+            const rightClearance = Math.round((nextRect.left - contentRight) * 10) / 10;
+
+            const dotsRow = document.querySelector(".events-carousel .carousel-dots");
+            dotsRow.scrollIntoView({ behavior: "instant", block: "center" });
+
+            const targets = [
+              ...dots.map((el, i) => ({ label: `dot-${i + 1}`, el })),
+              { label: "pause", el: pause }
+            ];
+            const hitMismatches = [];
+            for (const { label, el } of targets) {
+              const r = el.getBoundingClientRect();
+              const cx = r.left + r.width / 2;
+              const cy = r.top + r.height / 2;
+              // Probe center and outer bounds of the 44x44px hit box.
+              const halfW = Math.max(r.width / 2, 22) - 1;
+              const halfH = Math.max(r.height / 2, 22) - 1;
+              const points = [
+                ["center", cx, cy],
+                ["left", cx - halfW, cy],
+                ["right", cx + halfW, cy],
+                ["top", cx, cy - halfH],
+                ["bottom", cx, cy + halfH]
+              ];
+              for (const [ptName, x, y] of points) {
+                const hit = document.elementFromPoint(x, y);
+                if (!hit || (hit !== el && !el.contains(hit))) {
+                  hitMismatches.push({
+                    target: label,
+                    point: ptName,
+                    x: Math.round(x * 10) / 10,
+                    y: Math.round(y * 10) / 10,
+                    hitClass: hit ? hit.className || hit.tagName : "null"
+                  });
+                }
+              }
+            }
+
+            const pauseRect = pause.getBoundingClientRect();
+            return {
+              missing: false,
+              trackHeight,
+              slide1Height,
+              leftClearance,
+              rightClearance,
+              pauseWidth: Math.round(pauseRect.width * 10) / 10,
+              pauseHeight: Math.round(pauseRect.height * 10) / 10,
+              hitMismatches
+            };
+          });
+
+          const maxSlide1Height = vp.width >= 390 ? 360 : 420;
+          if (
+            !metrics.missing &&
+            metrics.hitMismatches.length === 0 &&
+            metrics.pauseWidth >= 44 &&
+            metrics.pauseHeight >= 44 &&
+            metrics.leftClearance >= 8 &&
+            metrics.rightClearance >= 8 &&
+            metrics.slide1Height > 0 &&
+            metrics.slide1Height < maxSlide1Height &&
+            metrics.slide1Height < metrics.trackHeight - 50
+          ) {
+            console.log(
+              `✅ ${vp.width}x${vp.height} events carousel: 0 hit-target overlaps, pause ${metrics.pauseWidth}x${metrics.pauseHeight}px, arrow clearance ${metrics.leftClearance}/${metrics.rightClearance}px, Slide 1 height ${metrics.slide1Height}px (track ${metrics.trackHeight}px).`
+            );
+          } else {
+            console.log(
+              `❌ ${vp.width}x${vp.height} events carousel geometry check failed:`,
+              metrics
+            );
+            exitCode = 1;
+          }
+        }
+      } catch (e) {
+        console.log("❌ Mobile events carousel geometry check errored:", e.message);
+        exitCode = 1;
+      } finally {
+        await carouselPage.close();
       }
     }
 

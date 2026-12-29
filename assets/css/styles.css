@@ -5881,9 +5881,9 @@ dialog.gift-modal::backdrop {
   }
 
   /* Keep 44x44px .carousel-dot::after and .carousel-pause::after hit boxes
-     non-overlapping (24px dot + 20px gap = 44px center-to-center pitch). */
+     non-overlapping (24px dot + 22px gap = 46px center-to-center pitch). */
   .carousel-dots {
-    gap: 20px;
+    gap: 22px;
     flex-wrap: wrap;
   }
 
