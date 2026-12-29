@@ -2347,6 +2347,48 @@ function newsletterAction(rawUrl, placeholder) {
   return url && url !== placeholder ? escapeHtml(url) : placeholder;
 }
 
+// Default storefront copy for optional footer and newsletter CMS fields when left blank.
+const SITE_FOOTER_COPY_DEFAULTS = {
+  footerTagline:
+    "Handmade self-care for the black sheep & bold hearts. Mixed, poured, and stirred in small batches.",
+  newsletterTitle: "Get 10% Off Your First Order",
+  newsletterSubtext:
+    "Drop your email for a welcome code, plus new batch alerts, market dates, and the occasional bad pun. No spam, unsubscribe whenever."
+};
+
+function resolveSiteFooterCopy(site, key) {
+  const raw = site && typeof site[key] === "string" ? site[key].trim() : "";
+  return raw || SITE_FOOTER_COPY_DEFAULTS[key] || "";
+}
+
+const CONTACT_PLACEHOLDER_DEFAULTS = {
+  name: "Your name or handle",
+  email: "you@email.com",
+  message:
+    "Got a custom salve blend in mind, need 50 favors for your gay wedding, or checking market stock before Saturday?"
+};
+
+// Rewrite the placeholder="" of an <input> or <textarea> carrying id="elementId".
+// HTML comment markers cannot live inside attribute values (see stripMarkersInsideAttributes),
+// so contact form placeholders are updated idempotently by element id.
+function setControlPlaceholder(html, elementId, placeholderValue) {
+  const targetId = String(elementId || "");
+  if (!targetId) return html;
+  const escaped = escapeHtml(String(placeholderValue || ""));
+  return html.replace(/<(?:input|textarea)\b[^>]*>/gi, function (tag) {
+    const idAttr = /\sid=(["'])([^"']*)\1/i.exec(tag);
+    if (!idAttr || idAttr[2] !== targetId) return tag;
+    if (/\splaceholder=(["'])[^"']*\1/i.test(tag)) {
+      return tag.replace(/(\splaceholder=)(["'])[^"']*\2/i, function (m, pre) {
+        return pre + '"' + escaped + '"';
+      });
+    }
+    return tag.replace(/(\s*\/?>)$/, function (m, end) {
+      return ' placeholder="' + escaped + '"' + end;
+    });
+  });
+}
+
 // Rewrite the action="" of every <form> carrying `className`. Class matching
 // is by whole token, so "contact-form" never matches "contact-form-col".
 function setFormAction(html, className, actionValue) {
@@ -6846,6 +6888,21 @@ function buildSiteData() {
 
   injectPageCopy("about.html", "about");
   injectPageCopy("contact.html", "contact");
+  (function injectContactPlaceholders() {
+    const contact = pageCopy("contact") || {};
+    const fields = [
+      { id: "name", key: "namePlaceholder", fallback: CONTACT_PLACEHOLDER_DEFAULTS.name },
+      { id: "email", key: "emailPlaceholder", fallback: CONTACT_PLACEHOLDER_DEFAULTS.email },
+      { id: "message", key: "messagePlaceholder", fallback: CONTACT_PLACEHOLDER_DEFAULTS.message }
+    ];
+    let html = readText("contact.html", "contact.html page");
+    const before = html;
+    fields.forEach(function (f) {
+      const raw = typeof contact[f.key] === "string" ? contact[f.key].trim() : "";
+      html = setControlPlaceholder(html, f.id, raw || f.fallback);
+    });
+    if (html !== before) writeFile("contact.html", html);
+  })();
   injectPageCopy("shop.html", "shop");
   injectPageCopy("events.html", "events");
   injectPageCopy("faq.html", "faq");
@@ -7207,6 +7264,24 @@ function buildSiteData() {
       return open + escapeHtml(etsyUrl) + close;
     });
   }
+
+  // Inject optional footer tagline and newsletter copy into footer template with defaults when blank
+  Object.keys(SITE_FOOTER_COPY_DEFAULTS).forEach(function (key) {
+    const reFooterCopy = new RegExp(
+      "(<!--YL:site\\." +
+        escapeRegExp(key) +
+        "-->)[\\s\\S]*?(<!--\\/YL:site\\." +
+        escapeRegExp(key) +
+        "-->)",
+      "g"
+    );
+    if (reFooterCopy.test(FOOTER_INNER)) {
+      const resolved = escapeHtml(resolveSiteFooterCopy(CONTENT.site, key));
+      FOOTER_INNER = FOOTER_INNER.replace(reFooterCopy, function (match, open, close) {
+        return open + resolved + close;
+      });
+    }
+  });
 
   const FOOTER_BLOCK = '<footer class="site-footer">\n' + FOOTER_INNER + "\n</footer>";
   /* welcome.html is the post-signup confirmation page, so omit the redundant
@@ -8240,6 +8315,17 @@ function buildSiteData() {
                     : undefined
               }) +
               "\n<!--/YL:site.logoDesktop-->"
+            );
+          }
+          if (Object.hasOwn(SITE_FOOTER_COPY_DEFAULTS, key)) {
+            return (
+              "<!--YL:site." +
+              key +
+              "-->" +
+              escapeHtml(resolveSiteFooterCopy(site, key)) +
+              "<!--/YL:site." +
+              key +
+              "-->"
             );
           }
           if (site[key] !== undefined) {
@@ -14057,6 +14143,10 @@ if (typeof module !== "undefined" && module.exports) {
     stripMarkersInsideAttributes: stripMarkersInsideAttributes,
     formspreeAction: formspreeAction,
     newsletterAction: newsletterAction,
+    SITE_FOOTER_COPY_DEFAULTS: SITE_FOOTER_COPY_DEFAULTS,
+    resolveSiteFooterCopy: resolveSiteFooterCopy,
+    CONTACT_PLACEHOLDER_DEFAULTS: CONTACT_PLACEHOLDER_DEFAULTS,
+    setControlPlaceholder: setControlPlaceholder,
     setFormAction: setFormAction,
     generateRssFeed: generateRssFeed,
     generateMerchantFeed: generateMerchantFeed,

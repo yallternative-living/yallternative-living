@@ -4898,7 +4898,7 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
   const helpWithoutComments = helpHtmlSrc.replace(/<!--[\s\S]*?-->/g, "");
   const helpVisibleText = helpWithoutComments.replace(/<[^>]+>/g, " ");
 
-  const ordinaryEnglishHiddenKeys = new Set(["value", "id", "name"]);
+  const ordinaryEnglishHiddenKeys = new Set(["value", "id", "name", "step"]);
 
   for (const key of hiddenKeys) {
     const escaped = escapeRe(key);

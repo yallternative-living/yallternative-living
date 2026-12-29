@@ -3393,7 +3393,7 @@
         h("span", { className: "cms-journal-tag" }, typeLabel),
         priceBadgeText ? h("span", { className: "price" }, priceBadgeText) : null
       ),
-      h("h4", { className: "cms-event-name" }, (emoji ? emoji + " " : "") + name),
+      h("h4", { className: "cms-event-name" }, (kind !== "past" && emoji ? emoji + " " : "") + name),
       h("div", { className: "cms-event-date" }, dateLabel),
       placeText ? h("div", { className: "cms-event-place" }, placeText) : null,
       note ? h("p", { className: "cms-mini-card-copy" }, note) : null,
@@ -4013,7 +4013,7 @@
           h(
             "div",
             { className: "cms-mini-card" },
-            h("strong", null, safeString(site.newsletterTitle, "Join The Inner Circle")),
+            h("strong", null, safeString(site.newsletterTitle, "Get 10% Off Your First Order")),
             h("p", { className: "cms-mini-card-copy" }, safeString(site.newsletterSubtext, "")),
             safeString(site.welcomeCode)
               ? h(
@@ -4569,7 +4569,7 @@
         eyebrow: safeString(sections.ugcEyebrow)
       },
       {
-        title: safeString(sections.faqTitle, safeString(sections.faqBannerTitle)),
+        title: safeString(sections.faqTitle),
         text: safeString(sections.faqText),
         eyebrow: safeString(sections.faqEyebrow)
       }
@@ -4717,6 +4717,12 @@
         ? resolveAssetUrl(getAsset, contact.image.trim())
         : null;
     var contactEmail = safeString(contact.email);
+    var namePlaceholder = safeString(contact.namePlaceholder, "Your name or handle");
+    var emailPlaceholder = safeString(contact.emailPlaceholder, "you@email.com");
+    var messagePlaceholder = safeString(
+      contact.messagePlaceholder,
+      "Got a custom salve blend in mind, need 50 favors for your gay wedding, or checking market stock before Saturday?"
+    );
     var directTitle = safeString(sections.directTitle);
     var findTitle = safeString(sections.findTitle);
     var findText1 = safeString(sections.findText1);
@@ -4750,7 +4756,26 @@
           h("strong", null, safeString(sections.formTitle, "Send a Message")),
           safeString(sections.formDesc)
             ? h("p", { className: "cms-mini-card-copy" }, safeString(sections.formDesc))
-            : null
+            : null,
+          h(
+            "div",
+            { className: "cms-subblock", "data-contact-placeholders": "true" },
+            h(
+              "p",
+              { className: "cms-muted-note", "data-contact-placeholder": "name" },
+              "Name hint: " + namePlaceholder
+            ),
+            h(
+              "p",
+              { className: "cms-muted-note", "data-contact-placeholder": "email" },
+              "Email hint: " + emailPlaceholder
+            ),
+            h(
+              "p",
+              { className: "cms-muted-note", "data-contact-placeholder": "message" },
+              "Message hint: " + messagePlaceholder
+            )
+          )
         ),
         directTitle || contactEmail
           ? h(
