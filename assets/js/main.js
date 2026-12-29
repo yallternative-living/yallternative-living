@@ -6785,30 +6785,52 @@
     function renderCards(posts) {
       if (!posts || posts.length === 0) return;
       sectionElem.style.display = "block";
+      var catalogProducts =
+        window.YL_PRODUCTS && Array.isArray(window.YL_PRODUCTS.products)
+          ? window.YL_PRODUCTS.products
+          : [];
       gridElem.innerHTML = posts
         .map((post) => {
+          var captionText = typeof post.caption === "string" ? post.caption : "";
           var altText =
             (post.imageAlt && String(post.imageAlt).trim()) ||
             post.altText ||
-            (post.caption
-              ? "Instagram post: " + post.caption.slice(0, 80)
+            (captionText
+              ? "Instagram post: " + captionText.slice(0, 80)
               : "Y'allternative Living customer post");
+          var productId = typeof post.productId === "string" ? post.productId.trim() : "";
+          var resolvedProductName =
+            typeof post.productName === "string" ? post.productName.trim() : "";
+          if (!resolvedProductName && productId) {
+            var matchedProduct = catalogProducts.find(function (p) {
+              return p && p.id === productId;
+            });
+            if (
+              matchedProduct &&
+              typeof matchedProduct.name === "string" &&
+              matchedProduct.name.trim()
+            ) {
+              resolvedProductName = matchedProduct.name.trim();
+            }
+          }
           var productTagHtml = "";
-          if (post.productId && post.productName) {
+          var encodedProductId = productId ? encodeURIComponent(productId) : "";
+          if (productId && resolvedProductName) {
             productTagHtml =
               '<a href="shop.html#' +
-              attrEsc(post.productId) +
+              attrEsc(encodedProductId) +
               '" class="ugc-product-tag" aria-label="View ' +
-              attrEsc(post.productName) +
+              attrEsc(resolvedProductName) +
               ' in shop">' +
               '  <svg class="yl-icon" aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
               _S.bag +
               "</svg> " +
-              attrEsc(post.productName) +
+              attrEsc(resolvedProductName) +
               "</a>";
           }
           var postLink = instagramPermalink(post.url);
-          var postHandle = post.handle || "@yallternativeliving";
+          var postHandle =
+            (typeof post.handle === "string" && post.handle.trim()) || "@yallternativeliving";
           var linkHtml = "";
           if (postLink) {
             linkHtml =
@@ -6819,19 +6841,24 @@
               '"> by ' +
               attrEsc(postHandle) +
               " (opens in new tab)</span></a>";
-          } else if (post.productId && post.productName) {
+          } else if (productId && resolvedProductName) {
             linkHtml =
               '<a href="shop.html#' +
-              attrEsc(post.productId) +
+              attrEsc(encodedProductId) +
               '" class="ugc-product-link">Shop ' +
-              attrEsc(post.productName) +
+              attrEsc(resolvedProductName) +
               ' <span aria-hidden="true">&#8594;</span></a>';
           }
 
           var badgeHtml = "";
           if (postLink) {
-            var isReel = Boolean(post.isReel || post.mediaType === "VIDEO");
-            var badgeLabel = isReel ? "Reel" : post.badge || "Instagram";
+            var isReel = Boolean(
+              post.isReel ||
+              post.mediaType === "VIDEO" ||
+              /^https:\/\/(?:www\.)?instagram\.com\/reel\//i.test(postLink)
+            );
+            var trimmedBadge = typeof post.badge === "string" ? post.badge.trim() : "";
+            var badgeLabel = isReel ? "Reel" : trimmedBadge || "Instagram";
             var badgeIcon = isReel
               ? '<svg class="yl-icon" aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="6 3 20 12 6 21 6 3"/></svg>'
               : '<svg class="yl-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.2" cy="6.8" r="1"/></svg>';
@@ -6871,7 +6898,7 @@
             '  <div class="ugc-card-body">' +
             '    <div class="ugc-author-row">' +
             '      <span class="ugc-author-handle">' +
-            attrEsc(post.handle || "@yallternativeliving") +
+            attrEsc(postHandle) +
             "</span>" +
             "    </div>" +
             '    <p class="ugc-caption">' +
@@ -6910,10 +6937,18 @@
             fallbackToStaticFeed();
             return;
           }
-          var defaultUsername = (data && data.username) || "yallternativeliving";
+          var defaultUsername =
+            String((data && data.username) || "yallternativeliving")
+              .trim()
+              .replace(/^@+/, "") || "yallternativeliving";
           var normalized = rawPosts
             .map((p) => {
-              var isReel = Boolean(p.isReel || p.mediaType === "VIDEO");
+              var safePermalink = instagramPermalink(p.permalink);
+              var isReel = Boolean(
+                p.isReel ||
+                p.mediaType === "VIDEO" ||
+                /^https:\/\/(?:www\.)?instagram\.com\/reel\//i.test(safePermalink)
+              );
               var img =
                 (p.sizes && p.sizes.medium && p.sizes.medium.mediaUrl) ||
                 (p.sizes && p.sizes.small && p.sizes.small.mediaUrl) ||
@@ -6922,7 +6957,9 @@
                 (!isReel ? p.mediaUrl : "") ||
                 "";
               var cap = p.prunedCaption || p.caption || "";
-              var handle = p.username ? "@" + p.username : "@" + defaultUsername;
+              var rawUser =
+                typeof p.username === "string" ? p.username.trim().replace(/^@+/, "") : "";
+              var handle = "@" + (rawUser || defaultUsername);
               return {
                 image: img,
                 caption: cap,

@@ -1087,7 +1087,11 @@
       // 3. Aria-label attribute.
       if (typeof node.hasAttribute === "function" && node.hasAttribute("aria-label")) {
         if (targetLang === "en") {
-          if (node.__ylOriginalAriaLabel !== undefined && node.__ylOriginalAriaLabel) {
+          var enATplKey = node.getAttribute("data-i18n-tpl-aria-label");
+          var enARendered = enATplKey ? t(enATplKey, parseI18nVars(node), "en") : "";
+          if (enARendered && enARendered !== enATplKey) {
+            node.setAttribute("aria-label", enARendered);
+          } else if (node.__ylOriginalAriaLabel !== undefined && node.__ylOriginalAriaLabel) {
             node.setAttribute("aria-label", node.__ylOriginalAriaLabel);
           }
         } else {

@@ -367,10 +367,24 @@ function extractMarkdownAnchors(absPath) {
 function runMarkdownDocIntegrity(root, { ok, fail, requireCoreDocs = false } = {}) {
   try {
     const tracked = listTrackedFiles(root);
+    let journalEnabled = true;
+    try {
+      const contentPath = path.join(root, "assets/data/content.json");
+      if (fs.existsSync(contentPath)) {
+        const contentJson = JSON.parse(fs.readFileSync(contentPath, "utf8"));
+        journalEnabled = !!(contentJson && contentJson.site && contentJson.site.enableJournal);
+      }
+    } catch (_err) {
+      journalEnabled = true;
+    }
     const activeDocs = tracked.filter((rel) => {
       if (!/\.md$/i.test(rel)) return false;
       // Exclude vendored Claude skill bundles under .claude/
       if (rel.startsWith(".claude/")) return false;
+      // Generated journal/*.md twins are pruned by build-site-data.js while site.enableJournal is off.
+      if (!journalEnabled && rel.startsWith("journal/") && !fs.existsSync(path.join(root, rel))) {
+        return false;
+      }
       return true;
     });
 

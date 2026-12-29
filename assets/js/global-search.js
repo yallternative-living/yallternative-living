@@ -772,7 +772,9 @@
         '" role="radiogroup" aria-label="' +
         attrEsc(variantName) +
         " for " +
-        attrEsc(prod.name) +
+        attrEsc(prod.name || "") +
+        '" data-i18n-tpl-aria-label="tpl.variantFor" data-i18n-vars="' +
+        i18nVarsAttr({ variant: variantName, product: prod.name || "" }) +
         '" hidden>';
       html += '      <div class="search-variant-chips">';
 
@@ -843,7 +845,9 @@
           '      <div class="search-variant-group" role="radiogroup" data-product-id="' +
           attrEsc(m.productId) +
           '" aria-label="' +
-          attrEsc(m.variantName + " for " + m.product.name) +
+          attrEsc(m.variantName + " for " + (m.product.name || "")) +
+          '" data-i18n-tpl-aria-label="tpl.variantFor" data-i18n-vars="' +
+          i18nVarsAttr({ variant: m.variantName, product: m.product.name || "" }) +
           '">';
         html +=
           '        <span class="search-variant-group-label" aria-hidden="true">' +
@@ -1364,13 +1368,10 @@
                 '    <a class="btn btn-outline btn-sm search-notify-link" href="/shop.html#gift-cards">Configure Card</a>';
             } else if (!soldOut) {
               var bundleMembers = searchBundleMembers(prod);
+              var prodNameSafe = typeof prod.name === "string" ? prod.name : "";
               if (bundleMembers.length) {
                 var bundlePickerId = "search-variant-picker-" + attrEsc(prod.id);
-                var bundleAriaLabel = tr(
-                  "tpl.searchAddVariantOptions",
-                  { product: prod.name },
-                  "Add " + prod.name + ": choose options"
-                );
+                var bundleAriaLabel = "Add " + prodNameSafe + ": choose options";
                 html +=
                   '    <button type="button" class="btn btn-primary btn-sm search-add-btn search-variant-trigger"' +
                   ' data-item-id="' +
@@ -1380,18 +1381,15 @@
                   '" aria-label="' +
                   attrEsc(bundleAriaLabel) +
                   '" data-i18n-tpl-aria-label="tpl.searchAddVariantOptions" data-i18n-vars="' +
-                  i18nVarsAttr({ product: prod.name }) +
+                  i18nVarsAttr({ product: prodNameSafe }) +
                   '">' +
                   "+ Add</button>";
                 html += renderBundleVariantChipsHtml(prod, bundleMembers);
               } else if (hasVariants) {
                 var pickerId = "search-variant-picker-" + attrEsc(prod.id);
-                var variantName = prod.variants.name || "Option";
-                var variantAriaLabel = tr(
-                  "tpl.searchAddVariant",
-                  { product: prod.name, variant: variantName },
-                  "Add " + prod.name + ": choose " + variantName
-                );
+                var variantName =
+                  (typeof prod.variants.name === "string" && prod.variants.name.trim()) || "Option";
+                var variantAriaLabel = "Add " + prodNameSafe + ": choose " + variantName;
                 html +=
                   '    <button type="button" class="btn btn-primary btn-sm search-add-btn search-variant-trigger"' +
                   ' data-item-id="' +
@@ -1401,7 +1399,7 @@
                   '" aria-label="' +
                   attrEsc(variantAriaLabel) +
                   '" data-i18n-tpl-aria-label="tpl.searchAddVariant" data-i18n-vars="' +
-                  i18nVarsAttr({ product: prod.name, variant: variantName }) +
+                  i18nVarsAttr({ product: prodNameSafe, variant: variantName }) +
                   '">' +
                   "+ Add</button>";
                 html += renderVariantChipsHtml(prod);

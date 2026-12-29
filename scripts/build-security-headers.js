@@ -582,10 +582,10 @@ function run() {
   var adminCsp = [
     "default-src 'self'",
     "script-src 'self' 'wasm-unsafe-eval' https://unpkg.com/@sveltia/cms@5.26.2/dist/ https://unpkg.com/immutable@5.2.1/ https://unpkg.com/@sindresorhus/transliterate@3.1.0/ https://unpkg.com/exifr@7.1.3/ https://unpkg.com/@discourse/heic@1.0.0/ https://unpkg.com/@sveltia/ui@0.113.1/ https://unpkg.com/@shikijs/langs@4.8.2/ https://unpkg.com/@shikijs/themes@4.8.2/ https://unpkg.com/turndown@7.2.5/ https://unpkg.com/dayjs@1.11.23/",
-    "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com",
+    "style-src 'self' 'unsafe-inline'",
     "img-src 'self' data: blob: https://*.githubusercontent.com",
-    "font-src 'self' data: https://cdn.jsdelivr.net https://fonts.gstatic.com",
-    "connect-src 'self' blob: data: https://unpkg.com/@sveltia/cms@5.26.2/ https://unpkg.com/@sveltia/cms/ https://unpkg.com/immutable@5.2.1/ https://unpkg.com/@sindresorhus/transliterate@3.1.0/ https://unpkg.com/exifr@7.1.3/ https://unpkg.com/@discourse/heic@1.0.0/ https://unpkg.com/@sveltia/ui@0.113.1/ https://unpkg.com/@shikijs/langs@4.8.2/ https://unpkg.com/@shikijs/themes@4.8.2/ https://unpkg.com/turndown@7.2.5/ https://unpkg.com/dayjs@1.11.23/ https://cdn.jsdelivr.net https://api.github.com https://*.githubusercontent.com https://www.githubstatus.com",
+    "font-src 'self' data: https://cdn.jsdelivr.net/fontsource/fonts/",
+    "connect-src 'self' blob: data: https://unpkg.com/@sveltia/cms@5.26.2/ https://unpkg.com/@sveltia/cms/package.json https://unpkg.com/immutable@5.2.1/ https://unpkg.com/@sindresorhus/transliterate@3.1.0/ https://unpkg.com/exifr@7.1.3/ https://unpkg.com/@discourse/heic@1.0.0/ https://unpkg.com/@sveltia/ui@0.113.1/ https://unpkg.com/@shikijs/langs@4.8.2/ https://unpkg.com/@shikijs/themes@4.8.2/ https://unpkg.com/turndown@7.2.5/ https://unpkg.com/dayjs@1.11.23/ https://api.github.com https://*.githubusercontent.com https://www.githubstatus.com",
     "worker-src 'self' blob:",
     "manifest-src 'self' blob:",
     "media-src blob:",
@@ -594,6 +594,7 @@ function run() {
     "base-uri 'self'",
     "form-action 'self'",
     "object-src 'none'",
+    "report-to default",
     "upgrade-insecure-requests"
   ].join("; ");
 
