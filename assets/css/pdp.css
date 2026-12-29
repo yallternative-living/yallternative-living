@@ -1582,7 +1582,6 @@ a.pdp-ritual-item-name:focus-visible {
   color: var(--paper);
   font-weight: 700;
   font-size: 1rem;
-  -moz-appearance: textfield;
   appearance: textfield;
 }
 .pdp-qty-input:focus-visible {
@@ -1591,7 +1590,7 @@ a.pdp-ritual-item-name:focus-visible {
 }
 .pdp-qty-input::-webkit-outer-spin-button,
 .pdp-qty-input::-webkit-inner-spin-button {
-  -webkit-appearance: none;
+  appearance: none;
   margin: 0;
 }
 .pdp-wish-btn {

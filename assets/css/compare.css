@@ -263,7 +263,6 @@ dialog.yl-compare-modal::backdrop {
   border-radius: var(--radius-sm);
   border: 1px solid var(--control-border);
   background-color: var(--ink-3);
-  -webkit-appearance: none;
   appearance: none;
   color: var(--paper);
   font-family: inherit;

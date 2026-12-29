@@ -106,7 +106,6 @@
 }
 
 .reviews-select {
-  -webkit-appearance: none;
   appearance: none;
   background-color: var(--ink-2);
   color: var(--paper);
