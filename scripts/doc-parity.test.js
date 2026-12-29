@@ -2922,9 +2922,12 @@ test("Worker runtime contract parity passes on clean fixture and rejects doc dri
     "workers/state/orders.js",
     "workers/routes/http.js",
     "workers/routes/restock.js",
+    "workers/routes/analytics.js",
+    "workers/routes/stripe-webhook.js",
     "workers/README.md",
     "workers/state/README.md",
-    "docs/STATE-LAYER.md"
+    "docs/STATE-LAYER.md",
+    "docs/ANALYTICS.md"
   ];
   function seedWorkerRuntimeFixture(dir) {
     fixtureFiles.forEach((rel) => copyRel(dir, rel));
@@ -3050,6 +3053,39 @@ test("Worker runtime contract parity passes on clean fixture and rejects doc dri
       expectedTokens: ["workers/routes/http.js", "docs/STATE-LAYER.md", "X-Forwarded-For"]
     },
     {
+      name: "inverted clientIp() first X-Forwarded-For entry in workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) =>
+        s.replace("last non-Cloudflare `X-Forwarded-For` hop", "first `X-Forwarded-For` entry"),
+      expectedTokens: ["workers/routes/http.js", "workers/README.md", "first X-Forwarded-For entry"]
+    },
+    {
+      name: "stale AbortController timeout in docs/STATE-LAYER.md",
+      file: "docs/STATE-LAYER.md",
+      mutate: (s) => s.replace("`AbortSignal.timeout(3000)` deadline", "`AbortController` timeout"),
+      expectedTokens: [
+        "workers/routes/analytics.js",
+        "docs/STATE-LAYER.md",
+        "AbortController",
+        "AbortSignal.timeout(3000)"
+      ]
+    },
+    {
+      name: "stale not-configured under analytics: log guidance in docs/ANALYTICS.md",
+      file: "docs/ANALYTICS.md",
+      mutate: (s) =>
+        s.replace(
+          "a missing\nconfiguration logs a warning beginning\n`stripe-webhook: UMAMI_WEBSITE_ID is not set -- revenue is not being reported`,\nwhile delivery failures log an error beginning `analytics:` where\n`bot-filtered`, `timeout`, and `http-…` outcomes are all reported explicitly.",
+          "and look for a line\nbeginning `analytics:`, `bot-filtered`, `not-configured`, `timeout` and\n`http-…` are all reported explicitly."
+        ),
+      expectedTokens: [
+        "workers/routes/stripe-webhook.js",
+        "docs/ANALYTICS.md",
+        "not-configured",
+        "stripe-webhook: UMAMI_WEBSITE_ID is not set"
+      ]
+    },
+    {
       name: "stale restock-<product id>-<hash> key in workers/README.md",
       file: "workers/README.md",
       mutate: (s) =>
@@ -3144,6 +3180,22 @@ test("Worker runtime contract parity passes on clean fixture and rejects doc dri
       file: "workers/routes/restock.js",
       mutate: (s) => s.replace("availableCounts(db, trackedIds)", "nullCounts(db, trackedIds)"),
       expectedToken: "workers/routes/restock.js"
+    },
+    {
+      name: "missing AbortSignal.timeout() in workers/routes/analytics.js",
+      file: "workers/routes/analytics.js",
+      mutate: (s) => s.replace("AbortSignal.timeout(timeoutMs)", "controller.signal"),
+      expectedToken: "workers/routes/analytics.js"
+    },
+    {
+      name: "missing stripe-webhook missing-config warning in workers/routes/stripe-webhook.js",
+      file: "workers/routes/stripe-webhook.js",
+      mutate: (s) =>
+        s.replace(
+          "stripe-webhook: UMAMI_WEBSITE_ID is not set -- revenue is not being reported",
+          "analytics: UMAMI_WEBSITE_ID is not set"
+        ),
+      expectedToken: "workers/routes/stripe-webhook.js"
     }
   ];
 

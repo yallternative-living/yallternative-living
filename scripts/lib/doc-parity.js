@@ -5319,7 +5319,9 @@ function checkNetlifyBuildAndMinifierParity(root, { ok, fail }) {
  *     verifies endpoint and cron counts/ordering, loyalty auth and webhook
  *     debits, the 5-route / 2-table order history contract (plus state line
  *     fields and `referral_codes` fallback), `clientIp()` last-hop parsing,
- *     and restock D1 inventory / `events.json` / variant-slug key contracts.
+ *     restock D1 inventory / `events.json` / variant-slug key contracts,
+ *     `sendToUmami()` `AbortSignal.timeout()` deadline, and `reportRevenue()`
+ *     `stripe-webhook:` vs `analytics:` log prefixes.
  */
 function checkWorkerRuntimeContractParity(root, { ok, fail }) {
   const checkoutPath = "workers/checkout.js";
@@ -5330,10 +5332,13 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
   const ordersStatePath = "workers/state/orders.js";
   const httpPath = "workers/routes/http.js";
   const restockPath = "workers/routes/restock.js";
+  const analyticsPath = "workers/routes/analytics.js";
+  const stripeWebhookPath = "workers/routes/stripe-webhook.js";
 
   const workersDocPath = "workers/README.md";
   const stateDocPath = "workers/state/README.md";
   const stateLayerDocPath = "docs/STATE-LAYER.md";
+  const analyticsDocPath = "docs/ANALYTICS.md";
 
   const checkoutSrc = readRel(root, checkoutPath, { fail });
   const retentionSrc = readRel(root, retentionPath, { fail });
@@ -5343,10 +5348,13 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
   const ordersStateSrc = readRel(root, ordersStatePath, { fail });
   const httpSrc = readRel(root, httpPath, { fail });
   const restockSrc = readRel(root, restockPath, { fail });
+  const analyticsSrc = readRel(root, analyticsPath, { fail });
+  const stripeWebhookSrc = readRel(root, stripeWebhookPath, { fail });
 
   const workersDoc = readRel(root, workersDocPath, { fail });
   const stateDoc = readRel(root, stateDocPath, { fail });
   const stateLayerDoc = readRel(root, stateLayerDocPath, { fail });
+  const analyticsDoc = readRel(root, analyticsDocPath, { fail });
 
   if (
     checkoutSrc === null ||
@@ -5357,9 +5365,12 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     ordersStateSrc === null ||
     httpSrc === null ||
     restockSrc === null ||
+    analyticsSrc === null ||
+    stripeWebhookSrc === null ||
     workersDoc === null ||
     stateDoc === null ||
-    stateLayerDoc === null
+    stateLayerDoc === null ||
+    analyticsDoc === null
   ) {
     return;
   }
@@ -5658,6 +5669,71 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     return;
   }
 
+  // 6) sendToUmami() AbortSignal.timeout(3000) deadline & failure outcomes
+  const analyticsTimeoutMatch = /\bexport\s+const\s+ANALYTICS_TIMEOUT_MS\s*=\s*(\d+)\s*;/.exec(
+    analyticsSrc
+  );
+  const analyticsTimeoutMs = analyticsTimeoutMatch ? Number(analyticsTimeoutMatch[1]) : 0;
+  const sendToUmamiMatch = /\bexport\s+async\s+function\s+sendToUmami\s*\([^)]*\)\s*\{/.exec(
+    analyticsSrc
+  );
+  const sendToUmamiBody = sendToUmamiMatch
+    ? extractBalancedBlock(
+        analyticsSrc,
+        sendToUmamiMatch.index + sendToUmamiMatch[0].length - 1,
+        "{",
+        "}"
+      )
+    : null;
+  if (
+    analyticsTimeoutMs <= 0 ||
+    !sendToUmamiBody ||
+    !/\bAbortSignal\.timeout\s*\(/.test(sendToUmamiBody) ||
+    !sendToUmamiBody.includes('"bot-filtered"') ||
+    !sendToUmamiBody.includes('"timeout"') ||
+    !sendToUmamiBody.includes("`http-")
+  ) {
+    fail(
+      `Worker runtime contract parity (${analyticsPath} -> ${stateLayerDocPath}, ${analyticsDocPath})`,
+      `could not verify ANALYTICS_TIMEOUT_MS, AbortSignal.timeout(), and bot-filtered/timeout/http- outcomes in sendToUmami() in ${analyticsPath}`
+    );
+    return;
+  }
+
+  // 7) reportRevenue() stripe-webhook missing-config warning before analytics: error log
+  const reportRevenueMatch = /\basync\s+function\s+reportRevenue\s*\([^)]*\)\s*\{/.exec(
+    stripeWebhookSrc
+  );
+  const reportRevenueBody = reportRevenueMatch
+    ? extractBalancedBlock(
+        stripeWebhookSrc,
+        reportRevenueMatch.index + reportRevenueMatch[0].length - 1,
+        "{",
+        "}"
+      )
+    : null;
+  const missingWebsiteWarnToken =
+    "stripe-webhook: UMAMI_WEBSITE_ID is not set -- revenue is not being reported";
+  const warnIdx = reportRevenueBody ? reportRevenueBody.indexOf(missingWebsiteWarnToken) : -1;
+  const notConfiguredIdx = reportRevenueBody ? reportRevenueBody.indexOf('"not-configured"') : -1;
+  const analyticsErrMatch = reportRevenueBody
+    ? /console\.error\s*\(\s*`analytics:/.exec(reportRevenueBody)
+    : null;
+  if (
+    !reportRevenueBody ||
+    warnIdx < 0 ||
+    notConfiguredIdx < 0 ||
+    !analyticsErrMatch ||
+    warnIdx >= analyticsErrMatch.index ||
+    notConfiguredIdx >= analyticsErrMatch.index
+  ) {
+    fail(
+      `Worker runtime contract parity (${stripeWebhookPath} -> ${analyticsDocPath})`,
+      `could not verify "${missingWebsiteWarnToken}" warning before "analytics:" error log in reportRevenue() in ${stripeWebhookPath}`
+    );
+    return;
+  }
+
   let foundFailure = false;
 
   // --- Documentation contract assertions ---
@@ -5903,19 +5979,24 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
   }
 
   // E) clientIp() last non-Cloudflare X-Forwarded-For hop
-  if (/first\s+`?X-Forwarded-For`?\s+entry/i.test(stateLayerDoc)) {
-    fail(
-      `Worker runtime contract parity (${httpPath} -> ${stateLayerDocPath})`,
-      `stale clientIp() claim "first X-Forwarded-For entry" in ${stateLayerDocPath}`
-    );
-    foundFailure = true;
-  }
-  if (!/last\s+non-Cloudflare\s+`?X-Forwarded-For`?\s+hop/i.test(stateLayerDoc)) {
-    fail(
-      `Worker runtime contract parity (${httpPath} -> ${stateLayerDocPath})`,
-      `missing "last non-Cloudflare X-Forwarded-For hop" contract in ${stateLayerDocPath}`
-    );
-    foundFailure = true;
+  for (const [docPath, docText] of [
+    [stateLayerDocPath, stateLayerDoc],
+    [workersDocPath, workersDoc]
+  ]) {
+    if (/first\s+`?X-Forwarded-For`?\s+entry/i.test(docText)) {
+      fail(
+        `Worker runtime contract parity (${httpPath} -> ${docPath})`,
+        `stale clientIp() claim "first X-Forwarded-For entry" in ${docPath}`
+      );
+      foundFailure = true;
+    }
+    if (!/last\s+non-Cloudflare\s+`?X-Forwarded-For`?\s+hop/i.test(docText)) {
+      fail(
+        `Worker runtime contract parity (${httpPath} -> ${docPath})`,
+        `missing "last non-Cloudflare X-Forwarded-For hop" contract in ${docPath}`
+      );
+      foundFailure = true;
+    }
   }
 
   // F) Restock alerts live D1 inventory, events.json workshops, and variant-slug key
@@ -5943,10 +6024,58 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     }
   }
 
+  // G) sendToUmami() AbortSignal.timeout(3000) deadline in docs/STATE-LAYER.md
+  const expectedAbortSignalToken = `AbortSignal.timeout(${analyticsTimeoutMs})`;
+  if (/\bAbortController\b/.test(stateLayerDoc)) {
+    fail(
+      `Worker runtime contract parity (${analyticsPath} -> ${stateLayerDocPath})`,
+      `stale "AbortController" reference for server-side Umami sends in ${stateLayerDocPath}`
+    );
+    foundFailure = true;
+  }
+  if (!stateLayerDoc.includes(expectedAbortSignalToken)) {
+    fail(
+      `Worker runtime contract parity (${analyticsPath} -> ${stateLayerDocPath})`,
+      `missing "${expectedAbortSignalToken}" deadline for server-side Umami sends in ${stateLayerDocPath}`
+    );
+    foundFailure = true;
+  }
+
+  // H) reportRevenue() stripe-webhook missing-config warning vs analytics: failure log in docs/ANALYTICS.md
+  if (/\bnot-configured\b/.test(analyticsDoc)) {
+    fail(
+      `Worker runtime contract parity (${stripeWebhookPath} -> ${analyticsDocPath})`,
+      `stale "not-configured" token under analytics: log guidance in ${analyticsDocPath}`
+    );
+    foundFailure = true;
+  }
+  const requiredAnalyticsLogTokens = [
+    "stripe-webhook: UMAMI_WEBSITE_ID is not set",
+    "`analytics:`",
+    "`bot-filtered`",
+    "`timeout`"
+  ];
+  for (const token of requiredAnalyticsLogTokens) {
+    if (!analyticsDoc.includes(token)) {
+      fail(
+        `Worker runtime contract parity (${stripeWebhookPath} -> ${analyticsDocPath})`,
+        `missing revenue log token "${token}" in ${analyticsDocPath}`
+      );
+      foundFailure = true;
+    }
+  }
+  if (!/`http-(?:\.\.\.|…)`/.test(analyticsDoc)) {
+    fail(
+      `Worker runtime contract parity (${stripeWebhookPath} -> ${analyticsDocPath})`,
+      `missing revenue log token "http-..." in ${analyticsDocPath}`
+    );
+    foundFailure = true;
+  }
+
   if (foundFailure) return;
 
   ok(
-    `Worker runtime contract parity: ${totalEndpoints} endpoints, ${totalCronSteps} cron steps (${dailySweepCount}+${hourlyJobCount}), loyalty auth/webhook debits, 5-route/2-table order history, clientIp() last-hop, and restock D1/events/variant-slug contracts match across ${workersDocPath}, ${stateDocPath}, and ${stateLayerDocPath}`
+    `Worker runtime contract parity: ${totalEndpoints} endpoints, ${totalCronSteps} cron steps (${dailySweepCount}+${hourlyJobCount}), loyalty auth/webhook debits, 5-route/2-table order history, clientIp() last-hop, restock D1/events/variant-slug, Umami ${expectedAbortSignalToken}, and stripe-webhook/analytics revenue log contracts match across ${workersDocPath}, ${stateDocPath}, ${stateLayerDocPath}, and ${analyticsDocPath}`
   );
 }
 

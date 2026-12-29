@@ -1341,11 +1341,13 @@ What is still true and worth knowing:
   `checkout.session.expired`); the alarm is the backstop for an event that never
   arrives.
 - **The IP a rate limit counts is the one Netlify reports.** Requests arrive
-  through the proxy, so `CF-Connecting-IP` is Netlify's edge address; the first
-  `X-Forwarded-For` entry is used instead, and that is client-influenced.
-  Nothing is authorised by it, it only picks a counter bucket, but a
-  determined caller can rotate buckets. Serving the Worker from a Cloudflare
-  route on the apex domain would fix it.
+  through the proxy, so `CF-Connecting-IP` is Netlify's edge address;
+  `clientIp()` (`workers/routes/http.js`) drops trailing `CF-Connecting-IP`
+  hops and uses the last non-Cloudflare `X-Forwarded-For` hop appended by
+  Netlify (falling back to `CF-Connecting-IP` when none remains). Nothing is
+  authorised by it, it only picks a counter bucket, and for direct traffic a
+  determined caller can still rotate buckets. Serving the Worker from a
+  Cloudflare route on the apex domain would fix it.
 - **Tax treatment is unchanged.** A redemption still reaches Stripe as a
   discount, so Stripe rates the reduced amount, while tax law generally treats a
   gift card as a payment method. The balance is real now; the tax shape is not
