@@ -5758,8 +5758,6 @@ dialog.gift-modal::backdrop {
   .ugc-product-link,
   .ugc-post-link,
   .wish-drawer-close,
-  .brand,
-  .event-empty-shop-link,
   .pdp-rating-summary,
   .pdp-ritual-item-name,
   .pdp-bundle-shop-link {
@@ -5779,8 +5777,6 @@ dialog.gift-modal::backdrop {
   .ugc-product-link::after,
   .ugc-post-link::after,
   .wish-drawer-close::after,
-  .brand::after,
-  .event-empty-shop-link::after,
   .pdp-rating-summary::after,
   .pdp-ritual-item-name::after,
   .pdp-bundle-shop-link::after {
@@ -5794,6 +5790,19 @@ dialog.gift-modal::backdrop {
     min-height: 100%;
     transform: translate(-50%, -50%);
     z-index: 1;
+  }
+
+  .site-header .brand {
+    min-width: var(--touch-target-min);
+    min-height: var(--touch-target-min);
+  }
+
+  .event-empty-shop-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--touch-target-min);
+    min-height: var(--touch-target-min);
   }
 
   /* Size announcement-bar links natively inside a 44px bar so .is-alternating

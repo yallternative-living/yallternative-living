@@ -63,10 +63,6 @@
     font-family: var(--font-body);
     font-size: 0.92rem;
 
-    @media (max-width: 600px) {
-      font-size: 16px; /* iOS Safari auto-zoom prevention */
-    }
-
     &::-webkit-search-cancel-button {
       cursor: pointer;
     }
@@ -278,10 +274,6 @@
     font-size: 0.88rem;
     cursor: pointer;
 
-    @media (max-width: 600px) {
-      font-size: 16px; /* iOS Safari auto-zoom prevention */
-    }
-
     &:focus-visible {
       outline: 2px solid var(--whiskey);
       outline-offset: 1px;
@@ -290,6 +282,15 @@
   }
 }
 
+@media (max-width: 767px), (pointer: coarse) {
+  .shop-controls .shop-search input,
+  .shop-search input,
+  .shop-controls .shop-sort select,
+  .shop-sort select,
+  .shop-sheet-group-scent select {
+    font-size: 16px; /* iOS Safari auto-zoom prevention */
+  }
+}
 
 /* Sits under the grid (shop.html), so the space goes above it. */
 .shop-policy-note {
