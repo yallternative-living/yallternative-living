@@ -1950,6 +1950,36 @@ async function testRoutes() {
     { kitSubscribeState: "inactive" }
   );
 
+  // Non-active Kit subscriber states (bounced, complained, cancelled, inactive without
+  // KIT_DOUBLE_OPT_IN) must return the same neutral 200 confirmation without minting a
+  // Stripe promotion code or sending a Resend welcome email.
+  for (const state of ["bounced", "complained", "cancelled", "inactive"]) {
+    const nonActiveEnv = await makeEnv({ KIT_API_KEY: "kit_test_key" });
+    await withMocks(
+      async (calls) => {
+        const res = await worker.fetch(
+          post("/api/newsletter-signup", { email_address: `${state}@example.com` }),
+          nonActiveEnv,
+          noCtx
+        );
+        eq(res.status, 200, `newsletter-signup returns neutral 200 for Kit "${state}" state`);
+        eq(
+          await res.json(),
+          { success: true, message: NEWSLETTER_SIGNED_UP_MESSAGE },
+          `newsletter-signup keeps neutral confirmation body for Kit "${state}" state`
+        );
+        eq(calls.kit.length, 1, `subscribes address in Kit for "${state}" state`);
+        eq(
+          calls.promoBodies.length,
+          0,
+          `does NOT mint a Stripe promotion code for Kit "${state}" state`
+        );
+        eq(calls.resend.length, 0, `does NOT send a Resend welcome email for Kit "${state}" state`);
+      },
+      { kitSubscribeState: state }
+    );
+  }
+
   // Public Kit form fallback when KIT_API_KEY is unset and KIT_FORM_ID is set
   const fallbackEnv = await makeEnv({ KIT_FORM_ID: "9867317" });
   await withMocks(async (calls) => {
