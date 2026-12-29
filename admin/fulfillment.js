@@ -1496,7 +1496,6 @@
     var cleaned = false;
     var printMediaQuery = null;
     var mediaListenerAttached = false;
-    var usesLegacyMediaListener = false;
 
     function onPrintMediaChange(event) {
       if (event && !event.matches) {
@@ -1516,16 +1515,8 @@
       window.removeEventListener("pagehide", cleanup);
       if (printMediaQuery && mediaListenerAttached) {
         mediaListenerAttached = false;
-        if (
-          !usesLegacyMediaListener &&
-          typeof printMediaQuery.removeEventListener === "function"
-        ) {
+        if (typeof printMediaQuery.removeEventListener === "function") {
           printMediaQuery.removeEventListener("change", onPrintMediaChange);
-        } else if (
-          usesLegacyMediaListener &&
-          typeof printMediaQuery.removeListener === "function"
-        ) {
-          printMediaQuery.removeListener(onPrintMediaChange);
         }
       }
     }
@@ -1536,15 +1527,9 @@
     if (typeof window.matchMedia === "function") {
       try {
         printMediaQuery = window.matchMedia("print");
-        if (printMediaQuery) {
-          if (typeof printMediaQuery.addEventListener === "function") {
-            printMediaQuery.addEventListener("change", onPrintMediaChange);
-            mediaListenerAttached = true;
-          } else if (typeof printMediaQuery.addListener === "function") {
-            printMediaQuery.addListener(onPrintMediaChange);
-            mediaListenerAttached = true;
-            usesLegacyMediaListener = true;
-          }
+        if (printMediaQuery && typeof printMediaQuery.addEventListener === "function") {
+          printMediaQuery.addEventListener("change", onPrintMediaChange);
+          mediaListenerAttached = true;
         }
       } catch (e) {
         printMediaQuery = null;

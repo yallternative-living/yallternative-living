@@ -558,8 +558,17 @@ console.log("--- 4b. Live Inventory Prep, Steppers & Market Post Red-Team Checks
       !printSheetHtmlSrc.includes("setTimeout(") &&
       printSheetHtmlSrc.includes('"afterprint"') &&
       printSheetHtmlSrc.includes('"pagehide"') &&
-      printSheetHtmlSrc.includes('matchMedia("print")'),
-    "printSheetHtml uses event-driven cleanup (afterprint, pagehide, matchMedia) with no fixed setTimeout"
+      printSheetHtmlSrc.includes('matchMedia("print")') &&
+      printSheetHtmlSrc.includes(
+        'printMediaQuery.addEventListener("change", onPrintMediaChange)'
+      ) &&
+      printSheetHtmlSrc.includes(
+        'printMediaQuery.removeEventListener("change", onPrintMediaChange)'
+      ) &&
+      !printSheetHtmlSrc.includes("addListener") &&
+      !printSheetHtmlSrc.includes("removeListener") &&
+      !printSheetHtmlSrc.includes("usesLegacyMediaListener"),
+    "printSheetHtml uses event-driven cleanup (afterprint, pagehide, matchMedia addEventListener/removeEventListener) with no fixed setTimeout or legacy MediaQueryList fallbacks"
   );
 
   const wipeFnStart = fulfillmentSrc.indexOf("function wipeWorkspacePii(");
