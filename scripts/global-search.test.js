@@ -20,8 +20,8 @@ const { createMockElement } = require("./lib/mock-dom.js");
 
 const mockDocument = {
   documentElement: createMockElement("html"),
-  getElementById: () => createMockElement("div"),
-  querySelector: () => createMockElement("div"),
+  getElementById: () => null,
+  querySelector: () => null,
   querySelectorAll: () => [],
   createElement: (tag) => createMockElement(tag),
   body: createMockElement("body"),
@@ -40,6 +40,16 @@ global.window = mockWindow;
 global.document = mockDocument;
 global.localStorage = mockWindow.localStorage;
 global.navigator = { userAgent: "node" };
+
+// Seed fixture catalog and events globals before loading the hydrated search index
+const fixtureProducts = JSON.parse(
+  fs.readFileSync(path.join(ROOT, "scripts", "fixtures", "catalog", "products.json"), "utf8")
+);
+const fixtureEvents = JSON.parse(
+  fs.readFileSync(path.join(ROOT, "scripts", "fixtures", "catalog", "events.json"), "utf8")
+);
+mockWindow.YL_PRODUCTS = structuredClone(fixtureProducts);
+mockWindow.YL_EVENTS = structuredClone(fixtureEvents);
 
 // Load search index data
 require(path.join(ROOT, "scripts", "fixtures", "catalog", "search-data.js"));
@@ -80,20 +90,29 @@ it("assets/js/search-data.js exists and defines window.YL_SEARCH_INDEX", () => {
 });
 
 it("search index contains products, journal, events, faq, and synonyms", () => {
-  const index = mainJs.getSearchIndex();
-  assert.ok(Array.isArray(index.products), "products must be an array");
+  const fixtureIndex = mainJs.getSearchIndex();
+  assert.ok(Array.isArray(fixtureIndex.products), "products must be an array");
   assert.ok(
-    index.products.length >= 19,
-    `products count expected >= 19, got ${index.products.length}`
+    fixtureIndex.products.length >= 19,
+    `products count expected >= 19, got ${fixtureIndex.products.length}`
   );
-  assert.ok(Array.isArray(index.journal), "journal must be an array");
-  assert.ok(index.journal.length >= 2, `journal count expected >= 2, got ${index.journal.length}`);
-  assert.ok(Array.isArray(index.events), "events must be an array");
-  assert.ok(index.events.length >= 4, `events count expected >= 4, got ${index.events.length}`);
-  assert.ok(Array.isArray(index.faq), "faq must be an array");
-  assert.ok(index.faq.length >= 5, `faq count expected >= 5, got ${index.faq.length}`);
+  assert.ok(Array.isArray(fixtureIndex.journal), "journal must be an array");
   assert.ok(
-    typeof index.synonyms === "object" && index.synonyms !== null,
+    fixtureIndex.journal.length >= 2,
+    `journal count expected >= 2, got ${fixtureIndex.journal.length}`
+  );
+  assert.ok(Array.isArray(fixtureIndex.events), "events must be an array");
+  assert.ok(
+    fixtureIndex.events.length >= 4,
+    `events count expected >= 4, got ${fixtureIndex.events.length}`
+  );
+  assert.ok(Array.isArray(fixtureIndex.faq), "faq must be an array");
+  assert.ok(
+    fixtureIndex.faq.length >= 5,
+    `faq count expected >= 5, got ${fixtureIndex.faq.length}`
+  );
+  assert.ok(
+    typeof fixtureIndex.synonyms === "object" && fixtureIndex.synonyms !== null,
     "synonyms must be an object"
   );
 });

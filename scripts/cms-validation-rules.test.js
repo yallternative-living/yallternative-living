@@ -3394,17 +3394,35 @@ console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews --
       "Non-gift-card products must not trigger gift card label validation"
     );
 
-    // Live yallternative-gift-card.json passes
-    const liveGiftCard = JSON.parse(
-      fs.readFileSync(path.join(ROOT, "assets/data/products/yallternative-gift-card.json"), "utf8")
+    // Fixture gift card product passes validateProductVariants
+    const fixtureCatalog = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "scripts/fixtures/catalog/products.json"), "utf8")
     );
-    const liveGcIssues = rules.validateProductVariants(liveGiftCard);
+    const fixtureGiftCard = fixtureCatalog.products.find((p) => p.id === "yallternative-gift-card");
+    assert.ok(fixtureGiftCard, "Fixture catalog must include yallternative-gift-card");
+    const fixtureGcIssues = rules.validateProductVariants(fixtureGiftCard);
     assert.strictEqual(
-      liveGcIssues.length,
+      fixtureGcIssues.length,
       0,
-      "Live yallternative-gift-card.json must pass validateProductVariants: " +
-        JSON.stringify(liveGcIssues)
+      "Fixture gift card must pass validateProductVariants: " + JSON.stringify(fixtureGcIssues)
     );
+
+    // Every live product JSON under assets/data/products/ passes validateProductVariants
+    const liveProductsDir = path.join(ROOT, "assets/data/products");
+    const liveProductFiles = fs
+      .readdirSync(liveProductsDir)
+      .filter((f) => f.endsWith(".json"))
+      .sort();
+    assert.ok(liveProductFiles.length > 0, "assets/data/products/ must contain product JSON files");
+    for (const file of liveProductFiles) {
+      const liveProd = JSON.parse(fs.readFileSync(path.join(liveProductsDir, file), "utf8"));
+      const liveProdIssues = rules.validateProductVariants(liveProd);
+      assert.strictEqual(
+        liveProdIssues.length,
+        0,
+        `Live product ${file} must pass validateProductVariants: ` + JSON.stringify(liveProdIssues)
+      );
+    }
 
     // 2. normalizeSquareSku
     assert.strictEqual(rules.normalizeSquareSku("  My   SKU-1  "), "my sku-1");
