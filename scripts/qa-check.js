@@ -3697,14 +3697,17 @@ if (
    removing the dead UI turned the gate red -- a test arguing for keeping a
    feature that mints money for free. Inverted: the assertion is now that the
    redeem path stays gone until a real server-side ledger exists. */
-var cartJsText = fs.readFileSync(path.join(ROOT, "assets/js/cart.js"), "utf8");
+var cartJsText =
+  fs.readFileSync(path.join(ROOT, "assets/js/cart.js"), "utf8") +
+  "\n" +
+  fs.readFileSync(path.join(ROOT, "assets/js/cart-drawer.js"), "utf8");
 var redeemMarkup = /data-redeem-points/.test(cartJsText);
 var redeemFetch = /fetch\s*\(\s*["'`][^"'`]*redeem-points/.test(cartJsText);
 if (!redeemMarkup && !redeemFetch) {
-  ok("cart.js ships no Alt-Points redeem button and never calls redeem-points");
+  ok("cart.js and cart-drawer.js ship no Alt-Points redeem button and never call redeem-points");
 } else {
   fail(
-    "assets/js/cart.js re-introduces Alt-Points redemption",
+    "assets/js/cart.js or assets/js/cart-drawer.js re-introduces Alt-Points redemption",
     [
       redeemMarkup ? "data-redeem-points markup found" : null,
       redeemFetch ? "fetch() to redeem-points found" : null
@@ -3763,6 +3766,7 @@ section("Every CMS feature switch is wired to real code");
       "assets/js/shop-tools.js",
       "assets/js/order-status.js",
       "assets/js/cart.js",
+      "assets/js/cart-drawer.js",
       "scripts/build-site-data.js"
     ]
       .map(function (f) {
@@ -8032,8 +8036,8 @@ section("Localization: dictionary coverage");
       keys: ["tpl.faqShowing", "tpl.faqShowingOne"]
     },
     {
-      surface: "Cart drawer milestones & options (cart.js)",
-      file: "assets/js/cart.js",
+      surface: "Cart drawer milestones & options (cart-drawer.js)",
+      file: "assets/js/cart-drawer.js",
       keys: [
         "cart.freeTrackedShipping",
         "cart.freePocketSalve",

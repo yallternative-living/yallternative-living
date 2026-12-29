@@ -3328,7 +3328,7 @@ async function main() {
       const applied = localStorage.getItem("yl_applied_promo");
       if (!foot || !applied) return null;
       const html = foot.innerHTML || "";
-      if (!html.includes("ALT5-NEW1")) return null;
+      if (!html.includes("ALT5-NEW1") || !html.includes("yl-cart-loyalty-vault")) return null;
       return {
         open: !!drawer,
         appliedCode: JSON.parse(applied).code,

@@ -503,6 +503,7 @@ const INTERACTIVE_STATES = [
     ],
     settle: 700,
     open: `
+      return (async function () {
       ${OPEN_HELPERS}
       /* An item, then the drawer -- an EMPTY drawer renders a sentence and one
          button and would scan clean while the 18 controls that matter (the
@@ -510,7 +511,23 @@ const INTERACTIVE_STATES = [
          were never built. */
       var add = assertPresent(".yl-add-item, [data-yl-add]", "an Add to Cart button");
       add.click();
-      var drawer = assertPresent("#yl-cart-drawer", "the cart drawer");
+      /* cart-drawer.js is lazy-loaded on first cart interaction; wait for the
+         drawer element to mount and open before asserting its controls. */
+      var deadline = Date.now() + 5000;
+      var drawer = null;
+      while (Date.now() < deadline) {
+        drawer = document.querySelector("#yl-cart-drawer");
+        if (
+          drawer &&
+          (drawer.matches(":popover-open") || drawer.getAttribute("data-open") === "true") &&
+          drawer.querySelector(".yl-cart-line") &&
+          drawer.querySelector(".yl-cart-checkout")
+        ) {
+          break;
+        }
+        await new Promise(function (r) { setTimeout(r, 25); });
+      }
+      drawer = assertPresent("#yl-cart-drawer", "the cart drawer");
       if (!drawer.matches(":popover-open") && drawer.getAttribute("data-open") !== "true") {
         throw new Error("the cart drawer did not open after Add to Cart");
       }
@@ -520,6 +537,7 @@ const INTERACTIVE_STATES = [
         "#yl-cart-drawer button, #yl-cart-drawer a[href], #yl-cart-drawer input," +
         " #yl-cart-drawer select, #yl-cart-drawer textarea"
       ).length + " controls";
+      })();
     `
   },
   {
