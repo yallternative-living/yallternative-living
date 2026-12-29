@@ -79,6 +79,7 @@ Beyond the verification pipeline above, `package.json` defines the remaining bui
 | `npm run i18n:coverage`   | `node scripts/i18n-coverage-report.js`                 | Measures live rendered text-node translation coverage (`changed text nodes / non-empty text nodes`) for a target locale (`--lang <code>`).                                       |
 | `npm run format`          | `prettier --write "scripts/**/*.js" "assets/js/*.js"`  | Formats JavaScript files across `scripts/` and `assets/js/` in place.                                                                                                            |
 | `npm run test:smoke`      | `node scripts/smoke-test.js`                           | Sub-three-second smoke gate run on every push and before heavier suites.                                                                                                         |
+| `npm run test:cms-schema` | `node scripts/validate-cms-content.js`                 | Validates every CMS-managed JSON file in `assets/data/` against `admin/config.yml` via Sveltia's `CMS.validateContent()` API and fails on schema drift or config warnings.       |
 | `npm run test:perf`       | `node scripts/perf-budget-check.js`                    | Minifies and gzips storefront assets and the Worker bundle to enforce per-file and core page-weight budgets.                                                                     |
 
 ### Page Weight Gate

@@ -106,6 +106,24 @@ logo:
   src: /assets/img/logo.png
   show_in_header: true
 
+# Brand theme tokens matching assets/css/styles.css (warm whiskey accent,
+# leather/parchment neutrals, self-hosted DM Sans & Gloock from admin.css).
+theme:
+  colors:
+    accent:
+      light: "#7f4a13"
+      dark: "#d69b5c"
+    neutral:
+      light: "#5b4d3d"
+      dark: "#4a3a2e"
+    background:
+      light: "#f1e9d8"
+      dark: "#17130f"
+  fonts:
+    body: "'DM Sans', system-ui, -apple-system, sans-serif"
+    heading: "'Gloock', Georgia, serif"
+  border_radius: 6
+
 # media_folder = where uploads are stored in the repo; public_folder = the path
 # written into products.json for each uploaded image. Both are /assets/img.
 # (The build's JSON-LD image URLs normalize a leading slash -- see the
@@ -143,7 +161,6 @@ media_libraries:
       folders: [global]
       slugify_filename: true
       max_file_size: 26214400 # 25 MB (25 * 1024 * 1024)
-      accept: "image/jpeg,image/png,image/webp,image/heic,image/heif"
       transformations:
         raster_image:
           format: webp
@@ -171,6 +188,8 @@ collections:
     summary: "{{name}} — ${{price}} ({{category}})"
     preview_path: "products/{{fields.id}}.html"
     aliases_field: false
+    pagination:
+      per_page: 25
     search_fields: [name, blurb, category, id]
     sortable_fields:
       fields: [name, price, stock, category]
@@ -361,9 +380,9 @@ collections:
                 label: "Option name"
                 widget: string
                 pattern:
-                  - "^(?!.*\\d(?! oz\\b)\\s*[oO][zZ]\\b)[^\\[\\]|]+$"
-                  - "Do not use [ ] or |, and write ounce sizes with one space and lowercase oz (e.g. 2 oz)."
-                hint: "e.g. 8 oz, Lavender, or Preset $25 for gift cards (gift card options must start with Preset $). Don't use [ ] or | — they break the cart."
+                  - "^[^\\[\\]|]+$"
+                  - "Do not use [ ] or | — they break the shopping cart."
+                hint: "e.g. 8 oz, Lavender, or Preset $25 for gift cards (gift card options must start with Preset $). Typing '2oz' is auto-tidied to '2 oz' on save. Don't use [ ] or | — they break the cart."
               - {
                   name: priceDelta,
                   label: "Price difference",
@@ -798,6 +817,8 @@ collections:
     summary: "{{title}} ({{date}})"
     preview_path: "journal/{{slug}}.html"
     aliases_field: false
+    pagination:
+      per_page: 25
     search_fields: [title, excerpt, tags]
     sortable_fields:
       fields: [date, title]
@@ -1155,8 +1176,8 @@ singletons:
               label: "Qualifying variant",
               widget: string,
               required: false,
-              pattern: ["^$|^(?!.*\\d(?! oz\\b)\\s*[oO][zZ]\\b)[^\\[\\]|]+$", "Write ounce sizes with one space and lowercase oz (e.g. 2 oz), without [ ] or |, or leave blank."],
-              hint: "e.g. 2 oz. Leave blank to count every size in the category."
+              pattern: ["^$|^[^\\[\\]|]+$", "Do not use [ ] or | — they break the shopping cart (or leave blank)."],
+              hint: "e.g. 2 oz (typing '2oz' is auto-tidied to '2 oz' on save). Leave blank to count every size in the category."
             }
           - {
               name: minQuantity,
@@ -1198,6 +1219,7 @@ singletons:
       - name: sales
         label: "Category sales"
         widget: list
+        required: false
         label_singular: Sale
         add_to_top: true
         collapsed: true
@@ -1723,7 +1745,7 @@ singletons:
               hint: "Optional final day for weekend events."
             }
           - { name: dateLabel, label: "Date as shown", widget: string, hint: "e.g. June 2026" }
-          - { name: emoji, widget: hidden, required: false }
+          - { name: emoji, widget: hidden }
           - { name: location, label: "Location", widget: string, required: false }
           - {
               name: venue,
@@ -1746,7 +1768,7 @@ singletons:
               required: false
             }
           - { name: type, label: "Type", widget: string, required: false }
-          - { name: url, widget: hidden, required: false }
+          - { name: url, widget: hidden }
           - {
               name: note,
               label: "Note",
@@ -1894,6 +1916,7 @@ singletons:
   - divider: true
   - name: content
     label: "Site Settings"
+    admin: true
     # Adds a "View on Live Site" button to this section's editor.
     preview_path: "index.html"
     icon: tune
@@ -2608,8 +2631,8 @@ singletons:
           # a Stripe secret key (sk_live_/sk_test_) in the public repo. Enforced
           # by SITE_ID_RULES in scripts/build-site-data.js. Left declared so the
           # CMS preserves saved values instead of dropping them.
-          - { name: stripePublishableKey, widget: hidden, required: false, default: "" }
-          - { name: turnstileSiteKey, widget: hidden, required: false, default: "" }
+          - { name: stripePublishableKey, widget: hidden, default: "" }
+          - { name: turnstileSiteKey, widget: hidden, default: "" }
 
           # --- Connection codes (paste once, rarely touched) ------------
           # Hidden on purpose: these are pasted once from another dashboard and
@@ -2913,7 +2936,7 @@ singletons:
             collapsed: true
             fields:
               - { name: giftSetsTitle, label: "“Gift Sets” heading", widget: string }
-              - { name: faqBannerTitle, widget: hidden, required: false }
+              - { name: faqBannerTitle, widget: hidden }
               - { name: customTitle, label: "Custom Orders band — heading", widget: string }
               - { name: customText, label: "Custom Orders band — text", widget: text }
               - { name: reviewsTitle, label: "“Customer Reviews” heading", widget: string }
@@ -3254,6 +3277,7 @@ singletons:
   # ==================================================================
   - name: quiz
     label: "Quiz"
+    admin: true
     # Adds a "View on Live Site" button to this section's editor.
     preview_path: "shop.html"
     icon: quiz
@@ -3284,7 +3308,7 @@ singletons:
         fields:
           - { name: title, label: "Question", widget: string }
           - { name: subtitle, label: "Question subtitle", widget: string, required: false }
-          - { name: step, widget: hidden, required: false }
+          - { name: step, widget: hidden }
           - name: type
             label: "Step mode"
             widget: select
@@ -3437,6 +3461,7 @@ singletons:
   # ==================================================================
   - name: socialFeed
     label: "Social Feed Backup"
+    admin: true
     preview_path: "index.html"
     icon: photo_library
     file: assets/data/social-feed.json

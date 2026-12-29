@@ -288,7 +288,7 @@ const stripeKeyField = siteFields.find((f) => f && f.name === "stripePublishable
 assert(
   Boolean(stripeKeyField) &&
     stripeKeyField.widget === "hidden" &&
-    stripeKeyField.required === false &&
+    stripeKeyField.required === undefined &&
     stripeKeyField.default === "",
   "admin/config.yml hides site.stripePublishableKey so Sveltia preserves saved values without exposing secret-key risk"
 );
@@ -297,7 +297,7 @@ const turnstileField = siteFields.find((f) => f && f.name === "turnstileSiteKey"
 assert(
   Boolean(turnstileField) &&
     turnstileField.widget === "hidden" &&
-    turnstileField.required === false &&
+    turnstileField.required === undefined &&
     turnstileField.default === "",
   "admin/config.yml hides site.turnstileSiteKey so Sveltia preserves saved values without exposing developer keys"
 );

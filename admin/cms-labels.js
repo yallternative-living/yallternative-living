@@ -4860,6 +4860,60 @@
     return out;
   }
 
+  /**
+   * Normalizes malformed ounce labels ("2oz", "2  oz", "2 OZ", "2oz Glass Jar")
+   * into the canonical single-space lowercase form ("2 oz", "2 oz Glass Jar").
+   * Leaves non-ounce strings and already-canonical values untouched.
+   */
+  function normalizeOzLabel(value) {
+    if (typeof value !== "string") return value;
+    return value.replace(/(\d)\s*oz\b/gi, "$1 oz");
+  }
+
+  /**
+   * Auto-tidies ounce spacing on product variant option labels
+   * (`variants.options[*].label`) and multi-buy deal qualifiers
+   * (`volumePricing[*].qualifyingVariant`) during preSave so typing "2oz"
+   * saves cleanly as "2 oz" instead of blocking the editor.
+   */
+  function normalizeOzLabelsInValue(data) {
+    if (!isRecordLike(data)) return data;
+    var out = data;
+
+    var variants = getField(out, "variants");
+    if (isRecordLike(variants)) {
+      var options = getField(variants, "options");
+      if (isListLike(options)) {
+        var nextOptions = updateListItems(options, function (opt) {
+          if (!isRecordLike(opt)) return opt;
+          var label = getField(opt, "label");
+          if (typeof label !== "string") return opt;
+          var normalized = normalizeOzLabel(label);
+          return normalized !== label ? setField(opt, "label", normalized) : opt;
+        });
+        if (nextOptions !== options) {
+          out = setField(out, "variants", setField(variants, "options", nextOptions));
+        }
+      }
+    }
+
+    var volumePricing = getField(out, "volumePricing");
+    if (isListLike(volumePricing)) {
+      var nextVolume = updateListItems(volumePricing, function (rule) {
+        if (!isRecordLike(rule)) return rule;
+        var qv = getField(rule, "qualifyingVariant");
+        if (typeof qv !== "string") return rule;
+        var normalized = normalizeOzLabel(qv);
+        return normalized !== qv ? setField(rule, "qualifyingVariant", normalized) : rule;
+      });
+      if (nextVolume !== volumePricing) {
+        out = setField(out, "volumePricing", nextVolume);
+      }
+    }
+
+    return out;
+  }
+
   function handlePreSaveNormalizeDecimals(event) {
     try {
       var entry = event && event.entry;
@@ -4868,6 +4922,7 @@
       if (!data) return;
       var nextData = normalizeDecimalsInValue(data, "");
       nextData = ensureAutoIdsInValue(nextData);
+      nextData = normalizeOzLabelsInValue(nextData);
       if (nextData !== data) return nextData;
     } catch (err) {
       if (typeof console !== "undefined" && console.warn) {
@@ -4949,6 +5004,7 @@
 
     var plainData = normalizeDecimalsInValue(toPlainValue(rawData), "");
     plainData = ensureAutoIdsInValue(plainData);
+    plainData = normalizeOzLabelsInValue(plainData);
     if (
       (target === "products" || target === "journal") &&
       plainData &&
@@ -5081,6 +5137,88 @@
     return true;
   }
 
+  /**
+   * Maps CmsValidationRules error issues into Sveltia CMS's
+   * `CMS.registerValidator()` return shape (`{ [dotKeyPath]: string[] }`).
+   * Bracket indices (`variants.options[0].priceDelta`) are converted to
+   * Sveltia dot paths (`variants.options.0.priceDelta`) so inline errors attach
+   * directly to the offending field.
+   */
+  function formatValidatorFieldErrors(errors) {
+    var map = {};
+    if (!Array.isArray(errors) || errors.length === 0) return map;
+    for (var i = 0; i < errors.length; i++) {
+      var issue = errors[i];
+      if (!issue || !issue.message) continue;
+      var rawPath = typeof issue.fieldPath === "string" ? issue.fieldPath.trim() : "";
+      var keyPath = rawPath
+        .replace(/\[(\d+)\]/g, ".$1")
+        .replace(/^\.+/, "");
+      var text = issue.fix ? issue.message + " " + issue.fix : issue.message;
+      if (!map[keyPath]) {
+        map[keyPath] = [text];
+      } else if (map[keyPath].indexOf(text) === -1) {
+        map[keyPath].push(text);
+      }
+    }
+    return map;
+  }
+
+  /**
+   * Draft-friendly inline field validator registered via Sveltia 5.22+'s
+   * `CMS.registerValidator()`. Under `editorial_workflow`, Sveltia skips this
+   * when saving an incomplete draft and runs it before Review / Ready / Publish.
+   * Normalizes decimals, auto-IDs, and ounce labels first so auto-tidied values
+   * like "2oz" never trigger false inline errors.
+   */
+  function handleCmsValidator(params) {
+    var rules = getValidationRules();
+    if (!rules || typeof rules.validateEntry !== "function") return undefined;
+    var opts = params || {};
+    var target =
+      opts.collection === "_singletons"
+        ? typeof opts.file === "string" && opts.file.trim()
+          ? opts.file.trim()
+          : null
+        : typeof opts.collection === "string" && opts.collection.trim()
+          ? opts.collection.trim()
+          : null;
+    if (!target || !opts.data || typeof opts.data !== "object") return undefined;
+
+    var plainData = normalizeDecimalsInValue(toPlainValue(opts.data), "");
+    plainData = ensureAutoIdsInValue(plainData);
+    plainData = normalizeOzLabelsInValue(plainData);
+    if (
+      (target === "products" || target === "journal") &&
+      plainData &&
+      typeof plainData === "object" &&
+      !plainData.id &&
+      typeof opts.slug === "string" &&
+      opts.slug.trim()
+    ) {
+      plainData = Object.assign({}, plainData, { id: opts.slug.trim() });
+    }
+
+    var ctx =
+      opts.context ||
+      (cachedValidationContext && !pendingBranchSyncIncomplete ? cachedValidationContext : {});
+    var result = rules.validateEntry(target, plainData, ctx);
+    if (!result || !Array.isArray(result.errors) || result.errors.length === 0) {
+      return undefined;
+    }
+    var fieldErrors = formatValidatorFieldErrors(result.errors);
+    return Object.keys(fieldErrors).length > 0 ? fieldErrors : undefined;
+  }
+
+  function registerCmsFieldValidator(cms) {
+    var api = cms || (typeof window !== "undefined" ? window.CMS : null);
+    if (!api || typeof api.registerValidator !== "function") return false;
+    api.registerValidator({
+      validate: handleCmsValidator
+    });
+    return true;
+  }
+
   function registerPostSaveLeaveHandler(cms) {
     var api = cms || (typeof window !== "undefined" ? window.CMS : null);
     if (!api || typeof api.registerEventListener !== "function") return false;
@@ -5160,6 +5298,7 @@
     observeViewportMeta();
     registerDecimalNormalizer();
     registerProductIdSync();
+    registerCmsFieldValidator();
     registerPreSaveValidator();
     registerPostSaveLeaveHandler();
     loadValidationContext();
@@ -5252,8 +5391,13 @@
       normalizeLeadingZeroDecimals: normalizeLeadingZeroDecimals,
       normalizeDecimalsInValue: normalizeDecimalsInValue,
       ensureAutoIdsInValue: ensureAutoIdsInValue,
+      normalizeOzLabel: normalizeOzLabel,
+      normalizeOzLabelsInValue: normalizeOzLabelsInValue,
       handlePreSaveNormalizeDecimals: handlePreSaveNormalizeDecimals,
       handlePreSaveValidate: handlePreSaveValidate,
+      formatValidatorFieldErrors: formatValidatorFieldErrors,
+      handleCmsValidator: handleCmsValidator,
+      registerCmsFieldValidator: registerCmsFieldValidator,
       registerDecimalNormalizer: registerDecimalNormalizer,
       slugifyProductId: slugifyProductId,
       handlePreSaveSyncProductId: handlePreSaveSyncProductId,

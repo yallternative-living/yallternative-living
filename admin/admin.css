@@ -1,3 +1,41 @@
+/* Self-hosted brand fonts used by Sveltia CMS's `theme.fonts` config (same-origin
+   'self', matching assets/css/styles.css with zero external font CDN requests). */
+@font-face {
+  font-family: "Gloock";
+  src: url("/assets/fonts/gloock-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Sans";
+  src: url("/assets/fonts/dm-sans-400.woff2") format("woff2");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Sans";
+  src: url("/assets/fonts/dm-sans-500.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Sans";
+  src: url("/assets/fonts/dm-sans-600.woff2") format("woff2");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "DM Sans";
+  src: url("/assets/fonts/dm-sans-700.woff2") format("woff2");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 /* Small, same-origin stylesheet for /admin (allowed by the admin CSP's
    style-src 'self'). It does not restyle Sveltia -- it fixes the collapsed
    object affordance and styles the integrated Orders & Fulfillment workspace

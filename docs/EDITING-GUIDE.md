@@ -28,7 +28,8 @@ Your dashboard is organized into clean, partitioned sections in the left sidebar
 2. **Markets & Pop-Ups** — Add upcoming pop-up markets, craft fairs, and Pride events. Upcoming dates display chronologically, and past appearances automatically archive themselves under "Where We've Been."
 3. **Customer Reviews** — Publish customer reviews and choose which glowing testimonials feature on the homepage carousel.
 
-### Global Configuration (Sections)
+### Global Configuration (Sections — under Administration → Site Settings)
+These technical settings live under **Administration → Site Settings** so your everyday sidebar stays focused on products, journal posts, sales, markets, and reviews:
 4. **Site Settings** — Update homepage hero copy, About page story, bio photos, logos, social share images, and toggle site features on or off.
 5. **Quiz** — The questions, answer options, and product recommendations behind the Apothecary Recommendation Quiz.
 6. **Social Feed Backup** — Backup Instagram posts shown in the homepage photo strip if the live Behold feed from `@yallternativeliving` is off, blank, or temporarily unreachable.

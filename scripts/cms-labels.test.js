@@ -8984,6 +8984,242 @@ assert(
     console.log("✓ Expanded live CMS claims banner & 70-rule copy-claims parity verified");
   }
 
+  // 12. Sveltia 5.26.2 UX upgrades: ounce auto-normalizer, CMS.registerValidator, theme, pagination, admin: true
+  console.log(
+    "--- 12. Testing Sveltia 5.26.2 UX upgrades (oz normalizer, registerValidator, config) ---"
+  );
+  {
+    assert.strictEqual(cmsLabels.normalizeOzLabel("2oz"), "2 oz", "normalizeOzLabel tidies '2oz'");
+    assert.strictEqual(
+      cmsLabels.normalizeOzLabel("2  OZ"),
+      "2 oz",
+      "normalizeOzLabel tidies '2  OZ'"
+    );
+    assert.strictEqual(
+      cmsLabels.normalizeOzLabel("4oz Glass Jar"),
+      "4 oz Glass Jar",
+      "normalizeOzLabel tidies embedded ounce label"
+    );
+    assert.strictEqual(
+      cmsLabels.normalizeOzLabel("0.5oz"),
+      "0.5 oz",
+      "normalizeOzLabel tidies decimal ounce label"
+    );
+    assert.strictEqual(
+      cmsLabels.normalizeOzLabel("Preset $25"),
+      "Preset $25",
+      "normalizeOzLabel leaves non-ounce labels unchanged"
+    );
+
+    const rawProduct = {
+      name: "Heal Salve",
+      variants: {
+        label: "Size",
+        options: [
+          { label: "2oz", priceDelta: 0 },
+          { label: "4  OZ Glass Jar", priceDelta: 8 }
+        ]
+      }
+    };
+    const normProduct = cmsLabels.normalizeOzLabelsInValue(rawProduct);
+    assert.strictEqual(
+      normProduct.variants.options[0].label,
+      "2 oz",
+      "normalizeOzLabelsInValue normalizes variants.options[0].label"
+    );
+    assert.strictEqual(
+      normProduct.variants.options[1].label,
+      "4 oz Glass Jar",
+      "normalizeOzLabelsInValue normalizes variants.options[1].label"
+    );
+    assert.strictEqual(
+      cmsLabels.normalizeOzLabelsInValue(normProduct),
+      normProduct,
+      "normalizeOzLabelsInValue returns the original reference when already canonical"
+    );
+
+    const rawStore = {
+      volumePricing: [
+        {
+          id: "salve-deal",
+          name: "Salves",
+          qualifyingVariant: "2oz",
+          minQuantity: 2,
+          unitPrice: 15
+        }
+      ]
+    };
+    const normStore = cmsLabels.normalizeOzLabelsInValue(rawStore);
+    assert.strictEqual(
+      normStore.volumePricing[0].qualifyingVariant,
+      "2 oz",
+      "normalizeOzLabelsInValue normalizes volumePricing[*].qualifyingVariant"
+    );
+
+    const preSaveNorm = cmsLabels.handlePreSaveNormalizeDecimals({
+      entry: {
+        data: {
+          price: ".50",
+          variants: { label: "Size", options: [{ label: "2oz", priceDelta: 0 }] }
+        }
+      }
+    });
+    assert.strictEqual(
+      preSaveNorm.variants.options[0].label,
+      "2 oz",
+      "handlePreSaveNormalizeDecimals auto-tidies '2oz' to '2 oz'"
+    );
+
+    // CMS.registerValidator() wiring and dot-path error mapping
+    let registeredValidator = null;
+    const okReg = cmsLabels.registerCmsFieldValidator({
+      registerValidator: (cfg) => {
+        registeredValidator = cfg;
+      }
+    });
+    assert.strictEqual(
+      okReg,
+      true,
+      "registerCmsFieldValidator registers via CMS.registerValidator"
+    );
+    assert(
+      registeredValidator && typeof registeredValidator.validate === "function",
+      "registerCmsFieldValidator passes a validate function"
+    );
+
+    const formatted = cmsLabels.formatValidatorFieldErrors([
+      {
+        fieldPath: "variants.options[0].priceDelta",
+        message: "Missing base option.",
+        fix: "Set one option to 0."
+      },
+      {
+        fieldPath: "price",
+        message: "Must be positive.",
+        fix: ""
+      }
+    ]);
+    assert.deepStrictEqual(
+      formatted,
+      {
+        "variants.options.0.priceDelta": ["Missing base option. Set one option to 0."],
+        price: ["Must be positive."]
+      },
+      "formatValidatorFieldErrors converts bracket indices to Sveltia dot keyPaths"
+    );
+
+    // Typing "2oz" on a valid product must not fail inline CMS.registerValidator (preSave auto-tidies it)
+    const validWith2oz = cmsLabels.handleCmsValidator({
+      collection: "products",
+      slug: "test-salve",
+      data: {
+        id: "test-salve",
+        name: "Test Salve",
+        category: "salves",
+        price: 16,
+        blurb: "Warm botanical salve.",
+        image: "/assets/img/logo.png",
+        ingredients: ["Shea butter"],
+        variants: { name: "Size", options: [{ label: "2oz", priceDelta: 0 }] }
+      }
+    });
+    assert.strictEqual(
+      validWith2oz,
+      undefined,
+      "handleCmsValidator allows '2oz' since preSave auto-tidies it to '2 oz'"
+    );
+
+    // Cart-breaking pipe character in variant label still surfaces inline on variants.options.0.label
+    const invalidPipeVariant = cmsLabels.handleCmsValidator({
+      collection: "products",
+      slug: "test-salve",
+      data: {
+        id: "test-salve",
+        name: "Test Salve",
+        category: "salves",
+        price: 16,
+        blurb: "Warm botanical salve.",
+        image: "/assets/img/logo.png",
+        ingredients: ["Shea butter"],
+        variants: { name: "Size", options: [{ label: "2 oz | promo", priceDelta: 0 }] }
+      }
+    });
+    assert(
+      invalidPipeVariant &&
+        Array.isArray(invalidPipeVariant["variants.options.0.label"]) &&
+        invalidPipeVariant["variants.options.0.label"].length > 0,
+      "handleCmsValidator reports inline error on 'variants.options.0.label' for forbidden pipe character"
+    );
+
+    // Genuine error (price <= 0) must surface inline on the 'price' keyPath
+    const invalidPrice = cmsLabels.handleCmsValidator({
+      collection: "products",
+      slug: "test-salve",
+      data: {
+        id: "test-salve",
+        name: "Test Salve",
+        category: "salves",
+        price: 0,
+        blurb: "Warm botanical salve.",
+        image: "/assets/img/logo.png",
+        ingredients: ["Shea butter"]
+      }
+    });
+    assert(
+      invalidPrice && Array.isArray(invalidPrice.price) && invalidPrice.price.length > 0,
+      "handleCmsValidator reports inline error on 'price' keyPath for non-positive price"
+    );
+
+    // Config assertions for Sveltia 5.26.2 theme, pagination, admin: true singletons, and schema hygiene
+    const freshConfig = yaml.load(fs.readFileSync(path.join(ROOT, "admin/config.yml"), "utf8"));
+    assert(
+      freshConfig.theme &&
+        freshConfig.theme.colors &&
+        freshConfig.theme.colors.accent &&
+        freshConfig.theme.colors.accent.light === "#7f4a13" &&
+        freshConfig.theme.colors.accent.dark === "#d69b5c" &&
+        freshConfig.theme.fonts &&
+        freshConfig.theme.fonts.body.includes("DM Sans") &&
+        freshConfig.theme.fonts.heading.includes("Gloock"),
+      "admin/config.yml configures Y'allternative brand theme colors and self-hosted fonts"
+    );
+    const prodsCol = freshConfig.collections.find((c) => c.name === "products");
+    const journalCol = freshConfig.collections.find((c) => c.name === "journal");
+    assert(
+      prodsCol &&
+        prodsCol.pagination &&
+        prodsCol.pagination.per_page === 25 &&
+        journalCol &&
+        journalCol.pagination &&
+        journalCol.pagination.per_page === 25,
+      "products and journal collections enable pagination (per_page: 25)"
+    );
+    const adminSingletons = freshConfig.singletons
+      .filter((s) => s && !s.divider && s.admin === true)
+      .map((s) => s.name);
+    assert.deepStrictEqual(
+      adminSingletons,
+      ["content", "quiz", "socialFeed"],
+      "technical singletons (content, quiz, socialFeed) set admin: true to move under Administration -> Site Settings"
+    );
+    const everydaySingletons = freshConfig.singletons
+      .filter((s) => s && !s.divider && s.admin !== true)
+      .map((s) => s.name);
+    assert.deepStrictEqual(
+      everydaySingletons,
+      ["storeConfig", "events", "reviews"],
+      "everyday store operations singletons remain in the primary sidebar"
+    );
+    const storeConfigSingleton = freshConfig.singletons.find((s) => s && s.name === "storeConfig");
+    const salesField = storeConfigSingleton.fields.find((f) => f && f.name === "sales");
+    assert.strictEqual(
+      salesField && salesField.required,
+      false,
+      "storeConfig.sales sets required: false so an empty sales list validates cleanly"
+    );
+    console.log("✓ Sveltia 5.26.2 UX upgrades verified");
+  }
+
   console.log("==================================================");
   console.log("CMS Labels & Category Resolution: All tests passed.");
   console.log("==================================================");
