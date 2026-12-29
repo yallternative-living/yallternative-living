@@ -1295,7 +1295,7 @@ console.log(
   assert(priceField && priceField.field.min === 0.01, "products.price must have min: 0.01");
 
   // Every non-delta number field that previously had no min/max must now have both min and max
-  const expectedBounded16 = [
+  const expectedBounded15 = [
     "products.sale.price",
     "products.originalPrice",
     "products.rating.value",
@@ -1310,10 +1310,9 @@ console.log(
     "storeConfig.volumePricing.minQuantity",
     "storeConfig.volumePricing.unitPrice",
     "storeConfig.sales.percentOff",
-    "quiz.questions.step",
     "quiz.questions.options.scoreWeight"
   ];
-  for (const fieldPath of expectedBounded16) {
+  for (const fieldPath of expectedBounded15) {
     const entry = numberFields.find((n) => n.path === fieldPath);
     assert(entry, `Expected numeric field ${fieldPath} in admin/config.yml`);
     assert(

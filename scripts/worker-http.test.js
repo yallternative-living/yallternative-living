@@ -29,6 +29,7 @@ function req(headers) {
 
 async function runWorkerHttpTests() {
   const {
+    ALLOWED_ORIGINS,
     clientIp,
     stripControlChars,
     cleanText,
@@ -38,8 +39,56 @@ async function runWorkerHttpTests() {
     ClientError,
     readJson,
     isFormContentType,
-    readRequestBody
+    readRequestBody,
+    resolveSiteOrigin
   } = await import("../workers/routes/http.js");
+
+  // resolveSiteOrigin: trims whitespace, strips trailing slashes, falls back to ALLOWED_ORIGINS[0]
+  eq(
+    resolveSiteOrigin({ SITE_ORIGIN: "https://staging--yallternativeliving.netlify.app" }),
+    "https://staging--yallternativeliving.netlify.app",
+    "resolveSiteOrigin returns configured env.SITE_ORIGIN"
+  );
+  eq(
+    resolveSiteOrigin({ SITE_ORIGIN: "  https://staging.example.com///  " }),
+    "https://staging.example.com",
+    "resolveSiteOrigin trims outer whitespace and strips trailing slashes from env.SITE_ORIGIN"
+  );
+  eq(
+    resolveSiteOrigin("https://preview.example.com/"),
+    "https://preview.example.com",
+    "resolveSiteOrigin accepts a raw origin string and strips trailing slash"
+  );
+  eq(
+    resolveSiteOrigin({ SITE_ORIGIN: "   " }),
+    ALLOWED_ORIGINS[0],
+    "resolveSiteOrigin falls back to ALLOWED_ORIGINS[0] for whitespace-only SITE_ORIGIN"
+  );
+  eq(
+    resolveSiteOrigin({ SITE_ORIGIN: " /// " }),
+    ALLOWED_ORIGINS[0],
+    "resolveSiteOrigin falls back to ALLOWED_ORIGINS[0] for slashes-only SITE_ORIGIN"
+  );
+  eq(
+    resolveSiteOrigin({}),
+    ALLOWED_ORIGINS[0],
+    "resolveSiteOrigin falls back to ALLOWED_ORIGINS[0] when SITE_ORIGIN is absent"
+  );
+  eq(
+    resolveSiteOrigin(null),
+    ALLOWED_ORIGINS[0],
+    "resolveSiteOrigin falls back to ALLOWED_ORIGINS[0] for null"
+  );
+  eq(
+    resolveSiteOrigin(undefined),
+    ALLOWED_ORIGINS[0],
+    "resolveSiteOrigin falls back to ALLOWED_ORIGINS[0] for undefined"
+  );
+  eq(
+    resolveSiteOrigin({ SITE_ORIGIN: 12345 }),
+    ALLOWED_ORIGINS[0],
+    "resolveSiteOrigin falls back to ALLOWED_ORIGINS[0] for non-string SITE_ORIGIN"
+  );
 
   // clientErrorBody: the shopper-safe body -- the message, plus any details a
   // ClientError carried, and never a `details` key that overwrites the message.

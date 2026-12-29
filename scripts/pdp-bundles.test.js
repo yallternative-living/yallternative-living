@@ -460,11 +460,11 @@ assert(
   assert(fixtureRitual >= 8, `Fixture catalog has ${fixtureRitual} PDPs with ritual pairings`);
 }
 
-/* 3. Verify main.js hash regex and pdp.css rules */
-const mainSrc = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
+/* 3. Verify shop-filters.js hash regex and pdp.css rules */
+const shopFiltersSrc = fs.readFileSync(path.join(ROOT, "assets/js/shop-filters.js"), "utf8");
 assert(
-  mainSrc.includes("/^#(?:set|bundle)-([a-z0-9-]+)$/"),
-  "main.js showSetFromHash resolves both #set-<id> and #bundle-<id>"
+  shopFiltersSrc.includes("/^#(?:set|bundle)-([a-z0-9-]+)$/"),
+  "shop-filters.js showSetFromHash resolves both #set-<id> and #bundle-<id>"
 );
 
 const pdpCss = fs.readFileSync(path.join(ROOT, "assets/css/pdp.css"), "utf8");

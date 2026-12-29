@@ -292,7 +292,12 @@ async function run() {
         String(focusAfterSelect)
       );
       await clickCentered(page, "#customBoxAdd");
-      await page.waitForFunction(() => window.YLCart.items().length === 1, { timeout: 5000 });
+      await page.waitForFunction(
+        () =>
+          window.YLCart.items().length === 1 &&
+          Boolean(document.querySelector(".yl-cart-line-contents")),
+        { timeout: 5000 }
+      );
       const added = await page.evaluate(() => {
         const line = window.YLCart.items()[0];
         const contents = document.querySelector(".yl-cart-line-contents");

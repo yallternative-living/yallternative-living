@@ -5,7 +5,7 @@
  */
 
 /** @const {string} Cache name key, updated on assets release. */
-const CACHE_NAME = "yallternative-cache-v6c6cac2382f9";
+const CACHE_NAME = "yallternative-cache-vb8cb7ad4712a";
 
 /**
  * The site not-found page is deliberately NOT on this list. A host answers a
@@ -38,6 +38,8 @@ const ASSETS_TO_CACHE = [
   '/assets/css/styles.css',
   '/assets/css/cart.css',
   '/assets/css/shop.css',
+  '/assets/css/quiz.css',
+  '/assets/css/gift-card.css',
   '/assets/css/pdp.css',
   '/assets/js/dispatch.js',
   '/assets/js/storefront-utils.js',

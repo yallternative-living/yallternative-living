@@ -1,0 +1,376 @@
+/* ---- shop.html & products/yallternative-gift-card.html: gift card configurator ---- */
+
+/* ── Gift Card Widget ─────────────────── */
+/* The widget is a two-column grid with THREE children, and auto-placement
+   gave the terms note the whole right column (84px tall, ~400px of dead
+   space beneath it) while the controls were pushed onto row 2 inside the
+   narrow 296px track -- which is why the email/name inputs rendered 141px
+   wide and Add to Cart fell below the fold (live audit M3). Place all three
+   explicitly: preview and controls side by side, terms note underneath. */
+.gift-card-widget > .gift-card-preview {
+  grid-column: 1;
+  grid-row: 1;
+}
+
+.gift-card-widget > .gift-card-controls {
+  grid-column: 2;
+  grid-row: 1;
+  /* A grid item's automatic minimum size defaults to its content's
+     min-content width, which -- combined with the CTA button's
+     white-space: nowrap -- floored this column at "Add $500 Gift Card to
+     Cart" (309px) and pushed everything in it past the card's right edge
+     below ~430px wide (audit H1). min-width: 0 lets the column actually
+     shrink to the track size the grid gives it. */
+  min-width: 0;
+}
+
+.gift-card-widget > .gift-terms-note {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  margin: 0;
+}
+
+.gift-card-widget {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(320px, 1.6fr);
+  gap: 28px 36px;
+  background: var(--ink);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-large);
+  padding: 36px;
+  max-width: 920px;
+  margin: 24px auto 0;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+  align-items: start;
+}
+.gift-card-preview {
+  aspect-ratio: 1.586;
+  background: var(--ink) url("../img/gift-card.png") no-repeat center center / cover;
+  border: 1.5px solid #d69b5c;
+  border-radius: 16px;
+  /* % padding, plus container-type below: both resolve against this box's
+     own width, and because the aspect-ratio above is locked, a fraction of
+     the width is also a fixed fraction of the height at every size --
+     unlike the fixed 16px/18px this replaces, which was fine at the
+     ~340px+ preview widths it was written for but ate into the artwork's
+     empty top band once the preview shrank under ~260px wide (audit M1). */
+  padding: 2.5% 4%;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  color: #f3ead9;
+  position: relative;
+  overflow: hidden;
+  box-shadow:
+    0 16px 36px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+.gift-card-preview::after {
+  content: "";
+  position: absolute;
+  top: -50%;
+  right: -50%;
+  width: 100%;
+  height: 100%;
+  background: radial-gradient(circle, rgba(214, 155, 92, 0.1) 0%, transparent 70%);
+  pointer-events: none;
+}
+/* Only the amount chip lives here now, pinned to the top-right corner where
+   a card's value is printed; the boxed "DIGITAL GIFT CARD" label that used
+   to share the row overlapped the artwork's wordmark and repeated the
+   section heading. */
+.card-brand-top {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  width: 100%;
+  z-index: 2;
+}
+.card-amount-large {
+  /* cqi: a % of the preview's own width via the container-type set on
+     .gift-card-preview above. A fixed 1.35rem/29.6px-tall chip 16px off
+     the corner was already 9px into the artwork's "Y'ALLTERNATIVE" wordmark
+     arc (which starts at 26.5% of the card's height -- measured with sharp
+     against assets/img/gift-card.png, 1024x646) once the preview dropped
+     under ~260px wide, and the overlap only grew as the card kept shrinking
+     (audit M1). Scaling with the card instead of the viewport keeps the
+     chip's footprint the same ~15-19% of the card's height at every size
+     from a stacked-mobile 208px preview up past a two-column 620px one, well
+     clear of the 26.5% line with margin to spare.  */
+  font-size: 5cqi;
+  font-weight: 400;
+  font-family: var(--font-display);
+  color: #d69b5c;
+  background: rgba(18, 14, 11, 0.88);
+  border: 1px solid rgba(214, 155, 92, 0.45);
+  padding: 1.8cqi 4cqi;
+  border-radius: 6px;
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+  margin: 0;
+  z-index: 2;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+/* Controls */
+.gift-card-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  text-align: left;
+}
+.gift-amount-fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-inline-size: 0;
+}
+.gift-section-label {
+  display: block;
+  padding: 0;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--paper);
+  margin-bottom: 10px;
+}
+.gift-balance-label {
+  flex: 1 0 100%;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--paper);
+  text-align: left;
+}
+#checkBalanceSubmitBtn[aria-disabled="true"] {
+  opacity: 0.65;
+  cursor: progress;
+}
+.preset-grid {
+  display: grid;
+  /* minmax(0, 1fr): a bare `1fr` track keeps an implicit min-content floor,
+     so the one unbreakable word in "Personnalisé" / "カスタム" forced that
+     column wider and squeezed "$25" down to 42.8px in es/fr/ja at <=768px
+     (audit M4). minmax(0, 1fr) removes the floor so all five columns stay
+     equal and the long label wraps or shrinks instead. */
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+}
+.preset-btn {
+  background: var(--ink-3);
+  border: 1px solid var(--control-border);
+  color: var(--paper);
+  border-radius: var(--radius);
+  /* 4px horizontal was tight enough that "Custom" (54.8px unwrapped) missed
+     its 54px content box (64px column - padding - the 1px border each
+     side) by 0.8px and broke mid-word into "Custo"/"m" the moment M4's
+     minmax(0, 1fr) let the column shrink to match its siblings, instead of
+     the old auto-widened floor. 2px gives EN "Custom" room to stay on one
+     line while still letting a longer translation (es "Personalizado", fr
+     "Personnalisé", ja "カスタム") wrap without clipping. */
+  padding: 10px 2px;
+  font-weight: 600;
+  font-size: 0.92rem;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  min-width: 0;
+  min-height: var(--touch-target-min, 44px);
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.preset-btn:hover {
+  border-color: var(--whiskey);
+  color: var(--whiskey);
+  background: oklch(from var(--whiskey) l c h / 0.1);
+}
+.preset-btn.active {
+  background: var(--whiskey);
+  border-color: var(--whiskey);
+  color: var(--ink);
+  box-shadow: 0 2px 10px oklch(from var(--whiskey) l c h / 0.35);
+}
+.pdp-layout-gc .preset-btn {
+  border-radius: 999px;
+  background: var(--ink);
+}
+.pdp-layout-gc .preset-btn.active {
+  background: var(--rose-dim);
+  border-color: var(--rose-dim);
+  color: #fff;
+  box-shadow: none;
+}
+
+.custom-input-wrap {
+  margin-top: 10px;
+}
+.custom-input-wrap label {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--paper-dim);
+  display: block;
+  margin-bottom: 4px;
+}
+/* Field and its hint on one wrapping row: side by side where the column
+   allows, hint under the field where it does not. The field is sized for its
+   widest value ("$500"), not the old 180px, so the hint fits beside it on a
+   desktop; `flex: 1 1 15ch` lets the hint drop below on a phone instead of
+   squeezing. */
+.custom-amount-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+.custom-amount-row .muted {
+  flex: 1 1 15ch;
+  font-size: 0.8rem;
+  margin: 0;
+}
+.custom-amount-input-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  width: 132px;
+}
+.custom-amount-input-wrap .currency-prefix {
+  position: absolute;
+  left: 12px;
+  color: var(--whiskey);
+  font-weight: 700;
+  pointer-events: none;
+}
+.custom-amount-input-wrap input {
+  padding: 10px 14px 10px 26px;
+  min-height: var(--touch-target-min, 44px);
+  background: var(--ink-2);
+  border: 1px solid var(--control-border);
+  color: var(--paper);
+  border-radius: var(--radius);
+  font-size: 1rem;
+  font-weight: 600;
+  width: 100%;
+}
+.custom-amount-input-wrap input:focus-visible {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  border-color: var(--whiskey);
+  box-shadow: var(--focus-ring-shadow);
+}
+
+.gift-fields-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.gift-card-controls .field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gift-card-controls .field label {
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--paper-dim);
+}
+.gift-card-controls .field label .required-star {
+  color: var(--whiskey);
+}
+.gift-card-controls .field label .optional-tag {
+  color: var(--paper-dim);
+  font-weight: 400;
+  font-size: 0.75rem;
+}
+.gift-card-controls .field input,
+.gift-card-controls .field textarea {
+  width: 100%;
+  padding: 10px 14px;
+  background: var(--ink-2);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  color: var(--paper);
+  font-size: 0.9rem;
+  font-family: inherit;
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+.gift-card-controls .field input {
+  min-height: var(--touch-target-min, 44px);
+}
+.gift-card-controls .field input:focus,
+.gift-card-controls .field textarea:focus {
+  outline: none;
+  border-color: var(--whiskey);
+  box-shadow: 0 0 0 3px oklch(from var(--whiskey) l c h / 0.15);
+}
+
+.gift-card-actions {
+  display: flex;
+  gap: 12px;
+  margin-top: 10px;
+}
+.gift-card-actions button {
+  margin: 0;
+  width: 100%;
+  min-height: 48px;
+  font-size: 0.95rem;
+  font-weight: 700;
+  /* This CTA is always full-width (width: 100% above), so there is never a
+     visual reason for `.btn`'s global white-space: nowrap to hold its label
+     on one line -- it only did the opposite job here: forcing this column
+     to a min-content width of 296-309px ("Add $500 Gift Card to Cart") and
+     pushing the whole widget past the card's edge from ~361px to ~430px
+     wide, a band `.btn`'s own <=360px wrap rule doesn't reach (audit H1).
+     Let it wrap at any width. */
+  white-space: normal;
+  min-width: 0;
+}
+
+@media (max-width: 768px) {
+  .gift-card-widget {
+    /* minmax(0, 1fr): a bare `1fr` track still floors at its content's
+       min-content width, which is exactly the overflow H1 found -- the
+       track would not shrink below the CTA button's unwrapped text even
+       after the button itself was told to wrap, because the grid item's
+       own automatic minimum size follows the same rule one level up. */
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+    padding: 24px;
+  }
+  /* One column: let the three children fall back to DOM order. */
+  .gift-card-widget > .gift-card-preview,
+  .gift-card-widget > .gift-card-controls,
+  .gift-card-widget > .gift-terms-note {
+    grid-column: 1;
+    grid-row: auto;
+  }
+  .preset-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .gift-fields-grid {
+    grid-template-columns: 1fr;
+  }
+}
+@media (max-width: 600px) {
+  .gift-card-actions {
+    flex-direction: column;
+  }
+}
+
+@media (forced-colors: active) {
+  .preset-btn {
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+    box-shadow: none;
+  }
+
+  .preset-btn.active {
+    forced-color-adjust: none;
+    background-color: Highlight;
+    color: HighlightText;
+    border: 2px solid Highlight;
+  }
+}

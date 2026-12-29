@@ -87,8 +87,7 @@ jobs:
           persist-credentials: false
 
       # No Chrome and no site build: this job reads two versions of five JSON
-      # files. .github/actions/setup-site exists for the bots that render the
-      # site; using it here would install a 150MB browser to read a diff.
+      # files, so skip Puppeteer's ~150MB Chromium download.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24.20.0"
@@ -188,7 +187,7 @@ jobs:
         run: cat "$REPORT_MD" >> "$GITHUB_STEP_SUMMARY"
 
       # She will not open a GitHub issue, so the note is emailed. Resend is the
-      # provider the site already uses (workers/submit-form.js); the sender must
+      # provider the site already uses (workers/routes/contact.js); the sender must
       # be an address that account has VERIFIED, which is why it is a repository
       # variable and not a literal. RESEND_API_KEY is on this step and nowhere
       # else. The script exits 0 whether it sent, skipped or failed: an email

@@ -1548,4 +1548,20 @@ body.shop-sheet-open {
   }
 }
 
+/* A product card's Add to Cart is a primary touch target on a phone. */
+@media (max-width: 768px) {
+  .card .yl-add-item {
+    min-height: 44px;
+  }
+}
+
+/* Landing on shop.html#<product-id> (every generated product page
+   redirects there) scrolls the card into view and marks it for a moment. */
+.card.is-deep-linked {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 4px;
+  transition: outline-color 0.6s ease;
+}
+
+
 

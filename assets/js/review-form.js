@@ -106,9 +106,7 @@
     function mergeReviewPhotos(existingFiles, incomingFiles) {
       var existing = Array.isArray(existingFiles) ? existingFiles.slice() : [];
       var incoming =
-        incomingFiles && typeof incomingFiles.length === "number"
-          ? Array.prototype.slice.call(incomingFiles)
-          : [];
+        incomingFiles && typeof incomingFiles.length === "number" ? Array.from(incomingFiles) : [];
       var total = 0;
       for (var k = 0; k < existing.length; k++) {
         total += Number(existing[k] && existing[k].size) || 0;

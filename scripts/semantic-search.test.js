@@ -309,7 +309,10 @@ console.log("🔍 TESTING SHOP-GRID QUICK-FILTER SYNONYM TABLE (buildFilters)");
 console.log("===============================================================\n");
 
 function loadShopGridSearchEngine() {
-  const src = require("fs").readFileSync(path.join(ROOT, "assets", "js", "main.js"), "utf8");
+  const src = require("fs").readFileSync(
+    path.join(ROOT, "assets", "js", "shop-filters.js"),
+    "utf8"
+  );
   const startMarker = "var STOPWORDS = new Set([";
   const fnMarker = "function matchesQuery(p, qContext) {";
   const startIdx = src.indexOf(startMarker);

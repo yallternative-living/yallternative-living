@@ -245,8 +245,8 @@ test("detects undocumented scheduled() cron job in workers/checkout.js", () => {
     copyRel(dir, "workers/README.md");
     const src = fs.readFileSync(checkoutPath, "utf8");
     const mutated = src.replace(
-      '          ["email queue drain", () => jobs.drainEmailQueue(env, ctx)]',
-      '          ["undocumented nightly job", async () => {}],\n          ["email queue drain", () => jobs.drainEmailQueue(env, ctx)]'
+      '          ["email queue drain", () => drainEmailQueue(env, ctx)]',
+      '          ["undocumented nightly job", async () => {}],\n          ["email queue drain", () => drainEmailQueue(env, ctx)]'
     );
     assert.notStrictEqual(mutated, src, "cron mutation must apply");
     fs.writeFileSync(checkoutPath, mutated, "utf8");
@@ -320,6 +320,7 @@ test("detects undocumented browser analytics events in main.js and telemetry.js"
       "assets/js/cart.js",
       "assets/js/buy-now.js",
       "assets/js/shop-tools.js",
+      "assets/js/apothecary-quiz.js",
       "assets/js/thank-you.js",
       "assets/js/translator.js",
       "docs/ANALYTICS.md"
@@ -2547,7 +2548,7 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
       "docs/EDITING-GUIDE.md",
       "admin/help.html",
       "workers/checkout.js",
-      "assets/js/shop-tools.js",
+      "assets/js/apothecary-quiz.js",
       "admin/index.html",
       "admin/fulfillment.js"
     ].forEach((rel) => copyRel(dir, rel));
@@ -2718,8 +2719,8 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
       expectedToken: "MAX_GIFT_CARDS_PER_ORDER"
     },
     {
-      name: "removed excludedAllergens from assets/js/shop-tools.js",
-      file: "assets/js/shop-tools.js",
+      name: "removed excludedAllergens from assets/js/apothecary-quiz.js",
+      file: "assets/js/apothecary-quiz.js",
       mutate: (src) => src.replace(/\bexcludedAllergens\b/g, "removedParam"),
       expectedToken: "excludedAllergens"
     },

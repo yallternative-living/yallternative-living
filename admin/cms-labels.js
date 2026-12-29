@@ -44,7 +44,19 @@
   var REVIEW_PROMPT_REPLACEMENT =
     "Saved! Changes wait 3 min to batch together, then take ~5–10 min to go live — or tap 'Publish Now' to push live right away.";
   var PRE_SAVE_BLOCKED_PREFIX = "Save blocked — ";
-  var USER_STORAGE_KEY = "sveltia-cms.user";
+  var adminSession = (function () {
+    if (typeof window !== "undefined" && window && window.YL_ADMIN_SESSION) {
+      return window.YL_ADMIN_SESSION;
+    }
+    if (typeof require === "function") {
+      try {
+        return require("./admin-session.js");
+      } catch (e) {
+        return null;
+      }
+    }
+    return null;
+  })();
   var AUTO_DISPATCH_FP_KEY = "yl.cms.lastAutoDispatchFp";
   var DEFAULT_REPO = "yallternative-living/yallternative-living";
   var DEFAULT_BRANCH = "main";
@@ -95,100 +107,46 @@
      file has been read, which leaves the entry visible. */
   var journalEnabled = null;
 
+  var JARGON_REPLACEMENTS = {
+    "Edit Slug": "Edit Web Address",
+    "Edit slug": "Edit web address",
+    Slug: "Web Address",
+    "The slug cannot be empty.": "The web address cannot be empty.",
+    "The slug cannot contain special characters, including slashes and spaces.":
+      "The web address cannot contain special characters, including slashes and spaces.",
+    "This slug is used for another entry.": "This web address is already used for another entry.",
+    "Revert All Changes": "Discard All Changes",
+    "Revert Changes": "Discard Changes",
+    "View in Repository": "View on GitHub",
+    "Show Second Pane": "Show Side-by-Side Preview",
+    "Swap Panes": "Swap Preview Sides",
+    "Editorial Workflow": "Pending Publishes",
+    "Unpublished Entries": "Waiting to Go Live",
+    "Send for Review": "Ready to Publish",
+    [REVIEW_PROMPT_TEXT]: REVIEW_PROMPT_REPLACEMENT,
+    "Enter your token below. It must have read/write access to the repository content. Since Editorial Workflow is enabled, it must also have read/write access to pull requests.":
+      "Paste your backup access key below to sign in to the shop editor. Only use this backup option if Sign In with GitHub is unavailable.",
+    "Enter your token below. It must have read/write access to the repository content.":
+      "Paste your backup access key below to sign in to the shop editor.",
+    "Since Editorial Workflow is enabled, it must also have read/write access to pull requests.":
+      "Only use this backup option if Sign In with GitHub is unavailable.",
+    "You can generate a token on the": "Need a backup key? Create one on your"
+  };
+
+  var NAV_JARGON_REPLACEMENTS = {
+    Assets: "Photos & Media",
+    Contents: "Shop & Pages"
+  };
+
   function replaceJargonInText(rawText, options) {
     if (!rawText || typeof rawText !== "string") return rawText;
     var clean = rawText.replace(ISOLATE, "").trim();
-    if (!clean) return rawText;
-    var allowNav = !options || options.allowNav !== false;
-
-    if (clean === "Edit Slug") {
-      return rawText.replace("Edit Slug", "Edit Web Address");
-    }
-    if (clean === "Edit slug") {
-      return rawText.replace("Edit slug", "Edit web address");
-    }
-    if (clean === "Slug") {
-      return rawText.replace("Slug", "Web Address");
-    }
-    if (clean === "The slug cannot be empty.") {
-      return rawText.replace("The slug cannot be empty.", "The web address cannot be empty.");
-    }
-    if (clean === "The slug cannot contain special characters, including slashes and spaces.") {
-      return rawText.replace(
-        "The slug cannot contain special characters, including slashes and spaces.",
-        "The web address cannot contain special characters, including slashes and spaces."
-      );
-    }
-    if (clean === "This slug is used for another entry.") {
-      return rawText.replace(
-        "This slug is used for another entry.",
-        "This web address is already used for another entry."
-      );
-    }
-    if (clean === "Revert All Changes") {
-      return rawText.replace("Revert All Changes", "Discard All Changes");
-    }
-    if (clean === "Revert Changes") {
-      return rawText.replace("Revert Changes", "Discard Changes");
-    }
-    if (clean === "View in Repository") {
-      return rawText.replace("View in Repository", "View on GitHub");
-    }
-    if (clean === "Show Second Pane") {
-      return rawText.replace("Show Second Pane", "Show Side-by-Side Preview");
-    }
-    if (clean === "Swap Panes") {
-      return rawText.replace("Swap Panes", "Swap Preview Sides");
-    }
-    if (clean === "Editorial Workflow") {
-      return rawText.replace("Editorial Workflow", "Pending Publishes");
-    }
-    if (clean === "Unpublished Entries") {
-      return rawText.replace("Unpublished Entries", "Waiting to Go Live");
-    }
-    if (clean === "Send for Review") {
-      return rawText.replace("Send for Review", "Ready to Publish");
-    }
-    if (clean === REVIEW_PROMPT_TEXT) {
-      return rawText.replace(REVIEW_PROMPT_TEXT, REVIEW_PROMPT_REPLACEMENT);
-    }
-    if (
-      clean ===
-      "Enter your token below. It must have read/write access to the repository content. Since Editorial Workflow is enabled, it must also have read/write access to pull requests."
-    ) {
-      return rawText.replace(
-        "Enter your token below. It must have read/write access to the repository content. Since Editorial Workflow is enabled, it must also have read/write access to pull requests.",
-        "Paste your backup access key below to sign in to the shop editor. Only use this backup option if Sign In with GitHub is unavailable."
-      );
-    }
-    if (clean === "Enter your token below. It must have read/write access to the repository content.") {
-      return rawText.replace(
-        "Enter your token below. It must have read/write access to the repository content.",
-        "Paste your backup access key below to sign in to the shop editor."
-      );
-    }
-    if (
-      clean ===
-      "Since Editorial Workflow is enabled, it must also have read/write access to pull requests."
-    ) {
-      return rawText.replace(
-        "Since Editorial Workflow is enabled, it must also have read/write access to pull requests.",
-        "Only use this backup option if Sign In with GitHub is unavailable."
-      );
-    }
-    if (clean === "You can generate a token on the") {
-      return rawText.replace(
-        "You can generate a token on the",
-        "Need a backup key? Create one on your"
-      );
-    }
-    if (allowNav && clean === "Assets") {
-      return rawText.replace("Assets", "Photos & Media");
-    }
-    if (allowNav && clean === "Contents") {
-      return rawText.replace("Contents", "Shop & Pages");
-    }
-    return rawText;
+    var map = Object.hasOwn(JARGON_REPLACEMENTS, clean)
+      ? JARGON_REPLACEMENTS
+      : (!options || options.allowNav !== false) && Object.hasOwn(NAV_JARGON_REPLACEMENTS, clean)
+        ? NAV_JARGON_REPLACEMENTS
+        : null;
+    return map ? rawText.replace(clean, map[clean]) : rawText;
   }
 
   /**
@@ -654,30 +612,8 @@
     return GITHUB_API_DEFAULT;
   }
 
-  var cachedAdminSession = null;
-
-  function getAdminSession() {
-    if (typeof window !== "undefined" && window && window.YL_ADMIN_SESSION) {
-      return window.YL_ADMIN_SESSION;
-    }
-    if (cachedAdminSession) return cachedAdminSession;
-    if (typeof require === "function") {
-      try {
-        cachedAdminSession = require("./admin-session.js");
-        return cachedAdminSession;
-      } catch (e) {
-        return null;
-      }
-    }
-    return null;
-  }
-
   function readSveltiaToken(storage) {
-    var session = getAdminSession();
-    if (session && typeof session.readSveltiaToken === "function") {
-      return session.readSveltiaToken(storage);
-    }
-    return null;
+    return adminSession ? adminSession.readSveltiaToken(storage) : null;
   }
 
   function summarizePendingRefs(refs) {
@@ -1365,11 +1301,7 @@
   }
 
   function clearStaleSveltiaSession(storage) {
-    var session = getAdminSession();
-    if (session && typeof session.clearStaleSveltiaSession === "function") {
-      return session.clearStaleSveltiaSession(storage);
-    }
-    return false;
+    return adminSession ? adminSession.clearStaleSveltiaSession(storage) : false;
   }
 
   function enterExpiredSessionMode(token, options) {
@@ -1381,22 +1313,18 @@
     publishState.statusMessage = EXPIRED_SESSION_MESSAGE;
     publishState.statusTone = "error";
     renderPublishControl();
-    if (!opts.fromEvent) {
-      var session = getAdminSession();
-      if (session && typeof session.notifySessionExpired === "function") {
-        session.notifySessionExpired({
-          source: "cms-labels",
-          status: 401,
-          token: token || ""
-        });
-      }
+    if (!opts.fromEvent && adminSession) {
+      adminSession.notifySessionExpired({
+        source: "cms-labels",
+        status: 401,
+        token: token || ""
+      });
     }
   }
 
   function handleExpiredSessionSignIn() {
-    var session = getAdminSession();
-    if (session && typeof session.resetSessionAndReload === "function") {
-      session.resetSessionAndReload({ beforeReload: clearPublishTimers });
+    if (adminSession) {
+      adminSession.resetSessionAndReload({ beforeReload: clearPublishTimers });
       return;
     }
     clearPublishTimers();
@@ -2059,17 +1987,20 @@
       }
     });
     window.addEventListener("storage", function (ev) {
-      if (!ev || ev.key === USER_STORAGE_KEY || ev.key === null) {
+      var userStorageKey = adminSession && adminSession.USER_STORAGE_KEY;
+      if (!ev || ev.key === null || (userStorageKey && ev.key === userStorageKey)) {
         refreshPublishStatus();
       }
     });
-    var session = getAdminSession();
-    if (session && typeof session.onSessionExpired === "function") {
-      session.onSessionExpired(function (ev) {
-        var detail = ev && ev.detail ? ev.detail : {};
-        if (detail.source === "cms-labels") return;
-        enterExpiredSessionMode(detail.token || readSveltiaToken() || "", { fromEvent: true });
-      });
+    if (adminSession) {
+      adminSession.onSessionExpired(
+        function (ev) {
+          var detail = ev && ev.detail ? ev.detail : {};
+          enterExpiredSessionMode(detail.token || readSveltiaToken() || "", { fromEvent: true });
+        },
+        null,
+        "cms-labels"
+      );
     }
     window.addEventListener("hashchange", function () {
       var view = resolvePublishNowViewState(location.hash);
@@ -3602,12 +3533,6 @@
         }
         return new TextDecoder("utf-8").decode(bytes);
       }
-      var pct = "";
-      for (var j = 0; j < binary.length; j++) {
-        var hex = binary.charCodeAt(j).toString(16);
-        pct += "%" + (hex.length < 2 ? "0" + hex : hex);
-      }
-      return decodeURIComponent(pct);
     }
     return "";
   }

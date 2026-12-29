@@ -42,6 +42,7 @@
 name = "yallternative-checkout"
 main = "checkout.js"
 compatibility_date = "2026-01-01"
+minify = true
 
 # Both of these default to ON and wrangler warns about relying on that. Set
 # explicitly so the intent is readable and a Cloudflare default flip can't
@@ -346,6 +347,7 @@ database_id = "7039063c-e2dd-41c3-bcb6-f17ac785e972"
 # ===========================================================================
 [env.staging]
 name = "yallternative-checkout-staging"
+minify = true
 workers_dev = true
 preview_urls = false
 

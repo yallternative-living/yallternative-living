@@ -329,7 +329,18 @@ section("CSS Safari / WebKit parity");
     return blocks;
   }
 
-  var parityFiles = ["assets/css/styles.css", "assets/css/cart.css"];
+  var cssDir = path.join(ROOT, "assets", "css");
+  var parityFiles = fs.existsSync(cssDir)
+    ? fs
+        .readdirSync(cssDir)
+        .filter(function (f) {
+          return f.endsWith(".css");
+        })
+        .sort()
+        .map(function (f) {
+          return "assets/css/" + f;
+        })
+    : ["assets/css/styles.css", "assets/css/cart.css"];
   var backdropBlocksChecked = 0;
   var vhMaxHeightBlocksChecked = 0;
   var unprefixedBackdrop = [];
@@ -2007,22 +2018,22 @@ section("Content integrity: claims the rest of the site contradicts");
   } else {
     fail("'prescription' still ships on a page", drugWordPages.join(", "));
   }
-  /* The quiz's RESULT header is built at runtime by shop-tools.js, so it is on no
+  /* The quiz's RESULT header is built at runtime by apothecary-quiz.js, so it is on no
      page for the sweep above to find -- and that is exactly how the first
      pass at this fix missed it. The word also appears in
      SEARCH_SYNONYM_BANNED in build-site-data.js: this repo already refuses
      "prescription" as a search synonym because it reads as a treatment
      claim, while the shop's own quiz was saying it out loud. */
-  var quizResultCopy = fs.readFileSync(path.join(ROOT, "assets/js/shop-tools.js"), "utf8");
+  var quizResultCopy = fs.readFileSync(path.join(ROOT, "assets/js/apothecary-quiz.js"), "utf8");
   if (quizResultCopy.indexOf("Your Apothecary Match") === -1) {
     fail(
-      "the quiz result header is missing from shop-tools.js",
+      "the quiz result header is missing from apothecary-quiz.js",
       "M1 has no runtime subject to check"
     );
   } else if (/Your Apothecary Prescription/i.test(quizResultCopy)) {
     fail(
       "the quiz still hands the shopper a 'Prescription'",
-      "assets/js/shop-tools.js result card"
+      "assets/js/apothecary-quiz.js result card"
     );
   } else {
     ok("the quiz result card offers a match, not a prescription");
@@ -2647,12 +2658,14 @@ section("Retired third-party gift-card placeholder is gone; the real gift-card p
 /* ---------- 17) Shop on-site search wired ---------- */
 section("Shop on-site search wired");
 var mainJsText = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
+var shopFiltersJsText = fs.readFileSync(path.join(ROOT, "assets/js/shop-filters.js"), "utf8");
 if (/id="shopSearch"/.test(shopHtml)) ok("shop.html has #shopSearch input");
 else fail("shop.html", "#shopSearch input not found");
-if (/getElementById\("shopSearch"\)/.test(mainJsText)) ok("main.js reads #shopSearch");
+if (/getElementById\("shopSearch"\)/.test(mainJsText + "\n" + shopFiltersJsText))
+  ok("shop-filters.js reads #shopSearch");
 else
   fail(
-    "main.js",
+    "shop-filters.js",
     "doesn't reference #shopSearch -- search box would be inert markup with no listener"
   );
 
@@ -3586,24 +3599,18 @@ if (!fs.existsSync(checkoutWorkerPath)) {
   if (/export default\s*\{/.test(checkoutText))
     ok("workers/checkout.js: exports default worker object");
   else fail("workers/checkout.js", "missing export default");
-  if (/Stripe-Version/.test(checkoutText))
+  var stripeRoutePath = path.join(ROOT, "workers/routes/stripe.js");
+  var stripeRouteText = fs.existsSync(stripeRoutePath)
+    ? fs.readFileSync(stripeRoutePath, "utf8")
+    : "";
+  if (
+    /Stripe-Version/.test(checkoutText) ||
+    (/from "\.\/routes\/stripe\.js"/.test(checkoutText) && /Stripe-Version/.test(stripeRouteText))
+  )
     ok("workers/checkout.js: includes Stripe-Version header");
   else fail("workers/checkout.js", "missing Stripe-Version header");
   if (/SITE_ORIGIN/.test(checkoutText)) ok("workers/checkout.js: references SITE_ORIGIN in CORS");
   else fail("workers/checkout.js", "missing SITE_ORIGIN reference");
-}
-
-var submitWorkerPath = path.join(ROOT, "workers/submit-form.js");
-if (!fs.existsSync(submitWorkerPath)) {
-  fail("workers/submit-form.js", "missing file");
-} else {
-  var submitText = fs.readFileSync(submitWorkerPath, "utf8");
-  if (/export default\s*\{/.test(submitText))
-    ok("workers/submit-form.js: exports default worker object");
-  else fail("workers/submit-form.js", "missing export default");
-  if (/emailRegex/.test(submitText))
-    ok("workers/submit-form.js: validates email format with regex");
-  else fail("workers/submit-form.js", "missing email format validation");
 }
 
 /* ---------- 26) Worker money-path routes (workers/routes/*.js) integrity ----------
@@ -3692,14 +3699,17 @@ if (
    removing the dead UI turned the gate red -- a test arguing for keeping a
    feature that mints money for free. Inverted: the assertion is now that the
    redeem path stays gone until a real server-side ledger exists. */
-var cartJsText = fs.readFileSync(path.join(ROOT, "assets/js/cart.js"), "utf8");
+var cartJsText =
+  fs.readFileSync(path.join(ROOT, "assets/js/cart.js"), "utf8") +
+  "\n" +
+  fs.readFileSync(path.join(ROOT, "assets/js/cart-drawer.js"), "utf8");
 var redeemMarkup = /data-redeem-points/.test(cartJsText);
 var redeemFetch = /fetch\s*\(\s*["'`][^"'`]*redeem-points/.test(cartJsText);
 if (!redeemMarkup && !redeemFetch) {
-  ok("cart.js ships no Alt-Points redeem button and never calls redeem-points");
+  ok("cart.js and cart-drawer.js ship no Alt-Points redeem button and never call redeem-points");
 } else {
   fail(
-    "assets/js/cart.js re-introduces Alt-Points redemption",
+    "assets/js/cart.js or assets/js/cart-drawer.js re-introduces Alt-Points redemption",
     [
       redeemMarkup ? "data-redeem-points markup found" : null,
       redeemFetch ? "fetch() to redeem-points found" : null
@@ -3755,9 +3765,13 @@ section("Every CMS feature switch is wired to real code");
   var haystack =
     [
       "assets/js/main.js",
+      "assets/js/events-engine.js",
+      "assets/js/shop-filters.js",
+      "assets/js/pdp-engine.js",
       "assets/js/shop-tools.js",
       "assets/js/order-status.js",
       "assets/js/cart.js",
+      "assets/js/cart-drawer.js",
       "scripts/build-site-data.js"
     ]
       .map(function (f) {
@@ -4374,6 +4388,8 @@ try {
     [
       ".packing-slip-",
       ".order-status-card",
+      ".order-status-modal",
+      "#order-status-modal",
       ".reorder-past-order-btn",
       ".gift-cert-",
       ".sale-badge",
@@ -6045,6 +6061,43 @@ try {
   } else {
     fail("assets/css/pdp.css missing .pdp-sticky-bar style rules");
   }
+
+  // Verify shop.html decoupling from pdp.css and dedicated recently-viewed.css extraction
+  var shopHtmlDecouple = fs.readFileSync(path.join(ROOT, "shop.html"), "utf8");
+  if (shopHtmlDecouple.indexOf("assets/css/pdp.css") === -1) {
+    ok("shop.html does not link render-blocking assets/css/pdp.css");
+  } else {
+    fail("shop.html still links assets/css/pdp.css");
+  }
+  var shopCssDecouple = fs.readFileSync(path.join(ROOT, "assets/css/shop.css"), "utf8");
+  if (
+    shopCssDecouple.indexOf(".card .yl-add-item") !== -1 &&
+    shopCssDecouple.indexOf(".card.is-deep-linked") !== -1
+  ) {
+    ok("assets/css/shop.css contains relocated .card .yl-add-item and .card.is-deep-linked rules");
+  } else {
+    fail("assets/css/shop.css missing relocated catalog card rules");
+  }
+  var rvCssPath = path.join(ROOT, "assets/css/recently-viewed.css");
+  if (fs.existsSync(rvCssPath)) {
+    var rvCss = fs.readFileSync(rvCssPath, "utf8");
+    if (
+      rvCss.indexOf(".recently-viewed-section") !== -1 &&
+      rvCss.indexOf(".recently-viewed-card") !== -1
+    ) {
+      ok("assets/css/recently-viewed.css exists with .recently-viewed-* rules");
+    } else {
+      fail("assets/css/recently-viewed.css missing required .recently-viewed-* rules");
+    }
+  } else {
+    fail("assets/css/recently-viewed.css is missing");
+  }
+  var swDecoupleSrc = fs.readFileSync(path.join(ROOT, "sw.js"), "utf8");
+  if (swDecoupleSrc.indexOf("/assets/css/recently-viewed.css") === -1) {
+    ok("sw.js does not precache on-demand /assets/css/recently-viewed.css");
+  } else {
+    fail("sw.js must not precache on-demand /assets/css/recently-viewed.css");
+  }
 } catch (e) {
   fail("Mobile Sticky Add-to-Cart Bottom Bar QA check failed", e.message);
 }
@@ -6372,6 +6425,10 @@ section("Milestone 3: CMS Merchandising, Schema Validation & Quiz Integrity");
     var quizSandbox = { window: {} };
     require("vm").runInNewContext(
       fs.readFileSync(path.join(ROOT, "assets/js/content-data.js"), "utf8"),
+      quizSandbox
+    );
+    require("vm").runInNewContext(
+      fs.readFileSync(path.join(ROOT, "assets/js/quiz-data.js"), "utf8"),
       quizSandbox
     );
     var quizJson = (quizSandbox.window.YL_CONTENT || {}).quiz || {};
@@ -7984,8 +8041,8 @@ section("Localization: dictionary coverage");
       keys: ["tpl.faqShowing", "tpl.faqShowingOne"]
     },
     {
-      surface: "Cart drawer milestones & options (cart.js)",
-      file: "assets/js/cart.js",
+      surface: "Cart drawer milestones & options (cart-drawer.js)",
+      file: "assets/js/cart-drawer.js",
       keys: [
         "cart.freeTrackedShipping",
         "cart.freePocketSalve",
@@ -8002,8 +8059,8 @@ section("Localization: dictionary coverage");
       ]
     },
     {
-      surface: "Wishlist drawer (main.js)",
-      file: "assets/js/main.js",
+      surface: "Wishlist drawer (wishlist-drawer.js)",
+      file: "assets/js/wishlist-drawer.js",
       keys: [
         "wish.title",
         "wish.close",

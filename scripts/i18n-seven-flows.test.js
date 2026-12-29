@@ -397,22 +397,29 @@ function makeFakeElement(id) {
   );
 
   // ---------------------------------------------------------------------------
-  // 5. Source-level guards for main.js, cart.js, shop-tools.js
+  // 5. Source-level guards for pdp-engine.js, wishlist-drawer.js, cart.js, apothecary-quiz.js
   // ---------------------------------------------------------------------------
-  const mainSrc = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
+  const pdpEngineSrc = fs.readFileSync(path.join(ROOT, "assets/js/pdp-engine.js"), "utf8");
+  const wishlistDrawerSrc = fs.readFileSync(
+    path.join(ROOT, "assets/js/wishlist-drawer.js"),
+    "utf8"
+  );
   const cartSrc = fs.readFileSync(path.join(ROOT, "assets/js/cart.js"), "utf8");
   const promoBannerSrc = fs.readFileSync(path.join(ROOT, "assets/js/promo-banner.js"), "utf8");
-  const shopToolsSrc = fs.readFileSync(path.join(ROOT, "assets/js/shop-tools.js"), "utf8");
+  const apothecaryQuizSrc = fs.readFileSync(
+    path.join(ROOT, "assets/js/apothecary-quiz.js"),
+    "utf8"
+  );
 
   assert(
-    mainSrc.includes(
+    wishlistDrawerSrc.includes(
       'tr(\n            sn === 1 ? "tpl.wishSharedWithYouOne" : "tpl.wishSharedWithYouOther"'
-    ) || mainSrc.includes('"tpl.wishSharedWithYouOne"'),
-    "main.js routes shared wishlist heading through tpl.wishSharedWithYouOne/Other"
+    ) || wishlistDrawerSrc.includes('"tpl.wishSharedWithYouOne"'),
+    "wishlist-drawer.js routes shared wishlist heading through tpl.wishSharedWithYouOne/Other"
   );
   assert(
-    mainSrc.includes('"tpl.addSelectedToCart"') && mainSrc.includes('"pdp.addAllToCart"'),
-    "main.js routes ritual CTA labels through tr()"
+    pdpEngineSrc.includes('"tpl.addSelectedToCart"') && pdpEngineSrc.includes('"pdp.addAllToCart"'),
+    "pdp-engine.js routes ritual CTA labels through tr()"
   );
   assert(
     cartSrc.includes('"tpl.sharedCartLoadedOne"') &&
@@ -421,8 +428,8 @@ function makeFakeElement(id) {
     "cart.js and promo-banner.js route shared-cart and promo notices through tr()"
   );
   assert(
-    shopToolsSrc.includes("i18nVarsAttr({ picks: selectedLabels })"),
-    "shop-tools.js passes selectedLabels into tpl.quizPicked data-i18n-vars"
+    apothecaryQuizSrc.includes("i18nVarsAttr({ picks: selectedLabels })"),
+    "apothecary-quiz.js passes selectedLabels into tpl.quizPicked data-i18n-vars"
   );
 
   console.log(`\nResults: ${passed} passed, ${failed} failed.`);

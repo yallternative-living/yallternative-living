@@ -1068,7 +1068,11 @@ function checkBrowserAnalyticsParity(root, { ok, fail }) {
   const optionalSources = [
     "assets/js/cart.js",
     "assets/js/buy-now.js",
+    "assets/js/events-engine.js",
+    "assets/js/shop-filters.js",
+    "assets/js/pdp-engine.js",
     "assets/js/shop-tools.js",
+    "assets/js/apothecary-quiz.js",
     "assets/js/thank-you.js",
     "assets/js/translator.js"
   ];
@@ -4718,7 +4722,7 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
   const editingGuidePath = "docs/EDITING-GUIDE.md";
   const helpHtmlPath = "admin/help.html";
   const checkoutPath = "workers/checkout.js";
-  const shopToolsPath = "assets/js/shop-tools.js";
+  const apothecaryQuizPath = "assets/js/apothecary-quiz.js";
   const adminIndexPath = "admin/index.html";
   const fulfillmentPath = "admin/fulfillment.js";
 
@@ -4726,7 +4730,7 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
   const editingGuideSrc = readRel(root, editingGuidePath, { fail });
   const helpHtmlSrc = readRel(root, helpHtmlPath, { fail });
   const checkoutSrc = readRel(root, checkoutPath, { fail });
-  const shopToolsSrc = readRel(root, shopToolsPath, { fail });
+  const apothecaryQuizSrc = readRel(root, apothecaryQuizPath, { fail });
   const adminIndexSrc = readRel(root, adminIndexPath, { fail });
   const fulfillmentSrc = readRel(root, fulfillmentPath, { fail });
 
@@ -4735,7 +4739,7 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
     editingGuideSrc === null ||
     helpHtmlSrc === null ||
     checkoutSrc === null ||
-    shopToolsSrc === null ||
+    apothecaryQuizSrc === null ||
     adminIndexSrc === null ||
     fulfillmentSrc === null
   ) {
@@ -4794,15 +4798,15 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
   }
   const weightHint = weightHintMatch[1];
 
-  // 4) Non-vacuous source contract: optional multi-select allergen step in assets/js/shop-tools.js
+  // 4) Non-vacuous source contract: optional multi-select allergen step in assets/js/apothecary-quiz.js
   if (
-    !/\bexcludedAllergens\b/.test(shopToolsSrc) ||
-    !/\ballergenStepIdx\b/.test(shopToolsSrc) ||
-    !/type\s*===\s*["']multi["']/.test(shopToolsSrc)
+    !/\bexcludedAllergens\b/.test(apothecaryQuizSrc) ||
+    !/\ballergenStepIdx\b/.test(apothecaryQuizSrc) ||
+    !/type\s*===\s*["']multi["']/.test(apothecaryQuizSrc)
   ) {
     fail(
-      `Editor docs hidden-key & drift guard (${shopToolsPath})`,
-      `could not locate multi-select allergen step contract (excludedAllergens / allergenStepIdx) in ${shopToolsPath}`
+      `Editor docs hidden-key & drift guard (${apothecaryQuizPath})`,
+      `could not locate multi-select allergen step contract (excludedAllergens / allergenStepIdx) in ${apothecaryQuizPath}`
     );
     return;
   }
@@ -4898,7 +4902,7 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
   const helpWithoutComments = helpHtmlSrc.replace(/<!--[\s\S]*?-->/g, "");
   const helpVisibleText = helpWithoutComments.replace(/<[^>]+>/g, " ");
 
-  const ordinaryEnglishHiddenKeys = new Set(["value", "id", "name"]);
+  const ordinaryEnglishHiddenKeys = new Set(["value", "id", "name", "step"]);
 
   for (const key of hiddenKeys) {
     const escaped = escapeRe(key);
@@ -4979,8 +4983,8 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
     const m = staleThreeStepRe.exec(text);
     if (m) {
       fail(
-        `Editor docs hidden-key & drift guard (${shopToolsPath} -> ${labelPath})`,
-        `stale "${m[0]}" wording in ${labelPath} contradicts 4-step quiz with optional allergen step in ${shopToolsPath}`
+        `Editor docs hidden-key & drift guard (${apothecaryQuizPath} -> ${labelPath})`,
+        `stale "${m[0]}" wording in ${labelPath} contradicts 4-step quiz with optional allergen step in ${apothecaryQuizPath}`
       );
       foundFailure = true;
     }
@@ -4994,7 +4998,7 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
   const quizNorm = (quizSection || "").replace(/\s+/g, " ");
   if (!/\b4-step\s+quiz\b/i.test(quizNorm) || !/\ballergen/i.test(quizNorm)) {
     fail(
-      `Editor docs hidden-key & drift guard (${shopToolsPath} -> ${editingGuidePath})`,
+      `Editor docs hidden-key & drift guard (${apothecaryQuizPath} -> ${editingGuidePath})`,
       `Quiz section in ${editingGuidePath} must document the 4-step quiz and optional allergen exclusions step`
     );
     foundFailure = true;
@@ -5005,7 +5009,7 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
     !/\ballergen/i.test(weightHint)
   ) {
     fail(
-      `Editor docs hidden-key & drift guard (${shopToolsPath} -> ${adminConfigPath})`,
+      `Editor docs hidden-key & drift guard (${apothecaryQuizPath} -> ${adminConfigPath})`,
       `scoreWeight hint in ${adminConfigPath} must describe the 4-step quiz and optional allergen exclusions step instead of "the three answers"`
     );
     foundFailure = true;
