@@ -1935,6 +1935,8 @@
     "tpl.reviewsStarAriaOne": "Calificación de {star} de 5, {count} reseña",
     "tpl.ritualStepTag": "Paso {n}: {category}",
     "tpl.saveForLater": "Guardar {product} para más tarde",
+    "tpl.searchAddVariant": "Agregar {product}: elegir {variant}",
+    "tpl.searchAddVariantOptions": "Agregar {product}: elegir opciones",
     "tpl.searchNoResults": "No se encontraron resultados para {query}",
     "tpl.searchResultsFound": "Se encontraron {products}, {events} y {faqs} para {query}",
     "tpl.searchResultsFoundWithJournal": "Se encontraron {products}, {journal}, {events} y {faqs} para {query}",

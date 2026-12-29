@@ -149,6 +149,11 @@
     var qs = deps.qs;
     var qsa = deps.qsa;
     var attrEsc = deps.attrEsc;
+    var i18nVarsAttr =
+      deps.i18nVarsAttr ||
+      function (vars) {
+        return attrEsc(JSON.stringify(vars));
+      };
     var escapeSearchHtml = deps.attrEsc;
     var formatMoney = deps.formatMoney;
     var tr = deps.tr;
@@ -1361,30 +1366,42 @@
               var bundleMembers = searchBundleMembers(prod);
               if (bundleMembers.length) {
                 var bundlePickerId = "search-variant-picker-" + attrEsc(prod.id);
+                var bundleAriaLabel = tr(
+                  "tpl.searchAddVariantOptions",
+                  { product: prod.name },
+                  "Add " + prod.name + ": choose options"
+                );
                 html +=
                   '    <button type="button" class="btn btn-primary btn-sm search-add-btn search-variant-trigger"' +
                   ' data-item-id="' +
                   attrEsc(prod.id) +
                   '" data-has-variants="true" aria-expanded="false" aria-controls="' +
                   bundlePickerId +
-                  '" aria-label="Add ' +
-                  attrEsc(prod.name) +
-                  ': choose options">' +
+                  '" aria-label="' +
+                  attrEsc(bundleAriaLabel) +
+                  '" data-i18n-tpl-aria-label="tpl.searchAddVariantOptions" data-i18n-vars="' +
+                  i18nVarsAttr({ product: prod.name }) +
+                  '">' +
                   "+ Add</button>";
                 html += renderBundleVariantChipsHtml(prod, bundleMembers);
               } else if (hasVariants) {
                 var pickerId = "search-variant-picker-" + attrEsc(prod.id);
                 var variantName = prod.variants.name || "Option";
+                var variantAriaLabel = tr(
+                  "tpl.searchAddVariant",
+                  { product: prod.name, variant: variantName },
+                  "Add " + prod.name + ": choose " + variantName
+                );
                 html +=
                   '    <button type="button" class="btn btn-primary btn-sm search-add-btn search-variant-trigger"' +
                   ' data-item-id="' +
                   attrEsc(prod.id) +
                   '" data-has-variants="true" aria-expanded="false" aria-controls="' +
                   pickerId +
-                  '" aria-label="Add ' +
-                  attrEsc(prod.name) +
-                  ": choose " +
-                  attrEsc(variantName) +
+                  '" aria-label="' +
+                  attrEsc(variantAriaLabel) +
+                  '" data-i18n-tpl-aria-label="tpl.searchAddVariant" data-i18n-vars="' +
+                  i18nVarsAttr({ product: prod.name, variant: variantName }) +
                   '">' +
                   "+ Add</button>";
                 html += renderVariantChipsHtml(prod);
