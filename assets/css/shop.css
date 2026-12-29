@@ -151,7 +151,9 @@
   .shop-controls .shop-sort select,
   .shop-search input,
   #shopFilterOpenBtn,
-  .shop-sort select {
+  .shop-sort select,
+  #scentSelect,
+  .shop-sheet-group-scent select {
     min-height: var(--touch-target-min, 44px);
   }
 }

@@ -1556,6 +1556,14 @@ a.pdp-ritual-item-name:focus-visible {
   text-decoration: underline;
 }
 
+@media (max-width: 1024px), (pointer: coarse) {
+  .recently-viewed-title a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch-target-min, 44px);
+  }
+}
+
 .recently-viewed-foot {
   margin-top: auto;
   display: flex;
@@ -1895,6 +1903,14 @@ a.pdp-ritual-item-name:focus-visible {
 .pdp-policy-link {
   font-size: 0.82rem;
   margin: 8px 0 0;
+}
+
+@media (max-width: 1024px), (pointer: coarse) {
+  .pdp-policy-link a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch-target-min, 44px);
+  }
 }
 .pdp-etsy-proof {
   font-size: 0.85rem;
