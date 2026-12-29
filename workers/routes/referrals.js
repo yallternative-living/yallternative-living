@@ -22,7 +22,7 @@
  *     referrer Promotion Code in Stripe, and marks the attribution `revoked`.
  */
 
-import { bearerToken, clientIp, json, readJson } from "./http.js";
+import { bearerToken, clientIp, json, readJson, resolveSiteOrigin } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
 import { openSubject, verifyToken } from "../state/magic-link.js";
@@ -56,8 +56,7 @@ import {
   createPromotionCode,
   deactivatePromotionCode,
   resolveSessionPromoIds,
-  STRIPE_API_BASE,
-  STRIPE_API_VERSION,
+  stripeFetch,
   stripeGet
 } from "./stripe.js";
 import { retentionConfig } from "./retention-emails.js";
@@ -74,7 +73,7 @@ const SESSION_ID_RE = /^cs_(live|test)_[A-Za-z0-9]{8,255}$/;
 const PAYMENT_INTENT_ID_RE = /^pi_[A-Za-z0-9_]{8,255}$/;
 
 export function buildReferralShareUrl(siteOrigin, code) {
-  const origin = String(siteOrigin || "https://yallternativeliving.com").replace(/\/+$/, "");
+  const origin = resolveSiteOrigin(siteOrigin);
   return `${origin}/shop.html?ref=${encodeURIComponent(String(code || "").trim())}`;
 }
 
@@ -208,15 +207,12 @@ export async function getReferralSummaryForBuyer(env, db, email, now = Date.now(
 async function resolveBuyerEmailFromSession(env, rawId) {
   const key = env && env.STRIPE_SECRET_KEY;
   if (!key) return { status: 503, error: "Referral links are temporarily unavailable." };
-  const doFetch = (env && env.fetchImpl) || fetch;
 
   if (PAYMENT_INTENT_ID_RE.test(rawId)) {
-    const res = await doFetch(
-      `${STRIPE_API_BASE}/payment_intents/${encodeURIComponent(rawId)}?expand[]=latest_charge`,
-      {
-        method: "GET",
-        headers: { Authorization: `Bearer ${key}`, "Stripe-Version": STRIPE_API_VERSION }
-      }
+    const res = await stripeFetch(
+      env,
+      `/payment_intents/${encodeURIComponent(rawId)}?expand[]=latest_charge`,
+      { method: "GET", fetchImpl: env && env.fetchImpl }
     );
     if (!res || !res.ok) {
       if (res && (res.status === 404 || res.status === 400)) {
@@ -254,13 +250,10 @@ async function resolveBuyerEmailFromSession(env, rawId) {
     return { status: 400, error: "invalid_session_id" };
   }
 
-  const res = await doFetch(
-    `${STRIPE_API_BASE}/checkout/sessions/${encodeURIComponent(rawId)}`,
-    {
-      method: "GET",
-      headers: { Authorization: `Bearer ${key}`, "Stripe-Version": STRIPE_API_VERSION }
-    }
-  );
+  const res = await stripeFetch(env, `/checkout/sessions/${encodeURIComponent(rawId)}`, {
+    method: "GET",
+    fetchImpl: env && env.fetchImpl
+  });
   if (!res || !res.ok) {
     if (res && (res.status === 404 || res.status === 400)) {
       return { status: 404, error: "not_found" };

@@ -21,6 +21,7 @@
 
 import { easternToday, ticketEntriesOf } from "./tickets.js";
 import { fetchCachedSiteResponse, responseServedAt } from "./site-fetch.js";
+import { resolveSiteOrigin } from "../routes/http.js";
 
 /** Used when content.json is unreachable or has no value. Matches storefront-utils.js. */
 export const DEFAULT_POINTS_PER_DOLLAR = 1;
@@ -29,7 +30,7 @@ export const DEFAULT_LOYALTY_POINTS_SINGULAR = "Alt-Point";
 export const DEFAULT_LOYALTY_BADGE_EMOJI = "★";
 
 export async function loadSiteJson(env, ctx, pathname) {
-  const origin = (env && env.SITE_ORIGIN) || "https://yallternativeliving.com";
+  const origin = resolveSiteOrigin(env);
   const res = await fetchCachedSiteResponse(`${origin}${pathname}`, ctx);
   if (!res || !res.ok) return null;
   return res.json();
@@ -41,7 +42,7 @@ export async function loadSiteJson(env, ctx, pathname) {
  * header, which keeps the inventory reseed guard strictly forward-moving.
  */
 async function loadSiteJsonWithAge(env, ctx, pathname) {
-  const origin = (env && env.SITE_ORIGIN) || "https://yallternativeliving.com";
+  const origin = resolveSiteOrigin(env);
   const res = await fetchCachedSiteResponse(`${origin}${pathname}`, ctx);
   if (!res || !res.ok) return { data: null, fetchedAt: null };
   const served = responseServedAt(res);

@@ -83,11 +83,14 @@
  *   ignored, and nothing is pushed.
  */
 
-import { json, stripControlChars } from "./http.js";
+import { json, resolveSiteOrigin, stripControlChars } from "./http.js";
+import { hmacVerify } from "../state/crypto.js";
 import { ensureSchema } from "../state/migrations.js";
 import { loadProductIndex, loadSiteSettings } from "../state/site-data.js";
 import { claimEvent, getEvent, markEventDone, releaseEvent } from "../state/webhook-events.js";
 import { alertOwner } from "./alerts.js";
+import { announceSoldOut } from "./inventory.js";
+import { readBoundedRequest } from "./photo-uploads.js";
 import { readAvailability, syncFromCatalog } from "../state/inventory.js";
 import { resolveUnit } from "../state/stock-units.js";
 import {
@@ -180,8 +183,7 @@ export function notificationUrl(env) {
     const explicit = env.SQUARE_WEBHOOK_NOTIFICATION_URL.trim();
     if (explicit) return explicit;
   }
-  const origin = (env && env.SITE_ORIGIN) || "https://yallternativeliving.com";
-  return `${origin.replace(/\/+$/, "")}/api/square-webhook`;
+  return `${resolveSiteOrigin(env)}/api/square-webhook`;
 }
 
 /**
@@ -227,20 +229,7 @@ export async function verifySquareSignature(rawBody, signatureHeader, key, url) 
   const provided = base64ToBytes(String(signatureHeader).trim());
   if (!provided) throw new Error("Malformed Square signature header");
 
-  const encoder = new TextEncoder();
-  const cryptoKey = await crypto.subtle.importKey(
-    "raw",
-    encoder.encode(String(key)),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["verify"]
-  );
-  const ok = await crypto.subtle.verify(
-    "HMAC",
-    cryptoKey,
-    provided,
-    encoder.encode(`${url}${rawBody}`)
-  );
+  const ok = await hmacVerify(String(key), provided, `${url}${rawBody}`);
   if (!ok) throw new Error("Signature mismatch");
   return JSON.parse(rawBody);
 }
@@ -626,7 +615,6 @@ export async function applySquareOrder(env, ctx, order, now = Date.now()) {
   if (unmapped.length) alertUnmapped(env, ctx, unmapped, order.id);
   alertShortfall(env, ctx, out.applied, order.id);
   if (out.soldOut.length) {
-    const { announceSoldOut } = await import("./inventory.js");
     announceSoldOut(env, ctx, out.soldOut, `square order ${order.id}`);
   }
   pushCountsForProducts(
@@ -837,7 +825,6 @@ export async function handleSquareWebhook(request, env, origin, ctx) {
   if (!sigHeader) {
     return json({ error: "Invalid signature" }, 400, origin, env);
   }
-  const { readBoundedRequest } = await import("./photo-uploads.js");
   let rawBody;
   try {
     const bounded = await readBoundedRequest(request, 1024 * 1024, "Webhook payload too large.");
