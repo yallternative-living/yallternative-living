@@ -1995,6 +1995,11 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     line-height: 1.2;
   }
 
+  /* Lift Help above Sveltia's pagination bar on paginated phone collection lists. */
+  body:has(.app-shell nav.pagination-bar) .admin-help-link[data-cms-view="collection-list"] {
+    bottom: calc(128px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px));
+  }
+
   .admin-help-link[data-cms-view="editor"] {
     bottom: calc(8px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px));
     left: calc(8px + env(safe-area-inset-left, 0px));
@@ -2043,6 +2048,14 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
 
   .cms-overlay-dock[data-cms-view="tab-bar"],
   .cms-overlay-dock[data-cms-view="workflow"] {
+    max-width: calc(
+      100vw - 88px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)
+    );
+  }
+
+  /* Constrain dock width on paginated phone collection lists so long publish
+     banners never collide horizontally with the lifted bottom-left Help pill. */
+  body:has(.app-shell nav.pagination-bar) .cms-overlay-dock[data-cms-view="collection-list"] {
     max-width: calc(
       100vw - 88px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)
     );
@@ -2519,6 +2532,20 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   .admin-help-link[data-cms-view="tab-bar"] {
     bottom: calc(14px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px));
   }
+
+  /* Lift the bottom-right overlay dock above Sveltia's pagination bar on
+     paginated tablet and desktop collection lists. */
+  body:has(.app-shell nav.pagination-bar) .cms-overlay-dock[data-cms-view="collection-list"] {
+    bottom: calc(72px + env(safe-area-inset-bottom, 0px) + var(--cms-keyboard-offset, 0px));
+    max-height: calc(
+      100vh - var(--cms-keyboard-offset, 0px) - env(safe-area-inset-top, 0px) -
+        env(safe-area-inset-bottom, 0px) - 80px
+    );
+    max-height: calc(
+      100dvh - var(--cms-keyboard-offset, 0px) - env(safe-area-inset-top, 0px) -
+        env(safe-area-inset-bottom, 0px) - 80px
+    );
+  }
 }
 
 /* Mobile, coarse-pointer, and short landscape viewport (max-height: 500px)
@@ -2576,6 +2603,21 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   }
 
   .app-shell [role="toolbar"] button {
+    min-width: 44px !important;
+    min-height: 44px !important;
+    height: auto !important;
+  }
+
+  /* Collection pagination bar: allow wrapping/growth so 44x44px Previous/Next
+     buttons fit cleanly without clipping or horizontal overflow at 360px. */
+  .app-shell nav.pagination-bar {
+    height: auto !important;
+    min-height: 52px;
+    flex-wrap: wrap;
+  }
+
+  .app-shell nav.pagination-bar button[aria-label="Previous Page"],
+  .app-shell nav.pagination-bar button[aria-label="Next Page"] {
     min-width: 44px !important;
     min-height: 44px !important;
     height: auto !important;
