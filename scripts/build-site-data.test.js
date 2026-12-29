@@ -5252,8 +5252,12 @@ assert(
 
   eq(
     Object.keys(projected).sort(),
-    ["contact", "journal", "quiz", "search", "shop", "site"],
-    "projectRuntimeContent emits only runtime-consumed top-level sections"
+    ["contact", "journal", "search", "shop", "site"],
+    "projectRuntimeContent emits only global runtime-consumed top-level sections (excluding shop-only quiz)"
+  );
+  assert(
+    !Object.hasOwn(projected, "quiz"),
+    "projectRuntimeContent excludes shop-only quiz section (emitted in assets/js/quiz-data.js)"
   );
 
   const expectedPresentSiteKeys = buildScript.RUNTIME_CONTENT_SITE_KEYS.filter((k) =>
@@ -5322,21 +5326,22 @@ assert(
     fullContent.search.popularChips,
     "projected.search.popularChips matches source"
   );
+  const projectedQuiz = buildScript.projectRuntimeQuiz(fullContent.quiz);
   eq(
-    Object.keys(projected.quiz).sort(),
+    Object.keys(projectedQuiz).sort(),
     ["eyebrow", "questions", "subtitle", "title"],
-    "projected.quiz keeps only eyebrow, title, subtitle, and questions"
+    "projectRuntimeQuiz keeps only eyebrow, title, subtitle, and questions"
   );
   eq(
-    projected.quiz.questions,
+    projectedQuiz.questions,
     fullContent.quiz.questions,
-    "projected.quiz.questions matches source"
+    "projectRuntimeQuiz.questions matches source"
   );
   assert(
-    !Object.hasOwn(projected.quiz, "buttonText") &&
-      !Object.hasOwn(projected.quiz, "modalTitle") &&
-      !Object.hasOwn(projected.quiz, "modalSubtitle"),
-    "projected.quiz omits unused static modal/button keys"
+    !Object.hasOwn(projectedQuiz, "buttonText") &&
+      !Object.hasOwn(projectedQuiz, "modalTitle") &&
+      !Object.hasOwn(projectedQuiz, "modalSubtitle"),
+    "projectRuntimeQuiz omits unused static modal/button keys"
   );
 })();
 

@@ -23,6 +23,32 @@ export function isUsableSecret(secret) {
 }
 
 /**
+ * Computes a lowercase hex-encoded SHA-256 digest using WebCrypto.
+ *
+ * @param {string|Uint8Array} value
+ * @returns {Promise<string>}
+ */
+export async function sha256Hex(value) {
+  const data = value instanceof Uint8Array ? value : encoder.encode(String(value ?? ""));
+  const digest = await crypto.subtle.digest("SHA-256", data);
+  return bytesToHex(new Uint8Array(digest));
+}
+
+/**
+ * Imports a raw HMAC-SHA-256 CryptoKey for the requested usages.
+ * Does not enforce `MIN_SECRET_LENGTH` so callers with legacy or external
+ * webhook secrets preserve their existing validation semantics.
+ *
+ * @param {string|Uint8Array} secret
+ * @param {KeyUsage[]} [usages=["sign"]]
+ * @returns {Promise<CryptoKey>}
+ */
+export async function importHmacKey(secret, usages = ["sign"]) {
+  const raw = secret instanceof Uint8Array ? secret : encoder.encode(String(secret ?? ""));
+  return crypto.subtle.importKey("raw", raw, { name: "HMAC", hash: "SHA-256" }, false, usages);
+}
+
+/**
  * Computes an HMAC-SHA-256 digest using WebCrypto after enforcing the
  * minimum secret length floor.
  *
@@ -37,15 +63,29 @@ export async function hmacSha256(secret, message, errorMessage) {
       errorMessage || `crypto: secret must be a string of at least ${MIN_SECRET_LENGTH} characters.`
     );
   }
-  const key = await crypto.subtle.importKey(
-    "raw",
-    encoder.encode(secret),
-    { name: "HMAC", hash: "SHA-256" },
-    false,
-    ["sign"]
-  );
+  const key = await importHmacKey(secret, ["sign"]);
   const data = message instanceof Uint8Array ? message : encoder.encode(message);
   return new Uint8Array(await crypto.subtle.sign("HMAC", key, data));
+}
+
+/**
+ * Verifies an HMAC-SHA-256 signature using WebCrypto's constant-time verify.
+ * Accepts either a pre-imported `CryptoKey` (e.g. from `importHmacKey`) or a
+ * raw string/`Uint8Array` secret.
+ *
+ * @param {CryptoKey|string|Uint8Array} keyOrSecret
+ * @param {Uint8Array} signature
+ * @param {string|Uint8Array} message
+ * @returns {Promise<boolean>}
+ */
+export async function hmacVerify(keyOrSecret, signature, message) {
+  if (!(signature instanceof Uint8Array)) return false;
+  const key =
+    typeof keyOrSecret === "string" || keyOrSecret instanceof Uint8Array
+      ? await importHmacKey(keyOrSecret, ["verify"])
+      : keyOrSecret;
+  const data = message instanceof Uint8Array ? message : encoder.encode(String(message ?? ""));
+  return crypto.subtle.verify("HMAC", key, signature, data);
 }
 
 /**

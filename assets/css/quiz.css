@@ -1,0 +1,596 @@
+/* ---- shop.html: Apothecary Quiz banner, modal & results ---- */
+
+/* ── Apothecary Quiz Section Styles ───────────────────── */
+@keyframes quizStepFadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.quiz-step {
+  animation: quizStepFadeIn 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quiz-step {
+    animation: none;
+  }
+}
+
+.quiz-option-card {
+  transition:
+    border-color 0.2s,
+    background 0.2s,
+    transform 0.2s;
+  cursor: pointer;
+  /* --ink, --ink-2 and --ink-3 sit within a few percent lightness of each
+     other, so page / panel / card all read as one flat brown slab and the
+     options stop looking like discrete choices. Lift the card off the panel
+     and give it a border with actual presence. */
+  background: oklch(from var(--ink-3) calc(l + 0.02) c h) !important;
+  border-color: var(--control-border) !important;
+}
+
+.quiz-option-card:hover,
+.quiz-option-card:focus-within {
+  border-color: var(--whiskey) !important;
+  /* Hover must go LIGHTER than the resting fill to read as raised. An earlier
+     pass used --ink-2 here, which is actually darker than the --ink-3 card
+     (#1e1815 vs #262019), so hovering made the card recede instead. */
+  background: oklch(from var(--ink-3) calc(l + 0.06) c h) !important;
+  transform: translateY(-2px);
+}
+
+/* The chosen option was distinguishable only by the small native radio dot.
+   Give the whole card a selected state so the current answer is obvious at a
+   glance -- and don't rely on colour alone: the border also thickens. */
+.quiz-option-card:has(input:checked) {
+  border-color: var(--whiskey) !important;
+  box-shadow: inset 0 0 0 1px var(--whiskey);
+  background: oklch(from var(--whiskey) l c h / 0.1) !important;
+}
+
+/* =====================================================================
+   SEMANTIC CLASSES REPLACING INLINE STYLES (Quiz & Shared Utilities)
+   ===================================================================== */
+
+.apothecary-quiz-banner {
+  background: linear-gradient(
+    135deg,
+    var(--ink-2) 0%,
+    oklch(from var(--whiskey) l c h / 0.12) 100%
+  );
+  border: 1px solid oklch(from var(--whiskey) l c h / 0.3);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4) var(--space-5);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+  margin-bottom: var(--space-2);
+  box-shadow: var(--shadow);
+}
+
+.apothecary-quiz-banner-text {
+  flex: 1 1 300px;
+}
+
+.apothecary-quiz-eyebrow {
+  color: var(--whiskey);
+  font-size: var(--font-size-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+}
+
+.apothecary-quiz-heading {
+  font-family: var(--font-heading);
+  margin: var(--space-1) 0;
+  font-size: 1.5rem;
+}
+
+.apothecary-quiz-sub {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.apothecary-quiz-cta {
+  gap: var(--space-2);
+  font-weight: 700;
+}
+
+/* The way in to the quiz from the top of the catalogue (shop.html, directly
+   above #shopGrid). One quiet line; the link is a full 44px target. */
+.shop-count-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-3);
+  margin: 0 0 var(--space-3);
+
+  &:empty {
+    display: none;
+  }
+
+  & .shop-count,
+  & .shop-quiz-entry {
+    margin: 0;
+  }
+}
+.shop-quiz-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  margin: 0 0 var(--space-3);
+  font-size: 0.9rem;
+  color: var(--paper-dim);
+}
+/* A phone has room for the count and the link on one line, not for the
+   question that introduces it. */
+@media (max-width: 600px) {
+  .shop-count-row {
+    margin-bottom: var(--space-2);
+  }
+  .shop-quiz-entry-lead {
+    display: none;
+  }
+}
+
+.shop-quiz-entry-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--whiskey);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.shop-quiz-entry-link:hover {
+  color: var(--paper);
+}
+
+.quiz-modal-content {
+  max-width: 620px;
+  width: 90%;
+  background: var(--ink-2);
+  border: 1px solid oklch(from var(--whiskey) l c h / 0.3);
+  border-radius: var(--radius-xl);
+  padding: var(--space-6);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+  position: relative;
+  margin: auto;
+}
+
+.quiz-modal-close {
+  position: absolute;
+  top: var(--space-4);
+  right: var(--space-4);
+  background: none;
+  border: none;
+  font-size: 1.5rem;
+  line-height: 1;
+  color: var(--paper-dim);
+  cursor: pointer;
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius);
+}
+
+.quiz-modal-close:hover {
+  color: var(--paper);
+}
+
+.quiz-header {
+  text-align: center;
+  margin-bottom: var(--space-5);
+}
+
+.quiz-modal-heading {
+  font-family: var(--font-heading);
+  margin: 0.4rem 0;
+  font-size: 1.6rem;
+}
+
+.quiz-modal-sub {
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+
+/* Start over (under the questions) and Take Quiz Again (under the result):
+   the same job, so the same quiet text button. `.btn` sets display, so the
+   `hidden` attribute needs saying out loud here. */
+.quiz-foot {
+  display: flex;
+  justify-content: center;
+}
+
+.quiz-reset-btn,
+.quiz-retake-btn {
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  font-size: 0.82rem;
+  color: var(--paper-muted);
+  background: none;
+  border-color: transparent;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  box-shadow: none;
+}
+
+.quiz-reset-btn:hover,
+.quiz-retake-btn:hover {
+  color: var(--paper);
+  transform: none;
+}
+
+.quiz-reset-btn[hidden],
+.quiz-forward[hidden] {
+  display: none;
+}
+
+.quiz-step-heading {
+  font-size: 1.05rem;
+  margin-bottom: var(--space-4);
+  color: var(--whiskey);
+}
+
+/* The heading takes focus when its question appears (that is what reads
+   "Step 2 of 3" to a screen reader). It is not a control, so no ring on a
+   tap; a keyboard user still gets one. */
+.quiz-step-heading:focus:not(:focus-visible),
+.quiz-rec-name:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* One row under every question: Back on the left from the second question
+   on, Next / Find My Match on the right once the question has an answer.
+   The row keeps its height while empty so nothing moves when they appear. */
+.quiz-step-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 48px;
+}
+
+.quiz-step-nav .quiz-forward {
+  margin-left: auto;
+}
+
+.quiz-options-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--space-3);
+  margin-bottom: 1.25rem;
+}
+
+.quiz-option-card {
+  display: block;
+  padding: 0.85rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  color: var(--paper);
+}
+
+.quiz-option-card input[type="radio"] {
+  margin-right: var(--space-2);
+  accent-color: var(--whiskey);
+}
+
+.quiz-option-card p {
+  font-size: 0.8rem;
+  color: var(--paper-muted);
+  margin: var(--space-1) 0 0;
+}
+
+.quiz-results {
+  text-align: center;
+}
+
+.quiz-recommended-card {
+  max-width: 540px;
+  margin: 0 auto;
+  padding: var(--space-5);
+  text-align: center;
+  border: 1px solid var(--whiskey);
+  background: var(--ink-3);
+  color: var(--paper);
+  border-radius: var(--radius-md);
+}
+
+.quiz-recommended-card .card-cat {
+  color: var(--whiskey);
+  font-size: var(--font-size-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+}
+
+/* Photo beside the name and price: what it is and what it costs read
+   together, and the options and Add to Cart follow without a scroll. */
+.quiz-rec-main {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  margin: var(--space-3) 0;
+  text-align: left;
+}
+
+.quiz-rec-media {
+  flex: 0 0 auto;
+}
+
+.quiz-rec-media img {
+  width: 112px;
+  height: 112px;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+  display: block;
+}
+
+.quiz-rec-info {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.quiz-recommended-card h3 {
+  font-family: var(--font-heading);
+  margin: 0 0 var(--space-1);
+  font-size: 1.25rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.quiz-rec-price {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--whiskey);
+}
+
+/* The page's own description, cut to three lines here: the full text is one
+   tap away on the product page this card links to. */
+.quiz-rec-blurb {
+  font-size: 0.9rem;
+  margin: 0 0 var(--space-2);
+  text-align: left;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  overflow: hidden;
+}
+
+.quiz-rec-rationale {
+  font-size: 0.82rem;
+  color: var(--whiskey);
+  margin: 0 0 var(--space-3);
+  text-align: left;
+}
+
+/* The product page's size / scent / blend pills, reused as they are. */
+.quiz-rec-variants {
+  margin: 0 0 var(--space-3);
+  text-align: left;
+}
+
+.quiz-rec-variants .pdp-variant-option {
+  background: var(--ink-2);
+}
+
+/* Add to Cart was pressed with nothing picked. Not colour alone: the hint
+   under the button says it in words. */
+.quiz-rec-variants.is-missing .pdp-variant-option:not(.is-sold-out) {
+  border-color: var(--whiskey);
+}
+
+.quiz-rec-points {
+  text-align: center;
+  margin-bottom: var(--space-3);
+}
+
+.quiz-rec-hint {
+  margin: var(--space-2) 0 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--whiskey);
+}
+
+.quiz-rec-hint:empty {
+  display: none;
+}
+
+.quiz-rec-details {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: var(--space-1);
+  padding: 0 var(--space-2);
+  font-size: 0.9rem;
+  color: var(--whiskey);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.quiz-runners {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--hide);
+  text-align: left;
+}
+
+.quiz-runners-title {
+  margin: 0 0 var(--space-2);
+  font-family: var(--font-body);
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: var(--paper-dim);
+}
+
+.quiz-runners-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.quiz-runner {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: 56px;
+  padding: 6px 10px 6px 6px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-sm);
+  background: var(--ink-2);
+  color: var(--paper);
+  text-decoration: none;
+}
+
+.quiz-runner:hover {
+  border-color: var(--whiskey);
+}
+
+.quiz-runner img {
+  width: 44px;
+  height: 44px;
+  object-fit: cover;
+  border-radius: 6px;
+  display: block;
+  flex: 0 0 auto;
+}
+
+.quiz-runner-name {
+  flex: 1 1 0;
+  min-width: 0;
+  font-size: 0.9rem;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.quiz-runner-price {
+  flex: 0 0 auto;
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--whiskey);
+}
+
+/* Phones. The dialog used to spend its first 330px on a centred title block
+   and a Reset button, so at 375x667 the fourth answer and every Back / Next
+   button sat below the fold of a dialog that did not look scrollable
+   (rendered audit 2026-12-11: Next at y=861 of 667). One compact title line,
+   answers as tight rows, and the whole question fits one screen. */
+@media (max-width: 640px) {
+  .apothecary-quiz-modal[open] {
+    padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+    gap: 0;
+  }
+
+  .quiz-modal-content {
+    width: 100%;
+    padding: 14px 16px 12px;
+  }
+
+  .quiz-modal-close {
+    top: 4px;
+    right: 4px;
+  }
+
+  .quiz-header {
+    text-align: left;
+    margin-bottom: var(--space-2);
+    padding-right: 40px;
+  }
+
+  .quiz-header .apothecary-quiz-eyebrow,
+  .quiz-modal-sub {
+    display: none;
+  }
+
+  .quiz-modal-heading {
+    margin: 0;
+    font-size: 1.2rem;
+    line-height: 1.25;
+  }
+
+  .quiz-step-heading {
+    margin-bottom: var(--space-2);
+  }
+
+  .quiz-options-grid {
+    grid-template-columns: 1fr;
+    gap: var(--space-2);
+    margin-bottom: var(--space-2);
+  }
+
+  .quiz-option-card {
+    padding: 0.6rem 0.75rem;
+  }
+
+  .quiz-option-card p {
+    margin-top: 2px;
+    line-height: 1.35;
+  }
+
+  .quiz-recommended-card {
+    padding: var(--space-4) var(--space-3);
+  }
+
+  .quiz-rec-main {
+    gap: var(--space-3);
+    margin: var(--space-2) 0;
+  }
+
+  .quiz-rec-media img {
+    width: 88px;
+    height: 88px;
+  }
+
+  .quiz-recommended-card h3 {
+    font-size: 1.1rem;
+  }
+}
+
+@media (prefers-contrast: more) {
+  .quiz-option-card {
+    border-width: 1.5px;
+  }
+}
+
+@media (forced-colors: active) {
+  .quiz-option-card {
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+    box-shadow: none;
+  }
+
+  .apothecary-quiz-banner,
+  .quiz-modal-content,
+  .quiz-recommended-card {
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+
+  .quiz-option-card:has(input:checked) {
+    forced-color-adjust: none;
+    background-color: Highlight;
+    color: HighlightText;
+    border: 2px solid Highlight;
+  }
+}
