@@ -5200,7 +5200,12 @@
     plainData = ensureAutoIdsInValue(plainData);
     plainData = normalizeOzLabelsInValue(plainData);
     var hasSlug = typeof opts.slug === "string" && opts.slug.trim();
-    if (
+    var isNewProduct =
+      target === "products" && (opts.isNew === true || (opts.isNew !== false && !hasSlug));
+    if (isNewProduct && plainData && typeof plainData === "object") {
+      var derivedId = typeof plainData.name === "string" ? slugifyProductId(plainData.name) : "";
+      plainData = Object.assign({}, plainData, { id: derivedId });
+    } else if (
       (target === "products" || target === "journal") &&
       plainData &&
       typeof plainData === "object" &&
@@ -5208,17 +5213,6 @@
       hasSlug
     ) {
       plainData = Object.assign({}, plainData, { id: opts.slug.trim() });
-    } else if (
-      target === "products" &&
-      plainData &&
-      typeof plainData === "object" &&
-      !plainData.id &&
-      !hasSlug &&
-      typeof plainData.name === "string" &&
-      plainData.name.trim()
-    ) {
-      var derivedId = slugifyProductId(plainData.name);
-      if (derivedId) plainData = Object.assign({}, plainData, { id: derivedId });
     }
 
     var ctx;
