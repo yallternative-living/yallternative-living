@@ -917,6 +917,7 @@
     "footer.honeypot": "Leave this field blank",
     "footer.instagram": "Instagram (opens in new tab)",
     "footer.joinTheList": "Join The List",
+    "footer.legalNav": "Legal links",
     "footer.newsletterText": "Drop your email for a welcome code, plus new batch alerts, market dates, and the occasional bad pun. No spam, unsubscribe whenever.",
     "footer.newsletterTitle": "Get 10% Off Your First Order",
     "footer.onTheList": "You're on the list!",

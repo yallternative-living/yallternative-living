@@ -3898,6 +3898,12 @@ section {
   font-size: 0.75rem;
 }
 
+@media (max-width: 767px), (pointer: coarse) {
+  .wish-share-input {
+    font-size: max(16px, 1rem);
+  }
+}
+
 /* =============== WELCOME PAGE (post-confirm discount) =============== */
 /* Shown on welcome.html only, where Kit sends a subscriber after they click
    the confirmation link. The code is a thing people retype into Stripe's
@@ -6855,6 +6861,16 @@ dialog.global-search-modal::backdrop {
   gap: 8px;
 }
 
+.global-search-chips-list .search-chip {
+  white-space: normal;
+  line-height: 1.25;
+}
+
+.global-search-chips-list .search-chip span {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+
 @media (max-width: 600px) {
   .global-search-chips-list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -6865,19 +6881,10 @@ dialog.global-search-modal::backdrop {
   .global-search-chips-section {
     padding: 12px 12px;
   }
-  .global-search-chips-list {
-    gap: 8px;
-  }
   .global-search-chips-list .search-chip {
     padding: 8px 10px;
     font-size: 0.72rem;
     gap: 6px;
-    white-space: normal;
-    line-height: 1.25;
-  }
-  .global-search-chips-list .search-chip span {
-    min-width: 0;
-    overflow-wrap: break-word;
   }
 }
 

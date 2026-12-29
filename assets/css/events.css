@@ -91,22 +91,8 @@
   .carousel-next {
     right: 4px;
   }
-<<<<<<< HEAD
-  .events-carousel .event-card .card-body {
-    padding-inline: 54px;
-  }
-  @media (max-width: 360px) {
-    .events-carousel .event-card .card-body {
-      padding-inline: 50px;
-=======
   .events-carousel-inner > .event-card .card-body {
-    padding-inline: 46px;
-  }
-  @media (max-width: 360px) {
-    .events-carousel-inner > .event-card .card-body {
-      padding-inline: 42px;
->>>>>>> origin/stitch/fix-events-carousel-css-expanded-focus-jm0-7958e1fd-7636-4d3d-8bec-501777317aa8
-    }
+    padding-inline: 56px;
   }
 
   /* Dot indicators */

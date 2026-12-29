@@ -878,9 +878,9 @@ function recordFail(msg) {
     await page.goto(`${baseUrl}/index.html`, { waitUntil: "networkidle0" });
     for (const cfg of mobileChipChecks) {
       await page.setViewport({ width: cfg.width, height: cfg.height });
-      await page.evaluate((targetLang) => {
+      await page.evaluate(async (targetLang) => {
         if (window.YL_TRANSLATOR && typeof window.YL_TRANSLATOR.setLanguage === "function") {
-          window.YL_TRANSLATOR.setLanguage(targetLang);
+          await window.YL_TRANSLATOR.setLanguage(targetLang);
         }
       }, cfg.lang);
       await page.waitForFunction(
@@ -888,7 +888,6 @@ function recordFail(msg) {
         { timeout: 10000 },
         cfg.lang
       );
-      await sleep(200);
 
       // Open modal if not already open and ensure empty query so popular chips are visible
       await page.evaluate(() => {
@@ -898,7 +897,14 @@ function recordFail(msg) {
           if (trigger) trigger.click();
         }
       });
-      await sleep(150);
+      await page.evaluate(() => {
+        const modal = document.getElementById("global-search-modal");
+        if (!modal || typeof modal.getAnimations !== "function") return;
+        return Promise.race([
+          Promise.all(modal.getAnimations().map((a) => a.finished.catch(() => {}))),
+          new Promise((r) => setTimeout(r, 1000))
+        ]);
+      });
       await page.evaluate(() => {
         const inp = document.getElementById("globalSearchInput");
         if (inp) {
@@ -906,7 +912,7 @@ function recordFail(msg) {
           inp.dispatchEvent(new Event("input", { bubbles: true }));
         }
       });
-      await sleep(200);
+      await page.waitForSelector(".global-search-chips-list .search-chip", { timeout: 5000 });
 
       const chipAudit = await page.evaluate(() => {
         const chips = Array.from(
@@ -960,9 +966,9 @@ function recordFail(msg) {
     }
 
     // Verify empty-state suggestion chips also meet >= 44px height on mobile (360x640)
-    await page.evaluate(() => {
+    await page.evaluate(async () => {
       if (window.YL_TRANSLATOR && typeof window.YL_TRANSLATOR.setLanguage === "function") {
-        window.YL_TRANSLATOR.setLanguage("en");
+        await window.YL_TRANSLATOR.setLanguage("en");
       }
     });
     await page.waitForFunction(() => document.documentElement.getAttribute("lang") === "en", {
@@ -975,7 +981,7 @@ function recordFail(msg) {
         inp.dispatchEvent(new Event("input", { bubbles: true }));
       }
     });
-    await sleep(300);
+    await page.waitForSelector(".search-empty-suggestions .search-chip", { timeout: 5000 });
 
     const emptySuggestionAudit = await page.evaluate(() => {
       const chips = Array.from(document.querySelectorAll(".search-empty-suggestions .search-chip"));
@@ -998,9 +1004,17 @@ function recordFail(msg) {
       );
     }
 
-    // Close modal cleanly before Suite 7
+    // Close modal cleanly and restore desktop viewport before Suite 7
     await page.keyboard.press("Escape");
     await sleep(150);
+    await page.setViewport({ width: 1280, height: 800 });
+    await page.evaluate(() => {
+      try {
+        localStorage.removeItem("yl-lang");
+      } catch (_e) {
+        /* ignore storage access errors */
+      }
+    });
 
     // =========================================================================
     // SUITE 7: Multi-Page Trigger & Modal Lifecycle Consistency

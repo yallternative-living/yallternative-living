@@ -72,7 +72,8 @@ const SUITE_SECONDS = {
   "recently-viewed.browser.test.js": 25,
   "mobile-variant-select-font-size.browser.test.js": 55,
   "cms-new-entry-unsaved-guard.browser.test.js": 35,
-  "mobile-touch-targets.browser.test.js": 35
+  "mobile-touch-targets.browser.test.js": 35,
+  "footer-mobile-layout.browser.test.js": 20
 };
 const DEFAULT_SUITE_SECONDS = 15;
 

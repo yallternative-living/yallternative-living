@@ -175,6 +175,185 @@ async function checkGridRowAlignment(page, gridSelector, label) {
   );
 }
 
+async function checkShopCardMediaGeometry(page, label) {
+  await page.waitForFunction(
+    () => document.querySelectorAll("#shopGrid > .card[data-id]").length >= 4,
+    null,
+    { timeout: 15000 }
+  );
+
+  const result = await page.evaluate(async () => {
+    const rectsOverlap = (a, b) =>
+      a.width > 0 &&
+      a.height > 0 &&
+      b.width > 0 &&
+      b.height > 0 &&
+      a.left < b.right - 0.5 &&
+      a.right > b.left + 0.5 &&
+      a.top < b.bottom - 0.5 &&
+      a.bottom > b.top + 0.5;
+
+    const inspectCard = (card, phase) => {
+      const id = card.dataset.id;
+      const cr = card.getBoundingClientRect();
+      const media = card.querySelector(".card-media");
+      const mr = media ? media.getBoundingClientRect() : null;
+      const rawAr = media ? getComputedStyle(media).aspectRatio || "" : "";
+      const arParts = rawAr.split("/").map((v) => parseFloat(v.trim()));
+      const ratio =
+        arParts.length === 2 && arParts[0] > 0 && arParts[1] > 0
+          ? arParts[0] / arParts[1]
+          : 4 / 3.4;
+      const expectedMediaH = mr ? mr.width / ratio : 0;
+      const mediaCollapse =
+        !mr || mr.width <= 0 || mr.height <= 0 || Math.abs(mr.height - expectedMediaH) > 2.5
+          ? {
+              id,
+              phase,
+              width: mr ? Number(mr.width.toFixed(1)) : 0,
+              height: mr ? Number(mr.height.toFixed(1)) : 0,
+              expectedHeight: Number(expectedMediaH.toFixed(1)),
+              aspectRatio: rawAr
+            }
+          : null;
+
+      const overlaps = [];
+      const wishBtn = card.querySelector(".wish-btn");
+      if (wishBtn) {
+        const wr = wishBtn.getBoundingClientRect();
+        for (const dot of card.querySelectorAll(".card-gallery-dot")) {
+          const dr = dot.getBoundingClientRect();
+          if (rectsOverlap(wr, dr)) {
+            overlaps.push({
+              id,
+              phase,
+              target: ".card-gallery-dot",
+              wishBottom: Number(wr.bottom.toFixed(1)),
+              targetTop: Number(dr.top.toFixed(1))
+            });
+            break;
+          }
+        }
+        const titleLink = card.querySelector(".card-title-link");
+        if (titleLink) {
+          const tr = titleLink.getBoundingClientRect();
+          if (rectsOverlap(wr, tr)) {
+            overlaps.push({
+              id,
+              phase,
+              target: ".card-title-link",
+              wishBottom: Number(wr.bottom.toFixed(1)),
+              targetTop: Number(tr.top.toFixed(1))
+            });
+          }
+        }
+      }
+      return { id, height: cr.height, mediaCollapse, overlaps };
+    };
+
+    window.scrollTo({ top: 0, behavior: "instant" });
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+    const cards = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]"));
+    const offscreenCards = cards.slice(3);
+    const initialHeights = new Map();
+    const mediaFailures = [];
+    const wishOverlaps = [];
+    const heightJumps = [];
+
+    for (const card of cards) {
+      const before = inspectCard(card, "before-scroll");
+      initialHeights.set(before.id, before.height);
+      if (before.mediaCollapse) mediaFailures.push(before.mediaCollapse);
+      if (before.overlaps.length) wishOverlaps.push(...before.overlaps);
+    }
+
+    const faq = document.getElementById("shop-faq");
+    const faqCv = faq ? getComputedStyle(faq).contentVisibility : null;
+    const faqSummaries = faq ? Array.from(faq.querySelectorAll(".faq-accordion-summary")) : [];
+    const faqLinks = faq ? Array.from(faq.querySelectorAll("a")) : [];
+    const faqOverlaps = [];
+    for (const link of faqLinks) {
+      const parentDetails = link.closest("details");
+      if (parentDetails && !parentDetails.open) continue;
+      const lr = link.getBoundingClientRect();
+      if (lr.width <= 0 || lr.height <= 0) continue;
+      for (const summary of faqSummaries) {
+        const sr = summary.getBoundingClientRect();
+        if (rectsOverlap(lr, sr)) {
+          faqOverlaps.push({
+            href: link.getAttribute("href"),
+            summaryText: summary.textContent.trim().slice(0, 40)
+          });
+          break;
+        }
+      }
+    }
+
+    for (const card of offscreenCards) {
+      card.scrollIntoView({ behavior: "instant", block: "center" });
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const after = inspectCard(card, "after-scroll");
+      const beforeH = initialHeights.get(after.id);
+      const delta = Math.abs(after.height - beforeH);
+      if (delta > 2) {
+        heightJumps.push({
+          id: after.id,
+          beforeHeight: Number(beforeH.toFixed(1)),
+          afterHeight: Number(after.height.toFixed(1)),
+          delta: Number(delta.toFixed(1))
+        });
+      }
+      if (after.mediaCollapse) mediaFailures.push(after.mediaCollapse);
+      if (after.overlaps.length) wishOverlaps.push(...after.overlaps);
+    }
+
+    window.scrollTo({ top: 0, behavior: "instant" });
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+    return {
+      cardCount: cards.length,
+      offscreenCount: offscreenCards.length,
+      mediaFailures,
+      wishOverlaps,
+      heightJumps,
+      hasFaq: Boolean(faq),
+      faqSummaryCount: faqSummaries.length,
+      faqContentVisibility: faqCv,
+      faqOverlaps
+    };
+  });
+
+  check(
+    `${label}: #shopGrid > .card:nth-child(n + 4) preserves full computed aspect-ratio .card-media height before and after scroll (${result.offscreenCount} off-screen cards)`,
+    result.offscreenCount > 0 && result.mediaFailures.length === 0,
+    result.mediaFailures.length ? JSON.stringify(result.mediaFailures.slice(0, 5)) : ""
+  );
+  check(
+    `${label}: .wish-btn never overlaps .card-gallery-dot or .card-title-link`,
+    result.cardCount >= 4 && result.wishOverlaps.length === 0,
+    result.wishOverlaps.length ? JSON.stringify(result.wishOverlaps.slice(0, 5)) : ""
+  );
+  check(
+    `${label}: off-screen #shopGrid cards have zero scroll height jumps`,
+    result.offscreenCount > 0 && result.heightJumps.length === 0,
+    result.heightJumps.length ? JSON.stringify(result.heightJumps.slice(0, 5)) : ""
+  );
+  check(
+    `${label}: #shop-faq stays out of content-visibility: auto with zero summary/link overlap`,
+    result.hasFaq &&
+      result.faqSummaryCount > 0 &&
+      result.faqContentVisibility !== "auto" &&
+      result.faqOverlaps.length === 0,
+    JSON.stringify({
+      hasFaq: result.hasFaq,
+      faqSummaryCount: result.faqSummaryCount,
+      faqContentVisibility: result.faqContentVisibility,
+      faqOverlaps: result.faqOverlaps
+    })
+  );
+}
+
 async function run() {
   const emptyServer = await startServer(emptyEventsJs);
   const futureServer = await startServer(futureEventsJs);
@@ -198,6 +377,7 @@ async function run() {
     // 1. shop.html with empty upcoming events
     await page.goto(emptyBase + "/shop.html", { waitUntil: "networkidle" });
     await checkGridRowAlignment(page, "#shopGrid", "shop.html @390x844");
+    await checkShopCardMediaGeometry(page, "shop.html @390x844");
 
     const shopAnnouncement = await page.evaluate(() => {
       const bar = document.getElementById("yl-countdown-ticker");
@@ -543,6 +723,7 @@ async function run() {
 
         // Shop page: overflow, #shopSearch >= 16px, all visible text/select inputs >= 16px, tap targets >= 44x44px
         await mPage.goto(emptyBase + "/shop.html", { waitUntil: "networkidle" });
+        await checkShopCardMediaGeometry(mPage, `shop.html @${label}`);
         const shopOverflow = await measureHorizontalOverflow(mPage);
         check(
           `shop.html @${label}: zero horizontal overflow`,
