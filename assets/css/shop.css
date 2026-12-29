@@ -1156,21 +1156,17 @@ body.shop-sheet-open {
     box-shadow: 0 -8px 22px rgba(60, 40, 20, 0.16);
   }
 }
-/* Isolate layout/style recalculations; defer rendering of off-screen catalog cards
-   (past the first above-the-fold row) and below-the-fold sections with explicit
-   intrinsic size hints so variable-height sections do not collapse to zero height. */
+/* Isolate layout/style recalculations on catalog cards without content-visibility
+   (matching styles.css: interactive product cards and #shop-faq stay out of
+   content-visibility so off-screen layout geometry never collapses or overlaps);
+   defer below-the-fold sections with explicit intrinsic size hints. */
 #shopGrid > .card {
   contain: layout style;
-}
-#shopGrid > .card:nth-child(n + 4) {
-  content-visibility: auto;
-  contain-intrinsic-block-size: auto 560px;
 }
 #gift-sets,
 #custom-box-section,
 #apothecary-quiz-section,
-#shopSocialFeed,
-#shop-faq {
+#shopSocialFeed {
   contain: layout style;
   content-visibility: auto;
 }
@@ -1185,9 +1181,6 @@ body.shop-sheet-open {
 }
 #shopSocialFeed {
   contain-intrinsic-block-size: auto 640px;
-}
-#shop-faq {
-  contain-intrinsic-block-size: auto 620px;
 }
 @media (max-width: 359px) {
   /* 320px: the row must stay on one line; the labels stay (an icon-only
