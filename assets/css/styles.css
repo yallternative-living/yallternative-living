@@ -70,6 +70,8 @@
 
   /* Shared minimum touch-target size (WCAG 2.2 SC 2.5.5 Enhanced) */
   --touch-target-min: 44px;
+  /* Shared mobile micro-label legibility floor (12px at 16px root) */
+  --font-size-micro-mobile: 0.75rem;
 }
 
 :root[data-theme="light"] {
@@ -3019,6 +3021,12 @@ section {
     margin-bottom: 8px;
     font-weight: 600;
     transition: color 0.25s ease;
+  }
+
+  @media (max-width: 1024px), (pointer: coarse) {
+    & label small.muted {
+      font-size: var(--font-size-micro-mobile, 0.75rem);
+    }
   }
 
   & input,
@@ -7519,6 +7527,11 @@ dialog.global-search-modal::backdrop {
   margin-left: 6px;
   color: var(--paper-dim);
   font-weight: 500;
+}
+@media (max-width: 1024px), (pointer: coarse) {
+  .pdp-variant-option small {
+    font-size: var(--font-size-micro-mobile, 0.75rem);
+  }
 }
 .pdp-variant-option input {
   position: absolute;
