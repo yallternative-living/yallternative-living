@@ -146,7 +146,7 @@ runs.
     css/styles.css      Single shared stylesheet (design tokens + components,
                          self-hosted @font-face rules)
     css/cart.css        On-site cart drawer styling (section 8)
-    fonts/*.woff2       Self-hosted Gloock + DM Sans (gloock-400, dm-sans-400/500/700; section 15)
+    fonts/*.woff2       Self-hosted Gloock + DM Sans (gloock-400, dm-sans-400/500/600/700; section 15)
     js/main.js          Shared behavior: theme toggle, mobile nav, scroll
                          reveal, product card + <picture> rendering,
                          filters/sort, wishlist, Add to Cart button builder
@@ -219,7 +219,7 @@ themed for **dark (default) and light mode** via `[data-theme]` + a
 - `--font-display` (**Gloock**, a high-contrast display serif) for all headings;
   `--font-body` (**DM Sans**, a clean geometric sans-serif) for everything else.
   Both font families are self-hosted as `.woff2` files in `assets/fonts/`
-  (`gloock-400.woff2`, `dm-sans-400.woff2`, `dm-sans-500.woff2`, `dm-sans-700.woff2`)
+  (`gloock-400.woff2`, `dm-sans-400.woff2`, `dm-sans-500.woff2`, `dm-sans-600.woff2`, `dm-sans-700.woff2`)
   and declared via `@font-face` rules with metric-matched system fallbacks in
   `assets/css/styles.css` (see section 15 and `docs/SELF-HOSTING-FONTS.md`).
 - Layout: `.container` (max 1320px), `section` (88px vertical rhythm),
@@ -260,7 +260,7 @@ themed for **dark (default) and light mode** via `[data-theme]` + a
     <meta name="theme-color" content="#c65a6d" />
 
     <!-- Gloock + DM Sans are self-hosted from assets/fonts/ (gloock-400.woff2,
-         dm-sans-400/500/700.woff2). Their @font-face rules and metric-matched
+         dm-sans-400/500/600/700.woff2). Their @font-face rules and metric-matched
          fallbacks live in assets/css/styles.css (see docs/SELF-HOSTING-FONTS.md).
          No third-party font links or preconnects are used at runtime. -->
     <link rel="stylesheet" href="assets/css/styles.css" />
@@ -492,8 +492,8 @@ every product) but is no longer the only way to buy.
   redeemable code once payment actually completes, using
   **[Resend](https://resend.com)** to actually send that email (a separate
   free account/API key from Stripe, see Part B below). See section 18.
-- Shipping: a flat $10 charge (`flatShippingRateCents = 1000` in
-  `workers/checkout.js`) applies below the free-shipping threshold, and shipping
+- Shipping: a flat $10 charge (inline `1000` cents assigned to `shippingCents`
+  in `workers/checkout.js`) applies below the free-shipping threshold, and shipping
   is free at or above it. The threshold is **not** hardcoded in the Worker:
   `resolveFreeShippingThresholdCents(catalog)` in `workers/checkout.js` reads
   `shop.freeShippingThreshold` dynamically from `assets/data/products.json`
@@ -560,7 +560,7 @@ every product) but is no longer the only way to buy.
 [address]=never` stops the billing address from displacing it afterward.
 
   For this to work, the market needs a **ZIP code** filled in under
-  _Markets, Fairs & Pride Dates_ in the CMS, Stripe needs country, state,
+  _Markets & Pop-Ups_ in the CMS, Stripe needs country, state,
   and a 5-digit ZIP to resolve a US jurisdiction. The state is read off the
   end of the `location` string (`"Flat Rock, NC"` → `NC`), so out-of-state
   markets work without a separate field.
@@ -1151,11 +1151,11 @@ tools in `package.json`'s `devDependencies` (`esbuild`, `eslint`, `prettier`,
 only and never ships to the deployed site.
 
 **Self-hosted fonts.** **Gloock** (display serif) and **DM Sans** (sans-serif)
-are self-hosted from `assets/fonts/` as four static `.woff2` files:
-`gloock-400.woff2`, `dm-sans-400.woff2`, `dm-sans-500.woff2`, and
-`dm-sans-700.woff2`. Their `@font-face` rules and metric-matched system
-fallbacks (`DM Sans Fallback`, `Georgia`) are declared directly in
-`assets/css/styles.css` with `font-display: swap`. This removes all third-party
+are self-hosted from `assets/fonts/` as five static `.woff2` files:
+`gloock-400.woff2`, `dm-sans-400.woff2`, `dm-sans-500.woff2`,
+`dm-sans-600.woff2`, and `dm-sans-700.woff2`. Their `@font-face` rules and
+metric-matched system fallbacks (`DM Sans Fallback`, `Gloock Fallback`) are
+declared directly in `assets/css/styles.css` with `font-display: swap`. This removes all third-party
 font DNS/TLS round trips at runtime, keeps visitor IPs off third-party font
 CDNs (see the Fonts section of `privacy.html`), and avoids layout shift on font
 swap without racing the hero LCP image preload. To refresh or inspect the font

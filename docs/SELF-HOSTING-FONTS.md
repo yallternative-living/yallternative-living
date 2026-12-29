@@ -119,8 +119,10 @@ npm run build-security-headers
 
 ## 5. Add the fonts to the service-worker precache (optional but nice)
 
-Add the four `/assets/fonts/*.woff2` paths to `ASSETS_TO_CACHE` in `sw.js` so
-they're available offline.
+Add all five `/assets/fonts/*.woff2` paths (`gloock-400.woff2`,
+`dm-sans-400.woff2`, `dm-sans-500.woff2`, `dm-sans-600.woff2`, and
+`dm-sans-700.woff2`) to `ASSETS_TO_CACHE` in `sw.js` so they're available
+offline.
 
 ## 6. Verify
 
