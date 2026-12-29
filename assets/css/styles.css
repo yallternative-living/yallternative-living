@@ -906,11 +906,11 @@ section {
     background: var(--ink);
     flex-direction: column;
     justify-content: flex-start;
-    padding: 12px 24px calc(48px + env(safe-area-inset-bottom, 0px));
-    /* Rows are 48px tall now (see `& > li > a` below), so the spacing that
-       used to come from an 18px gap between text-sized links comes from the
-       rows themselves. */
-    gap: 2px;
+    padding: 8px 24px calc(20px + env(safe-area-inset-bottom, 0px));
+    /* Rows are 44px tall now (see `& > li > a` below), so the links carry
+       their own vertical rhythm without extra flex gaps pushing preferences
+       below the fold on 390x844 phones. */
+    gap: 0;
     overflow-y: auto;
     /* A swipe that reaches the end of the drawer must not carry on into the
        page behind it. */
@@ -980,7 +980,7 @@ section {
     flex-wrap: wrap;
     justify-content: center;
     gap: 8px;
-    padding: 2px 0 12px;
+    padding: 2px 0 6px;
 
     & a {
       display: inline-flex;
@@ -1042,8 +1042,8 @@ section {
   text-transform: uppercase;
   font-weight: 700;
   color: var(--paper-dim);
-  margin-top: 12px;
-  padding-top: 16px;
+  margin-top: 6px;
+  padding-top: 10px;
   border-top: 1px solid color-mix(in srgb, var(--hide) 70%, transparent);
   width: 100%;
   text-align: center;
@@ -1056,8 +1056,8 @@ section {
 }
 
 .nav-mobile-prefs {
-  margin-top: 10px;
-  padding-top: 4px;
+  margin-top: 4px;
+  padding-top: 2px;
 }
 .nav-mobile-pref-row {
   display: flex;
@@ -1066,7 +1066,7 @@ section {
   /* "Language" used to touch its select with 0px between them. */
   gap: 12px;
   width: 100%;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 .nav-mobile-pref-row:last-child {
   margin-bottom: 0;
@@ -1283,6 +1283,44 @@ section {
   }
 }
 
+/* Mobile drawer theme switch keeps a 44x44px minimum hit box across all mobile
+   viewports while rendering the compact pill track centered inside the button. */
+.theme-toggle.nav-mobile-theme-toggle {
+  min-width: var(--touch-target-min, 44px);
+  min-height: var(--touch-target-min, 44px);
+  height: var(--touch-target-min, 44px);
+  border-color: transparent;
+  border-radius: var(--radius);
+  background: transparent;
+
+  &::before {
+    content: "";
+    position: absolute;
+    left: -1px;
+    right: -1px;
+    top: 50%;
+    height: 28px;
+    transform: translateY(-50%);
+    border-radius: 28px;
+    border: 1px solid var(--control-border);
+    background: var(--ink-3);
+    transition: border-color 0.2s ease;
+
+    @media (max-width: 600px) {
+      height: 24px;
+    }
+  }
+
+  & .knob {
+    top: calc(50% - 11px);
+    z-index: 1;
+
+    @media (max-width: 600px) {
+      top: calc(50% - 9px);
+    }
+  }
+}
+
 /* =============== HERO =============== */
 /* A plain, unstyled wrapper around `.hero` -- ITS ONLY JOB is establishing
    the `@container` size context every rule below queries. It cannot live on
@@ -1371,6 +1409,27 @@ section {
     }
     & .hero-actions .btn {
       width: 100%;
+    }
+  }
+
+  @container (max-width: 420px) {
+    padding: 16px 0 28px;
+
+    & .shop-hero-header {
+      margin-top: 0;
+      margin-bottom: 10px;
+      gap: 4px 10px;
+    }
+    & .hero-grid {
+      gap: 18px;
+    }
+    & .hero-grid h1 {
+      line-height: 1.06;
+      margin-bottom: 0.35em;
+    }
+    & .lede {
+      margin-bottom: 14px;
+      line-height: 1.5;
     }
   }
 }
@@ -5126,17 +5185,26 @@ hr.rule {
 }
 @media (max-width: 600px) {
   .shop-page-hero {
-    padding: 18px 0 10px;
+    padding: 8px 0 6px;
   }
   .shop-page-hero .breadcrumb {
-    margin-bottom: 6px;
+    margin: -8px 0 -6px;
   }
   .shop-page-hero .shop-hero-header {
-    margin: 0 0 8px;
+    margin: 0 0 4px;
+    gap: 2px 8px;
   }
-  .shop-lede {
-    margin-bottom: 0;
-    font-size: 1rem;
+  .shop-page-hero .hero-separator {
+    display: none;
+  }
+  .shop-page-hero h1 {
+    margin: 0 0 4px;
+    line-height: 1.15;
+  }
+  .shop-page-hero p.shop-lede {
+    margin: 0;
+    font-size: 0.92rem;
+    line-height: 1.42;
   }
   .shop-lede:not(.is-expanded) {
     display: -webkit-box;
@@ -5151,7 +5219,9 @@ hr.rule {
   .shop-lede-more {
     display: inline-flex;
     align-items: center;
-    min-height: 44px;
+    min-width: var(--touch-target-min, 44px);
+    min-height: var(--touch-target-min, 44px);
+    margin: -8px 0 -8px;
     padding: 0 12px 0 0;
     border: 0;
     background: none;
@@ -5173,7 +5243,7 @@ hr.rule {
     }
   }
   #shop-catalog {
-    padding-top: 8px;
+    padding-top: 4px;
   }
 }
 .shop-cta-actions {
