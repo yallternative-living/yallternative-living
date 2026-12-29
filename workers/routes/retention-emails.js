@@ -1033,11 +1033,7 @@ export async function reanchorOrderSequence(
     `review-request:${orderId}`,
     due["review-request"]
   );
-  const replenish = await rescheduleQueuedEmail(
-    db,
-    `replenishment:${orderId}`,
-    due.replenishment
-  );
+  const replenish = await rescheduleQueuedEmail(db, `replenishment:${orderId}`, due.replenishment);
   return {
     usageGuide: usage.moved,
     reviewRequest: review.moved,
@@ -1776,7 +1772,12 @@ export async function revokeLoyaltyForOrder(
             err && err.message
           );
         }
-      } else if (!exhaustedInD1 && !env.STRIPE_SECRET_KEY && rewardRow && rewardRow.status === "pending") {
+      } else if (
+        !exhaustedInD1 &&
+        !env.STRIPE_SECRET_KEY &&
+        rewardRow &&
+        rewardRow.status === "pending"
+      ) {
         unredeemed = true;
       }
     }
@@ -1843,11 +1844,7 @@ export async function revokeLoyaltyForOrder(
             env,
             `/promotion_codes/${encodeURIComponent(rw.promoId)}`
           );
-          if (
-            promoObj &&
-            promoObj.active !== false &&
-            Number(promoObj.times_redeemed || 0) === 0
-          ) {
+          if (promoObj && promoObj.active !== false && Number(promoObj.times_redeemed || 0) === 0) {
             deactivated = await deactivatePromotionCode(env, rw.promoId);
           }
         } catch (err) {

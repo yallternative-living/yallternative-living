@@ -28,7 +28,9 @@ export async function hasSentGiftCardDelivery(db, sessionId) {
   if (!db || !sid) return false;
   try {
     const row = await db
-      .prepare("SELECT 1 FROM gift_card_deliveries WHERE session_id = ? AND status = 'sent' LIMIT 1")
+      .prepare(
+        "SELECT 1 FROM gift_card_deliveries WHERE session_id = ? AND status = 'sent' LIMIT 1"
+      )
       .bind(sid)
       .first();
     return Boolean(row);
@@ -82,9 +84,9 @@ export function getAllowedChangeActions(order, context = {}) {
 
   const hasTracking = Boolean(
     ctx.hasTracking ||
-      order.trackingUrl ||
-      (order.fulfillment && order.fulfillment.trackingUrl) ||
-      (order.fulfilment && order.fulfilment.trackingUrl)
+    order.trackingUrl ||
+    (order.fulfillment && order.fulfillment.trackingUrl) ||
+    (order.fulfilment && order.fulfilment.trackingUrl)
   );
   if (hasTracking) return [];
 
@@ -103,10 +105,10 @@ export function getAllowedChangeActions(order, context = {}) {
 
   const hasActiveChange = Boolean(
     ctx.hasActiveChangeRequest ||
-      ctx.activeChangeRequest ||
-      hasOpenChangeRequestInList(
-        ctx.changeRequests != null ? ctx.changeRequests : order.changeRequests
-      )
+    ctx.activeChangeRequest ||
+    hasOpenChangeRequestInList(
+      ctx.changeRequests != null ? ctx.changeRequests : order.changeRequests
+    )
   );
   if (hasActiveChange) return [];
 
@@ -133,9 +135,9 @@ export function getAllowedChangeActions(order, context = {}) {
   // online cancellation once any digital gift card on the order has been sent.
   const hasSentGiftCard = Boolean(
     ctx.hasSentGiftCard ||
-      hasSentGiftCardInList(
-        ctx.giftCardDeliveries != null ? ctx.giftCardDeliveries : order.giftCardDeliveries
-      )
+    hasSentGiftCardInList(
+      ctx.giftCardDeliveries != null ? ctx.giftCardDeliveries : order.giftCardDeliveries
+    )
   );
 
   if (delivery === "workshop") {

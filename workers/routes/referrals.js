@@ -220,7 +220,8 @@ async function resolveBuyerEmailFromSession(env, rawId) {
   if (lookup.kind === "payment_intent") {
     const pi = lookup.order;
     const meta = (pi && pi.metadata) || {};
-    const charge = pi.latest_charge && typeof pi.latest_charge === "object" ? pi.latest_charge : null;
+    const charge =
+      pi.latest_charge && typeof pi.latest_charge === "object" ? pi.latest_charge : null;
     if (charge && (charge.refunded === true || charge.disputed === true)) {
       return { status: 404, error: "not_found" };
     }
@@ -578,7 +579,10 @@ export async function revokeReferralForOrder(
       }
     }
     if (env.STRIPE_SECRET_KEY) {
-      const promoObj = await stripeGet(env, `/promotion_codes/${encodeURIComponent(rewardPromoId)}`);
+      const promoObj = await stripeGet(
+        env,
+        `/promotion_codes/${encodeURIComponent(rewardPromoId)}`
+      );
       if (!promoObj) {
         if (!alreadyRedeemed) {
           throw new Error(

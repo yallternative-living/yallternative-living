@@ -124,8 +124,7 @@ export function workshopReminderEmail(workshop, orderRef, siteOrigin, intro) {
   const mapsUrl = pickupGoogleMapsUrl(workshop);
   const calUrl = workshopGoogleCalendarUrl(workshop);
   const ordersUrl = `${origin}/orders.html`;
-  const lead =
-    (typeof intro === "string" && intro.trim()) || DEFAULT_WORKSHOP_REMINDER_INTRO;
+  const lead = (typeof intro === "string" && intro.trim()) || DEFAULT_WORKSHOP_REMINDER_INTRO;
 
   const detailRows = [
     ["Workshop", name],
@@ -284,10 +283,9 @@ export async function runWorkshopReminders(env, ctx, now = Date.now()) {
 
       for (const orderRow of matchedOrders) {
         const sendId = workshopReminderSendId(orderRow.session_id, wid);
-        const alreadySent = await withD1Retry(
-          () => orderEmailSent(db, WORKSHOP_REMINDER, sendId),
-          { label: "workshop-reminders:check-sent" }
-        );
+        const alreadySent = await withD1Retry(() => orderEmailSent(db, WORKSHOP_REMINDER, sendId), {
+          label: "workshop-reminders:check-sent"
+        });
         if (alreadySent) continue;
 
         if (budget <= 0) {
@@ -338,10 +336,9 @@ export async function runWorkshopReminders(env, ctx, now = Date.now()) {
           continue;
         }
 
-        await withD1Retry(
-          () => recordOrderEmail(db, WORKSHOP_REMINDER, sendId, now),
-          { label: "workshop-reminders:record-sent" }
-        );
+        await withD1Retry(() => recordOrderEmail(db, WORKSHOP_REMINDER, sendId, now), {
+          label: "workshop-reminders:record-sent"
+        });
         result.sent++;
       }
 

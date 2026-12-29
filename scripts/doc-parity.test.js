@@ -3631,7 +3631,7 @@ test("Developer guides font, shipping, and CMS parity passes on clean fixture an
       file: "workers/checkout.js",
       mutate: (s) =>
         s.replace(
-          "const shippingCents =\n    hasPhysicalItems && !isPickup && !qualifiesForFreeShipping ? 1000 : 0;",
+          /const shippingCents =\s+hasPhysicalItems && !isPickup && !qualifiesForFreeShipping \? 1000 : 0;/,
           "const shippingCents = computeShipping();"
         ),
       expectedToken: "workers/checkout.js"

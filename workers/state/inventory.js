@@ -773,9 +773,8 @@ export async function sweepStaleHolds(db, now = Date.now(), ttlMs = HOLD_TTL_MS,
     .bind(cutoff)
     .all();
   let released = 0;
-  const beforeRelease = options && typeof options.beforeRelease === "function"
-    ? options.beforeRelease
-    : null;
+  const beforeRelease =
+    options && typeof options.beforeRelease === "function" ? options.beforeRelease : null;
   for (const row of (res && res.results) || []) {
     if (beforeRelease) {
       const proceed = await beforeRelease(row.session_id);

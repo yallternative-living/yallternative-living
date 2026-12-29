@@ -76,10 +76,7 @@ import {
 } from "../state/retention.js";
 import { emailForHash, hasOrders, listOrders, MAX_ORDERS_LISTED } from "../state/orders.js";
 import { listClaimsForOrders } from "../state/claims.js";
-import {
-  getAllowedChangeActions,
-  listChangeRequestsForOrders
-} from "../state/change-requests.js";
+import { getAllowedChangeActions, listChangeRequestsForOrders } from "../state/change-requests.js";
 import {
   listGiftCardDeliveriesForOrders,
   withGiftCardDeliveryEligibility
@@ -477,10 +474,7 @@ export async function handleOrdersVerifyCode(request, env, origin, ctx) {
   const providedHash = await hashOrderCode(config.signingSecret, emailHash, rawCode);
   let matches;
   try {
-    matches = timingSafeEqualBytes(
-      hexToBytes(String(claimed.code_hash)),
-      hexToBytes(providedHash)
-    );
+    matches = timingSafeEqualBytes(hexToBytes(String(claimed.code_hash)), hexToBytes(providedHash));
   } catch {
     matches = false;
   }
@@ -742,16 +736,18 @@ export async function handleOrdersEmailPreferences(request, env, origin, ctx) {
   const nextTopics = {};
   if (body && body.unsubscribeAll === true) {
     for (const topic of EMAIL_TOPICS) nextTopics[topic] = false;
-  } else if (body && body.topics && typeof body.topics === "object" && !Array.isArray(body.topics)) {
+  } else if (
+    body &&
+    body.topics &&
+    typeof body.topics === "object" &&
+    !Array.isArray(body.topics)
+  ) {
     const keys = Object.keys(body.topics);
     if (!keys.every((k) => EMAIL_TOPICS.includes(k))) {
       throw new ClientError("Unknown email preference topic.", 400);
     }
     for (const topic of EMAIL_TOPICS) {
-      if (
-        !Object.hasOwn(body.topics, topic) ||
-        typeof body.topics[topic] !== "boolean"
-      ) {
+      if (!Object.hasOwn(body.topics, topic) || typeof body.topics[topic] !== "boolean") {
         throw new ClientError("Please specify a boolean preference for every email topic.", 400);
       }
       nextTopics[topic] = body.topics[topic];
@@ -769,7 +765,12 @@ export async function handleOrdersEmailPreferences(request, env, origin, ctx) {
     }
   }
   if (!buyerEmail) {
-    return json({ error: "We could not find an email address for this session." }, 404, origin, env);
+    return json(
+      { error: "We could not find an email address for this session." },
+      404,
+      origin,
+      env
+    );
   }
 
   const result = await setEmailPreferences(env.STATE_DB, buyerEmail, nextTopics);

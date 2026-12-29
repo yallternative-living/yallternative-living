@@ -243,8 +243,7 @@ const PREFERENCE_COPY = {
       "No more marketing emails from Y'allternative Living. Order confirmations and shipping notices for future orders still work normally.",
     changedMindPrefix: "Changed your mind?",
     updatePrefsLink: "Update your email preferences",
-    bouncedPreheader:
-      "Email delivery to this address is paused because a previous email bounced.",
+    bouncedPreheader: "Email delivery to this address is paused because a previous email bounced.",
     bouncedHeading: "Email delivery is paused",
     bouncedBadge: "Delivery paused (hard bounce)",
     bouncedBody:
@@ -369,10 +368,9 @@ function renderStorefrontLinks(siteOrigin, lang) {
   const home = `${base}/index.html`;
   return (
     '<div class="yl-rule" style="margin:22px 0 0;padding-top:16px;border-top:1px solid #e3d8c4;">' +
-    emailP(
-      `${emailLink(shop, copy.startShopping)} &middot; ${emailLink(home, copy.backToHome)}`,
-      { margin: "0" }
-    ) +
+    emailP(`${emailLink(shop, copy.startShopping)} &middot; ${emailLink(home, copy.backToHome)}`, {
+      margin: "0"
+    }) +
     "</div>"
   );
 }
@@ -470,10 +468,9 @@ export function renderUnsubscribeErrorResponse(request, env, status = 500, opts 
     retryLabel = copy.tryAgainLink;
   }
 
-  let bodyHtml = emailP(
-    `${escapeHtml(bodyPrefix)} ${supportLink} ${escapeHtml(bodySuffix)}`,
-    { margin: safeToken && retryLabel ? "0 0 15px" : "0" }
-  );
+  let bodyHtml = emailP(`${escapeHtml(bodyPrefix)} ${supportLink} ${escapeHtml(bodySuffix)}`, {
+    margin: safeToken && retryLabel ? "0 0 15px" : "0"
+  });
   if (safeToken && retryLabel) {
     const retryHref = buildPreferenceHref(safeToken, lang);
     bodyHtml += emailP(emailLink(retryHref, retryLabel), { margin: "0" });
@@ -633,7 +630,11 @@ async function readUnsubscribePost(request, queryToken) {
     if (action === "unsubscribe_all") {
       return { token, mode: "unsubscribe_all", topics: null, lang };
     }
-    if (body.preferences && typeof body.preferences === "object" && !Array.isArray(body.preferences)) {
+    if (
+      body.preferences &&
+      typeof body.preferences === "object" &&
+      !Array.isArray(body.preferences)
+    ) {
       const map = {};
       for (const t of EMAIL_TOPICS) map[t] = Boolean(body.preferences[t]);
       return { token, mode: "save", topics: map, lang };
@@ -756,9 +757,7 @@ export async function handleUnsubscribe(request, env, origin) {
     }
     const manageHref = buildPreferenceHref(token, lang);
     if (parsed.mode === "save" && anySubscribed) {
-      const enabledLabels = copy.topics
-        .filter((t) => savedTopics[t.id])
-        .map((t) => t.label);
+      const enabledLabels = copy.topics.filter((t) => savedTopics[t.id]).map((t) => t.label);
       const listHtml =
         '<ul style="margin:0 0 16px;padding:0 0 0 20px;font-size:14px;line-height:1.6;">' +
         enabledLabels.map((label) => `<li>${escapeHtml(label)}</li>`).join("") +
@@ -1107,8 +1106,7 @@ export async function handleNewsletterSignup(request, env, origin) {
     String(env.KIT_DOUBLE_OPT_IN || "")
       .trim()
       .toLowerCase() === "true";
-  const canMintWelcome =
-    !doubleOptIn && (kit.state === "active" || kit.state === "form-fallback");
+  const canMintWelcome = !doubleOptIn && (kit.state === "active" || kit.state === "form-fallback");
 
   if (
     canMintWelcome &&
@@ -1154,7 +1152,10 @@ async function verifyKitWebhookAuth(request, rawBody, secret) {
   const sigHeader =
     request.headers.get("x-kit-signature") || request.headers.get("x-kit-hmac-sha256") || "";
   if (sigHeader) {
-    const provided = sigHeader.trim().replace(/^sha256=/i, "").toLowerCase();
+    const provided = sigHeader
+      .trim()
+      .replace(/^sha256=/i, "")
+      .toLowerCase();
     const expected = bytesToHex(await hmacSha256(secret, rawBody));
     return timingSafeEqualStrings(expected, provided);
   }
@@ -1568,11 +1569,7 @@ async function resolveOrdersSessionEmail(env, config, token) {
   const found = await emailForHash(env.STATE_DB, emailHash);
   if (found) return found;
   if (check.scope) {
-    const unsealed = await openText(
-      config.signingSecret,
-      check.scope,
-      ORDERS_SESSION_EMAIL_DOMAIN
-    );
+    const unsealed = await openText(config.signingSecret, check.scope, ORDERS_SESSION_EMAIL_DOMAIN);
     if (unsealed && (await hashEmail(unsealed)) === emailHash) return unsealed;
   }
   return null;
@@ -1644,7 +1641,12 @@ export async function handleLoyaltyBalance(request, env, origin, ctx) {
   }
 
   const now = Date.now();
-  return json(await loadLoyaltyWithRewards(env.STATE_DB, email, config, site, now), 200, origin, env);
+  return json(
+    await loadLoyaltyWithRewards(env.STATE_DB, email, config, site, now),
+    200,
+    origin,
+    env
+  );
 }
 
 /* --------------------------------------------------- POST /api/loyalty/redeem */

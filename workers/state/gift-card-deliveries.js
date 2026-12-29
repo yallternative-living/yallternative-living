@@ -205,8 +205,7 @@ export function serializeGiftCardDelivery(row, context = {}) {
     sessionId: row.session_id != null ? row.session_id : row.sessionId,
     unitKey: row.unit_key != null ? row.unit_key : row.unitKey,
     amountCents: Number(row.amount_cents != null ? row.amount_cents : row.amountCents) || 0,
-    recipientEmail:
-      (row.recipient_email != null ? row.recipient_email : row.recipientEmail) || "",
+    recipientEmail: (row.recipient_email != null ? row.recipient_email : row.recipientEmail) || "",
     senderName: (row.sender_name != null ? row.sender_name : row.senderName) || "",
     personalMessage:
       (row.personal_message != null ? row.personal_message : row.personalMessage) || "",

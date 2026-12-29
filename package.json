@@ -27,8 +27,8 @@
     "test:smoke": "node scripts/smoke-test.js",
     "test:integration": "node scripts/run-integration-tests.js",
     "lint": "eslint --max-warnings 0 scripts assets/js admin workers cms-auth sw.js eslint.config.mjs",
-    "format": "prettier --write \"scripts/**/*.js\" \"assets/js/*.js\"",
-    "format:check": "prettier --check \"scripts/**/*.js\" \"assets/js/*.js\"",
+    "format": "prettier --write \"scripts/**/*.js\" \"assets/js/**/*.js\" \"admin/**/*.js\" \"workers/**/*.js\" \"cms-auth/**/*.js\" \"sw.js\" \"eslint.config.mjs\"",
+    "format:check": "prettier --check \"scripts/**/*.js\" \"assets/js/**/*.js\" \"admin/**/*.js\" \"workers/**/*.js\" \"cms-auth/**/*.js\" \"sw.js\" \"eslint.config.mjs\"",
     "test:cross-browser": "node scripts/cross-browser-check.js",
     "audit:deps": "npm audit --audit-level=high"
   },

@@ -189,16 +189,26 @@ export async function recordOrderRow(db, args, now = Date.now()) {
   const params = args || {};
   const sessionId = String(params.sessionId || "").trim();
   if (!/^(cs|pi)_[A-Za-z0-9_]{1,255}$/.test(sessionId)) {
-    throw new TypeError(
-      "orders: sessionId must be a Stripe Checkout Session or PaymentIntent id."
-    );
+    throw new TypeError("orders: sessionId must be a Stripe Checkout Session or PaymentIntent id.");
   }
   const emailHash = await hashEmail(normalizeEmail(params.email));
   const lines = normalizeLineItems(params.items);
   const shippedAt = normalizeShippedAt(params.shippedAt);
   const delivery = normalizeDelivery(params.delivery);
-  const isGiftOrder = params.isGiftOrder === true || params.is_gift_order === true || Number(params.isGiftOrder) === 1 || Number(params.is_gift_order) === 1 ? 1 : 0;
-  const hidePrices = params.hidePrices === true || params.hide_prices === true || Number(params.hidePrices) === 1 || Number(params.hide_prices) === 1 ? 1 : 0;
+  const isGiftOrder =
+    params.isGiftOrder === true ||
+    params.is_gift_order === true ||
+    Number(params.isGiftOrder) === 1 ||
+    Number(params.is_gift_order) === 1
+      ? 1
+      : 0;
+  const hidePrices =
+    params.hidePrices === true ||
+    params.hide_prices === true ||
+    Number(params.hidePrices) === 1 ||
+    Number(params.hide_prices) === 1
+      ? 1
+      : 0;
   const res = await db
     .prepare(
       `INSERT OR IGNORE INTO orders

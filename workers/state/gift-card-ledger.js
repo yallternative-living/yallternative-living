@@ -307,18 +307,21 @@ export class GiftCardLedger {
    */
   async updateRecipientEmail(args) {
     const params = args || {};
-    const raw = typeof params.recipientEmail === "string" ? params.recipientEmail.trim().toLowerCase() : "";
+    const raw =
+      typeof params.recipientEmail === "string" ? params.recipientEmail.trim().toLowerCase() : "";
     if (!raw || raw.length > 254 || !/^[^\s@]+@[^\s@.]+\.[^\s@]+$/.test(raw)) {
       throw new LedgerError("invalid_recipient", "Valid recipientEmail is required.", 400);
     }
     return this.ctx.storage.transactionSync(() => {
       const card = this.#card();
       if (!card) throw new LedgerError("not_issued", "Unknown gift-card code.");
-      const voided = this.sql
-        .exec("SELECT 1 FROM ledger WHERE kind = 'void' LIMIT 1")
-        .toArray()[0];
+      const voided = this.sql.exec("SELECT 1 FROM ledger WHERE kind = 'void' LIMIT 1").toArray()[0];
       if (voided) {
-        throw new LedgerError("already_voided", "Cannot update recipient on a voided gift card.", 409);
+        throw new LedgerError(
+          "already_voided",
+          "Cannot update recipient on a voided gift card.",
+          409
+        );
       }
       this.sql.exec("UPDATE card SET recipient_email = ? WHERE code = ?", raw, card.code);
       return this.#snapshot();
