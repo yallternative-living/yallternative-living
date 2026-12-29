@@ -180,6 +180,7 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: Dependency Vulnerability Audit
         run: npm run audit:deps
+      # Ordered offline gates below match package.json "qa:local" (enforced by scripts/lib/doc-parity.js)
       - run: npm run lint
       - run: npm run format:check
       - name: Fast Smoke Gate (<3s)
