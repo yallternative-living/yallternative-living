@@ -2,16 +2,18 @@
  * @fileoverview Cross-viewport Playwright regression suite for the Product
  * Comparison modal (#ylCompareModal):
  *   1. Single scroll viewport (#ylCompareModalBody direct child of dialog) with
- *      scrollHeight > clientHeight across 1440x900, 1280x800, 768x1024, and
- *      390x844 viewports in English and Spanish.
+ *      scrollHeight > clientHeight across 1440x900, 1280x800, 768x1024,
+ *      390x844, and 640x360 viewports in English and Spanish.
  *   2. Real wheel scrolling advances scrollTop > 0 and scrolling to the bottom
- *      completely reveals the Rating and Action rows below the sticky thead.
+ *      completely reveals the Rating and Action rows without header overlap.
  *   3. Sticky column headers (thead th) stay pinned while scrolling vertically
- *      and the top-left corner cell stacks above sticky row headers (tbody th)
+ *      on standard viewports, unstick vertically on short viewports (<= 500px
+ *      height) while keeping horizontal pinning on thead th:first-child, and
+ *      the top-left corner cell stacks above sticky row headers (tbody th)
  *      during horizontal scroll.
  *   4. Zero bounding-box overlap between thumbnail link, a.yl-compare-prod-name,
  *      and button.yl-compare-remove-btn, with aligned Remove button baselines.
- *   5. Touch-friendly Remove button sizing (>= 44px) on mobile (390x844), plus
+ *   5. Touch-friendly control sizing (>= 44px) on mobile viewports, plus
  *      backdrop click and Escape dismissal.
  *
  * Run: node scripts/compare-modal-layout.browser.test.js
@@ -30,7 +32,8 @@ const VIEWPORTS = [
   { name: "desktop-1440", width: 1440, height: 900, mobile: false },
   { name: "desktop-1280", width: 1280, height: 800, mobile: false },
   { name: "tablet-768", width: 768, height: 1024, mobile: false },
-  { name: "mobile-390", width: 390, height: 844, mobile: true }
+  { name: "mobile-390", width: 390, height: 844, mobile: true },
+  { name: "mobile-landscape-640", width: 640, height: 360, mobile: true }
 ];
 
 const LOCALES = ["en", "es"];
@@ -228,12 +231,74 @@ async function verifyViewportLocale(browser, baseUrl, vp, lang, theme) {
       headerGeom.colCount === 3 && headerGeom.topSpread <= 1.5 && headerGeom.bottomSpread <= 1.5,
       { topSpread: headerGeom.topSpread, bottomSpread: headerGeom.bottomSpread }
     );
+    const isShortViewport = vp.height <= 500;
+
     if (vp.mobile) {
       check(
         `${label}: Remove buttons meet 44px touch-target height on mobile`,
         headerGeom.minRemoveHeight >= 44,
         { minRemoveHeight: headerGeom.minRemoveHeight }
       );
+      if (isShortViewport) {
+        const initialShortState = await page.evaluate(() => {
+          const modal = document.getElementById("ylCompareModal");
+          const body = document.getElementById("ylCompareModalBody");
+          const bodyRect = body.getBoundingClientRect();
+          const theadThs = Array.from(body.querySelectorAll(".yl-compare-table thead th"));
+          const productThs = theadThs.slice(1);
+          const firstRow = body.querySelector(".yl-compare-table tbody tr");
+          const firstRowRect = firstRow ? firstRow.getBoundingClientRect() : null;
+          const theadBottom = Math.max(...theadThs.map((th) => th.getBoundingClientRect().bottom));
+          const closeBtn = modal.querySelector(".yl-compare-modal-close");
+          const variantSelects = Array.from(body.querySelectorAll(".yl-compare-variant-select"));
+          const actionBtns = Array.from(
+            body.querySelectorAll(".yl-compare-table tbody tr:last-child .btn-sm")
+          );
+          return {
+            productThPositions: productThs.map((th) => getComputedStyle(th).position),
+            cornerPosition: theadThs[0] ? getComputedStyle(theadThs[0]).position : "",
+            cornerTopStyle: theadThs[0] ? getComputedStyle(theadThs[0]).top : "",
+            firstRowVisibleBelowHeader:
+              !!firstRowRect &&
+              firstRowRect.top >= theadBottom - 1 &&
+              firstRowRect.bottom <= bodyRect.bottom + 1.5,
+            closeHeight: closeBtn ? closeBtn.getBoundingClientRect().height : 0,
+            minSelectHeight: variantSelects.length
+              ? Math.min(...variantSelects.map((el) => el.getBoundingClientRect().height))
+              : 44,
+            minActionBtnHeight: actionBtns.length
+              ? Math.min(...actionBtns.map((el) => el.getBoundingClientRect().height))
+              : 0
+          };
+        });
+        check(
+          `${label}: short viewport unsticks product thead th vertically while preserving horizontal corner pin`,
+          initialShortState.productThPositions.length === 3 &&
+            initialShortState.productThPositions.every((p) => p === "static") &&
+            initialShortState.cornerPosition === "sticky" &&
+            initialShortState.cornerTopStyle === "auto",
+          initialShortState
+        );
+        check(
+          `${label}: initial short-viewport render exposes first comparison row without header overlap`,
+          initialShortState.firstRowVisibleBelowHeader,
+          initialShortState
+        );
+        check(
+          `${label}: short viewport preserves 44px touch targets on close, variant selects, and action buttons`,
+          initialShortState.closeHeight >= 44 &&
+            initialShortState.minSelectHeight >= 44 &&
+            initialShortState.minActionBtnHeight >= 44,
+          initialShortState
+        );
+      }
+    }
+
+    if (SCREENSHOT_DIR && isShortViewport) {
+      const suffix = theme ? `${vp.name}-${lang}-${theme}` : `${vp.name}-${lang}`;
+      await page.screenshot({
+        path: path.join(SCREENSHOT_DIR, `compare-modal-${suffix}-initial.png`)
+      });
     }
 
     // Real mouse wheel scroll check
@@ -276,6 +341,7 @@ async function verifyViewportLocale(browser, baseUrl, vp, lang, theme) {
       const actionRow = tbodyRows[tbodyRows.length - 1];
       const ratingRect = ratingRow ? ratingRow.getBoundingClientRect() : null;
       const actionRect = actionRow ? actionRow.getBoundingClientRect() : null;
+      const productThs = theadThs.slice(1);
       const theadBottom = Math.max(...theadThs.map((th) => th.getBoundingClientRect().bottom));
       const theadTops = theadThs.map((th) => th.getBoundingClientRect().top);
       const maxStickyDrift = Math.max(...theadTops.map((t) => Math.abs(t - bodyRect.top)));
@@ -283,13 +349,15 @@ async function verifyViewportLocale(browser, baseUrl, vp, lang, theme) {
       const rowTh = tbodyRows[0] && tbodyRows[0].querySelector("th");
       const rowThZ = rowTh ? parseInt(getComputedStyle(rowTh).zIndex, 10) || 0 : 0;
       const theadPosition = cornerTh ? getComputedStyle(cornerTh).position : "";
+      const productTheadPositions = productThs.map((th) => getComputedStyle(th).position);
+      const visibleTopBound = Math.max(bodyRect.top, theadBottom);
       const actionButtons = actionRow
         ? Array.from(actionRow.querySelectorAll(".yl-add-item, a.btn")).map((el) => {
             const r = el.getBoundingClientRect();
             return {
               top: r.top,
               bottom: r.bottom,
-              visibleBelowHeader: r.top >= theadBottom - 1 && r.bottom <= bodyRect.bottom + 1.5
+              visibleBelowHeader: r.top >= visibleTopBound - 1 && r.bottom <= bodyRect.bottom + 1.5
             };
           })
         : [];
@@ -298,17 +366,18 @@ async function verifyViewportLocale(browser, baseUrl, vp, lang, theme) {
         bodyTop: bodyRect.top,
         bodyBottom: bodyRect.bottom,
         theadPosition,
+        productTheadPositions,
         theadBottom,
         maxStickyDrift,
         cornerZ,
         rowThZ,
         ratingReachable:
           !!ratingRect &&
-          ratingRect.top >= theadBottom - 1 &&
+          ratingRect.top >= visibleTopBound - 1 &&
           ratingRect.bottom <= bodyRect.bottom + 1.5,
         actionReachable:
           !!actionRect &&
-          actionRect.top >= theadBottom - 1 &&
+          actionRect.top >= visibleTopBound - 1 &&
           actionRect.bottom <= bodyRect.bottom + 1.5,
         actionButtonCount: actionButtons.length,
         allActionButtonsVisible:
@@ -316,13 +385,23 @@ async function verifyViewportLocale(browser, baseUrl, vp, lang, theme) {
       };
     });
 
-    check(
-      `${label}: sticky thead remains pinned at top of #ylCompareModalBody when scrolled to bottom`,
-      bottomState.scrollTop > 0 &&
-        bottomState.theadPosition === "sticky" &&
-        bottomState.maxStickyDrift <= 2,
-      bottomState
-    );
+    if (isShortViewport) {
+      check(
+        `${label}: unstuck thead scrolls out of view at bottom scroll on short viewport`,
+        bottomState.scrollTop > 0 &&
+          bottomState.productTheadPositions.every((p) => p === "static") &&
+          bottomState.theadBottom <= bottomState.bodyTop + 1.5,
+        bottomState
+      );
+    } else {
+      check(
+        `${label}: sticky thead remains pinned at top of #ylCompareModalBody when scrolled to bottom`,
+        bottomState.scrollTop > 0 &&
+          bottomState.theadPosition === "sticky" &&
+          bottomState.maxStickyDrift <= 2,
+        bottomState
+      );
+    }
     check(
       `${label}: top-left corner th z-index (${bottomState.cornerZ}) sits above sticky row th (${bottomState.rowThZ})`,
       bottomState.cornerZ > bottomState.rowThZ,
@@ -366,11 +445,12 @@ async function verifyViewportLocale(browser, baseUrl, vp, lang, theme) {
       };
     });
     if (horizState.canScrollX) {
+      const cornerTopOk = isShortViewport || horizState.cornerTopDrift <= 2;
       check(
         `${label}: two-axis scroll keeps corner th and sticky row labels pinned cleanly`,
         horizState.scrollLeft > 0 &&
           horizState.cornerLeftDrift <= 2 &&
-          horizState.cornerTopDrift <= 2 &&
+          cornerTopOk &&
           horizState.maxRowLeftDrift <= 2,
         horizState
       );
