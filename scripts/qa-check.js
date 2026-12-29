@@ -120,6 +120,13 @@ if (HYGIENE_ONLY) {
     requireWorkerFiles: ROOT === DEFAULT_ROOT
   });
 
+  section("Workflow Node-version hygiene (all actions/setup-node steps use .nvmrc)");
+  repoHygiene.runWorkflowNodeVersionHygiene(ROOT, {
+    ok: ok,
+    fail: fail,
+    requireWorkflows: ROOT === DEFAULT_ROOT
+  });
+
   if (ROOT === DEFAULT_ROOT || FORCE_DOC_PARITY) {
     section("Code-to-documentation contract parity");
     docParity.runDocParityChecks(ROOT, { ok: ok, fail: fail });
@@ -4143,6 +4150,13 @@ repoHygiene.runWorkerConfigHygiene(ROOT, {
   ok: ok,
   fail: fail,
   requireWorkerFiles: ROOT === DEFAULT_ROOT
+});
+
+section("Workflow Node-version hygiene (all actions/setup-node steps use .nvmrc)");
+repoHygiene.runWorkflowNodeVersionHygiene(ROOT, {
+  ok: ok,
+  fail: fail,
+  requireWorkflows: ROOT === DEFAULT_ROOT
 });
 
 /* ---------- Deploy build needs devDependencies / Checkout proxy ----------

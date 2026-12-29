@@ -33,11 +33,11 @@ name: QA checks
 # would silently rewrite package-lock.json in CI when it drifted from
 # package.json; `ci` fails instead, which is the point of having a lockfile.
 #
-# `node-version` below is a different thing: the Node the project's own tests
-# run on, not the actions runtime. It is 24 because that is Active LTS -- Node
-# 20 went end-of-life on 2026-03-24 (so CI was testing on an unpatched runtime)
-# and 22 is only in maintenance. Every suite in this repo is verified green on
-# 24.20.0.
+# `node-version-file: ".nvmrc"` below is a different thing: the Node the project's
+# own tests run on, not the actions runtime. `.nvmrc` specifies 24 because that is
+# Active LTS -- Node 20 went end-of-life on 2026-03-24 (so CI was testing on an
+# unpatched runtime) and 22 is only in maintenance. Reading `.nvmrc` keeps CI on
+# patched Node 24 releases automatically.
 #
 # Minutes-saving notes (added to stop this workflow burning Actions minutes):
 #   * doc-hygiene: doc-only PRs run only the fast zero-install hygiene gate
@@ -154,7 +154,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24"
+          node-version-file: ".nvmrc"
       - name: Repository & Documentation Hygiene Gate
         run: node scripts/qa-check.js --hygiene-only
 
@@ -175,9 +175,11 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24"
+          node-version-file: ".nvmrc"
           cache: "npm"
       - run: npm ci --no-audit --no-fund
+      - name: Dependency Vulnerability Audit
+        run: npm run audit:deps
       - run: npm run lint
       - run: npm run format:check
       - name: Fast Smoke Gate (<3s)
@@ -229,7 +231,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24"
+          node-version-file: ".nvmrc"
           cache: "npm"
       # No PUPPETEER_SKIP_DOWNLOAD here: test:integration needs that Chromium.
       - run: npm ci --no-audit --no-fund
@@ -271,7 +273,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24"
+          node-version-file: ".nvmrc"
           cache: "npm"
       - run: npm ci --no-audit --no-fund
       - name: Cache Playwright engines

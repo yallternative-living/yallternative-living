@@ -683,6 +683,270 @@ function runWorkerConfigHygiene(root, { ok, fail, allowlist, requireWorkerFiles 
   }
 }
 
+/**
+ * Strips an inline YAML `# ...` comment outside single/double quotes and trims
+ * surrounding whitespace and matching quotes from a scalar value.
+ *
+ * @param {string} raw
+ * @returns {string}
+ */
+function parseYamlScalar(raw) {
+  let quote = "";
+  let out = "";
+  for (let i = 0; i < raw.length; i++) {
+    const ch = raw[i];
+    if (quote) {
+      if (ch === "\\" && quote === '"' && i + 1 < raw.length) {
+        out += raw[++i];
+      } else if (ch === quote) {
+        quote = "";
+      } else {
+        out += ch;
+      }
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (ch === "#" && (i === 0 || /\s/.test(raw[i - 1]))) {
+      break;
+    }
+    out += ch;
+  }
+  return out.trim();
+}
+
+/**
+ * Extracts `actions/setup-node` step descriptors from a GitHub Actions workflow
+ * file using pure-Node line/indentation parsing (zero external YAML deps).
+ *
+ * @param {string} content
+ * @returns {Array<{ line: number, hasNodeVersion: boolean, nodeVersionFile: string | null }>}
+ */
+function findSetupNodeSteps(content) {
+  const lines = content.split(/\r?\n/);
+  const results = [];
+
+  let inSteps = false;
+  let stepsIndent = -1;
+  let stepItemIndent = -1;
+  let currentStep = null;
+  let inWith = false;
+  let withIndent = -1;
+  let blockScalarIndent = -1;
+
+  function flushStep() {
+    if (currentStep && currentStep.isSetupNode) {
+      results.push({
+        line: currentStep.line,
+        hasNodeVersion: currentStep.hasNodeVersion,
+        nodeVersionFile: currentStep.nodeVersionFile
+      });
+    }
+    currentStep = null;
+    inWith = false;
+    withIndent = -1;
+  }
+
+  for (let idx = 0; idx < lines.length; idx++) {
+    const line = lines[idx];
+    if (/^\s*$/.test(line) || /^\s*#/.test(line)) continue;
+
+    const indent = /^(\s*)/.exec(line)[1].length;
+    const trimmed = line.trim();
+
+    if (blockScalarIndent !== -1) {
+      if (indent > blockScalarIndent) continue;
+      blockScalarIndent = -1;
+    }
+
+    if (inSteps) {
+      const isStepStartAtStepsIndent = indent === stepsIndent && /^-\s+/.test(trimmed);
+      if (indent < stepsIndent || (indent === stepsIndent && !isStepStartAtStepsIndent)) {
+        flushStep();
+        inSteps = false;
+        stepsIndent = -1;
+        stepItemIndent = -1;
+      }
+    }
+
+    if (!inSteps) {
+      if (/^steps:\s*(?:#.*)?$/.test(trimmed)) {
+        inSteps = true;
+        stepsIndent = indent;
+        stepItemIndent = -1;
+      }
+      continue;
+    }
+
+    if (/^-\s+/.test(trimmed) && (stepItemIndent === -1 || indent === stepItemIndent)) {
+      flushStep();
+      stepItemIndent = indent;
+      currentStep = {
+        line: idx + 1,
+        isSetupNode: false,
+        hasNodeVersion: false,
+        nodeVersionFile: null
+      };
+      const rest = trimmed.replace(/^-\s+/, "");
+      const restIndent = indent + (trimmed.length - rest.length);
+      const usesMatch = /^uses:\s*(.+)$/.exec(rest);
+      if (usesMatch) {
+        const target = parseYamlScalar(usesMatch[1]);
+        if (/^actions\/setup-node(?:@|$)/.test(target)) {
+          currentStep.isSetupNode = true;
+        }
+      } else if (/^with:\s*(?:#.*)?$/.test(rest)) {
+        inWith = true;
+        withIndent = restIndent;
+      } else if (/^[A-Za-z0-9_-]+:\s*[|>][+-]?\d*\s*(?:#.*)?$/.test(rest)) {
+        blockScalarIndent = restIndent;
+      }
+      continue;
+    }
+
+    if (!currentStep) continue;
+
+    if (inWith) {
+      if (indent <= withIndent) {
+        inWith = false;
+        withIndent = -1;
+      } else {
+        if (/^node-version:\s*/.test(trimmed)) {
+          currentStep.hasNodeVersion = true;
+        }
+        const nvfMatch = /^node-version-file:\s*(.*)$/.exec(trimmed);
+        if (nvfMatch) {
+          currentStep.nodeVersionFile = parseYamlScalar(nvfMatch[1]);
+        }
+        if (/^[A-Za-z0-9_-]+:\s*[|>][+-]?\d*\s*(?:#.*)?$/.test(trimmed)) {
+          blockScalarIndent = indent;
+        }
+        continue;
+      }
+    }
+
+    const usesMatch = /^uses:\s*(.+)$/.exec(trimmed);
+    if (usesMatch) {
+      const target = parseYamlScalar(usesMatch[1]);
+      if (/^actions\/setup-node(?:@|$)/.test(target)) {
+        currentStep.isSetupNode = true;
+        currentStep.line = idx + 1;
+      }
+    } else if (/^with:\s*(?:#.*)?$/.test(trimmed)) {
+      inWith = true;
+      withIndent = indent;
+    } else if (/^[A-Za-z0-9_-]+:\s*[|>][+-]?\d*\s*(?:#.*)?$/.test(trimmed)) {
+      blockScalarIndent = indent;
+    }
+  }
+
+  flushStep();
+  return results;
+}
+
+/**
+ * Verifies that `.nvmrc` exists and that every `actions/setup-node` step in
+ * `.github/workflows/*.yml` uses `node-version-file: ".nvmrc"` instead of a
+ * hardcoded `node-version` input.
+ */
+function runWorkflowNodeVersionHygiene(root, { ok, fail, requireWorkflows = false } = {}) {
+  try {
+    const workflowsDir = path.join(root, ".github/workflows");
+    const workflowFiles = fs.existsSync(workflowsDir)
+      ? fs
+          .readdirSync(workflowsDir, { withFileTypes: true })
+          .filter((entry) => entry.isFile() && /\.ya?ml$/i.test(entry.name))
+          .map((entry) => ".github/workflows/" + entry.name)
+          .sort()
+      : [];
+
+    if (!workflowFiles.length) {
+      if (requireWorkflows) {
+        fail(
+          "workflow Node-version hygiene",
+          "no workflow files found under .github/workflows/ -- nothing to check"
+        );
+      } else {
+        ok("workflow Node-version hygiene: no workflows in fixture (skipped)");
+      }
+      return;
+    }
+
+    const nvmrcPath = path.join(root, ".nvmrc");
+    let nvmrcOk = false;
+    if (!fs.existsSync(nvmrcPath)) {
+      fail(
+        ".nvmrc exists",
+        "missing .nvmrc -- required as the single source of truth for workflow Node versions"
+      );
+    } else {
+      const nvmrcValue = fs.readFileSync(nvmrcPath, "utf8").trim();
+      if (!nvmrcValue) {
+        fail(".nvmrc is non-empty", ".nvmrc is empty -- specify a Node version (e.g. 24)");
+      } else {
+        nvmrcOk = true;
+      }
+    }
+
+    let setupNodeCount = 0;
+    let nodeWorkflowCount = 0;
+    const violations = [];
+
+    for (let i = 0; i < workflowFiles.length; i++) {
+      const rel = workflowFiles[i];
+      const content = fs.readFileSync(path.join(root, rel), "utf8");
+      const steps = findSetupNodeSteps(content);
+      if (steps.length > 0) nodeWorkflowCount++;
+      for (let j = 0; j < steps.length; j++) {
+        const step = steps[j];
+        setupNodeCount++;
+        const loc = rel + ":L" + step.line;
+        if (step.hasNodeVersion) {
+          violations.push({
+            loc,
+            reason: 'hardcoded `node-version` input -- use `node-version-file: ".nvmrc"` instead'
+          });
+        } else if (step.nodeVersionFile !== ".nvmrc") {
+          violations.push({
+            loc,
+            reason:
+              step.nodeVersionFile === null
+                ? 'missing `node-version-file: ".nvmrc"` on actions/setup-node'
+                : 'expected `node-version-file: ".nvmrc"`, got ' +
+                  JSON.stringify(step.nodeVersionFile)
+          });
+        }
+      }
+    }
+
+    if (requireWorkflows && setupNodeCount === 0) {
+      fail(
+        "workflow Node-version hygiene",
+        "found 0 actions/setup-node steps across " + workflowFiles.length + " workflow file(s)"
+      );
+      return;
+    }
+
+    if (violations.length) {
+      violations.forEach(({ loc, reason }) => {
+        fail("workflow Node-version hygiene: " + loc, reason);
+      });
+    } else if (nvmrcOk) {
+      ok(
+        "workflow Node-version hygiene: .nvmrc exists and all " +
+          setupNodeCount +
+          " actions/setup-node step(s) across " +
+          nodeWorkflowCount +
+          ' workflow(s) use node-version-file: ".nvmrc"'
+      );
+    }
+  } catch (e) {
+    fail("workflow Node-version hygiene", e.message);
+  }
+}
+
 module.exports = {
   RIVAL_LOCKFILES,
   FORBIDDEN_TRACKED_PATTERNS,
@@ -697,9 +961,11 @@ module.exports = {
   extractMarkdownAnchors,
   stripJsComments,
   collectWorkerEnvReads,
+  findSetupNodeSteps,
   runLockfileHygiene,
   runTrackedArtifactHygiene,
   runGitBlobSizeGate,
   runMarkdownDocIntegrity,
-  runWorkerConfigHygiene
+  runWorkerConfigHygiene,
+  runWorkflowNodeVersionHygiene
 };
