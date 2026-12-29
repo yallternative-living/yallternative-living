@@ -1151,7 +1151,7 @@ assert.deepStrictEqual(
     config.media_libraries.default.config &&
     config.media_libraries.default.config.folders,
   ["global"],
-  "Sveltia 5.1.0 default media library must scope folders to [global]"
+  "Sveltia 5.26.2 default media library must scope folders to [global]"
 );
 assert.strictEqual(
   upcomingList && upcomingList.add_to_top,
@@ -2519,7 +2519,7 @@ assert.strictEqual(
     "inspectProductVariantInputs must pass when no option has a Stock count"
   );
 
-  // Sveltia 5.1.0 renders Required badges inside <header>; title matching must still work
+  // Sveltia 5.26.2 renders Required badges inside <header>; title matching must still work
   const requiredBadgeRoot = {
     querySelectorAll: (sel) =>
       sel.includes("data-key-path")

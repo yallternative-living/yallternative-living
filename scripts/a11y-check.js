@@ -104,7 +104,7 @@ function collectPages() {
   return top.sort().concat(generated.sort(), extra);
 }
 
-/* Phase-1 per-page best-practice skips. @sveltia/cms@5.1.0 mounts its
+/* Phase-1 per-page best-practice skips. @sveltia/cms@5.26.2 mounts its
    third-party login shell <h1> and .powered-by outside an ARIA landmark
    (region), and when unpkg.com is unreachable offline it mounts no <main> or
    <h1> at rest. All WCAG 2.0/2.1/2.2 A/AA rules (including meta-viewport,
@@ -119,7 +119,7 @@ async function gotoPage(page, boundPort, pageName) {
     await page.goto(url, { waitUntil: "networkidle2", timeout: 30000 });
     return;
   }
-  /* admin/index.html loads @sveltia/cms@5.1.0 from unpkg.com. Use
+  /* admin/index.html loads @sveltia/cms@5.26.2 from unpkg.com. Use
      domcontentloaded plus a bounded settle window so offline or slow CDN
      responses never stall networkidle2 and flake CI. */
   await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });

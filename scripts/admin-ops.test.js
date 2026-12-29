@@ -412,8 +412,8 @@ assert(
   "admin/index.html and admin/admin.css include #packing-slip-sheet and @media print rules"
 );
 assert(
-  /src="https:\/\/unpkg\.com\/@sveltia\/cms@5\.1\.0\/dist\/sveltia-cms\.js"/.test(adminHtml) &&
-    /integrity="sha384-ABYSjwcPwqnkTLOW7g8zM9\+\+akr2UKjRPbp07\+Mv3\+iEBgWu\+PDdbyfCPr9QPdRx"/.test(
+  /src="https:\/\/unpkg\.com\/@sveltia\/cms@5\.26\.2\/dist\/sveltia-cms\.js"/.test(adminHtml) &&
+    /integrity="sha384-y\+Gxdeyv\+f6MdeDqOCnY0SWnzPrjH4Bzg\+gLBhZrV9uCTYriDnhlLuJxcsLdanmp"/.test(
       adminHtml
     ) &&
     /crossorigin="anonymous"/.test(adminHtml),
@@ -2492,8 +2492,9 @@ async function runSessionRecoveryTests() {
       "Market-Day Prep sheet avoids packing-slip 72px right-aligned Notes column"
     );
     assert(
-      headersFile.includes("https://unpkg.com/@jsquash/webp@1.5.0/"),
-      "_headers /admin/* CSP allows @jsquash/webp@1.5.0 for WebKit WebP encoding"
+      headersFile.includes("https://unpkg.com/@sveltia/cms@5.26.2/dist/") &&
+        !headersFile.includes("https://unpkg.com/@jsquash/webp@1.5.0/"),
+      "_headers /admin/* CSP allows @sveltia/cms@5.26.2/dist/ (bundled WebP encoder) and drops @jsquash/webp@1.5.0"
     );
 
     // 7f. Held order lock, inline resolution with confirmation, packing slip warning, and 409 conflict

@@ -1408,7 +1408,7 @@ deprecated Netlify Identity service. It reads the exact same
 direction) wouldn't require re-learning a schema.
 
 **Pinned version and Subresource Integrity (SRI).** `admin/index.html` pins
-`@sveltia/cms@5.1.0` from `unpkg.com` (never `^` or `latest`) with a SHA-384
+`@sveltia/cms@5.26.2` from `unpkg.com` (never `^` or `latest`) with a SHA-384
 `integrity="sha384-..."` attribute and `crossorigin="anonymous"` so the browser
 verifies the exact bundle bytes before executing them in a page that holds a
 GitHub write token. Whenever you bump `@sveltia/cms` in `admin/index.html`, you
@@ -1418,7 +1418,7 @@ command documented in `admin/index.html`) or `/admin` will refuse to load.
 **What's already built and wired in (nothing left for me to do here):**
 
 - `admin/index.html`, the exact CDN-loader snippet from Sveltia's own
-  docs (no local install, no build step; it loads pinned `@sveltia/cms@5.1.0`
+  docs (no local install, no build step; it loads pinned `@sveltia/cms@5.26.2`
   with SRI straight from unpkg.com).
 - `admin/config.yml`, the full field schema, mapped 1:1 to the canonical catalog
   sources — the `assets/data/products/*.json` folder collection (per-product

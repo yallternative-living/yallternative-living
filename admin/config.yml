@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://unpkg.com/@sveltia/cms@5.1.0/schema/sveltia-cms.json
+# yaml-language-server: $schema=https://unpkg.com/@sveltia/cms@5.26.2/schema/sveltia-cms.json
 # ^ pinned to the version in admin/index.html; bump both together.
 #
 # Y'ALLTERNATIVE LIVING -- Sveltia CMS configuration
@@ -57,7 +57,7 @@
 # board in the sidebar, and **Publish** merges the PR and deletes the
 # branch -- one build per body of work, which is the "Batch" rule from
 # AGENTS.md applied to the CMS. Checked against the pinned bundle
-# (@sveltia/cms 5.1.0 ships the Editorial Workflow board and only warns
+# (@sveltia/cms 5.26.2 ships the Editorial Workflow board and only warns
 # for backends other than GitHub/GitLab) and sveltiacms.app/en/docs/
 # workflows/editorial. Two side effects worth knowing: each CMS pull
 # request runs .github/workflows/test.yml like any other PR (free on a

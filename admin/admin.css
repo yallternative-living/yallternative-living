@@ -2469,7 +2469,7 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
 }
 
 /* Mobile, coarse-pointer, and short landscape viewport (max-height: 500px)
-   typography and 44px touch targets for Sveltia CMS 5.1.0 Light DOM controls.
+   typography and 44px touch targets for Sveltia CMS 5.26.2 Light DOM controls.
    Scoped strictly to .app-shell so floating overlays (.fulfillment-link,
    .admin-help-link, .publish-now-control, .cms-banner-stack) and the Orders &
    Fulfillment workspace keep their existing layout. Targets stable HTML

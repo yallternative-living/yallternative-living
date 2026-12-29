@@ -1,5 +1,5 @@
 /**
- * @fileoverview Browser regression test for Sveltia CMS 5.1.0 mobile typography
+ * @fileoverview Browser regression test for Sveltia CMS 5.26.2 mobile typography
  * (>= 16px inputs to prevent iOS Safari auto-zoom) and 44x44px touch targets
  * across editor controls, collections/assets search views, and live previews.
  *

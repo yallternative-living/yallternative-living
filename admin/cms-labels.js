@@ -5098,7 +5098,7 @@
 
   /**
    * Strips zoom-blocking directives (`maximum-scale=...`, `user-scalable=no`)
-   * injected by @sveltia/cms@5.1.0 so mobile pinch-to-zoom (WCAG 2.2 SC 1.4.4)
+   * injected by @sveltia/cms@5.26.2 so mobile pinch-to-zoom (WCAG 2.2 SC 1.4.4)
    * stays enabled while preserving safe directives and `viewport-fit=cover` for
    * iOS safe-area insets. Returns the input unchanged when already zoom-safe.
    */
