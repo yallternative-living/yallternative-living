@@ -867,6 +867,141 @@ function recordFail(msg) {
       else recordFail(`[${vp.name}] Horizontal overflow with long non-matching query`);
     }
 
+    // 6.4: Mobile popular search chip 44px touch targets & zero horizontal clipping (EN & ES)
+    const mobileChipChecks = [
+      { label: "390x844 EN", width: 390, height: 844, lang: "en" },
+      { label: "360x640 EN", width: 360, height: 640, lang: "en" },
+      { label: "390x844 ES", width: 390, height: 844, lang: "es" },
+      { label: "360x640 ES", width: 360, height: 640, lang: "es" }
+    ];
+
+    await page.goto(`${baseUrl}/index.html`, { waitUntil: "networkidle0" });
+    for (const cfg of mobileChipChecks) {
+      await page.setViewport({ width: cfg.width, height: cfg.height });
+      await page.evaluate((targetLang) => {
+        if (window.YL_TRANSLATOR && typeof window.YL_TRANSLATOR.setLanguage === "function") {
+          window.YL_TRANSLATOR.setLanguage(targetLang);
+        }
+      }, cfg.lang);
+      await page.waitForFunction(
+        (targetLang) => document.documentElement.getAttribute("lang") === targetLang,
+        { timeout: 10000 },
+        cfg.lang
+      );
+      await sleep(200);
+
+      // Open modal if not already open and ensure empty query so popular chips are visible
+      await page.evaluate(() => {
+        const modal = document.getElementById("global-search-modal");
+        if (modal && !modal.open) {
+          const trigger = document.getElementById("globalSearchTrigger");
+          if (trigger) trigger.click();
+        }
+      });
+      await sleep(150);
+      await page.evaluate(() => {
+        const inp = document.getElementById("globalSearchInput");
+        if (inp) {
+          inp.value = "";
+          inp.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+      });
+      await sleep(200);
+
+      const chipAudit = await page.evaluate(() => {
+        const chips = Array.from(
+          document.querySelectorAll(".global-search-chips-list .search-chip")
+        );
+        const details = chips.map((chip) => {
+          const rect = chip.getBoundingClientRect();
+          const span = chip.querySelector("span");
+          return {
+            text: chip.textContent.trim(),
+            height: Math.round(rect.height * 100) / 100,
+            chipOverflow: chip.scrollWidth > chip.clientWidth,
+            chipScrollWidth: chip.scrollWidth,
+            chipClientWidth: chip.clientWidth,
+            spanOverflow: span ? span.scrollWidth > span.clientWidth : false,
+            spanScrollWidth: span ? span.scrollWidth : 0,
+            spanClientWidth: span ? span.clientWidth : 0
+          };
+        });
+        return {
+          count: chips.length,
+          shortChips: details.filter((c) => c.height < 44),
+          clippedChips: details.filter((c) => c.chipOverflow || c.spanOverflow),
+          details
+        };
+      });
+
+      if (chipAudit.count >= 6) {
+        recordPass(`[${cfg.label}] Found ${chipAudit.count} popular search chips`);
+      } else {
+        recordFail(`[${cfg.label}] Expected >= 6 popular search chips, found ${chipAudit.count}`);
+      }
+
+      if (chipAudit.count > 0 && chipAudit.shortChips.length === 0) {
+        recordPass(`[${cfg.label}] All ${chipAudit.count} popular search chips are >= 44px tall`);
+      } else {
+        recordFail(
+          `[${cfg.label}] Chips below 44px height: ${JSON.stringify(chipAudit.shortChips)}`
+        );
+      }
+
+      if (chipAudit.count > 0 && chipAudit.clippedChips.length === 0) {
+        recordPass(
+          `[${cfg.label}] All ${chipAudit.count} popular search chips have zero horizontal text clipping`
+        );
+      } else {
+        recordFail(
+          `[${cfg.label}] Horizontally clipped chips: ${JSON.stringify(chipAudit.clippedChips)}`
+        );
+      }
+    }
+
+    // Verify empty-state suggestion chips also meet >= 44px height on mobile (360x640)
+    await page.evaluate(() => {
+      if (window.YL_TRANSLATOR && typeof window.YL_TRANSLATOR.setLanguage === "function") {
+        window.YL_TRANSLATOR.setLanguage("en");
+      }
+    });
+    await page.waitForFunction(() => document.documentElement.getAttribute("lang") === "en", {
+      timeout: 10000
+    });
+    await page.evaluate(() => {
+      const inp = document.getElementById("globalSearchInput");
+      if (inp) {
+        inp.value = "zzznomatchbotanicalquery999";
+        inp.dispatchEvent(new Event("input", { bubbles: true }));
+      }
+    });
+    await sleep(300);
+
+    const emptySuggestionAudit = await page.evaluate(() => {
+      const chips = Array.from(document.querySelectorAll(".search-empty-suggestions .search-chip"));
+      const shortChips = chips
+        .map((c) => ({
+          text: c.textContent.trim(),
+          height: Math.round(c.getBoundingClientRect().height * 100) / 100
+        }))
+        .filter((c) => c.height < 44);
+      return { count: chips.length, shortChips };
+    });
+
+    if (emptySuggestionAudit.count > 0 && emptySuggestionAudit.shortChips.length === 0) {
+      recordPass(
+        `[360x640] All ${emptySuggestionAudit.count} empty-state suggestion chips are >= 44px tall`
+      );
+    } else {
+      recordFail(
+        `[360x640] Empty-state suggestion chip height failure: ${JSON.stringify(emptySuggestionAudit)}`
+      );
+    }
+
+    // Close modal cleanly before Suite 7
+    await page.keyboard.press("Escape");
+    await sleep(150);
+
     // =========================================================================
     // SUITE 7: Multi-Page Trigger & Modal Lifecycle Consistency
     // =========================================================================
