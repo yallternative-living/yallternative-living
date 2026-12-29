@@ -96,9 +96,9 @@ Beyond the verification pipeline above, `package.json` defines the remaining bui
 | :------- | :------- | :------ |
 | `test.yml` | `push` / `pull_request` on `main` | Primary CI gate with 6 jobs (`changes`, `doc-hygiene`, `qa`, `integration`, `cross-browser`, `browser`); doc-only PRs run `doc-hygiene` (`node scripts/qa-check.js --hygiene-only`) and skip `qa` and browser jobs. |
 | `cms-publish.yml` | `repository_dispatch` (`cms-edit-saved`, `cms-publish-now`), `schedule` (every 10 minutes), `workflow_dispatch` | Debounces and batches Sveltia CMS saves (3-minute quiet window), enforces a content-only allow-list, runs content QA, smoke, `npm test`, `a11y-check.js`, and `text-layout.browser.test.js`, and merges valid edits to `main` in one push. |
-| `claims-review.yml` | `push` to `main` (CMS data/journal paths), after `CMS Auto-Publisher`, `workflow_dispatch` | Read-only review of changed CMS copy for health or bug-repellent claims; never commits or blocks deploys. |
+| `claims-review.yml` | `push` to `main` (CMS data/journal paths), `workflow_dispatch` (manual or dispatched by `cms-publish.yml` when copy changes) | Read-only review of changed CMS copy for health or bug-repellent claims; never commits or blocks deploys. |
 | `daily-build-hook.yml` | `workflow_dispatch` (scheduled cron dormant by default) | Checks whether an upcoming market event has expired (`scripts/check-events-rollover.js`) and triggers a Netlify build hook only when needed to protect build credits. |
-| `search-enrich.yml` | `push` to `main` (`assets/data/products.json`), after `CMS Auto-Publisher`, `workflow_dispatch` | Updates bot-owned `assets/data/search-enrichment.json` with storefront search synonyms, verifies with `npm test`, and commits without touching `products.json`. |
+| `search-enrich.yml` | `push` to `main` (`assets/data/products.json`), `workflow_dispatch` (manual or dispatched by `cms-publish.yml` when `products.json` changes) | Updates bot-owned `assets/data/search-enrichment.json` with storefront search synonyms, verifies with `npm test`, and commits without touching `products.json`. |
 | `uptime-monitor.yml` | `schedule` (every 30 minutes), `workflow_dispatch` | External probe of the live storefront (`https://yallternativeliving.com/`) and checkout Worker `/api/health` (D1, Durable Objects, Turnstile). |
 
 ### Scroll-Reveal Gate

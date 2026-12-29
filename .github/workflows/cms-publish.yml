@@ -170,6 +170,12 @@ jobs:
     permissions:
       contents: write
       pull-requests: write
+    outputs:
+      pushed: ${{ steps.push-main.outputs.pushed }}
+      base_head: ${{ steps.push-main.outputs.base_head }}
+      published_head: ${{ steps.push-main.outputs.published_head }}
+      copy_changed: ${{ steps.push-main.outputs.copy_changed }}
+      products_changed: ${{ steps.push-main.outputs.products_changed }}
     env:
       PUPPETEER_SKIP_DOWNLOAD: "true"
       PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "true"
@@ -837,9 +843,11 @@ jobs:
           echo "isolation_halted=false" >> "$GITHUB_OUTPUT"
 
       - name: Push to Main & Clean Up CMS Branches
+        id: push-main
         if: steps.browser-gates.outputs.has_changes == 'true' || steps.merge-cms.outputs.has_stale == 'true'
         env:
           HAS_CHANGES: ${{ steps.browser-gates.outputs.has_changes }}
+          BASE_HEAD: ${{ steps.merge-cms.outputs.base_head }}
           NOOP_BRANCHES: ${{ steps.merge-cms.outputs.noop_branches }}
           # Token is scoped to this step only (explicit push auth + `gh pr close`).
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -868,8 +876,35 @@ jobs:
           if [ "$HAS_CHANGES" = "true" ]; then
             echo "Pushing batched publication to origin/main..."
             git push origin main
+            PUBLISHED_HEAD=$(git rev-parse HEAD)
+            COPY_DIFF=$(git diff --name-only "$BASE_HEAD" HEAD -- \
+              assets/data/products.json \
+              assets/data/content.json \
+              assets/data/events.json \
+              assets/data/quiz.json \
+              assets/data/site-reviews.json \
+              assets/data/journal || true)
+            PRODUCTS_DIFF=$(git diff --name-only "$BASE_HEAD" HEAD -- assets/data/products.json || true)
+            echo "pushed=true" >> "$GITHUB_OUTPUT"
+            echo "base_head=${BASE_HEAD}" >> "$GITHUB_OUTPUT"
+            echo "published_head=${PUBLISHED_HEAD}" >> "$GITHUB_OUTPUT"
+            if [ -n "$COPY_DIFF" ]; then
+              echo "copy_changed=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "copy_changed=false" >> "$GITHUB_OUTPUT"
+            fi
+            if [ -n "$PRODUCTS_DIFF" ]; then
+              echo "products_changed=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "products_changed=false" >> "$GITHUB_OUTPUT"
+            fi
           else
             echo "Nothing new to publish; cleaning up stale or no-op CMS branches."
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+            echo "base_head=" >> "$GITHUB_OUTPUT"
+            echo "published_head=" >> "$GITHUB_OUTPUT"
+            echo "copy_changed=false" >> "$GITHUB_OUTPUT"
+            echo "products_changed=false" >> "$GITHUB_OUTPUT"
           fi
 
           declare -A noop_branch_set=()
@@ -965,3 +1000,32 @@ jobs:
             echo "::error title=CMS branch(es) rejected::One or more CMS drafts could not be published after a post-merge quality gate failed (see the step logs)."
           fi
           exit 1
+
+  notify-downstream:
+    name: Dispatch Downstream Workflows
+    needs: batch-and-publish
+    if: always() && needs.batch-and-publish.outputs.pushed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch Copy Claims Review
+        if: needs.batch-and-publish.outputs.copy_changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          BASE_HEAD: ${{ needs.batch-and-publish.outputs.base_head }}
+          PUBLISHED_HEAD: ${{ needs.batch-and-publish.outputs.published_head }}
+        run: |
+          set -euo pipefail
+          gh workflow run claims-review.yml --ref main -f base="$BASE_HEAD" -f head="$PUBLISHED_HEAD"
+
+      - name: Dispatch Search Enrichment
+        if: needs.batch-and-publish.outputs.products_changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh workflow run search-enrich.yml --ref main -f dry_run=false
