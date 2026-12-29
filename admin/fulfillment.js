@@ -2635,7 +2635,7 @@
       });
   }
 
-  function fetchOrdersForScope(scope, options) {
+  function runScopedFetch(url, scope, onData, options) {
     var silent = Boolean(options && options.silent);
     if (isLoading && silent) return;
     abortActiveFetch();
@@ -2644,13 +2644,7 @@
     if (refreshBtn) refreshBtn.disabled = true;
 
     activeController = new AbortController();
-    var fetchOpts = { headers: getAuthHeaders(), signal: activeController.signal };
-
-    var primaryUrl =
-      scope === "unfulfilled"
-        ? "/api/unfulfilled-orders"
-        : "/api/fulfillment/orders?scope=" + encodeURIComponent(scope);
-    fetch(primaryUrl, fetchOpts)
+    fetch(url, { headers: getAuthHeaders(), signal: activeController.signal })
       .then(function (res) {
         if (!res || seq !== fetchSeq || !readGitHubToken()) return null;
         if (!res.ok) {
@@ -2662,25 +2656,8 @@
       })
       .then(function (data) {
         if (!data || seq !== fetchSeq || !readGitHubToken()) return;
-        var orders = Array.isArray(data.orders) ? data.orders : [];
-        var truncated = Boolean(data.truncated);
         lastLoadedAt = new Date();
-        if (scope === "all") {
-          cachedOrders.all = orders;
-        } else {
-          cachedOrders.unfulfilled = orders;
-        }
-        updateToolbarAndSummary(scope, orders.length, truncated);
-        if (!isOpen && silent) return;
-        if (orders.length === 0) {
-          container.innerHTML = scope === "all" ? EMPTY_ALL_ORDERS_STATE : EMPTY_UNFULFILLED_STATE;
-          return;
-        }
-        container.innerHTML = "";
-        orders.forEach(function (order) {
-          container.appendChild(renderOrder(order, { showStatusBadge: scope === "all" }));
-        });
-        applyActiveFilter();
+        onData(data, silent);
       })
       .catch(function (err) {
         if (seq !== fetchSeq || (err && err.name === "AbortError")) return;
@@ -2708,51 +2685,39 @@
       });
   }
 
-  function fetchInventory() {
-    abortActiveFetch();
-    var seq = fetchSeq;
-    isLoading = true;
-    if (refreshBtn) refreshBtn.disabled = true;
-
-    activeController = new AbortController();
-    var fetchOpts = { headers: getAuthHeaders(), signal: activeController.signal };
-
-    fetch("/api/fulfillment/inventory", fetchOpts)
-      .then(function (res) {
-        if (seq !== fetchSeq || !readGitHubToken()) return null;
-        if (!res.ok) {
-          return errorFrom(res).then(function (err) {
-            throw err;
-          });
-        }
-        return res.json();
-      })
-      .then(function (data) {
-        if (!data || seq !== fetchSeq || !readGitHubToken()) return;
-        var payload = extractInventoryPayload(data);
-        cachedInventory = payload;
-        lastLoadedAt = new Date();
-        updateToolbarAndSummary("inventory", payload.items.length, false);
-        renderInventoryTable(payload.items, payload.restockSummary);
-        applyActiveFilter();
-      })
-      .catch(function (err) {
-        if (seq !== fetchSeq || (err && err.name === "AbortError")) return;
-        if (!readGitHubToken()) {
-          updateBadgeUI(null, false);
-          updateToolbarAndSummary("inventory", null, false);
-          if (isOpen) showSignInNeeded(SIGNED_OUT_HEADING, SIGNED_OUT_TEXT);
+  function fetchOrdersForScope(scope, options) {
+    runScopedFetch(
+      scope === "unfulfilled"
+        ? "/api/unfulfilled-orders"
+        : "/api/fulfillment/orders?scope=" + encodeURIComponent(scope),
+      scope,
+      function (data, silent) {
+        var orders = Array.isArray(data.orders) ? data.orders : [];
+        cachedOrders[scope === "all" ? "all" : "unfulfilled"] = orders;
+        updateToolbarAndSummary(scope, orders.length, Boolean(data.truncated));
+        if (!isOpen && silent) return;
+        if (orders.length === 0) {
+          container.innerHTML = scope === "all" ? EMPTY_ALL_ORDERS_STATE : EMPTY_UNFULFILLED_STATE;
           return;
         }
-        showFailure(err);
-      })
-      .finally(function () {
-        if (seq === fetchSeq) {
-          isLoading = false;
-          activeController = null;
-          if (refreshBtn) refreshBtn.disabled = false;
-        }
-      });
+        container.innerHTML = "";
+        orders.forEach(function (order) {
+          container.appendChild(renderOrder(order, { showStatusBadge: scope === "all" }));
+        });
+        applyActiveFilter();
+      },
+      options
+    );
+  }
+
+  function fetchInventory() {
+    runScopedFetch("/api/fulfillment/inventory", "inventory", function (data) {
+      var payload = extractInventoryPayload(data);
+      cachedInventory = payload;
+      updateToolbarAndSummary("inventory", payload.items.length, false);
+      renderInventoryTable(payload.items, payload.restockSummary);
+      applyActiveFilter();
+    });
   }
 
   function syncToggleVisibility(hasToken) {

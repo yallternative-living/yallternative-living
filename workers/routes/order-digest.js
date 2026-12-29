@@ -37,7 +37,7 @@
  */
 
 import { TICKET_NAME_PREFIX } from "../state/tickets.js";
-import { escapeHtml } from "./http.js";
+import { escapeHtml, resolveSiteOrigin } from "./http.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
 import {
   CANONICAL_ORDERS_EMAIL,
@@ -47,7 +47,7 @@ import {
   renderEmailShell
 } from "./email-shell.js";
 import { giftNoteLink, giftNotesOf } from "./gift-note.js";
-import { STRIPE_API_BASE, STRIPE_API_VERSION } from "./stripe.js";
+import { stripeFetch } from "./stripe.js";
 import { claimDaily, getJobState, nyClock, setJobState } from "../state/job-state.js";
 import { loadSiteJson, loadSiteSettings } from "../state/site-data.js";
 
@@ -524,13 +524,9 @@ async function listSessions(env, createdGte, startingAfter) {
   });
   params.append("expand[]", "data.line_items");
   if (startingAfter) params.set("starting_after", startingAfter);
-  const doFetch = (env && env.fetchImpl) || fetch;
-  const res = await doFetch(`${STRIPE_API_BASE}/checkout/sessions?${params.toString()}`, {
+  const res = await stripeFetch(env, `/checkout/sessions?${params.toString()}`, {
     method: "GET",
-    headers: {
-      Authorization: `Bearer ${env.STRIPE_SECRET_KEY}`,
-      "Stripe-Version": STRIPE_API_VERSION
-    }
+    fetchImpl: env && env.fetchImpl
   });
   if (!res || !res.ok) {
     throw new Error(`order-digest: Stripe returned ${res ? res.status : "no response"}.`);
@@ -644,7 +640,7 @@ export async function runOrderDigest(env, ctx, now = Date.now()) {
           order.giftNoteLink = await giftNoteLink(
             env.MAGIC_LINK_SECRET,
             order.id,
-            env.SITE_ORIGIN || "https://yallternativeliving.com",
+            resolveSiteOrigin(env),
             { now }
           );
         } catch (err) {

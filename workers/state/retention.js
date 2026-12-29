@@ -28,7 +28,13 @@
  */
 
 import { normalizeEmail } from "./loyalty.js";
-import { MIN_SECRET_LENGTH, bytesToHex, hmacSha256, timingSafeEqualStrings } from "./crypto.js";
+import {
+  MIN_SECRET_LENGTH,
+  bytesToHex,
+  hmacSha256,
+  sha256Hex,
+  timingSafeEqualStrings
+} from "./crypto.js";
 
 export { normalizeEmail };
 
@@ -73,13 +79,11 @@ export function topicForEmailKind(kind) {
 /** A queued send is abandoned after this many failed attempts. */
 export const MAX_SEND_ATTEMPTS = 5;
 
-const encoder = new TextEncoder();
 const RETENTION_SECRET_ERROR = `retention: signing secret must be at least ${MIN_SECRET_LENGTH} characters.`;
 
 /** SHA-256, lowercase hex. Used for `email_hash` and idempotency keys. */
 export async function hashEmail(email) {
-  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(normalizeEmail(email)));
-  return bytesToHex(new Uint8Array(digest));
+  return sha256Hex(normalizeEmail(email));
 }
 
 /**
