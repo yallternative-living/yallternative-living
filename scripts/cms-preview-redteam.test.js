@@ -354,8 +354,34 @@ runTest("Caps gallery dots at MAX_GALLERY_DOTS (8) when 100 images provided", ()
     entry: { data: { images: massiveImages } }
   });
   const vdom = inst.render();
-  const dots = findNodesByClass(vdom, "card-gallery-dot");
+  const cardMedia = findNodesByClass(vdom, "card-media")[0];
+  assert(cardMedia, "ProductPreview must render .card-media");
+  const galleries = findNodesByClass(cardMedia, "card-gallery");
+  assert.strictEqual(galleries.length, 1, "Multi-photo preview must render one .card-gallery");
+  assert.strictEqual(
+    findNodesByType(galleries[0], "img").length,
+    1,
+    ".card-gallery must wrap the preview <img>"
+  );
+  assert.strictEqual(
+    findNodesByClass(galleries[0], "card-gallery-dots").length,
+    1,
+    ".card-gallery must wrap .card-gallery-dots"
+  );
+  const dots = findNodesByClass(galleries[0], "card-gallery-dot");
   assert.strictEqual(dots.length, 8, "Gallery dots must be capped at 8 to prevent DOM overflow");
+  assert.strictEqual(
+    dots[0].props["aria-pressed"],
+    "true",
+    "Active dot must have aria-pressed=true"
+  );
+  for (let i = 1; i < dots.length; i++) {
+    assert.strictEqual(
+      dots[i].props["aria-pressed"],
+      "false",
+      `Inactive dot ${i} must have aria-pressed=false`
+    );
+  }
 });
 
 runTest("Caps ingredients list at MAX_INGREDIENTS (100) and filters non-primitives", () => {
@@ -5378,6 +5404,11 @@ runTest(
       4,
       "Duplicate primary URL must be deduplicated, leaving 4 unique slides"
     );
+    assert.deepStrictEqual(
+      dots0.map((d) => d.props["aria-pressed"]),
+      ["true", "false", "false", "false"],
+      "Initial aria-pressed state must mark dot 0 active"
+    );
     const img0 = findNodesByType(vdom0, "img")[0];
     assert.strictEqual(img0.props.src, "/assets/img/beard-main.jpg");
     assert.strictEqual(img0.props.alt, "2 oz amber tin of Bourbon Beard Salve");
@@ -5385,23 +5416,136 @@ runTest(
     // Click dot 1 -> custom per-photo alt
     dots0[1].props.onClick();
     const vdom1 = inst.render();
+    const dots1 = findNodesByClass(vdom1, "card-gallery-dot");
+    assert.deepStrictEqual(
+      dots1.map((d) => d.props["aria-pressed"]),
+      ["false", "true", "false", "false"],
+      "Clicking dot 1 must update aria-pressed"
+    );
     const img1 = findNodesByType(vdom1, "img")[0];
     assert.strictEqual(img1.props.src, "/assets/img/beard-open.jpg");
     assert.strictEqual(img1.props.alt, "Open tin showing golden beeswax texture");
 
     // Click dot 2 -> blank alt falls back to nameText (not data.imageAlt)
-    findNodesByClass(vdom1, "card-gallery-dot")[2].props.onClick();
+    dots1[2].props.onClick();
     const vdom2 = inst.render();
+    const dots2 = findNodesByClass(vdom2, "card-gallery-dot");
+    assert.deepStrictEqual(
+      dots2.map((d) => d.props["aria-pressed"]),
+      ["false", "false", "true", "false"],
+      "Clicking dot 2 must update aria-pressed"
+    );
     const img2 = findNodesByType(vdom2, "img")[0];
     assert.strictEqual(img2.props.src, "/assets/img/beard-label.jpg");
     assert.strictEqual(img2.props.alt, "Bourbon Beard Salve");
 
     // Click dot 3 -> string path entry falls back to nameText
-    findNodesByClass(vdom2, "card-gallery-dot")[3].props.onClick();
+    dots2[3].props.onClick();
     const vdom3 = inst.render();
+    const dots3 = findNodesByClass(vdom3, "card-gallery-dot");
+    assert.deepStrictEqual(
+      dots3.map((d) => d.props["aria-pressed"]),
+      ["false", "false", "false", "true"],
+      "Clicking dot 3 must update aria-pressed"
+    );
     const img3 = findNodesByType(vdom3, "img")[0];
     assert.strictEqual(img3.props.src, "/assets/img/beard-lifestyle.jpg");
     assert.strictEqual(img3.props.alt, "Bourbon Beard Salve");
+  }
+);
+
+runTest(
+  "ProductPreview wraps multi-photo img and dots in .card-gallery, omits wrapper for single-photo, and keeps .card-flag inside .card-media",
+  () => {
+    const multiInst = new ProductPreview({
+      entry: {
+        data: {
+          id: "backroad-soak",
+          name: "Backroad Recovery Epsom Salt Soak",
+          image: "assets/img/backroad-soak.jpg",
+          images: [{ photo: "assets/img/backroad-soak-alt1.jpg" }],
+          tags: ["bestseller"]
+        }
+      }
+    });
+    const multiVdom = multiInst.render();
+    const multiCard = findNodesByClass(multiVdom, "card")[0];
+    const multiMedia = findNodesByClass(multiVdom, "card-media")[0];
+    assert(multiCard && multiMedia, "Multi-photo preview must render .card and .card-media");
+    assert.strictEqual(
+      multiCard.props["data-id"],
+      undefined,
+      "Preview card must not expose data-id"
+    );
+
+    const directGallery = multiMedia.children.find(
+      (c) => c.props && c.props.className === "card-gallery"
+    );
+    assert(directGallery, "Multi-photo .card-media must contain direct child .card-gallery");
+    assert.strictEqual(
+      directGallery.props["data-product-id"],
+      undefined,
+      ".card-gallery must not expose data-product-id"
+    );
+    assert.strictEqual(
+      directGallery.props["data-id"],
+      undefined,
+      ".card-gallery must not expose data-id"
+    );
+    assert(
+      directGallery.children.some((c) => c.type === "img"),
+      ".card-gallery must directly contain <img>"
+    );
+    assert(
+      directGallery.children.some((c) => c.props && c.props.className === "card-gallery-dots"),
+      ".card-gallery must directly contain .card-gallery-dots"
+    );
+    assert(
+      multiMedia.children.some(
+        (c) => c.props && c.props.className && c.props.className.split(" ").includes("card-flag")
+      ),
+      ".card-flag must remain a direct child of .card-media"
+    );
+    assert.strictEqual(
+      findNodesByClass(directGallery, "card-flag").length,
+      0,
+      ".card-flag must not be nested inside .card-gallery"
+    );
+
+    // Single-photo product omits .card-gallery and keeps <img> and .card-flag directly in .card-media
+    const singleInst = new ProductPreview({
+      entry: {
+        data: {
+          id: "single-salve",
+          name: "Single Photo Salve",
+          image: "assets/img/single-salve.jpg",
+          tags: ["bestseller"]
+        }
+      }
+    });
+    const singleVdom = singleInst.render();
+    const singleMedia = findNodesByClass(singleVdom, "card-media")[0];
+    assert(singleMedia, "Single-photo preview must render .card-media");
+    assert.strictEqual(
+      findNodesByClass(singleVdom, "card-gallery").length,
+      0,
+      "Single-photo preview must omit .card-gallery"
+    );
+    assert.strictEqual(
+      findNodesByClass(singleVdom, "card-gallery-dots").length,
+      0,
+      "Single-photo preview must omit .card-gallery-dots"
+    );
+    assert(
+      singleMedia.children.some((c) => c.type === "img"),
+      "Single-photo .card-media must directly contain <img>"
+    );
+    assert(
+      singleMedia.children.some(
+        (c) => c.props && c.props.className && c.props.className.split(" ").includes("card-flag")
+      ),
+      "Single-photo .card-flag must remain a direct child of .card-media"
+    );
   }
 );
 
