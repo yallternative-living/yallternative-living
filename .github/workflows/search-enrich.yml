@@ -59,23 +59,32 @@ permissions: {}
 
 jobs:
   enrich:
-    # Skip the bot's own commits on push, and skip cancelled/skipped
-    # workflow_run completions (e.g. a superseded debounce wait). Partial-batch
-    # CMS publishes exit with conclusion == 'failure' AFTER pushing valid edits
-    # to main, so workflow_run accepts both success and failure conclusions.
+    # Skip bot-authored commits on push:
+    #   - `github-actions[bot]` (this workflow's own commits) to prevent self-loops
+    #   - `Y'allternative CMS Publisher` (cms-publish.yml's GitHub App pushes) so
+    #     a CMS push firing both `push` and `workflow_run` on `main` only runs
+    #     once via `workflow_run`.
+    # Skip cancelled/skipped workflow_run completions (e.g. a superseded debounce
+    # wait). Partial-batch CMS publishes exit with conclusion == 'failure' AFTER
+    # pushing valid edits to main, so workflow_run accepts both success and
+    # failure conclusions.
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'workflow_run' &&
         github.event.workflow_run.conclusion != 'cancelled' &&
         github.event.workflow_run.conclusion != 'skipped') ||
       (github.event_name == 'push' &&
-        github.event.head_commit.author.name != 'github-actions[bot]')
+        github.event.head_commit.author.name != 'github-actions[bot]' &&
+        github.event.head_commit.author.name != 'Y''allternative CMS Publisher')
     # Pin the image. `ubuntu-latest` still maps to 24.04, but 26.04 is in preview
     # with a gradual migration, and a job that commits should not move under you.
     runs-on: ubuntu-24.04
+    # Scoped to a `main`-only environment so GitHub App bypass credentials are
+    # never exposed to non-main branches or pull requests.
+    environment: main-publish
     timeout-minutes: 20
     permissions:
-      contents: write # push the enrichment file and the regenerated index
+      contents: read # checkout only; git push uses the minted GitHub App token
       issues: write # open the declined-items tracking issue
     env:
       # Pinned id first, rolling alias last. Re-pinning is this one line;
@@ -254,10 +263,19 @@ jobs:
           retention-days: 14
 
       # --- the real thing --------------------------------------------------
+      - name: Mint GitHub App Token for Push
+        id: app-token
+        if: steps.check-diff.outputs.should_run == 'true' && env.DRY_RUN != 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.BOT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.BOT_APP_PRIVATE_KEY }}
+          permission-contents: write
+
       - name: Commit and push
         if: steps.check-diff.outputs.should_run == 'true' && env.DRY_RUN != 'true'
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           B64=$(printf '%s' "x-access-token:${GITHUB_TOKEN}" | base64 -w0)
           echo "::add-mask::${B64}"
