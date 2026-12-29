@@ -7997,7 +7997,13 @@
         variantSelectHTML: variantSelectHTML,
         addToCartHTML: addToCartHTML,
         cardHasPicker: cardHasPicker,
-        isSoldOutProduct: isSoldOutProduct
+        isSoldOutProduct: isSoldOutProduct,
+        i18nTr: i18nTr,
+        onLang: function (cb) {
+          if (typeof document !== "undefined") {
+            document.addEventListener("yl-language-changed", cb);
+          }
+        }
       });
     }
     return browsingExtras;
