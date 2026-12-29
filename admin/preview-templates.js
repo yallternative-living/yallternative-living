@@ -1194,6 +1194,7 @@
                 type: "button",
                 className: "card-gallery-dot" + (idx === activeIdx ? " active" : ""),
                 "aria-label": "View photo " + (idx + 1) + " of " + resolvedImages.length,
+                "aria-pressed": idx === activeIdx ? "true" : "false",
                 onClick: function (e) {
                   preventLinkClick(e);
                   self.setState({ activeImageIndex: idx });
@@ -1553,6 +1554,15 @@
       // 11. Collapsible PDP Details Preview
       var pdpDetailsEl = renderPdpDetailsSection(data);
 
+      var mediaImg = h("img", {
+        src: currentImage.src,
+        alt: currentImage.alt,
+        loading: "lazy"
+      });
+      var mediaContent = galleryDots
+        ? h("div", { className: "card-gallery" }, mediaImg, galleryDots)
+        : mediaImg;
+
       // Assemble Product Card + PDP Details
       return renderPreviewShell(
         this,
@@ -1564,17 +1574,7 @@
           h(
             "article",
             { className: "card" },
-            h(
-              "div",
-              { className: "card-media" },
-              h("img", {
-                src: currentImage.src,
-                alt: currentImage.alt,
-                loading: "lazy"
-              }),
-              cardFlagEl,
-              galleryDots
-            ),
+            h("div", { className: "card-media" }, mediaContent, cardFlagEl),
             h(
               "div",
               { className: "card-body" },
