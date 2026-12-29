@@ -1786,9 +1786,9 @@ assert.deepStrictEqual(
       ["docs/EDITING-GUIDE.md", editingGuide]
     ]) {
       assert(
-        guideText.includes("Sign in with GitHub") &&
+        /Sign [Ii]n with GitHub/.test(guideText) &&
           guideText.includes("Sign In Using Access Token"),
-        `${guideName} must document both "Sign in with GitHub" and "Sign In Using Access Token" when auth_methods is [oauth, token]`
+        `${guideName} must document both "Sign in/In with GitHub" and "Sign In Using Access Token" when auth_methods is [oauth, token]`
       );
       assert(
         !/sign in with token/i.test(guideText),
@@ -8028,12 +8028,18 @@ assert(
     );
 
     const helpSrc = fs.readFileSync(path.join(ROOT, "admin/help.html"), "utf8");
+    const helpSignInMatch = /<section\s+id="signin">[\s\S]*?<\/section>/i.exec(helpSrc);
+    const helpSignInSection = helpSignInMatch ? helpSignInMatch[0] : "";
+    const helpGithubIdx = helpSignInSection.indexOf("Sign In with GitHub");
+    const helpTokenIdx = helpSignInSection.indexOf("Sign In Using Access Token");
     assert(
       helpSrc.includes('href="#signin"') &&
         helpSrc.includes('id="signin"') &&
-        helpSrc.includes("Sign In with GitHub") &&
-        helpSrc.includes("Sign In Using Access Token"),
-      "admin/help.html must include a #signin TOC link and plain-language Signing in section"
+        helpGithubIdx !== -1 &&
+        helpTokenIdx !== -1 &&
+        helpGithubIdx < helpTokenIdx &&
+        /backup/i.test(helpSignInSection),
+      "admin/help.html must include a #signin TOC link and list Sign In with GitHub before Sign In Using Access Token (as backup)"
     );
 
     console.log("✓ Sign-in hierarchy, token modal copy rewrite, and signed-out toggle verified");
@@ -8553,7 +8559,9 @@ assert(
     assert.strictEqual(mockBanner.hidden, true, "Banner must hide when leaving an editor route");
     assert.strictEqual(mockBanner.textContent, "", "Banner text must clear when hidden");
 
-    // 11g. Live claims banner flags "prescription" while editing FAQ/copy fields
+    // 11g. Live claims banner flags save-blocking terms ("prescription" and restricted
+    //      search.extraSynonyms terms) without claiming "(still lets you save)", and
+    //      toggles .cms-validation-banner--warn on #cms-claims-banner.
     const faqPrescriptionControl = {
       tagName: "TEXTAREA",
       type: "textarea",
@@ -8576,9 +8584,202 @@ assert(
       "#/collections/storeConfig/entries/catalog-config"
     );
     assert(
-      faqPrescriptionMsg.includes('"prescription"') && faqPrescriptionMsg.includes("FAQ Answer"),
-      "Live claims banner must flag 'prescription' with field label while editing"
+      faqPrescriptionMsg.includes("Save blocked") &&
+        !faqPrescriptionMsg.includes("(still lets you save)") &&
+        faqPrescriptionMsg.includes('"prescription"') &&
+        faqPrescriptionMsg.includes("FAQ Answer"),
+      "Live claims banner must flag 'prescription' as save-blocking with field label and never say '(still lets you save)'"
     );
+
+    // search.extraSynonyms.*.terms.* medical/pest and substantiation blocking hits
+    const extraSynonymMedicalControl = makeMockControl({
+      tagName: "INPUT",
+      type: "text",
+      keyPath: "search.extraSynonyms.0.terms.0",
+      label: "Word or phrase",
+      value: "eczema relief"
+    });
+    const extraSynonymMedicalMsg = inspectEditorClaimInputs(
+      makeMockDoc([extraSynonymMedicalControl]),
+      "#/collections/_singletons/entries/content"
+    );
+    assert(
+      extraSynonymMedicalMsg.includes("Save blocked") &&
+        !extraSynonymMedicalMsg.includes("(still lets you save)") &&
+        extraSynonymMedicalMsg.includes('"eczema"') &&
+        extraSynonymMedicalMsg.includes("Word or phrase"),
+      "Live claims banner must flag restricted medical terms in search.extraSynonyms.*.terms.* as save-blocking"
+    );
+
+    const extraSynonymSubstantiationControl = makeMockControl({
+      tagName: "INPUT",
+      type: "text",
+      keyPath: "search.extraSynonyms.0.terms.1",
+      label: "Word or phrase",
+      value: "baby safe"
+    });
+    const extraSynonymSubstantiationMsg = inspectEditorClaimInputs(
+      makeMockDoc([extraSynonymSubstantiationControl]),
+      "#/collections/_singletons/entries/content"
+    );
+    assert(
+      extraSynonymSubstantiationMsg.includes("Save blocked") &&
+        !extraSynonymSubstantiationMsg.includes("(still lets you save)") &&
+        extraSynonymSubstantiationMsg.includes('"baby safe"'),
+      "Live claims banner must flag restricted substantiation terms (like 'baby safe') in search.extraSynonyms.*.terms.* as save-blocking"
+    );
+
+    // Mixed blocking + advisory hits on the same screen must show save-blocking state
+    const mixedAdvisoryControl = makeMockControl({
+      tagName: "TEXTAREA",
+      keyPath: "blurb",
+      label: "Short blurb",
+      value: "Soothes inflamed skin fast."
+    });
+    const mixedBlockingControl = makeMockControl({
+      tagName: "TEXTAREA",
+      keyPath: "usage",
+      label: "How to apply",
+      value: "No prescription needed for daily use."
+    });
+    const mixedMsg = inspectEditorClaimInputs(
+      makeMockDoc([mixedAdvisoryControl, mixedBlockingControl]),
+      "#/collections/products/entries/woodland-salve"
+    );
+    assert(
+      mixedMsg.includes("Save blocked") &&
+        !mixedMsg.includes("(still lets you save)") &&
+        mixedMsg.includes('"prescription"') &&
+        mixedMsg.includes("How to apply") &&
+        !mixedMsg.includes('"Soothes inflamed"') &&
+        !mixedMsg.includes("Short blurb"),
+      "Mixed blocking and advisory hits must report only blocking terms and fields in the save-blocking sentence"
+    );
+
+    // 4 advisory fields before 1 blocking field in DOM order must not hide the blocking field behind (+ 1 more)
+    const advControls = ["Field A", "Field B", "Field C", "Field D"].map((lbl, idx) =>
+      makeMockControl({
+        tagName: "TEXTAREA",
+        keyPath: `extra${idx}`,
+        label: lbl,
+        value: "Soothes dry skin."
+      })
+    );
+    const mixedManyMsg = inspectEditorClaimInputs(
+      makeMockDoc([...advControls, mixedBlockingControl]),
+      "#/collections/products/entries/woodland-salve"
+    );
+    assert(
+      mixedManyMsg.includes("How to apply") && !mixedManyMsg.includes("Field A"),
+      "Mixed screens with 4+ advisory fields must still surface the blocking field label directly"
+    );
+
+    // Plural 'prescriptions' under search.extraSynonyms is advisory (not falsely Save blocked),
+    // matching validatePrescriptionCopy() which skips content.search.extraSynonyms.
+    const extraSynPluralControl = makeMockControl({
+      tagName: "INPUT",
+      type: "text",
+      keyPath: "search.extraSynonyms.0.terms.0",
+      label: "Word or phrase",
+      value: "prescriptions"
+    });
+    const extraSynPluralMsg = inspectEditorClaimInputs(
+      makeMockDoc([extraSynPluralControl]),
+      "#/collections/_singletons/entries/content"
+    );
+    assert(
+      extraSynPluralMsg.includes("Claims heads-up (still lets you save):") &&
+        !extraSynPluralMsg.includes("Save blocked"),
+      "Live claims banner matches validateSearchExtraSynonyms/validatePrescriptionCopy for 'prescriptions' under search.extraSynonyms (advisory, not save-blocking)"
+    );
+
+    // #cms-claims-banner toggles .cms-validation-banner--warn for advisory vs blocking matches
+    {
+      const classSet = new Set(["cms-validation-banner", "cms-validation-banner--warn"]);
+      const severityBanner = {
+        hidden: true,
+        textContent: "",
+        attributes: {},
+        classList: {
+          add(cls) {
+            classSet.add(cls);
+          },
+          remove(cls) {
+            classSet.delete(cls);
+          },
+          contains(cls) {
+            return classSet.has(cls);
+          }
+        },
+        setAttribute(name, value) {
+          this.attributes[name] = String(value);
+        },
+        getAttribute(name) {
+          return Object.hasOwn(this.attributes, name) ? this.attributes[name] : null;
+        }
+      };
+      let severityControls = [mixedAdvisoryControl];
+      const severityDoc = {
+        querySelectorAll() {
+          return severityControls;
+        },
+        getElementById(id) {
+          return id === "cms-claims-banner" ? severityBanner : null;
+        }
+      };
+      const prodRoute = "#/collections/products/entries/woodland-salve";
+
+      syncClaimsWarningBanner(severityDoc, prodRoute);
+      assert.strictEqual(severityBanner.hidden, false, "Advisory hit must show banner");
+      assert.strictEqual(
+        severityBanner.classList.contains("cms-validation-banner--warn"),
+        true,
+        "Advisory-only hit must keep .cms-validation-banner--warn on #cms-claims-banner"
+      );
+      assert(
+        severityBanner.textContent.includes("Claims heads-up (still lets you save):"),
+        "Advisory-only hit must keep the advisory prefix"
+      );
+
+      severityControls = [mixedAdvisoryControl, mixedBlockingControl];
+      syncClaimsWarningBanner(severityDoc, prodRoute);
+      assert.strictEqual(severityBanner.hidden, false, "Mixed blocking hit must show banner");
+      assert.strictEqual(
+        severityBanner.classList.contains("cms-validation-banner--warn"),
+        false,
+        "Blocking hit must remove .cms-validation-banner--warn on #cms-claims-banner"
+      );
+      assert(
+        severityBanner.textContent.includes("Save blocked") &&
+          !severityBanner.textContent.includes("(still lets you save)"),
+        "Blocking banner text must show save-blocking state"
+      );
+
+      severityControls = [extraSynonymMedicalControl];
+      syncClaimsWarningBanner(severityDoc, "#/collections/_singletons/entries/content");
+      assert.strictEqual(
+        severityBanner.classList.contains("cms-validation-banner--warn"),
+        false,
+        "Extra search words blocking hit must remove .cms-validation-banner--warn"
+      );
+
+      severityControls = [mixedAdvisoryControl];
+      syncClaimsWarningBanner(severityDoc, prodRoute);
+      assert.strictEqual(
+        severityBanner.classList.contains("cms-validation-banner--warn"),
+        true,
+        "Returning to advisory-only hit must restore .cms-validation-banner--warn"
+      );
+
+      severityControls = [];
+      syncClaimsWarningBanner(severityDoc, prodRoute);
+      assert.strictEqual(severityBanner.hidden, true, "Clearing hits must hide banner");
+      assert.strictEqual(
+        severityBanner.classList.contains("cms-validation-banner--warn"),
+        true,
+        "Hiding banner must reset .cms-validation-banner--warn"
+      );
+    }
 
     // 11h. Claims banner dismiss button, hide/re-show state, and route reset
     {
@@ -8966,7 +9167,8 @@ assert(
       "admin/admin.css must size #cms-claims-banner .cms-error-card__dismiss to at least 44x44px"
     );
 
-    // 11i. Help page reflects expanded behavior, collapsed sections note, bottom-right position, and dismissal
+    // 11i. Help page reflects expanded behavior, blocking vs advisory claims, responsive promo
+    //      navigation, and Sveltia 5.26.2 inline field validation with bottom-right fallback
     const helpPlain = screenText(helpHtml);
     assert(
       helpPlain.includes("any open field across the editor") &&
@@ -8976,9 +9178,31 @@ assert(
     assert(
       helpPlain.includes("bottom-right corner") &&
         helpPlain.includes("dismiss it while drafting") &&
+        helpPlain.includes("advisory phrases and save-blocking terms") &&
         !helpPlain.includes("banner appears at the top") &&
         !helpPlain.includes("banner at the top of the editor"),
-      "admin/help.html must state that claims and pre-save banners appear in the bottom-right corner and that the live claims banner can be dismissed"
+      "admin/help.html must state that the bottom-right live banner flags both advisory phrases and save-blocking terms and can be dismissed for advisory phrases"
+    );
+    const helpPromoSection = (/<section\s+id="promo">[\s\S]*?<\/section>/i.exec(helpHtml) || [
+      ""
+    ])[0];
+    const helpPromoPlain = screenText(helpPromoSection);
+    assert(
+      helpPromoPlain.includes("header bar") &&
+        helpPromoPlain.includes("Stripe Coupons") &&
+        helpPromoPlain.includes("More") &&
+        /narrow or short screens/i.test(helpPromoPlain),
+      "admin/help.html #promo must document direct Stripe Coupons in the header bar and More on narrow or short screens"
+    );
+    const helpStuckSection = (/<section\s+id="stuck">[\s\S]*?<\/section>/i.exec(helpHtml) || [
+      ""
+    ])[0];
+    const helpStuckPlain = screenText(helpStuckSection);
+    assert(
+      /inline/i.test(helpStuckPlain) &&
+        helpStuckPlain.includes("Show Errors") &&
+        /bottom-right banner as a fallback/i.test(helpStuckPlain),
+      "admin/help.html #stuck must document Sveltia inline field errors, Show Errors toast, and bottom-right banner fallback"
     );
 
     console.log("✓ Expanded live CMS claims banner & 70-rule copy-claims parity verified");
@@ -9189,9 +9413,11 @@ assert(
       "handleCmsValidator reports inline error on 'price' keyPath for non-positive price"
     );
 
-    // New product derives id from name so pairs-with-self catches self-pairing inline
-    const newProductPairsSelf = await cmsLabels.handleCmsValidator({
+    // Existing product (slug present) catches pairs-with-self inline even when data.id is omitted
+    const existingProductPairsSelf = await cmsLabels.handleCmsValidator({
       collection: "products",
+      isNew: false,
+      slug: "new-salve",
       context: {
         productsById: { "new-salve": { id: "new-salve", name: "New Salve" } }
       },
@@ -9206,10 +9432,62 @@ assert(
       }
     });
     assert(
-      newProductPairsSelf &&
-        Array.isArray(newProductPairsSelf["pairsWith.0"]) &&
-        newProductPairsSelf["pairsWith.0"].length > 0,
-      "handleCmsValidator derives product id from name so pairs-with-self reports inline on 'pairsWith.0'"
+      existingProductPairsSelf &&
+        Array.isArray(existingProductPairsSelf["pairsWith.0"]) &&
+        existingProductPairsSelf["pairsWith.0"].length > 0,
+      "handleCmsValidator uses slug on existing product so pairs-with-self reports inline on 'pairsWith.0'"
+    );
+
+    // New/duplicated product whose name slugifies to an ALREADY-EXISTING product ID must NOT
+    // adopt that existing ID (which would bypass SERP/SKU checks or falsely trigger pairs-with-self)
+    const dupCollidingName = await cmsLabels.handleCmsValidator({
+      collection: "products",
+      isNew: true,
+      slug: "",
+      context: {
+        products: [
+          {
+            id: "new-salve",
+            name: "New Salve",
+            blurb: "Warm botanical salve.",
+            squareSkus: ["SKU-EXISTING"]
+          }
+        ],
+        productsById: {
+          "new-salve": {
+            id: "new-salve",
+            name: "New Salve",
+            blurb: "Warm botanical salve."
+          }
+        }
+      },
+      data: {
+        id: "new-salve",
+        name: "New Salve",
+        category: "salves",
+        price: 16,
+        blurb: "Warm botanical salve.",
+        image: "/assets/img/logo.png",
+        ingredients: ["Shea butter"],
+        pairsWith: ["new-salve"],
+        squareSkus: ["SKU-EXISTING"]
+      }
+    });
+    assert(
+      dupCollidingName && !dupCollidingName["pairsWith.0"],
+      "handleCmsValidator does not falsely reject pairing a new colliding-name draft with the existing product"
+    );
+    assert(
+      dupCollidingName &&
+        Array.isArray(dupCollidingName["squareSkus.0"]) &&
+        dupCollidingName["squareSkus.0"].length > 0,
+      "handleCmsValidator still catches colliding Square SKU when new draft name matches an existing product ID"
+    );
+    assert(
+      dupCollidingName &&
+        Array.isArray(dupCollidingName.blurb) &&
+        dupCollidingName.blurb.length > 0,
+      "handleCmsValidator still catches duplicate SERP blurb when new draft name matches an existing product ID"
     );
 
     // square-sku-matches-id checks against OTHER product/bundle IDs (never self)
@@ -9236,8 +9514,10 @@ assert(
       "handleCmsValidator reports inline square-sku-matches-id error on 'squareSkus.0' when matching another product ID"
     );
 
-    const newProductOwnSku = await cmsLabels.handleCmsValidator({
+    const existingProductOwnSku = await cmsLabels.handleCmsValidator({
       collection: "products",
+      isNew: false,
+      slug: "new-salve",
       context: {
         products: [{ id: "new-salve", name: "New Salve" }],
         productsById: { "new-salve": { id: "new-salve", name: "New Salve" } }
@@ -9253,9 +9533,9 @@ assert(
       }
     });
     assert.strictEqual(
-      newProductOwnSku,
+      existingProductOwnSku,
       undefined,
-      "handleCmsValidator derives self id from name so a product's own id in squareSkus does not trigger square-sku-matches-id"
+      "handleCmsValidator uses slug on existing product so its own id in squareSkus does not trigger square-sku-matches-id"
     );
 
     // Duplicated product (isNew: true, slug: "", copied source id) derives id from its new name

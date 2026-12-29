@@ -2346,6 +2346,57 @@ section {
   color: var(--paper);
 }
 
+/* ---------- .card: desktop proportion polish ----------
+   Keep shop & featured grid rows compact enough to show price + Add to Cart
+   within a desktop viewport and shrink empty gaps beside variant-heavy cards,
+   while preserving >=44x44px hit targets across all viewports. */
+@container (min-width: 601px) {
+  :is(#shopGrid, #featuredGrid) > .card[data-id] {
+    & .card-media {
+      aspect-ratio: 3 / 2;
+      flex-shrink: 0;
+    }
+    & .card-body {
+      padding: 14px 16px 16px;
+      gap: 5px;
+    }
+    & .card-topline {
+      min-height: 24px;
+    }
+    & .card-blurb {
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+      line-height: 1.42;
+    }
+    & .card-ingredients summary {
+      padding: 6px 0;
+      font-size: 0.84rem;
+    }
+    & .card-foot {
+      padding-top: 8px;
+      gap: 4px;
+    }
+    & .card-foot-row {
+      padding-top: 2px;
+    }
+    & .variant-pill-group {
+      margin: 0;
+      gap: 5px;
+    }
+    & .variant-select-label {
+      margin-bottom: 3px;
+      font-size: 0.68rem;
+    }
+    & .pdp-variant-option {
+      padding: 4px 11px;
+      font-size: 0.78rem;
+      line-height: 1.2;
+    }
+  }
+}
+
 /* ---------- .card: compact (two columns on a phone) ----------
    What a 165px-wide card can carry and still be bought from: photo, flag,
    heart, name, rating, one attribute tag, the option picker, price, stock
@@ -6748,8 +6799,12 @@ dialog.global-search-modal::backdrop {
 
 @media (max-width: 1024px), (pointer: coarse) {
   .global-search-clear-btn {
+    width: var(--touch-target-min);
+    height: var(--touch-target-min);
     min-width: var(--touch-target-min);
     min-height: var(--touch-target-min);
+    padding: 9px;
+    background-clip: content-box;
   }
 
   .global-search-close-btn {

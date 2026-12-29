@@ -329,17 +329,21 @@ async function verifyViewport(browser, baseUrl, tree, viewport, tag) {
   try {
     // 1. Untouched products/new -> Save is enabled by defaults, but Cancel Editing exits cleanly
     const coldBootUrl = `${baseUrl}/admin/index.html#/collections/products/new`;
-    await page.goto(coldBootUrl, {
-      waitUntil: "networkidle2",
-      timeout: 25000
-    });
     try {
+      await page.goto(coldBootUrl, {
+        waitUntil: "networkidle2",
+        timeout: 25000
+      });
       await waitForEditorReady(page, 30000, { cdnFailures, pageErrors });
     } catch (bootErr) {
       const hasCms = await page
         .evaluate(() => typeof window.CMS !== "undefined")
         .catch(() => false);
-      if (!hasCms || cdnFailures.length > 0) {
+      if (
+        !hasCms ||
+        cdnFailures.length > 0 ||
+        /timeout/i.test(String(bootErr && bootErr.message))
+      ) {
         cdnFailures.length = 0;
         await page.goto(coldBootUrl, {
           waitUntil: "networkidle2",

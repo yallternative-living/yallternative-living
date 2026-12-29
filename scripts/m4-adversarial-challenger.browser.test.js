@@ -105,6 +105,51 @@ function assert(condition, label, detail = "") {
    repository's current setting. */
 let serveJournalEnabled = true;
 
+function journalPostHtmlFixture(reqPath) {
+  if (!serveJournalEnabled) return null;
+  const m = /^\/journal\/([a-z0-9-]+)\.html$/.exec(reqPath);
+  if (!m) return null;
+  const diskPath = path.join(ROOT, "journal", m[1] + ".html");
+  if (fs.existsSync(diskPath)) return null;
+  const bsd = require(path.join(ROOT, "scripts/build-site-data.js"));
+  const content = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8"));
+  const loaded = bsd.loadJournal(content);
+  const posts = (loaded && loaded.posts) || [];
+  const idx = posts.findIndex((p) => p && p.id === m[1]);
+  if (idx === -1) return null;
+  const catalog = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8"));
+  const productsById = {};
+  (catalog.products || []).forEach((p) => {
+    if (p && p.id) productsById[p.id] = p;
+  });
+  const categoryLabelMap = {};
+  (catalog.categories || []).forEach((c) => {
+    if (c && c.id) categoryLabelMap[c.id] = c.label || c.id;
+  });
+  let manifest = {};
+  try {
+    const manifestSrc = fs.readFileSync(path.join(ROOT, "assets/js/image-manifest.js"), "utf8");
+    const mm = /window\.YL_IMAGE_MANIFEST\s*=\s*(\{[\s\S]*\});/.exec(manifestSrc);
+    if (mm) manifest = JSON.parse(mm[1]);
+  } catch (_e) {
+    manifest = {};
+  }
+  const indexHtml = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
+  const fm = /<footer\b[^>]*>([\s\S]*?)<\/footer>/i.exec(indexHtml);
+  return bsd.renderJournalPostHtml(posts[idx], loaded, "https://yallternativeliving.com", {
+    manifest,
+    footerInner: fm ? fm[1] : "",
+    productsById,
+    categoryLabelMap,
+    enableJournal: true,
+    useBrandedOgCard: true,
+    site: Object.assign({}, content.site || {}, { enableJournal: true }),
+    search: content.search || {},
+    newer: idx > 0 ? posts[idx - 1] : null,
+    older: idx + 1 < posts.length ? posts[idx + 1] : null
+  });
+}
+
 function journalFixture(reqPath) {
   if (reqPath === "/assets/js/journal-data.js") {
     const loaded = require(path.join(ROOT, "scripts/build-site-data.js")).loadJournal(
@@ -142,7 +187,17 @@ async function runAdversarialStressSuite() {
       root: ROOT,
       port: 0,
       onRequest(req, res, ctx) {
-        const fixture = journalFixture(ctx.pathname === "/" ? "/index.html" : ctx.pathname);
+        const reqPath = ctx.pathname === "/" ? "/index.html" : ctx.pathname;
+        const postHtml = journalPostHtmlFixture(reqPath);
+        if (postHtml !== null) {
+          res.writeHead(200, {
+            "Content-Type": "text/html; charset=utf-8",
+            "Cache-Control": "no-store"
+          });
+          res.end(postHtml);
+          return true;
+        }
+        const fixture = journalFixture(reqPath);
         if (fixture === null) return false;
         res.writeHead(200, { "Content-Type": "text/javascript", "Cache-Control": "no-store" });
         res.end(fixture);

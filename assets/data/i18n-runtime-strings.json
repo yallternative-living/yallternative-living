@@ -1863,6 +1863,24 @@
       "note": "heading for the journal page's coming-soon placeholder"
     },
     {
+      "key": "journal.newerPost",
+      "text": "← Newer post",
+      "source": "scripts/build-site-data.js",
+      "verify": [
+        "newerLabel"
+      ],
+      "note": "journal post pager label, emitted on journal/<slug>.html while site.enableJournal is on"
+    },
+    {
+      "key": "journal.olderPost",
+      "text": "Older post →",
+      "source": "scripts/build-site-data.js",
+      "verify": [
+        "olderLabel"
+      ],
+      "note": "journal post pager label, emitted on journal/<slug>.html while site.enableJournal is on"
+    },
+    {
       "key": "market.check",
       "text": "That didn't save. Check the email address and try again.",
       "source": "assets/js/events-engine.js",

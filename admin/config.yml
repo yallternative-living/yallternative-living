@@ -192,7 +192,7 @@ collections:
     format: json
     create: true
     delete: true
-    slug: "{{id}}"
+    slug: "{{name}}"
     identifier_field: name
     thumbnail: image
     summary: "{{name}} — ${{price}} ({{category}})"
@@ -288,7 +288,7 @@ collections:
         widget: boolean
         default: false
         required: false
-        hint: "Turn this on to save an unfinished product or pause a seasonal item without publishing it to the live store, search, feeds, or sitemap. Any gift set containing it pauses automatically and comes right back when you turn this off."
+        hint: "Turn this on to keep a product hidden from the live store, search, feeds, or sitemap until you're ready to publish it (fill in required fields before saving). Any gift set containing it pauses automatically and comes right back when you turn this off."
       - name: category
         label: Category
         widget: relation
@@ -867,7 +867,7 @@ collections:
           widget: boolean,
           default: false,
           required: false,
-          hint: "Turn this on to save an unfinished post without publishing it to the live store, RSS feed, search, or sitemap. Turn it off when ready to go live."
+          hint: "Turn this on to keep a post hidden from the live store, RSS feed, search, or sitemap until you're ready to publish it (fill in required fields before saving)."
         }
       - {
           name: date,
@@ -1310,6 +1310,7 @@ singletons:
               value_type: int,
               min: 0,
               max: 90,
+              required: false,
               after_input: "%",
               hint: "Only used if the set price above is left empty. Leave as is."
             }
@@ -1625,7 +1626,7 @@ singletons:
               label: "Ticket price ($)",
               widget: number,
               value_type: float,
-              min: 0,
+              min: 0.01,
               required: false,
               hint: "Per person, e.g. 60. On-site checkout requires both Ticket price and Tickets available (with Outside ticket link blank). Leave blank while tickets aren't on sale yet."
             }
@@ -2200,7 +2201,7 @@ singletons:
               name: enableJournal,
               label: "Site · Show the Journal (blog)",
               widget: boolean,
-              default: true,
+              default: false,
               required: false,
               hint: "Shows the blog page and its menu link (the Journal section)."
             }
@@ -2216,7 +2217,7 @@ singletons:
             label: "Site · Behold Instagram Feed ID"
             widget: string
             required: false
-            hint: "Usually leave alone unless connecting a new Behold feed. Leave blank to show your Social Feed Backup photos (under Administration → Site Settings) instead. Your feed ID stays saved if the social media feed is turned off."
+            hint: "Usually leave alone unless connecting a new Behold feed. Leave blank to show your Social Feed Backup photos (under Administration → Site Settings; on mobile open Menu → Administration → Site Settings) instead. Your feed ID stays saved if the social media feed is turned off."
           - {
               name: enableCountdownTicker,
               label: "Site · Show event countdown ticker",
