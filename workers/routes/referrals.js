@@ -22,7 +22,7 @@
  *     referrer Promotion Code in Stripe, and marks the attribution `revoked`.
  */
 
-import { bearerToken, clientIp, json, readJson } from "./http.js";
+import { bearerToken, clientIp, json, readJson, resolveSiteOrigin } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
 import { openSubject, verifyToken } from "../state/magic-link.js";
@@ -71,7 +71,7 @@ export const REFERRAL_REWARD_DAYS = 30;
 const ORDERS_SESSION_PURPOSE = "orders-session";
 
 export function buildReferralShareUrl(siteOrigin, code) {
-  const origin = String(siteOrigin || "https://yallternativeliving.com").replace(/\/+$/, "");
+  const origin = resolveSiteOrigin(siteOrigin);
   return `${origin}/shop.html?ref=${encodeURIComponent(String(code || "").trim())}`;
 }
 

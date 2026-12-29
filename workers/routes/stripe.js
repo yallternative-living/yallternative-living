@@ -47,9 +47,29 @@ function authHeaders(env, extra) {
   };
 }
 
+/**
+ * Low-level Stripe REST fetch that injects `STRIPE_API_BASE`, Bearer auth, and
+ * `STRIPE_API_VERSION`. Supports optional custom headers, fetch options
+ * (`method`, `body`, `signal`, etc.), and an explicit `options.fetchImpl`
+ * override for tests.
+ *
+ * @param {object} env
+ * @param {string} pathAndQuery e.g. "/payment_intents/pi_123"
+ * @param {object} [options]
+ * @returns {Promise<Response>}
+ */
+export function stripeFetch(env, pathAndQuery, options = {}) {
+  const { headers, fetchImpl, ...rest } = options || {};
+  const doFetch = fetchImpl || fetch;
+  return doFetch(`${STRIPE_API_BASE}${pathAndQuery}`, {
+    ...rest,
+    headers: authHeaders(env, headers)
+  });
+}
+
 /** GET a Stripe resource. Returns the parsed body, or null on any failure. */
 export async function stripeGet(env, pathAndQuery) {
-  const res = await fetch(`${STRIPE_API_BASE}${pathAndQuery}`, { headers: authHeaders(env) });
+  const res = await stripeFetch(env, pathAndQuery);
   if (!res || !res.ok) return null;
   return res.json();
 }
@@ -65,12 +85,12 @@ export async function stripeGet(env, pathAndQuery) {
  * @returns {Promise<{ok: boolean, status: number, data: object|null, errorCode: string|null}>}
  */
 export async function stripeGetDetailed(env, pathAndQuery, options = {}) {
-  const doFetch = (options && options.fetchImpl) || (env && env.fetchImpl) || fetch;
+  const fetchImpl = (options && options.fetchImpl) || (env && env.fetchImpl);
   let res;
   try {
-    res = await doFetch(`${STRIPE_API_BASE}${pathAndQuery}`, {
+    res = await stripeFetch(env, pathAndQuery, {
       method: "GET",
-      headers: authHeaders(env)
+      fetchImpl
     });
   } catch (err) {
     console.error(
@@ -236,11 +256,11 @@ export async function stripePost(env, pathname, params, idempotencyKey) {
  */
 export async function stripePostDetailed(env, pathname, params, idempotencyKey) {
   const body = params instanceof URLSearchParams ? params : new URLSearchParams(params);
-  const headers = authHeaders(env, { "Content-Type": "application/x-www-form-urlencoded" });
+  const headers = { "Content-Type": "application/x-www-form-urlencoded" };
   if (idempotencyKey) headers["Idempotency-Key"] = idempotencyKey;
   let res;
   try {
-    res = await fetch(`${STRIPE_API_BASE}${pathname}`, {
+    res = await stripeFetch(env, pathname, {
       method: "POST",
       headers,
       body: body.toString()
@@ -285,9 +305,8 @@ export async function stripePostDetailed(env, pathname, params, idempotencyKey) 
  */
 export async function deleteCoupon(env, couponId) {
   if (!couponId) return true;
-  const res = await fetch(`${STRIPE_API_BASE}/coupons/${encodeURIComponent(couponId)}`, {
-    method: "DELETE",
-    headers: authHeaders(env)
+  const res = await stripeFetch(env, `/coupons/${encodeURIComponent(couponId)}`, {
+    method: "DELETE"
   });
   return Boolean(res && (res.ok || res.status === 404));
 }
@@ -314,10 +333,9 @@ export async function deactivatePromotionCode(env, promoId) {
  */
 export async function expireSession(env, sessionId) {
   if (!sessionId) return false;
-  const res = await fetch(
-    `${STRIPE_API_BASE}/checkout/sessions/${encodeURIComponent(sessionId)}/expire`,
-    { method: "POST", headers: authHeaders(env) }
-  );
+  const res = await stripeFetch(env, `/checkout/sessions/${encodeURIComponent(sessionId)}/expire`, {
+    method: "POST"
+  });
   return Boolean(res && res.ok);
 }
 
@@ -329,9 +347,10 @@ export async function expireSession(env, sessionId) {
  */
 export async function cancelPaymentIntent(env, paymentIntentId) {
   if (!paymentIntentId) return false;
-  const res = await fetch(
-    `${STRIPE_API_BASE}/payment_intents/${encodeURIComponent(paymentIntentId)}/cancel`,
-    { method: "POST", headers: authHeaders(env) }
+  const res = await stripeFetch(
+    env,
+    `/payment_intents/${encodeURIComponent(paymentIntentId)}/cancel`,
+    { method: "POST" }
   );
   if (!res) return false;
   if (res.ok) return true;
@@ -369,11 +388,11 @@ export async function createTaxTransactionFromCalculation(
   const params = new URLSearchParams();
   params.append("calculation", String(calculationId));
   params.append("reference", String(reference || calculationId));
-  const headers = authHeaders(env, { "Content-Type": "application/x-www-form-urlencoded" });
+  const headers = { "Content-Type": "application/x-www-form-urlencoded" };
   if (idempotencyKey) headers["Idempotency-Key"] = String(idempotencyKey);
   let res;
   try {
-    res = await fetch(`${STRIPE_API_BASE}/tax/transactions/create_from_calculation`, {
+    res = await stripeFetch(env, "/tax/transactions/create_from_calculation", {
       method: "POST",
       headers,
       body: params.toString()
@@ -428,9 +447,9 @@ export async function createTaxTransactionFromCalculation(
  */
 export async function findSessionByPaymentIntent(env, paymentIntentId) {
   if (!paymentIntentId) return null;
-  const res = await fetch(
-    `${STRIPE_API_BASE}/checkout/sessions?payment_intent=${encodeURIComponent(paymentIntentId)}&limit=1`,
-    { headers: authHeaders(env) }
+  const res = await stripeFetch(
+    env,
+    `/checkout/sessions?payment_intent=${encodeURIComponent(paymentIntentId)}&limit=1`
   );
   if (!res || !res.ok) {
     throw new Error(`Could not look up the checkout session for ${paymentIntentId}`);

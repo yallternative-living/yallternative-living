@@ -24,7 +24,7 @@
  */
 
 import { fetchStripeOrder, isOrderId } from "./stripe.js";
-import { escapeHtml } from "./http.js";
+import { escapeHtml, resolveSiteOrigin } from "./http.js";
 import { shortOrderRef } from "../state/orders.js";
 import { giftReceiptLink } from "./gift-receipt.js";
 import {
@@ -296,7 +296,7 @@ export async function handleGiftNote(request, env) {
     (metadata.is_gift_order === "true" && metadata.hide_prices !== "false");
   let slipOpts = {};
   if (hidePrices) {
-    const siteOrigin = (env && env.SITE_ORIGIN) || "https://yallternativeliving.com";
+    const siteOrigin = resolveSiteOrigin(env);
     const receipt = await giftReceiptLink(secret, sessionId, siteOrigin);
     slipOpts = {
       orderRef: shortOrderRef(sessionId),
