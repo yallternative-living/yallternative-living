@@ -2411,6 +2411,21 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     box-sizing: border-box;
   }
 
+  .publish-now-status__link,
+  .fulfillment-workspace .order-tracking-row a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    min-width: 44px;
+    max-width: 100%;
+    padding: 6px 0;
+    box-sizing: border-box;
+  }
+
+  .publish-now-status__link {
+    margin-left: 0;
+  }
+
   .fulfillment-filter-input,
   .fulfillment-workspace .fulfillment-form input,
   .fulfillment-workspace .fulfillment-form select,

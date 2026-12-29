@@ -18,6 +18,11 @@
 const path = require("path");
 const { chromium } = require("playwright");
 const { startStaticServer } = require("./serve.js");
+const {
+  playwrightMobileContextOptions,
+  measureHorizontalOverflow,
+  inspectTouchControls
+} = require("./lib/mobile-viewport.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const VIEWPORT = { width: 390, height: 844 };
@@ -293,6 +298,260 @@ async function run() {
     );
 
     await context.close();
+
+    // 5. Moto G5 portrait (360x640, dpr 3) and landscape (640x360, dpr 3)
+    //    regression checks: zero overflow, >=16px mobile inputs, >=44x44px tap targets.
+    const motoG5Checks = [
+      { preset: "motoG5", label: "Moto G5 portrait (360x640)" },
+      { preset: "motoG5Landscape", label: "Moto G5 landscape (640x360)" }
+    ];
+
+    for (const { preset, label } of motoG5Checks) {
+      const mContext = await browser.newContext(playwrightMobileContextOptions(preset));
+      const mPage = await mContext.newPage();
+      try {
+        // Home page: overflow + header .brand tap target
+        await mPage.goto(emptyBase + "/index.html", { waitUntil: "networkidle" });
+        const homeOverflow = await measureHorizontalOverflow(mPage);
+        check(
+          `index.html @${label}: zero horizontal overflow`,
+          !homeOverflow.hasOverflow,
+          JSON.stringify(homeOverflow)
+        );
+        const homeTouch = await inspectTouchControls(mPage, [".site-header .brand"], {
+          minWidth: 44,
+          minHeight: 44
+        });
+        check(
+          `index.html @${label}: .site-header .brand is >= 44x44px`,
+          homeTouch.ok,
+          JSON.stringify(homeTouch.results)
+        );
+
+        // Shop page: overflow, #shopSearch >= 16px, all visible text/select inputs >= 16px, tap targets >= 44x44px
+        await mPage.goto(emptyBase + "/shop.html", { waitUntil: "networkidle" });
+        const shopOverflow = await measureHorizontalOverflow(mPage);
+        check(
+          `shop.html @${label}: zero horizontal overflow`,
+          !shopOverflow.hasOverflow,
+          JSON.stringify(shopOverflow)
+        );
+        const shopTouch = await inspectTouchControls(
+          mPage,
+          [".site-header .brand", "#shopSearch"],
+          { minWidth: 44, minHeight: 44 }
+        );
+        check(
+          `shop.html @${label}: .site-header .brand and #shopSearch are >= 44x44px`,
+          shopTouch.ok,
+          JSON.stringify(shopTouch.results)
+        );
+        const shopInputs = await mPage.evaluate(() => {
+          const search = document.getElementById("shopSearch");
+          const searchFs = search ? parseFloat(getComputedStyle(search).fontSize) : 0;
+          const under16 = [];
+          let checked = 0;
+          for (const el of document.querySelectorAll("input, select, textarea")) {
+            if (
+              el.type === "hidden" ||
+              el.type === "radio" ||
+              el.type === "checkbox" ||
+              el.type === "file" ||
+              el.closest(".form-hp") ||
+              el.closest("[hidden]") ||
+              el.closest("dialog:not([open])")
+            ) {
+              continue;
+            }
+            const s = getComputedStyle(el);
+            const r = el.getBoundingClientRect();
+            if (
+              s.display === "none" ||
+              s.visibility === "hidden" ||
+              r.width === 0 ||
+              r.height === 0
+            ) {
+              continue;
+            }
+            checked++;
+            const fs = parseFloat(s.fontSize);
+            if (fs < 16) {
+              under16.push({ id: el.id || el.name || el.tagName, fs: Number(fs.toFixed(2)) });
+            }
+          }
+          return {
+            hasSearch: Boolean(search),
+            searchFs: Number(searchFs.toFixed(2)),
+            checked,
+            under16
+          };
+        });
+        check(
+          `shop.html @${label}: #shopSearch and all visible storefront inputs have font-size >= 16px`,
+          shopInputs.hasSearch &&
+            shopInputs.searchFs >= 16 &&
+            shopInputs.checked > 0 &&
+            shopInputs.under16.length === 0,
+          JSON.stringify(shopInputs)
+        );
+
+        // Open mobile filter sheet and verify #sortSelect (and #scentSelect if visible) compute to >= 16px
+        await mPage.click("#shopFilterOpenBtn");
+        await mPage.waitForSelector("#shopFilterSheet[open]", { timeout: 5000 });
+        const sheetSelects = await mPage.evaluate(() => {
+          const isVisible = (el) => {
+            if (!el || el.closest("[hidden]")) return false;
+            const s = getComputedStyle(el);
+            const r = el.getBoundingClientRect();
+            return s.display !== "none" && s.visibility !== "hidden" && r.width > 0 && r.height > 0;
+          };
+          const sortEl = document.getElementById("sortSelect");
+          const scentEl = document.getElementById("scentSelect");
+          const sortVisible = isVisible(sortEl);
+          const scentVisible = isVisible(scentEl);
+          return {
+            sortVisible,
+            sortFs: sortEl ? Number(parseFloat(getComputedStyle(sortEl).fontSize).toFixed(2)) : 0,
+            scentVisible,
+            scentFs: scentEl ? Number(parseFloat(getComputedStyle(scentEl).fontSize).toFixed(2)) : 0
+          };
+        });
+        check(
+          `shop.html @${label}: open filter sheet #sortSelect (and #scentSelect if visible) has font-size >= 16px`,
+          sheetSelects.sortVisible &&
+            sheetSelects.sortFs >= 16 &&
+            (!sheetSelects.scentVisible || sheetSelects.scentFs >= 16),
+          JSON.stringify(sheetSelects)
+        );
+        await mPage.click("#shopFilterSheetClose");
+        await mPage.waitForSelector("#shopFilterSheet:not([open])", { timeout: 5000 });
+
+        // Events page (empty upcoming state): overflow, #events_alert_email >= 16px,
+        // .site-header .brand, .event-empty-shop-link, and "Invite us" link >= 44x44px
+        await mPage.goto(emptyBase + "/events.html", { waitUntil: "networkidle" });
+        await mPage.waitForSelector("#events_alert_email", { timeout: 10000 });
+        const eventsOverflow = await measureHorizontalOverflow(mPage);
+        check(
+          `events.html @${label}: zero horizontal overflow`,
+          !eventsOverflow.hasOverflow,
+          JSON.stringify(eventsOverflow)
+        );
+        const eventsTouch = await inspectTouchControls(
+          mPage,
+          [
+            ".site-header .brand",
+            ".event-empty-shop-link",
+            ".events-invite-organizer a",
+            "#events_alert_email"
+          ],
+          { minWidth: 44, minHeight: 44 }
+        );
+        check(
+          `events.html @${label}: .brand, .event-empty-shop-link, Invite us link, and #events_alert_email are >= 44x44px`,
+          eventsTouch.ok,
+          JSON.stringify(eventsTouch.results)
+        );
+        const eventsInputs = await mPage.evaluate(() => {
+          const email = document.getElementById("events_alert_email");
+          const emailFs = email ? parseFloat(getComputedStyle(email).fontSize) : 0;
+          const under16 = [];
+          let checked = 0;
+          for (const el of document.querySelectorAll("input, select, textarea")) {
+            if (
+              el.type === "hidden" ||
+              el.type === "radio" ||
+              el.type === "checkbox" ||
+              el.type === "file" ||
+              el.closest(".form-hp") ||
+              el.closest("[hidden]") ||
+              el.closest("dialog:not([open])")
+            ) {
+              continue;
+            }
+            const s = getComputedStyle(el);
+            const r = el.getBoundingClientRect();
+            if (
+              s.display === "none" ||
+              s.visibility === "hidden" ||
+              r.width === 0 ||
+              r.height === 0
+            ) {
+              continue;
+            }
+            checked++;
+            const fs = parseFloat(s.fontSize);
+            if (fs < 16) {
+              under16.push({ id: el.id || el.name || el.tagName, fs: Number(fs.toFixed(2)) });
+            }
+          }
+          return {
+            hasEmail: Boolean(email),
+            emailFs: Number(emailFs.toFixed(2)),
+            checked,
+            under16
+          };
+        });
+        check(
+          `events.html @${label}: #events_alert_email and all visible storefront inputs have font-size >= 16px`,
+          eventsInputs.hasEmail &&
+            eventsInputs.emailFs >= 16 &&
+            eventsInputs.checked > 0 &&
+            eventsInputs.under16.length === 0,
+          JSON.stringify(eventsInputs)
+        );
+      } finally {
+        await mContext.close();
+      }
+    }
+
+    // 6. Desktop (1280x800, non-mobile/non-touch) preserves desktop input styling
+    const dContext = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      isMobile: false,
+      hasTouch: false
+    });
+    const dPage = await dContext.newPage();
+    try {
+      await dPage.goto(emptyBase + "/shop.html", { waitUntil: "networkidle" });
+      const desktopShop = await dPage.evaluate(() => {
+        const search = document.getElementById("shopSearch");
+        const sort = document.getElementById("sortSelect");
+        return {
+          hasSearch: Boolean(search),
+          searchFs: search ? Number(parseFloat(getComputedStyle(search).fontSize).toFixed(2)) : 0,
+          hasSort: Boolean(sort),
+          sortFs: sort ? Number(parseFloat(getComputedStyle(sort).fontSize).toFixed(2)) : 0,
+          overflow: document.documentElement.scrollWidth > window.innerWidth
+        };
+      });
+      check(
+        "shop.html @1280x800 desktop: preserves desktop #shopSearch and #sortSelect font-size (<16px) and zero overflow",
+        desktopShop.hasSearch &&
+          desktopShop.searchFs < 16 &&
+          desktopShop.hasSort &&
+          desktopShop.sortFs < 16 &&
+          !desktopShop.overflow,
+        JSON.stringify(desktopShop)
+      );
+
+      await dPage.goto(emptyBase + "/events.html", { waitUntil: "networkidle" });
+      await dPage.waitForSelector("#events_alert_email", { timeout: 10000 });
+      const desktopEvents = await dPage.evaluate(() => {
+        const email = document.getElementById("events_alert_email");
+        return {
+          hasEmail: Boolean(email),
+          emailFs: email ? Number(parseFloat(getComputedStyle(email).fontSize).toFixed(2)) : 0,
+          overflow: document.documentElement.scrollWidth > window.innerWidth
+        };
+      });
+      check(
+        "events.html @1280x800 desktop: preserves desktop #events_alert_email font-size (<16px) and zero overflow",
+        desktopEvents.hasEmail && desktopEvents.emailFs < 16 && !desktopEvents.overflow,
+        JSON.stringify(desktopEvents)
+      );
+    } finally {
+      await dContext.close();
+    }
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => emptyServer.close(resolve));
