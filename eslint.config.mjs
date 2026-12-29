@@ -102,6 +102,9 @@ export default [
         ...globals.browser,
         ...globals.es2022
       }
+    },
+    rules: {
+      "prefer-object-has-own": "error"
     }
   },
   {
