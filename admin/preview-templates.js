@@ -333,7 +333,9 @@
       "loyaltyPointsName",
       "loyaltyPointsSingular",
       "loyaltyPointsPerDollar",
-      "loyaltyBadgeEmoji"
+      "loyaltyBadgeEmoji",
+      "enableRestockAlerts",
+      "enableIngredientsModal"
     ].forEach(function (k) {
       if (Object.prototype.hasOwnProperty.call(rawSite, k)) {
         cleanSite[k] = rawSite[k];
@@ -639,55 +641,7 @@
   }
 
   function computeProductPricing(data, selectedOption) {
-    var basePrice = Number(data && data.price);
-    if (!isFinite(basePrice) || basePrice < 0) basePrice = 0;
-
-    var activeSale = false;
-    var saleLabel = "";
-    var effectiveBase = basePrice;
-    var originalBase = NaN;
-
-    var rawSale = data && data.sale;
-    if (rawSale && typeof rawSale === "object") {
-      var explicitSalePrice = Number(rawSale.price);
-      if (isFinite(explicitSalePrice) && explicitSalePrice > 0) {
-        activeSale = true;
-        saleLabel = safeString(rawSale.label, "Sale");
-        originalBase = basePrice;
-        effectiveBase = explicitSalePrice;
-      } else {
-        activeSale = true;
-        saleLabel = safeString(rawSale.label, "Sale");
-        var preBakedOrig = Number(data && data.originalPrice);
-        if (isFinite(preBakedOrig) && preBakedOrig > basePrice) {
-          originalBase = preBakedOrig;
-        }
-      }
-    } else if (rawSale) {
-      activeSale = true;
-      saleLabel = "Sale";
-      var origNum = Number(data && data.originalPrice);
-      if (isFinite(origNum) && origNum > basePrice) {
-        originalBase = origNum;
-      }
-    } else if (data && typeof data.category === "string" && data.category.trim()) {
-      var catSale = safeLookup(catalogState.salesByCategory, data.category.trim(), null);
-      if (
-        catSale &&
-        isFinite(catSale.percentOff) &&
-        catSale.percentOff > 0 &&
-        catSale.percentOff < 100
-      ) {
-        activeSale = true;
-        saleLabel = safeString(catSale.label, "Sale");
-        originalBase = basePrice;
-        effectiveBase = Math.max(
-          0,
-          Math.round(basePrice * (1 - catSale.percentOff / 100) * 100) / 100
-        );
-      }
-    }
-
+    var sale = sharedCardUtils.resolveProductSale(data, catalogState.salesByCategory);
     var delta =
       selectedOption &&
       typeof selectedOption.priceDelta === "number" &&
@@ -696,16 +650,16 @@
         : 0;
 
     var vp = sharedCardUtils.resolveVariantSalePricing(
-      effectiveBase,
-      originalBase,
+      sale.price,
+      sale.originalPrice,
       delta,
-      activeSale
+      sale.active
     );
 
     return {
-      activeSale: activeSale,
-      saleLabel: saleLabel,
-      effectiveBase: effectiveBase,
+      activeSale: sale.active,
+      saleLabel: sale.label,
+      effectiveBase: sale.price,
       effectivePrice: vp.price,
       showStrike: vp.showStrike,
       originalPrice: vp.showStrike ? vp.originalPrice : NaN
@@ -1385,10 +1339,14 @@
         );
       }
 
-      var priceString = "$" + pricing.effectivePrice.toFixed(2);
-      if (hasVariants && variantOptions.length > 1 && !selectedOption) {
-        priceString = "From " + priceString;
-      }
+      var isGiftCard = safeString(data.id) === "yallternative-gift-card";
+      var fromPrice = !selectedOption
+        ? isGiftCard
+          ? pricing.effectiveBase
+          : sharedCardUtils.pricePrefixFrom(cardProduct, pricing.effectiveBase)
+        : null;
+      var displayPrice = fromPrice !== null ? fromPrice : pricing.effectivePrice;
+      var priceString = (fromPrice !== null ? "From " : "") + "$" + displayPrice.toFixed(2);
 
       var priceEl = h("span", { className: "price" }, priceString);
       if (pricing.showStrike && isFinite(pricing.originalPrice)) {
@@ -1494,21 +1452,22 @@
       }
 
       // 8. Action Button
+      var siteCfg = (catalogState.content && catalogState.content.site) || {};
       var buttonText = "Add to Cart";
       var buttonClass = "btn btn-primary btn-sm";
       var buttonDisabled = false;
-      if (safeString(data.id) === "yallternative-gift-card") {
+      var unavailableAction = sharedCardUtils.resolveUnavailableAction(cardProduct, {
+        enableRestockAlerts: siteCfg.enableRestockAlerts,
+        optionSoldOut: selectedOptionSoldOut
+      });
+      if (isGiftCard) {
         buttonText = "Configure Card";
         buttonClass = "btn btn-outline btn-sm";
         buttonDisabled = false;
-      } else if (data.comingSoon) {
-        buttonText = "Coming Soon";
-        buttonClass = "btn btn-outline btn-sm";
-        buttonDisabled = true;
-      } else if (isSoldOut || selectedOptionSoldOut) {
-        buttonText = "Sold Out";
-        buttonClass = "btn btn-outline btn-sm";
-        buttonDisabled = true;
+      } else if (unavailableAction) {
+        buttonText = unavailableAction.label;
+        buttonClass = unavailableAction.className;
+        buttonDisabled = unavailableAction.disabled;
       }
       var actionButton = h(
         "button",
@@ -1518,7 +1477,7 @@
 
       // 9. Ingredients (Sanitized children, bounds capped, includes ingredientsNote)
       var ingredientsEl = null;
-      if (Array.isArray(data.ingredients) && data.ingredients.length > 0) {
+      if (sharedCardUtils.cardShowsIngredients(data, siteCfg)) {
         var ingredientItems = data.ingredients
           .filter(function (item) {
             return item != null && typeof item !== "object";
@@ -1740,7 +1699,8 @@
       );
     }
 
-    var pricing = computeProductPricing(product, null);
+    var firstOpt = sharedCardUtils.firstInStockOption(product);
+    var pricing = computeProductPricing(product, firstOpt);
     var thumbUrl = sanitizeImageUrl(product.image);
     var catLabel = resolveCategoryLabel(product.category);
     var scentLabel = safeString(product.scent);

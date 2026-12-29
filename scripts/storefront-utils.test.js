@@ -74,6 +74,12 @@ const EXPECTED_HELPERS = [
   "cardHasPicker",
   "cardDefaultOptionIndex",
   "cardDefaultOption",
+  "firstInStockOption",
+  "resolveProductSale",
+  "lowestBuyablePrice",
+  "pricePrefixFrom",
+  "resolveUnavailableAction",
+  "cardShowsIngredients",
   "normalizeVariantLabel",
   "resolveVariantSalePricing",
   "productQualifiesForVolumeRule",
@@ -1072,6 +1078,122 @@ Promise.all([
     if (prevWinTr === undefined) delete global.window;
     else global.window = prevWinTr;
   }
+
+  // New shared product-card-utils pricing & availability helpers
+  eq(
+    utils.getCardFlag({ price: 20, sale: { label: "Leftover" }, bestseller: true }, ""),
+    { type: "bestseller", className: "card-flag card-flag-bestseller", label: "Bestseller" },
+    "getCardFlag treats explicit empty saleLabel string as no active sale"
+  );
+
+  eq(
+    utils.resolveProductSale(
+      { price: 20, category: "salves", sale: { price: 0, label: "Old" } },
+      { salves: { percentOff: 25, label: "Salve Sale" } }
+    ),
+    { active: true, price: 15, originalPrice: 20, label: "Salve Sale", fromCategory: true },
+    "resolveProductSale ignores zero sale.price and falls through to category sale"
+  );
+  eq(
+    utils.resolveProductSale({ price: 20, category: "salves", sale: {} }, {}),
+    { active: false, price: 20, originalPrice: NaN, label: "", fromCategory: false },
+    "resolveProductSale returns inactive for empty sale object"
+  );
+  eq(
+    utils.resolveProductSale(
+      { price: 20, category: "salves", sale: { price: 12, label: "Flash" } },
+      { salves: { percentOff: 25, label: "Salve Sale" } }
+    ),
+    { active: true, price: 12, originalPrice: 20, label: "Flash", fromCategory: false },
+    "resolveProductSale prefers positive product sale.price over category sale"
+  );
+
+  const frank = {
+    price: 19.99,
+    variants: {
+      options: [
+        { label: "2 oz", priceDelta: 0 },
+        { label: "1 oz", priceDelta: -6 }
+      ]
+    }
+  };
+  eq(
+    Number(utils.lowestBuyablePrice(frank).toFixed(2)),
+    13.99,
+    "lowestBuyablePrice returns floor for negative delta"
+  );
+  eq(
+    Number(utils.pricePrefixFrom(frank).toFixed(2)),
+    13.99,
+    "pricePrefixFrom returns floor when below base"
+  );
+  eq(
+    utils.pricePrefixFrom({
+      price: 12,
+      variants: {
+        options: [
+          { label: "S", priceDelta: 0 },
+          { label: "L", priceDelta: 8 }
+        ]
+      }
+    }),
+    null,
+    "pricePrefixFrom returns null for non-negative deltas"
+  );
+
+  eq(
+    utils.firstInStockOption({
+      variants: {
+        options: [
+          { label: "4 oz", priceDelta: 0, soldOut: true },
+          { label: "8 oz", priceDelta: 10, soldOut: false }
+        ]
+      }
+    }),
+    { label: "8 oz", priceDelta: 10, soldOut: false },
+    "firstInStockOption returns first non-sold-out variant"
+  );
+
+  eq(
+    utils.resolveUnavailableAction({ comingSoon: true }, { enableRestockAlerts: true }),
+    {
+      type: "notify",
+      reason: "coming-soon",
+      label: "Notify Me When in Stock",
+      fallbackLabel: "Coming Soon",
+      className: "btn btn-ghost btn-sm yl-notify-toggle",
+      disabled: false
+    },
+    "resolveUnavailableAction returns notify action when alerts enabled"
+  );
+  eq(
+    utils.resolveUnavailableAction({ comingSoon: true }, { enableRestockAlerts: false }),
+    {
+      type: "coming-soon",
+      reason: "coming-soon",
+      label: "Coming Soon",
+      fallbackLabel: "Coming Soon",
+      className: "btn btn-outline btn-sm",
+      disabled: true
+    },
+    "resolveUnavailableAction falls back to disabled Coming Soon when alerts disabled"
+  );
+  eq(
+    utils.resolveUnavailableAction({ stock: 5 }, {}),
+    null,
+    "resolveUnavailableAction returns null for available product"
+  );
+
+  eq(
+    utils.cardShowsIngredients({ ingredients: ["Shea Butter"] }, { enableIngredientsModal: true }),
+    true,
+    "cardShowsIngredients returns true when enabled and ingredients exist"
+  );
+  eq(
+    utils.cardShowsIngredients({ ingredients: ["Shea Butter"] }, { enableIngredientsModal: false }),
+    false,
+    "cardShowsIngredients returns false when enableIngredientsModal is false"
+  );
 
   console.log(`\nstorefront-utils.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

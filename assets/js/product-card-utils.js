@@ -19,6 +19,9 @@
   var isObj = (v) => !!(v && typeof v === "object");
   var fin = Number.isFinite;
   var finNum = (v) => isNum(v) && fin(v);
+  var str = (v) => (typeof v === "string" ? v.trim() : "");
+  var hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  var baseOf = (p, b) => (finNum(b) ? b : isObj(p) && finNum(p.price) ? p.price : null);
   var norm = (s) =>
     String(s ?? "")
       .trim()
@@ -64,7 +67,7 @@
       if (!isObj(p)) return null;
       if (p.comingSoon) return mkFlag("soon", "Coming Soon");
       if (cardApi.isSoldOutProduct(p)) return mkFlag("sold-out", "Sold out");
-      var sl = typeof saleLabel === "string" && saleLabel ? saleLabel : p.sale?.label;
+      var sl = typeof saleLabel === "string" ? saleLabel : p.sale?.label;
       if (typeof sl === "string" && sl) return mkFlag("sale", sl);
       return p.bestseller === true || (isArr(p.tags) && p.tags.includes("bestseller"))
         ? mkFlag("bestseller", "Bestseller")
@@ -87,6 +90,96 @@
       var i = cardApi.cardDefaultOptionIndex(p);
       return i < 0 ? null : p.variants.options[i];
     },
+
+    firstInStockOption: (p) => optsOf(p).find((o) => !cardApi.isOptionSoldOut(o)) || null,
+
+    resolveProductSale(p, salesByCategory) {
+      var base = Number(p?.price);
+      if (!fin(base) || base < 0) base = 0;
+      var raw = isObj(p?.sale) ? p.sale : null;
+      var sp =
+        raw && raw.price !== null && raw.price !== "" && typeof raw.price !== "boolean"
+          ? Number(raw.price)
+          : NaN;
+      if (fin(sp) && sp > 0) {
+        return {
+          active: true,
+          price: sp,
+          originalPrice: base,
+          label: str(raw.label) || "Sale",
+          fromCategory: false
+        };
+      }
+      var cat = str(p?.category);
+      var cs =
+        cat && isObj(salesByCategory) && hasOwn(salesByCategory, cat) ? salesByCategory[cat] : null;
+      var pct = Number(cs?.percentOff);
+      if (fin(pct) && pct > 0 && pct < 100) {
+        return {
+          active: true,
+          price: Math.max(0, Math.round(base * (1 - pct / 100) * 100) / 100),
+          originalPrice: base,
+          label: str(cs.label) || "Sale",
+          fromCategory: true
+        };
+      }
+      return { active: false, price: base, originalPrice: NaN, label: "", fromCategory: false };
+    },
+
+    lowestBuyablePrice(p, baseOverride) {
+      var base = baseOf(p, baseOverride);
+      if (base === null) return null;
+      var opts = optsOf(p);
+      var open = opts.filter((o) => !cardApi.isOptionSoldOut(o));
+      var pool = open.length ? open : opts;
+      return pool.length
+        ? Math.min.apply(
+            null,
+            pool.map((o) => Math.max(0, base + (Number(o.priceDelta) || 0)))
+          )
+        : base;
+    },
+
+    pricePrefixFrom(p, baseOverride) {
+      var base = baseOf(p, baseOverride);
+      var low = base === null ? null : cardApi.lowestBuyablePrice(p, base);
+      return finNum(low) && low < base - 0.001 ? low : null;
+    },
+
+    resolveUnavailableAction(p, opts) {
+      if (!isObj(p)) return null;
+      var o = isObj(opts) ? opts : {};
+      var reason = p.comingSoon
+        ? "coming-soon"
+        : cardApi.isSoldOutProduct(p) || o.optionSoldOut
+          ? "sold-out"
+          : "";
+      if (!reason) return null;
+      var fb = reason === "coming-soon" ? "Coming Soon" : "Sold Out";
+      return o.enableRestockAlerts !== false
+        ? {
+            type: "notify",
+            reason,
+            label: "Notify Me When in Stock",
+            fallbackLabel: fb,
+            className: "btn btn-ghost btn-sm yl-notify-toggle",
+            disabled: false
+          }
+        : {
+            type: reason,
+            reason,
+            label: fb,
+            fallbackLabel: fb,
+            className: "btn btn-outline btn-sm",
+            disabled: true
+          };
+    },
+
+    cardShowsIngredients: (p, site) =>
+      isObj(p) &&
+      isArr(p.ingredients) &&
+      p.ingredients.length > 0 &&
+      site?.enableIngredientsModal !== false,
 
     normalizeVariantLabel: norm,
 

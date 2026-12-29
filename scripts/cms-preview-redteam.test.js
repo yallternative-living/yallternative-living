@@ -4836,6 +4836,26 @@ runTest(
     assert.strictEqual(regBtn.props.disabled, false);
     assert.strictEqual(extractText(regBtn).trim(), "Add to Cart");
 
+    // Default enableRestockAlerts (not false) renders Notify Me When in Stock for unavailable items
+    const vdomComingSoonNotify = new ProductPreview({
+      entry: { data: { id: "new-salve", name: "New Salve", price: 18, comingSoon: true } }
+    }).render();
+    const csNotifyBtn = findCardActionButtons(vdomComingSoonNotify)[0];
+    assert.strictEqual(csNotifyBtn.props.className, "btn btn-ghost btn-sm yl-notify-toggle");
+    assert.strictEqual(csNotifyBtn.props.disabled, false);
+    assert.strictEqual(extractText(csNotifyBtn).trim(), "Notify Me When in Stock");
+
+    const vdomSoldOutNotify = new ProductPreview({
+      entry: { data: { id: "empty-salve", name: "Empty Salve", price: 18, stock: 0 } }
+    }).render();
+    const soNotifyBtn = findCardActionButtons(vdomSoldOutNotify)[0];
+    assert.strictEqual(soNotifyBtn.props.className, "btn btn-ghost btn-sm yl-notify-toggle");
+    assert.strictEqual(soNotifyBtn.props.disabled, false);
+    assert.strictEqual(extractText(soNotifyBtn).trim(), "Notify Me When in Stock");
+
+    // When enableRestockAlerts is false, unavailable items fall back to disabled Coming Soon / Sold Out
+    setCatalogData({ content: { site: { enableRestockAlerts: false } } });
+
     const vdomComingSoon = new ProductPreview({
       entry: { data: { id: "new-salve", name: "New Salve", price: 18, comingSoon: true } }
     }).render();
@@ -4851,6 +4871,8 @@ runTest(
     assert.strictEqual(soBtn.props.className, "btn btn-outline btn-sm");
     assert.strictEqual(soBtn.props.disabled, true);
     assert.strictEqual(extractText(soBtn).trim(), "Sold Out");
+
+    resetCatalogData();
 
     const vdomBadId = new ProductPreview({
       entry: {
@@ -6683,6 +6705,314 @@ runTest(
       !/\.cms-review-stars\b/.test(previewCss),
       "Obsolete .cms-review-stars rule must be removed from admin/preview.css"
     );
+  }
+);
+
+console.log(
+  "\n19. Shared Card Pricing, Sale Fallthrough, Site Flags, Floor Pricing & Journal Variant Parity:"
+);
+
+runTest(
+  "ProductPreview removes false Sale badge on empty/cleared sale objects, falls through to salesByCategory, and restores Bestseller",
+  () => {
+    resetCatalogData();
+    const clearedSales = [
+      {},
+      { price: null, label: "" },
+      { price: "", label: "Flash Sale" },
+      { price: 0, label: "Holiday Sale" }
+    ];
+
+    // 1. Without a category sale, cleared sale objects restore the Bestseller flag and keep base price
+    clearedSales.forEach((clearedSale) => {
+      const vdom = new ProductPreview({
+        entry: {
+          data: {
+            id: "sleep-salve",
+            name: "Sleep Salve",
+            category: "salves",
+            price: 18,
+            bestseller: true,
+            sale: clearedSale
+          }
+        }
+      }).render();
+      const flags = findNodesByClass(vdom, "card-flag");
+      assert.strictEqual(
+        flags.length,
+        1,
+        `Expected 1 card flag for cleared sale ${JSON.stringify(clearedSale)}`
+      );
+      assert(
+        flags[0].props.className.includes("card-flag-bestseller"),
+        `Cleared sale ${JSON.stringify(clearedSale)} must restore Bestseller flag, got ${flags[0].props.className}`
+      );
+      assert.strictEqual(extractText(flags[0]).trim(), "Bestseller");
+      assert.strictEqual(findNodesByClass(vdom, "original-price").length, 0);
+      const priceNode = findNodesByClass(vdom, "price")[0];
+      assert.strictEqual(extractText(priceNode).trim(), "$18.00");
+    });
+
+    // 2. With an active category sale, cleared product sale objects fall through to salesByCategory
+    setCatalogData({
+      sales: [{ category: "salves", percentOff: 25, label: "Salve Season" }]
+    });
+    clearedSales.forEach((clearedSale) => {
+      const vdom = new ProductPreview({
+        entry: {
+          data: {
+            id: "sleep-salve",
+            name: "Sleep Salve",
+            category: "salves",
+            price: 20,
+            bestseller: true,
+            sale: clearedSale
+          }
+        }
+      }).render();
+      const flags = findNodesByClass(vdom, "card-flag");
+      assert.strictEqual(flags.length, 1);
+      assert(flags[0].props.className.includes("card-flag-sale"));
+      assert.strictEqual(extractText(flags[0]).trim(), "Salve Season");
+      const priceNode = findNodesByClass(vdom, "price")[0];
+      assert(extractText(priceNode).includes("$15.00"), "Category 25% off $20 renders $15.00");
+      const strikeNode = findNodesByClass(vdom, "original-price")[0];
+      assert.strictEqual(extractText(strikeNode).trim(), "$20.00");
+    });
+
+    // 3. Valid positive sale.price overrides category sale
+    const vdomExplicit = new ProductPreview({
+      entry: {
+        data: {
+          id: "sleep-salve",
+          name: "Sleep Salve",
+          category: "salves",
+          price: 20,
+          sale: { price: 12, label: "Doorbuster" }
+        }
+      }
+    }).render();
+    assert.strictEqual(
+      extractText(findNodesByClass(vdomExplicit, "card-flag")[0]).trim(),
+      "Doorbuster"
+    );
+    assert(extractText(findNodesByClass(vdomExplicit, "price")[0]).includes("$12.00"));
+    resetCatalogData();
+  }
+);
+
+runTest(
+  "ProductPreview honors enableRestockAlerts across all coming-soon live products and suppresses details.card-ingredients when enableIngredientsModal is false",
+  () => {
+    resetCatalogData();
+    const contentJson = JSON.parse(
+      fs.readFileSync(path.join(__dirname, "../assets/data/content.json"), "utf8")
+    );
+    const productsJson = JSON.parse(
+      fs.readFileSync(path.join(__dirname, "../assets/data/products.json"), "utf8")
+    );
+    const comingSoonProducts = (productsJson.products || []).filter((p) => p && p.comingSoon);
+    assert(comingSoonProducts.length >= 1, "Live catalog contains coming-soon products to verify");
+
+    const findCardActionButtons = (vdom) =>
+      findNodesByType(vdom, "button").filter((b) =>
+        ((b.props && b.props.className) || "").split(" ").includes("btn")
+      );
+
+    // 1. Live content.json (enableRestockAlerts: true) -> Notify Me When in Stock
+    setCatalogData({ content: contentJson });
+    comingSoonProducts.forEach((p) => {
+      const vdom = new ProductPreview({ entry: { data: p } }).render();
+      const btn = findCardActionButtons(vdom)[0];
+      assert.strictEqual(
+        extractText(btn).trim(),
+        "Notify Me When in Stock",
+        `${p.id} must render Notify Me When in Stock when enableRestockAlerts is true`
+      );
+      assert.strictEqual(btn.props.disabled, false);
+    });
+
+    // 2. enableRestockAlerts: false -> disabled Coming Soon
+    setCatalogData({
+      content: {
+        site: {
+          ...(contentJson.site || {}),
+          enableRestockAlerts: false,
+          enableIngredientsModal: true
+        }
+      }
+    });
+    comingSoonProducts.forEach((p) => {
+      const vdom = new ProductPreview({ entry: { data: p } }).render();
+      const btn = findCardActionButtons(vdom)[0];
+      assert.strictEqual(
+        extractText(btn).trim(),
+        "Coming Soon",
+        `${p.id} must fall back to Coming Soon when enableRestockAlerts is false`
+      );
+      assert.strictEqual(btn.props.disabled, true);
+    });
+
+    // 3. enableIngredientsModal: false suppresses details.card-ingredients
+    const withIngredients = {
+      id: "sleep-salve",
+      name: "Sleep Salve",
+      category: "salves",
+      price: 18,
+      ingredients: ["Olive Oil", "Beeswax", "Lavender"]
+    };
+    const vdomIngOn = new ProductPreview({ entry: { data: withIngredients } }).render();
+    assert.strictEqual(findNodesByClass(vdomIngOn, "card-ingredients").length, 1);
+
+    setCatalogData({
+      content: { site: { enableIngredientsModal: false } }
+    });
+    const vdomIngOff = new ProductPreview({ entry: { data: withIngredients } }).render();
+    assert.strictEqual(findNodesByClass(vdomIngOff, "card-ingredients").length, 0);
+
+    resetCatalogData();
+  }
+);
+
+runTest(
+  "ProductPreview gates 'From ' floor pricing on unavailable multi-variant items (bath-tea, cleansing-spray vs frankincense-salve)",
+  () => {
+    resetCatalogData();
+
+    // Non-negative deltas omit "From "
+    const bathTea = {
+      id: "bath-tea",
+      name: "Bath Tea",
+      category: "soaks",
+      price: 12,
+      comingSoon: true,
+      variants: {
+        name: "Size",
+        options: [
+          { label: "Single", priceDelta: 0 },
+          { label: "3-Pack", priceDelta: 12 }
+        ]
+      }
+    };
+    const cleansingSpray = {
+      id: "cleansing-spray",
+      name: "Cleansing Spray",
+      category: "ritual",
+      price: 14,
+      comingSoon: true,
+      variants: {
+        name: "Size",
+        options: [
+          { label: "2 oz", priceDelta: 0 },
+          { label: "4 oz", priceDelta: 8 }
+        ]
+      }
+    };
+    [bathTea, cleansingSpray].forEach((prod) => {
+      const vdom = new ProductPreview({ entry: { data: prod } }).render();
+      const priceText = extractText(findNodesByClass(vdom, "price")[0]).trim();
+      assert(
+        !priceText.startsWith("From "),
+        `${prod.id} with non-negative deltas must omit 'From ', got: ${priceText}`
+      );
+      assert.strictEqual(priceText, "$" + prod.price.toFixed(2));
+    });
+
+    // Negative delta shows "From " with floor price
+    const frankincense = {
+      id: "frankincense-salve",
+      name: "Frankincense Salve",
+      category: "salves",
+      price: 19.99,
+      comingSoon: true,
+      variants: {
+        name: "Size",
+        options: [
+          { label: "2 oz", priceDelta: 0 },
+          { label: "1 oz", priceDelta: -6 }
+        ]
+      }
+    };
+    const vdomFrank = new ProductPreview({ entry: { data: frankincense } }).render();
+    const frankPriceText = extractText(findNodesByClass(vdomFrank, "price")[0]).trim();
+    assert.strictEqual(
+      frankPriceText,
+      "From $13.99",
+      `Negative-delta unavailable product must render floor price with 'From ', got: ${frankPriceText}`
+    );
+
+    resetCatalogData();
+  }
+);
+
+runTest(
+  "JournalPreview prices featured multi-variant products using the first in-stock variant option",
+  () => {
+    resetCatalogData();
+    setCatalogData({
+      products: [
+        {
+          id: "shea-butter",
+          name: "Whipped Shea Butter",
+          category: "body",
+          price: 16,
+          variants: {
+            name: "Size",
+            options: [
+              { label: "4 oz", priceDelta: 0, soldOut: true },
+              { label: "8 oz", priceDelta: 10, soldOut: false }
+            ]
+          }
+        },
+        {
+          id: "frankincense-salve",
+          name: "Frankincense Salve",
+          category: "salves",
+          price: 19.99,
+          variants: {
+            name: "Size",
+            options: [
+              { label: "1 oz", priceDelta: -6, soldOut: false },
+              { label: "2 oz", priceDelta: 0, soldOut: false }
+            ]
+          }
+        }
+      ]
+    });
+
+    const vdomShea = new JournalPreview({
+      entry: {
+        data: {
+          title: "The Small-Batch Difference",
+          featuredProductId: "shea-butter",
+          content: "Body copy."
+        }
+      }
+    }).render();
+    const sheaPrice = extractText(findNodesByClass(vdomShea, "price")[0]).trim();
+    assert.strictEqual(
+      sheaPrice,
+      "$26.00",
+      `shea-butter journal featured card must use first in-stock 8 oz (+10) option, got: ${sheaPrice}`
+    );
+
+    const vdomFrank = new JournalPreview({
+      entry: {
+        data: {
+          title: "Frankincense Ritual",
+          featuredProductId: "frankincense-salve",
+          content: "Body copy."
+        }
+      }
+    }).render();
+    const frankPrice = extractText(findNodesByClass(vdomFrank, "price")[0]).trim();
+    assert.strictEqual(
+      frankPrice,
+      "$13.99",
+      `frankincense-salve journal featured card must use first in-stock 1 oz (-6) option, got: ${frankPrice}`
+    );
+
+    resetCatalogData();
   }
 );
 

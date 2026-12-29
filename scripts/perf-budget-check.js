@@ -57,7 +57,10 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/journal-engine.js": 4.3,
   "assets/js/product-compare.js": 4.2,
   "assets/js/workshop-utils.js": 1,
-  "assets/js/product-card-utils.js": 1.5,
+  // Raised from 1.5 KB -> 2.1 KB after extracting shared sale, floor-price,
+  // first-variant, availability-action, and ingredients helpers from main.js,
+  // build-site-data.js, and admin/preview-templates.js (reducing main.js core weight).
+  "assets/js/product-card-utils.js": 2.1,
   "assets/js/loyalty-drawer.js": 3.4
 };
 

@@ -93,7 +93,12 @@ const cmsRules = require("../admin/cms-validation-rules.js");
 const { workshopSellsOnSite } = require("../assets/js/workshop-utils.js");
 const {
   resolveVariantSalePricing,
-  getMatchingVolumeRule
+  getMatchingVolumeRule,
+  resolveProductSale,
+  pricePrefixFrom,
+  firstInStockOption,
+  resolveUnavailableAction,
+  cardShowsIngredients
 } = require("../assets/js/product-card-utils.js");
 /* Shared variant-attribute mapper used by both this static build and the
    live Cloudflare Worker feed (workers/routes/live-feeds.js). */
@@ -3682,14 +3687,13 @@ function buildSiteData() {
     // freshness check AND workers/checkout.js's applySales() (the Worker
     // fetches the raw products.json, so it must bake sales itself before
     // validating checkout prices) -- change one, change all three.
-    if (p.sale && p.sale.price) {
-      p.originalPrice = p.price;
-      p.price = p.sale.price;
-    } else if (salesByCategory[p.category]) {
-      const catSale = salesByCategory[p.category];
-      p.originalPrice = p.price;
-      p.price = Math.round(p.price * (1 - catSale.percentOff / 100) * 100) / 100;
-      p.sale = { label: catSale.label };
+    const bakedSale = resolveProductSale(p, salesByCategory);
+    if (bakedSale.active) {
+      p.originalPrice = bakedSale.originalPrice;
+      p.price = bakedSale.price;
+      if (bakedSale.fromCategory) {
+        p.sale = { label: bakedSale.label };
+      }
     }
   });
 
@@ -5958,7 +5962,6 @@ function buildSiteData() {
     });
     const loyaltyCfg = normalizeLoyaltyConfig(SITE_CONFIG);
     const enableAlerts = SITE_CONFIG.enableRestockAlerts !== false;
-    const enableIngredients = SITE_CONFIG.enableIngredientsModal !== false;
 
     function i18nVars(vars) {
       return escapeHtml(JSON.stringify(vars));
@@ -5975,23 +5978,6 @@ function buildSiteData() {
         if (o && !o.soldOut) return o;
       }
       return null;
-    }
-    function lowestBuyable(p) {
-      const opts = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
-      const open = opts.filter(function (o) {
-        return o && !o.soldOut;
-      });
-      const pool = open.length ? open : opts;
-      if (!pool.length) return p.price;
-      return Math.min(
-        ...pool.map(function (o) {
-          return p.price + (Number(o.priceDelta) || 0);
-        })
-      );
-    }
-    function pricePrefixFrom(p) {
-      const low = lowestBuyable(p);
-      return typeof low === "number" && low < p.price - 0.001 ? low : null;
     }
     function cardDisplayPrice(p) {
       const opt = cardDefaultOpt(p);
@@ -6129,7 +6115,7 @@ function buildSiteData() {
       );
     }
     function ingredientsHtml(p) {
-      if (!enableIngredients || !p.ingredients || !p.ingredients.length) return "";
+      if (!cardShowsIngredients(p, SITE_CONFIG)) return "";
       const label =
         (p.ingredientsLabel && p.ingredientsLabel.trim()) ||
         (p.category === "apparel" || p.category === "potions" ? "Materials" : "Ingredients");
@@ -6186,25 +6172,26 @@ function buildSiteData() {
       const availableOptions = options.filter(function (o) {
         return !o.soldOut;
       });
-      if (p.comingSoon) {
-        if (enableAlerts) {
+      const unavailable = resolveUnavailableAction(p, { enableRestockAlerts: enableAlerts });
+      if (unavailable) {
+        if (unavailable.type === "notify") {
           return (
-            '<button type="button" class="btn btn-ghost btn-sm yl-notify-toggle" data-notify-for="' +
+            '<button type="button" class="' +
+            unavailable.className +
+            '" data-notify-for="' +
             escapeHtml(p.id) +
-            '" aria-expanded="false">Notify Me When in Stock</button>'
+            '" aria-expanded="false">' +
+            unavailable.label +
+            "</button>"
           );
         }
-        return '<button type="button" class="btn btn-outline btn-sm" disabled aria-disabled="true">Coming Soon</button>';
-      }
-      if (isSoldOut(p)) {
-        if (enableAlerts) {
-          return (
-            '<button type="button" class="btn btn-ghost btn-sm yl-notify-toggle" data-notify-for="' +
-            escapeHtml(p.id) +
-            '" aria-expanded="false">Notify Me When in Stock</button>'
-          );
-        }
-        return '<button type="button" class="btn btn-outline btn-sm" disabled aria-disabled="true">Sold Out</button>';
+        return (
+          '<button type="button" class="' +
+          unavailable.className +
+          '" disabled aria-disabled="true">' +
+          unavailable.label +
+          "</button>"
+        );
       }
       let variantAttrs = "";
       if (availableOptions.length) {
@@ -12310,7 +12297,8 @@ function renderJournalFeaturedCardHtml(product, categoryLabel, manifest) {
     openOpts.length === 0;
   let variantAttrs = "";
   let displayPrice = typeof product.price === "number" ? product.price : Number(product.price) || 0;
-  if (openOpts.length) {
+  const firstOpt = firstInStockOption(product);
+  if (openOpts.length && firstOpt) {
     const optsStr = openOpts
       .map(function (o) {
         const d = Number(o.priceDelta) || 0;
@@ -12323,9 +12311,9 @@ function renderJournalFeaturedCardHtml(product, categoryLabel, manifest) {
       '" data-item-custom1-options="' +
       optsStr +
       '" data-item-custom1-value="' +
-      escapeHtml(openOpts[0].label) +
+      escapeHtml(firstOpt.label) +
       '"';
-    displayPrice += Number(openOpts[0].priceDelta) || 0;
+    displayPrice += Number(firstOpt.priceDelta) || 0;
   }
   const maxQtyAttr =
     typeof selectedStock(product) === "number" && selectedStock(product) > 0

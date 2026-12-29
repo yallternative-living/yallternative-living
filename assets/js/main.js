@@ -82,6 +82,9 @@
     };
   var resolveVariantSalePricing = cardUtils.resolveVariantSalePricing;
   var matchVolumeRule = cardUtils.getMatchingVolumeRule;
+  var pricePrefixFrom = cardUtils.pricePrefixFrom;
+  var resolveUnavailableAction = cardUtils.resolveUnavailableAction;
+  var cardShowsIngredients = cardUtils.cardShowsIngredients;
   var workshopUtils =
     (typeof window !== "undefined" && window.YL_WORKSHOP_UTILS) ||
     (typeof module !== "undefined" && module.exports && typeof require === "function"
@@ -2379,50 +2382,34 @@
     // When Savanna sets it to 0, the button becomes inert instead of
     // silently accepting an order she can't fulfill.
     var siteCfg = (window.YL_CONTENT && window.YL_CONTENT.site) || {};
-    var enableAlerts = siteCfg.enableRestockAlerts !== false;
-    var notifyBtn;
-
-    if (p.comingSoon) {
-      notifyBtn = enableAlerts
-        ? '<button type="button" class="btn btn-ghost btn-sm yl-notify-toggle" data-notify-for="' +
-          attrEsc(p.id) +
-          '" aria-expanded="false">Notify Me When in Stock</button>'
-        : "";
-      if (notifyOnly && notifyBtn) return notifyBtn;
-      return (
-        '<button type="button" class="btn btn-outline btn-sm' +
-        (extraClass ? " " + extraClass : "") +
-        '" disabled aria-disabled="true">Coming Soon</button>' +
-        notifyBtn
-      );
-    }
-
-    // Every size/scent option sold out counts as the product being sold out:
-    // there is nothing left to order, so render the same honest inert button
-    // (with its restock-alert signup) instead of an Add to Cart that could
-    // only ever produce an unfulfillable order.
-    var everyVariantSoldOut =
-      p.variants &&
-      Array.isArray(p.variants.options) &&
-      p.variants.options.length > 0 &&
-      !availableOptions.length;
     var requestedVariantSoldOut = !!(requestedOpt && requestedOpt.soldOut);
+    var unavailable = resolveUnavailableAction(p, {
+      enableRestockAlerts: siteCfg.enableRestockAlerts,
+      optionSoldOut: requestedVariantSoldOut
+    });
 
-    if (p.stock === 0 || p.inStock === false || everyVariantSoldOut || requestedVariantSoldOut) {
-      notifyBtn = enableAlerts
-        ? '<button type="button" class="btn btn-ghost btn-sm yl-notify-toggle" data-notify-for="' +
-          attrEsc(p.id) +
-          '"' +
-          (requestedVariantSoldOut
-            ? ' data-notify-variant="' + attrEsc(requestedOpt.label) + '"'
-            : "") +
-          ' aria-expanded="false">Notify Me When in Stock</button>'
-        : "";
+    if (unavailable) {
+      var notifyBtn =
+        unavailable.type === "notify"
+          ? '<button type="button" class="' +
+            unavailable.className +
+            '" data-notify-for="' +
+            attrEsc(p.id) +
+            '"' +
+            (requestedVariantSoldOut && unavailable.reason === "sold-out"
+              ? ' data-notify-variant="' + attrEsc(requestedOpt.label) + '"'
+              : "") +
+            ' aria-expanded="false">' +
+            unavailable.label +
+            "</button>"
+          : "";
       if (notifyOnly && notifyBtn) return notifyBtn;
       return (
         '<button type="button" class="btn btn-outline btn-sm' +
         (extraClass ? " " + extraClass : "") +
-        '" disabled aria-disabled="true">Sold Out</button>' +
+        '" disabled aria-disabled="true">' +
+        unavailable.fallbackLabel +
+        "</button>" +
         notifyBtn
       );
     }
@@ -3037,36 +3024,9 @@
      sale price with the pre-sale price struck through -- the exact pattern
      bundlesHTML() already uses for a bundle's full price. No sale, no extra
      markup: renders the same bytes it always did. */
-  /* The cheapest option a shopper can actually buy. Almost every variant
-     product here has priceDelta >= 0 from a base that IS the cheapest, so
-     this just returns p.price -- but frankincense-salve's 1oz option is
-     -$6.00, which made its card advertise $19.99 while its own AggregateOffer
-     floors at $13.99, so Google could surface "from $13.99" against a page
-     saying $19.99 (audit C, finding L8). Sold-out options are excluded unless
-     they are all sold out, matching variantPriceRange() in
-     scripts/build-site-data.js so the card and the JSON-LD agree. */
-  function lowestBuyablePrice(p) {
-    if (!p || typeof p.price !== "number") return null;
-    var opts = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
-    var open = opts.filter((o) => {
-      return o && !o.soldOut;
-    });
-    var pool = open.length ? open : opts;
-    if (!pool.length) return p.price;
-    return Math.min.apply(
-      null,
-      pool.map((o) => {
-        return p.price + (Number(o.priceDelta) || 0);
-      })
-    );
-  }
-
-  /* The floor price when the headline number would otherwise be the CEILING,
-     else null. Anything card-shaped runs through this before printing. */
-  function pricePrefixFrom(p) {
-    var low = lowestBuyablePrice(p);
-    return typeof low === "number" && low < p.price - 0.001 ? low : null;
-  }
+  /* Lowest-buyable floor pricing (lowestBuyablePrice / pricePrefixFrom) lives
+     in assets/js/product-card-utils.js so storefront cards, static builds, and
+     CMS previews agree. */
 
   /* "From $14" as a template, so the translator can say "Desde $14": a
      sentence with the price baked in never matched any dictionary phrase,
@@ -6581,14 +6541,8 @@
      default via <details> so it adds real value without bloating every
      card -- only shoppers who want to check for an allergen expand it. */
   function ingredientsHTML(p) {
-    if (!p.ingredients || !p.ingredients.length) return "";
-    /* "Show Botanical Ingredients Info" in the CMS was read by nothing, so the
-       disclosure was permanently on. Gated here rather than by a build-time
-       style rule because these cards are rendered by JS -- skipping the markup
-       outright is cheaper than emitting it and hiding it. Defaults to on when
-       the flag is absent, matching the CMS default. */
     var site = (window.YL_CONTENT && window.YL_CONTENT.site) || {};
-    if (site.enableIngredientsModal === false) return "";
+    if (!cardShowsIngredients(p, site)) return "";
     var label =
       (p.ingredientsLabel && p.ingredientsLabel.trim()) ||
       (p.category === "apparel" || p.category === "potions" ? "Materials" : "Ingredients");
