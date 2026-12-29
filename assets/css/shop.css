@@ -590,8 +590,9 @@ dialog.shop-filter-sheet[open]::backdrop {
   font-weight: 600;
 }
 /* The compact pill sizes above are pointer sizes for the desktop toolbar.
-   In the phone sheet a thumb gets the pre-grid heights back (~33px and
-   ~35px visual); the 44px hit area comes from the ::after rule below. */
+   In the mobile/coarse-pointer filter sheet, both category and concern pills
+   use a native 44px height with 8px row gaps so their ::after hit areas match
+   the button bounds without overlapping adjacent rows. */
 .shop-sheet-group .filter-pill {
   padding: 8px 18px;
   font-size: 0.8rem;
@@ -601,12 +602,19 @@ dialog.shop-filter-sheet[open]::backdrop {
   font-size: 0.78rem;
 }
 @media (max-width: 1024px), (pointer: coarse) {
+  .shop-sheet-group .filter-pill {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    padding: 8px 18px;
+  }
   .shop-sheet-group .concern-pill {
     min-height: 44px;
     display: inline-flex;
     align-items: center;
     padding: 8px 14px;
   }
+  .shop-sheet-group .filter-row,
   .shop-sheet-group .concern-filter-row {
     gap: 8px;
   }
