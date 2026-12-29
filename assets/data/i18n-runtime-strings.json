@@ -3488,7 +3488,7 @@
     {
       "key": "quiz.chooseGiftCardAmount",
       "text": "Choose Gift Card Amount",
-      "source": "assets/js/shop-tools.js",
+      "source": "assets/js/apothecary-quiz.js",
       "verify": [
         "Choose Gift Card Amount"
       ]
@@ -3496,7 +3496,7 @@
     {
       "key": "quiz.pickedFallback",
       "text": "Picked based on your answers.",
-      "source": "assets/js/shop-tools.js",
+      "source": "assets/js/apothecary-quiz.js",
       "verify": [
         "quiz.pickedFallback"
       ]
@@ -3504,7 +3504,7 @@
     {
       "key": "quiz.resultsTitle",
       "text": "Your Apothecary Match",
-      "source": "assets/js/shop-tools.js",
+      "source": "assets/js/apothecary-quiz.js",
       "verify": [
         "Your Apothecary Match"
       ]
@@ -3512,7 +3512,7 @@
     {
       "key": "quiz.retake",
       "text": "Take Quiz Again",
-      "source": "assets/js/shop-tools.js",
+      "source": "assets/js/apothecary-quiz.js",
       "verify": [
         "Take Quiz Again"
       ]
@@ -3883,7 +3883,7 @@
     {
       "key": "shop.earnPointsPrefix",
       "text": "Earn",
-      "source": "assets/js/shop-tools.js",
+      "source": "assets/js/apothecary-quiz.js",
       "verify": [
         "Earn <span class=\"pts-val\">"
       ]
@@ -5001,7 +5001,7 @@
     {
       "key": "tpl.chooseOptionsAdd",
       "text": "Choose Options & Add ({price})",
-      "source": "assets/js/shop-tools.js",
+      "source": "assets/js/apothecary-quiz.js",
       "verify": [
         "tpl.chooseOptionsAdd"
       ],
@@ -5742,7 +5742,7 @@
     {
       "key": "tpl.quizPicked",
       "text": "Picked for your answers: {picks}.",
-      "source": "assets/js/shop-tools.js",
+      "source": "assets/js/apothecary-quiz.js",
       "verify": [
         "tpl.quizPicked"
       ]
