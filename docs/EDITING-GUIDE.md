@@ -313,9 +313,10 @@ on Spanish" above).
 
 Promo codes are **not** created in the dashboard -- they live in Stripe, which
 is what actually takes the money off. To jump straight there from `/admin`, open
-**Orders & Fulfillment → More → Stripe Coupons**. The click-by-click for making
-one is in `docs/SETUP-GUIDE.md`, Step 3, part E. What the dashboard controls is
-how the shop *presents* them:
+**Orders & Fulfillment** and select **Stripe Coupons** in the header bar (on
+small screens, open **Orders & Fulfillment → More → Stripe Coupons**). The
+click-by-click for making one is in `docs/SETUP-GUIDE.md`, Step 3, part E. What
+the dashboard controls is how the shop *presents* them:
 
 | Setting | Where to Find It | What It Controls |
 |---|---|---|
@@ -626,7 +627,7 @@ The dashboard gives you control over your entire catalog, promotions, pricing, m
 | **Publish blog post** | `Journal` → Add post with visual editor | Live blog article with calculated read time |
 | **Update hero / About story** | `Site Settings` | Text and photos update across homepage & About |
 | **Toggle site features** | `Site Settings` → `Switches & branding` | Turn quiz, rewards, ticker, or pickup on/off |
-| **Make a promo code** | `Orders & Fulfillment` → `More` → `Stripe Coupons` (in Stripe, create a Coupon then add a Promotion code; see SETUP-GUIDE Step 3E) | Customers can type it in the cart's "Add promo code" box and see the discount before checkout |
+| **Make a promo code** | `Orders & Fulfillment` → `Stripe Coupons` in the header bar (on small screens, `Orders & Fulfillment` → `More` → `Stripe Coupons`; in Stripe, create a Coupon then add a Promotion code — see SETUP-GUIDE Step 3E) | Customers can type it in the cart's "Add promo code" box and see the discount before checkout |
 | **Turn the cart's code box off** | `Site Settings` → `Switches & branding` → untick `Shop · Accept promo codes in the cart` | The box disappears; Stripe's own code field at checkout still works |
 | **Edit the "how to use it" email** | `Products` → Click product → `Usage & care` | Same copy the product page shows and the after-delivery email sends |
 | **Turn that email off, or move it** | `Site Settings` → `Switches & branding` → `Emails to customers · …` | Switch it off entirely, or change how many days after shipping it goes |
