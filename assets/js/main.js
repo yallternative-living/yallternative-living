@@ -3053,9 +3053,8 @@
     });
     var pool = open.length ? open : opts;
     if (!pool.length) return p.price;
-    return Math.min.apply(
-      null,
-      pool.map((o) => {
+    return Math.min(
+      ...pool.map((o) => {
         return p.price + (Number(o.priceDelta) || 0);
       })
     );
@@ -4409,7 +4408,7 @@
     } else if (saveOneBtn) {
       var bodyOne = byId("wishBody");
       var idxOne = bodyOne
-        ? Array.prototype.slice.call(bodyOne.querySelectorAll(".wish-save-one")).indexOf(saveOneBtn)
+        ? Array.from(bodyOne.querySelectorAll(".wish-save-one")).indexOf(saveOneBtn)
         : -1;
       saveOneSharedWishlistItem(
         saveOneBtn.getAttribute("data-id"),
