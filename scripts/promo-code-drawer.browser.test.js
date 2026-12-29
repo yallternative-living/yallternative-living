@@ -760,7 +760,7 @@ async function run() {
       const landed = await page.evaluate(() => ({
         search: window.location.search,
         staged: sessionStorage.getItem("yl_pending_welcome_promo"),
-        emptyHtml: document.getElementById("yl-cart-items")?.innerHTML || ""
+        drawerMountedOnLoad: Boolean(document.getElementById("yl-cart-drawer"))
       }));
       check(
         "9: ?promo= is scrubbed from the address bar on load",
@@ -777,9 +777,35 @@ async function run() {
         !state.requests.some((r) => r.path === "/api/promo-preview")
       );
       check(
+        "9: empty cart ?promo= keeps cart drawer lazy on load",
+        landed.drawerMountedOnLoad === false
+      );
+      await page.click(".cart-toggle");
+      await waitForDrawerOpen(page);
+      await page.waitForFunction(
+        () => {
+          const el = document.getElementById("yl-cart-items");
+          return Boolean(el && /Promo code WELCOME10 saved/.test(el.innerHTML));
+        },
+        { timeout: 5000 }
+      );
+      const emptyHtml = await page.evaluate(
+        () => document.getElementById("yl-cart-items")?.innerHTML || ""
+      );
+      check(
         "9: empty cart renders staged confirmation notice",
-        /Promo code WELCOME10 saved/.test(landed.emptyHtml),
-        landed.emptyHtml
+        /Promo code WELCOME10 saved/.test(emptyHtml),
+        emptyHtml
+      );
+      await page.evaluate(() => {
+        if (window.YLCart && typeof window.YLCart.close === "function") window.YLCart.close();
+      });
+      await page.waitForFunction(
+        () => {
+          const d = document.getElementById("yl-cart-drawer");
+          return !d || (!d.matches(":popover-open") && d.getAttribute("data-open") !== "true");
+        },
+        { timeout: 3000 }
       );
 
       // Adding first item auto-applies WELCOME10 and expands Order options & codes

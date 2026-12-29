@@ -6,8 +6,9 @@
  * Netlify functions each pinned `2026-06-24.dahlia` in their own const, and
  * they read and wrote the SAME Stripe objects. A version bumped in one file and
  * not the others meant one side sent a shape the other could not parse. The
- * Netlify functions are retired and callers import from here, so the version
- * stays explicit and pinned.
+ * Netlify functions are retired and all Worker callers (including
+ * workers/state/stripe-orders.js) import the pinned constants and shared order
+ * lookup helpers from here, so the version stays explicit and pinned.
  *
  * Pinned explicitly rather than left to the account's dashboard default, so a
  * change made in the Stripe Dashboard can never silently alter these requests.
@@ -18,9 +19,29 @@ export const STRIPE_API_VERSION = "2026-06-24.dahlia";
 
 export const STRIPE_API_BASE = "https://api.stripe.com/v1";
 
+const SESSION_ID_RE = /^cs_[A-Za-z0-9_]{8,255}$/;
+const STRICT_SESSION_ID_RE = /^cs_(live|test)_[A-Za-z0-9]{8,255}$/;
+const PAYMENT_INTENT_ID_RE = /^pi_[A-Za-z0-9_]{8,255}$/;
+
+export function isSessionId(value, { strict = false } = {}) {
+  return typeof value === "string" && (strict ? STRICT_SESSION_ID_RE : SESSION_ID_RE).test(value);
+}
+
+export function isStrictSessionId(value) {
+  return isSessionId(value, { strict: true });
+}
+
+export function isPaymentIntentId(value) {
+  return typeof value === "string" && PAYMENT_INTENT_ID_RE.test(value);
+}
+
+export function isOrderId(value, options) {
+  return isSessionId(value, options) || isPaymentIntentId(value);
+}
+
 function authHeaders(env, extra) {
   return {
-    Authorization: `Bearer ${env.STRIPE_SECRET_KEY}`,
+    Authorization: `Bearer ${env && env.STRIPE_SECRET_KEY ? env.STRIPE_SECRET_KEY : ""}`,
     "Stripe-Version": STRIPE_API_VERSION,
     ...(extra || {})
   };
@@ -51,6 +72,169 @@ export async function stripeGet(env, pathAndQuery) {
   const res = await stripeFetch(env, pathAndQuery);
   if (!res || !res.ok) return null;
   return res.json();
+}
+
+/**
+ * GET a Stripe resource while preserving HTTP status and Stripe error code so
+ * callers can distinguish missing/invalid lookups (400/404) from upstream
+ * outages (5xx/429/network failures).
+ *
+ * @param {object} env
+ * @param {string} pathAndQuery
+ * @param {{fetchImpl?: Function}} [options]
+ * @returns {Promise<{ok: boolean, status: number, data: object|null, errorCode: string|null}>}
+ */
+export async function stripeGetDetailed(env, pathAndQuery, options = {}) {
+  const fetchImpl = (options && options.fetchImpl) || (env && env.fetchImpl);
+  let res;
+  try {
+    res = await stripeFetch(env, pathAndQuery, { method: "GET", fetchImpl });
+  } catch (err) {
+    console.error(
+      `stripe: GET ${pathAndQuery} network failure:`,
+      err && err.message ? err.message : err
+    );
+    return { ok: false, status: 0, data: null, errorCode: "network_error" };
+  }
+  if (!res) return { ok: false, status: 0, data: null, errorCode: "no_response" };
+  const status = typeof res.status === "number" ? res.status : res.ok ? 200 : 0;
+  let parsed = null;
+  let parseFailed = false;
+  if (typeof res.json === "function") {
+    try {
+      parsed = await res.json();
+    } catch {
+      parseFailed = true;
+    }
+  }
+  if (!res.ok || (parsed && parsed.error)) {
+    const errObj = parsed && parsed.error;
+    const errorCode =
+      (errObj && typeof errObj.code === "string" && errObj.code) ||
+      (errObj && typeof errObj.type === "string" && errObj.type) ||
+      null;
+    return { ok: false, status, data: parsed, errorCode };
+  }
+  if (parseFailed) {
+    return { ok: false, status, data: null, errorCode: "invalid_json" };
+  }
+  return { ok: true, status, data: parsed, errorCode: null };
+}
+
+function formatExpandQuery(expand) {
+  if (!expand) return "";
+  if (typeof expand === "string") {
+    const trimmed = expand.trim();
+    if (!trimmed) return "";
+    if (trimmed.startsWith("?")) return trimmed;
+    if (trimmed.includes("=")) return `?${trimmed}`;
+    return `?expand[]=${encodeURIComponent(trimmed)}`;
+  }
+  if (Array.isArray(expand)) {
+    const parts = expand
+      .filter((entry) => typeof entry === "string" && entry.trim())
+      .map((entry) => `expand[]=${encodeURIComponent(entry.trim())}`);
+    return parts.length ? `?${parts.join("&")}` : "";
+  }
+  return "";
+}
+
+/**
+ * Fetch and validate a Stripe Checkout Session (`cs_...`) or Express Checkout
+ * PaymentIntent (`pi_...`) using the pinned API version.
+ *
+ * Maps 400/404 responses, missing payloads, `obj.error`, mismatched `obj.id`,
+ * non-express PaymentIntents (`metadata.yl_checkout_flow !== "express"`), and
+ * (when `requirePaidComplete` is true) unpaid/incomplete orders to
+ * `{ ok: false, kind, reason: "not_found", status, order: null }`.
+ * Other non-ok responses return `{ ok: false, kind, reason: "stripe_error",
+ * status, errorCode, order: null }` so callers can throw loudly.
+ *
+ * @param {object} env
+ * @param {string} orderId
+ * @param {{
+ *   fetchImpl?: Function,
+ *   strictSessionId?: boolean,
+ *   expand?: string|string[],
+ *   sessionExpand?: string|string[],
+ *   paymentIntentExpand?: string|string[],
+ *   requirePaidComplete?: boolean
+ * }} [options]
+ * @returns {Promise<{
+ *   ok: boolean,
+ *   kind: "payment_intent"|"session"|null,
+ *   reason: "invalid_id"|"missing_key"|"not_found"|"stripe_error"|null,
+ *   status: number,
+ *   errorCode?: string|null,
+ *   order: object|null
+ * }>}
+ */
+export async function fetchStripeOrder(env, orderId, options = {}) {
+  const opts = options || {};
+  const id = typeof orderId === "string" ? orderId.trim() : "";
+  const isPi = isPaymentIntentId(id);
+  const isSess = !isPi && isSessionId(id, { strict: Boolean(opts.strictSessionId) });
+  if (!isPi && !isSess) {
+    return { ok: false, kind: null, reason: "invalid_id", status: 0, order: null };
+  }
+  const kind = isPi ? "payment_intent" : "session";
+
+  if (!env || !env.STRIPE_SECRET_KEY) {
+    return { ok: false, kind, reason: "missing_key", status: 0, order: null };
+  }
+
+  const expandSpec = isPi
+    ? opts.paymentIntentExpand !== undefined
+      ? opts.paymentIntentExpand
+      : opts.expand
+    : opts.sessionExpand !== undefined
+      ? opts.sessionExpand
+      : opts.expand;
+  const query = formatExpandQuery(expandSpec);
+  const pathname = isPi
+    ? `/payment_intents/${encodeURIComponent(id)}${query}`
+    : `/checkout/sessions/${encodeURIComponent(id)}${query}`;
+
+  const result = await stripeGetDetailed(env, pathname, { fetchImpl: opts.fetchImpl });
+  if (!result.ok) {
+    if (
+      result.status === 404 ||
+      result.status === 400 ||
+      (result.status >= 200 && result.status < 300 && result.data && result.data.error)
+    ) {
+      return { ok: false, kind, reason: "not_found", status: result.status || 404, order: null };
+    }
+    return {
+      ok: false,
+      kind,
+      reason: "stripe_error",
+      status: result.status,
+      errorCode: result.errorCode,
+      order: null
+    };
+  }
+
+  const obj = result.data;
+  if (!obj || obj.error || obj.id !== id) {
+    return { ok: false, kind, reason: "not_found", status: 404, order: null };
+  }
+
+  if (isPi) {
+    const meta = obj.metadata && typeof obj.metadata === "object" ? obj.metadata : {};
+    if (meta.yl_checkout_flow !== "express") {
+      return { ok: false, kind, reason: "not_found", status: 404, order: null };
+    }
+    if (opts.requirePaidComplete && obj.status !== "succeeded") {
+      return { ok: false, kind, reason: "not_found", status: 404, order: null };
+    }
+  } else if (opts.requirePaidComplete) {
+    const paid = obj.payment_status === "paid" || obj.payment_status === "no_payment_required";
+    if (!paid || obj.status !== "complete") {
+      return { ok: false, kind, reason: "not_found", status: 404, order: null };
+    }
+  }
+
+  return { ok: true, kind, reason: null, status: result.status, order: obj };
 }
 
 /**

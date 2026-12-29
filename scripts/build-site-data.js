@@ -2348,6 +2348,48 @@ function newsletterAction(rawUrl, placeholder) {
   return url && url !== placeholder ? escapeHtml(url) : placeholder;
 }
 
+// Default storefront copy for optional footer and newsletter CMS fields when left blank.
+const SITE_FOOTER_COPY_DEFAULTS = {
+  footerTagline:
+    "Handmade self-care for the black sheep & bold hearts. Mixed, poured, and stirred in small batches.",
+  newsletterTitle: "Get 10% Off Your First Order",
+  newsletterSubtext:
+    "Drop your email for a welcome code, plus new batch alerts, market dates, and the occasional bad pun. No spam, unsubscribe whenever."
+};
+
+function resolveSiteFooterCopy(site, key) {
+  const raw = site && typeof site[key] === "string" ? site[key].trim() : "";
+  return raw || SITE_FOOTER_COPY_DEFAULTS[key] || "";
+}
+
+const CONTACT_PLACEHOLDER_DEFAULTS = {
+  name: "Your name or handle",
+  email: "you@email.com",
+  message:
+    "Got a custom salve blend in mind, need 50 favors for your gay wedding, or checking market stock before Saturday?"
+};
+
+// Rewrite the placeholder="" of an <input> or <textarea> carrying id="elementId".
+// HTML comment markers cannot live inside attribute values (see stripMarkersInsideAttributes),
+// so contact form placeholders are updated idempotently by element id.
+function setControlPlaceholder(html, elementId, placeholderValue) {
+  const targetId = String(elementId || "");
+  if (!targetId) return html;
+  const escaped = escapeHtml(String(placeholderValue || ""));
+  return html.replace(/<(?:input|textarea)\b[^>]*>/gi, function (tag) {
+    const idAttr = /\sid=(["'])([^"']*)\1/i.exec(tag);
+    if (!idAttr || idAttr[2] !== targetId) return tag;
+    if (/\splaceholder=(["'])[^"']*\1/i.test(tag)) {
+      return tag.replace(/(\splaceholder=)(["'])[^"']*\2/i, function (m, pre) {
+        return pre + '"' + escaped + '"';
+      });
+    }
+    return tag.replace(/(\s*\/?>)$/, function (m, end) {
+      return ' placeholder="' + escaped + '"' + end;
+    });
+  });
+}
+
 // Rewrite the action="" of every <form> carrying `className`. Class matching
 // is by whole token, so "contact-form" never matches "contact-form-col".
 function setFormAction(html, className, actionValue) {
@@ -2831,6 +2873,98 @@ function resolveEventDetails(ev) {
     street: street,
     note: note
   };
+}
+
+const EVENT_CALENDAR_ICON_SVG =
+  '<svg class="yl-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>';
+
+const EVENT_MAP_PIN_ICON_SVG =
+  '<svg class="yl-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"></path><circle cx="12" cy="10" r="3"></circle></svg>';
+
+/* Renders the shared <div class="card-body"> markup used by both the
+   past-events carousel and the upcoming-markets grid in events.html. */
+function renderEventCardBodyHtml(ev, opts) {
+  const event = ev || {};
+  const cfg = opts || {};
+  const indent =
+    typeof cfg.indent === "string"
+      ? cfg.indent
+      : typeof cfg.indent === "number"
+        ? " ".repeat(cfg.indent)
+        : "";
+  const inner = indent + "  ";
+  const category = event.type || cfg.defaultCategory || "";
+  const cardCat = category
+    ? inner + '<span class="card-cat">' + escapeHtml(category) + "</span>\n"
+    : "";
+  const details = resolveEventDetails(event);
+  const venue = details.venue;
+  const street = details.street;
+  /* A past card kept its invitation ("Come find our table.") after
+     the market closed (2026-12 audit); main.js trims it the same way. */
+  const note = cfg.trimPastInvitation
+    ? String(details.note || "")
+        .replace(/\s*Come find our table\.?\s*$/i, "")
+        .trim()
+    : details.note;
+
+  let venueAddressHtml = "";
+  if (venue && street) {
+    venueAddressHtml =
+      inner +
+      '<p class="event-venue-address">' +
+      '<span class="event-place">' +
+      escapeHtml(venue) +
+      '</span> <span class="event-addr-divider" aria-hidden="true">·</span> <span class="event-street">' +
+      escapeHtml(street) +
+      "</span></p>\n";
+  } else if (venue) {
+    venueAddressHtml =
+      inner +
+      '<p class="event-venue-address"><span class="event-place">' +
+      escapeHtml(venue) +
+      "</span></p>\n";
+  } else if (street) {
+    venueAddressHtml =
+      inner +
+      '<p class="event-venue-address"><span class="event-street">' +
+      escapeHtml(street) +
+      "</span></p>\n";
+  }
+
+  const cardNote = note ? inner + '<p class="event-desc">' + escapeHtml(note) + "</p>\n" : "";
+  const actionsHtml = cfg.actionsHtml || "";
+
+  return (
+    indent +
+    '<div class="card-body">\n' +
+    cardCat +
+    inner +
+    "<h3>" +
+    escapeHtml(event.name) +
+    "</h3>\n" +
+    inner +
+    '<p class="event-date"><time datetime="' +
+    escapeHtml(event.date || "") +
+    '">' +
+    EVENT_CALENDAR_ICON_SVG +
+    " " +
+    escapeHtml(event.dateLabel) +
+    "</time></p>\n" +
+    (event.location
+      ? inner +
+        '<p class="event-location"><span class="event-venue-name">' +
+        EVENT_MAP_PIN_ICON_SVG +
+        " " +
+        escapeHtml(event.location) +
+        "</span></p>\n"
+      : "") +
+    venueAddressHtml +
+    cardNote +
+    actionsHtml +
+    indent +
+    "</div>\n"
+  );
 }
 
 function generateGoogleMapsDirUrl(ev) {
@@ -5651,43 +5785,6 @@ function buildSiteData() {
       displayPast
         .map(function (ev, index) {
           const activeClass = index === 0 ? "active" : "";
-          const cardCat = ev.type
-            ? '              <span class="card-cat">' + escapeHtml(ev.type) + "</span>\n"
-            : "";
-          const details = resolveEventDetails(ev);
-          const venue = details.venue;
-          const street = details.street;
-          /* A past card kept its invitation ("Come find our table.") after
-             the market closed (2026-12 audit); main.js trims it the same way. */
-          const note = String(details.note || "")
-            .replace(/\s*Come find our table\.?\s*$/i, "")
-            .trim();
-
-          let venueAddressHtml = "";
-          if (venue && street) {
-            venueAddressHtml =
-              '              <p class="event-venue-address">' +
-              '<span class="event-place">' +
-              escapeHtml(venue) +
-              '</span> <span class="event-addr-divider" aria-hidden="true">·</span> <span class="event-street">' +
-              escapeHtml(street) +
-              "</span>" +
-              "</p>\n";
-          } else if (venue) {
-            venueAddressHtml =
-              '              <p class="event-venue-address"><span class="event-place">' +
-              escapeHtml(venue) +
-              "</span></p>\n";
-          } else if (street) {
-            venueAddressHtml =
-              '              <p class="event-venue-address"><span class="event-street">' +
-              escapeHtml(street) +
-              "</span></p>\n";
-          }
-
-          const cardNote = note
-            ? '              <p class="event-desc">' + escapeHtml(note) + "</p>\n"
-            : "";
           return (
             '          <div class="card event-card ' +
             activeClass +
@@ -5696,24 +5793,10 @@ function buildSiteData() {
             " of " +
             displayPast.length +
             '">\n' +
-            '            <div class="card-body">\n' +
-            cardCat +
-            "              <h3>" +
-            escapeHtml(ev.name) +
-            "</h3>\n" +
-            '              <p class="event-date"><time datetime="' +
-            escapeHtml(ev.date || "") +
-            '"><svg class="yl-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg> ' +
-            escapeHtml(ev.dateLabel) +
-            "</time></p>\n" +
-            (ev.location
-              ? '              <p class="event-location"><span class="event-venue-name"><svg class="yl-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"></path><circle cx="12" cy="10" r="3"></circle></svg> ' +
-                escapeHtml(ev.location) +
-                "</span></p>\n"
-              : "") +
-            venueAddressHtml +
-            cardNote +
-            "            </div>\n" +
+            renderEventCardBodyHtml(ev, {
+              indent: "            ",
+              trimPastInvitation: true
+            }) +
             "          </div>"
           );
         })
@@ -5763,67 +5846,24 @@ function buildSiteData() {
     upcomingEventsHtml = upcomingMarkets
       .map(function (ev) {
         const idAttr = ev.id ? ' id="' + escapeHtml(ev.id) + '"' : "";
-        const cardCat =
-          '            <span class="card-cat">' +
-          escapeHtml(ev.type || "Pop-Up Market") +
-          "</span>\n";
-        const details = resolveEventDetails(ev);
-        const venue = details.venue;
-        const street = details.street;
-        const note = details.note;
-        let venueAddressHtml = "";
-        if (venue && street) {
-          venueAddressHtml =
-            '            <p class="event-venue-address">' +
-            '<span class="event-place">' +
-            escapeHtml(venue) +
-            '</span> <span class="event-addr-divider" aria-hidden="true">·</span> <span class="event-street">' +
-            escapeHtml(street) +
-            "</span></p>\n";
-        } else if (venue) {
-          venueAddressHtml =
-            '            <p class="event-venue-address"><span class="event-place">' +
-            escapeHtml(venue) +
-            "</span></p>\n";
-        } else if (street) {
-          venueAddressHtml =
-            '            <p class="event-venue-address"><span class="event-street">' +
-            escapeHtml(street) +
-            "</span></p>\n";
-        }
-        const cardNote = note
-          ? '            <p class="event-desc">' + escapeHtml(note) + "</p>\n"
-          : "";
         const pickupParam = encodeURIComponent(ev.id || ev.name || "Pop-up Market");
-        return (
-          '        <article class="card event-card"' +
-          idAttr +
-          ">\n" +
-          '          <div class="card-body">\n' +
-          cardCat +
-          "            <h3>" +
-          escapeHtml(ev.name) +
-          "</h3>\n" +
-          '            <p class="event-date"><time datetime="' +
-          escapeHtml(ev.date || "") +
-          '"><svg class="yl-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg> ' +
-          escapeHtml(ev.dateLabel) +
-          "</time></p>\n" +
-          (ev.location
-            ? '            <p class="event-location"><span class="event-venue-name"><svg class="yl-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"></path><circle cx="12" cy="10" r="3"></circle></svg> ' +
-              escapeHtml(ev.location) +
-              "</span></p>\n"
-            : "") +
-          venueAddressHtml +
-          cardNote +
+        const actionsHtml =
           '            <div class="event-actions-row">\n' +
           '              <div class="event-cta-main">\n' +
           '                <a class="btn btn-primary btn-sm btn-block" href="shop.html?pickup_market=' +
           pickupParam +
           '#shop-catalog">Reserve / Pick Up at This Booth</a>\n' +
           "              </div>\n" +
-          "            </div>\n" +
-          "          </div>\n" +
+          "            </div>\n";
+        return (
+          '        <article class="card event-card"' +
+          idAttr +
+          ">\n" +
+          renderEventCardBodyHtml(ev, {
+            indent: "          ",
+            defaultCategory: "Pop-Up Market",
+            actionsHtml: actionsHtml
+          }) +
           "        </article>"
         );
       })
@@ -6871,6 +6911,21 @@ function buildSiteData() {
 
   injectPageCopy("about.html", "about");
   injectPageCopy("contact.html", "contact");
+  (function injectContactPlaceholders() {
+    const contact = pageCopy("contact") || {};
+    const fields = [
+      { id: "name", key: "namePlaceholder", fallback: CONTACT_PLACEHOLDER_DEFAULTS.name },
+      { id: "email", key: "emailPlaceholder", fallback: CONTACT_PLACEHOLDER_DEFAULTS.email },
+      { id: "message", key: "messagePlaceholder", fallback: CONTACT_PLACEHOLDER_DEFAULTS.message }
+    ];
+    let html = readText("contact.html", "contact.html page");
+    const before = html;
+    fields.forEach(function (f) {
+      const raw = typeof contact[f.key] === "string" ? contact[f.key].trim() : "";
+      html = setControlPlaceholder(html, f.id, raw || f.fallback);
+    });
+    if (html !== before) writeFile("contact.html", html);
+  })();
   injectPageCopy("shop.html", "shop");
   injectPageCopy("events.html", "events");
   injectPageCopy("faq.html", "faq");
@@ -7232,6 +7287,24 @@ function buildSiteData() {
       return open + escapeHtml(etsyUrl) + close;
     });
   }
+
+  // Inject optional footer tagline and newsletter copy into footer template with defaults when blank
+  Object.keys(SITE_FOOTER_COPY_DEFAULTS).forEach(function (key) {
+    const reFooterCopy = new RegExp(
+      "(<!--YL:site\\." +
+        escapeRegExp(key) +
+        "-->)[\\s\\S]*?(<!--\\/YL:site\\." +
+        escapeRegExp(key) +
+        "-->)",
+      "g"
+    );
+    if (reFooterCopy.test(FOOTER_INNER)) {
+      const resolved = escapeHtml(resolveSiteFooterCopy(CONTENT.site, key));
+      FOOTER_INNER = FOOTER_INNER.replace(reFooterCopy, function (match, open, close) {
+        return open + resolved + close;
+      });
+    }
+  });
 
   const FOOTER_BLOCK = '<footer class="site-footer">\n' + FOOTER_INNER + "\n</footer>";
   /* welcome.html is the post-signup confirmation page, so omit the redundant
@@ -8265,6 +8338,17 @@ function buildSiteData() {
                     : undefined
               }) +
               "\n<!--/YL:site.logoDesktop-->"
+            );
+          }
+          if (Object.hasOwn(SITE_FOOTER_COPY_DEFAULTS, key)) {
+            return (
+              "<!--YL:site." +
+              key +
+              "-->" +
+              escapeHtml(resolveSiteFooterCopy(site, key)) +
+              "<!--/YL:site." +
+              key +
+              "-->"
             );
           }
           if (site[key] !== undefined) {
@@ -11704,6 +11788,7 @@ function renderProductPdpHtml(
       : "") +
     '  <script src="/assets/js/product-compare.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/review-form.js?v=2.0" defer></script>\n' +
+    '  <script src="/assets/js/pdp-engine.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/main.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/cart.js" defer></script>\n' +
     '  <script src="/assets/js/buy-now.js" defer></script>\n' +
@@ -14080,6 +14165,10 @@ if (typeof module !== "undefined" && module.exports) {
     stripMarkersInsideAttributes: stripMarkersInsideAttributes,
     formspreeAction: formspreeAction,
     newsletterAction: newsletterAction,
+    SITE_FOOTER_COPY_DEFAULTS: SITE_FOOTER_COPY_DEFAULTS,
+    resolveSiteFooterCopy: resolveSiteFooterCopy,
+    CONTACT_PLACEHOLDER_DEFAULTS: CONTACT_PLACEHOLDER_DEFAULTS,
+    setControlPlaceholder: setControlPlaceholder,
     setFormAction: setFormAction,
     generateRssFeed: generateRssFeed,
     generateMerchantFeed: generateMerchantFeed,
@@ -14143,6 +14232,7 @@ if (typeof module !== "undefined" && module.exports) {
     gitHistoryIsComplete: gitHistoryIsComplete,
     formatEventMapDestination: formatEventMapDestination,
     resolveEventDetails: resolveEventDetails,
+    renderEventCardBodyHtml: renderEventCardBodyHtml,
     escapeRegExp: escapeRegExp,
     locationPartPattern: locationPartPattern,
     quizParamName: quizParamName,

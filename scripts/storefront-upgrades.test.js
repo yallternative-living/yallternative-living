@@ -944,10 +944,10 @@ async function run() {
   );
 
   check('Global Search renderResults emits data-i18n-tpl="tpl.priceFrom" via priceFromHTML', () => {
-    const mainSrc = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
-    const renderIdx = mainSrc.indexOf("var searchFrom = pricePrefixFrom(prod);");
+    const searchSrc = fs.readFileSync(path.join(ROOT, "assets/js/global-search.js"), "utf8");
+    const renderIdx = searchSrc.indexOf("var searchFrom = pricePrefixFrom(prod);");
     assert(renderIdx !== -1, "Global Search renderResults calls pricePrefixFrom(prod)");
-    const snippet = mainSrc.slice(renderIdx, renderIdx + 200);
+    const snippet = searchSrc.slice(renderIdx, renderIdx + 200);
     assert(
       snippet.includes("priceFromHTML(searchFrom)"),
       "Global Search renderResults uses priceFromHTML(searchFrom)"

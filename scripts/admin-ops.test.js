@@ -229,6 +229,37 @@ assert(
   "packing slip omits Gift Note box when gift_note is empty"
 );
 
+eq(
+  fulfillment.safeHttpUrl("https://tools.usps.com/go/TrackConfirmAction?tLabels=9400"),
+  "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400",
+  "admin safeHttpUrl preserves valid absolute https URL via shared helper"
+);
+eq(
+  fulfillment.safeHttpUrl("/track/123"),
+  "",
+  "admin safeHttpUrl rejects relative paths (requires absolute http/https)"
+);
+eq(
+  fulfillment.safeHttpUrl("javascript:alert(1)"),
+  "",
+  "admin safeHttpUrl rejects javascript: URLs"
+);
+eq(
+  fulfillment.formatOrderAmount("not-a-number", "usd"),
+  "$?",
+  "admin formatOrderAmount preserves $? fallback for non-finite amounts"
+);
+eq(
+  fulfillment.formatOrderAmount(4250, "usd"),
+  "$42.50",
+  "admin formatOrderAmount delegates finite amounts to shared helper"
+);
+eq(
+  fulfillment.shortOrderRef("cs_live_1234567890abcdef"),
+  "90ABCDEF",
+  "admin shortOrderRef delegates to shared YL_ORDER_FULFILLMENT helper"
+);
+
 assert(
   fulfillment.matchesStatusFilter("delivered", "shipped") &&
     fulfillment.matchesStatusFilter("fulfilled", "shipped") &&
@@ -558,8 +589,17 @@ console.log("--- 4b. Live Inventory Prep, Steppers & Market Post Red-Team Checks
       !printSheetHtmlSrc.includes("setTimeout(") &&
       printSheetHtmlSrc.includes('"afterprint"') &&
       printSheetHtmlSrc.includes('"pagehide"') &&
-      printSheetHtmlSrc.includes('matchMedia("print")'),
-    "printSheetHtml uses event-driven cleanup (afterprint, pagehide, matchMedia) with no fixed setTimeout"
+      printSheetHtmlSrc.includes('matchMedia("print")') &&
+      printSheetHtmlSrc.includes(
+        'printMediaQuery.addEventListener("change", onPrintMediaChange)'
+      ) &&
+      printSheetHtmlSrc.includes(
+        'printMediaQuery.removeEventListener("change", onPrintMediaChange)'
+      ) &&
+      !printSheetHtmlSrc.includes("addListener") &&
+      !printSheetHtmlSrc.includes("removeListener") &&
+      !printSheetHtmlSrc.includes("usesLegacyMediaListener"),
+    "printSheetHtml uses event-driven cleanup (afterprint, pagehide, matchMedia addEventListener/removeEventListener) with no fixed setTimeout or legacy MediaQueryList fallbacks"
   );
 
   const wipeFnStart = fulfillmentSrc.indexOf("function wipeWorkspacePii(");
@@ -932,6 +972,43 @@ const adminSession = require("../admin/admin-session.js");
     fakeEventTarget
   );
   eq(received.length, 1, "unsubscribe stops further session-expired callbacks");
+
+  // ignoreSource filtering + unsubscribe for wrapped listener
+  const filteredReceived = [];
+  const unsubFiltered = adminSession.onSessionExpired(
+    (ev) => filteredReceived.push(ev.detail),
+    fakeEventTarget,
+    "cms-labels"
+  );
+  adminSession.notifySessionExpired(
+    { source: "cms-labels", status: 401, token: "gho_self" },
+    fakeEventTarget
+  );
+  eq(
+    filteredReceived.length,
+    0,
+    "onSessionExpired skips events whose detail.source matches ignoreSource"
+  );
+  adminSession.notifySessionExpired(
+    { source: "fulfillment", status: 401, token: "gho_other" },
+    fakeEventTarget
+  );
+  eq(
+    filteredReceived.length,
+    1,
+    "onSessionExpired delivers events from other sources when ignoreSource is set"
+  );
+  eq(
+    filteredReceived[0].source,
+    "fulfillment",
+    "filtered listener receives event detail from non-ignored source"
+  );
+  unsubFiltered();
+  adminSession.notifySessionExpired(
+    { source: "fulfillment", status: 401, token: "gho_after_unsub" },
+    fakeEventTarget
+  );
+  eq(filteredReceived.length, 1, "unsubscribe cleanly removes the wrapped ignoreSource listener");
 }
 
 // 6b. VM-based Orders & Fulfillment + Publish Now integration tests
@@ -1455,8 +1532,13 @@ function createFulfillmentHarness({ initialToken, fetchImpl, autoOpen = false })
     console
   };
 
+  const orderFulfillmentSrc = fs.readFileSync(
+    path.join(ROOT, "assets/js/order-fulfillment.js"),
+    "utf8"
+  );
   const sessionSrc = fs.readFileSync(path.join(ROOT, "admin/admin-session.js"), "utf8");
   const fulfillmentSrc = fs.readFileSync(path.join(ROOT, "admin/fulfillment.js"), "utf8");
+  vm.runInNewContext(orderFulfillmentSrc, sandbox, { filename: "assets/js/order-fulfillment.js" });
   vm.runInNewContext(sessionSrc, sandbox, { filename: "admin/admin-session.js" });
   vm.runInNewContext(fulfillmentSrc, sandbox, { filename: "admin/fulfillment.js" });
 

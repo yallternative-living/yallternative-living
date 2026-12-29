@@ -39,7 +39,7 @@
  * HOW SHE ACTUALLY HEARS ABOUT IT. She will never open a GitHub issue, so a
  * run with findings also renders an email -- same words, same tone -- for the
  * workflow to send through Resend, the provider the site already uses
- * (workers/submit-form.js). Rendering and the send/skip decision live here and
+ * (workers/routes/contact.js). Rendering and the send/skip decision live here and
  * are unit-tested; the network call is a separate CLI mode so the workflow can
  * keep RESEND_API_KEY on one step and nowhere else.
  *
@@ -866,7 +866,7 @@ function pendingLine(p) {
    The email.
 
    She will not open a GitHub issue. Resend is the provider the site already
-   uses (workers/submit-form.js), the sender is whatever address that account
+   uses (workers/routes/contact.js), the sender is whatever address that account
    has verified, and the recipient is the shop mailbox in content.json -- read
    at run time, never typed in here, so changing it in the CMS changes it here.
    --------------------------------------------------------------- */
