@@ -18,7 +18,12 @@
 
 const fs = require("fs");
 const path = require("path");
-const { DEFAULT_ROOT, resolveSveltiaPins } = require("./lib/sveltia-pins");
+const {
+  DEFAULT_ROOT,
+  SVELTIA_PINS_MANIFEST_REL,
+  resolveSveltiaPins,
+  writeSveltiaPinsManifest
+} = require("./lib/sveltia-pins");
 const buildSecurityHeaders = require("./build-security-headers");
 
 /**
@@ -101,6 +106,13 @@ function syncSveltia(options = {}) {
     console.log(`updated admin/config.yml ($schema -> @sveltia/cms@${pins.version})`);
   } else {
     console.log(`admin/config.yml already in sync (@sveltia/cms@${pins.version})`);
+  }
+
+  const manifestUpdated = writeSveltiaPinsManifest(pins, root);
+  if (manifestUpdated) {
+    console.log(`updated ${SVELTIA_PINS_MANIFEST_REL} (@sveltia/cms@${pins.version})`);
+  } else {
+    console.log(`${SVELTIA_PINS_MANIFEST_REL} already in sync (@sveltia/cms@${pins.version})`);
   }
 
   if (typeof runBuildHeaders === "function") {

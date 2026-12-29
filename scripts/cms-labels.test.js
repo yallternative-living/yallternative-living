@@ -4723,7 +4723,7 @@ assert(
 assert.strictEqual(
   cmsPublishParsed.name,
   "CMS Auto-Publisher",
-  "cms-publish.yml must keep workflow name 'CMS Auto-Publisher' for workflow_run listeners"
+  "cms-publish.yml must keep workflow name 'CMS Auto-Publisher'"
 );
 assert(
   typeof cmsPublishParsed["run-name"] === "string" &&

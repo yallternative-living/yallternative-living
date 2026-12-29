@@ -581,7 +581,7 @@ function run() {
   // (which omits `blob:`) and block the worker; without `'wasm-unsafe-eval'`,
   // `WebAssembly.instantiate()` fails with a CompileError. `'wasm-unsafe-eval'`
   // permits WebAssembly compilation only -- arbitrary JS `eval()` stays blocked.
-  var sveltiaPins = sveltiaPinsLib.resolveSveltiaPins(ROOT);
+  var sveltiaPins = sveltiaPinsLib.readSveltiaPinsManifest(ROOT);
   var sveltiaTransitiveCsp = sveltiaPins.transitiveOrigins.join(" ");
   var adminCsp = [
     "default-src 'self'",
@@ -807,7 +807,9 @@ function run() {
     "# The Node version for this build is pinned in .nvmrc (Netlify reads that\n" +
     "# ahead of every other source), not here -- one source of truth.\n" +
     "[build.environment]\n" +
-    '  NPM_FLAGS = "--omit=dev"\n\n' +
+    '  NPM_FLAGS = "--omit=dev"\n' +
+    '  PUPPETEER_SKIP_DOWNLOAD = "1"\n' +
+    '  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1"\n\n' +
     // ---- deploy-time HTML post-processing: OFF ----
     // See the CLEAN_URL_SKIP comment near the top of this script. Netlify's
     // post-processing re-serialised every page's HTML with single-quoted

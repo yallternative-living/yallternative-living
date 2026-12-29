@@ -233,10 +233,11 @@ if (npmUpdate) {
         (rule) =>
           rule &&
           rule["dependency-name"] === "@sveltia/cms" &&
-          !rule.versions &&
-          !rule["update-types"]
+          Array.isArray(rule["update-types"]) &&
+          rule["update-types"].includes("version-update:semver-minor") &&
+          rule["update-types"].includes("version-update:semver-patch")
       ),
-    "npm Dependabot entry ignores all @sveltia/cms updates"
+    "npm Dependabot entry ignores routine @sveltia/cms minor/patch updates"
   );
 }
 

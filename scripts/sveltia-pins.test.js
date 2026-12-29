@@ -16,10 +16,12 @@ const path = require("path");
 const yaml = require("js-yaml");
 
 const {
+  SVELTIA_PINS_MANIFEST_REL,
   TRANSITIVE_UNPKG_PACKAGES,
   computeSveltiaIntegrity,
   extractTransitiveUnpkgPins,
   resolveSveltiaPins,
+  readSveltiaPinsManifest,
   extractAdminScriptTag,
   extractAdminConfigSchemaVersion,
   verifyAdminCspPins
@@ -260,6 +262,16 @@ test("6. syncSveltia updates admin/index.html and admin/config.yml cleanly and i
     // Second run must be a no-op on HTML and YAML
     assert.strictEqual(updateAdminIndexHtml(updatedHtml, pins), updatedHtml);
     assert.strictEqual(updateAdminConfigYml(updatedYaml, pins), updatedYaml);
+
+    // Manifest must have been written and remain readable after node_modules/ is omitted
+    // (simulating Netlify's NPM_FLAGS="--omit=dev" deploy environment).
+    assert.ok(fs.existsSync(path.join(tmpDir, SVELTIA_PINS_MANIFEST_REL)));
+    fs.rmSync(path.join(tmpDir, "node_modules"), { recursive: true, force: true });
+    const manifestPins = readSveltiaPinsManifest(tmpDir);
+    assert.strictEqual(manifestPins.version, "5.27.1");
+    assert.strictEqual(manifestPins.integrity, expectedIntegrity);
+    assert.strictEqual(manifestPins.transitivePins["@sveltia/ui"], "0.113.4");
+    assert.deepStrictEqual(manifestPins.transitiveOrigins, pins.transitiveOrigins);
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }

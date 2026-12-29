@@ -10,6 +10,15 @@
 
 "use strict";
 
+const fs = require("fs");
+
+const SYSTEM_CHROME_CANDIDATES = Object.freeze([
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/usr/bin/google-chrome",
+  "/usr/bin/chromium",
+  "/usr/bin/chromium-browser"
+]);
+
 const DEFAULT_PUPPETEER_ARGS = Object.freeze([
   "--no-sandbox",
   "--disable-setuid-sandbox",
@@ -82,8 +91,29 @@ function buildPuppeteerLaunchOptions(overrides = {}, env = process.env) {
  * @returns {string}
  */
 function resolvePlaywrightChromiumPath() {
-  const { chromium } = require("playwright");
-  return chromium.executablePath();
+  let playwrightPath = "";
+  try {
+    const { chromium } = require("playwright");
+    playwrightPath = chromium.executablePath() || "";
+  } catch {
+    // Playwright unavailable or not installed; fall through to system Chrome candidates.
+  }
+  if (playwrightPath && fs.existsSync(playwrightPath)) {
+    return playwrightPath;
+  }
+  for (const candidate of SYSTEM_CHROME_CANDIDATES) {
+    if (fs.existsSync(candidate)) {
+      return candidate;
+    }
+  }
+  if (playwrightPath) {
+    throw new Error(
+      `Playwright Chromium binary not found at ${playwrightPath}. Run "npx playwright install chromium" (or set PUPPETEER_EXECUTABLE_PATH / CHROME_PATH).`
+    );
+  }
+  throw new Error(
+    'No Chromium binary found for puppeteer-core. Run "npx playwright install chromium" (or set PUPPETEER_EXECUTABLE_PATH / CHROME_PATH).'
+  );
 }
 
 /**

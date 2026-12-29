@@ -18,23 +18,19 @@ updates:
           - "minor"
           - "patch"
     ignore:
-      # @sveltia/cms requires coordinated 4-way version parity across
-      # package.json, admin/index.html, admin/config.yml, and
-      # scripts/build-security-headers.js (enforced by validate-cms-content.test.js).
-      - dependency-name: "@sveltia/cms"
-    commit-message:
-      prefix: "chore(deps)"
-    labels:
-      - "dependencies"
-    ignore:
       # Routine @sveltia/cms bumps require syncing admin/index.html SRI,
-      # admin/config.yml $schema, and transitive unpkg.com CSP pins via
-      # `npm run sync-sveltia`. Ignore routine minor/patch version updates
-      # while keeping GitHub security advisories visible.
+      # admin/config.yml $schema, scripts/lib/sveltia-pins.json, and
+      # transitive unpkg.com CSP pins via `npm run sync-sveltia`. Ignore
+      # routine minor/patch version updates while keeping major updates
+      # and GitHub security advisories visible.
       - dependency-name: "@sveltia/cms"
         update-types:
           - "version-update:semver-minor"
           - "version-update:semver-patch"
+    commit-message:
+      prefix: "chore(deps)"
+    labels:
+      - "dependencies"
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

@@ -3371,6 +3371,28 @@ try {
   }
 
   var sveltiaPins = sveltiaPinsLib.resolveSveltiaPins(ROOT);
+  try {
+    var committedPins = sveltiaPinsLib.readSveltiaPinsManifest(ROOT);
+    var manifestMatches =
+      committedPins.version === sveltiaPins.version &&
+      committedPins.integrity === sveltiaPins.integrity &&
+      committedPins.transitiveOrigins.join(" ") === sveltiaPins.transitiveOrigins.join(" ");
+    if (manifestMatches) {
+      ok(
+        sveltiaPinsLib.SVELTIA_PINS_MANIFEST_REL +
+          " matches local @sveltia/cms@" +
+          sveltiaPins.version +
+          " (safe for Netlify --omit=dev)"
+      );
+    } else {
+      fail(
+        sveltiaPinsLib.SVELTIA_PINS_MANIFEST_REL + " drift",
+        "committed manifest disagrees with local node_modules/@sveltia/cms -- run npm run sync-sveltia"
+      );
+    }
+  } catch (manifestErr) {
+    fail(sveltiaPinsLib.SVELTIA_PINS_MANIFEST_REL + " parity", manifestErr.message);
+  }
   var adminIndexText = fs.readFileSync(path.join(ROOT, "admin/index.html"), "utf8");
   var adminScriptTag = sveltiaPinsLib.extractAdminScriptTag(adminIndexText);
   if (!adminScriptTag) {

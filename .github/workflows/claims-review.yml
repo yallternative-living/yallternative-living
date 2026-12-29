@@ -50,7 +50,8 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' &&
-        github.event.head_commit.author.name != 'github-actions[bot]')
+        github.event.head_commit.author.name != 'github-actions[bot]' &&
+        github.event.head_commit.author.name != 'Y''allternative CMS Publisher')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

@@ -416,8 +416,102 @@ function verifyAdminCspPins(csp, pins, sourceLabel) {
   return { ok: errors.length === 0, errors };
 }
 
+const SVELTIA_PINS_MANIFEST_REL = path.join("scripts", "lib", "sveltia-pins.json");
+
+/**
+ * Serializes resolved Sveltia pins into the committed manifest format read by
+ * scripts/build-security-headers.js during Netlify deploys (where
+ * NPM_FLAGS="--omit=dev" omits node_modules/@sveltia/cms).
+ *
+ * @param {ReturnType<typeof resolveSveltiaPins>} pins
+ * @returns {string}
+ */
+function formatSveltiaPinsManifest(pins) {
+  const orderedTransitive = {};
+  for (const pkg of TRANSITIVE_UNPKG_PACKAGES) {
+    orderedTransitive[pkg] = pins.transitivePins[pkg];
+  }
+  const payload = {
+    version: pins.version,
+    integrity: pins.integrity,
+    transitivePins: orderedTransitive
+  };
+  return JSON.stringify(payload, null, 2) + "\n";
+}
+
+/**
+ * Hydrates a full Sveltia pins object from the committed manifest JSON
+ * (scripts/lib/sveltia-pins.json) without touching node_modules/.
+ * Safe to call under Netlify's `NPM_FLAGS="--omit=dev"`.
+ *
+ * @param {string} [root]
+ */
+function readSveltiaPinsManifest(root = DEFAULT_ROOT) {
+  const pkgVersion = readPackageSveltiaVersion(root);
+  const manifestPath = path.join(root, SVELTIA_PINS_MANIFEST_REL);
+  if (!fs.existsSync(manifestPath)) {
+    throw new Error(
+      `Missing ${manifestPath}. Run "npm run sync-sveltia" to generate the committed Sveltia pin manifest.`
+    );
+  }
+  const raw = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  if (!raw || typeof raw !== "object") {
+    throw new Error(`Invalid JSON object in ${manifestPath}. Run "npm run sync-sveltia".`);
+  }
+  if (raw.version !== pkgVersion) {
+    throw new Error(
+      `Stale ${SVELTIA_PINS_MANIFEST_REL}: manifest pins ${raw.version} but package.json pins ${pkgVersion}. Run "npm run sync-sveltia".`
+    );
+  }
+  if (typeof raw.integrity !== "string" || !/^sha384-[A-Za-z0-9+/=]+$/.test(raw.integrity)) {
+    throw new Error(`Invalid SHA-384 integrity in ${manifestPath}. Run "npm run sync-sveltia".`);
+  }
+  const transitivePins = {};
+  for (const pkg of TRANSITIVE_UNPKG_PACKAGES) {
+    const ver = raw.transitivePins && raw.transitivePins[pkg];
+    if (typeof ver !== "string" || !/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(ver)) {
+      throw new Error(
+        `Missing or invalid transitive pin for "${pkg}" in ${manifestPath}. Run "npm run sync-sveltia".`
+      );
+    }
+    transitivePins[pkg] = ver;
+  }
+  const transitiveOrigins = TRANSITIVE_UNPKG_PACKAGES.map(
+    (pkg) => `https://unpkg.com/${pkg}@${transitivePins[pkg]}/`
+  );
+  return {
+    version: raw.version,
+    scriptUrl: `https://unpkg.com/@sveltia/cms@${raw.version}/dist/sveltia-cms.js`,
+    schemaUrl: `https://unpkg.com/@sveltia/cms@${raw.version}/schema/sveltia-cms.json`,
+    integrity: raw.integrity,
+    distOrigin: `https://unpkg.com/@sveltia/cms@${raw.version}/dist/`,
+    packageOrigin: `https://unpkg.com/@sveltia/cms@${raw.version}/`,
+    packageJsonUrl: "https://unpkg.com/@sveltia/cms/package.json",
+    transitivePins,
+    transitiveOrigins
+  };
+}
+
+/**
+ * Writes scripts/lib/sveltia-pins.json if changed; returns whether it changed.
+ *
+ * @param {ReturnType<typeof resolveSveltiaPins>} pins
+ * @param {string} [root]
+ * @returns {boolean}
+ */
+function writeSveltiaPinsManifest(pins, root = DEFAULT_ROOT) {
+  const manifestPath = path.join(root, SVELTIA_PINS_MANIFEST_REL);
+  const next = formatSveltiaPinsManifest(pins);
+  const prev = fs.existsSync(manifestPath) ? fs.readFileSync(manifestPath, "utf8") : null;
+  if (prev === next) return false;
+  fs.mkdirSync(path.dirname(manifestPath), { recursive: true });
+  fs.writeFileSync(manifestPath, next, "utf8");
+  return true;
+}
+
 module.exports = {
   DEFAULT_ROOT,
+  SVELTIA_PINS_MANIFEST_REL,
   TRANSITIVE_UNPKG_PACKAGES,
   readPackageSveltiaVersion,
   readInstalledSveltiaVersion,
@@ -425,6 +519,9 @@ module.exports = {
   extractEmbeddedDependencyMap,
   extractTransitiveUnpkgPins,
   resolveSveltiaPins,
+  formatSveltiaPinsManifest,
+  readSveltiaPinsManifest,
+  writeSveltiaPinsManifest,
   extractAdminScriptTag,
   extractAdminConfigSchemaVersion,
   parseCspDirectives,

@@ -45,6 +45,8 @@
 # ahead of every other source), not here -- one source of truth.
 [build.environment]
   NPM_FLAGS = "--omit=dev"
+  PUPPETEER_SKIP_DOWNLOAD = "1"
+  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1"
 
 # Deploy-time HTML post-processing is OFF. Netlify's Pretty URLs pass
 # re-serialises every page and re-quotes attributes with single quotes,

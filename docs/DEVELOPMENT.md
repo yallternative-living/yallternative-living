@@ -185,21 +185,27 @@ list of npm scripts, verification gates, and `.github/workflows/` jobs, see
 [`AGENTS.md`](../AGENTS.md).
 
 **Code style (dev-time only, also optional):** `npm install` also pulls
-in ESLint and Prettier for the hand-written JS in `scripts/` and
-`assets/js/`. Neither is required to edit or deploy the site, but both
-run in CI (`.github/workflows/test.yml`) alongside `npm test`, so a PR
-that introduces a real lint error or an unformatted file will show a
-failing check.
+in ESLint and Prettier for all hand-authored JS/MJS across `scripts/`,
+`assets/js/`, `admin/`, `workers/`, `cms-auth/`, `sw.js`, and
+`eslint.config.mjs`. Neither is required to edit or deploy the site, but
+both run in CI (`.github/workflows/test.yml`) alongside `npm test`, so a
+PR that introduces a real lint error or an unformatted file will show a
+failing check. To run the headless browser suites locally after
+`npm install`, install Playwright's Chromium once with
+`npx playwright install chromium` (and `firefox webkit` for
+`npm run test:cross-browser`).
 
 ```
-npm run lint            # ESLint (--max-warnings 0): scripts/, assets/js/, admin/, workers/, cms-auth/, sw.js, eslint.config.mjs
-npm run format           # Prettier, writes fixes in place (scripts/ + assets/js/)
+npm run lint             # ESLint (--max-warnings 0): scripts/, assets/js/, admin/, workers/, cms-auth/, sw.js, eslint.config.mjs
+npm run format           # Prettier, writes fixes in place (all hand-authored JS/MJS)
 npm run format:check     # Prettier, fails without writing (what CI runs)
 ```
 
-`format` is scoped to `scripts/**/*.js` and `assets/js/*.js` only --
-HTML, CSS, JSON, and markdown in this project are intentionally left to
-hand-formatting, not Prettier's opinions.
+`format` covers all hand-authored JS/MJS paths (`scripts/**/*.js`,
+`assets/js/**/*.js`, `admin/**/*.js`, `workers/**/*.js`, `cms-auth/**/*.js`,
+`sw.js`, `eslint.config.mjs`, skipping generated data files listed in
+`.prettierignore`) -- HTML, CSS, JSON, and markdown in this project are
+intentionally left to hand-formatting, not Prettier's opinions.
 
 ## 3. Design system (do not hand-roll new colors/fonts, use these)
 

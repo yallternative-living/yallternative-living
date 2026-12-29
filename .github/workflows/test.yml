@@ -244,13 +244,13 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright${{ matrix.shard == 1 && '' || '-chromium' }}-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          key: ${{ matrix.shard == 1 && 'playwright' || 'playwright-chromium' }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
           # Without restore-keys, any lockfile change is a total cache miss and
           # browsers are re-downloaded. Prefix matches reuse the last run's
           # binaries and let `playwright install` fetch only what moved.
           restore-keys: |
-            playwright${{ matrix.shard == 1 && '' || '-chromium' }}-${{ runner.os }}-
-            playwright-${{ runner.os }}-
+            ${{ matrix.shard == 1 && 'playwright' || 'playwright-chromium' }}-${{ runner.os }}-${{ runner.arch }}-
+            playwright-${{ runner.os }}-${{ runner.arch }}-
       # Left unconditional even on a cache hit: the download is skipped but the
       # system libraries browsers need are not part of the cache.
       - name: Install Playwright engines
@@ -284,9 +284,9 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
           restore-keys: |
-            playwright-${{ runner.os }}-
+            playwright-${{ runner.os }}-${{ runner.arch }}-
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run test:cross-browser
 

@@ -6797,7 +6797,8 @@ function checkLocalQaAndHooksParity(root, { ok, fail }) {
     const runMatch = /^\s*(?:-\s*)?run:\s*(.+?)\s*$/.exec(line);
     if (!runMatch) continue;
     const cmd = runMatch[1].trim();
-    if (/^npm (?:run [a-zA-Z0-9:_-]+|test)$/.test(cmd)) {
+    // Skip network-only `npm run audit:deps` so local pre-push `qa:local` stays offline-safe.
+    if (/^npm (?:run [a-zA-Z0-9:_-]+|test)$/.test(cmd) && cmd !== "npm run audit:deps") {
       ciQaGates.push(cmd);
     }
   }

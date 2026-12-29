@@ -227,6 +227,10 @@ console.log("\n--- The workflow runs the shards the plan makes ---");
     "integration caches ~/.cache/ms-playwright on every shard (not gated to shard 1)"
   );
   ok(
+    !/&&\s*''\s*\|\|/.test(integrationBlock),
+    "integration cache key expression avoids falsy empty-string ternary branch"
+  );
+  ok(
     /if: matrix\.shard != 1\n\s*run: npx playwright install --with-deps chromium\b/.test(
       integrationBlock
     ),
