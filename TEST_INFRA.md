@@ -24,9 +24,12 @@ enforced by `scripts/qa-check.js`.
 ## Test Architecture
 
 Every suite is named for the pool it belongs to. `*.browser.test.js` drives a
-real Chromium (Puppeteer) or all three Playwright engines; everything else is
-Node-only. The naming is the contract the runners glob on, and it is why the CI
-`qa` job can set `PUPPETEER_SKIP_DOWNLOAD` and still pass.
+real browser via Playwright or the legacy `puppeteer-core` harness (which shares
+Playwright's cached Chromium binary through `scripts/lib/puppeteer-launch.js`);
+everything else is Node-only. **New browser scripts and `*.browser.test.js`
+suites must use Playwright** so the legacy Puppeteer footprint does not grow.
+The naming is the contract the runners glob on, and it is why the CI `qa` job
+can set `PUPPETEER_SKIP_DOWNLOAD` and still pass.
 
 - **Unit pool**, `npm test` -> `scripts/run-test.js`, which runs BOTH of:
   - `scripts/run-unit-tests.js`: every `scripts/*.test.js` that is not

@@ -3,9 +3,9 @@
  *
  * Centralizes container-safe Chromium flags, headless mode, and optional
  * executable path resolution so CI/container adjustments happen in one place.
- * `puppeteer` is required lazily inside `launchBrowser()` so Node-only unit
- * tests can import `buildPuppeteerLaunchOptions()` safely when
- * `PUPPETEER_SKIP_DOWNLOAD` is set.
+ * `puppeteer-core` and `playwright` are required lazily inside `launchBrowser()`
+ * so Node-only unit tests can import `buildPuppeteerLaunchOptions()` safely
+ * without requiring a browser binary.
  */
 
 "use strict";
@@ -76,19 +76,43 @@ function buildPuppeteerLaunchOptions(overrides = {}, env = process.env) {
 }
 
 /**
- * Launches a Puppeteer browser using the centralized launch defaults plus any
- * explicit per-caller overrides.
+ * Resolves Playwright's cached Chromium binary path lazily so Node-only unit
+ * tests do not touch Playwright or require a browser binary at import time.
+ *
+ * @returns {string}
+ */
+function resolvePlaywrightChromiumPath() {
+  const { chromium } = require("playwright");
+  return chromium.executablePath();
+}
+
+/**
+ * Launches a Puppeteer browser using `puppeteer-core` with the centralized
+ * launch defaults plus any explicit per-caller overrides. Falls back to
+ * Playwright's cached Chromium binary when no explicit `executablePath`,
+ * `PUPPETEER_EXECUTABLE_PATH`, or `CHROME_PATH` is configured.
  *
  * @param {object} [overrides]
- * @returns {Promise<import("puppeteer").Browser>}
+ * @param {object} [deps] Optional dependency overrides for unit testing.
+ * @returns {Promise<import("puppeteer-core").Browser>}
  */
-function launchBrowser(overrides) {
-  const puppeteer = require("puppeteer");
-  return puppeteer.launch(buildPuppeteerLaunchOptions(overrides));
+function launchBrowser(overrides, deps) {
+  const puppeteer = (deps && deps.puppeteer) || require("puppeteer-core");
+  const launchOpts = buildPuppeteerLaunchOptions(overrides, deps && deps.env);
+  if (!launchOpts.executablePath) {
+    const resolvePath =
+      (deps && deps.resolvePlaywrightChromiumPath) || resolvePlaywrightChromiumPath;
+    const playwrightPath = resolvePath();
+    if (typeof playwrightPath === "string" && playwrightPath.trim()) {
+      launchOpts.executablePath = playwrightPath;
+    }
+  }
+  return puppeteer.launch(launchOpts);
 }
 
 module.exports = {
   DEFAULT_PUPPETEER_ARGS,
   buildPuppeteerLaunchOptions,
+  resolvePlaywrightChromiumPath,
   launchBrowser
 };
