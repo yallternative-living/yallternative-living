@@ -5593,5 +5593,148 @@ assert(
   );
 })();
 
+/* renderEventCardBodyHtml: shared .card-body helper for past and upcoming events */
+(function eventCardBodyHelperTests() {
+  assert(
+    typeof buildScript.renderEventCardBodyHtml === "function",
+    "renderEventCardBodyHtml is exported"
+  );
+
+  const calSvg =
+    '<svg class="yl-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>';
+  const pinSvg =
+    '<svg class="yl-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"></path><circle cx="12" cy="10" r="3"></circle></svg>';
+
+  /* 1. Past-event rendering: 12-space indent, no defaultCategory, trims trailing invitation */
+  const pastHtml = buildScript.renderEventCardBodyHtml(
+    {
+      name: "Holiday & Craft Market",
+      type: "Holiday Market",
+      date: "2026-12-19",
+      dateLabel: "December 19, 2026 · Saturday, 11am–3pm",
+      location: "Travelers Rest, SC",
+      venue: "Trailblazer Park",
+      address: "235 Trailblazer Dr, Travelers Rest, SC",
+      note: "Handmade salves & soaks. Come find our table."
+    },
+    { indent: "            ", trimPastInvitation: true }
+  );
+  eq(
+    pastHtml,
+    '            <div class="card-body">\n' +
+      '              <span class="card-cat">Holiday Market</span>\n' +
+      "              <h3>Holiday &amp; Craft Market</h3>\n" +
+      '              <p class="event-date"><time datetime="2026-12-19">' +
+      calSvg +
+      " December 19, 2026 · Saturday, 11am–3pm</time></p>\n" +
+      '              <p class="event-location"><span class="event-venue-name">' +
+      pinSvg +
+      " Travelers Rest, SC</span></p>\n" +
+      '              <p class="event-venue-address"><span class="event-place">Trailblazer Park</span> <span class="event-addr-divider" aria-hidden="true">·</span> <span class="event-street">235 Trailblazer Dr</span></p>\n' +
+      '              <p class="event-desc">Handmade salves &amp; soaks.</p>\n' +
+      "            </div>\n",
+    "renderEventCardBodyHtml renders past event with 12-space indent, both venue+street, and trimmed past invitation"
+  );
+
+  /* 2. Past-event note that is ONLY the invitation omits .event-desc completely */
+  const pastOnlyInvite = buildScript.renderEventCardBodyHtml(
+    {
+      name: "Autumn Pop-Up",
+      date: "2026-10-10",
+      dateLabel: "October 10, 2026",
+      note: "  come find our table  "
+    },
+    { indent: "            ", trimPastInvitation: true }
+  );
+  assert(
+    !pastOnlyInvite.includes('class="event-desc"') &&
+      !pastOnlyInvite.includes('class="card-cat"') &&
+      !pastOnlyInvite.includes('class="event-location"') &&
+      !pastOnlyInvite.includes('class="event-venue-address"'),
+    "renderEventCardBodyHtml omits empty category, location, venue/street, and trimmed-to-empty description"
+  );
+
+  /* 3. Upcoming-event rendering: 10-space indent, defaultCategory fallback, preserves invitation, includes actionsHtml */
+  const actionsHtml =
+    '            <div class="event-actions-row">\n' +
+    '              <div class="event-cta-main">\n' +
+    '                <a class="btn btn-primary btn-sm btn-block" href="shop.html?pickup_market=spring-fest#shop-catalog">Reserve / Pick Up at This Booth</a>\n' +
+    "              </div>\n" +
+    "            </div>\n";
+  const upcomingHtml = buildScript.renderEventCardBodyHtml(
+    {
+      id: "spring-fest",
+      name: "Spring Fest",
+      date: "2027-04-12",
+      dateLabel: "April 12, 2027",
+      location: "Landrum, SC",
+      venue: "Depot Park",
+      address: "100 Main St, Landrum, SC",
+      note: "Fresh batches. Come find our table."
+    },
+    {
+      indent: "          ",
+      defaultCategory: "Pop-Up Market",
+      actionsHtml: actionsHtml
+    }
+  );
+  eq(
+    upcomingHtml,
+    '          <div class="card-body">\n' +
+      '            <span class="card-cat">Pop-Up Market</span>\n' +
+      "            <h3>Spring Fest</h3>\n" +
+      '            <p class="event-date"><time datetime="2027-04-12">' +
+      calSvg +
+      " April 12, 2027</time></p>\n" +
+      '            <p class="event-location"><span class="event-venue-name">' +
+      pinSvg +
+      " Landrum, SC</span></p>\n" +
+      '            <p class="event-venue-address"><span class="event-place">Depot Park</span> <span class="event-addr-divider" aria-hidden="true">·</span> <span class="event-street">100 Main St</span></p>\n' +
+      '            <p class="event-desc">Fresh batches. Come find our table.</p>\n' +
+      actionsHtml +
+      "          </div>\n",
+    "renderEventCardBodyHtml renders upcoming event with 10-space indent, defaultCategory, full note, and actionsHtml"
+  );
+
+  /* 4. Venue-only and street-only branches of venueAddressHtml */
+  const venueOnlyHtml = buildScript.renderEventCardBodyHtml(
+    {
+      name: "Venue Only Market",
+      type: "Artisan Fair",
+      date: "2027-05-01",
+      dateLabel: "May 1, 2027",
+      venue: "Aurora Farms"
+    },
+    { indent: "          ", defaultCategory: "Pop-Up Market" }
+  );
+  assert(
+    venueOnlyHtml.includes('<span class="card-cat">Artisan Fair</span>') &&
+      venueOnlyHtml.includes(
+        '            <p class="event-venue-address"><span class="event-place">Aurora Farms</span></p>\n'
+      ) &&
+      !venueOnlyHtml.includes("event-addr-divider") &&
+      !venueOnlyHtml.includes("event-street"),
+    "renderEventCardBodyHtml renders venue-only branch without divider or street and prefers ev.type over defaultCategory"
+  );
+
+  const streetOnlyHtml = buildScript.renderEventCardBodyHtml(
+    {
+      name: "Street Only Market",
+      date: "2027-05-08",
+      dateLabel: "May 8, 2027",
+      address: "420 Trade St"
+    },
+    { indent: "            " }
+  );
+  assert(
+    streetOnlyHtml.includes(
+      '              <p class="event-venue-address"><span class="event-street">420 Trade St</span></p>\n'
+    ) &&
+      !streetOnlyHtml.includes("event-addr-divider") &&
+      !streetOnlyHtml.includes("event-place"),
+    "renderEventCardBodyHtml renders street-only branch without divider or place"
+  );
+})();
+
 console.log(`\nbuild-site-data.test.js: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
