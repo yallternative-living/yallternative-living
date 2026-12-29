@@ -12,8 +12,10 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const { createStaticServer, listenLoopback } = require("./serve.js");
+const { readPackageSveltiaVersion } = require("./lib/sveltia-pins.js");
 
 const ROOT_DIR = path.resolve(__dirname, "..");
+const SVELTIA_CMS_VERSION = readPackageSveltiaVersion(ROOT_DIR);
 
 const MOCK_REPO_FILES = [
   "assets/data/products/cleansing-spray.json",
@@ -226,7 +228,7 @@ function installGitHubMock(page, tree, { commitOid = "deadbeef1234" } = {}) {
         status: 200,
         headers: CORS_HEADERS,
         contentType: "application/json",
-        body: JSON.stringify({ name: "@sveltia/cms", version: "5.26.2" })
+        body: JSON.stringify({ name: "@sveltia/cms", version: SVELTIA_CMS_VERSION })
       });
     }
     const localSveltiaMatch = url.match(

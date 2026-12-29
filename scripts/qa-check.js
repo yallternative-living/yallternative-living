@@ -32,6 +32,7 @@ var { renderMarkdown, markdownToPlainText } = require("../assets/js/markdown.js"
 var cmsRules = require("../admin/cms-validation-rules.js");
 var repoHygiene = require("./lib/repo-hygiene.js");
 var docParity = require("./lib/doc-parity.js");
+var sveltiaPinsLib = require("./lib/sveltia-pins.js");
 
 var DEFAULT_ROOT = path.join(__dirname, "..");
 var cliArgs = process.argv.slice(2);
@@ -3360,6 +3361,111 @@ try {
     );
   } else if (adminCspHeaders) {
     ok("/admin/* CSP is a distinct policy from the main site's CSP (not accidentally reused)");
+  }
+
+  var sveltiaPins = sveltiaPinsLib.resolveSveltiaPins(ROOT);
+  var adminIndexText = fs.readFileSync(path.join(ROOT, "admin/index.html"), "utf8");
+  var adminScriptTag = sveltiaPinsLib.extractAdminScriptTag(adminIndexText);
+  if (!adminScriptTag) {
+    fail(
+      "admin/index.html @sveltia/cms <script> tag",
+      "could not locate https://unpkg.com/@sveltia/cms@.../dist/sveltia-cms.js"
+    );
+  } else {
+    if (adminScriptTag.version === sveltiaPins.version) {
+      ok("admin/index.html @sveltia/cms@" + adminScriptTag.version + " matches package.json");
+    } else {
+      fail(
+        "admin/index.html @sveltia/cms version drift",
+        "found " +
+          adminScriptTag.version +
+          ", expected " +
+          sveltiaPins.version +
+          " -- run npm run sync-sveltia"
+      );
+    }
+    if (adminScriptTag.integrity === sveltiaPins.integrity) {
+      ok(
+        "admin/index.html @sveltia/cms SHA-384 integrity matches local node_modules/@sveltia/cms/dist/sveltia-cms.js"
+      );
+    } else {
+      fail(
+        "admin/index.html @sveltia/cms SHA-384 integrity drift",
+        "found " +
+          (adminScriptTag.integrity || "none") +
+          ", expected " +
+          sveltiaPins.integrity +
+          " -- run npm run sync-sveltia"
+      );
+    }
+    if (adminScriptTag.crossorigin === "anonymous") {
+      ok('admin/index.html @sveltia/cms script sets crossorigin="anonymous"');
+    } else {
+      fail(
+        "admin/index.html @sveltia/cms crossorigin attribute",
+        'expected crossorigin="anonymous", got ' + JSON.stringify(adminScriptTag.crossorigin)
+      );
+    }
+  }
+
+  var adminConfigText = fs.readFileSync(path.join(ROOT, "admin/config.yml"), "utf8");
+  var adminSchemaVer = sveltiaPinsLib.extractAdminConfigSchemaVersion(adminConfigText);
+  if (adminSchemaVer === sveltiaPins.version) {
+    ok("admin/config.yml $schema @sveltia/cms@" + adminSchemaVer + " matches package.json");
+  } else {
+    fail(
+      "admin/config.yml $schema version drift",
+      "found " +
+        (adminSchemaVer || "none") +
+        ", expected " +
+        sveltiaPins.version +
+        " -- run npm run sync-sveltia"
+    );
+  }
+
+  if (adminCspHeaders) {
+    var headersPinCheck = sveltiaPinsLib.verifyAdminCspPins(
+      adminCspHeaders,
+      sveltiaPins,
+      "_headers"
+    );
+    if (headersPinCheck.ok) {
+      ok(
+        "_headers /admin/* CSP matches @sveltia/cms@" +
+          sveltiaPins.version +
+          " and all " +
+          sveltiaPinsLib.TRANSITIVE_UNPKG_PACKAGES.length +
+          " transitive unpkg.com pins"
+      );
+    } else {
+      headersPinCheck.errors.forEach(function (errMsg) {
+        fail("_headers /admin/* CSP Sveltia pin parity", errMsg + " -- run npm run sync-sveltia");
+      });
+    }
+  }
+
+  if (adminCspNetlify) {
+    var netlifyPinCheck = sveltiaPinsLib.verifyAdminCspPins(
+      adminCspNetlify,
+      sveltiaPins,
+      "netlify.toml"
+    );
+    if (netlifyPinCheck.ok) {
+      ok(
+        "netlify.toml /admin/* CSP matches @sveltia/cms@" +
+          sveltiaPins.version +
+          " and all " +
+          sveltiaPinsLib.TRANSITIVE_UNPKG_PACKAGES.length +
+          " transitive unpkg.com pins"
+      );
+    } else {
+      netlifyPinCheck.errors.forEach(function (errMsg) {
+        fail(
+          "netlify.toml /admin/* CSP Sveltia pin parity",
+          errMsg + " -- run npm run sync-sveltia"
+        );
+      });
+    }
   }
 } catch (e) {
   fail("admin CSP sync check", e.message);
