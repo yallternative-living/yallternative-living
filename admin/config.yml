@@ -1916,7 +1916,6 @@ singletons:
   - divider: true
   - name: content
     label: "Site Settings"
-    admin: true
     # Adds a "View on Live Site" button to this section's editor.
     preview_path: "index.html"
     icon: tune
@@ -3277,7 +3276,6 @@ singletons:
   # ==================================================================
   - name: quiz
     label: "Quiz"
-    admin: true
     # Adds a "View on Live Site" button to this section's editor.
     preview_path: "shop.html"
     icon: quiz

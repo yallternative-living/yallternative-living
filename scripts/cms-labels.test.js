@@ -9199,16 +9199,16 @@ assert(
       .map((s) => s.name);
     assert.deepStrictEqual(
       adminSingletons,
-      ["content", "quiz", "socialFeed"],
-      "technical singletons (content, quiz, socialFeed) set admin: true to move under Administration -> Site Settings"
+      ["socialFeed"],
+      "only Social Feed Backup sets admin: true to move under Administration -> Site Settings"
     );
     const everydaySingletons = freshConfig.singletons
       .filter((s) => s && !s.divider && s.admin !== true)
       .map((s) => s.name);
     assert.deepStrictEqual(
       everydaySingletons,
-      ["storeConfig", "events", "reviews"],
-      "everyday store operations singletons remain in the primary sidebar"
+      ["storeConfig", "events", "reviews", "content", "quiz"],
+      "Store Operations, Site Settings, and Quiz remain directly visible in the primary sidebar"
     );
     const storeConfigSingleton = freshConfig.singletons.find((s) => s && s.name === "storeConfig");
     const salesField = storeConfigSingleton.fields.find((f) => f && f.name === "sales");
