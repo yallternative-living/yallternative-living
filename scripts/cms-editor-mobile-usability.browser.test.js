@@ -59,9 +59,119 @@ function readAdminCsp() {
   return match[1].trim();
 }
 
+const MOTO_G5_PORTRAIT = {
+  width: 360,
+  height: 640,
+  deviceScaleFactor: 3,
+  isMobile: true,
+  hasTouch: true
+};
+
+const MOTO_G5_LANDSCAPE = {
+  width: 640,
+  height: 360,
+  deviceScaleFactor: 3,
+  isMobile: true,
+  hasTouch: true
+};
+
+const MOCK_FULFILLMENT_ORDERS = [
+  {
+    id: "cs_test_1001",
+    orderRef: "YL-1001",
+    created: 1766244600,
+    customer_email: "long.customer.email.address.for.testing@example-domain.com",
+    customer_name: "Alexandria Montgomery-Smith",
+    status: "processing",
+    delivery_method: "shipping",
+    gift_note: "Happy holidays! Hope you love the salve.",
+    items_json: JSON.stringify([
+      { id: "cleansing-spray", name: "Appalachian Pine & Sage Cleansing Spray (4 oz)", qty: 2 },
+      { id: "magnesium-salve", name: "Magnesium Muscle & Sleep Salve (2 oz)", qty: 1 }
+    ])
+  },
+  {
+    id: "cs_test_1002",
+    orderRef: "YL-1002",
+    created: 1766158200,
+    customer_email: "held.order@example.com",
+    customer_name: "Jordan Lee",
+    status: "processing",
+    fulfillment_hold: 1,
+    fulfillment_hold_reason: "Address verification requested before shipping.",
+    delivery_method: "shipping",
+    items_json: JSON.stringify([{ id: "cleansing-spray", name: "Cleansing Spray", qty: 1 }])
+  },
+  {
+    id: "cs_test_1003",
+    orderRef: "YL-1003",
+    created: 1766071800,
+    customer_email: "shipped@example.com",
+    customer_name: "Taylor Brooks",
+    status: "shipped",
+    carrier: "USPS",
+    tracking_number: "9400111899223456789012",
+    tracking_url: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400111899223456789012",
+    items_json: JSON.stringify([{ id: "cleansing-spray", name: "Cleansing Spray", qty: 1 }])
+  }
+];
+
+const MOCK_FULFILLMENT_INVENTORY = [
+  {
+    productId: "cleansing-spray",
+    name: "Appalachian Pine & Sage Cleansing Spray",
+    onHand: 4,
+    reserved: 1,
+    available: 3,
+    waitlistCount: 4
+  },
+  {
+    productId: "magnesium-salve",
+    name: "Magnesium Muscle & Sleep Salve",
+    onHand: 0,
+    reserved: 0,
+    available: 0,
+    waitlistCount: 9
+  },
+  {
+    productId: "whiskey-lip-balm",
+    name: "Whiskey Honey Lip Balm",
+    onHand: 20,
+    reserved: 2,
+    available: 18,
+    waitlistCount: 0
+  }
+];
+
 function installGitHubMock(page, tree) {
   page.on("request", (req) => {
     const url = req.url();
+    if (url.includes("/api/unfulfilled-orders")) {
+      return req.respond({
+        status: 200,
+        headers: CORS_HEADERS,
+        contentType: "application/json",
+        body: JSON.stringify({
+          orders: MOCK_FULFILLMENT_ORDERS.filter((o) => o.status !== "shipped")
+        })
+      });
+    }
+    if (url.includes("/api/fulfillment/orders")) {
+      return req.respond({
+        status: 200,
+        headers: CORS_HEADERS,
+        contentType: "application/json",
+        body: JSON.stringify({ orders: MOCK_FULFILLMENT_ORDERS })
+      });
+    }
+    if (url.includes("/api/fulfillment/inventory")) {
+      return req.respond({
+        status: 200,
+        headers: CORS_HEADERS,
+        contentType: "application/json",
+        body: JSON.stringify({ inventory: MOCK_FULFILLMENT_INVENTORY })
+      });
+    }
     if (!url.includes("api.github.com")) {
       return req.continue();
     }
@@ -298,14 +408,22 @@ async function auditControlFamilies(page, routeLabel) {
 
 async function verifyEditorScrollAndClaimsDismiss(page, label, isMobile) {
   // Sveltia CMS progressively renders fields as the scroll container moves down.
-  for (let step = 0; step < 12; step++) {
-    const hasProductId = await page.evaluate(() => {
+  // Step incrementally so short landscape viewports (e.g. 640x360) also intersect
+  // mid-form fields (Expand/Collapse, Replace Image, etc.) on the way to Product ID.
+  for (let step = 0; step < 40; step++) {
+    const done = await page.evaluate(() => {
       const content = document.querySelector(".app-shell .content");
-      if (content) content.scrollTop = content.scrollHeight;
+      if (!content) return false;
+      const maxTop = Math.max(0, content.scrollHeight - content.clientHeight);
+      if (content.scrollTop < maxTop - 2) {
+        const delta = Math.max(360, Math.floor(content.clientHeight * 0.9));
+        content.scrollTop = Math.min(maxTop, content.scrollTop + delta);
+        return false;
+      }
       return Boolean(document.querySelector('[data-key-path="id"] input'));
     });
-    if (hasProductId) break;
-    await new Promise((r) => setTimeout(r, 150));
+    if (done) break;
+    await new Promise((r) => setTimeout(r, 80));
   }
 
   const scrollCheck = await page.evaluate(() => {
@@ -1102,6 +1220,20 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
         }
       );
       await new Promise((r) => setTimeout(r, 450));
+      if (viewport.height < 500) {
+        for (let step = 0; step < 6; step++) {
+          const atBottom = await page.evaluate(() => {
+            const content = document.querySelector(".app-shell .content");
+            if (!content) return true;
+            const maxTop = Math.max(0, content.scrollHeight - content.clientHeight);
+            if (content.scrollTop >= maxTop - 2) return true;
+            content.scrollTop = Math.min(maxTop, content.scrollTop + 420);
+            return false;
+          });
+          if (atBottom) break;
+          await new Promise((r) => setTimeout(r, 80));
+        }
+      }
       multiRouteAudits.push(await auditControlFamilies(page, route.name));
     }
 
@@ -1650,8 +1782,12 @@ async function verifyCoarseTabletOverlays(browser, baseUrl, tree, viewport) {
   }
 }
 
-async function verifyLandscapePhoneDockAndDialog(browser, baseUrl, tree) {
-  const viewport = { width: 667, height: 375, hasTouch: true, isMobile: true };
+async function verifyLandscapePhoneDockAndDialog(
+  browser,
+  baseUrl,
+  tree,
+  viewport = { width: 667, height: 375, hasTouch: true, isMobile: true }
+) {
   const label = `landscape-phone ${viewport.width}x${viewport.height}`;
   const page = await browser.newPage();
   const pageErrors = [];
@@ -1768,7 +1904,231 @@ async function verifyLandscapePhoneDockAndDialog(browser, baseUrl, tree) {
     }
 
     console.log(
-      `  ✓ ${label}: dock maxHeight=${Math.round(audit.dockMaxHeight)}px, #unsaved-guard-dialog bounded (${Math.round(audit.overflowRect.height)}px <= 375px), scrollable, all 3 buttons >=44px & tappable`
+      `  ✓ ${label}: dock maxHeight=${Math.round(audit.dockMaxHeight)}px, #unsaved-guard-dialog bounded (${Math.round(audit.overflowRect.height)}px <= ${viewport.height}px), scrollable, all 3 buttons >=44px & tappable`
+    );
+  } finally {
+    await page.close();
+  }
+}
+
+async function verifyFulfillmentMobileErgonomics(browser, baseUrl, tree, viewport) {
+  const label = `fulfillment ${viewport.width}x${viewport.height}`;
+  const page = await browser.newPage();
+  const pageErrors = [];
+  page.on("pageerror", (err) => pageErrors.push(err.message));
+
+  await page.setRequestInterception(true);
+  installGitHubMock(page, tree);
+  await page.setViewport(viewport);
+  await page.evaluateOnNewDocument(() => {
+    localStorage.setItem(
+      "sveltia-cms.user",
+      JSON.stringify({
+        backendName: "github",
+        login: "savanna",
+        token: "gho_test_token"
+      })
+    );
+  });
+
+  try {
+    await page.goto(`${baseUrl}/admin/index.html#/collections`, {
+      waitUntil: "networkidle2",
+      timeout: 25000
+    });
+    await waitForVisibleInput(page, '.app-shell input[role="searchbox"]');
+    await new Promise((r) => setTimeout(r, 350));
+
+    // Verify .publish-now-status__link meets >= 44x44px touch target floor on mobile/touch
+    const statusLinkAudit = await page.evaluate(() => {
+      const pub = document.getElementById("publish-now-control");
+      const status = document.getElementById("publish-now-status");
+      if (!pub || !status) return { missing: true };
+      const prevPubHidden = pub.hidden;
+      const prevStatusHidden = status.hidden;
+      const prevHtml = status.innerHTML;
+      status.innerHTML =
+        'Publish check failed <a href="#publish-log" class="publish-now-status__link">View details</a>';
+      pub.hidden = false;
+      status.hidden = false;
+      const link = status.querySelector(".publish-now-status__link");
+      const r = link ? link.getBoundingClientRect() : null;
+      status.innerHTML = prevHtml;
+      status.hidden = prevStatusHidden;
+      pub.hidden = prevPubHidden;
+      return {
+        missing: false,
+        width: r ? r.width : 0,
+        height: r ? r.height : 0
+      };
+    });
+    if (statusLinkAudit.missing || statusLinkAudit.width < 43.5 || statusLinkAudit.height < 43.5) {
+      throw new Error(
+        `[${label}] .publish-now-status__link missing or below 44x44px: ${JSON.stringify(statusLinkAudit)}`
+      );
+    }
+
+    // Open Orders & Fulfillment workspace
+    await page.evaluate(() => {
+      const toggle = document.getElementById("fulfillment-toggle");
+      if (toggle) {
+        toggle.hidden = false;
+        toggle.click();
+      }
+    });
+    await page.waitForFunction(
+      () => {
+        const ws = document.getElementById("fulfillment-workspace");
+        return Boolean(ws && !ws.hidden && ws.querySelectorAll(".card").length >= 1);
+      },
+      { timeout: 10000 }
+    );
+    await new Promise((r) => setTimeout(r, 300));
+
+    const tabs = [
+      { id: "fulfillment-tab-unfulfilled", name: "To Ship", expectedCards: 2 },
+      { id: "fulfillment-tab-all", name: "All Orders", expectedCards: 3 },
+      { id: "fulfillment-tab-inventory", name: "Live Inventory", expectedCards: 3 }
+    ];
+
+    for (const tab of tabs) {
+      await page.click(`#${tab.id}`);
+      await page.waitForFunction(
+        (expected) => {
+          const ws = document.getElementById("fulfillment-workspace");
+          return Boolean(ws && ws.querySelectorAll(".card, .inventory-row").length >= expected);
+        },
+        { timeout: 10000 },
+        tab.expectedCards
+      );
+      await new Promise((r) => setTimeout(r, 250));
+
+      const audit = await page.evaluate(() => {
+        const ws = document.getElementById("fulfillment-workspace");
+        const panel = ws.querySelector(".fulfillment-workspace__panel");
+        const header = ws.querySelector(".fulfillment-workspace__header");
+        const body = ws.querySelector(".fulfillment-workspace__body");
+        const visible = (el) => {
+          const r = el.getBoundingClientRect();
+          return (
+            r.width > 0 &&
+            r.height > 0 &&
+            window.getComputedStyle(el).display !== "none" &&
+            !el.closest("[hidden]")
+          );
+        };
+        const controls = Array.from(ws.querySelectorAll("button, a, input, select"))
+          .filter(visible)
+          .map((el) => {
+            const r = el.getBoundingClientRect();
+            const cs = window.getComputedStyle(el);
+            return {
+              tag: el.tagName.toLowerCase(),
+              id: el.id || "",
+              cls: el.className || "",
+              text: (el.textContent || "").trim().slice(0, 30),
+              width: r.width,
+              height: r.height,
+              right: r.right,
+              fontSize: parseFloat(cs.fontSize)
+            };
+          });
+        return {
+          docScrollW: document.documentElement.scrollWidth,
+          docClientW: document.documentElement.clientWidth,
+          panelScrollW: panel.scrollWidth,
+          panelClientW: panel.clientWidth,
+          headerScrollW: header.scrollWidth,
+          headerClientW: header.clientWidth,
+          bodyScrollW: body.scrollWidth,
+          bodyClientW: body.clientWidth,
+          innerWidth: window.innerWidth,
+          controls
+        };
+      });
+
+      if (audit.docScrollW > audit.docClientW + 1) {
+        throw new Error(
+          `[${label} / ${tab.name}] Document horizontal overflow: ${audit.docScrollW} > ${audit.docClientW}`
+        );
+      }
+      if (audit.panelScrollW > audit.panelClientW + 1) {
+        throw new Error(
+          `[${label} / ${tab.name}] Workspace panel horizontal overflow: ${audit.panelScrollW} > ${audit.panelClientW}`
+        );
+      }
+      if (audit.headerScrollW > audit.headerClientW + 1) {
+        throw new Error(
+          `[${label} / ${tab.name}] Workspace header horizontal overflow: ${audit.headerScrollW} > ${audit.headerClientW}`
+        );
+      }
+      if (audit.bodyScrollW > audit.bodyClientW + 1) {
+        throw new Error(
+          `[${label} / ${tab.name}] Workspace body horizontal overflow: ${audit.bodyScrollW} > ${audit.bodyClientW}`
+        );
+      }
+      const badSize = audit.controls.filter((c) => c.width < 43.5 || c.height < 43.5);
+      if (badSize.length > 0) {
+        throw new Error(
+          `[${label} / ${tab.name}] Controls below 44x44px: ${JSON.stringify(badSize)}`
+        );
+      }
+      const badFont = audit.controls.filter(
+        (c) => (c.tag === "input" || c.tag === "select") && c.fontSize < 16
+      );
+      if (badFont.length > 0) {
+        throw new Error(
+          `[${label} / ${tab.name}] Inputs/selects below 16px font: ${JSON.stringify(badFont)}`
+        );
+      }
+      const clippedRight = audit.controls.filter(
+        (c) =>
+          c.right > audit.innerWidth + 1 &&
+          !c.cls.includes("fulfillment-chip") &&
+          !c.cls.includes("fulfillment-tab")
+      );
+      if (clippedRight.length > 0) {
+        throw new Error(
+          `[${label} / ${tab.name}] Controls clipped past right edge: ${JSON.stringify(clippedRight)}`
+        );
+      }
+    }
+
+    // Open More menu dropdown and confirm it stays within viewport bounds
+    await page.click("#fulfillment-more-btn");
+    await new Promise((r) => setTimeout(r, 200));
+    const moreMenuAudit = await page.evaluate(() => {
+      const menu = document.getElementById("fulfillment-secondary-actions");
+      if (!menu) return { missing: true };
+      const r = menu.getBoundingClientRect();
+      return {
+        missing: false,
+        left: r.left,
+        right: r.right,
+        top: r.top,
+        bottom: r.bottom,
+        vw: window.innerWidth,
+        vh: window.innerHeight
+      };
+    });
+    if (
+      moreMenuAudit.missing ||
+      moreMenuAudit.left < -1 ||
+      moreMenuAudit.right > moreMenuAudit.vw + 1 ||
+      moreMenuAudit.bottom > moreMenuAudit.vh + 1
+    ) {
+      throw new Error(
+        `[${label}] Fulfillment More menu clipped outside viewport: ${JSON.stringify(moreMenuAudit)}`
+      );
+    }
+
+    await page.click("#fulfillment-close");
+    if (pageErrors.length > 0) {
+      throw new Error(`[${label}] Uncaught page errors: ${pageErrors.join("; ")}`);
+    }
+
+    console.log(
+      `  ✓ ${label}: To Ship, All Orders (incl. tracking links), Live Inventory, More menu & .publish-now-status__link all >=44x44px, inputs >=16px, zero overflow`
     );
   } finally {
     await page.close();
@@ -2397,6 +2757,8 @@ async function run() {
 
     await verifyMobileViewport(browser, baseUrl, tree, { width: 375, height: 812 });
     await verifyMobileViewport(browser, baseUrl, tree, { width: 390, height: 844 });
+    await verifyMobileViewport(browser, baseUrl, tree, MOTO_G5_PORTRAIT);
+    await verifyMobileViewport(browser, baseUrl, tree, MOTO_G5_LANDSCAPE);
     await verifyCollectionListPublishDockClearance(browser, baseUrl, tree, {
       width: 375,
       height: 812
@@ -2405,6 +2767,10 @@ async function run() {
       width: 667,
       height: 375
     });
+    await verifyCollectionListPublishDockClearance(browser, baseUrl, tree, MOTO_G5_PORTRAIT);
+    await verifyCollectionListPublishDockClearance(browser, baseUrl, tree, MOTO_G5_LANDSCAPE);
+    await verifyFulfillmentMobileErgonomics(browser, baseUrl, tree, MOTO_G5_PORTRAIT);
+    await verifyFulfillmentMobileErgonomics(browser, baseUrl, tree, MOTO_G5_LANDSCAPE);
     await verifyCoarseTabletOverlays(browser, baseUrl, tree, {
       width: 768,
       height: 1024,
@@ -2424,6 +2790,7 @@ async function run() {
       isMobile: true
     });
     await verifyLandscapePhoneDockAndDialog(browser, baseUrl, tree);
+    await verifyLandscapePhoneDockAndDialog(browser, baseUrl, tree, MOTO_G5_LANDSCAPE);
     await verifyLandscapeTouchOverlays(browser, baseUrl, tree);
     await verifyDesktopBaseline(browser, baseUrl, tree);
 
