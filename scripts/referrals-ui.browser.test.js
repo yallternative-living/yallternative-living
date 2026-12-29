@@ -291,9 +291,12 @@ async function run() {
       await page.waitForFunction(
         () => {
           const raw = localStorage.getItem("yl_applied_promo") || "";
-          return raw.includes("REF-9M2X");
+          const drawer = document.querySelector(
+            ".yl-cart-drawer.open, [aria-modal='true'].yl-cart-drawer"
+          );
+          return raw.includes("REF-9M2X") && Boolean(drawer);
         },
-        { timeout: 3000 }
+        { timeout: 5000 }
       );
       const appliedFromOrders = await page.evaluate(() => {
         const promo = JSON.parse(localStorage.getItem("yl_applied_promo") || "null");

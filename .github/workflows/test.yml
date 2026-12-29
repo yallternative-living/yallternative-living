@@ -26,7 +26,7 @@ name: QA checks
 # all along: a mutable major tag can be moved to any commit by whoever holds
 # the action's repo, a SHA cannot. To bump one, resolve the new tag the same
 # way and update the SHA and the comment together. The same SHAs are used by
-# .github/actions/setup-site and the other workflows in this directory.
+# the other workflows in this directory.
 #
 # `npm ci`, not `npm install`: the lockfile is authoritative (AGENTS.md
 # section 2, invariant 5, and qa-check's lockfile-hygiene section). `install`

@@ -553,7 +553,7 @@ it("renderVariantChipsHtml returns empty string for single-option or non-variant
 // stays clean of condition words regardless of who last touched it.
 console.log("\n--- 7. FDA Compliance: Query-Side-Only Synonym Table ---");
 
-const mainJsSrc = fs.readFileSync(path.join(ROOT, "assets", "js", "main.js"), "utf8");
+const mainJsSrc = fs.readFileSync(path.join(ROOT, "assets", "js", "shop-filters.js"), "utf8");
 
 function findMatchingBraceEnd(src, openBraceIdx) {
   let depth = 0;
