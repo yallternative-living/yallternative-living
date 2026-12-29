@@ -228,7 +228,15 @@ async function run() {
     // 2. Opened shop filter sheet pills touch target size (>= 44x44px) at 390x844
     await page.click("#shopFilterOpenBtn");
     await page.waitForSelector("#shopFilterSheet[open]", { timeout: 5000 });
-    await page.waitForTimeout(300);
+    await page.waitForFunction(
+      () => {
+        const sheet = document.getElementById("shopFilterSheet");
+        if (!sheet) return false;
+        const t = getComputedStyle(sheet).transform;
+        return t === "none" || t === "matrix(1, 0, 0, 1, 0, 0)";
+      },
+      { timeout: 3000 }
+    );
     const sheetPills = await page.evaluate(() => {
       const sheet = document.getElementById("shopFilterSheet");
       if (!sheet) return { hasSheet: false, filterCount: 0, concernCount: 0, undersized: [] };
@@ -386,11 +394,14 @@ async function run() {
         const lPage = await lContext.newPage();
         try {
           await lPage.addInitScript((l) => {
-            localStorage.setItem("yl_lang", l);
+            localStorage.setItem("yl-lang", l);
           }, lang);
           await lPage.goto(emptyBase + "/shop.html", { waitUntil: "networkidle" });
           await lPage.waitForFunction(
-            () => document.querySelectorAll("#shopGrid > .card[data-id]").length >= 2,
+            (expectedLang) =>
+              document.querySelectorAll("#shopGrid > .card[data-id]").length >= 2 &&
+              (expectedLang === "en" || document.documentElement.lang === expectedLang),
+            lang,
             { timeout: 15000 }
           );
           const overlapCheck = await lPage.evaluate(() => {

@@ -2355,7 +2355,6 @@ section {
   :is(#shopGrid, #featuredGrid) > .card[data-id] {
     & .card-media {
       aspect-ratio: 3 / 2;
-      flex-shrink: 0;
     }
     & .card-body {
       padding: 14px 16px 16px;
@@ -5834,7 +5833,7 @@ dialog.gift-modal::backdrop {
   .nav-mobile-theme-toggle {
     min-width: var(--touch-target-min);
     height: var(--touch-target-min);
-    border-color: transparent;
+    border: 0;
     background: transparent;
     border-radius: 10px;
   }
@@ -5972,31 +5971,6 @@ dialog.gift-modal::backdrop {
   .social-row a {
     width: var(--touch-target-min);
     height: var(--touch-target-min);
-  }
-
-  .ugc-product-tag {
-    min-width: var(--touch-target-min);
-    min-height: var(--touch-target-min);
-    padding: 10px 14px;
-    max-width: calc(100% - 24px);
-    box-sizing: border-box;
-  }
-
-  .ugc-product-link,
-  .ugc-post-link {
-    min-width: var(--touch-target-min);
-    min-height: var(--touch-target-min);
-    padding-block: 10px;
-  }
-
-  .card-title-link {
-    display: flex;
-    align-items: center;
-    min-height: var(--touch-target-min);
-  }
-
-  .card-title-link::after {
-    content: none;
   }
 }
 
@@ -7551,6 +7525,37 @@ dialog.global-search-modal::backdrop {
 .card-title-link:hover {
   color: var(--whiskey);
   text-decoration: underline;
+}
+
+/* Native 44px touch targets placed after base .ugc-* and .card-title-link rules
+   so equal-specificity padding / display / ::after declarations win cleanly. */
+@media (max-width: 1024px), (pointer: coarse) {
+  .ugc-product-tag {
+    min-width: var(--touch-target-min);
+    min-height: var(--touch-target-min);
+    padding: 10px 14px;
+    max-width: calc(100% - 24px);
+    box-sizing: border-box;
+  }
+
+  .ugc-product-link,
+  .ugc-post-link {
+    min-width: var(--touch-target-min);
+    min-height: var(--touch-target-min);
+    padding-block: 10px;
+  }
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .card-title-link {
+    display: flex;
+    align-items: center;
+    min-height: var(--touch-target-min);
+  }
+
+  .card-title-link::after {
+    content: none;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .pdp-thumb,

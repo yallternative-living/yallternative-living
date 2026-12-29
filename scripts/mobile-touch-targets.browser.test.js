@@ -23,6 +23,7 @@
 
 "use strict";
 
+const fs = require("fs");
 const path = require("path");
 const { chromium } = require("playwright");
 const { startStaticServer } = require("./serve.js");
@@ -33,21 +34,44 @@ const {
 
 const ROOT = path.resolve(__dirname, "..");
 
-const CORE_ROUTES = [
-  "/",
-  "/shop.html",
-  "/products/frankincense-salve.html",
-  "/products/yallternative-gift-card.html",
-  "/events.html",
-  "/faq.html",
-  "/reviews.html",
-  "/contact.html",
-  "/orders.html",
-  "/journal.html",
-  "/journal/magnesium-salve-benefits.html",
-  "/safety.html",
-  "/404.html"
-];
+function buildCoreRoutes() {
+  const routes = [
+    "/",
+    "/shop.html",
+    "/products/frankincense-salve.html",
+    "/products/yallternative-gift-card.html",
+    "/events.html",
+    "/faq.html",
+    "/reviews.html",
+    "/contact.html",
+    "/orders.html",
+    "/safety.html",
+    "/404.html"
+  ];
+  try {
+    const content = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8")
+    );
+    if (content && content.site && content.site.enableJournal) {
+      routes.splice(routes.length - 2, 0, "/journal.html");
+      const journalDir = path.join(ROOT, "journal");
+      if (fs.existsSync(journalDir)) {
+        const firstPost = fs
+          .readdirSync(journalDir)
+          .filter((f) => f.endsWith(".html"))
+          .sort()[0];
+        if (firstPost) {
+          routes.splice(routes.length - 2, 0, `/journal/${firstPost}`);
+        }
+      }
+    }
+  } catch (_err) {
+    // Keep base routes if content.json cannot be read
+  }
+  return routes;
+}
+
+const CORE_ROUTES = buildCoreRoutes();
 
 let passed = 0;
 let failed = 0;
@@ -211,7 +235,12 @@ async function run() {
 
     try {
       for (const route of CORE_ROUTES) {
-        await page.goto(baseUrl + route, { waitUntil: "networkidle" });
+        const resp = await page.goto(baseUrl + route, { waitUntil: "networkidle" });
+        check(
+          `${route} @390x844: responds HTTP 200`,
+          resp && resp.status() === 200,
+          `status=${resp ? resp.status() : "none"}`
+        );
         await page.waitForTimeout(250);
         const scan = await scanTouchTargets(page);
         const ov = await measureHorizontalOverflow(page);
@@ -330,7 +359,7 @@ async function run() {
       // Populated cart drawer
       await page.goto(baseUrl + "/products/frankincense-salve.html", { waitUntil: "networkidle" });
       await page.waitForTimeout(250);
-      await page.click('.btn-add-to-cart, .pdp-add-btn, #pdpAddBtn, button:has-text("Add to")');
+      await page.click("#pdpAddToCart");
       await page.waitForSelector("#yl-cart-drawer", { state: "visible", timeout: 5000 });
       await page.waitForTimeout(350);
       const cartScan = await scanTouchTargets(page, "#yl-cart-drawer");

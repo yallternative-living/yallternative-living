@@ -2001,7 +2001,7 @@ a.pdp-ritual-item-name:focus-visible {
   }
 }
 
-@media (max-width: 767px), (pointer: coarse) {
+@media (max-width: 1024px), (pointer: coarse) {
   .pdp-rating-summary,
   .pdp-bundle-shop-link {
     min-width: var(--touch-target-min);
