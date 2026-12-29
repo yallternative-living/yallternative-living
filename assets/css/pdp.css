@@ -2008,6 +2008,10 @@ a.pdp-ritual-item-name:focus-visible {
     min-height: var(--touch-target-min);
   }
 
+  .pdp-layout .pdp-rating-summary {
+    margin-block: -11px;
+  }
+
   a.pdp-ritual-item-name {
     display: inline-flex;
     align-items: center;
