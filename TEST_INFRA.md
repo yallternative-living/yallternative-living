@@ -1245,15 +1245,6 @@ run after the translation step had written files aborted the job and the tree
 went away with the runner, there was no cleanup path to get wrong. No `[skip
 ci]` and no `[skip netlify]`: Netlify honours both and that push had to deploy.
 
-`.github/actions/setup-site` is Node + `npm ci` + a real Chrome, factored out
-for the next bot. The order is not the obvious one: dependencies first with
-`PUPPETEER_SKIP_DOWNLOAD`, THEN the Puppeteer cache restore, THEN an explicit
-`npx puppeteer browsers install chrome` and a `browsers list` that fails loudly
--- downloading before the cache restore wastes the cache, and with modern
-Puppeteer (`^26.3.0` in `package.json`) a green `npm ci` with
-`PUPPETEER_SKIP_DOWNLOAD` does not prove Chrome is on disk. `test.yml` keeps its
-own setup: Playwright engines, two jobs, different browser needs.
-
 Strings the checks refused were filed on ONE tracking issue, found by exact title
 and updated rather than duplicated: key, locale, the rule that fired, the
 English.
