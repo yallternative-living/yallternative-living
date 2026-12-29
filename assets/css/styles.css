@@ -2475,6 +2475,15 @@ section {
     & .tag-pills {
       margin-top: 0;
     }
+    & .tag-pill {
+      font-size: 0.65rem;
+      letter-spacing: 0.03em;
+      line-height: 1.25;
+      padding: 3px 8px 3px 6px;
+      border-radius: 12px;
+      white-space: normal;
+      overflow-wrap: normal;
+    }
     & .card-foot {
       margin-top: auto;
       padding-top: 8px;
@@ -2496,27 +2505,36 @@ section {
       top: 6px;
       right: 6px;
     }
-    /* Two lines rather than an ellipsis: "Coming Soon" was cut to "COMING
-       S…" on all seven cards at 320px, and "Próximamente" up to 375px. The
-       heart's 44px target ends 50px from the right edge; the flag stops
-       2px short of it. */
+    /* Compact Title Case chip: wraps multi-word flags at spaces without
+       splitting single-word badges like "Próximamente" mid-word, while
+       stopping 2px short of the heart's 44px target (50px from right). */
     & .card-flag {
       top: 8px;
       left: 8px;
       max-width: calc(100% - 60px);
-      padding: 4px 7px;
+      padding: 3px 6px;
       border-radius: 12px;
-      font-size: 0.6875rem;
-      letter-spacing: 0.02em;
+      font-size: 0.625rem;
+      line-height: 1.2;
+      letter-spacing: 0;
+      text-transform: none;
       white-space: normal;
-      overflow-wrap: anywhere;
-      text-overflow: clip;
+      overflow-wrap: normal;
+      word-break: normal;
+      text-overflow: ellipsis;
     }
     /* Three 44px dots are what a 138px photo (a 320px phone) can hold; a
        fourth photo is on the product page. */
     & .card-gallery-dot:nth-child(n + 4) {
       display: none;
     }
+  }
+}
+
+@container (max-width: 340px) {
+  :is(#shopGrid, #featuredGrid) > .card[data-id] .card-flag {
+    padding: 3px 5px;
+    font-size: 0.5625rem;
   }
 }
 
@@ -5013,10 +5031,8 @@ hr.rule {
 }
 
 .tag-pill {
-  display: inline-flex;
-  gap: 4px;
-  align-items: center;
-  justify-content: center;
+  display: inline-block;
+  vertical-align: middle;
   line-height: 1;
   font-size: 0.72rem;
   letter-spacing: 0.08em;
@@ -5030,6 +5046,11 @@ hr.rule {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.tag-pill > .yl-icon {
+  vertical-align: -0.15em;
+  margin-right: 4px;
 }
 
 /* ── Language Selector & Translation ──────────────────── */
