@@ -188,7 +188,7 @@ jobs:
         run: cat "$REPORT_MD" >> "$GITHUB_STEP_SUMMARY"
 
       # She will not open a GitHub issue, so the note is emailed. Resend is the
-      # provider the site already uses (workers/submit-form.js); the sender must
+      # provider the site already uses (workers/routes/contact.js); the sender must
       # be an address that account has VERIFIED, which is why it is a repository
       # variable and not a literal. RESEND_API_KEY is on this step and nowhere
       # else. The script exits 0 whether it sent, skipped or failed: an email
