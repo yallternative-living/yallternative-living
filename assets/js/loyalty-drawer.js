@@ -224,33 +224,49 @@
       if (busyBtn) busyBtn.textContent = "Sending…";
       card.querySelector?.(".yl-cart-lv-err")?.remove?.();
     }
-    Promise.resolve(!isCode && tel?.waitForTurnstileToken?.(card)).then((ts) => {
-      if (!isCode) ctx.render();
-      return postJson(
-        "/api/orders/" + (isCode ? "verify-code" : "request-code"),
-        isCode
-          ? { email: auth.email, code: clean }
-          : { email: clean, ...(ts && { "cf-turnstile-response": ts }) }
-      ).then((r) => {
-        const d = r.data;
-        if (r.ok && isCode && d?.sessionToken) {
-          const tok = "" + d.sessionToken;
-          ctx.onSession?.(tok);
-          auth = {};
-          return ensureLoaded({ ...ctx, sessionToken: tok });
-        }
-        if (r.ok && !isCode && d?.ok) {
-          auth = { step: "code", email: clean, code: "", notice: d.message };
+    let tsPromise;
+    try {
+      tsPromise = Promise.resolve(!isCode && tel?.waitForTurnstileToken?.(card));
+    } catch (err) {
+      tsPromise = Promise.reject(err);
+    }
+    tsPromise
+      .then((ts) => {
+        if (!isCode) ctx.render();
+        return postJson(
+          "/api/orders/" + (isCode ? "verify-code" : "request-code"),
+          isCode
+            ? { email: auth.email, code: clean }
+            : { email: clean, ...(ts && { "cf-turnstile-response": ts }) }
+        ).then((r) => {
+          const d = r.data;
+          if (r.ok && isCode && d?.sessionToken) {
+            const tok = "" + d.sessionToken;
+            ctx.onSession?.(tok);
+            auth = {};
+            return ensureLoaded({ ...ctx, sessionToken: tok });
+          }
+          if (r.ok && !isCode && d?.ok) {
+            auth = { step: "code", email: clean, code: "", notice: d.message };
+            ctx.render();
+            return focusIn();
+          }
+          if (!isCode) tel?.resetTurnstile?.(card);
+          auth.busy = 0;
+          auth.error = d?.error || (isCode ? "Invalid or expired code." : "Could not send code.");
           ctx.render();
-          return focusIn();
-        }
+          if (isCode) focusIn();
+        });
+      })
+      .catch((err) => {
         if (!isCode) tel?.resetTurnstile?.(card);
         auth.busy = 0;
-        auth.error = d?.error || (isCode ? "Invalid or expired code." : "Could not send code.");
+        auth.error =
+          err?.message ||
+          (isCode ? "Invalid or expired code." : "Verification failed. Please try again.");
         ctx.render();
         if (isCode) focusIn();
       });
-    });
   }
 
   function bind(footEl, ctx) {

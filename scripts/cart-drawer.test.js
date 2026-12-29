@@ -1,0 +1,832 @@
+#!/usr/bin/env node
+"use strict";
+
+/**
+ * @fileoverview Dedicated Node-only unit suite for assets/js/cart-drawer.js and
+ * assets/js/loyalty-drawer.js using static fixtures from scripts/fixtures/catalog/
+ * and a happy-dom harness.
+ *
+ * Covers:
+ *   1. Multi-card gift redemption (4th & 5th cards, 6th-card rejection at MAX_GIFT_CARDS=5)
+ *   2. Rapid Enter key deduplication while gift card or promo lookups are in flight
+ *   3. Loyalty drawer lazy-load failure recovery and retry
+ *   4. Turnstile rejection recovery in loyalty-drawer.js (email & resend flows)
+ *   5. Mobile drawer state regressions (open/close inert, options accordion,
+ *      footer scroll preservation, dock slot stability, undo notice interaction)
+ *
+ * Run: node scripts/cart-drawer.test.js
+ */
+
+const fs = require("fs");
+const path = require("path");
+
+const ROOT = path.resolve(__dirname, "..");
+const FIXTURE_DIR = path.join(ROOT, "scripts", "fixtures", "catalog");
+
+const fixtureProducts = JSON.parse(
+  fs.readFileSync(path.join(FIXTURE_DIR, "products.json"), "utf8")
+);
+const fixtureCatalogConfig = JSON.parse(
+  fs.readFileSync(path.join(FIXTURE_DIR, "catalog-config.json"), "utf8")
+);
+const fixtureContent = JSON.parse(fs.readFileSync(path.join(FIXTURE_DIR, "content.json"), "utf8"));
+
+let passed = 0;
+let failed = 0;
+
+function assert(cond, label) {
+  if (cond) {
+    passed++;
+    console.log(`  ✓ ${label}`);
+  } else {
+    failed++;
+    console.error(`  ✗ ${label}`);
+  }
+}
+
+function eq(actual, expected, label) {
+  const a = JSON.stringify(actual);
+  const e = JSON.stringify(expected);
+  if (a === e) {
+    passed++;
+    console.log(`  ✓ ${label}`);
+  } else {
+    failed++;
+    console.error(`  ✗ ${label}\n      expected ${e}\n      got      ${a}`);
+  }
+}
+
+async function flushMicrotasks() {
+  for (let i = 0; i < 10; i++) {
+    await Promise.resolve();
+  }
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
+
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+async function setupDomEnvironment() {
+  const { Window } = await import("happy-dom");
+  const win = new Window({ url: "https://yallternativeliving.com/shop.html" });
+  const doc = win.document;
+  doc.body.innerHTML =
+    '<header><button type="button" class="cart-toggle">Cart</button></header><main id="main-content"><p>Shop</p></main>';
+
+  // Bind DOM globals so browser modules behave identically to a browser page.
+  global.window = win;
+  global.document = doc;
+  global.HTMLElement = win.HTMLElement;
+  global.Element = win.Element;
+  global.Node = win.Node;
+  global.Event = win.Event;
+  global.KeyboardEvent = win.KeyboardEvent;
+  global.MouseEvent = win.MouseEvent;
+  global.CustomEvent = win.CustomEvent;
+  global.localStorage = win.localStorage;
+  global.sessionStorage = win.sessionStorage;
+
+  win.YL_PRODUCTS = fixtureProducts;
+  win.YL_CONTENT = {
+    site: Object.assign({}, fixtureContent.site, {
+      enableLoyaltyPoints: true,
+      loyaltyPointsPerDollar: 1,
+      enablePromoCodes: true,
+      shippingFlat: fixtureCatalogConfig.shop?.shippingFlat ?? 10,
+      freeShippingThreshold: fixtureCatalogConfig.shop?.freeShippingThreshold ?? 40
+    })
+  };
+
+  // Load shared utilities and modules fresh into this Window.
+  const utilsPath = require.resolve("../assets/js/storefront-utils.js");
+  const a11yPath = require.resolve("../assets/js/modules/a11y-focus-live.js");
+  const drawerPath = require.resolve("../assets/js/cart-drawer.js");
+  const loyaltyPath = require.resolve("../assets/js/loyalty-drawer.js");
+  for (const p of [utilsPath, a11yPath, drawerPath, loyaltyPath]) {
+    delete require.cache[p];
+  }
+
+  win.YL_UTILS = require(utilsPath);
+  win.YL_A11y = require(a11yPath);
+  const cartDrawerMod = require(drawerPath);
+  const loyaltyDrawerMod = require(loyaltyPath);
+
+  return { win, doc, cartDrawerMod, loyaltyDrawerMod };
+}
+
+function createDrawerHarness(env, opts = {}) {
+  const { win, doc, cartDrawerMod } = env;
+  const sampleProduct = fixtureProducts.products.find(
+    (p) => p && p.id && Number(p.price) >= 15 && p.id !== "yallternative-gift-card"
+  );
+  if (!sampleProduct) {
+    throw new Error("Fixture products.json must contain a physical product priced >= $15");
+  }
+
+  const state = Object.assign(
+    {
+      items: [
+        {
+          id: sampleProduct.id,
+          name: sampleProduct.name,
+          price: Number(sampleProduct.price) || 20,
+          qty: 2,
+          image: sampleProduct.image || "assets/img/logo.png",
+          variantLabel: ""
+        }
+      ],
+      savedForLater: [],
+      appliedGiftCards: [],
+      appliedPromo: null,
+      giftCardOpen: false,
+      giftCardDraft: "",
+      giftCardError: "",
+      giftCardLoading: false,
+      promoOpen: false,
+      promoDraft: "",
+      promoError: "",
+      promoLoading: false,
+      optionsOpen: null,
+      isPickup: false,
+      pickupMarket: "",
+      isGiftOrder: false,
+      hidePrices: true,
+      giftWrap: false,
+      giftMessage: "",
+      storageNotice: "",
+      undoItem: null,
+      loyaltySignInOpen: false,
+      loyaltyLoadError: ""
+    },
+    opts.state || {}
+  );
+
+  const calls = {
+    checkGiftCardBalance: [],
+    runPromo: [],
+    loadModule: [],
+    armUndoTimer: [],
+    undoRemove: 0,
+    announce: [],
+    save: 0
+  };
+
+  let drawerApi = null;
+  const liveEl = doc.createElement("div");
+  liveEl.className = "sr-only";
+  doc.body.appendChild(liveEl);
+
+  const subtotal = (items) =>
+    (items || []).reduce((sum, it) => sum + (Number(it.price) || 0) * (Number(it.qty) || 0), 0);
+
+  const gcBalanceCents = (c) => Math.max(0, Math.round(Number(c?.balanceCents) || 0));
+
+  const cartTotals = (items, optsArg) => {
+    const sub = subtotal(items);
+    const giftWrapCost = optsArg?.giftWrap ? 5 : 0;
+    const promoDiscount = optsArg?.promoDiscount ? Number(optsArg.promoDiscount) : 0;
+    const shipping = optsArg?.isPickup || sub >= 40 ? 0 : 10;
+    let remaining = Math.max(0, Math.round((sub + giftWrapCost - promoDiscount) * 100));
+    const gcShares = (optsArg?.giftCards || []).map((c) => {
+      const bal = gcBalanceCents(c);
+      const used = Math.min(remaining, bal);
+      remaining -= used;
+      return { code: c.code, applied: used / 100 };
+    });
+    const gcTotal = gcShares.reduce((s, x) => s + x.applied, 0);
+    const estimatedTotal = Math.max(
+      0,
+      Math.round((sub + giftWrapCost + shipping - promoDiscount - gcTotal) * 100) / 100
+    );
+    return {
+      sub,
+      physSub: sub,
+      shipping,
+      giftWrapCost,
+      promoEnabled: true,
+      promoDiscount,
+      gcShares,
+      gcTotal,
+      estimatedTotal
+    };
+  };
+
+  const ctx = {
+    state,
+    save: () => {
+      calls.save++;
+    },
+    updateBadges: () => {},
+    announce: (msg) => {
+      calls.announce.push(msg);
+    },
+    announceAdded: () => {},
+    ensureLiveEl: () => liveEl,
+    addToList: () => {},
+    makeCartLine: (it) => it,
+    lineKey: (it) => `${it.id}::${it.variantLabel || ""}`,
+    unitPrice: (it) => Number(it.price) || 0,
+    subtotal,
+    physicalSubtotal: subtotal,
+    gcBalanceCents,
+    cartTotals,
+    roomFor: () => 99,
+    optionCounted: () => 0,
+    isOptionSoldOut: () => false,
+    shipsNothing: () => false,
+    catalogEntry: (id) => fixtureProducts.products.find((p) => p.id === id) || null,
+    catalogBundle: () => null,
+    getCatalog: () => fixtureProducts,
+    normalizeBundleVariants: () => null,
+    normalizePromoCode: (raw) => {
+      const clean = String(raw || "")
+        .replace(/\s+/g, "")
+        .toUpperCase();
+      return /^[A-Z0-9_-]{2,40}$/.test(clean) ? clean : "";
+    },
+    promoDiscountFor: () => 0,
+    getShippingMilestones: () => [{ threshold: 40, reward: "Free Shipping" }],
+    calculateMilestoneStatus: () => ({
+      message: "Free shipping unlocked!",
+      pct: 100,
+      next: null,
+      remaining: 0,
+      unlocked: true
+    }),
+    freeGiftFor: () => null,
+    selectedFreeGiftOption: () => null,
+    giftWrapConfig: () => ({ enabled: true, price: 5, label: "Gift wrap" }),
+    getActiveRuleForItem: () => null,
+    ruleQualifyingCount: () => 0,
+    calculateDispatchStatus: () => ({ message: "Ships within 2 business days." }),
+    upcomingPickupEvents: () => [],
+    pickupOptionText: () => "",
+    pickupDetailFor: () => "",
+    giftRecipientErr: () => "",
+    buyingGiftCard: () => false,
+    pendingPromo: () => "",
+    runPromo:
+      opts.runPromo ||
+      ((fn) => {
+        calls.runPromo.push(fn);
+      }),
+    syncPromoBanner: () => {},
+    schedulePromoRevalidate: () => {},
+    applyPendingPromo: () => {},
+    applyPromoCode: (promo) => {
+      state.appliedPromo = promo;
+      drawerApi?.render();
+    },
+    removePromo: () => {
+      state.appliedPromo = null;
+      drawerApi?.render();
+    },
+    applyGiftCard:
+      opts.applyGiftCard ||
+      ((data) => {
+        if (!data || !data.valid || !data.code) return false;
+        const code = String(data.code).trim().toUpperCase();
+        const existingIdx = state.appliedGiftCards.findIndex((c) => c.code === code);
+        if (existingIdx !== -1) {
+          state.appliedGiftCards[existingIdx] = {
+            code,
+            balanceCents: Number(data.balanceCents) || 500
+          };
+        } else {
+          if (state.appliedGiftCards.length >= 5) return false;
+          state.appliedGiftCards.push({
+            code,
+            balanceCents: Number(data.balanceCents) || 500
+          });
+        }
+        state.giftCardError = "";
+        state.giftCardOpen = false;
+        drawerApi?.render();
+        return true;
+      }),
+    checkGiftCardBalance:
+      opts.checkGiftCardBalance ||
+      ((code) => {
+        calls.checkGiftCardBalance.push(code);
+        return Promise.resolve({ valid: true, code, balanceCents: 500 });
+      }),
+    serverErrorCopy: (_code, _params, fallback) => fallback || "Error",
+    trackPromoRejected: () => {},
+    changeQty: () => {},
+    changeVariant: () => {},
+    setGiftDeliverOn: () => {},
+    setGiftRecipientEmail: () => {},
+    saveForLater: () => {},
+    armUndoTimer: (ms) => {
+      calls.armUndoTimer.push(ms);
+    },
+    removeLine: () => {},
+    undoRemove: () => {
+      calls.undoRemove++;
+    },
+    checkout: () => {},
+    checkoutButtonLabel: () => "Checkout",
+    syncCheckoutButton: () => {},
+    isCheckoutBusy: () => false,
+    syncCartExpressCheckout: () => {},
+    setExpressCtx: () => {},
+    setExpressTotalDue: () => {},
+    shareCart: () => {},
+    loadModule:
+      opts.loadModule ||
+      ((name, globalName) => {
+        calls.loadModule.push({ name, globalName });
+        return win[globalName]
+          ? Promise.resolve(win[globalName])
+          : Promise.reject(new Error("Chunk load failed"));
+      }),
+    getOrdersSessionToken: () => opts.ordersSessionToken || "",
+    onLoyaltySession: () => {},
+    redeemLoyaltyPoints: () => Promise.resolve({})
+  };
+
+  drawerApi = cartDrawerMod.create(ctx);
+  return { drawerApi, state, calls, ctx };
+}
+
+function fireEnter(win, inputEl) {
+  const ev = new win.KeyboardEvent("keydown", {
+    key: "Enter",
+    bubbles: true,
+    cancelable: true
+  });
+  inputEl.dispatchEvent(ev);
+  return ev;
+}
+
+async function testMultiGiftCards(env) {
+  console.log("\n=== 1. Multi-card gift redemption (4th & 5th cards + 6th-card rejection) ===");
+  const { win } = env;
+  delete win.YL_LOYALTY_DRAWER;
+
+  const { drawerApi, state, calls } = createDrawerHarness(env, {
+    state: { optionsOpen: true }
+  });
+  drawerApi.openDrawer();
+
+  const applyOneCard = async (code) => {
+    const toggle = drawerApi.footQuery(".yl-cart-giftcard-toggle:not(.yl-cart-promo-toggle)");
+    assert(!!toggle, `Add gift card toggle is visible before applying ${code}`);
+    if (!state.giftCardOpen) {
+      toggle.click();
+    }
+    const input = drawerApi.footQuery("#yl-cart-giftcard-input");
+    assert(!!input, `Gift card input renders for ${code}`);
+    input.value = code;
+    input.dispatchEvent(new win.Event("input", { bubbles: true }));
+    const btn = drawerApi.footQuery(".yl-cart-giftcard-btn:not(.yl-cart-promo-btn)");
+    btn.click();
+    await flushMicrotasks();
+  };
+
+  // Apply 3 cards first
+  await applyOneCard("YALL-AAAA-1111-0001");
+  await applyOneCard("YALL-BBBB-2222-0002");
+  await applyOneCard("YALL-CCCC-3333-0003");
+  eq(state.appliedGiftCards.length, 3, "3 gift cards applied");
+
+  // Regression check: old MAX_GIFT_CARDS=3 hid the toggle after 3 cards
+  const toggleAtThree = drawerApi.footQuery(".yl-cart-giftcard-toggle:not(.yl-cart-promo-toggle)");
+  assert(
+    !!toggleAtThree && toggleAtThree.textContent.includes("Add another gift card"),
+    "Add another gift card toggle stays visible after 3 cards"
+  );
+
+  // Apply 4th and 5th cards through the drawer UI
+  await applyOneCard("YALL-DDDD-4444-0004");
+  eq(state.appliedGiftCards.length, 4, "4th gift card applied through drawer UI");
+  assert(
+    !!drawerApi.footQuery(".yl-cart-giftcard-toggle:not(.yl-cart-promo-toggle)"),
+    "Add another gift card toggle stays visible after 4 cards"
+  );
+
+  await applyOneCard("YALL-EEEE-5555-0005");
+  eq(state.appliedGiftCards.length, 5, "5th gift card applied through drawer UI");
+  eq(
+    drawerApi.getFootEl().querySelectorAll(".yl-cart-giftcard-applied").length,
+    5,
+    "All 5 applied gift card rows are rendered in drawer"
+  );
+  eq(
+    drawerApi.footQuery(".yl-cart-giftcard-toggle:not(.yl-cart-promo-toggle)"),
+    null,
+    "Add gift card toggle hides once 5 cards are applied"
+  );
+
+  // Attempt a 6th card when the form is still open (e.g. concurrent tab/API apply)
+  const gc4Cards = state.appliedGiftCards.slice(0, 4);
+  state.appliedGiftCards = gc4Cards.slice();
+  state.giftCardOpen = true;
+  drawerApi.render();
+  // Now 5th card arrives in state while form is already open in the DOM
+  state.appliedGiftCards.push({ code: "YALL-EEEE-5555-0005", balanceCents: 500 });
+  const sixthInput = drawerApi.footQuery("#yl-cart-giftcard-input");
+  sixthInput.value = "YALL-FFFF-6666-0006";
+  const countBeforeSixth = calls.checkGiftCardBalance.length;
+  fireEnter(win, sixthInput);
+  await flushMicrotasks();
+
+  eq(
+    calls.checkGiftCardBalance.length,
+    countBeforeSixth,
+    "6th gift card is blocked before calling checkGiftCardBalance"
+  );
+  eq(
+    state.giftCardError,
+    "You can apply up to 5 gift cards per order.",
+    "6th gift card sets clear 5-card limit error message"
+  );
+  eq(state.appliedGiftCards.length, 5, "6th gift card is not added to appliedGiftCards");
+
+  // Removing 1 card brings back the toggle for a replacement 5th card
+  const firstRemove = drawerApi.footQuery(".yl-cart-giftcard-remove:not(.yl-cart-promo-remove)");
+  assert(!!firstRemove, "Remove button exists for applied gift cards");
+  firstRemove.click();
+  eq(state.appliedGiftCards.length, 4, "Removing a card reduces applied count to 4");
+  assert(
+    !!drawerApi.footQuery(".yl-cart-giftcard-toggle:not(.yl-cart-promo-toggle)"),
+    "Add another gift card toggle reappears after removing one of 5 cards"
+  );
+
+  drawerApi.closeDrawer();
+}
+
+async function testEnterWhileLoadingGuards(env) {
+  console.log("\n=== 2. Enter-while-loading deduplication (gift card & promo) ===");
+  const { win } = env;
+
+  // 2a. Gift card Enter-while-loading guard
+  const pendingGc = deferred();
+  const gcCalls = [];
+  const gcHarness = createDrawerHarness(env, {
+    state: { optionsOpen: true, giftCardOpen: true },
+    checkGiftCardBalance: (code) => {
+      gcCalls.push(code);
+      return pendingGc.promise;
+    }
+  });
+  gcHarness.drawerApi.openDrawer();
+
+  const gcInput1 = gcHarness.drawerApi.footQuery("#yl-cart-giftcard-input");
+  gcInput1.value = "YALL-RACE-1234-5678";
+  fireEnter(win, gcInput1);
+  // Second Enter on the original input reference AND on the re-rendered input while loading
+  fireEnter(win, gcInput1);
+  const gcInput2 = gcHarness.drawerApi.footQuery("#yl-cart-giftcard-input");
+  const gcBtnLoading = gcHarness.drawerApi.footQuery(
+    ".yl-cart-giftcard-btn:not(.yl-cart-promo-btn)"
+  );
+  assert(
+    gcHarness.state.giftCardLoading === true,
+    "giftCardLoading is true while lookup is in flight"
+  );
+  assert(gcBtnLoading.disabled === true, "Gift card Apply button is disabled while loading");
+  fireEnter(win, gcInput2);
+  eq(gcCalls.length, 1, "Rapid Enter during gift card lookup fires exactly 1 request");
+
+  pendingGc.resolve({ valid: true, code: "YALL-RACE-1234-5678", balanceCents: 1000 });
+  await flushMicrotasks();
+  eq(gcHarness.state.giftCardLoading, false, "giftCardLoading resets after lookup resolves");
+  eq(gcHarness.state.appliedGiftCards.length, 1, "Gift card applies cleanly after lookup resolves");
+  gcHarness.drawerApi.closeDrawer();
+
+  // 2b. Promo code Enter-while-loading guard
+  const promoCalls = [];
+  const promoHarness = createDrawerHarness(env, {
+    state: { optionsOpen: true, promoOpen: true },
+    runPromo: (fn) => {
+      promoCalls.push(fn);
+    }
+  });
+  promoHarness.drawerApi.openDrawer();
+
+  const promoInput1 = promoHarness.drawerApi.footQuery("#yl-cart-promo-input");
+  promoInput1.value = "SAVE10";
+  fireEnter(win, promoInput1);
+  // Second Enter on original input AND on re-rendered input while promoLoading is true
+  fireEnter(win, promoInput1);
+  const promoInput2 = promoHarness.drawerApi.footQuery("#yl-cart-promo-input");
+  const promoBtnLoading = promoHarness.drawerApi.footQuery(".yl-cart-promo-btn");
+  assert(
+    promoHarness.state.promoLoading === true,
+    "promoLoading is true while lookup is in flight"
+  );
+  assert(promoBtnLoading.disabled === true, "Promo Apply button is disabled while loading");
+  fireEnter(win, promoInput2);
+  eq(promoCalls.length, 1, "Rapid Enter during promo lookup fires exactly 1 request");
+
+  // Once loading clears, a new Enter submission is allowed again
+  promoHarness.state.promoLoading = false;
+  promoHarness.drawerApi.render();
+  const promoInput3 = promoHarness.drawerApi.footQuery("#yl-cart-promo-input");
+  promoInput3.value = "SAVE20";
+  fireEnter(win, promoInput3);
+  eq(promoCalls.length, 2, "Promo lookup is allowed again after promoLoading clears");
+  promoHarness.drawerApi.closeDrawer();
+}
+
+async function testLoyaltyLazyLoadRecovery(env) {
+  console.log("\n=== 3. Loyalty lazy-load failure recovery ===");
+  const { win, loyaltyDrawerMod } = env;
+  delete win.YL_LOYALTY_DRAWER;
+  loyaltyDrawerMod.reset();
+
+  let loadAttempts = 0;
+  let shouldFail = true;
+  const harness = createDrawerHarness(env, {
+    loadModule: (name, globalName) => {
+      loadAttempts++;
+      if (name === "loyalty-drawer" && globalName === "YL_LOYALTY_DRAWER") {
+        if (shouldFail) {
+          return Promise.reject(new Error("Network offline"));
+        }
+        win.YL_LOYALTY_DRAWER = loyaltyDrawerMod;
+        return Promise.resolve(loyaltyDrawerMod);
+      }
+      return Promise.reject(new Error("Unexpected module"));
+    }
+  });
+  harness.drawerApi.openDrawer();
+
+  const signInBtn = harness.drawerApi.footQuery(".yl-cart-loyalty-signin");
+  assert(!!signInBtn, "Loyalty Sign in to redeem button renders when signed out");
+  assert(!signInBtn.disabled, "Loyalty sign-in button starts enabled");
+
+  // First click fails to load chunk
+  signInBtn.click();
+  assert(signInBtn.disabled === true, "Loyalty sign-in button disables while chunk is loading");
+  await flushMicrotasks();
+
+  eq(loadAttempts, 1, "loadModule called once on first sign-in click");
+  eq(
+    harness.state.loyaltySignInOpen,
+    false,
+    "Failed loyalty chunk load resets state.loyaltySignInOpen to false"
+  );
+  const errEl = harness.drawerApi.footQuery(".yl-cart-loyalty-card .yl-cart-lv-err");
+  assert(
+    !!errEl && errEl.getAttribute("role") === "alert" && errEl.textContent.includes("Try again"),
+    "Failed loyalty chunk load renders actionable retry alert"
+  );
+  const retryBtn = harness.drawerApi.footQuery(".yl-cart-loyalty-signin");
+  assert(
+    !!retryBtn && !retryBtn.disabled,
+    "Loyalty sign-in button re-renders enabled after chunk load failure"
+  );
+
+  // Second click succeeds when network recovers
+  shouldFail = false;
+  retryBtn.click();
+  await flushMicrotasks();
+
+  eq(loadAttempts, 2, "Retry click invokes loadModule a second time");
+  eq(harness.state.loyaltySignInOpen, true, "Successful retry keeps loyaltySignInOpen true");
+  eq(harness.state.loyaltyLoadError, "", "Successful retry clears loyaltyLoadError");
+  assert(
+    !!harness.drawerApi.footQuery(".yl-cart-lv-form"),
+    "Inline loyalty sign-in form renders after retry succeeds"
+  );
+
+  harness.drawerApi.closeDrawer();
+}
+
+async function testTurnstileRejectionRecovery(env) {
+  console.log("\n=== 4. Turnstile rejection recovery in loyalty-drawer.js ===");
+  const { win, loyaltyDrawerMod } = env;
+  loyaltyDrawerMod.reset();
+  win.YL_LOYALTY_DRAWER = loyaltyDrawerMod;
+
+  let turnstileShouldReject = true;
+  let resetTurnstileCount = 0;
+  let fetchCalls = 0;
+
+  win.YL_TELEMETRY = {
+    waitForTurnstileToken: () => {
+      if (turnstileShouldReject) {
+        return Promise.reject(new Error("Security check expired. Please try again."));
+      }
+      return Promise.resolve("ts_valid_token_123");
+    },
+    resetTurnstile: () => {
+      resetTurnstileCount++;
+    }
+  };
+
+  const origFetch = global.fetch;
+  global.fetch = () => {
+    fetchCalls++;
+    return Promise.resolve({
+      ok: true,
+      status: 200,
+      json: () => Promise.resolve({ ok: true, message: "We emailed your 6-digit code." })
+    });
+  };
+
+  try {
+    const harness = createDrawerHarness(env, {
+      state: { loyaltySignInOpen: true }
+    });
+    harness.drawerApi.openDrawer();
+
+    // Open sign-in form and submit email when Turnstile rejects
+    const emailInput = harness.drawerApi.footQuery("#yl-cart-lv-in");
+    assert(!!emailInput, "Loyalty email input renders when sign-in is open");
+    emailInput.value = "shopper@example.com";
+    emailInput.dispatchEvent(new win.Event("input", { bubbles: true }));
+
+    const form = harness.drawerApi.footQuery(".yl-cart-lv-form");
+    form.dispatchEvent(new win.Event("submit", { bubbles: true, cancelable: true }));
+    await flushMicrotasks();
+
+    eq(fetchCalls, 0, "Turnstile rejection aborts before calling /api/orders/request-code");
+    eq(resetTurnstileCount, 1, "Turnstile rejection calls resetTurnstile");
+    const submitAfterFail = harness.drawerApi.footQuery(".yl-cart-lv-submit");
+    assert(
+      !!submitAfterFail && !submitAfterFail.disabled,
+      "Submit button is re-enabled after Turnstile rejection (auth.busy cleared)"
+    );
+    eq(
+      submitAfterFail.textContent,
+      "Send 6-digit code",
+      "Submit button label resets after Turnstile rejection"
+    );
+    const errAfterFail = harness.drawerApi.footQuery(".yl-cart-lv-err");
+    assert(
+      !!errAfterFail &&
+        errAfterFail.getAttribute("role") === "alert" &&
+        errAfterFail.textContent.includes("Security check expired"),
+      "Turnstile rejection displays actionable error message"
+    );
+
+    // Retry submit with Turnstile succeeding
+    turnstileShouldReject = false;
+    const retryForm = harness.drawerApi.footQuery(".yl-cart-lv-form");
+    retryForm.dispatchEvent(new win.Event("submit", { bubbles: true, cancelable: true }));
+    await flushMicrotasks();
+
+    eq(fetchCalls, 1, "Retry after Turnstile recovery posts to /api/orders/request-code");
+    const codeInput = harness.drawerApi.footQuery('#yl-cart-lv-in[name="code"]');
+    assert(!!codeInput, "Successful retry advances loyalty form to 6-digit code step");
+
+    // Also verify Turnstile rejection on "Resend code" re-enables all 3 buttons
+    turnstileShouldReject = true;
+    const resendBtn = harness.drawerApi.footQuery(".yl-cart-lv-resend");
+    assert(!!resendBtn && !resendBtn.disabled, "Resend code button is enabled in code step");
+    resendBtn.click();
+    await flushMicrotasks();
+
+    eq(resetTurnstileCount, 2, "Resend Turnstile rejection calls resetTurnstile");
+    const verifyBtn = harness.drawerApi.footQuery(".yl-cart-lv-submit");
+    const resendAfter = harness.drawerApi.footQuery(".yl-cart-lv-resend");
+    const changeAfter = harness.drawerApi.footQuery(".yl-cart-lv-change");
+    assert(
+      !verifyBtn.disabled && !resendAfter.disabled && !changeAfter.disabled,
+      "All loyalty buttons (Verify, Resend, Change) re-enable after resend Turnstile rejection"
+    );
+
+    harness.drawerApi.closeDrawer();
+  } finally {
+    global.fetch = origFetch;
+    delete win.YL_TELEMETRY;
+    loyaltyDrawerMod.reset();
+  }
+}
+
+async function testMobileDrawerRegressions(env) {
+  console.log("\n=== 5. Mobile drawer interaction regressions ===");
+  const { win, doc } = env;
+  delete win.YL_LOYALTY_DRAWER;
+
+  const harness = createDrawerHarness(env);
+  const { drawerApi, state, calls } = harness;
+  const mainEl = doc.getElementById("main-content");
+
+  // 5a. Open/close lifecycle & inert background siblings
+  eq(drawerApi.isOpen(), false, "Drawer starts closed");
+  const opener = doc.querySelector(".cart-toggle");
+  drawerApi.openDrawer(opener);
+  eq(drawerApi.isOpen(), true, "openDrawer marks drawer open");
+  assert(
+    mainEl.hasAttribute("data-yl-cart-inert"),
+    "openDrawer marks background page siblings inert"
+  );
+
+  // 5b. Dock layout invariants: error slot above Checkout, express slot preserved across renders
+  const dockEl = drawerApi.footQuery(".yl-cart-foot-dock");
+  const errSlot = dockEl.querySelector(".yl-cart-error-slot");
+  const checkoutBtn = dockEl.querySelector(".yl-cart-checkout");
+  const expressSlotBefore = dockEl.querySelector(".yl-cart-express-slot");
+  assert(!!dockEl && !!errSlot && !!checkoutBtn, "Footer dock renders error slot and Checkout");
+  const dockChildren = Array.from(dockEl.children);
+  assert(
+    dockChildren.indexOf(errSlot) < dockChildren.indexOf(checkoutBtn),
+    "Checkout error slot renders above Checkout button so errors do not push Checkout down"
+  );
+
+  // 5c. Order options accordion starts collapsed and toggles cleanly
+  const optsToggle = drawerApi.footQuery(".yl-cart-options-toggle");
+  const optsPanel = drawerApi.footQuery("#yl-cart-options-panel");
+  eq(
+    optsToggle.getAttribute("aria-expanded"),
+    "false",
+    "Order options accordion starts collapsed by default on mobile"
+  );
+  assert(optsPanel.hasAttribute("hidden"), "Order options panel starts hidden");
+
+  optsToggle.click();
+  eq(state.optionsOpen, true, "Clicking options toggle opens order options");
+  eq(
+    drawerApi.footQuery(".yl-cart-options-toggle").getAttribute("aria-expanded"),
+    "true",
+    "Options toggle aria-expanded updates to true"
+  );
+  assert(
+    !drawerApi.footQuery("#yl-cart-options-panel").hasAttribute("hidden"),
+    "Options panel removes hidden attribute when expanded"
+  );
+  assert(
+    drawerApi.footQuery(".yl-cart-express-slot") === expressSlotBefore,
+    "Incremental footer re-render preserves .yl-cart-express-slot DOM node identity"
+  );
+
+  // 5d. Scroll position preservation across footer re-renders (gift checkbox toggle)
+  const scrollEl = drawerApi.footQuery(".yl-cart-foot-scroll");
+  scrollEl.scrollTop = 120;
+  const giftCb = drawerApi.footQuery("#yl-cart-giftorder-checkbox");
+  assert(!!giftCb, "Gift order checkbox is reachable inside expanded options panel");
+  giftCb.checked = true;
+  giftCb.dispatchEvent(new win.Event("change", { bubbles: true }));
+  eq(state.isGiftOrder, true, "Checking gift order updates state.isGiftOrder");
+  assert(
+    !!drawerApi.footQuery("#yl-cart-giftmessage-input"),
+    "Checking gift order reveals gift message input"
+  );
+  eq(
+    drawerApi.footQuery(".yl-cart-foot-scroll").scrollTop,
+    120,
+    "Footer scrollTop is preserved across checkbox re-render instead of jumping to 0"
+  );
+
+  // 5e. Undo notice in dock: pointerdown re-arms timer, click triggers undoRemove
+  state.undoItem = {
+    item: { name: state.items[0].name },
+    saved: false
+  };
+  drawerApi.render();
+  const undoNotice = drawerApi.footQuery(".yl-cart-foot-dock .yl-cart-undo-notice");
+  assert(
+    !!undoNotice && undoNotice.getAttribute("role") === "status",
+    "Undo notice renders inside dock with role=status"
+  );
+  undoNotice.dispatchEvent(new win.Event("pointerdown", { bubbles: true }));
+  eq(
+    calls.armUndoTimer[calls.armUndoTimer.length - 1],
+    8000,
+    "Pointerdown on undo notice re-arms the 8s undo timer"
+  );
+  const undoBtn = drawerApi.footQuery(".yl-cart-undo-btn");
+  undoBtn.click();
+  eq(calls.undoRemove, 1, "Clicking Undo button invokes undoRemove()");
+
+  // Close drawer clears inert state
+  drawerApi.closeDrawer();
+  eq(drawerApi.isOpen(), false, "closeDrawer marks drawer closed");
+  assert(
+    !mainEl.hasAttribute("data-yl-cart-inert"),
+    "closeDrawer removes inert marker from background page siblings"
+  );
+}
+
+async function main() {
+  const env = await setupDomEnvironment();
+  await testMultiGiftCards(env);
+  await testEnterWhileLoadingGuards(env);
+  await testLoyaltyLazyLoadRecovery(env);
+  await testTurnstileRejectionRecovery(env);
+  await testMobileDrawerRegressions(env);
+
+  console.log(`\ncart-drawer.test.js: ${passed} passed, ${failed} failed`);
+  try {
+    env.win.close();
+  } catch {
+    /* ignore teardown noise */
+  }
+  process.exit(failed ? 1 : 0);
+}
+
+main().catch((err) => {
+  console.error("cart-drawer.test.js crashed:", err);
+  process.exit(1);
+});
