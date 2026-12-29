@@ -13,6 +13,7 @@
  * Run: node scripts/semantic-search.test.js
  */
 
+const fs = require("fs");
 const path = require("path");
 const assert = require("assert");
 
@@ -22,8 +23,8 @@ const { createMockElement } = require("./lib/mock-dom.js");
 
 const mockDocument = {
   documentElement: createMockElement("html"),
-  getElementById: () => createMockElement("div"),
-  querySelector: () => createMockElement("div"),
+  getElementById: () => null,
+  querySelector: () => null,
   querySelectorAll: () => [],
   createElement: (tag) => createMockElement(tag),
   body: createMockElement("body"),
@@ -42,6 +43,18 @@ global.window = mockWindow;
 global.document = mockDocument;
 global.localStorage = mockWindow.localStorage;
 global.navigator = { userAgent: "node", platform: "MacIntel" };
+
+// Seed fixture catalog and events globals before loading the hydrated search index.
+// Fixed copies keep search tests deterministic across live CMS edits
+// (scripts/fixtures/catalog/README.md).
+const fixtureProducts = JSON.parse(
+  fs.readFileSync(path.join(ROOT, "scripts", "fixtures", "catalog", "products.json"), "utf8")
+);
+const fixtureEvents = JSON.parse(
+  fs.readFileSync(path.join(ROOT, "scripts", "fixtures", "catalog", "events.json"), "utf8")
+);
+mockWindow.YL_PRODUCTS = structuredClone(fixtureProducts);
+mockWindow.YL_EVENTS = structuredClone(fixtureEvents);
 
 // Load the generated search index and the real engine.
 // A fixed copy of the generated index: launching a product reorders the live
