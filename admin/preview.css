@@ -147,15 +147,14 @@ body {
   opacity: 1 !important;
   transform: none !important;
   visibility: visible !important;
-  background: var(--card-bg);
+  background: var(--ink-2);
   color: var(--paper);
   border: 1px solid var(--hide);
 }
 
 .cms-preview-wrapper[data-preview-theme="light"] .card-title-link,
-.cms-preview-wrapper[data-preview-theme="light"] .card-body p,
 .cms-preview-wrapper[data-preview-theme="light"] .price {
-  color: #231d19;
+  color: var(--paper);
 }
 
 /* Treat links in the preview card as inert preview elements */

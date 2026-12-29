@@ -6686,6 +6686,74 @@ runTest(
   }
 );
 
+runTest(
+  "admin/preview.css aligns light-mode product preview card colors with storefront tokens",
+  () => {
+    const previewCssPath = path.join(__dirname, "..", "admin", "preview.css");
+    const stylesCssPath = path.join(__dirname, "..", "assets", "css", "styles.css");
+    const previewCss = fs.readFileSync(previewCssPath, "utf8");
+    const stylesCss = fs.readFileSync(stylesCssPath, "utf8");
+
+    assert(
+      !/\[data-preview-theme=["']light["']\][^{}]*\.card-body\s+p\b/.test(previewCss),
+      "admin/preview.css must not override .card-body p color in light mode"
+    );
+
+    const cardRuleMatch = previewCss.match(
+      /\.cms-preview-card-wrap\s+\.card,\s*\.cms-preview-card-wrap\s+\.card\.reveal\s*\{([^}]*)\}/
+    );
+    assert(
+      cardRuleMatch,
+      "admin/preview.css must define .cms-preview-card-wrap .card and .card.reveal"
+    );
+    assert(
+      /background:\s*var\(--ink-2\)\s*;/.test(cardRuleMatch[1]),
+      ".cms-preview-card-wrap .card must use background: var(--ink-2)"
+    );
+
+    const titlePriceMatch = previewCss.match(
+      /\.cms-preview-wrapper\[data-preview-theme="light"\]\s+\.card-title-link,\s*\.cms-preview-wrapper\[data-preview-theme="light"\]\s+\.price\s*\{([^}]*)\}/
+    );
+    assert(
+      titlePriceMatch,
+      "admin/preview.css must define light-mode .card-title-link and .price color rule"
+    );
+    assert(
+      /color:\s*var\(--paper\)\s*;/.test(titlePriceMatch[1]),
+      "Light-mode .card-title-link and .price must use color: var(--paper)"
+    );
+
+    const previewLightMatch = previewCss.match(
+      /\.cms-preview-wrapper\[data-preview-theme="light"\]\s*\{([^}]*)\}/
+    );
+    assert(previewLightMatch, "admin/preview.css must define light-mode token block");
+    assert(
+      /--card-bg:\s*#ffffff\s*;/i.test(previewLightMatch[1]),
+      "admin/preview.css must keep light-mode --card-bg: #ffffff for non-storefront CMS panels"
+    );
+
+    const storefrontLightMatch = stylesCss.match(/:root\[data-theme="light"\]\s*\{([^}]*)\}/);
+    assert(storefrontLightMatch, 'assets/css/styles.css must define :root[data-theme="light"]');
+
+    const readToken = (block, token) => {
+      const m = block.match(new RegExp(`${token}:\\s*([^;]+);`));
+      return m ? m[1].trim().toLowerCase() : null;
+    };
+
+    for (const token of ["--ink-2", "--paper", "--paper-dim", "--whiskey"]) {
+      const previewVal = readToken(previewLightMatch[1], token);
+      const storefrontVal = readToken(storefrontLightMatch[1], token);
+      assert(previewVal, `admin/preview.css light theme must define ${token}`);
+      assert(storefrontVal, `assets/css/styles.css light theme must define ${token}`);
+      assert.strictEqual(
+        previewVal,
+        storefrontVal,
+        `Light-mode ${token} in admin/preview.css (${previewVal}) must match assets/css/styles.css (${storefrontVal})`
+      );
+    }
+  }
+);
+
 (async () => {
   for (const t of asyncTests) {
     try {
