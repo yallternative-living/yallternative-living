@@ -75,7 +75,9 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/loyalty-drawer.js": 3.4,
   "assets/js/events-engine.js": 11.2,
   "assets/js/shop-filters.js": 12.2,
-  "assets/js/pdp-engine.js": 8.6
+  "assets/js/pdp-engine.js": 8.6,
+  "assets/js/global-search.js": 11.5,
+  "assets/js/wishlist-drawer.js": 5.2
 };
 
 async function measureAsset(rel) {

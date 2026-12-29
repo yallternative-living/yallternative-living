@@ -401,6 +401,10 @@ function makeFakeElement(id) {
   // ---------------------------------------------------------------------------
   const mainSrc = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
   const pdpEngineSrc = fs.readFileSync(path.join(ROOT, "assets/js/pdp-engine.js"), "utf8");
+  const wishlistDrawerSrc = fs.readFileSync(
+    path.join(ROOT, "assets/js/wishlist-drawer.js"),
+    "utf8"
+  );
   const cartSrc = fs.readFileSync(path.join(ROOT, "assets/js/cart.js"), "utf8");
   const promoBannerSrc = fs.readFileSync(path.join(ROOT, "assets/js/promo-banner.js"), "utf8");
   const apothecaryQuizSrc = fs.readFileSync(
@@ -409,10 +413,10 @@ function makeFakeElement(id) {
   );
 
   assert(
-    mainSrc.includes(
+    wishlistDrawerSrc.includes(
       'tr(\n            sn === 1 ? "tpl.wishSharedWithYouOne" : "tpl.wishSharedWithYouOther"'
-    ) || mainSrc.includes('"tpl.wishSharedWithYouOne"'),
-    "main.js routes shared wishlist heading through tpl.wishSharedWithYouOne/Other"
+    ) || wishlistDrawerSrc.includes('"tpl.wishSharedWithYouOne"'),
+    "wishlist-drawer.js routes shared wishlist heading through tpl.wishSharedWithYouOne/Other"
   );
   assert(
     pdpEngineSrc.includes('"tpl.addSelectedToCart"') && pdpEngineSrc.includes('"pdp.addAllToCart"'),
