@@ -3250,7 +3250,12 @@ section {
   justify-content: center;
   white-space: nowrap;
   flex-shrink: 0;
-  transition: all 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition:
+    color 0.2s ease,
+    border-color 0.2s ease,
+    background-color 0.2s ease,
+    transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1),
+    box-shadow 0.2s ease;
   box-shadow: 0 0 0 rgba(0, 0, 0, 0);
 
   &:hover {
@@ -4294,11 +4299,10 @@ nav.page-index details[open] > summary::after {
     text-align: center;
     line-height: 1.25;
   }
-
-  @media (max-width: 1024px), (pointer: coarse) {
-    & .filter-pill {
-      min-height: var(--touch-target-min, 44px);
-    }
+}
+@media (max-width: 1024px), (pointer: coarse) {
+  .faq-filter-pills .filter-pill {
+    min-height: var(--touch-target-min, 44px);
   }
 }
 .faq-filter-count {
