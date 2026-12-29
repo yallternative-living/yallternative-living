@@ -1006,6 +1006,80 @@ async function scanAndRecord(
   return result.violations.length;
 }
 
+/* Installs shared WCAG color-contrast math helpers onto `window.__a11yColorContrast`
+   so browser contrast checks reuse one implementation without re-declaring it. */
+function installColorContrastHelpers() {
+  if (window.__a11yColorContrast) return;
+
+  function parseRgba(value) {
+    if (!value || typeof value !== "string") return null;
+    const m = value
+      .trim()
+      .match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i);
+    if (!m) return null;
+    let a = 1;
+    if (m[4] !== undefined) {
+      a = m[4].endsWith("%") ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
+    }
+    return {
+      r: parseFloat(m[1]),
+      g: parseFloat(m[2]),
+      b: parseFloat(m[3]),
+      a: Number.isFinite(a) ? Math.max(0, Math.min(1, a)) : 1
+    };
+  }
+
+  function composite(fg, bg) {
+    const a = fg.a;
+    return {
+      r: fg.r * a + bg.r * (1 - a),
+      g: fg.g * a + bg.g * (1 - a),
+      b: fg.b * a + bg.b * (1 - a),
+      a: 1
+    };
+  }
+
+  function relLuminance(rgb) {
+    const channels = [rgb.r, rgb.g, rgb.b].map((c) => {
+      const s = c / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+  }
+
+  function contrastRatio(a, b) {
+    const lumA = relLuminance(a);
+    const lumB = relLuminance(b);
+    return (Math.max(lumA, lumB) + 0.05) / (Math.min(lumA, lumB) + 0.05);
+  }
+
+  function resolveSurfaceBg(startEl) {
+    const layers = [];
+    let el = startEl;
+    while (el) {
+      const bg = parseRgba(window.getComputedStyle(el).backgroundColor);
+      if (bg && bg.a > 0) {
+        layers.push(bg);
+        if (bg.a >= 1) break;
+      }
+      el = el.parentElement;
+    }
+    let surface = { r: 255, g: 255, b: 255, a: 1 };
+    for (let i = layers.length - 1; i >= 0; i--) {
+      surface = composite(layers[i], surface);
+    }
+    return surface;
+  }
+
+  window.__a11yColorContrast = {
+    parseRgba,
+    composite,
+    relLuminance,
+    contrastRatio,
+    resolveSurfaceBg
+  };
+}
+
 const MIN_CONTROL_BORDER_CONTRAST = 3.0;
 
 /* Verifies WCAG 2.2 SC 1.4.11 Non-text Contrast (>= 3:1) on visible bordered
@@ -1014,67 +1088,10 @@ const MIN_CONTROL_BORDER_CONTRAST = 3.0;
    parsing so it works identically in headless Chromium without relying on
    newer CSS color functions. */
 async function checkControlBorderContrast(page, rootSelector, label, violationDetails = null) {
+  await page.evaluate(installColorContrastHelpers);
   const report = await page.evaluate(
     (rootSel, minRatio) => {
-      function parseRgba(value) {
-        if (!value || typeof value !== "string") return null;
-        const m = value
-          .trim()
-          .match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i);
-        if (!m) return null;
-        let a = 1;
-        if (m[4] !== undefined) {
-          a = m[4].endsWith("%") ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
-        }
-        return {
-          r: parseFloat(m[1]),
-          g: parseFloat(m[2]),
-          b: parseFloat(m[3]),
-          a: Number.isFinite(a) ? Math.max(0, Math.min(1, a)) : 1
-        };
-      }
-
-      function composite(fg, bg) {
-        const a = fg.a;
-        return {
-          r: fg.r * a + bg.r * (1 - a),
-          g: fg.g * a + bg.g * (1 - a),
-          b: fg.b * a + bg.b * (1 - a),
-          a: 1
-        };
-      }
-
-      function relLuminance(rgb) {
-        const channels = [rgb.r, rgb.g, rgb.b].map((c) => {
-          const s = c / 255;
-          return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-        });
-        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
-      }
-
-      function contrastRatio(a, b) {
-        const lumA = relLuminance(a);
-        const lumB = relLuminance(b);
-        return (Math.max(lumA, lumB) + 0.05) / (Math.min(lumA, lumB) + 0.05);
-      }
-
-      function resolveSurfaceBg(startEl) {
-        const layers = [];
-        let el = startEl;
-        while (el) {
-          const bg = parseRgba(window.getComputedStyle(el).backgroundColor);
-          if (bg && bg.a > 0) {
-            layers.push(bg);
-            if (bg.a >= 1) break;
-          }
-          el = el.parentElement;
-        }
-        let surface = { r: 255, g: 255, b: 255, a: 1 };
-        for (let i = layers.length - 1; i >= 0; i--) {
-          surface = composite(layers[i], surface);
-        }
-        return surface;
-      }
+      const { parseRgba, composite, contrastRatio, resolveSurfaceBg } = window.__a11yColorContrast;
 
       function describeElement(el) {
         let desc = el.tagName.toLowerCase();
@@ -1197,67 +1214,10 @@ const MIN_PLACEHOLDER_CONTRAST = 4.5;
    matching `selectors`. axe-core does not always resolve ::placeholder contrast
    on empty controls, so this closes the blind spot directly in Chromium. */
 async function checkPlaceholderContrast(page, checks, label, violationDetails = null) {
+  await page.evaluate(installColorContrastHelpers);
   const report = await page.evaluate(
     (specs, minRatio) => {
-      function parseRgba(value) {
-        if (!value || typeof value !== "string") return null;
-        const m = value
-          .trim()
-          .match(/^rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:\s*[,/]\s*([\d.]+%?))?\s*\)$/i);
-        if (!m) return null;
-        let a = 1;
-        if (m[4] !== undefined) {
-          a = m[4].endsWith("%") ? parseFloat(m[4]) / 100 : parseFloat(m[4]);
-        }
-        return {
-          r: parseFloat(m[1]),
-          g: parseFloat(m[2]),
-          b: parseFloat(m[3]),
-          a: Number.isFinite(a) ? Math.max(0, Math.min(1, a)) : 1
-        };
-      }
-
-      function composite(fg, bg) {
-        const a = fg.a;
-        return {
-          r: fg.r * a + bg.r * (1 - a),
-          g: fg.g * a + bg.g * (1 - a),
-          b: fg.b * a + bg.b * (1 - a),
-          a: 1
-        };
-      }
-
-      function relLuminance(rgb) {
-        const channels = [rgb.r, rgb.g, rgb.b].map((c) => {
-          const s = c / 255;
-          return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
-        });
-        return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
-      }
-
-      function contrastRatio(a, b) {
-        const lumA = relLuminance(a);
-        const lumB = relLuminance(b);
-        return (Math.max(lumA, lumB) + 0.05) / (Math.min(lumA, lumB) + 0.05);
-      }
-
-      function resolveSurfaceBg(startEl) {
-        const layers = [];
-        let el = startEl;
-        while (el) {
-          const bg = parseRgba(window.getComputedStyle(el).backgroundColor);
-          if (bg && bg.a > 0) {
-            layers.push(bg);
-            if (bg.a >= 1) break;
-          }
-          el = el.parentElement;
-        }
-        let surface = { r: 255, g: 255, b: 255, a: 1 };
-        for (let i = layers.length - 1; i >= 0; i--) {
-          surface = composite(layers[i], surface);
-        }
-        return surface;
-      }
+      const { parseRgba, composite, contrastRatio, resolveSurfaceBg } = window.__a11yColorContrast;
 
       let checkedCount = 0;
       const ratios = [];
