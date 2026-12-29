@@ -293,6 +293,169 @@ console.log("\n1. scripts/qa-check.js --hygiene-only fixture tests");
   }
 }
 
+{
+  const dir = makeCleanHygieneFixture();
+  try {
+    writeFile(dir, ".nvmrc", "24\n");
+    writeFile(
+      dir,
+      ".github/workflows/ci.yml",
+      [
+        "name: CI",
+        "on: [push]",
+        "jobs:",
+        "  test:",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
+        `      - uses: actions/setup-node@${EXPECTED_SETUP_NODE_SHA}`,
+        "        with:",
+        '          node-version-file: ".nvmrc"',
+        '          cache: "npm"',
+        "      - run: npm test",
+        ""
+      ].join("\n")
+    );
+    git(dir, ["add", ".nvmrc", ".github/workflows/ci.yml"]);
+    const passRes = runHygieneOnly(dir);
+    assert(
+      passRes.status === 0,
+      'passes --hygiene-only when .nvmrc exists and actions/setup-node uses node-version-file: ".nvmrc"',
+      passRes.stdout + passRes.stderr
+    );
+
+    // Hardcoded exact Node version pin fails
+    writeFile(
+      dir,
+      ".github/workflows/ci.yml",
+      [
+        "name: CI",
+        "on: [push]",
+        "jobs:",
+        "  test:",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        `      - uses: actions/setup-node@${EXPECTED_SETUP_NODE_SHA}`,
+        "        with:",
+        '          node-version: "24.20.0"',
+        ""
+      ].join("\n")
+    );
+    git(dir, ["add", ".github/workflows/ci.yml"]);
+    const hardcodedRes = runHygieneOnly(dir);
+    assert(
+      hardcodedRes.status === 1 && hardcodedRes.stdout.includes("hardcoded `node-version`"),
+      'fails --hygiene-only when a workflow hardcodes node-version: "24.20.0"',
+      hardcodedRes.stdout
+    );
+
+    // Hardcoded node-version alongside node-version-file also fails
+    writeFile(
+      dir,
+      ".github/workflows/ci.yml",
+      [
+        "name: CI",
+        "on: [push]",
+        "jobs:",
+        "  test:",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        `      - uses: actions/setup-node@${EXPECTED_SETUP_NODE_SHA}`,
+        "        with:",
+        '          node-version-file: ".nvmrc"',
+        '          node-version: "24"',
+        ""
+      ].join("\n")
+    );
+    git(dir, ["add", ".github/workflows/ci.yml"]);
+    const dualRes = runHygieneOnly(dir);
+    assert(
+      dualRes.status === 1 && dualRes.stdout.includes("hardcoded `node-version`"),
+      "fails --hygiene-only when a workflow includes both node-version-file and node-version",
+      dualRes.stdout
+    );
+
+    // Missing node-version-file on actions/setup-node fails
+    writeFile(
+      dir,
+      ".github/workflows/ci.yml",
+      [
+        "name: CI",
+        "on: [push]",
+        "jobs:",
+        "  test:",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        `      - uses: actions/setup-node@${EXPECTED_SETUP_NODE_SHA}`,
+        "        with:",
+        '          cache: "npm"',
+        ""
+      ].join("\n")
+    );
+    git(dir, ["add", ".github/workflows/ci.yml"]);
+    const missingFileRes = runHygieneOnly(dir);
+    assert(
+      missingFileRes.status === 1 &&
+        missingFileRes.stdout.includes('missing `node-version-file: ".nvmrc"`'),
+      'fails --hygiene-only when actions/setup-node omits node-version-file: ".nvmrc"',
+      missingFileRes.stdout
+    );
+
+    // Wrong node-version-file target fails
+    writeFile(
+      dir,
+      ".github/workflows/ci.yml",
+      [
+        "name: CI",
+        "on: [push]",
+        "jobs:",
+        "  test:",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        `      - uses: actions/setup-node@${EXPECTED_SETUP_NODE_SHA}`,
+        "        with:",
+        '          node-version-file: ".node-version"',
+        ""
+      ].join("\n")
+    );
+    git(dir, ["add", ".github/workflows/ci.yml"]);
+    const wrongTargetRes = runHygieneOnly(dir);
+    assert(
+      wrongTargetRes.status === 1 && wrongTargetRes.stdout.includes(".node-version"),
+      'fails --hygiene-only when node-version-file points to a file other than ".nvmrc"',
+      wrongTargetRes.stdout
+    );
+
+    // Missing .nvmrc fails even when workflow specifies node-version-file: ".nvmrc"
+    writeFile(
+      dir,
+      ".github/workflows/ci.yml",
+      [
+        "name: CI",
+        "on: [push]",
+        "jobs:",
+        "  test:",
+        "    runs-on: ubuntu-latest",
+        "    steps:",
+        `      - uses: actions/setup-node@${EXPECTED_SETUP_NODE_SHA}`,
+        "        with:",
+        '          node-version-file: ".nvmrc"',
+        ""
+      ].join("\n")
+    );
+    git(dir, ["rm", "-f", "-q", ".nvmrc"]);
+    git(dir, ["add", ".github/workflows/ci.yml"]);
+    const missingNvmrcRes = runHygieneOnly(dir);
+    assert(
+      missingNvmrcRes.status === 1 && missingNvmrcRes.stdout.includes("missing .nvmrc"),
+      "fails --hygiene-only when .nvmrc is missing",
+      missingNvmrcRes.stdout
+    );
+  } finally {
+    cleanup(dir);
+  }
+}
+
 /* ---------- 2) netlify.toml [build] ignore command tests ---------- */
 console.log("\n2. netlify.toml [build] ignore command behavior");
 
@@ -448,6 +611,42 @@ console.log("\n3. .github/ workflow and action pins & routing");
     !/i18n[- ]bot/i.test(searchEnrichYml),
     "search-enrich.yml contains no stale i18n-bot comments"
   );
+
+  // Verify qa job runs npm run audit:deps right after npm ci --no-audit --no-fund
+  const qaBlock = testYml.split(/\n {2}qa:/)[1].split(/\n {2}integration:/)[0];
+  assert(
+    /- run: npm ci --no-audit --no-fund\n\s+- name: Dependency Vulnerability Audit\n\s+run: npm run audit:deps/.test(
+      qaBlock
+    ),
+    "test.yml qa job runs Dependency Vulnerability Audit (npm run audit:deps) right after npm ci"
+  );
+
+  // Verify cms-publish.yml does NOT block shop publishes on npm audit
+  const cmsPublishYml = fs.readFileSync(
+    path.join(ROOT, ".github/workflows/cms-publish.yml"),
+    "utf8"
+  );
+  assert(
+    !/npm\s+(?:run\s+audit:deps|audit\b)/.test(cmsPublishYml),
+    "cms-publish.yml does not run a blocking npm audit step"
+  );
+
+  // Verify all Node-configured workflows use node-version-file: ".nvmrc" and zero node-version: inputs
+  const nodeWorkflows = [
+    ".github/workflows/test.yml",
+    ".github/workflows/cms-publish.yml",
+    ".github/workflows/claims-review.yml",
+    ".github/workflows/search-enrich.yml",
+    ".github/workflows/daily-build-hook.yml"
+  ];
+  nodeWorkflows.forEach((rel) => {
+    const wf = fs.readFileSync(path.join(ROOT, rel), "utf8");
+    assert(
+      /^\s*node-version-file:\s*["']?\.nvmrc["']?\s*$/m.test(wf),
+      `${rel} configures actions/setup-node with node-version-file: ".nvmrc"`
+    );
+    assert(!/^\s*node-version:/m.test(wf), `${rel} contains zero hardcoded node-version: inputs`);
+  });
 }
 
 console.log("\n" + "=".repeat(50));
