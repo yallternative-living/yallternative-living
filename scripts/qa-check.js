@@ -329,7 +329,18 @@ section("CSS Safari / WebKit parity");
     return blocks;
   }
 
-  var parityFiles = ["assets/css/styles.css", "assets/css/cart.css"];
+  var cssDir = path.join(ROOT, "assets", "css");
+  var parityFiles = fs.existsSync(cssDir)
+    ? fs
+        .readdirSync(cssDir)
+        .filter(function (f) {
+          return f.endsWith(".css");
+        })
+        .sort()
+        .map(function (f) {
+          return "assets/css/" + f;
+        })
+    : ["assets/css/styles.css", "assets/css/cart.css"];
   var backdropBlocksChecked = 0;
   var vhMaxHeightBlocksChecked = 0;
   var unprefixedBackdrop = [];
@@ -4381,6 +4392,8 @@ try {
     [
       ".packing-slip-",
       ".order-status-card",
+      ".order-status-modal",
+      "#order-status-modal",
       ".reorder-past-order-btn",
       ".gift-cert-",
       ".sale-badge",
