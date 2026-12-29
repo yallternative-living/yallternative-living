@@ -4103,6 +4103,7 @@ section {
 main .policy-prose,
 main .contact-faq {
   max-width: var(--measure);
+  overflow-wrap: break-word;
 }
 /* A journal post is one column: title, photo, words, product card and pager
    share the measure and one left edge (the pages' inline <style> says 800px,
