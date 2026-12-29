@@ -448,6 +448,13 @@ section("CSS Safari / WebKit parity");
   var DEPRECATED_CSS_PROPS = {
     "-webkit-overflow-scrolling":
       "remove (native momentum scrolling is standard in modern browsers)",
+    "-webkit-appearance": "use appearance instead",
+    "-moz-appearance": "use appearance instead",
+    "-webkit-box-shadow": "use box-shadow instead",
+    "-webkit-mask-image": "use mask-image instead",
+    "-webkit-mask-repeat": "use mask-repeat instead",
+    "-webkit-mask-position": "use mask-position instead",
+    "-webkit-mask-size": "use mask-size instead",
     clip: "use clip-path: inset(50%) instead",
     "page-break-before": "use break-before instead",
     "page-break-after": "use break-after instead",

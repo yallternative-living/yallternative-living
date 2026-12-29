@@ -1456,13 +1456,9 @@ section {
     top: 0;
     height: 100%;
     background: currentColor;
-    -webkit-mask-image: var(--sf);
     mask-image: var(--sf);
-    -webkit-mask-repeat: repeat-x;
     mask-repeat: repeat-x;
-    -webkit-mask-position: left center;
     mask-position: left center;
-    -webkit-mask-size: var(--sx) var(--ss);
     mask-size: var(--sx) var(--ss);
   }
   &::before {
@@ -3111,7 +3107,6 @@ section {
 .field input:-webkit-autofill:focus,
 .field textarea:-webkit-autofill,
 .field select:-webkit-autofill {
-  -webkit-box-shadow: 0 0 0 1000px var(--ink-2) inset;
   box-shadow: 0 0 0 1000px var(--ink-2) inset;
   -webkit-text-fill-color: var(--paper);
   caret-color: var(--paper);
@@ -6508,7 +6503,6 @@ dialog.global-search-modal::backdrop {
    "x" on type=search made three of them in a row once you typed. */
 .global-search-input::-webkit-search-cancel-button,
 .global-search-input::-webkit-search-decoration {
-  -webkit-appearance: none;
   appearance: none;
   display: none;
 }
@@ -8509,7 +8503,6 @@ html[data-yl-lang="es"] {
     line-height: 1;
     overflow: visible;
     background: none;
-    -webkit-mask-image: none;
     mask-image: none;
     color: CanvasText;
     &::before,
