@@ -78,6 +78,7 @@
  */
 
 import { bearerToken, json, ClientError, readJson } from "./http.js";
+import { sha256Hex } from "../state/crypto.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { stripePost } from "./stripe.js";
 import {
@@ -201,13 +202,6 @@ export const MAX_ADMIN_INVENTORY_ON_HAND = 10000;
 const TRACKING_URL_MAX = 500;
 
 const GITHUB_API = "https://api.github.com";
-
-const encoder = new TextEncoder();
-
-async function sha256Hex(value) {
-  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(value));
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
 
 function repoOf(env) {
   return (

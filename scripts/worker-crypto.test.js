@@ -27,7 +27,10 @@ async function it(desc, fn) {
   const {
     MIN_SECRET_LENGTH,
     isUsableSecret,
+    sha256Hex,
+    importHmacKey,
     hmacSha256,
+    hmacVerify,
     timingSafeEqualStrings,
     timingSafeEqualBytes,
     bytesToBase64Url,
@@ -85,6 +88,46 @@ async function it(desc, fn) {
       () => hmacSha256("too-short", "payload", customMsg),
       (err) => err instanceof TypeError && err.message === customMsg
     );
+  });
+
+  console.log("\n--- sha256Hex ---");
+  await it("matches Node crypto SHA-256 hex for ASCII, empty, UTF-8, and Uint8Array inputs", async () => {
+    for (const input of ["", "hello world", "buyer@example.com", "y'all 🌿✨"]) {
+      const actual = await sha256Hex(input);
+      const expected = nodeCrypto.createHash("sha256").update(input, "utf8").digest("hex");
+      assert.strictEqual(actual, expected, `digest matches for "${input}"`);
+      assert.strictEqual(actual.length, 64, "SHA-256 hex digest is 64 characters");
+    }
+    const bytes = new Uint8Array([0, 1, 2, 253, 254, 255]);
+    const actualBytes = await sha256Hex(bytes);
+    const expectedBytes = nodeCrypto.createHash("sha256").update(Buffer.from(bytes)).digest("hex");
+    assert.strictEqual(actualBytes, expectedBytes);
+    assert.strictEqual(await sha256Hex(null), await sha256Hex(""));
+  });
+
+  console.log("\n--- importHmacKey & hmacVerify ---");
+  await it("imports HMAC keys without enforcing MIN_SECRET_LENGTH and signs/verifies accurately", async () => {
+    const shortSecret = "short-key";
+    const signKey = await importHmacKey(shortSecret, ["sign"]);
+    const verifyKey = await importHmacKey(shortSecret, ["verify"]);
+    const payload = "gift-code-cs_test_123-0-1";
+    const sig = new Uint8Array(
+      await crypto.subtle.sign("HMAC", signKey, new TextEncoder().encode(payload))
+    );
+    const expected = new Uint8Array(
+      nodeCrypto.createHmac("sha256", shortSecret).update(payload, "utf8").digest()
+    );
+    assert.deepStrictEqual(sig, expected);
+    assert.strictEqual(await hmacVerify(verifyKey, sig, payload), true);
+    assert.strictEqual(await hmacVerify(verifyKey, sig, new TextEncoder().encode(payload)), true);
+    assert.strictEqual(await hmacVerify(shortSecret, sig, payload), true);
+    assert.strictEqual(await hmacVerify(verifyKey, sig, "tampered"), false);
+    const badSig = new Uint8Array(sig);
+    badSig[0] ^= 0xff;
+    assert.strictEqual(await hmacVerify(verifyKey, badSig, payload), false);
+    assert.strictEqual(await hmacVerify(shortSecret, badSig, payload), false);
+    assert.strictEqual(await hmacVerify(verifyKey, "not-bytes", payload), false);
+    assert.strictEqual(await hmacVerify(verifyKey, null, payload), false);
   });
 
   console.log("\n--- timingSafeEqualStrings ---");

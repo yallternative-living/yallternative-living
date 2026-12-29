@@ -39,7 +39,7 @@
 import { json, readJson, clientIp } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { deliveryKindOf, deliveryKindOfPaymentIntent } from "../state/stripe-orders.js";
-import { STRIPE_API_BASE, STRIPE_API_VERSION } from "./stripe.js";
+import { stripeFetch } from "./stripe.js";
 
 export const ORDER_SUMMARY_RATE_LIMIT = { limit: 10, period: 60 };
 
@@ -78,11 +78,10 @@ export async function handleOrderSummary(request, env, origin) {
   const key = env && env.STRIPE_SECRET_KEY;
   if (!key) throw new Error("order-summary: STRIPE_SECRET_KEY is not configured.");
 
-  const doFetch = (env && env.fetchImpl) || fetch;
   if (isPaymentIntent) {
-    const res = await doFetch(`${STRIPE_API_BASE}/payment_intents/${encodeURIComponent(rawId)}`, {
+    const res = await stripeFetch(env, `/payment_intents/${encodeURIComponent(rawId)}`, {
       method: "GET",
-      headers: { Authorization: `Bearer ${key}`, "Stripe-Version": STRIPE_API_VERSION }
+      fetchImpl: env && env.fetchImpl
     });
     if (!res || !res.ok) {
       if (res && (res.status === 404 || res.status === 400)) {
@@ -150,13 +149,10 @@ export async function handleOrderSummary(request, env, origin) {
   }
 
   const sessionId = rawId;
-  const res = await doFetch(
-    `${STRIPE_API_BASE}/checkout/sessions/${encodeURIComponent(sessionId)}`,
-    {
-      method: "GET",
-      headers: { Authorization: `Bearer ${key}`, "Stripe-Version": STRIPE_API_VERSION }
-    }
-  );
+  const res = await stripeFetch(env, `/checkout/sessions/${encodeURIComponent(sessionId)}`, {
+    method: "GET",
+    fetchImpl: env && env.fetchImpl
+  });
 
   if (!res || !res.ok) {
     // Unknown id is a 404 from Stripe; a malformed one a 400. Anything else

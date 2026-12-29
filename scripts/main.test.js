@@ -2986,6 +2986,135 @@ mockWindow.location.pathname = "/";
   main._resetState();
 }
 
+// Lazy-loaded /assets/css/recently-viewed.css injection, load gating, reuse, and error fallback
+{
+  const prevHead = mockDocument.head;
+  const createMockHead = () => {
+    const head = createEl("head");
+    head.querySelector = (sel) => {
+      const m = sel.match(/link\[rel="stylesheet"\]\[href="([^"]+)"\]/);
+      if (!m) return null;
+      return (
+        head.children.find(
+          (c) =>
+            c.tagName === "LINK" &&
+            (c.rel === "stylesheet" || c.getAttribute("rel") === "stylesheet") &&
+            (c.getAttribute("href") === m[1] || c.href === m[1])
+        ) || null
+      );
+    };
+    return head;
+  };
+
+  // 1. No stylesheet injected when < 2 items
+  let mockHead = createMockHead();
+  mockDocument.head = mockHead;
+  mockLocalStorage.clear();
+  main._resetState();
+  recentlyViewedSectionEl.hidden = true;
+  main.recordRecentlyViewed(prodA);
+  main.renderRecentlyViewedCarousel();
+  eq(
+    mockHead.children.length,
+    0,
+    "renderRecentlyViewedCarousel does not inject recently-viewed.css with < 2 items"
+  );
+
+  // 2. Injects single <link> when >= 2 items, stays hidden until load fires
+  main.recordRecentlyViewed(prodB);
+  main.renderRecentlyViewedCarousel();
+  eq(
+    mockHead.children.length,
+    1,
+    "renderRecentlyViewedCarousel injects one stylesheet <link> when >= 2 items"
+  );
+  const injectedLink = mockHead.children[0];
+  eq(injectedLink.tagName, "LINK", "injected element is a <link>");
+  eq(injectedLink.getAttribute("rel"), "stylesheet", "injected <link> has rel='stylesheet'");
+  eq(
+    injectedLink.getAttribute("href"),
+    "/assets/css/recently-viewed.css",
+    "injected <link> uses same-origin /assets/css/recently-viewed.css path"
+  );
+  assert(
+    recentlyViewedSectionEl.hidden === true,
+    "recently-viewed section stays hidden until injected stylesheet finishes loading"
+  );
+
+  // Repeated call while loading must not append duplicate <link>
+  main.renderRecentlyViewedCarousel();
+  eq(
+    mockHead.children.length,
+    1,
+    "repeated renderRecentlyViewedCarousel while loading does not append duplicate <link>"
+  );
+  assert(
+    recentlyViewedSectionEl.hidden === true,
+    "recently-viewed section remains hidden while stylesheet is still loading"
+  );
+
+  // Firing load reveals the section
+  injectedLink.dispatchEvent({ type: "load" });
+  assert(
+    recentlyViewedSectionEl.hidden === false && !recentlyViewedSectionEl.hasAttribute("hidden"),
+    "recently-viewed section unhides once injected stylesheet fires load"
+  );
+
+  // Subsequent render reuses existing <link> and keeps section visible immediately
+  main.renderRecentlyViewedCarousel();
+  eq(
+    mockHead.children.length,
+    1,
+    "subsequent renderRecentlyViewedCarousel reuses existing <link> without duplicates"
+  );
+  assert(
+    recentlyViewedSectionEl.hidden === false,
+    "subsequent renderRecentlyViewedCarousel keeps section visible once stylesheet is loaded"
+  );
+
+  // 3. Error fallback: firing error still unhides section so offline users are never stuck
+  mockHead = createMockHead();
+  mockDocument.head = mockHead;
+  mockLocalStorage.clear();
+  main._resetState();
+  recentlyViewedSectionEl.hidden = true;
+  main.recordRecentlyViewed(prodA);
+  main.recordRecentlyViewed(prodB);
+  main.renderRecentlyViewedCarousel();
+  eq(mockHead.children.length, 1, "error-fallback test injects one <link>");
+  assert(
+    recentlyViewedSectionEl.hidden === true,
+    "section stays hidden before stylesheet error event fires"
+  );
+  mockHead.children[0].dispatchEvent({ type: "error" });
+  assert(
+    recentlyViewedSectionEl.hidden === false && !recentlyViewedSectionEl.hasAttribute("hidden"),
+    "recently-viewed section unhides via error fallback if stylesheet fails to load"
+  );
+
+  // 4. Race guard: if list drops below 2 before load fires, load must not unhide empty section
+  mockHead = createMockHead();
+  mockDocument.head = mockHead;
+  mockLocalStorage.clear();
+  main._resetState();
+  recentlyViewedSectionEl.hidden = true;
+  main.recordRecentlyViewed(prodA);
+  main.recordRecentlyViewed(prodB);
+  main.renderRecentlyViewedCarousel();
+  mockLocalStorage.clear();
+  main._resetState();
+  main.renderRecentlyViewedCarousel();
+  mockHead.children[0].dispatchEvent({ type: "load" });
+  assert(
+    recentlyViewedSectionEl.hidden === true,
+    "late stylesheet load does not unhide section after displayList dropped below 2"
+  );
+
+  mockDocument.head = prevHead;
+  mockLocalStorage.clear();
+  main._resetState();
+}
+
 // ============================================================================
 // R1: Mobile Sticky Add-to-Cart Bottom Bar on PDPs
 // ============================================================================
