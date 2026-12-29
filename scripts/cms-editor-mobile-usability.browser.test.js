@@ -1035,6 +1035,12 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
       throw new Error(`[${label}] Horizontal overflow on #/collections`);
     }
 
+    // 3b. #/collections/products "View on Live Site" icon buttons (>= 44x44px, unclipped, zero overflow)
+    await verifyCollectionLiveLinkTouchTargets(page, label);
+
+    // 3c. Standalone #/menu rows (>= 44px tall, zero overflow)
+    await verifyStandaloneMenuTouchTargets(page, label);
+
     // 4. #/assets search input
     await navigateHash(page, "#/assets");
     await waitForVisibleInput(page, '.app-shell input[role="searchbox"]');
@@ -1245,6 +1251,128 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
   }
 }
 
+async function verifyCollectionLiveLinkTouchTargets(page, label) {
+  await navigateHash(page, "#/collections/products");
+  await page.waitForFunction(
+    () => {
+      const btn = document.querySelector('.app-shell button[aria-label="View on Live Site"]');
+      if (!btn) return false;
+      const r = btn.getBoundingClientRect();
+      return r.width > 0 && r.height > 0;
+    },
+    { timeout: 12000 }
+  );
+  await new Promise((r) => setTimeout(r, 250));
+
+  const audit = await page.evaluate(() => {
+    const btns = Array.from(
+      document.querySelectorAll('.app-shell button[aria-label="View on Live Site"]')
+    )
+      .filter((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      })
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        const icon = el.querySelector("svg, .sui.icon, span");
+        const iconRect = icon ? icon.getBoundingClientRect() : null;
+        return {
+          width: r.width,
+          height: r.height,
+          left: r.left,
+          right: r.right,
+          iconClipped: iconRect
+            ? iconRect.left < r.left - 1 ||
+              iconRect.right > r.right + 1 ||
+              iconRect.top < r.top - 1 ||
+              iconRect.bottom > r.bottom + 1
+            : false
+        };
+      });
+    return {
+      btns,
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth
+    };
+  });
+
+  if (audit.btns.length < 1) {
+    throw new Error(
+      `[${label}] Expected >= 1 visible "View on Live Site" button on #/collections/products`
+    );
+  }
+  const badSize = audit.btns.filter((b) => b.width < 43.5 || b.height < 43.5);
+  if (badSize.length > 0) {
+    throw new Error(
+      `[${label}] "View on Live Site" button below 44x44px on #/collections/products: ${JSON.stringify(badSize)}`
+    );
+  }
+  const clipped = audit.btns.filter(
+    (b) => b.iconClipped || b.left < -0.5 || b.right > audit.innerWidth + 0.5
+  );
+  if (clipped.length > 0) {
+    throw new Error(
+      `[${label}] "View on Live Site" button clipped on #/collections/products: ${JSON.stringify(clipped)}`
+    );
+  }
+  if (audit.scrollWidth > audit.innerWidth + 1) {
+    throw new Error(
+      `[${label}] Horizontal overflow on #/collections/products: scrollWidth=${audit.scrollWidth} > innerWidth=${audit.innerWidth}`
+    );
+  }
+}
+
+async function verifyStandaloneMenuTouchTargets(page, label) {
+  await navigateHash(page, "#/menu");
+  await page.waitForFunction(
+    () => {
+      const items = document.querySelectorAll('.app-shell [role="menuitem"]');
+      return Array.from(items).some((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      });
+    },
+    { timeout: 12000 }
+  );
+  await new Promise((r) => setTimeout(r, 250));
+
+  const audit = await page.evaluate(() => {
+    const items = Array.from(document.querySelectorAll('.app-shell [role="menuitem"]'))
+      .filter((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width > 0 && r.height > 0;
+      })
+      .map((el) => {
+        const r = el.getBoundingClientRect();
+        return {
+          text: (el.textContent || "").trim(),
+          width: r.width,
+          height: r.height
+        };
+      });
+    return {
+      items,
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth
+    };
+  });
+
+  if (audit.items.length < 1) {
+    throw new Error(`[${label}] Expected >= 1 visible [role="menuitem"] row on #/menu`);
+  }
+  const badItems = audit.items.filter((m) => m.height < 43.5);
+  if (badItems.length > 0) {
+    throw new Error(
+      `[${label}] Standalone #/menu [role="menuitem"] rows below 44px: ${JSON.stringify(badItems)}`
+    );
+  }
+  if (audit.scrollWidth > audit.innerWidth + 1) {
+    throw new Error(
+      `[${label}] Horizontal overflow on #/menu: scrollWidth=${audit.scrollWidth} > innerWidth=${audit.innerWidth}`
+    );
+  }
+}
+
 async function verifyCoarseTabletOverlays(browser, baseUrl, tree, viewport) {
   const label = `tablet-coarse ${viewport.width}x${viewport.height}`;
   const page = await browser.newPage();
@@ -1442,6 +1570,65 @@ async function verifyCoarseTabletOverlays(browser, baseUrl, tree, viewport) {
         `[${label}] .unsaved-guard-btn below 44x44px on tablet: ${JSON.stringify(badDialogBtns)}`
       );
     }
+
+    // 2b. Split-pane "Swap Preview Sides" button (>= 44x44px, zero overlap, zero overflow)
+    const swapAudit = await page.evaluate(() => {
+      const btn = document.querySelector('.app-shell button[aria-label="Swap Preview Sides"]');
+      const rect = btn ? btn.getBoundingClientRect() : null;
+      const visible = Boolean(rect && rect.width > 0 && rect.height > 0);
+      let overlaps = [];
+      if (visible && btn) {
+        const siblings = Array.from(document.querySelectorAll(".app-shell button")).filter((el) => {
+          if (el === btn) return false;
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0;
+        });
+        overlaps = siblings
+          .map((el) => {
+            const r = el.getBoundingClientRect();
+            const ow = Math.max(0, Math.min(rect.right, r.right) - Math.max(rect.left, r.left));
+            const oh = Math.max(0, Math.min(rect.bottom, r.bottom) - Math.max(rect.top, r.top));
+            return {
+              label: el.getAttribute("aria-label") || (el.textContent || "").trim(),
+              overlapArea: ow * oh
+            };
+          })
+          .filter((o) => o.overlapArea > 0.5);
+      }
+      return {
+        visible,
+        rect: rect ? { width: rect.width, height: rect.height } : null,
+        overlaps,
+        scrollWidth: document.documentElement.scrollWidth,
+        innerWidth: window.innerWidth
+      };
+    });
+    if (viewport.width >= 1024 && !swapAudit.visible) {
+      throw new Error(
+        `[${label}] Expected visible "Swap Preview Sides" button on split-pane product editor`
+      );
+    }
+    if (swapAudit.visible) {
+      if (swapAudit.rect.width < 43.5 || swapAudit.rect.height < 43.5) {
+        throw new Error(
+          `[${label}] "Swap Preview Sides" button below 44x44px: ${JSON.stringify(swapAudit.rect)}`
+        );
+      }
+      if (swapAudit.overlaps.length > 0) {
+        throw new Error(
+          `[${label}] "Swap Preview Sides" overlaps adjacent controls: ${JSON.stringify(swapAudit.overlaps)}`
+        );
+      }
+    }
+    if (swapAudit.scrollWidth > swapAudit.innerWidth + 1) {
+      throw new Error(
+        `[${label}] Horizontal overflow on tablet product editor: scrollWidth=${swapAudit.scrollWidth} > innerWidth=${swapAudit.innerWidth}`
+      );
+    }
+
+    // 3. Collection list "View on Live Site" and standalone #/menu rows on coarse tablets
+    await verifyCollectionLiveLinkTouchTargets(page, label);
+    await verifyStandaloneMenuTouchTargets(page, label);
 
     if (pageErrors.length > 0) {
       throw new Error(`[${label}] Uncaught page errors: ${pageErrors.join("; ")}`);
