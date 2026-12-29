@@ -37,9 +37,7 @@
 import { ensureSchema } from "./migrations.js";
 import { findSessionIdByShortRef, normalizeShortOrderRef } from "./orders.js";
 import { hashEmail } from "./retention.js";
-
-const STRIPE_API_VERSION = "2026-06-24.dahlia";
-const STRIPE_API_BASE = "https://api.stripe.com/v1";
+import { stripeFetch } from "../routes/stripe.js";
 
 const NOT_FOUND = Object.freeze({ found: false, error: "not_found" });
 
@@ -305,7 +303,6 @@ export async function lookupOrder(env, args) {
   const params = args || {};
   const rawId = typeof params.sessionId === "string" ? params.sessionId.trim() : "";
   const email = normalizeEmail(params.email);
-  const doFetch = params.fetchImpl || (env && env.fetchImpl) || fetch;
 
   if (!email.includes("@")) return { ...NOT_FOUND };
 
@@ -324,13 +321,11 @@ export async function lookupOrder(env, args) {
   if (!key) throw new Error("stripe-orders: STRIPE_SECRET_KEY is not configured.");
 
   if (isPaymentIntentId(sessionId)) {
-    const piUrl =
-      `${STRIPE_API_BASE}/payment_intents/${encodeURIComponent(sessionId)}` +
-      "?expand[]=latest_charge";
-    const piRes = await doFetch(piUrl, {
-      method: "GET",
-      headers: { Authorization: `Bearer ${key}`, "Stripe-Version": STRIPE_API_VERSION }
-    });
+    const piRes = await stripeFetch(
+      env,
+      `/payment_intents/${encodeURIComponent(sessionId)}?expand[]=latest_charge`,
+      { method: "GET", fetchImpl: params.fetchImpl || (env && env.fetchImpl) }
+    );
 
     if (!piRes || !piRes.ok) {
       if (piRes && (piRes.status === 404 || piRes.status === 400)) return { ...NOT_FOUND };
@@ -384,15 +379,13 @@ export async function lookupOrder(env, args) {
     };
   }
 
-  const url =
-    `${STRIPE_API_BASE}/checkout/sessions/${encodeURIComponent(sessionId)}` +
-    // The charge rides along for its refund state; expanding it expands the
-    // PaymentIntent it hangs off as well.
-    "?expand[]=line_items&expand[]=payment_intent.latest_charge";
-  const res = await doFetch(url, {
-    method: "GET",
-    headers: { Authorization: `Bearer ${key}`, "Stripe-Version": STRIPE_API_VERSION }
-  });
+  // The charge rides along for its refund state; expanding it expands the
+  // PaymentIntent it hangs off as well.
+  const res = await stripeFetch(
+    env,
+    `/checkout/sessions/${encodeURIComponent(sessionId)}?expand[]=line_items&expand[]=payment_intent.latest_charge`,
+    { method: "GET", fetchImpl: params.fetchImpl || (env && env.fetchImpl) }
+  );
 
   if (!res || !res.ok) {
     if (res && (res.status === 404 || res.status === 400)) return { ...NOT_FOUND };

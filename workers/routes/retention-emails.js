@@ -49,7 +49,7 @@
  * has to be unconditional AND disclosed; do not add one here casually.
  */
 
-import { escapeHtml } from "./http.js";
+import { escapeHtml, resolveSiteOrigin } from "./http.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
 import {
   CANONICAL_HELLO_EMAIL,
@@ -308,7 +308,7 @@ function intVar(value, fallback) {
 export function retentionConfig(env) {
   const e = env || {};
   return {
-    siteOrigin: e.SITE_ORIGIN || "https://yallternativeliving.com",
+    siteOrigin: resolveSiteOrigin(e),
     from: e.RETENTION_FROM_EMAIL || fromAddress(e),
     signingSecret: e.MAGIC_LINK_SECRET,
     welcomeCouponId: e.STRIPE_WELCOME_COUPON_ID || "",

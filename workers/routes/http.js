@@ -64,6 +64,25 @@ export function isAllowedOrigin(origin, env) {
   );
 }
 
+/**
+ * Resolves the canonical storefront origin from `env.SITE_ORIGIN` (or a raw
+ * origin string), trimming whitespace and stripping trailing slashes, falling
+ * back to `ALLOWED_ORIGINS[0]` when empty or absent.
+ *
+ * @param {object|string|null|undefined} envOrOrigin
+ * @returns {string}
+ */
+export function resolveSiteOrigin(envOrOrigin) {
+  const raw =
+    typeof envOrOrigin === "string"
+      ? envOrOrigin
+      : envOrOrigin && typeof envOrOrigin.SITE_ORIGIN === "string"
+        ? envOrOrigin.SITE_ORIGIN
+        : "";
+  const cleaned = raw.trim().replace(/\/+$/, "");
+  return cleaned || ALLOWED_ORIGINS[0];
+}
+
 export function corsHeaders(origin, env) {
   const allow = isAllowedOrigin(origin, env) ? origin : ALLOWED_ORIGINS[0];
   return {

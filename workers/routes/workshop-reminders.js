@@ -21,7 +21,7 @@
  * existing `order-email sweep`). Console logs record only counts and the day.
  */
 
-import { escapeHtml } from "./http.js";
+import { escapeHtml, resolveSiteOrigin } from "./http.js";
 import { ensureSchema } from "../state/migrations.js";
 import { claimDaily, nyClock, setJobState, withD1Retry } from "../state/job-state.js";
 import { loadEvents, loadSiteSettings } from "../state/site-data.js";
@@ -112,7 +112,7 @@ export function orderMatchesWorkshop(orderRow, workshopId) {
  * directions, Google Calendar link, and `/orders.html` seat-management link.
  */
 export function workshopReminderEmail(workshop, orderRef, siteOrigin, intro) {
-  const origin = String(siteOrigin || "https://yallternativeliving.com").replace(/\/+$/, "");
+  const origin = resolveSiteOrigin(siteOrigin);
   const name = String((workshop && workshop.name) || "Your Y'allternative Living Workshop")
     .replace(/[\r\n]+/g, " ")
     .replace(/\s+/g, " ")
