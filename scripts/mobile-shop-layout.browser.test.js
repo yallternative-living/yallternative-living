@@ -423,6 +423,58 @@ async function run() {
             (!sheetSelects.scentVisible || sheetSelects.scentFs >= 16),
           JSON.stringify(sheetSelects)
         );
+        const sheetCategoryPills = await mPage.evaluate(() => {
+          const row = document.querySelector("#shopFilterSheet .shop-sheet-group .filter-row");
+          const pills = Array.from(
+            document.querySelectorAll("#shopFilterSheet .shop-sheet-group .filter-pill")
+          );
+          const rowStyle = row ? getComputedStyle(row) : null;
+          const rowGap = rowStyle ? parseFloat(rowStyle.rowGap || rowStyle.gap) : 0;
+          const rects = pills.map((p) => {
+            const r = p.getBoundingClientRect();
+            const hitH = Math.max(r.height, 44);
+            const midY = (r.top + r.bottom) / 2;
+            return {
+              text: p.textContent.trim(),
+              active: p.classList.contains("active"),
+              height: Number(r.height.toFixed(2)),
+              top: Number(r.top.toFixed(2)),
+              bottom: Number(r.bottom.toFixed(2)),
+              hitTop: Number((midY - hitH / 2).toFixed(2)),
+              hitBottom: Number((midY + hitH / 2).toFixed(2)),
+              left: Number(r.left.toFixed(2)),
+              right: Number(r.right.toFixed(2))
+            };
+          });
+          let maxOverlap = 0;
+          for (let i = 0; i < rects.length; i++) {
+            for (let j = i + 1; j < rects.length; j++) {
+              const a = rects[i];
+              const b = rects[j];
+              const horizOverlap = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+              if (horizOverlap > 0) {
+                const vertOverlap =
+                  Math.min(a.hitBottom, b.hitBottom) - Math.max(a.hitTop, b.hitTop);
+                if (vertOverlap > maxOverlap) maxOverlap = Number(vertOverlap.toFixed(2));
+              }
+            }
+          }
+          const minHeight = rects.length ? Math.min(...rects.map((r) => r.height)) : 0;
+          return {
+            count: pills.length,
+            rowGap: Number(rowGap.toFixed(2)),
+            minHeight,
+            maxOverlap
+          };
+        });
+        check(
+          `shop.html @${label}: open filter sheet category .filter-pill buttons are >= 44px tall with >= 8px row gap and 0px hit-box overlap`,
+          sheetCategoryPills.count > 0 &&
+            sheetCategoryPills.minHeight >= 44 &&
+            sheetCategoryPills.rowGap >= 8 &&
+            sheetCategoryPills.maxOverlap <= 0,
+          JSON.stringify(sheetCategoryPills)
+        );
         await mPage.click("#shopFilterSheetClose");
         await mPage.waitForSelector("#shopFilterSheet:not([open])", { timeout: 5000 });
 
