@@ -3729,6 +3729,169 @@
       ]
     },
     {
+      "key": "search.addVariantBackroadSoak",
+      "text": "Add Backroad Recovery Epsom Salt Soak: choose Size",
+      "source": "assets/data/products.json",
+      "verify": [
+        "\"Backroad Recovery Epsom Salt Soak\"",
+        "\"name\": \"Size\""
+      ],
+      "note": "global-search.js variant trigger aria-label"
+    },
+    {
+      "key": "search.addVariantBathTea",
+      "text": "Add Moonlit Meadow Bath Tea: choose Size",
+      "source": "assets/data/products.json",
+      "verify": [
+        "\"Moonlit Meadow Bath Tea\"",
+        "\"name\": \"Size\""
+      ],
+      "note": "global-search.js variant trigger aria-label (coming-soon product)"
+    },
+    {
+      "key": "search.addVariantCleansingSpray",
+      "text": "Add Appalachian Rain Clearing Mist: choose Size",
+      "source": "assets/data/products.json",
+      "verify": [
+        "\"Appalachian Rain Clearing Mist\"",
+        "\"name\": \"Size\""
+      ],
+      "note": "global-search.js variant trigger aria-label (coming-soon product)"
+    },
+    {
+      "key": "search.addVariantDiscoveryFlight",
+      "text": "Add Discovery Flight: choose options",
+      "source": "assets/data/catalog-config.json",
+      "verify": [
+        "\"Discovery Flight\""
+      ],
+      "note": "global-search.js bundle variant trigger aria-label"
+    },
+    {
+      "key": "search.addVariantEverydayArmorKit",
+      "text": "Add Everyday Armor Kit: choose options",
+      "source": "assets/data/catalog-config.json",
+      "verify": [
+        "\"Everyday Armor Kit\""
+      ],
+      "note": "global-search.js bundle variant trigger aria-label"
+    },
+    {
+      "key": "search.addVariantFrankincenseSalve",
+      "text": "Add Y'all Heal Now Miracle Frankincense Salve: choose Size",
+      "source": "assets/data/products.json",
+      "verify": [
+        "\"Y'all Heal Now Miracle Frankincense Salve\"",
+        "\"name\": \"Size\""
+      ],
+      "note": "global-search.js variant trigger aria-label"
+    },
+    {
+      "key": "search.addVariantFrostFlannelReset",
+      "text": "Add Frost & Flannel Reset: choose options",
+      "source": "assets/data/catalog-config.json",
+      "verify": [
+        "\"Frost & Flannel Reset\""
+      ],
+      "note": "global-search.js bundle variant trigger aria-label"
+    },
+    {
+      "key": "search.addVariantGentleLandingSet",
+      "text": "Add Gentle Landing Set: choose options",
+      "source": "assets/data/catalog-config.json",
+      "verify": [
+        "\"Gentle Landing Set\""
+      ],
+      "note": "global-search.js bundle variant trigger aria-label"
+    },
+    {
+      "key": "search.addVariantLavenderSoak",
+      "text": "Add Lavender Epsom Salt Soak: choose Size",
+      "source": "assets/data/products.json",
+      "verify": [
+        "\"Lavender Epsom Salt Soak\"",
+        "\"name\": \"Size\""
+      ],
+      "note": "global-search.js variant trigger aria-label"
+    },
+    {
+      "key": "search.addVariantNightRitualSet",
+      "text": "Add Backwoods Burnout Recovery Kit: choose options",
+      "source": "assets/data/catalog-config.json",
+      "verify": [
+        "\"Backwoods Burnout Recovery Kit\""
+      ],
+      "note": "global-search.js bundle variant trigger aria-label"
+    },
+    {
+      "key": "search.addVariantPrideSet",
+      "text": "Add Y'all Means All Pride Set: choose options",
+      "source": "assets/data/catalog-config.json",
+      "verify": [
+        "\"Y'all Means All Pride Set\""
+      ],
+      "note": "global-search.js bundle variant trigger aria-label"
+    },
+    {
+      "key": "search.addVariantProtectionKeychain",
+      "text": "Add Protection Potion Keychain: choose Blend",
+      "source": "assets/data/products.json",
+      "verify": [
+        "\"Protection Potion Keychain\"",
+        "\"name\": \"Blend\""
+      ],
+      "note": "global-search.js variant trigger aria-label"
+    },
+    {
+      "key": "search.addVariantSheaButter",
+      "text": "Add Lavender Shea Body Butter: choose Size",
+      "source": "assets/data/products.json",
+      "verify": [
+        "\"Lavender Shea Body Butter\"",
+        "\"name\": \"Size\""
+      ],
+      "note": "global-search.js variant trigger aria-label"
+    },
+    {
+      "key": "search.addVariantShimmerOil",
+      "text": "Add Shimmer Body Oil: choose Scent",
+      "source": "assets/data/products.json",
+      "verify": [
+        "\"Shimmer Body Oil\"",
+        "\"name\": \"Scent\""
+      ],
+      "note": "global-search.js variant trigger aria-label"
+    },
+    {
+      "key": "search.addVariantStarterSelfCareSet",
+      "text": "Add Grit & Grace Starter Set: choose options",
+      "source": "assets/data/catalog-config.json",
+      "verify": [
+        "\"Grit & Grace Starter Set\""
+      ],
+      "note": "global-search.js bundle variant trigger aria-label"
+    },
+    {
+      "key": "search.addVariantTankTop",
+      "text": "Add Y'allternative Living Tank Top: choose Size",
+      "source": "assets/data/products.json",
+      "verify": [
+        "\"Y'allternative Living Tank Top\"",
+        "\"name\": \"Size\""
+      ],
+      "note": "global-search.js variant trigger aria-label"
+    },
+    {
+      "key": "search.addVariantUnisexTshirt",
+      "text": "Add Y'allternative Living Unisex T-Shirt: choose Size",
+      "source": "assets/data/products.json",
+      "verify": [
+        "\"Y'allternative Living Unisex T-Shirt\"",
+        "\"name\": \"Size\""
+      ],
+      "note": "global-search.js variant trigger aria-label"
+    },
+    {
       "key": "search.askUs",
       "text": "Can’t find it? Ask us directly →",
       "source": "assets/js/global-search.js",
