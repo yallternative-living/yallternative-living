@@ -677,14 +677,8 @@ export async function handleUnfulfilledOrders(request, env, origin) {
   // Resolve all distinct email hashes and any open pre-fulfillment hold
   // requests in batched D1 queries instead of N+1 loops.
   const [emailMap, holdMap] = await Promise.all([
-    emailsForHashes(
-      env.STATE_DB,
-      orders.map((o) => o.email_hash).filter(Boolean)
-    ),
-    listOpenChangeRequestsBySessions(
-      env.STATE_DB,
-      orders.map((o) => o.session_id).filter(Boolean)
-    )
+    emailsForHashes(env.STATE_DB, orders.map((o) => o.email_hash).filter(Boolean)),
+    listOpenChangeRequestsBySessions(env.STATE_DB, orders.map((o) => o.session_id).filter(Boolean))
   ]);
   for (const order of orders) {
     if (order.email_hash) {
@@ -1013,7 +1007,10 @@ export async function handleResolveChangeRequest(request, env, origin) {
   // cancelled order's gift card before Stripe's refund webhook arrives.
   if (updated.requestType === "cancel_order" && updated.status === "resolved") {
     await cancelScheduledGiftCardDeliveries(env.STATE_DB, updated.sessionId).catch((err) => {
-      console.warn("fulfillment: failed to cancel scheduled gift card deliveries:", err && err.message);
+      console.warn(
+        "fulfillment: failed to cancel scheduled gift card deliveries:",
+        err && err.message
+      );
     });
   }
   console.log(

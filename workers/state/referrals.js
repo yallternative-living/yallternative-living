@@ -62,14 +62,7 @@ export async function saveReferralCode(db, record, now = Date.now()) {
          (canonical_email, email, email_hash, code, promo_id, created_at)
        VALUES (?, ?, ?, ?, ?, ?)`
     )
-    .bind(
-      record.canonicalEmail,
-      record.email,
-      record.emailHash,
-      record.code,
-      record.promoId,
-      now
-    )
+    .bind(record.canonicalEmail, record.email, record.emailHash, record.code, record.promoId, now)
     .run();
   return { saved: Number(res && res.meta && res.meta.changes) > 0 };
 }
@@ -193,7 +186,11 @@ export async function hasPriorBuyerOrder(
           ? "SELECT 1 AS hit FROM order_signals WHERE LOWER(email) = ? AND order_id != ? LIMIT 1"
           : "SELECT 1 AS hit FROM order_signals WHERE LOWER(email) = ? LIMIT 1"
       )
-      .bind(...(ex ? [String(canonicalEmail).toLowerCase(), ex] : [String(canonicalEmail).toLowerCase()]))
+      .bind(
+        ...(ex
+          ? [String(canonicalEmail).toLowerCase(), ex]
+          : [String(canonicalEmail).toLowerCase()])
+      )
       .first();
     if (sigByEmail) return true;
   }

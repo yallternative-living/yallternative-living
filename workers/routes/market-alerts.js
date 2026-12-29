@@ -44,12 +44,7 @@ import { claimDaily, nyClock, setJobState, withD1Retry } from "../state/job-stat
 import { enableEmailTopic, hashEmail, normalizeEmail } from "../state/retention.js";
 import { loadEvents, loadSiteSettings } from "../state/site-data.js";
 import { retentionConfig, sendMarketingEmail, SHOP_TIMEZONE } from "./retention-emails.js";
-import {
-  emailP,
-  renderEmailButton,
-  renderEmailShell,
-  renderKeyValueTable
-} from "./email-shell.js";
+import { emailP, renderEmailButton, renderEmailShell, renderKeyValueTable } from "./email-shell.js";
 import { TURNSTILE_ACTIONS, verifyTurnstileToken } from "./turnstile.js";
 
 export const MARKET_ALERT_RATE_LIMIT = { limit: 5, period: 60 };
@@ -98,7 +93,9 @@ export async function handleMarketAlerts(request, env, origin) {
     failOpen: true
   });
   if (!limit.success) {
-    const isJson = String(request.headers.get("Content-Type") || "").toLowerCase().includes("json");
+    const isJson = String(request.headers.get("Content-Type") || "")
+      .toLowerCase()
+      .includes("json");
     if (isJson) {
       return json(
         { error: "Too many requests. Please wait a minute and try again." },
@@ -399,7 +396,9 @@ export async function runMarketReminders(env, ctx, now = Date.now()) {
           // next tick (or tomorrow morning's) tries again -- and the idempotency
           // key means a send that actually landed is not repeated.
           result.failed++;
-          console.error(`market-reminders: send refused for ${hash} (${outcome.reason || "error"})`);
+          console.error(
+            `market-reminders: send refused for ${hash} (${outcome.reason || "error"})`
+          );
           continue;
         }
         await withD1Retry(

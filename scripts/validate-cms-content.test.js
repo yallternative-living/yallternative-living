@@ -22,6 +22,13 @@ const {
   validateCmsContent,
   closeValidationWindow
 } = require("./validate-cms-content.js");
+const {
+  TRANSITIVE_UNPKG_PACKAGES,
+  resolveSveltiaPins,
+  extractAdminScriptTag,
+  extractAdminConfigSchemaVersion,
+  verifyAdminCspPins
+} = require("./lib/sveltia-pins.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const CONFIG_PATH = path.join(ROOT, "admin", "config.yml");
@@ -195,56 +202,71 @@ async function runTests() {
       );
     });
 
-    await test("6. @sveltia/cms 4-way version parity holds", async () => {
-      const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
-      const pkgVer = pkg.devDependencies && pkg.devDependencies["@sveltia/cms"];
-      assert.ok(
-        typeof pkgVer === "string" && /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(pkgVer),
-        `expected exact semver pin for devDependencies["@sveltia/cms"], got ${JSON.stringify(pkgVer)}`
-      );
+    await test("6. @sveltia/cms version, SHA-384 SRI, and transitive unpkg.com CSP parity holds", async () => {
+      const pins = resolveSveltiaPins(ROOT);
 
       const adminIndex = fs.readFileSync(path.join(ROOT, "admin", "index.html"), "utf8");
-      const indexMatch =
-        /<script\b[^>]*\bsrc="https:\/\/unpkg\.com\/@sveltia\/cms@([^/"]+)\/dist\/sveltia-cms\.js"/.exec(
-          adminIndex
-        );
-      assert.ok(indexMatch, "could not find @sveltia/cms script src in admin/index.html");
+      const scriptTag = extractAdminScriptTag(adminIndex);
+      assert.ok(scriptTag, "could not find @sveltia/cms script src in admin/index.html");
       assert.strictEqual(
-        indexMatch[1],
-        pkgVer,
-        `admin/index.html @sveltia/cms@${indexMatch[1]} does not match package.json ${pkgVer}`
+        scriptTag.version,
+        pins.version,
+        `admin/index.html @sveltia/cms@${scriptTag.version} does not match package.json ${pins.version} (run npm run sync-sveltia)`
+      );
+      assert.strictEqual(
+        scriptTag.integrity,
+        pins.integrity,
+        `admin/index.html SHA-384 integrity (${scriptTag.integrity}) does not match node_modules/@sveltia/cms/dist/sveltia-cms.js (${pins.integrity}) (run npm run sync-sveltia)`
+      );
+      assert.strictEqual(
+        scriptTag.crossorigin,
+        "anonymous",
+        `admin/index.html @sveltia/cms script must set crossorigin="anonymous", got ${JSON.stringify(scriptTag.crossorigin)}`
       );
 
       const adminConfig = fs.readFileSync(CONFIG_PATH, "utf8");
-      const configMatch =
-        /^#\s*yaml-language-server:\s*\$schema=https:\/\/unpkg\.com\/@sveltia\/cms@([^/\s]+)\/schema\/sveltia-cms\.json\s*$/m.exec(
-          adminConfig
-        );
-      assert.ok(
-        configMatch,
-        "could not find yaml-language-server $schema line in admin/config.yml"
-      );
+      const configVer = extractAdminConfigSchemaVersion(adminConfig);
+      assert.ok(configVer, "could not find yaml-language-server $schema line in admin/config.yml");
       assert.strictEqual(
-        configMatch[1],
-        pkgVer,
-        `admin/config.yml $schema @sveltia/cms@${configMatch[1]} does not match package.json ${pkgVer}`
+        configVer,
+        pins.version,
+        `admin/config.yml $schema @sveltia/cms@${configVer} does not match package.json ${pins.version} (run npm run sync-sveltia)`
       );
 
-      const securityHeaders = fs.readFileSync(
-        path.join(ROOT, "scripts", "build-security-headers.js"),
-        "utf8"
+      assert.strictEqual(
+        Object.keys(pins.transitivePins).length,
+        TRANSITIVE_UNPKG_PACKAGES.length,
+        `expected ${TRANSITIVE_UNPKG_PACKAGES.length} transitive unpkg.com pins`
       );
-      const headersMatch = /https:\/\/unpkg\.com\/@sveltia\/cms@([^/\s"']+)\/dist\//.exec(
-        securityHeaders
+
+      const headersText = fs.readFileSync(path.join(ROOT, "_headers"), "utf8");
+      const headersAdminMatch = headersText.match(
+        /\/admin\/\*\s*\n\s*Content-Security-Policy:\s*(.+)/
       );
-      assert.ok(
-        headersMatch,
-        "could not find @sveltia/cms dist CSP URL in scripts/build-security-headers.js"
+      assert.ok(headersAdminMatch, "could not extract /admin/* CSP from _headers");
+      const headersCheck = verifyAdminCspPins(headersAdminMatch[1].trim(), pins, "_headers");
+      assert.strictEqual(
+        headersCheck.ok,
+        true,
+        `${headersCheck.errors.join("; ")} (run npm run sync-sveltia)`
+      );
+
+      const netlifyText = fs.readFileSync(path.join(ROOT, "netlify.toml"), "utf8");
+      const netlifyAdminSection = netlifyText.split(/for\s*=\s*"\/admin\/\*"/)[1];
+      assert.ok(netlifyAdminSection, "could not locate /admin/* headers block in netlify.toml");
+      const netlifyAdminMatch = netlifyAdminSection.match(
+        /Content-Security-Policy\s*=\s*"((?:[^"\\]|\\.)*)"/
+      );
+      assert.ok(netlifyAdminMatch, "could not extract /admin/* CSP from netlify.toml");
+      const netlifyCheck = verifyAdminCspPins(
+        netlifyAdminMatch[1].replace(/\\"/g, '"'),
+        pins,
+        "netlify.toml"
       );
       assert.strictEqual(
-        headersMatch[1],
-        pkgVer,
-        `scripts/build-security-headers.js @sveltia/cms@${headersMatch[1]} does not match package.json ${pkgVer}`
+        netlifyCheck.ok,
+        true,
+        `${netlifyCheck.errors.join("; ")} (run npm run sync-sveltia)`
       );
     });
 

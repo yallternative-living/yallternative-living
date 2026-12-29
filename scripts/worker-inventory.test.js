@@ -1404,16 +1404,25 @@ async function run() {
       );
 
       const { INVENTORY_RATE_LIMIT } = routes;
-      let last;
-      for (let i = 0; i < INVENTORY_RATE_LIMIT.limit; i++) last = await get(env, "9.9.9.9");
-      eq(
-        last.status,
-        200,
-        `the ${INVENTORY_RATE_LIMIT.limit}th lookup in a minute is still answered`
-      );
-      const throttled = await get(env, "9.9.9.9");
-      eq(throttled.status, 429, "...the next one is rate-limited");
-      eq((await get(env, "8.8.8.8")).status, 200, "...per IP");
+      const originalNow = Date.now;
+      const pinnedNow = originalNow();
+      /* Pin wall time across the 31-request burst so crossing a 60s fixed-window
+         boundary mid-loop cannot reset RateLimitCounter and flake the 429 check. */
+      Date.now = () => pinnedNow;
+      try {
+        let last;
+        for (let i = 0; i < INVENTORY_RATE_LIMIT.limit; i++) last = await get(env, "9.9.9.9");
+        eq(
+          last.status,
+          200,
+          `the ${INVENTORY_RATE_LIMIT.limit}th lookup in a minute is still answered`
+        );
+        const throttled = await get(env, "9.9.9.9");
+        eq(throttled.status, 429, "...the next one is rate-limited");
+        eq((await get(env, "8.8.8.8")).status, 200, "...per IP");
+      } finally {
+        Date.now = originalNow;
+      }
 
       const noDb = await makeEnv({ STATE_DB: undefined });
       eq(

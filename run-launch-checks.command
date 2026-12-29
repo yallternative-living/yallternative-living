@@ -1,9 +1,10 @@
 #!/bin/bash
 # Y'allternative Living -- full local launch check.
 #
-# Runs every gate CI runs, in the same order CI runs them: lint, formatting,
-# the fast smoke gate, the performance budget gate, the unit pool plus the
-# static QA gate, the browser integration suites across viewports, and the
+# Runs every gate CI runs, in the same order CI runs them: the shared local
+# QA gate (`npm run qa:local`: lint, formatting, fast smoke gate, CMS schema
+# validation, performance budget gate, and the unit pool plus static QA gate),
+# followed by the browser integration suites across viewports and the
 # Playwright cross-browser run.
 #
 # The last two need a real Chrome (and, for cross-browser, Firefox and WebKit)
@@ -41,11 +42,7 @@ run_step() {
   fi
 }
 
-run_step "Lint (npm run lint)" npm run lint
-run_step "Format check (npm run format:check)" npm run format:check
-run_step "Fast smoke gate (npm run test:smoke)" npm run test:smoke
-run_step "Performance & bundle budget gate (npm run test:perf)" npm run test:perf
-run_step "Static QA + unit tests (npm test)" npm test
+run_step "Local QA gate (npm run qa:local)" npm run qa:local
 run_step "Browser integration tests, all viewports (npm run test:integration)" npm run test:integration
 run_step "Cross-browser tests, Chromium/Firefox/WebKit (npm run test:cross-browser)" npm run test:cross-browser
 
@@ -60,7 +57,9 @@ echo "============================================"
 
 # Keep the window open when double-clicked from Finder, so the summary
 # above doesn't vanish the instant the script finishes.
-read -n 1 -s -r -p "Press any key to close this window..."
-echo
+if [ -t 0 ] && [ -t 1 ]; then
+  read -n 1 -s -r -p "Press any key to close this window..."
+  echo
+fi
 
 exit "$FAILED"

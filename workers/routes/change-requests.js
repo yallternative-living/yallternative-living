@@ -150,10 +150,7 @@ export function validateUsShippingAddress(raw) {
   const line2 = cleanText(addr.line2 || addr.apt || addr.address2, MAX_FIELD_LENGTH);
   const city = cleanText(addr.city, 100);
   const state = cleanText(addr.state, 16).toUpperCase();
-  const postalCode = cleanText(
-    addr.postal_code || addr.postalCode || addr.zip || addr.zipCode,
-    20
-  );
+  const postalCode = cleanText(addr.postal_code || addr.postalCode || addr.zip || addr.zipCode, 20);
 
   if (!line1) {
     throw new ClientError("Street address is required to update your shipping address.", 400);

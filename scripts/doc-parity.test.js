@@ -110,7 +110,8 @@ const liveChecks = [
   [
     "Developer guides font, shipping, and CMS parity",
     docParity.checkDeveloperGuidesFontShippingCmsParity
-  ]
+  ],
+  ["Local QA & git hooks parity", docParity.checkLocalQaAndHooksParity]
 ];
 
 liveChecks.forEach(([name, checkFn]) => {
@@ -2830,10 +2831,10 @@ test("Netlify build & minifier parity passes on clean fixture and rejects drift 
       expectedToken: ":(exclude)stale-extra"
     },
     {
-      name: "stale 13 excluded paths count in AGENTS.md",
-      mutate: (src) => src.replace("14 excluded paths", "13 excluded paths"),
+      name: "stale 14 excluded paths count in AGENTS.md",
+      mutate: (src) => src.replace("15 excluded paths", "14 excluded paths"),
       expectedSource: "netlify.toml",
-      expectedToken: "13 excluded paths"
+      expectedToken: "14 excluded paths"
     }
   ];
 
@@ -3630,7 +3631,7 @@ test("Developer guides font, shipping, and CMS parity passes on clean fixture an
       file: "workers/checkout.js",
       mutate: (s) =>
         s.replace(
-          "const shippingCents =\n    hasPhysicalItems && !isPickup && !qualifiesForFreeShipping ? 1000 : 0;",
+          /const shippingCents =\s+hasPhysicalItems && !isPickup && !qualifiesForFreeShipping \? 1000 : 0;/,
           "const shippingCents = computeShipping();"
         ),
       expectedToken: "workers/checkout.js"
@@ -3725,7 +3726,92 @@ test("stripJsComments handles regex literals, division, and template expressions
   assert.ok(strippedTpl.includes("const done = true;"), "preserves code after template");
 });
 
-test("node scripts/qa-check.js --hygiene-only runs all 30 parity checks and exits 0", () => {
+test("detects drift between package.json qa:local, test.yml, run-launch-checks.command, AGENTS.md, and .githooks/", () => {
+  function seedLocalQaFixture(dir) {
+    [
+      "package.json",
+      ".github/workflows/test.yml",
+      "run-launch-checks.command",
+      "AGENTS.md",
+      ".githooks/pre-commit",
+      ".githooks/pre-push"
+    ].forEach((rel) => copyRel(dir, rel));
+  }
+
+  // Positive fixture passes
+  withTempDir((dir) => {
+    seedLocalQaFixture(dir);
+    const c = makeCollector();
+    docParity.checkLocalQaAndHooksParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion");
+  });
+
+  // Drift 1: qa:local omits test:cms-schema
+  withTempDir((dir) => {
+    seedLocalQaFixture(dir);
+    const pkgFile = path.join(dir, "package.json");
+    const pkg = JSON.parse(fs.readFileSync(pkgFile, "utf8"));
+    pkg.scripts["qa:local"] = pkg.scripts["qa:local"].replace(" && npm run test:cms-schema", "");
+    fs.writeFileSync(pkgFile, JSON.stringify(pkg, null, 2) + "\n", "utf8");
+    const c = makeCollector();
+    docParity.checkLocalQaAndHooksParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("package.json") && f.includes(".github/workflows/test.yml")),
+      "expected qa:local vs test.yml drift failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 2: run-launch-checks.command removes TTY guard around read
+  withTempDir((dir) => {
+    seedLocalQaFixture(dir);
+    const launchFile = path.join(dir, "run-launch-checks.command");
+    const src = fs.readFileSync(launchFile, "utf8");
+    const mutated = src.replace("if [ -t 0 ] && [ -t 1 ]; then", "if true; then");
+    assert.notStrictEqual(mutated, src, "launch mutator must apply");
+    fs.writeFileSync(launchFile, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkLocalQaAndHooksParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("run-launch-checks.command") && f.includes("[ -t 0 ]")),
+      "expected TTY guard failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 3: AGENTS.md mandatory table drops test:cms-schema
+  withTempDir((dir) => {
+    seedLocalQaFixture(dir);
+    const agentsFile = path.join(dir, "AGENTS.md");
+    const src = fs.readFileSync(agentsFile, "utf8");
+    const mutated = src.replace(/^\|[^\n]*`npm run test:cms-schema`[^\n]*\n/m, "");
+    assert.notStrictEqual(mutated, src, "AGENTS.md mutator must apply");
+    fs.writeFileSync(agentsFile, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkLocalQaAndHooksParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("AGENTS.md") && f.includes("test:cms-schema")),
+      "expected AGENTS.md mandatory gate failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 4: .githooks/pre-commit drops test:cms-schema
+  withTempDir((dir) => {
+    seedLocalQaFixture(dir);
+    const hookFile = path.join(dir, ".githooks/pre-commit");
+    const src = fs.readFileSync(hookFile, "utf8");
+    const mutated = src.replace("run_gate npm run test:cms-schema", "# removed");
+    assert.notStrictEqual(mutated, src, "pre-commit mutator must apply");
+    fs.writeFileSync(hookFile, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkLocalQaAndHooksParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes(".githooks/pre-commit") && f.includes("test:cms-schema")),
+      "expected pre-commit hook failure: " + c.fails.join("; ")
+    );
+  });
+});
+
+test("node scripts/qa-check.js --hygiene-only runs all 31 parity checks and exits 0", () => {
   const res = spawnSync(process.execPath, [QA_CHECK, "--hygiene-only"], {
     cwd: ROOT,
     encoding: "utf8"
@@ -3763,7 +3849,8 @@ test("node scripts/qa-check.js --hygiene-only runs all 30 parity checks and exit
       res.stdout.includes("Netlify build & minifier parity") &&
       res.stdout.includes("Worker runtime contract parity") &&
       res.stdout.includes("Project quiz and ritual parity") &&
-      res.stdout.includes("Developer guides font, shipping, and CMS parity"),
+      res.stdout.includes("Developer guides font, shipping, and CMS parity") &&
+      res.stdout.includes("Local QA & git hooks parity"),
     "expected all parity checks in --hygiene-only output"
   );
 });

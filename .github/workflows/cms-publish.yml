@@ -50,7 +50,7 @@ run-name: >-
 #    fixture data on purpose) and the Firefox/WebKit cross-browser gate. A content-only
 #    merge cannot change what they test, test.yml runs all of them on every code change,
 #    and each one added here is one more way a timing flake the owner cannot diagnose
-#    holds back a product edit. Chromium only, so no Playwright engines to download.
+#    holds back a product edit. Chromium only, reused from cached Playwright Chromium.
 #    All of it runs WITHOUT ambient git credentials (`persist-credentials: false`);
 #    the fetch uses read-only GITHUB_TOKEN (unset before any merge) and the final push
 #    and PR/branch cleanup step mints a short-lived GitHub App token from the
@@ -174,10 +174,15 @@ jobs:
       cancel-in-progress: false
     permissions:
       contents: read
+    outputs:
+      pushed: ${{ steps.push-main.outputs.pushed }}
+      base_head: ${{ steps.push-main.outputs.base_head }}
+      published_head: ${{ steps.push-main.outputs.published_head }}
+      copy_changed: ${{ steps.push-main.outputs.copy_changed }}
+      products_changed: ${{ steps.push-main.outputs.products_changed }}
     env:
       PUPPETEER_SKIP_DOWNLOAD: "true"
       PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "true"
-      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
     steps:
       - name: Check Out Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -192,7 +197,7 @@ jobs:
       - name: Set Up Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24"
+          node-version-file: ".nvmrc"
           cache: "npm"
 
       - name: Install Dependencies
@@ -781,23 +786,31 @@ jobs:
           echo "rejected=" >> "$GITHUB_OUTPUT"
           echo "isolation_halted=false" >> "$GITHUB_OUTPUT"
 
+      - name: Cache Playwright Chromium
+        if: steps.sanity-gates.outputs.has_changes == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            playwright-chromium-${{ runner.os }}-${{ runner.arch }}-
+            playwright-${{ runner.os }}-${{ runner.arch }}-
+
       - name: Accessibility & Text-Layout Gates
         id: browser-gates
         if: steps.sanity-gates.outputs.has_changes == 'true'
         # The two browser gates content can fail (step 6 in the header says which, and
         # why the rest are left to test.yml). Same rule as the step above: no token
-        # here. The job-level skip switches keep `npm ci` light; this step installs the
-        # one browser it is about to open.
+        # here. Restores cached Playwright Chromium and ensures system deps are present
+        # before launching a11y-check.js and text-layout.browser.test.js via puppeteer-core.
         env:
-          PUPPETEER_SKIP_DOWNLOAD: "false"
-          PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "false"
           BASE_HEAD: ${{ steps.merge-cms.outputs.base_head }}
           MERGED_BRANCHES: ${{ steps.sanity-gates.outputs.merged_branches }}
         run: |
           set -euo pipefail
           GATE_LOG=$(mktemp)
           trap 'rm -f "$GATE_LOG"' EXIT
-          node node_modules/puppeteer/install.mjs
+          npx playwright install --with-deps chromium
 
           echo "Running accessibility gate..."
           set +e
@@ -851,9 +864,11 @@ jobs:
           permission-pull-requests: write
 
       - name: Push to Main & Clean Up CMS Branches
+        id: push-main
         if: steps.browser-gates.outputs.has_changes == 'true' || steps.merge-cms.outputs.has_stale == 'true'
         env:
           HAS_CHANGES: ${{ steps.browser-gates.outputs.has_changes }}
+          BASE_HEAD: ${{ steps.merge-cms.outputs.base_head }}
           NOOP_BRANCHES: ${{ steps.merge-cms.outputs.noop_branches }}
           # Short-lived GitHub App token scoped to this step only (explicit push auth + `gh pr close`).
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
@@ -882,8 +897,35 @@ jobs:
           if [ "$HAS_CHANGES" = "true" ]; then
             echo "Pushing batched publication to origin/main..."
             git push origin main
+            PUBLISHED_HEAD=$(git rev-parse HEAD)
+            COPY_DIFF=$(git diff --name-only "$BASE_HEAD" HEAD -- \
+              assets/data/products.json \
+              assets/data/content.json \
+              assets/data/events.json \
+              assets/data/quiz.json \
+              assets/data/site-reviews.json \
+              assets/data/journal || true)
+            PRODUCTS_DIFF=$(git diff --name-only "$BASE_HEAD" HEAD -- assets/data/products.json || true)
+            echo "pushed=true" >> "$GITHUB_OUTPUT"
+            echo "base_head=${BASE_HEAD}" >> "$GITHUB_OUTPUT"
+            echo "published_head=${PUBLISHED_HEAD}" >> "$GITHUB_OUTPUT"
+            if [ -n "$COPY_DIFF" ]; then
+              echo "copy_changed=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "copy_changed=false" >> "$GITHUB_OUTPUT"
+            fi
+            if [ -n "$PRODUCTS_DIFF" ]; then
+              echo "products_changed=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "products_changed=false" >> "$GITHUB_OUTPUT"
+            fi
           else
             echo "Nothing new to publish; cleaning up stale or no-op CMS branches."
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+            echo "base_head=" >> "$GITHUB_OUTPUT"
+            echo "published_head=" >> "$GITHUB_OUTPUT"
+            echo "copy_changed=false" >> "$GITHUB_OUTPUT"
+            echo "products_changed=false" >> "$GITHUB_OUTPUT"
           fi
 
           declare -A noop_branch_set=()
@@ -979,3 +1021,32 @@ jobs:
             echo "::error title=CMS branch(es) rejected::One or more CMS drafts could not be published after a post-merge quality gate failed (see the step logs)."
           fi
           exit 1
+
+  notify-downstream:
+    name: Dispatch Downstream Workflows
+    needs: batch-and-publish
+    if: always() && needs.batch-and-publish.outputs.pushed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch Copy Claims Review
+        if: needs.batch-and-publish.outputs.copy_changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          BASE_HEAD: ${{ needs.batch-and-publish.outputs.base_head }}
+          PUBLISHED_HEAD: ${{ needs.batch-and-publish.outputs.published_head }}
+        run: |
+          set -euo pipefail
+          gh workflow run claims-review.yml --ref main -f base="$BASE_HEAD" -f head="$PUBLISHED_HEAD"
+
+      - name: Dispatch Search Enrichment
+        if: needs.batch-and-publish.outputs.products_changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh workflow run search-enrich.yml --ref main -f dry_run=false

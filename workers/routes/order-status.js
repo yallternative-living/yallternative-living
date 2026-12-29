@@ -211,7 +211,7 @@ export async function handleOrderStatus(request, env, origin) {
       );
       const isShipped = Boolean(
         order.fulfilment &&
-          /shipped|delivered|fulfilled|complete/i.test(String(order.fulfilment.status || ""))
+        /shipped|delivered|fulfilled|complete/i.test(String(order.fulfilment.status || ""))
       );
       allowedChangeActions = getAllowedChangeActions(
         { ...d1Order, delivery: effectiveDelivery },
