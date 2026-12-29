@@ -42,6 +42,7 @@
 name = "yallternative-cms-auth"
 main = "sveltia-auth.js"
 compatibility_date = "2026-01-01"
+minify = true
 
 # KEEP ON. Sveltia's /admin login opens this Worker directly at its workers.dev
 # URL (admin/config.yml's backend.base_url). Turning this off takes CMS login
