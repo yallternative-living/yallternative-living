@@ -6754,6 +6754,12 @@ dialog.global-search-modal::backdrop {
     min-width: var(--touch-target-min);
     min-height: var(--touch-target-min);
   }
+
+  .global-search-chips-list .search-chip,
+  .search-recent-chips .search-chip,
+  .search-empty-suggestions .search-chip {
+    min-height: var(--touch-target-min);
+  }
 }
 
 /* --- Popular Search Quick Chips --- */
@@ -6790,14 +6796,18 @@ dialog.global-search-modal::backdrop {
     padding: 12px 12px;
   }
   .global-search-chips-list {
-    gap: 6px;
+    gap: 8px;
   }
   .global-search-chips-list .search-chip {
-    padding: 8px 8px;
+    padding: 8px 10px;
     font-size: 0.72rem;
-    gap: 5px;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    gap: 6px;
+    white-space: normal;
+    line-height: 1.25;
+  }
+  .global-search-chips-list .search-chip span {
+    min-width: 0;
+    overflow-wrap: break-word;
   }
 }
 
