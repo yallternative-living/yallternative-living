@@ -101,24 +101,130 @@ async function runTests() {
       width: 1200,
       height: 1020,
       size: 15000,
-      variants: { avif: [], webp: [] }
+      variants: {
+        avif: [
+          { width: 480, file: "assets/img-optimized/test-480.avif" },
+          { width: 800, file: "assets/img-optimized/test-800.avif" },
+          { width: 1200, file: "assets/img-optimized/test.avif" }
+        ],
+        webp: [
+          { width: 480, file: "assets/img-optimized/test-480.webp" },
+          { width: 800, file: "assets/img-optimized/test-800.webp" },
+          { width: 1200, file: "assets/img-optimized/test.webp" }
+        ]
+      }
+    },
+    "assets/img/placeholder-coming-soon-1200.png": {
+      key: "assets/img/placeholder-coming-soon-1200.png",
+      width: 1200,
+      height: 1200,
+      size: 42000,
+      variants: {
+        avif: [
+          { width: 480, file: "assets/img-optimized/placeholder-coming-soon-1200-480.avif" },
+          { width: 800, file: "assets/img-optimized/placeholder-coming-soon-1200-800.avif" },
+          { width: 1200, file: "assets/img-optimized/placeholder-coming-soon-1200.avif" }
+        ],
+        webp: [
+          { width: 480, file: "assets/img-optimized/placeholder-coming-soon-1200-480.webp" },
+          { width: 800, file: "assets/img-optimized/placeholder-coming-soon-1200-800.webp" },
+          { width: 1200, file: "assets/img-optimized/placeholder-coming-soon-1200.webp" }
+        ]
+      }
+    },
+    "assets/img/standalone.webp": {
+      key: "assets/img/standalone.webp",
+      width: 1000,
+      height: 800,
+      size: 22000,
+      variants: {
+        avif: [
+          { width: 480, file: "assets/img-optimized/standalone-480.avif" },
+          { width: 800, file: "assets/img-optimized/standalone-800.avif" },
+          { width: 1000, file: "assets/img-optimized/standalone.avif" }
+        ],
+        webp: [
+          { width: 480, file: "assets/img-optimized/standalone-480.webp" },
+          { width: 800, file: "assets/img-optimized/standalone-800.webp" },
+          { width: 1000, file: "assets/img/standalone.webp" }
+        ]
+      }
+    },
+    "assets/img/logo.png": {
+      key: "assets/img/logo.png",
+      width: 512,
+      height: 512,
+      size: 201000,
+      variants: {
+        avif: [
+          { width: 48, file: "assets/img-optimized/logo-48.avif" },
+          { width: 96, file: "assets/img-optimized/logo-96.avif" },
+          { width: 144, file: "assets/img-optimized/logo-144.avif" },
+          { width: 192, file: "assets/img-optimized/logo-192.avif" }
+        ],
+        webp: [
+          { width: 48, file: "assets/img-optimized/logo-48.webp" },
+          { width: 96, file: "assets/img-optimized/logo-96.webp" },
+          { width: 144, file: "assets/img-optimized/logo-144.webp" },
+          { width: 192, file: "assets/img-optimized/logo-192.webp" }
+        ]
+      }
+    },
+    "assets/img/collision.jpg": {
+      key: "assets/img/collision.jpg",
+      width: 1200,
+      height: 900,
+      size: 31000,
+      variants: {
+        avif: [
+          { width: 480, file: "assets/img-optimized/collision-jpg-480.avif" },
+          { width: 800, file: "assets/img-optimized/collision-jpg-800.avif" },
+          { width: 1200, file: "assets/img-optimized/collision-jpg.avif" }
+        ],
+        webp: [
+          { width: 480, file: "assets/img-optimized/collision-jpg-480.webp" },
+          { width: 800, file: "assets/img-optimized/collision-jpg-800.webp" },
+          { width: 1200, file: "assets/img-optimized/collision-jpg.webp" }
+        ]
+      }
     }
   };
 
   await optimizeScript.writeManifest(testManifest);
   check(writtenPath.endsWith("image-manifest.js"), "writeManifest writes to correct path");
-  check(writtenData.includes("window.YL_IMAGES ="), "writeManifest includes window assignment");
-  /* Unquoted: writeManifest now runs its JSON.stringify output through
-     prettier (same config `npm run format` uses) before writing, so an
-     identifier-shaped key like `width` loses its quotes -- matching the
-     committed, prettier-formatted assets/js/image-manifest.js exactly,
-     whether this script is run directly (Netlify's build) or as part of
-     `npm run build-data` (which also runs `npm run format` afterwards). */
-  check(writtenData.includes("width: 1200"), "writeManifest serializes manifest object correctly");
   check(
-    !writtenData.includes('"width":'),
-    "writeManifest output is prettier-formatted, not raw JSON"
+    writtenData.includes("window.YL_IMAGES = (function ()"),
+    "writeManifest emits compact IIFE hydrator"
   );
+  check(
+    !writtenData.includes("15000") && !writtenData.includes("201000"),
+    "writeManifest omits build-only source byte sizes from browser bundle"
+  );
+  check(
+    !writtenData.includes("assets/img-optimized/test-480.avif"),
+    "writeManifest does not repeat deterministic variant paths in serialized rows"
+  );
+
+  const hydratedSandbox = { window: {} };
+  require("vm").runInNewContext(writtenData, hydratedSandbox);
+  const hydrated = hydratedSandbox.window.YL_IMAGES;
+  for (const [k, expected] of Object.entries(testManifest)) {
+    const actual = hydrated[k];
+    const expectedWithoutSize = {
+      key: expected.key,
+      width: expected.width,
+      height: expected.height,
+      variants: expected.variants
+    };
+    check(
+      JSON.stringify(actual) === JSON.stringify(expectedWithoutSize),
+      "writeManifest hydrates exact runtime shape for " + k
+    );
+    check(
+      actual && !Object.hasOwn(actual, "size"),
+      "hydrated manifest entry omits build-only size for " + k
+    );
+  }
 
   fs.writeFileSync = originalWriteFileSync;
   fs.mkdirSync = originalMkdirSync;
@@ -471,8 +577,18 @@ async function runTests() {
             fs.existsSync(path.join(wsImg, "keep-photo.jpg")),
           "standalone .webp deletion preserves unrelated variants and never deletes sources in assets/img/"
         );
+        const prettier = require("prettier");
+        const prettierConfig =
+          (await prettier.resolveConfig(
+            path.join(__dirname, "..", "assets", "js", "image-manifest.js")
+          )) || {};
+        const formattedAgain = await prettier.format(rawManifest, {
+          ...prettierConfig,
+          filepath: wsManifest
+        });
         check(
-          rawManifest.includes("width: 1200") && !rawManifest.includes('"width":'),
+          rawManifest.includes('["keep-photo.jpg", 1200, 1020, [480, 800]]') &&
+            rawManifest === formattedAgain,
           "persisted manifest after pruning remains Prettier-formatted"
         );
 
@@ -604,12 +720,20 @@ async function runTests() {
         await optimizeScript.run({ rootDir: wsRoot, argv: ["tank-top"] });
 
         const manifest = optimizeScript.loadExistingManifest(wsManifest);
+        const wsMeta = path.join(wsRoot, "scripts", "image-manifest-meta.json");
+        const meta = optimizeScript.loadImageMeta(wsMeta);
         check(
           Boolean(manifest["assets/img/tank-top.jpg"]) &&
-            manifest["assets/img/tank-top.jpg"].size ===
-              Buffer.byteLength("fake-tank-top-updated-bytes") &&
+            !Object.hasOwn(manifest["assets/img/tank-top.jpg"], "size") &&
+            meta["assets/img/tank-top.jpg"] === Buffer.byteLength("fake-tank-top-updated-bytes") &&
             mockedTasks.length > 0,
-          "targeted subset run updates the requested photo in image-manifest.js"
+          "targeted subset run updates the requested photo in image-manifest.js and build metadata"
+        );
+        mockedTasks = [];
+        await optimizeScript.run({ rootDir: wsRoot, argv: ["tank-top"] });
+        check(
+          mockedTasks.length === 0,
+          "incremental run skips unchanged photo using build metadata without size in image-manifest.js"
         );
         check(
           Boolean(manifest["assets/img/other-photo.jpg"]),

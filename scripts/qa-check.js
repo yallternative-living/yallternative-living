@@ -6381,6 +6381,10 @@ section("Milestone 3: CMS Merchandising, Schema Validation & Quiz Integrity");
       fs.readFileSync(path.join(ROOT, "assets/js/content-data.js"), "utf8"),
       quizSandbox
     );
+    require("vm").runInNewContext(
+      fs.readFileSync(path.join(ROOT, "assets/js/quiz-data.js"), "utf8"),
+      quizSandbox
+    );
     var quizJson = (quizSandbox.window.YL_CONTENT || {}).quiz || {};
     var questions = quizJson.questions || [];
 
