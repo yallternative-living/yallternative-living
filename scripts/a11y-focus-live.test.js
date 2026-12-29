@@ -472,16 +472,19 @@ test("every storefront HTML page loads a11y-focus-live.js with defer before main
     "sw.js precaches /assets/js/modules/a11y-focus-live.js"
   );
 
+  const journalDir = path.join(ROOT, "journal");
   const htmlFiles = [
     ...fs.readdirSync(ROOT).filter((f) => f.endsWith(".html")),
     ...fs
       .readdirSync(path.join(ROOT, "products"))
       .filter((f) => f.endsWith(".html"))
       .map((f) => "products/" + f),
-    ...fs
-      .readdirSync(path.join(ROOT, "journal"))
-      .filter((f) => f.endsWith(".html"))
-      .map((f) => "journal/" + f)
+    ...(fs.existsSync(journalDir)
+      ? fs
+          .readdirSync(journalDir)
+          .filter((f) => f.endsWith(".html"))
+          .map((f) => "journal/" + f)
+      : [])
   ];
 
   let checked = 0;

@@ -2890,6 +2890,66 @@
     return null;
   }
 
+  var PRESCRIPTION_BLOCK_RE = /prescription/i;
+
+  function getSearchQueryPolicy() {
+    if (typeof window !== "undefined" && window.SearchQueryPolicy) {
+      return window.SearchQueryPolicy;
+    }
+    if (typeof require === "function") {
+      try {
+        return require("./search-query-policy.js");
+      } catch (e) {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  function isSearchExtraSynonymsKeyPath(keyPath) {
+    if (!keyPath || typeof keyPath !== "string") return false;
+    return keyPath === "search.extraSynonyms" || keyPath.indexOf("search.extraSynonyms.") === 0;
+  }
+
+  function findSearchQueryPolicyBlockingTerms(text, keyPath) {
+    if (!text || typeof text !== "string" || !isSearchExtraSynonymsKeyPath(keyPath)) return [];
+    var policy = getSearchQueryPolicy();
+    if (!policy) return [];
+    var matchBest =
+      typeof policy.bestHit === "function"
+        ? policy.bestHit
+        : typeof policy.firstHit === "function"
+          ? policy.firstHit
+          : null;
+    if (!matchBest) return [];
+    var medicalTerms = Array.isArray(policy.MEDICAL_QUERY_TERMS)
+      ? policy.MEDICAL_QUERY_TERMS
+      : null;
+    var substantiationTerms = Array.isArray(policy.QUERY_SIDE_SUBSTANTIATION_WORDS)
+      ? policy.QUERY_SIDE_SUBSTANTIATION_WORDS
+      : Array.isArray(policy.SUBSTANTIATION_WORDS)
+        ? policy.SUBSTANTIATION_WORDS
+        : null;
+    var normalizedSpace = text.replace(/[_.-]+/g, " ");
+    var normalizedCompact = text.replace(/[-.]+/g, "");
+    var candidates = [text];
+    if (candidates.indexOf(normalizedSpace) === -1) candidates.push(normalizedSpace);
+    if (candidates.indexOf(normalizedCompact) === -1) candidates.push(normalizedCompact);
+    var hits = [];
+    function collectFrom(list) {
+      if (!list) return;
+      for (var i = 0; i < candidates.length; i++) {
+        var hit = matchBest(candidates[i], list);
+        if (hit && hit.term && hits.indexOf(hit.term) === -1) {
+          hits.push(hit.term);
+        }
+      }
+    }
+    collectFrom(medicalTerms);
+    collectFrom(substantiationTerms);
+    return hits;
+  }
+
   function findClaimTermsInText(text) {
     if (!text || typeof text !== "string") return [];
     var rules = getCopyClaimsRules();
@@ -2946,6 +3006,7 @@
 
   function isNonCopyKeyPath(keyPath) {
     if (!keyPath || typeof keyPath !== "string") return false;
+    if (isSearchExtraSynonymsKeyPath(keyPath)) return false;
     var parts = keyPath.split(".").filter(function (part) {
       return part !== "" && !/^\d+$/.test(part);
     });
@@ -3106,16 +3167,18 @@
   }
 
   /**
-   * Non-blocking heads-up for Savanna while editing any CMS entry or singleton:
+   * Live claims heads-up for Savanna while editing any CMS entry or singleton:
    * runs the shared 70-rule copy-claims engine across all visible copy inputs,
    * textareas, and rich-text/Markdown editors, skipping non-copy controls and
-   * overlays. Reports matched phrases and human-readable field labels, and
-   * never alters text or stops Save.
+   * overlays. Distinguishes advisory matches from save-blocking matches
+   * (/prescription/i in any copy field or SearchQueryPolicy hits under
+   * search.extraSynonyms) so the banner never claims saving will succeed when
+   * pre-save validation will block it.
    */
-  function inspectEditorClaimInputs(root, hash) {
-    if (!isEntryEditorRoute(hash)) return "";
+  function analyzeEditorClaimInputs(root, hash) {
+    if (!isEntryEditorRoute(hash)) return null;
     var scope = root || (typeof document !== "undefined" ? document : null);
-    if (!scope || typeof scope.querySelectorAll !== "function") return "";
+    if (!scope || typeof scope.querySelectorAll !== "function") return null;
     var rules = getCopyClaimsRules();
     var looksLikeCopy =
       rules && typeof rules.looksLikeCopy === "function"
@@ -3157,48 +3220,136 @@
       }
     }
 
-    var hits = [];
+    var blockingHits = [];
+    var advisoryHits = [];
+    var blockingFieldLabels = [];
     var fieldLabels = [];
+    function pushUniqueTerm(list, term) {
+      var lower = String(term || "").toLowerCase();
+      if (!lower) return;
+      for (var u = 0; u < list.length; u++) {
+        if (String(list[u]).toLowerCase() === lower) return;
+      }
+      list.push(term);
+    }
+
     for (var f = 0; f < fields.length; f++) {
       var control = fields[f];
       var val = readControlText(control);
-      if (!looksLikeCopy(val)) continue;
-      var matched = findClaimTermsInText(val);
-      if (!matched.length) continue;
-      for (var m = 0; m < matched.length; m++) {
-        if (hits.indexOf(matched[m]) === -1) hits.push(matched[m]);
+      if (!val || typeof val !== "string" || !val.trim()) continue;
+      var keyPath = extractKeyPath(control);
+      var isExtraSynonym = isSearchExtraSynonymsKeyPath(keyPath);
+      var policyBlocking = isExtraSynonym ? findSearchQueryPolicyBlockingTerms(val, keyPath) : [];
+      var matched = looksLikeCopy(val) ? findClaimTermsInText(val) : [];
+      // Match validatePrescriptionCopy(), which skips content.search.extraSynonyms
+      // so live blocking parity matches validateSearchExtraSynonyms() exactly.
+      var hasPrescription = !isExtraSynonym && PRESCRIPTION_BLOCK_RE.test(val);
+      if (!policyBlocking.length && !matched.length && !hasPrescription) continue;
+
+      var fieldHadBlocking = policyBlocking.length > 0 || hasPrescription;
+      var fieldHadPrescriptionHit = false;
+      for (var p = 0; p < policyBlocking.length; p++) {
+        pushUniqueTerm(blockingHits, policyBlocking[p]);
+        if (PRESCRIPTION_BLOCK_RE.test(policyBlocking[p])) {
+          fieldHadPrescriptionHit = true;
+        }
       }
+      for (var m = 0; m < matched.length; m++) {
+        var term = matched[m];
+        var isTermBlocking = isExtraSynonym
+          ? findSearchQueryPolicyBlockingTerms(term, keyPath).length > 0
+          : PRESCRIPTION_BLOCK_RE.test(term);
+        if (isTermBlocking) {
+          fieldHadBlocking = true;
+          pushUniqueTerm(blockingHits, term);
+          if (PRESCRIPTION_BLOCK_RE.test(term)) {
+            fieldHadPrescriptionHit = true;
+          }
+        } else {
+          pushUniqueTerm(advisoryHits, term);
+        }
+      }
+      if (hasPrescription && !fieldHadPrescriptionHit) {
+        var rxMatch = val.match(PRESCRIPTION_BLOCK_RE);
+        if (rxMatch && rxMatch[0]) {
+          pushUniqueTerm(blockingHits, rxMatch[0]);
+        }
+      }
+
       var label = resolveControlLabel(control, scope);
       if (label && fieldLabels.indexOf(label) === -1) {
         fieldLabels.push(label);
       }
+      if (fieldHadBlocking && label && blockingFieldLabels.indexOf(label) === -1) {
+        blockingFieldLabels.push(label);
+      }
     }
-    if (!hits.length) return "";
 
-    var shownTerms = hits.slice(0, 4).map(function (t) {
+    var hasBlocking = blockingHits.length > 0;
+    var activeHits = hasBlocking ? blockingHits : advisoryHits;
+    if (!activeHits.length) return null;
+
+    var activeFieldLabels = hasBlocking ? blockingFieldLabels : fieldLabels;
+    var shownTerms = activeHits.slice(0, 4).map(function (t) {
       return '"' + t + '"';
     });
-    var moreTerms = hits.length > 4 ? " (+ " + (hits.length - 4) + " more)" : "";
+    var moreTerms = activeHits.length > 4 ? " (+ " + (activeHits.length - 4) + " more)" : "";
 
     var fieldClause = "";
-    if (fieldLabels.length) {
-      var shownFields = fieldLabels.slice(0, 4);
+    if (activeFieldLabels.length) {
+      var shownFields = activeFieldLabels.slice(0, 4);
       var moreFields =
-        fieldLabels.length > 4 ? " (+ " + (fieldLabels.length - 4) + " more)" : "";
+        activeFieldLabels.length > 4 ? " (+ " + (activeFieldLabels.length - 4) + " more)" : "";
       fieldClause = " in " + shownFields.join(", ") + moreFields;
     }
 
-    return (
-      "Claims heads-up (still lets you save): " +
-      shownTerms.join(", ") +
-      moreTerms +
-      fieldClause +
-      " can read as a health or bug-repellent claim. Describe what it is, how it looks, smells, or feels instead."
-    );
+    var message = hasBlocking
+      ? PRE_SAVE_BLOCKED_PREFIX +
+        "restricted wording: " +
+        shownTerms.join(", ") +
+        moreTerms +
+        fieldClause +
+        " will block saving until removed or rephrased. Describe what it is, how it looks, smells, or feels instead."
+      : "Claims heads-up (still lets you save): " +
+        shownTerms.join(", ") +
+        moreTerms +
+        fieldClause +
+        " can read as a health or bug-repellent claim. Describe what it is, how it looks, smells, or feels instead.";
+
+    return {
+      message: message,
+      hasBlocking: hasBlocking,
+      blockingHits: blockingHits,
+      advisoryHits: advisoryHits,
+      fieldLabels: activeFieldLabels
+    };
+  }
+
+  function inspectEditorClaimInputs(root, hash) {
+    var analysis = analyzeEditorClaimInputs(root, hash);
+    return analysis ? analysis.message : "";
   }
 
   function inspectProductClaimInputs(root, hash) {
     return inspectEditorClaimInputs(root, hash);
+  }
+
+  function setClaimsBannerSeverity(banner, isBlocking) {
+    if (!banner) return;
+    if (banner.classList) {
+      if (isBlocking) banner.classList.remove("cms-validation-banner--warn");
+      else banner.classList.add("cms-validation-banner--warn");
+    } else if (typeof banner.className === "string") {
+      var classes = banner.className.split(/\s+/).filter(function (c) {
+        return c && c !== "cms-validation-banner--warn";
+      });
+      if (!isBlocking) classes.push("cms-validation-banner--warn");
+      banner.className = classes.join(" ");
+    }
+    if (typeof banner.setAttribute === "function") {
+      banner.setAttribute("role", isBlocking ? "alert" : "status");
+      banner.setAttribute("aria-live", isBlocking ? "assertive" : "polite");
+    }
   }
 
   function syncClaimsWarningBanner(root, hash) {
@@ -3216,17 +3367,21 @@
       claimsBannerState.dismissedRoute = "";
       claimsBannerState.returnFocusEl = null;
     }
-    var warning = inspectEditorClaimInputs(scope, hash);
+    var analysis = analyzeEditorClaimInputs(scope, hash);
+    var warning = analysis ? analysis.message : "";
+    var isBlocking = Boolean(analysis && analysis.hasBlocking);
     if (!warning) {
       claimsBannerState.dismissedWarning = "";
       claimsBannerState.dismissedRoute = "";
       claimsBannerState.renderedWarning = "";
       claimsBannerState.renderedBanner = null;
       claimsBannerState.returnFocusEl = null;
+      setClaimsBannerSeverity(banner, false);
       if (banner.textContent !== "") banner.textContent = "";
       if (banner.hidden !== true) banner.hidden = true;
       return;
     }
+    setClaimsBannerSeverity(banner, isBlocking);
     if (
       claimsBannerState.dismissedWarning === warning &&
       claimsBannerState.dismissedRoute === route
@@ -3271,7 +3426,10 @@
         dismissBtn.className = "cms-error-card__dismiss";
         dismissBtn.textContent = "Dismiss";
         if (typeof dismissBtn.setAttribute === "function") {
-          dismissBtn.setAttribute("aria-label", "Dismiss claims heads-up");
+          dismissBtn.setAttribute(
+            "aria-label",
+            isBlocking ? "Dismiss restricted wording warning" : "Dismiss claims heads-up"
+          );
         }
         if (typeof dismissBtn.addEventListener === "function") {
           dismissBtn.addEventListener("focus", function (ev) {
@@ -5006,7 +5164,9 @@
     var plainData = normalizeDecimalsInValue(toPlainValue(rawData), "");
     plainData = ensureAutoIdsInValue(plainData);
     plainData = normalizeOzLabelsInValue(plainData);
+    var isNewProd = target === "products" && isNewProductEntry(entry);
     if (
+      !isNewProd &&
       (target === "products" || target === "journal") &&
       plainData &&
       typeof plainData === "object" &&
@@ -5018,13 +5178,27 @@
       }
     }
 
+    function applyNewProductIdForValidation(dataObj, ctx) {
+      if (!isNewProd || !dataObj || typeof dataObj !== "object") return dataObj;
+      var derived = slugifyProductId(dataObj.name);
+      var safeId = derived && !isExistingProductId(ctx, derived) ? derived : "";
+      return Object.assign({}, dataObj, { id: safeId });
+    }
+
     if (opts.context) {
-      return runPreSaveValidation(target, plainData, opts.context, opts.banner, opts.hash);
+      return runPreSaveValidation(
+        target,
+        applyNewProductIdForValidation(plainData, opts.context),
+        opts.context,
+        opts.banner,
+        opts.hash
+      );
     }
     if (cachedValidationContext && !pendingBranchSyncIncomplete) {
+      var validatedData = applyNewProductIdForValidation(plainData, cachedValidationContext);
       runPreSaveValidation(
         target,
-        plainData,
+        validatedData,
         cachedValidationContext,
         opts.banner,
         opts.hash
@@ -5033,7 +5207,8 @@
       return;
     }
     return loadValidationContext().then(function (ctx) {
-      runPreSaveValidation(target, plainData, ctx, opts.banner, opts.hash);
+      var validatedData = applyNewProductIdForValidation(plainData, ctx);
+      runPreSaveValidation(target, validatedData, ctx, opts.banner, opts.hash);
       recordSessionSave(target, plainData);
     });
   }
@@ -5089,10 +5264,39 @@
     );
   }
 
+  function isExistingProductId(ctx, candidateId) {
+    if (!candidateId || !ctx || typeof ctx !== "object") return false;
+    var id = String(candidateId).trim();
+    if (!id) return false;
+    if (ctx.productsById && Object.prototype.hasOwnProperty.call(ctx.productsById, id)) {
+      return true;
+    }
+    if (Array.isArray(ctx.productIds) && ctx.productIds.indexOf(id) !== -1) {
+      return true;
+    }
+    if (Array.isArray(ctx.serpEntries)) {
+      for (var i = 0; i < ctx.serpEntries.length; i++) {
+        var s = ctx.serpEntries[i];
+        if (s && (s.kind === "product" || s.kind === "products") && s.id === id) return true;
+      }
+    }
+    if (Array.isArray(ctx.products)) {
+      for (var j = 0; j < ctx.products.length; j++) {
+        if (ctx.products[j] && ctx.products[j].id === id) return true;
+      }
+    }
+    if (ctx.squareSkusByProduct && Object.prototype.hasOwnProperty.call(ctx.squareSkusByProduct, id)) {
+      return true;
+    }
+    return false;
+  }
+
   /**
-   * Syncs `id` from `name` when saving a new or duplicated product entry so
-   * Sveltia's `slug: "{{id}}"` writes a matching filename and ID. Existing
-   * published entries are left untouched to protect live URLs, bundles, and reviews.
+   * Syncs `id` from `name` when saving a new or duplicated product entry so it
+   * matches Sveltia's `slug: "{{name}}"` filename (and clears a stale copied id
+   * if the new name has no ASCII slug so `scripts/stamp-product-ids.js` stamps
+   * the generated filename). Existing published entries are left untouched to
+   * protect live URLs, bundles, and reviews.
    */
   function handlePreSaveSyncProductId(event) {
     try {
@@ -5102,14 +5306,14 @@
       if (!data) return;
       var name = getEntryProp(data, "name");
       var derivedId = slugifyProductId(name);
-      if (!derivedId) return;
       var currentId = getEntryProp(data, "id");
-      if (currentId === derivedId) return;
+      var nextId = derivedId || "";
+      if ((currentId || "") === nextId) return;
       if (typeof data.set === "function") {
-        return data.set("id", derivedId);
+        return data.set("id", nextId);
       }
       if (Object.prototype.toString.call(data) === "[object Object]") {
-        return Object.assign({}, data, { id: derivedId });
+        return Object.assign({}, data, { id: nextId });
       }
     } catch (err) {
       if (typeof console !== "undefined" && console.warn) {
@@ -5147,7 +5351,7 @@
    * (`copy`, `ingredientsLabel`, `questions.*.options.*.concerns`) map to `""`
    * (Sveltia's whole-entry keyPath) so Sveltia never warns about unknown fields.
    */
-  function formatValidatorFieldErrors(errors) {
+  function formatValidatorFieldErrors(errors, target) {
     var map = {};
     if (!Array.isArray(errors) || errors.length === 0) return map;
     for (var i = 0; i < errors.length; i++) {
@@ -5155,9 +5359,12 @@
       if (!issue || !issue.message) continue;
       var rawPath = typeof issue.fieldPath === "string" ? issue.fieldPath.trim() : "";
       var keyPath = rawPath.replace(/\[(\d+)\]/g, ".$1").replace(/^\.+/, "");
-      if (
+      if (target === "products" && /^bundles\.\d+\.price$/.test(keyPath)) {
+        keyPath = "price";
+      } else if (
         keyPath === "copy" ||
         keyPath === "ingredientsLabel" ||
+        (target === "journal" && keyPath === "summary") ||
         /^questions\.\d+\.options\.\d+\.concerns$/.test(keyPath)
       ) {
         keyPath = "";
@@ -5196,25 +5403,6 @@
           : null;
     if (!target || !opts.data || typeof opts.data !== "object") return undefined;
 
-    var plainData = normalizeDecimalsInValue(toPlainValue(opts.data), "");
-    plainData = ensureAutoIdsInValue(plainData);
-    plainData = normalizeOzLabelsInValue(plainData);
-    var hasSlug = typeof opts.slug === "string" && opts.slug.trim();
-    var isNewProduct =
-      target === "products" && (opts.isNew === true || (opts.isNew !== false && !hasSlug));
-    if (isNewProduct && plainData && typeof plainData === "object") {
-      var derivedId = slugifyProductId(plainData.name);
-      plainData = Object.assign({}, plainData, { id: derivedId });
-    } else if (
-      (target === "products" || target === "journal") &&
-      plainData &&
-      typeof plainData === "object" &&
-      !plainData.id &&
-      hasSlug
-    ) {
-      plainData = Object.assign({}, plainData, { id: opts.slug.trim() });
-    }
-
     var ctx;
     if (opts.context) {
       ctx = opts.context;
@@ -5229,11 +5417,31 @@
       if (opts.signal && opts.signal.aborted) return undefined;
     }
 
+    var plainData = normalizeDecimalsInValue(toPlainValue(opts.data), "");
+    plainData = ensureAutoIdsInValue(plainData);
+    plainData = normalizeOzLabelsInValue(plainData);
+    var hasSlug = typeof opts.slug === "string" && opts.slug.trim();
+    var isNewProduct =
+      target === "products" && (opts.isNew === true || (opts.isNew !== false && !hasSlug));
+    if (isNewProduct && plainData && typeof plainData === "object") {
+      var derivedId = slugifyProductId(plainData.name);
+      var safeNewId = derivedId && !isExistingProductId(ctx, derivedId) ? derivedId : "";
+      plainData = Object.assign({}, plainData, { id: safeNewId });
+    } else if (
+      (target === "products" || target === "journal") &&
+      plainData &&
+      typeof plainData === "object" &&
+      !plainData.id &&
+      hasSlug
+    ) {
+      plainData = Object.assign({}, plainData, { id: opts.slug.trim() });
+    }
+
     var result = rules.validateEntry(target, plainData, ctx);
     if (!result || !Array.isArray(result.errors) || result.errors.length === 0) {
       return undefined;
     }
-    var fieldErrors = formatValidatorFieldErrors(result.errors);
+    var fieldErrors = formatValidatorFieldErrors(result.errors, target);
     return Object.keys(fieldErrors).length > 0 ? fieldErrors : undefined;
   }
 

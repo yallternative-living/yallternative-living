@@ -413,10 +413,14 @@ async function runEngine(engine, check, log) {
       // cannot shift the link out from under the pointer during hover.
       await page.goto(`${BASE}/about.html`, { waitUntil: "load" });
       await page.evaluate(async () => {
-        if (document.fonts && document.fonts.ready) {
-          await document.fonts.ready;
-        }
-        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const timeout = new Promise((r) => setTimeout(r, 3000));
+        const ready = (async () => {
+          if (document.fonts && document.fonts.ready) {
+            await document.fonts.ready;
+          }
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        })();
+        await Promise.race([ready, timeout]);
       });
       const atRest = await page.evaluate(() =>
         [...document.querySelectorAll(".nav-links a")].map(

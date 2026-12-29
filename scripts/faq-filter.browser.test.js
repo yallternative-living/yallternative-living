@@ -272,11 +272,18 @@ function check(desc, ok, extra = "") {
     // Wait for any active 250ms pill transform spring transitions to finish so
     // getBoundingClientRect() measures pills at rest rather than mid-transform.
     await page.evaluate(() =>
-      Promise.all(
-        [...document.querySelectorAll("#faqFilters [data-faq-filter]")]
-          .flatMap((el) => el.getAnimations())
-          .map((a) => a.finished.catch(() => {}))
-      )
+      Promise.race([
+        Promise.all(
+          [...document.querySelectorAll("#faqFilters [data-faq-filter]")]
+            .flatMap((el) => el.getAnimations())
+            .filter((a) => {
+              const timing = a.effect && a.effect.getTiming ? a.effect.getTiming() : null;
+              return a.playState === "running" && (!timing || Number.isFinite(timing.iterations));
+            })
+            .map((a) => a.finished.catch(() => {}))
+        ),
+        new Promise((r) => setTimeout(r, 1500))
+      ])
     );
     const mobileMetrics = await page.evaluate(() => {
       const pills = [...document.querySelectorAll("#faqFilters [data-faq-filter]")];

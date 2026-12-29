@@ -34,7 +34,7 @@ window.YL_CONTENT = {
     "promoCodePrompt": "Add promo code",
     "stripePublishableKey": "",
     "turnstileSiteKey": "0x4AAAAAAGXyowaK4IwhuFdn",
-    "enableJournal": true,
+    "enableJournal": false,
     "enableSocialFeed": true,
     "instagramFeedId": "wLcvOTDHfwF50KITgjht",
     "enableRestockAlerts": true,

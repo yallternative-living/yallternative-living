@@ -787,7 +787,20 @@ async function runAllTests() {
         btn.scrollIntoView({ block: "center", behavior: "instant" });
         const banner = btn.closest(".journal-filter-banner");
         if (banner && typeof banner.getAnimations === "function") {
-          await Promise.all(banner.getAnimations().map((a) => a.finished.catch(() => {})));
+          await Promise.race([
+            Promise.all(
+              banner
+                .getAnimations()
+                .filter((a) => {
+                  const timing = a.effect && a.effect.getTiming ? a.effect.getTiming() : null;
+                  return (
+                    a.playState === "running" && (!timing || Number.isFinite(timing.iterations))
+                  );
+                })
+                .map((a) => a.finished.catch(() => {}))
+            ),
+            new Promise((r) => setTimeout(r, 1500))
+          ]);
         }
         let prevTop = btn.getBoundingClientRect().top;
         for (let i = 0; i < 15; i++) {
@@ -801,9 +814,9 @@ async function runAllTests() {
         }
       });
       await page.click("#journalClearFilter");
-      await page
-        .waitForFunction(() => !document.getElementById("journalClearFilter"), { timeout: 3000 })
-        .catch(() => {});
+      await page.waitForFunction(() => !document.getElementById("journalClearFilter"), {
+        timeout: 3000
+      });
 
       const restoredCount = await page.$$eval(".grid .card", (cards) => cards.length);
       assert(restoredCount >= 2, "Clearing filter restores all journal articles");

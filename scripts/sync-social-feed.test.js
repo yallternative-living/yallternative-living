@@ -115,8 +115,8 @@ setupMocks();
 const mixedData = {
   posts: [
     {}, // No image, no id, no handle
-    { image: "https://example.com/img.jpg" }, // External image
-    { image: "assets/img/missing.jpg", id: "custom-id", handle: "@custom" } // Missing local image
+    { image: "https://example.com/img.jpg", handle: "   " }, // External image, whitespace-only handle
+    { image: "assets/img/missing.jpg", id: "custom-id", handle: "  @custom  " } // Missing local image, padded handle
   ]
 };
 fs.existsSync = (p) => {
@@ -147,6 +147,11 @@ assert(writes[feedPath] !== undefined, "Writes updated JSON to disk");
 const writtenData = JSON.parse(writes[feedPath]);
 assert(writtenData.posts[0].id === "ugc-1", "Populates missing id");
 assert(writtenData.posts[0].handle === "@yallternativeliving", "Populates missing handle");
+assert(
+  writtenData.posts[1].handle === "@yallternativeliving",
+  "Defaults whitespace-only handle to @yallternativeliving"
+);
+assert(writtenData.posts[2].handle === "@custom", "Trims whitespace around explicit handle");
 restoreMocks();
 
 /* Test Case 5: Profile-root URLs trigger a warning while empty URLs and /p/ or /reel/ permalinks do not. */

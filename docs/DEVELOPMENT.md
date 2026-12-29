@@ -1520,7 +1520,7 @@ command documented in `admin/index.html`) or `/admin` will refuse to load.
    (1-click GitHub OAuth). You will see:
    - **Products** (folder collection with dedicated per-product editors, search, and sorting)
    - **Shop & Catalog Settings** (bundles, multi-buy deals, category sales, FAQ, shop details)
-   - **Markets & Pop-Ups**, **Customer Reviews**, **Journal**, **Social Feed Backup**, **Site Settings**, and **Quiz**.
+   - **Markets & Pop-Ups**, **Customer Reviews**, **Journal**, **Site Settings**, and **Quiz** (plus **Social Feed Backup** under **Administration → Site Settings**; on mobile, **Menu → Administration → Site Settings**).
    Editing any product writes directly to `assets/data/products/<slug>.json`, and
    saving commits to a `cms/...` editorial workflow branch so the two-job
    **CMS Auto-Publisher** (`.github/workflows/cms-publish.yml`: `debounce` →

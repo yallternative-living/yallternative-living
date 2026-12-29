@@ -141,7 +141,7 @@ function collectJsonFiles(dirPath) {
 }
 
 function formatValidationError(err) {
-  return `${err.file}: ${err.keyPath}: ${err.message} (${err.type})`;
+  return `✗ ${err.file}: ${err.keyPath}: ${err.message} (${err.type})`;
 }
 
 /**

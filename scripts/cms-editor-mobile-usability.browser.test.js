@@ -50,6 +50,33 @@ function buildMockTree() {
   });
 }
 
+function buildPaginatedMockTree(baseTree, totalProducts = 28) {
+  const templatePath = path.join(ROOT_DIR, "assets/data/products/cleansing-spray.json");
+  const template = JSON.parse(fs.readFileSync(templatePath, "utf8"));
+  const extraEntries = [];
+  for (let i = 2; i <= totalProducts; i++) {
+    const num = String(i).padStart(2, "0");
+    const slug = `mock-product-${num}`;
+    const doc = {
+      ...template,
+      id: slug,
+      name: `Mock Product ${num}`
+    };
+    const text = JSON.stringify(doc, null, 2);
+    const buf = Buffer.from(text, "utf8");
+    const sha = crypto.createHash("sha1").update(buf).digest("hex");
+    extraEntries.push({
+      path: `assets/data/products/${slug}.json`,
+      mode: "100644",
+      type: "blob",
+      sha,
+      size: buf.length,
+      text
+    });
+  }
+  return [...baseTree, ...extraEntries];
+}
+
 function readAdminCsp() {
   const headersFile = fs.readFileSync(path.join(ROOT_DIR, "_headers"), "utf8");
   const match = headersFile.match(/\/admin\/\*\s*\n\s*Content-Security-Policy:\s*(.+)/);
@@ -168,11 +195,62 @@ const MOCK_FULFILLMENT_INVENTORY = [
   }
 ];
 
-function installGitHubMock(page, tree) {
+const LOCAL_SVELTIA_ROOT = path.resolve(__dirname, "..", "node_modules", "@sveltia", "cms");
+const LOCAL_SVELTIA_MIME = {
+  ".js": "application/javascript; charset=utf-8",
+  ".mjs": "application/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".wasm": "application/wasm",
+  ".woff2": "font/woff2"
+};
+
+function installGitHubMock(page, tree, { commitOid = "deadbeef1234" } = {}) {
+  const safeRespond = (req, payload) => Promise.resolve(req.respond(payload)).catch(() => {});
+  const safeContinue = (req) => Promise.resolve(req.continue()).catch(() => {});
+
   page.on("request", (req) => {
     const url = req.url();
+    if (url.startsWith("https://www.githubstatus.com/")) {
+      return safeRespond(req, {
+        status: 200,
+        headers: CORS_HEADERS,
+        contentType: "application/json",
+        body: JSON.stringify({
+          status: { indicator: "none", description: "All Systems Operational" }
+        })
+      });
+    }
+    if (url === "https://unpkg.com/@sveltia/cms/package.json") {
+      return safeRespond(req, {
+        status: 200,
+        headers: CORS_HEADERS,
+        contentType: "application/json",
+        body: JSON.stringify({ name: "@sveltia/cms", version: "5.26.2" })
+      });
+    }
+    const localSveltiaMatch = url.match(
+      /^https:\/\/unpkg\.com\/@sveltia\/cms@[^/]+\/(.+?)(?:[?#].*)?$/
+    );
+    if (localSveltiaMatch) {
+      const rel = localSveltiaMatch[1];
+      const abs = path.resolve(LOCAL_SVELTIA_ROOT, rel);
+      if (
+        abs.startsWith(LOCAL_SVELTIA_ROOT + path.sep) &&
+        fs.existsSync(abs) &&
+        fs.statSync(abs).isFile()
+      ) {
+        const ext = path.extname(abs).toLowerCase();
+        return safeRespond(req, {
+          status: 200,
+          headers: CORS_HEADERS,
+          contentType: LOCAL_SVELTIA_MIME[ext] || "application/octet-stream",
+          body: fs.readFileSync(abs)
+        });
+      }
+    }
     if (url.includes("/api/unfulfilled-orders")) {
-      return req.respond({
+      return safeRespond(req, {
         status: 200,
         headers: CORS_HEADERS,
         contentType: "application/json",
@@ -182,7 +260,7 @@ function installGitHubMock(page, tree) {
       });
     }
     if (url.includes("/api/fulfillment/orders")) {
-      return req.respond({
+      return safeRespond(req, {
         status: 200,
         headers: CORS_HEADERS,
         contentType: "application/json",
@@ -190,7 +268,7 @@ function installGitHubMock(page, tree) {
       });
     }
     if (url.includes("/api/fulfillment/inventory")) {
-      return req.respond({
+      return safeRespond(req, {
         status: 200,
         headers: CORS_HEADERS,
         contentType: "application/json",
@@ -198,13 +276,13 @@ function installGitHubMock(page, tree) {
       });
     }
     if (!url.includes("api.github.com")) {
-      return req.continue();
+      return safeContinue(req);
     }
     if (req.method() === "OPTIONS") {
-      return req.respond({ status: 204, headers: CORS_HEADERS });
+      return safeRespond(req, { status: 204, headers: CORS_HEADERS });
     }
     if (url.endsWith("/user")) {
-      return req.respond({
+      return safeRespond(req, {
         status: 200,
         headers: CORS_HEADERS,
         contentType: "application/json",
@@ -216,11 +294,18 @@ function installGitHubMock(page, tree) {
       });
     }
     if (url.includes("/git/trees/")) {
+      const apiTree = tree.map(({ path: p, mode, type, sha, size }) => ({
+        path: p,
+        mode,
+        type,
+        sha,
+        size
+      }));
       return req.respond({
         status: 200,
         headers: CORS_HEADERS,
         contentType: "application/json",
-        body: JSON.stringify({ sha: "tree123", tree, truncated: false })
+        body: JSON.stringify({ sha: "tree123", tree: apiTree, truncated: false })
       });
     }
     if (
@@ -261,7 +346,7 @@ function installGitHubMock(page, tree) {
                 ref: {
                   target: {
                     history: {
-                      nodes: [{ oid: "deadbeef1234", message: "init" }]
+                      nodes: [{ oid: commitOid, message: "init" }]
                     }
                   }
                 }
@@ -287,7 +372,10 @@ function installGitHubMock(page, tree) {
             : tree.find((t) => expr && expr.endsWith(":" + t.path));
           if (entry) {
             repoObj[alias] = {
-              text: fs.readFileSync(path.join(ROOT_DIR, entry.path), "utf8")
+              text:
+                typeof entry.text === "string"
+                  ? entry.text
+                  : fs.readFileSync(path.join(ROOT_DIR, entry.path), "utf8")
             };
           }
         }
@@ -2786,6 +2874,281 @@ async function verifyCollectionListPublishDockClearance(browser, baseUrl, tree, 
   }
 }
 
+async function verifyPaginatedCollectionListOverlays(
+  browser,
+  baseUrl,
+  paginatedTree,
+  viewport,
+  { expectTouchTargets }
+) {
+  const label = `${viewport.width}x${viewport.height}`;
+  const page = await browser.newPage();
+  const pageErrors = [];
+  page.on("pageerror", (err) => pageErrors.push(err.message));
+
+  await page.setRequestInterception(true);
+  installGitHubMock(page, paginatedTree, { commitOid: "paginatedbeef5678" });
+  await page.setViewport(viewport);
+  await page.evaluateOnNewDocument(() => {
+    localStorage.setItem(
+      "sveltia-cms.user",
+      JSON.stringify({
+        backendName: "github",
+        login: "savanna",
+        token: "gho_test_token"
+      })
+    );
+  });
+
+  try {
+    await page.goto(`${baseUrl}/admin/index.html#/collections/products`, {
+      waitUntil: "networkidle2",
+      timeout: 25000
+    });
+
+    await page.waitForFunction(
+      () => {
+        const nav = document.querySelector(".app-shell nav.pagination-bar");
+        const prevBtn = nav && nav.querySelector('button[aria-label="Previous Page"]');
+        const nextBtn = nav && nav.querySelector('button[aria-label="Next Page"]');
+        const dock = document.querySelector(".cms-overlay-dock");
+        if (!nav || !prevBtn || !nextBtn || !dock) return false;
+        const navRect = nav.getBoundingClientRect();
+        const nextRect = nextBtn.getBoundingClientRect();
+        return (
+          navRect.width > 0 &&
+          navRect.height > 0 &&
+          nextRect.width > 0 &&
+          nextRect.height > 0 &&
+          dock.getAttribute("data-cms-view") === "collection-list"
+        );
+      },
+      { timeout: 15000 }
+    );
+    await new Promise((r) => setTimeout(r, 250));
+
+    const audit = await page.evaluate(() => {
+      const nav = document.querySelector(".app-shell nav.pagination-bar");
+      const prevBtn = nav && nav.querySelector('button[aria-label="Previous Page"]');
+      const nextBtn = nav && nav.querySelector('button[aria-label="Next Page"]');
+      const dock = document.querySelector(".cms-overlay-dock");
+      const publishControl = document.getElementById("publish-now-control");
+      const publishStatus = document.getElementById("publish-now-status");
+      const helpLink = document.getElementById("admin-help-link");
+      const createBtn = document.querySelector('button[aria-label="Create New Entry"]');
+
+      if (!nav || !prevBtn || !nextBtn || !dock || !publishControl || !helpLink) {
+        return {
+          missing: {
+            nav: !nav,
+            prevBtn: !prevBtn,
+            nextBtn: !nextBtn,
+            dock: !dock,
+            publishControl: !publishControl,
+            helpLink: !helpLink
+          }
+        };
+      }
+
+      const prevHidden = publishControl.hidden;
+      const prevStatusHidden = publishStatus ? publishStatus.hidden : true;
+      const prevStatusHtml = publishStatus ? publishStatus.innerHTML : "";
+      publishControl.hidden = false;
+      if (publishStatus) {
+        publishStatus.innerHTML =
+          'Unpublished changes ready — tap Publish to deploy updates to the live storefront <a href="#publish-log" class="publish-now-status__link">View details</a>';
+        publishStatus.hidden = false;
+      }
+
+      const rectOf = (el) => {
+        const r = el.getBoundingClientRect();
+        return {
+          top: r.top,
+          bottom: r.bottom,
+          left: r.left,
+          right: r.right,
+          width: r.width,
+          height: r.height
+        };
+      };
+
+      const overlapArea = (a, b) => {
+        if (a.width <= 0 || a.height <= 0 || b.width <= 0 || b.height <= 0) return 0;
+        const w = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+        const h = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+        return w * h;
+      };
+
+      const describeEl = (el) =>
+        el ? `${el.tagName.toLowerCase()}#${el.id || ""}.${el.className || ""}` : "null";
+
+      const rangeEl =
+        Array.from(nav.querySelectorAll("*")).find((el) => {
+          if (el.closest("button")) return false;
+          const txt = (el.textContent || "").trim();
+          const r = el.getBoundingClientRect();
+          return /\d+.*\bof\b.*28/i.test(txt) && r.width > 0 && r.height > 0;
+        }) || null;
+
+      const navRect = rectOf(nav);
+      const prevRect = rectOf(prevBtn);
+      const nextRect = rectOf(nextBtn);
+      const rangeRect = rangeEl ? rectOf(rangeEl) : null;
+      const dockRect = rectOf(dock);
+      const publishRect = rectOf(publishControl);
+      const helpRect = rectOf(helpLink);
+      const createRect = createBtn ? rectOf(createBtn) : null;
+
+      const nextHit = document.elementFromPoint(
+        nextRect.left + nextRect.width / 2,
+        nextRect.top + nextRect.height / 2
+      );
+      const rangeHit = rangeRect
+        ? document.elementFromPoint(
+            rangeRect.left + rangeRect.width / 2,
+            rangeRect.top + rangeRect.height / 2
+          )
+        : null;
+      const createHit =
+        createBtn && createRect && createRect.width > 0 && createRect.height > 0
+          ? document.elementFromPoint(
+              createRect.left + createRect.width / 2,
+              createRect.top + createRect.height / 2
+            )
+          : null;
+
+      const result = {
+        innerWidth: window.innerWidth,
+        innerHeight: window.innerHeight,
+        scrollWidth: document.documentElement.scrollWidth,
+        navRect,
+        prevRect,
+        nextRect,
+        rangeText: rangeEl ? (rangeEl.textContent || "").trim() : "",
+        rangeRect,
+        dockRect,
+        publishRect,
+        helpRect,
+        createRect,
+        overlapPublishNav: overlapArea(publishRect, navRect),
+        overlapDockNav: overlapArea(dockRect, navRect),
+        overlapHelpNav: overlapArea(helpRect, navRect),
+        overlapHelpDock: overlapArea(helpRect, dockRect),
+        overlapPublishCreate:
+          createRect && createRect.width > 0 && createRect.height > 0
+            ? overlapArea(publishRect, createRect)
+            : 0,
+        nextHitsNextBtn: nextHit === nextBtn || nextBtn.contains(nextHit),
+        nextHitDesc: describeEl(nextHit),
+        rangeHitsNav: Boolean(
+          rangeHit && (rangeHit === nav || nav.contains(rangeHit)) && !helpLink.contains(rangeHit)
+        ),
+        rangeHitDesc: describeEl(rangeHit),
+        createVisible: Boolean(createRect && createRect.width > 0 && createRect.height > 0),
+        createHitsCreateBtn: Boolean(
+          createBtn && createHit && (createHit === createBtn || createBtn.contains(createHit))
+        ),
+        createHitDesc: describeEl(createHit)
+      };
+
+      publishControl.hidden = prevHidden;
+      if (publishStatus) {
+        publishStatus.innerHTML = prevStatusHtml;
+        publishStatus.hidden = prevStatusHidden;
+      }
+      return result;
+    });
+
+    if (audit.missing) {
+      throw new Error(
+        `[${label}] Missing elements in paginated collection-list audit: ${JSON.stringify(audit.missing)}`
+      );
+    }
+    if (!audit.rangeRect) {
+      throw new Error(
+        `[${label}] Missing pagination range label (expected "of 28") inside nav.pagination-bar`
+      );
+    }
+    if (audit.publishRect.top < 0 || audit.publishRect.bottom > audit.innerHeight + 0.5) {
+      throw new Error(
+        `[${label}] #publish-now-control clipped outside viewport on paginated list: ${JSON.stringify(audit.publishRect)}`
+      );
+    }
+    if (audit.helpRect.top < 0 || audit.helpRect.bottom > audit.innerHeight + 0.5) {
+      throw new Error(
+        `[${label}] #admin-help-link clipped outside viewport on paginated list: ${JSON.stringify(audit.helpRect)}`
+      );
+    }
+    if (audit.overlapPublishNav > 0 || audit.overlapDockNav > 0) {
+      throw new Error(
+        `[${label}] Overlay dock overlaps nav.pagination-bar: publish=${JSON.stringify(audit.publishRect)}, nav=${JSON.stringify(audit.navRect)}`
+      );
+    }
+    if (audit.overlapHelpNav > 0) {
+      throw new Error(
+        `[${label}] #admin-help-link overlaps nav.pagination-bar: help=${JSON.stringify(audit.helpRect)}, nav=${JSON.stringify(audit.navRect)}`
+      );
+    }
+    if (audit.overlapHelpDock > 0) {
+      throw new Error(
+        `[${label}] #admin-help-link collides with .cms-overlay-dock on paginated list: help=${JSON.stringify(audit.helpRect)}, dock=${JSON.stringify(audit.dockRect)}`
+      );
+    }
+    if (audit.createVisible && (audit.overlapPublishCreate > 0 || !audit.createHitsCreateBtn)) {
+      throw new Error(
+        `[${label}] Create New Entry blocked on paginated list (overlap=${audit.overlapPublishCreate}, hit=${audit.createHitDesc}): publish=${JSON.stringify(audit.publishRect)}, create=${JSON.stringify(audit.createRect)}`
+      );
+    }
+    if (!audit.nextHitsNextBtn) {
+      throw new Error(
+        `[${label}] Next Page button center intercepted by ${audit.nextHitDesc}: next=${JSON.stringify(audit.nextRect)}, publish=${JSON.stringify(audit.publishRect)}`
+      );
+    }
+    if (!audit.rangeHitsNav) {
+      throw new Error(
+        `[${label}] Pagination range label "${audit.rangeText}" center intercepted by ${audit.rangeHitDesc}: range=${JSON.stringify(audit.rangeRect)}, help=${JSON.stringify(audit.helpRect)}`
+      );
+    }
+    if (expectTouchTargets) {
+      if (
+        audit.prevRect.width < 43.5 ||
+        audit.prevRect.height < 43.5 ||
+        audit.nextRect.width < 43.5 ||
+        audit.nextRect.height < 43.5
+      ) {
+        throw new Error(
+          `[${label}] Pagination buttons below 44x44px touch target: prev=${Math.round(audit.prevRect.width)}x${Math.round(audit.prevRect.height)}, next=${Math.round(audit.nextRect.width)}x${Math.round(audit.nextRect.height)}`
+        );
+      }
+    } else if (
+      audit.prevRect.width > 36 ||
+      audit.prevRect.height > 36 ||
+      audit.nextRect.width > 36 ||
+      audit.nextRect.height > 36
+    ) {
+      throw new Error(
+        `[${label}] Desktop fine-pointer pagination buttons unexpectedly enlarged: prev=${Math.round(audit.prevRect.width)}x${Math.round(audit.prevRect.height)}, next=${Math.round(audit.nextRect.width)}x${Math.round(audit.nextRect.height)}`
+      );
+    }
+    if (audit.scrollWidth > audit.innerWidth + 1) {
+      throw new Error(
+        `[${label}] Horizontal overflow on paginated collection list: scrollWidth=${audit.scrollWidth} > innerWidth=${audit.innerWidth}`
+      );
+    }
+    if (pageErrors.length > 0) {
+      throw new Error(
+        `[${label}] Uncaught page errors on paginated collection list: ${pageErrors.join("; ")}`
+      );
+    }
+
+    console.log(
+      `  ✓ ${label}: paginated collection-list overlays clear nav.pagination-bar ("${audit.rangeText}", 0px overlap, Next Page=${Math.round(audit.nextRect.width)}x${Math.round(audit.nextRect.height)}px, Previous Page=${Math.round(audit.prevRect.width)}x${Math.round(audit.prevRect.height)}px, hit-tests passed)`
+    );
+  } finally {
+    await page.close();
+  }
+}
+
 async function run() {
   console.log("Starting Sveltia CMS Mobile Typography & 44px Touch Targets Browser Test...");
   const tree = buildMockTree();
@@ -2840,6 +3203,53 @@ async function run() {
     await verifyLandscapePhoneDockAndDialog(browser, baseUrl, tree, MOTO_G5_LANDSCAPE);
     await verifyLandscapeTouchOverlays(browser, baseUrl, tree);
     await verifyDesktopBaseline(browser, baseUrl, tree);
+
+    const paginatedTree = buildPaginatedMockTree(tree, 28);
+    await verifyPaginatedCollectionListOverlays(browser, baseUrl, paginatedTree, MOTO_G5_PORTRAIT, {
+      expectTouchTargets: true
+    });
+    await verifyPaginatedCollectionListOverlays(
+      browser,
+      baseUrl,
+      paginatedTree,
+      { width: 375, height: 812, isMobile: true, hasTouch: true },
+      { expectTouchTargets: true }
+    );
+    await verifyPaginatedCollectionListOverlays(
+      browser,
+      baseUrl,
+      paginatedTree,
+      MOTO_G5_LANDSCAPE,
+      { expectTouchTargets: true }
+    );
+    await verifyPaginatedCollectionListOverlays(
+      browser,
+      baseUrl,
+      paginatedTree,
+      { width: 768, height: 1024, hasTouch: true, isMobile: true },
+      { expectTouchTargets: true }
+    );
+    await verifyPaginatedCollectionListOverlays(
+      browser,
+      baseUrl,
+      paginatedTree,
+      { width: 820, height: 1180, hasTouch: true, isMobile: true },
+      { expectTouchTargets: true }
+    );
+    await verifyPaginatedCollectionListOverlays(
+      browser,
+      baseUrl,
+      paginatedTree,
+      { width: 1024, height: 768, hasTouch: true, isMobile: true },
+      { expectTouchTargets: true }
+    );
+    await verifyPaginatedCollectionListOverlays(
+      browser,
+      baseUrl,
+      paginatedTree,
+      { width: 1280, height: 800 },
+      { expectTouchTargets: false }
+    );
 
     console.log("All CMS mobile typography & 44px touch-target checks passed.");
   } finally {

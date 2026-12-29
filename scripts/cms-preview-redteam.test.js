@@ -3015,6 +3015,172 @@ runTest(
 );
 
 runTest(
+  "StoreConfigPreview resolves unsaved draft category renames, new draft categories, blank draft labels, and prototype keys in sales and volumePricing",
+  () => {
+    resetCatalogData();
+    setCatalogData({
+      categories: [
+        { id: "salves", label: "Salves & Balms" },
+        { id: "soaks", label: "Saved Bath Soaks" }
+      ]
+    });
+
+    const inst = new StoreConfigPreview({
+      entry: {
+        data: {
+          categories: [
+            { id: "salves", label: "  Herbal Salves & Balms  " },
+            { id: "tinctures", label: "Botanical Tinctures" },
+            { id: "soaks", label: "   " },
+            { id: "mists", label: "" },
+            { id: "   ", label: "Ignored Blank ID" },
+            { id: "toString", label: "   " },
+            { id: "__proto__", label: "" }
+          ],
+          sales: [
+            { label: "Salve Flash", category: "salves", percentOff: 15 },
+            { label: "New Tincture Promo", category: "tinctures", percentOff: 20 },
+            { label: "Soak Promo", category: "soaks", percentOff: 10 },
+            { label: "Mist Promo", category: "mists", percentOff: 12 },
+            { label: "Proto Sale", category: "toString", percentOff: 5 },
+            { label: "Dunder Sale", category: "__proto__", percentOff: 5 },
+            { label: "Ctor Sale", category: "constructor", percentOff: 5 }
+          ],
+          volumePricing: [
+            {
+              name: "Salve Deal",
+              category: "salves",
+              minQuantity: 2,
+              unitPrice: 15,
+              enabled: true
+            },
+            {
+              name: "Tincture Deal",
+              category: "tinctures",
+              minQuantity: 3,
+              unitPrice: 18,
+              enabled: true
+            },
+            {
+              name: "Soak Deal",
+              category: "soaks",
+              minQuantity: 2,
+              unitPrice: 12,
+              enabled: true
+            },
+            {
+              name: "Mist Deal",
+              category: "mists",
+              minQuantity: 2,
+              unitPrice: 14,
+              enabled: true
+            },
+            {
+              name: "Proto Deal",
+              category: "toString",
+              minQuantity: 2,
+              unitPrice: 10,
+              enabled: true
+            },
+            {
+              name: "Dunder Deal",
+              category: "__proto__",
+              minQuantity: 2,
+              unitPrice: 10,
+              enabled: true
+            },
+            {
+              name: "Ctor Deal",
+              category: "constructor",
+              minQuantity: 2,
+              unitPrice: 10,
+              enabled: true
+            }
+          ]
+        }
+      }
+    });
+
+    const vdom = inst.render();
+    const saleChips = findNodesByClass(vdom, "cms-badge-sale-chip").map((n) =>
+      extractText(n).trim()
+    );
+    assert.strictEqual(saleChips.length, 7, "Expected 7 category sale chips");
+    assert.strictEqual(
+      saleChips[0],
+      "Salve Flash · Herbal Salves & Balms (15% off)",
+      "Renamed saved category should render unsaved draft label in Category Sales"
+    );
+    assert.strictEqual(
+      saleChips[1],
+      "New Tincture Promo · Botanical Tinctures (20% off)",
+      "Newly added draft category should render draft label in Category Sales"
+    );
+    assert.strictEqual(
+      saleChips[2],
+      "Soak Promo · Saved Bath Soaks (10% off)",
+      "Blank draft label should fall back to saved catalog label in Category Sales"
+    );
+    assert.strictEqual(
+      saleChips[3],
+      "Mist Promo · mists (12% off)",
+      "Blank draft label for new category should fall back to raw ID in Category Sales"
+    );
+    assert.strictEqual(
+      saleChips[4],
+      "Proto Sale · toString (5% off)",
+      "toString key must fall back to literal string in Category Sales"
+    );
+    assert.strictEqual(
+      saleChips[5],
+      "Dunder Sale · __proto__ (5% off)",
+      "__proto__ key must fall back to literal string in Category Sales"
+    );
+    assert.strictEqual(
+      saleChips[6],
+      "Ctor Sale · constructor (5% off)",
+      "constructor key must fall back to literal string in Category Sales"
+    );
+
+    const subblocks = findNodesByClass(vdom, "cms-subblock");
+    const volBlock = subblocks.find((b) => extractText(b).includes("Volume Pricing"));
+    assert(volBlock, "Volume Pricing subblock must render");
+    const volPills = findNodesByClass(volBlock, "cms-stat-pill").map((n) => extractText(n).trim());
+    assert.strictEqual(volPills.length, 7, "Expected 7 volume pricing pills");
+    assert(
+      volPills[0].includes("Herbal Salves & Balms") && !volPills[0].includes("· Salves & Balms"),
+      "Renamed saved category should render unsaved draft label in Volume Pricing"
+    );
+    assert(
+      volPills[1].includes("Botanical Tinctures") && !volPills[1].includes("tinctures"),
+      "Newly added draft category should render draft label in Volume Pricing"
+    );
+    assert(
+      volPills[2].includes("Saved Bath Soaks"),
+      "Blank draft label should fall back to saved catalog label in Volume Pricing"
+    );
+    assert(
+      volPills[3].includes("· mists ·"),
+      "Blank draft label for new category should fall back to raw ID in Volume Pricing"
+    );
+    assert(
+      volPills[4].includes("· toString ·") && !volPills[4].includes("[Function"),
+      "toString key must remain prototype-safe in Volume Pricing"
+    );
+    assert(
+      volPills[5].includes("· __proto__ ·") && !volPills[5].includes("[Function"),
+      "__proto__ key must remain prototype-safe in Volume Pricing"
+    );
+    assert(
+      volPills[6].includes("· constructor ·") && !volPills[6].includes("[Function"),
+      "constructor key must remain prototype-safe in Volume Pricing"
+    );
+
+    resetCatalogData();
+  }
+);
+
+runTest(
   "StoreConfigPreview validates customBox against catalogState.productsById, shows eligible count, and renders role='alert' on failure",
   () => {
     resetCatalogData();
@@ -4103,6 +4269,83 @@ runTest(
     );
 
     inst.componentWillUnmount();
+    resetCatalogData();
+  }
+);
+
+runTest(
+  "SocialFeedPreview aligns blank/whitespace handle fallback to @yallternativeliving (ignoring post.author) alongside catalog lookup and /reel/ detection",
+  () => {
+    resetCatalogData();
+    setCatalogData({
+      products: [{ id: "parity-salve", name: "Parity Pine Salve", price: 18 }]
+    });
+
+    const vdom = new SocialFeedPreview({
+      entry: {
+        data: {
+          posts: [
+            {
+              image: "assets/img/sleep-salve.jpg",
+              caption: "Blank handle with legacy author",
+              handle: "",
+              author: "@legacyauthor",
+              productId: "parity-salve",
+              url: ""
+            },
+            {
+              image: "assets/img/backroad-soak.jpg",
+              caption: "Whitespace handle on reel",
+              handle: "   ",
+              author: "@reelauthor",
+              url: "https://www.instagram.com/reel/ParityReel999/"
+            },
+            {
+              image: "assets/img/shea-butter.jpg",
+              caption: "Trimmed explicit handle",
+              handle: "  @shopper  ",
+              author: "@ignoredauthor",
+              url: ""
+            }
+          ]
+        }
+      }
+    }).render();
+
+    const cards = findNodesByClass(vdom, "cms-social-card");
+    assert.strictEqual(cards.length, 3, "All 3 parity preview cards should render");
+
+    // Card 0: blank handle ignores post.author and resolves catalog productName
+    const handle0 = findNodesByClass(cards[0], "cms-social-handle");
+    assert.strictEqual(
+      extractText(handle0[0]),
+      "@yallternativeliving",
+      "Blank post.handle must default directly to @yallternativeliving instead of post.author"
+    );
+    const shopLinks0 = findNodesByClass(cards[0], "cms-social-product-link");
+    assert.strictEqual(shopLinks0.length, 1, "Catalog productName enables Shop fallback link");
+    assert(extractText(shopLinks0[0]).includes("Shop Parity Pine Salve"));
+
+    // Card 1: whitespace handle ignores post.author and /reel/ URL renders Reel badge
+    const handle1 = findNodesByClass(cards[1], "cms-social-handle");
+    assert.strictEqual(
+      extractText(handle1[0]),
+      "@yallternativeliving",
+      "Whitespace-only post.handle must default directly to @yallternativeliving"
+    );
+    const reelBadges = findNodesByClass(cards[1], "cms-social-badge");
+    assert.strictEqual(reelBadges.length, 1, "/reel/ URL renders Reel badge");
+    assert.strictEqual(reelBadges[0].props["data-badge-type"], "reel");
+    assert(extractText(reelBadges[0]).includes("Reel"));
+
+    // Card 2: padded explicit handle is trimmed
+    const handle2 = findNodesByClass(cards[2], "cms-social-handle");
+    assert.strictEqual(
+      extractText(handle2[0]),
+      "@shopper",
+      "Explicit handle with surrounding whitespace is trimmed"
+    );
+
     resetCatalogData();
   }
 );

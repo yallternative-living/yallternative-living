@@ -449,9 +449,11 @@
     return fallback;
   }
 
-  function resolveCategoryLabel(categoryId) {
+  function resolveCategoryLabel(categoryId, localCategoriesById) {
     if (typeof categoryId !== "string" || !categoryId.trim()) return "Apothecary";
     var id = categoryId.trim();
+    var localLabel = localCategoriesById ? safeLookup(localCategoriesById, id, null) : null;
+    if (typeof localLabel === "string" && localLabel.trim()) return localLabel.trim();
     var liveLabel = safeLookup(catalogState.categories, id, null);
     if (typeof liveLabel === "string" && liveLabel) return liveLabel;
     var defaultLabel = safeLookup(CATEGORY_MAP, id, null);
@@ -2137,6 +2139,15 @@
             .slice(0, MAX_LIST_ITEMS)
         : [];
 
+      var localCategoriesById = Object.create(null);
+      categories.forEach(function (c) {
+        var catId = typeof c.id === "string" ? c.id.trim() : "";
+        var catLabel = safeString(c.label);
+        if (catId && catLabel) {
+          localCategoriesById[catId] = catLabel;
+        }
+      });
+
       var localConcernsById = Object.create(null);
       concerns.forEach(function (c) {
         if (typeof c.id === "string" && c.id.trim()) {
@@ -2710,7 +2721,7 @@
                     return hSpan({ className: "cms-badge-sale-chip", key: idx },
                       safeString(s.label, pct + "% Off") +
                         " · " +
-                        resolveCategoryLabel(s.category) +
+                        resolveCategoryLabel(s.category, localCategoriesById) +
                         " (" +
                         pct +
                         "% off)"
@@ -2728,7 +2739,7 @@
                       var enabled = v.enabled !== false;
                       var dealName = safeString(v.name, "Multi-Buy");
                       var dealLabel = safeString(v.label, "");
-                      var catLabel = resolveCategoryLabel(v.category);
+                      var catLabel = resolveCategoryLabel(v.category, localCategoriesById);
                       var variant = safeString(v.qualifyingVariant, "");
                       var minQty = parseInt(v.minQuantity, 10);
                       var minQtyStr = isFinite(minQty) && minQty > 0 ? minQty + "+" : "";
@@ -4883,10 +4894,7 @@
                   posts.map(function (post, idx) {
                     var imgUrl = resolveAssetUrl(getAsset, post.image);
                     var caption = safeString(post.caption, "");
-                    var handle = safeString(
-                      post.handle,
-                      safeString(post.author, "@yallternativeliving")
-                    );
+                    var handle = safeString(post.handle, "@yallternativeliving");
                     var prodId = safeString(post.productId, "");
                     var linkedProd = prodId ? resolveProductById(prodId) : null;
                     var catalogProdName =
@@ -4904,7 +4912,7 @@
                     var isReel = Boolean(
                       post.isReel ||
                       post.mediaType === "VIDEO" ||
-                      (postLink && /\/reel\//i.test(postLink))
+                      (postLink && /^https:\/\/(?:www\.)?instagram\.com\/reel\//i.test(postLink))
                     );
                     var badgeLabel = isReel ? "Reel" : safeString(post.badge, "Instagram");
                     var badgeNode = postLink

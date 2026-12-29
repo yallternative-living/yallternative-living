@@ -49,7 +49,7 @@
     "usageGuideDelayDays": 4,
     "enableReplenishmentEmails": true,
     "replenishmentDelayDays": 40,
-    "enableJournal": true,
+    "enableJournal": false,
     "enableSocialFeed": true,
     "instagramFeedId": "wLcvOTDHfwF50KITgjht",
     "enableRestockAlerts": true,

@@ -1249,7 +1249,7 @@ it("Zero storefront HTML pages (root, products, journal) eagerly include search-
         .map((f) => path.join(journalDir, f))
     : [];
   const allHtml = rootHtml.concat(productHtml, journalHtml);
-  assert.ok(allHtml.length >= 40, `Expected >= 40 storefront HTML files, found ${allHtml.length}`);
+  assert.ok(allHtml.length >= 38, `Expected >= 38 storefront HTML files, found ${allHtml.length}`);
 
   const eagerSearch = [];
   const eagerWebMcp = [];
