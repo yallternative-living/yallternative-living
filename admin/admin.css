@@ -2697,6 +2697,8 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   .app-shell button[aria-label="Move Down"],
   .app-shell button[aria-label="List Item Options"],
   .app-shell button[aria-label="Remove"],
+  .app-shell button[aria-label="View on Live Site"],
+  .app-shell button[aria-label="Swap Preview Sides"],
   .app-shell .toolbar.bottom.add button,
   .app-shell .field-wrapper button[data-label="Today"],
   .app-shell input[type="date"] + button,
@@ -2706,6 +2708,11 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     min-width: 44px !important;
     min-height: 44px !important;
     height: auto !important;
+  }
+
+  /* Keep split-pane field controls clear of the centered 44px Swap Preview Sides button */
+  .app-shell .content-area:has(> button[aria-label="Swap Preview Sides"]) section.field {
+    padding-inline: 24px;
   }
 
   /* Allow list item headers, button groups, object headers, and field wrappers to grow
@@ -2747,9 +2754,10 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     min-width: 0;
   }
 
-  /* Dropdown options and popup action menus (scoped to .popup so Media Picker grid tiles stay unchanged) */
+  /* Dropdown options (scoped to .popup so Media Picker grid tiles stay unchanged)
+     and menu items (including standalone #/menu rows) */
   .app-shell dialog.sui.modal.popup [role="option"],
-  .app-shell dialog.sui.modal.popup [role="menuitem"] {
+  .app-shell [role="menuitem"] {
     min-height: 44px !important;
     height: auto !important;
   }
