@@ -105,7 +105,11 @@ const liveChecks = [
   ["Journal redirect doc parity", docParity.checkJournalRedirectDocParity],
   ["Editor docs hidden-key & drift guard", docParity.checkEditorDocsHiddenKeysAndDriftParity],
   ["Netlify build & minifier parity", docParity.checkNetlifyBuildAndMinifierParity],
-  ["Worker runtime contract parity", docParity.checkWorkerRuntimeContractParity]
+  ["Worker runtime contract parity", docParity.checkWorkerRuntimeContractParity],
+  [
+    "Developer guides font, shipping, and CMS parity",
+    docParity.checkDeveloperGuidesFontShippingCmsParity
+  ]
 ];
 
 liveChecks.forEach(([name, checkFn]) => {
@@ -3166,6 +3170,241 @@ test("Worker runtime contract parity passes on clean fixture and rejects doc dri
   });
 });
 
+test("Developer guides font, shipping, and CMS parity passes on clean fixture and rejects doc drift and vacuous sources", () => {
+  const fontFiles = [
+    "assets/fonts/gloock-400.woff2",
+    "assets/fonts/dm-sans-400.woff2",
+    "assets/fonts/dm-sans-500.woff2",
+    "assets/fonts/dm-sans-600.woff2",
+    "assets/fonts/dm-sans-700.woff2"
+  ];
+  const fixtureFiles = [
+    ...fontFiles,
+    "assets/css/styles.css",
+    "sw.js",
+    "workers/checkout.js",
+    "admin/config.yml",
+    "docs/DEVELOPMENT.md",
+    "docs/SELF-HOSTING-FONTS.md",
+    "docs/SETUP-GUIDE.md"
+  ];
+  function seedDevGuidesFixture(dir) {
+    fixtureFiles.forEach((rel) => copyRel(dir, rel));
+  }
+
+  // Positive case: clean fixture passes
+  withTempDir((dir) => {
+    seedDevGuidesFixture(dir);
+    const c = makeCollector();
+    docParity.checkDeveloperGuidesFontShippingCmsParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, `unexpected failure: ${c.fails.join("; ")}`);
+    assert.strictEqual(c.oks.length, 1);
+  });
+
+  // Negative doc drift cases covering all six repaired contradictions
+  const docDriftCases = [
+    {
+      name: "omitting dm-sans-600 in docs/DEVELOPMENT.md repo tree line",
+      file: "docs/DEVELOPMENT.md",
+      mutate: (s) =>
+        s.replace("dm-sans-400/500/600/700; section 15", "dm-sans-400/500/700; section 15"),
+      expectedTokens: ["assets/fonts/", "dm-sans-600.woff2", "docs/DEVELOPMENT.md"]
+    },
+    {
+      name: "omitting dm-sans-600.woff2 in docs/DEVELOPMENT.md section 3",
+      file: "docs/DEVELOPMENT.md",
+      mutate: (s) =>
+        s.replace(
+          "`gloock-400.woff2`, `dm-sans-400.woff2`, `dm-sans-500.woff2`, `dm-sans-600.woff2`, `dm-sans-700.woff2`",
+          "`gloock-400.woff2`, `dm-sans-400.woff2`, `dm-sans-500.woff2`, `dm-sans-700.woff2`"
+        ),
+      expectedTokens: ["assets/fonts/", "dm-sans-600.woff2", "docs/DEVELOPMENT.md"]
+    },
+    {
+      name: "omitting dm-sans-600 in docs/DEVELOPMENT.md section 4 head comment",
+      file: "docs/DEVELOPMENT.md",
+      mutate: (s) => s.replace("dm-sans-400/500/600/700.woff2", "dm-sans-400/500/700.woff2"),
+      expectedTokens: ["assets/fonts/", "dm-sans-600.woff2", "docs/DEVELOPMENT.md"]
+    },
+    {
+      name: "stale four static .woff2 files and missing dm-sans-600.woff2 in docs/DEVELOPMENT.md section 15",
+      file: "docs/DEVELOPMENT.md",
+      mutate: (s) =>
+        s.replace(
+          "as five static `.woff2` files:\n`gloock-400.woff2`, `dm-sans-400.woff2`, `dm-sans-500.woff2`,\n`dm-sans-600.woff2`, and `dm-sans-700.woff2`.",
+          "as four static `.woff2` files:\n`gloock-400.woff2`, `dm-sans-400.woff2`, `dm-sans-500.woff2`, and\n`dm-sans-700.woff2`."
+        ),
+      expectedTokens: ["assets/fonts/", "dm-sans-600.woff2", "docs/DEVELOPMENT.md"]
+    },
+    {
+      name: "Georgia instead of Gloock Fallback in docs/DEVELOPMENT.md section 15",
+      file: "docs/DEVELOPMENT.md",
+      mutate: (s) =>
+        s.replace("(`DM Sans Fallback`, `Gloock Fallback`)", "(`DM Sans Fallback`, `Georgia`)"),
+      expectedTokens: ["assets/css/styles.css", "Gloock Fallback", "docs/DEVELOPMENT.md"]
+    },
+    {
+      name: "stale four /assets/fonts/*.woff2 in docs/SELF-HOSTING-FONTS.md section 5",
+      file: "docs/SELF-HOSTING-FONTS.md",
+      mutate: (s) =>
+        s.replace(
+          "Add all five `/assets/fonts/*.woff2` paths (`gloock-400.woff2`,\n`dm-sans-400.woff2`, `dm-sans-500.woff2`, `dm-sans-600.woff2`, and\n`dm-sans-700.woff2`)",
+          "Add the four `/assets/fonts/*.woff2` paths"
+        ),
+      expectedTokens: ["sw.js", "dm-sans-600.woff2", "docs/SELF-HOSTING-FONTS.md"]
+    },
+    {
+      name: "nonexistent flatShippingRateCents in docs/DEVELOPMENT.md",
+      file: "docs/DEVELOPMENT.md",
+      mutate: (s) =>
+        s.replace(
+          "(inline `1000` cents assigned to `shippingCents`\n  in `workers/checkout.js`)",
+          "(`flatShippingRateCents = 1000` in\n  `workers/checkout.js`)"
+        ),
+      expectedTokens: ["workers/checkout.js", "flatShippingRateCents", "docs/DEVELOPMENT.md"]
+    },
+    {
+      name: "retired Markets, Fairs & Pride Dates in docs/DEVELOPMENT.md",
+      file: "docs/DEVELOPMENT.md",
+      mutate: (s) => s.replace("_Markets & Pop-Ups_", "_Markets, Fairs & Pride Dates_"),
+      expectedTokens: ["admin/config.yml", "Markets, Fairs & Pride Dates", "docs/DEVELOPMENT.md"]
+    },
+    {
+      name: "retired Markets, Fairs & Pride Dates in docs/SETUP-GUIDE.md",
+      file: "docs/SETUP-GUIDE.md",
+      mutate: (s) => s.replace("**Markets & Pop-Ups**", "**Markets, Fairs & Pride Dates**"),
+      expectedTokens: ["admin/config.yml", "Markets, Fairs & Pride Dates", "docs/SETUP-GUIDE.md"]
+    }
+  ];
+
+  docDriftCases.forEach(({ name, file, mutate, expectedTokens }) => {
+    withTempDir((dir) => {
+      seedDevGuidesFixture(dir);
+      const target = path.join(dir, file);
+      const before = fs.readFileSync(target, "utf8");
+      const after = mutate(before);
+      assert.notStrictEqual(after, before, `mutator for ${name} must modify ${file}`);
+      fs.writeFileSync(target, after, "utf8");
+
+      const c = makeCollector();
+      docParity.checkDeveloperGuidesFontShippingCmsParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected failure for ${name}`);
+      const joined = c.fails.join("; ");
+      expectedTokens.forEach((tok) => {
+        assert.ok(joined.includes(tok), `failure for ${name} must mention "${tok}": ${joined}`);
+      });
+    });
+  });
+
+  // Negative source drift: adding a new font file in code without updating docs
+  withTempDir((dir) => {
+    seedDevGuidesFixture(dir);
+    writeRel(dir, "assets/fonts/dm-sans-800.woff2", "stub");
+    const stylesTarget = path.join(dir, "assets/css/styles.css");
+    fs.writeFileSync(
+      stylesTarget,
+      fs
+        .readFileSync(stylesTarget, "utf8")
+        .replace(
+          'src: url("../fonts/dm-sans-700.woff2") format("woff2");',
+          'src: url("../fonts/dm-sans-700.woff2") format("woff2");\n}\n@font-face {\n  font-family: "DM Sans";\n  src: url("../fonts/dm-sans-800.woff2") format("woff2");'
+        ),
+      "utf8"
+    );
+    const swTarget = path.join(dir, "sw.js");
+    fs.writeFileSync(
+      swTarget,
+      fs
+        .readFileSync(swTarget, "utf8")
+        .replace(
+          "'/assets/fonts/dm-sans-700.woff2',",
+          "'/assets/fonts/dm-sans-700.woff2',\n  '/assets/fonts/dm-sans-800.woff2',"
+        ),
+      "utf8"
+    );
+
+    const c = makeCollector();
+    docParity.checkDeveloperGuidesFontShippingCmsParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure when new font file is undocumented");
+    assert.ok(
+      c.fails.some((f) => f.includes("dm-sans-800.woff2") && f.includes("docs/DEVELOPMENT.md")),
+      `expected dm-sans-800.woff2 drift against docs/DEVELOPMENT.md: ${c.fails.join("; ")}`
+    );
+  });
+
+  // Non-vacuous source extraction cases
+  withTempDir((dir) => {
+    seedDevGuidesFixture(dir);
+    fontFiles.forEach((rel) => fs.unlinkSync(path.join(dir, rel)));
+    const c = makeCollector();
+    docParity.checkDeveloperGuidesFontShippingCmsParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("assets/fonts/")),
+      `expected non-vacuous failure for empty assets/fonts/: ${c.fails.join("; ")}`
+    );
+  });
+
+  const vacuousSourceCases = [
+    {
+      name: "missing @font-face woff2 rules in assets/css/styles.css",
+      file: "assets/css/styles.css",
+      mutate: (s) => s.replace(/\.\.\/fonts\/[^"')]+\.woff2/g, "../fonts/removed.ttf"),
+      expectedToken: "assets/css/styles.css"
+    },
+    {
+      name: "missing size-adjust metric fallbacks in assets/css/styles.css",
+      file: "assets/css/styles.css",
+      mutate: (s) => s.replace(/size-adjust:/g, "x-removed-adjust:"),
+      expectedToken: "assets/css/styles.css"
+    },
+    {
+      name: "missing /assets/fonts/*.woff2 in sw.js ASSETS_TO_CACHE",
+      file: "sw.js",
+      mutate: (s) => s.replace(/\/assets\/fonts\/[^'"]+\.woff2/g, "/assets/removed.ttf"),
+      expectedToken: "sw.js"
+    },
+    {
+      name: "missing inline shippingCents literal in workers/checkout.js",
+      file: "workers/checkout.js",
+      mutate: (s) =>
+        s.replace(
+          "const shippingCents =\n    hasPhysicalItems && !isPickup && !qualifiesForFreeShipping ? 1000 : 0;",
+          "const shippingCents = computeShipping();"
+        ),
+      expectedToken: "workers/checkout.js"
+    },
+    {
+      name: "missing events collection label in admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (s) =>
+        s.replace(
+          '  - name: events\n    label: "Markets & Pop-Ups"',
+          '  - name: removed_events\n    label: "Removed"'
+        ),
+      expectedToken: "admin/config.yml"
+    }
+  ];
+
+  vacuousSourceCases.forEach(({ name, file, mutate, expectedToken }) => {
+    withTempDir((dir) => {
+      seedDevGuidesFixture(dir);
+      const target = path.join(dir, file);
+      const before = fs.readFileSync(target, "utf8");
+      const after = mutate(before);
+      assert.notStrictEqual(after, before, `vacuous mutator for ${name} must modify ${file}`);
+      fs.writeFileSync(target, after, "utf8");
+
+      const c = makeCollector();
+      docParity.checkDeveloperGuidesFontShippingCmsParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected non-vacuous failure for ${name}`);
+      assert.ok(
+        c.fails.some((f) => f.includes(expectedToken)),
+        `vacuous failure for ${name} must mention ${expectedToken}: ${c.fails.join("; ")}`
+      );
+    });
+  });
+});
+
 /* ---------- 3) Owner-safety & CI --hygiene-only integration ---------- */
 console.log("\n3. Owner-safety & qa-check.js --hygiene-only integration");
 
@@ -3224,7 +3463,7 @@ test("stripJsComments handles regex literals, division, and template expressions
   assert.ok(strippedTpl.includes("const done = true;"), "preserves code after template");
 });
 
-test("node scripts/qa-check.js --hygiene-only runs all 28 parity checks and exits 0", () => {
+test("node scripts/qa-check.js --hygiene-only runs all 29 parity checks and exits 0", () => {
   const res = spawnSync(process.execPath, [QA_CHECK, "--hygiene-only"], {
     cwd: ROOT,
     encoding: "utf8"
@@ -3260,7 +3499,8 @@ test("node scripts/qa-check.js --hygiene-only runs all 28 parity checks and exit
       res.stdout.includes("Journal redirect doc parity") &&
       res.stdout.includes("Editor docs hidden-key & drift guard") &&
       res.stdout.includes("Netlify build & minifier parity") &&
-      res.stdout.includes("Worker runtime contract parity"),
+      res.stdout.includes("Worker runtime contract parity") &&
+      res.stdout.includes("Developer guides font, shipping, and CMS parity"),
     "expected all parity checks in --hygiene-only output"
   );
 });

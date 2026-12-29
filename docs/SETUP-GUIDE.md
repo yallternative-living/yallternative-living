@@ -345,7 +345,7 @@ Once you're in:
      Countdown Ticker, Order Lookup, Rewards Points, Apothecary Quiz.
    - **Rewards Points**, rename "Alt-Points," set points per $1, pick
      an icon emoji.
-   - **Markets, Fairs & Pride Dates**, pickup markets need a ZIP for
+   - **Markets & Pop-Ups**, pickup markets need a ZIP for
      tax (Step 3D).
    - **Products & Markets**, prices, descriptions, pop-up dates, FAQ.
 
