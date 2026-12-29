@@ -5954,6 +5954,24 @@
       "note": "wish-btn aria-label, not-yet-saved state; kept in sync by syncWishButtons()"
     },
     {
+      "key": "tpl.searchAddVariant",
+      "text": "Add {product}: choose {variant}",
+      "source": "assets/js/global-search.js",
+      "verify": [
+        "tpl.searchAddVariant"
+      ],
+      "note": "global search variant trigger button aria-label (dynamic product + variant name)"
+    },
+    {
+      "key": "tpl.searchAddVariantOptions",
+      "text": "Add {product}: choose options",
+      "source": "assets/js/global-search.js",
+      "verify": [
+        "tpl.searchAddVariantOptions"
+      ],
+      "note": "global search bundle variant trigger button aria-label (dynamic bundle name)"
+    },
+    {
       "key": "tpl.searchNoResults",
       "text": "No results found for {query}",
       "source": "assets/js/global-search.js",

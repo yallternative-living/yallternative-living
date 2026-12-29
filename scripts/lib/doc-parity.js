@@ -5319,7 +5319,9 @@ function checkNetlifyBuildAndMinifierParity(root, { ok, fail }) {
  *     verifies endpoint and cron counts/ordering, loyalty auth and webhook
  *     debits, the 5-route / 2-table order history contract (plus state line
  *     fields and `referral_codes` fallback), `clientIp()` last-hop parsing,
- *     and restock D1 inventory / `events.json` / variant-slug key contracts.
+ *     restock D1 inventory / `events.json` / variant-slug key contracts,
+ *     `sendToUmami()` `AbortSignal.timeout()` deadline, and `reportRevenue()`
+ *     `stripe-webhook:` vs `analytics:` log prefixes.
  */
 function checkWorkerRuntimeContractParity(root, { ok, fail }) {
   const checkoutPath = "workers/checkout.js";
@@ -5330,10 +5332,13 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
   const ordersStatePath = "workers/state/orders.js";
   const httpPath = "workers/routes/http.js";
   const restockPath = "workers/routes/restock.js";
+  const analyticsPath = "workers/routes/analytics.js";
+  const stripeWebhookPath = "workers/routes/stripe-webhook.js";
 
   const workersDocPath = "workers/README.md";
   const stateDocPath = "workers/state/README.md";
   const stateLayerDocPath = "docs/STATE-LAYER.md";
+  const analyticsDocPath = "docs/ANALYTICS.md";
 
   const checkoutSrc = readRel(root, checkoutPath, { fail });
   const retentionSrc = readRel(root, retentionPath, { fail });
@@ -5343,10 +5348,13 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
   const ordersStateSrc = readRel(root, ordersStatePath, { fail });
   const httpSrc = readRel(root, httpPath, { fail });
   const restockSrc = readRel(root, restockPath, { fail });
+  const analyticsSrc = readRel(root, analyticsPath, { fail });
+  const stripeWebhookSrc = readRel(root, stripeWebhookPath, { fail });
 
   const workersDoc = readRel(root, workersDocPath, { fail });
   const stateDoc = readRel(root, stateDocPath, { fail });
   const stateLayerDoc = readRel(root, stateLayerDocPath, { fail });
+  const analyticsDoc = readRel(root, analyticsDocPath, { fail });
 
   if (
     checkoutSrc === null ||
@@ -5357,9 +5365,12 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     ordersStateSrc === null ||
     httpSrc === null ||
     restockSrc === null ||
+    analyticsSrc === null ||
+    stripeWebhookSrc === null ||
     workersDoc === null ||
     stateDoc === null ||
-    stateLayerDoc === null
+    stateLayerDoc === null ||
+    analyticsDoc === null
   ) {
     return;
   }
@@ -5658,6 +5669,71 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     return;
   }
 
+  // 6) sendToUmami() AbortSignal.timeout(3000) deadline & failure outcomes
+  const analyticsTimeoutMatch = /\bexport\s+const\s+ANALYTICS_TIMEOUT_MS\s*=\s*(\d+)\s*;/.exec(
+    analyticsSrc
+  );
+  const analyticsTimeoutMs = analyticsTimeoutMatch ? Number(analyticsTimeoutMatch[1]) : 0;
+  const sendToUmamiMatch = /\bexport\s+async\s+function\s+sendToUmami\s*\([^)]*\)\s*\{/.exec(
+    analyticsSrc
+  );
+  const sendToUmamiBody = sendToUmamiMatch
+    ? extractBalancedBlock(
+        analyticsSrc,
+        sendToUmamiMatch.index + sendToUmamiMatch[0].length - 1,
+        "{",
+        "}"
+      )
+    : null;
+  if (
+    analyticsTimeoutMs <= 0 ||
+    !sendToUmamiBody ||
+    !/\bAbortSignal\.timeout\s*\(/.test(sendToUmamiBody) ||
+    !sendToUmamiBody.includes('"bot-filtered"') ||
+    !sendToUmamiBody.includes('"timeout"') ||
+    !sendToUmamiBody.includes("`http-")
+  ) {
+    fail(
+      `Worker runtime contract parity (${analyticsPath} -> ${stateLayerDocPath}, ${analyticsDocPath})`,
+      `could not verify ANALYTICS_TIMEOUT_MS, AbortSignal.timeout(), and bot-filtered/timeout/http- outcomes in sendToUmami() in ${analyticsPath}`
+    );
+    return;
+  }
+
+  // 7) reportRevenue() stripe-webhook missing-config warning before analytics: error log
+  const reportRevenueMatch = /\basync\s+function\s+reportRevenue\s*\([^)]*\)\s*\{/.exec(
+    stripeWebhookSrc
+  );
+  const reportRevenueBody = reportRevenueMatch
+    ? extractBalancedBlock(
+        stripeWebhookSrc,
+        reportRevenueMatch.index + reportRevenueMatch[0].length - 1,
+        "{",
+        "}"
+      )
+    : null;
+  const missingWebsiteWarnToken =
+    "stripe-webhook: UMAMI_WEBSITE_ID is not set -- revenue is not being reported";
+  const warnIdx = reportRevenueBody ? reportRevenueBody.indexOf(missingWebsiteWarnToken) : -1;
+  const notConfiguredIdx = reportRevenueBody ? reportRevenueBody.indexOf('"not-configured"') : -1;
+  const analyticsErrMatch = reportRevenueBody
+    ? /console\.error\s*\(\s*`analytics:/.exec(reportRevenueBody)
+    : null;
+  if (
+    !reportRevenueBody ||
+    warnIdx < 0 ||
+    notConfiguredIdx < 0 ||
+    !analyticsErrMatch ||
+    warnIdx >= analyticsErrMatch.index ||
+    notConfiguredIdx >= analyticsErrMatch.index
+  ) {
+    fail(
+      `Worker runtime contract parity (${stripeWebhookPath} -> ${analyticsDocPath})`,
+      `could not verify "${missingWebsiteWarnToken}" warning before "analytics:" error log in reportRevenue() in ${stripeWebhookPath}`
+    );
+    return;
+  }
+
   let foundFailure = false;
 
   // --- Documentation contract assertions ---
@@ -5903,19 +5979,24 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
   }
 
   // E) clientIp() last non-Cloudflare X-Forwarded-For hop
-  if (/first\s+`?X-Forwarded-For`?\s+entry/i.test(stateLayerDoc)) {
-    fail(
-      `Worker runtime contract parity (${httpPath} -> ${stateLayerDocPath})`,
-      `stale clientIp() claim "first X-Forwarded-For entry" in ${stateLayerDocPath}`
-    );
-    foundFailure = true;
-  }
-  if (!/last\s+non-Cloudflare\s+`?X-Forwarded-For`?\s+hop/i.test(stateLayerDoc)) {
-    fail(
-      `Worker runtime contract parity (${httpPath} -> ${stateLayerDocPath})`,
-      `missing "last non-Cloudflare X-Forwarded-For hop" contract in ${stateLayerDocPath}`
-    );
-    foundFailure = true;
+  for (const [docPath, docText] of [
+    [stateLayerDocPath, stateLayerDoc],
+    [workersDocPath, workersDoc]
+  ]) {
+    if (/first\s+`?X-Forwarded-For`?\s+entry/i.test(docText)) {
+      fail(
+        `Worker runtime contract parity (${httpPath} -> ${docPath})`,
+        `stale clientIp() claim "first X-Forwarded-For entry" in ${docPath}`
+      );
+      foundFailure = true;
+    }
+    if (!/last\s+non-Cloudflare\s+`?X-Forwarded-For`?\s+hop/i.test(docText)) {
+      fail(
+        `Worker runtime contract parity (${httpPath} -> ${docPath})`,
+        `missing "last non-Cloudflare X-Forwarded-For hop" contract in ${docPath}`
+      );
+      foundFailure = true;
+    }
   }
 
   // F) Restock alerts live D1 inventory, events.json workshops, and variant-slug key
@@ -5943,15 +6024,705 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     }
   }
 
+  // G) sendToUmami() AbortSignal.timeout(3000) deadline in docs/STATE-LAYER.md
+  const expectedAbortSignalToken = `AbortSignal.timeout(${analyticsTimeoutMs})`;
+  if (/\bAbortController\b/.test(stateLayerDoc)) {
+    fail(
+      `Worker runtime contract parity (${analyticsPath} -> ${stateLayerDocPath})`,
+      `stale "AbortController" reference for server-side Umami sends in ${stateLayerDocPath}`
+    );
+    foundFailure = true;
+  }
+  if (!stateLayerDoc.includes(expectedAbortSignalToken)) {
+    fail(
+      `Worker runtime contract parity (${analyticsPath} -> ${stateLayerDocPath})`,
+      `missing "${expectedAbortSignalToken}" deadline for server-side Umami sends in ${stateLayerDocPath}`
+    );
+    foundFailure = true;
+  }
+
+  // H) reportRevenue() stripe-webhook missing-config warning vs analytics: failure log in docs/ANALYTICS.md
+  if (/\bnot-configured\b/.test(analyticsDoc)) {
+    fail(
+      `Worker runtime contract parity (${stripeWebhookPath} -> ${analyticsDocPath})`,
+      `stale "not-configured" token under analytics: log guidance in ${analyticsDocPath}`
+    );
+    foundFailure = true;
+  }
+  const requiredAnalyticsLogTokens = [
+    "stripe-webhook: UMAMI_WEBSITE_ID is not set",
+    "`analytics:`",
+    "`bot-filtered`",
+    "`timeout`"
+  ];
+  for (const token of requiredAnalyticsLogTokens) {
+    if (!analyticsDoc.includes(token)) {
+      fail(
+        `Worker runtime contract parity (${stripeWebhookPath} -> ${analyticsDocPath})`,
+        `missing revenue log token "${token}" in ${analyticsDocPath}`
+      );
+      foundFailure = true;
+    }
+  }
+  if (!/`http-(?:\.\.\.|…)`/.test(analyticsDoc)) {
+    fail(
+      `Worker runtime contract parity (${stripeWebhookPath} -> ${analyticsDocPath})`,
+      `missing revenue log token "http-..." in ${analyticsDocPath}`
+    );
+    foundFailure = true;
+  }
+
   if (foundFailure) return;
 
   ok(
-    `Worker runtime contract parity: ${totalEndpoints} endpoints, ${totalCronSteps} cron steps (${dailySweepCount}+${hourlyJobCount}), loyalty auth/webhook debits, 5-route/2-table order history, clientIp() last-hop, and restock D1/events/variant-slug contracts match across ${workersDocPath}, ${stateDocPath}, and ${stateLayerDocPath}`
+    `Worker runtime contract parity: ${totalEndpoints} endpoints, ${totalCronSteps} cron steps (${dailySweepCount}+${hourlyJobCount}), loyalty auth/webhook debits, 5-route/2-table order history, clientIp() last-hop, restock D1/events/variant-slug, Umami ${expectedAbortSignalToken}, and stripe-webhook/analytics revenue log contracts match across ${workersDocPath}, ${stateDocPath}, ${stateLayerDocPath}, and ${analyticsDocPath}`
   );
 }
 
 /**
- * Runs all twenty-eight zero-dependency code-to-documentation parity checks.
+ * 29. Project quiz and ritual contract parity: verifies that `PROJECT.md`
+ *     matches the live split shop-only quiz assets (`assets/css/quiz.css` and
+ *     `assets/js/quiz-data.js` loaded by `shop.html`), the `RUNTIME_QUIZ_KEYS`
+ *     runtime projection in `scripts/build-site-data.js`, and build-only
+ *     `ritualDefaults` (excluded from `RUNTIME_CONTENT_SITE_KEYS` and unread
+ *     by `assets/js/main.js`).
+ */
+function checkProjectQuizAndRitualParity(root, { ok, fail }) {
+  const docPath = "PROJECT.md";
+  const buildPath = "scripts/build-site-data.js";
+  const mainPath = "assets/js/main.js";
+  const quizCssPath = "assets/css/quiz.css";
+  const stylesCssPath = "assets/css/styles.css";
+  const shopHtmlPath = "shop.html";
+
+  const doc = readRel(root, docPath, { fail });
+  const buildSrc = readRel(root, buildPath, { fail });
+  const mainSrc = readRel(root, mainPath, { fail });
+  const quizCssSrc = readRel(root, quizCssPath, { fail });
+  const stylesCssSrc = readRel(root, stylesCssPath, { fail });
+  const shopHtmlSrc = readRel(root, shopHtmlPath, { fail });
+  if (
+    doc === null ||
+    buildSrc === null ||
+    mainSrc === null ||
+    quizCssSrc === null ||
+    stylesCssSrc === null ||
+    shopHtmlSrc === null
+  ) {
+    return;
+  }
+
+  function extractStringArray(src, constName) {
+    const re = new RegExp(`\\bconst\\s+${constName}\\s*=\\s*\\[`);
+    const match = re.exec(src);
+    if (!match) return null;
+    const openIdx = match.index + match[0].length - 1;
+    const block = extractBalancedBlock(src, openIdx, "[", "]");
+    if (!block) return null;
+    const code = stripJsComments(block);
+    return [...code.matchAll(/["']([^"']+)["']/g)].map((m) => m[1]);
+  }
+
+  // 1) Non-vacuous source extraction: RUNTIME_QUIZ_KEYS & quiz-data.js emission
+  const runtimeQuizKeys = extractStringArray(buildSrc, "RUNTIME_QUIZ_KEYS");
+  if (!runtimeQuizKeys || runtimeQuizKeys.length === 0) {
+    fail(
+      `Project quiz and ritual parity (${buildPath} -> ${docPath})`,
+      `could not extract non-empty RUNTIME_QUIZ_KEYS array from ${buildPath}`
+    );
+    return;
+  }
+
+  const buildCodeOnly = stripJsComments(buildSrc);
+  if (!/writeFile\(\s*["']assets\/js\/quiz-data\.js["']/.test(buildCodeOnly)) {
+    fail(
+      `Project quiz and ritual parity (${buildPath} -> ${docPath})`,
+      `could not locate writeFile("assets/js/quiz-data.js", ...) emission in ${buildPath}`
+    );
+    return;
+  }
+
+  // 2) Non-vacuous source extraction: RUNTIME_CONTENT_SITE_KEYS excludes ritualDefaults
+  const runtimeSiteKeys = extractStringArray(buildSrc, "RUNTIME_CONTENT_SITE_KEYS");
+  if (!runtimeSiteKeys || runtimeSiteKeys.length === 0) {
+    fail(
+      `Project quiz and ritual parity (${buildPath} -> ${docPath})`,
+      `could not extract non-empty RUNTIME_CONTENT_SITE_KEYS array from ${buildPath}`
+    );
+    return;
+  }
+  if (runtimeSiteKeys.includes("ritualDefaults")) {
+    fail(
+      `Project quiz and ritual parity (${buildPath} -> ${docPath})`,
+      `unexpected ritualDefaults in RUNTIME_CONTENT_SITE_KEYS in ${buildPath} (expected build-time only)`
+    );
+    return;
+  }
+
+  // 3) Non-vacuous source check: assets/js/main.js does not read ritualDefaults at runtime
+  const mainCodeOnly = stripJsComments(mainSrc);
+  if (/\britualDefaults\b/.test(mainCodeOnly)) {
+    fail(
+      `Project quiz and ritual parity (${mainPath} -> ${docPath})`,
+      `unexpected runtime ritualDefaults reference in ${mainPath}`
+    );
+    return;
+  }
+
+  // 4) Non-vacuous CSS split check: .quiz rules live in assets/css/quiz.css, absent from assets/css/styles.css
+  const stripCssComments = (css) => css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const quizCssClean = stripCssComments(quizCssSrc);
+  const stylesCssClean = stripCssComments(stylesCssSrc);
+  const quizRuleMatches = quizCssClean.match(/\.quiz[\w-]*\b/g);
+  if (!quizRuleMatches || quizRuleMatches.length === 0) {
+    fail(
+      `Project quiz and ritual parity (${quizCssPath} -> ${docPath})`,
+      `found 0 .quiz CSS rules in ${quizCssPath}`
+    );
+    return;
+  }
+  const leakedQuizRule = /\.quiz[\w-]*\b/.exec(stylesCssClean);
+  if (leakedQuizRule) {
+    fail(
+      `Project quiz and ritual parity (${stylesCssPath} -> ${docPath})`,
+      `unexpected ${leakedQuizRule[0]} CSS rule in ${stylesCssPath} (expected shop-only ${quizCssPath})`
+    );
+    return;
+  }
+
+  // 5) Non-vacuous shop.html asset loading check
+  if (!/<link\b[^>]*href=["']assets\/css\/quiz\.css(?:\?[^"']*)?["']/i.test(shopHtmlSrc)) {
+    fail(
+      `Project quiz and ritual parity (${shopHtmlPath} -> ${docPath})`,
+      `could not locate assets/css/quiz.css stylesheet link in ${shopHtmlPath}`
+    );
+    return;
+  }
+  if (!/<script\b[^>]*src=["']assets\/js\/quiz-data\.js(?:\?[^"']*)?["']/i.test(shopHtmlSrc)) {
+    fail(
+      `Project quiz and ritual parity (${shopHtmlPath} -> ${docPath})`,
+      `could not locate assets/js/quiz-data.js script tag in ${shopHtmlPath}`
+    );
+    return;
+  }
+
+  const lines = doc.split(/\r?\n/);
+  let foundFailure = false;
+
+  // 6a) Reject stale claim placing quiz styles under assets/css/styles.css
+  const staleStylesQuizRe = /assets\/css\/styles\.css[^\n]*\bquiz\s+styles?\b/i;
+  for (const line of lines) {
+    const m = staleStylesQuizRe.exec(line);
+    if (m) {
+      fail(
+        `Project quiz and ritual parity (${quizCssPath}, ${stylesCssPath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} places quiz styles in ${stylesCssPath} instead of shop-only ${quizCssPath}`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+
+  // 6b) Reject stale seven-key merge into shared YL_CONTENT.quiz claim
+  const staleQuizMergeRe = /merged\s+into\s+`?YL_CONTENT\.quiz`?\s+by\s+the\s+build/i;
+  for (const line of lines) {
+    const m = staleQuizMergeRe.exec(line);
+    if (m) {
+      fail(
+        `Project quiz and ritual parity (${buildPath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts split shop-only assets/js/quiz-data.js (${runtimeQuizKeys.join(", ")}) emitted by ${buildPath}`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+
+  // 6c) Reject stale main.js runtime consumption of ritualDefaults
+  const staleRitualMainRe =
+    /\britualDefaults\b[^\n]*\b(?:consumed|read|loaded|used)\b[^\n]*`?(?:assets\/js\/)?main\.js`?|\b(?:assets\/js\/)?main\.js`?\s+(?:reads?|consumes?|uses?)\s+[^\n]*\britualDefaults\b/i;
+  for (const line of lines) {
+    const m = staleRitualMainRe.exec(line);
+    if (m) {
+      fail(
+        `Project quiz and ritual parity (${buildPath}, ${mainPath} -> ${docPath})`,
+        `stale claim "${m[0]}" in ${docPath} contradicts build-only ritualDefaults in ${buildPath} (unread in ${mainPath})`
+      );
+      foundFailure = true;
+      break;
+    }
+  }
+
+  // 6d) Require current contract tokens in PROJECT.md
+  const requiredTokens = [
+    { token: "assets/css/quiz.css", source: `${quizCssPath}, ${shopHtmlPath}` },
+    { token: "assets/js/quiz-data.js", source: `${buildPath}, ${shopHtmlPath}` },
+    { token: "RUNTIME_QUIZ_KEYS", source: buildPath }
+  ];
+  for (const { token, source } of requiredTokens) {
+    if (!doc.includes(token)) {
+      fail(
+        `Project quiz and ritual parity (${source} -> ${docPath})`,
+        `missing required token ${token} in ${docPath} (live contract in ${source})`
+      );
+      foundFailure = true;
+    }
+  }
+
+  const missingQuizKeys = runtimeQuizKeys.filter((key) => !doc.includes(`\`${key}\``));
+  if (missingQuizKeys.length > 0) {
+    fail(
+      `Project quiz and ritual parity (${buildPath} -> ${docPath})`,
+      `missing RUNTIME_QUIZ_KEYS member(s) ${missingQuizKeys.join(", ")} in ${docPath} (live allowlist in ${buildPath})`
+    );
+    foundFailure = true;
+  }
+
+  if (foundFailure) return;
+
+  ok(
+    `Project quiz and ritual parity: ${docPath} matches shop-only ${quizCssPath} and assets/js/quiz-data.js in ${shopHtmlPath}, ${runtimeQuizKeys.length}-key RUNTIME_QUIZ_KEYS (${runtimeQuizKeys.join(", ")}) in ${buildPath}, and build-only ritualDefaults (unread in ${mainPath})`
+  );
+}
+
+const FONT_COUNT_WORDS = {
+  1: "one",
+  2: "two",
+  3: "three",
+  4: "four",
+  5: "five",
+  6: "six",
+  7: "seven",
+  8: "eight",
+  9: "nine",
+  10: "ten"
+};
+
+/**
+ * Escapes special RegExp characters in a literal string.
+ *
+ * @param {string} str
+ * @returns {string}
+ */
+function escapeRegExp(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Returns true if `snippet` mentions `fontFile` either verbatim (e.g.
+ * `dm-sans-600.woff2`), by stem (`dm-sans-600`), or via slash-grouped weight
+ * shorthand for the same family (`dm-sans-400/500/600/700`).
+ *
+ * @param {string} snippet
+ * @param {string} fontFile
+ * @returns {boolean}
+ */
+function fontMentionedInSnippet(snippet, fontFile) {
+  if (snippet.includes(fontFile)) return true;
+  const stem = fontFile.replace(/\.woff2$/i, "");
+  if (new RegExp(`\\b${escapeRegExp(stem)}\\b`).test(snippet)) return true;
+  const weightMatch = /^(.+)-(\d+)$/.exec(stem);
+  if (!weightMatch) return false;
+  const [, family, weight] = weightMatch;
+  const shorthandRe = new RegExp(`\\b${escapeRegExp(family)}-(\\d+(?:/\\d+)+)`, "g");
+  for (const m of snippet.matchAll(shorthandRe)) {
+    const weights = m[1].split("/");
+    if (weights.includes(weight)) return true;
+  }
+  return false;
+}
+
+/**
+ * 30) Developer, font, and setup guides parity:
+ *     - Self-hosted `.woff2` files across `assets/fonts/`, `assets/css/styles.css`,
+ *       and `sw.js` `ASSETS_TO_CACHE` match all four font mentions in
+ *       `docs/DEVELOPMENT.md` and `docs/SELF-HOSTING-FONTS.md` (§1 & §5).
+ *     - Metric-matched `@font-face` fallback names (`size-adjust:` blocks in
+ *       `assets/css/styles.css`) match `docs/DEVELOPMENT.md` §15 and
+ *       `docs/SELF-HOSTING-FONTS.md`.
+ *     - Inline flat-rate `shippingCents` assignment in `workers/checkout.js`
+ *       matches `docs/DEVELOPMENT.md` §8 (no nonexistent `flatShippingRateCents`).
+ *     - `admin/config.yml` `events` collection label matches `docs/DEVELOPMENT.md`
+ *       and `docs/SETUP-GUIDE.md` (no retired `Markets, Fairs & Pride Dates`).
+ */
+function checkDeveloperGuidesFontShippingCmsParity(root, { ok, fail }) {
+  const fontsDirRel = "assets/fonts";
+  const stylesPath = "assets/css/styles.css";
+  const swPath = "sw.js";
+  const checkoutPath = "workers/checkout.js";
+  const adminConfigPath = "admin/config.yml";
+  const devDocPath = "docs/DEVELOPMENT.md";
+  const fontsDocPath = "docs/SELF-HOSTING-FONTS.md";
+  const setupDocPath = "docs/SETUP-GUIDE.md";
+
+  const fontsDirFull = path.join(root, fontsDirRel);
+  if (!fs.existsSync(fontsDirFull) || !fs.statSync(fontsDirFull).isDirectory()) {
+    fail(
+      `Developer guides font, shipping, and CMS parity (${fontsDirRel}/ -> ${devDocPath})`,
+      `missing required directory ${fontsDirRel}/`
+    );
+    return;
+  }
+  const diskFonts = fs
+    .readdirSync(fontsDirFull)
+    .filter((f) => f.endsWith(".woff2"))
+    .sort();
+  if (diskFonts.length === 0) {
+    fail(
+      `Developer guides font, shipping, and CMS parity (${fontsDirRel}/ -> ${devDocPath})`,
+      `extracted 0 .woff2 font files from ${fontsDirRel}/`
+    );
+    return;
+  }
+
+  const stylesSrc = readRel(root, stylesPath, { fail });
+  const swSrc = readRel(root, swPath, { fail });
+  const checkoutSrc = readRel(root, checkoutPath, { fail });
+  const adminConfigSrc = readRel(root, adminConfigPath, { fail });
+  const devDoc = readRel(root, devDocPath, { fail });
+  const fontsDoc = readRel(root, fontsDocPath, { fail });
+  const setupDoc = readRel(root, setupDocPath, { fail });
+  if (
+    stylesSrc === null ||
+    swSrc === null ||
+    checkoutSrc === null ||
+    adminConfigSrc === null ||
+    devDoc === null ||
+    fontsDoc === null ||
+    setupDoc === null
+  ) {
+    return;
+  }
+
+  // 1) Non-vacuous extraction of @font-face .woff2 files and metric-matched fallbacks from styles.css
+  const cssFontSet = new Set();
+  const metricFallbacks = [];
+  for (const m of stylesSrc.matchAll(/@font-face\s*\{([^}]*)\}/g)) {
+    const block = m[1];
+    const urlMatch = /url\(\s*["']?\.\.\/fonts\/([^"')]+\.woff2)["']?\s*\)/.exec(block);
+    if (urlMatch) cssFontSet.add(urlMatch[1]);
+    if (/\bsize-adjust\s*:/.test(block)) {
+      const famMatch = /\bfont-family\s*:\s*["']([^"']+)["']/.exec(block);
+      if (famMatch) metricFallbacks.push(famMatch[1].trim());
+    }
+  }
+  const cssFonts = [...cssFontSet].sort();
+  if (cssFonts.length === 0) {
+    fail(
+      `Developer guides font, shipping, and CMS parity (${stylesPath} -> ${devDocPath})`,
+      `extracted 0 @font-face .woff2 rules from ${stylesPath}`
+    );
+    return;
+  }
+  if (metricFallbacks.length === 0) {
+    fail(
+      `Developer guides font, shipping, and CMS parity (${stylesPath} -> ${devDocPath})`,
+      `extracted 0 metric-matched @font-face fallbacks (size-adjust) from ${stylesPath}`
+    );
+    return;
+  }
+  const missingInCss = diskFonts.filter((f) => !cssFontSet.has(f));
+  const extraInCss = cssFonts.filter((f) => !diskFonts.includes(f));
+  if (missingInCss.length > 0 || extraInCss.length > 0) {
+    fail(
+      `Developer guides font, shipping, and CMS parity (${stylesPath} <-> ${fontsDirRel}/ -> ${devDocPath})`,
+      `font mismatch between ${fontsDirRel}/ and ${stylesPath}: missing in CSS=[${missingInCss.join(", ")}], extra in CSS=[${extraInCss.join(", ")}]`
+    );
+    return;
+  }
+
+  // 2) Non-vacuous extraction of precached /assets/fonts/*.woff2 paths from sw.js ASSETS_TO_CACHE
+  const swCode = stripJsComments(swSrc);
+  const cacheStart = /\bASSETS_TO_CACHE\s*=\s*\[/.exec(swCode);
+  const cacheBlock = cacheStart
+    ? extractBalancedBlock(swCode, cacheStart.index + cacheStart[0].length - 1, "[", "]")
+    : null;
+  const swFontSet = new Set();
+  if (cacheBlock) {
+    for (const m of cacheBlock.matchAll(/["']\/assets\/fonts\/([^"']+\.woff2)["']/g)) {
+      swFontSet.add(m[1]);
+    }
+  }
+  const swFonts = [...swFontSet].sort();
+  if (swFonts.length === 0) {
+    fail(
+      `Developer guides font, shipping, and CMS parity (${swPath} -> ${fontsDocPath})`,
+      `extracted 0 /assets/fonts/*.woff2 entries from ASSETS_TO_CACHE in ${swPath}`
+    );
+    return;
+  }
+  const missingInSw = diskFonts.filter((f) => !swFontSet.has(f));
+  const extraInSw = swFonts.filter((f) => !diskFonts.includes(f));
+  if (missingInSw.length > 0 || extraInSw.length > 0) {
+    fail(
+      `Developer guides font, shipping, and CMS parity (${swPath} <-> ${fontsDirRel}/ -> ${fontsDocPath})`,
+      `font mismatch between ${fontsDirRel}/ and ${swPath}: missing in sw.js=[${missingInSw.join(", ")}], extra in sw.js=[${extraInSw.join(", ")}]`
+    );
+    return;
+  }
+
+  // 3) Non-vacuous extraction of inline flat shipping rate assigned to shippingCents in workers/checkout.js
+  const checkoutCode = stripJsComments(checkoutSrc);
+  const shippingMatch = /\bconst\s+shippingCents\s*=\s*[^;]*\?\s*(\d+)\s*:\s*0\s*;/.exec(
+    checkoutCode
+  );
+  if (!shippingMatch || Number(shippingMatch[1]) <= 0) {
+    fail(
+      `Developer guides font, shipping, and CMS parity (${checkoutPath} -> ${devDocPath})`,
+      `could not extract inline shippingCents flat-rate literal in ${checkoutPath}`
+    );
+    return;
+  }
+  const flatShippingCents = shippingMatch[1];
+  const hasFlatShippingRateCentsConst = /\bflatShippingRateCents\b/.test(checkoutCode);
+
+  // 4) Non-vacuous extraction of events collection label from admin/config.yml
+  const eventsLabelMatch =
+    /^[ \t]*-\s+name:\s*["']?events["']?\s*\n[ \t]+label:\s*["']?([^"'\n]+)["']?/m.exec(
+      adminConfigSrc
+    );
+  const eventsLabel = eventsLabelMatch ? eventsLabelMatch[1].trim() : "";
+  if (!eventsLabel) {
+    fail(
+      `Developer guides font, shipping, and CMS parity (${adminConfigPath} -> ${devDocPath}, ${setupDocPath})`,
+      `could not extract label for events collection in ${adminConfigPath}`
+    );
+    return;
+  }
+
+  let foundFailure = false;
+
+  // A) docs/DEVELOPMENT.md font inventory across all 4 mentions
+  const treeLineMatch = /^[^\n]*fonts\/\*\.woff2[^\n]*$/m.exec(devDoc);
+  if (!treeLineMatch) {
+    fail(
+      `Developer guides font, shipping, and CMS parity (${fontsDirRel}/ -> ${devDocPath})`,
+      `missing "fonts/*.woff2" inventory line in ${devDocPath}`
+    );
+    foundFailure = true;
+  } else {
+    for (const fontFile of diskFonts) {
+      if (!fontMentionedInSnippet(treeLineMatch[0], fontFile)) {
+        fail(
+          `Developer guides font, shipping, and CMS parity (${fontsDirRel}/ -> ${devDocPath})`,
+          `missing "${fontFile}" in repo tree "fonts/*.woff2" line of ${devDocPath}`
+        );
+        foundFailure = true;
+      }
+    }
+  }
+
+  const devSection3 = extractMarkdownSection(devDoc, /^## 3\./m, /^## 4\./m);
+  if (!devSection3) {
+    fail(
+      `Developer guides font, shipping, and CMS parity (${fontsDirRel}/ -> ${devDocPath})`,
+      `could not locate section "## 3." in ${devDocPath}`
+    );
+    foundFailure = true;
+  } else {
+    for (const fontFile of diskFonts) {
+      if (!devSection3.includes(fontFile)) {
+        fail(
+          `Developer guides font, shipping, and CMS parity (${fontsDirRel}/ -> ${devDocPath})`,
+          `missing "${fontFile}" in section 3 of ${devDocPath}`
+        );
+        foundFailure = true;
+      }
+    }
+  }
+
+  const devSection4 = extractMarkdownSection(devDoc, /^## 4\./m, /^## 5\./m);
+  const headFontComment = devSection4
+    ? /<!--[\s\S]*?assets\/fonts\/[\s\S]*?-->/.exec(devSection4)
+    : null;
+  if (!headFontComment) {
+    fail(
+      `Developer guides font, shipping, and CMS parity (${fontsDirRel}/ -> ${devDocPath})`,
+      `could not locate self-hosted font <head> comment in section 4 of ${devDocPath}`
+    );
+    foundFailure = true;
+  } else {
+    for (const fontFile of diskFonts) {
+      if (!fontMentionedInSnippet(headFontComment[0], fontFile)) {
+        fail(
+          `Developer guides font, shipping, and CMS parity (${fontsDirRel}/ -> ${devDocPath})`,
+          `missing "${fontFile}" in section 4 <head> boilerplate comment of ${devDocPath}`
+        );
+        foundFailure = true;
+      }
+    }
+  }
+
+  const selfHostedParaMatch = /\*\*Self-hosted fonts\.\*\*[\s\S]*?(?:\n\n|$)/.exec(devDoc);
+  if (!selfHostedParaMatch) {
+    fail(
+      `Developer guides font, shipping, and CMS parity (${fontsDirRel}/ -> ${devDocPath})`,
+      `could not locate "**Self-hosted fonts.**" paragraph in ${devDocPath}`
+    );
+    foundFailure = true;
+  } else {
+    const fontPara = selfHostedParaMatch[0];
+    for (const fontFile of diskFonts) {
+      if (!fontPara.includes(fontFile)) {
+        fail(
+          `Developer guides font, shipping, and CMS parity (${fontsDirRel}/ -> ${devDocPath})`,
+          `missing "${fontFile}" in section 15 "**Self-hosted fonts.**" of ${devDocPath}`
+        );
+        foundFailure = true;
+      }
+    }
+    const countWord = FONT_COUNT_WORDS[diskFonts.length];
+    const countPattern = countWord
+      ? new RegExp(
+          `\\b(?:${countWord}|${diskFonts.length})\\s+static\\s+\`?\\.woff2\`?\\s+files`,
+          "i"
+        )
+      : new RegExp(`\\b${diskFonts.length}\\s+static\\s+\`?\\.woff2\`?\\s+files`, "i");
+    if (!countPattern.test(fontPara)) {
+      fail(
+        `Developer guides font, shipping, and CMS parity (${fontsDirRel}/ -> ${devDocPath})`,
+        `stale or missing "${countWord || diskFonts.length} static .woff2 files" count in section 15 of ${devDocPath}`
+      );
+      foundFailure = true;
+    }
+
+    // B) Metric-matched fallback names in docs/DEVELOPMENT.md §15
+    for (const fallbackName of metricFallbacks) {
+      if (!fontPara.includes(fallbackName)) {
+        fail(
+          `Developer guides font, shipping, and CMS parity (${stylesPath} -> ${devDocPath})`,
+          `missing metric-matched fallback "${fallbackName}" in section 15 of ${devDocPath}`
+        );
+        foundFailure = true;
+      }
+    }
+    if (
+      !metricFallbacks.includes("Georgia") &&
+      /fallbacks\s*\([^)]*\bGeorgia\b[^)]*\)/.test(fontPara)
+    ) {
+      fail(
+        `Developer guides font, shipping, and CMS parity (${stylesPath} -> ${devDocPath})`,
+        `stale metric-matched fallback "Georgia" in section 15 of ${devDocPath}`
+      );
+      foundFailure = true;
+    }
+  }
+
+  // C) docs/SELF-HOSTING-FONTS.md font inventory, metric-matched fallbacks, and §5 sw.js precache
+  for (const fontFile of diskFonts) {
+    if (!fontsDoc.includes(fontFile)) {
+      fail(
+        `Developer guides font, shipping, and CMS parity (${fontsDirRel}/ -> ${fontsDocPath})`,
+        `missing "${fontFile}" in ${fontsDocPath}`
+      );
+      foundFailure = true;
+    }
+  }
+  for (const fallbackName of metricFallbacks) {
+    if (!fontsDoc.includes(fallbackName)) {
+      fail(
+        `Developer guides font, shipping, and CMS parity (${stylesPath} -> ${fontsDocPath})`,
+        `missing metric-matched fallback "${fallbackName}" in ${fontsDocPath}`
+      );
+      foundFailure = true;
+    }
+  }
+  const fontsSection5 = extractMarkdownSection(fontsDoc, /^## 5\./m, /^## 6\./m);
+  if (!fontsSection5) {
+    fail(
+      `Developer guides font, shipping, and CMS parity (${swPath} -> ${fontsDocPath})`,
+      `could not locate section "## 5." in ${fontsDocPath}`
+    );
+    foundFailure = true;
+  } else {
+    const swCountWord = FONT_COUNT_WORDS[swFonts.length];
+    const swCountPattern = swCountWord
+      ? new RegExp(
+          `\\b(?:${swCountWord}|${swFonts.length})\\s+\`?/assets/fonts/\\*\\.woff2\`?`,
+          "i"
+        )
+      : new RegExp(`\\b${swFonts.length}\\s+\`?/assets/fonts/\\*\\.woff2\`?`, "i");
+    if (!swCountPattern.test(fontsSection5)) {
+      fail(
+        `Developer guides font, shipping, and CMS parity (${swPath} -> ${fontsDocPath})`,
+        `stale or missing "${swCountWord || swFonts.length} /assets/fonts/*.woff2" precache count in section 5 of ${fontsDocPath}`
+      );
+      foundFailure = true;
+    }
+    for (const fontFile of swFonts) {
+      if (!fontsSection5.includes(fontFile)) {
+        fail(
+          `Developer guides font, shipping, and CMS parity (${swPath} -> ${fontsDocPath})`,
+          `missing precached font "${fontFile}" in section 5 of ${fontsDocPath}`
+        );
+        foundFailure = true;
+      }
+    }
+  }
+
+  // D) docs/DEVELOPMENT.md inline shippingCents documentation (no nonexistent flatShippingRateCents)
+  if (!hasFlatShippingRateCentsConst && /\bflatShippingRateCents\b/.test(devDoc)) {
+    fail(
+      `Developer guides font, shipping, and CMS parity (${checkoutPath} -> ${devDocPath})`,
+      `stale nonexistent identifier "flatShippingRateCents" in ${devDocPath}`
+    );
+    foundFailure = true;
+  }
+  const shippingBulletMatch = /^- Shipping:[\s\S]*?(?=\n- |\n## |$)/m.exec(devDoc);
+  if (!shippingBulletMatch) {
+    fail(
+      `Developer guides font, shipping, and CMS parity (${checkoutPath} -> ${devDocPath})`,
+      `could not locate "- Shipping:" bullet in ${devDocPath}`
+    );
+    foundFailure = true;
+  } else {
+    const shippingBullet = shippingBulletMatch[0];
+    if (!/\bshippingCents\b/.test(shippingBullet)) {
+      fail(
+        `Developer guides font, shipping, and CMS parity (${checkoutPath} -> ${devDocPath})`,
+        `missing "shippingCents" in "- Shipping:" bullet of ${devDocPath}`
+      );
+      foundFailure = true;
+    }
+    if (!new RegExp(`\\b${escapeRegExp(flatShippingCents)}\\b`).test(shippingBullet)) {
+      fail(
+        `Developer guides font, shipping, and CMS parity (${checkoutPath} -> ${devDocPath})`,
+        `missing inline flat-rate amount "${flatShippingCents}" in "- Shipping:" bullet of ${devDocPath}`
+      );
+      foundFailure = true;
+    }
+  }
+
+  // E) admin/config.yml events collection label across docs/DEVELOPMENT.md and docs/SETUP-GUIDE.md
+  const retiredEventsLabel = "Markets, Fairs & Pride Dates";
+  for (const [targetPath, targetDoc] of [
+    [devDocPath, devDoc],
+    [setupDocPath, setupDoc]
+  ]) {
+    if (eventsLabel !== retiredEventsLabel && targetDoc.includes(retiredEventsLabel)) {
+      fail(
+        `Developer guides font, shipping, and CMS parity (${adminConfigPath} -> ${targetPath})`,
+        `stale retired events collection label "${retiredEventsLabel}" in ${targetPath}`
+      );
+      foundFailure = true;
+    }
+    if (!targetDoc.includes(eventsLabel)) {
+      fail(
+        `Developer guides font, shipping, and CMS parity (${adminConfigPath} -> ${targetPath})`,
+        `missing live events collection label "${eventsLabel}" in ${targetPath}`
+      );
+      foundFailure = true;
+    }
+  }
+
+  if (foundFailure) return;
+
+  ok(
+    `Developer guides font, shipping, and CMS parity: ${diskFonts.length} .woff2 fonts, ${metricFallbacks.length} metric-matched fallbacks (${metricFallbacks.join(", ")}), inline shippingCents (${flatShippingCents} cents), and CMS events label "${eventsLabel}" match across ${devDocPath}, ${fontsDocPath}, and ${setupDocPath}`
+  );
+}
+
+/**
+ * Runs all thirty zero-dependency code-to-documentation parity checks.
  *
  * @param {string} root
  * @param {{ ok: Function, fail: Function }} reporters
@@ -5985,6 +6756,8 @@ function runDocParityChecks(root, reporters) {
   checkEditorDocsHiddenKeysAndDriftParity(root, reporters);
   checkNetlifyBuildAndMinifierParity(root, reporters);
   checkWorkerRuntimeContractParity(root, reporters);
+  checkProjectQuizAndRitualParity(root, reporters);
+  checkDeveloperGuidesFontShippingCmsParity(root, reporters);
   // workers/wrangler.toml.example was retired in favor of single-source
   // workers/wrangler.toml + repo-hygiene's runWorkerConfigHygiene check.
 }
@@ -6022,5 +6795,7 @@ module.exports = {
   checkEditorDocsHiddenKeysAndDriftParity,
   checkNetlifyBuildAndMinifierParity,
   checkWorkerRuntimeContractParity,
+  checkProjectQuizAndRitualParity,
+  checkDeveloperGuidesFontShippingCmsParity,
   runDocParityChecks
 };

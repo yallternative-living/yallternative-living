@@ -1151,7 +1151,7 @@ assert.deepStrictEqual(
     config.media_libraries.default.config &&
     config.media_libraries.default.config.folders,
   ["global"],
-  "Sveltia 5.1.0 default media library must scope folders to [global]"
+  "Sveltia 5.26.2 default media library must scope folders to [global]"
 );
 assert.strictEqual(
   upcomingList && upcomingList.add_to_top,
@@ -2519,7 +2519,7 @@ assert.strictEqual(
     "inspectProductVariantInputs must pass when no option has a Stock count"
   );
 
-  // Sveltia 5.1.0 renders Required badges inside <header>; title matching must still work
+  // Sveltia 5.26.2 renders Required badges inside <header>; title matching must still work
   const requiredBadgeRoot = {
     querySelectorAll: (sel) =>
       sel.includes("data-key-path")
@@ -8982,6 +8982,423 @@ assert(
     );
 
     console.log("✓ Expanded live CMS claims banner & 70-rule copy-claims parity verified");
+  }
+
+  // 12. Sveltia 5.26.2 UX upgrades: ounce auto-normalizer, CMS.registerValidator, theme, pagination, admin: true
+  console.log(
+    "--- 12. Testing Sveltia 5.26.2 UX upgrades (oz normalizer, registerValidator, config) ---"
+  );
+  {
+    assert.strictEqual(cmsLabels.normalizeOzLabel("2oz"), "2 oz", "normalizeOzLabel tidies '2oz'");
+    assert.strictEqual(
+      cmsLabels.normalizeOzLabel("2  OZ"),
+      "2 oz",
+      "normalizeOzLabel tidies '2  OZ'"
+    );
+    assert.strictEqual(
+      cmsLabels.normalizeOzLabel("4oz Glass Jar"),
+      "4 oz Glass Jar",
+      "normalizeOzLabel tidies embedded ounce label"
+    );
+    assert.strictEqual(
+      cmsLabels.normalizeOzLabel("0.5oz"),
+      "0.5 oz",
+      "normalizeOzLabel tidies decimal ounce label"
+    );
+    assert.strictEqual(
+      cmsLabels.normalizeOzLabel("Preset $25"),
+      "Preset $25",
+      "normalizeOzLabel leaves non-ounce labels unchanged"
+    );
+
+    const rawProduct = {
+      name: "Heal Salve",
+      variants: {
+        label: "Size",
+        options: [
+          { label: "2oz", priceDelta: 0 },
+          { label: "4  OZ Glass Jar", priceDelta: 8 }
+        ]
+      }
+    };
+    const normProduct = cmsLabels.normalizeOzLabelsInValue(rawProduct);
+    assert.strictEqual(
+      normProduct.variants.options[0].label,
+      "2 oz",
+      "normalizeOzLabelsInValue normalizes variants.options[0].label"
+    );
+    assert.strictEqual(
+      normProduct.variants.options[1].label,
+      "4 oz Glass Jar",
+      "normalizeOzLabelsInValue normalizes variants.options[1].label"
+    );
+    assert.strictEqual(
+      cmsLabels.normalizeOzLabelsInValue(normProduct),
+      normProduct,
+      "normalizeOzLabelsInValue returns the original reference when already canonical"
+    );
+
+    const rawStore = {
+      volumePricing: [
+        {
+          id: "salve-deal",
+          name: "Salves",
+          qualifyingVariant: "2oz",
+          minQuantity: 2,
+          unitPrice: 15
+        }
+      ]
+    };
+    const normStore = cmsLabels.normalizeOzLabelsInValue(rawStore);
+    assert.strictEqual(
+      normStore.volumePricing[0].qualifyingVariant,
+      "2 oz",
+      "normalizeOzLabelsInValue normalizes volumePricing[*].qualifyingVariant"
+    );
+
+    const preSaveNorm = cmsLabels.handlePreSaveNormalizeDecimals({
+      entry: {
+        data: {
+          price: ".50",
+          variants: { label: "Size", options: [{ label: "2oz", priceDelta: 0 }] }
+        }
+      }
+    });
+    assert.strictEqual(
+      preSaveNorm.variants.options[0].label,
+      "2 oz",
+      "handlePreSaveNormalizeDecimals auto-tidies '2oz' to '2 oz'"
+    );
+
+    // CMS.registerValidator() wiring and dot-path error mapping
+    let registeredValidator = null;
+    const okReg = cmsLabels.registerCmsFieldValidator({
+      registerValidator: (cfg) => {
+        registeredValidator = cfg;
+      }
+    });
+    assert.strictEqual(
+      okReg,
+      true,
+      "registerCmsFieldValidator registers via CMS.registerValidator"
+    );
+    assert(
+      registeredValidator && typeof registeredValidator.validate === "function",
+      "registerCmsFieldValidator passes a validate function"
+    );
+
+    const formatted = cmsLabels.formatValidatorFieldErrors([
+      {
+        fieldPath: "variants.options[0].priceDelta",
+        message: "Missing base option.",
+        fix: "Set one option to 0."
+      },
+      {
+        fieldPath: "price",
+        message: "Must be positive.",
+        fix: ""
+      },
+      {
+        fieldPath: "copy",
+        message: "No prescription.",
+        fix: ""
+      },
+      {
+        fieldPath: "ingredientsLabel",
+        message: "Must be text.",
+        fix: ""
+      },
+      {
+        fieldPath: "questions.0.options.0.concerns",
+        message: "Unknown concern.",
+        fix: ""
+      }
+    ]);
+    assert.deepStrictEqual(
+      formatted,
+      {
+        "variants.options.0.priceDelta": ["Missing base option. Set one option to 0."],
+        price: ["Must be positive."],
+        "": ["No prescription.", "Must be text.", "Unknown concern."]
+      },
+      "formatValidatorFieldErrors converts bracket indices to dot keyPaths and maps non-schema fallbacks to ''"
+    );
+
+    // Typing "2oz" on a valid product must not fail inline CMS.registerValidator (preSave auto-tidies it)
+    const validWith2oz = await cmsLabels.handleCmsValidator({
+      collection: "products",
+      slug: "test-salve",
+      context: {},
+      data: {
+        id: "test-salve",
+        name: "Test Salve",
+        category: "salves",
+        price: 16,
+        blurb: "Warm botanical salve.",
+        image: "/assets/img/logo.png",
+        ingredients: ["Shea butter"],
+        variants: { name: "Size", options: [{ label: "2oz", priceDelta: 0 }] }
+      }
+    });
+    assert.strictEqual(
+      validWith2oz,
+      undefined,
+      "handleCmsValidator allows '2oz' since preSave auto-tidies it to '2 oz'"
+    );
+
+    // Cart-breaking pipe character in variant label still surfaces inline on variants.options.0.label
+    const invalidPipeVariant = await cmsLabels.handleCmsValidator({
+      collection: "products",
+      slug: "test-salve",
+      context: {},
+      data: {
+        id: "test-salve",
+        name: "Test Salve",
+        category: "salves",
+        price: 16,
+        blurb: "Warm botanical salve.",
+        image: "/assets/img/logo.png",
+        ingredients: ["Shea butter"],
+        variants: { name: "Size", options: [{ label: "2 oz | promo", priceDelta: 0 }] }
+      }
+    });
+    assert(
+      invalidPipeVariant &&
+        Array.isArray(invalidPipeVariant["variants.options.0.label"]) &&
+        invalidPipeVariant["variants.options.0.label"].length > 0,
+      "handleCmsValidator reports inline error on 'variants.options.0.label' for forbidden pipe character"
+    );
+
+    // Genuine error (price <= 0) must surface inline on the 'price' keyPath
+    const invalidPrice = await cmsLabels.handleCmsValidator({
+      collection: "products",
+      slug: "test-salve",
+      context: {},
+      data: {
+        id: "test-salve",
+        name: "Test Salve",
+        category: "salves",
+        price: 0,
+        blurb: "Warm botanical salve.",
+        image: "/assets/img/logo.png",
+        ingredients: ["Shea butter"]
+      }
+    });
+    assert(
+      invalidPrice && Array.isArray(invalidPrice.price) && invalidPrice.price.length > 0,
+      "handleCmsValidator reports inline error on 'price' keyPath for non-positive price"
+    );
+
+    // New product derives id from name so pairs-with-self catches self-pairing inline
+    const newProductPairsSelf = await cmsLabels.handleCmsValidator({
+      collection: "products",
+      context: {
+        productsById: { "new-salve": { id: "new-salve", name: "New Salve" } }
+      },
+      data: {
+        name: "New Salve",
+        category: "salves",
+        price: 16,
+        blurb: "Warm botanical salve.",
+        image: "/assets/img/logo.png",
+        ingredients: ["Shea butter"],
+        pairsWith: ["new-salve"]
+      }
+    });
+    assert(
+      newProductPairsSelf &&
+        Array.isArray(newProductPairsSelf["pairsWith.0"]) &&
+        newProductPairsSelf["pairsWith.0"].length > 0,
+      "handleCmsValidator derives product id from name so pairs-with-self reports inline on 'pairsWith.0'"
+    );
+
+    // square-sku-matches-id checks against OTHER product/bundle IDs (never self)
+    const newProductSkuClash = await cmsLabels.handleCmsValidator({
+      collection: "products",
+      context: {
+        products: [{ id: "other-salve", name: "Other Salve" }],
+        productsById: { "other-salve": { id: "other-salve", name: "Other Salve" } }
+      },
+      data: {
+        name: "New Salve",
+        category: "salves",
+        price: 16,
+        blurb: "Warm botanical salve.",
+        image: "/assets/img/logo.png",
+        ingredients: ["Shea butter"],
+        squareSkus: ["other-salve"]
+      }
+    });
+    assert(
+      newProductSkuClash &&
+        Array.isArray(newProductSkuClash["squareSkus.0"]) &&
+        newProductSkuClash["squareSkus.0"].length > 0,
+      "handleCmsValidator reports inline square-sku-matches-id error on 'squareSkus.0' when matching another product ID"
+    );
+
+    const newProductOwnSku = await cmsLabels.handleCmsValidator({
+      collection: "products",
+      context: {
+        products: [{ id: "new-salve", name: "New Salve" }],
+        productsById: { "new-salve": { id: "new-salve", name: "New Salve" } }
+      },
+      data: {
+        name: "New Salve",
+        category: "salves",
+        price: 16,
+        blurb: "Warm botanical salve.",
+        image: "/assets/img/logo.png",
+        ingredients: ["Shea butter"],
+        squareSkus: ["new-salve"]
+      }
+    });
+    assert.strictEqual(
+      newProductOwnSku,
+      undefined,
+      "handleCmsValidator derives self id from name so a product's own id in squareSkus does not trigger square-sku-matches-id"
+    );
+
+    // Aborted signal exits immediately without validating or fetching
+    const savedFetch12 = global.fetch;
+    try {
+      cmsLabels.resetValidationContextCache();
+      let fetchCalls = 0;
+      global.fetch = async (url) => {
+        fetchCalls++;
+        if (url === "/assets/data/products.json") {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              products: [{ id: "existing-salve", name: "Existing Salve", squareSkus: ["DUP-SKU"] }]
+            })
+          };
+        }
+        if (url === "/assets/data/catalog-config.json") {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ categories: [{ id: "salves", label: "Salves" }], concerns: [] })
+          };
+        }
+        return { ok: true, status: 200, json: async () => ({}) };
+      };
+
+      const abortedResult = await cmsLabels.handleCmsValidator({
+        collection: "products",
+        slug: "test-salve",
+        signal: { aborted: true },
+        data: { name: "Test Salve", price: 0 }
+      });
+      assert.strictEqual(
+        abortedResult,
+        undefined,
+        "handleCmsValidator returns undefined immediately when signal.aborted is true"
+      );
+      assert.strictEqual(
+        fetchCalls,
+        0,
+        "handleCmsValidator does not fetch validation context when signal.aborted is true"
+      );
+
+      // Cold-cache path awaits loadValidationContext() so cross-entry rules fire inline
+      const coldCacheError = await cmsLabels.handleCmsValidator({
+        collection: "products",
+        slug: "other-salve",
+        data: {
+          id: "other-salve",
+          name: "Other Salve",
+          category: "salves",
+          price: 16,
+          blurb: "Warm botanical salve.",
+          image: "/assets/img/logo.png",
+          ingredients: ["Shea butter"],
+          squareSkus: ["DUP-SKU"]
+        }
+      });
+      assert(fetchCalls > 0, "handleCmsValidator fetches cross-entry context when cache is cold");
+      assert(
+        coldCacheError &&
+          Array.isArray(coldCacheError["squareSkus.0"]) &&
+          coldCacheError["squareSkus.0"].length > 0,
+        "handleCmsValidator awaits cold-cache context and reports duplicate Square SKU inline"
+      );
+    } finally {
+      cmsLabels.resetValidationContextCache();
+      global.fetch = savedFetch12;
+    }
+
+    // Administration route view state and tooltip coverage
+    assert.strictEqual(
+      cmsLabels.resolveCmsViewState("#/admin"),
+      "tab-bar",
+      "resolveCmsViewState('#/admin') must resolve to 'tab-bar'"
+    );
+    assert.strictEqual(
+      cmsLabels.resolveCmsViewState("#/admin/site"),
+      "tab-bar",
+      "resolveCmsViewState('#/admin/site') must resolve to 'tab-bar'"
+    );
+    assert.strictEqual(
+      cmsLabels.TOOLTIP_BY_LABEL.Administration,
+      "Rarely touched settings like Social Feed Backup.",
+      "TOOLTIP_BY_LABEL must define the tooltip for 'Administration'"
+    );
+
+    // Config assertions for Sveltia 5.26.2 publish_mode, theme, pagination, admin: true singletons, and schema hygiene
+    const freshConfig = yaml.load(fs.readFileSync(path.join(ROOT, "admin/config.yml"), "utf8"));
+    assert(
+      freshConfig.publish_mode &&
+        freshConfig.publish_mode.type === "editorial_workflow" &&
+        freshConfig.publish_mode.allow_incomplete_drafts === false,
+      "admin/config.yml must set publish_mode.type='editorial_workflow' and allow_incomplete_drafts=false"
+    );
+    assert(
+      freshConfig.theme &&
+        freshConfig.theme.colors &&
+        freshConfig.theme.colors.accent &&
+        freshConfig.theme.colors.accent.light === "#7f4a13" &&
+        freshConfig.theme.colors.accent.dark === "#d69b5c" &&
+        freshConfig.theme.fonts &&
+        freshConfig.theme.fonts.body.includes("DM Sans") &&
+        freshConfig.theme.fonts.heading.includes("Gloock"),
+      "admin/config.yml configures Y'allternative brand theme colors and self-hosted fonts"
+    );
+    const prodsCol = freshConfig.collections.find((c) => c.name === "products");
+    const journalCol = freshConfig.collections.find((c) => c.name === "journal");
+    assert(
+      prodsCol &&
+        prodsCol.pagination &&
+        prodsCol.pagination.per_page === 25 &&
+        journalCol &&
+        journalCol.pagination &&
+        journalCol.pagination.per_page === 25,
+      "products and journal collections enable pagination (per_page: 25)"
+    );
+    const adminSingletons = freshConfig.singletons
+      .filter((s) => s && !s.divider && s.admin === true)
+      .map((s) => s.name);
+    assert.deepStrictEqual(
+      adminSingletons,
+      ["socialFeed"],
+      "only Social Feed Backup sets admin: true to move under Administration -> Site Settings"
+    );
+    const everydaySingletons = freshConfig.singletons
+      .filter((s) => s && !s.divider && s.admin !== true)
+      .map((s) => s.name);
+    assert.deepStrictEqual(
+      everydaySingletons,
+      ["storeConfig", "events", "reviews", "content", "quiz"],
+      "Store Operations, Site Settings, and Quiz remain directly visible in the primary sidebar"
+    );
+    const storeConfigSingleton = freshConfig.singletons.find((s) => s && s.name === "storeConfig");
+    const salesField = storeConfigSingleton.fields.find((f) => f && f.name === "sales");
+    assert.strictEqual(
+      salesField && salesField.required,
+      false,
+      "storeConfig.sales sets required: false so an empty sales list validates cleanly"
+    );
+    console.log("✓ Sveltia 5.26.2 UX upgrades verified");
   }
 
   console.log("==================================================");

@@ -7822,6 +7822,7 @@
         qs: qs,
         qsa: qsa,
         attrEsc: attrEsc,
+        i18nVarsAttr: i18nVarsAttr,
         formatMoney: formatMoney,
         tr: tr,
         safeLinkUrl: safeLinkUrl,

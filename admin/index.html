@@ -406,14 +406,19 @@
          Access-Control-Allow-Origin: *).
 
          The hash below is sha384 of
-         https://unpkg.com/@sveltia/cms@5.1.0/dist/sveltia-cms.js
-         (2,693,448 bytes), confirmed byte-identical from jsdelivr. Bumped 0.205.3 -> 5.1.0 on 2026-12-01 (Sveltia out of beta: 3 security advisories fixed, live-site entry links, unused-asset filter, inline relation editing, folder-scoped image pickers, copyable errors/hints). WHEN YOU
+         https://unpkg.com/@sveltia/cms@5.26.2/dist/sveltia-cms.js
+         (2,985,390 bytes), confirmed byte-identical from jsdelivr. Bumped
+         5.1.0 -> 5.26.2 on 2026-12-28 (7 security advisories fixed:
+         GHSA-4qrc-8wmw-237h, GHSA-w7f3-r8fp-jrj2, GHSA-fc9r-38qf-3874,
+         GHSA-rx9q-rwc8-3gxj, GHSA-frvc-6984-m8q4, GHSA-2p6g-w3fv-w648,
+         GHSA-28vp-338g-h2r8; deploy-preview status UI; bundled WebP encoder;
+         @sveltia/ui 0.113.1 & @shikijs/* 4.8.2). WHEN YOU
          BUMP THE VERSION YOU MUST RECOMPUTE IT, or /admin will not load:
            curl -sL https://unpkg.com/@sveltia/cms@<version>/dist/sveltia-cms.js \
              | openssl dgst -sha384 -binary | openssl base64 -A -->
     <script
-      src="https://unpkg.com/@sveltia/cms@5.1.0/dist/sveltia-cms.js"
-      integrity="sha384-ABYSjwcPwqnkTLOW7g8zM9++akr2UKjRPbp07+Mv3+iEBgWu+PDdbyfCPr9QPdRx"
+      src="https://unpkg.com/@sveltia/cms@5.26.2/dist/sveltia-cms.js"
+      integrity="sha384-y+Gxdeyv+f6MdeDqOCnY0SWnzPrjH4Bzg+gLBhZrV9uCTYriDnhlLuJxcsLdanmp"
       crossorigin="anonymous"
     ></script>
     <!-- Same-origin shared storefront helpers & journal Markdown parser (CSP script-src 'self') -->
