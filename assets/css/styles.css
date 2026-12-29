@@ -5750,36 +5750,12 @@ dialog.gift-modal::backdrop {
 }
 
 @media (max-width: 1024px), (pointer: coarse) {
-  /* Hosts for ::after hit-area expanders: position: relative (skipping
-     controls that are already position: absolute) and overflow: visible
-     so the 44x44px pseudo-element is never clipped. */
-  .carousel-dot,
-  .carousel-pause,
-  .ugc-product-link,
-  .ugc-post-link,
-  .wish-drawer-close,
-  .pdp-rating-summary,
-  .pdp-ritual-item-name,
-  .pdp-bundle-shop-link {
+  .wish-drawer-close {
     position: relative;
     overflow: visible;
   }
 
-  .carousel-arrow,
-  .ugc-product-tag {
-    overflow: visible;
-  }
-
-  .carousel-arrow::after,
-  .carousel-dot::after,
-  .carousel-pause::after,
-  .ugc-product-tag::after,
-  .ugc-product-link::after,
-  .ugc-post-link::after,
-  .wish-drawer-close::after,
-  .pdp-rating-summary::after,
-  .pdp-ritual-item-name::after,
-  .pdp-bundle-shop-link::after {
+  .wish-drawer-close::after {
     content: "";
     position: absolute;
     top: 50%;
@@ -5790,6 +5766,61 @@ dialog.gift-modal::backdrop {
     min-height: 100%;
     transform: translate(-50%, -50%);
     z-index: 1;
+  }
+
+  /* Mobile nav theme switch: keep the compact visual pill track via ::before
+     while expanding the button's real hit target to >= 44x44px. */
+  .nav-mobile-prefs {
+    margin-top: 2px;
+    padding-top: 0;
+  }
+
+  .nav-mobile-pref-row {
+    margin-bottom: 2px;
+  }
+
+  .nav-mobile-theme-toggle {
+    min-width: var(--touch-target-min);
+    height: var(--touch-target-min);
+    border-color: transparent;
+    background: transparent;
+    border-radius: 10px;
+  }
+
+  .nav-mobile-theme-toggle::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 8px;
+    width: 50px;
+    height: 28px;
+    border-radius: 28px;
+    border: 1px solid var(--control-border);
+    background: var(--ink-3);
+    box-sizing: border-box;
+  }
+
+  .nav-mobile-theme-toggle .knob {
+    top: 11px;
+    left: 3px;
+  }
+
+  @media (max-width: 600px) {
+    .nav-mobile-theme-toggle {
+      width: var(--touch-target-min);
+      height: var(--touch-target-min);
+    }
+
+    .nav-mobile-theme-toggle::before {
+      top: 10px;
+      width: 44px;
+      height: 24px;
+    }
+
+    .nav-mobile-theme-toggle .knob {
+      top: 13px;
+      left: 3px;
+    }
   }
 
   .site-header .brand {
@@ -5827,13 +5858,6 @@ dialog.gift-modal::backdrop {
     padding-block: 0;
     margin-block: -4px;
     box-sizing: border-box;
-  }
-
-  /* Keep 44x44px .carousel-dot::after and .carousel-pause::after hit boxes
-     non-overlapping (24px dot + 20px gap = 44px center-to-center pitch). */
-  .carousel-dots {
-    gap: 20px;
-    flex-wrap: wrap;
   }
 
   /* Controls where ::after is already consumed (e.g. .btn hover sheen with
@@ -5884,6 +5908,43 @@ dialog.gift-modal::backdrop {
 
   .not-found-search-kbd {
     display: none;
+  }
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .social-row {
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .social-row a {
+    width: var(--touch-target-min);
+    height: var(--touch-target-min);
+  }
+
+  .ugc-product-tag {
+    min-width: var(--touch-target-min);
+    min-height: var(--touch-target-min);
+    padding: 10px 14px;
+    max-width: calc(100% - 24px);
+    box-sizing: border-box;
+  }
+
+  .ugc-product-link,
+  .ugc-post-link {
+    min-width: var(--touch-target-min);
+    min-height: var(--touch-target-min);
+    padding-block: 10px;
+  }
+
+  .card-title-link {
+    display: flex;
+    align-items: center;
+    min-height: var(--touch-target-min);
+  }
+
+  .card-title-link::after {
+    content: none;
   }
 }
 
