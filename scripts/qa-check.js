@@ -3611,19 +3611,6 @@ if (!fs.existsSync(checkoutWorkerPath)) {
   else fail("workers/checkout.js", "missing SITE_ORIGIN reference");
 }
 
-var submitWorkerPath = path.join(ROOT, "workers/submit-form.js");
-if (!fs.existsSync(submitWorkerPath)) {
-  fail("workers/submit-form.js", "missing file");
-} else {
-  var submitText = fs.readFileSync(submitWorkerPath, "utf8");
-  if (/export default\s*\{/.test(submitText))
-    ok("workers/submit-form.js: exports default worker object");
-  else fail("workers/submit-form.js", "missing export default");
-  if (/emailRegex/.test(submitText))
-    ok("workers/submit-form.js: validates email format with regex");
-  else fail("workers/submit-form.js", "missing email format validation");
-}
-
 /* ---------- 26) Worker money-path routes (workers/routes/*.js) integrity ----------
    The Netlify Functions this section used to check were retired: gift-card
    fulfilment, balance lookup, order status and restock all live in the

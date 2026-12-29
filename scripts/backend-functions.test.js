@@ -3,7 +3,6 @@
  *   - workers/checkout.js    (catalog pricing, variants, bundles, custom boxes,
  *                             volume pricing, shipping, tax, pickup, gift-card
  *                             metadata, and the gift-card redemption path)
- *   - workers/submit-form.js (contact form)
  *
  * netlify/functions/* is GONE. Its four handlers are Worker routes now
  * (workers/routes/*), for the reasons in docs/STATE-LAYER.md: the gift-card
@@ -89,11 +88,10 @@ async function throwsAsync(fn, expectedSubstr, label) {
 console.log("Running backend-functions unit tests...\n");
 
 /* ==========================================================
-   1. The Worker modules (workers/checkout.js & workers/submit-form.js)
+   1. The Worker modules (workers/checkout.js & workers/routes/http.js)
    ========================================================== */
 async function testWorkerModules() {
   const checkout = await import("../workers/checkout.js");
-  const submitForm = await import("../workers/submit-form.js");
   const httpRoute = await import("../workers/routes/http.js");
 
   // http route: escapeHtml
@@ -105,32 +103,6 @@ async function testWorkerModules() {
   eq(httpRoute.escapeHtml("Bob's"), "Bob&#39;s", "httpRoute.escapeHtml escapes single quotes");
   eq(httpRoute.escapeHtml(null), "", "httpRoute.escapeHtml handles null");
   eq(httpRoute.escapeHtml(undefined), "", "httpRoute.escapeHtml handles undefined");
-
-  // submit-form: escapeHtml
-  eq(
-    submitForm.escapeHtml('<a href="x">Test & "More"</a>'),
-    "&lt;a href=&quot;x&quot;&gt;Test &amp; &quot;More&quot;&lt;/a&gt;",
-    "submitForm.escapeHtml escapes HTML chars"
-  );
-
-  // submit-form: corsHeaders
-  const corsEnv = { SITE_ORIGIN: "https://yallternativeliving.com" };
-  const okCors = submitForm.corsHeaders("https://yallternativeliving.com", corsEnv);
-  eq(
-    okCors["Access-Control-Allow-Origin"],
-    "https://yallternativeliving.com",
-    "corsHeaders reflects an allowed origin"
-  );
-  eq(okCors["Vary"], "Origin", "corsHeaders sets Vary: Origin");
-  assert(
-    okCors["Access-Control-Allow-Methods"].includes("POST"),
-    "corsHeaders allows the POST method"
-  );
-  const evilCors = submitForm.corsHeaders("https://evil.example", corsEnv);
-  assert(
-    evilCors["Access-Control-Allow-Origin"] !== "https://evil.example",
-    "corsHeaders does not echo a disallowed origin back"
-  );
 
   // mock catalog
   const mockCatalog = {
@@ -566,76 +538,6 @@ async function testWorkerModules() {
     "Could not load product catalog",
     "loadCatalog throws when fetch is not ok"
   );
-  global.fetch = globalFetch;
-
-  // submit-form Worker fetch handler error paths
-  const env = {
-    SITE_ORIGIN: "https://yallternativeliving.com",
-    TURNSTILE_SECRET_KEY: "test_secret",
-    RESEND_API_KEY: "re_test",
-    FROM_EMAIL: "from@example.com",
-    TO_EMAIL: "to@example.com"
-  };
-
-  // 1. Non-POST
-  let req = new Request("https://yallternativeliving.com/submit", { method: "GET" });
-  let res = await submitForm.default.fetch(req, env);
-  eq(res.status, 405, "submitFormWorker returns 405 for GET");
-
-  // 2. Forbidden origin
-  req = new Request("https://yallternativeliving.com/submit", {
-    method: "POST",
-    headers: { Origin: "https://malicious-site.com" }
-  });
-  res = await submitForm.default.fetch(req, env);
-  eq(res.status, 403, "submitFormWorker returns 403 for forbidden origin");
-
-  // 3. Honeypot filled (returns 200 early success)
-  let formData = new FormData();
-  formData.append("website_hp", "bot-input");
-  req = new Request("https://yallternativeliving.com/submit", { method: "POST", body: formData });
-  res = await submitForm.default.fetch(req, env);
-  eq(res.status, 200, "submitFormWorker honeypot returns 200 early success");
-
-  // 4. Missing required fields
-  formData = new FormData();
-  formData.append("name", "Sam");
-  req = new Request("https://yallternativeliving.com/submit", { method: "POST", body: formData });
-  res = await submitForm.default.fetch(req, env);
-  eq(res.status, 400, "submitFormWorker returns 400 for missing fields");
-
-  // 5. Invalid email format
-  formData = new FormData();
-  formData.append("name", "Sam");
-  formData.append("email", "not-an-email");
-  formData.append("message", "Hello");
-  req = new Request("https://yallternativeliving.com/submit", { method: "POST", body: formData });
-  res = await submitForm.default.fetch(req, env);
-  eq(res.status, 400, "submitFormWorker returns 400 for invalid email format");
-
-  // 6. Turnstile failure
-  global.fetch = async (url) => {
-    if (url.includes("turnstile")) return { json: async () => ({ success: false }) };
-    return { ok: true };
-  };
-  formData = new FormData();
-  formData.append("name", "Sam");
-  formData.append("email", "sam@example.com");
-  formData.append("message", "Hello world");
-  req = new Request("https://yallternativeliving.com/submit", { method: "POST", body: formData });
-  res = await submitForm.default.fetch(req, env);
-  eq(res.status, 400, "submitFormWorker returns 400 when Turnstile verification fails");
-
-  // 7. Resend email delivery failure
-  global.fetch = async (url) => {
-    if (url.includes("turnstile")) return { json: async () => ({ success: true }) };
-    if (url.includes("resend")) return { ok: false };
-    return { ok: true };
-  };
-  req = new Request("https://yallternativeliving.com/submit", { method: "POST", body: formData });
-  res = await submitForm.default.fetch(req, env);
-  eq(res.status, 500, "submitFormWorker returns 500 when Resend delivery fails");
-
   global.fetch = globalFetch;
 
   /* ==========================================================

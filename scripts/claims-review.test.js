@@ -1023,7 +1023,7 @@ const emailPins = (async function () {
   assertEqual(
     seen.init.headers.Authorization,
     "Bearer k",
-    "and the key in the Authorization header, exactly as workers/submit-form.js does it"
+    "and the key in the Authorization header, exactly as workers/routes/contact.js does it"
   );
   const body = JSON.parse(seen.init.body);
   assertEqual(body.from, full.FROM_EMAIL, "from is the verified sender, not an invented address");
