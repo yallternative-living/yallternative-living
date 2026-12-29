@@ -423,6 +423,8 @@
           }
         });
 
+        var isSubmitting = false;
+
         form.addEventListener("submit", function (e) {
           if (form.action.indexOf("YOUR_FORMSPREE_FORM_ID") !== -1) {
             e.preventDefault();
@@ -435,6 +437,11 @@
               ) + " ",
               "shop@yallternativeliving.com"
             );
+            return;
+          }
+
+          if (isSubmitting) {
+            e.preventDefault();
             return;
           }
 
@@ -457,6 +464,7 @@
 
           if (!window.fetch) return; // let the native POST proceed with JS off/unsupported
           e.preventDefault();
+          isSubmitting = true;
           var wrap = form.closest(".review-form-wrap");
           var submitBtn = form.querySelector('button[type="submit"]');
           var submitLabel = submitBtn ? submitBtn.textContent : "";
@@ -465,6 +473,7 @@
             submitBtn.textContent = "Sending…";
           }
           var restoreBtn = function () {
+            isSubmitting = false;
             if (!submitBtn) return;
             submitBtn.disabled = false;
             submitBtn.textContent = submitLabel;
