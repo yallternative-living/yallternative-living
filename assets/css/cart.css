@@ -539,7 +539,6 @@
   font-family: inherit;
   color: var(--paper);
   background-color: var(--ink-3);
-  -webkit-appearance: none;
   appearance: none;
   border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
