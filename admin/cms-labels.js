@@ -44,7 +44,19 @@
   var REVIEW_PROMPT_REPLACEMENT =
     "Saved! Changes wait 3 min to batch together, then take ~5–10 min to go live — or tap 'Publish Now' to push live right away.";
   var PRE_SAVE_BLOCKED_PREFIX = "Save blocked — ";
-  var USER_STORAGE_KEY = "sveltia-cms.user";
+  var adminSession = (function () {
+    if (typeof window !== "undefined" && window && window.YL_ADMIN_SESSION) {
+      return window.YL_ADMIN_SESSION;
+    }
+    if (typeof require === "function") {
+      try {
+        return require("./admin-session.js");
+      } catch (e) {
+        return null;
+      }
+    }
+    return null;
+  })();
   var AUTO_DISPATCH_FP_KEY = "yl.cms.lastAutoDispatchFp";
   var DEFAULT_REPO = "yallternative-living/yallternative-living";
   var DEFAULT_BRANCH = "main";
@@ -654,30 +666,8 @@
     return GITHUB_API_DEFAULT;
   }
 
-  var cachedAdminSession = null;
-
-  function getAdminSession() {
-    if (typeof window !== "undefined" && window && window.YL_ADMIN_SESSION) {
-      return window.YL_ADMIN_SESSION;
-    }
-    if (cachedAdminSession) return cachedAdminSession;
-    if (typeof require === "function") {
-      try {
-        cachedAdminSession = require("./admin-session.js");
-        return cachedAdminSession;
-      } catch (e) {
-        return null;
-      }
-    }
-    return null;
-  }
-
   function readSveltiaToken(storage) {
-    var session = getAdminSession();
-    if (session && typeof session.readSveltiaToken === "function") {
-      return session.readSveltiaToken(storage);
-    }
-    return null;
+    return adminSession ? adminSession.readSveltiaToken(storage) : null;
   }
 
   function summarizePendingRefs(refs) {
@@ -1365,11 +1355,7 @@
   }
 
   function clearStaleSveltiaSession(storage) {
-    var session = getAdminSession();
-    if (session && typeof session.clearStaleSveltiaSession === "function") {
-      return session.clearStaleSveltiaSession(storage);
-    }
-    return false;
+    return adminSession ? adminSession.clearStaleSveltiaSession(storage) : false;
   }
 
   function enterExpiredSessionMode(token, options) {
@@ -1381,22 +1367,18 @@
     publishState.statusMessage = EXPIRED_SESSION_MESSAGE;
     publishState.statusTone = "error";
     renderPublishControl();
-    if (!opts.fromEvent) {
-      var session = getAdminSession();
-      if (session && typeof session.notifySessionExpired === "function") {
-        session.notifySessionExpired({
-          source: "cms-labels",
-          status: 401,
-          token: token || ""
-        });
-      }
+    if (!opts.fromEvent && adminSession) {
+      adminSession.notifySessionExpired({
+        source: "cms-labels",
+        status: 401,
+        token: token || ""
+      });
     }
   }
 
   function handleExpiredSessionSignIn() {
-    var session = getAdminSession();
-    if (session && typeof session.resetSessionAndReload === "function") {
-      session.resetSessionAndReload({ beforeReload: clearPublishTimers });
+    if (adminSession) {
+      adminSession.resetSessionAndReload({ beforeReload: clearPublishTimers });
       return;
     }
     clearPublishTimers();
@@ -2059,17 +2041,20 @@
       }
     });
     window.addEventListener("storage", function (ev) {
-      if (!ev || ev.key === USER_STORAGE_KEY || ev.key === null) {
+      var userStorageKey = adminSession && adminSession.USER_STORAGE_KEY;
+      if (!ev || ev.key === null || (userStorageKey && ev.key === userStorageKey)) {
         refreshPublishStatus();
       }
     });
-    var session = getAdminSession();
-    if (session && typeof session.onSessionExpired === "function") {
-      session.onSessionExpired(function (ev) {
-        var detail = ev && ev.detail ? ev.detail : {};
-        if (detail.source === "cms-labels") return;
-        enterExpiredSessionMode(detail.token || readSveltiaToken() || "", { fromEvent: true });
-      });
+    if (adminSession) {
+      adminSession.onSessionExpired(
+        function (ev) {
+          var detail = ev && ev.detail ? ev.detail : {};
+          enterExpiredSessionMode(detail.token || readSveltiaToken() || "", { fromEvent: true });
+        },
+        null,
+        "cms-labels"
+      );
     }
     window.addEventListener("hashchange", function () {
       var view = resolvePublishNowViewState(location.hash);

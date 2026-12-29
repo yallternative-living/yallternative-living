@@ -932,6 +932,43 @@ const adminSession = require("../admin/admin-session.js");
     fakeEventTarget
   );
   eq(received.length, 1, "unsubscribe stops further session-expired callbacks");
+
+  // ignoreSource filtering + unsubscribe for wrapped listener
+  const filteredReceived = [];
+  const unsubFiltered = adminSession.onSessionExpired(
+    (ev) => filteredReceived.push(ev.detail),
+    fakeEventTarget,
+    "cms-labels"
+  );
+  adminSession.notifySessionExpired(
+    { source: "cms-labels", status: 401, token: "gho_self" },
+    fakeEventTarget
+  );
+  eq(
+    filteredReceived.length,
+    0,
+    "onSessionExpired skips events whose detail.source matches ignoreSource"
+  );
+  adminSession.notifySessionExpired(
+    { source: "fulfillment", status: 401, token: "gho_other" },
+    fakeEventTarget
+  );
+  eq(
+    filteredReceived.length,
+    1,
+    "onSessionExpired delivers events from other sources when ignoreSource is set"
+  );
+  eq(
+    filteredReceived[0].source,
+    "fulfillment",
+    "filtered listener receives event detail from non-ignored source"
+  );
+  unsubFiltered();
+  adminSession.notifySessionExpired(
+    { source: "fulfillment", status: 401, token: "gho_after_unsub" },
+    fakeEventTarget
+  );
+  eq(filteredReceived.length, 1, "unsubscribe cleanly removes the wrapped ignoreSource listener");
 }
 
 // 6b. VM-based Orders & Fulfillment + Publish Now integration tests
