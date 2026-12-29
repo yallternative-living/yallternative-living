@@ -6694,8 +6694,30 @@ runTest(
     const previewCss = fs.readFileSync(previewCssPath, "utf8");
     const stylesCss = fs.readFileSync(stylesCssPath, "utf8");
 
+    const extractBlock = (css, selectorRegex) => {
+      const match = css.match(selectorRegex);
+      if (!match) return null;
+      const openIdx = match.index + match[0].length - 1;
+      let depth = 0;
+      for (let i = openIdx; i < css.length; i++) {
+        if (css[i] === "{") depth++;
+        else if (css[i] === "}") {
+          depth--;
+          if (depth === 0) return css.slice(openIdx + 1, i);
+        }
+      }
+      return null;
+    };
+
+    const previewLightBlock = extractBlock(
+      previewCss,
+      /\.cms-preview-wrapper\[data-preview-theme="light"\]\s*\{/
+    );
+    assert(previewLightBlock, "admin/preview.css must define light-mode token block");
+
     assert(
-      !/\[data-preview-theme=["']light["']\][^{}]*\.card-body\s+p\b/.test(previewCss),
+      !/\[data-preview-theme=["']light["']\][^{}]*\.card-body\s+p\b/.test(previewCss) &&
+        !/\.card-body\s+p\b/.test(previewLightBlock),
       "admin/preview.css must not override .card-body p color in light mode"
     );
 
@@ -6711,9 +6733,7 @@ runTest(
       ".cms-preview-card-wrap .card must use background: var(--ink-2)"
     );
 
-    const titlePriceMatch = previewCss.match(
-      /\.cms-preview-wrapper\[data-preview-theme="light"\]\s+\.card-title-link,\s*\.cms-preview-wrapper\[data-preview-theme="light"\]\s+\.price\s*\{([^}]*)\}/
-    );
+    const titlePriceMatch = previewLightBlock.match(/\.card-title-link,\s*\.price\s*\{([^}]*)\}/);
     assert(
       titlePriceMatch,
       "admin/preview.css must define light-mode .card-title-link and .price color rule"
@@ -6723,12 +6743,8 @@ runTest(
       "Light-mode .card-title-link and .price must use color: var(--paper)"
     );
 
-    const previewLightMatch = previewCss.match(
-      /\.cms-preview-wrapper\[data-preview-theme="light"\]\s*\{([^}]*)\}/
-    );
-    assert(previewLightMatch, "admin/preview.css must define light-mode token block");
     assert(
-      /--card-bg:\s*#ffffff\s*;/i.test(previewLightMatch[1]),
+      /--card-bg:\s*#ffffff\s*;/i.test(previewLightBlock),
       "admin/preview.css must keep light-mode --card-bg: #ffffff for non-storefront CMS panels"
     );
 
@@ -6741,7 +6757,7 @@ runTest(
     };
 
     for (const token of ["--ink-2", "--paper", "--paper-dim", "--whiskey"]) {
-      const previewVal = readToken(previewLightMatch[1], token);
+      const previewVal = readToken(previewLightBlock, token);
       const storefrontVal = readToken(storefrontLightMatch[1], token);
       assert(previewVal, `admin/preview.css light theme must define ${token}`);
       assert(storefrontVal, `assets/css/styles.css light theme must define ${token}`);
