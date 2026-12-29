@@ -61,7 +61,7 @@ export default [
       sourceType: "script"
     },
     rules: {
-      "no-unused-vars": ["warn", { caughtErrors: "none" }],
+      "no-unused-vars": ["error", { caughtErrors: "none" }],
       "no-inner-declarations": "off",
       "prefer-spread": "error",
       "no-restricted-syntax": ["error", ...SHARED_RESTRICTED_SYNTAX]
@@ -123,6 +123,26 @@ export default [
     },
     rules: {
       "prefer-object-has-own": "error"
+    }
+  },
+  {
+    files: ["sw.js"],
+    languageOptions: {
+      sourceType: "script",
+      globals: {
+        ...globals.serviceworker,
+        ...globals.es2022
+      }
+    }
+  },
+  {
+    files: ["eslint.config.mjs"],
+    languageOptions: {
+      sourceType: "module",
+      globals: {
+        ...globals.node,
+        ...globals.es2022
+      }
     }
   },
   {

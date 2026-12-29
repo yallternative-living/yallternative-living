@@ -192,7 +192,7 @@ that introduces a real lint error or an unformatted file will show a
 failing check.
 
 ```
-npm run lint            # ESLint: scripts/, assets/js/, admin/, workers/, cms-auth/
+npm run lint            # ESLint (--max-warnings 0): scripts/, assets/js/, admin/, workers/, cms-auth/, sw.js, eslint.config.mjs
 npm run format           # Prettier, writes fixes in place (scripts/ + assets/js/)
 npm run format:check     # Prettier, fails without writing (what CI runs)
 ```

@@ -23,7 +23,7 @@
     "test:perf": "node scripts/perf-budget-check.js",
     "test:smoke": "node scripts/smoke-test.js",
     "test:integration": "node scripts/run-integration-tests.js",
-    "lint": "eslint scripts assets/js admin workers cms-auth",
+    "lint": "eslint --max-warnings 0 scripts assets/js admin workers cms-auth sw.js eslint.config.mjs",
     "format": "prettier --write \"scripts/**/*.js\" \"assets/js/*.js\"",
     "format:check": "prettier --check \"scripts/**/*.js\" \"assets/js/*.js\"",
     "test:cross-browser": "node scripts/cross-browser-check.js"
