@@ -106,7 +106,10 @@ export function resolveVariantDimension(product, isApparel) {
     return Object.assign({ key, rawName }, VARIANT_DIMENSION_REGISTRY[key]);
   }
   if (isApparel) {
-    return Object.assign({ key: "size", rawName: rawName || "Size" }, VARIANT_DIMENSION_REGISTRY.size);
+    return Object.assign(
+      { key: "size", rawName: rawName || "Size" },
+      VARIANT_DIMENSION_REGISTRY.size
+    );
   }
   return null;
 }

@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+echo "[pre-push] Running: npm run qa:local"
+if ! npm run qa:local; then
+  echo "[pre-push] FAILED: npm run qa:local" >&2
+  echo "[pre-push] Fix the failing gate above before pushing." >&2
+  exit 1
+fi

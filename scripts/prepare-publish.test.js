@@ -121,6 +121,7 @@ try {
       "AGENTS.MD",
       ".git",
       ".github",
+      ".githooks",
       ".claude",
       ".env",
       ".env.production",

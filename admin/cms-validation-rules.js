@@ -702,7 +702,9 @@
                 "error",
                 "Pairs well with",
                 "pairsWith." + i,
-                "Product '" + id + "' Pairs well with contains an empty or invalid product selection.",
+                "Product '" +
+                  id +
+                  "' Pairs well with contains an empty or invalid product selection.",
                 "Remove the blank entry and select an existing product."
               )
             );
@@ -746,7 +748,11 @@
                   ctx.liveDataUnavailable ? "warning" : "error",
                   "Pairs well with",
                   "pairsWith." + i,
-                  "Product '" + id + "' Pairs well with references an unknown product: '" + pairedId + "'.",
+                  "Product '" +
+                    id +
+                    "' Pairs well with references an unknown product: '" +
+                    pairedId +
+                    "'.",
                   "Remove '" + pairedId + "' and select an existing product."
                 )
               );
@@ -768,7 +774,9 @@
             "error",
             "Ritual section headline",
             "ritualTitle",
-            "Product '" + id + "' Ritual section headline must be a non-empty text value or left blank.",
+            "Product '" +
+              id +
+              "' Ritual section headline must be a non-empty text value or left blank.",
             "Enter a heading for the paired products section, or clear the field to use the default."
           )
         );
@@ -801,7 +809,9 @@
           "error",
           "Expected launch or restock",
           "estimatedBatchDate",
-          "Product '" + id + "' Expected launch or restock must be a non-empty text value or left blank.",
+          "Product '" +
+            id +
+            "' Expected launch or restock must be a non-empty text value or left blank.",
           "Enter an expected launch or restock date (e.g. Early Autumn 2026), or clear the field."
         )
       );
@@ -979,7 +989,11 @@
             "error",
             "Social profile links -> " + label,
             "site.social." + key,
-            "Social link '" + label + "' must start with https:// (currently " + formatDisplayValue(val) + ").",
+            "Social link '" +
+              label +
+              "' must start with https:// (currently " +
+              formatDisplayValue(val) +
+              ").",
             "Enter a full https:// URL for " + label + ", or leave the field blank to hide it."
           )
         );
@@ -1141,7 +1155,11 @@
         );
       }
 
-      if (typeof r.minQuantity !== "number" || !Number.isFinite(r.minQuantity) || r.minQuantity < 2) {
+      if (
+        typeof r.minQuantity !== "number" ||
+        !Number.isFinite(r.minQuantity) ||
+        r.minQuantity < 2
+      ) {
         issues.push(
           makeIssue(
             "volume-pricing-min-qty",
@@ -1202,9 +1220,7 @@
               "error",
               "Multi-buy deal (" + tag + ") -> Qualifying variant",
               pathPrefix + ".qualifyingVariant",
-              "Multi-buy deal '" +
-                tag +
-                "': Qualifying variant cannot contain [, ], or |.",
+              "Multi-buy deal '" + tag + "': Qualifying variant cannot contain [, ], or |.",
               "Remove [, ], and | from Qualifying variant."
             )
           );
@@ -1311,9 +1327,7 @@
     if (typeof product.stock === "number" && product.stock <= 0) return false;
     if (product.id === "yallternative-gift-card") return false;
     var options =
-      product.variants && Array.isArray(product.variants.options)
-        ? product.variants.options
-        : [];
+      product.variants && Array.isArray(product.variants.options) ? product.variants.options : [];
     if (options.length > 0) {
       var hasOpenOption = options.some(function (opt) {
         return opt && typeof opt.label === "string" && opt.label.trim() && !opt.soldOut;
@@ -1420,7 +1434,12 @@
     }
 
     var discount = customBox.discountPercent;
-    if (typeof discount !== "number" || !Number.isFinite(discount) || discount < 0 || discount > 90) {
+    if (
+      typeof discount !== "number" ||
+      !Number.isFinite(discount) ||
+      discount < 0 ||
+      discount > 90
+    ) {
       issues.push(
         makeIssue(
           "custom-box-discount-percent",
@@ -1693,7 +1712,10 @@
             );
           }
         } else {
-          var words = subject.texts[0].toLowerCase().split(/[^a-z0-9']+/).filter(Boolean);
+          var words = subject.texts[0]
+            .toLowerCase()
+            .split(/[^a-z0-9']+/)
+            .filter(Boolean);
           for (var wIdx = 0; wIdx < words.length; wIdx++) {
             var word = words[wIdx];
             if (SEARCH_SYNONYM_BANNED.indexOf(word) !== -1) {
@@ -1794,7 +1816,8 @@
 
       var spotsGiven = workshopSpotsGiven(w.spots);
       var spotsNum = Number(w.spots);
-      var validSpots = spotsGiven && isFinite(spotsNum) && Number.isInteger(spotsNum) && spotsNum >= 0;
+      var validSpots =
+        spotsGiven && isFinite(spotsNum) && Number.isInteger(spotsNum) && spotsNum >= 0;
 
       var rawUrl = typeof w.ticketUrl === "string" ? w.ticketUrl.trim() : "";
       var hasUrl = rawUrl !== "";
@@ -2166,8 +2189,7 @@
     var primaryRaw = opts.primaryTitle;
     var seoRaw = opts.seoTitle;
     var hasSeoTitleField = Boolean(opts.hasSeoTitleField);
-    var primary =
-      primaryRaw == null ? "" : String(primaryRaw).replace(/\s+/g, " ").trim();
+    var primary = primaryRaw == null ? "" : String(primaryRaw).replace(/\s+/g, " ").trim();
     var seo = seoRaw == null ? "" : String(seoRaw).replace(/\s+/g, " ").trim();
 
     if (hasSeoTitleField && seo) {
@@ -2184,9 +2206,7 @@
               " characters (maximum " +
               SERP_TITLE_MAX +
               " for Google search results and browser tabs).",
-            "Shorten Google / tab title (optional) to " +
-              SERP_TITLE_MAX +
-              " characters or fewer."
+            "Shorten Google / tab title (optional) to " + SERP_TITLE_MAX + " characters or fewer."
           )
         );
       }
@@ -2295,10 +2315,8 @@
     if (!opts || typeof opts !== "object") return issues;
     var explicitRaw = opts.explicitDescription;
     var fallbackRaw = opts.fallbackDescription;
-    var explicit =
-      explicitRaw == null ? "" : String(explicitRaw).replace(/\s+/g, " ").trim();
-    var fallback =
-      fallbackRaw == null ? "" : String(fallbackRaw).replace(/\s+/g, " ").trim();
+    var explicit = explicitRaw == null ? "" : String(explicitRaw).replace(/\s+/g, " ").trim();
+    var fallback = fallbackRaw == null ? "" : String(fallbackRaw).replace(/\s+/g, " ").trim();
     var explicitField = opts.explicitField || "Search & share blurb";
     var explicitFieldPath = opts.explicitFieldPath || "description";
     var fallbackField = opts.fallbackField || "Product description";
@@ -2380,7 +2398,7 @@
     );
     var hasExplicitDesc = Boolean(
       opts.explicitDescription != null &&
-        String(opts.explicitDescription).replace(/\s+/g, " ").trim()
+      String(opts.explicitDescription).replace(/\s+/g, " ").trim()
     );
 
     var siblingProducts = Array.isArray(ctx.products)
@@ -2464,12 +2482,8 @@
           "error",
           titleField,
           titleFieldPath,
-          'Search title "' +
-            resolvedTitle +
-            '" is already used by ' +
-            titleConflictRef +
-            ".",
-          'Enter a unique Google / tab title (optional) or rename this entry so its search title does not match ' +
+          'Search title "' + resolvedTitle + '" is already used by ' + titleConflictRef + ".",
+          "Enter a unique Google / tab title (optional) or rename this entry so its search title does not match " +
             titleConflictRef +
             "."
         )
@@ -2693,7 +2707,11 @@
               "error",
               "Question '" + (q.id || qIdx) + "' -> Answer #" + (optIdx + 1),
               optPath,
-              "Quiz question '" + (q.id || qIdx) + "' option at index " + optIdx + " must be an object.",
+              "Quiz question '" +
+                (q.id || qIdx) +
+                "' option at index " +
+                optIdx +
+                " must be an object.",
               "Remove or fix the malformed answer."
             )
           );
@@ -2739,7 +2757,9 @@
                   makeIssue(
                     "quiz-draft-product",
                     "warning",
-                    "Quiz answer '" + (opt.label || opt.value || optIdx) + "' -> Recommended products",
+                    "Quiz answer '" +
+                      (opt.label || opt.value || optIdx) +
+                      "' -> Recommended products",
                     optPath + ".recommendedProductIds",
                     "Quiz option '" +
                       (opt.value || optIdx) +
@@ -2760,7 +2780,9 @@
                   makeIssue(
                     "quiz-dangling-product",
                     refSeverity,
-                    "Quiz answer '" + (opt.label || opt.value || optIdx) + "' -> Recommended products",
+                    "Quiz answer '" +
+                      (opt.label || opt.value || optIdx) +
+                      "' -> Recommended products",
                     optPath + ".recommendedProductIds",
                     "Quiz option '" +
                       (opt.value || optIdx) +
@@ -2807,7 +2829,9 @@
                 makeIssue(
                   "quiz-dangling-category",
                   refSeverity,
-                  "Quiz answer '" + (opt.label || opt.value || optIdx) + "' -> Recommended categories",
+                  "Quiz answer '" +
+                    (opt.label || opt.value || optIdx) +
+                    "' -> Recommended categories",
                   optPath + ".categories",
                   "Quiz option '" +
                     (opt.value || optIdx) +
@@ -3106,11 +3130,13 @@
     if (!product || typeof product !== "object") return issues;
 
     var ingredientsText = extractIngredientsText(product);
-    var usageGuide = product.usageGuide && typeof product.usageGuide === "object" ? product.usageGuide : {};
+    var usageGuide =
+      product.usageGuide && typeof product.usageGuide === "object" ? product.usageGuide : {};
     var patchTest = typeof usageGuide.patchTest === "string" ? usageGuide.patchTest : "";
     var howToApply = typeof usageGuide.howToApply === "string" ? usageGuide.howToApply : "";
     var blurb = typeof product.blurb === "string" ? product.blurb : "";
-    var ingredientsNote = typeof product.ingredientsNote === "string" ? product.ingredientsNote : "";
+    var ingredientsNote =
+      typeof product.ingredientsNote === "string" ? product.ingredientsNote : "";
 
     // M2: methylisothiazolinone disclosure in safety copy
     if (METHYLISOTHIAZOLINONE_RE.test(ingredientsText)) {
@@ -3131,7 +3157,10 @@
 
     // M3: "pure essential oils" overclaim on a preserved formula
     var purityCopy = [patchTest, blurb, ingredientsNote].join(" ");
-    if (PURE_ESSENTIAL_OILS_RE.test(purityCopy) && SYNTHETIC_PRESERVATIVE_RE.test(ingredientsText)) {
+    if (
+      PURE_ESSENTIAL_OILS_RE.test(purityCopy) &&
+      SYNTHETIC_PRESERVATIVE_RE.test(ingredientsText)
+    ) {
       issues.push(
         makeIssue(
           "product-preservative-purity-claim",
@@ -3613,11 +3642,7 @@
           "warning",
           "Save as draft",
           "draft",
-          "Customer review by '" +
-            reviewer +
-            "' is attached to '" +
-            productLabel +
-            "'.",
+          "Customer review by '" + reviewer + "' is attached to '" + productLabel + "'.",
           "Heads up: the review will stay on the Reviews page as a general shop review while this product is a draft, and re-attach when you publish it again."
         )
       );
@@ -3635,11 +3660,7 @@
           "warning",
           "Save as draft",
           "draft",
-          "Journal post '" +
-            postLabel +
-            "' features '" +
-            productLabel +
-            "'.",
+          "Journal post '" + postLabel + "' features '" + productLabel + "'.",
           "Heads up: the featured product card on that post will pause while this product is a draft."
         )
       );
@@ -3739,9 +3760,7 @@
                 ? "'" +
                     productLabel +
                     "' is listed in Free gift options (shop.freeGift.options), and drafting it leaves zero live in-stock free gift options."
-                : "'" +
-                    productLabel +
-                    "' is listed in Free gift options (shop.freeGift.options).",
+                : "'" + productLabel + "' is listed in Free gift options (shop.freeGift.options).",
               leavesZeroOptions
                 ? "Heads up: the site build will remove '" +
                     productLabel +
@@ -4215,7 +4234,12 @@
         var catFixTargets = [];
         if (catRefs.products.length) {
           catParts.push(
-            formatTaxonomyGroupCount(catRefs.products.length, "product", "products", catRefs.products)
+            formatTaxonomyGroupCount(
+              catRefs.products.length,
+              "product",
+              "products",
+              catRefs.products
+            )
           );
           catFixTargets.push("those products");
         }
@@ -4283,8 +4307,7 @@
         var cProdKey = cProd.id ? String(cProd.id) : "#" + cp;
         var cProdLabel = cProd.name || cProd.id || "Product #" + (cp + 1);
         for (var pc = 0; pc < cProd.concerns.length; pc++) {
-          var prodConcern =
-            typeof cProd.concerns[pc] === "string" ? cProd.concerns[pc].trim() : "";
+          var prodConcern = typeof cProd.concerns[pc] === "string" ? cProd.concerns[pc].trim() : "";
           if (!prodConcern || activeConcernMap[prodConcern]) continue;
           var cpBucket = getConcernBucket(prodConcern);
           if (!cpBucket.productKeys[cProdKey]) {
@@ -4334,8 +4357,7 @@
               }
             }
 
-            var shopConcern =
-              typeof cOpt.shopConcern === "string" ? cOpt.shopConcern.trim() : "";
+            var shopConcern = typeof cOpt.shopConcern === "string" ? cOpt.shopConcern.trim() : "";
             if (shopConcern && !activeConcernMap[shopConcern]) {
               var scBucket = getConcernBucket(shopConcern);
               if (!scBucket.quizKeys[cOptKey]) {
@@ -5099,7 +5121,11 @@
           var ev = data.upcoming[uIdx];
           if (!ev || typeof ev !== "object") continue;
           var evLabel = ev.title || ev.name || "Event #" + (uIdx + 1);
-          pushImage(ev.image, 'Event "' + evLabel + '" -> Event image', "upcoming." + uIdx + ".image");
+          pushImage(
+            ev.image,
+            'Event "' + evLabel + '" -> Event image',
+            "upcoming." + uIdx + ".image"
+          );
         }
       }
       if (Array.isArray(data.workshops)) {
@@ -5115,11 +5141,7 @@
         }
       }
     } else if (target === "reviews") {
-      var revList = Array.isArray(data)
-        ? data
-        : Array.isArray(data.reviews)
-          ? data.reviews
-          : [];
+      var revList = Array.isArray(data) ? data : Array.isArray(data.reviews) ? data.reviews : [];
       for (var rIdx = 0; rIdx < revList.length; rIdx++) {
         var rev = revList[rIdx];
         if (!rev || typeof rev !== "object" || !Array.isArray(rev.photos)) continue;
@@ -5155,11 +5177,7 @@
         pushImage(data.contact.image, "Contact photo", "contact.image");
       }
     } else if (target === "socialFeed") {
-      var postList = Array.isArray(data)
-        ? data
-        : Array.isArray(data.posts)
-          ? data.posts
-          : [];
+      var postList = Array.isArray(data) ? data : Array.isArray(data.posts) ? data.posts : [];
       for (var sIdx = 0; sIdx < postList.length; sIdx++) {
         var sp = postList[sIdx];
         if (!sp || typeof sp !== "object") continue;
@@ -5293,11 +5311,7 @@
         var keys = Object.keys(node);
         for (var k = 0; k < keys.length; k++) {
           var key = keys[k];
-          walk(
-            node[key],
-            pathParts.concat([key]),
-            labelParts.concat([humanizeFieldKey(key)])
-          );
+          walk(node[key], pathParts.concat([key]), labelParts.concat([humanizeFieldKey(key)]));
         }
       }
     }

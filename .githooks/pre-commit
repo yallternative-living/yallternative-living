@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT="$(git rev-parse --show-toplevel)"
+cd "$ROOT"
+
+run_gate() {
+  echo "[pre-commit] Running: $*"
+  if ! "$@"; then
+    echo "[pre-commit] FAILED: $*" >&2
+    echo "[pre-commit] Fix the error above and retry git commit." >&2
+    exit 1
+  fi
+}
+
+run_gate node scripts/qa-check.js --hygiene-only
+run_gate npm run lint
+run_gate npm run format:check
+run_gate npm run test:cms-schema

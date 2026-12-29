@@ -16,9 +16,7 @@
  */
 "use strict";
 
-const fs = require("fs");
 const path = require("path");
-const puppeteer = require("puppeteer");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
 
@@ -396,16 +394,7 @@ async function runCartRecoveryFlow(browser, base, vp) {
 async function run() {
   const server = await listenLoopback(createStaticServer(ROOT), 0);
   const base = `http://127.0.0.1:${server.address().port}`;
-  const launchOpts = {};
-  if (
-    !process.env.PUPPETEER_EXECUTABLE_PATH &&
-    !process.env.CHROME_PATH &&
-    (!puppeteer.executablePath || !fs.existsSync(puppeteer.executablePath())) &&
-    fs.existsSync("/usr/bin/google-chrome")
-  ) {
-    launchOpts.executablePath = "/usr/bin/google-chrome";
-  }
-  const browser = await launchBrowser(launchOpts);
+  const browser = await launchBrowser();
 
   try {
     console.log("Gift Card Eastern Time & Cart Recovery Browser Tests\n");

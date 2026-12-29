@@ -14,8 +14,10 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const { createStaticServer, listenLoopback } = require("./serve.js");
+const { readPackageSveltiaVersion } = require("./lib/sveltia-pins.js");
 
 const ROOT_DIR = path.resolve(__dirname, "..");
+const SVELTIA_CMS_VERSION = readPackageSveltiaVersion(ROOT_DIR);
 const SAVE_SCREENSHOTS = process.env.SAVE_SCREENSHOTS === "1";
 
 const MOCK_REPO_FILES = [
@@ -76,7 +78,7 @@ function installGitHubMock(page, tree) {
         status: 200,
         headers: CORS_HEADERS,
         contentType: "application/json",
-        body: JSON.stringify({ version: "5.26.2" })
+        body: JSON.stringify({ version: SVELTIA_CMS_VERSION })
       });
     }
     if (!url.includes("api.github.com")) {

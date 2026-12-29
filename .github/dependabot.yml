@@ -7,6 +7,26 @@ updates:
       interval: "weekly"
       day: "monday"
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+    groups:
+      dev-dependencies:
+        dependency-type: "development"
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
+    ignore:
+      # Routine @sveltia/cms bumps require syncing admin/index.html SRI,
+      # admin/config.yml $schema, scripts/lib/sveltia-pins.json, and
+      # transitive unpkg.com CSP pins via `npm run sync-sveltia`. Ignore
+      # routine minor/patch version updates while keeping major updates
+      # and GitHub security advisories visible.
+      - dependency-name: "@sveltia/cms"
+        update-types:
+          - "version-update:semver-minor"
+          - "version-update:semver-patch"
     commit-message:
       prefix: "chore(deps)"
     labels:
@@ -17,6 +37,15 @@ updates:
       interval: "weekly"
       day: "monday"
     open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
     commit-message:
       prefix: "chore(ci)"
     labels:

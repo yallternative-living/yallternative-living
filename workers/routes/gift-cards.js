@@ -437,7 +437,8 @@ export function recipientEmailBody(code, amountCents, senderName, personalMessag
 /** The buyer's backup copy, so a mistyped recipient address is recoverable. */
 export function buyerEmailBody(code, amountCents, recipient, personalMessage, isSelfGift, options) {
   const amount = (amountCents / 100).toFixed(2);
-  const deliverOn = options && typeof options.deliverOn === "string" ? options.deliverOn.trim() : "";
+  const deliverOn =
+    options && typeof options.deliverOn === "string" ? options.deliverOn.trim() : "";
   const scheduledDateLabel = deliverOn ? formatDeliverOnReadable(deliverOn) : "";
   const lead = deliverOn
     ? `Thank you for your order. Your gift card for <strong>${escapeHtml(recipient)}</strong> is scheduled to be emailed on <strong>${escapeHtml(scheduledDateLabel)}</strong> at 9:00 AM ET.`

@@ -395,11 +395,9 @@ export async function cancelPaymentIntent(env, paymentIntentId) {
   if (!paymentIntentId) return false;
   let res;
   try {
-    res = await stripeFetch(
-      env,
-      `/payment_intents/${encodeURIComponent(paymentIntentId)}/cancel`,
-      { method: "POST" }
-    );
+    res = await stripeFetch(env, `/payment_intents/${encodeURIComponent(paymentIntentId)}/cancel`, {
+      method: "POST"
+    });
   } catch (err) {
     console.error(
       `stripe: POST /payment_intents/${paymentIntentId}/cancel network failure:`,

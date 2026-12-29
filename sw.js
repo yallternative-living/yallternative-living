@@ -31,6 +31,7 @@ const CACHE_NAME = "yallternative-cache-v1772e00d090a";
  *
  * @const {!Array<string>} Array of absolute URLs to be cached on installation.
  */
+// prettier-ignore
 const ASSETS_TO_CACHE = [
   '/',
   '/offline.html',
@@ -139,10 +140,11 @@ const OFFLINE_FALLBACK_HTML =
  *
  * @param {!ExtendableEvent} event The install event object.
  */
-self.addEventListener('install', event => {
+self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then(cache => {
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => {
         /* Per-asset add(), never addAll(). addAll() is all-or-nothing: one URL
            the host answers with a non-2xx status rejects the entire batch, and
            the .catch() that used to sit here turned that into a console warning
@@ -152,9 +154,9 @@ self.addEventListener('install', event => {
            opened were cached anyway; the hole only showed up offline, where
            /offline.html was missing. A failure now costs exactly one asset. */
         return Promise.all(
-          ASSETS_TO_CACHE.map(url =>
-            cache.add(url).catch(err => {
-              console.warn('Service worker could not precache ' + url + ':', err);
+          ASSETS_TO_CACHE.map((url) =>
+            cache.add(url).catch((err) => {
+              console.warn("Service worker could not precache " + url + ":", err);
             })
           )
         );
@@ -169,7 +171,7 @@ self.addEventListener('install', event => {
  *
  * @param {!ExtendableEvent} event The activate event object.
  */
-self.addEventListener('activate', event => {
+self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
       // Navigation Preload: lets the browser start the network request for a
@@ -186,7 +188,7 @@ self.addEventListener('activate', event => {
       }
       const cacheNames = await caches.keys();
       await Promise.all(
-        cacheNames.map(cacheName => {
+        cacheNames.map((cacheName) => {
           if (cacheName !== CACHE_NAME) {
             return caches.delete(cacheName);
           }
@@ -200,10 +202,10 @@ self.addEventListener('activate', event => {
       // moment the original install ran.
       try {
         const cache = await caches.open(CACHE_NAME);
-        const hasOfflinePage = await cache.match('/offline.html');
+        const hasOfflinePage = await cache.match("/offline.html");
         if (!hasOfflinePage) {
-          await cache.add('/offline.html').catch(err => {
-            console.warn('Service worker could not precache /offline.html on retry:', err);
+          await cache.add("/offline.html").catch((err) => {
+            console.warn("Service worker could not precache /offline.html on retry:", err);
           });
         }
       } catch (err) {
@@ -239,7 +241,7 @@ function isCacheableResponse(response) {
       : "";
   const hasNoStore = cacheControl
     .split(",")
-    .some(directive => directive.trim().toLowerCase().split("=")[0].trim() === "no-store");
+    .some((directive) => directive.trim().toLowerCase().split("=")[0].trim() === "no-store");
   if (hasNoStore) {
     return false;
   }
@@ -256,8 +258,8 @@ function isCacheableResponse(response) {
  *
  * @param {!FetchEvent} event The fetch event object.
  */
-self.addEventListener('fetch', event => {
-  if (event.request.method !== 'GET') return;
+self.addEventListener("fetch", (event) => {
+  if (event.request.method !== "GET") return;
 
   const url = new URL(event.request.url);
 
@@ -288,18 +290,18 @@ self.addEventListener('fetch', event => {
   // answers it with a redirect to /admin/ and that first hop is what a
   // bookmark actually requests.
   if (
-    url.pathname.startsWith('/.netlify/') ||
-    url.pathname.startsWith('/api/') ||
-    url.pathname === '/admin' ||
-    url.pathname.startsWith('/admin/') ||
-    url.pathname === '/orders.html' ||
-    url.pathname === '/orders' ||
-    url.pathname === '/thank-you.html' ||
-    url.pathname === '/thank-you' ||
-    url.pathname === '/order-status.html' ||
-    url.pathname === '/order-status' ||
-    url.pathname === '/welcome.html' ||
-    url.pathname === '/welcome'
+    url.pathname.startsWith("/.netlify/") ||
+    url.pathname.startsWith("/api/") ||
+    url.pathname === "/admin" ||
+    url.pathname.startsWith("/admin/") ||
+    url.pathname === "/orders.html" ||
+    url.pathname === "/orders" ||
+    url.pathname === "/thank-you.html" ||
+    url.pathname === "/thank-you" ||
+    url.pathname === "/order-status.html" ||
+    url.pathname === "/order-status" ||
+    url.pathname === "/welcome.html" ||
+    url.pathname === "/welcome"
   ) {
     return;
   }
@@ -315,7 +317,7 @@ self.addEventListener('fetch', event => {
   // Umami serves with `max-age=86400` into a real origin round trip per view
   // -- and would then write a third-party file into this site's own cache,
   // where the offline branch would keep serving it after a deploy.
-  if (url.pathname.startsWith('/porch-light/')) {
+  if (url.pathname.startsWith("/porch-light/")) {
     return;
   }
 
@@ -331,9 +333,11 @@ self.addEventListener('fetch', event => {
     // stale-while-revalidate; non-precached JS/CSS (e.g. order-status.js,
     // embedded-checkout.js, buy-now.js) stay network-first so a deploy that
     // updates only a lazy script never serves 1-load-stale code alongside fresh HTML.
-    const isNavigation = event.request.mode === 'navigate' || 
-                         (event.request.headers.get('accept') && event.request.headers.get('accept').includes('text/html'));
-    const isCodeAsset = url.pathname.endsWith('.js') || url.pathname.endsWith('.css');
+    const isNavigation =
+      event.request.mode === "navigate" ||
+      (event.request.headers.get("accept") &&
+        event.request.headers.get("accept").includes("text/html"));
+    const isCodeAsset = url.pathname.endsWith(".js") || url.pathname.endsWith(".css");
     const isPrecachedCodeAsset = isCodeAsset && ASSETS_TO_CACHE.includes(url.pathname);
 
     if (isNavigation) {
@@ -361,7 +365,7 @@ self.addEventListener('fetch', event => {
                     headers: responseClone.headers
                   })
                 : responseClone;
-              caches.open(CACHE_NAME).then(cache => {
+              caches.open(CACHE_NAME).then((cache) => {
                 cache.put(cleanRequest, entry);
               });
             }
@@ -375,14 +379,14 @@ self.addEventListener('fetch', event => {
             // relative asset links 404 and it renders unstyled. offline.html
             // uses root-absolute paths and says what is going on.
             if (cached) return cached;
-            const offlinePage = await caches.match('/offline.html');
+            const offlinePage = await caches.match("/offline.html");
             if (offlinePage) return offlinePage;
             // /offline.html itself is missing from the cache -- see
             // OFFLINE_FALLBACK_HTML above for why this no longer falls
             // through to index.html.
             return new Response(OFFLINE_FALLBACK_HTML, {
               status: 200,
-              headers: { 'Content-Type': 'text/html; charset=utf-8' }
+              headers: { "Content-Type": "text/html; charset=utf-8" }
             });
           }
         })()
@@ -396,9 +400,9 @@ self.addEventListener('fetch', event => {
       event.respondWith(
         caches
           .open(CACHE_NAME)
-          .then(cache =>
-            cache.match(cleanRequest).then(cachedResponse => {
-              const revalidate = fetch(event.request, { cache: "no-cache" }).then(response => {
+          .then((cache) =>
+            cache.match(cleanRequest).then((cachedResponse) => {
+              const revalidate = fetch(event.request, { cache: "no-cache" }).then((response) => {
                 if (isCacheableResponse(response)) {
                   const responseClone = response.clone();
                   return cache
@@ -413,7 +417,7 @@ self.addEventListener('fetch', event => {
                 const bgRevalidate = revalidate.catch(() => {
                   // Ignore background network errors when cache is available.
                 });
-                if (typeof event.waitUntil === 'function') {
+                if (typeof event.waitUntil === "function") {
                   event.waitUntil(bgRevalidate);
                 }
                 return cachedResponse;
@@ -429,26 +433,24 @@ self.addEventListener('fetch', event => {
       // that only change lazy modules never pair fresh HTML with stale JS.
       event.respondWith(
         fetch(event.request, { cache: "no-cache" })
-          .then(response => {
+          .then((response) => {
             if (isCacheableResponse(response)) {
               const responseClone = response.clone();
               caches
                 .open(CACHE_NAME)
-                .then(cache => cache.put(cleanRequest, responseClone))
+                .then((cache) => cache.put(cleanRequest, responseClone))
                 .catch(() => {});
             }
             return response;
           })
-          .catch(() =>
-            caches.match(cleanRequest).then(cached => cached || Response.error())
-          )
+          .catch(() => caches.match(cleanRequest).then((cached) => cached || Response.error()))
       );
     } else {
       // Stale-While-Revalidate strategy for other static assets (images, fonts, etc.):
       // serve instantly from cache, update cache from network in background.
       event.respondWith(
-        caches.match(cleanRequest).then(cachedResponse => {
-          const networkFetch = fetch(event.request).then(response => {
+        caches.match(cleanRequest).then((cachedResponse) => {
+          const networkFetch = fetch(event.request).then((response) => {
             if (isCacheableResponse(response)) {
               const responseClone = response.clone();
               const entry =
@@ -459,20 +461,20 @@ self.addEventListener('fetch', event => {
                       headers: responseClone.headers
                     })
                   : responseClone;
-              caches.open(CACHE_NAME).then(cache => {
+              caches.open(CACHE_NAME).then((cache) => {
                 cache.put(cleanRequest, entry);
               });
             }
             return response;
           });
-          
+
           if (cachedResponse) {
             networkFetch.catch(() => {
               // Ignore background network errors when cache is available.
             });
             return cachedResponse;
           }
-          
+
           return networkFetch;
         })
       );

@@ -387,7 +387,8 @@ export async function handleRestock(request, env, origin) {
       if (!matchedOpt) {
         return json(
           {
-            error: "We could not find that option for this product. Please refresh the page and try again."
+            error:
+              "We could not find that option for this product. Please refresh the page and try again."
           },
           400,
           origin,
@@ -469,7 +470,9 @@ export async function handleRestock(request, env, origin) {
     env.GIFT_CARD_FROM_EMAIL ||
     "Y'allternative Living <orders@yallternativeliving.com>";
   const baseProductName = (entry && entry.name) || product || "this item";
-  const safeProduct = canonicalVariant ? `${baseProductName} (${canonicalVariant})` : baseProductName;
+  const safeProduct = canonicalVariant
+    ? `${baseProductName} (${canonicalVariant})`
+    : baseProductName;
 
   let delivered;
   try {

@@ -568,7 +568,10 @@ function extractOrderEmailSummary(session, isBuyer, hasWorkshop) {
   const discountCents =
     Number.isFinite(explicitPromoCents) && explicitPromoCents > 0
       ? Math.round(explicitPromoCents)
-      : Math.max(0, Number(totals.amount_discount || 0) - Math.max(0, giftCardCents - giftCardShipCents));
+      : Math.max(
+          0,
+          Number(totals.amount_discount || 0) - Math.max(0, giftCardCents - giftCardShipCents)
+        );
   const shippingCents = Number(totals.amount_shipping || 0);
   const taxCents = Number(totals.amount_tax || 0);
   const discountCode = oneLine(metadata.discount_code);
@@ -1128,8 +1131,7 @@ export function buyerOrderConfirmationEmail(session, items, opts = {}) {
   const workshopEvents = Array.isArray(opts.workshopEvents)
     ? opts.workshopEvents.filter((ev) => ev && typeof ev === "object")
     : [];
-  const hasWorkshop =
-    workshopEvents.length > 0 || workshopIdsFromOrder(session, items).length > 0;
+  const hasWorkshop = workshopEvents.length > 0 || workshopIdsFromOrder(session, items).length > 0;
   const {
     metadata,
     pickupMarket,
@@ -1351,7 +1353,8 @@ async function sendBuyerOrderConfirmation(session, env, ctx, to, opts) {
     let workshopEvents = Array.isArray(opts && opts.workshopEvents) ? opts.workshopEvents : null;
     const rawPickupMarket = oneLine(session && session.metadata && session.metadata.pickup_market);
     const workshopIds = workshopIdsFromOrder(session, items);
-    const needEvents = (rawPickupMarket && !pickupEvent) || (workshopIds.length > 0 && !workshopEvents);
+    const needEvents =
+      (rawPickupMarket && !pickupEvent) || (workshopIds.length > 0 && !workshopEvents);
     if (needEvents) {
       try {
         const events = await loadEvents(env, ctx);
@@ -1362,7 +1365,10 @@ async function sendBuyerOrderConfirmation(session, env, ctx, to, opts) {
           workshopEvents = matchWorkshopEvents(events, workshopIds);
         }
       } catch (err) {
-        console.warn("Non-fatal: failed to load events for confirmation email:", err && err.message);
+        console.warn(
+          "Non-fatal: failed to load events for confirmation email:",
+          err && err.message
+        );
       }
     }
     const loyalty = normalizeLoyaltyConfig(site);
@@ -1881,10 +1887,7 @@ async function revokePurchasedGiftCards(session, env, ctx, reason, externalId) {
       const out = await cancelScheduledGiftCardDeliveries(env.STATE_DB, session.id);
       cancelledDeliveries = out.cancelled || 0;
     } catch (err) {
-      console.warn(
-        "stripe-webhook: cancelScheduledGiftCardDeliveries failed:",
-        err && err.message
-      );
+      console.warn("stripe-webhook: cancelScheduledGiftCardDeliveries failed:", err && err.message);
     }
   }
   const units = giftCardUnitsFrom(session.metadata);
@@ -2353,10 +2356,7 @@ export async function handleDisputeCreated(dispute, env, ctx) {
     try {
       disputedSession = await findSessionByPaymentIntent(env, paymentIntent);
       if (!disputedSession) {
-        const pi = await stripeGet(
-          env,
-          `/payment_intents/${encodeURIComponent(paymentIntent)}`
-        );
+        const pi = await stripeGet(env, `/payment_intents/${encodeURIComponent(paymentIntent)}`);
         if (isExpressPaymentIntent(pi)) disputedSession = pi;
       }
       if (disputedSession) {
@@ -2653,9 +2653,15 @@ async function fulfillPaidSession(session, env, ctx, outcome, failures) {
     meta.yl_ship_country
   ) {
     const addr = (session.shipping_details && session.shipping_details.address) || {};
-    const actualCountry = String(addr.country || "").trim().toUpperCase();
-    const actualState = String(addr.state || "").trim().toUpperCase();
-    const actualZip5 = String(addr.postal_code || "").trim().slice(0, 5);
+    const actualCountry = String(addr.country || "")
+      .trim()
+      .toUpperCase();
+    const actualState = String(addr.state || "")
+      .trim()
+      .toUpperCase();
+    const actualZip5 = String(addr.postal_code || "")
+      .trim()
+      .slice(0, 5);
     const mismatch =
       actualCountry !== String(meta.yl_ship_country).toUpperCase() ||
       (meta.yl_ship_state && actualState !== String(meta.yl_ship_state).toUpperCase()) ||
