@@ -4274,6 +4274,83 @@ runTest(
 );
 
 runTest(
+  "SocialFeedPreview aligns blank/whitespace handle fallback to @yallternativeliving (ignoring post.author) alongside catalog lookup and /reel/ detection",
+  () => {
+    resetCatalogData();
+    setCatalogData({
+      products: [{ id: "parity-salve", name: "Parity Pine Salve", price: 18 }]
+    });
+
+    const vdom = new SocialFeedPreview({
+      entry: {
+        data: {
+          posts: [
+            {
+              image: "assets/img/sleep-salve.jpg",
+              caption: "Blank handle with legacy author",
+              handle: "",
+              author: "@legacyauthor",
+              productId: "parity-salve",
+              url: ""
+            },
+            {
+              image: "assets/img/backroad-soak.jpg",
+              caption: "Whitespace handle on reel",
+              handle: "   ",
+              author: "@reelauthor",
+              url: "https://www.instagram.com/reel/ParityReel999/"
+            },
+            {
+              image: "assets/img/shea-butter.jpg",
+              caption: "Trimmed explicit handle",
+              handle: "  @shopper  ",
+              author: "@ignoredauthor",
+              url: ""
+            }
+          ]
+        }
+      }
+    }).render();
+
+    const cards = findNodesByClass(vdom, "cms-social-card");
+    assert.strictEqual(cards.length, 3, "All 3 parity preview cards should render");
+
+    // Card 0: blank handle ignores post.author and resolves catalog productName
+    const handle0 = findNodesByClass(cards[0], "cms-social-handle");
+    assert.strictEqual(
+      extractText(handle0[0]),
+      "@yallternativeliving",
+      "Blank post.handle must default directly to @yallternativeliving instead of post.author"
+    );
+    const shopLinks0 = findNodesByClass(cards[0], "cms-social-product-link");
+    assert.strictEqual(shopLinks0.length, 1, "Catalog productName enables Shop fallback link");
+    assert(extractText(shopLinks0[0]).includes("Shop Parity Pine Salve"));
+
+    // Card 1: whitespace handle ignores post.author and /reel/ URL renders Reel badge
+    const handle1 = findNodesByClass(cards[1], "cms-social-handle");
+    assert.strictEqual(
+      extractText(handle1[0]),
+      "@yallternativeliving",
+      "Whitespace-only post.handle must default directly to @yallternativeliving"
+    );
+    const reelBadges = findNodesByClass(cards[1], "cms-social-badge");
+    assert.strictEqual(reelBadges.length, 1, "/reel/ URL renders Reel badge");
+    assert.strictEqual(reelBadges[0].props["data-badge-type"], "reel");
+    assert(extractText(reelBadges[0]).includes("Reel"));
+
+    // Card 2: padded explicit handle is trimmed
+    const handle2 = findNodesByClass(cards[2], "cms-social-handle");
+    assert.strictEqual(
+      extractText(handle2[0]),
+      "@shopper",
+      "Explicit handle with surrounding whitespace is trimmed"
+    );
+
+    resetCatalogData();
+  }
+);
+
+runTest(
   "All six subscribed preview templates react to merged setCatalogData() updates (add, edit, clear sales, delete/draft)",
   () => {
     resetCatalogData();

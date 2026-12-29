@@ -4894,10 +4894,7 @@
                   posts.map(function (post, idx) {
                     var imgUrl = resolveAssetUrl(getAsset, post.image);
                     var caption = safeString(post.caption, "");
-                    var handle = safeString(
-                      post.handle,
-                      safeString(post.author, "@yallternativeliving")
-                    );
+                    var handle = safeString(post.handle, "@yallternativeliving");
                     var prodId = safeString(post.productId, "");
                     var linkedProd = prodId ? resolveProductById(prodId) : null;
                     var catalogProdName =
