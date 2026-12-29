@@ -6293,6 +6293,272 @@ eq(
     );
   })();
 
+  /* Shared Turnstile FormData submission helper (YL_UTILS.submitTurnstileForm) */
+  pendingAsync.push(
+    (async () => {
+      const storefrontUtils = require("../assets/js/storefront-utils.js");
+      assert(
+        typeof storefrontUtils.submitTurnstileForm === "function",
+        "YL_UTILS exports submitTurnstileForm()"
+      );
+
+      // 1. Success path: exact hook & side-effect ordering, button lock/restore
+      {
+        const events = [];
+        const submitBtn = { disabled: false, textContent: "Send Message" };
+        const fallbackNote = { remove: () => events.push("removeFallback") };
+        const confirmEl = { id: "confirm" };
+        const addedClasses = [];
+        let scrollOpts = null;
+        let fetchArgs = null;
+        const container = {
+          classList: {
+            add: (cls) => {
+              addedClasses.push(cls);
+              events.push("addSubmitted:" + cls);
+            }
+          },
+          scrollIntoView: (opts) => {
+            scrollOpts = opts;
+            events.push("scrollIntoView:" + opts.block);
+          },
+          querySelector: (sel) => (sel === ".contact-form-confirm" ? confirmEl : null)
+        };
+        const form = {
+          action: "/api/contact",
+          querySelector: (sel) => {
+            if (sel === 'button[type="submit"]') return submitBtn;
+            if (sel === ".form-fallback-note") return fallbackNote;
+            return null;
+          },
+          reset: () => events.push("form.reset")
+        };
+
+        let resolveTurnstile;
+        const turnstileGate = new Promise((res) => {
+          resolveTurnstile = res;
+        });
+
+        const fakeBody = { kind: "fake-form-data" };
+        const promise = storefrontUtils.submitTurnstileForm(form, {
+          focusConfirmation: (el) => {
+            eq(el, confirmEl, "submitTurnstileForm focuses queried confirmation element");
+            events.push("focusConfirmation");
+          },
+          waitForFormTurnstile: (f) => {
+            eq(f, form, "submitTurnstileForm passes form to waitForFormTurnstile");
+            events.push("waitForFormTurnstile");
+            return turnstileGate;
+          },
+          resetFormTurnstile: () => events.push("resetFormTurnstile"),
+          callFetchWithTimeoutJson: async (url, opts) => {
+            fetchArgs = { url, opts };
+            events.push("callFetchWithTimeoutJson");
+            return { ok: true, isJson: true, data: { ok: true, sent: true } };
+          },
+          showFormFallback: () => events.push("showFormFallback"),
+          container,
+          confirmSelector: ".contact-form-confirm",
+          scrollBlock: "nearest",
+          buildBody: (f) => {
+            eq(f, form, "submitTurnstileForm passes form to buildBody");
+            events.push("buildBody");
+            return fakeBody;
+          },
+          fallbackEmail: "hello@yallternativeliving.com",
+          getErrorMessage: "Default error",
+          onBeforeConfirm: () => events.push("onBeforeConfirm"),
+          onBeforeReset: () => events.push("onBeforeReset"),
+          onAfterReset: () => events.push("onAfterReset")
+        });
+
+        eq(submitBtn.disabled, true, "submitTurnstileForm disables submit button while pending");
+        eq(
+          submitBtn.textContent,
+          "Sending…",
+          "submitTurnstileForm updates submit button label to Sending…"
+        );
+
+        resolveTurnstile();
+        await promise;
+
+        eq(fetchArgs.url, "/api/contact", "submitTurnstileForm posts to form.action");
+        eq(fetchArgs.opts.method, "POST", "submitTurnstileForm uses POST method");
+        eq(fetchArgs.opts.body, fakeBody, "submitTurnstileForm sends buildBody() result");
+        eq(
+          fetchArgs.opts.headers,
+          { Accept: "application/json" },
+          "submitTurnstileForm sends Accept: application/json header"
+        );
+        eq(
+          scrollOpts,
+          { behavior: "smooth", block: "nearest" },
+          "submitTurnstileForm forwards scrollBlock option"
+        );
+        eq(
+          addedClasses,
+          ["is-submitted"],
+          "submitTurnstileForm adds is-submitted class to container"
+        );
+        eq(
+          events,
+          [
+            "waitForFormTurnstile",
+            "buildBody",
+            "callFetchWithTimeoutJson",
+            "removeFallback",
+            "onBeforeConfirm",
+            "addSubmitted:is-submitted",
+            "scrollIntoView:nearest",
+            "focusConfirmation",
+            "onBeforeReset",
+            "form.reset",
+            "onAfterReset",
+            "resetFormTurnstile"
+          ],
+          "submitTurnstileForm runs success hooks and side effects in exact order"
+        );
+        eq(submitBtn.disabled, false, "submitTurnstileForm re-enables submit button after success");
+        eq(
+          submitBtn.textContent,
+          "Send Message",
+          "submitTurnstileForm restores original submit button label after success"
+        );
+      }
+
+      // 2. Non-JSON 200 response triggers fallback and restores button before showFormFallback
+      {
+        const submitBtn = { disabled: false, textContent: "Submit Review" };
+        let resetCalled = 0;
+        let turnstileResetCalled = 0;
+        let fallbackCall = null;
+        let btnDisabledAtFallback = null;
+        const form = {
+          action: "/api/contact",
+          querySelector: (sel) => (sel === 'button[type="submit"]' ? submitBtn : null),
+          reset: () => {
+            resetCalled++;
+          }
+        };
+
+        await storefrontUtils.submitTurnstileForm(form, {
+          focusConfirmation: () => {},
+          waitForFormTurnstile: () => Promise.resolve(),
+          resetFormTurnstile: () => {
+            turnstileResetCalled++;
+          },
+          callFetchWithTimeoutJson: () => Promise.resolve({ ok: true, isJson: false, data: null }),
+          showFormFallback: (f, msg, email) => {
+            btnDisabledAtFallback = submitBtn.disabled;
+            fallbackCall = { f, msg, email };
+          },
+          container: null,
+          confirmSelector: ".review-form-confirm",
+          buildBody: () => ({}),
+          fallbackEmail: "shop@yallternativeliving.com",
+          getErrorMessage: () => "Localized error "
+        });
+
+        eq(resetCalled, 0, "submitTurnstileForm does not reset form on non-JSON 200");
+        eq(turnstileResetCalled, 1, "submitTurnstileForm resets Turnstile on non-JSON 200");
+        eq(
+          btnDisabledAtFallback,
+          false,
+          "submitTurnstileForm restores submit button before showFormFallback"
+        );
+        eq(
+          submitBtn.textContent,
+          "Submit Review",
+          "submitTurnstileForm restores button text on non-JSON 200"
+        );
+        eq(
+          fallbackCall && { msg: fallbackCall.msg, email: fallbackCall.email },
+          { msg: "Localized error ", email: "shop@yallternativeliving.com" },
+          "submitTurnstileForm shows default error message on non-JSON 200"
+        );
+      }
+
+      // 3. JSON response with sent !== true surfaces server body.error
+      {
+        const submitBtn = { disabled: false, textContent: "Send" };
+        let fallbackCall = null;
+        const form = {
+          action: "/api/contact",
+          querySelector: (sel) => (sel === 'button[type="submit"]' ? submitBtn : null),
+          reset: () => {}
+        };
+
+        await storefrontUtils.submitTurnstileForm(form, {
+          focusConfirmation: () => {},
+          waitForFormTurnstile: () => Promise.resolve(),
+          resetFormTurnstile: () => {},
+          callFetchWithTimeoutJson: () =>
+            Promise.resolve({
+              ok: true,
+              isJson: true,
+              data: { ok: false, sent: false, error: "Rate limited" }
+            }),
+          showFormFallback: (f, msg, email) => {
+            fallbackCall = { msg, email };
+          },
+          buildBody: () => ({}),
+          fallbackEmail: "hello@yallternativeliving.com",
+          getErrorMessage: "Fallback copy"
+        });
+
+        eq(
+          fallbackCall,
+          { msg: "Rate limited", email: "hello@yallternativeliving.com" },
+          "submitTurnstileForm surfaces body.error when sent !== true"
+        );
+        eq(submitBtn.disabled, false, "submitTurnstileForm restores button when sent !== true");
+        eq(submitBtn.textContent, "Send", "submitTurnstileForm restores label when sent !== true");
+      }
+
+      // 4. Rejected request triggers fallback with getErrorMessage and restores button
+      {
+        const submitBtn = { disabled: false, textContent: "Send" };
+        let turnstileResetCalled = 0;
+        let fallbackCall = null;
+        let btnDisabledAtFallback = null;
+        const form = {
+          action: "/api/contact",
+          querySelector: (sel) => (sel === 'button[type="submit"]' ? submitBtn : null),
+          reset: () => {}
+        };
+
+        await storefrontUtils.submitTurnstileForm(form, {
+          focusConfirmation: () => {},
+          waitForFormTurnstile: () => Promise.resolve(),
+          resetFormTurnstile: () => {
+            turnstileResetCalled++;
+          },
+          callFetchWithTimeoutJson: () => Promise.reject(new Error("timeout")),
+          showFormFallback: (f, msg, email) => {
+            btnDisabledAtFallback = submitBtn.disabled;
+            fallbackCall = { msg, email };
+          },
+          buildBody: () => ({}),
+          fallbackEmail: "wholesale@yallternativeliving.com",
+          getErrorMessage: "Network fallback "
+        });
+
+        eq(turnstileResetCalled, 1, "submitTurnstileForm resets Turnstile on rejected request");
+        eq(
+          btnDisabledAtFallback,
+          false,
+          "submitTurnstileForm restores button before showFormFallback on rejection"
+        );
+        eq(submitBtn.textContent, "Send", "submitTurnstileForm restores button label on rejection");
+        eq(
+          fallbackCall,
+          { msg: "Network fallback ", email: "wholesale@yallternativeliving.com" },
+          "submitTurnstileForm shows fallback copy on rejected request"
+        );
+      }
+    })()
+  );
+
   await Promise.all(pendingAsync);
   console.log(`\nmain.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

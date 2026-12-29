@@ -1,4 +1,4 @@
-/* global module */
+/* global module, require */
 /**
  * @fileoverview Customer review submission form controller and photo upload tray.
  * Only reviews.html and product detail pages host .review-form, so this lives
@@ -20,6 +20,12 @@
     var resetFormTurnstile = shared.resetFormTurnstile;
     var callFetchWithTimeoutJson = shared.callFetchWithTimeoutJson;
     var showFormFallback = shared.showFormFallback;
+    var submitTurnstileForm =
+      shared.submitTurnstileForm ||
+      (typeof window !== "undefined" && window.YL_UTILS && window.YL_UTILS.submitTurnstileForm) ||
+      (typeof module !== "undefined" && module.exports && typeof require === "function"
+        ? require("./storefront-utils.js").submitTurnstileForm
+        : null);
     var MAX_REVIEW_PHOTOS = shared.MAX_REVIEW_PHOTOS || 3;
     var MAX_REVIEW_PHOTO_BYTES = 4 * 1024 * 1024;
     var MAX_REVIEW_TOTAL_PHOTO_BYTES = 10 * 1024 * 1024;
@@ -460,17 +466,6 @@
           if (!window.fetch) return; // let the native POST proceed with JS off/unsupported
           e.preventDefault();
           var wrap = form.closest(".review-form-wrap");
-          var submitBtn = form.querySelector('button[type="submit"]');
-          var submitLabel = submitBtn ? submitBtn.textContent : "";
-          if (submitBtn) {
-            submitBtn.disabled = true;
-            submitBtn.textContent = "Sending…";
-          }
-          var restoreBtn = function () {
-            if (!submitBtn) return;
-            submitBtn.disabled = false;
-            submitBtn.textContent = submitLabel;
-          };
           var sendErrMsg = function () {
             return (
               tr(
@@ -480,46 +475,25 @@
               ) + " "
             );
           };
-          waitForFormTurnstile(form)
-            .then(function () {
-              return callFetchWithTimeoutJson(form.action, {
-                method: "POST",
-                body: buildReviewFormData(form, managedFiles),
-                headers: { Accept: "application/json" }
-              });
-            })
-            .then(function (result) {
-              var body = result.isJson ? result.data : null;
-              if (result.ok && body && body.sent === true) {
-                var oldFallback = form.querySelector(".form-fallback-note");
-                if (oldFallback) oldFallback.remove();
-                setPhotoError(null);
-                if (wrap) {
-                  wrap.classList.add("is-submitted");
-                  if (typeof wrap.scrollIntoView === "function") {
-                    wrap.scrollIntoView({ behavior: "smooth", block: "nearest" });
-                  }
-                  focusConfirmation(wrap.querySelector(".review-form-confirm"));
-                }
-                clearSelectedPhotos();
-                form.reset();
-                resetFormTurnstile(form);
-                restoreBtn();
-              } else {
-                resetFormTurnstile(form);
-                restoreBtn();
-                showFormFallback(
-                  form,
-                  (body && body.error) || sendErrMsg(),
-                  "shop@yallternativeliving.com"
-                );
-              }
-            })
-            .catch(function () {
-              resetFormTurnstile(form);
-              restoreBtn();
-              showFormFallback(form, sendErrMsg(), "shop@yallternativeliving.com");
-            });
+          submitTurnstileForm(form, {
+            focusConfirmation: focusConfirmation,
+            waitForFormTurnstile: waitForFormTurnstile,
+            resetFormTurnstile: resetFormTurnstile,
+            callFetchWithTimeoutJson: callFetchWithTimeoutJson,
+            showFormFallback: showFormFallback,
+            container: wrap,
+            confirmSelector: ".review-form-confirm",
+            scrollBlock: "nearest",
+            buildBody: function () {
+              return buildReviewFormData(form, managedFiles);
+            },
+            fallbackEmail: "shop@yallternativeliving.com",
+            getErrorMessage: sendErrMsg,
+            onBeforeConfirm: function () {
+              setPhotoError(null);
+            },
+            onBeforeReset: clearSelectedPhotos
+          });
         });
       });
     }

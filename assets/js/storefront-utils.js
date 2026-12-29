@@ -398,6 +398,56 @@
         lang = tx?.getCurrentLanguage?.();
       if (lang && lang !== "en") tx.translateTree?.(dialog, lang);
       return true;
+    },
+
+    async submitTurnstileForm(form, o = {}) {
+      var btn = form.querySelector?.('button[type="submit"]'),
+        lbl = btn ? btn.textContent : "",
+        done = () => {
+          o.resetFormTurnstile?.(form);
+          if (btn) {
+            btn.disabled = false;
+            btn.textContent = lbl;
+          }
+        },
+        fail = (msg) => {
+          done();
+          o.showFormFallback?.(
+            form,
+            msg || (isFn(o.getErrorMessage) ? o.getErrorMessage() : o.getErrorMessage || ""),
+            o.fallbackEmail
+          );
+        };
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "Sending…";
+      }
+      try {
+        await o.waitForFormTurnstile?.(form);
+        var r = await o.callFetchWithTimeoutJson(form.action, {
+            method: "POST",
+            body: isFn(o.buildBody) ? o.buildBody(form) : new FormData(form),
+            headers: { Accept: "application/json" }
+          }),
+          body = r?.isJson ? r.data : null;
+        if (!r?.ok || !body || body.sent !== true) return fail(body && body.error);
+        form.querySelector?.(".form-fallback-note")?.remove?.();
+        o.onBeforeConfirm?.();
+        var c = o.container;
+        if (c) {
+          c.classList?.add?.("is-submitted");
+          if (isFn(c.scrollIntoView)) {
+            c.scrollIntoView({ behavior: "smooth", block: o.scrollBlock || "start" });
+          }
+          o.focusConfirmation?.(o.confirmSelector ? c.querySelector?.(o.confirmSelector) : null);
+        }
+        o.onBeforeReset?.();
+        form.reset?.();
+        o.onAfterReset?.();
+        done();
+      } catch {
+        fail();
+      }
     }
   };
 

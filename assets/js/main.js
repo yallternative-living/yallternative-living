@@ -1671,65 +1671,20 @@
       }
       if (!window.fetch) return;
       e.preventDefault();
-      var submitBtn = form.querySelector('button[type="submit"]');
-      var submitLabel = submitBtn ? submitBtn.textContent : "";
-      if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.textContent = "Sending…";
-      }
-      var restoreBtn = function () {
-        if (!submitBtn) return;
-        submitBtn.disabled = false;
-        submitBtn.textContent = submitLabel;
-      };
-      waitForFormTurnstile(form)
-        .then(() => {
-          return callFetchWithTimeoutJson(form.action, {
-            method: "POST",
-            body: new FormData(form),
-            headers: { Accept: "application/json" }
-          });
-        })
-        .then(function (result) {
-          var body = result.isJson ? result.data : null;
-          /* Success is the Worker SAYING so ({ ok: true, sent: true }), not
-             merely a 200: a proxy or edge page that answers 200 with
-             HTML used to wipe the form and thank the shopper for a
-             message that went nowhere. */
-          if (result.ok && body && body.sent === true) {
-            var oldFallback = form.querySelector(".form-fallback-note");
-            if (oldFallback) oldFallback.remove();
-            if (col) {
-              col.classList.add("is-submitted");
-              if (typeof col.scrollIntoView === "function") {
-                col.scrollIntoView({ behavior: "smooth", block: "start" });
-              }
-              focusConfirmation(col.querySelector(".contact-form-confirm"));
-            }
-            form.reset();
-            syncContactTopic(form);
-            resetFormTurnstile(form);
-            restoreBtn();
-          } else {
-            resetFormTurnstile(form);
-            restoreBtn();
-            showFormFallback(
-              form,
-              (body && body.error) ||
-                "Could not send your message right now. Please email us directly at ",
-              fallbackEmail
-            );
-          }
-        })
-        .catch(() => {
-          resetFormTurnstile(form);
-          restoreBtn();
-          showFormFallback(
-            form,
-            "Could not send your message right now. Please email us directly at ",
-            fallbackEmail
-          );
-        });
+      utils.submitTurnstileForm(form, {
+        focusConfirmation: focusConfirmation,
+        waitForFormTurnstile: waitForFormTurnstile,
+        resetFormTurnstile: resetFormTurnstile,
+        callFetchWithTimeoutJson: callFetchWithTimeoutJson,
+        showFormFallback: showFormFallback,
+        container: col,
+        confirmSelector: ".contact-form-confirm",
+        scrollBlock: "start",
+        buildBody: () => new FormData(form),
+        fallbackEmail: fallbackEmail,
+        getErrorMessage: "Could not send your message right now. Please email us directly at ",
+        onAfterReset: () => syncContactTopic(form)
+      });
     });
   });
 

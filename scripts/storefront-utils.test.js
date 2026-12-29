@@ -77,7 +77,8 @@ const EXPECTED_HELPERS = [
   "normalizeVariantLabel",
   "resolveVariantSalePricing",
   "productQualifiesForVolumeRule",
-  "getMatchingVolumeRule"
+  "getMatchingVolumeRule",
+  "submitTurnstileForm"
 ];
 
 console.log("Running storefront-utils.js unit tests...\n");
