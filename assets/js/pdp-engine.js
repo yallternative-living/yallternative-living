@@ -43,6 +43,14 @@
       trapDialogTabFocus,
       watchHeaderBottom
     } = S;
+    function setI18nText(el, key, fb) {
+      el.removeAttribute("data-i18n-tpl");
+      el.removeAttribute("data-i18n-vars");
+      el.setAttribute("data-i18n", key);
+      el.__ylOriginalText = undefined;
+      el.textContent = tr(key, fb);
+    }
+
     function syncPdpVariantActions(val, soldOut) {
       var doc = document;
       var actions = doc.querySelector(".pdp-actions");
@@ -84,9 +92,14 @@
           actions.querySelector(".pdp-wish-btn")
         );
         if (notifyBtn) {
-          notifyBtn.textContent = val
-            ? "Notify me when " + val + " is back"
-            : "Notify me when back";
+          if (val) {
+            notifyBtn.removeAttribute("data-i18n");
+            setTpl(notifyBtn, "Notify me when " + val + " is back", "tpl.pdpNotifyVariantBack", {
+              variant: val
+            });
+          } else {
+            setI18nText(notifyBtn, "pdp.notifyBack", "Notify me when it is back");
+          }
         }
         stickyNotify = ensureBtn(
           stickyNotify,
@@ -95,7 +108,7 @@
           stickyAdd && stickyAdd.parentNode,
           stickyAdd && stickyAdd.nextSibling
         );
-        if (stickyNotify) stickyNotify.textContent = "Notify Me";
+        if (stickyNotify) setI18nText(stickyNotify, "auto.notifyMe.c3f30b", "Notify Me");
       } else {
         if (notifyBtn) notifyBtn.hidden = true;
         if (stickyNotify) stickyNotify.hidden = true;
@@ -147,7 +160,8 @@
        or -- sizes counted separately -- the selected size's. The page only
        goes "Sold Out" when the product as a whole has nothing left. */
       var left = p.stock <= 0 ? 0 : pdpStockLeft(p);
-      var buttons = qsa("#pdpAddToCart, .pdp-sticky-add-btn.yl-add-item");
+      var btnSel = "#pdpAddToCart, .pdp-cta-btn.yl-add-item, .pdp-sticky-add-btn.yl-add-item";
+      var buttons = qsa(btnSel);
       var qtyInput = byId("pdpQty");
       var actions = qs(".pdp-actions");
       if (!buttons.length) {
@@ -165,6 +179,7 @@
         qsa(".pdp-express, .pdp-details .stock-badge.sold-out").forEach((el) => {
           el.remove();
         });
+        buttons = qsa(btnSel);
       }
       if (p.stock <= 0) {
         buttons.forEach((btn) => {
@@ -176,7 +191,7 @@
             .trim();
           inert.disabled = true;
           inert.setAttribute("aria-disabled", "true");
-          inert.textContent = "Sold Out";
+          setI18nText(inert, "pdp.soldOut", "Sold Out");
           btn.parentNode.replaceChild(inert, btn);
         });
         if (qtyInput) qtyInput.disabled = true;
@@ -192,7 +207,7 @@
           notify.type = "button";
           notify.className = "btn btn-outline btn-lg pdp-buy-now-btn yl-notify-toggle";
           notify.setAttribute("data-notify-for", String(p.id));
-          notify.textContent = "Notify me when it is back";
+          setI18nText(notify, "pdp.notifyBack", "Notify me when it is back");
           buyNow.parentNode.replaceChild(notify, buyNow);
         }
       } else if (left <= 0) {
@@ -233,7 +248,9 @@
         var badge = actions.parentNode.querySelector(".pdp-live-stock");
         var html =
           left <= 0
-            ? '<span class="stock-badge sold-out">Sold out</span>'
+            ? '<span class="stock-badge sold-out" data-i18n="shop.soldOut">' +
+              attrEsc(tr("shop.soldOut", "Sold out")) +
+              "</span>"
             : left <= LOW_STOCK_THRESHOLD
               ? lowStockBadgeHTML(left)
               : "";
@@ -1433,7 +1450,9 @@
           if (!p || p.stock !== 0 || !body || card.querySelector(".stock-badge")) return;
           body.insertAdjacentHTML(
             "beforeend",
-            '<span class="stock-badge sold-out">Sold Out</span>'
+            '<span class="stock-badge sold-out" data-i18n="pdp.soldOut">' +
+              attrEsc(tr("pdp.soldOut", "Sold Out")) +
+              "</span>"
           );
         });
       });

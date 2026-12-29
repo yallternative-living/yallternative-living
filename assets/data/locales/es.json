@@ -1881,6 +1881,7 @@
     "tpl.pdpJumpUpToManyOrBox": "Ahorra hasta {pct}% en {count} sets de regalo o en una caja personalizada",
     "tpl.pdpJumpUpToOne": "Ahorra hasta {pct}% en un set de regalo",
     "tpl.pdpJumpUpToOneOrBox": "Ahorra hasta {pct}% en un set de regalo o en una caja personalizada",
+    "tpl.pdpNotifyVariantBack": "Avísame cuando {variant} vuelva",
     "tpl.pdpReviewsSummaryOne": "de {count} reseña de este producto",
     "tpl.pdpReviewsSummaryOther": "de {count} reseñas de este producto",
     "tpl.pdpSaveOn": "Ahorra en {product}",
