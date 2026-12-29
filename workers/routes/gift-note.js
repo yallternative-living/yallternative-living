@@ -23,10 +23,9 @@
  * when no name was given (the part before the @).
  */
 
-import { STRIPE_API_BASE, STRIPE_API_VERSION } from "./stripe.js";
+import { fetchStripeOrder, isOrderId } from "./stripe.js";
 import { escapeHtml } from "./http.js";
 import { shortOrderRef } from "../state/orders.js";
-import { isOrderId, isPaymentIntentId } from "../state/stripe-orders.js";
 import { giftReceiptLink } from "./gift-receipt.js";
 import {
   MIN_SECRET_LENGTH,
@@ -264,44 +263,25 @@ export async function handleGiftNote(request, env) {
     );
   }
 
-  const key = env.STRIPE_SECRET_KEY;
-  if (!key) throw new Error("gift-note: STRIPE_SECRET_KEY is not configured.");
-  const doFetch = env.fetchImpl || fetch;
-  const isPaymentIntent = isPaymentIntentId(sessionId);
-  const stripeUrl = isPaymentIntent
-    ? `${STRIPE_API_BASE}/payment_intents/${encodeURIComponent(sessionId)}?expand[]=latest_charge`
-    : `${STRIPE_API_BASE}/checkout/sessions/${encodeURIComponent(sessionId)}`;
-  const res = await doFetch(stripeUrl, {
-    method: "GET",
-    headers: { Authorization: `Bearer ${key}`, "Stripe-Version": STRIPE_API_VERSION }
+  const lookup = await fetchStripeOrder(env, sessionId, {
+    paymentIntentExpand: ["latest_charge"]
   });
-  if (!res || !res.ok) {
-    if (res && (res.status === 404 || res.status === 400)) {
+  if (!lookup.ok) {
+    if (lookup.reason === "missing_key") {
+      throw new Error("gift-note: STRIPE_SECRET_KEY is not configured.");
+    }
+    if (lookup.reason === "not_found" || lookup.reason === "invalid_id") {
       return renderMessage(
         "No such order",
-        isPaymentIntent
+        lookup.kind === "payment_intent"
           ? "Stripe has no Express Checkout PaymentIntent with that id."
           : "Stripe has no Checkout Session with that id.",
         404
       );
     }
-    throw new Error(`gift-note: Stripe returned ${res ? res.status : "no response"}.`);
+    throw new Error(`gift-note: Stripe returned ${lookup.status || "no response"}.`);
   }
-  const session = await res.json();
-  if (
-    !session ||
-    session.error ||
-    session.id !== sessionId ||
-    (isPaymentIntent && (!session.metadata || session.metadata.yl_checkout_flow !== "express"))
-  ) {
-    return renderMessage(
-      "No such order",
-      isPaymentIntent
-        ? "Stripe has no Express Checkout PaymentIntent with that id."
-        : "Stripe has no Checkout Session with that id.",
-      404
-    );
-  }
+  const session = lookup.order;
   const notes = giftNotesOf(session);
   if (!notes.length) {
     return renderMessage(
