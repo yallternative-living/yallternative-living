@@ -9258,6 +9258,144 @@ assert(
       "handleCmsValidator derives self id from name so a product's own id in squareSkus does not trigger square-sku-matches-id"
     );
 
+    // Duplicated product (isNew: true, slug: "", copied source id) derives id from its new name
+    // so it can pair with its source product without triggering false self-pairing
+    const sourceSleepSalve = {
+      id: "sleep-salve",
+      name: "Sleep Salve",
+      blurb: "Soothing lavender and chamomile bedtime salve.",
+      squareSkus: ["SLEEP-2OZ"]
+    };
+    const duplicateProductContext = {
+      products: [sourceSleepSalve],
+      productsById: { "sleep-salve": sourceSleepSalve },
+      reviewedProductIds: { "sleep-salve": true }
+    };
+    const duplicatedPairsWithSource = await cmsLabels.handleCmsValidator({
+      collection: "products",
+      isNew: true,
+      slug: "",
+      context: duplicateProductContext,
+      data: {
+        id: "sleep-salve",
+        name: "Sleep Salve Deluxe",
+        category: "salves",
+        price: 18,
+        blurb: "Rich nighttime botanical salve with extra magnesium.",
+        image: "/assets/img/logo.png",
+        ingredients: ["Shea butter"],
+        pairsWith: ["sleep-salve"]
+      }
+    });
+    assert.strictEqual(
+      duplicatedPairsWithSource,
+      undefined,
+      "handleCmsValidator derives id from name for duplicated products so pairing with the source product is allowed"
+    );
+
+    // Duplicated product keeping copied blurb and squareSkus receives immediate inline duplicate errors
+    const duplicatedCopiedFields = await cmsLabels.handleCmsValidator({
+      collection: "products",
+      isNew: true,
+      slug: "",
+      context: duplicateProductContext,
+      data: {
+        id: "sleep-salve",
+        name: "Sleep Salve Deluxe",
+        category: "salves",
+        price: 18,
+        blurb: "Soothing lavender and chamomile bedtime salve.",
+        image: "/assets/img/logo.png",
+        ingredients: ["Shea butter"],
+        squareSkus: ["SLEEP-2OZ"]
+      }
+    });
+    assert(
+      duplicatedCopiedFields &&
+        Array.isArray(duplicatedCopiedFields.blurb) &&
+        duplicatedCopiedFields.blurb.length > 0,
+      "handleCmsValidator flags copied blurb on a duplicated product inline"
+    );
+    assert(
+      duplicatedCopiedFields &&
+        Array.isArray(duplicatedCopiedFields["squareSkus.0"]) &&
+        duplicatedCopiedFields["squareSkus.0"].length > 0,
+      "handleCmsValidator flags copied squareSkus on a duplicated product inline"
+    );
+
+    // Duplicated product with blank or symbol-only name clears copied source id so stale id does not leak
+    for (const badName of ["", "   ", "!!!"]) {
+      const duplicatedBadName = await cmsLabels.handleCmsValidator({
+        collection: "products",
+        isNew: true,
+        slug: "",
+        context: duplicateProductContext,
+        data: {
+          id: "sleep-salve",
+          name: badName,
+          category: "salves",
+          price: 18,
+          blurb: "Soothing lavender and chamomile bedtime salve.",
+          image: "/assets/img/logo.png",
+          ingredients: ["Shea butter"],
+          pairsWith: ["sleep-salve"],
+          squareSkus: ["SLEEP-2OZ"],
+          rating: 5
+        }
+      });
+      assert(
+        duplicatedBadName && !duplicatedBadName["pairsWith.0"],
+        `handleCmsValidator clears copied id for duplicated product with name ${JSON.stringify(badName)} so pairsWith source is not falsely rejected as self`
+      );
+      assert(
+        duplicatedBadName &&
+          Array.isArray(duplicatedBadName.blurb) &&
+          duplicatedBadName.blurb.length > 0,
+        `handleCmsValidator still flags copied blurb for duplicated product with name ${JSON.stringify(badName)}`
+      );
+      assert(
+        duplicatedBadName &&
+          Array.isArray(duplicatedBadName["squareSkus.0"]) &&
+          duplicatedBadName["squareSkus.0"].length > 0,
+        `handleCmsValidator still flags copied squareSkus for duplicated product with name ${JSON.stringify(badName)}`
+      );
+      assert(
+        duplicatedBadName &&
+          Array.isArray(duplicatedBadName.rating) &&
+          duplicatedBadName.rating.length > 0,
+        `handleCmsValidator does not inherit source reviews for duplicated product with name ${JSON.stringify(badName)}`
+      );
+    }
+
+    // Renamed existing product (isNew: false) keeps its existing id rather than deriving from the new name
+    const renamedExistingSelfPair = await cmsLabels.handleCmsValidator({
+      collection: "products",
+      isNew: false,
+      slug: "sleep-salve",
+      context: duplicateProductContext,
+      data: {
+        id: "sleep-salve",
+        name: "Sleep Salve Classic",
+        category: "salves",
+        price: 18,
+        blurb: "Soothing lavender and chamomile bedtime salve.",
+        image: "/assets/img/logo.png",
+        ingredients: ["Shea butter"],
+        pairsWith: ["sleep-salve"],
+        squareSkus: ["SLEEP-2OZ"]
+      }
+    });
+    assert(
+      renamedExistingSelfPair &&
+        Array.isArray(renamedExistingSelfPair["pairsWith.0"]) &&
+        renamedExistingSelfPair["pairsWith.0"].length > 0,
+      "handleCmsValidator preserves existing id on renamed existing product (isNew: false) so self-pairing is still caught"
+    );
+    assert(
+      !renamedExistingSelfPair.blurb && !renamedExistingSelfPair["squareSkus.0"],
+      "handleCmsValidator preserves existing id on renamed existing product (isNew: false) so its own blurb and squareSkus do not self-conflict"
+    );
+
     // Aborted signal exits immediately without validating or fetching
     const savedFetch12 = global.fetch;
     try {
