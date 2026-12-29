@@ -350,27 +350,42 @@ console.log("✓ all four post-merge gate scripts verified for structured ::erro
   );
   const sanityStart = workflow.indexOf("- name: Compile Data & Run Sanity Gates");
   const browserStart = workflow.indexOf("- name: Accessibility & Text-Layout Gates");
+  const mintTokenStart = workflow.indexOf("- name: Mint GitHub App Token");
   const pushStart = workflow.indexOf("- name: Push to Main & Clean Up CMS Branches");
-  assert(sanityStart > 0 && browserStart > sanityStart && pushStart > browserStart);
+  assert(
+    sanityStart > 0 &&
+      browserStart > sanityStart &&
+      mintTokenStart > browserStart &&
+      pushStart > mintTokenStart
+  );
 
   const sanitySection = workflow.slice(sanityStart, browserStart);
-  const browserSection = workflow.slice(browserStart, pushStart);
+  const browserSection = workflow.slice(browserStart, mintTokenStart);
   const stripComments = (s) =>
     s
       .split("\n")
       .filter((line) => !/^\s*#/.test(line))
       .join("\n");
 
-  assert(
-    !stripComments(sanitySection).includes("GITHUB_TOKEN") &&
-      !stripComments(sanitySection).includes("GH_TOKEN"),
-    "Compile Data & Run Sanity Gates must NOT receive GITHUB_TOKEN or GH_TOKEN"
-  );
-  assert(
-    !stripComments(browserSection).includes("GITHUB_TOKEN") &&
-      !stripComments(browserSection).includes("GH_TOKEN"),
-    "Accessibility & Text-Layout Gates must NOT receive GITHUB_TOKEN or GH_TOKEN"
-  );
+  const forbiddenCredentials = [
+    "GITHUB_TOKEN",
+    "GH_TOKEN",
+    "BOT_APP_CLIENT_ID",
+    "BOT_APP_PRIVATE_KEY",
+    "app-token"
+  ];
+  const sanityBody = stripComments(sanitySection);
+  const browserBody = stripComments(browserSection);
+  for (const cred of forbiddenCredentials) {
+    assert(
+      !sanityBody.includes(cred),
+      `Compile Data & Run Sanity Gates must NOT reference ${cred}`
+    );
+    assert(
+      !browserBody.includes(cred),
+      `Accessibility & Text-Layout Gates must NOT reference ${cred}`
+    );
+  }
   assert(
     sanitySection.includes('node scripts/cms-compile.js --base-head "$BASE_HEAD"') &&
       !stripComments(sanitySection).includes("node scripts/optimize-images.js") &&
