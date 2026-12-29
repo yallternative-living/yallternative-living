@@ -713,26 +713,7 @@
     ? Array.from(inventoryChipsWrap.querySelectorAll("[data-inventory-filter]"))
     : [];
 
-  /** Where Sveltia CMS keeps the signed-in user. See readGitHubToken(). */
-  var USER_STORAGE_KEY = "sveltia-cms.user";
-
-  var cachedAdminSession = null;
-
-  function getAdminSession() {
-    if (typeof window !== "undefined" && window && window.YL_ADMIN_SESSION) {
-      return window.YL_ADMIN_SESSION;
-    }
-    if (cachedAdminSession) return cachedAdminSession;
-    if (typeof require === "function") {
-      try {
-        cachedAdminSession = require("./admin-session.js");
-        return cachedAdminSession;
-      } catch (e) {
-        return null;
-      }
-    }
-    return null;
-  }
+  var adminSession = window.YL_ADMIN_SESSION || null;
 
   var SIGN_IN_LINK =
     '<a href="/admin/" class="fulfillment-btn fulfillment-btn--primary" data-fulfillment-close>Go to CMS Sign-In</a>';
@@ -816,23 +797,16 @@
    * @returns {string|null} the token, or null whenever there is not a usable one
    */
   function readGitHubToken() {
-    var session = getAdminSession();
-    if (session && typeof session.readSveltiaToken === "function") {
-      return session.readSveltiaToken();
-    }
-    return null;
+    return adminSession ? adminSession.readSveltiaToken() : null;
   }
 
   function notifyAdminSessionExpired(status, token) {
-    if (status !== 401) return;
-    var session = getAdminSession();
-    if (session && typeof session.notifySessionExpired === "function") {
-      session.notifySessionExpired({
-        source: "fulfillment",
-        status: 401,
-        token: token || ""
-      });
-    }
+    if (status !== 401 || !adminSession) return;
+    adminSession.notifySessionExpired({
+      source: "fulfillment",
+      status: 401,
+      token: token || ""
+    });
   }
 
   function wipeWorkspacePii() {
@@ -854,9 +828,8 @@
   }
 
   function handleSessionReset() {
-    var session = getAdminSession();
-    if (session && typeof session.resetSessionAndReload === "function") {
-      session.resetSessionAndReload({ beforeReload: wipeWorkspacePii });
+    if (adminSession) {
+      adminSession.resetSessionAndReload({ beforeReload: wipeWorkspacePii });
       return;
     }
     wipeWorkspacePii();
@@ -2956,21 +2929,23 @@
     // plus a lightly debounced observer (500ms) so typing in the CMS editor
     // never runs synchronous localStorage.getItem + JSON.parse per keystroke.
     window.addEventListener("storage", function (event) {
-      if (!event || !event.key || event.key === USER_STORAGE_KEY) {
+      var userStorageKey = adminSession && adminSession.USER_STORAGE_KEY;
+      if (!event || !event.key || (userStorageKey && event.key === userStorageKey)) {
         syncAuthState();
       }
     });
-    var adminSession = getAdminSession();
-    if (adminSession && typeof adminSession.onSessionExpired === "function") {
-      adminSession.onSessionExpired(function (event) {
-        var detail = event && event.detail ? event.detail : {};
-        if (detail.source === "fulfillment") return;
-        wipeWorkspacePii();
-        syncToggleVisibility(Boolean(readGitHubToken()));
-        if (isOpen) {
-          showSignInNeeded(EXPIRED_HEADING, EXPIRED_TEXT, { mode: "expired" });
-        }
-      });
+    if (adminSession) {
+      adminSession.onSessionExpired(
+        function () {
+          wipeWorkspacePii();
+          syncToggleVisibility(Boolean(readGitHubToken()));
+          if (isOpen) {
+            showSignInNeeded(EXPIRED_HEADING, EXPIRED_TEXT, { mode: "expired" });
+          }
+        },
+        null,
+        "fulfillment"
+      );
     }
     window.addEventListener("focus", syncAuthState);
     document.addEventListener("visibilitychange", function () {
