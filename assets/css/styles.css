@@ -1796,6 +1796,7 @@ section {
 
 .card-media {
   position: relative;
+  flex-shrink: 0;
   aspect-ratio: 4/3.4;
   overflow: hidden;
   background: var(--ink-2);

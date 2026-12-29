@@ -225,7 +225,54 @@ async function run() {
       JSON.stringify(shopAnnouncement)
     );
 
-    // 2. Mobile nav drawer height & unclipped Language selector at 390x844
+    // 2. Opened shop filter sheet pills touch target size (>= 44x44px) at 390x844
+    await page.click("#shopFilterOpenBtn");
+    await page.waitForSelector("#shopFilterSheet[open]", { timeout: 5000 });
+    await page.waitForTimeout(300);
+    const sheetPills = await page.evaluate(() => {
+      const sheet = document.getElementById("shopFilterSheet");
+      if (!sheet) return { hasSheet: false, filterCount: 0, concernCount: 0, undersized: [] };
+      const isVisible = (el) => {
+        if (!el || el.closest("[hidden]")) return false;
+        const s = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        return s.display !== "none" && s.visibility !== "hidden" && r.width > 0 && r.height > 0;
+      };
+      const filterPills = Array.from(sheet.querySelectorAll(".filter-pill")).filter(isVisible);
+      const concernPills = Array.from(sheet.querySelectorAll(".concern-pill")).filter(isVisible);
+      const undersized = [];
+      for (const el of [...filterPills, ...concernPills]) {
+        const r = el.getBoundingClientRect();
+        if (r.width < 44 || r.height < 44) {
+          undersized.push({
+            cls: el.className,
+            text: (el.textContent || "").trim().slice(0, 24),
+            w: Number(r.width.toFixed(1)),
+            h: Number(r.height.toFixed(1))
+          });
+        }
+      }
+      return {
+        hasSheet: true,
+        filterCount: filterPills.length,
+        concernCount: concernPills.length,
+        undersized,
+        overflow: document.documentElement.scrollWidth > window.innerWidth
+      };
+    });
+    check(
+      `shop.html @390x844: opened filter sheet pills (${sheetPills.filterCount} filter, ${sheetPills.concernCount} concern) are >= 44x44px with zero overflow`,
+      sheetPills.hasSheet &&
+        sheetPills.filterCount > 0 &&
+        sheetPills.concernCount > 0 &&
+        sheetPills.undersized.length === 0 &&
+        !sheetPills.overflow,
+      JSON.stringify(sheetPills)
+    );
+    await page.click("#shopFilterSheetClose");
+    await page.waitForSelector("#shopFilterSheet:not([open])", { timeout: 5000 });
+
+    // 3. Mobile nav drawer height & unclipped Language selector at 390x844
     await page.click(".nav-toggle");
     await page.waitForSelector(".nav-links.open", { timeout: 5000 });
     await page.waitForTimeout(300);
@@ -256,6 +303,161 @@ async function run() {
         navState.langHeight > 0,
       JSON.stringify(navState)
     );
+
+    // 4. Gift card PDP (/products/yallternative-gift-card.html) @390x844: all visible text-entry controls >= 16px
+    await page.goto(emptyBase + "/products/yallternative-gift-card.html", {
+      waitUntil: "networkidle"
+    });
+    const giftCardMobile = await page.evaluate(() => {
+      const requiredIds = [
+        "giftRecipientEmail",
+        "giftSenderName",
+        "giftMessage",
+        "giftDeliverOn",
+        "giftCardBalanceInput"
+      ];
+      const required = {};
+      for (const id of requiredIds) {
+        const el = document.getElementById(id);
+        if (!el) {
+          required[id] = { present: false, fs: 0 };
+          continue;
+        }
+        const s = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        required[id] = {
+          present: s.display !== "none" && s.visibility !== "hidden" && r.width > 0 && r.height > 0,
+          fs: Number(parseFloat(s.fontSize).toFixed(2))
+        };
+      }
+      const under16 = [];
+      let checked = 0;
+      for (const el of document.querySelectorAll("input, select, textarea")) {
+        if (
+          el.type === "hidden" ||
+          el.type === "radio" ||
+          el.type === "checkbox" ||
+          el.type === "file" ||
+          el.closest(".form-hp") ||
+          el.closest("[hidden]") ||
+          el.closest("dialog:not([open])")
+        ) {
+          continue;
+        }
+        const s = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        if (s.display === "none" || s.visibility === "hidden" || r.width === 0 || r.height === 0) {
+          continue;
+        }
+        checked++;
+        const fs = parseFloat(s.fontSize);
+        if (fs < 16) {
+          under16.push({ id: el.id || el.name || el.tagName, fs: Number(fs.toFixed(2)) });
+        }
+      }
+      return {
+        required,
+        allRequiredOk: requiredIds.every((id) => required[id].present && required[id].fs >= 16),
+        checked,
+        under16,
+        overflow: document.documentElement.scrollWidth > window.innerWidth
+      };
+    });
+    check(
+      `products/yallternative-gift-card.html @390x844: all ${giftCardMobile.checked} visible text-entry inputs (including 5 gift card fields) have font-size >= 16px and zero overflow`,
+      giftCardMobile.allRequiredOk &&
+        giftCardMobile.checked >= 5 &&
+        giftCardMobile.under16.length === 0 &&
+        !giftCardMobile.overflow,
+      JSON.stringify(giftCardMobile)
+    );
+
+    // 5. Shop cards .wish-btn separation from .card-gallery-dot & .card-title-link in EN & ES at 360x640 and 390x844
+    for (const lang of ["en", "es"]) {
+      for (const vp of [
+        { width: 360, height: 640, label: "360x640" },
+        { width: 390, height: 844, label: "390x844" }
+      ]) {
+        const lContext = await browser.newContext({
+          viewport: { width: vp.width, height: vp.height },
+          isMobile: true,
+          hasTouch: true
+        });
+        const lPage = await lContext.newPage();
+        try {
+          await lPage.addInitScript((l) => {
+            localStorage.setItem("yl_lang", l);
+          }, lang);
+          await lPage.goto(emptyBase + "/shop.html", { waitUntil: "networkidle" });
+          await lPage.waitForFunction(
+            () => document.querySelectorAll("#shopGrid > .card[data-id]").length >= 2,
+            { timeout: 15000 }
+          );
+          const overlapCheck = await lPage.evaluate(() => {
+            const cards = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]"));
+            const overlaps = [];
+            const smallWish = [];
+            let wishCount = 0;
+            let dotCount = 0;
+            let titleCount = 0;
+            for (const card of cards) {
+              const wish = card.querySelector(".wish-btn");
+              if (!wish) continue;
+              const wr = wish.getBoundingClientRect();
+              if (wr.width === 0 || wr.height === 0) continue;
+              wishCount++;
+              if (wr.width < 44 || wr.height < 44) {
+                smallWish.push({
+                  id: card.dataset.id,
+                  w: Number(wr.width.toFixed(1)),
+                  h: Number(wr.height.toFixed(1))
+                });
+              }
+              const dots = Array.from(card.querySelectorAll(".card-gallery-dot"));
+              const titles = Array.from(card.querySelectorAll(".card-title-link"));
+              for (const t of [...dots, ...titles]) {
+                const tr = t.getBoundingClientRect();
+                if (tr.width === 0 || tr.height === 0) continue;
+                if (t.classList.contains("card-gallery-dot")) dotCount++;
+                if (t.classList.contains("card-title-link")) titleCount++;
+                const ox = Math.min(wr.right, tr.right) - Math.max(wr.left, tr.left);
+                const oy = Math.min(wr.bottom, tr.bottom) - Math.max(wr.top, tr.top);
+                if (ox > 0 && oy > 0) {
+                  overlaps.push({
+                    id: card.dataset.id,
+                    target: t.className,
+                    ox: Number(ox.toFixed(1)),
+                    oy: Number(oy.toFixed(1))
+                  });
+                }
+              }
+            }
+            return {
+              cardCount: cards.length,
+              wishCount,
+              dotCount,
+              titleCount,
+              overlaps,
+              smallWish,
+              overflow: document.documentElement.scrollWidth > window.innerWidth
+            };
+          });
+          check(
+            `shop.html (${lang.toUpperCase()}) @${vp.label}: zero .wish-btn overlap with .card-gallery-dot or .card-title-link, >=44x44px .wish-btn, zero overflow`,
+            overlapCheck.cardCount > 0 &&
+              overlapCheck.wishCount > 0 &&
+              overlapCheck.dotCount > 0 &&
+              overlapCheck.titleCount > 0 &&
+              overlapCheck.overlaps.length === 0 &&
+              overlapCheck.smallWish.length === 0 &&
+              !overlapCheck.overflow,
+            JSON.stringify(overlapCheck)
+          );
+        } finally {
+          await lContext.close();
+        }
+      }
+    }
 
     // 3. index.html with empty upcoming events
     await page.goto(emptyBase + "/index.html", { waitUntil: "networkidle" });
@@ -548,6 +750,32 @@ async function run() {
         "events.html @1280x800 desktop: preserves desktop #events_alert_email font-size (<16px) and zero overflow",
         desktopEvents.hasEmail && desktopEvents.emailFs < 16 && !desktopEvents.overflow,
         JSON.stringify(desktopEvents)
+      );
+
+      await dPage.goto(emptyBase + "/products/yallternative-gift-card.html", {
+        waitUntil: "networkidle"
+      });
+      const desktopGiftCard = await dPage.evaluate(() => {
+        const email = document.getElementById("giftRecipientEmail");
+        const balance = document.getElementById("giftCardBalanceInput");
+        return {
+          hasEmail: Boolean(email),
+          emailFs: email ? Number(parseFloat(getComputedStyle(email).fontSize).toFixed(2)) : 0,
+          hasBalance: Boolean(balance),
+          balanceFs: balance
+            ? Number(parseFloat(getComputedStyle(balance).fontSize).toFixed(2))
+            : 0,
+          overflow: document.documentElement.scrollWidth > window.innerWidth
+        };
+      });
+      check(
+        "products/yallternative-gift-card.html @1280x800 desktop: preserves desktop gift input font-size (<16px) and zero overflow",
+        desktopGiftCard.hasEmail &&
+          desktopGiftCard.emailFs < 16 &&
+          desktopGiftCard.hasBalance &&
+          desktopGiftCard.balanceFs < 16 &&
+          !desktopGiftCard.overflow,
+        JSON.stringify(desktopGiftCard)
       );
     } finally {
       await dContext.close();
