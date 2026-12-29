@@ -1542,9 +1542,7 @@ function resolveFreeGift(catalog) {
     }
     const name = normalizeFreeGiftName(fg.name);
     const options = Array.isArray(fg.options)
-      ? fg.options
-          .map((id) => (typeof id === "string" ? id.trim() : ""))
-          .filter(Boolean)
+      ? fg.options.map((id) => (typeof id === "string" ? id.trim() : "")).filter(Boolean)
       : null;
     return { thresholdCents, name, lineName: formatFreeGiftLineName(name), options };
   }
@@ -1584,15 +1582,19 @@ function applyFreeGift(
   availability = null
 ) {
   const freeGift = resolveFreeGift(catalog);
-  if (!freeGift || freeGift.thresholdCents <= 0 || physicalSubtotalCents < freeGift.thresholdCents) {
+  if (
+    !freeGift ||
+    freeGift.thresholdCents <= 0 ||
+    physicalSubtotalCents < freeGift.thresholdCents
+  ) {
     return;
   }
   const optedOut = Boolean(
     body &&
-      (body.freeGiftOptOut === true ||
-        body.freeGiftOptOut === "true" ||
-        body.free_gift_opt_out === true ||
-        body.free_gift_opt_out === "true")
+    (body.freeGiftOptOut === true ||
+      body.freeGiftOptOut === "true" ||
+      body.free_gift_opt_out === true ||
+      body.free_gift_opt_out === "true")
   );
   if (optedOut) {
     metadata.free_gift = "declined";
@@ -1607,11 +1609,7 @@ function applyFreeGift(
   const validOptions = optionIds
     .map((id) => byId.get(id))
     .filter(
-      (p) =>
-        p &&
-        !p.comingSoon &&
-        p.inStock !== false &&
-        productStock(p, availability) !== 0
+      (p) => p && !p.comingSoon && p.inStock !== false && productStock(p, availability) !== 0
     );
   if (optionIds.length && !validOptions.length) {
     return;
@@ -2699,7 +2697,12 @@ function validateCheckoutItems(items, origin, env) {
     return json({ error: "Cart is empty or invalid.", errorCode: "cart_empty" }, 400, origin, env);
   }
   if (items.length > MAX_LINE_ITEMS) {
-    return json({ error: "Too many line items.", errorCode: "cart_too_many_items" }, 400, origin, env);
+    return json(
+      { error: "Too many line items.", errorCode: "cart_too_many_items" },
+      400,
+      origin,
+      env
+    );
   }
   return null;
 }
@@ -2805,8 +2808,7 @@ function computeCheckoutPricing(
   const freeShippingThresholdCents = resolveFreeShippingThresholdCents(catalog);
   const qualifiesForFreeShipping =
     freeShippingThresholdCents > 0 && physicalSubtotalCents >= freeShippingThresholdCents;
-  const shippingCents =
-    hasPhysicalItems && !isPickup && !qualifiesForFreeShipping ? 1000 : 0;
+  const shippingCents = hasPhysicalItems && !isPickup && !qualifiesForFreeShipping ? 1000 : 0;
 
   applyFreeGift(body, catalog, physicalSubtotalCents, metadata, lineItems, availability);
 

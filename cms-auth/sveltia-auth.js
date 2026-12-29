@@ -533,7 +533,8 @@ function handleAuth(request, env) {
       status: "error",
       content: {
         provider,
-        error: "This sign-in method isn't supported. Please return to the admin page and sign in with GitHub.",
+        error:
+          "This sign-in method isn't supported. Please return to the admin page and sign in with GitHub.",
         errorCode: "UNSUPPORTED_PROVIDER"
       },
       allowedDomains: env.ALLOWED_DOMAINS
@@ -547,7 +548,8 @@ function handleAuth(request, env) {
       status: "error",
       content: {
         provider,
-        error: "Sign-in is temporarily unavailable because GitHub login isn't configured yet. Please contact the site administrator.",
+        error:
+          "Sign-in is temporarily unavailable because GitHub login isn't configured yet. Please contact the site administrator.",
         errorCode: "MISCONFIGURED"
       },
       allowedDomains: env.ALLOWED_DOMAINS

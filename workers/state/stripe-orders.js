@@ -110,10 +110,7 @@ function sessionHasTicketLine(session) {
   return data.some((item) => {
     const product = item && item.price && item.price.product;
     const meta = product && typeof product === "object" ? product.metadata || {} : {};
-    return (
-      meta.yl_kind === "ticket" ||
-      String(meta.yl_product_id || "").startsWith("ticket-")
-    );
+    return meta.yl_kind === "ticket" || String(meta.yl_product_id || "").startsWith("ticket-");
   });
 }
 
@@ -344,8 +341,7 @@ export async function lookupOrder(env, args) {
     const delivery = deliveryKindOfPaymentIntent(pi, shipTo);
     const { status, paymentStatus } = mapPaymentIntentStatus(pi);
     const isGiftOrder = meta.is_gift_order === "true";
-    const hidePrices =
-      meta.hide_prices === "true" || (isGiftOrder && meta.hide_prices !== "false");
+    const hidePrices = meta.hide_prices === "true" || (isGiftOrder && meta.hide_prices !== "false");
 
     return {
       found: true,

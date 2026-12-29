@@ -46,11 +46,7 @@ import {
   renderEmailButton,
   renderEmailShell
 } from "./email-shell.js";
-import {
-  deliveryKindOf,
-  deliveryKindOfPaymentIntent,
-  safeUrl
-} from "../state/stripe-orders.js";
+import { deliveryKindOf, deliveryKindOfPaymentIntent, safeUrl } from "../state/stripe-orders.js";
 import { loadSiteSettings } from "../state/site-data.js";
 import { orderEmailSent, recordOrderEmail, SHIP_NOTICE } from "../state/order-emails.js";
 import { emailForHash, findOrderByPaymentIntent, mergeShipment } from "../state/orders.js";
@@ -175,7 +171,10 @@ async function resolveExpressBuyerEmail(intent, db, env) {
         if (typeof d1Email === "string" && d1Email.trim()) return d1Email.trim();
       }
     } catch (err) {
-      console.warn("ship-notice: could not resolve express buyer email from D1:", err && err.message);
+      console.warn(
+        "ship-notice: could not resolve express buyer email from D1:",
+        err && err.message
+      );
     }
   }
 

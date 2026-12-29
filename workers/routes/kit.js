@@ -69,11 +69,11 @@ export async function kitSubscriberStatus(env, email) {
 function hasKitErrorPayload(body) {
   return Boolean(
     body &&
-      typeof body === "object" &&
-      !Array.isArray(body) &&
-      (body.status === "error" ||
-        Boolean(body.error) ||
-        (Array.isArray(body.errors) ? body.errors.length > 0 : Boolean(body.errors)))
+    typeof body === "object" &&
+    !Array.isArray(body) &&
+    (body.status === "error" ||
+      Boolean(body.error) ||
+      (Array.isArray(body.errors) ? body.errors.length > 0 : Boolean(body.errors)))
   );
 }
 

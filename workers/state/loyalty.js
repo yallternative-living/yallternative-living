@@ -346,4 +346,3 @@ export async function buildLoyaltySnapshot(db, email, config, now = Date.now(), 
     rewards
   };
 }
-

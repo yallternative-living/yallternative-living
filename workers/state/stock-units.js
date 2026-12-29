@@ -221,7 +221,9 @@ export function optionStock(entry, opt, counts) {
 export function productStock(entry, counts) {
   const live = counts instanceof Map ? counts : null;
   const read = (unit) =>
-    live && live.has(unit.id) ? Math.max(0, Math.floor(Number(live.get(unit.id)) || 0)) : unit.stock;
+    live && live.has(unit.id)
+      ? Math.max(0, Math.floor(Number(live.get(unit.id)) || 0))
+      : unit.stock;
   if (isOptionCounted(entry)) {
     return optionsOf(entry)
       .filter((opt) => !opt.soldOut)
