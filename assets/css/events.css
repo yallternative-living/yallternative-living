@@ -22,7 +22,7 @@
   width: 100%;
 }
 
-.events-carousel .event-card {
+.events-carousel-inner > .event-card {
   flex: 1 1 0;
   min-width: 0;
   box-sizing: border-box;
@@ -47,14 +47,14 @@
     transition: transform 0.6s cubic-bezier(0.25, 1, 0.5, 1);
   }
 
-  .events-carousel .event-card {
+  .events-carousel-inner > .event-card {
     flex: 0 0 100%;
     width: 100%;
     opacity: 0.4;
     transition: opacity 0.6s ease;
   }
 
-  .events-carousel .event-card.active {
+  .events-carousel-inner > .event-card.active {
     opacity: 1;
   }
 
@@ -91,12 +91,21 @@
   .carousel-next {
     right: 4px;
   }
+<<<<<<< HEAD
   .events-carousel .event-card .card-body {
     padding-inline: 54px;
   }
   @media (max-width: 360px) {
     .events-carousel .event-card .card-body {
       padding-inline: 50px;
+=======
+  .events-carousel-inner > .event-card .card-body {
+    padding-inline: 46px;
+  }
+  @media (max-width: 360px) {
+    .events-carousel-inner > .event-card .card-body {
+      padding-inline: 42px;
+>>>>>>> origin/stitch/fix-events-carousel-css-expanded-focus-jm0-7958e1fd-7636-4d3d-8bec-501777317aa8
     }
   }
 

@@ -1313,8 +1313,10 @@ function createInteractiveMockEl(tagName) {
   const el = createMockElement(tagName);
   const listeners = new Map();
   el.focusCalls = 0;
-  el.focus = () => {
+  el.focusArgs = [];
+  el.focus = (...args) => {
     el.focusCalls++;
+    el.focusArgs.push(args[0]);
   };
   el.addEventListener = (type, fn) => {
     if (!listeners.has(type)) listeners.set(type, []);
@@ -1566,6 +1568,7 @@ function buildCarouselFixture() {
       const inner = createInteractiveMockEl("div");
       const statusEl = createInteractiveMockEl("div");
       el._toggleBtn = null;
+      el._gridEl = null;
       el.appendChild = (child) => {
         if (child._toggleBtn) el._toggleBtn = child._toggleBtn;
         return child;
@@ -1580,6 +1583,14 @@ function buildCarouselFixture() {
             return btn;
           }
           return el._toggleBtn;
+        }
+        if (sel === ".grid.grid-3") {
+          if (el.innerHTML.indexOf('class="grid grid-3"') !== -1) {
+            const grid = createInteractiveMockEl("div");
+            el._gridEl = grid;
+            return grid;
+          }
+          return null;
         }
         if (sel === ".events-carousel-inner") {
           return el.innerHTML.indexOf("events-carousel-inner") !== -1 ? inner : null;
@@ -1625,6 +1636,11 @@ function buildCarouselFixture() {
       main.renderPastEventsCarousel(currentPastEl, samplePast);
       const initialToggleBtn = toggleButtons[toggleButtons.length - 1];
       eq(
+        currentPastEl.classList.contains("events-carousel"),
+        true,
+        "initial renderPastEventsCarousel ensures events-carousel class is present"
+      );
+      eq(
         initialToggleBtn.focusCalls,
         0,
         "initial renderPastEventsCarousel does not call focus() on #toggleAllPastEvents"
@@ -1636,13 +1652,26 @@ function buildCarouselFixture() {
       );
       eq(activeIntervals, 1, "initial mobile render starts autoplay");
 
-      // Toggle to full grid: stops autoplay, removes aria-roledescription, focuses Show Carousel
+      // Toggle to full grid: stops autoplay, removes events-carousel & aria-roledescription, focuses grid with preventScroll
       initialToggleBtn.dispatch("click");
       eq(activeIntervals, 0, "toggling to full grid stops active autoplay");
+      eq(
+        currentPastEl.classList.contains("events-carousel"),
+        false,
+        "toggling to full grid removes events-carousel class from #pastEvents"
+      );
       eq(
         currentPastEl.getAttribute("aria-roledescription"),
         null,
         "toggling to full grid removes aria-roledescription from #pastEvents"
+      );
+      assert(
+        currentPastEl.innerHTML.indexOf('<div class="grid grid-3" tabindex="-1">') !== -1,
+        "toggling to full grid renders .grid.grid-3 container with tabindex='-1'"
+      );
+      assert(
+        currentPastEl.innerHTML.indexOf('class="card event-card reveal"') === -1,
+        "toggling to full grid renders expanded cards with noReveal: true"
       );
       const showCarouselBtn = toggleButtons[toggleButtons.length - 1];
       eq(
@@ -1652,12 +1681,34 @@ function buildCarouselFixture() {
       );
       eq(
         showCarouselBtn.focusCalls,
+        0,
+        "toggling to full grid does not call focus() on Show Carousel button"
+      );
+      assert(
+        Boolean(currentPastEl._gridEl),
+        "toggling to full grid queries .grid.grid-3 container"
+      );
+      eq(
+        currentPastEl._gridEl.focusCalls,
         1,
-        "toggling to full grid calls focus() on the replacement #toggleAllPastEvents button"
+        "toggling to full grid calls focus() on the expanded .grid.grid-3 container"
+      );
+      eq(
+        Boolean(
+          currentPastEl._gridEl.focusArgs[0] &&
+          currentPastEl._gridEl.focusArgs[0].preventScroll === true
+        ),
+        true,
+        "toggling to full grid passes { preventScroll: true } when focusing .grid.grid-3"
       );
 
-      // Toggle back to carousel: focuses replacement See All Past Pop-ups button
+      // Toggle back to carousel: restores events-carousel and focuses replacement See All Past Pop-ups button
       showCarouselBtn.dispatch("click");
+      eq(
+        currentPastEl.classList.contains("events-carousel"),
+        true,
+        "toggling back to carousel restores events-carousel class on #pastEvents"
+      );
       const restoredToggleBtn = toggleButtons[toggleButtons.length - 1];
       eq(
         restoredToggleBtn._label,
