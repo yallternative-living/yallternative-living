@@ -179,7 +179,7 @@ async function testPickupAndMarkets(browser, base) {
 async function testSafetyDates(browser, base) {
   console.log("\n4. The safety report's dates");
   const { page, calls, close } = await open(browser, base + "/safety.html", {
-    respond: () => ({ status: 200, body: { success: true, reference: "AE-TEST" } })
+    respond: () => ({ status: 200, body: { ok: true, reference: "AE-TEST", emailed: true } })
   });
   const attempt = async (first, reaction) => {
     await page.evaluate(
