@@ -48,9 +48,26 @@ export function stripeFetch(env, pathAndQuery, options = {}) {
 
 /** GET a Stripe resource. Returns the parsed body, or null on any failure. */
 export async function stripeGet(env, pathAndQuery) {
-  const res = await stripeFetch(env, pathAndQuery);
+  let res;
+  try {
+    res = await stripeFetch(env, pathAndQuery);
+  } catch (err) {
+    console.error(
+      `stripe: GET ${pathAndQuery} network failure:`,
+      err && err.message ? err.message : err
+    );
+    return null;
+  }
   if (!res || !res.ok) return null;
-  return res.json();
+  try {
+    return await res.json();
+  } catch (err) {
+    console.error(
+      `stripe: GET ${pathAndQuery} invalid JSON:`,
+      err && err.message ? err.message : err
+    );
+    return null;
+  }
 }
 
 /**
@@ -130,10 +147,18 @@ export async function stripePostDetailed(env, pathname, params, idempotencyKey) 
  */
 export async function deleteCoupon(env, couponId) {
   if (!couponId) return true;
-  const res = await stripeFetch(env, `/coupons/${encodeURIComponent(couponId)}`, {
-    method: "DELETE"
-  });
-  return Boolean(res && (res.ok || res.status === 404));
+  try {
+    const res = await stripeFetch(env, `/coupons/${encodeURIComponent(couponId)}`, {
+      method: "DELETE"
+    });
+    return Boolean(res && (res.ok || res.status === 404));
+  } catch (err) {
+    console.error(
+      `stripe: DELETE /coupons/${couponId} network failure:`,
+      err && err.message ? err.message : err
+    );
+    return false;
+  }
 }
 
 /**
@@ -158,10 +183,22 @@ export async function deactivatePromotionCode(env, promoId) {
  */
 export async function expireSession(env, sessionId) {
   if (!sessionId) return false;
-  const res = await stripeFetch(env, `/checkout/sessions/${encodeURIComponent(sessionId)}/expire`, {
-    method: "POST"
-  });
-  return Boolean(res && res.ok);
+  try {
+    const res = await stripeFetch(
+      env,
+      `/checkout/sessions/${encodeURIComponent(sessionId)}/expire`,
+      {
+        method: "POST"
+      }
+    );
+    return Boolean(res && res.ok);
+  } catch (err) {
+    console.error(
+      `stripe: POST /checkout/sessions/${sessionId}/expire network failure:`,
+      err && err.message ? err.message : err
+    );
+    return false;
+  }
 }
 
 /**
@@ -172,11 +209,20 @@ export async function expireSession(env, sessionId) {
  */
 export async function cancelPaymentIntent(env, paymentIntentId) {
   if (!paymentIntentId) return false;
-  const res = await stripeFetch(
-    env,
-    `/payment_intents/${encodeURIComponent(paymentIntentId)}/cancel`,
-    { method: "POST" }
-  );
+  let res;
+  try {
+    res = await stripeFetch(
+      env,
+      `/payment_intents/${encodeURIComponent(paymentIntentId)}/cancel`,
+      { method: "POST" }
+    );
+  } catch (err) {
+    console.error(
+      `stripe: POST /payment_intents/${paymentIntentId}/cancel network failure:`,
+      err && err.message ? err.message : err
+    );
+    return false;
+  }
   if (!res) return false;
   if (res.ok) return true;
   if (res.status === 400) {
