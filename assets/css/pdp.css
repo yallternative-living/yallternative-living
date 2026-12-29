@@ -1582,7 +1582,6 @@ a.pdp-ritual-item-name:focus-visible {
   color: var(--paper);
   font-weight: 700;
   font-size: 1rem;
-  -moz-appearance: textfield;
   appearance: textfield;
 }
 .pdp-qty-input:focus-visible {
@@ -1591,7 +1590,7 @@ a.pdp-ritual-item-name:focus-visible {
 }
 .pdp-qty-input::-webkit-outer-spin-button,
 .pdp-qty-input::-webkit-inner-spin-button {
-  -webkit-appearance: none;
+  appearance: none;
   margin: 0;
 }
 .pdp-wish-btn {
@@ -1602,9 +1601,9 @@ a.pdp-ritual-item-name:focus-visible {
   right: auto;
   width: 48px;
   min-height: 48px;
-  border: 1.5px solid var(--control-border);
+  border: 1px solid var(--hide);
   border-radius: 999px;
-  background: var(--ink-2);
+  background: transparent;
   color: var(--paper);
   display: inline-flex;
   align-items: center;
@@ -1673,6 +1672,14 @@ a.pdp-ritual-item-name:focus-visible {
 .pdp-policy-link {
   font-size: 0.82rem;
   margin: 8px 0 0;
+}
+
+@media (max-width: 1024px), (pointer: coarse) {
+  .pdp-policy-link a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch-target-min, 44px);
+  }
 }
 .pdp-etsy-proof {
   font-size: 0.85rem;

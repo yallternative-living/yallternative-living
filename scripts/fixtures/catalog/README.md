@@ -14,6 +14,16 @@ deep-links, merchant feeds, search ranking, and the four-question allergen quiz.
 `past` so calendar, deep-link, and workshop tests stay deterministic even when
 the live schedule has no upcoming dates booked.
 
+`search-data.js` uses the Batch 25 runtime hydration IIFE emitted by
+`scripts/build-site-data.js`, reading `window.YL_PRODUCTS` and
+`window.YL_EVENTS` at load time to hydrate `products` (including bundles) and
+`events` with `productOverlays` and `bundleOverlays`. Any suite that loads
+`scripts/fixtures/catalog/search-data.js` MUST seed `window.YL_PRODUCTS` from
+`scripts/fixtures/catalog/products.json` and `window.YL_EVENTS` from
+`scripts/fixtures/catalog/events.json` first; when those globals are unset,
+`window.YL_SEARCH_INDEX.products` and `window.YL_SEARCH_INDEX.events` evaluate
+to `[]`.
+
 Those suites used to read the live files, with today's prices, toggles, counts,
 and stock written into their assertions. `npm test` is also what
 `.github/workflows/cms-publish.yml` runs before it publishes a save from `/admin`,

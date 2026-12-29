@@ -3711,6 +3711,178 @@ async function testStateDocsSync() {
   }
 }
 
+async function testSharedStripeOrderHelpers() {
+  console.log("\n--- shared Stripe order lookup helpers (workers/routes/stripe.js) ---");
+  const {
+    STRIPE_API_BASE,
+    STRIPE_API_VERSION,
+    fetchStripeOrder,
+    isOrderId,
+    isPaymentIntentId,
+    isSessionId,
+    isStrictSessionId,
+    stripeGetDetailed
+  } = await import("../workers/routes/stripe.js");
+
+  // ID format validators: loose vs strict session IDs and PaymentIntent IDs
+  assert(isSessionId("cs_test_12345678"), "loose isSessionId accepts cs_test_...");
+  assert(isSessionId("cs_custom_12345678"), "loose isSessionId preserves cs_... compatibility");
+  assert(isStrictSessionId("cs_live_12345678"), "isStrictSessionId accepts cs_live_...");
+  assert(
+    !isStrictSessionId("cs_custom_12345678"),
+    "isStrictSessionId rejects non-(live|test) session prefixes"
+  );
+  assert(
+    !isSessionId("cs_test_bad_under", { strict: true }),
+    "strict isSessionId rejects underscores in session suffix"
+  );
+  assert(isPaymentIntentId("pi_3abcDEF_12345"), "isPaymentIntentId accepts pi_... IDs");
+  assert(
+    isOrderId("cs_custom_12345678") && !isOrderId("cs_custom_12345678", { strict: true }),
+    "isOrderId forwards strict option to session validation"
+  );
+
+  // stripeGetDetailed: fetchImpl override precedence and status preservation
+  const calls = [];
+  const env = {
+    STRIPE_SECRET_KEY: "sk_test_shared",
+    fetchImpl: async (url, init) => {
+      calls.push({ source: "env", url, init });
+      return { ok: true, status: 200, json: async () => ({ id: "cs_test_env00001" }) };
+    }
+  };
+  const envRes = await stripeGetDetailed(env, "/checkout/sessions/cs_test_env00001");
+  eq(envRes.ok, true, "stripeGetDetailed uses env.fetchImpl by default");
+  eq(envRes.status, 200, "stripeGetDetailed preserves 200 status");
+  eq(calls[0].init.method, "GET", "stripeGetDetailed sends GET");
+  eq(
+    calls[0].init.headers["Stripe-Version"],
+    STRIPE_API_VERSION,
+    "stripeGetDetailed pins STRIPE_API_VERSION"
+  );
+
+  const overrideRes = await stripeGetDetailed(env, "/checkout/sessions/cs_test_override", {
+    fetchImpl: async (url) => {
+      calls.push({ source: "override", url });
+      return {
+        ok: false,
+        status: 404,
+        json: async () => ({ error: { code: "resource_missing", type: "invalid_request_error" } })
+      };
+    }
+  });
+  eq(calls[1].source, "override", "stripeGetDetailed prefers options.fetchImpl over env.fetchImpl");
+  eq(overrideRes.ok, false, "stripeGetDetailed marks 404 as not ok");
+  eq(overrideRes.status, 404, "stripeGetDetailed preserves HTTP 404");
+  eq(overrideRes.errorCode, "resource_missing", "stripeGetDetailed extracts Stripe error code");
+
+  const origErr = console.error;
+  console.error = () => {};
+  let netRes;
+  try {
+    netRes = await stripeGetDetailed(env, "/checkout/sessions/cs_test_netfail1", {
+      fetchImpl: async () => {
+        throw new Error("socket hang up");
+      }
+    });
+  } finally {
+    console.error = origErr;
+  }
+  eq(netRes.ok, false, "stripeGetDetailed catches network failure");
+  eq(netRes.status, 0, "stripeGetDetailed returns status 0 on network failure");
+  eq(netRes.errorCode, "network_error", "stripeGetDetailed tags network_error");
+
+  // fetchStripeOrder: invalid ID, missing key, expand variants, not_found mappings, paid/complete
+  const invalidStrict = await fetchStripeOrder(env, "cs_custom_12345678", {
+    strictSessionId: true
+  });
+  eq(invalidStrict.reason, "invalid_id", "fetchStripeOrder enforces strictSessionId");
+
+  const missingKey = await fetchStripeOrder({}, "cs_test_12345678");
+  eq(missingKey.reason, "missing_key", "fetchStripeOrder reports missing_key when secret absent");
+
+  const requestedUrls = [];
+  const captureFetch =
+    (payload, status = 200) =>
+    async (url) => {
+      requestedUrls.push(url);
+      return { ok: status >= 200 && status < 300, status, json: async () => payload };
+    };
+
+  // No expand for order-summary style call
+  const noExpand = await fetchStripeOrder(env, "cs_test_paid0001", {
+    fetchImpl: captureFetch({
+      id: "cs_test_paid0001",
+      status: "complete",
+      payment_status: "paid"
+    }),
+    strictSessionId: true,
+    requirePaidComplete: true
+  });
+  eq(noExpand.ok, true, "fetchStripeOrder returns ok for paid, complete session");
+  eq(
+    requestedUrls[requestedUrls.length - 1],
+    `${STRIPE_API_BASE}/checkout/sessions/cs_test_paid0001`,
+    "fetchStripeOrder omits query string when no expand is requested"
+  );
+
+  // Per-caller paymentIntentExpand only expands on PaymentIntents
+  const piExpanded = await fetchStripeOrder(env, "pi_test_expr0001", {
+    fetchImpl: captureFetch({
+      id: "pi_test_expr0001",
+      status: "succeeded",
+      metadata: { yl_checkout_flow: "express" }
+    }),
+    paymentIntentExpand: ["latest_charge"],
+    requirePaidComplete: true
+  });
+  eq(piExpanded.ok, true, "fetchStripeOrder returns ok for succeeded express PaymentIntent");
+  eq(
+    requestedUrls[requestedUrls.length - 1],
+    `${STRIPE_API_BASE}/payment_intents/pi_test_expr0001?expand[]=latest_charge`,
+    "fetchStripeOrder appends paymentIntentExpand on PaymentIntent requests"
+  );
+
+  // Non-express PaymentIntent -> not_found
+  const nonExpress = await fetchStripeOrder(env, "pi_test_nonexpr1", {
+    fetchImpl: captureFetch({
+      id: "pi_test_nonexpr1",
+      status: "succeeded",
+      metadata: { yl_checkout_flow: "other" }
+    })
+  });
+  eq(nonExpress.reason, "not_found", "fetchStripeOrder rejects non-express PaymentIntents");
+
+  // Unpaid session with requirePaidComplete -> not_found
+  const unpaid = await fetchStripeOrder(env, "cs_test_unpaid01", {
+    fetchImpl: captureFetch({
+      id: "cs_test_unpaid01",
+      status: "open",
+      payment_status: "unpaid"
+    }),
+    requirePaidComplete: true
+  });
+  eq(unpaid.reason, "not_found", "fetchStripeOrder rejects unpaid/open session when required");
+
+  // 200 with obj.error or mismatched id -> not_found
+  const mismatched = await fetchStripeOrder(env, "cs_test_want0001", {
+    fetchImpl: captureFetch({ id: "cs_test_other001" })
+  });
+  eq(mismatched.reason, "not_found", "fetchStripeOrder rejects mismatched obj.id");
+
+  const payloadError = await fetchStripeOrder(env, "cs_test_err00001", {
+    fetchImpl: captureFetch({ error: { message: "bad" } })
+  });
+  eq(payloadError.reason, "not_found", "fetchStripeOrder maps 200 obj.error to not_found");
+
+  // 503 -> stripe_error with preserved status
+  const outage = await fetchStripeOrder(env, "cs_test_50300001", {
+    fetchImpl: captureFetch({}, 503)
+  });
+  eq(outage.reason, "stripe_error", "fetchStripeOrder maps 503 to stripe_error");
+  eq(outage.status, 503, "fetchStripeOrder preserves 503 status");
+}
+
 /* ==========================================================================
    Runner
    ========================================================================== */
@@ -3729,6 +3901,7 @@ async function testStateDocsSync() {
   await testMagicLink(makeDb);
   await testRateLimit();
   await testStripeOrders(makeDb);
+  await testSharedStripeOrderHelpers();
   await testMigrations();
   testWranglerConfig();
   resetSchemaMemo();

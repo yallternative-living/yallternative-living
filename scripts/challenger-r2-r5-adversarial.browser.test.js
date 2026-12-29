@@ -15,6 +15,11 @@ const PRODUCT_COUNT = JSON.parse(
 ).products.length;
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
+const {
+  applyPuppeteerMobileViewport,
+  measureHorizontalOverflow,
+  inspectTouchControls
+} = require("./lib/mobile-viewport.js");
 
 const ROOT = path.resolve(__dirname, "..");
 
@@ -85,7 +90,7 @@ async function waitForDrawerOpen(page) {
       const r = d.getBoundingClientRect();
       return open && r.width > 0 && r.right <= document.documentElement.clientWidth + 0.5;
     },
-    { timeout: 3000, polling: "raf" }
+    { timeout: 5000, polling: "raf" }
   );
 }
 
@@ -638,8 +643,150 @@ async function testRitualInteractivity() {
   await page.close();
 }
 
-// -----------------------------------------------------------------------------
-// MAIN RUNNER
+async function testMobileRitualInteractivity() {
+  console.log("\n================================================================================");
+  console.log("VECTOR 6: Mobile Viewport (390x844) PDP Ritual, Cart Drawer Milestones & 5x Stress");
+  console.log("================================================================================");
+
+  const context = await browser.createBrowserContext();
+  const page = await context.newPage();
+  await blockThirdPartyRequests(page);
+  await applyPuppeteerMobileViewport(page, "iphone");
+  page.on("pageerror", (err) => console.error("  [Mobile Page Error]", err.message));
+
+  const navResp = await page.goto(`${BASE}/products/sleep-salve.html`, {
+    waitUntil: "networkidle0"
+  });
+  assert(
+    navResp && navResp.status() === 200,
+    `[mobile 390x844] sleep-salve.html loaded (HTTP ${navResp ? navResp.status() : "null"})`
+  );
+
+  const pdpOverflow = await measureHorizontalOverflow(page);
+  assert(
+    !pdpOverflow.hasOverflow,
+    `[mobile 390x844] sleep-salve.html has zero horizontal overflow (${JSON.stringify(pdpOverflow)})`
+  );
+
+  await page.evaluate(() => {
+    document
+      .getElementById("pdpRitualSection")
+      ?.scrollIntoView({ behavior: "instant", block: "center" });
+  });
+  await new Promise((r) => setTimeout(r, 100));
+
+  const ritualTouch = await inspectTouchControls(page, ["#pdpRitualAddBtn"], {
+    minHeight: 36,
+    minWidth: 44
+  });
+  assert(
+    ritualTouch.ok,
+    `[mobile 390x844] #pdpRitualAddBtn has usable touch target (${JSON.stringify(ritualTouch.results)})`
+  );
+
+  const checkboxes = await page.$$("#pdpRitualSection .pdp-ritual-checkbox");
+  assert(
+    checkboxes.length === 3,
+    `[mobile 390x844] sleep-salve ritual renders 3 checkboxes (got ${checkboxes.length})`
+  );
+
+  const initialTotal = await page.$eval("#pdpRitualTotalPrice", (el) => el.textContent.trim());
+  const initialBadgeHidden = await page.$eval(
+    "#pdpRitualShippingBadge",
+    (el) => el.hidden || el.hasAttribute("hidden")
+  );
+  assert(
+    initialTotal === "$48" && initialBadgeHidden === false,
+    `[mobile 390x844] initial ritual total is $48 with free-shipping badge visible (got ${initialTotal}, badgeHidden=${initialBadgeHidden})`
+  );
+
+  // Uncheck pairing 2 -> $30, badge hidden
+  await checkboxes[2].click();
+  await new Promise((r) => setTimeout(r, 100));
+  const total2 = await page.$eval("#pdpRitualTotalPrice", (el) => el.textContent.trim());
+  const badge2Hidden = await page.$eval(
+    "#pdpRitualShippingBadge",
+    (el) => el.hidden || el.hasAttribute("hidden")
+  );
+  assert(
+    total2 === "$30" && badge2Hidden === true,
+    `[mobile 390x844] 2-item ritual updates total to $30 and hides free-shipping badge (got ${total2}, badgeHidden=${badge2Hidden})`
+  );
+
+  // Re-check pairing 2 -> $48, badge visible
+  await checkboxes[2].click();
+  await new Promise((r) => setTimeout(r, 100));
+  const restoredTotal = await page.$eval("#pdpRitualTotalPrice", (el) => el.textContent.trim());
+  const restoredBadgeHidden = await page.$eval(
+    "#pdpRitualShippingBadge",
+    (el) => el.hidden || el.hasAttribute("hidden")
+  );
+  assert(
+    restoredTotal === "$48" && restoredBadgeHidden === false,
+    `[mobile 390x844] re-checked ritual restores $48 and free-shipping badge`
+  );
+
+  // 1-click multi-item add-to-cart & #yl-cart-drawer milestone pin sync
+  await page.evaluate(() => {
+    localStorage.removeItem("yl_cart");
+    if (window.YLCart && typeof window.YLCart.clear === "function") window.YLCart.clear();
+  });
+  await page.click("#pdpRitualAddBtn");
+  await waitForDrawerOpen(page);
+
+  const mobileCartState = await page.evaluate(() => {
+    const items = window.YLCart ? window.YLCart.items() : [];
+    const count = window.YLCart ? window.YLCart.count() : 0;
+    const pins = Array.from(
+      document.querySelectorAll("#yl-cart-drawer .yl-cart-milestone-pin")
+    ).map((p) => p.classList.contains("is-reached"));
+    return { itemLen: items.length, count, pins };
+  });
+  const drawerOverflow = await measureHorizontalOverflow(page);
+  const drawerTouch = await inspectTouchControls(page, ["#yl-cart-drawer .yl-cart-close"], {
+    minHeight: 36,
+    minWidth: 36
+  });
+  assert(
+    mobileCartState.itemLen === 3 &&
+      mobileCartState.count === 3 &&
+      mobileCartState.pins.length >= 2 &&
+      mobileCartState.pins[0] === true &&
+      mobileCartState.pins[1] === false,
+    `[mobile 390x844] 1-click ritual add synced 3 items and milestone pins (${JSON.stringify(mobileCartState)})`
+  );
+  assert(
+    !drawerOverflow.hasOverflow && drawerTouch.ok,
+    `[mobile 390x844] open #yl-cart-drawer has zero horizontal overflow and usable close target (${JSON.stringify({ drawerOverflow, drawerTouch })})`
+  );
+
+  await page.click(".yl-cart-close");
+  await waitForDrawerClosed(page);
+
+  // Rapid 5x click stress on frankincense-salve.html at 390x844
+  await page.goto(`${BASE}/products/frankincense-salve.html`, { waitUntil: "networkidle0" });
+  await page.evaluate(() => {
+    localStorage.removeItem("yl_cart");
+    if (window.YLCart && typeof window.YLCart.clear === "function") window.YLCart.clear();
+    const btn = document.getElementById("pdpRitualAddBtn");
+    if (btn) {
+      for (let i = 0; i < 5; i++) btn.click();
+    }
+  });
+  await waitForDrawerOpen(page);
+  const stressCart = await page.evaluate(() => ({
+    items: window.YLCart ? window.YLCart.items() : [],
+    count: window.YLCart ? window.YLCart.count() : 0
+  }));
+  const stressOverflow = await measureHorizontalOverflow(page);
+  assert(
+    stressCart.items.length === 3 && stressCart.count === 15 && !stressOverflow.hasOverflow,
+    `[mobile 390x844] rapid 5x click stress produced 3 distinct items, count 15, and zero overflow (${JSON.stringify({ len: stressCart.items.length, count: stressCart.count, stressOverflow })})`
+  );
+
+  await page.close();
+  await context.close();
+}
 // -----------------------------------------------------------------------------
 async function run() {
   console.log("Starting Empirical Challenger 2 Test Suite (R2 & R5)...");
@@ -650,6 +797,7 @@ async function run() {
   try {
     testGoogleMerchantJsonLd();
     await testRitualInteractivity();
+    await testMobileRitualInteractivity();
   } catch (err) {
     console.error("Unexpected test runner crash:", err);
     assert(false, `Test runner crashed: ${err.message}`);

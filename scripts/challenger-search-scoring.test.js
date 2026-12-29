@@ -12,6 +12,7 @@
  * Run: node scripts/challenger-search-scoring.test.js
  */
 
+const fs = require("fs");
 const path = require("path");
 const assert = require("assert");
 const { performance } = require("perf_hooks");
@@ -23,8 +24,8 @@ const { createMockElement } = require("./lib/mock-dom.js");
 
 const mockDocument = {
   documentElement: createMockElement("html"),
-  getElementById: () => createMockElement("div"),
-  querySelector: () => createMockElement("div"),
+  getElementById: () => null,
+  querySelector: () => null,
   querySelectorAll: () => [],
   createElement: (tag) => createMockElement(tag),
   body: createMockElement("body"),
@@ -43,6 +44,16 @@ global.window = mockWindow;
 global.document = mockDocument;
 global.localStorage = mockWindow.localStorage;
 global.navigator = { userAgent: "node", platform: "MacIntel" };
+
+// Seed fixture catalog and events globals before loading the hydrated search index
+const fixtureProducts = JSON.parse(
+  fs.readFileSync(path.join(ROOT, "scripts", "fixtures", "catalog", "products.json"), "utf8")
+);
+const fixtureEvents = JSON.parse(
+  fs.readFileSync(path.join(ROOT, "scripts", "fixtures", "catalog", "events.json"), "utf8")
+);
+mockWindow.YL_PRODUCTS = structuredClone(fixtureProducts);
+mockWindow.YL_EVENTS = structuredClone(fixtureEvents);
 
 // Load search index data & main.js
 require(path.join(ROOT, "scripts", "fixtures", "catalog", "search-data.js"));
@@ -749,7 +760,7 @@ it("Executes 10,000 diverse synthetic queries with average latency < 1.0ms per q
 console.log("\n--- 7. Shop-Grid Synonym Table: Adversarial & Precision ---");
 
 function loadShopGridSearchEngine() {
-  const src = fs.readFileSync(path.join(ROOT, "assets", "js", "main.js"), "utf8");
+  const src = fs.readFileSync(path.join(ROOT, "assets", "js", "shop-filters.js"), "utf8");
   const startMarker = "var STOPWORDS = new Set([";
   const fnMarker = "function matchesQuery(p, qContext) {";
   const startIdx = src.indexOf(startMarker);
@@ -815,7 +826,6 @@ function loadShopGridSearchEngine() {
   };
 }
 
-const fs = require("fs");
 const { engine: shopEngine, productData: shopProducts } = loadShopGridSearchEngine();
 
 function shopRank(query) {

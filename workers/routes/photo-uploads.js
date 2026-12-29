@@ -68,7 +68,7 @@ export function bytesToBase64(bytes) {
   let binary = "";
   for (let i = 0; i < bytes.length; i += CHUNK) {
     const slice = bytes.subarray(i, Math.min(i + CHUNK, bytes.length));
-    binary += String.fromCharCode.apply(null, slice);
+    binary += String.fromCharCode(...slice);
   }
   return btoa(binary);
 }
@@ -160,6 +160,9 @@ export async function encodeValidatedPhotos(files, filenamePrefix = "photo") {
 
   for (let i = 0; i < list.length; i++) {
     const file = list[i];
+    if (!file || typeof file.arrayBuffer !== "function") {
+      throw new ClientError("Invalid photo upload.", 400);
+    }
     const declaredMime = String(file.type || "")
       .trim()
       .toLowerCase();

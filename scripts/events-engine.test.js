@@ -49,7 +49,10 @@ global.localStorage = mockLocalStorage;
 global.navigator = { userAgent: "node" };
 
 const main = require("../assets/js/main.js");
-const mainSource = fs.readFileSync(path.join(__dirname, "..", "assets/js/main.js"), "utf8");
+const mainSource =
+  fs.readFileSync(path.join(__dirname, "..", "assets/js/main.js"), "utf8") +
+  "\n" +
+  fs.readFileSync(path.join(__dirname, "..", "assets/js/events-engine.js"), "utf8");
 const shippedEventsData = JSON.parse(
   fs.readFileSync(path.join(__dirname, "../assets/data/events.json"), "utf8")
 );

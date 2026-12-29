@@ -136,15 +136,23 @@
 
   /**
    * Subscribes to same-tab expired-session events. Returns an unsubscribe function.
+   * When ignoreSource is provided, events whose detail.source matches it are skipped.
    */
-  function onSessionExpired(handler, target) {
+  function onSessionExpired(handler, target, ignoreSource) {
     if (typeof handler !== "function") return function () {};
     var win = resolveWindow(target);
     if (!win || typeof win.addEventListener !== "function") return function () {};
-    win.addEventListener(SESSION_EXPIRED_EVENT, handler);
+    var listener = ignoreSource
+      ? function (ev) {
+          var detail = ev && ev.detail ? ev.detail : {};
+          if (detail.source === ignoreSource) return;
+          handler(ev);
+        }
+      : handler;
+    win.addEventListener(SESSION_EXPIRED_EVENT, listener);
     return function () {
       if (typeof win.removeEventListener === "function") {
-        win.removeEventListener(SESSION_EXPIRED_EVENT, handler);
+        win.removeEventListener(SESSION_EXPIRED_EVENT, listener);
       }
     };
   }

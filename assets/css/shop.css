@@ -100,6 +100,7 @@
       & input {
         padding: 8px 14px 8px 38px;
         font-size: 0.88rem;
+        border-radius: var(--radius);
       }
     }
     & .shop-controls-actions {
@@ -129,10 +130,8 @@
     }
     & #filterRow {
       grid-column: 1 / -1;
-      flex-wrap: nowrap;
-      overflow-x: auto;
-      gap: 6px;
-      scrollbar-width: none;
+      flex-wrap: wrap;
+      gap: 6px 8px;
       & .filter-pill {
         padding: 5px 12px;
         font-size: 0.75rem;
@@ -151,7 +150,9 @@
   .shop-controls .shop-sort select,
   .shop-search input,
   #shopFilterOpenBtn,
-  .shop-sort select {
+  .shop-sort select,
+  #scentSelect,
+  .shop-sheet-group-scent select {
     min-height: var(--touch-target-min, 44px);
   }
 }
@@ -264,8 +265,6 @@
   }
 
   & select {
-    -webkit-appearance: none;
-    -moz-appearance: none;
     appearance: none; /* Standard unprefixed appearance */
     background: var(--ink-2)
       url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%2393571b'/%3E%3C/svg%3E")

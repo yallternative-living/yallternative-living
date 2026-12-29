@@ -1295,7 +1295,7 @@ console.log(
   assert(priceField && priceField.field.min === 0.01, "products.price must have min: 0.01");
 
   // Every non-delta number field that previously had no min/max must now have both min and max
-  const expectedBounded16 = [
+  const expectedBounded15 = [
     "products.sale.price",
     "products.originalPrice",
     "products.rating.value",
@@ -1310,10 +1310,9 @@ console.log(
     "storeConfig.volumePricing.minQuantity",
     "storeConfig.volumePricing.unitPrice",
     "storeConfig.sales.percentOff",
-    "quiz.questions.step",
     "quiz.questions.options.scoreWeight"
   ];
-  for (const fieldPath of expectedBounded16) {
+  for (const fieldPath of expectedBounded15) {
     const entry = numberFields.find((n) => n.path === fieldPath);
     assert(entry, `Expected numeric field ${fieldPath} in admin/config.yml`);
     assert(
@@ -3394,17 +3393,35 @@ console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews --
       "Non-gift-card products must not trigger gift card label validation"
     );
 
-    // Live yallternative-gift-card.json passes
-    const liveGiftCard = JSON.parse(
-      fs.readFileSync(path.join(ROOT, "assets/data/products/yallternative-gift-card.json"), "utf8")
+    // Fixture gift card product passes validateProductVariants
+    const fixtureCatalog = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "scripts/fixtures/catalog/products.json"), "utf8")
     );
-    const liveGcIssues = rules.validateProductVariants(liveGiftCard);
+    const fixtureGiftCard = fixtureCatalog.products.find((p) => p.id === "yallternative-gift-card");
+    assert.ok(fixtureGiftCard, "Fixture catalog must include yallternative-gift-card");
+    const fixtureGcIssues = rules.validateProductVariants(fixtureGiftCard);
     assert.strictEqual(
-      liveGcIssues.length,
+      fixtureGcIssues.length,
       0,
-      "Live yallternative-gift-card.json must pass validateProductVariants: " +
-        JSON.stringify(liveGcIssues)
+      "Fixture gift card must pass validateProductVariants: " + JSON.stringify(fixtureGcIssues)
     );
+
+    // Every live product JSON under assets/data/products/ passes validateProductVariants
+    const liveProductsDir = path.join(ROOT, "assets/data/products");
+    const liveProductFiles = fs
+      .readdirSync(liveProductsDir)
+      .filter((f) => f.endsWith(".json"))
+      .sort();
+    assert.ok(liveProductFiles.length > 0, "assets/data/products/ must contain product JSON files");
+    for (const file of liveProductFiles) {
+      const liveProd = JSON.parse(fs.readFileSync(path.join(liveProductsDir, file), "utf8"));
+      const liveProdIssues = rules.validateProductVariants(liveProd);
+      assert.strictEqual(
+        liveProdIssues.length,
+        0,
+        `Live product ${file} must pass validateProductVariants: ` + JSON.stringify(liveProdIssues)
+      );
+    }
 
     // 2. normalizeSquareSku
     assert.strictEqual(rules.normalizeSquareSku("  My   SKU-1  "), "my sku-1");

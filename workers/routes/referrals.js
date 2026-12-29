@@ -55,8 +55,8 @@ import {
   buyerEmailOf,
   createPromotionCode,
   deactivatePromotionCode,
+  fetchStripeOrder,
   resolveSessionPromoIds,
-  stripeFetch,
   stripeGet
 } from "./stripe.js";
 import { retentionConfig } from "./retention-emails.js";
@@ -69,8 +69,6 @@ export const REFERRAL_FRIEND_MAX_REDEMPTIONS = 25;
 export const REFERRAL_REWARD_DAYS = 30;
 
 const ORDERS_SESSION_PURPOSE = "orders-session";
-const SESSION_ID_RE = /^cs_(live|test)_[A-Za-z0-9]{8,255}$/;
-const PAYMENT_INTENT_ID_RE = /^pi_[A-Za-z0-9_]{8,255}$/;
 
 export function buildReferralShareUrl(siteOrigin, code) {
   const origin = resolveSiteOrigin(siteOrigin);
@@ -208,29 +206,20 @@ async function resolveBuyerEmailFromSession(env, rawId) {
   const key = env && env.STRIPE_SECRET_KEY;
   if (!key) return { status: 503, error: "Referral links are temporarily unavailable." };
 
-  if (PAYMENT_INTENT_ID_RE.test(rawId)) {
-    const res = await stripeFetch(
-      env,
-      `/payment_intents/${encodeURIComponent(rawId)}?expand[]=latest_charge`,
-      { method: "GET", fetchImpl: env && env.fetchImpl }
-    );
-    if (!res || !res.ok) {
-      if (res && (res.status === 404 || res.status === 400)) {
-        return { status: 404, error: "not_found" };
-      }
-      throw new Error(`referrals: Stripe returned ${res ? res.status : "no response"}.`);
-    }
-    const pi = await res.json();
+  const lookup = await fetchStripeOrder(env, rawId, {
+    strictSessionId: true,
+    paymentIntentExpand: ["latest_charge"],
+    requirePaidComplete: true
+  });
+  if (!lookup.ok) {
+    if (lookup.reason === "invalid_id") return { status: 400, error: "invalid_session_id" };
+    if (lookup.reason === "not_found") return { status: 404, error: "not_found" };
+    throw new Error(`referrals: Stripe returned ${lookup.status || "no response"}.`);
+  }
+
+  if (lookup.kind === "payment_intent") {
+    const pi = lookup.order;
     const meta = (pi && pi.metadata) || {};
-    if (
-      !pi ||
-      pi.error ||
-      pi.id !== rawId ||
-      pi.status !== "succeeded" ||
-      meta.yl_checkout_flow !== "express"
-    ) {
-      return { status: 404, error: "not_found" };
-    }
     const charge = pi.latest_charge && typeof pi.latest_charge === "object" ? pi.latest_charge : null;
     if (charge && (charge.refunded === true || charge.disputed === true)) {
       return { status: 404, error: "not_found" };
@@ -246,30 +235,7 @@ async function resolveBuyerEmailFromSession(env, rawId) {
     return email ? { status: 200, email } : { status: 404, error: "not_found" };
   }
 
-  if (!SESSION_ID_RE.test(rawId)) {
-    return { status: 400, error: "invalid_session_id" };
-  }
-
-  const res = await stripeFetch(env, `/checkout/sessions/${encodeURIComponent(rawId)}`, {
-    method: "GET",
-    fetchImpl: env && env.fetchImpl
-  });
-  if (!res || !res.ok) {
-    if (res && (res.status === 404 || res.status === 400)) {
-      return { status: 404, error: "not_found" };
-    }
-    throw new Error(`referrals: Stripe returned ${res ? res.status : "no response"}.`);
-  }
-  const session = await res.json();
-  if (!session || session.error || session.id !== rawId) {
-    return { status: 404, error: "not_found" };
-  }
-  const paid =
-    session.payment_status === "paid" || session.payment_status === "no_payment_required";
-  if (!paid || session.status !== "complete") {
-    return { status: 404, error: "not_found" };
-  }
-  const email = buyerEmailOf(session);
+  const email = buyerEmailOf(lookup.order);
   return email ? { status: 200, email } : { status: 404, error: "not_found" };
 }
 

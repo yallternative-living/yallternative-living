@@ -131,6 +131,14 @@
   text-decoration: underline;
 }
 
+@media (max-width: 1024px), (pointer: coarse) {
+  .recently-viewed-title a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch-target-min, 44px);
+  }
+}
+
 .recently-viewed-foot {
   margin-top: auto;
   display: flex;

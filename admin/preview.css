@@ -122,10 +122,11 @@ body {
   opacity: 1 !important;
   transform: none !important;
   visibility: visible !important;
-  background: var(--card-bg);
+  background: var(--ink-2);
   color: var(--paper);
   border: 1px solid var(--hide);
 }
+
 
 /* Treat links in the preview card as inert preview elements */
 .cms-preview-card-wrap a {
@@ -1969,9 +1970,8 @@ body {
   }
 
   .card-title-link,
-  .card-body p,
   .price {
-    color: #231d19;
+    color: var(--paper);
   }
 
   .cms-preview-card-wrap > .cms-banner-draft {

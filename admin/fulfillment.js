@@ -31,6 +31,12 @@
 (function () {
   "use strict";
 
+  var sharedFulfillment =
+    (typeof window !== "undefined" && window.YL_ORDER_FULFILLMENT) ||
+    (typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require("../assets/js/order-fulfillment.js")
+      : {});
+
   var CSV_HEADERS = [
     "Date",
     "Order ID",
@@ -59,14 +65,10 @@
   function safeHttpUrl(value) {
     if (typeof value !== "string") return "";
     var trimmed = value.trim();
-    if (!trimmed) return "";
     if (!/^https?:\/\//i.test(trimmed)) return "";
-    try {
-      var parsed = new URL(trimmed);
-      return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.href : "";
-    } catch (e) {
-      return "";
-    }
+    return typeof sharedFulfillment.safeHttpUrl === "function"
+      ? sharedFulfillment.safeHttpUrl(trimmed)
+      : "";
   }
 
   function timestampToDate(raw) {
@@ -101,15 +103,9 @@
       typeof currency === "string" && /^[a-zA-Z]{3}$/.test(currency.trim())
         ? currency.trim().toUpperCase()
         : "USD";
-    try {
-      return new Intl.NumberFormat("en-US", {
-        style: "currency",
-        currency: code
-      }).format(cents / 100);
-    } catch (e) {
-      /* fall back to USD prefix below */
-    }
-    return "$" + (cents / 100).toFixed(2);
+    return typeof sharedFulfillment.formatOrderAmount === "function"
+      ? sharedFulfillment.formatOrderAmount(cents, code) || "$?"
+      : "$" + (cents / 100).toFixed(2);
   }
 
   function formatUsdPlain(amountCents) {
@@ -119,10 +115,9 @@
   }
 
   function shortOrderRef(sessionId) {
-    var raw = String(sessionId || "").trim();
-    if (!raw) return "";
-    var tail = raw.split("_").pop() || raw;
-    return tail.length > 12 ? tail.slice(-12) : tail;
+    return typeof sharedFulfillment.shortOrderRef === "function"
+      ? sharedFulfillment.shortOrderRef(sessionId)
+      : "";
   }
 
   function orderEmail(order) {
@@ -703,9 +698,7 @@
   var secondaryActionsEl = document.getElementById("fulfillment-secondary-actions");
   var exportCsvBtn = document.getElementById("fulfillment-export-csv");
   var packingSlipEl = document.getElementById("packing-slip-sheet");
-  var tabButtons = workspace
-    ? Array.from(workspace.querySelectorAll('[role="tab"]'))
-    : [];
+  var tabButtons = workspace ? Array.from(workspace.querySelectorAll('[role="tab"]')) : [];
   var chipButtons = statusChipsWrap
     ? Array.from(statusChipsWrap.querySelectorAll("[data-status-filter]"))
     : [];
@@ -713,26 +706,7 @@
     ? Array.from(inventoryChipsWrap.querySelectorAll("[data-inventory-filter]"))
     : [];
 
-  /** Where Sveltia CMS keeps the signed-in user. See readGitHubToken(). */
-  var USER_STORAGE_KEY = "sveltia-cms.user";
-
-  var cachedAdminSession = null;
-
-  function getAdminSession() {
-    if (typeof window !== "undefined" && window && window.YL_ADMIN_SESSION) {
-      return window.YL_ADMIN_SESSION;
-    }
-    if (cachedAdminSession) return cachedAdminSession;
-    if (typeof require === "function") {
-      try {
-        cachedAdminSession = require("./admin-session.js");
-        return cachedAdminSession;
-      } catch (e) {
-        return null;
-      }
-    }
-    return null;
-  }
+  var adminSession = window.YL_ADMIN_SESSION || null;
 
   var SIGN_IN_LINK =
     '<a href="/admin/" class="fulfillment-btn fulfillment-btn--primary" data-fulfillment-close>Go to CMS Sign-In</a>';
@@ -816,23 +790,16 @@
    * @returns {string|null} the token, or null whenever there is not a usable one
    */
   function readGitHubToken() {
-    var session = getAdminSession();
-    if (session && typeof session.readSveltiaToken === "function") {
-      return session.readSveltiaToken();
-    }
-    return null;
+    return adminSession ? adminSession.readSveltiaToken() : null;
   }
 
   function notifyAdminSessionExpired(status, token) {
-    if (status !== 401) return;
-    var session = getAdminSession();
-    if (session && typeof session.notifySessionExpired === "function") {
-      session.notifySessionExpired({
-        source: "fulfillment",
-        status: 401,
-        token: token || ""
-      });
-    }
+    if (status !== 401 || !adminSession) return;
+    adminSession.notifySessionExpired({
+      source: "fulfillment",
+      status: 401,
+      token: token || ""
+    });
   }
 
   function wipeWorkspacePii() {
@@ -854,9 +821,8 @@
   }
 
   function handleSessionReset() {
-    var session = getAdminSession();
-    if (session && typeof session.resetSessionAndReload === "function") {
-      session.resetSessionAndReload({ beforeReload: wipeWorkspacePii });
+    if (adminSession) {
+      adminSession.resetSessionAndReload({ beforeReload: wipeWorkspacePii });
       return;
     }
     wipeWorkspacePii();
@@ -1496,7 +1462,6 @@
     var cleaned = false;
     var printMediaQuery = null;
     var mediaListenerAttached = false;
-    var usesLegacyMediaListener = false;
 
     function onPrintMediaChange(event) {
       if (event && !event.matches) {
@@ -1516,16 +1481,8 @@
       window.removeEventListener("pagehide", cleanup);
       if (printMediaQuery && mediaListenerAttached) {
         mediaListenerAttached = false;
-        if (
-          !usesLegacyMediaListener &&
-          typeof printMediaQuery.removeEventListener === "function"
-        ) {
+        if (typeof printMediaQuery.removeEventListener === "function") {
           printMediaQuery.removeEventListener("change", onPrintMediaChange);
-        } else if (
-          usesLegacyMediaListener &&
-          typeof printMediaQuery.removeListener === "function"
-        ) {
-          printMediaQuery.removeListener(onPrintMediaChange);
         }
       }
     }
@@ -1536,15 +1493,9 @@
     if (typeof window.matchMedia === "function") {
       try {
         printMediaQuery = window.matchMedia("print");
-        if (printMediaQuery) {
-          if (typeof printMediaQuery.addEventListener === "function") {
-            printMediaQuery.addEventListener("change", onPrintMediaChange);
-            mediaListenerAttached = true;
-          } else if (typeof printMediaQuery.addListener === "function") {
-            printMediaQuery.addListener(onPrintMediaChange);
-            mediaListenerAttached = true;
-            usesLegacyMediaListener = true;
-          }
+        if (printMediaQuery && typeof printMediaQuery.addEventListener === "function") {
+          printMediaQuery.addEventListener("change", onPrintMediaChange);
+          mediaListenerAttached = true;
         }
       } catch (e) {
         printMediaQuery = null;
@@ -1709,14 +1660,15 @@
       );
       if (form) {
         var nextFocus =
-          form.querySelector('input[name="tracking"]') || form.querySelector('button[type="submit"]');
+          form.querySelector('input[name="tracking"]') ||
+          form.querySelector('button[type="submit"]');
         if (nextFocus && typeof nextFocus.focus === "function") {
           nextFocus.focus();
         }
       }
     }
 
-    Array.prototype.forEach.call(actionBtns, function (btn) {
+    Array.from(actionBtns).forEach(function (btn) {
       btn.addEventListener("click", function () {
         pendingAction = btn.getAttribute("data-hold-action") || "";
         lastTriggerBtn = btn;
@@ -2069,7 +2021,7 @@
 
   function resolveNextCardFocusTarget(removedCard) {
     if (!container || !removedCard) return null;
-    var cards = Array.prototype.slice.call(container.querySelectorAll(".card"));
+    var cards = Array.from(container.querySelectorAll(".card"));
     var idx = cards.indexOf(removedCard);
     if (idx === -1) return null;
     for (var i = idx + 1; i < cards.length; i++) {
@@ -2971,21 +2923,23 @@
     // plus a lightly debounced observer (500ms) so typing in the CMS editor
     // never runs synchronous localStorage.getItem + JSON.parse per keystroke.
     window.addEventListener("storage", function (event) {
-      if (!event || !event.key || event.key === USER_STORAGE_KEY) {
+      var userStorageKey = adminSession && adminSession.USER_STORAGE_KEY;
+      if (!event || !event.key || (userStorageKey && event.key === userStorageKey)) {
         syncAuthState();
       }
     });
-    var adminSession = getAdminSession();
-    if (adminSession && typeof adminSession.onSessionExpired === "function") {
-      adminSession.onSessionExpired(function (event) {
-        var detail = event && event.detail ? event.detail : {};
-        if (detail.source === "fulfillment") return;
-        wipeWorkspacePii();
-        syncToggleVisibility(Boolean(readGitHubToken()));
-        if (isOpen) {
-          showSignInNeeded(EXPIRED_HEADING, EXPIRED_TEXT, { mode: "expired" });
-        }
-      });
+    if (adminSession) {
+      adminSession.onSessionExpired(
+        function () {
+          wipeWorkspacePii();
+          syncToggleVisibility(Boolean(readGitHubToken()));
+          if (isOpen) {
+            showSignInNeeded(EXPIRED_HEADING, EXPIRED_TEXT, { mode: "expired" });
+          }
+        },
+        null,
+        "fulfillment"
+      );
     }
     window.addEventListener("focus", syncAuthState);
     document.addEventListener("visibilitychange", function () {

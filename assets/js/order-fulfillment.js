@@ -48,6 +48,11 @@
     }
   }
 
+  function shortOrderRef(sessionId) {
+    var clean = String(sessionId || "").replace(/[^A-Za-z0-9]/g, "");
+    return clean ? clean.slice(-8).toUpperCase() : "";
+  }
+
   function formatOrderPlacedAt(seconds, locale) {
     var n = Number(seconds);
     if (!isFinite(n) || n <= 0) return "";
@@ -822,6 +827,7 @@
   var api = {
     safeHttpUrl: safeHttpUrl,
     formatOrderAmount: formatOrderAmount,
+    shortOrderRef: shortOrderRef,
     formatOrderPlacedAt: formatOrderPlacedAt,
     parseTrackingInfo: parseTrackingInfo,
     formatDate: formatDate,

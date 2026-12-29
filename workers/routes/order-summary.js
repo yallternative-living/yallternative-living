@@ -39,12 +39,9 @@
 import { json, readJson, clientIp } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { deliveryKindOf, deliveryKindOfPaymentIntent } from "../state/stripe-orders.js";
-import { stripeFetch } from "./stripe.js";
+import { fetchStripeOrder, isOrderId } from "./stripe.js";
 
 export const ORDER_SUMMARY_RATE_LIMIT = { limit: 10, period: 60 };
-
-const SESSION_ID_RE = /^cs_(live|test)_[A-Za-z0-9]{8,255}$/;
-const PAYMENT_INTENT_ID_RE = /^pi_[A-Za-z0-9_]{8,255}$/;
 
 const NOT_FOUND_BODY = { found: false, error: "not_found" };
 
@@ -69,37 +66,31 @@ export async function handleOrderSummary(request, env, origin) {
   const rawId = String(
     body.sessionId || body.session_id || body.paymentIntentId || body.payment_intent || ""
   ).trim();
-  const isSession = SESSION_ID_RE.test(rawId);
-  const isPaymentIntent = !isSession && PAYMENT_INTENT_ID_RE.test(rawId);
-  if (!isSession && !isPaymentIntent) {
+  if (!isOrderId(rawId, { strict: true })) {
     return json({ found: false, error: "invalid_session_id" }, 400, origin, env);
   }
 
-  const key = env && env.STRIPE_SECRET_KEY;
-  if (!key) throw new Error("order-summary: STRIPE_SECRET_KEY is not configured.");
-
-  if (isPaymentIntent) {
-    const res = await stripeFetch(env, `/payment_intents/${encodeURIComponent(rawId)}`, {
-      method: "GET",
-      fetchImpl: env && env.fetchImpl
-    });
-    if (!res || !res.ok) {
-      if (res && (res.status === 404 || res.status === 400)) {
-        return json(NOT_FOUND_BODY, 404, origin, env);
-      }
-      throw new Error(`order-summary: Stripe returned ${res ? res.status : "no response"}.`);
+  // Unknown id is a 404 from Stripe; a malformed one a 400. Anything else
+  // (rotated key, Stripe outage, rate limit) is an internal failure -- throw
+  // so the router logs it and answers a generic 500, instead of telling the
+  // shopper their order does not exist.
+  const lookup = await fetchStripeOrder(env, rawId, {
+    strictSessionId: true,
+    requirePaidComplete: true
+  });
+  if (!lookup.ok) {
+    if (lookup.reason === "missing_key") {
+      throw new Error("order-summary: STRIPE_SECRET_KEY is not configured.");
     }
-    const pi = await res.json();
-    const meta = (pi && pi.metadata) || {};
-    if (
-      !pi ||
-      pi.error ||
-      pi.id !== rawId ||
-      pi.status !== "succeeded" ||
-      meta.yl_checkout_flow !== "express"
-    ) {
+    if (lookup.reason === "not_found") {
       return json(NOT_FOUND_BODY, 404, origin, env);
     }
+    throw new Error(`order-summary: Stripe returned ${lookup.status || "no response"}.`);
+  }
+
+  if (lookup.kind === "payment_intent") {
+    const pi = lookup.order;
+    const meta = (pi && pi.metadata) || {};
     let giftCardApplied = 0;
     if (typeof meta.gift_card_redemptions === "string" && meta.gift_card_redemptions.trim()) {
       try {
@@ -148,33 +139,7 @@ export async function handleOrderSummary(request, env, origin) {
     );
   }
 
-  const sessionId = rawId;
-  const res = await stripeFetch(env, `/checkout/sessions/${encodeURIComponent(sessionId)}`, {
-    method: "GET",
-    fetchImpl: env && env.fetchImpl
-  });
-
-  if (!res || !res.ok) {
-    // Unknown id is a 404 from Stripe; a malformed one a 400. Anything else
-    // (rotated key, Stripe outage, rate limit) is an internal failure -- throw
-    // so the router logs it and answers a generic 500, instead of telling the
-    // shopper their order does not exist.
-    if (res && (res.status === 404 || res.status === 400)) {
-      return json(NOT_FOUND_BODY, 404, origin, env);
-    }
-    throw new Error(`order-summary: Stripe returned ${res ? res.status : "no response"}.`);
-  }
-
-  const session = await res.json();
-  if (!session || session.error || session.id !== sessionId) {
-    return json(NOT_FOUND_BODY, 404, origin, env);
-  }
-
-  const paid =
-    session.payment_status === "paid" || session.payment_status === "no_payment_required";
-  if (!paid || session.status !== "complete") {
-    return json(NOT_FOUND_BODY, 404, origin, env);
-  }
+  const session = lookup.order;
 
   const totalDetails = session.total_details || {};
   const metadata = session.metadata || {};

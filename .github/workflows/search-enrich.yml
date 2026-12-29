@@ -137,15 +137,18 @@ jobs:
       # NO CHROME. Every step below is Node-only: the site build renders no
       # pages, the enrichment bot makes one HTTPS call, and `npm test` runs the
       # unit pool plus the static QA gate, both of which exclude the
-      # `*.browser.test.js` suites. So the shared action is used with
-      # chrome: false, which is exactly `setup-node` + `npm ci` with
-      # PUPPETEER_SKIP_DOWNLOAD -- the ~150MB Chromium download is skipped and
-      # the install order that matters for the Chrome case still applies here.
-      - uses: ./.github/actions/setup-site
+      # `*.browser.test.js` suites. Setting PUPPETEER_SKIP_DOWNLOAD skips
+      # Puppeteer's ~150MB Chromium download.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: steps.check-diff.outputs.should_run == 'true'
         with:
           node-version: "24.20.0"
-          chrome: "false"
+          cache: "npm"
+
+      - run: npm ci
+        if: steps.check-diff.outputs.should_run == 'true'
+        env:
+          PUPPETEER_SKIP_DOWNLOAD: "true"
 
       # The same build Netlify runs, minus optimize-images (every AVIF/WebP
       # variant is committed and this job must not commit image files) and

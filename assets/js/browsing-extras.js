@@ -21,8 +21,11 @@
     variantSelectHTML,
     addToCartHTML,
     cardHasPicker,
-    isSoldOutProduct
+    isSoldOutProduct,
+    i18nTr,
+    onLang
   }) => {
+    var tr = typeof i18nTr === "function" ? i18nTr : (k, v, fb) => fb;
     var initHoverPrefetch = () => {
       if (typeof document === "undefined" || typeof window === "undefined") {
         return {
@@ -429,13 +432,13 @@
       }
 
       var catLabels = {
-        apparel: "Apparel",
-        salves: "Salves & Balms",
-        body: "Body & Skin",
-        soaks: "Soaks",
-        potions: "Potions & Spellwork",
-        ritual: "Ritual & Home",
-        "gift-cards": "Gift Cards"
+        apparel: tr("shop.apparel", null, "Apparel"),
+        salves: tr("shop.salvesBalms", null, "Salves & Balms"),
+        body: tr("shop.bodySkin", null, "Body & Skin"),
+        soaks: tr("shop.soaks", null, "Soaks"),
+        potions: tr("shop.potionsSpellwork", null, "Potions & Spellwork"),
+        ritual: tr("shop.ritualHome", null, "Ritual & Home"),
+        "gift-cards": tr("shop.giftCards", null, "Gift Cards")
       };
 
       var liveRvMap = getProductMap();
@@ -478,7 +481,9 @@
               ? addToCartHTML(liveRvProd, "recently-viewed-btn", { notifyOnly: true })
               : '<a href="' +
                 pdpUrl +
-                '" class="btn btn-outline btn-sm recently-viewed-btn">View</a>';
+                '" class="btn btn-outline btn-sm recently-viewed-btn">' +
+                attrEsc(tr("shop.view", null, "View")) +
+                "</a>";
 
           return (
             '<div class="card recently-viewed-card' +
@@ -635,6 +640,12 @@
 
       renderRecentlyViewedCarousel();
     };
+
+    if (typeof onLang === "function") {
+      onLang(() => {
+        if (renderedIds.size) renderRecentlyViewedCarousel();
+      });
+    }
 
     return {
       initHoverPrefetch,

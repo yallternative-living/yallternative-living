@@ -20,6 +20,11 @@ const fs = require("fs");
 const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const {
+  applyPuppeteerMobileViewport,
+  measureHorizontalOverflow,
+  inspectTouchControls
+} = require("./lib/mobile-viewport.js");
 
 function createTestServer() {
   // serve.js's server, not a copy of path.join(ROOT, req.url): the copy that
@@ -380,6 +385,112 @@ async function runChallenger2Tests() {
     pass(
       "Brand Glossary terms ('Y'allternative Living', 'Landrum, SC', product names) remain protected in Spanish DOM."
     );
+
+    /* =========================================================================
+       SECTION 5B: MOBILE VIEWPORT (390x844) LANGUAGE SWITCHING, PERSISTENCE & ?lang=es
+       ========================================================================= */
+    console.log(
+      "\n--- 5b. Testing Mobile Viewport (390x844) Language Switching, Persistence & Privacy ---"
+    );
+    {
+      const mobileContext = await browser.createBrowserContext();
+      const mobilePage = await mobileContext.newPage();
+      await applyPuppeteerMobileViewport(mobilePage, "iphone");
+
+      const mobileRequests = [];
+      mobilePage.on("request", (req) => mobileRequests.push(req.url()));
+
+      await mobilePage.goto(`${baseUrl}/index.html`, { waitUntil: "networkidle0" });
+      const homeOverflow = await measureHorizontalOverflow(mobilePage);
+      assert(
+        !homeOverflow.hasOverflow,
+        `[mobile 390x844] index.html has zero horizontal overflow (${JSON.stringify(homeOverflow)})`
+      );
+      const navToggleTouch = await inspectTouchControls(mobilePage, [".nav-toggle"], {
+        minHeight: 36,
+        minWidth: 36
+      });
+      assert(
+        navToggleTouch.ok,
+        `[mobile 390x844] .nav-toggle has usable touch target (${JSON.stringify(navToggleTouch.results)})`
+      );
+      await mobilePage.click(".nav-toggle");
+      await mobilePage.waitForSelector("#mobileLangSelect", { visible: true, timeout: 5000 });
+      const langSelectTouch = await inspectTouchControls(mobilePage, ["#mobileLangSelect"], {
+        minHeight: 36,
+        minWidth: 44
+      });
+      assert(
+        langSelectTouch.ok,
+        `[mobile 390x844] #mobileLangSelect has usable touch target (${JSON.stringify(langSelectTouch.results)})`
+      );
+
+      // Switch to Spanish via #mobileLangSelect
+      await mobilePage.select("#mobileLangSelect", "es");
+      await mobilePage.waitForFunction(
+        () =>
+          window.YL_TRANSLATOR &&
+          window.YL_TRANSLATOR.getCurrentLanguage() === "es" &&
+          document.documentElement.getAttribute("lang") === "es",
+        { timeout: 10000 }
+      );
+      const mobileEsState = await mobilePage.evaluate(() => ({
+        stored: localStorage.getItem("yl-lang"),
+        selectVal: document.getElementById("mobileLangSelect")
+          ? document.getElementById("mobileLangSelect").value
+          : null,
+        cookie: document.cookie
+      }));
+      assert(
+        mobileEsState.stored === "es" && mobileEsState.selectVal === "es",
+        `[mobile 390x844] #mobileLangSelect persisted 'es' (${JSON.stringify(mobileEsState)})`
+      );
+      assert(
+        !mobileEsState.cookie.includes("googtrans"),
+        "[mobile 390x844] zero googtrans cookies after mobile language switch"
+      );
+      const mobileGtReqs = mobileRequests.filter(
+        (u) => u.includes("translate.google") || u.includes("translate-pa.googleapis")
+      );
+      assert(
+        mobileGtReqs.length === 0,
+        `[mobile 390x844] zero Google Translate requests (${JSON.stringify(mobileGtReqs)})`
+      );
+
+      // Navigate to /shop.html on mobile and confirm persistence + zero overflow
+      await mobilePage.goto(`${baseUrl}/shop.html`, { waitUntil: "networkidle0" });
+      await mobilePage.waitForFunction(
+        () => window.YL_TRANSLATOR && window.YL_TRANSLATOR.getCurrentLanguage() === "es",
+        { timeout: 10000 }
+      );
+      const mobileShopOverflow = await measureHorizontalOverflow(mobilePage);
+      assert(
+        !mobileShopOverflow.hasOverflow,
+        `[mobile 390x844] Spanish shop.html has zero horizontal overflow (${JSON.stringify(mobileShopOverflow)})`
+      );
+
+      // Direct ?lang=es navigation on mobile
+      await mobilePage.evaluate(() => localStorage.removeItem("yl-lang"));
+      await mobilePage.goto(`${baseUrl}/shop.html?lang=es`, { waitUntil: "networkidle0" });
+      await mobilePage.waitForFunction(
+        () => window.YL_TRANSLATOR && window.YL_TRANSLATOR.getCurrentLanguage() === "es",
+        { timeout: 10000 }
+      );
+      const mobileUrlLangState = await mobilePage.evaluate(() => ({
+        htmlLang: document.documentElement.getAttribute("lang"),
+        selectVal: document.getElementById("mobileLangSelect")
+          ? document.getElementById("mobileLangSelect").value
+          : null
+      }));
+      assert(
+        mobileUrlLangState.htmlLang === "es" && mobileUrlLangState.selectVal === "es",
+        `[mobile 390x844] /shop.html?lang=es initializes Spanish and syncs #mobileLangSelect (${JSON.stringify(mobileUrlLangState)})`
+      );
+      pass(
+        "[mobile 390x844] Mobile language switching via #mobileLangSelect, persistence, privacy, and ?lang=es passed with zero overflow."
+      );
+      await mobileContext.close();
+    }
 
     /* =========================================================================
        SECTION 6: OFFLINE TRANSLATION SUPPORT VIA SERVICE WORKER CACHE

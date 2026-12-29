@@ -1135,6 +1135,7 @@
                 type: "button",
                 className: "card-gallery-dot" + (idx === activeIdx ? " active" : ""),
                 "aria-label": "View photo " + (idx + 1) + " of " + resolvedImages.length,
+                "aria-pressed": idx === activeIdx ? "true" : "false",
                 onClick: function (e) {
                   preventLinkClick(e);
                   self.setState({ activeImageIndex: idx });
@@ -1476,6 +1477,13 @@
       // 11. Collapsible PDP Details Preview
       var pdpDetailsEl = renderPdpDetailsSection(data);
 
+      var mediaImg = h("img", {
+        src: currentImage.src,
+        alt: currentImage.alt,
+        loading: "lazy"
+      });
+      var mediaContent = galleryDots ? hDiv("card-gallery", mediaImg, galleryDots) : mediaImg;
+
       // Assemble Product Card + PDP Details
       return renderPreviewShell(
         this,
@@ -1485,15 +1493,7 @@
           h(
             "article",
             { className: "card" },
-            hDiv("card-media",
-              h("img", {
-                src: currentImage.src,
-                alt: currentImage.alt,
-                loading: "lazy"
-              }),
-              cardFlagEl,
-              galleryDots
-            ),
+            hDiv("card-media", mediaContent, cardFlagEl),
             hDiv("card-body",
               hDiv("cms-card-eyebrow-row",
                 hSpan("card-cat", catLabel),
@@ -3110,7 +3110,7 @@
         hSpan("cms-journal-tag", typeLabel),
         priceBadgeText ? hSpan("price", priceBadgeText) : null
       ),
-      h("h4", { className: "cms-event-name" }, (emoji ? emoji + " " : "") + name),
+      h("h4", { className: "cms-event-name" }, (kind !== "past" && emoji ? emoji + " " : "") + name),
       hDiv("cms-event-date", dateLabel),
       placeText ? hDiv("cms-event-place", placeText) : null,
       note ? hP("cms-mini-card-copy", note) : null,
@@ -3674,7 +3674,7 @@
         { eyebrow: "Switches & Branding", title: "Newsletter, Birthday Club & Brand" },
         hDiv("cms-card-grid",
           hDiv("cms-mini-card",
-            h("strong", null, safeString(site.newsletterTitle, "Join The Inner Circle")),
+            h("strong", null, safeString(site.newsletterTitle, "Get 10% Off Your First Order")),
             hP("cms-mini-card-copy", safeString(site.newsletterSubtext, "")),
             safeString(site.welcomeCode)
               ? hSpan("cms-journal-tag",
@@ -4130,7 +4130,7 @@
         eyebrow: safeString(sections.ugcEyebrow)
       },
       {
-        title: safeString(sections.faqTitle, safeString(sections.faqBannerTitle)),
+        title: safeString(sections.faqTitle),
         text: safeString(sections.faqText),
         eyebrow: safeString(sections.faqEyebrow)
       }
@@ -4258,6 +4258,12 @@
         ? resolveAssetUrl(getAsset, contact.image.trim())
         : null;
     var contactEmail = safeString(contact.email);
+    var namePlaceholder = safeString(contact.namePlaceholder, "Your name or handle");
+    var emailPlaceholder = safeString(contact.emailPlaceholder, "you@email.com");
+    var messagePlaceholder = safeString(
+      contact.messagePlaceholder,
+      "Got a custom salve blend in mind, need 50 favors for your gay wedding, or checking market stock before Saturday?"
+    );
     var directTitle = safeString(sections.directTitle);
     var findTitle = safeString(sections.findTitle);
     var findText1 = safeString(sections.findText1);
@@ -4287,7 +4293,18 @@
           h("strong", null, safeString(sections.formTitle, "Send a Message")),
           safeString(sections.formDesc)
             ? hP("cms-mini-card-copy", safeString(sections.formDesc))
-            : null
+            : null,
+          hDiv({ className: "cms-subblock", "data-contact-placeholders": "true" },
+            hP({ className: "cms-muted-note", "data-contact-placeholder": "name" },
+              "Name hint: " + namePlaceholder
+            ),
+            hP({ className: "cms-muted-note", "data-contact-placeholder": "email" },
+              "Email hint: " + emailPlaceholder
+            ),
+            hP({ className: "cms-muted-note", "data-contact-placeholder": "message" },
+              "Message hint: " + messagePlaceholder
+            )
+          )
         ),
         directTitle || contactEmail
           ? hDiv({ className: "cms-mini-card", "data-contact-card": "direct" },
