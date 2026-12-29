@@ -5127,6 +5127,11 @@ dialog.gift-modal::backdrop {
   line-height: 1;
   cursor: pointer;
   padding: 4px;
+  min-width: var(--touch-target-min, 44px);
+  min-height: var(--touch-target-min, 44px);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   transition: color 0.2s ease;
   z-index: 5;
 }
@@ -6280,6 +6285,15 @@ dialog.restock-alert-modal {
 
 .breadcrumb-nav .breadcrumb a:hover {
   text-decoration: underline;
+}
+
+@media (max-width: 1024px), (pointer: coarse) {
+  .breadcrumb-nav .breadcrumb a {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--touch-target-min, 44px);
+    min-height: var(--touch-target-min, 44px);
+  }
 }
 
 /* The message under a lookup or sign-up field. The class was on four

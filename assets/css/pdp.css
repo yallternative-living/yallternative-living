@@ -1673,6 +1673,14 @@ a.pdp-ritual-item-name:focus-visible {
   font-size: 0.82rem;
   margin: 8px 0 0;
 }
+
+@media (max-width: 1024px), (pointer: coarse) {
+  .pdp-policy-link a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch-target-min, 44px);
+  }
+}
 .pdp-etsy-proof {
   font-size: 0.85rem;
   color: var(--paper-dim);
