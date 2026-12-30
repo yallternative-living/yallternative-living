@@ -6650,6 +6650,7 @@
       i18nTplAttr: i18nTplAttr,
       i18nTr: i18nTr,
       variantAttrs: variantAttrs,
+      sizeStockLeft: sizeStockLeft,
       onLang: function (fn) {
         document.addEventListener("yl-language-changed", fn);
       },
