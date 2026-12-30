@@ -635,6 +635,236 @@ console.log("\n7. allergen exclusions & URL state helpers");
   );
 }
 
+console.log("\n8. bundle stock preservation & live onLang re-translation");
+{
+  const apothecaryQuiz = require("../assets/js/apothecary-quiz.js");
+  const attrEsc = (s) =>
+    String(s ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/"/g, "&quot;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;");
+  const cssAttrEsc = (s) => String(s ?? "").replace(/(["\\])/g, "\\$1");
+  const i18nVarsAttr = (v) => attrEsc(JSON.stringify(v));
+  const i18nTplAttr = (k, v) =>
+    ' data-i18n-tpl="' + k + '"' + (v ? ' data-i18n-vars="' + i18nVarsAttr(v) + '"' : "");
+
+  const runShowQuizResults = ({ products, bundles, translator }) => {
+    const stepEl = {
+      dataset: {},
+      style: { display: "block" },
+      querySelector: () => null,
+      querySelectorAll: () => []
+    };
+    const resultsEl = {
+      style: { display: "none" },
+      innerHTML: "",
+      addEventListener() {},
+      querySelector: () => null,
+      querySelectorAll: () => []
+    };
+    const listeners = {};
+    const quizSection = {
+      addEventListener(evt, fn) {
+        listeners[evt] = listeners[evt] || [];
+        listeners[evt].push(fn);
+      },
+      querySelector(sel) {
+        if (sel.includes('input[name="quiz-vibe"]:checked')) return { value: "gift" };
+        return null;
+      },
+      querySelectorAll(sel) {
+        if (sel === ".quiz-step") return [stepEl];
+        return [];
+      }
+    };
+    const prevById = stubDocument.getElementById;
+    const prevProducts = global.window.YL_PRODUCTS;
+    const prevContent = global.window.YL_CONTENT;
+    const prevTranslator = global.window.YL_TRANSLATOR;
+    let langHandler = null;
+
+    stubDocument.getElementById = (id) => {
+      if (id === "apothecary-quiz-section") return quizSection;
+      if (id === "quiz-results-container") return resultsEl;
+      return null;
+    };
+    global.window.YL_PRODUCTS = { products, bundles };
+    global.window.YL_CONTENT = {
+      quiz: {
+        questions: [
+          {
+            id: "vibe",
+            name: "quiz-vibe",
+            options: [
+              {
+                value: "gift",
+                label: "Gift",
+                recommendedBundleIds: bundles.map((b) => b.id),
+                matchBundles: true,
+                scoreWeight: 10
+              }
+            ]
+          }
+        ]
+      }
+    };
+    global.window.YL_TRANSLATOR = translator || null;
+
+    try {
+      const pMap = new Map(products.map((p) => [p.id, p]));
+      const quizMod = apothecaryQuiz({
+        attrEsc,
+        cssAttrEsc,
+        i18nVarsAttr,
+        i18nTplAttr,
+        i18nTr: (_k, _v, fb) => fb,
+        variantAttrs: () => "",
+        onLang: (fn) => {
+          langHandler = fn;
+        },
+        formatMoney: (n) => "$" + Number(n || 0).toFixed(2),
+        pictureHTML: () => "<img/>",
+        wireReveal: () => {},
+        rootAbsLink: (p) => "/" + p,
+        pricePrefixFrom: () => null,
+        priceFromHTML: (n) => "$" + Number(n || 0).toFixed(2),
+        getProductMap: () => pMap,
+        bundlePriceFor: (_b, sum) => sum,
+        getLoyaltyConfig: () => ({ enabled: false }),
+        loyaltyPointsForPrice: () => 0,
+        quizParamName: (q) => q.name
+      });
+      quizMod.initApothecaryQuiz();
+      // Trigger #quiz-submit-btn click to invoke showQuizResults.
+      const clickHandlers = listeners.click || [];
+      clickHandlers.forEach((fn) =>
+        fn({
+          detail: 0,
+          target: { closest: (sel) => (sel === "#quiz-submit-btn" ? {} : null) }
+        })
+      );
+      return { resultsEl, langHandler };
+    } finally {
+      stubDocument.getElementById = prevById;
+      global.window.YL_PRODUCTS = prevProducts;
+      global.window.YL_CONTENT = prevContent;
+      global.window.YL_TRANSLATOR = prevTranslator;
+    }
+  };
+
+  // 8a. Bundle with stock:0 and in-stock member must NOT be recommended over an in-stock product.
+  const memberInStock = {
+    id: "in-stock-salve",
+    name: "In-Stock Salve",
+    category: "salves",
+    price: 16,
+    stock: 5
+  };
+  const soldOutBundle = {
+    id: "sold-out-set",
+    name: "Sold-Out Gift Set",
+    bundlePrice: 30,
+    stock: 0,
+    productIds: ["in-stock-salve"]
+  };
+  const soldOutRun = runShowQuizResults({
+    products: [memberInStock],
+    bundles: [soldOutBundle]
+  });
+  assert(
+    soldOutRun.resultsEl.innerHTML.includes("In-Stock Salve") &&
+      !soldOutRun.resultsEl.innerHTML.includes("Sold-Out Gift Set"),
+    "bundle with stock:0 and in-stock members maps as unavailable so in-stock product wins",
+    soldOutRun.resultsEl.innerHTML
+  );
+
+  // Also verify rankQuizItems gives available:0 when stock:0 is preserved.
+  const directRank = main.rankQuizItems(
+    [{ options: [{ value: "a", recommendedBundleIds: ["sold-out-set"], scoreWeight: 20 }] }],
+    ["a"],
+    [memberInStock, Object.assign({}, soldOutBundle, { isBundle: true })]
+  );
+  assert(
+    directRank[0].item.id === "in-stock-salve" &&
+      directRank.find((r) => r.item.id === "sold-out-set").available === 0,
+    "sold-out bundle with preserved stock:0 receives available:0 in rankQuizItems"
+  );
+
+  // 8b. Bundle with positive finite stock and in-stock member preserves stock for data-item-max-quantity.
+  const finiteBundle = {
+    id: "finite-set",
+    name: "Finite Gift Set",
+    bundlePrice: 28,
+    stock: 4,
+    productIds: ["in-stock-salve"]
+  };
+  const finiteRun = runShowQuizResults({
+    products: [
+      { id: "in-stock-salve", name: "In-Stock Salve", category: "salves", price: 16, stock: 5 }
+    ],
+    bundles: [finiteBundle]
+  });
+  assert(
+    finiteRun.resultsEl.innerHTML.includes('data-item-id="bundle-finite-set"') &&
+      finiteRun.resultsEl.innerHTML.includes('data-item-max-quantity="4"'),
+    "in-stock bundle preserves positive finite stock for data-item-max-quantity",
+    finiteRun.resultsEl.innerHTML
+  );
+
+  // 8c. Bundle with positive stock but an out-of-stock member still maps to stock:0 (unavailable).
+  const outMember = {
+    id: "out-member",
+    name: "Out Member",
+    category: "salves",
+    price: 12,
+    stock: 0
+  };
+  const shortMemberBundle = {
+    id: "short-member-set",
+    name: "Short Member Set",
+    bundlePrice: 28,
+    stock: 6,
+    productIds: ["out-member"]
+  };
+  const shortRun = runShowQuizResults({
+    products: [memberInStock, outMember],
+    bundles: [shortMemberBundle]
+  });
+  assert(
+    shortRun.resultsEl.innerHTML.includes("In-Stock Salve") &&
+      !shortRun.resultsEl.innerHTML.includes("Short Member Set"),
+    "bundle with in-stock bundle inventory but an out-of-stock member still ranks unavailable",
+    shortRun.resultsEl.innerHTML
+  );
+
+  // 8d. Live language switch invokes YL_TRANSLATOR.translateTree on visible results container.
+  const translateCalls = [];
+  const translatorStub = {
+    getCurrentLanguage: () => "es",
+    translateTree(el, lang) {
+      translateCalls.push({ el, lang });
+    }
+  };
+  const langRun = runShowQuizResults({
+    products: [memberInStock],
+    bundles: [],
+    translator: translatorStub
+  });
+  const prevT = global.window.YL_TRANSLATOR;
+  global.window.YL_TRANSLATOR = translatorStub;
+  try {
+    langRun.langHandler({ detail: { lang: "es" } });
+  } finally {
+    global.window.YL_TRANSLATOR = prevT;
+  }
+  assert(
+    translateCalls.some((c) => c.el === langRun.resultsEl && c.lang === "es"),
+    "onLang invokes YL_TRANSLATOR.translateTree on visible quiz results container",
+    JSON.stringify(translateCalls.map((c) => c.lang))
+  );
+}
+
 if (process.env.QUIZ_TABLE) {
   console.log("\nEvery outcome:");
   for (const o of outcomes) {

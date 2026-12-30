@@ -67,6 +67,7 @@ import {
 import { bytesToHex, hexToBytes, hmacSha256, timingSafeEqualBytes } from "../state/crypto.js";
 import { buildLoyaltySnapshot } from "../state/loyalty.js";
 import {
+  canonicalEmailForDedupe,
   EMAIL_TOPICS,
   getEmailPreferences,
   hashEmail,
@@ -357,16 +358,20 @@ export function orderCodeEmail(code) {
 
 async function hasOrdersOrRewards(db, email, emailHash) {
   if (await hasOrders(db, emailHash)) return true;
+  const canonical = canonicalEmailForDedupe(email);
   const [ledgerRow, rewardRow, refRow] = await Promise.all([
     db.prepare("SELECT 1 FROM loyalty_ledger WHERE email = ? LIMIT 1").bind(email).first(),
     db.prepare("SELECT 1 FROM loyalty_rewards WHERE email = ? LIMIT 1").bind(email).first(),
-    db.prepare("SELECT 1 FROM referral_codes WHERE email_hash = ? LIMIT 1").bind(emailHash).first()
+    db
+      .prepare("SELECT 1 FROM referral_codes WHERE canonical_email = ? LIMIT 1")
+      .bind(canonical)
+      .first()
   ]);
   return Boolean(ledgerRow || rewardRow || refRow);
 }
 
 /**
- * Generates, hashes, stores, and emails a 10-minute 6-digit verification code
+ * Generates, hashes, emails, and stores a 10-minute 6-digit verification code
  * when the address has past orders or Alt-Points/referral records and is not
  * hard-bounced.
  *
@@ -388,6 +393,17 @@ export async function sendOrderCode(env, email, emailHash, now = Date.now()) {
   const nowSeconds = Math.floor(now / 1000);
   const expiresAt = nowSeconds + ORDERS_CODE_TTL_SECONDS;
 
+  const body = orderCodeEmail(code);
+  const delivery = await sendEmail(
+    env,
+    { from: fromAddress(env), to: email, reply_to: REPLY_TO, ...body },
+    `orders-code-${emailHash.slice(0, 12)}-${now}`
+  );
+  if (!delivery.ok) {
+    console.error(`orders: Resend refused the code email (${delivery.status})`);
+    return { sent: false, reason: "resend-refused" };
+  }
+
   await db
     .prepare(
       `INSERT INTO order_auth_codes (email_hash, code_hash, attempts, expires_at, created_at)
@@ -401,16 +417,6 @@ export async function sendOrderCode(env, email, emailHash, now = Date.now()) {
     .bind(emailHash, codeHash, expiresAt, nowSeconds)
     .run();
 
-  const body = orderCodeEmail(code);
-  const delivery = await sendEmail(
-    env,
-    { from: fromAddress(env), to: email, reply_to: REPLY_TO, ...body },
-    `orders-code-${emailHash.slice(0, 12)}-${now}`
-  );
-  if (!delivery.ok) {
-    console.error(`orders: Resend refused the code email (${delivery.status})`);
-    return { sent: false, reason: "resend-refused" };
-  }
   return { sent: true };
 }
 
