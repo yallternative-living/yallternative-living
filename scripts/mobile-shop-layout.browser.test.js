@@ -898,6 +898,78 @@ async function run() {
       }
     }
 
+    // 5b. Narrow mobile (320x568): wholesale CTA flex containers and buttons must not overflow
+    const narrowContext = await browser.newContext({
+      viewport: { width: 320, height: 568 },
+      isMobile: true,
+      hasTouch: true
+    });
+    const narrowPage = await narrowContext.newPage();
+    try {
+      await narrowPage.goto(emptyBase + "/shop.html", { waitUntil: "networkidle" });
+      const narrowOverflow = await measureHorizontalOverflow(narrowPage);
+      check(
+        "shop.html @320x568: zero document horizontal overflow",
+        !narrowOverflow.hasOverflow,
+        JSON.stringify(narrowOverflow)
+      );
+      const ctaMetrics = await narrowPage.evaluate(() => {
+        const actions = document.querySelector(".shop-cta-actions");
+        const row = document.querySelector(".shop-cta-btn-row");
+        const container = actions ? actions.closest(".container") : null;
+        const btns = Array.from(document.querySelectorAll(".shop-cta-actions .btn"));
+        const containerRect = container ? container.getBoundingClientRect() : null;
+        const actionsRect = actions ? actions.getBoundingClientRect() : null;
+        const rowRect = row ? row.getBoundingClientRect() : null;
+        return {
+          hasActions: Boolean(actions),
+          hasRow: Boolean(row),
+          btnCount: btns.length,
+          actionsScrollWidth: actions ? actions.scrollWidth : 0,
+          actionsClientWidth: actions ? actions.clientWidth : 0,
+          rowScrollWidth: row ? row.scrollWidth : 0,
+          rowClientWidth: row ? row.clientWidth : 0,
+          actionsRight: actionsRect ? Number(actionsRect.right.toFixed(2)) : 0,
+          rowRight: rowRect ? Number(rowRect.right.toFixed(2)) : 0,
+          containerRight: containerRect ? Number(containerRect.right.toFixed(2)) : 0,
+          btnsOverflow: btns
+            .filter((b) => {
+              const r = b.getBoundingClientRect();
+              return (
+                !actionsRect ||
+                r.left < actionsRect.left - 0.5 ||
+                r.right > actionsRect.right + 0.5 ||
+                b.scrollWidth > b.clientWidth + 1
+              );
+            })
+            .map((b) => ({
+              text: b.textContent.trim(),
+              left: Number(b.getBoundingClientRect().left.toFixed(2)),
+              right: Number(b.getBoundingClientRect().right.toFixed(2)),
+              scrollWidth: b.scrollWidth,
+              clientWidth: b.clientWidth
+            }))
+        };
+      });
+      check(
+        "shop.html @320x568: .shop-cta-actions has scrollWidth <= clientWidth",
+        ctaMetrics.hasActions && ctaMetrics.actionsScrollWidth <= ctaMetrics.actionsClientWidth,
+        JSON.stringify(ctaMetrics)
+      );
+      check(
+        "shop.html @320x568: .shop-cta-btn-row has scrollWidth <= clientWidth",
+        ctaMetrics.hasRow && ctaMetrics.rowScrollWidth <= ctaMetrics.rowClientWidth,
+        JSON.stringify(ctaMetrics)
+      );
+      check(
+        "shop.html @320x568: wholesale CTA buttons stay within .shop-cta-actions bounds",
+        ctaMetrics.btnCount >= 2 && ctaMetrics.btnsOverflow.length === 0,
+        JSON.stringify(ctaMetrics)
+      );
+    } finally {
+      await narrowContext.close();
+    }
+
     // 6. Desktop (1280x800, non-mobile/non-touch) preserves desktop input styling
     const dContext = await browser.newContext({
       viewport: { width: 1280, height: 800 },

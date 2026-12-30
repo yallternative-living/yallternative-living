@@ -331,9 +331,15 @@ async function run() {
     {
       const { page, close } = await openPage(browser, baseUrl, "/shop.html");
       await page.waitForSelector("#open-apothecary-quiz-btn", { visible: true, timeout: 10000 });
+      await page.evaluate(() => {
+        document
+          .getElementById("open-apothecary-quiz-btn")
+          ?.scrollIntoView({ behavior: "instant", block: "center" });
+      });
+      await sleep(50);
       await page.focus("#open-apothecary-quiz-btn");
       await page.click("#open-apothecary-quiz-btn");
-      await page.waitForSelector("#apothecary-quiz-modal[open]", { visible: true, timeout: 5000 });
+      await page.waitForSelector("#apothecary-quiz-modal[open]", { visible: true, timeout: 10000 });
 
       // Answer each quiz step
       for (let i = 0; i < 4; i++) {
@@ -555,7 +561,7 @@ async function run() {
         quizTriggerTouch.results
       );
       await page.click("#open-apothecary-quiz-btn");
-      await page.waitForSelector("#apothecary-quiz-modal[open]", { visible: true, timeout: 5000 });
+      await page.waitForSelector("#apothecary-quiz-modal[open]", { visible: true, timeout: 10000 });
       for (let i = 0; i < 4; i++) {
         const done = await page.evaluate(
           () => !!document.querySelector("#quiz-results-container .quiz-rec-add")

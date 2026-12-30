@@ -1477,6 +1477,168 @@ if (!cssFiles.length) {
   }
 }
 
+/* ---------- 8b) CSS typography legibility floor (>= 0.75rem / 12px) ---------- */
+section("CSS typography legibility floor (>= 0.75rem / 12px)");
+
+function splitCssTopLevelArgs(argStr) {
+  var args = [];
+  var depth = 0;
+  var cur = "";
+  for (var i = 0; i < argStr.length; i++) {
+    var ch = argStr[i];
+    if (ch === "(") {
+      depth++;
+      cur += ch;
+    } else if (ch === ")") {
+      depth = Math.max(0, depth - 1);
+      cur += ch;
+    } else if (ch === "," && depth === 0) {
+      args.push(cur.trim());
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.trim()) args.push(cur.trim());
+  return args;
+}
+
+function parseStaticFontSizePx(expr) {
+  var clean = expr.trim();
+  if (/^var\(\s*--font-size-micro(?:-mobile)?(?:\s*,\s*([^)]+))?\s*\)$/i.test(clean)) {
+    return 12;
+  }
+  if (/^0(?:px|rem|em|pt)?$/i.test(clean)) {
+    return 0;
+  }
+  var m = clean.match(/^([0-9]*\.?[0-9]+)(rem|px|pt|em)$/i);
+  if (!m) return null;
+  var n = parseFloat(m[1]);
+  var unit = m[2].toLowerCase();
+  if (unit === "rem" || unit === "em") return n * 16;
+  if (unit === "px") return n;
+  if (unit === "pt") return (n * 4) / 3;
+  return null;
+}
+
+function findSub12FontSizeHits(cssText, relPath) {
+  var hits = [];
+  var stripped = cssText.replace(/\/\*[\s\S]*?\*\//g, function (m) {
+    return m.replace(/[^\n]/g, " ");
+  });
+  var fluidRe = /\b[0-9]*\.?[0-9]+(?:cqi|cqw|vi|vw|svw|lvw|dvw)\b/i;
+  var declRe = /(?:^|[\s;{])font-size\s*:\s*([^;{}]+)/gi;
+  var m;
+  while ((m = declRe.exec(stripped)) !== null) {
+    var rawVal = m[1]
+      .replace(/\s*!important\s*$/i, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    var line = stripped
+      .slice(0, m.index + (m[0].length - m[0].trimStart().length))
+      .split("\n").length;
+    if (/^(?:inherit|initial|unset|revert)$/i.test(rawVal)) continue;
+
+    var clampMatch = rawVal.match(/^clamp\(([\s\S]+)\)$/i);
+    if (clampMatch) {
+      var clampArgs = splitCssTopLevelArgs(clampMatch[1]);
+      var clampMinPx = clampArgs.length >= 1 ? parseStaticFontSizePx(clampArgs[0]) : null;
+      if (clampMinPx === null || clampMinPx < 12) {
+        hits.push({
+          file: relPath,
+          line: line,
+          value: rawVal,
+          reason: "clamp() minimum must resolve to at least 0.75rem / 12px"
+        });
+      }
+      continue;
+    }
+
+    var maxMatch = rawVal.match(/^max\(([\s\S]+)\)$/i);
+    if (maxMatch) {
+      var maxArgs = splitCssTopLevelArgs(maxMatch[1]);
+      var hasValidFloor = maxArgs.some(function (arg) {
+        var px = parseStaticFontSizePx(arg);
+        return px !== null && px >= 12;
+      });
+      if (!hasValidFloor) {
+        hits.push({
+          file: relPath,
+          line: line,
+          value: rawVal,
+          reason: "max() must include a static floor of at least 0.75rem / 12px"
+        });
+      }
+      continue;
+    }
+
+    if (fluidRe.test(rawVal)) {
+      hits.push({
+        file: relPath,
+        line: line,
+        value: rawVal,
+        reason:
+          "unclamped container/viewport unit in font-size -- wrap in max(var(--font-size-micro), ...) or clamp(0.75rem, ...)"
+      });
+      continue;
+    }
+
+    var staticPx = parseStaticFontSizePx(rawVal);
+    if (staticPx !== null && staticPx > 0 && staticPx < 12) {
+      hits.push({
+        file: relPath,
+        line: line,
+        value: rawVal,
+        reason:
+          "resolves to " +
+          Number(staticPx.toFixed(2)) +
+          "px (< 12px / 0.75rem) -- use var(--font-size-micro)"
+      });
+    }
+  }
+  return hits;
+}
+
+if (!cssFiles.length) {
+  fail("CSS typography floor guard", "no CSS files found in assets/css/");
+} else {
+  var stylesRootText = fs.readFileSync(path.join(cssDir, "styles.css"), "utf8");
+  var hasMicroToken = /--font-size-micro\s*:\s*0\.75rem\s*;/.test(stylesRootText);
+  var hasMicroMobileAlias =
+    /--font-size-micro-mobile\s*:\s*var\(\s*--font-size-micro\s*\)\s*;/.test(stylesRootText);
+  if (hasMicroToken && hasMicroMobileAlias) {
+    ok(
+      "assets/css/styles.css defines --font-size-micro: 0.75rem and --font-size-micro-mobile alias"
+    );
+  } else {
+    fail(
+      "CSS typography floor token",
+      "assets/css/styles.css must define --font-size-micro: 0.75rem and --font-size-micro-mobile: var(--font-size-micro)"
+    );
+  }
+
+  var fontFloorHits = [];
+  cssFiles.forEach(function (fileName) {
+    var relPath = "assets/css/" + fileName;
+    var text = fs.readFileSync(path.join(cssDir, fileName), "utf8");
+    fontFloorHits = fontFloorHits.concat(findSub12FontSizeHits(text, relPath));
+  });
+  if (!fontFloorHits.length) {
+    ok(
+      "all font-size declarations meet the 0.75rem / 12px legibility floor (" +
+        cssFiles.length +
+        " stylesheets checked)"
+    );
+  } else {
+    fontFloorHits.forEach(function (hit) {
+      fail(
+        "CSS typography floor: " + hit.file + ":" + hit.line,
+        hit.reason + " (got: font-size: " + hit.value + ")"
+      );
+    });
+  }
+}
+
 /* ---------- 9) DOMAIN placeholder not shipped ---------- */
 section("Live-domain placeholder");
 var DOMAIN_PLACEHOLDER = "your-domain-here.com";
