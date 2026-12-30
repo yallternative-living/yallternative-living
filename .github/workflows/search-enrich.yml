@@ -351,19 +351,4 @@ jobs:
             echo "Nothing was declined -- no issue to file."
             exit 0
           fi
-          # Matched on the exact title rather than through GitHub's search
-          # syntax: the title contains a colon, which `in:title` reads as an
-          # operator, and a fuzzy match would comment on the wrong issue.
-          EXISTING=$(gh issue list --state open --limit 100 --json number,title | node -e '
-            let raw = "";
-            process.stdin.on("data", (c) => (raw += c));
-            process.stdin.on("end", () => {
-              const hit = JSON.parse(raw).find((i) => i.title === process.env.TITLE);
-              if (hit) console.log(hit.number);
-            });
-          ')
-          if [ -n "$EXISTING" ]; then
-            gh issue comment "$EXISTING" --body "$BODY"
-          else
-            gh issue create --title "$TITLE" --body "$BODY"
-          fi
+          printf '%s' "$BODY" | node scripts/upsert-gh-issue.js --title "$TITLE"
