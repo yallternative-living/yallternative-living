@@ -734,6 +734,20 @@ dialog.global-search-modal::backdrop {
   color: var(--paper);
 }
 
+@media (max-width: 1024px), (pointer: coarse) {
+  .search-empty-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--touch-target-min, 44px);
+    padding: 8px 14px;
+    line-height: 1.3;
+    text-align: center;
+    max-width: 100%;
+    border-radius: var(--radius-sm);
+  }
+}
+
 /* --- Modal Footer / Keyboard Shortcut Hints --- */
 .global-search-footer {
   display: flex;
