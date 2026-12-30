@@ -111,7 +111,8 @@ const liveChecks = [
     "Developer guides font, shipping, and CMS parity",
     docParity.checkDeveloperGuidesFontShippingCmsParity
   ],
-  ["Local QA & git hooks parity", docParity.checkLocalQaAndHooksParity]
+  ["Local QA & git hooks parity", docParity.checkLocalQaAndHooksParity],
+  ["CMS & README docs parity", docParity.checkCmsAndReadmeDocsParity]
 ];
 
 liveChecks.forEach(([name, checkFn]) => {
@@ -3811,7 +3812,232 @@ test("detects drift between package.json qa:local, test.yml, run-launch-checks.c
   });
 });
 
-test("node scripts/qa-check.js --hygiene-only runs all 31 parity checks and exits 0", () => {
+test("CMS & README docs parity passes on clean fixture and rejects stale docs and vacuous sources", () => {
+  function seedCmsReadmeFixture(dir) {
+    [
+      "README.md",
+      "docs/DEVELOPMENT.md",
+      "docs/EDITING-GUIDE.md",
+      ".github/workflows/cms-publish.yml",
+      "admin/config.yml",
+      "netlify.toml",
+      "index.html",
+      "package.json",
+      "scripts/sync-sveltia.js",
+      "admin/cms-validation-rules.js",
+      "admin/cms-labels.js",
+      "admin/help.html"
+    ].forEach((rel) => copyRel(dir, rel));
+  }
+
+  // Positive fixture passes
+  withTempDir((dir) => {
+    seedCmsReadmeFixture(dir);
+    const c = makeCollector();
+    docParity.checkCmsAndReadmeDocsParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion");
+  });
+
+  // Negative stale-doc rejection across all four contracts
+  const staleDocCases = [
+    {
+      name: "README.md reintroduces stale 1-2 minutes claim",
+      file: "README.md",
+      mutate: (s) =>
+        s.replace(
+          "waits **3 minutes** to batch consecutive saves into a single update, then runs automated checks and publishes the live site in about **5–10 minutes** (or click **Publish Now** in the bottom-right corner to bypass the 3-minute wait and publish right away).",
+          "rebuilds and reflects your changes in about 1-2 minutes."
+        ),
+      expectedTokens: ["README.md", ".github/workflows/cms-publish.yml", "1-2 minutes"]
+    },
+    {
+      name: "README.md omits Publish Now bypass",
+      file: "README.md",
+      mutate: (s) => s.replace("Publish Now", "immediate button"),
+      expectedTokens: ["README.md", "Publish Now"]
+    },
+    {
+      name: "README.md presents Journal as active without disabled/404 status",
+      file: "README.md",
+      mutate: (s) =>
+        s.replace(
+          /^\s*-\s+\*\*Journal[^\n]*/m,
+          "  - **Journal:** Publish blog posts, announcements, and story updates (one entry per post) with live preview links."
+        ),
+      expectedTokens: ["README.md", "netlify.toml", "disabled"]
+    },
+    {
+      name: "docs/DEVELOPMENT.md Section 2 presents journal/*.html as active",
+      file: "docs/DEVELOPMENT.md",
+      mutate: (s) =>
+        s.replace(
+          "plus generated products/*.html; optional journal/*.html when Journal is enabled)",
+          "plus generated products/*.html and journal/*.html)"
+        ),
+      expectedTokens: ["docs/DEVELOPMENT.md", "netlify.toml"]
+    },
+    {
+      name: "docs/DEVELOPMENT.md nav snippet restores active Journal link",
+      file: "docs/DEVELOPMENT.md",
+      mutate: (s) =>
+        s.replace(
+          "<!--YL:nav.journal--><!--/YL:nav.journal-->",
+          '<!--YL:nav.journal--><li><a href="journal.html">Journal</a></li><!--/YL:nav.journal-->'
+        ),
+      expectedTokens: ["docs/DEVELOPMENT.md", "index.html", "journal.html"]
+    },
+    {
+      name: "docs/DEVELOPMENT.md Section 20 reverts to scalar publish_mode",
+      file: "docs/DEVELOPMENT.md",
+      mutate: (s) =>
+        s.replace(
+          "configured in object form in `admin/config.yml` as\n`publish_mode:` with `type: editorial_workflow` and\n`allow_incomplete_drafts: false`",
+          "`publish_mode: editorial_workflow` in `admin/config.yml`"
+        ),
+      expectedTokens: ["docs/DEVELOPMENT.md", "admin/config.yml", "publish_mode"]
+    },
+    {
+      name: "docs/DEVELOPMENT.md Section 20 reintroduces manual openssl dgst -sha384",
+      file: "docs/DEVELOPMENT.md",
+      mutate: (s) =>
+        s.replace(
+          "run `npm run sync-sveltia` (`scripts/sync-sveltia.js`)",
+          "recompute the hash with `openssl dgst -sha384`"
+        ),
+      expectedTokens: ["docs/DEVELOPMENT.md", "scripts/sync-sveltia.js", "openssl dgst -sha384"]
+    },
+    {
+      name: "docs/DEVELOPMENT.md Section 20 claims package.json is solely for test:cms-schema",
+      file: "docs/DEVELOPMENT.md",
+      mutate: (s) =>
+        s.replace(
+          "while\n  `package.json` also supplies `@sveltia/cms` in `devDependencies` for the CI\n  `npm run test:cms-schema` gate",
+          "while `package.json` pins `@sveltia/cms` solely for the CI `npm run test:cms-schema` gate"
+        ),
+      expectedTokens: ["docs/DEVELOPMENT.md", "package.json", "test:cms-schema"]
+    },
+    {
+      name: "docs/EDITING-GUIDE.md reverts to warning-only variant stock wording",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (s) =>
+        s.replace(
+          "If only some options are filled in, the editor blocks **Save** inline and highlights the options field until every option has a count or all of them are blank.",
+          "The editor warns you, and the publish checks refuse, if only some are filled in."
+        ),
+      expectedTokens: ["docs/EDITING-GUIDE.md", "admin/cms-validation-rules.js", "editor warns you"]
+    }
+  ];
+
+  staleDocCases.forEach(({ name, file, mutate, expectedTokens }) => {
+    withTempDir((dir) => {
+      seedCmsReadmeFixture(dir);
+      const target = path.join(dir, file);
+      const before = fs.readFileSync(target, "utf8");
+      const after = mutate(before);
+      assert.notStrictEqual(after, before, `mutator for ${name} must modify ${file}`);
+      fs.writeFileSync(target, after, "utf8");
+
+      const c = makeCollector();
+      docParity.checkCmsAndReadmeDocsParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected failure for ${name}`);
+      expectedTokens.forEach((tok) => {
+        assert.ok(
+          c.fails.some((f) => f.includes(tok)),
+          `failure for ${name} must mention ${tok}: ${c.fails.join("; ")}`
+        );
+      });
+    });
+  });
+
+  // Non-vacuous source mutation checks across all four contracts
+  const vacuousSourceCases = [
+    {
+      name: "missing sleep debounce in .github/workflows/cms-publish.yml",
+      file: ".github/workflows/cms-publish.yml",
+      mutate: (s) => s.replace("sleep 180", "# debounce removed"),
+      expectedToken: ".github/workflows/cms-publish.yml"
+    },
+    {
+      name: "missing forced 404 redirect for /journal/* in netlify.toml",
+      file: "netlify.toml",
+      mutate: (s) => s.replace('from = "/journal/*"', 'from = "/removed-journal/*"'),
+      expectedToken: "netlify.toml"
+    },
+    {
+      name: "non-empty Journal nav slot in index.html",
+      file: "index.html",
+      mutate: (s) =>
+        s.replace(
+          "<!--YL:nav.journal--><!--/YL:nav.journal-->",
+          '<!--YL:nav.journal--><li><a href="journal.html">Journal</a></li><!--/YL:nav.journal-->'
+        ),
+      expectedToken: "index.html"
+    },
+    {
+      name: "missing allow_incomplete_drafts: false in admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (s) =>
+        s.replace(/allow_incomplete_drafts:\s*false/g, "allow_incomplete_drafts: true"),
+      expectedToken: "admin/config.yml"
+    },
+    {
+      name: "missing sync-sveltia script in package.json",
+      file: "package.json",
+      mutate: (s) => s.replace('"sync-sveltia": "node scripts/sync-sveltia.js",', ""),
+      expectedToken: "package.json"
+    },
+    {
+      name: "missing target update in scripts/sync-sveltia.js",
+      file: "scripts/sync-sveltia.js",
+      mutate: (s) => s.replace(/netlify\.toml/g, "removed.toml"),
+      expectedToken: "scripts/sync-sveltia.js"
+    },
+    {
+      name: "variant-stock-all-or-none downgraded to warning in admin/cms-validation-rules.js",
+      file: "admin/cms-validation-rules.js",
+      mutate: (s) =>
+        s.replace(
+          '"variant-stock-all-or-none",\n          "error",',
+          '"variant-stock-all-or-none",\n          "warning",'
+        ),
+      expectedToken: "admin/cms-validation-rules.js"
+    },
+    {
+      name: "registerValidator removed in admin/cms-labels.js",
+      file: "admin/cms-labels.js",
+      mutate: (s) => s.replace(/registerValidator\s*\(/g, "removedValidator("),
+      expectedToken: "admin/cms-labels.js"
+    },
+    {
+      name: "partial option stock blocker removed from admin/help.html",
+      file: "admin/help.html",
+      mutate: (s) => s.replace("<li>Some sizes have a stock number and others don't.</li>", ""),
+      expectedToken: "admin/help.html"
+    }
+  ];
+
+  vacuousSourceCases.forEach(({ name, file, mutate, expectedToken }) => {
+    withTempDir((dir) => {
+      seedCmsReadmeFixture(dir);
+      const target = path.join(dir, file);
+      const before = fs.readFileSync(target, "utf8");
+      const after = mutate(before);
+      assert.notStrictEqual(after, before, `vacuous mutator for ${name} must modify ${file}`);
+      fs.writeFileSync(target, after, "utf8");
+
+      const c = makeCollector();
+      docParity.checkCmsAndReadmeDocsParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected non-vacuous failure for ${name}`);
+      assert.ok(
+        c.fails.some((f) => f.includes(expectedToken)),
+        `vacuous failure for ${name} must mention ${expectedToken}: ${c.fails.join("; ")}`
+      );
+    });
+  });
+});
+
+test("node scripts/qa-check.js --hygiene-only runs all 32 parity checks and exits 0", () => {
   const res = spawnSync(process.execPath, [QA_CHECK, "--hygiene-only"], {
     cwd: ROOT,
     encoding: "utf8"
@@ -3850,7 +4076,8 @@ test("node scripts/qa-check.js --hygiene-only runs all 31 parity checks and exit
       res.stdout.includes("Worker runtime contract parity") &&
       res.stdout.includes("Project quiz and ritual parity") &&
       res.stdout.includes("Developer guides font, shipping, and CMS parity") &&
-      res.stdout.includes("Local QA & git hooks parity"),
+      res.stdout.includes("Local QA & git hooks parity") &&
+      res.stdout.includes("CMS & README docs parity"),
     "expected all parity checks in --hygiene-only output"
   );
 });

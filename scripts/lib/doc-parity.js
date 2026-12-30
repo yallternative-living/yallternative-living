@@ -6956,7 +6956,432 @@ function checkLocalQaAndHooksParity(root, { ok, fail }) {
 }
 
 /**
- * Runs all thirty-one zero-dependency code-to-documentation parity checks.
+ * 32. CMS & README docs parity across `README.md`, `docs/DEVELOPMENT.md`, and
+ *     `docs/EDITING-GUIDE.md`:
+ *     - Publish timing in `README.md` matches the debounce sleep in
+ *       `.github/workflows/cms-publish.yml` and the 5-10 min window + Publish
+ *       Now bypass in `admin/config.yml` (rejects stale `1-2 minutes` claim).
+ *     - Journal disabled status in `README.md` and `docs/DEVELOPMENT.md`
+ *       (Section 2 File structure and header nav snippet) matches forced HTTP
+ *       404 redirects in `netlify.toml` and the empty Journal nav slot in
+ *       `index.html`.
+ *     - Section 20 of `docs/DEVELOPMENT.md` documents object-form
+ *       `publish_mode` (`type: editorial_workflow`,
+ *       `allow_incomplete_drafts: false`) from `admin/config.yml` and
+ *       `package.json` + `npm run sync-sveltia` from `scripts/sync-sveltia.js`
+ *       (rejects scalar `publish_mode: editorial_workflow`, manual
+ *       `openssl dgst -sha384`, and test-only `package.json` claims).
+ *     - `docs/EDITING-GUIDE.md` states that partial per-option variant stock
+ *       counts block Save inline, matching `variant-stock-all-or-none`
+ *       severity `"error"` in `admin/cms-validation-rules.js`,
+ *       `CMS.registerValidator` in `admin/cms-labels.js`, and `admin/help.html`.
+ */
+function checkCmsAndReadmeDocsParity(root, { ok, fail }) {
+  const readmePath = "README.md";
+  const devPath = "docs/DEVELOPMENT.md";
+  const editingPath = "docs/EDITING-GUIDE.md";
+  const publishYmlPath = ".github/workflows/cms-publish.yml";
+  const configPath = "admin/config.yml";
+  const netlifyPath = "netlify.toml";
+  const indexPath = "index.html";
+  const pkgPath = "package.json";
+  const syncSveltiaPath = "scripts/sync-sveltia.js";
+  const validationRulesPath = "admin/cms-validation-rules.js";
+  const cmsLabelsPath = "admin/cms-labels.js";
+  const helpPath = "admin/help.html";
+
+  const readmeDoc = readRel(root, readmePath, { fail });
+  const devDoc = readRel(root, devPath, { fail });
+  const editingDoc = readRel(root, editingPath, { fail });
+  const publishYml = readRel(root, publishYmlPath, { fail });
+  const configYml = readRel(root, configPath, { fail });
+  const netlifyToml = readRel(root, netlifyPath, { fail });
+  const indexHtml = readRel(root, indexPath, { fail });
+  const pkgRaw = readRel(root, pkgPath, { fail });
+  const syncSveltiaSrc = readRel(root, syncSveltiaPath, { fail });
+  const validationRulesSrc = readRel(root, validationRulesPath, { fail });
+  const cmsLabelsSrc = readRel(root, cmsLabelsPath, { fail });
+  const helpHtml = readRel(root, helpPath, { fail });
+
+  if (
+    readmeDoc === null ||
+    devDoc === null ||
+    editingDoc === null ||
+    publishYml === null ||
+    configYml === null ||
+    netlifyToml === null ||
+    indexHtml === null ||
+    pkgRaw === null ||
+    syncSveltiaSrc === null ||
+    validationRulesSrc === null ||
+    cmsLabelsSrc === null ||
+    helpHtml === null
+  ) {
+    return;
+  }
+
+  let pkg;
+  try {
+    pkg = JSON.parse(pkgRaw);
+  } catch (err) {
+    fail(
+      `CMS & README docs parity (${pkgPath})`,
+      `failed to parse ${pkgPath}: ${(err && err.message) || err}`
+    );
+    return;
+  }
+
+  let hadFailure = false;
+
+  // --- 1) Publish timing (.github/workflows/cms-publish.yml + admin/config.yml -> README.md) ---
+  const sleepMatch = /\bsleep\s+(\d+)\b/.exec(publishYml);
+  const sleepSecs = sleepMatch ? Number(sleepMatch[1]) : 0;
+  const hasPublishNowDispatch = publishYml.includes("cms-publish-now");
+  const hasConfigWindow = /5\s*[–-]\s*10\s*min/i.test(configYml);
+  const hasConfigPublishNow = configYml.includes("Publish Now");
+
+  if (!sleepMatch || sleepSecs <= 0 || sleepSecs % 60 !== 0) {
+    fail(
+      `CMS & README docs parity (${publishYmlPath} -> ${readmePath})`,
+      `could not extract positive whole-minute debounce \`sleep <seconds>\` contract from ${publishYmlPath}`
+    );
+    hadFailure = true;
+  } else if (!hasPublishNowDispatch) {
+    fail(
+      `CMS & README docs parity (${publishYmlPath} -> ${readmePath})`,
+      `could not locate \`cms-publish-now\` bypass contract in ${publishYmlPath}`
+    );
+    hadFailure = true;
+  } else if (!hasConfigWindow || !hasConfigPublishNow) {
+    fail(
+      `CMS & README docs parity (${configPath} -> ${readmePath})`,
+      `could not locate 5-10 min publish window and \`Publish Now\` contract in ${configPath}`
+    );
+    hadFailure = true;
+  } else {
+    const debounceMins = sleepSecs / 60;
+    const staleTimingMatch = /\b1\s*(?:[-–]|to)\s*2\s*minutes?\b/i.exec(readmeDoc);
+    if (staleTimingMatch) {
+      fail(
+        `CMS & README docs parity (${publishYmlPath} -> ${readmePath})`,
+        `stale publish timing claim "${staleTimingMatch[0]}" in ${readmePath} contradicts ${debounceMins}-minute debounce in ${publishYmlPath} and 5-10 min window in ${configPath}`
+      );
+      hadFailure = true;
+    }
+    const debounceRe = new RegExp(`\\b${debounceMins}\\s*(?:-|\\s)?minutes?\\b`, "i");
+    if (!debounceRe.test(readmeDoc)) {
+      fail(
+        `CMS & README docs parity (${publishYmlPath} -> ${readmePath})`,
+        `missing ${debounceMins}-minute batch debounce timing in ${readmePath} (source: \`sleep ${sleepSecs}\` in ${publishYmlPath})`
+      );
+      hadFailure = true;
+    }
+    if (!/\b5\s*(?:[-–]|to)\s*10\s*minutes?\b/i.test(readmeDoc)) {
+      fail(
+        `CMS & README docs parity (${configPath} -> ${readmePath})`,
+        `missing 5-10 minute publish window in ${readmePath} (source: ${configPath})`
+      );
+      hadFailure = true;
+    }
+    if (!readmeDoc.includes("Publish Now")) {
+      fail(
+        `CMS & README docs parity (${configPath} -> ${readmePath})`,
+        `missing \`Publish Now\` bypass mention in ${readmePath} (source: ${publishYmlPath}, ${configPath})`
+      );
+      hadFailure = true;
+    }
+  }
+
+  // --- 2) Journal disabled status (netlify.toml + index.html -> README.md, docs/DEVELOPMENT.md) ---
+  const journal404Routes = ["/journal.html", "/feed.xml", "/journal/*"];
+  const redirectBlocks = netlifyToml.split("[[redirects]]").slice(1);
+  const missingJournal404Routes = journal404Routes.filter((route) => {
+    return !redirectBlocks.some(
+      (block) =>
+        block.includes(`from = "${route}"`) &&
+        /\bstatus\s*=\s*404\b/.test(block) &&
+        /\bforce\s*=\s*true\b/.test(block)
+    );
+  });
+  const emptyJournalNavSlot = "<!--YL:nav.journal--><!--/YL:nav.journal-->";
+  const hasEmptyIndexNavSlot = indexHtml.includes(emptyJournalNavSlot);
+
+  if (missingJournal404Routes.length > 0) {
+    fail(
+      `CMS & README docs parity (${netlifyPath} -> ${readmePath}, ${devPath})`,
+      `could not verify forced HTTP 404 redirect(s) for ${missingJournal404Routes.join(", ")} in ${netlifyPath}`
+    );
+    hadFailure = true;
+  } else if (!hasEmptyIndexNavSlot) {
+    fail(
+      `CMS & README docs parity (${indexPath} -> ${devPath})`,
+      `could not locate empty Journal nav slot \`${emptyJournalNavSlot}\` in ${indexPath}`
+    );
+    hadFailure = true;
+  } else {
+    const readmeJournalLine = readmeDoc
+      .split(/\r?\n/)
+      .find((line) => /^\s*-\s+\*\*Journal\b/.test(line));
+    if (!readmeJournalLine) {
+      fail(
+        `CMS & README docs parity (${netlifyPath} -> ${readmePath})`,
+        `could not locate Journal dashboard bullet in ${readmePath}`
+      );
+      hadFailure = true;
+    } else if (!/\bdisabled\b/i.test(readmeJournalLine) || !/\b404\b/.test(readmeJournalLine)) {
+      fail(
+        `CMS & README docs parity (${netlifyPath} -> ${readmePath})`,
+        `Journal bullet in ${readmePath} must state that Journal is currently disabled and returns 404 (source: ${netlifyPath})`
+      );
+      hadFailure = true;
+    }
+
+    const fileStructureSection = extractMarkdownSection(
+      devDoc,
+      /^## 2\. File structure\b/m,
+      /^## \d+\./m
+    );
+    if (!fileStructureSection) {
+      fail(
+        `CMS & README docs parity (${netlifyPath} -> ${devPath})`,
+        `could not locate Section 2 (File structure) in ${devPath}`
+      );
+      hadFailure = true;
+    } else {
+      if (fileStructureSection.includes("plus generated products/*.html and journal/*.html")) {
+        fail(
+          `CMS & README docs parity (${netlifyPath} -> ${devPath})`,
+          `stale unqualified "plus generated products/*.html and journal/*.html" in Section 2 of ${devPath} contradicts forced 404 redirects in ${netlifyPath}`
+        );
+        hadFailure = true;
+      }
+      if (fileStructureSection.includes("Journal index (+ generated journal/*.html post pages)")) {
+        fail(
+          `CMS & README docs parity (${netlifyPath} -> ${devPath})`,
+          `stale active Journal index entry in Section 2 of ${devPath} contradicts forced 404 redirects in ${netlifyPath}`
+        );
+        hadFailure = true;
+      }
+      const devJournalHtmlLine = fileStructureSection
+        .split(/\r?\n/)
+        .find((line) => /^\s*journal\.html\b/.test(line));
+      const devJournalGlobLine = fileStructureSection
+        .split(/\r?\n/)
+        .find((line) => /^\s*journal\/\*\.html\b/.test(line));
+      if (
+        !devJournalHtmlLine ||
+        !/\bdisabled\b/i.test(devJournalHtmlLine) ||
+        !/\b404\b/.test(devJournalHtmlLine)
+      ) {
+        fail(
+          `CMS & README docs parity (${netlifyPath} -> ${devPath})`,
+          `journal.html entry in Section 2 of ${devPath} must note Journal is currently disabled and returns 404 (source: ${netlifyPath})`
+        );
+        hadFailure = true;
+      }
+      if (
+        !devJournalGlobLine ||
+        !/\bdisabled\b/i.test(devJournalGlobLine) ||
+        !/\b404\b/.test(devJournalGlobLine)
+      ) {
+        fail(
+          `CMS & README docs parity (${netlifyPath} -> ${devPath})`,
+          `journal/*.html entry in Section 2 of ${devPath} must note Journal is currently disabled and returns 404 (source: ${netlifyPath})`
+        );
+        hadFailure = true;
+      }
+    }
+
+    const activeJournalNavToken =
+      '<!--YL:nav.journal--><li><a href="journal.html">Journal</a></li><!--/YL:nav.journal-->';
+    if (devDoc.includes(activeJournalNavToken)) {
+      fail(
+        `CMS & README docs parity (${indexPath} -> ${devPath})`,
+        `stale active nav link "${activeJournalNavToken}" in ${devPath} contradicts empty slot \`${emptyJournalNavSlot}\` in ${indexPath}`
+      );
+      hadFailure = true;
+    } else if (!devDoc.includes(emptyJournalNavSlot)) {
+      fail(
+        `CMS & README docs parity (${indexPath} -> ${devPath})`,
+        `missing empty Journal nav slot \`${emptyJournalNavSlot}\` in ${devPath} (source: ${indexPath})`
+      );
+      hadFailure = true;
+    }
+  }
+
+  // --- 3) Section 20 publish_mode & Sveltia upgrade workflow ---
+  // (admin/config.yml + package.json + scripts/sync-sveltia.js -> docs/DEVELOPMENT.md)
+  const objectPublishModeRe =
+    /^publish_mode:\s*\r?\n\s+type:\s*editorial_workflow\s*\r?\n\s+allow_incomplete_drafts:\s*false\b/m;
+  const hasObjectPublishMode = objectPublishModeRe.test(configYml);
+  const syncSveltiaScript =
+    pkg.scripts && typeof pkg.scripts["sync-sveltia"] === "string"
+      ? pkg.scripts["sync-sveltia"]
+      : "";
+  const sveltiaVersion =
+    pkg.devDependencies && typeof pkg.devDependencies["@sveltia/cms"] === "string"
+      ? pkg.devDependencies["@sveltia/cms"]
+      : "";
+  const syncTargets = ["admin/index.html", "admin/config.yml", "_headers", "netlify.toml"];
+  const missingSyncTargets = syncTargets.filter((t) => !syncSveltiaSrc.includes(t));
+
+  if (!hasObjectPublishMode) {
+    fail(
+      `CMS & README docs parity (${configPath} -> ${devPath})`,
+      `could not locate object-form \`publish_mode\` (type: editorial_workflow, allow_incomplete_drafts: false) in ${configPath}`
+    );
+    hadFailure = true;
+  } else if (!syncSveltiaScript.includes("scripts/sync-sveltia.js")) {
+    fail(
+      `CMS & README docs parity (${pkgPath} -> ${devPath})`,
+      `missing \`sync-sveltia\` script invoking scripts/sync-sveltia.js in ${pkgPath}`
+    );
+    hadFailure = true;
+  } else if (!/^\d+\.\d+\.\d+/.test(sveltiaVersion)) {
+    fail(
+      `CMS & README docs parity (${pkgPath} -> ${devPath})`,
+      `missing exact pinned \`@sveltia/cms\` version in ${pkgPath} devDependencies`
+    );
+    hadFailure = true;
+  } else if (missingSyncTargets.length > 0) {
+    fail(
+      `CMS & README docs parity (${syncSveltiaPath} -> ${devPath})`,
+      `could not verify sync target(s) ${missingSyncTargets.join(", ")} in ${syncSveltiaPath}`
+    );
+    hadFailure = true;
+  } else {
+    const section20 = extractMarkdownSection(devDoc, /^## 20\. Product editor\b/m, /^## 21\./m);
+    if (!section20) {
+      fail(
+        `CMS & README docs parity (${configPath} -> ${devPath})`,
+        `could not locate Section 20 in ${devPath}`
+      );
+      hadFailure = true;
+    } else {
+      if (/`publish_mode:\s*editorial_workflow`/.test(section20)) {
+        fail(
+          `CMS & README docs parity (${configPath} -> ${devPath})`,
+          `stale scalar \`publish_mode: editorial_workflow\` in Section 20 of ${devPath} contradicts object-form publish_mode in ${configPath}`
+        );
+        hadFailure = true;
+      }
+      if (
+        !section20.includes("type: editorial_workflow") ||
+        !section20.includes("allow_incomplete_drafts: false")
+      ) {
+        fail(
+          `CMS & README docs parity (${configPath} -> ${devPath})`,
+          `Section 20 of ${devPath} must document \`type: editorial_workflow\` and \`allow_incomplete_drafts: false\` (source: ${configPath})`
+        );
+        hadFailure = true;
+      }
+      if (/openssl\s+dgst\s+-sha384/i.test(section20)) {
+        fail(
+          `CMS & README docs parity (${syncSveltiaPath} -> ${devPath})`,
+          `stale manual \`openssl dgst -sha384\` instruction in Section 20 of ${devPath}; use \`npm run sync-sveltia\` from ${syncSveltiaPath}`
+        );
+        hadFailure = true;
+      }
+      if (/solely\s+for\b[^.\n]*test:cms-schema/i.test(section20)) {
+        fail(
+          `CMS & README docs parity (${pkgPath} -> ${devPath})`,
+          `stale claim that ${pkgPath} pins @sveltia/cms solely for test:cms-schema in Section 20 of ${devPath} (${pkgPath} is the single source of truth via ${syncSveltiaPath})`
+        );
+        hadFailure = true;
+      }
+      if (
+        !section20.includes("npm run sync-sveltia") ||
+        !section20.includes("scripts/sync-sveltia.js") ||
+        !/single source of truth/i.test(section20)
+      ) {
+        fail(
+          `CMS & README docs parity (${syncSveltiaPath} -> ${devPath})`,
+          `Section 20 of ${devPath} must name ${pkgPath} as the single source of truth and document \`npm run sync-sveltia\` (\`${syncSveltiaPath}\`)`
+        );
+        hadFailure = true;
+      }
+      const expectedPinToken = `@sveltia/cms@${sveltiaVersion}`;
+      if (!section20.includes(expectedPinToken)) {
+        fail(
+          `CMS & README docs parity (${pkgPath} -> ${devPath})`,
+          `missing pinned version token \`${expectedPinToken}\` in Section 20 of ${devPath} (source: ${pkgPath})`
+        );
+        hadFailure = true;
+      }
+    }
+  }
+
+  // --- 4) Variant stock inline Save blocker ---
+  // (admin/cms-validation-rules.js + admin/cms-labels.js + admin/help.html -> docs/EDITING-GUIDE.md)
+  const variantStockErrorRe =
+    /makeIssue\s*\(\s*["']variant-stock-all-or-none["']\s*,\s*["']error["']/;
+  const hasVariantStockError = variantStockErrorRe.test(validationRulesSrc);
+  const hasRegisterValidator =
+    /\bregisterValidator\s*\(/.test(cmsLabelsSrc) && /\bvalidateEntry\s*\(/.test(cmsLabelsSrc);
+  const stuckHelpMatch = /<section\s+id="stuck">[\s\S]*?<\/section>/i.exec(helpHtml);
+  const hasHelpInlineBlocker =
+    Boolean(stuckHelpMatch) &&
+    /Before it saves/i.test(stuckHelpMatch[0]) &&
+    /Some sizes have a stock number and others don't/i.test(stuckHelpMatch[0]);
+
+  if (!hasVariantStockError) {
+    fail(
+      `CMS & README docs parity (${validationRulesPath} -> ${editingPath})`,
+      `could not verify \`variant-stock-all-or-none\` severity "error" in ${validationRulesPath}`
+    );
+    hadFailure = true;
+  } else if (!hasRegisterValidator) {
+    fail(
+      `CMS & README docs parity (${cmsLabelsPath} -> ${editingPath})`,
+      `could not verify \`CMS.registerValidator\` / \`validateEntry\` wiring in ${cmsLabelsPath}`
+    );
+    hadFailure = true;
+  } else if (!hasHelpInlineBlocker) {
+    fail(
+      `CMS & README docs parity (${helpPath} -> ${editingPath})`,
+      `could not verify partial option stock inline Save blocker in ${helpPath} #stuck section`
+    );
+    hadFailure = true;
+  } else {
+    const variantStockPara = editingDoc
+      .split(/\r?\n/)
+      .find((line) => line.includes("**Sizes that run out separately.**"));
+    if (!variantStockPara) {
+      fail(
+        `CMS & README docs parity (${validationRulesPath} -> ${editingPath})`,
+        `could not locate "**Sizes that run out separately.**" paragraph in ${editingPath}`
+      );
+      hadFailure = true;
+    } else {
+      const staleWarnMatch = /(?:editor\s+warns\s+you|publish\s+checks\s+refuse)/i.exec(
+        variantStockPara
+      );
+      if (staleWarnMatch) {
+        fail(
+          `CMS & README docs parity (${validationRulesPath} -> ${editingPath})`,
+          `stale warning-only wording "${staleWarnMatch[0]}" in ${editingPath} contradicts \`variant-stock-all-or-none\` severity "error" in ${validationRulesPath} and inline validator in ${cmsLabelsPath}`
+        );
+        hadFailure = true;
+      }
+      if (!/blocks?\s+\*\*Save\*\*\s+inline/i.test(variantStockPara)) {
+        fail(
+          `CMS & README docs parity (${validationRulesPath} -> ${editingPath})`,
+          `missing inline Save-blocking statement in ${editingPath} "**Sizes that run out separately.**" paragraph (source: ${validationRulesPath}, ${cmsLabelsPath}, ${helpPath})`
+        );
+        hadFailure = true;
+      }
+    }
+  }
+
+  if (!hadFailure) {
+    ok(
+      `CMS & README docs parity: publish timing, disabled Journal 404/nav slot, object-form publish_mode + sync-sveltia (@sveltia/cms@${sveltiaVersion}), and inline variant-stock Save blocker match across ${readmePath}, ${devPath}, and ${editingPath}`
+    );
+  }
+}
+
+/**
+ * Runs all thirty-two zero-dependency code-to-documentation parity checks.
  *
  * @param {string} root
  * @param {{ ok: Function, fail: Function }} reporters
@@ -6993,6 +7418,7 @@ function runDocParityChecks(root, reporters) {
   checkProjectQuizAndRitualParity(root, reporters);
   checkDeveloperGuidesFontShippingCmsParity(root, reporters);
   checkLocalQaAndHooksParity(root, reporters);
+  checkCmsAndReadmeDocsParity(root, reporters);
   // workers/wrangler.toml.example was retired in favor of single-source
   // workers/wrangler.toml + repo-hygiene's runWorkerConfigHygiene check.
 }
@@ -7033,5 +7459,6 @@ module.exports = {
   checkProjectQuizAndRitualParity,
   checkDeveloperGuidesFontShippingCmsParity,
   checkLocalQaAndHooksParity,
+  checkCmsAndReadmeDocsParity,
   runDocParityChecks
 };
