@@ -34,6 +34,10 @@ async function runWorkerHttpTests() {
     stripControlChars,
     cleanText,
     cleanSingleLine,
+    htmlResponse,
+    firstNameOf,
+    intOr,
+    oneLine,
     bearerToken,
     clientErrorBody,
     ClientError,
@@ -469,6 +473,273 @@ async function runWorkerHttpTests() {
     clientIp(req({ "X-Forwarded-For": long, "CF-Connecting-IP": "198.51.100.20" })),
     "198.51.100.20",
     "...and only over-long entries fall back to CF-Connecting-IP"
+  );
+
+  // htmlResponse: default status, custom status, security headers, and optional CSP
+  const defaultHtmlRes = htmlResponse("<h1>Hello</h1>");
+  eq(defaultHtmlRes.status, 200, "htmlResponse defaults to status 200");
+  eq(await defaultHtmlRes.text(), "<h1>Hello</h1>", "htmlResponse preserves HTML body");
+  eq(
+    defaultHtmlRes.headers.get("Content-Type"),
+    "text/html; charset=utf-8",
+    "htmlResponse sets Content-Type header"
+  );
+  eq(
+    defaultHtmlRes.headers.get("Cache-Control"),
+    "no-store",
+    "htmlResponse sets Cache-Control: no-store"
+  );
+  eq(
+    defaultHtmlRes.headers.get("X-Robots-Tag"),
+    "noindex, nofollow",
+    "htmlResponse sets X-Robots-Tag: noindex, nofollow"
+  );
+  eq(
+    defaultHtmlRes.headers.get("Referrer-Policy"),
+    "no-referrer",
+    "htmlResponse sets Referrer-Policy: no-referrer"
+  );
+  eq(
+    defaultHtmlRes.headers.get("X-Content-Type-Options"),
+    "nosniff",
+    "htmlResponse sets X-Content-Type-Options: nosniff"
+  );
+  eq(
+    defaultHtmlRes.headers.get("X-Frame-Options"),
+    "DENY",
+    "htmlResponse sets X-Frame-Options: DENY"
+  );
+  eq(
+    defaultHtmlRes.headers.get("Content-Security-Policy"),
+    null,
+    "htmlResponse omits Content-Security-Policy when csp is not provided"
+  );
+
+  const emptyCspRes = htmlResponse("<p>Missing</p>", 404, "");
+  eq(emptyCspRes.status, 404, "htmlResponse accepts custom status code 404");
+  eq(
+    emptyCspRes.headers.get("Content-Security-Policy"),
+    null,
+    "htmlResponse omits Content-Security-Policy when csp is empty string"
+  );
+
+  const customCsp = "default-src 'none'; style-src 'unsafe-inline'";
+  const cspHtmlRes = htmlResponse("<p>Slip</p>", 400, customCsp);
+  eq(cspHtmlRes.status, 400, "htmlResponse accepts custom status code 400");
+  eq(
+    cspHtmlRes.headers.get("Content-Security-Policy"),
+    customCsp,
+    "htmlResponse includes Content-Security-Policy when provided"
+  );
+  eq(
+    cspHtmlRes.headers.get("X-Frame-Options"),
+    "DENY",
+    "htmlResponse retains security headers alongside custom status and CSP"
+  );
+
+  // firstNameOf: primary extraction, trimming, splitting, fallback gating, non-object latest_charge
+  eq(
+    firstNameOf({ customer_details: { name: "Savanna" } }),
+    "Savanna",
+    "firstNameOf extracts single-word customer_details.name"
+  );
+  eq(
+    firstNameOf({ customer_details: { name: "  Savanna   Jane Doe  " } }),
+    "Savanna",
+    "firstNameOf trims whitespace and splits multi-word customer_details.name"
+  );
+  eq(
+    firstNameOf({ customer_details: { name: "\tMorgan\tLee" } }),
+    "Morgan",
+    "firstNameOf handles tab-separated customer_details.name"
+  );
+  eq(
+    firstNameOf({ customer_details: { name: "   " } }),
+    "",
+    "firstNameOf returns empty string for whitespace-only customer_details.name"
+  );
+  eq(firstNameOf(null), "", "firstNameOf returns empty string for null session");
+  eq(firstNameOf(undefined), "", "firstNameOf returns empty string for undefined session");
+  eq(firstNameOf({}), "", "firstNameOf returns empty string for empty session");
+
+  const fallbackSession = {
+    customer_details: { name: "" },
+    shipping: { name: "  Jordan Taylor " },
+    latest_charge: { billing_details: { name: "Casey Smith" } }
+  };
+  eq(
+    firstNameOf(fallbackSession),
+    "",
+    "firstNameOf does not use shipping or billing fallbacks unless includeFallbacks is true"
+  );
+  eq(
+    firstNameOf(fallbackSession, { includeFallbacks: false }),
+    "",
+    "firstNameOf respects includeFallbacks: false"
+  );
+  eq(
+    firstNameOf(fallbackSession, { includeFallbacks: true }),
+    "Jordan",
+    "firstNameOf falls back to shipping.name when includeFallbacks is true"
+  );
+  eq(
+    firstNameOf(
+      {
+        customer_details: { name: "Primary Buyer" },
+        shipping: { name: "Shipping Buyer" },
+        latest_charge: { billing_details: { name: "Billing Buyer" } }
+      },
+      { includeFallbacks: true }
+    ),
+    "Primary",
+    "firstNameOf prefers customer_details.name over fallbacks"
+  );
+  eq(
+    firstNameOf(
+      {
+        shipping: { name: "" },
+        latest_charge: { billing_details: { name: "  Casey   Smith  " } }
+      },
+      { includeFallbacks: true }
+    ),
+    "Casey",
+    "firstNameOf falls back to latest_charge.billing_details.name when shipping.name is absent"
+  );
+  eq(
+    firstNameOf({ latest_charge: "ch_123456" }, { includeFallbacks: true }),
+    "",
+    "firstNameOf handles string latest_charge ID without throwing"
+  );
+  eq(
+    firstNameOf({ latest_charge: null }, { includeFallbacks: true }),
+    "",
+    "firstNameOf handles null latest_charge without throwing"
+  );
+  eq(
+    firstNameOf({ latest_charge: 42 }, { includeFallbacks: true }),
+    "",
+    "firstNameOf handles numeric latest_charge without throwing"
+  );
+
+  // intOr: valid values, rounding, bounds, and adversarial inputs
+  eq(intOr(0, 9), 0, "intOr accepts numeric 0");
+  eq(intOr("0", 9), 0, "intOr accepts string '0'");
+  eq(intOr(" 0 ", 9), 0, "intOr accepts padded string ' 0 '");
+  eq(intOr(14, 9), 14, "intOr accepts positive integer");
+  eq(intOr(" 14 ", 9), 14, "intOr accepts padded numeric string");
+  eq(intOr(9.4, 12), 9, "intOr rounds finite decimals down");
+  eq(intOr(9.6, 12), 10, "intOr rounds finite decimals up");
+  eq(intOr("7.5", 12), 8, "intOr rounds numeric decimal strings");
+  eq(intOr(23, 9, { max: 23 }), 23, "intOr accepts value equal to options.max");
+  eq(intOr(24, 9, { max: 23 }), 9, "intOr rejects value above options.max");
+  eq(intOr("24", 9, { max: 23 }), 9, "intOr rejects string value above options.max");
+  eq(intOr(23.1, 9, { max: 23 }), 9, "intOr rejects decimal above options.max");
+
+  // intOr: adversarial blank, nullish, boolean, array, object, negative, and non-finite inputs
+  eq(intOr("", 9), 9, "intOr rejects empty string by default");
+  eq(intOr("   ", 9), 9, "intOr rejects whitespace-only string by default");
+  eq(intOr("\t\n ", 9), 9, "intOr rejects tabs/newlines whitespace string by default");
+  eq(intOr(null, 9), 9, "intOr rejects null by default");
+  eq(intOr(undefined, 9), 9, "intOr rejects undefined by default");
+  eq(intOr(false, 9), 9, "intOr rejects boolean false by default");
+  eq(intOr(true, 9), 9, "intOr rejects boolean true by default");
+  eq(intOr([], 9), 9, "intOr rejects empty array by default");
+  eq(intOr([0], 9), 9, "intOr rejects single-element numeric array by default");
+  eq(intOr([5], 9), 9, "intOr rejects numeric array by default");
+  eq(intOr({}, 9), 9, "intOr rejects plain object by default");
+  eq(intOr({ valueOf: () => 5 }, 9), 9, "intOr rejects object with numeric valueOf");
+  eq(intOr(-1, 9), 9, "intOr rejects negative number");
+  eq(intOr("-1", 9), 9, "intOr rejects negative numeric string");
+  eq(intOr(NaN, 9), 9, "intOr rejects NaN");
+  eq(intOr("NaN", 9), 9, "intOr rejects 'NaN'");
+  eq(intOr(Infinity, 9), 9, "intOr rejects Infinity");
+  eq(intOr(-Infinity, 9), 9, "intOr rejects -Infinity");
+  eq(intOr("Infinity", 9), 9, "intOr rejects 'Infinity'");
+  eq(intOr("12px", 9), 9, "intOr rejects trailing garbage numeric string");
+  eq(
+    intOr("   ", 9, { max: 23, rejectBlank: true }),
+    9,
+    "intOr stays backward-compatible with { max, rejectBlank: true } and rejects whitespace"
+  );
+  eq(
+    intOr(false, 9, { max: 23, rejectBlank: true }),
+    9,
+    "intOr with { max, rejectBlank: true } rejects false"
+  );
+  eq(
+    intOr([], 9, { max: 23, rejectBlank: true }),
+    9,
+    "intOr with { max, rejectBlank: true } rejects []"
+  );
+  eq(
+    intOr("0", 9, { max: 23, rejectBlank: true }),
+    0,
+    "intOr with { max, rejectBlank: true } still accepts '0'"
+  );
+
+  // oneLine: default whitespace-collapsing mode
+  eq(oneLine(null), "", "oneLine coerces null to empty string");
+  eq(oneLine(undefined), "", "oneLine coerces undefined to empty string");
+  eq(oneLine(42), "42", "oneLine coerces non-string primitives by default");
+  eq(
+    oneLine("  hello   world\r\n\tfoo\n\nbar  "),
+    "hello world foo bar",
+    "oneLine collapses all whitespace runs and trims by default"
+  );
+  eq(
+    oneLine("  hello   world  ", { maxLen: 8 }),
+    "hello wo",
+    "oneLine trims and collapses before slicing in default mode"
+  );
+
+  // oneLine: stringOnly and stripControl
+  eq(oneLine(null, { stringOnly: true }), "", "oneLine stringOnly returns '' for null");
+  eq(oneLine(undefined, { stringOnly: true }), "", "oneLine stringOnly returns '' for undefined");
+  eq(oneLine(123, { stringOnly: true }), "", "oneLine stringOnly returns '' for number");
+  eq(oneLine(["a"], { stringOnly: true }), "", "oneLine stringOnly returns '' for array");
+  eq(oneLine({ a: 1 }, { stringOnly: true }), "", "oneLine stringOnly returns '' for object");
+  eq(oneLine("  ok  ", { stringOnly: true }), "ok", "oneLine stringOnly keeps string inputs");
+  eq(
+    oneLine("  a\x00b\x07c\x1Fd\x7Fe  ", { stripControl: true }),
+    "abcde",
+    "oneLine stripControl removes unprintable ASCII control chars"
+  );
+
+  // oneLine: preserveSpaces trims and normalizes line breaks before slicing to maxLen
+  eq(
+    oneLine("   abc\ndef   ", { maxLen: 5, preserveSpaces: true }),
+    "abc d",
+    "oneLine preserveSpaces trims and normalizes newline before slicing to maxLen"
+  );
+  eq(
+    oneLine("      Hello World", { maxLen: 5, preserveSpaces: true }),
+    "Hello",
+    "oneLine preserveSpaces trims leading spaces before slicing to maxLen"
+  );
+  eq(
+    oneLine("  a   b\r\n\r\nc\t\td  ", { preserveSpaces: true }),
+    "a   b c d",
+    "oneLine preserveSpaces keeps runs of ordinary spaces while collapsing CRLF/LF/tabs"
+  );
+  eq(
+    oneLine("  first\r\rsecond\n\n\nthird  ", { preserveSpaces: true, maxLen: 16 }),
+    "first second thi",
+    "oneLine preserveSpaces normalizes repeated CR/LF before applying maxLen"
+  );
+  eq(
+    oneLine("\x00   \r\n  Hello  \x07\r\n\r\nWorld\x7F  ", {
+      stringOnly: true,
+      stripControl: true,
+      preserveSpaces: true,
+      maxLen: 13
+    }),
+    "Hello   World",
+    "oneLine combines stringOnly, stripControl, preserveSpaces, and maxLen cleanly"
+  );
+  eq(
+    oneLine(12345, { stringOnly: true, stripControl: true, preserveSpaces: true, maxLen: 5 }),
+    "",
+    "oneLine returns '' for non-string when stringOnly is combined with preserveSpaces"
   );
 
   console.log(`\nworker-http.test.js: ${passed} passed, ${failed} failed`);
