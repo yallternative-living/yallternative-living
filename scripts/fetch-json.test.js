@@ -325,14 +325,15 @@ async function run() {
 
   await test("storefront scripts wire fetchWithTimeoutJson and keep postCheckout at 20,000 ms", () => {
     const cartSrc = fs.readFileSync(path.join(ROOT, "assets/js/cart.js"), "utf8");
+    const cartCheckoutSrc = fs.readFileSync(path.join(ROOT, "assets/js/cart-checkout.js"), "utf8");
     const mainSrc = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
     const ordersSrc = fs.readFileSync(path.join(ROOT, "assets/js/orders.js"), "utf8");
     const giftCardSrc = fs.readFileSync(path.join(ROOT, "assets/js/gift-card.js"), "utf8");
 
     assert.ok(cartSrc.includes("YL_FETCH_JSON"), "cart.js uses YL_FETCH_JSON");
     assert.ok(
-      /CHECKOUT_TIMEOUT_MS\s*=\s*20000/.test(cartSrc),
-      "cart.js keeps postCheckout timeout at 20,000 ms"
+      /CHECKOUT_TIMEOUT_MS\s*=\s*20000/.test(cartSrc + "\n" + cartCheckoutSrc),
+      "cart.js / cart-checkout.js keeps postCheckout timeout at 20,000 ms"
     );
     assert.ok(ordersSrc.includes("YL_FETCH_JSON"), "orders.js uses YL_FETCH_JSON");
     assert.ok(giftCardSrc.includes("YL_FETCH_JSON"), "gift-card.js uses YL_FETCH_JSON");

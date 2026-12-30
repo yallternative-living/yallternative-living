@@ -648,8 +648,11 @@ const EVENTS = {
      is Stripe's report to make. */
   "Promo Code Applied": [cartJs, []],
   "Promo Code Rejected": [cartJs, ["reason"]],
-  "Checkout Start": [cartJs, ["itemCount", "subtotalCents", "isPickup"]],
-  "Checkout Failed": [cartJs, ["reason"]],
+  "Checkout Start": [
+    read("assets/js/cart-checkout.js"),
+    ["itemCount", "subtotalCents", "isPickup"]
+  ],
+  "Checkout Failed": [read("assets/js/cart-checkout.js"), ["reason"]],
   /* No properties, and that is the assertion. Revenue is booked once by the
      Stripe webhook ("Order Paid", workers/routes/stripe-webhook.js) off the
      amount Stripe actually captured; sending it from the browser as well would
@@ -698,10 +701,11 @@ const FORBIDDEN_IN_CALLS =
   ["assets/js/events-engine.js", eventsEngineJs],
   ["assets/js/shop-filters.js", shopFiltersJs],
   ["assets/js/cart.js", cartJs],
+  ["assets/js/cart-checkout.js", read("assets/js/cart-checkout.js")],
   ["assets/js/thank-you.js", thankYouJs]
 ].forEach(([label, src]) => {
   const calls =
-    src.match(/(?:window\.plausible|[^.\w]track)\(\s*"[^"]+"[\s\S]{0,400}?\)\s*;/g) || [];
+    src.match(/(?:window\.plausible|(?:[^.\w]|ctx\.)track)\(\s*"[^"]+"[\s\S]{0,400}?\)\s*;/g) || [];
   assert(calls.length > 0, `${label} has analytics call sites to inspect`);
   calls.forEach((call) => {
     const offender = FORBIDDEN_IN_CALLS.exec(call);
@@ -749,7 +753,10 @@ assert(
 );
 
 /* Checkout Failed reports a class, never the server's message. */
-const reasonFn = /function checkoutFailureReason\(err\)[\s\S]*?\n {2}\}/.exec(cartJs);
+const cartCheckoutJs = read("assets/js/cart-checkout.js");
+const reasonFn = /function checkoutFailureReason\(err\)[\s\S]*?\n {2}\}/.exec(
+  cartJs + "\n" + cartCheckoutJs
+);
 assert(reasonFn, "checkoutFailureReason exists");
 if (reasonFn) {
   assert(
