@@ -23,7 +23,10 @@
  */
 
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
+const { spawnSync } = require("child_process");
+const yaml = require("js-yaml");
 
 const ROOT = path.resolve(__dirname, "..");
 const tool = require("./claims-review.js");
@@ -1079,15 +1082,188 @@ const emailPins = (async function () {
   assertEqual(files.files.length, 2, "--files takes a list");
   assertEqual(files.provider, "mock", "and stops at the next flag");
 
-  [["--base"], ["--nope"], ["--format", "yaml"], ["--files"]].forEach(function (argv) {
+  [
+    ["--base"],
+    ["--base", ""],
+    ["--head"],
+    ["--head", ""],
+    ["--nope"],
+    ["--format", "yaml"],
+    ["--files"]
+  ].forEach(function (argv) {
     let caught = false;
     try {
       tool.parseArgs(argv);
     } catch {
       caught = true;
     }
-    assert(caught, "a bad flag is refused: " + argv.join(" "));
+    assert(caught, "a bad flag is refused: " + JSON.stringify(argv));
   });
+
+  // Workflow contract: .github/workflows/claims-review.yml omits empty --base/--head
+  // flags and fails visibly on exit code 2 or a missing summary.
+  const workflowRaw = fs.readFileSync(
+    path.join(ROOT, ".github/workflows/claims-review.yml"),
+    "utf8"
+  );
+  const workflow = yaml.load(workflowRaw);
+  const reviewStep =
+    workflow &&
+    workflow.jobs &&
+    workflow.jobs.review &&
+    Array.isArray(workflow.jobs.review.steps) &&
+    workflow.jobs.review.steps.find(function (step) {
+      return step && step.id === "review";
+    });
+  assert(
+    reviewStep && typeof reviewStep.run === "string",
+    "claims-review.yml has a review step with a run script"
+  );
+  assert(
+    reviewStep && !/\|\|\s*true\b/.test(reviewStep.run),
+    "claims-review.yml review step must not mask CLI errors with || true"
+  );
+
+  if (reviewStep && typeof reviewStep.run === "string") {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "claims-review-wf-"));
+    try {
+      fs.mkdirSync(path.join(tmpDir, "scripts"), { recursive: true });
+      fs.writeFileSync(
+        path.join(tmpDir, "scripts", "claims-review.js"),
+        [
+          'const fs = require("fs");',
+          "const argv = process.argv.slice(2);",
+          "fs.writeFileSync(process.env.CAPTURE_ARGS, JSON.stringify(argv));",
+          'if (process.env.STUB_WRITE_SUMMARY !== "0") {',
+          "  const count = Number(process.env.STUB_FINDINGS || 0);",
+          "  fs.writeFileSync(",
+          "    process.env.SUMMARY_JSON,",
+          "    JSON.stringify({ findings: Array(count).fill({ id: 'f' }) })",
+          "  );",
+          "}",
+          "process.exit(Number(process.env.STUB_EXIT_CODE || 0));"
+        ].join("\n")
+      );
+
+      const runWorkflowStep = function (envOverrides) {
+        const summaryPath = path.join(tmpDir, "summary.json");
+        const reportPath = path.join(tmpDir, "report.md");
+        const emailPath = path.join(tmpDir, "email.json");
+        const outputPath = path.join(tmpDir, "github-output.txt");
+        const capturePath = path.join(tmpDir, "captured-args.json");
+        [summaryPath, reportPath, emailPath, outputPath, capturePath].forEach(function (p) {
+          if (fs.existsSync(p)) fs.unlinkSync(p);
+        });
+        fs.writeFileSync(outputPath, "");
+        const nodeDir = path.dirname(process.execPath);
+        const res = spawnSync("bash", ["-eo", "pipefail", "-c", reviewStep.run], {
+          cwd: tmpDir,
+          encoding: "utf8",
+          env: Object.assign(
+            {},
+            process.env,
+            {
+              PATH: nodeDir + path.delimiter + (process.env.PATH || ""),
+              SUMMARY_JSON: summaryPath,
+              REPORT_MD: reportPath,
+              EMAIL_JSON: emailPath,
+              GITHUB_OUTPUT: outputPath,
+              CAPTURE_ARGS: capturePath,
+              INPUT_BASE: "",
+              INPUT_HEAD: "",
+              PUSH_BEFORE: "",
+              GITHUB_SHA_REF: "",
+              STUB_EXIT_CODE: "0",
+              STUB_WRITE_SUMMARY: "1",
+              STUB_FINDINGS: "0"
+            },
+            envOverrides
+          )
+        });
+        return {
+          status: res.status,
+          stdout: res.stdout || "",
+          stderr: res.stderr || "",
+          args: fs.existsSync(capturePath) ? JSON.parse(fs.readFileSync(capturePath, "utf8")) : [],
+          githubOutput: fs.existsSync(outputPath) ? fs.readFileSync(outputPath, "utf8") : ""
+        };
+      };
+
+      const manualDispatch = runWorkflowStep({ GITHUB_SHA_REF: "abc1234" });
+      assertEqual(
+        manualDispatch.status,
+        0,
+        "claims-review.yml succeeds on manual workflow_dispatch with blank base"
+      );
+      assert(
+        manualDispatch.args.indexOf("--base") === -1,
+        "claims-review.yml omits --base when INPUT_BASE and PUSH_BEFORE are empty"
+      );
+      assertEqual(
+        manualDispatch.args[manualDispatch.args.indexOf("--head") + 1],
+        "abc1234",
+        "claims-review.yml passes --head from GITHUB_SHA_REF when non-empty"
+      );
+      assert(
+        manualDispatch.githubOutput.indexOf("findings=0") !== -1,
+        "claims-review.yml writes findings=0 to GITHUB_OUTPUT"
+      );
+
+      const bothBlank = runWorkflowStep({});
+      assertEqual(
+        bothBlank.status,
+        0,
+        "claims-review.yml succeeds when both base and head refs are empty"
+      );
+      assert(
+        bothBlank.args.indexOf("--base") === -1 && bothBlank.args.indexOf("--head") === -1,
+        "claims-review.yml omits both --base and --head when all ref inputs are empty"
+      );
+
+      const explicitRefs = runWorkflowStep({
+        INPUT_BASE: "base111",
+        INPUT_HEAD: "head222",
+        STUB_EXIT_CODE: "1",
+        STUB_FINDINGS: "2"
+      });
+      assertEqual(
+        explicitRefs.status,
+        0,
+        "claims-review.yml accepts exit code 1 as a normal review outcome"
+      );
+      assertEqual(
+        explicitRefs.args[explicitRefs.args.indexOf("--base") + 1],
+        "base111",
+        "claims-review.yml passes --base when INPUT_BASE is set"
+      );
+      assertEqual(
+        explicitRefs.args[explicitRefs.args.indexOf("--head") + 1],
+        "head222",
+        "claims-review.yml passes --head when INPUT_HEAD is set"
+      );
+      assert(
+        explicitRefs.githubOutput.indexOf("findings=2") !== -1,
+        "claims-review.yml records findings count from SUMMARY_JSON"
+      );
+
+      const exit2 = runWorkflowStep({
+        STUB_EXIT_CODE: "2",
+        STUB_WRITE_SUMMARY: "0"
+      });
+      assertEqual(exit2.status, 2, "claims-review.yml rejects exit code 2 instead of masking it");
+
+      const missingSummary = runWorkflowStep({
+        STUB_EXIT_CODE: "0",
+        STUB_WRITE_SUMMARY: "0"
+      });
+      assert(
+        missingSummary.status !== 0,
+        "claims-review.yml fails if SUMMARY_JSON is missing after exit code 0"
+      );
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------

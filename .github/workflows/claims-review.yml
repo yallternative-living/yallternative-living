@@ -93,10 +93,10 @@ jobs:
       # this redaction is not guaranteed" -- and a Gemini key is not on the
       # auto-redaction list, so never `set -x` here.
       #
-      # `|| true` is deliberate and is the point of the whole workflow: this
-      # check must never be the reason a deploy or a run goes red. The script
-      # already exits 0 on findings; this covers the case where it exits 2 on a
-      # real error, which is worth a red step and not a red pipeline.
+      # Exit codes 0 and 1 are normal review outcomes; exit code 2 (or any other
+      # unexpected status) or a missing summary fails this step so real CLI or
+      # runtime errors surface instead of silently reporting zero findings.
+      # Netlify does not wait on this workflow, so a red run here never blocks deploys.
       - name: Read what changed and review it
         id: review
         env:
@@ -120,16 +120,28 @@ jobs:
           set -o pipefail
           BASE_REF="${INPUT_BASE:-$PUSH_BEFORE}"
           HEAD_REF="${INPUT_HEAD:-$GITHUB_SHA_REF}"
-          node scripts/claims-review.js \
-            --base "$BASE_REF" \
-            --head "$HEAD_REF" \
-            --json "$SUMMARY_JSON" \
-            --markdown "$REPORT_MD" \
-            --email-preview "$EMAIL_JSON" > /dev/null || true
+          ARGS=(
+            --json "$SUMMARY_JSON"
+            --markdown "$REPORT_MD"
+            --email-preview "$EMAIL_JSON"
+          )
+          if [ -n "$BASE_REF" ]; then
+            ARGS+=(--base "$BASE_REF")
+          fi
+          if [ -n "$HEAD_REF" ]; then
+            ARGS+=(--head "$HEAD_REF")
+          fi
+          set +e
+          node scripts/claims-review.js "${ARGS[@]}" > /dev/null
+          STATUS=$?
+          set -e
+          if [ "$STATUS" -ne 0 ] && [ "$STATUS" -ne 1 ]; then
+            echo "claims-review exited with unexpected status $STATUS." >&2
+            exit "$STATUS"
+          fi
           if [ ! -f "$SUMMARY_JSON" ]; then
-            echo "The review did not produce a summary -- nothing to report."
-            echo "findings=0" >> "$GITHUB_OUTPUT"
-            exit 0
+            echo "claims-review exited $STATUS without writing $SUMMARY_JSON." >&2
+            exit 1
           fi
           COUNT=$(node -e 'console.log(require(process.env.SUMMARY_JSON).findings.length)')
           echo "findings=$COUNT" >> "$GITHUB_OUTPUT"
