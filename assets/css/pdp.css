@@ -362,7 +362,7 @@ a.pdp-ritual-item-name:focus-visible {
   pointer-events: auto;
 }
 
-@media (min-width: 768px) {
+@media (min-width: 768px), (max-height: 500px) {
   .pdp-sticky-bar {
     display: none !important;
   }
@@ -594,7 +594,7 @@ a.pdp-ritual-item-name:focus-visible {
   }
 }
 
-@media (max-width: 767px) {
+@media (max-width: 767px) and (min-height: 501px) {
   body.pdp-page {
     padding-bottom: 72px;
   }

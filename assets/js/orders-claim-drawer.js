@@ -43,6 +43,15 @@
 
     var claimDialog = null;
     var activeClaimState = null;
+    var inFlightSessions = Object.create(null);
+
+    function isClaimDialogOpen() {
+      return !!(
+        claimDialog &&
+        (claimDialog.open ||
+          (typeof claimDialog.hasAttribute === "function" && claimDialog.hasAttribute("open")))
+      );
+    }
 
     function ensureClaimDialog() {
       if (claimDialog) return claimDialog;
@@ -236,9 +245,14 @@
       document.body.appendChild(dlg);
 
       dlg.addEventListener("cancel", function () {
-        if (activeClaimState && activeClaimState.triggerBtn) {
+        if (
+          activeClaimState &&
+          activeClaimState.triggerBtn &&
+          typeof activeClaimState.triggerBtn.focus === "function"
+        ) {
           activeClaimState.triggerBtn.focus();
         }
+        activeClaimState = null;
       });
 
       typeSelect.addEventListener("change", function () {
@@ -284,11 +298,17 @@
 
       form.addEventListener("submit", function (e) {
         e.preventDefault();
-        if (!activeClaimState) return;
+        if (!activeClaimState || submitBtn.disabled) return;
+        var sessionKey = String((activeClaimState.order && activeClaimState.order.sessionId) || "");
+        if (sessionKey && inFlightSessions[sessionKey]) return;
         clearClaimError(errorBox);
         clearClaimFieldErrors(itemsList, photoInput);
 
-        var order = activeClaimState.order;
+        var state = activeClaimState;
+        var order = state.order;
+        var badgesWrap = state.badgesWrap;
+        var files = state.files;
+        var photoCount = files.length;
         var claimType = typeSelect.value;
         var resolution = resSelect.value;
         var selectedItems = collectSelectedClaimItems(itemsList);
@@ -301,7 +321,7 @@
           return;
         }
 
-        var photoErr = validateClaimPhotos(activeClaimState.files, claimType);
+        var photoErr = validateClaimPhotos(files, claimType);
         if (photoErr) {
           showClaimError(errorBox, photoErr, { invalidTargets: photoInput });
           return;
@@ -325,17 +345,32 @@
         fd.append("resolution", resolution);
         fd.append("items", JSON.stringify(selectedItems));
         fd.append("notes", String(notesInput.value || "").trim());
-        for (var i = 0; i < activeClaimState.files.length; i++) {
-          fd.append("photos", activeClaimState.files[i]);
+        for (var i = 0; i < files.length; i++) {
+          fd.append("photos", files[i]);
         }
 
+        if (sessionKey) inFlightSessions[sessionKey] = true;
         submitBtn.disabled = true;
         submitBtn.textContent = tr("orders.claimSubmitting", null, "Submitting claim…");
 
         submitClaimRequest(fd).then(
           function (res) {
-            submitBtn.disabled = false;
-            submitBtn.textContent = tr("orders.claimSubmit", null, "Submit claim");
+            if (sessionKey) delete inFlightSessions[sessionKey];
+            var isCurrent =
+              isClaimDialogOpen() &&
+              !!activeClaimState &&
+              (activeClaimState === state ||
+                (sessionKey &&
+                  String((activeClaimState.order && activeClaimState.order.sessionId) || "") ===
+                    sessionKey));
+            if (isCurrent) {
+              submitBtn.disabled = !(
+                activeClaimState.order &&
+                Array.isArray(activeClaimState.order.items) &&
+                activeClaimState.order.items.length
+              );
+              submitBtn.textContent = tr("orders.claimSubmit", null, "Submit claim");
+            }
             if (res.status === 200 && res.data && res.data.ok && res.data.reference) {
               var newClaim = res.data.claim || {
                 id: res.data.reference,
@@ -343,35 +378,53 @@
                 claimType: claimType,
                 resolution: resolution,
                 items: selectedItems,
-                photoCount: activeClaimState.files.length,
+                photoCount: photoCount,
                 status: "submitted"
               };
               if (!Array.isArray(order.claims)) order.claims = [];
               order.claims.unshift(newClaim);
-              paintClaimBadges(activeClaimState.badgesWrap, order.claims, order.changeRequests);
-              renderClaimSuccess(successBox, form, res.data.reference, Boolean(res.data.emailed));
+              paintClaimBadges(badgesWrap, order.claims, order.changeRequests);
+              if (isCurrent) {
+                renderClaimSuccess(successBox, form, res.data.reference, Boolean(res.data.emailed));
+              }
               return;
             }
-            var msg =
-              (res.data && res.data.error) ||
-              tr(
-                "orders.claimFailed",
-                null,
-                "We couldn't submit your claim right now. Please try again or email orders@yallternativeliving.com."
-              );
-            showClaimError(errorBox, String(msg));
+            if (isCurrent) {
+              var msg =
+                (res.data && res.data.error) ||
+                tr(
+                  "orders.claimFailed",
+                  null,
+                  "We couldn't submit your claim right now. Please try again or email orders@yallternativeliving.com."
+                );
+              showClaimError(errorBox, String(msg));
+            }
           },
           function () {
-            submitBtn.disabled = false;
-            submitBtn.textContent = tr("orders.claimSubmit", null, "Submit claim");
-            showClaimError(
-              errorBox,
-              tr(
-                "orders.claimFailed",
-                null,
-                "We couldn't submit your claim right now. Please try again or email orders@yallternativeliving.com."
-              )
-            );
+            if (sessionKey) delete inFlightSessions[sessionKey];
+            var isCurrent =
+              isClaimDialogOpen() &&
+              !!activeClaimState &&
+              (activeClaimState === state ||
+                (sessionKey &&
+                  String((activeClaimState.order && activeClaimState.order.sessionId) || "") ===
+                    sessionKey));
+            if (isCurrent) {
+              submitBtn.disabled = !(
+                activeClaimState.order &&
+                Array.isArray(activeClaimState.order.items) &&
+                activeClaimState.order.items.length
+              );
+              submitBtn.textContent = tr("orders.claimSubmit", null, "Submit claim");
+              showClaimError(
+                errorBox,
+                tr(
+                  "orders.claimFailed",
+                  null,
+                  "We couldn't submit your claim right now. Please try again or email orders@yallternativeliving.com."
+                )
+              );
+            }
           }
         );
       });
@@ -547,6 +600,13 @@
       renderClaimPolicyNote(policyBox, order, typeSelect.value);
       updatePhotoLabel(photoLabel, typeSelect.value);
 
+      var sessionKey = String(order.sessionId || "");
+      var isPending = !!(sessionKey && inFlightSessions[sessionKey]);
+      if (submitBtn) {
+        submitBtn.textContent = isPending
+          ? tr("orders.claimSubmitting", null, "Submitting claim…")
+          : tr("orders.claimSubmit", null, "Submit claim");
+      }
       while (itemsList.firstChild) itemsList.removeChild(itemsList.firstChild);
       var lines = Array.isArray(order.items) ? order.items : [];
       if (!lines.length) {
@@ -560,9 +620,12 @@
           )
         );
         itemsList.appendChild(noItems);
-        if (submitBtn) submitBtn.disabled = true;
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = tr("orders.claimSubmit", null, "Submit claim");
+        }
       } else {
-        if (submitBtn) submitBtn.disabled = false;
+        if (submitBtn) submitBtn.disabled = isPending;
         for (var i = 0; i < lines.length; i++) {
           var line = lines[i] || {};
           var maxQty = Number(line.quantity) > 0 ? Math.round(Number(line.quantity)) : 1;
@@ -628,6 +691,7 @@
       ) {
         activeClaimState.triggerBtn.focus();
       }
+      activeClaimState = null;
     }
 
     return {

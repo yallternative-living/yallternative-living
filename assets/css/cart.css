@@ -1577,7 +1577,7 @@
 @media (max-width: 600px), (max-height: 500px) {
   .yl-cart-milestones,
   .yl-cart-ship {
-    padding: 6px 16px 20px;
+    padding: 6px 16px 40px;
   }
   .yl-cart-milestones-msg,
   .yl-cart-ship-msg {
@@ -1593,9 +1593,15 @@
   .yl-cart-milestone-pin {
     flex-direction: column;
     gap: 1px;
-    transform: translate(-50%, 4px);
+    align-items: center;
+    text-align: center;
+  }
+  .yl-cart-milestone-pin:not(:last-child) {
+    transform: translate(-64%, 4px);
   }
   .yl-cart-milestone-pin:last-child {
+    align-items: flex-end;
+    text-align: right;
     transform: translate(-100%, 4px);
   }
   .yl-cart-milestone-pin .yl-cart-icon {
@@ -1612,10 +1618,9 @@
     padding-inline: 14px;
   }
   .yl-cart-milestone-pin:not(:last-child) {
-    transform: translate(-96%, 4px);
-  }
-  .yl-cart-milestone-pin .yl-cart-milestone-label {
-    font-size: var(--font-size-micro-mobile, 0.75rem);
+    align-items: flex-end;
+    text-align: right;
+    transform: translate(calc(-100% - 8px), 4px);
   }
 }
 @media (max-height: 500px) {
@@ -2570,22 +2575,26 @@ html:has(.yl-embedded-checkout-dialog[open]) {
   border-color: rgba(30, 24, 21, 0.28);
 }
 
-body:has(.pdp-sticky-bar.is-visible) .yl-promo-banner {
-  bottom: calc(var(--pdp-sticky-h, 64px) + 14px + env(safe-area-inset-bottom, 0px));
-}
+@media (max-width: 767px) and (min-height: 501px) {
+  body:has(.pdp-sticky-bar.is-visible) .yl-promo-banner {
+    bottom: calc(var(--pdp-sticky-h, 64px) + 14px + env(safe-area-inset-bottom, 0px));
+  }
 
-body:has(.pdp-sticky-variant-sheet:not([hidden])) .yl-promo-banner {
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
+  body:has(.pdp-sticky-variant-sheet:not([hidden])) .yl-promo-banner {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
 }
 
 body:has(.yl-compare-bar:not([hidden])) .yl-promo-banner {
   bottom: calc(96px + env(safe-area-inset-bottom, 0px));
 }
 
-body:has(.pdp-sticky-bar.is-visible):has(.yl-compare-bar:not([hidden])) .yl-promo-banner {
-  bottom: calc(var(--pdp-sticky-h, 64px) + 96px + env(safe-area-inset-bottom, 0px));
+@media (max-width: 767px) and (min-height: 501px) {
+  body:has(.pdp-sticky-bar.is-visible):has(.yl-compare-bar:not([hidden])) .yl-promo-banner {
+    bottom: calc(var(--pdp-sticky-h, 64px) + 96px + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 @media (max-width: 600px) {
