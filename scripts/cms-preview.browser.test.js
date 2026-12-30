@@ -441,10 +441,18 @@ async function run() {
         },
         reviews: {
           reviews: [
-            { name: "Valerie", rating: 5, text: "Amazing salve!", verifiedBuyer: true },
+            {
+              name: "Valerie",
+              rating: 5,
+              date: "2026-04-12",
+              text: "Amazing salve!",
+              verifiedBuyer: true,
+              ownerReply: "Thank you so much, Valerie!"
+            },
             {
               name: "Jordan",
               rating: 5,
+              date: "2026-03-08",
               text: "Fast shipping and smells incredible!",
               verifiedBuyer: false,
               orderRef: "ORD-2026-001"
@@ -452,6 +460,7 @@ async function run() {
             {
               name: "Alex",
               rating: 4,
+              date: "2026-02-30",
               text: "Picked up at the market.",
               verifiedBuyer: false,
               orderRef: "   "
@@ -506,29 +515,39 @@ async function run() {
         if (Array.isArray(node)) return node.map(collectText).join(" ");
         return getChildren(node).map(collectText).join(" ");
       };
-      const findCards = (node, acc = []) => {
+      const findByClass = (node, className, acc = []) => {
         if (!node || typeof node !== "object") return acc;
         if (Array.isArray(node)) {
-          node.forEach((n) => findCards(n, acc));
+          node.forEach((n) => findByClass(n, className, acc));
           return acc;
         }
         const cls = (node.props && node.props.className) || "";
-        if (typeof cls === "string" && cls.split(/\s+/).includes("cms-review-card")) {
+        if (typeof cls === "string" && cls.split(/\s+/).includes(className)) {
           acc.push(node);
         }
-        getChildren(node).forEach((child) => findCards(child, acc));
+        getChildren(node).forEach((child) => findByClass(child, className, acc));
         return acc;
       };
       const checkReviewsTree = (tree) => {
-        const cards = findCards(tree);
+        const cards = findByClass(tree, "cms-review-card");
         const cardTexts = cards.map(collectText);
         const fullText = collectText(tree);
+        const replyLabels = findByClass(tree, "cms-owner-reply-label");
         return (
           cards.length === 3 &&
           cardTexts[0].includes("Verified Buyer") &&
+          cardTexts[0].includes("Apr 2026") &&
           cardTexts[1].includes("Verified Buyer") &&
+          cardTexts[1].includes("Mar 2026") &&
           !cardTexts[2].includes("Verified Buyer") &&
-          !fullText.includes("ORD-2026-001")
+          !fullText.includes("ORD-2026-001") &&
+          !fullText.includes("2026-04-12") &&
+          !fullText.includes("2026-03-08") &&
+          !fullText.includes("2026-02-30") &&
+          !fullText.includes("Savanna replied:") &&
+          replyLabels.length === 1 &&
+          replyLabels[0].type === "p" &&
+          collectText(replyLabels[0]).trim() === "Reply from Savanna"
         );
       };
       const extractTreeText = (node) => {
