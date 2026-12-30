@@ -10,15 +10,15 @@
  * DNS+TLS handshake, and lets you pin exact files. After running this, follow
  * docs/SELF-HOSTING-FONTS.md to flip the CSS + <head> links + CSP over.
  *
- * No dependencies — uses Node's built-in https + the open google-webfonts-helper
+ * No dependencies — uses Node's built-in fetch() + the open google-webfonts-helper
  * API (https://gwfh.mranftl.com) to resolve the current WOFF2 URLs.
  */
 
 const fs = require("fs");
 const path = require("path");
-const https = require("https");
 
 const OUT_DIR = path.join(__dirname, "..", "assets", "fonts");
+const REQUEST_TIMEOUT_MS = 30000;
 
 // family slug -> variant ids to pull (gwfh uses "regular" for 400)
 const FONTS = {
@@ -26,40 +26,31 @@ const FONTS = {
   "dm-sans": ["regular", "500", "600", "700"]
 };
 
-function getJson(url) {
-  return new Promise((resolve, reject) => {
-    const req = https.get(url, { headers: { "User-Agent": "yallternative-living" } }, (res) => {
-      let data = "";
-      res.on("data", (chunk) => (data += chunk));
-      res.on("end", () => {
-        if (res.statusCode !== 200) return reject(new Error("Status " + res.statusCode));
-        try {
-          resolve(JSON.parse(data));
-        } catch (e) {
-          reject(e);
-        }
-      });
-    });
-    req.on("error", reject);
+async function getJson(url) {
+  const res = await fetch(url, {
+    headers: { "User-Agent": "yallternative-living" },
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
   });
+  if (res.status !== 200) {
+    throw new Error("Status " + res.status);
+  }
+  return await res.json();
 }
 
-function download(url, dest) {
-  return new Promise((resolve, reject) => {
-    const file = fs.createWriteStream(dest);
-    https
-      .get(url, (res) => {
-        if (res.statusCode !== 200) {
-          reject(new Error(`HTTP ${res.statusCode} for ${url}`));
-          return;
-        }
-        res.pipe(file);
-        file.on("finish", () => file.close(() => resolve()));
-      })
-      .on("error", (err) => {
-        fs.unlink(dest, () => reject(err));
-      });
+async function download(url, dest) {
+  const res = await fetch(url, {
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS)
   });
+  if (res.status !== 200) {
+    throw new Error(`HTTP ${res.status} for ${url}`);
+  }
+  const buffer = Buffer.from(await res.arrayBuffer());
+  try {
+    await fs.promises.writeFile(dest, buffer);
+  } catch (err) {
+    await fs.promises.unlink(dest).catch(() => {});
+    throw err;
+  }
 }
 
 if (require.main === module) {

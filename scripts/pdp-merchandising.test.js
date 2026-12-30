@@ -7,6 +7,7 @@
 const fs = require("fs");
 const path = require("path");
 const buildScript = require("./build-site-data.js");
+const { createMockElement } = require("./lib/mock-dom.js");
 
 const ROOT = path.resolve(__dirname, "..");
 let passed = 0;
@@ -573,54 +574,13 @@ productsData.products.forEach((p) => {
 
 /* 10. Validate Client JS Module Exports & Functions */
 console.log("\n--- 10. Client JS Ritual Exports ---");
-function createMockEl(tag = "div") {
-  const attrs = new Map();
-  const classes = new Set();
-  const listeners = new Map();
-  return {
-    tagName: tag.toUpperCase(),
-    attributes: attrs,
-    style: {},
-    classList: {
-      add: (...c) => c.forEach((x) => classes.add(x)),
-      remove: (...c) => c.forEach((x) => classes.delete(x)),
-      contains: (x) => classes.has(x),
-      toggle: (x, force) => {
-        if (force !== undefined) {
-          if (force) classes.add(x);
-          else classes.delete(x);
-        } else if (classes.has(x)) classes.delete(x);
-        else classes.add(x);
-      }
-    },
-    hidden: false,
-    setAttribute: (k, v) => attrs.set(k, String(v)),
-    getAttribute: (k) => attrs.get(k) || null,
-    removeAttribute: (k) => attrs.delete(k),
-    hasAttribute: (k) => attrs.has(k),
-    addEventListener: (evt, fn) => {
-      if (!listeners.has(evt)) listeners.set(evt, []);
-      listeners.get(evt).push(fn);
-    },
-    dispatchEvent: (evt) => {
-      const fns = listeners.get(evt.type) || [];
-      fns.forEach((fn) => fn(evt));
-    },
-    querySelector: () => createMockEl("div"),
-    querySelectorAll: () => [],
-    appendChild: (ch) => ch,
-    textContent: "",
-    innerHTML: ""
-  };
-}
-
 const mockDoc = {
-  documentElement: createMockEl("html"),
-  body: createMockEl("body"),
-  getElementById: () => createMockEl("div"),
-  querySelector: () => createMockEl("div"),
+  documentElement: createMockElement("html"),
+  body: createMockElement("body"),
+  getElementById: () => createMockElement("div"),
+  querySelector: () => createMockElement("div"),
   querySelectorAll: () => [],
-  createElement: (tag) => createMockEl(tag),
+  createElement: (tag) => createMockElement(tag),
   addEventListener: () => {}
 };
 

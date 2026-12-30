@@ -394,12 +394,104 @@ function writeGitHubOutputs(outputPath, result) {
   fs.appendFileSync(outputPath, lines.join("\n") + "\n", "utf8");
 }
 
+function parseGateSpec(spec) {
+  const raw = String(spec || "");
+  const colonIdx = raw.indexOf(":");
+  if (colonIdx <= 0) {
+    throw new Error(`Invalid --gate specification (expected "<id>:<cmd>"): ${raw}`);
+  }
+  const id = raw.slice(0, colonIdx).trim();
+  const cmdStr = raw.slice(colonIdx + 1).trim();
+  const tokens = cmdStr.split(/\s+/).filter(Boolean);
+  if (!id || tokens.length === 0) {
+    throw new Error(`Invalid --gate specification (expected "<id>:<cmd>"): ${raw}`);
+  }
+  const cmd = tokens[0] === "node" ? process.execPath : tokens[0];
+  return { id, cmd, args: tokens.slice(1) };
+}
+
+function sanitizeGateErrorLines(text) {
+  return String(text || "").replace(/^::error /gm, "  [gate-error] ");
+}
+
+/**
+ * Runs a sequence of stage gates in order without a shell. On pass, prints
+ * each gate's output and returns a publishable stage result. On the first
+ * failure, prints sanitized output (`^::error ` -> `  [gate-error] `) and
+ * delegates to `runPostMergeIsolation`.
+ *
+ * @param {object} options
+ * @returns {object}
+ */
+function runStage(options) {
+  const cwd = options.cwd || process.cwd();
+  const stage = options.stage;
+  const baseHead = options.baseHead;
+  const branches = (options.branches || [])
+    .map((b) => String(b || "").trim())
+    // eslint-disable-next-line no-control-regex
+    .filter((b) => b && !/[\x00-\x1f\x7f\s]/.test(b));
+  const rawGates = options.gates || [];
+  const cmdRunner = options.cmdRunner || runCmd;
+  const log = options.log || console.log;
+  const writeOutput =
+    options.writeOutput ||
+    ((text) => {
+      if (text) process.stdout.write(text.endsWith("\n") ? text : `${text}\n`);
+    });
+
+  if (!STAGE_GATES[stage]) {
+    throw new Error(`Unsupported stage: ${stage}`);
+  }
+  if (!rawGates.length) {
+    throw new Error(`At least one --gate "<id>:<cmd>" is required for --run-stage ${stage}`);
+  }
+
+  const parsedGates = rawGates.map((g) => (typeof g === "string" ? parseGateSpec(g) : g));
+
+  for (const gate of parsedGates) {
+    const gateMeta = GATES[gate.id];
+    const label = (gateMeta && gateMeta.label) || gate.id;
+    log(`Running ${label}...`);
+    const res = cmdRunner(gate.cmd, gate.args, cwd);
+    if (!res.ok) {
+      writeOutput(sanitizeGateErrorLines(res.output));
+      return runPostMergeIsolation({
+        cwd,
+        stage,
+        failedGate: gate.id,
+        baseHead,
+        branches,
+        initialLog: res.output || "",
+        maxAttempts: options.maxAttempts,
+        gateRunner: options.gateRunner,
+        compileFn: options.compileFn,
+        emitError: options.emitError,
+        log
+      });
+    }
+    writeOutput(res.output);
+  }
+
+  return {
+    hasChanges: true,
+    mergedBranches: branches,
+    rejected: [],
+    isolationHalted: false,
+    attempts: 0
+  };
+}
+
 function parseCliArgs(argv) {
   const opts = {};
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--stage") opts.stage = argv[++i];
-    else if (arg === "--failed-gate") opts.failedGate = argv[++i];
+    else if (arg === "--run-stage") opts.runStage = argv[++i];
+    else if (arg === "--gate") {
+      if (!opts.gates) opts.gates = [];
+      opts.gates.push(argv[++i]);
+    } else if (arg === "--failed-gate") opts.failedGate = argv[++i];
     else if (arg === "--base-head") opts.baseHead = argv[++i];
     else if (arg === "--branches")
       opts.branches = (argv[++i] || "").trim().split(/\s+/).filter(Boolean);
@@ -412,17 +504,29 @@ function parseCliArgs(argv) {
 
 if (require.main === module) {
   const cli = parseCliArgs(process.argv.slice(2));
-  const initialLog =
-    cli.logPath && fs.existsSync(cli.logPath) ? fs.readFileSync(cli.logPath, "utf8") : "";
-  const result = runPostMergeIsolation({
-    cwd: process.cwd(),
-    stage: cli.stage,
-    failedGate: cli.failedGate,
-    baseHead: cli.baseHead,
-    branches: cli.branches || [],
-    initialLog,
-    maxAttempts: Number.isFinite(cli.maxAttempts) ? cli.maxAttempts : undefined
-  });
+  let result;
+  if (cli.runStage) {
+    result = runStage({
+      cwd: process.cwd(),
+      stage: cli.runStage,
+      gates: cli.gates || [],
+      baseHead: cli.baseHead,
+      branches: cli.branches || [],
+      maxAttempts: Number.isFinite(cli.maxAttempts) ? cli.maxAttempts : undefined
+    });
+  } else {
+    const initialLog =
+      cli.logPath && fs.existsSync(cli.logPath) ? fs.readFileSync(cli.logPath, "utf8") : "";
+    result = runPostMergeIsolation({
+      cwd: process.cwd(),
+      stage: cli.stage,
+      failedGate: cli.failedGate,
+      baseHead: cli.baseHead,
+      branches: cli.branches || [],
+      initialLog,
+      maxAttempts: Number.isFinite(cli.maxAttempts) ? cli.maxAttempts : undefined
+    });
+  }
   writeGitHubOutputs(cli.outputPath, result);
   process.exit(0);
 }
@@ -436,5 +540,8 @@ module.exports = {
   rebuildAndCompileBatch,
   runPostMergeIsolation,
   writeGitHubOutputs,
-  parseCliArgs
+  parseCliArgs,
+  parseGateSpec,
+  sanitizeGateErrorLines,
+  runStage
 };

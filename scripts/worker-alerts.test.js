@@ -20,8 +20,7 @@
 const fs = require("fs");
 const path = require("path");
 const nodeCrypto = require("crypto");
-const { DatabaseSync } = require("node:sqlite");
-const { makeD1, makeNamespace } = require("./lib/d1-emulator.js");
+const { createWorkerEnvFactory } = require("./lib/worker-test-env.js");
 
 const ROOT = path.join(__dirname, "..");
 
@@ -64,28 +63,17 @@ const mockCatalog = {
   shop: { freeShippingThreshold: 40 }
 };
 
-async function makeEnv(overrides = {}) {
-  const { GiftCardLedger } = await import("../workers/state/gift-card-ledger.js");
-  const { RateLimitCounter } = await import("../workers/state/rate-limit.js");
-  const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
-  const { resetAlertMemo } = await import("../workers/routes/alerts.js");
-  resetSchemaMemo();
-  resetAlertMemo();
-  const db = makeD1(new DatabaseSync(":memory:"));
-  await applyMigrations(db);
-  return {
+const makeEnv = createWorkerEnvFactory({
+  resets: ["alert"],
+  defaults: {
     SITE_ORIGIN: SITE,
     STRIPE_SECRET_KEY: "sk_test_alerts",
     STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
     RESEND_API_KEY: "re_test_alerts",
     MAGIC_LINK_SECRET: "alerts-suite-signing-secret",
-    ORDER_NOTIFY_EMAIL: "orders@example.com",
-    STATE_DB: db,
-    GIFT_CARD_LEDGER: makeNamespace(GiftCardLedger),
-    RATE_LIMIT_COUNTER: makeNamespace(RateLimitCounter),
-    ...overrides
-  };
-}
+    ORDER_NOTIFY_EMAIL: "orders@example.com"
+  }
+});
 
 /**
  * Swap global.fetch for a recorder. `options.content` is what content.json

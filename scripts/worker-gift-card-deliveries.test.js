@@ -12,8 +12,7 @@
  */
 
 const nodeCrypto = require("crypto");
-const { DatabaseSync } = require("node:sqlite");
-const { makeD1, makeNamespace } = require("./lib/d1-emulator.js");
+const { createIpGenerator, createWorkerEnvFactory } = require("./lib/worker-test-env.js");
 
 let passed = 0;
 let failed = 0;
@@ -57,32 +56,18 @@ const mockCatalog = {
   shop: { freeShippingThreshold: 40 }
 };
 
-let ipSeq = 1;
-function freshIp() {
-  ipSeq += 1;
-  return `203.0.113.${ipSeq % 250}`;
-}
+const freshIp = createIpGenerator("203.0.113");
 
-async function makeEnv(overrides = {}) {
-  const { GiftCardLedger } = await import("../workers/state/gift-card-ledger.js");
-  const { RateLimitCounter } = await import("../workers/state/rate-limit.js");
-  const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
-  resetSchemaMemo();
-  const db = makeD1(new DatabaseSync(":memory:"));
-  await applyMigrations(db);
-  return {
+const makeEnv = createWorkerEnvFactory({
+  defaults: {
     SITE_ORIGIN: SITE,
     STRIPE_SECRET_KEY: "sk_test_gc",
     STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
     RESEND_API_KEY: "re_test_gc",
     MAGIC_LINK_SECRET: SIGNING_SECRET,
-    ORDER_NOTIFY_EMAIL: "owner@yallternativeliving.com",
-    STATE_DB: db,
-    GIFT_CARD_LEDGER: makeNamespace(GiftCardLedger),
-    RATE_LIMIT_COUNTER: makeNamespace(RateLimitCounter),
-    ...overrides
-  };
-}
+    ORDER_NOTIFY_EMAIL: "owner@yallternativeliving.com"
+  }
+});
 
 function signWebhookPayload(payloadStr, secret) {
   const t = Math.floor(Date.now() / 1000);

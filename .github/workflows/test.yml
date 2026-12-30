@@ -58,12 +58,12 @@ name: QA checks
 #     and one runner already runs four at a time, so the pool is split across a
 #     matrix of runners instead (see the `integration` job). That is wall-clock
 #     time bought with free minutes: the repo is public.
-#   * PUPPETEER_SKIP_DOWNLOAD on the `qa` job: that job runs lint/format/smoke/qa
+#   * No browser installs on the `qa` job: that job runs lint/format/smoke/qa
 #     only. Every browser-driven suite is named `*.browser.test.js` and belongs
 #     to `npm run test:integration`; `npm test` globs the unit pool with that
-#     suffix excluded, so nothing the `qa` job runs needs a browser and it can
-#     skip Puppeteer's ~150MB Chromium download. The separate `browser` job
-#     below does need browsers and therefore does not set it.
+#     suffix excluded, so nothing the `qa` job runs needs a browser, and neither
+#     `puppeteer-core` nor `playwright` downloads browsers during `npm ci`.
+#     Only the `integration` and `cross-browser` jobs run `npx playwright install`.
 #   * npm cache: setup-node caches ~/.npm keyed on the lockfile so repeat
 #     installs are near-instant.
 # The biggest lever of all, though, is repo visibility: GitHub Actions is
@@ -140,7 +140,6 @@ jobs:
               - '.well-known/**'
               - 'llms*.txt'
               - 'package.json'
-              - '.github/actions/**'
               - 'package-lock.json'
               - '.github/workflows/**'
 
@@ -166,9 +165,6 @@ jobs:
     # Normally ~30s. A cap costs nothing when green and stops a hung run from
     # burning the 360-minute default on a workflow built to save minutes.
     timeout-minutes: 10
-    env:
-      PUPPETEER_SKIP_DOWNLOAD: "true"
-      PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -266,11 +262,6 @@ jobs:
     if: github.ref == 'refs/heads/main' || needs.changes.outputs.core == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      # This job drives Playwright only; nothing in it opens Puppeteer's
-      # Chromium, so it does not download one.
-      PUPPETEER_SKIP_DOWNLOAD: "true"
-      PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

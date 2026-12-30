@@ -90,7 +90,7 @@ runs.
 ## 2. File structure
 
 ```
-./ (repository root — top-level pages in scripts/lib/site-metadata.js, plus generated products/*.html and journal/*.html)
+./ (repository root — top-level pages in scripts/lib/site-metadata.js, plus generated products/*.html; optional journal/*.html when Journal is enabled)
   index.html            Home
   shop.html             Full catalog (products & bundles from assets/data/products.json) with category filters + sort
   events.html           Markets, fairs & Pride pop-ups (upcoming + past)
@@ -99,7 +99,7 @@ runs.
   orders.html           Passwordless Your Orders history + receipt-code lookup (section 22)
   faq.html              Frequently Asked Questions (generated from assets/data/products.json)
   reviews.html          Customer reviews
-  journal.html          Journal index (+ generated journal/*.html post pages)
+  journal.html          Optional Journal index (currently disabled — forced HTTP 404 in netlify.toml; no journal/ folder is generated while disabled)
   policies.html         Shipping, returns & shop policies
   privacy.html          Plain-language privacy policy (see section 14)
   terms.html            Terms & conditions
@@ -110,7 +110,7 @@ runs.
   thank-you.html        Order confirmation page -- Stripe Checkout's
                          success_url target (section 8) & Birthday Club signup (section 21)
   products/*.html       Auto-generated product detail pages (one per product in assets/data/products.json)
-  journal/*.html        Auto-generated journal post pages (one per published post in assets/data/journal/)
+  journal/*.html        Optional auto-generated journal post pages (currently disabled — no journal/ folder is generated and /journal/* returns HTTP 404 in netlify.toml; when enabled, one per published post in assets/data/journal/)
   sw.js                 Service worker: offline caching, precache list
   site.webmanifest
   robots.txt            Explicitly allows major AI crawlers too (section 10)
@@ -149,9 +149,14 @@ runs.
     fonts/*.woff2       Self-hosted Gloock + DM Sans (gloock-400, dm-sans-400/500/600/700; section 15)
     js/main.js          Shared behavior: theme toggle, mobile nav, scroll
                          reveal, product card + <picture> rendering,
-                         filters/sort, wishlist, Add to Cart button builder
-    js/cart.js          The on-site cart engine + drawer (section 8) --
-                         talks to workers/checkout.js, hands off to Stripe
+                         wishlist, Add to Cart button builder
+    js/shop-filters.js  Shop-page catalog filters, sorting, buildFilters(),
+                         and query-time search synonyms (shop.html)
+    js/cart.js          Core on-site cart state, pricing & checkout (section 8) --
+                         talks to workers/checkout.js, hands off to Stripe,
+                         and lazy-loads js/cart-drawer.js
+    js/cart-drawer.js   Lazy-loaded cart drawer DOM renderer, line-item controls,
+                         and seasonalNotice rendering (loaded on demand by js/cart.js)
     js/telemetry.js     Core Web Vitals (reported to Umami), PII-scrubbed JS error
                          reporting (/api/client-report), and lazy Turnstile loader
     js/thank-you.js     Order-confirmation page logic (thank-you.html only)
@@ -319,7 +324,7 @@ whichever nav link matches the current page; the others should have no
         <li><a href="events.html">Events</a></li>
         <li><a href="about.html">Our Story</a></li>
         <li><a href="contact.html">Contact</a></li>
-        <!--YL:nav.journal--><li><a href="journal.html">Journal</a></li><!--/YL:nav.journal-->
+        <!--YL:nav.journal--><!--/YL:nav.journal-->
       </ul>
       <div class="nav-cta">
         <button class="nav-search-btn" id="globalSearchTrigger" type="button" aria-label="Search catalog, articles &amp; FAQ" title="Search (Cmd+K)" aria-haspopup="dialog" aria-expanded="false" aria-controls="global-search-modal">
@@ -890,7 +895,7 @@ never touches `sw.js` or any HTML, and file names do not change.
 `scripts/minified-build.browser.test.js` is the proof that the minified tree
 still runs the shop. `netlify.toml` sets `NPM_FLAGS = "--omit=dev"`, so Netlify
 installs only `dependencies` (`sharp` and `esbuild`) and skips all local
-`devDependencies` (`eslint`, `prettier`, `puppeteer`, `playwright`,
+`devDependencies` (`eslint`, `prettier`, `puppeteer-core`, `playwright`,
 `@sveltia/cms`, `happy-dom`, etc.). `scripts/qa-check.js` asserts that
 `netlify.toml` runs `optimize-images.js` and `minify-assets.js`, sets
 `NPM_FLAGS = "--omit=dev"`, and that `package.json` declares `sharp` and
@@ -1156,7 +1161,7 @@ That's it, the new photo gets the same responsive treatment
 automatically. If step 3 never happens, nothing breaks: the site falls back to the original image path for any image missing from the manifest.
 `sharp` and `esbuild` live in `package.json`'s `dependencies` as deploy-time
 build tools only, while local lint, format, CMS-schema, and test tools (`eslint`,
-`prettier`, `puppeteer`, `playwright`, `axe-core`, `js-yaml`, `isbot`, etc.)
+`prettier`, `puppeteer-core`, `playwright`, `axe-core`, `js-yaml`, `isbot`, etc.)
 live in `devDependencies` and are omitted on Netlify — none of them ever ship to
 the deployed site.
 
@@ -1247,7 +1252,7 @@ Added together since they all live on `shop.html` and all work with zero
 new accounts (unlike gift cards/live chat below):
 
 **Search.** A plain client-side search box (`#shopSearch`, wired in
-`buildFilters()` in `main.js`) filters the visible grid by name, blurb,
+`buildFilters()` in `assets/js/shop-filters.js`) filters the visible grid by name, blurb,
 and category as you type, no external search service needed for a small-batch
 catalog. Combines with the existing category pills and sort, not
 instead of them.
@@ -1395,8 +1400,10 @@ and shop info that edits `assets/data/products/*.json` and
 settings) in the GitHub repo, no text editor or JSON syntax required.
 `loadCatalog()` in `scripts/build-site-data.js` then compiles those canonical
 files into `assets/data/products.json` on deploy. Since 2026-09-08 it runs
-Sveltia's editorial workflow (`publish_mode: editorial_workflow` in
-`admin/config.yml`): **Save** commits to a `cms/...` branch and opens a
+Sveltia's editorial workflow (configured in object form in `admin/config.yml` as
+`publish_mode:` with `type: editorial_workflow` and
+`allow_incomplete_drafts: false` so required fields and inline
+`CMS.registerValidator()` checks stay enforced on Save): **Save** commits to a `cms/...` branch and opens a
 pull request, and the two-job **CMS Auto-Publisher** workflow
 (`.github/workflows/cms-publish.yml`) handles publishing automatically without
 manual PR merges — `debounce` (`cancel-in-progress: true`) waits out a 3-minute
@@ -1417,20 +1424,25 @@ deprecated Netlify Identity service. It reads the exact same
 `config.yml` format Decap popularized, so switching later (either
 direction) wouldn't require re-learning a schema.
 
-**Pinned version and Subresource Integrity (SRI).** `admin/index.html` pins
-`@sveltia/cms@5.26.2` from `unpkg.com` (never `^` or `latest`) with a SHA-384
-`integrity="sha384-..."` attribute and `crossorigin="anonymous"` so the browser
-verifies the exact bundle bytes before executing them in a page that holds a
-GitHub write token. Whenever you bump `@sveltia/cms` in `admin/index.html`, you
-**must** recompute the SHA-384 SRI hash (using the `openssl dgst -sha384`
-command documented in `admin/index.html`) or `/admin` will refuse to load.
+**Pinned version and Subresource Integrity (SRI).** `package.json`
+(`devDependencies["@sveltia/cms"]`, pinned exact without `^` or `latest`) is the
+single source of truth for `@sveltia/cms`. `admin/index.html` loads
+`@sveltia/cms@5.26.2` from `unpkg.com` with a SHA-384 `integrity="sha384-..."`
+attribute and `crossorigin="anonymous"` so the browser verifies the exact bundle
+bytes before executing them in a page that holds a GitHub write token. To
+upgrade `@sveltia/cms`, bump the exact version in `package.json`, run
+`npm install`, and run `npm run sync-sveltia` (`scripts/sync-sveltia.js`), which
+automatically derives the SHA-384 SRI hash and transitive `unpkg.com` CSP pins
+from the installed bundle and updates `admin/index.html`, `admin/config.yml`,
+`_headers`, and `netlify.toml` (plus `scripts/lib/sveltia-pins.json`).
 
 **What's already built and wired in (nothing left for me to do here):**
 
-- `admin/index.html`, the exact CDN-loader snippet from Sveltia's own
-  docs (no build step; the browser loads pinned `@sveltia/cms@5.26.2` with SRI
-  straight from unpkg.com, while `package.json` pins `@sveltia/cms@5.26.2` in
-  `devDependencies` solely for the CI `npm run test:cms-schema` gate).
+- `admin/index.html`, the CDN-loader snippet from Sveltia's own docs (no build
+  step; the browser loads pinned `@sveltia/cms@5.26.2` with SHA-384 SRI straight
+  from `unpkg.com`, synced from `package.json` via `npm run sync-sveltia`, while
+  `package.json` also supplies `@sveltia/cms` in `devDependencies` for the CI
+  `npm run test:cms-schema` gate).
 - `admin/config.yml`, the full field schema, mapped 1:1 to the canonical catalog
   sources — the `assets/data/products/*.json` folder collection (per-product
   fields including variants/ratings/stock/ingredients) and

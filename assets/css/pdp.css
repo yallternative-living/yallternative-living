@@ -957,8 +957,8 @@ a.pdp-ritual-item-name:focus-visible {
   }
   .pdp-layout .pdp-thumbs {
     gap: 8px;
-    margin-top: 8px;
-    padding: 0 1rem 2px;
+    margin: 4px 0 0;
+    padding: 4px 1rem;
   }
   .pdp-layout .pdp-thumb {
     width: 48px;
@@ -1483,9 +1483,9 @@ a.pdp-ritual-item-name:focus-visible {
 .pdp-thumbs {
   display: flex;
   gap: 10px;
-  margin-top: 12px;
+  margin: 8px -4px 0;
   overflow-x: auto;
-  padding-bottom: 4px;
+  padding: 4px;
   scrollbar-width: none;
 }
 .pdp-thumbs::-webkit-scrollbar {
