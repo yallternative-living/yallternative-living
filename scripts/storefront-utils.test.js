@@ -66,6 +66,7 @@ const EXPECTED_HELPERS = [
   "siteFlagEnabled",
   "deltaForLabel",
   "loadStripeJs",
+  "loadModule",
   "readCheckoutSessions",
   "rememberCheckoutSession",
   "isOptionSoldOut",
@@ -862,6 +863,136 @@ async function testLoadStripeJs() {
   }
 }
 
+async function testLoadModule() {
+  const prevWin = global.window;
+  const prevDoc = global.document;
+  try {
+    // 1. Existing global hit resolves immediately without touching document
+    const fakeMod = { ok: true };
+    global.window = { YL_TEST_EXISTING: fakeMod };
+    delete global.document;
+    const hit = await utils.loadModule("nonexistent-mod", "YL_TEST_EXISTING");
+    assert(hit === fakeMod, "loadModule resolves existing window global immediately");
+
+    // 2. Node CommonJS fallback resolves local module when global is absent
+    global.window = {};
+    const cjsMod = await utils.loadModule("workshop-utils", "YL_TEST_UNSET_WORKSHOP");
+    assert(
+      cjsMod && typeof cjsMod.classifyWorkshopTicket === "function",
+      "loadModule falls back to Node CommonJS require when global is absent"
+    );
+
+    // 3. Rejects with Unavailable when module is not found and document is absent
+    let noDocErr = "";
+    try {
+      await utils.loadModule("nonexistent-mod-no-doc", "YL_NONEXISTENT_NO_DOC");
+    } catch (e) {
+      noDocErr = e.message;
+    }
+    eq(noDocErr, "Unavailable", "loadModule rejects with Unavailable without document");
+
+    // Helper for browser script-injection mocks
+    const setupMockDoc = () => {
+      const appended = [];
+      const removed = [];
+      const head = {
+        appendChild(el) {
+          el.parentNode = head;
+          appended.push(el);
+        },
+        removeChild(el) {
+          el.parentNode = null;
+          removed.push(el);
+        }
+      };
+      global.document = {
+        head,
+        createElement(tag) {
+          return { tagName: tag.toUpperCase(), src: "", async: false, parentNode: null };
+        }
+      };
+      return { appended, removed };
+    };
+
+    // 4. In-flight deduplication + version query param (?v=2.0)
+    global.window = {};
+    let dom = setupMockDoc();
+    const p1 = utils.loadModule("lazy-test-a", "YL_LAZY_TEST_A", { v: "2.0" });
+    const p2 = utils.loadModule("lazy-test-a", "YL_LAZY_TEST_A", { v: "2.0" });
+    assert(p1 === p2, "concurrent loadModule calls share one in-flight promise");
+    eq(dom.appended.length, 1, "concurrent loadModule calls append only one <script>");
+    eq(
+      dom.appended[0].src,
+      "/assets/js/lazy-test-a.js?v=2.0",
+      "loadModule appends ?v= query when opts.v is provided"
+    );
+    eq(dom.appended[0].async, true, "loadModule marks injected <script> async");
+
+    const loadedA = { loaded: "A" };
+    global.window.YL_LAZY_TEST_A = loadedA;
+    dom.appended[0].onload();
+    const [res1, res2] = await Promise.all([p1, p2]);
+    assert(
+      res1 === loadedA && res2 === loadedA,
+      "concurrent loadModule callers resolve to the loaded global"
+    );
+
+    // 5. Missing global on load removes script, clears cache, and allows retry
+    global.window = {};
+    dom = setupMockDoc();
+    const missP = utils.loadModule("lazy-test-b", "YL_LAZY_TEST_B");
+    eq(
+      dom.appended[0].src,
+      "/assets/js/lazy-test-b.js",
+      "loadModule omits ?v= when opts is omitted"
+    );
+    dom.appended[0].onload();
+    let missErr = "";
+    try {
+      await missP;
+    } catch (e) {
+      missErr = e.message;
+    }
+    eq(missErr, "Unavailable", "loadModule rejects when onload fires without global");
+    eq(dom.removed.length, 1, "loadModule removes script tag when global is missing on load");
+
+    // Retry after missing global succeeds
+    const retryAfterMiss = utils.loadModule("lazy-test-b", "YL_LAZY_TEST_B");
+    eq(dom.appended.length, 2, "loadModule appends a fresh script on retry after missing global");
+    const loadedB = { loaded: "B" };
+    global.window.YL_LAZY_TEST_B = loadedB;
+    dom.appended[1].onload();
+    assert((await retryAfterMiss) === loadedB, "loadModule retry succeeds after missing global");
+
+    // 6. Script error removes script, clears cache, and allows retry
+    global.window = {};
+    dom = setupMockDoc();
+    const errP = utils.loadModule("lazy-test-c", "YL_LAZY_TEST_C");
+    const scriptErr = new Error("network error");
+    dom.appended[0].onerror(scriptErr);
+    let caughtErr = null;
+    try {
+      await errP;
+    } catch (e) {
+      caughtErr = e;
+    }
+    assert(caughtErr === scriptErr, "loadModule rejects with script error event");
+    eq(dom.removed.length, 1, "loadModule removes failed script tag on error");
+
+    const retryAfterErr = utils.loadModule("lazy-test-c", "YL_LAZY_TEST_C");
+    eq(dom.appended.length, 2, "loadModule appends a fresh script on retry after error");
+    const loadedC = { loaded: "C" };
+    global.window.YL_LAZY_TEST_C = loadedC;
+    dom.appended[1].onload();
+    assert((await retryAfterErr) === loadedC, "loadModule retry succeeds after script error");
+  } finally {
+    if (prevWin === undefined) delete global.window;
+    else global.window = prevWin;
+    if (prevDoc === undefined) delete global.document;
+    else global.document = prevDoc;
+  }
+}
+
 Promise.all([
   utils.readJsonSafely(null),
   utils.readJsonSafely({}),
@@ -880,7 +1011,7 @@ Promise.all([
       return Promise.resolve({ ok: true, balance: 25 });
     }
   }),
-  testLoadStripeJs()
+  testLoadStripeJs().then(testLoadModule)
 ]).then(([r1, r2, r3, r4, r5]) => {
   eq(r1, null, "readJsonSafely(null) resolves null");
   eq(r2, null, "readJsonSafely({}) resolves null");

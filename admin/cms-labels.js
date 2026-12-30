@@ -78,9 +78,14 @@
   var EXPIRED_SESSION_MESSAGE =
     "Your GitHub sign-in expired. Click Session expired to sign in again.";
 
+  var SHOP_AND_PAGES_TOOLTIP_WITH_JOURNAL =
+    "Edit products, journal posts, markets, reviews, and site settings.";
+  var SHOP_AND_PAGES_TOOLTIP_WITHOUT_JOURNAL =
+    "Edit products, markets, reviews, and site settings.";
+
   var TOOLTIP_BY_LABEL = {
     Save: "Saves your edit. Waits 3 min to batch together, then takes ~5–10 min to go live — or tap 'Publish Now' to push live right away.",
-    "Shop & Pages": "Edit products, journal posts, markets, reviews, and site settings.",
+    "Shop & Pages": SHOP_AND_PAGES_TOOLTIP_WITHOUT_JOURNAL,
     "Photos & Media": "Upload, browse, or remove product and page photos.",
     "Pending Publishes":
       "Saved edits waiting to go live. Tap 'Publish Now' to publish them immediately.",
@@ -93,8 +98,10 @@
     "New Product": "Create a new product page.",
     "New Post": "Write a new Journal post.",
     Duplicate: "Make a copy of this entry — great for launching a new scent or similar product.",
-    "Sign In with GitHub": "Sign in to the shop editor with your GitHub account (recommended for everyday use).",
-    "Sign In Using Access Token": "Backup sign-in using a saved access key if Sign In with GitHub is unavailable.",
+    "Sign In with GitHub":
+      "Sign in to the shop editor with your GitHub account (recommended for everyday use).",
+    "Sign In Using Access Token":
+      "Backup sign-in using a saved access key if Sign In with GitHub is unavailable.",
     "Cancel Editing": "Go back to the list (asks first if you have unsaved changes).",
     Administration: "Rarely touched settings like Social Feed Backup."
   };
@@ -252,9 +259,12 @@
     if (!dlg) return false;
     var isNativeDialog = dlg.tagName && String(dlg.tagName).toUpperCase() === "DIALOG";
     if (isNativeDialog) {
-      return Boolean(dlg.open || (typeof dlg.hasAttribute === "function" && dlg.hasAttribute("open")));
+      return Boolean(
+        dlg.open || (typeof dlg.hasAttribute === "function" && dlg.hasAttribute("open"))
+      );
     }
-    var ariaHidden = typeof dlg.getAttribute === "function" ? dlg.getAttribute("aria-hidden") : null;
+    var ariaHidden =
+      typeof dlg.getAttribute === "function" ? dlg.getAttribute("aria-hidden") : null;
     return ariaHidden !== "true" && dlg.hidden !== true;
   }
 
@@ -316,14 +326,24 @@
     var isRealDomNode = typeof Node !== "undefined" && el instanceof Node;
     try {
       el.focus({ preventScroll: true });
-      if (isRealDomNode && doc && doc.activeElement !== el && !(typeof el.contains === "function" && el.contains(doc.activeElement))) {
+      if (
+        isRealDomNode &&
+        doc &&
+        doc.activeElement !== el &&
+        !(typeof el.contains === "function" && el.contains(doc.activeElement))
+      ) {
         return false;
       }
       return true;
     } catch {
       try {
         el.focus();
-        if (isRealDomNode && doc && doc.activeElement !== el && !(typeof el.contains === "function" && el.contains(doc.activeElement))) {
+        if (
+          isRealDomNode &&
+          doc &&
+          doc.activeElement !== el &&
+          !(typeof el.contains === "function" && el.contains(doc.activeElement))
+        ) {
           return false;
         }
         return true;
@@ -336,9 +356,7 @@
 
   function isFallbackExcludedContainer(el) {
     if (!el || typeof el.closest !== "function") return false;
-    return Boolean(
-      el.closest("#cms-overlay-dock, #unsaved-guard-dialog, #fulfillment-workspace")
-    );
+    return Boolean(el.closest("#cms-overlay-dock, #unsaved-guard-dialog, #fulfillment-workspace"));
   }
 
   function restoreValidationBannerFocus(banner, candidateEl, docFallback) {
@@ -481,7 +499,10 @@
       var buttons = dlg.querySelectorAll("button");
       var okBtn = null;
       for (var b = 0; b < buttons.length; b++) {
-        var btnText = (buttons[b].textContent || "").replace(ISOLATE, "").replace(/\s+/g, " ").trim();
+        var btnText = (buttons[b].textContent || "")
+          .replace(ISOLATE, "")
+          .replace(/\s+/g, " ")
+          .trim();
         if (btnText === "OK") {
           okBtn = buttons[b];
           break;
@@ -530,9 +551,22 @@
     return dismissed;
   }
 
-  function applyHelpfulTooltips(root) {
+  function resolveTooltipForLabel(rawLabel, enabled) {
+    if (rawLabel === "Shop & Pages") {
+      return enabled === true
+        ? SHOP_AND_PAGES_TOOLTIP_WITH_JOURNAL
+        : SHOP_AND_PAGES_TOOLTIP_WITHOUT_JOURNAL;
+    }
+    return TOOLTIP_BY_LABEL[rawLabel];
+  }
+
+  function applyHelpfulTooltips(root, options) {
     var scope = root || (typeof document !== "undefined" ? document : null);
     if (!scope || typeof scope.querySelectorAll !== "function") return 0;
+    var enabled =
+      options && typeof options.journalEnabled === "boolean"
+        ? options.journalEnabled
+        : journalEnabled;
     var controls = scope.querySelectorAll(
       'button, a[role="tab"], [role="menuitem"], [role="button"], [role="tab"]'
     );
@@ -545,9 +579,17 @@
         .replace(/\s+/g, " ")
         .trim();
       if (!rawLabel || !Object.prototype.hasOwnProperty.call(TOOLTIP_BY_LABEL, rawLabel)) continue;
-      var tip = TOOLTIP_BY_LABEL[rawLabel];
+      var tip = resolveTooltipForLabel(rawLabel, enabled);
       var existing = el.getAttribute("title");
-      if (!existing || existing.replace(ISOLATE, "").trim() === rawLabel) {
+      var isManagedShopAndPagesTip =
+        rawLabel === "Shop & Pages" &&
+        (existing === SHOP_AND_PAGES_TOOLTIP_WITH_JOURNAL ||
+          existing === SHOP_AND_PAGES_TOOLTIP_WITHOUT_JOURNAL);
+      if (
+        !existing ||
+        existing.replace(ISOLATE, "").trim() === rawLabel ||
+        isManagedShopAndPagesTip
+      ) {
         if (existing !== tip) {
           el.setAttribute("title", tip);
           applied += 1;
@@ -1078,22 +1120,36 @@
       });
   }
 
-  /* The sidebar is a listbox: each collection is a button[role="option"]
-     carrying its label in data-label (Sveltia 0.172). Hide the Journal row
-     while its switch is off. This is deliberately CSS-only (no navigation):
-     see the file-level comment above for why a forced redirect away from
-     Journal is not safe to do here. No-op if a future Sveltia changes its
-     markup. */
-  function hideJournalWhenOff() {
-    if (journalEnabled !== false) return;
+  /* In Sveltia 5.26.2 the sidebar is a tree where each collection is a
+     div[role="treeitem"] carrying its label in data-label (legacy Sveltia
+     0.172 used button[role="option"][data-label]). Hide the Journal row while
+     its switch is off and restore it when enabled. This is deliberately
+     CSS-only (no navigation): see the file-level comment above for why a
+     forced redirect away from Journal is not safe to do here. No-op if a
+     future Sveltia changes its markup. */
+  function hideJournalWhenOff(root, enabledOverride) {
+    var scope = root || (typeof document !== "undefined" ? document : null);
+    if (!scope || typeof scope.querySelectorAll !== "function") return 0;
+    var enabled = typeof enabledOverride === "boolean" ? enabledOverride : journalEnabled;
     var label = labels.journal || "Journal";
-    var options = document.querySelectorAll('button[role="option"][data-label]');
+    var options = scope.querySelectorAll(
+      'div[role="treeitem"][data-label], button[role="option"][data-label]'
+    );
+    var matched = 0;
     for (var i = 0; i < options.length; i++) {
       var opt = options[i];
-      if (opt.getAttribute("data-label").replace(ISOLATE, "").trim() !== label) continue;
-      var item = opt.closest(".option") || opt;
-      if (item.style.display !== "none") item.style.display = "none";
+      var raw = opt.getAttribute("data-label");
+      if (!raw || raw.replace(ISOLATE, "").trim() !== label) continue;
+      var item = (typeof opt.closest === "function" && opt.closest(".option")) || opt;
+      if (!item || !item.style) continue;
+      matched += 1;
+      if (enabled === false) {
+        if (item.style.display !== "none") item.style.display = "none";
+      } else if (item.style.display === "none") {
+        item.style.display = "";
+      }
     }
+    return matched;
   }
 
   function currentSingletonLabel() {
@@ -1390,10 +1446,7 @@
       labelEl.textContent = "Session expired";
       badgeEl.hidden = count <= 0;
       badgeEl.textContent = String(count);
-      btn.setAttribute(
-        "title",
-        "Your GitHub sign-in expired. Click to sign in again at /admin/."
-      );
+      btn.setAttribute("title", "Your GitHub sign-in expired. Click to sign in again at /admin/.");
     } else if (publishState.mode === "error") {
       btn.disabled = false;
       labelEl.textContent = count > 0 ? "Retry Publish" : "Publish Now";
@@ -2079,7 +2132,9 @@
   function isIgnoredGuardChrome(el) {
     if (!el || typeof el.closest !== "function") return false;
     return Boolean(
-      el.closest("#unsaved-guard-dialog, #fulfillment-workspace, .admin-shortcuts, #publish-now-bar")
+      el.closest(
+        "#unsaved-guard-dialog, #fulfillment-workspace, .admin-shortcuts, #publish-now-bar"
+      )
     );
   }
 
@@ -2110,7 +2165,9 @@
     if (!btn) return false;
     if (btn.id === "unsaved-guard-save" || btn.id === "publish-now-btn") return false;
     var ariaLabel =
-      typeof btn.getAttribute === "function" ? String(btn.getAttribute("aria-label") || "").trim() : "";
+      typeof btn.getAttribute === "function"
+        ? String(btn.getAttribute("aria-label") || "").trim()
+        : "";
     if (
       ariaLabel === "Cancel Editing" ||
       ariaLabel === "Preview" ||
@@ -2262,8 +2319,7 @@
       var saveBtn = findEditorSaveButton(root);
       if (saveBtn) {
         trackedEditorDirty =
-          (!isNewEntryEditorRoute(currentHash) || newEntryUserEdited) &&
-          isSaveButtonDirty(saveBtn);
+          (!isNewEntryEditorRoute(currentHash) || newEntryUserEdited) && isSaveButtonDirty(saveBtn);
       } else {
         trackedEditorDirty = false;
       }
@@ -3120,7 +3176,8 @@
     return spaced.charAt(0).toUpperCase() + spaced.slice(1).toLowerCase();
   }
 
-  var GENERIC_CONTROL_LABEL_RE = /^(?:text\s*editor|rich\s*text\s*editor|markdown\s*editor|editor)$/i;
+  var GENERIC_CONTROL_LABEL_RE =
+    /^(?:text\s*editor|rich\s*text\s*editor|markdown\s*editor|editor)$/i;
 
   function resolveControlLabel(el, scope) {
     if (!el) return "";
@@ -3155,8 +3212,7 @@
       var container =
         el.closest("[data-key-path]") || el.closest('section, [role="group"], .field');
       if (container && typeof container.querySelector === "function") {
-        var titleEl =
-          container.querySelector("h4, label") || container.querySelector("header");
+        var titleEl = container.querySelector("h4, label") || container.querySelector("header");
         var titleText = titleEl ? cleanFieldLabel(titleEl.textContent || "") : "";
         if (titleText) return titleText;
       }
@@ -3680,20 +3736,12 @@
     if (typeof rawBase64 !== "string") return "";
     var clean = rawBase64.replace(/\s+/g, "");
     if (!clean) return "";
-    if (typeof Buffer !== "undefined" && typeof Buffer.from === "function") {
-      return Buffer.from(clean, "base64").toString("utf8");
+    var binary = atob(clean);
+    var bytes = new Uint8Array(binary.length);
+    for (var i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
     }
-    if (typeof atob === "function") {
-      var binary = atob(clean);
-      if (typeof TextDecoder === "function" && typeof Uint8Array === "function") {
-        var bytes = new Uint8Array(binary.length);
-        for (var i = 0; i < binary.length; i++) {
-          bytes[i] = binary.charCodeAt(i);
-        }
-        return new TextDecoder("utf-8").decode(bytes);
-      }
-    }
-    return "";
+    return new TextDecoder("utf-8").decode(bytes);
   }
 
   function parseGitHubContentsJson(contentsData, target) {
@@ -3701,8 +3749,12 @@
     if (typeof contentsData.content !== "string") return null;
     var text;
     try {
-      var enc = typeof contentsData.encoding === "string" ? contentsData.encoding.toLowerCase() : "base64";
-      text = enc === "utf-8" || enc === "utf8" ? contentsData.content : decodeBase64Utf8(contentsData.content);
+      var enc =
+        typeof contentsData.encoding === "string" ? contentsData.encoding.toLowerCase() : "base64";
+      text =
+        enc === "utf-8" || enc === "utf8"
+          ? contentsData.content
+          : decodeBase64Utf8(contentsData.content);
     } catch (e) {
       return null;
     }
@@ -3935,10 +3987,7 @@
         if (jItem.draft === true) {
           removeLiveJournalPost(jId);
         } else {
-          upsertLiveJournalPost(
-            jId,
-            jItem.id ? jItem : Object.assign({}, jItem, { id: jId })
-          );
+          upsertLiveJournalPost(jId, jItem.id ? jItem : Object.assign({}, jItem, { id: jId }));
         }
       }
     }
@@ -3959,8 +4008,7 @@
     var mergedConfigJson = session.storeConfig || pending.storeConfig || live.configJson;
     var mergedReviewsJson = session.reviews || pending.reviews || live.reviewsJson;
     var mergedContentJson = session.content || pending.content || live.contentJson;
-    var mergedQuizJson =
-      session.quiz || pending.quiz || (liveExtra ? liveExtra.quizJson : null);
+    var mergedQuizJson = session.quiz || pending.quiz || (liveExtra ? liveExtra.quizJson : null);
     var mergedSocialFeedJson =
       session.socialFeed || pending.socialFeed || (liveExtra ? liveExtra.socialFeedJson : null);
     var mergedExtraPayloads = liveExtra
@@ -4868,7 +4916,11 @@
       if (!isRecordLike(item)) return item;
       var current = getField(item, idKey);
       var trimmedCurrent = typeof current === "string" ? current.trim() : "";
-      if (trimmedCurrent && keeperIndexById.get(trimmedCurrent) === idx && !kept.has(trimmedCurrent)) {
+      if (
+        trimmedCurrent &&
+        keeperIndexById.get(trimmedCurrent) === idx &&
+        !kept.has(trimmedCurrent)
+      ) {
         kept.add(trimmedCurrent);
         return item;
       }
@@ -5196,13 +5248,7 @@
     }
     if (cachedValidationContext && !pendingBranchSyncIncomplete) {
       var validatedData = applyNewProductIdForValidation(plainData, cachedValidationContext);
-      runPreSaveValidation(
-        target,
-        validatedData,
-        cachedValidationContext,
-        opts.banner,
-        opts.hash
-      );
+      runPreSaveValidation(target, validatedData, cachedValidationContext, opts.banner, opts.hash);
       recordSessionSave(target, plainData);
       return;
     }
@@ -5285,7 +5331,10 @@
         if (ctx.products[j] && ctx.products[j].id === id) return true;
       }
     }
-    if (ctx.squareSkusByProduct && Object.prototype.hasOwnProperty.call(ctx.squareSkusByProduct, id)) {
+    if (
+      ctx.squareSkusByProduct &&
+      Object.prototype.hasOwnProperty.call(ctx.squareSkusByProduct, id)
+    ) {
       return true;
     }
     return false;
@@ -5494,9 +5543,7 @@
   }
 
   function restoreZoomableViewport(root) {
-    var scope =
-      root ||
-      (typeof document !== "undefined" ? document.head || document : null);
+    var scope = root || (typeof document !== "undefined" ? document.head || document : null);
     if (!scope || typeof scope.querySelectorAll !== "function") return 0;
     var metas = scope.querySelectorAll('meta[name="viewport"]');
     var updated = 0;
@@ -5585,6 +5632,7 @@
       replaceJargonInText: replaceJargonInText,
       renameJargon: renameJargon,
       applyHelpfulTooltips: applyHelpfulTooltips,
+      hideJournalWhenOff: hideJournalWhenOff,
       dismissSendForReviewDialog: dismissSendForReviewDialog,
       dismissPreSaveErrorDialog: dismissPreSaveErrorDialog,
       focusValidationBanner: focusValidationBanner,

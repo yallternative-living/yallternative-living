@@ -7,6 +7,7 @@ const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
 const yaml = require("js-yaml");
+const { createMockElement } = require("./lib/mock-dom.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const { resolveIngredientsLabel } = require("./build-site-data.js");
@@ -4723,7 +4724,7 @@ assert(
 assert.strictEqual(
   cmsPublishParsed.name,
   "CMS Auto-Publisher",
-  "cms-publish.yml must keep workflow name 'CMS Auto-Publisher' for workflow_run listeners"
+  "cms-publish.yml must keep workflow name 'CMS Auto-Publisher'"
 );
 assert(
   typeof cmsPublishParsed["run-name"] === "string" &&
@@ -4759,32 +4760,121 @@ assert(
   "cms-publish.yml cleanup step must delete no-op branches with --force-with-lease against fetched SHA and close PRs only when headRefOid matches"
 );
 
-// 8c. workflow_run triggers in claims-review.yml and search-enrich.yml
+// 8c. Explicit workflow_dispatch chaining from cms-publish.yml to claims-review.yml and search-enrich.yml
+assert(
+  cleanupStep &&
+    typeof cleanupStep.id === "string" &&
+    cleanupStep.id.length > 0 &&
+    cleanupStep.env &&
+    String(cleanupStep.env.BASE_HEAD || "").includes("steps.merge-cms.outputs.base_head") &&
+    typeof cleanupStep.run === "string" &&
+    cleanupStep.run.includes('echo "pushed=true" >> "$GITHUB_OUTPUT"') &&
+    cleanupStep.run.includes('echo "base_head=${BASE_HEAD}" >> "$GITHUB_OUTPUT"') &&
+    cleanupStep.run.includes('echo "published_head=${PUBLISHED_HEAD}" >> "$GITHUB_OUTPUT"') &&
+    cleanupStep.run.includes('echo "copy_changed=true" >> "$GITHUB_OUTPUT"') &&
+    cleanupStep.run.includes('echo "products_changed=true" >> "$GITHUB_OUTPUT"'),
+  "cms-publish.yml push step must declare an id and emit pushed, base_head, published_head, copy_changed, and products_changed outputs"
+);
+const batchJob = cmsPublishParsed.jobs["batch-and-publish"];
+assert(
+  batchJob &&
+    batchJob.outputs &&
+    String(batchJob.outputs.pushed || "").includes(`steps.${cleanupStep.id}.outputs.pushed`) &&
+    String(batchJob.outputs.base_head || "").includes(
+      `steps.${cleanupStep.id}.outputs.base_head`
+    ) &&
+    String(batchJob.outputs.published_head || "").includes(
+      `steps.${cleanupStep.id}.outputs.published_head`
+    ) &&
+    String(batchJob.outputs.copy_changed || "").includes(
+      `steps.${cleanupStep.id}.outputs.copy_changed`
+    ) &&
+    String(batchJob.outputs.products_changed || "").includes(
+      `steps.${cleanupStep.id}.outputs.products_changed`
+    ) &&
+    !(batchJob.permissions && batchJob.permissions.actions),
+  "cms-publish.yml batch-and-publish must expose push outputs and must NOT grant actions: write"
+);
+const notifyJob = cmsPublishParsed.jobs["notify-downstream"];
+assert(
+  notifyJob &&
+    (notifyJob.needs === "batch-and-publish" ||
+      (Array.isArray(notifyJob.needs) && notifyJob.needs.includes("batch-and-publish"))) &&
+    typeof notifyJob.if === "string" &&
+    notifyJob.if.includes("always()") &&
+    notifyJob.if.includes("needs.batch-and-publish.outputs.pushed == 'true'") &&
+    notifyJob.permissions &&
+    notifyJob.permissions.actions === "write" &&
+    Array.isArray(notifyJob.steps) &&
+    !notifyJob.steps.some((s) => s && typeof s.uses === "string" && s.uses.includes("checkout")),
+  "cms-publish.yml notify-downstream job must be checkout-free, depend on batch-and-publish with always() && pushed == 'true', and grant actions: write"
+);
+const dispatchClaimsStep = notifyJob.steps.find(
+  (s) => s && typeof s.run === "string" && s.run.includes("claims-review.yml")
+);
+const dispatchEnrichStep = notifyJob.steps.find(
+  (s) => s && typeof s.run === "string" && s.run.includes("search-enrich.yml")
+);
+assert(
+  dispatchClaimsStep &&
+    typeof dispatchClaimsStep.if === "string" &&
+    dispatchClaimsStep.if.includes("needs.batch-and-publish.outputs.copy_changed == 'true'") &&
+    dispatchClaimsStep.env &&
+    String(dispatchClaimsStep.env.GH_TOKEN || "").includes("secrets.GITHUB_TOKEN") &&
+    dispatchClaimsStep.run.includes(
+      'gh workflow run claims-review.yml --ref main -f base="$BASE_HEAD" -f head="$PUBLISHED_HEAD"'
+    ),
+  "cms-publish.yml notify-downstream must dispatch claims-review.yml with base/head SHAs when copy_changed == 'true'"
+);
+assert(
+  dispatchEnrichStep &&
+    typeof dispatchEnrichStep.if === "string" &&
+    dispatchEnrichStep.if.includes("needs.batch-and-publish.outputs.products_changed == 'true'") &&
+    dispatchEnrichStep.env &&
+    String(dispatchEnrichStep.env.GH_TOKEN || "").includes("secrets.GITHUB_TOKEN") &&
+    dispatchEnrichStep.run.includes(
+      "gh workflow run search-enrich.yml --ref main -f dry_run=false"
+    ),
+  "cms-publish.yml notify-downstream must dispatch search-enrich.yml with dry_run=false when products_changed == 'true'"
+);
 for (const wfFile of ["claims-review.yml", "search-enrich.yml"]) {
   const wfRaw = fs.readFileSync(path.join(ROOT, ".github/workflows", wfFile), "utf8");
   const wf = yaml.load(wfRaw);
   assert(
-    wf &&
-      wf.on &&
-      wf.on.workflow_run &&
-      Array.isArray(wf.on.workflow_run.workflows) &&
-      wf.on.workflow_run.workflows.includes("CMS Auto-Publisher") &&
-      Array.isArray(wf.on.workflow_run.types) &&
-      wf.on.workflow_run.types.includes("completed") &&
-      Array.isArray(wf.on.workflow_run.branches) &&
-      wf.on.workflow_run.branches.includes("main"),
-    `${wfFile} must trigger on workflow_run for CMS Auto-Publisher (completed on main)`
+    wf && wf.on && !wf.on.workflow_run && wf.on.workflow_dispatch,
+    `${wfFile} must trigger via explicit workflow_dispatch and must NOT use workflow_run`
   );
   const firstJob = wf.jobs[Object.keys(wf.jobs)[0]];
   assert(
     firstJob &&
       typeof firstJob.if === "string" &&
-      firstJob.if.includes("workflow_run") &&
-      firstJob.if.includes("cancelled") &&
+      firstJob.if.includes("workflow_dispatch") &&
+      !firstJob.if.includes("workflow_run") &&
       firstJob.if.includes("github-actions[bot]"),
-    `${wfFile} job if condition must accept workflow_run completions (including partial-batch failures) and skip bot pushes`
+    `${wfFile} job if condition must accept workflow_dispatch and skip bot pushes without workflow_run`
   );
 }
+const claimsReviewWf = yaml.load(
+  fs.readFileSync(path.join(ROOT, ".github/workflows/claims-review.yml"), "utf8")
+);
+assert.strictEqual(
+  claimsReviewWf && claimsReviewWf.concurrency && claimsReviewWf.concurrency.group,
+  "claims-review-${{ github.ref }}-${{ github.event_name }}",
+  "claims-review.yml concurrency group must include github.event_name so workflow_dispatch does not cancel push runs"
+);
+const searchEnrichWf = yaml.load(
+  fs.readFileSync(path.join(ROOT, ".github/workflows/search-enrich.yml"), "utf8")
+);
+assert.strictEqual(
+  searchEnrichWf &&
+    searchEnrichWf.on &&
+    searchEnrichWf.on.workflow_dispatch &&
+    searchEnrichWf.on.workflow_dispatch.inputs &&
+    searchEnrichWf.on.workflow_dispatch.inputs.dry_run &&
+    searchEnrichWf.on.workflow_dispatch.inputs.dry_run.default,
+  true,
+  "search-enrich.yml manual workflow_dispatch dry_run default must remain true"
+);
 
 // 8d. classifyActiveRunMode & shouldAutoDispatchSave in waiting state
 assert.strictEqual(
@@ -8784,45 +8874,15 @@ assert(
     // 11h. Claims banner dismiss button, hide/re-show state, and route reset
     {
       function makeMockEl(tagName) {
-        const el = {
-          tagName: String(tagName || "div").toUpperCase(),
-          className: "",
-          type: "",
-          _textContent: "",
-          hidden: false,
-          attributes: {},
-          listeners: {},
-          childNodes: [],
-          get textContent() {
-            if (this.childNodes.length) {
-              return this.childNodes.map((c) => c.textContent).join("");
+        return createMockElement(tagName, {
+          textNodes: true,
+          overrides: {
+            type: "",
+            click() {
+              this.dispatchEvent({ type: "click", target: this });
             }
-            return this._textContent;
-          },
-          set textContent(val) {
-            this._textContent = String(val == null ? "" : val);
-            this.childNodes = [];
-          },
-          setAttribute(name, value) {
-            this.attributes[name] = String(value);
-          },
-          getAttribute(name) {
-            return Object.hasOwn(this.attributes, name) ? this.attributes[name] : null;
-          },
-          addEventListener(type, fn) {
-            if (!this.listeners[type]) this.listeners[type] = [];
-            this.listeners[type].push(fn);
-          },
-          click() {
-            const fns = this.listeners.click || [];
-            for (const fn of fns) fn({ target: this });
-          },
-          appendChild(child) {
-            this.childNodes.push(child);
-            return child;
           }
-        };
-        return el;
+        });
       }
 
       const domBanner = makeMockEl("div");
@@ -9816,6 +9876,146 @@ assert(
       false,
       "storeConfig.sales sets required: false so an empty sales list validates cleanly"
     );
+
+    // Regression tests: Sveltia 5.26.2 Journal sidebar hiding, dynamic Shop & Pages tooltip, and docs
+    const { hideJournalWhenOff } = cmsLabels;
+    assert.strictEqual(
+      typeof hideJournalWhenOff,
+      "function",
+      "cms-labels.js must export hideJournalWhenOff"
+    );
+
+    const makeMockRow = (label, hasOptionParent) => {
+      const parent = hasOptionParent ? { style: { display: "" } } : null;
+      return {
+        style: { display: "" },
+        getAttribute: (k) => (k === "data-label" ? label : null),
+        closest: (sel) => (sel === ".option" ? parent : null),
+        _parent: parent
+      };
+    };
+
+    const treeJournalRow = makeMockRow("\u2068Journal\u2069", false);
+    const treeProductsRow = makeMockRow("Products", false);
+    const legacyJournalBtn = makeMockRow("Journal", true);
+    const mockSidebarRoot = {
+      querySelectorAll: (sel) => {
+        assert(
+          sel.includes('div[role="treeitem"][data-label]') &&
+            sel.includes('button[role="option"][data-label]'),
+          "hideJournalWhenOff must query both Sveltia 5.26.2 treeitem and legacy option selectors"
+        );
+        return [treeJournalRow, treeProductsRow, legacyJournalBtn];
+      }
+    };
+
+    assert.strictEqual(
+      hideJournalWhenOff(mockSidebarRoot, false),
+      2,
+      "hideJournalWhenOff must match both treeitem and legacy option Journal rows"
+    );
+    assert.strictEqual(
+      treeJournalRow.style.display,
+      "none",
+      "Sveltia 5.26.2 div[role=treeitem][data-label=Journal] must be hidden when disabled"
+    );
+    assert.strictEqual(
+      legacyJournalBtn._parent.style.display,
+      "none",
+      "Legacy button[role=option][data-label=Journal] wrapper must be hidden when disabled"
+    );
+    assert.strictEqual(
+      treeProductsRow.style.display,
+      "",
+      "Non-Journal sidebar rows must stay visible when Journal is disabled"
+    );
+
+    hideJournalWhenOff(mockSidebarRoot, true);
+    assert.strictEqual(
+      treeJournalRow.style.display,
+      "",
+      "Sveltia 5.26.2 Journal row must be restored when Journal is enabled"
+    );
+    assert.strictEqual(
+      legacyJournalBtn._parent.style.display,
+      "",
+      "Legacy Journal row wrapper must be restored when Journal is enabled"
+    );
+
+    assert(
+      !cmsLabels.TOOLTIP_BY_LABEL["Shop & Pages"].includes("journal posts"),
+      "Default TOOLTIP_BY_LABEL['Shop & Pages'] must omit 'journal posts'"
+    );
+
+    const shopAttrs = {};
+    const shopBtn = {
+      id: "",
+      textContent: "Shop & Pages",
+      getAttribute: (k) => (Object.hasOwn(shopAttrs, k) ? shopAttrs[k] : null),
+      setAttribute: (k, v) => {
+        shopAttrs[k] = String(v);
+      }
+    };
+    const customShopAttrs = { title: "Custom Shop Tooltip" };
+    const customShopBtn = {
+      id: "",
+      textContent: "Shop & Pages",
+      getAttribute: (k) => (Object.hasOwn(customShopAttrs, k) ? customShopAttrs[k] : null),
+      setAttribute: (k, v) => {
+        customShopAttrs[k] = String(v);
+      }
+    };
+    const shopScope = { querySelectorAll: () => [shopBtn, customShopBtn] };
+
+    assert.strictEqual(
+      applyHelpfulTooltips(shopScope, { journalEnabled: false }),
+      1,
+      "applyHelpfulTooltips must set Shop & Pages tooltip when Journal is off"
+    );
+    assert(
+      !shopAttrs.title.includes("journal posts"),
+      "Shop & Pages tooltip must omit 'journal posts' when Journal is off"
+    );
+    assert.strictEqual(
+      applyHelpfulTooltips(shopScope, { journalEnabled: true }),
+      1,
+      "applyHelpfulTooltips must refresh previously applied Shop & Pages tooltip when Journal turns on"
+    );
+    assert(
+      shopAttrs.title.includes("journal posts"),
+      "Shop & Pages tooltip must include 'journal posts' when Journal is on"
+    );
+    assert.strictEqual(
+      applyHelpfulTooltips(shopScope, { journalEnabled: false }),
+      1,
+      "applyHelpfulTooltips must refresh Shop & Pages tooltip back when Journal turns off"
+    );
+    assert(
+      !shopAttrs.title.includes("journal posts"),
+      "Shop & Pages tooltip must omit 'journal posts' again after turning Journal off"
+    );
+    assert.strictEqual(
+      customShopAttrs.title,
+      "Custom Shop Tooltip",
+      "Custom non-managed Shop & Pages tooltip must remain untouched"
+    );
+
+    assert(
+      helpHtml.includes("off by default") &&
+        helpHtml.includes("Site · Show the Journal (blog)") &&
+        !helpHtml.includes("enableJournal") &&
+        !helpHtml.includes("content.json"),
+      "admin/help.html must document Journal off-by-default switch without raw developer keys"
+    );
+    assert(
+      editingGuide.includes(
+        "`Site Settings` → `Switches & branding` → `Site · Show the Journal (blog)`"
+      ) &&
+        editingGuide.includes("off by default") &&
+        !editingGuide.includes("enableJournal"),
+      "docs/EDITING-GUIDE.md must document the exact Journal enablement path without raw keys"
+    );
+
     console.log("✓ Sveltia 5.26.2 UX upgrades verified");
   }
 

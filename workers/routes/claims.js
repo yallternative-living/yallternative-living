@@ -120,11 +120,7 @@ async function parseClaimRequest(request) {
     return { fields, files };
   }
 
-  const bounded = await readBoundedRequest(
-    request,
-    MAX_TEXT_FORM_BYTES,
-    "Invalid claim payload."
-  );
+  const bounded = await readBoundedRequest(request, MAX_TEXT_FORM_BYTES, "Invalid claim payload.");
   const body = await readJson(bounded, "Invalid claim payload.");
   return { fields: body, files: [] };
 }
@@ -257,7 +253,10 @@ export function ownerClaimEmailBody({
     ["Claim reference", reference],
     ...(isGiftRecipient ? [["Submission type", "Gift recipient claim (do not email buyer)"]] : []),
     ["Order", orderRef ? `#${orderRef} (${order.sessionId})` : order.sessionId],
-    ["Order placed", order.placedAt ? new Date(order.placedAt * 1000).toISOString().slice(0, 10) : "unknown"],
+    [
+      "Order placed",
+      order.placedAt ? new Date(order.placedAt * 1000).toISOString().slice(0, 10) : "unknown"
+    ],
     ["Days since order", daysSinceOrder !== null ? `${daysSinceOrder} day(s)` : "unknown"],
     ["Claim type", typeLabel],
     ["Preferred resolution", resolutionLabel],
@@ -321,7 +320,12 @@ export function ownerClaimEmailBody({
  * Fixed-text confirmation email (never echoes raw user-supplied notes
  * so the endpoint cannot be abused as an email-content relay).
  */
-export function buyerClaimConfirmationEmail(reference, orderRef, claimType, isGiftRecipient = false) {
+export function buyerClaimConfirmationEmail(
+  reference,
+  orderRef,
+  claimType,
+  isGiftRecipient = false
+) {
   const typeLabel = CLAIM_TYPE_LABELS[claimType] || "Order claim";
   const orderLine = orderRef ? ` for order #${orderRef}` : "";
   const giftPrivacyLine = isGiftRecipient
@@ -413,10 +417,7 @@ export async function handleOrderClaim(request, env, origin, ctx) {
 
       let recipientEmail = null;
       if (isGiftRecipient) {
-        const rawRecipientEmail = cleanText(
-          fields.recipient_email || fields.recipientEmail,
-          254
-        );
+        const rawRecipientEmail = cleanText(fields.recipient_email || fields.recipientEmail, 254);
         try {
           recipientEmail = normalizeEmail(rawRecipientEmail);
         } catch {

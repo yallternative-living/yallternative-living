@@ -356,15 +356,15 @@ export async function handlePromoPreview(request, env, origin, ctx, deps) {
   let evalSubtotalCents = priced.subtotalCents;
   const isGift = Boolean(
     body.is_gift_order === true ||
-      body.is_gift_order === "true" ||
-      body.isGiftOrder === true ||
-      body.isGiftOrder === "true"
+    body.is_gift_order === "true" ||
+    body.isGiftOrder === true ||
+    body.isGiftOrder === "true"
   );
   const wantsWrap = Boolean(
     body.gift_wrap === true ||
-      body.gift_wrap === "true" ||
-      body.giftWrap === true ||
-      body.giftWrap === "true"
+    body.gift_wrap === "true" ||
+    body.giftWrap === true ||
+    body.giftWrap === "true"
   );
   const hasPhysical = priced.lineItems.some((li) => li && !li.isGiftCard && !li.isTicket);
   if (isGift && wantsWrap && hasPhysical && typeof deps.resolveGiftWrap === "function") {

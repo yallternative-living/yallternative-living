@@ -189,7 +189,13 @@ export async function runScheduledGiftCardDeliveries(env, ctx, now = Date.now())
 
     if (deliveryOk) {
       try {
-        await markGiftCardDeliverySent(env.STATE_DB, row.sessionId, row.unitKey, now, claim.leaseAt);
+        await markGiftCardDeliverySent(
+          env.STATE_DB,
+          row.sessionId,
+          row.unitKey,
+          now,
+          claim.leaseAt
+        );
         await fulfillDigitalOrderIfAllGiftCardsSent(env.STATE_DB, row.sessionId, now);
       } catch (err) {
         console.error(
@@ -333,10 +339,7 @@ export async function handleGiftCardResend(request, env, origin, ctx) {
       }
       const now = Date.now();
       if (delivery.status === "sent") {
-        if (
-          delivery.lastResentAt &&
-          now - delivery.lastResentAt < GIFT_CARD_RESEND_COOLDOWN_MS
-        ) {
+        if (delivery.lastResentAt && now - delivery.lastResentAt < GIFT_CARD_RESEND_COOLDOWN_MS) {
           const retryAfterSeconds = Math.max(
             1,
             Math.ceil((GIFT_CARD_RESEND_COOLDOWN_MS - (now - delivery.lastResentAt)) / 1000)
@@ -559,7 +562,8 @@ export async function handleGiftCardUpdate(request, env, origin, ctx) {
     ipRateLimit: GIFT_CARD_UPDATE_IP_RATE_LIMIT,
     ipRateLimitMessage: "Too many edit requests. Please wait a few minutes and try again.",
     emailRateLimit: GIFT_CARD_UPDATE_EMAIL_RATE_LIMIT,
-    emailRateLimitMessage: "You've reached the hourly gift card edit limit. Please try again later.",
+    emailRateLimitMessage:
+      "You've reached the hourly gift card edit limit. Please try again later.",
     badSessionMessage: BAD_SESSION_MESSAGE,
     logPrefix: "gift-card-update",
     requireInboxAuth: true,
@@ -578,7 +582,11 @@ export async function handleGiftCardUpdate(request, env, origin, ctx) {
       let deliverAtMs = null;
       if (hasDeliverOn) {
         deliverOnProvided = true;
-        if (rawDeliverOn !== null && rawDeliverOn !== undefined && typeof rawDeliverOn !== "string") {
+        if (
+          rawDeliverOn !== null &&
+          rawDeliverOn !== undefined &&
+          typeof rawDeliverOn !== "string"
+        ) {
           throw new ClientError("Please enter a valid send date (YYYY-MM-DD).", 400);
         }
         const trimmedDate =
@@ -600,7 +608,9 @@ export async function handleGiftCardUpdate(request, env, origin, ctx) {
         fields.personal_message !== undefined || fields.personalMessage !== undefined;
       const rawMessage =
         fields.personal_message !== undefined ? fields.personal_message : fields.personalMessage;
-      const personalMessage = hasPersonalMessage ? validateUpdatedPersonalMessage(rawMessage) : null;
+      const personalMessage = hasPersonalMessage
+        ? validateUpdatedPersonalMessage(rawMessage)
+        : null;
 
       return {
         sessionId,

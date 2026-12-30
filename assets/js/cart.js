@@ -29,20 +29,7 @@
 
   var STORAGE_KEY = "yl-cart-v1";
   var CHECKOUT_URL = "/api/checkout"; // Cloudflare Worker route (workers/checkout.js)
-  /* Same Worker, same-origin through the Netlify proxy. The legacy Netlify
-     function path this replaced is deleted (404), so nothing on the site may
-     name it any more. */
-  var GIFT_CARD_BALANCE_URL = "/api/gift-card-balance";
   var GIFT_CARD_THROTTLED = "Too many attempts, try again in a minute.";
-  /* The balance service is down or unreachable. Never a verdict on the card:
-     a 503 used to read "Gift card code not found or exhausted." and a dropped
-     connection printed the browser's own "Failed to fetch" (2026-12 audit),
-     which tells someone holding a perfectly good card that it is worthless. */
-  var GIFT_CARD_UNAVAILABLE =
-    "Gift cards can't be checked right now. Your card is fine; try again in a moment.";
-  /* The Worker's own words when a concurrent spend beat this session to the
-     card. Only a fallback: it sends this text with the 409. */
-  var GIFT_CARD_CONFLICT = "That gift card balance changed; please re-apply it.";
   /* Promo codes (Stripe promotion codes). The drawer asks the Worker whether
      a code works and for how much BEFORE checkout (workers/routes/promo-
      preview.js), so the total it shows is the total Stripe's page opens at.
@@ -313,17 +300,6 @@
       (sum, it) => sum + (itemMatchesRule(it, rule) ? Number(it.qty) || 1 : 0),
       0
     );
-  };
-
-  var salveRule = () =>
-    getVolumePricingRules().find((r) => r.category === "salves") || DEFAULT_VOLUME_PRICING[0];
-
-  var isQualifying2ozSalve = (item) => {
-    return itemMatchesRule(item, salveRule());
-  };
-
-  var qualifying2ozSalveCount = (items) => {
-    return ruleQualifyingCount(salveRule(), items);
   };
 
   var getActiveRuleForItem = (item, items) => {
@@ -652,144 +628,12 @@
      spelling of them -- workers/checkout.js maps es to es-419 and pt to
      pt-BR on the way out, because a cached copy of this file can outlive any
      mapping written here. */
-  var CHECKOUT_LOCALES = ["en", "es"];
-
-  var checkoutLocale = () => {
-    var raw = null;
-    try {
-      raw = root.YL_TRANSLATOR?.getCurrentLanguage?.() || null;
-    } catch {
-      /* ignore */
-    }
-    if (!raw) {
-      try {
-        raw = root.localStorage?.getItem("yl-lang") || null;
-      } catch {
-        /* ignore */
-      }
-    }
-    var code = isStr(raw) ? raw.trim().toLowerCase() : "";
-    return CHECKOUT_LOCALES.includes(code) ? code : "en";
-  };
-
   var MAX_GIFT_CARDS = 5;
-
-  var toCheckoutPayload = (
-    items,
-    pickupMarket,
-    giftCardCodes,
-    isGiftOrder,
-    giftMessage,
-    discountCode,
-    giftOptions,
-    freeGiftPrefs
-  ) => {
-    var payload = {
-      items: (items || []).map((it) => {
-        var o = { id: it.id, qty: it.qty };
-        if (it.variantLabel) o.variant = it.variantLabel;
-        if (it.id === "custom-box" && isArr(it.boxProductIds)) {
-          o.boxProductIds = it.boxProductIds.slice();
-        }
-        var bundleChoices = normalizeBundleVariants(it.bundleVariants);
-        if (bundleChoices) o.bundleVariants = bundleChoices;
-        if (it.id === GIFT_CARD_ID) {
-          if (it.giftRecipientEmail) o.giftRecipientEmail = it.giftRecipientEmail;
-          if (it.giftSenderName) o.giftSenderName = it.giftSenderName;
-          if (it.giftMessage) o.giftMessage = it.giftMessage;
-          if (it.giftDeliverOn) o.giftDeliverOn = it.giftDeliverOn;
-        }
-        return o;
-      }),
-      /* Say so when there is less on the shelf than the cart asks for,
-         rather than selling a smaller order without a word. */
-      exactQuantities: true,
-      locale: checkoutLocale()
-    };
-    var setDual = (camel, snake, val) => {
-      payload[camel] = payload[snake] = val;
-    };
-    if (pickupMarket) setDual("pickupMarket", "pickup_market", pickupMarket);
-    var rawCards = isArr(giftCardCodes)
-      ? giftCardCodes
-      : isStr(giftCardCodes) && giftCardCodes
-        ? [giftCardCodes]
-        : [];
-    var cleanCards = [];
-    for (var rawC of rawCards) {
-      if (cleanCards.length >= MAX_GIFT_CARDS) break;
-      var cleanC = isStr(rawC) ? rawC.trim().toUpperCase() : "";
-      if (cleanC && !cleanCards.includes(cleanC)) cleanCards.push(cleanC);
-    }
-    if (cleanCards.length) {
-      setDual("giftCardCodes", "gift_card_codes", cleanCards);
-      setDual("giftCardCode", "gift_card_code", cleanCards[0]);
-    }
-    var cleanPromo = normalizePromoCode(discountCode);
-    if (cleanPromo && !payload.items.some((o) => o?.id === GIFT_CARD_ID)) {
-      setDual("discountCode", "discount_code", cleanPromo);
-    }
-    if (isGiftOrder) {
-      setDual("isGiftOrder", "is_gift_order", true);
-      if (giftMessage) setDual("giftMessage", "gift_message", String(giftMessage).slice(0, 500));
-      var gOpts = giftOptions || {};
-      setDual("hidePrices", "hide_prices", gOpts.hidePrices !== false);
-      if (gOpts.giftWrap) setDual("giftWrap", "gift_wrap", true);
-    }
-    if (freeGiftPrefs?.optOut) setDual("freeGiftOptOut", "free_gift_opt_out", true);
-    else if (freeGiftPrefs?.id) setDual("freeGiftId", "free_gift_id", String(freeGiftPrefs.id));
-    return payload;
-  };
-
-  /* The Stripe sessions this browser was sent to in the last half hour. A
-     gift card's money is held by the session it was applied to until that
-     session is paid or expires, so a shopper who presses Back from Stripe
-     and checks out again needs the Worker to let the first one go. It only
-     does that for a caller who can name the session, which is what this
-     list is for: knowing the card's code is not enough. */
-  var recentCheckoutSessions = (now) => {
-    return utils.readCheckoutSessions(35 * 60 * 1000, now, root.localStorage);
-  };
-  var recentCheckoutSessionTokens = (now) => {
-    return typeof utils.readCheckoutSessionTokens === "function"
-      ? utils.readCheckoutSessionTokens(35 * 60 * 1000, now, root.localStorage)
-      : null;
-  };
-  var rememberCheckoutSession = (data) => {
-    /* The embedded answer carries the id; the hosted one is { url } and the
-       id is in Stripe's URL (.../c/pay/cs_live_...). Express Checkout returns
-       { paymentIntentId }. */
-    var id = data && (data.sessionId || data.paymentIntentId || data.id);
-    if (!isStr(id)) {
-      var m = /(cs_(?:test|live)_[A-Za-z0-9]+)/.exec((data && data.url) || "");
-      id = m ? m[1] : "";
-    }
-    utils.rememberCheckoutSession(id, root.localStorage, undefined, data && data.reclaimToken);
-  };
 
   /* assets/js/dispatch.js, shared with the product cards. */
   var dispatch = root.YL_DISPATCH || cjsReq("./dispatch.js") || {};
   var calculateDispatchStatus = dispatch.status;
 
-  /* Gift cards are issued as YALL-XXXX-XXXX-XXXX: twelve characters over an
-     A-Z2-9 alphabet with the ambiguous letters removed. Shoppers type them in
-     lowercase, paste them with the dashes stripped by their mail client, or
-     copy them out of a PDF with a stray space in the middle -- every one of
-     those is the same card, and sending them through unnormalised turns a
-     valid card into a 404 the shopper cannot explain.
-
-     Fold to one canonical form before the lookup, and display that form so
-     the code on screen matches the code on the card. A code of any other
-     length keeps its single dash rather than being regrouped into fours: the
-     legacy 8-character cards (YALL-XXXXXXXX) are still live and still spend,
-     so inventing dash positions for them would break a real code. */
-  /* Query live remaining balance of a stored-value gift card.
-
-     POSTed, not GETed: a code in the query string ends up in browser history,
-     the Referer header, any CDN/proxy access log and the service worker's
-     cache key. The Worker takes {code} as a JSON body and answers
-     Cache-Control: no-store; sw.js additionally refuses to touch /api/ at all
-     (see its fetch handler). */
   /* Shared fetch-with-timeout + safe JSON helper (assets/js/storefront-utils.js). */
   var fetchJsonHelper = root.YL_FETCH_JSON || utils.YL_FETCH_JSON || null;
 
@@ -813,38 +657,32 @@
     return tr((params ? "tpl.err_" : "cart.err_") + code, params || null, fallback);
   };
 
+  var getCheckoutMod = () => root.YL_CART_CHECKOUT || cjsReq("./cart-checkout.js");
+  var getMilestonesMod = () => root.YL_CART_MILESTONES || cjsReq("./cart-milestones.js");
+  var getShippingMilestones = () =>
+    getMilestonesMod()?.getShippingMilestones?.() || [
+      { threshold: freeShipThreshold(), reward: "Free Tracked Shipping", icon: "truck" }
+    ];
+  var freeGiftFor = (physSub) => getMilestonesMod()?.freeGiftFor?.(physSub) || null;
+  var selectedFreeGiftOption = (fg) =>
+    getMilestonesMod()?.selectedFreeGiftOption?.(fg, state.freeGiftId) || null;
+  var calculateMilestoneStatus = (physSub, milestones, isPickup) =>
+    getMilestonesMod()?.calculateMilestoneStatus?.(physSub, milestones, isPickup) || null;
+
   var checkGiftCardBalance = (code) => {
-    var clean = normalizeGiftCardCode(code);
-    if (!clean) {
-      return Promise.reject(
-        new Error(tr("cart.giftCardEnterCode", "Please enter a gift card code."))
-      );
-    }
-    var downErr = () => new Error(tr("cart.giftCardDown", GIFT_CARD_UNAVAILABLE));
-    return postJson(GIFT_CARD_BALANCE_URL, { code: clean }).then(
-      (result) => {
-        var data = result.data;
-        if (!result.ok) {
-          if (result.status === 429) {
-            throw new Error(tr("cart.giftCardThrottled", GIFT_CARD_THROTTLED));
-          }
-          if (result.status >= 500 || !result.res) throw downErr();
-          throw new Error(
-            serverErrorCopy(
-              data?.errorCode,
-              data?.errorParams,
-              data?.error ||
-                tr("cart.giftCardNotFoundShort", "Gift card code not found or exhausted.")
+    var mod = getCheckoutMod();
+    if (mod) return mod.checkGiftCardBalance(code);
+    return loadModule("cart-checkout", "YL_CART_CHECKOUT").then(
+      (co) => co.checkGiftCardBalance(code),
+      () =>
+        Promise.reject(
+          new Error(
+            tr(
+              "cart.giftCardDown",
+              "Gift cards can't be checked right now. Your card is fine; try again in a moment."
             )
-          );
-        }
-        if (!result.isJson || !data || typeof data !== "object") throw downErr();
-        data.code = normalizeGiftCardCode(data.code) || clean;
-        return data;
-      },
-      () => {
-        throw downErr();
-      }
+          )
+        )
     );
   };
 
@@ -956,164 +794,8 @@
     return isFinite(n) ? (n > 0 ? n : 0) : DEFAULT_FREE_SHIP;
   };
 
-  var getShippingMilestones = () => {
-    var raw = shopConfig().shippingMilestones;
-    if (isArr(raw) && raw.length) {
-      var valid = raw
-        .filter(
-          (m) =>
-            m && typeof m === "object" && isFinite(Number(m.threshold)) && Number(m.threshold) > 0
-        )
-        .map((m) => ({
-          threshold: Number(m.threshold),
-          reward: String(m.reward || "Reward").trim(),
-          icon: String(m.icon || "truck").trim()
-        }))
-        .sort((a, b) => a.threshold - b.threshold);
-      if (valid.length) return valid;
-    }
-    return [{ threshold: freeShipThreshold(), reward: "Free Tracked Shipping", icon: "truck" }];
-  };
-
-  /* Free gift line item. Reads shop.freeGift (threshold <= 0 disables it).
-     Falls back to legacy shippingMilestones scan + $60 default ONLY when
-     shop.freeGift is absent from an older products.json. */
-  var DEFAULT_FREE_GIFT_THRESHOLD = 60;
-  var DEFAULT_FREE_GIFT_NAME = "Free Handcrafted Pocket Salve";
-  var normGiftName = (s) => {
-    var t = String(s || "").trim();
-    return !t ? DEFAULT_FREE_GIFT_NAME : /^free /i.test(t) ? t : "Free " + t;
-  };
-  var freeGiftFor = (physSub) => {
-    var shop = shopConfig();
-    var fg = shop.freeGift;
-    var threshold = DEFAULT_FREE_GIFT_THRESHOLD;
-    var name = DEFAULT_FREE_GIFT_NAME;
-    if (fg === false) return null;
-    if (fg && typeof fg === "object") {
-      if (fg.enabled === false) return null;
-      var rawT = fg.threshold;
-      var n = rawT == null || rawT === "" ? NaN : Number(rawT);
-      threshold = isFinite(n) ? (n > 0 ? n : 0) : DEFAULT_FREE_GIFT_THRESHOLD;
-      if (threshold <= 0) return null;
-      name = normGiftName(fg.name);
-    } else {
-      for (var m of isArr(shop.shippingMilestones) ? shop.shippingMilestones : []) {
-        if (!m) continue;
-        var reward = String(m.reward || "").trim();
-        var dollars = Number(m.threshold);
-        if ((m.icon === "gift" || /salve|gift/i.test(reward)) && isFinite(dollars) && dollars > 0) {
-          threshold = dollars;
-          if (reward) name = normGiftName(reward);
-          break;
-        }
-      }
-    }
-    var subCents = Math.round((Number(physSub) || 0) * 100);
-    if (subCents < Math.round(threshold * 100)) return null;
-    var byId = getCartProductMap(getCatalog() || {});
-    var rawOpts =
-      fg && isArr(fg.options)
-        ? fg.options.map((id) => (isStr(id) ? id.trim() : "")).filter(Boolean)
-        : [];
-    var options = rawOpts.reduce((acc, rawId) => {
-      var p = byId.get(rawId);
-      if (p && !p.comingSoon && p.inStock !== false && p.stock !== 0)
-        acc.push({
-          id: p.id,
-          name: p.name || p.id,
-          ingredients: isArr(p.ingredients)
-            ? p.ingredients.map((x) => (isStr(x) ? x : x?.name || "")).filter(Boolean)
-            : [],
-          allergens: isArr(p.allergens) ? p.allergens.slice() : [],
-          ingredientsNote: isStr(p.ingredientsNote) ? p.ingredientsNote.trim() : ""
-        });
-      return acc;
-    }, []);
-    if (rawOpts.length && !options.length) return null;
-    return { name: name, threshold: threshold, options: options };
-  };
-  var selectedFreeGiftOption = (fg) =>
-    fg?.options?.length ? fg.options.find((o) => o.id === state.freeGiftId) || fg.options[0] : null;
-
   var giftWrapConfig = () =>
     utils.getGiftWrapConfig ? utils.getGiftWrapConfig(shopConfig()) : null;
-
-  var calculateMilestoneStatus = (physSub, milestones, isPickup) => {
-    var list = isArr(milestones) && milestones.length > 0 ? milestones : getShippingMilestones();
-    var maxThreshold = list.length > 0 ? list[list.length - 1].threshold : 0;
-    var mk = (message, progressPercent, nextMilestone, remaining, isAllUnlocked, max) => ({
-      message,
-      progressPercent,
-      nextMilestone,
-      remaining,
-      isAllUnlocked,
-      milestones: list,
-      maxThreshold: max === undefined ? maxThreshold : max
-    });
-
-    if (isPickup) {
-      return mk(
-        tr("cart.pickupSelected", "Local Market Pick-up Selected ($0 Shipping)"),
-        100,
-        null,
-        0,
-        true
-      );
-    }
-    if (maxThreshold <= 0) return mk("", 0, null, 0, false, 0);
-
-    var currentSub = Math.max(0, Number(physSub) || 0);
-    var nextIndex = list.findIndex((m) => currentSub < m.threshold);
-    var nextMilestone = nextIndex !== -1 ? list[nextIndex] : null;
-    var pct = Math.min(100, Math.round((currentSub / maxThreshold) * 100));
-
-    if (!nextMilestone) {
-      var extras = list
-        .slice(1)
-        .map((m) => {
-          var label = String(m.reward || "").trim();
-          return !label ? "" : /^free /i.test(label) ? label : "Free " + label;
-        })
-        .filter(Boolean)
-        .join(" + ");
-      var r0 = list[0].reward;
-      var singleReward = /^free/i.test(r0) ? r0.toLowerCase() : r0;
-      var allMsg =
-        list.length > 1 && extras
-          ? tr(
-              "tpl.milestoneAllUnlocked",
-              { rewards: extras },
-              "🎉 All perks unlocked! Free Shipping + " + extras + "!"
-            )
-          : list.length > 1
-            ? tr("cart.milestoneAllUnlockedShipping", "🎉 All perks unlocked! Free Shipping!")
-            : tr(
-                "tpl.milestoneSingleUnlocked",
-                { reward: singleReward },
-                "🎉 You've unlocked " + singleReward + "!"
-              );
-      return mk(allMsg, 100, null, 0, true);
-    }
-
-    var remaining = Math.round((nextMilestone.threshold - currentSub) * 100) / 100;
-    var rewardLabel = nextMilestone.reward;
-    if (nextIndex !== 0 && !/^free /i.test(rewardLabel)) rewardLabel = "Free " + rewardLabel;
-    var msg =
-      nextIndex === 0
-        ? tr(
-            "tpl.milestoneFirst",
-            { amount: money(remaining), reward: rewardLabel },
-            "Add " + money(remaining) + " for " + rewardLabel + "!"
-          )
-        : tr(
-            "tpl.milestoneNext",
-            { amount: money(remaining), reward: rewardLabel },
-            "Add " + money(remaining) + " more to unlock a " + rewardLabel + "!"
-          );
-
-    return mk(msg, pct, nextMilestone, remaining, false);
-  };
 
   /* ---------------- Promo codes (pure, unit-testable in Node) ---------------- */
 
@@ -1198,26 +880,34 @@
     var clean = normalizePromoCode(code);
     if (!clean) return Promise.resolve({ valid: false, reason: "malformed" });
     var err = (msg, reason) => Object.assign(new Error(msg), { reason });
-    var payload = { code: clean, items: toCheckoutPayload(items).items };
-    if (giftOpts && giftOpts.isGiftOrder && giftOpts.giftWrap) {
-      payload.isGiftOrder = true;
-      payload.giftWrap = true;
-    }
-    return postJson(PROMO_PREVIEW_URL, payload, PROMO_CHECK_TIMEOUT_MS).then(
-      (r) => {
-        if (r.status === 429) throw err(GIFT_CARD_THROTTLED, "rate_limited");
-        if (!r.ok || !r.data || typeof r.data !== "object") {
-          throw err("Codes can't be checked right now.", "unavailable");
-        }
-        return r.data;
-      },
-      (e) => {
-        throw err(
-          "Codes can't be checked right now.",
-          e?.name === "AbortError" ? "unavailable" : "network"
-        );
+    var run = (co) => {
+      var payload = { code: clean, items: co.toCheckoutPayload(items).items };
+      if (giftOpts && giftOpts.isGiftOrder && giftOpts.giftWrap) {
+        payload.isGiftOrder = true;
+        payload.giftWrap = true;
       }
-    );
+      return postJson(PROMO_PREVIEW_URL, payload, PROMO_CHECK_TIMEOUT_MS).then(
+        (r) => {
+          if (r.status === 429) throw err(GIFT_CARD_THROTTLED, "rate_limited");
+          if (!r.ok || !r.data || typeof r.data !== "object") {
+            throw err("Codes can't be checked right now.", "unavailable");
+          }
+          return r.data;
+        },
+        (e) => {
+          throw err(
+            "Codes can't be checked right now.",
+            e?.name === "AbortError" ? "unavailable" : "network"
+          );
+        }
+      );
+    };
+    var mod = getCheckoutMod();
+    return mod
+      ? run(mod)
+      : loadModule("cart-checkout", "YL_CART_CHECKOUT").then(run, () => {
+          throw err("Codes can't be checked right now.", "unavailable");
+        });
   };
 
   var getStripePublishableKey = () => {
@@ -1226,45 +916,6 @@
       ? content.site.stripePublishableKey.trim()
       : "";
     return key.startsWith("pk_") && key.length >= 10 ? key : "";
-  };
-
-  /**
-   * Builds a single-item Buy Now /api/checkout payload without mutating cart state.
-   * @param {!Object} item Single product line { id, name?, variant?|variantLabel?, qty? }.
-   * @param {Object=} opts Optional { uiMode, pickupMarket, giftCardCodes, isGiftOrder, giftMessage, discountCode, priorSessions }.
-   * @return {?Object}
-   */
-  var buildBuyNowPayload = (item, opts) => {
-    if (!item?.id) return null;
-    var o = opts || {};
-    var normalized = {
-      ...item,
-      id: String(item.id),
-      qty: clampQty(item.qty || 1, item.maxQty),
-      variantLabel: item.variantLabel || item.variant || ""
-    };
-    var ships = !shipsNothing(normalized);
-    var payload = toCheckoutPayload(
-      [normalized],
-      ships ? o.pickupMarket || null : null,
-      normalized.id === GIFT_CARD_ID ? null : o.giftCardCodes || null,
-      Boolean(ships && o.isGiftOrder),
-      o.giftMessage,
-      normalized.id === GIFT_CARD_ID ? null : o.discountCode,
-      ships && o.isGiftOrder
-        ? { giftWrap: Boolean(o.giftWrap), hidePrices: o.hidePrices !== false }
-        : null
-    );
-    if (normalized.id !== GIFT_CARD_ID && isArr(o.priorSessions) && o.priorSessions.length) {
-      payload.priorSessions = o.priorSessions.slice();
-      if (o.priorSessionTokens && typeof o.priorSessionTokens === "object") {
-        payload.priorSessionTokens = o.priorSessionTokens;
-      }
-    }
-    var uiMode = isStr(o.uiMode) ? o.uiMode : getStripePublishableKey() ? "embedded" : "";
-    if (uiMode === "embedded") payload.uiMode = "embedded";
-    payload.checkoutSource = "buy_now";
-    return payload;
   };
 
   var makeCartLine = (item) => {
@@ -1291,11 +942,12 @@
 
   // Expose the pure helpers to Node for testing without touching the DOM layer.
   if (typeof module !== "undefined" && module.exports) {
+    var checkoutMod = cjsReq("./cart-checkout.js") || {};
+    var milestonesMod = cjsReq("./cart-milestones.js") || {};
     module.exports = {
       makeCartLine,
       sanitizeStoredItems,
       lineKey,
-      bundleVariantKey,
       normalizeBundleVariants,
       bundleVariantMembersFor,
       boxChoiceMembers,
@@ -1304,10 +956,7 @@
       deltaForLabel,
       clampQty,
       startQtyFromAttr,
-      isQualifying2ozSalve,
-      qualifying2ozSalveCount,
       unitPrice,
-      effectiveUnitPrice: unitPrice,
       subtotal,
       physicalSubtotal,
       totalCount,
@@ -1320,12 +969,12 @@
       optionCounted,
       stockOptionKey,
       applyOptionStock,
-      toCheckoutPayload,
+      toCheckoutPayload: checkoutMod.toCheckoutPayload,
       getStripePublishableKey,
-      buildBuyNowPayload,
-      checkoutLocale,
-      CHECKOUT_LOCALES,
-      checkGiftCardBalance,
+      buildBuyNowPayload: checkoutMod.buildBuyNowPayload,
+      checkoutLocale: checkoutMod.checkoutLocale,
+      CHECKOUT_LOCALES: checkoutMod.CHECKOUT_LOCALES,
+      checkGiftCardBalance: checkoutMod.checkGiftCardBalance,
       normalizeGiftCardCode,
       normalizePromoCode,
       normalizeAppliedPromo,
@@ -1339,9 +988,9 @@
       setWalletPoints,
       redeemLoyaltyPoints,
       freeShipThreshold,
-      getShippingMilestones,
-      calculateMilestoneStatus,
-      freeGiftFor,
+      getShippingMilestones: milestonesMod.getShippingMilestones,
+      calculateMilestoneStatus: milestonesMod.calculateMilestoneStatus,
+      freeGiftFor: milestonesMod.freeGiftFor,
       giftWrapConfig,
       pickupLabelFor,
       pickupOptionText,
@@ -1395,6 +1044,8 @@
       freeGiftId: "",
       declineFreeGift: false,
       loyaltySignInOpen: false,
+      loyaltyLoading: false,
+      loyaltyLoadError: "",
       optionsOpen: null,
       storageNotice: "",
       recoveryNotice: null,
@@ -1450,7 +1101,7 @@
     var iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(evt.date || ""));
     if (iso) {
       try {
-        day = new Intl.DateTimeFormat(checkoutLocale(), {
+        day = new Intl.DateTimeFormat(root.YL_TRANSLATOR?.getCurrentLanguage?.() || "en", {
           month: "short",
           day: "numeric",
           timeZone: "UTC"
@@ -1852,6 +1503,8 @@
   var onLoyaltySession = (tok) => {
     setOrdersSessionToken(tok);
     state.loyaltySignInOpen = false;
+    state.loyaltyLoading = false;
+    state.loyaltyLoadError = "";
     if (!tok) root.YL_LOYALTY_DRAWER?.reset?.();
     try {
       ordersSessionChannel?.postMessage(tok ? { type: "session", token: tok } : { type: "clear" });
@@ -1976,7 +1629,10 @@
   var loadCartDrawer = () => {
     var existing = getDrawer();
     if (existing) return Promise.resolve(existing);
-    return loadModule("cart-drawer", "YL_CART_DRAWER").then(bindDrawer);
+    return Promise.all([
+      loadModule("cart-drawer", "YL_CART_DRAWER"),
+      loadModule("cart-milestones", "YL_CART_MILESTONES")
+    ]).then((mods) => bindDrawer(mods[0]));
   };
   var isDrawerOpen = () => !!(drawerCtrl && drawerCtrl.isOpen());
   var footQuery = (sel) => drawerCtrl?.footQuery?.(sel) || null;
@@ -2443,7 +2099,6 @@
   /* If the page is somehow still here this long after being sent to Stripe
      (the navigation was stopped, or blocked), give the button back. */
   var REDIRECT_GUARD_MS = 10000;
-  var CHECKOUT_TIMEOUT_MS = 20000;
   var genericCheckoutError = () =>
     tr(
       "cart.checkoutUnavailable",
@@ -2496,86 +2151,94 @@
     syncCheckoutButton();
   };
 
-  var modLoads = {};
+  var CART_CSS_HREF = "/assets/css/cart.css";
+  var CART_CSS_MODS = {
+    "cart-checkout": 1,
+    "cart-drawer": 1,
+    "cart-milestones": 1,
+    "express-checkout": 1,
+    "buy-now": 1,
+    "loyalty-drawer": 1,
+    "promo-banner": 1,
+    "embedded-checkout": 1
+  };
+  var cartCssLoad = null;
+  var ensureCartCss = () => {
+    if (cartCssLoad) return cartCssLoad;
+    if (typeof document === "undefined" || !document.head || !isFn(document.createElement)) {
+      return Promise.resolve();
+    }
+    var sel = 'link[rel="stylesheet"][href="' + CART_CSS_HREF + '"]';
+    var link = document.head.querySelector?.(sel) || document.querySelector?.(sel) || null;
+    if (link && (link.sheet || link.dataset?.ylLoaded === "true")) {
+      return (cartCssLoad = Promise.resolve());
+    }
+    return (cartCssLoad = new Promise((resolve) => {
+      var done = () => {
+        if (link.dataset) link.dataset.ylLoaded = "true";
+        resolve();
+      };
+      var fail = () => {
+        cartCssLoad = null;
+        link.parentNode?.removeChild?.(link);
+        resolve();
+      };
+      var created = !link;
+      if (created) {
+        link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.href = CART_CSS_HREF;
+        link.setAttribute?.("rel", "stylesheet");
+        link.setAttribute?.("href", CART_CSS_HREF);
+      }
+      if (isFn(link.addEventListener)) {
+        link.addEventListener("load", done, { once: true });
+        link.addEventListener("error", fail, { once: true });
+      } else {
+        done();
+      }
+      if (created) document.head.appendChild(link);
+    }));
+  };
+
   var loadModule = (name, globalName) => {
-    if (root[globalName]) return Promise.resolve(root[globalName]);
-    var mod = cjsReq("./" + name + ".js");
-    if (mod) return Promise.resolve(mod);
-    return (modLoads[name] =
-      modLoads[name] ||
-      new Promise((resolve, reject) => {
-        var s = document.createElement("script");
-        s.src = "/assets/js/" + name + ".js";
-        s.onload = () => {
-          if (root[globalName]) resolve(root[globalName]);
-          else {
-            modLoads[name] = null;
-            reject(new Error("Unavailable"));
-          }
-        };
-        s.onerror = (e) => {
-          modLoads[name] = null;
-          s.parentNode?.removeChild?.(s);
-          reject(e);
-        };
-        document.head.appendChild(s);
-      }));
+    var css = CART_CSS_MODS[name] ? ensureCartCss() : null;
+    var p = utils.loadModule(name, globalName);
+    return css ? Promise.all([p, css]).then((r) => r[0]) : p;
   };
 
   var lastExpressCtx = null;
 
-  var giftPayloadOpts = () => ({
-    giftWrap: !!(state.giftWrap && giftWrapConfig()),
-    hidePrices: state.hidePrices !== false
-  });
-
-  var buildCartCheckoutBody = (includePickup) => {
-    var ships = state.items.some((it) => !shipsNothing(it));
-    var fg = ships ? freeGiftFor(physicalSubtotal(state.items)) : null;
-    var fgSel = selectedFreeGiftOption(fg);
-    var fgPrefs = fg
-      ? state.declineFreeGift
-        ? { optOut: true }
-        : fgSel && { id: fgSel.id }
-      : null;
-    var body = toCheckoutPayload(
-      state.items,
-      includePickup && state.isPickup && ships ? state.pickupMarket : null,
-      state.appliedGiftCards.length && !buyingGiftCard()
-        ? state.appliedGiftCards.map((c) => c.code)
-        : null,
-      state.isGiftOrder && ships,
-      state.giftMessage,
-      promoCodeToSend(),
-      state.isGiftOrder && ships ? giftPayloadOpts() : null,
-      fgPrefs
-    );
-    var earlier = recentCheckoutSessions().map((e) => e.id);
-    if (earlier.length && state.items.some((it) => it && it.id !== GIFT_CARD_ID)) {
-      body.priorSessions = earlier;
-      var earlierTokens = recentCheckoutSessionTokens();
-      if (earlierTokens) body.priorSessionTokens = earlierTokens;
-    }
-    return body;
-  };
-
-  var buyNowCtx = (checkoutItems, settle) => {
-    return {
-      state,
-      settle,
+  var checkoutCtx = () =>
+    Object.assign(drawerCtx(), {
+      siteConf,
+      checkoutUrl: CHECKOUT_URL,
       render,
-      save,
-      lineKey,
-      catalogProduct: catalogEntry,
-      checkoutItems,
-      giftCardConflict: GIFT_CARD_CONFLICT,
+      totalCount,
+      promoCodeToSend,
+      freeShipThreshold,
       promoReasonClass,
       isFatalPromoReason,
       promoCopy,
-      restoreCheckoutFocus: () => {
-        if (isDrawerOpen() && document.activeElement === document.body) {
-          restoreFooterFocus(".yl-cart-checkout");
-        }
+      addItem,
+      resolvePdpPromo,
+      invalidGiftDeliver,
+      invalidGiftRecipient,
+      lineControl,
+      revealInDrawer,
+      focusQuietly,
+      isDrawerOpen,
+      restoreFooterFocus,
+      syncDockHeight,
+      closeDrawer,
+      startQtyFromAttr,
+      setCheckoutStarting: () => {
+        checkoutInFlight = true;
+        checkoutPhase = "starting";
+      },
+      settleCheckout: () => {
+        checkoutInFlight = false;
+        checkoutPhase = "";
       },
       setInFlight: (v) => {
         checkoutInFlight = !!v;
@@ -2585,200 +2248,65 @@
       clearRestore: (fn) => {
         if (activeBuyNowRestore === fn) activeBuyNowRestore = null;
       },
-      startQtyFromAttr,
-      buildBuyNowPayload: (item, opts) => {
-        var o = opts || {};
-        var merged = {
-          giftCardCodes: state.appliedGiftCards.length
-            ? state.appliedGiftCards.map((c) => c.code)
-            : null,
-          discountCode: promoCodeToSend(),
-          priorSessions: recentCheckoutSessions().map((e) => e.id),
-          priorSessionTokens: recentCheckoutSessionTokens(),
-          ...o
-        };
-        if (o.includePickup === false) merged.pickupMarket = null;
-        return buildBuyNowPayload(item, merged);
-      },
-      computeSubtotalCents: (item) => {
-        if (!item?.id) return 0;
-        var qty = Math.max(1, Number(item.qty) || 1);
-        var entry = catalogEntry(item.id);
-        if (!entry) return Math.round((Number(item.unitPrice) || 0) * 100) * qty;
-        var variantLabel = item.variantLabel || item.variant || "";
-        var delta = 0;
-        if (variantLabel && isArr(entry.variants?.options)) {
-          var vOpt = entry.variants.options.find((opt) => opt && opt.label === variantLabel);
-          if (vOpt) delta = Number(vOpt.priceDelta) || 0;
-        }
-        return Math.round(
-          subtotal([
-            {
-              id: entry.id,
-              price: Number(entry.price) || 0,
-              variantLabel: variantLabel,
-              variantDelta: delta,
-              category: entry.category || "",
-              qty: qty
-            }
-          ]) * 100
-        );
-      },
-      computeNetAmountCents: (item, sub, ship, noPromo) => {
-        if (item?.id === GIFT_CARD_ID) return sub + ship;
-        var p =
-          !noPromo && siteConf().enablePromoCodes !== false && state.appliedPromo
-            ? Math.round(promoDiscountFor(state.appliedPromo, sub / 100) * 100)
-            : 0;
-        var due = Math.max(0, sub - p) + ship;
-        var gc = Math.min(due, gcBalanceCents());
-        if (due - gc > 0 && due - gc < 50) gc = Math.max(0, due - 50);
-        return Math.max(0, due - gc);
-      },
-      getPromoKey: () =>
-        (state.appliedPromo
-          ? state.appliedPromo.code + ":" + (state.appliedPromo.minimumAmountCents || 0)
-          : "") +
-        "|" +
-        pendingPromo(),
-      addItem,
-      confirmPromo: (b, r, it, fn) =>
-        root.YL_PROMO_BANNER?.showPdpConfirm?.(b, r, {
-          ctx: buyNowCtx(),
-          item: it,
-          onConfirm: fn
-        }),
-      resolvePdpPromo: resolvePdpPromo,
-      rememberCheckoutSession: rememberCheckoutSession,
-      getStripePublishableKey: getStripePublishableKey,
-      postCheckout: (b) => postJson(CHECKOUT_URL, b, CHECKOUT_TIMEOUT_MS),
-      loadModule: loadModule,
-      closeDrawer: closeDrawer,
-      serverErrorCopy: serverErrorCopy,
-      genericCheckoutError: genericCheckoutError,
-      trackCheckoutFailed: trackCheckoutFailed,
-      showCheckoutError: showCheckoutError,
-      announce: announce,
-      tr: tr,
-      track: track
-    };
-  };
-
-  var trackCheckoutFailed = (err) => {
-    track("Checkout Failed", { reason: checkoutFailureReason(err) });
-  };
+      clearCheckoutError,
+      genericCheckoutError,
+      showCheckoutError,
+      track,
+      getExpressCtx: () => lastExpressCtx
+    });
 
   var syncCartExpressCheckout = () => {
     var pk = getStripePublishableKey();
     var ex = root.YL_EXPRESS_CHECKOUT;
-    ex?.syncPdp?.();
-    if (invalidGiftDeliver(state.items) || invalidGiftRecipient(state.items)) {
-      if (ex && typeof ex.unmount === "function") ex.unmount("cart");
-      if (ex && typeof ex.unmountCart === "function") ex.unmountCart();
+    if (!pk && !ex) return;
+    if (!lastExpressCtx && !ex) return;
+    var mod = getCheckoutMod();
+    if (mod) return mod.syncCartExpressCheckout(checkoutCtx());
+    if (
+      !lastExpressCtx ||
+      !isDrawerOpen() ||
+      Math.round((Number(lastExpressCtx.totalDue) || 0) * 100) < 50
+    ) {
       return;
     }
-    if (!lastExpressCtx || (!pk && !ex)) return;
-    var go = (m) => {
-      m.syncCart(
-        lastExpressCtx,
-        pk,
-        isDrawerOpen(),
-        state,
-        physicalSubtotal,
-        freeShipThreshold,
-        buildCartCheckoutBody,
-        showCheckoutError,
-        syncDockHeight,
-        buyNowCtx
-      );
-    };
-    if (!pk || !isDrawerOpen() || Math.round((Number(lastExpressCtx.totalDue) || 0) * 100) < 50) {
-      if (ex) go(ex);
-      return;
-    }
-    loadModule("express-checkout", "YL_EXPRESS_CHECKOUT")
-      .then(go)
+    loadModule("cart-checkout", "YL_CART_CHECKOUT")
+      .then((co) => co.syncCartExpressCheckout(checkoutCtx()))
       .catch(() => {});
   };
 
   var initPdpExpressCheckout = () => {
-    var pk = getStripePublishableKey();
-    if (!pk || !document.getElementById?.("pdpExpressCheckout")) {
+    if (!getStripePublishableKey() || !document.getElementById?.("pdpExpressCheckout")) {
       return;
     }
-    Promise.all([
-      loadModule("express-checkout", "YL_EXPRESS_CHECKOUT"),
-      loadModule("buy-now", "YL_BUY_NOW")
-    ])
-      .then((m) => {
-        m[0].initPdp(pk, Math.round(freeShipThreshold() * 100), m[1], buyNowCtx());
-      })
+    var mod = getCheckoutMod();
+    if (mod) return mod.initPdpExpressCheckout(checkoutCtx());
+    loadModule("cart-checkout", "YL_CART_CHECKOUT")
+      .then((co) => co.initPdpExpressCheckout(checkoutCtx()))
       .catch(() => {});
   };
 
   var checkout = () => {
-    if (!state.items.length) return;
-    if (checkoutInFlight || checkoutPhase === "redirecting") return;
-    var badGift = invalidGiftDeliver(state.items) || invalidGiftRecipient(state.items);
-    if (badGift) {
-      render();
-      showCheckoutError(badGift.error);
-      var badAct = invalidGiftDeliver(state.items) ? "deliver-date" : "recipient-email";
-      var badIn = lineControl(badGift.key, badAct);
-      revealInDrawer(badIn);
-      focusQuietly(badIn);
-      return;
-    }
+    if (!state.items.length || checkoutInFlight || checkoutPhase === "redirecting") return;
+    var mod = getCheckoutMod();
+    if (mod) return mod.checkout(checkoutCtx());
     checkoutInFlight = true;
     checkoutPhase = "starting";
-    clearRedirectGuard();
     syncCheckoutButton();
     clearCheckoutError();
-
-    var stripePk = getStripePublishableKey();
-    var checkoutBody = buildCartCheckoutBody(true);
-    if (stripePk) checkoutBody.uiMode = "embedded";
-
-    track("Checkout Start", {
-      itemCount: totalCount(state.items),
-      subtotalCents: Math.round(subtotal(state.items) * 100),
-      isPickup: !!state.isPickup
-    });
-
-    var settle = () => {
-      checkoutInFlight = false;
-      checkoutPhase = "";
-    };
-
-    var postPromise = postJson(CHECKOUT_URL, checkoutBody, CHECKOUT_TIMEOUT_MS);
-    /* Prevent unhandled rejection if postPromise rejects before buy-now.js loads. */
-    postPromise.catch(() => {});
-
-    var ctx = buyNowCtx(checkoutBody.items, settle);
-
-    loadModule("buy-now", "YL_BUY_NOW")
-      .then((bn) => bn.finishCartCheckout(postPromise, stripePk, ctx))
-      .catch(() => {
-        settle();
-        render();
+    loadModule("cart-checkout", "YL_CART_CHECKOUT").then(
+      (co) => {
+        checkoutInFlight = false;
+        checkoutPhase = "";
+        co.checkout(checkoutCtx());
+      },
+      () => {
+        checkoutInFlight = false;
+        checkoutPhase = "";
+        syncCheckoutButton();
         showCheckoutError(genericCheckoutError());
-      });
-  };
-
-  /** Maps a checkout rejection onto a small, fixed set of reason labels. */
-  function checkoutFailureReason(err) {
-    if (!err) return "unknown";
-    if (err.name === "AbortError") return "timeout";
-    if (err.clearGiftCard) return "gift-card";
-    if (err.promoReason) return "promo-code";
-    if (err.unavailable || err.shortened) return "unavailable";
-    var status = err.checkoutStatus;
-    if (!isNum(status) || status === 0) return "network";
-    if (status >= 500) return "server-error";
-    return (
-      { 200: "no-session-url", 400: "rejected", 429: "rate-limited" }[status] || "http-" + status
+      }
     );
-  }
+  };
 
   /* One guarded door for every analytics call in this file. window.plausible is
      the Umami adapter main.js installs; it is absent under file://, absent for
@@ -3100,18 +2628,10 @@
   };
 
   function redeemLoyaltyPoints(opts) {
-    var o = opts && typeof opts === "object" ? opts : {};
-    var tok = (isStr(o.sessionToken) && o.sessionToken.trim()) || getOrdersSessionToken();
-    var hasPts = isStr(o.email) && o.email.trim() && isStr(o.token) && o.token.trim();
-    if (!tok && !hasPts) {
-      return Promise.reject(
-        new Error(tr("cart.loyaltyAuthRequired", "Open your orders link to redeem Alt-Points."))
-      );
-    }
-    var ctx = { sessionToken: tok, tr, applyPromoCode };
-    var mod = root.YL_LOYALTY_DRAWER || (cjsReq ? cjsReq("./loyalty-drawer.js") : null);
-    if (mod && typeof mod.redeem === "function") return mod.redeem(o, ctx);
-    return loadModule("loyalty-drawer", "YL_LOYALTY_DRAWER").then((m) => m.redeem(o, ctx));
+    var ctx = { sessionToken: getOrdersSessionToken(), tr, applyPromoCode };
+    var mod = root.YL_LOYALTY_DRAWER || cjsReq("./loyalty-drawer.js");
+    if (mod && isFn(mod.redeem)) return mod.redeem(opts, ctx);
+    return loadModule("loyalty-drawer", "YL_LOYALTY_DRAWER").then((m) => m.redeem(opts, ctx));
   }
 
   var restoreCartFromUrl = (searchStr) => {
@@ -3219,13 +2739,13 @@
 
   var buyNow = (itemOrBtn, btnEl) => {
     if (checkoutInFlight || checkoutPhase === "redirecting") return Promise.resolve(false);
-    var ctx = buyNowCtx();
-    if (root.YL_BUY_NOW) return root.YL_BUY_NOW.run(itemOrBtn, btnEl, ctx);
+    var mod = getCheckoutMod();
+    if (mod) return mod.buyNow(checkoutCtx(), itemOrBtn, btnEl);
     checkoutInFlight = true;
-    return loadModule("buy-now", "YL_BUY_NOW").then(
-      (bn) => {
+    return loadModule("cart-checkout", "YL_CART_CHECKOUT").then(
+      (co) => {
         checkoutInFlight = false;
-        return bn.run(itemOrBtn, btnEl, ctx);
+        return co.buyNow(checkoutCtx(), itemOrBtn, btnEl);
       },
       () => {
         checkoutInFlight = false;
@@ -3320,12 +2840,16 @@
             setOrdersSessionToken("");
             root.YL_LOYALTY_DRAWER?.reset?.();
             state.loyaltySignInOpen = false;
+            state.loyaltyLoading = false;
+            state.loyaltyLoadError = "";
             render();
             return;
           }
           if (d.type !== "session" || !isStr(d.token) || !d.token.trim()) return;
           setOrdersSessionToken(d.token.trim());
           state.loyaltySignInOpen = false;
+          state.loyaltyLoading = false;
+          state.loyaltyLoadError = "";
           render();
         });
       } catch {
@@ -3546,6 +3070,7 @@
     init: init,
     open: openDrawer,
     close: closeDrawer,
+    ensureCartCss: ensureCartCss,
     whenDrawerReady: () => loadCartDrawer(),
     render: render,
     clear: clear,
@@ -3555,11 +3080,14 @@
     addCustomBox: addCustomBox,
     refreshStock: refreshStock,
     buyNow: buyNow,
-    buildBuyNowPayload: buildBuyNowPayload,
-    openEmbeddedCheckout: (clientSecret, fallbackUrl) =>
-      loadModule("buy-now", "YL_BUY_NOW").then((bn) =>
-        bn.openEmbeddedCheckout(clientSecret, fallbackUrl, buyNowCtx())
-      ),
+    buildBuyNowPayload: (item, opts) => getCheckoutMod()?.buildBuyNowPayload?.(item, opts) ?? null,
+    openEmbeddedCheckout: (clientSecret, fallbackUrl) => {
+      var mod = getCheckoutMod();
+      if (mod) return mod.openEmbeddedCheckout(checkoutCtx(), clientSecret, fallbackUrl);
+      return loadModule("cart-checkout", "YL_CART_CHECKOUT").then((co) =>
+        co.openEmbeddedCheckout(checkoutCtx(), clientSecret, fallbackUrl)
+      );
+    },
     getStripePublishableKey: getStripePublishableKey,
     applyGiftCard: applyGiftCard,
     applyPromoCode: applyPromoCode,

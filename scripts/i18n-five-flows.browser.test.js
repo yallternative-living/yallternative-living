@@ -404,7 +404,7 @@ async function newPage(browser, base, viewport = { width: 1440, height: 900 }) {
       check(
         "4f: compare table row headers are translated in Spanish",
         modalEs.rowHeaders.includes("Precio") &&
-          modalEs.rowHeaders.includes("Alergias y sensibilidades") &&
+          modalEs.rowHeaders.includes("Alérgenos y sensibilidades") &&
           modalEs.rowHeaders.includes("Fórmula") &&
           modalEs.rowHeaders.includes("Acción"),
         JSON.stringify(modalEs.rowHeaders)

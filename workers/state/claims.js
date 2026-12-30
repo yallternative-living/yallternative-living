@@ -127,7 +127,9 @@ export async function listClaimsForOrders(db, emailHash, sessionIds = []) {
   const hash = text(emailHash, 128).trim();
   if (!db || !hash) return [];
   const ids = Array.from(
-    new Set((Array.isArray(sessionIds) ? sessionIds : []).map((s) => text(s, 255).trim()).filter(Boolean))
+    new Set(
+      (Array.isArray(sessionIds) ? sessionIds : []).map((s) => text(s, 255).trim()).filter(Boolean)
+    )
   );
   let res;
   if (ids.length > 0) {

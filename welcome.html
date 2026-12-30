@@ -49,7 +49,6 @@
      /api/checkout). Leave the marker; build-site-data.js owns what goes in it. -->
 <!--YL:site.umamiPreconnect--><!--/YL:site.umamiPreconnect-->
 <link rel="stylesheet" href="assets/css/styles.css?v=2.0">
-<link rel="stylesheet" href="assets/css/cart.css">
 
 <script>
   // No-flash theme init: runs before paint, before main.js.
@@ -68,6 +67,76 @@
        2. Swap the placeholder data-website-id below for the real one. -->
 <!--YL:site.umamiWebsiteId--><script defer src="/assets/js/porch-light.js" data-website-id="a134e5d8-e8e5-4a8e-90e9-c21e9dba5acb" data-domains="yallternativeliving.com,www.yallternativeliving.com" data-exclude-search="true" data-exclude-hash="true" data-performance="true" data-before-send="ylAnalyticsBeforeSend"></script><!--/YL:site.umamiWebsiteId-->
 <!--YL:featureStyles--><!--/YL:featureStyles-->
+<style>
+  /* =============== WELCOME PAGE (post-confirm discount) =============== */
+  /* Shown on welcome.html only, where Kit sends a subscriber after they click
+     the confirmation link. The code is a thing people retype into Stripe's
+     promo box, so it is set in a monospaced face at a size that survives being
+     read off a phone, with generous letter-spacing so O/0 and I/1 stay apart. */
+  .welcome-code-card {
+    max-width: 380px;
+    margin: 28px auto 22px;
+    padding: 22px 24px;
+    border: 1px solid var(--hide);
+    border-radius: var(--radius-lg);
+    background: var(--ink-2);
+    text-align: center;
+
+    & .welcome-code-label {
+      font-size: 0.72rem;
+      text-transform: uppercase;
+      letter-spacing: 0.14em;
+      color: var(--whiskey);
+      font-weight: 700;
+      margin: 0 0 6px;
+    }
+    & .welcome-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: clamp(1.5rem, 6vw, 2rem);
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      color: var(--paper);
+      margin: 0 0 10px;
+      /* Long codes should wrap rather than push the card wide on a 320px screen. */
+      overflow-wrap: anywhere;
+    }
+    & .welcome-code-hint {
+      font-size: 0.82rem;
+      margin: 0;
+      color: var(--paper-dim);
+    }
+  }
+
+  /* The lede sits directly above the code card, so it stays short and does not
+     compete with it -- the code is what the visitor came for. */
+  .welcome-lede {
+    max-width: 34ch;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  .welcome-footnote {
+    max-width: 46ch;
+    margin: 28px auto 0;
+    font-size: 0.85rem;
+    color: var(--paper-dim);
+    /* Already inherits the global `p { text-wrap: pretty }`, but pretty only
+       avoids the single-word-orphan worst case -- at 390px this still wrapped
+       to a 34px "a link." stub on its own last line (rendered audit). balance
+       evens out every line the 46ch measure forces instead of just dodging
+       the worst break. */
+    text-wrap: balance;
+  }
+
+  /* Same orphan, same fix: #welcomeCodeStatus (the "couldn't reach the
+     server" / "pass your address along" status message) wrapped to a 78px
+     last line at 390px. It has no max-width of its own -- `.tight-hero
+     p.muted` above only sets width: fit-content -- so balance is the whole
+     fix here, redistributing whatever line count that natural width forces. */
+  #welcomeCodeStatus {
+    text-wrap: balance;
+  }
+</style>
 </head>
 <body>
 <a href="#main-content" class="skip-link">Skip to main content</a>
@@ -323,7 +392,7 @@
      real embed values from your own Tawk.to dashboard (Administration ->
      Chat Widget). Until then this script 404s quietly and no widget
      appears -- nothing is broken by leaving it as-is. -->
-<script type="text/javascript">
+<script>
 var Tawk_API = Tawk_API || {}, Tawk_LoadStart = new Date();
 (function () {
   /* Both IDs are injected from content.json by scripts/build-site-data.js.

@@ -21,10 +21,11 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { createMockElement } = require("./lib/mock-dom.js");
 
 global.window = global.window || {};
 const cart = require("../assets/js/cart.js");
-const { validateGiftRecipientEmail } = require("../workers/checkout.js");
+const { validateGiftRecipientEmail } = require("../workers/checkout-internals.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const storefrontUtilsSrc = fs.readFileSync(
@@ -52,81 +53,51 @@ function eq(actual, expected, desc) {
 }
 
 function makeEl(id, initialAttrs = {}) {
-  const classes = new Set();
-  const attrs = {};
-  for (const [k, v] of Object.entries(initialAttrs)) {
-    attrs[k] = String(v);
-  }
-  const listeners = {};
-  const el = {
-    id,
-    value: "",
-    textContent: "",
-    innerHTML: "",
-    hidden: false,
-    open: false,
-    style: {},
-    _attrs: attrs,
-    _listeners: listeners,
-    _focusCount: 0,
-    _clickCount: 0,
-    _closeCount: 0,
-    classList: {
-      add(...names) {
-        names.forEach((n) => classes.add(n));
-      },
-      remove(...names) {
-        names.forEach((n) => classes.delete(n));
-      },
-      contains(name) {
-        return classes.has(name);
-      }
-    },
-    setAttribute(k, v) {
-      attrs[k] = String(v);
-    },
-    getAttribute(k) {
-      return Object.hasOwn(attrs, k) ? attrs[k] : null;
-    },
-    removeAttribute(k) {
-      delete attrs[k];
-    },
-    addEventListener(type, fn) {
-      (listeners[type] = listeners[type] || []).push(fn);
-    },
-    dispatch(type, eventObj = {}) {
-      const evt = Object.assign(
-        {
-          type,
-          stopped: false,
-          prevented: false,
-          stopPropagation() {
-            this.stopped = true;
+  const el = createMockElement("div", {
+    overrides: {
+      value: "",
+      open: false,
+      _focusCount: 0,
+      _clickCount: 0,
+      _closeCount: 0,
+      dispatch(type, eventObj = {}) {
+        const evt = Object.assign(
+          {
+            type,
+            stopped: false,
+            prevented: false,
+            stopPropagation() {
+              this.stopped = true;
+            },
+            preventDefault() {
+              this.prevented = true;
+            }
           },
-          preventDefault() {
-            this.prevented = true;
-          }
-        },
-        eventObj
-      );
-      (listeners[type] || []).forEach((fn) => fn(evt));
-      return evt;
-    },
-    focus() {
-      el._focusCount += 1;
-    },
-    click() {
-      el._clickCount += 1;
-      return el.dispatch("click");
-    },
-    close() {
-      el._closeCount += 1;
-      el.open = false;
-    },
-    checkValidity() {
-      return true;
+          eventObj
+        );
+        this.dispatchEvent(evt);
+        return evt;
+      },
+      focus() {
+        this._focusCount += 1;
+      },
+      click() {
+        this._clickCount += 1;
+        return this.dispatch("click");
+      },
+      close() {
+        this._closeCount += 1;
+        this.open = false;
+      },
+      checkValidity() {
+        return true;
+      }
     }
-  };
+  });
+  if (id) el.id = id;
+  for (const [k, v] of Object.entries(initialAttrs)) {
+    el.setAttribute(k, v);
+  }
   return el;
 }
 

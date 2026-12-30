@@ -21,12 +21,11 @@ const ROOT = path.resolve(__dirname, "..");
 // Strict budgets (gzipped bytes after esbuild minification).
 // Set intentionally tight around current baselines so bloat triggers CI immediately.
 const BUDGETS_GZ_KB = {
-  "assets/css/styles.css": 24,
-  "assets/css/cart.css": 7.8,
+  "assets/css/styles.css": 22,
   "assets/js/storefront-utils.js": 3.9,
   "assets/js/dispatch.js": 2.1,
-  "assets/js/main.js": 43,
-  "assets/js/cart.js": 19,
+  "assets/js/main.js": 37,
+  "assets/js/cart.js": 16,
   "assets/js/telemetry.js": 6,
   "assets/js/products-data.js": 20
 };
@@ -37,20 +36,27 @@ const WORKER_BUNDLE_GZ_BUDGET_KB = 175;
 /* Loaded by one page, or only on demand: held to a ceiling of their own and
    left out of the core total, which is what EVERY page downloads. */
 const PAGE_BUDGETS_GZ_KB = {
+  "assets/css/cart.css": 7.8,
   "assets/css/compare.css": 2.1,
   "assets/css/events.css": 2.6,
   "assets/css/gift-card.css": 1.9,
+  "assets/css/global-search.css": 3.5,
   "assets/css/journal.css": 3,
   "assets/css/orders.css": 5.4,
   "assets/css/pdp.css": 6.5,
-  "assets/css/quiz.css": 2.3,
+  "assets/css/quiz.css": 2.8,
   "assets/css/recently-viewed.css": 1.2,
   "assets/css/reviews.css": 2.4,
   "assets/css/safety.css": 3,
-  "assets/css/shop.css": 5.5,
+  "assets/css/shop.css": 6.5,
   "assets/css/thank-you.css": 2.8,
+  "assets/css/ugc.css": 1.3,
+  "assets/css/wishlist-drawer.css": 1.9,
   "assets/js/buy-now.js": 3.3,
+  "assets/js/cart-checkout.js": 4.6,
   "assets/js/cart-drawer.js": 16.5,
+  "assets/js/cart-milestones.js": 2,
+  "assets/js/products-details-data.js": 2.5,
   "assets/js/search-data.js": 22,
   "assets/js/webmcp-tools.js": 6,
   "assets/js/shop-tools.js": 4.6,
@@ -59,10 +65,11 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/shared-cart.js": 2,
   "assets/js/order-status.js": 5.3,
   "assets/js/order-fulfillment.js": 5,
-  "assets/js/orders.js": 20.5,
+  "assets/js/orders.js": 16.6,
   "assets/js/orders-gift-cards.js": 4.9,
-  "assets/js/orders-claim-drawer.js": 4.6,
-  "assets/js/orders-change-request.js": 5.7,
+  "assets/js/orders-gift-receipt.js": 4.3,
+  "assets/js/orders-claim-drawer.js": 5.6,
+  "assets/js/orders-change-request.js": 6.0,
   "assets/js/embedded-checkout.js": 2,
   "assets/js/express-checkout.js": 6,
   "assets/js/faq-filter.js": 2,
@@ -75,9 +82,14 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/loyalty-drawer.js": 3.4,
   "assets/js/events-engine.js": 11.2,
   "assets/js/shop-filters.js": 12.2,
-  "assets/js/pdp-engine.js": 8.6,
+  "assets/js/pdp-engine.js": 9.1,
   "assets/js/global-search.js": 11.5,
-  "assets/js/wishlist-drawer.js": 5.2
+  "assets/js/medical-query-router.js": 2.0,
+  "assets/js/restock-modal.js": 2.3,
+  "assets/js/wishlist-drawer.js": 6.4,
+  "assets/js/shop-bundles.js": 4,
+  "assets/js/countdown-ticker.js": 2.8,
+  "assets/js/ugc-feed.js": 2.6
 };
 
 async function measureAsset(rel) {

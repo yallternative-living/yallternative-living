@@ -32,7 +32,7 @@
  * marketing discount is Stripe's business, not the ledger's.
  */
 
-import { ClientError, escapeHtml, json, resolveSiteOrigin } from "./http.js";
+import { ClientError, escapeHtml, json, oneLine, resolveSiteOrigin } from "./http.js";
 import { readBoundedRequest } from "./photo-uploads.js";
 
 const MAX_WEBHOOK_BYTES = 1024 * 1024;
@@ -300,18 +300,6 @@ function dollars(cents) {
 }
 
 /**
- * A field that must stay on one line. CR and LF survive checkout.js's
- * stripControlChars (it keeps them on purpose, for gift messages), and a buyer
- * name or gift sender that broke onto a line of its own could pass for one of
- * this email's own headings in the plain-text body.
- */
-function oneLine(value) {
-  return String(value === null || value === undefined ? "" : value)
-    .replace(/\s+/g, " ")
-    .trim();
-}
-
-/**
  * A free-text block, every line quoted. The message is printed verbatim, but a
  * line that reads "Ship to:" inside it is visibly the buyer's words, never the
  * real address block.
@@ -568,7 +556,10 @@ function extractOrderEmailSummary(session, isBuyer, hasWorkshop) {
   const discountCents =
     Number.isFinite(explicitPromoCents) && explicitPromoCents > 0
       ? Math.round(explicitPromoCents)
-      : Math.max(0, Number(totals.amount_discount || 0) - Math.max(0, giftCardCents - giftCardShipCents));
+      : Math.max(
+          0,
+          Number(totals.amount_discount || 0) - Math.max(0, giftCardCents - giftCardShipCents)
+        );
   const shippingCents = Number(totals.amount_shipping || 0);
   const taxCents = Number(totals.amount_tax || 0);
   const discountCode = oneLine(metadata.discount_code);
@@ -973,20 +964,20 @@ function nextDayStamp(ymd) {
   return `${y}${mo}${day}`;
 }
 
-function pickupGoogleCalendarUrl(evt) {
+function buildGoogleCalendarUrl(evt, { datePattern, defaultName, formatTitle, defaultNote }) {
   if (!evt) return "";
-  const startRaw = String(evt.date || "").trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(startRaw)) return "";
-  const endRaw = /^\d{4}-\d{2}-\d{2}$/.test(String(evt.endDate || "").trim())
-    ? String(evt.endDate).trim()
-    : startRaw;
+  const startMatch = datePattern.exec(String(evt.date || "").trim());
+  if (!startMatch) return "";
+  const startRaw = startMatch[1];
+  const endMatch = datePattern.exec(String(evt.endDate || "").trim());
+  const endRaw = endMatch ? endMatch[1] : startRaw;
   const startStamp = startRaw.replace(/-/g, "");
   const endStamp = nextDayStamp(endRaw);
   if (!endStamp) return "";
-  const name = oneLine(evt.name) || "Pop-Up Market";
-  const title = name.includes("Y'allternative") ? name : `Y'allternative Living at ${name}`;
+  const name = oneLine(evt.name) || defaultName;
+  const title = name.includes("Y'allternative") ? name : formatTitle(name);
   const dateLabel = oneLine(evt.dateLabel);
-  const note = oneLine(evt.note) || "Local market pick-up for your Y'allternative Living order.";
+  const note = oneLine(evt.note) || defaultNote;
   const details = (dateLabel ? `When: ${dateLabel}\n\n` : "") + note;
   const location = pickupEventLocation(evt) || "Landrum, SC";
   return (
@@ -1034,29 +1025,12 @@ function matchWorkshopEvents(events, workshopIds) {
 }
 
 export function workshopGoogleCalendarUrl(evt) {
-  if (!evt) return "";
-  const rawStart = String(evt.date || "").trim();
-  const startMatch = /^(\d{4}-\d{2}-\d{2})/.exec(rawStart);
-  if (!startMatch) return "";
-  const startRaw = startMatch[1];
-  const endMatch = /^(\d{4}-\d{2}-\d{2})/.exec(String(evt.endDate || "").trim());
-  const endRaw = endMatch ? endMatch[1] : startRaw;
-  const startStamp = startRaw.replace(/-/g, "");
-  const endStamp = nextDayStamp(endRaw);
-  if (!endStamp) return "";
-  const name = oneLine(evt.name) || "Y'allternative Living Workshop";
-  const title = name.includes("Y'allternative") ? name : `${name} — Y'allternative Living`;
-  const dateLabel = oneLine(evt.dateLabel);
-  const note = oneLine(evt.note) || "Your reserved workshop seat with Y'allternative Living.";
-  const details = (dateLabel ? `When: ${dateLabel}\n\n` : "") + note;
-  const location = pickupEventLocation(evt) || "Landrum, SC";
-  return (
-    "https://calendar.google.com/calendar/render?action=TEMPLATE" +
-    `&text=${encodeURIComponent(title)}` +
-    `&dates=${encodeURIComponent(`${startStamp}/${endStamp}`)}` +
-    `&details=${encodeURIComponent(details)}` +
-    `&location=${encodeURIComponent(location)}`
-  );
+  return buildGoogleCalendarUrl(evt, {
+    datePattern: /^(\d{4}-\d{2}-\d{2})/,
+    defaultName: "Y'allternative Living Workshop",
+    formatTitle: (name) => `${name} — Y'allternative Living`,
+    defaultNote: "Your reserved workshop seat with Y'allternative Living."
+  });
 }
 
 function formatWorkshopConfirmationBlocks(workshopEvents, eventsUrl) {
@@ -1128,8 +1102,7 @@ export function buyerOrderConfirmationEmail(session, items, opts = {}) {
   const workshopEvents = Array.isArray(opts.workshopEvents)
     ? opts.workshopEvents.filter((ev) => ev && typeof ev === "object")
     : [];
-  const hasWorkshop =
-    workshopEvents.length > 0 || workshopIdsFromOrder(session, items).length > 0;
+  const hasWorkshop = workshopEvents.length > 0 || workshopIdsFromOrder(session, items).length > 0;
   const {
     metadata,
     pickupMarket,
@@ -1167,7 +1140,12 @@ export function buyerOrderConfirmationEmail(session, items, opts = {}) {
     const evDateLabel = oneLine(pickupEvent.dateLabel);
     const evLocation = pickupEventLocation(pickupEvent);
     const mapsUrl = pickupGoogleMapsUrl(pickupEvent);
-    const calUrl = pickupGoogleCalendarUrl(pickupEvent);
+    const calUrl = buildGoogleCalendarUrl(pickupEvent, {
+      datePattern: /^(\d{4}-\d{2}-\d{2})$/,
+      defaultName: "Pop-Up Market",
+      formatTitle: (name) => `Y'allternative Living at ${name}`,
+      defaultNote: "Local market pick-up for your Y'allternative Living order."
+    });
 
     const pTextLines = [`Local market pick-up: ${evName}`];
     if (evDateLabel) pTextLines.push(`When: ${evDateLabel}`);
@@ -1351,7 +1329,8 @@ async function sendBuyerOrderConfirmation(session, env, ctx, to, opts) {
     let workshopEvents = Array.isArray(opts && opts.workshopEvents) ? opts.workshopEvents : null;
     const rawPickupMarket = oneLine(session && session.metadata && session.metadata.pickup_market);
     const workshopIds = workshopIdsFromOrder(session, items);
-    const needEvents = (rawPickupMarket && !pickupEvent) || (workshopIds.length > 0 && !workshopEvents);
+    const needEvents =
+      (rawPickupMarket && !pickupEvent) || (workshopIds.length > 0 && !workshopEvents);
     if (needEvents) {
       try {
         const events = await loadEvents(env, ctx);
@@ -1362,7 +1341,10 @@ async function sendBuyerOrderConfirmation(session, env, ctx, to, opts) {
           workshopEvents = matchWorkshopEvents(events, workshopIds);
         }
       } catch (err) {
-        console.warn("Non-fatal: failed to load events for confirmation email:", err && err.message);
+        console.warn(
+          "Non-fatal: failed to load events for confirmation email:",
+          err && err.message
+        );
       }
     }
     const loyalty = normalizeLoyaltyConfig(site);
@@ -1881,10 +1863,7 @@ async function revokePurchasedGiftCards(session, env, ctx, reason, externalId) {
       const out = await cancelScheduledGiftCardDeliveries(env.STATE_DB, session.id);
       cancelledDeliveries = out.cancelled || 0;
     } catch (err) {
-      console.warn(
-        "stripe-webhook: cancelScheduledGiftCardDeliveries failed:",
-        err && err.message
-      );
+      console.warn("stripe-webhook: cancelScheduledGiftCardDeliveries failed:", err && err.message);
     }
   }
   const units = giftCardUnitsFrom(session.metadata);
@@ -2353,10 +2332,7 @@ export async function handleDisputeCreated(dispute, env, ctx) {
     try {
       disputedSession = await findSessionByPaymentIntent(env, paymentIntent);
       if (!disputedSession) {
-        const pi = await stripeGet(
-          env,
-          `/payment_intents/${encodeURIComponent(paymentIntent)}`
-        );
+        const pi = await stripeGet(env, `/payment_intents/${encodeURIComponent(paymentIntent)}`);
         if (isExpressPaymentIntent(pi)) disputedSession = pi;
       }
       if (disputedSession) {
@@ -2653,9 +2629,15 @@ async function fulfillPaidSession(session, env, ctx, outcome, failures) {
     meta.yl_ship_country
   ) {
     const addr = (session.shipping_details && session.shipping_details.address) || {};
-    const actualCountry = String(addr.country || "").trim().toUpperCase();
-    const actualState = String(addr.state || "").trim().toUpperCase();
-    const actualZip5 = String(addr.postal_code || "").trim().slice(0, 5);
+    const actualCountry = String(addr.country || "")
+      .trim()
+      .toUpperCase();
+    const actualState = String(addr.state || "")
+      .trim()
+      .toUpperCase();
+    const actualZip5 = String(addr.postal_code || "")
+      .trim()
+      .slice(0, 5);
     const mismatch =
       actualCountry !== String(meta.yl_ship_country).toUpperCase() ||
       (meta.yl_ship_state && actualState !== String(meta.yl_ship_state).toUpperCase()) ||

@@ -305,29 +305,30 @@ function section(title) {
   const stage3Start = Date.now();
   try {
     const workerModule = require(path.join(ROOT, "workers/checkout.js"));
+    const checkoutInternals = require(path.join(ROOT, "workers/checkout-internals.js"));
     const worker = workerModule.default || workerModule;
 
     // 1. Exported helpers verification
     if (
-      typeof workerModule.resolveUnitAmountCents === "function" &&
-      typeof workerModule.resolveGiftCardAmountCents === "function" &&
-      typeof workerModule.resolveFreeShippingThresholdCents === "function" &&
-      typeof workerModule.resolveCustomBoxCents === "function"
+      typeof checkoutInternals.resolveUnitAmountCents === "function" &&
+      typeof checkoutInternals.resolveGiftCardAmountCents === "function" &&
+      typeof checkoutInternals.resolveFreeShippingThresholdCents === "function" &&
+      typeof checkoutInternals.resolveCustomBoxCents === "function"
     ) {
-      pass("workers/checkout.js exports pure price and threshold resolver functions");
+      pass("workers/checkout-internals.js exports pure price and threshold resolver functions");
     } else {
-      fail("workers/checkout.js missing required resolver export functions");
+      fail("workers/checkout-internals.js missing required resolver export functions");
     }
 
     // 2. Gift card bounds enforcement ($10 - $500): outside the range, or
     //    not a preset at all, is NOT purchasable (null) -- never clamped to a
     //    price nobody chose (2026-09-09 audit).
-    const gc10 = workerModule.resolveGiftCardAmountCents("Preset $10");
-    const gc25 = workerModule.resolveGiftCardAmountCents("Preset $25");
-    const gc500 = workerModule.resolveGiftCardAmountCents("Preset $500");
-    const gcTooLow = workerModule.resolveGiftCardAmountCents("Preset $5");
-    const gcTooHigh = workerModule.resolveGiftCardAmountCents("Preset $9999");
-    const gcGarbage = workerModule.resolveGiftCardAmountCents("twenty dollars");
+    const gc10 = checkoutInternals.resolveGiftCardAmountCents("Preset $10");
+    const gc25 = checkoutInternals.resolveGiftCardAmountCents("Preset $25");
+    const gc500 = checkoutInternals.resolveGiftCardAmountCents("Preset $500");
+    const gcTooLow = checkoutInternals.resolveGiftCardAmountCents("Preset $5");
+    const gcTooHigh = checkoutInternals.resolveGiftCardAmountCents("Preset $9999");
+    const gcGarbage = checkoutInternals.resolveGiftCardAmountCents("twenty dollars");
     if (
       gc10 === 1000 &&
       gc25 === 2500 &&
@@ -488,7 +489,7 @@ function section(title) {
     // honoured (metadata set, no shipping line at all); an invented label is
     // rejected (no metadata, shipping charged). Both halves must hold -- the
     // second is what stops "pickup_market: x" from buying free shipping.
-    const pickupLabel = workerModule.pickupLabelFor(mockPickupEvent);
+    const pickupLabel = checkoutInternals.pickupLabelFor(mockPickupEvent);
     const pickupRes = await executeCheckout({
       items: [{ id: "lavender-soak", qty: 1 }],
       pickup_market: pickupLabel

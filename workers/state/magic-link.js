@@ -73,7 +73,7 @@ function base64UrlToBytes(value) {
   return out;
 }
 
-function randomId() {
+export function randomId() {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
   return bytesToHex(bytes);

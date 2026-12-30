@@ -395,8 +395,178 @@ async function run() {
       await sContext.close();
     }
 
-    // 4. Desktop 1280x800 layout preservation
-    console.log("\n=== 4. Desktop 1280x800 layout preservation ===");
+    // 4. Landscape mobile 640x360 PDP sticky bar guard & touch card summary targets
+    console.log("\n=== 4. Landscape mobile 640x360 PDP sticky bar & card summaries ===");
+    const pdpDir = path.join(ROOT, "products");
+    const pdpHtmlFiles = fs
+      .readdirSync(pdpDir)
+      .filter((f) => f.endsWith(".html") && f !== "yallternative-gift-card.html")
+      .sort();
+    const variantPdpFile =
+      pdpHtmlFiles.find((f) =>
+        fs.readFileSync(path.join(pdpDir, f), "utf8").includes("pdpStickyVariantSheet")
+      ) || pdpHtmlFiles[0];
+    const secondPdpFile = pdpHtmlFiles.find((f) => f !== variantPdpFile) || variantPdpFile;
+    const landscapePdpRoutes = Array.from(
+      new Set([`/products/${variantPdpFile}`, `/products/${secondPdpFile}`])
+    );
+
+    const lContext = await browser.newContext(playwrightMobileContextOptions("motoG5Landscape"));
+    const lPage = await lContext.newPage();
+    try {
+      for (const route of landscapePdpRoutes) {
+        await lPage.goto(baseUrl + route, { waitUntil: "networkidle" });
+        await lPage.waitForTimeout(200);
+        await lPage.evaluate(() => window.scrollTo(0, 700));
+        await lPage.waitForTimeout(300);
+        const stickyState = await lPage.evaluate(() => {
+          const bar = document.getElementById("pdpStickyBar");
+          if (!bar) return { found: false };
+          const st = window.getComputedStyle(bar);
+          const rect = bar.getBoundingClientRect();
+          const bodyPad = parseFloat(window.getComputedStyle(document.body).paddingBottom) || 0;
+          const inlinePad = document.body.style.paddingBottom;
+          const stickyH = document.documentElement.style.getPropertyValue("--pdp-sticky-h").trim();
+          return {
+            found: true,
+            display: st.display,
+            height: Math.round(rect.height * 10) / 10,
+            bodyPad: Math.round(bodyPad * 10) / 10,
+            inlinePad,
+            stickyH
+          };
+        });
+        check(
+          `${route} @640x360 scrolled: #pdpStickyBar stays hidden with no bottom reserve`,
+          stickyState.found &&
+            stickyState.display === "none" &&
+            stickyState.height === 0 &&
+            stickyState.bodyPad === 0 &&
+            stickyState.inlinePad === "" &&
+            stickyState.stickyH === "",
+          JSON.stringify(stickyState)
+        );
+      }
+
+      // Portrait -> landscape -> portrait rotation closes sticky variant sheet, keeps promo banner visible, and restores reserve cleanly
+      await lPage.setViewportSize({ width: 360, height: 640 });
+      await lPage.goto(baseUrl + `/products/${variantPdpFile}`, { waitUntil: "networkidle" });
+      await lPage.waitForTimeout(200);
+      await lPage.evaluate(() => window.scrollTo(0, 900));
+      await lPage.waitForTimeout(300);
+      const portraitSticky = await lPage.evaluate(() => {
+        const bar = document.getElementById("pdpStickyBar");
+        if (!bar) return { found: false };
+        const st = window.getComputedStyle(bar);
+        const rect = bar.getBoundingClientRect();
+        // Ensure a promo banner exists so we verify landscape rotation does not leave it hidden
+        let promo = document.querySelector(".yl-promo-banner");
+        if (!promo) {
+          promo = document.createElement("div");
+          promo.className = "yl-promo-banner";
+          promo.textContent = "SAVE10 applied";
+          document.body.appendChild(promo);
+        }
+        const optBtn = document.getElementById("pdpStickyOptionBtn");
+        if (optBtn && !optBtn.hidden) optBtn.click();
+        const sheet = document.getElementById("pdpStickyVariantSheet");
+        return {
+          found: true,
+          display: st.display,
+          height: Math.round(rect.height * 10) / 10,
+          stickyH: document.documentElement.style.getPropertyValue("--pdp-sticky-h").trim(),
+          sheetOpened: !!(sheet && !sheet.hidden)
+        };
+      });
+      await lPage.setViewportSize({ width: 640, height: 360 });
+      await lPage.waitForTimeout(250);
+      const rotatedLandscape = await lPage.evaluate(() => {
+        const bar = document.getElementById("pdpStickyBar");
+        const sheet = document.getElementById("pdpStickyVariantSheet");
+        const promo = document.querySelector(".yl-promo-banner");
+        if (!bar) return { found: false };
+        const st = window.getComputedStyle(bar);
+        const rect = bar.getBoundingClientRect();
+        const promoStyle = promo ? window.getComputedStyle(promo) : null;
+        return {
+          found: true,
+          display: st.display,
+          isVisibleClass: bar.classList.contains("is-visible"),
+          ariaHidden: bar.getAttribute("aria-hidden"),
+          height: Math.round(rect.height * 10) / 10,
+          inlinePad: document.body.style.paddingBottom,
+          stickyH: document.documentElement.style.getPropertyValue("--pdp-sticky-h").trim(),
+          sheetHidden: !sheet || !!sheet.hidden,
+          promoVisible: !!(
+            promoStyle &&
+            promoStyle.visibility !== "hidden" &&
+            parseFloat(promoStyle.opacity) > 0
+          )
+        };
+      });
+      check(
+        "PDP rotation 360x640 -> 640x360: hides #pdpStickyBar, closes variant sheet, keeps .yl-promo-banner visible, and clears reserve",
+        portraitSticky.found &&
+          portraitSticky.display !== "none" &&
+          portraitSticky.height > 0 &&
+          portraitSticky.stickyH !== "" &&
+          rotatedLandscape.found &&
+          rotatedLandscape.display === "none" &&
+          !rotatedLandscape.isVisibleClass &&
+          rotatedLandscape.ariaHidden === "true" &&
+          rotatedLandscape.height === 0 &&
+          rotatedLandscape.inlinePad === "" &&
+          rotatedLandscape.stickyH === "" &&
+          rotatedLandscape.sheetHidden &&
+          rotatedLandscape.promoVisible,
+        JSON.stringify({ portraitSticky, rotatedLandscape })
+      );
+
+      // Reverse rotation 640x360 -> 360x640 restores #pdpStickyBar and bottom reserve
+      await lPage.setViewportSize({ width: 360, height: 640 });
+      await lPage.evaluate(() => window.scrollTo(0, 900));
+      await lPage.waitForTimeout(300);
+      const restoredPortrait = await lPage.evaluate(() => {
+        const bar = document.getElementById("pdpStickyBar");
+        if (!bar) return { found: false };
+        const st = window.getComputedStyle(bar);
+        const rect = bar.getBoundingClientRect();
+        return {
+          found: true,
+          display: st.display,
+          isVisibleClass: bar.classList.contains("is-visible"),
+          height: Math.round(rect.height * 10) / 10,
+          stickyH: document.documentElement.style.getPropertyValue("--pdp-sticky-h").trim()
+        };
+      });
+      check(
+        "PDP reverse rotation 640x360 -> 360x640: restores #pdpStickyBar and --pdp-sticky-h reserve",
+        restoredPortrait.found &&
+          restoredPortrait.display !== "none" &&
+          restoredPortrait.isVisibleClass &&
+          restoredPortrait.height > 0 &&
+          restoredPortrait.stickyH !== "",
+        JSON.stringify(restoredPortrait)
+      );
+
+      await lPage.setViewportSize({ width: 640, height: 360 });
+      for (const route of ["/", "/shop.html"]) {
+        await lPage.goto(baseUrl + route, { waitUntil: "networkidle" });
+        await lPage.waitForTimeout(250);
+        const summaries = await measureGroup(lPage, ".card-ingredients summary");
+        const ov = await measureHorizontalOverflow(lPage);
+        check(
+          `${route} @640x360: .card-ingredients summary >= 44px tall with 0px overflow`,
+          summaries.count > 0 && summaries.allAtLeast44 && !ov.hasOverflow,
+          JSON.stringify({ summaries, overflowPx: ov.overflowPx })
+        );
+      }
+    } finally {
+      await lContext.close();
+    }
+
+    // 5. Desktop 1280x800 layout preservation
+    console.log("\n=== 5. Desktop 1280x800 layout preservation ===");
     const dContext = await browser.newContext({
       viewport: { width: 1280, height: 800 },
       isMobile: false,
@@ -411,6 +581,12 @@ async function run() {
         desktopSocial.count >= 4 && desktopSocial.minW === 38 && desktopSocial.minH === 38,
         JSON.stringify(desktopSocial)
       );
+      const desktopSummaries = await measureGroup(dPage, ".card-ingredients summary");
+      check(
+        "Desktop /: .card-ingredients summary preserves compact desktop height (< 44px)",
+        desktopSummaries.count > 0 && desktopSummaries.minH > 0 && desktopSummaries.minH < 44,
+        JSON.stringify(desktopSummaries)
+      );
 
       await dPage.goto(baseUrl + "/products/frankincense-salve.html", { waitUntil: "networkidle" });
       const desktopBundle = await measureGroup(dPage, ".pdp-bundle-shop-link");
@@ -421,6 +597,57 @@ async function run() {
       );
     } finally {
       await dContext.close();
+    }
+
+    // 6. Tablet 768x1024 card ingredients summary touch targets
+    console.log("\n=== 6. Tablet 768x1024 .card-ingredients summary touch targets ===");
+    const tContext = await browser.newContext({
+      viewport: { width: 768, height: 1024 },
+      isMobile: false,
+      hasTouch: true
+    });
+    const tPage = await tContext.newPage();
+    try {
+      for (const { route, gridSel } of [
+        { route: "/", gridSel: "#featuredGrid" },
+        { route: "/shop.html", gridSel: "#shopGrid" }
+      ]) {
+        const resp = await tPage.goto(baseUrl + route, { waitUntil: "networkidle" });
+        check(
+          `${route} @768x1024: responds HTTP 200`,
+          resp && resp.status() === 200,
+          `status=${resp ? resp.status() : "none"}`
+        );
+        const summarySel = `${gridSel} > .card[data-id] .card-ingredients summary`;
+        await tPage.waitForSelector(summarySel, { state: "visible", timeout: 10000 });
+        await tPage.waitForTimeout(200);
+
+        const collapsed = await measureGroup(tPage, summarySel);
+        check(
+          `${route} @768x1024: collapsed .card-ingredients summary height >= 44px`,
+          collapsed.count > 0 && collapsed.minH >= 44 && collapsed.minW >= 44,
+          JSON.stringify(collapsed)
+        );
+
+        await tPage.locator(summarySel).first().click();
+        await tPage.waitForTimeout(150);
+        const openSel = `${gridSel} > .card[data-id] .card-ingredients[open] > summary`;
+        const expanded = await measureGroup(tPage, openSel);
+        check(
+          `${route} @768x1024: [open] .card-ingredients summary height >= 44px`,
+          expanded.count > 0 && expanded.minH >= 44 && expanded.minW >= 44,
+          JSON.stringify(expanded)
+        );
+
+        const tabletOv = await measureHorizontalOverflow(tPage);
+        check(
+          `${route} @768x1024: 0px horizontal overflow`,
+          !tabletOv.hasOverflow,
+          JSON.stringify({ overflowPx: tabletOv.overflowPx, offenders: tabletOv.offenders })
+        );
+      }
+    } finally {
+      await tContext.close();
     }
   } finally {
     if (browser) await browser.close();

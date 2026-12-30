@@ -894,11 +894,7 @@
 .yl-cart-express-slot:not([hidden]) {
   margin-top: 6px;
 }
-.pdp-express-mount:not([hidden]) {
-  margin: 10px 0 6px;
-}
-.yl-cart-express-slot[data-express-loading="true"],
-.pdp-express-mount[data-express-loading="true"] {
+.yl-cart-express-slot[data-express-loading="true"] {
   height: 0;
   margin: 0;
   overflow: hidden;
@@ -923,7 +919,7 @@
 .yl-cart-upsell-track::after {
   content: "";
   position: absolute;
-  top: 2px;
+  top: 4px;
   right: -2px;
   bottom: 6px;
   width: 26px;
@@ -950,7 +946,9 @@
   gap: 10px;
   overflow-x: auto;
   scroll-snap-type: x mandatory;
-  padding: 2px 2px 6px;
+  scroll-padding-inline: 4px;
+  margin-inline: -2px;
+  padding: 4px 4px 6px;
   scrollbar-width: thin;
 }
 .yl-cart-upsell-list::-webkit-scrollbar {
@@ -1581,7 +1579,7 @@
 @media (max-width: 600px), (max-height: 500px) {
   .yl-cart-milestones,
   .yl-cart-ship {
-    padding: 6px 16px 20px;
+    padding: 6px 16px 40px;
   }
   .yl-cart-milestones-msg,
   .yl-cart-ship-msg {
@@ -1597,9 +1595,15 @@
   .yl-cart-milestone-pin {
     flex-direction: column;
     gap: 1px;
-    transform: translate(-50%, 4px);
+    align-items: center;
+    text-align: center;
+  }
+  .yl-cart-milestone-pin:not(:last-child) {
+    transform: translate(-64%, 4px);
   }
   .yl-cart-milestone-pin:last-child {
+    align-items: flex-end;
+    text-align: right;
     transform: translate(-100%, 4px);
   }
   .yl-cart-milestone-pin .yl-cart-icon {
@@ -1616,10 +1620,9 @@
     padding-inline: 14px;
   }
   .yl-cart-milestone-pin:not(:last-child) {
-    transform: translate(-96%, 4px);
-  }
-  .yl-cart-milestone-pin .yl-cart-milestone-label {
-    font-size: var(--font-size-micro-mobile, 0.75rem);
+    align-items: flex-end;
+    text-align: right;
+    transform: translate(calc(-100% - 8px), 4px);
   }
 }
 @media (max-height: 500px) {
@@ -2574,22 +2577,26 @@ html:has(.yl-embedded-checkout-dialog[open]) {
   border-color: rgba(30, 24, 21, 0.28);
 }
 
-body:has(.pdp-sticky-bar.is-visible) .yl-promo-banner {
-  bottom: calc(var(--pdp-sticky-h, 64px) + 14px + env(safe-area-inset-bottom, 0px));
-}
+@media (max-width: 767px) and (min-height: 501px) {
+  body:has(.pdp-sticky-bar.is-visible) .yl-promo-banner {
+    bottom: calc(var(--pdp-sticky-h, 64px) + 14px + env(safe-area-inset-bottom, 0px));
+  }
 
-body:has(.pdp-sticky-variant-sheet:not([hidden])) .yl-promo-banner {
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
+  body:has(.pdp-sticky-variant-sheet:not([hidden])) .yl-promo-banner {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
 }
 
 body:has(.yl-compare-bar:not([hidden])) .yl-promo-banner {
   bottom: calc(96px + env(safe-area-inset-bottom, 0px));
 }
 
-body:has(.pdp-sticky-bar.is-visible):has(.yl-compare-bar:not([hidden])) .yl-promo-banner {
-  bottom: calc(var(--pdp-sticky-h, 64px) + 96px + env(safe-area-inset-bottom, 0px));
+@media (max-width: 767px) and (min-height: 501px) {
+  body:has(.pdp-sticky-bar.is-visible):has(.yl-compare-bar:not([hidden])) .yl-promo-banner {
+    bottom: calc(var(--pdp-sticky-h, 64px) + 96px + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 @media (max-width: 600px) {
@@ -2598,55 +2605,6 @@ body:has(.pdp-sticky-bar.is-visible):has(.yl-compare-bar:not([hidden])) .yl-prom
     gap: 8px;
     font-size: 0.8rem;
   }
-}
-
-.yl-buy-now-promo-note {
-  margin: 8px 0 0;
-  padding: 10px 12px;
-  border-radius: var(--radius);
-  border: 1px solid oklch(from var(--whiskey) l c h / 0.45);
-  background: oklch(from var(--whiskey) l c h / 0.1);
-  color: var(--paper);
-  font-size: 0.85rem;
-  line-height: 1.45;
-  flex-basis: 100%;
-  width: 100%;
-}
-
-.yl-buy-now-promo-msg {
-  margin: 0;
-  color: var(--paper);
-}
-
-.yl-buy-now-promo-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-.yl-buy-now-promo-btn {
-  min-height: 44px;
-  padding: 8px 14px;
-  border-radius: var(--radius);
-  border: 1px solid oklch(from var(--whiskey) l c h / 0.6);
-  background: transparent;
-  color: var(--paper);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.yl-buy-now-promo-confirm {
-  background: var(--whiskey);
-  border-color: var(--whiskey);
-  color: var(--ink);
-}
-
-.yl-buy-now-promo-btn:focus-visible,
-.yl-buy-now-promo-msg:focus-visible {
-  outline: 2px solid var(--whiskey);
-  outline-offset: 2px;
 }
 @media (forced-colors: active) {
   .yl-cart-variant-select {

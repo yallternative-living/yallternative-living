@@ -18,6 +18,7 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { createMockElement, createMockTextNode } = require("./lib/mock-dom.js");
 
 const ROOT = path.resolve(__dirname, "..");
 
@@ -69,262 +70,62 @@ function flushMicrotasks() {
   return new Promise((resolve) => setImmediate(resolve));
 }
 
-function matchesSimpleSelector(node, selector) {
-  if (!node || node.nodeType !== 1) return false;
-  const sel = selector.trim();
-  if (!sel) return false;
-  if (sel.includes(",")) {
-    return sel.split(",").some((part) => matchesSimpleSelector(node, part));
-  }
-  if (sel.includes(" ")) {
-    const parts = sel.split(/\s+/).filter(Boolean);
-    const last = parts[parts.length - 1];
-    if (!matchesSimpleSelector(node, last)) return false;
-    let cur = node.parentNode;
-    for (let i = parts.length - 2; i >= 0; i--) {
-      let matched = false;
-      while (cur) {
-        if (matchesSimpleSelector(cur, parts[i])) {
-          matched = true;
-          cur = cur.parentNode;
-          break;
-        }
-        cur = cur.parentNode;
-      }
-      if (!matched) return false;
-    }
-    return true;
-  }
-
-  let rest = sel;
-  let checkedPseudo = false;
-  if (rest.endsWith(":checked")) {
-    checkedPseudo = true;
-    rest = rest.slice(0, -":checked".length);
-  }
-
-  const attrMatches = [];
-  rest = rest.replace(/\[([^\]=]+)(?:="([^"]*)")?\]/g, (_, k, v) => {
-    attrMatches.push([k, v]);
-    return "";
-  });
-
-  const tagMatch = /^([a-zA-Z0-9-]+)/.exec(rest);
-  if (tagMatch) {
-    if (node.tagName !== tagMatch[1].toUpperCase()) return false;
-    rest = rest.slice(tagMatch[1].length);
-  }
-
-  const idMatch = /#([a-zA-Z0-9_-]+)/.exec(rest);
-  if (idMatch) {
-    if (node.id !== idMatch[1]) return false;
-  }
-
-  const classMatches = rest.match(/\.([a-zA-Z0-9_-]+)/g) || [];
-  for (const cls of classMatches) {
-    const name = cls.slice(1);
-    const classes = String(node.className || "")
-      .split(/\s+/)
-      .filter(Boolean);
-    if (!classes.includes(name)) return false;
-  }
-
-  for (const [attr, expectedVal] of attrMatches) {
-    const actualVal =
-      attr === "type" && node.type !== undefined
-        ? node.type
-        : attr === "name" && node.name !== undefined
-          ? node.name
-          : attr === "value" && node.value !== undefined
-            ? node.value
-            : node.getAttribute(attr);
-    if (expectedVal === undefined) {
-      if (actualVal === null || actualVal === undefined) return false;
-    } else if (String(actualVal) !== expectedVal) {
-      return false;
-    }
-  }
-
-  if (checkedPseudo && !node.checked) return false;
-  return true;
-}
-
-function collectAll(root, predicate, out = []) {
-  for (const child of root.childNodes || []) {
-    if (predicate(child)) out.push(child);
-    collectAll(child, predicate, out);
-  }
-  return out;
-}
-
 function makeFakeElement(tag) {
-  const attrs = {};
-  const listeners = {};
-  const childNodes = [];
-
-  const el = {
-    nodeType: 1,
-    tagName: String(tag || "div").toUpperCase(),
-    id: "",
-    className: "",
-    name: "",
-    type: "",
-    value: "",
-    checked: false,
-    disabled: false,
-    hidden: false,
-    required: false,
-    multiple: false,
-    files: [],
-    style: {},
-    parentNode: null,
-    childNodes,
-    get children() {
-      return childNodes.filter((n) => n.nodeType === 1);
-    },
-    get firstChild() {
-      return childNodes.length ? childNodes[0] : null;
-    },
-    get textContent() {
-      return childNodes.map((n) => n.textContent || "").join("");
-    },
-    set textContent(v) {
-      childNodes.length = 0;
-      const s = String(v == null ? "" : v);
-      if (s) childNodes.push(makeTextNode(s));
-    },
-    classList: {
-      add(...names) {
-        const set = new Set(
-          String(el.className || "")
-            .split(/\s+/)
-            .filter(Boolean)
-        );
-        names.forEach((n) => set.add(n));
-        el.className = Array.from(set).join(" ");
+  return createMockElement(tag, {
+    textNodes: true,
+    treeSelectors: true,
+    overrides: {
+      get name() {
+        return this.attributes.get("name") || "";
       },
-      remove(...names) {
-        const set = new Set(
-          String(el.className || "")
-            .split(/\s+/)
-            .filter(Boolean)
-        );
-        names.forEach((n) => set.delete(n));
-        el.className = Array.from(set).join(" ");
+      set name(v) {
+        this.attributes.set("name", String(v));
       },
-      contains(name) {
-        return String(el.className || "")
-          .split(/\s+/)
-          .filter(Boolean)
-          .includes(name);
-      }
-    },
-    setAttribute(k, v) {
-      attrs[k] = String(v);
-      if (k === "id") el.id = String(v);
-      if (k === "class") el.className = String(v);
-      if (k === "name") el.name = String(v);
-      if (k === "type") el.type = String(v);
-    },
-    getAttribute(k) {
-      if (k === "id" && el.id) return el.id;
-      if (k === "name" && el.name) return el.name;
-      if (k === "type" && el.type) return el.type;
-      return Object.hasOwn(attrs, k) ? attrs[k] : null;
-    },
-    removeAttribute(k) {
-      delete attrs[k];
-    },
-    appendChild(child) {
-      if (child.parentNode && typeof child.parentNode.removeChild === "function") {
-        child.parentNode.removeChild(child);
-      }
-      child.parentNode = el;
-      childNodes.push(child);
-      return child;
-    },
-    insertBefore(child, refNode) {
-      if (child.parentNode && typeof child.parentNode.removeChild === "function") {
-        child.parentNode.removeChild(child);
-      }
-      child.parentNode = el;
-      const idx = refNode ? childNodes.indexOf(refNode) : -1;
-      if (idx === -1) childNodes.push(child);
-      else childNodes.splice(idx, 0, child);
-      return child;
-    },
-    removeChild(child) {
-      const idx = childNodes.indexOf(child);
-      if (idx !== -1) {
-        childNodes.splice(idx, 1);
-        child.parentNode = null;
-      }
-      return child;
-    },
-    addEventListener(type, fn) {
-      if (!listeners[type]) listeners[type] = [];
-      listeners[type].push(fn);
-    },
-    removeEventListener(type, fn) {
-      if (!listeners[type]) return;
-      listeners[type] = listeners[type].filter((f) => f !== fn);
-    },
-    dispatchEvent(event) {
-      const ev = event || { type: "" };
-      if (!ev.preventDefault) {
-        ev.preventDefault = () => {
-          ev.defaultPrevented = true;
-        };
-      }
-      ev.target = el;
-      const list = listeners[ev.type] || [];
-      for (const fn of list.slice()) fn(ev);
-      return !ev.defaultPrevented;
-    },
-    click() {
-      el.dispatchEvent({ type: "click" });
-    },
-    focus() {
-      el._focused = true;
-    },
-    select() {
-      el._selected = true;
-    },
-    reset() {
-      el._resetCount = (el._resetCount || 0) + 1;
-      collectAll(el, (n) => n.nodeType === 1).forEach((child) => {
-        if (child.tagName === "INPUT" && child.type !== "checkbox" && child.type !== "radio") {
-          child.value = "";
-        } else if (child.tagName === "TEXTAREA") {
-          child.value = "";
+      get type() {
+        return this.attributes.get("type") || "";
+      },
+      set type(v) {
+        this.attributes.set("type", String(v));
+      },
+      value: "",
+      checked: false,
+      disabled: false,
+      required: false,
+      multiple: false,
+      files: [],
+      dispatchEvent(event) {
+        const ev = event || { type: "" };
+        if (!ev.preventDefault) {
+          ev.preventDefault = () => {
+            ev.defaultPrevented = true;
+          };
         }
-      });
-    },
-    querySelector(sel) {
-      return collectAll(el, (n) => matchesSimpleSelector(n, sel))[0] || null;
-    },
-    querySelectorAll(sel) {
-      return collectAll(el, (n) => matchesSimpleSelector(n, sel));
-    },
-    closest(sel) {
-      let cur = el;
-      while (cur) {
-        if (matchesSimpleSelector(cur, sel)) return cur;
-        cur = cur.parentNode;
+        ev.target = this;
+        const list = this._listeners[ev.type] || [];
+        for (const fn of list.slice()) fn(ev);
+        return !ev.defaultPrevented;
+      },
+      click() {
+        this.dispatchEvent({ type: "click" });
+      },
+      focus() {
+        this._focused = true;
+      },
+      select() {
+        this._selected = true;
+      },
+      reset() {
+        this._resetCount = (this._resetCount || 0) + 1;
+        this.querySelectorAll("input, textarea").forEach((child) => {
+          if (child.tagName === "INPUT" && child.type !== "checkbox" && child.type !== "radio") {
+            child.value = "";
+          } else if (child.tagName === "TEXTAREA") {
+            child.value = "";
+          }
+        });
       }
-      return null;
     }
-  };
-  return el;
-}
-
-function makeTextNode(text) {
-  return {
-    nodeType: 3,
-    textContent: String(text == null ? "" : text),
-    parentNode: null,
-    childNodes: []
-  };
+  });
 }
 
 function buildOrdersPageDom() {
@@ -404,9 +205,9 @@ function loadOrdersSandbox(options = {}) {
     documentElement: { lang: "en" },
     body: dom.body,
     createElement: makeFakeElement,
-    createTextNode: makeTextNode,
+    createTextNode: createMockTextNode,
     getElementById(id) {
-      return collectAll(dom.body, (n) => n.nodeType === 1 && n.id === id)[0] || null;
+      return dom.body.querySelector("#" + id);
     },
     querySelector(sel) {
       return dom.body.querySelector(sel);
@@ -486,9 +287,19 @@ function loadOrdersSandbox(options = {}) {
 
   const utilsSrc = fs.readFileSync(path.join(ROOT, "assets/js/storefront-utils.js"), "utf8");
   const fulfillmentSrc = fs.readFileSync(path.join(ROOT, "assets/js/order-fulfillment.js"), "utf8");
+  const claimDrawerSrc = fs.readFileSync(
+    path.join(ROOT, "assets/js/orders-claim-drawer.js"),
+    "utf8"
+  );
+  const giftReceiptSrc = fs.readFileSync(
+    path.join(ROOT, "assets/js/orders-gift-receipt.js"),
+    "utf8"
+  );
   const ordersSrc = fs.readFileSync(path.join(ROOT, "assets/js/orders.js"), "utf8");
   vm.runInNewContext(utilsSrc, sandbox, { filename: "assets/js/storefront-utils.js" });
   vm.runInNewContext(fulfillmentSrc, sandbox, { filename: "assets/js/order-fulfillment.js" });
+  vm.runInNewContext(claimDrawerSrc, sandbox, { filename: "assets/js/orders-claim-drawer.js" });
+  vm.runInNewContext(giftReceiptSrc, sandbox, { filename: "assets/js/orders-gift-receipt.js" });
   vm.runInNewContext(ordersSrc, sandbox, { filename: "assets/js/orders.js" });
 
   return {

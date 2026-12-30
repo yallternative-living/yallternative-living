@@ -21,7 +21,7 @@
  * existing `order-email sweep`). Console logs record only counts and the day.
  */
 
-import { escapeHtml, resolveSiteOrigin } from "./http.js";
+import { escapeHtml, intOr, resolveSiteOrigin } from "./http.js";
 import { ensureSchema } from "../state/migrations.js";
 import { claimDaily, nyClock, setJobState, withD1Retry } from "../state/job-state.js";
 import { loadEvents, loadSiteSettings } from "../state/site-data.js";
@@ -65,12 +65,6 @@ export const WORKSHOP_REMINDER_BATCH = MARKET_REMINDER_BATCH;
 /** Copy used when `site.automations.workshopReminderIntro` is empty. */
 export const DEFAULT_WORKSHOP_REMINDER_INTRO =
   "Quick reminder that your workshop is tomorrow! We'll have all your supplies ready and waiting.";
-
-function intOr(value, fallback) {
-  if (value === "" || value === null || value === undefined) return fallback;
-  const parsed = Number(value);
-  return Number.isFinite(parsed) && parsed >= 0 && parsed <= 23 ? Math.round(parsed) : fallback;
-}
 
 /** Workshops in `events.workshops` that start on `day` (America/New_York). */
 export function workshopsStartingOn(events, day) {
@@ -124,8 +118,7 @@ export function workshopReminderEmail(workshop, orderRef, siteOrigin, intro) {
   const mapsUrl = pickupGoogleMapsUrl(workshop);
   const calUrl = workshopGoogleCalendarUrl(workshop);
   const ordersUrl = `${origin}/orders.html`;
-  const lead =
-    (typeof intro === "string" && intro.trim()) || DEFAULT_WORKSHOP_REMINDER_INTRO;
+  const lead = (typeof intro === "string" && intro.trim()) || DEFAULT_WORKSHOP_REMINDER_INTRO;
 
   const detailRows = [
     ["Workshop", name],
@@ -212,8 +205,9 @@ export async function runWorkshopReminders(env, ctx, now = Date.now()) {
 
   const automations =
     (site.automations && typeof site.automations === "object" && site.automations) || {};
-  const fallbackHour = intOr(automations.marketReminderHour, DEFAULT_REMINDER_HOUR);
-  const hour = intOr(automations.workshopReminderHour, fallbackHour);
+  const hourOpts = { max: 23, rejectBlank: true };
+  const fallbackHour = intOr(automations.marketReminderHour, DEFAULT_REMINDER_HOUR, hourOpts);
+  const hour = intOr(automations.workshopReminderHour, fallbackHour, hourOpts);
   const clock = nyClock(now);
   if (clock.hour < hour) return { reason: "too-early", day: clock.day };
 
@@ -284,10 +278,9 @@ export async function runWorkshopReminders(env, ctx, now = Date.now()) {
 
       for (const orderRow of matchedOrders) {
         const sendId = workshopReminderSendId(orderRow.session_id, wid);
-        const alreadySent = await withD1Retry(
-          () => orderEmailSent(db, WORKSHOP_REMINDER, sendId),
-          { label: "workshop-reminders:check-sent" }
-        );
+        const alreadySent = await withD1Retry(() => orderEmailSent(db, WORKSHOP_REMINDER, sendId), {
+          label: "workshop-reminders:check-sent"
+        });
         if (alreadySent) continue;
 
         if (budget <= 0) {
@@ -338,10 +331,9 @@ export async function runWorkshopReminders(env, ctx, now = Date.now()) {
           continue;
         }
 
-        await withD1Retry(
-          () => recordOrderEmail(db, WORKSHOP_REMINDER, sendId, now),
-          { label: "workshop-reminders:record-sent" }
-        );
+        await withD1Retry(() => recordOrderEmail(db, WORKSHOP_REMINDER, sendId, now), {
+          label: "workshop-reminders:record-sent"
+        });
         result.sent++;
       }
 

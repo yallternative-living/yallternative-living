@@ -24,9 +24,12 @@ enforced by `scripts/qa-check.js`.
 ## Test Architecture
 
 Every suite is named for the pool it belongs to. `*.browser.test.js` drives a
-real Chromium (Puppeteer) or all three Playwright engines; everything else is
-Node-only. The naming is the contract the runners glob on, and it is why the CI
-`qa` job can set `PUPPETEER_SKIP_DOWNLOAD` and still pass.
+real browser via Playwright or the legacy `puppeteer-core` harness (which shares
+Playwright's cached Chromium binary through `scripts/lib/puppeteer-launch.js`);
+everything else is Node-only. **New browser scripts and `*.browser.test.js`
+suites must use Playwright** so the legacy Puppeteer footprint does not grow.
+The naming is the contract the runners glob on, and it is why the CI `qa` job
+runs without installing Playwright browsers and still passes.
 
 - **Unit pool**, `npm test` -> `scripts/run-test.js`, which runs BOTH of:
   - `scripts/run-unit-tests.js`: every `scripts/*.test.js` that is not
@@ -56,7 +59,17 @@ Node-only. The naming is the contract the runners glob on, and it is why the CI
   one, in a worker pool. A suite on the fixed list that has gone missing is a
   hard failure, not a silent skip. CI runs the pool as three shards
   (`--shard=N/3`, planned in `scripts/integration-shards.js`); a local run
-  with no shard runs everything.
+  with no shard runs everything. Every discovered integration suite must have a
+  positive entry in `SUITE_SECONDS` in `scripts/integration-shards.js` —
+  `scripts/integration-shards.test.js` (part of `npm test`, or standalone via
+  `node scripts/integration-shards.test.js`) fails on any missing or stale key.
+  `planShards()` accounts for `PLAYWRIGHT_SHARD` (shard 1) Playwright cache and
+  install setup overhead (`PLAYWRIGHT_SETUP_WALL_SECONDS * POOL_WORKERS`) and
+  weights `SERIAL_SUITES` by `POOL_WORKERS` so shards paying setup or post-pool
+  serial execution time receive proportionally less parallel work. To refresh
+  weights after major test changes, extract per-suite durations from CI
+  `integration` logs (`--- <file> (<secs>s) ---`), update `SUITE_SECONDS`, and
+  verify balance locally with `node scripts/integration-shards.test.js`.
   - `scripts/minified-build.browser.test.js` (ephemeral port): the only suite
     that runs the bytes Netlify actually serves. During Netlify builds,
     `scripts/minify-assets.js` minifies the shipped JS/CSS directories in place
@@ -885,7 +898,7 @@ matching by whole word through the rules module's own `containsPhrase()` so
 `assets/js/search-data.js` **on disk**, because a build guard proves nothing
 about a file that was hand-edited or restored from a branch, and also pins that
 the shipped router list is the full 40. `scripts/global-search.test.js` pins
-`main.js`'s own `SYNONYM_GROUPS`/`CATEGORY_TERMS` against the same list, parsed
+`assets/js/shop-filters.js`'s own `SYNONYM_GROUPS`/`CATEGORY_TERMS` against the same list, parsed
 rather than grepped, that table's `CATEGORY_TERMS` half maps a typed phrase
 straight onto product ids, so `eczema: ["shea-butter", ...]` was the sharper
 half of the problem and is gone.

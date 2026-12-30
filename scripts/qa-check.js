@@ -32,6 +32,7 @@ var { renderMarkdown, markdownToPlainText } = require("../assets/js/markdown.js"
 var cmsRules = require("../admin/cms-validation-rules.js");
 var repoHygiene = require("./lib/repo-hygiene.js");
 var docParity = require("./lib/doc-parity.js");
+var sveltiaPinsLib = require("./lib/sveltia-pins.js");
 
 var DEFAULT_ROOT = path.join(__dirname, "..");
 var cliArgs = process.argv.slice(2);
@@ -118,6 +119,13 @@ if (HYGIENE_ONLY) {
     ok: ok,
     fail: fail,
     requireWorkerFiles: ROOT === DEFAULT_ROOT
+  });
+
+  section("Workflow Node-version hygiene (all actions/setup-node steps use .nvmrc)");
+  repoHygiene.runWorkflowNodeVersionHygiene(ROOT, {
+    ok: ok,
+    fail: fail,
+    requireWorkflows: ROOT === DEFAULT_ROOT
   });
 
   if (ROOT === DEFAULT_ROOT || FORCE_DOC_PARITY) {
@@ -2583,7 +2591,7 @@ if (!cspText) {
 
 /* ---------- 15) Live chat (Tawk.to) placeholder wired consistently ---------- */
 section("Live chat (Tawk.to) placeholder present + identical on every page");
-var TAWK_RE = /<script type="text\/javascript">\s*var Tawk_API[\s\S]*?<\/script>/;
+var TAWK_RE = /<script>\s*var Tawk_API[\s\S]*?<\/script>/;
 var tawkTexts = {};
 PAGES.forEach(function (page) {
   var full = path.join(ROOT, page);
@@ -2912,6 +2920,29 @@ if (!fs.existsSync(productsJsonPath)) {
         "assets/js/products-data.js is stale",
         "doesn't match assets/data/products.json (the real canonical source, e.g. after an /admin edit) -- run npm run build-data"
       );
+    }
+    var productsDetailsPath = path.join(ROOT, "assets/js/products-details-data.js");
+    if (!fs.existsSync(productsDetailsPath)) {
+      fail("assets/js/products-details-data.js", "missing -- run npm run build-data");
+    } else {
+      try {
+        delete require.cache[require.resolve(productsDetailsPath)];
+      } catch (e) {
+        /* not loaded yet, fine */
+      }
+      require(productsDetailsPath);
+      var expectedDetails = buildSiteData.projectProductDetails(canonicalCatalog);
+      var generatedDetails = global.window.YL_PRODUCT_DETAILS || {};
+      if (JSON.stringify(generatedDetails) === JSON.stringify(expectedDetails)) {
+        ok(
+          "assets/js/products-details-data.js's window.YL_PRODUCT_DETAILS deep-equals a fresh projection of products.json"
+        );
+      } else {
+        fail(
+          "assets/js/products-details-data.js is stale",
+          "doesn't match assets/data/products.json -- run npm run build-data"
+        );
+      }
     }
   } catch (e) {
     fail("assets/data/products.json", "invalid JSON -- " + e.message);
@@ -3360,6 +3391,133 @@ try {
     );
   } else if (adminCspHeaders) {
     ok("/admin/* CSP is a distinct policy from the main site's CSP (not accidentally reused)");
+  }
+
+  var sveltiaPins = sveltiaPinsLib.resolveSveltiaPins(ROOT);
+  try {
+    var committedPins = sveltiaPinsLib.readSveltiaPinsManifest(ROOT);
+    var manifestMatches =
+      committedPins.version === sveltiaPins.version &&
+      committedPins.integrity === sveltiaPins.integrity &&
+      committedPins.transitiveOrigins.join(" ") === sveltiaPins.transitiveOrigins.join(" ");
+    if (manifestMatches) {
+      ok(
+        sveltiaPinsLib.SVELTIA_PINS_MANIFEST_REL +
+          " matches local @sveltia/cms@" +
+          sveltiaPins.version +
+          " (safe for Netlify --omit=dev)"
+      );
+    } else {
+      fail(
+        sveltiaPinsLib.SVELTIA_PINS_MANIFEST_REL + " drift",
+        "committed manifest disagrees with local node_modules/@sveltia/cms -- run npm run sync-sveltia"
+      );
+    }
+  } catch (manifestErr) {
+    fail(sveltiaPinsLib.SVELTIA_PINS_MANIFEST_REL + " parity", manifestErr.message);
+  }
+  var adminIndexText = fs.readFileSync(path.join(ROOT, "admin/index.html"), "utf8");
+  var adminScriptTag = sveltiaPinsLib.extractAdminScriptTag(adminIndexText);
+  if (!adminScriptTag) {
+    fail(
+      "admin/index.html @sveltia/cms <script> tag",
+      "could not locate https://unpkg.com/@sveltia/cms@.../dist/sveltia-cms.js"
+    );
+  } else {
+    if (adminScriptTag.version === sveltiaPins.version) {
+      ok("admin/index.html @sveltia/cms@" + adminScriptTag.version + " matches package.json");
+    } else {
+      fail(
+        "admin/index.html @sveltia/cms version drift",
+        "found " +
+          adminScriptTag.version +
+          ", expected " +
+          sveltiaPins.version +
+          " -- run npm run sync-sveltia"
+      );
+    }
+    if (adminScriptTag.integrity === sveltiaPins.integrity) {
+      ok(
+        "admin/index.html @sveltia/cms SHA-384 integrity matches local node_modules/@sveltia/cms/dist/sveltia-cms.js"
+      );
+    } else {
+      fail(
+        "admin/index.html @sveltia/cms SHA-384 integrity drift",
+        "found " +
+          (adminScriptTag.integrity || "none") +
+          ", expected " +
+          sveltiaPins.integrity +
+          " -- run npm run sync-sveltia"
+      );
+    }
+    if (adminScriptTag.crossorigin === "anonymous") {
+      ok('admin/index.html @sveltia/cms script sets crossorigin="anonymous"');
+    } else {
+      fail(
+        "admin/index.html @sveltia/cms crossorigin attribute",
+        'expected crossorigin="anonymous", got ' + JSON.stringify(adminScriptTag.crossorigin)
+      );
+    }
+  }
+
+  var adminConfigText = fs.readFileSync(path.join(ROOT, "admin/config.yml"), "utf8");
+  var adminSchemaVer = sveltiaPinsLib.extractAdminConfigSchemaVersion(adminConfigText);
+  if (adminSchemaVer === sveltiaPins.version) {
+    ok("admin/config.yml $schema @sveltia/cms@" + adminSchemaVer + " matches package.json");
+  } else {
+    fail(
+      "admin/config.yml $schema version drift",
+      "found " +
+        (adminSchemaVer || "none") +
+        ", expected " +
+        sveltiaPins.version +
+        " -- run npm run sync-sveltia"
+    );
+  }
+
+  if (adminCspHeaders) {
+    var headersPinCheck = sveltiaPinsLib.verifyAdminCspPins(
+      adminCspHeaders,
+      sveltiaPins,
+      "_headers"
+    );
+    if (headersPinCheck.ok) {
+      ok(
+        "_headers /admin/* CSP matches @sveltia/cms@" +
+          sveltiaPins.version +
+          " and all " +
+          sveltiaPinsLib.TRANSITIVE_UNPKG_PACKAGES.length +
+          " transitive unpkg.com pins"
+      );
+    } else {
+      headersPinCheck.errors.forEach(function (errMsg) {
+        fail("_headers /admin/* CSP Sveltia pin parity", errMsg + " -- run npm run sync-sveltia");
+      });
+    }
+  }
+
+  if (adminCspNetlify) {
+    var netlifyPinCheck = sveltiaPinsLib.verifyAdminCspPins(
+      adminCspNetlify,
+      sveltiaPins,
+      "netlify.toml"
+    );
+    if (netlifyPinCheck.ok) {
+      ok(
+        "netlify.toml /admin/* CSP matches @sveltia/cms@" +
+          sveltiaPins.version +
+          " and all " +
+          sveltiaPinsLib.TRANSITIVE_UNPKG_PACKAGES.length +
+          " transitive unpkg.com pins"
+      );
+    } else {
+      netlifyPinCheck.errors.forEach(function (errMsg) {
+        fail(
+          "netlify.toml /admin/* CSP Sveltia pin parity",
+          errMsg + " -- run npm run sync-sveltia"
+        );
+      });
+    }
   }
 } catch (e) {
   fail("admin CSP sync check", e.message);
@@ -4041,24 +4199,39 @@ try {
     );
   }
 
-  var requiredCssClasses = [
+  var requiredShopFaqCssClasses = [
     ".shop-faq-section",
     ".faq-accordion",
     ".faq-accordion-item",
     ".faq-accordion-summary",
-    ".faq-accordion-content",
+    ".faq-accordion-content"
+  ];
+  var shopCssText = fs.readFileSync(path.join(ROOT, "assets/css/shop.css"), "utf8");
+  var missingShopFaqCss = requiredShopFaqCssClasses.filter(function (cls) {
+    return shopCssText.indexOf(cls) === -1;
+  });
+  if (!missingShopFaqCss.length) {
+    ok("shop.css contains all Milestone 3 required FAQ accordion CSS classes");
+  } else {
+    fail("shop.css missing required FAQ accordion CSS classes", missingShopFaqCss.join(", "));
+  }
+
+  var requiredReviewPromptCssClasses = [
     ".review-prompt-section",
     ".review-prompt-card",
     ".review-prompt-actions"
   ];
-  var cssText = fs.readFileSync(path.join(ROOT, "assets/css/styles.css"), "utf8");
-  var missingCss = requiredCssClasses.filter(function (cls) {
-    return cssText.indexOf(cls) === -1;
+  var thankYouCssText = fs.readFileSync(path.join(ROOT, "assets/css/thank-you.css"), "utf8");
+  var missingReviewPromptCss = requiredReviewPromptCssClasses.filter(function (cls) {
+    return thankYouCssText.indexOf(cls) === -1;
   });
-  if (!missingCss.length) {
-    ok("styles.css contains all Milestone 3 required CSS classes");
+  if (!missingReviewPromptCss.length) {
+    ok("thank-you.css contains all Milestone 3 required review prompt CSS classes");
   } else {
-    fail("styles.css missing required CSS classes", missingCss.join(", "));
+    fail(
+      "thank-you.css missing required review prompt CSS classes",
+      missingReviewPromptCss.join(", ")
+    );
   }
 } catch (e) {
   fail("Milestone 3 verification", e.message);
@@ -4145,23 +4318,36 @@ repoHygiene.runWorkerConfigHygiene(ROOT, {
   requireWorkerFiles: ROOT === DEFAULT_ROOT
 });
 
-/* ---------- Deploy build needs devDependencies / Checkout proxy ----------
+section("Workflow Node-version hygiene (all actions/setup-node steps use .nvmrc)");
+repoHygiene.runWorkflowNodeVersionHygiene(ROOT, {
+  ok: ok,
+  fail: fail,
+  requireWorkflows: ROOT === DEFAULT_ROOT
+});
+
+/* ---------- Deploy build dependencies / Checkout proxy ----------
    The cart POSTs to a same-origin path; Netlify proxies that path to the
    Cloudflare Worker that answers it. Three files have to agree on it --
    assets/js/cart.js (the path it calls), build-security-headers.js (the
    generator that emits the rule) and netlify.toml (the generated output).
    A mismatch has no visible symptom until a real shopper clicks Checkout and
    gets a 404, so it gets asserted rather than trusted. */
-/* ---------- Deploy build needs devDependencies ----------
-   scripts/optimize-images.js runs first in the deploy command and is the
-   only build step that requires an npm package (sharp, a devDependency).
-   If a deploy config ever asks for the optimizer without also guaranteeing
-   devDependencies get installed, brand-new photos silently ship full-size.
-   The script itself degrades rather than failing the build, which is what
-   makes the regression silent -- so assert the pairing here instead. */
-section("Deploy config installs devDependencies for the image optimizer");
+/* ---------- Deploy build omits devDependencies and declares deploy tools ----------
+   scripts/optimize-images.js (requiring sharp) and scripts/minify-assets.js
+   (requiring esbuild) run during every Netlify deploy. Netlify sets
+   NPM_FLAGS = "--omit=dev" so cache-miss deploys skip local devDependencies
+   (eslint, puppeteer, playwright, etc.). For that to work, both sharp and
+   esbuild MUST live in package.json's dependencies -- if sharp drifts back to
+   devDependencies, optimize-images.js degrades silently and ships unoptimized
+   photos; if esbuild drifts back, minify-assets.js fails the deploy. */
+section("Deploy config omits devDependencies and declares deploy build tools");
 try {
   var netlifyToml = fs.readFileSync(path.join(ROOT, "netlify.toml"), "utf8");
+  var pkgJson = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
+  var pkgDeps =
+    pkgJson && pkgJson.dependencies && typeof pkgJson.dependencies === "object"
+      ? pkgJson.dependencies
+      : {};
   /* Read the build command itself, not the whole file. A bare
      indexOf("optimize-images.js") is satisfied by any comment that merely
      mentions the script -- including the one this file's own generator writes
@@ -4171,30 +4357,60 @@ try {
   var buildCommand = buildCommandMatch ? buildCommandMatch[1] : "";
   if (!buildCommandMatch) {
     fail("netlify.toml declares a [build] command", 'no command = "..." line found');
-  } else if (buildCommand.indexOf("optimize-images.js") === -1) {
-    /* This branch used to pass, on the reasoning that a build with no image
-       optimizer has no devDependency to guarantee. That let the guard switch
-       itself off exactly when it mattered: scripts/build-security-headers.js
-       regenerates netlify.toml, its template had dropped optimize-images.js,
-       and so running the documented pipeline step took image optimization off
-       the deploy while this check still reported green. The optimizer is
-       supposed to be in the build -- its absence is the failure. */
-    fail(
-      "netlify.toml runs the image optimizer",
-      "optimize-images.js is missing from the build command, so new photos " +
-        "deploy without AVIF/WebP variants"
-    );
-  } else if (/NPM_FLAGS\s*=\s*"[^"]*--include=dev/.test(netlifyToml)) {
-    ok("netlify.toml runs the image optimizer and asks npm for devDependencies");
+  } else {
+    if (buildCommand.indexOf("optimize-images.js") === -1) {
+      /* This branch used to pass, on the reasoning that a build with no image
+         optimizer has no dependency to guarantee. That let the guard switch
+         itself off exactly when it mattered: scripts/build-security-headers.js
+         regenerates netlify.toml, its template had dropped optimize-images.js,
+         and so running the documented pipeline step took image optimization off
+         the deploy while this check still reported green. The optimizer is
+         supposed to be in the build -- its absence is the failure. */
+      fail(
+        "netlify.toml runs the image optimizer",
+        "optimize-images.js is missing from the build command, so new photos " +
+          "deploy without AVIF/WebP variants"
+      );
+    } else {
+      ok("netlify.toml [build] command runs optimize-images.js");
+    }
+
+    if (buildCommand.indexOf("minify-assets.js") === -1) {
+      fail(
+        "netlify.toml runs the asset minifier",
+        "minify-assets.js is missing from the build command, so JS/CSS deploy unminified"
+      );
+    } else {
+      ok("netlify.toml [build] command runs minify-assets.js");
+    }
+  }
+
+  if (/^\s*NPM_FLAGS\s*=\s*"[^"]*--omit=dev/m.test(netlifyToml)) {
+    ok('netlify.toml sets NPM_FLAGS = "--omit=dev" to skip devDependencies on deploy');
   } else {
     fail(
-      'netlify.toml runs optimize-images.js without NPM_FLAGS="--include=dev"',
-      "sharp is a devDependency -- without this, a host that skips devDependencies " +
-        "ships new photos unoptimized"
+      'netlify.toml sets NPM_FLAGS = "--omit=dev"',
+      'expected an active NPM_FLAGS = "--omit=dev" setting in [build.environment] ' +
+        "so Netlify skips unused devDependencies"
+    );
+  }
+
+  var requiredDeployDeps = ["sharp", "esbuild"];
+  var missingDeployDeps = requiredDeployDeps.filter(function (dep) {
+    return typeof pkgDeps[dep] !== "string" || !pkgDeps[dep].trim();
+  });
+  if (missingDeployDeps.length === 0) {
+    ok("package.json declares sharp and esbuild in dependencies");
+  } else {
+    fail(
+      "package.json declares deploy build tools in dependencies",
+      "missing from package.json dependencies: " +
+        missingDeployDeps.join(", ") +
+        ' (required when Netlify runs with NPM_FLAGS="--omit=dev")'
     );
   }
 } catch (e) {
-  fail("netlify.toml devDependency check", e.message);
+  fail("netlify.toml deploy dependency check", e.message);
 }
 
 section("Checkout proxy (cart.js -> netlify.toml -> Cloudflare Worker)");
@@ -4532,6 +4748,7 @@ try {
   var missingModals = [];
   var eagerSearchScripts = [];
   var eagerWebMcpScripts = [];
+  var eagerProductDetailsScripts = [];
   var emojiViolations = [];
   var emojiRegex = /[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/u;
 
@@ -4561,6 +4778,10 @@ try {
 
     if (/<script[^>]+src="[^"]*webmcp-tools\.js[^"]*"/i.test(htmlContent)) {
       eagerWebMcpScripts.push(relPath);
+    }
+
+    if (/<script[^>]+src="[^"]*products-details-data\.js[^"]*"/i.test(htmlContent)) {
+      eagerProductDetailsScripts.push(relPath);
     }
 
     var modalStart = htmlContent.indexOf('id="global-search-modal"');
@@ -4631,6 +4852,22 @@ try {
     );
   }
 
+  if (eagerProductDetailsScripts.length === 0) {
+    ok(
+      "Zero of " +
+        allPagesToVerify.length +
+        " pages eagerly load products-details-data.js (loaded on demand via ensureProductDetailsLoaded)"
+    );
+  } else {
+    fail(
+      "Pages eagerly loading products-details-data.js",
+      eagerProductDetailsScripts.slice(0, 5).join(", ") +
+        (eagerProductDetailsScripts.length > 5
+          ? " and " + (eagerProductDetailsScripts.length - 5) + " more"
+          : "")
+    );
+  }
+
   var mainJsForLazyLoad = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
   if (
     mainJsForLazyLoad.indexOf("function ensureSearchIndexLoaded") !== -1 &&
@@ -4655,6 +4892,20 @@ try {
     fail(
       "assets/js/main.js WebMCP loader",
       "missing ensureWebMcpLoaded() for /assets/js/webmcp-tools.js?v=2.0"
+    );
+  }
+
+  if (
+    mainJsForLazyLoad.indexOf("function ensureProductDetailsLoaded") !== -1 &&
+    mainJsForLazyLoad.indexOf("/assets/js/products-details-data.js?v=2.0") !== -1
+  ) {
+    ok(
+      "assets/js/main.js lazy-loads /assets/js/products-details-data.js?v=2.0 via ensureProductDetailsLoaded()"
+    );
+  } else {
+    fail(
+      "assets/js/main.js product details lazy-loader",
+      "missing ensureProductDetailsLoaded() for /assets/js/products-details-data.js?v=2.0"
     );
   }
 
@@ -5294,6 +5545,9 @@ section("Draft products exclusion & stale product page pruning");
     var productsDataJs = fs.existsSync(path.join(ROOT, "assets/js/products-data.js"))
       ? fs.readFileSync(path.join(ROOT, "assets/js/products-data.js"), "utf8")
       : "";
+    var productsDetailsDataJs = fs.existsSync(path.join(ROOT, "assets/js/products-details-data.js"))
+      ? fs.readFileSync(path.join(ROOT, "assets/js/products-details-data.js"), "utf8")
+      : "";
 
     draftProductIds.forEach(function (id) {
       var htmlRel = "products/" + id + ".html";
@@ -5326,11 +5580,19 @@ section("Draft products exclusion & stale product page pruning");
       }
       if (
         searchDataJs.indexOf('"' + id + '"') !== -1 ||
-        productsDataJs.indexOf('"' + id + '"') !== -1
+        productsDataJs.indexOf('"' + id + '"') !== -1 ||
+        productsDetailsDataJs.indexOf('"' + id + '"') !== -1
       ) {
-        fail(id + ": draft product must not appear in search-data.js or products-data.js", id);
+        fail(
+          id +
+            ": draft product must not appear in search-data.js, products-data.js, or products-details-data.js",
+          id
+        );
       } else {
-        ok(id + ": draft product excluded from search-data.js and products-data.js");
+        ok(
+          id +
+            ": draft product excluded from search-data.js, products-data.js, and products-details-data.js"
+        );
       }
     });
   }
@@ -5547,7 +5809,7 @@ section("Journal post pages (one indexable page per post)");
     // is not one of the page's own tags means CMS text became markup.
     var bodyPart = html.slice(html.indexOf("<body"));
     var scriptTags = bodyPart.match(/<script/g) || [];
-    var ownScripts = bodyPart.match(/<script (src="\/assets\/js\/|type="text\/javascript")/g) || [];
+    var ownScripts = bodyPart.match(/<script(?: src="\/assets\/js\/|>\s*var Tawk_API)/g) || [];
     if (scriptTags.length === ownScripts.length) {
       ok(id + ": every <script> in the body is one of the page's own");
     } else {
@@ -8224,8 +8486,8 @@ section("Localization: dictionary coverage");
       ]
     },
     {
-      surface: "Bundle missing-option alert (main.js)",
-      file: "assets/js/main.js",
+      surface: "Bundle missing-option alert (shop-bundles.js)",
+      file: "assets/js/shop-bundles.js",
       keys: ["tpl.bundleMissingOption"]
     }
   ];

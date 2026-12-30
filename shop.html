@@ -53,10 +53,9 @@
 <link rel="preload" as="image" type="image/avif" href="/assets/img-optimized/frankincense-salve.avif" imagesrcset="/assets/img-optimized/frankincense-salve-480.avif 480w, /assets/img-optimized/frankincense-salve-800.avif 800w, /assets/img-optimized/frankincense-salve.avif 1400w" imagesizes="(max-width: 980px) 50vw, 33vw" fetchpriority="high">
 <!-- SHOP_LCP_PRELOAD:END -->
 <link rel="stylesheet" href="assets/css/styles.css?v=2.0">
-<link rel="stylesheet" href="assets/css/cart.css">
 <link rel="stylesheet" href="assets/css/shop.css">
-<link rel="stylesheet" href="assets/css/quiz.css">
 <link rel="stylesheet" href="assets/css/gift-card.css">
+<link rel="stylesheet" href="assets/css/ugc.css">
 
 <script>
   // No-flash theme init: runs before paint, before main.js.
@@ -1522,6 +1521,9 @@
 <script src="assets/js/dispatch.js?v=2.0" defer></script>
 <script src="assets/js/product-compare.js?v=2.0" defer></script>
 <script src="assets/js/shop-filters.js?v=2.0" defer></script>
+<script src="assets/js/shop-bundles.js?v=2.0" defer></script>
+<script src="assets/js/countdown-ticker.js?v=2.0" defer></script>
+<script src="assets/js/ugc-feed.js?v=2.0" defer></script>
 <script src="assets/js/main.js?v=2.0" defer></script>
 <script src="assets/js/cart.js" defer></script>
 <script src="assets/js/telemetry.js?v=2.0" defer></script>
@@ -1531,7 +1533,7 @@
      real embed values from your own Tawk.to dashboard (Administration ->
      Chat Widget). Until then this script 404s quietly and no widget
      appears -- nothing is broken by leaving it as-is. -->
-<script type="text/javascript">
+<script>
 var Tawk_API = Tawk_API || {}, Tawk_LoadStart = new Date();
 (function () {
   /* Both IDs are injected from content.json by scripts/build-site-data.js.
