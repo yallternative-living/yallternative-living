@@ -54,6 +54,7 @@
   var rootAbsImage = utils.rootAbsImage;
   var getVolumePricingRules = utils.getVolumePricingRules;
   var getProductMap = utils.getProductMap;
+  var getIndividualProductMap = utils.getIndividualProductMap;
   var bundlePriceFor = utils.bundlePriceFor;
   var bundleMembersAvailable = utils.bundleMembersAvailable;
   var getLoyaltyConfig = utils.getLoyaltyConfig;
@@ -3417,6 +3418,7 @@
         a11y: a11y,
         _S: _S,
         getProductMap: getProductMap,
+        getIndividualProductMap: getIndividualProductMap,
         findVariantOption: findVariantOption,
         sizeStockLeft: sizeStockLeft,
         pictureHTML: pictureHTML,

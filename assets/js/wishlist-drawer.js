@@ -15,7 +15,36 @@
     var a11y = deps.a11y;
     var _S = deps._S;
     var getProductMap = deps.getProductMap;
+    var getIndividualProductMap = deps.getIndividualProductMap;
     var findVariantOption = deps.findVariantOption;
+
+    function isWishlistProduct(p) {
+      return !!(
+        p &&
+        typeof p === "object" &&
+        typeof p.id === "string" &&
+        p.id &&
+        !Array.isArray(p.productIds) &&
+        typeof p.price === "number" &&
+        isFinite(p.price)
+      );
+    }
+
+    function getWishlistProductMap() {
+      if (typeof getIndividualProductMap === "function") {
+        return getIndividualProductMap();
+      }
+      var full = typeof getProductMap === "function" ? getProductMap() : null;
+      var filtered = new Map();
+      if (full && typeof full.forEach === "function") {
+        full.forEach(function (val, key) {
+          if (val && key === val.id && !Array.isArray(val.productIds)) {
+            filtered.set(key, val);
+          }
+        });
+      }
+      return filtered;
+    }
     var sizeStockLeft = deps.sizeStockLeft;
     var pictureHTML = deps.pictureHTML;
     var cardPriceHTML = deps.cardPriceHTML;
@@ -106,10 +135,12 @@
             : [];
         pMap = new Map();
         for (var c = 0; c < list.length; c++) {
-          if (list[c] && list[c].id) pMap.set(list[c].id, list[c]);
+          if (list[c] && list[c].id && !Array.isArray(list[c].productIds)) {
+            pMap.set(list[c].id, list[c]);
+          }
         }
       } else {
-        pMap = getProductMap();
+        pMap = getWishlistProductMap();
       }
 
       var tokens = wishlistStr.split(",").slice(0, MAX_SHARED_WISHLIST_ITEMS);
@@ -127,7 +158,7 @@
           continue;
         }
         var product = pMap.get(id);
-        if (!product) {
+        if (!isWishlistProduct(product)) {
           unavailableCount++;
           continue;
         }
@@ -237,7 +268,7 @@
       var cleanId = typeof id === "string" ? id.trim() : "";
       if (!cleanId) return false;
       var cleanVariant = typeof variantLabel === "string" ? variantLabel.trim() : "";
-      var p = getProductMap().get(cleanId);
+      var p = getWishlistProductMap().get(cleanId);
       sharedWishlist = sharedWishlist.filter(function (entry) {
         return !(entry.id === cleanId && (entry.variantLabel || "") === cleanVariant);
       });
@@ -555,10 +586,13 @@
     }
 
     function resolveWishItems(entries, pMap) {
+      var map = pMap || getWishlistProductMap();
       return entries
         .map(function (entry) {
-          var product = pMap.get(entry.id);
-          return product ? { product: product, variantLabel: entry.variantLabel || "" } : null;
+          var product = map.get(entry.id);
+          return isWishlistProduct(product)
+            ? { product: product, variantLabel: entry.variantLabel || "" }
+            : null;
         })
         .filter(Boolean);
     }
@@ -569,7 +603,7 @@
       (resolvedItems || []).forEach(function (entry) {
         var p = entry && entry.product;
         if (
-          !p ||
+          !isWishlistProduct(p) ||
           p.id === "yallternative-gift-card" ||
           p.comingSoon ||
           p.stock === 0 ||
@@ -618,7 +652,7 @@
       var bulk = buildWishlistCartLines(
         resolveWishItems(
           source === "shared" ? state.sharedWishlist : getWishlist(),
-          getProductMap()
+          getWishlistProductMap()
         )
       );
       if (!bulk.items.length) return false;
@@ -656,7 +690,8 @@
     }
 
     function wishItemHTML(item, isShared) {
-      var p = item.product;
+      var p = item && item.product;
+      if (!isWishlistProduct(p)) return "";
       var v = item.variantLabel;
       var variantHTML = v
         ? '<p class="wish-item-variant muted">' +
@@ -721,7 +756,7 @@
         (drawer && typeof drawer.querySelector === "function"
           ? drawer.querySelector(".wish-drawer-foot")
           : null) || document.querySelector(".wish-drawer-foot");
-      var pMap = getProductMap();
+      var pMap = getWishlistProductMap();
       var items = resolveWishItems(getWishlist(), pMap);
       var sharedItems = resolveWishItems(state.sharedWishlist, pMap);
       var personalBulk = buildWishlistCartLines(items);

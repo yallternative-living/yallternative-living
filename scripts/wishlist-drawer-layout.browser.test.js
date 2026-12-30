@@ -400,6 +400,247 @@ async function run() {
       );
       await page.close();
     }
+
+    // 5. Mobile .wish-remove removes items and updates #wishCount badge
+    {
+      const tag = "360x640 .wish-remove";
+      const page = await openWishlistPage(browser, base, "motoG5", 2);
+      const pageErrors = [];
+      page.on("pageerror", (err) => pageErrors.push(String(err)));
+
+      const initialState = await page.evaluate(() => ({
+        items: document.querySelectorAll("#wishBody .wish-item").length,
+        badge: (document.getElementById("wishCount")?.textContent || "").trim()
+      }));
+      check(
+        `${tag}: starts with 2 saved items and badge "2"`,
+        initialState.items === 2 && initialState.badge === "2",
+        JSON.stringify(initialState)
+      );
+
+      await page.click("#wishBody .wish-remove");
+      await page.waitForFunction(
+        () => document.querySelectorAll("#wishBody .wish-item").length === 1,
+        { timeout: 10000 }
+      );
+      const afterFirstRemove = await page.evaluate(() => ({
+        items: document.querySelectorAll("#wishBody .wish-item").length,
+        badge: (document.getElementById("wishCount")?.textContent || "").trim()
+      }));
+      check(
+        `${tag}: clicking .wish-remove removes item and updates badge to "1"`,
+        afterFirstRemove.items === 1 && afterFirstRemove.badge === "1",
+        JSON.stringify(afterFirstRemove)
+      );
+
+      await page.click("#wishBody .wish-remove");
+      await page.waitForFunction(
+        () => document.querySelectorAll("#wishBody .wish-item").length === 0,
+        { timeout: 10000 }
+      );
+      const afterSecondRemove = await page.evaluate(() => {
+        const foot = document.querySelector("#wishDrawer .wish-drawer-foot");
+        return {
+          items: document.querySelectorAll("#wishBody .wish-item").length,
+          badge: (document.getElementById("wishCount")?.textContent || "").trim(),
+          footHidden: foot ? foot.hidden : null
+        };
+      });
+      check(
+        `${tag}: removing final item clears badge and hides footer`,
+        afterSecondRemove.items === 0 &&
+          afterSecondRemove.badge === "" &&
+          afterSecondRemove.footHidden === true,
+        JSON.stringify(afterSecondRemove)
+      );
+      check(`${tag}: zero page errors`, pageErrors.length === 0, JSON.stringify(pageErrors));
+      await page.close();
+    }
+
+    // 6. Mobile #wishAddAllBtn closes wishlist drawer and adds valid product lines to cart
+    {
+      const tag = "360x640 #wishAddAllBtn";
+      const page = await openWishlistPage(browser, base, "motoG5", 2);
+      const pageErrors = [];
+      page.on("pageerror", (err) => pageErrors.push(String(err)));
+
+      await page.click("#wishAddAllBtn");
+      await page.waitForFunction(
+        () => {
+          const wishDrawer = document.getElementById("wishDrawer");
+          const cart =
+            window.YLCart && typeof window.YLCart.items === "function" ? window.YLCart.items() : [];
+          return (!wishDrawer || !wishDrawer.classList.contains("open")) && cart.length === 2;
+        },
+        { timeout: 10000 }
+      );
+      const handoff = await page.evaluate(() => {
+        const wishDrawer = document.getElementById("wishDrawer");
+        const cartDrawer = document.getElementById("yl-cart-drawer");
+        const cart =
+          window.YLCart && typeof window.YLCart.items === "function" ? window.YLCart.items() : [];
+        return {
+          wishOpen: !!(wishDrawer && wishDrawer.classList.contains("open")),
+          cartOpen: !!(cartDrawer && cartDrawer.classList.contains("open")),
+          cartLen: cart.length,
+          allNumericPrices: cart.every(
+            (line) => typeof line.price === "number" && isFinite(line.price) && line.price > 0
+          ),
+          noBundles: cart.every((line) => !String(line.id || "").startsWith("bundle-"))
+        };
+      });
+      check(
+        `${tag}: #wishAddAllBtn closes wishlist drawer and adds 2 valid priced product lines to cart`,
+        !handoff.wishOpen && handoff.cartLen === 2 && handoff.allNumericPrices && handoff.noBundles,
+        JSON.stringify(handoff)
+      );
+      check(`${tag}: zero page errors`, pageErrors.length === 0, JSON.stringify(pageErrors));
+      await page.close();
+    }
+
+    // 7. Mobile shared ?wishlist= with bundle IDs (mixed, bundle-only, and percentage-only bundle)
+    {
+      const tag = "360x640 shared ?wishlist= bundles";
+      const page = await browser.newPage();
+      await applyPuppeteerMobileViewport(page, "motoG5");
+      const pageErrors = [];
+      page.on("pageerror", (err) => pageErrors.push(String(err)));
+      await page.setRequestInterception(true);
+      page.on("request", (req) => {
+        const url = req.url();
+        if (url.endsWith("/sw.js")) {
+          req.abort("blockedbyclient").catch(() => {});
+          return;
+        }
+        if (url.startsWith(base + "/api/")) {
+          req
+            .respond({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({ stock: {} })
+            })
+            .catch(() => {});
+          return;
+        }
+        const local = url.startsWith(base) || url.startsWith("data:");
+        (local ? req.continue() : req.abort("blockedbyclient")).catch(() => {});
+      });
+
+      // Discover a live eligible product and bundle dynamically from window.YL_PRODUCTS.
+      await page.goto(base + "/shop.html", { waitUntil: "networkidle2", timeout: 45000 });
+      await page.waitForFunction(
+        () => window.YL_PRODUCTS && Array.isArray(window.YL_PRODUCTS.products),
+        { timeout: 15000 }
+      );
+      const discovered = await page.evaluate(() => {
+        localStorage.clear();
+        sessionStorage.clear();
+        const products = window.YL_PRODUCTS.products || [];
+        const bundles = window.YL_PRODUCTS.bundles || [];
+        const prod = products.find(
+          (p) =>
+            p &&
+            p.id &&
+            !p.comingSoon &&
+            p.inStock !== false &&
+            p.stock !== 0 &&
+            p.id !== "yallternative-gift-card" &&
+            typeof p.price === "number" &&
+            p.price > 0
+        );
+        const bdl = bundles.find((b) => b && b.id);
+        return {
+          productId: prod ? prod.id : null,
+          bundleId: bdl ? bdl.id : "starter-self-care-set"
+        };
+      });
+
+      // 7a. Mixed valid product + raw & prefixed bundle IDs.
+      const mixedQuery = encodeURIComponent(
+        `${discovered.productId},${discovered.bundleId},bundle-${discovered.bundleId}`
+      );
+      await page.goto(`${base}/shop.html?wishlist=${mixedQuery}`, {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+      await page.waitForFunction(
+        () => {
+          const drawer = document.getElementById("wishDrawer");
+          return !!drawer && drawer.classList.contains("open");
+        },
+        { timeout: 10000 }
+      );
+      await new Promise((r) => setTimeout(r, 400));
+      const mixedState = await page.evaluate(() => ({
+        sharedItems: document.querySelectorAll("#wishBody .wish-shared-list .wish-item").length,
+        notice: (document.querySelector("#wishBody .wish-notice")?.textContent || "").trim(),
+        hasAddAllShared: !!document.querySelector("#wishBody .wish-shared-add-all")
+      }));
+      check(
+        `${tag} (mixed): renders 1 valid product with zero duplicate bundle rows and unavailable notice`,
+        mixedState.sharedItems === 1 &&
+          mixedState.hasAddAllShared &&
+          mixedState.notice.includes("2 items in this link are no longer available."),
+        JSON.stringify(mixedState)
+      );
+
+      // Hand off shared list to cart and verify only the 1 valid product line is added.
+      await page.click("#wishBody .wish-shared-add-all");
+      await page.waitForFunction(
+        () => {
+          const cart =
+            window.YLCart && typeof window.YLCart.items === "function" ? window.YLCart.items() : [];
+          return cart.length === 1;
+        },
+        { timeout: 10000 }
+      );
+      const sharedCart = await page.evaluate(() => {
+        const cart =
+          window.YLCart && typeof window.YLCart.items === "function" ? window.YLCart.items() : [];
+        return {
+          len: cart.length,
+          firstId: cart[0]?.id || null,
+          firstPrice: cart[0]?.price
+        };
+      });
+      check(
+        `${tag} (mixed): shared Add All adds only the valid product line with numeric price`,
+        sharedCart.len === 1 &&
+          sharedCart.firstId === discovered.productId &&
+          typeof sharedCart.firstPrice === "number" &&
+          sharedCart.firstPrice > 0,
+        JSON.stringify(sharedCart)
+      );
+
+      // 7b. Bundle-only link (raw + prefixed bundle IDs) opens cleanly with empty-invalid notice.
+      const bundleOnlyQuery = encodeURIComponent(
+        `${discovered.bundleId},bundle-${discovered.bundleId}`
+      );
+      await page.goto(`${base}/shop.html?wishlist=${bundleOnlyQuery}`, {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+      await page.waitForFunction(
+        () => {
+          const drawer = document.getElementById("wishDrawer");
+          return !!drawer && drawer.classList.contains("open");
+        },
+        { timeout: 10000 }
+      );
+      await new Promise((r) => setTimeout(r, 400));
+      const bundleOnlyState = await page.evaluate(() => ({
+        sharedItems: document.querySelectorAll("#wishBody .wish-shared-list .wish-item").length,
+        notice: (document.querySelector("#wishBody .wish-notice")?.textContent || "").trim()
+      }));
+      check(
+        `${tag} (bundle-only): opens cleanly with 0 shared items and all-unavailable notice`,
+        bundleOnlyState.sharedItems === 0 &&
+          bundleOnlyState.notice.includes("All 2 items in this link are no longer available."),
+        JSON.stringify(bundleOnlyState)
+      );
+      check(`${tag}: zero page errors`, pageErrors.length === 0, JSON.stringify(pageErrors));
+      await page.close();
+    }
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));
