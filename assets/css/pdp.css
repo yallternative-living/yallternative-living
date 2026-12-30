@@ -739,6 +739,9 @@ a.pdp-ritual-item-name:focus-visible {
 }
 
 .pdp-custom-box-card {
+  grid-column: 1 / -1;
+  min-height: auto;
+  align-self: start;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -764,6 +767,43 @@ a.pdp-ritual-item-name:focus-visible {
   min-height: 44px;
   justify-content: center;
   text-align: center;
+  border-color: var(--whiskey);
+  color: var(--paper);
+  background: var(--ink);
+}
+
+.pdp-custom-box-link:hover {
+  background: var(--whiskey);
+  color: var(--ink);
+}
+
+@media (min-width: 601px) {
+  .pdp-custom-box-card .card-body {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 24px;
+    row-gap: 6px;
+    align-items: center;
+  }
+  .pdp-custom-box-card .card-body > :not(.card-foot) {
+    grid-column: 1;
+  }
+  .pdp-custom-box-card .pdp-bundle-cat-row {
+    justify-content: flex-start;
+    gap: 10px;
+  }
+  .pdp-custom-box-card .card-foot {
+    grid-column: 2;
+    grid-row: 1 / 4;
+    align-self: center;
+    margin-top: 0;
+    padding-top: 0;
+    border-top: 0;
+  }
+  .pdp-custom-box-link {
+    width: auto;
+    white-space: nowrap;
+  }
 }
 
 @media (max-width: 600px) {
