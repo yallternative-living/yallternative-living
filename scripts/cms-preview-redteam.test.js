@@ -7239,6 +7239,166 @@ runTest(
   }
 );
 
+runTest(
+  "ReviewsPreview formats dates as Mon YYYY, omits invalid dates, renders block Reply from Savanna, and sorts newest-first",
+  () => {
+    const reviews = [
+      {
+        name: "Older Reviewer",
+        rating: 5,
+        date: "2024-02-29",
+        text: "Leap day salve!",
+        ownerReply: "So glad it helped!"
+      },
+      {
+        name: "Invalid Date Reviewer",
+        rating: 4,
+        date: "2026-02-30",
+        text: "Impossible February date"
+      },
+      {
+        name: "Newest Reviewer",
+        rating: 5,
+        date: "2026-04-15",
+        text: "Brand new favorite"
+      },
+      {
+        name: "Undated Reviewer",
+        rating: 5,
+        text: "No date supplied"
+      },
+      {
+        name: "Non-Leap Feb 29",
+        rating: 4,
+        date: "2025-02-29",
+        text: "Invalid non-leap date"
+      }
+    ];
+
+    const vdom = new ReviewsPreview({ entry: { data: { reviews } } }).render();
+    const cards = findNodesByClass(vdom, "cms-review-card");
+    assert.strictEqual(cards.length, 5, "All 5 review cards must render");
+
+    // Newest-first lexicographical order: 2026-04-15, 2026-02-30, 2025-02-29, 2024-02-29, ""
+    const metas = cards.map((card) =>
+      extractText(findNodesByClass(card, "cms-review-meta")[0]).replace(/\s+/g, " ").trim()
+    );
+    assert.strictEqual(
+      metas[0],
+      "Newest Reviewer · Apr 2026",
+      "Valid ISO date formats as Mon YYYY"
+    );
+    assert.strictEqual(
+      metas[1],
+      "Invalid Date Reviewer",
+      "Impossible calendar date 2026-02-30 is omitted without trailing separator"
+    );
+    assert.strictEqual(
+      metas[2],
+      "Non-Leap Feb 29",
+      "Invalid non-leap 2025-02-29 is omitted without trailing separator"
+    );
+    assert.strictEqual(
+      metas[3],
+      "Older Reviewer · Feb 2024",
+      "Valid leap-year date 2024-02-29 formats as Feb 2024"
+    );
+    assert.strictEqual(
+      metas[4],
+      "Undated Reviewer",
+      "Undated review omits date separator and sorts after dated reviews"
+    );
+
+    const fullText = extractText(vdom);
+    assert(!fullText.includes("2026-04-15"), "Raw ISO date must not leak into preview");
+    assert(!fullText.includes("2024-02-29"), "Raw leap-day ISO date must not leak into preview");
+    assert(!fullText.includes("2026-02-30"), "Invalid ISO date must not leak into preview");
+    assert(
+      !fullText.includes("Savanna replied:"),
+      "Obsolete inline 'Savanna replied:' must not render"
+    );
+
+    const replyBoxes = findNodesByClass(cards[3], "cms-owner-reply");
+    assert.strictEqual(replyBoxes.length, 1, "Owner reply container must render on replied review");
+    const replyLabels = findNodesByClass(replyBoxes[0], "cms-owner-reply-label");
+    assert.strictEqual(replyLabels.length, 1, "Owner reply must have block .cms-owner-reply-label");
+    assert.strictEqual(replyLabels[0].type, "p", "Owner reply label must be a <p> element");
+    assert.strictEqual(extractText(replyLabels[0]), "Reply from Savanna");
+    const replyParagraphs = (replyBoxes[0].children || []).filter((c) => c && c.type === "p");
+    assert.strictEqual(
+      replyParagraphs.length,
+      2,
+      "Owner reply must render separate label and body <p> nodes"
+    );
+    assert.strictEqual(extractText(replyParagraphs[1]), "So glad it helped!");
+  }
+);
+
+runTest(
+  "ReviewsPreview computes full-list stats past 40 reviews and renders singular/plural truncation note",
+  () => {
+    // 40 five-star newer reviews + 5 one-star older reviews => 205 / 45 = 4.555... => "4.6"
+    const fortyFive = [];
+    for (let i = 0; i < 40; i++) {
+      const day = String((i % 28) + 1).padStart(2, "0");
+      const month = i < 28 ? "04" : "03";
+      fortyFive.push({
+        name: `Newer ${i + 1}`,
+        rating: 5,
+        date: `2026-${month}-${day}`,
+        text: "Five star review"
+      });
+    }
+    for (let i = 0; i < 5; i++) {
+      fortyFive.push({
+        name: `Older ${i + 1}`,
+        rating: 1,
+        date: `2025-01-0${i + 1}`,
+        text: "One star review"
+      });
+    }
+
+    const vdom45 = new ReviewsPreview({ entry: { data: { reviews: fortyFive } } }).render();
+    const pill45 = extractText(findNodesByClass(vdom45, "cms-stat-pill")[0]);
+    assert(
+      pill45.includes("4.6 average across 45 reviews"),
+      `45-review stat pill must reflect full-list average and count, got: ${pill45}`
+    );
+    assert.strictEqual(
+      findNodesByClass(vdom45, "cms-review-card").length,
+      40,
+      "45-review fixture must cap rendered cards at 40"
+    );
+    const notes45 = findNodesByClass(vdom45, "cms-review-archive-note");
+    assert.strictEqual(notes45.length, 1, "45-review fixture must render truncation note");
+    assert(
+      extractText(notes45[0]).includes("+5 more reviews"),
+      `45-review truncation note must include '+5 more reviews', got: ${extractText(notes45[0])}`
+    );
+
+    // 41 reviews => singular "+1 more review"
+    const vdom41 = new ReviewsPreview({
+      entry: { data: { reviews: fortyFive.slice(0, 41) } }
+    }).render();
+    const notes41 = findNodesByClass(vdom41, "cms-review-archive-note");
+    assert.strictEqual(notes41.length, 1, "41-review fixture must render truncation note");
+    assert(
+      /\+1 more review(?!s)/.test(extractText(notes41[0])),
+      `41-review truncation note must use singular 'review', got: ${extractText(notes41[0])}`
+    );
+
+    // 40 reviews => no truncation note
+    const vdom40 = new ReviewsPreview({
+      entry: { data: { reviews: fortyFive.slice(0, 40) } }
+    }).render();
+    assert.strictEqual(
+      findNodesByClass(vdom40, "cms-review-archive-note").length,
+      0,
+      "40-review fixture must not render a truncation note"
+    );
+  }
+);
+
 (async () => {
   for (const t of asyncTests) {
     try {
