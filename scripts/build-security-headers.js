@@ -793,23 +793,20 @@ function run() {
     // the deploy with it. Generated here so the two cannot drift apart again.
     "# Deploy-time build tools (sharp and esbuild) live in package.json's\n" +
     "# dependencies, while local lint, format, CMS-schema, and browser-test\n" +
-    "# packages (eslint, prettier, puppeteer, playwright, @sveltia/cms,\n" +
+    "# packages (eslint, prettier, puppeteer-core, playwright, @sveltia/cms,\n" +
     "# happy-dom, etc.) live in devDependencies. Omit devDependencies on\n" +
     "# Netlify so cache-miss deploys install only the sharp + esbuild closure\n" +
     "# and never install or download browsers.\n" +
     "#\n" +
     "# Netlify meters this site in credits, and every build spends them; this\n" +
     "# account's allowance ran out on 2026-09-04. Omitting devDependencies\n" +
-    "# keeps deploy installs minimal without needing browser skip flags here\n" +
-    "# (CI still runs full `npm ci` and sets its own browser skip flags where\n" +
-    "# appropriate). Nothing from node_modules ships to dist/.\n" +
+    "# keeps deploy installs minimal without needing browser skip flags.\n" +
+    "# Nothing from node_modules ships to dist/.\n" +
     "#\n" +
     "# The Node version for this build is pinned in .nvmrc (Netlify reads that\n" +
     "# ahead of every other source), not here -- one source of truth.\n" +
     "[build.environment]\n" +
-    '  NPM_FLAGS = "--omit=dev"\n' +
-    '  PUPPETEER_SKIP_DOWNLOAD = "1"\n' +
-    '  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1"\n\n' +
+    '  NPM_FLAGS = "--omit=dev"\n\n' +
     // ---- deploy-time HTML post-processing: OFF ----
     // See the CLEAN_URL_SKIP comment near the top of this script. Netlify's
     // post-processing re-serialised every page's HTML with single-quoted

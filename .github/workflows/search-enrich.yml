@@ -91,16 +91,14 @@ jobs:
       # NO CHROME. Every step below is Node-only: the site build renders no
       # pages, the enrichment bot makes one HTTPS call, and `npm test` runs the
       # unit pool plus the static QA gate, both of which exclude the
-      # `*.browser.test.js` suites. Setting PUPPETEER_SKIP_DOWNLOAD skips
-      # Puppeteer's ~150MB Chromium download.
+      # `*.browser.test.js` suites. Neither `puppeteer-core` nor `playwright`
+      # downloads browsers during `npm ci`.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: ".nvmrc"
           cache: "npm"
 
       - run: npm ci
-        env:
-          PUPPETEER_SKIP_DOWNLOAD: "true"
 
       # The same build Netlify runs, minus optimize-images (every AVIF/WebP
       # variant is committed and this job must not commit image files) and

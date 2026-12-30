@@ -79,15 +79,14 @@ jobs:
           persist-credentials: false
 
       # No Chrome and no site build: this job reads two versions of five JSON
-      # files, so skip Puppeteer's ~150MB Chromium download.
+      # files, and `npm ci` does not download browsers (`puppeteer-core` and
+      # `playwright` require explicit `playwright install`).
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: ".nvmrc"
           cache: "npm"
 
       - run: npm ci
-        env:
-          PUPPETEER_SKIP_DOWNLOAD: "true"
 
       # The only step that sees the model key. Masking is best-effort --
       # "Because there are multiple ways a secret value can be transformed,
