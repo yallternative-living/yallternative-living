@@ -2485,31 +2485,7 @@
     syncCheckoutButton();
   };
 
-  var modLoads = {};
-  var loadModule = (name, globalName) => {
-    if (root[globalName]) return Promise.resolve(root[globalName]);
-    var mod = cjsReq("./" + name + ".js");
-    if (mod) return Promise.resolve(mod);
-    return (modLoads[name] =
-      modLoads[name] ||
-      new Promise((resolve, reject) => {
-        var s = document.createElement("script");
-        s.src = "/assets/js/" + name + ".js";
-        s.onload = () => {
-          if (root[globalName]) resolve(root[globalName]);
-          else {
-            modLoads[name] = null;
-            reject(new Error("Unavailable"));
-          }
-        };
-        s.onerror = (e) => {
-          modLoads[name] = null;
-          s.parentNode?.removeChild?.(s);
-          reject(e);
-        };
-        document.head.appendChild(s);
-      }));
-  };
+  var loadModule = (name, globalName) => utils.loadModule(name, globalName);
 
   var lastExpressCtx = null;
 

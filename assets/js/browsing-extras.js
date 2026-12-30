@@ -23,6 +23,7 @@
     cardHasPicker,
     isSoldOutProduct,
     i18nTr,
+    ensureCss,
     onLang
   }) => {
     var tr = typeof i18nTr === "function" ? i18nTr : (k, v, fb) => fb;
@@ -180,96 +181,10 @@
     var MAX_RECENTLY_VIEWED = 8;
     var recentlyViewedCache = null;
     var renderedIds = new Set();
-    var rvStylesheetState = "idle";
-    var rvStylesheetCallbacks = [];
-
-    var flushRecentlyViewedStylesheet = () => {
-      rvStylesheetState = "ready";
-      var callbacks = rvStylesheetCallbacks.splice(0, rvStylesheetCallbacks.length);
-      for (var i = 0; i < callbacks.length; i++) {
-        callbacks[i]();
-      }
-    };
 
     var ensureRecentlyViewedStylesheet = (onReady) => {
-      if (
-        typeof document === "undefined" ||
-        !document.head ||
-        typeof document.createElement !== "function"
-      ) {
-        onReady();
-        return;
-      }
-
-      var selector = 'link[rel="stylesheet"][href="' + RECENTLY_VIEWED_CSS_HREF + '"]';
-      var existing =
-        typeof document.head.querySelector === "function"
-          ? document.head.querySelector(selector)
-          : null;
-      if (!existing && typeof document.querySelector === "function") {
-        existing = document.querySelector(selector);
-      }
-
-      if (existing) {
-        if (
-          rvStylesheetState === "ready" ||
-          existing.sheet ||
-          (existing.dataset && existing.dataset.ylLoaded === "true")
-        ) {
-          rvStylesheetState = "ready";
-          onReady();
-          return;
-        }
-        rvStylesheetCallbacks.push(onReady);
-        if (rvStylesheetState !== "loading") {
-          rvStylesheetState = "loading";
-          var onExistingLoad = () => {
-            if (existing.dataset) existing.dataset.ylLoaded = "true";
-            flushRecentlyViewedStylesheet();
-          };
-          var onExistingError = () => {
-            rvStylesheetState = "idle";
-            if (existing.parentNode) existing.parentNode.removeChild(existing);
-            var cbs = rvStylesheetCallbacks.splice(0, rvStylesheetCallbacks.length);
-            for (var i = 0; i < cbs.length; i++) cbs[i]();
-          };
-          if (typeof existing.addEventListener === "function") {
-            existing.addEventListener("load", onExistingLoad, { once: true });
-            existing.addEventListener("error", onExistingError, { once: true });
-          } else {
-            onExistingLoad();
-          }
-        }
-        return;
-      }
-
-      rvStylesheetState = "loading";
-      rvStylesheetCallbacks.push(onReady);
-
-      var link = document.createElement("link");
-      link.rel = "stylesheet";
-      link.href = RECENTLY_VIEWED_CSS_HREF;
-      if (typeof link.setAttribute === "function") {
-        link.setAttribute("rel", "stylesheet");
-        link.setAttribute("href", RECENTLY_VIEWED_CSS_HREF);
-      }
-      var onLoad = () => {
-        if (link.dataset) link.dataset.ylLoaded = "true";
-        flushRecentlyViewedStylesheet();
-      };
-      var onError = () => {
-        rvStylesheetState = "idle";
-        if (link.parentNode) link.parentNode.removeChild(link);
-        var cbs = rvStylesheetCallbacks.splice(0, rvStylesheetCallbacks.length);
-        for (var i = 0; i < cbs.length; i++) cbs[i]();
-      };
-      if (typeof link.addEventListener === "function") {
-        link.addEventListener("load", onLoad, { once: true });
-        link.addEventListener("error", onError, { once: true });
-      } else {
-        onLoad();
-      }
-      document.head.appendChild(link);
+      if (typeof ensureCss === "function") ensureCss(RECENTLY_VIEWED_CSS_HREF, null, onReady);
+      else onReady();
     };
 
     var getRecentlyViewed = () => {
@@ -367,10 +282,8 @@
       }
 
       renderedIds = new Set(displayList.map((item) => item.id));
-      if (rvStylesheetState !== "ready") {
-        targetSection.hidden = true;
-        targetSection.setAttribute("hidden", "");
-      }
+      targetSection.hidden = true;
+      targetSection.setAttribute("hidden", "");
       ensureRecentlyViewedStylesheet(() => {
         if (renderedIds.size < 2) return;
         targetSection.hidden = false;
@@ -657,8 +570,6 @@
       _reset: () => {
         recentlyViewedCache = null;
         renderedIds.clear();
-        rvStylesheetState = "idle";
-        rvStylesheetCallbacks = [];
       }
     };
   };

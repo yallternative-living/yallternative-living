@@ -2673,27 +2673,18 @@
     if (cached) return Promise.resolve(cached);
     return (modLoads[name] =
       modLoads[name] ||
-      new Promise(function (resolve, reject) {
-        if (typeof document === "undefined" || !document.head) {
-          modLoads[name] = null;
-          reject(new Error("Unavailable"));
-          return;
-        }
-        var s = document.createElement("script");
-        var fail = function (e) {
-          modLoads[name] = null;
-          if (s.parentNode) s.parentNode.removeChild(s);
-          reject(e || new Error("Unavailable"));
-        };
-        s.src = "/assets/js/" + name + ".js";
-        s.onload = function () {
+      utils.loadModule(name, globalName).then(
+        function () {
           var inst = getMod(name, globalName);
-          if (inst) resolve(inst);
-          else fail();
-        };
-        s.onerror = fail;
-        document.head.appendChild(s);
-      }));
+          if (inst) return inst;
+          modLoads[name] = null;
+          throw new Error("Unavailable");
+        },
+        function (e) {
+          modLoads[name] = null;
+          throw e || new Error("Unavailable");
+        }
+      ));
   }
 
   function showModuleLoadNotice(host, onRetry) {

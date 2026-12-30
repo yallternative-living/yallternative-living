@@ -111,44 +111,87 @@
     typeof module !== "undefined" && module.exports && typeof require === "function"
       ? require
       : null;
-  var modLoads = {};
   var SPANISH_SEARCH_ALIASES = {};
   var searchIndexLoadPromise = null;
   var globalSearch = null;
   var globalSearchModalReady = false;
   function loadLazyModule(name, globalName) {
-    if (typeof window !== "undefined" && window[globalName]) {
-      return Promise.resolve(window[globalName]);
+    return utils.loadModule(name, globalName, { v: "2.0" });
+  }
+
+  var cssLoads = Object.create(null);
+  function ensureCss(href, opts, cb) {
+    if (typeof opts === "function") {
+      cb = opts;
+      opts = null;
     }
-    if (cjsReq) {
-      var mod = cjsReq("./" + name + ".js");
-      if (mod) return Promise.resolve(mod);
+    var doc = typeof document !== "undefined" ? document : null;
+    var head =
+      doc && (doc.head || (doc.getElementsByTagName && doc.getElementsByTagName("head")[0]));
+    if (!head || typeof doc.createElement !== "function") {
+      if (typeof cb === "function") cb();
+      return;
     }
-    if (typeof document === "undefined" || typeof document.createElement !== "function") {
-      return Promise.reject(new Error("Unavailable"));
+    var id = opts && opts.id;
+    var sel = 'link[rel="stylesheet"][href="' + href + '"]';
+    var el =
+      (id && doc.getElementById && doc.getElementById(id)) ||
+      (head.querySelector && head.querySelector(sel)) ||
+      (doc.querySelector && doc.querySelector(sel)) ||
+      null;
+    var entry = cssLoads[href];
+    if (el && ((entry && entry.st === 2) || el.sheet || (el.dataset && el.dataset.ylLoaded))) {
+      cssLoads[href] = { st: 2, cbs: [] };
+      if (typeof cb === "function") cb();
+      return;
     }
-    return (modLoads[name] =
-      modLoads[name] ||
-      new Promise(function (resolve, reject) {
-        var s = document.createElement("script");
-        s.src = "/assets/js/" + name + ".js?v=2.0";
-        s.async = true;
-        s.onload = function () {
-          if (typeof window !== "undefined" && window[globalName]) {
-            resolve(window[globalName]);
-          } else {
-            modLoads[name] = null;
-            if (s.parentNode) s.parentNode.removeChild(s);
-            reject(new Error("Unavailable"));
-          }
-        };
-        s.onerror = function (e) {
-          modLoads[name] = null;
-          if (s.parentNode) s.parentNode.removeChild(s);
-          reject(e);
-        };
-        (document.head || document.body || document.documentElement).appendChild(s);
-      }));
+    if (!entry) entry = cssLoads[href] = { st: 0, cbs: [] };
+    if (typeof cb === "function") entry.cbs.push(cb);
+    if (entry.st === 1 && el) return;
+    entry.st = 1;
+    var isNew = !el;
+    if (isNew) {
+      el = doc.createElement("link");
+      if (id) el.id = id;
+      el.rel = "stylesheet";
+      el.href = href;
+      if (typeof el.setAttribute === "function") {
+        if (id) el.setAttribute("id", id);
+        el.setAttribute("rel", "stylesheet");
+        el.setAttribute("href", href);
+      }
+    }
+    var done = function (ok) {
+      entry.st = ok ? 2 : 0;
+      if (ok) {
+        if (el.dataset) el.dataset.ylLoaded = "1";
+      } else {
+        if (cssLoads[href] === entry) delete cssLoads[href];
+        if (el.parentNode) el.parentNode.removeChild(el);
+      }
+      var cbs = entry.cbs.splice(0);
+      for (var i = 0; i < cbs.length; i++) cbs[i]();
+    };
+    if (typeof el.addEventListener === "function") {
+      el.addEventListener(
+        "load",
+        function () {
+          done(true);
+        },
+        { once: true }
+      );
+      el.addEventListener(
+        "error",
+        function () {
+          done(false);
+        },
+        { once: true }
+      );
+      if (isNew) head.appendChild(el);
+    } else {
+      if (isNew) head.appendChild(el);
+      done(true);
+    }
   }
 
   function notifyLazyLoadError(msg) {
@@ -8071,6 +8114,7 @@
         cardHasPicker: cardHasPicker,
         isSoldOutProduct: isSoldOutProduct,
         i18nTr: i18nTr,
+        ensureCss: ensureCss,
         onLang: function (cb) {
           if (typeof document !== "undefined") {
             document.addEventListener("yl-language-changed", cb);
@@ -8238,7 +8282,8 @@
       priceHTML: priceHTML,
       cardPriceHTML: cardPriceHTML,
       a11y: a11y,
-      focusElementFallback: focusElementFallback
+      focusElementFallback: focusElementFallback,
+      ensureCss: ensureCss
     });
   })();
   function getCompareIds() {
@@ -8683,6 +8728,7 @@
         wishUndoState = null;
         wishStatusMessage = "";
         cachedTheme = null;
+        cssLoads = Object.create(null);
         utils?.resetProductMapCache?.();
         if (globalSearch && globalSearch._reset) globalSearch._reset();
         if (browsingExtras && browsingExtras._reset) browsingExtras._reset();
