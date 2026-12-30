@@ -7842,6 +7842,14 @@ dialog.global-search-modal::backdrop {
 :root {
   --injected-bar-h: 38px;
 }
+/* Match the 44px touch-target min-height set on .announcement-bar above so the
+   pre-JS body reservation does not shift 6px down when announcementBar() runs
+   after first paint on mobile/touch viewports. */
+@media (max-width: 1024px), (pointer: coarse) {
+  :root {
+    --injected-bar-h: var(--touch-target-min);
+  }
+}
 body:not(:has(.announcement-bar)) {
   padding-top: var(--injected-bar-h);
 }
