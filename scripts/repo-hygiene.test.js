@@ -576,6 +576,12 @@ console.log("\n3. .github/ workflow and action pins & routing");
     ),
     "qa job is gated on main pushes or non-doc changes"
   );
+  assert(
+    /\nconcurrency:\n\s+group: qa-\$\{\{ github\.ref \}\}\n\s+cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/.test(
+      testYml
+    ),
+    "test.yml scopes cancel-in-progress to pull_request events"
+  );
 
   assert(
     searchEnrichYml.includes(`actions/setup-node@${EXPECTED_SETUP_NODE_SHA}`),

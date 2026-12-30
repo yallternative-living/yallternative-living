@@ -43,8 +43,8 @@ name: QA checks
 #   * doc-hygiene: doc-only PRs run only the fast zero-install hygiene gate
 #     (node scripts/qa-check.js --hygiene-only) and skip npm ci, lint, unit,
 #     and browser suites.
-#   * concurrency: a newer push cancels the older in-progress run instead of
-#     letting both finish.
+#   * concurrency: pull requests cancel stale in-progress runs, while main
+#     pushes queue so active verification finishes.
 #   * path filtering (changes job): separates routine content/data edits from
 #     core frontend/worker/script changes using dorny/paths-filter. The filter
 #     must list everything that changes what the browser gates see -- a
@@ -79,7 +79,7 @@ on:
 
 concurrency:
   group: qa-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # Least privilege for the GITHUB_TOKEN handed to every job. No job here pushes,
 # comments or publishes; they check out and run tests. Without this block the
