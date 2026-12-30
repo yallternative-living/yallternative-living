@@ -25,7 +25,9 @@ const fs = require("fs");
 const nodeCrypto = require("crypto");
 const vm = require("vm");
 const { DatabaseSync } = require("node:sqlite");
-const { makeD1, makeNamespace } = require("./lib/d1-emulator.js");
+const { makeD1 } = require("./lib/d1-emulator.js");
+const { createIpGenerator, createWorkerEnvFactory } = require("./lib/worker-test-env.js");
+const { createMockElement } = require("./lib/mock-dom.js");
 
 const ROOT = path.join(__dirname, "..");
 
@@ -108,35 +110,20 @@ const mockCatalog = {
 
 const mockContent = { site: { loyaltyPointsPerDollar: 2, welcomeCode: "YALL10" } };
 
-let ipCounter = 0;
-
 /** A unique client IP per request, so one test's rate limit is not another's. */
-function freshIp() {
-  ipCounter += 1;
-  return `203.0.113.${ipCounter % 250}`;
-}
+const freshIp = createIpGenerator("203.0.113");
 
-async function makeEnv(overrides = {}) {
-  const { GiftCardLedger } = await import("../workers/state/gift-card-ledger.js");
-  const { RateLimitCounter } = await import("../workers/state/rate-limit.js");
-  const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
-  resetSchemaMemo();
-  const db = makeD1(new DatabaseSync(":memory:"));
-  await applyMigrations(db);
-  return {
+const makeEnv = createWorkerEnvFactory({
+  defaults: {
     SITE_ORIGIN: SITE,
     STRIPE_SECRET_KEY: "sk_test_retention",
     STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
     RESEND_API_KEY: "re_test_retention",
     MAGIC_LINK_SECRET: SIGNING_SECRET,
     STRIPE_WELCOME_COUPON_ID: "coupon_welcome_10",
-    STRIPE_BIRTHDAY_COUPON_ID: "coupon_five_off",
-    STATE_DB: db,
-    GIFT_CARD_LEDGER: makeNamespace(GiftCardLedger),
-    RATE_LIMIT_COUNTER: makeNamespace(RateLimitCounter),
-    ...overrides
-  };
-}
+    STRIPE_BIRTHDAY_COUPON_ID: "coupon_five_off"
+  }
+});
 
 /**
  * Swap global.fetch for a recorder that answers products.json, content.json,
@@ -3543,55 +3530,23 @@ async function testFrontEnd() {
     fs.readFileSync(path.join(ROOT, "assets", "data", "locales", "es.json"), "utf8")
   ).phrases;
 
-  function makeClassList(initial) {
-    const set = new Set(initial || []);
-    return {
-      add: (c) => set.add(c),
-      remove: (c) => set.delete(c),
-      contains: (c) => set.has(c),
-      toggle: (c, force) => {
-        if (force === undefined) {
-          if (set.has(c)) {
-            set.delete(c);
-            return false;
-          }
-          set.add(c);
-          return true;
-        }
-        if (force) set.add(c);
-        else set.delete(c);
-        return Boolean(force);
-      }
-    };
-  }
-
   function makeEl(id, opts = {}) {
-    const listeners = {};
-    const attrs = {};
-    return {
-      id: id || "",
-      hidden: Boolean(opts.hidden),
-      style: { display: opts.display || "" },
-      textContent: opts.textContent || "",
-      value: opts.value || "",
-      disabled: false,
-      classList: makeClassList(opts.classes),
-      setAttribute: (k, v) => {
-        attrs[k] = String(v);
-      },
-      getAttribute: (k) => (Object.hasOwn(attrs, k) ? attrs[k] : null),
-      removeAttribute: (k) => {
-        delete attrs[k];
-      },
-      focus: () => {},
-      addEventListener: (type, fn) => {
-        (listeners[type] = listeners[type] || []).push(fn);
-      },
-      dispatch: (type, ev) => {
-        (listeners[type] || []).forEach((fn) => fn(ev || { preventDefault: () => {} }));
-      },
-      querySelector: opts.querySelector || (() => null)
-    };
+    const el = createMockElement("div", {
+      overrides: {
+        value: opts.value || "",
+        disabled: false,
+        dispatch(type, ev) {
+          this.dispatchEvent(ev ? Object.assign({ type }, ev) : { type, preventDefault: () => {} });
+        },
+        querySelector: opts.querySelector || (() => null)
+      }
+    });
+    if (id) el.id = id;
+    if (opts.hidden) el.hidden = true;
+    el.style.display = opts.display || "";
+    if (opts.textContent) el.textContent = opts.textContent;
+    if (opts.classes) el.classList.add(...opts.classes);
+    return el;
   }
 
   function runWelcomeSandbox({ fetchImpl, search = "", ylContent = {}, withSpanish = false }) {

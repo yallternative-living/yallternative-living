@@ -50,7 +50,9 @@ async function test(name, fn) {
     await import("../workers/state/stripe-orders.js");
   const { normalizeDelivery } = await import("../workers/state/orders.js");
   const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
-  const { buyerOrderConfirmationEmail } = await import("../workers/routes/stripe-webhook.js");
+  const { buyerOrderConfirmationEmail, workshopGoogleCalendarUrl } =
+    await import("../workers/routes/stripe-webhook.js");
+  const { workshopReminderEmail } = await import("../workers/routes/workshop-reminders.js");
   const { handleOrderSummary } = await import("../workers/routes/order-summary.js");
   const workerMod = await import("../workers/checkout.js");
   const worker = workerMod.default;
@@ -472,6 +474,84 @@ async function test(name, fn) {
     assert(mail.html.includes("https://yallternativeliving.com/events.html"));
     assert(mail.text.includes("https://yallternativeliving.com/events.html"));
     assert(!mail.html.includes("Digital delivery"));
+  });
+
+  await test("workshopGoogleCalendarUrl preserves prefix date parsing, fallbacks, and parity across confirmation and reminder emails", () => {
+    assert.strictEqual(workshopGoogleCalendarUrl(null), "");
+    assert.strictEqual(workshopGoogleCalendarUrl({ date: "not-a-date" }), "");
+
+    const isoWorkshop = {
+      id: "salve-iso-2026",
+      name: "Herbal Salve Workshop",
+      date: "2026-12-11T14:00:00-05:00",
+      endDate: "2026-12-12T16:30:00-05:00",
+      dateLabel: "Dec 11–12, 2026 · 2pm",
+      note: "Bring an apron.",
+      venue: "Half Rooted",
+      address: "1419 Wade Hampton Blvd",
+      location: "Greenville, SC",
+      zip: "29609"
+    };
+    const isoUrl = workshopGoogleCalendarUrl(isoWorkshop);
+    const parsedIso = new URL(isoUrl);
+    assert.strictEqual(parsedIso.searchParams.get("action"), "TEMPLATE");
+    assert.strictEqual(
+      parsedIso.searchParams.get("text"),
+      "Herbal Salve Workshop — Y'allternative Living"
+    );
+    assert.strictEqual(parsedIso.searchParams.get("dates"), "20261211/20261213");
+    assert.strictEqual(
+      parsedIso.searchParams.get("details"),
+      "When: Dec 11–12, 2026 · 2pm\n\nBring an apron."
+    );
+    assert.strictEqual(
+      parsedIso.searchParams.get("location"),
+      "Half Rooted, 1419 Wade Hampton Blvd, Greenville, SC 29609"
+    );
+
+    const minimalWorkshop = {
+      id: "minimal-ws-2026",
+      date: "2026-12-15T18:00:00Z",
+      endDate: "invalid-end"
+    };
+    const minimalUrl = workshopGoogleCalendarUrl(minimalWorkshop);
+    const parsedMinimal = new URL(minimalUrl);
+    assert.strictEqual(parsedMinimal.searchParams.get("text"), "Y'allternative Living Workshop");
+    assert.strictEqual(parsedMinimal.searchParams.get("dates"), "20261215/20261216");
+    assert.strictEqual(
+      parsedMinimal.searchParams.get("details"),
+      "Your reserved workshop seat with Y'allternative Living."
+    );
+    assert.strictEqual(parsedMinimal.searchParams.get("location"), "Landrum, SC");
+
+    const confirmMail = buyerOrderConfirmationEmail(
+      {
+        id: "cs_test_ws_cal_01",
+        amount_total: 6000,
+        currency: "usd",
+        metadata: { workshop_ids: isoWorkshop.id },
+        total_details: { amount_discount: 0, amount_shipping: 0, amount_tax: 0 }
+      },
+      [
+        {
+          description: isoWorkshop.name + " (Ticket)",
+          quantity: 1,
+          amount_total: 6000,
+          price: { product: { metadata: { yl_product_id: "ticket-" + isoWorkshop.id } } }
+        }
+      ],
+      { workshopEvents: [isoWorkshop] }
+    );
+    assert(
+      confirmMail.text.includes(`Add to Google Calendar: ${isoUrl}`),
+      "confirmation email uses identical workshopGoogleCalendarUrl"
+    );
+
+    const reminderMail = workshopReminderEmail(isoWorkshop, "WS999999");
+    assert(
+      reminderMail.text.includes(isoUrl),
+      "reminder email uses identical workshopGoogleCalendarUrl"
+    );
   });
 
   await test("buyerOrderConfirmationEmail keeps gift-card-only orders on Digital delivery", () => {

@@ -619,6 +619,12 @@ const CLAIM_EXEMPT = {
   "auto.troubleBreathingSwellingOf.6f4f12": {
     es: ["dolor"],
     reason: "safety.html emergency 911 warning for chest pain ('chest pain')"
+  },
+  "compare.allergens": {
+    es: ["alérgen"],
+    reason:
+      "compare modal row header reads 'Allergens & Sensitivities' in English -- a product " +
+      "allergen disclosure label, not an 'allergen-free' cosmetic claim"
   }
 };
 

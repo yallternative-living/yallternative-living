@@ -1142,12 +1142,4 @@
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;
   }
-})(
-  typeof window !== "undefined"
-    ? window
-    : typeof self !== "undefined"
-      ? self
-      : typeof globalThis !== "undefined"
-        ? globalThis
-        : this
-);
+})(typeof window !== "undefined" ? window : typeof self !== "undefined" ? self : globalThis);

@@ -3279,6 +3279,19 @@
   // 5. ReviewsPreview (assets/data/site-reviews.json)
   // =========================================================================
 
+  var PREVIEW_REVIEW_MONTHS = "JanFebMarAprMayJunJulAugSepOctNovDec";
+
+  function formatPreviewReviewDate(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(safeString(iso));
+    if (!m) return "";
+    var y = +m[1];
+    var mo = +m[2];
+    var day = +m[3];
+    var max = mo - 2 ? 30 + ((mo + (mo > 7)) & 1) : y % 4 || (!(y % 100) && y % 400) ? 28 : 29;
+    if (!mo || mo > 12 || !day || day > max) return "";
+    return PREVIEW_REVIEW_MONTHS.slice(mo * 3 - 3, mo * 3) + " " + m[1];
+  }
+
   var ReviewsPreview = createPreviewClass({
     subscribeCatalog: true,
 
@@ -3286,19 +3299,25 @@
       var self = this;
       var data = resolveEntryData(this.props);
 
-      var reviews = Array.isArray(data.reviews)
-        ? data.reviews
-            .filter(function (r) {
-              return r && typeof r === "object";
-            })
-            .slice(0, MAX_LIST_ITEMS)
+      var allReviews = Array.isArray(data.reviews)
+        ? data.reviews.filter(function (r) {
+            return r && typeof r === "object";
+          })
         : [];
 
       var sum = 0;
-      reviews.forEach(function (r) {
+      allReviews.forEach(function (r) {
         sum += clampRating(r.rating);
       });
-      var avg = reviews.length > 0 ? sum / reviews.length : 5;
+      var avg = allReviews.length > 0 ? sum / allReviews.length : 5;
+
+      var sortedReviews = allReviews.slice().sort(function (a, b) {
+        var bDate = safeString(b.date);
+        var aDate = safeString(a.date);
+        return bDate < aDate ? -1 : bDate > aDate ? 1 : 0;
+      });
+      var visibleReviews = sortedReviews.slice(0, MAX_LIST_ITEMS);
+      var hiddenCount = allReviews.length - visibleReviews.length;
 
       return renderPreviewShell(
         this,
@@ -3314,17 +3333,17 @@
                 renderStarsNode(avg),
                 avg.toFixed(1) +
                   " average across " +
-                  reviews.length +
-                  (reviews.length === 1 ? " review" : " reviews")
+                  allReviews.length +
+                  (allReviews.length === 1 ? " review" : " reviews")
               )
             ),
-            reviews.length > 0
+            visibleReviews.length > 0
               ? hDiv(
                   "cms-card-grid",
-                  reviews.map(function (r, idx) {
+                  visibleReviews.map(function (r, idx) {
                     var reviewer = safeString(r.name, "Anonymous");
                     var text = safeString(r.text, "");
-                    var dateStr = safeString(r.date);
+                    var dateStr = formatPreviewReviewDate(r.date);
                     var ownerReply = safeString(r.ownerReply);
                     var prodId = safeString(r.productId);
                     var linkedProd = prodId ? resolveProductById(prodId) : null;
@@ -3388,14 +3407,26 @@
                       ownerReply
                         ? hDiv(
                             "cms-owner-reply",
-                            h("strong", null, "Savanna replied: "),
-                            ownerReply
+                            hP("cms-owner-reply-label", "Reply from Savanna"),
+                            h("p", null, ownerReply)
                           )
                         : null
                     );
                   })
                 )
-              : hP("cms-muted-note", "No customer reviews added yet.")
+              : hP("cms-muted-note", "No customer reviews added yet."),
+            hiddenCount > 0
+              ? hP(
+                  "cms-review-archive-note",
+                  "+" +
+                    hiddenCount +
+                    " more " +
+                    (hiddenCount === 1 ? "review" : "reviews") +
+                    " · Preview displays the " +
+                    MAX_LIST_ITEMS +
+                    " most recent"
+                )
+              : null
           )
         )
       );
@@ -3443,7 +3474,7 @@
       title: "Sitewide & Content",
       flags: [
         { key: "enableLiveChat", label: "Live Chat (Tawk.to)", defaultOn: false },
-        { key: "enableJournal", label: "Journal (Blog)" },
+        { key: "enableJournal", label: "Journal (Blog)", defaultOn: false },
         { key: "enableSocialFeed", label: "Social Feed" },
         { key: "enableCountdownTicker", label: "Event Countdown" },
         { key: "enableDispatchCountdown", label: "Shipping Cutoff", defaultOn: false },
@@ -4451,7 +4482,17 @@
     );
   }
 
-  function renderContentJournalSection(journal) {
+  function renderContentJournalSection(journal, site) {
+    var siteObj = safeObj(site);
+    var journalOn = isSiteFlagOn(siteObj, { key: "enableJournal", defaultOn: false });
+    var disabledBannerEl = !journalOn
+      ? hDiv(
+          { className: "cms-banner-bar cms-banner-draft", role: "status" },
+          h("strong", null, "Journal is turned off — "),
+          "The Journal page, posts, navigation link, and RSS feed stay hidden until Site · Show the Journal (blog) is enabled under Switches & branding."
+        )
+      : null;
+
     var navLabels = [
       safeString(journal.backLabel),
       safeString(journal.newerLabel),
@@ -4464,6 +4505,7 @@
         title: safeString(journal.title, "Journal"),
         props: { "data-content-section": "journal" }
       },
+      disabledBannerEl,
       safeString(journal.lede) ? hP("cms-hero-sub", safeString(journal.lede)) : null,
       navLabels.length > 0
         ? hDiv(
@@ -4703,7 +4745,9 @@
           show("orders") ? renderContentOrdersSection(safeObj(data.orders)) : null,
           show("contact") ? renderContentContactSection(safeObj(data.contact), getAsset) : null,
           show("faq") ? renderContentFaqSection(safeObj(data.faq)) : null,
-          show("journal") ? renderContentJournalSection(safeObj(data.journal)) : null,
+          show("journal")
+            ? renderContentJournalSection(safeObj(data.journal), safeObj(data.site))
+            : null,
           show("search") ? renderContentSearchSection(safeObj(data.search)) : null,
           show("legal") ? renderContentLegalSection(safeObj(data.legal)) : null
         )

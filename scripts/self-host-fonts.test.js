@@ -1,5 +1,6 @@
 const fs = require("fs");
-const https = require("https");
+const os = require("os");
+const path = require("path");
 const { getJson, download } = require("./self-host-fonts.js");
 
 let passed = 0;
@@ -22,163 +23,164 @@ function eq(actual, expected, msg) {
 
 async function testGetJson() {
   console.log("\n--- getJson ---");
-  const originalGet = https.get;
-
-  // 1. Success (200 OK, valid JSON)
-  https.get = (url, options, callback) => {
-    eq(options.headers["User-Agent"], "yallternative-living", "Sends User-Agent header");
-    const res = {
-      statusCode: 200,
-      on: (event, handler) => {
-        if (event === "data") handler('{"foo":"bar"}');
-        if (event === "end") handler();
-      }
-    };
-    callback(res);
-    return { on: () => {} }; // Mock request object
-  };
+  const originalFetch = global.fetch;
 
   try {
-    const data = await getJson("https://example.com/api");
-    eq(data.foo, "bar", "Resolves parsed JSON on 200 OK");
-  } catch (err) {
-    fail("Unexpected rejection on 200 OK: " + err.message);
-  }
-
-  // 2. HTTP Error (Non-200)
-  https.get = (_url, _options, callback) => {
-    const res = {
-      statusCode: 404,
-      on: (event, handler) => {
-        if (event === "end") handler();
-      }
+    // 1. Success (200 OK, valid JSON)
+    global.fetch = async (url, options) => {
+      eq(url, "https://example.com/api", "Passes target URL to fetch");
+      eq(options.headers["User-Agent"], "yallternative-living", "Sends User-Agent header");
+      eq(options.signal instanceof AbortSignal, true, "Passes AbortSignal timeout to fetch");
+      return {
+        status: 200,
+        json: async () => ({ foo: "bar" })
+      };
     };
-    callback(res);
-    return { on: () => {} };
-  };
 
-  try {
-    await getJson("https://example.com/api");
-    fail("Should have rejected on 404");
-  } catch (err) {
-    eq(err.message, "Status 404", "Rejects with status code error on non-200");
-  }
+    try {
+      const data = await getJson("https://example.com/api");
+      eq(data.foo, "bar", "Resolves parsed JSON on 200 OK");
+    } catch (err) {
+      fail("Unexpected rejection on 200 OK: " + err.message);
+    }
 
-  // 3. JSON Parse Error
-  https.get = (_url, _options, callback) => {
-    const res = {
-      statusCode: 200,
-      on: (event, handler) => {
-        if (event === "data") handler("invalid json");
-        if (event === "end") handler();
-      }
+    // 2. HTTP Error (Non-200)
+    global.fetch = async () => ({
+      status: 404,
+      json: async () => ({})
+    });
+
+    try {
+      await getJson("https://example.com/api");
+      fail("Should have rejected on 404");
+    } catch (err) {
+      eq(err.message, "Status 404", "Rejects with status code error on non-200");
+    }
+
+    // 3. JSON Parse Error
+    global.fetch = async () => ({
+      status: 200,
+      json: async () => JSON.parse("invalid json")
+    });
+
+    try {
+      await getJson("https://example.com/api");
+      fail("Should have rejected on invalid JSON");
+    } catch (err) {
+      ok("Rejects on invalid JSON parsing: " + err.name);
+    }
+
+    // 4. Network Error
+    global.fetch = async () => {
+      throw new Error("Network failure");
     };
-    callback(res);
-    return { on: () => {} };
-  };
 
-  try {
-    await getJson("https://example.com/api");
-    fail("Should have rejected on invalid JSON");
-  } catch (err) {
-    ok("Rejects on invalid JSON parsing: " + err.name);
+    try {
+      await getJson("https://example.com/api");
+      fail("Should have rejected on network error");
+    } catch (err) {
+      eq(err.message, "Network failure", "Rejects on request error");
+    }
+  } finally {
+    global.fetch = originalFetch;
   }
-
-  // 4. Network Error
-  https.get = () => {
-    return {
-      on: (event, handler) => {
-        if (event === "error") handler(new Error("Network failure"));
-      }
-    };
-  };
-
-  try {
-    await getJson("https://example.com/api");
-    fail("Should have rejected on network error");
-  } catch (err) {
-    eq(err.message, "Network failure", "Rejects on request error");
-  }
-
-  https.get = originalGet;
 }
 
 async function testDownload() {
   console.log("\n--- download ---");
-  const originalGet = https.get;
-  const originalCreateWriteStream = fs.createWriteStream;
-  const originalUnlink = fs.unlink;
+  const originalFetch = global.fetch;
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "self-host-fonts-test-"));
 
-  let streamClosed = false;
-  let unlinkedFile = null;
+  try {
+    // 1. Success (200 OK)
+    const expectedBytes = Buffer.from([0x77, 0x4f, 0x46, 0x32, 0x00, 0x01]);
+    const okDest = path.join(tmpDir, "font-ok.woff2");
 
-  fs.createWriteStream = () => ({
-    on: (event, handler) => {
-      if (event === "finish") setTimeout(handler, 0); // Simulate async finish
-    },
-    close: (cb) => {
-      streamClosed = true;
-      if (cb) cb();
+    global.fetch = async (url, options) => {
+      eq(url, "https://example.com/font.woff2", "Passes download URL to fetch");
+      eq(options.signal instanceof AbortSignal, true, "Passes AbortSignal timeout to download");
+      return {
+        status: 200,
+        arrayBuffer: async () =>
+          expectedBytes.buffer.slice(
+            expectedBytes.byteOffset,
+            expectedBytes.byteOffset + expectedBytes.byteLength
+          )
+      };
+    };
+
+    try {
+      await download("https://example.com/font.woff2", okDest);
+      ok("Resolves on 200 OK");
+      eq(fs.existsSync(okDest), true, "Creates destination file on 200 OK");
+      eq(
+        fs.readFileSync(okDest).equals(expectedBytes),
+        true,
+        "Writes exact downloaded bytes to destination file"
+      );
+    } catch (err) {
+      fail("Unexpected rejection on 200 OK: " + err.message);
     }
-  });
 
-  fs.unlink = (dest, cb) => {
-    unlinkedFile = dest;
-    if (cb) cb();
-  };
+    // 2. HTTP Error (Non-200)
+    const errDest = path.join(tmpDir, "font-403.woff2");
+    global.fetch = async () => ({
+      status: 403
+    });
 
-  // 1. Success (200 OK)
-  https.get = (_url, callback) => {
-    const res = {
-      statusCode: 200,
-      pipe: () => {} // Mock piping
+    try {
+      await download("https://example.com/font.woff2", errDest);
+      fail("Should have rejected on 403");
+    } catch (err) {
+      eq(
+        err.message,
+        "HTTP 403 for https://example.com/font.woff2",
+        "Rejects with HTTP error on non-200"
+      );
+      eq(fs.existsSync(errDest), false, "Does not create destination file on non-200");
+    }
+
+    // 3. Network Error
+    const netDest = path.join(tmpDir, "font-neterr.woff2");
+    global.fetch = async () => {
+      throw new Error("Connection reset");
     };
-    callback(res);
-    return { on: () => {} };
-  };
 
-  try {
-    await download("https://example.com/font.woff2", "/fake/path");
-    ok("Resolves on 200 OK stream finish");
-    eq(streamClosed, true, "File stream is closed after success");
-  } catch (err) {
-    fail("Unexpected rejection on 200 OK: " + err.message);
-  }
+    try {
+      await download("https://example.com/font.woff2", netDest);
+      fail("Should have rejected on network error");
+    } catch (err) {
+      eq(err.message, "Connection reset", "Rejects on request error");
+      eq(fs.existsSync(netDest), false, "Does not create destination file on network error");
+    }
 
-  // 2. HTTP Error (Non-200)
-  https.get = (_url, callback) => {
-    const res = { statusCode: 403 };
-    callback(res);
-    return { on: () => {} };
-  };
+    // 4. Write Error & Cleanup
+    const writeErrDest = path.join(tmpDir, "font-writeerr.woff2");
+    const originalWriteFile = fs.promises.writeFile;
 
-  try {
-    await download("https://example.com/font.woff2", "/fake/path");
-    fail("Should have rejected on 403");
-  } catch (err) {
-    ok("Rejects with HTTP error on non-200: " + err.message);
-  }
+    global.fetch = async () => ({
+      status: 200,
+      arrayBuffer: async () => new Uint8Array([1, 2, 3]).buffer
+    });
 
-  // 3. Network Error & Cleanup
-  https.get = () => {
-    return {
-      on: (event, handler) => {
-        if (event === "error") handler(new Error("Connection reset"));
-      }
+    fs.promises.writeFile = async (dest) => {
+      fs.writeFileSync(dest, "partial");
+      throw new Error("Disk full");
     };
-  };
 
-  try {
-    await download("https://example.com/font.woff2", "/fake/path");
-    fail("Should have rejected on network error");
-  } catch (err) {
-    eq(err.message, "Connection reset", "Rejects on request error");
-    eq(unlinkedFile, "/fake/path", "Unlinks destination file on error");
+    try {
+      await download("https://example.com/font.woff2", writeErrDest);
+      fail("Should have rejected on write error");
+    } catch (err) {
+      eq(err.message, "Disk full", "Rethrows original write error");
+      eq(fs.existsSync(writeErrDest), false, "Unlinks partial destination file on write error");
+    } finally {
+      fs.promises.writeFile = originalWriteFile;
+    }
+  } finally {
+    global.fetch = originalFetch;
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
-
-  https.get = originalGet;
-  fs.createWriteStream = originalCreateWriteStream;
-  fs.unlink = originalUnlink;
 }
 
 (async () => {
