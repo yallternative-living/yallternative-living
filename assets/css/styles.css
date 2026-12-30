@@ -7842,6 +7842,16 @@ dialog.global-search-modal::backdrop {
 :root {
   --injected-bar-h: 38px;
 }
+/* Under the mobile/coarse-pointer touch-target rule, .announcement-bar sets
+   min-height: var(--touch-target-min) (44px). Match --injected-bar-h here so
+   body:not(:has(.announcement-bar)) reserves the exact 44px height and does
+   not shift #main-content down 6px (0.0605 CLS) when main.js injects the bar
+   after first paint. */
+@media (max-width: 1024px), (pointer: coarse) {
+  :root {
+    --injected-bar-h: var(--touch-target-min);
+  }
+}
 body:not(:has(.announcement-bar)) {
   padding-top: var(--injected-bar-h);
 }
