@@ -10,7 +10,8 @@
  */
 
 const { DatabaseSync } = require("node:sqlite");
-const { makeD1, makeNamespace } = require("./lib/d1-emulator.js");
+const { makeD1 } = require("./lib/d1-emulator.js");
+const { createIpGenerator, makeWorkerEnv } = require("./lib/worker-test-env.js");
 
 let passed = 0;
 let failed = 0;
@@ -36,11 +37,7 @@ function eq(actual, expected, label) {
 const SITE = "https://yallternativeliving.com";
 const SIGNING_SECRET = "referrals-suite-signing-secret-32chars";
 const ORIG_FETCH = globalThis.fetch;
-let ipCounter = 0;
-function freshIp() {
-  ipCounter += 1;
-  return `203.0.113.${(ipCounter % 240) + 1}`;
-}
+const freshIp = createIpGenerator("203.0.113");
 
 function makeRes(body, status = 200) {
   return {
@@ -52,15 +49,6 @@ function makeRes(body, status = 200) {
 }
 
 async function makeEnv(overrides = {}) {
-  const { GiftCardLedger } = await import("../workers/state/gift-card-ledger.js");
-  const { RateLimitCounter } = await import("../workers/state/rate-limit.js");
-  const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
-  const { resetSiteSettingsCache } = await import("../workers/state/site-data.js");
-  resetSchemaMemo();
-  if (typeof resetSiteSettingsCache === "function") resetSiteSettingsCache();
-  const db = makeD1(new DatabaseSync(":memory:"));
-  await applyMigrations(db);
-
   const stripeCalls = [];
   const resendCalls = [];
   const promoStore = new Map();
@@ -158,20 +146,23 @@ async function makeEnv(overrides = {}) {
 
   globalThis.fetch = fetchImpl;
 
-  return {
-    env: {
-      SITE_ORIGIN: SITE,
-      STRIPE_SECRET_KEY: "sk_test_referrals",
-      RESEND_API_KEY: "re_test_referrals",
-      MAGIC_LINK_SECRET: SIGNING_SECRET,
-      STRIPE_BIRTHDAY_COUPON_ID: "coupon_five_off",
-      STATE_DB: db,
-      GIFT_CARD_LEDGER: makeNamespace(GiftCardLedger),
-      RATE_LIMIT_COUNTER: makeNamespace(RateLimitCounter),
-      fetchImpl,
-      ...overrides.env
+  const env = await makeWorkerEnv(
+    {
+      resets: ["siteSettings"],
+      defaults: {
+        SITE_ORIGIN: SITE,
+        STRIPE_SECRET_KEY: "sk_test_referrals",
+        RESEND_API_KEY: "re_test_referrals",
+        MAGIC_LINK_SECRET: SIGNING_SECRET,
+        STRIPE_BIRTHDAY_COUPON_ID: "coupon_five_off"
+      }
     },
-    db,
+    { fetchImpl, ...overrides.env }
+  );
+
+  return {
+    env,
+    db: env.STATE_DB,
     sessions,
     stripeCalls,
     resendCalls,

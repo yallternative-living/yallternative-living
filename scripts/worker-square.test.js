@@ -25,8 +25,7 @@
 const fs = require("fs");
 const path = require("path");
 const nodeCrypto = require("crypto");
-const { DatabaseSync } = require("node:sqlite");
-const { makeD1, makeNamespace } = require("./lib/d1-emulator.js");
+const { createWorkerEnvFactory } = require("./lib/worker-test-env.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const workerModule = require("../workers/checkout.js");
@@ -335,30 +334,16 @@ function makeSquare({
   };
 }
 
-async function freshDb() {
-  const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
-  const { resetInventoryMemo } = await import("../workers/state/inventory.js");
-  const { resetAlertMemo } = await import("../workers/routes/alerts.js");
-  resetSchemaMemo();
-  resetInventoryMemo();
-  resetAlertMemo();
-  const db = makeD1(new DatabaseSync(":memory:"));
-  await applyMigrations(db);
-  return db;
-}
-
-async function makeEnv(overrides = {}) {
-  const { RateLimitCounter } = await import("../workers/state/rate-limit.js");
-  return {
+const makeEnv = createWorkerEnvFactory({
+  resets: ["inventory", "alert"],
+  giftCardLedger: false,
+  defaults: {
     SITE_ORIGIN: SITE,
-    STATE_DB: await freshDb(),
-    RATE_LIMIT_COUNTER: makeNamespace(RateLimitCounter),
     SQUARE_WEBHOOK_SIGNATURE_KEY: SIGNATURE_KEY,
     SQUARE_ACCESS_TOKEN: "EAAA-test-token",
-    SQUARE_LOCATION_ID: LOCATION,
-    ...overrides
-  };
-}
+    SQUARE_LOCATION_ID: LOCATION
+  }
+});
 
 /** A ctx whose waitUntil promises can be awaited, so pushes settle in-test. */
 function makeCtx() {

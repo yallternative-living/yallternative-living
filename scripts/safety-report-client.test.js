@@ -22,6 +22,7 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { createMockElement, createMockTextNode } = require("./lib/mock-dom.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const SAFETY_JS_PATH = path.join(ROOT, "assets/js/safety.js");
@@ -60,189 +61,56 @@ function flushMicrotasks() {
   return new Promise((resolve) => setImmediate(resolve));
 }
 
-function matchesSimpleSelector(node, selector) {
-  if (!node || node.nodeType !== 1) return false;
-  const sel = selector.trim();
-  if (!sel) return false;
-  if (sel.includes(",")) {
-    return sel.split(",").some((part) => matchesSimpleSelector(node, part));
-  }
-
-  let rest = sel;
-  const attrMatches = [];
-  rest = rest.replace(/\[([^\]=^]+)(?:(\^?=)"([^"]*)")?\]/g, (_, k, op, v) => {
-    attrMatches.push([k, op || "", v]);
-    return "";
-  });
-
-  const tagMatch = /^([a-zA-Z0-9-]+)/.exec(rest);
-  if (tagMatch) {
-    if (node.tagName !== tagMatch[1].toUpperCase()) return false;
-    rest = rest.slice(tagMatch[1].length);
-  }
-
-  const idMatch = /#([a-zA-Z0-9_-]+)/.exec(rest);
-  if (idMatch && node.id !== idMatch[1]) return false;
-
-  for (const [attr, op, expectedVal] of attrMatches) {
-    const actualVal =
-      attr === "type" && node.type !== undefined
-        ? node.type
-        : attr === "name" && node.name !== undefined
-          ? node.name
-          : attr === "value" && node.value !== undefined
-            ? node.value
-            : node.getAttribute(attr);
-    if (expectedVal === undefined) {
-      if (actualVal === null || actualVal === undefined) return false;
-    } else if (op === "^=") {
-      if (!String(actualVal || "").startsWith(expectedVal)) return false;
-    } else if (String(actualVal) !== expectedVal) {
-      return false;
-    }
-  }
-
-  return true;
-}
-
-function collectAll(root, predicate, out = []) {
-  for (const child of root.childNodes || []) {
-    if (predicate(child)) out.push(child);
-    collectAll(child, predicate, out);
-  }
-  return out;
-}
-
-function makeTextNode(text) {
-  return {
-    nodeType: 3,
-    textContent: String(text == null ? "" : text),
-    parentNode: null,
-    childNodes: []
-  };
-}
-
 function makeFakeElement(tag) {
-  const attrs = {};
-  const listeners = {};
-  const childNodes = [];
-
-  const el = {
-    nodeType: 1,
-    tagName: String(tag || "div").toUpperCase(),
-    id: "",
-    name: "",
-    type: "",
-    value: "",
-    href: "",
-    checked: false,
-    disabled: false,
-    hidden: false,
-    noValidate: false,
-    parentNode: null,
-    childNodes,
-    _focused: false,
-    _scrolledIntoView: false,
-    get children() {
-      return childNodes.filter((n) => n.nodeType === 1);
-    },
-    get textContent() {
-      return childNodes.map((n) => n.textContent || "").join("");
-    },
-    set textContent(v) {
-      childNodes.length = 0;
-      const s = String(v == null ? "" : v);
-      if (s) childNodes.push(makeTextNode(s));
-    },
-    setAttribute(k, v) {
-      attrs[k] = String(v);
-      if (k === "id") el.id = String(v);
-      if (k === "name") el.name = String(v);
-      if (k === "type") el.type = String(v);
-      if (k === "href") el.href = String(v);
-    },
-    getAttribute(k) {
-      if (k === "id" && el.id) return el.id;
-      if (k === "name" && el.name) return el.name;
-      if (k === "type" && el.type) return el.type;
-      if (k === "href" && el.href) return el.href;
-      return Object.hasOwn(attrs, k) ? attrs[k] : null;
-    },
-    removeAttribute(k) {
-      delete attrs[k];
-    },
-    appendChild(child) {
-      if (child.parentNode && typeof child.parentNode.removeChild === "function") {
-        child.parentNode.removeChild(child);
+  return createMockElement(tag, {
+    textNodes: true,
+    treeSelectors: true,
+    overrides: {
+      get name() {
+        return this.attributes.get("name") || "";
+      },
+      set name(v) {
+        this.attributes.set("name", String(v));
+      },
+      get type() {
+        return this.attributes.get("type") || "";
+      },
+      set type(v) {
+        this.attributes.set("type", String(v));
+      },
+      value: "",
+      checked: false,
+      disabled: false,
+      noValidate: false,
+      _focused: false,
+      _scrolledIntoView: false,
+      dispatchEvent(event) {
+        const ev = event || { type: "" };
+        if (!ev.preventDefault) {
+          ev.preventDefault = () => {
+            ev.defaultPrevented = true;
+          };
+        }
+        ev.target = this;
+        const list = this._listeners[ev.type] || [];
+        for (const fn of list.slice()) fn(ev);
+        return !ev.defaultPrevented;
+      },
+      focus() {
+        this._focused = true;
+      },
+      scrollIntoView() {
+        this._scrolledIntoView = true;
       }
-      child.parentNode = el;
-      childNodes.push(child);
-      return child;
-    },
-    insertBefore(child, refNode) {
-      if (child.parentNode && typeof child.parentNode.removeChild === "function") {
-        child.parentNode.removeChild(child);
-      }
-      child.parentNode = el;
-      const idx = refNode ? childNodes.indexOf(refNode) : -1;
-      if (idx === -1) childNodes.push(child);
-      else childNodes.splice(idx, 0, child);
-      return child;
-    },
-    removeChild(child) {
-      const idx = childNodes.indexOf(child);
-      if (idx !== -1) {
-        childNodes.splice(idx, 1);
-        child.parentNode = null;
-      }
-      return child;
-    },
-    addEventListener(type, fn) {
-      if (!listeners[type]) listeners[type] = [];
-      listeners[type].push(fn);
-    },
-    removeEventListener(type, fn) {
-      if (!listeners[type]) return;
-      listeners[type] = listeners[type].filter((f) => f !== fn);
-    },
-    dispatchEvent(event) {
-      const ev = event || { type: "" };
-      if (!ev.preventDefault) {
-        ev.preventDefault = () => {
-          ev.defaultPrevented = true;
-        };
-      }
-      ev.target = el;
-      const list = listeners[ev.type] || [];
-      for (const fn of list.slice()) fn(ev);
-      return !ev.defaultPrevented;
-    },
-    focus() {
-      el._focused = true;
-    },
-    scrollIntoView() {
-      el._scrolledIntoView = true;
-    },
-    querySelector(sel) {
-      return collectAll(el, (n) => matchesSimpleSelector(n, sel))[0] || null;
-    },
-    querySelectorAll(sel) {
-      return collectAll(el, (n) => matchesSimpleSelector(n, sel));
     }
-  };
-  return el;
+  });
 }
 
 class FakeFormData {
   constructor(formEl) {
     this._entries = [];
     if (!formEl) return;
-    const controls = collectAll(
-      formEl,
-      (n) =>
-        n.nodeType === 1 &&
-        (n.tagName === "INPUT" || n.tagName === "SELECT" || n.tagName === "TEXTAREA")
-    );
+    const controls = formEl.querySelectorAll("input, select, textarea");
     for (const ctrl of controls) {
       if (!ctrl.name || ctrl.disabled) continue;
       if ((ctrl.type === "checkbox" || ctrl.type === "radio") && !ctrl.checked) continue;
@@ -428,9 +296,9 @@ function loadSafetySandbox(options = {}) {
   const fakeDoc = {
     body: dom.body,
     createElement: makeFakeElement,
-    createTextNode: makeTextNode,
+    createTextNode: createMockTextNode,
     getElementById(id) {
-      return collectAll(dom.body, (n) => n.nodeType === 1 && n.id === id)[0] || null;
+      return dom.body.querySelector("#" + id);
     },
     querySelector(sel) {
       return dom.body.querySelector(sel);
