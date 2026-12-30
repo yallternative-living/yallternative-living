@@ -73,13 +73,13 @@
 <!--YL:site.umamiWebsiteId--><script defer src="/assets/js/porch-light.js" data-website-id="a134e5d8-e8e5-4a8e-90e9-c21e9dba5acb" data-domains="yallternativeliving.com,www.yallternativeliving.com" data-exclude-search="true" data-exclude-hash="true" data-performance="true" data-before-send="ylAnalyticsBeforeSend"></script><!--/YL:site.umamiWebsiteId-->
 <style>
   /* about.html one-offs, scoped so shared tokens/components stay untouched */
-  .about-hero .lede{ max-width: 90ch; margin: 0 auto; line-height: 1.7; }
-  .about-founder p, .about-community p { max-width: 90ch; line-height: 1.7; }
+  .about-hero .lede{ max-width: var(--prose-measure); margin: 0 auto; line-height: 1.7; }
+  .about-founder p, .about-community p { max-width: var(--prose-measure); line-height: 1.7; }
   .about-founder p:last-of-type{ margin-bottom: 0; }
   .about-community blockquote{
     margin: 32px 0 0; padding-left: 20px; border-left: 3px solid var(--whiskey);
     font-family: var(--font-body); font-style: italic; font-weight: 400; font-size: 1.15rem; color: var(--paper);
-    line-height: 1.7; max-width: 90ch;
+    line-height: 1.7; max-width: var(--prose-measure);
   }
   .about-community blockquote strong {
     font-weight: 600; color: var(--whiskey); font-style: normal;

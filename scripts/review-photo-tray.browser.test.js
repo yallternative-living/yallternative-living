@@ -289,14 +289,22 @@ async function testReviewPage(browser, baseUrl, routePath, label) {
         window.__reviewAdversarial.turnstileResets++;
       }
     });
-    window.fetch = () => {
+    const form = document.querySelector("#reviewForm");
+    const origFetch =
+      window.__origReviewFetch || (window.__origReviewFetch = window.fetch.bind(window));
+    const formActionPath = new URL(form.action, location.href).pathname;
+    const isReviewPost = (url, opts) =>
+      opts &&
+      String(opts.method || "").toUpperCase() === "POST" &&
+      String(url || "").includes(formActionPath);
+    window.fetch = (url, opts) => {
+      if (!isReviewPost(url, opts)) return origFetch(url, opts);
       window.__reviewAdversarial.fetchCount++;
       return new Promise((resolve) => {
         window.__reviewAdversarial.resolvePending = resolve;
       });
     };
 
-    const form = document.querySelector("#reviewForm");
     form.querySelector('input[name="name"]').value = "Trail Tester";
     form.querySelector('input[name="email"]').value = "";
     form.querySelector('select[name="rating"]').value = "5";
@@ -380,10 +388,18 @@ async function testReviewPage(browser, baseUrl, routePath, label) {
 
   // 7. Network error recovery preserves typed review, restores button, and allows clean retry
   const afterNetworkError = await page.evaluate(async () => {
-    window.fetch = async () => {
+    const form = document.querySelector("#reviewForm");
+    const origFetch =
+      window.__origReviewFetch || (window.__origReviewFetch = window.fetch.bind(window));
+    const formActionPath = new URL(form.action, location.href).pathname;
+    const isReviewPost = (url, opts) =>
+      opts &&
+      String(opts.method || "").toUpperCase() === "POST" &&
+      String(url || "").includes(formActionPath);
+    window.fetch = async (url, opts) => {
+      if (!isReviewPost(url, opts)) return origFetch(url, opts);
       throw new TypeError("Failed to fetch");
     };
-    const form = document.querySelector("#reviewForm");
     form.requestSubmit();
     await new Promise((r) => setTimeout(r, 120));
     const btn = form.querySelector('button[type="submit"]');
@@ -419,9 +435,18 @@ async function testReviewPage(browser, baseUrl, routePath, label) {
     if (window.YL_TELEMETRY) {
       window.YL_TELEMETRY.waitForTurnstileToken = () => Promise.resolve("mock-token");
     }
+    const form = document.querySelector("#reviewForm");
+    const origFetch =
+      window.__origReviewFetch || (window.__origReviewFetch = window.fetch.bind(window));
+    const formActionPath = new URL(form.action, location.href).pathname;
+    const isReviewPost = (url, opts) =>
+      opts &&
+      String(opts.method || "").toUpperCase() === "POST" &&
+      String(url || "").includes(formActionPath);
     let submittedPhotos = [];
     let submittedEmail = null;
-    window.fetch = async (_url, opts) => {
+    window.fetch = async (url, opts) => {
+      if (!isReviewPost(url, opts)) return origFetch(url, opts);
       if (opts && opts.body instanceof FormData) {
         submittedPhotos = opts.body.getAll("photos").map((f) => f.name);
         submittedEmail = opts.body.get("email");
@@ -432,7 +457,6 @@ async function testReviewPage(browser, baseUrl, routePath, label) {
       });
     };
 
-    const form = document.querySelector("#reviewForm");
     const beforeRevoked = window.__revokedUrls.length;
     form.requestSubmit();
 
