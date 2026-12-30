@@ -1660,39 +1660,125 @@ async function run() {
         isMobile: true,
         hasTouch: true
       };
-      console.log(`\n10c. Card flags are whole, clear of the heart [${NARROW.name}]`);
-      const page = await openPage(browser, base, NARROW, "/shop.html");
-      const flags = await page.evaluate(() =>
-        Array.from(document.querySelectorAll("#shopGrid > .card[data-id]"))
-          .map((card) => {
-            const flag = card.querySelector(".card-flag");
-            const heart = card.querySelector(".wish-btn");
-            if (!flag) return null;
-            const f = flag.getBoundingClientRect();
-            const h = heart ? heart.getBoundingClientRect() : null;
-            const heartLeft = h ? h.left + h.width / 2 - 22 : Infinity;
-            return {
-              id: card.getAttribute("data-id"),
-              text: flag.textContent.trim(),
-              clippedX: flag.scrollWidth > flag.clientWidth + 1,
-              clippedY: flag.scrollHeight > flag.clientHeight + 1,
-              underHeart: !!h && f.right > heartLeft && f.bottom > h.top
-            };
-          })
-          .filter(Boolean)
-      );
-      const cut = flags.filter((f) => f.clippedX || f.clippedY);
-      check(
-        `none of the ${flags.length} flags is cut off`,
-        flags.length >= 3 && cut.length === 0,
-        JSON.stringify(cut.slice(0, 4))
-      );
-      check(
-        "no flag runs under the heart's 44px target",
-        flags.length >= 3 && flags.every((f) => !f.underHeart),
-        JSON.stringify(flags.filter((f) => f.underHeart).slice(0, 4))
-      );
-      await page.browserContext().close();
+      const COMPACT_360 = {
+        name: "phone 360x740",
+        width: 360,
+        height: 740,
+        isMobile: true,
+        hasTouch: true
+      };
+      const BADGE_ROUTES = [
+        {
+          path: "/shop.html",
+          gridSelector: "#shopGrid > .card[data-id]",
+          minFlags: 3,
+          minPills: 3
+        },
+        {
+          path: "/index.html",
+          gridSelector: "#featuredGrid > .card[data-id]",
+          minFlags: 1,
+          minPills: 1
+        }
+      ];
+      for (const vp of [NARROW, COMPACT_360]) {
+        for (const lang of ["en", "es"]) {
+          for (const route of BADGE_ROUTES) {
+            const pagePath = lang === "es" ? `${route.path}?lang=es` : route.path;
+            console.log(
+              `\n10c. Card flags & tag pills fit cleanly [${vp.name}, ${lang}, ${route.path}]`
+            );
+            const page = await openPage(browser, base, vp, pagePath);
+            if (lang === "es") {
+              await page.waitForFunction(
+                () =>
+                  document.documentElement.getAttribute("data-yl-lang") === "es" ||
+                  document.documentElement.lang === "es",
+                { timeout: 10000 }
+              );
+              await sleep(250);
+            }
+            const metrics = await page.evaluate((selector) => {
+              const cards = Array.from(document.querySelectorAll(selector));
+              const flags = [];
+              const pills = [];
+              for (const card of cards) {
+                const id = card.getAttribute("data-id");
+                const flag = card.querySelector(".card-flag");
+                const heart = card.querySelector(".wish-btn");
+                if (flag) {
+                  const f = flag.getBoundingClientRect();
+                  const h = heart ? heart.getBoundingClientRect() : null;
+                  const heartLeft = h ? h.left + h.width / 2 - 22 : Infinity;
+                  const text = flag.textContent.replace(/\s+/g, " ").trim();
+                  const range = document.createRange();
+                  range.selectNodeContents(flag);
+                  const tops = Array.from(range.getClientRects())
+                    .filter((r) => r.width > 0 && r.height > 0)
+                    .map((r) => r.top)
+                    .sort((a, b) => a - b);
+                  const distinctLines = [];
+                  for (const top of tops) {
+                    if (
+                      distinctLines.length === 0 ||
+                      top - distinctLines[distinctLines.length - 1] > 2
+                    ) {
+                      distinctLines.push(top);
+                    }
+                  }
+                  flags.push({
+                    id,
+                    text,
+                    singleWord: text.length > 0 && !/\s/.test(text),
+                    lines: distinctLines.length,
+                    clippedX: flag.scrollWidth > flag.clientWidth + 1,
+                    clippedY: flag.scrollHeight > flag.clientHeight + 1,
+                    underHeart: !!h && f.right > heartLeft && f.bottom > h.top
+                  });
+                }
+                for (const pill of card.querySelectorAll(".tag-pill")) {
+                  if (pill.offsetWidth === 0 || pill.offsetHeight === 0) continue;
+                  pills.push({
+                    id,
+                    text: pill.textContent.replace(/\s+/g, " ").trim(),
+                    overflowX: pill.scrollWidth > pill.clientWidth + 1,
+                    scrollWidth: pill.scrollWidth,
+                    clientWidth: pill.clientWidth
+                  });
+                }
+              }
+              return { flags, pills };
+            }, route.gridSelector);
+
+            const cut = metrics.flags.filter((f) => f.clippedX || f.clippedY);
+            const splitSingleWord = metrics.flags.filter((f) => f.singleWord && f.lines > 1);
+            const overlappingHeart = metrics.flags.filter((f) => f.underHeart);
+            const overflowingPills = metrics.pills.filter((p) => p.overflowX);
+
+            check(
+              `none of the ${metrics.flags.length} flags is cut off [${vp.name}, ${lang}, ${route.path}]`,
+              metrics.flags.length >= route.minFlags && cut.length === 0,
+              JSON.stringify(cut.slice(0, 4))
+            );
+            check(
+              `single-word flags stay on one line [${vp.name}, ${lang}, ${route.path}]`,
+              metrics.flags.length >= route.minFlags && splitSingleWord.length === 0,
+              JSON.stringify(splitSingleWord.slice(0, 4))
+            );
+            check(
+              `no flag runs under the heart's 44px target [${vp.name}, ${lang}, ${route.path}]`,
+              metrics.flags.length >= route.minFlags && overlappingHeart.length === 0,
+              JSON.stringify(overlappingHeart.slice(0, 4))
+            );
+            check(
+              `none of the ${metrics.pills.length} visible tag pills overflows horizontally [${vp.name}, ${lang}, ${route.path}]`,
+              metrics.pills.length >= route.minPills && overflowingPills.length === 0,
+              JSON.stringify(overflowingPills.slice(0, 4))
+            );
+            await page.browserContext().close();
+          }
+        }
+      }
 
       /* Filter sheet footer buttons: no horizontal clipping and >= 44px height
          at 390x844 and 320x568 in both English and Spanish. */
