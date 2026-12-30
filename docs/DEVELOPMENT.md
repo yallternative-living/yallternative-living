@@ -831,7 +831,7 @@ full Umami setup, event catalog, and UTM rules.
   `assets/js/products-data.js` — `loadCatalog()` in `scripts/build-site-data.js`
   overwrites both on every build. Drop a new photo in `assets/img/`. After
   editing canonical JSON files by hand, run `npm run build-data`
-  (`node scripts/build-site-data.js && npm run format`) from the repository
+  (`node scripts/build-site-data.js && npx prettier --write sw.js`) from the repository
   root to compile `assets/data/products.json` and regenerate
   `products-data.js`, `products/*.html`, `shop.html`'s Product JSON-LD,
   `sitemap.xml`, and `llms.txt` all in one step (see section 10). (If you
@@ -1410,7 +1410,7 @@ manual PR merges — `debounce` (`cancel-in-progress: true`) waits out a 3-minut
 quiet window to batch consecutive saves (or is bypassed immediately via
 **Publish Now**), and `batch-and-publish` (`cancel-in-progress: false`) enforces
 a content-only allow-list, runs content QA (`smoke`, `npm test`,
-`a11y-check.js`, and `text-layout.browser.test.js`), merges all valid branches
+`a11y-check.js`, and `text-layout-check.js`), merges all valid branches
 into `main` in one push (spending exactly one Netlify production build per
 editing session), and cleans up merged branches and PRs.
 

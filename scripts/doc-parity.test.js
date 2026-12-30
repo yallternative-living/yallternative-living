@@ -4359,8 +4359,8 @@ test("checkFrontendModuleAndTestStackParity passes on clean fixture and catches 
         "`assets/js/shop-tools.js` (the quiz and the box builder"
       )
       .replace(
-        "In the integration pool, twelve `*.browser.test.js` suites",
-        "Every other browser suite here drives Puppeteer. Twelve `*.browser.test.js` suites"
+        "In the integration pool, 14 `*.browser.test.js` suites",
+        "Every other browser suite here drives Puppeteer. 14 `*.browser.test.js` suites"
       );
     assert.notStrictEqual(mutated, src, "AGENTS.md mutator must apply");
     fs.writeFileSync(file, mutated, "utf8");
@@ -4470,7 +4470,244 @@ test("checkFrontendModuleAndTestStackParity passes on clean fixture and catches 
   });
 });
 
-test("node scripts/qa-check.js --hygiene-only runs all 34 parity checks and exits 0", () => {
+test("checkTestAndCiRunnerDocsParity passes on clean fixture and catches doc drift and vacuous extraction", () => {
+  function seedRunnerDocsFixture(dir) {
+    [
+      "scripts/run-unit-tests.js",
+      "scripts/run-integration-tests.js",
+      ".github/workflows/test.yml",
+      ".github/workflows/cms-publish.yml",
+      "scripts/text-layout-check.js",
+      "scripts/text-layout-narrow.browser.test.js",
+      "scripts/text-layout-wide.browser.test.js",
+      "package.json",
+      "AGENTS.md",
+      "TEST_INFRA.md",
+      "docs/DEVELOPMENT.md"
+    ].forEach((rel) => copyRel(dir, rel));
+
+    const scriptsDir = path.join(ROOT, "scripts");
+    fs.readdirSync(scriptsDir)
+      .filter((name) => name.endsWith(".browser.test.js"))
+      .forEach((name) => copyRel(dir, path.join("scripts", name)));
+  }
+
+  // Positive fixture passes
+  withTempDir((dir) => {
+    seedRunnerDocsFixture(dir);
+    const c = makeCollector();
+    docParity.checkTestAndCiRunnerDocsParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(
+      c.oks.some((o) => o.includes("Test and CI runner docs parity")),
+      "expected passing assertion"
+    );
+  });
+
+  // Drift 1 (text-layout.browser.test.js reintroduced in AGENTS.md, TEST_INFRA.md, docs/DEVELOPMENT.md)
+  withTempDir((dir) => {
+    seedRunnerDocsFixture(dir);
+    for (const rel of ["AGENTS.md", "TEST_INFRA.md", "docs/DEVELOPMENT.md"]) {
+      const file = path.join(dir, rel);
+      const src = fs.readFileSync(file, "utf8");
+      const mutated = src.replace(/text-layout-check\.js/g, "text-layout.browser.test.js");
+      assert.notStrictEqual(mutated, src, `${rel} text-layout mutator must apply`);
+      fs.writeFileSync(file, mutated, "utf8");
+    }
+    const c = makeCollector();
+    docParity.checkTestAndCiRunnerDocsParity(dir, c);
+    for (const rel of ["AGENTS.md", "TEST_INFRA.md", "docs/DEVELOPMENT.md"]) {
+      assert.ok(
+        c.fails.some((f) => f.includes(rel) && f.includes("text-layout.browser.test.js")),
+        `expected stale text-layout.browser.test.js failure for ${rel}: ` + c.fails.join("; ")
+      );
+    }
+  });
+
+  // Drift 2 (TEST_INFRA.md FIXED_GATES count & stale HEAVY_FIRST entries)
+  withTempDir((dir) => {
+    seedRunnerDocsFixture(dir);
+    const file = path.join(dir, "TEST_INFRA.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src
+      .replace("then four sequential", "then six sequential")
+      .replace(
+        "    3. `verify-pdp-metadata.js`",
+        "    3. `express-checkout.test.js` (stale)\n    4. `build-site-data.test.js` (stale)\n    5. `verify-pdp-metadata.js`"
+      );
+    assert.notStrictEqual(mutated, src, "TEST_INFRA.md FIXED_GATES mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkTestAndCiRunnerDocsParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("scripts/run-unit-tests.js") &&
+          f.includes("TEST_INFRA.md") &&
+          f.includes("FIXED_GATES")
+      ),
+      "expected FIXED_GATES count/entry drift failure: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some((f) => f.includes("express-checkout.test.js") && f.includes("TEST_INFRA.md")),
+      "expected stale express-checkout.test.js in FIXED_GATES failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 3 (TEST_INFRA.md stale 3 shards / --shard=N/3)
+  withTempDir((dir) => {
+    seedRunnerDocsFixture(dir);
+    const file = path.join(dir, "TEST_INFRA.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src
+      .replace("as 5 shards", "as three shards")
+      .replace("--shard=N/5", "--shard=N/3")
+      .replace("across 5 shards", "across 3 shards");
+    assert.notStrictEqual(mutated, src, "TEST_INFRA.md shard mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkTestAndCiRunnerDocsParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes(".github/workflows/test.yml") &&
+          f.includes("TEST_INFRA.md") &&
+          f.includes("--shard=N/3")
+      ),
+      "expected stale --shard=N/3 failure: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some((f) => f.includes("three shards") && f.includes("TEST_INFRA.md")),
+      "expected stale three shards failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 4 (AGENTS.md stale direct Playwright browser suite count)
+  withTempDir((dir) => {
+    seedRunnerDocsFixture(dir);
+    const file = path.join(dir, "AGENTS.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src.replace(
+      "In the integration pool, 14 `*.browser.test.js` suites require `playwright` directly",
+      "In the integration pool, twelve `*.browser.test.js` suites require `playwright` directly"
+    );
+    assert.notStrictEqual(mutated, src, "AGENTS.md Playwright count mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkTestAndCiRunnerDocsParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("scripts/*.browser.test.js") && f.includes("AGENTS.md") && f.includes("twelve")
+      ),
+      "expected AGENTS.md Playwright count drift failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 5 (docs/DEVELOPMENT.md stale build-data expansion)
+  withTempDir((dir) => {
+    seedRunnerDocsFixture(dir);
+    const file = path.join(dir, "docs/DEVELOPMENT.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src.replace(
+      "node scripts/build-site-data.js && npx prettier --write sw.js",
+      "node scripts/build-site-data.js && npm run format"
+    );
+    assert.notStrictEqual(mutated, src, "docs/DEVELOPMENT.md build-data mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkTestAndCiRunnerDocsParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("package.json") &&
+          f.includes("docs/DEVELOPMENT.md") &&
+          f.includes("npm run format")
+      ),
+      "expected docs/DEVELOPMENT.md build-data drift failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Vacuous extraction 1: cms-publish.yml missing text-layout-check.js gate
+  withTempDir((dir) => {
+    seedRunnerDocsFixture(dir);
+    writeRel(dir, ".github/workflows/cms-publish.yml", "name: empty\n");
+    const c = makeCollector();
+    docParity.checkTestAndCiRunnerDocsParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) => f.includes(".github/workflows/cms-publish.yml") && f.includes("text-layout-check.js")
+      ),
+      "expected vacuous cms-publish.yml failure: " + c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0, "vacuous extraction must not emit ok");
+  });
+
+  // Vacuous extraction 2: scripts/run-unit-tests.js missing FIXED_GATES
+  withTempDir((dir) => {
+    seedRunnerDocsFixture(dir);
+    writeRel(dir, "scripts/run-unit-tests.js", "/* refactored without FIXED_GATES */\n");
+    const c = makeCollector();
+    docParity.checkTestAndCiRunnerDocsParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("scripts/run-unit-tests.js") && f.includes("FIXED_GATES")),
+      "expected vacuous FIXED_GATES failure: " + c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0, "vacuous extraction must not emit ok");
+  });
+
+  // Vacuous extraction 3: .github/workflows/test.yml missing shard matrix
+  withTempDir((dir) => {
+    seedRunnerDocsFixture(dir);
+    writeRel(dir, ".github/workflows/test.yml", "name: empty\n");
+    const c = makeCollector();
+    docParity.checkTestAndCiRunnerDocsParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes(".github/workflows/test.yml") && f.includes("shard")),
+      "expected vacuous test.yml shard matrix failure: " + c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0, "vacuous extraction must not emit ok");
+  });
+
+  // Vacuous extraction 4: no direct Playwright *.browser.test.js suites under scripts/
+  withTempDir((dir) => {
+    seedRunnerDocsFixture(dir);
+    const scriptsDir = path.join(dir, "scripts");
+    fs.readdirSync(scriptsDir)
+      .filter(
+        (name) =>
+          name.endsWith(".browser.test.js") &&
+          name !== "text-layout-narrow.browser.test.js" &&
+          name !== "text-layout-wide.browser.test.js"
+      )
+      .forEach((name) => fs.unlinkSync(path.join(scriptsDir, name)));
+    const c = makeCollector();
+    docParity.checkTestAndCiRunnerDocsParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("scripts/*.browser.test.js")),
+      "expected vacuous Playwright suite failure: " + c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0, "vacuous extraction must not emit ok");
+  });
+
+  // Vacuous extraction 5: package.json missing scripts["build-data"]
+  withTempDir((dir) => {
+    seedRunnerDocsFixture(dir);
+    const pkgFile = path.join(dir, "package.json");
+    const pkg = JSON.parse(fs.readFileSync(pkgFile, "utf8"));
+    delete pkg.scripts["build-data"];
+    fs.writeFileSync(pkgFile, JSON.stringify(pkg, null, 2), "utf8");
+    const c = makeCollector();
+    docParity.checkTestAndCiRunnerDocsParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("package.json") && f.includes("build-data")),
+      "expected vacuous build-data failure: " + c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0, "vacuous extraction must not emit ok");
+  });
+});
+
+test("node scripts/qa-check.js --hygiene-only runs all 35 parity checks and exits 0", () => {
   const res = spawnSync(process.execPath, [QA_CHECK, "--hygiene-only"], {
     cwd: ROOT,
     encoding: "utf8"
@@ -4512,7 +4749,8 @@ test("node scripts/qa-check.js --hygiene-only runs all 34 parity checks and exit
       res.stdout.includes("Local QA & git hooks parity") &&
       res.stdout.includes("CMS & README docs parity") &&
       res.stdout.includes("Worker & Stripe docs parity") &&
-      res.stdout.includes("Frontend module and test stack parity"),
+      res.stdout.includes("Frontend module and test stack parity") &&
+      res.stdout.includes("Test and CI runner docs parity"),
     "expected all parity checks in --hygiene-only output"
   );
 });
