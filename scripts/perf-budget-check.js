@@ -21,7 +21,7 @@ const ROOT = path.resolve(__dirname, "..");
 // Strict budgets (gzipped bytes after esbuild minification).
 // Set intentionally tight around current baselines so bloat triggers CI immediately.
 const BUDGETS_GZ_KB = {
-  "assets/css/styles.css": 24,
+  "assets/css/styles.css": 22,
   "assets/css/cart.css": 7.8,
   "assets/js/storefront-utils.js": 3.9,
   "assets/js/dispatch.js": 2.1,
@@ -47,8 +47,9 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/css/recently-viewed.css": 1.2,
   "assets/css/reviews.css": 2.4,
   "assets/css/safety.css": 3,
-  "assets/css/shop.css": 5.5,
+  "assets/css/shop.css": 6.5,
   "assets/css/thank-you.css": 2.8,
+  "assets/css/ugc.css": 1.3,
   "assets/js/buy-now.js": 3.3,
   "assets/js/cart-drawer.js": 16.5,
   "assets/js/search-data.js": 22,

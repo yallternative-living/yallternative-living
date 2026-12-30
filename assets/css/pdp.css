@@ -2022,3 +2022,75 @@ a.pdp-ritual-item-name:focus-visible {
     min-height: var(--touch-target-min);
   }
 }
+
+/* ---- PDP Buy Now Button ---- */
+.yl-buy-now {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: var(--space-3) var(--space-5);
+  border-radius: var(--radius);
+  border: 1.5px solid var(--whiskey);
+  background: var(--whiskey);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: var(--font-size-base);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    transform 0.25s var(--ease-spring-soft),
+    background 0.25s ease,
+    border-color 0.25s ease,
+    color 0.25s ease,
+    box-shadow 0.25s ease;
+  box-shadow: var(--shadow);
+}
+
+.yl-buy-now::after {
+  display: none;
+}
+
+.yl-buy-now:hover {
+  background: var(--whiskey-dim);
+  border-color: var(--whiskey-dim);
+  color: var(--on-fill);
+  transform: translateY(-2px);
+}
+
+.yl-buy-now:active {
+  transform: translateY(0) scale(0.98);
+}
+
+.yl-buy-now:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.yl-buy-now:disabled,
+.yl-buy-now[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
+}
+
+.pdp-actions .yl-buy-now {
+  flex: 1 1 180px;
+}
+
+@media (max-width: 540px) {
+  .pdp-actions .yl-buy-now {
+    /* Shares its row with the save-for-later heart (flex-basis was 100%,
+       which pushed the heart onto a row of its own). 150px is the width at
+       which it gives the row up instead: beside the heart on any phone,
+       never squeezed next to the quantity stepper. */
+    flex: 1 1 150px;
+    white-space: normal;
+    text-wrap: balance;
+    text-align: center;
+  }
+}
