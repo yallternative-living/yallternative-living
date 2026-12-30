@@ -2396,6 +2396,10 @@ section {
     & .card-ingredients summary {
       padding: 6px 0;
       font-size: 0.84rem;
+
+      @media (max-width: 767px), (pointer: coarse) {
+        min-height: 44px;
+      }
     }
     & .card-foot {
       padding-top: 8px;
@@ -7873,6 +7877,8 @@ html:has(.yl-compare-bar:not([hidden])):has(.yl-promo-banner) {
   html:has(.announcement-bar):has(.shop-controls) {
     --sticky-top-offset: calc(var(--announcement-h) + 144px);
   }
+}
+@media (max-width: 767px) and (min-height: 501px) {
   html:has(.pdp-sticky-bar) {
     --sticky-bottom-offset: calc(
       var(--pdp-sticky-h, 61px) + 24px + env(safe-area-inset-bottom, 0px)

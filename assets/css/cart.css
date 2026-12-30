@@ -2574,8 +2574,10 @@ html:has(.yl-embedded-checkout-dialog[open]) {
   border-color: rgba(30, 24, 21, 0.28);
 }
 
-body:has(.pdp-sticky-bar.is-visible) .yl-promo-banner {
-  bottom: calc(var(--pdp-sticky-h, 64px) + 14px + env(safe-area-inset-bottom, 0px));
+@media (max-width: 767px) and (min-height: 501px) {
+  body:has(.pdp-sticky-bar.is-visible) .yl-promo-banner {
+    bottom: calc(var(--pdp-sticky-h, 64px) + 14px + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 body:has(.pdp-sticky-variant-sheet:not([hidden])) .yl-promo-banner {
@@ -2588,8 +2590,10 @@ body:has(.yl-compare-bar:not([hidden])) .yl-promo-banner {
   bottom: calc(96px + env(safe-area-inset-bottom, 0px));
 }
 
-body:has(.pdp-sticky-bar.is-visible):has(.yl-compare-bar:not([hidden])) .yl-promo-banner {
-  bottom: calc(var(--pdp-sticky-h, 64px) + 96px + env(safe-area-inset-bottom, 0px));
+@media (max-width: 767px) and (min-height: 501px) {
+  body:has(.pdp-sticky-bar.is-visible):has(.yl-compare-bar:not([hidden])) .yl-promo-banner {
+    bottom: calc(var(--pdp-sticky-h, 64px) + 96px + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 @media (max-width: 600px) {
