@@ -7,6 +7,7 @@ const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
 const yaml = require("js-yaml");
+const { createMockElement } = require("./lib/mock-dom.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const { resolveIngredientsLabel } = require("./build-site-data.js");
@@ -8873,45 +8874,15 @@ assert(
     // 11h. Claims banner dismiss button, hide/re-show state, and route reset
     {
       function makeMockEl(tagName) {
-        const el = {
-          tagName: String(tagName || "div").toUpperCase(),
-          className: "",
-          type: "",
-          _textContent: "",
-          hidden: false,
-          attributes: {},
-          listeners: {},
-          childNodes: [],
-          get textContent() {
-            if (this.childNodes.length) {
-              return this.childNodes.map((c) => c.textContent).join("");
+        return createMockElement(tagName, {
+          textNodes: true,
+          overrides: {
+            type: "",
+            click() {
+              this.dispatchEvent({ type: "click", target: this });
             }
-            return this._textContent;
-          },
-          set textContent(val) {
-            this._textContent = String(val == null ? "" : val);
-            this.childNodes = [];
-          },
-          setAttribute(name, value) {
-            this.attributes[name] = String(value);
-          },
-          getAttribute(name) {
-            return Object.hasOwn(this.attributes, name) ? this.attributes[name] : null;
-          },
-          addEventListener(type, fn) {
-            if (!this.listeners[type]) this.listeners[type] = [];
-            this.listeners[type].push(fn);
-          },
-          click() {
-            const fns = this.listeners.click || [];
-            for (const fn of fns) fn({ target: this });
-          },
-          appendChild(child) {
-            this.childNodes.push(child);
-            return child;
           }
-        };
-        return el;
+        });
       }
 
       const domBanner = makeMockEl("div");

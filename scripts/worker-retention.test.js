@@ -26,6 +26,7 @@ const nodeCrypto = require("crypto");
 const vm = require("vm");
 const { DatabaseSync } = require("node:sqlite");
 const { makeD1, makeNamespace } = require("./lib/d1-emulator.js");
+const { createMockElement } = require("./lib/mock-dom.js");
 
 const ROOT = path.join(__dirname, "..");
 
@@ -3543,55 +3544,23 @@ async function testFrontEnd() {
     fs.readFileSync(path.join(ROOT, "assets", "data", "locales", "es.json"), "utf8")
   ).phrases;
 
-  function makeClassList(initial) {
-    const set = new Set(initial || []);
-    return {
-      add: (c) => set.add(c),
-      remove: (c) => set.delete(c),
-      contains: (c) => set.has(c),
-      toggle: (c, force) => {
-        if (force === undefined) {
-          if (set.has(c)) {
-            set.delete(c);
-            return false;
-          }
-          set.add(c);
-          return true;
-        }
-        if (force) set.add(c);
-        else set.delete(c);
-        return Boolean(force);
-      }
-    };
-  }
-
   function makeEl(id, opts = {}) {
-    const listeners = {};
-    const attrs = {};
-    return {
-      id: id || "",
-      hidden: Boolean(opts.hidden),
-      style: { display: opts.display || "" },
-      textContent: opts.textContent || "",
-      value: opts.value || "",
-      disabled: false,
-      classList: makeClassList(opts.classes),
-      setAttribute: (k, v) => {
-        attrs[k] = String(v);
-      },
-      getAttribute: (k) => (Object.hasOwn(attrs, k) ? attrs[k] : null),
-      removeAttribute: (k) => {
-        delete attrs[k];
-      },
-      focus: () => {},
-      addEventListener: (type, fn) => {
-        (listeners[type] = listeners[type] || []).push(fn);
-      },
-      dispatch: (type, ev) => {
-        (listeners[type] || []).forEach((fn) => fn(ev || { preventDefault: () => {} }));
-      },
-      querySelector: opts.querySelector || (() => null)
-    };
+    const el = createMockElement("div", {
+      overrides: {
+        value: opts.value || "",
+        disabled: false,
+        dispatch(type, ev) {
+          this.dispatchEvent(ev ? Object.assign({ type }, ev) : { type, preventDefault: () => {} });
+        },
+        querySelector: opts.querySelector || (() => null)
+      }
+    });
+    if (id) el.id = id;
+    if (opts.hidden) el.hidden = true;
+    el.style.display = opts.display || "";
+    if (opts.textContent) el.textContent = opts.textContent;
+    if (opts.classes) el.classList.add(...opts.classes);
+    return el;
   }
 
   function runWelcomeSandbox({ fetchImpl, search = "", ylContent = {}, withSpanish = false }) {
