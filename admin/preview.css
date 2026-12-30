@@ -1210,6 +1210,20 @@ body {
   margin-top: 4px;
 }
 
+.cms-event-auto-archived-note {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 10px 0 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(224, 142, 69, 0.5);
+  background: rgba(224, 142, 69, 0.14);
+  color: #f6c992;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
 .cms-event-seo-note {
   width: 100%;
   box-sizing: border-box;
@@ -2091,6 +2105,7 @@ body {
 
   .cms-social-url-warning,
   .cms-event-ticket-diagnostic,
+  .cms-event-auto-archived-note,
   .cms-gift-wrap-alert,
   .cms-custom-box-alert,
   .cms-free-gift-alert {
@@ -2100,7 +2115,8 @@ body {
   }
 
   .cms-social-url-warning,
-  .cms-event-ticket-diagnostic {
+  .cms-event-ticket-diagnostic,
+  .cms-event-auto-archived-note {
     border-color: rgba(185, 86, 20, 0.4);
   }
 
