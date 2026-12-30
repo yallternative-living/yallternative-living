@@ -191,6 +191,35 @@ export async function welcomeCodeOwnerHasOrdered(env, promotionCode) {
   return false;
 }
 
+/**
+ * Has a loyalty reward or referral reward promotion code been revoked,
+ * redeemed, or otherwise moved out of its spendable state in D1?
+ *
+ * Ensures the D1 schema exists before querying `loyalty_rewards` and
+ * `referral_attributions` so cold or partially migrated databases do not fail
+ * open on missing tables. Fails OPEN on a real database error, matching
+ * `welcomeCodeOwnerHasOrdered` and `isPromoExhaustedInD1`.
+ */
+export async function isRewardPromoRevoked(env, promotionCode, logPrefix = "promo") {
+  const promoId =
+    promotionCode && typeof promotionCode.id === "string" ? promotionCode.id.trim() : "";
+  if (!env || !env.STATE_DB || !promoId) return false;
+  try {
+    await ensureSchema(env.STATE_DB);
+    const vaultReward = await getRewardByPromoId(env.STATE_DB, promoId);
+    if (vaultReward && vaultReward.status !== "active") {
+      return true;
+    }
+    const refReward = await getReferralAttributionByRewardPromoId(env.STATE_DB, promoId);
+    if (refReward && refReward.status !== "rewarded") {
+      return true;
+    }
+  } catch (err) {
+    console.warn(`${logPrefix}: reward status check failed:`, err && err.message);
+  }
+  return false;
+}
+
 /** The refusal for a welcome code whose owner has already ordered. */
 export function firstOrderOnlyMiss() {
   return { valid: false, reason: "rejected", error: PROMO_COPY.first_order_only };
@@ -376,19 +405,8 @@ export async function handlePromoPreview(request, env, origin, ctx, deps) {
   if (verdict.valid && (await isPromoExhaustedInD1(env, found))) {
     return json(miss("expired"), 200, origin, env);
   }
-  if (verdict.valid && env && env.STATE_DB && found.id) {
-    try {
-      const vaultReward = await getRewardByPromoId(env.STATE_DB, found.id);
-      if (vaultReward && vaultReward.status !== "active") {
-        return json(miss("expired"), 200, origin, env);
-      }
-      const refReward = await getReferralAttributionByRewardPromoId(env.STATE_DB, found.id);
-      if (refReward && refReward.status !== "rewarded") {
-        return json(miss("expired"), 200, origin, env);
-      }
-    } catch (err) {
-      console.warn("promo-preview: loyalty_rewards status check failed:", err && err.message);
-    }
+  if (verdict.valid && (await isRewardPromoRevoked(env, found, "promo-preview"))) {
+    return json(miss("expired"), 200, origin, env);
   }
   if (verdict.valid && (await welcomeCodeOwnerHasOrdered(env, found))) {
     return json(firstOrderOnlyMiss(), 200, origin, env);

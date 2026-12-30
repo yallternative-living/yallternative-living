@@ -1189,14 +1189,24 @@
 
 /* =====================================================================
    ORDERS PRINT RECEIPT (@media print)
-   When a single order card is marked data-print-active="true", hide
-   sibling orders and site chrome so printing outputs a clean receipt.
+   Apply crisp black-on-white receipt styling unconditionally for browser
+   printing, and isolate the active card when data-print-active="true".
    ===================================================================== */
 
 @media print {
   .yl-compare-bar,
-  dialog.yl-compare-modal {
+  dialog.yl-compare-modal,
+  .orders-loyalty,
+  .orders-referral,
+  .orders-email-prefs,
+  .orders-actions,
+  .orders-reorder-note {
     display: none !important;
+  }
+
+  .orders-list-heading {
+    background: #ffffff !important;
+    color: #000000 !important;
   }
 
   body:has(:is(.orders-card, .order-status-result)[data-print-active="true"]) {
@@ -1212,40 +1222,39 @@
       .order-status-header,
       .order-lookup-card,
       .orders-list-heading,
-      .orders-loyalty,
-      .orders-referral,
-      .orders-email-prefs,
-      .orders-actions,
-      .orders-reorder-note,
       .orders-card:not([data-print-active="true"]),
       .order-status-result:not([data-print-active="true"])
     ) {
     display: none !important;
   }
 
-  .orders-card[data-print-active="true"],
-  .order-status-result[data-print-active="true"] {
-    display: block !important;
+  .orders-card,
+  .order-status-result {
     background: #ffffff !important;
     color: #000000 !important;
     border: 1px solid #333333 !important;
     border-radius: 0 !important;
     box-shadow: none !important;
     padding: 20pt !important;
-    margin: 0 !important;
     break-inside: avoid;
   }
 
-  .orders-card[data-print-active="true"] *,
-  .order-status-result[data-print-active="true"] * {
+  .orders-card[data-print-active="true"],
+  .order-status-result[data-print-active="true"] {
+    display: block !important;
+    margin: 0 !important;
+  }
+
+  .orders-card *,
+  .order-status-result * {
     background: transparent !important;
     color: #000000 !important;
     box-shadow: none !important;
     text-shadow: none !important;
   }
 
-  .orders-card[data-print-active="true"] .orders-item,
-  .order-status-result[data-print-active="true"] .orders-item {
+  .orders-card .orders-item,
+  .order-status-result .orders-item {
     border-top-color: #cccccc !important;
   }
 
@@ -1280,9 +1289,11 @@
   }
 
   .yl-fulfillment-stepper.thank-you-timeline .timeline-marker {
+    background: #ffffff !important;
     border: 1.5px solid #000000 !important;
   }
 
+  .orders-status,
   .yl-carrier-badge {
     border: 1px solid #000000 !important;
   }

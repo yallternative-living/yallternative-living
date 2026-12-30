@@ -1,4 +1,4 @@
-/* Shared legal/policy page typography and notice styles (policies.html, privacy.html, terms.html). */
+/* Shared legal/policy page typography styles (policies.html, privacy.html, terms.html). */
 .policy-prose {
   max-width: 760px;
   margin: 0 auto;
@@ -18,25 +18,4 @@
 }
 .policy-prose .rule {
   margin: 36px 0;
-}
-.policy-notice {
-  max-width: 760px;
-  margin: 0 auto 8px;
-  padding: 20px 24px;
-  background: var(--ink-2);
-  border: 1px solid var(--hide);
-  border-radius: var(--radius-lg);
-}
-.policy-notice p {
-  margin: 0;
-  font-size: 0.92rem;
-}
-.policy-notice p + p {
-  margin-top: 10px;
-}
-.policy-updated {
-  font-size: 0.82rem;
-  color: var(--paper-dim);
-  text-align: center;
-  margin-top: 40px;
 }

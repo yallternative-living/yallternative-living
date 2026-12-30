@@ -12,6 +12,10 @@
   /* Each card is as tall as its own review. Stretched to the row, a
      two-line review sat in a 481px card with 244px of nothing under it. */
   align-items: start;
+
+  & .quote-card {
+    height: auto;
+  }
 }
 
 /* The product named in a review's byline (main.js renderReviewCardHtml). */

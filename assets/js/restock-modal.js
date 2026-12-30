@@ -41,7 +41,7 @@
       if (!modal) return null;
       if (state && state.modal === modal) return state;
 
-      state = { modal: modal, lastFocusedElement: null };
+      state = { modal: modal, lastFocusedElement: null, submitting: false, submitSeq: 0 };
 
       document.addEventListener("click", function (e) {
         var closeBtn =
@@ -78,9 +78,18 @@
       s.lastFocusedElement = opener || document.activeElement;
 
       // Reset state
+      s.submitSeq = (s.submitSeq || 0) + 1;
+      s.submitting = false;
       if (s.form) {
         s.form.reset();
         s.form.hidden = false;
+        s.form.querySelectorAll(".form-fallback-note").forEach(function (note) {
+          note.remove();
+        });
+      }
+      if (s.emailInput) {
+        s.emailInput.removeAttribute("aria-invalid");
+        s.emailInput.removeAttribute("aria-describedby");
       }
       if (s.errorSpan) {
         s.errorSpan.textContent = "";
@@ -157,6 +166,8 @@
     function closeRestockModal(s) {
       var cur = s || state;
       if (!cur || !cur.modal) return;
+      cur.submitSeq = (cur.submitSeq || 0) + 1;
+      cur.submitting = false;
       if (typeof cur.modal.close === "function") {
         cur.modal.close();
       } else {
@@ -180,6 +191,7 @@
 
     function handleRestockFormSubmit(e, s) {
       e.preventDefault();
+      if (s.submitting) return;
 
       // Honeypot check
       var hp = byId("restock-hp-field");
@@ -208,7 +220,10 @@
         return;
       }
       if (s.errorSpan) s.errorSpan.hidden = true;
-      if (s.emailInput) s.emailInput.removeAttribute("aria-invalid");
+      if (s.emailInput) {
+        s.emailInput.removeAttribute("aria-invalid");
+        s.emailInput.removeAttribute("aria-describedby");
+      }
 
       /* The signup goes to the shop's own Worker (POST /api/restock): it tells
          the owner and stores the address so the hourly job can email the
@@ -223,6 +238,9 @@
         );
         return;
       }
+
+      s.submitting = true;
+      var seq = ++s.submitSeq;
 
       if (s.submitBtn) {
         s.submitBtn.disabled = true;
@@ -248,6 +266,7 @@
         : waitForFormTurnstile(s.form);
       restockToken
         .then(function (restockTs) {
+          if (seq !== s.submitSeq) return null;
           if (restockTs) restockPayload["cf-turnstile-response"] = restockTs;
           return callFetchWithTimeoutJson(restockEndpoint, {
             method: "POST",
@@ -256,6 +275,8 @@
           });
         })
         .then(function (result) {
+          if (seq !== s.submitSeq || !result) return;
+          s.submitting = false;
           var body = result.isJson ? result.data : null;
           if (result.ok && body && body.success === true) {
             var oldFallback = s.form.querySelector(".form-fallback-note");
@@ -289,6 +310,8 @@
           }
         })
         .catch(function () {
+          if (seq !== s.submitSeq) return;
+          s.submitting = false;
           resetFormTurnstile(s.form);
           restoreRestockBtn();
           showFormFallback(

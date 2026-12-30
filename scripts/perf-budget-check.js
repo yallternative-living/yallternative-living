@@ -12,9 +12,12 @@
 
 const fs = require("fs");
 const path = require("path");
+const util = require("util");
 const zlib = require("zlib");
 const esbuild = require("esbuild");
 const { JS_OPTIONS } = require("./minify-assets.js");
+
+const gzipAsync = util.promisify(zlib.gzip);
 
 const ROOT = path.resolve(__dirname, "..");
 
@@ -80,6 +83,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/product-compare.js": 4.2,
   "assets/js/workshop-utils.js": 1,
   "assets/js/product-card-utils.js": 1.5,
+  "assets/js/bundle-card-utils.js": 2,
   "assets/js/loyalty-drawer.js": 3.4,
   "assets/js/events-engine.js": 11.2,
   "assets/js/shop-filters.js": 12.2,
@@ -105,7 +109,7 @@ async function measureAsset(rel) {
     loader === "js" ? JS_OPTIONS : { loader, minify: true, charset: "utf8" }
   );
   const minBytes = Buffer.byteLength(res.code, "utf8");
-  const gzBytes = zlib.gzipSync(res.code, { level: 9 }).length;
+  const gzBytes = (await gzipAsync(res.code, { level: 9 })).length;
   return {
     rel,
     rawKb: Buffer.byteLength(src, "utf8") / 1024,
@@ -131,7 +135,7 @@ async function verifyWorkerBundlesCleanly() {
   if (!out || !out.contents || out.contents.length === 0) {
     throw new Error("workers/checkout.js produced empty bundle");
   }
-  const gzKb = zlib.gzipSync(out.contents, { level: 9 }).length / 1024;
+  const gzKb = (await gzipAsync(out.contents, { level: 9 })).length / 1024;
   return { rawKb: out.contents.length / 1024, gzKb };
 }
 
@@ -187,9 +191,22 @@ async function main() {
   const failures = [];
   let coreGzTotal = 0;
 
+  const coreEntries = Object.entries(BUDGETS_GZ_KB);
+  const pageEntries = Object.entries(PAGE_BUDGETS_GZ_KB);
+
+  const [coreResults, pageResults, workerOutcome] = await Promise.all([
+    Promise.all(coreEntries.map(([rel]) => measureAsset(rel))),
+    Promise.all(pageEntries.map(([rel]) => measureAsset(rel))),
+    verifyWorkerBundlesCleanly().then(
+      (worker) => ({ ok: true, worker }),
+      (err) => ({ ok: false, err })
+    )
+  ]);
+
   console.log("Performance & Bundle Budget Gate\n");
-  for (const [rel, maxGzKb] of Object.entries(BUDGETS_GZ_KB)) {
-    const m = await measureAsset(rel);
+  for (let i = 0; i < coreEntries.length; i++) {
+    const [rel, maxGzKb] = coreEntries[i];
+    const m = coreResults[i];
     coreGzTotal += m.gzKb;
     const status = m.gzKb <= maxGzKb ? "PASS" : "FAIL";
     console.log(
@@ -200,8 +217,9 @@ async function main() {
     }
   }
 
-  for (const [rel, maxGzKb] of Object.entries(PAGE_BUDGETS_GZ_KB)) {
-    const m = await measureAsset(rel);
+  for (let i = 0; i < pageEntries.length; i++) {
+    const [rel, maxGzKb] = pageEntries[i];
+    const m = pageResults[i];
     const ok = m.gzKb <= maxGzKb;
     console.log(
       `  [${ok ? "PASS" : "FAIL"}] ${rel.padEnd(28)} gz=${m.gzKb.toFixed(1)}KB (limit ${maxGzKb}KB, not in the core total)`
@@ -219,8 +237,8 @@ async function main() {
     );
   }
 
-  try {
-    const worker = await verifyWorkerBundlesCleanly();
+  if (workerOutcome.ok) {
+    const worker = workerOutcome.worker;
     // Cloudflare Workers Free tier limit is 3 MB gzipped (1 MB historically); keep minified bundle under 185 KB gz.
     const wStatus = worker.gzKb <= WORKER_BUNDLE_GZ_BUDGET_KB ? "PASS" : "FAIL";
     console.log(
@@ -231,7 +249,8 @@ async function main() {
         `Worker bundle ${worker.gzKb.toFixed(1)}KB gz exceeds ${WORKER_BUNDLE_GZ_BUDGET_KB}KB budget`
       );
     }
-  } catch (err) {
+  } else {
+    const err = workerOutcome.err;
     failures.push(`Worker bundle check failed: ${err && err.message}`);
   }
 

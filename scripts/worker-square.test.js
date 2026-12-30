@@ -25,7 +25,7 @@
 const fs = require("fs");
 const path = require("path");
 const nodeCrypto = require("crypto");
-const { createWorkerEnvFactory } = require("./lib/worker-test-env.js");
+const { collectingCtx, createWorkerEnvFactory } = require("./lib/worker-test-env.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const workerModule = require("../workers/checkout.js");
@@ -345,17 +345,6 @@ const makeEnv = createWorkerEnvFactory({
   }
 });
 
-/** A ctx whose waitUntil promises can be awaited, so pushes settle in-test. */
-function makeCtx() {
-  const pending = [];
-  return {
-    waitUntil: (p) => pending.push(p),
-    settle: async () => {
-      while (pending.length) await Promise.allSettled(pending.splice(0));
-    }
-  };
-}
-
 const WEBHOOK_URL = `${SITE}/api/square-webhook`;
 
 function sign(body, key = SIGNATURE_KEY, url = WEBHOOK_URL) {
@@ -591,7 +580,7 @@ async function run() {
   console.log("\n3. the route through the Worker");
   {
     const square = makeSquare();
-    const ctx = makeCtx();
+    const ctx = collectingCtx({ settled: true });
     const unconfigured = await makeEnv({ SQUARE_WEBHOOK_SIGNATURE_KEY: undefined });
     let res = await post(unconfigured, ctx, squareEvent("payment.updated", {}));
     eq(res.status, 404, "without the signature key the route does not exist");
@@ -650,7 +639,7 @@ async function run() {
         P2: payment("P2", "O2", 2000, { source_type: "CASH" })
       }
     });
-    const ctx = makeCtx();
+    const ctx = collectingCtx({ settled: true });
     const env = await makeEnv();
     const ids = ["last-three-balm", "single-tee", "miracle-balm", "boxable-salve", "boxable-soak"];
 
@@ -793,7 +782,7 @@ async function run() {
         O7: order("O7", [["V_SPRAY", 2]])
       }
     });
-    const ctx = makeCtx();
+    const ctx = collectingCtx({ settled: true });
     const env = await makeEnv();
     let res;
     let lines = await capture(async () => {
@@ -904,7 +893,7 @@ async function run() {
         P2: payment("P2", "O2", 2000)
       }
     });
-    const ctx = makeCtx();
+    const ctx = collectingCtx({ settled: true });
     const env = await makeEnv();
     await post(env, ctx, squareEvent("payment.updated", { payment: square.state.payments.P1 }));
     await post(env, ctx, squareEvent("payment.updated", { payment: square.state.payments.P2 }));
@@ -1087,7 +1076,7 @@ async function run() {
       orders: { O1: order("O1", [["V_SOAK10", 4]]) },
       payments: { P1: payment("P1", "O1", 4000) }
     });
-    const ctx = makeCtx();
+    const ctx = collectingCtx({ settled: true });
     const env = await makeEnv();
     // Both soak variations are in the register's catalogue and map to one product.
     await sync.upsertCatalogRows(env.STATE_DB, [
@@ -1215,7 +1204,7 @@ async function run() {
   console.log("\n8. the hourly reconcile, the sweep, the kill switch");
   {
     const square = makeSquare();
-    const ctx = makeCtx();
+    const ctx = collectingCtx({ settled: true });
     const env = await makeEnv();
     let out = await route.runSquareReconcile(env, ctx);
     eq(
@@ -1439,7 +1428,7 @@ async function run() {
       }
     });
     square.state.orders.OC.line_items[0].name = "Bad\r\nName with   spaces";
-    const ctx = makeCtx();
+    const ctx = collectingCtx({ settled: true });
     const env = await makeEnv();
     const inv = await import("../workers/state/inventory.js");
 
@@ -1722,7 +1711,7 @@ async function run() {
       },
       payments: { PX: payment("PX", "OX", 1000) }
     });
-    const ctx = makeCtx();
+    const ctx = collectingCtx({ settled: true });
     const env = await makeEnv();
     const ticketRow = async () =>
       (await inv.inventoryRows(env.STATE_DB)).find((r) => r.product_id === TICKET_ID) || null;

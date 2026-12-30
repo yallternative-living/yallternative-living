@@ -17,8 +17,13 @@
 
 const path = require("path");
 const fs = require("fs");
-const nodeCrypto = require("crypto");
-const { createIpGenerator, createWorkerEnvFactory } = require("./lib/worker-test-env.js");
+const {
+  collectingCtx,
+  createIpGenerator,
+  createStripeWebhookRequest,
+  createWorkerEnvFactory,
+  withFrozenNow
+} = require("./lib/worker-test-env.js");
 
 const ROOT = path.join(__dirname, "..");
 
@@ -99,17 +104,6 @@ function stripeLine(productId, name, unit, qty, extra = {}) {
   };
 }
 
-/** Pin Date.now() to a fixed instant for fixed-window rate-limit loops, always restoring it. */
-async function withFrozenNow(ms, fn) {
-  const original = Date.now;
-  Date.now = () => ms;
-  try {
-    return await fn();
-  } finally {
-    Date.now = original;
-  }
-}
-
 /**
  * Swap global.fetch for a recorder that answers the site JSON, Stripe and
  * Resend. `options.lineItems` is what the line-items list returns.
@@ -187,31 +181,7 @@ function get(pathname, headers = {}) {
   });
 }
 
-function signWebhook(rawBody, timestamp = Math.floor(Date.now() / 1000)) {
-  const signature = nodeCrypto
-    .createHmac("sha256", WEBHOOK_SECRET)
-    .update(`${timestamp}.${rawBody}`, "utf8")
-    .digest("hex");
-  return `t=${timestamp},v1=${signature}`;
-}
-
-function webhookRequest(event) {
-  const raw = JSON.stringify(event);
-  return new Request(`${SITE}/api/stripe-webhook`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "Stripe-Signature": signWebhook(raw) },
-    body: raw
-  });
-}
-
-/** A ctx whose waitUntil promises can be awaited -- request-link sends behind it. */
-function collectingCtx() {
-  const pending = [];
-  return {
-    waitUntil: (p) => pending.push(p),
-    settle: () => Promise.all(pending)
-  };
-}
+const webhookRequest = createStripeWebhookRequest({ site: SITE, secret: WEBHOOK_SECRET });
 
 const noCtx = { waitUntil: () => {} };
 

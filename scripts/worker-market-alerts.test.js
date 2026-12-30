@@ -24,7 +24,12 @@ const assert = require("node:assert/strict");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
-const { createIpGenerator, createWorkerEnvFactory } = require("./lib/worker-test-env.js");
+const {
+  captureLogs,
+  createIpGenerator,
+  createWorkerEnvFactory,
+  recordingD1
+} = require("./lib/worker-test-env.js");
 
 const ROOT = path.join(__dirname, "..");
 
@@ -92,29 +97,6 @@ const CONTENT = {
 
 const sha256 = (s) => crypto.createHash("sha256").update(s).digest("hex");
 
-/**
- * Wrap a D1 binding so every prepared statement and its bind values are kept.
- * The emulator's `bind()` returns a fresh statement, so the params are recorded
- * on the entry the `prepare()` created.
- */
-function recordingD1(db) {
-  const statements = [];
-  const realPrepare = db.prepare.bind(db);
-  db.prepare = (sql) => {
-    const stmt = realPrepare(sql);
-    const entry = { sql, params: [] };
-    statements.push(entry);
-    const realBind = stmt.bind.bind(stmt);
-    stmt.bind = (...params) => {
-      entry.params = params;
-      return realBind(...params);
-    };
-    return stmt;
-  };
-  db._statements = statements;
-  return db;
-}
-
 const makeEnv = createWorkerEnvFactory({
   giftCardLedger: false,
   wrapDb: recordingD1,
@@ -154,24 +136,6 @@ async function withMocks(fn, options = {}) {
     return await fn(calls);
   } finally {
     global.fetch = original;
-  }
-}
-
-/** Capture every console channel so a test can assert what is NOT in it. */
-async function captureLogs(fn) {
-  const lines = [];
-  const originals = { log: console.log, error: console.error, warn: console.warn };
-  const record = (...args) => lines.push(args.map((a) => String(a)).join(" "));
-  console.log = record;
-  console.error = record;
-  console.warn = record;
-  try {
-    const value = await fn();
-    return { value, logs: lines.join("\n") };
-  } finally {
-    console.log = originals.log;
-    console.error = originals.error;
-    console.warn = originals.warn;
   }
 }
 

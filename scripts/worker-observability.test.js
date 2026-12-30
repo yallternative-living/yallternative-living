@@ -17,7 +17,11 @@
 
 const fs = require("fs");
 const path = require("path");
-const { createIpGenerator, createWorkerEnvFactory } = require("./lib/worker-test-env.js");
+const {
+  collectingCtx,
+  createIpGenerator,
+  createWorkerEnvFactory
+} = require("./lib/worker-test-env.js");
 
 const ROOT = path.join(__dirname, "..");
 const SITE = "https://yallternativeliving.com";
@@ -46,18 +50,6 @@ function eq(actual, expected, label) {
 }
 
 const freshIp = createIpGenerator("198.51.100");
-
-function collectingCtx() {
-  const pending = [];
-  return {
-    waitUntil(p) {
-      pending.push(p);
-    },
-    async settle() {
-      await Promise.all(pending);
-    }
-  };
-}
 
 const SAMPLE_CATALOG = {
   products: [
@@ -577,6 +569,41 @@ async function testClientReportRoute() {
       "second alert uses fixed client-error:cart key"
     );
 
+    // Split cart bundles share the same bounded keys on the main env
+    for (const bundle of [
+      "cart-drawer.js",
+      "cart-milestones.js",
+      "shared-cart.js",
+      "cart-checkout.js"
+    ]) {
+      const splitCtx = collectingCtx();
+      const splitRes = await worker.fetch(
+        new Request(`${SITE}/api/client-report`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: SITE,
+            "X-Forwarded-For": freshIp()
+          },
+          body: JSON.stringify({
+            kind: "error",
+            source: `${SITE}/assets/js/${bundle}`,
+            message: `TypeError in ${bundle}`,
+            page: `${SITE}/shop.html`
+          })
+        }),
+        env,
+        splitCtx
+      );
+      await splitCtx.settle();
+      eq(splitRes.status, 204, `split bundle ${bundle} returns 204`);
+    }
+    eq(
+      resendCalls.length,
+      2,
+      "split cart bundles stay deduped behind the two fixed client-error keys"
+    );
+
     const jobStateRows = await env.STATE_DB.prepare(
       "SELECT job FROM job_state WHERE job LIKE 'alert:client-error:%' ORDER BY job"
     ).all();
@@ -586,6 +613,194 @@ async function testClientReportRoute() {
       ["alert:client-error:cart", "alert:client-error:checkout"],
       "job_state contains only the two bounded alert:client-error:* keys"
     );
+
+    // 3d-ii. Verify each split cart bundle positively triggers its expected alert key
+    // and unrelated drawer scripts never alert
+    const splitBundleExpectations = [
+      { bundle: "cart-drawer.js", expectedKey: "client-error:cart" },
+      { bundle: "cart-milestones.js", expectedKey: "client-error:cart" },
+      { bundle: "shared-cart.js", expectedKey: "client-error:cart" },
+      { bundle: "cart-checkout.js", expectedKey: "client-error:checkout" },
+      { bundle: "wishlist-drawer.js", expectedKey: null },
+      { bundle: "loyalty-drawer.js", expectedKey: null }
+    ];
+    for (const { bundle, expectedKey } of splitBundleExpectations) {
+      const freshEnv = await makeEnv();
+      const beforeAlerts = resendCalls.length;
+      logs.length = 0;
+      const bundleCtx = collectingCtx();
+      const bundleRes = await worker.fetch(
+        new Request(`${SITE}/api/client-report`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: SITE,
+            "X-Forwarded-For": freshIp()
+          },
+          body: JSON.stringify({
+            kind: "error",
+            source: `${SITE}/assets/js/${bundle}?v=2`,
+            message: `Uncaught ReferenceError in ${bundle}`,
+            page: `${SITE}/shop.html`,
+            line: null,
+            col: ""
+          })
+        }),
+        freshEnv,
+        bundleCtx
+      );
+      await bundleCtx.settle();
+      eq(bundleRes.status, 204, `${bundle} report returns 204`);
+      const logged = JSON.parse(logs[0]);
+      eq(logged.line, null, `${bundle} preserves null for null line`);
+      eq(logged.col, null, `${bundle} preserves null for empty-string col`);
+
+      if (expectedKey) {
+        eq(resendCalls.length, beforeAlerts + 1, `${bundle} triggers owner alert`);
+        const alertText = resendCalls[resendCalls.length - 1].text;
+        assert(alertText.includes(expectedKey), `${bundle} routes alert to ${expectedKey}`);
+        assert(
+          !alertText.includes("line: 0") && !alertText.includes("col: 0"),
+          `${bundle} alert omits zero-coerced line/col when missing`
+        );
+      } else {
+        eq(resendCalls.length, beforeAlerts, `${bundle} does not trigger owner alert`);
+      }
+    }
+
+    // 3d-iii. Numeric sanitization: reject null/blank/boolean/array/object, preserve 0 and "0"
+    logs.length = 0;
+    const w3cNumericCtx = collectingCtx();
+    const w3cNumericRes = await worker.fetch(
+      new Request(`${SITE}/api/client-report`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/reports+json",
+          "X-Forwarded-For": freshIp()
+        },
+        body: JSON.stringify([
+          {
+            type: "csp-violation",
+            age: null,
+            url: `${SITE}/shop.html`,
+            body: {
+              statusCode: "",
+              lineNumber: "   ",
+              columnNumber: false
+            }
+          },
+          {
+            type: "csp-violation",
+            age: 0,
+            url: `${SITE}/shop.html`,
+            body: {
+              statusCode: "0",
+              lineNumber: 0,
+              columnNumber: " 0 "
+            }
+          }
+        ])
+      }),
+      env,
+      w3cNumericCtx
+    );
+    await w3cNumericCtx.settle();
+    eq(w3cNumericRes.status, 204, "W3C numeric edge-case batch returns 204");
+    const w3cBlankLog = JSON.parse(logs[0]);
+    eq(w3cBlankLog.age, null, "W3C null age serializes as null");
+    eq(w3cBlankLog.statusCode, null, "W3C empty-string statusCode serializes as null");
+    eq(w3cBlankLog.lineNumber, null, "W3C whitespace lineNumber serializes as null");
+    eq(w3cBlankLog.columnNumber, null, "W3C boolean false columnNumber serializes as null");
+    const w3cZeroLog = JSON.parse(logs[1]);
+    eq(w3cZeroLog.age, 0, "W3C numeric 0 age is preserved as 0");
+    eq(w3cZeroLog.statusCode, 0, 'W3C string "0" statusCode is preserved as 0');
+    eq(w3cZeroLog.lineNumber, 0, "W3C numeric 0 lineNumber is preserved as 0");
+    eq(w3cZeroLog.columnNumber, 0, 'W3C trimmed string " 0 " columnNumber is preserved as 0');
+
+    const invalidNumericValues = [null, "", "   ", false, true, [], {}, "NaN", "Infinity"];
+    for (const badVal of invalidNumericValues) {
+      logs.length = 0;
+      const badVitalCtx = collectingCtx();
+      const badVitalRes = await worker.fetch(
+        new Request(`${SITE}/api/client-report`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: SITE,
+            "X-Forwarded-For": freshIp()
+          },
+          body: JSON.stringify({
+            kind: "vital",
+            name: "CLS",
+            value: badVal,
+            page: `${SITE}/shop.html`
+          })
+        }),
+        env,
+        badVitalCtx
+      );
+      await badVitalCtx.settle();
+      eq(badVitalRes.status, 204, `vital with ${JSON.stringify(badVal)} returns 204`);
+      eq(
+        JSON.parse(logs[0]).value,
+        null,
+        `vital value ${JSON.stringify(badVal)} serializes as null`
+      );
+    }
+
+    for (const zeroVal of [0, "0"]) {
+      logs.length = 0;
+      const zeroVitalCtx = collectingCtx();
+      const zeroVitalRes = await worker.fetch(
+        new Request(`${SITE}/api/client-report`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: SITE,
+            "X-Forwarded-For": freshIp()
+          },
+          body: JSON.stringify({
+            kind: "vital",
+            name: "CLS",
+            value: zeroVal,
+            page: `${SITE}/shop.html`
+          })
+        }),
+        env,
+        zeroVitalCtx
+      );
+      await zeroVitalCtx.settle();
+      eq(zeroVitalRes.status, 204, `vital with ${JSON.stringify(zeroVal)} returns 204`);
+      eq(JSON.parse(logs[0]).value, 0, `vital value ${JSON.stringify(zeroVal)} preserves 0`);
+    }
+
+    logs.length = 0;
+    const zeroErrCtx = collectingCtx();
+    const zeroErrRes = await worker.fetch(
+      new Request(`${SITE}/api/client-report`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: SITE,
+          "X-Forwarded-For": freshIp()
+        },
+        body: JSON.stringify({
+          kind: "error",
+          source: `${SITE}/assets/js/main.js`,
+          message: "Zero line/col telemetry check",
+          page: `${SITE}/shop.html`,
+          line: 0,
+          col: "0"
+        })
+      }),
+      env,
+      zeroErrCtx
+    );
+    await zeroErrCtx.settle();
+    eq(zeroErrRes.status, 204, "telemetry error with 0/'0' line/col returns 204");
+    const zeroErrLog = JSON.parse(logs[0]);
+    eq(zeroErrLog.line, 0, "telemetry error preserves numeric 0 line");
+    eq(zeroErrLog.col, 0, 'telemetry error preserves string "0" col');
 
     // 3e. Guards: payload > 8192 bytes -> 413, bad origin -> 403, bad JSON -> 400, GET -> 405
     const oversized = JSON.stringify({ kind: "error", message: "x".repeat(9000) });

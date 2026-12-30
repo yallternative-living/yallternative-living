@@ -4670,6 +4670,164 @@ async function main() {
       );
       await trackingTouch.context.close();
     }
+
+    /* ------------------------------------------------------------ Dark-theme browser print & receipt isolation */
+    console.log(
+      "\nScenario: dark-theme browser print resets order cards unconditionally and hides overlays"
+    );
+    const printScenario = await pageWith(browser, base, {
+      list: { status: 200, body: ORDERS }
+    });
+    await printScenario.page.setViewport({ width: 1280, height: 900 });
+    await printScenario.page.evaluateOnNewDocument(() => {
+      try {
+        localStorage.setItem("yl-theme", "dark");
+      } catch (e) {
+        void e;
+      }
+    });
+    await printScenario.page.goto(`${base}/orders.html?token=v1.print-dark-check.sig`, {
+      waitUntil: "networkidle2"
+    });
+    const printReady = await waitFor(
+      printScenario.page,
+      () => document.querySelectorAll(".orders-card").length === 2
+    );
+    check("orders.html renders 2 order cards for dark-theme print check", !!printReady);
+
+    await printScenario.page.evaluate(() => {
+      document.documentElement.setAttribute("data-theme", "dark");
+      const promo = document.createElement("div");
+      promo.className = "yl-promo-banner";
+      promo.id = "yl-promo-banner-orders-print-test";
+      promo.textContent = "Code SAVE10 active";
+      document.body.appendChild(promo);
+
+      const backdrop = document.createElement("div");
+      backdrop.className = "wish-backdrop open";
+      backdrop.id = "wish-backdrop-orders-print-test";
+      document.body.appendChild(backdrop);
+
+      const drawer = document.createElement("aside");
+      drawer.className = "wish-drawer open";
+      drawer.id = "wish-drawer-orders-print-test";
+      drawer.textContent = "Saved items";
+      document.body.appendChild(drawer);
+    });
+
+    await printScenario.page.emulateMediaType("print");
+    const browserPrint = await printScenario.page.evaluate(() => {
+      const displayOf = (sel) => {
+        const el = document.querySelector(sel);
+        return el ? window.getComputedStyle(el).display : null;
+      };
+      const cards = Array.from(document.querySelectorAll(".orders-card")).map((card) => {
+        const cs = window.getComputedStyle(card);
+        const item = card.querySelector(".orders-item");
+        const itemCs = item ? window.getComputedStyle(item) : null;
+        return {
+          display: cs.display,
+          bg: cs.backgroundColor,
+          color: cs.color,
+          borderColor: cs.borderTopColor,
+          breakInside: cs.breakInside,
+          itemColor: itemCs ? itemCs.color : null
+        };
+      });
+      const heading = document.querySelector(".orders-list-heading");
+      const headingCs = heading ? window.getComputedStyle(heading) : null;
+      return {
+        bodyBg: window.getComputedStyle(document.body).backgroundColor,
+        bodyColor: window.getComputedStyle(document.body).color,
+        headingDisplay: headingCs ? headingCs.display : null,
+        headingBg: headingCs ? headingCs.backgroundColor : null,
+        headingColor: headingCs ? headingCs.color : null,
+        loyaltyDisplay: displayOf(".orders-loyalty"),
+        referralDisplay: displayOf(".orders-referral"),
+        emailPrefsDisplay: displayOf(".orders-email-prefs"),
+        actionsDisplay: displayOf(".orders-actions"),
+        reorderNoteDisplay: displayOf(".orders-reorder-note"),
+        promoDisplay: displayOf("#yl-promo-banner-orders-print-test"),
+        drawerDisplay: displayOf("#wish-drawer-orders-print-test"),
+        backdropDisplay: displayOf("#wish-backdrop-orders-print-test"),
+        cards
+      };
+    });
+
+    check(
+      "browser print in dark theme renders white-background, black-text order cards with break-inside: avoid",
+      browserPrint.bodyBg === "rgb(255, 255, 255)" &&
+        browserPrint.bodyColor === "rgb(0, 0, 0)" &&
+        browserPrint.cards.length === 2 &&
+        browserPrint.cards.every(
+          (c) =>
+            c.display !== "none" &&
+            c.bg === "rgb(255, 255, 255)" &&
+            c.color === "rgb(0, 0, 0)" &&
+            c.breakInside === "avoid" &&
+            (!c.itemColor || c.itemColor === "rgb(0, 0, 0)")
+        ),
+      JSON.stringify(browserPrint)
+    );
+    check(
+      "browser print keeps .orders-list-heading visible in black ink on white",
+      browserPrint.headingDisplay !== "none" &&
+        browserPrint.headingColor === "rgb(0, 0, 0)" &&
+        browserPrint.headingBg === "rgb(255, 255, 255)",
+      JSON.stringify(browserPrint)
+    );
+    check(
+      "browser print hides non-receipt order chrome and floating overlays unconditionally",
+      (browserPrint.loyaltyDisplay === null || browserPrint.loyaltyDisplay === "none") &&
+        (browserPrint.referralDisplay === null || browserPrint.referralDisplay === "none") &&
+        (browserPrint.emailPrefsDisplay === null || browserPrint.emailPrefsDisplay === "none") &&
+        (browserPrint.actionsDisplay === null || browserPrint.actionsDisplay === "none") &&
+        (browserPrint.reorderNoteDisplay === null || browserPrint.reorderNoteDisplay === "none") &&
+        browserPrint.promoDisplay === "none" &&
+        browserPrint.drawerDisplay === "none" &&
+        browserPrint.backdropDisplay === "none",
+      JSON.stringify(browserPrint)
+    );
+
+    // Single-order print isolation & gift receipt price suppression remain intact
+    const receiptIsolation = await printScenario.page.evaluate(() => {
+      const cards = document.querySelectorAll(".orders-card");
+      cards[0].setAttribute("data-print-active", "true");
+      cards[0].setAttribute("data-print-gift", "true");
+      const heading = document.querySelector(".orders-list-heading");
+      const unitPrice = cards[0].querySelector(".orders-item-unit-price");
+      const total = cards[0].querySelector(".orders-total");
+      const res = {
+        activeDisplay: window.getComputedStyle(cards[0]).display,
+        siblingDisplay: window.getComputedStyle(cards[1]).display,
+        headingDisplay: heading ? window.getComputedStyle(heading).display : null,
+        unitPriceDisplay: unitPrice ? window.getComputedStyle(unitPrice).display : null,
+        totalDisplay: total ? window.getComputedStyle(total).display : null
+      };
+      cards[0].removeAttribute("data-print-active");
+      cards[0].removeAttribute("data-print-gift");
+      return res;
+    });
+    await printScenario.page.emulateMediaType("screen");
+
+    check(
+      "data-print-active='true' isolates active card and hides sibling card and list heading",
+      receiptIsolation.activeDisplay === "block" &&
+        receiptIsolation.siblingDisplay === "none" &&
+        receiptIsolation.headingDisplay === "none",
+      JSON.stringify(receiptIsolation)
+    );
+    check(
+      "data-print-gift='true' hides unit prices and order total on gift receipt print",
+      receiptIsolation.unitPriceDisplay === "none" && receiptIsolation.totalDisplay === "none",
+      JSON.stringify(receiptIsolation)
+    );
+    check(
+      "no uncaught page errors during dark-theme print media check",
+      printScenario.pageErrors.length === 0,
+      printScenario.pageErrors.join(" | ")
+    );
+    await printScenario.context.close();
   } finally {
     await browser.close();
     server.close();

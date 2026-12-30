@@ -51,9 +51,10 @@
  * Run: node scripts/a11y-check.js [--shard=INDEX/TOTAL]
  */
 
-/* global document, window */
+/* global document, window, getComputedStyle, requestAnimationFrame */
 
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
@@ -113,6 +114,380 @@ const PAGE_SKIP_RULES = {
   "admin/index.html": ["region", "landmark-one-main", "page-has-heading-one"]
 };
 
+function isAllowedA11yUrl(rawUrl, pageName) {
+  if (!rawUrl || typeof rawUrl !== "string") return false;
+  if (rawUrl.startsWith("data:") || rawUrl.startsWith("blob:") || rawUrl.startsWith("about:")) {
+    return true;
+  }
+  try {
+    const parsed = new URL(rawUrl);
+    if (
+      (parsed.protocol === "http:" || parsed.protocol === "https:") &&
+      (parsed.hostname === "127.0.0.1" || parsed.hostname === "localhost")
+    ) {
+      return true;
+    }
+    if (
+      pageName === "admin/index.html" &&
+      parsed.protocol === "https:" &&
+      parsed.hostname === "unpkg.com"
+    ) {
+      return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+async function configurePageInterception(page, pageName) {
+  await page.setBypassServiceWorker(true);
+  await page.setRequestInterception(true);
+  page.on("request", (req) => {
+    const action = isAllowedA11yUrl(req.url(), pageName) ? req.continue() : req.abort();
+    action.catch(() => {});
+  });
+}
+
+function resolveA11yConcurrency(env = process.env) {
+  const raw = env.A11Y_CONCURRENCY;
+  if (raw !== undefined && raw !== "") {
+    if (!/^[1-9]\d*$/.test(String(raw).trim())) {
+      console.error(
+        `Accessibility gate: invalid A11Y_CONCURRENCY=${JSON.stringify(raw)} -- expected a positive integer >= 1.`
+      );
+      emitWorkflowError(
+        "Accessibility gate failed",
+        `Page: site-wide - Invalid A11Y_CONCURRENCY=${JSON.stringify(raw)}`
+      );
+      process.exit(1);
+    }
+    return parseInt(String(raw).trim(), 10);
+  }
+  return env.CI ? 3 : Math.min(6, Math.max(2, Math.floor((os.cpus()?.length || 4) / 2)));
+}
+
+async function runPool(tasks, concurrency, workerFn) {
+  const results = new Array(tasks.length);
+  let nextIdx = 0;
+  let firstError = null;
+  const workerCount = Math.min(concurrency, tasks.length);
+
+  async function worker() {
+    while (!firstError) {
+      const current = nextIdx++;
+      if (current >= tasks.length) return;
+      try {
+        results[current] = await workerFn(tasks[current]);
+      } catch (err) {
+        if (!firstError) firstError = err;
+        return;
+      }
+    }
+  }
+
+  const workers = [];
+  for (let i = 0; i < workerCount; i++) {
+    workers.push(worker());
+  }
+  await Promise.all(workers);
+  if (firstError) throw firstError;
+  return results;
+}
+
+async function waitDoubleRaf(page, timeoutMs = 3000) {
+  const ok = await page.evaluate(
+    (ms) =>
+      new Promise((resolve) => {
+        const timer = setTimeout(() => resolve(false), ms);
+        requestAnimationFrame(() =>
+          requestAnimationFrame(() => {
+            clearTimeout(timer);
+            resolve(true);
+          })
+        );
+      }),
+    timeoutMs
+  );
+  if (!ok) {
+    throw new Error(`Timed out after ${timeoutMs}ms waiting for double requestAnimationFrame`);
+  }
+}
+
+async function waitFontsReady(page, timeoutMs = 1000) {
+  await page.evaluate(async (ms) => {
+    const timeout = new Promise((r) => setTimeout(r, ms));
+    const ready = document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve();
+    await Promise.race([ready, timeout]);
+  }, timeoutMs);
+}
+
+async function assertWaitFor(page, fn, { timeout, label, desc }, ...args) {
+  try {
+    await page.waitForFunction(fn, { timeout }, ...args);
+  } catch (err) {
+    throw new Error(
+      `Settle predicate timed out (${timeout}ms) for ${desc} on ${label}: ${err.message}`,
+      { cause: err }
+    );
+  }
+}
+
+async function waitNoFiniteAnimations(page, selector, { timeout, label, desc }) {
+  await assertWaitFor(
+    page,
+    (sel) => {
+      const el = document.querySelector(sel);
+      if (!el) return false;
+      if (typeof el.getAnimations !== "function") return true;
+      const anims = el.getAnimations({ subtree: true });
+      return !anims.some((anim) => {
+        if (anim.playState !== "running" && anim.playState !== "pending") return false;
+        const timing =
+          anim.effect && typeof anim.effect.getComputedTiming === "function"
+            ? anim.effect.getComputedTiming()
+            : null;
+        if (timing && timing.iterations === Infinity) return false;
+        return true;
+      });
+    },
+    { timeout, label, desc },
+    selector
+  );
+}
+
+async function settleInteractiveState(page, state, pageName, label) {
+  switch (state.name) {
+    case "mobile @390":
+      await waitFontsReady(page, 1000);
+      await waitDoubleRaf(page, 3000);
+      return;
+
+    case "nav open @390":
+      await assertWaitFor(
+        page,
+        () => {
+          const nav = document.querySelector(".nav-links.open");
+          if (!nav) return false;
+          const cs = getComputedStyle(nav);
+          return (
+            cs.visibility === "visible" &&
+            cs.opacity === "1" &&
+            (cs.transform === "none" || cs.transform === "matrix(1, 0, 0, 1, 0, 0)")
+          );
+        },
+        { timeout: 2000, label, desc: ".nav-links.open visible/opaque/transform final" }
+      );
+      await waitDoubleRaf(page, 3000);
+      return;
+
+    case "cart drawer open @390":
+      await assertWaitFor(
+        page,
+        () => {
+          const drawer = document.querySelector("#yl-cart-drawer");
+          if (!drawer) return false;
+          const cs = getComputedStyle(drawer);
+          if (
+            cs.opacity !== "1" ||
+            drawer.getBoundingClientRect().right > window.innerWidth + 1 ||
+            drawer.querySelector(".yl-cart-upsell-slot")
+          ) {
+            return false;
+          }
+          if (typeof drawer.getAnimations !== "function") return true;
+          return !drawer.getAnimations({ subtree: true }).some((anim) => {
+            if (anim.playState !== "running" && anim.playState !== "pending") return false;
+            const timing =
+              anim.effect && typeof anim.effect.getComputedTiming === "function"
+                ? anim.effect.getComputedTiming()
+                : null;
+            return !(timing && timing.iterations === Infinity);
+          });
+        },
+        {
+          timeout: 1500,
+          label,
+          desc: "#yl-cart-drawer opaque/slid-in/upsells flushed with zero finite animations"
+        }
+      );
+      await waitDoubleRaf(page, 3000);
+      return;
+
+    case "pdp ritual unchecked @390":
+      await waitNoFiniteAnimations(page, "#pdpRitualSection", {
+        timeout: 1500,
+        label,
+        desc: "#pdpRitualSection zero finite animations"
+      });
+      await waitDoubleRaf(page, 3000);
+      return;
+
+    case "wishlist drawer open @390":
+      await assertWaitFor(
+        page,
+        () => {
+          const drawer = document.querySelector("#wishDrawer");
+          const backdrop = document.querySelector("#wishBackdrop");
+          if (!drawer || !backdrop) return false;
+          const cs = getComputedStyle(drawer);
+          if (
+            cs.visibility !== "visible" ||
+            cs.opacity !== "1" ||
+            (cs.transform !== "none" && cs.transform !== "matrix(1, 0, 0, 1, 0, 0)") ||
+            getComputedStyle(backdrop).opacity !== "1"
+          ) {
+            return false;
+          }
+          if (typeof drawer.getAnimations !== "function") return true;
+          return !drawer.getAnimations({ subtree: true }).some((anim) => {
+            if (anim.playState !== "running" && anim.playState !== "pending") return false;
+            const timing =
+              anim.effect && typeof anim.effect.getComputedTiming === "function"
+                ? anim.effect.getComputedTiming()
+                : null;
+            return !(timing && timing.iterations === Infinity);
+          });
+        },
+        {
+          timeout: 1500,
+          label,
+          desc: "#wishDrawer visible/opaque/transform final and #wishBackdrop opaque with zero finite animations"
+        }
+      );
+      await waitDoubleRaf(page, 3000);
+      return;
+
+    case "gift card balance open @390":
+      await assertWaitFor(
+        page,
+        () => {
+          const modal = document.querySelector("#giftCardModal[open]");
+          const panel = document.querySelector("#giftCardBalancePanel");
+          if (!modal || !panel) return false;
+          if (getComputedStyle(panel).opacity !== "1") return false;
+          if (typeof modal.getAnimations !== "function") return true;
+          return !modal.getAnimations({ subtree: true }).some((anim) => {
+            if (anim.playState !== "running" && anim.playState !== "pending") return false;
+            const timing =
+              anim.effect && typeof anim.effect.getComputedTiming === "function"
+                ? anim.effect.getComputedTiming()
+                : null;
+            return !(timing && timing.iterations === Infinity);
+          });
+        },
+        {
+          timeout: 1000,
+          label,
+          desc: "#giftCardModal[open] and #giftCardBalancePanel opaque with zero finite animations"
+        }
+      );
+      await waitDoubleRaf(page, 3000);
+      return;
+
+    case "spanish @390":
+      await assertWaitFor(
+        page,
+        () => document.documentElement.getAttribute("data-yl-lang") === "es",
+        { timeout: 1000, label, desc: 'data-yl-lang="es"' }
+      );
+      await waitFontsReady(page, 1000);
+      await waitDoubleRaf(page, 3000);
+      return;
+
+    case "compare active @1280":
+      await assertWaitFor(
+        page,
+        () => {
+          const link = document.querySelector("#ylCompareStyles");
+          const bar = document.querySelector("#ylCompareBar:not([hidden])");
+          return Boolean(link && link.sheet && bar);
+        },
+        {
+          timeout: 3000,
+          label,
+          desc: "#ylCompareStyles loaded and #ylCompareBar visible"
+        }
+      );
+      await waitNoFiniteAnimations(page, ".card-compare-btn.is-comparing", {
+        timeout: 1500,
+        label,
+        desc: ".card-compare-btn.is-comparing zero finite animations"
+      });
+      await waitNoFiniteAnimations(page, "#ylCompareBar", {
+        timeout: 1500,
+        label,
+        desc: "#ylCompareBar zero finite animations"
+      });
+      await waitDoubleRaf(page, 3000);
+      return;
+
+    case "gift card custom amount @390":
+      await assertWaitFor(
+        page,
+        (expectModal) => {
+          if (expectModal) {
+            const modal = document.querySelector("#giftCardModal[open]");
+            if (!modal) return false;
+            if (typeof modal.getAnimations === "function") {
+              const modalBusy = modal.getAnimations({ subtree: true }).some((anim) => {
+                if (anim.playState !== "running" && anim.playState !== "pending") return false;
+                const timing =
+                  anim.effect && typeof anim.effect.getComputedTiming === "function"
+                    ? anim.effect.getComputedTiming()
+                    : null;
+                return !(timing && timing.iterations === Infinity);
+              });
+              if (modalBusy) return false;
+            }
+          }
+          const group = document.querySelector("#customAmountGroup");
+          if (!group || group.hidden) return false;
+          const cs = getComputedStyle(group);
+          if (
+            cs.display === "none" ||
+            cs.visibility === "hidden" ||
+            group.getBoundingClientRect().width <= 0
+          ) {
+            return false;
+          }
+          if (typeof group.getAnimations !== "function") return true;
+          return !group.getAnimations({ subtree: true }).some((anim) => {
+            if (anim.playState !== "running" && anim.playState !== "pending") return false;
+            const timing =
+              anim.effect && typeof anim.effect.getComputedTiming === "function"
+                ? anim.effect.getComputedTiming()
+                : null;
+            return !(timing && timing.iterations === Infinity);
+          });
+        },
+        {
+          timeout: 1000,
+          label,
+          desc:
+            pageName === "shop.html"
+              ? "#giftCardModal[open] and #customAmountGroup visible with zero finite animations"
+              : "#customAmountGroup visible with zero finite animations"
+        },
+        pageName === "shop.html"
+      );
+      await waitDoubleRaf(page, 3000);
+      return;
+
+    case "fulfillment workspace open @1280":
+      await waitNoFiniteAnimations(page, "#fulfillment-workspace", {
+        timeout: 1500,
+        label,
+        desc: "#fulfillment-workspace zero finite animations"
+      });
+      await waitDoubleRaf(page, 3000);
+      return;
+
+    default:
+      throw new Error(`No settle predicate defined for interactive state "${state.name}"`);
+  }
+}
+
 async function gotoPage(page, boundPort, pageName) {
   const url = `http://127.0.0.1:${boundPort}/${pageName}`;
   if (pageName !== "admin/index.html") {
@@ -131,7 +506,7 @@ async function gotoPage(page, boundPort, pageName) {
       { timeout: 4000 }
     )
     .catch(() => {});
-  await new Promise((r) => setTimeout(r, 250));
+  await waitDoubleRaf(page, 3000);
 }
 
 async function assertZoomableViewport(page, label) {
@@ -653,7 +1028,10 @@ const INTERACTIVE_STATES = [
         var anchor = document.getElementById("reviews") || document.getElementById("shopSocialFeed");
         if (anchor) {
           anchor.scrollIntoView({ behavior: "instant" });
-          await new Promise(function (r) { setTimeout(r, 200); });
+          var ugcDeadline = Date.now() + 1000;
+          while (!document.querySelector(".ugc-card") && Date.now() < ugcDeadline) {
+            await new Promise(function (r) { setTimeout(r, 25); });
+          }
         }
       }
       var ugcCards = assertAll(".ugc-card", 1, "UGC cards");
@@ -955,18 +1333,10 @@ function budgetFor(label) {
   return /\{[^}]+\}$/.test(label) ? interactiveBaselineFor(label) : baselineFor(label);
 }
 
-/* Runs axe on whatever is currently on `page` and records the result under
-   `label`. Shared by both phases so they cannot drift apart. Returns the
-   number of violations found. */
-async function scanAndRecord(
-  page,
-  label,
-  axeSource,
-  incompleteByPage,
-  pin,
-  skipRules = [],
-  violationDetails = null
-) {
+/* Runs axe on whatever is currently on `page` and collects the result under
+   `label` without mutating shared globals or writing to stdout mid-pool.
+   Shared by both phases so they cannot drift apart. */
+async function scanAndRecord(page, label, axeSource, pin, skipRules = []) {
   await page.evaluate(axeSource);
   const result = await page.evaluate(
     async (tags, skip) => {
@@ -981,9 +1351,11 @@ async function scanAndRecord(
     skipRules
   );
 
+  const logs = [];
+  const violationDetails = [];
   const incomplete = result.incomplete || [];
   const incompleteNodes = incomplete.reduce((n, v) => n + v.nodes.length, 0);
-  incompleteByPage[label] = {
+  const incompleteEntry = {
     rules: incomplete.map((v) => v.id).sort(),
     nodes: incompleteNodes,
     extra: 0
@@ -993,13 +1365,10 @@ async function scanAndRecord(
       (selectors) => selectors.map((sel) => document.querySelectorAll(sel).length),
       pin.perElement.map((e) => e.selector)
     );
-    incompleteByPage[label].extra = counts.reduce(
-      (n, c, i) => n + c * pin.perElement[i].allowance,
-      0
-    );
+    incompleteEntry.extra = counts.reduce((n, c, i) => n + c * pin.perElement[i].allowance, 0);
   }
   if (incomplete.length) {
-    console.log(
+    logs.push(
       `  ~ ${label} -- ${incompleteNodes} node(s) axe could not decide, ` +
         `across ${incomplete.length} rule(s): ${incomplete
           .map((v) => v.id)
@@ -1008,27 +1377,27 @@ async function scanAndRecord(
     );
   }
 
-  if (!result.violations.length) return 0;
-  console.log(`  ✗ ${label} -- ${result.violations.length} violation(s):`);
+  if (!result.violations.length) {
+    return { violations: 0, violationDetails, incompleteEntry, logs };
+  }
+  logs.push(`  ✗ ${label} -- ${result.violations.length} violation(s):`);
   result.violations.forEach((v) => {
-    if (Array.isArray(violationDetails)) {
-      violationDetails.push({
-        label,
-        page: label.split(" ")[0],
-        id: v.id,
-        impact: v.impact,
-        help: v.help,
-        nodes: v.nodes.length
-      });
-    }
-    console.log(`      [${v.impact}] ${v.id}: ${v.help}`);
-    console.log(`        ${v.helpUrl}`);
-    v.nodes.slice(0, 5).forEach((n) => console.log(`        -> ${n.target.join(", ")}`));
+    violationDetails.push({
+      label,
+      page: label.split(" ")[0],
+      id: v.id,
+      impact: v.impact,
+      help: v.help,
+      nodes: v.nodes.length
+    });
+    logs.push(`      [${v.impact}] ${v.id}: ${v.help}`);
+    logs.push(`        ${v.helpUrl}`);
+    v.nodes.slice(0, 5).forEach((n) => logs.push(`        -> ${n.target.join(", ")}`));
     if (v.nodes.length > 5) {
-      console.log(`        -> ...and ${v.nodes.length - 5} more node(s)`);
+      logs.push(`        -> ...and ${v.nodes.length - 5} more node(s)`);
     }
   });
-  return result.violations.length;
+  return { violations: result.violations.length, violationDetails, incompleteEntry, logs };
 }
 
 /* Installs shared WCAG color-contrast math helpers onto `window.__a11yColorContrast`
@@ -1112,7 +1481,7 @@ const MIN_CONTROL_BORDER_CONTRAST = 3.0;
    and adjacent parent surface. Uses standard getComputedStyle rgb/rgba
    parsing so it works identically in headless Chromium without relying on
    newer CSS color functions. */
-async function checkControlBorderContrast(page, rootSelector, label, violationDetails = null) {
+async function checkControlBorderContrast(page, rootSelector, label) {
   await page.evaluate(installColorContrastHelpers);
   const report = await page.evaluate(
     (rootSel, minRatio) => {
@@ -1209,27 +1578,32 @@ async function checkControlBorderContrast(page, rootSelector, label, violationDe
     );
   }
   if (!report.failures.length) {
-    return { violations: 0, checkedCount: report.checkedCount };
+    return { violations: 0, checkedCount: report.checkedCount, violationDetails: [], logs: [] };
   }
 
-  console.log(
+  const logs = [
     `  ✗ ${label} -- ${report.failures.length} control border contrast failure(s) ` +
       `(WCAG 2.2 SC 1.4.11 >= ${MIN_CONTROL_BORDER_CONTRAST}:1):`
-  );
+  ];
   report.failures.forEach((f) => {
-    console.log(`      [serious] control-border-contrast: ${f.target} -> ${f.reason}`);
+    logs.push(`      [serious] control-border-contrast: ${f.target} -> ${f.reason}`);
   });
-  if (Array.isArray(violationDetails)) {
-    violationDetails.push({
+  const violationDetails = [
+    {
       label,
       page: label.split(" ")[0],
       id: "control-border-contrast",
       impact: "serious",
       help: `Interactive control borders must meet ${MIN_CONTROL_BORDER_CONTRAST}:1 non-text contrast (WCAG 2.2 SC 1.4.11)`,
       nodes: report.failures.length
-    });
-  }
-  return { violations: report.failures.length, checkedCount: report.checkedCount };
+    }
+  ];
+  return {
+    violations: report.failures.length,
+    checkedCount: report.checkedCount,
+    violationDetails,
+    logs
+  };
 }
 
 const MIN_PLACEHOLDER_CONTRAST = 4.5;
@@ -1238,7 +1612,7 @@ const MIN_PLACEHOLDER_CONTRAST = 4.5;
    (opacity >= 1) on ::placeholder pseudo-elements for visible inputs/textareas
    matching `selectors`. axe-core does not always resolve ::placeholder contrast
    on empty controls, so this closes the blind spot directly in Chromium. */
-async function checkPlaceholderContrast(page, checks, label, violationDetails = null) {
+async function checkPlaceholderContrast(page, checks, label) {
   await page.evaluate(installColorContrastHelpers);
   const report = await page.evaluate(
     (specs, minRatio) => {
@@ -1334,30 +1708,38 @@ async function checkPlaceholderContrast(page, checks, label, violationDetails = 
     throw new Error(`Placeholder contrast check on ${label}: checked 0 placeholders`);
   }
   if (!report.failures.length) {
-    return { violations: 0, checkedCount: report.checkedCount, ratios: report.ratios };
+    return {
+      violations: 0,
+      checkedCount: report.checkedCount,
+      ratios: report.ratios,
+      violationDetails: [],
+      logs: []
+    };
   }
 
-  console.log(
+  const logs = [
     `  ✗ ${label} -- ${report.failures.length} placeholder contrast failure(s) ` +
       `(WCAG 2.2 SC 1.4.3 >= ${MIN_PLACEHOLDER_CONTRAST}:1 at full opacity):`
-  );
+  ];
   report.failures.forEach((f) => {
-    console.log(`      [serious] placeholder-contrast: ${f.target} -> ${f.reason}`);
+    logs.push(`      [serious] placeholder-contrast: ${f.target} -> ${f.reason}`);
   });
-  if (Array.isArray(violationDetails)) {
-    violationDetails.push({
+  const violationDetails = [
+    {
       label,
       page: label.split(" ")[0],
       id: "placeholder-contrast",
       impact: "serious",
       help: `Input placeholders must render at full opacity with >= ${MIN_PLACEHOLDER_CONTRAST}:1 contrast (WCAG 2.2 SC 1.4.3)`,
       nodes: report.failures.length
-    });
-  }
+    }
+  ];
   return {
     violations: report.failures.length,
     checkedCount: report.checkedCount,
-    ratios: report.ratios
+    ratios: report.ratios,
+    violationDetails,
+    logs
   };
 }
 
@@ -1428,109 +1810,171 @@ async function checkPlaceholderContrast(page, checks, label, violationDetails = 
     ? ` [shard ${shard.index}/${shard.total}: ${mine.size} of ${allUnits.length} pages and states]`
     : "";
 
+  const concurrency = resolveA11yConcurrency();
   const axeSource = fs.readFileSync(require.resolve("axe-core/axe.min.js"), "utf8");
   const server = await startStaticServer({ root: ROOT, port: PORT, fallbackToEphemeral: true });
   const boundPort = server.address().port;
   console.log(
     `Starting Accessibility Gate (axe-core, WCAG 2.2 AA) on ${myPages.length} pages ` +
       `x ${THEMES.length} themes (${myPages.length * THEMES.length} scans), plus ` +
-      `${myInteractiveCount * THEMES.length} interactive-state scans...${shardNote}`
+      `${myInteractiveCount * THEMES.length} interactive-state scans ` +
+      `(concurrency ${concurrency})...${shardNote}`
   );
 
-  async function ensureConnectedBrowser(currentBrowser) {
-    if (currentBrowser && currentBrowser.connected) return currentBrowser;
-    return launchBrowser({
-      protocolTimeout: 120000,
-      extraArgs: ["--disable-gpu"]
-    });
-  }
+  let browserInstance = null;
+  let browserPromise = null;
 
-  let browser = await ensureConnectedBrowser(null);
+  async function ensureConnectedBrowser() {
+    if (browserInstance && browserInstance.connected) return browserInstance;
+    if (!browserPromise) {
+      const oldBrowser = browserInstance;
+      browserInstance = null;
+      if (oldBrowser) {
+        oldBrowser.close().catch(() => {});
+      }
+      browserPromise = launchBrowser({
+        protocolTimeout: 120000,
+        extraArgs: ["--disable-gpu"]
+      })
+        .then((launched) => {
+          browserInstance = launched;
+          return launched;
+        })
+        .finally(() => {
+          browserPromise = null;
+        });
+    }
+    return browserPromise;
+  }
 
   let violationCount = 0;
   const violationDetails = [];
-  /* label -> { rules: [...], nodes: n }, filled in the scan loop and checked
-     against INCOMPLETE_BASELINE once every page has been scanned. */
+  /* label -> { rules: [...], nodes: n }, committed after each pool completes
+     so retries never leak partial state and output order stays deterministic. */
   const incompleteByPage = {};
 
-  try {
-    for (const pageName of myPages) {
+  const phase1Tasks = [];
+  for (const pageName of myPages) {
+    for (const theme of THEMES) {
+      phase1Tasks.push({ idx: phase1Tasks.length, pageName, theme });
+    }
+  }
+
+  for (const state of INTERACTIVE_STATES) {
+    for (const pageName of state.pages) {
+      if (!fs.existsSync(path.join(ROOT, pageName))) {
+        throw new Error(
+          `Interactive state "${state.name}" names ${pageName}, which does not exist. ` +
+            "Point it at a page that does rather than letting the state go unscanned."
+        );
+      }
+    }
+  }
+
+  const phase2Tasks = [];
+  for (const state of INTERACTIVE_STATES) {
+    for (const pageName of state.pages) {
+      if (!mine.has(stateUnit(state, pageName))) continue;
       for (const theme of THEMES) {
-        browser = await ensureConnectedBrowser(browser);
-        /* A fresh page per theme, with the theme seeded before the document
-           loads. Flipping data-theme on an already-scanned page and re-running
-           axe does NOT work: axe-core caches resolved ancestor background
-           colours across runs in the same document, so the second run pairs the
-           new theme's foreground with the previous theme's background and
-           reports ~65 bogus colour-contrast failures per page. Seeding the same
-           localStorage key the site's own no-flash bootstrap reads also means
-           the theme is in place before first paint, exactly as in a real visit. */
-        let scanned = false;
-        let attempts = 0;
-        while (!scanned && attempts < 3) {
-          attempts++;
-          browser = await ensureConnectedBrowser(browser);
-          const page = await browser.newPage();
-          try {
-            await page.evaluateOnNewDocument((t) => {
-              try {
-                window.localStorage.setItem("yl-theme", t);
-              } catch {
-                /* storage unavailable -- the attribute set after load still applies */
-              }
-            }, theme);
+        phase2Tasks.push({ idx: phase2Tasks.length, state, pageName, theme });
+      }
+    }
+  }
 
-            await gotoPage(page, boundPort, pageName);
-            await page.evaluate((t) => {
-              document.documentElement.setAttribute("data-theme", t);
-            }, theme);
-            const label = `${pageName} [${theme}]`;
-            if (pageName === "admin/index.html") {
-              await assertZoomableViewport(page, label);
+  try {
+    await ensureConnectedBrowser();
+
+    const phase1Results = await runPool(phase1Tasks, concurrency, async (task) => {
+      const { pageName, theme } = task;
+      const label = `${pageName} [${theme}]`;
+      /* A fresh isolated context and page per theme, with the theme seeded
+         before the document loads. Flipping data-theme on an already-scanned
+         page and re-running axe does NOT work: axe-core caches resolved
+         ancestor background colours across runs in the same document, so the
+         second run pairs the new theme's foreground with the previous theme's
+         background and reports ~65 bogus colour-contrast failures per page.
+         Isolated browser contexts also prevent concurrent light/dark scans
+         from racing over localStorage["yl-theme"]. */
+      let attempts = 0;
+      while (attempts < 3) {
+        attempts++;
+        const browser = await ensureConnectedBrowser();
+        let context = null;
+        let page = null;
+        try {
+          context = await browser.createBrowserContext();
+          page = await context.newPage();
+          await configurePageInterception(page, pageName);
+          await page.evaluateOnNewDocument((t) => {
+            try {
+              window.localStorage.setItem("yl-theme", t);
+            } catch {
+              /* storage unavailable -- the attribute set after load still applies */
             }
+          }, theme);
 
-            /* axe "incomplete" results are checks axe could not finish, not
-               checks that passed. This gate only ever failed on `violations`,
-               so they were invisible -- and the language selector put 7 nodes
-               permanently into that bucket: its .lang-dropdown composites a
-               backdrop-filter over an rgba() background, and axe reports
-               "background colour could not be determined because it is
-               overlapped by another element" rather than a contrast number.
-               Seven nodes of the picker's own contrast were therefore outside
-               the gate entirely, in both themes.
-
-               Incompletes are reported, never failed on: axe cannot decide
-               them, so neither can this script, and failing on an undecidable
-               result would be a gate that lies in the other direction. What IS
-               enforced is that the count does not grow -- a new incomplete is
-               a new blind spot, and the baseline below is what makes adding
-               one a deliberate act rather than an accident.
-
-               A pin may be an object: a base for the page chrome plus an
-               allowance per element matching a selector, for pages whose node
-               count follows CMS data (see the events.html entry). */
-            const found = await scanAndRecord(
-              page,
-              label,
-              axeSource,
-              incompleteByPage,
-              baselineFor(label),
-              PAGE_SKIP_RULES[pageName] || [],
-              violationDetails
-            );
-            if (found) violationCount += found;
-            else console.log(`  ✓ ${label}`);
-            scanned = true;
-          } catch (err) {
-            if (attempts >= 3) {
-              throw err;
-            }
-            await new Promise((r) => setTimeout(r, 200));
-          } finally {
-            await page.close().catch(() => {});
+          await gotoPage(page, boundPort, pageName);
+          await page.evaluate((t) => {
+            document.documentElement.setAttribute("data-theme", t);
+          }, theme);
+          if (pageName === "admin/index.html") {
+            await assertZoomableViewport(page, label);
           }
+
+          /* axe "incomplete" results are checks axe could not finish, not
+             checks that passed. This gate only ever failed on `violations`,
+             so they were invisible -- and the language selector put 7 nodes
+             permanently into that bucket: its .lang-dropdown composites a
+             backdrop-filter over an rgba() background, and axe reports
+             "background colour could not be determined because it is
+             overlapped by another element" rather than a contrast number.
+             Seven nodes of the picker's own contrast were therefore outside
+             the gate entirely, in both themes.
+
+             Incompletes are reported, never failed on: axe cannot decide
+             them, so neither can this script, and failing on an undecidable
+             result would be a gate that lies in the other direction. What IS
+             enforced is that the count does not grow -- a new incomplete is
+             a new blind spot, and the baseline below is what makes adding
+             one a deliberate act rather than an accident.
+
+             A pin may be an object: a base for the page chrome plus an
+             allowance per element matching a selector, for pages whose node
+             count follows CMS data (see the events.html entry). */
+          const scan = await scanAndRecord(
+            page,
+            label,
+            axeSource,
+            baselineFor(label),
+            PAGE_SKIP_RULES[pageName] || []
+          );
+          const logs = [...scan.logs];
+          if (!scan.violations) logs.push(`  ✓ ${label}`);
+          return {
+            label,
+            logs,
+            violations: scan.violations,
+            violationDetails: scan.violationDetails,
+            incompleteEntry: scan.incompleteEntry
+          };
+        } catch (err) {
+          if (attempts >= 3) {
+            throw err;
+          }
+          await new Promise((r) => setTimeout(r, 200));
+        } finally {
+          if (page) await page.close().catch(() => {});
+          if (context) await context.close().catch(() => {});
         }
       }
+      throw new Error(`Phase 1 scan failed unexpectedly on ${label}`);
+    });
+
+    for (const res of phase1Results) {
+      res.logs.forEach((line) => console.log(line));
+      incompleteByPage[res.label] = res.incompleteEntry;
+      violationCount += res.violations;
+      violationDetails.push(...res.violationDetails);
     }
 
     /* ---- Phase 2: interactive states (see INTERACTIVE_STATES above) ---- */
@@ -1539,114 +1983,125 @@ async function checkPlaceholderContrast(page, checks, label, violationDetails = 
         `${INTERACTIVE_VIEWPORT.width}x${INTERACTIVE_VIEWPORT.height} ` +
         `(${INTERACTIVE_STATES.length} state(s) x ${THEMES.length} themes)...`
     );
-    for (const state of INTERACTIVE_STATES) {
-      for (const pageName of state.pages) {
-        if (!fs.existsSync(path.join(ROOT, pageName))) {
+
+    const phase2Results = await runPool(phase2Tasks, concurrency, async (task) => {
+      const { state, pageName, theme } = task;
+      const browser = await ensureConnectedBrowser();
+      const label = `${pageName} [${theme}] {${state.name}}`;
+      /* A context of its own, so every scan starts with empty storage.
+         These pages used to share one profile, and the cart-drawer state
+         adds an item: the fourth scan was measuring a drawer with the
+         three earlier scans' lines still in it (24 controls where a
+         first visit has 18), so its count depended on the scan order. */
+      let context = null;
+      let page = null;
+      try {
+        context = await browser.createBrowserContext();
+        page = await context.newPage();
+        await configurePageInterception(page, pageName);
+        await page.setViewport(state.viewport || INTERACTIVE_VIEWPORT);
+        await page.evaluateOnNewDocument(
+          (t, extraStorage) => {
+            try {
+              window.localStorage.setItem("yl-theme", t);
+              if (extraStorage) {
+                Object.keys(extraStorage).forEach((k) => {
+                  window.localStorage.setItem(k, extraStorage[k]);
+                });
+              }
+            } catch {
+              /* storage unavailable -- the attribute set after load still applies */
+            }
+          },
+          theme,
+          state.storage || null
+        );
+        await gotoPage(page, boundPort, pageName);
+        await page.evaluate((t) => {
+          document.documentElement.setAttribute("data-theme", t);
+        }, theme);
+
+        /* If this throws -- because the toggle, the panel, the Add to Cart
+           button or the drawer's own contents are not there -- the whole
+           gate fails with the message, by name. It is never caught and
+           downgraded to a skip. */
+        let note;
+        try {
+          note = await page.evaluate(`(function () {${state.open}})()`);
+        } catch (err) {
           throw new Error(
-            `Interactive state "${state.name}" names ${pageName}, which does not exist. ` +
-              "Point it at a page that does rather than letting the state go unscanned."
+            `Interactive state "${state.name}" could not be reached on ${label}: ` +
+              `${err.message}`,
+            { cause: err }
           );
         }
-        if (!mine.has(stateUnit(state, pageName))) continue;
-        for (const theme of THEMES) {
-          browser = await ensureConnectedBrowser(browser);
-          const label = `${pageName} [${theme}] {${state.name}}`;
-          /* A context of its own, so every scan starts with empty storage.
-             These pages used to share one profile, and the cart-drawer state
-             adds an item: the fourth scan was measuring a drawer with the
-             three earlier scans' lines still in it (24 controls where a
-             first visit has 18), so its count depended on the scan order. */
-          const context = await browser.createBrowserContext();
-          const page = await context.newPage();
-          try {
-            await page.setViewport(state.viewport || INTERACTIVE_VIEWPORT);
-            await page.evaluateOnNewDocument(
-              (t, extraStorage) => {
-                try {
-                  window.localStorage.setItem("yl-theme", t);
-                  if (extraStorage) {
-                    Object.keys(extraStorage).forEach((k) => {
-                      window.localStorage.setItem(k, extraStorage[k]);
-                    });
-                  }
-                } catch {
-                  /* storage unavailable -- the attribute set after load still applies */
-                }
-              },
-              theme,
-              state.storage || null
-            );
-            await gotoPage(page, boundPort, pageName);
-            await page.evaluate((t) => {
-              document.documentElement.setAttribute("data-theme", t);
-            }, theme);
-
-            /* If this throws -- because the toggle, the panel, the Add to Cart
-               button or the drawer's own contents are not there -- the whole
-               gate fails with the message, by name. It is never caught and
-               downgraded to a skip. */
-            let note;
-            try {
-              note = await page.evaluate(`(function () {${state.open}})()`);
-            } catch (err) {
-              throw new Error(
-                `Interactive state "${state.name}" could not be reached on ${label}: ` +
-                  `${err.message}`,
-                { cause: err }
-              );
-            }
-            await new Promise((r) => setTimeout(r, state.settle || 300));
-            if (pageName === "admin/index.html") {
-              await assertZoomableViewport(page, label);
-            }
-
-            const found = await scanAndRecord(
-              page,
-              label,
-              axeSource,
-              incompleteByPage,
-              interactiveBaselineFor(label),
-              state.skipPageRules || [],
-              violationDetails
-            );
-            let borderViolations = 0;
-            let borderNote = "";
-            if (state.borderContrastRoot) {
-              const borderReport = await checkControlBorderContrast(
-                page,
-                state.borderContrastRoot,
-                label,
-                violationDetails
-              );
-              borderViolations = borderReport.violations;
-              borderNote = `, ${borderReport.checkedCount} bordered control(s) >= ${MIN_CONTROL_BORDER_CONTRAST}:1`;
-            }
-            let placeholderViolations = 0;
-            let placeholderNote = "";
-            if (state.placeholderContrastChecks && state.placeholderContrastChecks.length) {
-              const placeholderReport = await checkPlaceholderContrast(
-                page,
-                state.placeholderContrastChecks,
-                label,
-                violationDetails
-              );
-              placeholderViolations = placeholderReport.violations;
-              placeholderNote = `, ${placeholderReport.checkedCount} placeholder(s) >= ${MIN_PLACEHOLDER_CONTRAST}:1 (${placeholderReport.ratios.join(", ")})`;
-            }
-            if (found || borderViolations || placeholderViolations) {
-              violationCount += found + borderViolations + placeholderViolations;
-            } else {
-              console.log(`  ✓ ${label} -- ${note}${borderNote}${placeholderNote}`);
-            }
-          } finally {
-            await page.close().catch(() => {});
-            await context.close().catch(() => {});
-          }
+        await settleInteractiveState(page, state, pageName, label);
+        if (pageName === "admin/index.html") {
+          await assertZoomableViewport(page, label);
         }
+
+        const scan = await scanAndRecord(
+          page,
+          label,
+          axeSource,
+          interactiveBaselineFor(label),
+          state.skipPageRules || []
+        );
+        const logs = [...scan.logs];
+        const taskViolationDetails = [...scan.violationDetails];
+        let borderViolations = 0;
+        let borderNote = "";
+        if (state.borderContrastRoot) {
+          const borderReport = await checkControlBorderContrast(
+            page,
+            state.borderContrastRoot,
+            label
+          );
+          borderViolations = borderReport.violations;
+          logs.push(...borderReport.logs);
+          taskViolationDetails.push(...borderReport.violationDetails);
+          borderNote = `, ${borderReport.checkedCount} bordered control(s) >= ${MIN_CONTROL_BORDER_CONTRAST}:1`;
+        }
+        let placeholderViolations = 0;
+        let placeholderNote = "";
+        if (state.placeholderContrastChecks && state.placeholderContrastChecks.length) {
+          const placeholderReport = await checkPlaceholderContrast(
+            page,
+            state.placeholderContrastChecks,
+            label
+          );
+          placeholderViolations = placeholderReport.violations;
+          logs.push(...placeholderReport.logs);
+          taskViolationDetails.push(...placeholderReport.violationDetails);
+          placeholderNote = `, ${placeholderReport.checkedCount} placeholder(s) >= ${MIN_PLACEHOLDER_CONTRAST}:1 (${placeholderReport.ratios.join(", ")})`;
+        }
+        const totalViolations = scan.violations + borderViolations + placeholderViolations;
+        if (!totalViolations) {
+          logs.push(`  ✓ ${label} -- ${note}${borderNote}${placeholderNote}`);
+        }
+        return {
+          label,
+          logs,
+          violations: totalViolations,
+          violationDetails: taskViolationDetails,
+          incompleteEntry: scan.incompleteEntry
+        };
+      } finally {
+        if (page) await page.close().catch(() => {});
+        if (context) await context.close().catch(() => {});
       }
+    });
+
+    for (const res of phase2Results) {
+      res.logs.forEach((line) => console.log(line));
+      incompleteByPage[res.label] = res.incompleteEntry;
+      violationCount += res.violations;
+      violationDetails.push(...res.violationDetails);
     }
   } finally {
-    if (browser) await browser.close().catch(() => {});
+    const activeBrowser =
+      browserInstance || (browserPromise ? await browserPromise.catch(() => null) : null);
+    if (activeBrowser) await activeBrowser.close().catch(() => {});
     if (server) await new Promise((r) => server.close(r));
   }
 

@@ -543,7 +543,11 @@
   var openEmbeddedCheckout = (c, clientSecret, fallbackUrl) =>
     c
       .loadModule("buy-now", "YL_BUY_NOW")
-      .then((bn) => bn.openEmbeddedCheckout(clientSecret, fallbackUrl, buyNowCtx(c)));
+      .then((bn) => bn.openEmbeddedCheckout(clientSecret, fallbackUrl, buyNowCtx(c)))
+      .catch((err) => {
+        if (fallbackUrl) return ((env().location = fallbackUrl), { mode: "hosted-fallback" });
+        throw err;
+      });
 
   root.YL_CART_CHECKOUT = {
     CHECKOUT_LOCALES,

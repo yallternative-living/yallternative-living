@@ -12,6 +12,7 @@
 const fs = require("fs");
 const path = require("path");
 const { execFileSync } = require("child_process");
+const { stripJsComments } = require("./doc-parity.js");
 
 const RIVAL_LOCKFILES = ["pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock"];
 
@@ -150,9 +151,9 @@ function runLockfileHygiene(root, { ok, fail }) {
 /**
  * Scans git-tracked paths and fails on forbidden patterns (.wrangler/, *.tmp, *.log, .DS_Store).
  */
-function runTrackedArtifactHygiene(root, { ok, fail }) {
+function runTrackedArtifactHygiene(root, { ok, fail, trackedFiles } = {}) {
   try {
-    const tracked = listTrackedFiles(root);
+    const tracked = Array.isArray(trackedFiles) ? trackedFiles : listTrackedFiles(root);
     if (!tracked.length) {
       fail("tracked-artifact scan", "git ls-files returned 0 tracked files -- nothing to check");
       return;
@@ -191,7 +192,10 @@ function runTrackedArtifactHygiene(root, { ok, fail }) {
 /**
  * Enforces a configurable byte cap on tracked non-image blobs.
  */
-function runGitBlobSizeGate(root, { ok, fail, maxBlobBytes, allowlist, allowlistMaxBytes } = {}) {
+function runGitBlobSizeGate(
+  root,
+  { ok, fail, maxBlobBytes, allowlist, allowlistMaxBytes, trackedFiles } = {}
+) {
   try {
     const cap =
       typeof maxBlobBytes === "number" && Number.isFinite(maxBlobBytes) && maxBlobBytes > 0
@@ -205,7 +209,7 @@ function runGitBlobSizeGate(root, { ok, fail, maxBlobBytes, allowlist, allowlist
         ? allowlistMaxBytes
         : Math.max(cap, DEFAULT_ALLOWLIST_MAX_BYTES);
 
-    const tracked = listTrackedFiles(root);
+    const tracked = Array.isArray(trackedFiles) ? trackedFiles : listTrackedFiles(root);
     if (!tracked.length) {
       fail("git blob-size gate", "git ls-files returned 0 tracked files -- nothing to check");
       return;
@@ -364,9 +368,9 @@ function extractMarkdownAnchors(absPath) {
  *   - non-empty (> 100 chars) with an H1 heading
  *   - all relative file paths and `#anchor` links resolve cleanly
  */
-function runMarkdownDocIntegrity(root, { ok, fail, requireCoreDocs = false } = {}) {
+function runMarkdownDocIntegrity(root, { ok, fail, requireCoreDocs = false, trackedFiles } = {}) {
   try {
-    const tracked = listTrackedFiles(root);
+    const tracked = Array.isArray(trackedFiles) ? trackedFiles : listTrackedFiles(root);
     let journalEnabled = true;
     try {
       const contentPath = path.join(root, "assets/data/content.json");
@@ -524,26 +528,6 @@ function runMarkdownDocIntegrity(root, { ok, fail, requireCoreDocs = false } = {
  * Keep empty unless a key genuinely must not appear in `workers/README.md`.
  */
 const DEFAULT_WORKER_ENV_ALLOWLIST = new Set();
-
-/**
- * Strips single-line (`//`) and block (`/* ... *\/`) JS comments while leaving
- * string/template literals intact so prose comments mentioning `env.FOO` do
- * not trigger false positives.
- *
- * @param {string} source
- * @returns {string}
- */
-function stripJsComments(source) {
-  return source.replace(
-    /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g,
-    (match) => {
-      if (match.startsWith("//") || match.startsWith("/*")) {
-        return match.replace(/[^\r\n]/g, " ");
-      }
-      return match;
-    }
-  );
-}
 
 /**
  * Recursively lists `.js` files under `dir` (POSIX relative paths from `root`).
@@ -947,6 +931,35 @@ function runWorkflowNodeVersionHygiene(root, { ok, fail, requireWorkflows = fals
   }
 }
 
+/**
+ * Runs all six repository hygiene checks in canonical order, computing the
+ * tracked-file listing once so `git ls-files -z` is not spawned repeatedly.
+ */
+function runHygieneChecks(root, options = {}) {
+  const {
+    ok,
+    fail,
+    maxBlobBytes = DEFAULT_MAX_BLOB_BYTES,
+    requireCoreDocs = false,
+    requireWorkerFiles = false,
+    requireWorkflows = false
+  } = options;
+  let trackedFiles = Array.isArray(options.trackedFiles) ? options.trackedFiles : undefined;
+  if (trackedFiles === undefined) {
+    try {
+      trackedFiles = listTrackedFiles(root);
+    } catch {
+      trackedFiles = undefined;
+    }
+  }
+  runLockfileHygiene(root, { ok, fail });
+  runTrackedArtifactHygiene(root, { ok, fail, trackedFiles });
+  runGitBlobSizeGate(root, { ok, fail, maxBlobBytes, trackedFiles });
+  runMarkdownDocIntegrity(root, { ok, fail, requireCoreDocs, trackedFiles });
+  runWorkerConfigHygiene(root, { ok, fail, requireWorkerFiles });
+  runWorkflowNodeVersionHygiene(root, { ok, fail, requireWorkflows });
+}
+
 module.exports = {
   RIVAL_LOCKFILES,
   FORBIDDEN_TRACKED_PATTERNS,
@@ -967,5 +980,6 @@ module.exports = {
   runGitBlobSizeGate,
   runMarkdownDocIntegrity,
   runWorkerConfigHygiene,
-  runWorkflowNodeVersionHygiene
+  runWorkflowNodeVersionHygiene,
+  runHygieneChecks
 };

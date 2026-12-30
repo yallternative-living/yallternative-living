@@ -75,7 +75,7 @@
     {
       "key": "box.anOption",
       "text": "an option",
-      "source": "assets/js/shop-bundles.js",
+      "source": "assets/js/bundle-card-utils.js",
       "verify": [
         "an option"
       ]
@@ -4722,7 +4722,7 @@
     {
       "key": "tpl.bundleMissingOption",
       "text": "Choose {option} before adding this set.",
-      "source": "assets/js/shop-bundles.js",
+      "source": "assets/js/bundle-card-utils.js",
       "verify": [
         "tpl.bundleMissingOption"
       ]

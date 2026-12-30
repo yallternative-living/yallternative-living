@@ -16,98 +16,37 @@
 "use strict";
 
 const assert = require("assert");
-const fs = require("fs");
-const path = require("path");
-const vm = require("vm");
-const { Window } = require("happy-dom");
+const {
+  createTestRunner,
+  flushMicrotasks,
+  deferred,
+  showErr,
+  clearErr,
+  clearFieldErr,
+  shortOrderRef,
+  createBadgeRecorder,
+  createOrdersVmHarness
+} = require("./lib/orders-drawer-test-harness.js");
 
-const ROOT = path.resolve(__dirname, "..");
-const SRC = fs.readFileSync(path.join(ROOT, "assets/js/orders-change-request.js"), "utf8");
-
-let passed = 0;
-let failed = 0;
-
-async function test(name, fn) {
-  try {
-    await fn();
-    passed++;
-    console.log(`  ✓ ${name}`);
-  } catch (err) {
-    failed++;
-    console.error(`  ✗ ${name}: ${err && err.stack ? err.stack : err}`);
-  }
-}
-
-function flushMicrotasks() {
-  return new Promise((resolve) => setImmediate(resolve));
-}
-
-function deferred() {
-  let resolve;
-  let reject;
-  const promise = new Promise((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
+const { test, finish } = createTestRunner("orders-change-request.test.js");
 
 function createHarness(opts = {}) {
-  const win = new Window({ url: "https://yallternativeliving.com/orders.html" });
-  const doc = win.document;
-  const requests = [];
+  const { win, doc, el, tr, requests, request, cleanup } = createOrdersVmHarness({
+    scriptPath: "assets/js/orders-change-request.js",
+    onRequest: opts.onRequest,
+    defaultResponse: {
+      status: 201,
+      data: { ok: true, reference: "YL-CR-STATIC-1", emailed: true }
+    }
+  });
+  const badgeRecorder = createBadgeRecorder();
   const calls = {
-    paintClaimBadges: [],
+    paintClaimBadges: badgeRecorder.calls,
     refreshGC: [],
     markHold: []
   };
 
   let tokenValue = opts.token !== undefined ? opts.token : "v1.static-test-token.sig";
-
-  function el(tag, className, text) {
-    const node = doc.createElement(tag);
-    if (className) node.className = className;
-    if (text != null) node.textContent = String(text);
-    return node;
-  }
-
-  function tr(_key, vars, fallback) {
-    let out = String(fallback || "");
-    if (vars && typeof vars === "object") {
-      Object.keys(vars).forEach((k) => {
-        out = out.replace(new RegExp("\\{" + k + "\\}", "g"), String(vars[k]));
-      });
-    }
-    return out;
-  }
-
-  function showErr(errorBox, msg, errOpts) {
-    errorBox.textContent = msg;
-    errorBox.hidden = false;
-    const targets = errOpts && errOpts.invalidTargets;
-    const list = targets ? (targets.length !== undefined ? Array.from(targets) : [targets]) : [];
-    list.forEach((t) => {
-      if (t && typeof t.setAttribute === "function") {
-        t.setAttribute("aria-invalid", "true");
-        t.setAttribute("aria-describedby", errorBox.id);
-      }
-    });
-  }
-
-  function clearErr(errorBox) {
-    errorBox.textContent = "";
-    errorBox.hidden = true;
-  }
-
-  function clearFieldErr(inputs) {
-    const list = inputs ? (inputs.length !== undefined ? Array.from(inputs) : [inputs]) : [];
-    list.forEach((t) => {
-      if (t && typeof t.removeAttribute === "function") {
-        t.removeAttribute("aria-invalid");
-        t.removeAttribute("aria-describedby");
-      }
-    });
-  }
 
   function getChangeActionMeta(order) {
     const delivery = String((order && order.delivery) || "").toLowerCase();
@@ -139,36 +78,10 @@ function createHarness(opts = {}) {
     };
   }
 
-  const sandbox = {
-    window: win,
-    document: doc,
-    console,
-    setTimeout,
-    clearTimeout,
-    Promise
-  };
-  sandbox.globalThis = sandbox;
-  vm.runInNewContext(SRC, sandbox, { filename: "assets/js/orders-change-request.js" });
-
   const mod = win.YL_ORDERS_CHANGE_REQUEST.create({
     el,
     tr,
-    request(url, reqOpts) {
-      const entry = {
-        url,
-        method: reqOpts.method,
-        headers: reqOpts.headers,
-        body: JSON.parse(reqOpts.body)
-      };
-      requests.push(entry);
-      if (typeof opts.onRequest === "function") {
-        return opts.onRequest(entry, requests.length);
-      }
-      return Promise.resolve({
-        status: 201,
-        data: { ok: true, reference: "YL-CR-STATIC-1", emailed: true }
-      });
-    },
+    request,
     token: () => tokenValue,
     placedOn: () => "Jan 15, 2026",
     refreshGC(card, order) {
@@ -189,17 +102,8 @@ function createHarness(opts = {}) {
     clearErr,
     clearFieldErr,
     api: {
-      shortOrderRef: (id) =>
-        String(id || "")
-          .slice(-6)
-          .toUpperCase(),
-      paintClaimBadges(wrap, claims, changeRequests) {
-        calls.paintClaimBadges.push({
-          wrap,
-          claims: claims ? claims.slice() : [],
-          changeRequests: changeRequests ? changeRequests.slice() : []
-        });
-      },
+      shortOrderRef,
+      paintClaimBadges: badgeRecorder.paintClaimBadges,
       getChangeActionMeta
     }
   });
@@ -242,9 +146,7 @@ function createHarness(opts = {}) {
     setToken(next) {
       tokenValue = next;
     },
-    cleanup() {
-      win.close();
-    }
+    cleanup
   };
 }
 
@@ -618,8 +520,7 @@ async function main() {
     }
   });
 
-  console.log(`\norders-change-request.test.js: ${passed} passed, ${failed} failed`);
-  process.exit(failed ? 1 : 0);
+  finish();
 }
 
 main().catch((err) => {

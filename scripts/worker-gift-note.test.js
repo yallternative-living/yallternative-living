@@ -9,6 +9,7 @@
  */
 
 const assert = require("assert");
+const { collectingCtx } = require("./lib/worker-test-env.js");
 
 let passed = 0;
 let failed = 0;
@@ -371,11 +372,6 @@ function stripeStub(body, status) {
     STRIPE_SECRET_KEY: "sk_test_owner",
     ...(extra || {})
   });
-  /** The Worker's ctx: collects what was handed to waitUntil. */
-  const makeCtx = () => {
-    const pending = [];
-    return { waitUntil: (p) => pending.push(p), settle: () => Promise.all(pending) };
-  };
   /**
    * Swap global.fetch for a recorder. Stripe's line-item list answers with
    * `options.lines` (every page flagged `has_more` when `options.hasMore`; a
@@ -443,7 +439,7 @@ function stripeStub(body, status) {
   /** Drive the webhook and settle what it queued; returns [outcome, notice, calls]. */
   const run = (s, options, env) =>
     withOwnerMocks(options || {}, async (calls) => {
-      const ctx = makeCtx();
+      const ctx = collectingCtx();
       const out = await webhook.processStripeEvent(completed(s), env || ownerEnv(), ctx);
       const [notice] = await ctx.settle();
       return [out, notice, calls];
@@ -513,13 +509,21 @@ function stripeStub(body, status) {
 
   await it("runs behind ctx.waitUntil: a Resend that never answers does not hold the outcome", async () => {
     await withOwnerMocks({ refuse: /^owner-order-email-/, refuseWith: "hang" }, async (calls) => {
-      const ctx = makeCtx();
+      const ctx = collectingCtx();
       /* Raced against a deadline so an implementation that awaits the send
          inline fails this test instead of hanging the suite. */
-      const out = await Promise.race([
-        webhook.processStripeEvent(completed(order({})), ownerEnv(), ctx),
-        new Promise((resolve) => setTimeout(() => resolve("hung"), 500))
-      ]);
+      let guardTimer;
+      let out;
+      try {
+        out = await Promise.race([
+          webhook.processStripeEvent(completed(order({})), ownerEnv(), ctx),
+          new Promise((resolve) => {
+            guardTimer = setTimeout(() => resolve("hung"), 500);
+          })
+        ]);
+      } finally {
+        clearTimeout(guardTimer);
+      }
       assert.notStrictEqual(out, "hung", "the webhook waited on the owner email");
       assert.strictEqual(out.type, "checkout.session.completed", "the outcome came back");
       assert.deepStrictEqual(out.ownerNotice, { queued: true, emailed: "savanna@example.com" });
@@ -532,21 +536,37 @@ function stripeStub(body, status) {
   });
 
   await it("a Stripe that never answers the line-item read is abandoned, and the email still goes", async () => {
-    /* The real 5-second deadline (OWNER_EMAIL_STRIPE_TIMEOUT_MS) is what is
-       under test, so this takes five seconds; raced against a longer one so
-       an implementation with no deadline fails instead of hanging the suite. */
+    /* Verify the real default constant stays 5000ms and AbortSignal.timeout
+       is called with 5000ms, while accelerating only that call to 80ms inside
+       try/finally so the real AbortSignal.timeout() abort path runs quickly. */
+    assert.strictEqual(webhook.OWNER_EMAIL_STRIPE_TIMEOUT_MS, 5000);
     const warnings = [];
     const origWarn = console.warn;
+    const origTimeout = AbortSignal.timeout;
+    const seenTimeoutMs = [];
     console.warn = (...args) => warnings.push(args.join(" "));
+    AbortSignal.timeout = (ms) => {
+      seenTimeoutMs.push(ms);
+      return origTimeout.call(AbortSignal, 80);
+    };
+    let guardTimer;
     let result;
     try {
       result = await Promise.race([
         run(order({}), { stripeHangs: true }),
-        new Promise((resolve) => setTimeout(() => resolve("hung"), 8000))
+        new Promise((resolve) => {
+          guardTimer = setTimeout(() => resolve("hung"), 2000);
+        })
       ]);
     } finally {
+      clearTimeout(guardTimer);
+      AbortSignal.timeout = origTimeout;
       console.warn = origWarn;
     }
+    assert.ok(
+      seenTimeoutMs.includes(5000),
+      `expected AbortSignal.timeout(5000), saw ${JSON.stringify(seenTimeoutMs)}`
+    );
     assert.notStrictEqual(result, "hung", "the read was never abandoned");
     const [, notice, calls] = result;
     assert.strictEqual(calls.stripe.length, 1);

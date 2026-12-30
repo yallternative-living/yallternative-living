@@ -1258,6 +1258,230 @@ async function run() {
       );
       await pdpPage.close();
     }
+
+    // ------------------------------------------------------------------
+    // 12. Overlay hiding (cart drawer, wishlist drawer, filter sheet, mobile nav)
+    //     and light/dark theme surface contrast, button borders, and hover states
+    // ------------------------------------------------------------------
+    console.log(
+      "\n[12] Promo banner hides behind overlays and preserves light-theme contrast/hover"
+    );
+    {
+      state.promos.WELCOME10 = { kind: "percent", percentOff: 10, minimumAmountCents: 0 };
+      const page = await newPage(browser, base, state, 1280);
+      await page.setViewport({ width: 1280, height: 800, deviceScaleFactor: 1 });
+      await page.goto(base + "/shop.html?promo=WELCOME10", {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+      await page.waitForSelector("#yl-promo-banner", { visible: true, timeout: 5000 });
+
+      const readBannerVisibility = () =>
+        page.evaluate(() => {
+          const b = document.getElementById("yl-promo-banner");
+          if (!b) return { present: false };
+          const cs = getComputedStyle(b);
+          return {
+            present: true,
+            opacity: cs.opacity,
+            visibility: cs.visibility,
+            pointerEvents: cs.pointerEvents,
+            staged: sessionStorage.getItem("yl_pending_welcome_promo")
+          };
+        });
+
+      const isHidden = (v) =>
+        v.present && v.opacity === "0" && v.visibility === "hidden" && v.pointerEvents === "none";
+      const isVisible = (v) =>
+        v.present && v.opacity === "1" && v.visibility === "visible" && v.pointerEvents !== "none";
+
+      // 12a. Desktop dark mode hover feedback on Remove & Dismiss buttons
+      await page.evaluate(() => {
+        document.documentElement.setAttribute("data-theme", "dark");
+      });
+      await page.hover("#yl-promo-banner .yl-promo-banner-remove");
+      const darkHoverRemove = await page.evaluate(() => {
+        const btn = document.querySelector("#yl-promo-banner .yl-promo-banner-remove");
+        const cs = getComputedStyle(btn);
+        return { color: cs.color, borderColor: cs.borderColor };
+      });
+      check(
+        "12: dark mode .yl-promo-banner-remove:hover applies --whiskey (#d69b5c)",
+        darkHoverRemove.color === "rgb(214, 155, 92)" &&
+          darkHoverRemove.borderColor === "rgb(214, 155, 92)",
+        JSON.stringify(darkHoverRemove)
+      );
+
+      // 12b. Light theme surface, code badge contrast, button borders, and hover states
+      await page.evaluate(() => {
+        document.documentElement.setAttribute("data-theme", "light");
+      });
+      // Move mouse away before reading resting light-mode styles
+      await page.mouse.move(10, 10);
+      const lightMetrics = await page.evaluate(() => {
+        const parseRgb = (s) => {
+          const m = s.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)(?:,\s*([\d.]+))?\)/);
+          if (!m) return null;
+          return [Number(m[1]), Number(m[2]), Number(m[3]), m[4] === undefined ? 1 : Number(m[4])];
+        };
+        const composite = (fg, bg) => {
+          const a = fg[3];
+          return [
+            fg[0] * a + bg[0] * (1 - a),
+            fg[1] * a + bg[1] * (1 - a),
+            fg[2] * a + bg[2] * (1 - a)
+          ];
+        };
+        const relLum = ([r, g, b]) => {
+          const lin = (c) => {
+            const v = c / 255;
+            return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4);
+          };
+          return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+        };
+        const contrast = (c1, c2) => {
+          const l1 = relLum(c1);
+          const l2 = relLum(c2);
+          return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+        };
+
+        const banner = document.getElementById("yl-promo-banner");
+        const code = banner.querySelector(".yl-promo-banner-code");
+        const removeBtn = banner.querySelector(".yl-promo-banner-remove");
+        const dismissBtn = banner.querySelector(".yl-promo-banner-dismiss");
+        const bCs = getComputedStyle(banner);
+        const cCs = getComputedStyle(code);
+        const rCs = getComputedStyle(removeBtn);
+        const dCs = getComputedStyle(dismissBtn);
+
+        const bg = parseRgb(bCs.backgroundColor);
+        const fg = parseRgb(bCs.color);
+        const codeFg = parseRgb(cCs.color);
+        const codeBgRaw = parseRgb(cCs.backgroundColor);
+        const codeBg = codeBgRaw ? composite(codeBgRaw, bg) : bg;
+        const removeBorder = parseRgb(rCs.borderTopColor);
+        const dismissBorder = parseRgb(dCs.borderTopColor);
+
+        return {
+          bannerBg: bCs.backgroundColor,
+          bannerColor: bCs.color,
+          textContrast: Number(contrast(fg, bg).toFixed(2)),
+          codeColor: cCs.color,
+          codeContrast: Number(contrast(codeFg, codeBg).toFixed(2)),
+          removeBorder: rCs.borderTopColor,
+          dismissBorder: dCs.borderTopColor,
+          removeBorderContrast: Number(contrast(removeBorder, bg).toFixed(2)),
+          dismissBorderContrast: Number(contrast(dismissBorder, bg).toFixed(2))
+        };
+      });
+      check(
+        "12: light mode #yl-promo-banner uses light --ink-2 surface, dark --paper text (>=4.5:1), --whiskey code (>=4.5:1), and --control-border buttons (>=3:1)",
+        lightMetrics.bannerBg === "rgb(241, 233, 216)" &&
+          lightMetrics.bannerColor === "rgb(34, 26, 20)" &&
+          lightMetrics.textContrast >= 4.5 &&
+          lightMetrics.codeColor === "rgb(127, 74, 19)" &&
+          lightMetrics.codeContrast >= 4.5 &&
+          lightMetrics.removeBorder === "rgb(135, 112, 82)" &&
+          lightMetrics.dismissBorder === "rgb(135, 112, 82)" &&
+          lightMetrics.removeBorderContrast >= 3 &&
+          lightMetrics.dismissBorderContrast >= 3,
+        JSON.stringify(lightMetrics)
+      );
+
+      await page.hover("#yl-promo-banner .yl-promo-banner-remove");
+      const lightHoverRemove = await page.evaluate(() => {
+        const btn = document.querySelector("#yl-promo-banner .yl-promo-banner-remove");
+        const cs = getComputedStyle(btn);
+        return { color: cs.color, borderColor: cs.borderColor };
+      });
+      await page.hover("#yl-promo-banner .yl-promo-banner-dismiss");
+      const lightHoverDismiss = await page.evaluate(() => {
+        const btn = document.querySelector("#yl-promo-banner .yl-promo-banner-dismiss");
+        const cs = getComputedStyle(btn);
+        return { color: cs.color, borderColor: cs.borderColor };
+      });
+      check(
+        "12: light mode :hover applies --whiskey (#7f4a13) to .yl-promo-banner-remove and .yl-promo-banner-dismiss",
+        lightHoverRemove.color === "rgb(127, 74, 19)" &&
+          lightHoverRemove.borderColor === "rgb(127, 74, 19)" &&
+          lightHoverDismiss.color === "rgb(127, 74, 19)" &&
+          lightHoverDismiss.borderColor === "rgb(127, 74, 19)",
+        JSON.stringify({ lightHoverRemove, lightHoverDismiss })
+      );
+
+      // 12c. Cart Drawer hides banner while open and restores visibility on close
+      await page.evaluate(() => window.YLCart.open());
+      await page.waitForFunction(
+        () => {
+          const d = document.getElementById("yl-cart-drawer");
+          return d && (d.matches?.(":popover-open") || d.getAttribute("data-open") === "true");
+        },
+        { timeout: 5000 }
+      );
+      const duringCart = await readBannerVisibility();
+      await page.evaluate(() => window.YLCart.close());
+      await page.waitForFunction(
+        () => {
+          const d = document.getElementById("yl-cart-drawer");
+          return !d || (!d.matches?.(":popover-open") && d.getAttribute("data-open") !== "true");
+        },
+        { timeout: 5000 }
+      );
+      const afterCart = await readBannerVisibility();
+      check(
+        "12: Cart Drawer hides #yl-promo-banner when open and restores it with staged code on close",
+        isHidden(duringCart) && isVisible(afterCart) && afterCart.staged === "WELCOME10",
+        JSON.stringify({ duringCart, afterCart })
+      );
+
+      // 12d. Wishlist Drawer hides banner while open and restores visibility on close
+      await page.click(".wish-toggle");
+      await page.waitForSelector(".wish-drawer.open", { timeout: 5000 });
+      const duringWish = await readBannerVisibility();
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => !document.querySelector(".wish-drawer.open"), {
+        timeout: 5000
+      });
+      const afterWish = await readBannerVisibility();
+      check(
+        "12: Wishlist Drawer hides #yl-promo-banner when open and restores it with staged code on close",
+        isHidden(duringWish) && isVisible(afterWish) && afterWish.staged === "WELCOME10",
+        JSON.stringify({ duringWish, afterWish })
+      );
+
+      // 12e. Tablet/mobile (768x1024): Filter Sheet and Mobile Nav hide banner while open
+      await page.setViewport({ width: 768, height: 1024, deviceScaleFactor: 1 });
+      await page.waitForSelector("#shopFilterOpenBtn", { visible: true, timeout: 5000 });
+      await page.click("#shopFilterOpenBtn");
+      await page.waitForSelector("dialog.shop-filter-sheet[open]", { timeout: 5000 });
+      const duringFilter = await readBannerVisibility();
+      await page.evaluate(() => document.getElementById("shopFilterSheetClose")?.click());
+      await page.waitForFunction(() => !document.querySelector("dialog.shop-filter-sheet[open]"), {
+        timeout: 5000
+      });
+      const afterFilter = await readBannerVisibility();
+      check(
+        "12: Filter Sheet hides #yl-promo-banner when open and restores it with staged code on close",
+        isHidden(duringFilter) && isVisible(afterFilter) && afterFilter.staged === "WELCOME10",
+        JSON.stringify({ duringFilter, afterFilter })
+      );
+
+      await page.click(".nav-toggle");
+      await page.waitForSelector(".nav-links.open", { timeout: 5000 });
+      const duringNav = await readBannerVisibility();
+      await page.click(".nav-toggle");
+      await page.waitForFunction(() => !document.querySelector(".nav-links.open"), {
+        timeout: 5000
+      });
+      const afterNav = await readBannerVisibility();
+      check(
+        "12: Mobile Nav hides #yl-promo-banner when open and restores it with staged code on close",
+        isHidden(duringNav) && isVisible(afterNav) && afterNav.staged === "WELCOME10",
+        JSON.stringify({ duringNav, afterNav })
+      );
+
+      await page.close();
+    }
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));

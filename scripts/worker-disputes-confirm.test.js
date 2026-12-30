@@ -13,8 +13,11 @@
  * Run: node scripts/worker-disputes-confirm.test.js
  */
 
-const nodeCrypto = require("crypto");
-const { createWorkerEnvFactory } = require("./lib/worker-test-env.js");
+const {
+  collectingCtx,
+  createStripeWebhookRequest,
+  createWorkerEnvFactory
+} = require("./lib/worker-test-env.js");
 
 const SITE = "https://yallternativeliving.com";
 const WEBHOOK_SECRET = "whsec_disputes_confirm_suite";
@@ -42,37 +45,7 @@ function eq(actual, expected, label) {
   }
 }
 
-function signWebhook(rawBody, timestamp = Math.floor(Date.now() / 1000)) {
-  const sig = nodeCrypto
-    .createHmac("sha256", WEBHOOK_SECRET)
-    .update(`${timestamp}.${rawBody}`, "utf8")
-    .digest("hex");
-  return `t=${timestamp},v1=${sig}`;
-}
-
-function webhookReq(event) {
-  const raw = JSON.stringify(event);
-  return new Request(`${SITE}/api/stripe-webhook`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Stripe-Signature": signWebhook(raw)
-    },
-    body: raw
-  });
-}
-
-function collectingCtx() {
-  const pending = [];
-  return {
-    waitUntil(p) {
-      pending.push(p);
-    },
-    async settle() {
-      await Promise.all(pending);
-    }
-  };
-}
+const webhookReq = createStripeWebhookRequest({ site: SITE, secret: WEBHOOK_SECRET });
 
 const makeEnv = createWorkerEnvFactory({
   resets: ["alert"],
