@@ -17,10 +17,12 @@
       sls: "compare.allergenSls"
     },
     isArr = Array.isArray,
-    slugLabel = (s) => {
-      var k = String(s || "")
+    norm = (s) =>
+      String(s || "")
         .trim()
-        .toLowerCase();
+        .toLowerCase(),
+    slugLabel = (s) => {
+      var k = norm(s);
       return (
         OVERRIDES[k] || k.replace(/(^|-)([a-z])/g, (_, d, c) => (d ? " " : "") + c.toUpperCase())
       );
@@ -47,7 +49,8 @@
         priceHTML,
         a11y,
         focusElementFallback: focusFb,
-        ensureCss: loadCssFn
+        ensureCss: loadCssFn,
+        ensureProductDetailsLoaded: ensureDetails
       } = sh,
       cardPrice = sh.cardPriceHTML || priceHTML,
       tpl = sh.i18nTplAttr || (() => ""),
@@ -85,23 +88,25 @@
     function toggleCompareId(id) {
       var s = String(id || "").trim(),
         ids = getCompareIds(),
-        i = ids.indexOf(s);
-      if (!s) return { ids, added: false, full: false };
-      if (i !== -1)
-        return (ids.splice(i, 1), { ids: saveCompareIds(ids), added: false, full: false });
-      return ids.length >= MAX
-        ? { ids, added: false, full: true }
-        : { ids: saveCompareIds(ids.concat(s)), added: true, full: false };
+        i = ids.indexOf(s),
+        added = false,
+        full = false;
+      if (s) {
+        if (i !== -1) ids.splice(i, 1);
+        else if (ids.length >= MAX) full = true;
+        else ((added = true), ids.push(s));
+        if (!full) ids = saveCompareIds(ids);
+      }
+      return { ids, added, full };
     }
 
     function renderCompareTableHtml(products, pickedVariants) {
       var list = (isArr(products) ? products : []).filter(Boolean).slice(0, MAX);
       if (!list.length) return "<p>Select at least 2 products to compare.</p>";
       var chosenOf = (p) => {
-        var av = canBuy(p) ? avOpts(p) : [];
-        var saved = pickedVariants && pickedVariants[p.id];
-        if (saved && av.some((o) => o.label === saved)) return saved;
-        return av.length ? av[0].label : "";
+        var av = canBuy(p) ? avOpts(p) : [],
+          saved = pickedVariants?.[p.id];
+        return (saved && av.some((o) => o.label === saved) ? saved : av[0]?.label) || "";
       };
 
       var row = (lbl, fn) =>
@@ -118,14 +123,8 @@
                 '">' +
                 xs
                   .map((x) => {
-                    var k =
-                      keyMap &&
-                      keyMap[
-                        String(x || "")
-                          .trim()
-                          .toLowerCase()
-                      ];
-                    var lbl = slugLabel(x);
+                    var k = keyMap?.[norm(x)],
+                      lbl = slugLabel(x);
                     return (
                       '<span class="yl-compare-' +
                       c +
@@ -218,7 +217,7 @@
           );
         }) +
         row("Scent Profile", (p) => {
-          var sp = p.scentProfile;
+          var sp = p.scentProfile || root?.YL_PRODUCT_DETAILS?.[p.id]?.scentProfile;
           if (!sp?.intensity || sp.intensity === "Unscented")
             return esc(p.scent || "Unscented / N/A");
           var notes = [sp.top, sp.heart, sp.base].filter((n) => n && n !== "None").join(" · ");
@@ -242,12 +241,13 @@
           var c = p.rating?.count;
           return c > 0
             ? '<span class="stars" data-stars="1" aria-hidden="true">★</span> ' +
-                Number(p.rating.value).toFixed(1) +
+                (+p.rating.value).toFixed(1) +
                 " <span" +
                 tpl(c === 1 ? "tpl.cmpRev1" : "tpl.cmpRevN", { count: c }) +
                 ">(" +
                 c +
-                (c === 1 ? " review)" : " reviews)") +
+                " review" +
+                (c === 1 ? ")" : "s)") +
                 "</span>"
             : "—";
         }) +
@@ -257,7 +257,7 @@
             return '<a class="btn btn-outline btn-sm" href="' + h + '">View Product</a>';
           var chosen = chosenOf(p),
             va = sh.variantAttrs?.(p) || "";
-          if (chosen && va && va.includes("data-item-custom1-value=")) {
+          if (chosen && va) {
             va = va.replace(
               /data-item-custom1-value="[^"]*"/,
               'data-item-custom1-value="' + esc(chosen) + '"'
@@ -296,12 +296,10 @@
         opener,
         lastFull,
         pickedVariants = Object.create(null);
-      var prods = () => {
-        var m = getProductMap();
-        return getCompareIds()
-          .map((id) => m?.get(id))
+      var prods = () =>
+        getCompareIds()
+          .map((id) => getProductMap()?.get(id))
           .filter(Boolean);
-      };
       var setLive = (t) =>
         sumEl &&
         (a11y?.updateLiveRegion
@@ -311,10 +309,7 @@
         var op = opener;
         opener = 0;
         if (modal) modal._ylOpener = 0;
-        if (modal?._ylCartHandoff) {
-          modal._ylCartHandoff = false;
-          return;
-        }
+        if (modal?._ylCartHandoff) return void (modal._ylCartHandoff = false);
         var fb = [".yl-compare-open-btn", ".card-compare-btn"];
         a11y?.restoreFocus ? a11y.restoreFocus(op, { fallback: fb }) : focusFb([op, ...fb]);
       };
@@ -409,8 +404,7 @@
         });
       };
       var open = () => {
-        var ps = prods();
-        if (ps.length < 2) return;
+        if (prods().length < 2) return;
         var ae = doc.activeElement;
         opener = ae && ae !== doc.body && ae !== doc.documentElement ? ae : 0;
         var show = () => {
@@ -461,7 +455,7 @@
               bodyEl.innerHTML = renderCompareTableHtml(rem, pickedVariants);
               var bs = qsa("[data-compare-remove]", modal);
               focusFb([
-                bs.length ? bs[Math.min(idx < 0 ? 0 : idx, bs.length - 1)] : 0,
+                bs[idx] || bs[bs.length - 1] || 0,
                 modal.querySelector(".yl-compare-close-btn")
               ]);
             });
@@ -471,7 +465,10 @@
           bodyEl.innerHTML = renderCompareTableHtml(latest, pickedVariants);
           modal.showModal ? modal.showModal() : modal.setAttribute("open", "");
         };
-        ensureCss(show);
+        var go = () => ensureCss(show);
+        ensureDetails && !root?.YL_PRODUCT_DETAILS
+          ? (ensureCss(), ensureDetails().then(go, go))
+          : go();
       };
 
       doc.addEventListener("click", (e) => {
