@@ -15,7 +15,7 @@
    the fallback for the rare holdout, and the original JPG is the
    final safety net for anything that supports neither.
 
-   This ALSO runs automatically on every deploy (netlify.toml,
+   This ALSO runs automatically on every deploy (scripts/deploy-site.js,
    before build-site-data.js so new variants land in the
    generated <picture> markup) -- so a photo uploaded through /admin
    gets optimized without anyone running anything. Incremental: photos
@@ -46,16 +46,14 @@ const path = require("path");
 const vm = require("vm");
 
 // sharp is a deploy-time build tool in package.json's dependencies, and this
-// script runs as the first step of every deploy (see netlify.toml). If a host
-// or local checkout ever runs without dependencies installed, a hard require
-// here would abort the whole build, which on this site means a CMS edit
-// silently never goes live. Photos being unoptimized is a slow page; a failed
-// deploy is no page at all, so degrade instead of dying: warn, leave whatever
-// variants are already committed in place, and let the rest of the build run.
+// script runs as the first step of every deploy (scripts/deploy-site.js). If a
+// local checkout ever runs without dependencies installed, a hard require
+// here would abort the whole build. Photos being unoptimized is a slow page; a
+// failed deploy is no page at all, so degrade locally instead of dying: warn,
+// leave whatever variants are already committed in place, and let the rest of
+// the build run. In CI or with --require-sharp, missing sharp fails loudly.
 const IS_CHECK_MODE = process.argv.indexOf("--check") !== -1;
-const REQUIRE_SHARP =
-  process.argv.indexOf("--require-sharp") !== -1 ||
-  (Boolean(process.env.CI) && !process.env.NETLIFY);
+const REQUIRE_SHARP = process.argv.indexOf("--require-sharp") !== -1 || Boolean(process.env.CI);
 
 let sharp = null;
 if (!IS_CHECK_MODE) {
@@ -78,10 +76,10 @@ if (!IS_CHECK_MODE) {
   }
 }
 
-// prettier stays in devDependencies and is omitted during Netlify deploys
-// (`NPM_FLAGS = "--omit=dev"`). Tolerate its absence here so deploys still
-// finish cleanly (scripts/minify-assets.js minifies image-manifest.js
-// immediately afterward, while local `npm run optimize-images` formats it).
+// prettier stays in devDependencies and may be omitted in minimal build
+// installs (`--omit=dev`). Tolerate its absence here so builds still finish
+// cleanly (scripts/minify-assets.js minifies dist/assets/js/image-manifest.js
+// afterward, while local `npm run optimize-images` formats it).
 let prettier;
 try {
   prettier = require("prettier");

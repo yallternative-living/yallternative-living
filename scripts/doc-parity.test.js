@@ -500,7 +500,7 @@ test("Development guide parity passes on clean fixture and rejects each retired 
       "admin/cms-labels.js",
       "cms-auth/wrangler.toml",
       "scripts/minify-assets.js",
-      "netlify.toml",
+      "_redirects",
       "workers/checkout.js"
     ].forEach((rel) => copyRel(dir, rel));
   }
@@ -680,7 +680,7 @@ test("Development guide parity passes on clean fixture and rejects each retired 
       name: "stale href=index.html in Section 5 header boilerplate",
       mutate: (doc) =>
         doc.replace('<a class="brand" href="/"', '<a class="brand" href="index.html"'),
-      expectedSource: "netlify.toml",
+      expectedSource: "_redirects",
       expectedToken: 'href="index.html"'
     },
     {
@@ -690,7 +690,7 @@ test("Development guide parity passes on clean fixture and rejects each retired 
           "path (`/`, `/shop.html`, `/faq.html`, etc.)",
           "path (`/index.html`, `/shop.html`, `/faq.html`, etc.)"
         ),
-      expectedSource: "netlify.toml",
+      expectedSource: "_redirects",
       expectedToken: "/index.html"
     },
     {
@@ -824,10 +824,10 @@ test("Development guide parity passes on clean fixture and rejects each retired 
       expectedToken: "JS_DIRS"
     },
     {
-      name: "removed /index.html -> / redirect in netlify.toml",
-      file: "netlify.toml",
-      mutate: (src) => src.replace('from = "/index.html"', 'from = "/removed.html"'),
-      expectedSource: "netlify.toml",
+      name: "removed /index.html -> / redirect in _redirects",
+      file: "_redirects",
+      mutate: (src) => src.replace("/index.html / 301", "/removed.html / 301"),
+      expectedSource: "_redirects",
       expectedToken: "/index.html"
     },
     {
@@ -2804,14 +2804,16 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
   });
 });
 
-test("Netlify build & minifier parity passes on clean fixture and rejects drift and vacuous sources", () => {
-  function seedNetlifyMinifyFixture(dir) {
-    ["AGENTS.md", "scripts/minify-assets.js", "netlify.toml"].forEach((rel) => copyRel(dir, rel));
+test("Cloudflare build & minifier parity passes on clean fixture and rejects drift and vacuous sources", () => {
+  function seedCloudflareMinifyFixture(dir) {
+    ["AGENTS.md", "scripts/minify-assets.js", "wrangler.toml", "scripts/deploy-site.js"].forEach(
+      (rel) => copyRel(dir, rel)
+    );
   }
 
   // Positive fixture: clean copy passes
   withTempDir((dir) => {
-    seedNetlifyMinifyFixture(dir);
+    seedCloudflareMinifyFixture(dir);
     const c = makeCollector();
     docParity.checkNetlifyBuildAndMinifierParity(dir, c);
     assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
@@ -2833,42 +2835,19 @@ test("Netlify build & minifier parity passes on clean fixture and rejects drift 
       expectedToken: "admin/*.css"
     },
     {
-      name: "claiming minification runs inside the publish directory",
+      name: "omitting dist/ / after prepare-publish.js claim in AGENTS.md",
       mutate: (src) =>
-        src.replace(
-          "in place in the repo checkout before `scripts/prepare-publish.js` copies the allow-list into `dist/`",
-          "in place inside the publish directory"
-        ),
-      expectedSource: "netlify.toml",
-      expectedToken: "inside the publish directory"
-    },
-    {
-      name: "omitting ':(exclude)scripts/fixtures' from AGENTS.md",
-      mutate: (src) => src.replace(" ':(exclude)scripts/fixtures'", ""),
-      expectedSource: "netlify.toml",
-      expectedToken: ":(exclude)scripts/fixtures"
-    },
-    {
-      name: "adding stale extra exclude path to AGENTS.md",
-      mutate: (src) =>
-        src.replace(
-          "':(exclude)scripts/fixtures'",
-          "':(exclude)scripts/fixtures' ':(exclude)stale-extra'"
-        ),
-      expectedSource: "netlify.toml",
-      expectedToken: ":(exclude)stale-extra"
-    },
-    {
-      name: "stale 13 excluded paths count in AGENTS.md",
-      mutate: (src) => src.replace("14 excluded paths", "13 excluded paths"),
-      expectedSource: "netlify.toml",
-      expectedToken: "13 excluded paths"
+        src
+          .replace(/after\s+`?scripts\/prepare-publish\.js`?/gi, "before something else")
+          .replace(/on\s+`?dist\/?`?/gi, "in place"),
+      expectedSource: "scripts/deploy-site.js",
+      expectedToken: "after scripts/prepare-publish.js"
     }
   ];
 
   regressions.forEach(({ name, mutate, expectedSource, expectedToken }) => {
     withTempDir((dir) => {
-      seedNetlifyMinifyFixture(dir);
+      seedCloudflareMinifyFixture(dir);
       const target = path.join(dir, "AGENTS.md");
       const before = fs.readFileSync(target, "utf8");
       const after = mutate(before);
@@ -2904,28 +2883,25 @@ test("Netlify build & minifier parity passes on clean fixture and rejects drift 
       expectedToken: "CSS_DIRS"
     },
     {
-      name: "reordered minify-assets.js after prepare-publish.js in netlify.toml",
-      file: "netlify.toml",
-      mutate: (src) =>
-        src.replace(
-          "node scripts/minify-assets.js && node scripts/prepare-publish.js",
-          "node scripts/prepare-publish.js && node scripts/minify-assets.js"
-        ),
-      expectedSource: "netlify.toml",
-      expectedToken: "scripts/minify-assets.js"
+      name: "missing ./dist directory in wrangler.toml",
+      file: "wrangler.toml",
+      mutate: (src) => src.replace(/directory = "\.\/dist"/g, 'directory = "./public"'),
+      expectedSource: "wrangler.toml",
+      expectedToken: "./dist"
     },
     {
-      name: "stripped exclude tokens from [build] ignore in netlify.toml",
-      file: "netlify.toml",
-      mutate: (src) => src.replace(/'(:(?:\([^)]*exclude[^)]*\))[^']+)'/g, ""),
-      expectedSource: "netlify.toml",
-      expectedToken: "[build] ignore"
+      name: "missing --root flag on minify-assets.js in scripts/deploy-site.js",
+      file: "scripts/deploy-site.js",
+      mutate: (src) =>
+        src.replace('"scripts/minify-assets.js", "--root"', '"scripts/minify-assets.js"'),
+      expectedSource: "scripts/deploy-site.js",
+      expectedToken: "scripts/minify-assets.js --root"
     }
   ];
 
   vacuousCases.forEach(({ name, file, mutate, expectedSource, expectedToken }) => {
     withTempDir((dir) => {
-      seedNetlifyMinifyFixture(dir);
+      seedCloudflareMinifyFixture(dir);
       const target = path.join(dir, file);
       const before = fs.readFileSync(target, "utf8");
       const after = mutate(before);
@@ -3081,15 +3057,17 @@ test("Worker runtime contract parity passes on clean fixture and rejects doc dri
     {
       name: "inverted clientIp() first X-Forwarded-For entry in docs/STATE-LAYER.md",
       file: "docs/STATE-LAYER.md",
-      mutate: (s) =>
-        s.replace("last non-Cloudflare\n`X-Forwarded-For` hop", "first `X-Forwarded-For` entry"),
-      expectedTokens: ["workers/routes/http.js", "docs/STATE-LAYER.md", "X-Forwarded-For"]
+      mutate: (s) => s.replace(/CF-Connecting-IP/g, "first X-Forwarded-For entry"),
+      expectedTokens: [
+        "workers/routes/http.js",
+        "docs/STATE-LAYER.md",
+        "first X-Forwarded-For entry"
+      ]
     },
     {
       name: "inverted clientIp() first X-Forwarded-For entry in workers/README.md",
       file: "workers/README.md",
-      mutate: (s) =>
-        s.replace("last non-Cloudflare `X-Forwarded-For` hop", "first `X-Forwarded-For` entry"),
+      mutate: (s) => s.replace(/CF-Connecting-IP/g, "first X-Forwarded-For entry"),
       expectedTokens: ["workers/routes/http.js", "workers/README.md", "first X-Forwarded-For entry"]
     },
     {
@@ -3858,7 +3836,8 @@ test("CMS & README docs parity passes on clean fixture and rejects stale docs an
       "docs/EDITING-GUIDE.md",
       ".github/workflows/cms-publish.yml",
       "admin/config.yml",
-      "netlify.toml",
+      "scripts/prepare-publish.js",
+      "_redirects",
       "index.html",
       "package.json",
       "scripts/sync-sveltia.js",
@@ -3903,7 +3882,7 @@ test("CMS & README docs parity passes on clean fixture and rejects stale docs an
           /^\s*-\s+\*\*Journal[^\n]*/m,
           "  - **Journal:** Publish blog posts, announcements, and story updates (one entry per post) with live preview links."
         ),
-      expectedTokens: ["README.md", "netlify.toml", "disabled"]
+      expectedTokens: ["README.md", "scripts/prepare-publish.js", "disabled"]
     },
     {
       name: "docs/DEVELOPMENT.md Section 2 presents journal/*.html as active",
@@ -3913,7 +3892,7 @@ test("CMS & README docs parity passes on clean fixture and rejects stale docs an
           "plus generated products/*.html; optional journal/*.html when Journal is enabled)",
           "plus generated products/*.html and journal/*.html)"
         ),
-      expectedTokens: ["docs/DEVELOPMENT.md", "netlify.toml"]
+      expectedTokens: ["docs/DEVELOPMENT.md", "scripts/prepare-publish.js"]
     },
     {
       name: "docs/DEVELOPMENT.md nav snippet restores active Journal link",
@@ -3997,10 +3976,14 @@ test("CMS & README docs parity passes on clean fixture and rejects stale docs an
       expectedToken: ".github/workflows/cms-publish.yml"
     },
     {
-      name: "missing forced 404 redirect for /journal/* in netlify.toml",
-      file: "netlify.toml",
-      mutate: (s) => s.replace('from = "/journal/*"', 'from = "/removed-journal/*"'),
-      expectedToken: "netlify.toml"
+      name: "missing journal from JOURNAL_GATED_ENTRIES in scripts/prepare-publish.js",
+      file: "scripts/prepare-publish.js",
+      mutate: (s) =>
+        s.replace(
+          'const JOURNAL_GATED_ENTRIES = ["journal", "journal.html", "feed.xml"];',
+          'const JOURNAL_GATED_ENTRIES = ["journal.html", "feed.xml"];'
+        ),
+      expectedToken: "scripts/prepare-publish.js"
     },
     {
       name: "non-empty Journal nav slot in index.html",
@@ -4028,7 +4011,7 @@ test("CMS & README docs parity passes on clean fixture and rejects stale docs an
     {
       name: "missing target update in scripts/sync-sveltia.js",
       file: "scripts/sync-sveltia.js",
-      mutate: (s) => s.replace(/netlify\.toml/g, "removed.toml"),
+      mutate: (s) => s.replace(/_headers/g, "removed-headers"),
       expectedToken: "scripts/sync-sveltia.js"
     },
     {
@@ -4385,8 +4368,8 @@ test("checkFrontendModuleAndTestStackParity passes on clean fixture and catches 
     const mutated = src
       .replace("`buildFilters()` in `assets/js/shop-filters.js`", "`buildFilters()` in `main.js`")
       .replace(
-        "`devDependencies` (`eslint`, `prettier`, `puppeteer-core`",
-        "`devDependencies` (`eslint`, `prettier`, `puppeteer`"
+        "`prettier`, `puppeteer-core`, `playwright`",
+        "`prettier`, `puppeteer`, `playwright`"
       );
     assert.notStrictEqual(mutated, src, "docs/DEVELOPMENT.md mutator must apply");
     fs.writeFileSync(file, mutated, "utf8");
@@ -4734,7 +4717,7 @@ test("node scripts/qa-check.js --hygiene-only runs all 35 parity checks and exit
       res.stdout.includes("Editing guide parity") &&
       res.stdout.includes("Journal redirect doc parity") &&
       res.stdout.includes("Editor docs hidden-key & drift guard") &&
-      res.stdout.includes("Netlify build & minifier parity") &&
+      res.stdout.includes("Cloudflare build & minifier parity") &&
       res.stdout.includes("Worker runtime contract parity") &&
       res.stdout.includes("Project quiz and ritual parity") &&
       res.stdout.includes("Developer guides font, shipping, and CMS parity") &&

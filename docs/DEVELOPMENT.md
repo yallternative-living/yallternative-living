@@ -38,7 +38,7 @@ I've set up a simple **Website Dashboard** where you can edit the site's content
 
 To start taking payments, sending newsletters, or moderating reviews directly on the site, you'll need to create accounts on these external platforms and link them to the site. **For the click-by-click version of every step below (exact menu paths, a fill-in-the-blank handoff sheet at the end), see [docs/SETUP-GUIDE.md](SETUP-GUIDE.md)**, this list is just the summary.
 
-1. [ ] Hosting & Domain (Netlify): Connect your GitHub account to host the site for free and point your custom domain. (Setup steps in [Section 12](#12-deployment)).
+1. [ ] Hosting & Domain (Cloudflare & Porkbun): Host the static storefront on Cloudflare Workers with Static Assets (`yallternative-site`) for free and point your custom domain at Cloudflare DNS. (Setup steps in [Section 12](#12-deployment)).
 2. [ ] Customer Checkout & Credit Cards (Stripe + Cloudflare): Two accounts, not one, but you create both yourself, same as everything else on this list. **(a)** Sign up for Stripe and grab a secret key, same as any account here. **(b)** Sign up for Cloudflare too, then invite me in as a Member. That key doesn't do anything by itself: it has to be installed on a small piece of backend code (`workers/checkout.js`) that also has to be _deployed_ inside your Cloudflare account using a command-line tool called Wrangler, that part is genuinely my job, not a form to fill out. Ask me to run it once you've invited me in. (Full steps in [Section 8](#8-the-shopping-system-explained) and `workers/README.md`.)
 3. [ ] Email Newsletters (Kit): Collects customer email addresses from the signup box in the footer so you can send them updates. (Setup steps in [Section 13](#13-newsletter-signup-explained)).
 4. [ ] Contact Form, Customer Reviews & Restock Alerts (First-party Cloudflare Worker + Resend): Handled directly by the checkout Worker (`POST /api/contact`, `POST /api/review`, and `POST /api/restock`) and delivered through Resend, no third-party Formspree account required. (Details in [Section 16](#16-on-site-review-submissions-explained) and `workers/README.md`).
@@ -99,7 +99,7 @@ runs.
   orders.html           Passwordless Your Orders history + receipt-code lookup (section 22)
   faq.html              Frequently Asked Questions (generated from assets/data/products.json)
   reviews.html          Customer reviews
-  journal.html          Optional Journal index (currently disabled — forced HTTP 404 in netlify.toml; no journal/ folder is generated while disabled)
+  journal.html          Optional Journal index (currently disabled — withheld from dist/ so /journal.html returns HTTP 404; no journal/ folder is generated while disabled)
   policies.html         Shipping, returns & shop policies
   privacy.html          Plain-language privacy policy (see section 14)
   terms.html            Terms & conditions
@@ -110,13 +110,16 @@ runs.
   thank-you.html        Order confirmation page -- Stripe Checkout's
                          success_url target (section 8) & Birthday Club signup (section 21)
   products/*.html       Auto-generated product detail pages (one per product in assets/data/products.json)
-  journal/*.html        Optional auto-generated journal post pages (currently disabled — no journal/ folder is generated and /journal/* returns HTTP 404 in netlify.toml; when enabled, one per published post in assets/data/journal/)
+  journal/*.html        Optional auto-generated journal post pages (currently disabled — no journal/ folder is generated and /journal/* returns HTTP 404; when enabled, one per published post in assets/data/journal/)
   sw.js                 Service worker: offline caching, precache list
   site.webmanifest
   robots.txt            Explicitly allows major AI crawlers too (section 10)
   sitemap.xml           Auto-generated -- see scripts/build-site-data.js
   llms.txt              AI-agent-facing summary -- auto-generated (section 10)
-  netlify.toml          Netlify config: publish = "dist", 7-step build, redirects, headers, CSP
+  wrangler.toml         Cloudflare Workers Static Assets config (`yallternative-site`, directory = "./dist")
+  site-worker/index.js  Companion Worker for /porch-light/* proxy, /404 enforcement, and missing /products/* 302
+  _headers              Generated Cloudflare response headers, CSP, and cache rules
+  _redirects            Generated Cloudflare static internal 200/301 redirect rules
   .gitignore
   .github/workflows/    CI, CMS auto-publish, claims review, search enrichment, build-hook,
                          and uptime workflows (canonical index in AGENTS.md)
@@ -126,14 +129,15 @@ runs.
                          JSON sources in assets/data/ (section 20)
   scripts/build-site-data.js   Regenerates every derived JS/HTML/SEO file from
                                 assets/data/*.json (section 10)
-  scripts/build-security-headers.js  Regenerates _headers and netlify.toml's
-                                       CSP, redirects, and security headers (section 14)
+  scripts/build-security-headers.js  Regenerates Cloudflare _headers and _redirects
+                                       (CSP, redirects, cache rules, and security headers; section 14)
   scripts/optimize-images.js   Generates responsive AVIF/WebP variants +
                                 assets/js/image-manifest.js (section 15)
   scripts/generate-maskable-icons.js  Generates maskable PWA icons from the logo
   scripts/generate-og-cards.js        Generates Open Graph social preview cards
-  scripts/minify-assets.js            Minifies CSS/JS in place during Netlify deploys
   scripts/prepare-publish.js          Copies the allow-listed site files into dist/
+  scripts/minify-assets.js            Minifies CSS/JS inside dist/ (--root dist) after prepare-publish.js
+  scripts/deploy-site.js              Local-first build, minify, verify, and wrangler deploy CLI
   package.json          Dev-time tooling & npm scripts (canonical script table in AGENTS.md) --
                          never ships to the live site, see sections 12 and 15
   workers/checkout.js   Unified Cloudflare Worker router for all /api/* routes
@@ -183,8 +187,8 @@ runs.
 ```
 
 The storefront itself is 100% static HTML/CSS/JS with zero runtime framework
-dependencies, built at deploy time by Netlify's 7-step build pipeline into
-`dist/` (see section 12). Run `npm run build-data` from the repository root
+dependencies, built into `dist/` by `scripts/deploy-site.js` for Cloudflare
+Workers with Static Assets (see section 12). Run `npm run build-data` from the repository root
 whenever you hand-edit canonical JSON files in `assets/data/`. For the complete
 list of npm scripts, verification gates, and `.github/workflows/` jobs, see
 [`AGENTS.md`](../AGENTS.md).
@@ -426,7 +430,7 @@ Notes:
   path (`/`, `/shop.html`, `/faq.html`, etc.) so the same injected
   footer resolves cleanly from top-level pages, nested `products/*.html` and
   `journal/*.html` pages, and `404.html` served at arbitrary paths (and matches
-  the 301 redirect from `/index.html` to canonical `/` in `netlify.toml`).
+  the 301 redirect from `/index.html` to canonical `/` in `_redirects`).
 - The deferred script list above matches `index.html`; other pages load the
   shared core (`content-data.js`, `products-data.js`, `storefront-utils.js`,
   `modules/a11y-focus-live.js`, `dispatch.js`, `main.js`, `cart.js`,
@@ -622,7 +626,7 @@ sessions and handle gift cards), but full step-by-step instructions are in
    for a shop this size) with your Stripe secret key and site domain.
 4. Sign up for a free **[Resend](https://resend.com)** account and grab an
    API key, this is what actually sends the gift-card email, and it's
-   easy to miss since it's not a Stripe or Netlify product. Set the three
+   easy to miss since it's not a Stripe or Cloudflare static-asset product. Set the three
    secrets the Worker needs in Cloudflare Workers settings (**Settings → Variables and Secrets**:
    `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, and
    `RESEND_API_KEY`), then register the Worker endpoint (`https://yallternativeliving.com/api/stripe-webhook`)
@@ -672,9 +676,12 @@ here removes or blocks the "or view the listing on Etsy" links.
 
 ## 8a. Backend surface: architecture overview and canonical references
 
-The entire backend runs on Cloudflare Workers — Netlify serves static assets
-only (`dist/`) and proxies `/api/*` requests to the checkout Worker via
-`netlify.toml`. Legacy `/.netlify/functions/` routes are retired and deleted.
+The entire backend runs on Cloudflare Workers — `yallternative-site` (root
+`wrangler.toml` + `site-worker/index.js`) serves static assets from `dist/`,
+and `yallternative-checkout` (`workers/wrangler.toml`) attaches directly via
+the Cloudflare Worker Route `yallternativeliving.com/api/*` (with
+`compatibility_flags = ["global_fetch_strictly_public"]` and `workers_dev = false`).
+Legacy `/.netlify/functions/` routes are retired and deleted (answering HTTP 404).
 
 - **Unified Storefront Worker (`workers/checkout.js`):**
   Handles all `/api/*` backend routes — including checkout (`POST /api/checkout`),
@@ -685,7 +692,7 @@ only (`dist/`) and proxies `/api/*` requests to the checkout Worker via
   (`POST /api/orders/request-link`, `GET /api/orders`) and receipt-code lookup
   (`POST /api/order-status`, consolidated into `orders.html` —
   `/order-status.html` and `/order-status` permanently 301-redirect to
-  `/orders.html` in `netlify.toml`), first-party contact/review/restock forms
+  `/orders.html` in `_redirects`), first-party contact/review/restock forms
   (`POST /api/contact`, `POST /api/review`, `POST /api/restock` via Resend),
   newsletter signup (`POST /api/newsletter-signup`), Birthday Club
   (`POST /api/birthday-club`), safety reporting, loyalty balance
@@ -869,62 +876,46 @@ not just when a human remembers to run
 
 **The build does need `npm install`.** `scripts/build-site-data.js` and
 `scripts/build-security-headers.js` really do use only Node's built-in
-`fs`/`path`/`crypto`, but they are not the first step: the configured build
-command is
+`fs`/`path`/`crypto`, but the full deploy build pipeline in
+`scripts/deploy-site.js` (`npm run build:dist` / `npm run deploy`) runs:
 
 ```
-git fetch --unshallow 2>/dev/null || true; echo sitemap-git-shallow=$(git rev-parse --is-shallow-repository 2>/dev/null || echo unknown); node scripts/optimize-images.js && node scripts/generate-maskable-icons.js && node scripts/generate-og-cards.js && node scripts/build-site-data.js && node scripts/build-security-headers.js && node scripts/minify-assets.js && node scripts/prepare-publish.js
+node scripts/optimize-images.js --require-sharp && node scripts/generate-maskable-icons.js && node scripts/generate-og-cards.js && node scripts/build-site-data.js && node scripts/build-security-headers.js && node scripts/prepare-publish.js && node scripts/minify-assets.js --root dist
 ```
 
-That 7-step build pipeline (defined in `netlify.toml`) runs image optimization,
-maskable icon generation (`generate-maskable-icons.js`), Open Graph social card
-generation (`generate-og-cards.js`), site data compilation (`build-site-data.js`),
-security header/redirect generation (`build-security-headers.js`), asset
-minification (`minify-assets.js`), and finally `prepare-publish.js` to assemble
-the allow-listed `dist/` publish directory. `optimize-images.js`,
+followed by stamping ephemeral `dist/_version.txt` with the HEAD commit SHA and
+re-verifying `dist/` via `verifyPublishDir()`. `optimize-images.js`,
 `generate-maskable-icons.js`, and `generate-og-cards.js` require **sharp**,
 while `minify-assets.js` requires **esbuild**. Both are declared in
 `package.json`'s `dependencies` (deploy-time build tools only — `prepare-publish.js`
 withholds `package.json`, `package-lock.json`, and `node_modules` so nothing
-from npm ever ships in `dist/`). The minifier runs after everything that writes those files, on purpose:
-it shrinks `assets/js/*.js`, `assets/js/modules/*.js`, `assets/js/locales/*.js`,
-`admin/*.js`, `assets/css/*.css`, and `admin/*.css` in place in Netlify's checkout and nothing it writes is
-ever committed, the
-repository stays readable source, which is what every test runs against. It
-never touches `sw.js` or any HTML, and file names do not change.
-`scripts/minified-build.browser.test.js` is the proof that the minified tree
-still runs the shop. `netlify.toml` sets `NPM_FLAGS = "--omit=dev"`, so Netlify
-installs only `dependencies` (`sharp` and `esbuild`) and skips all local
-`devDependencies` (`eslint`, `prettier`, `puppeteer-core`, `playwright`,
-`@sveltia/cms`, `happy-dom`, etc.). `scripts/qa-check.js` asserts that
-`netlify.toml` runs `optimize-images.js` and `minify-assets.js`, sets
-`NPM_FLAGS = "--omit=dev"`, and that `package.json` declares `sharp` and
-`esbuild` in `dependencies`.
+from npm ever ships in `dist/`). Crucially, `scripts/minify-assets.js` runs
+**after** `scripts/prepare-publish.js` using `--root dist`: it shrinks
+`assets/js/*.js`, `assets/js/modules/*.js`, `assets/js/locales/*.js`,
+`admin/*.js`, `assets/css/*.css`, and `admin/*.css` inside `dist/` only and
+never mutates the repository checkout. It never touches `sw.js` or any HTML,
+and file names do not change. `scripts/minified-build.browser.test.js` proves
+that a minified copy still runs the shop. All test/lint/CMS tooling (`eslint`,
+`prettier`, `puppeteer-core`, `playwright`, `@sveltia/cms`, `happy-dom`, etc.)
+lives in `devDependencies`.
 
-Netlify is the sole static hosting platform for the site, pre-wired with the build command:
+Cloudflare Workers with Static Assets is the sole static hosting platform for
+the site:
 
-- **Netlify**, `netlify.toml` is configured (the 7-step build command
-  above, `publish = "dist"`, long-cache headers for images/fonts, revalidated
-  CSS/JS, security headers, `/api/*` and `/porch-light/*` proxies, and a CSP
-  that allows Umami + the `/admin` CMS; Stripe itself needs no CSP entry, see
-  section 8). Connect the GitHub repo for auto-deploys on `main` (drag-and-drop
-  onto [app.netlify.com/drop](https://app.netlify.com/drop) skips the build
-  step, so `/admin` edits won't take effect until you redeploy; connecting the
-  repo is required). Publish directory is `dist`.
-- **Vercel**, Retired. `vercel.json` has been removed from the repository
-  to maintain Netlify as the sole static hosting platform.
-- **GitHub Pages**, no longer wired up. There was a
-  `.github/workflows/deploy-pages.yml` that built and published to Pages
-  on every push to `main`, but Pages was never actually enabled on the
-  repo (**Settings → Pages → Source** was never set to "GitHub Actions"),
-  so its deploy step failed with a 404 on every single run it ever made
-  and put a red ✗ on the Actions tab for changes that were perfectly
-  fine. Netlify is the live host, so the workflow was only ever going to
-  publish a second copy nobody visited; it was removed rather than left
-  failing. Pages also can't serve custom response headers, so the
-  CSP/security headers and `/admin`'s own CSP never applied there anyway.
-  To bring it back: enable Pages in that setting first, then restore the
-  workflow from git history.
+- **Cloudflare Workers Static Assets (`yallternative-site`)**, configured in
+  root `wrangler.toml` (`directory = "./dist"`, `html_handling = "none"`,
+  `not_found_handling = "none"`, `run_worker_first = ["/porch-light/*", "/404", "/404.html"]`)
+  plus `site-worker/index.js`. Static asset requests are free and unlimited
+  and never invoke the Worker script. Deploy locally with `npm run deploy` (or
+  `npm run deploy:dry-run` / `npm run preview:cf`), and Savanna's `/admin`
+  saves auto-deploy via `.github/workflows/cms-publish.yml` (`cloudflare/wrangler-action`,
+  `wranglerVersion: "4.177.0"`) when `CLOUDFLARE_API_TOKEN` and
+  `CLOUDFLARE_ACCOUNT_ID` are configured.
+- **Netlify**, Retired. `netlify.toml` has been removed from the repository
+  after migrating static hosting to Cloudflare Workers with Static Assets.
+- **Vercel**, Retired. `vercel.json` has been removed from the repository.
+- **GitHub Pages**, no longer wired up (historical `.github/workflows/deploy-pages.yml`
+  was removed because Pages was never enabled and cannot serve custom CSP headers).
 
 **Deploying requires a real GitHub repo** now that `/admin`'s
 Sveltia CMS backend is GitHub-based (section 20), if this project isn't
@@ -933,23 +924,25 @@ above.
 
 **The backend is a separate deploy from the static site.** The entire backend
 (checkout session creation, Stripe webhook processing, gift-card ledger, and
-restock routing) runs as a unified Cloudflare Worker in `workers/`, it
-deploys to Cloudflare Workers independently, while Netlify serves only the
-static frontend and proxies `/api/*` requests to the Worker. Netlify has no
-serverless functions. See section 8 and `workers/README.md` for deploy steps.
+restock routing) runs as a decoupled Cloudflare Worker (`yallternative-checkout`
+in `workers/wrangler.toml`), attached directly via the Cloudflare Worker Route
+`yallternativeliving.com/api/*` with `compatibility_flags = ["global_fetch_strictly_public"]`
+and `workers_dev = false` in production. Deploy both together with
+`npm run deploy:worker`. See section 8 and `workers/README.md` for details.
 
 Also included:
 
-- **`404.html`**, a custom not-found page (Netlify detects this filename automatically, zero config needed).
+- **`404.html`**, a custom not-found page (served with HTTP 404 by `site-worker/index.js` when `not_found_handling = "none"` in
+  root `wrangler.toml`, plus `/404` & `/404.html` 404 enforcement in
+  `site-worker/index.js`).
 - **`.gitignore`**, excludes `node_modules/`, OS junk, logs, local
-  `.env`/`.env.*` files (with `!.env.example`), `.vercel/`, `.netlify/` and
-  `.claude/`. The `.env` entries matter more here than on a normal project:
-  a committed secret is a leaked secret whether or not the site serves it.
-  Netlify publishes only `dist/`, which `scripts/prepare-publish.js` fills from
-  an allow-list as the last build step, so a new top-level file or folder is
-  not served until it is added there (`npm test` fails on a tracked entry that
-  is on neither list). It used to publish the repository root behind
-  case-sensitive 404 rules, which `/Workers/checkout.js` walked straight past.
+  `.env`/`.env.*` files (with `!.env.example`), `.vercel/`, `.netlify/`,
+  `.wrangler/`, `dist/`, and `.claude/`. The `.env` entries matter more here
+  than on a normal project: a committed secret is a leaked secret whether or not
+  the site serves it. Cloudflare publishes only `dist/`, which
+  `scripts/prepare-publish.js` fills from an allow-list, so a new top-level file
+  or folder is not served until it is added to `PUBLISHED_ENTRIES` or
+  `WITHHELD_ENTRIES` (`npm test` fails on a tracked entry that is on neither list).
 
 **Remember to also deploy the Cloudflare Workers:** `workers/checkout.js` (and
 optionally `cms-auth/sveltia-auth.js`) deploy independently to Cloudflare
@@ -1118,14 +1111,14 @@ UTM naming convention for Instagram / Etsy / market QR codes live in
 - **The tracker is loaded direct first, proxied only as a fallback.** Pages load
   `assets/js/porch-light.js`, which injects `https://cloud.umami.is/script.js`
   and, only if that fires an `error`, `/porch-light/script.js` with
-  `data-host-url` and `data-tag="fallback"`. The proxy paths are `status = 200`
-  rewrites generated by `scripts/build-security-headers.js` from the constants in
-  `scripts/lib/analytics-proxy.js`, and the tag in every page's `<head>` is built
-  from the same file. **The CSP must allow all four of**
+  `data-host-url` and `data-tag="fallback"`. The `/porch-light/*` proxy lives
+  in `site-worker/index.js` (`run_worker_first` in root `wrangler.toml`),
+  matching the constants in `scripts/lib/analytics-proxy.js`, and the tag in
+  every page's `<head>` is built from the same file. **The CSP must allow all four of**
   `script-src 'self' https://cloud.umami.is` and
   `connect-src 'self' https://gateway.umami.is`, dropping the `cloud.umami.is`
   entry does not break analytics, it silently demotes every visitor to the proxy,
-  where their session id and country become Netlify's. `npm test` asserts each
+  where their session id and country become Cloudflare's edge location. `npm test` asserts each
   entry separately. `docs/ANALYTICS.md` §0 and §7 have the whole trade-off.
 - **Revenue is booked by the Worker, not the browser.** `workers/routes/analytics.js`,
   called from the Stripe webhook. `UMAMI_WEBSITE_ID` in `workers/wrangler.toml`
@@ -1133,7 +1126,7 @@ UTM naming convention for Instagram / Etsy / market QR codes live in
 - **Local and preview traffic is already excluded.** The tracker tag carries
   `data-domains`, so it disables itself on anything that is not the production
   hostname, `localhost`, the `127.0.0.1` port the Puppeteer suites serve on, and
-  Netlify deploy previews included. Do not remove that attribute to "test
+  staging Workers (`*.workers.dev`) included. Do not remove that attribute to "test
   analytics locally": a single integration run would otherwise post hundreds of
   page views into the real dataset, and Umami's bot filter does not catch
   headless Chrome. `scripts/analytics.test.js` fails the build if it goes missing.
@@ -1162,7 +1155,7 @@ automatically. If step 3 never happens, nothing breaks: the site falls back to t
 `sharp` and `esbuild` live in `package.json`'s `dependencies` as deploy-time
 build tools only, while local lint, format, CMS-schema, and test tools (`eslint`,
 `prettier`, `puppeteer-core`, `playwright`, `axe-core`, `js-yaml`, `isbot`, etc.)
-live in `devDependencies` and are omitted on Netlify — none of them ever ship to
+live in `devDependencies` and are omitted from `dist/` — none of them ever ship to
 the deployed site.
 
 **Self-hosted fonts.** **Gloock** (display serif) and **DM Sans** (sans-serif)
@@ -1244,7 +1237,7 @@ person's eyes on it first.
 
 All first-party form endpoints post to same-origin `/api/*` paths proxied to
 the Cloudflare Worker (covered by `connect-src 'self'` and `form-action 'self'`
-in `netlify.toml` and `_headers`; see `workers/README.md` for route details).
+in `_headers`; see `workers/README.md` for route details).
 
 ## 17. Shop-page search, bundles, and inventory signals
 
@@ -1411,8 +1404,10 @@ quiet window to batch consecutive saves (or is bypassed immediately via
 **Publish Now**), and `batch-and-publish` (`cancel-in-progress: false`) enforces
 a content-only allow-list, runs content QA (`smoke`, `npm test`,
 `a11y-check.js`, and `text-layout.browser.test.js`), merges all valid branches
-into `main` in one push (spending exactly one Netlify production build per
-editing session), and cleans up merged branches and PRs.
+into `main` in one push, and deploys `yallternative-site` via
+`cloudflare/wrangler-action` (`wranglerVersion: "4.177.0"`) when
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are configured (graceful
+warning if absent).
 
 **Why Sveltia over Decap CMS** (the older, much more widely-known
 option this space defaults to): Decap is still functional but is now in
@@ -1434,7 +1429,7 @@ upgrade `@sveltia/cms`, bump the exact version in `package.json`, run
 `npm install`, and run `npm run sync-sveltia` (`scripts/sync-sveltia.js`), which
 automatically derives the SHA-384 SRI hash and transitive `unpkg.com` CSP pins
 from the installed bundle and updates `admin/index.html`, `admin/config.yml`,
-`_headers`, and `netlify.toml` (plus `scripts/lib/sveltia-pins.json`).
+and `_headers` (plus `scripts/lib/sveltia-pins.json`).
 
 **What's already built and wired in (nothing left for me to do here):**
 
@@ -1461,9 +1456,9 @@ from the installed bundle and updates `admin/index.html`, `admin/config.yml`,
   (It's a top-level folder, deliberately not under `workers/`, so it doesn't
   share the checkout Worker's Workers Builds root, see its `wrangler.toml`
   header.)
-- A path-scoped CSP for `/admin/*` in `_headers` and
-  `netlify.toml` (separate from, and more permissive than, the main
-  site's strict CSP, see the `adminCsp` comment in
+- A path-scoped CSP for `/admin/*` in `_headers` (using Cloudflare `! Content-Security-Policy`
+  and `! Referrer-Policy` detach directives, separate from and more permissive
+  than the main site's strict CSP — see the `adminCsp` comment in
   `scripts/build-security-headers.js` for exactly what it allows and
   why). The OAuth login popup (Option A) needs no CSP change: it's a
   `window.open` navigation to the login Worker plus a `postMessage` back,
@@ -1611,7 +1606,7 @@ not include automations).
 (via one-time emailed magic link) and the single-order receipt-code lookup panel
 (`POST /api/order-status`, which requires both the `cs_…` reference and email).
 The legacy `/order-status.html` and `/order-status` URLs were retired and now
-permanently 301-redirect to `/orders.html` in `netlify.toml` (preserving query
+permanently 301-redirect to `/orders.html` in `_redirects` (preserving query
 strings such as `?session_id=...`). Repeat buyers can see what they bought last
 time, reorder in one click, or check parcel tracking without accounts or
 passwords — reusing `MAGIC_LINK_SECRET` and `RESEND_API_KEY`.
@@ -1663,19 +1658,14 @@ drives the page with the Worker mocked, form, neutral confirmation (the DOM
 after a known and an unknown address is byte-identical), list rendering,
 token scrubbing, and a Reorder into the real cart.
 
-## 23. Automated Event Rollover & Netlify Build Hook (TODO for Steven)
+## 23. Automated Event Rollover & Cloudflare Deploy Workflow (TODO for Steven)
 
 **The challenge.** In `assets/data/events.json`, markets carry `date` and `endDate`. While visitor browsers running `assets/js/main.js` automatically roll over past events on page load (`todayInEastern()`), the pre-rendered static HTML (`events.html`, `assets/js/events-data.js`, `assets/js/search-data.js`) only updates when `node scripts/build-site-data.js` executes during a build.
 
-**The Netlify build-credit reality:**
-- Netlify meters production builds in **credits** (check the Netlify dashboard for the current monthly allowance and per-build cost — per `AGENTS.md`, never hardcode inferred credit math in repository docs).
-- Netlify explicitly ignores the `[build] ignore` command for builds triggered by build hooks (`https://docs.netlify.com/build/configure-builds/ignore-builds/`).
-- A blind daily cron calling a Netlify build hook would trigger a production build every single day, needlessly consuming monthly build allowance even when no market date has passed.
-
-**The credit-safe design:**
+**The design:**
 1. `scripts/check-events-rollover.js` evaluates whether any compiled upcoming event in `assets/js/events-data.js` has expired against today's date in Eastern Time.
-2. `.github/workflows/daily-build-hook.yml` runs this check in GitHub Actions for free. On days with no expired event, it exits in seconds without triggering a Netlify build. Only on the few days each month after a real market passes does it fire the build hook.
-3. The workflow is **DORMANT** by default (cron schedule commented out) until Steven is ready to activate it.
+2. `.github/workflows/daily-build-hook.yml` runs this check in GitHub Actions and only builds `dist/` (`node scripts/deploy-site.js --build-only`) and deploys via `cloudflare/wrangler-action` when an event has expired and `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID` are set.
+3. The workflow is **DORMANT** by default (`schedule:` commented out, `workflow_dispatch` only) until Steven is ready to activate it.
 
 See [`docs/TODO.md`](TODO.md) for the step-by-step activation checklist.
 

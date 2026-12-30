@@ -1,6 +1,6 @@
 /**
  * @fileoverview Build-time Social Feed Verification & Syndication Script.
- * Invoked by scripts/build-site-data.js during npm run build-data and Netlify
+ * Invoked by scripts/build-site-data.js during npm run build-data and deploy
  * builds to validate images, URLs, and handles in assets/data/social-feed.json.
  */
 const fs = require("fs");

@@ -46,8 +46,10 @@
   dropped connection loses it, and browser redirects cannot be trusted.
   `thank-you.html`'s analytics ping is explicitly best-effort for this reason.
 - Authoritative fulfillment runs in `workers/routes/stripe-webhook.js`
-  (`POST /api/stripe-webhook`, moved out of the retired `netlify/functions/`
-  directory). On `paid` and `no_payment_required` (100% gift-card) orders it
+  (`POST /api/stripe-webhook`, attached directly via the Cloudflare Worker
+  Route `yallternativeliving.com/api/*` and moved out of the retired
+  `netlify/functions/` directory). On `paid` and `no_payment_required` (100%
+  gift-card) orders it
   settles or mints gift-card balances in the `GiftCardLedger` Durable Object,
   commits inventory and records the order row in D1 `STATE_DB`, schedules
   post-order retention emails, sends owner/buyer notifications, and credits

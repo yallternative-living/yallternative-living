@@ -425,7 +425,6 @@ async function runTests() {
   const rootDir = path.join(__dirname, "..");
 
   const ciEnv = { ...process.env, CI: "true" };
-  delete ciEnv.NETLIFY;
   const ciRes = spawnSync(process.execPath, ["-e", missingSharpLoader], {
     cwd: rootDir,
     env: ciEnv,
@@ -433,12 +432,11 @@ async function runTests() {
   });
   check(
     ciRes.status === 1 && /Error: \[optimize-images\] sharp is not installed/.test(ciRes.stderr),
-    "missing sharp exits 1 with Error message when CI=true and NETLIFY is unset"
+    "missing sharp exits 1 with Error message when CI=true"
   );
 
   const strictEnv = { ...process.env };
   delete strictEnv.CI;
-  delete strictEnv.NETLIFY;
   const strictRes = spawnSync(
     process.execPath,
     ["-e", missingSharpLoader, "--", "--require-sharp"],
@@ -454,15 +452,14 @@ async function runTests() {
     "missing sharp exits 1 when --require-sharp is passed"
   );
 
-  const netlifyEnv = { ...process.env, CI: "true", NETLIFY: "true" };
-  const netlifyRes = spawnSync(process.execPath, ["-e", missingSharpLoader], {
+  const localRes = spawnSync(process.execPath, ["-e", missingSharpLoader], {
     cwd: rootDir,
-    env: netlifyEnv,
+    env: strictEnv,
     encoding: "utf8"
   });
   check(
-    netlifyRes.status === 0 && /skipping image optimization/.test(netlifyRes.stderr),
-    "missing sharp degrades gracefully (exit 0) when NETLIFY=true"
+    localRes.status === 0 && /skipping image optimization/.test(localRes.stderr),
+    "missing sharp degrades gracefully (exit 0) locally when CI and --require-sharp are unset"
   );
 
   /* 9. Verify .github/workflows/cms-publish.yml and shared cms-compile.js run incremental optimize-images.js */

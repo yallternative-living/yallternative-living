@@ -9,7 +9,7 @@
  *   3. Live Inventory (inventory): live D1 onHand / reserved / available counts with inline edit
  *
  * This lives in its own file, not an inline <script>, because the /admin/*
- * Content-Security-Policy (_headers, netlify.toml) allows `script-src 'self'`
+ * Content-Security-Policy (_headers) allows `script-src 'self'`
  * with no hash or 'unsafe-inline': an inline script is blocked outright in
  * production, and so is any inline on-click attribute. Every handler here is
  * attached with addEventListener for the same reason.

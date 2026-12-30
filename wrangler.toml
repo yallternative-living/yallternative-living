@@ -1,0 +1,49 @@
+# Cloudflare Workers (Static Assets) configuration for the Y'allternative Living storefront.
+#
+# Deployed locally via `npm run deploy` (scripts/deploy-site.js -> wrangler deploy),
+# and automatically for Savanna's /admin Sveltia CMS batches via .github/workflows/cms-publish.yml.
+# Static asset requests are free and unlimited and never invoke site-worker/index.js.
+#
+# Checkout and all /api/* routes stay decoupled in workers/wrangler.toml
+# (`yallternative-checkout`, attached to `yallternativeliving.com/api/*`).
+# `www.yallternativeliving.com` redirects to `https://yallternativeliving.com/*` (301)
+# via a Cloudflare Redirect Rule on the zone.
+
+name = "yallternative-site"
+main = "site-worker/index.js"
+compatibility_date = "2026-01-01"
+minify = true
+workers_dev = false
+preview_urls = false
+
+routes = [
+  { pattern = "yallternativeliving.com", custom_domain = true }
+]
+
+[assets]
+directory = "./dist"
+binding = "ASSETS"
+html_handling = "none"
+not_found_handling = "none"
+run_worker_first = ["/porch-light/*", "/404", "/404.html"]
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+invocation_logs = true
+
+[env.staging]
+name = "yallternative-site-staging"
+workers_dev = true
+preview_urls = false
+routes = []
+
+[env.staging.assets]
+directory = "./dist"
+binding = "ASSETS"
+html_handling = "none"
+not_found_handling = "none"
+run_worker_first = ["/porch-light/*", "/404", "/404.html"]
