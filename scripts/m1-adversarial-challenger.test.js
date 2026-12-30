@@ -11,6 +11,7 @@ const checkoutModule = require("../workers/checkout.js");
 const checkoutWorker = checkoutModule.default || checkoutModule;
 const catalogData = require("./fixtures/catalog/products.json");
 const { makeNamespace } = require("./lib/d1-emulator.js");
+const { createCheckoutEnv, createCheckoutHarness } = require("./lib/checkout-test-harness.js");
 
 let totalTests = 0;
 let passedTests = 0;
@@ -42,123 +43,15 @@ async function runAsyncTest(name, fn) {
   }
 }
 
-// Mock worker checkout execution harness
-/* A Worker env carrying a real GiftCardLedger over an in-memory Durable
-   Object, pre-loaded with `cards` ({code: initialCents}). */
-async function makeAdversarialEnv(cards) {
-  const { GiftCardLedger, giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
-  const env = {
-    STRIPE_SECRET_KEY: "sk_test_mock_adv_secret",
-    SITE_ORIGIN: "https://yallternativeliving.com",
-    STRIPE_TAX_ENABLED: "false",
-    GIFT_CARD_LEDGER: makeNamespace(GiftCardLedger)
-  };
-  for (const [code, cents] of Object.entries(cards || {})) {
-    await giftCardLedger(env, code).issue({ initialCents: cents, source: "test" });
-  }
-  return env;
-}
-
-async function executeWorkerCheckout(body, mockStripe = {}) {
-  let capturedSessionParams = null;
-  let capturedCouponParams = null;
-  let promoCodeRequests = 0;
-  /* Session ids this checkout asked Stripe to expire, in order. */
-  const expireRequests = [];
-  if (!mockStripe.env) mockStripe.env = await makeAdversarialEnv(mockStripe.cards);
-
-  const originalFetch = global.fetch;
-  global.fetch = async (url, opts = {}) => {
-    const u = String(url);
-    if (u.includes("products.json")) {
-      return {
-        ok: true,
-        clone: () => ({ body: null }),
-        json: async () => catalogData
-      };
-    }
-    if (u.includes("events.json")) {
-      return {
-        ok: true,
-        clone: () => ({ body: null }),
-        json: async () => ({
-          upcoming: [
-            {
-              id: "landrum-market",
-              name: "Landrum Farmers Market",
-              address: "221 W Rutherford St, Landrum, SC 29356",
-              zip: "29356"
-            }
-          ],
-          past: []
-        })
-      };
-    }
-    if (u.includes("/v1/tax/settings")) {
-      return { ok: true, json: async () => ({ status: "inactive" }) };
-    }
-    if (u.includes("/v1/promotion_codes")) {
-      // Counted, never answered. A gift card is a ledger balance now; the
-      // Worker asking Stripe for one would mean it was reading a number
-      // nothing maintains. Several assertions below pin this at zero.
-      promoCodeRequests++;
-      return { ok: true, json: async () => ({ data: [] }) };
-    }
-    if (u.includes("/v1/coupons")) {
-      capturedCouponParams = new URLSearchParams(opts.body);
-      return {
-        ok: true,
-        json: async () => ({
-          id: "coup_test_ephemeral_adversarial",
-          amount_off: capturedCouponParams.get("amount_off")
-        })
-      };
-    }
-    const expireMatch = /\/v1\/checkout\/sessions\/([^/?]+)\/expire/.exec(u);
-    if (expireMatch) {
-      /* Stripe expires an open session and refuses a paid one. A test that
-         says nothing gets the open-session answer, as before. */
-      expireRequests.push(decodeURIComponent(expireMatch[1]));
-      const ok = mockStripe.expireOk !== false;
-      return { ok, status: ok ? 200 : 400, json: async () => ({}) };
-    }
-    if (u.includes("/v1/checkout/sessions")) {
-      capturedSessionParams = new URLSearchParams(opts.body);
-      return {
-        ok: true,
-        json: async () => ({
-          id: mockStripe.sessionId || "cs_test_session_adv_123",
-          url: "https://checkout.stripe.com/c/test_session_adv"
-        })
-      };
-    }
-    return { ok: true, json: async () => ({}) };
-  };
-
-  try {
-    const req = new Request("https://yallternativeliving.com/api/checkout", {
-      method: "POST",
-      headers: {
-        Origin: "https://yallternativeliving.com",
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify(body)
-    });
-
-    const res = await checkoutWorker.fetch(req, mockStripe.env, { waitUntil: () => {} });
-    const resJson = await res.json();
-    return {
-      status: res.status,
-      body: resJson,
-      sessionParams: capturedSessionParams,
-      couponParams: capturedCouponParams,
-      promoCodeRequests: promoCodeRequests,
-      expireRequests
-    };
-  } finally {
-    global.fetch = originalFetch;
-  }
-}
+// Shared worker checkout execution harness
+const executeWorkerCheckout = createCheckoutHarness({
+  catalog: catalogData,
+  createEnv: (cards) => createCheckoutEnv({ cards, stripeSecretKey: "sk_test_mock_adv_secret" }),
+  promoCodePolicy: "count",
+  couponId: "coup_test_ephemeral_adversarial",
+  sessionId: "cs_test_session_adv_123",
+  sessionUrl: "https://checkout.stripe.com/c/test_session_adv"
+});
 
 async function runMilestone1AdversarialSuite() {
   console.log("\n==================================================");
@@ -701,7 +594,10 @@ async function runMilestone1AdversarialSuite() {
     async () => {
       // Lavender soak in products.json is $10.00 + $10 shipping = $20.00 total.
       // The card carries $100.00 (10000 cents) -> discount capped at $10.00 (1000 cents) subtotal.
-      const env = await makeAdversarialEnv({ "YALL-BIG1-0000-0000": 10000 });
+      const env = await createCheckoutEnv({
+        cards: { "YALL-BIG1-0000-0000": 10000 },
+        stripeSecretKey: "sk_test_mock_adv_secret"
+      });
       const res = await executeWorkerCheckout(
         {
           items: [{ id: "lavender-soak", qty: 1, variant: "10 oz" }],
@@ -759,7 +655,10 @@ async function runMilestone1AdversarialSuite() {
         gift_card_code: CODE
       };
       const { giftCardLedger } = await import("../workers/state/gift-card-ledger.js");
-      const env = await makeAdversarialEnv({ [CODE]: 1000 });
+      const env = await createCheckoutEnv({
+        cards: { [CODE]: 1000 },
+        stripeSecretKey: "sk_test_mock_adv_secret"
+      });
       const first = await executeWorkerCheckout(order, { env, sessionId: "cs_test_first" });
       assert.strictEqual(first.status, 200, "the first checkout gets the balance");
       assert.deepStrictEqual(first.expireRequests, [], "with nothing held, nothing is expired");
@@ -816,7 +715,7 @@ async function runMilestone1AdversarialSuite() {
      path is 410 at the edge (asserted against the generated netlify.toml in
      scripts/worker-state.test.js). Here: the Worker must not route it. */
   await runAsyncTest("3.5.1: the Worker has no points-redemption route at all", async () => {
-    const env = await makeAdversarialEnv();
+    const env = await createCheckoutEnv({ stripeSecretKey: "sk_test_mock_adv_secret" });
     for (const path of ["/api/redeem-points", "/redeem-points", "/api/points"]) {
       const res = await checkoutWorker.fetch(
         new Request(`https://yallternativeliving.com${path}`, {

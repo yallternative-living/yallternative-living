@@ -16,6 +16,7 @@
 const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
+const { createMockElement } = require("./lib/mock-dom.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const enLocale = JSON.parse(
@@ -68,132 +69,16 @@ async function checkAsync(name, fn) {
 }
 
 function makeEl(tag) {
-  const attrs = new Map();
-  const listeners = {};
-  const classes = new Set();
-  const children = [];
-  const el = {
-    tagName: String(tag || "div").toUpperCase(),
-    nodeType: 1,
-    attributes: attrs,
-    children,
-    style: {},
-    hidden: false,
-    disabled: false,
-    inert: false,
-    checked: false,
-    value: "",
-    id: "",
-    parentNode: null,
-    _text: "",
-    _html: "",
-    get className() {
-      return [...classes].join(" ");
-    },
-    set className(v) {
-      classes.clear();
-      String(v || "")
-        .split(/\s+/)
-        .filter(Boolean)
-        .forEach((c) => classes.add(c));
-    },
-    classList: {
-      add: (...xs) => xs.forEach((c) => classes.add(c)),
-      remove: (...xs) => xs.forEach((c) => classes.delete(c)),
-      contains: (c) => classes.has(c),
-      toggle: (c, f) => {
-        if (f === undefined) {
-          if (classes.has(c)) classes.delete(c);
-          else classes.add(c);
-        } else if (f) classes.add(c);
-        else classes.delete(c);
-      }
-    },
-    setAttribute(k, v) {
-      if (k === "class") this.className = v;
-      if (k === "id") this.id = String(v);
-      attrs.set(k, String(v));
-    },
-    getAttribute(k) {
-      if (k === "class") return this.className;
-      if (k === "id") return this.id || attrs.get("id") || null;
-      return attrs.has(k) ? attrs.get(k) : null;
-    },
-    hasAttribute(k) {
-      return attrs.has(k);
-    },
-    removeAttribute(k) {
-      attrs.delete(k);
-    },
-    get textContent() {
-      if (children.length) return children.map((c) => c.textContent).join("");
-      return this._text;
-    },
-    set textContent(v) {
-      children.length = 0;
-      this._text = String(v == null ? "" : v);
-    },
-    get innerHTML() {
-      return this._html;
-    },
-    set innerHTML(v) {
-      this._html = String(v == null ? "" : v);
-    },
-    appendChild(child) {
-      if (child) {
-        child.parentNode = this;
-        children.push(child);
-      }
-      return child;
-    },
-    removeChild(child) {
-      const idx = children.indexOf(child);
-      if (idx !== -1) children.splice(idx, 1);
-      if (child) child.parentNode = null;
-      return child;
-    },
-    remove() {
-      if (this.parentNode && typeof this.parentNode.removeChild === "function") {
-        this.parentNode.removeChild(this);
-      }
-    },
-    addEventListener(type, fn) {
-      if (!listeners[type]) listeners[type] = [];
-      listeners[type].push(fn);
-    },
-    dispatchEvent(evt) {
-      const fns = listeners[evt.type] || [];
-      fns.forEach((fn) => fn(evt));
-    },
-    focus() {},
-    closest() {
-      return null;
-    },
-    matches() {
-      return false;
-    },
-    querySelector(sel) {
-      return this.querySelectorAll(sel)[0] || null;
-    },
-    querySelectorAll(sel) {
-      const out = [];
-      const match = (n) => {
-        if (!n || n.nodeType !== 1) return false;
-        if (sel === "[data-i18n]") return n.hasAttribute("data-i18n");
-        if (sel.startsWith(".")) return n.classList.contains(sel.slice(1));
-        if (sel.startsWith("#")) return n.id === sel.slice(1);
-        return n.tagName.toLowerCase() === sel.toLowerCase();
-      };
-      (function walk(node) {
-        (node.children || []).forEach((c) => {
-          if (match(c)) out.push(c);
-          walk(c);
-        });
-      })(this);
-      return out;
+  return createMockElement(tag, {
+    textNodes: true,
+    treeSelectors: true,
+    overrides: {
+      disabled: false,
+      inert: false,
+      checked: false,
+      value: ""
     }
-  };
-  return el;
+  });
 }
 
 /**
@@ -201,7 +86,7 @@ function makeEl(tag) {
  * so live onLang updates can be exercised without a full browser DOM.
  */
 function hydrateDataI18nChildren(container, html) {
-  container.children.length = 0;
+  container.childNodes.length = 0;
   const re =
     /<(span|a|button|h4|p)\b([^>]*)\bdata-i18n(?:-tpl)?="([^"]+)"([^>]*)>([\s\S]*?)<\/\1>/gi;
   let m;
@@ -280,13 +165,13 @@ async function run() {
       const quizSection = makeEl("section");
       const results = makeEl("div");
       results.id = "quiz-results-container";
-      const origSetHtml = Object.getOwnPropertyDescriptor(results, "innerHTML").set;
+      const origHtmlDesc = Object.getOwnPropertyDescriptor(results, "innerHTML");
       Object.defineProperty(results, "innerHTML", {
         get() {
-          return this._html;
+          return origHtmlDesc.get.call(this);
         },
         set(v) {
-          origSetHtml.call(this, v);
+          origHtmlDesc.set.call(this, v);
           hydrateDataI18nChildren(this, v);
         }
       });
@@ -496,13 +381,13 @@ async function run() {
 
       const section = makeEl("section");
       const card = makeEl("div");
-      const origSetHtml = Object.getOwnPropertyDescriptor(card, "innerHTML").set;
+      const origHtmlDesc = Object.getOwnPropertyDescriptor(card, "innerHTML");
       Object.defineProperty(card, "innerHTML", {
         get() {
-          return this._html;
+          return origHtmlDesc.get.call(this);
         },
         set(v) {
-          origSetHtml.call(this, v);
+          origHtmlDesc.set.call(this, v);
           hydrateDataI18nChildren(this, v);
         }
       });
@@ -751,10 +636,9 @@ async function run() {
       querySelector: () => null,
       createElement: (tag) => {
         const node = makeEl(tag);
-        const origSetId = Object.getOwnPropertyDescriptor(node, "id");
         Object.defineProperty(node, "id", {
           get() {
-            return origSetId ? origSetId.value : this._id || "";
+            return this._id || "";
           },
           set(v) {
             this._id = String(v);
