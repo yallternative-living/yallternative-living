@@ -4,6 +4,13 @@ set -euo pipefail
 ROOT="$(git rev-parse --show-toplevel)"
 cd "$ROOT"
 
+# Scrub repo-local Git env vars (e.g., GIT_DIR exported by Git inside linked
+# worktrees) before running `npm run qa:local` so temp-repo unit tests cannot
+# inherit this hook's GIT_DIR and mutate the caller's repository.
+while IFS= read -r _git_var; do
+  [ -n "$_git_var" ] && unset "$_git_var"
+done < <(git rev-parse --local-env-vars)
+
 zero="0000000000000000000000000000000000000000"
 saw_ref=0
 needs_qa=0
