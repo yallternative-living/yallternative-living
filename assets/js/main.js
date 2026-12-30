@@ -112,6 +112,7 @@
       ? require
       : null;
   var modLoads = {};
+  var cssLoads = {};
   var SPANISH_SEARCH_ALIASES = {};
   var searchIndexLoadPromise = null;
   var globalSearch = null;
@@ -148,6 +149,36 @@
           reject(e);
         };
         (document.head || document.body || document.documentElement).appendChild(s);
+      }));
+  }
+
+  function loadLazyStylesheet(href) {
+    if (cjsReq || typeof document === "undefined" || typeof document.createElement !== "function") {
+      return Promise.resolve();
+    }
+    if (
+      typeof document.querySelector === "function" &&
+      document.querySelector('link[rel="stylesheet"][href*="' + href.replace(/^\//, "") + '"]')
+    ) {
+      return cssLoads[href] || Promise.resolve();
+    }
+    var parent = document.head || document.body || document.documentElement;
+    if (!parent) return Promise.resolve();
+    return (cssLoads[href] =
+      cssLoads[href] ||
+      new Promise(function (resolve, reject) {
+        var l = document.createElement("link");
+        l.rel = "stylesheet";
+        l.href = href;
+        l.onload = function () {
+          resolve();
+        };
+        l.onerror = function (e) {
+          cssLoads[href] = null;
+          if (l.parentNode) l.parentNode.removeChild(l);
+          reject(e);
+        };
+        parent.appendChild(l);
       }));
   }
 
@@ -7704,10 +7735,16 @@
   }
 
   function loadApothecaryQuiz() {
-    if (apothecaryQuiz) return Promise.resolve(apothecaryQuiz);
-    return loadLazyModule("apothecary-quiz", "YL_APOTHECARY_QUIZ").then(function (fn) {
-      return ensureApothecaryQuiz(fn);
-    });
+    var modPromise = apothecaryQuiz
+      ? Promise.resolve(apothecaryQuiz)
+      : loadLazyModule("apothecary-quiz", "YL_APOTHECARY_QUIZ").then(function (fn) {
+          return ensureApothecaryQuiz(fn);
+        });
+    return Promise.all([modPromise, loadLazyStylesheet("/assets/css/quiz.css")]).then(
+      function (results) {
+        return results[0];
+      }
+    );
   }
 
   function initApothecaryQuizLazy() {

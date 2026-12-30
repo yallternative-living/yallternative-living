@@ -3391,10 +3391,21 @@ test("Project quiz and ritual parity passes on clean fixture and rejects stale c
       expectedToken: ".quiz-leaked"
     },
     {
-      name: "assets/css/quiz.css link removed from shop.html",
+      name: "assets/css/quiz.css lazy loader removed from assets/js/main.js",
+      file: "assets/js/main.js",
+      mutate: (s) =>
+        s.replace(/["']\/?assets\/css\/quiz\.css(?:\?[^"']*)?["']/g, '"/assets/css/other.css"'),
+      expectedSource: "assets/js/main.js",
+      expectedToken: "assets/css/quiz.css"
+    },
+    {
+      name: "eager assets/css/quiz.css link reintroduced into shop.html",
       file: "shop.html",
       mutate: (s) =>
-        s.replace(/<link\b[^>]*href=["']assets\/css\/quiz\.css(?:\?[^"']*)?["'][^>]*>/i, ""),
+        s.replace(
+          /<link\b[^>]*href=["']assets\/css\/shop\.css(?:\?[^"']*)?["'][^>]*>/i,
+          '$&\n<link rel="stylesheet" href="assets/css/quiz.css">'
+        ),
       expectedSource: "shop.html",
       expectedToken: "assets/css/quiz.css"
     },

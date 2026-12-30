@@ -80,7 +80,7 @@
 - `assets/js/shared-cart.js`: Shop-only shared cart URL parser (`?cart=`).
 - `assets/js/cart.js`: Cart drawer controller and notice rendering.
 - `assets/css/styles.css`: Sitewide styles and announcement accents.
-- `assets/css/quiz.css`: Shop-only Apothecary Quiz styles (loaded exclusively by `shop.html`).
+- `assets/css/quiz.css`: Shop-only Apothecary Quiz modal styles (lazy-loaded on demand by `assets/js/main.js` on `shop.html`).
 - `assets/css/cart.css`: Cart drawer styles and seasonal notice styles.
 - `scripts/qa-check.js`: Static assertion gate.
 - `scripts/*.test.js`: Unit test suites.
