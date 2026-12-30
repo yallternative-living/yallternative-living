@@ -64,15 +64,29 @@ async function run() {
           created: [],
           updated: [],
           mountCount: 0,
+          unmountCount: 0,
+          submitCount: 0,
+          confirmPaymentCalls: [],
           listeners: {}
         };
         window.Stripe = function () {
           return {
+            confirmPayment: function (confirmOpts) {
+              window.__stripeLog.confirmPaymentCalls.push({
+                clientSecret: confirmOpts && confirmOpts.clientSecret,
+                redirect: confirmOpts && confirmOpts.redirect
+              });
+              return new Promise(function () {});
+            },
             elements: function (cfg) {
               window.__stripeLog.created.push(cfg);
               return {
                 update: function (u) {
                   window.__stripeLog.updated.push(u);
+                },
+                submit: function () {
+                  window.__stripeLog.submitCount++;
+                  return Promise.resolve({});
                 },
                 create: function () {
                   return {
@@ -91,7 +105,9 @@ async function run() {
                         });
                       }
                     },
-                    unmount: function () {},
+                    unmount: function () {
+                      window.__stripeLog.unmountCount++;
+                    },
                     destroy: function () {}
                   };
                 }
@@ -116,6 +132,12 @@ async function run() {
               body: patched
             });
           });
+        }
+        if (
+          url.startsWith(baseUrl + "/api/express-checkout") &&
+          typeof opts.onExpressApi === "function"
+        ) {
+          return opts.onExpressApi(route);
         }
         if (url.startsWith(baseUrl + "/api/")) {
           return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
@@ -780,10 +802,41 @@ async function run() {
     );
 
     await checkAsync(
-      "[mobile 390x844] /products/frankincense-salve.html Express Checkout updates on size tap with zero overflow and usable touch controls",
+      "[mobile 390x844] /products/frankincense-salve.html Express Checkout handles size tap, click/confirm listeners, quote errors, and gift-card unmount",
       async () => {
+        const expressPayloads = [];
         const { context, page } = await openPdpWithMockStripe("/products/frankincense-salve.html", {
-          mobile: "iphone"
+          mobile: "iphone",
+          onExpressApi: (route) => {
+            let parsed;
+            try {
+              parsed = JSON.parse(route.request().postData() || "{}");
+            } catch {
+              parsed = {};
+            }
+            expressPayloads.push(parsed);
+            if (parsed.action === "quote" && parsed.shippingAddress?.country === "CA") {
+              return route.fulfill({
+                status: 400,
+                contentType: "application/json",
+                body: JSON.stringify({
+                  error: "We currently ship physical orders within the United States only.",
+                  errorCode: "express_us_shipping_only"
+                })
+              });
+            }
+            if (parsed.action === "create") {
+              return route.fulfill({
+                status: 200,
+                contentType: "application/json",
+                body: JSON.stringify({
+                  clientSecret: "pi_mobile_test_secret_390",
+                  sessionId: "pi_mobile_test_390"
+                })
+              });
+            }
+            return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+          }
         });
         try {
           const overflowBefore = await measureHorizontalOverflow(page);
@@ -820,15 +873,199 @@ async function run() {
             { timeout: 5000 }
           );
 
-          const overflowAfter = await measureHorizontalOverflow(page);
+          // Tap the mounted Express Checkout button and invoke Stripe's click listener
+          await page.click("#pdpExpressCheckout .mock-express-btn");
+          const clickOpts = await page.evaluate(
+            () =>
+              new Promise((resolve) => {
+                window.__stripeLog.listeners.click({
+                  resolve: (opts) => resolve(opts)
+                });
+              })
+          );
+          assert.strictEqual(clickOpts.emailRequired, true, "mobile click listener requires email");
           assert.strictEqual(
-            overflowAfter.hasOverflow,
+            clickOpts.shippingAddressRequired,
+            true,
+            "mobile click listener requires shipping address"
+          );
+          assert(
+            Array.isArray(clickOpts.allowedShippingCountries) &&
+              clickOpts.allowedShippingCountries.includes("US"),
+            `expected US in allowedShippingCountries, got: ${JSON.stringify(clickOpts)}`
+          );
+
+          // Trigger quote error on mobile -> ev.reject() called and .yl-buy-now-error rendered without overflow
+          const quoteResult = await page.evaluate(
+            () =>
+              new Promise((resolve) => {
+                window.__stripeLog.listeners.shippingaddresschange({
+                  address: { country: "CA", state: "ON", postal_code: "M5V" },
+                  resolve: () => resolve({ rejected: false }),
+                  reject: () => {
+                    const errEl = document.querySelector(".yl-buy-now-error");
+                    resolve({
+                      rejected: true,
+                      errorText: errEl ? errEl.textContent.trim() : ""
+                    });
+                  }
+                });
+              })
+          );
+          assert.strictEqual(quoteResult.rejected, true, "mobile quote error calls ev.reject()");
+          assert(
+            /United States only/i.test(quoteResult.errorText),
+            `expected mobile US-only quote error, got: ${quoteResult.errorText}`
+          );
+
+          const overflowAfterQuoteErr = await measureHorizontalOverflow(page);
+          assert.strictEqual(
+            overflowAfterQuoteErr.hasOverflow,
             false,
-            `mobile PDP overflow after variant tap: ${JSON.stringify(overflowAfter)}`
+            `mobile PDP overflow after quote error: ${JSON.stringify(overflowAfterQuoteErr)}`
+          );
+
+          // Trigger confirm listener on mobile -> posts action:create and invokes stripe.confirmPayment
+          await page.evaluate(() => {
+            window.__stripeLog.listeners.confirm({
+              paymentFailed: () => {},
+              shippingAddress: {
+                name: "Mobile Shopper",
+                address: {
+                  line1: "123 Porch Rd",
+                  city: "Landrum",
+                  state: "SC",
+                  postal_code: "29356",
+                  country: "US"
+                }
+              },
+              billingDetails: { email: "mobile@example.com" }
+            });
+          });
+          await page.waitForFunction(
+            () =>
+              window.__stripeLog &&
+              Array.isArray(window.__stripeLog.confirmPaymentCalls) &&
+              window.__stripeLog.confirmPaymentCalls.length >= 1,
+            null,
+            { timeout: 5000 }
+          );
+
+          const confirmState = await page.evaluate(() => ({
+            submitCount: window.__stripeLog.submitCount,
+            confirmCalls: window.__stripeLog.confirmPaymentCalls
+          }));
+          const createReq = expressPayloads.find((p) => p && p.action === "create");
+          assert(createReq, "mobile confirm posted action:create to /api/express-checkout");
+          assert.strictEqual(
+            createReq.checkoutSource,
+            "buy_now",
+            "mobile confirm uses buy_now source"
+          );
+          assert.strictEqual(
+            confirmState.submitCount,
+            1,
+            "elements.submit() invoked before create"
+          );
+          assert.strictEqual(
+            confirmState.confirmCalls[0].clientSecret,
+            "pi_mobile_test_secret_390",
+            "stripe.confirmPayment called with clientSecret"
           );
 
           if (process.env.SAVE_SCREENSHOTS === "1") {
             await page.screenshot({ path: "/tmp/pdp-express-mobile.png" });
+          }
+
+          // Verify gift-card unmount behavior on a clean mobile 390x844 context
+          const gcContext = await browser.newContext(playwrightMobileContextOptions("iphone"));
+          try {
+            const gcPage = await gcContext.newPage();
+            await gcPage.addInitScript(() => {
+              localStorage.setItem(
+                "yl_applied_gift_card",
+                JSON.stringify([{ code: "YALL-MOB-3000-ABCD", balance: 30, valid: true }])
+              );
+              window.__stripeLog = { created: [], mountCount: 0 };
+              window.Stripe = function () {
+                return {
+                  elements: function (cfg) {
+                    window.__stripeLog.created.push(cfg);
+                    return {
+                      update: function () {},
+                      create: function () {
+                        return {
+                          on: function () {},
+                          mount: function () {
+                            window.__stripeLog.mountCount++;
+                          },
+                          unmount: function () {},
+                          destroy: function () {}
+                        };
+                      }
+                    };
+                  }
+                };
+              };
+            });
+            await gcPage.route("**/*", (route) => {
+              const url = route.request().url();
+              if (url === baseUrl + "/sw.js") return route.abort();
+              if (url.startsWith(baseUrl + "/assets/js/content-data.js")) {
+                return route.fetch().then(async (res) => {
+                  const body = await res.text();
+                  await route.fulfill({
+                    status: res.status(),
+                    contentType: "application/javascript",
+                    body:
+                      body +
+                      '\nif (window.YL_CONTENT && window.YL_CONTENT.site) { window.YL_CONTENT.site.stripePublishableKey = "pk_test_pdp_browser_check"; }\n'
+                  });
+                });
+              }
+              if (url.startsWith(baseUrl + "/api/")) {
+                return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+              }
+              if (url.startsWith(baseUrl) || url.startsWith("data:")) return route.continue();
+              return route.abort();
+            });
+            await gcPage.goto(baseUrl + "/products/frankincense-salve.html", {
+              waitUntil: "networkidle"
+            });
+            await gcPage.waitForFunction(() => Boolean(window.YL_EXPRESS_CHECKOUT), null, {
+              timeout: 10000
+            });
+            await gcPage.waitForTimeout(150);
+
+            const gcMobileState = await gcPage.evaluate(() => ({
+              mountCount: window.__stripeLog.mountCount,
+              expressHidden: document.getElementById("pdpExpressCheckout").hidden,
+              buyNowHidden: document.getElementById("pdpBuyNow").hidden
+            }));
+            assert.strictEqual(
+              gcMobileState.mountCount,
+              0,
+              "mobile PDP does not mount Express Checkout when $30 gift card covers total"
+            );
+            assert.strictEqual(
+              gcMobileState.expressHidden,
+              true,
+              "mobile #pdpExpressCheckout stays hidden when covered by gift card"
+            );
+            assert.strictEqual(
+              gcMobileState.buyNowHidden,
+              false,
+              "mobile fallback #pdpBuyNow stays visible when covered by gift card"
+            );
+
+            const overflowAfterGc = await measureHorizontalOverflow(gcPage);
+            assert.strictEqual(
+              overflowAfterGc.hasOverflow,
+              false,
+              `mobile PDP overflow after gift-card unmount: ${JSON.stringify(overflowAfterGc)}`
+            );
+          } finally {
+            await gcContext.close();
           }
         } finally {
           await context.close();
