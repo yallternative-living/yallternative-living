@@ -2485,7 +2485,59 @@
     syncCheckoutButton();
   };
 
-  var loadModule = (name, globalName) => utils.loadModule(name, globalName);
+  var CART_CSS_HREF = "/assets/css/cart.css";
+  var CART_CSS_MODS = {
+    "cart-drawer": 1,
+    "express-checkout": 1,
+    "buy-now": 1,
+    "loyalty-drawer": 1,
+    "promo-banner": 1,
+    "embedded-checkout": 1
+  };
+  var cartCssLoad = null;
+  var ensureCartCss = () => {
+    if (cartCssLoad) return cartCssLoad;
+    if (typeof document === "undefined" || !document.head || !isFn(document.createElement)) {
+      return Promise.resolve();
+    }
+    var sel = 'link[rel="stylesheet"][href="' + CART_CSS_HREF + '"]';
+    var link = document.head.querySelector?.(sel) || document.querySelector?.(sel) || null;
+    if (link && (link.sheet || link.dataset?.ylLoaded === "true")) {
+      return (cartCssLoad = Promise.resolve());
+    }
+    return (cartCssLoad = new Promise((resolve) => {
+      var done = () => {
+        if (link.dataset) link.dataset.ylLoaded = "true";
+        resolve();
+      };
+      var fail = () => {
+        cartCssLoad = null;
+        link.parentNode?.removeChild?.(link);
+        resolve();
+      };
+      var created = !link;
+      if (created) {
+        link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.href = CART_CSS_HREF;
+        link.setAttribute?.("rel", "stylesheet");
+        link.setAttribute?.("href", CART_CSS_HREF);
+      }
+      if (isFn(link.addEventListener)) {
+        link.addEventListener("load", done, { once: true });
+        link.addEventListener("error", fail, { once: true });
+      } else {
+        done();
+      }
+      if (created) document.head.appendChild(link);
+    }));
+  };
+
+  var loadModule = (name, globalName) => {
+    var css = CART_CSS_MODS[name] ? ensureCartCss() : null;
+    var p = utils.loadModule(name, globalName);
+    return css ? Promise.all([p, css]).then((r) => r[0]) : p;
+  };
 
   var lastExpressCtx = null;
 
@@ -3515,6 +3567,7 @@
     init: init,
     open: openDrawer,
     close: closeDrawer,
+    ensureCartCss: ensureCartCss,
     whenDrawerReady: () => loadCartDrawer(),
     render: render,
     clear: clear,

@@ -46,7 +46,6 @@ const ASSETS_TO_CACHE = [
   '/offline.html',
   '/shop.html',
   '/assets/css/styles.css',
-  '/assets/css/cart.css',
   '/assets/css/shop.css',
   '/assets/css/ugc.css',
   '/assets/js/dispatch.js',

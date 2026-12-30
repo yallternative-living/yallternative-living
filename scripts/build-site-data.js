@@ -11650,7 +11650,6 @@ function renderProductPdpHtml(
     preloadFromManifest(product.image, manifest, "(max-width: 820px) 100vw, 50vw") +
     "  <!-- Gloock + DM Sans are self-hosted from /assets/fonts/ via the @font-face rules at the end of styles.css; no font <link> or preload here (see index.html). -->\n" +
     '  <link rel="stylesheet" href="/assets/css/styles.css?v=2.0">\n' +
-    '  <link rel="stylesheet" href="/assets/css/cart.css">\n' +
     '  <link rel="stylesheet" href="/assets/css/pdp.css">\n' +
     '  <link rel="stylesheet" href="/assets/css/reviews.css">\n' +
     (product.id === "yallternative-gift-card"
@@ -12713,7 +12712,6 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
     (imagePath ? preloadFromManifest(imagePath, manifest, "(max-width: 820px) 100vw, 800px") : "") +
     "  <!-- Gloock + DM Sans are self-hosted from /assets/fonts/ via the @font-face rules at the end of styles.css; no font <link> or preload here (see index.html). -->\n" +
     '  <link rel="stylesheet" href="/assets/css/styles.css?v=2.0">\n' +
-    '  <link rel="stylesheet" href="/assets/css/cart.css">\n' +
     '  <link rel="stylesheet" href="/assets/css/journal.css">\n' +
     "  <script>\n" +
     "  // No-flash theme init: runs before paint, before main.js.\n" +
