@@ -939,7 +939,8 @@ page displaying a product"_; recognising them is not. Four things enforce it:
   ("heal" from the `Y'all Heal Now` product name; diagnose/treat/cure/medicine
   from the footer disclaimer and the note itself).
 
-**What the client does.** `assets/js/main.js`, the `MEDICAL-QUERY ROUTER` block.
+**What the client does.** Lazy-loaded `assets/js/medical-query-router.js` (loaded
+on demand via the `MEDICAL-QUERY ROUTER` loader stub in `assets/js/main.js`).
 `medicalQueryRoute()` tokenises the query the way both engines do (lower case,
 non-alphanumerics become gaps, so "anti-inflammatory" and "anti inflammatory"
 are the same two tokens), matches whole words and phrases, and returns the terms
@@ -1026,14 +1027,15 @@ horizontal overflow, no clipping.
 
 - **The note is localized under `es` (previously English-only).** The lede is
   keyed as `search.medicalNoteLede` via `data-i18n="search.medicalNoteLede"` in
-  `assets/js/main.js`, declared in `assets/data/i18n-runtime-strings.json`
-  (with every routed variant in `verify`), and translated in
-  `assets/data/locales/en.json` and `assets/data/locales/es.json` (compiled to
-  `assets/js/locales/es.js`) alongside the shelf invitation keys and
-  `search.medicalStartHere`, so the full note renders in Spanish under `es`.
+  lazy-loaded `assets/js/medical-query-router.js`, declared in
+  `assets/data/i18n-runtime-strings.json` (with every routed variant in
+  `verify`), and translated in `assets/data/locales/en.json` and
+  `assets/data/locales/es.json` (compiled to `assets/js/locales/es.js`)
+  alongside the shelf invitation keys and `search.medicalStartHere`, so the full
+  note renders in Spanish under `es`.
 - **Nothing gates the note's WORDING against the brief.** The runtime manifest
-  proves the string still exists in `main.js`; no test proves it still says what
-  a lawyer approved.
+  proves the string still exists in `assets/js/medical-query-router.js`; no test
+  proves it still says what a lawyer approved.
 - **Two inflections are deliberately NOT routed: "insomniac" and "anxious".**
   Both still sit in the shop grid's `SYNONYM_GROUPS` and still find the sleep
   goods. The 7(g) matrix routes "insomnia" and "anxiety", not their inflected
