@@ -11116,7 +11116,7 @@ function renderTawkChatHtml(site) {
     "     real embed values from your own Tawk.to dashboard (Administration ->\n" +
     "     Chat Widget). Until then this script 404s quietly and no widget\n" +
     "     appears -- nothing is broken by leaving it as-is. -->\n" +
-    '<script type="text/javascript">\n' +
+    "<script>\n" +
     "var Tawk_API = Tawk_API || {}, Tawk_LoadStart = new Date();\n" +
     "(function () {\n" +
     "  /* Both IDs are injected from content.json by scripts/build-site-data.js.\n" +
