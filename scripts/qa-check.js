@@ -4176,24 +4176,39 @@ try {
     );
   }
 
-  var requiredCssClasses = [
+  var requiredShopFaqCssClasses = [
     ".shop-faq-section",
     ".faq-accordion",
     ".faq-accordion-item",
     ".faq-accordion-summary",
-    ".faq-accordion-content",
+    ".faq-accordion-content"
+  ];
+  var shopCssText = fs.readFileSync(path.join(ROOT, "assets/css/shop.css"), "utf8");
+  var missingShopFaqCss = requiredShopFaqCssClasses.filter(function (cls) {
+    return shopCssText.indexOf(cls) === -1;
+  });
+  if (!missingShopFaqCss.length) {
+    ok("shop.css contains all Milestone 3 required FAQ accordion CSS classes");
+  } else {
+    fail("shop.css missing required FAQ accordion CSS classes", missingShopFaqCss.join(", "));
+  }
+
+  var requiredReviewPromptCssClasses = [
     ".review-prompt-section",
     ".review-prompt-card",
     ".review-prompt-actions"
   ];
-  var cssText = fs.readFileSync(path.join(ROOT, "assets/css/styles.css"), "utf8");
-  var missingCss = requiredCssClasses.filter(function (cls) {
-    return cssText.indexOf(cls) === -1;
+  var thankYouCssText = fs.readFileSync(path.join(ROOT, "assets/css/thank-you.css"), "utf8");
+  var missingReviewPromptCss = requiredReviewPromptCssClasses.filter(function (cls) {
+    return thankYouCssText.indexOf(cls) === -1;
   });
-  if (!missingCss.length) {
-    ok("styles.css contains all Milestone 3 required CSS classes");
+  if (!missingReviewPromptCss.length) {
+    ok("thank-you.css contains all Milestone 3 required review prompt CSS classes");
   } else {
-    fail("styles.css missing required CSS classes", missingCss.join(", "));
+    fail(
+      "thank-you.css missing required review prompt CSS classes",
+      missingReviewPromptCss.join(", ")
+    );
   }
 } catch (e) {
   fail("Milestone 3 verification", e.message);
