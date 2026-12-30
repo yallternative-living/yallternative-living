@@ -82,15 +82,14 @@ jobs:
           persist-credentials: false
 
       # No Chrome and no site build: this job reads two versions of five JSON
-      # files, so skip Puppeteer's ~150MB Chromium download.
+      # files, and `npm ci` does not download browsers (`puppeteer-core` and
+      # `playwright` require explicit `playwright install`).
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: ".nvmrc"
           cache: "npm"
 
       - run: npm ci
-        env:
-          PUPPETEER_SKIP_DOWNLOAD: "true"
 
       # The only step that sees the model key. Masking is best-effort --
       # "Because there are multiple ways a secret value can be transformed,
@@ -184,35 +183,4 @@ jobs:
           BODY="$(cat "$REPORT_MD")
 
           Run: $RUN_URL"
-          # Matched on the exact title rather than through GitHub's search
-          # syntax: the title contains a colon, which `in:title` reads as an
-          # operator, and a fuzzy match would comment on the wrong issue.
-          EXISTING=$(gh issue list --state open --limit 100 --json number,title | node -e '
-            let raw = "";
-            process.stdin.on("data", (c) => (raw += c));
-            process.stdin.on("end", () => {
-              const hit = JSON.parse(raw).find((i) => i.title === process.env.TITLE);
-              if (hit) console.log(hit.number);
-            });
-          ')
-          if [ -n "$EXISTING" ]; then
-            gh issue comment "$EXISTING" --body "$BODY"
-            exit 0
-          fi
-          # Label it only if the repository already has that label. Creating
-          # labels is not this workflow's business, and a missing label must
-          # not cost the shop its report.
-          LABEL_ARG=""
-          if gh label list --limit 200 --json name \
-            | node -e '
-                let raw = "";
-                process.stdin.on("data", (c) => (raw += c));
-                process.stdin.on("end", () => {
-                  const hit = JSON.parse(raw).some((l) => l.name === process.env.LABEL);
-                  process.exit(hit ? 0 : 1);
-                });
-              '; then
-            LABEL_ARG="--label $LABEL"
-          fi
-          # shellcheck disable=SC2086
-          gh issue create --title "$TITLE" --body "$BODY" $LABEL_ARG
+          printf '%s' "$BODY" | node scripts/upsert-gh-issue.js --title "$TITLE" --label "$LABEL"

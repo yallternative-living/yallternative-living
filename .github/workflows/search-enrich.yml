@@ -95,16 +95,14 @@ jobs:
       # NO CHROME. Every step below is Node-only: the site build renders no
       # pages, the enrichment bot makes one HTTPS call, and `npm test` runs the
       # unit pool plus the static QA gate, both of which exclude the
-      # `*.browser.test.js` suites. Setting PUPPETEER_SKIP_DOWNLOAD skips
-      # Puppeteer's ~150MB Chromium download.
+      # `*.browser.test.js` suites. Neither `puppeteer-core` nor `playwright`
+      # downloads browsers during `npm ci`.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: ".nvmrc"
           cache: "npm"
 
       - run: npm ci
-        env:
-          PUPPETEER_SKIP_DOWNLOAD: "true"
 
       # The same build Netlify runs, minus optimize-images (every AVIF/WebP
       # variant is committed and this job must not commit image files) and
@@ -364,19 +362,4 @@ jobs:
             echo "Nothing was declined -- no issue to file."
             exit 0
           fi
-          # Matched on the exact title rather than through GitHub's search
-          # syntax: the title contains a colon, which `in:title` reads as an
-          # operator, and a fuzzy match would comment on the wrong issue.
-          EXISTING=$(gh issue list --state open --limit 100 --json number,title | node -e '
-            let raw = "";
-            process.stdin.on("data", (c) => (raw += c));
-            process.stdin.on("end", () => {
-              const hit = JSON.parse(raw).find((i) => i.title === process.env.TITLE);
-              if (hit) console.log(hit.number);
-            });
-          ')
-          if [ -n "$EXISTING" ]; then
-            gh issue comment "$EXISTING" --body "$BODY"
-          else
-            gh issue create --title "$TITLE" --body "$BODY"
-          fi
+          printf '%s' "$BODY" | node scripts/upsert-gh-issue.js --title "$TITLE"

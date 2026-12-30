@@ -47,16 +47,19 @@
   `thank-you.html`'s analytics ping is explicitly best-effort for this reason.
 - Authoritative fulfillment runs in `workers/routes/stripe-webhook.js`
   (`POST /api/stripe-webhook`, moved out of the retired `netlify/functions/`
-  directory). On paid orders it settles or mints gift-card balances in the
-  `GiftCardLedger` Durable Object, commits inventory and records the order row
-  in D1 `STATE_DB`, schedules post-order retention emails, sends owner/buyer
-  notifications, credits loyalty points, and books server-side `Order Paid`
-  revenue in Umami.
-- **Required Stripe webhook events & deploy steps:** See
+  directory). On `paid` and `no_payment_required` (100% gift-card) orders it
+  settles or mints gift-card balances in the `GiftCardLedger` Durable Object,
+  commits inventory and records the order row in D1 `STATE_DB`, schedules
+  post-order retention emails, sends owner/buyer notifications, and credits
+  loyalty points; server-side `Order Paid` revenue in Umami is booked only for
+  `paid` orders (never `no_payment_required`, to avoid double-counting gift
+  cards).
+- **Required Stripe webhook events, secrets, & deploy steps:** See
   [`workers/README.md` Step 4 ("Register the Stripe webhook")](../workers/README.md#4-register-the-stripe-webhook)
   for the complete, authoritative list of required Stripe events and endpoint
-  setup, and [`docs/DEVELOPMENT.md` section 8a](./DEVELOPMENT.md) for the
-  environment variable reference.
+  setup, and [`workers/README.md` Step 3 ("Set the secrets")](../workers/README.md#3-set-the-secrets)
+  alongside `[vars]` in [`workers/wrangler.toml`](../workers/wrangler.toml) for
+  the environment variable reference.
 
 ## Cost after migration
 

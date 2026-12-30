@@ -5,7 +5,7 @@
  */
 
 /** @const {string} Cache name key, updated on assets release. */
-const CACHE_NAME = "yallternative-cache-v1772e00d090a";
+const CACHE_NAME = "yallternative-cache-v7460fecdea5d";
 
 /**
  * The site not-found page is deliberately NOT on this list. A host answers a
@@ -24,6 +24,15 @@ const CACHE_NAME = "yallternative-cache-v1772e00d090a";
  * so it relies on the network-first runtime handler below to cache after first
  * use rather than inflating the install precache.
  *
+ * Page-only stylesheets for un-precached HTML pages (/assets/css/quiz.css,
+ * /assets/css/gift-card.css, /assets/css/pdp.css) and header/footer logo
+ * variants (/assets/img-optimized/logo-*.avif and logo-*.webp, plus large
+ * 192px/512px manifest icons and apple-touch-icon) are deliberately NOT on
+ * this list either: each browser selects only one logo format and resolution
+ * from <picture> and caches it via the runtime stale-while-revalidate handler
+ * below, while un-precached page stylesheets are cached on first visit by the
+ * network-first runtime handler for non-precached code assets.
+ *
  * Keep prose in this block, not inside the array below: scripts/smoke-test.js
  * and scripts/qa-check.js both parse the array by pulling every single-quoted
  * run out of it, so an apostrophe in an inline comment reads as the start of a
@@ -39,9 +48,6 @@ const ASSETS_TO_CACHE = [
   '/assets/css/styles.css',
   '/assets/css/cart.css',
   '/assets/css/shop.css',
-  '/assets/css/quiz.css',
-  '/assets/css/gift-card.css',
-  '/assets/css/pdp.css',
   '/assets/js/dispatch.js',
   '/assets/js/storefront-utils.js',
   '/assets/js/product-card-utils.js',
@@ -84,16 +90,6 @@ const ASSETS_TO_CACHE = [
   '/assets/fonts/dm-sans-700.woff2',
   '/site.webmanifest',
   '/favicon.ico',
-  // The header/footer mark, as the variants a browser actually picks out of
-  // its <picture> (sizes="48px", so 48w at 1x, 96w at 2x, 144w at 3x). Large
-  // 192px/512px manifest icons and apple-touch-icon are deliberately NOT
-  // precached so first visits do not download them in the background.
-  '/assets/img-optimized/logo-48.avif',
-  '/assets/img-optimized/logo-96.avif',
-  '/assets/img-optimized/logo-144.avif',
-  '/assets/img-optimized/logo-48.webp',
-  '/assets/img-optimized/logo-96.webp',
-  '/assets/img-optimized/logo-144.webp',
   '/assets/img/favicon-32.png'
 ];
 
@@ -453,16 +449,8 @@ self.addEventListener("fetch", (event) => {
           const networkFetch = fetch(event.request).then((response) => {
             if (isCacheableResponse(response)) {
               const responseClone = response.clone();
-              const entry =
-                isNavigation && hadSearch
-                  ? new Response(responseClone.body, {
-                      status: responseClone.status,
-                      statusText: responseClone.statusText,
-                      headers: responseClone.headers
-                    })
-                  : responseClone;
               caches.open(CACHE_NAME).then((cache) => {
-                cache.put(cleanRequest, entry);
+                cache.put(cleanRequest, responseClone);
               });
             }
             return response;

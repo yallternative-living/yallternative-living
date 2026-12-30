@@ -18,15 +18,42 @@ const ROOT_DIR = path.resolve(__dirname, "..");
 const SVELTIA_CMS_VERSION = readPackageSveltiaVersion(ROOT_DIR);
 
 const MOCK_REPO_FILES = [
-  "assets/data/products/cleansing-spray.json",
-  "assets/data/journal/magnesium-salve-benefits.json",
-  "assets/data/catalog-config.json",
-  "assets/data/events.json",
-  "assets/data/content.json",
-  "assets/data/quiz.json",
-  "assets/data/social-feed.json",
-  "assets/img/logo.png"
+  {
+    repoPath: "assets/data/products/cleansing-spray.json",
+    fixturePath: "scripts/fixtures/catalog/products/cleansing-spray.json"
+  },
+  {
+    repoPath: "assets/data/journal/magnesium-salve-benefits.json",
+    fixturePath: "scripts/fixtures/catalog/journal/magnesium-salve-benefits.json"
+  },
+  {
+    repoPath: "assets/data/catalog-config.json",
+    fixturePath: "scripts/fixtures/catalog/catalog-config.json"
+  },
+  {
+    repoPath: "assets/data/events.json",
+    fixturePath: "scripts/fixtures/catalog/events.json"
+  },
+  {
+    repoPath: "assets/data/content.json",
+    fixturePath: "scripts/fixtures/catalog/content.json"
+  },
+  {
+    repoPath: "assets/data/quiz.json",
+    fixturePath: "scripts/fixtures/catalog/quiz.json"
+  },
+  {
+    repoPath: "assets/data/social-feed.json",
+    fixturePath: "scripts/fixtures/catalog/social-feed.json"
+  },
+  {
+    repoPath: "assets/img/logo.png",
+    fixturePath: "assets/img/logo.png"
+  }
 ];
+
+const CONTENT_MOCK_FILE = MOCK_REPO_FILES.find((f) => f.fixturePath.endsWith("/content.json"));
+const CONTENT_REPO_PATH = CONTENT_MOCK_FILE.repoPath;
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -35,15 +62,16 @@ const CORS_HEADERS = {
 };
 
 function buildMockTree() {
-  return MOCK_REPO_FILES.map((relPath) => {
-    const absPath = path.join(ROOT_DIR, relPath);
+  return MOCK_REPO_FILES.map(({ repoPath, fixturePath }) => {
+    const absPath = path.join(ROOT_DIR, fixturePath);
     if (!fs.existsSync(absPath)) {
-      throw new Error(`Required fixture file missing from repo: ${relPath}`);
+      throw new Error(`Required fixture file missing from repo: ${fixturePath}`);
     }
     const buf = fs.readFileSync(absPath);
     const sha = crypto.createHash("sha1").update(buf).digest("hex");
     return {
-      path: relPath,
+      path: repoPath,
+      fixturePath,
       mode: "100644",
       type: "blob",
       sha,
@@ -53,7 +81,10 @@ function buildMockTree() {
 }
 
 function buildPaginatedMockTree(baseTree, totalProducts = 28) {
-  const templatePath = path.join(ROOT_DIR, "assets/data/products/cleansing-spray.json");
+  const templatePath = path.join(
+    ROOT_DIR,
+    "scripts/fixtures/catalog/products/cleansing-spray.json"
+  );
   const template = JSON.parse(fs.readFileSync(templatePath, "utf8"));
   const extraEntries = [];
   for (let i = 2; i <= totalProducts; i++) {
@@ -207,12 +238,24 @@ const LOCAL_SVELTIA_MIME = {
   ".woff2": "font/woff2"
 };
 
-function installGitHubMock(page, tree, { commitOid = "deadbeef1234" } = {}) {
+function installGitHubMock(
+  page,
+  tree,
+  { commitOid = "deadbeef1234", contentJsonOverride = null } = {}
+) {
   const safeRespond = (req, payload) => Promise.resolve(req.respond(payload)).catch(() => {});
   const safeContinue = (req) => Promise.resolve(req.continue()).catch(() => {});
 
   page.on("request", (req) => {
     const url = req.url();
+    if (contentJsonOverride && url.includes("/assets/data/content.json")) {
+      return safeRespond(req, {
+        status: 200,
+        headers: CORS_HEADERS,
+        contentType: "application/json; charset=utf-8",
+        body: contentJsonOverride
+      });
+    }
     if (url.startsWith("https://www.githubstatus.com/")) {
       return safeRespond(req, {
         status: 200,
@@ -377,7 +420,7 @@ function installGitHubMock(page, tree, { commitOid = "deadbeef1234" } = {}) {
               text:
                 typeof entry.text === "string"
                   ? entry.text
-                  : fs.readFileSync(path.join(ROOT_DIR, entry.path), "utf8")
+                  : fs.readFileSync(path.join(ROOT_DIR, entry.fixturePath), "utf8")
             };
           }
         }
@@ -3151,6 +3194,175 @@ async function verifyPaginatedCollectionListOverlays(
   }
 }
 
+async function verifyJournalSwitchSidebarAndPreview(browser, baseUrl, baseTree) {
+  const rawContent = JSON.parse(
+    fs.readFileSync(path.join(ROOT_DIR, CONTENT_MOCK_FILE.fixturePath), "utf8")
+  );
+  const viewports = [
+    { name: "desktop-1280x800", viewport: { width: 1280, height: 800 }, isDesktop: true },
+    { name: "mobile-360x640", viewport: MOTO_G5_PORTRAIT, isDesktop: false }
+  ];
+
+  for (const enableJournal of [false, true]) {
+    const contentDoc = {
+      ...rawContent,
+      site: {
+        ...(rawContent.site || {}),
+        enableJournal
+      }
+    };
+    const contentText = JSON.stringify(contentDoc, null, 2);
+    const contentBuf = Buffer.from(contentText, "utf8");
+    const contentSha = crypto.createHash("sha1").update(contentBuf).digest("hex");
+    const tree = baseTree.map((entry) =>
+      entry.path === CONTENT_REPO_PATH
+        ? { ...entry, sha: contentSha, size: contentBuf.length, text: contentText }
+        : entry
+    );
+
+    for (const vp of viewports) {
+      const page = await browser.newPage();
+      await page.setRequestInterception(true);
+      installGitHubMock(page, tree, {
+        commitOid: enableJournal ? "journalon1234" : "journaloff1234",
+        contentJsonOverride: contentText
+      });
+      await page.setViewport(vp.viewport);
+      await page.evaluateOnNewDocument(() => {
+        localStorage.setItem(
+          "sveltia-cms.user",
+          JSON.stringify({
+            backendName: "github",
+            login: "savanna",
+            token: "gho_test_token"
+          })
+        );
+      });
+
+      try {
+        await page.goto(`${baseUrl}/admin/index.html#/collections`, {
+          waitUntil: "networkidle2",
+          timeout: 25000
+        });
+        await page.waitForFunction(
+          () => document.querySelectorAll('div[role="treeitem"][data-label]').length > 0,
+          { timeout: 15000 }
+        );
+        await new Promise((r) => setTimeout(r, 400));
+
+        const sidebarState = await page.evaluate(() => {
+          const rows = Array.from(document.querySelectorAll('div[role="treeitem"][data-label]'));
+          const clean = (s) => (s || "").replace(/[⁨⁩]/g, "").trim();
+          const journalRow = rows.find((el) => clean(el.getAttribute("data-label")) === "Journal");
+          const journalVisible = journalRow
+            ? window.getComputedStyle(journalRow).display !== "none" &&
+              journalRow.getBoundingClientRect().width > 0 &&
+              journalRow.getBoundingClientRect().height > 0
+            : false;
+
+          const controls = Array.from(
+            document.querySelectorAll(
+              'button, a[role="tab"], [role="menuitem"], [role="button"], [role="tab"]'
+            )
+          );
+          const shopBtn = controls.find(
+            (el) => clean(el.getAttribute("aria-label") || el.textContent) === "Shop & Pages"
+          );
+          return {
+            foundJournalRow: Boolean(journalRow),
+            journalVisible,
+            shopTitle: shopBtn ? shopBtn.getAttribute("title") || "" : null
+          };
+        });
+
+        if (!sidebarState.foundJournalRow) {
+          throw new Error(
+            `[${vp.name} enableJournal=${enableJournal}] Expected div[role="treeitem"][data-label="Journal"] in Sveltia sidebar`
+          );
+        }
+        if (sidebarState.journalVisible !== enableJournal) {
+          throw new Error(
+            `[${vp.name} enableJournal=${enableJournal}] Expected Journal row visible=${enableJournal}, got ${sidebarState.journalVisible}`
+          );
+        }
+        if (sidebarState.shopTitle !== null) {
+          const hasJournalPosts = sidebarState.shopTitle.includes("journal posts");
+          if (hasJournalPosts !== enableJournal) {
+            throw new Error(
+              `[${vp.name} enableJournal=${enableJournal}] Shop & Pages tooltip mismatch: "${sidebarState.shopTitle}"`
+            );
+          }
+        } else if (vp.isDesktop) {
+          throw new Error(
+            `[${vp.name} enableJournal=${enableJournal}] Expected Shop & Pages button on desktop`
+          );
+        }
+
+        if (vp.isDesktop) {
+          await navigateHash(page, "#/collections/_singletons/entries/content");
+          await page.waitForFunction(
+            () => {
+              const f = document.querySelector("iframe");
+              return (
+                f &&
+                f.contentDocument &&
+                f.contentDocument.querySelector('[data-flag-key="enableJournal"]') &&
+                f.contentDocument.querySelector('[data-content-section="journal"]')
+              );
+            },
+            { timeout: 15000 }
+          );
+          await new Promise((r) => setTimeout(r, 300));
+
+          const previewState = await page.evaluate(() => {
+            const doc = document.querySelector("iframe").contentDocument;
+            const flagEl = doc.querySelector('[data-flag-key="enableJournal"]');
+            const journalCard = doc.querySelector('[data-content-section="journal"]');
+            const banner = journalCard
+              ? journalCard.querySelector('.cms-banner-bar.cms-banner-draft[role="status"]')
+              : null;
+            return {
+              flagOn: flagEl ? flagEl.getAttribute("data-flag-on") : null,
+              flagMuted: flagEl ? flagEl.classList.contains("is-muted") : false,
+              hasBanner: Boolean(banner),
+              bannerText: banner ? banner.textContent.trim() : ""
+            };
+          });
+
+          if (previewState.flagOn !== String(enableJournal)) {
+            throw new Error(
+              `[enableJournal=${enableJournal}] Expected Journal (Blog) data-flag-on="${enableJournal}", got "${previewState.flagOn}"`
+            );
+          }
+          if (previewState.flagMuted !== !enableJournal) {
+            throw new Error(
+              `[enableJournal=${enableJournal}] Expected Journal (Blog) is-muted=${!enableJournal}, got ${previewState.flagMuted}`
+            );
+          }
+          if (previewState.hasBanner !== !enableJournal) {
+            throw new Error(
+              `[enableJournal=${enableJournal}] Expected Journal Page off-state banner=${!enableJournal}, got ${previewState.hasBanner}`
+            );
+          }
+          if (
+            !enableJournal &&
+            !previewState.bannerText.includes("Site · Show the Journal (blog)")
+          ) {
+            throw new Error(
+              `[enableJournal=false] Unexpected Journal Page off-state banner text: "${previewState.bannerText}"`
+            );
+          }
+        }
+      } finally {
+        await page.close();
+      }
+    }
+  }
+  console.log(
+    "  ✓ Journal switch parity verified on desktop (1280x800) & mobile (360x640) for enableJournal=false and true"
+  );
+}
+
 async function run() {
   console.log("Starting Sveltia CMS Mobile Typography & 44px Touch Targets Browser Test...");
   const tree = buildMockTree();
@@ -3205,6 +3417,7 @@ async function run() {
     await verifyLandscapePhoneDockAndDialog(browser, baseUrl, tree, MOTO_G5_LANDSCAPE);
     await verifyLandscapeTouchOverlays(browser, baseUrl, tree);
     await verifyDesktopBaseline(browser, baseUrl, tree);
+    await verifyJournalSwitchSidebarAndPreview(browser, baseUrl, tree);
 
     const paginatedTree = buildPaginatedMockTree(tree, 28);
     await verifyPaginatedCollectionListOverlays(browser, baseUrl, paginatedTree, MOTO_G5_PORTRAIT, {

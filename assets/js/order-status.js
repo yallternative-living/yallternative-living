@@ -22,35 +22,6 @@
         ? require("./order-fulfillment.js")
         : null);
 
-    function maskEmail(email) {
-      var parts = String(email).split("@");
-      if (parts.length !== 2) return email;
-      var [user, domain] = parts;
-      var [dName, ...dRest] = domain.split(".");
-      return (
-        (user.length > 2 ? user[0] + "***" + user.slice(-1) : user + "*") +
-        "@" +
-        (dName.length > 2 ? dName[0] + "***" + dName.slice(-1) : dName) +
-        (dRest.length ? "." + dRest.join(".") : "")
-      );
-    }
-
-    function parseOrderStatusQuery(val) {
-      var str = trim(val);
-      if (!str) return null;
-      var isSessionId = /^(cs|pi)_[a-zA-Z0-9_]+/i.test(str);
-      var isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(str);
-      var isOrderRef = /^(YL-|ORD-)[a-zA-Z0-9_-]+/i.test(str);
-      if (!isSessionId && !isEmail && !isOrderRef) return null;
-      return {
-        query: str,
-        isSessionId,
-        isEmail,
-        isOrderRef,
-        displayId: isEmail ? maskEmail(str) : str.length > 28 ? str.slice(0, 28) + "..." : str
-      };
-    }
-
     var ORDER_STATUS_ENDPOINT = "/api/order-status";
 
     var isStripeSessionId = (v) => /^cs_(live|test)_[A-Za-z0-9]+$/.test(trim(v));
@@ -681,16 +652,8 @@
       }
     }
 
-    /* ---------- R2: Order Status Lookup Modal Controller ----------
-       The duplicate #order-status-modal was retired sitewide in favour of
-       orders.html; keep the export as a no-op for caller compatibility. */
-    function initOrderStatusModal() {}
-
     return {
-      parseOrderStatusQuery,
-      maskEmail,
       initOrderStatusPage,
-      initOrderStatusModal,
       orderStatusFallbackHTML,
       ORDER_STATUS_ENDPOINT,
       isStripeSessionId,

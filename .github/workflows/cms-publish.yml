@@ -176,9 +176,6 @@ jobs:
       published_head: ${{ steps.push-main.outputs.published_head }}
       copy_changed: ${{ steps.push-main.outputs.copy_changed }}
       products_changed: ${{ steps.push-main.outputs.products_changed }}
-    env:
-      PUPPETEER_SKIP_DOWNLOAD: "true"
-      PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "true"
     steps:
       - name: Check Out Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -733,54 +730,19 @@ jobs:
           MERGED_BRANCHES: ${{ steps.merge-cms.outputs.merged_branches }}
         run: |
           set -euo pipefail
-          GATE_LOG=$(mktemp)
-          trap 'rm -f "$GATE_LOG"' EXIT
 
           # Compiles the merged CMS batch via the shared post-merge compile helper
           # (workshop/product/catalog IDs, incremental image optimization, site data,
           # security headers, and clean-URL redirects) and commits generated outputs.
           node scripts/cms-compile.js --base-head "$BASE_HEAD"
 
-          echo "Running fast smoke gate..."
-          set +e
-          node scripts/smoke-test.js >"$GATE_LOG" 2>&1
-          smoke_rc=$?
-          set -e
-          if [ "$smoke_rc" -ne 0 ]; then
-            sed 's/^::error /  [gate-error] /' "$GATE_LOG"
-            node scripts/cms-post-merge-isolation.js \
-              --stage sanity \
-              --failed-gate smoke \
-              --base-head "$BASE_HEAD" \
-              --branches "$MERGED_BRANCHES" \
-              --log "$GATE_LOG" \
-              --output "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          cat "$GATE_LOG"
-
-          echo "Running the unit pool and the static QA assertion gate..."
-          set +e
-          npm test >"$GATE_LOG" 2>&1
-          test_rc=$?
-          set -e
-          if [ "$test_rc" -ne 0 ]; then
-            sed 's/^::error /  [gate-error] /' "$GATE_LOG"
-            node scripts/cms-post-merge-isolation.js \
-              --stage sanity \
-              --failed-gate unit-qa \
-              --base-head "$BASE_HEAD" \
-              --branches "$MERGED_BRANCHES" \
-              --log "$GATE_LOG" \
-              --output "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          cat "$GATE_LOG"
-
-          echo "has_changes=true" >> "$GITHUB_OUTPUT"
-          echo "merged_branches=${MERGED_BRANCHES}" >> "$GITHUB_OUTPUT"
-          echo "rejected=" >> "$GITHUB_OUTPUT"
-          echo "isolation_halted=false" >> "$GITHUB_OUTPUT"
+          node scripts/cms-post-merge-isolation.js \
+            --run-stage sanity \
+            --base-head "$BASE_HEAD" \
+            --branches "$MERGED_BRANCHES" \
+            --output "$GITHUB_OUTPUT" \
+            --gate "smoke:node scripts/smoke-test.js" \
+            --gate "unit-qa:npm test"
 
       - name: Cache Playwright Chromium
         if: steps.sanity-gates.outputs.has_changes == 'true'
@@ -804,50 +766,15 @@ jobs:
           MERGED_BRANCHES: ${{ steps.sanity-gates.outputs.merged_branches }}
         run: |
           set -euo pipefail
-          GATE_LOG=$(mktemp)
-          trap 'rm -f "$GATE_LOG"' EXIT
           npx playwright install --with-deps chromium
 
-          echo "Running accessibility gate..."
-          set +e
-          node scripts/a11y-check.js >"$GATE_LOG" 2>&1
-          a11y_rc=$?
-          set -e
-          if [ "$a11y_rc" -ne 0 ]; then
-            sed 's/^::error /  [gate-error] /' "$GATE_LOG"
-            node scripts/cms-post-merge-isolation.js \
-              --stage browser \
-              --failed-gate a11y \
-              --base-head "$BASE_HEAD" \
-              --branches "$MERGED_BRANCHES" \
-              --log "$GATE_LOG" \
-              --output "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          cat "$GATE_LOG"
-
-          echo "Running text-layout gate..."
-          set +e
-          node scripts/text-layout.browser.test.js >"$GATE_LOG" 2>&1
-          layout_rc=$?
-          set -e
-          if [ "$layout_rc" -ne 0 ]; then
-            sed 's/^::error /  [gate-error] /' "$GATE_LOG"
-            node scripts/cms-post-merge-isolation.js \
-              --stage browser \
-              --failed-gate text-layout \
-              --base-head "$BASE_HEAD" \
-              --branches "$MERGED_BRANCHES" \
-              --log "$GATE_LOG" \
-              --output "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          cat "$GATE_LOG"
-
-          echo "has_changes=true" >> "$GITHUB_OUTPUT"
-          echo "merged_branches=${MERGED_BRANCHES}" >> "$GITHUB_OUTPUT"
-          echo "rejected=" >> "$GITHUB_OUTPUT"
-          echo "isolation_halted=false" >> "$GITHUB_OUTPUT"
+          node scripts/cms-post-merge-isolation.js \
+            --run-stage browser \
+            --base-head "$BASE_HEAD" \
+            --branches "$MERGED_BRANCHES" \
+            --output "$GITHUB_OUTPUT" \
+            --gate "a11y:node scripts/a11y-check.js" \
+            --gate "text-layout:node scripts/text-layout.browser.test.js"
 
       - name: Mint GitHub App Token
         id: app-token

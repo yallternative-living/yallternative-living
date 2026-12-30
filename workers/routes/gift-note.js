@@ -209,7 +209,7 @@ export function renderGiftNoteHtml(session, notes, opts = {}) {
     " &middot; 4&times;6 in, one per page</span></div>" +
     '<main class="sheet">' +
     cards +
-    '</main><script type="text/javascript">' +
+    "</main><script>" +
     PRINT_SCRIPT +
     "</script></body></html>"
   );

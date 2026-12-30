@@ -29,7 +29,12 @@
       [12, 25]
     ]) {
       var w = wd(m - 1, d);
+      if (m === 1 && d === 1 && w === 6) continue;
       holidays[iso(year, m - 1, d + (w === 6 ? -1 : w ? 0 : 1))] = true;
+    }
+
+    if (new Date(Date.UTC(year + 1, 0, 1)).getUTCDay() === 6) {
+      holidays[iso(year, 11, 31)] = true;
     }
 
     for (var [m2, day, n] of [
@@ -102,11 +107,7 @@
   function dispatchCutoff(d) {
     d =
       d ||
-      (
-        root.YL_CONTENT ||
-        (typeof globalThis !== "undefined" &&
-          (globalThis.YL_CONTENT || globalThis.window?.YL_CONTENT))
-      )?.site?.dispatch ||
+      (root.YL_CONTENT || globalThis.YL_CONTENT || globalThis.window?.YL_CONTENT)?.site?.dispatch ||
       {};
     var p = (v, max, fb) =>
       v === "" || v == null || typeof v === "boolean" || !isFinite((v = +v)) || v < 0 || v > max
