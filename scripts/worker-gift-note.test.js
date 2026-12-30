@@ -204,7 +204,8 @@ function stripeStub(body, status) {
     assert.ok(/default-src 'none'/.test(res.headers.get("Content-Security-Policy")));
     const html = await res.text();
     assert.strictEqual((html.match(/class="card"/g) || []).length, 2);
-    assert.ok(html.indexOf("<script>") === -1, "script tag escaped");
+    assert.ok(html.indexOf("<script>alert") === -1, "script tag escaped");
+    assert.strictEqual((html.match(/<script/g) || []).length, 1, "only one script block appears");
     assert.ok(html.indexOf("&lt;script&gt;") !== -1);
     assert.ok(html.indexOf("For jo") !== -1, "gift-card recipient greeted by the local part");
     assert.ok(html.indexOf("&mdash; Riley") !== -1, "gift-card sender");
@@ -215,7 +216,7 @@ function stripeStub(body, status) {
     assert.ok(html.indexOf("window.print()") !== -1, "print button");
     assert.ok(html.indexOf('onclick="') === -1, "no CSP-blocked inline onclick attribute");
     const csp = res.headers.get("Content-Security-Policy") || "";
-    const scriptMatch = /<script type="text\/javascript">([\s\S]*?)<\/script>/.exec(html);
+    const scriptMatch = /<script>([\s\S]*?)<\/script>/.exec(html);
     assert.ok(scriptMatch, "external-style script block wired to print button");
     const crypto = require("crypto");
     const expectedHash =

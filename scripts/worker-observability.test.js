@@ -17,8 +17,7 @@
 
 const fs = require("fs");
 const path = require("path");
-const { DatabaseSync } = require("node:sqlite");
-const { makeD1, makeNamespace } = require("./lib/d1-emulator.js");
+const { createIpGenerator, createWorkerEnvFactory } = require("./lib/worker-test-env.js");
 
 const ROOT = path.join(__dirname, "..");
 const SITE = "https://yallternativeliving.com";
@@ -46,11 +45,7 @@ function eq(actual, expected, label) {
   }
 }
 
-let ipCounter = 1;
-function freshIp() {
-  ipCounter += 1;
-  return `198.51.100.${(ipCounter % 240) + 10}`;
-}
+const freshIp = createIpGenerator("198.51.100");
 
 function collectingCtx() {
   const pending = [];
@@ -149,32 +144,17 @@ const SAMPLE_CATALOG = {
   }
 };
 
-async function makeEnv(overrides = {}) {
-  const { GiftCardLedger } = await import("../workers/state/gift-card-ledger.js");
-  const { RateLimitCounter } = await import("../workers/state/rate-limit.js");
-  const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
-  const { resetAlertMemo } = await import("../workers/routes/alerts.js");
-  const { resetInventoryMemo } = await import("../workers/state/inventory.js");
-  const { resetAuthMemo } = await import("../workers/routes/fulfillment.js");
-  resetSchemaMemo();
-  resetAlertMemo();
-  resetInventoryMemo();
-  resetAuthMemo();
-  const db = makeD1(new DatabaseSync(":memory:"));
-  await applyMigrations(db);
-  return {
+const makeEnv = createWorkerEnvFactory({
+  resets: ["alert", "inventory", "auth"],
+  defaults: {
     SITE_ORIGIN: SITE,
     STRIPE_SECRET_KEY: "sk_test_obs",
     STRIPE_WEBHOOK_SECRET: "whsec_obs_test_secret",
     RESEND_API_KEY: "re_test_obs",
     ORDER_NOTIFY_EMAIL: "orders@example.com",
-    STRIPE_TAX_ENABLED: "false",
-    STATE_DB: db,
-    GIFT_CARD_LEDGER: makeNamespace(GiftCardLedger),
-    RATE_LIMIT_COUNTER: makeNamespace(RateLimitCounter),
-    ...overrides
-  };
-}
+    STRIPE_TAX_ENABLED: "false"
+  }
+});
 
 /* ==========================================================================
    1. wrangler.toml observability configuration

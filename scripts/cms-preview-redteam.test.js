@@ -7239,6 +7239,270 @@ runTest(
   }
 );
 
+runTest(
+  "ReviewsPreview formats dates as Mon YYYY, omits invalid dates, renders block Reply from Savanna, and sorts newest-first",
+  () => {
+    const reviews = [
+      {
+        name: "Older Reviewer",
+        rating: 5,
+        date: "2024-02-29",
+        text: "Leap day salve!",
+        ownerReply: "So glad it helped!"
+      },
+      {
+        name: "Invalid Date Reviewer",
+        rating: 4,
+        date: "2026-02-30",
+        text: "Impossible February date"
+      },
+      {
+        name: "Newest Reviewer",
+        rating: 5,
+        date: "2026-04-15",
+        text: "Brand new favorite"
+      },
+      {
+        name: "Undated Reviewer",
+        rating: 5,
+        text: "No date supplied"
+      },
+      {
+        name: "Non-Leap Feb 29",
+        rating: 4,
+        date: "2025-02-29",
+        text: "Invalid non-leap date"
+      }
+    ];
+
+    const vdom = new ReviewsPreview({ entry: { data: { reviews } } }).render();
+    const cards = findNodesByClass(vdom, "cms-review-card");
+    assert.strictEqual(cards.length, 5, "All 5 review cards must render");
+
+    // Newest-first lexicographical order: 2026-04-15, 2026-02-30, 2025-02-29, 2024-02-29, ""
+    const metas = cards.map((card) =>
+      extractText(findNodesByClass(card, "cms-review-meta")[0]).replace(/\s+/g, " ").trim()
+    );
+    assert.strictEqual(
+      metas[0],
+      "Newest Reviewer · Apr 2026",
+      "Valid ISO date formats as Mon YYYY"
+    );
+    assert.strictEqual(
+      metas[1],
+      "Invalid Date Reviewer",
+      "Impossible calendar date 2026-02-30 is omitted without trailing separator"
+    );
+    assert.strictEqual(
+      metas[2],
+      "Non-Leap Feb 29",
+      "Invalid non-leap 2025-02-29 is omitted without trailing separator"
+    );
+    assert.strictEqual(
+      metas[3],
+      "Older Reviewer · Feb 2024",
+      "Valid leap-year date 2024-02-29 formats as Feb 2024"
+    );
+    assert.strictEqual(
+      metas[4],
+      "Undated Reviewer",
+      "Undated review omits date separator and sorts after dated reviews"
+    );
+
+    const fullText = extractText(vdom);
+    assert(!fullText.includes("2026-04-15"), "Raw ISO date must not leak into preview");
+    assert(!fullText.includes("2024-02-29"), "Raw leap-day ISO date must not leak into preview");
+    assert(!fullText.includes("2026-02-30"), "Invalid ISO date must not leak into preview");
+    assert(
+      !fullText.includes("Savanna replied:"),
+      "Obsolete inline 'Savanna replied:' must not render"
+    );
+
+    const replyBoxes = findNodesByClass(cards[3], "cms-owner-reply");
+    assert.strictEqual(replyBoxes.length, 1, "Owner reply container must render on replied review");
+    const replyLabels = findNodesByClass(replyBoxes[0], "cms-owner-reply-label");
+    assert.strictEqual(replyLabels.length, 1, "Owner reply must have block .cms-owner-reply-label");
+    assert.strictEqual(replyLabels[0].type, "p", "Owner reply label must be a <p> element");
+    assert.strictEqual(extractText(replyLabels[0]), "Reply from Savanna");
+    const replyParagraphs = (replyBoxes[0].children || []).filter((c) => c && c.type === "p");
+    assert.strictEqual(
+      replyParagraphs.length,
+      2,
+      "Owner reply must render separate label and body <p> nodes"
+    );
+    assert.strictEqual(extractText(replyParagraphs[1]), "So glad it helped!");
+  }
+);
+
+runTest(
+  "ContentPreview omitted-flag defaults match all 27 boolean defaults in admin/config.yml",
+  () => {
+    const cfg = yaml.load(fs.readFileSync(path.join(__dirname, "../admin/config.yml"), "utf8"));
+    const contentSingleton = (cfg.singletons || []).find((s) => s && s.name === "content");
+    const siteField = (contentSingleton.fields || []).find((f) => f && f.name === "site");
+    const schemaFlagFields = (siteField.fields || []).filter(
+      (f) => f && (f.name.startsWith("enable") || f.name === "showLiveStock")
+    );
+    assert.strictEqual(
+      schemaFlagFields.length,
+      27,
+      `Expected 27 boolean site flags in admin/config.yml, got ${schemaFlagFields.length}`
+    );
+
+    const vdomOmitted = new ContentPreview({ entry: { data: { site: {} } } }).render();
+    schemaFlagFields.forEach((field) => {
+      const expectedOn = field.default === true;
+      const nodes = findNodesByProp(vdomOmitted, "data-flag-key", field.name);
+      assert.strictEqual(
+        nodes.length,
+        1,
+        `ContentPreview must render switch pill for '${field.name}' when omitted`
+      );
+      assert.strictEqual(
+        nodes[0].props["data-flag-on"],
+        expectedOn ? "true" : "false",
+        `Omitted '${field.name}' must default to ${expectedOn} matching admin/config.yml`
+      );
+      const isMuted = String(nodes[0].props.className || "").includes("is-muted");
+      assert.strictEqual(
+        isMuted,
+        !expectedOn,
+        `Omitted '${field.name}' muted class must match default ${expectedOn}`
+      );
+    });
+  }
+);
+
+runTest(
+  "ReviewsPreview computes full-list stats past 40 reviews and renders singular/plural truncation note",
+  () => {
+    // 40 five-star newer reviews + 5 one-star older reviews => 205 / 45 = 4.555... => "4.6"
+    const fortyFive = [];
+    for (let i = 0; i < 40; i++) {
+      const day = String((i % 28) + 1).padStart(2, "0");
+      const month = i < 28 ? "04" : "03";
+      fortyFive.push({
+        name: `Newer ${i + 1}`,
+        rating: 5,
+        date: `2026-${month}-${day}`,
+        text: "Five star review"
+      });
+    }
+    for (let i = 0; i < 5; i++) {
+      fortyFive.push({
+        name: `Older ${i + 1}`,
+        rating: 1,
+        date: `2025-01-0${i + 1}`,
+        text: "One star review"
+      });
+    }
+
+    const vdom45 = new ReviewsPreview({ entry: { data: { reviews: fortyFive } } }).render();
+    const pill45 = extractText(findNodesByClass(vdom45, "cms-stat-pill")[0]);
+    assert(
+      pill45.includes("4.6 average across 45 reviews"),
+      `45-review stat pill must reflect full-list average and count, got: ${pill45}`
+    );
+    assert.strictEqual(
+      findNodesByClass(vdom45, "cms-review-card").length,
+      40,
+      "45-review fixture must cap rendered cards at 40"
+    );
+    const notes45 = findNodesByClass(vdom45, "cms-review-archive-note");
+    assert.strictEqual(notes45.length, 1, "45-review fixture must render truncation note");
+    assert(
+      extractText(notes45[0]).includes("+5 more reviews"),
+      `45-review truncation note must include '+5 more reviews', got: ${extractText(notes45[0])}`
+    );
+
+    // 41 reviews => singular "+1 more review"
+    const vdom41 = new ReviewsPreview({
+      entry: { data: { reviews: fortyFive.slice(0, 41) } }
+    }).render();
+    const notes41 = findNodesByClass(vdom41, "cms-review-archive-note");
+    assert.strictEqual(notes41.length, 1, "41-review fixture must render truncation note");
+    assert(
+      /\+1 more review(?!s)/.test(extractText(notes41[0])),
+      `41-review truncation note must use singular 'review', got: ${extractText(notes41[0])}`
+    );
+
+    // 40 reviews => no truncation note
+    const vdom40 = new ReviewsPreview({
+      entry: { data: { reviews: fortyFive.slice(0, 40) } }
+    }).render();
+    assert.strictEqual(
+      findNodesByClass(vdom40, "cms-review-archive-note").length,
+      0,
+      "40-review fixture must not render a truncation note"
+    );
+  }
+);
+
+runTest(
+  "ContentPreview renders off-state status banner on Journal Page when enableJournal is false or omitted and hides it when true",
+  () => {
+    const journalCopy = {
+      title: "Apothecary Journal",
+      lede: "Stories from the kitchen.",
+      backLabel: "← Back to Journal"
+    };
+
+    for (const [label, site] of [
+      ["omitted", {}],
+      ["false", { enableJournal: false }]
+    ]) {
+      const vdom = new ContentPreview({
+        entry: { data: { site, journal: journalCopy } }
+      }).render();
+      const journalSections = findNodesByProp(vdom, "data-content-section", "journal");
+      assert.strictEqual(
+        journalSections.length,
+        1,
+        `ContentPreview must keep [data-content-section='journal'] when enableJournal is ${label}`
+      );
+      const banners = findNodesByClass(journalSections[0], "cms-banner-draft");
+      assert.strictEqual(
+        banners.length,
+        1,
+        `Journal Page card must show off-state .cms-banner-draft banner when enableJournal is ${label}`
+      );
+      assert.strictEqual(
+        banners[0].props.role,
+        "status",
+        "Journal off-state banner must use role='status'"
+      );
+      assert(
+        String(banners[0].props.className || "").includes("cms-banner-bar"),
+        "Journal off-state banner must reuse .cms-banner-bar"
+      );
+      const bannerText = extractText(banners[0]);
+      assert(
+        bannerText.includes("Site · Show the Journal (blog)") &&
+          bannerText.includes("RSS feed") &&
+          !bannerText.includes("enableJournal") &&
+          !bannerText.includes("content.json"),
+        "Journal off-state banner must use plain-English on-screen labels without raw developer keys"
+      );
+    }
+
+    const vdomOn = new ContentPreview({
+      entry: { data: { site: { enableJournal: true }, journal: journalCopy } }
+    }).render();
+    const journalSectionsOn = findNodesByProp(vdomOn, "data-content-section", "journal");
+    assert.strictEqual(
+      journalSectionsOn.length,
+      1,
+      "ContentPreview must render [data-content-section='journal'] when enableJournal is true"
+    );
+    const bannersOn = findNodesByClass(journalSectionsOn[0], "cms-banner-draft");
+    assert.strictEqual(
+      bannersOn.length,
+      0,
+      "Journal Page card must omit off-state banner when enableJournal is true"
+    );
+  }
+);
+
 (async () => {
   for (const t of asyncTests) {
     try {

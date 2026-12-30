@@ -342,10 +342,13 @@ Secret.
    `ALLOWED_DOMAINS` is already set as a plain var in `wrangler.toml` and locks
    token issuance to this site, no other site can point its CMS at this Worker
    and harvest tokens.
-4. **Wire the URLs together**, put the Worker URL into `admin/config.yml` as
-   `backend.base_url` (replace the `YOUR-SUBDOMAIN` placeholder), and set the
-   GitHub OAuth App's callback (step 1) to `<that-URL>/callback`. They must
-   match exactly. Commit `config.yml`; `/admin` now shows **Sign in with
+4. **Wire the URLs together**, `admin/config.yml` already commits the live
+   production `backend.base_url`
+   (`https://yallternative-cms-auth.y-allternative-living.workers.dev`). Only
+   edit `backend.base_url` in `admin/config.yml` if you stand up a replacement
+   or staging `cms-auth` Worker, and ensure the GitHub OAuth App's callback
+   (step 1) is set to `<that-URL>/callback` so they match exactly. If you
+   changed `admin/config.yml`, commit it; `/admin` then shows **Sign in with
    GitHub**.
 
 Security notes already handled in the code: a random per-login CSRF token in an
@@ -1076,14 +1079,17 @@ https://yallternativeliving.com/api/stripe-webhook
 Subscribe to all **10 active events** handled by `processStripeEvent` in
 `workers/routes/stripe-webhook.js`:
 
-- `checkout.session.completed`, issues (or schedules) the gift cards an order
-  bought, settles the hold on any gift card an order spent, commits held
-  inventory, records the order row in D1, schedules retention emails, sends
-  owner/buyer notifications, credits loyalty points, and books Umami revenue —
-  only once `payment_status` is `paid`; an unpaid completion (a
-  delayed-notification method such as ACH) is recorded as deferred and nothing
-  is minted or debited, while the stock, workshop spots, and gift-card holds
-  stay reserved (up to 14 days from checkout) until the payment clears or fails,
+- `checkout.session.completed`, runs order fulfillment — issuing (or scheduling)
+  the gift cards an order bought, settling the hold on any gift card an order
+  spent, committing held inventory, recording the order row in D1, scheduling
+  retention emails, sending owner/buyer notifications, and crediting loyalty
+  points — when `payment_status` is `paid` or `no_payment_required` (100%
+  gift-card orders). Umami `Order Paid` revenue is booked **only** when
+  `payment_status` is `paid` (skipping `no_payment_required` so gift-card
+  revenue is not double-counted). An unpaid completion (a delayed-notification
+  method such as ACH) is recorded as deferred and nothing is minted or debited,
+  while the stock, workshop spots, and gift-card holds stay reserved (up to 14
+  days from checkout) until the payment clears or fails,
 - `checkout.session.async_payment_succeeded`, the delayed payment cleared;
   runs the same fulfillment steps `checkout.session.completed` would have. Never
   fires while only card payment is enabled, and costs nothing to subscribe,
