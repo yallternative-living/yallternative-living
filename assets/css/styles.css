@@ -72,6 +72,8 @@
   --touch-target-min: 44px;
   /* Shared mobile micro-label legibility floor (12px at 16px root) */
   --font-size-micro-mobile: 0.75rem;
+  /* Shared desktop reading measure for short- and mid-form prose blocks */
+  --prose-measure: 68ch;
 }
 
 :root[data-theme="light"] {
@@ -1678,11 +1680,18 @@ section {
     margin-bottom: 14px;
   }
 
+  & > p {
+    max-width: var(--prose-measure);
+  }
+
   &.center {
     text-align: center;
     margin: 0 auto 48px;
     & .eyebrow {
       justify-content: center;
+    }
+    & > p {
+      margin-inline: auto;
     }
   }
 }
@@ -2606,8 +2615,9 @@ section {
   & h2 {
     margin-bottom: 0.3em;
   }
-  & p {
-    max-width: 72ch;
+  & p,
+  & .lede {
+    max-width: var(--prose-measure);
     margin: 0 auto 28px;
   }
 }
@@ -2854,7 +2864,7 @@ section {
   font-size: 0.72rem;
   color: var(--paper-dim);
   margin: 0 0 16px;
-  max-width: 100%;
+  max-width: var(--prose-measure);
 }
 
 .footer-bottom {
@@ -2990,9 +3000,10 @@ section {
     & h3 {
       margin-bottom: 0.25em;
     }
-    & p {
+    & > p {
       margin: 0;
       font-size: 0.9rem;
+      max-width: var(--prose-measure);
     }
   }
 
@@ -3792,9 +3803,9 @@ section {
   & .container > * {
     max-width: 960px;
   }
-  /* 48rem (768px): keeps hero ledes comfortable without wide desktop lines. */
+  /* Shared 68ch prose measure: keeps hero ledes comfortable on desktop. */
   & p:not(.breadcrumb) {
-    max-width: 48rem;
+    max-width: var(--prose-measure);
     margin: 14px 0 0;
     font-size: 1.05rem;
   }

@@ -20,6 +20,7 @@
 }
 .shop-loyalty-text {
   margin: 0;
+  max-width: var(--prose-measure);
 }
 .shop-loyalty-text strong {
   color: var(--paper);
@@ -301,7 +302,7 @@
   font-size: 0.82rem;
   color: var(--paper-dim);
   margin: 28px 0 0;
-  max-width: 1040px;
+  max-width: var(--prose-measure);
   & a {
     color: var(--whiskey);
     text-decoration: underline;
@@ -1439,7 +1440,7 @@ body.shop-sheet-open {
       margin: 0;
       font-size: 0.92rem;
       line-height: 1.5;
-      max-width: 68ch;
+      max-width: var(--prose-measure);
       color: var(--paper-dim);
     }
   }
@@ -1455,7 +1456,7 @@ body.shop-sheet-open {
     align-items: flex-start;
     text-align: left;
     min-width: 0;
-    max-width: 68ch;
+    max-width: var(--prose-measure);
   }
 }
 /* Phones: the intro is two lines until "More" is tapped, the hero and the
