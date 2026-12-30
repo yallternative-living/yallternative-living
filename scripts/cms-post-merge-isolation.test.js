@@ -825,6 +825,554 @@ console.log(
   "✓ --run-stage pass, failure sanitization, isolation handoff, and CLI outputs verified"
 );
 
+// 10. push-main bounded fetch-and-replay retry loop (workflow contract + real bare-remote git tests)
+{
+  const workflow = fs.readFileSync(
+    path.join(ROOT, ".github", "workflows", "cms-publish.yml"),
+    "utf8"
+  );
+  const pushStart = workflow.indexOf("- name: Push to Main & Clean Up CMS Branches");
+  const indexNowStart = workflow.indexOf("- name: Notify IndexNow of Updated Sitemap URLs");
+  assert(
+    pushStart > 0 && indexNowStart > pushStart,
+    "push-main step must exist in cms-publish.yml"
+  );
+  const pushSection = workflow.slice(pushStart, indexNowStart);
+
+  // 10a. Workflow contract assertions
+  assert(
+    pushSection.includes("MERGED_BRANCHES: ${{ steps.browser-gates.outputs.merged_branches }}"),
+    "push-main env must pass MERGED_BRANCHES from steps.browser-gates.outputs.merged_branches"
+  );
+  assert(
+    pushSection.includes("for attempt in 1 2 3; do") &&
+      pushSection.includes("non-fast-forward|fetch first"),
+    "push-main must implement a bounded 3-attempt non-fast-forward retry loop"
+  );
+  assert(
+    pushSection.includes("git fetch origin main") &&
+      !pushSection.includes("git fetch origin --prune"),
+    "push-main retry must fetch origin main without --prune so origin/cms/* SHAs stay intact"
+  );
+  assert(
+    pushSection.includes('git merge --no-ff --no-commit "$b"') &&
+      pushSection.includes('git merge --abort 2>/dev/null || git reset -q --hard "$BASE_HEAD"'),
+    "push-main retry must replay branches with --no-ff --no-commit and abort cleanly on conflict"
+  );
+  assert(
+    pushSection.includes("unset GITHUB_TOKEN GH_TOKEN") &&
+      pushSection.includes("compgen -v GIT_CONFIG_") &&
+      pushSection.includes('node scripts/cms-compile.js --base-head "$BASE_HEAD"') &&
+      pushSection.includes("node scripts/smoke-test.js") &&
+      pushSection.includes("npm test"),
+    "push-main retry must scrub GITHUB_TOKEN, GH_TOKEN, and GIT_CONFIG_* before running compile, smoke, and npm test"
+  );
+
+  // Extract the exact push/retry block from cms-publish.yml so tests execute live workflow code
+  const startMarker = "# --- push-main-retry-start ---";
+  const endMarker = "# --- push-main-retry-end ---";
+  const blockStart = pushSection.indexOf(startMarker);
+  const blockEnd = pushSection.indexOf(endMarker);
+  assert(
+    blockStart >= 0 && blockEnd > blockStart,
+    "push-main must enclose the push/retry block with start/end markers"
+  );
+  const retryScript =
+    "set -euo pipefail\n" +
+    pushSection
+      .slice(blockStart + startMarker.length, blockEnd)
+      .split("\n")
+      .map((line) => (line.startsWith("          ") ? line.slice(10) : line))
+      .join("\n") +
+    "\n";
+
+  function parseGhOutput(filePath) {
+    const out = {};
+    const lines = fs.readFileSync(filePath, "utf8").split("\n");
+    for (const line of lines) {
+      if (!line) continue;
+      const idx = line.indexOf("=");
+      if (idx > 0) out[line.slice(0, idx)] = line.slice(idx + 1);
+    }
+    return out;
+  }
+
+  function createBareRemoteCmsFixture() {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "cms-push-retry-test-"));
+    const remoteDir = path.join(root, "remote.git");
+    const workDir = path.join(root, "work");
+    const logPath = path.join(root, "replay-calls.jsonl");
+    const ghOutputPath = path.join(root, "github-output.txt");
+    fs.writeFileSync(ghOutputPath, "", "utf8");
+
+    const runGit = (cwd, args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+
+    runGit(root, ["init", "--bare", "-b", "main", remoteDir]);
+    runGit(root, ["clone", "-q", remoteDir, workDir]);
+    runGit(workDir, ["config", "user.name", "Test Bot"]);
+    runGit(workDir, ["config", "user.email", "bot@example.com"]);
+
+    fs.mkdirSync(path.join(workDir, "assets", "data"), { recursive: true });
+    fs.mkdirSync(path.join(workDir, "scripts"), { recursive: true });
+    fs.writeFileSync(
+      path.join(workDir, "assets", "data", "content.json"),
+      '{"hero":"Original Copy"}\n',
+      "utf8"
+    );
+    fs.writeFileSync(
+      path.join(workDir, "assets", "data", "products.json"),
+      '{"products":[{"id":"p1"}]}\n',
+      "utf8"
+    );
+
+    const recordEnvSnippet = `
+const fs = require("fs");
+const logFile = process.env.REPLAY_LOG_FILE;
+if (logFile) {
+  const gitConfigKeys = Object.keys(process.env).filter((k) => k.startsWith("GIT_CONFIG_"));
+  fs.appendFileSync(logFile, JSON.stringify({
+    step: STEP_NAME,
+    args: process.argv.slice(2),
+    githubToken: process.env.GITHUB_TOKEN || null,
+    ghToken: process.env.GH_TOKEN || null,
+    gitConfigKeys
+  }) + "\\n");
+}
+`;
+
+    fs.writeFileSync(
+      path.join(workDir, "scripts", "cms-compile.js"),
+      `"use strict";
+const { execFileSync } = require("child_process");
+const path = require("path");
+const STEP_NAME = "cms-compile";
+${recordEnvSnippet}
+if (process.env.FAIL_REPLAY_STEP === "cms-compile") {
+  console.error("simulated compile failure");
+  process.exit(1);
+}
+if (process.env.ADVANCE_REMOTE_ON_COMPILE) {
+  const remote = process.env.ADVANCE_REMOTE_ON_COMPILE;
+  const peer = fs.mkdtempSync(path.join(require("os").tmpdir(), "cms-peer-advance-"));
+  try {
+    execFileSync("git", ["clone", "-q", remote, peer]);
+    execFileSync("git", ["config", "user.name", "Peer Bot"], { cwd: peer });
+    execFileSync("git", ["config", "user.email", "peer@example.com"], { cwd: peer });
+    const countFile = path.join(peer, "peer-race.txt");
+    const prev = fs.existsSync(countFile) ? fs.readFileSync(countFile, "utf8") : "";
+    fs.writeFileSync(countFile, prev + "race\\n", "utf8");
+    execFileSync("git", ["add", "-A"], { cwd: peer });
+    execFileSync("git", ["commit", "-q", "-m", "chore: concurrent race commit"], { cwd: peer });
+    execFileSync("git", ["push", "-q", "origin", "main"], { cwd: peer });
+  } finally {
+    fs.rmSync(peer, { recursive: true, force: true });
+  }
+}
+const content = fs.readFileSync(path.join(process.cwd(), "assets/data/content.json"), "utf8");
+fs.writeFileSync(path.join(process.cwd(), "assets/data/compiled.txt"), content, "utf8");
+execFileSync("git", ["add", "-A"]);
+const status = execFileSync("git", ["status", "--porcelain"], { encoding: "utf8" }).trim();
+if (status) {
+  execFileSync("git", ["commit", "-q", "-m", "build(data): compile catalog, pages, and sitemap from batched CMS edits"]);
+}
+`,
+      "utf8"
+    );
+
+    fs.writeFileSync(
+      path.join(workDir, "scripts", "smoke-test.js"),
+      `"use strict";
+const STEP_NAME = "smoke-test";
+${recordEnvSnippet}
+if (process.env.FAIL_REPLAY_STEP === "smoke-test") {
+  process.exit(1);
+}
+`,
+      "utf8"
+    );
+
+    fs.writeFileSync(
+      path.join(workDir, "scripts", "unit-test-stub.js"),
+      `"use strict";
+const STEP_NAME = "npm-test";
+${recordEnvSnippet}
+if (process.env.FAIL_REPLAY_STEP === "npm-test") {
+  process.exit(1);
+}
+`,
+      "utf8"
+    );
+
+    fs.writeFileSync(
+      path.join(workDir, "package.json"),
+      JSON.stringify(
+        { name: "cms-push-retry-fixture", scripts: { test: "node scripts/unit-test-stub.js" } },
+        null,
+        2
+      ) + "\n",
+      "utf8"
+    );
+
+    runGit(workDir, ["add", "-A"]);
+    runGit(workDir, ["commit", "-q", "-m", "chore: initial main"]);
+    runGit(workDir, ["push", "-q", "origin", "main"]);
+    const initialBaseHead = runGit(workDir, ["rev-parse", "HEAD"]);
+
+    // Create a CMS branch on remote and fetch it locally as origin/cms/pages/promo
+    runGit(workDir, ["checkout", "-q", "-b", "cms/pages/promo", initialBaseHead]);
+    fs.writeFileSync(
+      path.join(workDir, "assets", "data", "content.json"),
+      '{"hero":"CMS Promo Copy"}\n',
+      "utf8"
+    );
+    runGit(workDir, ["add", "-A"]);
+    runGit(workDir, ["commit", "-q", "-m", "content(cms): update hero copy"]);
+    runGit(workDir, ["push", "-q", "origin", "cms/pages/promo"]);
+    const cmsSha = runGit(workDir, ["rev-parse", "HEAD"]);
+    runGit(workDir, ["checkout", "-q", "main"]);
+    runGit(workDir, ["branch", "-D", "cms/pages/promo"]);
+    runGit(workDir, ["fetch", "-q", "origin"]);
+
+    // Merge the CMS branch into local main with --no-ff and add initial compile commit
+    runGit(workDir, [
+      "merge",
+      "-q",
+      "--no-ff",
+      "origin/cms/pages/promo",
+      "-m",
+      "content(cms): batch merge origin/cms/pages/promo into main"
+    ]);
+    fs.writeFileSync(
+      path.join(workDir, "assets", "data", "compiled.txt"),
+      '{"hero":"CMS Promo Copy"}\n',
+      "utf8"
+    );
+    runGit(workDir, ["add", "-A"]);
+    runGit(workDir, [
+      "commit",
+      "-q",
+      "-m",
+      "build(data): compile catalog, pages, and sitemap from batched CMS edits"
+    ]);
+
+    function pushConcurrentCommit(branch, fileRelPath, content, message) {
+      const peerDir = fs.mkdtempSync(path.join(root, "peer-"));
+      try {
+        runGit(root, ["clone", "-q", remoteDir, peerDir]);
+        runGit(peerDir, ["config", "user.name", "Concurrent Bot"]);
+        runGit(peerDir, ["config", "user.email", "concurrent@example.com"]);
+        runGit(peerDir, ["checkout", "-q", branch]);
+        const full = path.join(peerDir, fileRelPath);
+        fs.mkdirSync(path.dirname(full), { recursive: true });
+        fs.writeFileSync(full, content, "utf8");
+        runGit(peerDir, ["add", "-A"]);
+        runGit(peerDir, ["commit", "-q", "-m", message]);
+        runGit(peerDir, ["push", "-q", "origin", branch]);
+        return runGit(peerDir, ["rev-parse", "HEAD"]);
+      } finally {
+        fs.rmSync(peerDir, { recursive: true, force: true });
+      }
+    }
+
+    function runRetryScript(envOverrides) {
+      const env = Object.assign(
+        {},
+        process.env,
+        {
+          HAS_CHANGES: "true",
+          BASE_HEAD: initialBaseHead,
+          MERGED_BRANCHES: "origin/cms/pages/promo",
+          GITHUB_OUTPUT: ghOutputPath,
+          GITHUB_TOKEN: "ghs_test_secret_token",
+          GH_TOKEN: "ghs_test_gh_token",
+          GIT_CONFIG_COUNT: "2",
+          GIT_CONFIG_KEY_0: "http.https://github.com/.extraheader",
+          GIT_CONFIG_VALUE_0: "AUTHORIZATION: basic dGVzdA==",
+          GIT_CONFIG_KEY_1: "core.hooksPath",
+          GIT_CONFIG_VALUE_1: "/dev/null",
+          REPLAY_LOG_FILE: logPath
+        },
+        envOverrides
+      );
+      return spawnSync("bash", ["-c", retryScript], {
+        cwd: workDir,
+        env,
+        encoding: "utf8"
+      });
+    }
+
+    function readReplayLog() {
+      if (!fs.existsSync(logPath)) return [];
+      return fs
+        .readFileSync(logPath, "utf8")
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => JSON.parse(line));
+    }
+
+    return {
+      root,
+      remoteDir,
+      workDir,
+      initialBaseHead,
+      cmsSha,
+      ghOutputPath,
+      runGit,
+      pushConcurrentCommit,
+      runRetryScript,
+      readReplayLog,
+      cleanup: () => fs.rmSync(root, { recursive: true, force: true })
+    };
+  }
+
+  // 10b. Attempt-1 success: zero replay overhead, outputs written
+  {
+    const fx = createBareRemoteCmsFixture();
+    try {
+      const res = fx.runRetryScript();
+      assert.strictEqual(res.status, 0, `Attempt-1 push must succeed: ${res.stderr}`);
+      assert.strictEqual(
+        fx.readReplayLog().length,
+        0,
+        "Attempt-1 success must not re-run compile, smoke, or npm test"
+      );
+      const out = parseGhOutput(fx.ghOutputPath);
+      assert.strictEqual(out.pushed, "true");
+      assert.strictEqual(out.base_head, fx.initialBaseHead);
+      assert.strictEqual(out.published_head, fx.runGit(fx.workDir, ["rev-parse", "HEAD"]));
+      assert.strictEqual(out.copy_changed, "true");
+      assert.strictEqual(out.products_changed, "false");
+    } finally {
+      fx.cleanup();
+    }
+  }
+
+  // 10c. Non-fast-forward race: fetches main (without pruning cms/*), replays --no-ff,
+  //      scrubs credentials in replay subshell, updates BASE_HEAD, and pushes on attempt 2
+  {
+    const fx = createBareRemoteCmsFixture();
+    try {
+      // Concurrent commit on main touches products.json (must NOT leak into CMS PRODUCTS_DIFF)
+      const concurrentMainSha = fx.pushConcurrentCommit(
+        "main",
+        "assets/data/products.json",
+        '{"products":[{"id":"p1"},{"id":"p2"}]}\n',
+        "chore: concurrent PR merge on main"
+      );
+      // Mid-run save on remote cms/pages/promo (tracking ref must stay at original cmsSha)
+      fx.pushConcurrentCommit(
+        "cms/pages/promo",
+        "assets/data/mid-run.json",
+        '{"midRun":true}\n',
+        "content(cms): mid-run save"
+      );
+
+      const res = fx.runRetryScript();
+      assert.strictEqual(
+        res.status,
+        0,
+        `Non-fast-forward replay must succeed on attempt 2:\nstdout: ${res.stdout}\nstderr: ${res.stderr}`
+      );
+      assert(
+        res.stdout.includes("attempt 1/3") && res.stdout.includes("attempt 2/3"),
+        `Expected retry logs for attempts 1 and 2, got: ${res.stdout}`
+      );
+
+      // Verify --no-ff merge history preserved original cmsSha as ancestor of pushed HEAD
+      const isAnc = spawnSync("git", ["merge-base", "--is-ancestor", fx.cmsSha, "HEAD"], {
+        cwd: fx.workDir
+      });
+      assert.strictEqual(
+        isAnc.status,
+        0,
+        "Replayed CMS commit must remain an ancestor of HEAD for cleanup/PR closure"
+      );
+
+      // Verify refs/remotes/origin/cms/pages/promo was NOT updated or pruned
+      assert.strictEqual(
+        fx.runGit(fx.workDir, ["rev-parse", "origin/cms/pages/promo"]),
+        fx.cmsSha,
+        "refs/remotes/origin/cms/* tracking ref must remain untouched by git fetch origin main"
+      );
+
+      // Verify outputs were recomputed against the updated BASE_HEAD
+      const out = parseGhOutput(fx.ghOutputPath);
+      const pushedHead = fx.runGit(fx.workDir, ["rev-parse", "HEAD"]);
+      assert.strictEqual(out.pushed, "true");
+      assert.strictEqual(out.base_head, concurrentMainSha);
+      assert.strictEqual(out.published_head, pushedHead);
+      assert.strictEqual(out.copy_changed, "true");
+      assert.strictEqual(
+        out.products_changed,
+        "false",
+        "products_changed must reflect only the CMS batch diff from updated BASE_HEAD"
+      );
+      assert.strictEqual(
+        fx.runGit(fx.remoteDir, ["rev-parse", "refs/heads/main"]),
+        pushedHead,
+        "Remote main must point at the replayed published HEAD"
+      );
+
+      // Verify compile, smoke, and npm test ran in credential-scrubbed subshell
+      const replayCalls = fx.readReplayLog();
+      assert.deepStrictEqual(
+        replayCalls.map((c) => c.step),
+        ["cms-compile", "smoke-test", "npm-test"],
+        "Replay must run cms-compile, smoke-test, and npm test in order"
+      );
+      for (const call of replayCalls) {
+        assert.strictEqual(call.githubToken, null, `${call.step} must not see GITHUB_TOKEN`);
+        assert.strictEqual(call.ghToken, null, `${call.step} must not see GH_TOKEN`);
+        assert.deepStrictEqual(
+          call.gitConfigKeys,
+          [],
+          `${call.step} must not see any GIT_CONFIG_* variables`
+        );
+      }
+      assert.deepStrictEqual(
+        replayCalls[0].args,
+        ["--base-head", concurrentMainSha],
+        "cms-compile.js must receive updated --base-head"
+      );
+    } finally {
+      fx.cleanup();
+    }
+  }
+
+  // 10d. Non-race push failure fails immediately on attempt 1 without retrying
+  {
+    const fx = createBareRemoteCmsFixture();
+    try {
+      fx.runGit(fx.workDir, ["remote", "set-url", "origin", path.join(fx.root, "missing.git")]);
+      const res = fx.runRetryScript();
+      assert.notStrictEqual(res.status, 0, "Non-race push error must exit non-zero");
+      assert(
+        res.stdout.includes("::error title=CMS push to main failed::") &&
+          res.stdout.includes("non-race error"),
+        `Expected non-race ::error:: annotation, got: ${res.stdout}`
+      );
+      assert(
+        !res.stdout.includes("attempt 2/3"),
+        "Non-race push failure must not retry on attempt 2"
+      );
+      assert.strictEqual(fx.readReplayLog().length, 0, "Non-race error must not run replay gates");
+    } finally {
+      fx.cleanup();
+    }
+  }
+
+  // 10e. Merge conflict during replay aborts cleanly and emits ::error:: naming the branch
+  {
+    const fx = createBareRemoteCmsFixture();
+    try {
+      const conflictMainSha = fx.pushConcurrentCommit(
+        "main",
+        "assets/data/content.json",
+        '{"hero":"Conflicting Main Copy"}\n',
+        "chore: conflicting main edit"
+      );
+      const res = fx.runRetryScript();
+      assert.notStrictEqual(res.status, 0, "Replay merge conflict must exit non-zero");
+      assert(
+        res.stdout.includes("::error title=CMS replay conflict on main::") &&
+          res.stdout.includes("origin/cms/pages/promo"),
+        `Expected conflict ::error:: naming branch, got: ${res.stdout}`
+      );
+      assert.strictEqual(
+        fx.runGit(fx.remoteDir, ["rev-parse", "refs/heads/main"]),
+        conflictMainSha,
+        "Conflicting replay must not push to remote main"
+      );
+      const mergeHeadCheck = spawnSync("git", ["rev-parse", "-q", "--verify", "MERGE_HEAD"], {
+        cwd: fx.workDir
+      });
+      assert.notStrictEqual(mergeHeadCheck.status, 0, "Conflicting merge must be aborted cleanly");
+      assert.strictEqual(fx.readReplayLog().length, 0, "Conflict must exit before running gates");
+    } finally {
+      fx.cleanup();
+    }
+  }
+
+  // 10f. 3-attempt exhaustion emits ::error:: and exits non-zero without pushing
+  {
+    const fx = createBareRemoteCmsFixture();
+    try {
+      fx.pushConcurrentCommit("main", "race-0.txt", "0\n", "chore: concurrent commit 0");
+      const res = fx.runRetryScript({ ADVANCE_REMOTE_ON_COMPILE: fx.remoteDir });
+      assert.notStrictEqual(res.status, 0, "3-attempt exhaustion must exit non-zero");
+      assert(
+        res.stdout.includes("attempt 1/3") &&
+          res.stdout.includes("attempt 2/3") &&
+          res.stdout.includes("attempt 3/3"),
+        `Expected all 3 attempts to be tried, got: ${res.stdout}`
+      );
+      assert(
+        res.stdout.includes("::error title=CMS push to main failed::") &&
+          res.stdout.includes("after 3 attempts"),
+        `Expected 3-attempt exhaustion ::error:: annotation, got: ${res.stdout}`
+      );
+      const compileCalls = fx.readReplayLog().filter((c) => c.step === "cms-compile");
+      assert.strictEqual(
+        compileCalls.length,
+        2,
+        "3-attempt exhaustion must replay exactly twice (between attempts 1->2 and 2->3)"
+      );
+    } finally {
+      fx.cleanup();
+    }
+  }
+
+  // 10g. HAS_CHANGES=false bypasses retry loop and emits pushed=false
+  {
+    const fx = createBareRemoteCmsFixture();
+    try {
+      const res = fx.runRetryScript({ HAS_CHANGES: "false" });
+      assert.strictEqual(res.status, 0, `HAS_CHANGES=false must exit 0: ${res.stderr}`);
+      assert.strictEqual(fx.readReplayLog().length, 0);
+      const out = parseGhOutput(fx.ghOutputPath);
+      assert.strictEqual(out.pushed, "false");
+      assert.strictEqual(out.base_head, "");
+      assert.strictEqual(out.published_head, "");
+    } finally {
+      fx.cleanup();
+    }
+  }
+
+  // 10h. Replay gate failure (compile/smoke/npm test) aborts without pushing
+  {
+    const fx = createBareRemoteCmsFixture();
+    try {
+      const concurrentMainSha = fx.pushConcurrentCommit(
+        "main",
+        "assets/data/other.txt",
+        "concurrent\n",
+        "chore: concurrent commit before gate failure"
+      );
+      const res = fx.runRetryScript({ FAIL_REPLAY_STEP: "smoke-test" });
+      assert.notStrictEqual(res.status, 0, "Replay gate failure must exit non-zero");
+      assert(
+        res.stdout.includes("::error title=CMS replay verification failed::"),
+        `Expected replay verification ::error:: annotation, got: ${res.stdout}`
+      );
+      assert.strictEqual(
+        fx.runGit(fx.remoteDir, ["rev-parse", "refs/heads/main"]),
+        concurrentMainSha,
+        "Replay gate failure must not push to remote main"
+      );
+      assert.deepStrictEqual(
+        fx.readReplayLog().map((c) => c.step),
+        ["cms-compile", "smoke-test"],
+        "Replay must stop after failing smoke-test without running npm test"
+      );
+    } finally {
+      fx.cleanup();
+    }
+  }
+}
+console.log(
+  "✓ push-main bounded fetch-and-replay retry loop, credential scrubbing, and edge cases verified"
+);
+
 runStaticPhotoIsolationRegression()
   .then(() => {
     console.log(
