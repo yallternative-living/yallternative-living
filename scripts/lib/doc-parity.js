@@ -6956,7 +6956,282 @@ function checkLocalQaAndHooksParity(root, { ok, fail }) {
 }
 
 /**
- * Runs all thirty-one zero-dependency code-to-documentation parity checks.
+ * Extracts `backend.base_url` from a YAML config file using indentation only.
+ *
+ * @param {string} yaml
+ * @returns {string|null}
+ */
+function extractBackendBaseUrl(yaml) {
+  const lines = yaml.split(/\r?\n/);
+  let inBackend = false;
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed.startsWith("#")) continue;
+    if (!inBackend) {
+      if (/^backend\s*:(?:\s*(?:#.*)?)$/.test(raw)) {
+        inBackend = true;
+      }
+      continue;
+    }
+    if (!/^\s+/.test(raw)) break;
+    const match = /^\s+base_url\s*:\s*["']?([^"'\s#]+)["']?/.exec(raw);
+    if (match && match[1]) return match[1].trim();
+  }
+  return null;
+}
+
+/**
+ * 32) Worker & Stripe docs parity (`workers/routes/stripe-webhook.js` +
+ * `admin/config.yml` -> `workers/README.md` + `docs/STRIPE-MIGRATION.md`).
+ *
+ * Enforces three contracts:
+ *   1. `isFulfillable` (`paid` + `no_payment_required`) and `reportRevenue`
+ *      (`paid`-only Umami `Order Paid` revenue) in `workers/routes/stripe-webhook.js`
+ *      match `workers/README.md` Step 4 and `docs/STRIPE-MIGRATION.md` Section 6.
+ *   2. Committed `backend.base_url` in `admin/config.yml` matches `workers/README.md`
+ *      Sign-in Worker Step 4 with no stale `YOUR-SUBDOMAIN` placeholder instruction.
+ *   3. `docs/STRIPE-MIGRATION.md` exists and links environment variable setup
+ *      directly to `workers/README.md#3-set-the-secrets` and `workers/wrangler.toml`
+ *      rather than routing through `docs/DEVELOPMENT.md` section 8a.
+ *
+ * @param {string} root
+ * @param {{ ok: Function, fail: Function }} reporters
+ */
+function checkWorkerStripeDocsParity(root, reporters) {
+  const { ok, fail } = reporters;
+  const webhookPath = "workers/routes/stripe-webhook.js";
+  const workersReadmePath = "workers/README.md";
+  const adminConfigPath = "admin/config.yml";
+  const migrationDocPath = "docs/STRIPE-MIGRATION.md";
+
+  const webhookSrc = readRel(root, webhookPath, reporters);
+  const workersReadme = readRel(root, workersReadmePath, reporters);
+  const adminConfigSrc = readRel(root, adminConfigPath, reporters);
+  const migrationDoc = readRel(root, migrationDocPath, reporters);
+  if (
+    webhookSrc === null ||
+    workersReadme === null ||
+    adminConfigSrc === null ||
+    migrationDoc === null
+  ) {
+    return;
+  }
+
+  let hadFailure = false;
+  const webhookCode = stripJsComments(webhookSrc);
+
+  // 1) Non-vacuous extraction of isFulfillable + processStripeEvent gate + reportRevenue
+  const isFulfillableHeader = /\bfunction\s+isFulfillable\s*\([^)]*\)\s*\{/.exec(webhookCode);
+  const isFulfillableBody = isFulfillableHeader
+    ? extractBalancedBlock(
+        webhookCode,
+        isFulfillableHeader.index + isFulfillableHeader[0].length - 1,
+        "{",
+        "}"
+      )
+    : null;
+  if (
+    !isFulfillableBody ||
+    !/\bpayment_status\s*===\s*["']paid["']/.test(isFulfillableBody) ||
+    !/\bpayment_status\s*===\s*["']no_payment_required["']/.test(isFulfillableBody)
+  ) {
+    fail(
+      `Worker & Stripe docs parity (${webhookPath} -> ${workersReadmePath})`,
+      `could not extract isFulfillable checking "paid" and "no_payment_required" from ${webhookPath}`
+    );
+    hadFailure = true;
+  }
+
+  const processEventHeader = /\bfunction\s+processStripeEvent\s*\([^)]*\)\s*\{/.exec(webhookCode);
+  const processEventBody = processEventHeader
+    ? extractBalancedBlock(
+        webhookCode,
+        processEventHeader.index + processEventHeader[0].length - 1,
+        "{",
+        "}"
+      )
+    : null;
+  if (!processEventBody || !/\bisFulfillable\s*\(/.test(processEventBody)) {
+    fail(
+      `Worker & Stripe docs parity (${webhookPath} -> ${workersReadmePath})`,
+      `could not verify processStripeEvent gates fulfillment on isFulfillable() in ${webhookPath}`
+    );
+    hadFailure = true;
+  }
+
+  const reportRevenueHeader = /\bfunction\s+reportRevenue\s*\([^)]*\)\s*\{/.exec(webhookCode);
+  const reportRevenueBody = reportRevenueHeader
+    ? extractBalancedBlock(
+        webhookCode,
+        reportRevenueHeader.index + reportRevenueHeader[0].length - 1,
+        "{",
+        "}"
+      )
+    : null;
+  if (!reportRevenueBody || !/\bpayment_status\s*!==\s*["']paid["']/.test(reportRevenueBody)) {
+    fail(
+      `Worker & Stripe docs parity (${webhookPath} -> ${workersReadmePath})`,
+      `could not extract reportRevenue checking payment_status !== "paid" from ${webhookPath}`
+    );
+    hadFailure = true;
+  }
+
+  // Verify workers/README.md Step 4 documents no_payment_required fulfillment & paid-only Umami revenue
+  const step4Section = extractMarkdownSection(
+    workersReadme,
+    /^### 4\. Register the Stripe webhook\b/m,
+    /^###?\s+/m
+  );
+  if (!step4Section) {
+    fail(
+      `Worker & Stripe docs parity (${webhookPath} -> ${workersReadmePath})`,
+      `missing "### 4. Register the Stripe webhook" section in ${workersReadmePath}`
+    );
+    hadFailure = true;
+  } else {
+    const completedBulletMatch =
+      /^-\s+`checkout\.session\.completed`[\s\S]*?(?=\n-\s+`|\n###|\n##|(?![\s\S]))/m.exec(
+        step4Section
+      );
+    const completedBullet = completedBulletMatch ? completedBulletMatch[0] : "";
+    if (!completedBullet) {
+      fail(
+        `Worker & Stripe docs parity (${webhookPath} -> ${workersReadmePath})`,
+        `missing \`checkout.session.completed\` bullet in ${workersReadmePath} Step 4`
+      );
+      hadFailure = true;
+    } else {
+      if (!/`no_payment_required`/.test(completedBullet) || !/`paid`/.test(completedBullet)) {
+        fail(
+          `Worker & Stripe docs parity (${webhookPath} -> ${workersReadmePath})`,
+          `${workersReadmePath} Step 4 \`checkout.session.completed\` bullet must document both \`paid\` and \`no_payment_required\` fulfillment (matching isFulfillable in ${webhookPath})`
+        );
+        hadFailure = true;
+      }
+      if (/books Umami revenue[^.\n]*only once `payment_status` is `paid`/i.test(completedBullet)) {
+        fail(
+          `Worker & Stripe docs parity (${webhookPath} -> ${workersReadmePath})`,
+          `${workersReadmePath} Step 4 still claims \`checkout.session.completed\` fulfills only once \`payment_status\` is \`paid\`, contradicting isFulfillable in ${webhookPath}`
+        );
+        hadFailure = true;
+      }
+      if (
+        !/Umami[\s\S]{0,80}`Order Paid`[\s\S]{0,80}\*\*?only\*\*?[\s\S]{0,60}`paid`/i.test(
+          completedBullet
+        )
+      ) {
+        fail(
+          `Worker & Stripe docs parity (${webhookPath} -> ${workersReadmePath})`,
+          `${workersReadmePath} Step 4 \`checkout.session.completed\` bullet must state that Umami \`Order Paid\` revenue books only for \`paid\` sessions (matching reportRevenue in ${webhookPath})`
+        );
+        hadFailure = true;
+      }
+    }
+  }
+
+  // Verify docs/STRIPE-MIGRATION.md Section 6 aligns with isFulfillable and reportRevenue
+  const migrationSection6 = extractMarkdownSection(
+    migrationDoc,
+    /^### 6\. Fulfillment = Stripe webhook, NOT the redirect\b/m,
+    /^##\s+/m
+  );
+  if (!migrationSection6) {
+    fail(
+      `Worker & Stripe docs parity (${webhookPath} -> ${migrationDocPath})`,
+      `missing "### 6. Fulfillment = Stripe webhook, NOT the redirect" section in ${migrationDocPath}`
+    );
+    hadFailure = true;
+  } else {
+    if (!/`no_payment_required`/.test(migrationSection6)) {
+      fail(
+        `Worker & Stripe docs parity (${webhookPath} -> ${migrationDocPath})`,
+        `${migrationDocPath} Section 6 must document \`no_payment_required\` fulfillment alongside \`paid\` orders (matching isFulfillable in ${webhookPath})`
+      );
+      hadFailure = true;
+    }
+    if (!/`Order Paid`[\s\S]{0,80}only[\s\S]{0,40}`paid`/i.test(migrationSection6)) {
+      fail(
+        `Worker & Stripe docs parity (${webhookPath} -> ${migrationDocPath})`,
+        `${migrationDocPath} Section 6 must keep \`Order Paid\` revenue scoped only to \`paid\` orders (matching reportRevenue in ${webhookPath})`
+      );
+      hadFailure = true;
+    }
+  }
+
+  // 2) Non-vacuous extraction of backend.base_url from admin/config.yml vs workers/README.md CMS Step 4
+  const baseUrl = extractBackendBaseUrl(adminConfigSrc);
+  if (!baseUrl) {
+    fail(
+      `Worker & Stripe docs parity (${adminConfigPath} -> ${workersReadmePath})`,
+      `could not extract backend.base_url from ${adminConfigPath}`
+    );
+    hadFailure = true;
+  } else {
+    const cmsSection = extractMarkdownSection(
+      workersReadme,
+      /^## Sign-in Worker \(CMS login\)/m,
+      /^##\s+/m
+    );
+    if (!cmsSection) {
+      fail(
+        `Worker & Stripe docs parity (${adminConfigPath} -> ${workersReadmePath})`,
+        `missing "## Sign-in Worker (CMS login)" section in ${workersReadmePath}`
+      );
+      hadFailure = true;
+    } else if (/^https:\/\//i.test(baseUrl) && !/YOUR-SUBDOMAIN/i.test(baseUrl)) {
+      if (/YOUR-SUBDOMAIN/i.test(cmsSection)) {
+        fail(
+          `Worker & Stripe docs parity (${adminConfigPath} -> ${workersReadmePath})`,
+          `stale \`YOUR-SUBDOMAIN\` placeholder instruction in ${workersReadmePath} contradicts live backend.base_url (${baseUrl}) committed in ${adminConfigPath}`
+        );
+        hadFailure = true;
+      }
+      if (!cmsSection.includes(baseUrl)) {
+        fail(
+          `Worker & Stripe docs parity (${adminConfigPath} -> ${workersReadmePath})`,
+          `${workersReadmePath} Sign-in Worker section must reference the committed backend.base_url (${baseUrl}) from ${adminConfigPath}`
+        );
+        hadFailure = true;
+      }
+    }
+  }
+
+  // 3) Direct environment variable link in docs/STRIPE-MIGRATION.md (no circular DEVELOPMENT.md 8a hop)
+  if (
+    /DEVELOPMENT\.md[^\n]{0,160}(?:section\s+8a|environment\s+variable)/i.test(migrationDoc) ||
+    /section\s+8a[^\n]{0,160}DEVELOPMENT\.md/i.test(migrationDoc)
+  ) {
+    fail(
+      `Worker & Stripe docs parity (${workersReadmePath} -> ${migrationDocPath})`,
+      `${migrationDocPath} must not route environment variable readers through docs/DEVELOPMENT.md section 8a; link directly to ${workersReadmePath}#3-set-the-secrets`
+    );
+    hadFailure = true;
+  }
+  if (!migrationDoc.includes("../workers/README.md#3-set-the-secrets")) {
+    fail(
+      `Worker & Stripe docs parity (${workersReadmePath} -> ${migrationDocPath})`,
+      `${migrationDocPath} must link environment variable setup directly to ../workers/README.md#3-set-the-secrets`
+    );
+    hadFailure = true;
+  }
+  if (!migrationDoc.includes("workers/wrangler.toml")) {
+    fail(
+      `Worker & Stripe docs parity (workers/wrangler.toml -> ${migrationDocPath})`,
+      `${migrationDocPath} must reference workers/wrangler.toml for [vars] environment variables`
+    );
+    hadFailure = true;
+  }
+
+  if (!hadFailure) {
+    ok(
+      `Worker & Stripe docs parity: isFulfillable/reportRevenue (${webhookPath}), backend.base_url (${baseUrl} in ${adminConfigPath}), and direct env-var links match across ${workersReadmePath} and ${migrationDocPath}`
+    );
+  }
+}
+
+/**
+ * Runs all thirty-two zero-dependency code-to-documentation parity checks.
  *
  * @param {string} root
  * @param {{ ok: Function, fail: Function }} reporters
@@ -6993,6 +7268,7 @@ function runDocParityChecks(root, reporters) {
   checkProjectQuizAndRitualParity(root, reporters);
   checkDeveloperGuidesFontShippingCmsParity(root, reporters);
   checkLocalQaAndHooksParity(root, reporters);
+  checkWorkerStripeDocsParity(root, reporters);
   // workers/wrangler.toml.example was retired in favor of single-source
   // workers/wrangler.toml + repo-hygiene's runWorkerConfigHygiene check.
 }
@@ -7033,5 +7309,6 @@ module.exports = {
   checkProjectQuizAndRitualParity,
   checkDeveloperGuidesFontShippingCmsParity,
   checkLocalQaAndHooksParity,
+  checkWorkerStripeDocsParity,
   runDocParityChecks
 };

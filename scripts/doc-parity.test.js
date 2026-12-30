@@ -111,7 +111,8 @@ const liveChecks = [
     "Developer guides font, shipping, and CMS parity",
     docParity.checkDeveloperGuidesFontShippingCmsParity
   ],
-  ["Local QA & git hooks parity", docParity.checkLocalQaAndHooksParity]
+  ["Local QA & git hooks parity", docParity.checkLocalQaAndHooksParity],
+  ["Worker & Stripe docs parity", docParity.checkWorkerStripeDocsParity]
 ];
 
 liveChecks.forEach(([name, checkFn]) => {
@@ -3811,7 +3812,208 @@ test("detects drift between package.json qa:local, test.yml, run-launch-checks.c
   });
 });
 
-test("node scripts/qa-check.js --hygiene-only runs all 31 parity checks and exits 0", () => {
+test("Worker & Stripe docs parity passes on clean fixture and rejects doc drift and vacuous sources", () => {
+  function seedWorkerStripeFixture(dir) {
+    [
+      "workers/routes/stripe-webhook.js",
+      "workers/README.md",
+      "admin/config.yml",
+      "docs/STRIPE-MIGRATION.md"
+    ].forEach((rel) => copyRel(dir, rel));
+  }
+
+  // Positive fixture passes
+  withTempDir((dir) => {
+    seedWorkerStripeFixture(dir);
+    const c = makeCollector();
+    docParity.checkWorkerStripeDocsParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(c.oks.length >= 1, "expected passing assertion");
+  });
+
+  // Drift 1a: workers/README.md Step 4 drops no_payment_required from checkout.session.completed
+  withTempDir((dir) => {
+    seedWorkerStripeFixture(dir);
+    const readmeFile = path.join(dir, "workers/README.md");
+    const src = fs.readFileSync(readmeFile, "utf8");
+    const mutated = src.replace(
+      "when `payment_status` is `paid` or `no_payment_required` (100%\n  gift-card orders). Umami `Order Paid` revenue is booked **only** when\n  `payment_status` is `paid` (skipping `no_payment_required` so gift-card\n  revenue is not double-counted).",
+      "and books Umami revenue — only once `payment_status` is `paid`."
+    );
+    assert.notStrictEqual(mutated, src, "Step 4 drift mutator must apply");
+    fs.writeFileSync(readmeFile, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkWorkerStripeDocsParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/routes/stripe-webhook.js") &&
+          f.includes("no_payment_required") &&
+          f.includes("workers/README.md")
+      ),
+      "expected no_payment_required drift failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 1b: workers/README.md Step 4 drops paid-only Umami Order Paid revenue distinction
+  withTempDir((dir) => {
+    seedWorkerStripeFixture(dir);
+    const readmeFile = path.join(dir, "workers/README.md");
+    const src = fs.readFileSync(readmeFile, "utf8");
+    const mutated = src.replace(
+      "Umami `Order Paid` revenue is booked **only** when\n  `payment_status` is `paid`",
+      "Umami analytics revenue is booked on all fulfilled orders"
+    );
+    assert.notStrictEqual(mutated, src, "Umami revenue mutator must apply");
+    fs.writeFileSync(readmeFile, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkWorkerStripeDocsParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/routes/stripe-webhook.js") &&
+          f.includes("Order Paid") &&
+          f.includes("workers/README.md")
+      ),
+      "expected Order Paid revenue drift failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 1c: docs/STRIPE-MIGRATION.md drops no_payment_required from Section 6
+  withTempDir((dir) => {
+    seedWorkerStripeFixture(dir);
+    const migrationFile = path.join(dir, "docs/STRIPE-MIGRATION.md");
+    const src = fs.readFileSync(migrationFile, "utf8");
+    const mutated = src.replace(/`no_payment_required`/g, "gift-card");
+    assert.notStrictEqual(mutated, src, "STRIPE-MIGRATION.md fulfillment mutator must apply");
+    fs.writeFileSync(migrationFile, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkWorkerStripeDocsParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/routes/stripe-webhook.js") &&
+          f.includes("no_payment_required") &&
+          f.includes("docs/STRIPE-MIGRATION.md")
+      ),
+      "expected STRIPE-MIGRATION.md no_payment_required failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 2: workers/README.md CMS Step 4 reintroduces YOUR-SUBDOMAIN placeholder
+  withTempDir((dir) => {
+    seedWorkerStripeFixture(dir);
+    const readmeFile = path.join(dir, "workers/README.md");
+    const src = fs.readFileSync(readmeFile, "utf8");
+    const mutated = src.replace(
+      "`admin/config.yml` already commits the live",
+      "put the Worker URL into `admin/config.yml` (replace the `YOUR-SUBDOMAIN` placeholder), live"
+    );
+    assert.notStrictEqual(mutated, src, "YOUR-SUBDOMAIN mutator must apply");
+    fs.writeFileSync(readmeFile, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkWorkerStripeDocsParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("admin/config.yml") &&
+          f.includes("YOUR-SUBDOMAIN") &&
+          f.includes("workers/README.md")
+      ),
+      "expected YOUR-SUBDOMAIN drift failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 3a: docs/STRIPE-MIGRATION.md routes env vars back through docs/DEVELOPMENT.md section 8a
+  withTempDir((dir) => {
+    seedWorkerStripeFixture(dir);
+    const migrationFile = path.join(dir, "docs/STRIPE-MIGRATION.md");
+    const src = fs.readFileSync(migrationFile, "utf8");
+    const mutated = src.replace(
+      '[`workers/README.md` Step 3 ("Set the secrets")](../workers/README.md#3-set-the-secrets)\n  alongside `[vars]` in [`workers/wrangler.toml`](../workers/wrangler.toml)',
+      "[`docs/DEVELOPMENT.md` section 8a](./DEVELOPMENT.md)"
+    );
+    assert.notStrictEqual(mutated, src, "circular env var link mutator must apply");
+    fs.writeFileSync(migrationFile, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkWorkerStripeDocsParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("docs/STRIPE-MIGRATION.md") &&
+          f.includes("DEVELOPMENT.md") &&
+          f.includes("workers/README.md")
+      ),
+      "expected circular DEVELOPMENT.md link failure: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some(
+        (f) => f.includes("docs/STRIPE-MIGRATION.md") && f.includes("workers/wrangler.toml")
+      ),
+      "expected missing workers/wrangler.toml failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Vacuous extraction 1: removing isFulfillable from stripe-webhook.js fails loudly
+  withTempDir((dir) => {
+    seedWorkerStripeFixture(dir);
+    const webhookFile = path.join(dir, "workers/routes/stripe-webhook.js");
+    const src = fs.readFileSync(webhookFile, "utf8");
+    const mutated = src.replace(
+      "function isFulfillable(session)",
+      "function removedHelper(session)"
+    );
+    assert.notStrictEqual(mutated, src, "isFulfillable vacuous mutator must apply");
+    fs.writeFileSync(webhookFile, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkWorkerStripeDocsParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) => f.includes("workers/routes/stripe-webhook.js") && f.includes("isFulfillable")
+      ),
+      "expected vacuous isFulfillable failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Vacuous extraction 2: removing reportRevenue from stripe-webhook.js fails loudly
+  withTempDir((dir) => {
+    seedWorkerStripeFixture(dir);
+    const webhookFile = path.join(dir, "workers/routes/stripe-webhook.js");
+    const src = fs.readFileSync(webhookFile, "utf8");
+    const mutated = src.replace(
+      "async function reportRevenue(session, env, ctx)",
+      "async function removedAnalytics(session, env, ctx)"
+    );
+    assert.notStrictEqual(mutated, src, "reportRevenue vacuous mutator must apply");
+    fs.writeFileSync(webhookFile, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkWorkerStripeDocsParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) => f.includes("workers/routes/stripe-webhook.js") && f.includes("reportRevenue")
+      ),
+      "expected vacuous reportRevenue failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Vacuous extraction 3: removing backend.base_url from admin/config.yml fails loudly
+  withTempDir((dir) => {
+    seedWorkerStripeFixture(dir);
+    const configFile = path.join(dir, "admin/config.yml");
+    const src = fs.readFileSync(configFile, "utf8");
+    const mutated = src.replace(/^\s+base_url:.*\n/m, "");
+    assert.notStrictEqual(mutated, src, "backend.base_url vacuous mutator must apply");
+    fs.writeFileSync(configFile, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkWorkerStripeDocsParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("admin/config.yml") && f.includes("backend.base_url")),
+      "expected vacuous backend.base_url failure: " + c.fails.join("; ")
+    );
+  });
+});
+
+test("node scripts/qa-check.js --hygiene-only runs all 32 parity checks and exits 0", () => {
   const res = spawnSync(process.execPath, [QA_CHECK, "--hygiene-only"], {
     cwd: ROOT,
     encoding: "utf8"
@@ -3850,7 +4052,8 @@ test("node scripts/qa-check.js --hygiene-only runs all 31 parity checks and exit
       res.stdout.includes("Worker runtime contract parity") &&
       res.stdout.includes("Project quiz and ritual parity") &&
       res.stdout.includes("Developer guides font, shipping, and CMS parity") &&
-      res.stdout.includes("Local QA & git hooks parity"),
+      res.stdout.includes("Local QA & git hooks parity") &&
+      res.stdout.includes("Worker & Stripe docs parity"),
     "expected all parity checks in --hygiene-only output"
   );
 });
