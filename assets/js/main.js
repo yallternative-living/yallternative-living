@@ -119,7 +119,7 @@
     return utils.loadModule(name, globalName, { v: "2.0" });
   }
 
-  var cssLoads = Object.create(null);
+  var ensureCssLoads = Object.create(null);
   function ensureCss(href, opts, cb) {
     if (typeof opts === "function") {
       cb = opts;
@@ -139,13 +139,13 @@
       (head.querySelector && head.querySelector(sel)) ||
       (doc.querySelector && doc.querySelector(sel)) ||
       null;
-    var entry = cssLoads[href];
+    var entry = ensureCssLoads[href];
     if (el && ((entry && entry.st === 2) || el.sheet || (el.dataset && el.dataset.ylLoaded))) {
-      cssLoads[href] = { st: 2, cbs: [] };
+      ensureCssLoads[href] = { st: 2, cbs: [] };
       if (typeof cb === "function") cb();
       return;
     }
-    if (!entry) entry = cssLoads[href] = { st: 0, cbs: [] };
+    if (!entry) entry = ensureCssLoads[href] = { st: 0, cbs: [] };
     if (typeof cb === "function") entry.cbs.push(cb);
     if (entry.st === 1 && el) return;
     entry.st = 1;
@@ -166,7 +166,7 @@
       if (ok) {
         if (el.dataset) el.dataset.ylLoaded = "1";
       } else {
-        if (cssLoads[href] === entry) delete cssLoads[href];
+        if (ensureCssLoads[href] === entry) delete ensureCssLoads[href];
         if (el.parentNode) el.parentNode.removeChild(el);
       }
       var cbs = entry.cbs.splice(0);
@@ -192,6 +192,49 @@
       if (isNew) head.appendChild(el);
       done(true);
     }
+  }
+
+  var lazyCssLoads = {};
+  function loadLazyStylesheet(nameOrHref) {
+    if (typeof document === "undefined" || typeof document.createElement !== "function") {
+      return Promise.resolve();
+    }
+    var isHref = nameOrHref.indexOf("/") === 0;
+    var href = isHref ? nameOrHref : "/assets/css/" + nameOrHref + ".css?v=2.0";
+    if (isHref && typeof document.querySelector === "function") {
+      var preExisting =
+        document.querySelector('link[rel="stylesheet"][href="' + href + '"]') ||
+        document.querySelector('link[rel="stylesheet"][href*="' + href.replace(/^\//, "") + '"]');
+      if (preExisting) return lazyCssLoads[href] || Promise.resolve();
+    }
+    var parent = document.head || document.body || document.documentElement;
+    if (!parent) return Promise.resolve();
+    return (lazyCssLoads[href] =
+      lazyCssLoads[href] ||
+      new Promise(function (resolve, reject) {
+        var existing =
+          typeof document.querySelector === "function"
+            ? document.querySelector('link[rel="stylesheet"][href="' + href + '"]')
+            : null;
+        if (existing && existing.sheet) {
+          resolve();
+          return;
+        }
+        var link = existing || document.createElement("link");
+        link.onload = function () {
+          resolve();
+        };
+        link.onerror = function (e) {
+          lazyCssLoads[href] = null;
+          if (link.parentNode) link.parentNode.removeChild(link);
+          reject(e || new Error("Stylesheet load failed"));
+        };
+        if (!existing) {
+          link.rel = "stylesheet";
+          link.href = href;
+          parent.appendChild(link);
+        }
+      }));
   }
 
   function notifyLazyLoadError(msg) {
@@ -7781,10 +7824,16 @@
   }
 
   function loadApothecaryQuiz() {
-    if (apothecaryQuiz) return Promise.resolve(apothecaryQuiz);
-    return loadLazyModule("apothecary-quiz", "YL_APOTHECARY_QUIZ").then(function (fn) {
-      return ensureApothecaryQuiz(fn);
-    });
+    var modPromise = apothecaryQuiz
+      ? Promise.resolve(apothecaryQuiz)
+      : loadLazyModule("apothecary-quiz", "YL_APOTHECARY_QUIZ").then(function (fn) {
+          return ensureApothecaryQuiz(fn);
+        });
+    return Promise.all([modPromise, loadLazyStylesheet("/assets/css/quiz.css")]).then(
+      function (results) {
+        return results[0];
+      }
+    );
   }
 
   function initApothecaryQuizLazy() {
@@ -8728,7 +8777,8 @@
         wishUndoState = null;
         wishStatusMessage = "";
         cachedTheme = null;
-        cssLoads = Object.create(null);
+        ensureCssLoads = Object.create(null);
+        lazyCssLoads = {};
         utils?.resetProductMapCache?.();
         if (globalSearch && globalSearch._reset) globalSearch._reset();
         if (browsingExtras && browsingExtras._reset) browsingExtras._reset();

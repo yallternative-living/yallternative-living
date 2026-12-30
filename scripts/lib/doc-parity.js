@@ -6190,11 +6190,18 @@ function checkProjectQuizAndRitualParity(root, { ok, fail }) {
     return;
   }
 
-  // 5) Non-vacuous shop.html asset loading check
-  if (!/<link\b[^>]*href=["']assets\/css\/quiz\.css(?:\?[^"']*)?["']/i.test(shopHtmlSrc)) {
+  // 5) Non-vacuous shop.html / main.js asset loading check
+  if (/<link\b[^>]*href=["']\/?assets\/css\/quiz\.css(?:\?[^"']*)?["']/i.test(shopHtmlSrc)) {
     fail(
       `Project quiz and ritual parity (${shopHtmlPath} -> ${docPath})`,
-      `could not locate assets/css/quiz.css stylesheet link in ${shopHtmlPath}`
+      `unexpected eager assets/css/quiz.css stylesheet link in ${shopHtmlPath} (expected lazy load via ${mainPath})`
+    );
+    return;
+  }
+  if (!/["']\/?assets\/css\/quiz\.css(?:\?[^"']*)?["']/.test(mainCodeOnly)) {
+    fail(
+      `Project quiz and ritual parity (${mainPath} -> ${docPath})`,
+      `could not locate lazy assets/css/quiz.css stylesheet loader in ${mainPath}`
     );
     return;
   }
@@ -6254,7 +6261,7 @@ function checkProjectQuizAndRitualParity(root, { ok, fail }) {
 
   // 6d) Require current contract tokens in PROJECT.md
   const requiredTokens = [
-    { token: "assets/css/quiz.css", source: `${quizCssPath}, ${shopHtmlPath}` },
+    { token: "assets/css/quiz.css", source: `${quizCssPath}, ${mainPath}` },
     { token: "assets/js/quiz-data.js", source: `${buildPath}, ${shopHtmlPath}` },
     { token: "RUNTIME_QUIZ_KEYS", source: buildPath }
   ];
