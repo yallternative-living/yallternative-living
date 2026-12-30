@@ -519,6 +519,7 @@ CREATE TABLE IF NOT EXISTS order_claims (
 );
 CREATE INDEX IF NOT EXISTS order_claims_session ON order_claims (session_id, created_at);
 CREATE INDEX IF NOT EXISTS order_claims_email_hash ON order_claims (email_hash, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS order_claims_active_unique ON order_claims (session_id, claim_type) WHERE status NOT IN ('resolved', 'closed', 'rejected');
 
 -- ---------------------------------------------------------------------------
 -- v13 (2026-12-24): promo_redemptions -- D1 redemption tracking for promo
@@ -568,6 +569,7 @@ CREATE TABLE IF NOT EXISTS order_change_requests (
 CREATE INDEX IF NOT EXISTS order_change_requests_session ON order_change_requests (session_id, created_at);
 CREATE INDEX IF NOT EXISTS order_change_requests_email_hash ON order_change_requests (email_hash, created_at);
 CREATE INDEX IF NOT EXISTS order_change_requests_status ON order_change_requests (status, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS order_change_requests_active_unique ON order_change_requests (session_id) WHERE status NOT IN ('resolved', 'closed', 'rejected', 'completed');
 
 -- ---------------------------------------------------------------------------
 -- v16 (2026-12-25): email_topic_preferences -- per-topic opt-in / opt-out

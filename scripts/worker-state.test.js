@@ -623,21 +623,23 @@ async function testRateLimit() {
 
   const doEnv = { RATE_LIMIT_COUNTER: makeNamespace(RateLimitCounter) };
   const outcomes = [];
-  for (let i = 0; i < 4; i++) {
-    outcomes.push(await checkRateLimit(doEnv, "9.9.9.9", { limit: 3, period: 60 }));
-  }
-  eq(
-    outcomes.map((o) => o.success),
-    [true, true, true, false],
-    "the Durable Object fallback counts exactly and refuses over the limit"
-  );
-  eq(outcomes[0].source, "durable-object", "the fallback reports its source");
-  eq(outcomes[2].remaining, 0, "remaining reaches zero on the last allowed request");
-  eq(
-    (await checkRateLimit(doEnv, "8.8.8.8", { limit: 3, period: 60 })).success,
-    true,
-    "a different key gets its own counter"
-  );
+  await withFrozenNow(1_700_000_000_000, async () => {
+    for (let i = 0; i < 4; i++) {
+      outcomes.push(await checkRateLimit(doEnv, "9.9.9.9", { limit: 3, period: 60 }));
+    }
+    eq(
+      outcomes.map((o) => o.success),
+      [true, true, true, false],
+      "the Durable Object fallback counts exactly and refuses over the limit"
+    );
+    eq(outcomes[0].source, "durable-object", "the fallback reports its source");
+    eq(outcomes[2].remaining, 0, "remaining reaches zero on the last allowed request");
+    eq(
+      (await checkRateLimit(doEnv, "8.8.8.8", { limit: 3, period: 60 })).success,
+      true,
+      "a different key gets its own counter"
+    );
+  });
 
   const counterCtx = makeDurableCtx();
   const counter = new RateLimitCounter(counterCtx, {});
@@ -1612,6 +1614,17 @@ async function makeRouteEnv(overrides = {}) {
   };
 }
 
+/** Pin Date.now() to a fixed instant for fixed-window rate-limit loops, always restoring it. */
+async function withFrozenNow(ms, fn) {
+  const original = Date.now;
+  Date.now = () => ms;
+  try {
+    return await fn();
+  } finally {
+    Date.now = original;
+  }
+}
+
 /** Swap global.fetch for a recorder, run `fn`, always put it back. */
 async function withFetch(handler, fn) {
   const original = global.fetch;
@@ -1777,35 +1790,37 @@ async function testBalanceRoute() {
   // that must be refused.
   const limited = await makeRouteEnv();
   let statuses = [];
-  for (let i = 0; i < 12; i++) {
-    const res = await worker.fetch(
+  await withFrozenNow(1_700_000_000_000, async () => {
+    for (let i = 0; i < 12; i++) {
+      const res = await worker.fetch(
+        post(
+          "/api/gift-card-balance",
+          { code: "YALL-RATE-RATE-RATE" },
+          { "X-Forwarded-For": "203.0.113.9" }
+        ),
+        limited,
+        noCtx
+      );
+      statuses.push(res.status);
+    }
+    eq(
+      statuses.slice(0, 10).every((s) => s === 404),
+      true,
+      "the first ten lookups are answered"
+    );
+    eq(statuses.slice(10), [429, 429], "the eleventh and twelfth are rate-limited");
+
+    const otherIp = await worker.fetch(
       post(
         "/api/gift-card-balance",
         { code: "YALL-RATE-RATE-RATE" },
-        { "X-Forwarded-For": "203.0.113.9" }
+        { "X-Forwarded-For": "198.51.100.4" }
       ),
       limited,
       noCtx
     );
-    statuses.push(res.status);
-  }
-  eq(
-    statuses.slice(0, 10).every((s) => s === 404),
-    true,
-    "the first ten lookups are answered"
-  );
-  eq(statuses.slice(10), [429, 429], "the eleventh and twelfth are rate-limited");
-
-  const otherIp = await worker.fetch(
-    post(
-      "/api/gift-card-balance",
-      { code: "YALL-RATE-RATE-RATE" },
-      { "X-Forwarded-For": "198.51.100.4" }
-    ),
-    limited,
-    noCtx
-  );
-  eq(otherIp.status, 404, "the limit is per IP, not global");
+    eq(otherIp.status, 404, "the limit is per IP, not global");
+  });
 
   const unbound = await makeRouteEnv({ GIFT_CARD_LEDGER: undefined });
   const guarded = await worker.fetch(
@@ -2806,19 +2821,21 @@ async function testOrderStatusRoute() {
   // 5 a minute per IP.
   const limited = await makeRouteEnv();
   const statuses = [];
-  await withFetch(stripe, async () => {
-    for (let i = 0; i < 7; i++) {
-      const res = await worker.fetch(
-        post(
-          "/api/order-status",
-          { sessionId: "cs_does_not_exist_00", email: "a@b.com" },
-          { "X-Forwarded-For": "203.0.113.55" }
-        ),
-        limited,
-        noCtx
-      );
-      statuses.push(res.status);
-    }
+  await withFrozenNow(1_700_000_000_000, async () => {
+    await withFetch(stripe, async () => {
+      for (let i = 0; i < 7; i++) {
+        const res = await worker.fetch(
+          post(
+            "/api/order-status",
+            { sessionId: "cs_does_not_exist_00", email: "a@b.com" },
+            { "X-Forwarded-For": "203.0.113.55" }
+          ),
+          limited,
+          noCtx
+        );
+        statuses.push(res.status);
+      }
+    });
   });
   eq(
     statuses.slice(0, 5).every((s) => s === 404),
