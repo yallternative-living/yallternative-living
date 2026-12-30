@@ -114,11 +114,22 @@ assert(
 // A smoke test that cannot go red is not a gate.
 const scratchRoot = fs.mkdtempSync(path.join(os.tmpdir(), "yl-smoke-negative-"));
 try {
+  const excludedPrefixes = [
+    "dist",
+    "assets/img-optimized",
+    "docs",
+    ".agents",
+    ".claude",
+    ".github"
+  ];
   fs.cpSync(ROOT, scratchRoot, {
     recursive: true,
     filter: (src) => {
       const base = path.basename(src);
-      return base !== "node_modules" && base !== ".git";
+      if (base === "node_modules" || base === ".git") return false;
+      const rel = path.relative(ROOT, src).split(path.sep).join("/");
+      if (!rel) return true;
+      return !excludedPrefixes.some((prefix) => rel === prefix || rel.startsWith(prefix + "/"));
     }
   });
 

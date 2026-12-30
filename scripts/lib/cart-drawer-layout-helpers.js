@@ -43,10 +43,15 @@
  */
 
 const path = require("path");
-const { launchBrowser } = require("./lib/puppeteer-launch.js");
-const { createStaticServer, listenLoopback } = require("./serve.js");
+const { AsyncLocalStorage } = require("async_hooks");
+const { launchBrowser } = require("./puppeteer-launch.js");
+const { createStaticServer, listenLoopback } = require("../serve.js");
 
-const ROOT = path.resolve(__dirname, "..");
+const ROOT = path.resolve(__dirname, "../..");
+const poolOverride = Number(process.env.INTEGRATION_POOL_CONCURRENCY);
+const CONCURRENCY =
+  Number.isInteger(poolOverride) && poolOverride >= 1 ? poolOverride : process.env.CI ? 2 : 3;
+const reporterStore = new AsyncLocalStorage();
 
 const VIEWPORTS = [
   [667, 375],
@@ -67,7 +72,75 @@ let passed = 0;
 let failed = 0;
 const errors = [];
 
+function createReporter() {
+  const logs = [];
+  let taskPassed = 0;
+  let taskFailed = 0;
+  const taskErrors = [];
+  return {
+    logs,
+    errors: taskErrors,
+    fatal: null,
+    get passed() {
+      return taskPassed;
+    },
+    get failed() {
+      return taskFailed;
+    },
+    record(desc, ok, extra = "") {
+      if (ok) {
+        taskPassed++;
+        logs.push({ level: "log", text: `  ✓ ${desc}` });
+      } else {
+        taskFailed++;
+        const msg = `  ✗ ${desc}${extra ? " -- " + extra : ""}`;
+        logs.push({ level: "error", text: msg });
+        taskErrors.push(msg);
+      }
+    }
+  };
+}
+
+function emitReport(rep) {
+  if (!rep) return;
+  for (const entry of rep.logs) {
+    if (entry.level === "error") console.error(entry.text);
+    else console.log(entry.text);
+  }
+  passed += rep.passed;
+  failed += rep.failed;
+  errors.push(...rep.errors);
+  if (rep.fatal) throw rep.fatal;
+}
+
+async function runPool(tasks, concurrency) {
+  const results = new Map();
+  let nextIdx = 0;
+  const worker = async () => {
+    while (nextIdx < tasks.length) {
+      const task = tasks[nextIdx++];
+      const rep = createReporter();
+      await reporterStore.run(rep, async () => {
+        try {
+          await task.fn();
+        } catch (err) {
+          rep.fatal = err;
+        }
+      });
+      results.set(task.slot, rep);
+    }
+  };
+  const count = Math.max(1, Math.min(concurrency, tasks.length));
+  await Promise.all(Array.from({ length: count }, () => worker()));
+  return results;
+}
+
 function check(desc, ok, extra = "") {
+  const rep = reporterStore.getStore();
+  if (rep) {
+    rep.record(desc, ok, extra);
+    return;
+  }
   if (ok) {
     passed++;
     console.log(`  ✓ ${desc}`);
@@ -79,65 +152,130 @@ function check(desc, ok, extra = "") {
   }
 }
 
-async function openCartPage(browser, base, width, height) {
-  const page = await browser.newPage();
-  await page.setViewport({
-    width,
-    height,
-    deviceScaleFactor: 1,
-    isMobile: width < 800,
-    hasTouch: width < 800
-  });
-  await page.evaluateOnNewDocument(() => {
-    try {
-      localStorage.clear();
-    } catch {
-      /* ignore */
-    }
-  });
-  await page.setRequestInterception(true);
-  page.on("request", (req) => {
-    const url = req.url();
-    if (url.startsWith(base + "/api/")) {
-      req
-        .respond({
-          status: 200,
-          contentType: "application/json",
-          body: JSON.stringify({ stock: {} })
-        })
-        .catch(() => {});
+async function closePageAndContext(page) {
+  if (!page) return;
+  try {
+    const ctx = page.browserContext();
+    if (ctx && typeof ctx.close === "function") {
+      await ctx.close();
       return;
     }
-    const local = url.startsWith(base) || url.startsWith("data:");
-    (local ? req.continue() : req.abort("blockedbyclient")).catch(() => {});
+  } catch {
+    /* ignore */
+  }
+  await page.close().catch(() => {});
+}
+
+async function waitForDrawerSettled(page) {
+  await page
+    .waitForFunction(
+      () => {
+        const d = document.getElementById("yl-cart-drawer");
+        return !!d && d.getBoundingClientRect().right <= window.innerWidth + 1;
+      },
+      { timeout: 1500 }
+    )
+    .catch(() => {});
+  await page.evaluate(async () => {
+    const d = document.getElementById("yl-cart-drawer");
+    const anims = [];
+    const seen = new Set();
+    const addFinite = (anim) => {
+      if (!anim || seen.has(anim)) return;
+      if (!Number.isFinite(anim.effect?.getTiming().iterations)) return;
+      seen.add(anim);
+      anims.push(anim);
+    };
+    if (d && typeof d.getAnimations === "function") {
+      for (const a of d.getAnimations({ subtree: true })) addFinite(a);
+    }
+    if (typeof document.getAnimations === "function") {
+      for (const a of document.getAnimations()) {
+        const target = a.effect && a.effect.target;
+        const isBackdrop = a.effect && a.effect.pseudoElement === "::backdrop";
+        if (d && (isBackdrop || (target && (target === d || d.contains(target))))) addFinite(a);
+      }
+    }
+    if (anims.length) {
+      let timerId;
+      await Promise.race([
+        Promise.allSettled(anims.map((a) => a.finished)),
+        new Promise((r) => {
+          timerId = setTimeout(r, 1500);
+        })
+      ]);
+      if (timerId !== undefined) clearTimeout(timerId);
+    }
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
   });
-  await page.goto(base + "/index.html", { waitUntil: "networkidle2", timeout: 45000 });
-  await page.waitForFunction(() => window.YLCart && typeof window.YLCart.addItem === "function", {
-    timeout: 10000
-  });
-  await page.evaluate((markets) => {
-    /* The three footer features under test are CMS switches; pin them on so
-       a content edit cannot quietly turn this suite into a no-op. Also pin
-       future fixture markets so the pick-up checkbox renders whatever
-       events.json holds on the day this runs. */
-    const site = (window.YL_CONTENT = window.YL_CONTENT || {});
-    site.site = site.site || {};
-    site.site.enableLocalPickup = true;
-    site.site.enableGiftOrders = true;
-    site.site.enablePromoCodes = true;
-    window.YL_EVENTS = window.YL_EVENTS || {};
-    window.YL_EVENTS.upcoming = markets;
-    window.YLCart.addItem({ id: "miracle-balm", name: "Miracle Balm", price: 14, qty: 1 });
-    window.YLCart.addItem({ id: "sleep-salve", name: "Sleep Salve", price: 14, qty: 1 });
-    window.YLCart.open();
-  }, FIXTURE_MARKETS);
-  await page.waitForSelector("#yl-cart-drawer .yl-cart-foot-dock .yl-cart-checkout", {
-    visible: true,
-    timeout: 10000
-  });
-  // Let the 0.32s slide-in finish before measuring anything.
-  await new Promise((r) => setTimeout(r, 700));
-  return page;
+}
+
+async function openCartPage(browser, base, width, height) {
+  const context = await browser.createBrowserContext();
+  let page;
+  try {
+    page = await context.newPage();
+    await page.setViewport({
+      width,
+      height,
+      deviceScaleFactor: 1,
+      isMobile: width < 800,
+      hasTouch: width < 800
+    });
+    await page.evaluateOnNewDocument(() => {
+      try {
+        localStorage.clear();
+      } catch {
+        /* ignore */
+      }
+    });
+    await page.setRequestInterception(true);
+    page.on("request", (req) => {
+      const url = req.url();
+      if (url.startsWith(base + "/api/")) {
+        req
+          .respond({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({ stock: {} })
+          })
+          .catch(() => {});
+        return;
+      }
+      const local = url.startsWith(base) || url.startsWith("data:");
+      (local ? req.continue() : req.abort("blockedbyclient")).catch(() => {});
+    });
+    await page.goto(base + "/index.html", { waitUntil: "networkidle2", timeout: 45000 });
+    await page.waitForFunction(() => window.YLCart && typeof window.YLCart.addItem === "function", {
+      timeout: 10000
+    });
+    await page.evaluate((markets) => {
+      /* The three footer features under test are CMS switches; pin them on so
+         a content edit cannot quietly turn this suite into a no-op. Also pin
+         future fixture markets so the pick-up checkbox renders whatever
+         events.json holds on the day this runs. */
+      const site = (window.YL_CONTENT = window.YL_CONTENT || {});
+      site.site = site.site || {};
+      site.site.enableLocalPickup = true;
+      site.site.enableGiftOrders = true;
+      site.site.enablePromoCodes = true;
+      window.YL_EVENTS = window.YL_EVENTS || {};
+      window.YL_EVENTS.upcoming = markets;
+      window.YLCart.addItem({ id: "miracle-balm", name: "Miracle Balm", price: 14, qty: 1 });
+      window.YLCart.addItem({ id: "sleep-salve", name: "Sleep Salve", price: 14, qty: 1 });
+      window.YLCart.open();
+    }, FIXTURE_MARKETS);
+    await page.waitForSelector("#yl-cart-drawer .yl-cart-foot-dock .yl-cart-checkout", {
+      visible: true,
+      timeout: 10000
+    });
+    // Let the 0.32s slide-in finish before measuring anything.
+    await waitForDrawerSettled(page);
+    return page;
+  } catch (err) {
+    await context.close().catch(() => {});
+    throw err;
+  }
 }
 
 /* Everything step 1-4 asserts, measured in the page. */
@@ -298,110 +436,117 @@ const FIXTURE_MARKETS = [
    body, delay}, "hang" or "abort"; anything else falls through to the
    empty-stock reply. */
 async function openCatalogueCart(browser, base, width, height, options = {}) {
-  const page = await browser.newPage();
-  await page.setViewport({
-    width,
-    height,
-    deviceScaleFactor: 1,
-    isMobile: width < 800,
-    hasTouch: width < 800
-  });
-  if (options.reducedMotion) {
-    await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
-  }
-  await page.evaluateOnNewDocument((offline) => {
-    try {
-      if (!sessionStorage.getItem("__cart_layout_seeded")) {
-        localStorage.clear();
-        sessionStorage.setItem("__cart_layout_seeded", "1");
+  const context = await browser.createBrowserContext();
+  let page;
+  try {
+    page = await context.newPage();
+    await page.setViewport({
+      width,
+      height,
+      deviceScaleFactor: 1,
+      isMobile: width < 800,
+      hasTouch: width < 800
+    });
+    if (options.reducedMotion) {
+      await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }]);
+    }
+    await page.evaluateOnNewDocument((offline) => {
+      try {
+        if (!sessionStorage.getItem("__cart_layout_seeded")) {
+          localStorage.clear();
+          sessionStorage.setItem("__cart_layout_seeded", "1");
+        }
+      } catch {
+        /* ignore */
       }
-    } catch {
-      /* ignore */
-    }
-    if (offline) {
-      Object.defineProperty(Navigator.prototype, "onLine", { get: () => false });
-    }
-  }, !!options.offline);
-  await page.setRequestInterception(true);
-  page.on("request", (req) => {
-    const url = req.url();
-    if (url.startsWith(base + "/api/")) {
-      const answer = options.api ? options.api(url) : null;
-      if (answer === "hang") return;
-      if (answer === "abort") {
-        req.abort("internetdisconnected").catch(() => {});
+      if (offline) {
+        Object.defineProperty(Navigator.prototype, "onLine", { get: () => false });
+      }
+    }, !!options.offline);
+    await page.setRequestInterception(true);
+    page.on("request", (req) => {
+      const url = req.url();
+      if (url.startsWith(base + "/api/")) {
+        const answer = options.api ? options.api(url) : null;
+        if (answer === "hang") return;
+        if (answer === "abort") {
+          req.abort("internetdisconnected").catch(() => {});
+          return;
+        }
+        const reply = () =>
+          req
+            .respond({
+              status: (answer && answer.status) || 200,
+              contentType: "application/json",
+              body: JSON.stringify((answer && answer.body) || { stock: {} })
+            })
+            .catch(() => {});
+        if (answer && answer.delay) setTimeout(reply, answer.delay);
+        else reply();
         return;
       }
-      const reply = () =>
-        req
-          .respond({
-            status: (answer && answer.status) || 200,
-            contentType: "application/json",
-            body: JSON.stringify((answer && answer.body) || { stock: {} })
-          })
-          .catch(() => {});
-      if (answer && answer.delay) setTimeout(reply, answer.delay);
-      else reply();
-      return;
-    }
-    const local = url.startsWith(base) || url.startsWith("data:");
-    (local ? req.continue() : req.abort("blockedbyclient")).catch(() => {});
-  });
-  await page.goto(base + (options.path || "/index.html"), {
-    waitUntil: "networkidle2",
-    timeout: 45000
-  });
-  await page.waitForFunction(() => window.YLCart && typeof window.YLCart.addItem === "function", {
-    timeout: 10000
-  });
-  const added = await page.evaluate(
-    (count, pick, markets) => {
-      const content = (window.YL_CONTENT = window.YL_CONTENT || {});
-      content.site = content.site || {};
-      content.site.enableLocalPickup = true;
-      content.site.enableGiftOrders = true;
-      content.site.enablePromoCodes = true;
-      window.YL_EVENTS = window.YL_EVENTS || {};
-      window.YL_EVENTS.upcoming = markets;
-      const options = (p) => (p.variants && p.variants.options) || [];
-      const onSale = window.YL_PRODUCTS.products.filter(
-        (p) => p.stock !== 0 && !p.comingSoon && p.id !== "yallternative-gift-card"
-      );
-      const plain = onSale.filter((p) => options(p).length === 0);
-      const lineFor = (p) => {
-        const line = { id: p.id, name: p.name, price: p.price, image: p.image, qty: 1 };
-        if (!options(p).length) return line;
-        const opt = options(p).find((o) => !o.soldOut && o.stock !== 0);
-        if (!opt) return null;
-        line.variantName = p.variants.name;
-        line.variantLabel = opt.label;
-        line.variantDelta = opt.priceDelta || 0;
-        line.price = p.price + (opt.priceDelta || 0);
-        return line;
-      };
-      const pool = (
-        pick === "any"
-          ? onSale
-          : onSale.filter((p) => options(p).length > 0 === (pick === "options"))
-      )
-        .map(lineFor)
-        .filter(Boolean);
-      const lines = pool.slice(0, count);
-      lines.forEach((line) => window.YLCart.addItem(line));
-      window.YLCart.open();
-      return { ids: lines.map((l) => l.id), plain: plain.map((p) => p.id) };
-    },
-    options.count === undefined ? 2 : options.count,
-    options.pick || "plain",
-    FIXTURE_MARKETS
-  );
-  await page.waitForSelector("#yl-cart-drawer .yl-cart-foot-dock .yl-cart-checkout", {
-    visible: true,
-    timeout: 10000
-  });
-  await sleep(700);
-  page.cartFixture = added;
-  return page;
+      const local = url.startsWith(base) || url.startsWith("data:");
+      (local ? req.continue() : req.abort("blockedbyclient")).catch(() => {});
+    });
+    await page.goto(base + (options.path || "/index.html"), {
+      waitUntil: "networkidle2",
+      timeout: 45000
+    });
+    await page.waitForFunction(() => window.YLCart && typeof window.YLCart.addItem === "function", {
+      timeout: 10000
+    });
+    const added = await page.evaluate(
+      (count, pick, markets) => {
+        const content = (window.YL_CONTENT = window.YL_CONTENT || {});
+        content.site = content.site || {};
+        content.site.enableLocalPickup = true;
+        content.site.enableGiftOrders = true;
+        content.site.enablePromoCodes = true;
+        window.YL_EVENTS = window.YL_EVENTS || {};
+        window.YL_EVENTS.upcoming = markets;
+        const options = (p) => (p.variants && p.variants.options) || [];
+        const onSale = window.YL_PRODUCTS.products.filter(
+          (p) => p.stock !== 0 && !p.comingSoon && p.id !== "yallternative-gift-card"
+        );
+        const plain = onSale.filter((p) => options(p).length === 0);
+        const lineFor = (p) => {
+          const line = { id: p.id, name: p.name, price: p.price, image: p.image, qty: 1 };
+          if (!options(p).length) return line;
+          const opt = options(p).find((o) => !o.soldOut && o.stock !== 0);
+          if (!opt) return null;
+          line.variantName = p.variants.name;
+          line.variantLabel = opt.label;
+          line.variantDelta = opt.priceDelta || 0;
+          line.price = p.price + (opt.priceDelta || 0);
+          return line;
+        };
+        const pool = (
+          pick === "any"
+            ? onSale
+            : onSale.filter((p) => options(p).length > 0 === (pick === "options"))
+        )
+          .map(lineFor)
+          .filter(Boolean);
+        const lines = pool.slice(0, count);
+        lines.forEach((line) => window.YLCart.addItem(line));
+        window.YLCart.open();
+        return { ids: lines.map((l) => l.id), plain: plain.map((p) => p.id) };
+      },
+      options.count === undefined ? 2 : options.count,
+      options.pick || "plain",
+      FIXTURE_MARKETS
+    );
+    await page.waitForSelector("#yl-cart-drawer .yl-cart-foot-dock .yl-cart-checkout", {
+      visible: true,
+      timeout: 10000
+    });
+    await waitForDrawerSettled(page);
+    page.cartFixture = added;
+    return page;
+  } catch (err) {
+    await context.close().catch(() => {});
+    throw err;
+  }
 }
 
 /* The Checkout button as the shopper finds it. */
@@ -521,7 +666,7 @@ async function testPhoneSingleScroller(browser, base) {
           `${tag}: drawer, header, list, scroll region, dock, Checkout and fine print exist`,
           false
         );
-        await page.close();
+        await closePageAndContext(page);
         continue;
       }
       check(`${tag}: the cart renders ${count} line(s)`, m.lines === count, `lines=${m.lines}`);
@@ -558,7 +703,7 @@ async function testPhoneSingleScroller(browser, base) {
           absent.length ? "absent: " + absent.join(", ") : JSON.stringify(m.order)
         );
       }
-      await page.close();
+      await closePageAndContext(page);
     }
   }
 }
@@ -601,7 +746,7 @@ async function testDesktopSingleScroller(browser, base) {
   });
   if (m.missing) {
     check(`${tag}: drawer, header, items, footer, scroll region and dock exist`, false);
-    await page.close();
+    await closePageAndContext(page);
     return;
   }
   check(`${tag}: 3-item cart renders 3 lines`, m.lines === 3, `lines=${m.lines}`);
@@ -744,7 +889,7 @@ async function testDesktopSingleScroller(browser, base) {
       Math.abs(restored.dockH - restored.dockVar) <= 2,
     JSON.stringify(restored)
   );
-  await page.close();
+  await closePageAndContext(page);
 }
 
 /* F8 + F12: 16px text and 44px of height on every field, 44px on every
@@ -934,7 +1079,7 @@ async function testControlsAndPickup(browser, base) {
         JSON.stringify(after)
       );
     }
-    await page.close();
+    await closePageAndContext(page);
   }
 }
 
@@ -1038,7 +1183,7 @@ async function testScrollLock(browser, base) {
       `${tag}: closing the drawer gives the page its scroll back (${closing.y} -> ${released.y})`,
       released.y > closing.y + 200
     );
-    await page.close();
+    await closePageAndContext(page);
   }
 }
 
@@ -1134,7 +1279,7 @@ async function testScrollbarGutter(base) {
           JSON.stringify(unkept.edges)
         );
       }
-      await page.close();
+      await closePageAndContext(page);
     }
   } finally {
     await browser.close();
@@ -1292,7 +1437,7 @@ async function testFocusAndUndo(browser, base) {
     s.key === secondKey && s.action === "remove" && s.qty.length === 1,
     JSON.stringify({ action: s.action, key: s.key, qty: s.qty })
   );
-  await page.close();
+  await closePageAndContext(page);
 }
 
 /* F9 (+ F1's synthetic half): what Checkout says while it waits, where a
@@ -1314,7 +1459,7 @@ async function testCheckoutFailure(browser, base) {
     !!idle && idle.label === "Checkout" && !idle.disabled
   );
   if (!idle) {
-    await page.close();
+    await closePageAndContext(page);
     return;
   }
   await page.tap("#yl-cart-foot .yl-cart-checkout");
@@ -1361,7 +1506,7 @@ async function testCheckoutFailure(browser, base) {
     JSON.stringify(retry)
   );
   check(`${tag}: ...and still has not moved the button`, retry.top === idle.top);
-  await page.close();
+  await closePageAndContext(page);
 
   /* Offline: say so, instead of "try again in a moment". */
   const offline = await openCatalogueCart(browser, base, 375, 667, {
@@ -1383,7 +1528,7 @@ async function testCheckoutFailure(browser, base) {
       off.top === off0.top,
     JSON.stringify(off)
   );
-  await offline.close();
+  await closePageAndContext(offline);
 
   /* A URL exists: now it is "Redirecting…". The "URL" is a fragment, so the
      page stays put and the label can be read. Then the page-restore handler
@@ -1397,7 +1542,15 @@ async function testCheckoutFailure(browser, base) {
   await going.tap("#yl-cart-foot .yl-cart-checkout");
   await sleep(150);
   const asked = await checkoutState(going);
-  await sleep(500);
+  await going
+    .waitForFunction(
+      () => {
+        const btn = document.querySelector("#yl-cart-foot .yl-cart-checkout");
+        return !!btn && btn.textContent.trim() === "Redirecting…";
+      },
+      { timeout: 2500 }
+    )
+    .catch(() => {});
   const sent = await checkoutState(going);
   check(
     `${tag}: "Starting checkout…" becomes "Redirecting…" only once the Worker has answered with a URL`,
@@ -1429,7 +1582,7 @@ async function testCheckoutFailure(browser, base) {
     back.label === "Checkout" && back.disabled === false,
     JSON.stringify(back)
   );
-  await going.close();
+  await closePageAndContext(going);
 }
 
 /* F1, for real: check out, land on "Stripe", press Back. The page comes out
@@ -1472,7 +1625,7 @@ async function testBackFromStripe(base) {
       visible: true,
       timeout: 10000
     });
-    await sleep(700);
+    await waitForDrawerSettled(page);
     /* What the button says on the way out is written down by the page
        itself, into sessionStorage, and read back on the far side: the
        service worker can answer the next page faster than any sleep here. */
@@ -1606,7 +1759,7 @@ async function testUpsells(browser, base) {
     JSON.stringify(before)
   );
   if (before.length !== 3) {
-    await page.close();
+    await closePageAndContext(page);
     return;
   }
   const point = await page.evaluate(() => {
@@ -1696,7 +1849,7 @@ async function testUpsells(browser, base) {
     focusAfter.upsell === released[0].id,
     JSON.stringify(focusAfter)
   );
-  await page.close();
+  await closePageAndContext(page);
 
   const calm = await openCatalogueCart(browser, base, 375, 667, {
     count: 2,
@@ -1722,7 +1875,7 @@ async function testUpsells(browser, base) {
     calmSeen.length === 1 && calmSeen[0] === "auto",
     JSON.stringify(calmSeen)
   );
-  await calm.close();
+  await closePageAndContext(calm);
 
   /* A box, and a gift set, already hold their members. */
   const boxed = await openCatalogueCart(browser, base, 375, 667, { count: 1, pick: "options" });
@@ -1793,7 +1946,7 @@ async function testUpsells(browser, base) {
       JSON.stringify({ members: r.setMembers, suggested: r.withSet })
     );
   }
-  await boxed.close();
+  await closePageAndContext(boxed);
 
   /* Scope cart upsell fade to .yl-cart-upsell-track::after so multi-variant
      and single-variant rows both get a full-height right-edge fade without
@@ -1952,7 +2105,7 @@ async function testUpsells(browser, base) {
       JSON.stringify(single)
     );
 
-    await fadePage.close();
+    await closePageAndContext(fadePage);
   }
 }
 
@@ -2079,7 +2232,7 @@ async function testFreeGiftLine(browser, base) {
       giftSelectWraps.every((g) => g.rightDiff <= 1 && Math.abs(g.selW - g.wrapW) <= 1),
     JSON.stringify(giftSelectWraps)
   );
-  await page.close();
+  await closePageAndContext(page);
 
   // Desktop 1280x800: verify free-gift block select wrapper matches <select> width and right edge
   // (open a fresh desktop page rather than toggling isMobile via setViewport, which reloads).
@@ -2113,7 +2266,7 @@ async function testFreeGiftLine(browser, base) {
       desktopGiftSelectWraps.every((g) => g.rightDiff <= 1 && Math.abs(g.selW - g.wrapW) <= 1),
     JSON.stringify(desktopGiftSelectWraps)
   );
-  await desk.close();
+  await closePageAndContext(desk);
 }
 
 async function testVariantSwitcherAndSaveForLater(browser, base) {
@@ -2341,7 +2494,7 @@ async function testVariantSwitcherAndSaveForLater(browser, base) {
       saved.inCartAfterUndo,
     JSON.stringify(saved)
   );
-  await page.close();
+  await closePageAndContext(page);
 
   // Mobile 375x667 touch target verification (>= 44px height, >= 16px font on select, no overflow)
   const mob = await openCatalogueCart(browser, base, 375, 667, { count: 2, pick: "options" });
@@ -2381,7 +2534,7 @@ async function testVariantSwitcherAndSaveForLater(browser, base) {
       mobMetrics.wrapGaps.every((g) => g.rightDiff <= 1 && Math.abs(g.selW - g.wrapW) <= 1),
     JSON.stringify(mobMetrics.wrapGaps)
   );
-  await mob.close();
+  await closePageAndContext(mob);
 }
 
 async function testCompactMobileAndLandscapeChrome(browser, base) {
@@ -2434,7 +2587,7 @@ async function testCompactMobileAndLandscapeChrome(browser, base) {
       m.dockH <= m.vh * 0.35 && (m.badgesDisplay === "none" || m.badgesH === 0),
       JSON.stringify(m)
     );
-    await page.close();
+    await closePageAndContext(page);
   }
 
   // 2. Compact portrait 360x640: two-item cart displays second item title and controls
@@ -2485,7 +2638,7 @@ async function testCompactMobileAndLandscapeChrome(browser, base) {
       m.targets.length >= 3 && m.targets.every((t) => t.w >= 44 && t.h >= 44),
       JSON.stringify(m.targets)
     );
-    await page.close();
+    await closePageAndContext(page);
   }
 }
 
@@ -2504,13 +2657,13 @@ async function testMobileMilestonePins(browser, base) {
   ];
 
   for (const locale of locales) {
-    for (const [w, h] of widths) {
-      const tag = `${w}x${h} (${locale.code}) milestones`;
-      const page = await openCatalogueCart(browser, base, w, h, {
-        count: 1,
-        pick: "any",
-        path: locale.path
-      });
+    const [firstW, firstH] = widths[0];
+    const page = await openCatalogueCart(browser, base, firstW, firstH, {
+      count: 1,
+      pick: "any",
+      path: locale.path
+    });
+    try {
       // Pin canonical two-tier shipping milestones so live CMS edits cannot skew or hide pins
       await page.evaluate(() => {
         window.YL_PRODUCTS = window.YL_PRODUCTS || {};
@@ -2530,84 +2683,294 @@ async function testMobileMilestonePins(browser, base) {
             window.YL_TRANSLATOR.translatePage("es");
           }
         });
-        await new Promise((r) => setTimeout(r, 80));
-      }
-      const m = await page.evaluate(() => {
-        const drawer = document.getElementById("yl-cart-drawer");
-        const container = drawer && drawer.querySelector(".yl-cart-milestones");
-        if (!drawer || !container) return { missing: true };
-        const dr = drawer.getBoundingClientRect();
-        const cr = container.getBoundingClientRect();
-        const pins = Array.from(container.querySelectorAll(".yl-cart-milestone-pin"))
-          .filter((el) => {
-            const style = getComputedStyle(el);
-            const r = el.getBoundingClientRect();
-            return style.display !== "none" && r.width > 0 && r.height > 0;
+        await page
+          .waitForFunction(() => /^es\b/i.test(document.documentElement.lang || ""), {
+            timeout: 1500
           })
-          .map((el) => {
-            const r = el.getBoundingClientRect();
-            return {
-              text: el.textContent.replace(/\s+/g, " ").trim(),
-              left: Math.round(r.left * 10) / 10,
-              right: Math.round(r.right * 10) / 10,
-              top: Math.round(r.top * 10) / 10,
-              bottom: Math.round(r.bottom * 10) / 10
-            };
-          })
-          .sort((a, b) => a.left - b.left);
-        return {
-          lang: document.documentElement.lang || "",
-          drawerLeft: Math.round(dr.left * 10) / 10,
-          drawerRight: Math.round(dr.right * 10) / 10,
-          containerBottom: Math.round(cr.bottom * 10) / 10,
-          pins
-        };
-      });
-      if (m.missing) {
-        check(`${tag}: .yl-cart-milestones container exists`, false);
-        await page.close();
-        continue;
+          .catch(() => {});
+        await page.evaluate(
+          () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+        );
       }
-      if (locale.code === "es") {
-        check(`${tag}: page rendered in Spanish locale`, /^es\b/i.test(m.lang), `lang=${m.lang}`);
-      }
-      check(
-        `${tag}: renders at least 2 visible milestone pins`,
-        m.pins.length >= 2,
-        JSON.stringify(m.pins)
-      );
-      const bleed = m.pins.filter((p) => p.bottom > m.containerBottom - 0.5);
-      check(
-        `${tag}: every visible milestone pin stays above .yl-cart-milestones bottom border`,
-        m.pins.length >= 2 && bleed.length === 0,
-        `containerBottom=${m.containerBottom} pins=${JSON.stringify(m.pins)}`
-      );
-      const clippedX = m.pins.filter(
-        (p) => p.left < m.drawerLeft - 0.5 || p.right > m.drawerRight + 0.5
-      );
-      check(
-        `${tag}: every visible milestone pin stays within drawer horizontal bounds`,
-        m.pins.length >= 2 && clippedX.length === 0,
-        `drawer=[${m.drawerLeft}, ${m.drawerRight}] pins=${JSON.stringify(m.pins)}`
-      );
-      const overlaps = [];
-      for (let i = 1; i < m.pins.length; i++) {
-        const gap = Math.round((m.pins[i].left - m.pins[i - 1].right) * 10) / 10;
-        if (gap <= 0) {
-          overlaps.push({ prev: m.pins[i - 1], next: m.pins[i], gap });
+
+      for (let i = 0; i < widths.length; i++) {
+        const [w, h] = widths[i];
+        const tag = `${w}x${h} (${locale.code}) milestones`;
+        if (i > 0) {
+          // Keep isMobile/hasTouch identical across all widths so Chromium never reloads.
+          await page.setViewport({
+            width: w,
+            height: h,
+            deviceScaleFactor: 1,
+            isMobile: true,
+            hasTouch: true
+          });
+          await page.evaluate(
+            () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+          );
         }
+        const m = await page.evaluate(() => {
+          const drawer = document.getElementById("yl-cart-drawer");
+          const container = drawer && drawer.querySelector(".yl-cart-milestones");
+          if (!drawer || !container) return { missing: true };
+          const dr = drawer.getBoundingClientRect();
+          const cr = container.getBoundingClientRect();
+          const pins = Array.from(container.querySelectorAll(".yl-cart-milestone-pin"))
+            .filter((el) => {
+              const style = getComputedStyle(el);
+              const r = el.getBoundingClientRect();
+              return style.display !== "none" && r.width > 0 && r.height > 0;
+            })
+            .map((el) => {
+              const r = el.getBoundingClientRect();
+              return {
+                text: el.textContent.replace(/\s+/g, " ").trim(),
+                left: Math.round(r.left * 10) / 10,
+                right: Math.round(r.right * 10) / 10,
+                top: Math.round(r.top * 10) / 10,
+                bottom: Math.round(r.bottom * 10) / 10
+              };
+            })
+            .sort((a, b) => a.left - b.left);
+          return {
+            lang: document.documentElement.lang || "",
+            drawerLeft: Math.round(dr.left * 10) / 10,
+            drawerRight: Math.round(dr.right * 10) / 10,
+            containerBottom: Math.round(cr.bottom * 10) / 10,
+            pins
+          };
+        });
+        if (m.missing) {
+          check(`${tag}: .yl-cart-milestones container exists`, false);
+          continue;
+        }
+        if (locale.code === "es") {
+          check(`${tag}: page rendered in Spanish locale`, /^es\b/i.test(m.lang), `lang=${m.lang}`);
+        }
+        check(
+          `${tag}: renders at least 2 visible milestone pins`,
+          m.pins.length >= 2,
+          JSON.stringify(m.pins)
+        );
+        const bleed = m.pins.filter((p) => p.bottom > m.containerBottom - 0.5);
+        check(
+          `${tag}: every visible milestone pin stays above .yl-cart-milestones bottom border`,
+          m.pins.length >= 2 && bleed.length === 0,
+          `containerBottom=${m.containerBottom} pins=${JSON.stringify(m.pins)}`
+        );
+        const clippedX = m.pins.filter(
+          (p) => p.left < m.drawerLeft - 0.5 || p.right > m.drawerRight + 0.5
+        );
+        check(
+          `${tag}: every visible milestone pin stays within drawer horizontal bounds`,
+          m.pins.length >= 2 && clippedX.length === 0,
+          `drawer=[${m.drawerLeft}, ${m.drawerRight}] pins=${JSON.stringify(m.pins)}`
+        );
+        const overlaps = [];
+        for (let j = 1; j < m.pins.length; j++) {
+          const gap = Math.round((m.pins[j].left - m.pins[j - 1].right) * 10) / 10;
+          if (gap <= 0) {
+            overlaps.push({ prev: m.pins[j - 1], next: m.pins[j], gap });
+          }
+        }
+        check(
+          `${tag}: adjacent milestone pins have positive horizontal clearance without overlap`,
+          m.pins.length >= 2 && overlaps.length === 0,
+          JSON.stringify({ pins: m.pins, overlaps })
+        );
       }
-      check(
-        `${tag}: adjacent milestone pins have positive horizontal clearance without overlap`,
-        m.pins.length >= 2 && overlaps.length === 0,
-        JSON.stringify({ pins: m.pins, overlaps })
-      );
-      await page.close();
+    } finally {
+      await closePageAndContext(page);
     }
   }
 }
 
-async function run() {
+async function runViewportCheck(browser, base, w, h) {
+  const tag = `${w}x${h}`;
+  const page = await openCartPage(browser, base, w, h);
+  try {
+    const m = await measure(page);
+    const s = m.subjects;
+    check(
+      `${tag}: drawer, header, scroll region, dock, Checkout and estimated total all exist`,
+      s.drawer && s.head && s.region && s.dock && s.checkout && s.estimatedTotal,
+      JSON.stringify(s)
+    );
+    check(`${tag}: the cart renders both lines`, s.lines === 2, `lines=${s.lines}`);
+    const missing = Object.keys(m.controls).filter((k) => !m.controls[k]);
+    check(
+      `${tag}: pick-up, gift note, promo, gift card and Share Cart are rendered`,
+      Object.keys(m.controls).length === 5 && missing.length === 0,
+      "missing: " + missing.join(", ")
+    );
+    if (!m.dock) return;
+    check(
+      `${tag}: the dock fits on screen (top ${m.dock.top}, bottom ${m.dock.bottom}, viewport ${m.vh})`,
+      m.dock.top >= 0 && m.dock.bottom <= m.vh + 0.5
+    );
+    check(
+      `${tag}: the dock is the money and Checkout only (${m.dock.h}px, at most 35% of ${m.vh}px)`,
+      m.inDock.length === 0 &&
+        m.dockControls.length === 1 &&
+        /yl-cart-checkout/.test(m.dockControls[0]) &&
+        m.dock.h <= m.vh * 0.35,
+      "docked controls: " + m.inDock.concat(m.dockControls).join(", ")
+    );
+    /* The total used to sit alone in the dock: "$28" over a $18 line with
+       the $10 of shipping scrolled out of sight. $28 of goods ships for
+       $10 here (free shipping starts at $40), so the row must say so. */
+    check(
+      `${tag}: Subtotal and Shipping are docked above the total, on screen without scrolling`,
+      m.money &&
+        m.money.breakdownInDock &&
+        m.money.subtotalShown &&
+        m.money.shippingShown &&
+        m.money.totalShown,
+      JSON.stringify(m.money)
+    );
+    check(
+      `${tag}: the docked rows read "Subtotal $28" and "Shipping $10"`,
+      m.money && m.money.subtotal === "Subtotal$28" && m.money.shipping === "Shipping$10",
+      JSON.stringify(m.money)
+    );
+    check(
+      `${tag}: the footer's scroller shows at least ${FLOOR_PX}px of content (${m.mode}: ${m.band}px)`,
+      m.band >= FLOOR_PX
+    );
+    check(
+      `${tag}: the item list shows at least one whole line (${m.itemsVisible}px >= ${m.lineH}px)`,
+      typeof m.lineH === "number" && m.lineH > 0 && m.itemsVisible >= m.lineH
+    );
+    check(
+      `${tag}: Order options & codes disclosure is collapsed by default`,
+      m.optionsCollapsedByDefault === true
+    );
+    const reachKeys = Object.keys(m.reach);
+    const unreachable = reachKeys.filter((k) => m.reach[k] !== "ok");
+    check(
+      `${tag}: all ${reachKeys.length} lines and controls scroll into view uncovered`,
+      reachKeys.length >= 8 && unreachable.length === 0,
+      unreachable.map((k) => `${k} (${m.reach[k]})`).join("; ")
+    );
+  } finally {
+    await closePageAndContext(page);
+  }
+}
+
+const SCROLL_PRESERVATION_CASES = [
+  [1200, 640],
+  [375, 667],
+  [667, 375]
+];
+
+const SCROLL_PRESERVATION_TOGGLES = [
+  ["pick-up", "#yl-cart-pickup-checkbox", "#yl-cart-pickup-select"],
+  ["gift order", "#yl-cart-giftorder-checkbox", "#yl-cart-hideprices-checkbox"]
+];
+
+async function runRerenderCheck(browser, base, w, h, name, sel, revealed) {
+  const tag = `${w}x${h} ${name}`;
+  const page = await openCartPage(browser, base, w, h);
+  try {
+    const r = await page.evaluate(
+      async (sel, revealed) => {
+        const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+        const drawer = document.getElementById("yl-cart-drawer");
+        const regionOf = () => document.querySelector("#yl-cart-foot .yl-cart-foot-scroll");
+        const toggle = document.querySelector("#yl-cart-foot .yl-cart-options-toggle");
+        if (toggle && toggle.getAttribute("aria-expanded") === "false") {
+          toggle.click();
+          await sleep(120);
+        }
+        const region = regionOf();
+        const box = document.querySelector(sel);
+        if (!region || !box) return { missing: true };
+        const scroller = getComputedStyle(region).overflowY !== "visible" ? "region" : "drawer";
+        const el = () => (scroller === "region" ? regionOf() : drawer);
+        const label = box.closest("label") || box;
+        // Bring the control to the middle of whatever scrolls it.
+        const target =
+          el().scrollTop +
+          label.getBoundingClientRect().top -
+          el().getBoundingClientRect().top -
+          el().clientHeight / 3;
+        el().scrollTop = Math.max(0, target);
+        await sleep(150);
+        const before = Math.round(el().scrollTop);
+        label.click();
+        await sleep(400);
+        const after = Math.round(el().scrollTop);
+        const now = document.querySelector(sel);
+        const shown = document.querySelector(revealed);
+        const dock = document.querySelector("#yl-cart-foot .yl-cart-foot-dock");
+        const viewTop =
+          scroller === "region"
+            ? el().getBoundingClientRect().top
+            : drawer.querySelector(".yl-cart-head").getBoundingClientRect().bottom;
+        const viewBottom =
+          scroller === "region"
+            ? el().getBoundingClientRect().bottom
+            : dock.getBoundingClientRect().top;
+        const lr = (now.closest("label") || now).getBoundingClientRect();
+        const sr = shown ? shown.getBoundingClientRect() : null;
+        return {
+          scroller,
+          before,
+          after,
+          checked: now.checked,
+          controlVisible: lr.top >= viewTop - 1 && lr.top + 12 <= viewBottom + 1,
+          revealedVisible: !!sr && sr.height > 0 && sr.top < viewBottom && sr.bottom > viewTop
+        };
+      },
+      sel,
+      revealed
+    );
+    if (r.missing) {
+      check(`${tag}: control and footer scroll region exist`, false);
+    } else {
+      check(
+        `${tag}: the ${r.scroller} had actually been scrolled before the click (scrollTop ${r.before})`,
+        r.before > 0
+      );
+      check(`${tag}: the click ticked the box`, r.checked === true);
+      check(
+        `${tag}: the re-render kept the ${r.scroller}'s scroll position (${r.before} -> ${r.after})`,
+        Math.abs(r.after - r.before) <= 2
+      );
+      check(
+        `${tag}: the ticked control and what it revealed are still on screen`,
+        r.controlVisible && r.revealedVisible,
+        JSON.stringify(r)
+      );
+    }
+  } finally {
+    await closePageAndContext(page);
+  }
+}
+
+async function runViewportLayoutChecks(browser, base) {
+  for (const [w, h] of VIEWPORTS) {
+    await runViewportCheck(browser, base, w, h);
+  }
+}
+
+async function runScrollPreservationChecks(browser, base) {
+  /* Scroll position across a re-render. 1200x640 exercises the split
+     layout's own scroller (a short desktop window, so the region is small
+     enough that pick-up has to be scrolled to), 375x667 and 667x375 the
+     drawer-wide one. */
+  for (const [w, h] of SCROLL_PRESERVATION_CASES) {
+    for (const [name, sel, revealed] of SCROLL_PRESERVATION_TOGGLES) {
+      await runRerenderCheck(browser, base, w, h, name, sel, revealed);
+    }
+  }
+}
+
+async function runCartDrawerSuite(suiteName, runnerFn) {
+  passed = 0;
+  failed = 0;
+  errors.length = 0;
+
   // serve.listenLoopback binds 127.0.0.1 on an ephemeral port (serve.test.js
   // asserts no harness calls listen() itself).
   /* The server doubles as a fake checkout Worker for testBackFromStripe, the
@@ -2632,192 +2995,22 @@ async function run() {
   );
   const base = `http://127.0.0.1:${server.address().port}`;
   let browser;
+  const closeBrowser = async () => {
+    if (!browser) return;
+    const b = browser;
+    browser = null;
+    await b.close();
+  };
   try {
     browser = await launchBrowser();
-
-    for (const [w, h] of VIEWPORTS) {
-      const tag = `${w}x${h}`;
-      const page = await openCartPage(browser, base, w, h);
-      const m = await measure(page);
-      const s = m.subjects;
-      check(
-        `${tag}: drawer, header, scroll region, dock, Checkout and estimated total all exist`,
-        s.drawer && s.head && s.region && s.dock && s.checkout && s.estimatedTotal,
-        JSON.stringify(s)
-      );
-      check(`${tag}: the cart renders both lines`, s.lines === 2, `lines=${s.lines}`);
-      const missing = Object.keys(m.controls).filter((k) => !m.controls[k]);
-      check(
-        `${tag}: pick-up, gift note, promo, gift card and Share Cart are rendered`,
-        Object.keys(m.controls).length === 5 && missing.length === 0,
-        "missing: " + missing.join(", ")
-      );
-      if (!m.dock) {
-        await page.close();
-        continue;
-      }
-      check(
-        `${tag}: the dock fits on screen (top ${m.dock.top}, bottom ${m.dock.bottom}, viewport ${m.vh})`,
-        m.dock.top >= 0 && m.dock.bottom <= m.vh + 0.5
-      );
-      check(
-        `${tag}: the dock is the money and Checkout only (${m.dock.h}px, at most 35% of ${m.vh}px)`,
-        m.inDock.length === 0 &&
-          m.dockControls.length === 1 &&
-          /yl-cart-checkout/.test(m.dockControls[0]) &&
-          m.dock.h <= m.vh * 0.35,
-        "docked controls: " + m.inDock.concat(m.dockControls).join(", ")
-      );
-      /* The total used to sit alone in the dock: "$28" over a $18 line with
-         the $10 of shipping scrolled out of sight. $28 of goods ships for
-         $10 here (free shipping starts at $40), so the row must say so. */
-      check(
-        `${tag}: Subtotal and Shipping are docked above the total, on screen without scrolling`,
-        m.money &&
-          m.money.breakdownInDock &&
-          m.money.subtotalShown &&
-          m.money.shippingShown &&
-          m.money.totalShown,
-        JSON.stringify(m.money)
-      );
-      check(
-        `${tag}: the docked rows read "Subtotal $28" and "Shipping $10"`,
-        m.money && m.money.subtotal === "Subtotal$28" && m.money.shipping === "Shipping$10",
-        JSON.stringify(m.money)
-      );
-      check(
-        `${tag}: the footer's scroller shows at least ${FLOOR_PX}px of content (${m.mode}: ${m.band}px)`,
-        m.band >= FLOOR_PX
-      );
-      check(
-        `${tag}: the item list shows at least one whole line (${m.itemsVisible}px >= ${m.lineH}px)`,
-        typeof m.lineH === "number" && m.lineH > 0 && m.itemsVisible >= m.lineH
-      );
-      check(
-        `${tag}: Order options & codes disclosure is collapsed by default`,
-        m.optionsCollapsedByDefault === true
-      );
-      const reachKeys = Object.keys(m.reach);
-      const unreachable = reachKeys.filter((k) => m.reach[k] !== "ok");
-      check(
-        `${tag}: all ${reachKeys.length} lines and controls scroll into view uncovered`,
-        reachKeys.length >= 8 && unreachable.length === 0,
-        unreachable.map((k) => `${k} (${m.reach[k]})`).join("; ")
-      );
-      await page.close();
-    }
-
-    /* Scroll position across a re-render. 1200x640 exercises the split
-       layout's own scroller (a short desktop window, so the region is small
-       enough that pick-up has to be scrolled to), 375x667 and 667x375 the
-       drawer-wide one. */
-    for (const [w, h] of [
-      [1200, 640],
-      [375, 667],
-      [667, 375]
-    ]) {
-      for (const [name, sel, revealed] of [
-        ["pick-up", "#yl-cart-pickup-checkbox", "#yl-cart-pickup-select"],
-        ["gift order", "#yl-cart-giftorder-checkbox", "#yl-cart-hideprices-checkbox"]
-      ]) {
-        const tag = `${w}x${h} ${name}`;
-        const page = await openCartPage(browser, base, w, h);
-        const r = await page.evaluate(
-          async (sel, revealed) => {
-            const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
-            const drawer = document.getElementById("yl-cart-drawer");
-            const regionOf = () => document.querySelector("#yl-cart-foot .yl-cart-foot-scroll");
-            const toggle = document.querySelector("#yl-cart-foot .yl-cart-options-toggle");
-            if (toggle && toggle.getAttribute("aria-expanded") === "false") {
-              toggle.click();
-              await sleep(120);
-            }
-            const region = regionOf();
-            const box = document.querySelector(sel);
-            if (!region || !box) return { missing: true };
-            const scroller = getComputedStyle(region).overflowY !== "visible" ? "region" : "drawer";
-            const el = () => (scroller === "region" ? regionOf() : drawer);
-            const label = box.closest("label") || box;
-            // Bring the control to the middle of whatever scrolls it.
-            const target =
-              el().scrollTop +
-              label.getBoundingClientRect().top -
-              el().getBoundingClientRect().top -
-              el().clientHeight / 3;
-            el().scrollTop = Math.max(0, target);
-            await sleep(150);
-            const before = Math.round(el().scrollTop);
-            label.click();
-            await sleep(400);
-            const after = Math.round(el().scrollTop);
-            const now = document.querySelector(sel);
-            const shown = document.querySelector(revealed);
-            const dock = document.querySelector("#yl-cart-foot .yl-cart-foot-dock");
-            const viewTop =
-              scroller === "region"
-                ? el().getBoundingClientRect().top
-                : drawer.querySelector(".yl-cart-head").getBoundingClientRect().bottom;
-            const viewBottom =
-              scroller === "region"
-                ? el().getBoundingClientRect().bottom
-                : dock.getBoundingClientRect().top;
-            const lr = (now.closest("label") || now).getBoundingClientRect();
-            const sr = shown ? shown.getBoundingClientRect() : null;
-            return {
-              scroller,
-              before,
-              after,
-              checked: now.checked,
-              controlVisible: lr.top >= viewTop - 1 && lr.top + 12 <= viewBottom + 1,
-              revealedVisible: !!sr && sr.height > 0 && sr.top < viewBottom && sr.bottom > viewTop
-            };
-          },
-          sel,
-          revealed
-        );
-        if (r.missing) {
-          check(`${tag}: control and footer scroll region exist`, false);
-        } else {
-          check(
-            `${tag}: the ${r.scroller} had actually been scrolled before the click (scrollTop ${r.before})`,
-            r.before > 0
-          );
-          check(`${tag}: the click ticked the box`, r.checked === true);
-          check(
-            `${tag}: the re-render kept the ${r.scroller}'s scroll position (${r.before} -> ${r.after})`,
-            Math.abs(r.after - r.before) <= 2
-          );
-          check(
-            `${tag}: the ticked control and what it revealed are still on screen`,
-            r.controlVisible && r.revealedVisible,
-            JSON.stringify(r)
-          );
-        }
-        await page.close();
-      }
-    }
-
-    await testPhoneSingleScroller(browser, base);
-    await testDesktopSingleScroller(browser, base);
-    await testControlsAndPickup(browser, base);
-    await testScrollLock(browser, base);
-    await testFocusAndUndo(browser, base);
-    await testCheckoutFailure(browser, base);
-    await testUpsells(browser, base);
-    await testFreeGiftLine(browser, base);
-    await testVariantSwitcherAndSaveForLater(browser, base);
-    await testCompactMobileAndLandscapeChrome(browser, base);
-    await testMobileMilestonePins(browser, base);
-    /* These two launch browsers of their own (different flags). */
-    await testScrollbarGutter(base);
-    await testBackFromStripe(base);
+    await runnerFn({ browser, base, closeBrowser });
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));
   }
 
   console.log("\n================================================================");
-  console.log(`cart-drawer-layout.browser.test.js: ${passed} passed, ${failed} failed`);
+  console.log(`${suiteName}: ${passed} passed, ${failed} failed`);
   console.log("================================================================");
   if (passed === 0) {
     console.error("No assertions ran -- refusing to report a pass.");
@@ -2830,7 +3023,29 @@ async function run() {
   }
 }
 
-run().catch((err) => {
-  console.error("FATAL ERROR IN cart-drawer-layout.browser.test.js:", err);
-  process.exit(1);
-});
+module.exports = {
+  CONCURRENCY,
+  VIEWPORTS,
+  SCROLL_PRESERVATION_CASES,
+  SCROLL_PRESERVATION_TOGGLES,
+  emitReport,
+  runPool,
+  runCartDrawerSuite,
+  runViewportCheck,
+  runRerenderCheck,
+  runViewportLayoutChecks,
+  runScrollPreservationChecks,
+  testPhoneSingleScroller,
+  testDesktopSingleScroller,
+  testControlsAndPickup,
+  testScrollLock,
+  testFocusAndUndo,
+  testCheckoutFailure,
+  testUpsells,
+  testFreeGiftLine,
+  testVariantSwitcherAndSaveForLater,
+  testCompactMobileAndLandscapeChrome,
+  testMobileMilestonePins,
+  testScrollbarGutter,
+  testBackFromStripe
+};

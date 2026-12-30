@@ -118,8 +118,8 @@ const ROOT = path.join(__dirname, "..");
    file to fix. The last-known-good deploy keeps serving in the
    meantime -- a broken commit can't take the live site down, only
    block the next publish until the JSON is valid again. */
-function readJson(relPath) {
-  const full = path.join(ROOT, relPath);
+function readJson(relPath, root = ROOT) {
+  const full = path.join(root, relPath);
   let raw;
   try {
     raw = fs.readFileSync(full, "utf8");
@@ -193,8 +193,8 @@ function gitHistoryIsComplete() {
 }
 
 const JOURNAL_DIR = "assets/data/journal";
-function listJournalFiles() {
-  const dir = path.join(ROOT, JOURNAL_DIR);
+function listJournalFiles(root = ROOT) {
+  const dir = path.join(root, JOURNAL_DIR);
   if (!fs.existsSync(dir)) return [];
   return fs
     .readdirSync(dir)
@@ -227,8 +227,8 @@ function validateProductId(id, source) {
   }
   return id;
 }
-function listProductFiles() {
-  const dir = path.join(ROOT, PRODUCTS_DATA_DIR);
+function listProductFiles(root = ROOT) {
+  const dir = path.join(root, PRODUCTS_DATA_DIR);
   if (!fs.existsSync(dir)) return [];
   return fs
     .readdirSync(dir)
@@ -863,15 +863,16 @@ function dropUnbackedRatings(products, reviews, listingIds) {
   });
 }
 
-function loadCatalog() {
-  const productFiles = listProductFiles();
-  const catalogConfigPath = path.join(ROOT, "assets/data/catalog-config.json");
+function loadCatalog(opts) {
+  const root = (opts && opts.root) || ROOT;
+  const productFiles = listProductFiles(root);
+  const catalogConfigPath = path.join(root, "assets/data/catalog-config.json");
   if (!productFiles.length || !fs.existsSync(catalogConfigPath)) {
-    return readJson("assets/data/products.json");
+    return readJson("assets/data/products.json", root);
   }
-  const config = readJson("assets/data/catalog-config.json");
+  const config = readJson("assets/data/catalog-config.json", root);
   const allEntries = productFiles.map(function (rel) {
-    const p = readJson(rel);
+    const p = readJson(rel, root);
     const fileId = path.basename(rel, ".json");
     if (!p.id) p.id = fileId;
     validateProductId(p.id, rel);
@@ -905,7 +906,7 @@ function loadCatalog() {
       return String(a.id).localeCompare(String(b.id));
     });
   const draftRefsJson = JSON.stringify({ drafts: draftRefs }, null, 2) + "\n";
-  const draftRefsPath = path.join(ROOT, "assets/data/product-draft-refs.json");
+  const draftRefsPath = path.join(root, "assets/data/product-draft-refs.json");
   const existingDraftRefs = fs.existsSync(draftRefsPath)
     ? fs.readFileSync(draftRefsPath, "utf8")
     : "";
@@ -925,8 +926,8 @@ function loadCatalog() {
       entry.product.allergens = compileProductAllergens(entry.product, entry.rel);
       return entry.product;
     });
-  if (fs.existsSync(path.join(ROOT, "assets/data/site-reviews.json"))) {
-    const reviews = readJson("assets/data/site-reviews.json").reviews;
+  if (fs.existsSync(path.join(root, "assets/data/site-reviews.json"))) {
+    const reviews = readJson("assets/data/site-reviews.json", root).reviews;
     refreshOutgrownRatings(products, reviews);
     dropUnbackedRatings(products, reviews, etsyListingIds());
   }
@@ -960,11 +961,10 @@ function loadCatalog() {
   applyFreeShippingToCatalog(catalog);
   applyFreeGiftToCatalog(catalog);
   const compiledJson = JSON.stringify(catalog, null, 2) + "\n";
-  const existing = fs.existsSync(path.join(ROOT, "assets/data/products.json"))
-    ? fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
-    : "";
+  const productsJsonPath = path.join(root, "assets/data/products.json");
+  const existing = fs.existsSync(productsJsonPath) ? fs.readFileSync(productsJsonPath, "utf8") : "";
   if (compiledJson !== existing) {
-    fs.writeFileSync(path.join(ROOT, "assets/data/products.json"), compiledJson, "utf8");
+    fs.writeFileSync(productsJsonPath, compiledJson, "utf8");
     console.log(
       "[build] compiled assets/data/products.json from " + products.length + " product files"
     );
@@ -972,11 +972,12 @@ function loadCatalog() {
   return catalog;
 }
 
-function loadJournal(content) {
+function loadJournal(content, opts) {
+  const root = (opts && opts.root) || ROOT;
   const wording = (content && content.journal) || {};
-  const posts = listJournalFiles()
+  const posts = listJournalFiles(root)
     .map(function (rel) {
-      const post = readJson(rel);
+      const post = readJson(rel, root);
       post.id = path.basename(rel, ".json");
       return post;
     })
@@ -3288,8 +3289,8 @@ function buildQuizFlowHtml(quiz) {
   return out;
 }
 
-function readText(relPath, label) {
-  const full = path.join(ROOT, relPath);
+function readText(relPath, label, root = ROOT) {
+  const full = path.join(root, relPath);
   try {
     return fs.readFileSync(full, "utf8");
   } catch (e) {
@@ -3317,8 +3318,8 @@ function stripMarkersInsideAttributes(html) {
    repository root. Every writer in this file goes through it, so an id or
    slug that smuggles in "../" (or an absolute path) throws instead of
    clobbering a file elsewhere in the tree. */
-function resolveOutputPath(relPath) {
-  const rootAbs = path.resolve(ROOT);
+function resolveOutputPath(relPath, root = ROOT) {
+  const rootAbs = path.resolve(root);
   const full = path.resolve(rootAbs, String(relPath));
   if (full === rootAbs || full.indexOf(rootAbs + path.sep) !== 0) {
     throw new Error(
@@ -3331,14 +3332,18 @@ function resolveOutputPath(relPath) {
   return full;
 }
 
-function writeFile(relPath, contents) {
-  const full = resolveOutputPath(relPath);
+function writeFile(relPath, contents, root = ROOT) {
+  const full = resolveOutputPath(relPath, root);
   const dir = path.dirname(full);
+  const nextBuf = Buffer.isBuffer(contents) ? contents : Buffer.from(String(contents), "utf8");
   try {
+    if (fs.existsSync(full) && fs.readFileSync(full).equals(nextBuf)) {
+      return;
+    }
     if (!fs.existsSync(dir)) {
       fs.mkdirSync(dir, { recursive: true });
     }
-    fs.writeFileSync(full, contents);
+    fs.writeFileSync(full, nextBuf);
     console.log("wrote " + relPath);
   } catch (e) {
     console.error("\n[build] Could not write " + relPath + ": " + e.message);
@@ -8706,7 +8711,8 @@ function buildSiteData() {
   (function updateServiceWorker() {
     const swPath = path.join(ROOT, "sw.js");
     if (!fs.existsSync(swPath)) return;
-    let swContent = fs.readFileSync(swPath, "utf8");
+    const origSw = fs.readFileSync(swPath, "utf8");
+    let swContent = origSw;
 
     /* /journal.html is deliberately NOT forced into ASSETS_TO_CACHE: journal
        pages cache on demand during navigation rather than inflating the
@@ -8747,7 +8753,9 @@ function buildSiteData() {
         return 'const CACHE_NAME = "yallternative-cache-v' + versionString + '";';
       }
     );
-    fs.writeFileSync(swPath, swContent, "utf8");
+    if (swContent !== origSw) {
+      fs.writeFileSync(swPath, swContent, "utf8");
+    }
     console.log(
       "[build] sw.js CACHE_NAME set to yallternative-cache-v" +
         versionString +
@@ -11828,6 +11836,7 @@ function renderProductPdpHtml(
       : "") +
     '  <script src="/assets/js/product-compare.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/review-form.js?v=2.0" defer></script>\n' +
+    '  <script src="/assets/js/bundle-card-utils.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/pdp-engine.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/main.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/cart.js" defer></script>\n' +

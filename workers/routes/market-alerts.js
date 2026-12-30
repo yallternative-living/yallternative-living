@@ -305,7 +305,7 @@ export async function runMarketReminders(env, ctx, now = Date.now()) {
 
   const automations =
     (site.automations && typeof site.automations === "object" && site.automations) || {};
-  const hour = intOr(automations.marketReminderHour, DEFAULT_REMINDER_HOUR);
+  const hour = intOr(automations.marketReminderHour, DEFAULT_REMINDER_HOUR, { max: 23 });
   const clock = nyClock(now);
   if (clock.hour < hour) return { reason: "too-early", day: clock.day };
 

@@ -256,6 +256,7 @@
     el._ylHideT = setTimeout(function () {
       el.hidden = true;
     }, 5000);
+    if (el._ylHideT && typeof el._ylHideT.unref === "function") el._ylHideT.unref();
   }
 
   function lazyLoadFail(what) {
@@ -539,12 +540,16 @@
       if (analyticsFlush()) return;
       if (analyticsFlushTries < ANALYTICS_FLUSH_TRIES && analyticsQueue.length) {
         analyticsFlushTimer = setTimeout(tick, ANALYTICS_FLUSH_MS);
+        if (analyticsFlushTimer && typeof analyticsFlushTimer.unref === "function")
+          analyticsFlushTimer.unref();
       } else {
         /* Gave up: the tracker is blocked or absent. Drop what is held rather
            than keeping a visitor's activity in memory for the whole session. */
         analyticsQueue = [];
       }
     }, ANALYTICS_FLUSH_MS);
+    if (analyticsFlushTimer && typeof analyticsFlushTimer.unref === "function")
+      analyticsFlushTimer.unref();
   }
 
   if (typeof window !== "undefined" && typeof window.plausible !== "function") {
@@ -6286,6 +6291,7 @@
       s.addEventListener(
         "error",
         function () {
+          if (s.parentNode) s.parentNode.removeChild(s);
           productDetailsLoadPromise = null;
           resolve(null);
         },

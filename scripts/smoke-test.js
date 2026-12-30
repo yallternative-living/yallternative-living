@@ -303,9 +303,14 @@ function section(title) {
   // =========================================================================
   section("STAGE 3: Cloudflare Worker Checkout Logic");
   const stage3Start = Date.now();
+  const loadedEsmInStage3 = new Set();
   try {
-    const workerModule = require(path.join(ROOT, "workers/checkout.js"));
-    const checkoutInternals = require(path.join(ROOT, "workers/checkout-internals.js"));
+    const checkoutPath = path.resolve(ROOT, "workers/checkout.js");
+    const workerModule = require(checkoutPath);
+    loadedEsmInStage3.add(checkoutPath);
+    const checkoutInternalsPath = path.resolve(ROOT, "workers/checkout-internals.js");
+    const checkoutInternals = require(checkoutInternalsPath);
+    loadedEsmInStage3.add(checkoutInternalsPath);
     const worker = workerModule.default || workerModule;
 
     // 1. Exported helpers verification
@@ -547,11 +552,15 @@ function section(title) {
             e.message.includes("Unexpected token 'import'") ||
             e.message.includes("Cannot use import statement outside a module")
           ) {
-            try {
-              execSync(`"${process.execPath}" --check "${filePath}"`, { stdio: "pipe" });
+            if (loadedEsmInStage3.has(path.resolve(filePath))) {
               syntaxCheckedCount++;
-            } catch (nodeErr) {
-              fail(`JavaScript syntax error in ${dir}/${f}`, nodeErr.message);
+            } else {
+              try {
+                execSync(`"${process.execPath}" --check "${filePath}"`, { stdio: "pipe" });
+                syntaxCheckedCount++;
+              } catch (nodeErr) {
+                fail(`JavaScript syntax error in ${dir}/${f}`, nodeErr.message);
+              }
             }
           } else {
             fail(`JavaScript syntax error in ${dir}/${f}`, e.message);

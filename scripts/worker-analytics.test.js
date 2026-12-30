@@ -35,6 +35,7 @@ const fs = require("fs");
 const path = require("path");
 const { DatabaseSync } = require("node:sqlite");
 const { makeD1 } = require("./lib/d1-emulator.js");
+const { collectingCtx } = require("./lib/worker-test-env.js");
 
 const ROOT = path.resolve(__dirname, "..");
 
@@ -95,15 +96,6 @@ function fetchSpy(response) {
   };
   impl.calls = calls;
   return impl;
-}
-
-/** A ctx whose waitUntil work can be awaited, the way the runtime awaits it. */
-function makeCtx() {
-  const pending = [];
-  return {
-    waitUntil: (p) => pending.push(p),
-    settle: () => Promise.all(pending)
-  };
 }
 
 (async () => {
@@ -367,7 +359,7 @@ function makeCtx() {
     const realFetch = globalThis.fetch;
     globalThis.fetch = spy;
     try {
-      const ctx1 = makeCtx();
+      const ctx1 = collectingCtx();
       const first = await webhook.processStripeEvent(
         { id: "evt_1", type: "checkout.session.completed", data: { object: bareSession() } },
         env,
@@ -377,7 +369,7 @@ function makeCtx() {
       assert.strictEqual(first.revenue.sent, true);
       assert.strictEqual(first.revenue.revenue, 42.5);
 
-      const ctx2 = makeCtx();
+      const ctx2 = collectingCtx();
       const second = await webhook.processStripeEvent(
         { id: "evt_1", type: "checkout.session.completed", data: { object: bareSession() } },
         env,
@@ -402,7 +394,7 @@ function makeCtx() {
     globalThis.fetch = spy;
     try {
       for (const payment_status of ["unpaid", "no_payment_required", undefined]) {
-        const ctx = makeCtx();
+        const ctx = collectingCtx();
         const out = await webhook.processStripeEvent(
           {
             id: "evt_x",
@@ -426,7 +418,7 @@ function makeCtx() {
   await it("books nothing, and says so, when UMAMI_WEBSITE_ID is not configured", async () => {
     const db = await freshDb(migrations);
     const env = Object.assign(baseEnv(db), { UMAMI_WEBSITE_ID: "" });
-    const ctx = makeCtx();
+    const ctx = collectingCtx();
     const out = await webhook.processStripeEvent(
       { id: "evt_2", type: "checkout.session.completed", data: { object: bareSession() } },
       env,
@@ -447,7 +439,7 @@ function makeCtx() {
       throw new Error("umami is down");
     };
     try {
-      const ctx = makeCtx();
+      const ctx = collectingCtx();
       /* The assertion is that this RESOLVES. processStripeEvent throws when
          any step it collects a failure for went wrong, and Stripe redelivers
          on a throw -- re-running the money path for the sake of a dashboard. */
@@ -471,7 +463,7 @@ function makeCtx() {
     const realFetch = globalThis.fetch;
     globalThis.fetch = spy;
     try {
-      const ctx = makeCtx();
+      const ctx = collectingCtx();
       const out = await webhook.processStripeEvent(
         {
           id: "evt_4",
@@ -494,7 +486,7 @@ function makeCtx() {
     const realFetch = globalThis.fetch;
     globalThis.fetch = spy;
     try {
-      const ctx = makeCtx();
+      const ctx = collectingCtx();
       const out = await webhook.processStripeEvent(
         { id: "evt_5", type: "checkout.session.completed", data: { object: bareSession() } },
         { UMAMI_WEBSITE_ID: WEBSITE_ID, GIFT_CARD_LEDGER: {} },

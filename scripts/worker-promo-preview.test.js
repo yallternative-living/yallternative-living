@@ -71,7 +71,19 @@ async function executePreview(body, options = {}) {
   global.fetch = async (url) => {
     const u = String(url);
     if (u.includes("products.json")) {
-      return { ok: true, clone: () => ({ body: null }), json: async () => mockCatalog };
+      return {
+        ok: true,
+        clone: () => ({ body: null }),
+        json: async () => options.catalog || mockCatalog
+      };
+    }
+    if (u.includes("events.json")) {
+      if (!options.events) return { ok: false, status: 404, json: async () => ({}) };
+      return {
+        ok: true,
+        clone: () => ({ body: null }),
+        json: async () => options.events
+      };
     }
     if (u.includes("content.json")) {
       if (!options.site) return { ok: false, status: 404, json: async () => ({}) };
@@ -695,6 +707,380 @@ async function run() {
         firstCheckout.sessionParams.get("discounts[0][promotion_code]"),
       "promo_WELCOMEAB12",
       "welcome: ...with the code attached"
+    );
+  }
+
+  /* ------------------------------------------- 5. revoked & redeemed rewards
+     (migrated D1, cold unmigrated D1, and D1 error fail-open) */
+  {
+    const { DatabaseSync } = require("node:sqlite");
+    const { makeD1 } = require("./lib/d1-emulator.js");
+    const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
+    const { recordReward } = await import("../workers/state/loyalty.js");
+    const { saveReferralAttribution } = await import("../workers/state/referrals.js");
+    const FUTURE_EXP = Math.floor(Date.now() / 1000) + 86400 * 30;
+
+    const freshDb = async () => {
+      resetSchemaMemo();
+      const db = makeD1(new DatabaseSync(":memory:"));
+      await applyMigrations(db);
+      return db;
+    };
+
+    const db = await freshDb();
+    await recordReward(db, {
+      id: "prev_loyal_rev",
+      email: "buyer@example.com",
+      code: "PREVLOYREV",
+      promoId: "promo_PREVLOYREV",
+      amountCents: 500,
+      pointsSpent: 100,
+      expiresAt: FUTURE_EXP
+    });
+    await db
+      .prepare("UPDATE loyalty_rewards SET status = 'revoked' WHERE id = ?")
+      .bind("prev_loyal_rev")
+      .run();
+
+    await recordReward(db, {
+      id: "prev_loyal_red",
+      email: "buyer@example.com",
+      code: "PREVLOYRED",
+      promoId: "promo_PREVLOYRED",
+      amountCents: 500,
+      pointsSpent: 100,
+      expiresAt: FUTURE_EXP
+    });
+    await db
+      .prepare("UPDATE loyalty_rewards SET status = 'redeemed' WHERE id = ?")
+      .bind("prev_loyal_red")
+      .run();
+
+    await recordReward(db, {
+      id: "prev_loyal_act",
+      email: "buyer@example.com",
+      code: "PREVLOYACT",
+      promoId: "promo_PREVLOYACT",
+      amountCents: 500,
+      pointsSpent: 100,
+      expiresAt: FUTURE_EXP
+    });
+
+    await saveReferralAttribution(db, {
+      referredSessionId: "cs_prev_ref_rev",
+      referrerCanonical: "ref@example.com",
+      referrerEmailHash: "d".repeat(64),
+      referredCanonicalHash: "e".repeat(64),
+      friendCode: "FRIEND5",
+      friendPromoId: "promo_FRIEND5",
+      rewardPromoId: "promo_PREVREFREV",
+      rewardCode: "PREVREFREV",
+      rewardExpiresAt: FUTURE_EXP,
+      status: "revoked"
+    });
+    await saveReferralAttribution(db, {
+      referredSessionId: "cs_prev_ref_red",
+      referrerCanonical: "ref@example.com",
+      referrerEmailHash: "d".repeat(64),
+      referredCanonicalHash: "f".repeat(64),
+      friendCode: "FRIEND5",
+      friendPromoId: "promo_FRIEND5",
+      rewardPromoId: "promo_PREVREFRED",
+      rewardCode: "PREVREFRED",
+      rewardExpiresAt: FUTURE_EXP,
+      status: "redeemed"
+    });
+    await saveReferralAttribution(db, {
+      referredSessionId: "cs_prev_ref_rwd",
+      referrerCanonical: "ref@example.com",
+      referrerEmailHash: "d".repeat(64),
+      referredCanonicalHash: "1".repeat(64),
+      friendCode: "FRIEND5",
+      friendPromoId: "promo_FRIEND5",
+      rewardPromoId: "promo_PREVREFRWD",
+      rewardCode: "PREVREFRWD",
+      rewardExpiresAt: FUTURE_EXP,
+      status: "rewarded"
+    });
+
+    const promoCodes = {
+      PREVLOYREV: mockPromo("PREVLOYREV", { amountCents: 500 }),
+      PREVLOYRED: mockPromo("PREVLOYRED", { amountCents: 500 }),
+      PREVLOYACT: mockPromo("PREVLOYACT", { amountCents: 500 }),
+      PREVREFREV: mockPromo("PREVREFREV", { amountCents: 500 }),
+      PREVREFRED: mockPromo("PREVREFRED", { amountCents: 500 }),
+      PREVREFRWD: mockPromo("PREVREFRWD", { amountCents: 500 })
+    };
+
+    for (const [label, code] of [
+      ["revoked loyalty_rewards", "PREVLOYREV"],
+      ["redeemed loyalty_rewards", "PREVLOYRED"],
+      ["revoked referral_attributions", "PREVREFREV"],
+      ["redeemed referral_attributions", "PREVREFRED"]
+    ]) {
+      const r = await executePreview({ code, items: CART }, { promoCodes, env: { STATE_DB: db } });
+      eq(r.status, 200, `preview ${label}: HTTP 200`);
+      eq(r.data.valid, false, `preview ${label}: valid is false`);
+      eq(r.data.reason, "expired", `preview ${label}: reason is expired`);
+    }
+
+    const activeLoyalty = await executePreview(
+      { code: "PREVLOYACT", items: CART },
+      { promoCodes, env: { STATE_DB: db } }
+    );
+    eq(activeLoyalty.data.valid, true, "preview active loyalty_rewards: valid");
+
+    const rewardedRef = await executePreview(
+      { code: "PREVREFRWD", items: CART },
+      { promoCodes, env: { STATE_DB: db } }
+    );
+    eq(rewardedRef.data.valid, true, "preview rewarded referral_attributions: valid");
+
+    // Cold unmigrated empty D1 (untracked catalog so availabilityForCheckout
+    // does not pre-migrate): runs ensureSchema cleanly without warnings
+    const untrackedCatalog = {
+      products: [{ id: "lavender-soak", name: "Lavender Soak", price: 18.0, category: "soaks" }],
+      bundles: [],
+      shop: mockCatalog.shop
+    };
+    {
+      const warnings = [];
+      const origWarn = console.warn;
+      console.warn = (...args) => warnings.push(args.join(" "));
+      try {
+        resetSchemaMemo();
+        const emptyColdDb = makeD1(new DatabaseSync(":memory:"));
+        const r = await executePreview(
+          { code: "COLDVALID", items: CART },
+          {
+            promoCodes: { COLDVALID: mockPromo("COLDVALID", { percent: 10 }) },
+            catalog: untrackedCatalog,
+            env: { STATE_DB: emptyColdDb }
+          }
+        );
+        eq(r.data.valid, true, "preview on cold unmigrated empty D1: valid code passes");
+        const lrTable = await emptyColdDb
+          .prepare(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'loyalty_rewards'"
+          )
+          .first();
+        eq(
+          Boolean(lrTable),
+          true,
+          "preview on cold unmigrated empty D1: ensureSchema created loyalty_rewards table"
+        );
+        eq(
+          warnings.filter((w) => w.includes("reward") || w.includes("loyalty_rewards")).length,
+          0,
+          "preview on cold unmigrated empty D1: zero reward warnings logged"
+        );
+      } finally {
+        console.warn = origWarn;
+      }
+    }
+
+    // Cold unmigrated pre-v20 D1 (missing loyalty_rewards table, revoked referral row present)
+    {
+      resetSchemaMemo();
+      const preV20Db = makeD1(new DatabaseSync(":memory:"));
+      await preV20Db
+        .prepare(
+          `CREATE TABLE IF NOT EXISTS referral_attributions (
+             referred_session_id TEXT PRIMARY KEY,
+             referrer_canonical TEXT NOT NULL,
+             referrer_email_hash TEXT NOT NULL,
+             referred_canonical_hash TEXT NOT NULL,
+             friend_code TEXT NOT NULL,
+             friend_promo_id TEXT NOT NULL,
+             reward_promo_id TEXT,
+             reward_code TEXT,
+             reward_email_id TEXT,
+             reward_expires_at INTEGER,
+             status TEXT NOT NULL,
+             created_at INTEGER NOT NULL,
+             updated_at INTEGER NOT NULL
+           )`
+        )
+        .run();
+      await saveReferralAttribution(preV20Db, {
+        referredSessionId: "cs_prev_cold_ref",
+        referrerCanonical: "ref@example.com",
+        referrerEmailHash: "a".repeat(64),
+        referredCanonicalHash: "b".repeat(64),
+        friendCode: "FRIEND5",
+        friendPromoId: "promo_FRIEND5",
+        rewardPromoId: "promo_COLDREFREV",
+        rewardCode: "COLDREFREV",
+        rewardExpiresAt: FUTURE_EXP,
+        status: "revoked"
+      });
+      const r = await executePreview(
+        { code: "COLDREFREV", items: CART },
+        {
+          promoCodes: { COLDREFREV: mockPromo("COLDREFREV", { amountCents: 500 }) },
+          catalog: untrackedCatalog,
+          env: { STATE_DB: preV20Db }
+        }
+      );
+      eq(r.status, 200, "preview on pre-v20 cold unmigrated D1: HTTP 200");
+      eq(
+        r.data.valid,
+        false,
+        "preview on pre-v20 cold unmigrated D1: migrates and refuses revoked referral reward"
+      );
+      eq(r.data.reason, "expired", "preview on pre-v20 cold unmigrated D1: reason is expired");
+    }
+
+    // D1 error fail-open on preview
+    {
+      const warnings = [];
+      const origWarn = console.warn;
+      console.warn = (...args) => warnings.push(args.join(" "));
+      try {
+        resetSchemaMemo();
+        const brokenDb = {
+          prepare() {
+            const stmt = {
+              bind() {
+                return stmt;
+              },
+              async first() {
+                throw new Error("D1_ERROR: preview outage");
+              },
+              async all() {
+                throw new Error("D1_ERROR: preview outage");
+              },
+              async run() {
+                throw new Error("D1_ERROR: preview outage");
+              }
+            };
+            return stmt;
+          }
+        };
+        const r = await executePreview(
+          { code: "FAILOPEN10", items: CART },
+          {
+            promoCodes: { FAILOPEN10: mockPromo("FAILOPEN10", { percent: 10 }) },
+            env: { STATE_DB: brokenDb }
+          }
+        );
+        eq(r.data.valid, true, "preview D1 error: fails open for valid code");
+        assert(
+          warnings.some((w) => w.includes("preview outage")),
+          "preview D1 error: logs warning"
+        );
+      } finally {
+        console.warn = origWarn;
+      }
+    }
+  }
+
+  /* ------------------------------------------- 6. gift wrap subtotal inclusion
+     (physical vs digital-only carts, snake_case & camelCase flags) */
+  {
+    const giftWrapCatalog = structuredClone(mockCatalog);
+    giftWrapCatalog.shop.giftWrap = { enabled: true, price: 4, label: "Gift wrap" };
+    const ticketEvents = {
+      upcoming: [],
+      past: [],
+      workshops: [
+        {
+          name: "Potions Night",
+          date: "2099-11-06",
+          dateLabel: "November 6, 2099",
+          location: "Landrum, SC",
+          zip: "29356",
+          venue: "Landrum Depot",
+          price: 60,
+          spots: 12
+        }
+      ]
+    };
+    const promoCodes = {
+      WRAP10: mockPromo("WRAP10", { percent: 10 }),
+      MIN20: mockPromo("MIN20", { percent: 10, minimumCents: 2000 })
+    };
+
+    // Physical cart ($18) + gift wrap ($4) = $22 -> 10% off = $2.20
+    const withWrap = await executePreview(
+      { code: "WRAP10", items: CART, is_gift_order: true, gift_wrap: true },
+      { promoCodes, catalog: giftWrapCatalog }
+    );
+    eq(withWrap.data.valid, true, "gift wrap physical cart: valid");
+    eq(withWrap.data.subtotalCents, 2200, "gift wrap physical cart: subtotal includes $4 wrap");
+    eq(
+      withWrap.data.estimatedDiscountCents,
+      220,
+      "gift wrap physical cart: 10% discount computed over $22 subtotal"
+    );
+
+    // camelCase + string "true" flags
+    const withCamelWrap = await executePreview(
+      { code: "WRAP10", items: CART, isGiftOrder: "true", giftWrap: "true" },
+      { promoCodes, catalog: giftWrapCatalog }
+    );
+    eq(
+      withCamelWrap.data.subtotalCents,
+      2200,
+      "gift wrap camelCase string flags: subtotal includes $4 wrap"
+    );
+    eq(
+      withCamelWrap.data.estimatedDiscountCents,
+      220,
+      "gift wrap camelCase string flags: 10% discount over $22"
+    );
+
+    // Minimum-amount threshold ($20): fails without wrap ($18), passes with wrap ($22)
+    const minNoWrap = await executePreview(
+      { code: "MIN20", items: CART, is_gift_order: true, gift_wrap: false },
+      { promoCodes, catalog: giftWrapCatalog }
+    );
+    eq(minNoWrap.data.valid, false, "gift_wrap false: $20 minimum not met on $18 cart");
+    eq(minNoWrap.data.reason, "minimum_not_met", "gift_wrap false: reason minimum_not_met");
+
+    const minWithWrap = await executePreview(
+      { code: "MIN20", items: CART, is_gift_order: true, gift_wrap: true },
+      { promoCodes, catalog: giftWrapCatalog }
+    );
+    eq(minWithWrap.data.valid, true, "gift_wrap true: $20 minimum met on $18 + $4 wrap");
+    eq(minWithWrap.data.subtotalCents, 2200, "gift_wrap true: subtotal is 2200 cents");
+
+    // is_gift_order false + gift_wrap true -> wrap NOT included
+    const notGiftOrder = await executePreview(
+      { code: "WRAP10", items: CART, is_gift_order: false, gift_wrap: true },
+      { promoCodes, catalog: giftWrapCatalog }
+    );
+    eq(
+      notGiftOrder.data.subtotalCents,
+      1800,
+      "is_gift_order false with gift_wrap true: wrap fee excluded"
+    );
+    eq(
+      notGiftOrder.data.estimatedDiscountCents,
+      180,
+      "is_gift_order false with gift_wrap true: discount stays $1.80"
+    );
+
+    // Digital-only cart (workshop ticket $60): gift wrap excluded even when both flags true
+    const digitalOnly = await executePreview(
+      {
+        code: "WRAP10",
+        items: [{ id: "ticket-potions-night-2099-11-06", qty: 1 }],
+        is_gift_order: true,
+        gift_wrap: true
+      },
+      { promoCodes, catalog: giftWrapCatalog, events: ticketEvents }
+    );
+    eq(digitalOnly.data.valid, true, "digital-only ticket cart with gift wrap flags: valid");
+    eq(
+      digitalOnly.data.subtotalCents,
+      6000,
+      "digital-only ticket cart: gift wrap fee excluded from subtotal"
+    );
+    eq(
+      digitalOnly.data.estimatedDiscountCents,
+      600,
+      "digital-only ticket cart: 10% discount computed over $60 ticket only"
     );
   }
 

@@ -12,6 +12,7 @@
 
 const assert = require("assert");
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const { execFileSync } = require("child_process");
 const { pathToFileURL } = require("url");
@@ -57,25 +58,50 @@ async function run() {
   check(
     "build-security-headers emits Stripe CSP & payment Permissions-Policy when pk is set",
     () => {
-      const contentPath = path.join(ROOT, "assets/data/content.json");
-      const headersPath = path.join(ROOT, "_headers");
-      const tomlPath = path.join(ROOT, "netlify.toml");
-      const origContent = fs.readFileSync(contentPath, "utf8");
-      const origHeaders = fs.readFileSync(headersPath, "utf8");
-      const origToml = fs.readFileSync(tomlPath, "utf8");
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "yl-express-hdrs-"));
 
       try {
-        const parsed = JSON.parse(origContent);
+        // Copy content.json with Stripe publishable key enabled
+        const parsed = JSON.parse(
+          fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8")
+        );
         parsed.site.stripePublishableKey = "pk_test_expressCheckoutKey123456";
-        fs.writeFileSync(contentPath, JSON.stringify(parsed, null, 2) + "\n", "utf8");
+        const tmpContentPath = path.join(tmpDir, "assets/data/content.json");
+        fs.mkdirSync(path.dirname(tmpContentPath), { recursive: true });
+        fs.writeFileSync(tmpContentPath, JSON.stringify(parsed, null, 2) + "\n", "utf8");
 
-        execFileSync(process.execPath, [path.join(ROOT, "scripts/build-security-headers.js")], {
-          cwd: ROOT,
-          stdio: "pipe"
+        // Copy package.json and scripts/lib/sveltia-pins.json (read by readSveltiaPinsManifest)
+        fs.copyFileSync(path.join(ROOT, "package.json"), path.join(tmpDir, "package.json"));
+        const tmpPinsPath = path.join(tmpDir, "scripts/lib/sveltia-pins.json");
+        fs.mkdirSync(path.dirname(tmpPinsPath), { recursive: true });
+        fs.copyFileSync(path.join(ROOT, "scripts/lib/sveltia-pins.json"), tmpPinsPath);
+
+        // Copy all top-level *.html files
+        fs.readdirSync(ROOT)
+          .filter((f) => /\.html$/.test(f))
+          .forEach((f) => {
+            fs.copyFileSync(path.join(ROOT, f), path.join(tmpDir, f));
+          });
+
+        // Copy generated products/ and journal/ directories if present
+        ["products", "journal"].forEach((sub) => {
+          const srcDir = path.join(ROOT, sub);
+          if (fs.existsSync(srcDir)) {
+            fs.cpSync(srcDir, path.join(tmpDir, sub), { recursive: true });
+          }
         });
 
-        const newHeaders = fs.readFileSync(headersPath, "utf8");
-        const newToml = fs.readFileSync(tomlPath, "utf8");
+        execFileSync(
+          process.execPath,
+          [path.join(ROOT, "scripts", "build-security-headers.js"), "--root", tmpDir],
+          {
+            cwd: tmpDir,
+            stdio: "pipe"
+          }
+        );
+
+        const newHeaders = fs.readFileSync(path.join(tmpDir, "_headers"), "utf8");
+        const newToml = fs.readFileSync(path.join(tmpDir, "netlify.toml"), "utf8");
         assert(
           newHeaders.includes(
             'Permissions-Policy: geolocation=(), microphone=(), camera=(), usb=(), payment=(self "https://js.stripe.com" "https://checkout.stripe.com")'
@@ -97,9 +123,7 @@ async function run() {
           "_headers CSP includes api.stripe.com"
         );
       } finally {
-        fs.writeFileSync(contentPath, origContent, "utf8");
-        fs.writeFileSync(headersPath, origHeaders, "utf8");
-        fs.writeFileSync(tomlPath, origToml, "utf8");
+        fs.rmSync(tmpDir, { recursive: true, force: true });
       }
     }
   );

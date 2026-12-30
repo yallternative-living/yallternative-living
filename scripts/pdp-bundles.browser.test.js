@@ -636,6 +636,77 @@ async function newPage(browser, base, inventoryBody = "{}", opts = {}) {
       check("[mobile 390x844] tapping Add Set adds bundle-discovery-flight to cart", mobileCart);
       await ctx.close();
     }
+
+    console.log("8. Testing .pdp-custom-box-card full-width banner layout at 768px and 1280px...");
+    {
+      const viewports = [
+        { label: "tablet 768x1024", width: 768, height: 1024 },
+        { label: "desktop 1280x800", width: 1280, height: 800 }
+      ];
+      const pages = ["/products/shimmer-oil.html", "/products/frankincense-salve.html"];
+
+      for (const vp of viewports) {
+        const { ctx, page } = await newPage(browser, base);
+        await page.setViewport({ width: vp.width, height: vp.height, deviceScaleFactor: 1 });
+        for (const route of pages) {
+          await page.goto(base + route, {
+            waitUntil: "networkidle2",
+            timeout: 45000
+          });
+          const layout = await page.evaluate(() => {
+            const grid = document.querySelector("#pdpBundlesSection .pdp-bundles-grid");
+            const card = document.querySelector("#pdpBundlesSection .pdp-custom-box-card");
+            const foot = card ? card.querySelector(".card-foot") : null;
+            const title = card ? card.querySelector("h3") : null;
+            const link = card ? card.querySelector(".pdp-custom-box-link") : null;
+            if (!grid || !card || !foot || !title || !link) return null;
+            const gridRect = grid.getBoundingClientRect();
+            const cardRect = card.getBoundingClientRect();
+            const footRect = foot.getBoundingClientRect();
+            const titleRect = title.getBoundingClientRect();
+            const linkRect = link.getBoundingClientRect();
+            const bundleBottoms = Array.from(
+              grid.querySelectorAll(".bundle-card:not([hidden])")
+            ).map((el) => el.getBoundingClientRect().bottom);
+            const maxBundleBottom = bundleBottoms.length ? Math.max(...bundleBottoms) : 0;
+            return {
+              gridWidth: Math.round(gridRect.width),
+              cardWidth: Math.round(cardRect.width),
+              widthDiff: Math.abs(cardRect.width - gridRect.width),
+              leftDiff: Math.abs(cardRect.left - gridRect.left),
+              cardHeight: Math.round(cardRect.height),
+              cardTop: Math.round(cardRect.top),
+              maxBundleBottom: Math.round(maxBundleBottom),
+              footLeft: Math.round(footRect.left),
+              titleLeft: Math.round(titleRect.left),
+              footBorderTopWidth: getComputedStyle(foot).borderTopWidth,
+              linkWidth: Math.round(linkRect.width),
+              linkHeight: Math.round(linkRect.height)
+            };
+          });
+          check(
+            `[${vp.label}] ${route} .pdp-custom-box-card spans full grid width and stays below 260px tall`,
+            Boolean(layout) &&
+              layout.widthDiff <= 2 &&
+              layout.leftDiff <= 2 &&
+              layout.cardHeight > 0 &&
+              layout.cardHeight < 260 &&
+              layout.cardTop >= layout.maxBundleBottom - 1,
+            JSON.stringify(layout)
+          );
+          check(
+            `[${vp.label}] ${route} .pdp-custom-box-card uses horizontal banner CTA layout with >=44px button`,
+            Boolean(layout) &&
+              layout.footLeft > layout.titleLeft &&
+              layout.footBorderTopWidth === "0px" &&
+              layout.linkHeight >= 44 &&
+              layout.linkWidth < layout.cardWidth * 0.6,
+            JSON.stringify(layout)
+          );
+        }
+        await ctx.close();
+      }
+    }
   } finally {
     await browser.close();
     server.close();

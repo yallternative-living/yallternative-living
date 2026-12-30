@@ -153,6 +153,9 @@ jobs:
       - name: Regenerate the merged search index
         run: node scripts/build-site-data.js
 
+      - name: Performance & Worker Bundle Budget Gate
+        run: npm run test:perf
+
       - name: Re-run the full test suite
         run: npm test
 

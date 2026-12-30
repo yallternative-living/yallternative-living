@@ -47,14 +47,18 @@
    "--- file (12.34s) ---" lines when the shards drift apart. */
 const SUITE_SECONDS = {
   "a11y-check.js": 306,
-  "cms-editor-mobile-usability.browser.test.js": 182,
-  "cart-drawer-layout.browser.test.js": 172,
-  "pdp-buy-box.browser.test.js": 170,
-  "text-layout.browser.test.js": 161,
   "shop-grid-ux.browser.test.js": 130,
+  "cms-editor-mobile-usability-editor.browser.test.js": 106,
+  "pdp-buy-box-sweep.browser.test.js": 97,
+  "cart-drawer-layout-flows.browser.test.js": 88,
+  "cart-drawer-layout-core.browser.test.js": 84,
+  "text-layout-narrow.browser.test.js": 82,
   "puppeteer_tests.js": 81,
   "extended_qa_test.js": 79,
+  "text-layout-wide.browser.test.js": 79,
+  "cms-editor-mobile-usability-overlays.browser.test.js": 76,
   "mobile-variant-select-font-size.browser.test.js": 76,
+  "pdp-buy-box-interactions.browser.test.js": 73,
   "challenger-m2-verification.browser.test.js": 71,
   "gift-card-layout.browser.test.js": 65,
   "thank-you-page.browser.test.js": 60,
@@ -106,17 +110,21 @@ const SUITE_SECONDS = {
   "recently-viewed.browser.test.js": 10,
   "recently-viewed-cta-wrap.browser.test.js": 10,
   "per-size-stock.browser.test.js": 9,
+  "service-worker-offline.browser.test.js": 8,
   "shop-pdp-live-audit.browser.test.js": 9,
   "admin-help-mobile-ergonomics.browser.test.js": 8,
   "free-salve-promo.browser.test.js": 8,
   "ritual-variant-pickers.browser.test.js": 8,
   "translator-lazy-locales.browser.test.js": 8,
   "review-photo-tray.browser.test.js": 14,
+  "restock-modal.browser.test.js": 7,
   "shop-hydration-lcp.browser.test.js": 7,
   "tablet-filter-layout.browser.test.js": 10,
   "translator-script-order.browser.test.js": 7,
   "footer-mobile-layout.browser.test.js": 6,
   "hidden-attribute-safeguard.browser.test.js": 8,
+  "quote-card-layout.browser.test.js": 8,
+  "lazy-chunk-resilience.browser.test.js": 12,
   "challenger-m4-stress.browser.test.js": 3,
   "faq-filter.browser.test.js": 3
 };
@@ -127,9 +135,11 @@ const DEFAULT_SUITE_SECONDS = 15;
    seconds into equivalent parallel suite-seconds. */
 const POOL_WORKERS = 4;
 
-/* Median wall-clock seconds spent on Playwright cache restore + install on
-   PLAYWRIGHT_SHARD across 10 completed QA checks runs (2026-12-29). */
-const PLAYWRIGHT_SETUP_WALL_SECONDS = 32;
+/* Median wall-clock setup differential between PLAYWRIGHT_SHARD (32.0s median
+   for Chromium/Firefox/WebKit cache restore + install) and shards 2-N
+   (14.0-15.5s median for Chromium-only cache restore + install) across
+   post-Playwright-migration CI runs (16.5-18.0s differential -> 17s). */
+const PLAYWRIGHT_SETUP_WALL_SECONDS = 17;
 
 /* The suite every shard runs a slice of. */
 const SPLIT_SUITE = "a11y-check.js";

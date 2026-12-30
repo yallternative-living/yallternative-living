@@ -359,17 +359,24 @@ export function firstNameOf(session, options) {
 }
 
 /**
- * Parses a non-negative integer or returns `fallback`. Pass `{ max, rejectBlank }`
- * to enforce an upper bound or treat empty/nullish inputs as missing rather than `0`.
+ * Parses a non-negative integer from a number or non-blank numeric string, or
+ * returns `fallback`. Nullish, blank/whitespace, boolean, array, and object
+ * inputs are rejected by default. Pass `{ max }` to enforce an upper bound.
  */
 export function intOr(value, fallback, options) {
-  if (options && options.rejectBlank && (value === "" || value === null || value === undefined)) {
+  let parsed;
+  if (typeof value === "number") {
+    parsed = value;
+  } else if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return fallback;
+    parsed = Number(trimmed);
+  } else {
     return fallback;
   }
-  const parsed = Number(value);
   if (!Number.isFinite(parsed) || parsed < 0) return fallback;
   if (options && options.max !== undefined && parsed > options.max) return fallback;
-  return Math.round(parsed);
+  return Math.round(parsed) || 0;
 }
 
 /**
@@ -380,8 +387,9 @@ export function intOr(value, fallback, options) {
  * - `maxLen` (`number`): truncate output to `maxLen` characters.
  * - `stripControl` (`boolean`): strip unprintable ASCII control characters first.
  * - `stringOnly` (`boolean`): return `""` for non-string inputs.
- * - `preserveSpaces` (`boolean`): normalize CRLF/CR, slice before replacing
- *   `[\r\n\t]+` with `" "` (preserving runs of ordinary spaces).
+ * - `preserveSpaces` (`boolean`): normalize CRLF/CR, trim outer whitespace, and
+ *   replace `[\r\n\t]+` with `" "` before slicing to `maxLen` (preserving runs
+ *   of ordinary spaces).
  */
 export function oneLine(value, options) {
   if (!options || typeof options !== "object") {
@@ -394,8 +402,8 @@ export function oneLine(value, options) {
   if (options.preserveSpaces) {
     s = s.replace(/\r\n?/g, "\n");
     if (options.stripControl) s = stripControlChars(s);
-    if (options.maxLen !== undefined) s = s.slice(0, options.maxLen);
-    return s.trim().replace(/[\r\n\t]+/g, " ");
+    s = s.trim().replace(/[\r\n\t]+/g, " ");
+    return options.maxLen !== undefined ? s.slice(0, options.maxLen) : s;
   }
   if (options.stripControl) s = stripControlChars(s);
   s = s.replace(/\s+/g, " ").trim();

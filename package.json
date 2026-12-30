@@ -8,7 +8,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build-data": "node scripts/build-site-data.js && npm run format",
+    "build-data": "node scripts/build-site-data.js && npx prettier --write sw.js",
     "optimize-images": "node scripts/optimize-images.js",
     "generate-icons": "node scripts/generate-maskable-icons.js",
     "generate-og": "node scripts/generate-og-cards.js",
@@ -20,15 +20,16 @@
     "i18n:new": "node scripts/i18n-new-strings.js",
     "i18n:coverage": "node scripts/i18n-coverage-report.js",
     "prepare": "node -e \"const fs=require('fs'),{execFileSync}=require('child_process');const ci=process.env.CI;if(!fs.existsSync('.git')||(ci&&ci!=='false'&&ci!=='0')||process.env.NETLIFY)process.exit(0);try{execFileSync('git',['config','core.hooksPath','.githooks'],{stdio:'ignore'});}catch(e){}\"",
-    "qa:local": "npm run lint && npm run format:check && npm run test:smoke && npm run test:cms-schema && npm run test:perf && npm test",
+    "qa:local": "npm run qa:static && npm run test:smoke && npm run test:cms-schema && npm run test:perf && npm test",
+    "qa:static": "node scripts/run-static-gates.js",
     "test": "node scripts/run-test.js",
     "test:cms-schema": "node scripts/validate-cms-content.js",
     "test:perf": "node scripts/perf-budget-check.js",
     "test:smoke": "node scripts/smoke-test.js",
     "test:integration": "node scripts/run-integration-tests.js",
-    "lint": "eslint --max-warnings 0 scripts assets/js admin workers cms-auth sw.js eslint.config.mjs",
+    "lint": "eslint --cache --cache-strategy content --cache-location node_modules/.cache/eslint/cache --max-warnings 0 scripts assets/js admin workers cms-auth sw.js eslint.config.mjs",
     "format": "prettier --write \"scripts/**/*.js\" \"assets/js/**/*.js\" \"admin/**/*.js\" \"workers/**/*.js\" \"cms-auth/**/*.js\" \"sw.js\" \"eslint.config.mjs\"",
-    "format:check": "prettier --check \"scripts/**/*.js\" \"assets/js/**/*.js\" \"admin/**/*.js\" \"workers/**/*.js\" \"cms-auth/**/*.js\" \"sw.js\" \"eslint.config.mjs\"",
+    "format:check": "prettier --cache --cache-strategy content --cache-location node_modules/.cache/prettier/cache --check \"scripts/**/*.js\" \"assets/js/**/*.js\" \"admin/**/*.js\" \"workers/**/*.js\" \"cms-auth/**/*.js\" \"sw.js\" \"eslint.config.mjs\"",
     "test:cross-browser": "node scripts/cross-browser-check.js",
     "audit:deps": "npm audit --audit-level=high"
   },

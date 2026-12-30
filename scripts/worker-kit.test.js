@@ -9,6 +9,8 @@
  * Run: node scripts/worker-kit.test.js
  */
 
+const { jsonResponse } = require("./lib/worker-test-env.js");
+
 let passed = 0;
 let failed = 0;
 
@@ -45,14 +47,6 @@ async function withMockFetch(handler, fn) {
   } finally {
     global.fetch = original;
   }
-}
-
-function jsonResponse(data, { ok = true, status = 200 } = {}) {
-  return {
-    ok,
-    status,
-    json: async () => data
-  };
 }
 
 function badJsonResponse({ ok = true, status = 200 } = {}) {
@@ -132,9 +126,9 @@ async function testKitSubscriberStatus(kit) {
   // Null response or non-2xx responses -> null
   for (const [label, response] of [
     ["null response", null],
-    ["401 unauthorized", jsonResponse({ error: "unauthorized" }, { ok: false, status: 401 })],
-    ["429 rate limited", jsonResponse({ error: "slow down" }, { ok: false, status: 429 })],
-    ["500 server error", jsonResponse({ error: "boom" }, { ok: false, status: 500 })]
+    ["401 unauthorized", jsonResponse({ error: "unauthorized" }, 401)],
+    ["429 rate limited", jsonResponse({ error: "slow down" }, 429)],
+    ["500 server error", jsonResponse({ error: "boom" }, 500)]
   ]) {
     await withMockFetch(
       async () => response,
@@ -361,7 +355,7 @@ async function testKitSubscribe(kit) {
   );
 
   await withMockFetch(
-    async () => jsonResponse({ status: "error" }, { ok: false, status: 502 }),
+    async () => jsonResponse({ status: "error" }, 502),
     async () => {
       eq(
         await kitSubscribe({ KIT_FORM_ID: "9867317" }, "reader@example.com"),
@@ -407,8 +401,8 @@ async function testKitSubscribe(kit) {
 
   for (const [label, response] of [
     ["null response", null],
-    ["422 unprocessable", jsonResponse({ errors: ["bad email"] }, { ok: false, status: 422 })],
-    ["500 server error", jsonResponse({}, { ok: false, status: 500 })]
+    ["422 unprocessable", jsonResponse({ errors: ["bad email"] }, 422)],
+    ["500 server error", jsonResponse({}, 500)]
   ]) {
     await withMockFetch(
       async () => response,
@@ -425,10 +419,10 @@ async function testKitSubscribe(kit) {
   // POST /v4/subscribers unreadable or invalid 2xx JSON fails closed (never defaults to active)
   for (const [label, response] of [
     ["unreadable JSON", badJsonResponse({ ok: true, status: 201 })],
-    ["null JSON body", jsonResponse(null, { ok: true, status: 200 })],
-    ["array JSON body", jsonResponse([], { ok: true, status: 200 })],
-    ["primitive JSON body", jsonResponse("ok", { ok: true, status: 200 })],
-    ["2xx error payload", jsonResponse({ errors: ["Rate limit"] }, { ok: true, status: 200 })]
+    ["null JSON body", jsonResponse(null, 200)],
+    ["array JSON body", jsonResponse([], 200)],
+    ["primitive JSON body", jsonResponse("ok", 200)],
+    ["2xx error payload", jsonResponse({ errors: ["Rate limit"] }, 200)]
   ]) {
     await withMockFetch(
       async () => response,
@@ -459,7 +453,7 @@ async function testKitSubscribe(kit) {
   ]) {
     const sub = { id: 101, email_address: "reader@example.com", state: rawState };
     await withMockFetch(
-      async () => jsonResponse({ subscriber: sub }, { ok: true, status: 201 }),
+      async () => jsonResponse({ subscriber: sub }, 201),
       async (calls) => {
         const result = await kitSubscribe({ KIT_API_KEY: " kit_v4_key " }, " Reader@Example.COM ");
         eq(
@@ -513,8 +507,8 @@ async function testKitSubscribe(kit) {
     await withMockFetch(
       async (_entry, idx) =>
         idx === 0
-          ? jsonResponse({ subscriber: initialSub }, { ok: true, status: 201 })
-          : jsonResponse({ subscriber: formSub }, { ok: true, status: 201 }),
+          ? jsonResponse({ subscriber: initialSub }, 201)
+          : jsonResponse({ subscriber: formSub }, 201),
       async (calls) => {
         const result = await kitSubscribe(
           { KIT_API_KEY: "kit_key", KIT_FORM_ID: "9867317" },
@@ -595,19 +589,13 @@ async function testKitSubscribe(kit) {
 
   for (const [label, formResp] of [
     ["null response", null],
-    ["500 error", jsonResponse({ error: "upstream" }, { ok: false, status: 500 })],
+    ["500 error", jsonResponse({ error: "upstream" }, 500)],
     ["unreadable 2xx JSON", badJsonResponse({ ok: true, status: 200 })],
-    ["null 2xx JSON", jsonResponse(null, { ok: true, status: 200 })],
-    ["array 2xx JSON", jsonResponse([], { ok: true, status: 200 })],
-    ["2xx status error payload", jsonResponse({ status: "error" }, { ok: true, status: 200 })],
-    [
-      "2xx error string payload",
-      jsonResponse({ error: "Form archived" }, { ok: true, status: 200 })
-    ],
-    [
-      "2xx errors array payload",
-      jsonResponse({ errors: ["Form not found"] }, { ok: true, status: 200 })
-    ]
+    ["null 2xx JSON", jsonResponse(null, 200)],
+    ["array 2xx JSON", jsonResponse([], 200)],
+    ["2xx status error payload", jsonResponse({ status: "error" }, 200)],
+    ["2xx error string payload", jsonResponse({ error: "Form archived" }, 200)],
+    ["2xx errors array payload", jsonResponse({ errors: ["Form not found"] }, 200)]
   ]) {
     await withMockFetch(
       async (_entry, idx) =>

@@ -4104,6 +4104,541 @@ async function runWorkerCheckoutTests() {
     }
   }
 
+  /* ------------------------------------------------------------------ */
+  /* Reward status enforcement: loyalty_rewards + referral_attributions */
+  /* across POST /api/checkout, POST /api/express-checkout, cold D1,    */
+  /* and D1 error fail-open.                                            */
+  /* ------------------------------------------------------------------ */
+  {
+    const { DatabaseSync } = require("node:sqlite");
+    const { makeD1 } = require("./lib/d1-emulator.js");
+    const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
+    const { recordReward } = await import("../workers/state/loyalty.js");
+    const { saveReferralAttribution } = await import("../workers/state/referrals.js");
+
+    const CART_ONE = [{ id: "lavender-soak", qty: 1 }];
+    const FUTURE_EXP = Math.floor(Date.now() / 1000) + 86400 * 30;
+    const PAST_EXP = Math.floor(Date.now() / 1000) - 3600;
+
+    const freshRewardDb = async () => {
+      resetSchemaMemo();
+      const db = makeD1(new DatabaseSync(":memory:"));
+      await applyMigrations(db);
+      return db;
+    };
+
+    const makePreV20RevokedReferralDb = async (promoId, code) => {
+      resetSchemaMemo();
+      const db = makeD1(new DatabaseSync(":memory:"));
+      // Pre-v20 DB: referral_attributions exists with a revoked row, but
+      // loyalty_rewards and schema_version do not exist yet.
+      await db
+        .prepare(
+          `CREATE TABLE IF NOT EXISTS referral_attributions (
+             referred_session_id TEXT PRIMARY KEY,
+             referrer_canonical TEXT NOT NULL,
+             referrer_email_hash TEXT NOT NULL,
+             referred_canonical_hash TEXT NOT NULL,
+             friend_code TEXT NOT NULL,
+             friend_promo_id TEXT NOT NULL,
+             reward_promo_id TEXT,
+             reward_code TEXT,
+             reward_email_id TEXT,
+             reward_expires_at INTEGER,
+             status TEXT NOT NULL,
+             created_at INTEGER NOT NULL,
+             updated_at INTEGER NOT NULL
+           )`
+        )
+        .run();
+      await saveReferralAttribution(db, {
+        referredSessionId: "cs_cold_revoked_ref",
+        referrerCanonical: "referrer@example.com",
+        referrerEmailHash: "a".repeat(64),
+        referredCanonicalHash: "b".repeat(64),
+        friendCode: "FRIEND5",
+        friendPromoId: "promo_FRIEND5",
+        rewardPromoId: promoId,
+        rewardCode: code,
+        rewardExpiresAt: FUTURE_EXP,
+        status: "revoked"
+      });
+      return db;
+    };
+
+    const makeStubStatusDb = ({ vaultRow = null, refRow = null } = {}) => {
+      resetSchemaMemo();
+      return {
+        prepare(sql) {
+          const stmt = {
+            bind() {
+              return stmt;
+            },
+            async first() {
+              if (sql.includes("schema_version")) return { version: 999 };
+              if (sql.includes("FROM loyalty_rewards")) return vaultRow;
+              if (sql.includes("FROM referral_attributions")) return refRow;
+              return null;
+            },
+            async all() {
+              return { results: [] };
+            },
+            async run() {
+              return { success: true, meta: { changes: 0 } };
+            }
+          };
+          return stmt;
+        }
+      };
+    };
+
+    const makeFailingD1 = () => {
+      resetSchemaMemo();
+      return {
+        prepare() {
+          const stmt = {
+            bind() {
+              return stmt;
+            },
+            async first() {
+              throw new Error("D1_ERROR: transient outage");
+            },
+            async all() {
+              throw new Error("D1_ERROR: transient outage");
+            },
+            async run() {
+              throw new Error("D1_ERROR: transient outage");
+            }
+          };
+          return stmt;
+        }
+      };
+    };
+
+    const executeExpressCheckout = async (body, options = {}) => {
+      let capturedPiParams = null;
+      const promoLookups = [];
+      const origFetch = global.fetch;
+      global.fetch = async (url, opts) => {
+        const s = String(url);
+        if (s.includes("products.json")) {
+          return new Response(JSON.stringify(mockCatalog), { status: 200 });
+        }
+        if (s.includes("content.json")) {
+          return new Response(JSON.stringify({ site: options.site || {} }), { status: 200 });
+        }
+        if (s.includes("events.json")) {
+          return new Response(JSON.stringify(mockEvents), { status: 200 });
+        }
+        if (s.includes("api.stripe.com/v1/promotion_codes")) {
+          promoLookups.push(s);
+          const wanted = new URL(s).searchParams.get("code");
+          const known = options.promoCodes || {};
+          const match = Object.keys(known).find((c) => c.toUpperCase() === String(wanted || ""));
+          return new Response(
+            JSON.stringify({ object: "list", data: match ? [known[match]] : [] }),
+            { status: 200 }
+          );
+        }
+        if (s.includes("api.stripe.com/v1/payment_intents")) {
+          capturedPiParams = new URLSearchParams(opts.body);
+          return new Response(
+            JSON.stringify({ id: "pi_test_reward", client_secret: "pi_secret_reward" }),
+            { status: 200 }
+          );
+        }
+        throw new Error("Unexpected express fetch: " + s);
+      };
+      try {
+        const req = new Request(`${mockEnv.SITE_ORIGIN}/api/express-checkout`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Origin: mockEnv.SITE_ORIGIN },
+          body: JSON.stringify({
+            action: "create",
+            items: CART_ONE,
+            shippingAddress: {
+              country: "US",
+              state: "SC",
+              postal_code: "29356",
+              city: "Landrum",
+              line1: "100 Main St"
+            },
+            ...body
+          })
+        });
+        const res = await worker.fetch(
+          req,
+          { ...mockEnv, STRIPE_TAX_ENABLED: "false", ...(options.env || {}) },
+          mockCtx
+        );
+        return {
+          status: res.status,
+          data: await res.json(),
+          piParams: capturedPiParams,
+          promoLookups
+        };
+      } finally {
+        global.fetch = origFetch;
+      }
+    };
+
+    const seedLoyaltyRow = async (db, { id, code, status, expiresAt = FUTURE_EXP }) => {
+      await recordReward(db, {
+        id,
+        email: "buyer@example.com",
+        code,
+        promoId: `promo_${code}`,
+        amountCents: 500,
+        pointsSpent: 100,
+        expiresAt
+      });
+      if (status !== "active") {
+        await db
+          .prepare("UPDATE loyalty_rewards SET status = ? WHERE id = ?")
+          .bind(status, id)
+          .run();
+      }
+    };
+
+    const seedReferralRow = async (db, { sessionId, code, status }) => {
+      await saveReferralAttribution(db, {
+        referredSessionId: sessionId,
+        referrerCanonical: "referrer@example.com",
+        referrerEmailHash: "c".repeat(64),
+        referredCanonicalHash: `${sessionId.padEnd(64, "0").slice(0, 64)}`,
+        friendCode: "FRIEND5",
+        friendPromoId: "promo_FRIEND5",
+        rewardPromoId: `promo_${code}`,
+        rewardCode: code,
+        rewardExpiresAt: FUTURE_EXP,
+        status
+      });
+    };
+
+    // 1) loyalty_rewards: revoked, redeemed, expired, active across checkout & express-checkout
+    {
+      const db = await freshRewardDb();
+      await seedLoyaltyRow(db, { id: "rw_revoked", code: "LOYALREV", status: "revoked" });
+      await seedLoyaltyRow(db, { id: "rw_redeemed", code: "LOYALRED", status: "redeemed" });
+      await seedLoyaltyRow(db, {
+        id: "rw_expired_ts",
+        code: "LOYALEXP",
+        status: "active",
+        expiresAt: PAST_EXP
+      });
+      await seedLoyaltyRow(db, { id: "rw_active", code: "LOYALACT", status: "active" });
+
+      const promoCodes = {
+        LOYALREV: mockPromo("LOYALREV", { amountCents: 500 }),
+        LOYALRED: mockPromo("LOYALRED", { amountCents: 500 }),
+        LOYALEXP: mockPromo("LOYALEXP", { amountCents: 500, expiresAt: PAST_EXP }),
+        LOYALACT: mockPromo("LOYALACT", { amountCents: 500 })
+      };
+
+      for (const [label, code] of [
+        ["revoked loyalty_rewards", "LOYALREV"],
+        ["redeemed loyalty_rewards", "LOYALRED"],
+        ["expired loyalty_rewards (past expiresAt)", "LOYALEXP"]
+      ]) {
+        const std = await executeCheckout(
+          { items: CART_ONE, discount_code: code },
+          { promoCodes, env: { STATE_DB: db } }
+        );
+        eq(std.status, 400, `checkout refuses ${label} with HTTP 400`);
+        eq(
+          std.data.promo,
+          { code, applied: false, reason: "expired" },
+          `checkout reports promo.applied=false reason=expired for ${label}`
+        );
+        eq(std.sessionParams, null, `checkout creates no Stripe session for ${label}`);
+
+        const exp = await executeExpressCheckout(
+          { discount_code: code },
+          { promoCodes, env: { STATE_DB: db } }
+        );
+        eq(exp.status, 400, `express-checkout refuses ${label} with HTTP 400`);
+        eq(
+          exp.data.promo,
+          { code, applied: false, reason: "expired" },
+          `express-checkout reports promo.applied=false reason=expired for ${label}`
+        );
+        eq(exp.piParams, null, `express-checkout creates no PaymentIntent for ${label}`);
+      }
+
+      // Non-active status "expired" in loyalty_rewards row (stub D1)
+      const expiredRowDb = makeStubStatusDb({
+        vaultRow: {
+          id: "rw_exp_status",
+          email: "buyer@example.com",
+          code: "LOYALEXPST",
+          promo_id: "promo_LOYALEXPST",
+          amount_cents: 500,
+          points_spent: 100,
+          order_id: null,
+          status: "expired",
+          expires_at: FUTURE_EXP,
+          created_at: Date.now(),
+          updated_at: Date.now()
+        }
+      });
+      const expStatusCodes = { LOYALEXPST: mockPromo("LOYALEXPST", { amountCents: 500 }) };
+      const stdExpSt = await executeCheckout(
+        { items: CART_ONE, discount_code: "LOYALEXPST" },
+        { promoCodes: expStatusCodes, env: { STATE_DB: expiredRowDb } }
+      );
+      eq(stdExpSt.status, 400, "checkout refuses loyalty_rewards status='expired' with HTTP 400");
+      eq(
+        stdExpSt.data.promo,
+        { code: "LOYALEXPST", applied: false, reason: "expired" },
+        "checkout reports reason=expired for loyalty_rewards status='expired'"
+      );
+      eq(stdExpSt.sessionParams, null, "checkout creates no session for status='expired'");
+
+      const expExpSt = await executeExpressCheckout(
+        { discount_code: "LOYALEXPST" },
+        { promoCodes: expStatusCodes, env: { STATE_DB: expiredRowDb } }
+      );
+      eq(expExpSt.status, 400, "express-checkout refuses loyalty_rewards status='expired'");
+      eq(
+        expExpSt.data.promo,
+        { code: "LOYALEXPST", applied: false, reason: "expired" },
+        "express-checkout reports reason=expired for loyalty_rewards status='expired'"
+      );
+      eq(expExpSt.piParams, null, "express-checkout creates no PaymentIntent for status='expired'");
+
+      // Active loyalty reward still applies normally on both routes
+      const stdAct = await executeCheckout(
+        { items: CART_ONE, discount_code: "LOYALACT" },
+        { promoCodes, env: { STATE_DB: db } }
+      );
+      eq(stdAct.status, 200, "checkout accepts active loyalty_rewards");
+      eq(stdAct.data.promo.applied, true, "checkout applies active loyalty_rewards");
+      eq(
+        stdAct.sessionParams.get("discounts[0][promotion_code]"),
+        "promo_LOYALACT",
+        "checkout attaches active loyalty_rewards promo id"
+      );
+
+      const expAct = await executeExpressCheckout(
+        { discount_code: "LOYALACT" },
+        { promoCodes, env: { STATE_DB: db } }
+      );
+      eq(expAct.status, 200, "express-checkout accepts active loyalty_rewards");
+      eq(expAct.data.promo.applied, true, "express-checkout applies active loyalty_rewards");
+      assert(expAct.piParams !== null, "express-checkout creates PaymentIntent for active reward");
+    }
+
+    // 2) referral_attributions: revoked, redeemed, pending, rewarded across checkout & express-checkout
+    {
+      const db = await freshRewardDb();
+      await seedReferralRow(db, { sessionId: "cs_ref_rev", code: "REFREV", status: "revoked" });
+      await seedReferralRow(db, { sessionId: "cs_ref_red", code: "REFRED", status: "redeemed" });
+      await seedReferralRow(db, { sessionId: "cs_ref_rwd", code: "REFRWD", status: "rewarded" });
+
+      const promoCodes = {
+        REFREV: mockPromo("REFREV", { amountCents: 500 }),
+        REFRED: mockPromo("REFRED", { amountCents: 500 }),
+        REFRWD: mockPromo("REFRWD", { amountCents: 500 })
+      };
+
+      for (const [label, code] of [
+        ["revoked referral_attributions", "REFREV"],
+        ["redeemed referral_attributions", "REFRED"]
+      ]) {
+        const std = await executeCheckout(
+          { items: CART_ONE, discount_code: code },
+          { promoCodes, env: { STATE_DB: db } }
+        );
+        eq(std.status, 400, `checkout refuses ${label} with HTTP 400`);
+        eq(
+          std.data.promo,
+          { code, applied: false, reason: "expired" },
+          `checkout reports promo.applied=false reason=expired for ${label}`
+        );
+        eq(std.sessionParams, null, `checkout creates no Stripe session for ${label}`);
+
+        const exp = await executeExpressCheckout(
+          { discount_code: code },
+          { promoCodes, env: { STATE_DB: db } }
+        );
+        eq(exp.status, 400, `express-checkout refuses ${label} with HTTP 400`);
+        eq(
+          exp.data.promo,
+          { code, applied: false, reason: "expired" },
+          `express-checkout reports promo.applied=false reason=expired for ${label}`
+        );
+        eq(exp.piParams, null, `express-checkout creates no PaymentIntent for ${label}`);
+      }
+
+      // Non-rewarded status "pending" in referral_attributions row (stub D1)
+      const pendingRefDb = makeStubStatusDb({
+        refRow: {
+          referred_session_id: "cs_ref_pending",
+          status: "pending",
+          reward_expires_at: FUTURE_EXP
+        }
+      });
+      const pendingCodes = { REFPEND: mockPromo("REFPEND", { amountCents: 500 }) };
+      const stdPend = await executeCheckout(
+        { items: CART_ONE, discount_code: "REFPEND" },
+        { promoCodes: pendingCodes, env: { STATE_DB: pendingRefDb } }
+      );
+      eq(stdPend.status, 400, "checkout refuses referral_attributions status='pending'");
+      eq(
+        stdPend.data.promo,
+        { code: "REFPEND", applied: false, reason: "expired" },
+        "checkout reports reason=expired for referral_attributions status='pending'"
+      );
+      eq(stdPend.sessionParams, null, "checkout creates no session for pending referral reward");
+
+      const expPend = await executeExpressCheckout(
+        { discount_code: "REFPEND" },
+        { promoCodes: pendingCodes, env: { STATE_DB: pendingRefDb } }
+      );
+      eq(expPend.status, 400, "express-checkout refuses referral_attributions status='pending'");
+      eq(
+        expPend.data.promo,
+        { code: "REFPEND", applied: false, reason: "expired" },
+        "express-checkout reports reason=expired for referral_attributions status='pending'"
+      );
+      eq(expPend.piParams, null, "express-checkout creates no PI for pending referral reward");
+
+      // Rewarded referral attribution still applies normally on both routes
+      const stdRwd = await executeCheckout(
+        { items: CART_ONE, discount_code: "REFRWD" },
+        { promoCodes, env: { STATE_DB: db } }
+      );
+      eq(stdRwd.status, 200, "checkout accepts rewarded referral_attributions");
+      eq(stdRwd.data.promo.applied, true, "checkout applies rewarded referral_attributions");
+      eq(
+        stdRwd.sessionParams.get("discounts[0][promotion_code]"),
+        "promo_REFRWD",
+        "checkout attaches rewarded referral promo id"
+      );
+
+      const expRwd = await executeExpressCheckout(
+        { discount_code: "REFRWD" },
+        { promoCodes, env: { STATE_DB: db } }
+      );
+      eq(expRwd.status, 200, "express-checkout accepts rewarded referral_attributions");
+      eq(
+        expRwd.data.promo.applied,
+        true,
+        "express-checkout applies rewarded referral_attributions"
+      );
+      assert(expRwd.piParams !== null, "express-checkout creates PI for rewarded referral");
+    }
+
+    // 3) Cold unmigrated D1: empty cold DB runs ensureSchema cleanly, and
+    //    pre-v20 DB with revoked referral row migrates and refuses the code
+    {
+      const warnings = [];
+      const origWarn = console.warn;
+      console.warn = (...args) => warnings.push(args.join(" "));
+      try {
+        resetSchemaMemo();
+        const emptyColdDb = makeD1(new DatabaseSync(":memory:"));
+        const coldCodes = { COLD10: mockPromo("COLD10", { percent: 10 }) };
+        const stdCold = await executeCheckout(
+          { items: CART_ONE, discount_code: "COLD10" },
+          { promoCodes: coldCodes, env: { STATE_DB: emptyColdDb } }
+        );
+        eq(stdCold.status, 200, "cold unmigrated empty D1: checkout succeeds after ensureSchema");
+        eq(stdCold.data.promo.applied, true, "cold unmigrated empty D1: valid code applies");
+        const lrTable = await emptyColdDb
+          .prepare(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'loyalty_rewards'"
+          )
+          .first();
+        eq(
+          Boolean(lrTable),
+          true,
+          "cold unmigrated empty D1: ensureSchema created loyalty_rewards table"
+        );
+        eq(
+          warnings.filter((w) => w.includes("reward") || w.includes("loyalty_rewards")).length,
+          0,
+          "cold unmigrated empty D1: no reward-status warning logged"
+        );
+      } finally {
+        console.warn = origWarn;
+      }
+
+      const preV20DbStd = await makePreV20RevokedReferralDb("promo_COLDREF", "COLDREF");
+      const coldRefCodes = { COLDREF: mockPromo("COLDREF", { amountCents: 500 }) };
+      const stdColdRev = await executeCheckout(
+        { items: CART_ONE, discount_code: "COLDREF" },
+        { promoCodes: coldRefCodes, env: { STATE_DB: preV20DbStd } }
+      );
+      eq(
+        stdColdRev.status,
+        400,
+        "pre-v20 cold unmigrated D1: checkout migrates and refuses revoked referral reward"
+      );
+      eq(
+        stdColdRev.data.promo,
+        { code: "COLDREF", applied: false, reason: "expired" },
+        "pre-v20 cold unmigrated D1: checkout reports reason=expired"
+      );
+      eq(stdColdRev.sessionParams, null, "pre-v20 cold unmigrated D1: checkout creates no session");
+
+      const preV20DbExp = await makePreV20RevokedReferralDb("promo_COLDREF", "COLDREF");
+      const expColdRev = await executeExpressCheckout(
+        { discount_code: "COLDREF" },
+        { promoCodes: coldRefCodes, env: { STATE_DB: preV20DbExp } }
+      );
+      eq(
+        expColdRev.status,
+        400,
+        "pre-v20 cold unmigrated D1: express-checkout migrates and refuses revoked referral reward"
+      );
+      eq(
+        expColdRev.data.promo,
+        { code: "COLDREF", applied: false, reason: "expired" },
+        "pre-v20 cold unmigrated D1: express-checkout reports reason=expired"
+      );
+      eq(expColdRev.piParams, null, "pre-v20 cold unmigrated D1: express-checkout creates no PI");
+    }
+
+    // 4) Simulated D1 outage: logs warning and fails open on checkout & express-checkout
+    {
+      const warnings = [];
+      const origWarn = console.warn;
+      console.warn = (...args) => warnings.push(args.join(" "));
+      try {
+        const failCodes = { FAILOPEN10: mockPromo("FAILOPEN10", { percent: 10 }) };
+        const stdFail = await executeCheckout(
+          { items: CART_ONE, discount_code: "FAILOPEN10" },
+          { promoCodes: failCodes, env: { STATE_DB: makeFailingD1() } }
+        );
+        eq(stdFail.status, 200, "D1 error fail-open: checkout still returns HTTP 200");
+        eq(stdFail.data.promo.applied, true, "D1 error fail-open: checkout applies valid code");
+        assert(
+          warnings.some((w) => w.includes("transient outage")),
+          "D1 error fail-open: checkout logs a warning"
+        );
+
+        warnings.length = 0;
+        const expFail = await executeExpressCheckout(
+          { discount_code: "FAILOPEN10" },
+          { promoCodes: failCodes, env: { STATE_DB: makeFailingD1() } }
+        );
+        eq(expFail.status, 200, "D1 error fail-open: express-checkout still returns HTTP 200");
+        eq(
+          expFail.data.promo.applied,
+          true,
+          "D1 error fail-open: express-checkout applies valid code"
+        );
+        assert(
+          warnings.some((w) => w.includes("transient outage")),
+          "D1 error fail-open: express-checkout logs a warning"
+        );
+      } finally {
+        console.warn = origWarn;
+      }
+    }
+  }
+
   console.log(`\nworker-checkout.test.js: ${passed} passed, ${failed} failed`);
   if (require.main === module) {
     process.exit(failed ? 1 : 0);

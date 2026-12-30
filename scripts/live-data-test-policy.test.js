@@ -21,60 +21,11 @@ const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { stripJsComments } = require("./lib/doc-parity.js");
 
 const SCRIPTS_DIR = __dirname;
 const ROOT_DIR = path.resolve(SCRIPTS_DIR, "..");
 const SELF_FILE = path.basename(__filename);
-
-/**
- * Strip JS line and block comments while preserving newlines so reported line
- * numbers stay accurate.
- */
-function stripCommentsPreserveLines(source) {
-  let out = "";
-  let i = 0;
-  const len = source.length;
-  let quote = null;
-  while (i < len) {
-    const ch = source[i];
-    const next = source[i + 1];
-    if (quote) {
-      out += ch;
-      if (ch === "\\" && i + 1 < len) {
-        out += source[i + 1];
-        i += 2;
-        continue;
-      }
-      if (ch === quote) quote = null;
-      i++;
-      continue;
-    }
-    if (ch === '"' || ch === "'" || ch === "`") {
-      quote = ch;
-      out += ch;
-      i++;
-      continue;
-    }
-    if (ch === "/" && next === "/") {
-      while (i < len && source[i] !== "\n") {
-        i++;
-      }
-      continue;
-    }
-    if (ch === "/" && next === "*") {
-      i += 2;
-      while (i < len && !(source[i] === "*" && source[i + 1] === "/")) {
-        if (source[i] === "\n") out += "\n";
-        i++;
-      }
-      i += 2;
-      continue;
-    }
-    out += ch;
-    i++;
-  }
-  return out;
-}
 
 /**
  * Explicit allowlist of browser suites permitted to read live assets/data/ or
@@ -110,8 +61,10 @@ const BROWSER_LIVE_AUDIT_ALLOWLIST = Object.freeze({
     "Reads live site toggles in content.json to assert touch targets on built pages",
   "orders-page.browser.test.js":
     "Dynamically picks live product/content shapes to drive built orders.html scenarios",
-  "pdp-buy-box.browser.test.js":
-    "Dynamically discovers live variant and bundle products to test built PDPs",
+  "pdp-buy-box-interactions.browser.test.js":
+    "Dynamically discovers live variant and apparel products to test built PDP interaction flows",
+  "pdp-buy-box-sweep.browser.test.js":
+    "Dynamically discovers live catalogue products to sweep built PDPs",
   "pdp-mobile-touch-type-floor.browser.test.js":
     "Live-PDP mobile typography and touch-target audit discovering priced-variant PDPs dynamically",
   "per-size-stock.browser.test.js":
@@ -230,53 +183,113 @@ function extractArrayTableEntries(strippedSource) {
   return entries;
 }
 
+const LIVE_DATA_FILES = [
+  "products.json",
+  "catalog-config.json",
+  "content.json",
+  "events.json",
+  "quiz.json",
+  "site-reviews.json",
+  "social-feed.json"
+];
+const LIVE_DATA_SUBDIRS = ["products", "journal"];
+const PATH_JOIN_CALL_RE = /\bpath\.(?:join|resolve)\s*\(/;
+const DISK_READ_RE = /\b(?:readFileSync|readdirSync|readFile|createReadStream)\s*\(|\bread\s*\(/;
+const REQUIRE_CALL_RE = /\brequire\s*\(/;
+const VAR_DECL_RE = /^\s*(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=/;
+const ASSETS_TOKEN_RE = /assets/;
+
+const INDIRECT_FILE_PATTERNS = LIVE_DATA_FILES.map((file) => {
+  const escaped = file.replace(".", "\\.");
+  return {
+    file,
+    slashJoinRe: new RegExp(`["'\`][^"'\`]*assets/data/${escaped}["'\`]`),
+    slashPlainRe: new RegExp(`["'\`](?:[^"'\`/][^"'\`]*/)?assets/data/${escaped}["'\`]`),
+    joinRe: new RegExp(`["'\`]assets["'\`]\\s*,\\s*["'\`]data["'\`]\\s*,\\s*["'\`]${escaped}["'\`]`)
+  };
+});
+
+const INDIRECT_SUBDIR_PATTERNS = LIVE_DATA_SUBDIRS.map((subDir) => ({
+  label: `${subDir}/*.json`,
+  slashFileJoinRe: new RegExp(`["'\`][^"'\`]*assets/data/${subDir}/[^"'\`]*\\.json["'\`]`),
+  slashFilePlainRe: new RegExp(
+    `["'\`](?:[^"'\`/][^"'\`]*/)?assets/data/${subDir}/[^"'\`]*\\.json["'\`]`
+  ),
+  joinFileRe: new RegExp(
+    `["'\`]assets["'\`]\\s*,\\s*["'\`]data["'\`]\\s*,\\s*["'\`]${subDir}["'\`]\\s*,\\s*[^)\\];\\n]*\\.json`
+  ),
+  dirJoinRe: new RegExp(
+    `\\bpath\\.(?:join|resolve)\\s*\\([^;\\n]*(?:["'\`][^"'\`]*assets/data/${subDir}["'\`]|["'\`]assets["'\`]\\s*,\\s*["'\`]data["'\`]\\s*,\\s*["'\`]${subDir}["'\`])\\s*\\)`
+  )
+}));
+
+const INDIRECT_JS_SLASH_JOIN_RE = /["'`][^"'`]*assets\/js\/([a-z0-9-]+-data\.js)["'`]/;
+const INDIRECT_JS_SLASH_PLAIN_RE =
+  /["'`](?:[^"'`/][^"'`]*\/)?assets\/js\/([a-z0-9-]+-data\.js)["'`]/;
+const INDIRECT_JS_JOIN_RE =
+  /["'`]assets["'`]\s*,\s*["'`]js["'`]\s*,\s*["'`]([a-z0-9-]+-data\.js)["'`]/;
+
+const DIRECT_FILE_PATTERNS = LIVE_DATA_FILES.map((file) => {
+  const escaped = file.replace(".", "\\.");
+  return {
+    file,
+    slashRe: new RegExp(
+      `(?:readFileSync|read|require)\\s*\\([^;\\n]*["'\`][^"'\`]*assets/data/${escaped}["'\`]`
+    ),
+    joinRe: new RegExp(
+      `(?:readFileSync|read|require)\\s*\\([^;\\n]*["'\`]assets["'\`]\\s*,\\s*["'\`]data["'\`]\\s*,\\s*["'\`]${escaped}["'\`]`
+    )
+  };
+});
+
+const DIRECT_SUBDIR_PATTERNS = LIVE_DATA_SUBDIRS.map((subDir) => ({
+  label: `${subDir}/*.json`,
+  slashFileRe: new RegExp(
+    `(?:readFileSync|read|require)\\s*\\([^;\\n]*["'\`][^"'\`]*assets/data/${subDir}/[^"'\`]*\\.json["'\`]`
+  ),
+  joinFileRe: new RegExp(
+    `(?:readFileSync|read|require)\\s*\\([^;\\n]*["'\`]assets["'\`]\\s*,\\s*["'\`]data["'\`]\\s*,\\s*["'\`]${subDir}["'\`]\\s*,\\s*[^)]*\\.json`
+  ),
+  dirReadRe: new RegExp(
+    `readdirSync\\s*\\([^;\\n]*(?:["'\`][^"'\`]*assets/data/${subDir}["'\`]|["'\`]assets["'\`]\\s*,\\s*["'\`]data["'\`]\\s*,\\s*["'\`]${subDir}["'\`])`
+  )
+}));
+
+const DIRECT_JS_SLASH_RE =
+  /(?:readFileSync|read|require)\s*\([^;\n]*["'`][^"'`]*assets\/js\/([a-z0-9-]+-data\.js)["'`]/;
+const DIRECT_JS_JOIN_RE =
+  /(?:readFileSync|read|require)\s*\([^;\n]*["'`]assets["'`]\s*,\s*["'`]js["'`]\s*,\s*["'`]([a-z0-9-]+-data\.js)["'`]/;
+
 /**
  * Inspect an indirect path assignment or array-table entry for live
  * `assets/data/` or `assets/js/*-data.js` path literals.
  */
-function recordIndirectLivePaths(text, reads, liveFiles) {
-  if (isExcludedIndirectPathWindow(text)) {
+function recordIndirectLivePaths(text, reads) {
+  if (!ASSETS_TOKEN_RE.test(text) || isExcludedIndirectPathWindow(text)) {
     return;
   }
-  const isPathJoin = /\bpath\.(?:join|resolve)\s*\(/.test(text);
+  const isPathJoin = PATH_JOIN_CALL_RE.test(text);
   const notFixtureLiteral = (m) => !!(m && !m[0].includes("fixtures/catalog"));
-  for (const file of liveFiles) {
-    const escaped = file.replace(".", "\\.");
-    const slashRe = isPathJoin
-      ? new RegExp(`["'\`][^"'\`]*assets/data/${escaped}["'\`]`)
-      : new RegExp(`["'\`](?:[^"'\`/][^"'\`]*/)?assets/data/${escaped}["'\`]`);
-    const joinRe = new RegExp(
-      `["'\`]assets["'\`]\\s*,\\s*["'\`]data["'\`]\\s*,\\s*["'\`]${escaped}["'\`]`
-    );
-    if (notFixtureLiteral(text.match(slashRe)) || notFixtureLiteral(text.match(joinRe))) {
-      reads.add(file);
+  for (const entry of INDIRECT_FILE_PATTERNS) {
+    const slashRe = isPathJoin ? entry.slashJoinRe : entry.slashPlainRe;
+    if (notFixtureLiteral(text.match(slashRe)) || notFixtureLiteral(text.match(entry.joinRe))) {
+      reads.add(entry.file);
     }
   }
 
-  for (const subDir of ["products", "journal"]) {
-    const slashFileRe = isPathJoin
-      ? new RegExp(`["'\`][^"'\`]*assets/data/${subDir}/[^"'\`]*\\.json["'\`]`)
-      : new RegExp(`["'\`](?:[^"'\`/][^"'\`]*/)?assets/data/${subDir}/[^"'\`]*\\.json["'\`]`);
-    const joinFileRe = new RegExp(
-      `["'\`]assets["'\`]\\s*,\\s*["'\`]data["'\`]\\s*,\\s*["'\`]${subDir}["'\`]\\s*,\\s*[^)\\];\\n]*\\.json`
-    );
-    const dirJoinRe = new RegExp(
-      `\\bpath\\.(?:join|resolve)\\s*\\([^;\\n]*(?:["'\`][^"'\`]*assets/data/${subDir}["'\`]|["'\`]assets["'\`]\\s*,\\s*["'\`]data["'\`]\\s*,\\s*["'\`]${subDir}["'\`])\\s*\\)`
-    );
+  for (const entry of INDIRECT_SUBDIR_PATTERNS) {
+    const slashFileRe = isPathJoin ? entry.slashFileJoinRe : entry.slashFilePlainRe;
     if (
       notFixtureLiteral(text.match(slashFileRe)) ||
-      notFixtureLiteral(text.match(joinFileRe)) ||
-      notFixtureLiteral(text.match(dirJoinRe))
+      notFixtureLiteral(text.match(entry.joinFileRe)) ||
+      notFixtureLiteral(text.match(entry.dirJoinRe))
     ) {
-      reads.add(`${subDir}/*.json`);
+      reads.add(entry.label);
     }
   }
 
-  const jsSlashRe = isPathJoin
-    ? /["'`][^"'`]*assets\/js\/([a-z0-9-]+-data\.js)["'`]/
-    : /["'`](?:[^"'`/][^"'`]*\/)?assets\/js\/([a-z0-9-]+-data\.js)["'`]/;
-  const jsJoinRe = /["'`]assets["'`]\s*,\s*["'`]js["'`]\s*,\s*["'`]([a-z0-9-]+-data\.js)["'`]/;
-  const jsMatch = text.match(jsSlashRe) || text.match(jsJoinRe);
+  const jsSlashRe = isPathJoin ? INDIRECT_JS_SLASH_JOIN_RE : INDIRECT_JS_SLASH_PLAIN_RE;
+  const jsMatch = text.match(jsSlashRe) || text.match(INDIRECT_JS_JOIN_RE);
   if (notFixtureLiteral(jsMatch)) {
     reads.add("assets/js/*-data.js");
     reads.add(`assets/js/${jsMatch[1]}`);
@@ -291,93 +304,71 @@ function recordIndirectLivePaths(text, reads, liveFiles) {
  */
 function detectLiveDataReads(strippedSource) {
   const reads = new Set();
-  const liveFiles = [
-    "products.json",
-    "catalog-config.json",
-    "content.json",
-    "events.json",
-    "quiz.json",
-    "site-reviews.json",
-    "social-feed.json"
-  ];
+  if (!ASSETS_TOKEN_RE.test(strippedSource)) {
+    return reads;
+  }
   const lines = strippedSource.split("\n");
   const notFixtureMatch = (m) => !!(m && !m[0].includes("fixtures/catalog"));
   for (let idx = 0; idx < lines.length; idx++) {
     const windowText = lines.slice(idx, idx + 3).join(" ");
-    if (isExcludedLivePathWindow(windowText)) {
+    if (!ASSETS_TOKEN_RE.test(windowText) || isExcludedLivePathWindow(windowText)) {
       continue;
     }
 
-    for (const file of liveFiles) {
-      const escaped = file.replace(".", "\\.");
+    for (const entry of DIRECT_FILE_PATTERNS) {
       // Match direct fs.readFileSync / read(...) / require(...) pointing to assets/data/<file>
       // in either slash-separated or path.join("assets", "data", "<file>") form.
-      const slashRe = new RegExp(
-        `(?:readFileSync|read|require)\\s*\\([^;\\n]*["'\`][^"'\`]*assets/data/${escaped}["'\`]`
-      );
-      const joinRe = new RegExp(
-        `(?:readFileSync|read|require)\\s*\\([^;\\n]*["'\`]assets["'\`]\\s*,\\s*["'\`]data["'\`]\\s*,\\s*["'\`]${escaped}["'\`]`
-      );
-      if (notFixtureMatch(windowText.match(slashRe)) || notFixtureMatch(windowText.match(joinRe))) {
-        reads.add(file);
+      if (
+        notFixtureMatch(windowText.match(entry.slashRe)) ||
+        notFixtureMatch(windowText.match(entry.joinRe))
+      ) {
+        reads.add(entry.file);
       }
     }
 
     // Per-product and per-journal directory reads: assets/data/products/*.json & assets/data/journal/*.json
-    for (const subDir of ["products", "journal"]) {
-      const slashFileRe = new RegExp(
-        `(?:readFileSync|read|require)\\s*\\([^;\\n]*["'\`][^"'\`]*assets/data/${subDir}/[^"'\`]*\\.json["'\`]`
-      );
-      const joinFileRe = new RegExp(
-        `(?:readFileSync|read|require)\\s*\\([^;\\n]*["'\`]assets["'\`]\\s*,\\s*["'\`]data["'\`]\\s*,\\s*["'\`]${subDir}["'\`]\\s*,\\s*[^)]*\\.json`
-      );
-      const dirReadRe = new RegExp(
-        `readdirSync\\s*\\([^;\\n]*(?:["'\`][^"'\`]*assets/data/${subDir}["'\`]|["'\`]assets["'\`]\\s*,\\s*["'\`]data["'\`]\\s*,\\s*["'\`]${subDir}["'\`])`
-      );
+    for (const entry of DIRECT_SUBDIR_PATTERNS) {
       if (
-        notFixtureMatch(windowText.match(slashFileRe)) ||
-        notFixtureMatch(windowText.match(joinFileRe)) ||
-        notFixtureMatch(windowText.match(dirReadRe))
+        notFixtureMatch(windowText.match(entry.slashFileRe)) ||
+        notFixtureMatch(windowText.match(entry.joinFileRe)) ||
+        notFixtureMatch(windowText.match(entry.dirReadRe))
       ) {
-        reads.add(`${subDir}/*.json`);
+        reads.add(entry.label);
       }
     }
 
     // Generated JS data bundles under assets/js/*-data.js
-    const jsSlashRe =
-      /(?:readFileSync|read|require)\s*\([^;\n]*["'`][^"'`]*assets\/js\/([a-z0-9-]+-data\.js)["'`]/;
-    const jsJoinRe =
-      /(?:readFileSync|read|require)\s*\([^;\n]*["'`]assets["'`]\s*,\s*["'`]js["'`]\s*,\s*["'`]([a-z0-9-]+-data\.js)["'`]/;
-    const jsMatch = windowText.match(jsSlashRe) || windowText.match(jsJoinRe);
+    const jsMatch = windowText.match(DIRECT_JS_SLASH_RE) || windowText.match(DIRECT_JS_JOIN_RE);
     if (notFixtureMatch(jsMatch)) {
       reads.add("assets/js/*-data.js");
       reads.add(`assets/js/${jsMatch[1]}`);
     }
   }
 
-  const hasDiskRead =
-    /\b(?:readFileSync|readdirSync|readFile|createReadStream)\s*\(|\bread\s*\(/.test(
-      strippedSource
-    );
+  const hasDiskRead = DISK_READ_RE.test(strippedSource);
+  const hasRequire = REQUIRE_CALL_RE.test(strippedSource);
 
   // Indirect variable-assigned live paths (e.g. `const productsJsonPath = path.join(ROOT, "assets/data/products.json")`)
-  for (let idx = 0; idx < lines.length; idx++) {
-    const varDeclMatch = lines[idx].match(/^\s*(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=/);
-    if (!varDeclMatch) continue;
-    const varName = varDeclMatch[1];
-    if (!hasDiskRead && !new RegExp(`\\brequire\\s*\\(\\s*${varName}\\b`).test(strippedSource)) {
-      continue;
+  if (hasDiskRead || hasRequire) {
+    for (let idx = 0; idx < lines.length; idx++) {
+      const varDeclMatch = lines[idx].match(VAR_DECL_RE);
+      if (!varDeclMatch) continue;
+      const varName = varDeclMatch[1];
+      if (!hasDiskRead && !new RegExp(`\\brequire\\s*\\(\\s*${varName}\\b`).test(strippedSource)) {
+        continue;
+      }
+      const rhsSlice = lines.slice(idx, idx + 4).join(" ");
+      if (!ASSETS_TOKEN_RE.test(rhsSlice)) continue;
+      const semiIdx = rhsSlice.indexOf(";");
+      const stmtText = semiIdx !== -1 ? rhsSlice.slice(0, semiIdx + 1) : rhsSlice;
+      recordIndirectLivePaths(stmtText, reads);
     }
-    const rhsSlice = lines.slice(idx, idx + 4).join(" ");
-    const semiIdx = rhsSlice.indexOf(";");
-    const stmtText = semiIdx !== -1 ? rhsSlice.slice(0, semiIdx + 1) : rhsSlice;
-    recordIndirectLivePaths(stmtText, reads, liveFiles);
   }
 
   // Indirect array-table live paths (e.g. `const MOCK_REPO_FILES = ["assets/data/products/cleansing-spray.json", ...]`)
   if (hasDiskRead) {
     for (const entryText of extractArrayTableEntries(strippedSource)) {
-      recordIndirectLivePaths(entryText, reads, liveFiles);
+      recordIndirectLivePaths(entryText, reads);
     }
   }
 
@@ -527,10 +518,15 @@ const RULES = [
   }
 ];
 
-function checkBrowserLiveReadAllowlist(filename, source, allowlist = BROWSER_LIVE_AUDIT_ALLOWLIST) {
+function checkBrowserLiveReadAllowlist(
+  filename,
+  source,
+  allowlist = BROWSER_LIVE_AUDIT_ALLOWLIST,
+  precomputed = null
+) {
   if (!filename.endsWith(".browser.test.js")) return null;
-  const stripped = stripCommentsPreserveLines(source);
-  const liveReads = detectLiveDataReads(stripped);
+  const stripped = precomputed ? precomputed.stripped : stripJsComments(source);
+  const liveReads = precomputed ? precomputed.reads : detectLiveDataReads(stripped);
   if (liveReads.size === 0 || Object.hasOwn(allowlist, filename)) return null;
   return {
     file: filename,
@@ -540,9 +536,9 @@ function checkBrowserLiveReadAllowlist(filename, source, allowlist = BROWSER_LIV
   };
 }
 
-function checkTestSourceForLiveSnapshotPins(source, filename = "<inline>") {
-  const stripped = stripCommentsPreserveLines(source);
-  const liveReads = detectLiveDataReads(stripped);
+function checkTestSourceForLiveSnapshotPins(source, filename = "<inline>", precomputed = null) {
+  const stripped = precomputed ? precomputed.stripped : stripJsComments(source);
+  const liveReads = precomputed ? precomputed.reads : detectLiveDataReads(stripped);
   if (liveReads.size === 0) {
     return [];
   }
@@ -591,7 +587,7 @@ function checkTestSourceForLiveSnapshotPins(source, filename = "<inline>") {
  * (e.g. verify-pdp-metadata.js, verify-build-reproducibility.js) stay in sync.
  */
 function loadFixedGateFilenames() {
-  const runnerSrc = stripCommentsPreserveLines(
+  const runnerSrc = stripJsComments(
     fs.readFileSync(path.join(SCRIPTS_DIR, "run-unit-tests.js"), "utf8")
   );
   const blockMatch = runnerSrc.match(/const\s+FIXED_GATES\s*=\s*\[([\s\S]*?)\];/);
@@ -973,7 +969,7 @@ if (require.main === module) {
   });
 
   test("detects products.json in scripts/pdp-merchandising.test.js via productsJsonPath variable", () => {
-    const pdpSrc = stripCommentsPreserveLines(
+    const pdpSrc = stripJsComments(
       fs.readFileSync(path.join(SCRIPTS_DIR, "pdp-merchandising.test.js"), "utf8")
     );
     const reads = detectLiveDataReads(pdpSrc);
@@ -985,12 +981,12 @@ if (require.main === module) {
 
   test("migrated CMS browser suites read zero live files from assets/data/", () => {
     for (const suite of [
-      "cms-editor-mobile-usability.browser.test.js",
+      "cms-editor-mobile-usability-editor.browser.test.js",
+      "cms-editor-mobile-usability-overlays.browser.test.js",
+      "lib/cms-editor-mobile-usability-helpers.js",
       "cms-new-entry-unsaved-guard.browser.test.js"
     ]) {
-      const src = stripCommentsPreserveLines(
-        fs.readFileSync(path.join(SCRIPTS_DIR, suite), "utf8")
-      );
+      const src = stripJsComments(fs.readFileSync(path.join(SCRIPTS_DIR, suite), "utf8"));
       const reads = detectLiveDataReads(src);
       assert.strictEqual(
         reads.size,
@@ -1052,6 +1048,27 @@ if (require.main === module) {
     );
   });
 
+  test("strips comments after regex literals with unmatched quotes and inside template expressions", () => {
+    const sample = [
+      "const re = /can(?:'t|not)\\/\\/comment/i;",
+      "// const catalog = fs.readFileSync(path.join(ROOT, 'assets/data/products.json'), 'utf8');",
+      "const msg = `status: ${/* fs.readFileSync(path.join(ROOT, 'assets/data/events.json'), 'utf8') */ 'ok'}`;",
+      "/* assert.strictEqual(catalog.products.length, 22); */"
+    ].join("\n");
+    const violation = checkBrowserLiveReadAllowlist("synthetic-regex-tpl.browser.test.js", sample);
+    assert.strictEqual(
+      violation,
+      null,
+      `Commented-out live reads after regex literal or inside template expression must be ignored, got: ${JSON.stringify(violation)}`
+    );
+    const hits = checkTestSourceForLiveSnapshotPins(sample, "synthetic-regex-tpl.test.js");
+    assert.strictEqual(
+      hits.length,
+      0,
+      `Commented-out snapshot pins after regex literal or inside template expression must be ignored, got: ${JSON.stringify(hits)}`
+    );
+  });
+
   console.log(
     "\n=== 2. Repository scan across all non-browser unit suites, FIXED_GATES, and all browser suites ==="
   );
@@ -1098,11 +1115,19 @@ if (require.main === module) {
   const unlistedBrowserLiveReads = [];
   for (const file of scanFiles) {
     const src = fs.readFileSync(path.join(SCRIPTS_DIR, file), "utf8");
-    const hits = checkTestSourceForLiveSnapshotPins(src, file);
+    const stripped = stripJsComments(src);
+    const reads = detectLiveDataReads(stripped);
+    const precomputed = { stripped, reads };
+    const hits = checkTestSourceForLiveSnapshotPins(src, file, precomputed);
     if (hits.length > 0) {
       allViolations.push(...hits);
     }
-    const allowlistHit = checkBrowserLiveReadAllowlist(file, src);
+    const allowlistHit = checkBrowserLiveReadAllowlist(
+      file,
+      src,
+      BROWSER_LIVE_AUDIT_ALLOWLIST,
+      precomputed
+    );
     if (allowlistHit) {
       unlistedBrowserLiveReads.push(allowlistHit);
     }

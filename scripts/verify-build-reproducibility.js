@@ -9,9 +9,10 @@
 const fs = require("fs");
 const path = require("path");
 const crypto = require("crypto");
-const { execSync } = require("child_process");
+const { execFileSync } = require("child_process");
 
 const ROOT = path.resolve(__dirname, "..");
+const BUILD_SCRIPT = path.join(ROOT, "scripts", "build-site-data.js");
 
 /**
  * Computes a SHA-256 hex digest for a file on disk.
@@ -74,7 +75,8 @@ const targetFiles = [
   path.join(ROOT, "404.html"),
   path.join(ROOT, "thank-you.html"),
   path.join(ROOT, "welcome.html"),
-  path.join(ROOT, "journal.html")
+  path.join(ROOT, "journal.html"),
+  path.join(ROOT, "sw.js")
 ];
 
 let trackedFiles = [];
@@ -89,24 +91,24 @@ trackedFiles = Array.from(new Set(trackedFiles)).sort();
 console.log(`Tracking ${trackedFiles.length} generated / injected files across multiple builds...`);
 
 // Baseline build run.
-execSync("node scripts/build-site-data.js", { cwd: ROOT });
+execFileSync(process.execPath, [BUILD_SCRIPT], { cwd: ROOT });
 const baselineHashes = new Map();
 for (const f of trackedFiles) {
   baselineHashes.set(f, hashFile(f));
 }
 
-// Perform 5 consecutive builds with artificial delays.
+const swPath = path.join(ROOT, "sw.js");
+const swBaseline = fs.existsSync(swPath) ? fs.readFileSync(swPath, "utf8") : "";
+
+// Perform 5 consecutive builds with 1-second sleeps between them so any
+// time-dependent logic would drift (Atomics.wait avoids burning a CPU core).
 let nondeterministicChanges = 0;
 const iterations = 5;
+const sleepBuf = new Int32Array(new SharedArrayBuffer(4));
 
 for (let i = 1; i <= iterations; i++) {
-  // Sleep 1 second to ensure any time-dependent logic would change.
-  const start = Date.now();
-  while (Date.now() - start < 1000) {
-    /* Busy wait for delay. */
-  }
-
-  execSync("node scripts/build-site-data.js", { cwd: ROOT });
+  Atomics.wait(sleepBuf, 0, 0, 1000);
+  execFileSync(process.execPath, [BUILD_SCRIPT], { cwd: ROOT });
 
   let diffCount = 0;
   for (const f of trackedFiles) {
@@ -133,10 +135,9 @@ for (let i = 1; i <= iterations; i++) {
    from content now -- the cache name from a sha256 of the precached files,
    the feed date from the newest journal post -- so they have to be stable
    across builds like everything else, and they are checked here. */
-const swPath = path.join(ROOT, "sw.js");
 console.log(`\nService Worker sw.js check:`);
-const swContent = fs.readFileSync(swPath, "utf8");
-const swMatch = swContent.match(
+const swAfter = fs.readFileSync(swPath, "utf8");
+const swMatch = swAfter.match(
   /const CACHE_NAME\s*=\s*['"](yallternative-cache-v[0-9a-f]{12})['"];/
 );
 if (swMatch) {
@@ -148,10 +149,7 @@ if (swMatch) {
   nondeterministicChanges++;
 }
 
-// Rebuilding without changing anything must not roll the cache name.
-execSync("node scripts/build-site-data.js", { cwd: ROOT });
-const swAfter = fs.readFileSync(swPath, "utf8");
-if (swAfter === swContent) {
+if (swAfter === swBaseline) {
   console.log(`  ✓ sw.js unchanged by a rebuild with no input changes`);
 } else {
   console.error(`  ✗ sw.js changed on a no-op rebuild -- CACHE_NAME is not content-derived`);
@@ -166,7 +164,7 @@ if (!lastBuild) {
   console.error(`  ✗ feed.xml has no <lastBuildDate>`);
   nondeterministicChanges++;
 } else {
-  const journal = require(path.join(ROOT, "scripts/build-site-data.js")).loadJournal(
+  const journal = require(BUILD_SCRIPT).loadJournal(
     JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8"))
   );
   const dates = (journal.posts || [])

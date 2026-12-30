@@ -1,4 +1,4 @@
-/* global module */
+/* global module, require */
 /**
  * @fileoverview Shop catalog filter, sort, mobile filter sheet, URL sync,
  * and market pickup deep-link engine. Loaded only by shop.html as a plain
@@ -6,6 +6,12 @@
  */
 ((root) => {
   "use strict";
+
+  var getBundleUtils = () =>
+    (root && root.YL_BUNDLE_UTILS) ||
+    (typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require("./bundle-card-utils.js")
+      : null);
 
   var makeShopFilters = (S) => {
     S = S || {};
@@ -56,6 +62,11 @@
       watchHeaderBottom,
       wireReveal
     } = S;
+    var bundleUtils = getBundleUtils();
+    var isProductBuyable =
+      typeof S.isProductBuyable === "function"
+        ? S.isProductBuyable
+        : (p) => bundleUtils.isProductBuyable(p);
     var escAttr =
       typeof cssAttrEsc === "function"
         ? cssAttrEsc
@@ -1428,17 +1439,7 @@
           if (state.tags.length || state.excl.length || state.inStock) {
             filtered = filtered.filter((p) => {
               return (
-                (!state.inStock ||
-                  (!p.comingSoon &&
-                    p.inStock !== false &&
-                    !(typeof p.stock === "number" && Number.isFinite(p.stock) && p.stock <= 0) &&
-                    (!p.variants?.options?.length ||
-                      p.variants.options.some(
-                        (o) =>
-                          o &&
-                          o.soldOut !== true &&
-                          !(typeof o.stock === "number" && Number.isFinite(o.stock) && o.stock <= 0)
-                      )))) &&
+                (!state.inStock || isProductBuyable(p)) &&
                 matchList(p.tags, state.tags) &&
                 matchList(p.allergens, state.excl, 1)
               );

@@ -862,6 +862,14 @@ dialog.global-search-modal::backdrop {
   display: none;
 }
 
+.search-recent-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
 .search-recent-title {
   font-family: var(--font-body);
   text-transform: uppercase;

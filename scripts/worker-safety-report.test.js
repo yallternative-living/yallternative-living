@@ -20,7 +20,11 @@
 
 const path = require("path");
 const fs = require("fs");
-const { createIpGenerator, createWorkerEnvFactory } = require("./lib/worker-test-env.js");
+const {
+  captureLogs,
+  createIpGenerator,
+  createWorkerEnvFactory
+} = require("./lib/worker-test-env.js");
 
 const ROOT = path.join(__dirname, "..");
 const SITE = "https://yallternativeliving.com";
@@ -83,28 +87,6 @@ async function withResend(fn, options = {}) {
     return await fn(calls);
   } finally {
     global.fetch = originalFetch;
-  }
-}
-
-/**
- * Capture everything the code under test writes to the console, so a test can
- * assert what is NOT in it. Both channels: an accidental console.log of a
- * report body is exactly as bad as a console.error of one.
- */
-async function captureLogs(fn) {
-  const lines = [];
-  const originals = { log: console.log, error: console.error, warn: console.warn };
-  const record = (...args) => lines.push(args.map((a) => String(a)).join(" "));
-  console.log = record;
-  console.error = record;
-  console.warn = record;
-  try {
-    const value = await fn();
-    return { value, logs: lines.join("\n") };
-  } finally {
-    console.log = originals.log;
-    console.error = originals.error;
-    console.warn = originals.warn;
   }
 }
 

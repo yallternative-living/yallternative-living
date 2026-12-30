@@ -1011,6 +1011,99 @@ async function testMobileViewport(browser, base) {
   await se.page.close();
 }
 
+async function testPrintMedia(browser, base) {
+  console.log("\n9. Print media hides overlays and post-checkout referral card");
+  const { page } = await openPage(browser, base, {
+    respond: (call) => {
+      if (call.path === "/api/referral") {
+        return {
+          status: 200,
+          body: {
+            configured: true,
+            code: "YALL-PRINT5",
+            shareUrl: "https://yallternativeliving.com/shop.html?ref=YALL-PRINT5",
+            discountCents: 500,
+            minimumCents: 2000
+          }
+        };
+      }
+      return { status: 200, body: summary({ fulfillment: "ship", amountTotalCents: 4200 }) };
+    }
+  });
+  await page.waitForFunction(
+    () =>
+      document.getElementById("thankYouReferralCard") &&
+      !document.getElementById("thankYouReferralCard").hidden
+  );
+
+  // Mount floating overlays (promo banner + open wishlist drawer/backdrop) to verify print suppression.
+  await page.evaluate(() => {
+    const promo = document.createElement("div");
+    promo.className = "yl-promo-banner";
+    promo.id = "yl-promo-banner-print-test";
+    promo.textContent = "Code SAVE10 active";
+    document.body.appendChild(promo);
+
+    const backdrop = document.createElement("div");
+    backdrop.className = "wish-backdrop open";
+    backdrop.id = "wish-backdrop-print-test";
+    document.body.appendChild(backdrop);
+
+    const drawer = document.createElement("aside");
+    drawer.className = "wish-drawer open";
+    drawer.id = "wish-drawer-print-test";
+    drawer.textContent = "Saved items";
+    document.body.appendChild(drawer);
+  });
+
+  await page.emulateMediaType("print");
+  const printState = await page.evaluate(() => {
+    const cs = (sel) => {
+      const el = document.querySelector(sel);
+      return el ? window.getComputedStyle(el) : null;
+    };
+    const referral = cs(".thank-you-referral-card");
+    const promo = cs("#yl-promo-banner-print-test");
+    const drawer = cs("#wish-drawer-print-test");
+    const backdrop = cs("#wish-backdrop-print-test");
+    const card = cs(".thank-you-card");
+    const body = window.getComputedStyle(document.body);
+    return {
+      referralDisplay: referral ? referral.display : "",
+      promoDisplay: promo ? promo.display : "",
+      drawerDisplay: drawer ? drawer.display : "",
+      backdropDisplay: backdrop ? backdrop.display : "",
+      cardDisplay: card ? card.display : "",
+      cardColor: card ? card.color : "",
+      bodyBg: body.backgroundColor,
+      bodyColor: body.color
+    };
+  });
+  await page.emulateMediaType("screen");
+
+  check(
+    "print media hides .thank-you-referral-card",
+    printState.referralDisplay === "none",
+    JSON.stringify(printState)
+  );
+  check(
+    "print media hides .yl-promo-banner, .wish-drawer, and .wish-backdrop",
+    printState.promoDisplay === "none" &&
+      printState.drawerDisplay === "none" &&
+      printState.backdropDisplay === "none",
+    JSON.stringify(printState)
+  );
+  check(
+    "print media keeps .thank-you-card visible with black ink on white body",
+    printState.cardDisplay !== "none" &&
+      printState.cardColor === "rgb(0, 0, 0)" &&
+      printState.bodyBg === "rgb(255, 255, 255)" &&
+      printState.bodyColor === "rgb(0, 0, 0)",
+    JSON.stringify(printState)
+  );
+  await page.close();
+}
+
 (async () => {
   if (!CART_LINE) {
     console.error("thank-you-page: no plain in-stock product to put in the cart");
@@ -1028,6 +1121,7 @@ async function testMobileViewport(browser, base) {
     await testLoyaltyNetGoods(browser, base);
     await testWorkshopDetails(browser, base);
     await testMobileViewport(browser, base);
+    await testPrintMedia(browser, base);
   } catch (err) {
     failed++;
     errors.push("  ✗ suite crashed: " + (err && err.stack ? err.stack : err));

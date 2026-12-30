@@ -44,7 +44,7 @@ export const CLIENT_REPORT_RATE_LIMIT = { limit: 30, period: 60 };
 
 const ALLOWED_TELEMETRY_KINDS = new Set(["error", "vital"]);
 const CHECKOUT_ERROR_RE = /\bcheckout\b/i;
-const CART_ERROR_RE = /\bcart\.js\b/i;
+const CART_ERROR_RE = /\bcart(?:-[a-z0-9-]+)?\.js\b/i;
 
 function clientErrorAlertKey(record) {
   const haystack = `${record.source || ""} ${record.message || ""}`;
@@ -162,8 +162,14 @@ export function errorFingerprint(source, message) {
 }
 
 function finiteNumber(value) {
-  const n = Number(value);
-  return Number.isFinite(n) ? n : null;
+  if (typeof value === "number") return Number.isFinite(value) ? value : null;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) return null;
+    const n = Number(trimmed);
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
 }
 
 function sanitizeW3cReport(entry) {

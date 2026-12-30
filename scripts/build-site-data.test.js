@@ -4,6 +4,7 @@
  */
 
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const buildScript = require("./build-site-data.js");
 
@@ -342,20 +343,15 @@ assert(
   "readJson parses canonical products.json"
 );
 
-const tempRelPath = "tmp/build-site-data-test-temp.txt";
-const tempFull = path.join(__dirname, "..", tempRelPath);
-buildScript.writeFile(tempRelPath, "temporary test content");
-
-const readBack = buildScript.readText(tempRelPath);
-eq(readBack, "temporary test content", "writeFile and readText function correctly");
-
-// Clean up temporary file
+const tempTmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "yl-bsd-write-"));
 try {
-  if (fs.existsSync(tempFull)) {
-    fs.unlinkSync(tempFull);
-  }
-} catch {
-  /* cleanup best-effort */
+  const tempRelPath = "tmp/build-site-data-test-temp.txt";
+  buildScript.writeFile(tempRelPath, "temporary test content", tempTmpDir);
+
+  const readBack = buildScript.readText(tempRelPath, undefined, tempTmpDir);
+  eq(readBack, "temporary test content", "writeFile and readText function correctly");
+} finally {
+  fs.rmSync(tempTmpDir, { recursive: true, force: true });
 }
 
 /* 8. Form endpoints (action="...") are re-injectable every build.
@@ -4176,11 +4172,17 @@ assert(
 
 // Journal draft filtering: draft === true must be omitted by loadJournal while missing/false stay live
 (function testJournalDraftFiltering() {
-  const journalDir = path.join(__dirname, "../assets/data/journal");
+  const srcJournalDir = path.join(__dirname, "../assets/data/journal");
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "yl-bsd-draft-"));
+  const tmpJournalDir = path.join(tmpDir, "assets/data/journal");
   const draftSlug = "_tmp-draft-unit-test";
-  const draftPath = path.join(journalDir, draftSlug + ".json");
-  const before = buildScript.loadJournal({});
+  const draftPath = path.join(tmpJournalDir, draftSlug + ".json");
   try {
+    fs.mkdirSync(tmpJournalDir, { recursive: true });
+    if (fs.existsSync(srcJournalDir)) {
+      fs.cpSync(srcJournalDir, tmpJournalDir, { recursive: true });
+    }
+    const before = buildScript.loadJournal({}, { root: tmpDir });
     fs.writeFileSync(
       draftPath,
       JSON.stringify(
@@ -4195,7 +4197,7 @@ assert(
         2
       )
     );
-    const after = buildScript.loadJournal({});
+    const after = buildScript.loadJournal({}, { root: tmpDir });
     eq(
       after.posts.length,
       before.posts.length,
@@ -4206,24 +4208,34 @@ assert(
       "draft journal post id must not appear in loadJournal().posts"
     );
   } finally {
-    if (fs.existsSync(draftPath)) fs.unlinkSync(draftPath);
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 })();
 
 // Product draft filtering, automatic reference cleanup, & stale product page pruning
 (function testProductDraftFilteringAndPruning() {
-  const productsDir = path.join(__dirname, "../assets/data/products");
-  const productsJsonPath = path.join(__dirname, "../assets/data/products.json");
-  const draftRefsPath = path.join(__dirname, "../assets/data/product-draft-refs.json");
+  const srcDataDir = path.join(__dirname, "../assets/data");
+  const srcProductsDir = path.join(srcDataDir, "products");
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "yl-bsd-draft-"));
+  const tmpDataDir = path.join(tmpDir, "assets/data");
+  const productsDir = path.join(tmpDataDir, "products");
+  const productsJsonPath = path.join(tmpDataDir, "products.json");
+  const draftRefsPath = path.join(tmpDataDir, "product-draft-refs.json");
   const draftSlugA = "tmp-draft-product-a-unit-test";
   const draftSlugB = "tmp-draft-product-b-unit-test";
   const draftPathA = path.join(productsDir, draftSlugA + ".json");
   const draftPathB = path.join(productsDir, draftSlugB + ".json");
-  const beforeProductsJson = fs.readFileSync(productsJsonPath, "utf8");
-  const hadDraftRefsBefore = fs.existsSync(draftRefsPath);
-  const beforeDraftRefsJson = hadDraftRefsBefore ? fs.readFileSync(draftRefsPath, "utf8") : null;
-  const before = buildScript.loadCatalog();
   try {
+    fs.mkdirSync(productsDir, { recursive: true });
+    fs.cpSync(srcProductsDir, productsDir, { recursive: true });
+    for (const file of ["catalog-config.json", "site-reviews.json", "products.json"]) {
+      fs.copyFileSync(path.join(srcDataDir, file), path.join(tmpDataDir, file));
+    }
+    const srcDraftRefs = path.join(srcDataDir, "product-draft-refs.json");
+    if (fs.existsSync(srcDraftRefs)) {
+      fs.copyFileSync(srcDraftRefs, draftRefsPath);
+    }
+    const before = buildScript.loadCatalog({ root: tmpDir });
     fs.writeFileSync(
       draftPathB,
       JSON.stringify(
@@ -4254,7 +4266,7 @@ assert(
         2
       )
     );
-    const after = buildScript.loadCatalog();
+    const after = buildScript.loadCatalog({ root: tmpDir });
     eq(
       after.products.length,
       before.products.length,
@@ -4306,7 +4318,7 @@ assert(
         2
       )
     );
-    const afterPublish = buildScript.loadCatalog();
+    const afterPublish = buildScript.loadCatalog({ root: tmpDir });
     assert(
       afterPublish.products.some((p) => p.id === draftSlugA),
       "toggling draft: false restores product into loadCatalog().products"
@@ -4321,14 +4333,7 @@ assert(
       "remaining draft product stays in product-draft-refs.json"
     );
   } finally {
-    if (fs.existsSync(draftPathA)) fs.unlinkSync(draftPathA);
-    if (fs.existsSync(draftPathB)) fs.unlinkSync(draftPathB);
-    fs.writeFileSync(productsJsonPath, beforeProductsJson, "utf8");
-    if (hadDraftRefsBefore) {
-      fs.writeFileSync(draftRefsPath, beforeDraftRefsJson, "utf8");
-    } else if (fs.existsSync(draftRefsPath)) {
-      fs.unlinkSync(draftRefsPath);
-    }
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 
   eq(
