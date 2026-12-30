@@ -34,12 +34,23 @@
 
   function isOptionSoldOut(p, o) {
     if (!o || o.soldOut) return true;
-    return !!(p && p.stockByOption === true && typeof o.stock === "number" && o.stock <= 0);
+    return !!(
+      p &&
+      p.stockByOption === true &&
+      typeof o.stock === "number" &&
+      Number.isFinite(o.stock) &&
+      o.stock <= 0
+    );
   }
 
   function isProductInStock(p) {
     if (!p) return false;
-    if (p.comingSoon || p.outOfStock === true || p.inStock === false || p.stock === 0) {
+    if (
+      p.comingSoon ||
+      p.outOfStock === true ||
+      p.inStock === false ||
+      (typeof p.stock === "number" && Number.isFinite(p.stock) && p.stock <= 0)
+    ) {
       return false;
     }
     if (p.variants && Array.isArray(p.variants.options) && p.variants.options.length > 0) {
@@ -531,14 +542,48 @@
               variantDelta = Number(matchedOpt.priceDelta) || 0;
             }
 
-            var stockLimit =
-              p.stockByOption === true && matchedOpt && typeof matchedOpt.stock === "number"
+            var rawStockLimit =
+              p.stockByOption === true &&
+              matchedOpt &&
+              typeof matchedOpt.stock === "number" &&
+              Number.isFinite(matchedOpt.stock)
                 ? matchedOpt.stock
-                : typeof p.stock === "number"
+                : typeof p.stock === "number" && Number.isFinite(p.stock)
                   ? p.stock
                   : null;
-            if (typeof stockLimit === "number" && stockLimit > 0 && qty > stockLimit) {
-              qty = stockLimit;
+            var stockLimit =
+              rawStockLimit !== null && rawStockLimit > 0 ? Math.floor(rawStockLimit) : null;
+
+            if (stockLimit !== null) {
+              var currentItems = typeof cart.items === "function" ? cart.items() : [];
+              var existingQty = 0;
+              var wantVariant = String(variantLabel || "");
+              for (var ci = 0; ci < currentItems.length; ci++) {
+                var item = currentItems[ci];
+                if (!item || item.id !== p.id) continue;
+                var itemVariant = String(item.variantLabel || item.variant || "");
+                if (itemVariant === wantVariant) {
+                  existingQty += Math.max(0, parseInt(item.qty, 10) || 0);
+                }
+              }
+              var remainingStock = Math.max(0, stockLimit - existingQty);
+              if (remainingStock <= 0) {
+                return {
+                  ok: false,
+                  error:
+                    "Cart already holds the maximum available stock (" +
+                    stockLimit +
+                    ") for " +
+                    p.name +
+                    (variantLabel ? " (" + variantLabel + ")" : "") +
+                    ".",
+                  maxQty: stockLimit,
+                  cart: buildBoundedCartSummary(win)
+                };
+              }
+              if (qty > remainingStock) {
+                qty = remainingStock;
+              }
             }
 
             addFn.call(cart, {
@@ -550,7 +595,7 @@
               variantName: variantName,
               variantLabel: variantLabel,
               variantDelta: variantDelta,
-              maxQty: typeof stockLimit === "number" && stockLimit > 0 ? stockLimit : null,
+              maxQty: stockLimit,
               qty: qty
             });
 

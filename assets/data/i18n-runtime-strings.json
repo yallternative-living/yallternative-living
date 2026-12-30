@@ -3389,6 +3389,15 @@
       "note": "live audit 2026-12-11"
     },
     {
+      "key": "pdp.notifyMe",
+      "text": "Notify Me",
+      "source": "assets/js/pdp-engine.js",
+      "verify": [
+        "pdp.notifyMe"
+      ],
+      "note": "Code-owned sticky bar notify button label"
+    },
+    {
       "key": "pdp.photoViewer",
       "text": "Product photo viewer",
       "source": "assets/js/main.js",
@@ -4848,6 +4857,14 @@
       "source": "assets/js/cart-drawer.js",
       "verify": [
         "tpl.cartLoyaltyRate"
+      ]
+    },
+    {
+      "key": "tpl.cartLoyaltySignInLoadFailed",
+      "text": "Could not open {unit} sign-in right now. Try again.",
+      "source": "assets/js/cart-drawer.js",
+      "verify": [
+        "tpl.cartLoyaltySignInLoadFailed"
       ]
     },
     {

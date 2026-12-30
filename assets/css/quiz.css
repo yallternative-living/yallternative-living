@@ -176,10 +176,12 @@
 }
 
 .quiz-modal-close {
-  position: absolute;
-  top: var(--space-4);
-  right: var(--space-4);
-  background: none;
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  margin: -8px -8px -36px auto;
+  background: var(--ink-2);
   border: none;
   font-size: 1.5rem;
   line-height: 1;
@@ -187,7 +189,6 @@
   cursor: pointer;
   min-width: 44px;
   min-height: 44px;
-  display: inline-flex;
   align-items: center;
   justify-content: center;
   border-radius: var(--radius);
@@ -200,6 +201,7 @@
 .quiz-header {
   text-align: center;
   margin-bottom: var(--space-5);
+  padding-inline: 44px;
 }
 
 .quiz-modal-heading {
@@ -514,14 +516,14 @@
   }
 
   .quiz-modal-close {
-    top: 4px;
-    right: 4px;
+    top: 0;
+    margin: -6px -8px -38px auto;
   }
 
   .quiz-header {
     text-align: left;
     margin-bottom: var(--space-2);
-    padding-right: 40px;
+    padding: 0 44px 0 0;
   }
 
   .quiz-header .apothecary-quiz-eyebrow,
@@ -540,7 +542,6 @@
   }
 
   .quiz-options-grid {
-    grid-template-columns: 1fr;
     gap: var(--space-2);
     margin-bottom: var(--space-2);
   }
@@ -570,6 +571,12 @@
 
   .quiz-recommended-card h3 {
     font-size: 1.1rem;
+  }
+}
+
+@media (max-width: 640px) and (min-height: 501px) {
+  .quiz-options-grid:not(.quiz-options-multi) {
+    grid-template-columns: 1fr;
   }
 }
 

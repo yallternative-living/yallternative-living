@@ -77,29 +77,80 @@ function stripCommentsPreserveLines(source) {
 }
 
 /**
- * Explicit allowlist of browser suites that intentionally audit the live build
- * or live catalog structural invariants (without pinning live counts, named
+ * Explicit allowlist of browser suites permitted to read live assets/data/ or
+ * generated assets/js/*-data.js files from disk for dynamic route/catalog
+ * discovery against the built site (without pinning live counts, named
  * products/journal files, or active optional toggles). Every entry must exist
- * on disk and is still scanned for live snapshot-pin violations.
+ * on disk, and any browser suite outside this list that reads live files fails
+ * the policy gate. Every allowlisted suite is still scanned for snapshot-pin
+ * violations.
  */
 const BROWSER_LIVE_AUDIT_ALLOWLIST = Object.freeze({
-  "text-layout.browser.test.js":
-    "CMS publish gate verifying rendered heading/button clipping and orphan budgets on the live build",
+  "cart-entry-points.browser.test.js":
+    "Dynamically selects a live catalog product ID to verify cart entry points on built pages",
+  "challenger-m2-verification.browser.test.js":
+    "Verifies structural array shape of events.json while mocking events-data.js in-browser",
+  "challenger-m3-stress.browser.test.js":
+    "Dynamically selects live product IDs to test built shop/PDP interactive flows",
+  "challenger-m4-stress.browser.test.js":
+    "Dynamically reads live catalog, content, and journal bundle structure for built-page checks",
+  "challenger-r2-r5-adversarial.browser.test.js":
+    "Dynamically selects live product IDs for built-page adversarial checks",
+  "challenger1-translation-adversarial.browser.test.js":
+    "Loads generated locales-data.js to test built-page translation coverage",
+  "faq-filter.browser.test.js":
+    "Reads live FAQ structure from built catalog config to verify search/filter interactions",
+  "live-stock.browser.test.js":
+    "Dynamically picks live catalog products to verify live-stock hydration on built pages",
+  "m2-search-variant-adversarial.browser.test.js":
+    "Dynamically discovers live variant products to exercise search/variant UI on built pages",
+  "m4-adversarial-challenger.browser.test.js":
+    "Dynamically reads live catalog and content config to audit built pages",
+  "mobile-touch-targets.browser.test.js":
+    "Reads live site toggles in content.json to assert touch targets on built pages",
+  "orders-page.browser.test.js":
+    "Dynamically picks live product/content shapes to drive built orders.html scenarios",
+  "pdp-buy-box.browser.test.js":
+    "Dynamically discovers live variant and bundle products to test built PDPs",
+  "pdp-mobile-touch-type-floor.browser.test.js":
+    "Live-PDP mobile typography and touch-target audit discovering priced-variant PDPs dynamically",
+  "per-size-stock.browser.test.js":
+    "Intercepts and patches built assets/js/products-data.js in-memory for per-size stock scenarios",
+  "promo-code-drawer.browser.test.js":
+    "Dynamically selects live catalog products to test promo drawer flows on built pages",
+  "quiz-flow.browser.test.js":
+    "Dynamically reads live quiz/products structure to drive every quiz path on built shop.html",
+  "shop-audit-fixes.browser.test.js":
+    "Dynamically reads/patches built products-data.js to audit shop grid fixes",
   "shop-pdp-live-audit.browser.test.js":
     "Live-catalog browser audit verifying shop and PDP interactive invariants against built pages",
-  "post-purchase-live-audit.browser.test.js":
-    "Live-build post-purchase audit verifying thank-you, orders, market pickup, and safety flows",
-  "pdp-mobile-touch-type-floor.browser.test.js":
-    "Live-PDP mobile typography and touch-target audit discovering priced-variant PDPs dynamically"
+  "test-challenger-final-r3.browser.test.js":
+    "Dynamically discovers live product routes for built-page adversarial checks",
+  "test-challenger2-m3-m4-adversarial.browser.test.js":
+    "Loads built search-data.js to audit client search index hydration",
+  "thank-you-page.browser.test.js":
+    "Dynamically reads live product/locale shapes to verify built thank-you.html flows"
 });
 
 /**
- * Check whether a code window references a fixture, URL matcher, or temp dir
- * rather than reading a live repository file from disk.
+ * Check whether an object-literal table entry explicitly maps a mock repoPath
+ * to a fixturePath under scripts/fixtures/catalog/.
+ */
+function isFixtureMappedMockEntry(text) {
+  return (
+    /\brepoPath\s*:/.test(text) && /\bfixturePath\s*:\s*["'`][^"'`]*fixtures\/catalog/.test(text)
+  );
+}
+
+/**
+ * Check whether a code window references a URL matcher or temp dir rather than
+ * reading a live repository file from disk. Fixture exclusion is checked
+ * specifically on the matched path expression (not blindly on adjacent lines)
+ * so a stray "fixtures/catalog" token on a sibling line/field cannot mask a
+ * live assets/data/ read.
  */
 function isExcludedLivePathWindow(windowText) {
   return (
-    windowText.includes("fixtures/catalog") ||
     windowText.includes("endsWith(") ||
     windowText.includes("startsWith(") ||
     /\b(?:tmp|tmpDir|tmpRoot|tempDir|tempRoot|scratchDir|os\.tmpdir)\b/.test(windowText)
@@ -108,10 +159,12 @@ function isExcludedLivePathWindow(windowText) {
 
 /**
  * Check whether an indirect path assignment or array-table entry references a
- * fixture, temp dir, or URL/route matcher rather than a live repo file on disk.
+ * fixture-mapped mock entry, temp dir, or URL/route matcher rather than a live
+ * repo file on disk.
  */
 function isExcludedIndirectPathWindow(windowText) {
   return (
+    isFixtureMappedMockEntry(windowText) ||
     isExcludedLivePathWindow(windowText) ||
     /\b(?:pathname|url|href|fetch|addedUrls|ASSETS_TO_CACHE)\b/.test(windowText) ||
     /\.(?:includes|indexOf|match|test|replace)\s*\(/.test(windowText)
@@ -186,6 +239,7 @@ function recordIndirectLivePaths(text, reads, liveFiles) {
     return;
   }
   const isPathJoin = /\bpath\.(?:join|resolve)\s*\(/.test(text);
+  const notFixtureLiteral = (m) => !!(m && !m[0].includes("fixtures/catalog"));
   for (const file of liveFiles) {
     const escaped = file.replace(".", "\\.");
     const slashRe = isPathJoin
@@ -194,7 +248,7 @@ function recordIndirectLivePaths(text, reads, liveFiles) {
     const joinRe = new RegExp(
       `["'\`]assets["'\`]\\s*,\\s*["'\`]data["'\`]\\s*,\\s*["'\`]${escaped}["'\`]`
     );
-    if (slashRe.test(text) || joinRe.test(text)) {
+    if (notFixtureLiteral(text.match(slashRe)) || notFixtureLiteral(text.match(joinRe))) {
       reads.add(file);
     }
   }
@@ -209,7 +263,11 @@ function recordIndirectLivePaths(text, reads, liveFiles) {
     const dirJoinRe = new RegExp(
       `\\bpath\\.(?:join|resolve)\\s*\\([^;\\n]*(?:["'\`][^"'\`]*assets/data/${subDir}["'\`]|["'\`]assets["'\`]\\s*,\\s*["'\`]data["'\`]\\s*,\\s*["'\`]${subDir}["'\`])\\s*\\)`
     );
-    if (slashFileRe.test(text) || joinFileRe.test(text) || dirJoinRe.test(text)) {
+    if (
+      notFixtureLiteral(text.match(slashFileRe)) ||
+      notFixtureLiteral(text.match(joinFileRe)) ||
+      notFixtureLiteral(text.match(dirJoinRe))
+    ) {
       reads.add(`${subDir}/*.json`);
     }
   }
@@ -219,7 +277,7 @@ function recordIndirectLivePaths(text, reads, liveFiles) {
     : /["'`](?:[^"'`/][^"'`]*\/)?assets\/js\/([a-z0-9-]+-data\.js)["'`]/;
   const jsJoinRe = /["'`]assets["'`]\s*,\s*["'`]js["'`]\s*,\s*["'`]([a-z0-9-]+-data\.js)["'`]/;
   const jsMatch = text.match(jsSlashRe) || text.match(jsJoinRe);
-  if (jsMatch) {
+  if (notFixtureLiteral(jsMatch)) {
     reads.add("assets/js/*-data.js");
     reads.add(`assets/js/${jsMatch[1]}`);
   }
@@ -243,6 +301,7 @@ function detectLiveDataReads(strippedSource) {
     "social-feed.json"
   ];
   const lines = strippedSource.split("\n");
+  const notFixtureMatch = (m) => !!(m && !m[0].includes("fixtures/catalog"));
   for (let idx = 0; idx < lines.length; idx++) {
     const windowText = lines.slice(idx, idx + 3).join(" ");
     if (isExcludedLivePathWindow(windowText)) {
@@ -259,7 +318,7 @@ function detectLiveDataReads(strippedSource) {
       const joinRe = new RegExp(
         `(?:readFileSync|read|require)\\s*\\([^;\\n]*["'\`]assets["'\`]\\s*,\\s*["'\`]data["'\`]\\s*,\\s*["'\`]${escaped}["'\`]`
       );
-      if (slashRe.test(windowText) || joinRe.test(windowText)) {
+      if (notFixtureMatch(windowText.match(slashRe)) || notFixtureMatch(windowText.match(joinRe))) {
         reads.add(file);
       }
     }
@@ -276,9 +335,9 @@ function detectLiveDataReads(strippedSource) {
         `readdirSync\\s*\\([^;\\n]*(?:["'\`][^"'\`]*assets/data/${subDir}["'\`]|["'\`]assets["'\`]\\s*,\\s*["'\`]data["'\`]\\s*,\\s*["'\`]${subDir}["'\`])`
       );
       if (
-        slashFileRe.test(windowText) ||
-        joinFileRe.test(windowText) ||
-        dirReadRe.test(windowText)
+        notFixtureMatch(windowText.match(slashFileRe)) ||
+        notFixtureMatch(windowText.match(joinFileRe)) ||
+        notFixtureMatch(windowText.match(dirReadRe))
       ) {
         reads.add(`${subDir}/*.json`);
       }
@@ -290,7 +349,7 @@ function detectLiveDataReads(strippedSource) {
     const jsJoinRe =
       /(?:readFileSync|read|require)\s*\([^;\n]*["'`]assets["'`]\s*,\s*["'`]js["'`]\s*,\s*["'`]([a-z0-9-]+-data\.js)["'`]/;
     const jsMatch = windowText.match(jsSlashRe) || windowText.match(jsJoinRe);
-    if (jsMatch) {
+    if (notFixtureMatch(jsMatch)) {
       reads.add("assets/js/*-data.js");
       reads.add(`assets/js/${jsMatch[1]}`);
     }
@@ -468,6 +527,19 @@ const RULES = [
   }
 ];
 
+function checkBrowserLiveReadAllowlist(filename, source, allowlist = BROWSER_LIVE_AUDIT_ALLOWLIST) {
+  if (!filename.endsWith(".browser.test.js")) return null;
+  const stripped = stripCommentsPreserveLines(source);
+  const liveReads = detectLiveDataReads(stripped);
+  if (liveReads.size === 0 || Object.hasOwn(allowlist, filename)) return null;
+  return {
+    file: filename,
+    reads: Array.from(liveReads).sort(),
+    message:
+      "Browser suite reads live assets/data/ or assets/js/*-data.js from disk without being listed in BROWSER_LIVE_AUDIT_ALLOWLIST (prefer scripts/fixtures/catalog/ or document live-build audit justification in the allowlist)"
+  };
+}
+
 function checkTestSourceForLiveSnapshotPins(source, filename = "<inline>") {
   const stripped = stripCommentsPreserveLines(source);
   const liveReads = detectLiveDataReads(stripped);
@@ -484,7 +556,7 @@ function checkTestSourceForLiveSnapshotPins(source, filename = "<inline>") {
     rule.pattern.lastIndex = 0;
     let match;
     while ((match = rule.pattern.exec(stripped)) !== null) {
-      if (isExcludedLivePathWindow(match[0])) {
+      if (isExcludedLivePathWindow(match[0]) || match[0].includes("fixtures/catalog")) {
         continue;
       }
       const before = stripped.slice(0, match.index);
@@ -928,6 +1000,38 @@ if (require.main === module) {
     }
   });
 
+  test("sibling fixtures/catalog string does not mask a live assets/data/ read", () => {
+    const sample = `
+      const note = "scripts/fixtures/catalog/products.json";
+      const liveCatalog = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8"));
+      const MOCK = [{ note: "fixtures/catalog", file: "assets/data/content.json" }];
+      assert.strictEqual(liveCatalog.products.length === 22, true);
+    `;
+    const reads = detectLiveDataReads(sample);
+    assert(
+      reads.has("products.json") && reads.has("content.json"),
+      `Expected sibling fixtures/catalog string not to mask live reads, got: ${JSON.stringify(Array.from(reads))}`
+    );
+    const hits = checkTestSourceForLiveSnapshotPins(sample, "synthetic-mask.test.js");
+    assert(
+      hits.some((h) => h.rule === "live-product-count-pin"),
+      `Expected live-product-count-pin despite sibling fixtures/catalog string, got: ${JSON.stringify(hits)}`
+    );
+  });
+
+  test("enforces BROWSER_LIVE_AUDIT_ALLOWLIST for unallowlisted browser suites reading live data", () => {
+    const sample = `
+      const catalog = JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8"));
+    `;
+    const violation = checkBrowserLiveReadAllowlist("synthetic-unlisted.browser.test.js", sample);
+    assert(
+      violation && violation.reads.includes("products.json"),
+      `Expected unallowlisted browser suite live read to fail, got: ${JSON.stringify(violation)}`
+    );
+    const allowed = checkBrowserLiveReadAllowlist("shop-pdp-live-audit.browser.test.js", sample);
+    assert.strictEqual(allowed, null, "Allowlisted browser suite should pass allowlist check");
+  });
+
   test("flags search fixture shape drift when fixture uses a retired static object literal", () => {
     const prodSearchSrc = fs.readFileSync(path.join(ROOT_DIR, "assets/js/search-data.js"), "utf8");
     const staleFixtureSrc = `
@@ -991,13 +1095,29 @@ if (require.main === module) {
   );
 
   const allViolations = [];
+  const unlistedBrowserLiveReads = [];
   for (const file of scanFiles) {
     const src = fs.readFileSync(path.join(SCRIPTS_DIR, file), "utf8");
     const hits = checkTestSourceForLiveSnapshotPins(src, file);
     if (hits.length > 0) {
       allViolations.push(...hits);
     }
+    const allowlistHit = checkBrowserLiveReadAllowlist(file, src);
+    if (allowlistHit) {
+      unlistedBrowserLiveReads.push(allowlistHit);
+    }
   }
+
+  test(`all ${browserTestFiles.length} browser suites reading live data are explicitly allowlisted`, () => {
+    if (unlistedBrowserLiveReads.length > 0) {
+      const details = unlistedBrowserLiveReads
+        .map((v) => `  - scripts/${v.file} reads [${v.reads.join(", ")}]: ${v.message}`)
+        .join("\n");
+      assert.fail(
+        `Found ${unlistedBrowserLiveReads.length} unallowlisted browser suite(s) reading live data:\n${details}`
+      );
+    }
+  });
 
   test(`all ${scanFiles.length} unit suites, ${browserTestFiles.length} browser suites, and publish gates are free of live-data snapshot pins`, () => {
     if (allViolations.length > 0) {
@@ -1028,6 +1148,7 @@ if (require.main === module) {
 
 module.exports = {
   BROWSER_LIVE_AUDIT_ALLOWLIST,
+  checkBrowserLiveReadAllowlist,
   checkSearchFixtureParity,
   checkTestSourceForLiveSnapshotPins,
   detectLiveDataReads

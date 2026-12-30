@@ -4343,11 +4343,18 @@ async function main() {
       JSON.stringify(missingNameState)
     );
 
-    // 2. Invalid attendee email shows inline error on email field with zero requests
-    await mobileWorkshop.page.evaluate(() => {
-      document.getElementById("ordersChangeAttendeeName").value = "Jordan Avery";
-      document.getElementById("ordersChangeAttendeeEmail").value = "not-an-email";
+    // 2. Typing into attendee name clears aria-invalid, and invalid email triggers email error
+    await mobileWorkshop.page.type("#ordersChangeAttendeeName", "Jordan Avery");
+    const nameClearedInvalid = await mobileWorkshop.page.evaluate(() => {
+      const inp = document.getElementById("ordersChangeAttendeeName");
+      return inp ? inp.getAttribute("aria-invalid") : "missing";
     });
+    check(
+      "typing into attendee name clears aria-invalid on input",
+      nameClearedInvalid === null,
+      String(nameClearedInvalid)
+    );
+    await mobileWorkshop.page.type("#ordersChangeAttendeeEmail", "not-an-email");
     await mobileWorkshop.page.click("#ordersChangeSubmitBtn");
     const badEmailState = await waitFor(mobileWorkshop.page, () => {
       const err = document.getElementById("ordersChangeError");
@@ -4367,11 +4374,42 @@ async function main() {
       JSON.stringify(badEmailState)
     );
 
-    // 3. Valid attendee submits transfer_seat payload and paints pending hold badge
-    await mobileWorkshop.page.evaluate(() => {
-      document.getElementById("ordersChangeAttendeeEmail").value = "jordan.avery@example.com";
-      document.getElementById("ordersChangeNotes").value = "Friend taking my workshop seat";
+    // Verify mobile layout ergonomics inside open dialog (no horizontal overflow, >= 44px tap targets)
+    const mobileDialogMetrics = await mobileWorkshop.page.evaluate(() => {
+      const dlg = document.getElementById("ordersChangeDialog");
+      const submitBtn = document.getElementById("ordersChangeSubmitBtn");
+      const closeBtn = document.getElementById("ordersChangeCloseBtn");
+      const dlgRect = dlg ? dlg.getBoundingClientRect() : null;
+      const submitRect = submitBtn ? submitBtn.getBoundingClientRect() : null;
+      const closeRect = closeBtn ? closeBtn.getBoundingClientRect() : null;
+      return {
+        docOverflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+        dlgOverflow: dlg ? dlg.scrollWidth > dlg.clientWidth + 1 : true,
+        dlgRight: dlgRect ? Math.round(dlgRect.right) : 9999,
+        innerWidth: window.innerWidth,
+        submitHeight: submitRect ? Math.round(submitRect.height) : 0,
+        closeWidth: closeRect ? Math.round(closeRect.width) : 0,
+        closeHeight: closeRect ? Math.round(closeRect.height) : 0
+      };
     });
+    check(
+      "mobile workshop transfer dialog fits 375px viewport with no overflow and >= 44px buttons",
+      !mobileDialogMetrics.docOverflow &&
+        !mobileDialogMetrics.dlgOverflow &&
+        mobileDialogMetrics.dlgRight <= mobileDialogMetrics.innerWidth + 1 &&
+        mobileDialogMetrics.submitHeight >= 44 &&
+        mobileDialogMetrics.closeWidth >= 44 &&
+        mobileDialogMetrics.closeHeight >= 44,
+      JSON.stringify(mobileDialogMetrics)
+    );
+
+    // 3. Valid attendee submits transfer_seat payload and paints pending hold badge
+    await mobileWorkshop.page.$eval("#ordersChangeAttendeeEmail", (el) => {
+      el.value = "";
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await mobileWorkshop.page.type("#ordersChangeAttendeeEmail", "jordan.avery@example.com");
+    await mobileWorkshop.page.type("#ordersChangeNotes", "Friend taking my workshop seat");
     await mobileWorkshop.page.click("#ordersChangeSubmitBtn");
     const transferSuccess = await waitFor(mobileWorkshop.page, () => {
       const box = document.getElementById("ordersChangeSuccess");

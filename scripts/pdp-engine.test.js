@@ -333,7 +333,7 @@ function withPdpEnv(opts, fn) {
       isVariantElSoldOut: (el) =>
         Boolean(el && (el.getAttribute("data-sold-out") === "true" || el.disabled)),
       lowStockBadgeHTML: (left) =>
-        `<span class="stock-badge low-stock" data-i18n-tpl="tpl.onlyLeft" data-i18n-vars='{"n":${left}}'>Only ${left} left</span>`,
+        `<span class="stock-badge low-stock" data-i18n-tpl="tpl.onlyLeft" data-i18n-vars='{"count":${left}}'>Only ${left} left</span>`,
       loyaltyPointsForPrice: (price, qty, loyalty) =>
         loyalty && loyalty.enabled ? Math.floor(price * qty * (loyalty.rate || 1)) : 0,
       markOptionSoldOut: (radio, sold) => {
@@ -446,12 +446,12 @@ withPdpEnv(
     );
     eq(
       stickyNotify.getAttribute("data-i18n"),
-      "auto.notifyMe.c3f30b",
-      "stickyNotify sets data-i18n=auto.notifyMe.c3f30b"
+      "pdp.notifyMe",
+      "stickyNotify sets code-owned data-i18n=pdp.notifyMe"
     );
     eq(
       stickyNotify.textContent,
-      ES_LOCALE.phrases["auto.notifyMe.c3f30b"],
+      ES_LOCALE.phrases["pdp.notifyMe"],
       "stickyNotify renders Spanish translation under es locale"
     );
 
@@ -464,7 +464,7 @@ withPdpEnv(
     );
     eq(
       stickyNotify.textContent,
-      EN_LOCALE.phrases["auto.notifyMe.c3f30b"],
+      EN_LOCALE.phrases["pdp.notifyMe"],
       "stickyNotify switches cleanly back to English"
     );
 

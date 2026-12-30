@@ -108,7 +108,7 @@
           stickyAdd && stickyAdd.parentNode,
           stickyAdd && stickyAdd.nextSibling
         );
-        if (stickyNotify) setI18nText(stickyNotify, "auto.notifyMe.c3f30b", "Notify Me");
+        if (stickyNotify) setI18nText(stickyNotify, "pdp.notifyMe", "Notify Me");
       } else {
         if (notifyBtn) notifyBtn.hidden = true;
         if (stickyNotify) stickyNotify.hidden = true;
@@ -154,12 +154,13 @@
      quantity cap from the live count. Sold out swaps the buttons for the
      same inert button build-site-data.js renders when the CMS says 0. */
     function applyLiveStockToPdp(p) {
-      if (!p || typeof p.stock !== "number") return;
+      if (!p || typeof p.stock !== "number" || !Number.isFinite(p.stock)) return;
       if (p.stockByOption === true && p.stock > 0) syncPdpSoldOutOptions(p);
       /* `left` is what the badge and the cap count: the whole product's count,
        or -- sizes counted separately -- the selected size's. The page only
        goes "Sold Out" when the product as a whole has nothing left. */
-      var left = p.stock <= 0 ? 0 : pdpStockLeft(p);
+      var rawLeft = p.stock <= 0 ? 0 : pdpStockLeft(p);
+      var left = typeof rawLeft === "number" && Number.isFinite(rawLeft) ? rawLeft : p.stock;
       var btnSel = "#pdpAddToCart, .pdp-cta-btn.yl-add-item, .pdp-sticky-add-btn.yl-add-item";
       var buttons = qsa(btnSel);
       var qtyInput = byId("pdpQty");
@@ -699,8 +700,14 @@
         }
       }
 
+      function isStickyViewport() {
+        if (typeof window === "undefined") return true;
+        var h = window.innerHeight;
+        return window.innerWidth < 768 && (typeof h !== "number" || h === 0 || h > 500);
+      }
+
       function setStickyVisible(show) {
-        if (show) {
+        if (show && isStickyViewport()) {
           stickyBar.classList.add("is-visible");
           syncStickyReserve();
           stickyBar.setAttribute("aria-hidden", "false");
@@ -733,7 +740,7 @@
                 replaced = true;
                 return;
               }
-              var isMobile = typeof window !== "undefined" ? window.innerWidth < 768 : true;
+              var isMobile = isStickyViewport();
               var ctaOnScreen = useConfiguratorThreshold
                 ? entry.isIntersecting
                 : entry.isIntersecting && entry.intersectionRatio >= 0.6;
@@ -776,7 +783,7 @@
         var seen = Math.max(0, Math.min(rect.bottom, vh) - Math.max(rect.top, hb));
         var ratio = rect.height > 0 ? seen / rect.height : 0;
         var isIntersecting = seen > 0;
-        var isMobile = typeof window !== "undefined" ? window.innerWidth < 768 : true;
+        var isMobile = isStickyViewport();
         var useCfg = isGiftCardAnchor && primaryCta.id === "giftCardConfigurator";
         var ctaOnScreen = useCfg ? isIntersecting : isIntersecting && ratio >= 0.6;
         setStickyVisible(isMobile && !ctaOnScreen && rect.top < hb);
@@ -806,7 +813,12 @@
       window.addEventListener(
         "resize",
         function () {
-          syncStickyReserve();
+          if (!isStickyViewport()) {
+            setStickyVisible(false);
+          } else {
+            syncStickyFromPosition();
+            syncStickyReserve();
+          }
         },
         { passive: true }
       );

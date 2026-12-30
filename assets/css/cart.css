@@ -1597,13 +1597,15 @@
   .yl-cart-milestone-pin {
     flex-direction: column;
     gap: 1px;
-    align-items: flex-end;
-    text-align: right;
+    align-items: center;
+    text-align: center;
   }
   .yl-cart-milestone-pin:not(:last-child) {
-    transform: translate(calc(-100% - 8px), 4px);
+    transform: translate(-64%, 4px);
   }
   .yl-cart-milestone-pin:last-child {
+    align-items: flex-end;
+    text-align: right;
     transform: translate(-100%, 4px);
   }
   .yl-cart-milestone-pin .yl-cart-icon {
@@ -1618,6 +1620,11 @@
   .yl-cart-milestones,
   .yl-cart-ship {
     padding-inline: 14px;
+  }
+  .yl-cart-milestone-pin:not(:last-child) {
+    align-items: flex-end;
+    text-align: right;
+    transform: translate(calc(-100% - 8px), 4px);
   }
 }
 @media (max-height: 500px) {
@@ -2576,12 +2583,12 @@ html:has(.yl-embedded-checkout-dialog[open]) {
   body:has(.pdp-sticky-bar.is-visible) .yl-promo-banner {
     bottom: calc(var(--pdp-sticky-h, 64px) + 14px + env(safe-area-inset-bottom, 0px));
   }
-}
 
-body:has(.pdp-sticky-variant-sheet:not([hidden])) .yl-promo-banner {
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
+  body:has(.pdp-sticky-variant-sheet:not([hidden])) .yl-promo-banner {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
 }
 
 body:has(.yl-compare-bar:not([hidden])) .yl-promo-banner {

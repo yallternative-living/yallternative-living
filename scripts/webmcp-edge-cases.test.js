@@ -467,6 +467,84 @@ function createToolMap(extraProducts, cartOverride) {
     assert.doesNotThrow(() => webmcp.unregisterWebMcpTools());
   });
 
+  await testAsync(
+    "add_to_cart accounts for existing cart qty and rejects negative, NaN, or fractional stock anomalies",
+    async () => {
+      const capTee = {
+        id: "fixture-cap-tee",
+        name: "Fixture Cap Tee",
+        category: "apparel",
+        price: 25,
+        stock: 10,
+        stockByOption: true,
+        inStock: true,
+        variants: {
+          name: "Size",
+          options: [
+            { label: "M", priceDelta: 0, stock: 2 },
+            { label: "L", priceDelta: 0, stock: 2.9 },
+            { label: "XL", priceDelta: 0, stock: NaN }
+          ]
+        }
+      };
+      const negProduct = {
+        id: "fixture-neg-stock",
+        name: "Fixture Negative Stock",
+        category: "salves",
+        price: 15,
+        stock: -2,
+        inStock: true
+      };
+      const { byName, cart } = createToolMap([capTee, negProduct]);
+
+      // Negative product stock is treated as out of stock
+      assert.strictEqual(
+        byName.get_product_details.execute({ productId: "fixture-neg-stock" }).inStock,
+        false
+      );
+      const negRes = await byName.add_to_cart.execute({ productId: "fixture-neg-stock", qty: 1 });
+      assert.strictEqual(negRes.ok, false);
+
+      // Fill size M up to stock cap (2)
+      const first = await byName.add_to_cart.execute({
+        productId: "fixture-cap-tee",
+        variant: "M",
+        qty: 2
+      });
+      assert.strictEqual(first.ok, true);
+      assert.strictEqual(first.added.qty, 2);
+
+      // Second add for size M is rejected cleanly instead of claiming added.qty: 2
+      const second = await byName.add_to_cart.execute({
+        productId: "fixture-cap-tee",
+        variant: "M",
+        qty: 2
+      });
+      assert.strictEqual(second.ok, false);
+      assert.strictEqual(second.maxQty, 2);
+      assert.strictEqual(cart.calls.length, 1);
+
+      // Fractional option stock (2.9) floors to integer 2
+      const frac = await byName.add_to_cart.execute({
+        productId: "fixture-cap-tee",
+        variant: "L",
+        qty: 5
+      });
+      assert.strictEqual(frac.ok, true);
+      assert.strictEqual(frac.added.qty, 2);
+      assert.strictEqual(cart.calls[1].maxQty, 2);
+
+      // NaN option stock falls back to finite product stock (10), never passes maxQty: null
+      const nanRes = await byName.add_to_cart.execute({
+        productId: "fixture-cap-tee",
+        variant: "XL",
+        qty: 3
+      });
+      assert.strictEqual(nanRes.ok, true);
+      assert.strictEqual(cart.calls[2].maxQty, 10);
+    }
+  );
+
   console.log(`\nwebmcp-edge-cases.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 })();

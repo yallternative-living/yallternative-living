@@ -417,6 +417,10 @@ dialog.yl-compare-modal::backdrop {
     box-shadow: none;
   }
 
+  :root[data-theme="light"] .yl-compare-table thead th {
+    box-shadow: none;
+  }
+
   .yl-compare-table thead th:first-child {
     position: sticky;
     left: 0;
@@ -433,7 +437,7 @@ dialog.yl-compare-modal::backdrop {
   }
 
   .yl-compare-prod-name {
-    min-height: 0;
+    min-height: var(--touch-target-min, 44px);
     font-size: var(--font-size-sm);
     line-height: 1.25;
   }

@@ -1411,9 +1411,14 @@
                 (!state.inStock ||
                   (!p.comingSoon &&
                     p.inStock !== false &&
-                    !(typeof p.stock === "number" && p.stock <= 0) &&
+                    !(typeof p.stock === "number" && Number.isFinite(p.stock) && p.stock <= 0) &&
                     (!p.variants?.options?.length ||
-                      p.variants.options.some((o) => o && !o.soldOut)))) &&
+                      p.variants.options.some(
+                        (o) =>
+                          o &&
+                          o.soldOut !== true &&
+                          !(typeof o.stock === "number" && Number.isFinite(o.stock) && o.stock <= 0)
+                      )))) &&
                 matchList(p.tags, state.tags) &&
                 matchList(p.allergens, state.excl, 1)
               );
@@ -1708,7 +1713,13 @@
         activeFiltersWrap.hidden = chips.length === 0;
         activeFiltersList.innerHTML = chips
           .map((c) => {
-            var id = "shopChipLabel-" + c.kind + (c.value ? "-" + c.value : "");
+            var safeIdVal = c.value
+              ? "-" +
+                String(c.value).replace(/[^A-Za-z0-9_-]/g, function (ch) {
+                  return "_" + ch.charCodeAt(0).toString(16) + "_";
+                })
+              : "";
+            var id = "shopChipLabel-" + c.kind + safeIdVal;
             /* aria-labelledby: the hidden shared "Remove" span first, then the
              chip's own label -- "Remove Salves & Balms" -- with no string
              assembled in JS, so both halves stay translatable text nodes. */

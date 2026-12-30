@@ -425,8 +425,8 @@
           }
 
           function closeEdit(restoreFocus) {
+            if (editSaving) return;
             editOpen = false;
-            editSaving = false;
             editForm.hidden = true;
             editError.hidden = true;
             editError.textContent = "";
@@ -442,6 +442,7 @@
           }
 
           function openEdit(state) {
+            if (sending || editSaving) return;
             if (confirmOpen) closeConfirm(false);
             var bounds = giftCardDateBounds();
             emailInput.value = String(state.recipientEmail || "");
@@ -480,6 +481,7 @@
           }
 
           function openConfirm(state) {
+            if (sending || editSaving) return;
             if (editOpen) closeEdit(false);
             var email = String(state.recipientEmail || "");
             var schedLabel = state.deliverOn
@@ -527,13 +529,14 @@
                 )
               : String(state.recipientEmail || "");
 
+            var busy = sending || editSaving;
             if (!canEdit) {
-              if (editOpen) closeEdit(false);
+              if (editOpen && !editSaving) closeEdit(false);
               editBtn.hidden = true;
               editBtn.disabled = true;
             } else {
               editBtn.hidden = false;
-              editBtn.disabled = false;
+              editBtn.disabled = busy;
               label(
                 editBtn,
                 tr(
@@ -597,7 +600,7 @@
                 actionBtn.disabled = true;
               }
             } else if (status === "scheduled") {
-              actionBtn.disabled = false;
+              actionBtn.disabled = busy;
               actionBtn.hidden = confirmOpen;
               actionBtn.textContent = tr("orders.giftSendNow", null, "Send now");
               label(
@@ -611,7 +614,7 @@
             } else {
               if (confirmOpen) closeConfirm(false);
               actionBtn.hidden = false;
-              actionBtn.disabled = false;
+              actionBtn.disabled = busy;
               actionBtn.textContent = tr("orders.giftResend", null, "Resend gift card");
               label(
                 actionBtn,
@@ -660,8 +663,9 @@
           }
 
           function performSend(confirmEarlySend) {
-            if (sending) return;
+            if (sending || editSaving) return;
             sending = true;
+            editBtn.disabled = true;
             actionBtn.disabled = true;
             if (confirmEarlySend) {
               confirmSendBtn.disabled = true;
@@ -739,7 +743,7 @@
           paintState(cardData);
 
           editBtn.addEventListener("click", function () {
-            if (editBtn.disabled) return;
+            if (editBtn.disabled || sending || editSaving) return;
             if (editOpen) {
               closeEdit(true);
             } else {
@@ -761,7 +765,7 @@
 
           editForm.addEventListener("submit", function (ev) {
             ev.preventDefault();
-            if (editSaving) return;
+            if (editSaving || sending) return;
             var nextEmail = String(emailInput.value || "").trim();
             var nextDate = String(dateInput.value || "").trim();
             var nextMsg = String(msgInput.value || "").trim();
@@ -785,6 +789,8 @@
             editSaving = true;
             editError.hidden = true;
             editError.textContent = "";
+            editBtn.disabled = true;
+            actionBtn.disabled = true;
             saveEditBtn.disabled = true;
             cancelEditBtn.disabled = true;
             saveEditBtn.textContent = tr("orders.giftEditSaving", null, "Saving...");
@@ -836,6 +842,7 @@
                   feedback.hidden = false;
                   focusControl(feedback);
                 } else {
+                  paintState(cardData);
                   editError.textContent = errMsg;
                   editError.hidden = false;
                   focusControl(emailInput);
@@ -846,6 +853,7 @@
                 saveEditBtn.disabled = false;
                 cancelEditBtn.disabled = false;
                 saveEditBtn.textContent = tr("orders.giftEditSave", null, "Save changes");
+                paintState(cardData);
                 editError.textContent = tr(
                   "orders.giftEditFailed",
                   null,
@@ -857,7 +865,7 @@
           });
 
           actionBtn.addEventListener("click", function () {
-            if (actionBtn.disabled) return;
+            if (actionBtn.disabled || sending || editSaving) return;
             var eligibility = resolveGiftCardEligibility(order, cardData);
             if (!eligibility.canAct) {
               paintState(cardData);
@@ -876,7 +884,7 @@
           });
 
           confirmSendBtn.addEventListener("click", function () {
-            if (confirmSendBtn.disabled) return;
+            if (confirmSendBtn.disabled || sending || editSaving) return;
             performSend(true);
           });
 

@@ -1751,9 +1751,11 @@ async function run() {
             }, route.gridSelector);
 
             const cut = metrics.flags.filter((f) => f.clippedX || f.clippedY);
-            const splitSingleWord = metrics.flags.filter((f) => f.singleWord && f.lines > 1);
+            const singleWordFlags = metrics.flags.filter((f) => f.singleWord);
+            const splitSingleWord = singleWordFlags.filter((f) => f.lines > 1);
             const overlappingHeart = metrics.flags.filter((f) => f.underHeart);
             const overflowingPills = metrics.pills.filter((p) => p.overflowX);
+            const expectSingleWord = route.path === "/shop.html";
 
             check(
               `none of the ${metrics.flags.length} flags is cut off [${vp.name}, ${lang}, ${route.path}]`,
@@ -1761,9 +1763,14 @@ async function run() {
               JSON.stringify(cut.slice(0, 4))
             );
             check(
-              `single-word flags stay on one line [${vp.name}, ${lang}, ${route.path}]`,
-              metrics.flags.length >= route.minFlags && splitSingleWord.length === 0,
-              JSON.stringify(splitSingleWord.slice(0, 4))
+              `single-word flags (${singleWordFlags.length}) stay on one line [${vp.name}, ${lang}, ${route.path}]`,
+              metrics.flags.length >= route.minFlags &&
+                (!expectSingleWord || singleWordFlags.length >= 1) &&
+                splitSingleWord.length === 0,
+              JSON.stringify({
+                singleWordCount: singleWordFlags.length,
+                split: splitSingleWord.slice(0, 4)
+              })
             );
             check(
               `no flag runs under the heart's 44px target [${vp.name}, ${lang}, ${route.path}]`,

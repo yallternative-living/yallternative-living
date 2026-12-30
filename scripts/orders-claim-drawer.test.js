@@ -419,6 +419,11 @@ async function main() {
         "submitBtn.textContent must reset to 'Submit claim' on reopen"
       );
 
+      // Order 2 can submit concurrently while Order 1 is still in flight
+      h.attachFiles([{ name: "p3.jpg", type: "image/jpeg", size: 900 }]);
+      h.dispatchSubmit();
+      assert.strictEqual(h.requests.length, 2, "Order 2 should submit independently of Order 1");
+
       // Order 1's response arrives without a server-provided `claim` object,
       // forcing the client fallback that uses snapshotted photoCount.
       req1.resolve({
@@ -441,7 +446,7 @@ async function main() {
         "Order 1 response must paint Order 1 badgesWrap, not Order 2"
       );
 
-      // Order 2's open dialog must remain untouched
+      // Order 2's open dialog must remain untouched and still in submitting state
       assert.strictEqual(
         h.doc.getElementById("ordersClaimForm").hidden,
         false,
@@ -452,6 +457,22 @@ async function main() {
         true,
         "Order 2 dialog must not show Order 1's success panel"
       );
+      assert.strictEqual(
+        submitBtn.disabled,
+        true,
+        "Order 2 submitBtn stays disabled until req2 settles"
+      );
+
+      // Now Order 2 settles cleanly with its own snapshotted photoCount (1)
+      req2.resolve({
+        status: 200,
+        data: { ok: true, reference: "YL-RC-SECOND-88", emailed: false }
+      });
+      await flushMicrotasks();
+
+      assert.strictEqual(order2.order.claims.length, 1);
+      assert.strictEqual(order2.order.claims[0].photoCount, 1);
+      assert.strictEqual(h.doc.getElementById("ordersClaimSuccess").hidden, false);
 
       // Also verify empty-items order disables submitBtn with default label
       h.mod.closeClaimDrawer();
@@ -459,6 +480,113 @@ async function main() {
       h.mod.openClaimDrawer(emptyOrder.order, emptyOrder.badgesWrap, emptyOrder.triggerBtn);
       assert.strictEqual(submitBtn.disabled, true);
       assert.strictEqual(submitBtn.textContent, "Submit claim");
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  await test("stale non-200 error and network rejection do not leak into newly opened order dialog", async () => {
+    const req1 = deferred();
+    const req2 = deferred();
+    const h = createHarness({
+      onRequest: (_entry, count) => (count === 1 ? req1.promise : req2.promise)
+    });
+    try {
+      const order1 = h.makeOrderDom("cs_claim_err_1", [
+        { name: "Balm", productId: "balm", variant: "", quantity: 1 }
+      ]);
+      const order2 = h.makeOrderDom("cs_claim_err_2", [
+        { name: "Soak", productId: "soak", variant: "", quantity: 1 }
+      ]);
+      const order3 = h.makeOrderDom("cs_claim_err_3", [
+        { name: "Scrub", productId: "scrub", variant: "", quantity: 1 }
+      ]);
+
+      h.mod.openClaimDrawer(order1.order, order1.badgesWrap, order1.triggerBtn);
+      h.attachFiles([{ name: "e1.png", type: "image/png", size: 500 }]);
+      h.dispatchSubmit();
+      h.mod.closeClaimDrawer();
+
+      h.mod.openClaimDrawer(order2.order, order2.badgesWrap, order2.triggerBtn);
+      req1.resolve({ status: 400, data: { error: "Order 1 validation failure" } });
+      await flushMicrotasks();
+      assert.strictEqual(
+        h.doc.getElementById("ordersClaimError").hidden,
+        true,
+        "Order 1 non-200 error must not show in Order 2's dialog"
+      );
+
+      h.attachFiles([{ name: "e2.png", type: "image/png", size: 500 }]);
+      h.dispatchSubmit();
+      h.mod.closeClaimDrawer();
+
+      h.mod.openClaimDrawer(order3.order, order3.badgesWrap, order3.triggerBtn);
+      req2.reject(new Error("Network offline"));
+      await flushMicrotasks();
+      assert.strictEqual(
+        h.doc.getElementById("ordersClaimError").hidden,
+        true,
+        "Order 2 network rejection must not show in Order 3's dialog"
+      );
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  await test("closing and reopening the same order while claim is in flight blocks duplicate POST and closed settle never focuses dialog", async () => {
+    const req1 = deferred();
+    const req2 = deferred();
+    const h = createHarness({
+      onRequest: (_entry, count) => (count === 1 ? req1.promise : req2.promise)
+    });
+    try {
+      const orderA = h.makeOrderDom("cs_claim_same_order", [
+        { name: "Salve", productId: "salve", variant: "", quantity: 1 }
+      ]);
+      h.mod.openClaimDrawer(orderA.order, orderA.badgesWrap, orderA.triggerBtn);
+      h.attachFiles([{ name: "same.png", type: "image/png", size: 700 }]);
+      h.dispatchSubmit();
+      const submitBtn = h.doc.getElementById("ordersClaimSubmitBtn");
+      assert.strictEqual(h.requests.length, 1);
+
+      // Close and reopen SAME order while req1 is pending
+      h.mod.closeClaimDrawer();
+      h.mod.openClaimDrawer(orderA.order, orderA.badgesWrap, orderA.triggerBtn);
+      assert.strictEqual(submitBtn.disabled, true);
+      assert.match(submitBtn.textContent, /Submitting/i);
+      h.attachFiles([{ name: "same2.png", type: "image/png", size: 700 }]);
+      h.dispatchSubmit();
+      assert.strictEqual(h.requests.length, 1, "No duplicate claim POST for same order");
+
+      req1.resolve({ status: 200, data: { ok: true, reference: "YL-RC-SAME-1", emailed: true } });
+      await flushMicrotasks();
+      assert.strictEqual(submitBtn.disabled, false);
+      assert.strictEqual(h.doc.getElementById("ordersClaimSuccess").hidden, false);
+
+      // Verify closing dialog before settle updates order without focusing closed success box
+      const orderB = h.makeOrderDom("cs_claim_closed_settle", [
+        { name: "Salve", productId: "salve", variant: "", quantity: 1 }
+      ]);
+      h.mod.closeClaimDrawer();
+      h.mod.openClaimDrawer(orderB.order, orderB.badgesWrap, orderB.triggerBtn);
+      h.attachFiles([{ name: "closed.png", type: "image/png", size: 700 }]);
+      h.dispatchSubmit();
+      h.mod.closeClaimDrawer();
+
+      const successBox = h.doc.getElementById("ordersClaimSuccess");
+      let focused = false;
+      successBox.focus = () => {
+        focused = true;
+      };
+      req2.resolve({
+        status: 200,
+        data: { ok: true, reference: "YL-RC-CLOSED-2", emailed: false }
+      });
+      await flushMicrotasks();
+
+      assert.strictEqual(orderB.order.claims.length, 1);
+      assert.strictEqual(successBox.hidden, true);
+      assert.strictEqual(focused, false);
     } finally {
       h.cleanup();
     }

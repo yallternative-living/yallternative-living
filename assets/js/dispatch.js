@@ -29,7 +29,12 @@
       [12, 25]
     ]) {
       var w = wd(m - 1, d);
+      if (m === 1 && d === 1 && w === 6) continue;
       holidays[iso(year, m - 1, d + (w === 6 ? -1 : w ? 0 : 1))] = true;
+    }
+
+    if (new Date(Date.UTC(year + 1, 0, 1)).getUTCDay() === 6) {
+      holidays[iso(year, 11, 31)] = true;
     }
 
     for (var [m2, day, n] of [
@@ -50,10 +55,7 @@
     return holidays;
   }
 
-  var isPostalHoliday = (y, m, d) => {
-    var k = iso(y, m - 1, d);
-    return !!(getPostalHolidays(y)[k] || (m === 12 && d === 31 && getPostalHolidays(y + 1)[k]));
-  };
+  var isPostalHoliday = (y, m, d) => !!getPostalHolidays(y)[iso(y, m - 1, d)];
 
   var isDispatchBusinessDay = (y, m, d, wd) => wd !== 0 && wd !== 6 && !isPostalHoliday(y, m, d);
 

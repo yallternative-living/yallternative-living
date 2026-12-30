@@ -5221,7 +5221,14 @@
     return !!(
       b &&
       bundleMembersAvailable(b, pMap) &&
-      bundleVariantMembers(b, pMap).every((m) => m.options.some((o) => o && !o.soldOut))
+      bundleVariantMembers(b, pMap).every((m) =>
+        m.options.some(
+          (o) =>
+            o &&
+            o.soldOut !== true &&
+            !(typeof o.stock === "number" && Number.isFinite(o.stock) && o.stock <= 0)
+        )
+      )
     );
   }
 
@@ -5230,8 +5237,14 @@
       !p ||
       (!p.comingSoon &&
         p.inStock !== false &&
-        !(typeof p.stock === "number" && p.stock <= 0) &&
-        (!p.variants?.options?.length || p.variants.options.some((o) => o && !o.soldOut)))
+        !(typeof p.stock === "number" && Number.isFinite(p.stock) && p.stock <= 0) &&
+        (!p.variants?.options?.length ||
+          p.variants.options.some(
+            (o) =>
+              o &&
+              o.soldOut !== true &&
+              !(typeof o.stock === "number" && Number.isFinite(o.stock) && o.stock <= 0)
+          )))
     );
   }
 

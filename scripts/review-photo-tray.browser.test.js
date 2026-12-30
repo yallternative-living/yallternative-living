@@ -308,8 +308,14 @@ async function testReviewPage(browser, baseUrl, routePath, label) {
   await page.waitForFunction(
     () => window.__reviewAdversarial && window.__reviewAdversarial.fetchCount === 1
   );
-  // Press Enter a second time while the first fetch is still pending
+  // Press Enter a second time AND dispatch a direct submit event while the first fetch is pending
+  // (Chromium suppresses implicit Enter submit once submitBtn.disabled=true, so the direct
+  // submit event proves the JS isSubmitting guard itself blocks concurrent POSTs).
   await page.keyboard.press("Enter");
+  await page.evaluate(() => {
+    const form = document.querySelector("#reviewForm");
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
   await new Promise((r) => setTimeout(r, 80));
 
   const duringInFlight = await page.evaluate(() => {

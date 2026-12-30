@@ -5,6 +5,7 @@
 
   let cache = {};
   let auth = {};
+  let ep = 0;
 
   const money = (c, w) => {
     const n = +c > 0 && +c < 1 / 0 ? (c + 0.5) | 0 : 500;
@@ -55,8 +56,10 @@
       return Promise.resolve(tok ? cache.snapshot || null : null);
     }
     cache = { token: tok, loading: 1, retrying: retry ? 1 : 0 };
+    const run = ep;
     if (retry) ctx?.render?.();
     return postJson("/api/loyalty-balance", {}, tok).then((r) => {
+      if (run !== ep) return null;
       cache.loading = 0;
       cache.retrying = 0;
       if (r.ok && typeof r.data?.balance === "number") {
@@ -224,14 +227,16 @@
       if (busyBtn) busyBtn.textContent = "Sending…";
       card.querySelector?.(".yl-cart-lv-err")?.remove?.();
     }
-    let tsPromise;
+    const run = ep;
+    let tsP;
     try {
-      tsPromise = Promise.resolve(!isCode && tel?.waitForTurnstileToken?.(card));
-    } catch (err) {
-      tsPromise = Promise.reject(err);
+      tsP = Promise.resolve(!isCode && tel?.waitForTurnstileToken?.(card));
+    } catch (e) {
+      tsP = Promise.reject(e);
     }
-    tsPromise
+    tsP
       .then((ts) => {
+        if (run !== ep) return;
         if (!isCode) ctx.render();
         return postJson(
           "/api/orders/" + (isCode ? "verify-code" : "request-code"),
@@ -239,6 +244,7 @@
             ? { email: auth.email, code: clean }
             : { email: clean, ...(ts && { "cf-turnstile-response": ts }) }
         ).then((r) => {
+          if (run !== ep) return;
           const d = r.data;
           if (r.ok && isCode && d?.sessionToken) {
             const tok = "" + d.sessionToken;
@@ -255,17 +261,16 @@
           auth.busy = 0;
           auth.error = d?.error || (isCode ? "Invalid or expired code." : "Could not send code.");
           ctx.render();
-          if (isCode) focusIn();
+          focusIn();
         });
       })
-      .catch((err) => {
+      .catch(() => {
+        if (run !== ep) return;
         if (!isCode) tel?.resetTurnstile?.(card);
         auth.busy = 0;
-        auth.error =
-          err?.message ||
-          (isCode ? "Invalid or expired code." : "Verification failed. Please try again.");
+        auth.error = isCode ? "Invalid or expired code." : "Verification failed. Please try again.";
         ctx.render();
-        if (isCode) focusIn();
+        focusIn();
       });
   }
 
@@ -361,6 +366,7 @@
     redeem,
     setSnapshot,
     reset() {
+      ep++;
       cache = {};
       auth = {};
     }

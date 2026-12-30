@@ -150,6 +150,15 @@
 
     var changeDialog = null;
     var activeChangeState = null;
+    var inFlightSessions = Object.create(null);
+
+    function isChangeDialogOpen() {
+      return !!(
+        changeDialog &&
+        (changeDialog.open ||
+          (typeof changeDialog.hasAttribute === "function" && changeDialog.hasAttribute("open")))
+      );
+    }
 
     function ensureChangeDialog() {
       if (changeDialog) return changeDialog;
@@ -461,6 +470,7 @@
 
       dlg.addEventListener("cancel", function () {
         restoreChangeDrawerFocus();
+        activeChangeState = null;
       });
 
       var addressInputs = {
@@ -497,6 +507,10 @@
       form.addEventListener("submit", function (e) {
         e.preventDefault();
         if (!activeChangeState || submitBtn.disabled) return;
+        var sessionKey = String(
+          (activeChangeState.order && activeChangeState.order.sessionId) || ""
+        );
+        if (sessionKey && inFlightSessions[sessionKey]) return;
         clearClaimError(errorBox);
         clearAllChangeAddressInvalid();
 
@@ -558,12 +572,20 @@
           payload.attendee_email = transfer.attendee_email;
         }
 
+        if (sessionKey) inFlightSessions[sessionKey] = true;
         submitBtn.disabled = true;
         submitBtn.textContent = tr("orders.changeSubmitting", null, "Submitting request…");
 
         submitChangeRequest(payload).then(
           function (res) {
-            var isCurrent = activeChangeState === state;
+            if (sessionKey) delete inFlightSessions[sessionKey];
+            var isCurrent =
+              isChangeDialogOpen() &&
+              !!activeChangeState &&
+              (activeChangeState === state ||
+                (sessionKey &&
+                  String((activeChangeState.order && activeChangeState.order.sessionId) || "") ===
+                    sessionKey));
             if (isCurrent) {
               submitBtn.disabled = false;
               submitBtn.textContent = tr("orders.changeSubmit", null, "Submit request");
@@ -625,7 +647,15 @@
             }
           },
           function () {
-            if (activeChangeState === state) {
+            if (sessionKey) delete inFlightSessions[sessionKey];
+            var isCurrent =
+              isChangeDialogOpen() &&
+              !!activeChangeState &&
+              (activeChangeState === state ||
+                (sessionKey &&
+                  String((activeChangeState.order && activeChangeState.order.sessionId) || "") ===
+                    sessionKey));
+            if (isCurrent) {
               submitBtn.disabled = false;
               submitBtn.textContent = tr("orders.changeSubmit", null, "Submit request");
               showClaimError(
@@ -743,9 +773,13 @@
       var errorBox = document.getElementById("ordersChangeError");
       var submitBtn = document.getElementById("ordersChangeSubmitBtn");
 
+      var sessionKey = String(order.sessionId || "");
+      var isPending = !!(sessionKey && inFlightSessions[sessionKey]);
       if (submitBtn) {
-        submitBtn.disabled = false;
-        submitBtn.textContent = tr("orders.changeSubmit", null, "Submit request");
+        submitBtn.disabled = isPending;
+        submitBtn.textContent = isPending
+          ? tr("orders.changeSubmitting", null, "Submitting request…")
+          : tr("orders.changeSubmit", null, "Submit request");
       }
 
       var changeMeta = getChangeActionMeta(order, ref);
@@ -858,6 +892,7 @@
         changeDialog.removeAttribute("open");
       }
       restoreChangeDrawerFocus();
+      activeChangeState = null;
     }
 
     return {

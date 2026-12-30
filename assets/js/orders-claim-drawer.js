@@ -43,6 +43,15 @@
 
     var claimDialog = null;
     var activeClaimState = null;
+    var inFlightSessions = Object.create(null);
+
+    function isClaimDialogOpen() {
+      return !!(
+        claimDialog &&
+        (claimDialog.open ||
+          (typeof claimDialog.hasAttribute === "function" && claimDialog.hasAttribute("open")))
+      );
+    }
 
     function ensureClaimDialog() {
       if (claimDialog) return claimDialog;
@@ -236,9 +245,14 @@
       document.body.appendChild(dlg);
 
       dlg.addEventListener("cancel", function () {
-        if (activeClaimState && activeClaimState.triggerBtn) {
+        if (
+          activeClaimState &&
+          activeClaimState.triggerBtn &&
+          typeof activeClaimState.triggerBtn.focus === "function"
+        ) {
           activeClaimState.triggerBtn.focus();
         }
+        activeClaimState = null;
       });
 
       typeSelect.addEventListener("change", function () {
@@ -285,6 +299,8 @@
       form.addEventListener("submit", function (e) {
         e.preventDefault();
         if (!activeClaimState || submitBtn.disabled) return;
+        var sessionKey = String((activeClaimState.order && activeClaimState.order.sessionId) || "");
+        if (sessionKey && inFlightSessions[sessionKey]) return;
         clearClaimError(errorBox);
         clearClaimFieldErrors(itemsList, photoInput);
 
@@ -333,14 +349,26 @@
           fd.append("photos", files[i]);
         }
 
+        if (sessionKey) inFlightSessions[sessionKey] = true;
         submitBtn.disabled = true;
         submitBtn.textContent = tr("orders.claimSubmitting", null, "Submitting claim…");
 
         submitClaimRequest(fd).then(
           function (res) {
-            var isCurrent = activeClaimState === state;
+            if (sessionKey) delete inFlightSessions[sessionKey];
+            var isCurrent =
+              isClaimDialogOpen() &&
+              !!activeClaimState &&
+              (activeClaimState === state ||
+                (sessionKey &&
+                  String((activeClaimState.order && activeClaimState.order.sessionId) || "") ===
+                    sessionKey));
             if (isCurrent) {
-              submitBtn.disabled = false;
+              submitBtn.disabled = !(
+                activeClaimState.order &&
+                Array.isArray(activeClaimState.order.items) &&
+                activeClaimState.order.items.length
+              );
               submitBtn.textContent = tr("orders.claimSubmit", null, "Submit claim");
             }
             if (res.status === 200 && res.data && res.data.ok && res.data.reference) {
@@ -373,8 +401,20 @@
             }
           },
           function () {
-            if (activeClaimState === state) {
-              submitBtn.disabled = false;
+            if (sessionKey) delete inFlightSessions[sessionKey];
+            var isCurrent =
+              isClaimDialogOpen() &&
+              !!activeClaimState &&
+              (activeClaimState === state ||
+                (sessionKey &&
+                  String((activeClaimState.order && activeClaimState.order.sessionId) || "") ===
+                    sessionKey));
+            if (isCurrent) {
+              submitBtn.disabled = !(
+                activeClaimState.order &&
+                Array.isArray(activeClaimState.order.items) &&
+                activeClaimState.order.items.length
+              );
               submitBtn.textContent = tr("orders.claimSubmit", null, "Submit claim");
               showClaimError(
                 errorBox,
@@ -560,8 +600,12 @@
       renderClaimPolicyNote(policyBox, order, typeSelect.value);
       updatePhotoLabel(photoLabel, typeSelect.value);
 
+      var sessionKey = String(order.sessionId || "");
+      var isPending = !!(sessionKey && inFlightSessions[sessionKey]);
       if (submitBtn) {
-        submitBtn.textContent = tr("orders.claimSubmit", null, "Submit claim");
+        submitBtn.textContent = isPending
+          ? tr("orders.claimSubmitting", null, "Submitting claim…")
+          : tr("orders.claimSubmit", null, "Submit claim");
       }
       while (itemsList.firstChild) itemsList.removeChild(itemsList.firstChild);
       var lines = Array.isArray(order.items) ? order.items : [];
@@ -576,9 +620,12 @@
           )
         );
         itemsList.appendChild(noItems);
-        if (submitBtn) submitBtn.disabled = true;
+        if (submitBtn) {
+          submitBtn.disabled = true;
+          submitBtn.textContent = tr("orders.claimSubmit", null, "Submit claim");
+        }
       } else {
-        if (submitBtn) submitBtn.disabled = false;
+        if (submitBtn) submitBtn.disabled = isPending;
         for (var i = 0; i < lines.length; i++) {
           var line = lines[i] || {};
           var maxQty = Number(line.quantity) > 0 ? Math.round(Number(line.quantity)) : 1;
@@ -644,6 +691,7 @@
       ) {
         activeClaimState.triggerBtn.focus();
       }
+      activeClaimState = null;
     }
 
     return {

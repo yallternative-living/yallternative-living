@@ -2492,9 +2492,11 @@ async function testCompactMobileAndLandscapeChrome(browser, base) {
 async function testMobileMilestonePins(browser, base) {
   const widths = [
     [320, 568],
-    [375, 667],
+    [360, 640],
     [390, 844],
-    [500, 800]
+    [440, 800],
+    [500, 800],
+    [600, 800]
   ];
   const locales = [
     { code: "en", path: "/index.html" },
@@ -2509,6 +2511,27 @@ async function testMobileMilestonePins(browser, base) {
         pick: "any",
         path: locale.path
       });
+      // Pin canonical two-tier shipping milestones so live CMS edits cannot skew or hide pins
+      await page.evaluate(() => {
+        window.YL_PRODUCTS = window.YL_PRODUCTS || {};
+        window.YL_PRODUCTS.shop = Object.assign({}, window.YL_PRODUCTS.shop, {
+          shippingMilestones: [
+            { threshold: 40, reward: "Free Shipping", icon: "truck" },
+            { threshold: 60, reward: "Free Pocket Salve", icon: "gift" }
+          ]
+        });
+        if (window.YLCart && typeof window.YLCart.render === "function") {
+          window.YLCart.render();
+        }
+      });
+      if (locale.code === "es") {
+        await page.evaluate(() => {
+          if (window.YL_TRANSLATOR && typeof window.YL_TRANSLATOR.translatePage === "function") {
+            window.YL_TRANSLATOR.translatePage("es");
+          }
+        });
+        await new Promise((r) => setTimeout(r, 80));
+      }
       const m = await page.evaluate(() => {
         const drawer = document.getElementById("yl-cart-drawer");
         const container = drawer && drawer.querySelector(".yl-cart-milestones");

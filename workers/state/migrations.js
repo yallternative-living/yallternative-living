@@ -339,6 +339,45 @@ export async function applyMigrations(db, now = Date.now()) {
     );
   }
 
+  // v26 upgrade: close any pre-existing duplicate active rows (keeping the
+  // newest row per active key) before creating the partial unique indexes so
+  // historical race duplicates in production D1 cannot fail ensureSchema().
+  if (await tableSql("order_claims")) {
+    await db
+      .prepare(
+        `UPDATE order_claims
+            SET status = 'closed', updated_at = ?
+          WHERE status NOT IN ('resolved', 'closed', 'rejected')
+            AND EXISTS (
+              SELECT 1 FROM order_claims newer
+               WHERE newer.session_id = order_claims.session_id
+                 AND newer.claim_type = order_claims.claim_type
+                 AND newer.status NOT IN ('resolved', 'closed', 'rejected')
+                 AND (newer.created_at > order_claims.created_at
+                      OR (newer.created_at = order_claims.created_at AND newer.id > order_claims.id))
+            )`
+      )
+      .bind(now)
+      .run();
+  }
+  if (crSql) {
+    await db
+      .prepare(
+        `UPDATE order_change_requests
+            SET status = 'closed', updated_at = ?
+          WHERE status NOT IN ('resolved', 'closed', 'rejected', 'completed')
+            AND EXISTS (
+              SELECT 1 FROM order_change_requests newer
+               WHERE newer.session_id = order_change_requests.session_id
+                 AND newer.status NOT IN ('resolved', 'closed', 'rejected', 'completed')
+                 AND (newer.created_at > order_change_requests.created_at
+                      OR (newer.created_at = order_change_requests.created_at AND newer.id > order_change_requests.id))
+            )`
+      )
+      .bind(now)
+      .run();
+  }
+
   for (const statement of SCHEMA_STATEMENTS.slice(1)) {
     await db.prepare(statement).run();
   }

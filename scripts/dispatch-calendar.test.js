@@ -55,8 +55,14 @@ console.log("=== dispatch.js calendar & cutoff adversarial tests ===");
 
 test("year-boundary observed New Year's Day (Fri Dec 31, 2027) is treated as a postal holiday", () => {
   // Jan 1, 2028 is a Saturday, so USPS observes New Year's Day on Friday Dec 31, 2027.
+  const holidays2027 = dispatch.getPostalHolidays(2027);
   const holidays2028 = dispatch.getPostalHolidays(2028);
-  assert.strictEqual(holidays2028["2027-12-31"], true, "2028 holidays include 2027-12-31");
+  assert.strictEqual(holidays2027["2027-12-31"], true, "2027 holidays include 2027-12-31");
+  assert.strictEqual(
+    holidays2028["2027-12-31"],
+    undefined,
+    "2028 holidays do not leak 2027-12-31 into the following year"
+  );
   assert.strictEqual(
     dispatch.isBusinessDay(2027, 12, 31, 5),
     false,

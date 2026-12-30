@@ -418,6 +418,66 @@ async function main() {
     }
   });
 
+  await test("enforces mutual exclusion between performSend and inline editForm save", async () => {
+    const sendReq = deferred();
+    const editReq = deferred();
+    const h = createHarness({
+      onRequest: (entry) =>
+        entry.url === "/api/orders/gift-card-resend" ? sendReq.promise : editReq.promise
+    });
+    try {
+      const order = makeScheduledOrder();
+      const wrap = h.mod.renderGiftCardDeliveries(order);
+      h.doc.body.appendChild(wrap);
+
+      const editBtn = wrap.querySelector(".orders-gift-edit-btn");
+      const editForm = wrap.querySelector(".orders-gift-edit-form");
+      const emailInput = editForm.querySelector('input[type="email"]');
+      const actionBtn = wrap.querySelector(".orders-gift-resend-btn");
+      const confirmStrip = wrap.querySelector(".orders-gift-confirm");
+      const confirmSendBtn = wrap.querySelector(".orders-gift-confirm-send");
+
+      // 1. While performSend is in flight, editBtn is disabled and cannot open editForm
+      actionBtn.click();
+      confirmSendBtn.click();
+      assert.strictEqual(editBtn.disabled, true, "editBtn must disable during performSend");
+      editBtn.click();
+      assert.strictEqual(editForm.hidden, true, "editForm must not open while send is in flight");
+
+      sendReq.resolve({ status: 500, data: { error: "Retry later" } });
+      await flushMicrotasks();
+      assert.strictEqual(editBtn.disabled, false, "editBtn re-enables after send error");
+      assert.strictEqual(actionBtn.disabled, false, "actionBtn re-enables after send error");
+
+      // 2. While editForm save is in flight, editBtn and actionBtn are disabled and cannot race
+      editBtn.click();
+      assert.strictEqual(editForm.hidden, false);
+      emailInput.value = "updated@example.com";
+      editForm.dispatchEvent(new h.win.Event("submit", { bubbles: true, cancelable: true }));
+
+      assert.strictEqual(editBtn.disabled, true, "editBtn must disable while editSaving");
+      assert.strictEqual(actionBtn.disabled, true, "actionBtn must disable while editSaving");
+      editBtn.click();
+      assert.strictEqual(editForm.hidden, false, "editBtn click must not close form mid-save");
+      actionBtn.click();
+      assert.strictEqual(confirmStrip.hidden, true, "actionBtn must not open confirm mid-save");
+      assert.strictEqual(h.requests.length, 2, "no extra request fired mid-save");
+
+      // Duplicate submit while save is still pending is ignored
+      editForm.dispatchEvent(new h.win.Event("submit", { bubbles: true, cancelable: true }));
+      assert.strictEqual(h.requests.length, 2, "duplicate edit submit ignored while editSaving");
+
+      // Settle edit save with transient 500 -> form stays open with error and controls re-enable
+      editReq.resolve({ status: 500, data: { error: "Save failed" } });
+      await flushMicrotasks();
+      assert.strictEqual(editForm.hidden, false);
+      assert.strictEqual(editBtn.disabled, false, "editBtn re-enables after edit error");
+      assert.strictEqual(actionBtn.disabled, false, "actionBtn re-enables after edit error");
+    } finally {
+      h.cleanup();
+    }
+  });
+
   console.log(`\norders-gift-cards.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 }

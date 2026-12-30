@@ -33,6 +33,10 @@ const STOREFRONT_UTILS_SRC = fs.readFileSync(
   path.join(ROOT_DIR, "assets/js/storefront-utils.js"),
   "utf8"
 );
+const PRODUCT_CARD_UTILS_SRC = fs.readFileSync(
+  path.join(ROOT_DIR, "assets/js/product-card-utils.js"),
+  "utf8"
+);
 const SHOP_FILTERS_SRC = fs.readFileSync(path.join(ROOT_DIR, "assets/js/shop-filters.js"), "utf8");
 const MAIN_JS_SRC = fs.readFileSync(path.join(ROOT_DIR, "assets/js/main.js"), "utf8");
 
@@ -185,6 +189,9 @@ function createShopEnv(options = {}) {
 
   const context = vm.createContext(win);
   vm.runInContext(STOREFRONT_UTILS_SRC, context, { filename: "assets/js/storefront-utils.js" });
+  vm.runInContext(PRODUCT_CARD_UTILS_SRC, context, {
+    filename: "assets/js/product-card-utils.js"
+  });
   vm.runInContext(SHOP_FILTERS_SRC, context, { filename: "assets/js/shop-filters.js" });
   vm.runInContext(MAIN_JS_SRC, context, { filename: "assets/js/main.js" });
 
@@ -213,7 +220,7 @@ function createShopEnv(options = {}) {
       return Array.from(doc.querySelectorAll("#shopActiveFiltersList .shop-chip"), (el) => {
         const labelEl = el.querySelector("span[id]") || el.firstElementChild;
         return {
-          kind: el.getAttribute("data-chip-kind"),
+          kind: el.getAttribute("data-chip"),
           value: el.getAttribute("data-chip-value") || "",
           label: labelEl ? labelEl.textContent.trim() : el.textContent.trim(),
           el
@@ -405,10 +412,28 @@ test("btnLabel and readListParam safely match attribute values containing quotes
   try {
     const chips = env.getActiveChips();
     assert.strictEqual(chips.length, 1, "quoted/bracketed tag button should hydrate");
+    assert.strictEqual(chips[0].kind, "tag", "active chip carries data-chip=tag");
     assert.strictEqual(
       chips[0].label,
       "Quoted Tag Label",
       "btnLabel should resolve textContent via escaped attribute selector without throwing"
+    );
+    const chipBtn = chips[0].el;
+    const labelSpan = chipBtn.querySelector("span[id]");
+    assert.ok(labelSpan, "active chip renders label span with safe id");
+    assert.ok(
+      /^[A-Za-z0-9_-]+$/.test(labelSpan.id),
+      `chip label id must contain only safe HTML id characters (got ${labelSpan.id})`
+    );
+    assert.strictEqual(
+      chipBtn.getAttribute("aria-labelledby"),
+      `shopChipRemoveLabel ${labelSpan.id}`,
+      "aria-labelledby must reference shopChipRemoveLabel and sanitized span id without attribute breakout"
+    );
+    assert.strictEqual(
+      chipBtn.hasAttribute("tag]"),
+      false,
+      "quoted tag value must not inject stray attributes onto chip button"
     );
   } finally {
     env.close();
@@ -659,17 +684,39 @@ test("In-Stock Only hides products with all variants soldOut while keeping parti
           tags: [],
           allergens: [],
           concerns: ["dry-skin"]
+        },
+        {
+          id: "test-all-options-zero-stock",
+          name: "All Options Zero Stock Tee",
+          category: "apparel",
+          price: 28,
+          stock: 5,
+          stockByOption: true,
+          inStock: true,
+          image: "assets/img/frankincense-salve.jpg",
+          blurb: "All variant options have numeric stock 0 without soldOut flag.",
+          tags: [],
+          allergens: [],
+          concerns: ["dry-skin"],
+          variants: {
+            name: "Size",
+            options: [
+              { label: "S", priceDelta: 0, stock: 0 },
+              { label: "M", priceDelta: 0, stock: 0 }
+            ]
+          }
         }
       );
     }
   });
   try {
-    // Before toggling In-Stock Only, all four synthetic products are visible
+    // Before toggling In-Stock Only, all synthetic products are visible
     const beforeIds = env.getGridIds();
     assert.ok(beforeIds.includes("test-all-variants-sold-out"));
     assert.ok(beforeIds.includes("test-one-variant-open"));
     assert.ok(beforeIds.includes("test-zero-stock"));
     assert.ok(beforeIds.includes("test-coming-soon"));
+    assert.ok(beforeIds.includes("test-all-options-zero-stock"));
 
     // Toggle In-Stock Only
     env.doc.getElementById("inStockToggleBtn").click();
@@ -678,6 +725,10 @@ test("In-Stock Only hides products with all variants soldOut while keeping parti
     assert.ok(
       !afterIds.includes("test-all-variants-sold-out"),
       "product with all variants soldOut: true must be hidden when In-Stock Only is enabled"
+    );
+    assert.ok(
+      !afterIds.includes("test-all-options-zero-stock"),
+      "stockByOption product with all options stock === 0 must be hidden when In-Stock Only is enabled"
     );
     assert.ok(
       !afterIds.includes("test-zero-stock"),
@@ -836,6 +887,8 @@ test("Sort select orders products by price-asc, price-desc, name-asc, and rating
 
     const displayPrice = (id) => {
       const p = byId.get(id);
+      const defOpt = env.win.YL_CARD_UTILS?.cardDefaultOption?.(p);
+      if (defOpt) return p.price + (Number(defOpt.priceDelta) || 0);
       return p.variants?.options?.length
         ? Math.min(...p.variants.options.map((o) => p.price + (Number(o.priceDelta) || 0)))
         : p.price;

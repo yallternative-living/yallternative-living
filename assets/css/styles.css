@@ -2480,8 +2480,8 @@ section {
       margin-top: 0;
     }
     & .tag-pill {
-      font-size: 0.65rem;
-      letter-spacing: 0.03em;
+      font-size: var(--font-size-micro-mobile, 0.75rem);
+      letter-spacing: 0.02em;
       line-height: 1.25;
       padding: 3px 8px 3px 6px;
       border-radius: 12px;
@@ -2514,11 +2514,11 @@ section {
        stopping 2px short of the heart's 44px target (50px from right). */
     & .card-flag {
       top: 8px;
-      left: 8px;
-      max-width: calc(100% - 60px);
+      left: 6px;
+      max-width: calc(100% - 56px);
       padding: 3px 6px;
       border-radius: 12px;
-      font-size: 0.625rem;
+      font-size: 0.6875rem;
       line-height: 1.2;
       letter-spacing: 0;
       text-transform: none;
@@ -2537,8 +2537,11 @@ section {
 
 @container (max-width: 340px) {
   :is(#shopGrid, #featuredGrid) > .card[data-id] .card-flag {
-    padding: 3px 5px;
-    font-size: 0.5625rem;
+    left: 5px;
+    max-width: calc(100% - 55px);
+    padding: 3px 4px;
+    font-size: 0.625rem;
+    letter-spacing: -0.02em;
   }
 }
 

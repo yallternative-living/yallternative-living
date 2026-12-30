@@ -527,6 +527,97 @@ async function main() {
     }
   });
 
+  await test("closing and reopening the same order while request is in flight blocks duplicate POST and updates reopened dialog on settle", async () => {
+    const req1 = deferred();
+    const h = createHarness({ onRequest: () => req1.promise });
+    try {
+      const order1 = h.makeOrderDom("cs_order_same_reopen");
+      h.mod.openChangeRequestDrawer(
+        order1.order,
+        order1.badgesWrap,
+        order1.triggerBtn,
+        order1.card
+      );
+      h.dispatchSubmit();
+      const submitBtn = h.doc.getElementById("ordersChangeSubmitBtn");
+      assert.strictEqual(h.requests.length, 1);
+
+      // Close and immediately reopen the SAME order while req1 is still pending
+      h.mod.closeChangeRequestDrawer();
+      h.mod.openChangeRequestDrawer(
+        order1.order,
+        order1.badgesWrap,
+        order1.triggerBtn,
+        order1.card
+      );
+      assert.strictEqual(
+        submitBtn.disabled,
+        true,
+        "Reopening same order while in flight must keep submit disabled"
+      );
+      assert.match(submitBtn.textContent, /Submitting/i);
+
+      // Attempting a second submit must not fire a duplicate POST
+      h.dispatchSubmit();
+      assert.strictEqual(h.requests.length, 1, "No duplicate POST when same order is reopened");
+
+      req1.resolve({
+        status: 201,
+        data: { ok: true, reference: "YL-CR-SAME-1", emailed: true }
+      });
+      await flushMicrotasks();
+
+      assert.strictEqual(submitBtn.disabled, false);
+      assert.strictEqual(submitBtn.textContent, "Submit request");
+      assert.strictEqual(
+        h.doc.getElementById("ordersChangeSuccess").hidden,
+        false,
+        "Reopened dialog for same order receives success confirmation when req1 settles"
+      );
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  await test("late response after closing drawer updates order card without mutating or focusing closed dialog", async () => {
+    const req1 = deferred();
+    const h = createHarness({ onRequest: () => req1.promise });
+    try {
+      const order1 = h.makeOrderDom("cs_order_closed_settle");
+      h.mod.openChangeRequestDrawer(
+        order1.order,
+        order1.badgesWrap,
+        order1.triggerBtn,
+        order1.card
+      );
+      h.dispatchSubmit();
+      h.mod.closeChangeRequestDrawer();
+
+      const successBox = h.doc.getElementById("ordersChangeSuccess");
+      let focusCalled = false;
+      successBox.focus = () => {
+        focusCalled = true;
+      };
+
+      req1.resolve({
+        status: 201,
+        data: { ok: true, reference: "YL-CR-CLOSED-1", emailed: false }
+      });
+      await flushMicrotasks();
+
+      assert.strictEqual(order1.order.changeRequests.length, 1);
+      assert.strictEqual(h.calls.markHold.length, 1);
+      assert.strictEqual(
+        successBox.hidden,
+        true,
+        "Closed dialog must not render success panel in background"
+      );
+      assert.strictEqual(focusCalled, false, "Closed dialog must not steal focus");
+    } finally {
+      h.cleanup();
+    }
+  });
+
   console.log(`\norders-change-request.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);
 }

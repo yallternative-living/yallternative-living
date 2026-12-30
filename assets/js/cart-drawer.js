@@ -1315,16 +1315,37 @@
             onSession: onLoyaltySession
           };
         }
+        var loyaltySignInLoadErr = () =>
+          tr(
+            "tpl.cartLoyaltySignInLoadFailed",
+            { unit: loyalty.name },
+            "Could not open " + loyalty.name + " sign-in right now. Try again."
+          );
         if (lvCtx && root.YL_LOYALTY_DRAWER) {
           loyaltyHTML = root.YL_LOYALTY_DRAWER.renderHTML(lvCtx) || "";
-        } else if (lvCtx) {
+        } else if (lvCtx && !state.loyaltyLoading) {
+          state.loyaltyLoading = true;
           loadModule("loyalty-drawer", "YL_LOYALTY_DRAWER").then(
-            (m) => (ordersSess ? m.ensureLoaded(lvCtx) : m.openSignIn(lvCtx)),
+            (m) => {
+              state.loyaltyLoading = false;
+              if (ordersSess) {
+                if (m && isFn(m.ensureLoaded)) m.ensureLoaded(lvCtx);
+              } else if (m && isFn(m.openSignIn)) {
+                m.openSignIn(lvCtx);
+              } else {
+                state.loyaltySignInOpen = false;
+                state.loyaltyLoadError = loyaltySignInLoadErr();
+                render();
+                if (drawerIsOpen) restoreFooterFocus(".yl-cart-loyalty-signin");
+              }
+            },
             () => {
+              state.loyaltyLoading = false;
               if (!ordersSess) {
                 state.loyaltySignInOpen = false;
-                state.loyaltyLoadError = "Could not open Alt-Points sign-in right now. Try again.";
+                state.loyaltyLoadError = loyaltySignInLoadErr();
                 render();
+                if (drawerIsOpen) restoreFooterFocus(".yl-cart-loyalty-signin");
               }
             }
           );
@@ -1347,7 +1368,9 @@
             "</span>" +
             (ordersSess
               ? ""
-              : ' <button type="button" class="yl-cart-loyalty-signin">' +
+              : ' <button type="button" class="yl-cart-loyalty-signin"' +
+                (state.loyaltyLoading ? " disabled" : "") +
+                ">" +
                 escapeHtml(tr("loyalty.signInToRedeem", "Sign in to redeem")) +
                 "</button>") +
             "</div>" +
@@ -1956,25 +1979,30 @@
       var loyaltySignInBtn = footQuery(".yl-cart-loyalty-signin");
       if (loyaltySignInBtn) {
         loyaltySignInBtn.addEventListener("click", () => {
-          if (loyaltySignInBtn.disabled) return;
+          if (loyaltySignInBtn.disabled || state.loyaltyLoading) return;
           state.loyaltySignInOpen = true;
           state.loyaltyLoadError = "";
+          var failOpen = () => {
+            state.loyaltyLoading = false;
+            state.loyaltySignInOpen = false;
+            state.loyaltyLoadError = tr(
+              "tpl.cartLoyaltySignInLoadFailed",
+              { unit: loyalty.name },
+              "Could not open " + loyalty.name + " sign-in right now. Try again."
+            );
+            render();
+            if (drawerIsOpen) restoreFooterFocus(".yl-cart-loyalty-signin");
+          };
           var open = (m) => {
-            if (m && typeof m.openSignIn === "function") m.openSignIn({ render });
-            else {
-              state.loyaltySignInOpen = false;
-              render();
-            }
+            state.loyaltyLoading = false;
+            if (m && isFn(m.openSignIn)) m.openSignIn({ render });
+            else failOpen();
           };
           if (root.YL_LOYALTY_DRAWER) open(root.YL_LOYALTY_DRAWER);
           else {
+            state.loyaltyLoading = true;
             loyaltySignInBtn.disabled = true;
-            loadModule("loyalty-drawer", "YL_LOYALTY_DRAWER").then(open, () => {
-              state.loyaltySignInOpen = false;
-              state.loyaltyLoadError = "Could not open Alt-Points sign-in right now. Try again.";
-              render();
-              restoreFooterFocus(".yl-cart-loyalty-signin");
-            });
+            loadModule("loyalty-drawer", "YL_LOYALTY_DRAWER").then(open, failOpen);
           }
         });
       }

@@ -487,14 +487,26 @@
               ) + " "
             );
           };
-          waitForFormTurnstile(form)
-            .then(function () {
-              return callFetchWithTimeoutJson(form.action, {
-                method: "POST",
-                body: buildReviewFormData(form, managedFiles),
-                headers: { Accept: "application/json" }
-              });
-            })
+          var resetTs = function () {
+            try {
+              resetFormTurnstile(form);
+            } catch {
+              /* ignore */
+            }
+          };
+          var ts;
+          try {
+            ts = Promise.resolve(waitForFormTurnstile(form));
+          } catch (err) {
+            ts = Promise.reject(err);
+          }
+          ts.then(function () {
+            return callFetchWithTimeoutJson(form.action, {
+              method: "POST",
+              body: buildReviewFormData(form, managedFiles),
+              headers: { Accept: "application/json" }
+            });
+          })
             .then(function (result) {
               var body = result.isJson ? result.data : null;
               if (result.ok && body && body.sent === true) {
@@ -510,11 +522,11 @@
                 }
                 clearSelectedPhotos();
                 form.reset();
-                resetFormTurnstile(form);
                 restoreBtn();
+                resetTs();
               } else {
-                resetFormTurnstile(form);
                 restoreBtn();
+                resetTs();
                 showFormFallback(
                   form,
                   (body && body.error) || sendErrMsg(),
@@ -523,8 +535,8 @@
               }
             })
             .catch(function () {
-              resetFormTurnstile(form);
               restoreBtn();
+              resetTs();
               showFormFallback(form, sendErrMsg(), "shop@yallternativeliving.com");
             });
         });

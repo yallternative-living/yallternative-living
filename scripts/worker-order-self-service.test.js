@@ -1509,6 +1509,98 @@ async function main() {
     );
   }
 
+  /* ==========================================================================
+     9. v25 -> v26 Upgrade Deduplication: Pre-Existing Duplicate Active Rows
+        Do Not Brick ensureSchema() When Creating Partial Unique Indexes
+     ========================================================================== */
+  console.log(
+    "\n9. v25 -> v26 migration deduplicates pre-existing active rows before unique index"
+  );
+  {
+    const { applyMigrations, SCHEMA_VERSION } = await import("../workers/state/migrations.js");
+    const db = makeD1(new DatabaseSync(":memory:"));
+    await db
+      .prepare(
+        "CREATE TABLE schema_version (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL, applied_at INTEGER NOT NULL)"
+      )
+      .run();
+    await db
+      .prepare("INSERT INTO schema_version (id, version, applied_at) VALUES (1, 25, 1000)")
+      .run();
+    await db
+      .prepare(
+        `CREATE TABLE order_claims (
+           id TEXT PRIMARY KEY, session_id TEXT NOT NULL, email_hash TEXT NOT NULL,
+           claim_type TEXT NOT NULL CHECK (claim_type IN ('damaged','wrong_item','exchange')),
+           resolution TEXT NOT NULL CHECK (resolution IN ('replacement','refund','exchange')),
+           items_json TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '',
+           photo_count INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'submitted',
+           created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+         )`
+      )
+      .run();
+    await db
+      .prepare(
+        `CREATE TABLE order_change_requests (
+           id TEXT PRIMARY KEY, session_id TEXT NOT NULL, email_hash TEXT NOT NULL,
+           request_type TEXT NOT NULL CHECK (request_type IN ('cancel_order','edit_address','transfer_seat')),
+           status TEXT NOT NULL DEFAULT 'pending',
+           created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+         )`
+      )
+      .run();
+    // Seed two active claims with identical (session_id, claim_type) and two active change requests
+    await db
+      .prepare(
+        `INSERT INTO order_claims VALUES
+           ('YL-RC-OLD', 'cs_dup_1', 'h1', 'damaged', 'replacement', '[]', '', 0, 'submitted', 1000, 1000),
+           ('YL-RC-NEW', 'cs_dup_1', 'h1', 'damaged', 'replacement', '[]', '', 0, 'submitted', 2000, 2000)`
+      )
+      .run();
+    await db
+      .prepare(
+        `INSERT INTO order_change_requests VALUES
+           ('YL-CR-OLD', 'cs_dup_2', 'h1', 'cancel_order', 'pending', 1000, 1000),
+           ('YL-CR-NEW', 'cs_dup_2', 'h1', 'edit_address', 'pending', 2000, 2000)`
+      )
+      .run();
+
+    resetSchemaMemo();
+    const res = await applyMigrations(db, 5000);
+    eq(res.applied, true, "v25 -> v26 upgrade applies cleanly despite pre-existing duplicates");
+    eq(res.version, SCHEMA_VERSION, "database reaches SCHEMA_VERSION 26");
+
+    const claimRows = (
+      await db
+        .prepare("SELECT id, status FROM order_claims WHERE session_id = 'cs_dup_1' ORDER BY id")
+        .all()
+    ).results;
+    eq(
+      claimRows,
+      [
+        { id: "YL-RC-NEW", status: "submitted" },
+        { id: "YL-RC-OLD", status: "closed" }
+      ],
+      "older duplicate active claim is closed while newest remains submitted"
+    );
+
+    const changeRows = (
+      await db
+        .prepare(
+          "SELECT id, status FROM order_change_requests WHERE session_id = 'cs_dup_2' ORDER BY id"
+        )
+        .all()
+    ).results;
+    eq(
+      changeRows,
+      [
+        { id: "YL-CR-NEW", status: "pending" },
+        { id: "YL-CR-OLD", status: "closed" }
+      ],
+      "older duplicate active change request is closed while newest remains pending"
+    );
+  }
+
   console.log(`\nworker-order-self-service.test.js: ${passed} passed, ${failed} failed\n`);
   if (failed > 0) process.exit(1);
 }

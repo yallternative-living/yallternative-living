@@ -99,11 +99,16 @@ async function openCompareModalWithThreeProducts(page, baseUrl, lang) {
     { timeout: 15000 }
   );
   const pickedCount = await page.evaluate(() => {
-    const btns = Array.from(document.querySelectorAll("#shopGrid .card-compare-btn"));
-    for (let i = 0; i < 3 && i < btns.length; i++) {
-      btns[i].click();
+    const cards = Array.from(document.querySelectorAll("#shopGrid .card[data-id]")).filter(
+      (c) => !!c.querySelector(".card-compare-btn")
+    );
+    const withVariant = cards.filter((c) => !!c.querySelector(".card-variant-select"));
+    const withoutVariant = cards.filter((c) => !c.querySelector(".card-variant-select"));
+    const ordered = [...withVariant, ...withoutVariant].slice(0, 3);
+    for (const card of ordered) {
+      card.querySelector(".card-compare-btn").click();
     }
-    return Math.min(3, btns.length);
+    return ordered.length;
   });
   await page.waitForSelector(".yl-compare-open-btn", { state: "visible", timeout: 10000 });
   await page.click(".yl-compare-open-btn");
@@ -250,12 +255,14 @@ async function verifyViewportLocale(browser, baseUrl, vp, lang, theme) {
           const firstRowRect = firstRow ? firstRow.getBoundingClientRect() : null;
           const theadBottom = Math.max(...theadThs.map((th) => th.getBoundingClientRect().bottom));
           const closeBtn = modal.querySelector(".yl-compare-modal-close");
+          const prodNames = Array.from(body.querySelectorAll("a.yl-compare-prod-name"));
           const variantSelects = Array.from(body.querySelectorAll(".yl-compare-variant-select"));
           const actionBtns = Array.from(
             body.querySelectorAll(".yl-compare-table tbody tr:last-child .btn-sm")
           );
           return {
             productThPositions: productThs.map((th) => getComputedStyle(th).position),
+            theadBoxShadows: theadThs.map((th) => getComputedStyle(th).boxShadow),
             cornerPosition: theadThs[0] ? getComputedStyle(theadThs[0]).position : "",
             cornerTopStyle: theadThs[0] ? getComputedStyle(theadThs[0]).top : "",
             firstRowVisibleBelowHeader:
@@ -263,18 +270,24 @@ async function verifyViewportLocale(browser, baseUrl, vp, lang, theme) {
               firstRowRect.top >= theadBottom - 1 &&
               firstRowRect.bottom <= bodyRect.bottom + 1.5,
             closeHeight: closeBtn ? closeBtn.getBoundingClientRect().height : 0,
+            prodNameCount: prodNames.length,
+            minProdNameHeight: prodNames.length
+              ? Math.min(...prodNames.map((el) => el.getBoundingClientRect().height))
+              : 0,
+            selectCount: variantSelects.length,
             minSelectHeight: variantSelects.length
               ? Math.min(...variantSelects.map((el) => el.getBoundingClientRect().height))
-              : 44,
+              : 0,
             minActionBtnHeight: actionBtns.length
               ? Math.min(...actionBtns.map((el) => el.getBoundingClientRect().height))
               : 0
           };
         });
         check(
-          `${label}: short viewport unsticks product thead th vertically while preserving horizontal corner pin`,
+          `${label}: short viewport unsticks product thead th vertically, clears sticky shadow, and keeps horizontal corner pin`,
           initialShortState.productThPositions.length === 3 &&
             initialShortState.productThPositions.every((p) => p === "static") &&
+            initialShortState.theadBoxShadows.every((s) => s === "none") &&
             initialShortState.cornerPosition === "sticky" &&
             initialShortState.cornerTopStyle === "auto",
           initialShortState
@@ -285,8 +298,11 @@ async function verifyViewportLocale(browser, baseUrl, vp, lang, theme) {
           initialShortState
         );
         check(
-          `${label}: short viewport preserves 44px touch targets on close, variant selects, and action buttons`,
+          `${label}: short viewport preserves 44px touch targets on close, product links, variant selects, and action buttons`,
           initialShortState.closeHeight >= 44 &&
+            initialShortState.prodNameCount === 3 &&
+            initialShortState.minProdNameHeight >= 44 &&
+            initialShortState.selectCount > 0 &&
             initialShortState.minSelectHeight >= 44 &&
             initialShortState.minActionBtnHeight >= 44,
           initialShortState
@@ -444,11 +460,12 @@ async function verifyViewportLocale(browser, baseUrl, vp, lang, theme) {
         maxRowLeftDrift
       };
     });
-    if (horizState.canScrollX) {
+    if (horizState.canScrollX || vp.requireHorizontalScroll) {
       const cornerTopOk = isShortViewport || horizState.cornerTopDrift <= 2;
       check(
         `${label}: two-axis scroll keeps corner th and sticky row labels pinned cleanly`,
-        horizState.scrollLeft > 0 &&
+        horizState.canScrollX === true &&
+          horizState.scrollLeft > 0 &&
           horizState.cornerLeftDrift <= 2 &&
           cornerTopOk &&
           horizState.maxRowLeftDrift <= 2,
@@ -495,8 +512,21 @@ async function run() {
       }
     }
 
-    // Also verify dark theme explicitly at desktop-1440 EN
+    // Also verify dark theme explicitly at desktop-1440 EN, plus narrow short landscape (568x320) light theme where horizontal scroll is guaranteed
     await verifyViewportLocale(browser, baseUrl, VIEWPORTS[0], "en", "dark");
+    await verifyViewportLocale(
+      browser,
+      baseUrl,
+      {
+        name: "mobile-short-narrow-568",
+        width: 568,
+        height: 320,
+        mobile: true,
+        requireHorizontalScroll: true
+      },
+      "en",
+      "light"
+    );
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));

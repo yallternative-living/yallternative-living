@@ -163,6 +163,7 @@ function createDrawerHarness(env, opts = {}) {
       storageNotice: "",
       undoItem: null,
       loyaltySignInOpen: false,
+      loyaltyLoading: false,
       loyaltyLoadError: ""
     },
     opts.state || {}
@@ -186,34 +187,44 @@ function createDrawerHarness(env, opts = {}) {
   const subtotal = (items) =>
     (items || []).reduce((sum, it) => sum + (Number(it.price) || 0) * (Number(it.qty) || 0), 0);
 
-  const gcBalanceCents = (c) => Math.max(0, Math.round(Number(c?.balanceCents) || 0));
+  const cardCents = (c) => Math.max(0, Math.round((Number(c?.balance) || 0) * 100));
+  const gcBalanceCents = () => state.appliedGiftCards.reduce((s, c) => s + cardCents(c), 0);
 
-  const cartTotals = (items, optsArg) => {
-    const sub = subtotal(items);
-    const giftWrapCost = optsArg?.giftWrap ? 5 : 0;
-    const promoDiscount = optsArg?.promoDiscount ? Number(optsArg.promoDiscount) : 0;
-    const shipping = optsArg?.isPickup || sub >= 40 ? 0 : 10;
-    let remaining = Math.max(0, Math.round((sub + giftWrapCost - promoDiscount) * 100));
-    const gcShares = (optsArg?.giftCards || []).map((c) => {
-      const bal = gcBalanceCents(c);
+  const cartTotals = () => {
+    const sub = subtotal(state.items);
+    const giftWrapCost = state.isGiftOrder && state.giftWrap ? 5 : 0;
+    const promoDiscount =
+      state.appliedPromo && state.appliedPromo.amountOffCents
+        ? Math.min(sub, Number(state.appliedPromo.amountOffCents) / 100)
+        : 0;
+    const shippingCost = state.isPickup || sub >= 40 ? 0 : 10;
+    const buyingGC = false;
+    let remaining = Math.max(
+      0,
+      Math.round((sub + giftWrapCost + shippingCost - promoDiscount) * 100)
+    );
+    const gcShares = state.appliedGiftCards.map((c) => {
+      const bal = cardCents(c);
       const used = Math.min(remaining, bal);
       remaining -= used;
-      return { code: c.code, applied: used / 100 };
+      return { code: c.code, balance: c.balance, applied: used / 100 };
     });
-    const gcTotal = gcShares.reduce((s, x) => s + x.applied, 0);
+    const gcDiscount = gcShares.reduce((s, x) => s + x.applied, 0);
     const estimatedTotal = Math.max(
       0,
-      Math.round((sub + giftWrapCost + shipping - promoDiscount - gcTotal) * 100) / 100
+      Math.round((sub + giftWrapCost + shippingCost - promoDiscount - gcDiscount) * 100) / 100
     );
     return {
-      sub,
-      physSub: sub,
-      shipping,
+      subtotal: sub,
+      physicalSubtotal: sub,
+      shippingCost,
       giftWrapCost,
+      buyingGiftCard: buyingGC,
       promoEnabled: true,
+      promoActive: !!state.appliedPromo,
       promoDiscount,
       gcShares,
-      gcTotal,
+      gcDiscount,
       estimatedTotal
     };
   };
@@ -293,18 +304,15 @@ function createDrawerHarness(env, opts = {}) {
       ((data) => {
         if (!data || !data.valid || !data.code) return false;
         const code = String(data.code).trim().toUpperCase();
+        const balance = Number(data.balance);
+        if (!isFinite(balance) || balance <= 0) return false;
+        const card = { code, balance: Math.round(balance * 100) / 100, valid: true };
         const existingIdx = state.appliedGiftCards.findIndex((c) => c.code === code);
         if (existingIdx !== -1) {
-          state.appliedGiftCards[existingIdx] = {
-            code,
-            balanceCents: Number(data.balanceCents) || 500
-          };
+          state.appliedGiftCards[existingIdx] = card;
         } else {
           if (state.appliedGiftCards.length >= 5) return false;
-          state.appliedGiftCards.push({
-            code,
-            balanceCents: Number(data.balanceCents) || 500
-          });
+          state.appliedGiftCards.push(card);
         }
         state.giftCardError = "";
         state.giftCardOpen = false;
@@ -315,7 +323,7 @@ function createDrawerHarness(env, opts = {}) {
       opts.checkGiftCardBalance ||
       ((code) => {
         calls.checkGiftCardBalance.push(code);
-        return Promise.resolve({ valid: true, code, balanceCents: 500 });
+        return Promise.resolve({ valid: true, code, balance: 5 });
       }),
     serverErrorCopy: (_code, _params, fallback) => fallback || "Error",
     trackPromoRejected: () => {},
@@ -414,10 +422,23 @@ async function testMultiGiftCards(env) {
 
   await applyOneCard("YALL-EEEE-5555-0005");
   eq(state.appliedGiftCards.length, 5, "5th gift card applied through drawer UI");
-  eq(
-    drawerApi.getFootEl().querySelectorAll(".yl-cart-giftcard-applied").length,
-    5,
-    "All 5 applied gift card rows are rendered in drawer"
+  const appliedRows = drawerApi.getFootEl().querySelectorAll(".yl-cart-giftcard-applied");
+  eq(appliedRows.length, 5, "All 5 applied gift card rows are rendered in drawer");
+  assert(
+    appliedRows[0].textContent.includes("$5 available") &&
+      !appliedRows[0].textContent.includes("NaN"),
+    `Applied gift card banner renders formatted dollar balance (got: ${appliedRows[0].textContent.trim()})`
+  );
+  const discountLines = drawerApi.getFootEl().querySelectorAll(".yl-cart-discount-line");
+  eq(discountLines.length, 5, "Breakdown renders all 5 gift card discount lines");
+  const itemSub = state.items[0].price * state.items[0].qty;
+  const expectedShipping = itemSub >= 40 ? 0 : 10;
+  const expectedTotal = Math.max(0, itemSub + expectedShipping - 25);
+  const expectedTotalFmt = env.win.YL_UTILS.money(expectedTotal);
+  const totalDueEl = drawerApi.footQuery(".yl-cart-total-due strong");
+  assert(
+    !!totalDueEl && totalDueEl.textContent.trim() === expectedTotalFmt,
+    `Estimated total reflects 5 gift cards (${expectedTotalFmt}, got ${totalDueEl?.textContent})`
   );
   eq(
     drawerApi.footQuery(".yl-cart-giftcard-toggle:not(.yl-cart-promo-toggle)"),
@@ -431,7 +452,7 @@ async function testMultiGiftCards(env) {
   state.giftCardOpen = true;
   drawerApi.render();
   // Now 5th card arrives in state while form is already open in the DOM
-  state.appliedGiftCards.push({ code: "YALL-EEEE-5555-0005", balanceCents: 500 });
+  state.appliedGiftCards.push({ code: "YALL-EEEE-5555-0005", balance: 5, valid: true });
   const sixthInput = drawerApi.footQuery("#yl-cart-giftcard-input");
   sixthInput.value = "YALL-FFFF-6666-0006";
   const countBeforeSixth = calls.checkGiftCardBalance.length;
@@ -496,18 +517,20 @@ async function testEnterWhileLoadingGuards(env) {
   fireEnter(win, gcInput2);
   eq(gcCalls.length, 1, "Rapid Enter during gift card lookup fires exactly 1 request");
 
-  pendingGc.resolve({ valid: true, code: "YALL-RACE-1234-5678", balanceCents: 1000 });
+  pendingGc.resolve({ valid: true, code: "YALL-RACE-1234-5678", balance: 10 });
   await flushMicrotasks();
   eq(gcHarness.state.giftCardLoading, false, "giftCardLoading resets after lookup resolves");
   eq(gcHarness.state.appliedGiftCards.length, 1, "Gift card applies cleanly after lookup resolves");
   gcHarness.drawerApi.closeDrawer();
 
-  // 2b. Promo code Enter-while-loading guard
+  // 2b. Promo code Enter-while-loading guard + runPromo failure fallback
   const promoCalls = [];
+  let failNextPromo = false;
   const promoHarness = createDrawerHarness(env, {
     state: { optionsOpen: true, promoOpen: true },
-    runPromo: (fn) => {
-      promoCalls.push(fn);
+    runPromo: (fn, onFail) => {
+      promoCalls.push({ fn, onFail });
+      if (failNextPromo && typeof onFail === "function") onFail();
     }
   });
   promoHarness.drawerApi.openDrawer();
@@ -527,9 +550,17 @@ async function testEnterWhileLoadingGuards(env) {
   fireEnter(win, promoInput2);
   eq(promoCalls.length, 1, "Rapid Enter during promo lookup fires exactly 1 request");
 
+  // Triggering the runPromo failure callback clears promoLoading and renders an alert
+  promoCalls[0].onFail();
+  eq(promoHarness.state.promoLoading, false, "runPromo failure clears promoLoading");
+  const promoErrEl = promoHarness.drawerApi.footQuery(".yl-cart-promo-msg");
+  assert(
+    !!promoErrEl && promoErrEl.getAttribute("role") === "alert",
+    "runPromo failure renders inline alert message"
+  );
+
   // Once loading clears, a new Enter submission is allowed again
-  promoHarness.state.promoLoading = false;
-  promoHarness.drawerApi.render();
+  failNextPromo = false;
   const promoInput3 = promoHarness.drawerApi.footQuery("#yl-cart-promo-input");
   promoInput3.value = "SAVE20";
   fireEnter(win, promoInput3);
@@ -544,14 +575,15 @@ async function testLoyaltyLazyLoadRecovery(env) {
   loyaltyDrawerMod.reset();
 
   let loadAttempts = 0;
-  let shouldFail = true;
+  let loadMode = "pending";
+  let pendingLoad = deferred();
   const harness = createDrawerHarness(env, {
     loadModule: (name, globalName) => {
       loadAttempts++;
       if (name === "loyalty-drawer" && globalName === "YL_LOYALTY_DRAWER") {
-        if (shouldFail) {
-          return Promise.reject(new Error("Network offline"));
-        }
+        if (loadMode === "pending") return pendingLoad.promise;
+        if (loadMode === "malformed") return Promise.resolve({});
+        if (loadMode === "fail") return Promise.reject(new Error("Network offline"));
         win.YL_LOYALTY_DRAWER = loyaltyDrawerMod;
         return Promise.resolve(loyaltyDrawerMod);
       }
@@ -564,12 +596,24 @@ async function testLoyaltyLazyLoadRecovery(env) {
   assert(!!signInBtn, "Loyalty Sign in to redeem button renders when signed out");
   assert(!signInBtn.disabled, "Loyalty sign-in button starts enabled");
 
-  // First click fails to load chunk
+  // 3a. Click starts load; intermediate render() keeps button disabled and does NOT double-call loadModule
   signInBtn.click();
   assert(signInBtn.disabled === true, "Loyalty sign-in button disables while chunk is loading");
+  assert(harness.state.loyaltyLoading === true, "state.loyaltyLoading persists across renders");
+  harness.drawerApi.render();
+  const midRenderBtn = harness.drawerApi.footQuery(".yl-cart-loyalty-signin");
+  assert(
+    !!midRenderBtn && midRenderBtn.disabled === true,
+    "Intermediate render keeps .yl-cart-loyalty-signin disabled while loading"
+  );
+  eq(loadAttempts, 1, "Intermediate render does not trigger duplicate loadModule call");
+
+  // First attempt rejects -> resets state and shows retry alert
+  pendingLoad.reject(new Error("Network offline"));
   await flushMicrotasks();
 
   eq(loadAttempts, 1, "loadModule called once on first sign-in click");
+  eq(harness.state.loyaltyLoading, false, "Failed loyalty chunk load clears loyaltyLoading");
   eq(
     harness.state.loyaltySignInOpen,
     false,
@@ -586,12 +630,23 @@ async function testLoyaltyLazyLoadRecovery(env) {
     "Loyalty sign-in button re-renders enabled after chunk load failure"
   );
 
-  // Second click succeeds when network recovers
-  shouldFail = false;
+  // 3b. Malformed resolved module lacking openSignIn still surfaces retry alert instead of failing silently
+  loadMode = "malformed";
   retryBtn.click();
   await flushMicrotasks();
+  eq(loadAttempts, 2, "Malformed chunk attempt calls loadModule");
+  eq(harness.state.loyaltySignInOpen, false, "Malformed chunk resets loyaltySignInOpen");
+  assert(
+    !!harness.drawerApi.footQuery(".yl-cart-loyalty-card .yl-cart-lv-err"),
+    "Malformed chunk renders actionable retry alert"
+  );
 
-  eq(loadAttempts, 2, "Retry click invokes loadModule a second time");
+  // 3c. Third click succeeds when network & module recover
+  loadMode = "ok";
+  harness.drawerApi.footQuery(".yl-cart-loyalty-signin").click();
+  await flushMicrotasks();
+
+  eq(loadAttempts, 3, "Retry click invokes loadModule again");
   eq(harness.state.loyaltySignInOpen, true, "Successful retry keeps loyaltySignInOpen true");
   eq(harness.state.loyaltyLoadError, "", "Successful retry clears loyaltyLoadError");
   assert(
@@ -600,10 +655,27 @@ async function testLoyaltyLazyLoadRecovery(env) {
   );
 
   harness.drawerApi.closeDrawer();
+
+  // 3d. renderDrawer() lazy-load failure when loyaltySignInOpen is preset before open
+  delete win.YL_LOYALTY_DRAWER;
+  loyaltyDrawerMod.reset();
+  const presetHarness = createDrawerHarness(env, {
+    state: { loyaltySignInOpen: true },
+    loadModule: () => Promise.reject(new Error("Offline during renderDrawer"))
+  });
+  presetHarness.drawerApi.openDrawer();
+  await flushMicrotasks();
+  eq(presetHarness.state.loyaltyLoading, false, "renderDrawer failure clears loyaltyLoading");
+  eq(presetHarness.state.loyaltySignInOpen, false, "renderDrawer failure resets loyaltySignInOpen");
+  assert(
+    !!presetHarness.drawerApi.footQuery(".yl-cart-loyalty-card .yl-cart-lv-err"),
+    "renderDrawer lazy-load failure displays retry alert"
+  );
+  presetHarness.drawerApi.closeDrawer();
 }
 
 async function testTurnstileRejectionRecovery(env) {
-  console.log("\n=== 4. Turnstile rejection recovery in loyalty-drawer.js ===");
+  console.log("\n=== 4. Turnstile rejection recovery & epoch reset in loyalty-drawer.js ===");
   const { win, loyaltyDrawerMod } = env;
   loyaltyDrawerMod.reset();
   win.YL_LOYALTY_DRAWER = loyaltyDrawerMod;
@@ -615,7 +687,7 @@ async function testTurnstileRejectionRecovery(env) {
   win.YL_TELEMETRY = {
     waitForTurnstileToken: () => {
       if (turnstileShouldReject) {
-        return Promise.reject(new Error("Security check expired. Please try again."));
+        return Promise.reject(new TypeError("Cannot read properties of undefined (reading 'x')"));
       }
       return Promise.resolve("ts_valid_token_123");
     },
@@ -625,8 +697,14 @@ async function testTurnstileRejectionRecovery(env) {
   };
 
   const origFetch = global.fetch;
+  let nextFetchDeferred = null;
   global.fetch = () => {
     fetchCalls++;
+    if (nextFetchDeferred) {
+      const p = nextFetchDeferred.promise;
+      nextFetchDeferred = null;
+      return p;
+    }
     return Promise.resolve({
       ok: true,
       status: 200,
@@ -640,7 +718,7 @@ async function testTurnstileRejectionRecovery(env) {
     });
     harness.drawerApi.openDrawer();
 
-    // Open sign-in form and submit email when Turnstile rejects
+    // Open sign-in form and submit email when Turnstile rejects with an internal TypeError
     const emailInput = harness.drawerApi.footQuery("#yl-cart-lv-in");
     assert(!!emailInput, "Loyalty email input renders when sign-in is open");
     emailInput.value = "shopper@example.com";
@@ -666,8 +744,9 @@ async function testTurnstileRejectionRecovery(env) {
     assert(
       !!errAfterFail &&
         errAfterFail.getAttribute("role") === "alert" &&
-        errAfterFail.textContent.includes("Security check expired"),
-      "Turnstile rejection displays actionable error message"
+        errAfterFail.textContent.includes("Verification failed") &&
+        !errAfterFail.textContent.includes("Cannot read properties"),
+      "Turnstile rejection displays safe user-facing alert without leaking internal exception messages"
     );
 
     // Retry submit with Turnstile succeeding
@@ -694,6 +773,32 @@ async function testTurnstileRejectionRecovery(env) {
     assert(
       !verifyBtn.disabled && !resendAfter.disabled && !changeAfter.disabled,
       "All loyalty buttons (Verify, Resend, Change) re-enable after resend Turnstile rejection"
+    );
+
+    // Epoch guard: calling reset() while a code request is in flight discards stale response
+    turnstileShouldReject = false;
+    const slowFetch = deferred();
+    nextFetchDeferred = slowFetch;
+    harness.drawerApi.footQuery(".yl-cart-lv-resend").click();
+    await flushMicrotasks();
+    eq(fetchCalls, 2, "Resend initiated slow /api/orders/request-code fetch");
+    loyaltyDrawerMod.reset();
+    slowFetch.resolve({
+      ok: false,
+      status: 500,
+      json: () => Promise.resolve({ error: "Stale error after reset" })
+    });
+    await flushMicrotasks();
+    const staleCardHtml = loyaltyDrawerMod.renderHTML({
+      sessionToken: "",
+      signInOpen: false,
+      escapeHtml: (s) => String(s || ""),
+      tr: (_k, f) => f
+    });
+    eq(
+      staleCardHtml,
+      "",
+      "reset() invalidates in-flight submitAuth so stale response cannot resurrect auth state"
     );
 
     harness.drawerApi.closeDrawer();

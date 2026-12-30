@@ -635,6 +635,53 @@ async function run() {
     }
   });
 
+  await test("synchronous Turnstile throw or reset throw never wedges isSubmitting or clobbers server error", async () => {
+    let tsAttempt = 0;
+    const h = createHarness({
+      submitLabel: "Submit Review",
+      waitForFormTurnstile: () => {
+        tsAttempt++;
+        if (tsAttempt === 1) throw new Error("turnstile-sync-crash");
+        return Promise.resolve("token-ok");
+      },
+      resetFormTurnstile: () => {
+        throw new Error("reset-widget-detached");
+      },
+      callFetchWithTimeoutJson: () =>
+        Promise.resolve({
+          ok: false,
+          status: 422,
+          isJson: true,
+          data: { ok: false, error: "Review text is too short." }
+        })
+    });
+    try {
+      // 1. Synchronous throw from waitForFormTurnstile must still restore button & show fallback
+      h.submitForm();
+      await flushMicrotasks();
+
+      assert.strictEqual(h.state.fetchCalls.length, 0);
+      assert.strictEqual(h.submitBtn.disabled, false, "submit button must not wedge on sync throw");
+      assert.strictEqual(h.submitBtn.textContent, "Submit Review");
+      assert.strictEqual(h.state.fallbacks.length, 1);
+
+      // 2. Retry succeeds past Turnstile; throwing resetFormTurnstile must preserve server error and re-enable button
+      h.submitForm();
+      await flushMicrotasks();
+
+      assert.strictEqual(h.state.fetchCalls.length, 1);
+      assert.strictEqual(h.submitBtn.disabled, false);
+      assert.strictEqual(h.submitBtn.textContent, "Submit Review");
+      assert.strictEqual(
+        h.state.fallbacks[1].msg,
+        "Review text is too short.",
+        "server error message must not be overwritten when resetFormTurnstile throws"
+      );
+    } finally {
+      h.cleanup();
+    }
+  });
+
   await test("without window.fetch, submit does not call preventDefault so native POST proceeds", () => {
     const h = createHarness({ hasFetch: false });
     try {

@@ -1478,6 +1478,18 @@ async function run() {
 
           content.scrollTop = content.scrollHeight;
           const scrolledTop = content.scrollTop;
+          const closeRAfter = closeBtn.getBoundingClientRect();
+          const closeHitAfter = document.elementFromPoint(
+            closeRAfter.left + closeRAfter.width / 2,
+            closeRAfter.top + closeRAfter.height / 2
+          );
+          const closeReachableAtBottom =
+            closeRAfter.top >= 0 &&
+            closeRAfter.bottom <= vh &&
+            closeRAfter.left >= 0 &&
+            closeRAfter.right <= vw &&
+            !!closeHitAfter &&
+            (closeHitAfter === closeBtn || closeBtn.contains(closeHitAfter));
           const bottomIds = ["quizAddRoutineBtn", "quizShareBtn", "quizRetakeBtn"];
           const bottomActions = bottomIds.map((id) => {
             const el = document.getElementById(id);
@@ -1518,6 +1530,7 @@ async function run() {
               closeR.right <= vw &&
               !!closeHit &&
               (closeHit === closeBtn || closeBtn.contains(closeHit)),
+            closeReachableAtBottom,
             canScroll,
             scrolledTop,
             overflowY,
@@ -1533,12 +1546,16 @@ async function run() {
           JSON.stringify(metrics && metrics.contentRect)
         );
         check(
-          `${vp.name}: close button is reachable at scrollTop=0`,
-          !!metrics && metrics.initialScrollTop === 0 && metrics.closeReachable,
+          `${vp.name}: close button is reachable at both scrollTop=0 and scrolled bottom`,
+          !!metrics &&
+            metrics.initialScrollTop === 0 &&
+            metrics.closeReachable &&
+            metrics.closeReachableAtBottom,
           JSON.stringify(
             metrics && {
               scrollTop: metrics.initialScrollTop,
-              closeReachable: metrics.closeReachable
+              closeReachable: metrics.closeReachable,
+              closeReachableAtBottom: metrics.closeReachableAtBottom
             }
           )
         );
@@ -1581,12 +1598,47 @@ async function run() {
             resetScrollTop === 0,
             `scrollTop=${resetScrollTop}`
           );
+          // Verify Step 4 (.quiz-options-multi) preserves its 2-column compact grid on portrait phones
+          const multiColsPortrait = await page.evaluate(() => {
+            const el = document.querySelector("#quiz-step-4 .quiz-options-multi");
+            if (!el) return 0;
+            const step4 = document.getElementById("quiz-step-4");
+            const prevDisplay = step4 ? step4.style.display : "";
+            if (step4) step4.style.display = "block";
+            const cols = getComputedStyle(el)
+              .gridTemplateColumns.split(/\s+/)
+              .filter(Boolean).length;
+            if (step4) step4.style.display = prevDisplay;
+            return cols;
+          });
+          check(
+            "390x844: Step 4 .quiz-options-multi preserves 2-column grid (not overridden by quiz.css)",
+            multiColsPortrait === 2,
+            `cols=${multiColsPortrait}`
+          );
           await page.click("#close-apothecary-quiz-modal");
           await sleep(100);
           const closed = await page.evaluate(
             () => !document.getElementById("apothecary-quiz-modal").open
           );
           check("390x844: clicking #close-apothecary-quiz-modal closes the modal", closed);
+        }
+
+        if (vp.name === "640x360") {
+          // Landscape Steps 1-4 stay 2-column (no unnecessary 1fr collapse on short landscape phones)
+          await page.click("#quizRetakeBtn");
+          await waitForStep(page, "quiz-step-1");
+          await sleep(150);
+          const landscapeStep1Cols = await page.evaluate(() => {
+            const grid = document.querySelector("#quiz-step-1 .quiz-options-grid");
+            if (!grid) return 0;
+            return getComputedStyle(grid).gridTemplateColumns.split(/\s+/).filter(Boolean).length;
+          });
+          check(
+            "640x360 landscape: Step 1 options keep 2-column layout instead of collapsing to 1 column",
+            landscapeStep1Cols >= 2,
+            `cols=${landscapeStep1Cols}`
+          );
         }
 
         check(
@@ -1596,6 +1648,35 @@ async function run() {
         );
         await page.browserContext().close();
       }
+
+      // Spanish (?lang=es) mobile results smoke check at 360x640
+      const esPage = await openShop(browser, base, viewports[1]);
+      await esPage.goto(base + "/shop.html?lang=es&quiz=daily-soothe.herbal-salve.treat-myself", {
+        waitUntil: "networkidle2",
+        timeout: 45000
+      });
+      await waitForResult(esPage);
+      await esPage.waitForFunction(
+        () =>
+          document.documentElement.lang === "es" ||
+          document.documentElement.getAttribute("data-yl-lang") === "es",
+        { timeout: 10000 }
+      );
+      await sleep(READ_MS);
+      const esMetrics = await esPage.evaluate(() => {
+        const content = document.querySelector("#apothecary-quiz-modal .quiz-modal-content");
+        if (!content) return null;
+        return {
+          horizontalOverflow: content.scrollWidth > content.clientWidth + 1,
+          runnerCount: content.querySelectorAll(".quiz-runner-row").length
+        };
+      });
+      check(
+        "360x640 [es]: Spanish quiz results fit without horizontal overflow",
+        !!esMetrics && !esMetrics.horizontalOverflow && esMetrics.runnerCount >= 1,
+        JSON.stringify(esMetrics)
+      );
+      await esPage.browserContext().close();
     }
   } finally {
     if (browser) await browser.close();
