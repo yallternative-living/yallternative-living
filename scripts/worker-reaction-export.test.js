@@ -18,8 +18,7 @@
  */
 
 const assert = require("node:assert/strict");
-const { DatabaseSync } = require("node:sqlite");
-const { makeD1 } = require("./lib/d1-emulator.js");
+const { createWorkerEnvFactory } = require("./lib/worker-test-env.js");
 
 let passed = 0;
 let failed = 0;
@@ -111,22 +110,15 @@ function recordingD1(db) {
   return db;
 }
 
-async function makeEnv(overrides = {}) {
-  const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
-  resetSchemaMemo();
-  const db = recordingD1(makeD1(new DatabaseSync(":memory:")));
-  await applyMigrations(db);
-  const env = {
+const makeEnv = createWorkerEnvFactory({
+  giftCardLedger: false,
+  rateLimitCounter: false,
+  wrapDb: recordingD1,
+  defaults: {
     SITE_ORIGIN: SITE,
-    RESEND_API_KEY: "re_test_export",
-    STATE_DB: db,
-    ...overrides
-  };
-  Object.keys(overrides).forEach((k) => {
-    if (overrides[k] === undefined) delete env[k];
-  });
-  return env;
-}
+    RESEND_API_KEY: "re_test_export"
+  }
+});
 
 function insertReport(env, row) {
   const columns = Object.keys(row);

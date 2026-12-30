@@ -25,7 +25,8 @@ const fs = require("fs");
 const nodeCrypto = require("crypto");
 const vm = require("vm");
 const { DatabaseSync } = require("node:sqlite");
-const { makeD1, makeNamespace } = require("./lib/d1-emulator.js");
+const { makeD1 } = require("./lib/d1-emulator.js");
+const { createIpGenerator, createWorkerEnvFactory } = require("./lib/worker-test-env.js");
 
 const ROOT = path.join(__dirname, "..");
 
@@ -108,35 +109,20 @@ const mockCatalog = {
 
 const mockContent = { site: { loyaltyPointsPerDollar: 2, welcomeCode: "YALL10" } };
 
-let ipCounter = 0;
-
 /** A unique client IP per request, so one test's rate limit is not another's. */
-function freshIp() {
-  ipCounter += 1;
-  return `203.0.113.${ipCounter % 250}`;
-}
+const freshIp = createIpGenerator("203.0.113");
 
-async function makeEnv(overrides = {}) {
-  const { GiftCardLedger } = await import("../workers/state/gift-card-ledger.js");
-  const { RateLimitCounter } = await import("../workers/state/rate-limit.js");
-  const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
-  resetSchemaMemo();
-  const db = makeD1(new DatabaseSync(":memory:"));
-  await applyMigrations(db);
-  return {
+const makeEnv = createWorkerEnvFactory({
+  defaults: {
     SITE_ORIGIN: SITE,
     STRIPE_SECRET_KEY: "sk_test_retention",
     STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
     RESEND_API_KEY: "re_test_retention",
     MAGIC_LINK_SECRET: SIGNING_SECRET,
     STRIPE_WELCOME_COUPON_ID: "coupon_welcome_10",
-    STRIPE_BIRTHDAY_COUPON_ID: "coupon_five_off",
-    STATE_DB: db,
-    GIFT_CARD_LEDGER: makeNamespace(GiftCardLedger),
-    RATE_LIMIT_COUNTER: makeNamespace(RateLimitCounter),
-    ...overrides
-  };
-}
+    STRIPE_BIRTHDAY_COUPON_ID: "coupon_five_off"
+  }
+});
 
 /**
  * Swap global.fetch for a recorder that answers products.json, content.json,

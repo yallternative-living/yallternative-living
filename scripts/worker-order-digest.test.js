@@ -13,8 +13,7 @@
  * Run: node scripts/worker-order-digest.test.js
  */
 
-const { DatabaseSync } = require("node:sqlite");
-const { makeD1 } = require("./lib/d1-emulator.js");
+const { createWorkerEnvFactory } = require("./lib/worker-test-env.js");
 
 let passed = 0;
 let failed = 0;
@@ -151,22 +150,18 @@ const PLAIN_ORDER = session("cs_test_plainorder004", {
 
 /* --------------------------------------------------------------- harness */
 
-async function makeEnv(overrides = {}) {
-  const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
-  resetSchemaMemo();
-  const db = makeD1(new DatabaseSync(":memory:"));
-  await applyMigrations(db);
-  return {
+const makeEnv = createWorkerEnvFactory({
+  giftCardLedger: false,
+  rateLimitCounter: false,
+  defaults: {
     SITE_ORIGIN: SITE,
     STRIPE_SECRET_KEY: "sk_test_digest",
     STRIPE_WEBHOOK_SECRET: "whsec_digest",
     RESEND_API_KEY: "re_test_digest",
     MAGIC_LINK_SECRET: SECRET,
-    ORDER_NOTIFY_EMAIL: "savanna@example.com",
-    STATE_DB: db,
-    ...overrides
-  };
-}
+    ORDER_NOTIFY_EMAIL: "savanna@example.com"
+  }
+});
 
 /**
  * Swap global.fetch for a recorder. `options.pages` is the sequence of Stripe
