@@ -21,9 +21,13 @@ const { emitWorkflowError, extractMentionedPages } = require("./lib/gh-annotatio
 const SCRIPTS_DIR = __dirname;
 const ROOT_DIR = path.resolve(SCRIPTS_DIR, "..");
 
-const GATES = [
-  { name: "Unit suites", script: "run-unit-tests.js" },
-  { name: "Static QA gate", script: "qa-check.js" }
+const PARALLEL_READONLY_GATES = [
+  { name: "Unit test pool", script: "run-unit-tests.js", args: ["--pool-only"] },
+  { name: "Static QA gate", script: "qa-check.js", args: [] }
+];
+
+const SEQUENTIAL_MUTATING_GATES = [
+  { name: "Fixed unit gates", script: "run-unit-tests.js", args: ["--fixed-only"] }
 ];
 
 function extractFailureLines(text) {
@@ -38,42 +42,92 @@ function extractFailureLines(text) {
   return lines.slice(-5);
 }
 
-function runGate(gate) {
-  return new Promise((resolve) => {
-    console.log(`\n########## ${gate.name} (scripts/${gate.script}) ##########\n`);
-    const child = spawn(process.execPath, [path.join(SCRIPTS_DIR, gate.script)], {
-      cwd: ROOT_DIR,
-      stdio: ["inherit", "pipe", "pipe"],
-      env: process.env
-    });
+function formatGateLabel(gate) {
+  const extraArgs = gate.args && gate.args.length ? ` ${gate.args.join(" ")}` : "";
+  return `scripts/${gate.script}${extraArgs}`;
+}
 
+function runGate(gate, options = {}) {
+  const buffered = Boolean(options.buffered);
+  const label = formatGateLabel(gate);
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+
+    if (!buffered) {
+      console.log(`\n########## ${gate.name} (${label}) ##########\n`);
+    }
+
+    const child = spawn(
+      process.execPath,
+      [path.join(SCRIPTS_DIR, gate.script), ...(gate.args || [])],
+      {
+        cwd: ROOT_DIR,
+        stdio: [buffered ? "ignore" : "inherit", "pipe", "pipe"],
+        env: process.env
+      }
+    );
+
+    let stdout = "";
+    let stderr = "";
     let combined = "";
+
     child.stdout.on("data", (chunk) => {
-      process.stdout.write(chunk);
-      combined += chunk.toString("utf8");
+      const text = chunk.toString("utf8");
+      if (buffered) {
+        stdout += text;
+      } else {
+        process.stdout.write(chunk);
+      }
+      combined += text;
     });
     child.stderr.on("data", (chunk) => {
-      process.stderr.write(chunk);
-      combined += chunk.toString("utf8");
+      const text = chunk.toString("utf8");
+      if (buffered) {
+        stderr += text;
+      } else {
+        process.stderr.write(chunk);
+      }
+      combined += text;
     });
     child.on("error", (err) => {
       const msg = err && err.message ? err.message : String(err);
-      console.error(`Failed to start ${gate.script}: ${msg}`);
-      resolve({ ...gate, status: 1, signal: null, failureLines: [msg] });
+      if (buffered) {
+        console.log(`\n########## ${gate.name} (${label}) ##########\n`);
+        if (stdout) process.stdout.write(stdout);
+        if (stderr) process.stderr.write(stderr);
+      }
+      console.error(`Failed to start ${label}: ${msg}`);
+      finish({ ...gate, status: 1, signal: null, failureLines: [msg] });
     });
     child.on("close", (code, signal) => {
+      if (buffered) {
+        console.log(`\n########## ${gate.name} (${label}) ##########\n`);
+        if (stdout) process.stdout.write(stdout);
+        if (stderr) process.stderr.write(stderr);
+      }
       const status = code === null ? 1 : code;
       const failureLines = status !== 0 || signal ? extractFailureLines(combined) : [];
-      resolve({ ...gate, status, signal, failureLines });
+      finish({ ...gate, status, signal, failureLines });
     });
   });
 }
 
 (async () => {
-  const results = [];
-  for (const gate of GATES) {
-    results.push(await runGate(gate));
+  const parallelResults = await Promise.all(
+    PARALLEL_READONLY_GATES.map((gate) => runGate(gate, { buffered: true }))
+  );
+
+  const sequentialResults = [];
+  for (const gate of SEQUENTIAL_MUTATING_GATES) {
+    sequentialResults.push(await runGate(gate, { buffered: false }));
   }
+
+  const results = [...parallelResults, ...sequentialResults];
 
   console.log("\n##################################################");
   results.forEach((r) => {

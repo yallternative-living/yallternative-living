@@ -177,8 +177,8 @@ jobs:
       - name: Dependency Vulnerability Audit
         run: npm run audit:deps
       # Ordered offline gates below match package.json "qa:local" (enforced by scripts/lib/doc-parity.js)
-      - run: npm run lint
-      - run: npm run format:check
+      - name: Lint & Format Check (parallel)
+        run: npm run qa:static
       - name: Fast Smoke Gate (<3s)
         run: npm run test:smoke
       - name: CMS Content Schema Validation (Sveltia CMS.validateContent)
