@@ -98,13 +98,13 @@
      chip's footprint the same ~15-19% of the card's height at every size
      from a stacked-mobile 208px preview up past a two-column 620px one, well
      clear of the 26.5% line with margin to spare.  */
-  font-size: 5cqi;
+  font-size: max(var(--font-size-micro), 5cqi);
   font-weight: 400;
   font-family: var(--font-display);
   color: #d69b5c;
   background: rgba(18, 14, 11, 0.88);
   border: 1px solid rgba(214, 155, 92, 0.45);
-  padding: 1.8cqi 4cqi;
+  padding: 1.1cqi 4cqi;
   border-radius: 6px;
   -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);

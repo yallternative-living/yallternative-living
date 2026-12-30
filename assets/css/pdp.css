@@ -171,7 +171,7 @@
 }
 
 .pdp-ritual-item-tag {
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--whiskey);
@@ -185,13 +185,6 @@
   color: var(--paper);
   line-height: 1.28;
   text-decoration: none;
-}
-
-@media (max-width: 1024px), (pointer: coarse) {
-  .pdp-ritual-item-tag,
-  .pdp-ritual-variant-label {
-    font-size: var(--font-size-micro-mobile, 0.75rem);
-  }
 }
 
 a.pdp-ritual-item-name:hover,
@@ -215,7 +208,7 @@ a.pdp-ritual-item-name:focus-visible {
 }
 
 .pdp-ritual-variant-label {
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   font-weight: 600;
   letter-spacing: 0.05em;
   color: var(--paper-dim);
@@ -1186,7 +1179,7 @@ a.pdp-ritual-item-name:focus-visible {
 
 .scent-note-card .note-label {
   display: block;
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   text-transform: uppercase;
   letter-spacing: 0.08em;
   font-weight: 700;
@@ -1720,7 +1713,7 @@ a.pdp-ritual-item-name:focus-visible {
   gap: 2px;
 }
 .pdp-facts dt {
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   text-transform: uppercase;
   letter-spacing: 0.08em;
   color: var(--paper-dim);

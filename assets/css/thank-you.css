@@ -195,7 +195,7 @@
   text-align: left;
 }
 .session-label {
-  font-size: 0.7rem;
+  font-size: var(--font-size-micro);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--paper-dim);
@@ -424,7 +424,7 @@
 }
 .pickup-card-label {
   display: block;
-  font-size: 0.7rem;
+  font-size: var(--font-size-micro);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--whiskey);
@@ -539,7 +539,7 @@
   color: var(--paper);
 }
 .thank-you-timeline .timeline-sub {
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   color: var(--paper-dim);
   display: block;
 }

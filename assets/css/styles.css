@@ -70,8 +70,9 @@
 
   /* Shared minimum touch-target size (WCAG 2.2 SC 2.5.5 Enhanced) */
   --touch-target-min: 44px;
-  /* Shared mobile micro-label legibility floor (12px at 16px root) */
-  --font-size-micro-mobile: 0.75rem;
+  /* Shared micro-label legibility floor (12px at 16px root) */
+  --font-size-micro: 0.75rem;
+  --font-size-micro-mobile: var(--font-size-micro);
   /* Shared desktop reading measure for short- and mid-form prose blocks */
   --prose-measure: 68ch;
 }
@@ -450,10 +451,11 @@ p {
   font-family: var(--font-body);
   text-transform: uppercase;
   letter-spacing: 0.18em;
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   font-weight: 600;
   color: var(--whiskey);
   flex-wrap: wrap;
+  text-wrap: balance;
 }
 
 .container {
@@ -1047,7 +1049,7 @@ section {
    that border too and dropping it outright would have darkened the divider.
    --paper-dim itself is untouched: it is used in ~40 other places. */
 .nav-secondary-heading {
-  font-size: 0.7rem;
+  font-size: var(--font-size-micro);
   letter-spacing: 0.14em;
   text-transform: uppercase;
   font-weight: 700;
@@ -1238,7 +1240,7 @@ section {
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 0.7rem;
+    font-size: var(--font-size-micro);
     transition:
       transform 0.25s ease,
       background 0.25s ease;
@@ -1442,7 +1444,7 @@ section {
   align-items: center;
   justify-content: center;
   line-height: 1;
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   letter-spacing: 0.14em;
   text-transform: uppercase;
   font-weight: 600;
@@ -1891,7 +1893,7 @@ section {
   border-radius: 20px;
   background: #14100e;
   color: #fff;
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   font-weight: 700;
   line-height: 1.25;
   letter-spacing: 0.06em;
@@ -2035,7 +2037,7 @@ section {
 }
 
 .card-cat {
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   text-transform: uppercase;
   letter-spacing: 0.14em;
   color: var(--whiskey);
@@ -2073,7 +2075,7 @@ section {
 
 .stock-badge {
   display: inline-block;
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -2429,7 +2431,7 @@ section {
     }
     & .variant-select-label {
       margin-bottom: 3px;
-      font-size: 0.68rem;
+      font-size: var(--font-size-micro);
     }
     & .pdp-variant-option {
       padding: 4px 11px;
@@ -2489,13 +2491,12 @@ section {
       --sx: 0.858rem;
     }
     & .card-rating-count {
-      font-size: 0.7rem;
+      font-size: var(--font-size-micro);
     }
     & .tag-pills {
       margin-top: 0;
     }
     & .tag-pill {
-      font-size: var(--font-size-micro-mobile, 0.75rem);
       letter-spacing: 0.02em;
       line-height: 1.25;
       padding: 3px 8px 3px 6px;
@@ -2533,7 +2534,7 @@ section {
       max-width: calc(100% - 56px);
       padding: 3px 6px;
       border-radius: 12px;
-      font-size: 0.6875rem;
+      font-size: var(--font-size-micro);
       line-height: 1.2;
       letter-spacing: 0;
       text-transform: none;
@@ -2551,12 +2552,15 @@ section {
 }
 
 @container (max-width: 340px) {
+  :is(#shopGrid, #featuredGrid) > .card[data-id] .wish-btn {
+    right: 4px;
+  }
   :is(#shopGrid, #featuredGrid) > .card[data-id] .card-flag {
-    left: 5px;
-    max-width: calc(100% - 55px);
-    padding: 3px 4px;
-    font-size: 0.625rem;
-    letter-spacing: -0.02em;
+    left: 3px;
+    max-width: calc(100% - 51px);
+    padding: 3px 3px;
+    font-weight: 600;
+    letter-spacing: -0.04em;
   }
 }
 
@@ -2574,7 +2578,7 @@ section {
   display: block;
   width: 100%;
   margin-bottom: 6px;
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   font-weight: 600;
@@ -2762,7 +2766,7 @@ section {
      heading beside it, which was already h3. */
   & h3 {
     font-family: var(--font-body);
-    font-size: 0.72rem;
+    font-size: var(--font-size-micro);
     text-transform: uppercase;
     letter-spacing: 0.16em;
     color: var(--whiskey);
@@ -2861,7 +2865,7 @@ section {
    just barely over the AA floor (~4.52:1), too close for comfort. Plain
    --paper-dim alone clears it with real margin in both themes. */
 .footer-disclaimer {
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   color: var(--paper-dim);
   margin: 0 0 16px;
   max-width: var(--prose-measure);
@@ -3086,10 +3090,8 @@ section {
     transition: color 0.25s ease;
   }
 
-  @media (max-width: 1024px), (pointer: coarse) {
-    & label small.muted {
-      font-size: var(--font-size-micro-mobile, 0.75rem);
-    }
+  & label small.muted {
+    font-size: var(--font-size-micro);
   }
 
   & input,
@@ -3580,7 +3582,7 @@ section {
   position: absolute;
   top: -6px;
   right: -6px;
-  font-size: 0.65rem;
+  font-size: var(--font-size-micro);
   font-weight: 700;
   min-width: 18px;
   height: 18px;
@@ -4452,7 +4454,7 @@ hr.rule {
   display: inline-block;
   vertical-align: middle;
   line-height: 1;
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   font-weight: 600;
@@ -4494,7 +4496,7 @@ hr.rule {
     color 0.2s ease;
   padding: 0 10px;
   font-family: var(--font-body);
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   font-weight: 700;
   letter-spacing: 0.05em;
 
@@ -4509,7 +4511,6 @@ hr.rule {
     height: 36px;
     padding: 0 7px 0 6px;
     gap: 3px;
-    font-size: 0.68rem;
   }
   @media (max-width: 380px) {
     padding: 0 8px;
@@ -4766,7 +4767,7 @@ dialog.gift-modal::backdrop {
 @media (max-width: 480px) {
   .gift-modal-tabs .btn {
     padding: 7px 9px;
-    font-size: 0.68rem;
+    font-size: var(--font-size-micro);
     letter-spacing: normal;
     white-space: nowrap;
   }
@@ -4878,7 +4879,7 @@ dialog.gift-modal::backdrop {
   background: var(--ink-3);
   border: 1px solid var(--hide);
   color: var(--paper-dim);
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   font-weight: 600;
   line-height: 1.4;
   flex-shrink: 0;
@@ -5697,11 +5698,7 @@ dialog.restock-alert-modal {
   margin-left: 6px;
   color: var(--paper-dim);
   font-weight: 500;
-}
-@media (max-width: 1024px), (pointer: coarse) {
-  .pdp-variant-option small {
-    font-size: var(--font-size-micro-mobile, 0.75rem);
-  }
+  font-size: var(--font-size-micro);
 }
 .pdp-variant-option input {
   position: absolute;
