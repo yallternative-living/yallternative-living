@@ -327,6 +327,78 @@ async function testBuyerOrderConfirmation() {
     "pickup email escapes all pickupEvent fields in HTML"
   );
 
+  // 1b-ii-b. pickup calendar URL date-parsing and fallback edge cases
+  {
+    const extractCalendarUrl = (text) => {
+      const m = /Add to Google Calendar:\s*(\S+)/.exec(text);
+      return m ? m[1] : "";
+    };
+
+    const isoPickupMail = buyerOrderConfirmationEmail(pickupSession, null, {
+      siteOrigin: SITE,
+      pickupEvent: {
+        ...matchedPickupEvent,
+        date: "2026-12-19T11:00:00-05:00"
+      }
+    });
+    assert(
+      !isoPickupMail.html.includes("calendar.google.com/calendar/render") &&
+        !isoPickupMail.text.includes("Add to Google Calendar:"),
+      "pickup email rejects ISO timestamp date and omits Google Calendar link"
+    );
+
+    const multiDayPickupMail = buyerOrderConfirmationEmail(pickupSession, null, {
+      siteOrigin: SITE,
+      pickupEvent: {
+        name: "Weekend Makers Market",
+        date: "2026-12-19",
+        endDate: "2026-12-20",
+        dateLabel: "December 19–20, 2026",
+        location: "Travelers Rest, SC"
+      }
+    });
+    const multiDayCal = new URL(extractCalendarUrl(multiDayPickupMail.text));
+    assert(
+      multiDayCal.searchParams.get("dates") === "20261219/20261221",
+      "pickup email preserves multi-day endDate range (exclusive next-day stamp)"
+    );
+    assert(
+      multiDayCal.searchParams.get("text") === "Y'allternative Living at Weekend Makers Market",
+      "pickup email prefixes non-branded pickup title"
+    );
+    assert(
+      multiDayCal.searchParams.get("details") ===
+        "When: December 19–20, 2026\n\nLocal market pick-up for your Y'allternative Living order.",
+      "pickup email includes When: prefix and default pickup note when note is missing"
+    );
+
+    const minimalPickupMail = buyerOrderConfirmationEmail(pickupSession, null, {
+      siteOrigin: SITE,
+      pickupEvent: {
+        date: "2026-12-19",
+        endDate: "2026-12-20T17:00:00Z"
+      }
+    });
+    const minimalCal = new URL(extractCalendarUrl(minimalPickupMail.text));
+    assert(
+      minimalCal.searchParams.get("dates") === "20261219/20261220",
+      "pickup email ignores non-YYYY-MM-DD endDate and falls back to single-day range"
+    );
+    assert(
+      minimalCal.searchParams.get("text") === "Y'allternative Living at Pop-Up Market",
+      "pickup email uses default Pop-Up Market title when name is missing"
+    );
+    assert(
+      minimalCal.searchParams.get("details") ===
+        "Local market pick-up for your Y'allternative Living order.",
+      "pickup email omits When: prefix when dateLabel is missing"
+    );
+    assert(
+      minimalCal.searchParams.get("location") === "Landrum, SC",
+      "pickup email falls back to Landrum, SC when location fields are missing"
+    );
+  }
+
   // 1b-iii. emailBuyerOrderConfirmation loads events.json for pickup orders and falls back on fetch error
   {
     const savedFetch = global.fetch;
