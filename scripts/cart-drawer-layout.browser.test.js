@@ -2489,6 +2489,101 @@ async function testCompactMobileAndLandscapeChrome(browser, base) {
   }
 }
 
+async function testMobileMilestonePins(browser, base) {
+  const widths = [
+    [320, 568],
+    [375, 667],
+    [390, 844],
+    [500, 800]
+  ];
+  const locales = [
+    { code: "en", path: "/index.html" },
+    { code: "es", path: "/index.html?lang=es" }
+  ];
+
+  for (const locale of locales) {
+    for (const [w, h] of widths) {
+      const tag = `${w}x${h} (${locale.code}) milestones`;
+      const page = await openCatalogueCart(browser, base, w, h, {
+        count: 1,
+        pick: "any",
+        path: locale.path
+      });
+      const m = await page.evaluate(() => {
+        const drawer = document.getElementById("yl-cart-drawer");
+        const container = drawer && drawer.querySelector(".yl-cart-milestones");
+        if (!drawer || !container) return { missing: true };
+        const dr = drawer.getBoundingClientRect();
+        const cr = container.getBoundingClientRect();
+        const pins = Array.from(container.querySelectorAll(".yl-cart-milestone-pin"))
+          .filter((el) => {
+            const style = getComputedStyle(el);
+            const r = el.getBoundingClientRect();
+            return style.display !== "none" && r.width > 0 && r.height > 0;
+          })
+          .map((el) => {
+            const r = el.getBoundingClientRect();
+            return {
+              text: el.textContent.replace(/\s+/g, " ").trim(),
+              left: Math.round(r.left * 10) / 10,
+              right: Math.round(r.right * 10) / 10,
+              top: Math.round(r.top * 10) / 10,
+              bottom: Math.round(r.bottom * 10) / 10
+            };
+          })
+          .sort((a, b) => a.left - b.left);
+        return {
+          lang: document.documentElement.lang || "",
+          drawerLeft: Math.round(dr.left * 10) / 10,
+          drawerRight: Math.round(dr.right * 10) / 10,
+          containerBottom: Math.round(cr.bottom * 10) / 10,
+          pins
+        };
+      });
+      if (m.missing) {
+        check(`${tag}: .yl-cart-milestones container exists`, false);
+        await page.close();
+        continue;
+      }
+      if (locale.code === "es") {
+        check(`${tag}: page rendered in Spanish locale`, /^es\b/i.test(m.lang), `lang=${m.lang}`);
+      }
+      check(
+        `${tag}: renders at least 2 visible milestone pins`,
+        m.pins.length >= 2,
+        JSON.stringify(m.pins)
+      );
+      const bleed = m.pins.filter((p) => p.bottom > m.containerBottom - 0.5);
+      check(
+        `${tag}: every visible milestone pin stays above .yl-cart-milestones bottom border`,
+        m.pins.length >= 2 && bleed.length === 0,
+        `containerBottom=${m.containerBottom} pins=${JSON.stringify(m.pins)}`
+      );
+      const clippedX = m.pins.filter(
+        (p) => p.left < m.drawerLeft - 0.5 || p.right > m.drawerRight + 0.5
+      );
+      check(
+        `${tag}: every visible milestone pin stays within drawer horizontal bounds`,
+        m.pins.length >= 2 && clippedX.length === 0,
+        `drawer=[${m.drawerLeft}, ${m.drawerRight}] pins=${JSON.stringify(m.pins)}`
+      );
+      const overlaps = [];
+      for (let i = 1; i < m.pins.length; i++) {
+        const gap = Math.round((m.pins[i].left - m.pins[i - 1].right) * 10) / 10;
+        if (gap <= 0) {
+          overlaps.push({ prev: m.pins[i - 1], next: m.pins[i], gap });
+        }
+      }
+      check(
+        `${tag}: adjacent milestone pins have positive horizontal clearance without overlap`,
+        m.pins.length >= 2 && overlaps.length === 0,
+        JSON.stringify({ pins: m.pins, overlaps })
+      );
+      await page.close();
+    }
+  }
+}
+
 async function run() {
   // serve.listenLoopback binds 127.0.0.1 on an ephemeral port (serve.test.js
   // asserts no harness calls listen() itself).
@@ -2689,6 +2784,7 @@ async function run() {
     await testFreeGiftLine(browser, base);
     await testVariantSwitcherAndSaveForLater(browser, base);
     await testCompactMobileAndLandscapeChrome(browser, base);
+    await testMobileMilestonePins(browser, base);
     /* These two launch browsers of their own (different flags). */
     await testScrollbarGutter(base);
     await testBackFromStripe(base);

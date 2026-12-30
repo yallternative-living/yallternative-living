@@ -1581,7 +1581,7 @@
 @media (max-width: 600px), (max-height: 500px) {
   .yl-cart-milestones,
   .yl-cart-ship {
-    padding: 6px 16px 20px;
+    padding: 6px 16px 40px;
   }
   .yl-cart-milestones-msg,
   .yl-cart-ship-msg {
@@ -1597,7 +1597,11 @@
   .yl-cart-milestone-pin {
     flex-direction: column;
     gap: 1px;
-    transform: translate(-50%, 4px);
+    align-items: flex-end;
+    text-align: right;
+  }
+  .yl-cart-milestone-pin:not(:last-child) {
+    transform: translate(calc(-100% - 8px), 4px);
   }
   .yl-cart-milestone-pin:last-child {
     transform: translate(-100%, 4px);
@@ -1614,12 +1618,6 @@
   .yl-cart-milestones,
   .yl-cart-ship {
     padding-inline: 14px;
-  }
-  .yl-cart-milestone-pin:not(:last-child) {
-    transform: translate(-96%, 4px);
-  }
-  .yl-cart-milestone-pin .yl-cart-milestone-label {
-    font-size: var(--font-size-micro-mobile, 0.75rem);
   }
 }
 @media (max-height: 500px) {
