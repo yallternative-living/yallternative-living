@@ -5434,6 +5434,27 @@ dialog.gift-modal::backdrop {
    behind the text so it doesn't block selection, or we can just keep z-index: 1 
    since it's a button and pointer-events handles clicks. */
 
+/* Shared review CTA row used by shop.html (#reviews) and thank-you.html
+   (#post-purchase-review); lives in core styles.css so both pages inherit
+   the same 16px flex spacing and mobile full-width stacking. */
+.review-prompt-actions {
+  display: flex;
+  gap: 16px;
+  justify-content: center;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+@media (max-width: 600px) {
+  .review-prompt-actions {
+    flex-direction: column;
+    width: 100%;
+  }
+  .review-prompt-actions .btn {
+    width: 100%;
+  }
+}
+
 /* ── Restock Alert Modal (Native Dialog Styling) ── */
 dialog.restock-alert-modal {
   max-width: 540px;
