@@ -2767,6 +2767,300 @@ async function run() {
       "  ✓ Mobile preview (375x812) bottom clearance, 44px disclosures, dark/light :focus-visible outlines, scrollable size chart & stacked featured card verified"
     );
 
+    // 8d. ProductPreview desktop card parity (assets/css/styles.css + admin/preview.css):
+    // 3/2 photo crop, 2-line blurb clamp, compact desktop spacing in dark & light themes,
+    // and >=44px touch targets without horizontal overflow on mobile & coarse-pointer viewports.
+    await page.setViewport({ width: 1280, height: 800 });
+    const cardParityDesktop = await page.evaluate(async () => {
+      const loadStylesheet = (id, href) =>
+        new Promise((resolve, reject) => {
+          const existing = document.getElementById(id);
+          if (existing) {
+            resolve();
+            return;
+          }
+          const link = document.createElement("link");
+          link.id = id;
+          link.rel = "stylesheet";
+          link.href = href;
+          link.addEventListener("load", () => resolve(), { once: true });
+          link.addEventListener("error", () => reject(new Error(`Failed to load ${href}`)), {
+            once: true
+          });
+          document.head.appendChild(link);
+        });
+      await loadStylesheet("test-card-parity-styles-css", "/assets/css/styles.css");
+      await loadStylesheet("test-card-parity-preview-css", "/admin/preview.css");
+
+      const host = document.createElement("div");
+      host.id = "test-card-parity-host";
+      host.style.cssText =
+        "position:fixed;inset:0;z-index:999999;overflow:auto;background:#17130f;";
+      document.body.appendChild(host);
+
+      const vnodeToDom = (node) => {
+        if (node === null || node === undefined || typeof node === "boolean") return null;
+        if (typeof node === "string" || typeof node === "number") {
+          return document.createTextNode(String(node));
+        }
+        if (Array.isArray(node)) {
+          const frag = document.createDocumentFragment();
+          node.forEach((child) => {
+            const el = vnodeToDom(child);
+            if (el) frag.appendChild(el);
+          });
+          return frag;
+        }
+        if (typeof node !== "object" || typeof node.type !== "string") return null;
+        const el = document.createElement(node.type);
+        const props = node.props || {};
+        Object.keys(props).forEach((k) => {
+          if (k === "children" || k === "key" || typeof props[k] === "function") return;
+          const v = props[k];
+          if (v === undefined || v === null || v === false) return;
+          if (k === "className") {
+            el.setAttribute("class", String(v));
+          } else if (k === "tabIndex") {
+            el.setAttribute("tabindex", String(v));
+          } else if (k === "htmlFor") {
+            el.setAttribute("for", String(v));
+          } else if (v === true) {
+            el.setAttribute(k, "");
+          } else {
+            el.setAttribute(k, String(v));
+          }
+        });
+        const children = props.children !== undefined ? props.children : node.children;
+        const childDom = vnodeToDom(children);
+        if (childDom) el.appendChild(childDom);
+        return el;
+      };
+
+      const previews = window.YL_CMS_PREVIEWS;
+      const productInst = new previews.products({
+        entry: {
+          data: {
+            id: "cedar-sage-balm",
+            name: "Cedar & Sage Tallow Balm",
+            category: "salves",
+            price: 34,
+            image: "assets/img/shea-butter.jpg",
+            blurb:
+              "Whipped grass-fed tallow slow-infused with wildcrafted desert sage, crushed cedarwood needles, and soothing calendula petals for deeply restorative dry-skin care from dawn until dusk.",
+            ingredients: ["Grass-fed tallow", "Wildcrafted desert sage", "Cedarwood essential oil"],
+            variants: {
+              name: "Jar Size",
+              options: [
+                { label: "2 oz", priceDelta: 0 },
+                { label: "4 oz", priceDelta: 14 }
+              ]
+            }
+          }
+        }
+      });
+
+      const productDom = vnodeToDom(productInst.render());
+      host.appendChild(productDom);
+
+      const measure = () => {
+        const wrap = host.querySelector(".cms-preview-card-wrap");
+        const card = host.querySelector(".cms-preview-card-wrap .card");
+        const media = card.querySelector(".card-media");
+        const body = card.querySelector(".card-body");
+        const eyebrow = card.querySelector(".cms-card-eyebrow-row");
+        const blurb = card.querySelector(".card-blurb");
+        const ingredientsSummary = card.querySelector(".card-ingredients summary");
+        const foot = card.querySelector(".card-foot");
+        const footRow = card.querySelector(".card-foot-row");
+        const variantGroup = card.querySelector(".variant-pill-group");
+        const variantLabel = card.querySelector(".variant-select-label");
+        const variantPills = Array.from(card.querySelectorAll(".pdp-variant-option"));
+        const actionBtn = card.querySelector(".card-foot-row > .btn");
+
+        const mediaRect = media.getBoundingClientRect();
+        const cardCs = window.getComputedStyle(card);
+        const mediaCs = window.getComputedStyle(media);
+        const bodyCs = window.getComputedStyle(body);
+        const eyebrowCs = window.getComputedStyle(eyebrow);
+        const blurbCs = window.getComputedStyle(blurb);
+        const summaryCs = window.getComputedStyle(ingredientsSummary);
+        const footCs = window.getComputedStyle(foot);
+        const footRowCs = window.getComputedStyle(footRow);
+        const variantGroupCs = window.getComputedStyle(variantGroup);
+        const variantLabelCs = window.getComputedStyle(variantLabel);
+        const firstPillCs = window.getComputedStyle(variantPills[0]);
+
+        return {
+          wrapMaxWidth: window.getComputedStyle(wrap).maxWidth,
+          cardBg: cardCs.backgroundColor,
+          cardColor: cardCs.color,
+          mediaAspectRatio: mediaCs.aspectRatio,
+          mediaRatio: mediaRect.height > 0 ? mediaRect.width / mediaRect.height : 0,
+          bodyPadding: bodyCs.padding,
+          bodyGap: bodyCs.rowGap,
+          eyebrowMinHeight: parseFloat(eyebrowCs.minHeight),
+          blurbClamp: blurbCs.webkitLineClamp,
+          blurbOverflow: blurbCs.overflow,
+          blurbLineHeight: parseFloat(blurbCs.lineHeight),
+          blurbFontSize: parseFloat(blurbCs.fontSize),
+          blurbClientHeight: blurb.clientHeight,
+          blurbScrollHeight: blurb.scrollHeight,
+          summaryPaddingTop: parseFloat(summaryCs.paddingTop),
+          summaryPaddingBottom: parseFloat(summaryCs.paddingBottom),
+          footPaddingTop: parseFloat(footCs.paddingTop),
+          footGap: footCs.rowGap,
+          footRowPaddingTop: parseFloat(footRowCs.paddingTop),
+          variantGroupMarginTop: parseFloat(variantGroupCs.marginTop),
+          variantGroupGap: variantGroupCs.rowGap,
+          variantLabelMarginBottom: parseFloat(variantLabelCs.marginBottom),
+          variantPillPadding: firstPillCs.padding,
+          variantPillSizes: variantPills.map((p) => {
+            const r = p.getBoundingClientRect();
+            return { width: r.width, height: r.height };
+          }),
+          actionBtnSize: {
+            width: actionBtn.getBoundingClientRect().width,
+            height: actionBtn.getBoundingClientRect().height
+          }
+        };
+      };
+
+      await new Promise((r) => window.requestAnimationFrame(() => window.requestAnimationFrame(r)));
+      const dark = measure();
+      productDom.setAttribute("data-preview-theme", "light");
+      await new Promise((r) => window.requestAnimationFrame(() => window.requestAnimationFrame(r)));
+      const light = measure();
+      productDom.setAttribute("data-preview-theme", "dark");
+
+      return { dark, light };
+    });
+
+    for (const theme of ["dark", "light"]) {
+      const m = cardParityDesktop[theme];
+      const expectedTwoLineMax = Math.ceil(m.blurbLineHeight * 2) + 2;
+      const lineHeightRatio = m.blurbFontSize > 0 ? m.blurbLineHeight / m.blurbFontSize : 0;
+      if (
+        m.wrapMaxWidth !== "360px" ||
+        Math.abs(m.mediaRatio - 1.5) > 0.05 ||
+        m.bodyPadding !== "14px 16px 16px" ||
+        m.bodyGap !== "5px" ||
+        m.eyebrowMinHeight !== 24 ||
+        m.blurbClamp !== "2" ||
+        m.blurbOverflow !== "hidden" ||
+        Math.abs(lineHeightRatio - 1.42) > 0.05 ||
+        m.blurbScrollHeight <= m.blurbClientHeight ||
+        m.blurbClientHeight > expectedTwoLineMax ||
+        m.summaryPaddingTop !== 6 ||
+        m.summaryPaddingBottom !== 6 ||
+        m.footPaddingTop !== 8 ||
+        m.footGap !== "4px" ||
+        m.footRowPaddingTop !== 2 ||
+        m.variantGroupMarginTop !== 0 ||
+        m.variantGroupGap !== "5px" ||
+        m.variantLabelMarginBottom !== 3 ||
+        m.variantPillPadding !== "4px 11px" ||
+        m.variantPillSizes.length < 2 ||
+        m.variantPillSizes.some((s) => s.width < 43.5 || s.height < 43.5) ||
+        m.actionBtnSize.height < 43.5
+      ) {
+        throw new Error(
+          `ProductPreview desktop card parity check failed (${theme}): ${JSON.stringify(m)}`
+        );
+      }
+    }
+    if (
+      cardParityDesktop.dark.cardBg === cardParityDesktop.light.cardBg ||
+      cardParityDesktop.dark.cardColor === cardParityDesktop.light.cardColor
+    ) {
+      throw new Error(
+        `ProductPreview card should preserve distinct dark/light theme colors: ${JSON.stringify({
+          dark: { bg: cardParityDesktop.dark.cardBg, color: cardParityDesktop.dark.cardColor },
+          light: { bg: cardParityDesktop.light.cardBg, color: cardParityDesktop.light.cardColor }
+        })}`
+      );
+    }
+
+    // Verify mobile (375x812) and coarse-pointer tablet touch targets & zero horizontal overflow
+    const measureTouchViewport = () =>
+      page.evaluate(async () => {
+        await new Promise((r) =>
+          window.requestAnimationFrame(() => window.requestAnimationFrame(r))
+        );
+        const host = document.getElementById("test-card-parity-host");
+        const card = host.querySelector(".cms-preview-card-wrap .card");
+        const summary = card.querySelector(".card-ingredients summary");
+        const pills = Array.from(card.querySelectorAll(".pdp-variant-option"));
+        const actionBtn = card.querySelector(".card-foot-row > .btn");
+        const summaryRect = summary.getBoundingClientRect();
+        const actionRect = actionBtn.getBoundingClientRect();
+        return {
+          matchesCoarse: window.matchMedia("(pointer: coarse)").matches,
+          summaryHeight: summaryRect.height,
+          summaryWidth: summaryRect.width,
+          pillSizes: pills.map((p) => {
+            const r = p.getBoundingClientRect();
+            return { width: r.width, height: r.height };
+          }),
+          actionWidth: actionRect.width,
+          actionHeight: actionRect.height,
+          hostOverflowX: host.scrollWidth > host.clientWidth + 1,
+          cardOverflowRight: card.getBoundingClientRect().right > host.clientWidth + 1
+        };
+      });
+
+    const assertTouchMetrics = (label, m, requireCoarse) => {
+      if (
+        (requireCoarse && !m.matchesCoarse) ||
+        m.summaryHeight < 43.5 ||
+        m.summaryWidth < 43.5 ||
+        m.pillSizes.some((s) => s.width < 43.5 || s.height < 43.5) ||
+        m.actionWidth < 43.5 ||
+        m.actionHeight < 43.5 ||
+        m.hostOverflowX ||
+        m.cardOverflowRight
+      ) {
+        throw new Error(
+          `ProductPreview touch-target/overflow check failed (${label}): ${JSON.stringify(m)}`
+        );
+      }
+    };
+
+    // 1. Mobile viewport (max-width: 540px)
+    await page.setViewport({ width: 375, height: 812 });
+    assertTouchMetrics("mobile-375", await measureTouchViewport(), false);
+
+    // 2. Coarse-pointer tablet viewport (820x1180, pointer: coarse) without reloading the page
+    const cdp = await page.createCDPSession();
+    try {
+      await cdp.send("Emulation.setDeviceMetricsOverride", {
+        width: 820,
+        height: 1180,
+        deviceScaleFactor: 1,
+        mobile: true
+      });
+      await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
+      assertTouchMetrics("coarse-820", await measureTouchViewport(), true);
+    } finally {
+      await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
+      await cdp.send("Emulation.clearDeviceMetricsOverride");
+      await cdp.detach();
+    }
+
+    await page.evaluate(() => {
+      [
+        "test-card-parity-host",
+        "test-card-parity-styles-css",
+        "test-card-parity-preview-css"
+      ].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.remove();
+      });
+    });
+    await page.setViewport({ width: 1280, height: 800 });
+    console.log(
+      "  ✓ ProductPreview desktop card parity (3/2 media, 2-line blurb clamp, dark/light themes) & 44px mobile/coarse-pointer touch targets verified"
+    );
+
     // 9. Zero unexpected console errors
     const criticalErrors = errors.filter(
       (e) => !e.includes("githubstatus.com") && !e.includes("manifest")
