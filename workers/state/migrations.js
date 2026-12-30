@@ -98,8 +98,11 @@
  * with a 5-attempt cap for inline cart-drawer sign-in.
  * v25 (2026-12-27) added `sending_at` (atomic send lease) and `edit_version`
  * (monotonic edit counter for Resend idempotency keys) to `gift_card_deliveries`.
+ * v26 (2026-12-29) added partial unique indexes `order_claims_active_unique` and
+ * `order_change_requests_active_unique` so concurrent submissions cannot insert
+ * duplicate active claims or change requests for the same order.
  */
-export const SCHEMA_VERSION = 25;
+export const SCHEMA_VERSION = 26;
 
 /** Verbatim from workers/schema.sql. Keep the two in sync -- worker-state.test.js compares every statement. */
 export const SCHEMA_STATEMENTS = [
@@ -163,6 +166,7 @@ export const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS order_claims (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, email_hash TEXT NOT NULL, claim_type TEXT NOT NULL CHECK (claim_type IN ('damaged','wrong_item','exchange')), resolution TEXT NOT NULL CHECK (resolution IN ('replacement','refund','exchange')), items_json TEXT NOT NULL, notes TEXT NOT NULL DEFAULT '', photo_count INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'submitted', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS order_claims_session ON order_claims (session_id, created_at)`,
   `CREATE INDEX IF NOT EXISTS order_claims_email_hash ON order_claims (email_hash, created_at)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS order_claims_active_unique ON order_claims (session_id, claim_type) WHERE status NOT IN ('resolved', 'closed', 'rejected')`,
   // v13: D1 redemption tracking for promo codes folded into combined ephemeral
   // Stripe coupons alongside gift cards (see workers/schema.sql).
   `CREATE TABLE IF NOT EXISTS promo_redemptions (session_id TEXT PRIMARY KEY, promo_id TEXT NOT NULL, coupon_id TEXT, code TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('active','committed','released')), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
@@ -173,6 +177,7 @@ export const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS order_change_requests_session ON order_change_requests (session_id, created_at)`,
   `CREATE INDEX IF NOT EXISTS order_change_requests_email_hash ON order_change_requests (email_hash, created_at)`,
   `CREATE INDEX IF NOT EXISTS order_change_requests_status ON order_change_requests (status, created_at)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS order_change_requests_active_unique ON order_change_requests (session_id) WHERE status NOT IN ('resolved', 'closed', 'rejected', 'completed')`,
   // v16: per-topic email preferences (see workers/schema.sql and workers/state/retention.js)
   `CREATE TABLE IF NOT EXISTS email_topic_preferences (email TEXT NOT NULL, topic TEXT NOT NULL CHECK (topic IN ('lifecycle','restock','market','birthday')), subscribed INTEGER NOT NULL CHECK (subscribed IN (0, 1)), updated_at INTEGER NOT NULL, PRIMARY KEY (email, topic))`,
   // v17: scheduled gift card delivery queue & self-serve resend tracking (see workers/schema.sql)
