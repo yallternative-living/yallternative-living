@@ -113,7 +113,8 @@ const liveChecks = [
   ],
   ["Local QA & git hooks parity", docParity.checkLocalQaAndHooksParity],
   ["CMS & README docs parity", docParity.checkCmsAndReadmeDocsParity],
-  ["Worker & Stripe docs parity", docParity.checkWorkerStripeDocsParity]
+  ["Worker & Stripe docs parity", docParity.checkWorkerStripeDocsParity],
+  ["Frontend module and test stack parity", docParity.checkFrontendModuleAndTestStackParity]
 ];
 
 liveChecks.forEach(([name, checkFn]) => {
@@ -4239,7 +4240,202 @@ test("Worker & Stripe docs parity passes on clean fixture and rejects doc drift 
   });
 });
 
-test("node scripts/qa-check.js --hygiene-only runs all 33 parity checks and exits 0", () => {
+test("checkFrontendModuleAndTestStackParity passes on clean fixture and catches doc drift and vacuous extraction", () => {
+  function seedFrontendStackFixture(dir) {
+    [
+      "assets/js/cart-drawer.js",
+      "assets/js/cart.js",
+      "assets/js/apothecary-quiz.js",
+      "assets/js/shop-tools.js",
+      "assets/js/shop-filters.js",
+      "assets/js/global-search.js",
+      "scripts/global-search.test.js",
+      "package.json",
+      "PROJECT.md",
+      "AGENTS.md",
+      "docs/DEVELOPMENT.md",
+      "TEST_INFRA.md"
+    ].forEach((rel) => copyRel(dir, rel));
+
+    const scriptsDir = path.join(ROOT, "scripts");
+    fs.readdirSync(scriptsDir)
+      .filter((name) => name.endsWith(".browser.test.js"))
+      .forEach((name) => copyRel(dir, path.join("scripts", name)));
+  }
+
+  // Positive fixture passes
+  withTempDir((dir) => {
+    seedFrontendStackFixture(dir);
+    const c = makeCollector();
+    docParity.checkFrontendModuleAndTestStackParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(
+      c.oks.some((o) => o.includes("Frontend module and test stack parity")),
+      "expected passing assertion"
+    );
+  });
+
+  // Drift 1 (PROJECT.md): stale cart.js cart-drawer claim
+  withTempDir((dir) => {
+    seedFrontendStackFixture(dir);
+    const file = path.join(dir, "PROJECT.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src.replace(
+      "rendered in the lazy-loaded cart drawer (`assets/js/cart-drawer.js`)",
+      "rendered in cart drawer (`assets/js/cart.js`)"
+    );
+    assert.notStrictEqual(mutated, src, "PROJECT.md cart drawer mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkFrontendModuleAndTestStackParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("PROJECT.md") && f.includes("assets/js/cart-drawer.js")),
+      "expected PROJECT.md stale cart.js drawer failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 2 (PROJECT.md): stale English-only search claim & missing SPANISH_SEARCH_ALIASES
+  withTempDir((dir) => {
+    seedFrontendStackFixture(dir);
+    const file = path.join(dir, "PROJECT.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src.replace(
+      /SPANISH_SEARCH_ALIASES/g,
+      'The index is English-only: under es, "dormir" and "pomada" both return 0 rows.'
+    );
+    assert.notStrictEqual(mutated, src, "PROJECT.md search mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkFrontendModuleAndTestStackParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("PROJECT.md") && f.includes("SPANISH_SEARCH_ALIASES")),
+      "expected PROJECT.md Spanish search drift failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 3 (AGENTS.md): stale shop-tools.js quiz claim & Puppeteer-only claim
+  withTempDir((dir) => {
+    seedFrontendStackFixture(dir);
+    const file = path.join(dir, "AGENTS.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src
+      .replace(
+        "`assets/js/shop-tools.js` (the custom box builder",
+        "`assets/js/shop-tools.js` (the quiz and the box builder"
+      )
+      .replace(
+        "In the integration pool, eight `*.browser.test.js` suites",
+        "Every other browser suite here drives Puppeteer. Eight `*.browser.test.js` suites"
+      );
+    assert.notStrictEqual(mutated, src, "AGENTS.md mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkFrontendModuleAndTestStackParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("AGENTS.md") && f.includes("assets/js/apothecary-quiz.js")),
+      "expected AGENTS.md shop-tools drift failure: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some((f) => f.includes("AGENTS.md") && f.includes("scripts/*.browser.test.js")),
+      "expected AGENTS.md Puppeteer-only drift failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 4 (docs/DEVELOPMENT.md): stale buildFilters() in main.js & bare puppeteer in devDependencies
+  withTempDir((dir) => {
+    seedFrontendStackFixture(dir);
+    const file = path.join(dir, "docs/DEVELOPMENT.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src
+      .replace("`buildFilters()` in `assets/js/shop-filters.js`", "`buildFilters()` in `main.js`")
+      .replace(
+        "`devDependencies` (`eslint`, `prettier`, `puppeteer-core`",
+        "`devDependencies` (`eslint`, `prettier`, `puppeteer`"
+      );
+    assert.notStrictEqual(mutated, src, "docs/DEVELOPMENT.md mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkFrontendModuleAndTestStackParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) => f.includes("docs/DEVELOPMENT.md") && f.includes("assets/js/shop-filters.js")
+      ),
+      "expected docs/DEVELOPMENT.md buildFilters() drift failure: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some((f) => f.includes("docs/DEVELOPMENT.md") && f.includes("package.json")),
+      "expected docs/DEVELOPMENT.md bare puppeteer drift failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 5 (TEST_INFRA.md): stale main.js SYNONYM_GROUPS/CATEGORY_TERMS claim
+  withTempDir((dir) => {
+    seedFrontendStackFixture(dir);
+    const file = path.join(dir, "TEST_INFRA.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src.replace(
+      "`assets/js/shop-filters.js`'s own `SYNONYM_GROUPS`/`CATEGORY_TERMS`",
+      "`main.js`'s own `SYNONYM_GROUPS`/`CATEGORY_TERMS`"
+    );
+    assert.notStrictEqual(mutated, src, "TEST_INFRA.md mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkFrontendModuleAndTestStackParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("TEST_INFRA.md") && f.includes("assets/js/shop-filters.js")),
+      "expected TEST_INFRA.md stale main.js synonym failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Vacuous extraction 1: SPANISH_SEARCH_ALIASES removed from global-search.js
+  withTempDir((dir) => {
+    seedFrontendStackFixture(dir);
+    writeRel(dir, "assets/js/global-search.js", "/* refactored without aliases */\n");
+    const c = makeCollector();
+    docParity.checkFrontendModuleAndTestStackParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) => f.includes("assets/js/global-search.js") && f.includes("SPANISH_SEARCH_ALIASES")
+      ),
+      "expected vacuous-extraction failure for global-search.js: " + c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0, "vacuous extraction must not emit ok");
+  });
+
+  // Vacuous extraction 2: buildFilters removed from shop-filters.js
+  withTempDir((dir) => {
+    seedFrontendStackFixture(dir);
+    writeRel(dir, "assets/js/shop-filters.js", "/* refactored without buildFilters */\n");
+    const c = makeCollector();
+    docParity.checkFrontendModuleAndTestStackParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) => f.includes("assets/js/shop-filters.js") && f.includes("function buildFilters(")
+      ),
+      "expected vacuous-extraction failure for shop-filters.js: " + c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0, "vacuous extraction must not emit ok");
+  });
+
+  // Vacuous extraction 3: no Playwright browser suites under scripts/
+  withTempDir((dir) => {
+    seedFrontendStackFixture(dir);
+    const scriptsDir = path.join(dir, "scripts");
+    fs.readdirSync(scriptsDir)
+      .filter((name) => name.endsWith(".browser.test.js"))
+      .forEach((name) => fs.unlinkSync(path.join(scriptsDir, name)));
+    const c = makeCollector();
+    docParity.checkFrontendModuleAndTestStackParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("scripts/*.browser.test.js")),
+      "expected vacuous-extraction failure when no Playwright browser suites exist: " +
+        c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0, "vacuous extraction must not emit ok");
+  });
+});
+
+test("node scripts/qa-check.js --hygiene-only runs all 34 parity checks and exits 0", () => {
   const res = spawnSync(process.execPath, [QA_CHECK, "--hygiene-only"], {
     cwd: ROOT,
     encoding: "utf8"
@@ -4280,7 +4476,8 @@ test("node scripts/qa-check.js --hygiene-only runs all 33 parity checks and exit
       res.stdout.includes("Developer guides font, shipping, and CMS parity") &&
       res.stdout.includes("Local QA & git hooks parity") &&
       res.stdout.includes("CMS & README docs parity") &&
-      res.stdout.includes("Worker & Stripe docs parity"),
+      res.stdout.includes("Worker & Stripe docs parity") &&
+      res.stdout.includes("Frontend module and test stack parity"),
     "expected all parity checks in --hygiene-only output"
   );
 });

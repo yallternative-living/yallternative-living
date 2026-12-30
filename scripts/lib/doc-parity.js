@@ -7656,7 +7656,392 @@ function checkWorkerStripeDocsParity(root, reporters) {
 }
 
 /**
- * Runs all thirty-three zero-dependency code-to-documentation parity checks.
+ * 34. Frontend module ownership, Spanish search aliases, and browser test stack
+ *     parity across `PROJECT.md`, `AGENTS.md`, `docs/DEVELOPMENT.md`, and
+ *     `TEST_INFRA.md`.
+ *
+ * @param {string} root
+ * @param {{ ok: Function, fail: Function }} reporters
+ */
+function checkFrontendModuleAndTestStackParity(root, { ok, fail }) {
+  const cartDrawerPath = "assets/js/cart-drawer.js";
+  const cartPath = "assets/js/cart.js";
+  const quizPath = "assets/js/apothecary-quiz.js";
+  const shopToolsPath = "assets/js/shop-tools.js";
+  const shopFiltersPath = "assets/js/shop-filters.js";
+  const globalSearchPath = "assets/js/global-search.js";
+  const globalSearchTestPath = "scripts/global-search.test.js";
+  const pkgPath = "package.json";
+  const projectDocPath = "PROJECT.md";
+  const agentsDocPath = "AGENTS.md";
+  const devDocPath = "docs/DEVELOPMENT.md";
+  const testInfraDocPath = "TEST_INFRA.md";
+
+  const cartDrawerSrc = readRel(root, cartDrawerPath, { fail });
+  const cartSrc = readRel(root, cartPath, { fail });
+  const quizSrc = readRel(root, quizPath, { fail });
+  const shopToolsSrc = readRel(root, shopToolsPath, { fail });
+  const shopFiltersSrc = readRel(root, shopFiltersPath, { fail });
+  const globalSearchSrc = readRel(root, globalSearchPath, { fail });
+  const globalSearchTestSrc = readRel(root, globalSearchTestPath, { fail });
+  const pkgRaw = readRel(root, pkgPath, { fail });
+  const projectDoc = readRel(root, projectDocPath, { fail });
+  const agentsDoc = readRel(root, agentsDocPath, { fail });
+  const devDoc = readRel(root, devDocPath, { fail });
+  const testInfraDoc = readRel(root, testInfraDocPath, { fail });
+
+  if (
+    !cartDrawerSrc ||
+    !cartSrc ||
+    !quizSrc ||
+    !shopToolsSrc ||
+    !shopFiltersSrc ||
+    !globalSearchSrc ||
+    !globalSearchTestSrc ||
+    !pkgRaw ||
+    !projectDoc ||
+    !agentsDoc ||
+    !devDoc ||
+    !testInfraDoc
+  ) {
+    return;
+  }
+
+  let extractionFailed = false;
+
+  // 1) Non-vacuous source contract: cart-drawer.js owns seasonalNotice & lazy-loaded drawer DOM
+  if (
+    !cartDrawerSrc.includes("seasonalNotice") ||
+    !cartDrawerSrc.includes("#yl-cart-seasonal-notice")
+  ) {
+    fail(
+      `Frontend module and test stack parity (${cartDrawerPath})`,
+      `could not extract seasonalNotice drawer contract (#yl-cart-seasonal-notice / seasonalNotice) from ${cartDrawerPath}`
+    );
+    extractionFailed = true;
+  }
+  if (!cartSrc.includes("cart-drawer") || cartSrc.includes("seasonalNotice")) {
+    fail(
+      `Frontend module and test stack parity (${cartPath})`,
+      `${cartPath} must lazy-load cart-drawer without owning seasonalNotice directly`
+    );
+    extractionFailed = true;
+  }
+
+  // 2) Non-vacuous source contract: apothecary-quiz.js owns quiz, shop-tools.js owns custom box builder
+  if (!/\b(?:var|function)\s+apothecaryQuiz\b/.test(quizSrc)) {
+    fail(
+      `Frontend module and test stack parity (${quizPath})`,
+      `could not extract apothecaryQuiz controller from ${quizPath}`
+    );
+    extractionFailed = true;
+  }
+  if (
+    !/\b(?:var|function)\s+initCustomBox\b/.test(shopToolsSrc) ||
+    /\b(?:var|function)\s+apothecaryQuiz\b/.test(shopToolsSrc)
+  ) {
+    fail(
+      `Frontend module and test stack parity (${shopToolsPath})`,
+      `${shopToolsPath} must define initCustomBox and not apothecaryQuiz`
+    );
+    extractionFailed = true;
+  }
+
+  // 3) Non-vacuous source contract: shop-filters.js owns buildFilters(), SYNONYM_GROUPS, CATEGORY_TERMS, SPANISH_SEARCH_ALIASES
+  const requiredFilterSymbols = [
+    "function buildFilters(",
+    "SYNONYM_GROUPS",
+    "CATEGORY_TERMS",
+    "SPANISH_SEARCH_ALIASES"
+  ];
+  const missingFilterSymbols = requiredFilterSymbols.filter((sym) => !shopFiltersSrc.includes(sym));
+  if (missingFilterSymbols.length > 0) {
+    fail(
+      `Frontend module and test stack parity (${shopFiltersPath})`,
+      `could not extract ${missingFilterSymbols.join(", ")} from ${shopFiltersPath}`
+    );
+    extractionFailed = true;
+  }
+  if (
+    !/path\.join\([^)]*["']shop-filters\.js["']\s*\)|assets\/js\/shop-filters\.js/.test(
+      globalSearchTestSrc
+    )
+  ) {
+    fail(
+      `Frontend module and test stack parity (${globalSearchTestPath})`,
+      `could not extract shop-filters.js source read in ${globalSearchTestPath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 4) Non-vacuous source contract: SPANISH_SEARCH_ALIASES in global-search.js maps dormir & pomada
+  const aliasDeclIdx = globalSearchSrc.indexOf("SPANISH_SEARCH_ALIASES");
+  const aliasOpenIdx = aliasDeclIdx >= 0 ? globalSearchSrc.indexOf("{", aliasDeclIdx) : -1;
+  const aliasBlock =
+    aliasOpenIdx >= 0 ? extractBalancedBlock(globalSearchSrc, aliasOpenIdx, "{", "}") : null;
+  if (
+    !aliasBlock ||
+    !/\bdormir\s*:\s*["']sleep["']/.test(aliasBlock) ||
+    !/\bpomada\s*:\s*["']salve balm["']/.test(aliasBlock)
+  ) {
+    fail(
+      `Frontend module and test stack parity (${globalSearchPath})`,
+      `could not extract SPANISH_SEARCH_ALIASES mappings for dormir and pomada from ${globalSearchPath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 5) Non-vacuous source contract: package.json devDependencies has puppeteer-core & playwright, not bare puppeteer
+  let pkg;
+  try {
+    pkg = JSON.parse(pkgRaw);
+  } catch (err) {
+    fail(
+      `Frontend module and test stack parity (${pkgPath})`,
+      `invalid JSON in ${pkgPath}: ${err.message}`
+    );
+    return;
+  }
+  const devDeps = (pkg && pkg.devDependencies) || {};
+  if (
+    !Object.hasOwn(devDeps, "puppeteer-core") ||
+    !Object.hasOwn(devDeps, "playwright") ||
+    Object.hasOwn(devDeps, "puppeteer")
+  ) {
+    fail(
+      `Frontend module and test stack parity (${pkgPath})`,
+      `expected puppeteer-core and playwright (without bare puppeteer) in devDependencies of ${pkgPath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 6) Non-vacuous source contract: scripts/*.browser.test.js Playwright suites & multi-engine suites
+  const scriptsDir = path.join(root, "scripts");
+  const browserSuites = fs.existsSync(scriptsDir)
+    ? fs
+        .readdirSync(scriptsDir)
+        .filter((name) => name.endsWith(".browser.test.js"))
+        .sort()
+    : [];
+  const playwrightImportRe = /\brequire\s*\(\s*["']playwright["']\s*\)/;
+  const playwrightSuites = [];
+  const multiEngineSuites = [];
+  for (const name of browserSuites) {
+    const suiteSrc = fs.readFileSync(path.join(scriptsDir, name), "utf8");
+    if (playwrightImportRe.test(suiteSrc)) {
+      playwrightSuites.push(name);
+      if (/\bfirefox\b/.test(suiteSrc) && /\bwebkit\b/.test(suiteSrc)) {
+        multiEngineSuites.push(name);
+      }
+    }
+  }
+  if (playwrightSuites.length === 0 || multiEngineSuites.length === 0) {
+    fail(
+      "Frontend module and test stack parity (scripts/*.browser.test.js)",
+      `could not extract Playwright (*.browser.test.js: ${playwrightSuites.length}) and multi-engine Firefox/WebKit (${multiEngineSuites.length}) suites under scripts/`
+    );
+    extractionFailed = true;
+  }
+
+  if (extractionFailed) return;
+
+  let hadFailure = false;
+
+  // --- Doc 1: PROJECT.md ---
+  const projectStalePatterns = [
+    {
+      re: /rendered\s+in\s+cart\s+drawer\s*\(`?assets\/js\/cart\.js`?\)|`?assets\/js\/cart\.js`?:\s*Cart\s+drawer\s+controller/i,
+      source: `${cartDrawerPath}, ${cartPath}`,
+      detail: "stale cart.js cart-drawer/seasonalNotice claim"
+    },
+    {
+      re: /dynamically\s+rendered\s+by\s+`?assets\/js\/shop-tools\.js`?|custom\s+box\s+builder\s+and\s+apothecary\s+quiz\s+engine/i,
+      source: `${quizPath}, ${shopToolsPath}`,
+      detail: "stale shop-tools.js Apothecary Quiz ownership claim"
+    },
+    {
+      re: /The\s+index\s+is\s+English-only|"dormir"\s+and\s+"pomada"\s+both\s+return\s+0\s+rows/i,
+      source: `${globalSearchPath}, ${shopFiltersPath}`,
+      detail: "stale English-only search claim contradicting SPANISH_SEARCH_ALIASES"
+    }
+  ];
+  for (const { re, source, detail } of projectStalePatterns) {
+    const m = re.exec(projectDoc);
+    if (m) {
+      fail(
+        `Frontend module and test stack parity (${source} -> ${projectDocPath})`,
+        `${detail} ("${m[0]}") in ${projectDocPath} contradicts live source in ${source}`
+      );
+      hadFailure = true;
+    }
+  }
+  const projectRequiredTokens = [
+    { token: "assets/js/cart-drawer.js", source: cartDrawerPath },
+    { token: "assets/js/apothecary-quiz.js", source: quizPath },
+    { token: "assets/js/shop-tools.js", source: shopToolsPath },
+    { token: "SPANISH_SEARCH_ALIASES", source: `${globalSearchPath}, ${shopFiltersPath}` },
+    { token: "assets/js/global-search.js", source: globalSearchPath },
+    { token: "assets/js/shop-filters.js", source: shopFiltersPath },
+    { token: "dormir", source: globalSearchPath },
+    { token: "pomada", source: globalSearchPath }
+  ];
+  for (const { token, source } of projectRequiredTokens) {
+    if (!projectDoc.includes(token)) {
+      fail(
+        `Frontend module and test stack parity (${source} -> ${projectDocPath})`,
+        `missing required token "${token}" in ${projectDocPath} (live contract in ${source})`
+      );
+      hadFailure = true;
+    }
+  }
+
+  // --- Doc 2: AGENTS.md ---
+  const agentsStalePatterns = [
+    {
+      re: /`?assets\/js\/shop-tools\.js`?\s*\(\s*the\s+quiz\s+and\s+the\s+box\s+builder/i,
+      source: `${quizPath}, ${shopToolsPath}`,
+      detail: "stale shop-tools.js quiz+box-builder claim"
+    },
+    {
+      re: /Every\s+other\s+browser\s+suite\s+here\s+drives\s+Puppeteer/i,
+      source: "scripts/*.browser.test.js",
+      detail: "stale Puppeteer-only browser suite claim"
+    }
+  ];
+  for (const { re, source, detail } of agentsStalePatterns) {
+    const m = re.exec(agentsDoc);
+    if (m) {
+      fail(
+        `Frontend module and test stack parity (${source} -> ${agentsDocPath})`,
+        `${detail} ("${m[0]}") in ${agentsDocPath} contradicts live source in ${source}`
+      );
+      hadFailure = true;
+    }
+  }
+  const agentsRequiredTokens = [
+    { token: "assets/js/shop-tools.js", source: shopToolsPath },
+    { token: "assets/js/apothecary-quiz.js", source: quizPath },
+    { token: "assets/js/cart-drawer.js", source: cartDrawerPath },
+    { token: "assets/js/shop-filters.js", source: shopFiltersPath },
+    { token: "puppeteer-core", source: pkgPath }
+  ];
+  for (const { token, source } of agentsRequiredTokens) {
+    if (!agentsDoc.includes(token)) {
+      fail(
+        `Frontend module and test stack parity (${source} -> ${agentsDocPath})`,
+        `missing required token "${token}" in ${agentsDocPath} (live contract in ${source})`
+      );
+      hadFailure = true;
+    }
+  }
+  const crossBrowserSection = extractMarkdownSection(
+    agentsDoc,
+    /^### Cross-Browser Gate\b/m,
+    /^### Accessibility Gate\b/m
+  );
+  const requiredCrossBrowserTokens = ["*.browser.test.js", "playwright", "Firefox", "WebKit"];
+  for (const token of requiredCrossBrowserTokens) {
+    if (!crossBrowserSection || !crossBrowserSection.toLowerCase().includes(token.toLowerCase())) {
+      fail(
+        `Frontend module and test stack parity (scripts/*.browser.test.js -> ${agentsDocPath})`,
+        `missing required token "${token}" in Cross-Browser Gate section of ${agentsDocPath} (live suites: ${playwrightSuites.length} Playwright, ${multiEngineSuites.length} multi-engine)`
+      );
+      hadFailure = true;
+    }
+  }
+
+  // --- Doc 3: docs/DEVELOPMENT.md ---
+  const devStalePatterns = [
+    {
+      re: /`?buildFilters\(\)`?\s+in\s+`?(?:assets\/js\/)?main\.js`?/i,
+      source: shopFiltersPath,
+      detail: "stale buildFilters() in main.js attribution"
+    },
+    {
+      re: /js\/main\.js[\s\S]{0,160}filters\/sort/i,
+      source: shopFiltersPath,
+      detail: "stale filters/sort attribution under js/main.js"
+    },
+    {
+      re: /js\/cart\.js[^\n]*cart\s+engine\s*\+\s*drawer/i,
+      source: `${cartDrawerPath}, ${cartPath}`,
+      detail: "stale cart engine + drawer attribution on js/cart.js"
+    }
+  ];
+  for (const { re, source, detail } of devStalePatterns) {
+    const m = re.exec(devDoc);
+    if (m) {
+      fail(
+        `Frontend module and test stack parity (${source} -> ${devDocPath})`,
+        `${detail} ("${m[0].replace(/\s+/g, " ").trim()}") in ${devDocPath} contradicts live source in ${source}`
+      );
+      hadFailure = true;
+    }
+  }
+  for (const line of devDoc.split(/\r?\n/)) {
+    if (
+      /(?:devDependencies|`playwright`|`eslint`)/i.test(line) &&
+      /`puppeteer`(?!-core)/.test(line)
+    ) {
+      fail(
+        `Frontend module and test stack parity (${pkgPath} -> ${devDocPath})`,
+        `stale bare \`puppeteer\` token in ${devDocPath} devDependencies listing contradicts \`puppeteer-core\` in ${pkgPath}`
+      );
+      hadFailure = true;
+      break;
+    }
+  }
+  const devRequiredTokens = [
+    { token: "shop-filters.js", source: shopFiltersPath },
+    { token: "buildFilters()", source: shopFiltersPath },
+    { token: "cart-drawer.js", source: cartDrawerPath },
+    { token: "puppeteer-core", source: pkgPath }
+  ];
+  for (const { token, source } of devRequiredTokens) {
+    if (!devDoc.includes(token)) {
+      fail(
+        `Frontend module and test stack parity (${source} -> ${devDocPath})`,
+        `missing required token "${token}" in ${devDocPath} (live contract in ${source})`
+      );
+      hadFailure = true;
+    }
+  }
+
+  // --- Doc 4: TEST_INFRA.md ---
+  const staleTestInfraRe =
+    /`?(?:assets\/js\/)?main\.js`?'?s?\s+(?:own\s+)?`?SYNONYM_GROUPS`?\/`?CATEGORY_TERMS`?/i;
+  const staleTestInfraMatch = staleTestInfraRe.exec(testInfraDoc);
+  if (staleTestInfraMatch) {
+    fail(
+      `Frontend module and test stack parity (${shopFiltersPath}, ${globalSearchTestPath} -> ${testInfraDocPath})`,
+      `stale claim "${staleTestInfraMatch[0]}" in ${testInfraDocPath} contradicts SYNONYM_GROUPS/CATEGORY_TERMS parsed from ${shopFiltersPath} in ${globalSearchTestPath}`
+    );
+    hadFailure = true;
+  }
+  const testInfraRequiredTokens = [
+    { token: "assets/js/shop-filters.js", source: `${shopFiltersPath}, ${globalSearchTestPath}` },
+    { token: "SYNONYM_GROUPS", source: shopFiltersPath },
+    { token: "CATEGORY_TERMS", source: shopFiltersPath }
+  ];
+  for (const { token, source } of testInfraRequiredTokens) {
+    if (!testInfraDoc.includes(token)) {
+      fail(
+        `Frontend module and test stack parity (${source} -> ${testInfraDocPath})`,
+        `missing required token "${token}" in ${testInfraDocPath} (live contract in ${source})`
+      );
+      hadFailure = true;
+    }
+  }
+
+  if (!hadFailure) {
+    ok(
+      `Frontend module and test stack parity: ${projectDocPath}, ${agentsDocPath}, ${devDocPath}, and ${testInfraDocPath} match split frontend modules (${cartDrawerPath}, ${quizPath}, ${shopToolsPath}, ${shopFiltersPath}), SPANISH_SEARCH_ALIASES in ${globalSearchPath}, ${playwrightSuites.length} Playwright (${multiEngineSuites.length} multi-engine) browser suites, and puppeteer-core in ${pkgPath}`
+    );
+  }
+}
+
+/**
+ * Runs all thirty-four zero-dependency code-to-documentation parity checks.
  *
  * @param {string} root
  * @param {{ ok: Function, fail: Function }} reporters
@@ -7695,6 +8080,7 @@ function runDocParityChecks(root, reporters) {
   checkLocalQaAndHooksParity(root, reporters);
   checkCmsAndReadmeDocsParity(root, reporters);
   checkWorkerStripeDocsParity(root, reporters);
+  checkFrontendModuleAndTestStackParity(root, reporters);
   // workers/wrangler.toml.example was retired in favor of single-source
   // workers/wrangler.toml + repo-hygiene's runWorkerConfigHygiene check.
 }
@@ -7737,5 +8123,6 @@ module.exports = {
   checkLocalQaAndHooksParity,
   checkCmsAndReadmeDocsParity,
   checkWorkerStripeDocsParity,
+  checkFrontendModuleAndTestStackParity,
   runDocParityChecks
 };

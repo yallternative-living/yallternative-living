@@ -149,9 +149,14 @@ runs.
     fonts/*.woff2       Self-hosted Gloock + DM Sans (gloock-400, dm-sans-400/500/600/700; section 15)
     js/main.js          Shared behavior: theme toggle, mobile nav, scroll
                          reveal, product card + <picture> rendering,
-                         filters/sort, wishlist, Add to Cart button builder
-    js/cart.js          The on-site cart engine + drawer (section 8) --
-                         talks to workers/checkout.js, hands off to Stripe
+                         wishlist, Add to Cart button builder
+    js/shop-filters.js  Shop-page catalog filters, sorting, buildFilters(),
+                         and query-time search synonyms (shop.html)
+    js/cart.js          Core on-site cart state, pricing & checkout (section 8) --
+                         talks to workers/checkout.js, hands off to Stripe,
+                         and lazy-loads js/cart-drawer.js
+    js/cart-drawer.js   Lazy-loaded cart drawer DOM renderer, line-item controls,
+                         and seasonalNotice rendering (loaded on demand by js/cart.js)
     js/telemetry.js     Core Web Vitals (reported to Umami), PII-scrubbed JS error
                          reporting (/api/client-report), and lazy Turnstile loader
     js/thank-you.js     Order-confirmation page logic (thank-you.html only)
@@ -890,7 +895,7 @@ never touches `sw.js` or any HTML, and file names do not change.
 `scripts/minified-build.browser.test.js` is the proof that the minified tree
 still runs the shop. `netlify.toml` sets `NPM_FLAGS = "--omit=dev"`, so Netlify
 installs only `dependencies` (`sharp` and `esbuild`) and skips all local
-`devDependencies` (`eslint`, `prettier`, `puppeteer`, `playwright`,
+`devDependencies` (`eslint`, `prettier`, `puppeteer-core`, `playwright`,
 `@sveltia/cms`, `happy-dom`, etc.). `scripts/qa-check.js` asserts that
 `netlify.toml` runs `optimize-images.js` and `minify-assets.js`, sets
 `NPM_FLAGS = "--omit=dev"`, and that `package.json` declares `sharp` and
@@ -1156,7 +1161,7 @@ That's it, the new photo gets the same responsive treatment
 automatically. If step 3 never happens, nothing breaks: the site falls back to the original image path for any image missing from the manifest.
 `sharp` and `esbuild` live in `package.json`'s `dependencies` as deploy-time
 build tools only, while local lint, format, CMS-schema, and test tools (`eslint`,
-`prettier`, `puppeteer`, `playwright`, `axe-core`, `js-yaml`, `isbot`, etc.)
+`prettier`, `puppeteer-core`, `playwright`, `axe-core`, `js-yaml`, `isbot`, etc.)
 live in `devDependencies` and are omitted on Netlify — none of them ever ship to
 the deployed site.
 
@@ -1247,7 +1252,7 @@ Added together since they all live on `shop.html` and all work with zero
 new accounts (unlike gift cards/live chat below):
 
 **Search.** A plain client-side search box (`#shopSearch`, wired in
-`buildFilters()` in `main.js`) filters the visible grid by name, blurb,
+`buildFilters()` in `assets/js/shop-filters.js`) filters the visible grid by name, blurb,
 and category as you type, no external search service needed for a small-batch
 catalog. Combines with the existing category pills and sort, not
 instead of them.
