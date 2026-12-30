@@ -45,13 +45,16 @@ permissions: {}
 
 jobs:
   review:
-    # Skip the bot's own commits on push; always run on explicit workflow_dispatch
-    # (manual runs and CMS Auto-Publisher dispatches).
+    # Skip bot pushes (including GitHub App pushes from cms-publish.yml) on
+    # `push`; always run on explicit workflow_dispatch (manual runs and CMS
+    # Auto-Publisher dispatches).
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'push' &&
+        !endsWith(github.actor, '[bot]') &&
         github.event.head_commit.author.name != 'github-actions[bot]' &&
-        github.event.head_commit.author.name != 'Y''allternative CMS Publisher')
+        github.event.head_commit.author.name != 'Y''allternative CMS Publisher' &&
+        github.event.head_commit.committer.name != 'Y''allternative CMS Publisher')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

@@ -648,6 +648,71 @@ console.log("\n3. .github/ workflow and action pins & routing");
     );
     assert(!/^\s*node-version:/m.test(wf), `${rel} contains zero hardcoded node-version: inputs`);
   });
+
+  // Verify cms-publish.yml and search-enrich.yml mint short-lived GitHub App tokens
+  // in the `main-publish` environment using a full-SHA-pinned action and never push
+  // to `main` with `secrets.GITHUB_TOKEN`.
+  const EXPECTED_APP_TOKEN_SHA = "acaece7d8da19e4b5d04e168913c70a76932682e";
+  const claimsReviewYml = fs.readFileSync(
+    path.join(ROOT, ".github/workflows/claims-review.yml"),
+    "utf8"
+  );
+
+  [
+    { name: "cms-publish.yml", content: cmsPublishYml },
+    { name: "search-enrich.yml", content: searchEnrichYml }
+  ].forEach(({ name, content }) => {
+    assert(
+      /^\s*environment:\s*main-publish\s*$/m.test(content),
+      `${name} scopes its publishing job to the main-publish environment`
+    );
+    assert(
+      content.includes(`actions/create-github-app-token@${EXPECTED_APP_TOKEN_SHA} # v3.5.0`),
+      `${name} pins actions/create-github-app-token to full SHA ${EXPECTED_APP_TOKEN_SHA} (v3.5.0)`
+    );
+    assert(
+      content.includes("persist-credentials: false"),
+      `${name} sets persist-credentials: false on checkout`
+    );
+    assert(
+      content.includes("steps.app-token.outputs.token"),
+      `${name} passes the minted GitHub App token to its push step`
+    );
+  });
+
+  const cmsPushBlock = cmsPublishYml
+    .split("- name: Push to Main & Clean Up CMS Branches")[1]
+    .split("- name: Notify IndexNow")[0];
+  assert(
+    !cmsPushBlock.includes("secrets.GITHUB_TOKEN"),
+    "cms-publish.yml push step uses the minted GitHub App token instead of secrets.GITHUB_TOKEN"
+  );
+
+  const enrichPushBlock = searchEnrichYml
+    .split("- name: Commit and push")[1]
+    .split("- name: File or update the declined-items issue")[0];
+  assert(
+    !enrichPushBlock.includes("secrets.GITHUB_TOKEN"),
+    "search-enrich.yml push step uses the minted GitHub App token instead of secrets.GITHUB_TOKEN"
+  );
+
+  // Verify downstream workflows skip bot pushes on `on: push` to avoid duplicate runs
+  // when cms-publish.yml pushes with a GitHub App token and dispatches workflow_dispatch.
+  [
+    { name: "search-enrich.yml", content: searchEnrichYml },
+    { name: "claims-review.yml", content: claimsReviewYml }
+  ].forEach(({ name, content }) => {
+    assert(
+      content.includes("!endsWith(github.actor, '[bot]')"),
+      `${name} skips [bot] actors on push events to prevent duplicate runs`
+    );
+    assert(
+      content.includes(
+        "github.event.head_commit.committer.name != 'Y''allternative CMS Publisher'"
+      ),
+      `${name} skips CMS Publisher committer on push events`
+    );
+  });
 }
 
 console.log("\n" + "=".repeat(50));

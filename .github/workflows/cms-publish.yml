@@ -42,10 +42,9 @@ run-name: >-
 #    images, prices, ratings), and the two browser gates whose subject is what the
 #    content renders as -- a11y-check.js (axe-core over every page: alt text, link text,
 #    duplicate ids) and text-layout.browser.test.js (a long name clipped or orphaned at
-#    phone width). They have to run HERE: this job pushes with GITHUB_TOKEN, and a push
-#    made with that token starts no other workflow, so test.yml never runs on a CMS
-#    publish (red team, 2026-10-08 -- only the smoke gate and qa-check stood between a
-#    save and production).
+#    phone width). They run HERE before anything is pushed so a broken CMS draft is
+#    isolated and rejected before it can land on `main` (red team, 2026-10-08 --
+#    previously only the smoke gate and qa-check stood between a save and production).
 #    What is deliberately NOT run: lint, the other browser suites (cart, search,
 #    translation, promo codes, CSP stress, reveal -- code behaviour, several of them on
 #    fixture data on purpose) and the Firefox/WebKit cross-browser gate. A content-only
@@ -64,17 +63,18 @@ run-name: >-
 #    new is published -- it used to wait for some unrelated save.
 # 9. If any branch was rejected the run then fails with an ::error:: summary.
 #
-# LIMITS OF THE GATE: it only matters while `main` has a ruleset blocking direct
-# pushes (otherwise a token that can push `cms/*` can push `main`). Triggering on
-# `repository_dispatch` + `schedule` + `workflow_dispatch` (instead of
+# LIMITS OF THE GATE: it only matters while `main` has the `protect-main` ruleset
+# blocking direct pushes (otherwise a token that can push `cms/*` can push `main`).
+# Triggering on `repository_dispatch` + `schedule` + `workflow_dispatch` (instead of
 # `on: push: branches: ['cms/**']`) ensures GitHub ALWAYS executes THIS workflow
 # definition from `main`, closing the branch-replay hole where an attacker could
 # cut a `cms/*` branch from an older ungated commit to bypass the content
 # allow-list. `repository_dispatch` also works with the `public_repo` OAuth scope
 # (and fine-grained PATs with `Contents: write`) on this public repo without
-# requiring `repo` or `Actions: write`, and never reads `client_payload`. For
-# complete defense-in-depth, pair with a ruleset on `main` and a GitHub App token
-# scoped to a `main`-only environment.
+# requiring `repo` or `Actions: write`, and never reads `client_payload`.
+# For defense-in-depth, `batch-and-publish` runs in the `main`-only `main-publish`
+# environment and mints a short-lived GitHub App token (the sole bypass actor on
+# `protect-main`) only for the final push and CMS branch/PR cleanup step.
 
 on:
   repository_dispatch:
@@ -161,6 +161,7 @@ jobs:
     name: Batch & Publish CMS Edits
     needs: debounce
     if: needs.debounce.outputs.pending == 'true'
+    environment: main-publish
     runs-on: ubuntu-latest
     # The two browser gates (step 6) take about five minutes of this.
     timeout-minutes: 25
@@ -168,8 +169,7 @@ jobs:
       group: cms-auto-publisher-publish
       cancel-in-progress: false
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
     outputs:
       pushed: ${{ steps.push-main.outputs.pushed }}
       base_head: ${{ steps.push-main.outputs.base_head }}
@@ -849,6 +849,16 @@ jobs:
           echo "rejected=" >> "$GITHUB_OUTPUT"
           echo "isolation_halted=false" >> "$GITHUB_OUTPUT"
 
+      - name: Mint GitHub App Token
+        id: app-token
+        if: steps.browser-gates.outputs.has_changes == 'true' || steps.merge-cms.outputs.has_stale == 'true'
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.MAIN_BOT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.MAIN_BOT_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
       - name: Push to Main & Clean Up CMS Branches
         id: push-main
         if: steps.browser-gates.outputs.has_changes == 'true' || steps.merge-cms.outputs.has_stale == 'true'
@@ -856,9 +866,9 @@ jobs:
           HAS_CHANGES: ${{ steps.browser-gates.outputs.has_changes }}
           BASE_HEAD: ${{ steps.merge-cms.outputs.base_head }}
           NOOP_BRANCHES: ${{ steps.merge-cms.outputs.noop_branches }}
-          # Token is scoped to this step only (explicit push auth + `gh pr close`).
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Short-lived GitHub App token scoped to this step only (explicit push auth + `gh pr close`).
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           set -euo pipefail
 
