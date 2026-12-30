@@ -33,7 +33,7 @@
 
   var GIFT_CARD_ID = "yallternative-gift-card";
   var GIFT_CARD_THROTTLED = "Too many attempts, try again in a minute.";
-  var MAX_GIFT_CARDS = 3;
+  var MAX_GIFT_CARDS = 5;
   var TICKET_ID_PREFIX = "ticket-";
   var UNDO_MS = 8000;
   var FALLBACK_PICKUP_LABEL = "Landrum SC Farmers Market (Saturdays 9am-12pm)";
@@ -1320,7 +1320,13 @@
         } else if (lvCtx) {
           loadModule("loyalty-drawer", "YL_LOYALTY_DRAWER").then(
             (m) => (ordersSess ? m.ensureLoaded(lvCtx) : m.openSignIn(lvCtx)),
-            () => {}
+            () => {
+              if (!ordersSess) {
+                state.loyaltySignInOpen = false;
+                state.loyaltyLoadError = "Could not open Alt-Points sign-in right now. Try again.";
+                render();
+              }
+            }
           );
         }
         if (!loyaltyHTML && earnHtml) {
@@ -1344,7 +1350,13 @@
               : ' <button type="button" class="yl-cart-loyalty-signin">' +
                 escapeHtml(tr("loyalty.signInToRedeem", "Sign in to redeem")) +
                 "</button>") +
-            "</div></div>";
+            "</div>" +
+            (!ordersSess && state.loyaltyLoadError
+              ? '<p class="yl-cart-lv-err" role="alert">' +
+                escapeHtml(state.loyaltyLoadError) +
+                "</p>"
+              : "") +
+            "</div>";
         }
       }
 
@@ -1891,7 +1903,7 @@
        the box on each error (and stays in the form while the card is being
        checked, when Apply is disabled and cannot hold it). */
       var doApplyGC = () => {
-        if (!gcInput) return;
+        if (!gcInput || state.giftCardLoading) return;
         state.giftCardDraft = String(gcInput.value || "");
         var code = state.giftCardDraft.trim().toUpperCase();
         var failGc = (msg, keepFocus) => {
@@ -1944,13 +1956,26 @@
       var loyaltySignInBtn = footQuery(".yl-cart-loyalty-signin");
       if (loyaltySignInBtn) {
         loyaltySignInBtn.addEventListener("click", () => {
+          if (loyaltySignInBtn.disabled) return;
           state.loyaltySignInOpen = true;
+          state.loyaltyLoadError = "";
           var open = (m) => {
             if (m && typeof m.openSignIn === "function") m.openSignIn({ render });
-            else render();
+            else {
+              state.loyaltySignInOpen = false;
+              render();
+            }
           };
           if (root.YL_LOYALTY_DRAWER) open(root.YL_LOYALTY_DRAWER);
-          else loadModule("loyalty-drawer", "YL_LOYALTY_DRAWER").then(open, () => {});
+          else {
+            loyaltySignInBtn.disabled = true;
+            loadModule("loyalty-drawer", "YL_LOYALTY_DRAWER").then(open, () => {
+              state.loyaltySignInOpen = false;
+              state.loyaltyLoadError = "Could not open Alt-Points sign-in right now. Try again.";
+              render();
+              restoreFooterFocus(".yl-cart-loyalty-signin");
+            });
+          }
         });
       }
 
@@ -2429,7 +2454,7 @@
       var applyBtn = footQuery(".yl-cart-promo-btn");
       var input = footQuery(".yl-cart-promo-input");
       var doApplyPromo = () => {
-        if (!input) return;
+        if (!input || state.promoLoading) return;
         state.promoDraft = String(input.value || "");
         var code = state.promoDraft.trim() ? normalizePromoCode(state.promoDraft) : null;
         if (!code) {
