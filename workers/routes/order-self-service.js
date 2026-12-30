@@ -39,6 +39,11 @@ import { verifyGiftReceiptToken } from "./gift-receipt.js";
 
 export const ORDER_CLAIM_TOKEN_PURPOSE = "order_claim";
 
+function isUniqueConstraintError(err) {
+  const msg = String((err && err.message) || err || "");
+  return /UNIQUE constraint|SQLITE_CONSTRAINT.*UNIQUE/i.test(msg);
+}
+
 /**
  * Executes the shared order self-service lifecycle for a route specification.
  *
@@ -78,7 +83,9 @@ export async function runOrderSelfService(request, env, origin, ctx, spec) {
   // 5. Authenticate sealed order-claim session token (or scoped gift_receipt token when opted in).
   const token =
     bearerToken(request) ||
-    (typeof fields.gift_receipt_token === "string" ? fields.gift_receipt_token.trim() : "") ||
+    (spec.allowGiftReceiptToken === true && typeof fields.gift_receipt_token === "string"
+      ? fields.gift_receipt_token.trim()
+      : "") ||
     (typeof fields.claim_token === "string" ? fields.claim_token.trim() : "") ||
     (typeof fields.token === "string" ? fields.token.trim() : "");
 
@@ -196,6 +203,17 @@ export async function runOrderSelfService(request, env, origin, ctx, spec) {
       now
     });
   } catch (err) {
+    if (isUniqueConstraintError(err)) {
+      return json(
+        {
+          error:
+            spec.duplicateConflictMessage || "An active request is already on file for this order."
+        },
+        409,
+        origin,
+        env
+      );
+    }
     console.error(`${spec.logPrefix}: D1 write failed:`, err && err.message);
     return json({ error: spec.writeFailureMessage }, 503, origin, env);
   }
