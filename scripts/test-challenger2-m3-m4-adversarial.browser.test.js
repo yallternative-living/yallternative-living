@@ -761,9 +761,10 @@ console.log("===================================================================
     workflowContent.includes("dorny/paths-filter"),
     ".github/workflows/test.yml integrates dorny/paths-filter for path filtering"
   );
+  const qaJobMatch = workflowContent.match(/^ {2}qa:\n([\s\S]*?)(?=\n {2}[a-zA-Z0-9_-]+:\n|\s*$)/m);
   assert(
-    workflowContent.includes('PUPPETEER_SKIP_DOWNLOAD: "true"'),
-    ".github/workflows/test.yml skips heavy browser downloads on fast qa job"
+    Boolean(qaJobMatch) && !/playwright\s+install/i.test(qaJobMatch[1]),
+    ".github/workflows/test.yml does not install Playwright browsers on fast qa job"
   );
   assert(
     workflowContent.includes("needs.changes.outputs.core == 'true'"),

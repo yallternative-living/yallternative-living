@@ -7,6 +7,7 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { createMockElement } = require("./lib/mock-dom.js");
 
 const ROOT = path.resolve(__dirname, "..");
 
@@ -24,29 +25,6 @@ function eq(actual, expected, label) {
   }
 }
 
-function makeFakeElement(tag) {
-  const attrs = {};
-  const children = [];
-  return {
-    tagName: String(tag || "").toUpperCase(),
-    className: "",
-    textContent: "",
-    hidden: false,
-    children,
-    setAttribute(k, v) {
-      attrs[k] = String(v);
-    },
-    getAttribute(k) {
-      return Object.hasOwn(attrs, k) ? attrs[k] : null;
-    },
-    appendChild(child) {
-      children.push(child);
-      return child;
-    },
-    addEventListener() {}
-  };
-}
-
 function loadOrdersSandbox(initialSite, lang) {
   const enDict = JSON.parse(
     fs.readFileSync(path.join(ROOT, "assets/data/locales/en.json"), "utf8")
@@ -59,7 +37,7 @@ function loadOrdersSandbox(initialSite, lang) {
   const fakeDoc = {
     readyState: "complete",
     documentElement: { lang: currentLang },
-    createElement: makeFakeElement,
+    createElement: createMockElement,
     getElementById: () => null,
     addEventListener: () => {}
   };

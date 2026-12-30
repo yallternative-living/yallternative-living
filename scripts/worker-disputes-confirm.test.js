@@ -14,8 +14,7 @@
  */
 
 const nodeCrypto = require("crypto");
-const { DatabaseSync } = require("node:sqlite");
-const { makeD1, makeNamespace } = require("./lib/d1-emulator.js");
+const { createWorkerEnvFactory } = require("./lib/worker-test-env.js");
 
 const SITE = "https://yallternativeliving.com";
 const WEBHOOK_SECRET = "whsec_disputes_confirm_suite";
@@ -75,27 +74,16 @@ function collectingCtx() {
   };
 }
 
-async function makeEnv(overrides = {}) {
-  const { GiftCardLedger } = await import("../workers/state/gift-card-ledger.js");
-  const { RateLimitCounter } = await import("../workers/state/rate-limit.js");
-  const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
-  const { resetAlertMemo } = await import("../workers/routes/alerts.js");
-  resetSchemaMemo();
-  resetAlertMemo();
-  const db = makeD1(new DatabaseSync(":memory:"));
-  await applyMigrations(db);
-  return {
+const makeEnv = createWorkerEnvFactory({
+  resets: ["alert"],
+  defaults: {
     SITE_ORIGIN: SITE,
     STRIPE_SECRET_KEY: "sk_test_disputes",
     STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
     RESEND_API_KEY: "re_test_disputes",
-    ORDER_NOTIFY_EMAIL: "orders@example.com",
-    STATE_DB: db,
-    GIFT_CARD_LEDGER: makeNamespace(GiftCardLedger),
-    RATE_LIMIT_COUNTER: makeNamespace(RateLimitCounter),
-    ...overrides
-  };
-}
+    ORDER_NOTIFY_EMAIL: "orders@example.com"
+  }
+});
 
 /* ==========================================================================
    1. Branded Buyer Order Confirmation Email
@@ -326,6 +314,78 @@ async function testBuyerOrderConfirmation() {
       !enrichedPickupMail.html.includes("<b>rain or shine</b>"),
     "pickup email escapes all pickupEvent fields in HTML"
   );
+
+  // 1b-ii-b. pickup calendar URL date-parsing and fallback edge cases
+  {
+    const extractCalendarUrl = (text) => {
+      const m = /Add to Google Calendar:\s*(\S+)/.exec(text);
+      return m ? m[1] : "";
+    };
+
+    const isoPickupMail = buyerOrderConfirmationEmail(pickupSession, null, {
+      siteOrigin: SITE,
+      pickupEvent: {
+        ...matchedPickupEvent,
+        date: "2026-12-19T11:00:00-05:00"
+      }
+    });
+    assert(
+      !isoPickupMail.html.includes("calendar.google.com/calendar/render") &&
+        !isoPickupMail.text.includes("Add to Google Calendar:"),
+      "pickup email rejects ISO timestamp date and omits Google Calendar link"
+    );
+
+    const multiDayPickupMail = buyerOrderConfirmationEmail(pickupSession, null, {
+      siteOrigin: SITE,
+      pickupEvent: {
+        name: "Weekend Makers Market",
+        date: "2026-12-19",
+        endDate: "2026-12-20",
+        dateLabel: "December 19–20, 2026",
+        location: "Travelers Rest, SC"
+      }
+    });
+    const multiDayCal = new URL(extractCalendarUrl(multiDayPickupMail.text));
+    assert(
+      multiDayCal.searchParams.get("dates") === "20261219/20261221",
+      "pickup email preserves multi-day endDate range (exclusive next-day stamp)"
+    );
+    assert(
+      multiDayCal.searchParams.get("text") === "Y'allternative Living at Weekend Makers Market",
+      "pickup email prefixes non-branded pickup title"
+    );
+    assert(
+      multiDayCal.searchParams.get("details") ===
+        "When: December 19–20, 2026\n\nLocal market pick-up for your Y'allternative Living order.",
+      "pickup email includes When: prefix and default pickup note when note is missing"
+    );
+
+    const minimalPickupMail = buyerOrderConfirmationEmail(pickupSession, null, {
+      siteOrigin: SITE,
+      pickupEvent: {
+        date: "2026-12-19",
+        endDate: "2026-12-20T17:00:00Z"
+      }
+    });
+    const minimalCal = new URL(extractCalendarUrl(minimalPickupMail.text));
+    assert(
+      minimalCal.searchParams.get("dates") === "20261219/20261220",
+      "pickup email ignores non-YYYY-MM-DD endDate and falls back to single-day range"
+    );
+    assert(
+      minimalCal.searchParams.get("text") === "Y'allternative Living at Pop-Up Market",
+      "pickup email uses default Pop-Up Market title when name is missing"
+    );
+    assert(
+      minimalCal.searchParams.get("details") ===
+        "Local market pick-up for your Y'allternative Living order.",
+      "pickup email omits When: prefix when dateLabel is missing"
+    );
+    assert(
+      minimalCal.searchParams.get("location") === "Landrum, SC",
+      "pickup email falls back to Landrum, SC when location fields are missing"
+    );
+  }
 
   // 1b-iii. emailBuyerOrderConfirmation loads events.json for pickup orders and falls back on fetch error
   {
