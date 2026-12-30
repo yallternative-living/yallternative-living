@@ -113,6 +113,7 @@ const SUITE_SECONDS = {
   "translator-lazy-locales.browser.test.js": 8,
   "review-photo-tray.browser.test.js": 14,
   "shop-hydration-lcp.browser.test.js": 7,
+  "tablet-filter-layout.browser.test.js": 10,
   "translator-script-order.browser.test.js": 7,
   "footer-mobile-layout.browser.test.js": 6,
   "hidden-attribute-safeguard.browser.test.js": 8,

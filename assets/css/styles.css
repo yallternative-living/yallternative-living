@@ -4028,7 +4028,7 @@ section.policy-glance {
     display: grid;
     gap: 2px var(--space-4);
 
-    @media (min-width: 600px) {
+    @media (min-width: 601px) {
       grid-template-columns: 9.5rem minmax(0, 1fr);
     }
   }

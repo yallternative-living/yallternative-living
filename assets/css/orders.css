@@ -1110,7 +1110,7 @@
   white-space: nowrap;
 }
 
-@media (max-width: 540px) {
+@media (max-width: 539px) {
   .yl-stepper-track {
     display: none;
   }

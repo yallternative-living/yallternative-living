@@ -92,7 +92,7 @@
     gap: 10px 16px;
     align-items: center;
     & .shop-search {
-      flex: 1 1 240px;
+      flex: 1 1 180px;
       min-width: 0;
       margin: 0;
       max-width: 340px;
@@ -108,7 +108,6 @@
       align-items: center;
       justify-content: flex-end;
       gap: 10px 14px;
-      margin-left: auto;
     }
     & .shop-count {
       margin: 0;
@@ -130,7 +129,6 @@
       display: contents;
     }
     & #filterRow {
-      grid-column: 1 / -1;
       flex-wrap: wrap;
       gap: 6px 8px;
       & .filter-pill {
@@ -1397,7 +1395,7 @@ body.shop-sheet-open {
 }
 
 /* A product card's Add to Cart is a primary touch target on a phone. */
-@media (max-width: 768px) {
+@media (max-width: 767px) {
   .card .yl-add-item {
     min-height: 44px;
   }
