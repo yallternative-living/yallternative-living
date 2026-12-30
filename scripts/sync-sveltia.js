@@ -9,7 +9,7 @@
  * Updates:
  *   - admin/index.html (Sveltia <script> src + SHA-384 integrity)
  *   - admin/config.yml (line 1 yaml-language-server $schema URL)
- *   - _headers and netlify.toml (via scripts/build-security-headers.js)
+ *   - _headers and _redirects (via scripts/build-security-headers.js)
  *
  * Usage:
  *   npm run sync-sveltia
@@ -78,7 +78,7 @@ function updateAdminConfigYml(yaml, pins) {
 }
 
 /**
- * Synchronizes admin/index.html, admin/config.yml, _headers, and netlify.toml
+ * Synchronizes admin/index.html, admin/config.yml, _headers, and _redirects
  * with the @sveltia/cms version pinned in package.json.
  *
  * @param {{ root?: string, runBuildHeaders?: () => void }} [options]

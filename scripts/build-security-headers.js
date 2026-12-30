@@ -2,20 +2,23 @@
 "use strict";
 
 /**
- * @fileoverview Security headers generator for Netlify _headers and netlify.toml configurations.
+ * @fileoverview Security headers and redirects generator for Cloudflare Workers
+ * Static Assets (`_headers` and `_redirects`).
  *
- * This is a static site: response headers (CSP, HSTS, etc.) can't be
- * set from HTML alone -- they have to come from whatever actually
- * serves the files. So instead of a single universal fix, this script
- * writes both static-host header config formats for Netlify (the sole
- * static hosting platform):
+ * This is a static site served by Cloudflare Workers Static Assets
+ * (`wrangler.toml` + `site-worker/index.js`): response headers (CSP, HSTS,
+ * Cache-Control, etc.) and static redirects are generated from one source of
+ * truth here into:
  *
- *   _headers      -- Netlify / Cloudflare Pages format
- *   netlify.toml  -- Netlify format (Netlify actually honors BOTH this
- *                    and _headers for overlapping paths, which used to
- *                    mean two hand-maintained files could silently say
- *                    two different things -- generating both from the
- *                    same csp/otherHeaders below makes that impossible)
+ *   _headers   -- Cloudflare Workers Static Assets header rules (with `!`
+ *                 detach directives so narrower rules replace instead of
+ *                 comma-joining headers from `/*`).
+ *   _redirects -- Static internal redirects and rewrites (200/301). External
+ *                 proxying (`/porch-light/*`), `/404` enforcement, and missing
+ *                 `/products/*` -> `/shop.html` (302) live in
+ *                 `site-worker/index.js`. All `/api/*` traffic hits the
+ *                 separate `yallternative-checkout` Worker directly via a
+ *                 Cloudflare Worker Route (`workers/wrangler.toml`).
  *
  * Deploying to something else (GitHub Pages, S3+CloudFront, a plain
  * nginx box, etc.)? Those headers need to be set in that host's own
@@ -35,7 +38,7 @@
  * It reads every inline <script> out of every page this site ships --
  * all the top-level HTML files plus every generated products/*.html and
  * journal/*.html --
- * hashes them, and rewrites _headers + netlify.toml to
+ * hashes them, and rewrites _headers + _redirects to
  * match. Safe to run any time; it doesn't touch products, images, or
  * anything else.
  *
@@ -68,41 +71,28 @@ var ROOT = path.join(__dirname, "..");
 /* The Cloudflare Worker that answers the whole money path, and the same-origin
    prefix the browser actually calls.
 
-   This used to be a single rule for /api/checkout. The Worker now answers the
-   full API surface (e.g., /api/gift-card-balance, /api/stripe-webhook,
-   /api/order-status, /api/restock, /api/orders, /api/contact, /api/review;
-   workers/checkout.js routes them), so the proxy is a wildcard
-   and forwards the matched remainder with Netlify's `:splat`.
-
-   NOTE FOR THE WORKER: `:splat` is the part that matched `*`, so
-   /api/gift-card-balance arrives at the Worker as /gift-card-balance -- the
-   /api prefix is NOT forwarded. workers/checkout.js's routeOf() accepts both
-   spellings for exactly this reason. Change one, re-read the other.
+   All `/api/*` requests are handled directly by `yallternative-checkout`
+   (`workers/wrangler.toml`) via a Cloudflare Worker Route on
+   `yallternativeliving.com/api/*`. `workers/checkout-internals.js`'s
+   `routeOf()` accepts both `/api/<route>` and stripped `/<route>`.
 
    API_PREFIX must stay consistent with CHECKOUT_URL in assets/js/cart.js: a
    silent mismatch breaks checkout with no visible error until someone tries to
    pay. */
 var API_PREFIX = "/api";
-var CHECKOUT_PATH = API_PREFIX + "/checkout";
-var API_PROXY_FROM = API_PREFIX + "/*";
-var CHECKOUT_WORKER_URL = "https://yallternative-checkout.y-allternative-living.workers.dev";
-var API_PROXY_TO = CHECKOUT_WORKER_URL + "/:splat";
 
 /* The Netlify Functions that used to live under /.netlify/functions/ are
    deleted; their code moved into the Worker (audit C-1 deleted redeem-points
-   outright). Netlify reserves that path prefix and rejects redirect rules on
-   it, so nothing is emitted for the old URLs -- a deleted function answers
-   404 on its own. See docs/STATE-LAYER.md for the route each one became. */
+   outright). Nothing is emitted for those old URLs -- `site-worker/index.js`
+   serves `/404.html` with HTTP 404 naturally (never 410). See
+   docs/STATE-LAYER.md for the route each one became. */
 var BASELINE_PATH = path.join(__dirname, "inline-script-hashes.json");
 
 /* Paths that must never be served. The FIRST line of defence is that they
-   are not in the publish directory at all (scripts/prepare-publish.js builds
-   dist/ from what the site serves); these rules are the second, and on
-   their own they were not enough: they match the path as typed, Netlify
-   resolves files case-insensitively, and `/Workers/checkout.js` answered
-   200 while `/workers/checkout.js` was a 404 (live audit 2026-12-09). Netlify matches redirects in order and the checkout proxy is
-   emitted after these, which is fine -- none of these patterns match
-   /api/checkout. /admin/* is deliberately absent: the CMS is served. */
+   are not in the publish directory at all (`scripts/prepare-publish.js` builds
+   `dist/` from an explicit allow-list); `site-worker/index.js` answers 404
+   for anything absent from `dist/`. `/admin/*` is deliberately absent: the
+   CMS is served. */
 var BASE_BLOCKED_PATHS = [
   "/scripts/*",
   "/docs/*",
@@ -251,8 +241,9 @@ function shippedHtmlPages(root) {
   return pages;
 }
 
-/* The two first-party analytics proxy rules, as [from, to] pairs. One source
-   for netlify.toml's [[redirects]]. */
+/* The two first-party analytics proxy paths, as [from, to] pairs. Handled
+   at runtime by `site-worker/index.js` (because Cloudflare `_redirects` does
+   not proxy external origins with status 200). */
 function analyticsProxyRules() {
   return [
     [analyticsProxy.ANALYTICS_SCRIPT_PATH, analyticsProxy.UMAMI_SCRIPT_URL],
@@ -262,10 +253,15 @@ function analyticsProxyRules() {
 
 /* [["/index.html", "/"], ["/shop", "/shop.html"], ["/products/bug-spray", "/products/bug-spray.html"], ...] */
 function cleanUrlRedirects(root) {
+  var includeJournal = journalEnabled(root);
   return [["/index.html", "/"]].concat(
     shippedHtmlPages(root)
       .filter(function (rel) {
-        return CLEAN_URL_SKIP.indexOf(rel) === -1;
+        if (CLEAN_URL_SKIP.indexOf(rel) !== -1) return false;
+        if (!includeJournal && (rel === "journal.html" || rel.indexOf("journal/") === 0)) {
+          return false;
+        }
+        return true;
       })
       .map(function (rel) {
         return ["/" + rel.replace(/\.html$/, ""), "/" + rel];
@@ -417,7 +413,6 @@ function readHtml(page, root) {
 
 function run(opts) {
   var root = opts && opts.root ? path.resolve(opts.root) : ROOT;
-  var blockedPaths = BASE_BLOCKED_PATHS.concat(journalEnabled(root) ? [] : JOURNAL_PATHS);
   var canonical = readHtml("index.html", root);
   var canonicalScripts = extractInlineScripts(canonical);
   if (canonicalScripts.length < 1) {
@@ -666,482 +661,127 @@ function run(opts) {
     "/welcome.html"
   ];
 
-  // ---------- _headers (Netlify / Cloudflare Pages) ----------
-  // More specific paths win over "/*" for the SAME header key on both
-  // Netlify and Cloudflare Pages, so the /admin/* block below gets its
-  // own complete CSP instead of the main site's.
+  // ---------- _headers (Cloudflare Workers Static Assets) ----------
+  // Cloudflare applies matching rules in UTF-8 byte order and JOINS duplicate
+  // header names with commas instead of overriding them. `/*` sets no
+  // Cache-Control (Cloudflare defaults HTML to public, max-age=0,
+  // must-revalidate + ETag), so the asset cache rules below are disjoint.
+  // Narrower rules that replace a `/*` security header MUST detach it first
+  // with `! <Header-Name>` (exact single space after `!`).
   var headersFile = "/*\n";
   headersFile += "  Content-Security-Policy: " + csp + "\n";
   otherHeaders.forEach(function (pair) {
     headersFile += "  " + pair[0] + ": " + pair[1] + "\n";
   });
+  headersFile += "\n/assets/img/*\n";
+  headersFile += "  Cache-Control: public, max-age=31536000, immutable\n";
+  headersFile += "\n/assets/img-optimized/*\n";
+  headersFile += "  Cache-Control: public, max-age=31536000, immutable\n";
+  headersFile += "\n/assets/fonts/*\n";
+  headersFile += "  Cache-Control: public, max-age=31536000, immutable\n";
+  headersFile += "\n/assets/css/*\n";
+  headersFile += "  Cache-Control: public, max-age=0, must-revalidate\n";
+  headersFile += "\n/assets/js/*\n";
+  headersFile += "  Cache-Control: public, max-age=0, must-revalidate\n";
+  headersFile += "\n/sw.js\n";
+  headersFile += "  Cache-Control: public, max-age=0, must-revalidate\n";
   SENSITIVE_NO_REFERRER_PAGES.forEach(function (sensitivePath) {
     headersFile += "\n" + sensitivePath + "\n";
+    headersFile += "  ! Referrer-Policy\n";
     headersFile += "  Referrer-Policy: no-referrer\n";
     headersFile += "  Cache-Control: no-store\n";
     headersFile += "  Cross-Origin-Resource-Policy: same-origin\n";
   });
-  headersFile += "\n/assets/img-optimized/*\n";
-  headersFile += "  Cache-Control: public, max-age=31536000, immutable\n";
   headersFile += "\n/admin/*\n";
+  headersFile += "  ! Content-Security-Policy\n";
+  headersFile += "  ! Referrer-Policy\n";
   headersFile += "  Content-Security-Policy: " + adminCsp + "\n";
   headersFile += "  X-Robots-Tag: " + ADMIN_ROBOTS_TAG + "\n";
   headersFile += "  Referrer-Policy: no-referrer\n";
   headersFile += "  Cache-Control: no-store\n";
   headersFile += "  Cross-Origin-Resource-Policy: same-origin\n";
-  fs.writeFileSync(path.join(root, "_headers"), headersFile);
-  console.log("wrote _headers (Netlify / Cloudflare Pages)");
 
-  // ---------- netlify.toml ----------
-  // The build config + per-path cache-control rules rarely change and
-  // aren't security-sensitive, so they stay as plain text here -- only
-  // the security-header block is built from the exact same csp/
-  // otherHeaders every other file above uses, which is the part that
-  // actually needs to never drift.
-  var netlifyToml =
-    "# Netlify config for this static site. A real build command now runs\n" +
-    "# before every deploy (see [build] below) -- it used to be truly zero-\n" +
-    "# build, but the Sveltia CMS at /admin (docs/DEVELOPMENT.md section 20) commits\n" +
-    "# straight to assets/data/products.json, and that needs to be turned\n" +
-    "# back into products-data.js/shop.html/faq.html/products/*.html/sitemap.xml/\n" +
-    "# llms.txt on every deploy, not just when a human remembers to run\n" +
-    "# scripts/build-site-data.js by hand.\n" +
-    "#\n" +
-    "# Auto-generated by scripts/build-security-headers.js -- don't hand-edit the\n" +
-    '# [[headers]] for = "/*" block below, it\'ll just get overwritten and could\n' +
-    "# drift out of sync with _headers again. Edit the csp/otherHeaders\n" +
-    "# arrays in that script instead, then re-run it.\n\n" +
-    "[build]\n" +
-    // NOT ".": the repository used to be the publish directory, with the
-    // source, docs and Worker held back only by the redirect rules further
-    // down, and Netlify served `/Workers/checkout.js` and `/AGENTS.MD` past
-    // them (it resolves files case-insensitively; the rules match as typed).
-    // scripts/prepare-publish.js, the last build step, copies what the site
-    // serves into dist/ and nothing else.
-    '  publish = "dist"\n' +
-    // The unshallow in front is what lets sitemap.xml carry real per-page
-    // <lastmod> dates. build-site-data.js asks `git log` when each page's
-    // sources last changed, and git does not fail on a shallow clone -- it
-    // answers with the graft-point date for every file whose real last change
-    // sits below it, so all 32 entries collapse onto one value. That is the
-    // state a 2026-09-02 audit (L-1) flagged and the lastmod block was written
-    // to escape. gitHistoryIsComplete() now refuses to fabricate dates and
-    // preserves the committed ones instead, which is safe but goes stale if no
-    // build ever has full history -- so give the build full history here.
-    //
-    // Failure is a no-op by construction: `--unshallow` on an already-complete
-    // repository is a fatal error, an unauthenticated fetch is another, and
-    // both are swallowed. The build then preserves the committed dates exactly
-    // as it does today.
-    //
-    // The echo is not decoration, and it deliberately reports the RESULTING
-    // STATE rather than the fetch's exit code -- those two answer different
-    // questions, and only the state matters. `--unshallow` exits non-zero both
-    // when the repository was already complete (dates get computed) and when
-    // the fetch could not run at all (dates get preserved), so the exit code
-    // cannot tell those apart. Without this line a fetch that silently never
-    // works looks exactly like one that works, and the whole thing could be a
-    // no-op for months unnoticed. `sitemap-git-shallow=false` in the deploy log
-    // means the dates in the published sitemap were computed; `=true` means the
-    // committed ones were preserved; `=unknown` means no usable git. That log
-    // line is also the cheapest answer to the question AGENTS.md leaves open --
-    // whether Netlify's build clone is shallow at all, which has never been
-    // read off a build log. The next production deploy states it outright.
-    // No quotes in the command: the values cannot contain spaces, so nothing
-    // here needs TOML escaping that a later edit could get wrong.
-    //
-    // minify-assets.js is the last step that changes a file, and the one
-    // whose output is never committed: the committed assets/js and assets/css
-    // stay readable source that every test runs against, and the minified
-    // bytes exist only on Netlify's build machine. prepare-publish.js then
-    // copies the built tree, minus everything that is not the site, into the
-    // publish directory. It runs after build-site-data.js because that regenerates
-    // the *-data.js files it shrinks, and after build-security-headers.js
-    // so the headers are written from the source tree the tests know. It
-    // never touches sw.js (the live-site deploy check greps its CACHE_NAME
-    // line) or any HTML (inline scripts are CSP-hashed), and file names do
-    // not change, so the sw.js precache list and every ?v=2.0 reference
-    // stay valid. scripts/minified-build.browser.test.js drives the site
-    // from a minified copy of the tree so a breaking minifier upgrade fails
-    // CI rather than the next deploy.
-    '  command = "git fetch --unshallow 2>/dev/null || true; echo sitemap-git-shallow=$(git rev-parse --is-shallow-repository 2>/dev/null || echo unknown); node scripts/optimize-images.js && node scripts/generate-maskable-icons.js && node scripts/generate-og-cards.js && node scripts/build-site-data.js && node scripts/build-security-headers.js && node scripts/minify-assets.js && node scripts/prepare-publish.js"\n' +
-    // Netlify meters this site in credits -- every build spends them -- and
-    // this account's allowance ran out on 2026-09-04; the site could not
-    // deploy at all until more were bought. A large share of the commits
-    // that reach main change nothing Netlify serves -- CI workflow tweaks,
-    // docs, the Cloudflare Worker (deployed by Cloudflare, not here), test
-    // files -- so the build now refuses to spend credits on
-    // them. git's exit code IS the decision: 0 (no difference outside the
-    // excluded paths) cancels the build, anything else builds.
-    //
-    // The two tests in front of git are the safe default, and the first
-    // version of this rule did not have them. Measured 2026-09-05: with
-    // CACHED_COMMIT_REF empty the shell drops the word and `git diff --quiet
-    // <commit> -- ...` compares the commit to the (clean) checkout -- exit 0,
-    // build SKIPPED; with CACHED_COMMIT_REF equal to COMMIT_REF (Netlify's
-    // first build, or a cleared cache) `git diff --quiet X X` is exit 0 too --
-    // build SKIPPED. The comment here used to promise the opposite. Either
-    // test failing exits 1, and 1 builds. `x` prefixes keep `[` well-formed
-    // when a value is empty, without quotes that TOML would need escaping. Excludes only what is certainly not part of
-    // the deploy; a needless build is cheap next to a skipped one, so when in
-    // doubt leave a path OUT of this list. :(top,glob,exclude)*.md scopes the
-    // Markdown exclusion to top-level docs so published products/*.md and
-    // journal/*.md still trigger deploys; docs/ and workers/ are excluded by
-    // directory, and withheld root configs match scripts/prepare-publish.js.
-    // Generated here, like the rest of this file: a hand-edit does not
-    // survive the next run of this script.
-    "\n" +
-    "  # Skip the build -- and its credits -- when nothing that ships changed.\n" +
-    "  # git exits 0 when the diff since the last deployed commit touches only\n" +
-    "  # the excluded paths (CI workflows, docs, the Cloudflare Worker, tests,\n" +
-    "  # withheld root configs), and Netlify cancels a build whose ignore command\n" +
-    "  # exits 0. Anything else builds, and the two tests up front make sure of\n" +
-    "  # that when there is no cached commit to diff against (first build, cleared\n" +
-    "  # cache): without them git compared the checkout to itself and skipped.\n" +
-    "  # Top-level *.md is excluded with :(top,glob,exclude) so published\n" +
-    "  # products/*.md and journal/*.md still trigger deploys. Excludes only what\n" +
-    "  # is certainly not served; when in doubt leave a path out of this list.\n" +
-    "  # Generated by scripts/build-security-headers.js.\n" +
-    "  ignore = \"[ x$CACHED_COMMIT_REF != x ] && [ x$CACHED_COMMIT_REF != x$COMMIT_REF ] && git diff --quiet $CACHED_COMMIT_REF $COMMIT_REF -- . ':(exclude)docs' ':(exclude)workers' ':(exclude)cms-auth' ':(exclude).github' ':(exclude).githooks' ':(exclude).claude' ':(exclude)run-launch-checks.command' ':(exclude)eslint.config.mjs' ':(exclude).gitignore' ':(exclude).prettierignore' ':(exclude).prettierrc.json' ':(top,glob,exclude)*.md' ':(exclude)scripts/*.test.js' ':(exclude)scripts/fixtures'\"\n\n" +
-    // This block used to be hand-written into netlify.toml, which meant every
-    // run of this script silently deleted it -- taking image optimization off
-    // the deploy with it. Generated here so the two cannot drift apart again.
-    "# Deploy-time build tools (sharp and esbuild) live in package.json's\n" +
-    "# dependencies, while local lint, format, CMS-schema, and browser-test\n" +
-    "# packages (eslint, prettier, puppeteer-core, playwright, @sveltia/cms,\n" +
-    "# happy-dom, etc.) live in devDependencies. Omit devDependencies on\n" +
-    "# Netlify so cache-miss deploys install only the sharp + esbuild closure\n" +
-    "# and never install or download browsers.\n" +
-    "#\n" +
-    "# Netlify meters this site in credits, and every build spends them; this\n" +
-    "# account's allowance ran out on 2026-09-04. Omitting devDependencies\n" +
-    "# keeps deploy installs minimal without needing browser skip flags.\n" +
-    "# Nothing from node_modules ships to dist/.\n" +
-    "#\n" +
-    "# The Node version for this build is pinned in .nvmrc (Netlify reads that\n" +
-    "# ahead of every other source), not here -- one source of truth.\n" +
-    "[build.environment]\n" +
-    '  NPM_FLAGS = "--omit=dev"\n\n' +
-    // ---- deploy-time HTML post-processing: OFF ----
-    // See the CLEAN_URL_SKIP comment near the top of this script. Netlify's
-    // post-processing re-serialised every page's HTML with single-quoted
-    // attributes, which truncated `aria-label="Y'allternative Living home"`
-    // at the apostrophe on all 36 pages -- the site's primary home link
-    // announced as "Y" to a screen reader, and no repo-level test could see
-    // it because the repo's own bytes were correct (audit C, finding C1).
-    // The same pass rewrote every internal href to an extensionless URL that
-    // is not the canonical one (finding M8).
-    //
-    // pretty_urls under [build.processing.html] is the ONE key that still
-    // does anything here. Netlify's wider Asset Optimization stage (the old
-    // [build.processing] skip_processing switch, plus the css/js/images
-    // blocks) was deprecated in July 2023 and end-of-serviced on 2023-10-17,
-    // so it is absent from the current docs and writing it would be
-    // cargo-cult. A netlify.toml setting overrides the dashboard toggle, so
-    // this also cannot be switched back on in the UI by accident.
-    //
-    // Turning pretty_urls off does NOT stop Netlify serving /shop from
-    // shop.html: extensionless resolution is core routing with no toggle at
-    // all, which is exactly why every twin below needs a FORCED 301.
-    //
-    // THIS BLOCK IS GENERATED. It lived only in netlify.toml once, which is
-    // how the [build.environment] block above got silently deleted on the
-    // next run of this script -- a hand-edit here does not survive a deploy.
-    "# Deploy-time HTML post-processing is OFF. Netlify's Pretty URLs pass\n" +
-    "# re-serialises every page and re-quotes attributes with single quotes,\n" +
-    "# which truncated the brand link's aria-label at the apostrophe in\n" +
-    '# "Y\'allternative" and rewrote internal hrefs to extensionless URLs that\n' +
-    "# contradict each page's canonical. The bytes in this repo are the bytes\n" +
-    "# that ship, and this key overrides the dashboard toggle so it cannot be\n" +
-    "# turned back on in the UI. (The old [build.processing] skip_processing\n" +
-    "# switch is deliberately NOT written: Netlify end-of-serviced that whole\n" +
-    "# stage on 2023-10-17, so it is a no-op.)\n" +
-    "# Generated by scripts/build-security-headers.js.\n" +
-    "[build.processing.html]\n" +
-    "  pretty_urls = false\n\n" +
-    // ---- retired Netlify Functions ----
-    // The four Netlify Functions this site used to run are deleted; the money
-    // path is one Cloudflare Worker now (workers/checkout.js). No redirect
-    // rule is emitted for their old /.netlify/functions/* URLs: Netlify
-    // reserves that prefix and rejects redirect rules on it ("4 invalid
-    // redirect rules" on deploy), and a deleted function already answers 404.
-    // The client code no longer references those paths (asserted in
-    // scripts/cart-engine.test.js).
-    "# The Netlify Functions this site used to run are gone -- the money path\n" +
-    "# is one Cloudflare Worker now (workers/checkout.js), reached via the\n" +
-    "# /api/* proxy below. Generated by scripts/build-security-headers.js.\n\n" +
-    // ---- the Worker proxy ----
-    // The cart POSTs to a same-origin /api/checkout (assets/js/cart.js's
-    // CHECKOUT_URL) and the other pages POST to their own /api/... paths. The
-    // code that answers all of them is one Cloudflare Worker
-    // (workers/checkout.js), which lives on a workers.dev hostname. status=200
-    // makes this a PROXY rather than a redirect: Netlify fetches the Worker
-    // server-side and returns its response, so the browser only ever talks to
-    // yallternativeliving.com.
-    //
-    // Same-origin on purpose, and not just for tidiness -- the CSP below sets
-    // connect-src 'self', so a fetch straight to workers.dev would be blocked
-    // outright. Proxying keeps checkout working without punching a hole in the
-    // CSP for a third-party origin.
-    //
-    // The wildcard matters for the webhook in particular: Netlify must forward
-    // the request body BYTE FOR BYTE, because the Worker verifies Stripe's
-    // signature over the raw bytes. If a Stripe delivery ever fails signature
-    // verification through this hop, register the workers.dev URL with Stripe
-    // directly instead -- see workers/README.md.
-    //
-    // A Cloudflare Worker *Route* on the real domain would remove this hop,
-    // but Routes require Cloudflare to run the domain's DNS, and DNS lives at
-    // Netlify. Not worth migrating a working site for it.
-    //
-    // This block is here rather than hand-written into netlify.toml because
-    // this script rewrites that whole file on every deploy -- an edit made
-    // directly there would vanish on the next build.
-    "# Every /api/* route is answered by the Cloudflare Worker. `:splat` is the\n" +
-    "# matched remainder, so /api/order-status reaches the Worker as\n" +
-    "# /order-status -- workers/checkout.js's routeOf() accepts both spellings.\n" +
-    "# The cart posts to " +
-    CHECKOUT_PATH +
-    "; assets/js/cart.js's CHECKOUT_URL must agree.\n" +
-    "[[redirects]]\n" +
-    '  from = "' +
-    API_PROXY_FROM +
-    '"\n' +
-    '  to = "' +
-    API_PROXY_TO +
-    '"\n' +
-    "  status = 200\n" +
-    "  force = true\n\n" +
-    // ---- the first-party analytics proxy ----
-    // Two explicit paths, never a splat, and deliberately ABOVE the clean-URL
-    // 301s further down: an extensionless-twin rule that ever grew a wildcard
-    // would otherwise redirect the tracker's POST and silently end analytics.
-    //
-    // status = 200 makes both of these PROXIES, not redirects -- Netlify
-    // fetches Umami server-side and returns the response, so the browser only
-    // ever sees yallternativeliving.com. That is the whole point: list-based
-    // blockers match hostnames, and cloud.umami.is / gateway.umami.is are both
-    // on those lists (the shop owner's own router blocks them at DNS).
-    //
-    // force = true because Netlify's core routing would otherwise try to
-    // resolve these paths against the published tree first, and there is no
-    // /porch-light directory in the repo -- an unforced rule would 404.
-    //
-    // CAVEAT, MEASURED FROM UMAMI'S SOURCE, NOT GUESSED: Umami resolves the
-    // visitor's IP from the first header present in a fixed list
-    // (src/lib/ip.ts on master) that puts `cf-connecting-ip` AHEAD of
-    // `x-nf-client-connection-ip` and `x-forwarded-for`. gateway.umami.is is
-    // behind Cloudflare, which sets cf-connecting-ip to whoever opened the
-    // connection -- which through this hop is Netlify, not the shopper. See
-    // docs/ANALYTICS.md "What the proxy costs" before reading visitor counts
-    // or the country breakdown as gospel.
-    "# The analytics tracker is served and sends through THIS origin. Blockers\n" +
-    "# match hostnames, so a first-party path is what keeps the shop countable.\n" +
-    "# Two explicit paths, never a splat, and above the clean-URL rules below.\n" +
-    "# Paths are defined once in scripts/lib/analytics-proxy.js -- the tracker\n" +
-    "# tag in every page's <head> is generated from the same constants.\n" +
-    analyticsProxyRules()
-      .map(function (pair) {
-        return (
-          "[[redirects]]\n" +
-          '  from = "' +
-          pair[0] +
-          '"\n' +
-          '  to = "' +
-          pair[1] +
-          '"\n' +
-          "  status = 200\n" +
-          "  force = true\n\n"
-        );
-      })
-      .join("") +
-    // Belt to prepare-publish.js's braces: none of these paths is in the
-    // publish directory any more, and these rules keep answering 404 for them
-    // if that ever regresses (audit: Medium, SEO/content -- 1.5 MB of scripts/
-    // alone was once a live URL on the real domain). Netlify applies the first MATCHING rule, and none of these
-    // patterns overlap /api/*, so they block just as well after it as before
-    // it. /admin/* is deliberately absent: the CMS has to keep being served.
-    // /netlify/* still blocks the (now empty) source directory; the retired
-    // function URLs under /.netlify/functions/ simply 404 (Netlify reserves
-    // that prefix, so no rule can be written for it).
-    "# Source, docs and tooling are never copied into the publish directory\n" +
-    "# (scripts/prepare-publish.js); these rules are the second layer.\n" +
-    "# /admin/ is deliberately not in this list -- the CMS is served.\n" +
-    blockedPaths
-      .map(function (blockedPath) {
-        return (
-          "[[redirects]]\n" +
-          '  from = "' +
-          blockedPath +
-          '"\n' +
-          '  to = "/404.html"\n' +
-          "  status = 404\n" +
-          "  force = true\n\n"
-        );
-      })
-      .join("") +
-    // ---- clean URL for the printed-on-the-label safety page ----
-    // MoCRA requires the LABEL to carry a contact through which a consumer can
-    // report an adverse event, so this shop prints https://yallternativeliving
-    // .com/safety on the packaging. A printed URL cannot be changed after the
-    // jar is sold, so it must never 404: status=200 makes this a rewrite, not a
-    // redirect -- /safety and /safety.html both serve the page, and the page's
-    // own <link rel="canonical"> points search engines at the .html spelling so
-    // the two are not indexed as duplicates. Netlify's own "pretty URLs" would
-    // usually cover this; it is written out because the label is permanent and
-    // a default that can be toggled off in a dashboard is not a guarantee.
-    "# Clean URL for the safety page. This path is PRINTED ON THE PACKAGING\n" +
-    "# (MoCRA adverse-event contact), so it must resolve forever. status=200 is\n" +
-    "# a rewrite: /safety and /safety.html both serve safety.html.\n" +
-    "[[redirects]]\n" +
-    '  from = "/safety"\n' +
-    '  to = "/safety.html"\n' +
-    "  status = 200\n\n" +
-    // ---- the error page answers 404 (audit C, finding L6) ----
-    // Genuinely missing paths already 404. The error page itself was
-    // fetchable at 200 under both /404 and /404.html, which is a soft-404
-    // signal. force = true is required on BOTH rules: 404.html is a real file
-    // in the publish root, and Netlify resolves the extensionless /404 to that
-    // same file before consulting an unforced rule, so without force each
-    // spelling is served with its old 200 (verified live 2026-09-02: the
-    // unforced /404 rule was ignored while the forced /404.html one held).
-    "# The error page itself answers 404, not 200 -- it was fetchable at 200\n" +
-    "# under both spellings, which reads as a soft 404 to a crawler.\n" +
-    "[[redirects]]\n" +
-    '  from = "/404"\n' +
-    '  to = "/404.html"\n' +
-    "  status = 404\n" +
-    "  force = true\n\n" +
-    "[[redirects]]\n" +
-    '  from = "/404.html"\n' +
-    '  to = "/404.html"\n' +
-    "  status = 404\n" +
-    "  force = true\n\n" +
-    "# Order status lookup consolidated into Your Orders (/orders.html).\n" +
-    "# Permanent 301 redirects preserve query strings (e.g. ?session_id=...) so\n" +
-    "# existing receipt and shipping email links land directly in the expanded\n" +
-    "# receipt code lookup panel.\n" +
-    "[[redirects]]\n" +
-    '  from = "/order-status.html"\n' +
-    '  to = "/orders.html"\n' +
-    "  status = 301\n" +
-    "  force = true\n\n" +
-    "[[redirects]]\n" +
-    '  from = "/order-status"\n' +
-    '  to = "/orders.html"\n' +
-    "  status = 301\n" +
-    "  force = true\n\n" +
-    // ---- extensionless twins 301 to the canonical .html (finding M8) ----
-    // One explicit rule per shipped page, never a "/*" splat: a catch-all
-    // here would sit after the /api/* proxy but before nothing else, and any
-    // future reordering would let it swallow the checkout path.
-    "# Every page was reachable at TWO live URLs (/shop and /shop.html, both\n" +
-    "# 200) while the canonical named only one and every internal link pointed\n" +
-    "# at the other. The extensionless spelling now 301s to the canonical .html.\n" +
-    "# force = true because Netlify's core routing resolves /shop to shop.html\n" +
-    "# on its own -- that is not the Pretty URLs feature and has no toggle, so\n" +
-    "# an unforced rule would lose to the content Netlify already found there.\n" +
-    "# One explicit rule per page -- deliberately not a catch-all splat, which\n" +
-    "# could shadow the /api/* proxy above. Generated from the page list by\n" +
-    "# scripts/build-security-headers.js; add a page and its rule appears.\n" +
-    cleanUrlRedirects(root)
-      .map(function (pair) {
-        return (
-          "[[redirects]]\n" +
-          '  from = "' +
-          pair[0] +
-          '"\n' +
-          '  to = "' +
-          pair[1] +
-          '"\n' +
-          "  status = 301\n" +
-          "  force = true\n\n"
-        );
-      })
-      .join("") +
-    // Unforced and last of the page rules: Netlify serves a page that exists
-    // before it looks at this one, so only an address with no product behind
-    // it any more (a deleted one in a bookmark, a search result, a printed QR
-    // code) gets here. 302, because a product can come back.
-    "# A product page that is gone sends the shopper to the shop, not a 404.\n" +
-    "[[redirects]]\n" +
-    '  from = "/products/*"\n' +
-    '  to = "/shop.html"\n' +
-    "  status = 302\n\n" +
-    "# Long-lived caching for hashed/never-changing assets. Pages themselves\n" +
-    "# (index.html, shop.html, etc.) intentionally aren't cached long here --\n" +
-    "# Netlify already serves them with an ETag + must-revalidate by default,\n" +
-    "# so browsers re-check on every visit and always get the latest deploy.\n" +
-    "[[headers]]\n" +
-    '  for = "/assets/img/*"\n' +
-    "  [headers.values]\n" +
-    '    Cache-Control = "public, max-age=31536000, immutable"\n\n' +
-    "[[headers]]\n" +
-    '  for = "/assets/img-optimized/*"\n' +
-    "  [headers.values]\n" +
-    '    Cache-Control = "public, max-age=31536000, immutable"\n\n' +
-    "[[headers]]\n" +
-    '  for = "/assets/fonts/*"\n' +
-    "  [headers.values]\n" +
-    '    Cache-Control = "public, max-age=31536000, immutable"\n\n' +
-    "[[headers]]\n" +
-    "  # Scripts and styles: revalidate every time (Netlify answers 304 from its\n" +
-    "  # ETag, so this costs a round trip and no bytes). The old seven-day\n" +
-    "  # max-age let a returning shopper run stale cart/checkout code for a\n" +
-    "  # week: the browser cache answered before the service worker could\n" +
-    "  # even see the request (verify-D H-2).\n" +
-    '  for = "/assets/css/*"\n' +
-    "  [headers.values]\n" +
-    '    Cache-Control = "public, max-age=0, must-revalidate"\n\n' +
-    "[[headers]]\n" +
-    '  for = "/assets/js/*"\n' +
-    "  [headers.values]\n" +
-    '    Cache-Control = "public, max-age=0, must-revalidate"\n\n' +
-    "# Baseline security headers on every page -- identical policy to\n" +
-    "# _headers (see this script's csp/otherHeaders).\n" +
-    "[[headers]]\n" +
-    '  for = "/*"\n' +
-    "  [headers.values]\n" +
-    otherHeaders
-      .map(function (pair) {
-        return "    " + pair[0] + " = " + JSON.stringify(pair[1]) + "\n";
-      })
-      .join("") +
-    "    Content-Security-Policy = " +
-    JSON.stringify(csp) +
-    "\n\n" +
-    SENSITIVE_NO_REFERRER_PAGES.map(function (sensitivePath) {
-      return (
-        "[[headers]]\n" +
-        '  for = "' +
-        sensitivePath +
-        '"\n' +
-        "  [headers.values]\n" +
-        '    Referrer-Policy = "no-referrer"\n' +
-        '    Cache-Control = "no-store"\n' +
-        '    Cross-Origin-Resource-Policy = "same-origin"\n\n'
+  // Enforce Cloudflare Workers Static Assets _headers limits before writing.
+  var headerLines = headersFile.split("\n");
+  var headerRuleCount = headerLines.filter(function (line) {
+    return line && !/^\s/.test(line) && line.charAt(0) !== "#";
+  }).length;
+  if (headerRuleCount > 100) {
+    throw new Error("_headers exceeds Cloudflare 100-rule limit (" + headerRuleCount + " rules)");
+  }
+  headerLines.forEach(function (line, idx) {
+    if (line.length > 2000) {
+      throw new Error(
+        "_headers line " +
+          (idx + 1) +
+          " exceeds Cloudflare 2,000-character limit (" +
+          line.length +
+          " chars)"
       );
-    }).join("") +
-    "# Sveltia CMS (product editor, see docs/DEVELOPMENT.md section 20) gets its own\n" +
-    '# CSP here -- more specific paths win over "/*" on Netlify, so this\n' +
-    "# replaces (not adds to) the baseline CSP above for anything under\n" +
-    "# /admin/. See the adminCsp comment in this script for what's in it\n" +
-    "# and the honest caveat about it not being verified against a live\n" +
-    "# GitHub-backed CMS session yet.\n" +
-    "[[headers]]\n" +
-    '  for = "/admin/*"\n' +
-    "  [headers.values]\n" +
-    "    Content-Security-Policy = " +
-    JSON.stringify(adminCsp) +
-    "\n" +
-    "    X-Robots-Tag = " +
-    JSON.stringify(ADMIN_ROBOTS_TAG) +
-    "\n" +
-    '    Referrer-Policy = "no-referrer"\n' +
-    '    Cache-Control = "no-store"\n' +
-    '    Cross-Origin-Resource-Policy = "same-origin"\n';
-  fs.writeFileSync(path.join(root, "netlify.toml"), netlifyToml);
-  console.log("wrote netlify.toml");
+    }
+  });
+  fs.writeFileSync(path.join(root, "_headers"), headersFile);
+  console.log("wrote _headers (" + headerRuleCount + " Cloudflare rules)");
+
+  // ---------- _redirects (Cloudflare Workers Static Assets) ----------
+  // Static rules only: Cloudflare `_redirects` does not support status 404 or
+  // external status=200 proxies. `/porch-light/*`, `/404`, `/404.html`, and
+  // unmatched `/products/*` (302 -> /shop.html) live in `site-worker/index.js`;
+  // `/api/*` is routed directly to `yallternative-checkout` via `workers/wrangler.toml`.
+  var staticRedirectLines = [
+    "/ /index.html 200",
+    "/index.html / 301",
+    "/admin /admin/ 301",
+    "/admin/ /admin/index.html 200",
+    "/safety /safety.html 200",
+    "/order-status.html /orders.html 301",
+    "/order-status /orders.html 301"
+  ];
+  cleanUrlRedirects(root).forEach(function (pair) {
+    if (pair[0] === "/index.html" && pair[1] === "/") return;
+    staticRedirectLines.push(pair[0] + " " + pair[1] + " 301");
+  });
+
+  // Enforce Cloudflare Workers Static Assets _redirects limits before writing.
+  var dynamicRuleCount = 0;
+  staticRedirectLines.forEach(function (line, idx) {
+    if (line.length > 1000) {
+      throw new Error(
+        "_redirects line " +
+          (idx + 1) +
+          " exceeds Cloudflare 1,000-character limit (" +
+          line.length +
+          " chars)"
+      );
+    }
+    var parts = line.split(/\s+/);
+    if (parts[2] === "404") {
+      throw new Error("_redirects line " + (idx + 1) + " uses unsupported status 404: " + line);
+    }
+    if (parts[0].indexOf("*") !== -1 || parts[0].indexOf(":") !== -1) dynamicRuleCount++;
+  });
+  var staticRuleCount = staticRedirectLines.length - dynamicRuleCount;
+  if (staticRuleCount > 2000) {
+    throw new Error(
+      "_redirects exceeds Cloudflare 2,000 static-rule limit (" + staticRuleCount + ")"
+    );
+  }
+  if (dynamicRuleCount > 100) {
+    throw new Error(
+      "_redirects exceeds Cloudflare 100 dynamic-rule limit (" + dynamicRuleCount + ")"
+    );
+  }
+
+  var redirectsFile =
+    "# Auto-generated by scripts/build-security-headers.js for Cloudflare Workers Static Assets.\n" +
+    "# Do not hand-edit. External /porch-light/* proxies, /404 enforcement, and missing /products/*\n" +
+    "# (302 -> /shop.html) live in site-worker/index.js; /api/* hits workers/wrangler.toml directly.\n" +
+    staticRedirectLines.join("\n") +
+    "\n";
+  fs.writeFileSync(path.join(root, "_redirects"), redirectsFile);
+  console.log(
+    "wrote _redirects (" + staticRuleCount + " static rules, " + dynamicRuleCount + " dynamic)"
+  );
 
   console.log("");
   console.log(
@@ -1150,7 +790,7 @@ function run(opts) {
       " inline script hash(es). Analytics allows both routes: cloud.umami.is/gateway.umami.is " +
       "direct, falling back to " +
       analyticsProxy.ANALYTICS_PROXY_PREFIX +
-      "/ on this domain when a blocker stops the first."
+      "/ on this domain (proxied by site-worker/index.js) when a blocker stops the first."
   );
   console.log(
     "IMPORTANT -- this could not be verified against a live checkout in a real browser during"
@@ -1195,11 +835,13 @@ if (typeof module !== "undefined" && module.exports) {
     readBaseline: readBaseline,
     findUnapprovedHashes: findUnapprovedHashes,
     BASELINE_PATH: BASELINE_PATH,
+    API_PREFIX: API_PREFIX,
     BLOCKED_PATHS: BLOCKED_PATHS,
     CLEAN_URL_SKIP: CLEAN_URL_SKIP,
     shippedHtmlPages: shippedHtmlPages,
     cleanUrlRedirects: cleanUrlRedirects,
     analyticsProxyRules: analyticsProxyRules,
+    journalEnabled: journalEnabled,
     run: run
   };
 }

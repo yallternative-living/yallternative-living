@@ -123,7 +123,7 @@ export default [
     }
   },
   {
-    files: ["workers/**/*.js", "cms-auth/**/*.js"],
+    files: ["workers/**/*.js", "cms-auth/**/*.js", "site-worker/**/*.js"],
     languageOptions: {
       sourceType: "module",
       globals: {

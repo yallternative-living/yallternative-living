@@ -5,7 +5,7 @@
  * @fileoverview Performance, bundle-size, and Worker-bundling budget gate.
  *
  * Enforces explicit ceilings on minified + gzipped frontend JS/CSS payloads
- * (matching Netlify's minify-assets.js transform) and verifies that the
+ * (matching scripts/minify-assets.js's transform) and verifies that the
  * Cloudflare Worker entrypoint (`workers/checkout.js`) bundles cleanly with
  * esbuild so syntax or broken-import regressions fail CI before merging.
  */

@@ -177,9 +177,9 @@ build-compiled dictionary engine.
 3. **Security and privacy**
    - `translate.google.com`, `translate.googleapis.com` and
      `translate-pa.googleapis.com` removed from `script-src`, `img-src`,
-     `style-src` and `connect-src` across `_headers` and `netlify.toml`
+     `style-src` and `connect-src` in `_headers`
      via `scripts/build-security-headers.js`. No other token
-     changed; CSP byte parity holds; no new inline-script hash.
+     changed; no new inline-script hash.
    - No dictionary or glossary string ever reaches `innerHTML`. Text goes
      through `node.nodeValue` / `node.textContent`; attributes through
      `setAttribute`, and only `placeholder`, `aria-label` and `title` -- never
@@ -209,8 +209,8 @@ selectors are excluded from both halves). Re-derive, never quote:
   symbols -- and some is correct as-is ("Subtotal" in Spanish), so 100% is
   not the ceiling. The 2026-09-02 figure here was 10-21%.
 - **The dictionary gate is enforced.** `validateDictionaryCoverage` in
-  `scripts/build-site-data.js` fails the build (and so `npm test` and the
-  Netlify deploy) when a hand-authored English value appears in no built page,
+  `scripts/build-site-data.js` fails the build (and so `npm test` and
+  `npm run deploy`) when a hand-authored English value appears in no built page,
   no shipped script and no runtime-manifest entry. "Shipped script" was added
   2026-10-23: copy the scripts render from data (event cards, the cart
   drawer, bundle blurbs) is a literal in `assets/js/*.js`, and before that it

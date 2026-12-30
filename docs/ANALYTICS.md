@@ -32,8 +32,8 @@ tracker's `data-*` attributes. That loader injects **exactly one** of two copies
    so it posts straight to `gateway.umami.is` from the visitor's own browser.
 2. **First-party**, only if the direct copy fires an `error` event , 
    `/porch-light/script.js` with `data-host-url="/porch-light"`, proxied to Umami
-   by `status = 200` rewrites in `netlify.toml`, and marked
-   `data-tag="fallback"`.
+   by `site-worker/index.js` (`run_worker_first = ["/porch-light/*", "/404", "/404.html"]`
+   in root `wrangler.toml`), and marked `data-tag="fallback"`.
 
 **Why the fallback exists.** List-based blockers match **hostnames**. Both Umami
 hosts are on those lists, and the shop owner's own router blocks them at DNS , 
@@ -43,7 +43,7 @@ counted exactly nothing. A `<script>` fires `error` when the request is refused
 
 **Why it is the fallback and not the default.** Route 2 is not free: Umami builds
 the session id from the IP that opened the connection and geolocates the same
-address, which through a Netlify proxy is Netlify's edge. Proxying everybody
+address, which through the Cloudflare Worker proxy is Cloudflare's edge. Proxying everybody
 would have traded correct visitor counts and correct geography **for everybody**
 to recover the blocked minority. Direct-first pays that cost only for the
 visitors who would otherwise be invisible. §7 has the measurements and the
@@ -66,10 +66,10 @@ route 2.
 separately, with the reason it matters in the failure message.
 
 The direct route costs nothing extra. The fallback route does not cost a round
-trip per page view either: `cloud.umami.is` serves the script with
-`cache-control: public, max-age=86400, must-revalidate`, Netlify passes an
-upstream response's own headers through on a proxy rule, and nothing in
-`_headers` matches `/porch-light/…` to override it.
+trip per page view either: `site-worker/index.js` caches the proxied script at
+the edge (`cf: { cacheTtl: 3600, cacheEverything: true }`) and serves it with
+`Cache-Control: public, max-age=3600`, while nothing in `_headers` matches
+`/porch-light/…` to override it.
 
 `sw.js` has an explicit skip for `/porch-light/`: the script ends in `.js`, and
 the service worker's network-first branch would otherwise revalidate it with
@@ -413,7 +413,7 @@ A local test cannot prove this. Two minutes on the live site can.
 If step 3 goes to `/porch-light/api/send` on a browser with **no** blocker,
 something is stopping `cloud.umami.is` for you, often a DNS filter on your
 network, and every visitor behind the same filter is on the fallback too.
-If step 5 shows a 404, the proxy rule did not deploy, check `netlify.toml`.
+If step 5 shows a 404, the `/porch-light/*` route did not reach `site-worker/index.js`; check `run_worker_first` in root `wrangler.toml`.
 If either step shows a CSP violation, the policy lost one of its four required
 entries; see §6.
 If a POST is 200 but Realtime is empty, see §6.
@@ -449,8 +449,8 @@ by the tracker itself, on either route.
 **Development, testing and previews.** Handled automatically. The tracker tag
 carries `data-domains="yallternativeliving.com,www.yallternativeliving.com"`, and
 Umami disables itself entirely on any other hostname. That covers `localhost`,
-the `127.0.0.1` port the Puppeteer suites serve on, and Netlify deploy previews at
-`*.netlify.app`. This is load-bearing rather than tidy: Umami's server-side bot
+the `127.0.0.1` port the Puppeteer suites serve on, and staging Workers at
+`*.workers.dev`. This is load-bearing rather than tidy: Umami's server-side bot
 filter matches User-Agent strings, and modern headless Chrome sends an ordinary
 Chrome User-Agent, so a test run would otherwise have posted hundreds of real
 page views into the production dataset. `scripts/analytics.test.js` fails if the
@@ -486,16 +486,15 @@ Two routes means two ways for it to go quiet, and one of them is silent.
    undocumented). Re-read the host literal out of
    `https://cloud.umami.is/script.js`, then update **both**
    `UMAMI_SEND_ORIGIN`/`UMAMI_SEND_URL` in `scripts/lib/analytics-proxy.js` and
-   re-run `npm run build-security-headers`. A move breaks the direct route with
-   a visible CSP violation **and** the fallback route silently, on Netlify's
+   `site-worker/index.js`, then re-run `npm run build-security-headers` and
+   `npm run deploy`. A move breaks the direct route with
+   a visible CSP violation **and** the fallback route silently, on the Worker's
    side of the hop, where nothing reaches the browser console.
 
 4. **Is `/porch-light/api/send` still a 200?** Only reachable by testing the
-   fallback deliberately (§4 step 5). A 404 means the rewrite rule in
-   `netlify.toml` did not survive a deploy, `npm run build-security-headers`
-   regenerates it, and `scripts/analytics.test.js` asserts the proxy rewrite
-   rules exist in `netlify.toml` alongside CSP parity across `_headers` and
-   `netlify.toml`.
+   fallback deliberately (§4 step 5). A 404 means `/porch-light/*` is not
+   configured in `run_worker_first` in root `wrangler.toml` or `site-worker/index.js`
+   was not deployed; `scripts/analytics.test.js` asserts the proxy wiring and CSP rules.
 
 5. **Revenue only.** If page views are fine but the Revenue report is empty, it
    is the webhook, not the tracker: check `UMAMI_WEBSITE_ID` in
@@ -516,11 +515,10 @@ header present in a fixed list (`src/lib/ip.ts` on `master`), and that list rank
 
 `gateway.umami.is` sits behind Cloudflare, whose documented behaviour is to set
 `CF-Connecting-IP` to "the client IP address connecting to Cloudflare", which,
-through the proxy, is **Netlify's edge, not the shopper**. Netlify does forward
-the real visitor IP in `x-nf-client-connection-ip` (confirmed by a Netlify
-engineer on their own forum), but Umami never looks at it: `.find()` stops at
-the first header that is present. The same failure is reported upstream as
-umami-software/umami issue #3579.
+through the Worker proxy (`site-worker/index.js`), is **Cloudflare's edge, not
+the shopper**. Umami's `.find()` stops at the first header present (the same
+failure reported upstream as umami-software/umami issue #3579; historically
+measured when Netlify proxied this route).
 
 **And it cannot be fixed by relaying it ourselves.** Umami's collection endpoint
 accepts an `ip` field in the payload with no authentication, which looked like an
@@ -536,7 +534,7 @@ budget. Ruled out.
 | Still trustworthy | Not trustworthy |
 | --- | --- |
 | Views, Pages, Referrers, Events, Goals, UTM, Attribution, **Revenue** (server-side, IP-independent) | Visitors, Visits, Bounce rate, Average visit time |
-| Browser / OS / device / screen (parsed from the User-Agent, which is forwarded intact) | Countries, Regions, Cities, these read as Netlify's edge locations |
+| Browser / OS / device / screen (parsed from the User-Agent, which is forwarded intact) | Countries, Regions, Cities, these read as edge proxy locations |
 | | Retention and Journey, which are built from sessions |
 
 **Visitors on the direct route are unaffected.** Their browser talks to Umami
@@ -565,9 +563,10 @@ Two dials, both one commit:
 
 - **Drop the fallback entirely** (direct only, blocked visitors uncounted):
   delete `injectFallback` and its `error` handler from
-  `assets/js/porch-light.js`, remove the two proxy rules from
-  `analyticsProxyRules()` in `scripts/build-security-headers.js`, and invert the
-  matching assertions in `scripts/analytics.test.js` §2c and `scripts/qa-check.js`.
+  `assets/js/porch-light.js`, remove the `/porch-light/*` handlers from
+  `site-worker/index.js` and `run_worker_first` in root `wrangler.toml`, and
+  invert the matching assertions in `scripts/analytics.test.js` §2c and
+  `scripts/qa-check.js`.
 - **Make the proxy the default again** (all visitors proxied, all counts
   degraded): set `data-host-url` on the direct copy too. Not recommended, that
   is the arrangement this section exists to explain away.

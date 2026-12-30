@@ -636,30 +636,40 @@ function section(title) {
       fail("No JSON-LD structured data blocks found in HTML files");
     }
 
-    // 4. Security headers & CSP byte-for-byte synchronization
+    // 4. Security headers, redirects, and Cloudflare Workers Static Assets config
     const headersContent = fs.readFileSync(path.join(ROOT, "_headers"), "utf8");
-    const netlifyContent = fs.readFileSync(path.join(ROOT, "netlify.toml"), "utf8");
+    const redirectsContent = fs.readFileSync(path.join(ROOT, "_redirects"), "utf8");
+    const wranglerContent = fs.readFileSync(path.join(ROOT, "wrangler.toml"), "utf8");
 
-    // Extract main site CSP
-    function extractCsp(content, type) {
-      if (type === "headers") {
-        const m = content.match(/Content-Security-Policy:\s*([^\r\n]+)/);
-        return m ? m[1].trim() : null;
-      }
-      if (type === "netlify") {
-        const m = content.match(/Content-Security-Policy\s*=\s*"([^"]+)"/);
-        return m ? m[1].trim() : null;
-      }
-      return null;
+    const mainCspMatch = headersContent.match(
+      /\/\*\s*\n(?:[ \t]+[^\n]*\n)*?[ \t]+Content-Security-Policy:\s*([^\r\n]+)/
+    );
+    const adminCspMatch = headersContent.match(
+      /\/admin\/\*\s*\n(?:[ \t]+[^\n]*\n)*?[ \t]+Content-Security-Policy:\s*([^\r\n]+)/
+    );
+
+    if (mainCspMatch && mainCspMatch[1].trim() && adminCspMatch && adminCspMatch[1].trim()) {
+      pass("_headers declares both main-site and /admin/* Content-Security-Policy");
+    } else {
+      fail("_headers is missing main-site or /admin/* Content-Security-Policy");
     }
 
-    const cspHeaders = extractCsp(headersContent, "headers");
-    const cspNetlify = extractCsp(netlifyContent, "netlify");
-
-    if (cspHeaders && cspHeaders === cspNetlify) {
-      pass("Content-Security-Policy rules are byte-identical across _headers and netlify.toml");
+    if (
+      /^\/safety\s+\/safety\.html\s+200$/m.test(redirectsContent) &&
+      /^\/index\.html\s+\/\s+301$/m.test(redirectsContent)
+    ) {
+      pass("_redirects contains /safety rewrite and /index.html -> / 301");
     } else {
-      fail("Content-Security-Policy drift detected across server configuration files");
+      fail("_redirects is missing /safety rewrite or /index.html -> / 301");
+    }
+
+    if (
+      /^\s*html_handling\s*=\s*"none"/m.test(wranglerContent) &&
+      /^\s*directory\s*=\s*"\.\/dist"/m.test(wranglerContent)
+    ) {
+      pass('wrangler.toml configures html_handling = "none" and directory = "./dist"');
+    } else {
+      fail('wrangler.toml is missing html_handling = "none" or directory = "./dist"');
     }
 
     // 5. Service Worker (sw.js) cache asset validation

@@ -65,7 +65,9 @@ function buildMockTree(mockFiles, rootDir = DEFAULT_ROOT) {
  */
 function readAdminCsp(rootDir = DEFAULT_ROOT) {
   const headersFile = fs.readFileSync(path.join(rootDir, "_headers"), "utf8");
-  const match = headersFile.match(/\/admin\/\*\s*\n\s*Content-Security-Policy:\s*(.+)/);
+  const match = headersFile.match(
+    /\/admin\/\*(?:\s*\n[ \t]+[^\n]+)*?\s*\n[ \t]*Content-Security-Policy:\s*(.+)/
+  );
   if (!match || !match[1].trim()) {
     throw new Error("_headers has no Content-Security-Policy for /admin/*");
   }

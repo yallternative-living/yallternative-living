@@ -1772,43 +1772,118 @@ async function runFullQa() {
     );
   }
 
-  /* ---------- 10) Security header configs stay in sync ---------- */
-  section("Security header configs (_headers / netlify.toml)");
+  /* ---------- 10) Security header config (_headers, Cloudflare limits, retired netlify.toml) ---------- */
+  section("Security header config (_headers / Cloudflare Workers Static Assets)");
   function extractHeadersFileCSP() {
     var text = fs.readFileSync(path.join(ROOT, "_headers"), "utf8");
-    var m = text.match(/Content-Security-Policy:\s*(.+)/);
+    var m = text.match(/\/\*\s*\n(?:[ \t]+[^\n]*\n)*?[ \t]+Content-Security-Policy:\s*(.+)/);
     return m ? m[1].trim() : null;
   }
-  function extractNetlifyCSP() {
-    var text = fs.readFileSync(path.join(ROOT, "netlify.toml"), "utf8");
-    var m = text.match(/Content-Security-Policy\s*=\s*"((?:[^"\\]|\\.)*)"/);
-    return m ? m[1].replace(/\\"/g, '"') : null;
+  function parseHeadersBlocks(text) {
+    var blocks = [];
+    var current = null;
+    text.split(/\r?\n/).forEach(function (line) {
+      if (!line.trim() || /^\s*#/.test(line)) return;
+      if (!/^\s/.test(line)) {
+        current = { path: line.trim(), lines: [] };
+        blocks.push(current);
+      } else if (current) {
+        current.lines.push(line.trim());
+      }
+    });
+    return blocks;
   }
   try {
+    var secHeadersPath = path.join(ROOT, "_headers");
+    var headersText = fs.readFileSync(secHeadersPath, "utf8");
     var cspHeaders = extractHeadersFileCSP();
-    var cspNetlify = extractNetlifyCSP();
-    if (!cspHeaders || !cspNetlify) {
-      fail("could not extract CSP from both files", "run npm run build-security-headers first");
-    } else if (cspHeaders === cspNetlify) {
-      ok("_headers and netlify.toml carry the identical CSP");
+    if (!cspHeaders) {
+      fail("could not extract main CSP from _headers", "run npm run build-security-headers first");
+    } else {
+      ok("_headers carries the main-site Content-Security-Policy");
+    }
+
+    if (fs.existsSync(path.join(ROOT, "netlify.toml"))) {
+      fail("netlify.toml has been removed", "Netlify config must not coexist with wrangler.toml");
+    } else {
+      ok("retired netlify.toml is absent");
+    }
+
+    // Cloudflare Workers Static Assets _headers limits: <= 100 rules, <= 2000 chars/line.
+    var headerBlocks = parseHeadersBlocks(headersText);
+    var headerRuleCount = headerBlocks.reduce(function (sum, b) {
+      return sum + b.lines.length;
+    }, 0);
+    if (headerRuleCount <= 100) {
+      ok("_headers stays within Cloudflare 100-rule limit (" + headerRuleCount + " rules)");
+    } else {
+      fail("_headers exceeds Cloudflare 100-rule limit", headerRuleCount + " rules");
+    }
+    var longHeaderLines = headersText.split(/\r?\n/).filter(function (l) {
+      return l.length > 2000;
+    });
+    if (longHeaderLines.length === 0) {
+      ok("_headers lines all stay within Cloudflare 2000-character limit");
     } else {
       fail(
-        "CSP drift between header configs",
-        "_headers != netlify.toml -- run npm run build-security-headers to resync"
+        "_headers has lines exceeding Cloudflare 2000-character limit",
+        longHeaderLines.length + " line(s) > 2000 chars"
       );
     }
+
+    var blockByPath = new Map(
+      headerBlocks.map(function (b) {
+        return [b.path, b.lines];
+      })
+    );
+
+    ["/assets/img/*", "/assets/img-optimized/*", "/assets/fonts/*"].forEach(function (p) {
+      var lines = blockByPath.get(p) || [];
+      if (
+        lines.some(function (l) {
+          return /^Cache-Control:\s*public,\s*max-age=31536000,\s*immutable$/i.test(l);
+        })
+      ) {
+        ok("_headers marks " + p + " immutable");
+      } else {
+        fail("_headers marks " + p + " immutable", "missing Cache-Control immutable header");
+      }
+    });
+
+    ["/assets/css/*", "/assets/js/*", "/sw.js"].forEach(function (p) {
+      var lines = blockByPath.get(p) || [];
+      if (
+        lines.some(function (l) {
+          return /^Cache-Control:\s*public,\s*max-age=0,\s*must-revalidate$/i.test(l);
+        })
+      ) {
+        ok("_headers sets " + p + " to must-revalidate");
+      } else {
+        fail("_headers sets " + p + " to must-revalidate", "missing must-revalidate header");
+      }
+    });
+
+    ["/orders.html", "/thank-you.html", "/order-status.html", "/welcome.html"].forEach(
+      function (p) {
+        var lines = blockByPath.get(p) || [];
+        if (lines.indexOf("! Referrer-Policy") !== -1) {
+          ok("_headers detaches Referrer-Policy on " + p);
+        } else {
+          fail(
+            "_headers detaches Referrer-Policy on " + p,
+            "missing '! Referrer-Policy' detach line before Referrer-Policy: no-referrer"
+          );
+        }
+      }
+    );
   } catch (e) {
-    fail("security header sync check", e.message);
+    fail("security header config check", e.message);
   }
 
-  /* ---------- 10b) Every tracked top-level .md is blocked on Netlify ---------- */
-  section("Top-level Markdown files are blocked by an explicit Netlify rule");
+  /* ---------- 10b) Top-level .md files are withheld from dist/ ---------- */
+  section("Top-level Markdown files are withheld by prepare-publish.js");
   try {
-    // Netlify honours only a trailing "*" splat, so a "/*.md" rule matches
-    // nothing: README.md was served with a 200 on the live domain while the
-    // rule sat in netlify.toml looking like it covered it. Each file needs its
-    // own rule. `git ls-files` is the honest list of what a deploy ships;
-    // fall back to the directory listing when git is unavailable.
+    var prepLib = require("./prepare-publish.js");
     var mdFiles = [];
     var trackedList = getTrackedFiles();
     if (Array.isArray(trackedList)) {
@@ -1826,70 +1901,127 @@ async function runFullQa() {
         "the repo has README.md at minimum -- the listing broke"
       );
     }
-    var netlifyText = fs.readFileSync(path.join(ROOT, "netlify.toml"), "utf8");
-    if (/from\s*=\s*"\/\*\.md"/.test(netlifyText)) {
-      fail('netlify.toml still carries a "/*.md" rule', "Netlify never matches it; list each file");
+    var unwithheldMd = mdFiles.filter(function (f) {
+      return prepLib.classifyEntry(f) !== "withhold";
+    });
+    if (unwithheldMd.length === 0) {
+      ok("prepare-publish.js withholds all " + mdFiles.length + " tracked top-level .md files");
+    } else {
+      fail("top-level .md files not withheld by prepare-publish.js", unwithheldMd.join(", "));
     }
-    mdFiles.forEach(function (f) {
-      var ruleRe = new RegExp(
-        '\\[\\[redirects\\]\\]\\s*\\n\\s*from = "/' +
-          f.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +
-          '"\\s*\\n\\s*to = "/404\\.html"\\s*\\n\\s*status = 404'
+  } catch (e) {
+    fail("top-level .md withhold check", e.message);
+  }
+
+  /* ---------- 10b) wrangler.toml + _redirects (Cloudflare Workers Static Assets) ---------- */
+  section("Cloudflare Workers Static Assets routing (wrangler.toml + _redirects)");
+  try {
+    var rootWrangler = fs.readFileSync(path.join(ROOT, "wrangler.toml"), "utf8");
+    if (/^\s*html_handling\s*=\s*"none"/m.test(rootWrangler)) {
+      ok('wrangler.toml sets html_handling = "none"');
+    } else {
+      fail('wrangler.toml sets html_handling = "none"', "missing or changed");
+    }
+    if (/^\s*not_found_handling\s*=\s*"none"/m.test(rootWrangler)) {
+      ok('wrangler.toml sets not_found_handling = "none" (unmatched paths reach site-worker)');
+    } else {
+      fail('wrangler.toml sets not_found_handling = "none"', "missing or changed");
+    }
+    if (/^\s*directory\s*=\s*"\.\/dist"/m.test(rootWrangler)) {
+      ok('wrangler.toml publishes directory = "./dist"');
+    } else {
+      fail('wrangler.toml publishes directory = "./dist"', "missing or changed");
+    }
+    var rwfMatch = /^\s*run_worker_first\s*=\s*\[([^\]]*)\]/m.exec(rootWrangler);
+    var rwfVal = rwfMatch ? rwfMatch[1] : "";
+    ["/porch-light/*", "/404", "/404.html"].forEach(function (route) {
+      if (rwfVal.indexOf('"' + route + '"') !== -1) {
+        ok("wrangler.toml run_worker_first covers " + route);
+      } else {
+        fail("wrangler.toml run_worker_first covers " + route, "missing from run_worker_first");
+      }
+    });
+
+    var redirectsText = fs.readFileSync(path.join(ROOT, "_redirects"), "utf8");
+    var redirectLines = redirectsText
+      .split(/\r?\n/)
+      .map(function (l) {
+        return l.trim();
+      })
+      .filter(function (l) {
+        return l && !l.startsWith("#");
+      });
+    var redirectSet = new Set(redirectLines);
+
+    // Cloudflare _redirects limits: <= 2000 static, <= 100 dynamic, <= 1000 chars/line.
+    var dynamicCount = 0;
+    var staticCount = 0;
+    var longRedirectLines = [];
+    redirectLines.forEach(function (line) {
+      if (line.length > 1000) longRedirectLines.push(line);
+      var from = line.split(/\s+/)[0] || "";
+      if (from.indexOf("*") !== -1 || from.indexOf(":") !== -1) dynamicCount++;
+      else staticCount++;
+    });
+    if (staticCount <= 2000 && dynamicCount <= 100) {
+      ok(
+        "_redirects stays within Cloudflare limits (" +
+          staticCount +
+          " static, " +
+          dynamicCount +
+          " dynamic)"
       );
-      if (ruleRe.test(netlifyText)) {
-        ok("/" + f + " has an explicit 404 rule in netlify.toml");
+    } else {
+      fail(
+        "_redirects exceeds Cloudflare limits",
+        staticCount + " static (max 2000), " + dynamicCount + " dynamic (max 100)"
+      );
+    }
+    if (longRedirectLines.length === 0) {
+      ok("_redirects lines all stay within Cloudflare 1000-character limit");
+    } else {
+      fail(
+        "_redirects has lines exceeding Cloudflare 1000-character limit",
+        longRedirectLines.length + " line(s) > 1000 chars"
+      );
+    }
+
+    [
+      "/ /index.html 200",
+      "/index.html / 301",
+      "/admin /admin/ 301",
+      "/admin/ /admin/index.html 200",
+      "/safety /safety.html 200",
+      "/order-status.html /orders.html 301",
+      "/order-status /orders.html 301"
+    ].forEach(function (rule) {
+      if (redirectSet.has(rule)) {
+        ok("_redirects has rule: " + rule);
       } else {
         fail(
-          "/" + f + " is not blocked on Netlify",
-          "add it to BLOCKED_PATHS in scripts/build-security-headers.js and rebuild"
+          "_redirects missing required rule",
+          rule + " -- re-run npm run build-security-headers"
         );
       }
     });
-  } catch (e) {
-    fail("top-level .md block-rule check", e.message);
-  }
 
-  /* ---------- 10b) Netlify HTML post-processing is off, and every
-   extensionless twin 301s to its canonical .html (audit C: C1, M8, L6)
-   ----------------------------------------------------------------------
-   Netlify's deploy-time rewriter re-serialised attributes with single
-   quotes, so `aria-label="Y'allternative Living home"` was truncated at
-   the apostrophe and the site's primary home link announced as "Y" on all
-   36 pages. Nothing in this repo could see it: the committed bytes were
-   correct and axe's link-name rule passes as long as SOME name exists.
-   The only place that failure is visible from here is the config that
-   switches the rewriter off, so assert it. */
-  section("Netlify HTML post-processing off + clean-URL 301s (netlify.toml)");
-  try {
-    var procToml = fs.readFileSync(path.join(ROOT, "netlify.toml"), "utf8");
-    if (/\[build\.processing\.html\]\s*\n\s*pretty_urls\s*=\s*false/.test(procToml)) {
-      ok("netlify.toml sets [build.processing.html] pretty_urls = false");
-    } else {
-      fail(
-        "netlify.toml does not disable Netlify's HTML rewriter",
-        "add [build.processing.html] pretty_urls = false to the template in scripts/build-security-headers.js"
-      );
+    var journalOnForRedirects = true;
+    try {
+      journalOnForRedirects = !!(
+        JSON.parse(fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8")).site || {}
+      ).enableJournal;
+    } catch (e) {
+      void e;
     }
-    /* Netlify end-of-serviced Asset Optimization on 2023-10-17. Writing the
-     dead switch would read as a working guard that guards nothing -- the
-     exact failure mode AGENTS.md calls "checks that stop checking". */
-    if (/^[^#\n]*\bskip_processing\s*=/m.test(procToml)) {
-      fail(
-        "netlify.toml writes the retired skip_processing key",
-        "Netlify removed that feature in 2023; pretty_urls = false is the live switch"
-      );
-    } else {
-      ok("netlify.toml does not write the retired skip_processing no-op");
-    }
-
     var shippedPages = fs.readdirSync(ROOT).filter(function (f) {
       return /\.html$/.test(f);
     });
-    shippedPages = shippedPages.concat(generatedPages("products"), generatedPages("journal"));
-    /* index.html's canonical is the extensionless "/" (nothing to redirect to),
-     safety.html keeps its printed-on-the-packaging status=200 rewrite, and
-     404.html is asserted separately below with status 404. */
-    var redirectSkip = ["index.html", "safety.html", "404.html"];
+    shippedPages = shippedPages.concat(
+      generatedPages("products"),
+      journalOnForRedirects ? generatedPages("journal") : []
+    );
+    var redirectSkip = ["index.html", "safety.html", "404.html", "order-status.html"];
+    if (!journalOnForRedirects) redirectSkip.push("journal.html");
     var wantRedirects = shippedPages.filter(function (f) {
       return redirectSkip.indexOf(f) === -1;
     });
@@ -1901,56 +2033,40 @@ async function runFullQa() {
     } else {
       var missingRedirects = wantRedirects.filter(function (rel) {
         var clean = "/" + rel.replace(/\.html$/, "");
-        var re = new RegExp(
-          '\\[\\[redirects\\]\\]\\s*\\n\\s*from = "' +
-            clean.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +
-            '"\\s*\\n\\s*to = "/' +
-            rel.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +
-            '"\\s*\\n\\s*status = 301\\s*\\n\\s*force = true'
-        );
-        return !re.test(procToml);
+        return !redirectSet.has(clean + " /" + rel + " 301");
       });
       if (missingRedirects.length === 0) {
-        ok("all " + wantRedirects.length + " extensionless twins 301 to their canonical .html");
+        ok(
+          "all " +
+            wantRedirects.length +
+            " extensionless twins 301 to their canonical .html in _redirects"
+        );
       } else {
         fail(
-          "netlify.toml is missing clean-URL 301s",
+          "_redirects is missing clean-URL 301s",
           missingRedirects.join(", ") + " -- re-run npm run build-security-headers"
         );
       }
     }
-    var rootIndexRedirectRe =
-      /\[\[redirects\]\]\s*\n\s*from = "\/index\.html"\s*\n\s*to = "\/"\s*\n\s*status = 301\s*\n\s*force = true/;
-    if (rootIndexRedirectRe.test(procToml)) {
-      ok("/index.html is configured to 301 (force = true) to canonical /");
-    } else {
-      fail(
-        "netlify.toml is missing forced 301 redirect from /index.html to /",
-        'include ["/index.html", "/"] in cleanUrlRedirects() and re-run npm run build-security-headers'
-      );
-    }
-    /* A catch-all here would sit in the same ordered list as the /api/* proxy
-     that carries the entire money path. Never generate one. */
-    if (/from = "\/\*"/.test(procToml)) {
-      fail(
-        'netlify.toml carries a catch-all from = "/*" redirect',
-        "it can shadow the /api/* Cloudflare Worker proxy -- use explicit per-page rules"
-      );
-    } else {
-      ok("no catch-all redirect that could shadow the /api/* checkout proxy");
-    }
 
-    ["/404", "/404.html"].forEach(function (p) {
-      var re = new RegExp(
-        '\\[\\[redirects\\]\\]\\s*\\n\\s*from = "' +
-          p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +
-          '"\\s*\\n\\s*to = "/404\\.html"\\s*\\n\\s*status = 404'
-      );
-      if (re.test(procToml)) ok(p + " is configured to answer HTTP 404, not 200");
-      else fail(p + " still answers 200", "add a status = 404 rule for it");
+    var hasCatchAll = redirectLines.some(function (l) {
+      return /^\/\*\s/.test(l);
     });
+    var hasProductsSplat = redirectLines.some(function (l) {
+      return /^\/products\/\*\s/.test(l);
+    });
+    var has404Status = redirectLines.some(function (l) {
+      return /\s404(\s|$)/.test(l);
+    });
+    if (!hasCatchAll) ok("_redirects has no /* catch-all rule");
+    else fail("_redirects carries a /* catch-all rule", "forbidden on Cloudflare Workers");
+    if (!hasProductsSplat)
+      ok("_redirects has no /products/* splat (handled by site-worker/index.js)");
+    else fail("_redirects carries a /products/* splat", "handled in site-worker/index.js instead");
+    if (!has404Status) ok("_redirects uses no status 404 rules (handled by site-worker/index.js)");
+    else fail("_redirects uses status 404", "Cloudflare _redirects does not support 404 status");
   } catch (e) {
-    fail("netlify.toml post-processing / clean-URL check", e.message);
+    fail("wrangler.toml / _redirects check", e.message);
   }
 
   /* ---------- 10c) brand link + nav label are serializer-proof (C1, N3) ----- */
@@ -3652,36 +3768,41 @@ async function runFullQa() {
       });
   }
 
-  /* ---------- 22) Admin CSP (/admin/*) stays in sync across both header
-   configs (mirrors section 10's check for the main-site CSP) ---------- */
-  section("Admin CSP (/admin/*) configs (_headers / netlify.toml)");
-  function extractHeadersFileAdminCSP() {
+  /* ---------- 22) Admin CSP (/admin/*) in _headers + Sveltia pin parity ---------- */
+  section("Admin CSP (/admin/*) config (_headers)");
+  function extractHeadersFileAdminBlock() {
     var text = fs.readFileSync(path.join(ROOT, "_headers"), "utf8");
-    var m = text.match(/\/admin\/\*\s*\n\s*Content-Security-Policy:\s*(.+)/);
+    var m = text.match(/\/admin\/\*\s*\n((?:[ \t]+[^\n]*(?:\n|$))*)/);
+    return m ? m[1] : "";
+  }
+  function extractHeadersFileAdminCSP() {
+    var block = extractHeadersFileAdminBlock();
+    var m = block.match(/^[ \t]+Content-Security-Policy:\s*(.+)/m);
     return m ? m[1].trim() : null;
   }
-  function extractNetlifyAdminCSP() {
-    var text = fs.readFileSync(path.join(ROOT, "netlify.toml"), "utf8");
-    var section2 = text.split(/for\s*=\s*"\/admin\/\*"/)[1];
-    if (!section2) return null;
-    var m = section2.match(/Content-Security-Policy\s*=\s*"((?:[^"\\]|\\.)*)"/);
-    return m ? m[1].replace(/\\"/g, '"') : null;
-  }
   try {
+    var adminBlock = extractHeadersFileAdminBlock();
     var adminCspHeaders = extractHeadersFileAdminCSP();
-    var adminCspNetlify = extractNetlifyAdminCSP();
-    if (!adminCspHeaders || !adminCspNetlify) {
+    if (!adminCspHeaders) {
       fail(
-        "could not extract /admin/* CSP from both files",
+        "could not extract /admin/* CSP from _headers",
         "run npm run build-security-headers first"
       );
-    } else if (adminCspHeaders === adminCspNetlify) {
-      ok("_headers and netlify.toml all carry the identical /admin/* CSP");
+    } else {
+      ok("_headers carries the /admin/* Content-Security-Policy");
+    }
+    if (/^[ \t]+!\s*Content-Security-Policy\s*$/m.test(adminBlock)) {
+      ok("_headers /admin/* detaches inherited Content-Security-Policy");
     } else {
       fail(
-        "/admin/* CSP drift between header configs",
-        "_headers != netlify.toml -- run npm run build-security-headers to resync"
+        "_headers /admin/* detaches inherited Content-Security-Policy",
+        "missing '! Content-Security-Policy'"
       );
+    }
+    if (/^[ \t]+!\s*Referrer-Policy\s*$/m.test(adminBlock)) {
+      ok("_headers /admin/* detaches inherited Referrer-Policy");
+    } else {
+      fail("_headers /admin/* detaches inherited Referrer-Policy", "missing '! Referrer-Policy'");
     }
     if (adminCspHeaders && cspHeaders && adminCspHeaders === cspHeaders) {
       fail(
@@ -3703,8 +3824,7 @@ async function runFullQa() {
         ok(
           sveltiaPinsLib.SVELTIA_PINS_MANIFEST_REL +
             " matches local @sveltia/cms@" +
-            sveltiaPins.version +
-            " (safe for Netlify --omit=dev)"
+            sveltiaPins.version
         );
       } else {
         fail(
@@ -3791,30 +3911,6 @@ async function runFullQa() {
       } else {
         headersPinCheck.errors.forEach(function (errMsg) {
           fail("_headers /admin/* CSP Sveltia pin parity", errMsg + " -- run npm run sync-sveltia");
-        });
-      }
-    }
-
-    if (adminCspNetlify) {
-      var netlifyPinCheck = sveltiaPinsLib.verifyAdminCspPins(
-        adminCspNetlify,
-        sveltiaPins,
-        "netlify.toml"
-      );
-      if (netlifyPinCheck.ok) {
-        ok(
-          "netlify.toml /admin/* CSP matches @sveltia/cms@" +
-            sveltiaPins.version +
-            " and all " +
-            sveltiaPinsLib.TRANSITIVE_UNPKG_PACKAGES.length +
-            " transitive unpkg.com pins"
-        );
-      } else {
-        netlifyPinCheck.errors.forEach(function (errMsg) {
-          fail(
-            "netlify.toml /admin/* CSP Sveltia pin parity",
-            errMsg + " -- run npm run sync-sveltia"
-          );
         });
       }
     }
@@ -4681,68 +4777,32 @@ async function runFullQa() {
    generator that emits the rule) and netlify.toml (the generated output).
    A mismatch has no visible symptom until a real shopper clicks Checkout and
    gets a 404, so it gets asserted rather than trusted. */
-  /* ---------- Deploy build omits devDependencies and declares deploy tools ----------
-   scripts/optimize-images.js (requiring sharp) and scripts/minify-assets.js
-   (requiring esbuild) run during every Netlify deploy. Netlify sets
-   NPM_FLAGS = "--omit=dev" so cache-miss deploys skip local devDependencies
-   (eslint, puppeteer, playwright, etc.). For that to work, both sharp and
-   esbuild MUST live in package.json's dependencies -- if sharp drifts back to
-   devDependencies, optimize-images.js degrades silently and ships unoptimized
-   photos; if esbuild drifts back, minify-assets.js fails the deploy. */
-  section("Deploy config omits devDependencies and declares deploy build tools");
+  /* ---------- Deploy config declares deploy tools and builds dist/ ---------- */
+  section("Deploy config (wrangler.toml + deploy-site.js) and deploy build tools");
   try {
-    var netlifyToml = fs.readFileSync(path.join(ROOT, "netlify.toml"), "utf8");
+    var deployWrangler = fs.readFileSync(path.join(ROOT, "wrangler.toml"), "utf8");
+    var deploySiteSrc = fs.readFileSync(path.join(ROOT, "scripts/deploy-site.js"), "utf8");
     var pkgJson = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
     var pkgDeps =
       pkgJson && pkgJson.dependencies && typeof pkgJson.dependencies === "object"
         ? pkgJson.dependencies
         : {};
-    /* Read the build command itself, not the whole file. A bare
-     indexOf("optimize-images.js") is satisfied by any comment that merely
-     mentions the script -- including the one this file's own generator writes
-     above [build.environment] -- so it would pass on a config whose build
-     command had lost the optimizer entirely. */
-    var buildCommandMatch = /^\s*command\s*=\s*"([^"]*)"/m.exec(netlifyToml);
-    var buildCommand = buildCommandMatch ? buildCommandMatch[1] : "";
-    if (!buildCommandMatch) {
-      fail("netlify.toml declares a [build] command", 'no command = "..." line found');
-    } else {
-      if (buildCommand.indexOf("optimize-images.js") === -1) {
-        /* This branch used to pass, on the reasoning that a build with no image
-         optimizer has no dependency to guarantee. That let the guard switch
-         itself off exactly when it mattered: scripts/build-security-headers.js
-         regenerates netlify.toml, its template had dropped optimize-images.js,
-         and so running the documented pipeline step took image optimization off
-         the deploy while this check still reported green. The optimizer is
-         supposed to be in the build -- its absence is the failure. */
-        fail(
-          "netlify.toml runs the image optimizer",
-          "optimize-images.js is missing from the build command, so new photos " +
-            "deploy without AVIF/WebP variants"
-        );
-      } else {
-        ok("netlify.toml [build] command runs optimize-images.js");
-      }
 
-      if (buildCommand.indexOf("minify-assets.js") === -1) {
-        fail(
-          "netlify.toml runs the asset minifier",
-          "minify-assets.js is missing from the build command, so JS/CSS deploy unminified"
-        );
-      } else {
-        ok("netlify.toml [build] command runs minify-assets.js");
-      }
+    if (/^\s*directory\s*=\s*"\.\/dist"/m.test(deployWrangler)) {
+      ok('wrangler.toml sets assets directory = "./dist"');
+    } else {
+      fail('wrangler.toml sets assets directory = "./dist"', "missing or changed");
     }
 
-    if (/^\s*NPM_FLAGS\s*=\s*"[^"]*--omit=dev/m.test(netlifyToml)) {
-      ok('netlify.toml sets NPM_FLAGS = "--omit=dev" to skip devDependencies on deploy');
-    } else {
-      fail(
-        'netlify.toml sets NPM_FLAGS = "--omit=dev"',
-        'expected an active NPM_FLAGS = "--omit=dev" setting in [build.environment] ' +
-          "so Netlify skips unused devDependencies"
-      );
-    }
+    var optIdx = deploySiteSrc.indexOf("optimize-images.js");
+    var prepIdx = deploySiteSrc.indexOf("prepare-publish.js");
+    var minIdx = deploySiteSrc.indexOf("minify-assets.js");
+    if (optIdx !== -1) ok("scripts/deploy-site.js runs optimize-images.js");
+    else fail("scripts/deploy-site.js runs optimize-images.js", "missing from deploy pipeline");
+    if (prepIdx !== -1) ok("scripts/deploy-site.js runs prepare-publish.js");
+    else fail("scripts/deploy-site.js runs prepare-publish.js", "missing from deploy pipeline");
+    if (minIdx !== -1) ok("scripts/deploy-site.js runs minify-assets.js");
+    else fail("scripts/deploy-site.js runs minify-assets.js", "missing from deploy pipeline");
 
     var requiredDeployDeps = ["sharp", "esbuild"];
     var missingDeployDeps = requiredDeployDeps.filter(function (dep) {
@@ -4753,69 +4813,46 @@ async function runFullQa() {
     } else {
       fail(
         "package.json declares deploy build tools in dependencies",
-        "missing from package.json dependencies: " +
-          missingDeployDeps.join(", ") +
-          ' (required when Netlify runs with NPM_FLAGS="--omit=dev")'
+        "missing from package.json dependencies: " + missingDeployDeps.join(", ")
       );
     }
   } catch (e) {
-    fail("netlify.toml deploy dependency check", e.message);
+    fail("deploy config / dependency check", e.message);
   }
 
-  section("Checkout proxy (cart.js -> netlify.toml -> Cloudflare Worker)");
+  section("Checkout API routing (cart.js -> workers/wrangler.toml -> Cloudflare Worker)");
   try {
     var cartSrc = fs.readFileSync(path.join(ROOT, "assets/js/cart.js"), "utf8");
     var cartMatch = cartSrc.match(/CHECKOUT_URL\s*=\s*"([^"]+)"/);
-    var netlifySrc = fs.readFileSync(path.join(ROOT, "netlify.toml"), "utf8");
-    // The Worker answers every /api/* route, so the proxy is a wildcard rule.
-    // Find the /api/* wildcard proxy block (the BLOCKED_PATHS 404 rules come first).
-    var redirectMatch = netlifySrc.match(
-      /\[\[redirects\]\]\s*\n\s*from\s*=\s*"(\/api\/\*)"[\s\S]*?to\s*=\s*"([^"]+)"[\s\S]*?status\s*=\s*(\d+)/
-    );
+    var workerWrangler = fs.readFileSync(path.join(ROOT, "workers/wrangler.toml"), "utf8");
 
     if (!cartMatch) {
       fail("cart.js declares a CHECKOUT_URL");
-    } else if (!redirectMatch) {
-      fail("netlify.toml has a [[redirects]] rule for /api/*", "none found");
+    } else if (cartMatch[1].indexOf("/api/") === 0) {
+      ok("cart.js CHECKOUT_URL uses same-origin /api/ prefix (" + cartMatch[1] + ")");
     } else {
-      var proxyPrefix = redirectMatch[1].replace(/\*$/, "");
-      if (cartMatch[1].indexOf(proxyPrefix) === 0) {
-        ok(
-          "netlify.toml proxies the prefix cart.js posts under (" +
-            cartMatch[1] +
-            " via " +
-            redirectMatch[1] +
-            ")"
-        );
-      } else {
-        fail(
-          "netlify.toml proxy prefix covers cart.js CHECKOUT_URL",
-          "cart.js posts to " + cartMatch[1] + ", netlify.toml proxies " + redirectMatch[1]
-        );
-      }
+      fail("cart.js CHECKOUT_URL starts with /api/", "found " + cartMatch[1]);
+    }
 
-      // status 200 is a proxy; 301/302 would send the browser cross-origin to
-      // workers.dev, where the CSP's connect-src 'self' blocks it and the POST
-      // body is dropped on the redirect.
-      if (redirectMatch[3] === "200") {
-        ok("checkout rule is a proxy (status 200), not a redirect");
-      } else {
-        fail("checkout rule is a proxy (status 200)", "found status " + redirectMatch[3]);
-      }
+    if (/pattern\s*=\s*"yallternativeliving\.com\/api\/\*"/.test(workerWrangler)) {
+      ok("workers/wrangler.toml declares yallternativeliving.com/api/* route");
+    } else {
+      fail(
+        "workers/wrangler.toml declares yallternativeliving.com/api/* route",
+        "missing zone route"
+      );
+    }
 
-      // :splat forwards the matched remainder (/checkout, /gift-card-balance,
-      // ...) to the Worker, which accepts paths with or without the /api prefix.
-      if (/^https:\/\/[^/]+\.workers\.dev\/:splat$/.test(redirectMatch[2])) {
-        ok("API proxy targets a Cloudflare workers.dev host over https and forwards :splat");
-      } else {
-        fail(
-          "API proxy targets a workers.dev host over https with :splat",
-          "found " + redirectMatch[2]
-        );
-      }
+    if (/compatibility_flags\s*=\s*\[[^\]]*"global_fetch_strictly_public"/.test(workerWrangler)) {
+      ok('workers/wrangler.toml enables compatibility_flags = ["global_fetch_strictly_public"]');
+    } else {
+      fail(
+        'workers/wrangler.toml enables "global_fetch_strictly_public"',
+        "required so same-zone fetches hit yallternative-site instead of Error 1042"
+      );
     }
   } catch (e) {
-    fail("checkout proxy wiring", e.message);
+    fail("checkout API routing check", e.message);
   }
 
   /* ---------- Feature flags: content.json stays the single source of truth ----------
@@ -7485,14 +7522,12 @@ async function runFullQa() {
       );
     }
 
-    var netlifyToml = fs.readFileSync(path.join(ROOT, "netlify.toml"), "utf8");
-    if (
-      /from = "\/safety"[\s\S]{0,80}to = "\/safety\.html"[\s\S]{0,40}status = 200/.test(netlifyToml)
-    ) {
-      ok("netlify.toml rewrites /safety to /safety.html (200, not a redirect)");
+    var redirectsSrc = fs.readFileSync(path.join(ROOT, "_redirects"), "utf8");
+    if (/^\/safety\s+\/safety\.html\s+200$/m.test(redirectsSrc)) {
+      ok("_redirects rewrites /safety to /safety.html (200, not a redirect)");
     } else {
       fail(
-        "netlify.toml has no /safety rewrite",
+        "_redirects has no /safety rewrite",
         "that path is PRINTED ON THE PACKAGING and cannot 404 -- see build-security-headers.js"
       );
     }
@@ -7661,38 +7696,36 @@ async function runFullQa() {
    .js adds a 404 rule for both while the flag is off. Assert the two agree,
    in both directions: a flag flipped on with the rules still in place would
    take the journal down silently, which is the worse failure of the two. */
-  section("journal gate matches the emitted redirect rules");
+  section("journal gate matches prepare-publish.js and _redirects");
   (function checkJournalGate() {
-    var tomlPath = path.join(ROOT, "netlify.toml");
-    if (!fs.existsSync(tomlPath)) {
-      fail("netlify.toml", "missing -- run npm run build-security-headers");
+    var redirectsPath = path.join(ROOT, "_redirects");
+    if (!fs.existsSync(redirectsPath)) {
+      fail("_redirects", "missing -- run npm run build-security-headers");
       return;
     }
-    var toml = fs.readFileSync(tomlPath, "utf8");
-    var jsonPath = path.join(ROOT, "assets/data/content.json");
-    var enabled;
-    try {
-      enabled = !!(JSON.parse(fs.readFileSync(jsonPath, "utf8")).site || {}).enableJournal;
-    } catch (e) {
-      fail("content.json", "unreadable: " + e.message);
-      return;
-    }
-    ["/journal.html", "/feed.xml", "/journal/*"].forEach(function (p404) {
-      var blocked = toml.indexOf('from = "' + p404 + '"') !== -1;
-      if (enabled && blocked) {
-        fail(
-          "journal is enabled but " + p404 + " is 404'd in netlify.toml",
-          "re-run npm run build-security-headers"
-        );
-      } else if (!enabled && !blocked) {
-        fail(
-          "journal is disabled but " + p404 + " is still served",
-          "re-run npm run build-security-headers"
-        );
+    var redirects = fs.readFileSync(redirectsPath, "utf8");
+    var prepMod = require("./prepare-publish.js");
+    var enabled = prepMod.isJournalEnabled(ROOT);
+    ["journal", "journal.html", "feed.xml"].forEach(function (entry) {
+      if (prepMod.JOURNAL_GATED_ENTRIES.indexOf(entry) !== -1) {
+        ok("prepare-publish.js gates " + entry + " via JOURNAL_GATED_ENTRIES");
       } else {
-        ok(p404 + " matches site.enableJournal=" + enabled + (blocked ? " (404'd)" : " (served)"));
+        fail("prepare-publish.js gates " + entry, "missing from JOURNAL_GATED_ENTRIES");
       }
     });
+    var hasJournalRedirect = /^\/journal(\/|\s)/m.test(redirects);
+    if (!enabled && hasJournalRedirect) {
+      fail(
+        "journal is disabled but _redirects still contains /journal rules",
+        "re-run npm run build-security-headers"
+      );
+    } else {
+      ok(
+        "_redirects matches site.enableJournal=" +
+          enabled +
+          (hasJournalRedirect ? " (journal redirects present)" : " (no /journal rules)")
+      );
+    }
   })();
 
   section("security.txt (RFC 9116)");
@@ -7838,8 +7871,8 @@ async function runFullQa() {
   /* ---------- Milestone 4: Self-Hosted Localization Suite & Static QA Invariants ---------- */
   section("Milestone 4: Self-Hosted Localization Suite & Static QA Invariants");
   (function checkLocalizationInvariants() {
-    // 1. Zero Google Translate domains in deploy configs (_headers, netlify.toml)
-    var deployFiles = ["_headers", "netlify.toml"];
+    // 1. Zero Google Translate domains in deploy configs (_headers)
+    var deployFiles = ["_headers"];
     var forbiddenDomains = [
       "translate.google.com",
       "translate.googleapis.com",
@@ -7861,17 +7894,16 @@ async function runFullQa() {
       });
     });
 
-    // 2. CSP byte-parity between _headers and netlify.toml
+    // 2. Main CSP present in _headers (single source of truth)
     try {
       var cspHeaders = extractHeadersFileCSP();
-      var cspNetlify = extractNetlifyCSP();
-      if (cspHeaders && cspHeaders === cspNetlify) {
-        ok("M4: CSP byte-parity strictly maintained across _headers and netlify.toml");
+      if (cspHeaders) {
+        ok("M4: main CSP present in _headers");
       } else {
-        fail("M4: CSP drift detected between _headers and netlify.toml");
+        fail("M4: main CSP missing from _headers");
       }
     } catch (e) {
-      fail("M4: CSP byte-parity check failed", e.message);
+      fail("M4: CSP check failed", e.message);
     }
 
     // 3. Zero legacy Google Translate CSS rules in assets/css/*.css

@@ -169,7 +169,7 @@ assert(
    picks the probe up through SECURITY_HEADERS_EXTRA_PAGES instead. */
 const probeDir = fs.mkdtempSync(path.join(os.tmpdir(), "csp-baseline-probe-"));
 const tempPage = path.join(probeDir, "__csp-baseline-test.html");
-const outputs = ["_headers", "netlify.toml"].map((f) => ({
+const outputs = ["_headers", "_redirects"].map((f) => ({
   file: f,
   before: fs.readFileSync(path.join(ROOT, f), "utf8")
 }));
@@ -254,25 +254,37 @@ function parseCspDirectives(csp) {
 
 function extractHeadersCsp(headersText, routePattern) {
   const match = headersText.match(
-    new RegExp(routePattern + "\\s*\\n\\s*Content-Security-Policy:\\s*(.+)")
+    new RegExp(
+      routePattern + "\\s*\\n(?:[ \\t]+[^\\n]*\\n)*?[ \\t]+Content-Security-Policy:\\s*(.+)"
+    )
   );
   return match ? match[1].trim() : null;
 }
 
-function extractNetlifyCsp(tomlText, routeFor) {
-  const parts = tomlText.split(new RegExp('^\\s*for\\s*=\\s*"' + routeFor + '"', "m"));
-  if (parts.length < 2) return null;
-  const block = parts[1].split(/^\[\[headers\]\]/m)[0];
-  const match = block.match(/Content-Security-Policy\s*=\s*"((?:[^"\\]|\\.)*)"/);
-  return match ? match[1].replace(/\\"/g, '"') : null;
-}
-
 const headersText = fs.readFileSync(path.join(ROOT, "_headers"), "utf8");
-const netlifyText = fs.readFileSync(path.join(ROOT, "netlify.toml"), "utf8");
+const redirectsText = fs.readFileSync(path.join(ROOT, "_redirects"), "utf8");
+
+assert(!fs.existsSync(path.join(ROOT, "netlify.toml")), "retired netlify.toml is absent");
+assert(
+  /\/admin\/\*\s*\n(?:[ \t]+[^\n]*\n)*?[ \t]+!\s*Content-Security-Policy\b/m.test(headersText),
+  "_headers /admin/* detaches inherited Content-Security-Policy"
+);
+assert(
+  /\/admin\/\*\s*\n(?:[ \t]+[^\n]*\n)*?[ \t]+!\s*Referrer-Policy\b/m.test(headersText),
+  "_headers /admin/* detaches inherited Referrer-Policy"
+);
+assert(
+  !/\s404(\s|$)/m.test(
+    redirectsText
+      .split(/\r?\n/)
+      .filter((l) => l.trim() && !l.trim().startsWith("#"))
+      .join("\n")
+  ),
+  "_redirects contains no 404 status rules"
+);
 
 const adminCspSources = [
-  { name: "_headers", value: extractHeadersCsp(headersText, "\\/admin\\/\\*") },
-  { name: "netlify.toml", value: extractNetlifyCsp(netlifyText, "\\/admin\\/\\*") }
+  { name: "_headers", value: extractHeadersCsp(headersText, "\\/admin\\/\\*") }
 ];
 
 adminCspSources.forEach(({ name, value }) => {
@@ -295,10 +307,7 @@ adminCspSources.forEach(({ name, value }) => {
   );
 });
 
-const publicCspSources = [
-  { name: "_headers", value: extractHeadersCsp(headersText, "^\\/\\*") },
-  { name: "netlify.toml", value: extractNetlifyCsp(netlifyText, "\\/\\*") }
-];
+const publicCspSources = [{ name: "_headers", value: extractHeadersCsp(headersText, "^\\/\\*") }];
 
 publicCspSources.forEach(({ name, value }) => {
   assert(typeof value === "string" && value.length > 0, `${name} defines a public /* CSP`);
@@ -348,7 +357,6 @@ console.log("\nTesting cms-publish.yml workflow wiring...");
 }
 
 const committedHeaders = fs.readFileSync(path.join(ROOT, "_headers"), "utf8");
-const committedToml = fs.readFileSync(path.join(ROOT, "netlify.toml"), "utf8");
 assert(
   /\/assets\/img-optimized\/\*\s*\n\s*Cache-Control:\s*public, max-age=31536000, immutable/.test(
     committedHeaders
@@ -356,10 +364,14 @@ assert(
   "_headers serves /assets/img-optimized/* with immutable Cache-Control"
 );
 assert(
-  /for = "\/assets\/img-optimized\/\*"\s*\n\s*\[headers\.values\]\s*\n\s*Cache-Control = "public, max-age=31536000, immutable"/.test(
-    committedToml
+  /\/assets\/css\/\*\s*\n\s*Cache-Control:\s*public, max-age=0, must-revalidate/.test(
+    committedHeaders
   ),
-  "netlify.toml serves /assets/img-optimized/* with immutable Cache-Control"
+  "_headers serves /assets/css/* with must-revalidate Cache-Control"
+);
+assert(
+  /\/sw\.js\s*\n\s*Cache-Control:\s*public, max-age=0, must-revalidate/.test(committedHeaders),
+  "_headers serves /sw.js with must-revalidate Cache-Control"
 );
 
 if (failed > 0) {

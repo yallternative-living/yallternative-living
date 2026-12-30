@@ -16,9 +16,9 @@
  *
  * It used to regenerate every time and skip the write when the new bytes
  * equalled the old ones. That holds on one machine and nowhere else: the same
- * logo through the same pinned sharp resizes to different PIXELS on Netlify's
- * Linux x64 than on the macOS arm64 the committed icons came from (up to 49
- * levels apart on edge pixels, measured 2026-12-10). Both icons are in
+ * logo through the same pinned sharp resizes to different PIXELS on Linux x64
+ * CI than on the macOS arm64 the committed icons came from (up to 49 levels
+ * apart on edge pixels, measured 2026-12-10). Both icons are in
  * sw.js's precache list, whose contents name the cache, so every deploy
  * shipped a CACHE_NAME that `main` did not have and the deploy check in
  * AGENTS.md ("live sw.js CACHE_NAME equals main's") could never pass.

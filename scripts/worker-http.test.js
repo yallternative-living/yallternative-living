@@ -49,8 +49,10 @@ async function runWorkerHttpTests() {
 
   // resolveSiteOrigin: trims whitespace, strips trailing slashes, falls back to ALLOWED_ORIGINS[0]
   eq(
-    resolveSiteOrigin({ SITE_ORIGIN: "https://staging--yallternativeliving.netlify.app" }),
-    "https://staging--yallternativeliving.netlify.app",
+    resolveSiteOrigin({
+      SITE_ORIGIN: "https://yallternative-site-staging.y-allternative-living.workers.dev"
+    }),
+    "https://yallternative-site-staging.y-allternative-living.workers.dev",
     "resolveSiteOrigin returns configured env.SITE_ORIGIN"
   );
   eq(
@@ -413,37 +415,25 @@ async function runWorkerHttpTests() {
   );
   eq(bearerToken(req({})), "", "bearerToken returns empty string when header is absent");
 
-  // Through Netlify: Netlify appends the shopper, Cloudflare appends Netlify.
+  // Direct to Cloudflare Workers: CF-Connecting-IP is always trusted directly,
+  // ignoring caller-controlled or upstream X-Forwarded-For entries.
   eq(
     clientIp(
       req({ "X-Forwarded-For": "203.0.113.5, 198.51.100.20", "CF-Connecting-IP": "198.51.100.20" })
     ),
-    "203.0.113.5",
-    "the entry before Cloudflare's own append is the client"
+    "198.51.100.20",
+    "CF-Connecting-IP wins directly over X-Forwarded-For"
   );
   eq(
     clientIp(
       req({
         "X-Forwarded-For": "1.2.3.4, 203.0.113.5, 198.51.100.20",
-        "CF-Connecting-IP": "198.51.100.20"
+        "CF-Connecting-IP": "203.0.113.99"
       })
     ),
-    "203.0.113.5",
-    "a caller-prepended entry is ignored in favour of the hop Netlify added"
+    "203.0.113.99",
+    "CF-Connecting-IP always takes precedence even when X-Forwarded-For holds other entries"
   );
-  eq(
-    clientIp(
-      req({
-        "X-Forwarded-For": "   1.2.3.4 ,203.0.113.5 , 198.51.100.20 ",
-        "CF-Connecting-IP": "198.51.100.20"
-      })
-    ),
-    "203.0.113.5",
-    "whitespace around entries does not matter"
-  );
-
-  // Direct to the Cloudflare route: nothing left after the strip, so the
-  // address Cloudflare itself saw is the key.
   eq(
     clientIp(req({ "X-Forwarded-For": "203.0.113.5", "CF-Connecting-IP": "203.0.113.5" })),
     "203.0.113.5",
@@ -451,28 +441,36 @@ async function runWorkerHttpTests() {
   );
   eq(clientIp(req({ "CF-Connecting-IP": "203.0.113.5" })), "203.0.113.5", "...with no XFF at all");
 
-  // No Cloudflare header (unit tests, local dev): the last XFF entry.
+  // No Cloudflare header (unit tests, local dev): the last valid XFF entry.
   eq(clientIp(req({ "X-Forwarded-For": "203.0.113.5" })), "203.0.113.5", "single XFF entry");
   eq(
     clientIp(req({ "X-Forwarded-For": "1.2.3.4, 203.0.113.5" })),
     "203.0.113.5",
     "last XFF entry without a Cloudflare header"
   );
+  eq(
+    clientIp(req({ "X-Forwarded-For": "   1.2.3.4 , 203.0.113.5  " })),
+    "203.0.113.5",
+    "whitespace around XFF fallback entries does not matter"
+  );
   eq(clientIp(req({})), "unknown", "nothing at all is 'unknown', never empty");
 
-  // Oversized entries cannot be used as a key.
+  // Oversized entries cannot be used as a fallback key.
   const long = "x".repeat(60);
   eq(
-    clientIp(
-      req({ "X-Forwarded-For": `${long}, 203.0.113.5`, "CF-Connecting-IP": "198.51.100.20" })
-    ),
+    clientIp(req({ "X-Forwarded-For": `${long}, 203.0.113.5` })),
     "203.0.113.5",
-    "an over-long entry is skipped"
+    "an over-long XFF entry is skipped"
+  );
+  eq(
+    clientIp(req({ "X-Forwarded-For": long })),
+    "unknown",
+    "only over-long XFF entries return unknown when CF-Connecting-IP is absent"
   );
   eq(
     clientIp(req({ "X-Forwarded-For": long, "CF-Connecting-IP": "198.51.100.20" })),
     "198.51.100.20",
-    "...and only over-long entries fall back to CF-Connecting-IP"
+    "CF-Connecting-IP is used directly regardless of over-long XFF entries"
   );
 
   // htmlResponse: default status, custom status, security headers, and optional CSP

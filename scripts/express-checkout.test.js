@@ -101,7 +101,7 @@ async function run() {
         );
 
         const newHeaders = fs.readFileSync(path.join(tmpDir, "_headers"), "utf8");
-        const newToml = fs.readFileSync(path.join(tmpDir, "netlify.toml"), "utf8");
+        const newRedirects = fs.readFileSync(path.join(tmpDir, "_redirects"), "utf8");
         assert(
           newHeaders.includes(
             'Permissions-Policy: geolocation=(), microphone=(), camera=(), usb=(), payment=(self "https://js.stripe.com" "https://checkout.stripe.com")'
@@ -109,13 +109,8 @@ async function run() {
           "_headers Permissions-Policy allows https://js.stripe.com and https://checkout.stripe.com"
         );
         assert(
-          newToml.includes(
-            'Permissions-Policy = \'geolocation=(), microphone=(), camera=(), usb=(), payment=(self "https://js.stripe.com" "https://checkout.stripe.com")\''
-          ) ||
-            newToml.includes(
-              'payment=(self \\"https://js.stripe.com\\" \\"https://checkout.stripe.com\\")'
-            ),
-          "netlify.toml Permissions-Policy allows Stripe origins"
+          /^\/safety\s+\/safety\.html\s+200$/m.test(newRedirects),
+          "_redirects generated with /safety rewrite"
         );
         assert(newHeaders.includes("https://js.stripe.com"), "_headers CSP includes js.stripe.com");
         assert(

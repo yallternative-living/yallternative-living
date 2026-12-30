@@ -557,94 +557,38 @@ console.log("\n1. scripts/qa-check.js --hygiene-only fixture tests");
   }
 }
 
-/* ---------- 2) netlify.toml [build] ignore command tests ---------- */
-console.log("\n2. netlify.toml [build] ignore command behavior");
+/* ---------- 2) Cloudflare Workers Static Assets & Worker config checks ---------- */
+console.log("\n2. Cloudflare Workers config invariants (wrangler.toml + workers/wrangler.toml)");
 
 {
-  const toml = fs.readFileSync(path.join(ROOT, "netlify.toml"), "utf8");
-  const match = /^\s*ignore\s*=\s*"([^"]+)"/m.exec(toml);
-  assert(Boolean(match), "netlify.toml defines a [build] ignore command");
-  const ignoreCmd = match ? match[1] : "";
+  assert(
+    !fs.existsSync(path.join(ROOT, "netlify.toml")),
+    "retired netlify.toml is absent from repository root"
+  );
 
-  function runIgnoreCmd(dir, cachedRef, commitRef) {
-    return spawnSync("/bin/sh", ["-c", ignoreCmd], {
-      cwd: dir,
-      env: Object.assign({}, process.env, {
-        CACHED_COMMIT_REF: cachedRef,
-        COMMIT_REF: commitRef
-      }),
-      encoding: "utf8"
-    });
-  }
+  const rootWrangler = fs.readFileSync(path.join(ROOT, "wrangler.toml"), "utf8");
+  assert(
+    /^\s*html_handling\s*=\s*"none"/m.test(rootWrangler),
+    'root wrangler.toml sets html_handling = "none"'
+  );
+  assert(
+    /^\s*not_found_handling\s*=\s*"none"/m.test(rootWrangler),
+    'root wrangler.toml sets not_found_handling = "none"'
+  );
+  assert(
+    /^\s*directory\s*=\s*"\.\/dist"/m.test(rootWrangler),
+    'root wrangler.toml sets directory = "./dist"'
+  );
 
-  const dir = makeTempGitRepo();
-  try {
-    writeFile(dir, "index.html", "<!doctype html><h1>Home</h1>\n");
-    git(dir, ["add", "-A"]);
-    git(dir, ["commit", "-q", "-m", "base"]);
-    const baseSha = git(dir, ["rev-parse", "HEAD"]).trim();
-
-    // Empty or equal refs MUST exit non-zero (never skip deploy)
-    assert(
-      runIgnoreCmd(dir, "", baseSha).status !== 0,
-      "ignore command exits non-zero when CACHED_COMMIT_REF is empty"
-    );
-    assert(
-      runIgnoreCmd(dir, baseSha, baseSha).status !== 0,
-      "ignore command exits non-zero when CACHED_COMMIT_REF equals COMMIT_REF"
-    );
-
-    const shouldSkipFiles = [
-      ".claude/settings.json",
-      ".githooks/pre-commit",
-      "run-launch-checks.command",
-      "eslint.config.mjs",
-      ".gitignore",
-      ".prettierignore",
-      ".prettierrc.json",
-      "README.md",
-      "docs/GUIDE.md",
-      "scripts/fixtures/catalog/products.json",
-      "scripts/fixtures/catalog/README.md"
-    ];
-
-    let prevSha = baseSha;
-    shouldSkipFiles.forEach((rel) => {
-      writeFile(dir, rel, "updated " + rel + "\n");
-      git(dir, ["add", "-f", rel]);
-      git(dir, ["commit", "-q", "-m", "edit " + rel]);
-      const nextSha = git(dir, ["rev-parse", "HEAD"]).trim();
-      const res = runIgnoreCmd(dir, prevSha, nextSha);
-      assert(
-        res.status === 0,
-        `ignore command exits 0 (skips deploy) for withheld file ${rel}`,
-        `exit ${res.status}: ${res.stderr}`
-      );
-      prevSha = nextSha;
-    });
-
-    const shouldDeployFiles = [
-      "products/sleep-salve.md",
-      "journal/small-batch-difference.md",
-      "index.html"
-    ];
-
-    shouldDeployFiles.forEach((rel) => {
-      writeFile(dir, rel, "published " + rel + "\n");
-      git(dir, ["add", "-f", rel]);
-      git(dir, ["commit", "-q", "-m", "edit " + rel]);
-      const nextSha = git(dir, ["rev-parse", "HEAD"]).trim();
-      const res = runIgnoreCmd(dir, prevSha, nextSha);
-      assert(
-        res.status === 1,
-        `ignore command exits 1 (triggers deploy) for published file ${rel}`,
-        `exit ${res.status}: ${res.stderr}`
-      );
-      prevSha = nextSha;
-    });
-  } finally {
-    cleanup(dir);
-  }
+  const workerWrangler = fs.readFileSync(path.join(ROOT, "workers/wrangler.toml"), "utf8");
+  assert(
+    /compatibility_flags\s*=\s*\[[^\]]*"global_fetch_strictly_public"/.test(workerWrangler),
+    'workers/wrangler.toml enables compatibility_flags = ["global_fetch_strictly_public"]'
+  );
+  assert(
+    /pattern\s*=\s*"yallternativeliving\.com\/api\/\*"/.test(workerWrangler),
+    "workers/wrangler.toml declares yallternativeliving.com/api/* route"
+  );
 }
 
 /* ---------- 3) .github/ workflow & action hygiene ---------- */
