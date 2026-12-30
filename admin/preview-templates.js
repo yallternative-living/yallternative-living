@@ -1981,6 +1981,85 @@
     };
   }
 
+  function isFiniteNonPositive(val) {
+    return typeof val === "number" && isFinite(val) && val <= 0;
+  }
+
+  function resolveBundlePreviewMembers(bundle, hasLoadedProducts) {
+    if (!bundle || typeof bundle !== "object" || !Array.isArray(bundle.productIds)) {
+      return [];
+    }
+    var members = [];
+    for (var i = 0; i < bundle.productIds.length && members.length < MAX_LIST_ITEMS; i++) {
+      var rawId = bundle.productIds[i];
+      if (typeof rawId !== "string") continue;
+      var memberId = rawId.trim();
+      if (!memberId) continue;
+      var product = resolveProductById(memberId);
+      if (product && typeof product === "object") {
+        var isDraft = product.draft === true;
+        var isComingSoon = Boolean(product.comingSoon);
+        var isOutOfStock =
+          product.inStock === false ||
+          isFiniteNonPositive(product.stock) ||
+          isFiniteNonPositive(product.stockCount);
+        var variantOptions =
+          product.variants && Array.isArray(product.variants.options)
+            ? product.variants.options
+            : null;
+        var hasVariantOptions = Boolean(variantOptions && variantOptions.length > 0);
+        var hasOpenVariant =
+          !hasVariantOptions ||
+          variantOptions.some(function (opt) {
+            return opt && opt.soldOut !== true && !isFiniteNonPositive(opt.stock);
+          });
+        var allVariantsSoldOut = hasVariantOptions && !hasOpenVariant;
+
+        var statusBadge = "";
+        var unavailableReason = "";
+        var reasonText = "";
+        if (isDraft) {
+          statusBadge = "Draft";
+          unavailableReason = "draft";
+          reasonText = "saved as Draft";
+        } else if (isComingSoon) {
+          statusBadge = "Coming soon";
+          unavailableReason = "coming-soon";
+          reasonText = "marked Coming soon";
+        } else if (isOutOfStock) {
+          statusBadge = "Out of stock";
+          unavailableReason = "out-of-stock";
+          reasonText = "out of stock";
+        } else if (allVariantsSoldOut) {
+          statusBadge = "All variants sold out";
+          unavailableReason = "variants-sold-out";
+          reasonText = "all variants sold out";
+        }
+
+        members.push({
+          id: memberId,
+          name: safeString(product.name, memberId),
+          available: !statusBadge,
+          unavailableReason: unavailableReason,
+          reasonText: reasonText,
+          statusBadge: statusBadge,
+          missing: false
+        });
+      } else {
+        members.push({
+          id: memberId,
+          name: hasLoadedProducts ? "Missing product (" + memberId + ")" : memberId,
+          available: !hasLoadedProducts,
+          unavailableReason: hasLoadedProducts ? "missing" : "loading",
+          reasonText: hasLoadedProducts ? "not found in the product catalog" : "",
+          statusBadge: hasLoadedProducts ? "Missing" : "",
+          missing: Boolean(hasLoadedProducts)
+        });
+      }
+    }
+    return members;
+  }
+
   var StoreConfigPreview = createPreviewClass({
     subscribeCatalog: true,
     initialState: {
@@ -2385,6 +2464,30 @@
           })
         : [];
       var freeGiftHasIssues = !freeGiftDisabled && unavailableFreeGiftOptions.length > 0;
+
+      var bundleEntries = bundles.map(function (b) {
+        var pricing = computeBundlePreviewPrice(b);
+        var members = resolveBundlePreviewMembers(b, hasLoadedProducts);
+        var unavailableMembers = hasLoadedProducts
+          ? members.filter(function (m) {
+              return !m.available;
+            })
+          : [];
+        var hasMissingMember = unavailableMembers.some(function (m) {
+          return m.missing;
+        });
+        return {
+          bundle: b,
+          pricing: pricing,
+          members: members,
+          unavailableMembers: unavailableMembers,
+          hasMissingMember: hasMissingMember,
+          isBlocked: unavailableMembers.length > 0
+        };
+      });
+      var hiddenBundleCount = bundleEntries.filter(function (entry) {
+        return entry.isBlocked;
+      }).length;
 
       var stateSelectedGiftId =
         this.state && typeof this.state.selectedFreeGiftId === "string"
@@ -2823,13 +2926,23 @@
           ),
 
           // Gift Sets / Bundles
-          bundles.length > 0
+          bundleEntries.length > 0
             ? renderSectionCard(
-                { eyebrow: "Curated Gift Sets", subtitle: "Bundles (" + bundles.length + ")" },
+                {
+                  eyebrow: "Curated Gift Sets",
+                  subtitle:
+                    "Bundles (" +
+                    bundleEntries.length +
+                    ")" +
+                    (hasLoadedProducts && hiddenBundleCount > 0
+                      ? " · " + hiddenBundleCount + " hidden on live shop"
+                      : "")
+                },
                 hDiv(
                   "cms-card-grid",
-                  bundles.map(function (b, idx) {
-                    var bundlePricing = computeBundlePreviewPrice(b);
+                  bundleEntries.map(function (entry, idx) {
+                    var b = entry.bundle;
+                    var bundlePricing = entry.pricing;
                     var priceStr =
                       bundlePricing && bundlePricing.price !== null
                         ? "$" + bundlePricing.price.toFixed(2)
@@ -2846,8 +2959,21 @@
                           })
                           .slice(0, MAX_TAG_PILLS)
                       : [];
+                    var isBlocked = entry.isBlocked;
+                    var missingSavingsOmitted =
+                      entry.hasMissingMember &&
+                      (!bundlePricing ||
+                        (bundlePricing.fullPrice === null && !(bundlePricing.savingsPercent > 0)));
+                    var alertCopy =
+                      "The live shop automatically hides any gift set with a missing, draft, coming-soon, or sold-out product." +
+                      (missingSavingsOmitted
+                        ? " Savings percentage is also omitted until every member product exists in the catalog."
+                        : "");
                     return hDiv(
-                      { className: "cms-mini-card", key: idx },
+                      {
+                        className: "cms-mini-card" + (isBlocked ? " is-unavailable" : ""),
+                        key: idx
+                      },
                       hDiv(
                         "cms-mini-card-head",
                         h("strong", null, safeString(b.name, "Untitled Bundle")),
@@ -2860,6 +2986,26 @@
                           (savingsPercent > 0 ? " · Save " + savingsPercent + "%" : "")
                       ),
                       safeString(b.blurb) ? hP("cms-mini-card-copy", safeString(b.blurb)) : null,
+                      entry.members.length > 0
+                        ? hDiv(
+                            "cms-bundle-members",
+                            entry.members.map(function (member, mIdx) {
+                              var memberUnavailable = hasLoadedProducts && !member.available;
+                              return hSpan(
+                                {
+                                  className:
+                                    "cms-bundle-member-chip" +
+                                    (memberUnavailable ? " is-unavailable" : ""),
+                                  key: member.id + "-" + mIdx
+                                },
+                                hSpan("cms-bundle-member-name", member.name),
+                                memberUnavailable && member.statusBadge
+                                  ? hSpan("cms-bundle-member-badge", member.statusBadge)
+                                  : null
+                              );
+                            })
+                          )
+                        : null,
                       bundleConcerns.length > 0
                         ? hDiv(
                             "cms-chip-list cms-bundle-concerns",
@@ -2872,6 +3018,25 @@
                                 formatConcernLabel(cid, localConcernsById)
                               );
                             })
+                          )
+                        : null,
+                      isBlocked
+                        ? renderPreviewAlert(
+                            "cms-bundle-alert",
+                            "",
+                            "Hidden on live shop (" +
+                              entry.unavailableMembers.length +
+                              (entry.unavailableMembers.length === 1
+                                ? " unavailable item)"
+                                : " unavailable items)"),
+                            entry.unavailableMembers.map(function (member, uIdx) {
+                              return h(
+                                "li",
+                                { key: member.id + "-" + uIdx },
+                                member.name + " \u2014 " + member.reasonText
+                              );
+                            }),
+                            alertCopy
                           )
                         : null
                     );
