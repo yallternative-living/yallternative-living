@@ -379,6 +379,9 @@ img {
   height: auto;
   display: block;
 }
+[hidden] {
+  display: none !important;
+}
 a {
   color: inherit;
   text-decoration: none;
@@ -5492,6 +5495,8 @@ dialog.restock-alert-modal {
    position. Same treatment as .safety-error; the colour is the third
    signal after the words and aria-invalid, never the only one. */
 .field-error {
+  display: block;
+  margin-top: 4px;
   color: var(--error);
   font-size: 0.92rem;
   font-weight: 600;
