@@ -4127,7 +4127,9 @@ async function main() {
     const requestedSubflows = [];
     lazyPage.page.on("request", (req) => {
       const u = req.url();
-      if (/\/assets\/js\/orders-(gift-cards|claim-drawer|change-request)\.js/.test(u)) {
+      if (
+        /\/assets\/js\/orders-(gift-cards|gift-receipt|claim-drawer|change-request)\.js/.test(u)
+      ) {
         requestedSubflows.push(new URL(u).pathname);
       }
     });
@@ -4169,8 +4171,18 @@ async function main() {
     check(
       "claim drawer module loads once on click and is cached for repeat clicks",
       claimReqs.length === 1 &&
-        requestedSubflows.filter((p) => p.endsWith("orders-gift-cards.js")).length === 0,
+        requestedSubflows.filter((p) => p.endsWith("orders-gift-cards.js")).length === 0 &&
+        requestedSubflows.filter((p) => p.endsWith("orders-gift-receipt.js")).length === 0,
       JSON.stringify(requestedSubflows)
+    );
+    const delegatedChecks = await lazyPage.page.evaluate(() => ({
+      claimErr: window.YL_ORDERS_PAGE.validateClaimPhotos([], "damaged"),
+      addrErr: window.YL_ORDERS_PAGE.validateUsShippingAddress({ line1: "" })
+    }));
+    check(
+      "YL_ORDERS_PAGE delegates validateClaimPhotos and validateUsShippingAddress to loaded modules",
+      /photo/i.test(delegatedChecks.claimErr) && /street address/i.test(delegatedChecks.addrErr),
+      JSON.stringify(delegatedChecks)
     );
     await lazyPage.context.close();
 
@@ -4229,6 +4241,102 @@ async function main() {
       JSON.stringify({ recoveredOpen, retryPageErrors })
     );
     await retryContext.close();
+
+    // Gift receipt ?gift_receipt= lazy-load, retry recovery, and photo validation
+    const giftLazyContext = await browser.createBrowserContext();
+    const giftLazyPage = await giftLazyContext.newPage();
+    await giftLazyPage.setBypassServiceWorker(true);
+    const giftLazyErrors = [];
+    giftLazyPage.on("pageerror", (e) => giftLazyErrors.push(e.message));
+    await giftLazyPage.setRequestInterception(true);
+    let failGiftModOnce = true;
+    const giftModReqs = [];
+    giftLazyPage.on("request", (req) => {
+      const u = req.url();
+      if (u.includes("/assets/js/orders-gift-receipt.js")) {
+        giftModReqs.push(new URL(u).pathname);
+        if (failGiftModOnce) {
+          failGiftModOnce = false;
+          return req.abort("failed");
+        }
+      }
+      if (u.includes("/api/gift-receipt?token=")) {
+        return req.respond({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            ok: true,
+            giftReceipt: true,
+            order: {
+              orderNumber: "GIFT7741",
+              placedAt: 1757400000,
+              status: "delivered",
+              trackingUrl: "",
+              isGiftOrder: true,
+              hidePrices: true,
+              items: [
+                {
+                  productId: "tallow-balm",
+                  name: "Whipped Tallow Balm",
+                  variant: "4 oz",
+                  quantity: 1,
+                  kind: "product"
+                }
+              ],
+              claims: []
+            }
+          })
+        });
+      }
+      return req.continue();
+    });
+    await giftLazyPage.goto(`${base}/orders.html?gift_receipt=gift.lazy.token`, {
+      waitUntil: "networkidle2"
+    });
+    const giftRetryNotice = await waitFor(giftLazyPage, () => {
+      const box = document.querySelector("#ordersList .orders-module-error");
+      const btn = box && box.querySelector("button");
+      return box && btn
+        ? { role: box.getAttribute("role"), btnText: btn.textContent.trim() }
+        : null;
+    });
+    check(
+      "failed orders-gift-receipt.js load shows recoverable role=alert retry notice",
+      !!giftRetryNotice &&
+        giftRetryNotice.role === "alert" &&
+        /Try again/i.test(giftRetryNotice.btnText),
+      JSON.stringify(giftRetryNotice)
+    );
+    await giftLazyPage.click("#ordersList .orders-module-error button");
+    const giftViewState = await waitFor(giftLazyPage, () => {
+      const card = document.querySelector(".gift-receipt-card");
+      const form = document.getElementById("giftClaimForm");
+      return card && form ? { text: card.textContent, hasForm: true } : null;
+    });
+    check(
+      "clicking Try again lazy-loads orders-gift-receipt.js and renders price-free gift receipt",
+      !!giftViewState &&
+        giftModReqs.length === 2 &&
+        /Order #GIFT7741/.test(giftViewState.text) &&
+        /Prices hidden/.test(giftViewState.text) &&
+        !giftViewState.text.includes("$"),
+      JSON.stringify({ giftModReqs, text: giftViewState && giftViewState.text })
+    );
+    await giftLazyPage.select("#giftClaimType", "damaged");
+    await giftLazyPage.type("#giftRecipientEmail", "recipient@example.com");
+    await giftLazyPage.click("#giftClaimSubmitBtn");
+    const giftPhotoErr = await waitFor(giftLazyPage, () => {
+      const box = document.getElementById("giftClaimError");
+      return box && !box.hidden && box.textContent.trim() ? box.textContent.trim() : null;
+    });
+    check(
+      "gift receipt damaged claim validates missing photo uploads via relocated claim helper",
+      typeof giftPhotoErr === "string" &&
+        /photo/i.test(giftPhotoErr) &&
+        giftLazyErrors.length === 0,
+      JSON.stringify({ giftPhotoErr, giftLazyErrors })
+    );
+    await giftLazyContext.close();
   } finally {
     await browser.close();
     server.close();
