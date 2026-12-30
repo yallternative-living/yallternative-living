@@ -177,17 +177,21 @@
   color: var(--paper);
 }
 
+.recently-viewed-foot .btn,
 .recently-viewed-foot .recently-viewed-btn,
 .recently-viewed-foot .yl-notify-toggle {
   flex: 1 1 100%;
   width: 100%;
   font-size: 0.78rem;
-  padding: 6px 10px;
+  line-height: 1.25;
+  padding: 8px 10px;
   min-height: 44px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   text-align: center;
+  white-space: normal;
+  text-wrap: balance;
 }
 
 @media (max-width: 600px) {
@@ -210,10 +214,11 @@
   .recently-viewed-foot .pdp-variant-option small {
     font-size: var(--font-size-micro-mobile, 0.75rem);
   }
+  .recently-viewed-foot .btn,
   .recently-viewed-foot .recently-viewed-btn,
   .recently-viewed-foot .yl-notify-toggle {
     min-height: 44px;
     font-size: 0.75rem;
-    padding: 6px 8px;
+    padding: 8px 8px;
   }
 }
