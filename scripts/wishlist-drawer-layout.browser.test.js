@@ -31,7 +31,8 @@ function check(desc, ok, extra = "") {
   }
 }
 
-async function openWishlistPage(browser, base, viewport, itemCount) {
+async function openWishlistPage(browser, base, viewport, itemCount, opts = {}) {
+  const compareCount = Number(opts.compareCount) || 0;
   const page = await browser.newPage();
   let width;
   let height;
@@ -82,36 +83,61 @@ async function openWishlistPage(browser, base, viewport, itemCount) {
   );
 
   // Seed in-stock products dynamically from the live catalog so CMS edits never break this suite.
-  const seeded = await page.evaluate((count) => {
-    const products = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
-    const eligible = products.filter(
-      (p) =>
-        p &&
-        p.id &&
-        !p.comingSoon &&
-        p.inStock !== false &&
-        p.id !== "yallternative-gift-card" &&
-        typeof p.price === "number" &&
-        p.price > 0
-    );
-    const chosen = eligible.slice(0, count).map((p) => p.id);
-    localStorage.clear();
-    if (chosen.length) {
-      localStorage.setItem("yl-wishlist", JSON.stringify(chosen));
-    }
-    return chosen.length;
-  }, itemCount);
+  const seeded = await page.evaluate(
+    (count, cmpCount) => {
+      const products = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
+      const eligible = products.filter(
+        (p) =>
+          p &&
+          p.id &&
+          !p.comingSoon &&
+          p.inStock !== false &&
+          p.id !== "yallternative-gift-card" &&
+          typeof p.price === "number" &&
+          p.price > 0
+      );
+      const chosen = eligible.slice(0, count).map((p) => p.id);
+      const compareChosen = eligible.slice(0, cmpCount).map((p) => p.id);
+      localStorage.clear();
+      sessionStorage.clear();
+      if (chosen.length) {
+        localStorage.setItem("yl-wishlist", JSON.stringify(chosen));
+      }
+      if (compareChosen.length) {
+        sessionStorage.setItem("yl-compare", JSON.stringify(compareChosen));
+      }
+      return { wishlist: chosen.length, compare: compareChosen.length };
+    },
+    itemCount,
+    compareCount
+  );
 
   if (itemCount > 0) {
     check(
       `${width}x${height}: seeded ${itemCount} eligible products into wishlist`,
-      seeded === itemCount,
-      `seeded=${seeded}`
+      seeded.wishlist === itemCount,
+      `seeded=${seeded.wishlist}`
+    );
+  }
+  if (compareCount > 0) {
+    check(
+      `${width}x${height}: seeded ${compareCount} eligible products into compare tray`,
+      seeded.compare === compareCount,
+      `seeded=${seeded.compare}`
     );
   }
 
   // Reload so main.js hydrates wishCache from localStorage, then open #wishDrawer.
   await page.reload({ waitUntil: "networkidle2", timeout: 45000 });
+  if (compareCount > 0) {
+    await page.waitForFunction(
+      () => {
+        const bar = document.querySelector(".yl-compare-bar");
+        return !!bar && !bar.hidden && getComputedStyle(bar).visibility === "visible";
+      },
+      { timeout: 10000 }
+    );
+  }
   await page.waitForSelector("#wishToggle", { visible: true, timeout: 10000 });
   await page.click("#wishToggle");
   await page.waitForFunction(
@@ -172,6 +198,58 @@ async function measureWishlist(page) {
   });
 }
 
+async function measureCompareBar(page) {
+  return page.evaluate(() => {
+    const bar = document.querySelector(".yl-compare-bar");
+    if (!bar) return null;
+    const cs = getComputedStyle(bar);
+    return {
+      hidden: bar.hidden,
+      visibility: cs.visibility,
+      opacity: cs.opacity,
+      pointerEvents: cs.pointerEvents
+    };
+  });
+}
+
+async function checkCompareTrayHiddenAndRestored(page, tag) {
+  const whileOpen = await measureCompareBar(page);
+  check(
+    `${tag}: .yl-compare-bar is hidden while #wishDrawer.open is active`,
+    !!(
+      whileOpen &&
+      !whileOpen.hidden &&
+      whileOpen.visibility === "hidden" &&
+      whileOpen.opacity === "0" &&
+      whileOpen.pointerEvents === "none"
+    ),
+    JSON.stringify(whileOpen)
+  );
+
+  await page.click("#wishClose");
+  await page.waitForFunction(
+    () => {
+      const drawer = document.getElementById("wishDrawer");
+      return !drawer || !drawer.classList.contains("open");
+    },
+    { timeout: 10000 }
+  );
+  await new Promise((r) => setTimeout(r, 350));
+
+  const afterClose = await measureCompareBar(page);
+  check(
+    `${tag}: .yl-compare-bar restores visibility after #wishDrawer closes`,
+    !!(
+      afterClose &&
+      !afterClose.hidden &&
+      afterClose.visibility === "visible" &&
+      afterClose.opacity === "1" &&
+      afterClose.pointerEvents !== "none"
+    ),
+    JSON.stringify(afterClose)
+  );
+}
+
 async function run() {
   const server = await listenLoopback(createStaticServer(ROOT), 0);
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -182,7 +260,9 @@ async function run() {
     // 1. Landscape short viewport: 640x360
     {
       const tag = "640x360";
-      const page = await openWishlistPage(browser, base, "motoG5Landscape", 3);
+      const page = await openWishlistPage(browser, base, "motoG5Landscape", 3, {
+        compareCount: 2
+      });
       const m = await measureWishlist(page);
       check(
         `${tag}: drawer, header, body, footer and 3 saved items all exist`,
@@ -229,13 +309,14 @@ async function run() {
         `${tag}: zero horizontal overflow inside #wishDrawer (overflow=${m.drawerOverflowX}px)`,
         m.drawerOverflowX <= 1
       );
+      await checkCompareTrayHiddenAndRestored(page, tag);
       await page.close();
     }
 
     // 2. Compact portrait phone: 360x640
     {
       const tag = "360x640";
-      const page = await openWishlistPage(browser, base, "motoG5", 3);
+      const page = await openWishlistPage(browser, base, "motoG5", 3, { compareCount: 2 });
       const m = await measureWishlist(page);
       const chromeH = m.head.h + m.foot.h;
       const chromeRatio = chromeH / m.vh;
@@ -282,6 +363,7 @@ async function run() {
         `${tag}: zero horizontal overflow inside #wishDrawer (overflow=${m.drawerOverflowX}px)`,
         m.drawerOverflowX <= 1
       );
+      await checkCompareTrayHiddenAndRestored(page, tag);
       await page.close();
     }
 

@@ -2999,7 +2999,7 @@ async function run() {
       );
     }
 
-    // Verify mobile (375x812) and coarse-pointer tablet touch targets & zero horizontal overflow
+    // Verify mobile (375x812), coarse-pointer tablet, and hybrid-touch tablet touch targets & zero horizontal overflow
     const measureTouchViewport = () =>
       page.evaluate(async () => {
         await new Promise((r) =>
@@ -3007,6 +3007,7 @@ async function run() {
         );
         const host = document.getElementById("test-card-parity-host");
         const card = host.querySelector(".cms-preview-card-wrap .card");
+        const themeBtns = Array.from(host.querySelectorAll(".cms-preview-theme-btn"));
         const summary = card.querySelector(".card-ingredients summary");
         const pills = Array.from(card.querySelectorAll(".pdp-variant-option"));
         const actionBtn = card.querySelector(".card-foot-row > .btn");
@@ -3014,6 +3015,12 @@ async function run() {
         const actionRect = actionBtn.getBoundingClientRect();
         return {
           matchesCoarse: window.matchMedia("(pointer: coarse)").matches,
+          matchesFine: window.matchMedia("(pointer: fine)").matches,
+          matchesAnyCoarse: window.matchMedia("(any-pointer: coarse)").matches,
+          themeBtnSizes: themeBtns.map((b) => {
+            const r = b.getBoundingClientRect();
+            return { width: r.width, height: r.height };
+          }),
           summaryHeight: summaryRect.height,
           summaryWidth: summaryRect.width,
           pillSizes: pills.map((p) => {
@@ -3027,9 +3034,17 @@ async function run() {
         };
       });
 
-    const assertTouchMetrics = (label, m, requireCoarse) => {
+    const assertTouchMetrics = (label, m, pointerMode) => {
+      const pointerOk =
+        pointerMode === "coarse"
+          ? m.matchesCoarse
+          : pointerMode === "hybrid"
+            ? m.matchesFine && !m.matchesCoarse && m.matchesAnyCoarse
+            : true;
       if (
-        (requireCoarse && !m.matchesCoarse) ||
+        !pointerOk ||
+        m.themeBtnSizes.length < 2 ||
+        m.themeBtnSizes.some((s) => s.width < 43.5 || s.height < 43.5) ||
         m.summaryHeight < 43.5 ||
         m.summaryWidth < 43.5 ||
         m.pillSizes.some((s) => s.width < 43.5 || s.height < 43.5) ||
@@ -3046,9 +3061,9 @@ async function run() {
 
     // 1. Mobile viewport (max-width: 540px)
     await page.setViewport({ width: 375, height: 812 });
-    assertTouchMetrics("mobile-375", await measureTouchViewport(), false);
+    assertTouchMetrics("mobile-375", await measureTouchViewport(), "narrow");
 
-    // 2. Coarse-pointer tablet viewport (820x1180, pointer: coarse) without reloading the page
+    // 2. Coarse-pointer tablet (820x1180, pointer: coarse) without reloading the page
     const cdp = await page.createCDPSession();
     try {
       await cdp.send("Emulation.setDeviceMetricsOverride", {
@@ -3058,11 +3073,69 @@ async function run() {
         mobile: true
       });
       await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: true });
-      assertTouchMetrics("coarse-820", await measureTouchViewport(), true);
+      assertTouchMetrics("coarse-820", await measureTouchViewport(), "coarse");
     } finally {
       await cdp.send("Emulation.setTouchEmulationEnabled", { enabled: false });
       await cdp.send("Emulation.clearDeviceMetricsOverride");
       await cdp.detach();
+    }
+
+    // 3. Hybrid-touch tablet (820x1180, pointer: fine + any-pointer: coarse, !pointer: coarse).
+    // CDP touch emulation forces primaryPointerType=coarse in headless Linux Chromium, so launch
+    // a dedicated browser with Blink pointer flags (fine=4, coarse|fine=6) to verify the
+    // (any-pointer: coarse) media query directly.
+    const hybridBrowser = await launchBrowser({
+      defaultViewport: { width: 820, height: 1180 },
+      extraArgs: ["--blink-settings=primaryPointerType=4,availablePointerTypes=6"]
+    });
+    try {
+      const hybridPage = await hybridBrowser.newPage();
+      await hybridPage.goto(`http://localhost:${PORT}/robots.txt`, {
+        waitUntil: "domcontentloaded"
+      });
+      const cardHostHtml = await page.evaluate(() => {
+        const host = document.getElementById("test-card-parity-host");
+        return host ? host.outerHTML : "";
+      });
+      await hybridPage.setContent(
+        `<!doctype html><html><head><link rel="stylesheet" href="http://localhost:${PORT}/assets/css/styles.css"><link rel="stylesheet" href="http://localhost:${PORT}/admin/preview.css"></head><body>${cardHostHtml}</body></html>`,
+        { waitUntil: "networkidle0" }
+      );
+      const hybridMetrics = await hybridPage.evaluate(async () => {
+        await new Promise((r) =>
+          window.requestAnimationFrame(() => window.requestAnimationFrame(r))
+        );
+        const host = document.getElementById("test-card-parity-host");
+        const card = host.querySelector(".cms-preview-card-wrap .card");
+        const themeBtns = Array.from(host.querySelectorAll(".cms-preview-theme-btn"));
+        const summary = card.querySelector(".card-ingredients summary");
+        const pills = Array.from(card.querySelectorAll(".pdp-variant-option"));
+        const actionBtn = card.querySelector(".card-foot-row > .btn");
+        const summaryRect = summary.getBoundingClientRect();
+        const actionRect = actionBtn.getBoundingClientRect();
+        return {
+          matchesCoarse: window.matchMedia("(pointer: coarse)").matches,
+          matchesFine: window.matchMedia("(pointer: fine)").matches,
+          matchesAnyCoarse: window.matchMedia("(any-pointer: coarse)").matches,
+          themeBtnSizes: themeBtns.map((b) => {
+            const r = b.getBoundingClientRect();
+            return { width: r.width, height: r.height };
+          }),
+          summaryHeight: summaryRect.height,
+          summaryWidth: summaryRect.width,
+          pillSizes: pills.map((p) => {
+            const r = p.getBoundingClientRect();
+            return { width: r.width, height: r.height };
+          }),
+          actionWidth: actionRect.width,
+          actionHeight: actionRect.height,
+          hostOverflowX: host.scrollWidth > host.clientWidth + 1,
+          cardOverflowRight: card.getBoundingClientRect().right > host.clientWidth + 1
+        };
+      });
+      assertTouchMetrics("hybrid-820", hybridMetrics, "hybrid");
+    } finally {
+      await hybridBrowser.close();
     }
 
     await page.evaluate(() => {

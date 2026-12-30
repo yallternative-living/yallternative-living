@@ -1347,7 +1347,7 @@ assert(
   'admin/admin.css @media (max-height: 500px) must keep 120px sidebar bottom clearance and must not hide .fulfillment-link[data-cms-view="collection-list"]'
 );
 const wideTouchHelpMatch = adminCss.match(
-  /@media\s*\(min-width:\s*768px\)\s+and\s+\(pointer:\s*coarse\),\s*\(min-width:\s*768px\)\s+and\s+\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
+  /@media\s*\(min-width:\s*768px\)\s+and\s+\(pointer:\s*coarse\),\s*\(min-width:\s*768px\)\s+and\s+\(any-pointer:\s*coarse\),\s*\(min-width:\s*768px\)\s+and\s+\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
 );
 assert(
   wideTouchHelpMatch &&
@@ -1377,11 +1377,11 @@ assert(
   "admin/admin.css must declare dvh with vh fallbacks on .cms-overlay-dock, .cms-validation-banner, and .unsaved-guard-dialog with overflow-y: auto"
 );
 const overlayTouchMediaMatch = adminCss.match(
-  /@media\s*\(max-width:\s*767px\),\s*\(pointer:\s*coarse\),\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
+  /@media\s*\(max-width:\s*767px\),\s*\(pointer:\s*coarse\),\s*\(any-pointer:\s*coarse\),\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
 );
 assert(
   overlayTouchMediaMatch,
-  "admin/admin.css must define @media (max-width: 767px), (pointer: coarse), (max-height: 500px) overlay touch rules"
+  "admin/admin.css must define @media (max-width: 767px), (pointer: coarse), (any-pointer: coarse), (max-height: 500px) overlay touch rules"
 );
 for (const mobileSelector of [
   ".fulfillment-link",
@@ -1395,28 +1395,28 @@ for (const mobileSelector of [
     overlayTouchMediaMatch[1].includes(mobileSelector) &&
       overlayTouchMediaMatch[1].includes("min-width: 44px") &&
       overlayTouchMediaMatch[1].includes("min-height: 44px"),
-    `admin/admin.css @media (max-width: 767px), (pointer: coarse), (max-height: 500px) must enforce 44x44px touch targets including ${mobileSelector}`
+    `admin/admin.css @media (max-width: 767px), (pointer: coarse), (any-pointer: coarse), (max-height: 500px) must enforce 44x44px touch targets including ${mobileSelector}`
   );
 }
 const sveltiaTouchMediaMatch = adminCss.match(
-  /@media\s*\(max-width:\s*768px\),\s*\(pointer:\s*coarse\),\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
+  /@media\s*\(max-width:\s*768px\),\s*\(pointer:\s*coarse\),\s*\(any-pointer:\s*coarse\),\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
 );
 assert(
   sveltiaTouchMediaMatch,
-  "admin/admin.css must define @media (max-width: 768px), (pointer: coarse), (max-height: 500px) Sveltia Light DOM touch rules"
+  "admin/admin.css must define @media (max-width: 768px), (pointer: coarse), (any-pointer: coarse), (max-height: 500px) Sveltia Light DOM touch rules"
 );
 assert(
   sveltiaTouchMediaMatch[1].includes("font-size: 16px !important") &&
     sveltiaTouchMediaMatch[1].includes("min-height: 44px !important") &&
     sveltiaTouchMediaMatch[1].includes("min-width: 44px !important"),
-  "admin/admin.css @media (max-width: 768px), (pointer: coarse), (max-height: 500px) must retain 44px touch targets and the 16px input font floor"
+  "admin/admin.css @media (max-width: 768px), (pointer: coarse), (any-pointer: coarse), (max-height: 500px) must retain 44px touch targets and the 16px input font floor"
 );
 const previewTouchMediaMatch = previewCss.match(
-  /@media\s*\(max-width:\s*540px\),\s*\(pointer:\s*coarse\),\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
+  /@media\s*\(max-width:\s*540px\),\s*\(pointer:\s*coarse\),\s*\(any-pointer:\s*coarse\),\s*\(max-height:\s*500px\)\s*\{([\s\S]*?)\n\}/
 );
 assert(
   previewTouchMediaMatch,
-  "admin/preview.css must define @media (max-width: 540px), (pointer: coarse), (max-height: 500px) preview iframe touch rules"
+  "admin/preview.css must define @media (max-width: 540px), (pointer: coarse), (any-pointer: coarse), (max-height: 500px) preview iframe touch rules"
 );
 for (const previewSelector of [
   ".cms-free-gift-chip",
@@ -1431,7 +1431,7 @@ for (const previewSelector of [
     previewTouchMediaMatch[1].includes(previewSelector) &&
       previewTouchMediaMatch[1].includes("min-height: 44px") &&
       previewTouchMediaMatch[1].includes("min-width: 44px"),
-    `admin/preview.css @media (max-width: 540px), (pointer: coarse), (max-height: 500px) must enforce 44px touch targets including ${previewSelector}`
+    `admin/preview.css @media (max-width: 540px), (pointer: coarse), (any-pointer: coarse), (max-height: 500px) must enforce 44px touch targets including ${previewSelector}`
   );
 }
 assert(

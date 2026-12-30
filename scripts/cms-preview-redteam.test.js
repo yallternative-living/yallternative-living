@@ -1678,6 +1678,7 @@ runTest(
   "EventsPreview renders workshop ticketing states, storefront-aligned dates, RSVP links, SEO image notes, and archive truncation",
   () => {
     const inst = new EventsPreview({
+      now: "2026-10-01T12:00:00Z",
       getAsset: (p) => ({ url: "/resolved/" + p }),
       entry: {
         data: {
@@ -1968,6 +1969,7 @@ runTest(
   "EventsPreview shows editor-only diagnostic callouts for partial, overridden, and invalid workshop tickets",
   () => {
     const inst = new EventsPreview({
+      now: "2026-10-01T12:00:00Z",
       entry: {
         data: {
           workshops: [
@@ -2075,6 +2077,288 @@ runTest(
       diagOf("Clean External Workshop").length,
       0,
       "External workshop without spots must not render diagnostic callout"
+    );
+  }
+);
+
+runTest(
+  "EventsPreview mirrors storefront Eastern-time auto-archiving, sorting, workshop-only empty-state hiding, and malformed-date stability",
+  () => {
+    // 1. Eastern-time EST & EDT day cutoff boundaries + same-day closing time + multi-day endDate
+    const frozenUpcoming = Object.freeze({
+      name: "Midnight EST Market",
+      date: "2026-12-11",
+      dateLabel: "December 11, 2026",
+      emoji: "🕯️",
+      url: "https://example.com/rsvp"
+    });
+    const frozenMultiDay = Object.freeze({
+      name: "Two-Day Holiday Market",
+      date: "2026-12-10",
+      endDate: "2026-12-12",
+      dateLabel: "December 10–12, 2026",
+      url: "https://example.com/two-day"
+    });
+    const frozenWorkshop = Object.freeze({
+      name: "Yuletide Gathering Workshop",
+      date: "2026-12-11",
+      endDate: "2026-12-11",
+      dateLabel: "December 11, 2026 · Friday, 6:30pm–8:30pm",
+      emoji: "🌲",
+      price: 60,
+      ticketUrl: "https://checkout.square.site/merchant/TEST/checkout/123"
+    });
+
+    // At 2026-12-12T01:29:00Z (8:29pm EST on Dec 11): all three are still active
+    const beforeCloseVdom = new EventsPreview({
+      now: "2026-12-12T01:29:00Z",
+      entry: {
+        data: {
+          upcoming: [frozenUpcoming, frozenMultiDay],
+          workshops: [frozenWorkshop],
+          past: []
+        }
+      }
+    }).render();
+    assert.strictEqual(
+      findNodesByClass(beforeCloseVdom, "is-past").length,
+      0,
+      "At 8:29pm EST on Dec 11, Dec 11 workshop (closes 8:30pm), Dec 11 market, and Dec 10–12 market must all remain active"
+    );
+    assert(
+      extractText(beforeCloseVdom).includes("Get Tickets — $60"),
+      "Active workshop before closing time renders Get Tickets CTA"
+    );
+    // Soonest-first sort check: Two-Day Holiday Market (Dec 10) must come before Midnight EST Market (Dec 11)
+    const activeNames = findNodesByClass(beforeCloseVdom, "cms-event-name").map((n) =>
+      extractText(n).trim()
+    );
+    assert(
+      activeNames[0].includes("Two-Day Holiday Market") &&
+        activeNames[1].includes("Midnight EST Market"),
+      "Active upcoming markets must sort soonest-first by ev.date"
+    );
+
+    // At 2026-12-12T01:31:00Z (8:31pm EST on Dec 11): workshop auto-archives, no-closing-time market stays active
+    const afterCloseVdom = new EventsPreview({
+      now: "2026-12-12T01:31:00Z",
+      entry: {
+        data: {
+          upcoming: [frozenUpcoming, frozenMultiDay],
+          workshops: [frozenWorkshop],
+          past: []
+        }
+      }
+    }).render();
+    const pastAfterClose = findNodesByClass(afterCloseVdom, "is-past");
+    assert.strictEqual(
+      pastAfterClose.length,
+      1,
+      "At 8:31pm EST on Dec 11, workshop closing at 8:30pm must auto-archive while same-day market without closing time stays active"
+    );
+    const archivedWsText = extractText(pastAfterClose[0]);
+    assert(
+      archivedWsText.includes("Yuletide Gathering Workshop") &&
+        !archivedWsText.includes("🌲") &&
+        !archivedWsText.includes("Get Tickets"),
+      "Auto-archived workshop must render as past card without emoji or Get Tickets CTA"
+    );
+    assert(
+      archivedWsText.includes("Workshop"),
+      "Auto-archived workshop without explicit ev.type preserves Workshop badge"
+    );
+    assert(
+      archivedWsText.includes("Auto-archived on live site · Still in Workshops list"),
+      "Auto-archived workshop must display CMS-only auto-archive badge"
+    );
+    assert.strictEqual(
+      findNodesByClass(pastAfterClose[0], "cms-preview-inert-btn").length,
+      0,
+      "Auto-archived workshop must not render any action buttons"
+    );
+
+    // At 2026-12-12T04:30:00Z (11:30pm EST on Dec 11): Midnight EST Market is STILL active (still Dec 11 in Eastern!)
+    const lateEstVdom = new EventsPreview({
+      now: "2026-12-12T04:30:00Z",
+      entry: { data: { upcoming: [frozenUpcoming], workshops: [], past: [] } }
+    }).render();
+    assert.strictEqual(
+      findNodesByClass(lateEstVdom, "is-past").length,
+      0,
+      "At 11:30pm EST (04:30 UTC next day), same-day market without closing time must stay active"
+    );
+
+    // At 2026-12-12T05:01:00Z (12:01am EST on Dec 12): Midnight EST Market auto-archives, Two-Day (endDate Dec 12) stays active
+    const nextDayEstVdom = new EventsPreview({
+      now: "2026-12-12T05:01:00Z",
+      entry: {
+        data: {
+          upcoming: [frozenUpcoming, frozenMultiDay],
+          workshops: [],
+          past: []
+        }
+      }
+    }).render();
+    const pastNextDay = findNodesByClass(nextDayEstVdom, "is-past");
+    assert.strictEqual(
+      pastNextDay.length,
+      1,
+      "At 12:01am EST on Dec 12, Dec 11 market auto-archives while Dec 10–12 multi-day market stays active through endDate"
+    );
+    const archivedMarketText = extractText(pastNextDay[0]);
+    assert(
+      archivedMarketText.includes("Midnight EST Market") &&
+        !archivedMarketText.includes("🕯️") &&
+        !archivedMarketText.includes("More Info / RSVP") &&
+        archivedMarketText.includes("Auto-archived on live site · Still in Upcoming list"),
+      "Auto-archived upcoming market removes emoji/RSVP CTA and shows Upcoming auto-archive badge"
+    );
+    assert.strictEqual(
+      "autoArchivedFrom" in frozenUpcoming || "autoArchivedFrom" in frozenWorkshop,
+      false,
+      "Auto-archiving must not mutate source entry objects"
+    );
+
+    // EDT summer boundary check: 2026-07-05T03:30:00Z is July 4 11:30pm EDT (active); 04:01Z is July 5 12:01am EDT (archived)
+    const summerEv = { name: "July 4th Market", date: "2026-07-04" };
+    assert.strictEqual(
+      findNodesByClass(
+        new EventsPreview({
+          now: "2026-07-05T03:30:00Z",
+          entry: { data: { upcoming: [summerEv] } }
+        }).render(),
+        "is-past"
+      ).length,
+      0,
+      "At 11:30pm EDT (03:30 UTC), July 4 event stays active"
+    );
+    assert.strictEqual(
+      findNodesByClass(
+        new EventsPreview({
+          now: "2026-07-05T04:01:00Z",
+          entry: { data: { upcoming: [summerEv] } }
+        }).render(),
+        "is-past"
+      ).length,
+      1,
+      "At 12:01am EDT (04:01 UTC), July 4 event auto-archives"
+    );
+
+    // 2. Workshop-only empty-markets suppression + soonest-first workshop sorting
+    const workshopOnlyVdom = new EventsPreview({
+      now: "2026-12-30T16:00:00Z",
+      entry: {
+        data: {
+          upcoming: [{ name: "Expired Market", date: "2026-12-01" }],
+          workshops: [
+            { name: "Later Workshop", date: "2027-02-15", price: 50, spots: 10 },
+            { name: "Sooner Workshop", date: "2027-01-10", price: 45, spots: 8 }
+          ],
+          past: []
+        }
+      }
+    }).render();
+    const workshopOnlyText = extractText(workshopOnlyVdom);
+    assert(
+      !workshopOnlyText.includes("No upcoming markets listed right now"),
+      "Must hide empty-markets notice when only workshops remain active"
+    );
+    assert(
+      !workshopOnlyText.includes("Upcoming Markets & Pop-Ups"),
+      "Must omit empty Upcoming Markets section when active workshops exist"
+    );
+    const activeWsCards = findNodesByClass(workshopOnlyVdom, "cms-event-card").filter(
+      (c) => !String(c.props.className).includes("is-past")
+    );
+    assert.strictEqual(activeWsCards.length, 2, "Both future workshops remain active");
+    assert(
+      extractText(activeWsCards[0]).includes("Sooner Workshop") &&
+        extractText(activeWsCards[1]).includes("Later Workshop"),
+      "Active workshops must sort soonest-first"
+    );
+
+    // 3. Past newest-first sorting, 12-card slice, and combined truncation count (12 past + 1 auto-archived = 13 -> +1 more)
+    const pastArchiveVdom = new EventsPreview({
+      now: "2026-12-30T16:00:00Z",
+      entry: {
+        data: {
+          upcoming: [],
+          workshops: [frozenWorkshop], // 2026-12-11
+          past: [
+            { name: "Older Past Event", date: "2025-05-01" },
+            { name: "Newest Past Event", date: "2026-12-19" },
+            ...Array.from({ length: 10 }, (_, i) => ({
+              name: "Mid Past #" + (i + 1),
+              date: "2026-01-" + String(10 + i).padStart(2, "0")
+            }))
+          ]
+        }
+      }
+    }).render();
+    const pastArchiveText = extractText(pastArchiveVdom);
+    assert(
+      pastArchiveText.includes("Past Events (13)"),
+      "Auto-archived entries must count toward Past Events total"
+    );
+    assert(
+      pastArchiveText.includes("+1 more past event in archive"),
+      "Auto-archived entries must count toward archive truncation notice"
+    );
+    assert(
+      pastArchiveText.includes("No upcoming markets listed right now"),
+      "When both active markets and active workshops are empty, empty-markets notice must appear"
+    );
+    const sortedPastCards = findNodesByClass(pastArchiveVdom, "is-past");
+    assert.strictEqual(sortedPastCards.length, 12, "Combined past list slices to 12 cards");
+    assert(
+      extractText(sortedPastCards[0]).includes("Newest Past Event") &&
+        extractText(sortedPastCards[1]).includes("Yuletide Gathering Workshop"),
+      "Combined past events must sort newest-first (Dec 19 before auto-archived Dec 11)"
+    );
+
+    // 4. Malformed or missing dates stay in their original section and preserve relative order
+    const malformedVdom = new EventsPreview({
+      now: "2026-12-30T16:00:00Z",
+      entry: {
+        data: {
+          upcoming: [
+            { name: "Blank Date First", date: "" },
+            { name: "Valid Future Market", date: "2027-03-01" },
+            { name: "Invalid Calendar Market", date: "2026-02-30" },
+            { name: "Slash Date Market", date: "12/01/2025" },
+            { name: "TBD Market", date: "TBD" }
+          ],
+          workshops: [],
+          past: [
+            { name: "Undated Past A", date: "" },
+            { name: "Dated Past 2025", date: "2025-11-01" },
+            { name: "Undated Past B", date: "not-a-date" }
+          ]
+        }
+      }
+    }).render();
+    const malformedCards = findNodesByClass(malformedVdom, "cms-event-card");
+    const malformedActive = malformedCards
+      .filter((c) => !String(c.props.className).includes("is-past"))
+      .map((c) => extractText(findNodesByClass(c, "cms-event-name")[0]).trim());
+    assert.deepStrictEqual(
+      malformedActive,
+      [
+        "Valid Future Market",
+        "Blank Date First",
+        "Invalid Calendar Market",
+        "Slash Date Market",
+        "TBD Market"
+      ],
+      "Blank and unparseable dates must stay in Upcoming and preserve relative order after valid dated events"
+    );
+    const malformedPast = malformedCards
+      .filter((c) => String(c.props.className).includes("is-past"))
+      .map((c) => extractText(findNodesByClass(c, "cms-event-name")[0]).trim());
+    assert.deepStrictEqual(
+      malformedPast,
+      ["Dated Past 2025", "Undated Past A", "Undated Past B"],
+      "Undated/unparseable past events must sort after dated past events and preserve relative order"
     );
   }
 );
@@ -6744,6 +7028,305 @@ runTest(
       findNodesByClass(floodVdom, "cms-product-order-item").length,
       40,
       "productOrder must be capped at 40"
+    );
+
+    resetCatalogData();
+  }
+);
+
+runTest(
+  "StoreConfigPreview renders bundle member chips, per-member availability badges, and inline alerts across all unavailable states",
+  () => {
+    resetCatalogData();
+
+    // 1. Pre-load state (hasLoadedProducts === false): raw IDs, zero Missing badges or alerts
+    const preLoadVdom = new StoreConfigPreview({
+      entry: {
+        data: {
+          bundles: [
+            {
+              id: "starter-set",
+              name: "Starter Self-Care Set",
+              productIds: ["frankincense-salve", "backroad-soak"],
+              price: 30
+            }
+          ]
+        }
+      }
+    }).render();
+
+    const preLoadCard = findNodesByClass(preLoadVdom, "cms-mini-card")[0];
+    assert(preLoadCard, "Pre-load bundle card renders");
+    assert(
+      !String(preLoadCard.props.className || "").includes("is-unavailable"),
+      "Pre-load bundle card must not be marked unavailable"
+    );
+    const preLoadChips = findNodesByClass(preLoadCard, "cms-bundle-member-chip").map((n) =>
+      extractText(n).trim()
+    );
+    assert.deepStrictEqual(preLoadChips, ["frankincense-salve", "backroad-soak"]);
+    assert.strictEqual(
+      findNodesByClass(preLoadCard, "cms-bundle-member-badge").length,
+      0,
+      "Pre-load bundle chips must not show Missing badges"
+    );
+    assert.strictEqual(
+      findNodesByClass(preLoadCard, "cms-bundle-alert").length,
+      0,
+      "Pre-load bundle card must not render availability alert"
+    );
+
+    // 2. Loaded catalog with healthy bundle + all 5 unavailable member states
+    setCatalogData({
+      products: [
+        { id: "ok-salve", name: "Good Salve", price: 18, inStock: true, stock: 10 },
+        {
+          id: "ok-variants",
+          name: "Open Variant Tee",
+          price: 26,
+          inStock: true,
+          variants: {
+            options: [
+              { id: "s", label: "S", soldOut: true },
+              { id: "m", label: "M", stock: 0 },
+              { id: "l", label: "L", stock: 4 }
+            ]
+          }
+        },
+        { id: "draft-prod", name: "Draft Balm", price: 14, draft: true, inStock: true, stock: 5 },
+        {
+          id: "soon-prod",
+          name: "Coming Soon Soak",
+          price: 16,
+          comingSoon: true,
+          inStock: true,
+          stock: 8
+        },
+        { id: "oos-flag", name: "Flagged OOS Salve", price: 18, inStock: false, stock: 5 },
+        { id: "oos-stock", name: "Zero Stock Scrub", price: 20, inStock: true, stock: 0 },
+        { id: "oos-neg", name: "Negative Stock Oil", price: 22, inStock: true, stock: -2 },
+        {
+          id: "oos-count",
+          name: "Zero StockCount Mist",
+          price: 15,
+          inStock: true,
+          stockCount: 0
+        },
+        {
+          id: "variants-gone",
+          name: "Sold Out Tee",
+          price: 28,
+          inStock: true,
+          variants: {
+            options: [
+              { id: "s", label: "S", soldOut: true },
+              { id: "m", label: "M", stock: 0 },
+              { id: "l", label: "L", stock: -1 }
+            ]
+          }
+        }
+      ]
+    });
+
+    // Healthy-only render: member names shown, zero alerts, clean subtitle
+    const healthyVdom = new StoreConfigPreview({
+      entry: {
+        data: {
+          bundles: [
+            {
+              id: "healthy-set",
+              name: "Healthy Ritual Set",
+              productIds: ["ok-salve", "ok-variants"],
+              price: 38
+            }
+          ]
+        }
+      }
+    }).render();
+    const healthyText = extractText(healthyVdom);
+    assert(healthyText.includes("Bundles (1)"), "Healthy subtitle renders standard bundle count");
+    assert(
+      !healthyText.includes("hidden on live shop"),
+      "Healthy subtitle must not mention hidden bundles"
+    );
+    const healthyCard = findNodesByClass(healthyVdom, "cms-mini-card")[0];
+    assert(!String(healthyCard.props.className || "").includes("is-unavailable"));
+    assert.deepStrictEqual(
+      findNodesByClass(healthyCard, "cms-bundle-member-chip").map((n) => extractText(n).trim()),
+      ["Good Salve", "Open Variant Tee"]
+    );
+    assert.strictEqual(findNodesByClass(healthyCard, "cms-bundle-member-badge").length, 0);
+    assert.strictEqual(findNodesByClass(healthyCard, "cms-bundle-alert").length, 0);
+
+    // Mixed render covering healthy + all unavailable reasons across dark and light themes
+    const mixedEntry = {
+      bundles: [
+        {
+          id: "healthy",
+          name: "Healthy Set",
+          productIds: ["ok-salve", "ok-variants"],
+          price: 38
+        },
+        {
+          id: "missing-set",
+          name: "Missing Member Set",
+          productIds: ["ok-salve", "deleted-product"],
+          price: 25
+        },
+        {
+          id: "draft-set",
+          name: "Draft Member Set",
+          productIds: ["ok-salve", "draft-prod"],
+          price: 28
+        },
+        {
+          id: "soon-set",
+          name: "Coming Soon Set",
+          productIds: ["ok-salve", "soon-prod"],
+          price: 30
+        },
+        {
+          id: "oos-flag-set",
+          name: "OOS Flag Set",
+          productIds: ["ok-salve", "oos-flag"],
+          price: 30
+        },
+        {
+          id: "oos-stock-set",
+          name: "OOS Stock Set",
+          productIds: ["ok-salve", "oos-stock", "oos-neg"],
+          price: 50
+        },
+        {
+          id: "oos-count-set",
+          name: "OOS StockCount Set",
+          productIds: ["ok-salve", "oos-count"],
+          price: 28
+        },
+        {
+          id: "variants-set",
+          name: "Sold Out Variants Set",
+          productIds: ["ok-salve", "variants-gone"],
+          price: 40
+        }
+      ]
+    };
+
+    ["dark", "light"].forEach((theme) => {
+      const inst = new StoreConfigPreview({ entry: { data: mixedEntry } });
+      inst.setState({ previewTheme: theme });
+      const vdom = inst.render();
+
+      assert(
+        extractText(vdom).includes("Bundles (8) · 7 hidden on live shop"),
+        `Section subtitle reflects hidden bundle count in ${theme}`
+      );
+
+      const cards = findNodesByClass(vdom, "cms-mini-card");
+      assert.strictEqual(cards.length, 8);
+
+      // Card 0: Healthy
+      assert(!String(cards[0].props.className || "").includes("is-unavailable"));
+      assert.strictEqual(findNodesByClass(cards[0], "cms-bundle-alert").length, 0);
+
+      // Card 1: Missing member -> Missing badge + savings omission copy
+      assert(String(cards[1].props.className || "").includes("is-unavailable"));
+      assert.deepStrictEqual(
+        findNodesByClass(cards[1], "cms-bundle-member-badge").map(extractText),
+        ["Missing"]
+      );
+      const missingAlert = findNodesByClass(cards[1], "cms-bundle-alert")[0];
+      assert(missingAlert && missingAlert.props.role === "alert");
+      const missingAlertText = extractText(missingAlert);
+      assert(missingAlertText.includes("Missing product (deleted-product)"));
+      assert(
+        missingAlertText.includes("Savings percentage is also omitted"),
+        "Missing member alert explains omitted savings percentage"
+      );
+
+      // Card 2: Draft
+      assert.deepStrictEqual(
+        findNodesByClass(cards[2], "cms-bundle-member-badge").map(extractText),
+        ["Draft"]
+      );
+      const draftAlert = findNodesByClass(cards[2], "cms-bundle-alert")[0];
+      assert(draftAlert && draftAlert.props.role === "alert");
+      assert(extractText(draftAlert).includes("Draft Balm"));
+      assert(
+        !extractText(draftAlert).includes("Savings percentage is also omitted"),
+        "Non-missing blocked bundle must not show missing-member savings omission copy"
+      );
+
+      // Card 3: Coming soon
+      assert.deepStrictEqual(
+        findNodesByClass(cards[3], "cms-bundle-member-badge").map(extractText),
+        ["Coming soon"]
+      );
+      assert.strictEqual(findNodesByClass(cards[3], "cms-bundle-alert")[0].props.role, "alert");
+
+      // Card 4: Out of stock (inStock: false)
+      assert.deepStrictEqual(
+        findNodesByClass(cards[4], "cms-bundle-member-badge").map(extractText),
+        ["Out of stock"]
+      );
+
+      // Card 5: Out of stock (stock: 0 and stock: -2)
+      assert.deepStrictEqual(
+        findNodesByClass(cards[5], "cms-bundle-member-badge").map(extractText),
+        ["Out of stock", "Out of stock"]
+      );
+      const multiOosAlert = findNodesByClass(cards[5], "cms-bundle-alert")[0];
+      assert(extractText(multiOosAlert).includes("2 unavailable items"));
+
+      // Card 6: Out of stock (stockCount: 0)
+      assert.deepStrictEqual(
+        findNodesByClass(cards[6], "cms-bundle-member-badge").map(extractText),
+        ["Out of stock"]
+      );
+
+      // Card 7: All variants sold out
+      assert.deepStrictEqual(
+        findNodesByClass(cards[7], "cms-bundle-member-badge").map(extractText),
+        ["All variants sold out"]
+      );
+      assert(
+        extractText(findNodesByClass(cards[7], "cms-bundle-alert")[0]).includes("Sold Out Tee")
+      );
+    });
+
+    // 3. Adversarial prototype keys, invalid entries, and MAX_LIST_ITEMS cap
+    const fuzzVdom = new StoreConfigPreview({
+      entry: {
+        data: {
+          bundles: [
+            {
+              id: "fuzz-bundle",
+              name: "Fuzz Bundle",
+              productIds: ["__proto__", "toString", "constructor", null, 42, "   ", "ok-salve"]
+            },
+            {
+              id: "flood-bundle",
+              name: "Flood Bundle",
+              productIds: Array.from({ length: 60 }, (_, i) => "missing-" + i)
+            }
+          ]
+        }
+      }
+    }).render();
+
+    const fuzzCards = findNodesByClass(fuzzVdom, "cms-mini-card");
+    const fuzzText = extractText(fuzzCards[0]);
+    assert(!fuzzText.includes("[Function"), "Prototype keys must never leak function bodies");
+    assert(fuzzText.includes("Good Salve"), "Valid member renders alongside hostile keys");
+    assert.strictEqual(
+      findNodesByClass(fuzzCards[0], "cms-bundle-member-chip").length,
+      4,
+      "Non-string and blank productIds entries must be ignored"
+    );
+    assert.strictEqual(
+      findNodesByClass(fuzzCards[1], "cms-bundle-member-chip").length,
+      40,
+      "Bundle member chips must be capped at MAX_LIST_ITEMS (40)"
     );
 
     resetCatalogData();

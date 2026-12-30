@@ -17,6 +17,10 @@
  *      .carousel-dots, and .nav-mobile-prefs.
  *   4. Zero horizontal overflow at 360x640 (motoG5) on touched routes.
  *   5. Desktop layout preservation at 1280x800 (isMobile: false, hasTouch: false).
+ *   6. Pairwise inter-target gaps (>= 8px) for .nav-cta, #shopMobileBar,
+ *      .pdp-fit-help-actions, and nav.not-found-links plus .brand-word
+ *      non-truncation across 320x568, 360x640, 375x667, 390x844, 430x932,
+ *      and 640x360.
  *
  * Run: node scripts/mobile-touch-targets.browser.test.js
  */
@@ -214,6 +218,111 @@ async function measureGroup(page, selector) {
       overlaps
     };
   }, selector);
+}
+
+async function measurePairwiseGaps(page, containerSelector, itemSelector) {
+  return page.evaluate(
+    ({ containerSel, itemSel }) => {
+      const container = document.querySelector(containerSel);
+      if (!container) {
+        return { found: false, count: 0 };
+      }
+      const containerStyle = window.getComputedStyle(container);
+      const computedRowGap = parseFloat(containerStyle.rowGap) || 0;
+      const computedColGap = parseFloat(containerStyle.columnGap) || 0;
+
+      const items = Array.from(container.querySelectorAll(itemSel))
+        .map((el) => {
+          const st = window.getComputedStyle(el);
+          const r = el.getBoundingClientRect();
+          return {
+            visible:
+              !el.hidden &&
+              st.display !== "none" &&
+              st.visibility !== "hidden" &&
+              r.width > 0 &&
+              r.height > 0,
+            w: Math.round(r.width * 10) / 10,
+            h: Math.round(r.height * 10) / 10,
+            left: r.left,
+            right: r.right,
+            top: r.top,
+            bottom: r.bottom
+          };
+        })
+        .filter((item) => item.visible);
+
+      const overlaps = [];
+      const horizontalGaps = [];
+      const verticalGaps = [];
+
+      for (let i = 0; i < items.length; i++) {
+        for (let j = i + 1; j < items.length; j++) {
+          const a = items[i];
+          const b = items[j];
+          const xOverlap = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+          const yOverlap = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+          if (xOverlap > 0.5 && yOverlap > 0.5) {
+            overlaps.push({
+              i,
+              j,
+              xOverlap: Math.round(xOverlap * 10) / 10,
+              yOverlap: Math.round(yOverlap * 10) / 10
+            });
+          } else if (yOverlap > 0.5) {
+            const dx = Math.max(0, b.left - a.right, a.left - b.right);
+            horizontalGaps.push(dx);
+          } else {
+            const dy = Math.max(0, b.top - a.bottom, a.top - b.bottom);
+            verticalGaps.push(dy);
+          }
+        }
+      }
+
+      const round1 = (v) => Math.round(v * 10) / 10;
+      const minHorizontalGap = horizontalGaps.length ? round1(Math.min(...horizontalGaps)) : null;
+      const minVerticalGap = verticalGaps.length ? round1(Math.min(...verticalGaps)) : null;
+      const allGapsAtLeast8 =
+        items.length >= 2 &&
+        overlaps.length === 0 &&
+        (horizontalGaps.length === 0 || Math.min(...horizontalGaps) >= 7.9) &&
+        (verticalGaps.length === 0 || Math.min(...verticalGaps) >= 7.9);
+
+      return {
+        found: true,
+        count: items.length,
+        allAtLeast44: items.length > 0 && items.every((it) => it.w >= 43.5 && it.h >= 43.5),
+        computedRowGap: round1(computedRowGap),
+        computedColGap: round1(computedColGap),
+        horizontalPairCount: horizontalGaps.length,
+        minHorizontalGap,
+        verticalPairCount: verticalGaps.length,
+        minVerticalGap,
+        overlaps,
+        allGapsAtLeast8
+      };
+    },
+    { containerSel: containerSelector, itemSel: itemSelector }
+  );
+}
+
+async function measureBrandWord(page) {
+  return page.evaluate(() => {
+    const el = document.querySelector(".brand .brand-word");
+    if (!el) return { found: false };
+    const st = window.getComputedStyle(el);
+    const rect = el.getBoundingClientRect();
+    const visible =
+      st.display !== "none" && st.visibility !== "hidden" && rect.width > 0 && rect.height > 0;
+    return {
+      found: true,
+      display: st.display,
+      visible,
+      clientWidth: Math.round(el.clientWidth * 10) / 10,
+      scrollWidth: Math.round(el.scrollWidth * 10) / 10,
+      unclipped: el.scrollWidth <= el.clientWidth
+    };
+  });
 }
 
 async function run() {
@@ -648,6 +757,146 @@ async function run() {
       }
     } finally {
       await tContext.close();
+    }
+
+    // 7. Pairwise inter-target gaps (>= 8px) & .brand-word non-truncation across 320px-640px
+    console.log("\n=== 7. Pairwise touch gaps (>= 8px) & .brand-word non-truncation ===");
+    const GAP_VIEWPORTS = [
+      { name: "320x568", width: 320, height: 568, expectBrandWordVisible: false },
+      { name: "360x640", width: 360, height: 640, expectBrandWordVisible: false },
+      { name: "375x667", width: 375, height: 667, expectBrandWordVisible: true },
+      { name: "390x844", width: 390, height: 844, expectBrandWordVisible: true },
+      { name: "430x932", width: 430, height: 932, expectBrandWordVisible: true },
+      { name: "640x360", width: 640, height: 360, expectBrandWordVisible: true }
+    ];
+    const gContext = await browser.newContext(playwrightMobileContextOptions("iphone"));
+    const gPage = await gContext.newPage();
+    try {
+      let wrappedNotFoundChecked = 0;
+      const wrappedFitHelpChecked = {
+        "/products/tank-top.html": 0,
+        "/products/unisex-tshirt.html": 0
+      };
+
+      for (const vp of GAP_VIEWPORTS) {
+        await gPage.setViewportSize({ width: vp.width, height: vp.height });
+
+        // /shop.html: .nav-cta, .brand-word, and #shopMobileBar
+        await gPage.goto(baseUrl + "/shop.html", { waitUntil: "networkidle" });
+        await gPage.waitForTimeout(150);
+        const navCta = await measurePairwiseGaps(
+          gPage,
+          ".nav-cta",
+          "#wishToggle, #globalSearchTrigger, .cart-toggle, .nav-toggle"
+        );
+        const navFitsViewport = await gPage.evaluate(() => {
+          const nav = document.querySelector(".nav");
+          if (!nav) return false;
+          const r = nav.getBoundingClientRect();
+          return r.left >= -0.5 && r.right <= window.innerWidth + 0.5;
+        });
+        const shopOv = await measureHorizontalOverflow(gPage);
+        const checkPageOverflow = vp.width >= 360;
+        check(
+          `/shop.html @${vp.name}: .nav-cta 4 controls >= 44px with computed & rendered gap >= 8px${checkPageOverflow ? " and 0px overflow" : ""}`,
+          navCta.found &&
+            navCta.count === 4 &&
+            navCta.allAtLeast44 &&
+            navCta.computedColGap >= 8 &&
+            navCta.minHorizontalGap !== null &&
+            navCta.minHorizontalGap >= 7.9 &&
+            navCta.allGapsAtLeast8 &&
+            navFitsViewport &&
+            (!checkPageOverflow || !shopOv.hasOverflow),
+          JSON.stringify({ navCta, navFitsViewport, overflowPx: shopOv.overflowPx })
+        );
+
+        const brandWord = await measureBrandWord(gPage);
+        if (vp.expectBrandWordVisible) {
+          check(
+            `/shop.html @${vp.name}: .brand-word is visible and unclipped (scrollWidth <= clientWidth)`,
+            brandWord.found && brandWord.visible && brandWord.unclipped,
+            JSON.stringify(brandWord)
+          );
+        } else {
+          check(
+            `/shop.html @${vp.name}: .brand-word stays hidden below 370px`,
+            brandWord.found && brandWord.display === "none" && !brandWord.visible,
+            JSON.stringify(brandWord)
+          );
+        }
+
+        const shopBar = await measurePairwiseGaps(
+          gPage,
+          "#shopMobileBar",
+          "#shopFilterOpenBtn, #shopSortOpenBtn"
+        );
+        check(
+          `/shop.html @${vp.name}: #shopMobileBar Filter/Sort >= 44px with horizontal gap >= 8px`,
+          shopBar.found &&
+            shopBar.count === 2 &&
+            shopBar.allAtLeast44 &&
+            shopBar.computedColGap >= 8 &&
+            shopBar.minHorizontalGap !== null &&
+            shopBar.minHorizontalGap >= 7.9 &&
+            shopBar.allGapsAtLeast8,
+          JSON.stringify(shopBar)
+        );
+
+        // /404.html: nav.not-found-links
+        await gPage.goto(baseUrl + "/404.html", { waitUntil: "networkidle" });
+        await gPage.waitForTimeout(150);
+        const notFoundLinks = await measurePairwiseGaps(gPage, "nav.not-found-links", "a");
+        if (notFoundLinks.verticalPairCount > 0) {
+          wrappedNotFoundChecked++;
+        }
+        check(
+          `/404.html @${vp.name}: nav.not-found-links >= 44px with pairwise gaps >= 8px`,
+          notFoundLinks.found &&
+            notFoundLinks.count >= 4 &&
+            notFoundLinks.allAtLeast44 &&
+            notFoundLinks.computedRowGap >= 8 &&
+            notFoundLinks.allGapsAtLeast8,
+          JSON.stringify(notFoundLinks)
+        );
+
+        // Apparel PDPs: .pdp-fit-help-actions
+        for (const pdpRoute of ["/products/tank-top.html", "/products/unisex-tshirt.html"]) {
+          await gPage.goto(baseUrl + pdpRoute, { waitUntil: "networkidle" });
+          await gPage.evaluate(() => {
+            const guide = document.getElementById("pdpFitGuide");
+            if (guide && !guide.open) guide.open = true;
+          });
+          await gPage.waitForTimeout(150);
+          const fitHelp = await measurePairwiseGaps(
+            gPage,
+            ".pdp-fit-help-actions",
+            ".pdp-fit-help-link"
+          );
+          if (fitHelp.verticalPairCount > 0) {
+            wrappedFitHelpChecked[pdpRoute]++;
+          }
+          check(
+            `${pdpRoute} @${vp.name}: .pdp-fit-help-actions >= 44px with pairwise gaps >= 8px`,
+            fitHelp.found &&
+              fitHelp.count >= 2 &&
+              fitHelp.allAtLeast44 &&
+              fitHelp.computedRowGap >= 8 &&
+              fitHelp.allGapsAtLeast8,
+            JSON.stringify(fitHelp)
+          );
+        }
+      }
+
+      check(
+        "Non-vacuous wrapped vertical gap checks ran for nav.not-found-links and both apparel PDPs",
+        wrappedNotFoundChecked > 0 &&
+          wrappedFitHelpChecked["/products/tank-top.html"] > 0 &&
+          wrappedFitHelpChecked["/products/unisex-tshirt.html"] > 0,
+        JSON.stringify({ wrappedNotFoundChecked, wrappedFitHelpChecked })
+      );
+    } finally {
+      await gContext.close();
     }
   } finally {
     if (browser) await browser.close();

@@ -1082,7 +1082,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 36px;
+  min-height: 44px;
   min-width: 56px;
   padding: 4px 12px;
   border-radius: var(--radius-sm);
@@ -1126,10 +1126,6 @@
     flex-direction: row;
     text-align: left;
     padding: 0;
-  }
-
-  .yl-copy-btn {
-    min-height: 44px;
   }
 
   .yl-track-btn {

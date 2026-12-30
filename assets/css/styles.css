@@ -70,6 +70,8 @@
 
   /* Shared minimum touch-target size (WCAG 2.2 SC 2.5.5 Enhanced) */
   --touch-target-min: 44px;
+  /* Shared minimum inter-target touch gap (WCAG 2.2 SC 2.5.8 / Material 8px) */
+  --touch-target-gap: 8px;
   /* Shared micro-label legibility floor (12px at 16px root) */
   --font-size-micro: 0.75rem;
   --font-size-micro-mobile: var(--font-size-micro);
@@ -694,6 +696,10 @@ section {
     padding: 10px 14px;
     gap: 8px;
   }
+  @media (max-width: 410px) {
+    padding-inline: 10px;
+    gap: 6px;
+  }
   @media (max-width: 360px) {
     padding: 8px 10px;
     gap: 6px;
@@ -709,6 +715,9 @@ section {
 
   @media (max-width: 600px) {
     gap: 6px;
+  }
+  @media (max-width: 410px) {
+    gap: 4px;
   }
 
   /* The two logos are <picture> elements now (AVIF/WebP variants over a PNG
@@ -807,12 +816,12 @@ section {
     @media (max-width: 480px) {
       font-size: 0.95rem;
     }
-    /* 366-389px (iPhone SE, 12/13 mini, most small Androids): the name fits
-       beside the four header controls at 14px, with 13px to spare at 375.
-       It used to be hidden below 390px, leaving a 32px deer as the only
-       brand on the most common small phones. */
-    @media (max-width: 389px) {
-      font-size: 0.875rem;
+    /* 370-410px (iPhone SE, 12/13/14/15, most small Androids): compact
+       sizing keeps the full wordmark unclipped beside the 44px .nav-cta
+       controls spaced at var(--touch-target-gap). */
+    @media (max-width: 410px) {
+      font-size: 0.8125rem;
+      letter-spacing: 0.01em;
     }
     /* Below 370px there is no room for it at any legible size, so the logo
        mark carries the brand. (365 left it clipped to "Y'allternati…" from
@@ -1119,7 +1128,7 @@ section {
   flex-shrink: 0;
 
   @media (max-width: 600px) {
-    gap: 2px;
+    gap: var(--touch-target-gap);
   }
 
   & > * {
@@ -4904,7 +4913,7 @@ dialog.gift-modal::backdrop {
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 4px 10px;
+  gap: var(--touch-target-gap) 10px;
   margin-top: 1.5rem;
   font-size: 0.85rem;
   color: var(--paper-dim);
@@ -5433,6 +5442,27 @@ dialog.gift-modal::backdrop {
 /* For filter-pills which already have text, we want the pseudo element 
    behind the text so it doesn't block selection, or we can just keep z-index: 1 
    since it's a button and pointer-events handles clicks. */
+
+/* Shared review CTA row used by shop.html (#reviews) and thank-you.html
+   (#post-purchase-review); lives in core styles.css so both pages inherit
+   the same 16px flex spacing and mobile full-width stacking. */
+.review-prompt-actions {
+  display: flex;
+  gap: 16px;
+  justify-content: center;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+@media (max-width: 600px) {
+  .review-prompt-actions {
+    flex-direction: column;
+    width: 100%;
+  }
+  .review-prompt-actions .btn {
+    width: 100%;
+  }
+}
 
 /* ── Restock Alert Modal (Native Dialog Styling) ── */
 dialog.restock-alert-modal {
@@ -6198,7 +6228,7 @@ html:has(.yl-compare-bar:not([hidden])):has(.yl-promo-banner) {
      2026-11-28). Its 44x44 tap area comes from the invisible ::after in the
      WCAG 2.5.8 touch-target block instead, so the target size is unchanged. */
   .nav-cta {
-    gap: 2px;
+    gap: var(--touch-target-gap);
   }
 }
 

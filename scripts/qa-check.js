@@ -4378,21 +4378,49 @@ try {
     fail("shop.css missing required FAQ accordion CSS classes", missingShopFaqCss.join(", "));
   }
 
-  var requiredReviewPromptCssClasses = [
-    ".review-prompt-section",
-    ".review-prompt-card",
-    ".review-prompt-actions"
-  ];
+  var requiredThankYouReviewPromptCssClasses = [".review-prompt-section", ".review-prompt-card"];
   var thankYouCssText = fs.readFileSync(path.join(ROOT, "assets/css/thank-you.css"), "utf8");
-  var missingReviewPromptCss = requiredReviewPromptCssClasses.filter(function (cls) {
-    return thankYouCssText.indexOf(cls) === -1;
-  });
-  if (!missingReviewPromptCss.length) {
-    ok("thank-you.css contains all Milestone 3 required review prompt CSS classes");
+  var missingThankYouReviewPromptCss = requiredThankYouReviewPromptCssClasses.filter(
+    function (cls) {
+      return thankYouCssText.indexOf(cls) === -1;
+    }
+  );
+  if (!missingThankYouReviewPromptCss.length) {
+    ok("thank-you.css contains all Milestone 3 route-only review prompt CSS classes");
   } else {
     fail(
       "thank-you.css missing required review prompt CSS classes",
-      missingReviewPromptCss.join(", ")
+      missingThankYouReviewPromptCss.join(", ")
+    );
+  }
+
+  var stylesCssText = fs.readFileSync(path.join(ROOT, "assets/css/styles.css"), "utf8");
+  var hasReviewPromptActionsCss = stylesCssText.indexOf(".review-prompt-actions") !== -1;
+  if (hasReviewPromptActionsCss) {
+    ok("styles.css defines shared .review-prompt-actions layout rules");
+  } else {
+    fail("styles.css missing shared .review-prompt-actions layout rules");
+  }
+
+  var reviewActionsStylesheetRe =
+    /<link\s+rel="stylesheet"\s+href="assets\/css\/styles\.css(?:\?[^"]*)?"/i;
+  var shopLoadsReviewActionsCss =
+    shopHtmlContent.indexOf("review-prompt-actions") !== -1 &&
+    reviewActionsStylesheetRe.test(shopHtmlContent);
+  var thankYouLoadsReviewActionsCss =
+    thankYouHtmlContent.indexOf("review-prompt-actions") !== -1 &&
+    reviewActionsStylesheetRe.test(thankYouHtmlContent);
+  if (hasReviewPromptActionsCss && shopLoadsReviewActionsCss && thankYouLoadsReviewActionsCss) {
+    ok("shop.html and thank-you.html both load assets/css/styles.css for .review-prompt-actions");
+  } else {
+    fail(
+      "shop.html and thank-you.html must both load the stylesheet defining .review-prompt-actions",
+      "styles.css=" +
+        hasReviewPromptActionsCss +
+        ", shop.html=" +
+        shopLoadsReviewActionsCss +
+        ", thank-you.html=" +
+        thankYouLoadsReviewActionsCss
     );
   }
 } catch (e) {
