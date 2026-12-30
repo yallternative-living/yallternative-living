@@ -3493,7 +3493,9 @@ section {
   height: 44px;
 }
 
-.wish-toggle {
+.wish-toggle,
+.cart-toggle,
+.nav-search-btn {
   position: relative;
   background: transparent;
   border: 1px solid transparent;
@@ -3528,89 +3530,40 @@ section {
   & svg {
     width: 19px;
     height: 19px;
-  }
-  & .badge {
-    position: absolute;
-    top: -6px;
-    right: -6px;
-    background: var(--rose-dim);
-    color: var(--on-fill);
-    font-size: 0.65rem;
-    font-weight: 700;
-    min-width: 18px;
-    height: 18px;
-    border-radius: 9px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0 4px;
-    line-height: 1;
-    &:empty {
-      display: none;
-    }
   }
 }
 
-/* Cart trigger -- cart.js hooks into this .cart-toggle button itself (opens
-   the drawer on click) and keeps its .cart-count badge in sync; this just
-   styles the wrapper to match the wishlist heart button next to it. Amber
-   badge (vs. the wishlist's rose one) keeps the two icons easy to tell apart. */
-.cart-toggle {
-  position: relative;
-  background: transparent;
-  border: 1px solid transparent;
-  color: var(--paper);
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
+.wish-toggle .badge,
+.cart-toggle .badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  min-width: 18px;
+  height: 18px;
+  border-radius: 9px;
   display: flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
-  flex: 0 0 auto;
-  padding: 0 !important;
-  box-sizing: border-box !important;
-  line-height: 1 !important;
-  transition:
-    background-color 0.2s ease,
-    color 0.2s ease;
+  padding: 0 4px;
+  line-height: 1;
+  &:empty {
+    display: none;
+  }
+}
 
-  &:hover,
-  &:focus-visible {
-    background: color-mix(in srgb, var(--paper) 9%, transparent);
-    color: var(--whiskey);
-  }
+.wish-toggle .badge {
+  background: var(--rose-dim);
+  color: var(--on-fill);
+}
 
-  @media (max-width: 420px) {
-    width: 34px;
-    height: 34px;
-    flex-shrink: 0;
-  }
-
-  & svg {
-    width: 19px;
-    height: 19px;
-  }
-  & .badge {
-    position: absolute;
-    top: -6px;
-    right: -6px;
-    background: var(--whiskey);
-    color: var(--ink);
-    font-size: 0.65rem;
-    font-weight: 700;
-    min-width: 18px;
-    height: 18px;
-    border-radius: 9px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0 4px;
-    line-height: 1;
-    &:empty {
-      display: none;
-    }
-  }
+/* Cart trigger -- cart.js hooks into this .cart-toggle button itself (opens
+   the drawer on click) and keeps its .cart-count badge in sync; amber badge
+   (vs. the wishlist's rose one) keeps the two icons easy to tell apart. */
+.cart-toggle .badge {
+  background: var(--whiskey);
+  color: var(--ink);
 }
 
 .wish-backdrop {
@@ -6719,49 +6672,9 @@ dialog.restock-alert-modal {
 }
 
 /* ==================== GLOBAL SEARCH SUITE ==================== */
-.nav-search-btn {
-  position: relative;
-  background: transparent;
-  border: 1px solid transparent;
-  color: var(--paper);
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  flex: 0 0 auto;
-  padding: 0 !important;
-  box-sizing: border-box !important;
-  line-height: 1 !important;
-  transition:
-    background-color 0.2s ease,
-    color 0.2s ease;
-}
-
-.nav-search-btn:hover,
-.nav-search-btn:focus-visible {
-  background: color-mix(in srgb, var(--paper) 9%, transparent);
-  color: var(--whiskey);
-}
-
 .nav-search-btn:focus-visible {
   outline: 2px solid var(--whiskey);
   outline-offset: 2px;
-}
-
-@media (max-width: 420px) {
-  .nav-search-btn {
-    width: 34px;
-    height: 34px;
-    flex-shrink: 0;
-  }
-}
-
-.nav-search-btn svg {
-  width: 19px;
-  height: 19px;
 }
 
 /* --- Search Modal Dialog --- */
