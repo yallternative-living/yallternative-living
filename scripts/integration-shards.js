@@ -112,6 +112,7 @@ const SUITE_SECONDS = {
   "ritual-variant-pickers.browser.test.js": 8,
   "translator-lazy-locales.browser.test.js": 8,
   "review-photo-tray.browser.test.js": 14,
+  "restock-modal.browser.test.js": 7,
   "shop-hydration-lcp.browser.test.js": 7,
   "tablet-filter-layout.browser.test.js": 10,
   "translator-script-order.browser.test.js": 7,
