@@ -312,9 +312,10 @@ function selectedStock(p) {
 
 /* Pure, non-mutating projection of the canonical catalog for window.YL_PRODUCTS.
    Omits build-only keys (top-level faq, product etsyUrl and ritualTitle, empty
-   description, null originalPrice, and non-storage usageGuide fields) so later
-   build steps still read the full CATALOG while every storefront page ships a
-   smaller core JS bundle. */
+   description, null originalPrice) and lazy-loaded details (usageGuide and
+   scentProfile, emitted separately in assets/js/products-details-data.js) so
+   later build steps still read the full CATALOG while every storefront page
+   ships a smaller core JS bundle. */
 function projectClientCatalog(catalog) {
   if (!catalog || typeof catalog !== "object") return catalog;
   const out = {};
@@ -325,25 +326,48 @@ function projectClientCatalog(catalog) {
         if (!p || typeof p !== "object") return p;
         const proj = {};
         Object.keys(p).forEach(function (pk) {
-          if (pk === "etsyUrl" || pk === "ritualTitle") return;
-          if (pk === "description" && p[pk] === "") return;
-          if (pk === "originalPrice" && p[pk] === null) return;
-          if (pk === "usageGuide") {
-            if (
-              p.usageGuide &&
-              typeof p.usageGuide.storage === "string" &&
-              p.usageGuide.storage.length > 0
-            ) {
-              proj.usageGuide = { storage: p.usageGuide.storage };
-            }
+          if (
+            pk === "etsyUrl" ||
+            pk === "ritualTitle" ||
+            pk === "usageGuide" ||
+            pk === "scentProfile"
+          ) {
             return;
           }
+          if (pk === "description" && p[pk] === "") return;
+          if (pk === "originalPrice" && p[pk] === null) return;
           proj[pk] = p[pk];
         });
         return proj;
       });
     } else {
       out[key] = catalog[key];
+    }
+  });
+  return out;
+}
+
+/* Pure, non-mutating projection of lazy product details (scentProfile and
+   usageGuide.storage) keyed by product id for window.YL_PRODUCT_DETAILS.
+   Omits products that have neither field so the companion script stays small. */
+function projectProductDetails(catalog) {
+  const out = {};
+  if (!catalog || typeof catalog !== "object" || !Array.isArray(catalog.products)) return out;
+  catalog.products.forEach(function (p) {
+    if (!p || typeof p !== "object" || typeof p.id !== "string" || !p.id) return;
+    const entry = {};
+    if (p.scentProfile && typeof p.scentProfile === "object") {
+      entry.scentProfile = Object.assign({}, p.scentProfile);
+    }
+    if (
+      p.usageGuide &&
+      typeof p.usageGuide.storage === "string" &&
+      p.usageGuide.storage.length > 0
+    ) {
+      entry.storage = p.usageGuide.storage;
+    }
+    if (Object.keys(entry).length > 0) {
+      out[p.id] = entry;
     }
   });
   return out;
@@ -4119,6 +4143,23 @@ function buildSiteData() {
     JSON.stringify(projectClientCatalog(CATALOG), null, 2) +
     ";\n";
   writeFile("assets/js/products-data.js", productsDataJs);
+
+  /* ---------- 1a) assets/js/products-details-data.js ----------
+   Lazy companion script holding scentProfile (read only by product-compare.js)
+   and usageGuide.storage (read only by webmcp-tools.js) keyed by product id.
+   Loaded on demand via <script> tag for file:// compatibility without inflating
+   the core products-data.js payload on every page. */
+  const productsDetailsDataJs =
+    "/**\n" +
+    " * @fileoverview Auto-generated lazy product details (scentProfile and storage).\n" +
+    " * Loaded on demand into global variable YL_PRODUCT_DETAILS.\n" +
+    " * Do not hand-edit this file.\n" +
+    " * @const {!Object}\n" +
+    " */\n" +
+    "window.YL_PRODUCT_DETAILS = " +
+    JSON.stringify(projectProductDetails(CATALOG), null, 2) +
+    ";\n";
+  writeFile("assets/js/products-details-data.js", productsDetailsDataJs);
 
   /* ---------- 1b) assets/js/events-data.js ----------
    window.YL_EVENTS wrapper around assets/data/events.json (the canonical,
@@ -14110,6 +14151,7 @@ if (typeof module !== "undefined" && module.exports) {
     isOptionCounted,
     normalizeOptionStock,
     projectClientCatalog,
+    projectProductDetails,
     selectedStock,
     stockOptionKey,
     assertBundlePricesSane,

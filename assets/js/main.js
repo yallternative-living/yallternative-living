@@ -114,6 +114,7 @@
   var modLoads = {};
   var SPANISH_SEARCH_ALIASES = {};
   var searchIndexLoadPromise = null;
+  var productDetailsLoadPromise = null;
   var globalSearch = null;
   var globalSearchModalReady = false;
   function loadLazyModule(name, globalName) {
@@ -7852,6 +7853,49 @@
     return searchIndexLoadPromise;
   }
 
+  function ensureProductDetailsLoaded() {
+    if (typeof window !== "undefined" && window.YL_PRODUCT_DETAILS) {
+      return Promise.resolve(window.YL_PRODUCT_DETAILS);
+    }
+    if (typeof document === "undefined" || typeof document.createElement !== "function") {
+      return Promise.resolve(null);
+    }
+    if (productDetailsLoadPromise) return productDetailsLoadPromise;
+    productDetailsLoadPromise = new Promise(function (resolve) {
+      var existing =
+        typeof document.querySelector === "function"
+          ? qs('script[src*="products-details-data.js"]')
+          : null;
+      var finish = function () {
+        resolve((typeof window !== "undefined" && window.YL_PRODUCT_DETAILS) || null);
+      };
+      if (existing) {
+        existing.addEventListener("load", finish, { once: true });
+        existing.addEventListener("error", finish, { once: true });
+        return;
+      }
+      var parent = document.head || document.body || document.documentElement;
+      if (!parent || typeof parent.appendChild !== "function") {
+        productDetailsLoadPromise = null;
+        return resolve(null);
+      }
+      var s = document.createElement("script");
+      s.src = "/assets/js/products-details-data.js?v=2.0";
+      s.async = true;
+      s.addEventListener("load", finish, { once: true });
+      s.addEventListener(
+        "error",
+        function () {
+          productDetailsLoadPromise = null;
+          resolve(null);
+        },
+        { once: true }
+      );
+      parent.appendChild(s);
+    });
+    return productDetailsLoadPromise;
+  }
+
   function ensureGlobalSearchInstance(fn) {
     if (!globalSearch && typeof fn === "function") {
       globalSearch = fn({
@@ -8204,7 +8248,8 @@
       priceHTML: priceHTML,
       cardPriceHTML: cardPriceHTML,
       a11y: a11y,
-      focusElementFallback: focusElementFallback
+      focusElementFallback: focusElementFallback,
+      ensureProductDetailsLoaded: ensureProductDetailsLoaded
     });
   })();
   function getCompareIds() {
@@ -8401,6 +8446,9 @@
       );
     }
     parent.appendChild(s);
+    ensureProductDetailsLoaded().catch(function () {
+      return null;
+    });
     return true;
   }
   ensureWebMcpLoaded();

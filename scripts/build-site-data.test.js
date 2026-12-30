@@ -5153,7 +5153,7 @@ assert(
   );
 })();
 
-/* projectClientCatalog */
+/* projectClientCatalog & projectProductDetails */
 (function testProjectClientCatalog() {
   const input = {
     products: [
@@ -5165,6 +5165,13 @@ assert(
         originalPrice: null,
         etsyUrl: "https://www.etsy.com/listing/123",
         ritualTitle: "Working Hands Ritual",
+        scentProfile: {
+          top: "Lavender",
+          heart: "Chamomile",
+          base: "Beeswax",
+          intensity: "Medium",
+          intensityScore: 3
+        },
         usageGuide: {
           howToApply: "Apply a small dab.",
           storage: "Store in a cool, dry place.",
@@ -5178,6 +5185,7 @@ assert(
         price: 25,
         originalPrice: 30,
         etsyUrl: "https://www.etsy.com/shop/YallternativeLivinCO",
+        scentProfile: null,
         usageGuide: {
           howToApply: "Redeem at checkout.",
           storage: ""
@@ -5216,10 +5224,13 @@ assert(
   assert(!Object.hasOwn(salve, "ritualTitle"), "projectClientCatalog omits ritualTitle");
   assert(!Object.hasOwn(salve, "description"), "projectClientCatalog omits empty description");
   assert(!Object.hasOwn(salve, "originalPrice"), "projectClientCatalog omits null originalPrice");
-  eq(
-    salve.usageGuide,
-    { storage: "Store in a cool, dry place." },
-    "projectClientCatalog retains only usageGuide.storage when non-empty"
+  assert(
+    !Object.hasOwn(salve, "usageGuide"),
+    "projectClientCatalog omits usageGuide (moved to products-details-data.js)"
+  );
+  assert(
+    !Object.hasOwn(salve, "scentProfile"),
+    "projectClientCatalog omits scentProfile (moved to products-details-data.js)"
   );
 
   eq(
@@ -5232,9 +5243,33 @@ assert(
     !Object.hasOwn(giftCard, "usageGuide"),
     "projectClientCatalog omits usageGuide when storage is empty string"
   );
+  assert(!Object.hasOwn(giftCard, "scentProfile"), "projectClientCatalog omits null scentProfile");
   assert(
     !Object.hasOwn(tee, "usageGuide"),
     "projectClientCatalog omits usageGuide when storage is absent"
+  );
+
+  const details = buildScript.projectProductDetails(input);
+  eq(
+    JSON.stringify(input),
+    snapshot,
+    "projectProductDetails does not mutate the input catalog or products"
+  );
+  eq(
+    details,
+    {
+      salve: {
+        scentProfile: {
+          top: "Lavender",
+          heart: "Chamomile",
+          base: "Beeswax",
+          intensity: "Medium",
+          intensityScore: 3
+        },
+        storage: "Store in a cool, dry place."
+      }
+    },
+    "projectProductDetails maps non-empty scentProfile and storage by product id and omits empty entries"
   );
 })();
 

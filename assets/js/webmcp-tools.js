@@ -360,7 +360,14 @@
             scent: String(p.scent || ""),
             ingredients: Array.isArray(p.ingredients) ? p.ingredients.slice(0, 30) : [],
             storage:
-              p.usageGuide && typeof p.usageGuide.storage === "string" ? p.usageGuide.storage : "",
+              p.usageGuide && typeof p.usageGuide.storage === "string"
+                ? p.usageGuide.storage
+                : (win || root) &&
+                    (win || root).YL_PRODUCT_DETAILS &&
+                    (win || root).YL_PRODUCT_DETAILS[p.id] &&
+                    typeof (win || root).YL_PRODUCT_DETAILS[p.id].storage === "string"
+                  ? (win || root).YL_PRODUCT_DETAILS[p.id].storage
+                  : "",
             inStock: isProductInStock(p),
             comingSoon: !!p.comingSoon,
             url: toProductUrl(p)
