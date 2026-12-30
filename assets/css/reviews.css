@@ -280,7 +280,7 @@
 
 .review-form {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0 16px;
   margin-top: 20px;
 
@@ -319,7 +319,7 @@
 }
 .review-dist-row {
   display: grid;
-  grid-template-columns: 34px 1fr 28px;
+  grid-template-columns: 34px minmax(0, 1fr) 28px;
   align-items: center;
   gap: 10px;
   font-size: 0.85rem;

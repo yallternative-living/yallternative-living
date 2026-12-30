@@ -835,7 +835,7 @@ a.pdp-ritual-item-name:focus-visible {
 
 .pdp-layout {
   display: grid;
-  grid-template-columns: 1fr 1.15fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
   gap: 2.5rem;
   align-items: start;
   background: var(--ink-2);
