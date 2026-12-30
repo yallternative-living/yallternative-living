@@ -6555,6 +6555,81 @@ eq(
     );
   })();
 
+  /* ---------- Lazy stylesheet loader (global-search.css / wishlist-drawer.css) ---------- */
+  pendingAsync.push(
+    (async function () {
+      main._resetState();
+      const origHead = global.document.head;
+      const origQuerySelector = global.document.querySelector;
+      const appended = [];
+      const mockHead = {
+        appendChild(node) {
+          node.parentNode = mockHead;
+          appended.push(node);
+          return node;
+        },
+        removeChild(node) {
+          const idx = appended.indexOf(node);
+          if (idx !== -1) appended.splice(idx, 1);
+          node.parentNode = null;
+          return node;
+        }
+      };
+      global.document.head = mockHead;
+      global.document.querySelector = (sel) => {
+        for (const node of appended) {
+          if (sel.includes(node.href)) return node;
+        }
+        return null;
+      };
+      try {
+        // 1. First load injects a single <link> with ?v=2.0 and deduplicates concurrent/repeat calls
+        const p1 = main.loadLazyStylesheet("global-search");
+        const p2 = main.loadLazyStylesheet("global-search");
+        eq(p1, p2, "loadLazyStylesheet deduplicates concurrent requests");
+        eq(appended.length, 1, "loadLazyStylesheet appends a single <link> element");
+        eq(appended[0].rel, "stylesheet", "loadLazyStylesheet sets rel=stylesheet");
+        eq(
+          appended[0].href,
+          "/assets/css/global-search.css?v=2.0",
+          "loadLazyStylesheet sets versioned /assets/css/<name>.css?v=2.0 href"
+        );
+        appended[0].onload();
+        await p1;
+        const p3 = main.loadLazyStylesheet("global-search");
+        eq(p1, p3, "loadLazyStylesheet reuses resolved promise on subsequent opens");
+        eq(appended.length, 1, "loadLazyStylesheet does not inject duplicate <link> on reopen");
+
+        // 2. Error resets cached promise, removes failed <link>, and allows retry
+        const failPromise = main.loadLazyStylesheet("wishlist-drawer");
+        eq(appended.length, 2, "loadLazyStylesheet appends <link> for wishlist-drawer");
+        const failedLink = appended[1];
+        failedLink.onerror(new Error("offline"));
+        let didReject = false;
+        try {
+          await failPromise;
+        } catch {
+          didReject = true;
+        }
+        assert(didReject, "loadLazyStylesheet rejects when stylesheet fails to load");
+        eq(appended.length, 1, "loadLazyStylesheet removes failed <link> from DOM on error");
+
+        const retryPromise = main.loadLazyStylesheet("wishlist-drawer");
+        assert(
+          retryPromise !== failPromise,
+          "loadLazyStylesheet creates a fresh promise on retry after error"
+        );
+        eq(appended.length, 2, "loadLazyStylesheet re-injects <link> on retry");
+        appended[1].onload();
+        await retryPromise;
+      } finally {
+        global.document.head = origHead;
+        global.document.querySelector = origQuerySelector;
+        main._resetState();
+      }
+    })()
+  );
+
   await Promise.all(pendingAsync);
   console.log(`\nmain.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

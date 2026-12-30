@@ -112,10 +112,43 @@
       ? require
       : null;
   var modLoads = {};
+  var cssLoads = {};
   var SPANISH_SEARCH_ALIASES = {};
   var searchIndexLoadPromise = null;
   var globalSearch = null;
   var globalSearchModalReady = false;
+  function loadLazyStylesheet(name) {
+    if (typeof document === "undefined" || typeof document.createElement !== "function") {
+      return Promise.resolve();
+    }
+    var href = "/assets/css/" + name + ".css?v=2.0";
+    return (cssLoads[name] =
+      cssLoads[name] ||
+      new Promise(function (resolve, reject) {
+        var existing =
+          typeof document.querySelector === "function"
+            ? document.querySelector('link[rel="stylesheet"][href="' + href + '"]')
+            : null;
+        if (existing && existing.sheet) {
+          resolve();
+          return;
+        }
+        var link = existing || document.createElement("link");
+        link.onload = function () {
+          resolve();
+        };
+        link.onerror = function (e) {
+          cssLoads[name] = null;
+          if (link.parentNode) link.parentNode.removeChild(link);
+          reject(e || new Error("Stylesheet load failed"));
+        };
+        if (!existing) {
+          link.rel = "stylesheet";
+          link.href = href;
+          (document.head || document.body || document.documentElement).appendChild(link);
+        }
+      }));
+  }
   function loadLazyModule(name, globalName) {
     if (typeof window !== "undefined" && window[globalName]) {
       return Promise.resolve(window[globalName]);
@@ -3557,8 +3590,11 @@
   }
   function ensureWishlistDrawerLoaded() {
     if (wishlistDrawer) return Promise.resolve(wishlistDrawer);
-    return loadLazyModule("wishlist-drawer", "YL_WISHLIST_DRAWER").then(function (fn) {
-      return ensureWishlistDrawerInstance(fn);
+    return Promise.all([
+      loadLazyModule("wishlist-drawer", "YL_WISHLIST_DRAWER"),
+      loadLazyStylesheet("wishlist-drawer")
+    ]).then(function (res) {
+      return ensureWishlistDrawerInstance(res[0]);
     });
   }
   var pendingWishOpenId = 0;
@@ -7899,8 +7935,11 @@
   }
   function ensureGlobalSearchLoaded() {
     if (globalSearch) return Promise.resolve(globalSearch);
-    return loadLazyModule("global-search", "YL_GLOBAL_SEARCH").then(function (fn) {
-      return ensureGlobalSearchInstance(fn);
+    return Promise.all([
+      loadLazyModule("global-search", "YL_GLOBAL_SEARCH"),
+      loadLazyStylesheet("global-search")
+    ]).then(function (res) {
+      return ensureGlobalSearchInstance(res[0]);
     });
   }
 
@@ -8595,6 +8634,7 @@
       SPANISH_SEARCH_PHRASES: globalSearch ? globalSearch.SPANISH_SEARCH_PHRASES : {},
       replaceSpanishSearchPhrases: replaceSpanishSearchPhrases,
       ensureSearchIndexLoaded: ensureSearchIndexLoaded,
+      loadLazyStylesheet: loadLazyStylesheet,
       ensureWebMcpLoaded: ensureWebMcpLoaded,
       getRecentSearches: globalSearch ? globalSearch.getRecentSearches : null,
       recordRecentSearch: globalSearch ? globalSearch.recordRecentSearch : null,
@@ -8652,6 +8692,7 @@
         wishUndoState = null;
         wishStatusMessage = "";
         cachedTheme = null;
+        cssLoads = {};
         utils?.resetProductMapCache?.();
         if (globalSearch && globalSearch._reset) globalSearch._reset();
         if (browsingExtras && browsingExtras._reset) browsingExtras._reset();
