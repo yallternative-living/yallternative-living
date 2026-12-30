@@ -14,6 +14,7 @@
 global.window = global.window || {};
 
 const cart = require("../assets/js/cart.js");
+const { createMockElement } = require("./lib/mock-dom.js");
 
 let passed = 0;
 let failed = 0;
@@ -1664,47 +1665,21 @@ else global.window.YL_PRODUCTS = savedWindowYlProducts;
   );
 
   function makeEl(id) {
-    return {
-      id,
-      value: "",
-      innerHTML: "",
-      textContent: "",
-      hidden: true,
-      disabled: false,
-      style: {},
-      _attrs: {},
-      _focusCount: 0,
-      setAttribute(name, value) {
-        this._attrs[name] = String(value);
-      },
-      getAttribute(name) {
-        return Object.hasOwn(this._attrs, name) ? this._attrs[name] : null;
-      },
-      removeAttribute(name) {
-        delete this._attrs[name];
-      },
-      classList: {
-        _set: new Set(),
-        add(...names) {
-          names.forEach((n) => this._set.add(n));
+    const el = createMockElement("div", {
+      overrides: {
+        value: "",
+        disabled: false,
+        _focusCount: 0,
+        focus() {
+          this._focusCount += 1;
         },
-        remove(...names) {
-          names.forEach((n) => this._set.delete(n));
-        },
-        contains(name) {
-          return this._set.has(name);
-        }
-      },
-      focus() {
-        this._focusCount += 1;
-      },
-      close() {},
-      click() {},
-      _listeners: {},
-      addEventListener(type, fn) {
-        (this._listeners[type] = this._listeners[type] || []).push(fn);
+        close() {},
+        click() {}
       }
-    };
+    });
+    if (id) el.id = id;
+    el.hidden = true;
+    return el;
   }
 
   /* Submit the balance form with `input` and the given response, and hand
@@ -1764,7 +1739,7 @@ else global.window.YL_PRODUCTS = savedWindowYlProducts;
      form's "Add to Cart" handler is run for real here, once per address,
      and its verdict is compared with validateGiftRecipientEmail()'s own. */
   {
-    const { validateGiftRecipientEmail } = require("../workers/checkout.js");
+    const { validateGiftRecipientEmail } = require("../workers/checkout-internals.js");
     eq(
       typeof validateGiftRecipientEmail,
       "function",
@@ -2419,7 +2394,7 @@ eq(
   "bundleLinePrice still discounts the upgrade on the percentage path"
 );
 
-const checkoutWorker = require("../workers/checkout.js");
+const checkoutWorker = require("../workers/checkout-internals.js");
 const buildScript = require("./build-site-data.js");
 const bundleProductsMap = { "salve-1": { price: 20 }, "shea-1": { price: 18 } };
 eq(

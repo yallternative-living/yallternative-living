@@ -83,7 +83,7 @@
  *   ignored, and nothing is pushed.
  */
 
-import { json, resolveSiteOrigin, stripControlChars } from "./http.js";
+import { json, oneLine, resolveSiteOrigin } from "./http.js";
 import { hmacVerify } from "../state/crypto.js";
 import { ensureSchema } from "../state/migrations.js";
 import { loadProductIndex, loadSiteSettings } from "../state/site-data.js";
@@ -127,17 +127,7 @@ const COUNTS_CHUNK = 500;
 
 /** Longest a Square item or variation name is carried into a log line or an alert. */
 const NAME_MAX = 120;
-
-/**
- * A string from Square's side -- an item name typed at the register -- on
- * its way into an alert subject or a log line: control characters gone (the
- * same rule stripControlChars applies to a buyer's name before an email
- * header), whitespace collapsed, capped. Square is trusted with the shop's
- * catalogue, not with the shape of an email header.
- */
-function oneLine(value) {
-  return stripControlChars(value).replace(/\s+/g, " ").slice(0, NAME_MAX);
-}
+const SQUARE_ONE_LINE = { stripControl: true, maxLen: NAME_MAX };
 
 /**
  * The event types the handler acts on; everything else is acknowledged and
@@ -432,8 +422,9 @@ export function linesFromOrder(order) {
     out.push({
       variationId: li.catalog_object_id,
       qty,
-      name: typeof li.name === "string" ? oneLine(li.name) : "",
-      variationName: typeof li.variation_name === "string" ? oneLine(li.variation_name) : ""
+      name: typeof li.name === "string" ? oneLine(li.name, SQUARE_ONE_LINE) : "",
+      variationName:
+        typeof li.variation_name === "string" ? oneLine(li.variation_name, SQUARE_ONE_LINE) : ""
     });
   }
   return out;

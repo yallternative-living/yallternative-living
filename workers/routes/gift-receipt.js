@@ -203,14 +203,10 @@ export async function handleGiftReceipt(request, env, origin, ctx) {
     return json({ error: INVALID_TOKEN_MESSAGE }, 403, origin, env);
   }
 
-  const orderLimit = await checkRateLimit(
-    env,
-    `gift-receipt:o:${check.sessionId.toLowerCase()}`,
-    {
-      ...ORDER_STATUS_TARGET_RATE_LIMIT,
-      failOpen: true
-    }
-  );
+  const orderLimit = await checkRateLimit(env, `gift-receipt:o:${check.sessionId.toLowerCase()}`, {
+    ...ORDER_STATUS_TARGET_RATE_LIMIT,
+    failOpen: true
+  });
   if (!orderLimit.success) {
     return json(
       { error: "Too many gift receipt lookups. Please try again in a minute." },

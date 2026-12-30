@@ -53,7 +53,8 @@
   var hP = el("p");
 
   function renderPreviewAlert(baseClass, extraClass, title, items, copy) {
-    return hDiv({ className: baseClass + (extraClass ? " " + extraClass : ""), role: "alert" },
+    return hDiv(
+      { className: baseClass + (extraClass ? " " + extraClass : ""), role: "alert" },
       hDiv(baseClass + "-title", title),
       copy ? hP(baseClass + "-copy", copy) : null,
       h("ul", { className: baseClass + "-list" }, items)
@@ -98,7 +99,11 @@
     return loadShared("CmsValidationRules", "./cms-validation-rules.js");
   }
 
-  var sharedCardUtils = loadShared("YL_CARD_UTILS", "../assets/js/product-card-utils.js", sharedUtils);
+  var sharedCardUtils = loadShared(
+    "YL_CARD_UTILS",
+    "../assets/js/product-card-utils.js",
+    sharedUtils
+  );
 
   var CATEGORY_MAP = {
     apparel: "Apparel",
@@ -449,9 +454,11 @@
     return fallback;
   }
 
-  function resolveCategoryLabel(categoryId) {
+  function resolveCategoryLabel(categoryId, localCategoriesById) {
     if (typeof categoryId !== "string" || !categoryId.trim()) return "Apothecary";
     var id = categoryId.trim();
+    var localLabel = localCategoriesById ? safeLookup(localCategoriesById, id, null) : null;
+    if (typeof localLabel === "string" && localLabel.trim()) return localLabel.trim();
     var liveLabel = safeLookup(catalogState.categories, id, null);
     if (typeof liveLabel === "string" && liveLabel) return liveLabel;
     var defaultLabel = safeLookup(CATEGORY_MAP, id, null);
@@ -697,8 +704,10 @@
   }
 
   function renderPreviewToolbar(label, theme, onSelectTheme) {
-    return hDiv("cms-preview-toolbar",
-      hDiv("cms-preview-header",
+    return hDiv(
+      "cms-preview-toolbar",
+      hDiv(
+        "cms-preview-header",
         h(
           "svg",
           {
@@ -718,7 +727,8 @@
         ),
         label
       ),
-      hDiv({ className: "cms-preview-theme-switch", role: "group", "aria-label": "Preview theme" },
+      hDiv(
+        { className: "cms-preview-theme-switch", role: "group", "aria-label": "Preview theme" },
         h(
           "button",
           {
@@ -772,7 +782,8 @@
   function renderPreviewShell(inst, label, ...children) {
     var previewTheme = inst.state && inst.state.previewTheme === "light" ? "light" : "dark";
     syncPreviewDocumentTheme(inst.props, previewTheme);
-    return hDiv({ className: "cms-preview-wrapper", "data-preview-theme": previewTheme },
+    return hDiv(
+      { className: "cms-preview-wrapper", "data-preview-theme": previewTheme },
       renderPreviewToolbar(label, previewTheme, function (nextTheme) {
         inst.setState({ previewTheme: nextTheme });
       }),
@@ -833,7 +844,8 @@
       var noteRows = [];
       if (scentSummary) {
         noteRows.push(
-          hDiv({ className: "cms-pdp-note-row", key: "scent" },
+          hDiv(
+            { className: "cms-pdp-note-row", key: "scent" },
             h("strong", null, "Scent: "),
             scentSummary
           )
@@ -846,18 +858,12 @@
       }
       if (heart) {
         noteRows.push(
-          hDiv({ className: "cms-pdp-note-row", key: "heart" },
-            h("strong", null, "Heart: "),
-            heart
-          )
+          hDiv({ className: "cms-pdp-note-row", key: "heart" }, h("strong", null, "Heart: "), heart)
         );
       }
       if (base) {
         noteRows.push(
-          hDiv({ className: "cms-pdp-note-row", key: "base" },
-            h("strong", null, "Base: "),
-            base
-          )
+          hDiv({ className: "cms-pdp-note-row", key: "base" }, h("strong", null, "Base: "), base)
         );
       }
       var intensityEl = null;
@@ -881,7 +887,8 @@
             clampedScore +
             " out of 5" +
             (intensity ? ")" : "");
-        intensityEl = hDiv({
+        intensityEl = hDiv(
+          {
             className: "cms-pdp-intensity",
             role: hasScore ? "meter" : undefined,
             "aria-label": hasScore ? "Scent intensity" : undefined,
@@ -895,12 +902,14 @@
         );
       }
       var unscentedNoteEl = isUnscented
-        ? hP("cms-pdp-copy cms-pdp-unscented-note",
+        ? hP(
+            "cms-pdp-copy cms-pdp-unscented-note",
             "Naturally unscented and free from added essential oils or synthetic fragrances. Perfect for sensitive skin."
           )
         : null;
       sections.push(
-        hDiv({ className: "cms-pdp-block", key: "scent" },
+        hDiv(
+          { className: "cms-pdp-block", key: "scent" },
           h("h4", { className: "cms-pdp-heading" }, "Scent Profile"),
           noteRows,
           intensityEl,
@@ -917,20 +926,12 @@
       var patchTest = safeString(ug.patchTest);
       if (howToApply || storage || patchTest) {
         sections.push(
-          hDiv({ className: "cms-pdp-block", key: "usage" },
+          hDiv(
+            { className: "cms-pdp-block", key: "usage" },
             h("h4", { className: "cms-pdp-heading" }, "How to Use & Storage"),
-            howToApply
-              ? hP("cms-pdp-copy",
-                  h("strong", null, "How to Apply: "),
-                  howToApply
-                )
-              : null,
-            storage
-              ? hP("cms-pdp-copy", h("strong", null, "Storage: "), storage)
-              : null,
-            patchTest
-              ? hP("cms-pdp-copy", h("strong", null, "Patch Test: "), patchTest)
-              : null
+            howToApply ? hP("cms-pdp-copy", h("strong", null, "How to Apply: "), howToApply) : null,
+            storage ? hP("cms-pdp-copy", h("strong", null, "Storage: "), storage) : null,
+            patchTest ? hP("cms-pdp-copy", h("strong", null, "Patch Test: "), patchTest) : null
           )
         );
       }
@@ -949,7 +950,8 @@
       if (fitNote || rows.length > 0) {
         var tableEl =
           rows.length > 0
-            ? hDiv({
+            ? hDiv(
+                {
                   className: "cms-size-chart-scroll",
                   role: "region",
                   "aria-label": "Size chart",
@@ -988,7 +990,8 @@
               )
             : null;
         sections.push(
-          hDiv({ className: "cms-pdp-block", key: "sizeChart" },
+          hDiv(
+            { className: "cms-pdp-block", key: "sizeChart" },
             h("h4", { className: "cms-pdp-heading" }, "Size Chart"),
             fitNote ? hP("cms-pdp-copy", fitNote) : null,
             tableEl
@@ -1011,7 +1014,8 @@
         });
       if (allergenChips.length > 0) {
         sections.push(
-          hDiv({ className: "cms-pdp-block", key: "allergens" },
+          hDiv(
+            { className: "cms-pdp-block", key: "allergens" },
             h("h4", { className: "cms-pdp-heading" }, "Allergens"),
             hDiv("cms-pdp-chips", allergenChips)
           )
@@ -1043,7 +1047,8 @@
             : "Botanical Pairing";
         var ritualTitle = safeString(data.ritualTitle, defaultRitualTitle);
         sections.push(
-          hDiv({ className: "cms-pdp-block", key: "pairsWith" },
+          hDiv(
+            { className: "cms-pdp-block", key: "pairsWith" },
             h("h4", { className: "cms-pdp-heading" }, "Complete the Ritual: " + ritualTitle),
             hDiv("cms-pdp-chips", pairChips)
           )
@@ -1169,9 +1174,7 @@
 
       // 3b. Featured Badge & Vibe / Concern Chips
       var featuredBadgeEl =
-        data.featured === true
-          ? hSpan("cms-featured-badge", "★ Featured")
-          : null;
+        data.featured === true ? hSpan("cms-featured-badge", "★ Featured") : null;
 
       var concernChipsEl = null;
       if (Array.isArray(data.concerns) && data.concerns.length > 0) {
@@ -1181,7 +1184,8 @@
           })
           .slice(0, MAX_TAG_PILLS)
           .map(function (cid, idx) {
-            return hSpan({ className: "cms-filter-chip cms-vibe-chip", key: cid.trim() + "-" + idx },
+            return hSpan(
+              { className: "cms-filter-chip cms-vibe-chip", key: cid.trim() + "-" + idx },
               formatConcernLabel(cid)
             );
           });
@@ -1203,7 +1207,8 @@
           var reviewSuffix = ratingCount === 1 ? " review" : " reviews";
           var ratingText = ratingVal.toFixed(1) + " · " + ratingCount + reviewSuffix;
 
-          ratingEl = hDiv("card-rating",
+          ratingEl = hDiv(
+            "card-rating",
             renderStarsNode(ratingVal, ""),
             hSpan("card-rating-count", ratingText)
           );
@@ -1213,7 +1218,8 @@
       // 5. Draft Banner
       var isDraft = data.draft === true;
       var draftBannerEl = isDraft
-        ? hDiv({ className: "cms-banner-bar cms-banner-draft", role: "status" },
+        ? hDiv(
+            { className: "cms-banner-bar cms-banner-draft", role: "status" },
             h("strong", null, "Draft — "),
             "Hidden from the live store, search, feeds, sitemap, and gift sets until Save as draft is turned off."
           )
@@ -1328,7 +1334,8 @@
 
       var priceEl = hSpan("price", priceString);
       if (pricing.showStrike && isFinite(pricing.originalPrice)) {
-        priceEl = hSpan("price",
+        priceEl = hSpan(
+          "price",
           priceString + " ",
           h("s", { className: "original-price" }, "$" + pricing.originalPrice.toFixed(2))
         );
@@ -1348,7 +1355,8 @@
             vRule.label,
             vRule.minQuantity + "+ for " + formatCompactMoney(vRule.unitPrice) + " each"
           );
-          volumeNoteEl = hP("volume-pricing-note",
+          volumeNoteEl = hP(
+            "volume-pricing-note",
             formatCompactMoney(pricing.effectivePrice) +
               " each · " +
               promoFormatted +
@@ -1366,8 +1374,10 @@
             : Math.floor(Math.floor(pricing.effectivePrice) * loyalty.rate);
         var singularUnit = safeString(loyalty.singular);
         var loyaltyUnit = earnedPts === 1 && singularUnit ? singularUnit : loyalty.name;
-        cardMetaEl = hDiv("card-meta",
-          hSpan("alt-points-badge",
+        cardMetaEl = hDiv(
+          "card-meta",
+          hSpan(
+            "alt-points-badge",
             loyalty.emoji + " Earn ",
             hSpan("pts-val", String(earnedPts)),
             " " + loyaltyUnit
@@ -1380,17 +1390,13 @@
         cardProduct,
         pricing.activeSale ? pricing.saleLabel || "Sale" : ""
       );
-      var cardFlagEl = flagInfo
-        ? hSpan(flagInfo.className, flagInfo.label)
-        : null;
+      var cardFlagEl = flagInfo ? hSpan(flagInfo.className, flagInfo.label) : null;
 
       var priceBadgeEl = null;
       if (data.comingSoon) {
         var batchDateText = safeString(data.estimatedBatchDate);
         if (batchDateText) {
-          priceBadgeEl = hSpan("stock-badge badge-batch-date",
-            "Batch: " + batchDateText
-          );
+          priceBadgeEl = hSpan("stock-badge badge-batch-date", "Batch: " + batchDateText);
         }
       } else if (!isSoldOut) {
         var lowStockCount = null;
@@ -1411,9 +1417,7 @@
           lowStockCount = Math.floor(data.stock);
         }
         if (lowStockCount !== null) {
-          priceBadgeEl = hSpan("stock-badge low-stock",
-            "Only " + lowStockCount + " left"
-          );
+          priceBadgeEl = hSpan("stock-badge low-stock", "Only " + lowStockCount + " left");
         }
       }
 
@@ -1467,9 +1471,7 @@
               )
             ),
             h("ul", null, ingredientItems),
-            ingredientsNoteText
-              ? hP("ingredients-note", ingredientsNoteText)
-              : null
+            ingredientsNoteText ? hP("ingredients-note", ingredientsNoteText) : null
           );
         }
       }
@@ -1488,17 +1490,16 @@
       return renderPreviewShell(
         this,
         "Live Storefront Preview",
-        hDiv("cms-preview-card-wrap",
+        hDiv(
+          "cms-preview-card-wrap",
           draftBannerEl,
           h(
             "article",
             { className: "card" },
             hDiv("card-media", mediaContent, cardFlagEl),
-            hDiv("card-body",
-              hDiv("cms-card-eyebrow-row",
-                hSpan("card-cat", catLabel),
-                featuredBadgeEl
-              ),
+            hDiv(
+              "card-body",
+              hDiv("cms-card-eyebrow-row", hSpan("card-cat", catLabel), featuredBadgeEl),
               h(
                 "h3",
                 null,
@@ -1517,14 +1518,12 @@
               tagPills,
               concernChipsEl,
               ingredientsEl,
-              hDiv("card-foot",
+              hDiv(
+                "card-foot",
                 variantPicker,
                 volumeNoteEl,
                 cardMetaEl,
-                hDiv("card-foot-row",
-                  hDiv("card-price-block", priceEl, priceBadgeEl),
-                  actionButton
-                )
+                hDiv("card-foot-row", hDiv("card-price-block", priceEl, priceBadgeEl), actionButton)
               )
             )
           ),
@@ -1586,9 +1585,7 @@
         var b = parsed[i];
         if (!b || typeof b !== "object") continue;
         if (b.type === "p") {
-          vdomBlocks.push(
-            hP({ key: "p-" + i }, renderInlineTokensToVdom(b.children, "p-" + i))
-          );
+          vdomBlocks.push(hP({ key: "p-" + i }, renderInlineTokensToVdom(b.children, "p-" + i)));
         } else if (b.type === "hr") {
           vdomBlocks.push(h("hr", { key: "hr-" + i, className: "cms-journal-hr" }));
         } else if (b.type === "h") {
@@ -1637,11 +1634,13 @@
       return h(
         "aside",
         { className: "cms-journal-featured", "aria-label": "Featured Product" },
-        hDiv("cms-journal-featured-header",
+        hDiv(
+          "cms-journal-featured-header",
           hSpan("cms-journal-featured-pill", "Featured in this Article"),
           h("h4", null, "Linked Product: " + cleanId)
         ),
-        hP("cms-journal-featured-note",
+        hP(
+          "cms-journal-featured-note",
           "Product card will display automatically on the published post."
         )
       );
@@ -1672,11 +1671,13 @@
     return h(
       "aside",
       { className: "cms-journal-featured", "aria-label": "Featured Product" },
-      hDiv("cms-journal-featured-header",
+      hDiv(
+        "cms-journal-featured-header",
         hSpan("cms-journal-featured-pill", "Featured in this Article"),
         h("h4", null, "Small-Batch Botanical Care")
       ),
-      hDiv("cms-journal-featured-body",
+      hDiv(
+        "cms-journal-featured-body",
         h("img", {
           className: "cms-journal-featured-thumb",
           src: thumbUrl,
@@ -1685,15 +1686,19 @@
           height: 96,
           loading: "lazy"
         }),
-        hDiv("cms-journal-featured-details",
-          hDiv("cms-journal-featured-badges",
+        hDiv(
+          "cms-journal-featured-details",
+          hDiv(
+            "cms-journal-featured-badges",
             hSpan("cms-journal-tag", catLabel),
             scentLabel ? hSpan("cms-journal-tag", scentLabel) : null
           ),
           h("h5", { className: "cms-journal-featured-title" }, prodName),
           prodBlurb ? hP("cms-journal-featured-blurb", prodBlurb) : null,
-          hDiv("cms-journal-featured-foot",
-            hSpan("price",
+          hDiv(
+            "cms-journal-featured-foot",
+            hSpan(
+              "price",
               "$" + pricing.effectivePrice.toFixed(2),
               pricing.activeSale &&
                 isFinite(pricing.originalPrice) &&
@@ -1759,7 +1764,8 @@
           " min read";
 
       var draftBannerEl = isDraft
-        ? hDiv({ className: "cms-banner-bar cms-banner-draft", role: "status" },
+        ? hDiv(
+            { className: "cms-banner-bar cms-banner-draft", role: "status" },
             h("strong", null, "Draft — "),
             "Hidden from the live store, RSS feed, search, and sitemap until Save as draft is turned off."
           )
@@ -1804,7 +1810,8 @@
           { className: "cms-journal-preview" },
           draftBannerEl,
           heroEl,
-          hDiv("cms-journal-inner",
+          hDiv(
+            "cms-journal-inner",
             hDiv("cms-journal-meta", metaParts.join(" · ")),
             h("h1", { className: "cms-journal-title" }, title),
             tagsEl,
@@ -2137,6 +2144,15 @@
             .slice(0, MAX_LIST_ITEMS)
         : [];
 
+      var localCategoriesById = Object.create(null);
+      categories.forEach(function (c) {
+        var catId = typeof c.id === "string" ? c.id.trim() : "";
+        var catLabel = safeString(c.label);
+        if (catId && catLabel) {
+          localCategoriesById[catId] = catLabel;
+        }
+      });
+
       var localConcernsById = Object.create(null);
       concerns.forEach(function (c) {
         if (typeof c.id === "string" && c.id.trim()) {
@@ -2268,9 +2284,7 @@
           ? Number(rawGiftWrapPrice)
           : NaN;
       var giftWrapPriceValid =
-        isFinite(parsedGiftWrapPrice) &&
-        parsedGiftWrapPrice >= 0.01 &&
-        parsedGiftWrapPrice <= 100;
+        isFinite(parsedGiftWrapPrice) && parsedGiftWrapPrice >= 0.01 && parsedGiftWrapPrice <= 100;
       var giftWrapPriceStr = giftWrapPriceValid
         ? "+$" + (Math.round(parsedGiftWrapPrice * 100) / 100).toFixed(2)
         : "";
@@ -2313,16 +2327,8 @@
           var isComingSoon = Boolean(product.comingSoon);
           var isOutOfStock = product.inStock === false || product.stock === 0;
           var isAvailable = !isComingSoon && !isOutOfStock;
-          var unavailableReason = isComingSoon
-            ? "coming-soon"
-            : isOutOfStock
-              ? "out-of-stock"
-              : "";
-          var statusBadge = isComingSoon
-            ? "Coming soon"
-            : isOutOfStock
-              ? "Out of stock"
-              : "";
+          var unavailableReason = isComingSoon ? "coming-soon" : isOutOfStock ? "out-of-stock" : "";
+          var statusBadge = isComingSoon ? "Coming soon" : isOutOfStock ? "Out of stock" : "";
           var ingredientsList = Array.isArray(product.ingredients)
             ? product.ingredients
                 .slice(0, MAX_INGREDIENTS)
@@ -2423,19 +2429,20 @@
       return renderPreviewShell(
         this,
         "Shop & Catalog Settings Preview",
-        hDiv("cms-singleton-preview",
+        hDiv(
+          "cms-singleton-preview",
           // Shop Summary
           renderSectionCard(
             { eyebrow: "Storefront Header & Cart Bar", title: shopName },
-            hDiv("cms-stat-row",
-              hSpan("cms-stat-pill",
+            hDiv(
+              "cms-stat-row",
+              hSpan(
+                "cms-stat-pill",
                 renderStarsNode(shopRating),
                 shopRating.toFixed(1) + " (" + reviewCount + " reviews)"
               ),
               shopSalesCount > 0
-                ? hSpan("cms-stat-pill cms-etsy-sales-pill",
-                    shopSalesCount + "+ orders"
-                  )
+                ? hSpan("cms-stat-pill cms-etsy-sales-pill", shopSalesCount + "+ orders")
                 : null,
               safeEtsyShopUrl
                 ? h(
@@ -2448,14 +2455,11 @@
                     "Etsy: " + safeEtsyShopUrl
                   )
                 : null,
-              hSpan("cms-stat-pill" + (freeShipDisabled ? " is-muted" : ""),
-                freeShipPillText
-              ),
-              hSpan(freeGiftPillClass,
-                freeGiftPillText
-              ),
+              hSpan("cms-stat-pill" + (freeShipDisabled ? " is-muted" : ""), freeShipPillText),
+              hSpan(freeGiftPillClass, freeGiftPillText),
               customBox
-                ? hSpan("cms-stat-pill" + (customBoxHasIssues ? " is-warning" : ""),
+                ? hSpan(
+                    "cms-stat-pill" + (customBoxHasIssues ? " is-warning" : ""),
                     customBoxPillText
                   )
                 : null,
@@ -2477,7 +2481,8 @@
                 )
               : null,
             giftWrapEnabled
-              ? hDiv("cms-gift-wrap-card",
+              ? hDiv(
+                  "cms-gift-wrap-card",
                   hDiv("cms-gift-wrap-eyebrow", "Cart Drawer Gift Wrap Preview"),
                   h(
                     "label",
@@ -2487,19 +2492,22 @@
                       className: "cms-gift-wrap-checkbox",
                       checked: giftWrapChecked,
                       onChange: function (e) {
-                        self.setState({ giftWrapChecked: Boolean(e && e.target && e.target.checked) });
+                        self.setState({
+                          giftWrapChecked: Boolean(e && e.target && e.target.checked)
+                        });
                       }
                     }),
-                    hSpan("cms-gift-wrap-content",
-                      hSpan("cms-gift-wrap-head",
+                    hSpan(
+                      "cms-gift-wrap-content",
+                      hSpan(
+                        "cms-gift-wrap-head",
                         hSpan("cms-gift-wrap-label", giftWrapLabel),
-                        hSpan("cms-gift-wrap-price" + (giftWrapHasError ? " is-invalid" : ""),
+                        hSpan(
+                          "cms-gift-wrap-price" + (giftWrapHasError ? " is-invalid" : ""),
                           giftWrapPriceValid ? giftWrapPriceStr : "Price required"
                         )
                       ),
-                      giftWrapDescription
-                        ? hSpan("cms-gift-wrap-desc", giftWrapDescription)
-                        : null
+                      giftWrapDescription ? hSpan("cms-gift-wrap-desc", giftWrapDescription) : null
                     )
                   ),
                   giftWrapIssues.length > 0
@@ -2511,7 +2519,8 @@
                           : "Gift wrap notice",
                         renderIssueItems(giftWrapIssues)
                       )
-                    : hP("cms-gift-wrap-status",
+                    : hP(
+                        "cms-gift-wrap-status",
                         giftWrapChecked
                           ? "Paid gift wrap active \u00b7 Positive price verified ($0.01\u2013$100.00)"
                           : "Paid gift wrap unchecked \u00b7 Option remains available in cart drawer"
@@ -2519,12 +2528,14 @@
                 )
               : null,
             milestones.length > 0
-              ? hDiv("cms-milestone-list",
+              ? hDiv(
+                  "cms-milestone-list",
                   milestones.map(function (m, idx) {
                     var thresh = Number(m.threshold);
                     var threshStr =
                       isFinite(thresh) && thresh >= 0 ? "$" + thresh.toFixed(0) : "$0";
-                    return hDiv({ className: "cms-milestone-item", key: idx },
+                    return hDiv(
+                      { className: "cms-milestone-item", key: idx },
                       h("strong", null, threshStr + "+"),
                       " — " + safeString(m.reward, "Reward")
                     );
@@ -2532,11 +2543,15 @@
                 )
               : null,
             !freeGiftDisabled
-              ? hDiv("cms-free-gift-card",
+              ? hDiv(
+                  "cms-free-gift-card",
                   hDiv("cms-free-gift-eyebrow", "Cart Drawer Free Gift Preview"),
-                  hDiv("cms-free-gift-head",
-                    hDiv("cms-free-gift-title-wrap",
-                      hSpan({ className: "cms-free-gift-icon", "aria-hidden": "true" },
+                  hDiv(
+                    "cms-free-gift-head",
+                    hDiv(
+                      "cms-free-gift-title-wrap",
+                      hSpan(
+                        { className: "cms-free-gift-icon", "aria-hidden": "true" },
                         h(
                           "svg",
                           {
@@ -2561,11 +2576,11 @@
                     hSpan("cms-free-gift-badge", "Free")
                   ),
                   resolvedFreeGiftOptions.length > 0
-                    ? hDiv("cms-free-gift-selector",
-                        hSpan("cms-free-gift-label",
-                          "Choose free salve formula"
-                        ),
-                        hDiv({
+                    ? hDiv(
+                        "cms-free-gift-selector",
+                        hSpan("cms-free-gift-label", "Choose free salve formula"),
+                        hDiv(
+                          {
                             className: "cms-free-gift-chips",
                             role: "group",
                             "aria-label": "Choose free salve formula"
@@ -2591,17 +2606,17 @@
                               },
                               hSpan("cms-free-gift-chip-name", opt.name),
                               isUnavailable && opt.statusBadge
-                                ? hSpan("cms-free-gift-chip-badge",
-                                    opt.statusBadge
-                                  )
+                                ? hSpan("cms-free-gift-chip-badge", opt.statusBadge)
                                 : null
                             );
                           })
                         ),
                         activeFreeGiftOption && activeFreeGiftOption.allergens.length > 0
-                          ? hDiv("cms-free-gift-allergens",
+                          ? hDiv(
+                              "cms-free-gift-allergens",
                               activeFreeGiftOption.allergens.map(function (code, aIdx) {
-                                return hSpan({
+                                return hSpan(
+                                  {
                                     className: "cms-free-gift-allergen",
                                     key: code + "-" + aIdx
                                   },
@@ -2612,7 +2627,8 @@
                           : null,
                         activeFreeGiftOption &&
                           (activeGiftIngredientsText || activeGiftIngredientsNote)
-                          ? hDiv("cms-free-gift-ingredients",
+                          ? hDiv(
+                              "cms-free-gift-ingredients",
                               h(
                                 "button",
                                 {
@@ -2626,7 +2642,8 @@
                                   }
                                 },
                                 hSpan(null, "Ingredients"),
-                                hSpan({
+                                hSpan(
+                                  {
                                     className:
                                       "cms-free-gift-ingredients-chevron" +
                                       (freeGiftIngredientsOpen ? " is-open" : ""),
@@ -2636,14 +2653,17 @@
                                 )
                               ),
                               freeGiftIngredientsOpen
-                                ? hDiv("cms-free-gift-ingredients-body",
+                                ? hDiv(
+                                    "cms-free-gift-ingredients-body",
                                     activeGiftIngredientsText
-                                      ? hP("cms-free-gift-ingredients-copy",
+                                      ? hP(
+                                          "cms-free-gift-ingredients-copy",
                                           activeGiftIngredientsText
                                         )
                                       : null,
                                     activeGiftIngredientsNote
-                                      ? hP("cms-free-gift-ingredients-note",
+                                      ? hP(
+                                          "cms-free-gift-ingredients-note",
                                           activeGiftIngredientsNote
                                         )
                                       : null
@@ -2678,8 +2698,9 @@
                             )
                           : null,
                         hasLoadedProducts
-                          ? hP("cms-free-gift-status" +
-                                  (unavailableFreeGiftOptions.length > 0 ? " is-warning" : ""),
+                          ? hP(
+                              "cms-free-gift-status" +
+                                (unavailableFreeGiftOptions.length > 0 ? " is-warning" : ""),
                               availableFreeGiftOptions.length +
                                 " of " +
                                 resolvedFreeGiftOptions.length +
@@ -2687,13 +2708,15 @@
                                 (resolvedFreeGiftOptions.length === 1 ? "formula" : "formulas") +
                                 " in stock for shoppers"
                             )
-                          : hP("cms-free-gift-status",
+                          : hP(
+                              "cms-free-gift-status",
                               resolvedFreeGiftOptions.length +
                                 " configured " +
                                 (resolvedFreeGiftOptions.length === 1 ? "formula" : "formulas")
                             )
                       )
-                    : hP("cms-free-gift-empty",
+                    : hP(
+                        "cms-free-gift-empty",
                         "Added to your order at checkout. Pick products under Free gift options to let shoppers choose a formula in the cart drawer."
                       )
                 )
@@ -2702,33 +2725,38 @@
 
           // Active Sales & Volume Pricing
           renderSectionCard(
-            { eyebrow: "Promotions & Multi-Buy", subtitle: "Category Sales (" + sales.length + ")" },
+            {
+              eyebrow: "Promotions & Multi-Buy",
+              subtitle: "Category Sales (" + sales.length + ")"
+            },
             sales.length > 0
-              ? hDiv("cms-chip-list",
+              ? hDiv(
+                  "cms-chip-list",
                   sales.map(function (s, idx) {
                     var pct = Math.max(0, Math.min(99, Number(s.percentOff) || 0));
-                    return hSpan({ className: "cms-badge-sale-chip", key: idx },
+                    return hSpan(
+                      { className: "cms-badge-sale-chip", key: idx },
                       safeString(s.label, pct + "% Off") +
                         " · " +
-                        resolveCategoryLabel(s.category) +
+                        resolveCategoryLabel(s.category, localCategoriesById) +
                         " (" +
                         pct +
                         "% off)"
                     );
                   })
                 )
-              : hP("cms-muted-note",
-                  "No active category-wide sales configured."
-                ),
+              : hP("cms-muted-note", "No active category-wide sales configured."),
             volumePricing.length > 0
-              ? hDiv("cms-subblock",
+              ? hDiv(
+                  "cms-subblock",
                   h("h4", { className: "cms-pdp-heading" }, "Volume Pricing"),
-                  hDiv("cms-chip-list",
+                  hDiv(
+                    "cms-chip-list",
                     volumePricing.map(function (v, idx) {
                       var enabled = v.enabled !== false;
                       var dealName = safeString(v.name, "Multi-Buy");
                       var dealLabel = safeString(v.label, "");
-                      var catLabel = resolveCategoryLabel(v.category);
+                      var catLabel = resolveCategoryLabel(v.category, localCategoriesById);
                       var variant = safeString(v.qualifyingVariant, "");
                       var minQty = parseInt(v.minQuantity, 10);
                       var minQtyStr = isFinite(minQty) && minQty > 0 ? minQty + "+" : "";
@@ -2746,7 +2774,8 @@
                       } else if (unitPriceStr) {
                         detailParts.push(unitPriceStr + " ea");
                       }
-                      return hSpan({
+                      return hSpan(
+                        {
                           className: "cms-stat-pill" + (enabled ? "" : " is-muted"),
                           key: idx
                         },
@@ -2765,21 +2794,26 @@
           // Categories & Concerns
           renderSectionCard(
             { eyebrow: "Shop Filter Chips", subtitle: "Categories (" + categories.length + ")" },
-            hDiv("cms-chip-list",
+            hDiv(
+              "cms-chip-list",
               categories.map(function (c, idx) {
-                return hSpan({ className: "cms-filter-chip", key: idx },
+                return hSpan(
+                  { className: "cms-filter-chip", key: idx },
                   safeString(c.label, safeString(c.id, "Category"))
                 );
               })
             ),
             concerns.length > 0
-              ? hDiv("cms-subblock",
+              ? hDiv(
+                  "cms-subblock",
                   h("h4", { className: "cms-pdp-heading" }, "Shop by Vibe / Concern"),
-                  hDiv("cms-chip-list",
+                  hDiv(
+                    "cms-chip-list",
                     concerns.map(function (c, idx) {
                       var icon = safeString(c.icon);
                       var label = safeString(c.name, safeString(c.id, "Concern"));
-                      return hSpan({ className: "cms-filter-chip", key: idx },
+                      return hSpan(
+                        { className: "cms-filter-chip", key: idx },
                         (icon ? icon + " " : "") + label
                       );
                     })
@@ -2792,7 +2826,8 @@
           bundles.length > 0
             ? renderSectionCard(
                 { eyebrow: "Curated Gift Sets", subtitle: "Bundles (" + bundles.length + ")" },
-                hDiv("cms-card-grid",
+                hDiv(
+                  "cms-card-grid",
                   bundles.map(function (b, idx) {
                     var bundlePricing = computeBundlePreviewPrice(b);
                     var priceStr =
@@ -2811,23 +2846,26 @@
                           })
                           .slice(0, MAX_TAG_PILLS)
                       : [];
-                    return hDiv({ className: "cms-mini-card", key: idx },
-                      hDiv("cms-mini-card-head",
+                    return hDiv(
+                      { className: "cms-mini-card", key: idx },
+                      hDiv(
+                        "cms-mini-card-head",
                         h("strong", null, safeString(b.name, "Untitled Bundle")),
                         priceStr ? hSpan("price", priceStr) : null
                       ),
-                      hDiv("cms-mini-card-meta",
+                      hDiv(
+                        "cms-mini-card-meta",
                         prodCount +
                           (prodCount === 1 ? " item" : " items") +
                           (savingsPercent > 0 ? " · Save " + savingsPercent + "%" : "")
                       ),
-                      safeString(b.blurb)
-                        ? hP("cms-mini-card-copy", safeString(b.blurb))
-                        : null,
+                      safeString(b.blurb) ? hP("cms-mini-card-copy", safeString(b.blurb)) : null,
                       bundleConcerns.length > 0
-                        ? hDiv("cms-chip-list cms-bundle-concerns",
+                        ? hDiv(
+                            "cms-chip-list cms-bundle-concerns",
                             bundleConcerns.map(function (cid, cIdx) {
-                              return hSpan({
+                              return hSpan(
+                                {
                                   className: "cms-filter-chip cms-vibe-chip",
                                   key: cid.trim() + "-" + cIdx
                                 },
@@ -2855,7 +2893,9 @@
                   productOrder.map(function (pid, idx) {
                     var linkedProduct = resolveProductById(pid);
                     var displayName =
-                      linkedProduct && typeof linkedProduct.name === "string" && linkedProduct.name.trim()
+                      linkedProduct &&
+                      typeof linkedProduct.name === "string" &&
+                      linkedProduct.name.trim()
                         ? linkedProduct.name.trim()
                         : hasLoadedProducts
                           ? "Missing product (" + pid + ")"
@@ -2875,7 +2915,8 @@
           faq.length > 0
             ? renderSectionCard(
                 { eyebrow: "Help & Policies", subtitle: "FAQ (" + faq.length + ")" },
-                hDiv("cms-faq-list",
+                hDiv(
+                  "cms-faq-list",
                   faq.map(function (item, idx) {
                     var faqCategory = safeString(item.category, "General");
                     return h(
@@ -2884,14 +2925,10 @@
                       h(
                         "summary",
                         { className: "cms-faq-summary" },
-                        hSpan("cms-faq-question",
-                          safeString(item.question, "Untitled Question")
-                        ),
+                        hSpan("cms-faq-question", safeString(item.question, "Untitled Question")),
                         hSpan("cms-faq-category-pill", faqCategory)
                       ),
-                      hDiv("cms-faq-answer",
-                        renderFaqAnswerBlocks(item.answer, "faq-" + idx)
-                      )
+                      hDiv("cms-faq-answer", renderFaqAnswerBlocks(item.answer, "faq-" + idx))
                     );
                   })
                 )
@@ -3019,10 +3056,18 @@
     if (!locationWithZip && includeZip && !address) {
       placeParts.push(zip);
     }
-    var addressWithZip = address ? (!locationWithZip && includeZip ? address + " " + zip : address) : "";
+    var addressWithZip = address
+      ? !locationWithZip && includeZip
+        ? address + " " + zip
+        : address
+      : "";
     var placeText =
       placeParts.join(" · ") +
-      (addressWithZip ? (placeParts.length > 0 ? " (" + addressWithZip + ")" : addressWithZip) : "");
+      (addressWithZip
+        ? placeParts.length > 0
+          ? " (" + addressWithZip + ")"
+          : addressWithZip
+        : "");
     var note = safeString(ev.note);
     var goodToKnow = safeString(ev.goodToKnow);
     var includes = Array.isArray(ev.includes)
@@ -3038,7 +3083,8 @@
     var hasValidSeoImage = Boolean(safeSeoImageUrl && safeSeoImageUrl !== PLACEHOLDER_IMAGE);
     var imageAlt = safeString(ev.imageAlt);
     var seoImageNoteEl = hasValidSeoImage
-      ? hP("cms-event-seo-note",
+      ? hP(
+          "cms-event-seo-note",
           "Google Search image attached · Not shown on live card" +
             (imageAlt ? " · Alt: " + imageAlt : "")
         )
@@ -3058,29 +3104,32 @@
     if (kind === "workshop") {
       if (ticket.state === "sold-out") {
         ticketNoticeEl = hP("cms-event-spots is-sold-out", "Sold out");
-        ticketCtaEl = hSpan({
+        ticketCtaEl = hSpan(
+          {
             className: "btn btn-primary btn-sm cms-preview-inert-btn is-disabled",
             "aria-disabled": "true"
           },
           "Sold Out"
         );
       } else if (ticket.state === "low-stock") {
-        ticketNoticeEl = hP("cms-event-spots is-low-stock",
+        ticketNoticeEl = hP(
+          "cms-event-spots is-low-stock",
           "Only " + ticket.left + (ticket.left === 1 ? " spot" : " spots") + " left"
         );
-        ticketCtaEl = hSpan("btn btn-primary btn-sm cms-preview-inert-btn",
+        ticketCtaEl = hSpan(
+          "btn btn-primary btn-sm cms-preview-inert-btn",
           "Buy Tickets — " + ticket.priceText
         );
       } else if (ticket.state === "available") {
         ticketNoticeEl =
-          ticket.left !== null
-            ? hP("cms-event-spots", ticket.left + " spots available")
-            : null;
-        ticketCtaEl = hSpan("btn btn-primary btn-sm cms-preview-inert-btn",
+          ticket.left !== null ? hP("cms-event-spots", ticket.left + " spots available") : null;
+        ticketCtaEl = hSpan(
+          "btn btn-primary btn-sm cms-preview-inert-btn",
           "Buy Tickets — " + ticket.priceText
         );
       } else if (ticket.state === "external") {
-        ticketCtaEl = hSpan("btn btn-primary btn-sm cms-preview-inert-btn",
+        ticketCtaEl = hSpan(
+          "btn btn-primary btn-sm cms-preview-inert-btn",
           ticket.priceText ? "Get Tickets — " + ticket.priceText : "Get Tickets"
         );
       } else {
@@ -3089,7 +3138,8 @@
 
       var ticketDiag = diagnosePreviewWorkshopTicket(ev);
       if (ticketDiag) {
-        ticketDiagnosticEl = hDiv({
+        ticketDiagnosticEl = hDiv(
+          {
             className:
               "cms-event-ticket-diagnostic" + (ticketDiag.severity === "error" ? " is-error" : ""),
             role: ticketDiag.severity === "error" ? "alert" : "status"
@@ -3098,19 +3148,22 @@
         );
       }
     } else if (kind === "upcoming" && sanitizeLinkUrl(ev.url)) {
-      ticketCtaEl = hSpan("btn btn-primary btn-sm cms-preview-inert-btn",
-        "More Info / RSVP"
-      );
+      ticketCtaEl = hSpan("btn btn-primary btn-sm cms-preview-inert-btn", "More Info / RSVP");
     }
 
     return h(
       "article",
       { className: "cms-event-card" + (kind === "past" ? " is-past" : ""), key: idx },
-      hDiv("cms-event-top",
+      hDiv(
+        "cms-event-top",
         hSpan("cms-journal-tag", typeLabel),
         priceBadgeText ? hSpan("price", priceBadgeText) : null
       ),
-      h("h4", { className: "cms-event-name" }, (kind !== "past" && emoji ? emoji + " " : "") + name),
+      h(
+        "h4",
+        { className: "cms-event-name" },
+        (kind !== "past" && emoji ? emoji + " " : "") + name
+      ),
       hDiv("cms-event-date", dateLabel),
       placeText ? hDiv("cms-event-place", placeText) : null,
       note ? hP("cms-mini-card-copy", note) : null,
@@ -3161,19 +3214,22 @@
       return renderPreviewShell(
         this,
         "Markets & Pop-Ups Preview",
-        hDiv("cms-singleton-preview",
+        hDiv(
+          "cms-singleton-preview",
           renderSectionCard(
             {
               eyebrow: "Events Calendar",
               title: "Upcoming Markets & Pop-Ups (" + upcoming.length + ")"
             },
             upcoming.length > 0
-              ? hDiv("cms-card-grid",
+              ? hDiv(
+                  "cms-card-grid",
                   upcoming.map(function (ev, idx) {
                     return renderEventCard(ev, idx, "upcoming", getAsset);
                   })
                 )
-              : hP("cms-muted-note",
+              : hP(
+                  "cms-muted-note",
                   "No upcoming markets listed right now — shoppers will see the follow-for-dates notice."
                 )
           ),
@@ -3184,7 +3240,8 @@
                   eyebrow: "After Dark & Gatherings",
                   subtitle: "Workshops (" + workshops.length + ")"
                 },
-                hDiv("cms-card-grid",
+                hDiv(
+                  "cms-card-grid",
                   workshops.map(function (ev, idx) {
                     return renderEventCard(ev, idx, "workshop", getAsset);
                   })
@@ -3195,13 +3252,15 @@
           past.length > 0
             ? renderSectionCard(
                 { eyebrow: "Archive", subtitle: "Past Events (" + past.length + ")" },
-                hDiv("cms-card-grid",
+                hDiv(
+                  "cms-card-grid",
                   past.slice(0, 12).map(function (ev, idx) {
                     return renderEventCard(ev, idx, "past", getAsset);
                   })
                 ),
                 past.length > 12
-                  ? hP("cms-event-archive-note",
+                  ? hP(
+                      "cms-event-archive-note",
                       "+" +
                         (past.length - 12) +
                         " more past " +
@@ -3220,6 +3279,19 @@
   // 5. ReviewsPreview (assets/data/site-reviews.json)
   // =========================================================================
 
+  var PREVIEW_REVIEW_MONTHS = "JanFebMarAprMayJunJulAugSepOctNovDec";
+
+  function formatPreviewReviewDate(iso) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(safeString(iso));
+    if (!m) return "";
+    var y = +m[1];
+    var mo = +m[2];
+    var day = +m[3];
+    var max = mo - 2 ? 30 + ((mo + (mo > 7)) & 1) : y % 4 || (!(y % 100) && y % 400) ? 28 : 29;
+    if (!mo || mo > 12 || !day || day > max) return "";
+    return PREVIEW_REVIEW_MONTHS.slice(mo * 3 - 3, mo * 3) + " " + m[1];
+  }
+
   var ReviewsPreview = createPreviewClass({
     subscribeCatalog: true,
 
@@ -3227,41 +3299,51 @@
       var self = this;
       var data = resolveEntryData(this.props);
 
-      var reviews = Array.isArray(data.reviews)
-        ? data.reviews
-            .filter(function (r) {
-              return r && typeof r === "object";
-            })
-            .slice(0, MAX_LIST_ITEMS)
+      var allReviews = Array.isArray(data.reviews)
+        ? data.reviews.filter(function (r) {
+            return r && typeof r === "object";
+          })
         : [];
 
       var sum = 0;
-      reviews.forEach(function (r) {
+      allReviews.forEach(function (r) {
         sum += clampRating(r.rating);
       });
-      var avg = reviews.length > 0 ? sum / reviews.length : 5;
+      var avg = allReviews.length > 0 ? sum / allReviews.length : 5;
+
+      var sortedReviews = allReviews.slice().sort(function (a, b) {
+        var bDate = safeString(b.date);
+        var aDate = safeString(a.date);
+        return bDate < aDate ? -1 : bDate > aDate ? 1 : 0;
+      });
+      var visibleReviews = sortedReviews.slice(0, MAX_LIST_ITEMS);
+      var hiddenCount = allReviews.length - visibleReviews.length;
 
       return renderPreviewShell(
         this,
         "Customer Reviews Preview",
-        hDiv("cms-singleton-preview",
+        hDiv(
+          "cms-singleton-preview",
           renderSectionCard(
             { eyebrow: "Social Proof", title: "What Y'all Are Saying" },
-            hDiv("cms-stat-row",
-              hSpan("cms-stat-pill",
+            hDiv(
+              "cms-stat-row",
+              hSpan(
+                "cms-stat-pill",
                 renderStarsNode(avg),
                 avg.toFixed(1) +
                   " average across " +
-                  reviews.length +
-                  (reviews.length === 1 ? " review" : " reviews")
+                  allReviews.length +
+                  (allReviews.length === 1 ? " review" : " reviews")
               )
             ),
-            reviews.length > 0
-              ? hDiv("cms-card-grid",
-                  reviews.map(function (r, idx) {
+            visibleReviews.length > 0
+              ? hDiv(
+                  "cms-card-grid",
+                  visibleReviews.map(function (r, idx) {
                     var reviewer = safeString(r.name, "Anonymous");
                     var text = safeString(r.text, "");
-                    var dateStr = safeString(r.date);
+                    var dateStr = formatPreviewReviewDate(r.date);
                     var ownerReply = safeString(r.ownerReply);
                     var prodId = safeString(r.productId);
                     var linkedProd = prodId ? resolveProductById(prodId) : null;
@@ -3272,18 +3354,16 @@
                     return h(
                       "article",
                       { className: "cms-review-card", key: idx },
-                      hDiv("cms-review-head",
+                      hDiv(
+                        "cms-review-head",
                         renderStarsNode(r.rating),
-                        isVerified
-                          ? hSpan("cms-journal-tag", "Verified Buyer")
-                          : null,
-                        r.featured
-                          ? hSpan("cms-badge-sale-chip", "Featured")
-                          : null
+                        isVerified ? hSpan("cms-journal-tag", "Verified Buyer") : null,
+                        r.featured ? hSpan("cms-badge-sale-chip", "Featured") : null
                       ),
                       hP("cms-review-quote", "“" + text + "”"),
                       Array.isArray(r.photos) && r.photos.length > 0
-                        ? hDiv({
+                        ? hDiv(
+                            {
                               className: "cms-review-photos",
                               style: {
                                 display: "flex",
@@ -3318,21 +3398,35 @@
                             })
                           )
                         : null,
-                      hDiv("cms-review-meta",
+                      hDiv(
+                        "cms-review-meta",
                         h("strong", null, reviewer),
                         prodLabel ? " · " + prodLabel : "",
                         dateStr ? " · " + dateStr : ""
                       ),
                       ownerReply
-                        ? hDiv("cms-owner-reply",
-                            h("strong", null, "Savanna replied: "),
-                            ownerReply
+                        ? hDiv(
+                            "cms-owner-reply",
+                            hP("cms-owner-reply-label", "Reply from Savanna"),
+                            h("p", null, ownerReply)
                           )
                         : null
                     );
                   })
                 )
-              : hP("cms-muted-note", "No customer reviews added yet.")
+              : hP("cms-muted-note", "No customer reviews added yet."),
+            hiddenCount > 0
+              ? hP(
+                  "cms-review-archive-note",
+                  "+" +
+                    hiddenCount +
+                    " more " +
+                    (hiddenCount === 1 ? "review" : "reviews") +
+                    " · Preview displays the " +
+                    MAX_LIST_ITEMS +
+                    " most recent"
+                )
+              : null
           )
         )
       );
@@ -3380,7 +3474,7 @@
       title: "Sitewide & Content",
       flags: [
         { key: "enableLiveChat", label: "Live Chat (Tawk.to)", defaultOn: false },
-        { key: "enableJournal", label: "Journal (Blog)" },
+        { key: "enableJournal", label: "Journal (Blog)", defaultOn: false },
         { key: "enableSocialFeed", label: "Social Feed" },
         { key: "enableCountdownTicker", label: "Event Countdown" },
         { key: "enableDispatchCountdown", label: "Shipping Cutoff", defaultOn: false },
@@ -3464,7 +3558,8 @@
     if (paragraphs.length === 0) return null;
     var props = { className: "cms-copy-paragraphs" };
     if (fieldName) props["data-copy-field"] = fieldName;
-    return hDiv(props,
+    return hDiv(
+      props,
       paragraphs.map(function (para, idx) {
         return hP({ className: "cms-pdp-copy", key: idx }, para);
       })
@@ -3584,7 +3679,10 @@
     var loyaltySample = formatLoyaltySample(LOYALTY_SAMPLE_PRICE, loyalty);
     var loyaltySingularText = loyalty.emoji + " Earn 1 " + loyalty.singular;
     var loyaltyRateNote =
-      loyalty.rate + (loyalty.rate === 1 ? " pt" : " pts") + " per $1 · Singular: " + loyaltySingularText;
+      loyalty.rate +
+      (loyalty.rate === 1 ? " pt" : " pts") +
+      " per $1 · Singular: " +
+      loyaltySingularText;
 
     var dispatchCutoff = resolveSiteDispatchCutoff(site);
     var dispatchCountdownOn = site.enableDispatchCountdown === true;
@@ -3623,44 +3721,55 @@
         ? resolveAssetUrl(getAsset, site.ogImage.trim())
         : null;
 
-    return hDiv({ className: "cms-content-group", "data-content-section": "site" },
+    return hDiv(
+      { className: "cms-content-group", "data-content-section": "site" },
       announcement.enabled
-        ? hDiv(announcementProps,
-            hSpan("cms-banner-copy",
+        ? hDiv(
+            announcementProps,
+            hSpan(
+              "cms-banner-copy",
               h("strong", null, "Announcement: "),
               safeString(announcement.text, "Announcement enabled (add text)")
             ),
             announcementLink
-              ? hSpan({ className: "cms-banner-link", "data-banner-link": announcementLink },
+              ? hSpan(
+                  { className: "cms-banner-link", "data-banner-link": announcementLink },
                   "→ " + announcementLink
                 )
               : null
           )
         : null,
       seasonal.enabled
-        ? hDiv("cms-banner-bar cms-banner-seasonal",
-            hSpan("cms-banner-copy",
+        ? hDiv(
+            "cms-banner-bar cms-banner-seasonal",
+            hSpan(
+              "cms-banner-copy",
               h("strong", null, "Seasonal Notice: "),
               safeString(seasonal.text, "Seasonal notice enabled (add text)")
             ),
             seasonalLink
-              ? hSpan({ className: "cms-banner-link", "data-banner-link": seasonalLink },
+              ? hSpan(
+                  { className: "cms-banner-link", "data-banner-link": seasonalLink },
                   "→ " + seasonalLink
                 )
               : null,
-            hSpan("cms-banner-badges",
+            hSpan(
+              "cms-banner-badges",
               showInHeader
-                ? hSpan({ className: "cms-banner-pill", "data-seasonal-placement": "header" },
+                ? hSpan(
+                    { className: "cms-banner-pill", "data-seasonal-placement": "header" },
                     "Header"
                   )
                 : null,
               showInCart
-                ? hSpan({ className: "cms-banner-pill", "data-seasonal-placement": "cart" },
+                ? hSpan(
+                    { className: "cms-banner-pill", "data-seasonal-placement": "cart" },
                     "Cart Drawer"
                   )
                 : null,
               !showInHeader && !showInCart
-                ? hSpan({
+                ? hSpan(
+                    {
                       className: "cms-banner-pill is-inactive",
                       "data-seasonal-placement": "none"
                     },
@@ -3672,34 +3781,38 @@
         : null,
       renderSectionCard(
         { eyebrow: "Switches & Branding", title: "Newsletter, Birthday Club & Brand" },
-        hDiv("cms-card-grid",
-          hDiv("cms-mini-card",
+        hDiv(
+          "cms-card-grid",
+          hDiv(
+            "cms-mini-card",
             h("strong", null, safeString(site.newsletterTitle, "Get 10% Off Your First Order")),
             hP("cms-mini-card-copy", safeString(site.newsletterSubtext, "")),
             safeString(site.welcomeCode)
-              ? hSpan("cms-journal-tag",
-                  "Welcome Code: " + safeString(site.welcomeCode)
-                )
+              ? hSpan("cms-journal-tag", "Welcome Code: " + safeString(site.welcomeCode))
               : null
           ),
-          hDiv("cms-mini-card",
+          hDiv(
+            "cms-mini-card",
             h("strong", null, safeString(site.birthdayTitle, "Join The Birthday Club")),
             hP("cms-mini-card-copy", safeString(site.birthdaySubtext, ""))
           )
         ),
         safeString(ritual.title) || safeString(ritual.subtitle)
-          ? hP("cms-muted-note",
+          ? hP(
+              "cms-muted-note",
               "Pairings heading: " +
                 [safeString(ritual.title), safeString(ritual.subtitle)].filter(Boolean).join(" — ")
             )
           : null,
         socialLabels.length > 0
-          ? hP({ className: "cms-muted-note", "data-social-profiles": "true" },
+          ? hP(
+              { className: "cms-muted-note", "data-social-profiles": "true" },
               "Social profiles: " + socialLabels.join(", ")
             )
           : null,
         logoImg || logoMobileImg || ogImg
-          ? hDiv("cms-subblock cms-brand-media-grid",
+          ? hDiv(
+              "cms-subblock cms-brand-media-grid",
               logoImg
                 ? h(
                     "figure",
@@ -3751,15 +3864,20 @@
           title: "Rewards, Shipping, Promo & Emails",
           props: { "data-content-card": "storefront-experience" }
         },
-        hDiv("cms-card-grid cms-storefront-grid",
-          hDiv({
-              className: "cms-mini-card cms-storefront-card" + (loyalty.enabled ? "" : " is-inactive"),
+        hDiv(
+          "cms-card-grid cms-storefront-grid",
+          hDiv(
+            {
+              className:
+                "cms-mini-card cms-storefront-card" + (loyalty.enabled ? "" : " is-inactive"),
               "data-preview-card": "loyalty",
               "data-card-active": loyalty.enabled ? "true" : "false"
             },
-            hDiv("cms-storefront-card-head",
+            hDiv(
+              "cms-storefront-card-head",
               h("strong", null, "Loyalty Rewards Badge"),
-              hSpan({
+              hSpan(
+                {
                   className:
                     "cms-storefront-status" + (loyalty.enabled ? " is-active" : " is-paused"),
                   "data-loyalty-state": loyalty.enabled ? "active" : "inactive"
@@ -3767,27 +3885,30 @@
                 loyalty.enabled ? "Active" : "Inactive"
               )
             ),
-            hDiv("cms-storefront-preview-slot",
-              hSpan({
+            hDiv(
+              "cms-storefront-preview-slot",
+              hSpan(
+                {
                   className: "alt-points-badge cms-loyalty-pill",
                   "data-loyalty-badge-sample": "plural"
                 },
                 loyaltySample.text
               )
             ),
-            hP({ className: "cms-mini-card-copy", "data-loyalty-meta": "true" },
-              loyaltyRateNote
-            )
+            hP({ className: "cms-mini-card-copy", "data-loyalty-meta": "true" }, loyaltyRateNote)
           ),
-          hDiv({
+          hDiv(
+            {
               className:
                 "cms-mini-card cms-storefront-card" + (dispatchCountdownOn ? "" : " is-inactive"),
               "data-preview-card": "dispatch",
               "data-card-active": dispatchCountdownOn ? "true" : "false"
             },
-            hDiv("cms-storefront-card-head",
+            hDiv(
+              "cms-storefront-card-head",
               h("strong", null, "Shipping Cutoff"),
-              hSpan({
+              hSpan(
+                {
                   className:
                     "cms-storefront-status" + (dispatchCountdownOn ? " is-active" : " is-paused"),
                   "data-dispatch-state": dispatchCountdownOn ? "active" : "paused"
@@ -3795,30 +3916,37 @@
                 dispatchCountdownOn ? "Countdown live" : "Countdown paused"
               )
             ),
-            hDiv("cms-storefront-preview-slot",
-              hSpan({ className: "cms-dispatch-pill", "data-dispatch-cutoff": dispatchCutoff.label },
+            hDiv(
+              "cms-storefront-preview-slot",
+              hSpan(
+                { className: "cms-dispatch-pill", "data-dispatch-cutoff": dispatchCutoff.label },
                 "Order by " + dispatchCutoff.label + " to ship today"
               )
             ),
-            hP("cms-mini-card-copy",
+            hP(
+              "cms-mini-card-copy",
               dispatchCountdownOn ? "Public countdown active" : "Countdown paused"
             )
           ),
-          hDiv({
+          hDiv(
+            {
               className: "cms-mini-card cms-storefront-card" + (promoEnabled ? "" : " is-inactive"),
               "data-preview-card": "promo",
               "data-card-active": promoEnabled ? "true" : "false"
             },
-            hDiv("cms-storefront-card-head",
+            hDiv(
+              "cms-storefront-card-head",
               h("strong", null, "Cart Promo Prompt"),
-              hSpan({
+              hSpan(
+                {
                   className: "cms-storefront-status" + (promoEnabled ? " is-active" : " is-paused"),
                   "data-promo-state": promoEnabled ? "active" : "paused"
                 },
                 promoEnabled ? "Active in cart" : "Paused"
               )
             ),
-            hDiv({
+            hDiv(
+              {
                 className: "cms-promo-prompt-box" + (promoEnabled ? "" : " is-paused"),
                 "data-promo-prompt": promoPrompt,
                 "aria-disabled": "true"
@@ -3827,39 +3955,37 @@
               hSpan("cms-promo-prompt-text", promoPrompt)
             )
           ),
-          hDiv({
+          hDiv(
+            {
               className: "cms-mini-card cms-storefront-card",
               "data-preview-card": "emails"
             },
-            hDiv("cms-storefront-card-head",
-              h("strong", null, "Post-Purchase Emails")
-            ),
-            hDiv("cms-email-schedule",
-              hDiv({
-                  className:
-                    "cms-email-row" + (usageGuideSchedule.enabled ? "" : " is-paused"),
+            hDiv("cms-storefront-card-head", h("strong", null, "Post-Purchase Emails")),
+            hDiv(
+              "cms-email-schedule",
+              hDiv(
+                {
+                  className: "cms-email-row" + (usageGuideSchedule.enabled ? "" : " is-paused"),
                   "data-email-schedule": "usageGuide",
                   "data-email-active": usageGuideSchedule.enabled ? "true" : "false"
                 },
-                hSpan("cms-email-row-copy",
-                  "Usage Guide — " + usageGuideSchedule.summary
-                ),
-                hSpan("cms-storefront-status" +
-                      (usageGuideSchedule.enabled ? " is-active" : " is-paused"),
+                hSpan("cms-email-row-copy", "Usage Guide — " + usageGuideSchedule.summary),
+                hSpan(
+                  "cms-storefront-status" +
+                    (usageGuideSchedule.enabled ? " is-active" : " is-paused"),
                   usageGuideSchedule.enabled ? "Active" : "Paused"
                 )
               ),
-              hDiv({
-                  className:
-                    "cms-email-row" + (replenishmentSchedule.enabled ? "" : " is-paused"),
+              hDiv(
+                {
+                  className: "cms-email-row" + (replenishmentSchedule.enabled ? "" : " is-paused"),
                   "data-email-schedule": "replenishment",
                   "data-email-active": replenishmentSchedule.enabled ? "true" : "false"
                 },
-                hSpan("cms-email-row-copy",
-                  "Restock Reminder — " + replenishmentSchedule.summary
-                ),
-                hSpan("cms-storefront-status" +
-                      (replenishmentSchedule.enabled ? " is-active" : " is-paused"),
+                hSpan("cms-email-row-copy", "Restock Reminder — " + replenishmentSchedule.summary),
+                hSpan(
+                  "cms-storefront-status" +
+                    (replenishmentSchedule.enabled ? " is-active" : " is-paused"),
                   replenishmentSchedule.enabled ? "Active" : "Paused"
                 )
               )
@@ -3869,14 +3995,18 @@
       ),
       renderSectionCard(
         { eyebrow: "Storefront Feature Switches", subtitle: "Active & Inactive Features" },
-        hDiv("cms-flag-groups",
+        hDiv(
+          "cms-flag-groups",
           SITE_FLAG_GROUPS.map(function (group, gIdx) {
-            return hDiv({ className: "cms-flag-group", key: gIdx },
+            return hDiv(
+              { className: "cms-flag-group", key: gIdx },
               hDiv("cms-flag-group-title", group.title),
-              hDiv("cms-chip-list",
+              hDiv(
+                "cms-chip-list",
                 group.flags.map(function (f) {
                   var on = isSiteFlagOn(site, f);
-                  return hSpan({
+                  return hSpan(
+                    {
                       className: "cms-stat-pill" + (on ? "" : " is-muted"),
                       key: f.key,
                       "data-flag-key": f.key,
@@ -3896,11 +4026,13 @@
           subtitle: "Customer Email Openings",
           props: { "data-content-card": "automations" }
         },
-        hDiv("cms-card-grid",
+        hDiv(
+          "cms-card-grid",
           SITE_AUTOMATION_EMAILS.map(function (item) {
             var copy = safeString(automations[item.key]);
             var isCustom = copy.length > 0;
-            return hDiv({
+            return hDiv(
+              {
                 className: "cms-mini-card",
                 key: item.key,
                 "data-automation-key": item.key,
@@ -3941,7 +4073,8 @@
     var community = safeObj(home.community);
     var findUs = safeObj(home.findUs);
 
-    return hDiv({ className: "cms-content-group", "data-content-section": "home" },
+    return hDiv(
+      { className: "cms-content-group", "data-content-section": "home" },
       renderSectionCard(
         {
           className: "cms-hero-card",
@@ -3958,9 +4091,11 @@
         h("h1", { className: "cms-hero-title" }, heroTitle),
         heroText ? hP("cms-hero-sub", heroText) : null,
         trustBadges.length > 0
-          ? hDiv("cms-card-grid",
+          ? hDiv(
+              "cms-card-grid",
               trustBadges.map(function (b, idx) {
-                return hDiv({ className: "cms-mini-card", key: idx },
+                return hDiv(
+                  { className: "cms-mini-card", key: idx },
                   h("strong", null, b.title),
                   b.text ? hP("cms-mini-card-copy", b.text) : null
                 );
@@ -3993,7 +4128,8 @@
         safeString(findUs.title)
         ? renderSectionCard(
             { eyebrow: "Homepage Sections" },
-            hDiv("cms-card-grid",
+            hDiv(
+              "cms-card-grid",
               [
                 { label: "Featured", obj: featured },
                 { label: "Reviews", obj: reviews },
@@ -4006,14 +4142,11 @@
                   );
                 })
                 .map(function (s, idx) {
-                  return hDiv({ className: "cms-mini-card", key: idx },
-                    hDiv("cms-mini-card-meta",
-                      safeString(s.obj.eyebrow, s.label)
-                    ),
+                  return hDiv(
+                    { className: "cms-mini-card", key: idx },
+                    hDiv("cms-mini-card-meta", safeString(s.obj.eyebrow, s.label)),
                     safeString(s.obj.title) ? h("strong", null, safeString(s.obj.title)) : null,
-                    safeString(s.obj.text)
-                      ? hP("cms-mini-card-copy", safeString(s.obj.text))
-                      : null
+                    safeString(s.obj.text) ? hP("cms-mini-card-copy", safeString(s.obj.text)) : null
                   );
                 })
             )
@@ -4040,16 +4173,16 @@
         title: safeString(about.heroTitle, "About Y'allternative Living"),
         props: { "data-content-section": "about" }
       },
-      safeString(about.heroIntro)
-        ? hP("cms-hero-sub", safeString(about.heroIntro))
-        : null,
+      safeString(about.heroIntro) ? hP("cms-hero-sub", safeString(about.heroIntro)) : null,
       safeString(about.bioHeading) || safeString(about.bio) || bioImg || secImg
-        ? hDiv("cms-subblock",
+        ? hDiv(
+            "cms-subblock",
             safeString(about.bioHeading)
               ? h("h3", { className: "cms-section-subtitle" }, safeString(about.bioHeading))
               : null,
             bioImg || secImg
-              ? hDiv("cms-about-images",
+              ? hDiv(
+                  "cms-about-images",
                   bioImg
                     ? h("img", {
                         className: "cms-about-thumb",
@@ -4075,26 +4208,24 @@
           )
         : null,
       safeString(community.title) || safeString(community.text) || safeString(community.quote)
-        ? hDiv("cms-subblock",
+        ? hDiv(
+            "cms-subblock",
             safeString(community.title)
               ? h("h3", { className: "cms-section-subtitle" }, safeString(community.title))
               : null,
-            safeString(community.text)
-              ? hP("cms-pdp-copy", safeString(community.text))
-              : null,
+            safeString(community.text) ? hP("cms-pdp-copy", safeString(community.text)) : null,
             safeString(community.quote)
               ? h("blockquote", { className: "cms-quote-box" }, safeString(community.quote))
               : null
           )
         : null,
       safeString(closing.title) || safeString(closing.text)
-        ? hDiv("cms-subblock",
+        ? hDiv(
+            "cms-subblock",
             safeString(closing.title)
               ? h("h3", { className: "cms-section-subtitle" }, safeString(closing.title))
               : null,
-            safeString(closing.text)
-              ? hP("cms-pdp-copy", safeString(closing.text))
-              : null
+            safeString(closing.text) ? hP("cms-pdp-copy", safeString(closing.text)) : null
           )
         : null
     );
@@ -4144,9 +4275,7 @@
         title: safeString(shop.heroTitle, "Shop Collection"),
         props: { "data-content-section": "shop" }
       },
-      safeString(shop.heroIntro)
-        ? hP("cms-hero-sub", safeString(shop.heroIntro))
-        : null,
+      safeString(shop.heroIntro) ? hP("cms-hero-sub", safeString(shop.heroIntro)) : null,
       giftImg
         ? h("img", {
             className: "cms-about-thumb",
@@ -4156,9 +4285,11 @@
           })
         : null,
       sectionCards.length > 0
-        ? hDiv("cms-card-grid",
+        ? hDiv(
+            "cms-card-grid",
             sectionCards.map(function (c, idx) {
-              return hDiv({ className: "cms-mini-card", key: idx },
+              return hDiv(
+                { className: "cms-mini-card", key: idx },
                 c.eyebrow ? hDiv("cms-mini-card-meta", c.eyebrow) : null,
                 c.title ? h("strong", null, c.title) : null,
                 c.text ? hP("cms-mini-card-copy", c.text) : null
@@ -4167,9 +4298,11 @@
           )
         : null,
       filterLabels.length > 0
-        ? hDiv("cms-subblock",
+        ? hDiv(
+            "cms-subblock",
             hDiv("cms-flag-group-title", "Filter & Sort UI Labels"),
-            hDiv("cms-chip-list",
+            hDiv(
+              "cms-chip-list",
               filterLabels.map(function (lbl, idx) {
                 return hSpan({ className: "cms-filter-chip", key: idx }, lbl);
               })
@@ -4177,7 +4310,8 @@
           )
         : null,
       safetyList.length > 0
-        ? hDiv("cms-subblock",
+        ? hDiv(
+            "cms-subblock",
             hDiv("cms-flag-group-title", "Product Safety Notes"),
             h(
               "ul",
@@ -4208,13 +4342,13 @@
         title: safeString(events.heroTitle, "Events & Pop-Ups"),
         props: { "data-content-section": "events" }
       },
-      safeString(events.heroIntro)
-        ? hP("cms-hero-sub", safeString(events.heroIntro))
-        : null,
+      safeString(events.heroIntro) ? hP("cms-hero-sub", safeString(events.heroIntro)) : null,
       items.length > 0
-        ? hDiv("cms-card-grid",
+        ? hDiv(
+            "cms-card-grid",
             items.map(function (c, idx) {
-              return hDiv({ className: "cms-mini-card", key: idx },
+              return hDiv(
+                { className: "cms-mini-card", key: idx },
                 c.title ? h("strong", null, c.title) : null,
                 c.text ? hP("cms-mini-card-copy", c.text) : null
               );
@@ -4231,16 +4365,17 @@
         title: safeString(orders.headline, "Your Orders"),
         props: { "data-content-section": "orders" }
       },
-      safeString(orders.lede)
-        ? hP("cms-hero-sub", safeString(orders.lede))
-        : null,
-      hDiv("cms-mini-card",
+      safeString(orders.lede) ? hP("cms-hero-sub", safeString(orders.lede)) : null,
+      hDiv(
+        "cms-mini-card",
         safeString(orders.emailLabel) ? h("strong", null, safeString(orders.emailLabel)) : null,
         safeString(orders.emailHint)
           ? hP("cms-mini-card-copy", safeString(orders.emailHint))
           : null,
-        hDiv("cms-subblock",
-          hSpan("btn btn-primary btn-sm cms-preview-inert-btn",
+        hDiv(
+          "cms-subblock",
+          hSpan(
+            "btn btn-primary btn-sm cms-preview-inert-btn",
             safeString(orders.buttonText, "Email me a link")
           )
         ),
@@ -4277,9 +4412,7 @@
         title: safeString(contact.heroTitle, "Contact Us"),
         props: { "data-content-section": "contact" }
       },
-      safeString(contact.heroIntro)
-        ? hP("cms-hero-sub", safeString(contact.heroIntro))
-        : null,
+      safeString(contact.heroIntro) ? hP("cms-hero-sub", safeString(contact.heroIntro)) : null,
       contactImg
         ? h("img", {
             className: "cms-about-thumb",
@@ -4288,41 +4421,48 @@
             loading: "lazy"
           })
         : null,
-      hDiv("cms-card-grid",
-        hDiv({ className: "cms-mini-card", "data-contact-card": "form" },
+      hDiv(
+        "cms-card-grid",
+        hDiv(
+          { className: "cms-mini-card", "data-contact-card": "form" },
           h("strong", null, safeString(sections.formTitle, "Send a Message")),
           safeString(sections.formDesc)
             ? hP("cms-mini-card-copy", safeString(sections.formDesc))
             : null,
-          hDiv({ className: "cms-subblock", "data-contact-placeholders": "true" },
-            hP({ className: "cms-muted-note", "data-contact-placeholder": "name" },
+          hDiv(
+            { className: "cms-subblock", "data-contact-placeholders": "true" },
+            hP(
+              { className: "cms-muted-note", "data-contact-placeholder": "name" },
               "Name hint: " + namePlaceholder
             ),
-            hP({ className: "cms-muted-note", "data-contact-placeholder": "email" },
+            hP(
+              { className: "cms-muted-note", "data-contact-placeholder": "email" },
               "Email hint: " + emailPlaceholder
             ),
-            hP({ className: "cms-muted-note", "data-contact-placeholder": "message" },
+            hP(
+              { className: "cms-muted-note", "data-contact-placeholder": "message" },
               "Message hint: " + messagePlaceholder
             )
           )
         ),
         directTitle || contactEmail
-          ? hDiv({ className: "cms-mini-card", "data-contact-card": "direct" },
+          ? hDiv(
+              { className: "cms-mini-card", "data-contact-card": "direct" },
               h("strong", null, directTitle || "Direct & Socials"),
-              contactEmail
-                ? hP("cms-muted-note", "Email: " + contactEmail)
-                : null
+              contactEmail ? hP("cms-muted-note", "Email: " + contactEmail) : null
             )
           : null,
         findTitle || findText1 || findText2
-          ? hDiv({ className: "cms-mini-card", "data-contact-card": "find" },
+          ? hDiv(
+              { className: "cms-mini-card", "data-contact-card": "find" },
               h("strong", null, findTitle || "Find Us In Person"),
               findText1 ? hP("cms-mini-card-copy", findText1) : null,
               findText2 ? hP("cms-mini-card-copy", findText2) : null
             )
           : null,
         closingTitle || closingText
-          ? hDiv({ className: "cms-mini-card", "data-contact-card": "closing" },
+          ? hDiv(
+              { className: "cms-mini-card", "data-contact-card": "closing" },
               closingTitle ? h("strong", null, closingTitle) : null,
               closingText ? hP("cms-mini-card-copy", closingText) : null
             )
@@ -4338,13 +4478,21 @@
         title: safeString(faq.heroTitle, "Frequently Asked Questions"),
         props: { "data-content-section": "faq" }
       },
-      safeString(faq.heroIntro)
-        ? hP("cms-hero-sub", safeString(faq.heroIntro))
-        : null
+      safeString(faq.heroIntro) ? hP("cms-hero-sub", safeString(faq.heroIntro)) : null
     );
   }
 
-  function renderContentJournalSection(journal) {
+  function renderContentJournalSection(journal, site) {
+    var siteObj = safeObj(site);
+    var journalOn = isSiteFlagOn(siteObj, { key: "enableJournal", defaultOn: false });
+    var disabledBannerEl = !journalOn
+      ? hDiv(
+          { className: "cms-banner-bar cms-banner-draft", role: "status" },
+          h("strong", null, "Journal is turned off — "),
+          "The Journal page, posts, navigation link, and RSS feed stay hidden until Site · Show the Journal (blog) is enabled under Switches & branding."
+        )
+      : null;
+
     var navLabels = [
       safeString(journal.backLabel),
       safeString(journal.newerLabel),
@@ -4357,11 +4505,11 @@
         title: safeString(journal.title, "Journal"),
         props: { "data-content-section": "journal" }
       },
-      safeString(journal.lede)
-        ? hP("cms-hero-sub", safeString(journal.lede))
-        : null,
+      disabledBannerEl,
+      safeString(journal.lede) ? hP("cms-hero-sub", safeString(journal.lede)) : null,
       navLabels.length > 0
-        ? hDiv("cms-chip-list",
+        ? hDiv(
+            "cms-chip-list",
             navLabels.map(function (lbl, idx) {
               return hSpan({ className: "cms-journal-tag", key: idx }, lbl);
             })
@@ -4448,7 +4596,8 @@
       search.extraSynonyms.slice(0, MAX_LIST_ITEMS).forEach(function (s, idx) {
         if (typeof s === "string" && s.trim()) {
           synonymRows.push(
-            hDiv({ className: "cms-synonym-row", key: "str-" + idx },
+            hDiv(
+              { className: "cms-synonym-row", key: "str-" + idx },
               hSpan("cms-synonym-key", s.trim())
             )
           );
@@ -4468,12 +4617,11 @@
           : [];
         if (!synKey && terms.length === 0) return;
         synonymRows.push(
-          hDiv({ className: "cms-synonym-row", key: (synKey || "syn") + "-" + idx },
+          hDiv(
+            { className: "cms-synonym-row", key: (synKey || "syn") + "-" + idx },
             hSpan("cms-synonym-key", synKey || "—"),
             hSpan({ className: "cms-synonym-arrow", "aria-hidden": "true" }, "→"),
-            hSpan("cms-synonym-terms",
-              terms.length > 0 ? terms.join(", ") : "No search terms yet"
-            )
+            hSpan("cms-synonym-terms", terms.length > 0 ? terms.join(", ") : "No search terms yet")
           )
         );
       });
@@ -4486,20 +4634,21 @@
         props: { "data-content-section": "search" }
       },
       chips.length > 0
-        ? hDiv("cms-chip-list",
+        ? hDiv(
+            "cms-chip-list",
             chips.map(function (c, idx) {
               var q = safeString(c.query);
-              return hSpan({ className: "cms-filter-chip cms-search-chip", key: idx },
+              return hSpan(
+                { className: "cms-filter-chip cms-search-chip", key: idx },
                 renderSearchChipIcon(c.icon),
-                hSpan("cms-search-chip-text",
-                  safeString(c.label) + (q ? " → " + q : "")
-                )
+                hSpan("cms-search-chip-text", safeString(c.label) + (q ? " → " + q : ""))
               );
             })
           )
         : hP("cms-muted-note", "No popular search chips configured yet."),
       synonymRows.length > 0
-        ? hDiv("cms-subblock",
+        ? hDiv(
+            "cms-subblock",
             h(
               "h4",
               { className: "cms-pdp-heading" },
@@ -4522,19 +4671,19 @@
         title: "Privacy, Terms & Store Policies",
         props: { "data-content-section": "legal" }
       },
-      hDiv("cms-card-grid",
+      hDiv(
+        "cms-card-grid",
         [
           { name: "Privacy Policy", obj: privacy },
           { name: "Terms & Conditions", obj: terms },
           { name: "Store Policies", obj: policies }
         ].map(function (item, idx) {
           var updated = safeString(item.obj.lastUpdated);
-          return hDiv({ className: "cms-mini-card", key: idx },
+          return hDiv(
+            { className: "cms-mini-card", key: idx },
             h("strong", null, item.name),
             updated ? hDiv("cms-mini-card-meta", "Updated " + updated) : null,
-            safeString(item.obj.intro)
-              ? hP("cms-mini-card-copy", safeString(item.obj.intro))
-              : null
+            safeString(item.obj.intro) ? hP("cms-mini-card-copy", safeString(item.obj.intro)) : null
           );
         })
       )
@@ -4562,7 +4711,8 @@
       return renderPreviewShell(
         this,
         "Site Settings & Copy Preview",
-        hDiv({
+        hDiv(
+          {
             className: "cms-section-tabs",
             role: "group",
             "aria-label": "Site Settings section filter"
@@ -4585,7 +4735,8 @@
             );
           })
         ),
-        hDiv("cms-singleton-preview",
+        hDiv(
+          "cms-singleton-preview",
           show("site") ? renderContentSiteSection(safeObj(data.site), getAsset) : null,
           show("home") ? renderContentHomeSection(safeObj(data.home), getAsset) : null,
           show("about") ? renderContentAboutSection(safeObj(data.about), getAsset) : null,
@@ -4594,7 +4745,9 @@
           show("orders") ? renderContentOrdersSection(safeObj(data.orders)) : null,
           show("contact") ? renderContentContactSection(safeObj(data.contact), getAsset) : null,
           show("faq") ? renderContentFaqSection(safeObj(data.faq)) : null,
-          show("journal") ? renderContentJournalSection(safeObj(data.journal)) : null,
+          show("journal")
+            ? renderContentJournalSection(safeObj(data.journal), safeObj(data.site))
+            : null,
           show("search") ? renderContentSearchSection(safeObj(data.search)) : null,
           show("legal") ? renderContentLegalSection(safeObj(data.legal)) : null
         )
@@ -4630,7 +4783,8 @@
       return renderPreviewShell(
         this,
         "Apothecary Quiz Preview",
-        hDiv("cms-singleton-preview",
+        hDiv(
+          "cms-singleton-preview",
           // Intro Banner
           renderSectionCard(
             { className: "cms-quiz-banner", eyebrow: eyebrow, title: title },
@@ -4657,37 +4811,38 @@
                   var stepBadges = [];
                   if (isMulti) {
                     stepBadges.push(
-                      hSpan({ className: "cms-quiz-badge cms-quiz-badge-multi", key: "multi" },
+                      hSpan(
+                        { className: "cms-quiz-badge cms-quiz-badge-multi", key: "multi" },
                         "Multi-select filter"
                       )
                     );
                   }
                   if (isOptional) {
                     stepBadges.push(
-                      hSpan({ className: "cms-quiz-badge cms-quiz-badge-optional", key: "optional" },
+                      hSpan(
+                        { className: "cms-quiz-badge cms-quiz-badge-optional", key: "optional" },
                         "Optional"
                       )
                     );
                   }
-                  return hDiv({
+                  return hDiv(
+                    {
                       className: "cms-quiz-step" + (isMulti ? " is-multi" : ""),
                       "data-step-type": isMulti ? "multi" : "single",
                       key: qIdx
                     },
-                    hDiv("cms-quiz-step-header",
+                    hDiv(
+                      "cms-quiz-step-header",
                       h(
                         "h4",
                         { className: "cms-quiz-step-title" },
                         safeString(q.title, "Step " + (qIdx + 1))
                       ),
-                      stepBadges.length > 0
-                        ? hDiv("cms-quiz-step-badges", stepBadges)
-                        : null
+                      stepBadges.length > 0 ? hDiv("cms-quiz-step-badges", stepBadges) : null
                     ),
-                    stepSubtitle
-                      ? hP("cms-muted-note cms-quiz-step-subtitle", stepSubtitle)
-                      : null,
-                    hDiv("cms-card-grid",
+                    stepSubtitle ? hP("cms-muted-note cms-quiz-step-subtitle", stepSubtitle) : null,
+                    hDiv(
+                      "cms-card-grid",
                       opts.map(function (opt, oIdx) {
                         var recProdIds = Array.isArray(opt.recommendedProductIds)
                           ? opt.recommendedProductIds
@@ -4750,55 +4905,61 @@
                         }
                         if (shopConcernLabel) {
                           ruleChips.push(
-                            hSpan({ className: "cms-stat-pill", key: "concern" },
+                            hSpan(
+                              { className: "cms-stat-pill", key: "concern" },
                               "Shop shelf: " + shopConcernLabel
                             )
                           );
                         }
                         optCategoryIds.forEach(function (catId, cIdx) {
                           ruleChips.push(
-                            hSpan({ className: "cms-stat-pill", key: "cat-" + cIdx },
+                            hSpan(
+                              { className: "cms-stat-pill", key: "cat-" + cIdx },
                               "Category: " + resolveCategoryLabel(catId)
                             )
                           );
                         });
                         if (opt.matchBundles) {
                           ruleChips.push(
-                            hSpan({ className: "cms-stat-pill", key: "match-bundles" },
+                            hSpan(
+                              { className: "cms-stat-pill", key: "match-bundles" },
                               "Matches gift bundles"
                             )
                           );
                         }
                         if (opt.matchFeatured) {
                           ruleChips.push(
-                            hSpan({ className: "cms-stat-pill", key: "match-featured" },
+                            hSpan(
+                              { className: "cms-stat-pill", key: "match-featured" },
                               "Matches featured products"
                             )
                           );
                         }
-                        var optionBody = hDiv("cms-quiz-option-body",
+                        var optionBody = hDiv(
+                          "cms-quiz-option-body",
                           h(
                             "strong",
                             { className: "cms-quiz-option-label" },
                             optIcon
-                              ? hSpan({ className: "cms-quiz-option-icon", "aria-hidden": "true" },
+                              ? hSpan(
+                                  { className: "cms-quiz-option-icon", "aria-hidden": "true" },
                                   optIcon
                                 )
                               : null,
                             safeString(opt.label, "Option " + (oIdx + 1))
                           ),
                           safeString(opt.description)
-                            ? hP("cms-mini-card-copy",
-                                safeString(opt.description)
-                              )
+                            ? hP("cms-mini-card-copy", safeString(opt.description))
                             : null,
                           isExclusive
-                            ? hSpan("cms-quiz-badge cms-quiz-exclusive-badge",
+                            ? hSpan(
+                                "cms-quiz-badge cms-quiz-exclusive-badge",
                                 "Clears other choices"
                               )
                             : null,
                           recProdCount || recBundleCount
-                            ? hDiv("cms-mini-card-meta",
+                            ? hDiv(
+                                "cms-mini-card-meta",
                                 [
                                   recProdCount
                                     ? recProdCount + (recProdCount === 1 ? " product" : " products")
@@ -4813,12 +4974,14 @@
                               )
                             : null,
                           recProdNames.length
-                            ? hDiv("cms-mini-card-meta cms-quiz-rec-products",
+                            ? hDiv(
+                                "cms-mini-card-meta cms-quiz-rec-products",
                                 "Products: " + recProdNames.join(", ")
                               )
                             : null,
                           recBundleNames.length
-                            ? hDiv("cms-mini-card-meta cms-quiz-rec-bundles",
+                            ? hDiv(
+                                "cms-mini-card-meta cms-quiz-rec-bundles",
                                 "Bundles: " + recBundleNames.join(", ")
                               )
                             : null,
@@ -4826,9 +4989,9 @@
                             ? hDiv("cms-chip-list cms-quiz-rule-chips", ruleChips)
                             : null
                         );
-                        return hDiv({
-                            className:
-                              "cms-mini-card" + (isMulti ? " cms-quiz-option-multi" : ""),
+                        return hDiv(
+                          {
+                            className: "cms-mini-card" + (isMulti ? " cms-quiz-option-multi" : ""),
                             key: oIdx
                           },
                           isMulti
@@ -4872,21 +5035,20 @@
       return renderPreviewShell(
         this,
         "Social Feed Backup Preview",
-        hDiv("cms-singleton-preview",
+        hDiv(
+          "cms-singleton-preview",
           renderSectionCard(
             {
               eyebrow: "Customer Community",
               title: "Backup Social Photo Strip (" + posts.length + ")"
             },
             posts.length > 0
-              ? hDiv("cms-social-grid",
+              ? hDiv(
+                  "cms-social-grid",
                   posts.map(function (post, idx) {
                     var imgUrl = resolveAssetUrl(getAsset, post.image);
                     var caption = safeString(post.caption, "");
-                    var handle = safeString(
-                      post.handle,
-                      safeString(post.author, "@yallternativeliving")
-                    );
+                    var handle = safeString(post.handle, "@yallternativeliving");
                     var prodId = safeString(post.productId, "");
                     var linkedProd = prodId ? resolveProductById(prodId) : null;
                     var catalogProdName =
@@ -4904,11 +5066,12 @@
                     var isReel = Boolean(
                       post.isReel ||
                       post.mediaType === "VIDEO" ||
-                      (postLink && /\/reel\//i.test(postLink))
+                      (postLink && /^https:\/\/(?:www\.)?instagram\.com\/reel\//i.test(postLink))
                     );
                     var badgeLabel = isReel ? "Reel" : safeString(post.badge, "Instagram");
                     var badgeNode = postLink
-                      ? hDiv({
+                      ? hDiv(
+                          {
                             className: "cms-social-badge",
                             "data-badge-type": isReel ? "reel" : "instagram"
                           },
@@ -4972,7 +5135,8 @@
                     }
 
                     var invalidUrlNotice = hasInvalidUrl
-                      ? hDiv({ className: "cms-social-url-warning", role: "alert" },
+                      ? hDiv(
+                          { className: "cms-social-url-warning", role: "alert" },
                           "Invalid Instagram link: storefront hides the badge and View Post link. Use an https://instagram.com /p/, /reel/, or /tv/ URL, or leave blank."
                         )
                       : null;
@@ -4989,7 +5153,8 @@
                     return h(
                       "article",
                       { className: "cms-social-card", key: idx },
-                      hDiv("cms-social-media",
+                      hDiv(
+                        "cms-social-media",
                         h("img", {
                           className: "cms-social-img",
                           src: imgUrl,
@@ -4998,14 +5163,13 @@
                         }),
                         badgeNode
                       ),
-                      hDiv("cms-social-body",
+                      hDiv(
+                        "cms-social-body",
                         hDiv("cms-social-handle", handle),
                         caption ? hP("cms-mini-card-copy", caption) : null,
                         prodName ? hSpan("cms-journal-tag", prodName) : null,
                         customImageAlt
-                          ? hP("cms-muted-note cms-social-alt-note",
-                              "Alt: " + customImageAlt
-                            )
+                          ? hP("cms-muted-note cms-social-alt-note", "Alt: " + customImageAlt)
                           : null,
                         invalidUrlNotice,
                         actionLinkNode

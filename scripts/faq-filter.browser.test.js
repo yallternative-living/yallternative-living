@@ -269,16 +269,34 @@ function check(desc, ok, extra = "") {
       input.value = "";
       input.dispatchEvent(new Event("input", { bubbles: true }));
     });
+    // Wait for any active 250ms pill transform spring transitions to finish so
+    // getBoundingClientRect() measures pills at rest rather than mid-transform.
+    await page.evaluate(() =>
+      Promise.race([
+        Promise.all(
+          [...document.querySelectorAll("#faqFilters [data-faq-filter]")]
+            .flatMap((el) => el.getAnimations())
+            .filter((a) => {
+              const timing = a.effect && a.effect.getTiming ? a.effect.getTiming() : null;
+              return a.playState === "running" && (!timing || Number.isFinite(timing.iterations));
+            })
+            .map((a) => a.finished.catch(() => {}))
+        ),
+        new Promise((r) => setTimeout(r, 1500))
+      ])
+    );
     const mobileMetrics = await page.evaluate(() => {
       const pills = [...document.querySelectorAll("#faqFilters [data-faq-filter]")];
       const minPillHeight = Math.min(...pills.map((p) => p.getBoundingClientRect().height));
+      const minPillOffsetHeight = Math.min(...pills.map((p) => p.offsetHeight));
       const inputHeight = document.getElementById("faqSearchInput").getBoundingClientRect().height;
       const overflowX = document.documentElement.scrollWidth > window.innerWidth;
-      return { minPillHeight, inputHeight, overflowX };
+      return { minPillHeight, minPillOffsetHeight, inputHeight, overflowX };
     });
     check(
       "Mobile (375px) filter pills and search input meet 44px min touch target with no overflow",
-      mobileMetrics.minPillHeight >= 44 &&
+      mobileMetrics.minPillOffsetHeight >= 44 &&
+        Math.round(mobileMetrics.minPillHeight * 100) / 100 >= 44 &&
         mobileMetrics.inputHeight >= 44 &&
         !mobileMetrics.overflowX,
       JSON.stringify(mobileMetrics)

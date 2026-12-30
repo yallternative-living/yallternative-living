@@ -90,7 +90,7 @@ runs.
 ## 2. File structure
 
 ```
-./ (repository root — top-level pages in scripts/lib/site-metadata.js, plus generated products/*.html and journal/*.html)
+./ (repository root — top-level pages in scripts/lib/site-metadata.js, plus generated products/*.html; optional journal/*.html when Journal is enabled)
   index.html            Home
   shop.html             Full catalog (products & bundles from assets/data/products.json) with category filters + sort
   events.html           Markets, fairs & Pride pop-ups (upcoming + past)
@@ -99,7 +99,7 @@ runs.
   orders.html           Passwordless Your Orders history + receipt-code lookup (section 22)
   faq.html              Frequently Asked Questions (generated from assets/data/products.json)
   reviews.html          Customer reviews
-  journal.html          Journal index (+ generated journal/*.html post pages)
+  journal.html          Optional Journal index (currently disabled — forced HTTP 404 in netlify.toml; no journal/ folder is generated while disabled)
   policies.html         Shipping, returns & shop policies
   privacy.html          Plain-language privacy policy (see section 14)
   terms.html            Terms & conditions
@@ -110,7 +110,7 @@ runs.
   thank-you.html        Order confirmation page -- Stripe Checkout's
                          success_url target (section 8) & Birthday Club signup (section 21)
   products/*.html       Auto-generated product detail pages (one per product in assets/data/products.json)
-  journal/*.html        Auto-generated journal post pages (one per published post in assets/data/journal/)
+  journal/*.html        Optional auto-generated journal post pages (currently disabled — no journal/ folder is generated and /journal/* returns HTTP 404 in netlify.toml; when enabled, one per published post in assets/data/journal/)
   sw.js                 Service worker: offline caching, precache list
   site.webmanifest
   robots.txt            Explicitly allows major AI crawlers too (section 10)
@@ -146,12 +146,17 @@ runs.
     css/styles.css      Single shared stylesheet (design tokens + components,
                          self-hosted @font-face rules)
     css/cart.css        On-site cart drawer styling (section 8)
-    fonts/*.woff2       Self-hosted Gloock + DM Sans (gloock-400, dm-sans-400/500/700; section 15)
+    fonts/*.woff2       Self-hosted Gloock + DM Sans (gloock-400, dm-sans-400/500/600/700; section 15)
     js/main.js          Shared behavior: theme toggle, mobile nav, scroll
                          reveal, product card + <picture> rendering,
-                         filters/sort, wishlist, Add to Cart button builder
-    js/cart.js          The on-site cart engine + drawer (section 8) --
-                         talks to workers/checkout.js, hands off to Stripe
+                         wishlist, Add to Cart button builder
+    js/shop-filters.js  Shop-page catalog filters, sorting, buildFilters(),
+                         and query-time search synonyms (shop.html)
+    js/cart.js          Core on-site cart state, pricing & checkout (section 8) --
+                         talks to workers/checkout.js, hands off to Stripe,
+                         and lazy-loads js/cart-drawer.js
+    js/cart-drawer.js   Lazy-loaded cart drawer DOM renderer, line-item controls,
+                         and seasonalNotice rendering (loaded on demand by js/cart.js)
     js/telemetry.js     Core Web Vitals (reported to Umami), PII-scrubbed JS error
                          reporting (/api/client-report), and lazy Turnstile loader
     js/thank-you.js     Order-confirmation page logic (thank-you.html only)
@@ -185,21 +190,27 @@ list of npm scripts, verification gates, and `.github/workflows/` jobs, see
 [`AGENTS.md`](../AGENTS.md).
 
 **Code style (dev-time only, also optional):** `npm install` also pulls
-in ESLint and Prettier for the hand-written JS in `scripts/` and
-`assets/js/`. Neither is required to edit or deploy the site, but both
-run in CI (`.github/workflows/test.yml`) alongside `npm test`, so a PR
-that introduces a real lint error or an unformatted file will show a
-failing check.
+in ESLint and Prettier for all hand-authored JS/MJS across `scripts/`,
+`assets/js/`, `admin/`, `workers/`, `cms-auth/`, `sw.js`, and
+`eslint.config.mjs`. Neither is required to edit or deploy the site, but
+both run in CI (`.github/workflows/test.yml`) alongside `npm test`, so a
+PR that introduces a real lint error or an unformatted file will show a
+failing check. To run the headless browser suites locally after
+`npm install`, install Playwright's Chromium once with
+`npx playwright install chromium` (and `firefox webkit` for
+`npm run test:cross-browser`).
 
 ```
-npm run lint            # ESLint: scripts/, assets/js/, admin/, workers/, cms-auth/
-npm run format           # Prettier, writes fixes in place (scripts/ + assets/js/)
+npm run lint             # ESLint (--max-warnings 0): scripts/, assets/js/, admin/, workers/, cms-auth/, sw.js, eslint.config.mjs
+npm run format           # Prettier, writes fixes in place (all hand-authored JS/MJS)
 npm run format:check     # Prettier, fails without writing (what CI runs)
 ```
 
-`format` is scoped to `scripts/**/*.js` and `assets/js/*.js` only --
-HTML, CSS, JSON, and markdown in this project are intentionally left to
-hand-formatting, not Prettier's opinions.
+`format` covers all hand-authored JS/MJS paths (`scripts/**/*.js`,
+`assets/js/**/*.js`, `admin/**/*.js`, `workers/**/*.js`, `cms-auth/**/*.js`,
+`sw.js`, `eslint.config.mjs`, skipping generated data files listed in
+`.prettierignore`) -- HTML, CSS, JSON, and markdown in this project are
+intentionally left to hand-formatting, not Prettier's opinions.
 
 ## 3. Design system (do not hand-roll new colors/fonts, use these)
 
@@ -219,7 +230,7 @@ themed for **dark (default) and light mode** via `[data-theme]` + a
 - `--font-display` (**Gloock**, a high-contrast display serif) for all headings;
   `--font-body` (**DM Sans**, a clean geometric sans-serif) for everything else.
   Both font families are self-hosted as `.woff2` files in `assets/fonts/`
-  (`gloock-400.woff2`, `dm-sans-400.woff2`, `dm-sans-500.woff2`, `dm-sans-700.woff2`)
+  (`gloock-400.woff2`, `dm-sans-400.woff2`, `dm-sans-500.woff2`, `dm-sans-600.woff2`, `dm-sans-700.woff2`)
   and declared via `@font-face` rules with metric-matched system fallbacks in
   `assets/css/styles.css` (see section 15 and `docs/SELF-HOSTING-FONTS.md`).
 - Layout: `.container` (max 1320px), `section` (88px vertical rhythm),
@@ -260,7 +271,7 @@ themed for **dark (default) and light mode** via `[data-theme]` + a
     <meta name="theme-color" content="#c65a6d" />
 
     <!-- Gloock + DM Sans are self-hosted from assets/fonts/ (gloock-400.woff2,
-         dm-sans-400/500/700.woff2). Their @font-face rules and metric-matched
+         dm-sans-400/500/600/700.woff2). Their @font-face rules and metric-matched
          fallbacks live in assets/css/styles.css (see docs/SELF-HOSTING-FONTS.md).
          No third-party font links or preconnects are used at runtime. -->
     <link rel="stylesheet" href="assets/css/styles.css" />
@@ -313,7 +324,7 @@ whichever nav link matches the current page; the others should have no
         <li><a href="events.html">Events</a></li>
         <li><a href="about.html">Our Story</a></li>
         <li><a href="contact.html">Contact</a></li>
-        <!--YL:nav.journal--><li><a href="journal.html">Journal</a></li><!--/YL:nav.journal-->
+        <!--YL:nav.journal--><!--/YL:nav.journal-->
       </ul>
       <div class="nav-cta">
         <button class="nav-search-btn" id="globalSearchTrigger" type="button" aria-label="Search catalog, articles &amp; FAQ" title="Search (Cmd+K)" aria-haspopup="dialog" aria-expanded="false" aria-controls="global-search-modal">
@@ -492,8 +503,8 @@ every product) but is no longer the only way to buy.
   redeemable code once payment actually completes, using
   **[Resend](https://resend.com)** to actually send that email (a separate
   free account/API key from Stripe, see Part B below). See section 18.
-- Shipping: a flat $10 charge (`flatShippingRateCents = 1000` in
-  `workers/checkout.js`) applies below the free-shipping threshold, and shipping
+- Shipping: a flat $10 charge (inline `1000` cents assigned to `shippingCents`
+  in `workers/checkout.js`) applies below the free-shipping threshold, and shipping
   is free at or above it. The threshold is **not** hardcoded in the Worker:
   `resolveFreeShippingThresholdCents(catalog)` in `workers/checkout.js` reads
   `shop.freeShippingThreshold` dynamically from `assets/data/products.json`
@@ -560,7 +571,7 @@ every product) but is no longer the only way to buy.
 [address]=never` stops the billing address from displacing it afterward.
 
   For this to work, the market needs a **ZIP code** filled in under
-  _Markets, Fairs & Pride Dates_ in the CMS, Stripe needs country, state,
+  _Markets & Pop-Ups_ in the CMS, Stripe needs country, state,
   and a 5-digit ZIP to resolve a US jurisdiction. The state is read off the
   end of the `location` string (`"Flat Rock, NC"` → `NC`), so out-of-state
   markets work without a separate field.
@@ -870,22 +881,25 @@ maskable icon generation (`generate-maskable-icons.js`), Open Graph social card
 generation (`generate-og-cards.js`), site data compilation (`build-site-data.js`),
 security header/redirect generation (`build-security-headers.js`), asset
 minification (`minify-assets.js`), and finally `prepare-publish.js` to assemble
-the allow-listed `dist/` publish directory. `optimize-images.js` requires
-**sharp**, a devDependency, while `minify-assets.js` requires **esbuild**,
-another. The minifier runs after everything that writes those files, on purpose:
+the allow-listed `dist/` publish directory. `optimize-images.js`,
+`generate-maskable-icons.js`, and `generate-og-cards.js` require **sharp**,
+while `minify-assets.js` requires **esbuild**. Both are declared in
+`package.json`'s `dependencies` (deploy-time build tools only — `prepare-publish.js`
+withholds `package.json`, `package-lock.json`, and `node_modules` so nothing
+from npm ever ships in `dist/`). The minifier runs after everything that writes those files, on purpose:
 it shrinks `assets/js/*.js`, `assets/js/modules/*.js`, `assets/js/locales/*.js`,
 `admin/*.js`, `assets/css/*.css`, and `admin/*.css` in place in Netlify's checkout and nothing it writes is
 ever committed, the
 repository stays readable source, which is what every test runs against. It
 never touches `sw.js` or any HTML, and file names do not change.
 `scripts/minified-build.browser.test.js` is the proof that the minified tree
-still runs the shop. Netlify installs devDependencies by default (and
-`netlify.toml` sets `NPM_FLAGS = "--include=dev"` plus
-`PUPPETEER_SKIP_DOWNLOAD = "1"` and `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1"`),
-which is why this works; a host or CI job configured with `--omit=dev` (or
-`NODE_ENV=production`) makes the optimizer degrade silently and ship full-size
-photos. `scripts/qa-check.js` asserts that the build command and the dependency
-install stay paired.
+still runs the shop. `netlify.toml` sets `NPM_FLAGS = "--omit=dev"`, so Netlify
+installs only `dependencies` (`sharp` and `esbuild`) and skips all local
+`devDependencies` (`eslint`, `prettier`, `puppeteer-core`, `playwright`,
+`@sveltia/cms`, `happy-dom`, etc.). `scripts/qa-check.js` asserts that
+`netlify.toml` runs `optimize-images.js` and `minify-assets.js`, sets
+`NPM_FLAGS = "--omit=dev"`, and that `package.json` declares `sharp` and
+`esbuild` in `dependencies`.
 
 Netlify is the sole static hosting platform for the site, pre-wired with the build command:
 
@@ -1145,17 +1159,18 @@ Two changes, both aimed at real Core Web Vitals wins, not just theory:
 
 That's it, the new photo gets the same responsive treatment
 automatically. If step 3 never happens, nothing breaks: the site falls back to the original image path for any image missing from the manifest.
-`sharp` — along with the rest of the dev-time build, lint, format, and test
-tools in `package.json`'s `devDependencies` (`esbuild`, `eslint`, `prettier`,
-`puppeteer`, `playwright`, `axe-core`, `js-yaml`, `isbot`, etc.) — is dev-time
-only and never ships to the deployed site.
+`sharp` and `esbuild` live in `package.json`'s `dependencies` as deploy-time
+build tools only, while local lint, format, CMS-schema, and test tools (`eslint`,
+`prettier`, `puppeteer-core`, `playwright`, `axe-core`, `js-yaml`, `isbot`, etc.)
+live in `devDependencies` and are omitted on Netlify — none of them ever ship to
+the deployed site.
 
 **Self-hosted fonts.** **Gloock** (display serif) and **DM Sans** (sans-serif)
-are self-hosted from `assets/fonts/` as four static `.woff2` files:
-`gloock-400.woff2`, `dm-sans-400.woff2`, `dm-sans-500.woff2`, and
-`dm-sans-700.woff2`. Their `@font-face` rules and metric-matched system
-fallbacks (`DM Sans Fallback`, `Georgia`) are declared directly in
-`assets/css/styles.css` with `font-display: swap`. This removes all third-party
+are self-hosted from `assets/fonts/` as five static `.woff2` files:
+`gloock-400.woff2`, `dm-sans-400.woff2`, `dm-sans-500.woff2`,
+`dm-sans-600.woff2`, and `dm-sans-700.woff2`. Their `@font-face` rules and
+metric-matched system fallbacks (`DM Sans Fallback`, `Gloock Fallback`) are
+declared directly in `assets/css/styles.css` with `font-display: swap`. This removes all third-party
 font DNS/TLS round trips at runtime, keeps visitor IPs off third-party font
 CDNs (see the Fonts section of `privacy.html`), and avoids layout shift on font
 swap without racing the hero LCP image preload. To refresh or inspect the font
@@ -1237,7 +1252,7 @@ Added together since they all live on `shop.html` and all work with zero
 new accounts (unlike gift cards/live chat below):
 
 **Search.** A plain client-side search box (`#shopSearch`, wired in
-`buildFilters()` in `main.js`) filters the visible grid by name, blurb,
+`buildFilters()` in `assets/js/shop-filters.js`) filters the visible grid by name, blurb,
 and category as you type, no external search service needed for a small-batch
 catalog. Combines with the existing category pills and sort, not
 instead of them.
@@ -1385,8 +1400,10 @@ and shop info that edits `assets/data/products/*.json` and
 settings) in the GitHub repo, no text editor or JSON syntax required.
 `loadCatalog()` in `scripts/build-site-data.js` then compiles those canonical
 files into `assets/data/products.json` on deploy. Since 2026-09-08 it runs
-Sveltia's editorial workflow (`publish_mode: editorial_workflow` in
-`admin/config.yml`): **Save** commits to a `cms/...` branch and opens a
+Sveltia's editorial workflow (configured in object form in `admin/config.yml` as
+`publish_mode:` with `type: editorial_workflow` and
+`allow_incomplete_drafts: false` so required fields and inline
+`CMS.registerValidator()` checks stay enforced on Save): **Save** commits to a `cms/...` branch and opens a
 pull request, and the two-job **CMS Auto-Publisher** workflow
 (`.github/workflows/cms-publish.yml`) handles publishing automatically without
 manual PR merges — `debounce` (`cancel-in-progress: true`) waits out a 3-minute
@@ -1407,19 +1424,25 @@ deprecated Netlify Identity service. It reads the exact same
 `config.yml` format Decap popularized, so switching later (either
 direction) wouldn't require re-learning a schema.
 
-**Pinned version and Subresource Integrity (SRI).** `admin/index.html` pins
-`@sveltia/cms@5.1.0` from `unpkg.com` (never `^` or `latest`) with a SHA-384
-`integrity="sha384-..."` attribute and `crossorigin="anonymous"` so the browser
-verifies the exact bundle bytes before executing them in a page that holds a
-GitHub write token. Whenever you bump `@sveltia/cms` in `admin/index.html`, you
-**must** recompute the SHA-384 SRI hash (using the `openssl dgst -sha384`
-command documented in `admin/index.html`) or `/admin` will refuse to load.
+**Pinned version and Subresource Integrity (SRI).** `package.json`
+(`devDependencies["@sveltia/cms"]`, pinned exact without `^` or `latest`) is the
+single source of truth for `@sveltia/cms`. `admin/index.html` loads
+`@sveltia/cms@5.26.2` from `unpkg.com` with a SHA-384 `integrity="sha384-..."`
+attribute and `crossorigin="anonymous"` so the browser verifies the exact bundle
+bytes before executing them in a page that holds a GitHub write token. To
+upgrade `@sveltia/cms`, bump the exact version in `package.json`, run
+`npm install`, and run `npm run sync-sveltia` (`scripts/sync-sveltia.js`), which
+automatically derives the SHA-384 SRI hash and transitive `unpkg.com` CSP pins
+from the installed bundle and updates `admin/index.html`, `admin/config.yml`,
+`_headers`, and `netlify.toml` (plus `scripts/lib/sveltia-pins.json`).
 
 **What's already built and wired in (nothing left for me to do here):**
 
-- `admin/index.html`, the exact CDN-loader snippet from Sveltia's own
-  docs (no local install, no build step; it loads pinned `@sveltia/cms@5.1.0`
-  with SRI straight from unpkg.com).
+- `admin/index.html`, the CDN-loader snippet from Sveltia's own docs (no build
+  step; the browser loads pinned `@sveltia/cms@5.26.2` with SHA-384 SRI straight
+  from `unpkg.com`, synced from `package.json` via `npm run sync-sveltia`, while
+  `package.json` also supplies `@sveltia/cms` in `devDependencies` for the CI
+  `npm run test:cms-schema` gate).
 - `admin/config.yml`, the full field schema, mapped 1:1 to the canonical catalog
   sources — the `assets/data/products/*.json` folder collection (per-product
   fields including variants/ratings/stock/ingredients) and
@@ -1519,7 +1542,7 @@ command documented in `admin/index.html`) or `/admin` will refuse to load.
    (1-click GitHub OAuth). You will see:
    - **Products** (folder collection with dedicated per-product editors, search, and sorting)
    - **Shop & Catalog Settings** (bundles, multi-buy deals, category sales, FAQ, shop details)
-   - **Markets & Pop-Ups**, **Customer Reviews**, **Journal**, **Social Feed Backup**, **Site Settings**, and **Quiz**.
+   - **Markets & Pop-Ups**, **Customer Reviews**, **Journal**, **Site Settings**, and **Quiz** (plus **Social Feed Backup** under **Administration → Site Settings**; on mobile, **Menu → Administration → Site Settings**).
    Editing any product writes directly to `assets/data/products/<slug>.json`, and
    saving commits to a `cms/...` editorial workflow branch so the two-job
    **CMS Auto-Publisher** (`.github/workflows/cms-publish.yml`: `debounce` →

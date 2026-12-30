@@ -250,7 +250,8 @@
             term: "temporarily protects minor cuts, scrapes, burns",
             pattern: "\\btemporarily\\s+(?:protects|relieves|prevents)\\b",
             reason:
-              R_MONOGRAPH + " -- 21 CFR § 347.50(b) reserves this to a listed skin protectant active"
+              R_MONOGRAPH +
+              " -- 21 CFR § 347.50(b) reserves this to a listed skin protectant active"
           },
           {
             term: "relieves minor skin irritation and itching due to",
@@ -446,9 +447,7 @@
           " ".repeat(span.length) +
           haystack.slice(span.index + span.length);
       }
-      var display = rule.pattern
-        ? firstMatchText.replace(/\s+/g, " ").trim()
-        : rule.term;
+      var display = rule.pattern ? firstMatchText.replace(/\s+/g, " ").trim() : rule.term;
       matched.push({
         order: rule.order,
         term: rule.term,
@@ -484,7 +483,9 @@
     if (/^[0-9a-f]{16,}$/i.test(v)) return false;
     if (/^[A-Z0-9_]{4,}$/.test(v)) return false;
     if (/^[A-Z0-9]+(?:[-_][A-Z0-9]+)+$/.test(v) && /\d/.test(v)) return false;
-    if (/^\d{4}-\d{2}-\d{2}(?:[T\s]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.test(v)) {
+    if (
+      /^\d{4}-\d{2}-\d{2}(?:[T\s]\d{2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?)?$/.test(v)
+    ) {
       return false;
     }
     return true;
@@ -506,4 +507,4 @@
   if (root) {
     root.CopyClaimsRules = api;
   }
-})(typeof window !== "undefined" ? window : typeof globalThis !== "undefined" ? globalThis : null);
+})(typeof window !== "undefined" ? window : globalThis);

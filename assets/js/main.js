@@ -111,43 +111,130 @@
     typeof module !== "undefined" && module.exports && typeof require === "function"
       ? require
       : null;
-  var modLoads = {};
   var SPANISH_SEARCH_ALIASES = {};
   var searchIndexLoadPromise = null;
+  var productDetailsLoadPromise = null;
   var globalSearch = null;
   var globalSearchModalReady = false;
   function loadLazyModule(name, globalName) {
-    if (typeof window !== "undefined" && window[globalName]) {
-      return Promise.resolve(window[globalName]);
+    return utils.loadModule(name, globalName, { v: "2.0" });
+  }
+
+  var ensureCssLoads = Object.create(null);
+  function ensureCss(href, opts, cb) {
+    if (typeof opts === "function") {
+      cb = opts;
+      opts = null;
     }
-    if (cjsReq) {
-      var mod = cjsReq("./" + name + ".js");
-      if (mod) return Promise.resolve(mod);
+    var doc = typeof document !== "undefined" ? document : null;
+    var head =
+      doc && (doc.head || (doc.getElementsByTagName && doc.getElementsByTagName("head")[0]));
+    if (!head || typeof doc.createElement !== "function") {
+      if (typeof cb === "function") cb();
+      return;
     }
+    var id = opts && opts.id;
+    var sel = 'link[rel="stylesheet"][href="' + href + '"]';
+    var el =
+      (id && doc.getElementById && doc.getElementById(id)) ||
+      (head.querySelector && head.querySelector(sel)) ||
+      (doc.querySelector && doc.querySelector(sel)) ||
+      null;
+    var entry = ensureCssLoads[href];
+    if (el && ((entry && entry.st === 2) || el.sheet || (el.dataset && el.dataset.ylLoaded))) {
+      ensureCssLoads[href] = { st: 2, cbs: [] };
+      if (typeof cb === "function") cb();
+      return;
+    }
+    if (!entry) entry = ensureCssLoads[href] = { st: 0, cbs: [] };
+    if (typeof cb === "function") entry.cbs.push(cb);
+    if (entry.st === 1 && el) return;
+    entry.st = 1;
+    var isNew = !el;
+    if (isNew) {
+      el = doc.createElement("link");
+      if (id) el.id = id;
+      el.rel = "stylesheet";
+      el.href = href;
+      if (typeof el.setAttribute === "function") {
+        if (id) el.setAttribute("id", id);
+        el.setAttribute("rel", "stylesheet");
+        el.setAttribute("href", href);
+      }
+    }
+    var done = function (ok) {
+      entry.st = ok ? 2 : 0;
+      if (ok) {
+        if (el.dataset) el.dataset.ylLoaded = "1";
+      } else {
+        if (ensureCssLoads[href] === entry) delete ensureCssLoads[href];
+        if (el.parentNode) el.parentNode.removeChild(el);
+      }
+      var cbs = entry.cbs.splice(0);
+      for (var i = 0; i < cbs.length; i++) cbs[i]();
+    };
+    if (typeof el.addEventListener === "function") {
+      el.addEventListener(
+        "load",
+        function () {
+          done(true);
+        },
+        { once: true }
+      );
+      el.addEventListener(
+        "error",
+        function () {
+          done(false);
+        },
+        { once: true }
+      );
+      if (isNew) head.appendChild(el);
+    } else {
+      if (isNew) head.appendChild(el);
+      done(true);
+    }
+  }
+
+  var lazyCssLoads = {};
+  function loadLazyStylesheet(nameOrHref) {
     if (typeof document === "undefined" || typeof document.createElement !== "function") {
-      return Promise.reject(new Error("Unavailable"));
+      return Promise.resolve();
     }
-    return (modLoads[name] =
-      modLoads[name] ||
+    var isHref = nameOrHref.indexOf("/") === 0;
+    var href = isHref ? nameOrHref : "/assets/css/" + nameOrHref + ".css?v=2.0";
+    if (isHref && typeof document.querySelector === "function") {
+      var preExisting =
+        document.querySelector('link[rel="stylesheet"][href="' + href + '"]') ||
+        document.querySelector('link[rel="stylesheet"][href*="' + href.replace(/^\//, "") + '"]');
+      if (preExisting) return lazyCssLoads[href] || Promise.resolve();
+    }
+    var parent = document.head || document.body || document.documentElement;
+    if (!parent) return Promise.resolve();
+    return (lazyCssLoads[href] =
+      lazyCssLoads[href] ||
       new Promise(function (resolve, reject) {
-        var s = document.createElement("script");
-        s.src = "/assets/js/" + name + ".js?v=2.0";
-        s.async = true;
-        s.onload = function () {
-          if (typeof window !== "undefined" && window[globalName]) {
-            resolve(window[globalName]);
-          } else {
-            modLoads[name] = null;
-            if (s.parentNode) s.parentNode.removeChild(s);
-            reject(new Error("Unavailable"));
-          }
+        var existing =
+          typeof document.querySelector === "function"
+            ? document.querySelector('link[rel="stylesheet"][href="' + href + '"]')
+            : null;
+        if (existing && existing.sheet) {
+          resolve();
+          return;
+        }
+        var link = existing || document.createElement("link");
+        link.onload = function () {
+          resolve();
         };
-        s.onerror = function (e) {
-          modLoads[name] = null;
-          if (s.parentNode) s.parentNode.removeChild(s);
-          reject(e);
+        link.onerror = function (e) {
+          lazyCssLoads[href] = null;
+          if (link.parentNode) link.parentNode.removeChild(link);
+          reject(e || new Error("Stylesheet load failed"));
         };
-        (document.head || document.body || document.documentElement).appendChild(s);
+        if (!existing) {
+          link.rel = "stylesheet";
+          link.href = href;
+          parent.appendChild(link);
+        }
       }));
   }
 
@@ -169,6 +256,12 @@
     el._ylHideT = setTimeout(function () {
       el.hidden = true;
     }, 5000);
+  }
+
+  function lazyLoadFail(what) {
+    notifyLazyLoadError(
+      "Couldn't " + what + " right now. Please check your connection and try again."
+    );
   }
 
   function normalizeSearchDiacritics(raw) {
@@ -2964,11 +3057,6 @@
   /* ---------- Wishlist / "Saved For Later" (localStorage + in-memory cache) ---------- */
   var wishCache = null;
   var wishSet = null;
-  var sharedWishlist = [];
-  var sharedWishlistMeta = null;
-  var wishUndoState = null;
-  var wishStatusMessage = "";
-  var MAX_SHARED_WISHLIST_ITEMS = 50;
 
   function wishKey(id, variantLabel) {
     return String(id || "") + "\u0000" + String(variantLabel || "");
@@ -3188,7 +3276,7 @@
     var added = idx === -1;
     if (added) list.push({ id: cleanId, variantLabel: cleanVariant });
     else list.splice(idx, 1);
-    wishUndoState = null;
+    if (wishlistDrawer) wishlistDrawer.clearWishUndoState();
     saveWishlist(list);
     syncWishButtons(cleanId);
     /* Only the add half. A wishlist save is the strongest "I want this but not
@@ -3214,7 +3302,7 @@
     });
     if (!exists) {
       list.push({ id: cleanId, variantLabel: cleanVariant });
-      wishUndoState = null;
+      if (wishlistDrawer) wishlistDrawer.clearWishUndoState();
       saveWishlist(list);
       syncWishButtons(cleanId);
       if (window.plausible) {
@@ -3233,206 +3321,6 @@
     isWished: isWished,
     add: addWish
   };
-
-  /**
-   * Generates a stateless shareable link encoding saved wishlist items and variants.
-   *
-   * @param {!Array<string|{id: string, variantLabel: (string|undefined)}>=} items Optional list (defaults to current wishlist).
-   * @return {string} Shareable URL or empty string when empty.
-   */
-  function generateShareWishlistUrl(items) {
-    var entries = normalizeWishlist(items !== undefined ? items : getWishlist());
-    if (!entries.length) return "";
-    var compact = entries
-      .map((it) => {
-        return it.variantLabel ? it.id + ":" + it.variantLabel : it.id;
-      })
-      .join(",");
-    var origin =
-      typeof window !== "undefined" && window.location && window.location.origin
-        ? window.location.origin
-        : "";
-    return origin + "/shop.html?wishlist=" + encodeURIComponent(compact);
-  }
-
-  function attachSharedWishlistMeta(arr, unavailableCount, defaultedVariantCount) {
-    return Object.defineProperties(arr, {
-      unavailableCount: { value: unavailableCount, configurable: true },
-      defaultedVariantCount: { value: defaultedVariantCount, configurable: true }
-    });
-  }
-
-  /**
-   * Parses and validates a ?wishlist= query parameter against the product catalog.
-   * Caps token count, rejects unknown IDs and prototype keys, and tracks unavailable
-   * products and defaulted variant labels via non-enumerable metadata on the returned array.
-   *
-   * @param {string} wishlistStr Raw wishlist parameter value.
-   * @param {(!Array<!Object>|!Object)=} catalog Optional catalog array or { products } object.
-   * @return {!Array<{id: string, variantLabel: string}>} Validated wishlist entries.
-   */
-  function parseSharedWishlistParam(wishlistStr, catalog) {
-    if (!wishlistStr || typeof wishlistStr !== "string") {
-      return attachSharedWishlistMeta([], 0, 0);
-    }
-    var pMap;
-    if (catalog) {
-      var list = Array.isArray(catalog)
-        ? catalog
-        : Array.isArray(catalog.products)
-          ? catalog.products
-          : [];
-      pMap = new Map();
-      for (var c = 0; c < list.length; c++) {
-        if (list[c] && list[c].id) pMap.set(list[c].id, list[c]);
-      }
-    } else {
-      pMap = getProductMap();
-    }
-
-    var tokens = wishlistStr.split(",").slice(0, MAX_SHARED_WISHLIST_ITEMS);
-    var seen = new Set();
-    var out = [];
-    var unavailableCount = 0;
-    var defaultedVariantCount = 0;
-    for (var i = 0; i < tokens.length; i++) {
-      var token = tokens[i].trim();
-      if (!token) continue;
-      var parts = token.split(":");
-      var id = parts[0].trim();
-      if (!id || id === "__proto__" || id === "constructor" || id === "prototype") {
-        unavailableCount++;
-        continue;
-      }
-      var product = pMap.get(id);
-      if (!product) {
-        unavailableCount++;
-        continue;
-      }
-      var rawVariant = parts.slice(1).join(":").trim();
-      var variantValid = !!(rawVariant && findVariantOption(product, rawVariant));
-      var validVariant = variantValid ? rawVariant : "";
-      var key = wishKey(id, validVariant);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      if (rawVariant && !variantValid) defaultedVariantCount++;
-      out.push({ id: id, variantLabel: validVariant });
-    }
-    return attachSharedWishlistMeta(out, unavailableCount, defaultedVariantCount);
-  }
-
-  function hydrateSharedWishlist() {
-    if (
-      typeof window === "undefined" ||
-      !window.location ||
-      typeof window.location.search !== "string" ||
-      !window.location.search
-    ) {
-      return false;
-    }
-    var params;
-    try {
-      params = new URLSearchParams(window.location.search);
-    } catch {
-      return false;
-    }
-    var param = params.get("wishlist");
-    if (!param) return false;
-    var parsed = parseSharedWishlistParam(param);
-    var stripWishlistParam = function () {
-      if (window.history && typeof window.history.replaceState === "function") {
-        try {
-          params.delete("wishlist");
-          var nextSearch = params.toString();
-          var nextUrl =
-            (window.location.pathname || "") +
-            (nextSearch ? "?" + nextSearch : "") +
-            (window.location.hash || "");
-          window.history.replaceState(null, "", nextUrl);
-        } catch {
-          /* ignore history restriction */
-        }
-      }
-    };
-    sharedWishlist = parsed.slice();
-    sharedWishlistMeta = {
-      unavailableCount: parsed.unavailableCount || 0,
-      defaultedVariantCount: parsed.defaultedVariantCount || 0,
-      emptyInvalid: !parsed.length
-    };
-    wishUndoState = null;
-    wishStatusMessage = "";
-    openWishDrawer(stripWishlistParam);
-    return true;
-  }
-
-  function saveAllSharedWishlist() {
-    if (!sharedWishlist.length) return false;
-    var prevList = getWishlist().map((entry) => {
-      return { id: entry.id, variantLabel: entry.variantLabel };
-    });
-    var prevShared = sharedWishlist.slice();
-    var prevMeta = sharedWishlistMeta ? Object.assign({}, sharedWishlistMeta) : null;
-    var merged = normalizeWishlist(prevList.concat(prevShared));
-    var addedCount = Math.max(0, merged.length - prevList.length);
-    sharedWishlist = [];
-    sharedWishlistMeta = null;
-    wishStatusMessage = "";
-    wishUndoState = {
-      prevList: prevList,
-      sharedItems: prevShared,
-      sharedMeta: prevMeta,
-      addedCount: addedCount,
-      totalShared: prevShared.length
-    };
-    saveWishlist(merged);
-    syncWishButtons();
-    return true;
-  }
-
-  function undoSaveAllSharedWishlist() {
-    if (!wishUndoState) return false;
-    var snap = wishUndoState;
-    wishUndoState = null;
-    sharedWishlist = snap.sharedItems.slice();
-    sharedWishlistMeta = snap.sharedMeta;
-    wishStatusMessage = { k: "wish.restoredList", f: "Restored your saved list." };
-    saveWishlist(snap.prevList);
-    syncWishButtons();
-    return true;
-  }
-
-  function dismissSharedWishlist() {
-    sharedWishlist = [];
-    sharedWishlistMeta = null;
-    wishUndoState = null;
-    wishStatusMessage = "";
-    renderWishDrawer();
-  }
-
-  function saveOneSharedWishlistItem(id, variantLabel) {
-    var cleanId = typeof id === "string" ? id.trim() : "";
-    if (!cleanId) return false;
-    var cleanVariant = typeof variantLabel === "string" ? variantLabel.trim() : "";
-    var p = getProductMap().get(cleanId);
-    sharedWishlist = sharedWishlist.filter((entry) => {
-      return !(entry.id === cleanId && (entry.variantLabel || "") === cleanVariant);
-    });
-    if (
-      !sharedWishlist.length &&
-      sharedWishlistMeta &&
-      !sharedWishlistMeta.unavailableCount &&
-      !sharedWishlistMeta.defaultedVariantCount &&
-      !sharedWishlistMeta.emptyInvalid
-    ) {
-      sharedWishlistMeta = null;
-    }
-    wishStatusMessage = p
-      ? { k: "tpl.wishSavedItem", v: { product: p.name }, f: "Saved " + p.name + " to your list." }
-      : { k: "wish.savedItemFallback", f: "Saved item to your list." };
-    addWish(cleanId, cleanVariant);
-    return true;
-  }
 
   /**
    * Updates the text content of the header wishlist count badge and keeps
@@ -3530,22 +3418,14 @@
         cardPriceHTML: cardPriceHTML,
         addToCartHTML: addToCartHTML,
         getWishlist: getWishlist,
+        normalizeWishlist: normalizeWishlist,
+        wishKey: wishKey,
+        saveWishlist: saveWishlist,
+        syncWishButtons: syncWishButtons,
+        addWish: addWish,
         toggleWish: toggleWish,
-        generateShareWishlistUrl: generateShareWishlistUrl,
         updateWishBadge: updateWishBadge,
-        saveAllSharedWishlist: saveAllSharedWishlist,
-        undoSaveAllSharedWishlist: undoSaveAllSharedWishlist,
-        dismissSharedWishlist: dismissSharedWishlist,
-        saveOneSharedWishlistItem: saveOneSharedWishlistItem,
-        trapDialogTabFocus: trapDialogTabFocus,
-        getWishState: function () {
-          return {
-            sharedWishlist: sharedWishlist,
-            sharedWishlistMeta: sharedWishlistMeta,
-            wishUndoState: wishUndoState,
-            wishStatusMessage: wishStatusMessage
-          };
-        }
+        trapDialogTabFocus: trapDialogTabFocus
       });
     }
     return wishlistDrawer;
@@ -3557,9 +3437,30 @@
   }
   function ensureWishlistDrawerLoaded() {
     if (wishlistDrawer) return Promise.resolve(wishlistDrawer);
-    return loadLazyModule("wishlist-drawer", "YL_WISHLIST_DRAWER").then(function (fn) {
-      return ensureWishlistDrawerInstance(fn);
+    return Promise.all([
+      loadLazyModule("wishlist-drawer", "YL_WISHLIST_DRAWER"),
+      loadLazyStylesheet("wishlist-drawer")
+    ]).then(function (res) {
+      return ensureWishlistDrawerInstance(res[0]);
     });
+  }
+  function hydrateSharedWishlist() {
+    if (wishlistDrawer) return wishlistDrawer.hydrateSharedWishlist();
+    var s = typeof window !== "undefined" && window.location && window.location.search;
+    if (!s || !s.includes("wishlist=")) return false;
+    try {
+      if (!new URLSearchParams(s).get("wishlist")) return false;
+    } catch {
+      return false;
+    }
+    ensureWishlistDrawerLoaded()
+      .then(function (mod) {
+        if (mod) mod.hydrateSharedWishlist();
+      })
+      .catch(function () {
+        lazyLoadFail("open the shared wishlist");
+      });
+    return true;
   }
   var pendingWishOpenId = 0;
   function openWishDrawer(onOpened) {
@@ -3577,9 +3478,7 @@
       })
       .catch(function () {
         if (reqId !== pendingWishOpenId) return;
-        notifyLazyLoadError(
-          "Couldn't open your saved items right now. Please check your connection and try again."
-        );
+        lazyLoadFail("open your saved items");
       });
   }
   function closeWishDrawer() {
@@ -4031,293 +3930,51 @@
   })();
   if (shopTools) shopTools.initCustomBox();
 
-  /* ---------- Restock / Launch Alert Modal Controller ---------- */
-  function bindRestockState(state) {
-    if (!state.form) {
-      state.form = byId("restockAlertForm");
-      state.emailInput = byId("restock-email-input");
-      state.errorSpan = byId("restockEmailError");
-      state.successMsg = byId("restockSuccessMessage");
-      state.submitBtn = byId("restockSubmitBtn");
-    }
-    if (state.form && !state.formBound) {
-      state.formBound = true;
-      state.form.addEventListener("submit", (e) => {
-        handleRestockFormSubmit(e, state);
-      });
-    }
-  }
-
-  function openRestockModal(productId, state, variant, fallback) {
-    window.YL_UTILS?.hydrateDialog?.(state.modal);
-    bindRestockState(state);
-    state.lastFocusedElement = document.activeElement;
-
-    // Reset state
-    if (state.form) {
-      state.form.reset();
-      state.form.hidden = false;
-    }
-    if (state.errorSpan) {
-      state.errorSpan.textContent = "";
-      state.errorSpan.hidden = true;
-    }
-    if (state.successMsg) state.successMsg.hidden = true;
-    if (state.submitBtn) {
-      state.submitBtn.disabled = false;
-      var btnSpan = state.submitBtn.querySelector("span");
-      if (btnSpan) btnSpan.textContent = "Notify Me When in Stock";
-      else state.submitBtn.textContent = "Notify Me When in Stock";
-    }
-
-    // Find product details
-    var p = getProductMap().get(productId);
-    var chosenVariant = typeof variant === "string" ? variant.trim() : "";
-    var fallbackName = fallback && typeof fallback.name === "string" ? fallback.name.trim() : "";
-    var fallbackImage = fallback && typeof fallback.image === "string" ? fallback.image.trim() : "";
-
-    var prodIdInput = byId("restockProductId");
-    var prodNameInput = byId("restockProductNameInput");
-    var variantInput = byId("restockVariantInput");
-    var nameHeading = byId("restockProductName");
-    var badge = byId("restockProductBadge");
-    var img = byId("restockProductImg");
-
-    var productName = (p && p.name) || fallbackName || productId;
-    var productImage = (p && p.image) || fallbackImage;
-    if (prodIdInput) prodIdInput.value = productId;
-    if (prodNameInput) prodNameInput.value = productName;
-    if (variantInput) variantInput.value = chosenVariant;
-    if (nameHeading) {
-      nameHeading.textContent = chosenVariant
-        ? productName + " (" + chosenVariant + ")"
-        : productName;
-    }
-
-    if (badge) {
-      var isSoon = !chosenVariant && p && p.comingSoon;
-      badge.textContent = isSoon ? "Coming Soon" : "Sold Out";
-      badge.className = "stock-badge " + (isSoon ? "coming-soon" : "sold-out");
-    }
-
-    if (img) {
-      if (productImage) {
-        img.src = rootAbsImage(productImage);
-        img.alt = productName;
-        img.hidden = false;
-      } else {
-        img.hidden = true;
-        /* Drop the attribute rather than blanking it: src="" is invalid and
-           resolves to the current document (live audit 2026-09-02, N-1), so
-           re-opening the modal for a product with no photo would leave the
-           previous product's photo attached to a hidden element. */
-        img.removeAttribute("src");
-        img.alt = "";
-      }
-    }
-
-    if (typeof state.modal.showModal === "function") {
-      if (!state.modal.open && !state.modal.hasAttribute("open")) {
-        state.modal.showModal();
-      }
-    } else {
-      state.modal.setAttribute("open", "true");
-    }
-
-    setTimeout(function () {
-      if (state.emailInput) state.emailInput.focus();
-    }, 50);
-  }
-
-  function closeRestockModal(state) {
-    if (typeof state.modal.close === "function") {
-      state.modal.close();
-    } else {
-      state.modal.removeAttribute("open");
-    }
-    if (state.lastFocusedElement && typeof state.lastFocusedElement.focus === "function") {
-      state.lastFocusedElement.focus();
-    }
-  }
-
-  function handleRestockModalKeydown(e, state) {
-    if (e.key === "Escape") {
+  /* ---------- Restock / Launch Alert Modal (lazy-loaded assets/js/restock-modal.js) ---------- */
+  var restockModal = null;
+  var pendingRestockReqId = 0;
+  if (byId("restock-alert-modal")) {
+    document.addEventListener("click", function (e) {
+      var toggle = e.target?.closest?.(".yl-notify-toggle");
+      if (!toggle) return;
       e.preventDefault();
-      closeRestockModal(state);
-      return;
-    }
-    if (e.key === "Tab") {
-      trapDialogTabFocus(e, state.modal);
-    }
-  }
-
-  function handleRestockFormSubmit(e, state) {
-    e.preventDefault();
-
-    // Honeypot check
-    var hp = byId("restock-hp-field");
-    if (hp && hp.value.trim() !== "") {
-      state.form.hidden = true;
-      if (state.successMsg) state.successMsg.hidden = false;
-      focusElementFallback(
-        [byId("restockDoneBtn"), state.successMsg, byId("closeRestockModalBtn")],
-        true
-      );
-      return;
-    }
-
-    var email = state.emailInput ? state.emailInput.value.trim() : "";
-    var emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!email || !emailPattern.test(email)) {
-      if (state.errorSpan) {
-        state.errorSpan.textContent = "Please enter a valid email address.";
-        state.errorSpan.hidden = false;
-      }
-      if (state.emailInput) {
-        state.emailInput.setAttribute("aria-invalid", "true");
-        state.emailInput.setAttribute("aria-describedby", "restockEmailError");
-        state.emailInput.focus();
-      }
-      return;
-    }
-    if (state.errorSpan) state.errorSpan.hidden = true;
-    if (state.emailInput) state.emailInput.removeAttribute("aria-invalid");
-
-    /* The signup goes to the shop's own Worker (POST /api/restock): it tells
-       the owner and stores the address so the hourly job can email the
-       shopper itself when the product is back. Formspree was the old sink
-       and never fed that job. */
-    var restockEndpoint = "/api/restock";
-    if (!restockEndpoint) {
-      showFormFallback(
-        state.form,
-        "Restock alerts aren't connected yet -- you haven't been added to a list. Email us and we'll tell you when it lands: ",
-        "shop@yallternativeliving.com"
-      );
-      return;
-    }
-
-    if (state.submitBtn) {
-      state.submitBtn.disabled = true;
-      var btnSpan = state.submitBtn.querySelector("span");
-      if (btnSpan) btnSpan.textContent = "Saving…";
-      else state.submitBtn.textContent = "Saving…";
-    }
-
-    var restoreRestockBtn = function () {
-      if (!state.submitBtn) return;
-      state.submitBtn.disabled = false;
-      var btnSpan = state.submitBtn.querySelector("span");
-      if (btnSpan) btnSpan.textContent = "Notify Me When in Stock";
-      else state.submitBtn.textContent = "Notify Me When in Stock";
-    };
-
-    var restockPayload = {};
-    new FormData(state.form).forEach((value, key) => {
-      restockPayload[key] = typeof value === "string" ? value : "";
-    });
-    var restockToken = restockPayload["cf-turnstile-response"]
-      ? Promise.resolve(restockPayload["cf-turnstile-response"])
-      : waitForFormTurnstile(state.form);
-    restockToken
-      .then((restockTs) => {
-        if (restockTs) restockPayload["cf-turnstile-response"] = restockTs;
-        return callFetchWithTimeoutJson(restockEndpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify(restockPayload)
-        });
-      })
-      .then(function (result) {
-        var body = result.isJson ? result.data : null;
-        if (result.ok && body && body.success === true) {
-          var oldFallback = state.form.querySelector(".form-fallback-note");
-          if (oldFallback) oldFallback.remove();
-          resetFormTurnstile(state.form);
-          state.form.hidden = true;
-          if (state.successMsg) state.successMsg.hidden = false;
-          focusElementFallback(
-            [byId("restockDoneBtn"), state.successMsg, byId("closeRestockModalBtn")],
-            true
-          );
-          /* Restock Alert: fires only on a real, confirmed /api/restock submit --
-             never on the honeypot's fake-success branch above, and never when
-             the endpoint isn't configured (handled by the early return above
-             this fetch). */
-          if (typeof window.plausible === "function") {
-            var prodIdInput = byId("restockProductId");
-            window.plausible("Restock Alert", {
-              props: { product: prodIdInput ? prodIdInput.value : "unknown" }
-            });
-          }
-        } else {
-          resetFormTurnstile(state.form);
-          restoreRestockBtn();
-          var serverError = body && typeof body.error === "string" ? body.error.trim() : "";
-          showFormFallback(
-            state.form,
-            serverError || "That didn't go through. Please email us instead: ",
-            "shop@yallternativeliving.com"
-          );
-        }
-      })
-      .catch(() => {
-        resetFormTurnstile(state.form);
-        restoreRestockBtn();
-        showFormFallback(
-          state.form,
-          "That didn't go through. Please email us instead: ",
-          "shop@yallternativeliving.com"
-        );
-      });
-  }
-
-  function setupRestockAlertModalTriggers(state) {
-    document.addEventListener("click", (e) => {
-      var toggle = e.target.closest(".yl-notify-toggle");
-      if (toggle) {
-        e.preventDefault();
-        var productId = toggle.getAttribute("data-notify-for");
-        var variant = toggle.getAttribute("data-notify-variant") || "";
-        var fallback = {
-          name: toggle.getAttribute("data-notify-name") || "",
-          image: toggle.getAttribute("data-notify-image") || ""
-        };
-        if (productId) openRestockModal(productId, state, variant, fallback);
+      var productId = toggle.getAttribute("data-notify-for");
+      if (!productId) return;
+      var variant = toggle.getAttribute("data-notify-variant") || "";
+      var fallback = {
+        name: toggle.getAttribute("data-notify-name") || "",
+        image: toggle.getAttribute("data-notify-image") || ""
+      };
+      var opener = document.activeElement || toggle;
+      if (restockModal) {
+        restockModal.open(productId, variant, fallback, opener);
         return;
       }
-
-      var closeBtn = e.target.closest(
-        '#closeRestockModalBtn, [data-action="close-restock-modal"], #restockDoneBtn'
-      );
-      if (closeBtn) {
-        e.preventDefault();
-        closeRestockModal(state);
-      }
+      var reqId = ++pendingRestockReqId;
+      loadLazyModule("restock-modal", "YL_RESTOCK_MODAL")
+        .then(function (fn) {
+          if (!restockModal && typeof fn === "function") {
+            restockModal = fn({
+              byId: byId,
+              getProductMap: getProductMap,
+              rootAbsImage: rootAbsImage,
+              trapDialogTabFocus: trapDialogTabFocus,
+              focusElementFallback: focusElementFallback,
+              showFormFallback: showFormFallback,
+              waitForFormTurnstile: waitForFormTurnstile,
+              resetFormTurnstile: resetFormTurnstile,
+              callFetchWithTimeoutJson: callFetchWithTimeoutJson
+            });
+          }
+          if (restockModal && reqId === pendingRestockReqId) {
+            restockModal.open(productId, variant, fallback, opener);
+          }
+        })
+        .catch(function () {
+          if (reqId === pendingRestockReqId) lazyLoadFail("open restock alerts");
+        });
     });
-
-    state.modal.addEventListener("click", (e) => {
-      if (e.target === state.modal) {
-        closeRestockModal(state);
-      }
-    });
-
-    state.modal.addEventListener("keydown", (e) => {
-      handleRestockModalKeydown(e, state);
-    });
-
-    bindRestockState(state);
   }
-
-  function initRestockAlertModal() {
-    var modal = byId("restock-alert-modal");
-    if (!modal) return;
-
-    var state = { modal: modal, lastFocusedElement: null };
-
-    setupRestockAlertModalTriggers(state);
-  }
-  initRestockAlertModal();
 
   /* Left/Right on a gallery dot moves to its neighbour and shows that photo.
      The strip is one tab stop (roving tabindex, see cardGalleryHTML), so the
@@ -4644,268 +4301,44 @@
     );
   }
 
-  /* ==================== MEDICAL-QUERY ROUTER ====================
-     Somebody types "psoriasis" into a shop that sells body butter. Three things
-     could happen, and the legal brief of 2026-09-04 (section 7(c)) picks the
-     third:
-
-       1. zero results -- loses the shopper and teaches her nothing;
-       2. silent routing to products -- which is the disease-to-product mapping
-          the EU treats as advertising (Case C-657/11, where the court held that
-          it is "irrelevant" that the words are invisible to the user);
-       3. recognise the word, match on NOTHING, and answer with a fixed note
-          that says we make comfort products and not medicines, above a link to
-          a cosmetically-named shelf.
-
-     The note is not a disclaimer curing a claim -- that would fail FTC's
-     net-impression test. It works only because there is no claim to cure: no
-     product, tile, filter label, URL or published keyword anywhere on this site
-     says a disease word. Keep it that way and the note reads as what it is, an
-     affirmative denial of intended use under 21 CFR 201.128.
-
-     Three implementation rules, all of them load-bearing:
-
-       - the note renders INLINE, above the results, never behind a link, a
-         tooltip or an accordion. FTC's Health Products Compliance Guidance says
-         hyperlinked disclosures are avoidable, and 16 CFR 465.1(c)(4) says a
-         disclosure is not clear and conspicuous if the reader must click or
-         hover to see it;
-       - the words are RECOGNISED, never PRESENTED. The list comes from
-         window.YL_SEARCH_INDEX.medicalQueryTerms (built from
-         scripts/lib/search-enrichment-rules.js) and is rendered nowhere: no
-         chips, no suggestions, no "did you mean". Presenting them is MHRA
-         Appendix 9's "lists of adverse medical conditions which take a consumer
-         to a page displaying a product", which is the one thing this must never
-         become;
-       - the shopper's own words still work. Only the medical tokens are taken
-         out of the matching query, so "wound salve" still finds the salves on
-         "salve" and "cure for itchy skin" still finds everything "itchy skin"
-         finds. A query that was ONLY medical words matches nothing at all --
-         see the guard in render(), because an empty query otherwise means
-         "match everything".
-
-     Nothing here echoes what was typed back into the page. The word stays in
-     the input, where the shopper put it, and reaches no rendered label. */
-  var MEDICAL_NOTE_LEDE =
-    "We make comfort products, not medicines \u2014 nothing here is meant to diagnose, treat, cure or prevent anything.";
-
-  /* Which cosmetically-named shelf a recognised word points at. The shelf names
-     and hrefs are the shop's own concern vocabulary (assets/data/products.json
-     -> concerns), never a condition name, and the link text is always the same
-     three words. A term that is on the router's list but in none of these
-     groups still gets the note; it just lands on the shop's concern row, which
-     is why an addition to the word list can never silently lose its note. */
-  var MEDICAL_QUERY_SHELVES = [
-    {
-      concern: "dry-skin",
-      invitation: "If you're looking for something kind to dry, rough skin, ",
-      i18nKey: "search.medicalInviteDrySkin",
-      terms: [
-        "eczema",
-        "psoriasis",
-        "dermatitis",
-        "rosacea",
-        "acne",
-        "wound",
-        "infection",
-        "antibacterial",
-        "antiseptic",
-        "antifungal"
-      ]
-    },
-    {
-      concern: "sleep-relaxation",
-      invitation: "If you're looking for something kind to a wind-down evening, ",
-      i18nKey: "search.medicalInviteSleep",
-      terms: ["insomnia", "anxiety"]
-    },
-    {
-      concern: "sore-muscles",
-      invitation: "If you're looking for something kind to a body that worked hard today, ",
-      i18nKey: "search.medicalInviteSoreMuscles",
-      terms: ["pain", "inflammation", "anti-inflammatory", "arthritis", "migraine"]
-    },
-    {
-      concern: "outdoor-defense",
-      invitation: "If you're looking for something kind to porch nights and trail days, ",
-      i18nKey: "search.medicalInviteOutdoor",
-      /* The pests joined repel/repellent on 2026-09-04. The invitation is
-         unchanged and stays unchanged on purpose: it is product-independent by
-         design, it names a porch and a trail rather than anything that repels
-         anything, and a shelf whose wording moves with its word list is a
-         shelf that can drift into a claim. */
-      terms: [
-        "repel",
-        "repellent",
-        "mosquito",
-        "mosquitos",
-        "mosquitoes",
-        "tick",
-        "ticks",
-        "bite",
-        "bites"
-      ]
+  /* ==================== MEDICAL-QUERY ROUTER (lazy-loaded assets/js/medical-query-router.js) ==================== */
+  var medicalQueryRouter = null;
+  function ensureMedicalQueryRouterInstance(fn) {
+    if (!medicalQueryRouter && typeof fn === "function") {
+      medicalQueryRouter = fn({ byId: byId, rootAbsLink: rootAbsLink });
     }
-  ];
-
-  /* The fallback: the verbatim wording from the brief, pointing at the shop's
-     concern row rather than at any one shelf. */
-  var MEDICAL_QUERY_DEFAULT_SHELF = {
-    concern: null,
-    invitation: "If you're looking for something kind to dry, rough skin, ",
-    i18nKey: "search.medicalInviteDrySkin",
-    href: "shop.html#shop-catalog"
-  };
-
-  function medicalQueryTerms() {
-    var index = (typeof window !== "undefined" && window.YL_SEARCH_INDEX) || null;
-    return index && Array.isArray(index.medicalQueryTerms) ? index.medicalQueryTerms : [];
+    return medicalQueryRouter;
   }
-
-  /* The same normal form both search surfaces tokenize with: lower case,
-     everything that is not a letter or a digit becomes a gap. "Anti-Inflammatory"
-     and "anti inflammatory" therefore land on the same two tokens, which is how
-     a multi-word entry in the list matches a phrase a shopper typed. */
-  function medicalTokens(raw) {
-    return String(raw === undefined || raw === null ? "" : raw)
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, " ")
-      .trim()
-      .split(" ")
-      .filter(Boolean);
+  if (typeof window !== "undefined" && window.YL_MEDICAL_QUERY_ROUTER) {
+    ensureMedicalQueryRouterInstance(window.YL_MEDICAL_QUERY_ROUTER);
+  } else if (cjsReq) {
+    ensureMedicalQueryRouterInstance(cjsReq("./medical-query-router.js"));
   }
-
-  /**
-   * Recognise a medical query, and say what to do about it.
-   *
-   * @param {string} rawQuery what the shopper typed, untouched.
-   * @return {?{terms: !Array<string>, strippedQuery: string, href: string,
-   *            invitation: string, concern: ?string}} null when the query is an
-   *     ordinary one -- the overwhelmingly common case, and the one that must
-   *     cost nothing.
-   */
-  function medicalQueryRoute(rawQuery) {
-    var list = medicalQueryTerms();
-    if (!list.length) return null;
-    var tokens = medicalTokens(rawQuery);
-    if (!tokens.length) return null;
-    /* Two or more words of a product's own name ("Y'all Heal Now") ask for
-       that product, not for a treatment. One word alone still routes. */
-    var asName = " " + tokens.join(" ") + " ";
-    if (
-      tokens.length > 1 &&
-      ((window.YL_PRODUCTS && window.YL_PRODUCTS.products) || []).some((p) => {
-        return p && (" " + medicalTokens(p.name).join(" ") + " ").includes(asName);
+  function ensureMedicalQueryRouterLoaded() {
+    if (medicalQueryRouter) return Promise.resolve(medicalQueryRouter);
+    return loadLazyModule("medical-query-router", "YL_MEDICAL_QUERY_ROUTER")
+      .then(function (fn) {
+        return ensureMedicalQueryRouterInstance(fn);
       })
-    ) {
-      return null;
-    }
-
-    var covered = new Array(tokens.length);
-    var found = [];
-    list.forEach((term) => {
-      var needle = medicalTokens(term);
-      if (!needle.length || needle.length > tokens.length) return;
-      for (var i = 0; i + needle.length <= tokens.length; i++) {
-        var hit = true;
-        for (var j = 0; j < needle.length; j++) {
-          if (tokens[i + j] !== needle[j]) {
-            hit = false;
-            break;
-          }
-        }
-        if (!hit) continue;
-        if (!found.includes(term)) found.push(term);
-        for (var k = 0; k < needle.length; k++) covered[i + k] = true;
-      }
-    });
-    if (!found.length) return null;
-
-    var remaining = tokens.filter((_t, i) => {
-      return !covered[i];
-    });
-
-    var shelf = null;
-    MEDICAL_QUERY_SHELVES.forEach(function (candidate) {
-      if (shelf) return;
-      var match = candidate.terms.some((term) => {
-        return found.includes(term);
+      .catch(function (err) {
+        lazyLoadFail("load search helpers");
+        throw err;
       });
-      if (match) shelf = candidate;
-    });
-
-    return {
-      terms: found,
-      strippedQuery: remaining.join(" "),
-      concern: shelf ? shelf.concern : MEDICAL_QUERY_DEFAULT_SHELF.concern,
-      invitation: shelf ? shelf.invitation : MEDICAL_QUERY_DEFAULT_SHELF.invitation,
-      i18nKey: shelf ? shelf.i18nKey : MEDICAL_QUERY_DEFAULT_SHELF.i18nKey,
-      href: shelf ? "shop.html?concern=" + shelf.concern : MEDICAL_QUERY_DEFAULT_SHELF.href
-    };
   }
-
-  /* The note's markup. One <p>, plain text, one link whose text is never a
-     condition name and whose href never carries one either. */
+  function medicalQueryTerms() {
+    return medicalQueryRouter ? medicalQueryRouter.medicalQueryTerms() : [];
+  }
+  function medicalQueryRoute(rawQuery) {
+    return medicalQueryRouter ? medicalQueryRouter.medicalQueryRoute(rawQuery) : null;
+  }
   function medicalNoteHtml(route) {
-    var inviteText = String((route && route.invitation) || "").trim();
-    var inviteKey = (route && route.i18nKey) || MEDICAL_QUERY_DEFAULT_SHELF.i18nKey;
-    return (
-      '<p class="yl-medical-note-text">' +
-      '<span data-i18n="search.medicalNoteLede">' +
-      MEDICAL_NOTE_LEDE +
-      "</span> " +
-      '<span data-i18n="' +
-      inviteKey +
-      '">' +
-      inviteText +
-      '</span> <a class="yl-medical-note-link" data-i18n="search.medicalStartHere" href="' +
-      rootAbsLink(route.href) +
-      '">start here</a>.</p>'
-    );
+    return medicalQueryRouter ? medicalQueryRouter.medicalNoteHtml(route) : "";
   }
-
-  /**
-   * Put the note above `anchorEl`, or take it away again. The host element is
-   * created once and then emptied -- never hidden behind anything, never
-   * collapsed, and never a sibling the reader has to open.
-   */
   function renderMedicalNote(anchorEl, route, id) {
-    if (!anchorEl || !anchorEl.parentNode) return null;
-    var host = byId(id);
-    if (!host) {
-      if (!route) return null;
-      host = document.createElement("div");
-      host.id = id;
-      host.className = "yl-medical-note";
-      host.setAttribute("role", "status");
-      anchorEl.parentNode.insertBefore(host, anchorEl);
-    }
-    host.innerHTML = route ? medicalNoteHtml(route) : "";
-    host.hidden = !route;
-    return host;
+    return medicalQueryRouter ? medicalQueryRouter.renderMedicalNote(anchorEl, route, id) : null;
   }
-
-  /* A results view that answers a medical query must not be indexable: the
-     query stays in ?q= / the input and never becomes a route, and this keeps a
-     crawler that renders JS from filing the rendered page under the word. Two
-     independent callers (the shop grid and the search modal) can each ask for
-     it, so the meta goes away only when neither wants it. */
-  var medicalNoindexWanted = { shop: false, search: false };
-
   function setMedicalNoindex(source, wanted) {
-    if (typeof document === "undefined" || !document.head) return;
-    medicalNoindexWanted[source] = !!wanted;
-    var any = medicalNoindexWanted.shop || medicalNoindexWanted.search;
-    var tag = document.head.querySelector("meta[data-yl-medical-noindex]");
-    if (any && !tag) {
-      tag = document.createElement("meta");
-      tag.setAttribute("name", "robots");
-      tag.setAttribute("content", "noindex");
-      tag.setAttribute("data-yl-medical-noindex", "");
-      document.head.appendChild(tag);
-    } else if (!any && tag) {
-      tag.parentNode.removeChild(tag);
-    }
+    if (medicalQueryRouter) medicalQueryRouter.setMedicalNoindex(source, wanted);
   }
 
   /* ---------- Shop: render products from products.json + filter/sort ---------- */
@@ -4958,7 +4391,8 @@
          for the filters in the URL; drawing them again here, unfiltered,
          put all eight back under ?scent=, ?concern= or ?q= and showed the
          section under a category that hides it (2026-12 audit). */
-      if (!(shopGrid && filterRow)) renderBundles(data);
+      var sbCatalog = getShopBundles();
+      if (!(shopGrid && filterRow) && sbCatalog) sbCatalog.renderBundles(data);
       var sfPickup = getShopFilters();
       if (sfPickup) sfPickup.handlePickupMarketDeepLink();
 
@@ -5089,522 +4523,37 @@
     }, []);
   }
 
-  /* A set's price is either set outright (`price`) or worked out as a
-     percentage off the sum of its parts (`discountPercent`, the older form
-     and still the fallback). A chosen member upgrade (the 8 oz shea, the
-     24 oz soak) is added ON TOP: at face value against an explicit price,
-     folded in before the discount on the percentage path. Either way the
-     picker never gives an upgrade away. bundleLinePrice() in cart.js,
-     resolveBundlePriceDollars() in workers/checkout.js and bundlePricing()
-     in scripts/build-site-data.js run the identical rule and the four MUST
-     agree -- the Worker is what actually charges, so a mismatch means the
-     card advertises a price the customer is not billed. */
-  function bundleVariantPickerHTML(bundle, members) {
-    if (!members.length) return "";
-    var fields = members
-      .map(function (m) {
-        var radioName = "bundle-variant-" + bundle.id + "-" + m.productId;
-        var memberBase = m.product && typeof m.product.price === "number" ? m.product.price : 0;
-        var pricesDiffer = m.options.some((o) => {
-          return o && Number(o.priceDelta);
-        });
-        var options = m.options
-          .map((o) => {
-            var delta = Number(o.priceDelta) || 0;
-            var suffixHtml = o.soldOut
-              ? " <small>sold out</small>"
-              : pricesDiffer && memberBase > 0
-                ? ' <small class="pdp-variant-price">&middot; ' +
-                  formatMoney(memberBase + delta) +
-                  "</small>"
-                : "";
-            return (
-              '<label class="pdp-variant-option' +
-              (o.soldOut ? " is-sold-out" : "") +
-              '">' +
-              '<input type="radio" class="bundle-variant-radio" name="' +
-              attrEsc(radioName) +
-              '" value="' +
-              attrEsc(o.label) +
-              '" data-delta="' +
-              delta +
-              '" data-product-id="' +
-              attrEsc(m.productId) +
-              '"' +
-              (o.soldOut ? ' disabled aria-disabled="true" data-sold-out="true"' : "") +
-              ">" +
-              "<span>" +
-              attrEsc(o.label) +
-              suffixHtml +
-              "</span>" +
-              "</label>"
-            );
-          })
-          .join("");
-        return (
-          '<fieldset class="bundle-variant-field pdp-variant-group bundle-variant-group" data-product-id="' +
-          attrEsc(m.productId) +
-          '" data-variant-name="' +
-          attrEsc(m.variantName) +
-          '" data-required="true">' +
-          '<legend class="bundle-variant-label" data-i18n-tpl="tpl.bundleVariantLabel" data-i18n-vars="' +
-          i18nVarsAttr({ product: m.product.name, variant: m.variantName }) +
-          '">' +
-          attrEsc(m.product.name) +
-          " \u2014 " +
-          attrEsc(m.variantName) +
-          "</legend>" +
-          options +
-          "</fieldset>"
-        );
-      })
-      .join("");
-    return (
-      '<div class="bundle-variants">' +
-      '<p class="bundle-variants-hint">' +
-      (members.length > 1
-        ? "This set needs a choice for each of these before it can go in the cart."
-        : "This set needs a choice before it can go in the cart.") +
-      "</p>" +
-      fields +
-      '<p class="bundle-variant-error" role="alert" hidden></p>' +
-      "</div>"
-    );
-  }
-
-  /* The shop's scent filter, for a gift set: a set has no scent of its own,
-     only its members do. A set matches a scent when ANY member carries it
-     ("a set with something lavender in it"), except "Unscented", which a set
-     only matches when EVERY member that has a scent is unscented -- anyone
-     filtering for unscented is avoiding fragrance, and one lavender salve in
-     the box defeats that. Members with no scent field at all (a tee, a
-     keychain) neither match nor spoil a match. Sets used to ignore the
-     filter entirely: all eight showed under every scent (2026-12 audit). */
-  function bundleMatchesScent(b, scent, pMap) {
-    if (!scent || scent === "all") return true;
-    if (!Array.isArray(b?.productIds)) return false;
-    var scents = b.productIds
-      .map((id) => {
-        var sc = pMap?.get?.(id)?.scent;
-        return typeof sc === "string" ? sc.trim() : "";
-      })
-      .filter(Boolean);
-    return (
-      !!scents.length &&
-      (scent === "Unscented" ? scents.every((s) => s === "Unscented") : scents.includes(scent))
-    );
-  }
-
-  function matchList(arr, req, negate) {
-    return (
-      !req?.length ||
-      (negate
-        ? !req.some((v) => (arr || []).includes(v))
-        : req.every((v) => (arr || []).includes(v)))
-    );
-  }
-
-  function bundleMatchesAttributes(b, tags, excl, pMap) {
-    if (!tags?.length && !excl?.length) return true;
-    if (!Array.isArray(b?.productIds)) return false;
-    var members = b.productIds.map((id) => pMap?.get?.(id)).filter(Boolean);
-    if (tags?.length) {
-      var topical = members.filter(
-        (p) => p.category !== "apparel" && p.category !== "gift-cards" && p.category !== "potions"
-      );
-      if (!topical.length || !topical.every((p) => matchList(p.tags, tags))) return false;
+  /* ---------- Shop bundles engine (extracted to assets/js/shop-bundles.js) ---------- */
+  var shopBundles;
+  function getShopBundles() {
+    if (shopBundles) return shopBundles;
+    var make = typeof window !== "undefined" ? window.YL_SHOP_BUNDLES : null;
+    if (!make && typeof module !== "undefined" && module.exports && typeof require === "function") {
+      make = require("./shop-bundles.js");
     }
-    return !excl?.length || members.every((p) => matchList(p.allergens, excl, 1));
-  }
-
-  function isBundleAvailable(b, pMap) {
-    return !!(
-      b &&
-      bundleMembersAvailable(b, pMap) &&
-      bundleVariantMembers(b, pMap).every((m) => m.options.some((o) => o && !o.soldOut))
-    );
-  }
-
-  function pdpProductBuyable(p) {
-    return (
-      !p ||
-      (!p.comingSoon &&
-        p.inStock !== false &&
-        !(typeof p.stock === "number" && p.stock <= 0) &&
-        (!p.variants?.options?.length || p.variants.options.some((o) => o && !o.soldOut)))
-    );
-  }
-
-  function syncBundleCardOptions(card, pMap) {
-    var displaced;
-    card.querySelectorAll(".bundle-variant-radio").forEach((radio) => {
-      var opt = pMap
-        .get(radio.getAttribute("data-product-id"))
-        ?.variants?.options?.find((o) => o && o.label === radio.value);
-      if (!opt) return;
-      if (opt.soldOut && radio.checked) displaced = !(radio.checked = false);
-      markOptionSoldOut(radio, !!opt.soldOut, true);
+    if (typeof make !== "function") return null;
+    shopBundles = make({
+      attrEsc,
+      bundleMembersAvailable,
+      bundlePriceFor,
+      bundleVariantMembers,
+      byId,
+      cardDisplayPrice,
+      formatMoney,
+      getProdFrom,
+      getProductMap,
+      i18nTr,
+      i18nVarsAttr,
+      markOptionSoldOut,
+      pictureHTML,
+      qs,
+      qsa,
+      wireReveal
     });
-    if (displaced) refreshBundleCardPrice(card);
+    shopBundles.initShopBundles();
+    return shopBundles;
   }
-
-  function matchesPriceBand(price, band) {
-    if (!band || band === "all") return true;
-    var n = Number(price);
-    if (!Number.isFinite(n)) return false;
-    if (band === "under-15") return n < 15;
-    if (band === "15-25") return n >= 15 && n < 25;
-    if (band === "25-40") return n >= 25 && n < 40;
-    if (band === "40-plus") return n >= 40;
-    return true;
-  }
-
-  function productMatchesPrice(p, band) {
-    if (!band || band === "all") return true;
-    if (!p || typeof p.price !== "number") return false;
-    var opts = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
-    var open = opts.filter((o) => {
-      return o && !o.soldOut;
-    });
-    var pool = open.length ? open : opts;
-    if (pool.length) {
-      return pool.some((o) => {
-        return matchesPriceBand(p.price + (Number(o.priceDelta) || 0), band);
-      });
-    }
-    return matchesPriceBand(cardDisplayPrice(p), band);
-  }
-
-  function bundleBasePrice(b, pMap) {
-    var full = (b.productIds || []).reduce((sum, id) => {
-      var p = pMap ? pMap.get(id) : null;
-      return sum + (p ? p.originalPrice || p.price || 0 : 0);
-    }, 0);
-    return bundlePriceFor(b, full, 0);
-  }
-
-  function filterBundlesList(bundles, pMap, q, concern, scent, tags, excl, expandedTokens, price) {
-    var c = (concern || "all").trim();
-    return (bundles || []).filter((b) => {
-      if (
-        !isBundleAvailable(b, pMap) ||
-        !bundleMatchesScent(b, scent, pMap) ||
-        !bundleMatchesAttributes(b, tags, excl, pMap) ||
-        (c !== "all" && !b.concerns?.includes(c)) ||
-        (price && price !== "all" && !matchesPriceBand(bundleBasePrice(b, pMap), price))
-      )
-        return false;
-      if (!q) return true;
-      var haystack = (
-        b.name +
-        " " +
-        b.blurb +
-        " " +
-        b.productIds.map((id) => pMap.get(id)?.name || "").join(" ")
-      ).toLowerCase();
-      return (
-        haystack.includes(q) ||
-        !!(expandedTokens && [...expandedTokens].some((t) => haystack.includes(t)))
-      );
-    });
-  }
-
-  function bundlesHTML(bundles, productsById) {
-    var pMap = getProductMap();
-    return bundles
-      .map((b) => {
-        var items = b.productIds.map((id) => getProdFrom(id, productsById, pMap)).filter(Boolean);
-        if (items.length !== b.productIds.length) return ""; // a referenced product went missing -- skip rather than show a broken card
-        var fullPrice = items.reduce((sum, p) => sum + (p.originalPrice || p.price), 0);
-        var bundlePrice = bundlePriceFor(b, fullPrice, 0);
-        var members = bundleVariantMembers(b, productsById);
-        var firstImage = items[0].image;
-        var includesList = items.map((p) => "<li>" + attrEsc(p.name) + "</li>").join("");
-        return (
-          '<article class="card bundle-card reveal" data-bundle-id="' +
-          attrEsc(b.id) +
-          '">' +
-          '<div class="card-media">' +
-          pictureHTML(items[0], { imagePath: firstImage, alt: b.name }) +
-          "</div>" +
-          '<div class="card-body">' +
-          '<span class="card-cat">Gift Set</span>' +
-          "<h3>" +
-          attrEsc(b.name) +
-          "</h3>" +
-          "<p>" +
-          attrEsc(b.blurb) +
-          "</p>" +
-          '<ul class="bundle-includes">' +
-          includesList +
-          "</ul>" +
-          bundleVariantPickerHTML(b, members) +
-          '<div class="card-foot">' +
-          '<div class="card-foot-row">' +
-          '<span class="price"><span class="bundle-price-now">' +
-          formatMoney(bundlePrice) +
-          '</span> <s class="bundle-full-price">' +
-          formatMoney(fullPrice) +
-          "</s></span>" +
-          '<button type="button" class="btn btn-primary btn-sm ' +
-          (members.length ? "bundle-add-btn" : "yl-add-item") +
-          '"' +
-          ' data-item-id="bundle-' +
-          attrEsc(b.id) +
-          '"' +
-          ' data-item-name="' +
-          attrEsc(b.name) +
-          '"' +
-          ' data-item-price="' +
-          bundlePrice.toFixed(2) +
-          '"' +
-          ' data-item-description="' +
-          attrEsc(b.blurb) +
-          '"' +
-          ' data-item-image="' +
-          attrEsc(firstImage) +
-          '"' +
-          ' data-bundle-full-price="' +
-          fullPrice.toFixed(2) +
-          '"' +
-          ' data-bundle-discount="' +
-          (Number(b.discountPercent) || 0) +
-          '"' +
-          (typeof b.price === "number" && isFinite(b.price) && b.price > 0
-            ? ' data-bundle-price="' + b.price.toFixed(2) + '"'
-            : "") +
-          ' data-item-categories="bundle">' +
-          "Add Set to Cart" +
-          "</button>" +
-          "</div>" +
-          "</div>" +
-          "</div>" +
-          "</article>"
-        );
-      })
-      .join("");
-  }
-
-  /* Read every option picker on one gift-set card: what has been chosen,
-     what is still missing, and what the choices add to the full price. */
-  function bundleCardSelection(card) {
-    var groups = card.querySelectorAll(".bundle-variant-field[data-product-id]");
-    var chosen = {};
-    var missing = null;
-    var missingFields = [];
-    var deltaSum = 0;
-    [...groups].forEach((grp) => {
-      var checked = grp.querySelector('input[type="radio"]:checked');
-      if (!checked || !checked.value || checked.disabled) {
-        if (!missing) missing = grp;
-        missingFields.push(grp);
-        return;
-      }
-      chosen[grp.getAttribute("data-product-id")] = checked.value;
-      deltaSum += Number(checked.getAttribute("data-delta")) || 0;
-    });
-    return {
-      chosen: chosen,
-      missing: missing,
-      missingFields: missingFields,
-      deltaSum: deltaSum,
-      total: groups.length
-    };
-  }
-
-  /* Upgrading a member (e.g., the 24 oz soak) genuinely costs more, so the
-     set's price moves with the choice instead of selling an $8 upgrade for
-     nothing. resolveBundlePriceDollars() in workers/checkout.js does the
-     identical arithmetic and is what actually charges. */
-  function refreshBundleCardPrice(card) {
-    var btn = card.querySelector(".bundle-add-btn");
-    if (!btn) return null;
-    var baseFull = parseFloat(btn.getAttribute("data-bundle-full-price")) || 0;
-    var discount = Number(btn.getAttribute("data-bundle-discount")) || 0;
-    var setPrice = parseFloat(btn.getAttribute("data-bundle-price"));
-    var sel = bundleCardSelection(card);
-    var full = Math.round((baseFull + sel.deltaSum) * 100) / 100;
-    var now = bundlePriceFor(
-      { price: isFinite(setPrice) ? setPrice : undefined, discountPercent: discount },
-      baseFull,
-      sel.deltaSum
-    );
-    var nowEl = card.querySelector(".bundle-price-now");
-    var fullEl = card.querySelector(".bundle-full-price");
-    if (nowEl) nowEl.textContent = formatMoney(now);
-    if (fullEl) fullEl.textContent = formatMoney(full);
-    btn.setAttribute("data-item-price", now.toFixed(2));
-    return sel;
-  }
-
-  document.addEventListener("change", (e) => {
-    var radio = e.target?.closest?.(".bundle-variant-radio");
-    if (!radio) return;
-    var field = radio.closest(".bundle-variant-field");
-    if (field) field.classList.remove("is-missing");
-    var card = radio.closest(".bundle-card");
-    if (!card) return;
-    var sel = refreshBundleCardPrice(card);
-    var err = card.querySelector(".bundle-variant-error");
-    if (err && sel && !sel.missing) {
-      err.textContent = "";
-      err.hidden = true;
-    }
-  });
-
-  function formatBundleMissingError(option) {
-    return i18nTr(
-      "tpl.bundleMissingOption",
-      { option: option },
-      "Choose " + option + " before adding this set."
-    );
-  }
-
-  document.addEventListener("yl-language-changed", () => {
-    qsa(".bundle-card .bundle-variant-error:not([hidden])").forEach((err) => {
-      var missing = err.closest(".bundle-card")?.querySelector(".bundle-variant-field.is-missing");
-      if (!missing) return;
-      var label = missing.querySelector(".bundle-variant-label");
-      err.textContent = formatBundleMissingError(label ? label.textContent : "an option");
-    });
-  });
-
-  document.addEventListener("click", function (e) {
-    var btn = e.target?.closest?.(".bundle-add-btn");
-    if (!btn) return;
-    var card = btn.closest(".bundle-card");
-    if (!card) return;
-    e.preventDefault();
-    var pMap = getProductMap();
-    var bundle = pMap.get(card.getAttribute("data-bundle-id") || btn.getAttribute("data-item-id"));
-    syncBundleCardOptions(card, pMap);
-    var err = card.querySelector(".bundle-variant-error");
-    if (bundle && !isBundleAvailable(bundle, pMap)) {
-      if (err) {
-        err.textContent = "This gift set is currently sold out.";
-        err.hidden = false;
-      }
-      return;
-    }
-    var sel = refreshBundleCardPrice(card);
-    if (!sel) return;
-    if (sel.missing) {
-      /* Refuse the add and say which choice is outstanding, rather than
-         disabling a button with no explanation. role="alert" on the notice
-         means a screen reader hears it without moving focus off the set. */
-      card.querySelectorAll(".bundle-variant-field[data-product-id]").forEach((f) => {
-        f.classList.toggle("is-missing", sel.missingFields.includes(f));
-      });
-      var label = sel.missing.querySelector(".bundle-variant-label");
-      if (err) {
-        err.textContent = formatBundleMissingError(label ? label.textContent : "an option");
-        err.hidden = false;
-      }
-      var firstRadio = sel.missing.querySelector('input[type="radio"]:not(:disabled)');
-      if (firstRadio) firstRadio.focus();
-      return;
-    }
-    if (err) {
-      err.textContent = "";
-      err.hidden = true;
-    }
-    if (!(window.YLCart && typeof window.YLCart.addItem === "function")) return;
-    window.YLCart.addItem({
-      id: btn.getAttribute("data-item-id"),
-      name: btn.getAttribute("data-item-name"),
-      price: parseFloat(btn.getAttribute("data-item-price")) || 0,
-      image: btn.getAttribute("data-item-image") || "",
-      category: btn.getAttribute("data-item-categories") || "bundle",
-      bundleVariants: sel.chosen,
-      qty: 1
-    });
-  });
-
-  function renderBundles(data, query, concern, scent, tags, excludeAllergens, price) {
-    var bundlesList = byId("bundlesList");
-    var bundlesSection = qs(".bundles-section");
-    if (!bundlesList) return;
-    if (!data.bundles || !data.bundles.length) {
-      bundlesList.innerHTML = "";
-      bundlesList.removeAttribute("data-yl-bundles");
-      if (bundlesSection) bundlesSection.style.display = "none";
-      return;
-    }
-    var tpl = bundlesList.querySelector?.("template");
-    var hash = window.location?.hash || "";
-    var hashTargetsBundles = /^#(?:gift-sets|(?:set|bundle)-)/.test(hash);
-    if (
-      tpl &&
-      !(query && query.trim()) &&
-      (!concern || concern === "all") &&
-      (!scent || scent === "all") &&
-      (!price || price === "all") &&
-      !(tags && tags.length) &&
-      !(excludeAllergens && excludeAllergens.length) &&
-      !hashTargetsBundles &&
-      window.YL_UTILS?.observeNear
-    ) {
-      if (bundlesSection) bundlesSection.style.display = "";
-      if (!tpl._o) {
-        var hydrateBundles = () => {
-          if (bundlesSection && bundlesSection.style.display === "none") return;
-          if (tpl._o) tpl._o.disconnect();
-          tpl.remove();
-          renderBundles(data);
-        };
-        tpl._o = window.YL_UTILS.observeNear(bundlesSection || bundlesList, hydrateBundles);
-        if (!tpl._h && typeof window.addEventListener === "function") {
-          tpl._h = () => {
-            if (/^#(?:gift-sets|(?:set|bundle)-)/.test(window.location?.hash || "")) {
-              hydrateBundles();
-              window.removeEventListener("hashchange", tpl._h);
-            }
-          };
-          window.addEventListener("hashchange", tpl._h);
-        }
-      }
-      return;
-    }
-    if (tpl?._o) tpl._o.disconnect();
-    if (tpl?._h && typeof window.removeEventListener === "function") {
-      window.removeEventListener("hashchange", tpl._h);
-    }
-    var pMap = getProductMap();
-    var filteredBundles = filterBundlesList(
-      data.bundles,
-      pMap,
-      (query || "").trim().toLowerCase(),
-      concern,
-      scent,
-      tags,
-      excludeAllergens,
-      null,
-      price
-    );
-
-    if (!filteredBundles.length) {
-      bundlesList.innerHTML = "";
-      bundlesList.removeAttribute("data-yl-bundles");
-      if (bundlesSection) bundlesSection.style.display = "none";
-      return;
-    }
-    if (bundlesSection) bundlesSection.style.display = "";
-    var bundleSig = filteredBundles
-      .map((b) => {
-        return b.id;
-      })
-      .join("|");
-    if (
-      bundlesList.getAttribute("data-yl-bundles") === bundleSig &&
-      bundlesList.children &&
-      bundlesList.children.length === filteredBundles.length
-    ) {
-      return;
-    }
-    bundlesList.innerHTML = bundlesHTML(filteredBundles, pMap);
-    bundlesList.setAttribute("data-yl-bundles", bundleSig);
-    wireReveal(bundlesList);
-  }
+  getShopBundles();
 
   /* Only rendered for products carrying real per-listing Etsy review data
      (products-data.js's p.rating, kept in sync by scripts/apply-etsy-
@@ -6187,18 +5136,20 @@
       make = require("./shop-filters.js");
     }
     if (typeof make !== "function") return null;
+    var sb = getShopBundles();
     shopFilters = make({
       EAGER_CARD_COUNT: EAGER_CARD_COUNT,
       SPANISH_SEARCH_ALIASES: SPANISH_SEARCH_ALIASES,
       _S: _S,
       a11y: a11y,
       attrEsc: attrEsc,
-      bundleBasePrice: bundleBasePrice,
-      bundlesHTML: bundlesHTML,
+      bundleBasePrice: sb ? sb.bundleBasePrice : undefined,
+      bundlesHTML: sb ? sb.bundlesHTML : undefined,
       byId: byId,
       canHydrateStaticCards: canHydrateStaticCards,
       cardHTML: cardHTML,
       compareAscii: compareAscii,
+      cssAttrEsc: cssAttrEsc,
       damerauLevenshtein: damerauLevenshtein,
       directStaticCards: directStaticCards,
       ensureSearchIndexLoaded: ensureSearchIndexLoaded,
@@ -6206,7 +5157,11 @@
       hasGlobalSearch: function () {
         return !!globalSearch;
       },
-      filterBundlesList: filterBundlesList,
+      ensureMedicalQueryRouterLoaded: ensureMedicalQueryRouterLoaded,
+      hasMedicalQueryRouter: function () {
+        return !!medicalQueryRouter;
+      },
+      filterBundlesList: sb ? sb.filterBundlesList : undefined,
       getActiveVariantForWishBtn: getActiveVariantForWishBtn,
       getCompareIds: getCompareIds,
       getHdrBottom: function () {
@@ -6216,14 +5171,14 @@
       getWishlist: getWishlist,
       hydrateStaticCards: hydrateStaticCards,
       isWished: isWished,
-      matchList: matchList,
+      matchList: sb ? sb.matchList : undefined,
       medicalQueryRoute: medicalQueryRoute,
       normalizeSearchDiacritics: normalizeSearchDiacritics,
-      productMatchesPrice: productMatchesPrice,
+      productMatchesPrice: sb ? sb.productMatchesPrice : undefined,
       qs: qs,
       qsa: qsa,
       quizVibeShopConcern: quizVibeShopConcern,
-      renderBundles: renderBundles,
+      renderBundles: sb ? sb.renderBundles : undefined,
       renderCards: renderCards,
       renderMedicalNote: renderMedicalNote,
       replaceSpanishSearchPhrases: replaceSpanishSearchPhrases,
@@ -6713,10 +5668,6 @@
   }
 
   // 2. Render Social Feed (UGC Community Gallery) if enabled
-  var socialFeedGrid = byId("socialFeedGrid");
-  var homeSocialFeedSection = byId("homeSocialFeed");
-  var shopSocialFeedGrid = byId("shopSocialFeedGrid");
-  var shopSocialFeedSection = byId("shopSocialFeed");
   var enableSocialFeed =
     window.YL_CONTENT &&
     window.YL_CONTENT.site &&
@@ -6742,237 +5693,27 @@
       ? window.YL_CONTENT.site.enableJournal
       : /*YL:site.enableJournal*/ false; /*/YL:site.enableJournal*/
 
-  /* Only fetch the live Behold Instagram feed on production hosts and outside
-     automated browsers (same boundary as assets/js/telemetry.js). Every local
-     preview, CI integration run, and browser audit that opens index.html or
-     shop.html otherwise counts against Behold's monthly view quota (which hit
-     HTTP 402 pausedByOverage on 2026-11-28). Non-production and webdriver
-     sessions render the static YL_SOCIAL_FEED fallback instead. */
-  var LIVE_SOCIAL_PROD_HOSTS = ["yallternativeliving.com", "www.yallternativeliving.com"];
-
-  function shouldFetchLiveSocialFeed() {
-    if (
-      (typeof window !== "undefined" && window.navigator && window.navigator.webdriver) ||
-      (typeof navigator !== "undefined" && navigator && navigator.webdriver)
-    ) {
-      return false;
+  /* ---------- UGC Social Feed (extracted to assets/js/ugc-feed.js) ---------- */
+  var ugcFeed = (function () {
+    var make = typeof window !== "undefined" ? window.YL_UGC_FEED : null;
+    if (!make && typeof module !== "undefined" && module.exports && typeof require === "function") {
+      make = require("./ugc-feed.js");
     }
-    var host;
-    try {
-      host = (typeof window !== "undefined" && window.location && window.location.hostname) || "";
-    } catch {
-      return false;
-    }
-    return LIVE_SOCIAL_PROD_HOSTS.indexOf(String(host).toLowerCase()) !== -1;
-  }
-
-  function renderUgcFeed(gridElem, sectionElem) {
-    var isEnabled =
-      window.YL_CONTENT &&
-      window.YL_CONTENT.site &&
-      window.YL_CONTENT.site.enableSocialFeed !== undefined
-        ? window.YL_CONTENT.site.enableSocialFeed
-        : enableSocialFeed;
-    if (!isEnabled || !gridElem || !sectionElem) return;
-
-    var feedId =
-      window.YL_CONTENT &&
-      window.YL_CONTENT.site &&
-      window.YL_CONTENT.site.instagramFeedId !== undefined
-        ? String(window.YL_CONTENT.site.instagramFeedId).trim()
-        : instagramFeedId;
-
-    function renderCards(posts) {
-      if (!posts || posts.length === 0) return;
-      sectionElem.style.display = "block";
-      gridElem.innerHTML = posts
-        .map((post) => {
-          var altText =
-            (post.imageAlt && String(post.imageAlt).trim()) ||
-            post.altText ||
-            (post.caption
-              ? "Instagram post: " + post.caption.slice(0, 80)
-              : "Y'allternative Living customer post");
-          var productTagHtml = "";
-          if (post.productId && post.productName) {
-            productTagHtml =
-              '<a href="shop.html#' +
-              attrEsc(post.productId) +
-              '" class="ugc-product-tag" aria-label="View ' +
-              attrEsc(post.productName) +
-              ' in shop">' +
-              '  <svg class="yl-icon" aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-              _S.bag +
-              "</svg> " +
-              attrEsc(post.productName) +
-              "</a>";
-          }
-          var postLink = instagramPermalink(post.url);
-          var postHandle = post.handle || "@yallternativeliving";
-          var linkHtml = "";
-          if (postLink) {
-            linkHtml =
-              '<a href="' +
-              attrEsc(postLink) +
-              '" target="_blank" rel="noopener noreferrer" class="ugc-post-link">View Post <span aria-hidden="true">&#8599;</span><span class="sr-only" data-i18n-tpl="tpl.ugcPostContext" data-i18n-vars="' +
-              i18nVarsAttr({ handle: postHandle }) +
-              '"> by ' +
-              attrEsc(postHandle) +
-              " (opens in new tab)</span></a>";
-          } else if (post.productId && post.productName) {
-            linkHtml =
-              '<a href="shop.html#' +
-              attrEsc(post.productId) +
-              '" class="ugc-product-link">Shop ' +
-              attrEsc(post.productName) +
-              ' <span aria-hidden="true">&#8594;</span></a>';
-          }
-
-          var badgeHtml = "";
-          if (postLink) {
-            var isReel = Boolean(post.isReel || post.mediaType === "VIDEO");
-            var badgeLabel = isReel ? "Reel" : post.badge || "Instagram";
-            var badgeIcon = isReel
-              ? '<svg class="yl-icon" aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="6 3 20 12 6 21 6 3"/></svg>'
-              : '<svg class="yl-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.2" cy="6.8" r="1"/></svg>';
-            badgeHtml =
-              '    <div class="ugc-media-badge">' +
-              badgeIcon +
-              "      <span>" +
-              attrEsc(badgeLabel) +
-              "</span>" +
-              "    </div>";
-          }
-
-          var ugcImgSrc = safeImageSrc(post.image);
-          var ugcMediaHtml = pictureHTML(
-            { image: ugcImgSrc },
-            {
-              alt: altText,
-              width: 400,
-              height: 400,
-              loading: "lazy",
-              sizes: "(max-width: 600px) 92vw, (max-width: 980px) 46vw, 400px"
-            }
-          );
-
-          return (
-            /* A <div>, not an <article>: role="listitem" is not a valid role
-               override for <article>, so each card announced itself as a
-               stray article instead of as item N of the surrounding
-               role="list" feed (axe aria-allowed-role). */
-            '<div class="ugc-card reveal" role="listitem">' +
-            '  <div class="ugc-card-media">' +
-            "    " +
-            ugcMediaHtml +
-            badgeHtml +
-            productTagHtml +
-            "  </div>" +
-            '  <div class="ugc-card-body">' +
-            '    <div class="ugc-author-row">' +
-            '      <span class="ugc-author-handle">' +
-            attrEsc(post.handle || "@yallternativeliving") +
-            "</span>" +
-            "    </div>" +
-            '    <p class="ugc-caption">' +
-            attrEsc(post.caption) +
-            "</p>" +
-            linkHtml +
-            "  </div>" +
-            "</div>"
-          );
-        })
-        .join("");
-      wireReveal(sectionElem);
-    }
-
-    function fallbackToStaticFeed() {
-      if (!window.YL_SOCIAL_FEED) return;
-      var socialPosts = window.YL_SOCIAL_FEED.posts || [];
-      if (socialPosts.length === 0) return;
-      renderCards(socialPosts);
-    }
-
-    // Zero CLS: render static fallback feed synchronously on initial paint
-    // so the section height and card grid layout are established before the
-    // asynchronous Behold network request completes.
-    fallbackToStaticFeed();
-
-    if (feedId && shouldFetchLiveSocialFeed()) {
-      fetch("https://feeds.behold.so/" + encodeURIComponent(feedId))
-        .then((res) => {
-          if (!res.ok) throw new Error("Behold fetch failed: " + res.status);
-          return res.json();
-        })
-        .then(function (data) {
-          var rawPosts = Array.isArray(data) ? data : (data && data.posts) || [];
-          if (rawPosts.length === 0) {
-            fallbackToStaticFeed();
-            return;
-          }
-          var defaultUsername = (data && data.username) || "yallternativeliving";
-          var normalized = rawPosts
-            .map((p) => {
-              var isReel = Boolean(p.isReel || p.mediaType === "VIDEO");
-              var img =
-                (p.sizes && p.sizes.medium && p.sizes.medium.mediaUrl) ||
-                (p.sizes && p.sizes.small && p.sizes.small.mediaUrl) ||
-                (p.sizes && p.sizes.large && p.sizes.large.mediaUrl) ||
-                p.thumbnailUrl ||
-                (!isReel ? p.mediaUrl : "") ||
-                "";
-              var cap = p.prunedCaption || p.caption || "";
-              var handle = p.username ? "@" + p.username : "@" + defaultUsername;
-              return {
-                image: img,
-                caption: cap,
-                altText:
-                  p.altText ||
-                  p.accessibilityCaption ||
-                  (cap
-                    ? "Y'allternative Living post: " + cap.slice(0, 80)
-                    : "Y'allternative Living Instagram post"),
-                author:
-                  p.author ||
-                  (p.username && p.username !== defaultUsername
-                    ? p.username
-                    : "Y'allternative Living"),
-                handle: handle,
-                /* A permalink that is not on instagram.com is dropped rather
-                   than fixed up: the card then renders with no View Post link. */
-                url:
-                  instagramPermalink(p.permalink) ||
-                  (!p.permalink && p.id ? "https://www.instagram.com/p/" + p.id : ""),
-                isReel: isReel,
-                mediaType: p.mediaType
-              };
-            })
-            .filter((post) => {
-              return Boolean(post.image);
-            });
-          renderCards(normalized.slice(0, 6));
-        })
-        .catch(() => {
-          fallbackToStaticFeed();
-        });
-    } else {
-      fallbackToStaticFeed();
-    }
-  }
-
-  renderUgcFeed(socialFeedGrid, homeSocialFeedSection);
-  if (shopSocialFeedGrid && shopSocialFeedSection) {
-    var hydrateShopSocial = () => renderUgcFeed(shopSocialFeedGrid, shopSocialFeedSection);
-    var socialAnchor =
-      shopSocialFeedSection.style?.display === "none"
-        ? shopSocialFeedSection.previousElementSibling || shopSocialFeedSection
-        : shopSocialFeedSection;
-    if (window.location?.hash === "#shopSocialFeed" || !window.YL_UTILS?.observeNear) {
-      hydrateShopSocial();
-    } else {
-      window.YL_UTILS.observeNear(socialAnchor, hydrateShopSocial);
-    }
-  }
+    if (typeof make !== "function") return null;
+    return make({
+      _S,
+      attrEsc,
+      byId,
+      enableSocialFeed,
+      i18nVarsAttr,
+      instagramFeedId,
+      instagramPermalink,
+      pictureHTML,
+      safeImageSrc,
+      wireReveal
+    });
+  })();
+  if (ugcFeed) ugcFeed.initUgcFeed();
 
   /* ---------- Journal Engine (extracted to assets/js/journal-engine.js) ---------- */
   var journalEngine = (function () {
@@ -7285,351 +6026,27 @@
     ).getTime();
   }
 
-  function pickNextEvent(list, todayStr, nowMs) {
-    var now = typeof nowMs === "number" ? nowMs : Date.now();
-    var best = null;
-    (list || []).forEach((evt) => {
-      if (!evt || !evt.date) return;
-      /* Same cutoff the events.html list uses (see the auto-promote block
-         above): a multi-day market stays the "next" pop-up through its final
-         day, so day two reads as happening now instead of skipping ahead to
-         the following event while the list right below it still shows the
-         market that's open today. */
-      if (String(evt.endDate || evt.date).slice(0, 10) < todayStr) return;
-      /* ...but not past its closing time on that last day: the hero said
-         "HAPPENING NOW" all evening after a 4pm close (2026-12 audit). */
-      var endMs = eventEndMs(evt);
-      if (endMs !== null && !isNaN(endMs) && endMs <= now) return;
-      var t = eventStartMs(evt);
-      if (isNaN(t)) return;
-      /* Take the SOONEST event, not merely the first one in the array.
-         events.json is hand-ordered through the CMS, so an event Savanna
-         adds out of sequence would otherwise have the hero counting down to
-         a date weeks away while events.html -- which sorts -- names a
-         different pop-up as the next one. */
-      if (!best || t < best.startTime) best = { event: evt, startTime: t };
+  /* ---------- Market countdown ticker (extracted to assets/js/countdown-ticker.js) ---------- */
+  var countdownTicker = (function () {
+    var make = typeof window !== "undefined" ? window.YL_COUNTDOWN_TICKER : null;
+    if (!make && typeof module !== "undefined" && module.exports && typeof require === "function") {
+      make = require("./countdown-ticker.js");
+    }
+    if (typeof make !== "function") return null;
+    return make({
+      _S,
+      attrEsc,
+      byId,
+      eventEndMs,
+      eventStartMs,
+      rootAbsLink,
+      todayInEastern,
+      updateAnnouncementCrowding
     });
-    return best;
+  })();
+  if (siteFlagEnabled("enableCountdownTicker") && countdownTicker) {
+    countdownTicker.initCountdownTicker();
   }
-
-  /* The countdown's wording, shared by the hero ticker and the events-page
-     banner. They used to format separately and drifted: the banner said
-     "1 Day, 01 Hour" while the hero said "1 Days, 01 Hours", and under a
-     minute both said "00 Mins". One rule now: the leading unit is unpadded,
-     the second is zero-padded ("3 Days, 03 Hours"), a value of 1 takes the
-     singular, and under a minute there are no units at all -- the callers
-     say "Less than a minute" instead.
-
-     The unit words are literals here on purpose: the hero's text nodes
-     ("Day,", "Hours until", ...) are matched against en.json by
-     translator.js, and assets/data/i18n-runtime-strings.json verifies each
-     of them against this file. */
-  function countdownParts(remMs) {
-    var totalMin = Math.floor(Math.max(0, Number(remMs) || 0) / 60000);
-    if (totalMin < 1) return [];
-    var d = Math.floor(totalMin / 1440);
-    var h = Math.floor((totalMin % 1440) / 60);
-    var m = totalMin % 60;
-    var DAY = ["days", "Day", "Days"];
-    var HOUR = ["hours", "Hour", "Hours"];
-    var MIN = ["minutes", "Min", "Mins"];
-    var units =
-      d >= 1
-        ? [
-            [DAY, d],
-            [HOUR, h]
-          ]
-        : h > 0
-          ? [
-              [HOUR, h],
-              [MIN, m]
-            ]
-          : [[MIN, m]];
-    return units.map((u, i) => {
-      var n = u[1];
-      return {
-        unit: u[0][0],
-        value: i === 0 || n >= 10 ? String(n) : "0" + n,
-        word: n === 1 ? u[0][1] : u[0][2]
-      };
-    });
-  }
-
-  /* The hero ticker's inner HTML: one span per unit, so the digits keep
-     their ids (#yl-countdown-days / -hours / -minutes). */
-  /* `place` is optional and gets its own span so a phone can drop it: the
-     name, the countdown and "(Greenville, SC)" wrapped the sticky bar to
-     three lines (61px, 15% of a 375px-wide screen) in the 2026-12 audit. */
-  /* The events-page banner names the next event; this makes that name a
-     link to the event's own card further down the page, which is where the
-     tickets, directions and calendar buttons are. The banner used to be a
-     dead end: on a workshop night it counted down to an event whose card
-     sat three phone screens below it, under two markets a week away
-     (rendered-page audit, 2026-12-11). Cards carry id="<event id>". */
-  function countdownCardName(evt) {
-    var name = attrEsc((evt && evt.name) || "");
-    var id = evt && typeof evt.id === "string" ? evt.id : "";
-    if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(id)) return name;
-    return '<a class="countdown-card-link" href="#' + attrEsc(id) + '">' + name + "</a>";
-  }
-
-  function countdownHeroHtml(parts, detailsText, place) {
-    var details =
-      '<span id="heroEventDetails">' +
-      attrEsc(detailsText) +
-      (place ? '<span class="hero-event-place"> (' + attrEsc(place) + ")</span>" : "") +
-      "</span>";
-    if (!parts.length) return "Less than a minute until " + details;
-    return (
-      parts
-        .map((p, i) => {
-          return (
-            '<span id="yl-countdown-' +
-            p.unit +
-            '">' +
-            p.value +
-            "</span> " +
-            p.word +
-            (i < parts.length - 1 ? ", " : " until ")
-          );
-        })
-        .join("") + details
-    );
-  }
-
-  /* The events banner's "3 Days, 03 Hours" (it adds " until pop-up"). */
-  function countdownBannerTime(parts) {
-    if (!parts.length) return "Less than a minute";
-    return parts
-      .map((p) => {
-        return p.value + " " + p.word;
-      })
-      .join(", ");
-  }
-
-  function initCountdownTicker() {
-    var tickerContainer = byId("yl-countdown-ticker");
-    var bannerContainer = byId("eventsCountdownBanner");
-    if (!tickerContainer && !bannerContainer) return;
-
-    var upcomingList =
-      window.YL_EVENTS && window.YL_EVENTS.upcoming ? window.YL_EVENTS.upcoming : [];
-    var picked = pickNextEvent(upcomingList, todayInEastern());
-    var nextEvt = picked ? picked.event : null;
-    /* A workshop is a ticketed night, not a pop-up: the countdown names it
-       as what it is. */
-    var nextKindWord = nextEvt && nextEvt.kind === "workshop" ? "workshop" : "pop-up";
-    var targetTime = picked ? picked.startTime : 0;
-
-    if (!nextEvt) {
-      if (tickerContainer) {
-        var timerEl = byId("heroCountdownTimer");
-        if (timerEl) {
-          timerEl.textContent =
-            "Stay tuned for new confirmed market dates! | Handcrafted in Landrum, SC";
-        }
-        if (
-          tickerContainer.classList &&
-          typeof tickerContainer.querySelector === "function" &&
-          tickerContainer.querySelector(".announcement-segment")
-        ) {
-          tickerContainer.classList.add("is-fallback-countdown");
-        }
-      }
-      if (bannerContainer) {
-        bannerContainer.hidden = true;
-        bannerContainer.innerHTML = "";
-      }
-      updateAnnouncementCrowding();
-      return;
-    }
-    if (bannerContainer) {
-      bannerContainer.hidden = false;
-    }
-    if (tickerContainer && tickerContainer.classList) {
-      tickerContainer.classList.remove("is-fallback-countdown");
-    }
-
-    /* .countdown-card has no rule in styles.css -- the card is drawn entirely
-       by these inline styles. The "in progress today" branch below used to
-       emit the bare class with nothing on it, so from 9am on a market day the
-       banner dropped its panel, border and rendered as raw text. Shared here
-       so both states of the same card stay identical.
-
-       Left-aligned, not centred: the card sits directly under the
-       left-aligned "Upcoming Pop-Ups" heading and above left-aligned event
-       cards, and every page title and section heading on the site shares
-       that left edge. A centred block there put two alignment axes on one
-       screen (2026-09-03). */
-    var countdownCardStyle =
-      "background: var(--ink-3); color: var(--paper); border: 1px solid var(--hide); border-radius: var(--radius-md); padding: 1.25rem; margin-bottom: 1.5rem; text-align: left;";
-
-    function update() {
-      var rem = targetTime - Date.now();
-      var timerEl = tickerContainer ? byId("heroCountdownTimer") : null;
-      var iconHtml = nextEvt.emoji
-        ? '<span class="ticker-emoji" aria-hidden="true" style="margin-right: 4px;">' +
-          attrEsc(nextEvt.emoji) +
-          "</span>"
-        : '<svg class="yl-icon" width="13" height="13" ' + _S.a + ">" + _S.bolt + "</svg> ";
-
-      if (rem <= 0) {
-        if (tickerContainer) {
-          if (timerEl) {
-            var livePlace = nextEvt.venue || nextEvt.location || "";
-            var liveText = livePlace ? nextEvt.name + " \u00b7 " + livePlace : nextEvt.name;
-            timerEl.innerHTML =
-              '<a href="/events.html" style="color: inherit; text-decoration: underline;">' +
-              attrEsc(liveText) +
-              "</a>";
-          }
-          /* The badge next to it is baked into the HTML as "NEXT POP-UP:",
-             which reads wrong once the pop-up is the one happening right now.
-             Match the events-page banner, which already says "Happening Now". */
-          var badgeEl = tickerContainer.querySelector(".ticker-badge");
-          if (badgeEl) {
-            badgeEl.innerHTML =
-              iconHtml + '<span data-i18n="home.happeningNow">HAPPENING NOW:</span>';
-          }
-        }
-        if (bannerContainer) {
-          var placePart = [nextEvt.venue, nextEvt.location].filter(Boolean).join(", ");
-          var liveSub =
-            [placePart, nextEvt.dateLabel].filter(Boolean).join(" \u00b7 ") ||
-            "Come find our table today.";
-          bannerContainer.innerHTML =
-            '<div class="countdown-card" style="' +
-            countdownCardStyle +
-            '"><span class="card-cat" style="color: var(--whiskey); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.1em; font-weight: 700;">Happening Now</span>' +
-            '<p class="countdown-card-title" style="margin: 0.4rem 0 0.6rem; font-family: var(--font-heading);">' +
-            countdownCardName(nextEvt) +
-            "</p>" +
-            '<p style="margin: 0;">' +
-            attrEsc(liveSub) +
-            "</p></div>";
-        }
-        updateAnnouncementCrowding();
-        return;
-      }
-
-      if (tickerContainer) {
-        var tickerBadgeEl = tickerContainer.querySelector(".ticker-badge");
-        if (tickerBadgeEl) {
-          tickerBadgeEl.innerHTML =
-            iconHtml +
-            (nextKindWord === "workshop"
-              ? '<span data-i18n="home.nextWorkshop">NEXT WORKSHOP:</span>'
-              : '<span data-i18n="home.nextPopUp">NEXT POP-UP:</span>');
-        }
-      }
-
-      /* Adaptive precision: when an event is >=24 hours away, minutes are omitted
-         to reduce mobile banner crowding and eliminate artificial tick urgency.
-         When <24 hours away, hours and minutes provide relevant countdown
-         precision, dropping to minutes only under 1 hour. */
-      var parts = countdownParts(rem);
-
-      if (tickerContainer && timerEl) {
-        /* One link, the whole countdown: the bar shipped as a link to the
-           events page and stopped being one the moment this line replaced
-           its contents. */
-        timerEl.innerHTML =
-          '<a class="ticker-link" href="' +
-          attrEsc(rootAbsLink("events.html")) +
-          '">' +
-          countdownHeroHtml(parts, nextEvt.name, nextEvt.location || "") +
-          "</a>";
-      }
-
-      if (bannerContainer) {
-        var timeStr = countdownBannerTime(parts);
-        var nextAppCatHtml = nextEvt.emoji
-          ? '<span aria-hidden="true" style="margin-right: 4px;">' +
-            attrEsc(nextEvt.emoji) +
-            "</span>Next Live Appearance"
-          : "Next Live Appearance";
-        bannerContainer.innerHTML =
-          '<div class="countdown-card" style="' +
-          countdownCardStyle +
-          '">' +
-          '  <span class="card-cat" style="color: var(--whiskey); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.1em; font-weight: 700;">' +
-          nextAppCatHtml +
-          "</span>" +
-          /* Not an <h3>: the "Next Live Appearance" hero repeats the very
-             next event, which the list below renders as its own card with
-             its own heading, so the page outline carried the same heading
-             text twice (audit C, nit N5). It is a restatement, not a new
-             section, so it is styled text now -- .countdown-card-title in
-             styles.css matches the h3 typography exactly. */
-          '  <p class="countdown-card-title">' +
-          countdownCardName(nextEvt) +
-          "</p>" +
-          '  <p class="event-timer-clock" style="font-size: 1.1rem; margin: 0.2rem 0 0.4rem;"><svg class="yl-icon" width="16" height="16" ' +
-          _S.a +
-          '><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 14 14"></polyline></svg> <strong>' +
-          timeStr +
-          "</strong> until " +
-          nextKindWord +
-          "</p>" +
-          '  <p class="event-location" style="font-size: 0.85rem; color: var(--paper-dim); margin: 0;"><svg class="yl-icon" width="14" height="14" ' +
-          _S.a +
-          ">" +
-          _S.pin +
-          "</svg> " +
-          attrEsc([nextEvt.venue, nextEvt.location].filter(Boolean).join(", ") || "Upstate, SC") +
-          "</p>" +
-          /* The day and hours, as the card below words them. The banner
-             said "3 Hours, 11 Mins until workshop" and never said when. */
-          (nextEvt.dateLabel
-            ? '  <p class="event-when" style="font-size: 0.85rem; color: var(--paper-dim); margin: 0.3rem 0 0;">' +
-              attrEsc(nextEvt.dateLabel) +
-              "</p>"
-            : "") +
-          "</div>";
-      }
-      updateAnnouncementCrowding();
-    }
-
-    update();
-    /* Minutes are the finest unit shown, so a 30s tick is plenty. This used
-       to be a bare 1Hz setInterval, so a timer kept running against
-       detached nodes for the life of the tab once the events page re-rendered
-       its banner or a soft navigation replaced the hero ticker. Stop as soon
-       as neither element is the one still mounted under its id. */
-    var countdownIntervalId = setInterval(function () {
-      var tickerMounted = !!tickerContainer && byId("yl-countdown-ticker") === tickerContainer;
-      var bannerMounted = !!bannerContainer && byId("eventsCountdownBanner") === bannerContainer;
-      if (!tickerMounted && !bannerMounted) {
-        clearInterval(countdownIntervalId);
-        return;
-      }
-      /* update() rewrites both regions, which destroyed the link someone
-         had tabbed to and dropped their focus to <body> every 30 seconds. */
-      var holder = [tickerContainer, bannerContainer].filter((region) => {
-        return (
-          region &&
-          document.activeElement &&
-          document.activeElement !== region &&
-          region.contains(document.activeElement)
-        );
-      })[0];
-      update();
-      if (holder && !holder.contains(document.activeElement)) {
-        var again = holder.querySelector("a[href]");
-        if (again) {
-          try {
-            again.focus({ preventScroll: true });
-          } catch (e) {
-            void e;
-            again.focus();
-          }
-        }
-      }
-    }, 30000);
-  }
-  if (siteFlagEnabled("enableCountdownTicker")) initCountdownTicker();
-
-  if (orderStatus) orderStatus.initOrderStatusModal();
 
   /* ---------- R4: Apothecary Recommendation Quiz Controller ---------- */
 
@@ -7667,10 +6084,16 @@
   }
 
   function loadApothecaryQuiz() {
-    if (apothecaryQuiz) return Promise.resolve(apothecaryQuiz);
-    return loadLazyModule("apothecary-quiz", "YL_APOTHECARY_QUIZ").then(function (fn) {
-      return ensureApothecaryQuiz(fn);
-    });
+    var modPromise = apothecaryQuiz
+      ? Promise.resolve(apothecaryQuiz)
+      : loadLazyModule("apothecary-quiz", "YL_APOTHECARY_QUIZ").then(function (fn) {
+          return ensureApothecaryQuiz(fn);
+        });
+    return Promise.all([modPromise, loadLazyStylesheet("/assets/css/quiz.css")]).then(
+      function (results) {
+        return results[0];
+      }
+    );
   }
 
   function initApothecaryQuizLazy() {
@@ -7774,7 +6197,8 @@
   /* ==================== GLOBAL SEARCH SUITE (lazy-loaded assets/js/global-search.js) ==================== */
 
   function ensureSearchIndexLoaded() {
-    if (typeof window !== "undefined" && window.YL_SEARCH_INDEX) {
+    var hasIdx = typeof window !== "undefined" && !!window.YL_SEARCH_INDEX;
+    if (hasIdx && medicalQueryRouter) {
       if (globalSearch) globalSearch.onIndexLoaded(window.YL_SEARCH_INDEX);
       return Promise.resolve(window.YL_SEARCH_INDEX);
     }
@@ -7782,37 +6206,94 @@
       return Promise.resolve(getSearchIndex());
     }
     if (searchIndexLoadPromise) return searchIndexLoadPromise;
-    searchIndexLoadPromise = new Promise(function (resolve) {
+    var idxPromise = hasIdx
+      ? Promise.resolve(window.YL_SEARCH_INDEX)
+      : new Promise(function (resolve) {
+          var existing =
+            typeof document.querySelector === "function"
+              ? qs('script[src*="search-data.js"]')
+              : null;
+          var finish = function () {
+            resolve(
+              typeof window !== "undefined" && window.YL_SEARCH_INDEX
+                ? window.YL_SEARCH_INDEX
+                : getSearchIndex()
+            );
+          };
+          if (existing) {
+            existing.addEventListener("load", finish, { once: true });
+            existing.addEventListener("error", finish, { once: true });
+            return;
+          }
+          var s = document.createElement("script");
+          s.src = "/assets/js/search-data.js?v=2.0";
+          s.async = true;
+          s.addEventListener("load", finish, { once: true });
+          s.addEventListener(
+            "error",
+            function () {
+              resolve(getSearchIndex());
+            },
+            { once: true }
+          );
+          (document.head || document.body || document.documentElement).appendChild(s);
+        });
+    var medPromise = ensureMedicalQueryRouterLoaded().catch(function () {
+      return null;
+    });
+    searchIndexLoadPromise = Promise.all([idxPromise, medPromise]).then(function (res) {
+      if (!(typeof window !== "undefined" && window.YL_SEARCH_INDEX) || !medicalQueryRouter) {
+        searchIndexLoadPromise = null;
+      }
+      if (typeof window !== "undefined" && window.YL_SEARCH_INDEX && globalSearch) {
+        globalSearch.onIndexLoaded(window.YL_SEARCH_INDEX);
+      }
+      return res[0];
+    });
+    return searchIndexLoadPromise;
+  }
+
+  function ensureProductDetailsLoaded() {
+    if (typeof window !== "undefined" && window.YL_PRODUCT_DETAILS) {
+      return Promise.resolve(window.YL_PRODUCT_DETAILS);
+    }
+    if (typeof document === "undefined" || typeof document.createElement !== "function") {
+      return Promise.resolve(null);
+    }
+    if (productDetailsLoadPromise) return productDetailsLoadPromise;
+    productDetailsLoadPromise = new Promise(function (resolve) {
       var existing =
-        typeof document.querySelector === "function" ? qs('script[src*="search-data.js"]') : null;
+        typeof document.querySelector === "function"
+          ? qs('script[src*="products-details-data.js"]')
+          : null;
       var finish = function () {
-        if (typeof window !== "undefined" && window.YL_SEARCH_INDEX) {
-          if (globalSearch) globalSearch.onIndexLoaded(window.YL_SEARCH_INDEX);
-          resolve(window.YL_SEARCH_INDEX);
-        } else {
-          resolve(getSearchIndex());
-        }
+        resolve((typeof window !== "undefined" && window.YL_PRODUCT_DETAILS) || null);
       };
       if (existing) {
         existing.addEventListener("load", finish, { once: true });
         existing.addEventListener("error", finish, { once: true });
         return;
       }
+      var parent = document.head || document.body || document.documentElement;
+      if (!parent || typeof parent.appendChild !== "function") {
+        productDetailsLoadPromise = null;
+        return resolve(null);
+      }
       var s = document.createElement("script");
-      s.src = "/assets/js/search-data.js?v=2.0";
+      s.src = "/assets/js/products-details-data.js?v=2.0";
       s.async = true;
       s.addEventListener("load", finish, { once: true });
       s.addEventListener(
         "error",
         function () {
-          searchIndexLoadPromise = null;
-          resolve(getSearchIndex());
+          productDetailsLoadPromise = null;
+          resolve(null);
         },
         { once: true }
       );
-      (document.head || document.body || document.documentElement).appendChild(s);
+      parent.appendChild(s);
     });
-    return searchIndexLoadPromise;
+    return productDetailsLoadPromise;
   }
 
   function ensureGlobalSearchInstance(fn) {
@@ -7822,6 +6303,7 @@
         qs: qs,
         qsa: qsa,
         attrEsc: attrEsc,
+        i18nVarsAttr: i18nVarsAttr,
         formatMoney: formatMoney,
         tr: tr,
         safeLinkUrl: safeLinkUrl,
@@ -7844,6 +6326,9 @@
         medicalQueryRoute: medicalQueryRoute,
         renderMedicalNote: renderMedicalNote,
         setMedicalNoindex: setMedicalNoindex,
+        hasMedicalQueryRouter: function () {
+          return !!medicalQueryRouter;
+        },
         stockListeners: stockListeners,
         closeWishDrawer: closeWishDrawer,
         trapDialogTabFocus: trapDialogTabFocus
@@ -7861,8 +6346,11 @@
   }
   function ensureGlobalSearchLoaded() {
     if (globalSearch) return Promise.resolve(globalSearch);
-    return loadLazyModule("global-search", "YL_GLOBAL_SEARCH").then(function (fn) {
-      return ensureGlobalSearchInstance(fn);
+    return Promise.all([
+      loadLazyModule("global-search", "YL_GLOBAL_SEARCH"),
+      loadLazyStylesheet("global-search")
+    ]).then(function (res) {
+      return ensureGlobalSearchInstance(res[0]);
     });
   }
 
@@ -7920,9 +6408,7 @@
         })
         .catch(function () {
           pendingSearchAction = null;
-          notifyLazyLoadError(
-            "Couldn't load search right now. Please check your connection and try again."
-          );
+          lazyLoadFail("load search");
         });
     };
 
@@ -7997,7 +6483,14 @@
         variantSelectHTML: variantSelectHTML,
         addToCartHTML: addToCartHTML,
         cardHasPicker: cardHasPicker,
-        isSoldOutProduct: isSoldOutProduct
+        isSoldOutProduct: isSoldOutProduct,
+        i18nTr: i18nTr,
+        ensureCss: ensureCss,
+        onLang: function (cb) {
+          if (typeof document !== "undefined") {
+            document.addEventListener("yl-language-changed", cb);
+          }
+        }
       });
     }
     return browsingExtras;
@@ -8160,7 +6653,9 @@
       priceHTML: priceHTML,
       cardPriceHTML: cardPriceHTML,
       a11y: a11y,
-      focusElementFallback: focusElementFallback
+      focusElementFallback: focusElementFallback,
+      ensureCss: ensureCss,
+      ensureProductDetailsLoaded: ensureProductDetailsLoaded
     });
   })();
   function getCompareIds() {
@@ -8216,6 +6711,9 @@
       addToCartHTML: addToCartHTML,
       attachSwipe: attachSwipe,
       attrEsc: attrEsc,
+      bundleMembersAvailable: bundleMembersAvailable,
+      bundlePriceFor: bundlePriceFor,
+      bundleVariantMembers: bundleVariantMembers,
       byId: byId,
       fetchLiveInventory: fetchLiveInventory,
       formatMoney: formatMoney,
@@ -8225,12 +6723,11 @@
       },
       getLoyaltyConfig: getLoyaltyConfig,
       getProductMap: getProductMap,
-      isBundleAvailable: isBundleAvailable,
+      i18nTr: i18nTr,
       isVariantElSoldOut: isVariantElSoldOut,
       lowStockBadgeHTML: lowStockBadgeHTML,
       loyaltyPointsForPrice: loyaltyPointsForPrice,
       markOptionSoldOut: markOptionSoldOut,
-      pdpProductBuyable: pdpProductBuyable,
       pictureHTML: pictureHTML,
       qs: qs,
       qsa: qsa,
@@ -8239,7 +6736,6 @@
       setTpl: setTpl,
       sizeStockLeft: sizeStockLeft,
       stockListeners: stockListeners,
-      syncBundleCardOptions: syncBundleCardOptions,
       syncWishButtons: syncWishButtons,
       tr: tr,
       trapDialogTabFocus: trapDialogTabFocus,
@@ -8357,6 +6853,9 @@
       );
     }
     parent.appendChild(s);
+    ensureProductDetailsLoaded().catch(function () {
+      return null;
+    });
     return true;
   }
   ensureWebMcpLoaded();
@@ -8460,18 +6959,18 @@
       priceHTML: priceHTML,
       applyTheme: applyTheme,
       pickFeatured: pickFeatured,
-      pickNextEvent: pickNextEvent,
+      pickNextEvent: countdownTicker.pickNextEvent,
       eventEndMs: eventEndMs,
       labelStartClock: labelStartClock,
       toggleWish: toggleWish,
       isWished: isWished,
-      generateShareWishlistUrl: generateShareWishlistUrl,
-      parseSharedWishlistParam: parseSharedWishlistParam,
+      generateShareWishlistUrl: wishlistDrawer ? wishlistDrawer.generateShareWishlistUrl : null,
+      parseSharedWishlistParam: wishlistDrawer ? wishlistDrawer.parseSharedWishlistParam : null,
       hydrateSharedWishlist: hydrateSharedWishlist,
-      saveAllSharedWishlist: saveAllSharedWishlist,
-      undoSaveAllSharedWishlist: undoSaveAllSharedWishlist,
-      dismissSharedWishlist: dismissSharedWishlist,
-      saveOneSharedWishlistItem: saveOneSharedWishlistItem,
+      saveAllSharedWishlist: wishlistDrawer ? wishlistDrawer.saveAllSharedWishlist : null,
+      undoSaveAllSharedWishlist: wishlistDrawer ? wishlistDrawer.undoSaveAllSharedWishlist : null,
+      dismissSharedWishlist: wishlistDrawer ? wishlistDrawer.dismissSharedWishlist : null,
+      saveOneSharedWishlistItem: wishlistDrawer ? wishlistDrawer.saveOneSharedWishlistItem : null,
       currentTheme: currentTheme,
       renderWishDrawer: renderWishDrawer,
       buildWishlistCartLines: wishlistDrawer ? wishlistDrawer.buildWishlistCartLines : null,
@@ -8498,9 +6997,9 @@
       buildEventJsonLd: eventsEngine.buildEventJsonLd,
       workshopOfferAvailability: eventsEngine.workshopOfferAvailability,
       buildEventsJsonLd: eventsEngine.buildEventsJsonLd,
-      countdownParts: countdownParts,
-      countdownHeroHtml: countdownHeroHtml,
-      countdownBannerTime: countdownBannerTime,
+      countdownParts: countdownTicker.countdownParts,
+      countdownHeroHtml: countdownTicker.countdownHeroHtml,
+      countdownBannerTime: countdownTicker.countdownBannerTime,
       injectEventJsonLd: eventsEngine.injectEventJsonLd,
       eventInviteOrganizerHTML: eventsEngine.eventInviteOrganizerHTML,
       eventEmailCaptureHTML: eventsEngine.eventEmailCaptureHTML,
@@ -8522,10 +7021,7 @@
       renderReviewCardHtml: reviewsEngine.renderReviewCardHtml,
       reviewDistributionHTML: reviewsEngine.reviewDistributionHTML,
       ratingHTML: ratingHTML,
-      parseOrderStatusQuery: orderStatus.parseOrderStatusQuery,
-      maskEmail: orderStatus.maskEmail,
       initOrderStatusPage: orderStatus.initOrderStatusPage,
-      initOrderStatusModal: orderStatus.initOrderStatusModal,
       orderStatusFallbackHTML: orderStatus.orderStatusFallbackHTML,
       ORDER_STATUS_ENDPOINT: orderStatus.ORDER_STATUS_ENDPOINT,
       isStripeSessionId: orderStatus.isStripeSessionId,
@@ -8543,7 +7039,7 @@
       searchGlobal: globalSearch ? globalSearch.searchGlobal : null,
       medicalQueryRoute: medicalQueryRoute,
       medicalNoteHtml: medicalNoteHtml,
-      MEDICAL_NOTE_LEDE: MEDICAL_NOTE_LEDE,
+      MEDICAL_NOTE_LEDE: medicalQueryRouter ? medicalQueryRouter.MEDICAL_NOTE_LEDE : "",
       tokenizeQuery: globalSearch ? globalSearch.tokenizeQuery : null,
       normalizeSearchDiacritics: normalizeSearchDiacritics,
       damerauLevenshtein: damerauLevenshtein,
@@ -8551,6 +7047,7 @@
       SPANISH_SEARCH_PHRASES: globalSearch ? globalSearch.SPANISH_SEARCH_PHRASES : {},
       replaceSpanishSearchPhrases: replaceSpanishSearchPhrases,
       ensureSearchIndexLoaded: ensureSearchIndexLoaded,
+      loadLazyStylesheet: loadLazyStylesheet,
       ensureWebMcpLoaded: ensureWebMcpLoaded,
       getRecentSearches: globalSearch ? globalSearch.getRecentSearches : null,
       recordRecentSearch: globalSearch ? globalSearch.recordRecentSearch : null,
@@ -8586,8 +7083,8 @@
       initPdpStickyBar: pdpEngine.initPdpStickyBar,
       announcementBar: announcementBar,
       instagramPermalink: instagramPermalink,
-      shouldFetchLiveSocialFeed: shouldFetchLiveSocialFeed,
-      renderUgcFeed: renderUgcFeed,
+      shouldFetchLiveSocialFeed: ugcFeed.shouldFetchLiveSocialFeed,
+      renderUgcFeed: ugcFeed.renderUgcFeed,
       initApothecaryQuiz: apothecaryQuiz.initApothecaryQuiz,
       analyticsBeforeSend: analyticsBeforeSend,
       analyticsAllowedQuery: analyticsAllowedQuery,
@@ -8603,11 +7100,10 @@
       _resetState: function () {
         wishCache = null;
         wishSet = null;
-        sharedWishlist = [];
-        sharedWishlistMeta = null;
-        wishUndoState = null;
-        wishStatusMessage = "";
+        if (wishlistDrawer && wishlistDrawer._reset) wishlistDrawer._reset();
         cachedTheme = null;
+        ensureCssLoads = Object.create(null);
+        lazyCssLoads = {};
         utils?.resetProductMapCache?.();
         if (globalSearch && globalSearch._reset) globalSearch._reset();
         if (browsingExtras && browsingExtras._reset) browsingExtras._reset();

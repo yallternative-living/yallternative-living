@@ -748,10 +748,21 @@ console.log("\n--- 8. Hash Sync, A11y, i18n & BreadcrumbList ---");
         .trim()
     )
   );
-  assert(
-    ldBlocks.some((b) => b["@type"] === "Blog"),
-    "journal.html includes Blog JSON-LD"
+  const liveContentJson = JSON.parse(
+    fs.readFileSync(path.join(__dirname, "../assets/data/content.json"), "utf8")
   );
+  const journalLivePublished = !!(liveContentJson.site && liveContentJson.site.enableJournal);
+  if (journalLivePublished) {
+    assert(
+      ldBlocks.some((b) => b["@type"] === "Blog"),
+      "journal.html includes Blog JSON-LD when site.enableJournal is true"
+    );
+  } else {
+    assert(
+      !ldBlocks.some((b) => b["@type"] === "Blog"),
+      "journal.html omits Blog JSON-LD while site.enableJournal is false"
+    );
+  }
   const crumbBlock = ldBlocks.find((b) => b["@type"] === "BreadcrumbList");
   assert(
     !!crumbBlock &&

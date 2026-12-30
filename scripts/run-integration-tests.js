@@ -35,7 +35,7 @@
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { SPLIT_SUITE, shardFrom, planShards } = require("./integration-shards.js");
+const { SPLIT_SUITE, SERIAL_SUITES, shardFrom, planShards } = require("./integration-shards.js");
 const { runSuitePool } = require("./lib/parallel-test-runner.js");
 
 const SCRIPTS_DIR = __dirname;
@@ -104,12 +104,9 @@ if (!suites.length) {
   process.exit(1);
 }
 
-/* Suites that enforce wall-clock SLA budgets (e.g., smoke-test < 3000ms median
-   on CI) measure CPU contention rather than code speed when run concurrently
-   with three headless browser suites on a 4-core runner. Run them serially
-   with maxWorkers: 1 after the parallel pool finishes. */
-const SERIAL_SUITES = new Set(["test-challenger2-m3-m4-adversarial.browser.test.js"]);
-
+/* Suites in SERIAL_SUITES (imported from integration-shards.js so the planner
+   and runner share one source of truth) run serially with maxWorkers: 1 after
+   the parallel pool finishes. */
 const parallelSuites = suites.filter((f) => !SERIAL_SUITES.has(f));
 const serialSuites = suites.filter((f) => SERIAL_SUITES.has(f));
 

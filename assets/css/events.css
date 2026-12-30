@@ -22,7 +22,7 @@
   width: 100%;
 }
 
-.events-carousel .event-card {
+.events-carousel-inner > .event-card {
   flex: 1 1 0;
   min-width: 0;
   box-sizing: border-box;
@@ -47,14 +47,14 @@
     transition: transform 0.6s cubic-bezier(0.25, 1, 0.5, 1);
   }
 
-  .events-carousel .event-card {
+  .events-carousel-inner > .event-card {
     flex: 0 0 100%;
     width: 100%;
     opacity: 0.4;
     transition: opacity 0.6s ease;
   }
 
-  .events-carousel .event-card.active {
+  .events-carousel-inner > .event-card.active {
     opacity: 1;
   }
 
@@ -67,8 +67,8 @@
     background: var(--ink-2);
     color: var(--paper);
     border: 1px solid var(--control-border);
-    width: 36px;
-    height: 36px;
+    width: 44px;
+    height: 44px;
     border-radius: 50%;
     font-size: 1.4rem;
     line-height: 1;
@@ -86,18 +86,13 @@
     color: var(--ink);
   }
   .carousel-prev {
-    left: 6px;
+    left: 4px;
   }
   .carousel-next {
-    right: 6px;
+    right: 4px;
   }
-  .events-carousel .event-card .card-body {
-    padding-inline: 46px;
-  }
-  @media (max-width: 360px) {
-    .events-carousel .event-card .card-body {
-      padding-inline: 42px;
-    }
+  .events-carousel-inner > .event-card .card-body {
+    padding-inline: 56px;
   }
 
   /* Dot indicators */
@@ -105,19 +100,15 @@
     display: flex;
     justify-content: center;
     align-items: center;
-    gap: 0;
-    margin-top: 16px;
+    gap: 4px;
+    flex-wrap: wrap;
+    margin-top: 12px;
   }
-  /* WCAG 2.2 SC 2.5.8 wants a 24x24 CSS-pixel target. These were 10x10 with
-     an 8px gap, so axe measured 12px of safe clickable space -- the only
-     violation in the whole static sweep (audit C, finding L1). The BUTTON is
-     now 24x24 and the 10px dot is drawn by ::before, so nothing looks
-     different; the gap drops to 0 because the padding now supplies the
-     visual spacing (24px pitch vs the old 18px) and touching 24x24 targets
-     still satisfy the SC. */
+  /* Native 44x44px touch buttons with the 10px visual dot drawn by ::before
+     so touch accuracy meets WCAG/mobile guidelines without growing the dot. */
   .carousel-dot {
-    width: 24px;
-    height: 24px;
+    width: 44px;
+    height: 44px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -150,15 +141,15 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 28px;
-    height: 28px;
-    margin-left: 8px;
-    padding: 0 6px;
+    min-width: 44px;
+    height: 44px;
+    margin-left: 4px;
+    padding: 0 12px;
     border-radius: 999px;
     border: 1px solid var(--hide);
     background: var(--ink-2);
     color: var(--paper);
-    font-size: 0.7rem;
+    font-size: 0.8rem;
     line-height: 1;
     cursor: pointer;
     transition:
@@ -628,6 +619,21 @@
   border-color: var(--whiskey);
   outline: 2px solid var(--whiskey);
   outline-offset: 1px;
+}
+@media (max-width: 767px), (pointer: coarse) {
+  .events-market-alert-form input[type="email"] {
+    min-height: var(--touch-target-min, 44px);
+    font-size: 16px; /* iOS Safari auto-zoom prevention */
+  }
+}
+@media (max-width: 1024px), (pointer: coarse) {
+  .events-invite-organizer a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--touch-target-min, 44px);
+    min-height: var(--touch-target-min, 44px);
+  }
 }
 
 /* Events page: the market-date signup gets its own heading so it is not

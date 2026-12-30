@@ -10,8 +10,10 @@ const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
 const yaml = require("js-yaml");
+const { resolveSveltiaPins } = require("./lib/sveltia-pins");
 
 const ROOT = path.resolve(__dirname, "..");
+const sveltiaPins = resolveSveltiaPins(ROOT);
 
 let passed = 0;
 let failed = 0;
@@ -288,7 +290,7 @@ const stripeKeyField = siteFields.find((f) => f && f.name === "stripePublishable
 assert(
   Boolean(stripeKeyField) &&
     stripeKeyField.widget === "hidden" &&
-    stripeKeyField.required === false &&
+    stripeKeyField.required === undefined &&
     stripeKeyField.default === "",
   "admin/config.yml hides site.stripePublishableKey so Sveltia preserves saved values without exposing secret-key risk"
 );
@@ -297,7 +299,7 @@ const turnstileField = siteFields.find((f) => f && f.name === "turnstileSiteKey"
 assert(
   Boolean(turnstileField) &&
     turnstileField.widget === "hidden" &&
-    turnstileField.required === false &&
+    turnstileField.required === undefined &&
     turnstileField.default === "",
   "admin/config.yml hides site.turnstileSiteKey so Sveltia preserves saved values without exposing developer keys"
 );
@@ -412,10 +414,8 @@ assert(
   "admin/index.html and admin/admin.css include #packing-slip-sheet and @media print rules"
 );
 assert(
-  /src="https:\/\/unpkg\.com\/@sveltia\/cms@5\.1\.0\/dist\/sveltia-cms\.js"/.test(adminHtml) &&
-    /integrity="sha384-ABYSjwcPwqnkTLOW7g8zM9\+\+akr2UKjRPbp07\+Mv3\+iEBgWu\+PDdbyfCPr9QPdRx"/.test(
-      adminHtml
-    ) &&
+  adminHtml.includes(`src="${sveltiaPins.scriptUrl}"`) &&
+    adminHtml.includes(`integrity="${sveltiaPins.integrity}"`) &&
     /crossorigin="anonymous"/.test(adminHtml),
   "admin/index.html preserves Sveltia CMS script tag with pinned version and SRI integrity"
 );
@@ -439,6 +439,57 @@ assert(
   !/<[^>]*\son[a-z]+\s*=/i.test(adminHtml),
   "admin/index.html contains zero inline on* event handlers"
 );
+
+// Sveltia UI CSS token parity guard (@sveltia/cms@5.26.2 / @sveltia/ui@0.113.1)
+{
+  const sveltiaBundlePath = path.join(ROOT, "node_modules/@sveltia/cms/dist/sveltia-cms.js");
+  const sveltiaBundle = fs.readFileSync(sveltiaBundlePath, "utf8");
+  const adminCssNoComments = adminCss.replace(/\/\*[\s\S]*?\*\//g, "");
+  const suiTokens = [...new Set(adminCssNoComments.match(/--sui-[a-z0-9-]+/g) || [])].sort();
+  assert(
+    suiTokens.length >= 10,
+    `admin/admin.css references at least 10 --sui-* tokens (found ${suiTokens.length})`
+  );
+  const missingSuiTokens = suiTokens.filter((tok) => !sveltiaBundle.includes(tok + ":"));
+  assert(
+    missingSuiTokens.length === 0,
+    `all --sui-* tokens in admin/admin.css are defined in @sveltia/cms@${sveltiaPins.version} (missing: ${missingSuiTokens.join(", ") || "none"})`
+  );
+
+  const signInWithMatch = adminCssNoComments.match(
+    /button\[data-label\*="Sign In with"\]\s*\{([^}]*)\}/
+  );
+  const signInWithBlock = signInWithMatch ? signInWithMatch[1] : "";
+  assert(
+    signInWithBlock.includes("--sui-button-primary-color") &&
+      !signInWithBlock.includes("--sui-button-primary-foreground-color") &&
+      !signInWithBlock.includes("--sui-primary-accent-color-inverted"),
+    'admin/admin.css button[data-label*="Sign In with"] references --sui-button-primary-color without removed Sveltia tokens'
+  );
+
+  const signInWithHoverMatch = adminCssNoComments.match(
+    /button\[data-label\*="Sign In with"\]:hover,\s*button\[data-label\*="Sign In with"\]:focus-visible\s*\{([^}]*)\}/
+  );
+  const signInWithHoverBlock = signInWithHoverMatch ? signInWithHoverMatch[1] : "";
+  assert(
+    signInWithHoverBlock.includes("--sui-button-primary-color-hover") &&
+      !signInWithHoverBlock.includes("--sui-button-primary-foreground-color-focus") &&
+      !signInWithHoverBlock.includes("--sui-button-primary-background-color-focus") &&
+      !signInWithHoverBlock.includes("--sui-primary-accent-color-inverted") &&
+      !signInWithHoverBlock.includes("--sui-primary-accent-color-light"),
+    'admin/admin.css button[data-label*="Sign In with"]:hover/:focus-visible uses Sveltia 5.26.2 hover tokens'
+  );
+
+  const accessTokenMatch = adminCssNoComments.match(
+    /button\[data-label="Sign In Using Access Token"\]\s*\{([^}]*)\}/
+  );
+  const accessTokenBlock = accessTokenMatch ? accessTokenMatch[1] : "";
+  assert(
+    accessTokenBlock.includes("--sui-color-text-secondary") &&
+      !accessTokenBlock.includes("#6b7280"),
+    'admin/admin.css button[data-label="Sign In Using Access Token"] references --sui-color-text-secondary without #6b7280 fallback'
+  );
+}
 
 /* ============================================================================
    4b. Live Inventory Waitlist, Steppers, Market Prep Sheet & Social Post Copy
@@ -2492,8 +2543,9 @@ async function runSessionRecoveryTests() {
       "Market-Day Prep sheet avoids packing-slip 72px right-aligned Notes column"
     );
     assert(
-      headersFile.includes("https://unpkg.com/@jsquash/webp@1.5.0/"),
-      "_headers /admin/* CSP allows @jsquash/webp@1.5.0 for WebKit WebP encoding"
+      headersFile.includes(sveltiaPins.distOrigin) &&
+        !headersFile.includes("https://unpkg.com/@jsquash/webp@1.5.0/"),
+      `_headers /admin/* CSP allows @sveltia/cms@${sveltiaPins.version}/dist/ (bundled WebP encoder) and drops @jsquash/webp@1.5.0`
     );
 
     // 7f. Held order lock, inline resolution with confirmation, packing slip warning, and 409 conflict

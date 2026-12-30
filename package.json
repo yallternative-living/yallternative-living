@@ -2,7 +2,7 @@
   "name": "yallternative-living-site",
   "private": true,
   "version": "1.0.0",
-  "description": "Dev-time build tooling for the Y'allternative Living static site. Nothing here ships to the live site -- the deployed site is still 100% static HTML/CSS/JS with zero runtime dependencies. This just powers a few local maintenance scripts.",
+  "description": "Deploy-time and local build tooling for the Y'allternative Living static site. dependencies holds deploy-time build tools only (sharp, esbuild); nothing here ships to the live site -- dist/ is still 100% static HTML/CSS/JS with zero runtime dependencies.",
   "license": "UNLICENSED",
   "engines": {
     "node": ">=24"
@@ -16,28 +16,37 @@
     "indexnow": "node scripts/submit-indexnow.js",
     "minify": "node scripts/minify-assets.js",
     "sync-etsy": "node scripts/apply-etsy-snapshot.js",
+    "sync-sveltia": "node scripts/sync-sveltia.js",
     "i18n:new": "node scripts/i18n-new-strings.js",
     "i18n:coverage": "node scripts/i18n-coverage-report.js",
+    "prepare": "node -e \"const fs=require('fs'),{execFileSync}=require('child_process');const ci=process.env.CI;if(!fs.existsSync('.git')||(ci&&ci!=='false'&&ci!=='0')||process.env.NETLIFY)process.exit(0);try{execFileSync('git',['config','core.hooksPath','.githooks'],{stdio:'ignore'});}catch(e){}\"",
+    "qa:local": "npm run lint && npm run format:check && npm run test:smoke && npm run test:cms-schema && npm run test:perf && npm test",
     "test": "node scripts/run-test.js",
+    "test:cms-schema": "node scripts/validate-cms-content.js",
     "test:perf": "node scripts/perf-budget-check.js",
     "test:smoke": "node scripts/smoke-test.js",
     "test:integration": "node scripts/run-integration-tests.js",
-    "lint": "eslint scripts assets/js admin workers cms-auth",
-    "format": "prettier --write \"scripts/**/*.js\" \"assets/js/*.js\"",
-    "format:check": "prettier --check \"scripts/**/*.js\" \"assets/js/*.js\"",
-    "test:cross-browser": "node scripts/cross-browser-check.js"
+    "lint": "eslint --max-warnings 0 scripts assets/js admin workers cms-auth sw.js eslint.config.mjs",
+    "format": "prettier --write \"scripts/**/*.js\" \"assets/js/**/*.js\" \"admin/**/*.js\" \"workers/**/*.js\" \"cms-auth/**/*.js\" \"sw.js\" \"eslint.config.mjs\"",
+    "format:check": "prettier --check \"scripts/**/*.js\" \"assets/js/**/*.js\" \"admin/**/*.js\" \"workers/**/*.js\" \"cms-auth/**/*.js\" \"sw.js\" \"eslint.config.mjs\"",
+    "test:cross-browser": "node scripts/cross-browser-check.js",
+    "audit:deps": "npm audit --audit-level=high"
+  },
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "sharp": "^0.35.6"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "@sveltia/cms": "5.26.2",
     "axe-core": "^4.14.1",
-    "esbuild": "0.28.2",
     "eslint": "^10.17.0",
     "globals": "^17.15.1",
+    "happy-dom": "^21.0.4",
     "isbot": "^5.2.7",
     "js-yaml": "^5.6.0",
     "playwright": "^1.66.1",
     "prettier": "^3.10.3",
-    "puppeteer": "^26.3.0",
-    "sharp": "^0.35.6"
+    "puppeteer-core": "^26.3.0"
   }
 }

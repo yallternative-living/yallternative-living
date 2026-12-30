@@ -26,6 +26,7 @@
  */
 
 import { normalizeEmail } from "./loyalty.js";
+import { randomId } from "./magic-link.js";
 
 /**
  * How many signup rows one cron tick may handle. A restock on a popular item
@@ -34,10 +35,6 @@ import { normalizeEmail } from "./loyalty.js";
  * before anyone notices).
  */
 export const RESTOCK_BATCH_LIMIT = 50;
-
-function randomId() {
-  return crypto.randomUUID();
-}
 
 function assertProductId(value) {
   const id = String(value === null || value === undefined ? "" : value).trim();

@@ -28,6 +28,7 @@ import {
   clientIp,
   escapeHtml,
   json,
+  oneLine,
   readRequestBody,
   resolveSiteOrigin,
   stripControlChars
@@ -149,7 +150,7 @@ export function buildNotificationEmail(
     productInterest = ""
   }
 ) {
-  const subjectName = oneLine(name, MAX_SUBJECT_NAME);
+  const subjectName = oneLine(name, { ...CONTACT_ONE_LINE, maxLen: MAX_SUBJECT_NAME });
   const normalizedTopic = kind === "contact" ? normalizeContactTopic(topic) : "";
   const topicLabel = normalizedTopic ? CONTACT_TOPICS[normalizedTopic] : "";
   const starCount = kind === "review" && /^[1-5]$/.test(rating) ? Number(rating) : 0;
@@ -223,7 +224,7 @@ export function buildNotificationEmail(
         : `New message from ${subjectName}`;
 
   const html = renderEmailShell({
-    preheader: oneLine(message, 120),
+    preheader: oneLine(message, { ...CONTACT_ONE_LINE, maxLen: 120 }),
     heading: subject,
     bodyHtml,
     footerHtml: email
@@ -236,20 +237,20 @@ export function buildNotificationEmail(
   return { subject, html, text };
 }
 
+const CONTACT_ONE_LINE = { stringOnly: true, stripControl: true, preserveSpaces: true };
+
 function cleanMultiline(value, maxLen = MAX_FIELD) {
   if (typeof value !== "string") return "";
   return stripControlChars(value.replace(/\r\n?/g, "\n")).slice(0, maxLen).trim();
-}
-
-function oneLine(value, maxLen = MAX_FIELD) {
-  return cleanMultiline(value, maxLen).replace(/[\r\n\t]+/g, " ");
 }
 
 function pickField(data, names, maxLen = MAX_FIELD, multiline = false) {
   for (const key of names) {
     const raw = data[key];
     if (typeof raw === "string" && raw.trim()) {
-      return multiline ? cleanMultiline(raw, maxLen) : oneLine(raw, maxLen);
+      return multiline
+        ? cleanMultiline(raw, maxLen)
+        : oneLine(raw, { ...CONTACT_ONE_LINE, maxLen });
     }
   }
   return "";

@@ -7,6 +7,7 @@ const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
 const yaml = require("js-yaml");
+const { createMockElement } = require("./lib/mock-dom.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const { resolveIngredientsLabel } = require("./build-site-data.js");
@@ -1151,7 +1152,7 @@ assert.deepStrictEqual(
     config.media_libraries.default.config &&
     config.media_libraries.default.config.folders,
   ["global"],
-  "Sveltia 5.1.0 default media library must scope folders to [global]"
+  "Sveltia 5.26.2 default media library must scope folders to [global]"
 );
 assert.strictEqual(
   upcomingList && upcomingList.add_to_top,
@@ -1786,9 +1787,9 @@ assert.deepStrictEqual(
       ["docs/EDITING-GUIDE.md", editingGuide]
     ]) {
       assert(
-        guideText.includes("Sign in with GitHub") &&
+        /Sign [Ii]n with GitHub/.test(guideText) &&
           guideText.includes("Sign In Using Access Token"),
-        `${guideName} must document both "Sign in with GitHub" and "Sign In Using Access Token" when auth_methods is [oauth, token]`
+        `${guideName} must document both "Sign in/In with GitHub" and "Sign In Using Access Token" when auth_methods is [oauth, token]`
       );
       assert(
         !/sign in with token/i.test(guideText),
@@ -2519,7 +2520,7 @@ assert.strictEqual(
     "inspectProductVariantInputs must pass when no option has a Stock count"
   );
 
-  // Sveltia 5.1.0 renders Required badges inside <header>; title matching must still work
+  // Sveltia 5.26.2 renders Required badges inside <header>; title matching must still work
   const requiredBadgeRoot = {
     querySelectorAll: (sel) =>
       sel.includes("data-key-path")
@@ -4723,7 +4724,7 @@ assert(
 assert.strictEqual(
   cmsPublishParsed.name,
   "CMS Auto-Publisher",
-  "cms-publish.yml must keep workflow name 'CMS Auto-Publisher' for workflow_run listeners"
+  "cms-publish.yml must keep workflow name 'CMS Auto-Publisher'"
 );
 assert(
   typeof cmsPublishParsed["run-name"] === "string" &&
@@ -4759,32 +4760,121 @@ assert(
   "cms-publish.yml cleanup step must delete no-op branches with --force-with-lease against fetched SHA and close PRs only when headRefOid matches"
 );
 
-// 8c. workflow_run triggers in claims-review.yml and search-enrich.yml
+// 8c. Explicit workflow_dispatch chaining from cms-publish.yml to claims-review.yml and search-enrich.yml
+assert(
+  cleanupStep &&
+    typeof cleanupStep.id === "string" &&
+    cleanupStep.id.length > 0 &&
+    cleanupStep.env &&
+    String(cleanupStep.env.BASE_HEAD || "").includes("steps.merge-cms.outputs.base_head") &&
+    typeof cleanupStep.run === "string" &&
+    cleanupStep.run.includes('echo "pushed=true" >> "$GITHUB_OUTPUT"') &&
+    cleanupStep.run.includes('echo "base_head=${BASE_HEAD}" >> "$GITHUB_OUTPUT"') &&
+    cleanupStep.run.includes('echo "published_head=${PUBLISHED_HEAD}" >> "$GITHUB_OUTPUT"') &&
+    cleanupStep.run.includes('echo "copy_changed=true" >> "$GITHUB_OUTPUT"') &&
+    cleanupStep.run.includes('echo "products_changed=true" >> "$GITHUB_OUTPUT"'),
+  "cms-publish.yml push step must declare an id and emit pushed, base_head, published_head, copy_changed, and products_changed outputs"
+);
+const batchJob = cmsPublishParsed.jobs["batch-and-publish"];
+assert(
+  batchJob &&
+    batchJob.outputs &&
+    String(batchJob.outputs.pushed || "").includes(`steps.${cleanupStep.id}.outputs.pushed`) &&
+    String(batchJob.outputs.base_head || "").includes(
+      `steps.${cleanupStep.id}.outputs.base_head`
+    ) &&
+    String(batchJob.outputs.published_head || "").includes(
+      `steps.${cleanupStep.id}.outputs.published_head`
+    ) &&
+    String(batchJob.outputs.copy_changed || "").includes(
+      `steps.${cleanupStep.id}.outputs.copy_changed`
+    ) &&
+    String(batchJob.outputs.products_changed || "").includes(
+      `steps.${cleanupStep.id}.outputs.products_changed`
+    ) &&
+    !(batchJob.permissions && batchJob.permissions.actions),
+  "cms-publish.yml batch-and-publish must expose push outputs and must NOT grant actions: write"
+);
+const notifyJob = cmsPublishParsed.jobs["notify-downstream"];
+assert(
+  notifyJob &&
+    (notifyJob.needs === "batch-and-publish" ||
+      (Array.isArray(notifyJob.needs) && notifyJob.needs.includes("batch-and-publish"))) &&
+    typeof notifyJob.if === "string" &&
+    notifyJob.if.includes("always()") &&
+    notifyJob.if.includes("needs.batch-and-publish.outputs.pushed == 'true'") &&
+    notifyJob.permissions &&
+    notifyJob.permissions.actions === "write" &&
+    Array.isArray(notifyJob.steps) &&
+    !notifyJob.steps.some((s) => s && typeof s.uses === "string" && s.uses.includes("checkout")),
+  "cms-publish.yml notify-downstream job must be checkout-free, depend on batch-and-publish with always() && pushed == 'true', and grant actions: write"
+);
+const dispatchClaimsStep = notifyJob.steps.find(
+  (s) => s && typeof s.run === "string" && s.run.includes("claims-review.yml")
+);
+const dispatchEnrichStep = notifyJob.steps.find(
+  (s) => s && typeof s.run === "string" && s.run.includes("search-enrich.yml")
+);
+assert(
+  dispatchClaimsStep &&
+    typeof dispatchClaimsStep.if === "string" &&
+    dispatchClaimsStep.if.includes("needs.batch-and-publish.outputs.copy_changed == 'true'") &&
+    dispatchClaimsStep.env &&
+    String(dispatchClaimsStep.env.GH_TOKEN || "").includes("secrets.GITHUB_TOKEN") &&
+    dispatchClaimsStep.run.includes(
+      'gh workflow run claims-review.yml --ref main -f base="$BASE_HEAD" -f head="$PUBLISHED_HEAD"'
+    ),
+  "cms-publish.yml notify-downstream must dispatch claims-review.yml with base/head SHAs when copy_changed == 'true'"
+);
+assert(
+  dispatchEnrichStep &&
+    typeof dispatchEnrichStep.if === "string" &&
+    dispatchEnrichStep.if.includes("needs.batch-and-publish.outputs.products_changed == 'true'") &&
+    dispatchEnrichStep.env &&
+    String(dispatchEnrichStep.env.GH_TOKEN || "").includes("secrets.GITHUB_TOKEN") &&
+    dispatchEnrichStep.run.includes(
+      "gh workflow run search-enrich.yml --ref main -f dry_run=false"
+    ),
+  "cms-publish.yml notify-downstream must dispatch search-enrich.yml with dry_run=false when products_changed == 'true'"
+);
 for (const wfFile of ["claims-review.yml", "search-enrich.yml"]) {
   const wfRaw = fs.readFileSync(path.join(ROOT, ".github/workflows", wfFile), "utf8");
   const wf = yaml.load(wfRaw);
   assert(
-    wf &&
-      wf.on &&
-      wf.on.workflow_run &&
-      Array.isArray(wf.on.workflow_run.workflows) &&
-      wf.on.workflow_run.workflows.includes("CMS Auto-Publisher") &&
-      Array.isArray(wf.on.workflow_run.types) &&
-      wf.on.workflow_run.types.includes("completed") &&
-      Array.isArray(wf.on.workflow_run.branches) &&
-      wf.on.workflow_run.branches.includes("main"),
-    `${wfFile} must trigger on workflow_run for CMS Auto-Publisher (completed on main)`
+    wf && wf.on && !wf.on.workflow_run && wf.on.workflow_dispatch,
+    `${wfFile} must trigger via explicit workflow_dispatch and must NOT use workflow_run`
   );
   const firstJob = wf.jobs[Object.keys(wf.jobs)[0]];
   assert(
     firstJob &&
       typeof firstJob.if === "string" &&
-      firstJob.if.includes("workflow_run") &&
-      firstJob.if.includes("cancelled") &&
+      firstJob.if.includes("workflow_dispatch") &&
+      !firstJob.if.includes("workflow_run") &&
       firstJob.if.includes("github-actions[bot]"),
-    `${wfFile} job if condition must accept workflow_run completions (including partial-batch failures) and skip bot pushes`
+    `${wfFile} job if condition must accept workflow_dispatch and skip bot pushes without workflow_run`
   );
 }
+const claimsReviewWf = yaml.load(
+  fs.readFileSync(path.join(ROOT, ".github/workflows/claims-review.yml"), "utf8")
+);
+assert.strictEqual(
+  claimsReviewWf && claimsReviewWf.concurrency && claimsReviewWf.concurrency.group,
+  "claims-review-${{ github.ref }}-${{ github.event_name }}",
+  "claims-review.yml concurrency group must include github.event_name so workflow_dispatch does not cancel push runs"
+);
+const searchEnrichWf = yaml.load(
+  fs.readFileSync(path.join(ROOT, ".github/workflows/search-enrich.yml"), "utf8")
+);
+assert.strictEqual(
+  searchEnrichWf &&
+    searchEnrichWf.on &&
+    searchEnrichWf.on.workflow_dispatch &&
+    searchEnrichWf.on.workflow_dispatch.inputs &&
+    searchEnrichWf.on.workflow_dispatch.inputs.dry_run &&
+    searchEnrichWf.on.workflow_dispatch.inputs.dry_run.default,
+  true,
+  "search-enrich.yml manual workflow_dispatch dry_run default must remain true"
+);
 
 // 8d. classifyActiveRunMode & shouldAutoDispatchSave in waiting state
 assert.strictEqual(
@@ -8028,12 +8118,18 @@ assert(
     );
 
     const helpSrc = fs.readFileSync(path.join(ROOT, "admin/help.html"), "utf8");
+    const helpSignInMatch = /<section\s+id="signin">[\s\S]*?<\/section>/i.exec(helpSrc);
+    const helpSignInSection = helpSignInMatch ? helpSignInMatch[0] : "";
+    const helpGithubIdx = helpSignInSection.indexOf("Sign In with GitHub");
+    const helpTokenIdx = helpSignInSection.indexOf("Sign In Using Access Token");
     assert(
       helpSrc.includes('href="#signin"') &&
         helpSrc.includes('id="signin"') &&
-        helpSrc.includes("Sign In with GitHub") &&
-        helpSrc.includes("Sign In Using Access Token"),
-      "admin/help.html must include a #signin TOC link and plain-language Signing in section"
+        helpGithubIdx !== -1 &&
+        helpTokenIdx !== -1 &&
+        helpGithubIdx < helpTokenIdx &&
+        /backup/i.test(helpSignInSection),
+      "admin/help.html must include a #signin TOC link and list Sign In with GitHub before Sign In Using Access Token (as backup)"
     );
 
     console.log("✓ Sign-in hierarchy, token modal copy rewrite, and signed-out toggle verified");
@@ -8553,7 +8649,9 @@ assert(
     assert.strictEqual(mockBanner.hidden, true, "Banner must hide when leaving an editor route");
     assert.strictEqual(mockBanner.textContent, "", "Banner text must clear when hidden");
 
-    // 11g. Live claims banner flags "prescription" while editing FAQ/copy fields
+    // 11g. Live claims banner flags save-blocking terms ("prescription" and restricted
+    //      search.extraSynonyms terms) without claiming "(still lets you save)", and
+    //      toggles .cms-validation-banner--warn on #cms-claims-banner.
     const faqPrescriptionControl = {
       tagName: "TEXTAREA",
       type: "textarea",
@@ -8576,52 +8674,215 @@ assert(
       "#/collections/storeConfig/entries/catalog-config"
     );
     assert(
-      faqPrescriptionMsg.includes('"prescription"') && faqPrescriptionMsg.includes("FAQ Answer"),
-      "Live claims banner must flag 'prescription' with field label while editing"
+      faqPrescriptionMsg.includes("Save blocked") &&
+        !faqPrescriptionMsg.includes("(still lets you save)") &&
+        faqPrescriptionMsg.includes('"prescription"') &&
+        faqPrescriptionMsg.includes("FAQ Answer"),
+      "Live claims banner must flag 'prescription' as save-blocking with field label and never say '(still lets you save)'"
     );
+
+    // search.extraSynonyms.*.terms.* medical/pest and substantiation blocking hits
+    const extraSynonymMedicalControl = makeMockControl({
+      tagName: "INPUT",
+      type: "text",
+      keyPath: "search.extraSynonyms.0.terms.0",
+      label: "Word or phrase",
+      value: "eczema relief"
+    });
+    const extraSynonymMedicalMsg = inspectEditorClaimInputs(
+      makeMockDoc([extraSynonymMedicalControl]),
+      "#/collections/_singletons/entries/content"
+    );
+    assert(
+      extraSynonymMedicalMsg.includes("Save blocked") &&
+        !extraSynonymMedicalMsg.includes("(still lets you save)") &&
+        extraSynonymMedicalMsg.includes('"eczema"') &&
+        extraSynonymMedicalMsg.includes("Word or phrase"),
+      "Live claims banner must flag restricted medical terms in search.extraSynonyms.*.terms.* as save-blocking"
+    );
+
+    const extraSynonymSubstantiationControl = makeMockControl({
+      tagName: "INPUT",
+      type: "text",
+      keyPath: "search.extraSynonyms.0.terms.1",
+      label: "Word or phrase",
+      value: "baby safe"
+    });
+    const extraSynonymSubstantiationMsg = inspectEditorClaimInputs(
+      makeMockDoc([extraSynonymSubstantiationControl]),
+      "#/collections/_singletons/entries/content"
+    );
+    assert(
+      extraSynonymSubstantiationMsg.includes("Save blocked") &&
+        !extraSynonymSubstantiationMsg.includes("(still lets you save)") &&
+        extraSynonymSubstantiationMsg.includes('"baby safe"'),
+      "Live claims banner must flag restricted substantiation terms (like 'baby safe') in search.extraSynonyms.*.terms.* as save-blocking"
+    );
+
+    // Mixed blocking + advisory hits on the same screen must show save-blocking state
+    const mixedAdvisoryControl = makeMockControl({
+      tagName: "TEXTAREA",
+      keyPath: "blurb",
+      label: "Short blurb",
+      value: "Soothes inflamed skin fast."
+    });
+    const mixedBlockingControl = makeMockControl({
+      tagName: "TEXTAREA",
+      keyPath: "usage",
+      label: "How to apply",
+      value: "No prescription needed for daily use."
+    });
+    const mixedMsg = inspectEditorClaimInputs(
+      makeMockDoc([mixedAdvisoryControl, mixedBlockingControl]),
+      "#/collections/products/entries/woodland-salve"
+    );
+    assert(
+      mixedMsg.includes("Save blocked") &&
+        !mixedMsg.includes("(still lets you save)") &&
+        mixedMsg.includes('"prescription"') &&
+        mixedMsg.includes("How to apply") &&
+        !mixedMsg.includes('"Soothes inflamed"') &&
+        !mixedMsg.includes("Short blurb"),
+      "Mixed blocking and advisory hits must report only blocking terms and fields in the save-blocking sentence"
+    );
+
+    // 4 advisory fields before 1 blocking field in DOM order must not hide the blocking field behind (+ 1 more)
+    const advControls = ["Field A", "Field B", "Field C", "Field D"].map((lbl, idx) =>
+      makeMockControl({
+        tagName: "TEXTAREA",
+        keyPath: `extra${idx}`,
+        label: lbl,
+        value: "Soothes dry skin."
+      })
+    );
+    const mixedManyMsg = inspectEditorClaimInputs(
+      makeMockDoc([...advControls, mixedBlockingControl]),
+      "#/collections/products/entries/woodland-salve"
+    );
+    assert(
+      mixedManyMsg.includes("How to apply") && !mixedManyMsg.includes("Field A"),
+      "Mixed screens with 4+ advisory fields must still surface the blocking field label directly"
+    );
+
+    // Plural 'prescriptions' under search.extraSynonyms is advisory (not falsely Save blocked),
+    // matching validatePrescriptionCopy() which skips content.search.extraSynonyms.
+    const extraSynPluralControl = makeMockControl({
+      tagName: "INPUT",
+      type: "text",
+      keyPath: "search.extraSynonyms.0.terms.0",
+      label: "Word or phrase",
+      value: "prescriptions"
+    });
+    const extraSynPluralMsg = inspectEditorClaimInputs(
+      makeMockDoc([extraSynPluralControl]),
+      "#/collections/_singletons/entries/content"
+    );
+    assert(
+      extraSynPluralMsg.includes("Claims heads-up (still lets you save):") &&
+        !extraSynPluralMsg.includes("Save blocked"),
+      "Live claims banner matches validateSearchExtraSynonyms/validatePrescriptionCopy for 'prescriptions' under search.extraSynonyms (advisory, not save-blocking)"
+    );
+
+    // #cms-claims-banner toggles .cms-validation-banner--warn for advisory vs blocking matches
+    {
+      const classSet = new Set(["cms-validation-banner", "cms-validation-banner--warn"]);
+      const severityBanner = {
+        hidden: true,
+        textContent: "",
+        attributes: {},
+        classList: {
+          add(cls) {
+            classSet.add(cls);
+          },
+          remove(cls) {
+            classSet.delete(cls);
+          },
+          contains(cls) {
+            return classSet.has(cls);
+          }
+        },
+        setAttribute(name, value) {
+          this.attributes[name] = String(value);
+        },
+        getAttribute(name) {
+          return Object.hasOwn(this.attributes, name) ? this.attributes[name] : null;
+        }
+      };
+      let severityControls = [mixedAdvisoryControl];
+      const severityDoc = {
+        querySelectorAll() {
+          return severityControls;
+        },
+        getElementById(id) {
+          return id === "cms-claims-banner" ? severityBanner : null;
+        }
+      };
+      const prodRoute = "#/collections/products/entries/woodland-salve";
+
+      syncClaimsWarningBanner(severityDoc, prodRoute);
+      assert.strictEqual(severityBanner.hidden, false, "Advisory hit must show banner");
+      assert.strictEqual(
+        severityBanner.classList.contains("cms-validation-banner--warn"),
+        true,
+        "Advisory-only hit must keep .cms-validation-banner--warn on #cms-claims-banner"
+      );
+      assert(
+        severityBanner.textContent.includes("Claims heads-up (still lets you save):"),
+        "Advisory-only hit must keep the advisory prefix"
+      );
+
+      severityControls = [mixedAdvisoryControl, mixedBlockingControl];
+      syncClaimsWarningBanner(severityDoc, prodRoute);
+      assert.strictEqual(severityBanner.hidden, false, "Mixed blocking hit must show banner");
+      assert.strictEqual(
+        severityBanner.classList.contains("cms-validation-banner--warn"),
+        false,
+        "Blocking hit must remove .cms-validation-banner--warn on #cms-claims-banner"
+      );
+      assert(
+        severityBanner.textContent.includes("Save blocked") &&
+          !severityBanner.textContent.includes("(still lets you save)"),
+        "Blocking banner text must show save-blocking state"
+      );
+
+      severityControls = [extraSynonymMedicalControl];
+      syncClaimsWarningBanner(severityDoc, "#/collections/_singletons/entries/content");
+      assert.strictEqual(
+        severityBanner.classList.contains("cms-validation-banner--warn"),
+        false,
+        "Extra search words blocking hit must remove .cms-validation-banner--warn"
+      );
+
+      severityControls = [mixedAdvisoryControl];
+      syncClaimsWarningBanner(severityDoc, prodRoute);
+      assert.strictEqual(
+        severityBanner.classList.contains("cms-validation-banner--warn"),
+        true,
+        "Returning to advisory-only hit must restore .cms-validation-banner--warn"
+      );
+
+      severityControls = [];
+      syncClaimsWarningBanner(severityDoc, prodRoute);
+      assert.strictEqual(severityBanner.hidden, true, "Clearing hits must hide banner");
+      assert.strictEqual(
+        severityBanner.classList.contains("cms-validation-banner--warn"),
+        true,
+        "Hiding banner must reset .cms-validation-banner--warn"
+      );
+    }
 
     // 11h. Claims banner dismiss button, hide/re-show state, and route reset
     {
       function makeMockEl(tagName) {
-        const el = {
-          tagName: String(tagName || "div").toUpperCase(),
-          className: "",
-          type: "",
-          _textContent: "",
-          hidden: false,
-          attributes: {},
-          listeners: {},
-          childNodes: [],
-          get textContent() {
-            if (this.childNodes.length) {
-              return this.childNodes.map((c) => c.textContent).join("");
+        return createMockElement(tagName, {
+          textNodes: true,
+          overrides: {
+            type: "",
+            click() {
+              this.dispatchEvent({ type: "click", target: this });
             }
-            return this._textContent;
-          },
-          set textContent(val) {
-            this._textContent = String(val == null ? "" : val);
-            this.childNodes = [];
-          },
-          setAttribute(name, value) {
-            this.attributes[name] = String(value);
-          },
-          getAttribute(name) {
-            return Object.hasOwn(this.attributes, name) ? this.attributes[name] : null;
-          },
-          addEventListener(type, fn) {
-            if (!this.listeners[type]) this.listeners[type] = [];
-            this.listeners[type].push(fn);
-          },
-          click() {
-            const fns = this.listeners.click || [];
-            for (const fn of fns) fn({ target: this });
-          },
-          appendChild(child) {
-            this.childNodes.push(child);
-            return child;
           }
-        };
-        return el;
+        });
       }
 
       const domBanner = makeMockEl("div");
@@ -8966,7 +9227,8 @@ assert(
       "admin/admin.css must size #cms-claims-banner .cms-error-card__dismiss to at least 44x44px"
     );
 
-    // 11i. Help page reflects expanded behavior, collapsed sections note, bottom-right position, and dismissal
+    // 11i. Help page reflects expanded behavior, blocking vs advisory claims, responsive promo
+    //      navigation, and Sveltia 5.26.2 inline field validation with bottom-right fallback
     const helpPlain = screenText(helpHtml);
     assert(
       helpPlain.includes("any open field across the editor") &&
@@ -8976,12 +9238,785 @@ assert(
     assert(
       helpPlain.includes("bottom-right corner") &&
         helpPlain.includes("dismiss it while drafting") &&
+        helpPlain.includes("advisory phrases and save-blocking terms") &&
         !helpPlain.includes("banner appears at the top") &&
         !helpPlain.includes("banner at the top of the editor"),
-      "admin/help.html must state that claims and pre-save banners appear in the bottom-right corner and that the live claims banner can be dismissed"
+      "admin/help.html must state that the bottom-right live banner flags both advisory phrases and save-blocking terms and can be dismissed for advisory phrases"
+    );
+    const helpPromoSection = (/<section\s+id="promo">[\s\S]*?<\/section>/i.exec(helpHtml) || [
+      ""
+    ])[0];
+    const helpPromoPlain = screenText(helpPromoSection);
+    assert(
+      helpPromoPlain.includes("header bar") &&
+        helpPromoPlain.includes("Stripe Coupons") &&
+        helpPromoPlain.includes("More") &&
+        /narrow or short screens/i.test(helpPromoPlain),
+      "admin/help.html #promo must document direct Stripe Coupons in the header bar and More on narrow or short screens"
+    );
+    const helpStuckSection = (/<section\s+id="stuck">[\s\S]*?<\/section>/i.exec(helpHtml) || [
+      ""
+    ])[0];
+    const helpStuckPlain = screenText(helpStuckSection);
+    assert(
+      /inline/i.test(helpStuckPlain) &&
+        helpStuckPlain.includes("Show Errors") &&
+        /bottom-right banner as a fallback/i.test(helpStuckPlain),
+      "admin/help.html #stuck must document Sveltia inline field errors, Show Errors toast, and bottom-right banner fallback"
     );
 
     console.log("✓ Expanded live CMS claims banner & 70-rule copy-claims parity verified");
+  }
+
+  // 12. Sveltia 5.26.2 UX upgrades: ounce auto-normalizer, CMS.registerValidator, theme, pagination, admin: true
+  console.log(
+    "--- 12. Testing Sveltia 5.26.2 UX upgrades (oz normalizer, registerValidator, config) ---"
+  );
+  {
+    assert.strictEqual(cmsLabels.normalizeOzLabel("2oz"), "2 oz", "normalizeOzLabel tidies '2oz'");
+    assert.strictEqual(
+      cmsLabels.normalizeOzLabel("2  OZ"),
+      "2 oz",
+      "normalizeOzLabel tidies '2  OZ'"
+    );
+    assert.strictEqual(
+      cmsLabels.normalizeOzLabel("4oz Glass Jar"),
+      "4 oz Glass Jar",
+      "normalizeOzLabel tidies embedded ounce label"
+    );
+    assert.strictEqual(
+      cmsLabels.normalizeOzLabel("0.5oz"),
+      "0.5 oz",
+      "normalizeOzLabel tidies decimal ounce label"
+    );
+    assert.strictEqual(
+      cmsLabels.normalizeOzLabel("Preset $25"),
+      "Preset $25",
+      "normalizeOzLabel leaves non-ounce labels unchanged"
+    );
+
+    const rawProduct = {
+      name: "Heal Salve",
+      variants: {
+        label: "Size",
+        options: [
+          { label: "2oz", priceDelta: 0 },
+          { label: "4  OZ Glass Jar", priceDelta: 8 }
+        ]
+      }
+    };
+    const normProduct = cmsLabels.normalizeOzLabelsInValue(rawProduct);
+    assert.strictEqual(
+      normProduct.variants.options[0].label,
+      "2 oz",
+      "normalizeOzLabelsInValue normalizes variants.options[0].label"
+    );
+    assert.strictEqual(
+      normProduct.variants.options[1].label,
+      "4 oz Glass Jar",
+      "normalizeOzLabelsInValue normalizes variants.options[1].label"
+    );
+    assert.strictEqual(
+      cmsLabels.normalizeOzLabelsInValue(normProduct),
+      normProduct,
+      "normalizeOzLabelsInValue returns the original reference when already canonical"
+    );
+
+    const rawStore = {
+      volumePricing: [
+        {
+          id: "salve-deal",
+          name: "Salves",
+          qualifyingVariant: "2oz",
+          minQuantity: 2,
+          unitPrice: 15
+        }
+      ]
+    };
+    const normStore = cmsLabels.normalizeOzLabelsInValue(rawStore);
+    assert.strictEqual(
+      normStore.volumePricing[0].qualifyingVariant,
+      "2 oz",
+      "normalizeOzLabelsInValue normalizes volumePricing[*].qualifyingVariant"
+    );
+
+    const preSaveNorm = cmsLabels.handlePreSaveNormalizeDecimals({
+      entry: {
+        data: {
+          price: ".50",
+          variants: { label: "Size", options: [{ label: "2oz", priceDelta: 0 }] }
+        }
+      }
+    });
+    assert.strictEqual(
+      preSaveNorm.variants.options[0].label,
+      "2 oz",
+      "handlePreSaveNormalizeDecimals auto-tidies '2oz' to '2 oz'"
+    );
+
+    // CMS.registerValidator() wiring and dot-path error mapping
+    let registeredValidator = null;
+    const okReg = cmsLabels.registerCmsFieldValidator({
+      registerValidator: (cfg) => {
+        registeredValidator = cfg;
+      }
+    });
+    assert.strictEqual(
+      okReg,
+      true,
+      "registerCmsFieldValidator registers via CMS.registerValidator"
+    );
+    assert(
+      registeredValidator && typeof registeredValidator.validate === "function",
+      "registerCmsFieldValidator passes a validate function"
+    );
+
+    const formatted = cmsLabels.formatValidatorFieldErrors([
+      {
+        fieldPath: "variants.options[0].priceDelta",
+        message: "Missing base option.",
+        fix: "Set one option to 0."
+      },
+      {
+        fieldPath: "price",
+        message: "Must be positive.",
+        fix: ""
+      },
+      {
+        fieldPath: "copy",
+        message: "No prescription.",
+        fix: ""
+      },
+      {
+        fieldPath: "ingredientsLabel",
+        message: "Must be text.",
+        fix: ""
+      },
+      {
+        fieldPath: "questions.0.options.0.concerns",
+        message: "Unknown concern.",
+        fix: ""
+      }
+    ]);
+    assert.deepStrictEqual(
+      formatted,
+      {
+        "variants.options.0.priceDelta": ["Missing base option. Set one option to 0."],
+        price: ["Must be positive."],
+        "": ["No prescription.", "Must be text.", "Unknown concern."]
+      },
+      "formatValidatorFieldErrors converts bracket indices to dot keyPaths and maps non-schema fallbacks to ''"
+    );
+
+    // Typing "2oz" on a valid product must not fail inline CMS.registerValidator (preSave auto-tidies it)
+    const validWith2oz = await cmsLabels.handleCmsValidator({
+      collection: "products",
+      slug: "test-salve",
+      context: {},
+      data: {
+        id: "test-salve",
+        name: "Test Salve",
+        category: "salves",
+        price: 16,
+        blurb: "Warm botanical salve.",
+        image: "/assets/img/logo.png",
+        ingredients: ["Shea butter"],
+        variants: { name: "Size", options: [{ label: "2oz", priceDelta: 0 }] }
+      }
+    });
+    assert.strictEqual(
+      validWith2oz,
+      undefined,
+      "handleCmsValidator allows '2oz' since preSave auto-tidies it to '2 oz'"
+    );
+
+    // Cart-breaking pipe character in variant label still surfaces inline on variants.options.0.label
+    const invalidPipeVariant = await cmsLabels.handleCmsValidator({
+      collection: "products",
+      slug: "test-salve",
+      context: {},
+      data: {
+        id: "test-salve",
+        name: "Test Salve",
+        category: "salves",
+        price: 16,
+        blurb: "Warm botanical salve.",
+        image: "/assets/img/logo.png",
+        ingredients: ["Shea butter"],
+        variants: { name: "Size", options: [{ label: "2 oz | promo", priceDelta: 0 }] }
+      }
+    });
+    assert(
+      invalidPipeVariant &&
+        Array.isArray(invalidPipeVariant["variants.options.0.label"]) &&
+        invalidPipeVariant["variants.options.0.label"].length > 0,
+      "handleCmsValidator reports inline error on 'variants.options.0.label' for forbidden pipe character"
+    );
+
+    // Genuine error (price <= 0) must surface inline on the 'price' keyPath
+    const invalidPrice = await cmsLabels.handleCmsValidator({
+      collection: "products",
+      slug: "test-salve",
+      context: {},
+      data: {
+        id: "test-salve",
+        name: "Test Salve",
+        category: "salves",
+        price: 0,
+        blurb: "Warm botanical salve.",
+        image: "/assets/img/logo.png",
+        ingredients: ["Shea butter"]
+      }
+    });
+    assert(
+      invalidPrice && Array.isArray(invalidPrice.price) && invalidPrice.price.length > 0,
+      "handleCmsValidator reports inline error on 'price' keyPath for non-positive price"
+    );
+
+    // Existing product (slug present) catches pairs-with-self inline even when data.id is omitted
+    const existingProductPairsSelf = await cmsLabels.handleCmsValidator({
+      collection: "products",
+      isNew: false,
+      slug: "new-salve",
+      context: {
+        productsById: { "new-salve": { id: "new-salve", name: "New Salve" } }
+      },
+      data: {
+        name: "New Salve",
+        category: "salves",
+        price: 16,
+        blurb: "Warm botanical salve.",
+        image: "/assets/img/logo.png",
+        ingredients: ["Shea butter"],
+        pairsWith: ["new-salve"]
+      }
+    });
+    assert(
+      existingProductPairsSelf &&
+        Array.isArray(existingProductPairsSelf["pairsWith.0"]) &&
+        existingProductPairsSelf["pairsWith.0"].length > 0,
+      "handleCmsValidator uses slug on existing product so pairs-with-self reports inline on 'pairsWith.0'"
+    );
+
+    // New/duplicated product whose name slugifies to an ALREADY-EXISTING product ID must NOT
+    // adopt that existing ID (which would bypass SERP/SKU checks or falsely trigger pairs-with-self)
+    const dupCollidingName = await cmsLabels.handleCmsValidator({
+      collection: "products",
+      isNew: true,
+      slug: "",
+      context: {
+        products: [
+          {
+            id: "new-salve",
+            name: "New Salve",
+            blurb: "Warm botanical salve.",
+            squareSkus: ["SKU-EXISTING"]
+          }
+        ],
+        productsById: {
+          "new-salve": {
+            id: "new-salve",
+            name: "New Salve",
+            blurb: "Warm botanical salve."
+          }
+        }
+      },
+      data: {
+        id: "new-salve",
+        name: "New Salve",
+        category: "salves",
+        price: 16,
+        blurb: "Warm botanical salve.",
+        image: "/assets/img/logo.png",
+        ingredients: ["Shea butter"],
+        pairsWith: ["new-salve"],
+        squareSkus: ["SKU-EXISTING"]
+      }
+    });
+    assert(
+      dupCollidingName && !dupCollidingName["pairsWith.0"],
+      "handleCmsValidator does not falsely reject pairing a new colliding-name draft with the existing product"
+    );
+    assert(
+      dupCollidingName &&
+        Array.isArray(dupCollidingName["squareSkus.0"]) &&
+        dupCollidingName["squareSkus.0"].length > 0,
+      "handleCmsValidator still catches colliding Square SKU when new draft name matches an existing product ID"
+    );
+    assert(
+      dupCollidingName &&
+        Array.isArray(dupCollidingName.blurb) &&
+        dupCollidingName.blurb.length > 0,
+      "handleCmsValidator still catches duplicate SERP blurb when new draft name matches an existing product ID"
+    );
+
+    // square-sku-matches-id checks against OTHER product/bundle IDs (never self)
+    const newProductSkuClash = await cmsLabels.handleCmsValidator({
+      collection: "products",
+      context: {
+        products: [{ id: "other-salve", name: "Other Salve" }],
+        productsById: { "other-salve": { id: "other-salve", name: "Other Salve" } }
+      },
+      data: {
+        name: "New Salve",
+        category: "salves",
+        price: 16,
+        blurb: "Warm botanical salve.",
+        image: "/assets/img/logo.png",
+        ingredients: ["Shea butter"],
+        squareSkus: ["other-salve"]
+      }
+    });
+    assert(
+      newProductSkuClash &&
+        Array.isArray(newProductSkuClash["squareSkus.0"]) &&
+        newProductSkuClash["squareSkus.0"].length > 0,
+      "handleCmsValidator reports inline square-sku-matches-id error on 'squareSkus.0' when matching another product ID"
+    );
+
+    const existingProductOwnSku = await cmsLabels.handleCmsValidator({
+      collection: "products",
+      isNew: false,
+      slug: "new-salve",
+      context: {
+        products: [{ id: "new-salve", name: "New Salve" }],
+        productsById: { "new-salve": { id: "new-salve", name: "New Salve" } }
+      },
+      data: {
+        name: "New Salve",
+        category: "salves",
+        price: 16,
+        blurb: "Warm botanical salve.",
+        image: "/assets/img/logo.png",
+        ingredients: ["Shea butter"],
+        squareSkus: ["new-salve"]
+      }
+    });
+    assert.strictEqual(
+      existingProductOwnSku,
+      undefined,
+      "handleCmsValidator uses slug on existing product so its own id in squareSkus does not trigger square-sku-matches-id"
+    );
+
+    // Duplicated product (isNew: true, slug: "", copied source id) derives id from its new name
+    // so it can pair with its source product without triggering false self-pairing
+    const sourceSleepSalve = {
+      id: "sleep-salve",
+      name: "Sleep Salve",
+      blurb: "Soothing lavender and chamomile bedtime salve.",
+      squareSkus: ["SLEEP-2OZ"]
+    };
+    const duplicateProductContext = {
+      products: [sourceSleepSalve],
+      productsById: { "sleep-salve": sourceSleepSalve },
+      reviewedProductIds: { "sleep-salve": true }
+    };
+    const duplicatedPairsWithSource = await cmsLabels.handleCmsValidator({
+      collection: "products",
+      isNew: true,
+      slug: "",
+      context: duplicateProductContext,
+      data: {
+        id: "sleep-salve",
+        name: "Sleep Salve Deluxe",
+        category: "salves",
+        price: 18,
+        blurb: "Rich nighttime botanical salve with extra magnesium.",
+        image: "/assets/img/logo.png",
+        ingredients: ["Shea butter"],
+        pairsWith: ["sleep-salve"]
+      }
+    });
+    assert.strictEqual(
+      duplicatedPairsWithSource,
+      undefined,
+      "handleCmsValidator derives id from name for duplicated products so pairing with the source product is allowed"
+    );
+
+    // Duplicated product keeping copied blurb and squareSkus receives immediate inline duplicate errors
+    const duplicatedCopiedFields = await cmsLabels.handleCmsValidator({
+      collection: "products",
+      isNew: true,
+      slug: "",
+      context: duplicateProductContext,
+      data: {
+        id: "sleep-salve",
+        name: "Sleep Salve Deluxe",
+        category: "salves",
+        price: 18,
+        blurb: "Soothing lavender and chamomile bedtime salve.",
+        image: "/assets/img/logo.png",
+        ingredients: ["Shea butter"],
+        squareSkus: ["SLEEP-2OZ"]
+      }
+    });
+    assert(
+      duplicatedCopiedFields &&
+        Array.isArray(duplicatedCopiedFields.blurb) &&
+        duplicatedCopiedFields.blurb.length > 0,
+      "handleCmsValidator flags copied blurb on a duplicated product inline"
+    );
+    assert(
+      duplicatedCopiedFields &&
+        Array.isArray(duplicatedCopiedFields["squareSkus.0"]) &&
+        duplicatedCopiedFields["squareSkus.0"].length > 0,
+      "handleCmsValidator flags copied squareSkus on a duplicated product inline"
+    );
+
+    // Duplicated product with blank or symbol-only name clears copied source id so stale id does not leak
+    for (const badName of ["", "   ", "!!!"]) {
+      const duplicatedBadName = await cmsLabels.handleCmsValidator({
+        collection: "products",
+        isNew: true,
+        slug: "",
+        context: duplicateProductContext,
+        data: {
+          id: "sleep-salve",
+          name: badName,
+          category: "salves",
+          price: 18,
+          blurb: "Soothing lavender and chamomile bedtime salve.",
+          image: "/assets/img/logo.png",
+          ingredients: ["Shea butter"],
+          pairsWith: ["sleep-salve"],
+          squareSkus: ["SLEEP-2OZ"],
+          rating: 5
+        }
+      });
+      assert(
+        duplicatedBadName && !duplicatedBadName["pairsWith.0"],
+        `handleCmsValidator clears copied id for duplicated product with name ${JSON.stringify(badName)} so pairsWith source is not falsely rejected as self`
+      );
+      assert(
+        duplicatedBadName &&
+          Array.isArray(duplicatedBadName.blurb) &&
+          duplicatedBadName.blurb.length > 0,
+        `handleCmsValidator still flags copied blurb for duplicated product with name ${JSON.stringify(badName)}`
+      );
+      assert(
+        duplicatedBadName &&
+          Array.isArray(duplicatedBadName["squareSkus.0"]) &&
+          duplicatedBadName["squareSkus.0"].length > 0,
+        `handleCmsValidator still flags copied squareSkus for duplicated product with name ${JSON.stringify(badName)}`
+      );
+      assert(
+        duplicatedBadName &&
+          Array.isArray(duplicatedBadName.rating) &&
+          duplicatedBadName.rating.length > 0,
+        `handleCmsValidator does not inherit source reviews for duplicated product with name ${JSON.stringify(badName)}`
+      );
+    }
+
+    // Renamed existing product (isNew: false) keeps its existing id rather than deriving from the new name
+    const renamedExistingSelfPair = await cmsLabels.handleCmsValidator({
+      collection: "products",
+      isNew: false,
+      slug: "sleep-salve",
+      context: duplicateProductContext,
+      data: {
+        id: "sleep-salve",
+        name: "Sleep Salve Classic",
+        category: "salves",
+        price: 18,
+        blurb: "Soothing lavender and chamomile bedtime salve.",
+        image: "/assets/img/logo.png",
+        ingredients: ["Shea butter"],
+        pairsWith: ["sleep-salve"],
+        squareSkus: ["SLEEP-2OZ"]
+      }
+    });
+    assert(
+      renamedExistingSelfPair &&
+        Array.isArray(renamedExistingSelfPair["pairsWith.0"]) &&
+        renamedExistingSelfPair["pairsWith.0"].length > 0,
+      "handleCmsValidator preserves existing id on renamed existing product (isNew: false) so self-pairing is still caught"
+    );
+    assert(
+      !renamedExistingSelfPair.blurb && !renamedExistingSelfPair["squareSkus.0"],
+      "handleCmsValidator preserves existing id on renamed existing product (isNew: false) so its own blurb and squareSkus do not self-conflict"
+    );
+
+    // Aborted signal exits immediately without validating or fetching
+    const savedFetch12 = global.fetch;
+    try {
+      cmsLabels.resetValidationContextCache();
+      let fetchCalls = 0;
+      global.fetch = async (url) => {
+        fetchCalls++;
+        if (url === "/assets/data/products.json") {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              products: [{ id: "existing-salve", name: "Existing Salve", squareSkus: ["DUP-SKU"] }]
+            })
+          };
+        }
+        if (url === "/assets/data/catalog-config.json") {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ categories: [{ id: "salves", label: "Salves" }], concerns: [] })
+          };
+        }
+        return { ok: true, status: 200, json: async () => ({}) };
+      };
+
+      const abortedResult = await cmsLabels.handleCmsValidator({
+        collection: "products",
+        slug: "test-salve",
+        signal: { aborted: true },
+        data: { name: "Test Salve", price: 0 }
+      });
+      assert.strictEqual(
+        abortedResult,
+        undefined,
+        "handleCmsValidator returns undefined immediately when signal.aborted is true"
+      );
+      assert.strictEqual(
+        fetchCalls,
+        0,
+        "handleCmsValidator does not fetch validation context when signal.aborted is true"
+      );
+
+      // Cold-cache path awaits loadValidationContext() so cross-entry rules fire inline
+      const coldCacheError = await cmsLabels.handleCmsValidator({
+        collection: "products",
+        slug: "other-salve",
+        data: {
+          id: "other-salve",
+          name: "Other Salve",
+          category: "salves",
+          price: 16,
+          blurb: "Warm botanical salve.",
+          image: "/assets/img/logo.png",
+          ingredients: ["Shea butter"],
+          squareSkus: ["DUP-SKU"]
+        }
+      });
+      assert(fetchCalls > 0, "handleCmsValidator fetches cross-entry context when cache is cold");
+      assert(
+        coldCacheError &&
+          Array.isArray(coldCacheError["squareSkus.0"]) &&
+          coldCacheError["squareSkus.0"].length > 0,
+        "handleCmsValidator awaits cold-cache context and reports duplicate Square SKU inline"
+      );
+    } finally {
+      cmsLabels.resetValidationContextCache();
+      global.fetch = savedFetch12;
+    }
+
+    // Administration route view state and tooltip coverage
+    assert.strictEqual(
+      cmsLabels.resolveCmsViewState("#/admin"),
+      "tab-bar",
+      "resolveCmsViewState('#/admin') must resolve to 'tab-bar'"
+    );
+    assert.strictEqual(
+      cmsLabels.resolveCmsViewState("#/admin/site"),
+      "tab-bar",
+      "resolveCmsViewState('#/admin/site') must resolve to 'tab-bar'"
+    );
+    assert.strictEqual(
+      cmsLabels.TOOLTIP_BY_LABEL.Administration,
+      "Rarely touched settings like Social Feed Backup.",
+      "TOOLTIP_BY_LABEL must define the tooltip for 'Administration'"
+    );
+
+    // Config assertions for Sveltia 5.26.2 publish_mode, theme, pagination, admin: true singletons, and schema hygiene
+    const freshConfig = yaml.load(fs.readFileSync(path.join(ROOT, "admin/config.yml"), "utf8"));
+    assert(
+      freshConfig.publish_mode &&
+        freshConfig.publish_mode.type === "editorial_workflow" &&
+        freshConfig.publish_mode.allow_incomplete_drafts === false,
+      "admin/config.yml must set publish_mode.type='editorial_workflow' and allow_incomplete_drafts=false"
+    );
+    assert(
+      freshConfig.theme &&
+        freshConfig.theme.colors &&
+        freshConfig.theme.colors.accent &&
+        freshConfig.theme.colors.accent.light === "#7f4a13" &&
+        freshConfig.theme.colors.accent.dark === "#d69b5c" &&
+        freshConfig.theme.fonts &&
+        freshConfig.theme.fonts.body.includes("DM Sans") &&
+        freshConfig.theme.fonts.heading.includes("Gloock"),
+      "admin/config.yml configures Y'allternative brand theme colors and self-hosted fonts"
+    );
+    const prodsCol = freshConfig.collections.find((c) => c.name === "products");
+    const journalCol = freshConfig.collections.find((c) => c.name === "journal");
+    assert(
+      prodsCol &&
+        prodsCol.pagination &&
+        prodsCol.pagination.per_page === 25 &&
+        journalCol &&
+        journalCol.pagination &&
+        journalCol.pagination.per_page === 25,
+      "products and journal collections enable pagination (per_page: 25)"
+    );
+    const adminSingletons = freshConfig.singletons
+      .filter((s) => s && !s.divider && s.admin === true)
+      .map((s) => s.name);
+    assert.deepStrictEqual(
+      adminSingletons,
+      ["socialFeed"],
+      "only Social Feed Backup sets admin: true to move under Administration -> Site Settings"
+    );
+    const everydaySingletons = freshConfig.singletons
+      .filter((s) => s && !s.divider && s.admin !== true)
+      .map((s) => s.name);
+    assert.deepStrictEqual(
+      everydaySingletons,
+      ["storeConfig", "events", "reviews", "content", "quiz"],
+      "Store Operations, Site Settings, and Quiz remain directly visible in the primary sidebar"
+    );
+    const storeConfigSingleton = freshConfig.singletons.find((s) => s && s.name === "storeConfig");
+    const salesField = storeConfigSingleton.fields.find((f) => f && f.name === "sales");
+    assert.strictEqual(
+      salesField && salesField.required,
+      false,
+      "storeConfig.sales sets required: false so an empty sales list validates cleanly"
+    );
+
+    // Regression tests: Sveltia 5.26.2 Journal sidebar hiding, dynamic Shop & Pages tooltip, and docs
+    const { hideJournalWhenOff } = cmsLabels;
+    assert.strictEqual(
+      typeof hideJournalWhenOff,
+      "function",
+      "cms-labels.js must export hideJournalWhenOff"
+    );
+
+    const makeMockRow = (label, hasOptionParent) => {
+      const parent = hasOptionParent ? { style: { display: "" } } : null;
+      return {
+        style: { display: "" },
+        getAttribute: (k) => (k === "data-label" ? label : null),
+        closest: (sel) => (sel === ".option" ? parent : null),
+        _parent: parent
+      };
+    };
+
+    const treeJournalRow = makeMockRow("\u2068Journal\u2069", false);
+    const treeProductsRow = makeMockRow("Products", false);
+    const legacyJournalBtn = makeMockRow("Journal", true);
+    const mockSidebarRoot = {
+      querySelectorAll: (sel) => {
+        assert(
+          sel.includes('div[role="treeitem"][data-label]') &&
+            sel.includes('button[role="option"][data-label]'),
+          "hideJournalWhenOff must query both Sveltia 5.26.2 treeitem and legacy option selectors"
+        );
+        return [treeJournalRow, treeProductsRow, legacyJournalBtn];
+      }
+    };
+
+    assert.strictEqual(
+      hideJournalWhenOff(mockSidebarRoot, false),
+      2,
+      "hideJournalWhenOff must match both treeitem and legacy option Journal rows"
+    );
+    assert.strictEqual(
+      treeJournalRow.style.display,
+      "none",
+      "Sveltia 5.26.2 div[role=treeitem][data-label=Journal] must be hidden when disabled"
+    );
+    assert.strictEqual(
+      legacyJournalBtn._parent.style.display,
+      "none",
+      "Legacy button[role=option][data-label=Journal] wrapper must be hidden when disabled"
+    );
+    assert.strictEqual(
+      treeProductsRow.style.display,
+      "",
+      "Non-Journal sidebar rows must stay visible when Journal is disabled"
+    );
+
+    hideJournalWhenOff(mockSidebarRoot, true);
+    assert.strictEqual(
+      treeJournalRow.style.display,
+      "",
+      "Sveltia 5.26.2 Journal row must be restored when Journal is enabled"
+    );
+    assert.strictEqual(
+      legacyJournalBtn._parent.style.display,
+      "",
+      "Legacy Journal row wrapper must be restored when Journal is enabled"
+    );
+
+    assert(
+      !cmsLabels.TOOLTIP_BY_LABEL["Shop & Pages"].includes("journal posts"),
+      "Default TOOLTIP_BY_LABEL['Shop & Pages'] must omit 'journal posts'"
+    );
+
+    const shopAttrs = {};
+    const shopBtn = {
+      id: "",
+      textContent: "Shop & Pages",
+      getAttribute: (k) => (Object.hasOwn(shopAttrs, k) ? shopAttrs[k] : null),
+      setAttribute: (k, v) => {
+        shopAttrs[k] = String(v);
+      }
+    };
+    const customShopAttrs = { title: "Custom Shop Tooltip" };
+    const customShopBtn = {
+      id: "",
+      textContent: "Shop & Pages",
+      getAttribute: (k) => (Object.hasOwn(customShopAttrs, k) ? customShopAttrs[k] : null),
+      setAttribute: (k, v) => {
+        customShopAttrs[k] = String(v);
+      }
+    };
+    const shopScope = { querySelectorAll: () => [shopBtn, customShopBtn] };
+
+    assert.strictEqual(
+      applyHelpfulTooltips(shopScope, { journalEnabled: false }),
+      1,
+      "applyHelpfulTooltips must set Shop & Pages tooltip when Journal is off"
+    );
+    assert(
+      !shopAttrs.title.includes("journal posts"),
+      "Shop & Pages tooltip must omit 'journal posts' when Journal is off"
+    );
+    assert.strictEqual(
+      applyHelpfulTooltips(shopScope, { journalEnabled: true }),
+      1,
+      "applyHelpfulTooltips must refresh previously applied Shop & Pages tooltip when Journal turns on"
+    );
+    assert(
+      shopAttrs.title.includes("journal posts"),
+      "Shop & Pages tooltip must include 'journal posts' when Journal is on"
+    );
+    assert.strictEqual(
+      applyHelpfulTooltips(shopScope, { journalEnabled: false }),
+      1,
+      "applyHelpfulTooltips must refresh Shop & Pages tooltip back when Journal turns off"
+    );
+    assert(
+      !shopAttrs.title.includes("journal posts"),
+      "Shop & Pages tooltip must omit 'journal posts' again after turning Journal off"
+    );
+    assert.strictEqual(
+      customShopAttrs.title,
+      "Custom Shop Tooltip",
+      "Custom non-managed Shop & Pages tooltip must remain untouched"
+    );
+
+    assert(
+      helpHtml.includes("off by default") &&
+        helpHtml.includes("Site · Show the Journal (blog)") &&
+        !helpHtml.includes("enableJournal") &&
+        !helpHtml.includes("content.json"),
+      "admin/help.html must document Journal off-by-default switch without raw developer keys"
+    );
+    assert(
+      editingGuide.includes(
+        "`Site Settings` → `Switches & branding` → `Site · Show the Journal (blog)`"
+      ) &&
+        editingGuide.includes("off by default") &&
+        !editingGuide.includes("enableJournal"),
+      "docs/EDITING-GUIDE.md must document the exact Journal enablement path without raw keys"
+    );
+
+    console.log("✓ Sveltia 5.26.2 UX upgrades verified");
   }
 
   console.log("==================================================");

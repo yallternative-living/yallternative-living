@@ -24,7 +24,8 @@ function syncSocialFeed() {
 
     posts.forEach((post, i) => {
       if (!post.id) post.id = `ugc-${i + 1}`;
-      if (!post.handle) post.handle = "@yallternativeliving";
+      const trimmedHandle = typeof post.handle === "string" ? post.handle.trim() : "";
+      post.handle = trimmedHandle || "@yallternativeliving";
 
       // Warn if a static post URL points to an Instagram profile root rather
       // than an individual /p/, /reel/, or /tv/ post permalink.

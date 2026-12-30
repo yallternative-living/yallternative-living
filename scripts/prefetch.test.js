@@ -8,6 +8,7 @@
  */
 
 const assert = require("assert");
+const fs = require("fs");
 const path = require("path");
 
 const ROOT = path.resolve(__dirname, "..");
@@ -33,8 +34,8 @@ const mockDocument = {
   head: mockHead,
   body: createEl("body"),
   createElement: (tag) => createEl(tag),
-  getElementById: () => createEl("div"),
-  querySelector: () => createEl("div"),
+  getElementById: () => null,
+  querySelector: () => null,
   querySelectorAll: () => [],
   addEventListener: () => {}
 };
@@ -78,8 +79,18 @@ global.HTMLScriptElement = {
   supports: (feat) => feat === "speculationrules"
 };
 
-// Load search index
-require(path.join(ROOT, "assets", "js", "search-data.js"));
+// Seed fixture catalog and events globals before loading the hydrated search index
+const fixtureProducts = JSON.parse(
+  fs.readFileSync(path.join(ROOT, "scripts", "fixtures", "catalog", "products.json"), "utf8")
+);
+const fixtureEvents = JSON.parse(
+  fs.readFileSync(path.join(ROOT, "scripts", "fixtures", "catalog", "events.json"), "utf8")
+);
+mockWindow.YL_PRODUCTS = structuredClone(fixtureProducts);
+mockWindow.YL_EVENTS = structuredClone(fixtureEvents);
+
+// Load search index fixture
+require(path.join(ROOT, "scripts", "fixtures", "catalog", "search-data.js"));
 
 const mainJs = require(path.join(ROOT, "assets", "js", "main.js"));
 

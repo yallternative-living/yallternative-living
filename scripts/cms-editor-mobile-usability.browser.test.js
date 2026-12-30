@@ -1,5 +1,5 @@
 /**
- * @fileoverview Browser regression test for Sveltia CMS 5.1.0 mobile typography
+ * @fileoverview Browser regression test for Sveltia CMS 5.26.2 mobile typography
  * (>= 16px inputs to prevent iOS Safari auto-zoom) and 44x44px touch targets
  * across editor controls, collections/assets search views, and live previews.
  *
@@ -12,19 +12,48 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const { createStaticServer, listenLoopback } = require("./serve.js");
+const { readPackageSveltiaVersion } = require("./lib/sveltia-pins.js");
 
 const ROOT_DIR = path.resolve(__dirname, "..");
+const SVELTIA_CMS_VERSION = readPackageSveltiaVersion(ROOT_DIR);
 
 const MOCK_REPO_FILES = [
-  "assets/data/products/cleansing-spray.json",
-  "assets/data/journal/magnesium-salve-benefits.json",
-  "assets/data/catalog-config.json",
-  "assets/data/events.json",
-  "assets/data/content.json",
-  "assets/data/quiz.json",
-  "assets/data/social-feed.json",
-  "assets/img/logo.png"
+  {
+    repoPath: "assets/data/products/cleansing-spray.json",
+    fixturePath: "scripts/fixtures/catalog/products/cleansing-spray.json"
+  },
+  {
+    repoPath: "assets/data/journal/magnesium-salve-benefits.json",
+    fixturePath: "scripts/fixtures/catalog/journal/magnesium-salve-benefits.json"
+  },
+  {
+    repoPath: "assets/data/catalog-config.json",
+    fixturePath: "scripts/fixtures/catalog/catalog-config.json"
+  },
+  {
+    repoPath: "assets/data/events.json",
+    fixturePath: "scripts/fixtures/catalog/events.json"
+  },
+  {
+    repoPath: "assets/data/content.json",
+    fixturePath: "scripts/fixtures/catalog/content.json"
+  },
+  {
+    repoPath: "assets/data/quiz.json",
+    fixturePath: "scripts/fixtures/catalog/quiz.json"
+  },
+  {
+    repoPath: "assets/data/social-feed.json",
+    fixturePath: "scripts/fixtures/catalog/social-feed.json"
+  },
+  {
+    repoPath: "assets/img/logo.png",
+    fixturePath: "assets/img/logo.png"
+  }
 ];
+
+const CONTENT_MOCK_FILE = MOCK_REPO_FILES.find((f) => f.fixturePath.endsWith("/content.json"));
+const CONTENT_REPO_PATH = CONTENT_MOCK_FILE.repoPath;
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -33,21 +62,52 @@ const CORS_HEADERS = {
 };
 
 function buildMockTree() {
-  return MOCK_REPO_FILES.map((relPath) => {
-    const absPath = path.join(ROOT_DIR, relPath);
+  return MOCK_REPO_FILES.map(({ repoPath, fixturePath }) => {
+    const absPath = path.join(ROOT_DIR, fixturePath);
     if (!fs.existsSync(absPath)) {
-      throw new Error(`Required fixture file missing from repo: ${relPath}`);
+      throw new Error(`Required fixture file missing from repo: ${fixturePath}`);
     }
     const buf = fs.readFileSync(absPath);
     const sha = crypto.createHash("sha1").update(buf).digest("hex");
     return {
-      path: relPath,
+      path: repoPath,
+      fixturePath,
       mode: "100644",
       type: "blob",
       sha,
       size: buf.length
     };
   });
+}
+
+function buildPaginatedMockTree(baseTree, totalProducts = 28) {
+  const templatePath = path.join(
+    ROOT_DIR,
+    "scripts/fixtures/catalog/products/cleansing-spray.json"
+  );
+  const template = JSON.parse(fs.readFileSync(templatePath, "utf8"));
+  const extraEntries = [];
+  for (let i = 2; i <= totalProducts; i++) {
+    const num = String(i).padStart(2, "0");
+    const slug = `mock-product-${num}`;
+    const doc = {
+      ...template,
+      id: slug,
+      name: `Mock Product ${num}`
+    };
+    const text = JSON.stringify(doc, null, 2);
+    const buf = Buffer.from(text, "utf8");
+    const sha = crypto.createHash("sha1").update(buf).digest("hex");
+    extraEntries.push({
+      path: `assets/data/products/${slug}.json`,
+      mode: "100644",
+      type: "blob",
+      sha,
+      size: buf.length,
+      text
+    });
+  }
+  return [...baseTree, ...extraEntries];
 }
 
 function readAdminCsp() {
@@ -59,17 +119,215 @@ function readAdminCsp() {
   return match[1].trim();
 }
 
-function installGitHubMock(page, tree) {
+const MOTO_G5_PORTRAIT = {
+  width: 360,
+  height: 640,
+  deviceScaleFactor: 3,
+  isMobile: true,
+  hasTouch: true
+};
+
+const MOTO_G5_LANDSCAPE = {
+  width: 640,
+  height: 360,
+  deviceScaleFactor: 3,
+  isMobile: true,
+  hasTouch: true
+};
+
+const MOCK_FULFILLMENT_ORDERS = [
+  {
+    session_id: "cs_test_1001",
+    payment_intent: "pi_test_1001",
+    created: 1766244600000,
+    email: "long.customer.email.address.for.testing@example-domain.com",
+    customer_name: "Alexandria Montgomery-Smith",
+    amount_total: 4800,
+    currency: "usd",
+    status: "processing",
+    shipping_address: "123 Long Hollow Creek Road, Landrum, SC 29356",
+    gift_note: "Happy holidays! Hope you love the salve.",
+    line_items_json: JSON.stringify([
+      {
+        id: "cleansing-spray",
+        name: "Appalachian Pine & Sage Cleansing Spray",
+        variant: "4 oz",
+        quantity: 2
+      },
+      {
+        id: "magnesium-salve",
+        name: "Magnesium Muscle & Sleep Salve",
+        variant: "2 oz",
+        quantity: 1
+      }
+    ])
+  },
+  {
+    session_id: "cs_test_1002",
+    payment_intent: "pi_test_1002",
+    created: 1766158200000,
+    email: "held.order@example.com",
+    customer_name: "Jordan Lee",
+    amount_total: 2400,
+    currency: "usd",
+    status: "processing",
+    fulfillment_hold: 1,
+    fulfillment_hold_reason: "Address verification requested before shipping.",
+    change_request: {
+      id: "cr_test_1002",
+      request_type: "edit_address",
+      note: "Updated apartment number to Apt 4B"
+    },
+    shipping_address: "45 Mountain View Ave, Greenville, SC 29601",
+    line_items_json: JSON.stringify([
+      { id: "cleansing-spray", name: "Cleansing Spray", quantity: 1 }
+    ])
+  },
+  {
+    session_id: "cs_test_1003",
+    payment_intent: "pi_test_1003",
+    created: 1766071800000,
+    email: "shipped@example.com",
+    customer_name: "Taylor Brooks",
+    amount_total: 2400,
+    currency: "usd",
+    status: "shipped",
+    carrier: "USPS",
+    tracking_number: "9400111899223456789012",
+    tracking_url: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400111899223456789012",
+    line_items_json: JSON.stringify([
+      { id: "cleansing-spray", name: "Cleansing Spray", quantity: 1 }
+    ])
+  }
+];
+
+const MOCK_FULFILLMENT_INVENTORY = [
+  {
+    productId: "cleansing-spray",
+    name: "Appalachian Pine & Sage Cleansing Spray",
+    onHand: 4,
+    reserved: 1,
+    available: 3,
+    restockWaiting: 4
+  },
+  {
+    productId: "magnesium-salve",
+    name: "Magnesium Muscle & Sleep Salve",
+    onHand: 0,
+    reserved: 0,
+    available: 0,
+    restockWaiting: 9
+  },
+  {
+    productId: "whiskey-lip-balm",
+    name: "Whiskey Honey Lip Balm",
+    onHand: 20,
+    reserved: 2,
+    available: 18,
+    restockWaiting: 0
+  }
+];
+
+const LOCAL_SVELTIA_ROOT = path.resolve(__dirname, "..", "node_modules", "@sveltia", "cms");
+const LOCAL_SVELTIA_MIME = {
+  ".js": "application/javascript; charset=utf-8",
+  ".mjs": "application/javascript; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".wasm": "application/wasm",
+  ".woff2": "font/woff2"
+};
+
+function installGitHubMock(
+  page,
+  tree,
+  { commitOid = "deadbeef1234", contentJsonOverride = null } = {}
+) {
+  const safeRespond = (req, payload) => Promise.resolve(req.respond(payload)).catch(() => {});
+  const safeContinue = (req) => Promise.resolve(req.continue()).catch(() => {});
+
   page.on("request", (req) => {
     const url = req.url();
+    if (contentJsonOverride && url.includes("/assets/data/content.json")) {
+      return safeRespond(req, {
+        status: 200,
+        headers: CORS_HEADERS,
+        contentType: "application/json; charset=utf-8",
+        body: contentJsonOverride
+      });
+    }
+    if (url.startsWith("https://www.githubstatus.com/")) {
+      return safeRespond(req, {
+        status: 200,
+        headers: CORS_HEADERS,
+        contentType: "application/json",
+        body: JSON.stringify({
+          status: { indicator: "none", description: "All Systems Operational" }
+        })
+      });
+    }
+    if (url === "https://unpkg.com/@sveltia/cms/package.json") {
+      return safeRespond(req, {
+        status: 200,
+        headers: CORS_HEADERS,
+        contentType: "application/json",
+        body: JSON.stringify({ name: "@sveltia/cms", version: SVELTIA_CMS_VERSION })
+      });
+    }
+    const localSveltiaMatch = url.match(
+      /^https:\/\/unpkg\.com\/@sveltia\/cms@[^/]+\/(.+?)(?:[?#].*)?$/
+    );
+    if (localSveltiaMatch) {
+      const rel = localSveltiaMatch[1];
+      const abs = path.resolve(LOCAL_SVELTIA_ROOT, rel);
+      if (
+        abs.startsWith(LOCAL_SVELTIA_ROOT + path.sep) &&
+        fs.existsSync(abs) &&
+        fs.statSync(abs).isFile()
+      ) {
+        const ext = path.extname(abs).toLowerCase();
+        return safeRespond(req, {
+          status: 200,
+          headers: CORS_HEADERS,
+          contentType: LOCAL_SVELTIA_MIME[ext] || "application/octet-stream",
+          body: fs.readFileSync(abs)
+        });
+      }
+    }
+    if (url.includes("/api/unfulfilled-orders")) {
+      return safeRespond(req, {
+        status: 200,
+        headers: CORS_HEADERS,
+        contentType: "application/json",
+        body: JSON.stringify({
+          orders: MOCK_FULFILLMENT_ORDERS.filter((o) => o.status !== "shipped")
+        })
+      });
+    }
+    if (url.includes("/api/fulfillment/orders")) {
+      return safeRespond(req, {
+        status: 200,
+        headers: CORS_HEADERS,
+        contentType: "application/json",
+        body: JSON.stringify({ orders: MOCK_FULFILLMENT_ORDERS })
+      });
+    }
+    if (url.includes("/api/fulfillment/inventory")) {
+      return safeRespond(req, {
+        status: 200,
+        headers: CORS_HEADERS,
+        contentType: "application/json",
+        body: JSON.stringify({ inventory: MOCK_FULFILLMENT_INVENTORY })
+      });
+    }
     if (!url.includes("api.github.com")) {
-      return req.continue();
+      return safeContinue(req);
     }
     if (req.method() === "OPTIONS") {
-      return req.respond({ status: 204, headers: CORS_HEADERS });
+      return safeRespond(req, { status: 204, headers: CORS_HEADERS });
     }
     if (url.endsWith("/user")) {
-      return req.respond({
+      return safeRespond(req, {
         status: 200,
         headers: CORS_HEADERS,
         contentType: "application/json",
@@ -81,11 +339,18 @@ function installGitHubMock(page, tree) {
       });
     }
     if (url.includes("/git/trees/")) {
+      const apiTree = tree.map(({ path: p, mode, type, sha, size }) => ({
+        path: p,
+        mode,
+        type,
+        sha,
+        size
+      }));
       return req.respond({
         status: 200,
         headers: CORS_HEADERS,
         contentType: "application/json",
-        body: JSON.stringify({ sha: "tree123", tree, truncated: false })
+        body: JSON.stringify({ sha: "tree123", tree: apiTree, truncated: false })
       });
     }
     if (
@@ -126,7 +391,7 @@ function installGitHubMock(page, tree) {
                 ref: {
                   target: {
                     history: {
-                      nodes: [{ oid: "deadbeef1234", message: "init" }]
+                      nodes: [{ oid: commitOid, message: "init" }]
                     }
                   }
                 }
@@ -152,7 +417,10 @@ function installGitHubMock(page, tree) {
             : tree.find((t) => expr && expr.endsWith(":" + t.path));
           if (entry) {
             repoObj[alias] = {
-              text: fs.readFileSync(path.join(ROOT_DIR, entry.path), "utf8")
+              text:
+                typeof entry.text === "string"
+                  ? entry.text
+                  : fs.readFileSync(path.join(ROOT_DIR, entry.fixturePath), "utf8")
             };
           }
         }
@@ -298,14 +566,22 @@ async function auditControlFamilies(page, routeLabel) {
 
 async function verifyEditorScrollAndClaimsDismiss(page, label, isMobile) {
   // Sveltia CMS progressively renders fields as the scroll container moves down.
-  for (let step = 0; step < 12; step++) {
-    const hasProductId = await page.evaluate(() => {
+  // Step incrementally so short landscape viewports (e.g. 640x360) also intersect
+  // mid-form fields (Expand/Collapse, Replace Image, etc.) on the way to Product ID.
+  for (let step = 0; step < 40; step++) {
+    const done = await page.evaluate(() => {
       const content = document.querySelector(".app-shell .content");
-      if (content) content.scrollTop = content.scrollHeight;
+      if (!content) return false;
+      const maxTop = Math.max(0, content.scrollHeight - content.clientHeight);
+      if (content.scrollTop < maxTop - 2) {
+        const delta = Math.max(360, Math.floor(content.clientHeight * 0.9));
+        content.scrollTop = Math.min(maxTop, content.scrollTop + delta);
+        return false;
+      }
       return Boolean(document.querySelector('[data-key-path="id"] input'));
     });
-    if (hasProductId) break;
-    await new Promise((r) => setTimeout(r, 150));
+    if (done) break;
+    await new Promise((r) => setTimeout(r, 80));
   }
 
   const scrollCheck = await page.evaluate(() => {
@@ -848,7 +1124,7 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
     await page.keyboard.press("Escape");
     await new Promise((r) => setTimeout(r, 250));
 
-    // 1e. Save-error alertdialog OK button (>= 44x44px, zero overflow)
+    // 1e. Validation error toast "Show Errors" button (>= 44x44px, zero overflow)
     const originalProductName = await page.evaluate(() => {
       const inp = document.querySelector('.app-shell input[role="textbox"]');
       const orig = inp.value;
@@ -864,38 +1140,46 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
       ).find((b) => b.textContent.trim() === "Save");
       if (saveBtn) saveBtn.click();
     });
-    await page.waitForSelector('.app-shell dialog[role="alertdialog"] .footer button', {
+    await page.waitForSelector('.app-shell .toast .alert[role="alert"] button', {
       timeout: 8000
     });
     await new Promise((r) => setTimeout(r, 250));
-    const alertDialogAudit = await page.evaluate(() => {
-      const dlg = document.querySelector('.app-shell dialog[role="alertdialog"]');
-      if (!dlg) return { found: false };
-      const okBtn = Array.from(dlg.querySelectorAll(".footer button")).find(
-        (b) => (b.textContent || "").trim() === "OK"
+    const validationToastAudit = await page.evaluate(() => {
+      const alert = document.querySelector('.app-shell .toast .alert[role="alert"]');
+      if (!alert) return { found: false };
+      const showErrorsBtn = Array.from(alert.querySelectorAll("button")).find(
+        (b) => (b.textContent || "").trim() === "Show Errors"
       );
-      const r = okBtn ? okBtn.getBoundingClientRect() : null;
+      const r = showErrorsBtn ? showErrorsBtn.getBoundingClientRect() : null;
       return {
         found: true,
-        ok: r ? { width: r.width, height: r.height } : null,
+        showErrors: r ? { width: r.width, height: r.height } : null,
         scrollWidth: document.documentElement.scrollWidth,
         innerWidth: window.innerWidth
       };
     });
     if (
-      !alertDialogAudit.found ||
-      !alertDialogAudit.ok ||
-      alertDialogAudit.ok.width < 43.5 ||
-      alertDialogAudit.ok.height < 43.5
+      !validationToastAudit.found ||
+      !validationToastAudit.showErrors ||
+      validationToastAudit.showErrors.width < 43.5 ||
+      validationToastAudit.showErrors.height < 43.5
     ) {
       throw new Error(
-        `[${label}] Save-error alertdialog OK button missing or below 44x44px: ${JSON.stringify(alertDialogAudit)}`
+        `[${label}] Validation error toast "Show Errors" button missing or below 44x44px: ${JSON.stringify(validationToastAudit)}`
       );
     }
-    if (alertDialogAudit.scrollWidth > alertDialogAudit.innerWidth + 1) {
-      throw new Error(`[${label}] Horizontal overflow with alertdialog open`);
+    if (validationToastAudit.scrollWidth > validationToastAudit.innerWidth + 1) {
+      throw new Error(`[${label}] Horizontal overflow with validation error toast open`);
     }
-    await page.click('.app-shell dialog[role="alertdialog"] .footer button');
+    await page.click('.app-shell .toast .alert[role="alert"] button');
+    await new Promise((r) => setTimeout(r, 250));
+    const validationSheetOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 1
+    );
+    if (validationSheetOverflow) {
+      throw new Error(`[${label}] Horizontal overflow with Validation bottom sheet open`);
+    }
+    await page.keyboard.press("Escape");
     await new Promise((r) => setTimeout(r, 250));
     // Restore original Name value so subsequent navigation does not trigger unsaved-changes prompts
     await page.evaluate((orig) => {
@@ -1094,6 +1378,20 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
         }
       );
       await new Promise((r) => setTimeout(r, 450));
+      if (viewport.height < 500) {
+        for (let step = 0; step < 6; step++) {
+          const atBottom = await page.evaluate(() => {
+            const content = document.querySelector(".app-shell .content");
+            if (!content) return true;
+            const maxTop = Math.max(0, content.scrollHeight - content.clientHeight);
+            if (content.scrollTop >= maxTop - 2) return true;
+            content.scrollTop = Math.min(maxTop, content.scrollTop + 420);
+            return false;
+          });
+          if (atBottom) break;
+          await new Promise((r) => setTimeout(r, 80));
+        }
+      }
       multiRouteAudits.push(await auditControlFamilies(page, route.name));
     }
 
@@ -1642,8 +1940,12 @@ async function verifyCoarseTabletOverlays(browser, baseUrl, tree, viewport) {
   }
 }
 
-async function verifyLandscapePhoneDockAndDialog(browser, baseUrl, tree) {
-  const viewport = { width: 667, height: 375, hasTouch: true, isMobile: true };
+async function verifyLandscapePhoneDockAndDialog(
+  browser,
+  baseUrl,
+  tree,
+  viewport = { width: 667, height: 375, hasTouch: true, isMobile: true }
+) {
   const label = `landscape-phone ${viewport.width}x${viewport.height}`;
   const page = await browser.newPage();
   const pageErrors = [];
@@ -1760,7 +2062,253 @@ async function verifyLandscapePhoneDockAndDialog(browser, baseUrl, tree) {
     }
 
     console.log(
-      `  ✓ ${label}: dock maxHeight=${Math.round(audit.dockMaxHeight)}px, #unsaved-guard-dialog bounded (${Math.round(audit.overflowRect.height)}px <= 375px), scrollable, all 3 buttons >=44px & tappable`
+      `  ✓ ${label}: dock maxHeight=${Math.round(audit.dockMaxHeight)}px, #unsaved-guard-dialog bounded (${Math.round(audit.overflowRect.height)}px <= ${viewport.height}px), scrollable, all 3 buttons >=44px & tappable`
+    );
+  } finally {
+    await page.close();
+  }
+}
+
+async function verifyFulfillmentMobileErgonomics(browser, baseUrl, tree, viewport) {
+  const label = `fulfillment ${viewport.width}x${viewport.height}`;
+  const page = await browser.newPage();
+  const pageErrors = [];
+  page.on("pageerror", (err) => pageErrors.push(err.message));
+
+  await page.setRequestInterception(true);
+  installGitHubMock(page, tree);
+  await page.setViewport(viewport);
+  await page.evaluateOnNewDocument(() => {
+    localStorage.setItem(
+      "sveltia-cms.user",
+      JSON.stringify({
+        backendName: "github",
+        login: "savanna",
+        token: "gho_test_token"
+      })
+    );
+  });
+
+  try {
+    await page.goto(`${baseUrl}/admin/index.html#/collections`, {
+      waitUntil: "networkidle2",
+      timeout: 25000
+    });
+    await waitForVisibleInput(page, '.app-shell input[role="searchbox"]');
+    await new Promise((r) => setTimeout(r, 350));
+
+    // Verify .publish-now-status__link meets >= 44x44px touch target floor on mobile/touch
+    const statusLinkAudit = await page.evaluate(() => {
+      const pub = document.getElementById("publish-now-control");
+      const status = document.getElementById("publish-now-status");
+      if (!pub || !status) return { missing: true };
+      const prevPubHidden = pub.hidden;
+      const prevStatusHidden = status.hidden;
+      const prevHtml = status.innerHTML;
+      status.innerHTML =
+        'Publish check failed <a href="#publish-log" class="publish-now-status__link">View details</a>';
+      pub.hidden = false;
+      status.hidden = false;
+      const link = status.querySelector(".publish-now-status__link");
+      const r = link ? link.getBoundingClientRect() : null;
+      const docScrollW = document.documentElement.scrollWidth;
+      const docClientW = document.documentElement.clientWidth;
+      status.innerHTML = prevHtml;
+      status.hidden = prevStatusHidden;
+      pub.hidden = prevPubHidden;
+      return {
+        missing: false,
+        width: r ? r.width : 0,
+        height: r ? r.height : 0,
+        docScrollW,
+        docClientW
+      };
+    });
+    if (
+      statusLinkAudit.missing ||
+      statusLinkAudit.width < 43.5 ||
+      statusLinkAudit.height < 43.5 ||
+      statusLinkAudit.docScrollW > statusLinkAudit.docClientW + 1
+    ) {
+      throw new Error(
+        `[${label}] .publish-now-status__link missing, below 44x44px, or caused overflow: ${JSON.stringify(statusLinkAudit)}`
+      );
+    }
+
+    // Open Orders & Fulfillment workspace
+    await page.evaluate(() => {
+      const toggle = document.getElementById("fulfillment-toggle");
+      if (toggle) {
+        toggle.hidden = false;
+        toggle.click();
+      }
+    });
+    await page.waitForFunction(
+      () => {
+        const ws = document.getElementById("fulfillment-workspace");
+        return Boolean(ws && !ws.hidden && ws.querySelectorAll(".card").length >= 1);
+      },
+      { timeout: 10000 }
+    );
+    await new Promise((r) => setTimeout(r, 300));
+
+    const tabs = [
+      { id: "fulfillment-tab-unfulfilled", name: "To Ship", expectedCards: 2 },
+      { id: "fulfillment-tab-all", name: "All Orders", expectedCards: 3 },
+      { id: "fulfillment-tab-inventory", name: "Live Inventory", expectedCards: 3 }
+    ];
+
+    for (const tab of tabs) {
+      await page.click(`#${tab.id}`);
+      await page.waitForFunction(
+        (expected) => {
+          const ws = document.getElementById("fulfillment-workspace");
+          return Boolean(ws && ws.querySelectorAll(".card, .inventory-row").length >= expected);
+        },
+        { timeout: 10000 },
+        tab.expectedCards
+      );
+      await new Promise((r) => setTimeout(r, 250));
+
+      const audit = await page.evaluate(() => {
+        const ws = document.getElementById("fulfillment-workspace");
+        const panel = ws.querySelector(".fulfillment-workspace__panel");
+        const header = ws.querySelector(".fulfillment-workspace__header");
+        const body = ws.querySelector(".fulfillment-workspace__body");
+        const visible = (el) => {
+          const r = el.getBoundingClientRect();
+          return (
+            r.width > 0 &&
+            r.height > 0 &&
+            window.getComputedStyle(el).display !== "none" &&
+            !el.closest("[hidden]")
+          );
+        };
+        const controls = Array.from(ws.querySelectorAll("button, a, input, select"))
+          .filter(visible)
+          .map((el) => {
+            const r = el.getBoundingClientRect();
+            const cs = window.getComputedStyle(el);
+            return {
+              tag: el.tagName.toLowerCase(),
+              id: el.id || "",
+              cls: el.className || "",
+              text: (el.textContent || "").trim().slice(0, 30),
+              width: r.width,
+              height: r.height,
+              right: r.right,
+              fontSize: parseFloat(cs.fontSize)
+            };
+          });
+        return {
+          docScrollW: document.documentElement.scrollWidth,
+          docClientW: document.documentElement.clientWidth,
+          panelScrollW: panel.scrollWidth,
+          panelClientW: panel.clientWidth,
+          headerScrollW: header.scrollWidth,
+          headerClientW: header.clientWidth,
+          bodyScrollW: body.scrollWidth,
+          bodyClientW: body.clientWidth,
+          innerWidth: window.innerWidth,
+          holdButtons: ws.querySelectorAll(".order-hold-btn").length,
+          waitlistBadges: ws.querySelectorAll(".inventory-waitlist-badge").length,
+          controls
+        };
+      });
+
+      if (tab.id === "fulfillment-tab-unfulfilled" && audit.holdButtons < 2) {
+        throw new Error(
+          `[${label} / ${tab.name}] Expected held order action buttons (.order-hold-btn) to render, found ${audit.holdButtons}`
+        );
+      }
+      if (tab.id === "fulfillment-tab-inventory" && audit.waitlistBadges < 2) {
+        throw new Error(
+          `[${label} / ${tab.name}] Expected inventory waitlist badges (.inventory-waitlist-badge) to render, found ${audit.waitlistBadges}`
+        );
+      }
+
+      if (audit.docScrollW > audit.docClientW + 1) {
+        throw new Error(
+          `[${label} / ${tab.name}] Document horizontal overflow: ${audit.docScrollW} > ${audit.docClientW}`
+        );
+      }
+      if (audit.panelScrollW > audit.panelClientW + 1) {
+        throw new Error(
+          `[${label} / ${tab.name}] Workspace panel horizontal overflow: ${audit.panelScrollW} > ${audit.panelClientW}`
+        );
+      }
+      if (audit.headerScrollW > audit.headerClientW + 1) {
+        throw new Error(
+          `[${label} / ${tab.name}] Workspace header horizontal overflow: ${audit.headerScrollW} > ${audit.headerClientW}`
+        );
+      }
+      if (audit.bodyScrollW > audit.bodyClientW + 1) {
+        throw new Error(
+          `[${label} / ${tab.name}] Workspace body horizontal overflow: ${audit.bodyScrollW} > ${audit.bodyClientW}`
+        );
+      }
+      const badSize = audit.controls.filter((c) => c.width < 43.5 || c.height < 43.5);
+      if (badSize.length > 0) {
+        throw new Error(
+          `[${label} / ${tab.name}] Controls below 44x44px: ${JSON.stringify(badSize)}`
+        );
+      }
+      const badFont = audit.controls.filter(
+        (c) => (c.tag === "input" || c.tag === "select") && c.fontSize < 16
+      );
+      if (badFont.length > 0) {
+        throw new Error(
+          `[${label} / ${tab.name}] Inputs/selects below 16px font: ${JSON.stringify(badFont)}`
+        );
+      }
+      const clippedRight = audit.controls.filter(
+        (c) =>
+          c.right > audit.innerWidth + 1 &&
+          !c.cls.includes("fulfillment-chip") &&
+          !c.cls.includes("fulfillment-tab")
+      );
+      if (clippedRight.length > 0) {
+        throw new Error(
+          `[${label} / ${tab.name}] Controls clipped past right edge: ${JSON.stringify(clippedRight)}`
+        );
+      }
+    }
+
+    // Open More menu dropdown and confirm it stays within viewport bounds
+    await page.click("#fulfillment-more-btn");
+    await new Promise((r) => setTimeout(r, 200));
+    const moreMenuAudit = await page.evaluate(() => {
+      const menu = document.getElementById("fulfillment-secondary-actions");
+      if (!menu) return { missing: true };
+      const r = menu.getBoundingClientRect();
+      return {
+        missing: false,
+        left: r.left,
+        right: r.right,
+        top: r.top,
+        bottom: r.bottom,
+        vw: window.innerWidth,
+        vh: window.innerHeight
+      };
+    });
+    if (
+      moreMenuAudit.missing ||
+      moreMenuAudit.left < -1 ||
+      moreMenuAudit.right > moreMenuAudit.vw + 1 ||
+      moreMenuAudit.bottom > moreMenuAudit.vh + 1
+    ) {
+      throw new Error(
+        `[${label}] Fulfillment More menu clipped outside viewport: ${JSON.stringify(moreMenuAudit)}`
+      );
+    }
+
+    await page.click("#fulfillment-close");
+    if (pageErrors.length > 0) {
+      throw new Error(`[${label}] Uncaught page errors: ${pageErrors.join("; ")}`);
+    }
+
+    console.log(
+      `  ✓ ${label}: To Ship, All Orders (incl. tracking links), Live Inventory, More menu & .publish-now-status__link all >=44x44px, inputs >=16px, zero overflow`
     );
   } finally {
     await page.close();
@@ -2371,6 +2919,450 @@ async function verifyCollectionListPublishDockClearance(browser, baseUrl, tree, 
   }
 }
 
+async function verifyPaginatedCollectionListOverlays(
+  browser,
+  baseUrl,
+  paginatedTree,
+  viewport,
+  { expectTouchTargets }
+) {
+  const label = `${viewport.width}x${viewport.height}`;
+  const page = await browser.newPage();
+  const pageErrors = [];
+  page.on("pageerror", (err) => pageErrors.push(err.message));
+
+  await page.setRequestInterception(true);
+  installGitHubMock(page, paginatedTree, { commitOid: "paginatedbeef5678" });
+  await page.setViewport(viewport);
+  await page.evaluateOnNewDocument(() => {
+    localStorage.setItem(
+      "sveltia-cms.user",
+      JSON.stringify({
+        backendName: "github",
+        login: "savanna",
+        token: "gho_test_token"
+      })
+    );
+  });
+
+  try {
+    await page.goto(`${baseUrl}/admin/index.html#/collections/products`, {
+      waitUntil: "networkidle2",
+      timeout: 25000
+    });
+
+    await page.waitForFunction(
+      () => {
+        const nav = document.querySelector(".app-shell nav.pagination-bar");
+        const prevBtn = nav && nav.querySelector('button[aria-label="Previous Page"]');
+        const nextBtn = nav && nav.querySelector('button[aria-label="Next Page"]');
+        const dock = document.querySelector(".cms-overlay-dock");
+        if (!nav || !prevBtn || !nextBtn || !dock) return false;
+        const navRect = nav.getBoundingClientRect();
+        const nextRect = nextBtn.getBoundingClientRect();
+        return (
+          navRect.width > 0 &&
+          navRect.height > 0 &&
+          nextRect.width > 0 &&
+          nextRect.height > 0 &&
+          dock.getAttribute("data-cms-view") === "collection-list"
+        );
+      },
+      { timeout: 15000 }
+    );
+    await new Promise((r) => setTimeout(r, 250));
+
+    const audit = await page.evaluate(() => {
+      const nav = document.querySelector(".app-shell nav.pagination-bar");
+      const prevBtn = nav && nav.querySelector('button[aria-label="Previous Page"]');
+      const nextBtn = nav && nav.querySelector('button[aria-label="Next Page"]');
+      const dock = document.querySelector(".cms-overlay-dock");
+      const publishControl = document.getElementById("publish-now-control");
+      const publishStatus = document.getElementById("publish-now-status");
+      const helpLink = document.getElementById("admin-help-link");
+      const createBtn = document.querySelector('button[aria-label="Create New Entry"]');
+
+      if (!nav || !prevBtn || !nextBtn || !dock || !publishControl || !helpLink) {
+        return {
+          missing: {
+            nav: !nav,
+            prevBtn: !prevBtn,
+            nextBtn: !nextBtn,
+            dock: !dock,
+            publishControl: !publishControl,
+            helpLink: !helpLink
+          }
+        };
+      }
+
+      const prevHidden = publishControl.hidden;
+      const prevStatusHidden = publishStatus ? publishStatus.hidden : true;
+      const prevStatusHtml = publishStatus ? publishStatus.innerHTML : "";
+      publishControl.hidden = false;
+      if (publishStatus) {
+        publishStatus.innerHTML =
+          'Unpublished changes ready — tap Publish to deploy updates to the live storefront <a href="#publish-log" class="publish-now-status__link">View details</a>';
+        publishStatus.hidden = false;
+      }
+
+      const rectOf = (el) => {
+        const r = el.getBoundingClientRect();
+        return {
+          top: r.top,
+          bottom: r.bottom,
+          left: r.left,
+          right: r.right,
+          width: r.width,
+          height: r.height
+        };
+      };
+
+      const overlapArea = (a, b) => {
+        if (a.width <= 0 || a.height <= 0 || b.width <= 0 || b.height <= 0) return 0;
+        const w = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+        const h = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+        return w * h;
+      };
+
+      const describeEl = (el) =>
+        el ? `${el.tagName.toLowerCase()}#${el.id || ""}.${el.className || ""}` : "null";
+
+      const rangeEl =
+        Array.from(nav.querySelectorAll("*")).find((el) => {
+          if (el.closest("button")) return false;
+          const txt = (el.textContent || "").trim();
+          const r = el.getBoundingClientRect();
+          return /\d+.*\bof\b.*28/i.test(txt) && r.width > 0 && r.height > 0;
+        }) || null;
+
+      const navRect = rectOf(nav);
+      const prevRect = rectOf(prevBtn);
+      const nextRect = rectOf(nextBtn);
+      const rangeRect = rangeEl ? rectOf(rangeEl) : null;
+      const dockRect = rectOf(dock);
+      const publishRect = rectOf(publishControl);
+      const helpRect = rectOf(helpLink);
+      const createRect = createBtn ? rectOf(createBtn) : null;
+
+      const nextHit = document.elementFromPoint(
+        nextRect.left + nextRect.width / 2,
+        nextRect.top + nextRect.height / 2
+      );
+      const rangeHit = rangeRect
+        ? document.elementFromPoint(
+            rangeRect.left + rangeRect.width / 2,
+            rangeRect.top + rangeRect.height / 2
+          )
+        : null;
+      const createHit =
+        createBtn && createRect && createRect.width > 0 && createRect.height > 0
+          ? document.elementFromPoint(
+              createRect.left + createRect.width / 2,
+              createRect.top + createRect.height / 2
+            )
+          : null;
+
+      const result = {
+        innerWidth: window.innerWidth,
+        innerHeight: window.innerHeight,
+        scrollWidth: document.documentElement.scrollWidth,
+        navRect,
+        prevRect,
+        nextRect,
+        rangeText: rangeEl ? (rangeEl.textContent || "").trim() : "",
+        rangeRect,
+        dockRect,
+        publishRect,
+        helpRect,
+        createRect,
+        overlapPublishNav: overlapArea(publishRect, navRect),
+        overlapDockNav: overlapArea(dockRect, navRect),
+        overlapHelpNav: overlapArea(helpRect, navRect),
+        overlapHelpDock: overlapArea(helpRect, dockRect),
+        overlapPublishCreate:
+          createRect && createRect.width > 0 && createRect.height > 0
+            ? overlapArea(publishRect, createRect)
+            : 0,
+        nextHitsNextBtn: nextHit === nextBtn || nextBtn.contains(nextHit),
+        nextHitDesc: describeEl(nextHit),
+        rangeHitsNav: Boolean(
+          rangeHit && (rangeHit === nav || nav.contains(rangeHit)) && !helpLink.contains(rangeHit)
+        ),
+        rangeHitDesc: describeEl(rangeHit),
+        createVisible: Boolean(createRect && createRect.width > 0 && createRect.height > 0),
+        createHitsCreateBtn: Boolean(
+          createBtn && createHit && (createHit === createBtn || createBtn.contains(createHit))
+        ),
+        createHitDesc: describeEl(createHit)
+      };
+
+      publishControl.hidden = prevHidden;
+      if (publishStatus) {
+        publishStatus.innerHTML = prevStatusHtml;
+        publishStatus.hidden = prevStatusHidden;
+      }
+      return result;
+    });
+
+    if (audit.missing) {
+      throw new Error(
+        `[${label}] Missing elements in paginated collection-list audit: ${JSON.stringify(audit.missing)}`
+      );
+    }
+    if (!audit.rangeRect) {
+      throw new Error(
+        `[${label}] Missing pagination range label (expected "of 28") inside nav.pagination-bar`
+      );
+    }
+    if (audit.publishRect.top < 0 || audit.publishRect.bottom > audit.innerHeight + 0.5) {
+      throw new Error(
+        `[${label}] #publish-now-control clipped outside viewport on paginated list: ${JSON.stringify(audit.publishRect)}`
+      );
+    }
+    if (audit.helpRect.top < 0 || audit.helpRect.bottom > audit.innerHeight + 0.5) {
+      throw new Error(
+        `[${label}] #admin-help-link clipped outside viewport on paginated list: ${JSON.stringify(audit.helpRect)}`
+      );
+    }
+    if (audit.overlapPublishNav > 0 || audit.overlapDockNav > 0) {
+      throw new Error(
+        `[${label}] Overlay dock overlaps nav.pagination-bar: publish=${JSON.stringify(audit.publishRect)}, nav=${JSON.stringify(audit.navRect)}`
+      );
+    }
+    if (audit.overlapHelpNav > 0) {
+      throw new Error(
+        `[${label}] #admin-help-link overlaps nav.pagination-bar: help=${JSON.stringify(audit.helpRect)}, nav=${JSON.stringify(audit.navRect)}`
+      );
+    }
+    if (audit.overlapHelpDock > 0) {
+      throw new Error(
+        `[${label}] #admin-help-link collides with .cms-overlay-dock on paginated list: help=${JSON.stringify(audit.helpRect)}, dock=${JSON.stringify(audit.dockRect)}`
+      );
+    }
+    if (audit.createVisible && (audit.overlapPublishCreate > 0 || !audit.createHitsCreateBtn)) {
+      throw new Error(
+        `[${label}] Create New Entry blocked on paginated list (overlap=${audit.overlapPublishCreate}, hit=${audit.createHitDesc}): publish=${JSON.stringify(audit.publishRect)}, create=${JSON.stringify(audit.createRect)}`
+      );
+    }
+    if (!audit.nextHitsNextBtn) {
+      throw new Error(
+        `[${label}] Next Page button center intercepted by ${audit.nextHitDesc}: next=${JSON.stringify(audit.nextRect)}, publish=${JSON.stringify(audit.publishRect)}`
+      );
+    }
+    if (!audit.rangeHitsNav) {
+      throw new Error(
+        `[${label}] Pagination range label "${audit.rangeText}" center intercepted by ${audit.rangeHitDesc}: range=${JSON.stringify(audit.rangeRect)}, help=${JSON.stringify(audit.helpRect)}`
+      );
+    }
+    if (expectTouchTargets) {
+      if (
+        audit.prevRect.width < 43.5 ||
+        audit.prevRect.height < 43.5 ||
+        audit.nextRect.width < 43.5 ||
+        audit.nextRect.height < 43.5
+      ) {
+        throw new Error(
+          `[${label}] Pagination buttons below 44x44px touch target: prev=${Math.round(audit.prevRect.width)}x${Math.round(audit.prevRect.height)}, next=${Math.round(audit.nextRect.width)}x${Math.round(audit.nextRect.height)}`
+        );
+      }
+    } else if (
+      audit.prevRect.width > 36 ||
+      audit.prevRect.height > 36 ||
+      audit.nextRect.width > 36 ||
+      audit.nextRect.height > 36
+    ) {
+      throw new Error(
+        `[${label}] Desktop fine-pointer pagination buttons unexpectedly enlarged: prev=${Math.round(audit.prevRect.width)}x${Math.round(audit.prevRect.height)}, next=${Math.round(audit.nextRect.width)}x${Math.round(audit.nextRect.height)}`
+      );
+    }
+    if (audit.scrollWidth > audit.innerWidth + 1) {
+      throw new Error(
+        `[${label}] Horizontal overflow on paginated collection list: scrollWidth=${audit.scrollWidth} > innerWidth=${audit.innerWidth}`
+      );
+    }
+    if (pageErrors.length > 0) {
+      throw new Error(
+        `[${label}] Uncaught page errors on paginated collection list: ${pageErrors.join("; ")}`
+      );
+    }
+
+    console.log(
+      `  ✓ ${label}: paginated collection-list overlays clear nav.pagination-bar ("${audit.rangeText}", 0px overlap, Next Page=${Math.round(audit.nextRect.width)}x${Math.round(audit.nextRect.height)}px, Previous Page=${Math.round(audit.prevRect.width)}x${Math.round(audit.prevRect.height)}px, hit-tests passed)`
+    );
+  } finally {
+    await page.close();
+  }
+}
+
+async function verifyJournalSwitchSidebarAndPreview(browser, baseUrl, baseTree) {
+  const rawContent = JSON.parse(
+    fs.readFileSync(path.join(ROOT_DIR, CONTENT_MOCK_FILE.fixturePath), "utf8")
+  );
+  const viewports = [
+    { name: "desktop-1280x800", viewport: { width: 1280, height: 800 }, isDesktop: true },
+    { name: "mobile-360x640", viewport: MOTO_G5_PORTRAIT, isDesktop: false }
+  ];
+
+  for (const enableJournal of [false, true]) {
+    const contentDoc = {
+      ...rawContent,
+      site: {
+        ...(rawContent.site || {}),
+        enableJournal
+      }
+    };
+    const contentText = JSON.stringify(contentDoc, null, 2);
+    const contentBuf = Buffer.from(contentText, "utf8");
+    const contentSha = crypto.createHash("sha1").update(contentBuf).digest("hex");
+    const tree = baseTree.map((entry) =>
+      entry.path === CONTENT_REPO_PATH
+        ? { ...entry, sha: contentSha, size: contentBuf.length, text: contentText }
+        : entry
+    );
+
+    for (const vp of viewports) {
+      const page = await browser.newPage();
+      await page.setRequestInterception(true);
+      installGitHubMock(page, tree, {
+        commitOid: enableJournal ? "journalon1234" : "journaloff1234",
+        contentJsonOverride: contentText
+      });
+      await page.setViewport(vp.viewport);
+      await page.evaluateOnNewDocument(() => {
+        localStorage.setItem(
+          "sveltia-cms.user",
+          JSON.stringify({
+            backendName: "github",
+            login: "savanna",
+            token: "gho_test_token"
+          })
+        );
+      });
+
+      try {
+        await page.goto(`${baseUrl}/admin/index.html#/collections`, {
+          waitUntil: "networkidle2",
+          timeout: 25000
+        });
+        await page.waitForFunction(
+          () => document.querySelectorAll('div[role="treeitem"][data-label]').length > 0,
+          { timeout: 15000 }
+        );
+        await new Promise((r) => setTimeout(r, 400));
+
+        const sidebarState = await page.evaluate(() => {
+          const rows = Array.from(document.querySelectorAll('div[role="treeitem"][data-label]'));
+          const clean = (s) => (s || "").replace(/[⁨⁩]/g, "").trim();
+          const journalRow = rows.find((el) => clean(el.getAttribute("data-label")) === "Journal");
+          const journalVisible = journalRow
+            ? window.getComputedStyle(journalRow).display !== "none" &&
+              journalRow.getBoundingClientRect().width > 0 &&
+              journalRow.getBoundingClientRect().height > 0
+            : false;
+
+          const controls = Array.from(
+            document.querySelectorAll(
+              'button, a[role="tab"], [role="menuitem"], [role="button"], [role="tab"]'
+            )
+          );
+          const shopBtn = controls.find(
+            (el) => clean(el.getAttribute("aria-label") || el.textContent) === "Shop & Pages"
+          );
+          return {
+            foundJournalRow: Boolean(journalRow),
+            journalVisible,
+            shopTitle: shopBtn ? shopBtn.getAttribute("title") || "" : null
+          };
+        });
+
+        if (!sidebarState.foundJournalRow) {
+          throw new Error(
+            `[${vp.name} enableJournal=${enableJournal}] Expected div[role="treeitem"][data-label="Journal"] in Sveltia sidebar`
+          );
+        }
+        if (sidebarState.journalVisible !== enableJournal) {
+          throw new Error(
+            `[${vp.name} enableJournal=${enableJournal}] Expected Journal row visible=${enableJournal}, got ${sidebarState.journalVisible}`
+          );
+        }
+        if (sidebarState.shopTitle !== null) {
+          const hasJournalPosts = sidebarState.shopTitle.includes("journal posts");
+          if (hasJournalPosts !== enableJournal) {
+            throw new Error(
+              `[${vp.name} enableJournal=${enableJournal}] Shop & Pages tooltip mismatch: "${sidebarState.shopTitle}"`
+            );
+          }
+        } else if (vp.isDesktop) {
+          throw new Error(
+            `[${vp.name} enableJournal=${enableJournal}] Expected Shop & Pages button on desktop`
+          );
+        }
+
+        if (vp.isDesktop) {
+          await navigateHash(page, "#/collections/_singletons/entries/content");
+          await page.waitForFunction(
+            () => {
+              const f = document.querySelector("iframe");
+              return (
+                f &&
+                f.contentDocument &&
+                f.contentDocument.querySelector('[data-flag-key="enableJournal"]') &&
+                f.contentDocument.querySelector('[data-content-section="journal"]')
+              );
+            },
+            { timeout: 15000 }
+          );
+          await new Promise((r) => setTimeout(r, 300));
+
+          const previewState = await page.evaluate(() => {
+            const doc = document.querySelector("iframe").contentDocument;
+            const flagEl = doc.querySelector('[data-flag-key="enableJournal"]');
+            const journalCard = doc.querySelector('[data-content-section="journal"]');
+            const banner = journalCard
+              ? journalCard.querySelector('.cms-banner-bar.cms-banner-draft[role="status"]')
+              : null;
+            return {
+              flagOn: flagEl ? flagEl.getAttribute("data-flag-on") : null,
+              flagMuted: flagEl ? flagEl.classList.contains("is-muted") : false,
+              hasBanner: Boolean(banner),
+              bannerText: banner ? banner.textContent.trim() : ""
+            };
+          });
+
+          if (previewState.flagOn !== String(enableJournal)) {
+            throw new Error(
+              `[enableJournal=${enableJournal}] Expected Journal (Blog) data-flag-on="${enableJournal}", got "${previewState.flagOn}"`
+            );
+          }
+          if (previewState.flagMuted !== !enableJournal) {
+            throw new Error(
+              `[enableJournal=${enableJournal}] Expected Journal (Blog) is-muted=${!enableJournal}, got ${previewState.flagMuted}`
+            );
+          }
+          if (previewState.hasBanner !== !enableJournal) {
+            throw new Error(
+              `[enableJournal=${enableJournal}] Expected Journal Page off-state banner=${!enableJournal}, got ${previewState.hasBanner}`
+            );
+          }
+          if (
+            !enableJournal &&
+            !previewState.bannerText.includes("Site · Show the Journal (blog)")
+          ) {
+            throw new Error(
+              `[enableJournal=false] Unexpected Journal Page off-state banner text: "${previewState.bannerText}"`
+            );
+          }
+        }
+      } finally {
+        await page.close();
+      }
+    }
+  }
+  console.log(
+    "  ✓ Journal switch parity verified on desktop (1280x800) & mobile (360x640) for enableJournal=false and true"
+  );
+}
+
 async function run() {
   console.log("Starting Sveltia CMS Mobile Typography & 44px Touch Targets Browser Test...");
   const tree = buildMockTree();
@@ -2389,6 +3381,8 @@ async function run() {
 
     await verifyMobileViewport(browser, baseUrl, tree, { width: 375, height: 812 });
     await verifyMobileViewport(browser, baseUrl, tree, { width: 390, height: 844 });
+    await verifyMobileViewport(browser, baseUrl, tree, MOTO_G5_PORTRAIT);
+    await verifyMobileViewport(browser, baseUrl, tree, MOTO_G5_LANDSCAPE);
     await verifyCollectionListPublishDockClearance(browser, baseUrl, tree, {
       width: 375,
       height: 812
@@ -2397,6 +3391,10 @@ async function run() {
       width: 667,
       height: 375
     });
+    await verifyCollectionListPublishDockClearance(browser, baseUrl, tree, MOTO_G5_PORTRAIT);
+    await verifyCollectionListPublishDockClearance(browser, baseUrl, tree, MOTO_G5_LANDSCAPE);
+    await verifyFulfillmentMobileErgonomics(browser, baseUrl, tree, MOTO_G5_PORTRAIT);
+    await verifyFulfillmentMobileErgonomics(browser, baseUrl, tree, MOTO_G5_LANDSCAPE);
     await verifyCoarseTabletOverlays(browser, baseUrl, tree, {
       width: 768,
       height: 1024,
@@ -2416,8 +3414,57 @@ async function run() {
       isMobile: true
     });
     await verifyLandscapePhoneDockAndDialog(browser, baseUrl, tree);
+    await verifyLandscapePhoneDockAndDialog(browser, baseUrl, tree, MOTO_G5_LANDSCAPE);
     await verifyLandscapeTouchOverlays(browser, baseUrl, tree);
     await verifyDesktopBaseline(browser, baseUrl, tree);
+    await verifyJournalSwitchSidebarAndPreview(browser, baseUrl, tree);
+
+    const paginatedTree = buildPaginatedMockTree(tree, 28);
+    await verifyPaginatedCollectionListOverlays(browser, baseUrl, paginatedTree, MOTO_G5_PORTRAIT, {
+      expectTouchTargets: true
+    });
+    await verifyPaginatedCollectionListOverlays(
+      browser,
+      baseUrl,
+      paginatedTree,
+      { width: 375, height: 812, isMobile: true, hasTouch: true },
+      { expectTouchTargets: true }
+    );
+    await verifyPaginatedCollectionListOverlays(
+      browser,
+      baseUrl,
+      paginatedTree,
+      MOTO_G5_LANDSCAPE,
+      { expectTouchTargets: true }
+    );
+    await verifyPaginatedCollectionListOverlays(
+      browser,
+      baseUrl,
+      paginatedTree,
+      { width: 768, height: 1024, hasTouch: true, isMobile: true },
+      { expectTouchTargets: true }
+    );
+    await verifyPaginatedCollectionListOverlays(
+      browser,
+      baseUrl,
+      paginatedTree,
+      { width: 820, height: 1180, hasTouch: true, isMobile: true },
+      { expectTouchTargets: true }
+    );
+    await verifyPaginatedCollectionListOverlays(
+      browser,
+      baseUrl,
+      paginatedTree,
+      { width: 1024, height: 768, hasTouch: true, isMobile: true },
+      { expectTouchTargets: true }
+    );
+    await verifyPaginatedCollectionListOverlays(
+      browser,
+      baseUrl,
+      paginatedTree,
+      { width: 1280, height: 800 },
+      { expectTouchTargets: false }
+    );
 
     console.log("All CMS mobile typography & 44px touch-target checks passed.");
   } finally {

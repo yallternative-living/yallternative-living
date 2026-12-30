@@ -587,4 +587,4 @@
 
   if (root) root.YL_JOURNAL_ENGINE = makeJournalEngine;
   if (typeof module !== "undefined" && module.exports) module.exports = makeJournalEngine;
-})(typeof window !== "undefined" ? window : typeof globalThis !== "undefined" ? globalThis : null);
+})(typeof window !== "undefined" ? window : globalThis);

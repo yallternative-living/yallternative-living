@@ -5,6 +5,7 @@
 
 const fs = require("fs");
 const path = require("path");
+const yaml = require("js-yaml");
 const { generateMerchantFeed } = require("./build-site-data.js");
 const { wrapLines } = require("./generate-og-cards.js");
 
@@ -178,7 +179,104 @@ assert(
   Array.isArray(manifest.categories) && manifest.categories.includes("shopping"),
   "manifest sets shopping category"
 );
-assert(fs.existsSync(path.join(ROOT, ".github/dependabot.yml")), ".github/dependabot.yml exists");
+const dependabotPath = path.join(ROOT, ".github/dependabot.yml");
+assert(fs.existsSync(dependabotPath), ".github/dependabot.yml exists");
+const dependabot = yaml.load(fs.readFileSync(dependabotPath, "utf8"));
+assert(
+  dependabot && dependabot.version === 2 && Array.isArray(dependabot.updates),
+  ".github/dependabot.yml parses as valid Dependabot v2 config with updates array"
+);
+const npmUpdate = (dependabot.updates || []).find((u) => u["package-ecosystem"] === "npm");
+const actionsUpdate = (dependabot.updates || []).find(
+  (u) => u["package-ecosystem"] === "github-actions"
+);
+assert(Boolean(npmUpdate), ".github/dependabot.yml defines an npm update entry");
+assert(Boolean(actionsUpdate), ".github/dependabot.yml defines a github-actions update entry");
+
+if (npmUpdate) {
+  assert(
+    npmUpdate.schedule &&
+      npmUpdate.schedule.interval === "weekly" &&
+      npmUpdate.schedule.day === "monday",
+    "npm Dependabot entry preserves weekly Monday schedule"
+  );
+  assert(
+    npmUpdate["commit-message"] && npmUpdate["commit-message"].prefix === "chore(deps)",
+    "npm Dependabot entry preserves chore(deps) commit prefix"
+  );
+  assert(
+    Array.isArray(npmUpdate.labels) && npmUpdate.labels.includes("dependencies"),
+    "npm Dependabot entry preserves dependencies label"
+  );
+  assert(
+    npmUpdate.cooldown && npmUpdate.cooldown["default-days"] === 7,
+    "npm Dependabot entry configures a 7-day cooldown"
+  );
+  const npmGroups =
+    npmUpdate.groups && typeof npmUpdate.groups === "object" ? Object.values(npmUpdate.groups) : [];
+  assert(
+    npmGroups.length > 0 &&
+      npmGroups.some(
+        (g) =>
+          g &&
+          g["dependency-type"] === "development" &&
+          Array.isArray(g["update-types"]) &&
+          g["update-types"].includes("minor") &&
+          g["update-types"].includes("patch") &&
+          !g["update-types"].includes("major")
+      ),
+    "npm Dependabot entry groups minor/patch devDependencies while keeping major updates ungrouped"
+  );
+  assert(
+    Array.isArray(npmUpdate.ignore) &&
+      npmUpdate.ignore.some(
+        (rule) =>
+          rule &&
+          rule["dependency-name"] === "@sveltia/cms" &&
+          Array.isArray(rule["update-types"]) &&
+          rule["update-types"].includes("version-update:semver-minor") &&
+          rule["update-types"].includes("version-update:semver-patch")
+      ),
+    "npm Dependabot entry ignores routine @sveltia/cms minor/patch updates"
+  );
+}
+
+if (actionsUpdate) {
+  assert(
+    actionsUpdate.schedule &&
+      actionsUpdate.schedule.interval === "weekly" &&
+      actionsUpdate.schedule.day === "monday",
+    "github-actions Dependabot entry preserves weekly Monday schedule"
+  );
+  assert(
+    actionsUpdate["commit-message"] && actionsUpdate["commit-message"].prefix === "chore(ci)",
+    "github-actions Dependabot entry preserves chore(ci) commit prefix"
+  );
+  assert(
+    Array.isArray(actionsUpdate.labels) && actionsUpdate.labels.includes("dependencies"),
+    "github-actions Dependabot entry preserves dependencies label"
+  );
+  assert(
+    actionsUpdate.cooldown && actionsUpdate.cooldown["default-days"] === 7,
+    "github-actions Dependabot entry configures a 7-day cooldown"
+  );
+  const actionGroups =
+    actionsUpdate.groups && typeof actionsUpdate.groups === "object"
+      ? Object.values(actionsUpdate.groups)
+      : [];
+  assert(
+    actionGroups.length > 0 &&
+      actionGroups.some(
+        (g) =>
+          g &&
+          Array.isArray(g["update-types"]) &&
+          g["update-types"].includes("minor") &&
+          g["update-types"].includes("patch") &&
+          !g["update-types"].includes("major")
+      ),
+    "github-actions Dependabot entry groups minor/patch action updates while keeping major updates ungrouped"
+  );
+}
 
 if (passed === 0) {
   console.error("track-d-upgrades.test.js: 0 assertions ran!");

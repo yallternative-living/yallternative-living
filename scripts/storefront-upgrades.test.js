@@ -141,10 +141,14 @@ Object.defineProperty(global, "crypto", {
 const productsJson = JSON.parse(
   fs.readFileSync(path.join(ROOT, "scripts/fixtures/catalog/products.json"), "utf8")
 );
+const eventsJson = JSON.parse(
+  fs.readFileSync(path.join(ROOT, "scripts/fixtures/catalog/events.json"), "utf8")
+);
 const contentJson = JSON.parse(
   fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8")
 );
 mockWindow.YL_PRODUCTS = structuredClone(productsJson);
+mockWindow.YL_EVENTS = structuredClone(eventsJson);
 mockWindow.YL_CONTENT = structuredClone(contentJson);
 require(path.join(ROOT, "scripts/fixtures/catalog/search-data.js"));
 
@@ -647,7 +651,7 @@ async function run() {
         "includes compliance notice"
       );
 
-      // 2. get_product_details
+      // 2. get_product_details (direct fixture object)
       const prodRes = byName.get_product_details.execute({ productId: "frankincense-salve" });
       assert.strictEqual(prodRes.id, "frankincense-salve");
       assert(Array.isArray(prodRes.ingredients) && prodRes.ingredients.length > 0);
@@ -656,6 +660,34 @@ async function run() {
       assert.strictEqual(prodRes.inStock, true);
       const missingProd = byName.get_product_details.execute({ productId: "nope-not-real" });
       assert(missingProd.error, "missing product returns error");
+
+      // 2b. get_product_details with stripped YL_PRODUCTS + lazy YL_PRODUCT_DETAILS
+      const buildSiteData = require("./build-site-data.js");
+      const strippedCatalog = buildSiteData.projectClientCatalog(productsJson);
+      const lazyDetails = buildSiteData.projectProductDetails(productsJson);
+      const prevProducts = envWin.YL_PRODUCTS;
+      const prevDetails = envWin.YL_PRODUCT_DETAILS;
+      try {
+        envWin.YL_PRODUCTS = strippedCatalog;
+        envWin.YL_PRODUCT_DETAILS = lazyDetails;
+        const lazyRes = byName.get_product_details.execute({ productId: "frankincense-salve" });
+        assert.strictEqual(
+          lazyRes.storage,
+          prodRes.storage,
+          "get_product_details reads storage from window.YL_PRODUCT_DETAILS when omitted from YL_PRODUCTS"
+        );
+        delete envWin.YL_PRODUCT_DETAILS;
+        const offlineRes = byName.get_product_details.execute({ productId: "frankincense-salve" });
+        assert.strictEqual(
+          offlineRes.storage,
+          "",
+          "get_product_details falls back to empty string when YL_PRODUCT_DETAILS is unavailable"
+        );
+      } finally {
+        envWin.YL_PRODUCTS = prevProducts;
+        if (prevDetails === undefined) delete envWin.YL_PRODUCT_DETAILS;
+        else envWin.YL_PRODUCT_DETAILS = prevDetails;
+      }
 
       // 3. add_to_cart validation & variant enforcement + get_cart
       YLCart.clear();
@@ -756,11 +788,12 @@ async function run() {
       try {
         mockWindow.YL_SEARCH_INDEX = {
           version: "test-fuzzy",
-          products: realIndex.products,
+          products: realIndex.products.map((p) => Object.assign({}, p, { autoKeywords: [] })),
           journal: [],
           events: [],
           faq: [],
           synonyms: {},
+          autoSynonyms: {},
           medicalQueryTerms: realIndex.medicalQueryTerms
         };
         mainJs._resetState();
@@ -1253,6 +1286,33 @@ async function run() {
       "includes Allergens & Sensitivities row"
     );
     assert(html.includes("Formula"), "includes Formula row");
+
+    // Verify stripped product + window.YL_PRODUCT_DETAILS renders identical scent notes,
+    // and missing YL_PRODUCT_DETAILS falls back cleanly to p.scent
+    const buildSiteDataForCompare = require("./build-site-data.js");
+    const strippedSalve = { ...salve };
+    delete strippedSalve.scentProfile;
+    const prevCompareDetails = mockWindow.YL_PRODUCT_DETAILS;
+    try {
+      mockWindow.YL_PRODUCT_DETAILS = buildSiteDataForCompare.projectProductDetails(productsJson);
+      const lazyCompareHtml = mainJs.renderCompareTableHtml([strippedSalve, tank, gift]);
+      assert.strictEqual(
+        lazyCompareHtml,
+        html,
+        "renderCompareTableHtml reads scentProfile from window.YL_PRODUCT_DETAILS identically"
+      );
+      delete mockWindow.YL_PRODUCT_DETAILS;
+      const offlineCompareHtml = mainJs.renderCompareTableHtml([strippedSalve]);
+      assert(
+        offlineCompareHtml.includes(
+          buildSiteDataForCompare.escapeHtml(salve.scent || "Unscented / N/A")
+        ) && !offlineCompareHtml.includes("yl-compare-notes"),
+        "renderCompareTableHtml falls back cleanly to p.scent when YL_PRODUCT_DETAILS is unavailable"
+      );
+    } finally {
+      if (prevCompareDetails === undefined) delete mockWindow.YL_PRODUCT_DETAILS;
+      else mockWindow.YL_PRODUCT_DETAILS = prevCompareDetails;
+    }
 
     // Multi-variant buyable products emit select controls + cart custom1 attrs
     assert(

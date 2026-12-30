@@ -27,52 +27,119 @@
  *     slice of the pages (see sliceUnits; the runner passes A11Y_SHARD).
  *   - Suites that drive Playwright are pinned to shard 1, the only shard whose
  *     runner installs the Playwright engines and the system libraries WebKit
- *     needs.
+ *     needs. Shard 1 also pays a fixed Playwright cache + install setup cost
+ *     (PLAYWRIGHT_SETUP_WALL_SECONDS) before the test step starts, so
+ *     planShards() pre-loads shard 1 with that wall-clock offset scaled by
+ *     POOL_WORKERS.
+ *
+ * Suites in SERIAL_SUITES run alone (maxWorkers: 1) after the parallel pool
+ * finishes, so each second of serial runtime adds 1s of wall-clock time
+ * (POOL_WORKERS parallel suite-seconds) to its shard.
  *
  * Everything else is packed longest-first into whichever shard is lightest.
- * SUITE_SECONDS is only a balancing hint: a suite missing from it, or a stale
- * number, makes the shards uneven, never incomplete.
+ * Every discovered integration suite must have a positive entry in
+ * SUITE_SECONDS; scripts/integration-shards.test.js fails `npm test` on any
+ * missing or stale key so weights cannot silently drift to the fallback.
  */
 
-/* Wall-clock seconds per suite, read off the CI run of 2026-12-10 (four
-   workers on ubuntu-latest). Refresh from a run's "--- file (12.34s) ---"
-   lines when the shards drift apart. */
+/* Wall-clock seconds per suite, calibrated on 2026-12-29 across a four-worker
+   pool (matching ubuntu-latest's four-core runner). Refresh from a CI run's
+   "--- file (12.34s) ---" lines when the shards drift apart. */
 const SUITE_SECONDS = {
-  "a11y-check.js": 228,
-  "text-layout.browser.test.js": 127,
-  "puppeteer_tests.js": 95,
-  "extended_qa_test.js": 68,
-  "challenger-m2-verification.browser.test.js": 56,
-  "m4-adversarial-challenger.browser.test.js": 48,
-  "reveal-check.js": 47,
-  "gift-card-layout.browser.test.js": 43,
-  "shop-audit-fixes.browser.test.js": 40,
-  "cart-drawer-layout.browser.test.js": 35,
-  "translation-privacy-flow.browser.test.js": 31,
-  "security_stress_test.js": 30,
-  "promo-code-drawer.browser.test.js": 30,
-  "challenger-search-interaction.browser.test.js": 29,
+  "a11y-check.js": 306,
+  "cms-editor-mobile-usability.browser.test.js": 182,
+  "cart-drawer-layout.browser.test.js": 172,
+  "pdp-buy-box.browser.test.js": 170,
+  "text-layout.browser.test.js": 161,
+  "shop-grid-ux.browser.test.js": 130,
+  "puppeteer_tests.js": 81,
+  "extended_qa_test.js": 79,
+  "mobile-variant-select-font-size.browser.test.js": 76,
+  "challenger-m2-verification.browser.test.js": 71,
+  "gift-card-layout.browser.test.js": 65,
+  "thank-you-page.browser.test.js": 60,
+  "cms-new-entry-unsaved-guard.browser.test.js": 56,
+  "quiz-flow.browser.test.js": 54,
+  "orders-page.browser.test.js": 53,
+  "promo-code-drawer.browser.test.js": 48,
+  "post-purchase-live-audit.browser.test.js": 47,
+  "m4-adversarial-challenger.browser.test.js": 46,
+  "reveal-check.js": 43,
+  "translation-privacy-flow.browser.test.js": 41,
+  "cart-entry-points.browser.test.js": 40,
+  "a11y-focus-live.browser.test.js": 39,
+  "challenger1-translation-adversarial.browser.test.js": 34,
+  "loyalty-otp.browser.test.js": 32,
+  "modal-cart-handoff.browser.test.js": 32,
+  "challenger-search-interaction.browser.test.js": 31,
+  "compare-modal-layout.browser.test.js": 30,
+  "custom-box-mobile-sticky.browser.test.js": 28,
+  "shop-audit-fixes.browser.test.js": 28,
+  "mobile-touch-targets.browser.test.js": 27,
+  "pdp-bundles.browser.test.js": 26,
+  "test-challenger2-m3-m4-adversarial.browser.test.js": 26,
+  "gift-card-eastern-cart.browser.test.js": 25,
+  "security_stress_test.js": 25,
   "gift-set-variants.browser.test.js": 24,
   "m2-search-variant-adversarial.browser.test.js": 23,
-  "test-challenger2-m3-m4-adversarial.browser.test.js": 21,
-  "test-challenger2-adversarial.browser.test.js": 20,
-  "test-challenger-final-r3.browser.test.js": 18,
-  "test-m2-ugc-strip.js": 16,
+  "mobile-shop-layout.browser.test.js": 23,
+  "test-challenger-final-r3.browser.test.js": 22,
+  "test-challenger2-adversarial.browser.test.js": 22,
+  "i18n-five-flows.browser.test.js": 18,
+  "safety-report.browser.test.js": 18,
+  "cms-preview.browser.test.js": 17,
+  "live-stock.browser.test.js": 17,
+  "test-m2-ugc-strip.js": 17,
+  "welcome.browser.test.js": 17,
+  "express-checkout-pdp.browser.test.js": 16,
+  "wishlist-drawer-layout.browser.test.js": 16,
+  "gift-receipt.browser.test.js": 15,
+  "pdp-mobile-touch-type-floor.browser.test.js": 15,
   "challenger-adversarial-suite.browser.test.js": 14,
-  "challenger1-translation-adversarial.browser.test.js": 14,
-  "orders-page.browser.test.js": 14,
-  "cms-preview.browser.test.js": 11,
-  "minified-build.browser.test.js": 11,
-  "challenger-r2-r5-adversarial.browser.test.js": 11,
-  "medical-query-router.browser.test.js": 10
+  "medical-query-router.browser.test.js": 14,
+  "referrals-ui.browser.test.js": 14,
+  "challenger-r2-r5-adversarial.browser.test.js": 12,
+  "events-market-alert.browser.test.js": 12,
+  "minified-build.browser.test.js": 12,
+  "announcement-bar-crowding.browser.test.js": 10,
+  "challenger-m3-stress.browser.test.js": 10,
+  "recently-viewed.browser.test.js": 10,
+  "per-size-stock.browser.test.js": 9,
+  "shop-pdp-live-audit.browser.test.js": 9,
+  "admin-help-mobile-ergonomics.browser.test.js": 8,
+  "free-salve-promo.browser.test.js": 8,
+  "ritual-variant-pickers.browser.test.js": 8,
+  "translator-lazy-locales.browser.test.js": 8,
+  "review-photo-tray.browser.test.js": 14,
+  "shop-hydration-lcp.browser.test.js": 7,
+  "translator-script-order.browser.test.js": 7,
+  "footer-mobile-layout.browser.test.js": 6,
+  "challenger-m4-stress.browser.test.js": 3,
+  "faq-filter.browser.test.js": 3
 };
 const DEFAULT_SUITE_SECONDS = 15;
+
+/* Parallel worker cap on CI (ubuntu-latest has 4 cores; run-integration-tests.js
+   caps maxWorkers at 4). Used to convert wall-clock overhead and serial suite
+   seconds into equivalent parallel suite-seconds. */
+const POOL_WORKERS = 4;
+
+/* Median wall-clock seconds spent on Playwright cache restore + install on
+   PLAYWRIGHT_SHARD across 10 completed QA checks runs (2026-12-29). */
+const PLAYWRIGHT_SETUP_WALL_SECONDS = 32;
 
 /* The suite every shard runs a slice of. */
 const SPLIT_SUITE = "a11y-check.js";
 
 /* The shard whose runner has the Playwright engines. */
 const PLAYWRIGHT_SHARD = 1;
+
+/* Suites that enforce wall-clock SLA budgets (e.g., smoke-test < 3000ms median
+   on CI) measure CPU contention rather than code speed when run concurrently
+   with three headless browser suites on a 4-core runner. Run them serially
+   with maxWorkers: 1 after the parallel pool finishes. Exported as the single
+   source of truth for both the planner and run-integration-tests.js. */
+const SERIAL_SUITES = new Set(["test-challenger2-m3-m4-adversarial.browser.test.js"]);
 
 /**
  * Parses "2/3" into { index: 2, total: 3 }. Anything else throws: a shard
@@ -115,20 +182,61 @@ function secondsFor(file) {
   return Object.hasOwn(SUITE_SECONDS, file) ? SUITE_SECONDS[file] : DEFAULT_SUITE_SECONDS;
 }
 
+function effectiveWeightFor(file, serialSet) {
+  const secs = secondsFor(file);
+  return serialSet.has(file) ? secs * POOL_WORKERS : secs;
+}
+
+/**
+ * Estimates a planned shard's effective load in equivalent parallel
+ * suite-seconds, matching the model planShards() optimizes:
+ *   - split suite (`a11y-check.js`): SUITE_SECONDS / total
+ *   - serial post-pool suite: SUITE_SECONDS * POOL_WORKERS
+ *   - parallel suite: SUITE_SECONDS
+ *   - Playwright cache + install overhead on PLAYWRIGHT_SHARD (when total > 1
+ *     and Playwright suites are present): PLAYWRIGHT_SETUP_WALL_SECONDS * POOL_WORKERS
+ * Dividing by POOL_WORKERS yields estimated wall-clock seconds.
+ * @param {!Array<string>} bin
+ * @param {{total: number, shardIndex: number, hasPlaywrightSetup?: boolean, serialSuites?: !Iterable<string>}} opts
+ * @return {number}
+ */
+function estimateShardLoad(bin, opts) {
+  const total = opts.total;
+  const serial = opts.serialSuites ? new Set(opts.serialSuites) : SERIAL_SUITES;
+  let load = 0;
+  if (
+    opts.hasPlaywrightSetup &&
+    total > 1 &&
+    opts.shardIndex === Math.min(PLAYWRIGHT_SHARD, total)
+  ) {
+    load += PLAYWRIGHT_SETUP_WALL_SECONDS * POOL_WORKERS;
+  }
+  for (const file of bin) {
+    if (file === SPLIT_SUITE) {
+      load += secondsFor(file) / total;
+    } else {
+      load += effectiveWeightFor(file, serial);
+    }
+  }
+  return load;
+}
+
 /**
  * Plans every shard at once. Deterministic for a given suite list, so each
  * runner arrives at the same answer on its own.
  * @param {!Array<string>} suites Every suite, as the runner lists them.
  * @param {number} total Number of shards.
  * @param {!Array<string>=} playwrightSuites Suites that need Playwright.
+ * @param {!Iterable<string>=} serialSuites Suites run serially after the pool.
  * @return {!Array<!Array<string>>} One list per shard; [0] is shard 1.
  */
-function planShards(suites, total, playwrightSuites) {
+function planShards(suites, total, playwrightSuites, serialSuites) {
   if (!Number.isInteger(total) || total < 1) throw new Error(`Bad shard count: ${total}`);
   if (new Set(suites).size !== suites.length) {
     throw new Error("The suite list names a suite twice; a shard plan needs each one once.");
   }
   const pinned = new Set(playwrightSuites || []);
+  const serial = serialSuites === undefined ? SERIAL_SUITES : new Set(serialSuites);
   const bins = Array.from({ length: total }, () => []);
   const load = new Array(total).fill(0);
 
@@ -139,23 +247,30 @@ function planShards(suites, total, playwrightSuites) {
     }
   }
   const pinnedBin = Math.min(PLAYWRIGHT_SHARD, total) - 1;
+  if (total > 1 && pinned.size > 0) {
+    load[pinnedBin] += PLAYWRIGHT_SETUP_WALL_SECONDS * POOL_WORKERS;
+  }
   const rest = [];
   suites.forEach((file) => {
     if (file === SPLIT_SUITE) return;
     if (pinned.has(file)) {
       bins[pinnedBin].push(file);
-      load[pinnedBin] += secondsFor(file);
+      load[pinnedBin] += effectiveWeightFor(file, serial);
     } else {
       rest.push(file);
     }
   });
   rest
-    .sort((a, b) => secondsFor(b) - secondsFor(a) || (a < b ? -1 : a > b ? 1 : 0))
+    .sort(
+      (a, b) =>
+        effectiveWeightFor(b, serial) - effectiveWeightFor(a, serial) ||
+        (a < b ? -1 : a > b ? 1 : 0)
+    )
     .forEach((file) => {
       let lightest = 0;
       for (let i = 1; i < total; i++) if (load[i] < load[lightest]) lightest = i;
       bins[lightest].push(file);
-      load[lightest] += secondsFor(file);
+      load[lightest] += effectiveWeightFor(file, serial);
     });
   return bins;
 }
@@ -177,10 +292,14 @@ function sliceUnits(units, shard) {
 
 module.exports = {
   SUITE_SECONDS,
+  POOL_WORKERS,
+  PLAYWRIGHT_SETUP_WALL_SECONDS,
   SPLIT_SUITE,
   PLAYWRIGHT_SHARD,
+  SERIAL_SUITES,
   parseShard,
   shardFrom,
+  estimateShardLoad,
   planShards,
   sliceUnits
 };

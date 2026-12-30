@@ -51,8 +51,9 @@
       <section id="signin">
         <h2>Signing in</h2>
         <p>
-          Tap <b>Sign In Using Access Token</b> and paste your saved access key — or tap
-          <b>Sign In with GitHub</b> to log in with your GitHub account.
+          Tap <b>Sign In with GitHub</b> to log in with your GitHub account — or use
+          <b>Sign In Using Access Token</b> with your saved access key as a backup option if GitHub
+          sign-in is unavailable.
         </p>
       </section>
 
@@ -104,12 +105,15 @@
         </p>
         <ul>
           <li>
-            A live warning banner appears in the bottom-right corner if you type one in any open
-            field across the editor (collapsed sections are checked once opened).
+            A live banner appears in the bottom-right corner if you type one in any open field
+            across the editor (collapsed sections are checked once opened). It flags both advisory
+            phrases and save-blocking terms.
           </li>
           <li>
-            For most phrases, you can dismiss it while drafting and still save — except
-            "prescription" and "prescriptions", which hard-block saving until you rephrase them.
+            For advisory phrases, you can dismiss it while drafting and still save — except
+            save-blocking terms like "prescription" and "prescriptions" in any text field, or
+            restricted words in <b>Extra search words</b>, which hard-block saving until you remove
+            or rephrase them.
           </li>
           <li>If something slips through, you'll get an email with other ways to say it.</li>
         </ul>
@@ -224,11 +228,12 @@
       <section id="promo">
         <h2>Promo codes</h2>
         <p>
-          These are made in Stripe. Open <b>Orders &amp; Fulfillment</b>, open <b>More</b>, and
-          press <b>Stripe Coupons</b>. Create a coupon for the discount, then add a promotion code
-          to it: that's the word customers type. Let it apply to the whole order, because codes
-          limited to certain products don't work here. Promo codes stack with up to 5 gift cards at
-          checkout, and never discount gift-card purchases or shipping.
+          These are made in Stripe. Open <b>Orders &amp; Fulfillment</b> and select
+          <b>Stripe Coupons</b> in the header bar (on narrow or short screens, open <b>More</b>
+          first to find <b>Stripe Coupons</b>). Create a coupon for the discount, then add a
+          promotion code to it: that's the word customers type. Let it apply to the whole order,
+          because codes limited to certain products don't work here. Promo codes stack with up to 5
+          gift cards at checkout, and never discount gift-card purchases or shipping.
         </p>
       </section>
 
@@ -271,8 +276,11 @@
           approved snapshots under <b>Customer photos</b>.
         </p>
         <p>
-          Write a post under <b>Journal</b>. Its web address comes from the first title you save and stays
-          the same, so you can change the title later without breaking links.
+          The <b>Journal</b> is off by default and hidden from the sidebar until you turn on
+          <b>Site · Show the Journal (blog)</b> under <b>Site Settings</b> &rarr;
+          <b>Switches &amp; branding</b>, save, and reload. Once enabled, write a post under
+          <b>Journal</b>. Its web address comes from the first title you save and stays the same, so
+          you can change the title later without breaking links.
         </p>
       </section>
 
@@ -292,8 +300,9 @@
         </p>
         <p>
           For <b>Search keywords</b>, jot down whatever comes to mind — the site adds extra
-          everyday words after you save, and yours always win. Keep medical, condition, or pest
-          words out of both <b>Search keywords</b> and <b>Extra search words</b> (entering them in
+          everyday words after you save, and yours always win. Keep medical, condition, pest, or
+          substantiation words (like "natural", "organic", "clean", or "baby safe") out of both
+          <b>Search keywords</b> and <b>Extra search words</b> (entering them in
           <b>Extra search words</b> blocks saving).
         </p>
         <p>
@@ -315,8 +324,9 @@
         <h2>It didn't publish</h2>
         <p>
           <strong>Before it saves:</strong> the editor checks common mistakes the moment you press
-          <b>Save</b>. If something needs fixing, a banner in the bottom-right corner of the editor
-          blocks the save and tells you what to change — usually one of these:
+          <b>Save</b>. If something needs fixing, the editor highlights each problem field inline
+          with an error message and shows a "Show Errors" toast so you can jump straight to them
+          (with a bottom-right banner as a fallback). Common blockers include:
         </p>
         <ul>
           <li>A new product has no ingredients.</li>
@@ -324,9 +334,9 @@
           <li>Some sizes have a stock number and others don't.</li>
           <li>A sale price is higher than the regular price.</li>
           <li>The word "prescription" or "prescriptions" appears in a text field.</li>
-          <li>A medical, condition, or pest word is in <b>Extra search words</b>.</li>
+          <li>A medical, condition, pest, or substantiation word is in <b>Extra search words</b>.</li>
         </ul>
-        <p>Fix what the banner lists and press <b>Save</b> again.</p>
+        <p>Fix the highlighted fields (or what the banner lists) and press <b>Save</b> again.</p>
         <p>
           <strong>After it saves:</strong> the site runs a full check before your edit goes live. If
           that publish step fails, you'll see a message by the <b>Publish Now</b> button. Nothing is

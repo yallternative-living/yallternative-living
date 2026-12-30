@@ -2,8 +2,9 @@
 
 Copies of `assets/data/products.json`, `assets/data/catalog-config.json`,
 `assets/data/content.json`, `assets/data/events.json`, `assets/js/search-data.js`,
-`assets/data/quiz.json`, `assets/data/site-reviews.json` and the posts in
-`assets/data/journal/`, for suites that test CODE against a realistic catalogue:
+`assets/data/quiz.json`, `assets/data/site-reviews.json`,
+`assets/data/social-feed.json`, sample entries in `assets/data/products/`, and
+the posts in `assets/data/journal/`, for suites that test CODE against a realistic catalogue:
 cart pricing, checkout, CMS previews, gift wrap, free gifts, workshops, event
 deep-links, merchant feeds, search ranking, and the four-question allergen quiz.
 
@@ -13,6 +14,16 @@ deep-links, merchant feeds, search ranking, and the four-question allergen quiz.
 `events.json` keeps fixed future `upcoming` entries alongside `workshops` and
 `past` so calendar, deep-link, and workshop tests stay deterministic even when
 the live schedule has no upcoming dates booked.
+
+`search-data.js` uses the Batch 25 runtime hydration IIFE emitted by
+`scripts/build-site-data.js`, reading `window.YL_PRODUCTS` and
+`window.YL_EVENTS` at load time to hydrate `products` (including bundles) and
+`events` with `productOverlays` and `bundleOverlays`. Any suite that loads
+`scripts/fixtures/catalog/search-data.js` MUST seed `window.YL_PRODUCTS` from
+`scripts/fixtures/catalog/products.json` and `window.YL_EVENTS` from
+`scripts/fixtures/catalog/events.json` first; when those globals are unset,
+`window.YL_SEARCH_INDEX.products` and `window.YL_SEARCH_INDEX.events` evaluate
+to `[]`.
 
 Those suites used to read the live files, with today's prices, toggles, counts,
 and stock written into their assertions. `npm test` is also what

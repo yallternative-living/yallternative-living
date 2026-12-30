@@ -33,7 +33,7 @@
 
   var GIFT_CARD_ID = "yallternative-gift-card";
   var GIFT_CARD_THROTTLED = "Too many attempts, try again in a minute.";
-  var MAX_GIFT_CARDS = 3;
+  var MAX_GIFT_CARDS = 5;
   var TICKET_ID_PREFIX = "ticket-";
   var UNDO_MS = 8000;
   var FALLBACK_PICKUP_LABEL = "Landrum SC Farmers Market (Saturdays 9am-12pm)";
@@ -1315,12 +1315,39 @@
             onSession: onLoyaltySession
           };
         }
+        var loyaltySignInLoadErr = () =>
+          tr(
+            "tpl.cartLoyaltySignInLoadFailed",
+            { unit: loyalty.name },
+            "Could not open " + loyalty.name + " sign-in right now. Try again."
+          );
         if (lvCtx && root.YL_LOYALTY_DRAWER) {
           loyaltyHTML = root.YL_LOYALTY_DRAWER.renderHTML(lvCtx) || "";
-        } else if (lvCtx) {
+        } else if (lvCtx && !state.loyaltyLoading) {
+          state.loyaltyLoading = true;
           loadModule("loyalty-drawer", "YL_LOYALTY_DRAWER").then(
-            (m) => (ordersSess ? m.ensureLoaded(lvCtx) : m.openSignIn(lvCtx)),
-            () => {}
+            (m) => {
+              state.loyaltyLoading = false;
+              if (ordersSess) {
+                if (m && isFn(m.ensureLoaded)) m.ensureLoaded(lvCtx);
+              } else if (m && isFn(m.openSignIn)) {
+                m.openSignIn(lvCtx);
+              } else {
+                state.loyaltySignInOpen = false;
+                state.loyaltyLoadError = loyaltySignInLoadErr();
+                render();
+                if (drawerIsOpen) restoreFooterFocus(".yl-cart-loyalty-signin");
+              }
+            },
+            () => {
+              state.loyaltyLoading = false;
+              if (!ordersSess) {
+                state.loyaltySignInOpen = false;
+                state.loyaltyLoadError = loyaltySignInLoadErr();
+                render();
+                if (drawerIsOpen) restoreFooterFocus(".yl-cart-loyalty-signin");
+              }
+            }
           );
         }
         if (!loyaltyHTML && earnHtml) {
@@ -1341,10 +1368,18 @@
             "</span>" +
             (ordersSess
               ? ""
-              : ' <button type="button" class="yl-cart-loyalty-signin">' +
+              : ' <button type="button" class="yl-cart-loyalty-signin"' +
+                (state.loyaltyLoading ? " disabled" : "") +
+                ">" +
                 escapeHtml(tr("loyalty.signInToRedeem", "Sign in to redeem")) +
                 "</button>") +
-            "</div></div>";
+            "</div>" +
+            (!ordersSess && state.loyaltyLoadError
+              ? '<p class="yl-cart-lv-err" role="alert">' +
+                escapeHtml(state.loyaltyLoadError) +
+                "</p>"
+              : "") +
+            "</div>";
         }
       }
 
@@ -1891,7 +1926,7 @@
        the box on each error (and stays in the form while the card is being
        checked, when Apply is disabled and cannot hold it). */
       var doApplyGC = () => {
-        if (!gcInput) return;
+        if (!gcInput || state.giftCardLoading) return;
         state.giftCardDraft = String(gcInput.value || "");
         var code = state.giftCardDraft.trim().toUpperCase();
         var failGc = (msg, keepFocus) => {
@@ -1944,13 +1979,31 @@
       var loyaltySignInBtn = footQuery(".yl-cart-loyalty-signin");
       if (loyaltySignInBtn) {
         loyaltySignInBtn.addEventListener("click", () => {
+          if (loyaltySignInBtn.disabled || state.loyaltyLoading) return;
           state.loyaltySignInOpen = true;
+          state.loyaltyLoadError = "";
+          var failOpen = () => {
+            state.loyaltyLoading = false;
+            state.loyaltySignInOpen = false;
+            state.loyaltyLoadError = tr(
+              "tpl.cartLoyaltySignInLoadFailed",
+              { unit: loyalty.name },
+              "Could not open " + loyalty.name + " sign-in right now. Try again."
+            );
+            render();
+            if (drawerIsOpen) restoreFooterFocus(".yl-cart-loyalty-signin");
+          };
           var open = (m) => {
-            if (m && typeof m.openSignIn === "function") m.openSignIn({ render });
-            else render();
+            state.loyaltyLoading = false;
+            if (m && isFn(m.openSignIn)) m.openSignIn({ render });
+            else failOpen();
           };
           if (root.YL_LOYALTY_DRAWER) open(root.YL_LOYALTY_DRAWER);
-          else loadModule("loyalty-drawer", "YL_LOYALTY_DRAWER").then(open, () => {});
+          else {
+            state.loyaltyLoading = true;
+            loyaltySignInBtn.disabled = true;
+            loadModule("loyalty-drawer", "YL_LOYALTY_DRAWER").then(open, failOpen);
+          }
         });
       }
 
@@ -2429,7 +2482,7 @@
       var applyBtn = footQuery(".yl-cart-promo-btn");
       var input = footQuery(".yl-cart-promo-input");
       var doApplyPromo = () => {
-        if (!input) return;
+        if (!input || state.promoLoading) return;
         state.promoDraft = String(input.value || "");
         var code = state.promoDraft.trim() ? normalizePromoCode(state.promoDraft) : null;
         if (!code) {

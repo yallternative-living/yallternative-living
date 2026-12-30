@@ -13,11 +13,11 @@
 | # | Feature | Description | Milestone | Source | Status |
 |---|---------|-------------|-----------|--------|--------|
 | 1 | Sitewide Announcement Banner CMS & Compilation | Configurable banner text, link URL, background accent theme in `content.json.site.announcement` and `admin/config.yml`, compiled into client data and rendered in header with WCAG 2.2 AA contrast. | M1, M2 | R1 | DONE |
-| 2 | Seasonal Workshop / Shipping Notices | Owner-controlled notice message, link, and toggles in `content.json.site.seasonalNotice` and `admin/config.yml`, rendered in cart drawer (`assets/js/cart.js`) and header. | M1, M2 | R1 | DONE |
+| 2 | Seasonal Workshop / Shipping Notices | Owner-controlled notice message, link, and toggles in `content.json.site.seasonalNotice` and `admin/config.yml`, rendered in the lazy-loaded cart drawer (`assets/js/cart-drawer.js`) and header. | M1, M2 | R1 | DONE |
 | 3 | Social Media Profile URLs in CMS & Footer | Owner-controlled profile URLs (Instagram, TikTok, Facebook, Etsy, Pinterest, YouTube) in `content.json.site.social` and `admin/config.yml`, dynamically compiled into `footer.html`, all static HTML pages, Schema.org `sameAs` JSON-LD, and `llms.txt`. | M1 | R2 | DONE |
-| 4 | Global Ritual Defaults | Fallback title and subtitle in `content.json.site.ritualDefaults` and `admin/config.yml`, consumed by `build-site-data.js` and `main.js` when product `ritualTitle` is omitted. | M1, M2 | R3 | DONE |
+| 4 | Global Ritual Defaults | Fallback title and subtitle in `content.json.site.ritualDefaults` and `admin/config.yml`, consumed by `scripts/build-site-data.js` at build time only when product `ritualTitle` is omitted (excluded from `RUNTIME_CONTENT_SITE_KEYS`). | M1, M2 | R3 | DONE |
 | 5 | Pre-Order Batch Dates Merchandising | Optional `estimatedBatchDate` field in `products.json` and `admin/config.yml`, rendered on PDPs, catalog cards, and reflected in Schema.org `PreOrder` availability. | M1, M2 | R3 | DONE |
-| 6 | Apothecary Product Quiz Schema & Dynamic Engine | Decouple questions, symptom options, recommendation maps, and scoring weights into `assets/data/quiz.json` (merged into `YL_CONTENT.quiz` by the build, and `admin/config.yml`), dynamically rendered by `assets/js/shop-tools.js` with full backward compatibility and 100% test contract preservation. | M1, M2 | R4 | DONE |
+| 6 | Apothecary Product Quiz Schema & Dynamic Engine | Decouple questions, symptom options, recommendation maps, and scoring weights into `assets/data/quiz.json` (and `admin/config.yml`), projected by `scripts/build-site-data.js` via `RUNTIME_QUIZ_KEYS` (`eyebrow`, `title`, `subtitle`, `questions`) into shop-only `assets/js/quiz-data.js` (loaded by `shop.html` to attach `window.YL_CONTENT.quiz`), and dynamically rendered by the lazy-loaded `assets/js/apothecary-quiz.js` engine with full backward compatibility and 100% test contract preservation. | M1, M2 | R4 | DONE |
 | 7 | Static QA Assertions & Unit Test Expansion | Expand `scripts/qa-check.js` with assertions for new CMS fields, regex guards, contrast tokens, social link sanitization, and referential integrity. Expand `scripts/build-site-data.test.js`, `scripts/main.test.js`, `scripts/cart.test.js`, `scripts/pdp-merchandising.test.js`. | M3 | QA Gates | DONE |
 | 8 | E2E Integration, a11y & Adversarial Verification | Full Puppeteer integration verification, axe-core WCAG 2.2 AA scans across all pages in light/dark themes, lint, format check, and forensic audit. | M4 | QA Gates | DONE |
 
@@ -50,19 +50,21 @@
    - `etsy`: string (URL)
    - `pinterest`: string (URL, optional)
    - `youtube`: string (URL, optional)
-4. **`site.ritualDefaults`**:
+4. **`site.ritualDefaults`** (build-time only in `scripts/build-site-data.js`; excluded from `RUNTIME_CONTENT_SITE_KEYS`):
    - `title`: string ("Botanical Pairing")
    - `subtitle`: string ("Goods that pair well with this one.")
 5. **`products[].estimatedBatchDate`**:
    - string (e.g. "Late October 2026", optional)
-6. **`assets/data/quiz.json`** (merged into `YL_CONTENT.quiz` by the build):
-   - `eyebrow`: string
-   - `title`: string
-   - `subtitle`: string
-   - `buttonText`: string
-   - `modalTitle`: string
-   - `modalSubtitle`: string
-   - `questions`: array of question objects with `id` (string), `name` (string), `step` (int), `title` (string), and `options` (array of objects with `value`, `shopConcern`, `label`, `description`, `recommendedProductIds`, `recommendedBundleIds`, `categories`, `matchBundles`, `matchFeatured`, `scoreWeight`).
+6. **`assets/data/quiz.json`** (seven CMS authoring fields; `scripts/build-site-data.js` projects four runtime keys via `RUNTIME_QUIZ_KEYS` into shop-only `assets/js/quiz-data.js`, loaded exclusively by `shop.html` to attach `window.YL_CONTENT.quiz`):
+   - Runtime-projected keys (`RUNTIME_QUIZ_KEYS` -> `assets/js/quiz-data.js`):
+     - `eyebrow`: string
+     - `title`: string
+     - `subtitle`: string
+     - `questions`: array of question objects with `id` (string), `name` (string), `step` (int), `title` (string), and `options` (array of objects with `value`, `shopConcern`, `label`, `description`, `recommendedProductIds`, `recommendedBundleIds`, `categories`, `matchBundles`, `matchFeatured`, `scoreWeight`).
+   - Build-time / CMS-only authoring fields (not emitted in `assets/js/quiz-data.js`):
+     - `buttonText`: string
+     - `modalTitle`: string
+     - `modalSubtitle`: string
 
 ## Code Layout
 - `admin/config.yml`: Sveltia CMS schema definitions and widgets.
@@ -73,10 +75,14 @@
 - `assets/data/footer.html`: Canonical footer markup template.
 - `scripts/build-site-data.js`: Compiler pipeline.
 - `assets/js/main.js`: Core client controller.
-- `assets/js/shop-tools.js`: Shop-only tools (custom box builder and apothecary quiz engine).
+- `assets/js/quiz-data.js`: Generated shop-only Apothecary Quiz runtime payload (`RUNTIME_QUIZ_KEYS` projection attached to `window.YL_CONTENT.quiz`, loaded exclusively by `shop.html` — do not hand-edit).
+- `assets/js/shop-tools.js`: Shop-only custom box builder.
+- `assets/js/apothecary-quiz.js`: Lazy-loaded Apothecary Quiz scorer and modal controller (loaded on demand by `shop.html`).
 - `assets/js/shared-cart.js`: Shop-only shared cart URL parser (`?cart=`).
-- `assets/js/cart.js`: Cart drawer controller and notice rendering.
-- `assets/css/styles.css`: Sitewide styles, announcement accents, quiz styles.
+- `assets/js/cart.js`: Core cart state, pricing, and checkout controller (lazy-loads `assets/js/cart-drawer.js`).
+- `assets/js/cart-drawer.js`: Lazy-loaded cart drawer DOM renderer and `seasonalNotice` rendering.
+- `assets/css/styles.css`: Sitewide styles and announcement accents.
+- `assets/css/quiz.css`: Shop-only Apothecary Quiz modal styles (lazy-loaded on demand by `assets/js/main.js` on `shop.html`).
 - `assets/css/cart.css`: Cart drawer styles and seasonal notice styles.
 - `scripts/qa-check.js`: Static assertion gate.
 - `scripts/*.test.js`: Unit test suites.
@@ -233,8 +239,12 @@ selectors are excluded from both halves). Re-derive, never quote:
   every language-selector option carries its own `lang`.
 - **Meta is never translated.** `translateTree` runs on `document.body`, so
   `<meta name="description">`, `og:title` and `og:description` stay English.
-- **Search does not follow the UI language.** The index is English-only:
-  under `es`, "dormir" and "pomada" both return 0 rows.
+- **Search uses English catalog data with Spanish query alias expansion.**
+  `SPANISH_SEARCH_ALIASES` in `assets/js/global-search.js` (and shared by
+  `assets/js/shop-filters.js`) expands common Spanish queries such as `"dormir"`
+  (`sleep`) and `"pomada"` (`salve balm`) to English search tokens so Spanish
+  shoppers receive matching results, while unmapped Spanish terms fall back to
+  the English index.
 - **Checkout UI follows the shopper's locale; Worker strings stay English.**
   `assets/js/cart.js` sends `locale` in the checkout payload, and
   `workers/checkout.js` validates `body.locale` against `CHECKOUT_LOCALES`,

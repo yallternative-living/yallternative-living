@@ -86,6 +86,21 @@
   display: inline-block;
 }
 
+@media (max-width: 1024px), (pointer: coarse) {
+  .journal-tags {
+    gap: 8px;
+  }
+
+  .journal-tag,
+  .journal-tag-pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: var(--touch-target-min, 44px);
+    min-height: var(--touch-target-min, 44px);
+  }
+}
+
 .journal-tag:hover,
 .journal-tag:focus-visible,
 .journal-tag[aria-pressed="true"] {
@@ -114,6 +129,15 @@ button.back-link {
   border: 0;
   padding: 0;
   font: inherit;
+}
+
+@media (max-width: 1024px), (pointer: coarse) {
+  button.back-link {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--touch-target-min, 44px);
+    min-height: var(--touch-target-min, 44px);
+  }
 }
 
 /* Tag Filter Active Banner */
@@ -277,6 +301,15 @@ button.back-link {
 
 .journal-featured-title a:hover {
   color: var(--whiskey);
+}
+
+@media (max-width: 1024px), (pointer: coarse) {
+  .journal-featured-title a {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--touch-target-min, 44px);
+    min-height: var(--touch-target-min, 44px);
+  }
 }
 
 .journal-featured-blurb {

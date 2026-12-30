@@ -41,7 +41,6 @@
      and a metric-matched fallback there is nothing to gain by racing it. -->
 <!--YL:site.umamiPreconnect--><!--/YL:site.umamiPreconnect-->
 <link rel="stylesheet" href="assets/css/styles.css?v=2.0">
-<link rel="stylesheet" href="assets/css/cart.css">
 
 <script>
   // No-flash theme init: runs before paint, before main.js.
@@ -58,6 +57,85 @@
   .contact-faq { max-width:960px; margin: 0 auto; }
   .contact-faq h2, .contact-faq h3 { font-family:var(--font-body); font-weight:700; font-size:1.15rem; line-height:1.35; margin-bottom:.4em; }
   .contact-faq .rule { margin:32px 0; }
+  /* Progressive-enhancement FAQ search and category filter toolbar (faq.html). */
+  .faq-filters {
+    margin: 0 0 var(--space-6);
+    padding: 0;
+    background: transparent;
+    border: 0;
+
+    &[hidden] {
+      display: none;
+    }
+  }
+  .faq-filter-search {
+    margin-bottom: var(--space-3);
+  }
+  .faq-search-input {
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 14px;
+    font-family: var(--font-body);
+    font-size: 1rem;
+    color: var(--paper);
+    background: var(--ink);
+    border: 1px solid var(--control-border);
+    border-radius: var(--radius-md);
+
+    &::placeholder {
+      color: var(--paper-dim);
+    }
+    &:focus-visible {
+      outline: 2px solid var(--whiskey);
+      outline-offset: 2px;
+      border-color: var(--whiskey);
+    }
+  }
+  .faq-filter-pills {
+    gap: 8px;
+    margin-bottom: var(--space-3);
+
+    & .filter-pill {
+      min-height: 38px;
+      padding: 6px 14px;
+      white-space: normal;
+      text-align: center;
+      line-height: 1.25;
+    }
+  }
+  @media (max-width: 1024px), (pointer: coarse) {
+    .faq-filter-pills .filter-pill {
+      min-height: var(--touch-target-min, 44px);
+    }
+  }
+  .faq-filter-count {
+    margin: 0;
+    font-size: 0.88rem;
+    color: var(--paper-dim);
+  }
+  .faq-empty {
+    margin-top: var(--space-4);
+    padding: var(--space-5);
+    background: var(--ink);
+    border: 1px solid var(--hide);
+    border-radius: var(--radius-md);
+    text-align: center;
+
+    &[hidden] {
+      display: none;
+    }
+    & p {
+      margin: 0 0 var(--space-4);
+      color: var(--paper);
+      font-size: 1rem;
+    }
+  }
+  .faq-empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    justify-content: center;
+  }
 </style>
 <script type="application/ld+json">
 {
@@ -304,7 +382,7 @@
       <li><a href="events.html">Events</a></li>
       <li><a href="about.html">Our Story</a></li>
       <li><a href="contact.html">Contact</a></li>
-      <!--YL:nav.journal--><li><a href="journal.html">Journal</a></li><!--/YL:nav.journal-->
+      <!--YL:nav.journal--><!--/YL:nav.journal-->
     </ul>
     <div class="nav-cta">
       <button class="nav-search-btn" id="globalSearchTrigger" type="button" aria-label="Search catalog, articles &amp; FAQ" title="Search (Cmd+K)" aria-haspopup="dialog" aria-expanded="false" aria-controls="global-search-modal">
@@ -663,7 +741,15 @@
 
     <p class="footer-disclaimer">Handmade self-care, not medicine. Nothing sold here is intended to diagnose, treat, cure, or prevent any condition. Got a real skin or health concern? See an actual doctor, then treat yourself to something that smells nice after.</p>
     <div class="footer-bottom">
-      <span>&copy; <span id="year"></span> Y'allternative Living. Handmade with grit &amp; glitter. &middot; <a href="/policies.html">Shipping &amp; Returns</a> &middot; <a href="/terms.html">Terms of Service</a> &middot; <a href="/privacy.html">Privacy Policy</a> &middot; <a href="/safety.html">Report a Reaction</a></span>
+      <div class="footer-bottom-meta">
+        <span class="footer-copyright">&copy; <span id="year"></span> Y'allternative Living. Handmade with grit &amp; glitter.</span>
+        <nav class="footer-legal" aria-label="Legal links">
+          <a href="/policies.html">Shipping &amp; Returns</a>
+          <a href="/terms.html">Terms of Service</a>
+          <a href="/privacy.html">Privacy Policy</a>
+          <a href="/safety.html">Report a Reaction</a>
+        </nav>
+      </div>
       <span>Queer-owned &middot; Southern-raised &middot; Alt-inspired</span>
     </div>
   </div>
@@ -718,7 +804,7 @@
 <script src="assets/js/faq-filter.js?v=2.0" defer></script>
 <script src="assets/js/cart.js" defer></script>
 <script src="assets/js/telemetry.js?v=2.0" defer></script>
-<script type="text/javascript">
+<script>
 var Tawk_API = Tawk_API || {}, Tawk_LoadStart = new Date();
 (function () {
   /* Both IDs are injected from content.json by scripts/build-site-data.js.

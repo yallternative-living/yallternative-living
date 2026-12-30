@@ -3921,8 +3921,9 @@ assert(
   mainJsSource.indexOf("(TAG_LABELS[t] || attrEsc(t))") !== -1,
   "an unknown product tag is escaped before it reaches the card (main.js tagPillsHTML)"
 );
+const ugcFeedJsSource = fs404.readFileSync(path404.join(repoRoot, "assets/js/ugc-feed.js"), "utf8");
 assert(
-  mainJsSource.indexOf("safeImageSrc(post.image)") !== -1 &&
+  ugcFeedJsSource.indexOf("safeImageSrc(post.image)") !== -1 &&
     mainJsSource.indexOf("attrEsc(rootAbsImage(imagePath))") !== -1,
   "the UGC feed image src goes through safeImageSrc and pictureHTML escapes it"
 );
@@ -5465,7 +5466,7 @@ eq(
 );
 eq(
   main.bundlePriceFor(bundleWithPrice, 38, 0),
-  require("../workers/checkout.js").resolveBundlePriceDollars(
+  require("../workers/checkout-internals.js").resolveBundlePriceDollars(
     {
       products: [
         { id: "salve-1", price: 20 },
@@ -5874,6 +5875,130 @@ eq(
     gateGrid.innerHTML.includes("Plain spotlight without product metadata</p>  </div>"),
     true,
     "renderUgcFeed: static card without URL or product metadata renders cleanly with no empty footer link"
+  );
+
+  // 5b. Storefront-to-CMS preview parity: catalog productName fallback, /reel/ URL detection, and trimmed blank handle fallback
+  const prevProductsForUgc = window.YL_PRODUCTS;
+  const parityGrid = createEl("div");
+  const paritySection = createEl("section");
+  paritySection.style = { display: "none" };
+  window.YL_CONTENT = { site: { enableSocialFeed: true, instagramFeedId: "" } };
+  window.YL_PRODUCTS = {
+    products: [
+      { id: "catalog-salve", name: "Midnight Cedar Salve" },
+      { id: "override-butter", name: "Catalog Butter Name" }
+    ]
+  };
+  window.YL_SOCIAL_FEED = {
+    posts: [
+      {
+        id: "catalog-fallback-post",
+        image: "assets/img/sleep-salve.jpg",
+        caption: "Catalog lookup when productName is blank",
+        handle: "   ",
+        author: "@legacyauthor",
+        productId: "catalog-salve",
+        productName: "",
+        url: ""
+      },
+      {
+        id: "explicit-override-post",
+        image: "assets/img/shea-butter.jpg",
+        caption: "Explicit productName keeps priority",
+        handle: "  @trimmedhandle  ",
+        productId: "override-butter",
+        productName: "Custom Override Butter",
+        url: ""
+      },
+      {
+        id: "unknown-product-post",
+        image: "assets/img/backroad-soak.jpg",
+        caption: "Unknown productId omits tag and Shop link",
+        handle: "",
+        author: "@ignoredauthor",
+        productId: "removed-product-id",
+        url: ""
+      },
+      {
+        id: "reel-url-only-post",
+        image: "assets/img/sleep-salve.jpg",
+        caption: "Reel detected from URL without isReel or mediaType",
+        handle: "   ",
+        author: "@reelauthor",
+        url: "https://www.instagram.com/reel/ParityReel789/"
+      }
+    ]
+  };
+  main.renderUgcFeed(parityGrid, paritySection);
+  window.YL_CONTENT = prevContent;
+  window.YL_SOCIAL_FEED = prevSocialFeed;
+  window.YL_PRODUCTS = prevProductsForUgc;
+
+  const parityCards = parityGrid.innerHTML.split('<div class="ugc-card reveal"').slice(1);
+  eq(parityCards.length, 4, "renderUgcFeed parity: renders all 4 parity test cards");
+
+  // Card 0: blank productName resolves from window.YL_PRODUCTS.products for both tag and Shop link; whitespace handle ignores author
+  eq(
+    parityCards[0].includes('href="shop.html#catalog-salve" class="ugc-product-tag"') &&
+      parityCards[0].includes('aria-label="View Midnight Cedar Salve in shop"') &&
+      parityCards[0].includes("Midnight Cedar Salve</a>"),
+    true,
+    "renderUgcFeed parity: resolves blank productName from catalog for .ugc-product-tag"
+  );
+  eq(
+    parityCards[0].includes(
+      '<a href="shop.html#catalog-salve" class="ugc-product-link">Shop Midnight Cedar Salve <span aria-hidden="true">&#8594;</span></a>'
+    ),
+    true,
+    "renderUgcFeed parity: resolves blank productName from catalog for .ugc-product-link"
+  );
+  eq(
+    parityCards[0].includes('<span class="ugc-author-handle">@yallternativeliving</span>') &&
+      !parityCards[0].includes("@legacyauthor"),
+    true,
+    "renderUgcFeed parity: whitespace-only handle defaults to @yallternativeliving without reading author"
+  );
+
+  // Card 1: explicit productName keeps priority over catalog name; padded handle is trimmed
+  eq(
+    parityCards[1].includes("Custom Override Butter</a>") &&
+      parityCards[1].includes("Shop Custom Override Butter") &&
+      !parityCards[1].includes("Catalog Butter Name"),
+    true,
+    "renderUgcFeed parity: explicit post.productName takes priority over catalog name"
+  );
+  eq(
+    parityCards[1].includes('<span class="ugc-author-handle">@trimmedhandle</span>'),
+    true,
+    "renderUgcFeed parity: trims whitespace around non-empty post.handle"
+  );
+
+  // Card 2: unknown/removed productId omits both .ugc-product-tag and .ugc-product-link
+  eq(
+    !parityCards[2].includes("ugc-product-tag") && !parityCards[2].includes("ugc-product-link"),
+    true,
+    "renderUgcFeed parity: unknown productId with blank productName omits tag and Shop link"
+  );
+  eq(
+    parityCards[2].includes('<span class="ugc-author-handle">@yallternativeliving</span>') &&
+      !parityCards[2].includes("@ignoredauthor"),
+    true,
+    "renderUgcFeed parity: empty handle defaults to @yallternativeliving without reading author"
+  );
+
+  // Card 3: /reel/ URL renders Reel badge + play icon even when isReel and mediaType are absent; sr-only uses trimmed default handle
+  eq(
+    parityCards[3].includes("<span>Reel</span>") &&
+      parityCards[3].includes('<polygon points="6 3 20 12 6 21 6 3"/>'),
+    true,
+    "renderUgcFeed parity: /reel/ URL renders Reel badge and play icon without isReel or mediaType"
+  );
+  eq(
+    parityCards[3].includes(
+      'data-i18n-vars="{&quot;handle&quot;:&quot;@yallternativeliving&quot;}"> by @yallternativeliving (opens in new tab)</span>'
+    ) && parityCards[3].includes('<span class="ugc-author-handle">@yallternativeliving</span>'),
+    true,
+    "renderUgcFeed parity: /reel/ post with whitespace handle uses @yallternativeliving in both sr-only and handle row"
   );
 
   // 6. Behold fetch guard: skip live requests on non-production hosts and
@@ -6430,6 +6555,81 @@ eq(
       "faq.html routes custom/bulk buyers to contact.html?topic=wholesale and wholesale@ without Instagram DMs"
     );
   })();
+
+  /* ---------- Lazy stylesheet loader (global-search.css / wishlist-drawer.css) ---------- */
+  pendingAsync.push(
+    (async function () {
+      main._resetState();
+      const origHead = global.document.head;
+      const origQuerySelector = global.document.querySelector;
+      const appended = [];
+      const mockHead = {
+        appendChild(node) {
+          node.parentNode = mockHead;
+          appended.push(node);
+          return node;
+        },
+        removeChild(node) {
+          const idx = appended.indexOf(node);
+          if (idx !== -1) appended.splice(idx, 1);
+          node.parentNode = null;
+          return node;
+        }
+      };
+      global.document.head = mockHead;
+      global.document.querySelector = (sel) => {
+        for (const node of appended) {
+          if (sel.includes(node.href)) return node;
+        }
+        return null;
+      };
+      try {
+        // 1. First load injects a single <link> with ?v=2.0 and deduplicates concurrent/repeat calls
+        const p1 = main.loadLazyStylesheet("global-search");
+        const p2 = main.loadLazyStylesheet("global-search");
+        eq(p1, p2, "loadLazyStylesheet deduplicates concurrent requests");
+        eq(appended.length, 1, "loadLazyStylesheet appends a single <link> element");
+        eq(appended[0].rel, "stylesheet", "loadLazyStylesheet sets rel=stylesheet");
+        eq(
+          appended[0].href,
+          "/assets/css/global-search.css?v=2.0",
+          "loadLazyStylesheet sets versioned /assets/css/<name>.css?v=2.0 href"
+        );
+        appended[0].onload();
+        await p1;
+        const p3 = main.loadLazyStylesheet("global-search");
+        eq(p1, p3, "loadLazyStylesheet reuses resolved promise on subsequent opens");
+        eq(appended.length, 1, "loadLazyStylesheet does not inject duplicate <link> on reopen");
+
+        // 2. Error resets cached promise, removes failed <link>, and allows retry
+        const failPromise = main.loadLazyStylesheet("wishlist-drawer");
+        eq(appended.length, 2, "loadLazyStylesheet appends <link> for wishlist-drawer");
+        const failedLink = appended[1];
+        failedLink.onerror(new Error("offline"));
+        let didReject = false;
+        try {
+          await failPromise;
+        } catch {
+          didReject = true;
+        }
+        assert(didReject, "loadLazyStylesheet rejects when stylesheet fails to load");
+        eq(appended.length, 1, "loadLazyStylesheet removes failed <link> from DOM on error");
+
+        const retryPromise = main.loadLazyStylesheet("wishlist-drawer");
+        assert(
+          retryPromise !== failPromise,
+          "loadLazyStylesheet creates a fresh promise on retry after error"
+        );
+        eq(appended.length, 2, "loadLazyStylesheet re-injects <link> on retry");
+        appended[1].onload();
+        await retryPromise;
+      } finally {
+        global.document.head = origHead;
+        global.document.querySelector = origQuerySelector;
+        main._resetState();
+      }
+    })()
+  );
 
   await Promise.all(pendingAsync);
   console.log(`\nmain.test.js: ${passed} passed, ${failed} failed`);

@@ -539,7 +539,6 @@
   font-family: inherit;
   color: var(--paper);
   background-color: var(--ink-3);
-  -webkit-appearance: none;
   appearance: none;
   border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
@@ -777,16 +776,16 @@
     padding: 4px 16px;
   }
   .yl-cart-foot {
-    --yl-cart-foot-pad-b: calc(8px + env(safe-area-inset-bottom, 0px));
+    --yl-cart-foot-pad-b: calc(6px + env(safe-area-inset-bottom, 0px));
   }
   .yl-cart-foot-scroll {
     padding: 8px 16px 16px;
   }
   .yl-cart-foot-dock {
-    padding: 8px 16px var(--yl-cart-foot-pad-b);
+    padding: 6px 16px var(--yl-cart-foot-pad-b);
   }
   .yl-cart-foot-dock .yl-cart-total-due {
-    margin-bottom: 6px;
+    margin-bottom: 4px;
   }
   /* When the dock shows the Undo notice, give its row back on small screens. */
   .yl-cart-foot-dock:has(.yl-cart-undo-notice) > .yl-cart-trust-badges,
@@ -794,11 +793,61 @@
     display: none;
   }
 }
+@media (max-width: 600px), (max-height: 500px) {
+  .yl-cart-line {
+    padding: 6px 0;
+    gap: 10px;
+  }
+  .yl-cart-thumb {
+    width: 52px;
+    height: 52px;
+  }
+  .yl-cart-details {
+    gap: 2px;
+  }
+  .yl-cart-variant-select {
+    margin-top: 0;
+  }
+  .yl-cart-actions-row {
+    margin-top: 2px;
+    gap: 8px;
+  }
+  .yl-cart-qty-pill {
+    height: 46px;
+    padding: 0;
+  }
+  .yl-cart-save-btn {
+    padding: 4px;
+  }
+  .yl-cart-foot-dock > .yl-cart-breakdown {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 18px;
+    margin-bottom: 2px;
+  }
+  .yl-cart-breakdown .yl-cart-subtotal,
+  .yl-cart-breakdown .yl-cart-discount-line {
+    justify-content: flex-start;
+    gap: 6px;
+  }
+  .yl-cart-foot-dock > .yl-cart-total-due {
+    margin-bottom: 4px;
+    font-size: 0.92rem;
+    line-height: 1.25;
+  }
+  .yl-cart-foot-dock > .yl-cart-checkout {
+    min-height: 44px;
+    padding-block: 10px;
+  }
+}
 /* A landscape phone has ~375px of height for all of the above, so the dock
    goes wide instead of tall: the breakdown on one line, then the total and
    Checkout side by side. Named areas, so a checkout error (its own row,
    above) never pushes the total and the button onto different rows. */
 @media (max-height: 500px) {
+  .yl-cart-head {
+    padding: 4px 16px;
+  }
   .yl-cart-foot-dock {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -817,15 +866,6 @@
   }
   .yl-cart-foot-dock > .yl-cart-breakdown {
     grid-area: breakdown;
-    display: flex;
-    flex-wrap: wrap;
-    column-gap: 18px;
-    margin-bottom: 2px;
-  }
-  .yl-cart-breakdown .yl-cart-subtotal,
-  .yl-cart-breakdown .yl-cart-discount-line {
-    justify-content: flex-start;
-    gap: 6px;
   }
   .yl-cart-foot-dock > .yl-cart-error-slot {
     grid-area: error;
@@ -839,9 +879,11 @@
   }
   .yl-cart-foot-dock > .yl-cart-checkout {
     grid-area: checkout;
-    min-height: 48px;
+    min-height: 44px;
   }
-  .yl-cart-foot-dock > .yl-cart-trust-badges,
+  .yl-cart-foot-dock > .yl-cart-trust-badges {
+    display: none;
+  }
   .yl-cart-foot-dock > .yl-cart-express-slot {
     grid-area: badges;
   }
@@ -852,11 +894,7 @@
 .yl-cart-express-slot:not([hidden]) {
   margin-top: 6px;
 }
-.pdp-express-mount:not([hidden]) {
-  margin: 10px 0 6px;
-}
-.yl-cart-express-slot[data-express-loading="true"],
-.pdp-express-mount[data-express-loading="true"] {
+.yl-cart-express-slot[data-express-loading="true"] {
   height: 0;
   margin: 0;
   overflow: hidden;
@@ -881,7 +919,7 @@
 .yl-cart-upsell-track::after {
   content: "";
   position: absolute;
-  top: 2px;
+  top: 4px;
   right: -2px;
   bottom: 6px;
   width: 26px;
@@ -908,7 +946,9 @@
   gap: 10px;
   overflow-x: auto;
   scroll-snap-type: x mandatory;
-  padding: 2px 2px 6px;
+  scroll-padding-inline: 4px;
+  margin-inline: -2px;
+  padding: 4px 4px 6px;
   scrollbar-width: thin;
 }
 .yl-cart-upsell-list::-webkit-scrollbar {
@@ -1536,16 +1576,62 @@
 .yl-cart-milestone-pin.is-reached .yl-cart-milestone-label {
   font-weight: 600;
 }
+@media (max-width: 600px), (max-height: 500px) {
+  .yl-cart-milestones,
+  .yl-cart-ship {
+    padding: 6px 16px 40px;
+  }
+  .yl-cart-milestones-msg,
+  .yl-cart-ship-msg {
+    font-size: 0.76rem;
+    line-height: 1.25;
+    margin-bottom: 5px;
+  }
+  .yl-cart-milestones-track,
+  .yl-cart-ship-bar {
+    height: 6px;
+    margin: 0;
+  }
+  .yl-cart-milestone-pin {
+    flex-direction: column;
+    gap: 1px;
+    align-items: center;
+    text-align: center;
+  }
+  .yl-cart-milestone-pin:not(:last-child) {
+    transform: translate(-64%, 4px);
+  }
+  .yl-cart-milestone-pin:last-child {
+    align-items: flex-end;
+    text-align: right;
+    transform: translate(-100%, 4px);
+  }
+  .yl-cart-milestone-pin .yl-cart-icon {
+    display: none;
+  }
+  .yl-cart-milestone-pin .yl-cart-milestone-label {
+    font-size: var(--font-size-micro-mobile, 0.75rem);
+    line-height: 1.15;
+  }
+}
 @media (max-width: 440px) {
   .yl-cart-milestones,
   .yl-cart-ship {
     padding-inline: 14px;
   }
   .yl-cart-milestone-pin:not(:last-child) {
-    transform: translate(-84%, 6px);
+    align-items: flex-end;
+    text-align: right;
+    transform: translate(calc(-100% - 8px), 4px);
   }
-  .yl-cart-milestone-pin .yl-cart-milestone-label {
-    font-size: 0.65rem;
+}
+@media (max-height: 500px) {
+  .yl-cart-milestones,
+  .yl-cart-ship {
+    padding: 4px 16px 6px;
+  }
+  .yl-cart-milestone-pin {
+    display: none;
   }
 }
 
@@ -2103,7 +2189,9 @@ html[data-yl-scroll-gutter]:has(.yl-embedded-checkout-dialog[open]) {
 }
 @media (max-width: 440px) {
   .yl-cart-trust-badges {
-    font-size: 10px;
+    font-size: var(--font-size-micro-mobile, 0.75rem);
+    line-height: 1.15;
+    margin-top: 3px;
     gap: 3px;
   }
 }
@@ -2489,22 +2577,26 @@ html:has(.yl-embedded-checkout-dialog[open]) {
   border-color: rgba(30, 24, 21, 0.28);
 }
 
-body:has(.pdp-sticky-bar.is-visible) .yl-promo-banner {
-  bottom: calc(var(--pdp-sticky-h, 64px) + 14px + env(safe-area-inset-bottom, 0px));
-}
+@media (max-width: 767px) and (min-height: 501px) {
+  body:has(.pdp-sticky-bar.is-visible) .yl-promo-banner {
+    bottom: calc(var(--pdp-sticky-h, 64px) + 14px + env(safe-area-inset-bottom, 0px));
+  }
 
-body:has(.pdp-sticky-variant-sheet:not([hidden])) .yl-promo-banner {
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
+  body:has(.pdp-sticky-variant-sheet:not([hidden])) .yl-promo-banner {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
 }
 
 body:has(.yl-compare-bar:not([hidden])) .yl-promo-banner {
   bottom: calc(96px + env(safe-area-inset-bottom, 0px));
 }
 
-body:has(.pdp-sticky-bar.is-visible):has(.yl-compare-bar:not([hidden])) .yl-promo-banner {
-  bottom: calc(var(--pdp-sticky-h, 64px) + 96px + env(safe-area-inset-bottom, 0px));
+@media (max-width: 767px) and (min-height: 501px) {
+  body:has(.pdp-sticky-bar.is-visible):has(.yl-compare-bar:not([hidden])) .yl-promo-banner {
+    bottom: calc(var(--pdp-sticky-h, 64px) + 96px + env(safe-area-inset-bottom, 0px));
+  }
 }
 
 @media (max-width: 600px) {
@@ -2513,55 +2605,6 @@ body:has(.pdp-sticky-bar.is-visible):has(.yl-compare-bar:not([hidden])) .yl-prom
     gap: 8px;
     font-size: 0.8rem;
   }
-}
-
-.yl-buy-now-promo-note {
-  margin: 8px 0 0;
-  padding: 10px 12px;
-  border-radius: var(--radius);
-  border: 1px solid oklch(from var(--whiskey) l c h / 0.45);
-  background: oklch(from var(--whiskey) l c h / 0.1);
-  color: var(--paper);
-  font-size: 0.85rem;
-  line-height: 1.45;
-  flex-basis: 100%;
-  width: 100%;
-}
-
-.yl-buy-now-promo-msg {
-  margin: 0;
-  color: var(--paper);
-}
-
-.yl-buy-now-promo-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 8px;
-}
-
-.yl-buy-now-promo-btn {
-  min-height: 44px;
-  padding: 8px 14px;
-  border-radius: var(--radius);
-  border: 1px solid oklch(from var(--whiskey) l c h / 0.6);
-  background: transparent;
-  color: var(--paper);
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.yl-buy-now-promo-confirm {
-  background: var(--whiskey);
-  border-color: var(--whiskey);
-  color: var(--ink);
-}
-
-.yl-buy-now-promo-btn:focus-visible,
-.yl-buy-now-promo-msg:focus-visible {
-  outline: 2px solid var(--whiskey);
-  outline-offset: 2px;
 }
 @media (forced-colors: active) {
   .yl-cart-variant-select {

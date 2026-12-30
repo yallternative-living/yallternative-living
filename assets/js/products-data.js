@@ -67,16 +67,6 @@ window.YL_PRODUCTS = {
         "sore-muscles"
       ],
       "inStock": true,
-      "scentProfile": {
-        "top": "Lavender, Rosemary",
-        "heart": "Chamomile, Tea Tree",
-        "base": "Frankincense, Earthy Beeswax",
-        "intensity": "Medium",
-        "intensityScore": 3
-      },
-      "usageGuide": {
-        "storage": "Store cool, dry, and out of direct sun or heat. Shelf life: 6–12 months."
-      },
       "keywords": [
         "dry skin",
         "chapped hands",
@@ -152,16 +142,6 @@ window.YL_PRODUCTS = {
         "sleep-relaxation"
       ],
       "inStock": true,
-      "scentProfile": {
-        "top": "Peppermint, Rosemary",
-        "heart": "Lavender, Ylang Ylang",
-        "base": "Black Pepper, Cedarwood",
-        "intensity": "Strong",
-        "intensityScore": 4
-      },
-      "usageGuide": {
-        "storage": "Keep sealed tight in a cool, dry place. Shelf life: 12 months."
-      },
       "keywords": [
         "post-hike",
         "tired legs",
@@ -225,10 +205,6 @@ window.YL_PRODUCTS = {
       "allergens": [],
       "concerns": [],
       "inStock": true,
-      "scentProfile": null,
-      "usageGuide": {
-        "storage": "Machine wash cold with like colors. Tumble dry low or hang dry."
-      },
       "keywords": [
         "apparel",
         "shirt",
@@ -291,10 +267,6 @@ window.YL_PRODUCTS = {
       "allergens": [],
       "concerns": [],
       "inStock": true,
-      "scentProfile": null,
-      "usageGuide": {
-        "storage": "Machine wash cold, inside-out. Tumble dry low. Don't iron over the print."
-      },
       "keywords": [
         "apparel",
         "shirt",
@@ -345,16 +317,6 @@ window.YL_PRODUCTS = {
         "daily-glow"
       ],
       "inStock": true,
-      "scentProfile": {
-        "top": "None",
-        "heart": "None",
-        "base": "None",
-        "intensity": "Unscented",
-        "intensityScore": 0
-      },
-      "usageGuide": {
-        "storage": "Store cool and dry, away from heat. Shelf life: 12 months."
-      },
       "keywords": [
         "unscented",
         "sensitive skin",
@@ -410,16 +372,6 @@ window.YL_PRODUCTS = {
         "sleep-relaxation",
         "sore-muscles"
       ],
-      "scentProfile": {
-        "top": "Lavender, Sweet Orange",
-        "heart": "Chamomile, Herbal Arnica",
-        "base": "Cedarwood, Frankincense",
-        "intensity": "Medium",
-        "intensityScore": 3
-      },
-      "usageGuide": {
-        "storage": "Store cool and dry, away from heat. Shelf life: 6–12 months."
-      },
       "keywords": [
         "sleep",
         "bedtime",
@@ -470,16 +422,6 @@ window.YL_PRODUCTS = {
         "dry-skin",
         "daily-glow"
       ],
-      "scentProfile": {
-        "top": "Warm Bourbon, Vanilla",
-        "heart": "Warm Amber, Sweet Almond",
-        "base": "Cedarwood, Beeswax",
-        "intensity": "Strong",
-        "intensityScore": 4
-      },
-      "usageGuide": {
-        "storage": "Store cool and dry with the lid sealed tight. Shelf life: 6–12 months."
-      },
       "keywords": [
         "beard",
         "mustache",
@@ -538,16 +480,6 @@ window.YL_PRODUCTS = {
         "daily-glow"
       ],
       "inStock": true,
-      "scentProfile": {
-        "top": "Bright Orange",
-        "heart": "Lavender, Tea Tree",
-        "base": "Cedarwood",
-        "intensity": "Medium",
-        "intensityScore": 3
-      },
-      "usageGuide": {
-        "storage": "Keep cool; the butters soften in summer heat and firm back up when chilled. Shelf life: 12 months."
-      },
       "keywords": [
         "deodorant",
         "cream deodorant",
@@ -627,16 +559,6 @@ window.YL_PRODUCTS = {
         "daily-glow"
       ],
       "inStock": true,
-      "scentProfile": {
-        "top": "Sweet Orange, Sparkling Citrus",
-        "heart": "Warm Amber, Golden Mica Shimmer",
-        "base": "Earthy Patchouli, Atlas Cedar",
-        "intensity": "Medium",
-        "intensityScore": 3
-      },
-      "usageGuide": {
-        "storage": "Store upright at room temperature, out of direct sun. Shelf life: 12 months."
-      },
       "keywords": [
         "glow",
         "shimmer",
@@ -710,16 +632,6 @@ window.YL_PRODUCTS = {
         "sleep-relaxation",
         "dry-skin"
       ],
-      "scentProfile": {
-        "top": "French Lavender Bud",
-        "heart": "Velvet Cream, Herbal Warmth",
-        "base": "Raw Nutty African Shea",
-        "intensity": "Medium",
-        "intensityScore": 3
-      },
-      "usageGuide": {
-        "storage": "Store below 80°F (27°C) to prevent melting. Shelf life: 6–12 months."
-      },
       "keywords": [
         "dry skin",
         "flaky",
@@ -788,16 +700,6 @@ window.YL_PRODUCTS = {
         "sore-muscles"
       ],
       "inStock": true,
-      "scentProfile": {
-        "top": "Distiller's Bourbon, Brown Sugar",
-        "heart": "Warm Tahitian Vanilla",
-        "base": "Roasted Tonka Bean, Cedar",
-        "intensity": "Strong",
-        "intensityScore": 4
-      },
-      "usageGuide": {
-        "storage": "Keep the lid closed to keep water out. Shelf life: 6–12 months."
-      },
       "keywords": [
         "hand scrub",
         "exfoliator",
@@ -866,16 +768,6 @@ window.YL_PRODUCTS = {
         "sore-muscles"
       ],
       "inStock": true,
-      "scentProfile": {
-        "top": "Lavender, Bergamot",
-        "heart": "Dried Lavender, Black Pepper",
-        "base": "Cedarwood",
-        "intensity": "Medium",
-        "intensityScore": 3
-      },
-      "usageGuide": {
-        "storage": "Keep pouch sealed tight and dry to prevent clumping. Shelf life: 12 months."
-      },
       "keywords": [
         "bath soak",
         "epsom salts",
@@ -945,10 +837,6 @@ window.YL_PRODUCTS = {
       "allergens": [],
       "concerns": [],
       "inStock": true,
-      "scentProfile": null,
-      "usageGuide": {
-        "storage": "Keep dry and avoid dropping onto hard surfaces to protect the sealed glass vial."
-      },
       "keywords": [
         "protection",
         "amulet",
@@ -1006,16 +894,6 @@ window.YL_PRODUCTS = {
         "outdoor-defense"
       ],
       "inStock": true,
-      "scentProfile": {
-        "top": "Lemongrass, Citronella",
-        "heart": "Rosemary, Peppermint",
-        "base": "Tea Tree, Lavender",
-        "intensity": "Strong",
-        "intensityScore": 4
-      },
-      "usageGuide": {
-        "storage": "Store cool, out of direct sun and car heat. Shelf life: 12 months."
-      },
       "keywords": [
         "bug spray",
         "mosquito repellent",
@@ -1067,16 +945,6 @@ window.YL_PRODUCTS = {
         "dry-skin",
         "daily-glow"
       ],
-      "scentProfile": {
-        "top": "Juicy Peach Nectar, Meyer Lemon",
-        "heart": "Candied Citrus Peel, Cane Sugar",
-        "base": "Golden Vanilla, Sweet Almond",
-        "intensity": "Medium",
-        "intensityScore": 3
-      },
-      "usageGuide": {
-        "storage": "Keep tightly sealed and water-free. Shelf life: 6–12 months."
-      },
       "keywords": [
         "sugar scrub",
         "body exfoliator",
@@ -1128,16 +996,6 @@ window.YL_PRODUCTS = {
         "dry-skin",
         "daily-glow"
       ],
-      "scentProfile": {
-        "top": "Juicy Peach, Bright Citrus",
-        "heart": "Sweet Orange, Soft Fruit",
-        "base": "Raw Shea, Mango Butter",
-        "intensity": "Medium",
-        "intensityScore": 3
-      },
-      "usageGuide": {
-        "storage": "Store cool and dark, away from heat vents or sun. Shelf life: 6–12 months."
-      },
       "keywords": [
         "body butter",
         "whipped butter",
@@ -1193,16 +1051,6 @@ window.YL_PRODUCTS = {
       "concerns": [
         "sleep-relaxation"
       ],
-      "scentProfile": {
-        "top": "White Sage, Appalachian Sweetgrass",
-        "heart": "Clean Rainwater, Mountain Air",
-        "base": "Smoked Cedar, Sacred Wood",
-        "intensity": "Subtle",
-        "intensityScore": 2
-      },
-      "usageGuide": {
-        "storage": "Store upright, cool, and shaded. Shelf life: 12 months."
-      },
       "keywords": [
         "cleansing spray",
         "smudge spray",
@@ -1262,16 +1110,6 @@ window.YL_PRODUCTS = {
         "sleep-relaxation",
         "dry-skin"
       ],
-      "scentProfile": {
-        "top": "Wild Meadow Flora, English Rose",
-        "heart": "Sweet German Chamomile, Oat Straw",
-        "base": "Botanical Lavender Bud",
-        "intensity": "Subtle",
-        "intensityScore": 2
-      },
-      "usageGuide": {
-        "storage": "Keep unused bags dry and airtight. Shelf life: 12 months. Compost spent bags after 2–3 uses."
-      },
       "keywords": [
         "bath tea",
         "tub tea",
@@ -1315,16 +1153,6 @@ window.YL_PRODUCTS = {
       "concerns": [
         "sleep-relaxation"
       ],
-      "scentProfile": {
-        "top": "Crisp Lemongrass, Witch Hazel",
-        "heart": "Palo Santo",
-        "base": "Cedarwood",
-        "intensity": "Medium",
-        "intensityScore": 3
-      },
-      "usageGuide": {
-        "storage": "Store at room temperature, out of direct sun. Shelf life: 12 months."
-      },
       "keywords": [
         "porch sweep",
         "banishing mist",
@@ -1362,9 +1190,6 @@ window.YL_PRODUCTS = {
       "tags": [],
       "allergens": [],
       "concerns": [],
-      "usageGuide": {
-        "storage": "Keep dry and avoid dropping onto hard surfaces to protect the sealed glass vial."
-      },
       "keywords": [
         "spell bottle",
         "spell jar",
@@ -1381,7 +1206,6 @@ window.YL_PRODUCTS = {
         "protection-keychain",
         "porch-sweep-spray"
       ],
-      "scentProfile": null,
       "estimatedBatchDate": "To be announced"
     },
     {
@@ -1407,9 +1231,6 @@ window.YL_PRODUCTS = {
       "tags": [],
       "allergens": [],
       "concerns": [],
-      "usageGuide": {
-        "storage": "Keep dry and avoid dropping onto hard surfaces to protect the sealed glass vial."
-      },
       "keywords": [
         "spell bottle",
         "spell jar",
@@ -1428,7 +1249,6 @@ window.YL_PRODUCTS = {
         "protection-keychain",
         "shimmer-oil"
       ],
-      "scentProfile": null,
       "estimatedBatchDate": "To be announced"
     },
     {
@@ -1476,10 +1296,6 @@ window.YL_PRODUCTS = {
       "allergens": [],
       "concerns": [],
       "inStock": true,
-      "scentProfile": null,
-      "usageGuide": {
-        "storage": "Sent straight to their inbox. Save or print the code so you've got it handy."
-      },
       "keywords": [
         "gift card",
         "voucher",

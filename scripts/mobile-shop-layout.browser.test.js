@@ -18,6 +18,11 @@
 const path = require("path");
 const { chromium } = require("playwright");
 const { startStaticServer } = require("./serve.js");
+const {
+  playwrightMobileContextOptions,
+  measureHorizontalOverflow,
+  inspectTouchControls
+} = require("./lib/mobile-viewport.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const VIEWPORT = { width: 390, height: 844 };
@@ -170,6 +175,185 @@ async function checkGridRowAlignment(page, gridSelector, label) {
   );
 }
 
+async function checkShopCardMediaGeometry(page, label) {
+  await page.waitForFunction(
+    () => document.querySelectorAll("#shopGrid > .card[data-id]").length >= 4,
+    null,
+    { timeout: 15000 }
+  );
+
+  const result = await page.evaluate(async () => {
+    const rectsOverlap = (a, b) =>
+      a.width > 0 &&
+      a.height > 0 &&
+      b.width > 0 &&
+      b.height > 0 &&
+      a.left < b.right - 0.5 &&
+      a.right > b.left + 0.5 &&
+      a.top < b.bottom - 0.5 &&
+      a.bottom > b.top + 0.5;
+
+    const inspectCard = (card, phase) => {
+      const id = card.dataset.id;
+      const cr = card.getBoundingClientRect();
+      const media = card.querySelector(".card-media");
+      const mr = media ? media.getBoundingClientRect() : null;
+      const rawAr = media ? getComputedStyle(media).aspectRatio || "" : "";
+      const arParts = rawAr.split("/").map((v) => parseFloat(v.trim()));
+      const ratio =
+        arParts.length === 2 && arParts[0] > 0 && arParts[1] > 0
+          ? arParts[0] / arParts[1]
+          : 4 / 3.4;
+      const expectedMediaH = mr ? mr.width / ratio : 0;
+      const mediaCollapse =
+        !mr || mr.width <= 0 || mr.height <= 0 || Math.abs(mr.height - expectedMediaH) > 2.5
+          ? {
+              id,
+              phase,
+              width: mr ? Number(mr.width.toFixed(1)) : 0,
+              height: mr ? Number(mr.height.toFixed(1)) : 0,
+              expectedHeight: Number(expectedMediaH.toFixed(1)),
+              aspectRatio: rawAr
+            }
+          : null;
+
+      const overlaps = [];
+      const wishBtn = card.querySelector(".wish-btn");
+      if (wishBtn) {
+        const wr = wishBtn.getBoundingClientRect();
+        for (const dot of card.querySelectorAll(".card-gallery-dot")) {
+          const dr = dot.getBoundingClientRect();
+          if (rectsOverlap(wr, dr)) {
+            overlaps.push({
+              id,
+              phase,
+              target: ".card-gallery-dot",
+              wishBottom: Number(wr.bottom.toFixed(1)),
+              targetTop: Number(dr.top.toFixed(1))
+            });
+            break;
+          }
+        }
+        const titleLink = card.querySelector(".card-title-link");
+        if (titleLink) {
+          const tr = titleLink.getBoundingClientRect();
+          if (rectsOverlap(wr, tr)) {
+            overlaps.push({
+              id,
+              phase,
+              target: ".card-title-link",
+              wishBottom: Number(wr.bottom.toFixed(1)),
+              targetTop: Number(tr.top.toFixed(1))
+            });
+          }
+        }
+      }
+      return { id, height: cr.height, mediaCollapse, overlaps };
+    };
+
+    window.scrollTo({ top: 0, behavior: "instant" });
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+    const cards = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]"));
+    const offscreenCards = cards.slice(3);
+    const initialHeights = new Map();
+    const mediaFailures = [];
+    const wishOverlaps = [];
+    const heightJumps = [];
+
+    for (const card of cards) {
+      const before = inspectCard(card, "before-scroll");
+      initialHeights.set(before.id, before.height);
+      if (before.mediaCollapse) mediaFailures.push(before.mediaCollapse);
+      if (before.overlaps.length) wishOverlaps.push(...before.overlaps);
+    }
+
+    const faq = document.getElementById("shop-faq");
+    const faqCv = faq ? getComputedStyle(faq).contentVisibility : null;
+    const faqSummaries = faq ? Array.from(faq.querySelectorAll(".faq-accordion-summary")) : [];
+    const faqLinks = faq ? Array.from(faq.querySelectorAll("a")) : [];
+    const faqOverlaps = [];
+    for (const link of faqLinks) {
+      const parentDetails = link.closest("details");
+      if (parentDetails && !parentDetails.open) continue;
+      const lr = link.getBoundingClientRect();
+      if (lr.width <= 0 || lr.height <= 0) continue;
+      for (const summary of faqSummaries) {
+        const sr = summary.getBoundingClientRect();
+        if (rectsOverlap(lr, sr)) {
+          faqOverlaps.push({
+            href: link.getAttribute("href"),
+            summaryText: summary.textContent.trim().slice(0, 40)
+          });
+          break;
+        }
+      }
+    }
+
+    for (const card of offscreenCards) {
+      card.scrollIntoView({ behavior: "instant", block: "center" });
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      const after = inspectCard(card, "after-scroll");
+      const beforeH = initialHeights.get(after.id);
+      const delta = Math.abs(after.height - beforeH);
+      if (delta > 2) {
+        heightJumps.push({
+          id: after.id,
+          beforeHeight: Number(beforeH.toFixed(1)),
+          afterHeight: Number(after.height.toFixed(1)),
+          delta: Number(delta.toFixed(1))
+        });
+      }
+      if (after.mediaCollapse) mediaFailures.push(after.mediaCollapse);
+      if (after.overlaps.length) wishOverlaps.push(...after.overlaps);
+    }
+
+    window.scrollTo({ top: 0, behavior: "instant" });
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+
+    return {
+      cardCount: cards.length,
+      offscreenCount: offscreenCards.length,
+      mediaFailures,
+      wishOverlaps,
+      heightJumps,
+      hasFaq: Boolean(faq),
+      faqSummaryCount: faqSummaries.length,
+      faqContentVisibility: faqCv,
+      faqOverlaps
+    };
+  });
+
+  check(
+    `${label}: #shopGrid > .card:nth-child(n + 4) preserves full computed aspect-ratio .card-media height before and after scroll (${result.offscreenCount} off-screen cards)`,
+    result.offscreenCount > 0 && result.mediaFailures.length === 0,
+    result.mediaFailures.length ? JSON.stringify(result.mediaFailures.slice(0, 5)) : ""
+  );
+  check(
+    `${label}: .wish-btn never overlaps .card-gallery-dot or .card-title-link`,
+    result.cardCount >= 4 && result.wishOverlaps.length === 0,
+    result.wishOverlaps.length ? JSON.stringify(result.wishOverlaps.slice(0, 5)) : ""
+  );
+  check(
+    `${label}: off-screen #shopGrid cards have zero scroll height jumps`,
+    result.offscreenCount > 0 && result.heightJumps.length === 0,
+    result.heightJumps.length ? JSON.stringify(result.heightJumps.slice(0, 5)) : ""
+  );
+  check(
+    `${label}: #shop-faq stays out of content-visibility: auto with zero summary/link overlap`,
+    result.hasFaq &&
+      result.faqSummaryCount > 0 &&
+      result.faqContentVisibility !== "auto" &&
+      result.faqOverlaps.length === 0,
+    JSON.stringify({
+      hasFaq: result.hasFaq,
+      faqSummaryCount: result.faqSummaryCount,
+      faqContentVisibility: result.faqContentVisibility,
+      faqOverlaps: result.faqOverlaps
+    })
+  );
+}
+
 async function run() {
   const emptyServer = await startServer(emptyEventsJs);
   const futureServer = await startServer(futureEventsJs);
@@ -193,6 +377,7 @@ async function run() {
     // 1. shop.html with empty upcoming events
     await page.goto(emptyBase + "/shop.html", { waitUntil: "networkidle" });
     await checkGridRowAlignment(page, "#shopGrid", "shop.html @390x844");
+    await checkShopCardMediaGeometry(page, "shop.html @390x844");
 
     const shopAnnouncement = await page.evaluate(() => {
       const bar = document.getElementById("yl-countdown-ticker");
@@ -220,7 +405,62 @@ async function run() {
       JSON.stringify(shopAnnouncement)
     );
 
-    // 2. Mobile nav drawer height & unclipped Language selector at 390x844
+    // 2. Opened shop filter sheet pills touch target size (>= 44x44px) at 390x844
+    await page.click("#shopFilterOpenBtn");
+    await page.waitForSelector("#shopFilterSheet[open]", { timeout: 5000 });
+    await page.waitForFunction(
+      () => {
+        const sheet = document.getElementById("shopFilterSheet");
+        if (!sheet) return false;
+        const t = getComputedStyle(sheet).transform;
+        return t === "none" || t === "matrix(1, 0, 0, 1, 0, 0)";
+      },
+      { timeout: 3000 }
+    );
+    const sheetPills = await page.evaluate(() => {
+      const sheet = document.getElementById("shopFilterSheet");
+      if (!sheet) return { hasSheet: false, filterCount: 0, concernCount: 0, undersized: [] };
+      const isVisible = (el) => {
+        if (!el || el.closest("[hidden]")) return false;
+        const s = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        return s.display !== "none" && s.visibility !== "hidden" && r.width > 0 && r.height > 0;
+      };
+      const filterPills = Array.from(sheet.querySelectorAll(".filter-pill")).filter(isVisible);
+      const concernPills = Array.from(sheet.querySelectorAll(".concern-pill")).filter(isVisible);
+      const undersized = [];
+      for (const el of [...filterPills, ...concernPills]) {
+        const r = el.getBoundingClientRect();
+        if (r.width < 44 || r.height < 44) {
+          undersized.push({
+            cls: el.className,
+            text: (el.textContent || "").trim().slice(0, 24),
+            w: Number(r.width.toFixed(1)),
+            h: Number(r.height.toFixed(1))
+          });
+        }
+      }
+      return {
+        hasSheet: true,
+        filterCount: filterPills.length,
+        concernCount: concernPills.length,
+        undersized,
+        overflow: document.documentElement.scrollWidth > window.innerWidth
+      };
+    });
+    check(
+      `shop.html @390x844: opened filter sheet pills (${sheetPills.filterCount} filter, ${sheetPills.concernCount} concern) are >= 44x44px with zero overflow`,
+      sheetPills.hasSheet &&
+        sheetPills.filterCount > 0 &&
+        sheetPills.concernCount > 0 &&
+        sheetPills.undersized.length === 0 &&
+        !sheetPills.overflow,
+      JSON.stringify(sheetPills)
+    );
+    await page.click("#shopFilterSheetClose");
+    await page.waitForSelector("#shopFilterSheet:not([open])", { timeout: 5000 });
+
+    // 3. Mobile nav drawer height & unclipped Language selector at 390x844
     await page.click(".nav-toggle");
     await page.waitForSelector(".nav-links.open", { timeout: 5000 });
     await page.waitForTimeout(300);
@@ -251,6 +491,164 @@ async function run() {
         navState.langHeight > 0,
       JSON.stringify(navState)
     );
+
+    // 4. Gift card PDP (/products/yallternative-gift-card.html) @390x844: all visible text-entry controls >= 16px
+    await page.goto(emptyBase + "/products/yallternative-gift-card.html", {
+      waitUntil: "networkidle"
+    });
+    const giftCardMobile = await page.evaluate(() => {
+      const requiredIds = [
+        "giftRecipientEmail",
+        "giftSenderName",
+        "giftMessage",
+        "giftDeliverOn",
+        "giftCardBalanceInput"
+      ];
+      const required = {};
+      for (const id of requiredIds) {
+        const el = document.getElementById(id);
+        if (!el) {
+          required[id] = { present: false, fs: 0 };
+          continue;
+        }
+        const s = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        required[id] = {
+          present: s.display !== "none" && s.visibility !== "hidden" && r.width > 0 && r.height > 0,
+          fs: Number(parseFloat(s.fontSize).toFixed(2))
+        };
+      }
+      const under16 = [];
+      let checked = 0;
+      for (const el of document.querySelectorAll("input, select, textarea")) {
+        if (
+          el.type === "hidden" ||
+          el.type === "radio" ||
+          el.type === "checkbox" ||
+          el.type === "file" ||
+          el.closest(".form-hp") ||
+          el.closest("[hidden]") ||
+          el.closest("dialog:not([open])")
+        ) {
+          continue;
+        }
+        const s = getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        if (s.display === "none" || s.visibility === "hidden" || r.width === 0 || r.height === 0) {
+          continue;
+        }
+        checked++;
+        const fs = parseFloat(s.fontSize);
+        if (fs < 16) {
+          under16.push({ id: el.id || el.name || el.tagName, fs: Number(fs.toFixed(2)) });
+        }
+      }
+      return {
+        required,
+        allRequiredOk: requiredIds.every((id) => required[id].present && required[id].fs >= 16),
+        checked,
+        under16,
+        overflow: document.documentElement.scrollWidth > window.innerWidth
+      };
+    });
+    check(
+      `products/yallternative-gift-card.html @390x844: all ${giftCardMobile.checked} visible text-entry inputs (including 5 gift card fields) have font-size >= 16px and zero overflow`,
+      giftCardMobile.allRequiredOk &&
+        giftCardMobile.checked >= 5 &&
+        giftCardMobile.under16.length === 0 &&
+        !giftCardMobile.overflow,
+      JSON.stringify(giftCardMobile)
+    );
+
+    // 5. Shop cards .wish-btn separation from .card-gallery-dot & .card-title-link in EN & ES at 360x640 and 390x844
+    for (const lang of ["en", "es"]) {
+      for (const vp of [
+        { width: 360, height: 640, label: "360x640" },
+        { width: 390, height: 844, label: "390x844" }
+      ]) {
+        const lContext = await browser.newContext({
+          viewport: { width: vp.width, height: vp.height },
+          isMobile: true,
+          hasTouch: true
+        });
+        const lPage = await lContext.newPage();
+        try {
+          await lPage.addInitScript((l) => {
+            localStorage.setItem("yl-lang", l);
+          }, lang);
+          await lPage.goto(emptyBase + "/shop.html", { waitUntil: "networkidle" });
+          await lPage.waitForFunction(
+            (expectedLang) =>
+              document.querySelectorAll("#shopGrid > .card[data-id]").length >= 2 &&
+              (expectedLang === "en" || document.documentElement.lang === expectedLang),
+            lang,
+            { timeout: 15000 }
+          );
+          const overlapCheck = await lPage.evaluate(() => {
+            const cards = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]"));
+            const overlaps = [];
+            const smallWish = [];
+            let wishCount = 0;
+            let dotCount = 0;
+            let titleCount = 0;
+            for (const card of cards) {
+              const wish = card.querySelector(".wish-btn");
+              if (!wish) continue;
+              const wr = wish.getBoundingClientRect();
+              if (wr.width === 0 || wr.height === 0) continue;
+              wishCount++;
+              if (wr.width < 44 || wr.height < 44) {
+                smallWish.push({
+                  id: card.dataset.id,
+                  w: Number(wr.width.toFixed(1)),
+                  h: Number(wr.height.toFixed(1))
+                });
+              }
+              const dots = Array.from(card.querySelectorAll(".card-gallery-dot"));
+              const titles = Array.from(card.querySelectorAll(".card-title-link"));
+              for (const t of [...dots, ...titles]) {
+                const tr = t.getBoundingClientRect();
+                if (tr.width === 0 || tr.height === 0) continue;
+                if (t.classList.contains("card-gallery-dot")) dotCount++;
+                if (t.classList.contains("card-title-link")) titleCount++;
+                const ox = Math.min(wr.right, tr.right) - Math.max(wr.left, tr.left);
+                const oy = Math.min(wr.bottom, tr.bottom) - Math.max(wr.top, tr.top);
+                if (ox > 0 && oy > 0) {
+                  overlaps.push({
+                    id: card.dataset.id,
+                    target: t.className,
+                    ox: Number(ox.toFixed(1)),
+                    oy: Number(oy.toFixed(1))
+                  });
+                }
+              }
+            }
+            return {
+              cardCount: cards.length,
+              wishCount,
+              dotCount,
+              titleCount,
+              overlaps,
+              smallWish,
+              overflow: document.documentElement.scrollWidth > window.innerWidth
+            };
+          });
+          check(
+            `shop.html (${lang.toUpperCase()}) @${vp.label}: zero .wish-btn overlap with .card-gallery-dot or .card-title-link, >=44x44px .wish-btn, zero overflow`,
+            overlapCheck.cardCount > 0 &&
+              overlapCheck.wishCount > 0 &&
+              overlapCheck.dotCount > 0 &&
+              overlapCheck.titleCount > 0 &&
+              overlapCheck.overlaps.length === 0 &&
+              overlapCheck.smallWish.length === 0 &&
+              !overlapCheck.overflow,
+            JSON.stringify(overlapCheck)
+          );
+        } finally {
+          await lContext.close();
+        }
+      }
+    }
 
     // 3. index.html with empty upcoming events
     await page.goto(emptyBase + "/index.html", { waitUntil: "networkidle" });
@@ -293,6 +691,287 @@ async function run() {
     );
 
     await context.close();
+
+    // 5. Moto G5 portrait (360x640, dpr 3) and landscape (640x360, dpr 3)
+    //    regression checks: zero overflow, >=16px mobile inputs, >=44x44px tap targets.
+    const motoG5Checks = [
+      { preset: "motoG5", label: "Moto G5 portrait (360x640)" },
+      { preset: "motoG5Landscape", label: "Moto G5 landscape (640x360)" }
+    ];
+
+    for (const { preset, label } of motoG5Checks) {
+      const mContext = await browser.newContext(playwrightMobileContextOptions(preset));
+      const mPage = await mContext.newPage();
+      try {
+        // Home page: overflow + header .brand tap target
+        await mPage.goto(emptyBase + "/index.html", { waitUntil: "networkidle" });
+        const homeOverflow = await measureHorizontalOverflow(mPage);
+        check(
+          `index.html @${label}: zero horizontal overflow`,
+          !homeOverflow.hasOverflow,
+          JSON.stringify(homeOverflow)
+        );
+        const homeTouch = await inspectTouchControls(mPage, [".site-header .brand"], {
+          minWidth: 44,
+          minHeight: 44
+        });
+        check(
+          `index.html @${label}: .site-header .brand is >= 44x44px`,
+          homeTouch.ok,
+          JSON.stringify(homeTouch.results)
+        );
+
+        // Shop page: overflow, #shopSearch >= 16px, all visible text/select inputs >= 16px, tap targets >= 44x44px
+        await mPage.goto(emptyBase + "/shop.html", { waitUntil: "networkidle" });
+        await checkShopCardMediaGeometry(mPage, `shop.html @${label}`);
+        const shopOverflow = await measureHorizontalOverflow(mPage);
+        check(
+          `shop.html @${label}: zero horizontal overflow`,
+          !shopOverflow.hasOverflow,
+          JSON.stringify(shopOverflow)
+        );
+        const shopTouch = await inspectTouchControls(
+          mPage,
+          [".site-header .brand", "#shopSearch"],
+          { minWidth: 44, minHeight: 44 }
+        );
+        check(
+          `shop.html @${label}: .site-header .brand and #shopSearch are >= 44x44px`,
+          shopTouch.ok,
+          JSON.stringify(shopTouch.results)
+        );
+        const shopInputs = await mPage.evaluate(() => {
+          const search = document.getElementById("shopSearch");
+          const searchFs = search ? parseFloat(getComputedStyle(search).fontSize) : 0;
+          const under16 = [];
+          let checked = 0;
+          for (const el of document.querySelectorAll("input, select, textarea")) {
+            if (
+              el.type === "hidden" ||
+              el.type === "radio" ||
+              el.type === "checkbox" ||
+              el.type === "file" ||
+              el.closest(".form-hp") ||
+              el.closest("[hidden]") ||
+              el.closest("dialog:not([open])")
+            ) {
+              continue;
+            }
+            const s = getComputedStyle(el);
+            const r = el.getBoundingClientRect();
+            if (
+              s.display === "none" ||
+              s.visibility === "hidden" ||
+              r.width === 0 ||
+              r.height === 0
+            ) {
+              continue;
+            }
+            checked++;
+            const fs = parseFloat(s.fontSize);
+            if (fs < 16) {
+              under16.push({ id: el.id || el.name || el.tagName, fs: Number(fs.toFixed(2)) });
+            }
+          }
+          return {
+            hasSearch: Boolean(search),
+            searchFs: Number(searchFs.toFixed(2)),
+            checked,
+            under16
+          };
+        });
+        check(
+          `shop.html @${label}: #shopSearch and all visible storefront inputs have font-size >= 16px`,
+          shopInputs.hasSearch &&
+            shopInputs.searchFs >= 16 &&
+            shopInputs.checked > 0 &&
+            shopInputs.under16.length === 0,
+          JSON.stringify(shopInputs)
+        );
+
+        // Open mobile filter sheet and verify #sortSelect (and #scentSelect if visible) compute to >= 16px
+        await mPage.click("#shopFilterOpenBtn");
+        await mPage.waitForSelector("#shopFilterSheet[open]", { timeout: 5000 });
+        const sheetSelects = await mPage.evaluate(() => {
+          const isVisible = (el) => {
+            if (!el || el.closest("[hidden]")) return false;
+            const s = getComputedStyle(el);
+            const r = el.getBoundingClientRect();
+            return s.display !== "none" && s.visibility !== "hidden" && r.width > 0 && r.height > 0;
+          };
+          const sortEl = document.getElementById("sortSelect");
+          const scentEl = document.getElementById("scentSelect");
+          const sortVisible = isVisible(sortEl);
+          const scentVisible = isVisible(scentEl);
+          return {
+            sortVisible,
+            sortFs: sortEl ? Number(parseFloat(getComputedStyle(sortEl).fontSize).toFixed(2)) : 0,
+            scentVisible,
+            scentFs: scentEl ? Number(parseFloat(getComputedStyle(scentEl).fontSize).toFixed(2)) : 0
+          };
+        });
+        check(
+          `shop.html @${label}: open filter sheet #sortSelect (and #scentSelect if visible) has font-size >= 16px`,
+          sheetSelects.sortVisible &&
+            sheetSelects.sortFs >= 16 &&
+            (!sheetSelects.scentVisible || sheetSelects.scentFs >= 16),
+          JSON.stringify(sheetSelects)
+        );
+        await mPage.click("#shopFilterSheetClose");
+        await mPage.waitForSelector("#shopFilterSheet:not([open])", { timeout: 5000 });
+
+        // Events page (empty upcoming state): overflow, #events_alert_email >= 16px,
+        // .site-header .brand, .event-empty-shop-link, and "Invite us" link >= 44x44px
+        await mPage.goto(emptyBase + "/events.html", { waitUntil: "networkidle" });
+        await mPage.waitForSelector("#events_alert_email", { timeout: 10000 });
+        const eventsOverflow = await measureHorizontalOverflow(mPage);
+        check(
+          `events.html @${label}: zero horizontal overflow`,
+          !eventsOverflow.hasOverflow,
+          JSON.stringify(eventsOverflow)
+        );
+        const eventsTouch = await inspectTouchControls(
+          mPage,
+          [
+            ".site-header .brand",
+            ".event-empty-shop-link",
+            ".events-invite-organizer a",
+            "#events_alert_email"
+          ],
+          { minWidth: 44, minHeight: 44 }
+        );
+        check(
+          `events.html @${label}: .brand, .event-empty-shop-link, Invite us link, and #events_alert_email are >= 44x44px`,
+          eventsTouch.ok,
+          JSON.stringify(eventsTouch.results)
+        );
+        const eventsInputs = await mPage.evaluate(() => {
+          const email = document.getElementById("events_alert_email");
+          const emailFs = email ? parseFloat(getComputedStyle(email).fontSize) : 0;
+          const under16 = [];
+          let checked = 0;
+          for (const el of document.querySelectorAll("input, select, textarea")) {
+            if (
+              el.type === "hidden" ||
+              el.type === "radio" ||
+              el.type === "checkbox" ||
+              el.type === "file" ||
+              el.closest(".form-hp") ||
+              el.closest("[hidden]") ||
+              el.closest("dialog:not([open])")
+            ) {
+              continue;
+            }
+            const s = getComputedStyle(el);
+            const r = el.getBoundingClientRect();
+            if (
+              s.display === "none" ||
+              s.visibility === "hidden" ||
+              r.width === 0 ||
+              r.height === 0
+            ) {
+              continue;
+            }
+            checked++;
+            const fs = parseFloat(s.fontSize);
+            if (fs < 16) {
+              under16.push({ id: el.id || el.name || el.tagName, fs: Number(fs.toFixed(2)) });
+            }
+          }
+          return {
+            hasEmail: Boolean(email),
+            emailFs: Number(emailFs.toFixed(2)),
+            checked,
+            under16
+          };
+        });
+        check(
+          `events.html @${label}: #events_alert_email and all visible storefront inputs have font-size >= 16px`,
+          eventsInputs.hasEmail &&
+            eventsInputs.emailFs >= 16 &&
+            eventsInputs.checked > 0 &&
+            eventsInputs.under16.length === 0,
+          JSON.stringify(eventsInputs)
+        );
+      } finally {
+        await mContext.close();
+      }
+    }
+
+    // 6. Desktop (1280x800, non-mobile/non-touch) preserves desktop input styling
+    const dContext = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      isMobile: false,
+      hasTouch: false
+    });
+    const dPage = await dContext.newPage();
+    try {
+      await dPage.goto(emptyBase + "/shop.html", { waitUntil: "networkidle" });
+      const desktopShop = await dPage.evaluate(() => {
+        const search = document.getElementById("shopSearch");
+        const sort = document.getElementById("sortSelect");
+        return {
+          hasSearch: Boolean(search),
+          searchFs: search ? Number(parseFloat(getComputedStyle(search).fontSize).toFixed(2)) : 0,
+          hasSort: Boolean(sort),
+          sortFs: sort ? Number(parseFloat(getComputedStyle(sort).fontSize).toFixed(2)) : 0,
+          overflow: document.documentElement.scrollWidth > window.innerWidth
+        };
+      });
+      check(
+        "shop.html @1280x800 desktop: preserves desktop #shopSearch and #sortSelect font-size (<16px) and zero overflow",
+        desktopShop.hasSearch &&
+          desktopShop.searchFs < 16 &&
+          desktopShop.hasSort &&
+          desktopShop.sortFs < 16 &&
+          !desktopShop.overflow,
+        JSON.stringify(desktopShop)
+      );
+
+      await dPage.goto(emptyBase + "/events.html", { waitUntil: "networkidle" });
+      await dPage.waitForSelector("#events_alert_email", { timeout: 10000 });
+      const desktopEvents = await dPage.evaluate(() => {
+        const email = document.getElementById("events_alert_email");
+        return {
+          hasEmail: Boolean(email),
+          emailFs: email ? Number(parseFloat(getComputedStyle(email).fontSize).toFixed(2)) : 0,
+          overflow: document.documentElement.scrollWidth > window.innerWidth
+        };
+      });
+      check(
+        "events.html @1280x800 desktop: preserves desktop #events_alert_email font-size (<16px) and zero overflow",
+        desktopEvents.hasEmail && desktopEvents.emailFs < 16 && !desktopEvents.overflow,
+        JSON.stringify(desktopEvents)
+      );
+
+      await dPage.goto(emptyBase + "/products/yallternative-gift-card.html", {
+        waitUntil: "networkidle"
+      });
+      const desktopGiftCard = await dPage.evaluate(() => {
+        const email = document.getElementById("giftRecipientEmail");
+        const balance = document.getElementById("giftCardBalanceInput");
+        return {
+          hasEmail: Boolean(email),
+          emailFs: email ? Number(parseFloat(getComputedStyle(email).fontSize).toFixed(2)) : 0,
+          hasBalance: Boolean(balance),
+          balanceFs: balance
+            ? Number(parseFloat(getComputedStyle(balance).fontSize).toFixed(2))
+            : 0,
+          overflow: document.documentElement.scrollWidth > window.innerWidth
+        };
+      });
+      check(
+        "products/yallternative-gift-card.html @1280x800 desktop: preserves desktop gift input font-size (<16px) and zero overflow",
+        desktopGiftCard.hasEmail &&
+          desktopGiftCard.emailFs < 16 &&
+          desktopGiftCard.hasBalance &&
+          desktopGiftCard.balanceFs < 16 &&
+          !desktopGiftCard.overflow,
+        JSON.stringify(desktopGiftCard)
+      );
+    } finally {
+      await dContext.close();
+    }
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => emptyServer.close(resolve));

@@ -37,7 +37,7 @@
  */
 
 import { TICKET_NAME_PREFIX } from "../state/tickets.js";
-import { escapeHtml, resolveSiteOrigin } from "./http.js";
+import { escapeHtml, firstNameOf, resolveSiteOrigin } from "./http.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
 import {
   CANONICAL_ORDERS_EMAIL,
@@ -264,11 +264,6 @@ function readLine(description, catalog) {
 function lineItemsOf(session) {
   const li = session && session.line_items;
   return li && Array.isArray(li.data) ? li.data : [];
-}
-
-function firstNameOf(session) {
-  const name = String(((session || {}).customer_details || {}).name || "").trim();
-  return name ? name.split(/\s+/)[0] : "";
 }
 
 /** City and state ONLY. Never line1, never the postcode. */

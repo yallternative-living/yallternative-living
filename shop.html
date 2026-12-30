@@ -53,10 +53,9 @@
 <link rel="preload" as="image" type="image/avif" href="/assets/img-optimized/frankincense-salve.avif" imagesrcset="/assets/img-optimized/frankincense-salve-480.avif 480w, /assets/img-optimized/frankincense-salve-800.avif 800w, /assets/img-optimized/frankincense-salve.avif 1400w" imagesizes="(max-width: 980px) 50vw, 33vw" fetchpriority="high">
 <!-- SHOP_LCP_PRELOAD:END -->
 <link rel="stylesheet" href="assets/css/styles.css?v=2.0">
-<link rel="stylesheet" href="assets/css/cart.css">
 <link rel="stylesheet" href="assets/css/shop.css">
-<link rel="stylesheet" href="assets/css/quiz.css">
 <link rel="stylesheet" href="assets/css/gift-card.css">
+<link rel="stylesheet" href="assets/css/ugc.css">
 
 <script>
   // No-flash theme init: runs before paint, before main.js.
@@ -239,7 +238,7 @@
       <li><a href="events.html">Events</a></li>
       <li><a href="about.html">Our Story</a></li>
       <li><a href="contact.html">Contact</a></li>
-      <!--YL:nav.journal--><li><a href="journal.html">Journal</a></li><!--/YL:nav.journal-->
+      <!--YL:nav.journal--><!--/YL:nav.journal-->
     </ul>
     <div class="nav-cta">
       <button class="nav-search-btn" id="globalSearchTrigger" type="button" aria-label="Search catalog, articles &amp; FAQ" title="Search (Cmd+K)" aria-haspopup="dialog" aria-expanded="false" aria-controls="global-search-modal">
@@ -267,9 +266,6 @@
           <nav class="breadcrumb-nav" aria-label="Breadcrumb">
             <p class="breadcrumb"><a href="/">Home</a> / <span aria-current="page">Shop</span></p>
           </nav>
-          <h1><!--YL:shop.heroTitle-->The Full Collection, Y&#39;all<!--/YL:shop.heroTitle--></h1>
-        </div>
-        <div class="shop-hero-meta">
           <div class="shop-hero-header">
             <span class="eyebrow">Small-Batch Handmade Goods</span>
             <span class="hero-separator" aria-hidden="true">·</span>
@@ -278,6 +274,9 @@
               <span class="rating-text"><b data-i18n-tpl="tpl.etsyRatingInline" data-i18n-vars="{&quot;value&quot;:&quot;4.9&quot;}">4.9 out of 5 on Etsy</b></span>
             </div>
           </div>
+          <h1><!--YL:shop.heroTitle-->The Full Collection, Y&#39;all<!--/YL:shop.heroTitle--></h1>
+        </div>
+        <div class="shop-hero-meta">
           <p class="lede shop-lede" id="shopLede"><!--YL:shop.heroIntro-->Salves for rough hands. Soaks for long days. Mixed by hand in small batches in Landrum, SC—plus original-art tees and a little something for the witchy folks.<!--/YL:shop.heroIntro--></p>
           <!-- Phones only (styles.css): the intro above is clamped to two lines
                there so the first products make the first screen, and this opens
@@ -1455,7 +1454,15 @@
 
     <p class="footer-disclaimer">Handmade self-care, not medicine. Nothing sold here is intended to diagnose, treat, cure, or prevent any condition. Got a real skin or health concern? See an actual doctor, then treat yourself to something that smells nice after.</p>
     <div class="footer-bottom">
-      <span>&copy; <span id="year"></span> Y'allternative Living. Handmade with grit &amp; glitter. &middot; <a href="/policies.html">Shipping &amp; Returns</a> &middot; <a href="/terms.html">Terms of Service</a> &middot; <a href="/privacy.html">Privacy Policy</a> &middot; <a href="/safety.html">Report a Reaction</a></span>
+      <div class="footer-bottom-meta">
+        <span class="footer-copyright">&copy; <span id="year"></span> Y'allternative Living. Handmade with grit &amp; glitter.</span>
+        <nav class="footer-legal" aria-label="Legal links">
+          <a href="/policies.html">Shipping &amp; Returns</a>
+          <a href="/terms.html">Terms of Service</a>
+          <a href="/privacy.html">Privacy Policy</a>
+          <a href="/safety.html">Report a Reaction</a>
+        </nav>
+      </div>
       <span>Queer-owned &middot; Southern-raised &middot; Alt-inspired</span>
     </div>
   </div>
@@ -1514,6 +1521,9 @@
 <script src="assets/js/dispatch.js?v=2.0" defer></script>
 <script src="assets/js/product-compare.js?v=2.0" defer></script>
 <script src="assets/js/shop-filters.js?v=2.0" defer></script>
+<script src="assets/js/shop-bundles.js?v=2.0" defer></script>
+<script src="assets/js/countdown-ticker.js?v=2.0" defer></script>
+<script src="assets/js/ugc-feed.js?v=2.0" defer></script>
 <script src="assets/js/main.js?v=2.0" defer></script>
 <script src="assets/js/cart.js" defer></script>
 <script src="assets/js/telemetry.js?v=2.0" defer></script>
@@ -1523,7 +1533,7 @@
      real embed values from your own Tawk.to dashboard (Administration ->
      Chat Widget). Until then this script 404s quietly and no widget
      appears -- nothing is broken by leaving it as-is. -->
-<script type="text/javascript">
+<script>
 var Tawk_API = Tawk_API || {}, Tawk_LoadStart = new Date();
 (function () {
   /* Both IDs are injected from content.json by scripts/build-site-data.js.

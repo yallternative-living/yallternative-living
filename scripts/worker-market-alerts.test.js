@@ -24,8 +24,7 @@ const assert = require("node:assert/strict");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
-const { DatabaseSync } = require("node:sqlite");
-const { makeD1, makeNamespace } = require("./lib/d1-emulator.js");
+const { createIpGenerator, createWorkerEnvFactory } = require("./lib/worker-test-env.js");
 
 const ROOT = path.join(__dirname, "..");
 
@@ -116,26 +115,15 @@ function recordingD1(db) {
   return db;
 }
 
-async function makeEnv(overrides = {}) {
-  const { RateLimitCounter } = await import("../workers/state/rate-limit.js");
-  const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
-  resetSchemaMemo();
-  const db = recordingD1(makeD1(new DatabaseSync(":memory:")));
-  await applyMigrations(db);
-  const env = {
+const makeEnv = createWorkerEnvFactory({
+  giftCardLedger: false,
+  wrapDb: recordingD1,
+  defaults: {
     SITE_ORIGIN: SITE,
     RESEND_API_KEY: "re_test_market",
-    MAGIC_LINK_SECRET: SECRET,
-    STATE_DB: db,
-    RATE_LIMIT_COUNTER: makeNamespace(RateLimitCounter),
-    ...overrides
-  };
-  // `undefined` in an override means "unset this binding".
-  Object.keys(overrides).forEach((k) => {
-    if (overrides[k] === undefined) delete env[k];
-  });
-  return env;
-}
+    MAGIC_LINK_SECRET: SECRET
+  }
+});
 
 /**
  * Swap global.fetch for a recorder answering content.json, events.json and
@@ -187,11 +175,7 @@ async function captureLogs(fn) {
   }
 }
 
-let ipCounter = 0;
-function freshIp() {
-  ipCounter += 1;
-  return `198.51.100.${ipCounter % 250}`;
-}
+const freshIp = createIpGenerator("198.51.100");
 
 function postJson(body, headers = {}) {
   return new Request(`${SITE}/api/market-alerts`, {

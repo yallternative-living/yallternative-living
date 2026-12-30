@@ -47,8 +47,16 @@ const fs = require("fs");
 const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
+const {
+  applyPuppeteerMobileViewport,
+  measureHorizontalOverflow,
+  inspectTouchControls
+} = require("./lib/mobile-viewport.js");
 
 const ROOT = path.resolve(__dirname, "..");
+const ES = JSON.parse(
+  fs.readFileSync(path.join(ROOT, "assets/data/locales/es.json"), "utf8")
+).phrases;
 
 /* Words that may legitimately appear in the shop's own rendered copy, with the
    reason. Everything else on the router's list must appear nowhere: this is a
@@ -520,6 +528,175 @@ function check(cond, msg, detail) {
       "the modal's suggestion UI offers no medical word",
       suggestionHit.join(", ")
     );
+
+    /* ------------------------------------------------------------------
+       6. Mobile viewport (390x844) medical-query routing (EN & ?lang=es)
+       ------------------------------------------------------------------ */
+    console.log("\n[6] mobile viewport (390x844) medical-query routing (EN & ?lang=es)");
+    {
+      const mobilePage = await browser.newPage();
+      mobilePage.on("pageerror", (err) => pageErrors.push("[mobile] " + err.message));
+      await applyPuppeteerMobileViewport(mobilePage, "iphone");
+
+      await mobilePage.goto(baseUrl + "/shop.html", { waitUntil: "networkidle2" });
+      const mobileSearch = async (text, expectCards) => {
+        await mobilePage.evaluate((t) => {
+          const input = document.getElementById("shopSearch");
+          input.value = t;
+          input.dispatchEvent(new Event("input", { bubbles: true }));
+        }, text);
+        await mobilePage.waitForFunction(
+          (mode) => {
+            const terms =
+              window.YL_SEARCH_INDEX && Array.isArray(window.YL_SEARCH_INDEX.medicalQueryTerms)
+                ? window.YL_SEARCH_INDEX.medicalQueryTerms
+                : [];
+            const note = document.getElementById("shopMedicalNote");
+            const grid = document.getElementById("shopGrid");
+            if (!terms.length || !note || note.hidden || !note.offsetParent || !grid) return false;
+            const count = grid.querySelectorAll("article.card").length;
+            if (mode === "none") return count === 0;
+            if (mode === "some") return count > 0;
+            return true;
+          },
+          { timeout: 5000 },
+          expectCards || "any"
+        );
+        return mobilePage.evaluate(() => {
+          const note = document.getElementById("shopMedicalNote");
+          const grid = document.getElementById("shopGrid");
+          const link = note ? note.querySelector("a") : null;
+          const cards = Array.from(grid.querySelectorAll("article.card"));
+          const rect = note ? note.getBoundingClientRect() : null;
+          const linkRect = link ? link.getBoundingClientRect() : null;
+          return {
+            noteVisible: !!note && !note.hidden && !!note.offsetParent,
+            noteText: note ? note.innerText.trim() : "",
+            noteAboveResults: !!rect && rect.top <= grid.getBoundingClientRect().top,
+            linkWithinViewport:
+              !!linkRect && linkRect.left >= -1 && linkRect.right <= window.innerWidth + 1,
+            cardCount: cards.length,
+            robots: Array.from(document.head.querySelectorAll('meta[name="robots"]')).map(
+              (m) => m.getAttribute("content") || ""
+            ),
+            bodyText: document.body.innerText.toLowerCase()
+          };
+        });
+      };
+
+      const mPsoriasis = await mobileSearch("psoriasis", "none");
+      const mOverflow1 = await measureHorizontalOverflow(mobilePage);
+      const mTouch1 = await inspectTouchControls(
+        mobilePage,
+        ["#shopSearch", "#globalSearchTrigger"],
+        { minHeight: 36, minWidth: 36 }
+      );
+      check(
+        mPsoriasis.noteVisible &&
+          mPsoriasis.noteAboveResults &&
+          mPsoriasis.linkWithinViewport &&
+          mPsoriasis.cardCount === 0 &&
+          mPsoriasis.robots.some((c) => c.includes("noindex")) &&
+          !mPsoriasis.bodyText.includes("psoriasis"),
+        "[mobile 390x844] 'psoriasis' shows inline #shopMedicalNote above results with 0 cards, noindex, and no condition echo",
+        JSON.stringify(mPsoriasis)
+      );
+      check(
+        !mOverflow1.hasOverflow && mTouch1.ok,
+        "[mobile 390x844] medical-query note has zero horizontal overflow and valid touch controls",
+        JSON.stringify({ mOverflow1, mTouch1 })
+      );
+
+      const mWound = await mobileSearch("wound salve", "some");
+      const mOverflow2 = await measureHorizontalOverflow(mobilePage);
+      check(
+        mWound.noteVisible && mWound.cardCount > 0 && !mOverflow2.hasOverflow,
+        "[mobile 390x844] 'wound salve' shows #shopMedicalNote, lists salves, and has zero horizontal overflow",
+        JSON.stringify({ mWound, mOverflow2 })
+      );
+
+      // Mobile global search modal
+      await mobilePage.click("#globalSearchTrigger");
+      await mobilePage.waitForSelector("#global-search-modal[open]", {
+        visible: true,
+        timeout: 5000
+      });
+      await mobilePage.evaluate(() => {
+        const input = document.getElementById("globalSearchInput");
+        input.value = "psoriasis";
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      await mobilePage.waitForFunction(
+        () => {
+          const terms =
+            window.YL_SEARCH_INDEX && Array.isArray(window.YL_SEARCH_INDEX.medicalQueryTerms)
+              ? window.YL_SEARCH_INDEX.medicalQueryTerms
+              : [];
+          const note = document.getElementById("globalSearchMedicalNote");
+          return terms.length > 0 && !!note && !note.hidden && !!note.offsetParent;
+        },
+        { timeout: 5000 }
+      );
+      const mModal = await mobilePage.evaluate(() => {
+        const note = document.getElementById("globalSearchMedicalNote");
+        const list = document.getElementById("globalSearchResultsList");
+        return {
+          noteVisible: !!note && !note.hidden && !!note.offsetParent,
+          noteBeforeResults: !!note && !!(note.compareDocumentPosition(list) & 4),
+          rows: list ? list.querySelectorAll(".search-result-item").length : -1,
+          bodyText: document.body.innerText.toLowerCase()
+        };
+      });
+      const mModalOverflow = await measureHorizontalOverflow(mobilePage);
+      const mModalTouch = await inspectTouchControls(mobilePage, ["#globalSearchInput"], {
+        minHeight: 36,
+        minWidth: 44
+      });
+      check(
+        mModal.noteVisible &&
+          mModal.noteBeforeResults &&
+          mModal.rows === 0 &&
+          !mModal.bodyText.includes("psoriasis") &&
+          !mModalOverflow.hasOverflow &&
+          mModalTouch.ok,
+        "[mobile 390x844] global search modal shows #globalSearchMedicalNote for 'psoriasis' with 0 rows, zero overflow, and valid touch controls",
+        JSON.stringify({ mModal, mModalOverflow, mModalTouch })
+      );
+
+      // Spanish mobile medical-query banner (?lang=es)
+      await mobilePage.goto(baseUrl + "/shop.html?lang=es", { waitUntil: "networkidle2" });
+      await mobilePage.waitForFunction(
+        () => window.YL_TRANSLATOR && window.YL_TRANSLATOR.getCurrentLanguage() === "es",
+        { timeout: 10000 }
+      );
+      const mEsPsoriasis = await mobileSearch("psoriasis", "none");
+      const mEsOverflow = await measureHorizontalOverflow(mobilePage);
+      check(
+        mEsPsoriasis.noteVisible &&
+          mEsPsoriasis.noteText.includes(ES["search.medicalNoteLede"]) &&
+          mEsPsoriasis.noteText.includes(ES["search.medicalStartHere"]) &&
+          mEsPsoriasis.cardCount === 0 &&
+          !mEsOverflow.hasOverflow,
+        "[mobile 390x844 ?lang=es] medical-query banner renders Spanish lede & CTA with zero horizontal overflow",
+        JSON.stringify({
+          noteText: mEsPsoriasis.noteText,
+          expectedLede: ES["search.medicalNoteLede"],
+          expectedStart: ES["search.medicalStartHere"],
+          mEsOverflow
+        })
+      );
+      if (process.env.YL_SHOT_DIR && fs.existsSync(process.env.YL_SHOT_DIR)) {
+        await mobilePage.evaluate(() => {
+          const note = document.getElementById("shopMedicalNote");
+          if (note) note.scrollIntoView({ block: "center" });
+        });
+        await sleep(200);
+        await mobilePage.screenshot({
+          path: path.join(process.env.YL_SHOT_DIR, "mobile-shop-psoriasis-es.png")
+        });
+      }
+      await mobilePage.close();
+    }
 
     check(pageErrors.length === 0, "no uncaught page errors", pageErrors.join(" | "));
 

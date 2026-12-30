@@ -149,6 +149,11 @@
     var qs = deps.qs;
     var qsa = deps.qsa;
     var attrEsc = deps.attrEsc;
+    var i18nVarsAttr =
+      deps.i18nVarsAttr ||
+      function (vars) {
+        return attrEsc(JSON.stringify(vars));
+      };
     var escapeSearchHtml = deps.attrEsc;
     var formatMoney = deps.formatMoney;
     var tr = deps.tr;
@@ -170,6 +175,7 @@
     var medicalQueryRoute = deps.medicalQueryRoute;
     var renderMedicalNote = deps.renderMedicalNote;
     var setMedicalNoindex = deps.setMedicalNoindex;
+    var hasMedicalQueryRouter = deps.hasMedicalQueryRouter;
     var stockListeners = deps.stockListeners;
     var closeWishDrawer = deps.closeWishDrawer;
     var trapDialogTabFocus = deps.trapDialogTabFocus;
@@ -767,7 +773,9 @@
         '" role="radiogroup" aria-label="' +
         attrEsc(variantName) +
         " for " +
-        attrEsc(prod.name) +
+        attrEsc(prod.name || "") +
+        '" data-i18n-tpl-aria-label="tpl.variantFor" data-i18n-vars="' +
+        i18nVarsAttr({ variant: variantName, product: prod.name || "" }) +
         '" hidden>';
       html += '      <div class="search-variant-chips">';
 
@@ -838,7 +846,9 @@
           '      <div class="search-variant-group" role="radiogroup" data-product-id="' +
           attrEsc(m.productId) +
           '" aria-label="' +
-          attrEsc(m.variantName + " for " + m.product.name) +
+          attrEsc(m.variantName + " for " + (m.product.name || "")) +
+          '" data-i18n-tpl-aria-label="tpl.variantFor" data-i18n-vars="' +
+          i18nVarsAttr({ variant: m.variantName, product: m.product.name || "" }) +
           '">';
         html +=
           '        <span class="search-variant-group-label" aria-hidden="true">' +
@@ -1090,7 +1100,9 @@
           btn.setAttribute("aria-expanded", "true");
         });
 
-        var indexMissingAtOpen = !(typeof window !== "undefined" && window.YL_SEARCH_INDEX);
+        var indexMissingAtOpen =
+          !(typeof window !== "undefined" && window.YL_SEARCH_INDEX) ||
+          (typeof hasMedicalQueryRouter === "function" && !hasMedicalQueryRouter());
         ensureSearchIndexLoaded().then(function () {
           if (indexMissingAtOpen && modal.hasAttribute("open") && input && input.value.trim()) {
             triggerSearch(input.value);
@@ -1191,7 +1203,11 @@
         if (chipsSection) chipsSection.hidden = true;
         if (clearBtn) clearBtn.hidden = false;
 
-        if (!window.YL_SEARCH_INDEX && !isSearchIndexLoading()) {
+        if (
+          (!window.YL_SEARCH_INDEX ||
+            (typeof hasMedicalQueryRouter === "function" && !hasMedicalQueryRouter())) &&
+          !isSearchIndexLoading()
+        ) {
           ensureSearchIndexLoaded().then(function () {
             if (
               window.YL_SEARCH_INDEX &&
@@ -1359,32 +1375,38 @@
                 '    <a class="btn btn-outline btn-sm search-notify-link" href="/shop.html#gift-cards">Configure Card</a>';
             } else if (!soldOut) {
               var bundleMembers = searchBundleMembers(prod);
+              var prodNameSafe = typeof prod.name === "string" ? prod.name : "";
               if (bundleMembers.length) {
                 var bundlePickerId = "search-variant-picker-" + attrEsc(prod.id);
+                var bundleAriaLabel = "Add " + prodNameSafe + ": choose options";
                 html +=
                   '    <button type="button" class="btn btn-primary btn-sm search-add-btn search-variant-trigger"' +
                   ' data-item-id="' +
                   attrEsc(prod.id) +
                   '" data-has-variants="true" aria-expanded="false" aria-controls="' +
                   bundlePickerId +
-                  '" aria-label="Add ' +
-                  attrEsc(prod.name) +
-                  ': choose options">' +
+                  '" aria-label="' +
+                  attrEsc(bundleAriaLabel) +
+                  '" data-i18n-tpl-aria-label="tpl.searchAddVariantOptions" data-i18n-vars="' +
+                  i18nVarsAttr({ product: prodNameSafe }) +
+                  '">' +
                   "+ Add</button>";
                 html += renderBundleVariantChipsHtml(prod, bundleMembers);
               } else if (hasVariants) {
                 var pickerId = "search-variant-picker-" + attrEsc(prod.id);
-                var variantName = prod.variants.name || "Option";
+                var variantName =
+                  (typeof prod.variants.name === "string" && prod.variants.name.trim()) || "Option";
+                var variantAriaLabel = "Add " + prodNameSafe + ": choose " + variantName;
                 html +=
                   '    <button type="button" class="btn btn-primary btn-sm search-add-btn search-variant-trigger"' +
                   ' data-item-id="' +
                   attrEsc(prod.id) +
                   '" data-has-variants="true" aria-expanded="false" aria-controls="' +
                   pickerId +
-                  '" aria-label="Add ' +
-                  attrEsc(prod.name) +
-                  ": choose " +
-                  attrEsc(variantName) +
+                  '" aria-label="' +
+                  attrEsc(variantAriaLabel) +
+                  '" data-i18n-tpl-aria-label="tpl.searchAddVariant" data-i18n-vars="' +
+                  i18nVarsAttr({ product: prodNameSafe, variant: variantName }) +
                   '">' +
                   "+ Add</button>";
                 html += renderVariantChipsHtml(prod);
@@ -1882,7 +1904,8 @@
         }
         chip.classList.add("is-added");
         var addedText = chip.textContent;
-        chip.textContent = "\u2713 Added";
+        var bundleAddedLabel = tr("cart.upsellAdded", null, "Added");
+        chip.textContent = "\u2713 " + bundleAddedLabel;
         setTimeout(function () {
           chip.classList.remove("is-added");
           chip.textContent = addedText;
@@ -2056,7 +2079,8 @@
                 }
                 chip.classList.add("is-added");
                 var originalText = chip.textContent;
-                chip.textContent = "\u2713 Added";
+                var addedLabel = tr("cart.upsellAdded", null, "Added");
+                chip.textContent = "\u2713 " + addedLabel;
                 setTimeout(function () {
                   chip.classList.remove("is-added");
                   chip.textContent = originalText;
@@ -2072,7 +2096,8 @@
             if (addBtn) {
               addBtn.classList.add("is-added");
               var orig = addBtn.textContent;
-              addBtn.textContent = "\u2713 Added";
+              var btnAddedLabel = tr("cart.upsellAdded", null, "Added");
+              addBtn.textContent = "\u2713 " + btnAddedLabel;
               setTimeout(function () {
                 addBtn.classList.remove("is-added");
                 addBtn.textContent = orig;

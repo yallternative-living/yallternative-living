@@ -17,7 +17,8 @@
  */
 
 const { DatabaseSync } = require("node:sqlite");
-const { makeD1, makeNamespace } = require("./lib/d1-emulator.js");
+const { makeD1 } = require("./lib/d1-emulator.js");
+const { createWorkerEnvFactory, makeMigratedDb } = require("./lib/worker-test-env.js");
 
 const workerModule = require("../workers/checkout.js");
 const worker = workerModule.default || workerModule;
@@ -99,28 +100,15 @@ const mockCatalog = {
 };
 const mockEvents = { upcoming: [], past: [] };
 
-async function freshDb() {
-  const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
-  const { resetInventoryMemo } = await import("../workers/state/inventory.js");
-  resetSchemaMemo();
-  resetInventoryMemo();
-  const db = makeD1(new DatabaseSync(":memory:"));
-  await applyMigrations(db);
-  return db;
-}
+const freshDb = () => makeMigratedDb({ resets: ["inventory"] });
 
-async function makeEnv(overrides = {}) {
-  const { GiftCardLedger } = await import("../workers/state/gift-card-ledger.js");
-  const { RateLimitCounter } = await import("../workers/state/rate-limit.js");
-  return {
+const makeEnv = createWorkerEnvFactory({
+  resets: ["inventory"],
+  defaults: {
     SITE_ORIGIN: "https://yallternativeliving.com",
-    STRIPE_SECRET_KEY: "sk_test_inventory",
-    STATE_DB: await freshDb(),
-    GIFT_CARD_LEDGER: makeNamespace(GiftCardLedger),
-    RATE_LIMIT_COUNTER: makeNamespace(RateLimitCounter),
-    ...overrides
-  };
-}
+    STRIPE_SECRET_KEY: "sk_test_inventory"
+  }
+});
 
 const noCtx = { waitUntil: () => {} };
 
@@ -1404,16 +1392,25 @@ async function run() {
       );
 
       const { INVENTORY_RATE_LIMIT } = routes;
-      let last;
-      for (let i = 0; i < INVENTORY_RATE_LIMIT.limit; i++) last = await get(env, "9.9.9.9");
-      eq(
-        last.status,
-        200,
-        `the ${INVENTORY_RATE_LIMIT.limit}th lookup in a minute is still answered`
-      );
-      const throttled = await get(env, "9.9.9.9");
-      eq(throttled.status, 429, "...the next one is rate-limited");
-      eq((await get(env, "8.8.8.8")).status, 200, "...per IP");
+      const originalNow = Date.now;
+      const pinnedNow = originalNow();
+      /* Pin wall time across the 31-request burst so crossing a 60s fixed-window
+         boundary mid-loop cannot reset RateLimitCounter and flake the 429 check. */
+      Date.now = () => pinnedNow;
+      try {
+        let last;
+        for (let i = 0; i < INVENTORY_RATE_LIMIT.limit; i++) last = await get(env, "9.9.9.9");
+        eq(
+          last.status,
+          200,
+          `the ${INVENTORY_RATE_LIMIT.limit}th lookup in a minute is still answered`
+        );
+        const throttled = await get(env, "9.9.9.9");
+        eq(throttled.status, 429, "...the next one is rate-limited");
+        eq((await get(env, "8.8.8.8")).status, 200, "...per IP");
+      } finally {
+        Date.now = originalNow;
+      }
 
       const noDb = await makeEnv({ STATE_DB: undefined });
       eq(

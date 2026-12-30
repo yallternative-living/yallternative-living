@@ -358,7 +358,9 @@ export async function runReactionExport(env, ctx, now = Date.now()) {
   }
   const rows = (query && query.results) || [];
   if (rows.length >= MAX_EXPORT_ROWS) {
-    console.warn(`reaction-export: ${month} hit ${MAX_EXPORT_ROWS}-row export cap; export directly from D1`);
+    console.warn(
+      `reaction-export: ${month} hit ${MAX_EXPORT_ROWS}-row export cap; export directly from D1`
+    );
   }
   const serious = rows.filter((r) => Number(r.serious) === 1).length;
 

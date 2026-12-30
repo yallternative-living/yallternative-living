@@ -3015,6 +3015,172 @@ runTest(
 );
 
 runTest(
+  "StoreConfigPreview resolves unsaved draft category renames, new draft categories, blank draft labels, and prototype keys in sales and volumePricing",
+  () => {
+    resetCatalogData();
+    setCatalogData({
+      categories: [
+        { id: "salves", label: "Salves & Balms" },
+        { id: "soaks", label: "Saved Bath Soaks" }
+      ]
+    });
+
+    const inst = new StoreConfigPreview({
+      entry: {
+        data: {
+          categories: [
+            { id: "salves", label: "  Herbal Salves & Balms  " },
+            { id: "tinctures", label: "Botanical Tinctures" },
+            { id: "soaks", label: "   " },
+            { id: "mists", label: "" },
+            { id: "   ", label: "Ignored Blank ID" },
+            { id: "toString", label: "   " },
+            { id: "__proto__", label: "" }
+          ],
+          sales: [
+            { label: "Salve Flash", category: "salves", percentOff: 15 },
+            { label: "New Tincture Promo", category: "tinctures", percentOff: 20 },
+            { label: "Soak Promo", category: "soaks", percentOff: 10 },
+            { label: "Mist Promo", category: "mists", percentOff: 12 },
+            { label: "Proto Sale", category: "toString", percentOff: 5 },
+            { label: "Dunder Sale", category: "__proto__", percentOff: 5 },
+            { label: "Ctor Sale", category: "constructor", percentOff: 5 }
+          ],
+          volumePricing: [
+            {
+              name: "Salve Deal",
+              category: "salves",
+              minQuantity: 2,
+              unitPrice: 15,
+              enabled: true
+            },
+            {
+              name: "Tincture Deal",
+              category: "tinctures",
+              minQuantity: 3,
+              unitPrice: 18,
+              enabled: true
+            },
+            {
+              name: "Soak Deal",
+              category: "soaks",
+              minQuantity: 2,
+              unitPrice: 12,
+              enabled: true
+            },
+            {
+              name: "Mist Deal",
+              category: "mists",
+              minQuantity: 2,
+              unitPrice: 14,
+              enabled: true
+            },
+            {
+              name: "Proto Deal",
+              category: "toString",
+              minQuantity: 2,
+              unitPrice: 10,
+              enabled: true
+            },
+            {
+              name: "Dunder Deal",
+              category: "__proto__",
+              minQuantity: 2,
+              unitPrice: 10,
+              enabled: true
+            },
+            {
+              name: "Ctor Deal",
+              category: "constructor",
+              minQuantity: 2,
+              unitPrice: 10,
+              enabled: true
+            }
+          ]
+        }
+      }
+    });
+
+    const vdom = inst.render();
+    const saleChips = findNodesByClass(vdom, "cms-badge-sale-chip").map((n) =>
+      extractText(n).trim()
+    );
+    assert.strictEqual(saleChips.length, 7, "Expected 7 category sale chips");
+    assert.strictEqual(
+      saleChips[0],
+      "Salve Flash · Herbal Salves & Balms (15% off)",
+      "Renamed saved category should render unsaved draft label in Category Sales"
+    );
+    assert.strictEqual(
+      saleChips[1],
+      "New Tincture Promo · Botanical Tinctures (20% off)",
+      "Newly added draft category should render draft label in Category Sales"
+    );
+    assert.strictEqual(
+      saleChips[2],
+      "Soak Promo · Saved Bath Soaks (10% off)",
+      "Blank draft label should fall back to saved catalog label in Category Sales"
+    );
+    assert.strictEqual(
+      saleChips[3],
+      "Mist Promo · mists (12% off)",
+      "Blank draft label for new category should fall back to raw ID in Category Sales"
+    );
+    assert.strictEqual(
+      saleChips[4],
+      "Proto Sale · toString (5% off)",
+      "toString key must fall back to literal string in Category Sales"
+    );
+    assert.strictEqual(
+      saleChips[5],
+      "Dunder Sale · __proto__ (5% off)",
+      "__proto__ key must fall back to literal string in Category Sales"
+    );
+    assert.strictEqual(
+      saleChips[6],
+      "Ctor Sale · constructor (5% off)",
+      "constructor key must fall back to literal string in Category Sales"
+    );
+
+    const subblocks = findNodesByClass(vdom, "cms-subblock");
+    const volBlock = subblocks.find((b) => extractText(b).includes("Volume Pricing"));
+    assert(volBlock, "Volume Pricing subblock must render");
+    const volPills = findNodesByClass(volBlock, "cms-stat-pill").map((n) => extractText(n).trim());
+    assert.strictEqual(volPills.length, 7, "Expected 7 volume pricing pills");
+    assert(
+      volPills[0].includes("Herbal Salves & Balms") && !volPills[0].includes("· Salves & Balms"),
+      "Renamed saved category should render unsaved draft label in Volume Pricing"
+    );
+    assert(
+      volPills[1].includes("Botanical Tinctures") && !volPills[1].includes("tinctures"),
+      "Newly added draft category should render draft label in Volume Pricing"
+    );
+    assert(
+      volPills[2].includes("Saved Bath Soaks"),
+      "Blank draft label should fall back to saved catalog label in Volume Pricing"
+    );
+    assert(
+      volPills[3].includes("· mists ·"),
+      "Blank draft label for new category should fall back to raw ID in Volume Pricing"
+    );
+    assert(
+      volPills[4].includes("· toString ·") && !volPills[4].includes("[Function"),
+      "toString key must remain prototype-safe in Volume Pricing"
+    );
+    assert(
+      volPills[5].includes("· __proto__ ·") && !volPills[5].includes("[Function"),
+      "__proto__ key must remain prototype-safe in Volume Pricing"
+    );
+    assert(
+      volPills[6].includes("· constructor ·") && !volPills[6].includes("[Function"),
+      "constructor key must remain prototype-safe in Volume Pricing"
+    );
+
+    resetCatalogData();
+  }
+);
+
+runTest(
   "StoreConfigPreview validates customBox against catalogState.productsById, shows eligible count, and renders role='alert' on failure",
   () => {
     resetCatalogData();
@@ -4103,6 +4269,83 @@ runTest(
     );
 
     inst.componentWillUnmount();
+    resetCatalogData();
+  }
+);
+
+runTest(
+  "SocialFeedPreview aligns blank/whitespace handle fallback to @yallternativeliving (ignoring post.author) alongside catalog lookup and /reel/ detection",
+  () => {
+    resetCatalogData();
+    setCatalogData({
+      products: [{ id: "parity-salve", name: "Parity Pine Salve", price: 18 }]
+    });
+
+    const vdom = new SocialFeedPreview({
+      entry: {
+        data: {
+          posts: [
+            {
+              image: "assets/img/sleep-salve.jpg",
+              caption: "Blank handle with legacy author",
+              handle: "",
+              author: "@legacyauthor",
+              productId: "parity-salve",
+              url: ""
+            },
+            {
+              image: "assets/img/backroad-soak.jpg",
+              caption: "Whitespace handle on reel",
+              handle: "   ",
+              author: "@reelauthor",
+              url: "https://www.instagram.com/reel/ParityReel999/"
+            },
+            {
+              image: "assets/img/shea-butter.jpg",
+              caption: "Trimmed explicit handle",
+              handle: "  @shopper  ",
+              author: "@ignoredauthor",
+              url: ""
+            }
+          ]
+        }
+      }
+    }).render();
+
+    const cards = findNodesByClass(vdom, "cms-social-card");
+    assert.strictEqual(cards.length, 3, "All 3 parity preview cards should render");
+
+    // Card 0: blank handle ignores post.author and resolves catalog productName
+    const handle0 = findNodesByClass(cards[0], "cms-social-handle");
+    assert.strictEqual(
+      extractText(handle0[0]),
+      "@yallternativeliving",
+      "Blank post.handle must default directly to @yallternativeliving instead of post.author"
+    );
+    const shopLinks0 = findNodesByClass(cards[0], "cms-social-product-link");
+    assert.strictEqual(shopLinks0.length, 1, "Catalog productName enables Shop fallback link");
+    assert(extractText(shopLinks0[0]).includes("Shop Parity Pine Salve"));
+
+    // Card 1: whitespace handle ignores post.author and /reel/ URL renders Reel badge
+    const handle1 = findNodesByClass(cards[1], "cms-social-handle");
+    assert.strictEqual(
+      extractText(handle1[0]),
+      "@yallternativeliving",
+      "Whitespace-only post.handle must default directly to @yallternativeliving"
+    );
+    const reelBadges = findNodesByClass(cards[1], "cms-social-badge");
+    assert.strictEqual(reelBadges.length, 1, "/reel/ URL renders Reel badge");
+    assert.strictEqual(reelBadges[0].props["data-badge-type"], "reel");
+    assert(extractText(reelBadges[0]).includes("Reel"));
+
+    // Card 2: padded explicit handle is trimmed
+    const handle2 = findNodesByClass(cards[2], "cms-social-handle");
+    assert.strictEqual(
+      extractText(handle2[0]),
+      "@shopper",
+      "Explicit handle with surrounding whitespace is trimmed"
+    );
+
     resetCatalogData();
   }
 );
@@ -6992,6 +7235,270 @@ runTest(
     assert(
       !extractText(pastCard).includes("🎃") && extractText(pastCard).includes("Autumn Market"),
       "Past event preview card omits emoji to match live storefront rendering"
+    );
+  }
+);
+
+runTest(
+  "ReviewsPreview formats dates as Mon YYYY, omits invalid dates, renders block Reply from Savanna, and sorts newest-first",
+  () => {
+    const reviews = [
+      {
+        name: "Older Reviewer",
+        rating: 5,
+        date: "2024-02-29",
+        text: "Leap day salve!",
+        ownerReply: "So glad it helped!"
+      },
+      {
+        name: "Invalid Date Reviewer",
+        rating: 4,
+        date: "2026-02-30",
+        text: "Impossible February date"
+      },
+      {
+        name: "Newest Reviewer",
+        rating: 5,
+        date: "2026-04-15",
+        text: "Brand new favorite"
+      },
+      {
+        name: "Undated Reviewer",
+        rating: 5,
+        text: "No date supplied"
+      },
+      {
+        name: "Non-Leap Feb 29",
+        rating: 4,
+        date: "2025-02-29",
+        text: "Invalid non-leap date"
+      }
+    ];
+
+    const vdom = new ReviewsPreview({ entry: { data: { reviews } } }).render();
+    const cards = findNodesByClass(vdom, "cms-review-card");
+    assert.strictEqual(cards.length, 5, "All 5 review cards must render");
+
+    // Newest-first lexicographical order: 2026-04-15, 2026-02-30, 2025-02-29, 2024-02-29, ""
+    const metas = cards.map((card) =>
+      extractText(findNodesByClass(card, "cms-review-meta")[0]).replace(/\s+/g, " ").trim()
+    );
+    assert.strictEqual(
+      metas[0],
+      "Newest Reviewer · Apr 2026",
+      "Valid ISO date formats as Mon YYYY"
+    );
+    assert.strictEqual(
+      metas[1],
+      "Invalid Date Reviewer",
+      "Impossible calendar date 2026-02-30 is omitted without trailing separator"
+    );
+    assert.strictEqual(
+      metas[2],
+      "Non-Leap Feb 29",
+      "Invalid non-leap 2025-02-29 is omitted without trailing separator"
+    );
+    assert.strictEqual(
+      metas[3],
+      "Older Reviewer · Feb 2024",
+      "Valid leap-year date 2024-02-29 formats as Feb 2024"
+    );
+    assert.strictEqual(
+      metas[4],
+      "Undated Reviewer",
+      "Undated review omits date separator and sorts after dated reviews"
+    );
+
+    const fullText = extractText(vdom);
+    assert(!fullText.includes("2026-04-15"), "Raw ISO date must not leak into preview");
+    assert(!fullText.includes("2024-02-29"), "Raw leap-day ISO date must not leak into preview");
+    assert(!fullText.includes("2026-02-30"), "Invalid ISO date must not leak into preview");
+    assert(
+      !fullText.includes("Savanna replied:"),
+      "Obsolete inline 'Savanna replied:' must not render"
+    );
+
+    const replyBoxes = findNodesByClass(cards[3], "cms-owner-reply");
+    assert.strictEqual(replyBoxes.length, 1, "Owner reply container must render on replied review");
+    const replyLabels = findNodesByClass(replyBoxes[0], "cms-owner-reply-label");
+    assert.strictEqual(replyLabels.length, 1, "Owner reply must have block .cms-owner-reply-label");
+    assert.strictEqual(replyLabels[0].type, "p", "Owner reply label must be a <p> element");
+    assert.strictEqual(extractText(replyLabels[0]), "Reply from Savanna");
+    const replyParagraphs = (replyBoxes[0].children || []).filter((c) => c && c.type === "p");
+    assert.strictEqual(
+      replyParagraphs.length,
+      2,
+      "Owner reply must render separate label and body <p> nodes"
+    );
+    assert.strictEqual(extractText(replyParagraphs[1]), "So glad it helped!");
+  }
+);
+
+runTest(
+  "ContentPreview omitted-flag defaults match all 27 boolean defaults in admin/config.yml",
+  () => {
+    const cfg = yaml.load(fs.readFileSync(path.join(__dirname, "../admin/config.yml"), "utf8"));
+    const contentSingleton = (cfg.singletons || []).find((s) => s && s.name === "content");
+    const siteField = (contentSingleton.fields || []).find((f) => f && f.name === "site");
+    const schemaFlagFields = (siteField.fields || []).filter(
+      (f) => f && (f.name.startsWith("enable") || f.name === "showLiveStock")
+    );
+    assert.strictEqual(
+      schemaFlagFields.length,
+      27,
+      `Expected 27 boolean site flags in admin/config.yml, got ${schemaFlagFields.length}`
+    );
+
+    const vdomOmitted = new ContentPreview({ entry: { data: { site: {} } } }).render();
+    schemaFlagFields.forEach((field) => {
+      const expectedOn = field.default === true;
+      const nodes = findNodesByProp(vdomOmitted, "data-flag-key", field.name);
+      assert.strictEqual(
+        nodes.length,
+        1,
+        `ContentPreview must render switch pill for '${field.name}' when omitted`
+      );
+      assert.strictEqual(
+        nodes[0].props["data-flag-on"],
+        expectedOn ? "true" : "false",
+        `Omitted '${field.name}' must default to ${expectedOn} matching admin/config.yml`
+      );
+      const isMuted = String(nodes[0].props.className || "").includes("is-muted");
+      assert.strictEqual(
+        isMuted,
+        !expectedOn,
+        `Omitted '${field.name}' muted class must match default ${expectedOn}`
+      );
+    });
+  }
+);
+
+runTest(
+  "ReviewsPreview computes full-list stats past 40 reviews and renders singular/plural truncation note",
+  () => {
+    // 40 five-star newer reviews + 5 one-star older reviews => 205 / 45 = 4.555... => "4.6"
+    const fortyFive = [];
+    for (let i = 0; i < 40; i++) {
+      const day = String((i % 28) + 1).padStart(2, "0");
+      const month = i < 28 ? "04" : "03";
+      fortyFive.push({
+        name: `Newer ${i + 1}`,
+        rating: 5,
+        date: `2026-${month}-${day}`,
+        text: "Five star review"
+      });
+    }
+    for (let i = 0; i < 5; i++) {
+      fortyFive.push({
+        name: `Older ${i + 1}`,
+        rating: 1,
+        date: `2025-01-0${i + 1}`,
+        text: "One star review"
+      });
+    }
+
+    const vdom45 = new ReviewsPreview({ entry: { data: { reviews: fortyFive } } }).render();
+    const pill45 = extractText(findNodesByClass(vdom45, "cms-stat-pill")[0]);
+    assert(
+      pill45.includes("4.6 average across 45 reviews"),
+      `45-review stat pill must reflect full-list average and count, got: ${pill45}`
+    );
+    assert.strictEqual(
+      findNodesByClass(vdom45, "cms-review-card").length,
+      40,
+      "45-review fixture must cap rendered cards at 40"
+    );
+    const notes45 = findNodesByClass(vdom45, "cms-review-archive-note");
+    assert.strictEqual(notes45.length, 1, "45-review fixture must render truncation note");
+    assert(
+      extractText(notes45[0]).includes("+5 more reviews"),
+      `45-review truncation note must include '+5 more reviews', got: ${extractText(notes45[0])}`
+    );
+
+    // 41 reviews => singular "+1 more review"
+    const vdom41 = new ReviewsPreview({
+      entry: { data: { reviews: fortyFive.slice(0, 41) } }
+    }).render();
+    const notes41 = findNodesByClass(vdom41, "cms-review-archive-note");
+    assert.strictEqual(notes41.length, 1, "41-review fixture must render truncation note");
+    assert(
+      /\+1 more review(?!s)/.test(extractText(notes41[0])),
+      `41-review truncation note must use singular 'review', got: ${extractText(notes41[0])}`
+    );
+
+    // 40 reviews => no truncation note
+    const vdom40 = new ReviewsPreview({
+      entry: { data: { reviews: fortyFive.slice(0, 40) } }
+    }).render();
+    assert.strictEqual(
+      findNodesByClass(vdom40, "cms-review-archive-note").length,
+      0,
+      "40-review fixture must not render a truncation note"
+    );
+  }
+);
+
+runTest(
+  "ContentPreview renders off-state status banner on Journal Page when enableJournal is false or omitted and hides it when true",
+  () => {
+    const journalCopy = {
+      title: "Apothecary Journal",
+      lede: "Stories from the kitchen.",
+      backLabel: "← Back to Journal"
+    };
+
+    for (const [label, site] of [
+      ["omitted", {}],
+      ["false", { enableJournal: false }]
+    ]) {
+      const vdom = new ContentPreview({
+        entry: { data: { site, journal: journalCopy } }
+      }).render();
+      const journalSections = findNodesByProp(vdom, "data-content-section", "journal");
+      assert.strictEqual(
+        journalSections.length,
+        1,
+        `ContentPreview must keep [data-content-section='journal'] when enableJournal is ${label}`
+      );
+      const banners = findNodesByClass(journalSections[0], "cms-banner-draft");
+      assert.strictEqual(
+        banners.length,
+        1,
+        `Journal Page card must show off-state .cms-banner-draft banner when enableJournal is ${label}`
+      );
+      assert.strictEqual(
+        banners[0].props.role,
+        "status",
+        "Journal off-state banner must use role='status'"
+      );
+      assert(
+        String(banners[0].props.className || "").includes("cms-banner-bar"),
+        "Journal off-state banner must reuse .cms-banner-bar"
+      );
+      const bannerText = extractText(banners[0]);
+      assert(
+        bannerText.includes("Site · Show the Journal (blog)") &&
+          bannerText.includes("RSS feed") &&
+          !bannerText.includes("enableJournal") &&
+          !bannerText.includes("content.json"),
+        "Journal off-state banner must use plain-English on-screen labels without raw developer keys"
+      );
+    }
+
+    const vdomOn = new ContentPreview({
+      entry: { data: { site: { enableJournal: true }, journal: journalCopy } }
+    }).render();
+    const journalSectionsOn = findNodesByProp(vdomOn, "data-content-section", "journal");
+    assert.strictEqual(
+      journalSectionsOn.length,
+      1,
+      "ContentPreview must render [data-content-section='journal'] when enableJournal is true"
+    );
+    const bannersOn = findNodesByClass(journalSectionsOn[0], "cms-banner-draft");
+    assert.strictEqual(
+      bannersOn.length,
+      0,
+      "Journal Page card must omit off-state banner when enableJournal is true"
     );
   }
 );

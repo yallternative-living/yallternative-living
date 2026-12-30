@@ -175,6 +175,7 @@
   cursor: pointer;
   transition: all 0.15s ease;
   min-width: 0;
+  min-height: var(--touch-target-min, 44px);
   overflow-wrap: anywhere;
   text-align: center;
 }
@@ -191,7 +192,6 @@
 }
 .pdp-layout-gc .preset-btn {
   border-radius: 999px;
-  min-height: 44px;
   background: var(--ink);
 }
 .pdp-layout-gc .preset-btn.active {
@@ -243,6 +243,7 @@
 }
 .custom-amount-input-wrap input {
   padding: 10px 14px 10px 26px;
+  min-height: var(--touch-target-min, 44px);
   background: var(--ink-2);
   border: 1px solid var(--control-border);
   color: var(--paper);
@@ -294,6 +295,9 @@
   transition:
     border-color 0.2s ease,
     box-shadow 0.2s ease;
+}
+.gift-card-controls .field input {
+  min-height: var(--touch-target-min, 44px);
 }
 .gift-card-controls .field input:focus,
 .gift-card-controls .field textarea:focus {
@@ -349,6 +353,14 @@
     grid-template-columns: 1fr;
   }
 }
+@media (max-width: 767px), (pointer: coarse) {
+  .gift-card-controls .field input,
+  .gift-card-controls .field textarea,
+  .gift-card-controls .field select {
+    font-size: 1rem; /* 16px: iOS Safari auto-zoom prevention */
+  }
+}
+
 @media (max-width: 600px) {
   .gift-card-actions {
     flex-direction: column;

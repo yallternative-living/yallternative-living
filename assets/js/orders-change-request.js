@@ -77,10 +77,61 @@
     var refreshGiftCardDeliveriesInCard = ctx.refreshGC;
     var markChangeBtnActiveHold = ctx.markHold;
     var getChangeActionMeta = ctx.api.getChangeActionMeta;
-    var validateUsShippingAddressDetailed = ctx.addrErr;
     var showClaimError = ctx.showErr;
     var clearClaimError = ctx.clearErr;
     var clearFieldErrorState = ctx.clearFieldErr;
+
+    function validateUsShippingAddressDetailed(addr) {
+      var a = addr && typeof addr === "object" ? addr : {};
+      if (!String(a.line1 || "").trim()) {
+        return {
+          field: "line1",
+          message: tr(
+            "orders.changeErrStreet",
+            null,
+            "Please enter a street address for your updated shipping address."
+          )
+        };
+      }
+      if (!String(a.city || "").trim()) {
+        return {
+          field: "city",
+          message: tr(
+            "orders.changeErrCity",
+            null,
+            "Please enter a city for your updated shipping address."
+          )
+        };
+      }
+      if (
+        !/^[A-Z]{2}$/.test(
+          String(a.state || "")
+            .trim()
+            .toUpperCase()
+        )
+      ) {
+        return {
+          field: "state",
+          message: tr("orders.changeErrState", null, "Please select a US state.")
+        };
+      }
+      if (!/^\d{5}(-\d{4})?$/.test(String(a.postal_code || a.postalCode || "").trim())) {
+        return {
+          field: "postal_code",
+          message: tr(
+            "orders.changeErrZip",
+            null,
+            "Please enter a valid 5-digit US ZIP code (or ZIP+4)."
+          )
+        };
+      }
+      return null;
+    }
+
+    function validateUsShippingAddress(addr) {
+      var err = validateUsShippingAddressDetailed(addr);
+      return err ? err.message : "";
+    }
 
     var CHANGE_ADDRESS_FIELD_IDS = {
       line1: "ordersChangeAddrLine1",
@@ -150,6 +201,15 @@
 
     var changeDialog = null;
     var activeChangeState = null;
+    var inFlightSessions = Object.create(null);
+
+    function isChangeDialogOpen() {
+      return !!(
+        changeDialog &&
+        (changeDialog.open ||
+          (typeof changeDialog.hasAttribute === "function" && changeDialog.hasAttribute("open")))
+      );
+    }
 
     function ensureChangeDialog() {
       if (changeDialog) return changeDialog;
@@ -461,6 +521,7 @@
 
       dlg.addEventListener("cancel", function () {
         restoreChangeDrawerFocus();
+        activeChangeState = null;
       });
 
       var addressInputs = {
@@ -496,11 +557,19 @@
 
       form.addEventListener("submit", function (e) {
         e.preventDefault();
-        if (!activeChangeState) return;
+        if (!activeChangeState || submitBtn.disabled) return;
+        var sessionKey = String(
+          (activeChangeState.order && activeChangeState.order.sessionId) || ""
+        );
+        if (sessionKey && inFlightSessions[sessionKey]) return;
         clearClaimError(errorBox);
         clearAllChangeAddressInvalid();
 
-        var order = activeChangeState.order;
+        var state = activeChangeState;
+        var order = state.order;
+        var badgesWrap = state.badgesWrap;
+        var card = state.card;
+        var triggerBtn = state.triggerBtn;
         var requestType = typeSelect.value;
 
         if (!getClaimSessionToken()) {
@@ -554,13 +623,24 @@
           payload.attendee_email = transfer.attendee_email;
         }
 
+        if (sessionKey) inFlightSessions[sessionKey] = true;
         submitBtn.disabled = true;
         submitBtn.textContent = tr("orders.changeSubmitting", null, "Submitting request…");
 
         submitChangeRequest(payload).then(
           function (res) {
-            submitBtn.disabled = false;
-            submitBtn.textContent = tr("orders.changeSubmit", null, "Submit request");
+            if (sessionKey) delete inFlightSessions[sessionKey];
+            var isCurrent =
+              isChangeDialogOpen() &&
+              !!activeChangeState &&
+              (activeChangeState === state ||
+                (sessionKey &&
+                  String((activeChangeState.order && activeChangeState.order.sessionId) || "") ===
+                    sessionKey));
+            if (isCurrent) {
+              submitBtn.disabled = false;
+              submitBtn.textContent = tr("orders.changeSubmit", null, "Submit request");
+            }
             if (res.status === 201 && res.data && res.data.ok && res.data.reference) {
               var newReq = res.data.changeRequest || {
                 id: res.data.reference,
@@ -570,20 +650,22 @@
               };
               if (!Array.isArray(order.changeRequests)) order.changeRequests = [];
               order.changeRequests.unshift(newReq);
-              paintClaimBadges(activeChangeState.badgesWrap, order.claims, order.changeRequests);
-              refreshGiftCardDeliveriesInCard(activeChangeState.card, order);
+              paintClaimBadges(badgesWrap, order.claims, order.changeRequests);
+              refreshGiftCardDeliveriesInCard(card, order);
               markChangeBtnActiveHold(
-                activeChangeState.triggerBtn,
+                triggerBtn,
                 res.data.reference,
                 shortOrderRef(order.sessionId)
               );
-              renderChangeSuccess(
-                successBox,
-                form,
-                res.data.reference,
-                requestType,
-                Boolean(res.data.emailed)
-              );
+              if (isCurrent) {
+                renderChangeSuccess(
+                  successBox,
+                  form,
+                  res.data.reference,
+                  requestType,
+                  Boolean(res.data.emailed)
+                );
+              }
               return;
             }
             if (res.status === 409 && res.data && res.data.reference) {
@@ -600,34 +682,42 @@
                   status: "pending"
                 });
               }
-              paintClaimBadges(activeChangeState.badgesWrap, order.claims, order.changeRequests);
-              refreshGiftCardDeliveriesInCard(activeChangeState.card, order);
-              markChangeBtnActiveHold(
-                activeChangeState.triggerBtn,
-                existingRef,
-                shortOrderRef(order.sessionId)
-              );
+              paintClaimBadges(badgesWrap, order.claims, order.changeRequests);
+              refreshGiftCardDeliveriesInCard(card, order);
+              markChangeBtnActiveHold(triggerBtn, existingRef, shortOrderRef(order.sessionId));
             }
-            var msg =
-              (res.data && res.data.error) ||
-              tr(
-                "orders.changeFailed",
-                null,
-                "We couldn't submit your request right now. Please try again or email orders@yallternativeliving.com."
-              );
-            showClaimError(errorBox, String(msg));
+            if (isCurrent) {
+              var msg =
+                (res.data && res.data.error) ||
+                tr(
+                  "orders.changeFailed",
+                  null,
+                  "We couldn't submit your request right now. Please try again or email orders@yallternativeliving.com."
+                );
+              showClaimError(errorBox, String(msg));
+            }
           },
           function () {
-            submitBtn.disabled = false;
-            submitBtn.textContent = tr("orders.changeSubmit", null, "Submit request");
-            showClaimError(
-              errorBox,
-              tr(
-                "orders.changeFailed",
-                null,
-                "We couldn't submit your request right now. Please try again or email orders@yallternativeliving.com."
-              )
-            );
+            if (sessionKey) delete inFlightSessions[sessionKey];
+            var isCurrent =
+              isChangeDialogOpen() &&
+              !!activeChangeState &&
+              (activeChangeState === state ||
+                (sessionKey &&
+                  String((activeChangeState.order && activeChangeState.order.sessionId) || "") ===
+                    sessionKey));
+            if (isCurrent) {
+              submitBtn.disabled = false;
+              submitBtn.textContent = tr("orders.changeSubmit", null, "Submit request");
+              showClaimError(
+                errorBox,
+                tr(
+                  "orders.changeFailed",
+                  null,
+                  "We couldn't submit your request right now. Please try again or email orders@yallternativeliving.com."
+                )
+              );
+            }
           }
         );
       });
@@ -732,6 +822,16 @@
       var workshopHelper = document.getElementById("ordersChangeWorkshopHelper");
       var workshopReminderNote = document.getElementById("ordersChangeWorkshopReminderNote");
       var errorBox = document.getElementById("ordersChangeError");
+      var submitBtn = document.getElementById("ordersChangeSubmitBtn");
+
+      var sessionKey = String(order.sessionId || "");
+      var isPending = !!(sessionKey && inFlightSessions[sessionKey]);
+      if (submitBtn) {
+        submitBtn.disabled = isPending;
+        submitBtn.textContent = isPending
+          ? tr("orders.changeSubmitting", null, "Submitting request…")
+          : tr("orders.changeSubmit", null, "Submit request");
+      }
 
       var changeMeta = getChangeActionMeta(order, ref);
       var isWorkshop = !!changeMeta.isWorkshop;
@@ -843,11 +943,14 @@
         changeDialog.removeAttribute("open");
       }
       restoreChangeDrawerFocus();
+      activeChangeState = null;
     }
 
     return {
       openChangeRequestDrawer: openChangeRequestDrawer,
-      closeChangeRequestDrawer: closeChangeRequestDrawer
+      closeChangeRequestDrawer: closeChangeRequestDrawer,
+      validateUsShippingAddressDetailed: validateUsShippingAddressDetailed,
+      validateUsShippingAddress: validateUsShippingAddress
     };
   }
 

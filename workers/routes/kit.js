@@ -66,6 +66,32 @@ export async function kitSubscriberStatus(env, email) {
   return match ? "active" : "not-subscribed";
 }
 
+function hasKitErrorPayload(body) {
+  return Boolean(
+    body &&
+    typeof body === "object" &&
+    !Array.isArray(body) &&
+    (body.status === "error" ||
+      Boolean(body.error) ||
+      (Array.isArray(body.errors) ? body.errors.length > 0 : Boolean(body.errors)))
+  );
+}
+
+function extractSubscriber(body) {
+  return body &&
+    body.subscriber &&
+    typeof body.subscriber === "object" &&
+    !Array.isArray(body.subscriber)
+    ? body.subscriber
+    : null;
+}
+
+function normalizeSubscriberState(subscriber) {
+  return subscriber && typeof subscriber.state === "string" && subscriber.state.trim()
+    ? subscriber.state.trim().toLowerCase()
+    : "";
+}
+
 /**
  * Subscribes an email address to Kit.
  *
@@ -87,7 +113,7 @@ export async function kitSubscriberStatus(env, email) {
  * @param {object} env needs KIT_API_KEY and/or KIT_FORM_ID
  * @param {string} email an already-normalised address
  * @param {{formId?: string}} [options]
- * @returns {Promise<{ok: boolean, state: "active"|"inactive"|"form-fallback"|"unconfigured"|"error", subscriber?: object}>}
+ * @returns {Promise<{ok: boolean, state: string, subscriber?: object}>}
  */
 export async function kitSubscribe(env, email, options = {}) {
   const wanted = String(email || "")
@@ -119,16 +145,7 @@ export async function kitSubscribe(env, email, options = {}) {
     if (!formRes || !formRes.ok) return { ok: false, state: "error" };
     try {
       const formBody = await formRes.json();
-      if (
-        formBody &&
-        typeof formBody === "object" &&
-        !Array.isArray(formBody) &&
-        (formBody.status === "error" ||
-          Boolean(formBody.error) ||
-          (Array.isArray(formBody.errors)
-            ? formBody.errors.length > 0
-            : Boolean(formBody.errors)))
-      ) {
+      if (hasKitErrorPayload(formBody)) {
         return { ok: false, state: "error" };
       }
     } catch {
@@ -159,13 +176,13 @@ export async function kitSubscribe(env, email, options = {}) {
   try {
     body = await res.json();
   } catch {
-    body = null;
+    return { ok: false, state: "error" };
   }
-  const subscriber = body && body.subscriber && typeof body.subscriber === "object" ? body.subscriber : null;
-  const state =
-    subscriber && typeof subscriber.state === "string" && subscriber.state.trim()
-      ? subscriber.state.trim().toLowerCase()
-      : "active";
+  if (!body || typeof body !== "object" || Array.isArray(body) || hasKitErrorPayload(body)) {
+    return { ok: false, state: "error" };
+  }
+  let subscriber = extractSubscriber(body);
+  let state = normalizeSubscriberState(subscriber) || "active";
 
   if (formId) {
     let formRes;
@@ -179,11 +196,29 @@ export async function kitSubscribe(env, email, options = {}) {
       return { ok: false, state: "error" };
     }
     if (!formRes || !formRes.ok) return { ok: false, state: "error" };
+    let formBody;
+    try {
+      formBody = await formRes.json();
+    } catch {
+      return { ok: false, state: "error" };
+    }
+    if (
+      !formBody ||
+      typeof formBody !== "object" ||
+      Array.isArray(formBody) ||
+      hasKitErrorPayload(formBody)
+    ) {
+      return { ok: false, state: "error" };
+    }
+    const formSubscriber = extractSubscriber(formBody);
+    if (formSubscriber) subscriber = formSubscriber;
+    const formState = normalizeSubscriberState(formSubscriber);
+    if (formState) state = formState;
   }
 
   return {
     ok: true,
-    state: state === "inactive" ? "inactive" : "active",
+    state,
     ...(subscriber ? { subscriber } : {})
   };
 }

@@ -18,8 +18,7 @@
 const path = require("path");
 const fs = require("fs");
 const nodeCrypto = require("crypto");
-const { DatabaseSync } = require("node:sqlite");
-const { makeD1, makeNamespace } = require("./lib/d1-emulator.js");
+const { createIpGenerator, createWorkerEnvFactory } = require("./lib/worker-test-env.js");
 
 const ROOT = path.join(__dirname, "..");
 
@@ -69,32 +68,18 @@ const mockCatalog = {
   shop: { freeShippingThreshold: 40 }
 };
 
-let ipCounter = 0;
-function freshIp() {
-  ipCounter += 1;
-  return `198.51.100.${ipCounter % 250}`;
-}
+const freshIp = createIpGenerator("198.51.100");
 
-async function makeEnv(overrides = {}) {
-  const { GiftCardLedger } = await import("../workers/state/gift-card-ledger.js");
-  const { RateLimitCounter } = await import("../workers/state/rate-limit.js");
-  const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
-  resetSchemaMemo();
-  const db = makeD1(new DatabaseSync(":memory:"));
-  await applyMigrations(db);
-  return {
+const makeEnv = createWorkerEnvFactory({
+  defaults: {
     SITE_ORIGIN: SITE,
     STRIPE_SECRET_KEY: "sk_test_orders",
     STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
     RESEND_API_KEY: "re_test_orders",
     MAGIC_LINK_SECRET: SIGNING_SECRET,
-    STRIPE_BIRTHDAY_COUPON_ID: "coupon_five_off",
-    STATE_DB: db,
-    GIFT_CARD_LEDGER: makeNamespace(GiftCardLedger),
-    RATE_LIMIT_COUNTER: makeNamespace(RateLimitCounter),
-    ...overrides
-  };
-}
+    STRIPE_BIRTHDAY_COUPON_ID: "coupon_five_off"
+  }
+});
 
 /** A Stripe line item as the list endpoint returns it with price.product expanded. */
 function stripeLine(productId, name, unit, qty, extra = {}) {

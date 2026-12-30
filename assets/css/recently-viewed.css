@@ -131,6 +131,14 @@
   text-decoration: underline;
 }
 
+@media (max-width: 1024px), (pointer: coarse) {
+  .recently-viewed-title a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch-target-min, 44px);
+  }
+}
+
 .recently-viewed-foot {
   margin-top: auto;
   display: flex;
@@ -197,7 +205,10 @@
     min-width: 44px;
     min-height: 44px;
     padding: 3px 8px;
-    font-size: 0.72rem;
+    font-size: var(--font-size-micro-mobile, 0.75rem);
+  }
+  .recently-viewed-foot .pdp-variant-option small {
+    font-size: var(--font-size-micro-mobile, 0.75rem);
   }
   .recently-viewed-foot .recently-viewed-btn,
   .recently-viewed-foot .yl-notify-toggle {

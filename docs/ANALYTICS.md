@@ -421,9 +421,11 @@ If a POST is 200 but Realtime is empty, see §6.
 **Revenue needs its own check, and it needs a real order.** After the first live
 purchase since this change, confirm the Revenue report shows the order's amount
 exactly once. If it shows nothing, tail the Worker log
-(`npx wrangler tail yallternative-checkout`) around the order and look for a line
-beginning `analytics:`, `bot-filtered`, `not-configured`, `timeout` and
-`http-…` are all reported explicitly.
+(`npx wrangler tail yallternative-checkout`) around the order: a missing
+configuration logs a warning beginning
+`stripe-webhook: UMAMI_WEBSITE_ID is not set -- revenue is not being reported`,
+while delivery failures log an error beginning `analytics:` where
+`bot-filtered`, `timeout`, and `http-…` outcomes are all reported explicitly.
 
 ## 5. Keeping your own visits out
 

@@ -1339,15 +1339,17 @@ console.log(
     "products.variants.options.label must define a pattern"
   );
   const labelRe = new RegExp(labelField.pattern[0]);
-  for (const okLabel of ["2 oz", "10 oz", "0.5 oz", "Lavender", "Preset $10", "S", "1X"]) {
+  for (const okLabel of ["2 oz", "2oz", "10 oz", "0.5 oz", "Lavender", "Preset $10", "S", "1X"]) {
     assert(labelRe.test(okLabel), `Variant label pattern must accept "${okLabel}"`);
   }
-  for (const badLabel of ["2oz", "2  oz", "2 OZ", "4 oz | promo", "4 oz [+$2]"]) {
+  for (const badLabel of ["4 oz | promo", "4 oz [+$2]", "bad]label"]) {
     assert(!labelRe.test(badLabel), `Variant label pattern must reject "${badLabel}"`);
   }
   assert(
-    typeof labelField.hint === "string" && labelField.hint.includes("Preset $"),
-    "products.variants.options.label hint must document the Preset $ format for gift cards"
+    typeof labelField.hint === "string" &&
+      labelField.hint.includes("Preset $") &&
+      /auto-tidied/i.test(labelField.hint),
+    "products.variants.options.label hint must document the Preset $ format and 2oz auto-tidying"
   );
 
   // squareSkus non-whitespace pattern and uniqueness hint
@@ -1379,8 +1381,9 @@ console.log(
   const qvRe = new RegExp(qvField.pattern[0]);
   assert(qvRe.test(""), "qualifyingVariant pattern must allow blank");
   assert(qvRe.test("2 oz"), "qualifyingVariant pattern must allow '2 oz'");
-  assert(!qvRe.test("2oz"), "qualifyingVariant pattern must reject '2oz'");
+  assert(qvRe.test("2oz"), "qualifyingVariant pattern must allow '2oz' (auto-tidied on save)");
   assert(!qvRe.test("2 oz | bad"), "qualifyingVariant pattern must reject pipe");
+  assert(!qvRe.test("2 oz [bad]"), "qualifyingVariant pattern must reject brackets");
 
   // admin/index.html script order & CSP
   const adminHtml = fs.readFileSync(path.join(ROOT, "admin/index.html"), "utf8");
@@ -3393,17 +3396,35 @@ console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews --
       "Non-gift-card products must not trigger gift card label validation"
     );
 
-    // Live yallternative-gift-card.json passes
-    const liveGiftCard = JSON.parse(
-      fs.readFileSync(path.join(ROOT, "assets/data/products/yallternative-gift-card.json"), "utf8")
+    // Fixture gift card product passes validateProductVariants
+    const fixtureCatalog = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "scripts/fixtures/catalog/products.json"), "utf8")
     );
-    const liveGcIssues = rules.validateProductVariants(liveGiftCard);
+    const fixtureGiftCard = fixtureCatalog.products.find((p) => p.id === "yallternative-gift-card");
+    assert.ok(fixtureGiftCard, "Fixture catalog must include yallternative-gift-card");
+    const fixtureGcIssues = rules.validateProductVariants(fixtureGiftCard);
     assert.strictEqual(
-      liveGcIssues.length,
+      fixtureGcIssues.length,
       0,
-      "Live yallternative-gift-card.json must pass validateProductVariants: " +
-        JSON.stringify(liveGcIssues)
+      "Fixture gift card must pass validateProductVariants: " + JSON.stringify(fixtureGcIssues)
     );
+
+    // Every live product JSON under assets/data/products/ passes validateProductVariants
+    const liveProductsDir = path.join(ROOT, "assets/data/products");
+    const liveProductFiles = fs
+      .readdirSync(liveProductsDir)
+      .filter((f) => f.endsWith(".json"))
+      .sort();
+    assert.ok(liveProductFiles.length > 0, "assets/data/products/ must contain product JSON files");
+    for (const file of liveProductFiles) {
+      const liveProd = JSON.parse(fs.readFileSync(path.join(liveProductsDir, file), "utf8"));
+      const liveProdIssues = rules.validateProductVariants(liveProd);
+      assert.strictEqual(
+        liveProdIssues.length,
+        0,
+        `Live product ${file} must pass validateProductVariants: ` + JSON.stringify(liveProdIssues)
+      );
+    }
 
     // 2. normalizeSquareSku
     assert.strictEqual(rules.normalizeSquareSku("  My   SKU-1  "), "my sku-1");
@@ -3626,7 +3647,6 @@ console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews --
   // ---------------------------------------------------------------------------
   console.log("--- 21. Unified media validation (preSave, config.yml, cms-publish.yml) ---");
   {
-    const EXPECTED_ACCEPT = "image/jpeg,image/png,image/webp,image/heic,image/heif";
     const parsedConfig = yaml.load(fs.readFileSync(path.join(ROOT, "admin/config.yml"), "utf8"));
     const mediaLibCfg =
       parsedConfig &&
@@ -3635,8 +3655,8 @@ console.log("--- 20. Customer Reviews verifiedBuyer default & validateReviews --
       parsedConfig.media_libraries.default.config;
     assert.strictEqual(
       mediaLibCfg && mediaLibCfg.accept,
-      EXPECTED_ACCEPT,
-      "admin/config.yml media_libraries.default.config.accept must match the field-level accept filter"
+      undefined,
+      "admin/config.yml media_libraries.default.config omits ignored top-level accept (each widget: image field enforces accept)"
     );
     assert.strictEqual(
       mediaLibCfg &&

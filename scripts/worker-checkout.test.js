@@ -6,6 +6,7 @@
  */
 
 const workerModule = require("../workers/checkout.js");
+const checkoutInternals = require("../workers/checkout-internals.js");
 const worker = workerModule.default || workerModule;
 const { makeNamespace } = require("./lib/d1-emulator.js");
 
@@ -2963,7 +2964,7 @@ async function runWorkerCheckoutTests() {
     const ip = "203.0.113.77";
     const cart = { items: [{ id: "lavender-soak", qty: 1 }] };
     let lastStatus = null;
-    for (let i = 0; i < workerModule.CHECKOUT_RATE_LIMIT.limit; i++) {
+    for (let i = 0; i < checkoutInternals.CHECKOUT_RATE_LIMIT.limit; i++) {
       const r = await executeCheckout(cart, {
         env: limiterEnv,
         headers: { "CF-Connecting-IP": ip }
@@ -3097,9 +3098,9 @@ async function runWorkerCheckoutTests() {
     const exp = Number(plain.sessionParams.get("expires_at"));
     const ahead = exp - Math.floor(Date.now() / 1000);
     assert(
-      ahead >= workerModule.SESSION_EXPIRES_SECONDS - 5 &&
-        ahead <= workerModule.SESSION_EXPIRES_SECONDS + 5,
-      `the session expires ${workerModule.SESSION_EXPIRES_SECONDS}s out (got ${ahead}s)`
+      ahead >= checkoutInternals.SESSION_EXPIRES_SECONDS - 5 &&
+        ahead <= checkoutInternals.SESSION_EXPIRES_SECONDS + 5,
+      `the session expires ${checkoutInternals.SESSION_EXPIRES_SECONDS}s out (got ${ahead}s)`
     );
     assert(ahead >= 30 * 60, "...never under Stripe's 30-minute floor");
 
@@ -3326,7 +3327,7 @@ async function runWorkerCheckoutTests() {
        keeps a market until someone moves it, so a label for a date long
        gone used to waive shipping on a shipped order. */
     {
-      const { findPickupEvent, pickupLabelFor } = require("../workers/checkout.js");
+      const { findPickupEvent, pickupLabelFor } = checkoutInternals;
       const oldLabel = pickupLabelFor(mockEvents.workshops.find((w) => w.name === "Old Class"));
       const potionsLabel = pickupLabelFor(mockEvents.workshops[0]);
       const pastPickup = await executeCheckout(
@@ -4030,7 +4031,7 @@ async function runWorkerCheckoutTests() {
       const metaPartial = {};
       const linesPartial = [];
       const partialAvail = new Map([["sleep-salve", 0]]);
-      workerModule.applyFreeGift(
+      checkoutInternals.applyFreeGift(
         { freeGiftId: "sleep-salve" },
         activeCatalog,
         7200,
@@ -4057,7 +4058,7 @@ async function runWorkerCheckoutTests() {
         ["sleep-salve", 0],
         ["beard-salve", 0]
       ]);
-      workerModule.applyFreeGift(
+      checkoutInternals.applyFreeGift(
         { freeGiftId: "frankincense-salve" },
         activeCatalog,
         7200,
@@ -4092,7 +4093,7 @@ async function runWorkerCheckoutTests() {
       const legacyCatalog = cloneFixtureCatalog(legacyCfg);
       const legacyMeta = {};
       const legacyLines = [];
-      workerModule.applyFreeGift({}, legacyCatalog, 7200, legacyMeta, legacyLines, null);
+      checkoutInternals.applyFreeGift({}, legacyCatalog, 7200, legacyMeta, legacyLines, null);
       eq(
         legacyMeta.free_gift,
         "true",

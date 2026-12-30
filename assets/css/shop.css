@@ -63,10 +63,6 @@
     font-family: var(--font-body);
     font-size: 0.92rem;
 
-    @media (max-width: 600px) {
-      font-size: 16px; /* iOS Safari auto-zoom prevention */
-    }
-
     &::-webkit-search-cancel-button {
       cursor: pointer;
     }
@@ -89,24 +85,29 @@
     padding-top: 16px;
   }
   .shop-controls {
-    display: grid;
-    grid-template-columns: minmax(220px, 340px) minmax(0, 1fr);
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
     gap: 10px 16px;
     align-items: center;
     & .shop-search {
+      flex: 1 1 240px;
       min-width: 0;
       margin: 0;
-      max-width: none;
+      max-width: 340px;
       & input {
         padding: 8px 14px 8px 38px;
         font-size: 0.88rem;
+        border-radius: var(--radius);
       }
     }
     & .shop-controls-actions {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
       justify-content: flex-end;
       gap: 10px 14px;
+      margin-left: auto;
     }
     & .shop-count {
       margin: 0;
@@ -129,10 +130,8 @@
     }
     & #filterRow {
       grid-column: 1 / -1;
-      flex-wrap: nowrap;
-      overflow-x: auto;
-      gap: 6px;
-      scrollbar-width: none;
+      flex-wrap: wrap;
+      gap: 6px 8px;
       & .filter-pill {
         padding: 5px 12px;
         font-size: 0.75rem;
@@ -151,7 +150,9 @@
   .shop-controls .shop-sort select,
   .shop-search input,
   #shopFilterOpenBtn,
-  .shop-sort select {
+  .shop-sort select,
+  #scentSelect,
+  .shop-sheet-group-scent select {
     min-height: var(--touch-target-min, 44px);
   }
 }
@@ -264,8 +265,6 @@
   }
 
   & select {
-    -webkit-appearance: none;
-    -moz-appearance: none;
     appearance: none; /* Standard unprefixed appearance */
     background: var(--ink-2)
       url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%2393571b'/%3E%3C/svg%3E")
@@ -279,10 +278,6 @@
     font-size: 0.88rem;
     cursor: pointer;
 
-    @media (max-width: 600px) {
-      font-size: 16px; /* iOS Safari auto-zoom prevention */
-    }
-
     &:focus-visible {
       outline: 2px solid var(--whiskey);
       outline-offset: 1px;
@@ -291,6 +286,15 @@
   }
 }
 
+@media (max-width: 767px), (pointer: coarse) {
+  .shop-controls .shop-search input,
+  .shop-search input,
+  .shop-controls .shop-sort select,
+  .shop-sort select,
+  .shop-sheet-group-scent select {
+    font-size: 16px; /* iOS Safari auto-zoom prevention */
+  }
+}
 
 /* Sits under the grid (shop.html), so the space goes above it. */
 .shop-policy-note {
@@ -586,8 +590,8 @@ dialog.shop-filter-sheet[open]::backdrop {
   font-weight: 600;
 }
 /* The compact pill sizes above are pointer sizes for the desktop toolbar.
-   In the phone sheet a thumb gets the pre-grid heights back (~33px and
-   ~35px visual); the 44px hit area comes from the ::after rule below. */
+   In the mobile/coarse-pointer filter sheet, the @media rule below raises
+   both category and concern pills to native 44px touch targets with 8px gap. */
 .shop-sheet-group .filter-pill {
   padding: 8px 18px;
   font-size: 0.8rem;
@@ -597,12 +601,15 @@ dialog.shop-filter-sheet[open]::backdrop {
   font-size: 0.78rem;
 }
 @media (max-width: 1024px), (pointer: coarse) {
+  .shop-sheet-group .filter-pill,
   .shop-sheet-group .concern-pill {
+    min-width: 44px;
     min-height: 44px;
     display: inline-flex;
     align-items: center;
     padding: 8px 14px;
   }
+  .shop-sheet-group .filter-row,
   .shop-sheet-group .concern-filter-row {
     gap: 8px;
   }
@@ -1037,6 +1044,11 @@ body.shop-sheet-open {
       -16px 0 0 var(--ink),
       16px 0 0 var(--ink);
   }
+  @media (max-width: 600px) {
+    .shop-controls {
+      margin-bottom: 6px;
+    }
+  }
   .shop-controls .shop-search {
     flex: 1 1 auto;
     min-width: 0;
@@ -1152,21 +1164,17 @@ body.shop-sheet-open {
     box-shadow: 0 -8px 22px rgba(60, 40, 20, 0.16);
   }
 }
-/* Isolate layout/style recalculations; defer rendering of off-screen catalog cards
-   (past the first above-the-fold row) and below-the-fold sections with explicit
-   intrinsic size hints so variable-height sections do not collapse to zero height. */
+/* Isolate layout/style recalculations on catalog cards without content-visibility
+   (matching styles.css: interactive product cards and #shop-faq stay out of
+   content-visibility so off-screen layout geometry never collapses or overlaps);
+   defer below-the-fold sections with explicit intrinsic size hints. */
 #shopGrid > .card {
   contain: layout style;
-}
-#shopGrid > .card:nth-child(n + 4) {
-  content-visibility: auto;
-  contain-intrinsic-block-size: auto 560px;
 }
 #gift-sets,
 #custom-box-section,
 #apothecary-quiz-section,
-#shopSocialFeed,
-#shop-faq {
+#shopSocialFeed {
   contain: layout style;
   content-visibility: auto;
 }
@@ -1181,9 +1189,6 @@ body.shop-sheet-open {
 }
 #shopSocialFeed {
   contain-intrinsic-block-size: auto 640px;
-}
-#shop-faq {
-  contain-intrinsic-block-size: auto 620px;
 }
 @media (max-width: 359px) {
   /* 320px: the row must stay on one line; the labels stay (an icon-only
@@ -1206,221 +1211,104 @@ body.shop-sheet-open {
   }
 }
 
-/* =============== APOTHECARY QUIZ: ALLERGENS, RUNNERS & ROUTINE =============== */
-.quiz-step-subtitle {
-  margin: -0.5rem 0 var(--space-3);
-  font-size: 0.85rem;
-  color: var(--paper-dim);
+/* =============== APOTHECARY QUIZ BANNER & COUNT ROW (shop page) =============== */
+.apothecary-quiz-banner {
+  background: linear-gradient(
+    135deg,
+    var(--ink-2) 0%,
+    oklch(from var(--whiskey) l c h / 0.12) 100%
+  );
+  border: 1px solid oklch(from var(--whiskey) l c h / 0.3);
+  border-radius: var(--radius-lg);
+  padding: var(--space-4) var(--space-5);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 1.25rem;
+  margin-bottom: var(--space-2);
+  box-shadow: var(--shadow);
 }
 
-.quiz-option-card input[type="checkbox"] {
-  margin-right: var(--space-2);
-  accent-color: var(--whiskey);
+.apothecary-quiz-banner-text {
+  flex: 1 1 300px;
 }
 
-.quiz-option-exclusive {
-  grid-column: 1 / -1;
+.apothecary-quiz-eyebrow {
+  color: var(--whiskey);
+  font-size: var(--font-size-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 700;
 }
 
-.quiz-safety-bar {
+.apothecary-quiz-heading {
+  font-family: var(--font-heading);
+  margin: var(--space-1) 0;
+  font-size: 1.5rem;
+}
+
+.apothecary-quiz-sub {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.apothecary-quiz-cta {
+  gap: var(--space-2);
+  font-weight: 700;
+}
+
+/* The way in to the quiz from the top of the catalogue (shop.html, directly
+   above #shopGrid). One quiet line; the link is a full 44px target. */
+.shop-count-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px 12px;
-  width: 100%;
-  margin: var(--space-2) 0 var(--space-3);
-  padding: 8px 14px;
-  border-radius: 12px;
-  background: rgba(50, 77, 57, 0.72);
-  border: 1px solid rgba(175, 206, 180, 0.4);
-  color: #d6ecd9;
-  font-size: 0.8rem;
-  line-height: 1.35;
-  text-align: left;
-}
+  gap: 0 var(--space-3);
+  margin: 0 0 var(--space-3);
 
-.quiz-safety-text {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.quiz-edit-allergens {
-  background: none;
-  border: none;
-  padding: 2px 4px;
-  min-height: 44px;
-  color: #e4f5e7;
-  font: inherit;
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
-}
-
-.quiz-edit-allergens:hover,
-.quiz-edit-allergens:focus-visible {
-  color: var(--whiskey);
-}
-
-[data-theme="light"] .quiz-safety-bar {
-  background: #e7f2ea;
-  border-color: #2e593a;
-  color: #1c3c26;
-}
-
-[data-theme="light"] .quiz-edit-allergens {
-  color: #15311e;
-}
-
-.quiz-runner-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 6px 8px 6px 6px;
-  border: 1px solid var(--hide);
-  border-radius: var(--radius-sm);
-  background: var(--ink-2);
-}
-
-.quiz-runner-row:hover {
-  border-color: var(--whiskey);
-}
-
-.quiz-runner-row .quiz-runner {
-  flex: 1 1 0;
-  min-width: 0;
-  min-height: 44px;
-  padding: 0;
-  border: none;
-  background: transparent;
-}
-
-.quiz-runner-add,
-.quiz-runner-choose {
-  flex: 0 0 auto;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 44px;
-  padding: 0 12px;
-  border: 1px solid oklch(from var(--whiskey) l c h / 0.55);
-  border-radius: var(--radius-sm);
-  background: transparent;
-  color: var(--paper);
-  font-family: var(--font-body);
-  font-size: 0.78rem;
-  font-weight: 600;
-  text-decoration: none;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: border-color 0.2s, background 0.2s;
-}
-
-.quiz-runner-add:hover,
-.quiz-runner-choose:hover {
-  border-color: var(--whiskey);
-  background: oklch(from var(--whiskey) l c h / 0.12);
-}
-
-.quiz-routine-add {
-  margin-top: var(--space-3);
-  border-color: oklch(from var(--whiskey) l c h / 0.65);
-  color: var(--paper);
-  font-variant-numeric: tabular-nums;
-}
-
-.quiz-routine-add[hidden] {
-  display: none;
-}
-
-.quiz-result-footer {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 4px 10px;
-  margin-top: var(--space-2);
-}
-
-.quiz-share-btn {
-  min-height: 44px;
-  padding: 0 var(--space-2);
-  font-size: 0.82rem;
-  color: var(--paper-muted);
-  background: none;
-  border-color: transparent;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-  box-shadow: none;
-}
-
-.quiz-share-btn:hover {
-  color: var(--paper);
-  transform: none;
-}
-
-.quiz-footer-sep {
-  color: var(--hide);
-  font-size: 0.8rem;
-}
-
-.quiz-share-status {
-  margin: 4px 0 0;
-  font-size: 0.78rem;
-  color: var(--whiskey);
-  min-height: 1em;
-}
-
-.quiz-share-status:empty {
-  display: none;
-}
-
-.quiz-empty-copy {
-  margin: var(--space-2) 0 var(--space-4);
-  font-size: 0.9rem;
-  color: var(--paper-dim);
-}
-
-.quiz-empty-actions {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  margin-bottom: var(--space-2);
-}
-
-@media (max-width: 640px) {
-  .quiz-step-subtitle {
-    margin: -0.25rem 0 var(--space-2);
-    font-size: 0.78rem;
-  }
-
-  .quiz-options-multi {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px;
-  }
-
-  .quiz-options-multi .quiz-option-card {
-    padding: 0.45rem 0.6rem;
-    min-height: 44px;
-    font-size: 0.85rem;
-  }
-
-  .quiz-options-multi .quiz-option-desc {
+  &:empty {
     display: none;
   }
 
-  .quiz-runner-row {
-    gap: 6px;
-    padding: 6px;
+  & .shop-count,
+  & .shop-quiz-entry {
+    margin: 0;
   }
+}
+.shop-quiz-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-2);
+  margin: 0 0 var(--space-3);
+  font-size: 0.9rem;
+  color: var(--paper-dim);
+}
+/* A phone has room for the count and the link on one line, not for the
+   question that introduces it. */
+@media (max-width: 600px) {
+  .shop-count-row {
+    margin-bottom: var(--space-2);
+  }
+  .shop-quiz-entry-lead {
+    display: none;
+  }
+}
 
-  .quiz-runner-add,
-  .quiz-runner-choose {
-    padding: 0 9px;
-    font-size: 0.75rem;
-  }
+.shop-quiz-entry-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--whiskey);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.shop-quiz-entry-link:hover {
+  color: var(--paper);
 }
 
 /* =====================================================================
@@ -1435,11 +1323,7 @@ body.shop-sheet-open {
   .custom-box-card,
   .custom-box-option,
   .custom-box-count-pill,
-  .custom-box-saving,
-  .quiz-safety-bar,
-  .quiz-runner-row,
-  .quiz-runner-choose,
-  .quiz-routine-add {
+  .custom-box-saving {
     border-width: 1.5px;
   }
 
@@ -1450,9 +1334,7 @@ body.shop-sheet-open {
   }
 
   .custom-box-card,
-  .custom-box-count-pill,
-  .quiz-runner-choose,
-  .quiz-routine-add {
+  .custom-box-count-pill {
     border-color: var(--whiskey);
   }
 
@@ -1460,43 +1342,10 @@ body.shop-sheet-open {
     border-color: var(--success);
   }
 
-  .quiz-safety-bar {
-    background: #0f2414;
-    border-color: var(--success);
-    color: #edf7ef;
-  }
-
-  .quiz-edit-allergens {
-    color: #fffaf0;
-  }
-
-  [data-theme="light"] .quiz-safety-bar {
-    background: #e6f4ea;
-    border-color: var(--success);
-    color: #0d2a15;
-  }
-
-  [data-theme="light"] .quiz-edit-allergens {
-    color: #0a2211;
-  }
-
   dialog.shop-filter-sheet :focus-visible,
-  .custom-box-card :focus-visible,
-  .quiz-safety-bar :focus-visible {
+  .custom-box-card :focus-visible {
     outline: 3px solid var(--focus-ring);
     outline-offset: 2px;
-  }
-}
-
-@media (prefers-contrast: more) and (prefers-color-scheme: light) {
-  :is(:root):not([data-theme="dark"]):not([data-theme="light"]) .quiz-safety-bar {
-    background: #e6f4ea;
-    border-color: var(--success);
-    color: #0d2a15;
-  }
-
-  :is(:root):not([data-theme="dark"]):not([data-theme="light"]) .quiz-edit-allergens {
-    color: #0a2211;
   }
 }
 
@@ -1505,10 +1354,13 @@ body.shop-sheet-open {
    ===================================================================== */
 
 @media (forced-colors: active) {
+  .apothecary-quiz-banner {
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+
   .custom-box-card,
-  .custom-box-option,
-  .quiz-safety-bar,
-  .quiz-runner-row {
+  .custom-box-option {
     border: 1px solid CanvasText;
     background: Canvas;
     color: CanvasText;
@@ -1523,10 +1375,7 @@ body.shop-sheet-open {
   }
 
   .shop-chip,
-  .shop-sheet-close,
-  .quiz-edit-allergens,
-  .quiz-runner-choose,
-  .quiz-routine-add {
+  .shop-sheet-close {
     border: 1px solid ButtonText;
     background: ButtonFace;
     color: ButtonText;
@@ -1559,6 +1408,384 @@ body.shop-sheet-open {
   outline: 2px solid var(--whiskey);
   outline-offset: 4px;
   transition: outline-color 0.6s ease;
+}
+
+/* ── Shop Page Specifics ───────────────────────────── */
+.shop-page-hero .container > * {
+  max-width: none;
+}
+.shop-lede {
+  max-width: 1040px;
+  margin: 0 0 22px;
+  font-size: 1.05rem;
+}
+@media (min-width: 768px) {
+  .shop-page-hero {
+    padding: 20px 0 18px;
+    & .breadcrumb {
+      margin: 0 0 4px;
+      font-size: 0.72rem;
+    }
+    & h1 {
+      margin: 0;
+      font-size: clamp(1.85rem, 2.7vw, 2.4rem);
+      line-height: 1.12;
+    }
+    & .shop-hero-header {
+      margin: 4px 0 6px;
+      justify-content: flex-start;
+    }
+    & p.shop-lede {
+      margin: 0;
+      font-size: 0.92rem;
+      line-height: 1.5;
+      max-width: 68ch;
+      color: var(--paper-dim);
+    }
+  }
+  .shop-hero-layout {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .shop-hero-meta {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    text-align: left;
+    min-width: 0;
+    max-width: 68ch;
+  }
+}
+/* Phones: the intro is two lines until "More" is tapped, the hero and the
+   catalogue section give back their padding, and with the policy note moved
+   under the grid the first row of products is on the first screen (it began
+   at y=971 of an 844px screen; 2026-12 shop audit). The copy is the owner's
+   and all of it stays in the page: clamped, never cut. */
+.shop-lede-more {
+  display: none;
+}
+@media (max-width: 600px) {
+  .shop-page-hero {
+    padding: 12px 0 8px;
+  }
+  .shop-page-hero .breadcrumb {
+    margin-bottom: 2px;
+  }
+  .shop-page-hero .shop-hero-header {
+    margin: 0 0 4px;
+    gap: 2px 8px;
+  }
+  .shop-page-hero h1 {
+    margin: 0 0 4px;
+    line-height: 1.15;
+  }
+  .shop-page-hero p.shop-lede {
+    margin: 0;
+    font-size: 0.92rem;
+    line-height: 1.42;
+  }
+  .shop-lede:not(.is-expanded) {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+  }
+  .shop-lede:focus {
+    outline: none;
+  }
+  .shop-lede-more {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--touch-target-min, 44px);
+    min-height: 44px;
+    padding: 0 12px 0 0;
+    border: 0;
+    background: none;
+    color: var(--whiskey);
+    font-family: var(--font-body);
+    font-size: 0.88rem;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+
+    &[hidden] {
+      display: none;
+    }
+    &:focus-visible {
+      outline: 2px solid var(--whiskey);
+      outline-offset: 2px;
+      border-radius: 4px;
+    }
+  }
+  #shop-catalog {
+    padding-top: 4px;
+  }
+}
+.shop-cta-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  margin-top: 28px;
+}
+.shop-cta-btn-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+.shop-cta-secondary {
+  font-size: 0.88rem;
+  color: var(--paper-dim);
+}
+.shop-cta-secondary a {
+  color: var(--whiskey);
+  text-decoration: underline;
+}
+.shop-cta-secondary a:hover {
+  color: var(--paper);
+}
+
+/* =============== SHOP FAQ ACCORDION =============== */
+.shop-faq-section {
+  background: var(--ink-2);
+  border-top: 1px solid var(--hide);
+  border-bottom: 1px solid var(--hide);
+  padding: 72px 0;
+}
+
+:root[data-theme="light"] .shop-faq-section {
+  background: var(--ink-2);
+}
+
+.faq-accordion {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  max-width: 840px;
+  margin: 0 auto;
+}
+
+.faq-accordion-item {
+  background: var(--ink-3);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  box-shadow: var(--shadow);
+  transition:
+    border-color 0.25s ease,
+    box-shadow 0.25s ease,
+    transform 0.25s ease;
+}
+
+.faq-accordion-item:hover,
+.faq-accordion-item:has(:focus-visible) {
+  border-color: var(--whiskey-dim);
+}
+
+.faq-accordion-item[open] {
+  border-color: var(--whiskey);
+  box-shadow: 0 16px 36px -12px rgba(0, 0, 0, 0.4);
+}
+
+:root[data-theme="light"] .faq-accordion-item[open] {
+  box-shadow: 0 16px 36px -12px rgba(60, 40, 20, 0.15);
+}
+
+.faq-accordion-summary {
+  padding: 20px 24px;
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  font-family: var(--font-display);
+  font-size: 1.2rem;
+  font-weight: 400;
+  color: var(--paper);
+  list-style: none;
+  /* Same reasoning as the card titles above: a question that wraps was
+     leaving its last word alone ("Where can I meet you in / person?" broke
+     61px under a 186px line). `pretty` only refuses the stub -- it does not
+     balance -- so the line count and the left-aligned fill are unchanged.
+     Not `balance`: these sit in a flex row beside a chevron, and evening the
+     lines would pull the question away from the row's left edge. */
+  text-wrap: pretty;
+  transition:
+    color 0.2s ease,
+    background 0.2s ease;
+}
+
+.faq-accordion-summary::-webkit-details-marker {
+  display: none;
+}
+
+.faq-accordion-summary::after {
+  content: "+";
+  font-family: var(--font-body);
+  font-size: 1.5rem;
+  font-weight: 400;
+  color: var(--whiskey);
+  transition:
+    transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1),
+    color 0.2s ease;
+  flex-shrink: 0;
+  line-height: 1;
+}
+
+.faq-accordion-item[open] .faq-accordion-summary::after {
+  transform: rotate(45deg);
+  color: var(--rose-text);
+}
+
+.faq-accordion-summary:hover {
+  color: var(--whiskey);
+}
+
+.faq-accordion-summary:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.faq-accordion-content {
+  padding: 0 24px 20px;
+  color: var(--paper-dim);
+  font-size: 1rem;
+  line-height: 1.65;
+  border-top: 1px solid color-mix(in oklch, var(--hide) 30%, transparent);
+  margin-top: 4px;
+  padding-top: 16px;
+}
+
+.faq-accordion-content p,
+.faq-accordion-content ul,
+.faq-accordion-content ol {
+  margin: 0 0 0.8em;
+}
+
+.faq-accordion-content ul,
+.faq-accordion-content ol {
+  padding-left: 1.35em;
+}
+
+.faq-accordion-content ul {
+  list-style: disc;
+}
+
+.faq-accordion-content ol {
+  list-style: decimal;
+}
+
+.faq-accordion-content li + li {
+  margin-top: 0.3em;
+}
+
+.faq-accordion-content h3,
+.faq-accordion-content h4 {
+  margin: 1em 0 0.4em;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--paper);
+}
+
+.faq-accordion-content hr {
+  border: 0;
+  border-top: 1px solid var(--hide);
+  margin: 1em 0;
+}
+
+.faq-accordion-content > :last-child {
+  margin-bottom: 0;
+}
+
+.faq-accordion-content a {
+  color: var(--whiskey);
+  text-decoration: underline;
+  transition: color 0.2s ease;
+}
+
+.faq-accordion-content a:hover {
+  color: var(--paper);
+}
+
+@media (max-width: 600px) {
+  .faq-accordion-summary {
+    padding: 16px 18px;
+    font-size: 1.05rem;
+  }
+  .faq-accordion-content {
+    padding: 0 18px 16px;
+    font-size: 0.92rem;
+  }
+}
+
+/* --- 2. shop.html toolbar -------------------------------------------
+   #filterRow, #concernFilterRow and #scentFieldWrap all ship empty and are
+   filled by buildFilters() in main.js, taking .shop-toolbar from 169px to
+   541px at 393px wide. That is the single largest shift on the page: it
+   sits at the fold, so everything below it (the sort row, the policy note,
+   the grid) is displaced by up to ~370px. The ladder tracks where the
+   category/concern pills re-wrap.
+   Phones (<=767px) reserve nothing: there the pills live in the closed
+   bottom sheet and .shop-toolbar is display:none (see the phone filter bar
+   block), so the first product row sits right under the sticky
+   search/Filter/Sort row instead of ~520px further down. */
+@media (min-width: 768px) {
+  .shop-toolbar:has(#filterRow:empty) {
+    min-height: 36px;
+  }
+}
+
+/* Spanish, whose labels wrap to more lines (shop.html's head script sets the
+   attribute before first paint). */
+html[data-yl-lang="es"] {
+  @media (min-width: 768px) and (max-width: 1111px) {
+    & .shop-sort {
+      min-height: 87px;
+      align-content: flex-start;
+    }
+  }
+  @media (min-width: 984px) {
+    & #filterRow {
+      min-height: 62px;
+      align-content: flex-start;
+    }
+    & .shop-toolbar:has(#filterRow:empty) {
+      min-height: 169px;
+    }
+  }
+  @media (min-width: 984px) and (max-width: 1167px) {
+    & .shop-toolbar:has(#filterRow:empty) {
+      min-height: 212px;
+    }
+    & #concernFilterRow {
+      min-height: 66px;
+      align-content: flex-start;
+    }
+  }
+}
+
+/* --- 3. shop.html result count + product grid ------------------------
+   #shopCount is one line of live-region text (22px at every width).
+   #shopGrid holds 19 cards -- 15,900px tall on a phone, 6,000px at three
+   columns -- so it only ever GROWS past the reservation and can never pull
+   content back up. One row's worth is reserved, which is all the viewport
+   can ever see, and a soft skeleton fills it so a slow connection shows a
+   loading catalogue rather than a blank hole. */
+#shopCount:empty {
+  min-height: 22px;
+}
+#shopGrid:empty {
+  min-height: 740px;
+}
+@media (min-width: 981px) {
+  #shopGrid:empty {
+    min-height: 920px;
+  }
 }
 
 

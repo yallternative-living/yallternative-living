@@ -1,0 +1,670 @@
+/**
+ * @fileoverview Mobile (390x844 & 360x640) touch-target regression suite across
+ * all 13 core storefront routes plus opened mobile UI states (mobile nav drawer,
+ * global search modal, and populated cart drawer).
+ *
+ * Verifies:
+ *   1. All visible non-inline-prose interactive controls measure >= 44x44px at
+ *      390x844 (isMobile: true, hasTouch: true) with zero horizontal overflow.
+ *   2. Explicit non-vacuous assertions for each target control group:
+ *      - Shared footer social icons (.social-row a)
+ *      - Mobile nav drawer theme toggle (#mobileThemeToggle)
+ *      - UGC section tags and links (.ugc-product-tag, .ugc-product-link)
+ *      - PDP rating summary, bundle links, and ritual item links
+ *      - Events carousel arrows, dots, and pause button
+ *      - 404 popular picks card title links (#notFoundPopularGrid .card-title-link)
+ *   3. Zero pairwise bounding-box overlap among sibling controls in .social-row,
+ *      .carousel-dots, and .nav-mobile-prefs.
+ *   4. Zero horizontal overflow at 360x640 (motoG5) on touched routes.
+ *   5. Desktop layout preservation at 1280x800 (isMobile: false, hasTouch: false).
+ *
+ * Run: node scripts/mobile-touch-targets.browser.test.js
+ */
+
+"use strict";
+
+const fs = require("fs");
+const path = require("path");
+const { chromium } = require("playwright");
+const { startStaticServer } = require("./serve.js");
+const {
+  playwrightMobileContextOptions,
+  measureHorizontalOverflow
+} = require("./lib/mobile-viewport.js");
+
+const ROOT = path.resolve(__dirname, "..");
+
+function buildCoreRoutes() {
+  const routes = [
+    "/",
+    "/shop.html",
+    "/products/frankincense-salve.html",
+    "/products/yallternative-gift-card.html",
+    "/events.html",
+    "/faq.html",
+    "/reviews.html",
+    "/contact.html",
+    "/orders.html",
+    "/safety.html",
+    "/404.html"
+  ];
+  try {
+    const content = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "assets/data/content.json"), "utf8")
+    );
+    if (content && content.site && content.site.enableJournal) {
+      routes.splice(routes.length - 2, 0, "/journal.html");
+      const journalDir = path.join(ROOT, "journal");
+      if (fs.existsSync(journalDir)) {
+        const firstPost = fs
+          .readdirSync(journalDir)
+          .filter((f) => f.endsWith(".html"))
+          .sort()[0];
+        if (firstPost) {
+          routes.splice(routes.length - 2, 0, `/journal/${firstPost}`);
+        }
+      }
+    }
+  } catch (_err) {
+    // Keep base routes if content.json cannot be read
+  }
+  return routes;
+}
+
+const CORE_ROUTES = buildCoreRoutes();
+
+let passed = 0;
+let failed = 0;
+const failures = [];
+
+function check(desc, ok, extra = "") {
+  if (ok) {
+    passed++;
+    console.log(`  ✓ ${desc}`);
+  } else {
+    failed++;
+    const msg = `  ✗ ${desc}${extra ? " -- " + extra : ""}`;
+    console.error(msg);
+    failures.push(msg);
+  }
+}
+
+async function scanTouchTargets(page, scopeSelector = null) {
+  return page.evaluate((scopeSel) => {
+    const root = scopeSel ? document.querySelector(scopeSel) : document;
+    if (!root) {
+      return { foundScope: false, total: 0, undersized: [] };
+    }
+
+    const selector =
+      'a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="tab"], [role="switch"]';
+    const nodes = Array.from(root.querySelectorAll(selector));
+    const undersized = [];
+    let visibleCount = 0;
+
+    function isInlineProseLink(el) {
+      if (el.tagName !== "A") return false;
+      const style = window.getComputedStyle(el);
+      if (style.display !== "inline") return false;
+      const parent = el.parentElement;
+      if (!parent) return false;
+      const parentTag = parent.tagName;
+      if (!["P", "LI", "DD", "BLOCKQUOTE", "SMALL", "SPAN", "EM", "STRONG"].includes(parentTag)) {
+        return false;
+      }
+      const parentText = (parent.textContent || "").replace(/\s+/g, " ").trim();
+      const linkText = (el.textContent || "").replace(/\s+/g, " ").trim();
+      return parentText.length - linkText.length >= 10;
+    }
+
+    function isVisuallyHiddenInput(el, rect) {
+      if (el.tagName !== "INPUT") return false;
+      return rect.width <= 2 && rect.height <= 2;
+    }
+
+    for (const el of nodes) {
+      if (el.closest("[hidden], [aria-hidden='true']")) continue;
+      const style = window.getComputedStyle(el);
+      if (
+        style.display === "none" ||
+        style.visibility === "hidden" ||
+        parseFloat(style.opacity) === 0
+      ) {
+        continue;
+      }
+      if (el.classList.contains("skip-link") || el.classList.contains("sr-only")) continue;
+
+      let targetEl = el;
+      if (el.tagName === "INPUT" && (el.type === "checkbox" || el.type === "radio")) {
+        const wrappingLabel = el.closest("label");
+        const forLabel = el.id ? document.querySelector(`label[for="${CSS.escape(el.id)}"]`) : null;
+        if (wrappingLabel) targetEl = wrappingLabel;
+        else if (forLabel) targetEl = forLabel;
+      }
+
+      const rect = targetEl.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) continue;
+      if (isVisuallyHiddenInput(el, rect)) continue;
+      if (rect.right < -2 || rect.left > window.innerWidth + 2) continue;
+      if (isInlineProseLink(el)) continue;
+
+      visibleCount++;
+      const w = Math.round(rect.width * 10) / 10;
+      const h = Math.round(rect.height * 10) / 10;
+      if (w < 43.5 || h < 43.5) {
+        const cls =
+          typeof el.className === "string" && el.className.trim()
+            ? "." + el.className.trim().split(/\s+/).slice(0, 3).join(".")
+            : "";
+        const label = (el.getAttribute("aria-label") || el.textContent || "")
+          .replace(/\s+/g, " ")
+          .trim()
+          .slice(0, 40);
+        undersized.push({
+          el: `${el.tagName.toLowerCase()}${el.id ? "#" + el.id : ""}${cls}`,
+          label,
+          w,
+          h
+        });
+      }
+    }
+
+    return { foundScope: true, total: visibleCount, undersized };
+  }, scopeSelector);
+}
+
+async function measureGroup(page, selector) {
+  return page.evaluate((sel) => {
+    const els = Array.from(document.querySelectorAll(sel));
+    const items = els
+      .map((el) => {
+        const st = window.getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        return {
+          visible:
+            st.display !== "none" && st.visibility !== "hidden" && r.width > 0 && r.height > 0,
+          w: Math.round(r.width * 10) / 10,
+          h: Math.round(r.height * 10) / 10,
+          left: r.left,
+          right: r.right,
+          top: r.top,
+          bottom: r.bottom
+        };
+      })
+      .filter((item) => item.visible);
+
+    const overlaps = [];
+    for (let i = 0; i < items.length; i++) {
+      for (let j = i + 1; j < items.length; j++) {
+        const a = items[i];
+        const b = items[j];
+        const xOverlap = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const yOverlap = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (xOverlap > 1 && yOverlap > 1) {
+          overlaps.push({ i, j, xOverlap: Math.round(xOverlap), yOverlap: Math.round(yOverlap) });
+        }
+      }
+    }
+
+    return {
+      count: items.length,
+      allAtLeast44: items.length > 0 && items.every((it) => it.w >= 43.5 && it.h >= 43.5),
+      minW: items.length ? Math.min(...items.map((it) => it.w)) : 0,
+      minH: items.length ? Math.min(...items.map((it) => it.h)) : 0,
+      overlaps
+    };
+  }, selector);
+}
+
+async function run() {
+  const server = await startStaticServer({ root: ROOT });
+  const baseUrl = `http://127.0.0.1:${server.address().port}`;
+  let browser;
+
+  try {
+    const launchOpts = { headless: true };
+    if (process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH) {
+      launchOpts.executablePath = process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH;
+    }
+    browser = await chromium.launch(launchOpts);
+
+    // 1. Mobile 390x844 full audit across all 13 core routes
+    console.log("\n=== 1. Core routes @390x844 (isMobile, hasTouch) ===");
+    const mContext = await browser.newContext(playwrightMobileContextOptions("iphone"));
+    const page = await mContext.newPage();
+
+    try {
+      for (const route of CORE_ROUTES) {
+        const resp = await page.goto(baseUrl + route, { waitUntil: "networkidle" });
+        check(
+          `${route} @390x844: responds HTTP 200`,
+          resp && resp.status() === 200,
+          `status=${resp ? resp.status() : "none"}`
+        );
+        await page.waitForTimeout(250);
+        const scan = await scanTouchTargets(page);
+        const ov = await measureHorizontalOverflow(page);
+        check(
+          `${route} @390x844: all ${scan.total} visible controls >= 44x44px and 0px overflow`,
+          scan.total > 0 && scan.undersized.length === 0 && !ov.hasOverflow,
+          JSON.stringify({ undersized: scan.undersized, overflowPx: ov.overflowPx })
+        );
+
+        if (route === "/") {
+          const social = await measureGroup(page, ".social-row a");
+          check(
+            "/: footer .social-row a (4 icons) >= 44x44px with 0 overlap",
+            social.count >= 4 && social.allAtLeast44 && social.overlaps.length === 0,
+            JSON.stringify(social)
+          );
+          const ugcTags = await measureGroup(page, ".ugc-product-tag");
+          const ugcLinks = await measureGroup(page, ".ugc-product-link");
+          check(
+            "/: UGC .ugc-product-tag and .ugc-product-link >= 44x44px",
+            ugcTags.count > 0 &&
+              ugcTags.allAtLeast44 &&
+              ugcLinks.count > 0 &&
+              ugcLinks.allAtLeast44,
+            JSON.stringify({ ugcTags, ugcLinks })
+          );
+        } else if (route === "/products/frankincense-salve.html") {
+          const rating = await measureGroup(page, ".pdp-rating-summary");
+          const bundles = await measureGroup(page, ".pdp-bundle-shop-link");
+          const rituals = await measureGroup(page, "a.pdp-ritual-item-name");
+          check(
+            "PDP: rating summary, bundle links, and ritual links >= 44x44px",
+            rating.count > 0 &&
+              rating.allAtLeast44 &&
+              bundles.count > 0 &&
+              bundles.allAtLeast44 &&
+              rituals.count > 0 &&
+              rituals.allAtLeast44,
+            JSON.stringify({ rating, bundles, rituals })
+          );
+        } else if (route === "/events.html") {
+          const arrows = await measureGroup(page, "#pastEvents .carousel-arrow");
+          const dotsAndPause = await measureGroup(
+            page,
+            "#pastEvents .carousel-dots .carousel-dot, #pastEvents .carousel-dots .carousel-pause"
+          );
+          check(
+            "/events.html: carousel arrows, dots, and pause >= 44x44px with 0 overlap",
+            arrows.count === 2 &&
+              arrows.allAtLeast44 &&
+              dotsAndPause.count >= 2 &&
+              dotsAndPause.allAtLeast44 &&
+              dotsAndPause.overlaps.length === 0,
+            JSON.stringify({ arrows, dotsAndPause })
+          );
+        } else if (route === "/404.html") {
+          const cardTitles = await measureGroup(page, "#notFoundPopularGrid .card-title-link");
+          check(
+            "/404.html: #notFoundPopularGrid .card-title-link >= 44x44px",
+            cardTitles.count >= 3 && cardTitles.allAtLeast44,
+            JSON.stringify(cardTitles)
+          );
+        }
+      }
+
+      // 2. Opened mobile UI states @390x844
+      console.log("\n=== 2. Opened mobile UI states @390x844 ===");
+
+      // Mobile nav drawer
+      await page.goto(baseUrl + "/", { waitUntil: "networkidle" });
+      await page.waitForTimeout(200);
+      await page.click(".nav-toggle");
+      await page.waitForTimeout(300);
+      const navScan = await scanTouchTargets(page, ".nav-links");
+      const themeToggle = await measureGroup(page, "#mobileThemeToggle");
+      const navPrefs = await measureGroup(
+        page,
+        ".nav-mobile-prefs #mobileThemeToggle, .nav-mobile-prefs .nav-mobile-lang-select"
+      );
+      const navOv = await measureHorizontalOverflow(page);
+      check(
+        "Mobile nav drawer: #mobileThemeToggle >= 44x44px, 0 undersized controls, 0 overlap, 0 overflow",
+        navScan.foundScope &&
+          navScan.total > 0 &&
+          navScan.undersized.length === 0 &&
+          themeToggle.count === 1 &&
+          themeToggle.allAtLeast44 &&
+          navPrefs.overlaps.length === 0 &&
+          !navOv.hasOverflow,
+        JSON.stringify({
+          undersized: navScan.undersized,
+          themeToggle,
+          prefsOverlaps: navPrefs.overlaps,
+          overflowPx: navOv.overflowPx
+        })
+      );
+
+      // Global search modal with query "salve"
+      await page.goto(baseUrl + "/", { waitUntil: "networkidle" });
+      await page.waitForTimeout(200);
+      await page.click("#globalSearchTrigger");
+      await page.waitForSelector("#globalSearchInput", { state: "visible", timeout: 5000 });
+      await page.fill("#globalSearchInput", "salve");
+      await page.waitForTimeout(400);
+      const searchScan = await scanTouchTargets(page, "#global-search-modal");
+      const searchOv = await measureHorizontalOverflow(page);
+      check(
+        'Global search modal ("salve"): all controls >= 44x44px and 0px overflow',
+        searchScan.foundScope &&
+          searchScan.total > 0 &&
+          searchScan.undersized.length === 0 &&
+          !searchOv.hasOverflow,
+        JSON.stringify({ undersized: searchScan.undersized, overflowPx: searchOv.overflowPx })
+      );
+
+      // Populated cart drawer
+      await page.goto(baseUrl + "/products/frankincense-salve.html", { waitUntil: "networkidle" });
+      await page.waitForTimeout(250);
+      await page.click("#pdpAddToCart");
+      await page.waitForSelector("#yl-cart-drawer", { state: "visible", timeout: 5000 });
+      await page.waitForTimeout(350);
+      const cartScan = await scanTouchTargets(page, "#yl-cart-drawer");
+      const cartOv = await measureHorizontalOverflow(page);
+      check(
+        "Populated cart drawer: all controls >= 44x44px and 0px overflow",
+        cartScan.foundScope &&
+          cartScan.total > 0 &&
+          cartScan.undersized.length === 0 &&
+          !cartOv.hasOverflow,
+        JSON.stringify({ undersized: cartScan.undersized, overflowPx: cartOv.overflowPx })
+      );
+    } finally {
+      await mContext.close();
+    }
+
+    // 3. Narrow mobile 360x640 overflow guard on touched routes
+    console.log("\n=== 3. Narrow mobile 360x640 overflow guard ===");
+    const sContext = await browser.newContext(playwrightMobileContextOptions("motoG5"));
+    const sPage = await sContext.newPage();
+    try {
+      for (const route of ["/", "/products/frankincense-salve.html", "/events.html", "/404.html"]) {
+        await sPage.goto(baseUrl + route, { waitUntil: "networkidle" });
+        await sPage.waitForTimeout(200);
+        const ov = await measureHorizontalOverflow(sPage);
+        check(
+          `${route} @360x640: 0px horizontal overflow`,
+          !ov.hasOverflow,
+          JSON.stringify({ overflowPx: ov.overflowPx, offenders: ov.offenders })
+        );
+      }
+    } finally {
+      await sContext.close();
+    }
+
+    // 4. Landscape mobile 640x360 PDP sticky bar guard & touch card summary targets
+    console.log("\n=== 4. Landscape mobile 640x360 PDP sticky bar & card summaries ===");
+    const pdpDir = path.join(ROOT, "products");
+    const pdpHtmlFiles = fs
+      .readdirSync(pdpDir)
+      .filter((f) => f.endsWith(".html") && f !== "yallternative-gift-card.html")
+      .sort();
+    const variantPdpFile =
+      pdpHtmlFiles.find((f) =>
+        fs.readFileSync(path.join(pdpDir, f), "utf8").includes("pdpStickyVariantSheet")
+      ) || pdpHtmlFiles[0];
+    const secondPdpFile = pdpHtmlFiles.find((f) => f !== variantPdpFile) || variantPdpFile;
+    const landscapePdpRoutes = Array.from(
+      new Set([`/products/${variantPdpFile}`, `/products/${secondPdpFile}`])
+    );
+
+    const lContext = await browser.newContext(playwrightMobileContextOptions("motoG5Landscape"));
+    const lPage = await lContext.newPage();
+    try {
+      for (const route of landscapePdpRoutes) {
+        await lPage.goto(baseUrl + route, { waitUntil: "networkidle" });
+        await lPage.waitForTimeout(200);
+        await lPage.evaluate(() => window.scrollTo(0, 700));
+        await lPage.waitForTimeout(300);
+        const stickyState = await lPage.evaluate(() => {
+          const bar = document.getElementById("pdpStickyBar");
+          if (!bar) return { found: false };
+          const st = window.getComputedStyle(bar);
+          const rect = bar.getBoundingClientRect();
+          const bodyPad = parseFloat(window.getComputedStyle(document.body).paddingBottom) || 0;
+          const inlinePad = document.body.style.paddingBottom;
+          const stickyH = document.documentElement.style.getPropertyValue("--pdp-sticky-h").trim();
+          return {
+            found: true,
+            display: st.display,
+            height: Math.round(rect.height * 10) / 10,
+            bodyPad: Math.round(bodyPad * 10) / 10,
+            inlinePad,
+            stickyH
+          };
+        });
+        check(
+          `${route} @640x360 scrolled: #pdpStickyBar stays hidden with no bottom reserve`,
+          stickyState.found &&
+            stickyState.display === "none" &&
+            stickyState.height === 0 &&
+            stickyState.bodyPad === 0 &&
+            stickyState.inlinePad === "" &&
+            stickyState.stickyH === "",
+          JSON.stringify(stickyState)
+        );
+      }
+
+      // Portrait -> landscape -> portrait rotation closes sticky variant sheet, keeps promo banner visible, and restores reserve cleanly
+      await lPage.setViewportSize({ width: 360, height: 640 });
+      await lPage.goto(baseUrl + `/products/${variantPdpFile}`, { waitUntil: "networkidle" });
+      await lPage.waitForTimeout(200);
+      await lPage.evaluate(() => window.scrollTo(0, 900));
+      await lPage.waitForTimeout(300);
+      const portraitSticky = await lPage.evaluate(() => {
+        const bar = document.getElementById("pdpStickyBar");
+        if (!bar) return { found: false };
+        const st = window.getComputedStyle(bar);
+        const rect = bar.getBoundingClientRect();
+        // Ensure a promo banner exists so we verify landscape rotation does not leave it hidden
+        let promo = document.querySelector(".yl-promo-banner");
+        if (!promo) {
+          promo = document.createElement("div");
+          promo.className = "yl-promo-banner";
+          promo.textContent = "SAVE10 applied";
+          document.body.appendChild(promo);
+        }
+        const optBtn = document.getElementById("pdpStickyOptionBtn");
+        if (optBtn && !optBtn.hidden) optBtn.click();
+        const sheet = document.getElementById("pdpStickyVariantSheet");
+        return {
+          found: true,
+          display: st.display,
+          height: Math.round(rect.height * 10) / 10,
+          stickyH: document.documentElement.style.getPropertyValue("--pdp-sticky-h").trim(),
+          sheetOpened: !!(sheet && !sheet.hidden)
+        };
+      });
+      await lPage.setViewportSize({ width: 640, height: 360 });
+      await lPage.waitForTimeout(250);
+      const rotatedLandscape = await lPage.evaluate(() => {
+        const bar = document.getElementById("pdpStickyBar");
+        const sheet = document.getElementById("pdpStickyVariantSheet");
+        const promo = document.querySelector(".yl-promo-banner");
+        if (!bar) return { found: false };
+        const st = window.getComputedStyle(bar);
+        const rect = bar.getBoundingClientRect();
+        const promoStyle = promo ? window.getComputedStyle(promo) : null;
+        return {
+          found: true,
+          display: st.display,
+          isVisibleClass: bar.classList.contains("is-visible"),
+          ariaHidden: bar.getAttribute("aria-hidden"),
+          height: Math.round(rect.height * 10) / 10,
+          inlinePad: document.body.style.paddingBottom,
+          stickyH: document.documentElement.style.getPropertyValue("--pdp-sticky-h").trim(),
+          sheetHidden: !sheet || !!sheet.hidden,
+          promoVisible: !!(
+            promoStyle &&
+            promoStyle.visibility !== "hidden" &&
+            parseFloat(promoStyle.opacity) > 0
+          )
+        };
+      });
+      check(
+        "PDP rotation 360x640 -> 640x360: hides #pdpStickyBar, closes variant sheet, keeps .yl-promo-banner visible, and clears reserve",
+        portraitSticky.found &&
+          portraitSticky.display !== "none" &&
+          portraitSticky.height > 0 &&
+          portraitSticky.stickyH !== "" &&
+          rotatedLandscape.found &&
+          rotatedLandscape.display === "none" &&
+          !rotatedLandscape.isVisibleClass &&
+          rotatedLandscape.ariaHidden === "true" &&
+          rotatedLandscape.height === 0 &&
+          rotatedLandscape.inlinePad === "" &&
+          rotatedLandscape.stickyH === "" &&
+          rotatedLandscape.sheetHidden &&
+          rotatedLandscape.promoVisible,
+        JSON.stringify({ portraitSticky, rotatedLandscape })
+      );
+
+      // Reverse rotation 640x360 -> 360x640 restores #pdpStickyBar and bottom reserve
+      await lPage.setViewportSize({ width: 360, height: 640 });
+      await lPage.evaluate(() => window.scrollTo(0, 900));
+      await lPage.waitForTimeout(300);
+      const restoredPortrait = await lPage.evaluate(() => {
+        const bar = document.getElementById("pdpStickyBar");
+        if (!bar) return { found: false };
+        const st = window.getComputedStyle(bar);
+        const rect = bar.getBoundingClientRect();
+        return {
+          found: true,
+          display: st.display,
+          isVisibleClass: bar.classList.contains("is-visible"),
+          height: Math.round(rect.height * 10) / 10,
+          stickyH: document.documentElement.style.getPropertyValue("--pdp-sticky-h").trim()
+        };
+      });
+      check(
+        "PDP reverse rotation 640x360 -> 360x640: restores #pdpStickyBar and --pdp-sticky-h reserve",
+        restoredPortrait.found &&
+          restoredPortrait.display !== "none" &&
+          restoredPortrait.isVisibleClass &&
+          restoredPortrait.height > 0 &&
+          restoredPortrait.stickyH !== "",
+        JSON.stringify(restoredPortrait)
+      );
+
+      await lPage.setViewportSize({ width: 640, height: 360 });
+      for (const route of ["/", "/shop.html"]) {
+        await lPage.goto(baseUrl + route, { waitUntil: "networkidle" });
+        await lPage.waitForTimeout(250);
+        const summaries = await measureGroup(lPage, ".card-ingredients summary");
+        const ov = await measureHorizontalOverflow(lPage);
+        check(
+          `${route} @640x360: .card-ingredients summary >= 44px tall with 0px overflow`,
+          summaries.count > 0 && summaries.allAtLeast44 && !ov.hasOverflow,
+          JSON.stringify({ summaries, overflowPx: ov.overflowPx })
+        );
+      }
+    } finally {
+      await lContext.close();
+    }
+
+    // 5. Desktop 1280x800 layout preservation
+    console.log("\n=== 5. Desktop 1280x800 layout preservation ===");
+    const dContext = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      isMobile: false,
+      hasTouch: false
+    });
+    const dPage = await dContext.newPage();
+    try {
+      await dPage.goto(baseUrl + "/", { waitUntil: "networkidle" });
+      const desktopSocial = await measureGroup(dPage, ".social-row a");
+      check(
+        "Desktop /: footer .social-row a preserves 38x38px sizing",
+        desktopSocial.count >= 4 && desktopSocial.minW === 38 && desktopSocial.minH === 38,
+        JSON.stringify(desktopSocial)
+      );
+      const desktopSummaries = await measureGroup(dPage, ".card-ingredients summary");
+      check(
+        "Desktop /: .card-ingredients summary preserves compact desktop height (< 44px)",
+        desktopSummaries.count > 0 && desktopSummaries.minH > 0 && desktopSummaries.minH < 44,
+        JSON.stringify(desktopSummaries)
+      );
+
+      await dPage.goto(baseUrl + "/products/frankincense-salve.html", { waitUntil: "networkidle" });
+      const desktopBundle = await measureGroup(dPage, ".pdp-bundle-shop-link");
+      check(
+        "Desktop PDP: .pdp-bundle-shop-link preserves compact 36px height",
+        desktopBundle.count > 0 && desktopBundle.minH === 36,
+        JSON.stringify(desktopBundle)
+      );
+    } finally {
+      await dContext.close();
+    }
+
+    // 6. Tablet 768x1024 card ingredients summary touch targets
+    console.log("\n=== 6. Tablet 768x1024 .card-ingredients summary touch targets ===");
+    const tContext = await browser.newContext({
+      viewport: { width: 768, height: 1024 },
+      isMobile: false,
+      hasTouch: true
+    });
+    const tPage = await tContext.newPage();
+    try {
+      for (const { route, gridSel } of [
+        { route: "/", gridSel: "#featuredGrid" },
+        { route: "/shop.html", gridSel: "#shopGrid" }
+      ]) {
+        const resp = await tPage.goto(baseUrl + route, { waitUntil: "networkidle" });
+        check(
+          `${route} @768x1024: responds HTTP 200`,
+          resp && resp.status() === 200,
+          `status=${resp ? resp.status() : "none"}`
+        );
+        const summarySel = `${gridSel} > .card[data-id] .card-ingredients summary`;
+        await tPage.waitForSelector(summarySel, { state: "visible", timeout: 10000 });
+        await tPage.waitForTimeout(200);
+
+        const collapsed = await measureGroup(tPage, summarySel);
+        check(
+          `${route} @768x1024: collapsed .card-ingredients summary height >= 44px`,
+          collapsed.count > 0 && collapsed.minH >= 44 && collapsed.minW >= 44,
+          JSON.stringify(collapsed)
+        );
+
+        await tPage.locator(summarySel).first().click();
+        await tPage.waitForTimeout(150);
+        const openSel = `${gridSel} > .card[data-id] .card-ingredients[open] > summary`;
+        const expanded = await measureGroup(tPage, openSel);
+        check(
+          `${route} @768x1024: [open] .card-ingredients summary height >= 44px`,
+          expanded.count > 0 && expanded.minH >= 44 && expanded.minW >= 44,
+          JSON.stringify(expanded)
+        );
+
+        const tabletOv = await measureHorizontalOverflow(tPage);
+        check(
+          `${route} @768x1024: 0px horizontal overflow`,
+          !tabletOv.hasOverflow,
+          JSON.stringify({ overflowPx: tabletOv.overflowPx, offenders: tabletOv.offenders })
+        );
+      }
+    } finally {
+      await tContext.close();
+    }
+  } finally {
+    if (browser) await browser.close();
+    await new Promise((resolve) => server.close(resolve));
+  }
+
+  console.log("\n================================================================");
+  console.log(`mobile-touch-targets.browser.test.js: ${passed} passed, ${failed} failed`);
+  console.log("================================================================");
+  if (failed > 0) {
+    console.error("\nFAILURES:");
+    failures.forEach((f) => console.error(f));
+    process.exit(1);
+  }
+}
+
+run().catch((err) => {
+  console.error("FATAL ERROR IN mobile-touch-targets.browser.test.js:", err);
+  process.exit(1);
+});

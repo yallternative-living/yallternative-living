@@ -184,47 +184,60 @@ export async function handleOrderStatus(request, env, origin) {
   let giftReceiptUrl = null;
 
   if (emailHash && env && env.STATE_DB && config.signingSecret) {
-    await ensureSchema(env.STATE_DB);
-    const d1Order = await findOrderForChangeRequest(env.STATE_DB, order.sessionId, emailHash);
-    if (d1Order) {
-      if (d1Order.isGiftOrder) isGiftOrder = true;
-      if (d1Order.hidePrices) hidePrices = true;
-      const claimSession = await signToken(config.signingSecret, {
-        subject: await sealSubject(config.signingSecret, emailHash),
-        purpose: ORDER_CLAIM_TOKEN_PURPOSE,
-        scope: order.sessionId,
-        ttlSeconds: ORDER_CLAIM_TOKEN_TTL_SECONDS
-      });
-      claimToken = claimSession.token;
-      claimTokenExpiresAt = claimSession.expiresAt;
-      const effectiveDelivery = order.delivery || d1Order.delivery || null;
-      const [foundClaims, foundChangeRequests, hasSentGiftCard] = await Promise.all([
-        listClaimsForOrders(env.STATE_DB, emailHash, [order.sessionId]),
-        listChangeRequestsForOrders(env.STATE_DB, emailHash, [order.sessionId]),
-        hasSentGiftCardDelivery(env.STATE_DB, order.sessionId)
-      ]);
-      claims = foundClaims;
-      changeRequests = foundChangeRequests;
-      items = mergeOrderItems(order.items, d1Order.items);
-      const hasTracking = Boolean(
-        d1Order.trackingUrl || (order.fulfilment && order.fulfilment.trackingUrl)
-      );
-      const isShipped = Boolean(
-        order.fulfilment &&
+    try {
+      await ensureSchema(env.STATE_DB);
+      const d1Order = await findOrderForChangeRequest(env.STATE_DB, order.sessionId, emailHash);
+      if (d1Order) {
+        if (d1Order.isGiftOrder) isGiftOrder = true;
+        if (d1Order.hidePrices) hidePrices = true;
+        const claimSession = await signToken(config.signingSecret, {
+          subject: await sealSubject(config.signingSecret, emailHash),
+          purpose: ORDER_CLAIM_TOKEN_PURPOSE,
+          scope: order.sessionId,
+          ttlSeconds: ORDER_CLAIM_TOKEN_TTL_SECONDS
+        });
+        claimToken = claimSession.token;
+        claimTokenExpiresAt = claimSession.expiresAt;
+        const effectiveDelivery = order.delivery || d1Order.delivery || null;
+        const [foundClaims, foundChangeRequests, hasSentGiftCard] = await Promise.all([
+          listClaimsForOrders(env.STATE_DB, emailHash, [order.sessionId]),
+          listChangeRequestsForOrders(env.STATE_DB, emailHash, [order.sessionId]),
+          hasSentGiftCardDelivery(env.STATE_DB, order.sessionId)
+        ]);
+        claims = foundClaims;
+        changeRequests = foundChangeRequests;
+        items = mergeOrderItems(order.items, d1Order.items);
+        const hasTracking = Boolean(
+          d1Order.trackingUrl || (order.fulfilment && order.fulfilment.trackingUrl)
+        );
+        const isShipped = Boolean(
+          order.fulfilment &&
           /shipped|delivered|fulfilled|complete/i.test(String(order.fulfilment.status || ""))
-      );
-      allowedChangeActions = getAllowedChangeActions(
-        { ...d1Order, delivery: effectiveDelivery },
-        {
-          hasTracking,
-          isShipped,
-          refund: order.refund,
-          disputed: order.disputed === true,
-          changeRequests,
-          hasSentGiftCard
-        }
-      );
-      changeRequestEligible = allowedChangeActions.length > 0;
+        );
+        allowedChangeActions = getAllowedChangeActions(
+          { ...d1Order, delivery: effectiveDelivery },
+          {
+            hasTracking,
+            isShipped,
+            refund: order.refund,
+            disputed: order.disputed === true,
+            changeRequests,
+            hasSentGiftCard
+          }
+        );
+        changeRequestEligible = allowedChangeActions.length > 0;
+      }
+    } catch (err) {
+      console.error("order-status: D1 enrichment failed:", (err && err.message) || "unknown error");
+      claimToken = null;
+      claimTokenExpiresAt = null;
+      claims = [];
+      changeRequests = [];
+      allowedChangeActions = [];
+      changeRequestEligible = false;
+      items = order.items;
+      isGiftOrder = Boolean(order.isGiftOrder);
+      hidePrices = Boolean(order.hidePrices);
     }
   }
 

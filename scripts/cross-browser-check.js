@@ -409,8 +409,19 @@ async function runEngine(engine, check, log) {
       const page = await context.newPage();
       // about.html is where "Our Story" is the current page, so this also
       // proves the active link no longer carries a permanent underline.
-      await page.goto(`${BASE}/about.html`, { waitUntil: "domcontentloaded" });
-      await sleep(1000);
+      // Wait for full load, web fonts, and two painted frames so font swaps
+      // cannot shift the link out from under the pointer during hover.
+      await page.goto(`${BASE}/about.html`, { waitUntil: "load" });
+      await page.evaluate(async () => {
+        const timeout = new Promise((r) => setTimeout(r, 3000));
+        const ready = (async () => {
+          if (document.fonts && document.fonts.ready) {
+            await document.fonts.ready;
+          }
+          await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        })();
+        await Promise.race([ready, timeout]);
+      });
       const atRest = await page.evaluate(() =>
         [...document.querySelectorAll(".nav-links a")].map(
           (a) => getComputedStyle(a, "::after").transform
@@ -430,22 +441,34 @@ async function runEngine(engine, check, log) {
         atRest.length >= 3 && atRest.every(FLAT),
         JSON.stringify(atRest)
       );
+      const readHoverState = () =>
+        page.evaluate(() => {
+          const links = [...document.querySelectorAll(".nav-links a")];
+          const shop = links.find((a) => a.textContent.trim() === "Shop");
+          return {
+            shop: getComputedStyle(shop, "::after").transform,
+            matchesHover: shop.matches(":hover"),
+            others: links
+              .filter((a) => a !== shop)
+              .map((a) => getComputedStyle(a, "::after").transform)
+          };
+        });
       await page.hover('.nav-links a[href="shop.html"]');
-      await sleep(600);
-      const hovered = await page.evaluate(() => {
-        const links = [...document.querySelectorAll(".nav-links a")];
-        const shop = links.find((a) => a.textContent.trim() === "Shop");
-        return {
-          shop: getComputedStyle(shop, "::after").transform,
-          others: links
-            .filter((a) => a !== shop)
-            .map((a) => getComputedStyle(a, "::after").transform)
-        };
-      });
+      let hovered = await readHoverState();
+      let rehovered = false;
+      const hoverDeadline = Date.now() + 3000;
+      while (hovered.shop !== "matrix(1, 0, 0, 1, 0, 0)" && Date.now() < hoverDeadline) {
+        if (!hovered.matchesHover && !rehovered) {
+          rehovered = true;
+          await page.hover('.nav-links a[href="shop.html"]');
+        }
+        await sleep(100);
+        hovered = await readHoverState();
+      }
       check(
         `${engine.name}: hovered link draws the underline`,
         hovered.shop === "matrix(1, 0, 0, 1, 0, 0)",
-        hovered.shop
+        `${hovered.shop} (matchesHover=${hovered.matchesHover})`
       );
       check(
         `${engine.name}: other links stay flat while hovering`,

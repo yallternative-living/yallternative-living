@@ -779,9 +779,44 @@ async function runAllTests() {
       const filteredCount = await page.$$eval(".grid .card", (cards) => cards.length);
       eq(filteredCount, 1, "Tag filter narrows list to 1 matching article for 'Apothecary'");
 
-      // Click Clear Filter button
+      // Click Clear Filter button (cancel any in-flight smooth scroll started by
+      // restoreFocus() and wait for the button rect to settle so pointer click hits it)
+      await page.evaluate(async () => {
+        const btn = document.getElementById("journalClearFilter");
+        if (!btn) return;
+        btn.scrollIntoView({ block: "center", behavior: "instant" });
+        const banner = btn.closest(".journal-filter-banner");
+        if (banner && typeof banner.getAnimations === "function") {
+          await Promise.race([
+            Promise.all(
+              banner
+                .getAnimations()
+                .filter((a) => {
+                  const timing = a.effect && a.effect.getTiming ? a.effect.getTiming() : null;
+                  return (
+                    a.playState === "running" && (!timing || Number.isFinite(timing.iterations))
+                  );
+                })
+                .map((a) => a.finished.catch(() => {}))
+            ),
+            new Promise((r) => setTimeout(r, 1500))
+          ]);
+        }
+        let prevTop = btn.getBoundingClientRect().top;
+        for (let i = 0; i < 15; i++) {
+          await new Promise((r) => requestAnimationFrame(r));
+          const curTop = btn.getBoundingClientRect().top;
+          if (Math.abs(curTop - prevTop) < 0.5) {
+            await new Promise((r) => requestAnimationFrame(r));
+            if (Math.abs(btn.getBoundingClientRect().top - curTop) < 0.5) break;
+          }
+          prevTop = curTop;
+        }
+      });
       await page.click("#journalClearFilter");
-      await new Promise((r) => setTimeout(r, 100));
+      await page.waitForFunction(() => !document.getElementById("journalClearFilter"), {
+        timeout: 3000
+      });
 
       const restoredCount = await page.$$eval(".grid .card", (cards) => cards.length);
       assert(restoredCount >= 2, "Clearing filter restores all journal articles");

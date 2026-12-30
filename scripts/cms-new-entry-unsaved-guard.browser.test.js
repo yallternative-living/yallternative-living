@@ -14,15 +14,29 @@ const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const { createStaticServer, listenLoopback } = require("./serve.js");
+const { readPackageSveltiaVersion } = require("./lib/sveltia-pins.js");
 
 const ROOT_DIR = path.resolve(__dirname, "..");
+const SVELTIA_CMS_VERSION = readPackageSveltiaVersion(ROOT_DIR);
 const SAVE_SCREENSHOTS = process.env.SAVE_SCREENSHOTS === "1";
 
 const MOCK_REPO_FILES = [
-  "assets/data/products/cleansing-spray.json",
-  "assets/data/catalog-config.json",
-  "assets/data/content.json",
-  "assets/img/logo.png"
+  {
+    repoPath: "assets/data/products/cleansing-spray.json",
+    fixturePath: "scripts/fixtures/catalog/products/cleansing-spray.json"
+  },
+  {
+    repoPath: "assets/data/catalog-config.json",
+    fixturePath: "scripts/fixtures/catalog/catalog-config.json"
+  },
+  {
+    repoPath: "assets/data/content.json",
+    fixturePath: "scripts/fixtures/catalog/content.json"
+  },
+  {
+    repoPath: "assets/img/logo.png",
+    fixturePath: "assets/img/logo.png"
+  }
 ];
 
 const CORS_HEADERS = {
@@ -32,15 +46,16 @@ const CORS_HEADERS = {
 };
 
 function buildMockTree() {
-  return MOCK_REPO_FILES.map((relPath) => {
-    const absPath = path.join(ROOT_DIR, relPath);
+  return MOCK_REPO_FILES.map(({ repoPath, fixturePath }) => {
+    const absPath = path.join(ROOT_DIR, fixturePath);
     if (!fs.existsSync(absPath)) {
-      throw new Error(`Required fixture file missing from repo: ${relPath}`);
+      throw new Error(`Required fixture file missing from repo: ${fixturePath}`);
     }
     const buf = fs.readFileSync(absPath);
     const sha = crypto.createHash("sha1").update(buf).digest("hex");
     return {
-      path: relPath,
+      path: repoPath,
+      fixturePath,
       mode: "100644",
       type: "blob",
       sha,
@@ -61,6 +76,24 @@ function readAdminCsp() {
 function installGitHubMock(page, tree) {
   page.on("request", (req) => {
     const url = req.url();
+    if (url.includes("www.githubstatus.com/api/v2/status.json")) {
+      return req.respond({
+        status: 200,
+        headers: CORS_HEADERS,
+        contentType: "application/json",
+        body: JSON.stringify({
+          status: { indicator: "none", description: "All Systems Operational" }
+        })
+      });
+    }
+    if (url === "https://unpkg.com/@sveltia/cms/package.json") {
+      return req.respond({
+        status: 200,
+        headers: CORS_HEADERS,
+        contentType: "application/json",
+        body: JSON.stringify({ version: SVELTIA_CMS_VERSION })
+      });
+    }
     if (!url.includes("api.github.com")) {
       return req.continue();
     }
@@ -80,11 +113,18 @@ function installGitHubMock(page, tree) {
       });
     }
     if (url.includes("/git/trees/")) {
+      const apiTree = tree.map(({ path: p, mode, type, sha, size }) => ({
+        path: p,
+        mode,
+        type,
+        sha,
+        size
+      }));
       return req.respond({
         status: 200,
         headers: CORS_HEADERS,
         contentType: "application/json",
-        body: JSON.stringify({ sha: "tree123", tree, truncated: false })
+        body: JSON.stringify({ sha: "tree123", tree: apiTree, truncated: false })
       });
     }
     if (
@@ -151,7 +191,7 @@ function installGitHubMock(page, tree) {
             : tree.find((t) => expr && expr.endsWith(":" + t.path));
           if (entry) {
             repoObj[alias] = {
-              text: fs.readFileSync(path.join(ROOT_DIR, entry.path), "utf8")
+              text: fs.readFileSync(path.join(ROOT_DIR, entry.fixturePath), "utf8")
             };
           }
         }
@@ -178,29 +218,47 @@ function installGitHubMock(page, tree) {
   });
 }
 
-async function waitForEditorReady(page, timeout = 15000) {
-  await page.waitForFunction(
-    () => {
-      const discardBtn = Array.from(document.querySelectorAll(".app-shell button")).find(
-        (b) => (b.textContent || "").trim() === "Discard" && !b.disabled
-      );
-      if (discardBtn) {
-        discardBtn.click();
-        return false;
-      }
-      const backBtn = document.querySelector('.app-shell button[aria-label="Cancel Editing"]');
-      const saveBtn = Array.from(document.querySelectorAll(".app-shell button")).find(
-        (b) => (b.textContent || "").trim() === "Save"
-      );
-      const inputs = Array.from(document.querySelectorAll('.app-shell input[role="textbox"]'));
-      const hasVisibleInput = inputs.some((el) => {
-        const r = el.getBoundingClientRect();
-        return r.width > 0 && r.height > 0 && !el.disabled;
-      });
-      return Boolean(backBtn && saveBtn && hasVisibleInput);
-    },
-    { timeout }
-  );
+async function waitForEditorReady(page, timeout = 15000, diag = null) {
+  try {
+    await page.waitForFunction(
+      () => {
+        const discardBtn = Array.from(document.querySelectorAll(".app-shell button")).find(
+          (b) => (b.textContent || "").trim() === "Discard" && !b.disabled
+        );
+        if (discardBtn) {
+          discardBtn.click();
+          return false;
+        }
+        const backBtn = document.querySelector('.app-shell button[aria-label="Cancel Editing"]');
+        const saveBtn = Array.from(document.querySelectorAll(".app-shell button")).find(
+          (b) => (b.textContent || "").trim() === "Save"
+        );
+        const inputs = Array.from(document.querySelectorAll('.app-shell input[role="textbox"]'));
+        const hasVisibleInput = inputs.some((el) => {
+          const r = el.getBoundingClientRect();
+          return r.width > 0 && r.height > 0 && !el.disabled;
+        });
+        return Boolean(backBtn && saveBtn && hasVisibleInput);
+      },
+      { timeout }
+    );
+  } catch (err) {
+    const state = await page
+      .evaluate(() => ({
+        hash: window.location.hash,
+        hasCMS: typeof window.CMS !== "undefined",
+        buttons: document.querySelectorAll(".app-shell button").length,
+        inputs: document.querySelectorAll('.app-shell input[role="textbox"]').length
+      }))
+      .catch(() => ({ evalFailed: true }));
+    const extra = diag
+      ? ` cdnFailures=${JSON.stringify(diag.cdnFailures)} pageErrors=${JSON.stringify(diag.pageErrors)}`
+      : "";
+    throw new Error(
+      `waitForEditorReady timed out (${timeout}ms): ${err && err.message ? err.message : err} state=${JSON.stringify(state)}${extra}`,
+      { cause: err }
+    );
+  }
   await new Promise((r) => setTimeout(r, 350));
 }
 
@@ -261,7 +319,20 @@ async function verifyViewport(browser, baseUrl, tree, viewport, tag) {
   const label = `${tag} (${viewport.width}x${viewport.height})`;
   const page = await browser.newPage();
   const pageErrors = [];
+  const cdnFailures = [];
   page.on("pageerror", (err) => pageErrors.push(err.message));
+  page.on("requestfailed", (req) => {
+    const u = req.url();
+    if (u.includes("unpkg.com")) {
+      cdnFailures.push(`${u} (${(req.failure() && req.failure().errorText) || "failed"})`);
+    }
+  });
+  page.on("response", (res) => {
+    const u = res.url();
+    if (u.includes("unpkg.com") && res.status() >= 400) {
+      cdnFailures.push(`${u} (HTTP ${res.status()})`);
+    }
+  });
 
   await page.setRequestInterception(true);
   installGitHubMock(page, tree);
@@ -279,11 +350,32 @@ async function verifyViewport(browser, baseUrl, tree, viewport, tag) {
 
   try {
     // 1. Untouched products/new -> Save is enabled by defaults, but Cancel Editing exits cleanly
-    await page.goto(`${baseUrl}/admin/index.html#/collections/products/new`, {
-      waitUntil: "networkidle2",
-      timeout: 25000
-    });
-    await waitForEditorReady(page);
+    const coldBootUrl = `${baseUrl}/admin/index.html#/collections/products/new`;
+    try {
+      await page.goto(coldBootUrl, {
+        waitUntil: "networkidle2",
+        timeout: 25000
+      });
+      await waitForEditorReady(page, 30000, { cdnFailures, pageErrors });
+    } catch (bootErr) {
+      const hasCms = await page
+        .evaluate(() => typeof window.CMS !== "undefined")
+        .catch(() => false);
+      if (
+        !hasCms ||
+        cdnFailures.length > 0 ||
+        /timeout/i.test(String(bootErr && bootErr.message))
+      ) {
+        cdnFailures.length = 0;
+        await page.goto(coldBootUrl, {
+          waitUntil: "networkidle2",
+          timeout: 25000
+        });
+        await waitForEditorReady(page, 30000, { cdnFailures, pageErrors });
+      } else {
+        throw bootErr;
+      }
+    }
     const untouchedProductBefore = await getGuardSnapshot(page);
     if (!untouchedProductBefore.saveEnabled) {
       throw new Error(

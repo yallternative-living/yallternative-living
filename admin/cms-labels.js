@@ -78,9 +78,14 @@
   var EXPIRED_SESSION_MESSAGE =
     "Your GitHub sign-in expired. Click Session expired to sign in again.";
 
+  var SHOP_AND_PAGES_TOOLTIP_WITH_JOURNAL =
+    "Edit products, journal posts, markets, reviews, and site settings.";
+  var SHOP_AND_PAGES_TOOLTIP_WITHOUT_JOURNAL =
+    "Edit products, markets, reviews, and site settings.";
+
   var TOOLTIP_BY_LABEL = {
     Save: "Saves your edit. Waits 3 min to batch together, then takes ~5–10 min to go live — or tap 'Publish Now' to push live right away.",
-    "Shop & Pages": "Edit products, journal posts, markets, reviews, and site settings.",
+    "Shop & Pages": SHOP_AND_PAGES_TOOLTIP_WITHOUT_JOURNAL,
     "Photos & Media": "Upload, browse, or remove product and page photos.",
     "Pending Publishes":
       "Saved edits waiting to go live. Tap 'Publish Now' to publish them immediately.",
@@ -93,9 +98,12 @@
     "New Product": "Create a new product page.",
     "New Post": "Write a new Journal post.",
     Duplicate: "Make a copy of this entry — great for launching a new scent or similar product.",
-    "Sign In with GitHub": "Sign in to the shop editor with your GitHub account (recommended for everyday use).",
-    "Sign In Using Access Token": "Backup sign-in using a saved access key if Sign In with GitHub is unavailable.",
-    "Cancel Editing": "Go back to the list (asks first if you have unsaved changes)."
+    "Sign In with GitHub":
+      "Sign in to the shop editor with your GitHub account (recommended for everyday use).",
+    "Sign In Using Access Token":
+      "Backup sign-in using a saved access key if Sign In with GitHub is unavailable.",
+    "Cancel Editing": "Go back to the list (asks first if you have unsaved changes).",
+    Administration: "Rarely touched settings like Social Feed Backup."
   };
 
   var labels = {};
@@ -251,9 +259,12 @@
     if (!dlg) return false;
     var isNativeDialog = dlg.tagName && String(dlg.tagName).toUpperCase() === "DIALOG";
     if (isNativeDialog) {
-      return Boolean(dlg.open || (typeof dlg.hasAttribute === "function" && dlg.hasAttribute("open")));
+      return Boolean(
+        dlg.open || (typeof dlg.hasAttribute === "function" && dlg.hasAttribute("open"))
+      );
     }
-    var ariaHidden = typeof dlg.getAttribute === "function" ? dlg.getAttribute("aria-hidden") : null;
+    var ariaHidden =
+      typeof dlg.getAttribute === "function" ? dlg.getAttribute("aria-hidden") : null;
     return ariaHidden !== "true" && dlg.hidden !== true;
   }
 
@@ -315,14 +326,24 @@
     var isRealDomNode = typeof Node !== "undefined" && el instanceof Node;
     try {
       el.focus({ preventScroll: true });
-      if (isRealDomNode && doc && doc.activeElement !== el && !(typeof el.contains === "function" && el.contains(doc.activeElement))) {
+      if (
+        isRealDomNode &&
+        doc &&
+        doc.activeElement !== el &&
+        !(typeof el.contains === "function" && el.contains(doc.activeElement))
+      ) {
         return false;
       }
       return true;
     } catch {
       try {
         el.focus();
-        if (isRealDomNode && doc && doc.activeElement !== el && !(typeof el.contains === "function" && el.contains(doc.activeElement))) {
+        if (
+          isRealDomNode &&
+          doc &&
+          doc.activeElement !== el &&
+          !(typeof el.contains === "function" && el.contains(doc.activeElement))
+        ) {
           return false;
         }
         return true;
@@ -335,9 +356,7 @@
 
   function isFallbackExcludedContainer(el) {
     if (!el || typeof el.closest !== "function") return false;
-    return Boolean(
-      el.closest("#cms-overlay-dock, #unsaved-guard-dialog, #fulfillment-workspace")
-    );
+    return Boolean(el.closest("#cms-overlay-dock, #unsaved-guard-dialog, #fulfillment-workspace"));
   }
 
   function restoreValidationBannerFocus(banner, candidateEl, docFallback) {
@@ -480,7 +499,10 @@
       var buttons = dlg.querySelectorAll("button");
       var okBtn = null;
       for (var b = 0; b < buttons.length; b++) {
-        var btnText = (buttons[b].textContent || "").replace(ISOLATE, "").replace(/\s+/g, " ").trim();
+        var btnText = (buttons[b].textContent || "")
+          .replace(ISOLATE, "")
+          .replace(/\s+/g, " ")
+          .trim();
         if (btnText === "OK") {
           okBtn = buttons[b];
           break;
@@ -529,9 +551,22 @@
     return dismissed;
   }
 
-  function applyHelpfulTooltips(root) {
+  function resolveTooltipForLabel(rawLabel, enabled) {
+    if (rawLabel === "Shop & Pages") {
+      return enabled === true
+        ? SHOP_AND_PAGES_TOOLTIP_WITH_JOURNAL
+        : SHOP_AND_PAGES_TOOLTIP_WITHOUT_JOURNAL;
+    }
+    return TOOLTIP_BY_LABEL[rawLabel];
+  }
+
+  function applyHelpfulTooltips(root, options) {
     var scope = root || (typeof document !== "undefined" ? document : null);
     if (!scope || typeof scope.querySelectorAll !== "function") return 0;
+    var enabled =
+      options && typeof options.journalEnabled === "boolean"
+        ? options.journalEnabled
+        : journalEnabled;
     var controls = scope.querySelectorAll(
       'button, a[role="tab"], [role="menuitem"], [role="button"], [role="tab"]'
     );
@@ -544,9 +579,17 @@
         .replace(/\s+/g, " ")
         .trim();
       if (!rawLabel || !Object.prototype.hasOwnProperty.call(TOOLTIP_BY_LABEL, rawLabel)) continue;
-      var tip = TOOLTIP_BY_LABEL[rawLabel];
+      var tip = resolveTooltipForLabel(rawLabel, enabled);
       var existing = el.getAttribute("title");
-      if (!existing || existing.replace(ISOLATE, "").trim() === rawLabel) {
+      var isManagedShopAndPagesTip =
+        rawLabel === "Shop & Pages" &&
+        (existing === SHOP_AND_PAGES_TOOLTIP_WITH_JOURNAL ||
+          existing === SHOP_AND_PAGES_TOOLTIP_WITHOUT_JOURNAL);
+      if (
+        !existing ||
+        existing.replace(ISOLATE, "").trim() === rawLabel ||
+        isManagedShopAndPagesTip
+      ) {
         if (existing !== tip) {
           el.setAttribute("title", tip);
           applied += 1;
@@ -1077,22 +1120,36 @@
       });
   }
 
-  /* The sidebar is a listbox: each collection is a button[role="option"]
-     carrying its label in data-label (Sveltia 0.172). Hide the Journal row
-     while its switch is off. This is deliberately CSS-only (no navigation):
-     see the file-level comment above for why a forced redirect away from
-     Journal is not safe to do here. No-op if a future Sveltia changes its
-     markup. */
-  function hideJournalWhenOff() {
-    if (journalEnabled !== false) return;
+  /* In Sveltia 5.26.2 the sidebar is a tree where each collection is a
+     div[role="treeitem"] carrying its label in data-label (legacy Sveltia
+     0.172 used button[role="option"][data-label]). Hide the Journal row while
+     its switch is off and restore it when enabled. This is deliberately
+     CSS-only (no navigation): see the file-level comment above for why a
+     forced redirect away from Journal is not safe to do here. No-op if a
+     future Sveltia changes its markup. */
+  function hideJournalWhenOff(root, enabledOverride) {
+    var scope = root || (typeof document !== "undefined" ? document : null);
+    if (!scope || typeof scope.querySelectorAll !== "function") return 0;
+    var enabled = typeof enabledOverride === "boolean" ? enabledOverride : journalEnabled;
     var label = labels.journal || "Journal";
-    var options = document.querySelectorAll('button[role="option"][data-label]');
+    var options = scope.querySelectorAll(
+      'div[role="treeitem"][data-label], button[role="option"][data-label]'
+    );
+    var matched = 0;
     for (var i = 0; i < options.length; i++) {
       var opt = options[i];
-      if (opt.getAttribute("data-label").replace(ISOLATE, "").trim() !== label) continue;
-      var item = opt.closest(".option") || opt;
-      if (item.style.display !== "none") item.style.display = "none";
+      var raw = opt.getAttribute("data-label");
+      if (!raw || raw.replace(ISOLATE, "").trim() !== label) continue;
+      var item = (typeof opt.closest === "function" && opt.closest(".option")) || opt;
+      if (!item || !item.style) continue;
+      matched += 1;
+      if (enabled === false) {
+        if (item.style.display !== "none") item.style.display = "none";
+      } else if (item.style.display === "none") {
+        item.style.display = "";
+      }
     }
+    return matched;
   }
 
   function currentSingletonLabel() {
@@ -1389,10 +1446,7 @@
       labelEl.textContent = "Session expired";
       badgeEl.hidden = count <= 0;
       badgeEl.textContent = String(count);
-      btn.setAttribute(
-        "title",
-        "Your GitHub sign-in expired. Click to sign in again at /admin/."
-      );
+      btn.setAttribute("title", "Your GitHub sign-in expired. Click to sign in again at /admin/.");
     } else if (publishState.mode === "error") {
       btn.disabled = false;
       labelEl.textContent = count > 0 ? "Retry Publish" : "Publish Now";
@@ -2078,7 +2132,9 @@
   function isIgnoredGuardChrome(el) {
     if (!el || typeof el.closest !== "function") return false;
     return Boolean(
-      el.closest("#unsaved-guard-dialog, #fulfillment-workspace, .admin-shortcuts, #publish-now-bar")
+      el.closest(
+        "#unsaved-guard-dialog, #fulfillment-workspace, .admin-shortcuts, #publish-now-bar"
+      )
     );
   }
 
@@ -2109,7 +2165,9 @@
     if (!btn) return false;
     if (btn.id === "unsaved-guard-save" || btn.id === "publish-now-btn") return false;
     var ariaLabel =
-      typeof btn.getAttribute === "function" ? String(btn.getAttribute("aria-label") || "").trim() : "";
+      typeof btn.getAttribute === "function"
+        ? String(btn.getAttribute("aria-label") || "").trim()
+        : "";
     if (
       ariaLabel === "Cancel Editing" ||
       ariaLabel === "Preview" ||
@@ -2261,8 +2319,7 @@
       var saveBtn = findEditorSaveButton(root);
       if (saveBtn) {
         trackedEditorDirty =
-          (!isNewEntryEditorRoute(currentHash) || newEntryUserEdited) &&
-          isSaveButtonDirty(saveBtn);
+          (!isNewEntryEditorRoute(currentHash) || newEntryUserEdited) && isSaveButtonDirty(saveBtn);
       } else {
         trackedEditorDirty = false;
       }
@@ -2889,6 +2946,66 @@
     return null;
   }
 
+  var PRESCRIPTION_BLOCK_RE = /prescription/i;
+
+  function getSearchQueryPolicy() {
+    if (typeof window !== "undefined" && window.SearchQueryPolicy) {
+      return window.SearchQueryPolicy;
+    }
+    if (typeof require === "function") {
+      try {
+        return require("./search-query-policy.js");
+      } catch (e) {
+        return null;
+      }
+    }
+    return null;
+  }
+
+  function isSearchExtraSynonymsKeyPath(keyPath) {
+    if (!keyPath || typeof keyPath !== "string") return false;
+    return keyPath === "search.extraSynonyms" || keyPath.indexOf("search.extraSynonyms.") === 0;
+  }
+
+  function findSearchQueryPolicyBlockingTerms(text, keyPath) {
+    if (!text || typeof text !== "string" || !isSearchExtraSynonymsKeyPath(keyPath)) return [];
+    var policy = getSearchQueryPolicy();
+    if (!policy) return [];
+    var matchBest =
+      typeof policy.bestHit === "function"
+        ? policy.bestHit
+        : typeof policy.firstHit === "function"
+          ? policy.firstHit
+          : null;
+    if (!matchBest) return [];
+    var medicalTerms = Array.isArray(policy.MEDICAL_QUERY_TERMS)
+      ? policy.MEDICAL_QUERY_TERMS
+      : null;
+    var substantiationTerms = Array.isArray(policy.QUERY_SIDE_SUBSTANTIATION_WORDS)
+      ? policy.QUERY_SIDE_SUBSTANTIATION_WORDS
+      : Array.isArray(policy.SUBSTANTIATION_WORDS)
+        ? policy.SUBSTANTIATION_WORDS
+        : null;
+    var normalizedSpace = text.replace(/[_.-]+/g, " ");
+    var normalizedCompact = text.replace(/[-.]+/g, "");
+    var candidates = [text];
+    if (candidates.indexOf(normalizedSpace) === -1) candidates.push(normalizedSpace);
+    if (candidates.indexOf(normalizedCompact) === -1) candidates.push(normalizedCompact);
+    var hits = [];
+    function collectFrom(list) {
+      if (!list) return;
+      for (var i = 0; i < candidates.length; i++) {
+        var hit = matchBest(candidates[i], list);
+        if (hit && hit.term && hits.indexOf(hit.term) === -1) {
+          hits.push(hit.term);
+        }
+      }
+    }
+    collectFrom(medicalTerms);
+    collectFrom(substantiationTerms);
+    return hits;
+  }
+
   function findClaimTermsInText(text) {
     if (!text || typeof text !== "string") return [];
     var rules = getCopyClaimsRules();
@@ -2945,6 +3062,7 @@
 
   function isNonCopyKeyPath(keyPath) {
     if (!keyPath || typeof keyPath !== "string") return false;
+    if (isSearchExtraSynonymsKeyPath(keyPath)) return false;
     var parts = keyPath.split(".").filter(function (part) {
       return part !== "" && !/^\d+$/.test(part);
     });
@@ -3058,7 +3176,8 @@
     return spaced.charAt(0).toUpperCase() + spaced.slice(1).toLowerCase();
   }
 
-  var GENERIC_CONTROL_LABEL_RE = /^(?:text\s*editor|rich\s*text\s*editor|markdown\s*editor|editor)$/i;
+  var GENERIC_CONTROL_LABEL_RE =
+    /^(?:text\s*editor|rich\s*text\s*editor|markdown\s*editor|editor)$/i;
 
   function resolveControlLabel(el, scope) {
     if (!el) return "";
@@ -3093,8 +3212,7 @@
       var container =
         el.closest("[data-key-path]") || el.closest('section, [role="group"], .field');
       if (container && typeof container.querySelector === "function") {
-        var titleEl =
-          container.querySelector("h4, label") || container.querySelector("header");
+        var titleEl = container.querySelector("h4, label") || container.querySelector("header");
         var titleText = titleEl ? cleanFieldLabel(titleEl.textContent || "") : "";
         if (titleText) return titleText;
       }
@@ -3105,16 +3223,18 @@
   }
 
   /**
-   * Non-blocking heads-up for Savanna while editing any CMS entry or singleton:
+   * Live claims heads-up for Savanna while editing any CMS entry or singleton:
    * runs the shared 70-rule copy-claims engine across all visible copy inputs,
    * textareas, and rich-text/Markdown editors, skipping non-copy controls and
-   * overlays. Reports matched phrases and human-readable field labels, and
-   * never alters text or stops Save.
+   * overlays. Distinguishes advisory matches from save-blocking matches
+   * (/prescription/i in any copy field or SearchQueryPolicy hits under
+   * search.extraSynonyms) so the banner never claims saving will succeed when
+   * pre-save validation will block it.
    */
-  function inspectEditorClaimInputs(root, hash) {
-    if (!isEntryEditorRoute(hash)) return "";
+  function analyzeEditorClaimInputs(root, hash) {
+    if (!isEntryEditorRoute(hash)) return null;
     var scope = root || (typeof document !== "undefined" ? document : null);
-    if (!scope || typeof scope.querySelectorAll !== "function") return "";
+    if (!scope || typeof scope.querySelectorAll !== "function") return null;
     var rules = getCopyClaimsRules();
     var looksLikeCopy =
       rules && typeof rules.looksLikeCopy === "function"
@@ -3156,48 +3276,136 @@
       }
     }
 
-    var hits = [];
+    var blockingHits = [];
+    var advisoryHits = [];
+    var blockingFieldLabels = [];
     var fieldLabels = [];
+    function pushUniqueTerm(list, term) {
+      var lower = String(term || "").toLowerCase();
+      if (!lower) return;
+      for (var u = 0; u < list.length; u++) {
+        if (String(list[u]).toLowerCase() === lower) return;
+      }
+      list.push(term);
+    }
+
     for (var f = 0; f < fields.length; f++) {
       var control = fields[f];
       var val = readControlText(control);
-      if (!looksLikeCopy(val)) continue;
-      var matched = findClaimTermsInText(val);
-      if (!matched.length) continue;
-      for (var m = 0; m < matched.length; m++) {
-        if (hits.indexOf(matched[m]) === -1) hits.push(matched[m]);
+      if (!val || typeof val !== "string" || !val.trim()) continue;
+      var keyPath = extractKeyPath(control);
+      var isExtraSynonym = isSearchExtraSynonymsKeyPath(keyPath);
+      var policyBlocking = isExtraSynonym ? findSearchQueryPolicyBlockingTerms(val, keyPath) : [];
+      var matched = looksLikeCopy(val) ? findClaimTermsInText(val) : [];
+      // Match validatePrescriptionCopy(), which skips content.search.extraSynonyms
+      // so live blocking parity matches validateSearchExtraSynonyms() exactly.
+      var hasPrescription = !isExtraSynonym && PRESCRIPTION_BLOCK_RE.test(val);
+      if (!policyBlocking.length && !matched.length && !hasPrescription) continue;
+
+      var fieldHadBlocking = policyBlocking.length > 0 || hasPrescription;
+      var fieldHadPrescriptionHit = false;
+      for (var p = 0; p < policyBlocking.length; p++) {
+        pushUniqueTerm(blockingHits, policyBlocking[p]);
+        if (PRESCRIPTION_BLOCK_RE.test(policyBlocking[p])) {
+          fieldHadPrescriptionHit = true;
+        }
       }
+      for (var m = 0; m < matched.length; m++) {
+        var term = matched[m];
+        var isTermBlocking = isExtraSynonym
+          ? findSearchQueryPolicyBlockingTerms(term, keyPath).length > 0
+          : PRESCRIPTION_BLOCK_RE.test(term);
+        if (isTermBlocking) {
+          fieldHadBlocking = true;
+          pushUniqueTerm(blockingHits, term);
+          if (PRESCRIPTION_BLOCK_RE.test(term)) {
+            fieldHadPrescriptionHit = true;
+          }
+        } else {
+          pushUniqueTerm(advisoryHits, term);
+        }
+      }
+      if (hasPrescription && !fieldHadPrescriptionHit) {
+        var rxMatch = val.match(PRESCRIPTION_BLOCK_RE);
+        if (rxMatch && rxMatch[0]) {
+          pushUniqueTerm(blockingHits, rxMatch[0]);
+        }
+      }
+
       var label = resolveControlLabel(control, scope);
       if (label && fieldLabels.indexOf(label) === -1) {
         fieldLabels.push(label);
       }
+      if (fieldHadBlocking && label && blockingFieldLabels.indexOf(label) === -1) {
+        blockingFieldLabels.push(label);
+      }
     }
-    if (!hits.length) return "";
 
-    var shownTerms = hits.slice(0, 4).map(function (t) {
+    var hasBlocking = blockingHits.length > 0;
+    var activeHits = hasBlocking ? blockingHits : advisoryHits;
+    if (!activeHits.length) return null;
+
+    var activeFieldLabels = hasBlocking ? blockingFieldLabels : fieldLabels;
+    var shownTerms = activeHits.slice(0, 4).map(function (t) {
       return '"' + t + '"';
     });
-    var moreTerms = hits.length > 4 ? " (+ " + (hits.length - 4) + " more)" : "";
+    var moreTerms = activeHits.length > 4 ? " (+ " + (activeHits.length - 4) + " more)" : "";
 
     var fieldClause = "";
-    if (fieldLabels.length) {
-      var shownFields = fieldLabels.slice(0, 4);
+    if (activeFieldLabels.length) {
+      var shownFields = activeFieldLabels.slice(0, 4);
       var moreFields =
-        fieldLabels.length > 4 ? " (+ " + (fieldLabels.length - 4) + " more)" : "";
+        activeFieldLabels.length > 4 ? " (+ " + (activeFieldLabels.length - 4) + " more)" : "";
       fieldClause = " in " + shownFields.join(", ") + moreFields;
     }
 
-    return (
-      "Claims heads-up (still lets you save): " +
-      shownTerms.join(", ") +
-      moreTerms +
-      fieldClause +
-      " can read as a health or bug-repellent claim. Describe what it is, how it looks, smells, or feels instead."
-    );
+    var message = hasBlocking
+      ? PRE_SAVE_BLOCKED_PREFIX +
+        "restricted wording: " +
+        shownTerms.join(", ") +
+        moreTerms +
+        fieldClause +
+        " will block saving until removed or rephrased. Describe what it is, how it looks, smells, or feels instead."
+      : "Claims heads-up (still lets you save): " +
+        shownTerms.join(", ") +
+        moreTerms +
+        fieldClause +
+        " can read as a health or bug-repellent claim. Describe what it is, how it looks, smells, or feels instead.";
+
+    return {
+      message: message,
+      hasBlocking: hasBlocking,
+      blockingHits: blockingHits,
+      advisoryHits: advisoryHits,
+      fieldLabels: activeFieldLabels
+    };
+  }
+
+  function inspectEditorClaimInputs(root, hash) {
+    var analysis = analyzeEditorClaimInputs(root, hash);
+    return analysis ? analysis.message : "";
   }
 
   function inspectProductClaimInputs(root, hash) {
     return inspectEditorClaimInputs(root, hash);
+  }
+
+  function setClaimsBannerSeverity(banner, isBlocking) {
+    if (!banner) return;
+    if (banner.classList) {
+      if (isBlocking) banner.classList.remove("cms-validation-banner--warn");
+      else banner.classList.add("cms-validation-banner--warn");
+    } else if (typeof banner.className === "string") {
+      var classes = banner.className.split(/\s+/).filter(function (c) {
+        return c && c !== "cms-validation-banner--warn";
+      });
+      if (!isBlocking) classes.push("cms-validation-banner--warn");
+      banner.className = classes.join(" ");
+    }
+    if (typeof banner.setAttribute === "function") {
+      banner.setAttribute("role", isBlocking ? "alert" : "status");
+      banner.setAttribute("aria-live", isBlocking ? "assertive" : "polite");
+    }
   }
 
   function syncClaimsWarningBanner(root, hash) {
@@ -3215,17 +3423,21 @@
       claimsBannerState.dismissedRoute = "";
       claimsBannerState.returnFocusEl = null;
     }
-    var warning = inspectEditorClaimInputs(scope, hash);
+    var analysis = analyzeEditorClaimInputs(scope, hash);
+    var warning = analysis ? analysis.message : "";
+    var isBlocking = Boolean(analysis && analysis.hasBlocking);
     if (!warning) {
       claimsBannerState.dismissedWarning = "";
       claimsBannerState.dismissedRoute = "";
       claimsBannerState.renderedWarning = "";
       claimsBannerState.renderedBanner = null;
       claimsBannerState.returnFocusEl = null;
+      setClaimsBannerSeverity(banner, false);
       if (banner.textContent !== "") banner.textContent = "";
       if (banner.hidden !== true) banner.hidden = true;
       return;
     }
+    setClaimsBannerSeverity(banner, isBlocking);
     if (
       claimsBannerState.dismissedWarning === warning &&
       claimsBannerState.dismissedRoute === route
@@ -3270,7 +3482,10 @@
         dismissBtn.className = "cms-error-card__dismiss";
         dismissBtn.textContent = "Dismiss";
         if (typeof dismissBtn.setAttribute === "function") {
-          dismissBtn.setAttribute("aria-label", "Dismiss claims heads-up");
+          dismissBtn.setAttribute(
+            "aria-label",
+            isBlocking ? "Dismiss restricted wording warning" : "Dismiss claims heads-up"
+          );
         }
         if (typeof dismissBtn.addEventListener === "function") {
           dismissBtn.addEventListener("focus", function (ev) {
@@ -3521,20 +3736,12 @@
     if (typeof rawBase64 !== "string") return "";
     var clean = rawBase64.replace(/\s+/g, "");
     if (!clean) return "";
-    if (typeof Buffer !== "undefined" && typeof Buffer.from === "function") {
-      return Buffer.from(clean, "base64").toString("utf8");
+    var binary = atob(clean);
+    var bytes = new Uint8Array(binary.length);
+    for (var i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
     }
-    if (typeof atob === "function") {
-      var binary = atob(clean);
-      if (typeof TextDecoder === "function" && typeof Uint8Array === "function") {
-        var bytes = new Uint8Array(binary.length);
-        for (var i = 0; i < binary.length; i++) {
-          bytes[i] = binary.charCodeAt(i);
-        }
-        return new TextDecoder("utf-8").decode(bytes);
-      }
-    }
-    return "";
+    return new TextDecoder("utf-8").decode(bytes);
   }
 
   function parseGitHubContentsJson(contentsData, target) {
@@ -3542,8 +3749,12 @@
     if (typeof contentsData.content !== "string") return null;
     var text;
     try {
-      var enc = typeof contentsData.encoding === "string" ? contentsData.encoding.toLowerCase() : "base64";
-      text = enc === "utf-8" || enc === "utf8" ? contentsData.content : decodeBase64Utf8(contentsData.content);
+      var enc =
+        typeof contentsData.encoding === "string" ? contentsData.encoding.toLowerCase() : "base64";
+      text =
+        enc === "utf-8" || enc === "utf8"
+          ? contentsData.content
+          : decodeBase64Utf8(contentsData.content);
     } catch (e) {
       return null;
     }
@@ -3776,10 +3987,7 @@
         if (jItem.draft === true) {
           removeLiveJournalPost(jId);
         } else {
-          upsertLiveJournalPost(
-            jId,
-            jItem.id ? jItem : Object.assign({}, jItem, { id: jId })
-          );
+          upsertLiveJournalPost(jId, jItem.id ? jItem : Object.assign({}, jItem, { id: jId }));
         }
       }
     }
@@ -3800,8 +4008,7 @@
     var mergedConfigJson = session.storeConfig || pending.storeConfig || live.configJson;
     var mergedReviewsJson = session.reviews || pending.reviews || live.reviewsJson;
     var mergedContentJson = session.content || pending.content || live.contentJson;
-    var mergedQuizJson =
-      session.quiz || pending.quiz || (liveExtra ? liveExtra.quizJson : null);
+    var mergedQuizJson = session.quiz || pending.quiz || (liveExtra ? liveExtra.quizJson : null);
     var mergedSocialFeedJson =
       session.socialFeed || pending.socialFeed || (liveExtra ? liveExtra.socialFeedJson : null);
     var mergedExtraPayloads = liveExtra
@@ -4709,7 +4916,11 @@
       if (!isRecordLike(item)) return item;
       var current = getField(item, idKey);
       var trimmedCurrent = typeof current === "string" ? current.trim() : "";
-      if (trimmedCurrent && keeperIndexById.get(trimmedCurrent) === idx && !kept.has(trimmedCurrent)) {
+      if (
+        trimmedCurrent &&
+        keeperIndexById.get(trimmedCurrent) === idx &&
+        !kept.has(trimmedCurrent)
+      ) {
         kept.add(trimmedCurrent);
         return item;
       }
@@ -4860,6 +5071,60 @@
     return out;
   }
 
+  /**
+   * Normalizes malformed ounce labels ("2oz", "2  oz", "2 OZ", "2oz Glass Jar")
+   * into the canonical single-space lowercase form ("2 oz", "2 oz Glass Jar").
+   * Leaves non-ounce strings and already-canonical values untouched.
+   */
+  function normalizeOzLabel(value) {
+    if (typeof value !== "string") return value;
+    return value.replace(/(\d)\s*oz\b/gi, "$1 oz");
+  }
+
+  /**
+   * Auto-tidies ounce spacing on product variant option labels
+   * (`variants.options[*].label`) and multi-buy deal qualifiers
+   * (`volumePricing[*].qualifyingVariant`) during preSave so typing "2oz"
+   * saves cleanly as "2 oz" instead of blocking the editor.
+   */
+  function normalizeOzLabelsInValue(data) {
+    if (!isRecordLike(data)) return data;
+    var out = data;
+
+    var variants = getField(out, "variants");
+    if (isRecordLike(variants)) {
+      var options = getField(variants, "options");
+      if (isListLike(options)) {
+        var nextOptions = updateListItems(options, function (opt) {
+          if (!isRecordLike(opt)) return opt;
+          var label = getField(opt, "label");
+          if (typeof label !== "string") return opt;
+          var normalized = normalizeOzLabel(label);
+          return normalized !== label ? setField(opt, "label", normalized) : opt;
+        });
+        if (nextOptions !== options) {
+          out = setField(out, "variants", setField(variants, "options", nextOptions));
+        }
+      }
+    }
+
+    var volumePricing = getField(out, "volumePricing");
+    if (isListLike(volumePricing)) {
+      var nextVolume = updateListItems(volumePricing, function (rule) {
+        if (!isRecordLike(rule)) return rule;
+        var qv = getField(rule, "qualifyingVariant");
+        if (typeof qv !== "string") return rule;
+        var normalized = normalizeOzLabel(qv);
+        return normalized !== qv ? setField(rule, "qualifyingVariant", normalized) : rule;
+      });
+      if (nextVolume !== volumePricing) {
+        out = setField(out, "volumePricing", nextVolume);
+      }
+    }
+
+    return out;
+  }
+
   function handlePreSaveNormalizeDecimals(event) {
     try {
       var entry = event && event.entry;
@@ -4868,6 +5133,7 @@
       if (!data) return;
       var nextData = normalizeDecimalsInValue(data, "");
       nextData = ensureAutoIdsInValue(nextData);
+      nextData = normalizeOzLabelsInValue(nextData);
       if (nextData !== data) return nextData;
     } catch (err) {
       if (typeof console !== "undefined" && console.warn) {
@@ -4949,7 +5215,10 @@
 
     var plainData = normalizeDecimalsInValue(toPlainValue(rawData), "");
     plainData = ensureAutoIdsInValue(plainData);
+    plainData = normalizeOzLabelsInValue(plainData);
+    var isNewProd = target === "products" && isNewProductEntry(entry);
     if (
+      !isNewProd &&
       (target === "products" || target === "journal") &&
       plainData &&
       typeof plainData === "object" &&
@@ -4961,22 +5230,31 @@
       }
     }
 
-    if (opts.context) {
-      return runPreSaveValidation(target, plainData, opts.context, opts.banner, opts.hash);
+    function applyNewProductIdForValidation(dataObj, ctx) {
+      if (!isNewProd || !dataObj || typeof dataObj !== "object") return dataObj;
+      var derived = slugifyProductId(dataObj.name);
+      var safeId = derived && !isExistingProductId(ctx, derived) ? derived : "";
+      return Object.assign({}, dataObj, { id: safeId });
     }
-    if (cachedValidationContext && !pendingBranchSyncIncomplete) {
-      runPreSaveValidation(
+
+    if (opts.context) {
+      return runPreSaveValidation(
         target,
-        plainData,
-        cachedValidationContext,
+        applyNewProductIdForValidation(plainData, opts.context),
+        opts.context,
         opts.banner,
         opts.hash
       );
+    }
+    if (cachedValidationContext && !pendingBranchSyncIncomplete) {
+      var validatedData = applyNewProductIdForValidation(plainData, cachedValidationContext);
+      runPreSaveValidation(target, validatedData, cachedValidationContext, opts.banner, opts.hash);
       recordSessionSave(target, plainData);
       return;
     }
     return loadValidationContext().then(function (ctx) {
-      runPreSaveValidation(target, plainData, ctx, opts.banner, opts.hash);
+      var validatedData = applyNewProductIdForValidation(plainData, ctx);
+      runPreSaveValidation(target, validatedData, ctx, opts.banner, opts.hash);
       recordSessionSave(target, plainData);
     });
   }
@@ -5032,10 +5310,42 @@
     );
   }
 
+  function isExistingProductId(ctx, candidateId) {
+    if (!candidateId || !ctx || typeof ctx !== "object") return false;
+    var id = String(candidateId).trim();
+    if (!id) return false;
+    if (ctx.productsById && Object.prototype.hasOwnProperty.call(ctx.productsById, id)) {
+      return true;
+    }
+    if (Array.isArray(ctx.productIds) && ctx.productIds.indexOf(id) !== -1) {
+      return true;
+    }
+    if (Array.isArray(ctx.serpEntries)) {
+      for (var i = 0; i < ctx.serpEntries.length; i++) {
+        var s = ctx.serpEntries[i];
+        if (s && (s.kind === "product" || s.kind === "products") && s.id === id) return true;
+      }
+    }
+    if (Array.isArray(ctx.products)) {
+      for (var j = 0; j < ctx.products.length; j++) {
+        if (ctx.products[j] && ctx.products[j].id === id) return true;
+      }
+    }
+    if (
+      ctx.squareSkusByProduct &&
+      Object.prototype.hasOwnProperty.call(ctx.squareSkusByProduct, id)
+    ) {
+      return true;
+    }
+    return false;
+  }
+
   /**
-   * Syncs `id` from `name` when saving a new or duplicated product entry so
-   * Sveltia's `slug: "{{id}}"` writes a matching filename and ID. Existing
-   * published entries are left untouched to protect live URLs, bundles, and reviews.
+   * Syncs `id` from `name` when saving a new or duplicated product entry so it
+   * matches Sveltia's `slug: "{{name}}"` filename (and clears a stale copied id
+   * if the new name has no ASCII slug so `scripts/stamp-product-ids.js` stamps
+   * the generated filename). Existing published entries are left untouched to
+   * protect live URLs, bundles, and reviews.
    */
   function handlePreSaveSyncProductId(event) {
     try {
@@ -5045,14 +5355,14 @@
       if (!data) return;
       var name = getEntryProp(data, "name");
       var derivedId = slugifyProductId(name);
-      if (!derivedId) return;
       var currentId = getEntryProp(data, "id");
-      if (currentId === derivedId) return;
+      var nextId = derivedId || "";
+      if ((currentId || "") === nextId) return;
       if (typeof data.set === "function") {
-        return data.set("id", derivedId);
+        return data.set("id", nextId);
       }
       if (Object.prototype.toString.call(data) === "[object Object]") {
-        return Object.assign({}, data, { id: derivedId });
+        return Object.assign({}, data, { id: nextId });
       }
     } catch (err) {
       if (typeof console !== "undefined" && console.warn) {
@@ -5081,6 +5391,118 @@
     return true;
   }
 
+  /**
+   * Maps CmsValidationRules error issues into Sveltia CMS's
+   * `CMS.registerValidator()` return shape (`{ [dotKeyPath]: string[] }`).
+   * Bracket indices (`variants.options[0].priceDelta`) are converted to
+   * Sveltia dot paths (`variants.options.0.priceDelta`) so inline errors attach
+   * directly to the offending field. Entry-level / non-schema fallback paths
+   * (`copy`, `ingredientsLabel`, `questions.*.options.*.concerns`) map to `""`
+   * (Sveltia's whole-entry keyPath) so Sveltia never warns about unknown fields.
+   */
+  function formatValidatorFieldErrors(errors, target) {
+    var map = {};
+    if (!Array.isArray(errors) || errors.length === 0) return map;
+    for (var i = 0; i < errors.length; i++) {
+      var issue = errors[i];
+      if (!issue || !issue.message) continue;
+      var rawPath = typeof issue.fieldPath === "string" ? issue.fieldPath.trim() : "";
+      var keyPath = rawPath.replace(/\[(\d+)\]/g, ".$1").replace(/^\.+/, "");
+      if (target === "products" && /^bundles\.\d+\.price$/.test(keyPath)) {
+        keyPath = "price";
+      } else if (
+        keyPath === "copy" ||
+        keyPath === "ingredientsLabel" ||
+        (target === "journal" && keyPath === "summary") ||
+        /^questions\.\d+\.options\.\d+\.concerns$/.test(keyPath)
+      ) {
+        keyPath = "";
+      }
+      var text = issue.fix ? issue.message + " " + issue.fix : issue.message;
+      if (!map[keyPath]) {
+        map[keyPath] = [text];
+      } else if (map[keyPath].indexOf(text) === -1) {
+        map[keyPath].push(text);
+      }
+    }
+    return map;
+  }
+
+  /**
+   * Inline field validator registered via Sveltia 5.22+'s
+   * `CMS.registerValidator()`. With `publish_mode.allow_incomplete_drafts: false`,
+   * Sveltia runs this validator on Save (and via Sveltia's 300ms live debounced
+   * reruns) and natively awaits the returned Promise, while
+   * `handlePreSaveValidate` remains as defense-in-depth for warnings and
+   * `recordSessionSave()`. Normalizes decimals, auto-IDs, and ounce labels first
+   * so auto-tidied values like "2oz" never trigger false inline errors.
+   */
+  async function handleCmsValidator(params) {
+    var opts = params || {};
+    if (opts.signal && opts.signal.aborted) return undefined;
+    var rules = getValidationRules();
+    if (!rules || typeof rules.validateEntry !== "function") return undefined;
+    var target =
+      opts.collection === "_singletons"
+        ? typeof opts.file === "string" && opts.file.trim()
+          ? opts.file.trim()
+          : null
+        : typeof opts.collection === "string" && opts.collection.trim()
+          ? opts.collection.trim()
+          : null;
+    if (!target || !opts.data || typeof opts.data !== "object") return undefined;
+
+    var ctx;
+    if (opts.context) {
+      ctx = opts.context;
+    } else if (cachedValidationContext && !pendingBranchSyncIncomplete) {
+      ctx = cachedValidationContext;
+    } else {
+      try {
+        ctx = (await loadValidationContext()) || {};
+      } catch (err) {
+        ctx = {};
+      }
+      if (opts.signal && opts.signal.aborted) return undefined;
+    }
+
+    var plainData = normalizeDecimalsInValue(toPlainValue(opts.data), "");
+    plainData = ensureAutoIdsInValue(plainData);
+    plainData = normalizeOzLabelsInValue(plainData);
+    var hasSlug = typeof opts.slug === "string" && opts.slug.trim();
+    var isNewProduct =
+      target === "products" && (opts.isNew === true || (opts.isNew !== false && !hasSlug));
+    if (isNewProduct && plainData && typeof plainData === "object") {
+      var derivedId = slugifyProductId(plainData.name);
+      var safeNewId = derivedId && !isExistingProductId(ctx, derivedId) ? derivedId : "";
+      plainData = Object.assign({}, plainData, { id: safeNewId });
+    } else if (
+      (target === "products" || target === "journal") &&
+      plainData &&
+      typeof plainData === "object" &&
+      !plainData.id &&
+      hasSlug
+    ) {
+      plainData = Object.assign({}, plainData, { id: opts.slug.trim() });
+    }
+
+    var result = rules.validateEntry(target, plainData, ctx);
+    if (!result || !Array.isArray(result.errors) || result.errors.length === 0) {
+      return undefined;
+    }
+    var fieldErrors = formatValidatorFieldErrors(result.errors, target);
+    return Object.keys(fieldErrors).length > 0 ? fieldErrors : undefined;
+  }
+
+  function registerCmsFieldValidator(cms) {
+    var api = cms || (typeof window !== "undefined" ? window.CMS : null);
+    if (!api || typeof api.registerValidator !== "function") return false;
+    api.registerValidator({
+      validate: handleCmsValidator
+    });
+    return true;
+  }
+
   function registerPostSaveLeaveHandler(cms) {
     var api = cms || (typeof window !== "undefined" ? window.CMS : null);
     if (!api || typeof api.registerEventListener !== "function") return false;
@@ -5098,7 +5520,7 @@
 
   /**
    * Strips zoom-blocking directives (`maximum-scale=...`, `user-scalable=no`)
-   * injected by @sveltia/cms@5.1.0 so mobile pinch-to-zoom (WCAG 2.2 SC 1.4.4)
+   * injected by @sveltia/cms@5.26.2 so mobile pinch-to-zoom (WCAG 2.2 SC 1.4.4)
    * stays enabled while preserving safe directives and `viewport-fit=cover` for
    * iOS safe-area insets. Returns the input unchanged when already zoom-safe.
    */
@@ -5121,9 +5543,7 @@
   }
 
   function restoreZoomableViewport(root) {
-    var scope =
-      root ||
-      (typeof document !== "undefined" ? document.head || document : null);
+    var scope = root || (typeof document !== "undefined" ? document.head || document : null);
     if (!scope || typeof scope.querySelectorAll !== "function") return 0;
     var metas = scope.querySelectorAll('meta[name="viewport"]');
     var updated = 0;
@@ -5160,6 +5580,7 @@
     observeViewportMeta();
     registerDecimalNormalizer();
     registerProductIdSync();
+    registerCmsFieldValidator();
     registerPreSaveValidator();
     registerPostSaveLeaveHandler();
     loadValidationContext();
@@ -5211,6 +5632,7 @@
       replaceJargonInText: replaceJargonInText,
       renameJargon: renameJargon,
       applyHelpfulTooltips: applyHelpfulTooltips,
+      hideJournalWhenOff: hideJournalWhenOff,
       dismissSendForReviewDialog: dismissSendForReviewDialog,
       dismissPreSaveErrorDialog: dismissPreSaveErrorDialog,
       focusValidationBanner: focusValidationBanner,
@@ -5252,8 +5674,13 @@
       normalizeLeadingZeroDecimals: normalizeLeadingZeroDecimals,
       normalizeDecimalsInValue: normalizeDecimalsInValue,
       ensureAutoIdsInValue: ensureAutoIdsInValue,
+      normalizeOzLabel: normalizeOzLabel,
+      normalizeOzLabelsInValue: normalizeOzLabelsInValue,
       handlePreSaveNormalizeDecimals: handlePreSaveNormalizeDecimals,
       handlePreSaveValidate: handlePreSaveValidate,
+      formatValidatorFieldErrors: formatValidatorFieldErrors,
+      handleCmsValidator: handleCmsValidator,
+      registerCmsFieldValidator: registerCmsFieldValidator,
       registerDecimalNormalizer: registerDecimalNormalizer,
       slugifyProductId: slugifyProductId,
       handlePreSaveSyncProductId: handlePreSaveSyncProductId,

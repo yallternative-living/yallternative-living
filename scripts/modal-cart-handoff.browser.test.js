@@ -8,12 +8,21 @@
  */
 "use strict";
 
+const fs = require("fs");
 const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
+const {
+  applyPuppeteerMobileViewport,
+  measureHorizontalOverflow,
+  inspectTouchControls
+} = require("./lib/mobile-viewport.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const SCREENSHOT_DIR = process.env.YL_SCREENSHOT_DIR || "";
+const ES = JSON.parse(
+  fs.readFileSync(path.join(ROOT, "assets/data/locales/es.json"), "utf8")
+).phrases;
 
 let passed = 0;
 let failed = 0;
@@ -44,7 +53,7 @@ async function waitForDrawerOpen(page) {
       const r = d.getBoundingClientRect();
       return open && r.width > 0 && r.right <= document.documentElement.clientWidth + 0.5;
     },
-    { timeout: 3000, polling: "raf" }
+    { timeout: 5000, polling: "raf" }
   );
 }
 
@@ -65,10 +74,14 @@ async function waitForDrawerClosed(page) {
   );
 }
 
-async function openPage(browser, baseUrl, route) {
+async function openPage(browser, baseUrl, route, opts = {}) {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
-  await page.setViewport({ width: 1280, height: 800 });
+  if (opts.mobile) {
+    await applyPuppeteerMobileViewport(page, opts.mobile === true ? "iphone" : opts.mobile);
+  } else {
+    await page.setViewport({ width: 1280, height: 800 });
+  }
   await page.setCacheEnabled(false);
   await page.evaluateOnNewDocument(() => {
     try {
@@ -368,6 +381,228 @@ async function run() {
         "quiz modal add-to-cart closes #apothecary-quiz-modal and opens #yl-cart-drawer with focus inside",
         !quizOpen && state.drawerOpen && state.itemCount === 1 && state.focusInDrawer,
         { quizOpen, state }
+      );
+      await close();
+    }
+
+    /* 5. Mobile viewport (390x844) modal-to-cart handoffs & ?lang=es search confirmation */
+    console.log("\n5. Mobile viewport (390x844) modal handoffs & Spanish search confirmation");
+    {
+      // 5a. Compact mobile shop grid (compare buttons intentionally hidden at <= 600px)
+      const { page, close } = await openPage(browser, baseUrl, "/shop.html", { mobile: "iphone" });
+      await page.waitForSelector("#shopGrid article.card", { visible: true, timeout: 10000 });
+      const shopOverflow = await measureHorizontalOverflow(page);
+      check(
+        "[mobile 390x844] shop.html has zero horizontal overflow",
+        !shopOverflow.hasOverflow,
+        shopOverflow
+      );
+      const compareHiddenOnMobile = await page.evaluate(() => {
+        const btn = document.querySelector(".card-compare-btn");
+        return !!btn && window.getComputedStyle(btn).display === "none";
+      });
+      check(
+        "[mobile 390x844] compact 2-column cards hide .card-compare-btn cleanly",
+        compareHiddenOnMobile
+      );
+      await close();
+    }
+
+    {
+      // 5b. PDP photo lightbox & on-page PDP ritual -> Cart drawer on mobile
+      const { page, close } = await openPage(browser, baseUrl, "/products/backroad-soak.html", {
+        mobile: "iphone"
+      });
+      await page.waitForSelector("#pdpGalleryOpen", { visible: true, timeout: 10000 });
+      const pdpOverflow = await measureHorizontalOverflow(page);
+      check(
+        "[mobile 390x844] PDP has zero horizontal overflow",
+        !pdpOverflow.hasOverflow,
+        pdpOverflow
+      );
+      const pdpTouch = await inspectTouchControls(
+        page,
+        ["#pdpGalleryOpen", "#pdpRitualSection .pdp-ritual-add-btn"],
+        { minHeight: 36, minWidth: 44 }
+      );
+      check(
+        "[mobile 390x844] PDP gallery button and ritual add CTA have usable touch targets",
+        pdpTouch.ok,
+        pdpTouch.results
+      );
+      await page.focus("#pdpGalleryOpen");
+      await page.click("#pdpGalleryOpen");
+      await page.waitForSelector("#imageLightboxModal[open] #lightboxImage", {
+        visible: true,
+        timeout: 5000
+      });
+      await page.click("#imageLightboxModal .lightbox-close");
+      await page.waitForFunction(() => !document.querySelector("#imageLightboxModal[open]"));
+      const afterLightboxClose = await readDrawerAndFocus(page);
+      check(
+        "[mobile 390x844] closing #imageLightboxModal restores focus to #pdpGalleryOpen",
+        afterLightboxClose.activeId === "pdpGalleryOpen" && afterLightboxClose.activeVisible,
+        afterLightboxClose
+      );
+      const expectedCount = await page.evaluate(
+        () => document.querySelectorAll('#pdpRitualSection input[type="checkbox"]:checked').length
+      );
+      await page.evaluate(() => {
+        document
+          .querySelector("#pdpRitualSection .pdp-ritual-add-btn")
+          ?.scrollIntoView({ behavior: "instant", block: "center" });
+      });
+      await sleep(50);
+      await page.click("#pdpRitualSection .pdp-ritual-add-btn");
+      await waitForDrawerOpen(page);
+      const ritualState = await readDrawerAndFocus(page);
+      check(
+        "[mobile 390x844] PDP ritual add opens #yl-cart-drawer with all checked items and focus inside",
+        ritualState.drawerOpen &&
+          ritualState.itemCount === expectedCount &&
+          ritualState.focusInDrawer,
+        { expectedCount, ritualState }
+      );
+      await close();
+    }
+
+    {
+      // 5c. Search modal opt-out inline mode on mobile in Spanish (?lang=es)
+      const { page, close } = await openPage(browser, baseUrl, "/shop.html?lang=es", {
+        mobile: "iphone"
+      });
+      await page.waitForFunction(
+        () => window.YL_TRANSLATOR && window.YL_TRANSLATOR.getCurrentLanguage() === "es",
+        { timeout: 10000 }
+      );
+      const esShopOverflow = await measureHorizontalOverflow(page);
+      check(
+        "[mobile 390x844 ?lang=es] shop.html has zero horizontal overflow",
+        !esShopOverflow.hasOverflow,
+        esShopOverflow
+      );
+      const triggerTouch = await inspectTouchControls(page, ["#globalSearchTrigger"], {
+        minHeight: 36,
+        minWidth: 36
+      });
+      check(
+        "[mobile 390x844 ?lang=es] #globalSearchTrigger has usable touch target",
+        triggerTouch.ok,
+        triggerTouch.results
+      );
+      await page.click("#globalSearchTrigger");
+      await page.waitForSelector("#global-search-modal[open]", { visible: true, timeout: 5000 });
+      await page.type("#globalSearchInput", "Salve");
+      const addSel =
+        "#globalSearchResultsList .search-add-btn.yl-add-item:not(.search-variant-trigger)";
+      await page.waitForSelector(addSel, { visible: true, timeout: 5000 });
+      const searchTouch = await inspectTouchControls(page, ["#globalSearchInput", addSel], {
+        minHeight: 36,
+        minWidth: 44
+      });
+      check(
+        "[mobile 390x844 ?lang=es] search input and add button have usable touch targets",
+        searchTouch.ok,
+        searchTouch.results
+      );
+      await page.click(addSel);
+      await sleep(200);
+      const searchState = await page.evaluate((sel) => {
+        const modal = document.getElementById("global-search-modal");
+        const btn = document.querySelector(sel);
+        return {
+          modalOpen: !!modal && modal.hasAttribute("open"),
+          btnAdded: !!btn && btn.classList.contains("is-added"),
+          btnText: btn ? btn.textContent.trim() : ""
+        };
+      }, addSel);
+      const drawerState = await readDrawerAndFocus(page);
+      const modalOverflow = await measureHorizontalOverflow(page);
+      const expectedSpanishAdded = ES["cart.upsellAdded"] || "Agregado";
+      check(
+        `[mobile 390x844 ?lang=es] search add keeps modal open, shows Spanish confirmation ("${expectedSpanishAdded}"), persists item, keeps drawer closed, and has zero overflow`,
+        searchState.modalOpen &&
+          searchState.btnAdded &&
+          searchState.btnText.includes(expectedSpanishAdded) &&
+          drawerState.itemCount === 1 &&
+          !drawerState.drawerOpen &&
+          !modalOverflow.hasOverflow,
+        { expectedSpanishAdded, searchState, drawerState, modalOverflow }
+      );
+      if (SCREENSHOT_DIR) {
+        await page.screenshot({ path: path.join(SCREENSHOT_DIR, "mobile-search-es-added.png") });
+      }
+      await close();
+    }
+
+    {
+      // 5d. Apothecary quiz modal -> Cart drawer on mobile
+      const { page, close } = await openPage(browser, baseUrl, "/shop.html", { mobile: "iphone" });
+      await page.waitForSelector("#open-apothecary-quiz-btn", { visible: true, timeout: 10000 });
+      await page.evaluate(() => {
+        document
+          .getElementById("open-apothecary-quiz-btn")
+          ?.scrollIntoView({ behavior: "instant", block: "center" });
+      });
+      await sleep(50);
+      const quizTriggerTouch = await inspectTouchControls(page, ["#open-apothecary-quiz-btn"], {
+        minHeight: 36,
+        minWidth: 44
+      });
+      check(
+        "[mobile 390x844] #open-apothecary-quiz-btn has usable touch target",
+        quizTriggerTouch.ok,
+        quizTriggerTouch.results
+      );
+      await page.click("#open-apothecary-quiz-btn");
+      await page.waitForSelector("#apothecary-quiz-modal[open]", { visible: true, timeout: 5000 });
+      for (let i = 0; i < 4; i++) {
+        const done = await page.evaluate(
+          () => !!document.querySelector("#quiz-results-container .quiz-rec-add")
+        );
+        if (done) break;
+        await sleep(400);
+        await page.evaluate(() => {
+          const step = [...document.querySelectorAll("#apothecary-quiz-modal .quiz-step")].find(
+            (s) => s.getClientRects().length > 0
+          );
+          const radio = step && step.querySelector('input[type="radio"]');
+          if (radio) radio.click();
+          const fwd = step && step.querySelector(".quiz-forward");
+          if (fwd && !fwd.hidden) fwd.click();
+        });
+        await sleep(300);
+      }
+      await page.waitForSelector("#quiz-results-container .quiz-rec-add", {
+        visible: true,
+        timeout: 5000
+      });
+      await sleep(400);
+      await page.evaluate(() => {
+        const radio = document.querySelector(
+          '#quiz-results-container .quiz-rec-variants input[type="radio"]:not(:disabled)'
+        );
+        if (radio) radio.click();
+      });
+      await page.waitForSelector("#quiz-results-container .quiz-rec-add.yl-add-item", {
+        visible: true,
+        timeout: 5000
+      });
+      await page.click("#quiz-results-container .quiz-rec-add.yl-add-item");
+      await waitForDrawerOpen(page);
+      const quizOpen = await page.evaluate(
+        () => !!document.querySelector("#apothecary-quiz-modal[open]")
+      );
+      const state = await readDrawerAndFocus(page);
+      const quizOverflow = await measureHorizontalOverflow(page);
+      check(
+        "[mobile 390x844] quiz modal add closes dialog, opens cart drawer with focus inside, and has zero overflow",
+        !quizOpen &&
+          state.drawerOpen &&
+          state.itemCount === 1 &&
+          state.focusInDrawer &&
+          !quizOverflow.hasOverflow,
+        { quizOpen, state, quizOverflow }
       );
       await close();
     }

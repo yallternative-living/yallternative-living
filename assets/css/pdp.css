@@ -187,6 +187,13 @@
   text-decoration: none;
 }
 
+@media (max-width: 1024px), (pointer: coarse) {
+  .pdp-ritual-item-tag,
+  .pdp-ritual-variant-label {
+    font-size: var(--font-size-micro-mobile, 0.75rem);
+  }
+}
+
 a.pdp-ritual-item-name:hover,
 a.pdp-ritual-item-name:focus-visible {
   color: var(--whiskey);
@@ -355,7 +362,7 @@ a.pdp-ritual-item-name:focus-visible {
   pointer-events: auto;
 }
 
-@media (min-width: 768px) {
+@media (min-width: 768px), (max-height: 500px) {
   .pdp-sticky-bar {
     display: none !important;
   }
@@ -587,7 +594,7 @@ a.pdp-ritual-item-name:focus-visible {
   }
 }
 
-@media (max-width: 767px) {
+@media (max-width: 767px) and (min-height: 501px) {
   body.pdp-page {
     padding-bottom: 72px;
   }
@@ -914,11 +921,11 @@ a.pdp-ritual-item-name:focus-visible {
    was above the fold on none (rendered audit 2026-12-11).
 
    The card goes edge to edge and loses its side borders; the photo fills the
-   width and takes its height from the viewport (42% of the SMALL viewport
+   width and takes its height from the viewport (37% of the SMALL viewport
    height, so it never resizes as the browser's toolbar slides away), which
-   leaves room under it for the name and price on a 667px-tall phone and
-   grows to a near-square on a tall one. It is a centred crop of the same
-   photo the lightbox shows whole on a tap. */
+   leaves room under it for the name, 44px rating link, and price on a
+   667px-tall phone and grows to a near-square on a tall one. It is a centred
+   crop of the same photo the lightbox shows whole on a tap. */
 @media (max-width: 640px) {
   .pdp-container {
     padding: 0 1rem 3rem;
@@ -939,8 +946,8 @@ a.pdp-ritual-item-name:focus-visible {
   }
   .pdp-layout .pdp-main-image {
     aspect-ratio: auto;
-    height: 41vh;
-    height: clamp(220px, 41svh, 100vw);
+    height: 37vh;
+    height: clamp(220px, 37svh, 100vw);
     border-width: 0;
     border-radius: 0;
     box-shadow: none;
@@ -950,8 +957,8 @@ a.pdp-ritual-item-name:focus-visible {
   }
   .pdp-layout .pdp-thumbs {
     gap: 8px;
-    margin-top: 8px;
-    padding: 0 1rem 2px;
+    margin: 4px 0 0;
+    padding: 4px 1rem;
   }
   .pdp-layout .pdp-thumb {
     width: 48px;
@@ -1476,9 +1483,9 @@ a.pdp-ritual-item-name:focus-visible {
 .pdp-thumbs {
   display: flex;
   gap: 10px;
-  margin-top: 12px;
+  margin: 8px -4px 0;
   overflow-x: auto;
-  padding-bottom: 4px;
+  padding: 4px;
   scrollbar-width: none;
 }
 .pdp-thumbs::-webkit-scrollbar {
@@ -1582,7 +1589,6 @@ a.pdp-ritual-item-name:focus-visible {
   color: var(--paper);
   font-weight: 700;
   font-size: 1rem;
-  -moz-appearance: textfield;
   appearance: textfield;
 }
 .pdp-qty-input:focus-visible {
@@ -1591,7 +1597,7 @@ a.pdp-ritual-item-name:focus-visible {
 }
 .pdp-qty-input::-webkit-outer-spin-button,
 .pdp-qty-input::-webkit-inner-spin-button {
-  -webkit-appearance: none;
+  appearance: none;
   margin: 0;
 }
 .pdp-wish-btn {
@@ -1602,9 +1608,9 @@ a.pdp-ritual-item-name:focus-visible {
   right: auto;
   width: 48px;
   min-height: 48px;
-  border: 1.5px solid var(--control-border);
+  border: 1px solid var(--hide);
   border-radius: 999px;
-  background: var(--ink-2);
+  background: transparent;
   color: var(--paper);
   display: inline-flex;
   align-items: center;
@@ -1673,6 +1679,14 @@ a.pdp-ritual-item-name:focus-visible {
 .pdp-policy-link {
   font-size: 0.82rem;
   margin: 8px 0 0;
+}
+
+@media (max-width: 1024px), (pointer: coarse) {
+  .pdp-policy-link a {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--touch-target-min, 44px);
+  }
 }
 .pdp-etsy-proof {
   font-size: 0.85rem;
@@ -1992,4 +2006,152 @@ a.pdp-ritual-item-name:focus-visible {
     outline: 2px solid Highlight;
     outline-offset: 2px;
   }
+}
+
+@media (max-width: 1024px), (pointer: coarse) {
+  .pdp-rating-summary,
+  .pdp-bundle-shop-link {
+    min-width: var(--touch-target-min);
+    min-height: var(--touch-target-min);
+  }
+
+  a.pdp-ritual-item-name {
+    display: inline-flex;
+    align-items: center;
+    min-width: var(--touch-target-min);
+    min-height: var(--touch-target-min);
+  }
+}
+
+/* ---- PDP Buy Now Button ---- */
+.yl-buy-now {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  padding: var(--space-3) var(--space-5);
+  border-radius: var(--radius);
+  border: 1.5px solid var(--whiskey);
+  background: var(--whiskey);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: var(--font-size-base);
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  cursor: pointer;
+  white-space: nowrap;
+  transition:
+    transform 0.25s var(--ease-spring-soft),
+    background 0.25s ease,
+    border-color 0.25s ease,
+    color 0.25s ease,
+    box-shadow 0.25s ease;
+  box-shadow: var(--shadow);
+}
+
+.yl-buy-now::after {
+  display: none;
+}
+
+.yl-buy-now:hover {
+  background: var(--whiskey-dim);
+  border-color: var(--whiskey-dim);
+  color: var(--on-fill);
+  transform: translateY(-2px);
+}
+
+.yl-buy-now:active {
+  transform: translateY(0) scale(0.98);
+}
+
+.yl-buy-now:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.yl-buy-now:disabled,
+.yl-buy-now[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+  box-shadow: none;
+  transform: none;
+}
+
+.pdp-actions .yl-buy-now {
+  flex: 1 1 180px;
+}
+
+@media (max-width: 540px) {
+  .pdp-actions .yl-buy-now {
+    /* Shares its row with the save-for-later heart (flex-basis was 100%,
+       which pushed the heart onto a row of its own). 150px is the width at
+       which it gives the row up instead: beside the heart on any phone,
+       never squeezed next to the quantity stepper. */
+    flex: 1 1 150px;
+    white-space: normal;
+    text-wrap: balance;
+    text-align: center;
+  }
+}
+
+.pdp-express-mount:not([hidden]) {
+  margin: 10px 0 6px;
+}
+.pdp-express-mount[data-express-loading="true"] {
+  height: 0;
+  margin: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.yl-buy-now-promo-note {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  border: 1px solid oklch(from var(--whiskey) l c h / 0.45);
+  background: oklch(from var(--whiskey) l c h / 0.1);
+  color: var(--paper);
+  font-size: 0.85rem;
+  line-height: 1.45;
+  flex-basis: 100%;
+  width: 100%;
+}
+
+.yl-buy-now-promo-msg {
+  margin: 0;
+  color: var(--paper);
+}
+
+.yl-buy-now-promo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.yl-buy-now-promo-btn {
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: var(--radius);
+  border: 1px solid oklch(from var(--whiskey) l c h / 0.6);
+  background: transparent;
+  color: var(--paper);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.yl-buy-now-promo-confirm {
+  background: var(--whiskey);
+  border-color: var(--whiskey);
+  color: var(--ink);
+}
+
+.yl-buy-now-promo-btn:focus-visible,
+.yl-buy-now-promo-msg:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 2px;
 }

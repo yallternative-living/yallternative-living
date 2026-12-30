@@ -33,11 +33,11 @@ name: QA checks
 # would silently rewrite package-lock.json in CI when it drifted from
 # package.json; `ci` fails instead, which is the point of having a lockfile.
 #
-# `node-version` below is a different thing: the Node the project's own tests
-# run on, not the actions runtime. It is 24 because that is Active LTS -- Node
-# 20 went end-of-life on 2026-03-24 (so CI was testing on an unpatched runtime)
-# and 22 is only in maintenance. Every suite in this repo is verified green on
-# 24.20.0.
+# `node-version-file: ".nvmrc"` below is a different thing: the Node the project's
+# own tests run on, not the actions runtime. `.nvmrc` specifies 24 because that is
+# Active LTS -- Node 20 went end-of-life on 2026-03-24 (so CI was testing on an
+# unpatched runtime) and 22 is only in maintenance. Reading `.nvmrc` keeps CI on
+# patched Node 24 releases automatically.
 #
 # Minutes-saving notes (added to stop this workflow burning Actions minutes):
 #   * doc-hygiene: doc-only PRs run only the fast zero-install hygiene gate
@@ -58,12 +58,12 @@ name: QA checks
 #     and one runner already runs four at a time, so the pool is split across a
 #     matrix of runners instead (see the `integration` job). That is wall-clock
 #     time bought with free minutes: the repo is public.
-#   * PUPPETEER_SKIP_DOWNLOAD on the `qa` job: that job runs lint/format/smoke/qa
+#   * No browser installs on the `qa` job: that job runs lint/format/smoke/qa
 #     only. Every browser-driven suite is named `*.browser.test.js` and belongs
 #     to `npm run test:integration`; `npm test` globs the unit pool with that
-#     suffix excluded, so nothing the `qa` job runs needs a browser and it can
-#     skip Puppeteer's ~150MB Chromium download. The separate `browser` job
-#     below does need browsers and therefore does not set it.
+#     suffix excluded, so nothing the `qa` job runs needs a browser, and neither
+#     `puppeteer-core` nor `playwright` downloads browsers during `npm ci`.
+#     Only the `integration` and `cross-browser` jobs run `npx playwright install`.
 #   * npm cache: setup-node caches ~/.npm keyed on the lockfile so repeat
 #     installs are near-instant.
 # The biggest lever of all, though, is repo visibility: GitHub Actions is
@@ -140,7 +140,6 @@ jobs:
               - '.well-known/**'
               - 'llms*.txt'
               - 'package.json'
-              - '.github/actions/**'
               - 'package-lock.json'
               - '.github/workflows/**'
 
@@ -154,7 +153,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24"
+          node-version-file: ".nvmrc"
       - name: Repository & Documentation Hygiene Gate
         run: node scripts/qa-check.js --hygiene-only
 
@@ -166,22 +165,24 @@ jobs:
     # Normally ~30s. A cap costs nothing when green and stops a hung run from
     # burning the 360-minute default on a workflow built to save minutes.
     timeout-minutes: 10
-    env:
-      PUPPETEER_SKIP_DOWNLOAD: "true"
-      PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24"
+          node-version-file: ".nvmrc"
           cache: "npm"
       - run: npm ci --no-audit --no-fund
+      - name: Dependency Vulnerability Audit
+        run: npm run audit:deps
+      # Ordered offline gates below match package.json "qa:local" (enforced by scripts/lib/doc-parity.js)
       - run: npm run lint
       - run: npm run format:check
       - name: Fast Smoke Gate (<3s)
         run: npm run test:smoke
+      - name: CMS Content Schema Validation (Sveltia CMS.validateContent)
+        run: npm run test:cms-schema
       - name: Performance & Worker Bundle Budget Gate
         run: npm run test:perf
       - name: Full Unit & QA Suite
@@ -227,30 +228,33 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24"
+          node-version-file: ".nvmrc"
           cache: "npm"
-      # No PUPPETEER_SKIP_DOWNLOAD here: test:integration needs that Chromium.
       - run: npm ci --no-audit --no-fund
-      # Only shard 1 gets the Playwright engines: the runner pins every suite
-      # that requires "playwright" to it (PLAYWRIGHT_SHARD in
-      # scripts/integration-shards.js), so the other shards skip a download
-      # and an apt install they would never use.
+      # Every shard shares Playwright's cached Chromium (via puppeteer-core in
+      # scripts/lib/puppeteer-launch.js). Shard 1 also pins the multi-engine
+      # Playwright suites (PLAYWRIGHT_SHARD in scripts/integration-shards.js),
+      # so shard 1 caches and installs Chromium, Firefox, and WebKit while
+      # shards 2 and 3 cache and install Chromium only.
       - name: Cache Playwright engines
-        if: matrix.shard == 1
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          key: ${{ matrix.shard == 1 && 'playwright' || 'playwright-chromium' }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
           # Without restore-keys, any lockfile change is a total cache miss and
-          # all three engines are re-downloaded. A prefix match reuses the last
-          # run's engines and lets `playwright install` fetch only what moved.
+          # browsers are re-downloaded. Prefix matches reuse the last run's
+          # binaries and let `playwright install` fetch only what moved.
           restore-keys: |
-            playwright-${{ runner.os }}-
+            ${{ matrix.shard == 1 && 'playwright' || 'playwright-chromium' }}-${{ runner.os }}-${{ runner.arch }}-
+            playwright-${{ runner.os }}-${{ runner.arch }}-
       # Left unconditional even on a cache hit: the download is skipped but the
-      # system libraries WebKit needs are not part of the cache.
+      # system libraries browsers need are not part of the cache.
       - name: Install Playwright engines
         if: matrix.shard == 1
         run: npx playwright install --with-deps chromium firefox webkit
+      - name: Install Playwright Chromium
+        if: matrix.shard != 1
+        run: npx playwright install --with-deps chromium
       - run: npm run test:integration -- --shard=${{ matrix.shard }}/3
 
   cross-browser:
@@ -258,27 +262,22 @@ jobs:
     if: github.ref == 'refs/heads/main' || needs.changes.outputs.core == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      # This job drives Playwright only; nothing in it opens Puppeteer's
-      # Chromium, so it does not download one.
-      PUPPETEER_SKIP_DOWNLOAD: "true"
-      PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24"
+          node-version-file: ".nvmrc"
           cache: "npm"
       - run: npm ci --no-audit --no-fund
       - name: Cache Playwright engines
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
           restore-keys: |
-            playwright-${{ runner.os }}-
+            playwright-${{ runner.os }}-${{ runner.arch }}-
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run test:cross-browser
 

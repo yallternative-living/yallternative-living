@@ -20,8 +20,7 @@
 
 const path = require("path");
 const fs = require("fs");
-const { DatabaseSync } = require("node:sqlite");
-const { makeD1, makeNamespace } = require("./lib/d1-emulator.js");
+const { createIpGenerator, createWorkerEnvFactory } = require("./lib/worker-test-env.js");
 
 const ROOT = path.join(__dirname, "..");
 const SITE = "https://yallternativeliving.com";
@@ -53,37 +52,16 @@ function eq(actual, expected, label) {
    Harness
    ========================================================================== */
 
-let ipCounter = 0;
-
 /** A fresh client IP per request, so one test's rate limit is not another's. */
-function freshIp() {
-  ipCounter += 1;
-  return `198.51.100.${ipCounter % 250}`;
-}
+const freshIp = createIpGenerator("198.51.100");
 
-async function makeEnv(overrides = {}) {
-  const { GiftCardLedger } = await import("../workers/state/gift-card-ledger.js");
-  const { RateLimitCounter } = await import("../workers/state/rate-limit.js");
-  const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
-  resetSchemaMemo();
-  const db = makeD1(new DatabaseSync(":memory:"));
-  await applyMigrations(db);
-  const env = {
+const makeEnv = createWorkerEnvFactory({
+  defaults: {
     SITE_ORIGIN: SITE,
     RESEND_API_KEY: "re_test_safety",
-    MAGIC_LINK_SECRET: "safety-suite-signing-secret",
-    STATE_DB: db,
-    GIFT_CARD_LEDGER: makeNamespace(GiftCardLedger),
-    RATE_LIMIT_COUNTER: makeNamespace(RateLimitCounter),
-    ...overrides
-  };
-  // `undefined` in an override means "unset this binding", which `...overrides`
-  // alone does not do for a key the defaults above set.
-  Object.keys(overrides).forEach((k) => {
-    if (overrides[k] === undefined) delete env[k];
-  });
-  return env;
-}
+    MAGIC_LINK_SECRET: "safety-suite-signing-secret"
+  }
+});
 
 /** Swap global.fetch for a Resend recorder. Nothing else is reachable. */
 async function withResend(fn, options = {}) {
@@ -195,7 +173,7 @@ async function testWiring() {
   console.log("\n1. Registration in workers/checkout.js");
   const workerModule = await import("../workers/checkout.js");
   const worker = workerModule.default || workerModule;
-  const { routeOf } = workerModule;
+  const { routeOf } = await import("../workers/checkout-internals.js");
 
   eq(routeOf("/api/safety-report"), "/safety-report", "the /api prefix is stripped by routeOf");
   eq(routeOf("/safety-report"), "/safety-report", "the Netlify :splat spelling routes too");
