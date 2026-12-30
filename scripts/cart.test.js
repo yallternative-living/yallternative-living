@@ -809,7 +809,10 @@ assert(
    ========================================================== */
 {
   const internals = require("../assets/js/cart.js");
-  const { resolveFreeGift, resolveFreeGiftThresholdCents } = require("../workers/checkout.js");
+  const {
+    resolveFreeGift,
+    resolveFreeGiftThresholdCents
+  } = require("../workers/checkout-internals.js");
   eq(typeof internals.freeGiftFor, "function", "cart.js exports freeGiftFor");
   eq(
     typeof resolveFreeGiftThresholdCents,

@@ -5466,7 +5466,7 @@ eq(
 );
 eq(
   main.bundlePriceFor(bundleWithPrice, 38, 0),
-  require("../workers/checkout.js").resolveBundlePriceDollars(
+  require("../workers/checkout-internals.js").resolveBundlePriceDollars(
     {
       products: [
         { id: "salve-1", price: 20 },
