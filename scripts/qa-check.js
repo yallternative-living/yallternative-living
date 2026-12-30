@@ -8676,8 +8676,8 @@ section("Localization: dictionary coverage");
       ]
     },
     {
-      surface: "Bundle missing-option alert (shop-bundles.js)",
-      file: "assets/js/shop-bundles.js",
+      surface: "Bundle missing-option alert (bundle-card-utils.js)",
+      file: "assets/js/bundle-card-utils.js",
       keys: ["tpl.bundleMissingOption"]
     }
   ];

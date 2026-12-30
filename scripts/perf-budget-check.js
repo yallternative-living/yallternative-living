@@ -80,6 +80,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/product-compare.js": 4.2,
   "assets/js/workshop-utils.js": 1,
   "assets/js/product-card-utils.js": 1.5,
+  "assets/js/bundle-card-utils.js": 2,
   "assets/js/loyalty-drawer.js": 3.4,
   "assets/js/events-engine.js": 11.2,
   "assets/js/shop-filters.js": 12.2,
