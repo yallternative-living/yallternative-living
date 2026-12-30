@@ -142,6 +142,11 @@
       var quizBodyWired = false;
       var wireQuizBody = () => {};
 
+      var resetModalScroll = () => {
+        var content = modal && qs(modal, ".quiz-modal-content");
+        if (content) content.scrollTop = 0;
+      };
+
       var openQuizModal = (opener) => {
           root?.YL_UTILS?.hydrateDialog?.(modal);
           wireQuizBody();
@@ -159,7 +164,9 @@
                   : openBtn || null;
             modal._ylCartHandoff = false;
           }
-          return modal.showModal ? modal.showModal() : modal.setAttribute("open", "true");
+          var out = modal.showModal ? modal.showModal() : modal.setAttribute("open", "true");
+          resetModalScroll();
+          return out;
         },
         closeQuizModal = () =>
           modal && (modal.close ? modal.close() : modal.removeAttribute("open"));
@@ -306,6 +313,7 @@
           el.style.display = el === stepEl ? "block" : "none";
         });
         focusEl(qs(stepEl, "h3, legend, input[type='radio'], input[type='checkbox']"));
+        resetModalScroll();
         syncQuizControls();
       };
 
@@ -522,6 +530,7 @@
           syncQuizControls();
           wireReveal(results);
           focusEl(qs(results, "h3"));
+          resetModalScroll();
           byId("quizEditAllergensBtn")?.addEventListener("click", goToAllergenStep);
           byId("quizEditAllergensCta")?.addEventListener("click", goToAllergenStep);
           byId("quizClearAllergensBtn")?.addEventListener("click", () => {
@@ -717,6 +726,7 @@
           syncQuizControls();
           wireReveal(results);
           focusEl(qs(results, "h3") || qs(results, ".card-cat"));
+          resetModalScroll();
           if (window.plausible) {
             window.plausible("Quiz Completed", {
               props: { result: match?.id || "unknown" }

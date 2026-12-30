@@ -2,8 +2,9 @@
 
 Copies of `assets/data/products.json`, `assets/data/catalog-config.json`,
 `assets/data/content.json`, `assets/data/events.json`, `assets/js/search-data.js`,
-`assets/data/quiz.json`, `assets/data/site-reviews.json` and the posts in
-`assets/data/journal/`, for suites that test CODE against a realistic catalogue:
+`assets/data/quiz.json`, `assets/data/site-reviews.json`,
+`assets/data/social-feed.json`, sample entries in `assets/data/products/`, and
+the posts in `assets/data/journal/`, for suites that test CODE against a realistic catalogue:
 cart pricing, checkout, CMS previews, gift wrap, free gifts, workshops, event
 deep-links, merchant feeds, search ranking, and the four-question allergen quiz.
 
