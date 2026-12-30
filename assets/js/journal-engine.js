@@ -398,7 +398,7 @@
             '">Showing articles tagged with: ' +
             attrEsc(currentJournalTagFilter) +
             "</span>" +
-            '  <button type="button" class="btn btn-xs btn-outline" id="journalClearFilter">Clear Filter ✕</button>' +
+            '  <button type="button" class="btn btn-sm btn-outline" id="journalClearFilter">Clear Filter ✕</button>' +
             "</div>"
           : "";
 
