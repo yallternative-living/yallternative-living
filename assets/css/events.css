@@ -185,7 +185,7 @@
 .event-card .card-cat {
   align-self: center;
   margin: 0 auto 6px;
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -378,7 +378,7 @@
   border-radius: 6px;
   background: var(--paper);
   color: var(--ink);
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   font-weight: 600;
   white-space: nowrap;
   pointer-events: none;
@@ -429,7 +429,7 @@
 }
 /* Workshop cards: "What's included" and "Good to know". */
 .event-includes-label {
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;

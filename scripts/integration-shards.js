@@ -104,6 +104,7 @@ const SUITE_SECONDS = {
   "announcement-bar-crowding.browser.test.js": 10,
   "challenger-m3-stress.browser.test.js": 10,
   "recently-viewed.browser.test.js": 10,
+  "recently-viewed-cta-wrap.browser.test.js": 10,
   "per-size-stock.browser.test.js": 9,
   "shop-pdp-live-audit.browser.test.js": 9,
   "admin-help-mobile-ergonomics.browser.test.js": 8,
@@ -112,8 +113,10 @@ const SUITE_SECONDS = {
   "translator-lazy-locales.browser.test.js": 8,
   "review-photo-tray.browser.test.js": 14,
   "shop-hydration-lcp.browser.test.js": 7,
+  "tablet-filter-layout.browser.test.js": 10,
   "translator-script-order.browser.test.js": 7,
   "footer-mobile-layout.browser.test.js": 6,
+  "hidden-attribute-safeguard.browser.test.js": 8,
   "challenger-m4-stress.browser.test.js": 3,
   "faq-filter.browser.test.js": 3
 };

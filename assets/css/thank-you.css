@@ -195,7 +195,7 @@
   text-align: left;
 }
 .session-label {
-  font-size: 0.7rem;
+  font-size: var(--font-size-micro);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--paper-dim);
@@ -347,6 +347,11 @@
   color: var(--paper);
   font-weight: 600;
 }
+@media (max-width: 767px), (pointer: coarse) {
+  .thank-you-referral-input {
+    font-size: 1rem;
+  }
+}
 @media (max-width: 720px) {
   .thank-you-referral-card {
     padding: 22px 20px;
@@ -419,7 +424,7 @@
 }
 .pickup-card-label {
   display: block;
-  font-size: 0.7rem;
+  font-size: var(--font-size-micro);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--whiskey);
@@ -534,7 +539,7 @@
   color: var(--paper);
 }
 .thank-you-timeline .timeline-sub {
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   color: var(--paper-dim);
   display: block;
 }
@@ -725,23 +730,8 @@
   margin: 0 auto 28px;
 }
 
-.review-prompt-actions {
-  display: flex;
-  gap: 16px;
-  justify-content: center;
-  flex-wrap: wrap;
-  align-items: center;
-}
-
 @media (max-width: 600px) {
   .review-prompt-card {
     padding: 32px 20px;
-  }
-  .review-prompt-actions {
-    flex-direction: column;
-    width: 100%;
-  }
-  .review-prompt-actions .btn {
-    width: 100%;
   }
 }

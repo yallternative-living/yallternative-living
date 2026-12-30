@@ -70,8 +70,13 @@
 
   /* Shared minimum touch-target size (WCAG 2.2 SC 2.5.5 Enhanced) */
   --touch-target-min: 44px;
-  /* Shared mobile micro-label legibility floor (12px at 16px root) */
-  --font-size-micro-mobile: 0.75rem;
+  /* Shared minimum inter-target touch gap (WCAG 2.2 SC 2.5.8 / Material 8px) */
+  --touch-target-gap: 8px;
+  /* Shared micro-label legibility floor (12px at 16px root) */
+  --font-size-micro: 0.75rem;
+  --font-size-micro-mobile: var(--font-size-micro);
+  /* Shared desktop reading measure for short- and mid-form prose blocks */
+  --prose-measure: 68ch;
 }
 
 :root[data-theme="light"] {
@@ -379,6 +384,9 @@ img {
   height: auto;
   display: block;
 }
+[hidden] {
+  display: none !important;
+}
 a {
   color: inherit;
   text-decoration: none;
@@ -445,10 +453,11 @@ p {
   font-family: var(--font-body);
   text-transform: uppercase;
   letter-spacing: 0.18em;
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   font-weight: 600;
   color: var(--whiskey);
   flex-wrap: wrap;
+  text-wrap: balance;
 }
 
 .container {
@@ -687,6 +696,10 @@ section {
     padding: 10px 14px;
     gap: 8px;
   }
+  @media (max-width: 410px) {
+    padding-inline: 10px;
+    gap: 6px;
+  }
   @media (max-width: 360px) {
     padding: 8px 10px;
     gap: 6px;
@@ -702,6 +715,9 @@ section {
 
   @media (max-width: 600px) {
     gap: 6px;
+  }
+  @media (max-width: 410px) {
+    gap: 4px;
   }
 
   /* The two logos are <picture> elements now (AVIF/WebP variants over a PNG
@@ -800,12 +816,12 @@ section {
     @media (max-width: 480px) {
       font-size: 0.95rem;
     }
-    /* 366-389px (iPhone SE, 12/13 mini, most small Androids): the name fits
-       beside the four header controls at 14px, with 13px to spare at 375.
-       It used to be hidden below 390px, leaving a 32px deer as the only
-       brand on the most common small phones. */
-    @media (max-width: 389px) {
-      font-size: 0.875rem;
+    /* 370-410px (iPhone SE, 12/13/14/15, most small Androids): compact
+       sizing keeps the full wordmark unclipped beside the 44px .nav-cta
+       controls spaced at var(--touch-target-gap). */
+    @media (max-width: 410px) {
+      font-size: 0.8125rem;
+      letter-spacing: 0.01em;
     }
     /* Below 370px there is no room for it at any legible size, so the logo
        mark carries the brand. (365 left it clipped to "Y'allternati…" from
@@ -1042,7 +1058,7 @@ section {
    that border too and dropping it outright would have darkened the divider.
    --paper-dim itself is untouched: it is used in ~40 other places. */
 .nav-secondary-heading {
-  font-size: 0.7rem;
+  font-size: var(--font-size-micro);
   letter-spacing: 0.14em;
   text-transform: uppercase;
   font-weight: 700;
@@ -1112,7 +1128,7 @@ section {
   flex-shrink: 0;
 
   @media (max-width: 600px) {
-    gap: 2px;
+    gap: var(--touch-target-gap);
   }
 
   & > * {
@@ -1233,7 +1249,7 @@ section {
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 0.7rem;
+    font-size: var(--font-size-micro);
     transition:
       transform 0.25s ease,
       background 0.25s ease;
@@ -1437,7 +1453,7 @@ section {
   align-items: center;
   justify-content: center;
   line-height: 1;
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   letter-spacing: 0.14em;
   text-transform: uppercase;
   font-weight: 600;
@@ -1675,11 +1691,18 @@ section {
     margin-bottom: 14px;
   }
 
+  & > p {
+    max-width: var(--prose-measure);
+  }
+
   &.center {
     text-align: center;
     margin: 0 auto 48px;
     & .eyebrow {
       justify-content: center;
+    }
+    & > p {
+      margin-inline: auto;
     }
   }
 }
@@ -1691,10 +1714,10 @@ section {
 }
 
 .grid-3 {
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 
   @container (max-width:980px) {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   @container (max-width:600px) {
     grid-template-columns: 1fr;
@@ -1879,7 +1902,7 @@ section {
   border-radius: 20px;
   background: #14100e;
   color: #fff;
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   font-weight: 700;
   line-height: 1.25;
   letter-spacing: 0.06em;
@@ -2023,7 +2046,7 @@ section {
 }
 
 .card-cat {
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   text-transform: uppercase;
   letter-spacing: 0.14em;
   color: var(--whiskey);
@@ -2061,7 +2084,7 @@ section {
 
 .stock-badge {
   display: inline-block;
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -2417,7 +2440,7 @@ section {
     }
     & .variant-select-label {
       margin-bottom: 3px;
-      font-size: 0.68rem;
+      font-size: var(--font-size-micro);
     }
     & .pdp-variant-option {
       padding: 4px 11px;
@@ -2477,13 +2500,12 @@ section {
       --sx: 0.858rem;
     }
     & .card-rating-count {
-      font-size: 0.7rem;
+      font-size: var(--font-size-micro);
     }
     & .tag-pills {
       margin-top: 0;
     }
     & .tag-pill {
-      font-size: var(--font-size-micro-mobile, 0.75rem);
       letter-spacing: 0.02em;
       line-height: 1.25;
       padding: 3px 8px 3px 6px;
@@ -2521,7 +2543,7 @@ section {
       max-width: calc(100% - 56px);
       padding: 3px 6px;
       border-radius: 12px;
-      font-size: 0.6875rem;
+      font-size: var(--font-size-micro);
       line-height: 1.2;
       letter-spacing: 0;
       text-transform: none;
@@ -2539,12 +2561,15 @@ section {
 }
 
 @container (max-width: 340px) {
+  :is(#shopGrid, #featuredGrid) > .card[data-id] .wish-btn {
+    right: 4px;
+  }
   :is(#shopGrid, #featuredGrid) > .card[data-id] .card-flag {
-    left: 5px;
-    max-width: calc(100% - 55px);
-    padding: 3px 4px;
-    font-size: 0.625rem;
-    letter-spacing: -0.02em;
+    left: 3px;
+    max-width: calc(100% - 51px);
+    padding: 3px 3px;
+    font-weight: 600;
+    letter-spacing: -0.04em;
   }
 }
 
@@ -2562,7 +2587,7 @@ section {
   display: block;
   width: 100%;
   margin-bottom: 6px;
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   font-weight: 600;
@@ -2603,8 +2628,9 @@ section {
   & h2 {
     margin-bottom: 0.3em;
   }
-  & p {
-    max-width: 72ch;
+  & p,
+  & .lede {
+    max-width: var(--prose-measure);
     margin: 0 auto 28px;
   }
 }
@@ -2749,7 +2775,7 @@ section {
      heading beside it, which was already h3. */
   & h3 {
     font-family: var(--font-body);
-    font-size: 0.72rem;
+    font-size: var(--font-size-micro);
     text-transform: uppercase;
     letter-spacing: 0.16em;
     color: var(--whiskey);
@@ -2848,10 +2874,10 @@ section {
    just barely over the AA floor (~4.52:1), too close for comfort. Plain
    --paper-dim alone clears it with real margin in both themes. */
 .footer-disclaimer {
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   color: var(--paper-dim);
   margin: 0 0 16px;
-  max-width: 100%;
+  max-width: var(--prose-measure);
 }
 
 .footer-bottom {
@@ -2987,9 +3013,10 @@ section {
     & h3 {
       margin-bottom: 0.25em;
     }
-    & p {
+    & > p {
       margin: 0;
       font-size: 0.9rem;
+      max-width: var(--prose-measure);
     }
   }
 
@@ -3072,10 +3099,8 @@ section {
     transition: color 0.25s ease;
   }
 
-  @media (max-width: 1024px), (pointer: coarse) {
-    & label small.muted {
-      font-size: var(--font-size-micro-mobile, 0.75rem);
-    }
+  & label small.muted {
+    font-size: var(--font-size-micro);
   }
 
   & input,
@@ -3566,7 +3591,7 @@ section {
   position: absolute;
   top: -6px;
   right: -6px;
-  font-size: 0.65rem;
+  font-size: var(--font-size-micro);
   font-weight: 700;
   min-width: 18px;
   height: 18px;
@@ -3789,9 +3814,9 @@ section {
   & .container > * {
     max-width: 960px;
   }
-  /* 48rem (768px): keeps hero ledes comfortable without wide desktop lines. */
+  /* Shared 68ch prose measure: keeps hero ledes comfortable on desktop. */
   & p:not(.breadcrumb) {
-    max-width: 48rem;
+    max-width: var(--prose-measure);
     margin: 14px 0 0;
     font-size: 1.05rem;
   }
@@ -4014,8 +4039,8 @@ section.policy-glance {
     display: grid;
     gap: 2px var(--space-4);
 
-    @media (min-width: 600px) {
-      grid-template-columns: 9.5rem 1fr;
+    @media (min-width: 601px) {
+      grid-template-columns: 9.5rem minmax(0, 1fr);
     }
   }
   & dt {
@@ -4099,7 +4124,7 @@ hr.rule {
 
 .two-col {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 56px;
   align-items: center;
 
@@ -4438,7 +4463,7 @@ hr.rule {
   display: inline-block;
   vertical-align: middle;
   line-height: 1;
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   font-weight: 600;
@@ -4480,7 +4505,7 @@ hr.rule {
     color 0.2s ease;
   padding: 0 10px;
   font-family: var(--font-body);
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   font-weight: 700;
   letter-spacing: 0.05em;
 
@@ -4495,7 +4520,6 @@ hr.rule {
     height: 36px;
     padding: 0 7px 0 6px;
     gap: 3px;
-    font-size: 0.68rem;
   }
   @media (max-width: 380px) {
     padding: 0 8px;
@@ -4752,7 +4776,7 @@ dialog.gift-modal::backdrop {
 @media (max-width: 480px) {
   .gift-modal-tabs .btn {
     padding: 7px 9px;
-    font-size: 0.68rem;
+    font-size: var(--font-size-micro);
     letter-spacing: normal;
     white-space: nowrap;
   }
@@ -4864,7 +4888,7 @@ dialog.gift-modal::backdrop {
   background: var(--ink-3);
   border: 1px solid var(--hide);
   color: var(--paper-dim);
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   font-weight: 600;
   line-height: 1.4;
   flex-shrink: 0;
@@ -4889,7 +4913,7 @@ dialog.gift-modal::backdrop {
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 4px 10px;
+  gap: var(--touch-target-gap) 10px;
   margin-top: 1.5rem;
   font-size: 0.85rem;
   color: var(--paper-dim);
@@ -5419,6 +5443,27 @@ dialog.gift-modal::backdrop {
    behind the text so it doesn't block selection, or we can just keep z-index: 1 
    since it's a button and pointer-events handles clicks. */
 
+/* Shared review CTA row used by shop.html (#reviews) and thank-you.html
+   (#post-purchase-review); lives in core styles.css so both pages inherit
+   the same 16px flex spacing and mobile full-width stacking. */
+.review-prompt-actions {
+  display: flex;
+  gap: 16px;
+  justify-content: center;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+@media (max-width: 600px) {
+  .review-prompt-actions {
+    flex-direction: column;
+    width: 100%;
+  }
+  .review-prompt-actions .btn {
+    width: 100%;
+  }
+}
+
 /* ── Restock Alert Modal (Native Dialog Styling) ── */
 dialog.restock-alert-modal {
   max-width: 540px;
@@ -5492,6 +5537,8 @@ dialog.restock-alert-modal {
    position. Same treatment as .safety-error; the colour is the third
    signal after the words and aria-invalid, never the only one. */
 .field-error {
+  display: block;
+  margin-top: 4px;
   color: var(--error);
   font-size: 0.92rem;
   font-weight: 600;
@@ -5681,11 +5728,7 @@ dialog.restock-alert-modal {
   margin-left: 6px;
   color: var(--paper-dim);
   font-weight: 500;
-}
-@media (max-width: 1024px), (pointer: coarse) {
-  .pdp-variant-option small {
-    font-size: var(--font-size-micro-mobile, 0.75rem);
-  }
+  font-size: var(--font-size-micro);
 }
 .pdp-variant-option input {
   position: absolute;
@@ -6185,7 +6228,7 @@ html:has(.yl-compare-bar:not([hidden])):has(.yl-promo-banner) {
      2026-11-28). Its 44x44 tap area comes from the invisible ::after in the
      WCAG 2.5.8 touch-target block instead, so the target size is unchanged. */
   .nav-cta {
-    gap: 2px;
+    gap: var(--touch-target-gap);
   }
 }
 

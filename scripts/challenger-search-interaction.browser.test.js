@@ -1004,6 +1004,135 @@ function recordFail(msg) {
       );
     }
 
+    // 6.5: Mobile zero-results fallback link 44px touch targets, >= 8px separation, & zero overflow (EN/ES, light/dark)
+    const fallbackLinkViewports = [
+      { label: "320x568", width: 320, height: 568 },
+      { label: "360x640", width: 360, height: 640 },
+      { label: "390x844", width: 390, height: 844 },
+      { label: "640x360", width: 640, height: 360 }
+    ];
+    const fallbackLinkLangs = ["en", "es"];
+    const fallbackLinkThemes = ["dark", "light"];
+    const originalThemeAttr = await page.evaluate(() =>
+      document.documentElement.getAttribute("data-theme")
+    );
+
+    for (const targetLang of fallbackLinkLangs) {
+      await page.evaluate(async (lang) => {
+        if (window.YL_TRANSLATOR && typeof window.YL_TRANSLATOR.setLanguage === "function") {
+          await window.YL_TRANSLATOR.setLanguage(lang);
+        }
+      }, targetLang);
+      await page.waitForFunction(
+        (lang) => document.documentElement.getAttribute("lang") === lang,
+        { timeout: 10000 },
+        targetLang
+      );
+
+      for (const theme of fallbackLinkThemes) {
+        await page.evaluate((nextTheme) => {
+          document.documentElement.setAttribute("data-theme", nextTheme);
+        }, theme);
+
+        for (const vp of fallbackLinkViewports) {
+          await page.setViewport({ width: vp.width, height: vp.height });
+          await page.evaluate(() => {
+            const modal = document.getElementById("global-search-modal");
+            if (modal && !modal.open) {
+              const trigger = document.getElementById("globalSearchTrigger");
+              if (trigger) trigger.click();
+            }
+            const inp = document.getElementById("globalSearchInput");
+            if (inp) {
+              inp.value = "zzznomatchbotanicalquery999";
+              inp.dispatchEvent(new Event("input", { bubbles: true }));
+            }
+          });
+          await page.waitForSelector(".search-empty-links .search-empty-link", { timeout: 5000 });
+          await page.evaluate(() => {
+            const modal = document.getElementById("global-search-modal");
+            if (!modal || typeof modal.getAnimations !== "function") return;
+            return Promise.race([
+              Promise.all(modal.getAnimations().map((a) => a.finished.catch(() => {}))),
+              new Promise((r) => setTimeout(r, 1000))
+            ]);
+          });
+
+          const linkAudit = await page.evaluate((vpWidth) => {
+            const links = Array.from(
+              document.querySelectorAll(".search-empty-links .search-empty-link")
+            );
+            const rects = links.map((el) => {
+              const r = el.getBoundingClientRect();
+              return {
+                text: el.textContent.trim(),
+                left: Math.round(r.left * 100) / 100,
+                right: Math.round(r.right * 100) / 100,
+                top: Math.round(r.top * 100) / 100,
+                bottom: Math.round(r.bottom * 100) / 100,
+                width: Math.round(r.width * 100) / 100,
+                height: Math.round(r.height * 100) / 100,
+                scrollWidth: el.scrollWidth,
+                clientWidth: el.clientWidth
+              };
+            });
+            let minGap = Infinity;
+            for (let i = 0; i < rects.length; i++) {
+              for (let j = i + 1; j < rects.length; j++) {
+                const a = rects[i];
+                const b = rects[j];
+                const sep = Math.max(
+                  b.left - a.right,
+                  a.left - b.right,
+                  b.top - a.bottom,
+                  a.top - b.bottom
+                );
+                if (sep < minGap) minGap = Math.round(sep * 100) / 100;
+              }
+            }
+            const modal = document.getElementById("global-search-modal");
+            return {
+              count: links.length,
+              rects,
+              shortLinks: rects.filter((r) => r.height < 44),
+              overflowingLinks: rects.filter(
+                (r) => r.left < -0.5 || r.right > vpWidth + 0.5 || r.scrollWidth > r.clientWidth + 1
+              ),
+              minGap: links.length >= 2 ? minGap : -1,
+              docOverflow: document.documentElement.scrollWidth > vpWidth,
+              modalOverflow: modal ? modal.scrollWidth > modal.clientWidth + 2 : false
+            };
+          }, vp.width);
+
+          const tag = `[${vp.label} ${targetLang.toUpperCase()} ${theme}]`;
+          if (
+            linkAudit.count === 2 &&
+            linkAudit.shortLinks.length === 0 &&
+            linkAudit.minGap >= 8 &&
+            !linkAudit.docOverflow &&
+            !linkAudit.modalOverflow &&
+            linkAudit.overflowingLinks.length === 0
+          ) {
+            recordPass(
+              `${tag} Both .search-empty-link targets >= 44px tall with >= 8px gap (${linkAudit.minGap}px) and zero overflow`
+            );
+          } else {
+            recordFail(
+              `${tag} .search-empty-link touch-target audit failed: ${JSON.stringify(linkAudit)}`
+            );
+          }
+        }
+      }
+    }
+
+    await page.evaluate((prevTheme) => {
+      if (prevTheme === null) {
+        document.documentElement.removeAttribute("data-theme");
+      } else {
+        document.documentElement.setAttribute("data-theme", prevTheme);
+      }
+    }, originalThemeAttr);
+
     // Close modal cleanly and restore desktop viewport before Suite 7
     await page.keyboard.press("Escape");
     await sleep(150);

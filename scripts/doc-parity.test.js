@@ -4340,8 +4340,8 @@ test("checkFrontendModuleAndTestStackParity passes on clean fixture and catches 
         "`assets/js/shop-tools.js` (the quiz and the box builder"
       )
       .replace(
-        "In the integration pool, nine `*.browser.test.js` suites",
-        "Every other browser suite here drives Puppeteer. Nine `*.browser.test.js` suites"
+        "In the integration pool, twelve `*.browser.test.js` suites",
+        "Every other browser suite here drives Puppeteer. Twelve `*.browser.test.js` suites"
       );
     assert.notStrictEqual(mutated, src, "AGENTS.md mutator must apply");
     fs.writeFileSync(file, mutated, "utf8");

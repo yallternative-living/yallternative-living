@@ -28,9 +28,12 @@
   display: none;
 }
 
-/* Never compete with an open cart drawer or wishlist drawer */
+/* Never compete with an open cart drawer, wishlist drawer, or mobile overlay */
 body:has(.yl-cart-drawer:popover-open) .yl-compare-bar,
-body:has(.yl-cart-drawer[data-open="true"]) .yl-compare-bar {
+body:has(.yl-cart-drawer[data-open="true"]) .yl-compare-bar,
+body:has(.wish-drawer.open) .yl-compare-bar,
+body:has(.nav-links.open) .yl-compare-bar,
+body:has(dialog.shop-filter-sheet[open]) .yl-compare-bar {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;

@@ -44,6 +44,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/css/journal.css": 3,
   "assets/css/orders.css": 5.4,
   "assets/css/pdp.css": 6.5,
+  "assets/css/policy.css": 0.5,
   "assets/css/quiz.css": 2.8,
   "assets/css/recently-viewed.css": 1.2,
   "assets/css/reviews.css": 2.4,
