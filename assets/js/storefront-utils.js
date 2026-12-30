@@ -1,4 +1,4 @@
-/* global module */
+/* global module, require */
 /** @fileoverview Shared storefront helpers (window.YL_UTILS / YL_FETCH_JSON / Node CJS). */
 (function (root) {
   "use strict";
@@ -36,7 +36,11 @@
     STRIPE_JS_URL = "https://js.stripe.com/v3/",
     CHECKOUT_SESSIONS_KEY = "yl-checkout-sessions";
 
-  var pMap, pRef, bRef, stripeJsPromise;
+  var pMap,
+    pRef,
+    bRef,
+    stripeJsPromise,
+    modLoads = Object.create(null);
 
   var isSessId = (id) => typeof id == "string" && /^(cs|pi)_\w{6,255}$/.test(id),
     getStore = (s) => (s !== undefined ? s : resolveGlobal("localStorage"));
@@ -295,6 +299,42 @@
         once(el, "error", () => fail("Failed to load Stripe.js"));
         ex || (doc.head || doc.body || doc.documentElement).appendChild(el);
       }));
+    },
+
+    loadModule(name, globalName, opts) {
+      var m = resolveGlobal(globalName);
+      if (m) return P.resolve(m);
+      if (typeof module != "undefined" && module.exports && isFn(require)) {
+        try {
+          m = require("./" + name + ".js");
+          if (m) return P.resolve(m);
+        } catch {
+          /* fall through to browser script loader */
+        }
+      }
+      var doc = G.document,
+        par = doc && (doc.head || doc.body || doc.documentElement);
+      if (!isFn(doc?.createElement) || !par) return P.reject(err("Unavailable"));
+      var src = "/assets/js/" + name + ".js" + (opts?.v ? "?v=" + opts.v : "");
+      return (modLoads[src] =
+        modLoads[src] ||
+        new P((res, rej) => {
+          var s = assign(doc.createElement("script"), { src, async: true }),
+            fail = (e) => {
+              modLoads[src] = 0;
+              s.parentNode?.removeChild?.(s);
+              rej(e || err("Unavailable"));
+            };
+          s.onload = () => {
+            var v = resolveGlobal(globalName);
+            if (v) {
+              modLoads[src] = 0;
+              res(v);
+            } else fail();
+          };
+          s.onerror = fail;
+          par.appendChild(s);
+        }));
     },
 
     readCheckoutSessions(ttlMs, now, st) {

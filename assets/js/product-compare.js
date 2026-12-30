@@ -46,7 +46,8 @@
         getProductMap,
         priceHTML,
         a11y,
-        focusElementFallback: focusFb
+        focusElementFallback: focusFb,
+        ensureCss: loadCssFn
       } = sh,
       cardPrice = sh.cardPriceHTML || priceHTML,
       tpl = sh.i18nTplAttr || (() => ""),
@@ -324,33 +325,14 @@
           : modal.removeAttribute("open");
         restore();
       };
-      var cssSt = 0,
-        cssCbs = [];
-      var ensureCss = (cb) => {
-        var head = doc.head || doc.getElementsByTagName?.("head")?.[0],
-          el = doc.getElementById?.("ylCompareStyles");
-        if (!head) return cb?.();
-        if (el && (cssSt === 2 || el.sheet || el.dataset?.ylLoaded)) return ((cssSt = 2), cb?.());
-        cb && cssCbs.push(cb);
-        if (cssSt === 1 && el) return;
-        cssSt = 1;
-        var isNew = !el;
-        if (isNew) {
-          el = Object.assign(doc.createElement("link"), {
-            id: "ylCompareStyles",
-            rel: "stylesheet",
-            href: rootAbsLink ? rootAbsLink("assets/css/compare.css") : "/assets/css/compare.css"
-          });
-        }
-        var done = (ok) => {
-          cssSt = ok ? 2 : 0;
-          ok ? el.dataset && (el.dataset.ylLoaded = "1") : el.parentNode?.removeChild(el);
-          cssCbs.splice(0).forEach((f) => f());
-        };
-        el.onload = () => done(1);
-        el.onerror = () => done(0);
-        if (isNew) head.appendChild(el);
-      };
+      var ensureCss = (cb) =>
+        loadCssFn
+          ? loadCssFn(
+              rootAbsLink ? rootAbsLink("assets/css/compare.css") : "/assets/css/compare.css",
+              { id: "ylCompareStyles" },
+              cb
+            )
+          : cb?.();
       var syncUI = (full) => {
         lastFull = !!full;
         var ids = getCompareIds(),
@@ -421,14 +403,10 @@
               ? tr("compare.pickOneMore", 0, "1 picked — pick 1 more to compare")
               : tr("tpl.cmpPick", { count: cnt }, cnt + " picked")
         );
-        if (cssSt === 2) {
-          bar.hidden = false;
-        } else {
-          bar.hidden = true;
-          ensureCss(() => {
-            if (bar && getCompareIds().length > 0) bar.hidden = false;
-          });
-        }
+        bar.hidden = true;
+        ensureCss(() => {
+          if (bar && getCompareIds().length > 0) bar.hidden = false;
+        });
       };
       var open = () => {
         var ps = prods();
@@ -493,8 +471,7 @@
           bodyEl.innerHTML = renderCompareTableHtml(latest, pickedVariants);
           modal.showModal ? modal.showModal() : modal.setAttribute("open", "");
         };
-        if (cssSt === 2) show();
-        else ensureCss(show);
+        ensureCss(show);
       };
 
       doc.addEventListener("click", (e) => {
