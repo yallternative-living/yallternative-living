@@ -618,6 +618,7 @@ assert(
 /* --------------------------------------------------------------- 4. events */
 
 const mainJs = read("assets/js/main.js");
+const restockModalJs = read("assets/js/restock-modal.js");
 const apothecaryQuizJs = read("assets/js/apothecary-quiz.js");
 const eventsEngineJs = read("assets/js/events-engine.js");
 const shopFiltersJs = read("assets/js/shop-filters.js");
@@ -634,7 +635,7 @@ const EVENTS = {
   "Site Search": [shopFiltersJs, ["length", "hasResults"]],
   "Quiz Completed": [apothecaryQuizJs, ["result"]],
   "Newsletter Signup": [mainJs, []],
-  "Restock Alert": [mainJs, ["product"]],
+  "Restock Alert": [restockModalJs, ["product"]],
   "Market Alert Signup": [eventsEngineJs, []],
   "Outbound Click": [mainJs, ["destination"]],
   "PWA Installed": [mainJs, []],

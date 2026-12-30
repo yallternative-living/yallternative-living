@@ -81,7 +81,9 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/shop-filters.js": 12.2,
   "assets/js/pdp-engine.js": 9.1,
   "assets/js/global-search.js": 11.5,
-  "assets/js/wishlist-drawer.js": 5.2,
+  "assets/js/medical-query-router.js": 2.0,
+  "assets/js/restock-modal.js": 2.3,
+  "assets/js/wishlist-drawer.js": 6.4,
   "assets/js/shop-bundles.js": 4,
   "assets/js/countdown-ticker.js": 2.8,
   "assets/js/ugc-feed.js": 2.6

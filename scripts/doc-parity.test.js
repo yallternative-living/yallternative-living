@@ -1054,6 +1054,7 @@ test("Test infra parity passes on clean fixture and rejects retired claims and v
       "scripts/translator-lazy-locales.browser.test.js",
       "scripts/i18n-new-strings.js",
       "assets/js/main.js",
+      "assets/js/medical-query-router.js",
       "assets/js/locales/es.js",
       "assets/js/translator.js",
       "scripts/translator.test.js",

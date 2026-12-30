@@ -326,6 +326,7 @@ async function run() {
   await test("storefront scripts wire fetchWithTimeoutJson and keep postCheckout at 20,000 ms", () => {
     const cartSrc = fs.readFileSync(path.join(ROOT, "assets/js/cart.js"), "utf8");
     const mainSrc = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
+    const restockSrc = fs.readFileSync(path.join(ROOT, "assets/js/restock-modal.js"), "utf8");
     const ordersSrc = fs.readFileSync(path.join(ROOT, "assets/js/orders.js"), "utf8");
     const giftCardSrc = fs.readFileSync(path.join(ROOT, "assets/js/gift-card.js"), "utf8");
 
@@ -338,7 +339,7 @@ async function run() {
     assert.ok(giftCardSrc.includes("YL_FETCH_JSON"), "gift-card.js uses YL_FETCH_JSON");
     assert.ok(mainSrc.includes("YL_FETCH_JSON"), "main.js uses YL_FETCH_JSON");
     assert.ok(
-      mainSrc.includes("result.ok && body && body.success === true"),
+      restockSrc.includes("result.ok && body && body.success === true"),
       "restock modal requires res.ok && body && body.success === true"
     );
     assert.ok(
