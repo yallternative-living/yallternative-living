@@ -2206,6 +2206,7 @@ section {
     display: flex;
     justify-content: space-between;
     align-items: center;
+    min-height: var(--touch-target-min);
 
     &::-webkit-details-marker {
       display: none;
@@ -2396,6 +2397,7 @@ section {
     & .card-ingredients summary {
       padding: 6px 0;
       font-size: 0.84rem;
+      min-height: var(--touch-target-min);
     }
     & .card-foot {
       padding-top: 8px;
