@@ -645,7 +645,7 @@
     {
       "key": "cart.giftCardCode",
       "text": "Gift card code",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "Gift card code"
       ]
@@ -653,7 +653,7 @@
     {
       "key": "cart.giftCardConflict",
       "text": "That gift card balance changed; please re-apply it.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-checkout.js",
       "verify": [
         "That gift card balance changed; please re-apply it."
       ]
@@ -679,7 +679,7 @@
     {
       "key": "cart.giftCardEnterCode",
       "text": "Please enter a gift card code.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-checkout.js",
       "verify": [
         "Please enter a gift card code."
       ]
@@ -687,7 +687,7 @@
     {
       "key": "cart.giftCardNotFoundShort",
       "text": "Gift card code not found or exhausted.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-checkout.js",
       "verify": [
         "Gift card code not found or exhausted."
       ]
@@ -779,7 +779,7 @@
     {
       "key": "cart.milestoneAllUnlockedShipping",
       "text": "🎉 All perks unlocked! Free Shipping!",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-milestones.js",
       "verify": [
         "cart.milestoneAllUnlockedShipping"
       ],
@@ -912,7 +912,7 @@
     {
       "key": "cart.pickupSelected",
       "text": "Local Market Pick-up Selected ($0 Shipping)",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-milestones.js",
       "verify": [
         "cart.pickupSelected"
       ],
@@ -5411,7 +5411,7 @@
     {
       "key": "tpl.milestoneAllUnlocked",
       "text": "🎉 All perks unlocked! Free Shipping + {rewards}!",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-milestones.js",
       "verify": [
         "tpl.milestoneAllUnlocked"
       ],
@@ -5420,7 +5420,7 @@
     {
       "key": "tpl.milestoneFirst",
       "text": "Add {amount} for {reward}!",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-milestones.js",
       "verify": [
         "tpl.milestoneFirst"
       ],
@@ -5429,7 +5429,7 @@
     {
       "key": "tpl.milestoneNext",
       "text": "Add {amount} more to unlock a {reward}!",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-milestones.js",
       "verify": [
         "tpl.milestoneNext"
       ],
@@ -5438,7 +5438,7 @@
     {
       "key": "tpl.milestoneSingleUnlocked",
       "text": "🎉 You've unlocked {reward}!",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-milestones.js",
       "verify": [
         "tpl.milestoneSingleUnlocked"
       ],
@@ -7110,7 +7110,7 @@
     {
       "key": "cart.loyaltyAuthRequired",
       "text": "Open your orders link to redeem Alt-Points.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/loyalty-drawer.js",
       "verify": [
         "cart.loyaltyAuthRequired"
       ],

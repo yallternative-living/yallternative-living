@@ -1067,6 +1067,7 @@ function checkBrowserAnalyticsParity(root, { ok, fail }) {
   const requiredSources = ["assets/js/main.js", "assets/js/telemetry.js"];
   const optionalSources = [
     "assets/js/cart.js",
+    "assets/js/cart-checkout.js",
     "assets/js/buy-now.js",
     "assets/js/events-engine.js",
     "assets/js/shop-filters.js",
@@ -2384,12 +2385,17 @@ function checkProjectI18nParity(root, { ok, fail }) {
   const docPath = "PROJECT.md";
   const mainPath = "assets/js/main.js";
   const cartPath = "assets/js/cart.js";
+  const cartCheckoutPath = "assets/js/cart-checkout.js";
   const checkoutPath = "workers/checkout.js";
   const translatorPath = "assets/js/translator.js";
 
   const doc = readRel(root, docPath, { fail });
   const mainSrc = readRel(root, mainPath, { fail });
   const cartSrc = readRel(root, cartPath, { fail });
+  const cartCheckoutAbs = path.join(root, cartCheckoutPath);
+  const cartCheckoutSrc = fs.existsSync(cartCheckoutAbs)
+    ? fs.readFileSync(cartCheckoutAbs, "utf8")
+    : "";
   const checkoutSrc = readRel(root, checkoutPath, { fail });
   const translatorSrc = readRel(root, translatorPath, { fail });
   if (
@@ -2431,11 +2437,11 @@ function checkProjectI18nParity(root, { ok, fail }) {
     }
   }
 
-  // Non-vacuous source contract assertions on assets/js/cart.js & workers/checkout.js
-  if (!/\blocale\s*:\s*checkoutLocale\s*\(\s*\)/.test(cartSrc)) {
+  // Non-vacuous source contract assertions on assets/js/cart-checkout.js & workers/checkout.js
+  if (!/\blocale\s*:\s*checkoutLocale\s*\(\s*\)/.test(cartSrc + "\n" + cartCheckoutSrc)) {
     fail(
-      `Project i18n parity (${cartPath} -> ${docPath})`,
-      `could not locate locale: checkoutLocale() payload contract in ${cartPath}`
+      `Project i18n parity (${cartCheckoutPath} -> ${docPath})`,
+      `could not locate locale: checkoutLocale() payload contract in ${cartPath} or ${cartCheckoutPath}`
     );
     return;
   }

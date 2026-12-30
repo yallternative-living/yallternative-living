@@ -25,7 +25,7 @@ const BUDGETS_GZ_KB = {
   "assets/js/storefront-utils.js": 3.9,
   "assets/js/dispatch.js": 2.1,
   "assets/js/main.js": 37,
-  "assets/js/cart.js": 19,
+  "assets/js/cart.js": 16,
   "assets/js/telemetry.js": 6,
   "assets/js/products-data.js": 20
 };
@@ -53,7 +53,9 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/css/ugc.css": 1.3,
   "assets/css/wishlist-drawer.css": 1.9,
   "assets/js/buy-now.js": 3.3,
+  "assets/js/cart-checkout.js": 4.6,
   "assets/js/cart-drawer.js": 16.5,
+  "assets/js/cart-milestones.js": 2,
   "assets/js/products-details-data.js": 2.5,
   "assets/js/search-data.js": 22,
   "assets/js/webmcp-tools.js": 6,

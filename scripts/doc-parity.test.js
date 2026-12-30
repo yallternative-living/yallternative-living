@@ -857,6 +857,7 @@ test("Project i18n parity passes on clean fixture and rejects retired claims and
       "PROJECT.md",
       "assets/js/main.js",
       "assets/js/cart.js",
+      "assets/js/cart-checkout.js",
       "assets/js/translator.js",
       "workers/checkout.js",
       "faq.html",
@@ -966,10 +967,10 @@ test("Project i18n parity passes on clean fixture and rejects retired claims and
     );
   });
 
-  // Non-vacuous source check: removing locale: checkoutLocale() from assets/js/cart.js must fail
+  // Non-vacuous source check: removing locale: checkoutLocale() from assets/js/cart-checkout.js must fail
   withTempDir((dir) => {
     seedProjectFixture(dir);
-    const cartPath = path.join(dir, "assets/js/cart.js");
+    const cartPath = path.join(dir, "assets/js/cart-checkout.js");
     const mutated = fs
       .readFileSync(cartPath, "utf8")
       .replace(/\blocale\s*:\s*checkoutLocale\s*\(\s*\)/, "removedLocale: null");
@@ -977,15 +978,18 @@ test("Project i18n parity passes on clean fixture and rejects retired claims and
 
     const c = makeCollector();
     docParity.checkProjectI18nParity(dir, c);
-    assert.ok(c.fails.length > 0, "expected non-vacuous failure when cart.js omits checkoutLocale");
+    assert.ok(
+      c.fails.length > 0,
+      "expected non-vacuous failure when cart-checkout.js omits checkoutLocale"
+    );
     assert.ok(
       c.fails.some(
         (f) =>
-          f.includes("assets/js/cart.js") &&
+          f.includes("assets/js/cart-checkout.js") &&
           f.includes("locale: checkoutLocale()") &&
           f.includes("PROJECT.md")
       ),
-      "failure must name assets/js/cart.js, locale: checkoutLocale(), and PROJECT.md: " +
+      "failure must name assets/js/cart-checkout.js, locale: checkoutLocale(), and PROJECT.md: " +
         c.fails.join("; ")
     );
   });
