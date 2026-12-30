@@ -77,6 +77,23 @@ function stripCommentsPreserveLines(source) {
 }
 
 /**
+ * Explicit allowlist of browser suites that intentionally audit the live build
+ * or live catalog structural invariants (without pinning live counts, named
+ * products/journal files, or active optional toggles). Every entry must exist
+ * on disk and is still scanned for live snapshot-pin violations.
+ */
+const BROWSER_LIVE_AUDIT_ALLOWLIST = Object.freeze({
+  "text-layout.browser.test.js":
+    "CMS publish gate verifying rendered heading/button clipping and orphan budgets on the live build",
+  "shop-pdp-live-audit.browser.test.js":
+    "Live-catalog browser audit verifying shop and PDP interactive invariants against built pages",
+  "post-purchase-live-audit.browser.test.js":
+    "Live-build post-purchase audit verifying thank-you, orders, market pickup, and safety flows",
+  "pdp-mobile-touch-type-floor.browser.test.js":
+    "Live-PDP mobile typography and touch-target audit discovering priced-variant PDPs dynamically"
+});
+
+/**
  * Check whether a code window references a fixture, URL matcher, or temp dir
  * rather than reading a live repository file from disk.
  */
@@ -85,14 +102,134 @@ function isExcludedLivePathWindow(windowText) {
     windowText.includes("fixtures/catalog") ||
     windowText.includes("endsWith(") ||
     windowText.includes("startsWith(") ||
-    /\b(?:tmp|tmpDir|tempDir|scratchDir|os\.tmpdir)\b/.test(windowText)
+    /\b(?:tmp|tmpDir|tmpRoot|tempDir|tempRoot|scratchDir|os\.tmpdir)\b/.test(windowText)
   );
 }
 
 /**
- * Detect whether a test/gate file directly reads live CMS JSON files or
- * generated JS data bundles from disk (as opposed to loading
- * scripts/fixtures/catalog/ or mocking fetch URLs).
+ * Check whether an indirect path assignment or array-table entry references a
+ * fixture, temp dir, or URL/route matcher rather than a live repo file on disk.
+ */
+function isExcludedIndirectPathWindow(windowText) {
+  return (
+    isExcludedLivePathWindow(windowText) ||
+    /\b(?:pathname|url|href|fetch|addedUrls|ASSETS_TO_CACHE)\b/.test(windowText) ||
+    /\.(?:includes|indexOf|match|test|replace)\s*\(/.test(windowText)
+  );
+}
+
+/**
+ * Extract top-level element texts from variable-assigned array literals
+ * (e.g. `const MOCK_REPO_FILES = [ ... ];`) using balanced delimiter scanning.
+ */
+function extractArrayTableEntries(strippedSource) {
+  const entries = [];
+  const declRe = /\b(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*\[/g;
+  let match;
+  while ((match = declRe.exec(strippedSource)) !== null) {
+    let i = match.index + match[0].length;
+    let depth = 1;
+    let braceDepth = 0;
+    let parenDepth = 0;
+    let quote = null;
+    let entryStart = i;
+    while (i < strippedSource.length && depth > 0) {
+      const ch = strippedSource[i];
+      if (quote) {
+        if (ch === "\\" && i + 1 < strippedSource.length) {
+          i += 2;
+          continue;
+        }
+        if (ch === quote) quote = null;
+        i++;
+        continue;
+      }
+      if (ch === '"' || ch === "'" || ch === "`") {
+        quote = ch;
+        i++;
+        continue;
+      }
+      if (ch === "[") {
+        depth++;
+      } else if (ch === "]") {
+        depth--;
+        if (depth === 0) {
+          const piece = strippedSource.slice(entryStart, i).trim();
+          if (piece) entries.push(piece);
+          break;
+        }
+      } else if (ch === "{") {
+        braceDepth++;
+      } else if (ch === "}") {
+        braceDepth = Math.max(0, braceDepth - 1);
+      } else if (ch === "(") {
+        parenDepth++;
+      } else if (ch === ")") {
+        parenDepth = Math.max(0, parenDepth - 1);
+      } else if (ch === "," && depth === 1 && braceDepth === 0 && parenDepth === 0) {
+        const piece = strippedSource.slice(entryStart, i).trim();
+        if (piece) entries.push(piece);
+        entryStart = i + 1;
+      }
+      i++;
+    }
+  }
+  return entries;
+}
+
+/**
+ * Inspect an indirect path assignment or array-table entry for live
+ * `assets/data/` or `assets/js/*-data.js` path literals.
+ */
+function recordIndirectLivePaths(text, reads, liveFiles) {
+  if (isExcludedIndirectPathWindow(text)) {
+    return;
+  }
+  const isPathJoin = /\bpath\.(?:join|resolve)\s*\(/.test(text);
+  for (const file of liveFiles) {
+    const escaped = file.replace(".", "\\.");
+    const slashRe = isPathJoin
+      ? new RegExp(`["'\`][^"'\`]*assets/data/${escaped}["'\`]`)
+      : new RegExp(`["'\`](?:[^"'\`/][^"'\`]*/)?assets/data/${escaped}["'\`]`);
+    const joinRe = new RegExp(
+      `["'\`]assets["'\`]\\s*,\\s*["'\`]data["'\`]\\s*,\\s*["'\`]${escaped}["'\`]`
+    );
+    if (slashRe.test(text) || joinRe.test(text)) {
+      reads.add(file);
+    }
+  }
+
+  for (const subDir of ["products", "journal"]) {
+    const slashFileRe = isPathJoin
+      ? new RegExp(`["'\`][^"'\`]*assets/data/${subDir}/[^"'\`]*\\.json["'\`]`)
+      : new RegExp(`["'\`](?:[^"'\`/][^"'\`]*/)?assets/data/${subDir}/[^"'\`]*\\.json["'\`]`);
+    const joinFileRe = new RegExp(
+      `["'\`]assets["'\`]\\s*,\\s*["'\`]data["'\`]\\s*,\\s*["'\`]${subDir}["'\`]\\s*,\\s*[^)\\];\\n]*\\.json`
+    );
+    const dirJoinRe = new RegExp(
+      `\\bpath\\.(?:join|resolve)\\s*\\([^;\\n]*(?:["'\`][^"'\`]*assets/data/${subDir}["'\`]|["'\`]assets["'\`]\\s*,\\s*["'\`]data["'\`]\\s*,\\s*["'\`]${subDir}["'\`])\\s*\\)`
+    );
+    if (slashFileRe.test(text) || joinFileRe.test(text) || dirJoinRe.test(text)) {
+      reads.add(`${subDir}/*.json`);
+    }
+  }
+
+  const jsSlashRe = isPathJoin
+    ? /["'`][^"'`]*assets\/js\/([a-z0-9-]+-data\.js)["'`]/
+    : /["'`](?:[^"'`/][^"'`]*\/)?assets\/js\/([a-z0-9-]+-data\.js)["'`]/;
+  const jsJoinRe = /["'`]assets["'`]\s*,\s*["'`]js["'`]\s*,\s*["'`]([a-z0-9-]+-data\.js)["'`]/;
+  const jsMatch = text.match(jsSlashRe) || text.match(jsJoinRe);
+  if (jsMatch) {
+    reads.add("assets/js/*-data.js");
+    reads.add(`assets/js/${jsMatch[1]}`);
+  }
+}
+
+/**
+ * Detect whether a test/gate file reads live CMS JSON files or generated JS
+ * data bundles from disk, either directly in a read/require call or indirectly
+ * via path variables and array tables (as opposed to loading
+ * scripts/fixtures/catalog/, temp directories, or mocking fetch URLs).
  */
 function detectLiveDataReads(strippedSource) {
   const reads = new Set();
@@ -158,6 +295,33 @@ function detectLiveDataReads(strippedSource) {
       reads.add(`assets/js/${jsMatch[1]}`);
     }
   }
+
+  const hasDiskRead =
+    /\b(?:readFileSync|readdirSync|readFile|createReadStream)\s*\(|\bread\s*\(/.test(
+      strippedSource
+    );
+
+  // Indirect variable-assigned live paths (e.g. `const productsJsonPath = path.join(ROOT, "assets/data/products.json")`)
+  for (let idx = 0; idx < lines.length; idx++) {
+    const varDeclMatch = lines[idx].match(/^\s*(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=/);
+    if (!varDeclMatch) continue;
+    const varName = varDeclMatch[1];
+    if (!hasDiskRead && !new RegExp(`\\brequire\\s*\\(\\s*${varName}\\b`).test(strippedSource)) {
+      continue;
+    }
+    const rhsSlice = lines.slice(idx, idx + 4).join(" ");
+    const semiIdx = rhsSlice.indexOf(";");
+    const stmtText = semiIdx !== -1 ? rhsSlice.slice(0, semiIdx + 1) : rhsSlice;
+    recordIndirectLivePaths(stmtText, reads, liveFiles);
+  }
+
+  // Indirect array-table live paths (e.g. `const MOCK_REPO_FILES = ["assets/data/products/cleansing-spray.json", ...]`)
+  if (hasDiskRead) {
+    for (const entryText of extractArrayTableEntries(strippedSource)) {
+      recordIndirectLivePaths(entryText, reads, liveFiles);
+    }
+  }
+
   return reads;
 }
 
@@ -257,7 +421,7 @@ const RULES = [
     id: "live-named-cms-file-read",
     requiresAny: ["products/*.json", "journal/*.json"],
     pattern:
-      /\b(?:readFileSync|read|require)\s*\([^;\n]*(?:["'`][^"'`]*assets\/data\/(?:products|journal)\/[a-z0-9_-]+\.json["'`]|["'`]assets["'`]\s*,\s*["'`]data["'`]\s*,\s*["'`](?:products|journal)["'`]\s*,\s*["'`][a-z0-9_-]+\.json["'`])/g,
+      /(?:\b(?:readFileSync|read|require)\s*\([^;\n]*|\b(?:const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*(?:path\.(?:join|resolve)\s*\([^;\n]*)?|^[ \t]*)(?:["'`][^"'`]*assets\/data\/(?:products|journal)\/[a-z0-9_-]+\.json["'`]|["'`]assets["'`]\s*,\s*["'`]data["'`]\s*,\s*["'`](?:products|journal)["'`]\s*,\s*["'`][a-z0-9_-]+\.json["'`])/gm,
     message:
       "Hard-coded named live file read under assets/data/products/<slug>.json or assets/data/journal/<slug>.json (use scripts/fixtures/catalog/ or iterate the directory dynamically)"
   },
@@ -311,6 +475,7 @@ function checkTestSourceForLiveSnapshotPins(source, filename = "<inline>") {
     return [];
   }
 
+  const strippedLines = stripped.split("\n");
   const violations = [];
   for (const rule of RULES) {
     const applies = rule.requiresAny.some((f) => liveReads.has(f));
@@ -325,6 +490,12 @@ function checkTestSourceForLiveSnapshotPins(source, filename = "<inline>") {
       const before = stripped.slice(0, match.index);
       const beforeLines = before.split("\n");
       const lineNumber = beforeLines.length;
+      if (
+        rule.id === "live-named-cms-file-read" &&
+        isExcludedIndirectPathWindow(strippedLines[lineNumber - 1] || "")
+      ) {
+        continue;
+      }
       if (rule.nearLiveRead) {
         const recentWindow = beforeLines.slice(Math.max(0, lineNumber - 60)).join("\n");
         if (!recentWindow.includes(rule.nearLiveRead)) {
@@ -652,6 +823,111 @@ if (require.main === module) {
     );
   });
 
+  test("detects variable-assigned live paths and flags snapshot pins through them", () => {
+    const sample = `
+      const p = path.join(ROOT, "assets/data/products.json");
+      const data = JSON.parse(fs.readFileSync(p, "utf8"));
+      assert.strictEqual(data.products.length === 22, true);
+    `;
+    const reads = detectLiveDataReads(sample);
+    assert(
+      reads.has("products.json"),
+      `Expected detectLiveDataReads to detect variable-assigned products.json, got: ${JSON.stringify(Array.from(reads))}`
+    );
+    const hits = checkTestSourceForLiveSnapshotPins(sample, "synthetic-var-path.test.js");
+    assert(
+      hits.some((h) => h.rule === "live-product-count-pin"),
+      `Expected live-product-count-pin through variable-assigned path, got: ${JSON.stringify(hits)}`
+    );
+  });
+
+  test("detects array-table live paths (MOCK_REPO_FILES) and flags named CMS reads in browser suites", () => {
+    const sample = `
+      const MOCK_REPO_FILES = [
+        "assets/data/products/cleansing-spray.json",
+        "assets/data/journal/magnesium-salve-benefits.json",
+        "assets/data/catalog-config.json"
+      ];
+      function buildMockTree() {
+        return MOCK_REPO_FILES.map((relPath) => fs.readFileSync(path.join(ROOT_DIR, relPath)));
+      }
+    `;
+    const reads = detectLiveDataReads(sample);
+    for (const expected of ["products/*.json", "journal/*.json", "catalog-config.json"]) {
+      assert(
+        reads.has(expected),
+        `Expected detectLiveDataReads to detect ${expected} from MOCK_REPO_FILES, got: ${JSON.stringify(Array.from(reads))}`
+      );
+    }
+    const hits = checkTestSourceForLiveSnapshotPins(sample, "synthetic-cms.browser.test.js");
+    const namedHits = hits.filter((h) => h.rule === "live-named-cms-file-read");
+    assert.strictEqual(
+      namedHits.length,
+      2,
+      `Expected 2 live-named-cms-file-read violations for MOCK_REPO_FILES, got: ${JSON.stringify(hits)}`
+    );
+  });
+
+  test("excludes fixture-mapped array tables, temp directories, and URL matchers from indirect detection", () => {
+    const sample = `
+      const MOCK_REPO_FILES = [
+        {
+          repoPath: "assets/data/products/cleansing-spray.json",
+          fixturePath: "scripts/fixtures/catalog/products/cleansing-spray.json"
+        },
+        {
+          repoPath: "assets/data/content.json",
+          fixturePath: "scripts/fixtures/catalog/content.json"
+        }
+      ];
+      const tmpProductsPath = path.join(tmpRoot, "assets", "data", "products.json");
+      function handleReq(ctx) {
+        if (ctx.pathname === "/assets/data/events.json") return false;
+        return fs.readFileSync(path.join(ROOT_DIR, MOCK_REPO_FILES[0].fixturePath), "utf8");
+      }
+    `;
+    const reads = detectLiveDataReads(sample);
+    assert.strictEqual(
+      reads.size,
+      0,
+      `Expected 0 live reads for fixture-mapped table, temp dir, and URL matcher, got: ${JSON.stringify(Array.from(reads))}`
+    );
+    const hits = checkTestSourceForLiveSnapshotPins(sample, "synthetic-safe.browser.test.js");
+    assert.strictEqual(
+      hits.length,
+      0,
+      `Expected 0 violations for fixture-mapped browser suite, got: ${JSON.stringify(hits)}`
+    );
+  });
+
+  test("detects products.json in scripts/pdp-merchandising.test.js via productsJsonPath variable", () => {
+    const pdpSrc = stripCommentsPreserveLines(
+      fs.readFileSync(path.join(SCRIPTS_DIR, "pdp-merchandising.test.js"), "utf8")
+    );
+    const reads = detectLiveDataReads(pdpSrc);
+    assert(
+      reads.has("products.json"),
+      `Expected detectLiveDataReads to detect products.json in pdp-merchandising.test.js, got: ${JSON.stringify(Array.from(reads))}`
+    );
+  });
+
+  test("migrated CMS browser suites read zero live files from assets/data/", () => {
+    for (const suite of [
+      "cms-editor-mobile-usability.browser.test.js",
+      "cms-new-entry-unsaved-guard.browser.test.js"
+    ]) {
+      const src = stripCommentsPreserveLines(
+        fs.readFileSync(path.join(SCRIPTS_DIR, suite), "utf8")
+      );
+      const reads = detectLiveDataReads(src);
+      assert.strictEqual(
+        reads.size,
+        0,
+        `Expected scripts/${suite} to have 0 live assets/data/ reads, got: ${JSON.stringify(Array.from(reads))}`
+      );
+    }
+  });
+
   test("flags search fixture shape drift when fixture uses a retired static object literal", () => {
     const prodSearchSrc = fs.readFileSync(path.join(ROOT_DIR, "assets/js/search-data.js"), "utf8");
     const staleFixtureSrc = `
@@ -673,24 +949,45 @@ if (require.main === module) {
   });
 
   console.log(
-    "\n=== 2. Repository scan across all non-browser unit suites, FIXED_GATES, and text-layout.browser.test.js ==="
+    "\n=== 2. Repository scan across all non-browser unit suites, FIXED_GATES, and all browser suites ==="
   );
-  const unitTestFiles = fs
-    .readdirSync(SCRIPTS_DIR)
-    .filter((f) => f.endsWith(".test.js") && !f.endsWith(".browser.test.js") && f !== SELF_FILE);
+  const allScriptFiles = fs.readdirSync(SCRIPTS_DIR);
+  const unitTestFiles = allScriptFiles.filter(
+    (f) => f.endsWith(".test.js") && !f.endsWith(".browser.test.js") && f !== SELF_FILE
+  );
+  const browserTestFiles = allScriptFiles.filter((f) => f.endsWith(".browser.test.js"));
   const fixedGateFiles = loadFixedGateFilenames();
-  const extraGates = [...fixedGateFiles, "text-layout.browser.test.js"];
-  for (const gate of extraGates) {
+  for (const gate of fixedGateFiles) {
     assert.ok(
       fs.existsSync(path.join(SCRIPTS_DIR, gate)),
       `Expected gate scripts/${gate} to exist on disk`
     );
   }
-  const scanFiles = Array.from(new Set([...unitTestFiles, ...extraGates])).sort();
+  for (const [suite, reason] of Object.entries(BROWSER_LIVE_AUDIT_ALLOWLIST)) {
+    assert.ok(
+      suite.endsWith(".browser.test.js"),
+      `Allowlisted entry ${suite} must be a *.browser.test.js file`
+    );
+    assert.ok(
+      typeof reason === "string" && reason.trim().length > 0,
+      `Allowlisted entry ${suite} must document a non-empty reason`
+    );
+    assert.ok(
+      fs.existsSync(path.join(SCRIPTS_DIR, suite)),
+      `Allowlisted browser suite scripts/${suite} does not exist on disk`
+    );
+  }
+  const scanFiles = Array.from(
+    new Set([...unitTestFiles, ...browserTestFiles, ...fixedGateFiles])
+  ).sort();
 
   assert(
-    scanFiles.length >= 100,
-    `Expected >= 100 scanned unit suites and gates, found ${scanFiles.length}`
+    browserTestFiles.length >= 60,
+    `Expected >= 60 browser suites discovered, found ${browserTestFiles.length}`
+  );
+  assert(
+    scanFiles.length >= 160,
+    `Expected >= 160 scanned unit suites, browser suites, and gates, found ${scanFiles.length}`
   );
 
   const allViolations = [];
@@ -702,7 +999,7 @@ if (require.main === module) {
     }
   }
 
-  test(`all ${scanFiles.length} unit suites and publish gates are free of live-data snapshot pins`, () => {
+  test(`all ${scanFiles.length} unit suites, ${browserTestFiles.length} browser suites, and publish gates are free of live-data snapshot pins`, () => {
     if (allViolations.length > 0) {
       const details = allViolations
         .map((v) => `  - scripts/${v.file}:${v.line} [${v.rule}]: ${v.message}\n      ${v.snippet}`)
@@ -730,6 +1027,7 @@ if (require.main === module) {
 }
 
 module.exports = {
+  BROWSER_LIVE_AUDIT_ALLOWLIST,
   checkSearchFixtureParity,
   checkTestSourceForLiveSnapshotPins,
   detectLiveDataReads
