@@ -19,8 +19,11 @@
 
 const fs = require("fs");
 const path = require("path");
-const nodeCrypto = require("crypto");
-const { createWorkerEnvFactory } = require("./lib/worker-test-env.js");
+const {
+  collectingCtx,
+  createStripeWebhookRequest,
+  createWorkerEnvFactory
+} = require("./lib/worker-test-env.js");
 
 const ROOT = path.join(__dirname, "..");
 
@@ -130,39 +133,7 @@ async function withMocks(fn, options = {}) {
   }
 }
 
-/** A ctx that remembers what was handed to waitUntil, so a test can await it. */
-function collectingCtx() {
-  const promises = [];
-  return {
-    promises,
-    waitUntil(p) {
-      promises.push(p);
-    },
-    async settle() {
-      while (promises.length) {
-        const batch = promises.splice(0, promises.length);
-        await Promise.all(batch);
-      }
-    }
-  };
-}
-
-function signWebhook(rawBody, timestamp = Math.floor(Date.now() / 1000)) {
-  const signature = nodeCrypto
-    .createHmac("sha256", WEBHOOK_SECRET)
-    .update(`${timestamp}.${rawBody}`, "utf8")
-    .digest("hex");
-  return `t=${timestamp},v1=${signature}`;
-}
-
-function webhookRequest(event) {
-  const raw = JSON.stringify(event);
-  return new Request(`${SITE}/api/stripe-webhook`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "Stripe-Signature": signWebhook(raw) },
-    body: raw
-  });
-}
+const webhookRequest = createStripeWebhookRequest({ site: SITE, secret: WEBHOOK_SECRET });
 
 const alertsOnly = (calls) =>
   calls.resend.filter((c) => String(c.message.subject).startsWith("[Shop alert]"));

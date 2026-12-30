@@ -9,6 +9,7 @@
  */
 
 const assert = require("assert");
+const { collectingCtx } = require("./lib/worker-test-env.js");
 
 let passed = 0;
 let failed = 0;
@@ -371,11 +372,6 @@ function stripeStub(body, status) {
     STRIPE_SECRET_KEY: "sk_test_owner",
     ...(extra || {})
   });
-  /** The Worker's ctx: collects what was handed to waitUntil. */
-  const makeCtx = () => {
-    const pending = [];
-    return { waitUntil: (p) => pending.push(p), settle: () => Promise.all(pending) };
-  };
   /**
    * Swap global.fetch for a recorder. Stripe's line-item list answers with
    * `options.lines` (every page flagged `has_more` when `options.hasMore`; a
@@ -443,7 +439,7 @@ function stripeStub(body, status) {
   /** Drive the webhook and settle what it queued; returns [outcome, notice, calls]. */
   const run = (s, options, env) =>
     withOwnerMocks(options || {}, async (calls) => {
-      const ctx = makeCtx();
+      const ctx = collectingCtx();
       const out = await webhook.processStripeEvent(completed(s), env || ownerEnv(), ctx);
       const [notice] = await ctx.settle();
       return [out, notice, calls];
@@ -513,7 +509,7 @@ function stripeStub(body, status) {
 
   await it("runs behind ctx.waitUntil: a Resend that never answers does not hold the outcome", async () => {
     await withOwnerMocks({ refuse: /^owner-order-email-/, refuseWith: "hang" }, async (calls) => {
-      const ctx = makeCtx();
+      const ctx = collectingCtx();
       /* Raced against a deadline so an implementation that awaits the send
          inline fails this test instead of hanging the suite. */
       const out = await Promise.race([

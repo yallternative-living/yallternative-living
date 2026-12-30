@@ -11,8 +11,12 @@
  * Run: node scripts/worker-gift-card-deliveries.test.js
  */
 
-const nodeCrypto = require("crypto");
-const { createIpGenerator, createWorkerEnvFactory } = require("./lib/worker-test-env.js");
+const {
+  createIpGenerator,
+  createWorkerEnvFactory,
+  jsonResponse,
+  signStripeWebhook
+} = require("./lib/worker-test-env.js");
 
 let passed = 0;
 let failed = 0;
@@ -68,22 +72,6 @@ const makeEnv = createWorkerEnvFactory({
     ORDER_NOTIFY_EMAIL: "owner@yallternativeliving.com"
   }
 });
-
-function signWebhookPayload(payloadStr, secret) {
-  const t = Math.floor(Date.now() / 1000);
-  const sig = nodeCrypto
-    .createHmac("sha256", secret)
-    .update(`${t}.${payloadStr}`, "utf8")
-    .digest("hex");
-  return `t=${t},v1=${sig}`;
-}
-
-function jsonResponse(body, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" }
-  });
-}
 
 function futureIsoDate(daysAhead) {
   const d = new Date(Date.now() + daysAhead * 86400 * 1000);
@@ -381,7 +369,7 @@ async function testWebhookCronOrdersAndResend() {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "Stripe-Signature": signWebhookPayload(payloadStr, WEBHOOK_SECRET)
+        "Stripe-Signature": signStripeWebhook(payloadStr, WEBHOOK_SECRET)
       },
       body: payloadStr
     });

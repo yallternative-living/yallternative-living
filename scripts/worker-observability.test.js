@@ -17,7 +17,11 @@
 
 const fs = require("fs");
 const path = require("path");
-const { createIpGenerator, createWorkerEnvFactory } = require("./lib/worker-test-env.js");
+const {
+  collectingCtx,
+  createIpGenerator,
+  createWorkerEnvFactory
+} = require("./lib/worker-test-env.js");
 
 const ROOT = path.join(__dirname, "..");
 const SITE = "https://yallternativeliving.com";
@@ -46,18 +50,6 @@ function eq(actual, expected, label) {
 }
 
 const freshIp = createIpGenerator("198.51.100");
-
-function collectingCtx() {
-  const pending = [];
-  return {
-    waitUntil(p) {
-      pending.push(p);
-    },
-    async settle() {
-      await Promise.all(pending);
-    }
-  };
-}
 
 const SAMPLE_CATALOG = {
   products: [
