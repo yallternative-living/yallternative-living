@@ -26,6 +26,8 @@
       ensureSearchIndexLoaded,
       ensureGlobalSearchLoaded,
       hasGlobalSearch,
+      ensureMedicalQueryRouterLoaded,
+      hasMedicalQueryRouter,
       filterBundlesList,
       getActiveVariantForWishBtn,
       getCompareIds,
@@ -1274,6 +1276,25 @@
       function render() {
         syncShopUrl();
         var pMap = getProductMap();
+        var bundlesSection = qs(".bundles-section");
+        if (
+          state.query.trim() &&
+          !shopSearchWarmSettled &&
+          (!window.YL_SEARCH_INDEX ||
+            (typeof hasMedicalQueryRouter === "function" && !hasMedicalQueryRouter()))
+        ) {
+          if (isFirstRender) {
+            seedCardCacheFromStatic(grid, sortProducts(allProducts, "featured"));
+            isFirstRender = false;
+          }
+          warmShopSearch();
+          if (grid) {
+            grid.innerHTML = "";
+            if (grid.classList) grid.classList.remove("yl-grid-answered");
+          }
+          if (bundlesSection) bundlesSection.style.display = "none";
+          return;
+        }
         /* expandQuery() routes the query itself and hands back what it found, so
          this reads the answer rather than working it out a second time. "wound
          salve" is matched as "salve", "cure for itchy skin" as "itchy skin",
@@ -1284,7 +1305,6 @@
         var medical = qCtx.medical;
         var medicalOnly = qCtx.medicalOnly;
         var q = qCtx.exact;
-        var bundlesSection = qs(".bundles-section");
         renderMedicalNote(grid, medical, "shopMedicalNote");
         setMedicalNoindex("shop", !!medical);
         /* An empty grid normally means "still loading" and draws the skeleton
@@ -1892,16 +1912,30 @@
         });
       }
 
+      var shopSearchWarmPromise = null;
+      var shopSearchWarmSettled = false;
+
       function warmShopSearch() {
         var needIdx = !window.YL_SEARCH_INDEX;
+        var needMedical = typeof hasMedicalQueryRouter === "function" && !hasMedicalQueryRouter();
         var needMod = typeof hasGlobalSearch === "function" && !hasGlobalSearch();
-        if (!needIdx && !needMod) return;
+        if (!needIdx && !needMedical && !needMod) {
+          shopSearchWarmSettled = true;
+          return;
+        }
+        if (shopSearchWarmPromise) return;
+        shopSearchWarmSettled = false;
         var jobs = [];
         if (needIdx) jobs.push(ensureSearchIndexLoaded());
+        if (needMedical && typeof ensureMedicalQueryRouterLoaded === "function") {
+          jobs.push(ensureMedicalQueryRouterLoaded().catch(() => null));
+        }
         if (needMod && typeof ensureGlobalSearchLoaded === "function") {
           jobs.push(ensureGlobalSearchLoaded().catch(() => null));
         }
-        Promise.all(jobs).then(() => {
+        shopSearchWarmPromise = Promise.all(jobs).then(() => {
+          shopSearchWarmPromise = null;
+          shopSearchWarmSettled = true;
           if (state.query.trim()) render();
         });
       }

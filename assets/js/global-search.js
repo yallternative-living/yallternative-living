@@ -175,6 +175,7 @@
     var medicalQueryRoute = deps.medicalQueryRoute;
     var renderMedicalNote = deps.renderMedicalNote;
     var setMedicalNoindex = deps.setMedicalNoindex;
+    var hasMedicalQueryRouter = deps.hasMedicalQueryRouter;
     var stockListeners = deps.stockListeners;
     var closeWishDrawer = deps.closeWishDrawer;
     var trapDialogTabFocus = deps.trapDialogTabFocus;
@@ -1099,7 +1100,9 @@
           btn.setAttribute("aria-expanded", "true");
         });
 
-        var indexMissingAtOpen = !(typeof window !== "undefined" && window.YL_SEARCH_INDEX);
+        var indexMissingAtOpen =
+          !(typeof window !== "undefined" && window.YL_SEARCH_INDEX) ||
+          (typeof hasMedicalQueryRouter === "function" && !hasMedicalQueryRouter());
         ensureSearchIndexLoaded().then(function () {
           if (indexMissingAtOpen && modal.hasAttribute("open") && input && input.value.trim()) {
             triggerSearch(input.value);
@@ -1200,7 +1203,11 @@
         if (chipsSection) chipsSection.hidden = true;
         if (clearBtn) clearBtn.hidden = false;
 
-        if (!window.YL_SEARCH_INDEX && !isSearchIndexLoading()) {
+        if (
+          (!window.YL_SEARCH_INDEX ||
+            (typeof hasMedicalQueryRouter === "function" && !hasMedicalQueryRouter())) &&
+          !isSearchIndexLoading()
+        ) {
           ensureSearchIndexLoaded().then(function () {
             if (
               window.YL_SEARCH_INDEX &&

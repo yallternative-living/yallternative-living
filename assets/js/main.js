@@ -171,6 +171,12 @@
     }, 5000);
   }
 
+  function lazyLoadFail(what) {
+    notifyLazyLoadError(
+      "Couldn't " + what + " right now. Please check your connection and try again."
+    );
+  }
+
   function normalizeSearchDiacritics(raw) {
     var s = String(raw == null ? "" : raw);
     return typeof s.normalize === "function"
@@ -2964,11 +2970,6 @@
   /* ---------- Wishlist / "Saved For Later" (localStorage + in-memory cache) ---------- */
   var wishCache = null;
   var wishSet = null;
-  var sharedWishlist = [];
-  var sharedWishlistMeta = null;
-  var wishUndoState = null;
-  var wishStatusMessage = "";
-  var MAX_SHARED_WISHLIST_ITEMS = 50;
 
   function wishKey(id, variantLabel) {
     return String(id || "") + "\u0000" + String(variantLabel || "");
@@ -3188,7 +3189,7 @@
     var added = idx === -1;
     if (added) list.push({ id: cleanId, variantLabel: cleanVariant });
     else list.splice(idx, 1);
-    wishUndoState = null;
+    if (wishlistDrawer) wishlistDrawer.clearWishUndoState();
     saveWishlist(list);
     syncWishButtons(cleanId);
     /* Only the add half. A wishlist save is the strongest "I want this but not
@@ -3214,7 +3215,7 @@
     });
     if (!exists) {
       list.push({ id: cleanId, variantLabel: cleanVariant });
-      wishUndoState = null;
+      if (wishlistDrawer) wishlistDrawer.clearWishUndoState();
       saveWishlist(list);
       syncWishButtons(cleanId);
       if (window.plausible) {
@@ -3233,206 +3234,6 @@
     isWished: isWished,
     add: addWish
   };
-
-  /**
-   * Generates a stateless shareable link encoding saved wishlist items and variants.
-   *
-   * @param {!Array<string|{id: string, variantLabel: (string|undefined)}>=} items Optional list (defaults to current wishlist).
-   * @return {string} Shareable URL or empty string when empty.
-   */
-  function generateShareWishlistUrl(items) {
-    var entries = normalizeWishlist(items !== undefined ? items : getWishlist());
-    if (!entries.length) return "";
-    var compact = entries
-      .map((it) => {
-        return it.variantLabel ? it.id + ":" + it.variantLabel : it.id;
-      })
-      .join(",");
-    var origin =
-      typeof window !== "undefined" && window.location && window.location.origin
-        ? window.location.origin
-        : "";
-    return origin + "/shop.html?wishlist=" + encodeURIComponent(compact);
-  }
-
-  function attachSharedWishlistMeta(arr, unavailableCount, defaultedVariantCount) {
-    return Object.defineProperties(arr, {
-      unavailableCount: { value: unavailableCount, configurable: true },
-      defaultedVariantCount: { value: defaultedVariantCount, configurable: true }
-    });
-  }
-
-  /**
-   * Parses and validates a ?wishlist= query parameter against the product catalog.
-   * Caps token count, rejects unknown IDs and prototype keys, and tracks unavailable
-   * products and defaulted variant labels via non-enumerable metadata on the returned array.
-   *
-   * @param {string} wishlistStr Raw wishlist parameter value.
-   * @param {(!Array<!Object>|!Object)=} catalog Optional catalog array or { products } object.
-   * @return {!Array<{id: string, variantLabel: string}>} Validated wishlist entries.
-   */
-  function parseSharedWishlistParam(wishlistStr, catalog) {
-    if (!wishlistStr || typeof wishlistStr !== "string") {
-      return attachSharedWishlistMeta([], 0, 0);
-    }
-    var pMap;
-    if (catalog) {
-      var list = Array.isArray(catalog)
-        ? catalog
-        : Array.isArray(catalog.products)
-          ? catalog.products
-          : [];
-      pMap = new Map();
-      for (var c = 0; c < list.length; c++) {
-        if (list[c] && list[c].id) pMap.set(list[c].id, list[c]);
-      }
-    } else {
-      pMap = getProductMap();
-    }
-
-    var tokens = wishlistStr.split(",").slice(0, MAX_SHARED_WISHLIST_ITEMS);
-    var seen = new Set();
-    var out = [];
-    var unavailableCount = 0;
-    var defaultedVariantCount = 0;
-    for (var i = 0; i < tokens.length; i++) {
-      var token = tokens[i].trim();
-      if (!token) continue;
-      var parts = token.split(":");
-      var id = parts[0].trim();
-      if (!id || id === "__proto__" || id === "constructor" || id === "prototype") {
-        unavailableCount++;
-        continue;
-      }
-      var product = pMap.get(id);
-      if (!product) {
-        unavailableCount++;
-        continue;
-      }
-      var rawVariant = parts.slice(1).join(":").trim();
-      var variantValid = !!(rawVariant && findVariantOption(product, rawVariant));
-      var validVariant = variantValid ? rawVariant : "";
-      var key = wishKey(id, validVariant);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      if (rawVariant && !variantValid) defaultedVariantCount++;
-      out.push({ id: id, variantLabel: validVariant });
-    }
-    return attachSharedWishlistMeta(out, unavailableCount, defaultedVariantCount);
-  }
-
-  function hydrateSharedWishlist() {
-    if (
-      typeof window === "undefined" ||
-      !window.location ||
-      typeof window.location.search !== "string" ||
-      !window.location.search
-    ) {
-      return false;
-    }
-    var params;
-    try {
-      params = new URLSearchParams(window.location.search);
-    } catch {
-      return false;
-    }
-    var param = params.get("wishlist");
-    if (!param) return false;
-    var parsed = parseSharedWishlistParam(param);
-    var stripWishlistParam = function () {
-      if (window.history && typeof window.history.replaceState === "function") {
-        try {
-          params.delete("wishlist");
-          var nextSearch = params.toString();
-          var nextUrl =
-            (window.location.pathname || "") +
-            (nextSearch ? "?" + nextSearch : "") +
-            (window.location.hash || "");
-          window.history.replaceState(null, "", nextUrl);
-        } catch {
-          /* ignore history restriction */
-        }
-      }
-    };
-    sharedWishlist = parsed.slice();
-    sharedWishlistMeta = {
-      unavailableCount: parsed.unavailableCount || 0,
-      defaultedVariantCount: parsed.defaultedVariantCount || 0,
-      emptyInvalid: !parsed.length
-    };
-    wishUndoState = null;
-    wishStatusMessage = "";
-    openWishDrawer(stripWishlistParam);
-    return true;
-  }
-
-  function saveAllSharedWishlist() {
-    if (!sharedWishlist.length) return false;
-    var prevList = getWishlist().map((entry) => {
-      return { id: entry.id, variantLabel: entry.variantLabel };
-    });
-    var prevShared = sharedWishlist.slice();
-    var prevMeta = sharedWishlistMeta ? Object.assign({}, sharedWishlistMeta) : null;
-    var merged = normalizeWishlist(prevList.concat(prevShared));
-    var addedCount = Math.max(0, merged.length - prevList.length);
-    sharedWishlist = [];
-    sharedWishlistMeta = null;
-    wishStatusMessage = "";
-    wishUndoState = {
-      prevList: prevList,
-      sharedItems: prevShared,
-      sharedMeta: prevMeta,
-      addedCount: addedCount,
-      totalShared: prevShared.length
-    };
-    saveWishlist(merged);
-    syncWishButtons();
-    return true;
-  }
-
-  function undoSaveAllSharedWishlist() {
-    if (!wishUndoState) return false;
-    var snap = wishUndoState;
-    wishUndoState = null;
-    sharedWishlist = snap.sharedItems.slice();
-    sharedWishlistMeta = snap.sharedMeta;
-    wishStatusMessage = { k: "wish.restoredList", f: "Restored your saved list." };
-    saveWishlist(snap.prevList);
-    syncWishButtons();
-    return true;
-  }
-
-  function dismissSharedWishlist() {
-    sharedWishlist = [];
-    sharedWishlistMeta = null;
-    wishUndoState = null;
-    wishStatusMessage = "";
-    renderWishDrawer();
-  }
-
-  function saveOneSharedWishlistItem(id, variantLabel) {
-    var cleanId = typeof id === "string" ? id.trim() : "";
-    if (!cleanId) return false;
-    var cleanVariant = typeof variantLabel === "string" ? variantLabel.trim() : "";
-    var p = getProductMap().get(cleanId);
-    sharedWishlist = sharedWishlist.filter((entry) => {
-      return !(entry.id === cleanId && (entry.variantLabel || "") === cleanVariant);
-    });
-    if (
-      !sharedWishlist.length &&
-      sharedWishlistMeta &&
-      !sharedWishlistMeta.unavailableCount &&
-      !sharedWishlistMeta.defaultedVariantCount &&
-      !sharedWishlistMeta.emptyInvalid
-    ) {
-      sharedWishlistMeta = null;
-    }
-    wishStatusMessage = p
-      ? { k: "tpl.wishSavedItem", v: { product: p.name }, f: "Saved " + p.name + " to your list." }
-      : { k: "wish.savedItemFallback", f: "Saved item to your list." };
-    addWish(cleanId, cleanVariant);
-    return true;
-  }
 
   /**
    * Updates the text content of the header wishlist count badge and keeps
@@ -3530,22 +3331,14 @@
         cardPriceHTML: cardPriceHTML,
         addToCartHTML: addToCartHTML,
         getWishlist: getWishlist,
+        normalizeWishlist: normalizeWishlist,
+        wishKey: wishKey,
+        saveWishlist: saveWishlist,
+        syncWishButtons: syncWishButtons,
+        addWish: addWish,
         toggleWish: toggleWish,
-        generateShareWishlistUrl: generateShareWishlistUrl,
         updateWishBadge: updateWishBadge,
-        saveAllSharedWishlist: saveAllSharedWishlist,
-        undoSaveAllSharedWishlist: undoSaveAllSharedWishlist,
-        dismissSharedWishlist: dismissSharedWishlist,
-        saveOneSharedWishlistItem: saveOneSharedWishlistItem,
-        trapDialogTabFocus: trapDialogTabFocus,
-        getWishState: function () {
-          return {
-            sharedWishlist: sharedWishlist,
-            sharedWishlistMeta: sharedWishlistMeta,
-            wishUndoState: wishUndoState,
-            wishStatusMessage: wishStatusMessage
-          };
-        }
+        trapDialogTabFocus: trapDialogTabFocus
       });
     }
     return wishlistDrawer;
@@ -3560,6 +3353,24 @@
     return loadLazyModule("wishlist-drawer", "YL_WISHLIST_DRAWER").then(function (fn) {
       return ensureWishlistDrawerInstance(fn);
     });
+  }
+  function hydrateSharedWishlist() {
+    if (wishlistDrawer) return wishlistDrawer.hydrateSharedWishlist();
+    var s = typeof window !== "undefined" && window.location && window.location.search;
+    if (!s || !s.includes("wishlist=")) return false;
+    try {
+      if (!new URLSearchParams(s).get("wishlist")) return false;
+    } catch {
+      return false;
+    }
+    ensureWishlistDrawerLoaded()
+      .then(function (mod) {
+        if (mod) mod.hydrateSharedWishlist();
+      })
+      .catch(function () {
+        lazyLoadFail("open the shared wishlist");
+      });
+    return true;
   }
   var pendingWishOpenId = 0;
   function openWishDrawer(onOpened) {
@@ -3577,9 +3388,7 @@
       })
       .catch(function () {
         if (reqId !== pendingWishOpenId) return;
-        notifyLazyLoadError(
-          "Couldn't open your saved items right now. Please check your connection and try again."
-        );
+        lazyLoadFail("open your saved items");
       });
   }
   function closeWishDrawer() {
@@ -4031,293 +3840,51 @@
   })();
   if (shopTools) shopTools.initCustomBox();
 
-  /* ---------- Restock / Launch Alert Modal Controller ---------- */
-  function bindRestockState(state) {
-    if (!state.form) {
-      state.form = byId("restockAlertForm");
-      state.emailInput = byId("restock-email-input");
-      state.errorSpan = byId("restockEmailError");
-      state.successMsg = byId("restockSuccessMessage");
-      state.submitBtn = byId("restockSubmitBtn");
-    }
-    if (state.form && !state.formBound) {
-      state.formBound = true;
-      state.form.addEventListener("submit", (e) => {
-        handleRestockFormSubmit(e, state);
-      });
-    }
-  }
-
-  function openRestockModal(productId, state, variant, fallback) {
-    window.YL_UTILS?.hydrateDialog?.(state.modal);
-    bindRestockState(state);
-    state.lastFocusedElement = document.activeElement;
-
-    // Reset state
-    if (state.form) {
-      state.form.reset();
-      state.form.hidden = false;
-    }
-    if (state.errorSpan) {
-      state.errorSpan.textContent = "";
-      state.errorSpan.hidden = true;
-    }
-    if (state.successMsg) state.successMsg.hidden = true;
-    if (state.submitBtn) {
-      state.submitBtn.disabled = false;
-      var btnSpan = state.submitBtn.querySelector("span");
-      if (btnSpan) btnSpan.textContent = "Notify Me When in Stock";
-      else state.submitBtn.textContent = "Notify Me When in Stock";
-    }
-
-    // Find product details
-    var p = getProductMap().get(productId);
-    var chosenVariant = typeof variant === "string" ? variant.trim() : "";
-    var fallbackName = fallback && typeof fallback.name === "string" ? fallback.name.trim() : "";
-    var fallbackImage = fallback && typeof fallback.image === "string" ? fallback.image.trim() : "";
-
-    var prodIdInput = byId("restockProductId");
-    var prodNameInput = byId("restockProductNameInput");
-    var variantInput = byId("restockVariantInput");
-    var nameHeading = byId("restockProductName");
-    var badge = byId("restockProductBadge");
-    var img = byId("restockProductImg");
-
-    var productName = (p && p.name) || fallbackName || productId;
-    var productImage = (p && p.image) || fallbackImage;
-    if (prodIdInput) prodIdInput.value = productId;
-    if (prodNameInput) prodNameInput.value = productName;
-    if (variantInput) variantInput.value = chosenVariant;
-    if (nameHeading) {
-      nameHeading.textContent = chosenVariant
-        ? productName + " (" + chosenVariant + ")"
-        : productName;
-    }
-
-    if (badge) {
-      var isSoon = !chosenVariant && p && p.comingSoon;
-      badge.textContent = isSoon ? "Coming Soon" : "Sold Out";
-      badge.className = "stock-badge " + (isSoon ? "coming-soon" : "sold-out");
-    }
-
-    if (img) {
-      if (productImage) {
-        img.src = rootAbsImage(productImage);
-        img.alt = productName;
-        img.hidden = false;
-      } else {
-        img.hidden = true;
-        /* Drop the attribute rather than blanking it: src="" is invalid and
-           resolves to the current document (live audit 2026-09-02, N-1), so
-           re-opening the modal for a product with no photo would leave the
-           previous product's photo attached to a hidden element. */
-        img.removeAttribute("src");
-        img.alt = "";
-      }
-    }
-
-    if (typeof state.modal.showModal === "function") {
-      if (!state.modal.open && !state.modal.hasAttribute("open")) {
-        state.modal.showModal();
-      }
-    } else {
-      state.modal.setAttribute("open", "true");
-    }
-
-    setTimeout(function () {
-      if (state.emailInput) state.emailInput.focus();
-    }, 50);
-  }
-
-  function closeRestockModal(state) {
-    if (typeof state.modal.close === "function") {
-      state.modal.close();
-    } else {
-      state.modal.removeAttribute("open");
-    }
-    if (state.lastFocusedElement && typeof state.lastFocusedElement.focus === "function") {
-      state.lastFocusedElement.focus();
-    }
-  }
-
-  function handleRestockModalKeydown(e, state) {
-    if (e.key === "Escape") {
+  /* ---------- Restock / Launch Alert Modal (lazy-loaded assets/js/restock-modal.js) ---------- */
+  var restockModal = null;
+  var pendingRestockReqId = 0;
+  if (byId("restock-alert-modal")) {
+    document.addEventListener("click", function (e) {
+      var toggle = e.target?.closest?.(".yl-notify-toggle");
+      if (!toggle) return;
       e.preventDefault();
-      closeRestockModal(state);
-      return;
-    }
-    if (e.key === "Tab") {
-      trapDialogTabFocus(e, state.modal);
-    }
-  }
-
-  function handleRestockFormSubmit(e, state) {
-    e.preventDefault();
-
-    // Honeypot check
-    var hp = byId("restock-hp-field");
-    if (hp && hp.value.trim() !== "") {
-      state.form.hidden = true;
-      if (state.successMsg) state.successMsg.hidden = false;
-      focusElementFallback(
-        [byId("restockDoneBtn"), state.successMsg, byId("closeRestockModalBtn")],
-        true
-      );
-      return;
-    }
-
-    var email = state.emailInput ? state.emailInput.value.trim() : "";
-    var emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    if (!email || !emailPattern.test(email)) {
-      if (state.errorSpan) {
-        state.errorSpan.textContent = "Please enter a valid email address.";
-        state.errorSpan.hidden = false;
-      }
-      if (state.emailInput) {
-        state.emailInput.setAttribute("aria-invalid", "true");
-        state.emailInput.setAttribute("aria-describedby", "restockEmailError");
-        state.emailInput.focus();
-      }
-      return;
-    }
-    if (state.errorSpan) state.errorSpan.hidden = true;
-    if (state.emailInput) state.emailInput.removeAttribute("aria-invalid");
-
-    /* The signup goes to the shop's own Worker (POST /api/restock): it tells
-       the owner and stores the address so the hourly job can email the
-       shopper itself when the product is back. Formspree was the old sink
-       and never fed that job. */
-    var restockEndpoint = "/api/restock";
-    if (!restockEndpoint) {
-      showFormFallback(
-        state.form,
-        "Restock alerts aren't connected yet -- you haven't been added to a list. Email us and we'll tell you when it lands: ",
-        "shop@yallternativeliving.com"
-      );
-      return;
-    }
-
-    if (state.submitBtn) {
-      state.submitBtn.disabled = true;
-      var btnSpan = state.submitBtn.querySelector("span");
-      if (btnSpan) btnSpan.textContent = "Saving…";
-      else state.submitBtn.textContent = "Saving…";
-    }
-
-    var restoreRestockBtn = function () {
-      if (!state.submitBtn) return;
-      state.submitBtn.disabled = false;
-      var btnSpan = state.submitBtn.querySelector("span");
-      if (btnSpan) btnSpan.textContent = "Notify Me When in Stock";
-      else state.submitBtn.textContent = "Notify Me When in Stock";
-    };
-
-    var restockPayload = {};
-    new FormData(state.form).forEach((value, key) => {
-      restockPayload[key] = typeof value === "string" ? value : "";
-    });
-    var restockToken = restockPayload["cf-turnstile-response"]
-      ? Promise.resolve(restockPayload["cf-turnstile-response"])
-      : waitForFormTurnstile(state.form);
-    restockToken
-      .then((restockTs) => {
-        if (restockTs) restockPayload["cf-turnstile-response"] = restockTs;
-        return callFetchWithTimeoutJson(restockEndpoint, {
-          method: "POST",
-          headers: { "Content-Type": "application/json", Accept: "application/json" },
-          body: JSON.stringify(restockPayload)
-        });
-      })
-      .then(function (result) {
-        var body = result.isJson ? result.data : null;
-        if (result.ok && body && body.success === true) {
-          var oldFallback = state.form.querySelector(".form-fallback-note");
-          if (oldFallback) oldFallback.remove();
-          resetFormTurnstile(state.form);
-          state.form.hidden = true;
-          if (state.successMsg) state.successMsg.hidden = false;
-          focusElementFallback(
-            [byId("restockDoneBtn"), state.successMsg, byId("closeRestockModalBtn")],
-            true
-          );
-          /* Restock Alert: fires only on a real, confirmed /api/restock submit --
-             never on the honeypot's fake-success branch above, and never when
-             the endpoint isn't configured (handled by the early return above
-             this fetch). */
-          if (typeof window.plausible === "function") {
-            var prodIdInput = byId("restockProductId");
-            window.plausible("Restock Alert", {
-              props: { product: prodIdInput ? prodIdInput.value : "unknown" }
-            });
-          }
-        } else {
-          resetFormTurnstile(state.form);
-          restoreRestockBtn();
-          var serverError = body && typeof body.error === "string" ? body.error.trim() : "";
-          showFormFallback(
-            state.form,
-            serverError || "That didn't go through. Please email us instead: ",
-            "shop@yallternativeliving.com"
-          );
-        }
-      })
-      .catch(() => {
-        resetFormTurnstile(state.form);
-        restoreRestockBtn();
-        showFormFallback(
-          state.form,
-          "That didn't go through. Please email us instead: ",
-          "shop@yallternativeliving.com"
-        );
-      });
-  }
-
-  function setupRestockAlertModalTriggers(state) {
-    document.addEventListener("click", (e) => {
-      var toggle = e.target.closest(".yl-notify-toggle");
-      if (toggle) {
-        e.preventDefault();
-        var productId = toggle.getAttribute("data-notify-for");
-        var variant = toggle.getAttribute("data-notify-variant") || "";
-        var fallback = {
-          name: toggle.getAttribute("data-notify-name") || "",
-          image: toggle.getAttribute("data-notify-image") || ""
-        };
-        if (productId) openRestockModal(productId, state, variant, fallback);
+      var productId = toggle.getAttribute("data-notify-for");
+      if (!productId) return;
+      var variant = toggle.getAttribute("data-notify-variant") || "";
+      var fallback = {
+        name: toggle.getAttribute("data-notify-name") || "",
+        image: toggle.getAttribute("data-notify-image") || ""
+      };
+      var opener = document.activeElement || toggle;
+      if (restockModal) {
+        restockModal.open(productId, variant, fallback, opener);
         return;
       }
-
-      var closeBtn = e.target.closest(
-        '#closeRestockModalBtn, [data-action="close-restock-modal"], #restockDoneBtn'
-      );
-      if (closeBtn) {
-        e.preventDefault();
-        closeRestockModal(state);
-      }
+      var reqId = ++pendingRestockReqId;
+      loadLazyModule("restock-modal", "YL_RESTOCK_MODAL")
+        .then(function (fn) {
+          if (!restockModal && typeof fn === "function") {
+            restockModal = fn({
+              byId: byId,
+              getProductMap: getProductMap,
+              rootAbsImage: rootAbsImage,
+              trapDialogTabFocus: trapDialogTabFocus,
+              focusElementFallback: focusElementFallback,
+              showFormFallback: showFormFallback,
+              waitForFormTurnstile: waitForFormTurnstile,
+              resetFormTurnstile: resetFormTurnstile,
+              callFetchWithTimeoutJson: callFetchWithTimeoutJson
+            });
+          }
+          if (restockModal && reqId === pendingRestockReqId) {
+            restockModal.open(productId, variant, fallback, opener);
+          }
+        })
+        .catch(function () {
+          if (reqId === pendingRestockReqId) lazyLoadFail("open restock alerts");
+        });
     });
-
-    state.modal.addEventListener("click", (e) => {
-      if (e.target === state.modal) {
-        closeRestockModal(state);
-      }
-    });
-
-    state.modal.addEventListener("keydown", (e) => {
-      handleRestockModalKeydown(e, state);
-    });
-
-    bindRestockState(state);
   }
-
-  function initRestockAlertModal() {
-    var modal = byId("restock-alert-modal");
-    if (!modal) return;
-
-    var state = { modal: modal, lastFocusedElement: null };
-
-    setupRestockAlertModalTriggers(state);
-  }
-  initRestockAlertModal();
 
   /* Left/Right on a gallery dot moves to its neighbour and shows that photo.
      The strip is one tab stop (roving tabindex, see cardGalleryHTML), so the
@@ -4644,268 +4211,44 @@
     );
   }
 
-  /* ==================== MEDICAL-QUERY ROUTER ====================
-     Somebody types "psoriasis" into a shop that sells body butter. Three things
-     could happen, and the legal brief of 2026-09-04 (section 7(c)) picks the
-     third:
-
-       1. zero results -- loses the shopper and teaches her nothing;
-       2. silent routing to products -- which is the disease-to-product mapping
-          the EU treats as advertising (Case C-657/11, where the court held that
-          it is "irrelevant" that the words are invisible to the user);
-       3. recognise the word, match on NOTHING, and answer with a fixed note
-          that says we make comfort products and not medicines, above a link to
-          a cosmetically-named shelf.
-
-     The note is not a disclaimer curing a claim -- that would fail FTC's
-     net-impression test. It works only because there is no claim to cure: no
-     product, tile, filter label, URL or published keyword anywhere on this site
-     says a disease word. Keep it that way and the note reads as what it is, an
-     affirmative denial of intended use under 21 CFR 201.128.
-
-     Three implementation rules, all of them load-bearing:
-
-       - the note renders INLINE, above the results, never behind a link, a
-         tooltip or an accordion. FTC's Health Products Compliance Guidance says
-         hyperlinked disclosures are avoidable, and 16 CFR 465.1(c)(4) says a
-         disclosure is not clear and conspicuous if the reader must click or
-         hover to see it;
-       - the words are RECOGNISED, never PRESENTED. The list comes from
-         window.YL_SEARCH_INDEX.medicalQueryTerms (built from
-         scripts/lib/search-enrichment-rules.js) and is rendered nowhere: no
-         chips, no suggestions, no "did you mean". Presenting them is MHRA
-         Appendix 9's "lists of adverse medical conditions which take a consumer
-         to a page displaying a product", which is the one thing this must never
-         become;
-       - the shopper's own words still work. Only the medical tokens are taken
-         out of the matching query, so "wound salve" still finds the salves on
-         "salve" and "cure for itchy skin" still finds everything "itchy skin"
-         finds. A query that was ONLY medical words matches nothing at all --
-         see the guard in render(), because an empty query otherwise means
-         "match everything".
-
-     Nothing here echoes what was typed back into the page. The word stays in
-     the input, where the shopper put it, and reaches no rendered label. */
-  var MEDICAL_NOTE_LEDE =
-    "We make comfort products, not medicines \u2014 nothing here is meant to diagnose, treat, cure or prevent anything.";
-
-  /* Which cosmetically-named shelf a recognised word points at. The shelf names
-     and hrefs are the shop's own concern vocabulary (assets/data/products.json
-     -> concerns), never a condition name, and the link text is always the same
-     three words. A term that is on the router's list but in none of these
-     groups still gets the note; it just lands on the shop's concern row, which
-     is why an addition to the word list can never silently lose its note. */
-  var MEDICAL_QUERY_SHELVES = [
-    {
-      concern: "dry-skin",
-      invitation: "If you're looking for something kind to dry, rough skin, ",
-      i18nKey: "search.medicalInviteDrySkin",
-      terms: [
-        "eczema",
-        "psoriasis",
-        "dermatitis",
-        "rosacea",
-        "acne",
-        "wound",
-        "infection",
-        "antibacterial",
-        "antiseptic",
-        "antifungal"
-      ]
-    },
-    {
-      concern: "sleep-relaxation",
-      invitation: "If you're looking for something kind to a wind-down evening, ",
-      i18nKey: "search.medicalInviteSleep",
-      terms: ["insomnia", "anxiety"]
-    },
-    {
-      concern: "sore-muscles",
-      invitation: "If you're looking for something kind to a body that worked hard today, ",
-      i18nKey: "search.medicalInviteSoreMuscles",
-      terms: ["pain", "inflammation", "anti-inflammatory", "arthritis", "migraine"]
-    },
-    {
-      concern: "outdoor-defense",
-      invitation: "If you're looking for something kind to porch nights and trail days, ",
-      i18nKey: "search.medicalInviteOutdoor",
-      /* The pests joined repel/repellent on 2026-09-04. The invitation is
-         unchanged and stays unchanged on purpose: it is product-independent by
-         design, it names a porch and a trail rather than anything that repels
-         anything, and a shelf whose wording moves with its word list is a
-         shelf that can drift into a claim. */
-      terms: [
-        "repel",
-        "repellent",
-        "mosquito",
-        "mosquitos",
-        "mosquitoes",
-        "tick",
-        "ticks",
-        "bite",
-        "bites"
-      ]
+  /* ==================== MEDICAL-QUERY ROUTER (lazy-loaded assets/js/medical-query-router.js) ==================== */
+  var medicalQueryRouter = null;
+  function ensureMedicalQueryRouterInstance(fn) {
+    if (!medicalQueryRouter && typeof fn === "function") {
+      medicalQueryRouter = fn({ byId: byId, rootAbsLink: rootAbsLink });
     }
-  ];
-
-  /* The fallback: the verbatim wording from the brief, pointing at the shop's
-     concern row rather than at any one shelf. */
-  var MEDICAL_QUERY_DEFAULT_SHELF = {
-    concern: null,
-    invitation: "If you're looking for something kind to dry, rough skin, ",
-    i18nKey: "search.medicalInviteDrySkin",
-    href: "shop.html#shop-catalog"
-  };
-
-  function medicalQueryTerms() {
-    var index = (typeof window !== "undefined" && window.YL_SEARCH_INDEX) || null;
-    return index && Array.isArray(index.medicalQueryTerms) ? index.medicalQueryTerms : [];
+    return medicalQueryRouter;
   }
-
-  /* The same normal form both search surfaces tokenize with: lower case,
-     everything that is not a letter or a digit becomes a gap. "Anti-Inflammatory"
-     and "anti inflammatory" therefore land on the same two tokens, which is how
-     a multi-word entry in the list matches a phrase a shopper typed. */
-  function medicalTokens(raw) {
-    return String(raw === undefined || raw === null ? "" : raw)
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, " ")
-      .trim()
-      .split(" ")
-      .filter(Boolean);
+  if (typeof window !== "undefined" && window.YL_MEDICAL_QUERY_ROUTER) {
+    ensureMedicalQueryRouterInstance(window.YL_MEDICAL_QUERY_ROUTER);
+  } else if (cjsReq) {
+    ensureMedicalQueryRouterInstance(cjsReq("./medical-query-router.js"));
   }
-
-  /**
-   * Recognise a medical query, and say what to do about it.
-   *
-   * @param {string} rawQuery what the shopper typed, untouched.
-   * @return {?{terms: !Array<string>, strippedQuery: string, href: string,
-   *            invitation: string, concern: ?string}} null when the query is an
-   *     ordinary one -- the overwhelmingly common case, and the one that must
-   *     cost nothing.
-   */
-  function medicalQueryRoute(rawQuery) {
-    var list = medicalQueryTerms();
-    if (!list.length) return null;
-    var tokens = medicalTokens(rawQuery);
-    if (!tokens.length) return null;
-    /* Two or more words of a product's own name ("Y'all Heal Now") ask for
-       that product, not for a treatment. One word alone still routes. */
-    var asName = " " + tokens.join(" ") + " ";
-    if (
-      tokens.length > 1 &&
-      ((window.YL_PRODUCTS && window.YL_PRODUCTS.products) || []).some((p) => {
-        return p && (" " + medicalTokens(p.name).join(" ") + " ").includes(asName);
+  function ensureMedicalQueryRouterLoaded() {
+    if (medicalQueryRouter) return Promise.resolve(medicalQueryRouter);
+    return loadLazyModule("medical-query-router", "YL_MEDICAL_QUERY_ROUTER")
+      .then(function (fn) {
+        return ensureMedicalQueryRouterInstance(fn);
       })
-    ) {
-      return null;
-    }
-
-    var covered = new Array(tokens.length);
-    var found = [];
-    list.forEach((term) => {
-      var needle = medicalTokens(term);
-      if (!needle.length || needle.length > tokens.length) return;
-      for (var i = 0; i + needle.length <= tokens.length; i++) {
-        var hit = true;
-        for (var j = 0; j < needle.length; j++) {
-          if (tokens[i + j] !== needle[j]) {
-            hit = false;
-            break;
-          }
-        }
-        if (!hit) continue;
-        if (!found.includes(term)) found.push(term);
-        for (var k = 0; k < needle.length; k++) covered[i + k] = true;
-      }
-    });
-    if (!found.length) return null;
-
-    var remaining = tokens.filter((_t, i) => {
-      return !covered[i];
-    });
-
-    var shelf = null;
-    MEDICAL_QUERY_SHELVES.forEach(function (candidate) {
-      if (shelf) return;
-      var match = candidate.terms.some((term) => {
-        return found.includes(term);
+      .catch(function (err) {
+        lazyLoadFail("load search helpers");
+        throw err;
       });
-      if (match) shelf = candidate;
-    });
-
-    return {
-      terms: found,
-      strippedQuery: remaining.join(" "),
-      concern: shelf ? shelf.concern : MEDICAL_QUERY_DEFAULT_SHELF.concern,
-      invitation: shelf ? shelf.invitation : MEDICAL_QUERY_DEFAULT_SHELF.invitation,
-      i18nKey: shelf ? shelf.i18nKey : MEDICAL_QUERY_DEFAULT_SHELF.i18nKey,
-      href: shelf ? "shop.html?concern=" + shelf.concern : MEDICAL_QUERY_DEFAULT_SHELF.href
-    };
   }
-
-  /* The note's markup. One <p>, plain text, one link whose text is never a
-     condition name and whose href never carries one either. */
+  function medicalQueryTerms() {
+    return medicalQueryRouter ? medicalQueryRouter.medicalQueryTerms() : [];
+  }
+  function medicalQueryRoute(rawQuery) {
+    return medicalQueryRouter ? medicalQueryRouter.medicalQueryRoute(rawQuery) : null;
+  }
   function medicalNoteHtml(route) {
-    var inviteText = String((route && route.invitation) || "").trim();
-    var inviteKey = (route && route.i18nKey) || MEDICAL_QUERY_DEFAULT_SHELF.i18nKey;
-    return (
-      '<p class="yl-medical-note-text">' +
-      '<span data-i18n="search.medicalNoteLede">' +
-      MEDICAL_NOTE_LEDE +
-      "</span> " +
-      '<span data-i18n="' +
-      inviteKey +
-      '">' +
-      inviteText +
-      '</span> <a class="yl-medical-note-link" data-i18n="search.medicalStartHere" href="' +
-      rootAbsLink(route.href) +
-      '">start here</a>.</p>'
-    );
+    return medicalQueryRouter ? medicalQueryRouter.medicalNoteHtml(route) : "";
   }
-
-  /**
-   * Put the note above `anchorEl`, or take it away again. The host element is
-   * created once and then emptied -- never hidden behind anything, never
-   * collapsed, and never a sibling the reader has to open.
-   */
   function renderMedicalNote(anchorEl, route, id) {
-    if (!anchorEl || !anchorEl.parentNode) return null;
-    var host = byId(id);
-    if (!host) {
-      if (!route) return null;
-      host = document.createElement("div");
-      host.id = id;
-      host.className = "yl-medical-note";
-      host.setAttribute("role", "status");
-      anchorEl.parentNode.insertBefore(host, anchorEl);
-    }
-    host.innerHTML = route ? medicalNoteHtml(route) : "";
-    host.hidden = !route;
-    return host;
+    return medicalQueryRouter ? medicalQueryRouter.renderMedicalNote(anchorEl, route, id) : null;
   }
-
-  /* A results view that answers a medical query must not be indexable: the
-     query stays in ?q= / the input and never becomes a route, and this keeps a
-     crawler that renders JS from filing the rendered page under the word. Two
-     independent callers (the shop grid and the search modal) can each ask for
-     it, so the meta goes away only when neither wants it. */
-  var medicalNoindexWanted = { shop: false, search: false };
-
   function setMedicalNoindex(source, wanted) {
-    if (typeof document === "undefined" || !document.head) return;
-    medicalNoindexWanted[source] = !!wanted;
-    var any = medicalNoindexWanted.shop || medicalNoindexWanted.search;
-    var tag = document.head.querySelector("meta[data-yl-medical-noindex]");
-    if (any && !tag) {
-      tag = document.createElement("meta");
-      tag.setAttribute("name", "robots");
-      tag.setAttribute("content", "noindex");
-      tag.setAttribute("data-yl-medical-noindex", "");
-      document.head.appendChild(tag);
-    } else if (!any && tag) {
-      tag.parentNode.removeChild(tag);
-    }
+    if (medicalQueryRouter) medicalQueryRouter.setMedicalNoindex(source, wanted);
   }
 
   /* ---------- Shop: render products from products.json + filter/sort ---------- */
@@ -6205,6 +5548,10 @@
       ensureGlobalSearchLoaded: ensureGlobalSearchLoaded,
       hasGlobalSearch: function () {
         return !!globalSearch;
+      },
+      ensureMedicalQueryRouterLoaded: ensureMedicalQueryRouterLoaded,
+      hasMedicalQueryRouter: function () {
+        return !!medicalQueryRouter;
       },
       filterBundlesList: filterBundlesList,
       getActiveVariantForWishBtn: getActiveVariantForWishBtn,
@@ -7811,7 +7158,8 @@
   /* ==================== GLOBAL SEARCH SUITE (lazy-loaded assets/js/global-search.js) ==================== */
 
   function ensureSearchIndexLoaded() {
-    if (typeof window !== "undefined" && window.YL_SEARCH_INDEX) {
+    var hasIdx = typeof window !== "undefined" && !!window.YL_SEARCH_INDEX;
+    if (hasIdx && medicalQueryRouter) {
       if (globalSearch) globalSearch.onIndexLoaded(window.YL_SEARCH_INDEX);
       return Promise.resolve(window.YL_SEARCH_INDEX);
     }
@@ -7819,35 +7167,49 @@
       return Promise.resolve(getSearchIndex());
     }
     if (searchIndexLoadPromise) return searchIndexLoadPromise;
-    searchIndexLoadPromise = new Promise(function (resolve) {
-      var existing =
-        typeof document.querySelector === "function" ? qs('script[src*="search-data.js"]') : null;
-      var finish = function () {
-        if (typeof window !== "undefined" && window.YL_SEARCH_INDEX) {
-          if (globalSearch) globalSearch.onIndexLoaded(window.YL_SEARCH_INDEX);
-          resolve(window.YL_SEARCH_INDEX);
-        } else {
-          resolve(getSearchIndex());
-        }
-      };
-      if (existing) {
-        existing.addEventListener("load", finish, { once: true });
-        existing.addEventListener("error", finish, { once: true });
-        return;
+    var idxPromise = hasIdx
+      ? Promise.resolve(window.YL_SEARCH_INDEX)
+      : new Promise(function (resolve) {
+          var existing =
+            typeof document.querySelector === "function"
+              ? qs('script[src*="search-data.js"]')
+              : null;
+          var finish = function () {
+            resolve(
+              typeof window !== "undefined" && window.YL_SEARCH_INDEX
+                ? window.YL_SEARCH_INDEX
+                : getSearchIndex()
+            );
+          };
+          if (existing) {
+            existing.addEventListener("load", finish, { once: true });
+            existing.addEventListener("error", finish, { once: true });
+            return;
+          }
+          var s = document.createElement("script");
+          s.src = "/assets/js/search-data.js?v=2.0";
+          s.async = true;
+          s.addEventListener("load", finish, { once: true });
+          s.addEventListener(
+            "error",
+            function () {
+              resolve(getSearchIndex());
+            },
+            { once: true }
+          );
+          (document.head || document.body || document.documentElement).appendChild(s);
+        });
+    var medPromise = ensureMedicalQueryRouterLoaded().catch(function () {
+      return null;
+    });
+    searchIndexLoadPromise = Promise.all([idxPromise, medPromise]).then(function (res) {
+      if (!(typeof window !== "undefined" && window.YL_SEARCH_INDEX) || !medicalQueryRouter) {
+        searchIndexLoadPromise = null;
       }
-      var s = document.createElement("script");
-      s.src = "/assets/js/search-data.js?v=2.0";
-      s.async = true;
-      s.addEventListener("load", finish, { once: true });
-      s.addEventListener(
-        "error",
-        function () {
-          searchIndexLoadPromise = null;
-          resolve(getSearchIndex());
-        },
-        { once: true }
-      );
-      (document.head || document.body || document.documentElement).appendChild(s);
+      if (typeof window !== "undefined" && window.YL_SEARCH_INDEX && globalSearch) {
+        globalSearch.onIndexLoaded(window.YL_SEARCH_INDEX);
+      }
+      return res[0];
     });
     return searchIndexLoadPromise;
   }
@@ -7882,6 +7244,9 @@
         medicalQueryRoute: medicalQueryRoute,
         renderMedicalNote: renderMedicalNote,
         setMedicalNoindex: setMedicalNoindex,
+        hasMedicalQueryRouter: function () {
+          return !!medicalQueryRouter;
+        },
         stockListeners: stockListeners,
         closeWishDrawer: closeWishDrawer,
         trapDialogTabFocus: trapDialogTabFocus
@@ -7958,9 +7323,7 @@
         })
         .catch(function () {
           pendingSearchAction = null;
-          notifyLazyLoadError(
-            "Couldn't load search right now. Please check your connection and try again."
-          );
+          lazyLoadFail("load search");
         });
     };
 
@@ -8509,13 +7872,13 @@
       labelStartClock: labelStartClock,
       toggleWish: toggleWish,
       isWished: isWished,
-      generateShareWishlistUrl: generateShareWishlistUrl,
-      parseSharedWishlistParam: parseSharedWishlistParam,
+      generateShareWishlistUrl: wishlistDrawer ? wishlistDrawer.generateShareWishlistUrl : null,
+      parseSharedWishlistParam: wishlistDrawer ? wishlistDrawer.parseSharedWishlistParam : null,
       hydrateSharedWishlist: hydrateSharedWishlist,
-      saveAllSharedWishlist: saveAllSharedWishlist,
-      undoSaveAllSharedWishlist: undoSaveAllSharedWishlist,
-      dismissSharedWishlist: dismissSharedWishlist,
-      saveOneSharedWishlistItem: saveOneSharedWishlistItem,
+      saveAllSharedWishlist: wishlistDrawer ? wishlistDrawer.saveAllSharedWishlist : null,
+      undoSaveAllSharedWishlist: wishlistDrawer ? wishlistDrawer.undoSaveAllSharedWishlist : null,
+      dismissSharedWishlist: wishlistDrawer ? wishlistDrawer.dismissSharedWishlist : null,
+      saveOneSharedWishlistItem: wishlistDrawer ? wishlistDrawer.saveOneSharedWishlistItem : null,
       currentTheme: currentTheme,
       renderWishDrawer: renderWishDrawer,
       buildWishlistCartLines: wishlistDrawer ? wishlistDrawer.buildWishlistCartLines : null,
@@ -8587,7 +7950,7 @@
       searchGlobal: globalSearch ? globalSearch.searchGlobal : null,
       medicalQueryRoute: medicalQueryRoute,
       medicalNoteHtml: medicalNoteHtml,
-      MEDICAL_NOTE_LEDE: MEDICAL_NOTE_LEDE,
+      MEDICAL_NOTE_LEDE: medicalQueryRouter ? medicalQueryRouter.MEDICAL_NOTE_LEDE : "",
       tokenizeQuery: globalSearch ? globalSearch.tokenizeQuery : null,
       normalizeSearchDiacritics: normalizeSearchDiacritics,
       damerauLevenshtein: damerauLevenshtein,
@@ -8647,10 +8010,7 @@
       _resetState: function () {
         wishCache = null;
         wishSet = null;
-        sharedWishlist = [];
-        sharedWishlistMeta = null;
-        wishUndoState = null;
-        wishStatusMessage = "";
+        if (wishlistDrawer && wishlistDrawer._reset) wishlistDrawer._reset();
         cachedTheme = null;
         utils?.resetProductMapCache?.();
         if (globalSearch && globalSearch._reset) globalSearch._reset();

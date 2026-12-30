@@ -1073,6 +1073,7 @@ function checkBrowserAnalyticsParity(root, { ok, fail }) {
     "assets/js/pdp-engine.js",
     "assets/js/shop-tools.js",
     "assets/js/apothecary-quiz.js",
+    "assets/js/restock-modal.js",
     "assets/js/thank-you.js",
     "assets/js/translator.js"
   ];
@@ -2597,7 +2598,7 @@ function checkTestInfraParity(root, { ok, fail }) {
   const docPath = "TEST_INFRA.md";
   const lazyTestPath = "scripts/translator-lazy-locales.browser.test.js";
   const i18nNewPath = "scripts/i18n-new-strings.js";
-  const mainPath = "assets/js/main.js";
+  const mainPath = "assets/js/medical-query-router.js";
   const esLocalePath = "assets/js/locales/es.js";
   const searchEnrichTestPath = "scripts/search-enrich.test.js";
   const claimsReviewTestPath = "scripts/claims-review.test.js";

@@ -1576,7 +1576,7 @@
     {
       "key": "form.emailInstead",
       "text": "That didn't go through. Please email us instead:",
-      "source": "assets/js/main.js",
+      "source": "assets/js/restock-modal.js",
       "verify": [
         "That didn't go through. Please email us instead:"
       ],
@@ -3789,7 +3789,7 @@
     {
       "key": "search.medicalInviteDrySkin",
       "text": "If you're looking for something kind to dry, rough skin,",
-      "source": "assets/js/main.js",
+      "source": "assets/js/medical-query-router.js",
       "verify": [
         "If you're looking for something kind to dry, rough skin, ",
         "search.medicalInviteDrySkin"
@@ -3799,7 +3799,7 @@
     {
       "key": "search.medicalInviteOutdoor",
       "text": "If you're looking for something kind to porch nights and trail days,",
-      "source": "assets/js/main.js",
+      "source": "assets/js/medical-query-router.js",
       "verify": [
         "If you're looking for something kind to porch nights and trail days, ",
         "search.medicalInviteOutdoor"
@@ -3809,7 +3809,7 @@
     {
       "key": "search.medicalInviteSleep",
       "text": "If you're looking for something kind to a wind-down evening,",
-      "source": "assets/js/main.js",
+      "source": "assets/js/medical-query-router.js",
       "verify": [
         "If you're looking for something kind to a wind-down evening, ",
         "search.medicalInviteSleep"
@@ -3819,7 +3819,7 @@
     {
       "key": "search.medicalInviteSoreMuscles",
       "text": "If you're looking for something kind to a body that worked hard today,",
-      "source": "assets/js/main.js",
+      "source": "assets/js/medical-query-router.js",
       "verify": [
         "If you're looking for something kind to a body that worked hard today, ",
         "search.medicalInviteSoreMuscles"
@@ -3829,7 +3829,7 @@
     {
       "key": "search.medicalNoteLede",
       "text": "We make comfort products, not medicines — nothing here is meant to diagnose, treat, cure or prevent anything.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/medical-query-router.js",
       "verify": [
         "We make comfort products, not medicines",
         "nothing here is meant to diagnose, treat, cure or prevent anything.",
@@ -3840,7 +3840,7 @@
     {
       "key": "search.medicalStartHere",
       "text": "start here",
-      "source": "assets/js/main.js",
+      "source": "assets/js/medical-query-router.js",
       "verify": [
         "data-i18n=\"search.medicalStartHere\"",
         ">start here</a>"
@@ -6186,7 +6186,7 @@
     {
       "key": "tpl.wishSavedItem",
       "text": "Saved {product} to your list.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/wishlist-drawer.js",
       "verify": [
         "tpl.wishSavedItem"
       ]
@@ -6448,7 +6448,7 @@
     {
       "key": "wish.restoredList",
       "text": "Restored your saved list.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/wishlist-drawer.js",
       "verify": [
         "wish.restoredList"
       ]
@@ -6456,7 +6456,7 @@
     {
       "key": "wish.save",
       "text": "Save",
-      "source": "assets/js/main.js",
+      "source": "assets/js/wishlist-drawer.js",
       "verify": [
         "wish.save"
       ]
@@ -6472,7 +6472,7 @@
     {
       "key": "wish.savedItemFallback",
       "text": "Saved item to your list.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/wishlist-drawer.js",
       "verify": [
         "wish.savedItemFallback"
       ]
