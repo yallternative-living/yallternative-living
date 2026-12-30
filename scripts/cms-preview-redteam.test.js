@@ -7335,6 +7335,45 @@ runTest(
 );
 
 runTest(
+  "ContentPreview omitted-flag defaults match all 27 boolean defaults in admin/config.yml",
+  () => {
+    const cfg = yaml.load(fs.readFileSync(path.join(__dirname, "../admin/config.yml"), "utf8"));
+    const contentSingleton = (cfg.singletons || []).find((s) => s && s.name === "content");
+    const siteField = (contentSingleton.fields || []).find((f) => f && f.name === "site");
+    const schemaFlagFields = (siteField.fields || []).filter(
+      (f) => f && (f.name.startsWith("enable") || f.name === "showLiveStock")
+    );
+    assert.strictEqual(
+      schemaFlagFields.length,
+      27,
+      `Expected 27 boolean site flags in admin/config.yml, got ${schemaFlagFields.length}`
+    );
+
+    const vdomOmitted = new ContentPreview({ entry: { data: { site: {} } } }).render();
+    schemaFlagFields.forEach((field) => {
+      const expectedOn = field.default === true;
+      const nodes = findNodesByProp(vdomOmitted, "data-flag-key", field.name);
+      assert.strictEqual(
+        nodes.length,
+        1,
+        `ContentPreview must render switch pill for '${field.name}' when omitted`
+      );
+      assert.strictEqual(
+        nodes[0].props["data-flag-on"],
+        expectedOn ? "true" : "false",
+        `Omitted '${field.name}' must default to ${expectedOn} matching admin/config.yml`
+      );
+      const isMuted = String(nodes[0].props.className || "").includes("is-muted");
+      assert.strictEqual(
+        isMuted,
+        !expectedOn,
+        `Omitted '${field.name}' muted class must match default ${expectedOn}`
+      );
+    });
+  }
+);
+
+runTest(
   "ReviewsPreview computes full-list stats past 40 reviews and renders singular/plural truncation note",
   () => {
     // 40 five-star newer reviews + 5 one-star older reviews => 205 / 45 = 4.555... => "4.6"
@@ -7395,6 +7434,71 @@ runTest(
       findNodesByClass(vdom40, "cms-review-archive-note").length,
       0,
       "40-review fixture must not render a truncation note"
+    );
+  }
+);
+
+runTest(
+  "ContentPreview renders off-state status banner on Journal Page when enableJournal is false or omitted and hides it when true",
+  () => {
+    const journalCopy = {
+      title: "Apothecary Journal",
+      lede: "Stories from the kitchen.",
+      backLabel: "← Back to Journal"
+    };
+
+    for (const [label, site] of [
+      ["omitted", {}],
+      ["false", { enableJournal: false }]
+    ]) {
+      const vdom = new ContentPreview({
+        entry: { data: { site, journal: journalCopy } }
+      }).render();
+      const journalSections = findNodesByProp(vdom, "data-content-section", "journal");
+      assert.strictEqual(
+        journalSections.length,
+        1,
+        `ContentPreview must keep [data-content-section='journal'] when enableJournal is ${label}`
+      );
+      const banners = findNodesByClass(journalSections[0], "cms-banner-draft");
+      assert.strictEqual(
+        banners.length,
+        1,
+        `Journal Page card must show off-state .cms-banner-draft banner when enableJournal is ${label}`
+      );
+      assert.strictEqual(
+        banners[0].props.role,
+        "status",
+        "Journal off-state banner must use role='status'"
+      );
+      assert(
+        String(banners[0].props.className || "").includes("cms-banner-bar"),
+        "Journal off-state banner must reuse .cms-banner-bar"
+      );
+      const bannerText = extractText(banners[0]);
+      assert(
+        bannerText.includes("Site · Show the Journal (blog)") &&
+          bannerText.includes("RSS feed") &&
+          !bannerText.includes("enableJournal") &&
+          !bannerText.includes("content.json"),
+        "Journal off-state banner must use plain-English on-screen labels without raw developer keys"
+      );
+    }
+
+    const vdomOn = new ContentPreview({
+      entry: { data: { site: { enableJournal: true }, journal: journalCopy } }
+    }).render();
+    const journalSectionsOn = findNodesByProp(vdomOn, "data-content-section", "journal");
+    assert.strictEqual(
+      journalSectionsOn.length,
+      1,
+      "ContentPreview must render [data-content-section='journal'] when enableJournal is true"
+    );
+    const bannersOn = findNodesByClass(journalSectionsOn[0], "cms-banner-draft");
+    assert.strictEqual(
+      bannersOn.length,
+      0,
+      "Journal Page card must omit off-state banner when enableJournal is true"
     );
   }
 );

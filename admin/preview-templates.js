@@ -3474,7 +3474,7 @@
       title: "Sitewide & Content",
       flags: [
         { key: "enableLiveChat", label: "Live Chat (Tawk.to)", defaultOn: false },
-        { key: "enableJournal", label: "Journal (Blog)" },
+        { key: "enableJournal", label: "Journal (Blog)", defaultOn: false },
         { key: "enableSocialFeed", label: "Social Feed" },
         { key: "enableCountdownTicker", label: "Event Countdown" },
         { key: "enableDispatchCountdown", label: "Shipping Cutoff", defaultOn: false },
@@ -4482,7 +4482,17 @@
     );
   }
 
-  function renderContentJournalSection(journal) {
+  function renderContentJournalSection(journal, site) {
+    var siteObj = safeObj(site);
+    var journalOn = isSiteFlagOn(siteObj, { key: "enableJournal", defaultOn: false });
+    var disabledBannerEl = !journalOn
+      ? hDiv(
+          { className: "cms-banner-bar cms-banner-draft", role: "status" },
+          h("strong", null, "Journal is turned off — "),
+          "The Journal page, posts, navigation link, and RSS feed stay hidden until Site · Show the Journal (blog) is enabled under Switches & branding."
+        )
+      : null;
+
     var navLabels = [
       safeString(journal.backLabel),
       safeString(journal.newerLabel),
@@ -4495,6 +4505,7 @@
         title: safeString(journal.title, "Journal"),
         props: { "data-content-section": "journal" }
       },
+      disabledBannerEl,
       safeString(journal.lede) ? hP("cms-hero-sub", safeString(journal.lede)) : null,
       navLabels.length > 0
         ? hDiv(
@@ -4734,7 +4745,9 @@
           show("orders") ? renderContentOrdersSection(safeObj(data.orders)) : null,
           show("contact") ? renderContentContactSection(safeObj(data.contact), getAsset) : null,
           show("faq") ? renderContentFaqSection(safeObj(data.faq)) : null,
-          show("journal") ? renderContentJournalSection(safeObj(data.journal)) : null,
+          show("journal")
+            ? renderContentJournalSection(safeObj(data.journal), safeObj(data.site))
+            : null,
           show("search") ? renderContentSearchSection(safeObj(data.search)) : null,
           show("legal") ? renderContentLegalSection(safeObj(data.legal)) : null
         )

@@ -78,9 +78,14 @@
   var EXPIRED_SESSION_MESSAGE =
     "Your GitHub sign-in expired. Click Session expired to sign in again.";
 
+  var SHOP_AND_PAGES_TOOLTIP_WITH_JOURNAL =
+    "Edit products, journal posts, markets, reviews, and site settings.";
+  var SHOP_AND_PAGES_TOOLTIP_WITHOUT_JOURNAL =
+    "Edit products, markets, reviews, and site settings.";
+
   var TOOLTIP_BY_LABEL = {
     Save: "Saves your edit. Waits 3 min to batch together, then takes ~5–10 min to go live — or tap 'Publish Now' to push live right away.",
-    "Shop & Pages": "Edit products, journal posts, markets, reviews, and site settings.",
+    "Shop & Pages": SHOP_AND_PAGES_TOOLTIP_WITHOUT_JOURNAL,
     "Photos & Media": "Upload, browse, or remove product and page photos.",
     "Pending Publishes":
       "Saved edits waiting to go live. Tap 'Publish Now' to publish them immediately.",
@@ -546,9 +551,22 @@
     return dismissed;
   }
 
-  function applyHelpfulTooltips(root) {
+  function resolveTooltipForLabel(rawLabel, enabled) {
+    if (rawLabel === "Shop & Pages") {
+      return enabled === true
+        ? SHOP_AND_PAGES_TOOLTIP_WITH_JOURNAL
+        : SHOP_AND_PAGES_TOOLTIP_WITHOUT_JOURNAL;
+    }
+    return TOOLTIP_BY_LABEL[rawLabel];
+  }
+
+  function applyHelpfulTooltips(root, options) {
     var scope = root || (typeof document !== "undefined" ? document : null);
     if (!scope || typeof scope.querySelectorAll !== "function") return 0;
+    var enabled =
+      options && typeof options.journalEnabled === "boolean"
+        ? options.journalEnabled
+        : journalEnabled;
     var controls = scope.querySelectorAll(
       'button, a[role="tab"], [role="menuitem"], [role="button"], [role="tab"]'
     );
@@ -561,9 +579,17 @@
         .replace(/\s+/g, " ")
         .trim();
       if (!rawLabel || !Object.prototype.hasOwnProperty.call(TOOLTIP_BY_LABEL, rawLabel)) continue;
-      var tip = TOOLTIP_BY_LABEL[rawLabel];
+      var tip = resolveTooltipForLabel(rawLabel, enabled);
       var existing = el.getAttribute("title");
-      if (!existing || existing.replace(ISOLATE, "").trim() === rawLabel) {
+      var isManagedShopAndPagesTip =
+        rawLabel === "Shop & Pages" &&
+        (existing === SHOP_AND_PAGES_TOOLTIP_WITH_JOURNAL ||
+          existing === SHOP_AND_PAGES_TOOLTIP_WITHOUT_JOURNAL);
+      if (
+        !existing ||
+        existing.replace(ISOLATE, "").trim() === rawLabel ||
+        isManagedShopAndPagesTip
+      ) {
         if (existing !== tip) {
           el.setAttribute("title", tip);
           applied += 1;
@@ -1094,22 +1120,36 @@
       });
   }
 
-  /* The sidebar is a listbox: each collection is a button[role="option"]
-     carrying its label in data-label (Sveltia 0.172). Hide the Journal row
-     while its switch is off. This is deliberately CSS-only (no navigation):
-     see the file-level comment above for why a forced redirect away from
-     Journal is not safe to do here. No-op if a future Sveltia changes its
-     markup. */
-  function hideJournalWhenOff() {
-    if (journalEnabled !== false) return;
+  /* In Sveltia 5.26.2 the sidebar is a tree where each collection is a
+     div[role="treeitem"] carrying its label in data-label (legacy Sveltia
+     0.172 used button[role="option"][data-label]). Hide the Journal row while
+     its switch is off and restore it when enabled. This is deliberately
+     CSS-only (no navigation): see the file-level comment above for why a
+     forced redirect away from Journal is not safe to do here. No-op if a
+     future Sveltia changes its markup. */
+  function hideJournalWhenOff(root, enabledOverride) {
+    var scope = root || (typeof document !== "undefined" ? document : null);
+    if (!scope || typeof scope.querySelectorAll !== "function") return 0;
+    var enabled = typeof enabledOverride === "boolean" ? enabledOverride : journalEnabled;
     var label = labels.journal || "Journal";
-    var options = document.querySelectorAll('button[role="option"][data-label]');
+    var options = scope.querySelectorAll(
+      'div[role="treeitem"][data-label], button[role="option"][data-label]'
+    );
+    var matched = 0;
     for (var i = 0; i < options.length; i++) {
       var opt = options[i];
-      if (opt.getAttribute("data-label").replace(ISOLATE, "").trim() !== label) continue;
-      var item = opt.closest(".option") || opt;
-      if (item.style.display !== "none") item.style.display = "none";
+      var raw = opt.getAttribute("data-label");
+      if (!raw || raw.replace(ISOLATE, "").trim() !== label) continue;
+      var item = (typeof opt.closest === "function" && opt.closest(".option")) || opt;
+      if (!item || !item.style) continue;
+      matched += 1;
+      if (enabled === false) {
+        if (item.style.display !== "none") item.style.display = "none";
+      } else if (item.style.display === "none") {
+        item.style.display = "";
+      }
     }
+    return matched;
   }
 
   function currentSingletonLabel() {
@@ -5592,6 +5632,7 @@
       replaceJargonInText: replaceJargonInText,
       renameJargon: renameJargon,
       applyHelpfulTooltips: applyHelpfulTooltips,
+      hideJournalWhenOff: hideJournalWhenOff,
       dismissSendForReviewDialog: dismissSendForReviewDialog,
       dismissPreSaveErrorDialog: dismissPreSaveErrorDialog,
       focusValidationBanner: focusValidationBanner,
