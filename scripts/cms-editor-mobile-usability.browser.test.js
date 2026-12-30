@@ -13,6 +13,12 @@ const fs = require("fs");
 const path = require("path");
 const { createStaticServer, listenLoopback } = require("./serve.js");
 const { readPackageSveltiaVersion } = require("./lib/sveltia-pins.js");
+const {
+  CORS_HEADERS,
+  buildMockTree,
+  readAdminCsp,
+  installGitHubMock
+} = require("./lib/cms-github-mock.js");
 
 const ROOT_DIR = path.resolve(__dirname, "..");
 const SVELTIA_CMS_VERSION = readPackageSveltiaVersion(ROOT_DIR);
@@ -55,31 +61,6 @@ const MOCK_REPO_FILES = [
 const CONTENT_MOCK_FILE = MOCK_REPO_FILES.find((f) => f.fixturePath.endsWith("/content.json"));
 const CONTENT_REPO_PATH = CONTENT_MOCK_FILE.repoPath;
 
-const CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "*",
-  "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
-};
-
-function buildMockTree() {
-  return MOCK_REPO_FILES.map(({ repoPath, fixturePath }) => {
-    const absPath = path.join(ROOT_DIR, fixturePath);
-    if (!fs.existsSync(absPath)) {
-      throw new Error(`Required fixture file missing from repo: ${fixturePath}`);
-    }
-    const buf = fs.readFileSync(absPath);
-    const sha = crypto.createHash("sha1").update(buf).digest("hex");
-    return {
-      path: repoPath,
-      fixturePath,
-      mode: "100644",
-      type: "blob",
-      sha,
-      size: buf.length
-    };
-  });
-}
-
 function buildPaginatedMockTree(baseTree, totalProducts = 28) {
   const templatePath = path.join(
     ROOT_DIR,
@@ -108,15 +89,6 @@ function buildPaginatedMockTree(baseTree, totalProducts = 28) {
     });
   }
   return [...baseTree, ...extraEntries];
-}
-
-function readAdminCsp() {
-  const headersFile = fs.readFileSync(path.join(ROOT_DIR, "_headers"), "utf8");
-  const match = headersFile.match(/\/admin\/\*\s*\n\s*Content-Security-Policy:\s*(.+)/);
-  if (!match || !match[1].trim()) {
-    throw new Error("_headers has no Content-Security-Policy for /admin/*");
-  }
-  return match[1].trim();
 }
 
 const MOTO_G5_PORTRAIT = {
@@ -228,224 +200,41 @@ const MOCK_FULFILLMENT_INVENTORY = [
   }
 ];
 
-const LOCAL_SVELTIA_ROOT = path.resolve(__dirname, "..", "node_modules", "@sveltia", "cms");
-const LOCAL_SVELTIA_MIME = {
-  ".js": "application/javascript; charset=utf-8",
-  ".mjs": "application/javascript; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".wasm": "application/wasm",
-  ".woff2": "font/woff2"
-};
-
-function installGitHubMock(
-  page,
-  tree,
-  { commitOid = "deadbeef1234", contentJsonOverride = null } = {}
-) {
-  const safeRespond = (req, payload) => Promise.resolve(req.respond(payload)).catch(() => {});
-  const safeContinue = (req) => Promise.resolve(req.continue()).catch(() => {});
-
-  page.on("request", (req) => {
-    const url = req.url();
-    if (contentJsonOverride && url.includes("/assets/data/content.json")) {
-      return safeRespond(req, {
-        status: 200,
-        headers: CORS_HEADERS,
-        contentType: "application/json; charset=utf-8",
-        body: contentJsonOverride
-      });
-    }
-    if (url.startsWith("https://www.githubstatus.com/")) {
-      return safeRespond(req, {
-        status: 200,
-        headers: CORS_HEADERS,
-        contentType: "application/json",
-        body: JSON.stringify({
-          status: { indicator: "none", description: "All Systems Operational" }
-        })
-      });
-    }
-    if (url === "https://unpkg.com/@sveltia/cms/package.json") {
-      return safeRespond(req, {
-        status: 200,
-        headers: CORS_HEADERS,
-        contentType: "application/json",
-        body: JSON.stringify({ name: "@sveltia/cms", version: SVELTIA_CMS_VERSION })
-      });
-    }
-    const localSveltiaMatch = url.match(
-      /^https:\/\/unpkg\.com\/@sveltia\/cms@[^/]+\/(.+?)(?:[?#].*)?$/
-    );
-    if (localSveltiaMatch) {
-      const rel = localSveltiaMatch[1];
-      const abs = path.resolve(LOCAL_SVELTIA_ROOT, rel);
-      if (
-        abs.startsWith(LOCAL_SVELTIA_ROOT + path.sep) &&
-        fs.existsSync(abs) &&
-        fs.statSync(abs).isFile()
-      ) {
-        const ext = path.extname(abs).toLowerCase();
-        return safeRespond(req, {
-          status: 200,
-          headers: CORS_HEADERS,
-          contentType: LOCAL_SVELTIA_MIME[ext] || "application/octet-stream",
-          body: fs.readFileSync(abs)
-        });
-      }
-    }
-    if (url.includes("/api/unfulfilled-orders")) {
-      return safeRespond(req, {
-        status: 200,
-        headers: CORS_HEADERS,
-        contentType: "application/json",
-        body: JSON.stringify({
-          orders: MOCK_FULFILLMENT_ORDERS.filter((o) => o.status !== "shipped")
-        })
-      });
-    }
-    if (url.includes("/api/fulfillment/orders")) {
-      return safeRespond(req, {
-        status: 200,
-        headers: CORS_HEADERS,
-        contentType: "application/json",
-        body: JSON.stringify({ orders: MOCK_FULFILLMENT_ORDERS })
-      });
-    }
-    if (url.includes("/api/fulfillment/inventory")) {
-      return safeRespond(req, {
-        status: 200,
-        headers: CORS_HEADERS,
-        contentType: "application/json",
-        body: JSON.stringify({ inventory: MOCK_FULFILLMENT_INVENTORY })
-      });
-    }
-    if (!url.includes("api.github.com")) {
-      return safeContinue(req);
-    }
-    if (req.method() === "OPTIONS") {
-      return safeRespond(req, { status: 204, headers: CORS_HEADERS });
-    }
-    if (url.endsWith("/user")) {
-      return safeRespond(req, {
-        status: 200,
-        headers: CORS_HEADERS,
-        contentType: "application/json",
-        body: JSON.stringify({
-          login: "savanna",
-          name: "Savanna",
-          email: "savanna@example.com"
-        })
-      });
-    }
-    if (url.includes("/git/trees/")) {
-      const apiTree = tree.map(({ path: p, mode, type, sha, size }) => ({
-        path: p,
-        mode,
-        type,
-        sha,
-        size
-      }));
-      return req.respond({
-        status: 200,
-        headers: CORS_HEADERS,
-        contentType: "application/json",
-        body: JSON.stringify({ sha: "tree123", tree: apiTree, truncated: false })
-      });
-    }
-    if (
-      url.includes("/repos/yallternative-living/yallternative-living") &&
-      !url.includes("/graphql")
-    ) {
-      return req.respond({
-        status: 200,
-        headers: CORS_HEADERS,
-        contentType: "application/json",
-        body: JSON.stringify({ permissions: { push: true }, default_branch: "main" })
-      });
-    }
-    if (url.includes("/graphql")) {
-      let body;
-      try {
-        body = JSON.parse(req.postData() || "{}");
-      } catch {
-        body = {};
-      }
-      const query = body.query || "";
-      if (query.includes("pullRequests")) {
-        return req.respond({
-          status: 200,
-          headers: CORS_HEADERS,
-          contentType: "application/json",
-          body: JSON.stringify({ data: { repository: { pullRequests: { nodes: [] } } } })
-        });
-      }
-      if (query.includes("history(first: 1)")) {
-        return req.respond({
-          status: 200,
-          headers: CORS_HEADERS,
-          contentType: "application/json",
-          body: JSON.stringify({
-            data: {
-              repository: {
-                ref: {
-                  target: {
-                    history: {
-                      nodes: [{ oid: commitOid, message: "init" }]
-                    }
-                  }
-                }
-              }
-            }
-          })
-        });
-      }
-      if (
-        query.includes("blob_") ||
-        query.includes("object(oid:") ||
-        query.includes("object(expression:")
-      ) {
-        const repoObj = {};
-        const re = /(\w+):\s*object\((?:oid:\s*"([^"]+)"|expression:\s*"([^"]+)")\)/g;
-        let m;
-        while ((m = re.exec(query)) !== null) {
-          const alias = m[1];
-          const oid = m[2];
-          const expr = m[3];
-          const entry = oid
-            ? tree.find((t) => t.sha === oid)
-            : tree.find((t) => expr && expr.endsWith(":" + t.path));
-          if (entry) {
-            repoObj[alias] = {
-              text:
-                typeof entry.text === "string"
-                  ? entry.text
-                  : fs.readFileSync(path.join(ROOT_DIR, entry.fixturePath), "utf8")
-            };
-          }
-        }
-        return req.respond({
-          status: 200,
-          headers: CORS_HEADERS,
-          contentType: "application/json",
-          body: JSON.stringify({ data: { repository: repoObj } })
-        });
-      }
-      return req.respond({
-        status: 200,
-        headers: CORS_HEADERS,
-        contentType: "application/json",
-        body: JSON.stringify({ data: {} })
-      });
-    }
-    return req.respond({
+function handleFulfillmentApiRequest({ req, url, safeRespond }) {
+  if (url.includes("/api/unfulfilled-orders")) {
+    return safeRespond(req, {
       status: 200,
       headers: CORS_HEADERS,
       contentType: "application/json",
-      body: JSON.stringify({})
+      body: JSON.stringify({
+        orders: MOCK_FULFILLMENT_ORDERS.filter((o) => o.status !== "shipped")
+      })
     });
-  });
+  }
+  if (url.includes("/api/fulfillment/orders")) {
+    return safeRespond(req, {
+      status: 200,
+      headers: CORS_HEADERS,
+      contentType: "application/json",
+      body: JSON.stringify({ orders: MOCK_FULFILLMENT_ORDERS })
+    });
+  }
+  if (url.includes("/api/fulfillment/inventory")) {
+    return safeRespond(req, {
+      status: 200,
+      headers: CORS_HEADERS,
+      contentType: "application/json",
+      body: JSON.stringify({ inventory: MOCK_FULFILLMENT_INVENTORY })
+    });
+  }
+  return false;
 }
+
+const GITHUB_MOCK_OPTIONS = {
+  rootDir: ROOT_DIR,
+  sveltiaVersion: SVELTIA_CMS_VERSION,
+  beforeRequest: handleFulfillmentApiRequest
+};
 
 async function navigateHash(page, hash) {
   await page.evaluate((targetHash) => {
@@ -761,7 +550,7 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
   page.on("pageerror", (err) => pageErrors.push(err.message));
 
   await page.setRequestInterception(true);
-  installGitHubMock(page, tree);
+  installGitHubMock(page, tree, GITHUB_MOCK_OPTIONS);
   await page.setViewport(viewport);
   await page.evaluateOnNewDocument(() => {
     localStorage.setItem(
@@ -1679,7 +1468,7 @@ async function verifyCoarseTabletOverlays(browser, baseUrl, tree, viewport, opti
   page.on("pageerror", (err) => pageErrors.push(err.message));
 
   await page.setRequestInterception(true);
-  installGitHubMock(page, tree);
+  installGitHubMock(page, tree, GITHUB_MOCK_OPTIONS);
   await page.setViewport(viewport);
   await page.evaluateOnNewDocument(() => {
     localStorage.setItem(
@@ -2000,7 +1789,7 @@ async function verifyLandscapePhoneDockAndDialog(
   page.on("pageerror", (err) => pageErrors.push(err.message));
 
   await page.setRequestInterception(true);
-  installGitHubMock(page, tree);
+  installGitHubMock(page, tree, GITHUB_MOCK_OPTIONS);
   await page.setViewport(viewport);
   await page.evaluateOnNewDocument(() => {
     localStorage.setItem(
@@ -2124,7 +1913,7 @@ async function verifyFulfillmentMobileErgonomics(browser, baseUrl, tree, viewpor
   page.on("pageerror", (err) => pageErrors.push(err.message));
 
   await page.setRequestInterception(true);
-  installGitHubMock(page, tree);
+  installGitHubMock(page, tree, GITHUB_MOCK_OPTIONS);
   await page.setViewport(viewport);
   await page.evaluateOnNewDocument(() => {
     localStorage.setItem(
@@ -2371,7 +2160,7 @@ async function verifyLandscapeTouchOverlays(browser, baseUrl, tree) {
   page.on("pageerror", (err) => pageErrors.push(err.message));
 
   await page.setRequestInterception(true);
-  installGitHubMock(page, tree);
+  installGitHubMock(page, tree, GITHUB_MOCK_OPTIONS);
   await page.setViewport(viewport);
   await page.evaluateOnNewDocument(() => {
     localStorage.setItem(
@@ -2708,7 +2497,7 @@ async function verifyLandscapeTouchOverlays(browser, baseUrl, tree) {
 async function verifyDesktopBaseline(browser, baseUrl, tree) {
   const page = await browser.newPage();
   await page.setRequestInterception(true);
-  installGitHubMock(page, tree);
+  installGitHubMock(page, tree, GITHUB_MOCK_OPTIONS);
   await page.setViewport({ width: 1280, height: 800 });
   await page.evaluateOnNewDocument(() => {
     localStorage.setItem(
@@ -2806,7 +2595,7 @@ async function verifyCollectionListPublishDockClearance(browser, baseUrl, tree, 
   page.on("pageerror", (err) => pageErrors.push(err.message));
 
   await page.setRequestInterception(true);
-  installGitHubMock(page, tree);
+  installGitHubMock(page, tree, GITHUB_MOCK_OPTIONS);
   await page.setViewport(viewport);
   await page.evaluateOnNewDocument(() => {
     localStorage.setItem(
@@ -2980,7 +2769,10 @@ async function verifyPaginatedCollectionListOverlays(
   page.on("pageerror", (err) => pageErrors.push(err.message));
 
   await page.setRequestInterception(true);
-  installGitHubMock(page, paginatedTree, { commitOid: "paginatedbeef5678" });
+  installGitHubMock(page, paginatedTree, {
+    ...GITHUB_MOCK_OPTIONS,
+    commitOid: "paginatedbeef5678"
+  });
   await page.setViewport(viewport);
   await page.evaluateOnNewDocument(() => {
     localStorage.setItem(
@@ -3272,6 +3064,7 @@ async function verifyJournalSwitchSidebarAndPreview(browser, baseUrl, baseTree) 
       const page = await browser.newPage();
       await page.setRequestInterception(true);
       installGitHubMock(page, tree, {
+        ...GITHUB_MOCK_OPTIONS,
         commitOid: enableJournal ? "journalon1234" : "journaloff1234",
         contentJsonOverride: contentText
       });
@@ -3413,8 +3206,8 @@ async function verifyJournalSwitchSidebarAndPreview(browser, baseUrl, baseTree) 
 
 async function run() {
   console.log("Starting Sveltia CMS Mobile Typography & 44px Touch Targets Browser Test...");
-  const tree = buildMockTree();
-  const adminCsp = readAdminCsp();
+  const tree = buildMockTree(MOCK_REPO_FILES, ROOT_DIR);
+  const adminCsp = readAdminCsp(ROOT_DIR);
   const server = createStaticServer(ROOT_DIR, {
     headers: (info) =>
       info.pathname.startsWith("/admin") ? { "Content-Security-Policy": adminCsp } : {}
