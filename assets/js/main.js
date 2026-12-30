@@ -6286,6 +6286,7 @@
       s.addEventListener(
         "error",
         function () {
+          if (s.parentNode) s.parentNode.removeChild(s);
           productDetailsLoadPromise = null;
           resolve(null);
         },

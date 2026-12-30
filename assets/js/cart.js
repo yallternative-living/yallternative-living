@@ -1631,7 +1631,7 @@
     if (existing) return Promise.resolve(existing);
     return Promise.all([
       loadModule("cart-drawer", "YL_CART_DRAWER"),
-      loadModule("cart-milestones", "YL_CART_MILESTONES")
+      loadModule("cart-milestones", "YL_CART_MILESTONES").catch(() => null)
     ]).then((mods) => bindDrawer(mods[0]));
   };
   var isDrawerOpen = () => !!(drawerCtrl && drawerCtrl.isOpen());
@@ -2445,7 +2445,10 @@
 
   var showCheckoutError = (msg) => {
     var footEl = drawerCtrl?.getFootEl?.();
-    if (!footEl) return;
+    if (!footEl) {
+      showCartLoadError(msg);
+      return;
+    }
     var existing = footQuery(".yl-cart-error");
     if (!existing) {
       existing = document.createElement("p");

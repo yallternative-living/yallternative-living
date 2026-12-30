@@ -117,6 +117,7 @@ const SUITE_SECONDS = {
   "translator-script-order.browser.test.js": 7,
   "footer-mobile-layout.browser.test.js": 6,
   "hidden-attribute-safeguard.browser.test.js": 8,
+  "lazy-chunk-resilience.browser.test.js": 12,
   "challenger-m4-stress.browser.test.js": 3,
   "faq-filter.browser.test.js": 3
 };

@@ -1,0 +1,933 @@
+#!/usr/bin/env node
+"use strict";
+
+/**
+ * @fileoverview Focused Node unit tests for lazy-chunk load failure handling
+ * and retry recovery across assets/js/cart.js, assets/js/cart-checkout.js,
+ * and assets/js/main.js.
+ *
+ * Evaluates storefront scripts inside browser-like vm contexts (with no
+ * CommonJS `module`/`require`) so async `utils.loadModule()` script-injection,
+ * rejection, alert, and retry paths execute rather than being bypassed via
+ * `cjsReq`. Grounded strictly in static fixtures from scripts/fixtures/catalog/.
+ *
+ * Run: node scripts/lazy-chunk-resilience.test.js
+ */
+
+const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+const ROOT = path.resolve(__dirname, "..");
+const FIXTURES_DIR = path.join(__dirname, "fixtures", "catalog");
+
+const FIXTURE_PRODUCTS = JSON.parse(
+  fs.readFileSync(path.join(FIXTURES_DIR, "products.json"), "utf8")
+);
+const FIXTURE_CONTENT = JSON.parse(
+  fs.readFileSync(path.join(FIXTURES_DIR, "content.json"), "utf8")
+);
+
+const UTILS_SRC = fs.readFileSync(path.join(ROOT, "assets/js/storefront-utils.js"), "utf8");
+const CART_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart.js"), "utf8");
+const CART_CHECKOUT_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart-checkout.js"), "utf8");
+const MAIN_SRC = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
+
+let passed = 0;
+let failed = 0;
+
+async function test(name, fn) {
+  try {
+    await fn();
+    passed++;
+    console.log(`  ✓ ${name}`);
+  } catch (err) {
+    failed++;
+    console.error(`  ✗ ${name}: ${err && err.stack ? err.stack : err}`);
+  }
+}
+
+/**
+ * Minimal browser-like DOM node + document + window sandbox for vm evaluation.
+ * No CommonJS `module` or `require` is exposed in the sandbox, forcing true
+ * browser async script-tag loading via `utils.loadModule()` and DOM `<script>`.
+ */
+function createBrowserSandbox(opts = {}) {
+  const timers = new Set();
+  const docListeners = Object.create(null);
+  const winListeners = Object.create(null);
+  const elementsById = new Map();
+  const storage = new Map();
+  const announcements = [];
+  const appendedScripts = [];
+  const appendedLinks = [];
+
+  function makeNode(tagName) {
+    const tag = String(tagName || "div").toUpperCase();
+    const attrs = Object.create(null);
+    const listeners = Object.create(null);
+    const classes = new Set();
+    const node = {
+      tagName: tag,
+      nodeName: tag,
+      nodeType: 1,
+      parentNode: null,
+      children: [],
+      childNodes: [],
+      dataset: Object.create(null),
+      style: { cssText: "" },
+      hidden: false,
+      textContent: "",
+      _innerHTML: "",
+      get innerHTML() {
+        return this._innerHTML;
+      },
+      set innerHTML(v) {
+        this._innerHTML = String(v || "");
+        this.children.length = 0;
+        this.childNodes.length = 0;
+        const tagRe = /<([a-z][a-z0-9-]*)([^>]*)>/gi;
+        let m;
+        while ((m = tagRe.exec(this._innerHTML)) !== null) {
+          const child = makeNode(m[1]);
+          const attrStr = m[2] || "";
+          const idM = /\bid=["']([^"']+)["']/.exec(attrStr);
+          if (idM) child.id = idM[1];
+          const clsM = /\bclass=["']([^"']+)["']/.exec(attrStr);
+          if (clsM) child.className = clsM[1];
+          child.parentNode = this;
+          this.children.push(child);
+          this.childNodes.push(child);
+        }
+      },
+      src: "",
+      href: "",
+      rel: "",
+      async: false,
+      _id: "",
+      get id() {
+        return this._id;
+      },
+      set id(v) {
+        if (this._id && elementsById.get(this._id) === this) {
+          elementsById.delete(this._id);
+        }
+        this._id = String(v || "");
+        if (this._id) {
+          attrs.id = this._id;
+          elementsById.set(this._id, this);
+        }
+      },
+      get className() {
+        return [...classes].join(" ");
+      },
+      set className(v) {
+        classes.clear();
+        String(v || "")
+          .split(/\s+/)
+          .filter(Boolean)
+          .forEach((c) => classes.add(c));
+      },
+      classList: {
+        add: (...cs) => cs.forEach((c) => classes.add(c)),
+        remove: (...cs) => cs.forEach((c) => classes.delete(c)),
+        contains: (c) => classes.has(c),
+        toggle: (c, force) => {
+          const on = force !== undefined ? !!force : !classes.has(c);
+          if (on) classes.add(c);
+          else classes.delete(c);
+          return on;
+        }
+      },
+      setAttribute(k, v) {
+        const key = String(k);
+        const val = String(v);
+        attrs[key] = val;
+        if (key === "id") this.id = val;
+        if (key === "class") this.className = val;
+        if (key === "src") this.src = val;
+        if (key === "href") this.href = val;
+        if (key === "rel") this.rel = val;
+      },
+      getAttribute(k) {
+        return Object.hasOwn(attrs, k) ? attrs[k] : null;
+      },
+      hasAttribute(k) {
+        return Object.hasOwn(attrs, k);
+      },
+      removeAttribute(k) {
+        delete attrs[k];
+      },
+      addEventListener(type, fn, listenerOpts) {
+        (listeners[type] = listeners[type] || []).push({
+          fn,
+          once: !!(listenerOpts && listenerOpts.once)
+        });
+      },
+      removeEventListener(type, fn) {
+        if (!listeners[type]) return;
+        listeners[type] = listeners[type].filter((entry) => entry.fn !== fn);
+      },
+      dispatchEvent(ev) {
+        const event = typeof ev === "string" ? { type: ev } : ev || {};
+        event.target = event.target || this;
+        const propHandler = this["on" + event.type];
+        if (typeof propHandler === "function") {
+          propHandler.call(this, event);
+        }
+        const list = (listeners[event.type] || []).slice();
+        for (const entry of list) {
+          if (entry.once) {
+            listeners[event.type] = (listeners[event.type] || []).filter((e) => e !== entry);
+          }
+          entry.fn.call(this, event);
+        }
+        return true;
+      },
+      get firstChild() {
+        return this.childNodes[0] || null;
+      },
+      insertBefore(child, ref) {
+        if (child.parentNode && child.parentNode !== this) {
+          child.parentNode.removeChild(child);
+        }
+        child.parentNode = this;
+        const idx = ref ? this.children.indexOf(ref) : -1;
+        if (idx === -1) {
+          this.children.push(child);
+          this.childNodes.push(child);
+        } else {
+          this.children.splice(idx, 0, child);
+          this.childNodes.splice(idx, 0, child);
+        }
+        if (child.id) elementsById.set(child.id, child);
+        return child;
+      },
+      appendChild(child) {
+        if (child.parentNode && child.parentNode !== this) {
+          child.parentNode.removeChild(child);
+        }
+        child.parentNode = this;
+        this.children.push(child);
+        this.childNodes.push(child);
+        if (child.id) elementsById.set(child.id, child);
+        if (child.tagName === "SCRIPT") {
+          appendedScripts.push(child);
+          if (typeof opts.onScriptAppend === "function") {
+            queueMicrotask(() => opts.onScriptAppend(child, ctx));
+          }
+        } else if (child.tagName === "LINK") {
+          appendedLinks.push(child);
+          if (typeof opts.onLinkAppend === "function") {
+            queueMicrotask(() => opts.onLinkAppend(child, ctx));
+          } else {
+            queueMicrotask(() => {
+              child.sheet = {};
+              child.dispatchEvent("load");
+            });
+          }
+        }
+        return child;
+      },
+      removeChild(child) {
+        const idx = this.children.indexOf(child);
+        if (idx !== -1) this.children.splice(idx, 1);
+        const cidx = this.childNodes.indexOf(child);
+        if (cidx !== -1) this.childNodes.splice(cidx, 1);
+        child.parentNode = null;
+        return child;
+      },
+      contains(other) {
+        let cur = other;
+        while (cur) {
+          if (cur === this) return true;
+          cur = cur.parentNode;
+        }
+        return false;
+      },
+      matches(sel) {
+        return matchesSelector(this, sel);
+      },
+      closest(sel) {
+        let cur = this;
+        while (cur) {
+          if (matchesSelector(cur, sel)) return cur;
+          cur = cur.parentNode;
+        }
+        return null;
+      },
+      querySelector(sel) {
+        return queryAllFrom(this, sel)[0] || null;
+      },
+      querySelectorAll(sel) {
+        return queryAllFrom(this, sel);
+      },
+      focus() {
+        doc.activeElement = this;
+      },
+      getBoundingClientRect() {
+        return { top: 0, left: 0, right: 100, bottom: 40, width: 100, height: 40 };
+      }
+    };
+    return node;
+  }
+
+  function matchesSimple(el, part) {
+    const s = part.trim();
+    if (!s) return false;
+    if (s.startsWith("#")) return el.id === s.slice(1);
+    if (s.startsWith(".")) return el.classList.contains(s.slice(1));
+    const attrContains = /^([a-z]+)?\[([a-z-]+)\*="([^"]+)"\]$/i.exec(s);
+    if (attrContains) {
+      const [, tag, attr, needle] = attrContains;
+      if (tag && el.tagName !== tag.toUpperCase()) return false;
+      const val = attr === "src" ? el.src : attr === "href" ? el.href : el.getAttribute(attr) || "";
+      return String(val).includes(needle);
+    }
+    const attrExact = /^([a-z]+)?\[([a-z-]+)=["']([^"']+)["']\]$/i.exec(s);
+    if (attrExact) {
+      const [, tag, attr, expected] = attrExact;
+      if (tag && el.tagName !== tag.toUpperCase()) return false;
+      const val =
+        attr === "src"
+          ? el.src
+          : attr === "href"
+            ? el.href
+            : attr === "rel"
+              ? el.rel
+              : el.getAttribute(attr) || "";
+      return String(val) === expected;
+    }
+    const linkHrefContains = /^link\[rel="stylesheet"\]\[href\*="([^"]+)"\]$/i.exec(s);
+    if (linkHrefContains) {
+      return (
+        el.tagName === "LINK" && el.rel === "stylesheet" && el.href.includes(linkHrefContains[1])
+      );
+    }
+    const linkHrefExact = /^link\[rel="stylesheet"\]\[href="([^"]+)"\]$/i.exec(s);
+    if (linkHrefExact) {
+      return el.tagName === "LINK" && el.rel === "stylesheet" && el.href === linkHrefExact[1];
+    }
+    return el.tagName === s.toUpperCase();
+  }
+
+  function matchesSelector(el, sel) {
+    return String(sel || "")
+      .split(",")
+      .some((part) => matchesSimple(el, part));
+  }
+
+  function walk(rootNode, fn) {
+    for (const child of rootNode.children || []) {
+      fn(child);
+      walk(child, fn);
+    }
+  }
+
+  function queryAllFrom(rootNode, sel) {
+    const out = [];
+    walk(rootNode, (el) => {
+      if (matchesSelector(el, sel)) out.push(el);
+    });
+    return out;
+  }
+
+  const htmlEl = makeNode("html");
+  const headEl = makeNode("head");
+  const bodyEl = makeNode("body");
+  htmlEl.appendChild(headEl);
+  htmlEl.appendChild(bodyEl);
+
+  const doc = {
+    documentElement: htmlEl,
+    head: headEl,
+    body: bodyEl,
+    readyState: opts.readyState || "complete",
+    activeElement: bodyEl,
+    cookie: "",
+    createElement: (tag) => makeNode(tag),
+    getElementById: (id) => elementsById.get(id) || null,
+    querySelector: (sel) => queryAllFrom(htmlEl, sel)[0] || null,
+    querySelectorAll: (sel) => queryAllFrom(htmlEl, sel),
+    getElementsByTagName: (tag) => queryAllFrom(htmlEl, tag),
+    addEventListener(type, fn) {
+      (docListeners[type] = docListeners[type] || []).push(fn);
+    },
+    removeEventListener(type, fn) {
+      if (!docListeners[type]) return;
+      docListeners[type] = docListeners[type].filter((f) => f !== fn);
+    },
+    dispatchEvent(ev) {
+      const event = typeof ev === "string" ? { type: ev } : ev || {};
+      event.preventDefault = event.preventDefault || (() => {});
+      event.stopPropagation = event.stopPropagation || (() => {});
+      for (const fn of (docListeners[event.type] || []).slice()) {
+        fn(event);
+      }
+    }
+  };
+
+  const localStorageMock = {
+    getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+    setItem: (k, v) => storage.set(k, String(v)),
+    removeItem: (k) => storage.delete(k),
+    clear: () => storage.clear()
+  };
+
+  const wrappedSetTimeout = (fn, ms) => {
+    const id = setTimeout(() => {
+      timers.delete(id);
+      fn();
+    }, ms);
+    if (typeof id.unref === "function") id.unref();
+    timers.add(id);
+    return id;
+  };
+  const wrappedClearTimeout = (id) => {
+    timers.delete(id);
+    clearTimeout(id);
+  };
+
+  const locationObj = {
+    href: "http://127.0.0.1/shop.html",
+    pathname: "/shop.html",
+    search: "",
+    hash: "",
+    origin: "http://127.0.0.1"
+  };
+
+  const sandbox = {
+    console,
+    Date,
+    Math,
+    JSON,
+    Promise,
+    Map,
+    Set,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    RegExp,
+    Error,
+    TypeError,
+    URL,
+    URLSearchParams,
+    encodeURIComponent,
+    decodeURIComponent,
+    parseInt,
+    parseFloat,
+    isFinite,
+    isNaN,
+    setTimeout: wrappedSetTimeout,
+    clearTimeout: wrappedClearTimeout,
+    queueMicrotask,
+    document: doc,
+    localStorage: localStorageMock,
+    sessionStorage: localStorageMock,
+    navigator: { userAgent: "Mozilla/5.0", webdriver: true },
+    location: locationObj,
+    history: { replaceState: () => {}, pushState: () => {} },
+    crypto: { randomUUID: () => "00000000-0000-4000-8000-000000000001" },
+    matchMedia: () => ({
+      matches: false,
+      addEventListener: () => {},
+      removeEventListener: () => {}
+    }),
+    addEventListener(type, fn) {
+      (winListeners[type] = winListeners[type] || []).push(fn);
+    },
+    removeEventListener(type, fn) {
+      if (!winListeners[type]) return;
+      winListeners[type] = winListeners[type].filter((f) => f !== fn);
+    },
+    dispatchEvent: () => true,
+    YL_PRODUCTS: structuredClone(FIXTURE_PRODUCTS),
+    YL_CONTENT: structuredClone(FIXTURE_CONTENT),
+    YL_A11y: {
+      announce(msg) {
+        announcements.push(String(msg));
+      },
+      ensureLiveRegion() {
+        let el = doc.getElementById("yl-test-live-region");
+        if (!el) {
+          el = doc.createElement("div");
+          el.id = "yl-test-live-region";
+          el.setAttribute("aria-live", "polite");
+          doc.body.appendChild(el);
+        }
+        return el;
+      },
+      focusQuietly: () => true,
+      focusFallback: () => true,
+      pickOpener: (op) => op || null,
+      handoffModalDialog: () => ({ blocked: false, opener: null, dialog: null })
+    }
+  };
+  sandbox.window = sandbox;
+  sandbox.self = sandbox;
+  sandbox.globalThis = sandbox;
+
+  const ctx = vm.createContext(sandbox);
+  vm.runInContext(UTILS_SRC, ctx, { filename: "storefront-utils.js" });
+
+  return {
+    ctx,
+    window: sandbox,
+    document: doc,
+    announcements,
+    appendedScripts,
+    appendedLinks,
+    cleanup() {
+      for (const id of timers) clearTimeout(id);
+      timers.clear();
+    }
+  };
+}
+
+function flushMicrotasks(ticks = 6) {
+  let p = Promise.resolve();
+  for (let i = 0; i < ticks; i++) {
+    p = p.then(() => new Promise((r) => setImmediate(r)));
+  }
+  return p;
+}
+
+function sampleFixtureItem() {
+  const prod = FIXTURE_PRODUCTS.products.find((p) => p && p.id && p.price > 0 && !p.soldOut);
+  assert.ok(prod, "fixture catalog must contain at least one in-stock priced product");
+  return {
+    id: prod.id,
+    name: prod.name,
+    price: Number(prod.price),
+    qty: 1
+  };
+}
+
+async function run() {
+  console.log("Lazy-Chunk Resilience Unit Tests\n");
+
+  const item = sampleFixtureItem();
+
+  await test("PDP buyNow shows visible #yl-lazy-load-alert when cart-checkout.js fails with drawer closed, then recovers on retry", async () => {
+    let checkoutAttempts = 0;
+    let buyNowRuns = 0;
+    const env = createBrowserSandbox({
+      onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("cart-checkout.js")) {
+          checkoutAttempts++;
+          if (checkoutAttempts === 1) {
+            scriptEl.dispatchEvent("error");
+            return;
+          }
+          vm.runInContext(CART_CHECKOUT_SRC, ctx, { filename: "cart-checkout.js" });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("buy-now.js")) {
+          ctx.YL_BUY_NOW = {
+            run: () => {
+              buyNowRuns++;
+              return Promise.resolve(true);
+            }
+          };
+          scriptEl.dispatchEvent("load");
+        }
+      }
+    });
+
+    try {
+      vm.runInContext(CART_SRC, env.ctx, { filename: "cart.js" });
+
+      // First tap: cart-checkout.js fails to load while cart drawer has never been opened
+      const firstResult = await env.window.YLCart.buyNow(item);
+      assert.strictEqual(firstResult, false, "buyNow should resolve false on chunk failure");
+
+      const alertEl = env.document.getElementById("yl-lazy-load-alert");
+      assert.ok(
+        alertEl,
+        "showCheckoutError must fall back to #yl-lazy-load-alert when drawer is closed"
+      );
+      assert.strictEqual(alertEl.getAttribute("role"), "alert");
+      assert.strictEqual(alertEl.hidden, false, "#yl-lazy-load-alert must be visible");
+      assert.ok(
+        alertEl.textContent.trim().length > 0,
+        "alert must display a shopper-facing message"
+      );
+      const liveEl = env.document.getElementById("yl-test-live-region");
+      assert.ok(
+        liveEl && liveEl.textContent.trim().length > 0,
+        "alert message must be announced via live region for screen readers"
+      );
+
+      // Retry tap: cart-checkout.js and buy-now.js load and execute
+      const retryResult = await env.window.YLCart.buyNow(item);
+      assert.strictEqual(retryResult, true, "buyNow retry should succeed once chunk loads");
+      assert.strictEqual(checkoutAttempts, 2, "cart-checkout.js should be requested twice");
+      assert.strictEqual(buyNowRuns, 1, "buy-now.run should execute on retry");
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  await test("PDP buyNow shows visible #yl-lazy-load-alert when buy-now.js fails to load, then recovers on retry", async () => {
+    let buyNowAttempts = 0;
+    let buyNowRuns = 0;
+    const env = createBrowserSandbox({
+      onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("cart-checkout.js")) {
+          vm.runInContext(CART_CHECKOUT_SRC, ctx, { filename: "cart-checkout.js" });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("buy-now.js")) {
+          buyNowAttempts++;
+          if (buyNowAttempts === 1) {
+            scriptEl.dispatchEvent("error");
+            return;
+          }
+          ctx.YL_BUY_NOW = {
+            run: () => {
+              buyNowRuns++;
+              return Promise.resolve(true);
+            }
+          };
+          scriptEl.dispatchEvent("load");
+        }
+      }
+    });
+
+    try {
+      vm.runInContext(CART_SRC, env.ctx, { filename: "cart.js" });
+
+      const firstResult = await env.window.YLCart.buyNow(item);
+      assert.strictEqual(firstResult, false);
+
+      const alertEl = env.document.getElementById("yl-lazy-load-alert");
+      assert.ok(
+        alertEl,
+        "#yl-lazy-load-alert must render when buy-now.js fails with drawer closed"
+      );
+      assert.strictEqual(alertEl.getAttribute("role"), "alert");
+      assert.strictEqual(alertEl.hidden, false);
+
+      const retryResult = await env.window.YLCart.buyNow(item);
+      assert.strictEqual(retryResult, true);
+      assert.strictEqual(buyNowAttempts, 2);
+      assert.strictEqual(buyNowRuns, 1);
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  await test("loadCartDrawer still binds and opens drawer with fallback milestones when cart-milestones.js fails", async () => {
+    let drawerOpened = false;
+    const env = createBrowserSandbox({
+      onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("cart-drawer.js")) {
+          ctx.YL_CART_DRAWER = {
+            create: () => ({
+              openDrawer: () => {
+                drawerOpened = true;
+              },
+              closeDrawer: () => {
+                drawerOpened = false;
+              },
+              isOpen: () => drawerOpened,
+              render: () => {},
+              getFootEl: () => null
+            })
+          };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-milestones.js")) {
+          scriptEl.dispatchEvent("error");
+        }
+      }
+    });
+
+    try {
+      vm.runInContext(CART_SRC, env.ctx, { filename: "cart.js" });
+
+      env.window.YLCart.open();
+      await flushMicrotasks();
+
+      assert.strictEqual(
+        drawerOpened,
+        true,
+        "cart drawer must still open when optional cart-milestones.js fails"
+      );
+      assert.strictEqual(
+        env.document.getElementById("yl-lazy-load-alert"),
+        null,
+        "cart-milestones.js failure must not trigger blocking cart load error alert"
+      );
+      const milestones = env.window.YLCart.getShippingMilestones();
+      assert.ok(
+        Array.isArray(milestones) && milestones.length >= 1,
+        "fallback milestones must render"
+      );
+      assert.strictEqual(
+        milestones[0].threshold,
+        FIXTURE_PRODUCTS.shop.freeShippingThreshold,
+        "fallback free shipping threshold should match fixture shop config"
+      );
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  await test("openDrawer shows #yl-lazy-load-alert when cart-drawer.js fails and recovers cleanly on retry", async () => {
+    let drawerAttempts = 0;
+    let drawerOpened = false;
+    const env = createBrowserSandbox({
+      onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("cart-drawer.js")) {
+          drawerAttempts++;
+          if (drawerAttempts === 1) {
+            scriptEl.dispatchEvent("error");
+            return;
+          }
+          ctx.YL_CART_DRAWER = {
+            create: () => ({
+              openDrawer: () => {
+                drawerOpened = true;
+              },
+              closeDrawer: () => {
+                drawerOpened = false;
+              },
+              isOpen: () => drawerOpened,
+              render: () => {},
+              getFootEl: () => null
+            })
+          };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-milestones.js")) {
+          ctx.YL_CART_MILESTONES = {
+            getShippingMilestones: () => [{ threshold: 40, reward: "Free Shipping", icon: "truck" }]
+          };
+          scriptEl.dispatchEvent("load");
+        }
+      }
+    });
+
+    try {
+      vm.runInContext(CART_SRC, env.ctx, { filename: "cart.js" });
+
+      env.window.YLCart.open();
+      await flushMicrotasks();
+
+      const alertEl = env.document.getElementById("yl-lazy-load-alert");
+      assert.ok(
+        alertEl,
+        "showCartLoadError must create #yl-lazy-load-alert when cart-drawer.js fails"
+      );
+      assert.strictEqual(alertEl.getAttribute("role"), "alert");
+      assert.strictEqual(alertEl.hidden, false);
+      assert.strictEqual(drawerOpened, false);
+
+      env.window.YLCart.open();
+      await flushMicrotasks();
+
+      assert.strictEqual(drawerAttempts, 2, "cart-drawer.js should be retried cleanly");
+      assert.strictEqual(drawerOpened, true, "drawer must open on retry");
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  await test("openEmbeddedCheckout redirects to fallbackUrl when buy-now.js fails and rethrows without fallbackUrl", async () => {
+    const env = createBrowserSandbox({
+      onScriptAppend(scriptEl) {
+        if (scriptEl.src.includes("buy-now.js")) {
+          scriptEl.dispatchEvent("error");
+        }
+      }
+    });
+
+    try {
+      vm.runInContext(CART_CHECKOUT_SRC, env.ctx, { filename: "cart-checkout.js" });
+
+      const stubCtx = {
+        loadModule: (name, globalName) => env.window.YL_UTILS.loadModule(name, globalName),
+        getStripePublishableKey: () => "pk_test_123",
+        closeDrawer: () => {},
+        showCheckoutError: () => {},
+        genericCheckoutError: () => "Checkout unavailable",
+        serverErrorCopy: (_code, _params, fb) => fb
+      };
+
+      const fallbackUrl = "https://checkout.stripe.com/c/pay/cs_test_fallback";
+      const result = await env.window.YL_CART_CHECKOUT.openEmbeddedCheckout(
+        stubCtx,
+        "cs_test_secret_123",
+        fallbackUrl
+      );
+      assert.strictEqual(result && result.mode, "hosted-fallback");
+      assert.strictEqual(
+        env.window.location,
+        fallbackUrl,
+        "window.location must redirect to fallbackUrl when buy-now.js fails to load"
+      );
+
+      let threw = false;
+      try {
+        await env.window.YL_CART_CHECKOUT.openEmbeddedCheckout(stubCtx, "cs_test_secret_123", "");
+      } catch {
+        threw = true;
+      }
+      assert.strictEqual(
+        threw,
+        true,
+        "openEmbeddedCheckout must rethrow when no fallbackUrl exists"
+      );
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  await test("ensureProductDetailsLoaded removes failed script tag on error and resolves on retry instead of hanging", async () => {
+    let attempts = 0;
+    const expectedDetails = { [item.id]: { ingredients: ["Shea Butter"] } };
+
+    const env = createBrowserSandbox({
+      readyState: "loading",
+      onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("products-details-data.js")) {
+          attempts++;
+          if (attempts === 1) {
+            scriptEl.dispatchEvent("error");
+            return;
+          }
+          ctx.YL_PRODUCT_DETAILS = expectedDetails;
+          scriptEl.dispatchEvent("load");
+        }
+      }
+    });
+
+    try {
+      // Capture ensureProductDetailsLoaded via main.js's productCompare factory hook
+      env.window.YL_PRODUCT_COMPARE = (shared) => {
+        env.window.__compareShared = shared;
+        return {
+          initProductCompare: () => {},
+          getCompareIds: () => []
+        };
+      };
+
+      vm.runInContext(MAIN_SRC, env.ctx, { filename: "main.js" });
+
+      const ensureProductDetailsLoaded = env.window.__compareShared.ensureProductDetailsLoaded;
+      assert.strictEqual(typeof ensureProductDetailsLoaded, "function");
+
+      // First call fails
+      const firstRes = await ensureProductDetailsLoaded();
+      assert.strictEqual(firstRes, null, "failed details load should resolve null");
+      const leftover = env.document.querySelector('script[src*="products-details-data.js"]');
+      assert.strictEqual(
+        leftover,
+        null,
+        "failed products-details-data.js <script> tag must be removed from DOM on error"
+      );
+
+      // Second call must inject a fresh script and resolve instead of hanging forever
+      const retryPromise = ensureProductDetailsLoaded();
+      const raced = await Promise.race([
+        retryPromise,
+        new Promise((_, reject) =>
+          setTimeout(() => reject(new Error("ensureProductDetailsLoaded hung on retry")), 250)
+        )
+      ]);
+      assert.deepStrictEqual(raced, expectedDetails, "retry must resolve with YL_PRODUCT_DETAILS");
+      assert.strictEqual(attempts, 2, "products-details-data.js must be requested twice");
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  await test("main.js notifyLazyLoadError / lazyLoadFail renders #yl-lazy-load-alert on chunk failure and recovers on retry", async () => {
+    let searchAttempts = 0;
+    let modalOpened = false;
+
+    const env = createBrowserSandbox({
+      readyState: "loading",
+      onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("global-search.js")) {
+          searchAttempts++;
+          if (searchAttempts === 1) {
+            scriptEl.dispatchEvent("error");
+            return;
+          }
+          ctx.YL_GLOBAL_SEARCH = () => ({
+            initGlobalSearchModal: () => {},
+            openModal: () => {
+              modalOpened = true;
+            },
+            onIndexLoaded: () => {}
+          });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("search-data.js")) {
+          ctx.YL_SEARCH_INDEX = { products: [], events: [], faq: [], synonyms: {} };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("medical-query-router.js")) {
+          ctx.YL_MEDICAL_QUERY_ROUTER = { match: () => null };
+          scriptEl.dispatchEvent("load");
+        }
+      }
+    });
+
+    try {
+      const modal = env.document.createElement("dialog");
+      modal.id = "global-search-modal";
+      const trigger = env.document.createElement("button");
+      trigger.id = "globalSearchTrigger";
+      env.document.body.appendChild(modal);
+      env.document.body.appendChild(trigger);
+
+      vm.runInContext(MAIN_SRC, env.ctx, { filename: "main.js" });
+
+      // First click: global-search.js fails -> lazyLoadFail("load search") -> notifyLazyLoadError
+      env.document.dispatchEvent({ type: "click", target: trigger });
+      await flushMicrotasks();
+
+      const alertEl = env.document.getElementById("yl-lazy-load-alert");
+      assert.ok(alertEl, "notifyLazyLoadError must render #yl-lazy-load-alert");
+      assert.strictEqual(alertEl.getAttribute("role"), "alert");
+      assert.strictEqual(alertEl.hidden, false);
+      assert.ok(
+        /Couldn't load search right now/i.test(alertEl.textContent),
+        `expected lazyLoadFail copy, got: ${alertEl.textContent}`
+      );
+      assert.ok(
+        env.announcements.some((m) => /Couldn't load search right now/i.test(m)),
+        "notifyLazyLoadError must announce via a11y.announce"
+      );
+
+      // Retry click: global-search.js loads and opens modal
+      env.document.dispatchEvent({ type: "click", target: trigger });
+      await flushMicrotasks();
+
+      assert.strictEqual(searchAttempts, 2);
+      assert.strictEqual(modalOpened, true, "global search modal must open on retry");
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  console.log(`\n${passed} passed, ${failed} failed`);
+  if (failed > 0) process.exit(1);
+}
+
+run().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});
