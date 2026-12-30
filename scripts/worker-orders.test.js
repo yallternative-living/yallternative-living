@@ -99,6 +99,17 @@ function stripeLine(productId, name, unit, qty, extra = {}) {
   };
 }
 
+/** Pin Date.now() to a fixed instant for fixed-window rate-limit loops, always restoring it. */
+async function withFrozenNow(ms, fn) {
+  const original = Date.now;
+  Date.now = () => ms;
+  try {
+    return await fn();
+  } finally {
+    Date.now = original;
+  }
+}
+
 /**
  * Swap global.fetch for a recorder that answers the site JSON, Stripe and
  * Resend. `options.lineItems` is what the line-items list returns.
@@ -1007,25 +1018,27 @@ async function testRequestLink() {
 
   // --- rate limits -------------------------------------------------------
   const ip = "203.0.113.77";
-  await withMocks(async (calls) => {
-    const seen = [];
-    for (let i = 0; i < 4; i++) {
-      const ctx = collectingCtx();
-      const res = await worker.fetch(
-        post(
-          "/api/orders/request-link",
-          { email: `fresh${i}@example.com` },
-          { "X-Forwarded-For": ip }
-        ),
-        env,
-        ctx
-      );
-      await ctx.settle();
-      seen.push(res.status);
-    }
-    eq(seen, [200, 200, 200, 429], "3 per client per window; the 4th from one client is a 429");
-    eq(calls.resend.length, 0, "(none of those addresses had orders)");
-  });
+  await withFrozenNow(Date.now(), () =>
+    withMocks(async (calls) => {
+      const seen = [];
+      for (let i = 0; i < 4; i++) {
+        const ctx = collectingCtx();
+        const res = await worker.fetch(
+          post(
+            "/api/orders/request-link",
+            { email: `fresh${i}@example.com` },
+            { "X-Forwarded-For": ip }
+          ),
+          env,
+          ctx
+        );
+        await ctx.settle();
+        seen.push(res.status);
+      }
+      eq(seen, [200, 200, 200, 429], "3 per client per window; the 4th from one client is a 429");
+      eq(calls.resend.length, 0, "(none of those addresses had orders)");
+    })
+  );
   await withMocks(async (calls) => {
     const seen = [];
     for (let i = 0; i < 4; i++) {
@@ -1426,20 +1439,22 @@ async function testList() {
   );
 
   // --- rate limit, switch, bindings ---------------------------------------
-  await withMocks(async () => {
-    const ip = "203.0.113.99";
-    const statuses = [];
-    for (let i = 0; i < routes.ORDERS_LIST_RATE_LIMIT.limit + 1; i++) {
-      const res = await worker.fetch(
-        get("/api/orders?token=v1.x.y", { "X-Forwarded-For": ip }),
-        env,
-        noCtx
-      );
-      statuses.push(res.status);
-    }
-    eq(statuses[statuses.length - 1], 429, "the list endpoint is rate-limited per client");
-    eq(statuses[0], 403, "(before that, the bad token was a 403)");
-  });
+  await withFrozenNow(Date.now(), () =>
+    withMocks(async () => {
+      const ip = "203.0.113.99";
+      const statuses = [];
+      for (let i = 0; i < routes.ORDERS_LIST_RATE_LIMIT.limit + 1; i++) {
+        const res = await worker.fetch(
+          get("/api/orders?token=v1.x.y", { "X-Forwarded-For": ip }),
+          env,
+          noCtx
+        );
+        statuses.push(res.status);
+      }
+      eq(statuses[statuses.length - 1], 429, "the list endpoint is rate-limited per client");
+      eq(statuses[0], 403, "(before that, the bad token was a 403)");
+    })
+  );
   await withMocks(
     async () => {
       const res = await worker.fetch(
@@ -3101,18 +3116,20 @@ async function testInlineOrderCodeFlow() {
 
   // Per-emailHash verify-code rate limit (10 per 10m across distinct IPs)
   const rlVerifyStatuses = [];
-  for (let i = 0; i < 11; i++) {
-    const r = await worker.fetch(
-      post(
-        "/api/orders/verify-code",
-        { email: "verify-rl-target@example.com", code: "123456" },
-        { "X-Forwarded-For": `198.51.100.${40 + i}` }
-      ),
-      env,
-      collectingCtx()
-    );
-    rlVerifyStatuses.push(r.status);
-  }
+  await withFrozenNow(Date.now(), async () => {
+    for (let i = 0; i < 11; i++) {
+      const r = await worker.fetch(
+        post(
+          "/api/orders/verify-code",
+          { email: "verify-rl-target@example.com", code: "123456" },
+          { "X-Forwarded-For": `198.51.100.${40 + i}` }
+        ),
+        env,
+        collectingCtx()
+      );
+      rlVerifyStatuses.push(r.status);
+    }
+  });
   eq(
     rlVerifyStatuses[10],
     429,
@@ -3215,24 +3232,26 @@ async function testInlineOrderCodeFlow() {
   eq(expiredRes.status, 403, "verify-code: expired code returns 403");
 
   // IP rate limit on request-code (3 per 10-min window, 4th -> 429)
-  await withMocks(async () => {
-    const statuses = [];
-    for (let i = 0; i < 4; i++) {
-      const ctx = collectingCtx();
-      const r = await worker.fetch(
-        post(
-          "/api/orders/request-code",
-          { email: `rl${i}@example.com` },
-          { "X-Forwarded-For": "198.51.100.99" }
-        ),
-        env,
-        ctx
-      );
-      await ctx.settle();
-      statuses.push(r.status);
-    }
-    eq(statuses, [200, 200, 200, 429], "request-code: 3 per client per window, 4th is 429");
-  });
+  await withFrozenNow(Date.now(), () =>
+    withMocks(async () => {
+      const statuses = [];
+      for (let i = 0; i < 4; i++) {
+        const ctx = collectingCtx();
+        const r = await worker.fetch(
+          post(
+            "/api/orders/request-code",
+            { email: `rl${i}@example.com` },
+            { "X-Forwarded-For": "198.51.100.99" }
+          ),
+          env,
+          ctx
+        );
+        await ctx.settle();
+        statuses.push(r.status);
+      }
+      eq(statuses, [200, 200, 200, 429], "request-code: 3 per client per window, 4th is 429");
+    })
+  );
 
   // Shared daily per-address counter is consulted
   assert(
@@ -3598,41 +3617,43 @@ async function testOrdersEmailPreferences() {
     purpose: ORDERS_SESSION_PURPOSE,
     ttlSeconds: 1800
   });
-  await withMocks(async () => {
-    let lastRes = null;
-    for (let i = 0; i <= ORDERS_EMAIL_PREFS_RATE_LIMIT.limit; i++) {
-      lastRes = await worker.fetch(
+  await withFrozenNow(Date.now(), () =>
+    withMocks(async () => {
+      let lastRes = null;
+      for (let i = 0; i <= ORDERS_EMAIL_PREFS_RATE_LIMIT.limit; i++) {
+        lastRes = await worker.fetch(
+          post(
+            "/api/orders/email-preferences",
+            { topics: { lifecycle: true, restock: true, market: true, birthday: true } },
+            { Authorization: `Bearer ${rlSession.token}`, "X-Forwarded-For": "198.51.100.210" }
+          ),
+          rlEnv,
+          collectingCtx()
+        );
+      }
+      eq(lastRes.status, 429, "POST /api/orders/email-preferences enforces rate limit with 429");
+      eq(
+        lastRes.headers.get("Cache-Control"),
+        "no-store",
+        "POST /api/orders/email-preferences 429 sends Cache-Control: no-store"
+      );
+      // Changing IP still hits per-address rate limit
+      const addrLimited = await worker.fetch(
         post(
           "/api/orders/email-preferences",
           { topics: { lifecycle: true, restock: true, market: true, birthday: true } },
-          { Authorization: `Bearer ${rlSession.token}`, "X-Forwarded-For": "198.51.100.210" }
+          { Authorization: `Bearer ${rlSession.token}`, "X-Forwarded-For": "198.51.100.211" }
         ),
         rlEnv,
         collectingCtx()
       );
-    }
-    eq(lastRes.status, 429, "POST /api/orders/email-preferences enforces rate limit with 429");
-    eq(
-      lastRes.headers.get("Cache-Control"),
-      "no-store",
-      "POST /api/orders/email-preferences 429 sends Cache-Control: no-store"
-    );
-    // Changing IP still hits per-address rate limit
-    const addrLimited = await worker.fetch(
-      post(
-        "/api/orders/email-preferences",
-        { topics: { lifecycle: true, restock: true, market: true, birthday: true } },
-        { Authorization: `Bearer ${rlSession.token}`, "X-Forwarded-For": "198.51.100.211" }
-      ),
-      rlEnv,
-      collectingCtx()
-    );
-    eq(
-      addrLimited.status,
-      429,
-      "POST /api/orders/email-preferences enforces per-address rate limit"
-    );
-  });
+      eq(
+        addrLimited.status,
+        429,
+        "POST /api/orders/email-preferences enforces per-address rate limit"
+      );
+    })
+  );
 
   // 7) Strict topics validation (rejects empty/partial/unknown/non-boolean) & allowlist suppression guard
   const valEnv = await makeEnv();
