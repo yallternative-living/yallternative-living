@@ -725,23 +725,8 @@
   margin: 0 auto 28px;
 }
 
-.review-prompt-actions {
-  display: flex;
-  gap: 16px;
-  justify-content: center;
-  flex-wrap: wrap;
-  align-items: center;
-}
-
 @media (max-width: 600px) {
   .review-prompt-card {
     padding: 32px 20px;
-  }
-  .review-prompt-actions {
-    flex-direction: column;
-    width: 100%;
-  }
-  .review-prompt-actions .btn {
-    width: 100%;
   }
 }
