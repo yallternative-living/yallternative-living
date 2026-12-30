@@ -2839,10 +2839,10 @@ test("Netlify build & minifier parity passes on clean fixture and rejects drift 
       expectedToken: ":(exclude)stale-extra"
     },
     {
-      name: "stale 14 excluded paths count in AGENTS.md",
-      mutate: (src) => src.replace("15 excluded paths", "14 excluded paths"),
+      name: "stale 13 excluded paths count in AGENTS.md",
+      mutate: (src) => src.replace("14 excluded paths", "13 excluded paths"),
       expectedSource: "netlify.toml",
-      expectedToken: "14 excluded paths"
+      expectedToken: "13 excluded paths"
     }
   ];
 

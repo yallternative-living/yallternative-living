@@ -501,7 +501,6 @@ console.log("\n2. netlify.toml [build] ignore command behavior");
       ".gitignore",
       ".prettierignore",
       ".prettierrc.json",
-      ".stylelintrc.json",
       "README.md",
       "docs/GUIDE.md",
       "scripts/fixtures/catalog/products.json",
