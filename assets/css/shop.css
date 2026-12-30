@@ -1531,12 +1531,24 @@ body.shop-sheet-open {
   align-items: center;
   gap: 14px;
   margin-top: 28px;
+  max-width: 100%;
+  min-width: 0;
 }
 .shop-cta-btn-row {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
   gap: 12px;
+  max-width: 100%;
+  min-width: 0;
+}
+@media (max-width: 480px) {
+  .shop-cta-actions .btn {
+    max-width: 100%;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    padding-inline: 18px;
+  }
 }
 .shop-cta-secondary {
   font-size: 0.88rem;

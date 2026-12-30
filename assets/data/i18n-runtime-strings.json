@@ -7196,6 +7196,16 @@
         "tpl.cartLoyaltyPointsToGo"
       ],
       "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "contact.emailWholesale",
+      "text": "Email wholesale@yallternativeliving.com",
+      "source": "shop.html",
+      "verify": [
+        "data-i18n=\"contact.emailWholesale\"",
+        "Email wholesale@<wbr>yallternativeliving.com"
+      ],
+      "note": "shop.html wholesale CTA button splits email with <wbr> and uses data-i18n"
     }
   ]
 }
