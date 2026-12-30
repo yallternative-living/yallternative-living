@@ -1474,6 +1474,14 @@
   min-height: 64px;
 }
 
+@media (max-width: 767px), (pointer: coarse) {
+  .orders-referral-input,
+  .orders-gift-edit-input,
+  .orders-gift-edit-textarea {
+    font-size: 1rem;
+  }
+}
+
 .orders-gift-edit-input:focus-visible,
 .orders-gift-edit-textarea:focus-visible {
   outline: 2px solid var(--whiskey);

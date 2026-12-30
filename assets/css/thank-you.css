@@ -347,6 +347,11 @@
   color: var(--paper);
   font-weight: 600;
 }
+@media (max-width: 767px), (pointer: coarse) {
+  .thank-you-referral-input {
+    font-size: 1rem;
+  }
+}
 @media (max-width: 720px) {
   .thank-you-referral-card {
     padding: 22px 20px;
