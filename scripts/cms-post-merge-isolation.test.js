@@ -19,6 +19,8 @@ const {
   extractMentionedPages
 } = require("./lib/gh-annotations.js");
 const {
+  GATES,
+  STAGE_GATES,
   compileMergedTree,
   runPostMergeIsolation,
   extractGateFailureSummary,
@@ -186,8 +188,11 @@ function createTempCmsRepo() {
 
     // Verify surviving subset was re-verified against all remaining browser-stage gates
     assert(
-      gateCalls.includes("smoke") && gateCalls.includes("unit-qa") && gateCalls.includes("a11y"),
-      `Surviving subset must be re-verified against smoke, unit-qa, and a11y, got: ${gateCalls.join(", ")}`
+      gateCalls.includes("smoke") &&
+        gateCalls.includes("perf") &&
+        gateCalls.includes("unit-qa") &&
+        gateCalls.includes("a11y"),
+      `Surviving subset must be re-verified against smoke, perf, unit-qa, and a11y, got: ${gateCalls.join(", ")}`
     );
 
     // Verify structured ::error annotation
@@ -387,9 +392,30 @@ console.log("✓ all four post-merge gate scripts verified for structured ::erro
     "Both post-merge gate steps must invoke scripts/cms-post-merge-isolation.js on failure"
   );
   assert(
+    sanitySection.includes('--gate "perf:npm run test:perf"'),
+    'Compile Data & Run Sanity Gates must pass --gate "perf:npm run test:perf" to cms-post-merge-isolation.js'
+  );
+  assert(
     workflow.includes("steps.sanity-gates.outputs.rejected") &&
       workflow.includes("steps.browser-gates.outputs.rejected"),
     "Fail On Rejected CMS Branches must include post-merge rejected outputs"
+  );
+
+  // Verify search-enrich.yml runs npm run test:perf after build-site-data.js and before npm test / Commit and push
+  const searchEnrichWorkflow = fs.readFileSync(
+    path.join(ROOT, ".github", "workflows", "search-enrich.yml"),
+    "utf8"
+  );
+  const buildDataIdx = searchEnrichWorkflow.indexOf("run: node scripts/build-site-data.js");
+  const perfGateIdx = searchEnrichWorkflow.indexOf("run: npm run test:perf");
+  const npmTestIdx = searchEnrichWorkflow.indexOf("run: npm test");
+  const commitPushIdx = searchEnrichWorkflow.indexOf("- name: Commit and push");
+  assert(
+    buildDataIdx > 0 &&
+      perfGateIdx > buildDataIdx &&
+      npmTestIdx > perfGateIdx &&
+      commitPushIdx > npmTestIdx,
+    "search-enrich.yml must run npm run test:perf right after node scripts/build-site-data.js and before npm test and Commit and push"
   );
 
   // Verify extractGateFailureSummary fallback when no ::error line is present
@@ -400,6 +426,105 @@ console.log("✓ all four post-merge gate scripts verified for structured ::erro
   );
 }
 console.log("✓ cms-publish.yml credential boundary and post-merge isolation wiring verified");
+
+// 6b. Performance budget gate registration, summary extraction, and multi-branch isolation
+{
+  assert(
+    GATES.perf &&
+      GATES.perf.id === "perf" &&
+      GATES.perf.cmd === process.execPath &&
+      Array.isArray(GATES.perf.args) &&
+      GATES.perf.args[0] === "scripts/perf-budget-check.js",
+    "GATES.perf must run scripts/perf-budget-check.js"
+  );
+  assert(
+    STAGE_GATES.sanity.includes("perf") && STAGE_GATES.browser.includes("perf"),
+    "STAGE_GATES.sanity and STAGE_GATES.browser must include perf"
+  );
+
+  const perfLog = [
+    "Performance & Bundle Budget Gate",
+    "  [PASS] assets/css/styles.css       raw=42.0KB min=35.0KB gz=12.1KB (limit 22KB)",
+    "  [FAIL] assets/js/products-data.js  raw=95.0KB min=80.0KB gz=21.4KB (limit 20KB)",
+    "",
+    "Performance budget failures:",
+    "  - assets/js/products-data.js: 21.4KB gz exceeds 20KB budget"
+  ].join("\n");
+  const perfSummary = extractGateFailureSummary(perfLog, "perf");
+  assert(
+    perfSummary.includes("[FAIL] assets/js/products-data.js") &&
+      perfSummary.includes("exceeds 20KB budget") &&
+      !perfSummary.includes("[PASS]"),
+    `extractGateFailureSummary must extract [FAIL] and exceeds lines from perf output, got: ${perfSummary}`
+  );
+
+  const perfRepo = createTempCmsRepo();
+  try {
+    perfRepo.addBranch(
+      "cms/products/small-edit",
+      "assets/data/small-edit.json",
+      '{"name":"Small Edit"}\n'
+    );
+    perfRepo.addBranch(
+      "cms/products/oversized-product",
+      "assets/data/oversized-product.json",
+      '{"oversized":true}\n'
+    );
+    perfRepo.mergeIntoMain("cms/products/small-edit");
+    perfRepo.mergeIntoMain("cms/products/oversized-product");
+
+    const emitted = [];
+    const reverifyCalls = [];
+    const perfResult = runStage({
+      cwd: perfRepo.dir,
+      stage: "sanity",
+      baseHead: perfRepo.baseHead,
+      branches: ["cms/products/small-edit", "cms/products/oversized-product"],
+      gates: ["smoke:node scripts/smoke-test.js", "perf:npm run test:perf", "unit-qa:npm test"],
+      log: () => {},
+      writeOutput: () => {},
+      cmdRunner: (cmd, args) => {
+        if (cmd === "npm" && args.join(" ") === "run test:perf") {
+          return { ok: false, status: 1, output: perfLog };
+        }
+        return { ok: true, status: 0, output: "PASS" };
+      },
+      compileFn: () => ({ ok: true, output: "" }),
+      emitError: (title, message) => emitted.push({ title, message }),
+      gateRunner: (gateId, cwd) => {
+        reverifyCalls.push(gateId);
+        const hasOversized = fs.existsSync(
+          path.join(cwd, "assets", "data", "oversized-product.json")
+        );
+        if (gateId === "perf" && hasOversized) {
+          return { ok: false, status: 1, output: perfLog };
+        }
+        return { ok: true, status: 0, output: "PASS" };
+      }
+    });
+
+    assert.strictEqual(perfResult.hasChanges, true, "Valid sibling branch must publish");
+    assert.deepStrictEqual(perfResult.mergedBranches, ["cms/products/small-edit"]);
+    assert.deepStrictEqual(perfResult.rejected, ["cms/products/oversized-product"]);
+    assert.strictEqual(perfResult.isolationHalted, false);
+    assert(
+      reverifyCalls.includes("smoke") &&
+        reverifyCalls.includes("perf") &&
+        reverifyCalls.includes("unit-qa"),
+      `Surviving subset must be re-verified against smoke, perf, and unit-qa, got: ${reverifyCalls.join(", ")}`
+    );
+    assert.strictEqual(emitted.length, 1);
+    assert.strictEqual(emitted[0].title, "CMS branch failed performance budget gate");
+    assert(
+      emitted[0].message.includes("cms/products/oversized-product was NOT merged") &&
+        emitted[0].message.includes("exceeds 20KB budget"),
+      `Unexpected perf isolation error message: ${emitted[0].message}`
+    );
+  } finally {
+    fs.rmSync(perfRepo.dir, { recursive: true, force: true });
+  }
+}
+console.log("✓ perf gate registration, summary extraction, and multi-branch isolation verified");
 
 // 7. Shared compile helper order, commit behavior, and --check rejection
 {

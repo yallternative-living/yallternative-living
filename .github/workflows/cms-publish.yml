@@ -742,6 +742,7 @@ jobs:
             --branches "$MERGED_BRANCHES" \
             --output "$GITHUB_OUTPUT" \
             --gate "smoke:node scripts/smoke-test.js" \
+            --gate "perf:npm run test:perf" \
             --gate "unit-qa:npm test"
 
       - name: Cache Playwright Chromium

@@ -5,8 +5,9 @@
  * @fileoverview Bounded leave-one-out post-merge gate isolation for CMS Auto-Publisher.
  *
  * Invoked by `.github/workflows/cms-publish.yml` ONLY when a post-merge gate
- * (`smoke-test.js`, `npm test`, `a11y-check.js`, or `text-layout.browser.test.js`)
- * fails on the combined CMS batch. Healthy batches never invoke this script.
+ * (`smoke-test.js`, `perf-budget-check.js`, `npm test`, `a11y-check.js`, or
+ * `text-layout.browser.test.js`) fails on the combined CMS batch. Healthy
+ * batches never invoke this script.
  *
  * Behavior:
  * - Single-branch batch: skips leave-one-out retries, resets to `base_head`,
@@ -45,6 +46,14 @@ const GATES = {
     cmd: process.execPath,
     args: ["scripts/smoke-test.js"]
   },
+  perf: {
+    id: "perf",
+    label: "performance budget gate",
+    branchErrorTitle: "CMS branch failed performance budget gate",
+    batchErrorTitle: "CMS batch failed performance budget gate",
+    cmd: process.execPath,
+    args: ["scripts/perf-budget-check.js"]
+  },
   "unit-qa": {
     id: "unit-qa",
     label: "unit & QA gate",
@@ -72,8 +81,8 @@ const GATES = {
 };
 
 const STAGE_GATES = {
-  sanity: ["smoke", "unit-qa"],
-  browser: ["smoke", "unit-qa", "a11y", "text-layout"]
+  sanity: ["smoke", "perf", "unit-qa"],
+  browser: ["smoke", "perf", "unit-qa", "a11y", "text-layout"]
 };
 
 const DEFAULT_MAX_ATTEMPTS = {
@@ -157,7 +166,7 @@ function extractGateFailureSummary(logText, gateId) {
     .map((line) => line.trim())
     .filter(Boolean);
   const interesting = lines.filter((line) =>
-    /(?:^✗|^✘|^FAIL\b|Error:|Incomplete budget EXCEEDED|clipped text|orphaned last lines)/i.test(
+    /(?:^✗|^✘|^FAIL\b|^\[FAIL\]|Error:|Incomplete budget EXCEEDED|clipped text|orphaned last lines|\bexceeds\b)/i.test(
       line
     )
   );
