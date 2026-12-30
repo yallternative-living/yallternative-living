@@ -176,9 +176,6 @@ jobs:
       published_head: ${{ steps.push-main.outputs.published_head }}
       copy_changed: ${{ steps.push-main.outputs.copy_changed }}
       products_changed: ${{ steps.push-main.outputs.products_changed }}
-    env:
-      PUPPETEER_SKIP_DOWNLOAD: "true"
-      PUPPETEER_SKIP_CHROMIUM_DOWNLOAD: "true"
     steps:
       - name: Check Out Repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

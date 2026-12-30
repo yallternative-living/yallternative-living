@@ -29,7 +29,7 @@ Playwright's cached Chromium binary through `scripts/lib/puppeteer-launch.js`);
 everything else is Node-only. **New browser scripts and `*.browser.test.js`
 suites must use Playwright** so the legacy Puppeteer footprint does not grow.
 The naming is the contract the runners glob on, and it is why the CI `qa` job
-can set `PUPPETEER_SKIP_DOWNLOAD` and still pass.
+runs without installing Playwright browsers and still passes.
 
 - **Unit pool**, `npm test` -> `scripts/run-test.js`, which runs BOTH of:
   - `scripts/run-unit-tests.js`: every `scripts/*.test.js` that is not
