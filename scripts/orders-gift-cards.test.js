@@ -15,97 +15,32 @@
 "use strict";
 
 const assert = require("assert");
-const fs = require("fs");
-const path = require("path");
-const vm = require("vm");
-const { Window } = require("happy-dom");
+const {
+  createTestRunner,
+  flushMicrotasks,
+  deferred,
+  createOrdersVmHarness
+} = require("./lib/orders-drawer-test-harness.js");
 
-const ROOT = path.resolve(__dirname, "..");
-const SRC = fs.readFileSync(path.join(ROOT, "assets/js/orders-gift-cards.js"), "utf8");
-
-let passed = 0;
-let failed = 0;
-
-async function test(name, fn) {
-  try {
-    await fn();
-    passed++;
-    console.log(`  ✓ ${name}`);
-  } catch (err) {
-    failed++;
-    console.error(`  ✗ ${name}: ${err && err.stack ? err.stack : err}`);
-  }
-}
-
-function flushMicrotasks() {
-  return new Promise((resolve) => setImmediate(resolve));
-}
-
-function deferred() {
-  let resolve;
-  let reject;
-  const promise = new Promise((res, rej) => {
-    resolve = res;
-    reject = rej;
-  });
-  return { promise, resolve, reject };
-}
+const { test, finish } = createTestRunner("orders-gift-cards.test.js");
 
 function createHarness(opts = {}) {
-  const win = new Window({ url: "https://yallternativeliving.com/orders.html" });
-  const doc = win.document;
-  const requests = [];
-
-  function el(tag, className, text) {
-    const node = doc.createElement(tag);
-    if (className) node.className = className;
-    if (text != null) node.textContent = String(text);
-    return node;
-  }
+  const { win, doc, el, tr, requests, request, cleanup } = createOrdersVmHarness({
+    scriptPath: "assets/js/orders-gift-cards.js",
+    onRequest: opts.onRequest,
+    defaultResponse: { status: 200, data: { ok: true, action: "sent_now" } }
+  });
 
   function label(node, text) {
     node.setAttribute("aria-label", String(text || ""));
   }
-
-  function tr(_key, vars, fallback) {
-    let out = String(fallback || "");
-    if (vars && typeof vars === "object") {
-      Object.keys(vars).forEach((k) => {
-        out = out.replace(new RegExp("\\{" + k + "\\}", "g"), String(vars[k]));
-      });
-    }
-    return out;
-  }
-
-  const sandbox = {
-    window: win,
-    document: doc,
-    console,
-    setTimeout,
-    clearTimeout,
-    Promise
-  };
-  sandbox.globalThis = sandbox;
-  vm.runInNewContext(SRC, sandbox, { filename: "assets/js/orders-gift-cards.js" });
 
   const mod = win.YL_ORDERS_GIFT_CARDS.create({
     el,
     label,
     tr,
     inSpanish: () => false,
-    request(url, reqOpts) {
-      const entry = {
-        url,
-        method: reqOpts.method,
-        headers: reqOpts.headers,
-        body: JSON.parse(reqOpts.body)
-      };
-      requests.push(entry);
-      if (typeof opts.onRequest === "function") {
-        return opts.onRequest(entry, requests.length);
-      }
-      return Promise.resolve({ status: 200, data: { ok: true, action: "sent_now" } });
-    },
+    request,
     utils: {
       todayInEastern: () => "2026-06-01"
     },
@@ -126,9 +61,7 @@ function createHarness(opts = {}) {
     doc,
     mod,
     requests,
-    cleanup() {
-      win.close();
-    }
+    cleanup
   };
 }
 
@@ -478,8 +411,7 @@ async function main() {
     }
   });
 
-  console.log(`\norders-gift-cards.test.js: ${passed} passed, ${failed} failed`);
-  process.exit(failed ? 1 : 0);
+  finish();
 }
 
 main().catch((err) => {

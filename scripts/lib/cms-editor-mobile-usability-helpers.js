@@ -7,15 +7,26 @@
  * naming contract.
  */
 
-const { launchBrowser } = require("./lib/puppeteer-launch.js");
+const { launchBrowser } = require("./puppeteer-launch.js");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
-const { createStaticServer, listenLoopback } = require("./serve.js");
-const { readPackageSveltiaVersion } = require("./lib/sveltia-pins.js");
+const { createStaticServer, listenLoopback } = require("../serve.js");
+const { readPackageSveltiaVersion } = require("./sveltia-pins.js");
+const {
+  CORS_HEADERS,
+  buildMockTree,
+  readAdminCsp,
+  installGitHubMock
+} = require("./cms-github-mock.js");
 
-const ROOT_DIR = path.resolve(__dirname, "..");
+const ROOT_DIR = path.resolve(__dirname, "../..");
 const SVELTIA_CMS_VERSION = readPackageSveltiaVersion(ROOT_DIR);
+const poolOverride = Number(process.env.INTEGRATION_POOL_CONCURRENCY);
+const CONCURRENCY = Math.min(
+  2,
+  Number.isInteger(poolOverride) && poolOverride >= 1 ? poolOverride : 2
+);
 
 const MOCK_REPO_FILES = [
   {
@@ -55,31 +66,6 @@ const MOCK_REPO_FILES = [
 const CONTENT_MOCK_FILE = MOCK_REPO_FILES.find((f) => f.fixturePath.endsWith("/content.json"));
 const CONTENT_REPO_PATH = CONTENT_MOCK_FILE.repoPath;
 
-const CORS_HEADERS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "*",
-  "Access-Control-Allow-Methods": "GET, POST, PUT, PATCH, DELETE, OPTIONS"
-};
-
-function buildMockTree() {
-  return MOCK_REPO_FILES.map(({ repoPath, fixturePath }) => {
-    const absPath = path.join(ROOT_DIR, fixturePath);
-    if (!fs.existsSync(absPath)) {
-      throw new Error(`Required fixture file missing from repo: ${fixturePath}`);
-    }
-    const buf = fs.readFileSync(absPath);
-    const sha = crypto.createHash("sha1").update(buf).digest("hex");
-    return {
-      path: repoPath,
-      fixturePath,
-      mode: "100644",
-      type: "blob",
-      sha,
-      size: buf.length
-    };
-  });
-}
-
 function buildPaginatedMockTree(baseTree, totalProducts = 28) {
   const templatePath = path.join(
     ROOT_DIR,
@@ -108,15 +94,6 @@ function buildPaginatedMockTree(baseTree, totalProducts = 28) {
     });
   }
   return [...baseTree, ...extraEntries];
-}
-
-function readAdminCsp() {
-  const headersFile = fs.readFileSync(path.join(ROOT_DIR, "_headers"), "utf8");
-  const match = headersFile.match(/\/admin\/\*\s*\n\s*Content-Security-Policy:\s*(.+)/);
-  if (!match || !match[1].trim()) {
-    throw new Error("_headers has no Content-Security-Policy for /admin/*");
-  }
-  return match[1].trim();
 }
 
 const MOTO_G5_PORTRAIT = {
@@ -228,230 +205,175 @@ const MOCK_FULFILLMENT_INVENTORY = [
   }
 ];
 
-const LOCAL_SVELTIA_ROOT = path.resolve(__dirname, "..", "node_modules", "@sveltia", "cms");
-const LOCAL_SVELTIA_MIME = {
-  ".js": "application/javascript; charset=utf-8",
-  ".mjs": "application/javascript; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".wasm": "application/wasm",
-  ".woff2": "font/woff2"
-};
-
-function installGitHubMock(
-  page,
-  tree,
-  { commitOid = "deadbeef1234", contentJsonOverride = null } = {}
-) {
-  const safeRespond = (req, payload) => Promise.resolve(req.respond(payload)).catch(() => {});
-  const safeContinue = (req) => Promise.resolve(req.continue()).catch(() => {});
-
-  page.on("request", (req) => {
-    const url = req.url();
-    if (contentJsonOverride && url.includes("/assets/data/content.json")) {
-      return safeRespond(req, {
-        status: 200,
-        headers: CORS_HEADERS,
-        contentType: "application/json; charset=utf-8",
-        body: contentJsonOverride
-      });
-    }
-    if (url.startsWith("https://www.githubstatus.com/")) {
-      return safeRespond(req, {
-        status: 200,
-        headers: CORS_HEADERS,
-        contentType: "application/json",
-        body: JSON.stringify({
-          status: { indicator: "none", description: "All Systems Operational" }
-        })
-      });
-    }
-    if (url === "https://unpkg.com/@sveltia/cms/package.json") {
-      return safeRespond(req, {
-        status: 200,
-        headers: CORS_HEADERS,
-        contentType: "application/json",
-        body: JSON.stringify({ name: "@sveltia/cms", version: SVELTIA_CMS_VERSION })
-      });
-    }
-    const localSveltiaMatch = url.match(
-      /^https:\/\/unpkg\.com\/@sveltia\/cms@[^/]+\/(.+?)(?:[?#].*)?$/
-    );
-    if (localSveltiaMatch) {
-      const rel = localSveltiaMatch[1];
-      const abs = path.resolve(LOCAL_SVELTIA_ROOT, rel);
-      if (
-        abs.startsWith(LOCAL_SVELTIA_ROOT + path.sep) &&
-        fs.existsSync(abs) &&
-        fs.statSync(abs).isFile()
-      ) {
-        const ext = path.extname(abs).toLowerCase();
-        return safeRespond(req, {
-          status: 200,
-          headers: CORS_HEADERS,
-          contentType: LOCAL_SVELTIA_MIME[ext] || "application/octet-stream",
-          body: fs.readFileSync(abs)
-        });
-      }
-    }
-    if (url.includes("/api/unfulfilled-orders")) {
-      return safeRespond(req, {
-        status: 200,
-        headers: CORS_HEADERS,
-        contentType: "application/json",
-        body: JSON.stringify({
-          orders: MOCK_FULFILLMENT_ORDERS.filter((o) => o.status !== "shipped")
-        })
-      });
-    }
-    if (url.includes("/api/fulfillment/orders")) {
-      return safeRespond(req, {
-        status: 200,
-        headers: CORS_HEADERS,
-        contentType: "application/json",
-        body: JSON.stringify({ orders: MOCK_FULFILLMENT_ORDERS })
-      });
-    }
-    if (url.includes("/api/fulfillment/inventory")) {
-      return safeRespond(req, {
-        status: 200,
-        headers: CORS_HEADERS,
-        contentType: "application/json",
-        body: JSON.stringify({ inventory: MOCK_FULFILLMENT_INVENTORY })
-      });
-    }
-    if (!url.includes("api.github.com")) {
-      return safeContinue(req);
-    }
-    if (req.method() === "OPTIONS") {
-      return safeRespond(req, { status: 204, headers: CORS_HEADERS });
-    }
-    if (url.endsWith("/user")) {
-      return safeRespond(req, {
-        status: 200,
-        headers: CORS_HEADERS,
-        contentType: "application/json",
-        body: JSON.stringify({
-          login: "savanna",
-          name: "Savanna",
-          email: "savanna@example.com"
-        })
-      });
-    }
-    if (url.includes("/git/trees/")) {
-      const apiTree = tree.map(({ path: p, mode, type, sha, size }) => ({
-        path: p,
-        mode,
-        type,
-        sha,
-        size
-      }));
-      return req.respond({
-        status: 200,
-        headers: CORS_HEADERS,
-        contentType: "application/json",
-        body: JSON.stringify({ sha: "tree123", tree: apiTree, truncated: false })
-      });
-    }
-    if (
-      url.includes("/repos/yallternative-living/yallternative-living") &&
-      !url.includes("/graphql")
-    ) {
-      return req.respond({
-        status: 200,
-        headers: CORS_HEADERS,
-        contentType: "application/json",
-        body: JSON.stringify({ permissions: { push: true }, default_branch: "main" })
-      });
-    }
-    if (url.includes("/graphql")) {
-      let body;
-      try {
-        body = JSON.parse(req.postData() || "{}");
-      } catch {
-        body = {};
-      }
-      const query = body.query || "";
-      if (query.includes("pullRequests")) {
-        return req.respond({
-          status: 200,
-          headers: CORS_HEADERS,
-          contentType: "application/json",
-          body: JSON.stringify({ data: { repository: { pullRequests: { nodes: [] } } } })
-        });
-      }
-      if (query.includes("history(first: 1)")) {
-        return req.respond({
-          status: 200,
-          headers: CORS_HEADERS,
-          contentType: "application/json",
-          body: JSON.stringify({
-            data: {
-              repository: {
-                ref: {
-                  target: {
-                    history: {
-                      nodes: [{ oid: commitOid, message: "init" }]
-                    }
-                  }
-                }
-              }
-            }
-          })
-        });
-      }
-      if (
-        query.includes("blob_") ||
-        query.includes("object(oid:") ||
-        query.includes("object(expression:")
-      ) {
-        const repoObj = {};
-        const re = /(\w+):\s*object\((?:oid:\s*"([^"]+)"|expression:\s*"([^"]+)")\)/g;
-        let m;
-        while ((m = re.exec(query)) !== null) {
-          const alias = m[1];
-          const oid = m[2];
-          const expr = m[3];
-          const entry = oid
-            ? tree.find((t) => t.sha === oid)
-            : tree.find((t) => expr && expr.endsWith(":" + t.path));
-          if (entry) {
-            repoObj[alias] = {
-              text:
-                typeof entry.text === "string"
-                  ? entry.text
-                  : fs.readFileSync(path.join(ROOT_DIR, entry.fixturePath), "utf8")
-            };
-          }
-        }
-        return req.respond({
-          status: 200,
-          headers: CORS_HEADERS,
-          contentType: "application/json",
-          body: JSON.stringify({ data: { repository: repoObj } })
-        });
-      }
-      return req.respond({
-        status: 200,
-        headers: CORS_HEADERS,
-        contentType: "application/json",
-        body: JSON.stringify({ data: {} })
-      });
-    }
-    return req.respond({
+function handleFulfillmentApiRequest({ req, url, safeRespond }) {
+  if (url.includes("/api/unfulfilled-orders")) {
+    return safeRespond(req, {
       status: 200,
       headers: CORS_HEADERS,
       contentType: "application/json",
-      body: JSON.stringify({})
+      body: JSON.stringify({
+        orders: MOCK_FULFILLMENT_ORDERS.filter((o) => o.status !== "shipped")
+      })
     });
-  });
+  }
+  if (url.includes("/api/fulfillment/orders")) {
+    return safeRespond(req, {
+      status: 200,
+      headers: CORS_HEADERS,
+      contentType: "application/json",
+      body: JSON.stringify({ orders: MOCK_FULFILLMENT_ORDERS })
+    });
+  }
+  if (url.includes("/api/fulfillment/inventory")) {
+    return safeRespond(req, {
+      status: 200,
+      headers: CORS_HEADERS,
+      contentType: "application/json",
+      body: JSON.stringify({ inventory: MOCK_FULFILLMENT_INVENTORY })
+    });
+  }
+  return false;
+}
+
+const GITHUB_MOCK_OPTIONS = {
+  rootDir: ROOT_DIR,
+  sveltiaVersion: SVELTIA_CMS_VERSION,
+  beforeRequest: handleFulfillmentApiRequest
+};
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function waitForDoubleRaf(page) {
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+  );
+}
+
+async function waitForAnimationsSettled(page, selector = null, timeoutMs = 1500) {
+  await page.evaluate(
+    async (targetSelector, maxWait) => {
+      const deadline = performance.now() + maxWait;
+      const collectFinite = () => {
+        const seen = new Set();
+        const addFrom = (target) => {
+          if (!target || typeof target.getAnimations !== "function") return;
+          for (const anim of target.getAnimations({ subtree: true })) {
+            if (seen.has(anim)) continue;
+            if (anim.playState === "finished" || anim.playState === "idle") continue;
+            const timing =
+              anim.effect && typeof anim.effect.getComputedTiming === "function"
+                ? anim.effect.getComputedTiming()
+                : null;
+            if (timing && Number.isFinite(timing.iterations)) {
+              seen.add(anim);
+            }
+          }
+        };
+        // Always include document-level animations so View Transitions (::view-transition*)
+        // triggered by Sveltia route navigation are awaited before hit-tests or clicks.
+        addFrom(document);
+        if (targetSelector) {
+          for (const root of document.querySelectorAll(targetSelector)) {
+            addFrom(root);
+          }
+        }
+        return Array.from(seen);
+      };
+
+      // Wait up to two passes so animations/view-transitions launched on the frame after mount settle.
+      for (let pass = 0; pass < 2; pass++) {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+        const finiteRunning = collectFinite();
+        if (finiteRunning.length === 0) {
+          if (pass === 0) continue;
+          break;
+        }
+        const remaining = deadline - performance.now();
+        if (remaining <= 0) break;
+        let timerId;
+        await Promise.race([
+          Promise.allSettled(finiteRunning.map((anim) => anim.finished)),
+          new Promise((resolve) => {
+            timerId = setTimeout(resolve, remaining);
+          })
+        ]);
+        if (timerId !== undefined) clearTimeout(timerId);
+      }
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    },
+    selector,
+    timeoutMs
+  );
+}
+
+async function waitForIframeAnimationsSettled(page, iframeSelector = "iframe", timeoutMs = 1500) {
+  await page.evaluate(
+    async (frameSel, maxWait) => {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const iframe = document.querySelector(frameSel);
+      const doc = iframe && iframe.contentDocument;
+      if (doc && typeof doc.getAnimations === "function") {
+        const finiteRunning = doc.getAnimations({ subtree: true }).filter((anim) => {
+          if (anim.playState === "finished" || anim.playState === "idle") return false;
+          const timing =
+            anim.effect && typeof anim.effect.getComputedTiming === "function"
+              ? anim.effect.getComputedTiming()
+              : null;
+          return Boolean(timing && Number.isFinite(timing.iterations));
+        });
+        if (finiteRunning.length > 0) {
+          let timerId;
+          await Promise.race([
+            Promise.allSettled(finiteRunning.map((anim) => anim.finished)),
+            new Promise((resolve) => {
+              timerId = setTimeout(resolve, maxWait);
+            })
+          ]);
+          if (timerId !== undefined) clearTimeout(timerId);
+        }
+      }
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    },
+    iframeSelector,
+    timeoutMs
+  );
+}
+
+async function waitForElementHidden(page, selector, timeout = 5000) {
+  await page.waitForFunction(
+    (sel) => {
+      const els = Array.from(document.querySelectorAll(sel));
+      return els.every((el) => {
+        const r = el.getBoundingClientRect();
+        return r.width === 0 || r.height === 0;
+      });
+    },
+    { timeout },
+    selector
+  );
+  await waitForDoubleRaf(page);
 }
 
 async function navigateHash(page, hash) {
   await page.evaluate((targetHash) => {
-    window.location.hash = targetHash;
+    const normalized = targetHash.startsWith("#") ? targetHash : `#${targetHash}`;
+    if (window.location.hash === normalized) {
+      return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    }
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timerId);
+        window.removeEventListener("hashchange", done);
+        requestAnimationFrame(() => requestAnimationFrame(resolve));
+      };
+      const timerId = setTimeout(done, 1000);
+      window.addEventListener("hashchange", done, { once: true });
+      window.location.hash = normalized;
+    });
   }, hash);
-  await new Promise((r) => setTimeout(r, 400));
 }
 
 async function waitForVisibleInput(page, selector, timeout = 12000) {
@@ -581,7 +503,7 @@ async function verifyEditorScrollAndClaimsDismiss(page, label, isMobile) {
       return Boolean(document.querySelector('[data-key-path="id"] input'));
     });
     if (done) break;
-    await new Promise((r) => setTimeout(r, 80));
+    await sleep(80);
   }
 
   const scrollCheck = await page.evaluate(() => {
@@ -751,17 +673,18 @@ async function verifyEditorScrollAndClaimsDismiss(page, label, isMobile) {
     setter.call(blurb, original);
     blurb.dispatchEvent(new Event("input", { bubbles: true }));
   }, prevValue);
+  // Allow CLAIMS_SCAN_DEBOUNCE_MS (180ms in admin/cms-labels.js) to settle on the restored clean value.
   await new Promise((r) => setTimeout(r, 260));
 }
 
-async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
+async function verifyMobileViewport(browser, baseUrl, tree, viewport, log = console.log) {
   const label = `${viewport.width}x${viewport.height}`;
   const page = await browser.newPage();
   const pageErrors = [];
   page.on("pageerror", (err) => pageErrors.push(err.message));
 
   await page.setRequestInterception(true);
-  installGitHubMock(page, tree);
+  installGitHubMock(page, tree, GITHUB_MOCK_OPTIONS);
   await page.setViewport(viewport);
   await page.evaluateOnNewDocument(() => {
     localStorage.setItem(
@@ -781,7 +704,7 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
       timeout: 25000
     });
     await waitForVisibleInput(page, '.app-shell input[role="textbox"]');
-    await new Promise((r) => setTimeout(r, 400));
+    await waitForAnimationsSettled(page, ".app-shell");
 
     const viewportMetas = await page.evaluate(() =>
       Array.from(document.querySelectorAll('meta[name="viewport"]')).map((m) =>
@@ -972,7 +895,7 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
     await page.waitForSelector('.app-shell dialog.sui.modal.popup [role="option"]', {
       timeout: 8000
     });
-    await new Promise((r) => setTimeout(r, 250));
+    await waitForAnimationsSettled(page, ".app-shell dialog.sui.modal.popup");
     const comboboxPopupAudit = await page.evaluate(() => {
       const opts = Array.from(
         document.querySelectorAll('.app-shell dialog.sui.modal.popup [role="option"]')
@@ -1004,14 +927,14 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
       throw new Error(`[${label}] Horizontal overflow with Category combobox popup open`);
     }
     await page.keyboard.press("Escape");
-    await new Promise((r) => setTimeout(r, 250));
+    await waitForElementHidden(page, '.app-shell dialog.sui.modal.popup [role="option"]');
 
     // 1c. Editor More menu popup items (>= 44px tall, zero overflow)
     await page.click('.app-shell [role="toolbar"] button[aria-label="Show Editor Options"]');
     await page.waitForSelector('.app-shell dialog.sui.modal.popup [role="menuitem"]', {
       timeout: 8000
     });
-    await new Promise((r) => setTimeout(r, 250));
+    await waitForAnimationsSettled(page, ".app-shell dialog.sui.modal.popup");
     const editorMenuAudit = await page.evaluate(() => {
       const items = Array.from(
         document.querySelectorAll('.app-shell dialog.sui.modal.popup [role="menuitem"]')
@@ -1043,7 +966,7 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
       throw new Error(`[${label}] Horizontal overflow with Editor More menu open`);
     }
     await page.keyboard.press("Escape");
-    await new Promise((r) => setTimeout(r, 250));
+    await waitForElementHidden(page, '.app-shell dialog.sui.modal.popup [role="menuitem"]');
 
     // 1d. Media Picker modal dialog buttons (>= 44x44px) & search bar width (> 200px, >= 16px)
     const openedMediaPicker = await page.evaluate(() => {
@@ -1062,7 +985,7 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
     await page.waitForSelector(".app-shell dialog.sui.modal.dialog .filter-tools", {
       timeout: 8000
     });
-    await new Promise((r) => setTimeout(r, 400));
+    await waitForAnimationsSettled(page, ".app-shell dialog.sui.modal.dialog");
     const mediaPickerAudit = await page.evaluate(() => {
       const dlg = document.querySelector(".app-shell dialog.sui.modal.dialog");
       if (!dlg) return { found: false };
@@ -1122,7 +1045,7 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
       throw new Error(`[${label}] Horizontal overflow with Media Picker open`);
     }
     await page.keyboard.press("Escape");
-    await new Promise((r) => setTimeout(r, 250));
+    await waitForElementHidden(page, ".app-shell dialog.sui.modal.dialog");
 
     // 1e. Validation error toast "Show Errors" button (>= 44x44px, zero overflow)
     const originalProductName = await page.evaluate(() => {
@@ -1133,7 +1056,7 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
       inp.dispatchEvent(new Event("change", { bubbles: true }));
       return orig;
     });
-    await new Promise((r) => setTimeout(r, 200));
+    await waitForDoubleRaf(page);
     await page.evaluate(() => {
       const saveBtn = Array.from(
         document.querySelectorAll('.app-shell [role="toolbar"] button')
@@ -1143,7 +1066,7 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
     await page.waitForSelector('.app-shell .toast .alert[role="alert"] button', {
       timeout: 8000
     });
-    await new Promise((r) => setTimeout(r, 250));
+    await waitForAnimationsSettled(page, ".app-shell .toast");
     const validationToastAudit = await page.evaluate(() => {
       const alert = document.querySelector('.app-shell .toast .alert[role="alert"]');
       if (!alert) return { found: false };
@@ -1172,7 +1095,8 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
       throw new Error(`[${label}] Horizontal overflow with validation error toast open`);
     }
     await page.click('.app-shell .toast .alert[role="alert"] button');
-    await new Promise((r) => setTimeout(r, 250));
+    await sleep(250);
+    await waitForAnimationsSettled(page);
     const validationSheetOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth + 1
     );
@@ -1180,7 +1104,7 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
       throw new Error(`[${label}] Horizontal overflow with Validation bottom sheet open`);
     }
     await page.keyboard.press("Escape");
-    await new Promise((r) => setTimeout(r, 250));
+    await waitForAnimationsSettled(page);
     // Restore original Name value so subsequent navigation does not trigger unsaved-changes prompts
     await page.evaluate((orig) => {
       const inp = document.querySelector('.app-shell input[role="textbox"]');
@@ -1190,7 +1114,7 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
         inp.dispatchEvent(new Event("change", { bubbles: true }));
       }
     }, originalProductName);
-    await new Promise((r) => setTimeout(r, 200));
+    await sleep(200);
 
     // Audit checkboxes on products before leaving
     const productControls = await auditControlFamilies(page, "products/cleansing-spray");
@@ -1208,7 +1132,7 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
       },
       { timeout: 10000 }
     );
-    await new Promise((r) => setTimeout(r, 300));
+    await waitForIframeAnimationsSettled(page, "iframe");
 
     const productPreviewCheck = await page.evaluate(() => {
       const iframe = document.querySelector("iframe");
@@ -1377,7 +1301,7 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
           timeout: 12000
         }
       );
-      await new Promise((r) => setTimeout(r, 450));
+      await waitForAnimationsSettled(page, ".app-shell");
       if (viewport.height < 500) {
         for (let step = 0; step < 6; step++) {
           const atBottom = await page.evaluate(() => {
@@ -1389,7 +1313,7 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
             return false;
           });
           if (atBottom) break;
-          await new Promise((r) => setTimeout(r, 80));
+          await sleep(80);
         }
       }
       multiRouteAudits.push(await auditControlFamilies(page, route.name));
@@ -1482,7 +1406,7 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
       },
       { timeout: 10000 }
     );
-    await new Promise((r) => setTimeout(r, 300));
+    await waitForIframeAnimationsSettled(page, "iframe");
 
     const contentPreviewAudit = await page.evaluate(() => {
       const iframe = document.querySelector("iframe");
@@ -1541,7 +1465,7 @@ async function verifyMobileViewport(browser, baseUrl, tree, viewport) {
       throw new Error(`[${label}] Uncaught page errors: ${pageErrors.join("; ")}`);
     }
 
-    console.log(
+    log(
       `  ✓ ${label}: 16px+ inputs (${editorAudit.inputs.length} product + collections + assets), 44x44px editor/preview/tab controls, zero overflow`
     );
   } finally {
@@ -1560,7 +1484,7 @@ async function verifyCollectionLiveLinkTouchTargets(page, label) {
     },
     { timeout: 12000 }
   );
-  await new Promise((r) => setTimeout(r, 250));
+  await waitForAnimationsSettled(page, ".app-shell");
 
   const audit = await page.evaluate(() => {
     const btns = Array.from(
@@ -1632,7 +1556,7 @@ async function verifyStandaloneMenuTouchTargets(page, label) {
     },
     { timeout: 12000 }
   );
-  await new Promise((r) => setTimeout(r, 250));
+  await waitForAnimationsSettled(page, ".app-shell");
 
   const audit = await page.evaluate(() => {
     const items = Array.from(document.querySelectorAll('.app-shell [role="menuitem"]'))
@@ -1673,13 +1597,14 @@ async function verifyStandaloneMenuTouchTargets(page, label) {
 
 async function verifyCoarseTabletOverlays(browser, baseUrl, tree, viewport, options = {}) {
   const isHybrid = Boolean(options.hybridTouch);
+  const log = options.log || console.log;
   const label = `${isHybrid ? "tablet-hybrid" : "tablet-coarse"} ${viewport.width}x${viewport.height}`;
   const page = await browser.newPage();
   const pageErrors = [];
   page.on("pageerror", (err) => pageErrors.push(err.message));
 
   await page.setRequestInterception(true);
-  installGitHubMock(page, tree);
+  installGitHubMock(page, tree, GITHUB_MOCK_OPTIONS);
   await page.setViewport(viewport);
   await page.evaluateOnNewDocument(() => {
     localStorage.setItem(
@@ -1699,7 +1624,7 @@ async function verifyCoarseTabletOverlays(browser, baseUrl, tree, viewport, opti
       timeout: 25000
     });
     await waitForVisibleInput(page, '.app-shell input[role="searchbox"]');
-    await new Promise((r) => setTimeout(r, 350));
+    await waitForAnimationsSettled(page, ".app-shell");
 
     const homeAudit = await page.evaluate(() => {
       const fulfillment = document.getElementById("fulfillment-toggle");
@@ -1811,7 +1736,7 @@ async function verifyCoarseTabletOverlays(browser, baseUrl, tree, viewport, opti
     // 2. Product editor view: verify 44px overlay controls and 44px #unsaved-guard-dialog buttons
     await navigateHash(page, "#/collections/products/entries/cleansing-spray");
     await waitForVisibleInput(page, '.app-shell input[role="textbox"]');
-    await new Promise((r) => setTimeout(r, 350));
+    await waitForAnimationsSettled(page, ".app-shell");
 
     const editorOverlayAudit = await page.evaluate(() => {
       const help = document.getElementById("admin-help-link");
@@ -1980,7 +1905,7 @@ async function verifyCoarseTabletOverlays(browser, baseUrl, tree, viewport, opti
       throw new Error(`[${label}] Uncaught page errors: ${pageErrors.join("; ")}`);
     }
 
-    console.log(
+    log(
       `  ✓ ${label}: 44px+ overlays & dialog buttons, bottom inset=14px (no mobile bottom-nav gap)`
     );
   } finally {
@@ -1992,7 +1917,8 @@ async function verifyLandscapePhoneDockAndDialog(
   browser,
   baseUrl,
   tree,
-  viewport = { width: 667, height: 375, hasTouch: true, isMobile: true }
+  viewport = { width: 667, height: 375, hasTouch: true, isMobile: true },
+  log = console.log
 ) {
   const label = `landscape-phone ${viewport.width}x${viewport.height}`;
   const page = await browser.newPage();
@@ -2000,7 +1926,7 @@ async function verifyLandscapePhoneDockAndDialog(
   page.on("pageerror", (err) => pageErrors.push(err.message));
 
   await page.setRequestInterception(true);
-  installGitHubMock(page, tree);
+  installGitHubMock(page, tree, GITHUB_MOCK_OPTIONS);
   await page.setViewport(viewport);
   await page.evaluateOnNewDocument(() => {
     localStorage.setItem(
@@ -2019,7 +1945,7 @@ async function verifyLandscapePhoneDockAndDialog(
       timeout: 25000
     });
     await waitForVisibleInput(page, '.app-shell input[role="textbox"]');
-    await new Promise((r) => setTimeout(r, 350));
+    await waitForAnimationsSettled(page, ".app-shell");
 
     const audit = await page.evaluate(() => {
       const dock = document.getElementById("cms-overlay-dock");
@@ -2109,7 +2035,7 @@ async function verifyLandscapePhoneDockAndDialog(
       throw new Error(`[${label}] Uncaught page errors: ${pageErrors.join("; ")}`);
     }
 
-    console.log(
+    log(
       `  ✓ ${label}: dock maxHeight=${Math.round(audit.dockMaxHeight)}px, #unsaved-guard-dialog bounded (${Math.round(audit.overflowRect.height)}px <= ${viewport.height}px), scrollable, all 3 buttons >=44px & tappable`
     );
   } finally {
@@ -2117,14 +2043,20 @@ async function verifyLandscapePhoneDockAndDialog(
   }
 }
 
-async function verifyFulfillmentMobileErgonomics(browser, baseUrl, tree, viewport) {
+async function verifyFulfillmentMobileErgonomics(
+  browser,
+  baseUrl,
+  tree,
+  viewport,
+  log = console.log
+) {
   const label = `fulfillment ${viewport.width}x${viewport.height}`;
   const page = await browser.newPage();
   const pageErrors = [];
   page.on("pageerror", (err) => pageErrors.push(err.message));
 
   await page.setRequestInterception(true);
-  installGitHubMock(page, tree);
+  installGitHubMock(page, tree, GITHUB_MOCK_OPTIONS);
   await page.setViewport(viewport);
   await page.evaluateOnNewDocument(() => {
     localStorage.setItem(
@@ -2143,7 +2075,7 @@ async function verifyFulfillmentMobileErgonomics(browser, baseUrl, tree, viewpor
       timeout: 25000
     });
     await waitForVisibleInput(page, '.app-shell input[role="searchbox"]');
-    await new Promise((r) => setTimeout(r, 350));
+    await waitForAnimationsSettled(page, ".app-shell");
 
     // Verify .publish-now-status__link meets >= 44x44px touch target floor on mobile/touch
     const statusLinkAudit = await page.evaluate(() => {
@@ -2198,7 +2130,7 @@ async function verifyFulfillmentMobileErgonomics(browser, baseUrl, tree, viewpor
       },
       { timeout: 10000 }
     );
-    await new Promise((r) => setTimeout(r, 300));
+    await waitForAnimationsSettled(page, "#fulfillment-workspace");
 
     const tabs = [
       { id: "fulfillment-tab-unfulfilled", name: "To Ship", expectedCards: 2 },
@@ -2216,7 +2148,7 @@ async function verifyFulfillmentMobileErgonomics(browser, baseUrl, tree, viewpor
         { timeout: 10000 },
         tab.expectedCards
       );
-      await new Promise((r) => setTimeout(r, 250));
+      await waitForAnimationsSettled(page, "#fulfillment-workspace");
 
       const audit = await page.evaluate(() => {
         const ws = document.getElementById("fulfillment-workspace");
@@ -2324,7 +2256,7 @@ async function verifyFulfillmentMobileErgonomics(browser, baseUrl, tree, viewpor
 
     // Open More menu dropdown and confirm it stays within viewport bounds
     await page.click("#fulfillment-more-btn");
-    await new Promise((r) => setTimeout(r, 200));
+    await waitForAnimationsSettled(page, "#fulfillment-secondary-actions");
     const moreMenuAudit = await page.evaluate(() => {
       const menu = document.getElementById("fulfillment-secondary-actions");
       if (!menu) return { missing: true };
@@ -2355,7 +2287,7 @@ async function verifyFulfillmentMobileErgonomics(browser, baseUrl, tree, viewpor
       throw new Error(`[${label}] Uncaught page errors: ${pageErrors.join("; ")}`);
     }
 
-    console.log(
+    log(
       `  ✓ ${label}: To Ship, All Orders (incl. tracking links), Live Inventory, More menu & .publish-now-status__link all >=44x44px, inputs >=16px, zero overflow`
     );
   } finally {
@@ -2363,7 +2295,7 @@ async function verifyFulfillmentMobileErgonomics(browser, baseUrl, tree, viewpor
   }
 }
 
-async function verifyLandscapeTouchOverlays(browser, baseUrl, tree) {
+async function verifyLandscapeTouchOverlays(browser, baseUrl, tree, log = console.log) {
   const viewport = { width: 812, height: 375, hasTouch: true, isMobile: true };
   const label = `${viewport.width}x${viewport.height}`;
   const page = await browser.newPage();
@@ -2371,7 +2303,7 @@ async function verifyLandscapeTouchOverlays(browser, baseUrl, tree) {
   page.on("pageerror", (err) => pageErrors.push(err.message));
 
   await page.setRequestInterception(true);
-  installGitHubMock(page, tree);
+  installGitHubMock(page, tree, GITHUB_MOCK_OPTIONS);
   await page.setViewport(viewport);
   await page.evaluateOnNewDocument(() => {
     localStorage.setItem(
@@ -2390,7 +2322,7 @@ async function verifyLandscapeTouchOverlays(browser, baseUrl, tree) {
       timeout: 25000
     });
     await waitForVisibleInput(page, '.app-shell input[role="textbox"]');
-    await new Promise((r) => setTimeout(r, 400));
+    await waitForAnimationsSettled(page, ".app-shell");
 
     const overlayAudit = await page.evaluate(() => {
       const content = document.querySelector(".app-shell .content");
@@ -2468,7 +2400,7 @@ async function verifyLandscapeTouchOverlays(browser, baseUrl, tree) {
         },
         { timeout: 12000 }
       );
-      await new Promise((r) => setTimeout(r, 300));
+      await waitForAnimationsSettled(page, ".app-shell .primary-sidebar");
 
       return page.evaluate(() => {
         const sidebar = document.querySelector(
@@ -2642,7 +2574,7 @@ async function verifyLandscapeTouchOverlays(browser, baseUrl, tree) {
       },
       { timeout: 12000 }
     );
-    await new Promise((r) => setTimeout(r, 200));
+    await waitForAnimationsSettled(page, "#admin-help-link");
 
     const assetsAudit = await page.evaluate(() => {
       const fulfillment = document.getElementById("fulfillment-toggle");
@@ -2697,7 +2629,7 @@ async function verifyLandscapeTouchOverlays(browser, baseUrl, tree) {
       throw new Error(`[${label}] Uncaught page errors: ${pageErrors.join("; ")}`);
     }
 
-    console.log(
+    log(
       `  ✓ ${label} landscape touch overlays: #admin-help-link=${Math.round(overlayAudit.help.width)}x${Math.round(overlayAudit.help.height)}, #publish-now-btn=${Math.round(overlayAudit.publish.width)}x${Math.round(overlayAudit.publish.height)}, .cms-error-card__dismiss=${Math.round(overlayAudit.dismiss.width)}x${Math.round(overlayAudit.dismiss.height)}, paddingBottom=${Math.round(overlayAudit.paddingBottom)}px; collection-list pills stacked (${Math.round(listSidebar.sidebarPaddingBottom)}px clearance, workspace opens) & #/assets Help docked at ${Math.round(assetsAudit.help.bottomGap)}px`
     );
   } finally {
@@ -2705,10 +2637,10 @@ async function verifyLandscapeTouchOverlays(browser, baseUrl, tree) {
   }
 }
 
-async function verifyDesktopBaseline(browser, baseUrl, tree) {
+async function verifyDesktopBaseline(browser, baseUrl, tree, log = console.log) {
   const page = await browser.newPage();
   await page.setRequestInterception(true);
-  installGitHubMock(page, tree);
+  installGitHubMock(page, tree, GITHUB_MOCK_OPTIONS);
   await page.setViewport({ width: 1280, height: 800 });
   await page.evaluateOnNewDocument(() => {
     localStorage.setItem(
@@ -2738,7 +2670,7 @@ async function verifyDesktopBaseline(browser, baseUrl, tree) {
       },
       { timeout: 10000 }
     );
-    await new Promise((r) => setTimeout(r, 300));
+    await waitForIframeAnimationsSettled(page, "iframe");
 
     const desktop = await page.evaluate(() => {
       const input = document.querySelector('.app-shell input[role="textbox"]');
@@ -2791,7 +2723,7 @@ async function verifyDesktopBaseline(browser, baseUrl, tree) {
 
     await verifyEditorScrollAndClaimsDismiss(page, "1280x800", false);
 
-    console.log(
+    log(
       `  ✓ 1280x800 desktop baseline unchanged (input=${desktop.inputFontSize}px/${Math.round(desktop.inputHeight)}px, toolbar=${Math.round(desktop.backHeight)}px, previewBtn=${Math.round(desktop.themeBtnHeight)}px, help=${Math.round(desktop.helpHeight)}px, publish=${Math.round(desktop.publishHeight)}px, paddingBottom=${Math.round(desktop.contentPaddingBottom)}px) + Product ID scroll clearance & claims dismiss verified`
     );
   } finally {
@@ -2799,14 +2731,20 @@ async function verifyDesktopBaseline(browser, baseUrl, tree) {
   }
 }
 
-async function verifyCollectionListPublishDockClearance(browser, baseUrl, tree, viewport) {
+async function verifyCollectionListPublishDockClearance(
+  browser,
+  baseUrl,
+  tree,
+  viewport,
+  log = console.log
+) {
   const label = `${viewport.width}x${viewport.height}`;
   const page = await browser.newPage();
   const pageErrors = [];
   page.on("pageerror", (err) => pageErrors.push(err.message));
 
   await page.setRequestInterception(true);
-  installGitHubMock(page, tree);
+  installGitHubMock(page, tree, GITHUB_MOCK_OPTIONS);
   await page.setViewport(viewport);
   await page.evaluateOnNewDocument(() => {
     localStorage.setItem(
@@ -2845,7 +2783,7 @@ async function verifyCollectionListPublishDockClearance(browser, baseUrl, tree, 
         },
         { timeout: 12000 }
       );
-      await new Promise((r) => setTimeout(r, 250));
+      await waitForAnimationsSettled(page, ".cms-overlay-dock");
 
       const audit = await page.evaluate(() => {
         const dock = document.querySelector(".cms-overlay-dock");
@@ -2959,7 +2897,7 @@ async function verifyCollectionListPublishDockClearance(browser, baseUrl, tree, 
       );
     }
 
-    console.log(
+    log(
       `  ✓ ${label}: collection-list #publish-now-control clears Create New Entry button on products & journal (0px overlap, center hit-test passed)`
     );
   } finally {
@@ -2972,7 +2910,7 @@ async function verifyPaginatedCollectionListOverlays(
   baseUrl,
   paginatedTree,
   viewport,
-  { expectTouchTargets }
+  { expectTouchTargets, log = console.log }
 ) {
   const label = `${viewport.width}x${viewport.height}`;
   const page = await browser.newPage();
@@ -2980,7 +2918,10 @@ async function verifyPaginatedCollectionListOverlays(
   page.on("pageerror", (err) => pageErrors.push(err.message));
 
   await page.setRequestInterception(true);
-  installGitHubMock(page, paginatedTree, { commitOid: "paginatedbeef5678" });
+  installGitHubMock(page, paginatedTree, {
+    ...GITHUB_MOCK_OPTIONS,
+    commitOid: "paginatedbeef5678"
+  });
   await page.setViewport(viewport);
   await page.evaluateOnNewDocument(() => {
     localStorage.setItem(
@@ -3018,7 +2959,7 @@ async function verifyPaginatedCollectionListOverlays(
       },
       { timeout: 15000 }
     );
-    await new Promise((r) => setTimeout(r, 250));
+    await waitForAnimationsSettled(page, ".app-shell nav.pagination-bar, .cms-overlay-dock");
 
     const audit = await page.evaluate(() => {
       const nav = document.querySelector(".app-shell nav.pagination-bar");
@@ -3234,7 +3175,7 @@ async function verifyPaginatedCollectionListOverlays(
       );
     }
 
-    console.log(
+    log(
       `  ✓ ${label}: paginated collection-list overlays clear nav.pagination-bar ("${audit.rangeText}", 0px overlap, Next Page=${Math.round(audit.nextRect.width)}x${Math.round(audit.nextRect.height)}px, Previous Page=${Math.round(audit.prevRect.width)}x${Math.round(audit.prevRect.height)}px, hit-tests passed)`
     );
   } finally {
@@ -3242,7 +3183,207 @@ async function verifyPaginatedCollectionListOverlays(
   }
 }
 
-async function verifyJournalSwitchSidebarAndPreview(browser, baseUrl, baseTree) {
+async function verifyJournalSwitchCase(context, baseUrl, tree, enableJournal, contentText, vp) {
+  const page = await context.newPage();
+  await page.setRequestInterception(true);
+  installGitHubMock(page, tree, {
+    ...GITHUB_MOCK_OPTIONS,
+    commitOid: enableJournal ? "journalon1234" : "journaloff1234",
+    contentJsonOverride: contentText
+  });
+  await page.setViewport(vp.viewport);
+  await page.evaluateOnNewDocument(() => {
+    localStorage.setItem(
+      "sveltia-cms.user",
+      JSON.stringify({
+        backendName: "github",
+        login: "savanna",
+        token: "gho_test_token"
+      })
+    );
+  });
+
+  try {
+    await page.goto(`${baseUrl}/admin/index.html#/collections`, {
+      waitUntil: "networkidle2",
+      timeout: 25000
+    });
+    await page.waitForFunction(
+      () => document.querySelectorAll('div[role="treeitem"][data-label]').length > 0,
+      { timeout: 15000 }
+    );
+    await waitForAnimationsSettled(page, ".app-shell");
+
+    const sidebarState = await page.evaluate(() => {
+      const rows = Array.from(document.querySelectorAll('div[role="treeitem"][data-label]'));
+      const clean = (s) => (s || "").replace(/[⁨⁩]/g, "").trim();
+      const journalRow = rows.find((el) => clean(el.getAttribute("data-label")) === "Journal");
+      const journalVisible = journalRow
+        ? window.getComputedStyle(journalRow).display !== "none" &&
+          journalRow.getBoundingClientRect().width > 0 &&
+          journalRow.getBoundingClientRect().height > 0
+        : false;
+
+      const controls = Array.from(
+        document.querySelectorAll(
+          'button, a[role="tab"], [role="menuitem"], [role="button"], [role="tab"]'
+        )
+      );
+      const shopBtn = controls.find(
+        (el) => clean(el.getAttribute("aria-label") || el.textContent) === "Shop & Pages"
+      );
+      return {
+        foundJournalRow: Boolean(journalRow),
+        journalVisible,
+        shopTitle: shopBtn ? shopBtn.getAttribute("title") || "" : null
+      };
+    });
+
+    if (!sidebarState.foundJournalRow) {
+      throw new Error(
+        `[${vp.name} enableJournal=${enableJournal}] Expected div[role="treeitem"][data-label="Journal"] in Sveltia sidebar`
+      );
+    }
+    if (sidebarState.journalVisible !== enableJournal) {
+      throw new Error(
+        `[${vp.name} enableJournal=${enableJournal}] Expected Journal row visible=${enableJournal}, got ${sidebarState.journalVisible}`
+      );
+    }
+    if (sidebarState.shopTitle !== null) {
+      const hasJournalPosts = sidebarState.shopTitle.includes("journal posts");
+      if (hasJournalPosts !== enableJournal) {
+        throw new Error(
+          `[${vp.name} enableJournal=${enableJournal}] Shop & Pages tooltip mismatch: "${sidebarState.shopTitle}"`
+        );
+      }
+    } else if (vp.isDesktop) {
+      throw new Error(
+        `[${vp.name} enableJournal=${enableJournal}] Expected Shop & Pages button on desktop`
+      );
+    }
+
+    if (vp.isDesktop) {
+      await navigateHash(page, "#/collections/_singletons/entries/content");
+      await page.waitForFunction(
+        () => {
+          const f = document.querySelector("iframe");
+          return (
+            f &&
+            f.contentDocument &&
+            f.contentDocument.querySelector('[data-flag-key="enableJournal"]') &&
+            f.contentDocument.querySelector('[data-content-section="journal"]')
+          );
+        },
+        { timeout: 15000 }
+      );
+      await waitForIframeAnimationsSettled(page, "iframe");
+
+      const previewState = await page.evaluate(() => {
+        const doc = document.querySelector("iframe").contentDocument;
+        const flagEl = doc.querySelector('[data-flag-key="enableJournal"]');
+        const journalCard = doc.querySelector('[data-content-section="journal"]');
+        const banner = journalCard
+          ? journalCard.querySelector('.cms-banner-bar.cms-banner-draft[role="status"]')
+          : null;
+        return {
+          flagOn: flagEl ? flagEl.getAttribute("data-flag-on") : null,
+          flagMuted: flagEl ? flagEl.classList.contains("is-muted") : false,
+          hasBanner: Boolean(banner),
+          bannerText: banner ? banner.textContent.trim() : ""
+        };
+      });
+
+      if (previewState.flagOn !== String(enableJournal)) {
+        throw new Error(
+          `[enableJournal=${enableJournal}] Expected Journal (Blog) data-flag-on="${enableJournal}", got "${previewState.flagOn}"`
+        );
+      }
+      if (previewState.flagMuted !== !enableJournal) {
+        throw new Error(
+          `[enableJournal=${enableJournal}] Expected Journal (Blog) is-muted=${!enableJournal}, got ${previewState.flagMuted}`
+        );
+      }
+      if (previewState.hasBanner !== !enableJournal) {
+        throw new Error(
+          `[enableJournal=${enableJournal}] Expected Journal Page off-state banner=${!enableJournal}, got ${previewState.hasBanner}`
+        );
+      }
+      if (!enableJournal && !previewState.bannerText.includes("Site · Show the Journal (blog)")) {
+        throw new Error(
+          `[enableJournal=false] Unexpected Journal Page off-state banner text: "${previewState.bannerText}"`
+        );
+      }
+    }
+  } finally {
+    await page.close();
+  }
+}
+
+async function withContexts(browser, count, fn) {
+  const contexts = [];
+  try {
+    for (let i = 0; i < count; i++) {
+      contexts.push(await browser.createBrowserContext());
+    }
+    return await fn(contexts);
+  } finally {
+    await Promise.allSettled(contexts.map((ctx) => ctx.close()));
+  }
+}
+
+async function runPoolWithContexts(tasks, contexts) {
+  const results = new Array(tasks.length);
+  let nextIndex = 0;
+  let failed = false;
+  const workerCount = Math.min(contexts.length, tasks.length);
+  const workers = Array.from({ length: workerCount }, async (_, workerIdx) => {
+    // One BrowserContext per concurrent worker slot avoids Sveltia IndexedDB upgrade deadlocks
+    // while keeping each slot's cache warm for the group's commitOid tree.
+    const ctx = contexts[workerIdx];
+    while (nextIndex < tasks.length && !failed) {
+      const idx = nextIndex++;
+      const logs = [];
+      const log = (...args) => logs.push(args.join(" "));
+      try {
+        await tasks[idx].fn(ctx, log);
+        results[idx] = {
+          order: tasks[idx].order,
+          logs,
+          passed: true,
+          failed: false,
+          error: null
+        };
+      } catch (err) {
+        failed = true;
+        results[idx] = {
+          order: tasks[idx].order,
+          logs,
+          passed: false,
+          failed: true,
+          error: err
+        };
+      }
+    }
+  });
+  await Promise.all(workers);
+  return results.filter(Boolean);
+}
+
+function flushBufferedResults(allResults) {
+  const ordered = allResults.slice().sort((a, b) => a.order - b.order);
+  let firstError = null;
+  for (const res of ordered) {
+    for (const line of res.logs) {
+      console.log(line);
+    }
+    if (res.failed && !firstError) {
+      firstError = res.error;
+    }
+  }
+  return firstError;
+}
+
+async function verifyJournalSwitchSidebarAndPreview(browser, baseUrl, baseTree, log = console.log) {
   const rawContent = JSON.parse(
     fs.readFileSync(path.join(ROOT_DIR, CONTENT_MOCK_FILE.fixturePath), "utf8")
   );
@@ -3251,7 +3392,7 @@ async function verifyJournalSwitchSidebarAndPreview(browser, baseUrl, baseTree) 
     { name: "mobile-360x640", viewport: MOTO_G5_PORTRAIT, isDesktop: false }
   ];
 
-  for (const enableJournal of [false, true]) {
+  const makeJournalTree = (enableJournal) => {
     const contentDoc = {
       ...rawContent,
       site: {
@@ -3267,286 +3408,84 @@ async function verifyJournalSwitchSidebarAndPreview(browser, baseUrl, baseTree) 
         ? { ...entry, sha: contentSha, size: contentBuf.length, text: contentText }
         : entry
     );
+    return { tree, contentText };
+  };
 
+  const journalOff = makeJournalTree(false);
+  const journalOn = makeJournalTree(true);
+
+  const runBranch = async (ctx, bundle, enableJournal) => {
     for (const vp of viewports) {
-      const page = await browser.newPage();
-      await page.setRequestInterception(true);
-      installGitHubMock(page, tree, {
-        commitOid: enableJournal ? "journalon1234" : "journaloff1234",
-        contentJsonOverride: contentText
-      });
-      await page.setViewport(vp.viewport);
-      await page.evaluateOnNewDocument(() => {
-        localStorage.setItem(
-          "sveltia-cms.user",
-          JSON.stringify({
-            backendName: "github",
-            login: "savanna",
-            token: "gho_test_token"
-          })
-        );
-      });
-
-      try {
-        await page.goto(`${baseUrl}/admin/index.html#/collections`, {
-          waitUntil: "networkidle2",
-          timeout: 25000
-        });
-        await page.waitForFunction(
-          () => document.querySelectorAll('div[role="treeitem"][data-label]').length > 0,
-          { timeout: 15000 }
-        );
-        await new Promise((r) => setTimeout(r, 400));
-
-        const sidebarState = await page.evaluate(() => {
-          const rows = Array.from(document.querySelectorAll('div[role="treeitem"][data-label]'));
-          const clean = (s) => (s || "").replace(/[⁨⁩]/g, "").trim();
-          const journalRow = rows.find((el) => clean(el.getAttribute("data-label")) === "Journal");
-          const journalVisible = journalRow
-            ? window.getComputedStyle(journalRow).display !== "none" &&
-              journalRow.getBoundingClientRect().width > 0 &&
-              journalRow.getBoundingClientRect().height > 0
-            : false;
-
-          const controls = Array.from(
-            document.querySelectorAll(
-              'button, a[role="tab"], [role="menuitem"], [role="button"], [role="tab"]'
-            )
-          );
-          const shopBtn = controls.find(
-            (el) => clean(el.getAttribute("aria-label") || el.textContent) === "Shop & Pages"
-          );
-          return {
-            foundJournalRow: Boolean(journalRow),
-            journalVisible,
-            shopTitle: shopBtn ? shopBtn.getAttribute("title") || "" : null
-          };
-        });
-
-        if (!sidebarState.foundJournalRow) {
-          throw new Error(
-            `[${vp.name} enableJournal=${enableJournal}] Expected div[role="treeitem"][data-label="Journal"] in Sveltia sidebar`
-          );
-        }
-        if (sidebarState.journalVisible !== enableJournal) {
-          throw new Error(
-            `[${vp.name} enableJournal=${enableJournal}] Expected Journal row visible=${enableJournal}, got ${sidebarState.journalVisible}`
-          );
-        }
-        if (sidebarState.shopTitle !== null) {
-          const hasJournalPosts = sidebarState.shopTitle.includes("journal posts");
-          if (hasJournalPosts !== enableJournal) {
-            throw new Error(
-              `[${vp.name} enableJournal=${enableJournal}] Shop & Pages tooltip mismatch: "${sidebarState.shopTitle}"`
-            );
-          }
-        } else if (vp.isDesktop) {
-          throw new Error(
-            `[${vp.name} enableJournal=${enableJournal}] Expected Shop & Pages button on desktop`
-          );
-        }
-
-        if (vp.isDesktop) {
-          await navigateHash(page, "#/collections/_singletons/entries/content");
-          await page.waitForFunction(
-            () => {
-              const f = document.querySelector("iframe");
-              return (
-                f &&
-                f.contentDocument &&
-                f.contentDocument.querySelector('[data-flag-key="enableJournal"]') &&
-                f.contentDocument.querySelector('[data-content-section="journal"]')
-              );
-            },
-            { timeout: 15000 }
-          );
-          await new Promise((r) => setTimeout(r, 300));
-
-          const previewState = await page.evaluate(() => {
-            const doc = document.querySelector("iframe").contentDocument;
-            const flagEl = doc.querySelector('[data-flag-key="enableJournal"]');
-            const journalCard = doc.querySelector('[data-content-section="journal"]');
-            const banner = journalCard
-              ? journalCard.querySelector('.cms-banner-bar.cms-banner-draft[role="status"]')
-              : null;
-            return {
-              flagOn: flagEl ? flagEl.getAttribute("data-flag-on") : null,
-              flagMuted: flagEl ? flagEl.classList.contains("is-muted") : false,
-              hasBanner: Boolean(banner),
-              bannerText: banner ? banner.textContent.trim() : ""
-            };
-          });
-
-          if (previewState.flagOn !== String(enableJournal)) {
-            throw new Error(
-              `[enableJournal=${enableJournal}] Expected Journal (Blog) data-flag-on="${enableJournal}", got "${previewState.flagOn}"`
-            );
-          }
-          if (previewState.flagMuted !== !enableJournal) {
-            throw new Error(
-              `[enableJournal=${enableJournal}] Expected Journal (Blog) is-muted=${!enableJournal}, got ${previewState.flagMuted}`
-            );
-          }
-          if (previewState.hasBanner !== !enableJournal) {
-            throw new Error(
-              `[enableJournal=${enableJournal}] Expected Journal Page off-state banner=${!enableJournal}, got ${previewState.hasBanner}`
-            );
-          }
-          if (
-            !enableJournal &&
-            !previewState.bannerText.includes("Site · Show the Journal (blog)")
-          ) {
-            throw new Error(
-              `[enableJournal=false] Unexpected Journal Page off-state banner text: "${previewState.bannerText}"`
-            );
-          }
-        }
-      } finally {
-        await page.close();
-      }
+      await verifyJournalSwitchCase(
+        ctx,
+        baseUrl,
+        bundle.tree,
+        enableJournal,
+        bundle.contentText,
+        vp
+      );
     }
+  };
+
+  if (CONCURRENCY === 1) {
+    await withContexts(browser, 1, ([ctx]) => runBranch(ctx, journalOff, false));
+    await withContexts(browser, 1, ([ctx]) => runBranch(ctx, journalOn, true));
+  } else {
+    // Separate contexts keep IndexedDB isolated per commitOid tree and avoid concurrent open() blocking.
+    await withContexts(browser, 2, async ([journalOffCtx, journalOnCtx]) => {
+      const settled = await Promise.allSettled([
+        runBranch(journalOffCtx, journalOff, false),
+        runBranch(journalOnCtx, journalOn, true)
+      ]);
+      const rejected = settled.find((s) => s.status === "rejected");
+      if (rejected) throw rejected.reason;
+    });
   }
-  console.log(
+
+  log(
     "  ✓ Journal switch parity verified on desktop (1280x800) & mobile (360x640) for enableJournal=false and true"
   );
 }
 
-async function run() {
-  console.log("Starting Sveltia CMS Mobile Typography & 44px Touch Targets Browser Test...");
-  const tree = buildMockTree();
-  const adminCsp = readAdminCsp();
+async function runCmsUsabilitySuite(label, runnerFn) {
+  console.log(`Starting ${label}...`);
+  const tree = buildMockTree(MOCK_REPO_FILES, ROOT_DIR);
+  const adminCsp = readAdminCsp(ROOT_DIR);
   const server = createStaticServer(ROOT_DIR, {
     headers: (info) =>
       info.pathname.startsWith("/admin") ? { "Content-Security-Policy": adminCsp } : {}
   });
   let browser;
-  let hybridBrowser;
   try {
     await listenLoopback(server, 0);
     const { port } = server.address();
     const baseUrl = `http://localhost:${port}`;
 
     browser = await launchBrowser();
-
-    await verifyMobileViewport(browser, baseUrl, tree, { width: 375, height: 812 });
-    await verifyMobileViewport(browser, baseUrl, tree, { width: 390, height: 844 });
-    await verifyMobileViewport(browser, baseUrl, tree, MOTO_G5_PORTRAIT);
-    await verifyMobileViewport(browser, baseUrl, tree, MOTO_G5_LANDSCAPE);
-    await verifyCollectionListPublishDockClearance(browser, baseUrl, tree, {
-      width: 375,
-      height: 812
-    });
-    await verifyCollectionListPublishDockClearance(browser, baseUrl, tree, {
-      width: 667,
-      height: 375
-    });
-    await verifyCollectionListPublishDockClearance(browser, baseUrl, tree, MOTO_G5_PORTRAIT);
-    await verifyCollectionListPublishDockClearance(browser, baseUrl, tree, MOTO_G5_LANDSCAPE);
-    await verifyFulfillmentMobileErgonomics(browser, baseUrl, tree, MOTO_G5_PORTRAIT);
-    await verifyFulfillmentMobileErgonomics(browser, baseUrl, tree, MOTO_G5_LANDSCAPE);
-    await verifyCoarseTabletOverlays(browser, baseUrl, tree, {
-      width: 768,
-      height: 1024,
-      hasTouch: true,
-      isMobile: true
-    });
-    await verifyCoarseTabletOverlays(browser, baseUrl, tree, {
-      width: 820,
-      height: 1180,
-      hasTouch: true,
-      isMobile: true
-    });
-    await verifyCoarseTabletOverlays(browser, baseUrl, tree, {
-      width: 1024,
-      height: 768,
-      hasTouch: true,
-      isMobile: true
-    });
-    // Hybrid tablets / touch laptops expose (pointer: fine) + (any-pointer: coarse) while
-    // (pointer: coarse) is false. CDP touch emulation forces primaryPointerType to coarse in
-    // headless Linux Chromium, so launch with Blink pointer flags (fine=4, coarse|fine=6)
-    // without hasTouch:true to exercise the exact (any-pointer: coarse) media-query path.
-    hybridBrowser = await launchBrowser({
-      extraArgs: ["--blink-settings=primaryPointerType=4,availablePointerTypes=6"]
-    });
-    await verifyCoarseTabletOverlays(
-      hybridBrowser,
-      baseUrl,
-      tree,
-      { width: 820, height: 1180, hasTouch: false, isMobile: false },
-      { hybridTouch: true }
-    );
-    await verifyCoarseTabletOverlays(
-      hybridBrowser,
-      baseUrl,
-      tree,
-      { width: 1024, height: 768, hasTouch: false, isMobile: false },
-      { hybridTouch: true }
-    );
-    await hybridBrowser.close();
-    hybridBrowser = null;
-    await verifyLandscapePhoneDockAndDialog(browser, baseUrl, tree);
-    await verifyLandscapePhoneDockAndDialog(browser, baseUrl, tree, MOTO_G5_LANDSCAPE);
-    await verifyLandscapeTouchOverlays(browser, baseUrl, tree);
-    await verifyDesktopBaseline(browser, baseUrl, tree);
-    await verifyJournalSwitchSidebarAndPreview(browser, baseUrl, tree);
-
-    const paginatedTree = buildPaginatedMockTree(tree, 28);
-    await verifyPaginatedCollectionListOverlays(browser, baseUrl, paginatedTree, MOTO_G5_PORTRAIT, {
-      expectTouchTargets: true
-    });
-    await verifyPaginatedCollectionListOverlays(
-      browser,
-      baseUrl,
-      paginatedTree,
-      { width: 375, height: 812, isMobile: true, hasTouch: true },
-      { expectTouchTargets: true }
-    );
-    await verifyPaginatedCollectionListOverlays(
-      browser,
-      baseUrl,
-      paginatedTree,
-      MOTO_G5_LANDSCAPE,
-      { expectTouchTargets: true }
-    );
-    await verifyPaginatedCollectionListOverlays(
-      browser,
-      baseUrl,
-      paginatedTree,
-      { width: 768, height: 1024, hasTouch: true, isMobile: true },
-      { expectTouchTargets: true }
-    );
-    await verifyPaginatedCollectionListOverlays(
-      browser,
-      baseUrl,
-      paginatedTree,
-      { width: 820, height: 1180, hasTouch: true, isMobile: true },
-      { expectTouchTargets: true }
-    );
-    await verifyPaginatedCollectionListOverlays(
-      browser,
-      baseUrl,
-      paginatedTree,
-      { width: 1024, height: 768, hasTouch: true, isMobile: true },
-      { expectTouchTargets: true }
-    );
-    await verifyPaginatedCollectionListOverlays(
-      browser,
-      baseUrl,
-      paginatedTree,
-      { width: 1280, height: 800 },
-      { expectTouchTargets: false }
-    );
-
-    console.log("All CMS mobile typography & 44px touch-target checks passed.");
+    await runnerFn({ browser, baseUrl, tree, launchBrowser });
+    console.log(`${label} passed.`);
   } finally {
-    if (hybridBrowser) await hybridBrowser.close();
     if (browser) await browser.close();
     server.close();
   }
 }
 
-run().catch((err) => {
-  console.error("Test failed:", err);
-  process.exit(1);
-});
+module.exports = {
+  CONCURRENCY,
+  MOTO_G5_PORTRAIT,
+  MOTO_G5_LANDSCAPE,
+  buildPaginatedMockTree,
+  withContexts,
+  runPoolWithContexts,
+  flushBufferedResults,
+  runCmsUsabilitySuite,
+  verifyMobileViewport,
+  verifyCollectionListPublishDockClearance,
+  verifyFulfillmentMobileErgonomics,
+  verifyCoarseTabletOverlays,
+  verifyLandscapePhoneDockAndDialog,
+  verifyLandscapeTouchOverlays,
+  verifyDesktopBaseline,
+  verifyJournalSwitchSidebarAndPreview,
+  verifyPaginatedCollectionListOverlays
+};

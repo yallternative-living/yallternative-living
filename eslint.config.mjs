@@ -51,6 +51,10 @@ export default [
       "assets/js/content-data.js",
       "assets/js/quiz-data.js",
       "assets/js/journal-data.js",
+      "assets/js/locales-data.js",
+      "assets/js/locales/en.js",
+      "assets/js/locales/es.js",
+      "assets/js/search-data.js",
       "assets/js/social-feed-data.js",
       "assets/js/image-manifest.js"
     ]
@@ -83,7 +87,13 @@ export default [
     }
   },
   {
-    files: ["scripts/*.browser.test.js"],
+    files: [
+      "scripts/*.browser.test.js",
+      "scripts/text-layout-check.js",
+      "scripts/lib/cms-editor-mobile-usability-helpers.js",
+      "scripts/lib/cart-drawer-layout-helpers.js",
+      "scripts/lib/pdp-buy-box-helpers.js"
+    ],
     languageOptions: {
       sourceType: "commonjs",
       globals: {

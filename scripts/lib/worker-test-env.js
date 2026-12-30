@@ -1,12 +1,16 @@
 /**
- * @fileoverview Shared Worker test environment factory and IP generator.
+ * @fileoverview Shared Worker test environment factory and harness helpers.
  *
  * Composes the low-level D1 and Durable Object emulators in
- * `scripts/lib/d1-emulator.js` with Worker migration/memo resets and default
- * namespace wiring so `scripts/worker-*.test.js` suites do not duplicate
- * bootstrap scaffolding while `d1-emulator.js` stays decoupled from `workers/`.
+ * `scripts/lib/d1-emulator.js` with Worker migration/memo resets, default
+ * namespace wiring, waitUntil context collection, Stripe webhook signing,
+ * console log capture, D1 statement recording, clock freezing, and JSON
+ * response construction so `scripts/worker-*.test.js` suites share one
+ * canonical test harness while `d1-emulator.js` stays decoupled from
+ * `workers/`.
  */
 
+const nodeCrypto = require("crypto");
 const { DatabaseSync } = require("node:sqlite");
 const { makeD1, makeNamespace } = require("./d1-emulator.js");
 
@@ -106,9 +110,138 @@ function createIpGenerator(prefix = "198.51.100", { start = 0, mod = 240, offset
   };
 }
 
+/**
+ * Create a Worker ExecutionContext stub that collects `waitUntil` promises so
+ * tests can inspect `ctx.promises` and drain queued work via `await ctx.settle()`.
+ * Pass `{ settled: true }` to drain with `Promise.allSettled` instead of
+ * `Promise.all`.
+ */
+function collectingCtx({ settled = false } = {}) {
+  const promises = [];
+  return {
+    promises,
+    waitUntil(p) {
+      promises.push(p);
+    },
+    async settle() {
+      const results = [];
+      while (promises.length) {
+        const batch = promises.splice(0, promises.length);
+        const batchResults = settled ? await Promise.allSettled(batch) : await Promise.all(batch);
+        results.push(...batchResults);
+      }
+      return results;
+    }
+  };
+}
+
+/**
+ * Compute a `Stripe-Signature` header (`t=<timestamp>,v1=<hex>`) using
+ * HMAC-SHA256 over `${timestamp}.${rawBody}` as UTF-8.
+ */
+function signStripeWebhook(rawBody, secret, timestamp = Math.floor(Date.now() / 1000)) {
+  const signature = nodeCrypto
+    .createHmac("sha256", secret)
+    .update(`${timestamp}.${rawBody}`, "utf8")
+    .digest("hex");
+  return `t=${timestamp},v1=${signature}`;
+}
+
+/**
+ * Return a reusable `webhookRequest(event, timestamp)` helper that signs and
+ * constructs a POST `${site}/api/stripe-webhook` Request.
+ */
+function createStripeWebhookRequest({ site, secret }) {
+  return function webhookRequest(event, timestamp) {
+    const raw = JSON.stringify(event);
+    return new Request(`${site}/api/stripe-webhook`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Stripe-Signature": signStripeWebhook(raw, secret, timestamp)
+      },
+      body: raw
+    });
+  };
+}
+
+/**
+ * Capture `console.log`, `console.error`, and `console.warn` during `await fn()`,
+ * always restoring all three methods in `finally`.
+ */
+async function captureLogs(fn) {
+  const lines = [];
+  const originals = { log: console.log, error: console.error, warn: console.warn };
+  const record = (...args) => lines.push(args.map((a) => String(a)).join(" "));
+  console.log = record;
+  console.error = record;
+  console.warn = record;
+  try {
+    const value = await fn();
+    return { value, logs: lines.join("\n") };
+  } finally {
+    console.log = originals.log;
+    console.error = originals.error;
+    console.warn = originals.warn;
+  }
+}
+
+/**
+ * Wrap a D1 binding so every prepared statement and its bound parameters are
+ * recorded on `db._statements`. Compatible with `createWorkerEnvFactory({ wrapDb: recordingD1 })`.
+ */
+function recordingD1(db) {
+  const statements = [];
+  const realPrepare = db.prepare.bind(db);
+  db.prepare = (sql) => {
+    const stmt = realPrepare(sql);
+    const entry = { sql, params: [] };
+    statements.push(entry);
+    const realBind = stmt.bind.bind(stmt);
+    stmt.bind = (...params) => {
+      entry.params = params;
+      return realBind(...params);
+    };
+    return stmt;
+  };
+  db._statements = statements;
+  return db;
+}
+
+/**
+ * Pin `Date.now()` to `ms` for the duration of `await fn()`, always restoring
+ * the original `Date.now` in `finally`.
+ */
+async function withFrozenNow(ms, fn) {
+  const original = Date.now;
+  Date.now = () => ms;
+  try {
+    return await fn();
+  } finally {
+    Date.now = original;
+  }
+}
+
+/**
+ * Construct a `Response` carrying a JSON-serialized `body` and `status` code.
+ */
+function jsonResponse(body, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" }
+  });
+}
+
 module.exports = {
   makeMigratedDb,
   makeWorkerEnv,
   createWorkerEnvFactory,
-  createIpGenerator
+  createIpGenerator,
+  collectingCtx,
+  signStripeWebhook,
+  createStripeWebhookRequest,
+  captureLogs,
+  recordingD1,
+  withFrozenNow,
+  jsonResponse
 };

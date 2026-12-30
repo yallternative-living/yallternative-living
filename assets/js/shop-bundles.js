@@ -1,4 +1,4 @@
-/* global module */
+/* global module, require */
 /**
  * @fileoverview Shop gift-set bundles grid renderer, filter, variant picker,
  * and price-refresh / add-to-cart handlers. Loaded only by shop.html as a
@@ -9,6 +9,12 @@
  */
 ((root) => {
   "use strict";
+
+  var getBundleUtils = () =>
+    (root && root.YL_BUNDLE_UTILS) ||
+    (typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require("./bundle-card-utils.js")
+      : null);
 
   var makeShopBundles = (S) => {
     S = S || {};
@@ -27,9 +33,19 @@
       markOptionSoldOut,
       pictureHTML,
       qs,
-      qsa,
       wireReveal
     } = S;
+
+    var bundleUtils = getBundleUtils();
+    var bundleDeps = {
+      bundleMembersAvailable,
+      bundlePriceFor,
+      bundleVariantMembers,
+      formatMoney,
+      getProductMap,
+      i18nTr,
+      markOptionSoldOut
+    };
 
     /* A set's price is either set outright (`price`) or worked out as a
        percentage off the sum of its parts (`discountPercent`, the older form
@@ -159,49 +175,11 @@
       return !excl?.length || members.every((p) => matchList(p.allergens, excl, 1));
     }
 
-    function isBundleAvailable(b, pMap) {
-      return !!(
-        b &&
-        bundleMembersAvailable(b, pMap) &&
-        bundleVariantMembers(b, pMap).every((m) =>
-          m.options.some(
-            (o) =>
-              o &&
-              o.soldOut !== true &&
-              !(typeof o.stock === "number" && Number.isFinite(o.stock) && o.stock <= 0)
-          )
-        )
-      );
-    }
-
-    function isProductBuyable(p) {
-      return (
-        !p ||
-        (!p.comingSoon &&
-          p.inStock !== false &&
-          !(typeof p.stock === "number" && Number.isFinite(p.stock) && p.stock <= 0) &&
-          (!p.variants?.options?.length ||
-            p.variants.options.some(
-              (o) =>
-                o &&
-                o.soldOut !== true &&
-                !(typeof o.stock === "number" && Number.isFinite(o.stock) && o.stock <= 0)
-            )))
-      );
-    }
-
-    function syncBundleCardOptions(card, pMap) {
-      var displaced;
-      card.querySelectorAll(".bundle-variant-radio").forEach((radio) => {
-        var opt = pMap
-          .get(radio.getAttribute("data-product-id"))
-          ?.variants?.options?.find((o) => o && o.label === radio.value);
-        if (!opt) return;
-        if (opt.soldOut && radio.checked) displaced = !(radio.checked = false);
-        markOptionSoldOut(radio, !!opt.soldOut, true);
-      });
-      if (displaced) refreshBundleCardPrice(card);
-    }
+    var isBundleAvailable = (b, pMap) => bundleUtils.isBundleAvailable(b, pMap, bundleDeps);
+    var isProductBuyable = (p) => bundleUtils.isProductBuyable(p);
+    var refreshBundleCardPrice = (card) => bundleUtils.refreshBundleCardPrice(card, bundleDeps);
+    var syncBundleCardOptions = (card, pMap) =>
+      bundleUtils.syncBundleCardOptions(card, pMap, bundleDeps);
 
     function matchesPriceBand(price, band) {
       if (!band || band === "all") return true;
@@ -360,149 +338,11 @@
         .join("");
     }
 
-    /* Read every option picker on one gift-set card: what has been chosen,
-       what is still missing, and what the choices add to the full price. */
-    function bundleCardSelection(card) {
-      var groups = card.querySelectorAll(".bundle-variant-field[data-product-id]");
-      var chosen = {};
-      var missing = null;
-      var missingFields = [];
-      var deltaSum = 0;
-      [...groups].forEach((grp) => {
-        var checked = grp.querySelector('input[type="radio"]:checked');
-        if (!checked || !checked.value || checked.disabled) {
-          if (!missing) missing = grp;
-          missingFields.push(grp);
-          return;
-        }
-        chosen[grp.getAttribute("data-product-id")] = checked.value;
-        deltaSum += Number(checked.getAttribute("data-delta")) || 0;
-      });
-      return {
-        chosen: chosen,
-        missing: missing,
-        missingFields: missingFields,
-        deltaSum: deltaSum,
-        total: groups.length
-      };
-    }
-
-    /* Upgrading a member (e.g., the 24 oz soak) genuinely costs more, so the
-       set's price moves with the choice instead of selling an $8 upgrade for
-       nothing. resolveBundlePriceDollars() in workers/checkout.js does the
-       identical arithmetic and is what actually charges. */
-    function refreshBundleCardPrice(card) {
-      var btn = card.querySelector(".bundle-add-btn");
-      if (!btn) return null;
-      var baseFull = parseFloat(btn.getAttribute("data-bundle-full-price")) || 0;
-      var discount = Number(btn.getAttribute("data-bundle-discount")) || 0;
-      var setPrice = parseFloat(btn.getAttribute("data-bundle-price"));
-      var sel = bundleCardSelection(card);
-      var full = Math.round((baseFull + sel.deltaSum) * 100) / 100;
-      var now = bundlePriceFor(
-        { price: isFinite(setPrice) ? setPrice : undefined, discountPercent: discount },
-        baseFull,
-        sel.deltaSum
-      );
-      var nowEl = card.querySelector(".bundle-price-now");
-      var fullEl = card.querySelector(".bundle-full-price");
-      if (nowEl) nowEl.textContent = formatMoney(now);
-      if (fullEl) fullEl.textContent = formatMoney(full);
-      btn.setAttribute("data-item-price", now.toFixed(2));
-      return sel;
-    }
-
-    function formatBundleMissingError(option) {
-      return i18nTr(
-        "tpl.bundleMissingOption",
-        { option: option },
-        "Choose " + option + " before adding this set."
-      );
-    }
-
     var listenersBound = false;
     function initShopBundles() {
       if (listenersBound || typeof document === "undefined") return;
       listenersBound = true;
-
-      document.addEventListener("change", (e) => {
-        var radio = e.target?.closest?.(".bundle-variant-radio");
-        if (!radio) return;
-        var field = radio.closest(".bundle-variant-field");
-        if (field) field.classList.remove("is-missing");
-        var card = radio.closest(".bundle-card");
-        if (!card) return;
-        var sel = refreshBundleCardPrice(card);
-        var err = card.querySelector(".bundle-variant-error");
-        if (err && sel && !sel.missing) {
-          err.textContent = "";
-          err.hidden = true;
-        }
-      });
-
-      document.addEventListener("yl-language-changed", () => {
-        qsa(".bundle-card .bundle-variant-error:not([hidden])").forEach((err) => {
-          var missing = err
-            .closest(".bundle-card")
-            ?.querySelector(".bundle-variant-field.is-missing");
-          if (!missing) return;
-          var label = missing.querySelector(".bundle-variant-label");
-          err.textContent = formatBundleMissingError(label ? label.textContent : "an option");
-        });
-      });
-
-      document.addEventListener("click", function (e) {
-        var btn = e.target?.closest?.(".bundle-add-btn");
-        if (!btn) return;
-        var card = btn.closest(".bundle-card");
-        if (!card) return;
-        e.preventDefault();
-        var pMap = getProductMap();
-        var bundle = pMap.get(
-          card.getAttribute("data-bundle-id") || btn.getAttribute("data-item-id")
-        );
-        syncBundleCardOptions(card, pMap);
-        var err = card.querySelector(".bundle-variant-error");
-        if (bundle && !isBundleAvailable(bundle, pMap)) {
-          if (err) {
-            err.textContent = "This gift set is currently sold out.";
-            err.hidden = false;
-          }
-          return;
-        }
-        var sel = refreshBundleCardPrice(card);
-        if (!sel) return;
-        if (sel.missing) {
-          /* Refuse the add and say which choice is outstanding, rather than
-             disabling a button with no explanation. role="alert" on the notice
-             means a screen reader hears it without moving focus off the set. */
-          card.querySelectorAll(".bundle-variant-field[data-product-id]").forEach((f) => {
-            f.classList.toggle("is-missing", sel.missingFields.includes(f));
-          });
-          var label = sel.missing.querySelector(".bundle-variant-label");
-          if (err) {
-            err.textContent = formatBundleMissingError(label ? label.textContent : "an option");
-            err.hidden = false;
-          }
-          var firstRadio = sel.missing.querySelector('input[type="radio"]:not(:disabled)');
-          if (firstRadio) firstRadio.focus();
-          return;
-        }
-        if (err) {
-          err.textContent = "";
-          err.hidden = true;
-        }
-        if (!(window.YLCart && typeof window.YLCart.addItem === "function")) return;
-        window.YLCart.addItem({
-          id: btn.getAttribute("data-item-id"),
-          name: btn.getAttribute("data-item-name"),
-          price: parseFloat(btn.getAttribute("data-item-price")) || 0,
-          image: btn.getAttribute("data-item-image") || "",
-          category: btn.getAttribute("data-item-categories") || "bundle",
-          bundleVariants: sel.chosen,
-          qty: 1
-        });
-      });
+      bundleUtils.bindBundleCardInteractions(document, bundleDeps);
     }
 
     function renderBundles(data, query, concern, scent, tags, excludeAllergens, price, inStock) {

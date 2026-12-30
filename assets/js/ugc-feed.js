@@ -217,7 +217,6 @@
           .then(function (data) {
             var rawPosts = Array.isArray(data) ? data : (data && data.posts) || [];
             if (rawPosts.length === 0) {
-              fallbackToStaticFeed();
               return;
             }
             var defaultUsername =
@@ -272,11 +271,7 @@
               });
             renderCards(normalized.slice(0, 6));
           })
-          .catch(() => {
-            fallbackToStaticFeed();
-          });
-      } else {
-        fallbackToStaticFeed();
+          .catch(() => {});
       }
     }
 

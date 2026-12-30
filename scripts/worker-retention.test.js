@@ -22,11 +22,14 @@
 
 const path = require("path");
 const fs = require("fs");
-const nodeCrypto = require("crypto");
 const vm = require("vm");
 const { DatabaseSync } = require("node:sqlite");
 const { makeD1 } = require("./lib/d1-emulator.js");
-const { createIpGenerator, createWorkerEnvFactory } = require("./lib/worker-test-env.js");
+const {
+  createIpGenerator,
+  createStripeWebhookRequest,
+  createWorkerEnvFactory
+} = require("./lib/worker-test-env.js");
 const { createMockElement } = require("./lib/mock-dom.js");
 
 const ROOT = path.join(__dirname, "..");
@@ -285,22 +288,7 @@ function post(pathname, body, headers = {}) {
   });
 }
 
-function signWebhook(rawBody, timestamp = Math.floor(Date.now() / 1000)) {
-  const signature = nodeCrypto
-    .createHmac("sha256", WEBHOOK_SECRET)
-    .update(`${timestamp}.${rawBody}`, "utf8")
-    .digest("hex");
-  return `t=${timestamp},v1=${signature}`;
-}
-
-function webhookRequest(event) {
-  const raw = JSON.stringify(event);
-  return new Request(`${SITE}/api/stripe-webhook`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "Stripe-Signature": signWebhook(raw) },
-    body: raw
-  });
-}
+const webhookRequest = createStripeWebhookRequest({ site: SITE, secret: WEBHOOK_SECRET });
 
 const noCtx = { waitUntil: () => {} };
 

@@ -36,11 +36,16 @@
 
 const fs = require("fs");
 const path = require("path");
+const { AsyncLocalStorage } = require("async_hooks");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const SHOT_DIR = process.env.YL_SHOT_DIR || "";
+const poolOverride = Number(process.env.INTEGRATION_POOL_CONCURRENCY);
+const CONCURRENCY =
+  Number.isInteger(poolOverride) && poolOverride >= 1 ? poolOverride : process.env.CI ? 2 : 3;
+const reporterStore = new AsyncLocalStorage();
 
 const PHONE = { name: "phone 390x844", width: 390, height: 844, isMobile: true, hasTouch: true };
 const SMALL_PHONE = {
@@ -55,7 +60,84 @@ const DESKTOP = { name: "desktop 1280x800", width: 1280, height: 800 };
 let passed = 0;
 let failed = 0;
 const errors = [];
+function createReporter() {
+  const logs = [];
+  let taskPassed = 0;
+  let taskFailed = 0;
+  const taskErrors = [];
+  return {
+    logs,
+    errors: taskErrors,
+    fatal: null,
+    get passed() {
+      return taskPassed;
+    },
+    get failed() {
+      return taskFailed;
+    },
+    log(text) {
+      logs.push({ level: "log", text });
+    },
+    record(desc, ok, extra = "") {
+      if (ok) {
+        taskPassed++;
+        logs.push({ level: "log", text: `  ✓ ${desc}` });
+      } else {
+        taskFailed++;
+        const msg = `  ✗ ${desc}${extra ? " -- " + extra : ""}`;
+        logs.push({ level: "error", text: msg });
+        taskErrors.push(msg);
+      }
+    }
+  };
+}
+
+function emitReport(rep) {
+  if (!rep) return;
+  for (const entry of rep.logs) {
+    if (entry.level === "error") console.error(entry.text);
+    else console.log(entry.text);
+  }
+  passed += rep.passed;
+  failed += rep.failed;
+  errors.push(...rep.errors);
+  if (rep.fatal) throw rep.fatal;
+}
+
+async function runPool(tasks, concurrency) {
+  const results = new Map();
+  let nextIdx = 0;
+  const worker = async () => {
+    while (nextIdx < tasks.length) {
+      const task = tasks[nextIdx++];
+      const rep = createReporter();
+      await reporterStore.run(rep, async () => {
+        try {
+          await task.fn();
+        } catch (err) {
+          rep.fatal = err;
+        }
+      });
+      results.set(task.slot, rep);
+    }
+  };
+  const count = Math.max(1, Math.min(concurrency, tasks.length));
+  await Promise.all(Array.from({ length: count }, () => worker()));
+  return results;
+}
+
+function log(text) {
+  const rep = reporterStore.getStore();
+  if (rep) rep.log(text);
+  else console.log(text);
+}
+
 function check(desc, ok, extra = "") {
+  const rep = reporterStore.getStore();
+  if (rep) {
+    rep.record(desc, ok, extra);
+    return;
+  }
   if (ok) {
     passed++;
     console.log(`  ✓ ${desc}`);
@@ -68,6 +150,161 @@ function check(desc, ok, extra = "") {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function waitFrames(page, count = 2) {
+  await page.evaluate(
+    (n) =>
+      new Promise((resolve) => {
+        const step = (left) => {
+          if (left <= 0) resolve();
+          else requestAnimationFrame(() => step(left - 1));
+        };
+        step(n);
+      }),
+    count
+  );
+}
+
+async function waitFontsReady(page, timeoutMs = 5000, gridSel = "") {
+  await page.evaluate(
+    async (ms, sel) => {
+      const deadline = performance.now() + ms;
+      if (document.fonts && document.fonts.ready) {
+        await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, ms))]);
+      }
+      if (sel) {
+        const baseSel = sel.split(">")[0].trim();
+        // Let any in-view .reveal-armed card flip via IntersectionObserver before checking animations.
+        while (performance.now() < deadline) {
+          const armedInView = Array.from(
+            document.querySelectorAll(baseSel + " > .card.reveal-armed")
+          ).some((el) => {
+            const r = el.getBoundingClientRect();
+            return r.top < window.innerHeight - 40 && r.bottom > 0;
+          });
+          if (!armedInView) break;
+          await new Promise((r) => requestAnimationFrame(r));
+        }
+        const cards = Array.from(document.querySelectorAll(baseSel + " > .card"));
+        const anims = cards.flatMap((el) =>
+          typeof el.getAnimations === "function" ? el.getAnimations() : []
+        );
+        const finite = anims.filter((a) => a.effect?.getComputedTiming?.().iterations !== Infinity);
+        if (finite.length) {
+          const remaining = Math.max(0, deadline - performance.now());
+          let timerId;
+          await Promise.race([
+            Promise.allSettled(finite.map((a) => a.finished)),
+            new Promise((r) => {
+              timerId = setTimeout(r, remaining);
+            })
+          ]);
+          if (timerId !== undefined) clearTimeout(timerId);
+        }
+      }
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+    },
+    timeoutMs,
+    gridSel
+  );
+}
+
+async function waitForSheetState(page, isOpen, timeout = 1500) {
+  await page
+    .waitForFunction(
+      (wantOpen) => {
+        const sheet = document.getElementById("shopFilterSheet");
+        if (!sheet || sheet.open !== wantOpen) return false;
+        if (!wantOpen && document.body.classList.contains("shop-sheet-open")) return false;
+        return true;
+      },
+      { timeout },
+      isOpen
+    )
+    .catch(() => {});
+  await page.evaluate(async (maxWait) => {
+    const sheet = document.getElementById("shopFilterSheet");
+    if (sheet && typeof sheet.getAnimations === "function") {
+      const finite = sheet
+        .getAnimations()
+        .filter((a) => a.effect?.getComputedTiming?.().iterations !== Infinity);
+      if (finite.length) {
+        let timerId;
+        await Promise.race([
+          Promise.allSettled(finite.map((a) => a.finished)),
+          new Promise((r) => {
+            timerId = setTimeout(r, maxWait);
+          })
+        ]);
+        if (timerId !== undefined) clearTimeout(timerId);
+      }
+    }
+    await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+  }, timeout);
+}
+
+function readGridSnapshot(page) {
+  return page.evaluate(() => ({
+    countText: document.getElementById("shopCount")?.textContent.trim() || "",
+    cardCount: document.querySelectorAll("#shopGrid > .card").length,
+    bundleCount: document.querySelectorAll("#shopGrid .bundle-card, #bundlesList .bundle-card")
+      .length,
+    hasReset: !!document.getElementById("resetFiltersBtn"),
+    search: window.location.search,
+    applyCountText: document.getElementById("shopSheetApplyCount")?.textContent.trim() || ""
+  }));
+}
+
+async function waitForGridUpdate(page, before, timeout = 1000) {
+  await page
+    .waitForFunction(
+      (prev) => {
+        const countText = document.getElementById("shopCount")?.textContent.trim() || "";
+        const cardCount = document.querySelectorAll("#shopGrid > .card").length;
+        const bundleCount = document.querySelectorAll(
+          "#shopGrid .bundle-card, #bundlesList .bundle-card"
+        ).length;
+        const hasReset = !!document.getElementById("resetFiltersBtn");
+        const search = window.location.search;
+        const applyCountText =
+          document.getElementById("shopSheetApplyCount")?.textContent.trim() || "";
+        return (
+          countText !== prev.countText ||
+          cardCount !== prev.cardCount ||
+          bundleCount !== prev.bundleCount ||
+          hasReset !== prev.hasReset ||
+          search !== prev.search ||
+          applyCountText !== prev.applyCountText
+        );
+      },
+      { timeout },
+      before
+    )
+    .catch(() => {});
+  await waitFrames(page, 2);
+}
+
+function readCardOrder(page) {
+  return page.evaluate(() =>
+    Array.from(document.querySelectorAll("#shopGrid > .card[data-id]"))
+      .map((c) => c.getAttribute("data-id"))
+      .join(",")
+  );
+}
+
+async function waitForCardOrderChange(page, prevOrder, timeout = 1000) {
+  await page
+    .waitForFunction(
+      (prev) =>
+        Array.from(document.querySelectorAll("#shopGrid > .card[data-id]"))
+          .map((c) => c.getAttribute("data-id"))
+          .join(",") !== prev,
+      { timeout },
+      prevOrder
+    )
+    .catch(() => {});
+  await waitFrames(page, 2);
+}
 
 async function shot(page, name) {
   if (!SHOT_DIR) return;
@@ -141,7 +378,7 @@ async function openPage(browser, base, vp, pagePath, theme) {
     throw new Error(
       "navigator.webdriver spoof did not take: the suite would test a different code path"
     );
-  await sleep(400);
+  await waitFontsReady(page, 5000, gridSel);
   return page;
 }
 
@@ -188,7 +425,7 @@ function scrollDeepIntoGrid(page, px) {
 async function typeSearch(page, text) {
   await page.focus("#shopSearch");
   await page.keyboard.type(text, { delay: 15 });
-  await sleep(600); // 150ms debounce + render
+  await sleep(600);
 }
 
 async function clearSearch(page) {
@@ -280,6 +517,1933 @@ function hitTest(page, gridSel, controlSel, probe) {
   );
 }
 
+async function runSection1(browser, base, vp) {
+  log(`\n1. A filter applied from deep in the grid brings the results [${vp.name}]`);
+  const page = await openPage(browser, base, vp, "/shop.html");
+  try {
+    const initial = await readAnchorState(page);
+    check("the shop grid, its sticky toolbar and its count are on the page", initial !== null);
+    if (!initial) return;
+    check(
+      "the catalogue rendered (more than ten cards)",
+      initial.cards > 10,
+      `cards=${initial.cards}`
+    );
+    check("the toolbar is sticky at this width", initial.sticky === true);
+    check(
+      "the first render does not move the page",
+      initial.scrollY === 0,
+      `scrollY=${initial.scrollY}`
+    );
+
+    await scrollDeepIntoGrid(page, 3000);
+    await waitFrames(page, 2);
+    const deep = await readAnchorState(page);
+    check(
+      "the test scrolled deep into the grid (its top is above the sticky bar)",
+      deep.gridTop < deep.stack && deep.scrollY > 2000,
+      JSON.stringify(deep)
+    );
+
+    await typeSearch(page, "deodorant");
+    const searched = await readAnchorState(page);
+    await shot(page, `grid-reanchor-search-${vp.width}`);
+    check(
+      "the search narrowed the grid",
+      searched.cards >= 1 && searched.cards < initial.cards,
+      JSON.stringify(searched)
+    );
+    check(
+      "after searching from deep scroll at least one result is on screen",
+      searched.onScreen >= 1,
+      JSON.stringify(searched)
+    );
+    check(
+      "...and the result count sits just under the sticky bar",
+      searched.countTop >= searched.stack && searched.countTop <= searched.stack + 120,
+      `countTop=${searched.countTop} stack=${searched.stack}`
+    );
+
+    /* Sort from deep scroll, through the sheet (the phone's only way to
+       it): nothing moves while the sheet is open, the jump happens when it
+       closes. */
+    await clearSearch(page);
+    await scrollDeepIntoGrid(page, 2600);
+    await waitFrames(page, 2);
+    const beforeSheet = await readAnchorState(page);
+    const sheetBtn = await page.$("#shopFilterOpenBtn");
+    check("the phone Filter button exists", sheetBtn !== null);
+    if (sheetBtn) {
+      await sheetBtn.click();
+      await waitForSheetState(page, true);
+      const beforePill = await readGridSnapshot(page);
+      const pill = await page.evaluate(() => {
+        const pills = Array.from(document.querySelectorAll("#filterRow .filter-pill"));
+        const target = pills.find((p) => p.getAttribute("data-filter") === "salves");
+        if (!target) return null;
+        target.click();
+        return target.textContent.trim();
+      });
+      check("the sheet holds a Salves category pill", pill !== null);
+      await waitForGridUpdate(page, beforePill, 1000);
+      const apply = await page.evaluate(() => {
+        const clear = document.getElementById("shopSheetClearBtn");
+        const btn = document.getElementById("shopSheetApplyBtn");
+        const count = document.getElementById("shopSheetApplyCount");
+        if (!clear || !btn || !count) return null;
+        const r = btn.getBoundingClientRect();
+        const cr = clear.getBoundingClientRect();
+        return {
+          text: btn.textContent.replace(/\s+/g, " ").trim(),
+          count: count.textContent.trim(),
+          cards: document.querySelectorAll("#shopGrid > .card").length,
+          h: Math.round(r.height),
+          scrollWidth: btn.scrollWidth,
+          clientWidth: btn.clientWidth,
+          visible: btn.offsetParent !== null,
+          clearH: Math.round(cr.height),
+          clearScrollWidth: clear.scrollWidth,
+          clearClientWidth: clear.clientWidth,
+          clearVisible: clear.offsetParent !== null
+        };
+      });
+      check("the sheet's Apply button and its count exist", apply !== null);
+      if (apply) {
+        const m = /^\((\d+) results?\)$/.exec(apply.count);
+        check(
+          "Apply says how many results it will show",
+          !!m && Number(m[1]) === apply.cards && apply.cards > 0,
+          JSON.stringify(apply)
+        );
+        check(
+          "...after the owner's own button word, which is still there",
+          /^\S.* \(\d+ results?\)$/.test(apply.text),
+          apply.text
+        );
+        check("Apply is a 44px target", apply.visible && apply.h >= 44, `h=${apply.h}`);
+        check(
+          "Apply label does not clip horizontally",
+          apply.scrollWidth <= apply.clientWidth,
+          `scrollWidth=${apply.scrollWidth} clientWidth=${apply.clientWidth}`
+        );
+        check(
+          "Clear all is a 44px target without horizontal clipping",
+          apply.clearVisible &&
+            apply.clearH >= 44 &&
+            apply.clearScrollWidth <= apply.clearClientWidth,
+          `h=${apply.clearH} scrollWidth=${apply.clearScrollWidth} clientWidth=${apply.clearClientWidth}`
+        );
+      }
+      await shot(page, `grid-sheet-apply-${vp.width}`);
+      await page.click("#shopSheetApplyBtn");
+      await waitForSheetState(page, false);
+      const afterSheet = await readAnchorState(page);
+      await shot(page, `grid-reanchor-sheet-${vp.width}`);
+      check(
+        "after filtering in the sheet from deep scroll at least one result is on screen",
+        afterSheet.onScreen >= 1 && afterSheet.cards >= 1 && afterSheet.cards < beforeSheet.cards,
+        JSON.stringify(afterSheet)
+      );
+      check(
+        "...with the count under the sticky bar, not under the header",
+        afterSheet.countTop >= afterSheet.stack && afterSheet.countTop <= afterSheet.stack + 120,
+        `countTop=${afterSheet.countTop} stack=${afterSheet.stack}`
+      );
+      const chips = await page.evaluate(() =>
+        Array.from(document.querySelectorAll("#shopActiveFilters button"))
+          .filter((b) => b.offsetParent !== null)
+          .map((b) => Math.round(b.getBoundingClientRect().height))
+      );
+      check("the active-filter chips are showing", chips.length >= 1, `chips=${chips.length}`);
+      check(
+        "every active-filter chip is a 44px target",
+        chips.length >= 1 && chips.every((h) => h >= 44),
+        JSON.stringify(chips)
+      );
+    }
+
+    /* Already looking at the top of the grid: a filter must not move it. */
+    const beforeClear = await readGridSnapshot(page);
+    await page.evaluate(() => {
+      const clear = document.getElementById("shopClearFiltersBtn");
+      if (clear && clear.offsetParent !== null) clear.click();
+    });
+    await waitForGridUpdate(page, beforeClear, 1000);
+    await page.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: "instant" }));
+    await waitFrames(page, 2);
+    const atTop = await readAnchorState(page);
+    check(
+      "back at the top with every card showing",
+      atTop.scrollY === 0 && atTop.cards === initial.cards && atTop.gridTop >= atTop.stack,
+      JSON.stringify(atTop)
+    );
+    await typeSearch(page, "salve");
+    const topFiltered = await readAnchorState(page);
+    check(
+      "a search made with the grid's top on screen does not scroll the page",
+      topFiltered.scrollY === 0 && topFiltered.cards < initial.cards && topFiltered.cards >= 1,
+      JSON.stringify(topFiltered)
+    );
+
+    /* The empty state's one control. */
+    await clearSearch(page);
+    await typeSearch(page, "zzzzqqqq");
+    const reset = await page.evaluate(() => {
+      const btn = document.getElementById("resetFiltersBtn");
+      if (!btn) return null;
+      const r = btn.getBoundingClientRect();
+      return { w: Math.round(r.width), h: Math.round(r.height) };
+    });
+    check("a search with no results offers Reset Filters & Search", reset !== null);
+    if (reset) {
+      check(
+        "Reset Filters & Search is a 44px target",
+        reset.h >= 44 && reset.w >= 44,
+        JSON.stringify(reset)
+      );
+      const beforeReset = await readGridSnapshot(page);
+      await page.click("#resetFiltersBtn");
+      await waitForGridUpdate(page, beforeReset, 1000);
+    }
+
+    /* Back: the browser's own scroll restoration is exact and stays so. */
+    /* A title well down the grid, brought to the middle of the screen so
+       the click lands on it and not on the sticky bar. */
+    const link = await page.evaluateHandle(() => {
+      const links = Array.from(document.querySelectorAll("#shopGrid .card-title-link"));
+      const a = links[Math.min(12, links.length - 1)] || null;
+      if (a) a.scrollIntoView({ block: "center", behavior: "instant" });
+      return a;
+    });
+    /* Blink throttles session-history scroll-offset IPC updates (PageState)
+       on a 1000ms timer after history.replaceState; wait past it before
+       clicking away so Chromium commits the scrolled offset rather than 0. */
+    await sleep(1200);
+    const beforeNav = await page.evaluate(() => Math.round(window.scrollY));
+    const linkEl = link.asElement();
+    check("a product title link is on screen to follow", linkEl !== null);
+    if (linkEl) {
+      await Promise.all([page.waitForNavigation({ waitUntil: "load" }), linkEl.click()]);
+      check(
+        "the title link opened a product page",
+        /\/products\/[a-z0-9-]+\.html$/.test(new URL(page.url()).pathname),
+        page.url()
+      );
+      await Promise.all([
+        page.waitForNavigation({ waitUntil: "load" }).catch(() => {}),
+        page.goBack()
+      ]);
+      await page
+        .waitForFunction(() => document.querySelectorAll("#shopGrid > .card").length > 10, {
+          timeout: 10000
+        })
+        .catch(() => {});
+      await sleep(900);
+      const afterBack = await page.evaluate(() => Math.round(window.scrollY));
+      check(
+        "Back returns to the scroll position the shopper left (no re-anchor on restore)",
+        beforeNav > 2000 && Math.abs(afterBack - beforeNav) <= 4,
+        `before=${beforeNav} after=${afterBack}`
+      );
+    }
+  } finally {
+    await page.browserContext().close();
+  }
+}
+
+async function runSection1b(browser, base) {
+  log(`\n1b. Desktop: the grid's top is on screen, so a filter moves nothing`);
+  const page = await openPage(browser, base, DESKTOP, "/shop.html");
+  try {
+    const before = await readAnchorState(page);
+    check("the shop grid and toolbar are on the page", before !== null && before.cards > 10);
+    const clicked = await page.evaluate(() => {
+      const pill = document.querySelector('#filterRow .filter-pill[data-filter="salves"]');
+      if (!pill || pill.offsetParent === null) return false;
+      pill.scrollIntoView({ block: "center", behavior: "instant" });
+      return true;
+    });
+    check("the Salves pill is visible in the desktop toolbar", clicked);
+    if (clicked) {
+      await waitFrames(page, 2);
+      const y0 = await page.evaluate(() => Math.round(window.scrollY));
+      const snap = await readGridSnapshot(page);
+      await page.click('#filterRow .filter-pill[data-filter="salves"]');
+      await waitForGridUpdate(page, snap, 1000);
+      const after = await readAnchorState(page);
+      check(
+        "the filter applied and the page stayed where it was",
+        after.cards >= 1 && after.cards < before.cards && after.scrollY === y0,
+        `y0=${y0} ${JSON.stringify(after)}`
+      );
+    }
+  } finally {
+    await page.browserContext().close();
+  }
+}
+
+async function runSection2(browser, base, target) {
+  const phone = !!target.vp.isMobile;
+  log(`\n2. Heart and Compare can be reached [${target.path} ${target.vp.name} ${target.theme}]`);
+  const page = await openPage(browser, base, target.vp, target.path, target.theme);
+  try {
+    const heart = await hitTest(page, target.grid, ".card-media > .wish-btn", true);
+    check("the grid has product cards", heart.cards > 0, `cards=${heart.cards}`);
+    check(
+      "every card has a heart on its photo",
+      heart.cards > 0 && heart.present === heart.cards && heart.visible === heart.cards,
+      JSON.stringify(heart)
+    );
+    check(
+      "the element at every heart's centre, and 20px above and below it, is the heart",
+      heart.visible > 0 && heart.hit === heart.visible,
+      JSON.stringify(heart)
+    );
+    check(
+      "every heart is a 44x44 control",
+      heart.visible > 0 && heart.minW >= 44 && heart.minH >= 44,
+      `${heart.minW}x${heart.minH}`
+    );
+    check(
+      "focusing a heart never scrolls the photo inside its frame",
+      heart.present > 0 && heart.mediaScrolled === 0,
+      `scrolled=${heart.mediaScrolled}`
+    );
+    const corner = await page.evaluate((grid) => {
+      const card = document.querySelector(grid + " > .card[data-id]");
+      const btn = card.querySelector(".wish-btn");
+      const media = card.querySelector(".card-media");
+      media.scrollIntoView({ block: "center", behavior: "instant" });
+      const b = btn.getBoundingClientRect();
+      const m = media.getBoundingClientRect();
+      return {
+        fromTop: Math.round(b.top - m.top),
+        fromRight: Math.round(m.right - b.right),
+        opacity: getComputedStyle(btn).opacity
+      };
+    }, target.grid);
+    check(
+      "the heart sits in the photo's top-right corner and is opaque",
+      corner.fromTop >= 0 &&
+        corner.fromTop <= 16 &&
+        corner.fromRight >= 0 &&
+        corner.fromRight <= 16 &&
+        corner.opacity === "1",
+      JSON.stringify(corner)
+    );
+
+    const compare = await hitTest(page, target.grid, ".card-compare-btn", true);
+    check(
+      "cards carry a Compare button in the markup",
+      compare.present > 0,
+      JSON.stringify(compare)
+    );
+    if (phone) {
+      check(
+        "on a phone's two-column card Compare is not shown",
+        compare.present > 0 && compare.visible === 0,
+        JSON.stringify(compare)
+      );
+      check(
+        "...and is out of the tab order with it (it cannot take focus)",
+        compare.present > 0 && compare.focusable === 0,
+        JSON.stringify(compare)
+      );
+    } else {
+      check(
+        "every Compare button is visible",
+        compare.visible === compare.present,
+        JSON.stringify(compare)
+      );
+      check(
+        "the element at every Compare button's centre, and 20px above and below it, is the button",
+        compare.visible > 0 && compare.hit === compare.visible,
+        JSON.stringify(compare)
+      );
+      check(
+        "focusing Compare never scrolls the photo inside its frame",
+        compare.mediaScrolled === 0,
+        `scrolled=${compare.mediaScrolled}`
+      );
+      const outside = await page.evaluate(
+        (grid) =>
+          Array.from(document.querySelectorAll(grid + " .card-compare-btn")).filter((b) =>
+            b.closest(".card-media")
+          ).length,
+        target.grid
+      );
+      check("Compare lives in the card body, not on the photo", outside === 0, `n=${outside}`);
+    }
+    await shot(
+      page,
+      `grid-controls-${target.path.replace(/\W/g, "")}-${target.vp.width}-${target.theme}`
+    );
+  } finally {
+    await page.browserContext().close();
+  }
+}
+
+async function runSection3(browser, base, target) {
+  log(`\n3. Two compact columns on a phone [${target.path} ${target.vp.name}]`);
+  const page = await openPage(browser, base, target.vp, target.path);
+  try {
+    const layout = await page.evaluate((grid) => {
+      const g = document.querySelector(grid);
+      const cards = Array.from(g.querySelectorAll(":scope > .card[data-id]"));
+      if (cards.length < 2) return null;
+      const a = cards[0].getBoundingClientRect();
+      const b = cards[1].getBoundingClientRect();
+      const shown = (el) => !!el && el.offsetParent !== null;
+      const heights = cards.map((c) => Math.round(c.getBoundingClientRect().height));
+      const rowsByTop = new Map();
+      for (const c of cards) {
+        const cr = c.getBoundingClientRect();
+        const foot = c.querySelector(".card-foot");
+        const fr = foot ? foot.getBoundingClientRect() : null;
+        const btn = foot
+          ? Array.from(foot.querySelectorAll(".card-foot-row > .btn")).find(shown)
+          : null;
+        const br = btn ? btn.getBoundingClientRect() : null;
+        const rowKey = Math.round(cr.top / 4) * 4;
+        if (!rowsByTop.has(rowKey)) rowsByTop.set(rowKey, []);
+        rowsByTop.get(rowKey).push({
+          id: c.getAttribute("data-id"),
+          hasIngredients: !!c.querySelector(".card-ingredients"),
+          isAddBtn: !!(btn && btn.classList.contains("yl-add-item")),
+          footMarginTop: foot ? parseFloat(getComputedStyle(foot).marginTop) || 0 : 0,
+          footBottom: fr ? fr.bottom : null,
+          bottomGap: fr ? cr.bottom - fr.bottom : null,
+          btnTop: br ? br.top : null,
+          btnBottom: br ? br.bottom : null
+        });
+      }
+      const pairRows = Array.from(rowsByTop.values()).filter((r) => r.length >= 2);
+      const misalignedFoot = [];
+      const misalignedAddTop = [];
+      const misalignedBtnBottom = [];
+      const floatingGaps = [];
+      let apothecaryPairRows = 0;
+      let nonApothecaryPairRows = 0;
+      let autoMarginApothecary = 0;
+      for (const row of pairRows) {
+        if (row.some((item) => item.hasIngredients)) apothecaryPairRows++;
+        if (row.some((item) => !item.hasIngredients)) nonApothecaryPairRows++;
+        for (const item of row) {
+          if (item.hasIngredients && item.footMarginTop > 0) autoMarginApothecary++;
+        }
+        const footBottoms = row.map((item) => item.footBottom).filter((v) => v !== null);
+        if (footBottoms.length >= 2) {
+          const spread = Math.max(...footBottoms) - Math.min(...footBottoms);
+          if (spread > 1.5) {
+            misalignedFoot.push({ ids: row.map((i) => i.id), spread: Number(spread.toFixed(2)) });
+          }
+        }
+        const gaps = row.map((item) => item.bottomGap).filter((v) => v !== null);
+        if (gaps.length >= 2) {
+          const gapSpread = Math.max(...gaps) - Math.min(...gaps);
+          if (gapSpread > 1.5 || Math.max(...gaps) > 14.5) {
+            floatingGaps.push({
+              ids: row.map((i) => i.id),
+              gaps: gaps.map((v) => Number(v.toFixed(1)))
+            });
+          }
+        }
+        if (row.every((item) => item.isAddBtn && item.btnTop !== null)) {
+          const addTops = row.map((item) => item.btnTop);
+          const spread = Math.max(...addTops) - Math.min(...addTops);
+          if (spread > 1.5) {
+            misalignedAddTop.push({
+              ids: row.map((i) => i.id),
+              spread: Number(spread.toFixed(2))
+            });
+          }
+        }
+        const btnBottoms = row.map((item) => item.btnBottom).filter((v) => v !== null);
+        if (btnBottoms.length >= 2) {
+          const spread = Math.max(...btnBottoms) - Math.min(...btnBottoms);
+          if (spread > 1.5) {
+            misalignedBtnBottom.push({
+              ids: row.map((i) => i.id),
+              spread: Number(spread.toFixed(2))
+            });
+          }
+        }
+      }
+      const soloCard = g.querySelector(":scope > .card[data-id]:last-child:nth-child(2n + 1)");
+      const soloBanner = soloCard
+        ? {
+            id: soloCard.getAttribute("data-id"),
+            flexDir: getComputedStyle(soloCard).flexDirection,
+            bodyJustify: getComputedStyle(soloCard.querySelector(".card-body")).justifyContent,
+            footMarginTop: parseFloat(
+              getComputedStyle(soloCard.querySelector(".card-foot")).marginTop
+            )
+          }
+        : null;
+      return {
+        cards: cards.length,
+        sameRow: Math.abs(a.top - b.top) < 2,
+        sideBySide: b.left >= a.right - 1,
+        firstTop: Math.round(a.top + window.scrollY),
+        firstPhotoBottom: Math.round(
+          cards[0].querySelector(".card-media").getBoundingClientRect().bottom + window.scrollY
+        ),
+        viewport: window.innerHeight,
+        hscroll: document.documentElement.scrollWidth > window.innerWidth,
+        maxCardH: Math.max(...heights),
+        blurbs: cards.filter((c) => c.querySelector(".card-blurb")).length,
+        blurbsShown: cards.filter((c) => shown(c.querySelector(".card-blurb"))).length,
+        accordionsShown: cards.filter((c) => shown(c.querySelector(".card-ingredients"))).length,
+        names: cards.filter((c) => shown(c.querySelector(".card-title-link"))).length,
+        prices: cards.filter((c) => shown(c.querySelector(".price"))).length,
+        actions: cards.filter((c) =>
+          Array.from(c.querySelectorAll(".card-foot-row .btn")).some(shown)
+        ).length,
+        overflowing: cards.filter((c) => c.scrollWidth > c.clientWidth + 1).length,
+        tagRows: cards.filter(
+          (c) => Array.from(c.querySelectorAll(".tag-pill")).filter(shown).length > 1
+        ).length,
+        pairRowCount: pairRows.length,
+        apothecaryPairRows,
+        nonApothecaryPairRows,
+        autoMarginApothecary,
+        misalignedFoot,
+        misalignedAddTop,
+        misalignedBtnBottom,
+        floatingGaps,
+        soloBanner
+      };
+    }, target.grid);
+    check("the grid has at least two cards", layout !== null);
+    if (layout) {
+      check(
+        "the first two cards share a row",
+        layout.sameRow && layout.sideBySide,
+        JSON.stringify(layout)
+      );
+      check(
+        "every 2-column row aligns .card-foot and CTA buttons across apothecary and non-apothecary rows",
+        layout.pairRowCount >= 2 &&
+          layout.apothecaryPairRows > 0 &&
+          layout.nonApothecaryPairRows > 0 &&
+          layout.autoMarginApothecary > 0 &&
+          layout.misalignedFoot.length === 0 &&
+          layout.misalignedAddTop.length === 0 &&
+          layout.misalignedBtnBottom.length === 0 &&
+          layout.floatingGaps.length === 0,
+        JSON.stringify({
+          pairRowCount: layout.pairRowCount,
+          apothecaryPairRows: layout.apothecaryPairRows,
+          nonApothecaryPairRows: layout.nonApothecaryPairRows,
+          autoMarginApothecary: layout.autoMarginApothecary,
+          misalignedFoot: layout.misalignedFoot,
+          misalignedAddTop: layout.misalignedAddTop,
+          misalignedBtnBottom: layout.misalignedBtnBottom,
+          floatingGaps: layout.floatingGaps
+        })
+      );
+      if (target.grid === "#featuredGrid" && layout.soloBanner) {
+        check(
+          "a solo last-row banner card in #featuredGrid keeps horizontal layout with margin-top: 0 on .card-foot",
+          layout.soloBanner.flexDir === "row" &&
+            layout.soloBanner.bodyJustify === "center" &&
+            layout.soloBanner.footMarginTop === 0,
+          JSON.stringify(layout.soloBanner)
+        );
+      }
+      if (target.path === "/shop.html") {
+        check(
+          "the first row's photos are on the first screen",
+          layout.firstTop < layout.viewport && layout.firstPhotoBottom <= layout.viewport,
+          `top=${layout.firstTop} photoBottom=${layout.firstPhotoBottom} viewport=${layout.viewport}`
+        );
+      }
+      check("the page does not scroll sideways", layout.hscroll === false);
+      check(
+        "no card's content is wider than the card",
+        layout.overflowing === 0,
+        `n=${layout.overflowing}`
+      );
+      check(
+        "every card shows a name, a price and an action",
+        layout.names === layout.cards &&
+          layout.prices === layout.cards &&
+          layout.actions === layout.cards,
+        JSON.stringify(layout)
+      );
+      check(
+        "the description is in the markup and not shown on the compact card",
+        layout.blurbs === layout.cards && layout.blurbsShown === 0,
+        `blurbs=${layout.blurbs} shown=${layout.blurbsShown}`
+      );
+      check(
+        "the ingredients accordion is not shown on the compact card",
+        layout.accordionsShown === 0,
+        `n=${layout.accordionsShown}`
+      );
+      check("a compact card shows at most one tag", layout.tagRows === 0, `n=${layout.tagRows}`);
+      check(
+        "no card is taller than a phone screen",
+        layout.maxCardH <= target.vp.height,
+        `max=${layout.maxCardH}`
+      );
+    }
+    if (target.path === "/shop.html") {
+      const page2 = await page.evaluate(() => {
+        const note = document.querySelector(".shop-policy-note");
+        const grid = document.getElementById("shopGrid");
+        const lede = document.getElementById("shopLede");
+        const more = document.getElementById("shopLedeMoreBtn");
+        if (!note || !grid || !lede || !more) return null;
+        const m = more.getBoundingClientRect();
+        return {
+          noteBelowGrid:
+            note.getBoundingClientRect().top >= grid.getBoundingClientRect().bottom - 1,
+          noteShown: note.offsetParent !== null && note.textContent.trim().length > 40,
+          ledeH: Math.round(lede.getBoundingClientRect().height),
+          ledeFull: lede.scrollHeight,
+          ledeText: lede.textContent.trim().length,
+          moreShown: more.offsetParent !== null,
+          moreH: Math.round(m.height),
+          moreW: Math.round(m.width)
+        };
+      });
+      check("the policy note, the intro and its More button exist", page2 !== null);
+      if (page2) {
+        check(
+          "the policy note is under the grid, and still on the page",
+          page2.noteBelowGrid && page2.noteShown,
+          JSON.stringify(page2)
+        );
+        check(
+          "the intro is clamped (shorter than its full text) with all of its copy in the page",
+          page2.ledeH < page2.ledeFull && page2.ledeText > 80,
+          JSON.stringify(page2)
+        );
+        check(
+          "More is shown and is a 44px target",
+          page2.moreShown && page2.moreH >= 44 && page2.moreW >= 44,
+          JSON.stringify(page2)
+        );
+        await page.click("#shopLedeMoreBtn");
+        await page
+          .waitForFunction(
+            () => {
+              const more = document.getElementById("shopLedeMoreBtn");
+              return !more || more.offsetParent === null;
+            },
+            { timeout: 1000 }
+          )
+          .catch(() => {});
+        await waitFrames(page, 2);
+        const open = await page.evaluate(() => {
+          const lede = document.getElementById("shopLede");
+          const more = document.getElementById("shopLedeMoreBtn");
+          return {
+            h: Math.round(lede.getBoundingClientRect().height),
+            full: lede.scrollHeight,
+            moreShown: more.offsetParent !== null,
+            focus: document.activeElement === lede
+          };
+        });
+        check(
+          "More opens the whole intro, retires itself and hands focus to the text",
+          open.h >= open.full - 1 && !open.moreShown && open.focus,
+          JSON.stringify(open)
+        );
+      }
+    }
+    await shot(page, `grid-phone-${target.path.replace(/\W/g, "")}-${target.vp.width}`);
+  } finally {
+    await page.browserContext().close();
+  }
+}
+
+async function runSection4And5(browser, base, vp) {
+  log(`\n4. Photo and title go to the product page [${vp.name}]`);
+  const page = await openPage(browser, base, vp, "/shop.html");
+  try {
+    const links = await page.evaluate(() => {
+      const cards = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]"));
+      let photoOk = 0;
+      let titleOk = 0;
+      let photoTabbable = 0;
+      let buttonsInLinks = 0;
+      cards.forEach((c) => {
+        const id = c.getAttribute("data-id");
+        const want = "products/" + id + ".html";
+        const photo = c.querySelector(".card-media .card-media-link");
+        const title = c.querySelector(".card-title-link");
+        if (photo && photo.getAttribute("href") === want && photo.querySelector("img")) photoOk++;
+        if (title && title.getAttribute("href") === want && title.textContent.trim()) titleOk++;
+        if (photo && photo.tabIndex >= 0) photoTabbable++;
+        buttonsInLinks += c.querySelectorAll("a button, a select").length;
+      });
+      return { cards: cards.length, photoOk, titleOk, photoTabbable, buttonsInLinks };
+    });
+    check("the grid has product cards", links.cards > 10, `cards=${links.cards}`);
+    check(
+      "every card's photo is a link to its product page",
+      links.photoOk === links.cards,
+      JSON.stringify(links)
+    );
+    check(
+      "every card's title is a link to the same page, named by the product",
+      links.titleOk === links.cards,
+      JSON.stringify(links)
+    );
+    check(
+      "the photo link is not a second tab stop",
+      links.photoTabbable === 0,
+      `n=${links.photoTabbable}`
+    );
+    check(
+      "no button or select is nested inside a link",
+      links.buttonsInLinks === 0,
+      `n=${links.buttonsInLinks}`
+    );
+
+    /* The title's tap target: 44px tall around one 18px line. */
+    const title = await page.evaluate(async () => {
+      const cards = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]"));
+      let tested = 0;
+      let ok = 0;
+      const misses = [];
+      for (const c of cards) {
+        const a = c.querySelector(".card-title-link");
+        if (!a) continue;
+        tested++;
+        a.scrollIntoView({ block: "center", behavior: "instant" });
+        await new Promise((r) => requestAnimationFrame(() => r()));
+        const r = a.getBoundingClientRect();
+        const x = r.left + Math.min(40, r.width / 2);
+        const cy = r.top + r.height / 2;
+        const hits = [cy - 21, cy, cy + 21].every((y) => {
+          const top = document.elementFromPoint(x, y);
+          return !!top && (top === a || a.contains(top));
+        });
+        if (hits) ok++;
+        else misses.push(c.getAttribute("data-id"));
+      }
+      return { tested, ok, misses: misses.slice(0, 5) };
+    });
+    check(
+      "every title link answers across a 44px-tall band",
+      title.tested > 10 && title.ok === title.tested,
+      JSON.stringify(title)
+    );
+
+    /* Dots: one tab stop, they change the photo, they do not navigate. */
+    const dots = await page.evaluate(async () => {
+      const card = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]")).find(
+        (c) => c.querySelectorAll(".card-gallery-dot").length >= 2
+      );
+      if (!card) return null;
+      card.scrollIntoView({ block: "center", behavior: "instant" });
+      await new Promise((r) => requestAnimationFrame(() => r()));
+      const all = Array.from(card.querySelectorAll(".card-gallery-dot"));
+      const shown = all.filter((d) => d.offsetParent !== null);
+      const r = shown[1].getBoundingClientRect();
+      const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      const sizes = shown.map((d) => {
+        const b = d.getBoundingClientRect();
+        return Math.min(b.width, b.height);
+      });
+      const stripW = card.querySelector(".card-gallery-dots").scrollWidth;
+      const mediaW = card.querySelector(".card-media").clientWidth;
+      const slides = Array.from(card.querySelectorAll(".card-gallery-slide"));
+      const beforeActive = slides.findIndex((s) => s.classList.contains("active"));
+      shown[1].click();
+      const deadline = performance.now() + 1000;
+      while (performance.now() < deadline) {
+        const idx = slides.findIndex((s) => s.classList.contains("active"));
+        if (idx !== beforeActive) break;
+        await new Promise((res) => requestAnimationFrame(res));
+      }
+      await new Promise((res) => requestAnimationFrame(() => requestAnimationFrame(res)));
+      return {
+        id: card.getAttribute("data-id"),
+        total: all.length,
+        shown: shown.length,
+        minSize: Math.round(Math.min(...sizes)),
+        fits: stripW <= mediaW,
+        hit: top === shown[1],
+        active: slides.findIndex((s) => s.classList.contains("active")),
+        tabStops: all.filter((d) => d.tabIndex === 0).length,
+        pressed: all.filter((d) => d.getAttribute("aria-pressed") === "true").length,
+        path: location.pathname
+      };
+    });
+    check("a card with at least two photos exists", dots !== null);
+    if (dots) {
+      check(
+        "every visible photo dot is a 44px target and the strip fits the photo",
+        dots.shown >= 2 && dots.minSize >= 44 && dots.fits,
+        JSON.stringify(dots)
+      );
+      check("the element at a dot's centre is the dot", dots.hit, JSON.stringify(dots));
+      check(
+        "clicking the second dot shows the second photo and stays on the shop",
+        dots.active === 1 && dots.path.endsWith("/shop.html"),
+        JSON.stringify(dots)
+      );
+      check(
+        "the dots are one tab stop with one pressed",
+        dots.tabStops === 1 && dots.pressed === 1,
+        JSON.stringify(dots)
+      );
+      await page.focus(`.card[data-id="${dots.id}"] .card-gallery-dot[tabindex="0"]`);
+      await page.keyboard.press("ArrowLeft");
+      await page
+        .waitForFunction(
+          (id) => {
+            const card = document.querySelector(`.card[data-id="${id}"]`);
+            if (!card) return false;
+            const slides = Array.from(card.querySelectorAll(".card-gallery-slide"));
+            return slides.findIndex((s) => s.classList.contains("active")) === 0;
+          },
+          { timeout: 1000 },
+          dots.id
+        )
+        .catch(() => {});
+      await waitFrames(page, 2);
+      const arrow = await page.evaluate((id) => {
+        const card = document.querySelector(`.card[data-id="${id}"]`);
+        const all = Array.from(card.querySelectorAll(".card-gallery-dot"));
+        const slides = Array.from(card.querySelectorAll(".card-gallery-slide"));
+        return {
+          active: slides.findIndex((s) => s.classList.contains("active")),
+          focusIdx: all.indexOf(document.activeElement),
+          tabStops: all.filter((d) => d.tabIndex === 0).length,
+          mediaScroll: card.querySelector(".card-media").scrollTop
+        };
+      }, dots.id);
+      check(
+        "Left arrow on the dots goes back to the first photo and keeps focus on the strip",
+        arrow.active === 0 && arrow.focusIdx === 0 && arrow.tabStops === 1,
+        JSON.stringify(arrow)
+      );
+      check("...without scrolling the photo in its frame", arrow.mediaScroll === 0);
+    }
+
+    /* ---------------------------------------------------------- 5 */
+    log(`\n5. The price on the card is the price charged [${vp.name}]`);
+    const prices = await page.evaluate(() => {
+      const money = (t) => {
+        const m = /\$(\d+(?:\.\d+)?)/.exec(t);
+        return m ? Number(m[1]) : null;
+      };
+      const cards = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]"));
+      const out = {
+        withPicker: 0,
+        agree: 0,
+        from: [],
+        mismatch: [],
+        pricedLabels: 0,
+        labelMismatch: [],
+        volumeCards: 0,
+        volumeOnce: 0,
+        volumeBadges: document.querySelectorAll("#shopGrid .volume-badge").length,
+        pickerOnUnbuyable: 0
+      };
+      cards.forEach((c) => {
+        const id = c.getAttribute("data-id");
+        const grp = c.querySelector(".variant-pill-group");
+        const price = c.querySelector(".card-foot .price");
+        const mentions = (c.textContent.match(/\d\+ for \$/g) || []).length;
+        if (mentions > 0) {
+          out.volumeCards++;
+          if (mentions === 1) out.volumeOnce++;
+        }
+        if (!grp) return;
+        if (!c.querySelector(".yl-add-item")) out.pickerOnUnbuyable++;
+        out.withPicker++;
+        if (!price) {
+          out.mismatch.push(id + ": no price");
+          return;
+        }
+        const base = Number(grp.getAttribute("data-base-price"));
+        const radios = Array.from(grp.querySelectorAll('input[type="radio"]'));
+        const opt = grp.querySelector('input[type="radio"]:checked') || radios[0];
+        const charged = base + (Number(opt.getAttribute("data-delta")) || 0);
+        const shown = money(price.textContent);
+        if (/from/i.test(price.textContent)) out.from.push(id);
+        if (shown !== null && Math.abs(shown - charged) < 0.005) out.agree++;
+        else out.mismatch.push(id + ": shows " + price.textContent.trim() + ", charges " + charged);
+        const deltas = radios.map((o) => Number(o.getAttribute("data-delta")) || 0);
+        const differ = deltas.some((d) => d !== 0);
+        radios.forEach((o, i) => {
+          if (o.disabled) return;
+          const pill = o.closest(".pdp-variant-option");
+          const txt = pill ? pill.textContent : "";
+          const labelPrice = money(txt);
+          if (differ) {
+            out.pricedLabels++;
+            if (labelPrice === null || Math.abs(labelPrice - (base + deltas[i])) > 0.005) {
+              out.labelMismatch.push(id + ": " + txt);
+            }
+          } else if (labelPrice !== null && !/\$/.test(o.value)) {
+            out.labelMismatch.push(id + ": priced though all options cost the same: " + txt);
+          }
+        });
+      });
+      return out;
+    });
+    check("cards with an option picker exist", prices.withPicker > 3, `n=${prices.withPicker}`);
+    check(
+      "every card with a picker shows the selected option's price",
+      prices.agree === prices.withPicker && prices.mismatch.length === 0,
+      prices.mismatch.join("; ")
+    );
+    check('no card with a picker says "From"', prices.from.length === 0, prices.from.join(", "));
+    check(
+      "options that differ in price each carry their own price in the label",
+      prices.pricedLabels >= 2 && prices.labelMismatch.length === 0,
+      `priced=${prices.pricedLabels} ${prices.labelMismatch.join("; ")}`
+    );
+    check(
+      "a card that cannot be bought has no picker",
+      prices.pickerOnUnbuyable === 0,
+      `n=${prices.pickerOnUnbuyable}`
+    );
+    check(
+      "a multi-buy deal is stated once per card, with no second badge",
+      prices.volumeCards > 0 &&
+        prices.volumeOnce === prices.volumeCards &&
+        prices.volumeBadges === 0,
+      JSON.stringify({
+        cards: prices.volumeCards,
+        once: prices.volumeOnce,
+        badges: prices.volumeBadges
+      })
+    );
+
+    /* A product whose options differ in price, through to the cart. */
+    const priced = await page.evaluate(() => {
+      const card = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]")).find((c) => {
+        const grp = c.querySelector(".variant-pill-group");
+        return (
+          grp &&
+          c.querySelector(".yl-add-item") &&
+          Array.from(grp.querySelectorAll('input[type="radio"]')).filter(
+            (o) => !o.disabled && Number(o.getAttribute("data-delta"))
+          ).length > 0
+        );
+      });
+      if (!card) return null;
+      const grp = card.querySelector(".variant-pill-group");
+      const other = Array.from(grp.querySelectorAll('input[type="radio"]')).find(
+        (o) => !o.disabled && Number(o.getAttribute("data-delta"))
+      );
+      return {
+        id: card.getAttribute("data-id"),
+        value: other.value,
+        expect:
+          Number(grp.getAttribute("data-base-price")) + Number(other.getAttribute("data-delta"))
+      };
+    });
+    check("a product whose options differ in price is on sale", priced !== null);
+    if (priced) {
+      const cardSel = `#shopGrid > .card[data-id="${priced.id}"]`;
+      const beforePrice = await page.evaluate(
+        (s) => document.querySelector(s + " .card-foot .price")?.textContent.trim() || "",
+        cardSel
+      );
+      await page.evaluate(
+        (s) => document.querySelector(s).scrollIntoView({ block: "center", behavior: "instant" }),
+        cardSel
+      );
+      await page.evaluate(
+        (s, val) => {
+          const r = Array.from(
+            document.querySelectorAll(s + ' .variant-pill-group input[type="radio"]')
+          ).find((el) => el.value === val);
+          if (r) r.click();
+        },
+        cardSel,
+        priced.value
+      );
+      await page
+        .waitForFunction(
+          (s, prev) =>
+            (document.querySelector(s + " .card-foot .price")?.textContent.trim() || "") !== prev,
+          { timeout: 1000 },
+          cardSel,
+          beforePrice
+        )
+        .catch(() => {});
+      await waitFrames(page, 2);
+      const shown = await page.evaluate((s) => {
+        const m = /\$(\d+(?:\.\d+)?)/.exec(
+          document.querySelector(s + " .card-foot .price").textContent
+        );
+        return m ? Number(m[1]) : null;
+      }, cardSel);
+      check(
+        `picking "${priced.value}" on ${priced.id} changes the card's price to that option's`,
+        shown !== null && Math.abs(shown - priced.expect) < 0.005,
+        `shown=${shown} expected=${priced.expect}`
+      );
+      await page.waitForFunction(() => window.YLCart && typeof window.YLCart.items === "function", {
+        timeout: 10000
+      });
+      await page.evaluate((s) => document.querySelector(s + " .yl-add-item").click(), cardSel);
+      await page
+        .waitForFunction(() => window.YLCart.items().length === 1, { timeout: 5000 })
+        .catch(() => {});
+      const line = await page.evaluate(() => {
+        const items = window.YLCart.items();
+        /* A cart line is its base price plus the chosen option's delta
+           (cart.js unitPrice). */
+        return items.length
+          ? {
+              price: Number(items[0].price) + (Number(items[0].variantDelta) || 0),
+              n: items.length
+            }
+          : null;
+      });
+      check("Add to Cart put one line in the cart", line !== null && line.n === 1);
+      if (line) {
+        check(
+          "the cart line costs what the card said",
+          Math.abs(line.price - shown) < 0.005,
+          `cart=${line.price} card=${shown}`
+        );
+      }
+    }
+  } finally {
+    await page.browserContext().close();
+  }
+}
+
+async function runSection678(browser, base, vp) {
+  log(`\n6. Buyable first under every sort [${vp.name}]`);
+  const page = await openPage(browser, base, vp, "/shop.html");
+  try {
+    const modes = await page.evaluate(() => {
+      const sel = document.getElementById("sortSelect");
+      return sel ? Array.from(sel.options).map((o) => o.value) : null;
+    });
+    check("the sort control offers at least three orders", !!modes && modes.length >= 3);
+    for (const mode of modes || []) {
+      const prevOrder = await readCardOrder(page);
+      await page.select("#sortSelect", mode);
+      await waitForCardOrderChange(page, prevOrder, 1000);
+      const order = await page.evaluate(() => {
+        const products = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
+        const soon = {};
+        products.forEach((p) => {
+          if (p.comingSoon) soon[p.id] = true;
+        });
+        const ids = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]")).map((c) =>
+          c.getAttribute("data-id")
+        );
+        const flags = ids.map((id) => !!soon[id]);
+        const firstSoon = flags.indexOf(true);
+        const lastBuyable = flags.lastIndexOf(false);
+        return {
+          cards: ids.length,
+          soon: flags.filter(Boolean).length,
+          buyable: flags.filter((f) => !f).length,
+          firstSoon: firstSoon,
+          lastBuyable: lastBuyable
+        };
+      });
+      check(
+        `[${mode}] the grid holds both buyable and coming-soon products`,
+        order.soon > 0 && order.buyable > 0,
+        JSON.stringify(order)
+      );
+      check(
+        `[${mode}] every buyable product comes before every coming-soon one`,
+        order.soon > 0 && order.buyable > 0 && order.lastBuyable < order.firstSoon,
+        JSON.stringify(order)
+      );
+    }
+    const prevOrder = await readCardOrder(page);
+    await page.select("#sortSelect", (modes && modes[0]) || "featured");
+    await waitForCardOrderChange(page, prevOrder, 1000);
+
+    const soonCards = await page.evaluate(() => {
+      const products = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
+      const soon = {};
+      products.forEach((p) => {
+        if (p.comingSoon) soon[p.id] = true;
+      });
+      const cards = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]"));
+      const h = (c) => Math.round(c.getBoundingClientRect().height);
+      const soonList = cards.filter((c) => soon[c.getAttribute("data-id")]);
+      const buyList = cards.filter(
+        (c) => !soon[c.getAttribute("data-id")] && c.querySelector(".yl-add-item")
+      );
+      const notifyH = soonList.map((c) => {
+        const b = c.querySelector(".yl-notify-toggle");
+        return b && b.offsetParent !== null ? Math.round(b.getBoundingClientRect().height) : 0;
+      });
+      return {
+        soon: soonList.length,
+        buyable: buyList.length,
+        maxSoon: Math.max(...soonList.map(h)),
+        maxBuyable: Math.max(...buyList.map(h)),
+        notifyH: notifyH,
+        inert: soonList.filter((c) => c.querySelector("button[disabled]")).length,
+        priced: soonList.filter((c) => {
+          const p = c.querySelector(".price");
+          return p && p.offsetParent !== null;
+        }).length
+      };
+    });
+    check(
+      "coming-soon and buyable cards are both rendered",
+      soonCards.soon > 0 && soonCards.buyable > 0,
+      JSON.stringify(soonCards)
+    );
+    check(
+      "no coming-soon card is taller than the tallest buyable card",
+      soonCards.maxSoon <= soonCards.maxBuyable,
+      `soon=${soonCards.maxSoon} buyable=${soonCards.maxBuyable}`
+    );
+    check(
+      "every coming-soon card keeps its price and a 44px Notify Me button",
+      soonCards.priced === soonCards.soon &&
+        soonCards.notifyH.length === soonCards.soon &&
+        soonCards.notifyH.every((n) => n >= 44),
+      JSON.stringify(soonCards)
+    );
+    check(
+      "...and no inert button repeating what the flag says",
+      soonCards.inert === 0,
+      `n=${soonCards.inert}`
+    );
+
+    /* ---------------------------------------------------------- 7 */
+    log(`\n7. One flag per photo [${vp.name}]`);
+    const flags = await page.evaluate(() => {
+      const products = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
+      const byId = {};
+      products.forEach((p) => {
+        byId[p.id] = p;
+      });
+      const expected = (p) => {
+        if (p.comingSoon) return "Coming Soon";
+        const opts = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
+        const allGone = opts.length > 0 && opts.every((o) => o && o.soldOut);
+        if ((typeof p.stock === "number" && p.stock <= 0) || allGone) return "Sold out";
+        if (p.sale && p.sale.label) return p.sale.label;
+        if (
+          p.bestseller === true ||
+          (Array.isArray(p.tags) && p.tags.indexOf("bestseller") !== -1)
+        ) {
+          return "Bestseller";
+        }
+        return "";
+      };
+      const cards = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]"));
+      const out = {
+        cards: cards.length,
+        many: 0,
+        wrong: [],
+        flagged: 0,
+        kinds: {},
+        barsOnPhoto: 0,
+        clipped: 0
+      };
+      cards.forEach((c) => {
+        const p = byId[c.getAttribute("data-id")];
+        const found = Array.from(c.querySelectorAll(".card-flag"));
+        if (found.length > 1) out.many++;
+        const text = found.length ? found[0].textContent.trim() : "";
+        if (text) {
+          out.flagged++;
+          out.kinds[text] = (out.kinds[text] || 0) + 1;
+          const media = c.querySelector(".card-media").getBoundingClientRect();
+          const f = found[0].getBoundingClientRect();
+          const heart = c.querySelector(".wish-btn").getBoundingClientRect();
+          if (
+            f.left < media.left ||
+            f.right > heart.left ||
+            found[0].scrollWidth > found[0].clientWidth + 1
+          )
+            out.clipped++;
+        }
+        if (!p || text !== expected(p)) out.wrong.push(c.getAttribute("data-id") + "=" + text);
+        out.barsOnPhoto += c.querySelectorAll(".card-media .stock-badge").length;
+        out.barsOnPhoto += c.querySelectorAll(
+          ".stock-badge.sale-badge, .stock-badge.coming-soon"
+        ).length;
+      });
+      return out;
+    });
+    check("cards are rendered", flags.cards > 10, `cards=${flags.cards}`);
+    check("no photo carries more than one flag", flags.many === 0, `n=${flags.many}`);
+    check(
+      "some cards are flagged (the catalogue has coming-soon products)",
+      flags.flagged > 0 && (flags.kinds["Coming Soon"] || 0) > 0,
+      JSON.stringify(flags.kinds)
+    );
+    check(
+      "every card's flag is the one the priority picks: coming soon, sold out, sale, bestseller",
+      flags.wrong.length === 0,
+      flags.wrong.join(", ")
+    );
+    check(
+      "a flag fits between the photo's edge and the heart, unclipped",
+      flags.clipped === 0,
+      `n=${flags.clipped}`
+    );
+    check(
+      "the old stacked badge bars are gone from the card",
+      flags.barsOnPhoto === 0,
+      `n=${flags.barsOnPhoto}`
+    );
+
+    /* ---------------------------------------------------------- 8 */
+    log(`\n8. Tap targets and tab stops [${vp.name}]`);
+    const targets = await page.evaluate(() => {
+      const cards = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]"));
+      const shown = (el) =>
+        el.offsetParent !== null && getComputedStyle(el).visibility !== "hidden";
+      const out = { selects: [], adds: [], notifies: [], small: [], tabStops: [], seen: 0 };
+      cards.forEach((c) => {
+        const id = c.getAttribute("data-id");
+        const size = (el) => {
+          const r = el.getBoundingClientRect();
+          return [Math.round(r.width), Math.round(r.height)];
+        };
+        Array.from(c.querySelectorAll(".variant-pill-group .pdp-variant-option"))
+          .filter(shown)
+          .forEach((el) => out.selects.push(size(el)));
+        Array.from(c.querySelectorAll(".card-foot-row .btn:not(.yl-notify-toggle)"))
+          .filter(shown)
+          .forEach((el) => out.adds.push(size(el)));
+        Array.from(c.querySelectorAll(".yl-notify-toggle"))
+          .filter(shown)
+          .forEach((el) => out.notifies.push(size(el)));
+        Array.from(
+          c.querySelectorAll(
+            ".variant-pill-group .pdp-variant-option, .card-foot-row .btn, .card-gallery-dot, .wish-btn"
+          )
+        )
+          .filter(shown)
+          .forEach((el) => {
+            out.seen++;
+            const s = size(el);
+            if (s[0] < 44 || s[1] < 44)
+              out.small.push(id + " " + el.className.split(" ")[0] + " " + s.join("x"));
+          });
+        out.tabStops.push(
+          Array.from(c.querySelectorAll("a[href], button, select, summary, [tabindex]")).filter(
+            (el) => el.tabIndex >= 0 && !el.disabled && shown(el)
+          ).length
+        );
+      });
+      out.small = out.small.slice(0, 8);
+      return out;
+    });
+    check(
+      "option pickers, add buttons and Notify Me buttons are all present to measure",
+      targets.selects.length > 3 && targets.adds.length > 3 && targets.notifies.length > 0,
+      `selects=${targets.selects.length} adds=${targets.adds.length} notifies=${targets.notifies.length}`
+    );
+    check(
+      "every picker, action button, photo dot and heart on a card is at least 44x44",
+      targets.seen > 40 && targets.small.length === 0,
+      targets.small.join("; ")
+    );
+    const maxStops = Math.max(...targets.tabStops);
+    const limit = vp.isMobile ? 5 : 7;
+    check(
+      `no card takes more than ${limit} tab stops (it was up to 11)`,
+      targets.tabStops.length > 10 && maxStops <= limit,
+      `max=${maxStops}`
+    );
+  } finally {
+    await page.browserContext().close();
+  }
+}
+
+async function runSection10a(browser, base) {
+  log(`\n10a. A filter put back before Apply moves nothing [${PHONE.name}]`);
+  const page = await openPage(browser, base, PHONE, "/shop.html");
+  try {
+    const tapPill = (which) =>
+      page.evaluate((want) => {
+        const pills = Array.from(
+          document.querySelectorAll("#shopFilterSheet .filter-pill[data-filter]")
+        );
+        const pill =
+          want === "all"
+            ? pills.find((b) => b.getAttribute("data-filter") === "all")
+            : pills.find((b) => b.getAttribute("data-filter") !== "all");
+        if (!pill) return null;
+        pill.click();
+        return pill.getAttribute("data-filter");
+      }, which);
+    const applyFrom = async (y, taps) => {
+      await page.evaluate((top) => window.scrollTo({ top, behavior: "instant" }), y);
+      await waitFrames(page, 2);
+      const before = await page.evaluate(() => Math.round(window.scrollY));
+      await page.evaluate(() => document.getElementById("shopFilterOpenBtn").click());
+      await waitForSheetState(page, true, 4000);
+      const tapped = [];
+      for (const t of taps) {
+        const beforeTap = await readGridSnapshot(page);
+        tapped.push(await tapPill(t));
+        await waitForGridUpdate(page, beforeTap, 1000);
+      }
+      await page.evaluate(() => document.getElementById("shopSheetApplyBtn").click());
+      await waitForSheetState(page, false);
+      const after = await page.evaluate(() => ({
+        y: Math.round(window.scrollY),
+        sheetOpen: document.getElementById("shopFilterSheet").open
+      }));
+      return { before, after, tapped };
+    };
+    const same = await applyFrom(2500, ["one", "all"]);
+    check(
+      "the sheet has category pills to tap, and Apply closes it",
+      same.tapped.length === 2 && same.tapped.every(Boolean) && !same.after.sheetOpen,
+      JSON.stringify(same)
+    );
+    check(
+      `a category chosen and then put back to All leaves the page where it was (${same.before} -> ${same.after.y})`,
+      same.before > 2000 && Math.abs(same.after.y - same.before) <= 2,
+      JSON.stringify(same)
+    );
+    const changed = await applyFrom(same.after.y, ["one"]);
+    check(
+      `control: a category that IS applied brings the results up (${changed.before} -> ${changed.after.y})`,
+      changed.after.y < changed.before - 500,
+      JSON.stringify(changed)
+    );
+  } finally {
+    await page.browserContext().close();
+  }
+}
+
+async function runSection10b(browser, base) {
+  log(`\n10b. Saved For Later shows the price its button adds [${SMALL_PHONE.name}]`);
+  const page = await openPage(browser, base, SMALL_PHONE, "/shop.html");
+  try {
+    /* A product whose cheapest option is not the one Add to Cart adds. */
+    const subject = await page.evaluate(() => {
+      const products = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
+      for (const p of products) {
+        const opts = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
+        const cheaper = opts.some((o) => Number(o.priceDelta) < 0);
+        const card = document.querySelector(`#shopGrid > .card[data-id="${p.id}"]`);
+        if (!cheaper || p.comingSoon || !card || !card.querySelector(".yl-add-item")) continue;
+        const price = card.querySelector(".price");
+        return { id: p.id, cardPrice: price ? price.textContent.trim() : null };
+      }
+      return null;
+    });
+    check(
+      "the catalogue has a product with a cheaper option than the one its card adds",
+      !!subject && !!subject.cardPrice,
+      JSON.stringify(subject)
+    );
+    if (subject) {
+      await page.evaluate((id) => {
+        document.querySelector(`#shopGrid > .card[data-id="${id}"] .wish-btn`).click();
+      }, subject.id);
+      await page
+        .waitForFunction(
+          () => {
+            const count = document.getElementById("wishCount");
+            return !!count && Number(count.textContent.trim()) > 0;
+          },
+          { timeout: 1000 }
+        )
+        .catch(() => {});
+      await page.evaluate(() => document.getElementById("wishToggle").click());
+      await page.waitForSelector("#wishBody .wish-item", { timeout: 1000 }).catch(() => {});
+      await waitFrames(page, 2);
+      const row = await page.evaluate(() => {
+        const item = document.querySelector("#wishBody .wish-item");
+        if (!item) return null;
+        const price = item.querySelector(".price");
+        const add = item.querySelector(".yl-add-item");
+        return { price: price ? price.textContent.trim() : null, hasAdd: !!add };
+      });
+      check(
+        "the saved item is listed with a price and an Add to Cart",
+        !!row && !!row.price && row.hasAdd,
+        JSON.stringify(row)
+      );
+      if (row && row.hasAdd) {
+        await page.evaluate(() =>
+          document.querySelector("#wishBody .wish-item .yl-add-item").click()
+        );
+        await page
+          .waitForFunction(
+            () => {
+              try {
+                const cart = JSON.parse(localStorage.getItem("yl-cart-v1") || "null");
+                return !!(cart && cart.items && cart.items.length > 0);
+              } catch {
+                return false;
+              }
+            },
+            { timeout: 1000 }
+          )
+          .catch(() => {});
+        await waitFrames(page, 2);
+        const line = await page.evaluate(() => {
+          try {
+            const cart = JSON.parse(localStorage.getItem("yl-cart-v1") || "null");
+            const it = cart && cart.items && cart.items[0];
+            return it ? (Number(it.price) || 0) + (Number(it.variantDelta) || 0) : null;
+          } catch {
+            return null;
+          }
+        });
+        const shown = parseFloat(String(row.price).replace(/[^0-9.]/g, ""));
+        check(
+          `its price (${row.price}) is the card's (${subject.cardPrice}) and what the cart line costs ($${line})`,
+          line !== null &&
+            !/from/i.test(row.price) &&
+            row.price === subject.cardPrice &&
+            Math.abs(shown - line) < 0.005,
+          JSON.stringify({ row, subject, line })
+        );
+      }
+    }
+  } finally {
+    await page.browserContext().close();
+  }
+}
+
+async function runSection10c(browser, base, vp, lang, route) {
+  const pagePath = lang === "es" ? `${route.path}?lang=es` : route.path;
+  log(`\n10c. Card flags & tag pills fit cleanly [${vp.name}, ${lang}, ${route.path}]`);
+  const page = await openPage(browser, base, vp, pagePath);
+  try {
+    if (lang === "es") {
+      await page.waitForFunction(
+        () =>
+          document.documentElement.getAttribute("data-yl-lang") === "es" ||
+          document.documentElement.lang === "es",
+        { timeout: 10000 }
+      );
+      await waitFontsReady(page, 5000, route.gridSelector);
+    }
+    const metrics = await page.evaluate((selector) => {
+      const cards = Array.from(document.querySelectorAll(selector));
+      const flags = [];
+      const pills = [];
+      for (const card of cards) {
+        const id = card.getAttribute("data-id");
+        const flag = card.querySelector(".card-flag");
+        const heart = card.querySelector(".wish-btn");
+        if (flag) {
+          const f = flag.getBoundingClientRect();
+          const h = heart ? heart.getBoundingClientRect() : null;
+          const heartLeft = h ? h.left + h.width / 2 - 22 : Infinity;
+          const text = flag.textContent.replace(/\s+/g, " ").trim();
+          const range = document.createRange();
+          range.selectNodeContents(flag);
+          const tops = Array.from(range.getClientRects())
+            .filter((r) => r.width > 0 && r.height > 0)
+            .map((r) => r.top)
+            .sort((a, b) => a - b);
+          const distinctLines = [];
+          for (const top of tops) {
+            if (distinctLines.length === 0 || top - distinctLines[distinctLines.length - 1] > 2) {
+              distinctLines.push(top);
+            }
+          }
+          flags.push({
+            id,
+            text,
+            singleWord: text.length > 0 && !/\s/.test(text),
+            lines: distinctLines.length,
+            clippedX: flag.scrollWidth > flag.clientWidth + 1,
+            clippedY: flag.scrollHeight > flag.clientHeight + 1,
+            underHeart: !!h && f.right > heartLeft && f.bottom > h.top
+          });
+        }
+        for (const pill of card.querySelectorAll(".tag-pill")) {
+          if (pill.offsetWidth === 0 || pill.offsetHeight === 0) continue;
+          pills.push({
+            id,
+            text: pill.textContent.replace(/\s+/g, " ").trim(),
+            overflowX: pill.scrollWidth > pill.clientWidth + 1,
+            scrollWidth: pill.scrollWidth,
+            clientWidth: pill.clientWidth
+          });
+        }
+      }
+      return { flags, pills };
+    }, route.gridSelector);
+
+    const cut = metrics.flags.filter((f) => f.clippedX || f.clippedY);
+    const singleWordFlags = metrics.flags.filter((f) => f.singleWord);
+    const splitSingleWord = singleWordFlags.filter((f) => f.lines > 1);
+    const overlappingHeart = metrics.flags.filter((f) => f.underHeart);
+    const overflowingPills = metrics.pills.filter((p) => p.overflowX);
+    const expectSingleWord = route.path === "/shop.html";
+
+    check(
+      `none of the ${metrics.flags.length} flags is cut off [${vp.name}, ${lang}, ${route.path}]`,
+      metrics.flags.length >= route.minFlags && cut.length === 0,
+      JSON.stringify(cut.slice(0, 4))
+    );
+    check(
+      `single-word flags (${singleWordFlags.length}) stay on one line [${vp.name}, ${lang}, ${route.path}]`,
+      metrics.flags.length >= route.minFlags &&
+        (!expectSingleWord || singleWordFlags.length >= 1) &&
+        splitSingleWord.length === 0,
+      JSON.stringify({
+        singleWordCount: singleWordFlags.length,
+        split: splitSingleWord.slice(0, 4)
+      })
+    );
+    check(
+      `no flag runs under the heart's 44px target [${vp.name}, ${lang}, ${route.path}]`,
+      metrics.flags.length >= route.minFlags && overlappingHeart.length === 0,
+      JSON.stringify(overlappingHeart.slice(0, 4))
+    );
+    check(
+      `none of the ${metrics.pills.length} visible tag pills overflows horizontally [${vp.name}, ${lang}, ${route.path}]`,
+      metrics.pills.length >= route.minPills && overflowingPills.length === 0,
+      JSON.stringify(overflowingPills.slice(0, 4))
+    );
+  } finally {
+    await page.browserContext().close();
+  }
+}
+
+async function runSection10dSheetFooter(browser, base, vp, lang) {
+  log(`\n10d. Filter sheet footer buttons fit without clipping [${vp.name}, ${lang}]`);
+  const pagePath = lang === "es" ? "/shop.html?lang=es" : "/shop.html";
+  const sheetPage = await openPage(browser, base, vp, pagePath);
+  try {
+    if (lang === "es") {
+      await sheetPage.waitForFunction(
+        () =>
+          document.documentElement.getAttribute("data-yl-lang") === "es" ||
+          document.documentElement.lang === "es",
+        { timeout: 10000 }
+      );
+      await waitFontsReady(sheetPage, 5000, "#shopGrid");
+    }
+    const openBtn = await sheetPage.$("#shopFilterOpenBtn");
+    check(`Filter button exists [${vp.name}, ${lang}]`, openBtn !== null);
+    if (openBtn) {
+      await openBtn.click();
+      await waitForSheetState(sheetPage, true);
+      const footerMetrics = await sheetPage.evaluate(() => {
+        const clear = document.getElementById("shopSheetClearBtn");
+        const applyBtn = document.getElementById("shopSheetApplyBtn");
+        const count = document.getElementById("shopSheetApplyCount");
+        if (!clear || !applyBtn || !count) return null;
+        const cr = clear.getBoundingClientRect();
+        const ar = applyBtn.getBoundingClientRect();
+        return {
+          clearText: clear.textContent.replace(/\s+/g, " ").trim(),
+          applyText: applyBtn.textContent.replace(/\s+/g, " ").trim(),
+          countText: count.textContent.trim(),
+          clearVisible: clear.offsetParent !== null,
+          applyVisible: applyBtn.offsetParent !== null,
+          clearHeight: Math.round(cr.height),
+          clearScrollWidth: clear.scrollWidth,
+          clearClientWidth: clear.clientWidth,
+          applyHeight: Math.round(ar.height),
+          applyScrollWidth: applyBtn.scrollWidth,
+          applyClientWidth: applyBtn.clientWidth
+        };
+      });
+      check(
+        `sheet footer buttons render [${vp.name}, ${lang}]`,
+        footerMetrics !== null &&
+          footerMetrics.clearVisible &&
+          footerMetrics.applyVisible &&
+          footerMetrics.countText.length > 0,
+        JSON.stringify(footerMetrics)
+      );
+      if (footerMetrics) {
+        check(
+          `#shopSheetClearBtn does not clip and is >= 44px [${vp.name}, ${lang}]`,
+          footerMetrics.clearScrollWidth <= footerMetrics.clearClientWidth &&
+            footerMetrics.clearHeight >= 44,
+          JSON.stringify(footerMetrics)
+        );
+        check(
+          `#shopSheetApplyBtn does not clip and is >= 44px [${vp.name}, ${lang}]`,
+          footerMetrics.applyScrollWidth <= footerMetrics.applyClientWidth &&
+            footerMetrics.applyHeight >= 44,
+          JSON.stringify(footerMetrics)
+        );
+      }
+      await shot(sheetPage, `grid-sheet-footer-${vp.width}-${lang}`);
+    }
+  } finally {
+    await sheetPage.browserContext().close();
+  }
+}
+
+async function runSection10dIntroAndResize(browser, base) {
+  log(`\n10d. Desktop intro wraps without clipping and filter drawer title tracks viewport`);
+  const WIDE = { name: "desktop 1440x900", width: 1440, height: 900 };
+  const page = await openPage(browser, base, WIDE, "/shop.html");
+  try {
+    const desktopIntro = await page.evaluate(() => {
+      const lede = document.getElementById("shopLede");
+      const more = document.getElementById("shopLedeMoreBtn");
+      const title = document.getElementById("shopFilterSheetTitle");
+      if (!lede || !more || !title) return null;
+      return {
+        textLen: lede.textContent.trim().length,
+        scrollW: lede.scrollWidth,
+        clientW: lede.clientWidth,
+        scrollH: lede.scrollHeight,
+        clientH: lede.clientHeight,
+        moreShown: more.offsetParent !== null,
+        pageOverflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+        sheetTitle: title.textContent.trim()
+      };
+    });
+    check("desktop #shopLede, #shopLedeMoreBtn, and #shopFilterSheetTitle exist", !!desktopIntro);
+    if (desktopIntro) {
+      check(
+        "desktop #shopLede wraps cleanly with no horizontal or vertical clipping",
+        desktopIntro.textLen > 80 &&
+          desktopIntro.clientW > 0 &&
+          desktopIntro.scrollW <= desktopIntro.clientW + 1 &&
+          desktopIntro.scrollH <= desktopIntro.clientH + 1 &&
+          !desktopIntro.pageOverflow,
+        JSON.stringify(desktopIntro)
+      );
+      check(
+        "desktop keeps #shopLedeMoreBtn hidden",
+        !desktopIntro.moreShown,
+        JSON.stringify(desktopIntro)
+      );
+      check(
+        "desktop #shopFilterSheetTitle reads Filter",
+        desktopIntro.sheetTitle === "Filter",
+        JSON.stringify(desktopIntro)
+      );
+    }
+
+    await page.setViewport({
+      width: PHONE.width,
+      height: PHONE.height,
+      deviceScaleFactor: 1
+    });
+    await page
+      .waitForFunction(
+        () =>
+          document.getElementById("shopFilterSheetTitle")?.textContent.trim() === "Filter & sort",
+        { timeout: 1000 }
+      )
+      .catch(() => {});
+    const resizedPhoneTitle = await page.evaluate(() => {
+      const title = document.getElementById("shopFilterSheetTitle");
+      return title ? title.textContent.trim() : null;
+    });
+    check(
+      "resizing to phone width updates #shopFilterSheetTitle to Filter & sort",
+      resizedPhoneTitle === "Filter & sort",
+      `title=${JSON.stringify(resizedPhoneTitle)}`
+    );
+
+    await page.setViewport({
+      width: DESKTOP.width,
+      height: DESKTOP.height,
+      deviceScaleFactor: 1
+    });
+    await page
+      .waitForFunction(
+        () => document.getElementById("shopFilterSheetTitle")?.textContent.trim() === "Filter",
+        { timeout: 1000 }
+      )
+      .catch(() => {});
+    const resizedDesktopTitle = await page.evaluate(() => {
+      const title = document.getElementById("shopFilterSheetTitle");
+      return title ? title.textContent.trim() : null;
+    });
+    check(
+      "resizing back to desktop width restores #shopFilterSheetTitle to Filter",
+      resizedDesktopTitle === "Filter",
+      `title=${JSON.stringify(resizedDesktopTitle)}`
+    );
+  } finally {
+    await page.browserContext().close();
+  }
+
+  const phonePage = await openPage(browser, base, PHONE, "/shop.html");
+  try {
+    const phoneSheetTitle = await phonePage.evaluate(() => {
+      const title = document.getElementById("shopFilterSheetTitle");
+      return title ? title.textContent.trim() : null;
+    });
+    check(
+      "fresh phone load sets #shopFilterSheetTitle to Filter & sort",
+      phoneSheetTitle === "Filter & sort",
+      `title=${JSON.stringify(phoneSheetTitle)}`
+    );
+  } finally {
+    await phonePage.browserContext().close();
+  }
+}
+
+async function runSection11(browser, base) {
+  log(
+    `\n11. Price-range filter pills, variant matching, gift sets, chips, and URL sync [${DESKTOP.name}]`
+  );
+  let initialTotalCards;
+  const page = await openPage(browser, base, DESKTOP, "/shop.html");
+  try {
+    /* Open the filter drawer and verify the five price pills exist with All Prices active. */
+    await page.click("#shopFilterOpenBtn");
+    await waitForSheetState(page, true);
+    const initialPriceUi = await page.evaluate(() => {
+      const sheet = document.getElementById("shopFilterSheet");
+      const row = document.getElementById("priceFilterRow");
+      const pills = row ? Array.from(row.querySelectorAll(".concern-pill[data-price]")) : [];
+      return {
+        sheetOpen: !!(sheet && sheet.open),
+        values: pills.map((b) => b.getAttribute("data-price")),
+        pressed: pills
+          .filter((b) => b.getAttribute("aria-pressed") === "true")
+          .map((b) => b.getAttribute("data-price")),
+        totalCards: document.querySelectorAll("#shopGrid > .card[data-id]").length
+      };
+    });
+    initialTotalCards = initialPriceUi.totalCards;
+    check(
+      "filter drawer renders all five price-range pills with All Prices active",
+      initialPriceUi.sheetOpen &&
+        JSON.stringify(initialPriceUi.values) ===
+          JSON.stringify(["all", "under-15", "15-25", "25-40", "40-plus"]) &&
+        JSON.stringify(initialPriceUi.pressed) === JSON.stringify(["all"]) &&
+        initialPriceUi.totalCards >= 10,
+      JSON.stringify(initialPriceUi)
+    );
+
+    /* Under $15: matches frankincense-salve ($14 1oz option) and gift card ($10 preset),
+       shows removable chip, syncs ?price=under-15, and hides empty gift sets section. */
+    let snap = await readGridSnapshot(page);
+    await page.click('#priceFilterRow [data-price="under-15"]');
+    await waitForGridUpdate(page, snap, 1000);
+    const under15 = await page.evaluate(() => {
+      const ids = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]")).map((c) =>
+        c.getAttribute("data-id")
+      );
+      const chip = document.querySelector('#shopActiveFiltersList .shop-chip[data-chip="price"]');
+      const bundlesSec = document.querySelector(".bundles-section");
+      const bundlesHidden =
+        !bundlesSec ||
+        bundlesSec.style.display === "none" ||
+        getComputedStyle(bundlesSec).display === "none";
+      return {
+        ids,
+        chipText: chip ? chip.textContent.replace("×", "").trim() : null,
+        search: window.location.search,
+        bundlesHidden
+      };
+    });
+    check(
+      "Under $15 matches multi-price variants ($14 salve & $10 gift card), renders chip, syncs URL, and hides empty bundles",
+      under15.ids.includes("frankincense-salve") &&
+        under15.ids.includes("yallternative-gift-card") &&
+        under15.ids.length < initialPriceUi.totalCards &&
+        under15.chipText === "Under $15" &&
+        new URLSearchParams(under15.search).get("price") === "under-15" &&
+        under15.bundlesHidden,
+      JSON.stringify(under15)
+    );
+
+    /* $15-$25: still matches frankincense-salve ($20 2oz option), excludes gift card ($10 / $25+),
+       and shows matching gift sets ($23). */
+    snap = await readGridSnapshot(page);
+    await page.click('#priceFilterRow [data-price="15-25"]');
+    await waitForGridUpdate(page, snap, 1000);
+    const midPrice = await page.evaluate(() => {
+      const ids = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]")).map((c) =>
+        c.getAttribute("data-id")
+      );
+      const bundleCards = document.querySelectorAll("#bundlesList .bundle-card").length;
+      const bundlesSec = document.querySelector(".bundles-section");
+      const bundlesVisible = !!bundlesSec && getComputedStyle(bundlesSec).display !== "none";
+      return { ids, bundleCards, bundlesVisible, search: window.location.search };
+    });
+    check(
+      "$15-$25 matches $20 salve variant, excludes gift card, and shows matching gift sets",
+      midPrice.ids.includes("frankincense-salve") &&
+        !midPrice.ids.includes("yallternative-gift-card") &&
+        midPrice.bundlesVisible &&
+        midPrice.bundleCards >= 1 &&
+        new URLSearchParams(midPrice.search).get("price") === "15-25",
+      JSON.stringify(midPrice)
+    );
+
+    /* $40+ with Gift Sets category: filters gift sets in the main grid by bundle price >= $40. */
+    snap = await readGridSnapshot(page);
+    await page.click('#priceFilterRow [data-price="40-plus"]');
+    await waitForGridUpdate(page, snap, 1000);
+    const fortyPlusProducts = await page.evaluate(() => ({
+      ids: Array.from(document.querySelectorAll("#shopGrid > .card[data-id]")).map((c) =>
+        c.getAttribute("data-id")
+      ),
+      bundleCards: document.querySelectorAll("#bundlesList .bundle-card").length
+    }));
+    check(
+      "$40+ matches gift card ($50-$500 presets) and $40+ gift sets",
+      fortyPlusProducts.ids.includes("yallternative-gift-card") &&
+        fortyPlusProducts.bundleCards >= 1,
+      JSON.stringify(fortyPlusProducts)
+    );
+
+    /* Close sheet and switch to Gift Sets category while $40+ is active. */
+    await page.click("#shopSheetApplyBtn");
+    await waitForSheetState(page, false);
+    snap = await readGridSnapshot(page);
+    await page.click('#filterRow .filter-pill[data-filter="gift-sets"]');
+    await waitForGridUpdate(page, snap, 1000);
+    const giftSets40Plus = await page.evaluate(() => {
+      const cards = Array.from(document.querySelectorAll("#shopGrid .bundle-card"));
+      return {
+        count: cards.length,
+        prices: cards.map((c) => {
+          const btn = c.querySelector("[data-item-price]");
+          return btn ? Number(btn.getAttribute("data-item-price")) : null;
+        })
+      };
+    });
+    check(
+      "Gift Sets category with $40+ shows only bundles priced >= $40",
+      giftSets40Plus.count >= 1 &&
+        giftSets40Plus.prices.every((p) => typeof p === "number" && p >= 40),
+      JSON.stringify(giftSets40Plus)
+    );
+
+    /* Zero-match combination (Salves + $40+): shows #resetFiltersBtn and hides bundles section. */
+    snap = await readGridSnapshot(page);
+    await page.click('#filterRow .filter-pill[data-filter="salves"]');
+    await waitForGridUpdate(page, snap, 1000);
+    const zeroMatch = await page.evaluate(() => {
+      const resetBtn = document.getElementById("resetFiltersBtn");
+      const bundlesSec = document.querySelector(".bundles-section");
+      return {
+        cards: document.querySelectorAll("#shopGrid > .card[data-id]").length,
+        hasResetBtn: !!resetBtn,
+        bundlesHidden: !bundlesSec || getComputedStyle(bundlesSec).display === "none"
+      };
+    });
+    check(
+      "zero-match combination (Salves + $40+) shows #resetFiltersBtn and hides bundles section",
+      zeroMatch.cards === 0 && zeroMatch.hasResetBtn && zeroMatch.bundlesHidden,
+      JSON.stringify(zeroMatch)
+    );
+
+    /* Removing the price chip resets price to all and drops ?price= from URL. */
+    snap = await readGridSnapshot(page);
+    await page.click('#shopActiveFiltersList .shop-chip[data-chip="price"]');
+    await waitForGridUpdate(page, snap, 1000);
+    const afterChipRemove = await page.evaluate(() => ({
+      cards: document.querySelectorAll("#shopGrid > .card[data-id]").length,
+      hasPriceChip: !!document.querySelector(
+        '#shopActiveFiltersList .shop-chip[data-chip="price"]'
+      ),
+      priceParam: new URLSearchParams(window.location.search).get("price"),
+      allPressed:
+        document
+          .querySelector('#priceFilterRow [data-price="all"]')
+          ?.getAttribute("aria-pressed") === "true"
+    }));
+    check(
+      "removing the price chip resets price filter, clears ?price=, and restores Salves results",
+      afterChipRemove.cards >= 1 &&
+        !afterChipRemove.hasPriceChip &&
+        afterChipRemove.priceParam === null &&
+        afterChipRemove.allPressed,
+      JSON.stringify(afterChipRemove)
+    );
+
+    /* Re-select a price pill and click Clear all to reset everything. */
+    await page.click("#shopFilterOpenBtn");
+    await waitForSheetState(page, true);
+    snap = await readGridSnapshot(page);
+    await page.click('#priceFilterRow [data-price="25-40"]');
+    await waitForGridUpdate(page, snap, 1000);
+    snap = await readGridSnapshot(page);
+    await page.click("#shopSheetClearBtn");
+    await waitForGridUpdate(page, snap, 1000);
+    const afterClearAll = await page.evaluate(() => ({
+      cards: document.querySelectorAll("#shopGrid > .card[data-id]").length,
+      priceParam: new URLSearchParams(window.location.search).get("price"),
+      allPressed:
+        document
+          .querySelector('#priceFilterRow [data-price="all"]')
+          ?.getAttribute("aria-pressed") === "true"
+    }));
+    check(
+      "Clear all resets price pill back to All Prices and restores full catalog",
+      afterClearAll.cards === initialPriceUi.totalCards &&
+        afterClearAll.priceParam === null &&
+        afterClearAll.allPressed,
+      JSON.stringify(afterClearAll)
+    );
+  } finally {
+    await page.browserContext().close();
+  }
+
+  /* URL reload persistence with valid ?price=25-40 and fallback with invalid ?price=bogus. */
+  const urlPage = await openPage(browser, base, DESKTOP, "/shop.html?price=25-40");
+  try {
+    const hydrated = await urlPage.evaluate(() => ({
+      pressed:
+        document
+          .querySelector('#priceFilterRow [data-price="25-40"]')
+          ?.getAttribute("aria-pressed") === "true",
+      chipText: document
+        .querySelector('#shopActiveFiltersList .shop-chip[data-chip="price"]')
+        ?.textContent.replace("×", "")
+        .trim(),
+      cards: document.querySelectorAll("#shopGrid > .card[data-id]").length,
+      hasGiftCard: !!document.querySelector('#shopGrid > .card[data-id="yallternative-gift-card"]')
+    }));
+    check(
+      "loading /shop.html?price=25-40 hydrates the $25-$40 pill, chip, and filtered products",
+      hydrated.pressed &&
+        hydrated.chipText === "$25-$40" &&
+        hydrated.cards >= 1 &&
+        hydrated.cards < initialTotalCards &&
+        hydrated.hasGiftCard,
+      JSON.stringify(hydrated)
+    );
+  } finally {
+    await urlPage.browserContext().close();
+  }
+
+  const invalidPage = await openPage(browser, base, DESKTOP, "/shop.html?price=not-a-band");
+  try {
+    const invalidHydrated = await invalidPage.evaluate(() => ({
+      allPressed:
+        document
+          .querySelector('#priceFilterRow [data-price="all"]')
+          ?.getAttribute("aria-pressed") === "true",
+      hasPriceChip: !!document.querySelector(
+        '#shopActiveFiltersList .shop-chip[data-chip="price"]'
+      ),
+      cards: document.querySelectorAll("#shopGrid > .card[data-id]").length,
+      priceParam: new URLSearchParams(window.location.search).get("price")
+    }));
+    check(
+      "invalid ?price= query falls back cleanly to All Prices",
+      invalidHydrated.allPressed &&
+        !invalidHydrated.hasPriceChip &&
+        invalidHydrated.cards === initialTotalCards,
+      JSON.stringify(invalidHydrated)
+    );
+  } finally {
+    await invalidPage.browserContext().close();
+  }
+}
+
 async function run() {
   const server = await listenLoopback(createStaticServer(ROOT), 0);
   const base = `http://127.0.0.1:${server.address().port}`;
@@ -287,1214 +2451,141 @@ async function run() {
   try {
     browser = await launchBrowser();
 
-    /* ============================================================ 1 */
-    for (const vp of [PHONE, SMALL_PHONE]) {
-      console.log(`\n1. A filter applied from deep in the grid brings the results [${vp.name}]`);
-      const page = await openPage(browser, base, vp, "/shop.html");
-      const initial = await readAnchorState(page);
-      check("the shop grid, its sticky toolbar and its count are on the page", initial !== null);
-      if (!initial) {
-        await page.browserContext().close();
-        continue;
+    const NARROW = {
+      name: "phone 320x568",
+      width: 320,
+      height: 568,
+      isMobile: true,
+      hasTouch: true
+    };
+    const COMPACT_360 = {
+      name: "phone 360x740",
+      width: 360,
+      height: 740,
+      isMobile: true,
+      hasTouch: true
+    };
+    const BADGE_ROUTES = [
+      {
+        path: "/shop.html",
+        gridSelector: "#shopGrid > .card[data-id]",
+        minFlags: 3,
+        minPills: 3
+      },
+      {
+        path: "/index.html",
+        gridSelector: "#featuredGrid > .card[data-id]",
+        minFlags: 1,
+        minPills: 1
       }
-      check(
-        "the catalogue rendered (more than ten cards)",
-        initial.cards > 10,
-        `cards=${initial.cards}`
-      );
-      check("the toolbar is sticky at this width", initial.sticky === true);
-      check(
-        "the first render does not move the page",
-        initial.scrollY === 0,
-        `scrollY=${initial.scrollY}`
-      );
-
-      await scrollDeepIntoGrid(page, 3000);
-      await sleep(300);
-      const deep = await readAnchorState(page);
-      check(
-        "the test scrolled deep into the grid (its top is above the sticky bar)",
-        deep.gridTop < deep.stack && deep.scrollY > 2000,
-        JSON.stringify(deep)
-      );
-
-      await typeSearch(page, "deodorant");
-      const searched = await readAnchorState(page);
-      await shot(page, `grid-reanchor-search-${vp.width}`);
-      check(
-        "the search narrowed the grid",
-        searched.cards >= 1 && searched.cards < initial.cards,
-        JSON.stringify(searched)
-      );
-      check(
-        "after searching from deep scroll at least one result is on screen",
-        searched.onScreen >= 1,
-        JSON.stringify(searched)
-      );
-      check(
-        "...and the result count sits just under the sticky bar",
-        searched.countTop >= searched.stack && searched.countTop <= searched.stack + 120,
-        `countTop=${searched.countTop} stack=${searched.stack}`
-      );
-
-      /* Sort from deep scroll, through the sheet (the phone's only way to
-         it): nothing moves while the sheet is open, the jump happens when it
-         closes. */
-      await clearSearch(page);
-      await scrollDeepIntoGrid(page, 2600);
-      await sleep(300);
-      const beforeSheet = await readAnchorState(page);
-      const sheetBtn = await page.$("#shopFilterOpenBtn");
-      check("the phone Filter button exists", sheetBtn !== null);
-      if (sheetBtn) {
-        await sheetBtn.click();
-        await sleep(400);
-        const pill = await page.evaluate(() => {
-          const pills = Array.from(document.querySelectorAll("#filterRow .filter-pill"));
-          const target = pills.find((p) => p.getAttribute("data-filter") === "salves");
-          if (!target) return null;
-          target.click();
-          return target.textContent.trim();
-        });
-        check("the sheet holds a Salves category pill", pill !== null);
-        await sleep(400);
-        const apply = await page.evaluate(() => {
-          const clear = document.getElementById("shopSheetClearBtn");
-          const btn = document.getElementById("shopSheetApplyBtn");
-          const count = document.getElementById("shopSheetApplyCount");
-          if (!clear || !btn || !count) return null;
-          const r = btn.getBoundingClientRect();
-          const cr = clear.getBoundingClientRect();
-          return {
-            text: btn.textContent.replace(/\s+/g, " ").trim(),
-            count: count.textContent.trim(),
-            cards: document.querySelectorAll("#shopGrid > .card").length,
-            h: Math.round(r.height),
-            scrollWidth: btn.scrollWidth,
-            clientWidth: btn.clientWidth,
-            visible: btn.offsetParent !== null,
-            clearH: Math.round(cr.height),
-            clearScrollWidth: clear.scrollWidth,
-            clearClientWidth: clear.clientWidth,
-            clearVisible: clear.offsetParent !== null
-          };
-        });
-        check("the sheet's Apply button and its count exist", apply !== null);
-        if (apply) {
-          const m = /^\((\d+) results?\)$/.exec(apply.count);
-          check(
-            "Apply says how many results it will show",
-            !!m && Number(m[1]) === apply.cards && apply.cards > 0,
-            JSON.stringify(apply)
-          );
-          check(
-            "...after the owner's own button word, which is still there",
-            /^\S.* \(\d+ results?\)$/.test(apply.text),
-            apply.text
-          );
-          check("Apply is a 44px target", apply.visible && apply.h >= 44, `h=${apply.h}`);
-          check(
-            "Apply label does not clip horizontally",
-            apply.scrollWidth <= apply.clientWidth,
-            `scrollWidth=${apply.scrollWidth} clientWidth=${apply.clientWidth}`
-          );
-          check(
-            "Clear all is a 44px target without horizontal clipping",
-            apply.clearVisible &&
-              apply.clearH >= 44 &&
-              apply.clearScrollWidth <= apply.clearClientWidth,
-            `h=${apply.clearH} scrollWidth=${apply.clearScrollWidth} clientWidth=${apply.clearClientWidth}`
-          );
-        }
-        await shot(page, `grid-sheet-apply-${vp.width}`);
-        await page.click("#shopSheetApplyBtn");
-        await sleep(600);
-        const afterSheet = await readAnchorState(page);
-        await shot(page, `grid-reanchor-sheet-${vp.width}`);
-        check(
-          "after filtering in the sheet from deep scroll at least one result is on screen",
-          afterSheet.onScreen >= 1 && afterSheet.cards >= 1 && afterSheet.cards < beforeSheet.cards,
-          JSON.stringify(afterSheet)
-        );
-        check(
-          "...with the count under the sticky bar, not under the header",
-          afterSheet.countTop >= afterSheet.stack && afterSheet.countTop <= afterSheet.stack + 120,
-          `countTop=${afterSheet.countTop} stack=${afterSheet.stack}`
-        );
-        const chips = await page.evaluate(() =>
-          Array.from(document.querySelectorAll("#shopActiveFilters button"))
-            .filter((b) => b.offsetParent !== null)
-            .map((b) => Math.round(b.getBoundingClientRect().height))
-        );
-        check("the active-filter chips are showing", chips.length >= 1, `chips=${chips.length}`);
-        check(
-          "every active-filter chip is a 44px target",
-          chips.length >= 1 && chips.every((h) => h >= 44),
-          JSON.stringify(chips)
-        );
-      }
-
-      /* Already looking at the top of the grid: a filter must not move it. */
-      await page.evaluate(() => {
-        const clear = document.getElementById("shopClearFiltersBtn");
-        if (clear && clear.offsetParent !== null) clear.click();
-      });
-      await sleep(400);
-      await page.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: "instant" }));
-      await sleep(200);
-      const atTop = await readAnchorState(page);
-      check(
-        "back at the top with every card showing",
-        atTop.scrollY === 0 && atTop.cards === initial.cards && atTop.gridTop >= atTop.stack,
-        JSON.stringify(atTop)
-      );
-      await typeSearch(page, "salve");
-      const topFiltered = await readAnchorState(page);
-      check(
-        "a search made with the grid's top on screen does not scroll the page",
-        topFiltered.scrollY === 0 && topFiltered.cards < initial.cards && topFiltered.cards >= 1,
-        JSON.stringify(topFiltered)
-      );
-
-      /* The empty state's one control. */
-      await clearSearch(page);
-      await typeSearch(page, "zzzzqqqq");
-      const reset = await page.evaluate(() => {
-        const btn = document.getElementById("resetFiltersBtn");
-        if (!btn) return null;
-        const r = btn.getBoundingClientRect();
-        return { w: Math.round(r.width), h: Math.round(r.height) };
-      });
-      check("a search with no results offers Reset Filters & Search", reset !== null);
-      if (reset) {
-        check(
-          "Reset Filters & Search is a 44px target",
-          reset.h >= 44 && reset.w >= 44,
-          JSON.stringify(reset)
-        );
-        await page.click("#resetFiltersBtn");
-        await sleep(500);
-      }
-
-      /* Back: the browser's own scroll restoration is exact and stays so. */
-      /* A title well down the grid, brought to the middle of the screen so
-         the click lands on it and not on the sticky bar. */
-      const link = await page.evaluateHandle(() => {
-        const links = Array.from(document.querySelectorAll("#shopGrid .card-title-link"));
-        const a = links[Math.min(12, links.length - 1)] || null;
-        if (a) a.scrollIntoView({ block: "center", behavior: "instant" });
-        return a;
-      });
-      /* Blink throttles session-history scroll-offset IPC updates (PageState)
-         on a 1000ms timer after history.replaceState; wait past it before
-         clicking away so Chromium commits the scrolled offset rather than 0. */
-      await sleep(1200);
-      const beforeNav = await page.evaluate(() => Math.round(window.scrollY));
-      const linkEl = link.asElement();
-      check("a product title link is on screen to follow", linkEl !== null);
-      if (linkEl) {
-        await Promise.all([page.waitForNavigation({ waitUntil: "load" }), linkEl.click()]);
-        check(
-          "the title link opened a product page",
-          /\/products\/[a-z0-9-]+\.html$/.test(new URL(page.url()).pathname),
-          page.url()
-        );
-        await Promise.all([
-          page.waitForNavigation({ waitUntil: "load" }).catch(() => {}),
-          page.goBack()
-        ]);
-        await page
-          .waitForFunction(() => document.querySelectorAll("#shopGrid > .card").length > 10, {
-            timeout: 10000
-          })
-          .catch(() => {});
-        await sleep(900);
-        const afterBack = await page.evaluate(() => Math.round(window.scrollY));
-        check(
-          "Back returns to the scroll position the shopper left (no re-anchor on restore)",
-          beforeNav > 2000 && Math.abs(afterBack - beforeNav) <= 4,
-          `before=${beforeNav} after=${afterBack}`
-        );
-      }
-      await page.browserContext().close();
-    }
-
-    {
-      console.log(`\n1b. Desktop: the grid's top is on screen, so a filter moves nothing`);
-      const page = await openPage(browser, base, DESKTOP, "/shop.html");
-      const before = await readAnchorState(page);
-      check("the shop grid and toolbar are on the page", before !== null && before.cards > 10);
-      const clicked = await page.evaluate(() => {
-        const pill = document.querySelector('#filterRow .filter-pill[data-filter="salves"]');
-        if (!pill || pill.offsetParent === null) return false;
-        pill.scrollIntoView({ block: "center", behavior: "instant" });
-        return true;
-      });
-      check("the Salves pill is visible in the desktop toolbar", clicked);
-      if (clicked) {
-        await sleep(200);
-        const y0 = await page.evaluate(() => Math.round(window.scrollY));
-        await page.click('#filterRow .filter-pill[data-filter="salves"]');
-        await sleep(500);
-        const after = await readAnchorState(page);
-        check(
-          "the filter applied and the page stayed where it was",
-          after.cards >= 1 && after.cards < before.cards && after.scrollY === y0,
-          `y0=${y0} ${JSON.stringify(after)}`
-        );
-      }
-      await page.browserContext().close();
-    }
-
-    /* ============================================================ 2 */
-    for (const target of [
+    ];
+    const S2_TARGETS = [
       { vp: DESKTOP, path: "/shop.html", grid: "#shopGrid", theme: "dark" },
       { vp: DESKTOP, path: "/shop.html", grid: "#shopGrid", theme: "light" },
       { vp: PHONE, path: "/shop.html", grid: "#shopGrid", theme: "dark" },
       { vp: DESKTOP, path: "/index.html", grid: "#featuredGrid", theme: "dark" },
       { vp: PHONE, path: "/index.html", grid: "#featuredGrid", theme: "light" }
-    ]) {
-      const phone = !!target.vp.isMobile;
-      console.log(
-        `\n2. Heart and Compare can be reached [${target.path} ${target.vp.name} ${target.theme}]`
-      );
-      const page = await openPage(browser, base, target.vp, target.path, target.theme);
-      const heart = await hitTest(page, target.grid, ".card-media > .wish-btn", true);
-      check("the grid has product cards", heart.cards > 0, `cards=${heart.cards}`);
-      check(
-        "every card has a heart on its photo",
-        heart.cards > 0 && heart.present === heart.cards && heart.visible === heart.cards,
-        JSON.stringify(heart)
-      );
-      check(
-        "the element at every heart's centre, and 20px above and below it, is the heart",
-        heart.visible > 0 && heart.hit === heart.visible,
-        JSON.stringify(heart)
-      );
-      check(
-        "every heart is a 44x44 control",
-        heart.visible > 0 && heart.minW >= 44 && heart.minH >= 44,
-        `${heart.minW}x${heart.minH}`
-      );
-      check(
-        "focusing a heart never scrolls the photo inside its frame",
-        heart.present > 0 && heart.mediaScrolled === 0,
-        `scrolled=${heart.mediaScrolled}`
-      );
-      const corner = await page.evaluate((grid) => {
-        const card = document.querySelector(grid + " > .card[data-id]");
-        const btn = card.querySelector(".wish-btn");
-        const media = card.querySelector(".card-media");
-        media.scrollIntoView({ block: "center", behavior: "instant" });
-        const b = btn.getBoundingClientRect();
-        const m = media.getBoundingClientRect();
-        return {
-          fromTop: Math.round(b.top - m.top),
-          fromRight: Math.round(m.right - b.right),
-          opacity: getComputedStyle(btn).opacity
-        };
-      }, target.grid);
-      check(
-        "the heart sits in the photo's top-right corner and is opaque",
-        corner.fromTop >= 0 &&
-          corner.fromTop <= 16 &&
-          corner.fromRight >= 0 &&
-          corner.fromRight <= 16 &&
-          corner.opacity === "1",
-        JSON.stringify(corner)
-      );
-
-      const compare = await hitTest(page, target.grid, ".card-compare-btn", true);
-      check(
-        "cards carry a Compare button in the markup",
-        compare.present > 0,
-        JSON.stringify(compare)
-      );
-      if (phone) {
-        check(
-          "on a phone's two-column card Compare is not shown",
-          compare.present > 0 && compare.visible === 0,
-          JSON.stringify(compare)
-        );
-        check(
-          "...and is out of the tab order with it (it cannot take focus)",
-          compare.present > 0 && compare.focusable === 0,
-          JSON.stringify(compare)
-        );
-      } else {
-        check(
-          "every Compare button is visible",
-          compare.visible === compare.present,
-          JSON.stringify(compare)
-        );
-        check(
-          "the element at every Compare button's centre, and 20px above and below it, is the button",
-          compare.visible > 0 && compare.hit === compare.visible,
-          JSON.stringify(compare)
-        );
-        check(
-          "focusing Compare never scrolls the photo inside its frame",
-          compare.mediaScrolled === 0,
-          `scrolled=${compare.mediaScrolled}`
-        );
-        const outside = await page.evaluate(
-          (grid) =>
-            Array.from(document.querySelectorAll(grid + " .card-compare-btn")).filter((b) =>
-              b.closest(".card-media")
-            ).length,
-          target.grid
-        );
-        check("Compare lives in the card body, not on the photo", outside === 0, `n=${outside}`);
-      }
-      await shot(
-        page,
-        `grid-controls-${target.path.replace(/\W/g, "")}-${target.vp.width}-${target.theme}`
-      );
-      await page.browserContext().close();
-    }
-
-    /* ============================================================ 3 */
-    for (const target of [
+    ];
+    const S3_TARGETS = [
       { vp: PHONE, path: "/shop.html", grid: "#shopGrid" },
       { vp: SMALL_PHONE, path: "/shop.html", grid: "#shopGrid" },
       { vp: PHONE, path: "/index.html", grid: "#featuredGrid" },
       { vp: SMALL_PHONE, path: "/index.html", grid: "#featuredGrid" }
-    ]) {
-      console.log(`\n3. Two compact columns on a phone [${target.path} ${target.vp.name}]`);
-      const page = await openPage(browser, base, target.vp, target.path);
-      const layout = await page.evaluate((grid) => {
-        const g = document.querySelector(grid);
-        const cards = Array.from(g.querySelectorAll(":scope > .card[data-id]"));
-        if (cards.length < 2) return null;
-        const a = cards[0].getBoundingClientRect();
-        const b = cards[1].getBoundingClientRect();
-        const shown = (el) => !!el && el.offsetParent !== null;
-        const heights = cards.map((c) => Math.round(c.getBoundingClientRect().height));
-        const rowsByTop = new Map();
-        for (const c of cards) {
-          const cr = c.getBoundingClientRect();
-          const foot = c.querySelector(".card-foot");
-          const fr = foot ? foot.getBoundingClientRect() : null;
-          const btn = foot
-            ? Array.from(foot.querySelectorAll(".card-foot-row > .btn")).find(shown)
-            : null;
-          const br = btn ? btn.getBoundingClientRect() : null;
-          const rowKey = Math.round(cr.top / 4) * 4;
-          if (!rowsByTop.has(rowKey)) rowsByTop.set(rowKey, []);
-          rowsByTop.get(rowKey).push({
-            id: c.getAttribute("data-id"),
-            hasIngredients: !!c.querySelector(".card-ingredients"),
-            isAddBtn: !!(btn && btn.classList.contains("yl-add-item")),
-            footMarginTop: foot ? parseFloat(getComputedStyle(foot).marginTop) || 0 : 0,
-            footBottom: fr ? fr.bottom : null,
-            bottomGap: fr ? cr.bottom - fr.bottom : null,
-            btnTop: br ? br.top : null,
-            btnBottom: br ? br.bottom : null
-          });
-        }
-        const pairRows = Array.from(rowsByTop.values()).filter((r) => r.length >= 2);
-        const misalignedFoot = [];
-        const misalignedAddTop = [];
-        const misalignedBtnBottom = [];
-        const floatingGaps = [];
-        let apothecaryPairRows = 0;
-        let nonApothecaryPairRows = 0;
-        let autoMarginApothecary = 0;
-        for (const row of pairRows) {
-          if (row.some((item) => item.hasIngredients)) apothecaryPairRows++;
-          if (row.some((item) => !item.hasIngredients)) nonApothecaryPairRows++;
-          for (const item of row) {
-            if (item.hasIngredients && item.footMarginTop > 0) autoMarginApothecary++;
-          }
-          const footBottoms = row.map((item) => item.footBottom).filter((v) => v !== null);
-          if (footBottoms.length >= 2) {
-            const spread = Math.max(...footBottoms) - Math.min(...footBottoms);
-            if (spread > 1.5) {
-              misalignedFoot.push({ ids: row.map((i) => i.id), spread: Number(spread.toFixed(2)) });
-            }
-          }
-          const gaps = row.map((item) => item.bottomGap).filter((v) => v !== null);
-          if (gaps.length >= 2) {
-            const gapSpread = Math.max(...gaps) - Math.min(...gaps);
-            if (gapSpread > 1.5 || Math.max(...gaps) > 14.5) {
-              floatingGaps.push({
-                ids: row.map((i) => i.id),
-                gaps: gaps.map((v) => Number(v.toFixed(1)))
-              });
-            }
-          }
-          if (row.every((item) => item.isAddBtn && item.btnTop !== null)) {
-            const addTops = row.map((item) => item.btnTop);
-            const spread = Math.max(...addTops) - Math.min(...addTops);
-            if (spread > 1.5) {
-              misalignedAddTop.push({
-                ids: row.map((i) => i.id),
-                spread: Number(spread.toFixed(2))
-              });
-            }
-          }
-          const btnBottoms = row.map((item) => item.btnBottom).filter((v) => v !== null);
-          if (btnBottoms.length >= 2) {
-            const spread = Math.max(...btnBottoms) - Math.min(...btnBottoms);
-            if (spread > 1.5) {
-              misalignedBtnBottom.push({
-                ids: row.map((i) => i.id),
-                spread: Number(spread.toFixed(2))
-              });
-            }
-          }
-        }
-        const soloCard = g.querySelector(":scope > .card[data-id]:last-child:nth-child(2n + 1)");
-        const soloBanner = soloCard
-          ? {
-              id: soloCard.getAttribute("data-id"),
-              flexDir: getComputedStyle(soloCard).flexDirection,
-              bodyJustify: getComputedStyle(soloCard.querySelector(".card-body")).justifyContent,
-              footMarginTop: parseFloat(
-                getComputedStyle(soloCard.querySelector(".card-foot")).marginTop
-              )
-            }
-          : null;
-        return {
-          cards: cards.length,
-          sameRow: Math.abs(a.top - b.top) < 2,
-          sideBySide: b.left >= a.right - 1,
-          firstTop: Math.round(a.top + window.scrollY),
-          firstPhotoBottom: Math.round(
-            cards[0].querySelector(".card-media").getBoundingClientRect().bottom + window.scrollY
-          ),
-          viewport: window.innerHeight,
-          hscroll: document.documentElement.scrollWidth > window.innerWidth,
-          maxCardH: Math.max(...heights),
-          blurbs: cards.filter((c) => c.querySelector(".card-blurb")).length,
-          blurbsShown: cards.filter((c) => shown(c.querySelector(".card-blurb"))).length,
-          accordionsShown: cards.filter((c) => shown(c.querySelector(".card-ingredients"))).length,
-          names: cards.filter((c) => shown(c.querySelector(".card-title-link"))).length,
-          prices: cards.filter((c) => shown(c.querySelector(".price"))).length,
-          actions: cards.filter((c) =>
-            Array.from(c.querySelectorAll(".card-foot-row .btn")).some(shown)
-          ).length,
-          overflowing: cards.filter((c) => c.scrollWidth > c.clientWidth + 1).length,
-          tagRows: cards.filter(
-            (c) => Array.from(c.querySelectorAll(".tag-pill")).filter(shown).length > 1
-          ).length,
-          pairRowCount: pairRows.length,
-          apothecaryPairRows,
-          nonApothecaryPairRows,
-          autoMarginApothecary,
-          misalignedFoot,
-          misalignedAddTop,
-          misalignedBtnBottom,
-          floatingGaps,
-          soloBanner
-        };
-      }, target.grid);
-      check("the grid has at least two cards", layout !== null);
-      if (layout) {
-        check(
-          "the first two cards share a row",
-          layout.sameRow && layout.sideBySide,
-          JSON.stringify(layout)
-        );
-        check(
-          "every 2-column row aligns .card-foot and CTA buttons across apothecary and non-apothecary rows",
-          layout.pairRowCount >= 2 &&
-            layout.apothecaryPairRows > 0 &&
-            layout.nonApothecaryPairRows > 0 &&
-            layout.autoMarginApothecary > 0 &&
-            layout.misalignedFoot.length === 0 &&
-            layout.misalignedAddTop.length === 0 &&
-            layout.misalignedBtnBottom.length === 0 &&
-            layout.floatingGaps.length === 0,
-          JSON.stringify({
-            pairRowCount: layout.pairRowCount,
-            apothecaryPairRows: layout.apothecaryPairRows,
-            nonApothecaryPairRows: layout.nonApothecaryPairRows,
-            autoMarginApothecary: layout.autoMarginApothecary,
-            misalignedFoot: layout.misalignedFoot,
-            misalignedAddTop: layout.misalignedAddTop,
-            misalignedBtnBottom: layout.misalignedBtnBottom,
-            floatingGaps: layout.floatingGaps
-          })
-        );
-        if (target.grid === "#featuredGrid" && layout.soloBanner) {
-          check(
-            "a solo last-row banner card in #featuredGrid keeps horizontal layout with margin-top: 0 on .card-foot",
-            layout.soloBanner.flexDir === "row" &&
-              layout.soloBanner.bodyJustify === "center" &&
-              layout.soloBanner.footMarginTop === 0,
-            JSON.stringify(layout.soloBanner)
-          );
-        }
-        if (target.path === "/shop.html") {
-          check(
-            "the first row's photos are on the first screen",
-            layout.firstTop < layout.viewport && layout.firstPhotoBottom <= layout.viewport,
-            `top=${layout.firstTop} photoBottom=${layout.firstPhotoBottom} viewport=${layout.viewport}`
-          );
-        }
-        check("the page does not scroll sideways", layout.hscroll === false);
-        check(
-          "no card's content is wider than the card",
-          layout.overflowing === 0,
-          `n=${layout.overflowing}`
-        );
-        check(
-          "every card shows a name, a price and an action",
-          layout.names === layout.cards &&
-            layout.prices === layout.cards &&
-            layout.actions === layout.cards,
-          JSON.stringify(layout)
-        );
-        check(
-          "the description is in the markup and not shown on the compact card",
-          layout.blurbs === layout.cards && layout.blurbsShown === 0,
-          `blurbs=${layout.blurbs} shown=${layout.blurbsShown}`
-        );
-        check(
-          "the ingredients accordion is not shown on the compact card",
-          layout.accordionsShown === 0,
-          `n=${layout.accordionsShown}`
-        );
-        check("a compact card shows at most one tag", layout.tagRows === 0, `n=${layout.tagRows}`);
-        check(
-          "no card is taller than a phone screen",
-          layout.maxCardH <= target.vp.height,
-          `max=${layout.maxCardH}`
-        );
-      }
-      if (target.path === "/shop.html") {
-        const page2 = await page.evaluate(() => {
-          const note = document.querySelector(".shop-policy-note");
-          const grid = document.getElementById("shopGrid");
-          const lede = document.getElementById("shopLede");
-          const more = document.getElementById("shopLedeMoreBtn");
-          if (!note || !grid || !lede || !more) return null;
-          const m = more.getBoundingClientRect();
-          return {
-            noteBelowGrid:
-              note.getBoundingClientRect().top >= grid.getBoundingClientRect().bottom - 1,
-            noteShown: note.offsetParent !== null && note.textContent.trim().length > 40,
-            ledeH: Math.round(lede.getBoundingClientRect().height),
-            ledeFull: lede.scrollHeight,
-            ledeText: lede.textContent.trim().length,
-            moreShown: more.offsetParent !== null,
-            moreH: Math.round(m.height),
-            moreW: Math.round(m.width)
-          };
-        });
-        check("the policy note, the intro and its More button exist", page2 !== null);
-        if (page2) {
-          check(
-            "the policy note is under the grid, and still on the page",
-            page2.noteBelowGrid && page2.noteShown,
-            JSON.stringify(page2)
-          );
-          check(
-            "the intro is clamped (shorter than its full text) with all of its copy in the page",
-            page2.ledeH < page2.ledeFull && page2.ledeText > 80,
-            JSON.stringify(page2)
-          );
-          check(
-            "More is shown and is a 44px target",
-            page2.moreShown && page2.moreH >= 44 && page2.moreW >= 44,
-            JSON.stringify(page2)
-          );
-          await page.click("#shopLedeMoreBtn");
-          await sleep(250);
-          const open = await page.evaluate(() => {
-            const lede = document.getElementById("shopLede");
-            const more = document.getElementById("shopLedeMoreBtn");
-            return {
-              h: Math.round(lede.getBoundingClientRect().height),
-              full: lede.scrollHeight,
-              moreShown: more.offsetParent !== null,
-              focus: document.activeElement === lede
-            };
-          });
-          check(
-            "More opens the whole intro, retires itself and hands focus to the text",
-            open.h >= open.full - 1 && !open.moreShown && open.focus,
-            JSON.stringify(open)
-          );
-        }
-      }
-      await shot(page, `grid-phone-${target.path.replace(/\W/g, "")}-${target.vp.width}`);
-      await page.browserContext().close();
+    ];
+
+    const poolTasks = [];
+    const emitBefore9 = [];
+    const emitAfter9 = [];
+
+    // §1 (fresh context per viewport, contains history/Back and Blink 1200ms PageState timer)
+    for (const [i, vp] of [PHONE, SMALL_PHONE].entries()) {
+      const slot = `s1-${i}`;
+      emitBefore9.push(slot);
+      poolTasks.push({ slot, priority: 0 + i, fn: () => runSection1(browser, base, vp) });
+    }
+    // §1b
+    emitBefore9.push("s1b");
+    poolTasks.push({ slot: "s1b", priority: 10, fn: () => runSection1b(browser, base) });
+    // §2
+    for (const [i, target] of S2_TARGETS.entries()) {
+      const slot = `s2-${i}`;
+      emitBefore9.push(slot);
+      poolTasks.push({ slot, priority: 11 + i, fn: () => runSection2(browser, base, target) });
+    }
+    // §3
+    for (const [i, target] of S3_TARGETS.entries()) {
+      const slot = `s3-${i}`;
+      emitBefore9.push(slot);
+      poolTasks.push({ slot, priority: 20 + i, fn: () => runSection3(browser, base, target) });
+    }
+    // §4+5
+    for (const [i, vp] of [PHONE, DESKTOP].entries()) {
+      const slot = `s45-${i}`;
+      emitBefore9.push(slot);
+      poolTasks.push({ slot, priority: 5 + i, fn: () => runSection4And5(browser, base, vp) });
+    }
+    // §6+7+8
+    for (const [i, vp] of [PHONE, DESKTOP].entries()) {
+      const slot = `s678-${i}`;
+      emitBefore9.push(slot);
+      poolTasks.push({ slot, priority: 7 + i, fn: () => runSection678(browser, base, vp) });
     }
 
-    /* ============================================================ 4, 5 */
-    for (const vp of [PHONE, DESKTOP]) {
-      console.log(`\n4. Photo and title go to the product page [${vp.name}]`);
-      const page = await openPage(browser, base, vp, "/shop.html");
-      const links = await page.evaluate(() => {
-        const cards = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]"));
-        let photoOk = 0;
-        let titleOk = 0;
-        let photoTabbable = 0;
-        let buttonsInLinks = 0;
-        cards.forEach((c) => {
-          const id = c.getAttribute("data-id");
-          const want = "products/" + id + ".html";
-          const photo = c.querySelector(".card-media .card-media-link");
-          const title = c.querySelector(".card-title-link");
-          if (photo && photo.getAttribute("href") === want && photo.querySelector("img")) photoOk++;
-          if (title && title.getAttribute("href") === want && title.textContent.trim()) titleOk++;
-          if (photo && photo.tabIndex >= 0) photoTabbable++;
-          buttonsInLinks += c.querySelectorAll("a button, a select").length;
-        });
-        return { cards: cards.length, photoOk, titleOk, photoTabbable, buttonsInLinks };
-      });
-      check("the grid has product cards", links.cards > 10, `cards=${links.cards}`);
-      check(
-        "every card's photo is a link to its product page",
-        links.photoOk === links.cards,
-        JSON.stringify(links)
-      );
-      check(
-        "every card's title is a link to the same page, named by the product",
-        links.titleOk === links.cards,
-        JSON.stringify(links)
-      );
-      check(
-        "the photo link is not a second tab stop",
-        links.photoTabbable === 0,
-        `n=${links.photoTabbable}`
-      );
-      check(
-        "no button or select is nested inside a link",
-        links.buttonsInLinks === 0,
-        `n=${links.buttonsInLinks}`
-      );
-
-      /* The title's tap target: 44px tall around one 18px line. */
-      const title = await page.evaluate(async () => {
-        const cards = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]"));
-        let tested = 0;
-        let ok = 0;
-        const misses = [];
-        for (const c of cards) {
-          const a = c.querySelector(".card-title-link");
-          if (!a) continue;
-          tested++;
-          a.scrollIntoView({ block: "center", behavior: "instant" });
-          await new Promise((r) => requestAnimationFrame(() => r()));
-          const r = a.getBoundingClientRect();
-          const x = r.left + Math.min(40, r.width / 2);
-          const cy = r.top + r.height / 2;
-          const hits = [cy - 21, cy, cy + 21].every((y) => {
-            const top = document.elementFromPoint(x, y);
-            return !!top && (top === a || a.contains(top));
+    // §10a
+    emitAfter9.push("s10a");
+    poolTasks.push({ slot: "s10a", priority: 30, fn: () => runSection10a(browser, base) });
+    // §10b
+    emitAfter9.push("s10b");
+    poolTasks.push({ slot: "s10b", priority: 31, fn: () => runSection10b(browser, base) });
+    // §10c
+    let cIdx = 0;
+    for (const vp of [NARROW, COMPACT_360]) {
+      for (const lang of ["en", "es"]) {
+        for (const route of BADGE_ROUTES) {
+          const slot = `s10c-${cIdx}`;
+          emitAfter9.push(slot);
+          poolTasks.push({
+            slot,
+            priority: 40 + cIdx,
+            fn: () => runSection10c(browser, base, vp, lang, route)
           });
-          if (hits) ok++;
-          else misses.push(c.getAttribute("data-id"));
-        }
-        return { tested, ok, misses: misses.slice(0, 5) };
-      });
-      check(
-        "every title link answers across a 44px-tall band",
-        title.tested > 10 && title.ok === title.tested,
-        JSON.stringify(title)
-      );
-
-      /* Dots: one tab stop, they change the photo, they do not navigate. */
-      const dots = await page.evaluate(async () => {
-        const card = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]")).find(
-          (c) => c.querySelectorAll(".card-gallery-dot").length >= 2
-        );
-        if (!card) return null;
-        card.scrollIntoView({ block: "center", behavior: "instant" });
-        await new Promise((r) => requestAnimationFrame(() => r()));
-        const all = Array.from(card.querySelectorAll(".card-gallery-dot"));
-        const shown = all.filter((d) => d.offsetParent !== null);
-        const r = shown[1].getBoundingClientRect();
-        const top = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-        const sizes = shown.map((d) => {
-          const b = d.getBoundingClientRect();
-          return Math.min(b.width, b.height);
-        });
-        const stripW = card.querySelector(".card-gallery-dots").scrollWidth;
-        const mediaW = card.querySelector(".card-media").clientWidth;
-        shown[1].click();
-        await new Promise((res) => setTimeout(res, 350));
-        const slides = Array.from(card.querySelectorAll(".card-gallery-slide"));
-        return {
-          id: card.getAttribute("data-id"),
-          total: all.length,
-          shown: shown.length,
-          minSize: Math.round(Math.min(...sizes)),
-          fits: stripW <= mediaW,
-          hit: top === shown[1],
-          active: slides.findIndex((s) => s.classList.contains("active")),
-          tabStops: all.filter((d) => d.tabIndex === 0).length,
-          pressed: all.filter((d) => d.getAttribute("aria-pressed") === "true").length,
-          path: location.pathname
-        };
-      });
-      check("a card with at least two photos exists", dots !== null);
-      if (dots) {
-        check(
-          "every visible photo dot is a 44px target and the strip fits the photo",
-          dots.shown >= 2 && dots.minSize >= 44 && dots.fits,
-          JSON.stringify(dots)
-        );
-        check("the element at a dot's centre is the dot", dots.hit, JSON.stringify(dots));
-        check(
-          "clicking the second dot shows the second photo and stays on the shop",
-          dots.active === 1 && dots.path.endsWith("/shop.html"),
-          JSON.stringify(dots)
-        );
-        check(
-          "the dots are one tab stop with one pressed",
-          dots.tabStops === 1 && dots.pressed === 1,
-          JSON.stringify(dots)
-        );
-        await page.focus(`.card[data-id="${dots.id}"] .card-gallery-dot[tabindex="0"]`);
-        await page.keyboard.press("ArrowLeft");
-        await sleep(300);
-        const arrow = await page.evaluate((id) => {
-          const card = document.querySelector(`.card[data-id="${id}"]`);
-          const all = Array.from(card.querySelectorAll(".card-gallery-dot"));
-          const slides = Array.from(card.querySelectorAll(".card-gallery-slide"));
-          return {
-            active: slides.findIndex((s) => s.classList.contains("active")),
-            focusIdx: all.indexOf(document.activeElement),
-            tabStops: all.filter((d) => d.tabIndex === 0).length,
-            mediaScroll: card.querySelector(".card-media").scrollTop
-          };
-        }, dots.id);
-        check(
-          "Left arrow on the dots goes back to the first photo and keeps focus on the strip",
-          arrow.active === 0 && arrow.focusIdx === 0 && arrow.tabStops === 1,
-          JSON.stringify(arrow)
-        );
-        check("...without scrolling the photo in its frame", arrow.mediaScroll === 0);
-      }
-
-      /* ---------------------------------------------------------- 5 */
-      console.log(`\n5. The price on the card is the price charged [${vp.name}]`);
-      const prices = await page.evaluate(() => {
-        const money = (t) => {
-          const m = /\$(\d+(?:\.\d+)?)/.exec(t);
-          return m ? Number(m[1]) : null;
-        };
-        const cards = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]"));
-        const out = {
-          withPicker: 0,
-          agree: 0,
-          from: [],
-          mismatch: [],
-          pricedLabels: 0,
-          labelMismatch: [],
-          volumeCards: 0,
-          volumeOnce: 0,
-          volumeBadges: document.querySelectorAll("#shopGrid .volume-badge").length,
-          pickerOnUnbuyable: 0
-        };
-        cards.forEach((c) => {
-          const id = c.getAttribute("data-id");
-          const grp = c.querySelector(".variant-pill-group");
-          const price = c.querySelector(".card-foot .price");
-          const mentions = (c.textContent.match(/\d\+ for \$/g) || []).length;
-          if (mentions > 0) {
-            out.volumeCards++;
-            if (mentions === 1) out.volumeOnce++;
-          }
-          if (!grp) return;
-          if (!c.querySelector(".yl-add-item")) out.pickerOnUnbuyable++;
-          out.withPicker++;
-          if (!price) {
-            out.mismatch.push(id + ": no price");
-            return;
-          }
-          const base = Number(grp.getAttribute("data-base-price"));
-          const radios = Array.from(grp.querySelectorAll('input[type="radio"]'));
-          const opt = grp.querySelector('input[type="radio"]:checked') || radios[0];
-          const charged = base + (Number(opt.getAttribute("data-delta")) || 0);
-          const shown = money(price.textContent);
-          if (/from/i.test(price.textContent)) out.from.push(id);
-          if (shown !== null && Math.abs(shown - charged) < 0.005) out.agree++;
-          else
-            out.mismatch.push(id + ": shows " + price.textContent.trim() + ", charges " + charged);
-          const deltas = radios.map((o) => Number(o.getAttribute("data-delta")) || 0);
-          const differ = deltas.some((d) => d !== 0);
-          radios.forEach((o, i) => {
-            if (o.disabled) return;
-            const pill = o.closest(".pdp-variant-option");
-            const txt = pill ? pill.textContent : "";
-            const labelPrice = money(txt);
-            if (differ) {
-              out.pricedLabels++;
-              if (labelPrice === null || Math.abs(labelPrice - (base + deltas[i])) > 0.005) {
-                out.labelMismatch.push(id + ": " + txt);
-              }
-            } else if (labelPrice !== null && !/\$/.test(o.value)) {
-              out.labelMismatch.push(id + ": priced though all options cost the same: " + txt);
-            }
-          });
-        });
-        return out;
-      });
-      check("cards with an option picker exist", prices.withPicker > 3, `n=${prices.withPicker}`);
-      check(
-        "every card with a picker shows the selected option's price",
-        prices.agree === prices.withPicker && prices.mismatch.length === 0,
-        prices.mismatch.join("; ")
-      );
-      check('no card with a picker says "From"', prices.from.length === 0, prices.from.join(", "));
-      check(
-        "options that differ in price each carry their own price in the label",
-        prices.pricedLabels >= 2 && prices.labelMismatch.length === 0,
-        `priced=${prices.pricedLabels} ${prices.labelMismatch.join("; ")}`
-      );
-      check(
-        "a card that cannot be bought has no picker",
-        prices.pickerOnUnbuyable === 0,
-        `n=${prices.pickerOnUnbuyable}`
-      );
-      check(
-        "a multi-buy deal is stated once per card, with no second badge",
-        prices.volumeCards > 0 &&
-          prices.volumeOnce === prices.volumeCards &&
-          prices.volumeBadges === 0,
-        JSON.stringify({
-          cards: prices.volumeCards,
-          once: prices.volumeOnce,
-          badges: prices.volumeBadges
-        })
-      );
-
-      /* A product whose options differ in price, through to the cart. */
-      const priced = await page.evaluate(() => {
-        const card = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]")).find(
-          (c) => {
-            const grp = c.querySelector(".variant-pill-group");
-            return (
-              grp &&
-              c.querySelector(".yl-add-item") &&
-              Array.from(grp.querySelectorAll('input[type="radio"]')).filter(
-                (o) => !o.disabled && Number(o.getAttribute("data-delta"))
-              ).length > 0
-            );
-          }
-        );
-        if (!card) return null;
-        const grp = card.querySelector(".variant-pill-group");
-        const other = Array.from(grp.querySelectorAll('input[type="radio"]')).find(
-          (o) => !o.disabled && Number(o.getAttribute("data-delta"))
-        );
-        return {
-          id: card.getAttribute("data-id"),
-          value: other.value,
-          expect:
-            Number(grp.getAttribute("data-base-price")) + Number(other.getAttribute("data-delta"))
-        };
-      });
-      check("a product whose options differ in price is on sale", priced !== null);
-      if (priced) {
-        const cardSel = `#shopGrid > .card[data-id="${priced.id}"]`;
-        await page.evaluate(
-          (s) => document.querySelector(s).scrollIntoView({ block: "center", behavior: "instant" }),
-          cardSel
-        );
-        await page.evaluate(
-          (s, val) => {
-            const r = Array.from(
-              document.querySelectorAll(s + ' .variant-pill-group input[type="radio"]')
-            ).find((el) => el.value === val);
-            if (r) r.click();
-          },
-          cardSel,
-          priced.value
-        );
-        await sleep(300);
-        const shown = await page.evaluate((s) => {
-          const m = /\$(\d+(?:\.\d+)?)/.exec(
-            document.querySelector(s + " .card-foot .price").textContent
-          );
-          return m ? Number(m[1]) : null;
-        }, cardSel);
-        check(
-          `picking "${priced.value}" on ${priced.id} changes the card's price to that option's`,
-          shown !== null && Math.abs(shown - priced.expect) < 0.005,
-          `shown=${shown} expected=${priced.expect}`
-        );
-        await page.waitForFunction(
-          () => window.YLCart && typeof window.YLCart.items === "function",
-          {
-            timeout: 10000
-          }
-        );
-        await page.evaluate((s) => document.querySelector(s + " .yl-add-item").click(), cardSel);
-        await page
-          .waitForFunction(() => window.YLCart.items().length === 1, { timeout: 5000 })
-          .catch(() => {});
-        const line = await page.evaluate(() => {
-          const items = window.YLCart.items();
-          /* A cart line is its base price plus the chosen option's delta
-             (cart.js unitPrice). */
-          return items.length
-            ? {
-                price: Number(items[0].price) + (Number(items[0].variantDelta) || 0),
-                n: items.length
-              }
-            : null;
-        });
-        check("Add to Cart put one line in the cart", line !== null && line.n === 1);
-        if (line) {
-          check(
-            "the cart line costs what the card said",
-            Math.abs(line.price - shown) < 0.005,
-            `cart=${line.price} card=${shown}`
-          );
+          cIdx++;
         }
       }
-      await page.browserContext().close();
     }
-
-    /* ============================================================ 6, 7, 8 */
-    for (const vp of [PHONE, DESKTOP]) {
-      console.log(`\n6. Buyable first under every sort [${vp.name}]`);
-      const page = await openPage(browser, base, vp, "/shop.html");
-      const modes = await page.evaluate(() => {
-        const sel = document.getElementById("sortSelect");
-        return sel ? Array.from(sel.options).map((o) => o.value) : null;
-      });
-      check("the sort control offers at least three orders", !!modes && modes.length >= 3);
-      for (const mode of modes || []) {
-        await page.select("#sortSelect", mode);
-        await sleep(350);
-        const order = await page.evaluate(() => {
-          const products = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
-          const soon = {};
-          products.forEach((p) => {
-            if (p.comingSoon) soon[p.id] = true;
-          });
-          const ids = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]")).map((c) =>
-            c.getAttribute("data-id")
-          );
-          const flags = ids.map((id) => !!soon[id]);
-          const firstSoon = flags.indexOf(true);
-          const lastBuyable = flags.lastIndexOf(false);
-          return {
-            cards: ids.length,
-            soon: flags.filter(Boolean).length,
-            buyable: flags.filter((f) => !f).length,
-            firstSoon: firstSoon,
-            lastBuyable: lastBuyable
-          };
+    // §10d sheet footer
+    let dIdx = 0;
+    for (const vp of [PHONE, NARROW]) {
+      for (const lang of ["en", "es"]) {
+        const slot = `s10d-footer-${dIdx}`;
+        emitAfter9.push(slot);
+        poolTasks.push({
+          slot,
+          priority: 50 + dIdx,
+          fn: () => runSection10dSheetFooter(browser, base, vp, lang)
         });
-        check(
-          `[${mode}] the grid holds both buyable and coming-soon products`,
-          order.soon > 0 && order.buyable > 0,
-          JSON.stringify(order)
-        );
-        check(
-          `[${mode}] every buyable product comes before every coming-soon one`,
-          order.soon > 0 && order.buyable > 0 && order.lastBuyable < order.firstSoon,
-          JSON.stringify(order)
-        );
+        dIdx++;
       }
-      await page.select("#sortSelect", (modes && modes[0]) || "featured");
-      await sleep(350);
-
-      const soonCards = await page.evaluate(() => {
-        const products = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
-        const soon = {};
-        products.forEach((p) => {
-          if (p.comingSoon) soon[p.id] = true;
-        });
-        const cards = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]"));
-        const h = (c) => Math.round(c.getBoundingClientRect().height);
-        const soonList = cards.filter((c) => soon[c.getAttribute("data-id")]);
-        const buyList = cards.filter(
-          (c) => !soon[c.getAttribute("data-id")] && c.querySelector(".yl-add-item")
-        );
-        const notifyH = soonList.map((c) => {
-          const b = c.querySelector(".yl-notify-toggle");
-          return b && b.offsetParent !== null ? Math.round(b.getBoundingClientRect().height) : 0;
-        });
-        return {
-          soon: soonList.length,
-          buyable: buyList.length,
-          maxSoon: Math.max(...soonList.map(h)),
-          maxBuyable: Math.max(...buyList.map(h)),
-          notifyH: notifyH,
-          inert: soonList.filter((c) => c.querySelector("button[disabled]")).length,
-          priced: soonList.filter((c) => {
-            const p = c.querySelector(".price");
-            return p && p.offsetParent !== null;
-          }).length
-        };
-      });
-      check(
-        "coming-soon and buyable cards are both rendered",
-        soonCards.soon > 0 && soonCards.buyable > 0,
-        JSON.stringify(soonCards)
-      );
-      check(
-        "no coming-soon card is taller than the tallest buyable card",
-        soonCards.maxSoon <= soonCards.maxBuyable,
-        `soon=${soonCards.maxSoon} buyable=${soonCards.maxBuyable}`
-      );
-      check(
-        "every coming-soon card keeps its price and a 44px Notify Me button",
-        soonCards.priced === soonCards.soon &&
-          soonCards.notifyH.length === soonCards.soon &&
-          soonCards.notifyH.every((n) => n >= 44),
-        JSON.stringify(soonCards)
-      );
-      check(
-        "...and no inert button repeating what the flag says",
-        soonCards.inert === 0,
-        `n=${soonCards.inert}`
-      );
-
-      /* ---------------------------------------------------------- 7 */
-      console.log(`\n7. One flag per photo [${vp.name}]`);
-      const flags = await page.evaluate(() => {
-        const products = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
-        const byId = {};
-        products.forEach((p) => {
-          byId[p.id] = p;
-        });
-        const expected = (p) => {
-          if (p.comingSoon) return "Coming Soon";
-          const opts = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
-          const allGone = opts.length > 0 && opts.every((o) => o && o.soldOut);
-          if ((typeof p.stock === "number" && p.stock <= 0) || allGone) return "Sold out";
-          if (p.sale && p.sale.label) return p.sale.label;
-          if (
-            p.bestseller === true ||
-            (Array.isArray(p.tags) && p.tags.indexOf("bestseller") !== -1)
-          ) {
-            return "Bestseller";
-          }
-          return "";
-        };
-        const cards = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]"));
-        const out = {
-          cards: cards.length,
-          many: 0,
-          wrong: [],
-          flagged: 0,
-          kinds: {},
-          barsOnPhoto: 0,
-          clipped: 0
-        };
-        cards.forEach((c) => {
-          const p = byId[c.getAttribute("data-id")];
-          const found = Array.from(c.querySelectorAll(".card-flag"));
-          if (found.length > 1) out.many++;
-          const text = found.length ? found[0].textContent.trim() : "";
-          if (text) {
-            out.flagged++;
-            out.kinds[text] = (out.kinds[text] || 0) + 1;
-            const media = c.querySelector(".card-media").getBoundingClientRect();
-            const f = found[0].getBoundingClientRect();
-            const heart = c.querySelector(".wish-btn").getBoundingClientRect();
-            if (
-              f.left < media.left ||
-              f.right > heart.left ||
-              found[0].scrollWidth > found[0].clientWidth + 1
-            )
-              out.clipped++;
-          }
-          if (!p || text !== expected(p)) out.wrong.push(c.getAttribute("data-id") + "=" + text);
-          out.barsOnPhoto += c.querySelectorAll(".card-media .stock-badge").length;
-          out.barsOnPhoto += c.querySelectorAll(
-            ".stock-badge.sale-badge, .stock-badge.coming-soon"
-          ).length;
-        });
-        return out;
-      });
-      check("cards are rendered", flags.cards > 10, `cards=${flags.cards}`);
-      check("no photo carries more than one flag", flags.many === 0, `n=${flags.many}`);
-      check(
-        "some cards are flagged (the catalogue has coming-soon products)",
-        flags.flagged > 0 && (flags.kinds["Coming Soon"] || 0) > 0,
-        JSON.stringify(flags.kinds)
-      );
-      check(
-        "every card's flag is the one the priority picks: coming soon, sold out, sale, bestseller",
-        flags.wrong.length === 0,
-        flags.wrong.join(", ")
-      );
-      check(
-        "a flag fits between the photo's edge and the heart, unclipped",
-        flags.clipped === 0,
-        `n=${flags.clipped}`
-      );
-      check(
-        "the old stacked badge bars are gone from the card",
-        flags.barsOnPhoto === 0,
-        `n=${flags.barsOnPhoto}`
-      );
-
-      /* ---------------------------------------------------------- 8 */
-      console.log(`\n8. Tap targets and tab stops [${vp.name}]`);
-      const targets = await page.evaluate(() => {
-        const cards = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]"));
-        const shown = (el) =>
-          el.offsetParent !== null && getComputedStyle(el).visibility !== "hidden";
-        const out = { selects: [], adds: [], notifies: [], small: [], tabStops: [], seen: 0 };
-        cards.forEach((c) => {
-          const id = c.getAttribute("data-id");
-          const size = (el) => {
-            const r = el.getBoundingClientRect();
-            return [Math.round(r.width), Math.round(r.height)];
-          };
-          Array.from(c.querySelectorAll(".variant-pill-group .pdp-variant-option"))
-            .filter(shown)
-            .forEach((el) => out.selects.push(size(el)));
-          Array.from(c.querySelectorAll(".card-foot-row .btn:not(.yl-notify-toggle)"))
-            .filter(shown)
-            .forEach((el) => out.adds.push(size(el)));
-          Array.from(c.querySelectorAll(".yl-notify-toggle"))
-            .filter(shown)
-            .forEach((el) => out.notifies.push(size(el)));
-          Array.from(
-            c.querySelectorAll(
-              ".variant-pill-group .pdp-variant-option, .card-foot-row .btn, .card-gallery-dot, .wish-btn"
-            )
-          )
-            .filter(shown)
-            .forEach((el) => {
-              out.seen++;
-              const s = size(el);
-              if (s[0] < 44 || s[1] < 44)
-                out.small.push(id + " " + el.className.split(" ")[0] + " " + s.join("x"));
-            });
-          out.tabStops.push(
-            Array.from(c.querySelectorAll("a[href], button, select, summary, [tabindex]")).filter(
-              (el) => el.tabIndex >= 0 && !el.disabled && shown(el)
-            ).length
-          );
-        });
-        out.small = out.small.slice(0, 8);
-        return out;
-      });
-      check(
-        "option pickers, add buttons and Notify Me buttons are all present to measure",
-        targets.selects.length > 3 && targets.adds.length > 3 && targets.notifies.length > 0,
-        `selects=${targets.selects.length} adds=${targets.adds.length} notifies=${targets.notifies.length}`
-      );
-      check(
-        "every picker, action button, photo dot and heart on a card is at least 44x44",
-        targets.seen > 40 && targets.small.length === 0,
-        targets.small.join("; ")
-      );
-      const maxStops = Math.max(...targets.tabStops);
-      const limit = vp.isMobile ? 5 : 7;
-      check(
-        `no card takes more than ${limit} tab stops (it was up to 11)`,
-        targets.tabStops.length > 10 && maxStops <= limit,
-        `max=${maxStops}`
-      );
-      await page.browserContext().close();
     }
+    // §10d intro & resize
+    emitAfter9.push("s10d-intro");
+    poolTasks.push({
+      slot: "s10d-intro",
+      priority: 32,
+      fn: () => runSection10dIntroAndResize(browser, base)
+    });
+    // §11
+    emitAfter9.push("s11");
+    poolTasks.push({ slot: "s11", priority: 2, fn: () => runSection11(browser, base) });
+
+    poolTasks.sort((a, b) => a.priority - b.priority);
+    const results = await runPool(poolTasks, CONCURRENCY);
+
+    // Emit §§1-8 in exact original order.
+    for (const slot of emitBefore9) emitReport(results.get(slot));
 
     /* ============================================================ 9 */
+    // HARD KEEP: run §9 CLS solo/serial after the pool finishes, keeping sleep(800).
     for (const target of [
       { vp: PHONE, path: "/shop.html" },
       { vp: PHONE, path: "/index.html" }
@@ -1528,667 +2619,8 @@ async function run() {
       );
     }
 
-    /* ---- 10: found by a hostile review of this work, 2026-12-11 ---- */
-    {
-      console.log(`\n10a. A filter put back before Apply moves nothing [${PHONE.name}]`);
-      const page = await openPage(browser, base, PHONE, "/shop.html");
-      const tapPill = (which) =>
-        page.evaluate((want) => {
-          const pills = Array.from(
-            document.querySelectorAll("#shopFilterSheet .filter-pill[data-filter]")
-          );
-          const pill =
-            want === "all"
-              ? pills.find((b) => b.getAttribute("data-filter") === "all")
-              : pills.find((b) => b.getAttribute("data-filter") !== "all");
-          if (!pill) return null;
-          pill.click();
-          return pill.getAttribute("data-filter");
-        }, which);
-      const applyFrom = async (y, taps) => {
-        await page.evaluate((top) => window.scrollTo({ top, behavior: "instant" }), y);
-        await sleep(300);
-        const before = await page.evaluate(() => Math.round(window.scrollY));
-        await page.evaluate(() => document.getElementById("shopFilterOpenBtn").click());
-        await page.waitForSelector("#shopFilterSheet[open]", { timeout: 4000 });
-        const tapped = [];
-        for (const t of taps) {
-          tapped.push(await tapPill(t));
-          await sleep(150);
-        }
-        await page.evaluate(() => document.getElementById("shopSheetApplyBtn").click());
-        await sleep(500);
-        const after = await page.evaluate(() => ({
-          y: Math.round(window.scrollY),
-          sheetOpen: document.getElementById("shopFilterSheet").open
-        }));
-        return { before, after, tapped };
-      };
-      const same = await applyFrom(2500, ["one", "all"]);
-      check(
-        "the sheet has category pills to tap, and Apply closes it",
-        same.tapped.length === 2 && same.tapped.every(Boolean) && !same.after.sheetOpen,
-        JSON.stringify(same)
-      );
-      check(
-        `a category chosen and then put back to All leaves the page where it was (${same.before} -> ${same.after.y})`,
-        same.before > 2000 && Math.abs(same.after.y - same.before) <= 2,
-        JSON.stringify(same)
-      );
-      const changed = await applyFrom(same.after.y, ["one"]);
-      check(
-        `control: a category that IS applied brings the results up (${changed.before} -> ${changed.after.y})`,
-        changed.after.y < changed.before - 500,
-        JSON.stringify(changed)
-      );
-      await page.browserContext().close();
-    }
-
-    {
-      console.log(`\n10b. Saved For Later shows the price its button adds [${SMALL_PHONE.name}]`);
-      const page = await openPage(browser, base, SMALL_PHONE, "/shop.html");
-      /* A product whose cheapest option is not the one Add to Cart adds. */
-      const subject = await page.evaluate(() => {
-        const products = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
-        for (const p of products) {
-          const opts = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
-          const cheaper = opts.some((o) => Number(o.priceDelta) < 0);
-          const card = document.querySelector(`#shopGrid > .card[data-id="${p.id}"]`);
-          if (!cheaper || p.comingSoon || !card || !card.querySelector(".yl-add-item")) continue;
-          const price = card.querySelector(".price");
-          return { id: p.id, cardPrice: price ? price.textContent.trim() : null };
-        }
-        return null;
-      });
-      check(
-        "the catalogue has a product with a cheaper option than the one its card adds",
-        !!subject && !!subject.cardPrice,
-        JSON.stringify(subject)
-      );
-      if (subject) {
-        await page.evaluate((id) => {
-          document.querySelector(`#shopGrid > .card[data-id="${id}"] .wish-btn`).click();
-        }, subject.id);
-        await sleep(200);
-        await page.evaluate(() => document.getElementById("wishToggle").click());
-        await sleep(500);
-        const row = await page.evaluate(() => {
-          const item = document.querySelector("#wishBody .wish-item");
-          if (!item) return null;
-          const price = item.querySelector(".price");
-          const add = item.querySelector(".yl-add-item");
-          return { price: price ? price.textContent.trim() : null, hasAdd: !!add };
-        });
-        check(
-          "the saved item is listed with a price and an Add to Cart",
-          !!row && !!row.price && row.hasAdd,
-          JSON.stringify(row)
-        );
-        if (row && row.hasAdd) {
-          await page.evaluate(() =>
-            document.querySelector("#wishBody .wish-item .yl-add-item").click()
-          );
-          await sleep(400);
-          const line = await page.evaluate(() => {
-            try {
-              const cart = JSON.parse(localStorage.getItem("yl-cart-v1") || "null");
-              const it = cart && cart.items && cart.items[0];
-              return it ? (Number(it.price) || 0) + (Number(it.variantDelta) || 0) : null;
-            } catch {
-              return null;
-            }
-          });
-          const shown = parseFloat(String(row.price).replace(/[^0-9.]/g, ""));
-          check(
-            `its price (${row.price}) is the card's (${subject.cardPrice}) and what the cart line costs ($${line})`,
-            line !== null &&
-              !/from/i.test(row.price) &&
-              row.price === subject.cardPrice &&
-              Math.abs(shown - line) < 0.005,
-            JSON.stringify({ row, subject, line })
-          );
-        }
-      }
-      await page.browserContext().close();
-    }
-
-    {
-      const NARROW = {
-        name: "phone 320x568",
-        width: 320,
-        height: 568,
-        isMobile: true,
-        hasTouch: true
-      };
-      const COMPACT_360 = {
-        name: "phone 360x740",
-        width: 360,
-        height: 740,
-        isMobile: true,
-        hasTouch: true
-      };
-      const BADGE_ROUTES = [
-        {
-          path: "/shop.html",
-          gridSelector: "#shopGrid > .card[data-id]",
-          minFlags: 3,
-          minPills: 3
-        },
-        {
-          path: "/index.html",
-          gridSelector: "#featuredGrid > .card[data-id]",
-          minFlags: 1,
-          minPills: 1
-        }
-      ];
-      for (const vp of [NARROW, COMPACT_360]) {
-        for (const lang of ["en", "es"]) {
-          for (const route of BADGE_ROUTES) {
-            const pagePath = lang === "es" ? `${route.path}?lang=es` : route.path;
-            console.log(
-              `\n10c. Card flags & tag pills fit cleanly [${vp.name}, ${lang}, ${route.path}]`
-            );
-            const page = await openPage(browser, base, vp, pagePath);
-            if (lang === "es") {
-              await page.waitForFunction(
-                () =>
-                  document.documentElement.getAttribute("data-yl-lang") === "es" ||
-                  document.documentElement.lang === "es",
-                { timeout: 10000 }
-              );
-              await sleep(250);
-            }
-            const metrics = await page.evaluate((selector) => {
-              const cards = Array.from(document.querySelectorAll(selector));
-              const flags = [];
-              const pills = [];
-              for (const card of cards) {
-                const id = card.getAttribute("data-id");
-                const flag = card.querySelector(".card-flag");
-                const heart = card.querySelector(".wish-btn");
-                if (flag) {
-                  const f = flag.getBoundingClientRect();
-                  const h = heart ? heart.getBoundingClientRect() : null;
-                  const heartLeft = h ? h.left + h.width / 2 - 22 : Infinity;
-                  const text = flag.textContent.replace(/\s+/g, " ").trim();
-                  const range = document.createRange();
-                  range.selectNodeContents(flag);
-                  const tops = Array.from(range.getClientRects())
-                    .filter((r) => r.width > 0 && r.height > 0)
-                    .map((r) => r.top)
-                    .sort((a, b) => a - b);
-                  const distinctLines = [];
-                  for (const top of tops) {
-                    if (
-                      distinctLines.length === 0 ||
-                      top - distinctLines[distinctLines.length - 1] > 2
-                    ) {
-                      distinctLines.push(top);
-                    }
-                  }
-                  flags.push({
-                    id,
-                    text,
-                    singleWord: text.length > 0 && !/\s/.test(text),
-                    lines: distinctLines.length,
-                    clippedX: flag.scrollWidth > flag.clientWidth + 1,
-                    clippedY: flag.scrollHeight > flag.clientHeight + 1,
-                    underHeart: !!h && f.right > heartLeft && f.bottom > h.top
-                  });
-                }
-                for (const pill of card.querySelectorAll(".tag-pill")) {
-                  if (pill.offsetWidth === 0 || pill.offsetHeight === 0) continue;
-                  pills.push({
-                    id,
-                    text: pill.textContent.replace(/\s+/g, " ").trim(),
-                    overflowX: pill.scrollWidth > pill.clientWidth + 1,
-                    scrollWidth: pill.scrollWidth,
-                    clientWidth: pill.clientWidth
-                  });
-                }
-              }
-              return { flags, pills };
-            }, route.gridSelector);
-
-            const cut = metrics.flags.filter((f) => f.clippedX || f.clippedY);
-            const singleWordFlags = metrics.flags.filter((f) => f.singleWord);
-            const splitSingleWord = singleWordFlags.filter((f) => f.lines > 1);
-            const overlappingHeart = metrics.flags.filter((f) => f.underHeart);
-            const overflowingPills = metrics.pills.filter((p) => p.overflowX);
-            const expectSingleWord = route.path === "/shop.html";
-
-            check(
-              `none of the ${metrics.flags.length} flags is cut off [${vp.name}, ${lang}, ${route.path}]`,
-              metrics.flags.length >= route.minFlags && cut.length === 0,
-              JSON.stringify(cut.slice(0, 4))
-            );
-            check(
-              `single-word flags (${singleWordFlags.length}) stay on one line [${vp.name}, ${lang}, ${route.path}]`,
-              metrics.flags.length >= route.minFlags &&
-                (!expectSingleWord || singleWordFlags.length >= 1) &&
-                splitSingleWord.length === 0,
-              JSON.stringify({
-                singleWordCount: singleWordFlags.length,
-                split: splitSingleWord.slice(0, 4)
-              })
-            );
-            check(
-              `no flag runs under the heart's 44px target [${vp.name}, ${lang}, ${route.path}]`,
-              metrics.flags.length >= route.minFlags && overlappingHeart.length === 0,
-              JSON.stringify(overlappingHeart.slice(0, 4))
-            );
-            check(
-              `none of the ${metrics.pills.length} visible tag pills overflows horizontally [${vp.name}, ${lang}, ${route.path}]`,
-              metrics.pills.length >= route.minPills && overflowingPills.length === 0,
-              JSON.stringify(overflowingPills.slice(0, 4))
-            );
-            await page.browserContext().close();
-          }
-        }
-      }
-
-      /* Filter sheet footer buttons: no horizontal clipping and >= 44px height
-         at 390x844 and 320x568 in both English and Spanish. */
-      for (const vp of [PHONE, NARROW]) {
-        for (const lang of ["en", "es"]) {
-          console.log(
-            `\n10d. Filter sheet footer buttons fit without clipping [${vp.name}, ${lang}]`
-          );
-          const pagePath = lang === "es" ? "/shop.html?lang=es" : "/shop.html";
-          const sheetPage = await openPage(browser, base, vp, pagePath);
-          if (lang === "es") {
-            await sheetPage.waitForFunction(
-              () =>
-                document.documentElement.getAttribute("data-yl-lang") === "es" ||
-                document.documentElement.lang === "es",
-              { timeout: 10000 }
-            );
-            await sleep(250);
-          }
-          const openBtn = await sheetPage.$("#shopFilterOpenBtn");
-          check(`Filter button exists [${vp.name}, ${lang}]`, openBtn !== null);
-          if (openBtn) {
-            await openBtn.click();
-            await sleep(400);
-            const footerMetrics = await sheetPage.evaluate(() => {
-              const clear = document.getElementById("shopSheetClearBtn");
-              const applyBtn = document.getElementById("shopSheetApplyBtn");
-              const count = document.getElementById("shopSheetApplyCount");
-              if (!clear || !applyBtn || !count) return null;
-              const cr = clear.getBoundingClientRect();
-              const ar = applyBtn.getBoundingClientRect();
-              return {
-                clearText: clear.textContent.replace(/\s+/g, " ").trim(),
-                applyText: applyBtn.textContent.replace(/\s+/g, " ").trim(),
-                countText: count.textContent.trim(),
-                clearVisible: clear.offsetParent !== null,
-                applyVisible: applyBtn.offsetParent !== null,
-                clearHeight: Math.round(cr.height),
-                clearScrollWidth: clear.scrollWidth,
-                clearClientWidth: clear.clientWidth,
-                applyHeight: Math.round(ar.height),
-                applyScrollWidth: applyBtn.scrollWidth,
-                applyClientWidth: applyBtn.clientWidth
-              };
-            });
-            check(
-              `sheet footer buttons render [${vp.name}, ${lang}]`,
-              footerMetrics !== null &&
-                footerMetrics.clearVisible &&
-                footerMetrics.applyVisible &&
-                footerMetrics.countText.length > 0,
-              JSON.stringify(footerMetrics)
-            );
-            if (footerMetrics) {
-              check(
-                `#shopSheetClearBtn does not clip and is >= 44px [${vp.name}, ${lang}]`,
-                footerMetrics.clearScrollWidth <= footerMetrics.clearClientWidth &&
-                  footerMetrics.clearHeight >= 44,
-                JSON.stringify(footerMetrics)
-              );
-              check(
-                `#shopSheetApplyBtn does not clip and is >= 44px [${vp.name}, ${lang}]`,
-                footerMetrics.applyScrollWidth <= footerMetrics.applyClientWidth &&
-                  footerMetrics.applyHeight >= 44,
-                JSON.stringify(footerMetrics)
-              );
-            }
-            await shot(sheetPage, `grid-sheet-footer-${vp.width}-${lang}`);
-          }
-          await sheetPage.browserContext().close();
-        }
-      }
-    }
-
-    {
-      console.log(
-        `\n10d. Desktop intro wraps without clipping and filter drawer title tracks viewport`
-      );
-      const WIDE = { name: "desktop 1440x900", width: 1440, height: 900 };
-      const page = await openPage(browser, base, WIDE, "/shop.html");
-      const desktopIntro = await page.evaluate(() => {
-        const lede = document.getElementById("shopLede");
-        const more = document.getElementById("shopLedeMoreBtn");
-        const title = document.getElementById("shopFilterSheetTitle");
-        if (!lede || !more || !title) return null;
-        return {
-          textLen: lede.textContent.trim().length,
-          scrollW: lede.scrollWidth,
-          clientW: lede.clientWidth,
-          scrollH: lede.scrollHeight,
-          clientH: lede.clientHeight,
-          moreShown: more.offsetParent !== null,
-          pageOverflow: document.documentElement.scrollWidth > window.innerWidth + 1,
-          sheetTitle: title.textContent.trim()
-        };
-      });
-      check("desktop #shopLede, #shopLedeMoreBtn, and #shopFilterSheetTitle exist", !!desktopIntro);
-      if (desktopIntro) {
-        check(
-          "desktop #shopLede wraps cleanly with no horizontal or vertical clipping",
-          desktopIntro.textLen > 80 &&
-            desktopIntro.clientW > 0 &&
-            desktopIntro.scrollW <= desktopIntro.clientW + 1 &&
-            desktopIntro.scrollH <= desktopIntro.clientH + 1 &&
-            !desktopIntro.pageOverflow,
-          JSON.stringify(desktopIntro)
-        );
-        check(
-          "desktop keeps #shopLedeMoreBtn hidden",
-          !desktopIntro.moreShown,
-          JSON.stringify(desktopIntro)
-        );
-        check(
-          "desktop #shopFilterSheetTitle reads Filter",
-          desktopIntro.sheetTitle === "Filter",
-          JSON.stringify(desktopIntro)
-        );
-      }
-
-      await page.setViewport({
-        width: PHONE.width,
-        height: PHONE.height,
-        deviceScaleFactor: 1
-      });
-      await sleep(200);
-      const resizedPhoneTitle = await page.evaluate(() => {
-        const title = document.getElementById("shopFilterSheetTitle");
-        return title ? title.textContent.trim() : null;
-      });
-      check(
-        "resizing to phone width updates #shopFilterSheetTitle to Filter & sort",
-        resizedPhoneTitle === "Filter & sort",
-        `title=${JSON.stringify(resizedPhoneTitle)}`
-      );
-
-      await page.setViewport({
-        width: DESKTOP.width,
-        height: DESKTOP.height,
-        deviceScaleFactor: 1
-      });
-      await sleep(200);
-      const resizedDesktopTitle = await page.evaluate(() => {
-        const title = document.getElementById("shopFilterSheetTitle");
-        return title ? title.textContent.trim() : null;
-      });
-      check(
-        "resizing back to desktop width restores #shopFilterSheetTitle to Filter",
-        resizedDesktopTitle === "Filter",
-        `title=${JSON.stringify(resizedDesktopTitle)}`
-      );
-      await page.browserContext().close();
-
-      const phonePage = await openPage(browser, base, PHONE, "/shop.html");
-      const phoneSheetTitle = await phonePage.evaluate(() => {
-        const title = document.getElementById("shopFilterSheetTitle");
-        return title ? title.textContent.trim() : null;
-      });
-      check(
-        "fresh phone load sets #shopFilterSheetTitle to Filter & sort",
-        phoneSheetTitle === "Filter & sort",
-        `title=${JSON.stringify(phoneSheetTitle)}`
-      );
-      await phonePage.browserContext().close();
-    }
-
-    {
-      console.log(
-        `\n11. Price-range filter pills, variant matching, gift sets, chips, and URL sync [${DESKTOP.name}]`
-      );
-      const page = await openPage(browser, base, DESKTOP, "/shop.html");
-
-      /* Open the filter drawer and verify the five price pills exist with All Prices active. */
-      await page.click("#shopFilterOpenBtn");
-      await sleep(250);
-      const initialPriceUi = await page.evaluate(() => {
-        const sheet = document.getElementById("shopFilterSheet");
-        const row = document.getElementById("priceFilterRow");
-        const pills = row ? Array.from(row.querySelectorAll(".concern-pill[data-price]")) : [];
-        return {
-          sheetOpen: !!(sheet && sheet.open),
-          values: pills.map((b) => b.getAttribute("data-price")),
-          pressed: pills
-            .filter((b) => b.getAttribute("aria-pressed") === "true")
-            .map((b) => b.getAttribute("data-price")),
-          totalCards: document.querySelectorAll("#shopGrid > .card[data-id]").length
-        };
-      });
-      check(
-        "filter drawer renders all five price-range pills with All Prices active",
-        initialPriceUi.sheetOpen &&
-          JSON.stringify(initialPriceUi.values) ===
-            JSON.stringify(["all", "under-15", "15-25", "25-40", "40-plus"]) &&
-          JSON.stringify(initialPriceUi.pressed) === JSON.stringify(["all"]) &&
-          initialPriceUi.totalCards >= 10,
-        JSON.stringify(initialPriceUi)
-      );
-
-      /* Under $15: matches frankincense-salve ($14 1oz option) and gift card ($10 preset),
-         shows removable chip, syncs ?price=under-15, and hides empty gift sets section. */
-      await page.click('#priceFilterRow [data-price="under-15"]');
-      await sleep(250);
-      const under15 = await page.evaluate(() => {
-        const ids = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]")).map((c) =>
-          c.getAttribute("data-id")
-        );
-        const chip = document.querySelector('#shopActiveFiltersList .shop-chip[data-chip="price"]');
-        const bundlesSec = document.querySelector(".bundles-section");
-        const bundlesHidden =
-          !bundlesSec ||
-          bundlesSec.style.display === "none" ||
-          getComputedStyle(bundlesSec).display === "none";
-        return {
-          ids,
-          chipText: chip ? chip.textContent.replace("×", "").trim() : null,
-          search: window.location.search,
-          bundlesHidden
-        };
-      });
-      check(
-        "Under $15 matches multi-price variants ($14 salve & $10 gift card), renders chip, syncs URL, and hides empty bundles",
-        under15.ids.includes("frankincense-salve") &&
-          under15.ids.includes("yallternative-gift-card") &&
-          under15.ids.length < initialPriceUi.totalCards &&
-          under15.chipText === "Under $15" &&
-          new URLSearchParams(under15.search).get("price") === "under-15" &&
-          under15.bundlesHidden,
-        JSON.stringify(under15)
-      );
-
-      /* $15-$25: still matches frankincense-salve ($20 2oz option), excludes gift card ($10 / $25+),
-         and shows matching gift sets ($23). */
-      await page.click('#priceFilterRow [data-price="15-25"]');
-      await sleep(250);
-      const midPrice = await page.evaluate(() => {
-        const ids = Array.from(document.querySelectorAll("#shopGrid > .card[data-id]")).map((c) =>
-          c.getAttribute("data-id")
-        );
-        const bundleCards = document.querySelectorAll("#bundlesList .bundle-card").length;
-        const bundlesSec = document.querySelector(".bundles-section");
-        const bundlesVisible = !!bundlesSec && getComputedStyle(bundlesSec).display !== "none";
-        return { ids, bundleCards, bundlesVisible, search: window.location.search };
-      });
-      check(
-        "$15-$25 matches $20 salve variant, excludes gift card, and shows matching gift sets",
-        midPrice.ids.includes("frankincense-salve") &&
-          !midPrice.ids.includes("yallternative-gift-card") &&
-          midPrice.bundlesVisible &&
-          midPrice.bundleCards >= 1 &&
-          new URLSearchParams(midPrice.search).get("price") === "15-25",
-        JSON.stringify(midPrice)
-      );
-
-      /* $40+ with Gift Sets category: filters gift sets in the main grid by bundle price >= $40. */
-      await page.click('#priceFilterRow [data-price="40-plus"]');
-      await sleep(250);
-      const fortyPlusProducts = await page.evaluate(() => ({
-        ids: Array.from(document.querySelectorAll("#shopGrid > .card[data-id]")).map((c) =>
-          c.getAttribute("data-id")
-        ),
-        bundleCards: document.querySelectorAll("#bundlesList .bundle-card").length
-      }));
-      check(
-        "$40+ matches gift card ($50-$500 presets) and $40+ gift sets",
-        fortyPlusProducts.ids.includes("yallternative-gift-card") &&
-          fortyPlusProducts.bundleCards >= 1,
-        JSON.stringify(fortyPlusProducts)
-      );
-
-      /* Close sheet and switch to Gift Sets category while $40+ is active. */
-      await page.click("#shopSheetApplyBtn");
-      await sleep(250);
-      await page.click('#filterRow .filter-pill[data-filter="gift-sets"]');
-      await sleep(250);
-      const giftSets40Plus = await page.evaluate(() => {
-        const cards = Array.from(document.querySelectorAll("#shopGrid .bundle-card"));
-        return {
-          count: cards.length,
-          prices: cards.map((c) => {
-            const btn = c.querySelector("[data-item-price]");
-            return btn ? Number(btn.getAttribute("data-item-price")) : null;
-          })
-        };
-      });
-      check(
-        "Gift Sets category with $40+ shows only bundles priced >= $40",
-        giftSets40Plus.count >= 1 &&
-          giftSets40Plus.prices.every((p) => typeof p === "number" && p >= 40),
-        JSON.stringify(giftSets40Plus)
-      );
-
-      /* Zero-match combination (Salves + $40+): shows #resetFiltersBtn and hides bundles section. */
-      await page.click('#filterRow .filter-pill[data-filter="salves"]');
-      await sleep(250);
-      const zeroMatch = await page.evaluate(() => {
-        const resetBtn = document.getElementById("resetFiltersBtn");
-        const bundlesSec = document.querySelector(".bundles-section");
-        return {
-          cards: document.querySelectorAll("#shopGrid > .card[data-id]").length,
-          hasResetBtn: !!resetBtn,
-          bundlesHidden: !bundlesSec || getComputedStyle(bundlesSec).display === "none"
-        };
-      });
-      check(
-        "zero-match combination (Salves + $40+) shows #resetFiltersBtn and hides bundles section",
-        zeroMatch.cards === 0 && zeroMatch.hasResetBtn && zeroMatch.bundlesHidden,
-        JSON.stringify(zeroMatch)
-      );
-
-      /* Removing the price chip resets price to all and drops ?price= from URL. */
-      await page.click('#shopActiveFiltersList .shop-chip[data-chip="price"]');
-      await sleep(250);
-      const afterChipRemove = await page.evaluate(() => ({
-        cards: document.querySelectorAll("#shopGrid > .card[data-id]").length,
-        hasPriceChip: !!document.querySelector(
-          '#shopActiveFiltersList .shop-chip[data-chip="price"]'
-        ),
-        priceParam: new URLSearchParams(window.location.search).get("price"),
-        allPressed:
-          document
-            .querySelector('#priceFilterRow [data-price="all"]')
-            ?.getAttribute("aria-pressed") === "true"
-      }));
-      check(
-        "removing the price chip resets price filter, clears ?price=, and restores Salves results",
-        afterChipRemove.cards >= 1 &&
-          !afterChipRemove.hasPriceChip &&
-          afterChipRemove.priceParam === null &&
-          afterChipRemove.allPressed,
-        JSON.stringify(afterChipRemove)
-      );
-
-      /* Re-select a price pill and click Clear all to reset everything. */
-      await page.click("#shopFilterOpenBtn");
-      await sleep(200);
-      await page.click('#priceFilterRow [data-price="25-40"]');
-      await sleep(200);
-      await page.click("#shopSheetClearBtn");
-      await sleep(250);
-      const afterClearAll = await page.evaluate(() => ({
-        cards: document.querySelectorAll("#shopGrid > .card[data-id]").length,
-        priceParam: new URLSearchParams(window.location.search).get("price"),
-        allPressed:
-          document
-            .querySelector('#priceFilterRow [data-price="all"]')
-            ?.getAttribute("aria-pressed") === "true"
-      }));
-      check(
-        "Clear all resets price pill back to All Prices and restores full catalog",
-        afterClearAll.cards === initialPriceUi.totalCards &&
-          afterClearAll.priceParam === null &&
-          afterClearAll.allPressed,
-        JSON.stringify(afterClearAll)
-      );
-      await page.browserContext().close();
-
-      /* URL reload persistence with valid ?price=25-40 and fallback with invalid ?price=bogus. */
-      const urlPage = await openPage(browser, base, DESKTOP, "/shop.html?price=25-40");
-      const hydrated = await urlPage.evaluate(() => ({
-        pressed:
-          document
-            .querySelector('#priceFilterRow [data-price="25-40"]')
-            ?.getAttribute("aria-pressed") === "true",
-        chipText: document
-          .querySelector('#shopActiveFiltersList .shop-chip[data-chip="price"]')
-          ?.textContent.replace("×", "")
-          .trim(),
-        cards: document.querySelectorAll("#shopGrid > .card[data-id]").length,
-        hasGiftCard: !!document.querySelector(
-          '#shopGrid > .card[data-id="yallternative-gift-card"]'
-        )
-      }));
-      check(
-        "loading /shop.html?price=25-40 hydrates the $25-$40 pill, chip, and filtered products",
-        hydrated.pressed &&
-          hydrated.chipText === "$25-$40" &&
-          hydrated.cards >= 1 &&
-          hydrated.cards < initialPriceUi.totalCards &&
-          hydrated.hasGiftCard,
-        JSON.stringify(hydrated)
-      );
-      await urlPage.browserContext().close();
-
-      const invalidPage = await openPage(browser, base, DESKTOP, "/shop.html?price=not-a-band");
-      const invalidHydrated = await invalidPage.evaluate(() => ({
-        allPressed:
-          document
-            .querySelector('#priceFilterRow [data-price="all"]')
-            ?.getAttribute("aria-pressed") === "true",
-        hasPriceChip: !!document.querySelector(
-          '#shopActiveFiltersList .shop-chip[data-chip="price"]'
-        ),
-        cards: document.querySelectorAll("#shopGrid > .card[data-id]").length,
-        priceParam: new URLSearchParams(window.location.search).get("price")
-      }));
-      check(
-        "invalid ?price= query falls back cleanly to All Prices",
-        invalidHydrated.allPressed &&
-          !invalidHydrated.hasPriceChip &&
-          invalidHydrated.cards === initialPriceUi.totalCards,
-        JSON.stringify(invalidHydrated)
-      );
-      await invalidPage.browserContext().close();
-    }
+    // Emit §§10-11 in exact original order.
+    for (const slot of emitAfter9) emitReport(results.get(slot));
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));

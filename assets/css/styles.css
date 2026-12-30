@@ -2596,6 +2596,8 @@ section {
 
 /* =============== TESTIMONIALS =============== */
 .quote-card {
+  display: flex;
+  flex-direction: column;
   background: var(--ink-2);
   border: 1px solid var(--hide);
   border-radius: var(--radius-lg);
@@ -2614,7 +2616,8 @@ section {
   & footer {
     font-size: 0.8rem;
     color: var(--paper-dim);
-    margin-top: 14px;
+    margin-top: auto;
+    padding-top: 14px;
   }
 }
 
@@ -4631,16 +4634,27 @@ hr.rule {
 @media print {
   .site-header,
   .site-footer,
+  .nav,
   .nav-cta,
+  .nav-search-btn,
   .hero-actions,
   .filter-row,
   .btn,
+  .theme-toggle,
   .cart-toggle,
   .skip-link,
   .announcement-bar,
+  .order-lookup-card,
+  .order-status-header,
+  #yl-cart-drawer,
+  #sw-update-toast,
+  .yl-promo-banner,
+  .wish-drawer,
+  .wish-backdrop,
   .thank-you-badge-wrap,
   .thank-you-actions,
   .thank-you-sub-actions,
+  .thank-you-referral-card,
   .btn-copy-ref,
   .birthday-club-section,
   .review-prompt-section,
@@ -4652,6 +4666,20 @@ hr.rule {
   html {
     background: #fff !important;
     color: #000 !important;
+    transition: none !important;
+  }
+  body {
+    font-size: 11pt !important;
+  }
+  main,
+  .section,
+  .container {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+  }
+  .order-status-result-section {
+    display: block !important;
   }
   /* The order confirmation is the one page people print. Keep the receipt
      card and the support line, and drop the dark hero so page one is not a
@@ -5555,42 +5583,6 @@ dialog.restock-alert-modal {
   border-color: var(--error);
 }
 
-/* =============== PRINT MEDIA STYLES =============== */
-@media print {
-  body {
-    background: #ffffff !important;
-    color: #000000 !important;
-    font-size: 11pt !important;
-  }
-
-  .site-header,
-  .site-footer,
-  .nav,
-  .order-lookup-card,
-  .order-status-header,
-  .hero-actions,
-  .btn,
-  .theme-toggle,
-  .cart-toggle,
-  .skip-link,
-  #yl-cart-drawer,
-  #sw-update-toast {
-    display: none !important;
-  }
-
-  main,
-  .section,
-  .container {
-    padding: 0 !important;
-    margin: 0 !important;
-    max-width: 100% !important;
-  }
-
-  .order-status-result-section {
-    display: block !important;
-  }
-}
-
 /* ==================== GLOBAL SEARCH SUITE ==================== */
 .nav-search-btn:focus-visible {
   outline: 2px solid var(--whiskey);
@@ -5640,12 +5632,6 @@ dialog.restock-alert-modal {
   outline-offset: 2px;
   border-radius: 999px;
   box-shadow: var(--focus-ring-shadow);
-}
-
-@media print {
-  .nav-search-btn {
-    display: none !important;
-  }
 }
 
 /* ==========================================================================

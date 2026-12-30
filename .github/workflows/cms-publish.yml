@@ -41,7 +41,7 @@ run-name: >-
 #    which read the real data files, plus qa-check's static assertions: JSON-LD, links,
 #    images, prices, ratings), and the two browser gates whose subject is what the
 #    content renders as -- a11y-check.js (axe-core over every page: alt text, link text,
-#    duplicate ids) and text-layout.browser.test.js (a long name clipped or orphaned at
+#    duplicate ids) and text-layout-check.js (a long name clipped or orphaned at
 #    phone width). They have to run HERE: this job pushes with GITHUB_TOKEN, and a push
 #    made with that token starts no other workflow, so test.yml never runs on a CMS
 #    publish (red team, 2026-10-08 -- only the smoke gate and qa-check stood between a
@@ -742,6 +742,7 @@ jobs:
             --branches "$MERGED_BRANCHES" \
             --output "$GITHUB_OUTPUT" \
             --gate "smoke:node scripts/smoke-test.js" \
+            --gate "perf:npm run test:perf" \
             --gate "unit-qa:npm test"
 
       - name: Cache Playwright Chromium
@@ -760,7 +761,7 @@ jobs:
         # The two browser gates content can fail (step 6 in the header says which, and
         # why the rest are left to test.yml). Same rule as the step above: no token
         # here. Restores cached Playwright Chromium and ensures system deps are present
-        # before launching a11y-check.js and text-layout.browser.test.js via puppeteer-core.
+        # before launching a11y-check.js and text-layout-check.js via puppeteer-core.
         env:
           BASE_HEAD: ${{ steps.merge-cms.outputs.base_head }}
           MERGED_BRANCHES: ${{ steps.sanity-gates.outputs.merged_branches }}
@@ -774,7 +775,7 @@ jobs:
             --branches "$MERGED_BRANCHES" \
             --output "$GITHUB_OUTPUT" \
             --gate "a11y:node scripts/a11y-check.js" \
-            --gate "text-layout:node scripts/text-layout.browser.test.js"
+            --gate "text-layout:node scripts/text-layout-check.js"
 
       - name: Push to Main & Clean Up CMS Branches
         id: push-main
@@ -782,6 +783,7 @@ jobs:
         env:
           HAS_CHANGES: ${{ steps.browser-gates.outputs.has_changes }}
           BASE_HEAD: ${{ steps.merge-cms.outputs.base_head }}
+          MERGED_BRANCHES: ${{ steps.browser-gates.outputs.merged_branches }}
           NOOP_BRANCHES: ${{ steps.merge-cms.outputs.noop_branches }}
           # Token is scoped to this step only (explicit push auth + `gh pr close`).
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -807,9 +809,82 @@ jobs:
           # gh reads GH_TOKEN; the raw token is not needed past this point.
           unset B64 GITHUB_TOKEN
 
+          # --- push-main-retry-start ---
           if [ "$HAS_CHANGES" = "true" ]; then
-            echo "Pushing batched publication to origin/main..."
-            git push origin main
+            push_err=$(mktemp)
+            trap 'rm -f "$push_err"' EXIT
+            max_push_attempts=3
+            pushed=false
+
+            for attempt in 1 2 3; do
+              echo "Pushing batched publication to origin/main (attempt ${attempt}/${max_push_attempts})..."
+              if git push origin main 2>"$push_err"; then
+                pushed=true
+                break
+              fi
+
+              cat "$push_err" >&2
+              if ! grep -Eiq 'non-fast-forward|fetch first' "$push_err"; then
+                echo "::error title=CMS push to main failed::git push origin main failed on attempt ${attempt}/${max_push_attempts} with a non-race error (see step logs)."
+                exit 1
+              fi
+
+              if [ "$attempt" -eq "$max_push_attempts" ]; then
+                break
+              fi
+
+              echo "Push rejected (non-fast-forward) on attempt ${attempt}/${max_push_attempts}; fetching origin/main and replaying CMS batch..."
+              # Fetch only main without --prune so refs/remotes/origin/cms/* SHAs remain
+              # untouched for --force-with-lease cleanup and merge-base checks below.
+              git fetch origin main
+              BASE_HEAD=$(git rev-parse origin/main)
+              git reset -q --hard "$BASE_HEAD"
+              git checkout -q -- .
+              git clean -q -fd
+
+              replayed_count=0
+              for b in $MERGED_BRANCHES; do
+                [ -z "$b" ] && continue
+                if ! git merge --no-ff --no-commit "$b" >/dev/null 2>&1; then
+                  conflicts=$(git diff --name-only -z --diff-filter=U | tr '\0' ' ' | LC_ALL=C tr -c '[:print:]' '?' || true)
+                  git merge --abort 2>/dev/null || git reset -q --hard "$BASE_HEAD"
+                  safe_branch=$(printf '%s' "$b" | LC_ALL=C tr -c '[:print:]' '?')
+                  echo "::error title=CMS replay conflict on main::Replaying ${safe_branch} onto updated origin/main (${BASE_HEAD}) conflicted in: ${conflicts% }. Left cms/* branches intact for the next run."
+                  exit 1
+                fi
+                if git rev-parse -q --verify MERGE_HEAD >/dev/null; then
+                  git commit -q -m "content(cms): batch merge $b into main"
+                fi
+                replayed_count=$((replayed_count + 1))
+              done
+
+              if [ "$replayed_count" -eq 0 ]; then
+                echo "::error title=CMS push replay failed::MERGED_BRANCHES was empty when replaying CMS batch onto updated origin/main (${BASE_HEAD})."
+                exit 1
+              fi
+
+              # Recompile and re-verify in a credential-scrubbed subshell so repo scripts
+              # never see GITHUB_TOKEN, GH_TOKEN, or GIT_CONFIG_* credentials.
+              if ! (
+                unset GITHUB_TOKEN GH_TOKEN
+                for _git_cfg_var in $(compgen -v GIT_CONFIG_ || true); do
+                  unset "$_git_cfg_var"
+                done
+                node scripts/cms-compile.js --base-head "$BASE_HEAD" &&
+                  node scripts/smoke-test.js &&
+                  npm run test:perf &&
+                  npm test
+              ); then
+                echo "::error title=CMS replay verification failed::Replaying CMS batch onto updated origin/main (${BASE_HEAD}) failed compile, smoke, perf, or unit/QA gates; left cms/* branches intact for the next run."
+                exit 1
+              fi
+            done
+
+            if [ "$pushed" != "true" ]; then
+              echo "::error title=CMS push to main failed::Could not push batched CMS edits to origin/main after ${max_push_attempts} attempts due to concurrent pushes; cms/* branches were left intact for the next run."
+              exit 1
+            fi
+
             PUBLISHED_HEAD=$(git rev-parse HEAD)
             COPY_DIFF=$(git diff --name-only "$BASE_HEAD" HEAD -- \
               assets/data/products.json \
@@ -840,6 +915,7 @@ jobs:
             echo "copy_changed=false" >> "$GITHUB_OUTPUT"
             echo "products_changed=false" >> "$GITHUB_OUTPUT"
           fi
+          # --- push-main-retry-end ---
 
           declare -A noop_branch_set=()
           for nb in $NOOP_BRANCHES; do
