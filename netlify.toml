@@ -30,23 +30,20 @@
 
 # Deploy-time build tools (sharp and esbuild) live in package.json's
 # dependencies, while local lint, format, CMS-schema, and browser-test
-# packages (eslint, prettier, puppeteer, playwright, @sveltia/cms,
+# packages (eslint, prettier, puppeteer-core, playwright, @sveltia/cms,
 # happy-dom, etc.) live in devDependencies. Omit devDependencies on
 # Netlify so cache-miss deploys install only the sharp + esbuild closure
 # and never install or download browsers.
 #
 # Netlify meters this site in credits, and every build spends them; this
 # account's allowance ran out on 2026-09-04. Omitting devDependencies
-# keeps deploy installs minimal without needing browser skip flags here
-# (CI still runs full `npm ci` and sets its own browser skip flags where
-# appropriate). Nothing from node_modules ships to dist/.
+# keeps deploy installs minimal without needing browser skip flags.
+# Nothing from node_modules ships to dist/.
 #
 # The Node version for this build is pinned in .nvmrc (Netlify reads that
 # ahead of every other source), not here -- one source of truth.
 [build.environment]
   NPM_FLAGS = "--omit=dev"
-  PUPPETEER_SKIP_DOWNLOAD = "1"
-  PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD = "1"
 
 # Deploy-time HTML post-processing is OFF. Netlify's Pretty URLs pass
 # re-serialises every page and re-quotes attributes with single quotes,

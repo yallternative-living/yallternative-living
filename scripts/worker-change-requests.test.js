@@ -11,8 +11,7 @@
  * Run: node scripts/worker-change-requests.test.js
  */
 
-const { DatabaseSync } = require("node:sqlite");
-const { makeD1, makeNamespace } = require("./lib/d1-emulator.js");
+const { createIpGenerator, createWorkerEnvFactory } = require("./lib/worker-test-env.js");
 
 let passed = 0;
 let failed = 0;
@@ -38,32 +37,18 @@ function eq(actual, expected, label) {
 const SIGNING_SECRET = "change-req-suite-signing-secret-0123456789";
 const SITE = "https://yallternativeliving.com";
 
-let ipCounter = 1;
-function freshIp() {
-  ipCounter += 1;
-  return `198.51.100.${(ipCounter % 240) + 1}`;
-}
+const freshIp = createIpGenerator("198.51.100");
 
-async function makeEnv(overrides = {}) {
-  const { GiftCardLedger } = await import("../workers/state/gift-card-ledger.js");
-  const { RateLimitCounter } = await import("../workers/state/rate-limit.js");
-  const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
-  resetSchemaMemo();
-  const db = makeD1(new DatabaseSync(":memory:"));
-  await applyMigrations(db);
-  return {
+const makeEnv = createWorkerEnvFactory({
+  defaults: {
     SITE_ORIGIN: SITE,
     STRIPE_SECRET_KEY: "sk_test_change",
     STRIPE_WEBHOOK_SECRET: "whsec_change",
     RESEND_API_KEY: "re_test_change",
     MAGIC_LINK_SECRET: SIGNING_SECRET,
-    ORDER_NOTIFY_EMAIL: "orders@yallternativeliving.com",
-    STATE_DB: db,
-    GIFT_CARD_LEDGER: makeNamespace(GiftCardLedger),
-    RATE_LIMIT_COUNTER: makeNamespace(RateLimitCounter),
-    ...overrides
-  };
-}
+    ORDER_NOTIFY_EMAIL: "orders@yallternativeliving.com"
+  }
+});
 
 async function withMocks(fn, options = {}) {
   const original = global.fetch;

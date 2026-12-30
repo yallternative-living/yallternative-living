@@ -73,6 +73,10 @@ async function runWorkerCheckout(items, bodyOverride) {
 async function runAllTests() {
   console.log("Starting Adversarial 2oz Salve Volume Pricing Tests...\n");
 
+  const salveRule =
+    cart.getVolumePricingRules().find((r) => r.category === "salves") ||
+    cart.DEFAULT_VOLUME_PRICING[0];
+
   /* =========================================================================
      TEST SCENARIO 1: 1x 2oz Frankincense ($20.00) - Single Base
      ========================================================================= */
@@ -87,7 +91,7 @@ async function runAllTests() {
       qty: 1
     }
   ];
-  eq(cart.qualifying2ozSalveCount(basket1), 1, "Scenario 1: count is 1");
+  eq(cart.ruleQualifyingCount(salveRule, basket1), 1, "Scenario 1: count is 1");
   eq(cart.unitPrice(basket1[0], basket1), 20, "Scenario 1: cart unitPrice is $20.00");
   eq(cart.subtotal(basket1), 20, "Scenario 1: cart subtotal is $20.00");
 
@@ -116,7 +120,7 @@ async function runAllTests() {
       qty: 2
     }
   ];
-  eq(cart.qualifying2ozSalveCount(basket2), 2, "Scenario 2: count is 2");
+  eq(cart.ruleQualifyingCount(salveRule, basket2), 2, "Scenario 2: count is 2");
   eq(cart.unitPrice(basket2[0], basket2), 15, "Scenario 2: cart unitPrice is $15.00");
   eq(cart.subtotal(basket2), 30, "Scenario 2: cart subtotal is $30.00");
 
@@ -146,7 +150,7 @@ async function runAllTests() {
     },
     { id: "sleep-salve", category: "salves", price: 20, variantDelta: 0, qty: 1 }
   ];
-  eq(cart.qualifying2ozSalveCount(basket3), 2, "Scenario 3: count is 2");
+  eq(cart.ruleQualifyingCount(salveRule, basket3), 2, "Scenario 3: count is 2");
   eq(cart.unitPrice(basket3[0], basket3), 15, "Scenario 3: Frankincense unitPrice is $15.00");
   eq(cart.unitPrice(basket3[1], basket3), 15, "Scenario 3: Sleep Salve unitPrice is $15.00");
   eq(cart.subtotal(basket3), 30, "Scenario 3: cart subtotal is $30.00");
@@ -182,7 +186,7 @@ async function runAllTests() {
     },
     { id: "sleep-salve", category: "salves", price: 20, variantDelta: 0, qty: 1 }
   ];
-  eq(cart.qualifying2ozSalveCount(basket4), 3, "Scenario 4: count is 3");
+  eq(cart.ruleQualifyingCount(salveRule, basket4), 3, "Scenario 4: count is 3");
   eq(cart.unitPrice(basket4[0], basket4), 15, "Scenario 4: Frankincense unitPrice is $15.00");
   eq(cart.unitPrice(basket4[1], basket4), 15, "Scenario 4: Sleep Salve unitPrice is $15.00");
   eq(cart.subtotal(basket4), 45, "Scenario 4: cart subtotal is $45.00");
@@ -228,7 +232,7 @@ async function runAllTests() {
     },
     { id: "sleep-salve", category: "salves", price: 20, variantDelta: 0, qty: 2 }
   ];
-  eq(cart.qualifying2ozSalveCount(basket5), 4, "Scenario 5: count is 4");
+  eq(cart.ruleQualifyingCount(salveRule, basket5), 4, "Scenario 5: count is 4");
   eq(cart.subtotal(basket5), 60, "Scenario 5: cart subtotal is $60.00");
 
   const checkout5 = await runWorkerCheckout([
@@ -262,7 +266,7 @@ async function runAllTests() {
     },
     { id: "sleep-salve", category: "salves", price: 20, variantDelta: 0, qty: 1 }
   ];
-  eq(cart.qualifying2ozSalveCount(basket6), 1, "Scenario 6: qualifying 2oz count is 1");
+  eq(cart.ruleQualifyingCount(salveRule, basket6), 1, "Scenario 6: qualifying 2oz count is 1");
   eq(cart.unitPrice(basket6[0], basket6), 14, "Scenario 6: 1oz Frankincense is $14.00");
   eq(cart.unitPrice(basket6[1], basket6), 20, "Scenario 6: 2oz Sleep Salve is $20.00");
   eq(cart.subtotal(basket6), 34, "Scenario 6: cart subtotal is $34.00");
@@ -297,7 +301,7 @@ async function runAllTests() {
       qty: 2
     }
   ];
-  eq(cart.qualifying2ozSalveCount(basket7), 0, "Scenario 7: qualifying 2oz count is 0");
+  eq(cart.ruleQualifyingCount(salveRule, basket7), 0, "Scenario 7: qualifying 2oz count is 0");
   eq(cart.unitPrice(basket7[0], basket7), 14, "Scenario 7: 1oz unitPrice is $14.00");
   eq(cart.subtotal(basket7), 28, "Scenario 7: subtotal is $28.00");
 
@@ -327,7 +331,7 @@ async function runAllTests() {
       qty: 1
     }
   ];
-  eq(cart.qualifying2ozSalveCount(basket8), 1, "Scenario 8: qualifying 2oz count is 1");
+  eq(cart.ruleQualifyingCount(salveRule, basket8), 1, "Scenario 8: qualifying 2oz count is 1");
   eq(cart.unitPrice(basket8[0], basket8), 14.0, "Scenario 8: Beard Salve unitPrice is $14.00");
   eq(cart.unitPrice(basket8[1], basket8), 20, "Scenario 8: 2oz Frankincense unitPrice is $20.00");
   eq(cart.subtotal(basket8), 34, "Scenario 8: subtotal is $34.00");
@@ -353,7 +357,7 @@ async function runAllTests() {
      ========================================================================= */
   console.log("--- Scenario 9: 2x Beard Salve ($28.00) ---");
   const basket9 = [{ id: "beard-salve", category: "body", price: 14.0, variantDelta: 0, qty: 2 }];
-  eq(cart.qualifying2ozSalveCount(basket9), 0, "Scenario 9: qualifying count is 0");
+  eq(cart.ruleQualifyingCount(salveRule, basket9), 0, "Scenario 9: qualifying count is 0");
   eq(cart.unitPrice(basket9[0], basket9), 14.0, "Scenario 9: Beard Salve unitPrice is $14.00");
   eq(cart.subtotal(basket9), 28.0, "Scenario 9: subtotal is $28.00");
 
@@ -374,7 +378,7 @@ async function runAllTests() {
     { id: "miracle-balm", category: "salves", price: 8.0, variantDelta: 0, qty: 1 },
     { id: "sleep-salve", category: "salves", price: 20, variantDelta: 0, qty: 1 }
   ];
-  eq(cart.qualifying2ozSalveCount(basket10), 1, "Scenario 10: qualifying count is 1");
+  eq(cart.ruleQualifyingCount(salveRule, basket10), 1, "Scenario 10: qualifying count is 1");
   eq(cart.unitPrice(basket10[0], basket10), 8.0, "Scenario 10: Miracle Balm unitPrice is $8.00");
   eq(cart.unitPrice(basket10[1], basket10), 20, "Scenario 10: Sleep Salve unitPrice is $20.00");
   eq(cart.subtotal(basket10), 28, "Scenario 10: subtotal is $28.00");

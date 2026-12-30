@@ -43,6 +43,169 @@ function createMockStorage() {
 }
 
 /**
+ * Create a lightweight mock DOM text node (`nodeType === 3`).
+ *
+ * @param {string} [text=""]
+ * @returns {{ nodeType: number, textContent: string, parentNode: object|null, childNodes: Array }}
+ */
+function createMockTextNode(text) {
+  return {
+    nodeType: 3,
+    textContent: String(text == null ? "" : text),
+    parentNode: null,
+    childNodes: []
+  };
+}
+
+/**
+ * Split a selector string on a separator character ("," or whitespace) while
+ * ignoring separators inside attribute brackets `[...]`.
+ *
+ * @param {string} str
+ * @param {boolean} onWhitespace
+ * @returns {string[]}
+ */
+function splitSelectorOutsideBrackets(str, onWhitespace) {
+  const parts = [];
+  let current = "";
+  let depth = 0;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str[i];
+    if (ch === "[") depth++;
+    else if (ch === "]" && depth > 0) depth--;
+    const isSep = depth === 0 && (onWhitespace ? /\s/.test(ch) : ch === ",");
+    if (isSep) {
+      const trimmed = current.trim();
+      if (trimmed) parts.push(trimmed);
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  const tail = current.trim();
+  if (tail) parts.push(tail);
+  return parts;
+}
+
+/**
+ * Match a mock DOM element against a CSS selector supporting comma lists,
+ * descendant combinators, tags, `#id`, `.class`, `[attr]`, `[attr="val"]`,
+ * `[attr^="val"]`, and `:checked`.
+ *
+ * @param {object} node
+ * @param {string} selector
+ * @returns {boolean}
+ */
+function matchesTreeSelector(node, selector) {
+  if (!node || node.nodeType !== 1) return false;
+  const sel = String(selector || "").trim();
+  if (!sel) return false;
+
+  const commaParts = splitSelectorOutsideBrackets(sel, false);
+  if (commaParts.length > 1) {
+    return commaParts.some((part) => matchesTreeSelector(node, part));
+  }
+
+  const descParts = splitSelectorOutsideBrackets(sel, true);
+  if (descParts.length > 1) {
+    const last = descParts[descParts.length - 1];
+    if (!matchesTreeSelector(node, last)) return false;
+    let cur = node.parentNode;
+    for (let i = descParts.length - 2; i >= 0; i--) {
+      let matched = false;
+      while (cur) {
+        if (matchesTreeSelector(cur, descParts[i])) {
+          matched = true;
+          cur = cur.parentNode;
+          break;
+        }
+        cur = cur.parentNode;
+      }
+      if (!matched) return false;
+    }
+    return true;
+  }
+
+  let rest = sel;
+  let checkedPseudo = false;
+  if (rest.endsWith(":checked")) {
+    checkedPseudo = true;
+    rest = rest.slice(0, -":checked".length);
+  }
+
+  const attrMatches = [];
+  rest = rest.replace(/\[([^\]=^]+)(?:(\^?=)(?:"([^"]*)"|'([^']*)'))?\]/g, (_, k, op, v1, v2) => {
+    attrMatches.push([k, op || "", v1 !== undefined ? v1 : v2]);
+    return "";
+  });
+
+  const tagMatch = /^([a-zA-Z0-9-]+)/.exec(rest);
+  if (tagMatch) {
+    if (String(node.tagName || "").toUpperCase() !== tagMatch[1].toUpperCase()) return false;
+    rest = rest.slice(tagMatch[1].length);
+  }
+
+  const idMatch = /#([a-zA-Z0-9_-]+)/.exec(rest);
+  if (idMatch && node.id !== idMatch[1]) return false;
+
+  const classMatches = rest.match(/\.([a-zA-Z0-9_-]+)/g) || [];
+  for (const cls of classMatches) {
+    const name = cls.slice(1);
+    if (node.classList && typeof node.classList.contains === "function") {
+      if (!node.classList.contains(name)) return false;
+    } else {
+      const classes = String(node.className || "")
+        .split(/\s+/)
+        .filter(Boolean);
+      if (!classes.includes(name)) return false;
+    }
+  }
+
+  for (const [attr, op, expectedVal] of attrMatches) {
+    let actualVal;
+    if (
+      (attr === "type" || attr === "name" || attr === "value") &&
+      node[attr] !== undefined &&
+      node[attr] !== ""
+    ) {
+      actualVal = node[attr];
+    } else {
+      actualVal = typeof node.getAttribute === "function" ? node.getAttribute(attr) : null;
+    }
+    if (expectedVal === undefined) {
+      if (actualVal === null || actualVal === undefined) return false;
+    } else if (op === "^=") {
+      if (!String(actualVal || "").startsWith(expectedVal)) return false;
+    } else if (String(actualVal) !== expectedVal) {
+      return false;
+    }
+  }
+
+  if (checkedPseudo && !node.checked) return false;
+  return true;
+}
+
+/**
+ * Recursively collect descendant element nodes matching `selector` in
+ * depth-first pre-order.
+ *
+ * @param {object} root
+ * @param {string} selector
+ * @param {Array} [out=[]]
+ * @returns {Array}
+ */
+function collectTreeMatches(root, selector, out = []) {
+  const list = root.childNodes || root.children || [];
+  for (const child of list) {
+    if (child && child.nodeType === 1) {
+      if (matchesTreeSelector(child, selector)) out.push(child);
+      collectTreeMatches(child, selector, out);
+    }
+  }
+  return out;
+}
+
+/**
  * Create a configurable mock DOM element for Node-based storefront tests.
  *
  * @param {string} [tagName="div"]
@@ -68,6 +231,16 @@ function createMockStorage() {
  * @param {boolean} [options.reflectAttributes=false]
  *   Mirror `setAttribute` / `getAttribute` / `removeAttribute` / `hasAttribute`
  *   onto own element properties.
+ * @param {boolean} [options.textNodes=false]
+ *   Track `childNodes` separately from `children` (`nodeType === 1`), back
+ *   `textContent` with child text nodes, detach moved nodes from their prior
+ *   `parentNode` on `appendChild` / `insertBefore`, and append on
+ *   `insertBefore(node, null)`.
+ * @param {boolean} [options.treeSelectors=false]
+ *   Enable recursive DOM tree selector matching for `matches`, `querySelector`,
+ *   `querySelectorAll`, and `closest` across `#id`, `.class`, `[attr]`,
+ *   `[attr="val"]`, `[attr^="val"]`, `:checked`, tag, comma, and descendant
+ *   selectors.
  * @param {object} [options.overrides]
  *   Custom methods, properties, or getters/setters merged onto the element via
  *   `Object.defineProperties` (preserving accessor descriptors).
@@ -92,6 +265,7 @@ function createMockElement(tagName = "div", options = {}) {
     : {};
 
   const el = {
+    nodeType: 1,
     tagName: (tagName || "div").toUpperCase(),
     attributes: attrs,
     dataset: {},
@@ -121,6 +295,7 @@ function createMockElement(tagName = "div", options = {}) {
       const str = String(val);
       attrs.set(name, str);
       if (name === "hidden") _hidden = true;
+      if (name === "class") this.className = str;
       if (opts.reflectAttributes) {
         this[name] = str;
       }
@@ -135,6 +310,7 @@ function createMockElement(tagName = "div", options = {}) {
     removeAttribute(name) {
       attrs.delete(name);
       if (name === "hidden") _hidden = false;
+      if (name === "class") this.className = "";
       if (opts.reflectAttributes) {
         delete this[name];
       }
@@ -308,6 +484,80 @@ function createMockElement(tagName = "div", options = {}) {
     }
   }
 
+  if (opts.textNodes) {
+    Object.defineProperties(el, {
+      children: {
+        configurable: true,
+        enumerable: true,
+        get() {
+          return children.filter((n) => n && n.nodeType === 1);
+        }
+      },
+      textContent: {
+        configurable: true,
+        enumerable: true,
+        get() {
+          return children.map((n) => (n && n.textContent ? n.textContent : "")).join("");
+        },
+        set(val) {
+          children.length = 0;
+          const s = String(val == null ? "" : val);
+          if (s) {
+            const textNode = createMockTextNode(s);
+            textNode.parentNode = el;
+            children.push(textNode);
+          }
+        }
+      }
+    });
+
+    el.appendChild = function (child) {
+      if (child && typeof child === "object") {
+        if (child.parentNode && typeof child.parentNode.removeChild === "function") {
+          child.parentNode.removeChild(child);
+        }
+        child.parentNode = el;
+      }
+      children.push(child);
+      return child;
+    };
+
+    el.insertBefore = function (newNode, refNode) {
+      if (newNode && typeof newNode === "object") {
+        if (newNode.parentNode && typeof newNode.parentNode.removeChild === "function") {
+          newNode.parentNode.removeChild(newNode);
+        }
+        newNode.parentNode = el;
+      }
+      const idx = refNode ? children.indexOf(refNode) : -1;
+      if (idx === -1) children.push(newNode);
+      else children.splice(idx, 0, newNode);
+      return newNode;
+    };
+  }
+
+  if (opts.treeSelectors) {
+    el.matches = function (sel) {
+      return matchesTreeSelector(this, sel);
+    };
+    el.querySelector = function (sel) {
+      return collectTreeMatches(this, sel)[0] || null;
+    };
+    el.querySelectorAll = function (sel) {
+      return collectTreeMatches(this, sel);
+    };
+    el.closest = function (sel) {
+      let cur = this;
+      while (cur) {
+        const hit =
+          typeof cur.matches === "function" ? cur.matches(sel) : matchesTreeSelector(cur, sel);
+        if (hit) return cur;
+        cur = cur.parentNode;
+      }
+      return null;
+    };
+  }
+
   if (opts.dialogMethods) {
     el.showModal = function () {
       this.setAttribute("open", "");
@@ -329,5 +579,6 @@ function createMockElement(tagName = "div", options = {}) {
 
 module.exports = {
   createMockElement,
-  createMockStorage
+  createMockStorage,
+  createMockTextNode
 };

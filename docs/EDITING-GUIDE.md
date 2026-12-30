@@ -16,7 +16,7 @@ Your dashboard is organized into clean, partitioned sections in the left sidebar
 
 ### Content & Catalog (Collections)
 - **Products (Top Priority)**: Manage your catalog items, edit prices, set size/scent variants, upload photos, add ingredients, and update stock levels. Features 1-click filter chips (*In Stock*, *Out of Stock*, *Coming Soon*, *Salves & Balms*, *Bath Soaks*), collapsible category accordion groups, fast search, and live preview links.
-- **Journal**: Each post is its own entry with a **New Post** button. Write kitchen updates, herbal deep-dives, and community announcements with a visual formatting toolbar and live preview links.
+- **Journal** *(off by default — hidden from the sidebar until you turn on `Site Settings` → `Switches & branding` → `Site · Show the Journal (blog)`, save, and reload)*: Each post is its own entry with a **New Post** button. Write kitchen updates, herbal deep-dives, and community announcements with a visual formatting toolbar and live preview links.
 
 ### Store Operations (Sections)
 1. **Shop & Catalog Settings** — Your store mechanics:
@@ -180,7 +180,7 @@ Manage stock with complete transparency and urgency without artificial hype.
 
 **Restocking? Use Orders & Fulfillment → Live Inventory.** It shows what is really left right now, has **+5** and **+10** buttons, and takes effect at once with nothing to publish. The "Stock count" field on a product shows the number you last typed, not what is left: if you typed 5 in spring and sold all 5, typing 5 again changes nothing, because to the site nothing changed. The one exception: if the product's Stock count says **0**, type the new number there and save, so the product page is rebuilt for sale as well.
 
-**Sizes that run out separately.** A tee with 1 L and 3 1X on the shelf should not say "Only 4 left" on L. Open **Variants → Options** and give **every** option its own **Stock count for this option**. Once every option has a number, each size counts down on its own, the product page shows the count for the size being looked at, a size that reaches 0 greys out by itself, and the product-level Stock count is ignored. It is all or none: fill in every option, or leave them all blank to keep one shared count. The editor warns you, and the publish checks refuse, if only some are filled in.
+**Sizes that run out separately.** A tee with 1 L and 3 1X on the shelf should not say "Only 4 left" on L. Open **Variants → Options** and give **every** option its own **Stock count for this option**. Once every option has a number, each size counts down on its own, the product page shows the count for the size being looked at, a size that reaches 0 greys out by itself, and the product-level Stock count is ignored. It is all or none: fill in every option, or leave them all blank to keep one shared count. If only some options are filled in, the editor blocks **Save** inline and highlights the options field until every option has a count or all of them are blank.
 
 **Your Square register counts the same number.** Once Square is connected (SETUP-GUIDE Step 10), every sale rung up at a market — cash, card, tap, or a freebie rung as a 100% discount — comes off the Stock count within seconds, and the live count is sent back to Square so the register shows what's left. The match is the item's **SKU in Square**: set it to the product's ID (`lavender-soak`), or the ID plus a size (`lavender-soak/24-oz` — which shares one shelf count by default, or counts down that size's own stock when every option has its own **Stock count for this option** above), or list your existing SKUs under the product's **Square SKUs (register)** field here. If a register sale can't be matched you get an email naming the item; fix its SKU, then adjust the Stock count for the ones already sold. **Site Settings → Switches & branding → Shop · Sync stock with Square** pauses it. Correct counts here, never in Square — the site is the boss of the number and overwrites Square's within the hour.
 
@@ -491,7 +491,9 @@ Good to know:
 5. Optionally write a short on-brand response in **Reply from Savanna** (shown directly under the review) and attach up to 3 approved snapshots under **Customer photos** (shown as clickable thumbnails on the review card).
 
 #### C. Journal / Blog (Journal)
-1. Click **Journal** in the sidebar to see the list of posts. Click a post to edit it, or **New Post** (top right) to write one.
+> **Off by default:** The **Journal** section is hidden from the sidebar until you turn on `Site Settings` → `Switches & branding` → `Site · Show the Journal (blog)`, save, and reload `/admin`. While it is off, the Journal page, posts, navigation link, and RSS feed stay hidden.
+
+1. Once enabled, click **Journal** in the sidebar to see the list of posts. Click a post to edit it, or **New Post** (top right) to write one.
 2. (The page title and intro line shown above the post list live under **Site Settings → Journal page**, along with the three small labels every post page carries: the **← Back to Journal** link and the **Newer post** / **Older post** links at the bottom.)
 3. Enter the title, date, and a **Short teaser** (1–2 sentences for card previews; it is also the description search engines and social cards show for the post).
 4. Write your story in the main content box using the formatting toolbar (bold, italics, headings, bullet lists).
@@ -627,7 +629,7 @@ The dashboard gives you control over your entire catalog, promotions, pricing, m
 | **Add market / pop-up date** | `Markets & Pop-Ups` → Add event (include ZIP code!) | Shows on event list & calculates pickup tax |
 | **Sell tickets to a workshop** | `Markets & Pop-Ups` → `Workshops & classes` → Add workshop (price + tickets available, no outside link) | Buy Tickets button on the Events page; spots count down as they sell |
 | **Feature customer review** | `Customer Reviews` → Check "Feature on homepage?" | Displays in homepage testimonials carousel |
-| **Publish blog post** | `Journal` → Add post with visual editor | Live blog article with calculated read time |
+| **Publish blog post** | Turn on `Site Settings` → `Switches & branding` → `Site · Show the Journal (blog)` (off by default, then reload) → `Journal` → Add post with visual editor | Live blog article with calculated read time |
 | **Update hero / About story** | `Site Settings` | Text and photos update across homepage & About |
 | **Toggle site features** | `Site Settings` → `Switches & branding` | Turn quiz, rewards, ticker, or pickup on/off |
 | **Make a promo code** | `Orders & Fulfillment` → `Stripe Coupons` in the header bar (on narrow or short screens, `Orders & Fulfillment` → `More` → `Stripe Coupons`; in Stripe, create a Coupon then add a Promotion code — see SETUP-GUIDE Step 3E) | Customers can type it in the cart's "Add promo code" box and see the discount before checkout |
