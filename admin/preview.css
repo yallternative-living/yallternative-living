@@ -2336,16 +2336,17 @@ body {
   overflow-wrap: anywhere;
 }
 
-/* Mobile, coarse-pointer, and short landscape phone (max-height: 500px) 44px
-   touch targets for preview theme toggles and ContentPreview section filter
-   pills across all 8 preview templates. Uses max-width: 540px (rather than
-   768px) inside the preview iframe because Sveltia's 1280x800 desktop
-   split-pane renders the preview iframe at ~614px wide; portrait phones
-   (375x812, 390x844, <= 540px), short landscape phones (max-height: 500px),
-   and touch tablets (pointer: coarse) receive 44px targets while desktop
-   split-pane previews taller than 500px with fine pointers stay at baseline
-   dimensions. */
-@media (max-width: 540px), (pointer: coarse), (max-height: 500px) {
+/* Mobile, coarse-pointer, hybrid touch (any-pointer: coarse), and short
+   landscape phone (max-height: 500px) 44px touch targets for preview theme
+   toggles and ContentPreview section filter pills across all 8 preview
+   templates. Uses max-width: 540px (rather than 768px) inside the preview
+   iframe because Sveltia's 1280x800 desktop split-pane renders the preview
+   iframe at ~614px wide; portrait phones (375x812, 390x844, <= 540px), short
+   landscape phones (max-height: 500px), touch tablets (pointer: coarse), and
+   hybrid touch tablets/laptops (any-pointer: coarse) receive 44px targets
+   while non-touch desktop split-pane previews taller than 500px with only fine
+   pointers stay at baseline dimensions. */
+@media (max-width: 540px), (pointer: coarse), (any-pointer: coarse), (max-height: 500px) {
   .cms-preview-wrapper {
     padding: 18px 12px calc(88px + env(safe-area-inset-bottom, 0px));
   }
