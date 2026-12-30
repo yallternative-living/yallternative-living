@@ -2496,30 +2496,82 @@
     syncCheckoutButton();
   };
 
+  var CART_CSS_HREF = "/assets/css/cart.css";
+  var CART_CSS_MODS = {
+    "cart-drawer": 1,
+    "express-checkout": 1,
+    "buy-now": 1,
+    "loyalty-drawer": 1,
+    "promo-banner": 1,
+    "embedded-checkout": 1
+  };
+  var cartCssLoad = null;
+  var ensureCartCss = () => {
+    if (cartCssLoad) return cartCssLoad;
+    if (typeof document === "undefined" || !document.head || !isFn(document.createElement)) {
+      return Promise.resolve();
+    }
+    var sel = 'link[rel="stylesheet"][href="' + CART_CSS_HREF + '"]';
+    var link = document.head.querySelector?.(sel) || document.querySelector?.(sel) || null;
+    if (link && (link.sheet || link.dataset?.ylLoaded === "true")) {
+      return (cartCssLoad = Promise.resolve());
+    }
+    return (cartCssLoad = new Promise((resolve) => {
+      var done = () => {
+        if (link.dataset) link.dataset.ylLoaded = "true";
+        resolve();
+      };
+      var fail = () => {
+        cartCssLoad = null;
+        link.parentNode?.removeChild?.(link);
+        resolve();
+      };
+      var created = !link;
+      if (created) {
+        link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.href = CART_CSS_HREF;
+        link.setAttribute?.("rel", "stylesheet");
+        link.setAttribute?.("href", CART_CSS_HREF);
+      }
+      if (isFn(link.addEventListener)) {
+        link.addEventListener("load", done, { once: true });
+        link.addEventListener("error", fail, { once: true });
+      } else {
+        done();
+      }
+      if (created) document.head.appendChild(link);
+    }));
+  };
+
   var modLoads = {};
   var loadModule = (name, globalName) => {
-    if (root[globalName]) return Promise.resolve(root[globalName]);
+    var css = CART_CSS_MODS[name] ? ensureCartCss() : null;
+    var ready = (p) => (css ? Promise.all([p, css]).then((r) => r[0]) : p);
+    if (root[globalName]) return ready(Promise.resolve(root[globalName]));
     var mod = cjsReq("./" + name + ".js");
-    if (mod) return Promise.resolve(mod);
-    return (modLoads[name] =
-      modLoads[name] ||
-      new Promise((resolve, reject) => {
-        var s = document.createElement("script");
-        s.src = "/assets/js/" + name + ".js";
-        s.onload = () => {
-          if (root[globalName]) resolve(root[globalName]);
-          else {
+    if (mod) return ready(Promise.resolve(mod));
+    return ready(
+      (modLoads[name] =
+        modLoads[name] ||
+        new Promise((resolve, reject) => {
+          var s = document.createElement("script");
+          s.src = "/assets/js/" + name + ".js";
+          s.onload = () => {
+            if (root[globalName]) resolve(root[globalName]);
+            else {
+              modLoads[name] = null;
+              reject(new Error("Unavailable"));
+            }
+          };
+          s.onerror = (e) => {
             modLoads[name] = null;
-            reject(new Error("Unavailable"));
-          }
-        };
-        s.onerror = (e) => {
-          modLoads[name] = null;
-          s.parentNode?.removeChild?.(s);
-          reject(e);
-        };
-        document.head.appendChild(s);
-      }));
+            s.parentNode?.removeChild?.(s);
+            reject(e);
+          };
+          document.head.appendChild(s);
+        }))
+    );
   };
 
   var lastExpressCtx = null;
@@ -3546,6 +3598,7 @@
     init: init,
     open: openDrawer,
     close: closeDrawer,
+    ensureCartCss: ensureCartCss,
     whenDrawerReady: () => loadCartDrawer(),
     render: render,
     clear: clear,

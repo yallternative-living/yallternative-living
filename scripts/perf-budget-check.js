@@ -22,7 +22,6 @@ const ROOT = path.resolve(__dirname, "..");
 // Set intentionally tight around current baselines so bloat triggers CI immediately.
 const BUDGETS_GZ_KB = {
   "assets/css/styles.css": 24,
-  "assets/css/cart.css": 7.8,
   "assets/js/storefront-utils.js": 3.9,
   "assets/js/dispatch.js": 2.1,
   "assets/js/main.js": 43,
@@ -37,6 +36,7 @@ const WORKER_BUNDLE_GZ_BUDGET_KB = 175;
 /* Loaded by one page, or only on demand: held to a ceiling of their own and
    left out of the core total, which is what EVERY page downloads. */
 const PAGE_BUDGETS_GZ_KB = {
+  "assets/css/cart.css": 7.8,
   "assets/css/compare.css": 2.1,
   "assets/css/events.css": 2.6,
   "assets/css/gift-card.css": 1.9,

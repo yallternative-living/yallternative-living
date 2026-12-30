@@ -2022,3 +2022,64 @@ a.pdp-ritual-item-name:focus-visible {
     min-height: var(--touch-target-min);
   }
 }
+
+.pdp-express-mount:not([hidden]) {
+  margin: 10px 0 6px;
+}
+.pdp-express-mount[data-express-loading="true"] {
+  height: 0;
+  margin: 0;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.yl-buy-now-promo-note {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  border: 1px solid oklch(from var(--whiskey) l c h / 0.45);
+  background: oklch(from var(--whiskey) l c h / 0.1);
+  color: var(--paper);
+  font-size: 0.85rem;
+  line-height: 1.45;
+  flex-basis: 100%;
+  width: 100%;
+}
+
+.yl-buy-now-promo-msg {
+  margin: 0;
+  color: var(--paper);
+}
+
+.yl-buy-now-promo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.yl-buy-now-promo-btn {
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: var(--radius);
+  border: 1px solid oklch(from var(--whiskey) l c h / 0.6);
+  background: transparent;
+  color: var(--paper);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.yl-buy-now-promo-confirm {
+  background: var(--whiskey);
+  border-color: var(--whiskey);
+  color: var(--ink);
+}
+
+.yl-buy-now-promo-btn:focus-visible,
+.yl-buy-now-promo-msg:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 2px;
+}
