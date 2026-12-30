@@ -1,0 +1,965 @@
+#!/usr/bin/env node
+"use strict";
+
+/**
+ * @fileoverview Runtime unit tests for `buildFilters` in assets/js/shop-filters.js
+ * and its main.js dependency wiring (`cssAttrEsc`, `filterBundlesList`,
+ * `renderBundles`, `sortProducts`).
+ *
+ * Uses happy-dom and static fixtures from scripts/fixtures/catalog/ so the
+ * suite runs in Node inside the parallel CI `qa` pool with zero browser
+ * launches and zero live-data reads.
+ *
+ * Run: node scripts/shop-filters.test.js
+ */
+
+const assert = require("assert");
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+const { Window } = require("happy-dom");
+
+const ROOT_DIR = path.resolve(__dirname, "..");
+const FIXTURES_DIR = path.join(__dirname, "fixtures", "catalog");
+
+const FIXTURE_PRODUCTS = JSON.parse(
+  fs.readFileSync(path.join(FIXTURES_DIR, "products.json"), "utf8")
+);
+const FIXTURE_CONTENT = JSON.parse(
+  fs.readFileSync(path.join(FIXTURES_DIR, "content.json"), "utf8")
+);
+
+const STOREFRONT_UTILS_SRC = fs.readFileSync(
+  path.join(ROOT_DIR, "assets/js/storefront-utils.js"),
+  "utf8"
+);
+const PRODUCT_CARD_UTILS_SRC = fs.readFileSync(
+  path.join(ROOT_DIR, "assets/js/product-card-utils.js"),
+  "utf8"
+);
+const SHOP_FILTERS_SRC = fs.readFileSync(path.join(ROOT_DIR, "assets/js/shop-filters.js"), "utf8");
+const MEDICAL_QUERY_ROUTER_SRC = fs.readFileSync(
+  path.join(ROOT_DIR, "assets/js/medical-query-router.js"),
+  "utf8"
+);
+const MAIN_JS_SRC = fs.readFileSync(path.join(ROOT_DIR, "assets/js/main.js"), "utf8");
+
+function buildShopMarkup(extraTagButtonsHtml = "") {
+  return `
+    <main>
+      <div class="shop-controls" id="shopControls">
+        <form id="shopSearchForm" class="shop-search">
+          <label for="shopSearch" class="sr-only">Search products</label>
+          <input type="search" id="shopSearch" name="q" placeholder="Search" autocomplete="off" />
+        </form>
+        <div class="shop-controls-actions" id="shopControlsActions">
+          <p class="shop-count" id="shopCount" aria-live="polite"></p>
+          <div class="shop-mobile-bar" id="shopMobileBar">
+            <button type="button" class="shop-mobile-btn" id="shopFilterOpenBtn" aria-expanded="false">
+              <span>Filter</span>
+              <span class="shop-filter-count" id="shopFilterCount" aria-hidden="true" hidden>0</span>
+            </button>
+            <button type="button" class="shop-mobile-btn" id="shopSortOpenBtn" aria-expanded="false">
+              <span>Sort</span>
+            </button>
+          </div>
+          <div class="shop-sort">
+            <select id="sortSelect" name="sort">
+              <option value="featured">Featured</option>
+              <option value="rating-desc">Highest Rated</option>
+              <option value="price-asc">Price: Low to High</option>
+              <option value="price-desc">Price: High to Low</option>
+              <option value="name-asc">Name: A to Z</option>
+            </select>
+          </div>
+        </div>
+        <div class="shop-toolbar">
+          <div id="filterRow" class="filter-row"></div>
+        </div>
+      </div>
+
+      <div class="shop-active-filters" id="shopActiveFilters" role="group" hidden>
+        <span id="shopChipRemoveLabel" hidden>Remove</span>
+        <div class="shop-active-filters-list" id="shopActiveFiltersList"></div>
+        <button type="button" class="shop-chip shop-chip-clear" id="shopClearFiltersBtn">Clear all</button>
+      </div>
+      <div class="shop-count-row" id="shopMobileCountSlot"></div>
+
+      <dialog class="shop-filter-sheet" id="shopFilterSheet">
+        <div class="shop-sheet-body" id="shopFilterSheetBody">
+          <div id="shopSheetCategorySlot"></div>
+          <div id="shopSheetConcernSlot">
+            <div id="concernFilterWrap">
+              <div id="concernFilterRow" class="filter-row concern-filter-row" role="group"></div>
+            </div>
+          </div>
+          <div id="shopSheetPriceSlot">
+            <div id="priceFilterRow" class="filter-row concern-filter-row" role="group">
+              <button class="concern-pill active" type="button" data-price="all" aria-pressed="true">All Prices</button>
+              <button class="concern-pill" type="button" data-price="under-15" aria-pressed="false">Under $15</button>
+              <button class="concern-pill" type="button" data-price="15-25" aria-pressed="false">$15-$25</button>
+              <button class="concern-pill" type="button" data-price="25-40" aria-pressed="false">$25-$40</button>
+              <button class="concern-pill" type="button" data-price="40-plus" aria-pressed="false">$40+</button>
+            </div>
+          </div>
+          <div id="shopSheetScentSlot">
+            <span id="scentFieldWrap" hidden>
+              <select id="scentSelect" name="scent">
+                <option value="all">Any</option>
+              </select>
+            </span>
+          </div>
+          <div id="shopSheetAttributeSlot">
+            <div id="attributeFiltersWrap" class="attr-filters-wrap">
+              <div id="tagFilterRow" class="filter-row concern-filter-row" role="group">
+                <button class="concern-pill" type="button" data-tag="vegan" aria-pressed="false">Vegan</button>
+                <button class="concern-pill" type="button" data-tag="essential-oil-free" aria-pressed="false">Essential Oil Free</button>
+                <button class="concern-pill" type="button" data-tag="unscented" aria-pressed="false">Unscented</button>
+                <button class="concern-pill" type="button" data-tag="sensitive-safe" aria-pressed="false">Sensitive Safe</button>
+                ${extraTagButtonsHtml}
+                <button class="concern-pill" type="button" id="inStockToggleBtn" data-instock-toggle="1" aria-pressed="false">In-Stock Only</button>
+              </div>
+              <div id="allergenFilterRow" class="filter-row concern-filter-row" role="group">
+                <button class="concern-pill" type="button" data-exclude-allergen="tree-nuts" aria-pressed="false">No Almond Oil / Tree Nuts</button>
+                <button class="concern-pill" type="button" data-exclude-allergen="beeswax" aria-pressed="false">No Beeswax</button>
+                <button class="concern-pill" type="button" data-exclude-allergen="baking-soda" aria-pressed="false">No Baking Soda</button>
+                <button class="concern-pill" type="button" data-exclude-allergen="essential-oils" aria-pressed="false">No Essential Oils</button>
+                <button class="concern-pill" type="button" data-exclude-allergen="sls" aria-pressed="false">No SLS</button>
+              </div>
+            </div>
+          </div>
+          <div id="shopSheetSortSlot"></div>
+        </div>
+        <div class="shop-sheet-footer">
+          <button type="button" id="shopSheetClearBtn">Clear all</button>
+          <button type="button" id="shopSheetApplyBtn">Apply <span id="shopSheetApplyCount"></span></button>
+        </div>
+      </dialog>
+
+      <div id="shop-catalog"></div>
+      <div id="shopGrid" class="grid grid-3 stagger"></div>
+
+      <section class="bundles-section">
+        <div id="bundlesList" class="grid grid-3"></div>
+      </section>
+    </main>
+  `;
+}
+
+/**
+ * Boot a fresh happy-dom window wired with storefront-utils.js, shop-filters.js,
+ * and main.js against cloned static catalog fixtures.
+ */
+function createShopEnv(options = {}) {
+  const query = options.query || "";
+  const hash = options.hash || "";
+  const url = `https://yallternativeliving.com/shop.html${query}${hash}`;
+  const win = new Window({ url });
+  const doc = win.document;
+
+  const catalog = structuredClone(FIXTURE_PRODUCTS);
+  const content = structuredClone(FIXTURE_CONTENT);
+  if (typeof options.mutateCatalog === "function") {
+    options.mutateCatalog(catalog);
+  }
+  if (typeof options.mutateContent === "function") {
+    options.mutateContent(content);
+  }
+
+  doc.body.innerHTML = buildShopMarkup(options.extraTagButtonsHtml || "");
+
+  win.YL_PRODUCTS = catalog;
+  win.YL_CONTENT = content;
+  win.YL_SEARCH_INDEX = {};
+  win.fetch = () =>
+    Promise.resolve({
+      ok: false,
+      status: 404,
+      json: () => Promise.resolve({})
+    });
+  win.requestAnimationFrame = (fn) => {
+    fn();
+    return 1;
+  };
+  win.cancelAnimationFrame = () => {};
+  win.matchMedia = () => ({
+    matches: false,
+    media: "",
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {}
+  });
+  win.scrollTo = () => {};
+
+  const context = vm.createContext(win);
+  vm.runInContext(STOREFRONT_UTILS_SRC, context, { filename: "assets/js/storefront-utils.js" });
+  vm.runInContext(PRODUCT_CARD_UTILS_SRC, context, {
+    filename: "assets/js/product-card-utils.js"
+  });
+  vm.runInContext(SHOP_FILTERS_SRC, context, { filename: "assets/js/shop-filters.js" });
+  vm.runInContext(MEDICAL_QUERY_ROUTER_SRC, context, {
+    filename: "assets/js/medical-query-router.js"
+  });
+  vm.runInContext(MAIN_JS_SRC, context, { filename: "assets/js/main.js" });
+
+  return {
+    win,
+    doc,
+    catalog,
+    getGridIds() {
+      return Array.from(doc.querySelectorAll("#shopGrid article.card[data-id]"), (el) =>
+        el.getAttribute("data-id")
+      );
+    },
+    getGridBundleIds() {
+      return Array.from(
+        doc.querySelectorAll("#shopGrid article.bundle-card[data-bundle-id]"),
+        (el) => el.getAttribute("data-bundle-id")
+      );
+    },
+    getSectionBundleIds() {
+      return Array.from(
+        doc.querySelectorAll("#bundlesList article.bundle-card[data-bundle-id]"),
+        (el) => el.getAttribute("data-bundle-id")
+      );
+    },
+    getActiveChips() {
+      return Array.from(doc.querySelectorAll("#shopActiveFiltersList .shop-chip"), (el) => {
+        const labelEl = el.querySelector("span[id]") || el.firstElementChild;
+        return {
+          kind: el.getAttribute("data-chip"),
+          value: el.getAttribute("data-chip-value") || "",
+          label: labelEl ? labelEl.textContent.trim() : el.textContent.trim(),
+          el
+        };
+      });
+    },
+    close() {
+      try {
+        win.close();
+      } catch {
+        // Ignore teardown noise
+      }
+    }
+  };
+}
+
+let passed = 0;
+let failed = 0;
+
+function test(name, fn) {
+  try {
+    fn();
+    passed++;
+    console.log(`  [PASS] ${name}`);
+  } catch (err) {
+    failed++;
+    console.error(`  [FAIL] ${name}`);
+    console.error(`         ${err && err.stack ? err.stack : err}`);
+  }
+}
+
+console.log("Running shop-filters.js unit tests (happy-dom + static catalog fixtures)...");
+
+// ---------------------------------------------------------------------------
+// 1. URL hydration (?tags=, ?exclude=, ?inStock=1, ?q=)
+// ---------------------------------------------------------------------------
+test("URL hydration populates tags, exclude, inStock, query, grid, and active chips", () => {
+  const env = createShopEnv({
+    query: "?tags=vegan&exclude=tree-nuts&inStock=1&q=scrub"
+  });
+  try {
+    const veganBtn = env.doc.querySelector('#tagFilterRow [data-tag="vegan"]');
+    const nutBtn = env.doc.querySelector('#allergenFilterRow [data-exclude-allergen="tree-nuts"]');
+    const inStockBtn = env.doc.getElementById("inStockToggleBtn");
+    const searchInput = env.doc.getElementById("shopSearch");
+
+    assert.strictEqual(
+      veganBtn.getAttribute("aria-pressed"),
+      "true",
+      "vegan button should be active"
+    );
+    assert.strictEqual(
+      nutBtn.getAttribute("aria-pressed"),
+      "true",
+      "tree-nuts exclude button should be active"
+    );
+    assert.strictEqual(
+      inStockBtn.getAttribute("aria-pressed"),
+      "true",
+      "inStock button should be active"
+    );
+    assert.strictEqual(searchInput.value, "scrub", "search input should hydrate from ?q=");
+
+    const gridIds = env.getGridIds();
+    assert.ok(
+      gridIds.includes("hand-scrub"),
+      "hand-scrub should match vegan, tree-nut-free, in-stock scrub"
+    );
+    assert.ok(
+      !gridIds.includes("sugar-scrub"),
+      "sugar-scrub (tree-nuts + comingSoon) must be excluded"
+    );
+    for (const id of gridIds) {
+      const p = env.catalog.products.find((item) => item.id === id);
+      assert.ok((p.tags || []).includes("vegan"), `matched product ${id} must have vegan tag`);
+      assert.ok(
+        !(p.allergens || []).includes("tree-nuts"),
+        `matched product ${id} must not contain tree-nuts`
+      );
+    }
+
+    const chips = env.getActiveChips();
+    const chipLabels = chips.map((c) => c.label);
+    assert.ok(chipLabels.includes("Vegan"), "should render Vegan chip");
+    assert.ok(
+      chipLabels.includes("No Almond Oil / Tree Nuts"),
+      "should render No Almond Oil / Tree Nuts chip"
+    );
+    assert.ok(chipLabels.includes("In-Stock Only"), "should render In-Stock Only chip");
+    assert.ok(chipLabels.includes("“scrub”"), "should render quoted query chip");
+    assert.strictEqual(
+      env.doc.getElementById("shopActiveFilters").hidden,
+      false,
+      "active filters container should be visible"
+    );
+  } finally {
+    env.close();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 2. Adversarial quote and bracket query values
+// ---------------------------------------------------------------------------
+test('Adversarial URL ?tags=foo"bar]&exclude=tree-nuts&inStock=1&q=salve preserves later params and renders chips', () => {
+  const env = createShopEnv({
+    query: '?tags=foo"bar]&exclude=tree-nuts&inStock=1&q=salve'
+  });
+  try {
+    const nutBtn = env.doc.querySelector('#allergenFilterRow [data-exclude-allergen="tree-nuts"]');
+    const inStockBtn = env.doc.getElementById("inStockToggleBtn");
+    const searchInput = env.doc.getElementById("shopSearch");
+
+    assert.strictEqual(
+      nutBtn.getAttribute("aria-pressed"),
+      "true",
+      "exclude=tree-nuts must still hydrate after malformed tags token"
+    );
+    assert.strictEqual(
+      inStockBtn.getAttribute("aria-pressed"),
+      "true",
+      "inStock=1 must still hydrate after malformed tags token"
+    );
+    assert.strictEqual(
+      searchInput.value,
+      "salve",
+      "q=salve must still hydrate after malformed tags token"
+    );
+
+    const chips = env.getActiveChips();
+    const chipLabels = chips.map((c) => c.label);
+    assert.deepStrictEqual(
+      chipLabels,
+      ["No Almond Oil / Tree Nuts", "In-Stock Only", "“salve”"],
+      "active chips should include exclude, inStock, and q while ignoring invalid tag token"
+    );
+    assert.strictEqual(
+      env.doc.getElementById("shopFilterCount").textContent,
+      "2",
+      "filter count badge should count exclude + inStock (2), excluding q"
+    );
+
+    // Every fixture salve contains tree-nuts, so excluding tree-nuts with q=salve should hide them
+    const gridIds = env.getGridIds();
+    for (const id of gridIds) {
+      const p = env.catalog.products.find((item) => item.id === id);
+      assert.ok(
+        !(p.allergens || []).includes("tree-nuts"),
+        `excluded allergen tree-nuts must not appear in results (${id})`
+      );
+    }
+  } finally {
+    env.close();
+  }
+});
+
+test("Adversarial tokens mixed with valid tokens in tags and exclude keep valid tokens", () => {
+  const env = createShopEnv({
+    query: '?tags=foo"bar\\],vegan&exclude=bad"val],beeswax'
+  });
+  try {
+    const veganBtn = env.doc.querySelector('#tagFilterRow [data-tag="vegan"]');
+    const beeswaxBtn = env.doc.querySelector(
+      '#allergenFilterRow [data-exclude-allergen="beeswax"]'
+    );
+    assert.strictEqual(
+      veganBtn.getAttribute("aria-pressed"),
+      "true",
+      "valid vegan tag should hydrate"
+    );
+    assert.strictEqual(
+      beeswaxBtn.getAttribute("aria-pressed"),
+      "true",
+      "valid beeswax allergen exclusion should hydrate"
+    );
+
+    const chipLabels = env.getActiveChips().map((c) => c.label);
+    assert.deepStrictEqual(chipLabels, ["Vegan", "No Beeswax"]);
+  } finally {
+    env.close();
+  }
+});
+
+test("btnLabel and readListParam safely match attribute values containing quotes and brackets", () => {
+  const env = createShopEnv({
+    extraTagButtonsHtml:
+      '<button class="concern-pill" type="button" data-tag="quote&quot;tag]" aria-pressed="false">Quoted Tag Label</button>',
+    query: '?tags=quote"tag]'
+  });
+  try {
+    const chips = env.getActiveChips();
+    assert.strictEqual(chips.length, 1, "quoted/bracketed tag button should hydrate");
+    assert.strictEqual(chips[0].kind, "tag", "active chip carries data-chip=tag");
+    assert.strictEqual(
+      chips[0].label,
+      "Quoted Tag Label",
+      "btnLabel should resolve textContent via escaped attribute selector without throwing"
+    );
+    const chipBtn = chips[0].el;
+    const labelSpan = chipBtn.querySelector("span[id]");
+    assert.ok(labelSpan, "active chip renders label span with safe id");
+    assert.ok(
+      /^[A-Za-z0-9_-]+$/.test(labelSpan.id),
+      `chip label id must contain only safe HTML id characters (got ${labelSpan.id})`
+    );
+    assert.strictEqual(
+      chipBtn.getAttribute("aria-labelledby"),
+      `shopChipRemoveLabel ${labelSpan.id}`,
+      "aria-labelledby must reference shopChipRemoveLabel and sanitized span id without attribute breakout"
+    );
+    assert.strictEqual(
+      chipBtn.hasAttribute("tag]"),
+      false,
+      "quoted tag value must not inject stray attributes onto chip button"
+    );
+  } finally {
+    env.close();
+  }
+});
+
+test("makeShopFilters local cssAttrEsc fallback works when cssAttrEsc dependency is omitted", () => {
+  const makeShopFilters = require("../assets/js/shop-filters.js");
+  const win = new Window({
+    url: 'https://yallternativeliving.com/shop.html?tags=foo"bar],vegan&exclude=tree-nuts&inStock=1&q=salve'
+  });
+  try {
+    const doc = win.document;
+    doc.body.innerHTML = buildShopMarkup();
+    const catalog = structuredClone(FIXTURE_PRODUCTS);
+    win.YL_PRODUCTS = catalog;
+    win.YL_CONTENT = structuredClone(FIXTURE_CONTENT);
+    win.YL_SEARCH_INDEX = {};
+    win.requestAnimationFrame = (fn) => {
+      fn();
+      return 1;
+    };
+
+    const prevWindow = global.window;
+    const prevDocument = global.document;
+    global.window = win;
+    global.document = doc;
+    try {
+      const pMap = new Map(catalog.products.map((p) => [p.id, p]));
+      const sf = makeShopFilters({
+        // Intentionally omit cssAttrEsc to exercise the local fallback in shop-filters.js
+        EAGER_CARD_COUNT: 6,
+        SPANISH_SEARCH_ALIASES: {},
+        _S: (s) => s,
+        a11y: { announce: () => {} },
+        attrEsc: (s) => String(s == null ? "" : s),
+        bundleBasePrice: (b) => b.price || 0,
+        bundlesHTML: () => "",
+        byId: (id) => doc.getElementById(id),
+        canHydrateStaticCards: () => false,
+        cardHTML: (p) => `<article class="card" data-id="${p.id}">${p.name}</article>`,
+        compareAscii: (a, b) => (a < b ? -1 : a > b ? 1 : 0),
+        damerauLevenshtein: () => 99,
+        directStaticCards: () => [],
+        ensureSearchIndexLoaded: () => {},
+        ensureGlobalSearchLoaded: () => {},
+        hasGlobalSearch: () => false,
+        filterBundlesList: () => [],
+        getActiveVariantForWishBtn: () => "",
+        getCompareIds: () => [],
+        getHdrBottom: () => 0,
+        getProductMap: () => pMap,
+        getWishlist: () => [],
+        hydrateStaticCards: () => {},
+        isWished: () => false,
+        matchList: (arr, req, neg) =>
+          !req || !req.length
+            ? true
+            : neg
+              ? !req.some((v) => (arr || []).includes(v))
+              : req.every((v) => (arr || []).includes(v)),
+        medicalQueryRoute: () => null,
+        normalizeSearchDiacritics: (s) => String(s || ""),
+        productMatchesPrice: () => true,
+        qs: (sel, root) => (root || doc).querySelector(sel),
+        qsa: (sel, root) => Array.from((root || doc).querySelectorAll(sel)),
+        quizVibeShopConcern: () => null,
+        renderBundles: () => {},
+        renderCards: (el, prods) => {
+          el.innerHTML = prods
+            .map((p) => `<article class="card" data-id="${p.id}">${p.name}</article>`)
+            .join("");
+        },
+        renderMedicalNote: () => {},
+        replaceSpanishSearchPhrases: (tokens) => ({ tokens, changed: false }),
+        scheduleHeaderBottom: () => {},
+        setMedicalNoindex: () => {},
+        setTpl: (el, text) => {
+          el.textContent = text;
+        },
+        sortProducts: (list) => list.slice(),
+        syncWishButtons: () => {},
+        watchHeaderBottom: () => {},
+        wireReveal: () => {}
+      });
+
+      sf.buildFilters(
+        doc.getElementById("filterRow"),
+        catalog.categories,
+        doc.getElementById("shopGrid"),
+        catalog.products,
+        doc.getElementById("sortSelect"),
+        doc.getElementById("shopCount"),
+        doc.getElementById("shopSearch")
+      );
+
+      assert.strictEqual(
+        doc.querySelector('#tagFilterRow [data-tag="vegan"]').getAttribute("aria-pressed"),
+        "true",
+        "fallback escAttr should allow valid vegan tag to hydrate"
+      );
+      assert.strictEqual(
+        doc
+          .querySelector('#allergenFilterRow [data-exclude-allergen="tree-nuts"]')
+          .getAttribute("aria-pressed"),
+        "true",
+        "fallback escAttr should allow exclude=tree-nuts to hydrate"
+      );
+      assert.strictEqual(
+        doc.getElementById("inStockToggleBtn").getAttribute("aria-pressed"),
+        "true",
+        "fallback escAttr should allow inStock=1 to hydrate"
+      );
+      assert.strictEqual(
+        doc.getElementById("shopSearch").value,
+        "salve",
+        "fallback escAttr should allow q=salve to hydrate"
+      );
+    } finally {
+      global.window = prevWindow;
+      global.document = prevDocument;
+    }
+  } finally {
+    try {
+      win.close();
+    } catch {
+      // Ignore teardown noise
+    }
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 3. Active chip removal and allergen exclusion
+// ---------------------------------------------------------------------------
+test("Allergen exclusion filters products and clicking active chip removes the filter", () => {
+  const env = createShopEnv();
+  try {
+    const initialCount = env.getGridIds().length;
+    assert.strictEqual(
+      initialCount,
+      env.catalog.products.length,
+      "initial unfiltered view should render all fixture products"
+    );
+
+    const nutBtn = env.doc.querySelector('#allergenFilterRow [data-exclude-allergen="tree-nuts"]');
+    nutBtn.click();
+
+    const excludedIds = env.getGridIds();
+    const expectedIds = env.catalog.products
+      .filter((p) => !(p.allergens || []).includes("tree-nuts"))
+      .map((p) => p.id);
+    assert.strictEqual(
+      excludedIds.length,
+      expectedIds.length,
+      "excluding tree-nuts should hide every product containing tree-nuts"
+    );
+    for (const id of excludedIds) {
+      const p = env.catalog.products.find((item) => item.id === id);
+      assert.ok(!(p.allergens || []).includes("tree-nuts"), `${id} must not have tree-nuts`);
+    }
+
+    const chips = env.getActiveChips();
+    assert.strictEqual(chips.length, 1);
+    assert.strictEqual(chips[0].label, "No Almond Oil / Tree Nuts");
+
+    // Clicking the chip removes the allergen exclusion and restores the full catalog
+    chips[0].el.click();
+    assert.strictEqual(
+      env.getGridIds().length,
+      initialCount,
+      "clicking active allergen chip should restore full product list"
+    );
+    assert.strictEqual(env.getActiveChips().length, 0, "active chips should clear after removal");
+  } finally {
+    env.close();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 4. Variant stock edge cases (state.inStock)
+// ---------------------------------------------------------------------------
+test("In-Stock Only hides products with all variants soldOut while keeping partially available ones", () => {
+  const env = createShopEnv({
+    mutateCatalog(catalog) {
+      catalog.products.push(
+        {
+          id: "test-all-variants-sold-out",
+          name: "All Variants Sold Out Salve",
+          category: "salves",
+          price: 18,
+          stock: 5,
+          inStock: true,
+          image: "assets/img/frankincense-salve.jpg",
+          blurb: "All variants sold out fixture.",
+          tags: [],
+          allergens: [],
+          concerns: ["dry-skin"],
+          variants: {
+            name: "Size",
+            options: [
+              { label: "1 oz", priceDelta: 0, soldOut: true },
+              { label: "2 oz", priceDelta: 6, soldOut: true }
+            ]
+          }
+        },
+        {
+          id: "test-one-variant-open",
+          name: "One Variant Open Salve",
+          category: "salves",
+          price: 18,
+          stock: 5,
+          inStock: true,
+          image: "assets/img/frankincense-salve.jpg",
+          blurb: "One variant still available fixture.",
+          tags: [],
+          allergens: [],
+          concerns: ["dry-skin"],
+          variants: {
+            name: "Size",
+            options: [
+              { label: "1 oz", priceDelta: 0, soldOut: true },
+              { label: "2 oz", priceDelta: 6, soldOut: false }
+            ]
+          }
+        },
+        {
+          id: "test-zero-stock",
+          name: "Zero Stock Salve",
+          category: "salves",
+          price: 15,
+          stock: 0,
+          inStock: true,
+          image: "assets/img/frankincense-salve.jpg",
+          blurb: "Zero stock fixture.",
+          tags: [],
+          allergens: [],
+          concerns: ["dry-skin"]
+        },
+        {
+          id: "test-coming-soon",
+          name: "Coming Soon Salve",
+          category: "salves",
+          price: 15,
+          stock: 10,
+          inStock: true,
+          comingSoon: true,
+          image: "assets/img/frankincense-salve.jpg",
+          blurb: "Coming soon fixture.",
+          tags: [],
+          allergens: [],
+          concerns: ["dry-skin"]
+        },
+        {
+          id: "test-all-options-zero-stock",
+          name: "All Options Zero Stock Tee",
+          category: "apparel",
+          price: 28,
+          stock: 5,
+          stockByOption: true,
+          inStock: true,
+          image: "assets/img/frankincense-salve.jpg",
+          blurb: "All variant options have numeric stock 0 without soldOut flag.",
+          tags: [],
+          allergens: [],
+          concerns: ["dry-skin"],
+          variants: {
+            name: "Size",
+            options: [
+              { label: "S", priceDelta: 0, stock: 0 },
+              { label: "M", priceDelta: 0, stock: 0 }
+            ]
+          }
+        }
+      );
+    }
+  });
+  try {
+    // Before toggling In-Stock Only, all synthetic products are visible
+    const beforeIds = env.getGridIds();
+    assert.ok(beforeIds.includes("test-all-variants-sold-out"));
+    assert.ok(beforeIds.includes("test-one-variant-open"));
+    assert.ok(beforeIds.includes("test-zero-stock"));
+    assert.ok(beforeIds.includes("test-coming-soon"));
+    assert.ok(beforeIds.includes("test-all-options-zero-stock"));
+
+    // Toggle In-Stock Only
+    env.doc.getElementById("inStockToggleBtn").click();
+
+    const afterIds = env.getGridIds();
+    assert.ok(
+      !afterIds.includes("test-all-variants-sold-out"),
+      "product with all variants soldOut: true must be hidden when In-Stock Only is enabled"
+    );
+    assert.ok(
+      !afterIds.includes("test-all-options-zero-stock"),
+      "stockByOption product with all options stock === 0 must be hidden when In-Stock Only is enabled"
+    );
+    assert.ok(
+      !afterIds.includes("test-zero-stock"),
+      "product with stock === 0 must be hidden when In-Stock Only is enabled"
+    );
+    assert.ok(
+      !afterIds.includes("test-coming-soon"),
+      "product with comingSoon === true must be hidden when In-Stock Only is enabled"
+    );
+    assert.ok(
+      afterIds.includes("test-one-variant-open"),
+      "product with at least one non-sold-out variant must remain visible"
+    );
+    assert.ok(
+      afterIds.includes("frankincense-salve"),
+      "regular in-stock fixture product must remain visible"
+    );
+  } finally {
+    env.close();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 5. Gift-set / bundle filtering (gift-sets view and In-Stock Only)
+// ---------------------------------------------------------------------------
+test("Gift-sets category honors In-Stock Only for unavailable bundles and allergen/search filters", () => {
+  const env = createShopEnv({
+    mutateCatalog(catalog) {
+      catalog.bundles.push(
+        {
+          id: "test-bundle-flag-oos",
+          name: "Out of Stock Flagged Gift Set",
+          productIds: ["frankincense-salve", "hand-scrub"],
+          discountPercent: 10,
+          price: 30,
+          inStock: false,
+          blurb: "Bundle explicitly marked inStock: false.",
+          concerns: ["dry-skin"]
+        },
+        {
+          id: "test-bundle-coming-soon",
+          name: "Coming Soon Gift Set",
+          productIds: ["frankincense-salve", "hand-scrub"],
+          discountPercent: 10,
+          price: 30,
+          comingSoon: true,
+          blurb: "Bundle explicitly marked comingSoon: true.",
+          concerns: ["dry-skin"]
+        }
+      );
+    }
+  });
+  try {
+    const giftSetsBtn = env.doc.querySelector('#filterRow [data-filter="gift-sets"]');
+    giftSetsBtn.click();
+
+    const allBundleIds = env.getGridBundleIds();
+    assert.ok(allBundleIds.length > 0, "gift-sets view should render bundles");
+    assert.ok(
+      allBundleIds.includes("test-bundle-flag-oos"),
+      "bundle marked inStock: false is visible before In-Stock Only is toggled"
+    );
+    assert.ok(
+      allBundleIds.includes("test-bundle-coming-soon"),
+      "bundle marked comingSoon: true is visible before In-Stock Only is toggled"
+    );
+
+    // Enable In-Stock Only in gift-sets view
+    env.doc.getElementById("inStockToggleBtn").click();
+
+    const inStockBundleIds = env.getGridBundleIds();
+    assert.ok(
+      !inStockBundleIds.includes("test-bundle-flag-oos"),
+      "bundle marked inStock: false must be excluded when In-Stock Only is active"
+    );
+    assert.ok(
+      !inStockBundleIds.includes("test-bundle-coming-soon"),
+      "bundle marked comingSoon: true must be excluded when In-Stock Only is active"
+    );
+    assert.ok(
+      inStockBundleIds.includes("starter-self-care-set"),
+      "available fixture bundle must remain visible when In-Stock Only is active"
+    );
+
+    // Also verify allergen exclusion filters bundles in gift-sets view
+    const nutBtn = env.doc.querySelector('#allergenFilterRow [data-exclude-allergen="tree-nuts"]');
+    nutBtn.click();
+    const nutFreeBundleIds = env.getGridBundleIds();
+    assert.ok(
+      !nutFreeBundleIds.includes("starter-self-care-set"),
+      "starter-self-care-set contains frankincense-salve (tree-nuts) and should be excluded"
+    );
+  } finally {
+    env.close();
+  }
+});
+
+test("Gift-sets section under All view also honors In-Stock Only", () => {
+  const env = createShopEnv({
+    query: "?inStock=1",
+    mutateCatalog(catalog) {
+      catalog.bundles.push({
+        id: "test-all-view-oos-bundle",
+        name: "Unavailable All-View Bundle",
+        productIds: ["frankincense-salve", "hand-scrub"],
+        discountPercent: 10,
+        price: 30,
+        inStock: false,
+        blurb: "Unavailable bundle in All view.",
+        concerns: ["dry-skin"]
+      });
+    }
+  });
+  try {
+    const sectionIds = env.getSectionBundleIds();
+    assert.ok(sectionIds.length > 0, "bundles section should render available bundles");
+    assert.ok(
+      !sectionIds.includes("test-all-view-oos-bundle"),
+      "unavailable bundle must be excluded in All view when ?inStock=1 is active"
+    );
+    assert.ok(
+      sectionIds.includes("starter-self-care-set"),
+      "available bundle should remain visible in All view when ?inStock=1 is active"
+    );
+  } finally {
+    env.close();
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 6. Product sort order
+// ---------------------------------------------------------------------------
+test("Sort select orders products by price-asc, price-desc, name-asc, and rating-desc", () => {
+  const env = createShopEnv();
+  try {
+    const sortSelect = env.doc.getElementById("sortSelect");
+    const byId = new Map(env.catalog.products.map((p) => [p.id, p]));
+
+    const setSort = (val) => {
+      sortSelect.value = val;
+      sortSelect.dispatchEvent(new env.win.Event("change", { bubbles: true }));
+      return env.getGridIds();
+    };
+
+    const splitByComingSoon = (ids) => {
+      const firstLater = ids.findIndex((id) => Boolean(byId.get(id).comingSoon));
+      if (firstLater === -1) return { buyable: ids, later: [] };
+      for (let i = firstLater; i < ids.length; i++) {
+        assert.ok(
+          byId.get(ids[i]).comingSoon,
+          `comingSoon items must stay partitioned at the end (saw ${ids[i]} at ${i})`
+        );
+      }
+      return { buyable: ids.slice(0, firstLater), later: ids.slice(firstLater) };
+    };
+
+    const displayPrice = (id) => {
+      const p = byId.get(id);
+      const defOpt = env.win.YL_CARD_UTILS?.cardDefaultOption?.(p);
+      if (defOpt) return p.price + (Number(defOpt.priceDelta) || 0);
+      return p.variants?.options?.length
+        ? Math.min(...p.variants.options.map((o) => p.price + (Number(o.priceDelta) || 0)))
+        : p.price;
+    };
+
+    // price-asc
+    const ascIds = setSort("price-asc");
+    assert.strictEqual(ascIds.length, env.catalog.products.length);
+    for (const part of Object.values(splitByComingSoon(ascIds))) {
+      const prices = part.map(displayPrice);
+      for (let i = 1; i < prices.length; i++) {
+        assert.ok(
+          prices[i] >= prices[i - 1],
+          `price-asc should be non-decreasing at index ${i}: ${prices[i - 1]} -> ${prices[i]}`
+        );
+      }
+    }
+
+    // price-desc
+    const descIds = setSort("price-desc");
+    assert.strictEqual(descIds.length, env.catalog.products.length);
+    for (const part of Object.values(splitByComingSoon(descIds))) {
+      const prices = part.map(displayPrice);
+      for (let i = 1; i < prices.length; i++) {
+        assert.ok(
+          prices[i] <= prices[i - 1],
+          `price-desc should be non-increasing at index ${i}: ${prices[i - 1]} -> ${prices[i]}`
+        );
+      }
+    }
+
+    // name-asc
+    const nameIds = setSort("name-asc");
+    assert.strictEqual(nameIds.length, env.catalog.products.length);
+    for (const part of Object.values(splitByComingSoon(nameIds))) {
+      const names = part.map((id) => byId.get(id).name);
+      for (let i = 1; i < names.length; i++) {
+        assert.ok(
+          names[i].toLowerCase() >= names[i - 1].toLowerCase(),
+          `name-asc should be sorted alphabetically at index ${i}: "${names[i - 1]}" -> "${names[i]}"`
+        );
+      }
+    }
+
+    // rating-desc: rated items should come before unrated items within buyable partition
+    const ratingIds = setSort("rating-desc");
+    const { buyable: buyableRatingIds } = splitByComingSoon(ratingIds);
+    const firstUnratedIdx = buyableRatingIds.findIndex((id) => !(byId.get(id).rating?.count > 0));
+    if (firstUnratedIdx !== -1) {
+      for (let i = firstUnratedIdx; i < buyableRatingIds.length; i++) {
+        assert.ok(
+          !(byId.get(buyableRatingIds[i]).rating?.count > 0),
+          `rating-desc should place all rated items before unrated items (saw rated ${buyableRatingIds[i]} at ${i})`
+        );
+      }
+    }
+  } finally {
+    env.close();
+  }
+});
+
+console.log(`\nshop-filters.test.js: ${passed} passed, ${failed} failed.`);
+if (failed > 0) {
+  process.exit(1);
+}

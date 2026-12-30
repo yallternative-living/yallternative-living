@@ -21,6 +21,7 @@
       canHydrateStaticCards,
       cardHTML,
       compareAscii,
+      cssAttrEsc,
       damerauLevenshtein,
       directStaticCards,
       ensureSearchIndexLoaded,
@@ -55,6 +56,31 @@
       watchHeaderBottom,
       wireReveal
     } = S;
+    var escAttr =
+      typeof cssAttrEsc === "function"
+        ? cssAttrEsc
+        : function (value) {
+            return String(value == null ? "" : value)
+              .replace(/["\\]/g, "\\$&")
+              .replace(/\n/g, "\\a ")
+              .replace(/\r/g, "\\d ")
+              .replace(/\f/g, "\\c ")
+              .replace(/\0/g, "\\fffd ");
+          };
+    function findAttrEl(container, attr, val) {
+      if (!container) return null;
+      try {
+        var hit = container.querySelector("[" + attr + '="' + escAttr(val) + '"]');
+        if (hit) return hit;
+      } catch {
+        /* fall through to attribute scan */
+      }
+      return (
+        [...container.querySelectorAll("[" + attr + "]")].find((el) => {
+          return el.getAttribute(attr) === val;
+        }) || null
+      );
+    }
     function parsePickupMarketParam(param, events) {
       if (!param) return null;
       var decoded = String(param);
@@ -1327,7 +1353,8 @@
             state.tags,
             state.excl,
             qCtx.expandedTokens,
-            state.price
+            state.price,
+            state.inStock
           );
 
           if (typeof sortProducts === "function" && state.sort && state.sort !== "featured") {
@@ -1402,7 +1429,16 @@
             filtered = filtered.filter((p) => {
               return (
                 (!state.inStock ||
-                  !(p.comingSoon === true || p.stock === 0 || p.inStock === false)) &&
+                  (!p.comingSoon &&
+                    p.inStock !== false &&
+                    !(typeof p.stock === "number" && Number.isFinite(p.stock) && p.stock <= 0) &&
+                    (!p.variants?.options?.length ||
+                      p.variants.options.some(
+                        (o) =>
+                          o &&
+                          o.soldOut !== true &&
+                          !(typeof o.stock === "number" && Number.isFinite(o.stock) && o.stock <= 0)
+                      )))) &&
                 matchList(p.tags, state.tags) &&
                 matchList(p.allergens, state.excl, 1)
               );
@@ -1448,7 +1484,8 @@
               state.scent,
               state.tags,
               state.excl,
-              state.price
+              state.price,
+              state.inStock
             );
           } else {
             if (bundlesSection) bundlesSection.style.display = "none";
@@ -1639,7 +1676,7 @@
       var filterOpenBtn = byId("shopFilterOpenBtn");
 
       function btnLabel(container, attr, val) {
-        var el = container ? container.querySelector("[" + attr + '="' + val + '"]') : null;
+        var el = findAttrEl(container, attr, val);
         return el ? el.textContent.trim() : val;
       }
 
@@ -1696,7 +1733,13 @@
         activeFiltersWrap.hidden = chips.length === 0;
         activeFiltersList.innerHTML = chips
           .map((c) => {
-            var id = "shopChipLabel-" + c.kind + (c.value ? "-" + c.value : "");
+            var safeIdVal = c.value
+              ? "-" +
+                String(c.value).replace(/[^A-Za-z0-9_-]/g, function (ch) {
+                  return "_" + ch.charCodeAt(0).toString(16) + "_";
+                })
+              : "";
+            var id = "shopChipLabel-" + c.kind + safeIdVal;
             /* aria-labelledby: the hidden shared "Remove" span first, then the
              chip's own label -- "Remove Salves & Balms" -- with no string
              assembled in JS, so both halves stay translatable text nodes. */
@@ -1926,17 +1969,19 @@
         if (shopSearchWarmPromise) return;
         shopSearchWarmSettled = false;
         var jobs = [];
-        if (needIdx) jobs.push(ensureSearchIndexLoaded());
+        if (needIdx && typeof ensureSearchIndexLoaded === "function") {
+          jobs.push(Promise.resolve(ensureSearchIndexLoaded()).catch(() => null));
+        }
         if (needMedical && typeof ensureMedicalQueryRouterLoaded === "function") {
-          jobs.push(ensureMedicalQueryRouterLoaded().catch(() => null));
+          jobs.push(Promise.resolve(ensureMedicalQueryRouterLoaded()).catch(() => null));
         }
         if (needMod && typeof ensureGlobalSearchLoaded === "function") {
-          jobs.push(ensureGlobalSearchLoaded().catch(() => null));
+          jobs.push(Promise.resolve(ensureGlobalSearchLoaded()).catch(() => null));
         }
         shopSearchWarmPromise = Promise.all(jobs).then(() => {
           shopSearchWarmPromise = null;
           shopSearchWarmSettled = true;
-          if (state.query.trim()) render();
+          if (state.query.trim() && typeof window !== "undefined" && window.YL_PRODUCTS) render();
         });
       }
 
@@ -2085,8 +2130,7 @@
             if (!raw || !root) return;
             raw.split(",").forEach((v) => {
               v = v.trim();
-              if (v && root.querySelector("[" + attr + '="' + v + '"]') && !dest.includes(v))
-                dest.push(v);
+              if (v && findAttrEl(root, attr, v) && !dest.includes(v)) dest.push(v);
             });
           };
           readListParam("tags", tagRow, "data-tag", state.tags);
