@@ -1329,6 +1329,22 @@ body.shop-sheet-open {
   background: oklch(from var(--whiskey) l c h / 0.12);
 }
 
+@media (max-width: 640px) {
+  .quiz-runner-row {
+    flex-wrap: wrap;
+  }
+
+  .quiz-runner-row .quiz-runner {
+    flex: 1 1 100%;
+  }
+
+  .quiz-runner-add,
+  .quiz-runner-choose {
+    width: 100%;
+    box-sizing: border-box;
+  }
+}
+
 .quiz-routine-add {
   margin-top: var(--space-3);
   border-color: oklch(from var(--whiskey) l c h / 0.65);
