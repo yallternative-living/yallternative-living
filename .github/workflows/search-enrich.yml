@@ -104,10 +104,10 @@ jobs:
 
       - run: npm ci
 
-      # The same build Netlify runs, minus optimize-images (every AVIF/WebP
+      # The same data build deploy-site.js runs, minus optimize-images (every AVIF/WebP
       # variant is committed and this job must not commit image files) and
-      # build-security-headers (it rewrites netlify.toml/_headers/vercel.json,
-      # which have nothing to do with search and would widen this commit).
+      # build-security-headers (it rewrites _headers/_redirects, which have
+      # nothing to do with search and would widen this commit).
       #
       # Run FIRST because the bot reads assets/js/search-data.js to learn which
       # synonym keys already exist, and shows them to the model so it reuses a
@@ -238,8 +238,8 @@ jobs:
           # The enrichment file is the source; assets/js/search-data.js is where
           # it is merged, and sw.js carries the precache digest that covers that
           # file, so all three move together and the tree stays self-consistent.
-          # Nothing else the build regenerates is added: Netlify runs the same
-          # build on deploy, and a wider `git add` would fold unrelated page
+          # Nothing else the build regenerates is added: Cloudflare deploy builds
+          # from committed source, and a wider `git add` would fold unrelated page
           # churn into a commit that should read as a search-vocabulary diff.
           git add assets/data/search-enrichment.json assets/js/search-data.js sw.js
           if git diff --staged --quiet; then
@@ -275,9 +275,8 @@ jobs:
             body.push("search-enrich-bot: automated");
             console.log(head + "\n" + body.join("\n"));
           ')
-          # NO [skip ci] AND NO [skip netlify]: Netlify honours both strings and
-          # this push has to deploy.
-          # https://docs.netlify.com/deploy/manage-deploys/manage-deploys-overview/
+          # NO [skip ci] AND NO [skip netlify]: keep commits clean so CI and any
+          # automated deploy hooks stay active.
           git commit -m "$MSG"
           # Another workflow or push can land on main while this job runs, so a
           # non-fast-forward here is EXPECTED rather than a sign that anything

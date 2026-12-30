@@ -75,7 +75,7 @@ export async function fetchCachedSiteResponse(url, ctx, options) {
 }
 
 /**
- * When the site served this copy, in the site's own clock -- Netlify's Date
+ * When the site served this copy, in the site's own clock -- Cloudflare's Date
  * header survives the edge cache, so a cache hit still reports the ORIGIN
  * fetch. The inventory ledger refuses a reseed from a catalogue older than
  * the last owner correction (workers/state/inventory.js syncInventory), and

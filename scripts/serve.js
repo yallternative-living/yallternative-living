@@ -74,7 +74,7 @@ const DEFAULT_PORT = 8082;
 const DEFAULT_HOST = "127.0.0.1";
 
 /* Every type the site and the CMS admin actually serve. Text types carry
-   their charset, as Netlify sends them. A harness can add or override with
+   their charset, as Cloudflare sends them. A harness can add or override with
    the `mimeTypes` option. */
 const MIME_TYPES = {
   ".html": "text/html; charset=utf-8",

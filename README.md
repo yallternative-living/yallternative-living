@@ -34,13 +34,13 @@ For the click-by-click version of every step below (exact menu paths, a fill-in-
 
 Here is a quick checklist of the external accounts you'll need to set up for launch:
 
-1. **[ ] Hosting & Domain (Netlify & Porkbun)** (To keep the site online)
-2. **[ ] Customer Checkout & Credit Cards (Stripe + Cloudflare)** — two accounts, not one, but you sign up for both yourself: Stripe for the payment itself, plus a free Cloudflare account that runs `workers/checkout.js` (you create that account too, then invite me in to do the technical setup inside it — see `workers/README.md`)
+1. **[ ] Hosting & Domain (Cloudflare & Porkbun)** (Free Cloudflare Workers with Static Assets + Porkbun domain registrar)
+2. **[ ] Customer Checkout & Credit Cards (Stripe + Cloudflare)** — two accounts, not one, but you sign up for both yourself: Stripe for the payment itself, plus a free Cloudflare account that runs `yallternative-site` (static storefront) and `yallternative-checkout` (`workers/checkout.js` — see `workers/README.md`)
 3. **[ ] Email Newsletters (Kit / ConvertKit)** (To capture emails)
 4. **[ ] Contact Form, Customer Reviews & Restock Alerts (Built-In Worker Routes + Resend)** — no Formspree account needed; all three forms post directly to your first-party Cloudflare Worker routes (`/api/contact`, `/api/review`, and `/api/restock`) and deliver emails through Resend
 5. **[ ] Gift Card Emails (Resend)** — required for the built-in gift-card system to actually send the redeemable code
 6. **[ ] Customer Live Chat (Tawk.to - Optional)**
-7. **[ ] Store Management (Sveltia CMS)** — log in at `/admin` with GitHub. Log in **today** by pasting a GitHub token ("Sign In Using Access Token"), or set up the permanent one-click "Sign in with GitHub" button. **Not** via Netlify (its old Git Gateway login is deprecated). See SETUP-GUIDE.md Step 9 / DEVELOPMENT.md section 20
+7. **[ ] Store Management (Sveltia CMS)** — log in at `/admin` with GitHub. Log in **today** by pasting a GitHub token ("Sign In Using Access Token"), or set up the permanent one-click "Sign in with GitHub" button. **Not** via Netlify (retired; its old Git Gateway login is deprecated). See SETUP-GUIDE.md Step 9 / DEVELOPMENT.md section 20
 8. **[ ] Market Register (Square)** — you already have the account. Create a developer application in it and give every item a SKU equal to its product ID; then market sales and online sales count down the same shelf. See SETUP-GUIDE.md Step 10 / `workers/README.md` 2g
 
 ---
@@ -51,23 +51,24 @@ Here is a quick checklist of the external accounts you'll need to set up for lau
 - **Checkout & Cart**: On-site drawer cart (`assets/js/cart.js`) backed by server-side Cloudflare Workers (`workers/checkout.js`) for price-tampering security.
 - **Build-time minification, readable source**: what is committed is
   Prettier-formatted source across `assets/js/` and `assets/css/`. During
-  Netlify deploys, `npm run minify` (`scripts/minify-assets.js`) minifies the
-  shipped JS and CSS in place with esbuild before `scripts/prepare-publish.js`
-  copies the servable files into `dist/`, cutting wire bytes roughly in half
-  without committing minified output or touching `sw.js` or CSP-hashed HTML.
-  `scripts/minified-build.browser.test.js` verifies a scratch minified copy in
-  CI. See [AGENTS.md](AGENTS.md#3-maintenance-scripts--verification-pipeline)
+  builds (`npm run build:dist` / `npm run deploy`), `scripts/prepare-publish.js`
+  copies the allow-listed servable files into `dist/`, and then
+  `scripts/minify-assets.js --root dist` minifies the shipped JS and CSS inside
+  `dist/` only with esbuild — cutting wire bytes roughly in half without
+  mutating the repo root, committing minified output, or touching `sw.js` or
+  CSP-hashed HTML. `scripts/minified-build.browser.test.js` verifies a scratch
+  minified copy in CI. See [AGENTS.md](AGENTS.md#3-maintenance-scripts--verification-pipeline)
   for the canonical minifier paths and full build pipeline.
-- **Two services deploy this site, and they bill separately**: **Netlify**
-  builds and publishes the pages shoppers see; **Cloudflare** builds and
-  deploys the checkout Worker. They are configured in two different
-  dashboards, so if someone says "builds are costing too much", the first
-  question is always _which one_. Netlify is already set to build only `main`
-  -- no branch deploys, no pull-request previews (checked 7 September 2026).
-  Cloudflare currently rebuilds the checkout Worker on every push to every
-  branch, including pushes that do not touch it; `workers/README.md`
-  ("Option A", step 6) has the two dashboard settings that stop that, and
-  neither can be set from a file in this repo.
+- **Cloudflare Workers hosts both storefront and checkout**: the static site
+  (`yallternative-site` in root `wrangler.toml` + `site-worker/index.js`, where
+  static asset requests are free and unlimited and never invoke the Worker
+  script) and the decoupled checkout backend (`yallternative-checkout` in
+  `workers/wrangler.toml`, attached directly via `yallternativeliving.com/api/*`)
+  both run on Cloudflare Workers. Deploy locally with `npm run deploy` (or
+  `npm run deploy:worker` to also deploy `workers/`), and Savanna's `/admin`
+  saves auto-deploy via `.github/workflows/cms-publish.yml` once
+  `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are set. Netlify is
+  retired and `netlify.toml` has been deleted.
 - **Automated Verification & CI**: the repository ships Node unit tests and
   static QA (`npm test`), page-weight budgets (`npm run test:perf`), a fast
   smoke gate (`npm run test:smoke`), headless browser and accessibility suites
@@ -98,4 +99,4 @@ Here is a quick checklist of the external accounts you'll need to set up for lau
 - **[Self-Hosting Fonts Guide (SELF-HOSTING-FONTS.md)](docs/SELF-HOSTING-FONTS.md)**: Guide for self-hosting typography assets.
 - **[Analytics Guide (ANALYTICS.md)](docs/ANALYTICS.md)**: Umami Cloud tracking setup, direct-with-first-party-proxy fallback, revenue attribution, and campaign link tagging.
 - **[State Layer Architecture (STATE-LAYER.md)](docs/STATE-LAYER.md)**: Cloudflare D1 and Durable Objects architecture powering gift cards, order history, restock alerts, loyalty points, and retention emails.
-- **[Developer TODOs (TODO.md)](docs/TODO.md)**: Operational follow-ups and activation checklist for dormant automations such as the event rollover Netlify build hook.
+- **[Developer TODOs (TODO.md)](docs/TODO.md)**: Operational follow-ups and activation checklist for dormant automations such as the event rollover Cloudflare deploy workflow.

@@ -9,8 +9,8 @@
 (function () {
   "use strict";
 
-  /* Same-origin through the Netlify proxy to the Cloudflare Worker. The
-     Netlify function that used to serve this is deleted (404). */
+  /* Same-origin direct Cloudflare Worker Route (`yallternativeliving.com/api/*`).
+     The legacy Netlify function that used to serve this is deleted (404). */
   var BALANCE_URL = "/api/gift-card-balance";
 
   var utils = window.YL_UTILS;

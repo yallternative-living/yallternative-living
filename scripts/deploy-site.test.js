@@ -1,0 +1,305 @@
+/**
+ * @fileoverview Unit tests for `scripts/deploy-site.js`.
+ *
+ * Covers:
+ *   - parseArgs (every supported flag, --out / --out=, unknown flag error)
+ *   - checkCleanTree (clean, dirty, git error)
+ *   - buildDist (step ordering: prepare-publish before minify-assets --root <outDir>,
+ *     _version.txt written with HEAD SHA, verifyPublishDir enforcement)
+ *   - verifyLiveDeploy (all checks passing, retry before succeeding, timeout/failure)
+ *
+ * Run: node scripts/deploy-site.test.js
+ */
+
+"use strict";
+
+const assert = require("assert");
+const fs = require("fs");
+const os = require("os");
+const path = require("path");
+const {
+  VERSION_FILE_NAME,
+  BUILD_STEPS,
+  parseArgs,
+  checkCleanTree,
+  buildDist,
+  verifyLiveDeploy
+} = require("./deploy-site.js");
+const { REQUIRED_OUTPUT } = require("./prepare-publish.js");
+const { MARKER } = require("./minify-assets.js");
+
+let passed = 0;
+let failed = 0;
+
+async function test(name, fn) {
+  try {
+    await fn();
+    passed++;
+    console.log("  ✓ " + name);
+  } catch (err) {
+    failed++;
+    console.error("  ✗ " + name);
+    console.error("    " + (err && err.stack ? err.stack : String(err)));
+  }
+}
+
+function seedPublishDir(outDir) {
+  for (const rel of REQUIRED_OUTPUT) {
+    const full = path.join(outDir, rel);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, "ok\n", "utf8");
+  }
+}
+
+(async () => {
+  console.log("Testing scripts/deploy-site.js...");
+
+  await test("parseArgs handles defaults and every supported flag", () => {
+    assert.deepStrictEqual(parseArgs([]), {
+      buildOnly: false,
+      dryRun: false,
+      skipQa: false,
+      allowDirty: false,
+      staging: false,
+      deployWorker: false,
+      deployCmsAuth: false,
+      skipVerify: false,
+      skipIndexNow: false,
+      outDir: null
+    });
+
+    const parsed = parseArgs([
+      "--build-only",
+      "--dry-run",
+      "--skip-qa",
+      "--allow-dirty",
+      "--staging",
+      "--deploy-worker",
+      "--deploy-cms-auth",
+      "--skip-verify",
+      "--skip-indexnow",
+      "--out",
+      "tmp/custom-dist"
+    ]);
+    assert.deepStrictEqual(parsed, {
+      buildOnly: true,
+      dryRun: true,
+      skipQa: true,
+      allowDirty: true,
+      staging: true,
+      deployWorker: true,
+      deployCmsAuth: true,
+      skipVerify: true,
+      skipIndexNow: true,
+      outDir: "tmp/custom-dist"
+    });
+
+    assert.strictEqual(parseArgs(["--out=/tmp/alt"]).outDir, "/tmp/alt");
+  });
+
+  await test("parseArgs throws on unknown flags", () => {
+    assert.throws(() => parseArgs(["--bogus"]), /Unknown flag: --bogus/);
+    assert.throws(() => parseArgs(["--out"]), /Unknown flag: --out/);
+  });
+
+  await test("checkCleanTree passes on clean repo and rejects dirty/erroring git", () => {
+    checkCleanTree("/repo", () => ({ ok: true, status: 0, stdout: "   \n", stderr: "" }));
+
+    assert.throws(
+      () =>
+        checkCleanTree("/repo", () => ({
+          ok: true,
+          status: 0,
+          stdout: " M index.html\n",
+          stderr: ""
+        })),
+      /dirty working tree/i
+    );
+
+    assert.throws(
+      () => checkCleanTree("/repo", () => ({ ok: false, status: 128, stdout: "", stderr: "fail" })),
+      /Could not inspect git status/i
+    );
+  });
+
+  await test("buildDist runs BUILD_STEPS, prepare-publish, minify-assets --root, stamps _version.txt, and verifies", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "yl-deploy-dist-"));
+    try {
+      const root = path.join(tmp, "repo");
+      const outDir = path.join(tmp, "out-dist");
+      fs.mkdirSync(path.join(root, "assets/data"), { recursive: true });
+      fs.writeFileSync(
+        path.join(root, "assets/data/content.json"),
+        JSON.stringify({ site: { enableJournal: true } }),
+        "utf8"
+      );
+
+      const calls = [];
+      const sha = "a".repeat(40);
+      const runStep = (cmd, args) => {
+        calls.push({ cmd, args });
+        if (args[0] === "scripts/prepare-publish.js") {
+          seedPublishDir(outDir);
+        }
+        return { ok: true, status: 0, stdout: sha + "\n", stderr: "" };
+      };
+
+      const result = buildDist({ root, outDir, runStep });
+      assert.strictEqual(result.outDir, path.resolve(outDir));
+      assert.strictEqual(result.sha, sha);
+
+      const scriptOrder = calls.map((c) => c.args[0]);
+      const expectedOrder = [
+        ...BUILD_STEPS.map((s) => s.args[0]),
+        "scripts/prepare-publish.js",
+        "scripts/minify-assets.js",
+        "rev-parse"
+      ];
+      assert.deepStrictEqual(scriptOrder, expectedOrder);
+
+      const prepCall = calls.find((c) => c.args[0] === "scripts/prepare-publish.js");
+      assert.deepStrictEqual(prepCall.args, [
+        "scripts/prepare-publish.js",
+        "--out",
+        path.resolve(outDir)
+      ]);
+
+      const minifyCall = calls.find((c) => c.args[0] === "scripts/minify-assets.js");
+      assert.deepStrictEqual(minifyCall.args, [
+        "scripts/minify-assets.js",
+        "--root",
+        path.resolve(outDir)
+      ]);
+
+      const versionContent = fs.readFileSync(path.join(outDir, VERSION_FILE_NAME), "utf8");
+      assert.strictEqual(versionContent, sha + "\n");
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  await test("buildDist fails when verifyPublishDir reports a problem", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "yl-deploy-bad-"));
+    try {
+      const root = path.join(tmp, "repo");
+      const outDir = path.join(tmp, "out-dist");
+      fs.mkdirSync(path.join(root, "assets/data"), { recursive: true });
+      fs.writeFileSync(
+        path.join(root, "assets/data/content.json"),
+        JSON.stringify({ site: { enableJournal: false } }),
+        "utf8"
+      );
+
+      const runStep = (_cmd, args) => {
+        if (args[0] === "scripts/prepare-publish.js") {
+          seedPublishDir(outDir);
+          fs.writeFileSync(path.join(outDir, "journal.html"), "<html></html>", "utf8");
+        }
+        return { ok: true, status: 0, stdout: "", stderr: "" };
+      };
+
+      assert.throws(
+        () => buildDist({ root, outDir, sha: "b".repeat(40), runStep }),
+        /disabled journal entry was published: journal\.html/
+      );
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  await test("verifyLiveDeploy passes when version, sw CACHE_NAME, minified CSS, and /api/health all match", async () => {
+    const sha = "c".repeat(40);
+    const cacheName = "yallternative-cache-v0123456789ab";
+    const seen = [];
+    const fetchImpl = async (url) => {
+      seen.push(url);
+      if (url.includes(`/${VERSION_FILE_NAME}`)) return new Response(sha + "\n", { status: 200 });
+      if (url.includes("/sw.js")) {
+        return new Response(`const CACHE_NAME = '${cacheName}';`, { status: 200 });
+      }
+      if (url.includes("/assets/css/styles.css")) {
+        return new Response(`body{color:#fff}${MARKER}`, { status: 200 });
+      }
+      if (url.includes("/api/health")) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return new Response("nope", { status: 404 });
+    };
+
+    const ok = await verifyLiveDeploy({
+      sha,
+      cacheName,
+      origin: "https://example.test/",
+      fetchImpl,
+      attempts: 2,
+      delayMs: 0,
+      log: () => {}
+    });
+    assert.strictEqual(ok, true);
+    assert.strictEqual(seen.length, 4);
+    assert.ok(seen.every((u) => u.startsWith("https://example.test/")));
+  });
+
+  await test("verifyLiveDeploy retries on transient mismatch and succeeds", async () => {
+    const sha = "d".repeat(40);
+    const cacheName = "yallternative-cache-vabcdef012345";
+    let round = 0;
+    const fetchImpl = async (url) => {
+      if (url.includes(`/${VERSION_FILE_NAME}`)) {
+        round++;
+        return new Response(round === 1 ? "stale-sha\n" : sha + "\n", { status: 200 });
+      }
+      if (url.includes("/sw.js")) {
+        return new Response(`const CACHE_NAME = '${cacheName}';`, { status: 200 });
+      }
+      if (url.includes("/assets/css/styles.css")) {
+        return new Response(`body{}${MARKER}`, { status: 200 });
+      }
+      if (url.includes("/api/health")) {
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return new Response("nope", { status: 404 });
+    };
+
+    const ok = await verifyLiveDeploy({
+      sha,
+      cacheName,
+      fetchImpl,
+      attempts: 3,
+      delayMs: 0,
+      log: () => {}
+    });
+    assert.strictEqual(ok, true);
+    assert.strictEqual(round, 2);
+  });
+
+  await test("verifyLiveDeploy throws after exhausting attempts on unhealthy/mismatched live response", async () => {
+    const sha = "e".repeat(40);
+    const cacheName = "yallternative-cache-vfedcba987654";
+    const fetchImpl = async (url) => {
+      if (url.includes("/api/health")) {
+        return new Response(JSON.stringify({ ok: false }), { status: 503 });
+      }
+      if (url.includes(`/${VERSION_FILE_NAME}`)) return new Response(sha + "\n", { status: 200 });
+      if (url.includes("/sw.js"))
+        return new Response(`const CACHE_NAME = '${cacheName}';`, { status: 200 });
+      return new Response(`body{}${MARKER}`, { status: 200 });
+    };
+
+    await assert.rejects(
+      () =>
+        verifyLiveDeploy({
+          sha,
+          cacheName,
+          fetchImpl,
+          attempts: 2,
+          delayMs: 0,
+          log: () => {}
+        }),
+      /Live deploy verification failed.*healthOk=false/
+    );
+  });
+
+  console.log(`\ndeploy-site.test.js: ${passed} passed, ${failed} failed`);
+  process.exit(failed ? 1 : 0);
+})();

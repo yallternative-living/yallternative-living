@@ -1,9 +1,9 @@
 name: Uptime Monitor
 
-# Independent external check of the storefront (Netlify) and checkout Worker
-# (/api/health -> D1, Durable Objects, Turnstile). Runs outside Cloudflare and
-# Resend so a complete Worker or email outage still raises a GitHub failure.
-# Retries once after 10s so a single transient edge blip does not page.
+# Independent external check of the storefront (Cloudflare Workers Static Assets)
+# and checkout Worker (/api/health -> D1, Durable Objects, Turnstile). Runs outside
+# Cloudflare and Resend so a complete Worker or email outage still raises a GitHub
+# failure. Retries once after 10s so a single transient edge blip does not page.
 
 on:
   schedule:

@@ -144,7 +144,7 @@ test("4. verifyAdminCspPins fails with package name when any of the 9 transitive
   const pins = resolveSveltiaPins(ROOT);
   const headersText = fs.readFileSync(path.join(ROOT, "_headers"), "utf8");
   const baseAdminCsp = headersText
-    .match(/\/admin\/\*\s*\n\s*Content-Security-Policy:\s*(.+)/)[1]
+    .match(/\/admin\/\*(?:\s*\n[ \t]+[^\n]+)*?\s*\n[ \t]*Content-Security-Policy:\s*(.+)/)[1]
     .trim();
 
   assert.strictEqual(verifyAdminCspPins(baseAdminCsp, pins, "_headers").ok, true);
