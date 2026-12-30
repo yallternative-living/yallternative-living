@@ -13,6 +13,30 @@ const path = require("path");
 const { execFileSync, spawnSync } = require("child_process");
 
 const ROOT = path.resolve(__dirname, "..");
+// Scrub repo-local Git env vars so direct invocations with a leaked GIT_DIR
+// (e.g., from a linked-worktree hook) never mutate the caller's repository.
+const REPO_LOCAL_GIT_ENV_VARS = [
+  "GIT_DIR",
+  "GIT_WORK_TREE",
+  "GIT_INDEX_FILE",
+  "GIT_COMMON_DIR",
+  "GIT_OBJECT_DIRECTORY",
+  "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+  "GIT_PREFIX",
+  "GIT_SUPER_PREFIX",
+  "GIT_IMPLICIT_WORK_TREE",
+  "GIT_GRAFT_FILE",
+  "GIT_SHALLOW_FILE",
+  "GIT_CONFIG",
+  "GIT_CONFIG_PARAMETERS",
+  "GIT_CONFIG_COUNT",
+  "GIT_NO_REPLACE_OBJECTS",
+  "GIT_REPLACE_REF_BASE"
+];
+for (const key of REPO_LOCAL_GIT_ENV_VARS) delete process.env[key];
+for (const key of Object.keys(process.env)) {
+  if (/^GIT_CONFIG_(KEY|VALUE)_\d+$/.test(key)) delete process.env[key];
+}
 const QA_CHECK = path.join(ROOT, "scripts", "qa-check.js");
 const repoHygiene = require("./lib/repo-hygiene.js");
 const EXPECTED_SETUP_NODE_SHA = "8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce";
@@ -805,6 +829,95 @@ console.log("\n3. .github/ workflow and action pins & routing");
       `${name} skips CMS Publisher committer on push events`
     );
   });
+}
+
+/* ---------- 4) .githooks/pre-push linked-worktree GIT_DIR isolation ---------- */
+console.log("\n4. .githooks/pre-push linked-worktree GIT_DIR isolation");
+
+{
+  const prePushPath = path.join(ROOT, ".githooks", "pre-push");
+  const prePushSrc = fs.readFileSync(prePushPath, "utf8");
+  assert(
+    prePushSrc.includes("git rev-parse --local-env-vars") && /\bunset\b/.test(prePushSrc),
+    ".githooks/pre-push scrubs git rev-parse --local-env-vars"
+  );
+
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "yl-pre-push-wt-test-"));
+  const primaryDir = path.join(tmpRoot, "primary");
+  const wtDir = path.join(tmpRoot, "linked-wt");
+  const binDir = path.join(tmpRoot, "bin");
+  const bareProbeDir = path.join(tmpRoot, "bare-probe");
+  const logFile = path.join(tmpRoot, "npm-env.log");
+
+  try {
+    fs.mkdirSync(primaryDir, { recursive: true });
+    fs.mkdirSync(binDir, { recursive: true });
+    fs.mkdirSync(bareProbeDir, { recursive: true });
+
+    git(primaryDir, ["init", "-q", "-b", "main"]);
+    git(primaryDir, ["config", "user.email", "test@example.com"]);
+    git(primaryDir, ["config", "user.name", "Test"]);
+    writeFile(primaryDir, "README.md", "# Temp Repo\n");
+    git(primaryDir, ["add", "README.md"]);
+    git(primaryDir, ["commit", "-q", "-m", "chore: initial main"]);
+    const originalMainSha = git(primaryDir, ["rev-parse", "HEAD"]).trim();
+
+    git(primaryDir, ["worktree", "add", "-q", wtDir, "-b", "wt-branch"]);
+    const wtGitDir = git(wtDir, ["rev-parse", "--absolute-git-dir"]).trim();
+
+    const stubNpmPath = path.join(binDir, "npm");
+    fs.writeFileSync(
+      stubNpmPath,
+      `#!/usr/bin/env bash
+set -euo pipefail
+{
+  printf 'GIT_DIR=%s\\n' "\${GIT_DIR:-<unset>}"
+  printf 'GIT_INDEX_FILE=%s\\n' "\${GIT_INDEX_FILE:-<unset>}"
+} > "${logFile}"
+git init -q --bare -b main "${bareProbeDir}"
+`,
+      { mode: 0o755 }
+    );
+
+    const hookEnv = {
+      ...process.env,
+      PATH: binDir + path.delimiter + (process.env.PATH || ""),
+      GIT_DIR: wtGitDir,
+      GIT_INDEX_FILE: path.join(wtGitDir, "index")
+    };
+    const res = spawnSync("bash", [prePushPath], {
+      cwd: wtDir,
+      env: hookEnv,
+      encoding: "utf8",
+      input:
+        "refs/heads/wt-branch 1111111111111111111111111111111111111111 refs/heads/wt-branch 2222222222222222222222222222222222222222\n"
+    });
+    assert(
+      res.status === 0,
+      ".githooks/pre-push exits 0 when run in a linked worktree with GIT_DIR/GIT_INDEX_FILE set",
+      `exit ${res.status}: ${res.stderr}`
+    );
+    const stubLog = fs.existsSync(logFile) ? fs.readFileSync(logFile, "utf8") : "";
+    assert(
+      stubLog.includes("GIT_DIR=<unset>") && stubLog.includes("GIT_INDEX_FILE=<unset>"),
+      "stub npm run by .githooks/pre-push sees GIT_DIR=<unset> and GIT_INDEX_FILE=<unset>",
+      stubLog.trim()
+    );
+    const coreBare = git(primaryDir, ["config", "--local", "--get", "core.bare"]).trim();
+    const afterMainSha = git(primaryDir, ["rev-parse", "refs/heads/main"]).trim();
+    assert(
+      coreBare === "false",
+      "primary repo core.bare remains false after git init --bare inside hook child",
+      `core.bare=${coreBare}`
+    );
+    assert(
+      afterMainSha === originalMainSha,
+      "primary repo refs/heads/main stays untouched after linked-worktree pre-push",
+      `expected ${originalMainSha}, got ${afterMainSha}`
+    );
+  } finally {
+    cleanup(tmpRoot);
+  }
 }
 
 console.log("\n" + "=".repeat(50));
