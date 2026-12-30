@@ -6751,6 +6751,305 @@ runTest(
 );
 
 runTest(
+  "StoreConfigPreview renders bundle member chips, per-member availability badges, and inline alerts across all unavailable states",
+  () => {
+    resetCatalogData();
+
+    // 1. Pre-load state (hasLoadedProducts === false): raw IDs, zero Missing badges or alerts
+    const preLoadVdom = new StoreConfigPreview({
+      entry: {
+        data: {
+          bundles: [
+            {
+              id: "starter-set",
+              name: "Starter Self-Care Set",
+              productIds: ["frankincense-salve", "backroad-soak"],
+              price: 30
+            }
+          ]
+        }
+      }
+    }).render();
+
+    const preLoadCard = findNodesByClass(preLoadVdom, "cms-mini-card")[0];
+    assert(preLoadCard, "Pre-load bundle card renders");
+    assert(
+      !String(preLoadCard.props.className || "").includes("is-unavailable"),
+      "Pre-load bundle card must not be marked unavailable"
+    );
+    const preLoadChips = findNodesByClass(preLoadCard, "cms-bundle-member-chip").map((n) =>
+      extractText(n).trim()
+    );
+    assert.deepStrictEqual(preLoadChips, ["frankincense-salve", "backroad-soak"]);
+    assert.strictEqual(
+      findNodesByClass(preLoadCard, "cms-bundle-member-badge").length,
+      0,
+      "Pre-load bundle chips must not show Missing badges"
+    );
+    assert.strictEqual(
+      findNodesByClass(preLoadCard, "cms-bundle-alert").length,
+      0,
+      "Pre-load bundle card must not render availability alert"
+    );
+
+    // 2. Loaded catalog with healthy bundle + all 5 unavailable member states
+    setCatalogData({
+      products: [
+        { id: "ok-salve", name: "Good Salve", price: 18, inStock: true, stock: 10 },
+        {
+          id: "ok-variants",
+          name: "Open Variant Tee",
+          price: 26,
+          inStock: true,
+          variants: {
+            options: [
+              { id: "s", label: "S", soldOut: true },
+              { id: "m", label: "M", stock: 0 },
+              { id: "l", label: "L", stock: 4 }
+            ]
+          }
+        },
+        { id: "draft-prod", name: "Draft Balm", price: 14, draft: true, inStock: true, stock: 5 },
+        {
+          id: "soon-prod",
+          name: "Coming Soon Soak",
+          price: 16,
+          comingSoon: true,
+          inStock: true,
+          stock: 8
+        },
+        { id: "oos-flag", name: "Flagged OOS Salve", price: 18, inStock: false, stock: 5 },
+        { id: "oos-stock", name: "Zero Stock Scrub", price: 20, inStock: true, stock: 0 },
+        { id: "oos-neg", name: "Negative Stock Oil", price: 22, inStock: true, stock: -2 },
+        {
+          id: "oos-count",
+          name: "Zero StockCount Mist",
+          price: 15,
+          inStock: true,
+          stockCount: 0
+        },
+        {
+          id: "variants-gone",
+          name: "Sold Out Tee",
+          price: 28,
+          inStock: true,
+          variants: {
+            options: [
+              { id: "s", label: "S", soldOut: true },
+              { id: "m", label: "M", stock: 0 },
+              { id: "l", label: "L", stock: -1 }
+            ]
+          }
+        }
+      ]
+    });
+
+    // Healthy-only render: member names shown, zero alerts, clean subtitle
+    const healthyVdom = new StoreConfigPreview({
+      entry: {
+        data: {
+          bundles: [
+            {
+              id: "healthy-set",
+              name: "Healthy Ritual Set",
+              productIds: ["ok-salve", "ok-variants"],
+              price: 38
+            }
+          ]
+        }
+      }
+    }).render();
+    const healthyText = extractText(healthyVdom);
+    assert(healthyText.includes("Bundles (1)"), "Healthy subtitle renders standard bundle count");
+    assert(
+      !healthyText.includes("hidden on live shop"),
+      "Healthy subtitle must not mention hidden bundles"
+    );
+    const healthyCard = findNodesByClass(healthyVdom, "cms-mini-card")[0];
+    assert(!String(healthyCard.props.className || "").includes("is-unavailable"));
+    assert.deepStrictEqual(
+      findNodesByClass(healthyCard, "cms-bundle-member-chip").map((n) => extractText(n).trim()),
+      ["Good Salve", "Open Variant Tee"]
+    );
+    assert.strictEqual(findNodesByClass(healthyCard, "cms-bundle-member-badge").length, 0);
+    assert.strictEqual(findNodesByClass(healthyCard, "cms-bundle-alert").length, 0);
+
+    // Mixed render covering healthy + all unavailable reasons across dark and light themes
+    const mixedEntry = {
+      bundles: [
+        {
+          id: "healthy",
+          name: "Healthy Set",
+          productIds: ["ok-salve", "ok-variants"],
+          price: 38
+        },
+        {
+          id: "missing-set",
+          name: "Missing Member Set",
+          productIds: ["ok-salve", "deleted-product"],
+          price: 25
+        },
+        {
+          id: "draft-set",
+          name: "Draft Member Set",
+          productIds: ["ok-salve", "draft-prod"],
+          price: 28
+        },
+        {
+          id: "soon-set",
+          name: "Coming Soon Set",
+          productIds: ["ok-salve", "soon-prod"],
+          price: 30
+        },
+        {
+          id: "oos-flag-set",
+          name: "OOS Flag Set",
+          productIds: ["ok-salve", "oos-flag"],
+          price: 30
+        },
+        {
+          id: "oos-stock-set",
+          name: "OOS Stock Set",
+          productIds: ["ok-salve", "oos-stock", "oos-neg"],
+          price: 50
+        },
+        {
+          id: "oos-count-set",
+          name: "OOS StockCount Set",
+          productIds: ["ok-salve", "oos-count"],
+          price: 28
+        },
+        {
+          id: "variants-set",
+          name: "Sold Out Variants Set",
+          productIds: ["ok-salve", "variants-gone"],
+          price: 40
+        }
+      ]
+    };
+
+    ["dark", "light"].forEach((theme) => {
+      const inst = new StoreConfigPreview({ entry: { data: mixedEntry } });
+      inst.setState({ previewTheme: theme });
+      const vdom = inst.render();
+
+      assert(
+        extractText(vdom).includes("Bundles (8) · 7 hidden on live shop"),
+        `Section subtitle reflects hidden bundle count in ${theme}`
+      );
+
+      const cards = findNodesByClass(vdom, "cms-mini-card");
+      assert.strictEqual(cards.length, 8);
+
+      // Card 0: Healthy
+      assert(!String(cards[0].props.className || "").includes("is-unavailable"));
+      assert.strictEqual(findNodesByClass(cards[0], "cms-bundle-alert").length, 0);
+
+      // Card 1: Missing member -> Missing badge + savings omission copy
+      assert(String(cards[1].props.className || "").includes("is-unavailable"));
+      assert.deepStrictEqual(
+        findNodesByClass(cards[1], "cms-bundle-member-badge").map(extractText),
+        ["Missing"]
+      );
+      const missingAlert = findNodesByClass(cards[1], "cms-bundle-alert")[0];
+      assert(missingAlert && missingAlert.props.role === "alert");
+      const missingAlertText = extractText(missingAlert);
+      assert(missingAlertText.includes("Missing product (deleted-product)"));
+      assert(
+        missingAlertText.includes("Savings percentage is also omitted"),
+        "Missing member alert explains omitted savings percentage"
+      );
+
+      // Card 2: Draft
+      assert.deepStrictEqual(
+        findNodesByClass(cards[2], "cms-bundle-member-badge").map(extractText),
+        ["Draft"]
+      );
+      const draftAlert = findNodesByClass(cards[2], "cms-bundle-alert")[0];
+      assert(draftAlert && draftAlert.props.role === "alert");
+      assert(extractText(draftAlert).includes("Draft Balm"));
+      assert(
+        !extractText(draftAlert).includes("Savings percentage is also omitted"),
+        "Non-missing blocked bundle must not show missing-member savings omission copy"
+      );
+
+      // Card 3: Coming soon
+      assert.deepStrictEqual(
+        findNodesByClass(cards[3], "cms-bundle-member-badge").map(extractText),
+        ["Coming soon"]
+      );
+      assert.strictEqual(findNodesByClass(cards[3], "cms-bundle-alert")[0].props.role, "alert");
+
+      // Card 4: Out of stock (inStock: false)
+      assert.deepStrictEqual(
+        findNodesByClass(cards[4], "cms-bundle-member-badge").map(extractText),
+        ["Out of stock"]
+      );
+
+      // Card 5: Out of stock (stock: 0 and stock: -2)
+      assert.deepStrictEqual(
+        findNodesByClass(cards[5], "cms-bundle-member-badge").map(extractText),
+        ["Out of stock", "Out of stock"]
+      );
+      const multiOosAlert = findNodesByClass(cards[5], "cms-bundle-alert")[0];
+      assert(extractText(multiOosAlert).includes("2 unavailable items"));
+
+      // Card 6: Out of stock (stockCount: 0)
+      assert.deepStrictEqual(
+        findNodesByClass(cards[6], "cms-bundle-member-badge").map(extractText),
+        ["Out of stock"]
+      );
+
+      // Card 7: All variants sold out
+      assert.deepStrictEqual(
+        findNodesByClass(cards[7], "cms-bundle-member-badge").map(extractText),
+        ["All variants sold out"]
+      );
+      assert(
+        extractText(findNodesByClass(cards[7], "cms-bundle-alert")[0]).includes("Sold Out Tee")
+      );
+    });
+
+    // 3. Adversarial prototype keys, invalid entries, and MAX_LIST_ITEMS cap
+    const fuzzVdom = new StoreConfigPreview({
+      entry: {
+        data: {
+          bundles: [
+            {
+              id: "fuzz-bundle",
+              name: "Fuzz Bundle",
+              productIds: ["__proto__", "toString", "constructor", null, 42, "   ", "ok-salve"]
+            },
+            {
+              id: "flood-bundle",
+              name: "Flood Bundle",
+              productIds: Array.from({ length: 60 }, (_, i) => "missing-" + i)
+            }
+          ]
+        }
+      }
+    }).render();
+
+    const fuzzCards = findNodesByClass(fuzzVdom, "cms-mini-card");
+    const fuzzText = extractText(fuzzCards[0]);
+    assert(!fuzzText.includes("[Function"), "Prototype keys must never leak function bodies");
+    assert(fuzzText.includes("Good Salve"), "Valid member renders alongside hostile keys");
+    assert.strictEqual(
+      findNodesByClass(fuzzCards[0], "cms-bundle-member-chip").length,
+      4,
+      "Non-string and blank productIds entries must be ignored"
+    );
+    assert.strictEqual(
+      findNodesByClass(fuzzCards[1], "cms-bundle-member-chip").length,
+      40,
+      "Bundle member chips must be capped at MAX_LIST_ITEMS (40)"
+    );
+
+    resetCatalogData();
+  }
+);
+
+runTest(
   "EventsPreview renders ev.zip across upcoming, workshops, and past without duplicating existing ZIP codes",
   () => {
     const vdom = new EventsPreview({
