@@ -1,450 +1,48 @@
 /**
- * @fileoverview Browser suite for where the buy box sits on a product page,
- * on every generated page in products/, through the shipped CSS and main.js.
+ * @fileoverview Part 2 of the PDP buy-box browser suite: single-PDP interaction
+ * flows (sections 4-10):
  *
- * Why this exists (rendered audit, 2026-12-11): on all 22 product pages the
- * description sat between the price and the size pills, so on a phone Add to
- * Cart started 1.4 to 2 screens down (0 of 22 above the fold at 390x844), and
- * the sticky bar that was meant to cover for it only appeared once the buy
- * box had been scrolled PAST. Between the first paint and the button there
- * was no way to add the product at all. Every other suite here drives the
- * buy box by selector, which works wherever it is on the page; none of them
- * asks whether a shopper can see it.
- *
- *   1. every page, 375x667: name and price are on the first screen, and
- *      exactly one Add control is (the page's own button, or the sticky bar)
- *   2. every page, 1280x800: the page's own button is on the first screen
- *      and the bar is not
- *   3. every page: the buy box comes before the description in the SOURCE,
- *      and the breadcrumb is one line of 44px targets
  *   4. scrolling one page end to end never shows two Add controls or none,
  *      and moves nothing (layout shift)
  *   5. the size pills, the price, the bar and ?variant= still move together
  *   6. apparel: "Size & fit guide" opens the fit notes; a sold-out size is
  *      neither selectable nor preselected
  *   7. the save heart, the 2-up related grid and the 44px lightbox dots
+ *   8-9. sticky bar variant sheet, keyboard focus trap & disabled-radio edge
+ *   10. PDP Alt-Points earn badge updates on variant and quantity changes
  *
- * Run: node scripts/pdp-buy-box.browser.test.js
+ * Companion suite: scripts/pdp-buy-box-sweep.browser.test.js
+ * Run: node scripts/pdp-buy-box-interactions.browser.test.js
  */
 
 const fs = require("fs");
 const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
+const {
+  ROOT,
+  DESKTOP,
+  ON_SCREEN,
+  sleep,
+  createCheckRunner,
+  openPage,
+  readFirstScreen
+} = require("./lib/pdp-buy-box-helpers.js");
 
-const ROOT = path.resolve(__dirname, "..");
 const PHONE = { width: 375, height: 667, isMobile: true, hasTouch: true, deviceScaleFactor: 1 };
-const PHONE_TALL = {
-  width: 375,
-  height: 812,
-  isMobile: true,
-  hasTouch: true,
-  deviceScaleFactor: 1
-};
-const DESKTOP = { width: 1280, height: 800, deviceScaleFactor: 1 };
-/* The share of the page's own button that has to be on screen (clear of the
-   sticky header) before it counts as "the shopper can see it". The same line
-   initPdpStickyBar() draws. */
-const ON_SCREEN = 0.6;
 
-let passed = 0;
-let failed = 0;
-const errors = [];
-
-function check(desc, ok, extra = "") {
-  if (ok) {
-    passed++;
-    console.log(`  ✓ ${desc}`);
-  } else {
-    failed++;
-    const msg = `  ✗ ${desc}${extra ? " -- " + extra : ""}`;
-    console.error(msg);
-    errors.push(msg);
-  }
-}
-
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-async function openPage(browser, base, urlPath, viewport) {
-  /* A context per page: the first visit would register sw.js and serve
-     every later page from its cache. sw.js is refused outright as well. */
-  const context = await browser.createBrowserContext();
-  const page = await context.newPage();
-  await page.setViewport(viewport);
-  await page.setCacheEnabled(false);
-  await page.evaluateOnNewDocument(() => {
-    /* main.js skips its scroll-reveal observer for automation; a shopper's
-       browser does not. Measure the page a shopper gets. */
-    Object.defineProperty(Navigator.prototype, "webdriver", { get: () => false });
-    window.__shift = 0;
-    try {
-      new PerformanceObserver((list) => {
-        for (const e of list.getEntries()) if (!e.hadRecentInput) window.__shift += e.value;
-      }).observe({ type: "layout-shift", buffered: true });
-    } catch {
-      window.__shift = null;
-    }
-  });
-  await page.setRequestInterception(true);
-  page.on("request", (req) => {
-    const url = req.url();
-    if (url === base + "/sw.js") return void req.abort("blockedbyclient").catch(() => {});
-    if (url.startsWith(base + "/api/")) {
-      return void req
-        .respond({ status: 200, contentType: "application/json", body: "{}" })
-        .catch(() => {});
-    }
-    const local = url.startsWith(base) || url.startsWith("data:");
-    (local ? req.continue() : req.abort("blockedbyclient")).catch(() => {});
-  });
-  await page.goto(base + urlPath, { waitUntil: "networkidle2", timeout: 45000 });
-  // Fonts swap in after load and re-wrap the title; measure the settled page.
-  await page.evaluate(() => document.fonts && document.fonts.ready);
-  await sleep(250);
-  return page;
-}
-
-/** Everything the first screen says about buying, measured in the page. */
-function readFirstScreen(page, onScreen) {
-  return page.evaluate((onScreenShare) => {
-    const vh = window.innerHeight;
-    const q = (sel) => document.querySelector(sel);
-    const header = q(".site-header");
-    const headerBottom = header ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
-    const box = (el) => {
-      if (!el) return null;
-      const r = el.getBoundingClientRect();
-      return {
-        top: r.top,
-        bottom: r.bottom,
-        left: r.left,
-        right: r.right,
-        w: r.width,
-        h: r.height
-      };
-    };
-    const cta = q(".pdp-actions .pdp-cta-btn");
-    const ctaBox = box(cta);
-    let ctaShare = 0;
-    if (ctaBox && ctaBox.h > 0) {
-      const seen = Math.min(ctaBox.bottom, vh) - Math.max(ctaBox.top, headerBottom);
-      ctaShare = Math.max(0, seen) / ctaBox.h;
-    }
-    const bar = q("#pdpStickyBar");
-    const barBox = box(bar);
-    const barHasVisibleClass = !!bar && bar.classList.contains("is-visible");
-    const barAriaHidden = bar ? bar.getAttribute("aria-hidden") : null;
-    const barShown =
-      barHasVisibleClass &&
-      barAriaHidden === "false" &&
-      getComputedStyle(bar).visibility !== "hidden" &&
-      barBox.top < vh &&
-      barBox.bottom <= vh + 1;
-    const variantGroupBox = box(q(".pdp-details .pdp-variant-group"));
-    let variantGroupOverlap = 0;
-    if (barShown && barBox && variantGroupBox) {
-      variantGroupOverlap = Math.max(
-        0,
-        Math.round(
-          Math.min(barBox.bottom, variantGroupBox.bottom) -
-            Math.max(barBox.top, variantGroupBox.top)
-        )
-      );
-    }
-    const barBtn = bar ? bar.querySelector(".pdp-sticky-add-btn") : null;
-    const isConfiguratorAnchor =
-      !!barBtn && barBtn.getAttribute("href") === "#giftCardConfigurator";
-    const configuratorBox = isConfiguratorAnchor ? box(q("#giftCardConfigurator")) : null;
-    const configuratorOnScreen =
-      !!configuratorBox &&
-      configuratorBox.h > 0 &&
-      Math.min(configuratorBox.bottom, vh) > Math.max(configuratorBox.top, headerBottom);
-    const ctaTargetBox = isConfiguratorAnchor ? configuratorBox : ctaBox;
-    const scrolledPastCta = !!ctaTargetBox && ctaTargetBox.top < headerBottom;
-    const title = box(q(".pdp-title"));
-    const price = box(q(".pdp-price-row"));
-    const details = q(".pdp-details");
-    const order = details ? [...details.children].map((c) => c.className.split(" ")[0]) : [];
-    const crumbLinks = [...document.querySelectorAll(".pdp-container .breadcrumb-nav a")].map((a) =>
-      box(a)
-    );
-    const crumb = box(q(".pdp-container .breadcrumb-nav .breadcrumb"));
-    return {
-      webdriver: navigator.webdriver,
-      vh,
-      docWidth: document.documentElement.scrollWidth,
-      vw: window.innerWidth,
-      hasCta: !!cta,
-      ctaText: cta ? cta.textContent.trim() : null,
-      ctaTop: ctaBox ? Math.round(ctaBox.top) : null,
-      ctaBottom: ctaBox ? Math.round(ctaBox.bottom) : null,
-      ctaOnScreen: isConfiguratorAnchor ? configuratorOnScreen : ctaShare >= onScreenShare,
-      ctaFullyOnScreen: !!ctaBox && ctaBox.top >= headerBottom && ctaBox.bottom <= vh,
-      scrolledPastCta,
-      hasBar: !!bar,
-      barHasVisibleClass,
-      barAriaHidden,
-      barShown,
-      variantGroupOverlap,
-      barHasButton: !!barBtn && barBtn.getBoundingClientRect().height >= 44,
-      titleBottom: title ? Math.round(title.bottom) : null,
-      titleTop: title ? Math.round(title.top) : null,
-      priceBottom: price ? Math.round(price.bottom) : null,
-      order,
-      crumbLinks,
-      crumbHeight: crumb ? Math.round(crumb.h) : null,
-      bodyPadBottom: parseFloat(getComputedStyle(document.body).paddingBottom) || 0,
-      barHeight: barBox ? Math.round(barBox.h) : 0,
-      shift: window.__shift
-    };
-  }, onScreen);
-}
+const { check, finish } = createCheckRunner("pdp-buy-box-interactions.browser.test.js");
 
 async function run() {
-  const pages = fs
-    .readdirSync(path.join(ROOT, "products"))
-    .filter((f) => f.endsWith(".html"))
-    .sort();
   const catalogue = JSON.parse(
     fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
   ).products;
-  console.log("\n0. the subject exists");
-  check(
-    `products/ holds one page per catalogue product (${pages.length} pages, ${catalogue.length} products)`,
-    pages.length > 0 && pages.length === catalogue.length
-  );
-  if (!pages.length) {
-    console.error("No product pages to measure -- refusing to report a pass.");
-    process.exit(1);
-  }
 
   const server = await listenLoopback(createStaticServer(ROOT), 0);
   const base = `http://127.0.0.1:${server.address().port}`;
   let browser;
   try {
     browser = await launchBrowser();
-
-    /* ---- 1-3: every page, phone (375x667 + 375x812) then desktop ---- */
-    const phoneFails = {
-      name: [],
-      price: [],
-      initialHidden: [],
-      variantOverlap: [],
-      scrollPastShow: [],
-      scrollBackHide: [],
-      tallInitialHidden: [],
-      tallVariantOverlap: [],
-      scroll: [],
-      order: [],
-      crumb: []
-    };
-    const deskFails = { cta: [], bar: [] };
-    const reserveFails = [];
-    let spoofHeld = true;
-    let maxShift = 0;
-    let shiftMeasured = true;
-    for (const file of pages) {
-      const slug = file.replace(/\.html$/, "");
-      const page = await openPage(browser, base, "/products/" + file, PHONE);
-      const m = await readFirstScreen(page, ON_SCREEN);
-      if (m.webdriver !== false) spoofHeld = false;
-      if (m.shift === null) shiftMeasured = false;
-      else maxShift = Math.max(maxShift, m.shift);
-      if (!(m.titleTop !== null && m.titleTop >= 0 && m.titleBottom <= m.vh)) {
-        phoneFails.name.push(`${slug} title ${m.titleTop}-${m.titleBottom}`);
-      }
-      if (!(m.priceBottom !== null && m.priceBottom <= m.vh)) {
-        phoneFails.price.push(`${slug} price bottom ${m.priceBottom}`);
-      }
-      /* At scroll position 0, #pdpStickyBar must stay hidden (no .is-visible,
-         aria-hidden="true") and overlap .pdp-variant-group by 0px. */
-      if (
-        !m.hasCta ||
-        !m.hasBar ||
-        !m.barHasButton ||
-        m.barHasVisibleClass ||
-        m.barAriaHidden !== "true"
-      ) {
-        phoneFails.initialHidden.push(
-          `${slug} visible=${m.barHasVisibleClass} ariaHidden=${m.barAriaHidden} ctaTop=${m.ctaTop}`
-        );
-      }
-      if (m.variantGroupOverlap > 0) {
-        phoneFails.variantOverlap.push(`${slug} overlap=${m.variantGroupOverlap}px`);
-      }
-
-      /* Scroll past the primary CTA (or #giftCardConfigurator) and verify the
-         sticky bar activates and reserves bottom padding. */
-      await page.evaluate(() =>
-        window.scrollTo({ top: document.documentElement.scrollHeight, behavior: "instant" })
-      );
-      await sleep(250);
-      const afterScroll = await readFirstScreen(page, ON_SCREEN);
-      if (afterScroll.shift !== null) maxShift = Math.max(maxShift, afterScroll.shift);
-      if (!afterScroll.barShown || afterScroll.ctaOnScreen) {
-        phoneFails.scrollPastShow.push(
-          `${slug} barShown=${afterScroll.barShown} ctaOnScreen=${afterScroll.ctaOnScreen}`
-        );
-      }
-      if (afterScroll.barShown && afterScroll.bodyPadBottom < afterScroll.barHeight) {
-        reserveFails.push(
-          `${slug} pad ${afterScroll.bodyPadBottom} < bar ${afterScroll.barHeight}`
-        );
-      }
-
-      /* Scroll back so the primary CTA (or configurator) is in view and verify
-         the sticky bar hides again. */
-      await page.evaluate(() => {
-        const barBtn = document.querySelector("#pdpStickyBar .pdp-sticky-add-btn");
-        const isGc = barBtn && barBtn.getAttribute("href") === "#giftCardConfigurator";
-        const target = isGc
-          ? document.getElementById("giftCardConfigurator")
-          : document.querySelector(".pdp-actions .pdp-cta-btn");
-        if (target) target.scrollIntoView({ block: "center", behavior: "instant" });
-      });
-      await sleep(250);
-      const backInView = await readFirstScreen(page, ON_SCREEN);
-      if (backInView.shift !== null) maxShift = Math.max(maxShift, backInView.shift);
-      if (backInView.barHasVisibleClass || backInView.barAriaHidden !== "true") {
-        phoneFails.scrollBackHide.push(
-          `${slug} visible=${backInView.barHasVisibleClass} ariaHidden=${backInView.barAriaHidden}`
-        );
-      }
-
-      if (m.docWidth > m.vw) phoneFails.scroll.push(`${slug} ${m.docWidth}px wide`);
-      const iPrice = m.order.indexOf("pdp-price-row");
-      const iActions = m.order.indexOf("pdp-actions");
-      const iBlurb = m.order.indexOf("pdp-blurb");
-      if (!(
-        iPrice !== -1 &&
-        iActions !== -1 &&
-        iBlurb !== -1 &&
-        iPrice < iActions &&
-        iActions < iBlurb
-      )) {
-        phoneFails.order.push(`${slug} ${m.order.join(">")}`);
-      }
-      if (!(
-        m.crumbLinks.length >= 2 &&
-        m.crumbLinks.every((b) => b && b.w >= 44 && b.h >= 44) &&
-        m.crumbHeight !== null &&
-        m.crumbHeight <= 48
-      )) {
-        phoneFails.crumb.push(
-          `${slug} ${m.crumbLinks.map((b) => Math.round(b.w) + "x" + Math.round(b.h)).join(",")} row ${m.crumbHeight}px`
-        );
-      }
-
-      /* Also verify scrollY = 0 at 375x812 (tall mobile viewport) */
-      await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
-      await page.setViewport(PHONE_TALL);
-      await page.reload({ waitUntil: "networkidle2" });
-      await page.evaluate(() => document.fonts && document.fonts.ready);
-      await sleep(250);
-      const tall = await readFirstScreen(page, ON_SCREEN);
-      if (tall.shift !== null) maxShift = Math.max(maxShift, tall.shift);
-      if (tall.barHasVisibleClass || tall.barAriaHidden !== "true") {
-        phoneFails.tallInitialHidden.push(
-          `${slug} visible=${tall.barHasVisibleClass} ariaHidden=${tall.barAriaHidden}`
-        );
-      }
-      if (tall.variantGroupOverlap > 0) {
-        phoneFails.tallVariantOverlap.push(`${slug} overlap=${tall.variantGroupOverlap}px`);
-      }
-
-      await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
-      await page.setViewport(DESKTOP);
-      await page.reload({ waitUntil: "networkidle2" });
-      await page.evaluate(() => document.fonts && document.fonts.ready);
-      await sleep(250);
-      const d = await readFirstScreen(page, ON_SCREEN);
-      if (!d.ctaFullyOnScreen) deskFails.cta.push(`${slug} button ${d.ctaTop}-${d.ctaBottom}`);
-      if (d.barShown) deskFails.bar.push(slug);
-      await page.browserContext().close();
-    }
-
-    console.log(
-      `\n1. first screen & scroll-past at ${PHONE.width}x${PHONE.height} and ${PHONE_TALL.width}x${PHONE_TALL.height}, all ${pages.length} pages`
-    );
-    check("navigator.webdriver was false on every page (the spoof held)", spoofHeld);
-    check(
-      "the product name is fully on the first screen",
-      phoneFails.name.length === 0,
-      phoneFails.name.join("; ")
-    );
-    check(
-      "the price is on the first screen",
-      phoneFails.price.length === 0,
-      phoneFails.price.join("; ")
-    );
-    check(
-      "at 375x667 scrollY=0, #pdpStickyBar is hidden (.is-visible absent, aria-hidden='true') on all pages",
-      phoneFails.initialHidden.length === 0,
-      phoneFails.initialHidden.join("; ")
-    );
-    check(
-      "at 375x667 scrollY=0, #pdpStickyBar overlaps .pdp-variant-group by 0px on all pages",
-      phoneFails.variantOverlap.length === 0,
-      phoneFails.variantOverlap.join("; ")
-    );
-    check(
-      "at 375x812 scrollY=0, #pdpStickyBar is hidden (.is-visible absent, aria-hidden='true') on all pages",
-      phoneFails.tallInitialHidden.length === 0,
-      phoneFails.tallInitialHidden.join("; ")
-    );
-    check(
-      "at 375x812 scrollY=0, #pdpStickyBar overlaps .pdp-variant-group by 0px on all pages",
-      phoneFails.tallVariantOverlap.length === 0,
-      phoneFails.tallVariantOverlap.join("; ")
-    );
-    check(
-      "scrolling past the primary buy button activates #pdpStickyBar on all pages",
-      phoneFails.scrollPastShow.length === 0,
-      phoneFails.scrollPastShow.join("; ")
-    );
-    check(
-      "scrolling back to the primary buy button hides #pdpStickyBar on all pages",
-      phoneFails.scrollBackHide.length === 0,
-      phoneFails.scrollBackHide.join("; ")
-    );
-    check(
-      "the page reserves the bar's height at the bottom when active, so it never covers the last of the footer",
-      reserveFails.length === 0,
-      reserveFails.join("; ")
-    );
-    check("no page scrolls sideways", phoneFails.scroll.length === 0, phoneFails.scroll.join("; "));
-    check(
-      "layout shift was measured, and no page shifts while loading or scrolling (max " +
-        maxShift.toFixed(4) +
-        ")",
-      shiftMeasured && maxShift < 0.01
-    );
-
-    console.log(
-      `\n2. first screen at ${DESKTOP.width}x${DESKTOP.height}, all ${pages.length} pages`
-    );
-    check(
-      "the page's own buy button is wholly on the first screen",
-      deskFails.cta.length === 0,
-      deskFails.cta.join("; ")
-    );
-    check(
-      "the sticky bar stays off on desktop",
-      deskFails.bar.length === 0,
-      deskFails.bar.join("; ")
-    );
-
-    console.log("\n3. source order and breadcrumb, all pages");
-    check(
-      "price, then the buy buttons, then the description, in the document itself",
-      phoneFails.order.length === 0,
-      phoneFails.order.join("; ")
-    );
-    check(
-      "the breadcrumb is one line and each link in it is at least 44x44",
-      phoneFails.crumb.length === 0,
-      phoneFails.crumb.join("; ")
-    );
 
     /* ---- 4: scroll one page end to end ---- */
     console.log("\n4. scrolling frankincense-salve at 375x667");
@@ -1455,21 +1053,10 @@ async function run() {
     await new Promise((resolve) => server.close(resolve));
   }
 
-  console.log("\n================================================================");
-  console.log(`pdp-buy-box.browser.test.js: ${passed} passed, ${failed} failed`);
-  console.log("================================================================");
-  if (passed === 0) {
-    console.error("No assertions ran -- refusing to report a pass.");
-    process.exit(1);
-  }
-  if (failed > 0) {
-    console.error("\nFAILURES:");
-    errors.forEach((e) => console.error(e));
-    process.exit(1);
-  }
+  finish();
 }
 
 run().catch((err) => {
-  console.error("FATAL ERROR IN pdp-buy-box.browser.test.js:", err);
+  console.error("FATAL ERROR IN pdp-buy-box-interactions.browser.test.js:", err);
   process.exit(1);
 });

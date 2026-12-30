@@ -334,7 +334,7 @@ console.log("✓ bounded retry cap and safe halt verified");
     ["smoke-test.js", "Smoke test gate failed"],
     ["run-test.js", "Unit & QA gate failed"],
     ["a11y-check.js", "Accessibility gate failed"],
-    ["text-layout.browser.test.js", "Text-layout gate failed"]
+    ["text-layout-check.js", "Text-layout gate failed"]
   ];
   for (const [file, title] of expectedScripts) {
     const src = fs.readFileSync(path.join(ROOT, "scripts", file), "utf8");

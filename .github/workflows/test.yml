@@ -202,10 +202,10 @@ jobs:
   # Shards. One runner took about six minutes over the integration pool with
   # four suites running at a time, and adding workers to a four-core machine
   # buys timing flakes, not speed. Each shard runs
-  # `node scripts/run-integration-tests.js --shard=N/3`; the plan is computed
+  # `node scripts/run-integration-tests.js --shard=N/5`; the plan is computed
   # from the full suite list in every shard (scripts/integration-shards.js),
   # so no suite can fall between them, and a11y-check.js, the longest suite,
-  # scans a third of the pages on each. The matrix list and the "/3" below
+  # scans a fifth of the pages on each. The matrix list and the "/5" below
   # have to agree: scripts/integration-shards.test.js reads this file and
   # fails `npm test` if a shard is listed that is never run or run that is
   # never listed.
@@ -221,7 +221,7 @@ jobs:
       # in the others, and a cancelled shard is a third of the gate unread.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -235,7 +235,7 @@ jobs:
       # scripts/lib/puppeteer-launch.js). Shard 1 also pins the multi-engine
       # Playwright suites (PLAYWRIGHT_SHARD in scripts/integration-shards.js),
       # so shard 1 caches and installs Chromium, Firefox, and WebKit while
-      # shards 2 and 3 cache and install Chromium only.
+      # shards 2-5 cache and install Chromium only.
       - name: Cache Playwright engines
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -255,7 +255,7 @@ jobs:
       - name: Install Playwright Chromium
         if: matrix.shard != 1
         run: npx playwright install --with-deps chromium
-      - run: npm run test:integration -- --shard=${{ matrix.shard }}/3
+      - run: npm run test:integration -- --shard=${{ matrix.shard }}/5
 
   cross-browser:
     needs: [changes, qa]

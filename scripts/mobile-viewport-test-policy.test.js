@@ -32,6 +32,8 @@ const EXEMPT_SUITES = Object.freeze({
     "Build-artifact smoke parity verifying esbuild-minified JS/CSS executes without runtime errors.",
   "test-challenger2-m3-m4-adversarial.browser.test.js":
     "Desktop pointer-hover prefetching controller and smoke-test SLA verification (hover is desktop-only).",
+  "text-layout-wide.browser.test.js":
+    "Wide-viewport half (768/1024/1440px) of the split text-layout sweep; narrow viewports (320/375/430px) are covered by text-layout-narrow.browser.test.js.",
   "translator-lazy-locales.browser.test.js":
     "Network-layer regression gate verifying lazy locale dictionary fetching on demand.",
   "translator-script-order.browser.test.js":

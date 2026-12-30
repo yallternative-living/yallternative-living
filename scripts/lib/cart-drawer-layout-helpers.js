@@ -43,10 +43,10 @@
  */
 
 const path = require("path");
-const { launchBrowser } = require("./lib/puppeteer-launch.js");
-const { createStaticServer, listenLoopback } = require("./serve.js");
+const { launchBrowser } = require("./puppeteer-launch.js");
+const { createStaticServer, listenLoopback } = require("../serve.js");
 
-const ROOT = path.resolve(__dirname, "..");
+const ROOT = path.resolve(__dirname, "../..");
 
 const VIEWPORTS = [
   [667, 375],
@@ -2607,7 +2607,177 @@ async function testMobileMilestonePins(browser, base) {
   }
 }
 
-async function run() {
+async function runViewportLayoutChecks(browser, base) {
+  for (const [w, h] of VIEWPORTS) {
+    const tag = `${w}x${h}`;
+    const page = await openCartPage(browser, base, w, h);
+    const m = await measure(page);
+    const s = m.subjects;
+    check(
+      `${tag}: drawer, header, scroll region, dock, Checkout and estimated total all exist`,
+      s.drawer && s.head && s.region && s.dock && s.checkout && s.estimatedTotal,
+      JSON.stringify(s)
+    );
+    check(`${tag}: the cart renders both lines`, s.lines === 2, `lines=${s.lines}`);
+    const missing = Object.keys(m.controls).filter((k) => !m.controls[k]);
+    check(
+      `${tag}: pick-up, gift note, promo, gift card and Share Cart are rendered`,
+      Object.keys(m.controls).length === 5 && missing.length === 0,
+      "missing: " + missing.join(", ")
+    );
+    if (!m.dock) {
+      await page.close();
+      continue;
+    }
+    check(
+      `${tag}: the dock fits on screen (top ${m.dock.top}, bottom ${m.dock.bottom}, viewport ${m.vh})`,
+      m.dock.top >= 0 && m.dock.bottom <= m.vh + 0.5
+    );
+    check(
+      `${tag}: the dock is the money and Checkout only (${m.dock.h}px, at most 35% of ${m.vh}px)`,
+      m.inDock.length === 0 &&
+        m.dockControls.length === 1 &&
+        /yl-cart-checkout/.test(m.dockControls[0]) &&
+        m.dock.h <= m.vh * 0.35,
+      "docked controls: " + m.inDock.concat(m.dockControls).join(", ")
+    );
+    /* The total used to sit alone in the dock: "$28" over a $18 line with
+       the $10 of shipping scrolled out of sight. $28 of goods ships for
+       $10 here (free shipping starts at $40), so the row must say so. */
+    check(
+      `${tag}: Subtotal and Shipping are docked above the total, on screen without scrolling`,
+      m.money &&
+        m.money.breakdownInDock &&
+        m.money.subtotalShown &&
+        m.money.shippingShown &&
+        m.money.totalShown,
+      JSON.stringify(m.money)
+    );
+    check(
+      `${tag}: the docked rows read "Subtotal $28" and "Shipping $10"`,
+      m.money && m.money.subtotal === "Subtotal$28" && m.money.shipping === "Shipping$10",
+      JSON.stringify(m.money)
+    );
+    check(
+      `${tag}: the footer's scroller shows at least ${FLOOR_PX}px of content (${m.mode}: ${m.band}px)`,
+      m.band >= FLOOR_PX
+    );
+    check(
+      `${tag}: the item list shows at least one whole line (${m.itemsVisible}px >= ${m.lineH}px)`,
+      typeof m.lineH === "number" && m.lineH > 0 && m.itemsVisible >= m.lineH
+    );
+    check(
+      `${tag}: Order options & codes disclosure is collapsed by default`,
+      m.optionsCollapsedByDefault === true
+    );
+    const reachKeys = Object.keys(m.reach);
+    const unreachable = reachKeys.filter((k) => m.reach[k] !== "ok");
+    check(
+      `${tag}: all ${reachKeys.length} lines and controls scroll into view uncovered`,
+      reachKeys.length >= 8 && unreachable.length === 0,
+      unreachable.map((k) => `${k} (${m.reach[k]})`).join("; ")
+    );
+    await page.close();
+  }
+}
+
+async function runScrollPreservationChecks(browser, base) {
+  /* Scroll position across a re-render. 1200x640 exercises the split
+     layout's own scroller (a short desktop window, so the region is small
+     enough that pick-up has to be scrolled to), 375x667 and 667x375 the
+     drawer-wide one. */
+  for (const [w, h] of [
+    [1200, 640],
+    [375, 667],
+    [667, 375]
+  ]) {
+    for (const [name, sel, revealed] of [
+      ["pick-up", "#yl-cart-pickup-checkbox", "#yl-cart-pickup-select"],
+      ["gift order", "#yl-cart-giftorder-checkbox", "#yl-cart-hideprices-checkbox"]
+    ]) {
+      const tag = `${w}x${h} ${name}`;
+      const page = await openCartPage(browser, base, w, h);
+      const r = await page.evaluate(
+        async (sel, revealed) => {
+          const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
+          const drawer = document.getElementById("yl-cart-drawer");
+          const regionOf = () => document.querySelector("#yl-cart-foot .yl-cart-foot-scroll");
+          const toggle = document.querySelector("#yl-cart-foot .yl-cart-options-toggle");
+          if (toggle && toggle.getAttribute("aria-expanded") === "false") {
+            toggle.click();
+            await sleep(120);
+          }
+          const region = regionOf();
+          const box = document.querySelector(sel);
+          if (!region || !box) return { missing: true };
+          const scroller = getComputedStyle(region).overflowY !== "visible" ? "region" : "drawer";
+          const el = () => (scroller === "region" ? regionOf() : drawer);
+          const label = box.closest("label") || box;
+          // Bring the control to the middle of whatever scrolls it.
+          const target =
+            el().scrollTop +
+            label.getBoundingClientRect().top -
+            el().getBoundingClientRect().top -
+            el().clientHeight / 3;
+          el().scrollTop = Math.max(0, target);
+          await sleep(150);
+          const before = Math.round(el().scrollTop);
+          label.click();
+          await sleep(400);
+          const after = Math.round(el().scrollTop);
+          const now = document.querySelector(sel);
+          const shown = document.querySelector(revealed);
+          const dock = document.querySelector("#yl-cart-foot .yl-cart-foot-dock");
+          const viewTop =
+            scroller === "region"
+              ? el().getBoundingClientRect().top
+              : drawer.querySelector(".yl-cart-head").getBoundingClientRect().bottom;
+          const viewBottom =
+            scroller === "region"
+              ? el().getBoundingClientRect().bottom
+              : dock.getBoundingClientRect().top;
+          const lr = (now.closest("label") || now).getBoundingClientRect();
+          const sr = shown ? shown.getBoundingClientRect() : null;
+          return {
+            scroller,
+            before,
+            after,
+            checked: now.checked,
+            controlVisible: lr.top >= viewTop - 1 && lr.top + 12 <= viewBottom + 1,
+            revealedVisible: !!sr && sr.height > 0 && sr.top < viewBottom && sr.bottom > viewTop
+          };
+        },
+        sel,
+        revealed
+      );
+      if (r.missing) {
+        check(`${tag}: control and footer scroll region exist`, false);
+      } else {
+        check(
+          `${tag}: the ${r.scroller} had actually been scrolled before the click (scrollTop ${r.before})`,
+          r.before > 0
+        );
+        check(`${tag}: the click ticked the box`, r.checked === true);
+        check(
+          `${tag}: the re-render kept the ${r.scroller}'s scroll position (${r.before} -> ${r.after})`,
+          Math.abs(r.after - r.before) <= 2
+        );
+        check(
+          `${tag}: the ticked control and what it revealed are still on screen`,
+          r.controlVisible && r.revealedVisible,
+          JSON.stringify(r)
+        );
+      }
+      await page.close();
+    }
+  }
+}
+
+async function runCartDrawerSuite(suiteName, runnerFn) {
+  passed = 0;
+  failed = 0;
+  errors.length = 0;
+
   // serve.listenLoopback binds 127.0.0.1 on an ephemeral port (serve.test.js
   // asserts no harness calls listen() itself).
   /* The server doubles as a fake checkout Worker for testBackFromStripe, the
@@ -2634,190 +2804,14 @@ async function run() {
   let browser;
   try {
     browser = await launchBrowser();
-
-    for (const [w, h] of VIEWPORTS) {
-      const tag = `${w}x${h}`;
-      const page = await openCartPage(browser, base, w, h);
-      const m = await measure(page);
-      const s = m.subjects;
-      check(
-        `${tag}: drawer, header, scroll region, dock, Checkout and estimated total all exist`,
-        s.drawer && s.head && s.region && s.dock && s.checkout && s.estimatedTotal,
-        JSON.stringify(s)
-      );
-      check(`${tag}: the cart renders both lines`, s.lines === 2, `lines=${s.lines}`);
-      const missing = Object.keys(m.controls).filter((k) => !m.controls[k]);
-      check(
-        `${tag}: pick-up, gift note, promo, gift card and Share Cart are rendered`,
-        Object.keys(m.controls).length === 5 && missing.length === 0,
-        "missing: " + missing.join(", ")
-      );
-      if (!m.dock) {
-        await page.close();
-        continue;
-      }
-      check(
-        `${tag}: the dock fits on screen (top ${m.dock.top}, bottom ${m.dock.bottom}, viewport ${m.vh})`,
-        m.dock.top >= 0 && m.dock.bottom <= m.vh + 0.5
-      );
-      check(
-        `${tag}: the dock is the money and Checkout only (${m.dock.h}px, at most 35% of ${m.vh}px)`,
-        m.inDock.length === 0 &&
-          m.dockControls.length === 1 &&
-          /yl-cart-checkout/.test(m.dockControls[0]) &&
-          m.dock.h <= m.vh * 0.35,
-        "docked controls: " + m.inDock.concat(m.dockControls).join(", ")
-      );
-      /* The total used to sit alone in the dock: "$28" over a $18 line with
-         the $10 of shipping scrolled out of sight. $28 of goods ships for
-         $10 here (free shipping starts at $40), so the row must say so. */
-      check(
-        `${tag}: Subtotal and Shipping are docked above the total, on screen without scrolling`,
-        m.money &&
-          m.money.breakdownInDock &&
-          m.money.subtotalShown &&
-          m.money.shippingShown &&
-          m.money.totalShown,
-        JSON.stringify(m.money)
-      );
-      check(
-        `${tag}: the docked rows read "Subtotal $28" and "Shipping $10"`,
-        m.money && m.money.subtotal === "Subtotal$28" && m.money.shipping === "Shipping$10",
-        JSON.stringify(m.money)
-      );
-      check(
-        `${tag}: the footer's scroller shows at least ${FLOOR_PX}px of content (${m.mode}: ${m.band}px)`,
-        m.band >= FLOOR_PX
-      );
-      check(
-        `${tag}: the item list shows at least one whole line (${m.itemsVisible}px >= ${m.lineH}px)`,
-        typeof m.lineH === "number" && m.lineH > 0 && m.itemsVisible >= m.lineH
-      );
-      check(
-        `${tag}: Order options & codes disclosure is collapsed by default`,
-        m.optionsCollapsedByDefault === true
-      );
-      const reachKeys = Object.keys(m.reach);
-      const unreachable = reachKeys.filter((k) => m.reach[k] !== "ok");
-      check(
-        `${tag}: all ${reachKeys.length} lines and controls scroll into view uncovered`,
-        reachKeys.length >= 8 && unreachable.length === 0,
-        unreachable.map((k) => `${k} (${m.reach[k]})`).join("; ")
-      );
-      await page.close();
-    }
-
-    /* Scroll position across a re-render. 1200x640 exercises the split
-       layout's own scroller (a short desktop window, so the region is small
-       enough that pick-up has to be scrolled to), 375x667 and 667x375 the
-       drawer-wide one. */
-    for (const [w, h] of [
-      [1200, 640],
-      [375, 667],
-      [667, 375]
-    ]) {
-      for (const [name, sel, revealed] of [
-        ["pick-up", "#yl-cart-pickup-checkbox", "#yl-cart-pickup-select"],
-        ["gift order", "#yl-cart-giftorder-checkbox", "#yl-cart-hideprices-checkbox"]
-      ]) {
-        const tag = `${w}x${h} ${name}`;
-        const page = await openCartPage(browser, base, w, h);
-        const r = await page.evaluate(
-          async (sel, revealed) => {
-            const sleep = (ms) => new Promise((res) => setTimeout(res, ms));
-            const drawer = document.getElementById("yl-cart-drawer");
-            const regionOf = () => document.querySelector("#yl-cart-foot .yl-cart-foot-scroll");
-            const toggle = document.querySelector("#yl-cart-foot .yl-cart-options-toggle");
-            if (toggle && toggle.getAttribute("aria-expanded") === "false") {
-              toggle.click();
-              await sleep(120);
-            }
-            const region = regionOf();
-            const box = document.querySelector(sel);
-            if (!region || !box) return { missing: true };
-            const scroller = getComputedStyle(region).overflowY !== "visible" ? "region" : "drawer";
-            const el = () => (scroller === "region" ? regionOf() : drawer);
-            const label = box.closest("label") || box;
-            // Bring the control to the middle of whatever scrolls it.
-            const target =
-              el().scrollTop +
-              label.getBoundingClientRect().top -
-              el().getBoundingClientRect().top -
-              el().clientHeight / 3;
-            el().scrollTop = Math.max(0, target);
-            await sleep(150);
-            const before = Math.round(el().scrollTop);
-            label.click();
-            await sleep(400);
-            const after = Math.round(el().scrollTop);
-            const now = document.querySelector(sel);
-            const shown = document.querySelector(revealed);
-            const dock = document.querySelector("#yl-cart-foot .yl-cart-foot-dock");
-            const viewTop =
-              scroller === "region"
-                ? el().getBoundingClientRect().top
-                : drawer.querySelector(".yl-cart-head").getBoundingClientRect().bottom;
-            const viewBottom =
-              scroller === "region"
-                ? el().getBoundingClientRect().bottom
-                : dock.getBoundingClientRect().top;
-            const lr = (now.closest("label") || now).getBoundingClientRect();
-            const sr = shown ? shown.getBoundingClientRect() : null;
-            return {
-              scroller,
-              before,
-              after,
-              checked: now.checked,
-              controlVisible: lr.top >= viewTop - 1 && lr.top + 12 <= viewBottom + 1,
-              revealedVisible: !!sr && sr.height > 0 && sr.top < viewBottom && sr.bottom > viewTop
-            };
-          },
-          sel,
-          revealed
-        );
-        if (r.missing) {
-          check(`${tag}: control and footer scroll region exist`, false);
-        } else {
-          check(
-            `${tag}: the ${r.scroller} had actually been scrolled before the click (scrollTop ${r.before})`,
-            r.before > 0
-          );
-          check(`${tag}: the click ticked the box`, r.checked === true);
-          check(
-            `${tag}: the re-render kept the ${r.scroller}'s scroll position (${r.before} -> ${r.after})`,
-            Math.abs(r.after - r.before) <= 2
-          );
-          check(
-            `${tag}: the ticked control and what it revealed are still on screen`,
-            r.controlVisible && r.revealedVisible,
-            JSON.stringify(r)
-          );
-        }
-        await page.close();
-      }
-    }
-
-    await testPhoneSingleScroller(browser, base);
-    await testDesktopSingleScroller(browser, base);
-    await testControlsAndPickup(browser, base);
-    await testScrollLock(browser, base);
-    await testFocusAndUndo(browser, base);
-    await testCheckoutFailure(browser, base);
-    await testUpsells(browser, base);
-    await testFreeGiftLine(browser, base);
-    await testVariantSwitcherAndSaveForLater(browser, base);
-    await testCompactMobileAndLandscapeChrome(browser, base);
-    await testMobileMilestonePins(browser, base);
-    /* These two launch browsers of their own (different flags). */
-    await testScrollbarGutter(base);
-    await testBackFromStripe(base);
+    await runnerFn({ browser, base });
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));
   }
 
   console.log("\n================================================================");
-  console.log(`cart-drawer-layout.browser.test.js: ${passed} passed, ${failed} failed`);
+  console.log(`${suiteName}: ${passed} passed, ${failed} failed`);
   console.log("================================================================");
   if (passed === 0) {
     console.error("No assertions ran -- refusing to report a pass.");
@@ -2830,7 +2824,21 @@ async function run() {
   }
 }
 
-run().catch((err) => {
-  console.error("FATAL ERROR IN cart-drawer-layout.browser.test.js:", err);
-  process.exit(1);
-});
+module.exports = {
+  runCartDrawerSuite,
+  runViewportLayoutChecks,
+  runScrollPreservationChecks,
+  testPhoneSingleScroller,
+  testDesktopSingleScroller,
+  testControlsAndPickup,
+  testScrollLock,
+  testFocusAndUndo,
+  testCheckoutFailure,
+  testUpsells,
+  testFreeGiftLine,
+  testVariantSwitcherAndSaveForLater,
+  testCompactMobileAndLandscapeChrome,
+  testMobileMilestonePins,
+  testScrollbarGutter,
+  testBackFromStripe
+};

@@ -5,7 +5,7 @@
  * @fileoverview Bounded leave-one-out post-merge gate isolation for CMS Auto-Publisher.
  *
  * Invoked by `.github/workflows/cms-publish.yml` ONLY when a post-merge gate
- * (`smoke-test.js`, `npm test`, `a11y-check.js`, or `text-layout.browser.test.js`)
+ * (`smoke-test.js`, `npm test`, `a11y-check.js`, or `text-layout-check.js`)
  * fails on the combined CMS batch. Healthy batches never invoke this script.
  *
  * Behavior:
@@ -67,7 +67,7 @@ const GATES = {
     branchErrorTitle: "CMS branch failed text-layout gate",
     batchErrorTitle: "CMS batch failed text-layout gate",
     cmd: process.execPath,
-    args: ["scripts/text-layout.browser.test.js"]
+    args: ["scripts/text-layout-check.js"]
   }
 };
 

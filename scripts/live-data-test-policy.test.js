@@ -110,8 +110,10 @@ const BROWSER_LIVE_AUDIT_ALLOWLIST = Object.freeze({
     "Reads live site toggles in content.json to assert touch targets on built pages",
   "orders-page.browser.test.js":
     "Dynamically picks live product/content shapes to drive built orders.html scenarios",
-  "pdp-buy-box.browser.test.js":
-    "Dynamically discovers live variant and bundle products to test built PDPs",
+  "pdp-buy-box-interactions.browser.test.js":
+    "Dynamically discovers live variant and apparel products to test built PDP interaction flows",
+  "pdp-buy-box-sweep.browser.test.js":
+    "Dynamically discovers live catalogue products to sweep built PDPs",
   "pdp-mobile-touch-type-floor.browser.test.js":
     "Live-PDP mobile typography and touch-target audit discovering priced-variant PDPs dynamically",
   "per-size-stock.browser.test.js":
@@ -985,7 +987,9 @@ if (require.main === module) {
 
   test("migrated CMS browser suites read zero live files from assets/data/", () => {
     for (const suite of [
-      "cms-editor-mobile-usability.browser.test.js",
+      "cms-editor-mobile-usability-editor.browser.test.js",
+      "cms-editor-mobile-usability-overlays.browser.test.js",
+      "lib/cms-editor-mobile-usability-helpers.js",
       "cms-new-entry-unsaved-guard.browser.test.js"
     ]) {
       const src = stripCommentsPreserveLines(

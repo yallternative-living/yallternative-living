@@ -41,7 +41,7 @@ run-name: >-
 #    which read the real data files, plus qa-check's static assertions: JSON-LD, links,
 #    images, prices, ratings), and the two browser gates whose subject is what the
 #    content renders as -- a11y-check.js (axe-core over every page: alt text, link text,
-#    duplicate ids) and text-layout.browser.test.js (a long name clipped or orphaned at
+#    duplicate ids) and text-layout-check.js (a long name clipped or orphaned at
 #    phone width). They have to run HERE: this job pushes with GITHUB_TOKEN, and a push
 #    made with that token starts no other workflow, so test.yml never runs on a CMS
 #    publish (red team, 2026-10-08 -- only the smoke gate and qa-check stood between a
@@ -760,7 +760,7 @@ jobs:
         # The two browser gates content can fail (step 6 in the header says which, and
         # why the rest are left to test.yml). Same rule as the step above: no token
         # here. Restores cached Playwright Chromium and ensures system deps are present
-        # before launching a11y-check.js and text-layout.browser.test.js via puppeteer-core.
+        # before launching a11y-check.js and text-layout-check.js via puppeteer-core.
         env:
           BASE_HEAD: ${{ steps.merge-cms.outputs.base_head }}
           MERGED_BRANCHES: ${{ steps.sanity-gates.outputs.merged_branches }}
@@ -774,7 +774,7 @@ jobs:
             --branches "$MERGED_BRANCHES" \
             --output "$GITHUB_OUTPUT" \
             --gate "a11y:node scripts/a11y-check.js" \
-            --gate "text-layout:node scripts/text-layout.browser.test.js"
+            --gate "text-layout:node scripts/text-layout-check.js"
 
       - name: Push to Main & Clean Up CMS Branches
         id: push-main

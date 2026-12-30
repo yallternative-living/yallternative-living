@@ -1,6 +1,7 @@
 /**
- * @fileoverview Browser suite for text layout: headings, button labels and
- * other short strings, measured line box by line box across the viewport range.
+ * @fileoverview Shared runner and full-sweep CLI for text layout checks:
+ * headings, button labels and other short strings, measured line box by line
+ * box across the viewport range.
  *
  * Two defects this catches, both found by the 2026-09-03 sweep and invisible to
  * every other gate (nothing overflows the page, so the viewport-stress suite is
@@ -28,7 +29,16 @@
  *   - Anything rendered off-screen is skipped, so the honeypot label ("Leave
  *     this field blank", parked at left: -999px) is not mistaken for overflow.
  *
- * Run: node scripts/text-layout.browser.test.js
+ * CI sharding:
+ *   - `npm run test:integration` auto-discovers the two viewport-partitioned
+ *     suites (`text-layout-narrow.browser.test.js` for 320/375/430px with
+ *     ORPHAN_BUDGET = 1, and `text-layout-wide.browser.test.js` for
+ *     768/1024/1440px with ORPHAN_BUDGET = 0).
+ *   - `.github/workflows/cms-publish.yml` and `scripts/cms-post-merge-isolation.js`
+ *     invoke this file directly to run the full 6-viewport x 20-page (120-render)
+ *     sweep with ORPHAN_BUDGET = 1.
+ *
+ * Run: node scripts/text-layout-check.js
  */
 
 const fs = require("fs");
@@ -42,27 +52,12 @@ const ROOT = path.resolve(__dirname, "..");
 /* Orphan budget: re-measured 2026-12-28 after typography polish cleared
    remaining card/eyebrow stubs (3 -> 1). Lowered to 1 to lock that in.
    The lone survivor is orders.html's receipt summary at 430px. */
-const ORPHAN_BUDGET = 1;
+const DEFAULT_ORPHAN_BUDGET = 1;
 
-const PAGES = [
-  "/index.html",
-  "/shop.html",
-  "/about.html",
-  "/events.html",
-  "/contact.html",
-  "/faq.html",
-  "/journal.html",
-  "/reviews.html",
-  "/policies.html",
-  "/safety.html",
-  "/terms.html",
-  "/privacy.html",
-  "/orders.html",
-  "/thank-you.html",
-  "/welcome.html",
-  "/404.html",
-  ...productPages()
-];
+/* 320 and 375 are where labels run out of button; 1024 is where the product
+   grid columns are at their narrowest relative to the type; 1440 is the widest
+   the .container ever gets. */
+const DEFAULT_VIEWPORTS = [320, 375, 430, 768, 1024, 1440];
 
 /* The four product pages measured by name when this was written, less any that
    has been deleted in /admin since, and never fewer than four. */
@@ -82,25 +77,26 @@ function productPages() {
   return pages.map((f) => `/products/${f}`);
 }
 
-/* 320 and 375 are where labels run out of button; 1024 is where the product
-   grid columns are at their narrowest relative to the type; 1440 is the widest
-   the .container ever gets. */
-const VIEWPORTS = [320, 375, 430, 768, 1024, 1440];
-
-let passed = 0;
-let failed = 0;
-const errors = [];
-
-function check(desc, ok, extra = "") {
-  if (ok) {
-    passed++;
-    console.log(`  ✓ ${desc}`);
-  } else {
-    failed++;
-    const msg = `  ✗ ${desc}${extra ? " -- " + extra : ""}`;
-    console.error(msg);
-    errors.push(msg);
-  }
+function buildPages() {
+  return [
+    "/index.html",
+    "/shop.html",
+    "/about.html",
+    "/events.html",
+    "/contact.html",
+    "/faq.html",
+    "/journal.html",
+    "/reviews.html",
+    "/policies.html",
+    "/safety.html",
+    "/terms.html",
+    "/privacy.html",
+    "/orders.html",
+    "/thank-you.html",
+    "/welcome.html",
+    "/404.html",
+    ...productPages()
+  ];
 }
 
 /** Runs in the page. Returns one entry per string that clips or orphans. */
@@ -229,7 +225,40 @@ const COLLECT = function () {
   return out;
 };
 
-async function run() {
+/**
+ * Runs the text-layout sweep for the given viewports and orphan budget.
+ * @param {{
+ *   viewports?: !Array<number|{width: number, height?: number}>,
+ *   orphanBudget?: number,
+ *   suiteName?: string
+ * }=} opts
+ */
+async function runTextLayout(opts = {}) {
+  const rawViewports = opts.viewports || DEFAULT_VIEWPORTS;
+  const viewports = rawViewports.map((v) =>
+    typeof v === "number" ? { width: v, height: 900 } : { width: v.width, height: v.height || 900 }
+  );
+  const orphanBudget =
+    typeof opts.orphanBudget === "number" ? opts.orphanBudget : DEFAULT_ORPHAN_BUDGET;
+  const suiteName = opts.suiteName || "text-layout-check.js";
+  const pages = buildPages();
+
+  let passed = 0;
+  let failed = 0;
+  const errors = [];
+
+  function check(desc, ok, extra = "") {
+    if (ok) {
+      passed++;
+      console.log(`  ✓ ${desc}`);
+    } else {
+      failed++;
+      const msg = `  ✗ ${desc}${extra ? " -- " + extra : ""}`;
+      console.error(msg);
+      errors.push(msg);
+    }
+  }
+
   const server = await startStaticServer({ root: ROOT });
   const base = `http://127.0.0.1:${server.address().port}`;
   const clipped = [];
@@ -241,9 +270,9 @@ async function run() {
     browser = await launchBrowser({ protocolTimeout: 120000 });
     const page = await browser.newPage();
 
-    for (const width of VIEWPORTS) {
-      await page.setViewport({ width: width, height: 900, deviceScaleFactor: 1 });
-      for (const url of PAGES) {
+    for (const vp of viewports) {
+      await page.setViewport({ width: vp.width, height: vp.height, deviceScaleFactor: 1 });
+      for (const url of pages) {
         await page.goto(base + url, { waitUntil: "networkidle2", timeout: 45000 });
         await page.evaluate(async () => {
           // The scroll reveal parks content at opacity 0 until main.js sees it;
@@ -257,12 +286,12 @@ async function run() {
         const found = await page.evaluate(COLLECT);
         renders++;
         found.forEach((f) => {
-          const entry = Object.assign({ page: url, viewport: width }, f);
+          const entry = Object.assign({ page: url, viewport: vp.width }, f);
           if (f.flags.indexOf("clipped") !== -1) clipped.push(entry);
           if (f.flags.indexOf("orphan") !== -1) orphans.push(entry);
         });
       }
-      console.log(`  · ${width}px swept`);
+      console.log(`  · ${vp.width}px swept`);
     }
     await page.close();
   } finally {
@@ -270,7 +299,7 @@ async function run() {
     await new Promise((resolve) => server.close(resolve));
   }
 
-  console.log(`\n--- Clipped text (${PAGES.length} pages x ${VIEWPORTS.length} viewports) ---`);
+  console.log(`\n--- Clipped text (${pages.length} pages x ${viewports.length} viewports) ---`);
   clipped.forEach((c) => {
     console.error(
       `  ${c.page} @${c.viewport}px  ${c.selector}  text ${Math.max(...c.lines)}px in a ` +
@@ -283,28 +312,28 @@ async function run() {
     clipped.length ? `${clipped.length} clipped string(s), listed above` : ""
   );
 
-  console.log(`\n--- Orphaned last lines (budget ${ORPHAN_BUDGET}) ---`);
+  console.log(`\n--- Orphaned last lines (budget ${orphanBudget}) ---`);
   orphans.forEach((o) => {
     console.log(
       `  ${o.page} @${o.viewport}px  ${o.selector}  ${JSON.stringify(o.lines)} :: "${o.text}"`
     );
   });
   check(
-    `orphaned last lines stay within budget (${orphans.length}/${ORPHAN_BUDGET})`,
-    orphans.length <= ORPHAN_BUDGET,
-    orphans.length > ORPHAN_BUDGET
-      ? `${orphans.length - ORPHAN_BUDGET} more than the budget -- fix the new one(s) rather than raising it`
+    `orphaned last lines stay within budget (${orphans.length}/${orphanBudget})`,
+    orphans.length <= orphanBudget,
+    orphans.length > orphanBudget
+      ? `${orphans.length - orphanBudget} more than the budget -- fix the new one(s) rather than raising it`
       : ""
   );
-  if (orphans.length < ORPHAN_BUDGET) {
+  if (orphans.length < orphanBudget) {
     console.log(
-      `  note: ${ORPHAN_BUDGET - orphans.length} under budget -- lower ORPHAN_BUDGET to ` +
+      `  note: ${orphanBudget - orphans.length} under budget -- lower ORPHAN_BUDGET to ` +
         `${orphans.length} to lock the improvement in.`
     );
   }
 
   console.log("\n================================================================");
-  console.log(`text-layout.browser.test.js: ${passed} passed, ${failed} failed`);
+  console.log(`${suiteName}: ${passed} passed, ${failed} failed`);
   console.log("================================================================");
   if (failed > 0) {
     console.error("\nFAILURES:");
@@ -312,7 +341,7 @@ async function run() {
     const affectedPages = Array.from(
       new Set(
         clipped
-          .concat(orphans.length > ORPHAN_BUDGET ? orphans : [])
+          .concat(orphans.length > orphanBudget ? orphans : [])
           .map((item) => String(item.page || "").replace(/^\/+/, ""))
           .filter(Boolean)
       )
@@ -325,12 +354,12 @@ async function run() {
         `${clipped.length} clipped text item(s), e.g. ${String(firstClip.page).replace(/^\/+/, "")} @${firstClip.viewport}px ("${firstClip.text}")`
       );
     }
-    if (orphans.length > ORPHAN_BUDGET) {
+    if (orphans.length > orphanBudget) {
       const examples = orphans
         .slice(0, 2)
         .map((o) => `${String(o.page).replace(/^\/+/, "")} @${o.viewport}px ("${o.text}")`)
         .join(", ");
-      parts.push(`orphaned last lines ${orphans.length}/${ORPHAN_BUDGET} budget (${examples})`);
+      parts.push(`orphaned last lines ${orphans.length}/${orphanBudget} budget (${examples})`);
     }
     emitWorkflowError(
       "Text-layout gate failed",
@@ -340,11 +369,23 @@ async function run() {
   }
 }
 
-run().catch((err) => {
-  console.error("FATAL ERROR IN text-layout.browser.test.js:", err);
-  emitWorkflowError(
-    "Text-layout gate failed",
-    `Page: site-wide - Fatal error: ${err && err.message ? err.message : String(err)}`
-  );
-  process.exit(1);
-});
+module.exports = {
+  DEFAULT_ORPHAN_BUDGET,
+  DEFAULT_VIEWPORTS,
+  runTextLayout
+};
+
+if (require.main === module) {
+  runTextLayout({
+    viewports: DEFAULT_VIEWPORTS,
+    orphanBudget: DEFAULT_ORPHAN_BUDGET,
+    suiteName: "text-layout-check.js"
+  }).catch((err) => {
+    console.error("FATAL ERROR IN text-layout-check.js:", err);
+    emitWorkflowError(
+      "Text-layout gate failed",
+      `Page: site-wide - Fatal error: ${err && err.message ? err.message : String(err)}`
+    );
+    process.exit(1);
+  });
+}

@@ -83,7 +83,13 @@ export default [
     }
   },
   {
-    files: ["scripts/*.browser.test.js"],
+    files: [
+      "scripts/*.browser.test.js",
+      "scripts/text-layout-check.js",
+      "scripts/lib/cms-editor-mobile-usability-helpers.js",
+      "scripts/lib/cart-drawer-layout-helpers.js",
+      "scripts/lib/pdp-buy-box-helpers.js"
+    ],
     languageOptions: {
       sourceType: "commonjs",
       globals: {
