@@ -500,8 +500,10 @@ async function main() {
       );
       eq(missingRes.status, 403, "missing token returns 403");
 
-      // Tampered token (flip last char of signature)
-      const tampered = scopedToken.slice(0, -1) + (scopedToken.endsWith("A") ? "B" : "A");
+      // Tampered token (flip last two chars of signature; flipping only the
+      // 43rd Base64url char of a 32-byte HMAC from "A" to "B" only touches
+      // the two ignored trailing padding bits and decodes identically)
+      const tampered = scopedToken.slice(0, -2) + (scopedToken.endsWith("AA") ? "BB" : "AA");
       const tamperedRes = await runOrderSelfService(
         makeJsonPost("/api/test", { session_id: "cs_test_auth_1", claim_token: tampered }),
         env,
