@@ -21,6 +21,7 @@ const { DatabaseSync } = require("node:sqlite");
 const { makeD1, makeNamespace } = require("./lib/d1-emulator.js");
 
 const workerModule = require("../workers/checkout.js");
+const checkoutInternals = require("../workers/checkout-internals.js");
 const worker = workerModule.default || workerModule;
 
 let passed = 0;
@@ -569,7 +570,7 @@ async function run() {
       "...capped by the 2 units on the 1 oz shelf"
     );
     eq(
-      workerModule.resolveCustomBoxCents(catalog, ["sized-salve", "plain-soak", "plain-body"]),
+      checkoutInternals.resolveCustomBoxCents(catalog, ["sized-salve", "plain-soak", "plain-body"]),
       2880,
       "...and priced with the -$4 delta folded in before the 10% box discount"
     );

@@ -34,6 +34,7 @@ import {
   ClientError,
   clientIp,
   escapeHtml,
+  intOr,
   json,
   readRequestBody,
   resolveSiteOrigin
@@ -203,12 +204,6 @@ export async function handleMarketAlerts(request, env, origin) {
 }
 
 /* ------------------------------------------------------- the day-before job */
-
-/** Positive integer or the fallback. */
-function intOr(value, fallback) {
-  const parsed = Number(value);
-  return Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed) : fallback;
-}
 
 /** `YYYY-MM-DD` plus `days`, by calendar arithmetic. Crosses months and years. */
 export function addDays(day, days) {

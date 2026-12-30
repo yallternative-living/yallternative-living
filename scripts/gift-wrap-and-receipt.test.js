@@ -46,7 +46,7 @@ async function it(name, fn) {
   const utils = require(path.join(ROOT, "assets/js/storefront-utils.js"));
   const workerMod = await import("../workers/checkout.js");
   const worker = workerMod.default;
-  const { resolveGiftWrap } = workerMod;
+  const { resolveGiftWrap } = await import("../workers/checkout-internals.js");
 
   console.log("\n--- Catalog config: shop.giftWrap ---");
   await it("compiles live shop.giftWrap identically into products.json and satisfies admin/config.yml types", () => {

@@ -28,6 +28,7 @@ import {
   ClientError,
   clientIp,
   escapeHtml,
+  htmlResponse,
   isFormContentType,
   json,
   readJson,
@@ -105,21 +106,8 @@ function stateUnavailable(origin, env, message) {
 
 /* -------------------------------------------------- GET|POST /api/unsubscribe */
 
-function unsubscribeHtmlResponse(html, status = 200) {
-  return new Response(html, {
-    status,
-    headers: {
-      "Content-Type": "text/html; charset=utf-8",
-      "Cache-Control": "no-store",
-      "X-Robots-Tag": "noindex, nofollow",
-      "Referrer-Policy": "no-referrer",
-      "X-Content-Type-Options": "nosniff",
-      "X-Frame-Options": "DENY",
-      "Content-Security-Policy":
-        "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https://yallternativeliving.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
-    }
-  });
-}
+const UNSUB_CSP =
+  "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https://yallternativeliving.com; form-action 'self'; base-uri 'none'; frame-ancestors 'none'";
 
 const UNSUB_TOKEN_SHAPE = /^[a-f0-9]{32}\.[a-f0-9]{32}$/i;
 
@@ -390,7 +378,7 @@ function renderPreferencePage({
     "Y&#39;allternative Living &middot; Landrum, SC &middot; " +
     `<a class="yl-link" href="${escapeHtml(toggleHref)}" lang="${copy.switchLangTarget}" hreflang="${copy.switchLangTarget}" ` +
     `style="color:#7f4a13;text-decoration:underline;">${escapeHtml(copy.switchLangLabel)}</a>`;
-  return unsubscribeHtmlResponse(
+  return htmlResponse(
     renderEmailShell({
       lang: lang === "es" ? "es" : "en",
       preheader,
@@ -398,7 +386,8 @@ function renderPreferencePage({
       bodyHtml: bodyHtml + renderStorefrontLinks(siteOrigin, lang),
       footerHtml
     }),
-    status
+    status,
+    UNSUB_CSP
   );
 }
 
@@ -981,14 +970,15 @@ function newsletterPage(ok, message, status, siteOrigin) {
         `<a class="yl-link" href="${escapeHtml(home)}">Back to home</a>`,
       { margin: "0" }
     );
-  return unsubscribeHtmlResponse(
+  return htmlResponse(
     renderEmailShell({
       preheader: ok ? "You're on the list." : "Newsletter signup did not go through.",
       heading: ok ? "You're on the list, y'all" : "That didn't go through",
       bodyHtml,
       footerHtml: "Y&#39;allternative Living &middot; Landrum, SC"
     }),
-    status
+    status,
+    UNSUB_CSP
   );
 }
 
@@ -1283,14 +1273,15 @@ function birthdayPage(ok, message, status, siteOrigin) {
             `<a class="yl-link" href="${escapeHtml(shop)}">Back to the shop</a>`,
           { margin: "0" }
         ));
-  return unsubscribeHtmlResponse(
+  return htmlResponse(
     renderEmailShell({
       preheader: ok ? "Birthday saved." : "Your birthday was not saved.",
       heading: ok ? "You're in the birthday club" : "That didn't save",
       bodyHtml,
       footerHtml: "Y&#39;allternative Living &middot; Landrum, SC"
     }),
-    status
+    status,
+    UNSUB_CSP
   );
 }
 
@@ -1441,14 +1432,15 @@ async function readBirthdayChangeToken(env, token) {
 }
 
 function birthdayConfirmPage(heading, bodyHtml, status) {
-  return unsubscribeHtmlResponse(
+  return htmlResponse(
     renderEmailShell({
       preheader: heading,
       heading,
       bodyHtml,
       footerHtml: "Y&#39;allternative Living &middot; Landrum, SC"
     }),
-    status
+    status,
+    UNSUB_CSP
   );
 }
 

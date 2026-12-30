@@ -1764,7 +1764,7 @@ else global.window.YL_PRODUCTS = savedWindowYlProducts;
      form's "Add to Cart" handler is run for real here, once per address,
      and its verdict is compared with validateGiftRecipientEmail()'s own. */
   {
-    const { validateGiftRecipientEmail } = require("../workers/checkout.js");
+    const { validateGiftRecipientEmail } = require("../workers/checkout-internals.js");
     eq(
       typeof validateGiftRecipientEmail,
       "function",
@@ -2419,7 +2419,7 @@ eq(
   "bundleLinePrice still discounts the upgrade on the percentage path"
 );
 
-const checkoutWorker = require("../workers/checkout.js");
+const checkoutWorker = require("../workers/checkout-internals.js");
 const buildScript = require("./build-site-data.js");
 const bundleProductsMap = { "salve-1": { price: 20 }, "shea-1": { price: 18 } };
 eq(

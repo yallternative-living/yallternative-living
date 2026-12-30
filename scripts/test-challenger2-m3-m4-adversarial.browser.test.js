@@ -703,7 +703,7 @@ console.log("===================================================================
   const workerFailureScript = `
     const ROOT = "${ROOT}";
     const path = require("path");
-    const workerModule = require(path.join(ROOT, "workers/checkout.js"));
+    const workerModule = require(path.join(ROOT, "workers/checkout-internals.js"));
     const amount = workerModule.resolveGiftCardAmountCents("Preset $25");
     if (amount !== 99999) {
       process.exit(1);

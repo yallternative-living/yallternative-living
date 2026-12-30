@@ -1645,7 +1645,7 @@ const noCtx = { waitUntil: () => {} };
 async function testRouter() {
   console.log("\n9. Router (workers/checkout.js entrypoint)");
   const worker = (await import("../workers/checkout.js")).default;
-  const { routeOf } = await import("../workers/checkout.js");
+  const { routeOf } = await import("../workers/checkout-internals.js");
   const env = await makeRouteEnv();
 
   // Netlify's /api/* proxy forwards `:splat`, so the prefix is gone by the time

@@ -195,7 +195,7 @@ async function testWiring() {
   console.log("\n1. Registration in workers/checkout.js");
   const workerModule = await import("../workers/checkout.js");
   const worker = workerModule.default || workerModule;
-  const { routeOf } = workerModule;
+  const { routeOf } = await import("../workers/checkout-internals.js");
 
   eq(routeOf("/api/safety-report"), "/safety-report", "the /api prefix is stripped by routeOf");
   eq(routeOf("/safety-report"), "/safety-report", "the Netlify :splat spelling routes too");

@@ -24,7 +24,7 @@
  */
 
 import { fetchStripeOrder, isOrderId } from "./stripe.js";
-import { escapeHtml, resolveSiteOrigin } from "./http.js";
+import { escapeHtml, firstNameOf, htmlResponse, resolveSiteOrigin } from "./http.js";
 import { shortOrderRef } from "../state/orders.js";
 import { giftReceiptLink } from "./gift-receipt.js";
 import {
@@ -97,39 +97,13 @@ export function giftNotesOf(session) {
   return notes;
 }
 
-function firstNameOf(session) {
-  const details = (session && session.customer_details) || {};
-  const shipping = (session && session.shipping) || {};
-  const latestCharge =
-    session && session.latest_charge && typeof session.latest_charge === "object"
-      ? session.latest_charge
-      : null;
-  const billing = (latestCharge && latestCharge.billing_details) || {};
-  const name = String(details.name || shipping.name || billing.name || "").trim();
-  return name ? name.split(/\s+/)[0] : "";
-}
-
 const PRINT_SCRIPT =
   'document.getElementById("printBtn").addEventListener("click",function(){window.print();});';
 const PRINT_SCRIPT_HASH = "sha256-uLJBL07368b1z0RxFp9TAxchr26JqZQEjzP4H/l6u6o=";
-
-function htmlResponse(html, status) {
-  return new Response(html, {
-    status: status || 200,
-    headers: {
-      "Content-Type": "text/html; charset=utf-8",
-      "Cache-Control": "no-store",
-      "X-Robots-Tag": "noindex, nofollow",
-      "Referrer-Policy": "no-referrer",
-      "X-Content-Type-Options": "nosniff",
-      "X-Frame-Options": "DENY",
-      "Content-Security-Policy":
-        "default-src 'none'; script-src '" +
-        PRINT_SCRIPT_HASH +
-        "'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-    }
-  });
-}
+const GIFT_NOTE_CSP =
+  "default-src 'none'; script-src '" +
+  PRINT_SCRIPT_HASH +
+  "'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
 const PAGE_STYLE = `
   @page { size: 4in 6in; margin: 0.25in; }
@@ -155,7 +129,7 @@ const PAGE_STYLE = `
 `;
 
 export function renderGiftNoteHtml(session, notes, opts = {}) {
-  const buyer = firstNameOf(session);
+  const buyer = firstNameOf(session, { includeFallbacks: true });
   const orderRef = opts && opts.orderRef ? String(opts.orderRef) : "";
   const giftReceiptUrl = opts && opts.giftReceiptUrl ? String(opts.giftReceiptUrl) : "";
   const slipHtml =
@@ -226,7 +200,8 @@ function renderMessage(title, body, status) {
       "</h1><p>" +
       escapeHtml(body) +
       "</p></main></body></html>",
-    status
+    status,
+    GIFT_NOTE_CSP
   );
 }
 
@@ -303,5 +278,5 @@ export async function handleGiftNote(request, env) {
       giftReceiptUrl: receipt.url
     };
   }
-  return htmlResponse(renderGiftNoteHtml(session, notes, slipOpts), 200);
+  return htmlResponse(renderGiftNoteHtml(session, notes, slipOpts), 200, GIFT_NOTE_CSP);
 }

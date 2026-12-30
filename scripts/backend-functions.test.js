@@ -82,7 +82,8 @@ console.log("Running backend-functions unit tests...\n");
    1. The Worker modules (workers/checkout.js & workers/routes/http.js)
    ========================================================== */
 async function testWorkerModules() {
-  const checkout = await import("../workers/checkout.js");
+  const checkoutEntry = await import("../workers/checkout.js");
+  const checkout = await import("../workers/checkout-internals.js");
   const httpRoute = await import("../workers/routes/http.js");
 
   // http route: escapeHtml
@@ -624,7 +625,7 @@ async function testWorkerModules() {
     });
     const cleanEnv = { ...extraEnv };
     delete cleanEnv._stub;
-    await checkout.default.fetch(
+    await checkoutEntry.default.fetch(
       req,
       {
         SITE_ORIGIN: "https://yallternativeliving.com",

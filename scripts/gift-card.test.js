@@ -24,7 +24,7 @@ const vm = require("vm");
 
 global.window = global.window || {};
 const cart = require("../assets/js/cart.js");
-const { validateGiftRecipientEmail } = require("../workers/checkout.js");
+const { validateGiftRecipientEmail } = require("../workers/checkout-internals.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const storefrontUtilsSrc = fs.readFileSync(

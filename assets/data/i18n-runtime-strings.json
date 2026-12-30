@@ -328,7 +328,7 @@
     {
       "key": "cart.err_custom_box_disabled",
       "text": "Custom boxes are not enabled.",
-      "source": "workers/checkout.js",
+      "source": "workers/checkout-internals.js",
       "verify": [
         "custom_box_disabled"
       ]
@@ -336,7 +336,7 @@
     {
       "key": "cart.err_custom_box_empty",
       "text": "Custom box is empty.",
-      "source": "workers/checkout.js",
+      "source": "workers/checkout-internals.js",
       "verify": [
         "custom_box_empty"
       ]
@@ -451,7 +451,7 @@
     {
       "key": "cart.err_gift_card_invalid_email",
       "text": "Please enter a valid email address for your gift card recipient.",
-      "source": "workers/checkout.js",
+      "source": "workers/checkout-internals.js",
       "verify": [
         "gift_card_invalid_email"
       ]
@@ -5153,7 +5153,7 @@
     {
       "key": "tpl.err_box_invalid_choice",
       "text": "\"{key}\" is not a choice this box needs.",
-      "source": "workers/checkout.js",
+      "source": "workers/checkout-internals.js",
       "verify": [
         "box_invalid_choice"
       ]
@@ -5161,7 +5161,7 @@
     {
       "key": "tpl.err_box_member_sold_out",
       "text": "{product} ({variant}) is sold out, so the box can't be made up that way.",
-      "source": "workers/checkout.js",
+      "source": "workers/checkout-internals.js",
       "verify": [
         "box_member_sold_out"
       ]
@@ -5169,7 +5169,7 @@
     {
       "key": "tpl.err_box_missing_choice",
       "text": "Please choose a {variant} for the {product} in your box.",
-      "source": "workers/checkout.js",
+      "source": "workers/checkout-internals.js",
       "verify": [
         "box_missing_choice"
       ]
@@ -5177,7 +5177,7 @@
     {
       "key": "tpl.err_box_unavailable_choice",
       "text": "That {variant} of the {product} can't go in a box.",
-      "source": "workers/checkout.js",
+      "source": "workers/checkout-internals.js",
       "verify": [
         "box_unavailable_choice"
       ]
@@ -5225,7 +5225,7 @@
     {
       "key": "tpl.err_custom_box_count",
       "text": "A custom box must contain between {min} and {max} items.",
-      "source": "workers/checkout.js",
+      "source": "workers/checkout-internals.js",
       "verify": [
         "custom_box_count"
       ]
@@ -5233,7 +5233,7 @@
     {
       "key": "tpl.err_custom_box_not_eligible",
       "text": "Not eligible for a custom box: {item}",
-      "source": "workers/checkout.js",
+      "source": "workers/checkout-internals.js",
       "verify": [
         "custom_box_not_eligible"
       ]
@@ -5241,7 +5241,7 @@
     {
       "key": "tpl.err_custom_box_product_not_found",
       "text": "Product not found in box: {item}",
-      "source": "workers/checkout.js",
+      "source": "workers/checkout-internals.js",
       "verify": [
         "custom_box_product_not_found"
       ]
