@@ -191,8 +191,9 @@ jobs:
   # The browser gates. These were local-only until now, which meant the
   # accessibility gate, the scroll-reveal gate and the Puppeteer suites could
   # all regress and still show a green board -- exactly how a blank about.html
-  # reached production once already. They cost minutes, so they run after
-  # `qa`, which stays fast and fails first on the cheap stuff.
+  # reached production once already. Because this public repository has free
+  # unlimited Actions minutes, they run in parallel with `qa` after `changes`
+  # instead of waiting on `qa` before starting.
   #
   # They are three jobs. `integration` is `npm run test:integration` split
   # across a matrix of runners; `cross-browser` is the Playwright gate on its
@@ -210,7 +211,7 @@ jobs:
   # fails `npm test` if a shard is listed that is never run or run that is
   # never listed.
   integration:
-    needs: [changes, qa]
+    needs: [changes]
     if: github.ref == 'refs/heads/main' || needs.changes.outputs.core == 'true'
     runs-on: ubuntu-latest
     # About three minutes. Browser jobs are the ones that hang -- a wedged
@@ -258,7 +259,7 @@ jobs:
       - run: npm run test:integration -- --shard=${{ matrix.shard }}/3
 
   cross-browser:
-    needs: [changes, qa]
+    needs: [changes]
     if: github.ref == 'refs/heads/main' || needs.changes.outputs.core == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
