@@ -262,6 +262,7 @@
           var confirmOpen = false;
           var editOpen = false;
           var editSaving = false;
+          var sending = false;
           var row = el("div", "orders-gift-card-row");
           row.setAttribute("data-unit-key", String(cardData.unitKey || ""));
 
@@ -659,6 +660,8 @@
           }
 
           function performSend(confirmEarlySend) {
+            if (sending) return;
+            sending = true;
             actionBtn.disabled = true;
             if (confirmEarlySend) {
               confirmSendBtn.disabled = true;
@@ -674,6 +677,7 @@
               confirmEarlySend: Boolean(confirmEarlySend)
             })
               .then(function (res) {
+                sending = false;
                 var okStatus = res && res.status >= 200 && res.status < 300;
                 if (okStatus && res.data && res.data.ok) {
                   if (res.data.delivery) {
@@ -718,6 +722,7 @@
                 focusAfterSend();
               })
               .catch(function () {
+                sending = false;
                 closeConfirm(false);
                 paintState(cardData);
                 feedback.textContent = tr(
@@ -866,6 +871,7 @@
           });
 
           keepScheduledBtn.addEventListener("click", function () {
+            if (sending) return;
             closeConfirm(true);
           });
 
@@ -875,7 +881,7 @@
           });
 
           confirmStrip.addEventListener("keydown", function (ev) {
-            if (ev.key === "Escape") {
+            if (ev.key === "Escape" && !sending) {
               ev.preventDefault();
               closeConfirm(true);
             }

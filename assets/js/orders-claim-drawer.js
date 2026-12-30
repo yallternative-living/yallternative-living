@@ -284,11 +284,15 @@
 
       form.addEventListener("submit", function (e) {
         e.preventDefault();
-        if (!activeClaimState) return;
+        if (!activeClaimState || submitBtn.disabled) return;
         clearClaimError(errorBox);
         clearClaimFieldErrors(itemsList, photoInput);
 
-        var order = activeClaimState.order;
+        var state = activeClaimState;
+        var order = state.order;
+        var badgesWrap = state.badgesWrap;
+        var files = state.files;
+        var photoCount = files.length;
         var claimType = typeSelect.value;
         var resolution = resSelect.value;
         var selectedItems = collectSelectedClaimItems(itemsList);
@@ -301,7 +305,7 @@
           return;
         }
 
-        var photoErr = validateClaimPhotos(activeClaimState.files, claimType);
+        var photoErr = validateClaimPhotos(files, claimType);
         if (photoErr) {
           showClaimError(errorBox, photoErr, { invalidTargets: photoInput });
           return;
@@ -325,8 +329,8 @@
         fd.append("resolution", resolution);
         fd.append("items", JSON.stringify(selectedItems));
         fd.append("notes", String(notesInput.value || "").trim());
-        for (var i = 0; i < activeClaimState.files.length; i++) {
-          fd.append("photos", activeClaimState.files[i]);
+        for (var i = 0; i < files.length; i++) {
+          fd.append("photos", files[i]);
         }
 
         submitBtn.disabled = true;
@@ -334,8 +338,11 @@
 
         submitClaimRequest(fd).then(
           function (res) {
-            submitBtn.disabled = false;
-            submitBtn.textContent = tr("orders.claimSubmit", null, "Submit claim");
+            var isCurrent = activeClaimState === state;
+            if (isCurrent) {
+              submitBtn.disabled = false;
+              submitBtn.textContent = tr("orders.claimSubmit", null, "Submit claim");
+            }
             if (res.status === 200 && res.data && res.data.ok && res.data.reference) {
               var newClaim = res.data.claim || {
                 id: res.data.reference,
@@ -343,35 +350,41 @@
                 claimType: claimType,
                 resolution: resolution,
                 items: selectedItems,
-                photoCount: activeClaimState.files.length,
+                photoCount: photoCount,
                 status: "submitted"
               };
               if (!Array.isArray(order.claims)) order.claims = [];
               order.claims.unshift(newClaim);
-              paintClaimBadges(activeClaimState.badgesWrap, order.claims, order.changeRequests);
-              renderClaimSuccess(successBox, form, res.data.reference, Boolean(res.data.emailed));
+              paintClaimBadges(badgesWrap, order.claims, order.changeRequests);
+              if (isCurrent) {
+                renderClaimSuccess(successBox, form, res.data.reference, Boolean(res.data.emailed));
+              }
               return;
             }
-            var msg =
-              (res.data && res.data.error) ||
-              tr(
-                "orders.claimFailed",
-                null,
-                "We couldn't submit your claim right now. Please try again or email orders@yallternativeliving.com."
-              );
-            showClaimError(errorBox, String(msg));
+            if (isCurrent) {
+              var msg =
+                (res.data && res.data.error) ||
+                tr(
+                  "orders.claimFailed",
+                  null,
+                  "We couldn't submit your claim right now. Please try again or email orders@yallternativeliving.com."
+                );
+              showClaimError(errorBox, String(msg));
+            }
           },
           function () {
-            submitBtn.disabled = false;
-            submitBtn.textContent = tr("orders.claimSubmit", null, "Submit claim");
-            showClaimError(
-              errorBox,
-              tr(
-                "orders.claimFailed",
-                null,
-                "We couldn't submit your claim right now. Please try again or email orders@yallternativeliving.com."
-              )
-            );
+            if (activeClaimState === state) {
+              submitBtn.disabled = false;
+              submitBtn.textContent = tr("orders.claimSubmit", null, "Submit claim");
+              showClaimError(
+                errorBox,
+                tr(
+                  "orders.claimFailed",
+                  null,
+                  "We couldn't submit your claim right now. Please try again or email orders@yallternativeliving.com."
+                )
+              );
+            }
           }
         );
       });
@@ -547,6 +560,9 @@
       renderClaimPolicyNote(policyBox, order, typeSelect.value);
       updatePhotoLabel(photoLabel, typeSelect.value);
 
+      if (submitBtn) {
+        submitBtn.textContent = tr("orders.claimSubmit", null, "Submit claim");
+      }
       while (itemsList.firstChild) itemsList.removeChild(itemsList.firstChild);
       var lines = Array.isArray(order.items) ? order.items : [];
       if (!lines.length) {
