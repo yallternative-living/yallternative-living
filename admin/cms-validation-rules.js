@@ -5447,4 +5447,4 @@
   if (root) {
     root.CmsValidationRules = api;
   }
-})(typeof window !== "undefined" ? window : typeof globalThis !== "undefined" ? globalThis : null);
+})(typeof window !== "undefined" ? window : globalThis);

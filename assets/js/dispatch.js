@@ -102,11 +102,7 @@
   function dispatchCutoff(d) {
     d =
       d ||
-      (
-        root.YL_CONTENT ||
-        (typeof globalThis !== "undefined" &&
-          (globalThis.YL_CONTENT || globalThis.window?.YL_CONTENT))
-      )?.site?.dispatch ||
+      (root.YL_CONTENT || globalThis.YL_CONTENT || globalThis.window?.YL_CONTENT)?.site?.dispatch ||
       {};
     var p = (v, max, fb) =>
       v === "" || v == null || typeof v === "boolean" || !isFinite((v = +v)) || v < 0 || v > max

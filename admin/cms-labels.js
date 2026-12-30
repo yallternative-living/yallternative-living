@@ -3696,20 +3696,12 @@
     if (typeof rawBase64 !== "string") return "";
     var clean = rawBase64.replace(/\s+/g, "");
     if (!clean) return "";
-    if (typeof Buffer !== "undefined" && typeof Buffer.from === "function") {
-      return Buffer.from(clean, "base64").toString("utf8");
+    var binary = atob(clean);
+    var bytes = new Uint8Array(binary.length);
+    for (var i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
     }
-    if (typeof atob === "function") {
-      var binary = atob(clean);
-      if (typeof TextDecoder === "function" && typeof Uint8Array === "function") {
-        var bytes = new Uint8Array(binary.length);
-        for (var i = 0; i < binary.length; i++) {
-          bytes[i] = binary.charCodeAt(i);
-        }
-        return new TextDecoder("utf-8").decode(bytes);
-      }
-    }
-    return "";
+    return new TextDecoder("utf-8").decode(bytes);
   }
 
   function parseGitHubContentsJson(contentsData, target) {
