@@ -12,6 +12,7 @@
 const fs = require("fs");
 const path = require("path");
 const { execFileSync } = require("child_process");
+const { stripJsComments } = require("./doc-parity.js");
 
 const RIVAL_LOCKFILES = ["pnpm-lock.yaml", "yarn.lock", "bun.lockb", "bun.lock"];
 
@@ -524,26 +525,6 @@ function runMarkdownDocIntegrity(root, { ok, fail, requireCoreDocs = false } = {
  * Keep empty unless a key genuinely must not appear in `workers/README.md`.
  */
 const DEFAULT_WORKER_ENV_ALLOWLIST = new Set();
-
-/**
- * Strips single-line (`//`) and block (`/* ... *\/`) JS comments while leaving
- * string/template literals intact so prose comments mentioning `env.FOO` do
- * not trigger false positives.
- *
- * @param {string} source
- * @returns {string}
- */
-function stripJsComments(source) {
-  return source.replace(
-    /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\/\/[^\r\n]*|\/\*[\s\S]*?\*\//g,
-    (match) => {
-      if (match.startsWith("//") || match.startsWith("/*")) {
-        return match.replace(/[^\r\n]/g, " ");
-      }
-      return match;
-    }
-  );
-}
 
 /**
  * Recursively lists `.js` files under `dir` (POSIX relative paths from `root`).

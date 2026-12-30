@@ -18,6 +18,7 @@
 const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
+const { stripJsComments: stripCommentsPreserveLines } = require("./lib/doc-parity.js");
 
 const SCRIPTS_DIR = __dirname;
 
@@ -37,59 +38,6 @@ const EXEMPT_SUITES = Object.freeze({
   "translator-script-order.browser.test.js":
     "Script-injection ordering race regression gate (.async = false on dynamically injected translator scripts)."
 });
-
-/**
- * Strip JS line and block comments while preserving newlines so reported line
- * numbers stay accurate and commented-out viewport code cannot satisfy the gate.
- *
- * @param {string} source
- * @returns {string}
- */
-function stripCommentsPreserveLines(source) {
-  let out = "";
-  let i = 0;
-  const len = source.length;
-  let quote = null;
-  while (i < len) {
-    const ch = source[i];
-    const next = source[i + 1];
-    if (quote) {
-      out += ch;
-      if (ch === "\\" && i + 1 < len) {
-        out += source[i + 1];
-        i += 2;
-        continue;
-      }
-      if (ch === quote) quote = null;
-      i++;
-      continue;
-    }
-    if (ch === '"' || ch === "'" || ch === "`") {
-      quote = ch;
-      out += ch;
-      i++;
-      continue;
-    }
-    if (ch === "/" && next === "/") {
-      while (i < len && source[i] !== "\n") {
-        i++;
-      }
-      continue;
-    }
-    if (ch === "/" && next === "*") {
-      i += 2;
-      while (i < len && !(source[i] === "*" && source[i + 1] === "/")) {
-        if (source[i] === "\n") out += "\n";
-        i++;
-      }
-      i += 2;
-      continue;
-    }
-    out += ch;
-    i++;
-  }
-  return out;
-}
 
 /**
  * Checks whether a browser test source file exercises a mobile viewport.
@@ -219,6 +167,21 @@ if (require.main === module) {
       res.covered,
       false,
       `Commented-out mobile viewport must not satisfy guard: ${JSON.stringify(res)}`
+    );
+  });
+
+  test("ignores commented-out mobile viewports after regex literals and inside template expressions", () => {
+    const sample = [
+      "const re = /can(?:'t|not)\\/\\/*/i;",
+      "// await page.setViewport({ width: 390, height: 844, isMobile: true });",
+      "const label = `vp-${/* require('./lib/mobile-viewport.js') */ 'desktop'}`;",
+      "await page.setViewport({ width: 1280, height: 800 });"
+    ].join("\n");
+    const res = inspectMobileViewportCoverage(sample);
+    assert.strictEqual(
+      res.covered,
+      false,
+      `Commented-out mobile viewport after regex literal or inside template expression must not satisfy guard: ${JSON.stringify(res)}`
     );
   });
 

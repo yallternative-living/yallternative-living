@@ -21,60 +21,11 @@ const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { stripJsComments } = require("./lib/doc-parity.js");
 
 const SCRIPTS_DIR = __dirname;
 const ROOT_DIR = path.resolve(SCRIPTS_DIR, "..");
 const SELF_FILE = path.basename(__filename);
-
-/**
- * Strip JS line and block comments while preserving newlines so reported line
- * numbers stay accurate.
- */
-function stripCommentsPreserveLines(source) {
-  let out = "";
-  let i = 0;
-  const len = source.length;
-  let quote = null;
-  while (i < len) {
-    const ch = source[i];
-    const next = source[i + 1];
-    if (quote) {
-      out += ch;
-      if (ch === "\\" && i + 1 < len) {
-        out += source[i + 1];
-        i += 2;
-        continue;
-      }
-      if (ch === quote) quote = null;
-      i++;
-      continue;
-    }
-    if (ch === '"' || ch === "'" || ch === "`") {
-      quote = ch;
-      out += ch;
-      i++;
-      continue;
-    }
-    if (ch === "/" && next === "/") {
-      while (i < len && source[i] !== "\n") {
-        i++;
-      }
-      continue;
-    }
-    if (ch === "/" && next === "*") {
-      i += 2;
-      while (i < len && !(source[i] === "*" && source[i + 1] === "/")) {
-        if (source[i] === "\n") out += "\n";
-        i++;
-      }
-      i += 2;
-      continue;
-    }
-    out += ch;
-    i++;
-  }
-  return out;
-}
 
 /**
  * Explicit allowlist of browser suites permitted to read live assets/data/ or
@@ -529,7 +480,7 @@ const RULES = [
 
 function checkBrowserLiveReadAllowlist(filename, source, allowlist = BROWSER_LIVE_AUDIT_ALLOWLIST) {
   if (!filename.endsWith(".browser.test.js")) return null;
-  const stripped = stripCommentsPreserveLines(source);
+  const stripped = stripJsComments(source);
   const liveReads = detectLiveDataReads(stripped);
   if (liveReads.size === 0 || Object.hasOwn(allowlist, filename)) return null;
   return {
@@ -541,7 +492,7 @@ function checkBrowserLiveReadAllowlist(filename, source, allowlist = BROWSER_LIV
 }
 
 function checkTestSourceForLiveSnapshotPins(source, filename = "<inline>") {
-  const stripped = stripCommentsPreserveLines(source);
+  const stripped = stripJsComments(source);
   const liveReads = detectLiveDataReads(stripped);
   if (liveReads.size === 0) {
     return [];
@@ -591,7 +542,7 @@ function checkTestSourceForLiveSnapshotPins(source, filename = "<inline>") {
  * (e.g. verify-pdp-metadata.js, verify-build-reproducibility.js) stay in sync.
  */
 function loadFixedGateFilenames() {
-  const runnerSrc = stripCommentsPreserveLines(
+  const runnerSrc = stripJsComments(
     fs.readFileSync(path.join(SCRIPTS_DIR, "run-unit-tests.js"), "utf8")
   );
   const blockMatch = runnerSrc.match(/const\s+FIXED_GATES\s*=\s*\[([\s\S]*?)\];/);
@@ -973,7 +924,7 @@ if (require.main === module) {
   });
 
   test("detects products.json in scripts/pdp-merchandising.test.js via productsJsonPath variable", () => {
-    const pdpSrc = stripCommentsPreserveLines(
+    const pdpSrc = stripJsComments(
       fs.readFileSync(path.join(SCRIPTS_DIR, "pdp-merchandising.test.js"), "utf8")
     );
     const reads = detectLiveDataReads(pdpSrc);
@@ -988,9 +939,7 @@ if (require.main === module) {
       "cms-editor-mobile-usability.browser.test.js",
       "cms-new-entry-unsaved-guard.browser.test.js"
     ]) {
-      const src = stripCommentsPreserveLines(
-        fs.readFileSync(path.join(SCRIPTS_DIR, suite), "utf8")
-      );
+      const src = stripJsComments(fs.readFileSync(path.join(SCRIPTS_DIR, suite), "utf8"));
       const reads = detectLiveDataReads(src);
       assert.strictEqual(
         reads.size,
@@ -1049,6 +998,27 @@ if (require.main === module) {
     assert(
       driftIssues.length >= 3,
       `Expected multiple parity drift issues for stale static fixture, got: ${JSON.stringify(driftIssues)}`
+    );
+  });
+
+  test("strips comments after regex literals with unmatched quotes and inside template expressions", () => {
+    const sample = [
+      "const re = /can(?:'t|not)\\/\\/comment/i;",
+      "// const catalog = fs.readFileSync(path.join(ROOT, 'assets/data/products.json'), 'utf8');",
+      "const msg = `status: ${/* fs.readFileSync(path.join(ROOT, 'assets/data/events.json'), 'utf8') */ 'ok'}`;",
+      "/* assert.strictEqual(catalog.products.length, 22); */"
+    ].join("\n");
+    const violation = checkBrowserLiveReadAllowlist("synthetic-regex-tpl.browser.test.js", sample);
+    assert.strictEqual(
+      violation,
+      null,
+      `Commented-out live reads after regex literal or inside template expression must be ignored, got: ${JSON.stringify(violation)}`
+    );
+    const hits = checkTestSourceForLiveSnapshotPins(sample, "synthetic-regex-tpl.test.js");
+    assert.strictEqual(
+      hits.length,
+      0,
+      `Commented-out snapshot pins after regex literal or inside template expression must be ignored, got: ${JSON.stringify(hits)}`
     );
   });
 

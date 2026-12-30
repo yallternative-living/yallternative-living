@@ -8814,18 +8814,6 @@ section("Localization: dictionary coverage");
       });
     }
 
-    function stripCommentsPreserveLines(src) {
-      return src.replace(
-        /'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|`(?:\\.|[^`\\])*`|\/\/[^\n]*|\/\*[\s\S]*?\*\//g,
-        function (match) {
-          if (match.indexOf("//") === 0 || match.indexOf("/*") === 0) {
-            return match.replace(/[^\n]/g, " ");
-          }
-          return match;
-        }
-      );
-    }
-
     function findMatchingParen(src, openIdx) {
       var depth = 0;
       var inStr = null;
@@ -8863,7 +8851,7 @@ section("Localization: dictionary coverage");
       if (relPath === "scripts/qa-check.js") return;
       var raw = fs.readFileSync(filePath, "utf8");
       if (raw.indexOf("i18nVarsAttr") === -1) return;
-      var cleaned = stripCommentsPreserveLines(raw);
+      var cleaned = docParity.stripJsComments(raw);
       var callRe = /\bi18nVarsAttr\s*\(/g;
       var m;
       while ((m = callRe.exec(cleaned)) !== null) {

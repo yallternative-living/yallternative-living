@@ -288,6 +288,43 @@ console.log("\n1. scripts/qa-check.js --hygiene-only fixture tests");
       "exempts explicitly allowlisted Worker env keys in runWorkerConfigHygiene",
       allowlistFailures.join("; ")
     );
+
+    // Regression: regex literals with unmatched quotes/comment tokens, template
+    // expressions containing comments, CRLF line endings, and inline block comments.
+    writeFile(
+      dir,
+      "workers/routes/sample.js",
+      [
+        "export function handler(env) {",
+        "  const re = /can(?:'t|not)\\/\\/*/i;",
+        "  // env.COMMENTED_AFTER_REGEX_VAR",
+        "  const tpl = `ok-${/* env.COMMENTED_IN_TPL_VAR */ env.EXAMPLE_DOCUMENTED_VAR}`;",
+        "  const inline = env/* inline comment */.EXAMPLE_INLINE_VAR;",
+        "  return re.test(tpl) ? inline : '';",
+        "}"
+      ].join("\r\n") + "\r\n"
+    );
+    const collected = repoHygiene.collectWorkerEnvReads(dir);
+    assert(
+      !collected.keys.has("COMMENTED_AFTER_REGEX_VAR"),
+      "ignores commented env.* after regex literal with unmatched quote"
+    );
+    assert(
+      !collected.keys.has("COMMENTED_IN_TPL_VAR"),
+      "ignores commented env.* inside template expression"
+    );
+    assert(
+      collected.keys.has("EXAMPLE_DOCUMENTED_VAR") &&
+        collected.keys.get("EXAMPLE_DOCUMENTED_VAR").includes("workers/routes/sample.js:4"),
+      "collects env.* inside template expression with accurate CRLF line number",
+      JSON.stringify(collected.keys.get("EXAMPLE_DOCUMENTED_VAR"))
+    );
+    assert(
+      collected.keys.has("EXAMPLE_INLINE_VAR") &&
+        collected.keys.get("EXAMPLE_INLINE_VAR").includes("workers/routes/sample.js:5"),
+      "collects env.* across inline block comment with accurate CRLF line number",
+      JSON.stringify(collected.keys.get("EXAMPLE_INLINE_VAR"))
+    );
   } finally {
     cleanup(dir);
   }
