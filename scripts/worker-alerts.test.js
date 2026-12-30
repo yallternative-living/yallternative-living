@@ -552,7 +552,7 @@ async function testWiredWebhook() {
 
 async function testWiredTaxProbe() {
   console.log("\n5b. the sales-tax probe failing open is no longer silent");
-  const checkout = await import("../workers/checkout.js");
+  const checkout = await import("../workers/checkout-internals.js");
   const quiet = console.error;
   console.error = () => {};
   try {

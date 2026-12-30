@@ -1511,9 +1511,13 @@ async function run() {
             };
           });
 
+          const recNameLink = content.querySelector(".quiz-rec-name a");
+          const recNameLinkHeight = recNameLink ? recNameLink.getBoundingClientRect().height : 0;
+
           return {
             vw,
             vh,
+            recNameLinkHeight,
             contentRect: {
               top: Math.round(cr.top),
               bottom: Math.round(cr.bottom),
@@ -1584,6 +1588,13 @@ async function run() {
             ),
           JSON.stringify(metrics && metrics.runnerRows)
         );
+        if (vp.name === "390x844" || vp.name === "640x360") {
+          check(
+            `${vp.name}: .quiz-rec-name a meets 44px minimum touch target height`,
+            !!metrics && metrics.recNameLinkHeight >= 44,
+            `height=${metrics && metrics.recNameLinkHeight}`
+          );
+        }
 
         if (vp.name === "390x844") {
           await page.click("#quizRetakeBtn");
@@ -1598,23 +1609,27 @@ async function run() {
             resetScrollTop === 0,
             `scrollTop=${resetScrollTop}`
           );
-          // Verify Step 4 (.quiz-options-multi) preserves its 2-column compact grid on portrait phones
-          const multiColsPortrait = await page.evaluate(() => {
+          // Verify Step 4 (.quiz-options-multi) preserves its 2-column compact grid and 8px gap on portrait phones
+          const multiPortrait = await page.evaluate(() => {
             const el = document.querySelector("#quiz-step-4 .quiz-options-multi");
-            if (!el) return 0;
+            if (!el) return null;
             const step4 = document.getElementById("quiz-step-4");
             const prevDisplay = step4 ? step4.style.display : "";
             if (step4) step4.style.display = "block";
-            const cols = getComputedStyle(el)
-              .gridTemplateColumns.split(/\s+/)
-              .filter(Boolean).length;
+            const cs = getComputedStyle(el);
+            const cols = cs.gridTemplateColumns.split(/\s+/).filter(Boolean).length;
+            const rowGap = cs.rowGap;
+            const columnGap = cs.columnGap;
             if (step4) step4.style.display = prevDisplay;
-            return cols;
+            return { cols, rowGap, columnGap };
           });
           check(
-            "390x844: Step 4 .quiz-options-multi preserves 2-column grid (not overridden by quiz.css)",
-            multiColsPortrait === 2,
-            `cols=${multiColsPortrait}`
+            "390x844: Step 4 .quiz-options-multi preserves 2-column grid with 8px gap",
+            !!multiPortrait &&
+              multiPortrait.cols === 2 &&
+              multiPortrait.rowGap === "8px" &&
+              multiPortrait.columnGap === "8px",
+            JSON.stringify(multiPortrait)
           );
           await page.click("#close-apothecary-quiz-modal");
           await sleep(100);
@@ -1647,6 +1662,99 @@ async function run() {
           page.__errors.join(" | ")
         );
         await page.browserContext().close();
+      }
+
+      // Step 4 button layout (no clipping, equal heights, 8px allergen gap) in English & Spanish
+      const step4Cases = [
+        { vp: viewports[2], lang: "en" }, // 320x568 en
+        { vp: viewports[1], lang: "en" }, // 360x640 en
+        { vp: viewports[2], lang: "es" }, // 320x568 es
+        { vp: viewports[1], lang: "es" }, // 360x640 es
+        { vp: viewports[3], lang: "en" } // 640x360 landscape en
+      ];
+      for (const tc of step4Cases) {
+        const s4Page = await openShop(browser, base, tc.vp);
+        const langPrefix = tc.lang === "es" ? "lang=es&" : "";
+        await s4Page.goto(
+          `${base}/shop.html?${langPrefix}quiz=daily-soothe.herbal-salve.treat-myself~tree-nuts`,
+          { waitUntil: "networkidle2", timeout: 45000 }
+        );
+        await waitForResult(s4Page);
+        if (tc.lang === "es") {
+          await s4Page.waitForFunction(
+            () =>
+              document.documentElement.lang === "es" ||
+              document.documentElement.getAttribute("data-yl-lang") === "es",
+            { timeout: 10000 }
+          );
+        }
+        await sleep(READ_MS);
+        await s4Page.evaluate(() => {
+          document.getElementById("quizEditAllergensBtn")?.click();
+        });
+        await waitForStep(s4Page, "quiz-step-4");
+        await sleep(200);
+
+        const s4Metrics = await s4Page.evaluate(() => {
+          const step4 = document.getElementById("quiz-step-4");
+          const prev = step4 && step4.querySelector("button.quiz-prev-step");
+          const submit = document.getElementById("quiz-submit-btn");
+          const grid = step4 && step4.querySelector(".quiz-options-multi");
+          if (!prev || !submit || !grid) return null;
+          const pr = prev.getBoundingClientRect();
+          const sr = submit.getBoundingClientRect();
+          const gcs = getComputedStyle(grid);
+          return {
+            prevText: prev.textContent.trim(),
+            submitText: submit.textContent.trim(),
+            prevScrollWidth: prev.scrollWidth,
+            prevClientWidth: prev.clientWidth,
+            submitScrollWidth: submit.scrollWidth,
+            submitClientWidth: submit.clientWidth,
+            prevHeight: Math.round(pr.height * 10) / 10,
+            submitHeight: Math.round(sr.height * 10) / 10,
+            prevTop: Math.round(pr.top * 10) / 10,
+            submitTop: Math.round(sr.top * 10) / 10,
+            rowGap: gcs.rowGap,
+            columnGap: gcs.columnGap
+          };
+        });
+
+        check(
+          `${tc.vp.name} [${tc.lang}]: Step 4 buttons have zero horizontal clipping`,
+          !!s4Metrics &&
+            s4Metrics.prevScrollWidth <= s4Metrics.prevClientWidth &&
+            s4Metrics.submitScrollWidth <= s4Metrics.submitClientWidth,
+          JSON.stringify(s4Metrics)
+        );
+        const sideBySide = !!s4Metrics && Math.abs(s4Metrics.prevTop - s4Metrics.submitTop) <= 1;
+        const stackedCleanly =
+          !!s4Metrics &&
+          s4Metrics.submitTop >= s4Metrics.prevTop + s4Metrics.prevHeight - 1 &&
+          Math.abs(s4Metrics.prevClientWidth - s4Metrics.submitClientWidth) <= 1;
+        check(
+          `${tc.vp.name} [${tc.lang}]: Step 4 buttons are >= 44px and match height side-by-side or stack full-width cleanly`,
+          !!s4Metrics &&
+            s4Metrics.prevHeight >= 44 &&
+            s4Metrics.submitHeight >= 44 &&
+            (sideBySide
+              ? Math.abs(s4Metrics.prevHeight - s4Metrics.submitHeight) <= 1
+              : stackedCleanly),
+          JSON.stringify(s4Metrics)
+        );
+        check(
+          `${tc.vp.name} [${tc.lang}]: Step 4 .quiz-options-multi keeps 8px gap`,
+          !!s4Metrics && s4Metrics.rowGap === "8px" && s4Metrics.columnGap === "8px",
+          JSON.stringify(s4Metrics)
+        );
+        if (tc.vp.name === "640x360") {
+          check(
+            "640x360 [en]: Step 4 buttons fit on a single row in landscape",
+            !!s4Metrics && Math.abs(s4Metrics.prevTop - s4Metrics.submitTop) <= 1,
+            JSON.stringify(s4Metrics)
+          );
+        }
+        await s4Page.browserContext().close();
       }
 
       // Spanish (?lang=es) mobile results smoke check at 360x640

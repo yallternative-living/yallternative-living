@@ -613,7 +613,7 @@
 .orders-loyalty-table th {
   padding: 8px 10px 8px 0;
   text-align: left;
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -714,7 +714,7 @@
 .orders-referral-eyebrow,
 .orders-email-prefs-eyebrow {
   display: block;
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   font-weight: 700;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -941,7 +941,7 @@
 }
 
 .yl-fulfillment-stepper.thank-you-timeline .timeline-sub {
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   color: var(--paper-dim);
   display: block;
 }
@@ -1082,7 +1082,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 36px;
+  min-height: 44px;
   min-width: 56px;
   padding: 4px 12px;
   border-radius: var(--radius-sm);
@@ -1110,7 +1110,7 @@
   white-space: nowrap;
 }
 
-@media (max-width: 540px) {
+@media (max-width: 539px) {
   .yl-stepper-track {
     display: none;
   }
@@ -1126,10 +1126,6 @@
     flex-direction: row;
     text-align: left;
     padding: 0;
-  }
-
-  .yl-copy-btn {
-    min-height: 44px;
   }
 
   .yl-track-btn {
@@ -1472,6 +1468,14 @@
 .orders-gift-edit-textarea {
   resize: vertical;
   min-height: 64px;
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .orders-referral-input,
+  .orders-gift-edit-input,
+  .orders-gift-edit-textarea {
+    font-size: 1rem;
+  }
 }
 
 .orders-gift-edit-input:focus-visible,

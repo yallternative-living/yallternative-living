@@ -11,6 +11,10 @@
   "use strict";
 
   var CLAIMS_ENDPOINT = "/api/orders/claims";
+  var MAX_CLAIM_PHOTOS = 3;
+  var MAX_PHOTO_BYTES = 4 * 1024 * 1024;
+  var MAX_TOTAL_PHOTO_BYTES = 10 * 1024 * 1024;
+  var ALLOWED_PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
   function create(ctx) {
     var el = ctx.el;
@@ -20,16 +24,170 @@
     var shortOrderRef = ctx.api.shortOrderRef;
     var placedOn = ctx.placedOn;
     var paintClaimBadges = ctx.api.paintClaimBadges;
-    var validateClaimPhotos = ctx.api.validateClaimPhotos;
     var showClaimError = ctx.showErr;
     var clearClaimError = ctx.clearErr;
-    var clearClaimFieldErrors = ctx.clearClaimErrs;
     var clearFieldErrorState = ctx.clearFieldErr;
-    var ensureClaimPhotoStatusRegion = ctx.photoStatus;
-    var updatePhotoLabel = ctx.photoLabel;
-    var renderSelectedPhotos = ctx.renderPhotos;
-    var collectSelectedClaimItems = ctx.collectItems;
     var getA11y = ctx.a11y;
+    var focusControl = ctx.focus;
+
+    function formatFileSize(bytes) {
+      var n = Number(bytes) || 0;
+      if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MB";
+      return Math.max(1, Math.round(n / 1024)) + " KB";
+    }
+
+    function validateClaimPhotos(files, claimType) {
+      var list = Array.isArray(files) ? files : [];
+      if ((claimType === "damaged" || claimType === "wrong_item") && list.length === 0) {
+        return tr(
+          "orders.claimPhotoRequired",
+          null,
+          "Please attach at least one photo of the item and packaging for damaged or wrong-item claims."
+        );
+      }
+      if (list.length > MAX_CLAIM_PHOTOS) {
+        return tr(
+          "orders.claimPhotoMaxCount",
+          { max: MAX_CLAIM_PHOTOS },
+          "You can attach up to " + MAX_CLAIM_PHOTOS + " photos per claim."
+        );
+      }
+      var total = 0;
+      for (var i = 0; i < list.length; i++) {
+        var f = list[i];
+        var mime = String((f && f.type) || "")
+          .trim()
+          .toLowerCase();
+        if (ALLOWED_PHOTO_TYPES.indexOf(mime) === -1) {
+          return tr("orders.claimPhotoBadType", null, "Photos must be JPEG, PNG, or WebP images.");
+        }
+        var size = Number(f && f.size) || 0;
+        if (size <= 0) {
+          return tr("orders.claimPhotoEmpty", null, "One of the selected photos is empty.");
+        }
+        if (size > MAX_PHOTO_BYTES) {
+          return tr("orders.claimPhotoTooLarge", null, "Each photo must be 4 MB or smaller.");
+        }
+        total += size;
+        if (total > MAX_TOTAL_PHOTO_BYTES) {
+          return tr(
+            "orders.claimPhotoTotalTooLarge",
+            null,
+            "Total photo size must be 10 MB or smaller."
+          );
+        }
+      }
+      return "";
+    }
+
+    function ensureClaimPhotoStatusRegion(parentEl) {
+      var existing = document.getElementById("ordersClaimPhotoStatus");
+      if (existing) return existing;
+      var photosEl = document.getElementById("ordersClaimPhotos");
+      var parent =
+        parentEl ||
+        (photosEl && photosEl.parentNode) ||
+        document.getElementById("ordersClaimDialog") ||
+        document.body;
+      var a11y = getA11y();
+      if (a11y && a11y.ensureLiveRegion) {
+        return a11y.ensureLiveRegion({
+          id: "ordersClaimPhotoStatus",
+          className: "sr-only",
+          role: "status",
+          live: "polite",
+          atomic: true,
+          parent: parent
+        });
+      }
+      var region = el("span", "sr-only");
+      region.id = "ordersClaimPhotoStatus";
+      region.setAttribute("role", "status");
+      region.setAttribute("aria-live", "polite");
+      region.setAttribute("aria-atomic", "true");
+      if (parent && parent.appendChild) parent.appendChild(region);
+      return region;
+    }
+
+    function clearClaimFieldErrors(itemsList, photoInput) {
+      if (itemsList && itemsList.querySelectorAll) {
+        clearFieldErrorState(
+          itemsList.querySelectorAll('input[type="checkbox"]'),
+          "ordersClaimError"
+        );
+      }
+      if (photoInput) clearFieldErrorState(photoInput, "ordersClaimError");
+    }
+
+    function updatePhotoLabel(labelEl, claimType) {
+      if (!labelEl) return;
+      labelEl.textContent =
+        claimType === "damaged" || claimType === "wrong_item"
+          ? tr(
+              "orders.claimPhotosRequiredLabel",
+              null,
+              "Photos of the item & packaging (required, up to 3)"
+            )
+          : tr("orders.claimPhotosOptionalLabel", null, "Photos (optional, up to 3)");
+    }
+
+    function renderSelectedPhotos(listEl, state) {
+      if (!listEl) return;
+      while (listEl.firstChild) listEl.removeChild(listEl.firstChild);
+      listEl.hidden = !state.files.length;
+      if (!state.files.length) return;
+      var removeText = tr("orders.claimRemovePhoto", null, "Remove");
+      state.files.forEach(function (f, idx) {
+        var fileName = f.name || "Photo " + (idx + 1);
+        var li = el("li", "orders-claim-photo-item");
+        li.appendChild(el("span", "", fileName + " (" + formatFileSize(f.size) + ")"));
+        var removeBtn = el("button", "orders-claim-photo-remove", removeText);
+        removeBtn.type = "button";
+        removeBtn.setAttribute("aria-label", removeText + " " + fileName);
+        removeBtn.addEventListener("click", function () {
+          state.files.splice(idx, 1);
+          renderSelectedPhotos(listEl, state);
+          var photoInput = document.getElementById("ordersClaimPhotos");
+          var statusRegion = ensureClaimPhotoStatusRegion();
+          var msg = "Removed " + fileName;
+          var a11y = getA11y();
+          if (a11y && a11y.handleListRemoval) {
+            a11y.handleListRemoval({
+              listRoot: listEl,
+              itemSelector: ".orders-claim-photo-remove",
+              removedIndex: idx,
+              fallback: photoInput,
+              liveRegion: statusRegion,
+              message: msg
+            });
+          } else {
+            var rem = listEl.querySelectorAll(".orders-claim-photo-remove");
+            focusControl(rem[idx] || rem[idx - 1] || photoInput);
+            if (statusRegion) statusRegion.textContent = msg;
+          }
+        });
+        li.appendChild(removeBtn);
+        listEl.appendChild(li);
+      });
+    }
+
+    function collectSelectedClaimItems(itemsList) {
+      var out = [];
+      if (!itemsList) return out;
+      itemsList.querySelectorAll(".orders-claim-item-row").forEach(function (row) {
+        var cb = row.querySelector('input[type="checkbox"]');
+        if (!cb || !cb.checked) return;
+        var qtySel = row.querySelector("select");
+        out.push({
+          index: Number(row.getAttribute("data-item-index")),
+          productId: row.getAttribute("data-product-id") || "",
+          variant: row.getAttribute("data-variant") || "",
+          name: row.getAttribute("data-item-name") || "",
+          quantity: qtySel ? Number(qtySel.value) || 1 : 1
+        });
+      });
+      return out;
+    }
 
     function submitClaimRequest(formData) {
       var headers = { Accept: "application/json" };
@@ -696,7 +854,14 @@
 
     return {
       openClaimDrawer: openClaimDrawer,
-      closeClaimDrawer: closeClaimDrawer
+      closeClaimDrawer: closeClaimDrawer,
+      formatFileSize: formatFileSize,
+      validateClaimPhotos: validateClaimPhotos,
+      ensureClaimPhotoStatusRegion: ensureClaimPhotoStatusRegion,
+      clearClaimFieldErrors: clearClaimFieldErrors,
+      updatePhotoLabel: updatePhotoLabel,
+      renderSelectedPhotos: renderSelectedPhotos,
+      collectSelectedClaimItems: collectSelectedClaimItems
     };
   }
 

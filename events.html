@@ -48,7 +48,6 @@
      /api/checkout). Leave the marker; build-site-data.js owns what goes in it. -->
 <!--YL:site.umamiPreconnect--><!--/YL:site.umamiPreconnect-->
 <link rel="stylesheet" href="assets/css/styles.css?v=2.0">
-<link rel="stylesheet" href="assets/css/cart.css">
 <link rel="stylesheet" href="assets/css/events.css">
 
 <script>
@@ -315,7 +314,7 @@
       <div class="field">
         <label for="restock-email-input">Email Address <span style="color: var(--crimson);">*</span></label>
         <input type="email" id="restock-email-input" name="email" placeholder="you@example.com" autocomplete="email" required>
-        <span class="field-error" id="restockEmailError" aria-live="assertive" hidden style="color: var(--crimson); font-size: 0.85rem; margin-top: 4px; display: block;"></span>
+        <span class="field-error" id="restockEmailError" aria-live="assertive" hidden style="color: var(--crimson); font-size: 0.85rem; margin-top: 4px;"></span>
       </div>
 
       <button type="submit" id="restockSubmitBtn" class="btn btn-primary btn-block" style="margin-top: 1.25rem;">
@@ -495,6 +494,7 @@
 <script src="assets/js/modules/a11y-focus-live.js?v=2.0" defer></script>
 <script src="assets/js/dispatch.js?v=2.0" defer></script>
 <script src="assets/js/events-engine.js?v=2.0" defer></script>
+<script src="assets/js/countdown-ticker.js?v=2.0" defer></script>
 <script src="assets/js/main.js?v=2.0" defer></script>
 <script src="assets/js/cart.js" defer></script>
 <script src="assets/js/telemetry.js?v=2.0" defer></script>

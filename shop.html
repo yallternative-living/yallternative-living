@@ -53,10 +53,9 @@
 <link rel="preload" as="image" type="image/avif" href="/assets/img-optimized/frankincense-salve.avif" imagesrcset="/assets/img-optimized/frankincense-salve-480.avif 480w, /assets/img-optimized/frankincense-salve-800.avif 800w, /assets/img-optimized/frankincense-salve.avif 1400w" imagesizes="(max-width: 980px) 50vw, 33vw" fetchpriority="high">
 <!-- SHOP_LCP_PRELOAD:END -->
 <link rel="stylesheet" href="assets/css/styles.css?v=2.0">
-<link rel="stylesheet" href="assets/css/cart.css">
 <link rel="stylesheet" href="assets/css/shop.css">
-<link rel="stylesheet" href="assets/css/quiz.css">
 <link rel="stylesheet" href="assets/css/gift-card.css">
+<link rel="stylesheet" href="assets/css/ugc.css">
 
 <script>
   // No-flash theme init: runs before paint, before main.js.
@@ -1069,7 +1068,7 @@
     <div class="gift-modal-header">
       <h2 id="giftCardModalTitle">Digital Gift Cards</h2>
       <p class="muted" style="margin-top: 4px;">Can't decide what they'd love? Let them pick. Emailed straight to them, stacks with promo codes, and works on anything in the shop except other gift cards.</p>
-      <div class="gift-modal-tabs" role="tablist" aria-label="Gift card mode" style="display: flex; gap: 8px; justify-content: center; margin-top: 14px;">
+      <div class="gift-modal-tabs" role="tablist" aria-label="Gift card mode" style="display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 14px;">
         <button type="button" class="btn btn-sm btn-primary active" id="tabPurchaseGiftCard" role="tab" aria-selected="true" aria-controls="giftCardPurchasePanel" tabindex="0" style="border-radius: 20px;">Purchase Card</button>
         <button type="button" class="btn btn-sm btn-outline" id="tabCheckGiftCardBalance" role="tab" aria-selected="false" aria-controls="giftCardBalancePanel" tabindex="-1" style="border-radius: 20px;">Check Balance</button>
       </div>
@@ -1200,7 +1199,7 @@
       <div class="shop-cta-actions">
         <div class="shop-cta-btn-row">
           <a class="btn btn-primary" href="contact.html?topic=wholesale">Request a Wholesale or Custom Quote</a>
-          <a class="btn btn-outline" href="mailto:wholesale@yallternativeliving.com?subject=Wholesale%20or%20Custom%20Order%20Inquiry">Email wholesale@yallternativeliving.com</a>
+          <a class="btn btn-outline" data-i18n="contact.emailWholesale" href="mailto:wholesale@yallternativeliving.com?subject=Wholesale%20or%20Custom%20Order%20Inquiry">Email wholesale@<wbr>yallternativeliving.com</a>
         </div>
         <p class="shop-cta-secondary">Prefer to skip the back-and-forth? Everything above is ready to buy right now.</p>
       </div>
@@ -1335,7 +1334,7 @@
       <div class="field">
         <label for="restock-email-input">Email Address <span style="color: var(--crimson);">*</span></label>
         <input type="email" id="restock-email-input" name="email" placeholder="you@example.com" autocomplete="email" required>
-        <span class="field-error" id="restockEmailError" aria-live="assertive" hidden style="color: var(--crimson); font-size: 0.85rem; margin-top: 4px; display: block;"></span>
+        <span class="field-error" id="restockEmailError" aria-live="assertive" hidden style="color: var(--crimson); font-size: 0.85rem; margin-top: 4px;"></span>
       </div>
 
       <button type="submit" id="restockSubmitBtn" class="btn btn-primary btn-block" style="margin-top: 1.25rem;">
@@ -1522,6 +1521,9 @@
 <script src="assets/js/dispatch.js?v=2.0" defer></script>
 <script src="assets/js/product-compare.js?v=2.0" defer></script>
 <script src="assets/js/shop-filters.js?v=2.0" defer></script>
+<script src="assets/js/shop-bundles.js?v=2.0" defer></script>
+<script src="assets/js/countdown-ticker.js?v=2.0" defer></script>
+<script src="assets/js/ugc-feed.js?v=2.0" defer></script>
 <script src="assets/js/main.js?v=2.0" defer></script>
 <script src="assets/js/cart.js" defer></script>
 <script src="assets/js/telemetry.js?v=2.0" defer></script>

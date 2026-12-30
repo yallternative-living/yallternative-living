@@ -75,7 +75,7 @@
     {
       "key": "box.anOption",
       "text": "an option",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-bundles.js",
       "verify": [
         "an option"
       ]
@@ -154,7 +154,7 @@
     {
       "key": "box.needsChoice",
       "text": "This set needs a choice before it can go in the cart.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-bundles.js",
       "verify": [
         "This set needs a choice before it can go in the cart."
       ]
@@ -162,7 +162,7 @@
     {
       "key": "box.needsChoiceEach",
       "text": "This set needs a choice for each of these before it can go in the cart.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-bundles.js",
       "verify": [
         "This set needs a choice for each of these before it can go in the cart."
       ]
@@ -328,7 +328,7 @@
     {
       "key": "cart.err_custom_box_disabled",
       "text": "Custom boxes are not enabled.",
-      "source": "workers/checkout.js",
+      "source": "workers/checkout-internals.js",
       "verify": [
         "custom_box_disabled"
       ]
@@ -336,7 +336,7 @@
     {
       "key": "cart.err_custom_box_empty",
       "text": "Custom box is empty.",
-      "source": "workers/checkout.js",
+      "source": "workers/checkout-internals.js",
       "verify": [
         "custom_box_empty"
       ]
@@ -451,7 +451,7 @@
     {
       "key": "cart.err_gift_card_invalid_email",
       "text": "Please enter a valid email address for your gift card recipient.",
-      "source": "workers/checkout.js",
+      "source": "workers/checkout-internals.js",
       "verify": [
         "gift_card_invalid_email"
       ]
@@ -645,7 +645,7 @@
     {
       "key": "cart.giftCardCode",
       "text": "Gift card code",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-drawer.js",
       "verify": [
         "Gift card code"
       ]
@@ -653,7 +653,7 @@
     {
       "key": "cart.giftCardConflict",
       "text": "That gift card balance changed; please re-apply it.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-checkout.js",
       "verify": [
         "That gift card balance changed; please re-apply it."
       ]
@@ -679,7 +679,7 @@
     {
       "key": "cart.giftCardEnterCode",
       "text": "Please enter a gift card code.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-checkout.js",
       "verify": [
         "Please enter a gift card code."
       ]
@@ -687,7 +687,7 @@
     {
       "key": "cart.giftCardNotFoundShort",
       "text": "Gift card code not found or exhausted.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-checkout.js",
       "verify": [
         "Gift card code not found or exhausted."
       ]
@@ -779,7 +779,7 @@
     {
       "key": "cart.milestoneAllUnlockedShipping",
       "text": "🎉 All perks unlocked! Free Shipping!",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-milestones.js",
       "verify": [
         "cart.milestoneAllUnlockedShipping"
       ],
@@ -912,7 +912,7 @@
     {
       "key": "cart.pickupSelected",
       "text": "Local Market Pick-up Selected ($0 Shipping)",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-milestones.js",
       "verify": [
         "cart.pickupSelected"
       ],
@@ -1576,7 +1576,7 @@
     {
       "key": "form.emailInstead",
       "text": "That didn't go through. Please email us instead:",
-      "source": "assets/js/main.js",
+      "source": "assets/js/restock-modal.js",
       "verify": [
         "That didn't go through. Please email us instead:"
       ],
@@ -1733,7 +1733,7 @@
     {
       "key": "home.day",
       "text": "Day,",
-      "source": "assets/js/main.js",
+      "source": "assets/js/countdown-ticker.js",
       "verify": [
         "\"Day\"",
         "\", \""
@@ -1743,7 +1743,7 @@
     {
       "key": "home.days",
       "text": "Days,",
-      "source": "assets/js/main.js",
+      "source": "assets/js/countdown-ticker.js",
       "verify": [
         "Days,"
       ],
@@ -1752,7 +1752,7 @@
     {
       "key": "home.happeningNow",
       "text": "HAPPENING NOW:",
-      "source": "assets/js/main.js",
+      "source": "assets/js/countdown-ticker.js",
       "verify": [
         "home.happeningNow"
       ],
@@ -1761,7 +1761,7 @@
     {
       "key": "home.hour",
       "text": "Hour,",
-      "source": "assets/js/main.js",
+      "source": "assets/js/countdown-ticker.js",
       "verify": [
         "\"Hour\"",
         "\", \""
@@ -1771,7 +1771,7 @@
     {
       "key": "home.hourUntil",
       "text": "Hour until",
-      "source": "assets/js/main.js",
+      "source": "assets/js/countdown-ticker.js",
       "verify": [
         "\"Hour\"",
         "\" until \""
@@ -1781,7 +1781,7 @@
     {
       "key": "home.hours",
       "text": "Hours,",
-      "source": "assets/js/main.js",
+      "source": "assets/js/countdown-ticker.js",
       "verify": [
         "\"Hours\"",
         "\", \""
@@ -1791,7 +1791,7 @@
     {
       "key": "home.hoursUntil",
       "text": "Hours until",
-      "source": "assets/js/main.js",
+      "source": "assets/js/countdown-ticker.js",
       "verify": [
         "Hours until"
       ],
@@ -1800,7 +1800,7 @@
     {
       "key": "home.lessThanAMinuteUntil",
       "text": "Less than a minute until",
-      "source": "assets/js/main.js",
+      "source": "assets/js/countdown-ticker.js",
       "verify": [
         "Less than a minute until "
       ],
@@ -1809,7 +1809,7 @@
     {
       "key": "home.minUntil",
       "text": "Min until",
-      "source": "assets/js/main.js",
+      "source": "assets/js/countdown-ticker.js",
       "verify": [
         "\"Min\"",
         "\" until \""
@@ -1819,7 +1819,7 @@
     {
       "key": "home.minsUntil",
       "text": "Mins until",
-      "source": "assets/js/main.js",
+      "source": "assets/js/countdown-ticker.js",
       "verify": [
         "\"Mins\"",
         "\" until \""
@@ -1829,7 +1829,7 @@
     {
       "key": "home.nextWorkshop",
       "text": "NEXT WORKSHOP:",
-      "source": "assets/js/main.js",
+      "source": "assets/js/countdown-ticker.js",
       "verify": [
         "home.nextWorkshop"
       ],
@@ -2170,7 +2170,7 @@
     {
       "key": "orders.changeErrCity",
       "text": "Please enter a city for your updated shipping address.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-change-request.js",
       "verify": [
         "Please enter a city for your updated shipping address."
       ],
@@ -2179,7 +2179,7 @@
     {
       "key": "orders.changeErrState",
       "text": "Please select a US state.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-change-request.js",
       "verify": [
         "Please select a US state."
       ],
@@ -2188,7 +2188,7 @@
     {
       "key": "orders.changeErrStreet",
       "text": "Please enter a street address for your updated shipping address.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-change-request.js",
       "verify": [
         "Please enter a street address for your updated shipping address."
       ],
@@ -2197,7 +2197,7 @@
     {
       "key": "orders.changeErrZip",
       "text": "Please enter a valid 5-digit US ZIP code (or ZIP+4).",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-change-request.js",
       "verify": [
         "Please enter a valid 5-digit US ZIP code (or ZIP+4)."
       ],
@@ -2206,7 +2206,7 @@
     {
       "key": "orders.changeFailed",
       "text": "We couldn't submit your request right now. Please try again or email orders@yallternativeliving.com.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-change-request.js",
       "verify": [
         "We couldn't submit your request right now. Please try again or email orders@yallternativeliving.com."
       ],
@@ -2341,7 +2341,7 @@
     {
       "key": "orders.changeSubmitting",
       "text": "Submitting request…",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-change-request.js",
       "verify": [
         "Submitting request…"
       ],
@@ -2458,7 +2458,7 @@
     {
       "key": "orders.claimNotesLabel",
       "text": "Details (optional)",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Details (optional)"
       ],
@@ -2521,7 +2521,7 @@
     {
       "key": "orders.claimPhotoBadType",
       "text": "Photos must be JPEG, PNG, or WebP images.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Photos must be JPEG, PNG, or WebP images."
       ],
@@ -2530,7 +2530,7 @@
     {
       "key": "orders.claimPhotoEmpty",
       "text": "One of the selected photos is empty.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "One of the selected photos is empty."
       ],
@@ -2539,7 +2539,7 @@
     {
       "key": "orders.claimPhotoMaxCount",
       "text": "You can attach up to {max} photos per claim.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "orders.claimPhotoMaxCount"
       ],
@@ -2548,7 +2548,7 @@
     {
       "key": "orders.claimPhotoRequired",
       "text": "Please attach at least one photo of the item and packaging for damaged or wrong-item claims.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Please attach at least one photo of the item and packaging for damaged or wrong-item claims."
       ],
@@ -2557,7 +2557,7 @@
     {
       "key": "orders.claimPhotoTooLarge",
       "text": "Each photo must be 4 MB or smaller.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Each photo must be 4 MB or smaller."
       ],
@@ -2566,7 +2566,7 @@
     {
       "key": "orders.claimPhotoTotalTooLarge",
       "text": "Total photo size must be 10 MB or smaller.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Total photo size must be 10 MB or smaller."
       ],
@@ -2593,7 +2593,7 @@
     {
       "key": "orders.claimPhotosOptionalLabel",
       "text": "Photos (optional, up to 3)",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Photos (optional, up to 3)"
       ],
@@ -2602,7 +2602,7 @@
     {
       "key": "orders.claimPhotosRequiredLabel",
       "text": "Photos of the item & packaging (required, up to 3)",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Photos of the item & packaging (required, up to 3)"
       ],
@@ -2611,7 +2611,7 @@
     {
       "key": "orders.claimQty",
       "text": "Qty:",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Qty:"
       ],
@@ -2629,7 +2629,7 @@
     {
       "key": "orders.claimRemovePhoto",
       "text": "Remove",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Remove"
       ],
@@ -2665,7 +2665,7 @@
     {
       "key": "orders.claimResolutionLabel",
       "text": "Preferred resolution",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Preferred resolution"
       ],
@@ -2701,7 +2701,7 @@
     {
       "key": "orders.claimSelectItem",
       "text": "Please select at least one item from this order.",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "Please select at least one item from this order."
       ],
@@ -2782,7 +2782,7 @@
     {
       "key": "orders.claimTypeLabel",
       "text": "What happened?",
-      "source": "assets/js/orders.js",
+      "source": "assets/js/orders-claim-drawer.js",
       "verify": [
         "What happened?"
       ],
@@ -3798,7 +3798,7 @@
     {
       "key": "search.medicalInviteDrySkin",
       "text": "If you're looking for something kind to dry, rough skin,",
-      "source": "assets/js/main.js",
+      "source": "assets/js/medical-query-router.js",
       "verify": [
         "If you're looking for something kind to dry, rough skin, ",
         "search.medicalInviteDrySkin"
@@ -3808,7 +3808,7 @@
     {
       "key": "search.medicalInviteOutdoor",
       "text": "If you're looking for something kind to porch nights and trail days,",
-      "source": "assets/js/main.js",
+      "source": "assets/js/medical-query-router.js",
       "verify": [
         "If you're looking for something kind to porch nights and trail days, ",
         "search.medicalInviteOutdoor"
@@ -3818,7 +3818,7 @@
     {
       "key": "search.medicalInviteSleep",
       "text": "If you're looking for something kind to a wind-down evening,",
-      "source": "assets/js/main.js",
+      "source": "assets/js/medical-query-router.js",
       "verify": [
         "If you're looking for something kind to a wind-down evening, ",
         "search.medicalInviteSleep"
@@ -3828,7 +3828,7 @@
     {
       "key": "search.medicalInviteSoreMuscles",
       "text": "If you're looking for something kind to a body that worked hard today,",
-      "source": "assets/js/main.js",
+      "source": "assets/js/medical-query-router.js",
       "verify": [
         "If you're looking for something kind to a body that worked hard today, ",
         "search.medicalInviteSoreMuscles"
@@ -3838,7 +3838,7 @@
     {
       "key": "search.medicalNoteLede",
       "text": "We make comfort products, not medicines — nothing here is meant to diagnose, treat, cure or prevent anything.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/medical-query-router.js",
       "verify": [
         "We make comfort products, not medicines",
         "nothing here is meant to diagnose, treat, cure or prevent anything.",
@@ -3849,7 +3849,7 @@
     {
       "key": "search.medicalStartHere",
       "text": "start here",
-      "source": "assets/js/main.js",
+      "source": "assets/js/medical-query-router.js",
       "verify": [
         "data-i18n=\"search.medicalStartHere\"",
         ">start here</a>"
@@ -3876,7 +3876,7 @@
     {
       "key": "shop.addSetToCart",
       "text": "Add Set to Cart",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-bundles.js",
       "verify": [
         "Add Set to Cart"
       ]
@@ -4722,7 +4722,7 @@
     {
       "key": "tpl.bundleMissingOption",
       "text": "Choose {option} before adding this set.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-bundles.js",
       "verify": [
         "tpl.bundleMissingOption"
       ]
@@ -4738,7 +4738,7 @@
     {
       "key": "tpl.bundleVariantLabel",
       "text": "{product} — {variant}",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-bundles.js",
       "verify": [
         "tpl.bundleVariantLabel"
       ],
@@ -5170,7 +5170,7 @@
     {
       "key": "tpl.err_box_invalid_choice",
       "text": "\"{key}\" is not a choice this box needs.",
-      "source": "workers/checkout.js",
+      "source": "workers/checkout-internals.js",
       "verify": [
         "box_invalid_choice"
       ]
@@ -5178,7 +5178,7 @@
     {
       "key": "tpl.err_box_member_sold_out",
       "text": "{product} ({variant}) is sold out, so the box can't be made up that way.",
-      "source": "workers/checkout.js",
+      "source": "workers/checkout-internals.js",
       "verify": [
         "box_member_sold_out"
       ]
@@ -5186,7 +5186,7 @@
     {
       "key": "tpl.err_box_missing_choice",
       "text": "Please choose a {variant} for the {product} in your box.",
-      "source": "workers/checkout.js",
+      "source": "workers/checkout-internals.js",
       "verify": [
         "box_missing_choice"
       ]
@@ -5194,7 +5194,7 @@
     {
       "key": "tpl.err_box_unavailable_choice",
       "text": "That {variant} of the {product} can't go in a box.",
-      "source": "workers/checkout.js",
+      "source": "workers/checkout-internals.js",
       "verify": [
         "box_unavailable_choice"
       ]
@@ -5242,7 +5242,7 @@
     {
       "key": "tpl.err_custom_box_count",
       "text": "A custom box must contain between {min} and {max} items.",
-      "source": "workers/checkout.js",
+      "source": "workers/checkout-internals.js",
       "verify": [
         "custom_box_count"
       ]
@@ -5250,7 +5250,7 @@
     {
       "key": "tpl.err_custom_box_not_eligible",
       "text": "Not eligible for a custom box: {item}",
-      "source": "workers/checkout.js",
+      "source": "workers/checkout-internals.js",
       "verify": [
         "custom_box_not_eligible"
       ]
@@ -5258,7 +5258,7 @@
     {
       "key": "tpl.err_custom_box_product_not_found",
       "text": "Product not found in box: {item}",
-      "source": "workers/checkout.js",
+      "source": "workers/checkout-internals.js",
       "verify": [
         "custom_box_product_not_found"
       ]
@@ -5411,7 +5411,7 @@
     {
       "key": "tpl.milestoneAllUnlocked",
       "text": "🎉 All perks unlocked! Free Shipping + {rewards}!",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-milestones.js",
       "verify": [
         "tpl.milestoneAllUnlocked"
       ],
@@ -5420,7 +5420,7 @@
     {
       "key": "tpl.milestoneFirst",
       "text": "Add {amount} for {reward}!",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-milestones.js",
       "verify": [
         "tpl.milestoneFirst"
       ],
@@ -5429,7 +5429,7 @@
     {
       "key": "tpl.milestoneNext",
       "text": "Add {amount} more to unlock a {reward}!",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-milestones.js",
       "verify": [
         "tpl.milestoneNext"
       ],
@@ -5438,7 +5438,7 @@
     {
       "key": "tpl.milestoneSingleUnlocked",
       "text": "🎉 You've unlocked {reward}!",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/cart-milestones.js",
       "verify": [
         "tpl.milestoneSingleUnlocked"
       ],
@@ -6158,7 +6158,7 @@
     {
       "key": "tpl.ugcPostContext",
       "text": " by {handle} (opens in new tab)",
-      "source": "assets/js/main.js",
+      "source": "assets/js/ugc-feed.js",
       "verify": [
         "tpl.ugcPostContext"
       ],
@@ -6211,7 +6211,7 @@
     {
       "key": "tpl.wishSavedItem",
       "text": "Saved {product} to your list.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/wishlist-drawer.js",
       "verify": [
         "tpl.wishSavedItem"
       ]
@@ -6473,7 +6473,7 @@
     {
       "key": "wish.restoredList",
       "text": "Restored your saved list.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/wishlist-drawer.js",
       "verify": [
         "wish.restoredList"
       ]
@@ -6481,7 +6481,7 @@
     {
       "key": "wish.save",
       "text": "Save",
-      "source": "assets/js/main.js",
+      "source": "assets/js/wishlist-drawer.js",
       "verify": [
         "wish.save"
       ]
@@ -6497,7 +6497,7 @@
     {
       "key": "wish.savedItemFallback",
       "text": "Saved item to your list.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/wishlist-drawer.js",
       "verify": [
         "wish.savedItemFallback"
       ]
@@ -7110,7 +7110,7 @@
     {
       "key": "cart.loyaltyAuthRequired",
       "text": "Open your orders link to redeem Alt-Points.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/loyalty-drawer.js",
       "verify": [
         "cart.loyaltyAuthRequired"
       ],
@@ -7196,6 +7196,16 @@
         "tpl.cartLoyaltyPointsToGo"
       ],
       "note": "loyalty vault 2026-12-26"
+    },
+    {
+      "key": "contact.emailWholesale",
+      "text": "Email wholesale@yallternativeliving.com",
+      "source": "shop.html",
+      "verify": [
+        "data-i18n=\"contact.emailWholesale\"",
+        "Email wholesale@<wbr>yallternativeliving.com"
+      ],
+      "note": "shop.html wholesale CTA button splits email with <wbr> and uses data-i18n"
     }
   ]
 }

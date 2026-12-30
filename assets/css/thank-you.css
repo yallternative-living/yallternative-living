@@ -195,7 +195,7 @@
   text-align: left;
 }
 .session-label {
-  font-size: 0.7rem;
+  font-size: var(--font-size-micro);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--paper-dim);
@@ -347,6 +347,11 @@
   color: var(--paper);
   font-weight: 600;
 }
+@media (max-width: 767px), (pointer: coarse) {
+  .thank-you-referral-input {
+    font-size: 1rem;
+  }
+}
 @media (max-width: 720px) {
   .thank-you-referral-card {
     padding: 22px 20px;
@@ -419,7 +424,7 @@
 }
 .pickup-card-label {
   display: block;
-  font-size: 0.7rem;
+  font-size: var(--font-size-micro);
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--whiskey);
@@ -534,7 +539,7 @@
   color: var(--paper);
 }
 .thank-you-timeline .timeline-sub {
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   color: var(--paper-dim);
   display: block;
 }
@@ -681,4 +686,52 @@
   text-overflow: clip;
   overflow-wrap: anywhere;
   word-break: break-all;
+}
+
+/* =============== POST-PURCHASE REVIEW PROMPT =============== */
+.review-prompt-section {
+  padding: 64px 0;
+  background: var(--ink-2);
+  border-top: 1px solid var(--hide);
+  border-bottom: 1px solid var(--hide);
+}
+
+.review-prompt-card {
+  background: var(--ink-3);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+  padding: 44px 36px;
+  max-width: 720px;
+  margin: 0 auto;
+  text-align: center;
+  box-shadow: var(--shadow);
+  transition:
+    transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1),
+    border-color 0.3s ease,
+    box-shadow 0.3s ease;
+}
+
+.review-prompt-card:hover {
+  border-color: var(--whiskey-dim);
+}
+
+.review-prompt-card h2 {
+  font-family: var(--font-display);
+  font-size: clamp(1.6rem, 3vw, 2.2rem);
+  margin-bottom: 12px;
+  color: var(--paper);
+}
+
+.review-prompt-card p {
+  color: var(--paper-dim);
+  font-size: 1rem;
+  line-height: 1.6;
+  max-width: 560px;
+  margin: 0 auto 28px;
+}
+
+@media (max-width: 600px) {
+  .review-prompt-card {
+    padding: 32px 20px;
+  }
 }

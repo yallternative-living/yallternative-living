@@ -102,7 +102,7 @@
 
 .recently-viewed-cat {
   display: inline-block;
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.06em;
@@ -156,7 +156,7 @@
 
 .recently-viewed-foot .variant-select-label {
   margin-bottom: 4px;
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
 }
 
 .recently-viewed-foot .pdp-variant-option {
@@ -177,17 +177,21 @@
   color: var(--paper);
 }
 
+.recently-viewed-foot .btn,
 .recently-viewed-foot .recently-viewed-btn,
 .recently-viewed-foot .yl-notify-toggle {
   flex: 1 1 100%;
   width: 100%;
   font-size: 0.78rem;
-  padding: 6px 10px;
+  line-height: 1.25;
+  padding: 8px 10px;
   min-height: 44px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   text-align: center;
+  white-space: normal;
+  text-wrap: balance;
 }
 
 @media (max-width: 600px) {
@@ -205,15 +209,12 @@
     min-width: 44px;
     min-height: 44px;
     padding: 3px 8px;
-    font-size: var(--font-size-micro-mobile, 0.75rem);
   }
-  .recently-viewed-foot .pdp-variant-option small {
-    font-size: var(--font-size-micro-mobile, 0.75rem);
-  }
+  .recently-viewed-foot .btn,
   .recently-viewed-foot .recently-viewed-btn,
   .recently-viewed-foot .yl-notify-toggle {
     min-height: 44px;
     font-size: 0.75rem;
-    padding: 6px 8px;
+    padding: 8px 8px;
   }
 }

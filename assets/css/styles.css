@@ -70,8 +70,13 @@
 
   /* Shared minimum touch-target size (WCAG 2.2 SC 2.5.5 Enhanced) */
   --touch-target-min: 44px;
-  /* Shared mobile micro-label legibility floor (12px at 16px root) */
-  --font-size-micro-mobile: 0.75rem;
+  /* Shared minimum inter-target touch gap (WCAG 2.2 SC 2.5.8 / Material 8px) */
+  --touch-target-gap: 8px;
+  /* Shared micro-label legibility floor (12px at 16px root) */
+  --font-size-micro: 0.75rem;
+  --font-size-micro-mobile: var(--font-size-micro);
+  /* Shared desktop reading measure for short- and mid-form prose blocks */
+  --prose-measure: 68ch;
 }
 
 :root[data-theme="light"] {
@@ -379,6 +384,9 @@ img {
   height: auto;
   display: block;
 }
+[hidden] {
+  display: none !important;
+}
 a {
   color: inherit;
   text-decoration: none;
@@ -445,10 +453,11 @@ p {
   font-family: var(--font-body);
   text-transform: uppercase;
   letter-spacing: 0.18em;
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   font-weight: 600;
   color: var(--whiskey);
   flex-wrap: wrap;
+  text-wrap: balance;
 }
 
 .container {
@@ -687,6 +696,10 @@ section {
     padding: 10px 14px;
     gap: 8px;
   }
+  @media (max-width: 410px) {
+    padding-inline: 10px;
+    gap: 6px;
+  }
   @media (max-width: 360px) {
     padding: 8px 10px;
     gap: 6px;
@@ -702,6 +715,9 @@ section {
 
   @media (max-width: 600px) {
     gap: 6px;
+  }
+  @media (max-width: 410px) {
+    gap: 4px;
   }
 
   /* The two logos are <picture> elements now (AVIF/WebP variants over a PNG
@@ -800,12 +816,12 @@ section {
     @media (max-width: 480px) {
       font-size: 0.95rem;
     }
-    /* 366-389px (iPhone SE, 12/13 mini, most small Androids): the name fits
-       beside the four header controls at 14px, with 13px to spare at 375.
-       It used to be hidden below 390px, leaving a 32px deer as the only
-       brand on the most common small phones. */
-    @media (max-width: 389px) {
-      font-size: 0.875rem;
+    /* 370-410px (iPhone SE, 12/13/14/15, most small Androids): compact
+       sizing keeps the full wordmark unclipped beside the 44px .nav-cta
+       controls spaced at var(--touch-target-gap). */
+    @media (max-width: 410px) {
+      font-size: 0.8125rem;
+      letter-spacing: 0.01em;
     }
     /* Below 370px there is no room for it at any legible size, so the logo
        mark carries the brand. (365 left it clipped to "Y'allternati…" from
@@ -1042,7 +1058,7 @@ section {
    that border too and dropping it outright would have darkened the divider.
    --paper-dim itself is untouched: it is used in ~40 other places. */
 .nav-secondary-heading {
-  font-size: 0.7rem;
+  font-size: var(--font-size-micro);
   letter-spacing: 0.14em;
   text-transform: uppercase;
   font-weight: 700;
@@ -1112,7 +1128,7 @@ section {
   flex-shrink: 0;
 
   @media (max-width: 600px) {
-    gap: 2px;
+    gap: var(--touch-target-gap);
   }
 
   & > * {
@@ -1233,7 +1249,7 @@ section {
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 0.7rem;
+    font-size: var(--font-size-micro);
     transition:
       transform 0.25s ease,
       background 0.25s ease;
@@ -1437,7 +1453,7 @@ section {
   align-items: center;
   justify-content: center;
   line-height: 1;
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   letter-spacing: 0.14em;
   text-transform: uppercase;
   font-weight: 600;
@@ -1675,11 +1691,18 @@ section {
     margin-bottom: 14px;
   }
 
+  & > p {
+    max-width: var(--prose-measure);
+  }
+
   &.center {
     text-align: center;
     margin: 0 auto 48px;
     & .eyebrow {
       justify-content: center;
+    }
+    & > p {
+      margin-inline: auto;
     }
   }
 }
@@ -1691,10 +1714,10 @@ section {
 }
 
 .grid-3 {
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 
   @container (max-width:980px) {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   @container (max-width:600px) {
     grid-template-columns: 1fr;
@@ -1879,7 +1902,7 @@ section {
   border-radius: 20px;
   background: #14100e;
   color: #fff;
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   font-weight: 700;
   line-height: 1.25;
   letter-spacing: 0.06em;
@@ -2023,7 +2046,7 @@ section {
 }
 
 .card-cat {
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   text-transform: uppercase;
   letter-spacing: 0.14em;
   color: var(--whiskey);
@@ -2061,7 +2084,7 @@ section {
 
 .stock-badge {
   display: inline-block;
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -2417,7 +2440,7 @@ section {
     }
     & .variant-select-label {
       margin-bottom: 3px;
-      font-size: 0.68rem;
+      font-size: var(--font-size-micro);
     }
     & .pdp-variant-option {
       padding: 4px 11px;
@@ -2477,13 +2500,12 @@ section {
       --sx: 0.858rem;
     }
     & .card-rating-count {
-      font-size: 0.7rem;
+      font-size: var(--font-size-micro);
     }
     & .tag-pills {
       margin-top: 0;
     }
     & .tag-pill {
-      font-size: var(--font-size-micro-mobile, 0.75rem);
       letter-spacing: 0.02em;
       line-height: 1.25;
       padding: 3px 8px 3px 6px;
@@ -2521,7 +2543,7 @@ section {
       max-width: calc(100% - 56px);
       padding: 3px 6px;
       border-radius: 12px;
-      font-size: 0.6875rem;
+      font-size: var(--font-size-micro);
       line-height: 1.2;
       letter-spacing: 0;
       text-transform: none;
@@ -2539,12 +2561,15 @@ section {
 }
 
 @container (max-width: 340px) {
+  :is(#shopGrid, #featuredGrid) > .card[data-id] .wish-btn {
+    right: 4px;
+  }
   :is(#shopGrid, #featuredGrid) > .card[data-id] .card-flag {
-    left: 5px;
-    max-width: calc(100% - 55px);
-    padding: 3px 4px;
-    font-size: 0.625rem;
-    letter-spacing: -0.02em;
+    left: 3px;
+    max-width: calc(100% - 51px);
+    padding: 3px 3px;
+    font-weight: 600;
+    letter-spacing: -0.04em;
   }
 }
 
@@ -2562,7 +2587,7 @@ section {
   display: block;
   width: 100%;
   margin-bottom: 6px;
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   font-weight: 600;
@@ -2603,8 +2628,9 @@ section {
   & h2 {
     margin-bottom: 0.3em;
   }
-  & p {
-    max-width: 72ch;
+  & p,
+  & .lede {
+    max-width: var(--prose-measure);
     margin: 0 auto 28px;
   }
 }
@@ -2749,7 +2775,7 @@ section {
      heading beside it, which was already h3. */
   & h3 {
     font-family: var(--font-body);
-    font-size: 0.72rem;
+    font-size: var(--font-size-micro);
     text-transform: uppercase;
     letter-spacing: 0.16em;
     color: var(--whiskey);
@@ -2848,10 +2874,10 @@ section {
    just barely over the AA floor (~4.52:1), too close for comfort. Plain
    --paper-dim alone clears it with real margin in both themes. */
 .footer-disclaimer {
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   color: var(--paper-dim);
   margin: 0 0 16px;
-  max-width: 100%;
+  max-width: var(--prose-measure);
 }
 
 .footer-bottom {
@@ -2987,9 +3013,10 @@ section {
     & h3 {
       margin-bottom: 0.25em;
     }
-    & p {
+    & > p {
       margin: 0;
       font-size: 0.9rem;
+      max-width: var(--prose-measure);
     }
   }
 
@@ -3072,10 +3099,8 @@ section {
     transition: color 0.25s ease;
   }
 
-  @media (max-width: 1024px), (pointer: coarse) {
-    & label small.muted {
-      font-size: var(--font-size-micro-mobile, 0.75rem);
-    }
+  & label small.muted {
+    font-size: var(--font-size-micro);
   }
 
   & input,
@@ -3566,7 +3591,7 @@ section {
   position: absolute;
   top: -6px;
   right: -6px;
-  font-size: 0.65rem;
+  font-size: var(--font-size-micro);
   font-weight: 700;
   min-width: 18px;
   height: 18px;
@@ -3594,486 +3619,7 @@ section {
   color: var(--ink);
 }
 
-.wish-backdrop {
-  position: fixed;
-  inset: 0;
-  background: rgba(10, 8, 6, 0.55);
-  z-index: 198;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.25s ease;
-  &.open {
-    opacity: 1;
-    pointer-events: auto;
-  }
-}
-
-.wish-drawer {
-  position: fixed;
-  top: 0;
-  right: 0;
-  height: 100dvh;
-  width: min(410px, 92dvw); /* Modern dynamic viewport height and width */
-  background: var(--ink-2);
-  border-left: 1px solid var(--hide);
-  z-index: 199;
-  transform: translateX(100%);
-  transition: transform 0.3s ease;
-  display: flex;
-  flex-direction: column;
-  box-shadow: var(--shadow);
-
-  &.open {
-    transform: translateX(0);
-  }
-}
-
-.wish-drawer-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: calc(22px + env(safe-area-inset-top, 0px)) 24px 22px;
-  border-bottom: 1px solid var(--hide);
-  & h3 {
-    margin: 0;
-    font-family: var(--font-body);
-    font-weight: 700;
-    font-size: 1.1rem;
-  }
-}
-
-.wish-drawer-close {
-  background: none;
-  border: none;
-  color: var(--paper-dim);
-  font-size: 1.5rem;
-  line-height: 1;
-  cursor: pointer;
-  /* Every other icon control on the site (wish/cart toggles, gallery dots)
-     is explicitly sized to clear WCAG 2.2's 44x44 CSS px touch-target floor
-     -- this one only had font-metrics deciding its hit box until now. */
-  width: 44px;
-  height: 44px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius);
-  &:hover {
-    color: var(--paper);
-  }
-}
-
-.wish-drawer-body {
-  flex: 1;
-  overflow-y: auto;
-  padding: 8px 24px;
-}
-
-.wish-item {
-  display: flex;
-  gap: 14px;
-  padding: 16px 0;
-  border-bottom: 1px solid var(--hide);
-  & picture {
-    display: block;
-    flex-shrink: 0;
-  }
-  & img {
-    width: 64px;
-    height: 64px;
-    object-fit: cover;
-    border-radius: var(--radius);
-    flex-shrink: 0;
-  }
-}
-
-.wish-item-body {
-  flex: 1;
-  min-width: 0;
-  & h4 {
-    font-family: var(--font-body);
-    font-size: 0.92rem;
-    font-weight: 700;
-    margin: 0 0 4px;
-  }
-  & .wish-item-variant {
-    font-size: 0.8rem;
-    margin: 0 0 4px;
-  }
-  & .price {
-    font-size: 0.95rem;
-  }
-}
-
-/* Three controls -- "Coming Soon", "Notify Me When Back in Stock" and
-   "Remove" -- were packed into a single ~284px nowrap row, so both button
-   labels were clipped mid-word ("oming So", "e When Back") and collided
-   (live audit H3). Let the row wrap, give the long notify button a line of
-   its own, and stop .btn's white-space:nowrap from forcing the overflow. */
-.wish-item-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 14px;
-  margin-top: 8px;
-  min-width: 0;
-}
-.wish-item-actions .btn-sm {
-  min-height: 44px;
-}
-
-.wish-item-actions .btn {
-  white-space: normal;
-  text-align: center;
-  max-width: 100%;
-}
-
-.wish-item-actions .yl-notify-toggle {
-  flex: 1 1 100%;
-}
-
-.wish-remove,
-.wish-text-btn {
-  background: none;
-  border: none;
-  color: var(--paper-dim);
-  font-size: 0.78rem;
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 44px;
-  min-height: 44px;
-  padding: 8px 10px;
-  &:hover {
-    color: var(--rose-text);
-  }
-}
-
-.wish-shared-card {
-  background: var(--ink-3);
-  border: 1px solid var(--hide);
-  border-radius: var(--radius-lg);
-  padding: 14px 16px;
-  margin-top: 12px;
-}
-
-.wish-shared-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.wish-shared-title {
-  margin: 0;
-  font-family: var(--font-body);
-  font-size: 0.92rem;
-  font-weight: 700;
-  color: var(--paper);
-}
-
-.wish-shared-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-
-.wish-save-all,
-.wish-shared-add-all {
-  min-height: 44px;
-  padding: 8px 12px;
-  font-size: 0.78rem;
-}
-
-.wish-notice,
-.wish-status-note {
-  font-size: 0.8rem;
-  line-height: 1.45;
-  color: var(--paper-dim);
-  margin: 8px 0 0;
-}
-
-.wish-shared-list {
-  margin-top: 8px;
-  & .wish-item:last-child {
-    border-bottom: none;
-    padding-bottom: 0;
-  }
-}
-
-.wish-divider {
-  border: none;
-  border-top: 1px solid var(--hide);
-  margin: 18px 0 14px;
-}
-
-.wish-saved-section {
-  padding: 0;
-}
-
-.wish-section-label {
-  margin: 0 0 4px;
-  font-family: var(--font-body);
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: var(--paper-dim);
-}
-
-.wish-saved-empty {
-  font-size: 0.85rem;
-  margin: 8px 0 12px;
-}
-
-.wish-undo-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  background: var(--ink-3);
-  border: 1px solid var(--hide);
-  border-radius: var(--radius);
-  padding: 6px 12px;
-  margin: 12px 0 14px;
-  font-size: 0.82rem;
-  color: var(--paper);
-}
-
-.wish-empty {
-  text-align: center;
-  padding: 70px 24px;
-  color: var(--paper-dim);
-  & .glyph {
-    font-size: 1.6rem;
-    color: var(--whiskey);
-    display: block;
-    margin-bottom: 12px;
-  }
-  & .wish-empty-cta {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    margin-top: 16px;
-  }
-}
-
-.wish-drawer-foot {
-  padding: 18px 24px calc(18px + env(safe-area-inset-bottom, 0px));
-  border-top: 1px solid var(--hide);
-  & .btn-block:not([hidden]) ~ .btn-block {
-    margin-top: 8px;
-  }
-  & p {
-    font-size: 0.78rem;
-    margin: 10px 0 0;
-  }
-}
-
-@media (max-width: 600px), (max-height: 500px) {
-  .wish-drawer-head {
-    padding: calc(8px + env(safe-area-inset-top, 0px)) 16px 8px;
-  }
-  .wish-drawer-body {
-    padding: 4px 16px;
-  }
-  .wish-item {
-    gap: 12px;
-    padding: 12px 0;
-  }
-}
-
-@media (max-width: 600px) {
-  .wish-drawer-foot:not([hidden]) {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
-    padding: 10px 16px calc(10px + env(safe-area-inset-bottom, 0px));
-  }
-  .wish-drawer-foot .btn-block {
-    margin-top: 0;
-    min-height: 44px;
-    padding: 8px 10px;
-    font-size: 0.8rem;
-    line-height: 1.2;
-    white-space: normal;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .wish-drawer-foot .btn-block:not([hidden]) ~ .btn-block {
-    margin-top: 0;
-  }
-  .wish-drawer-foot .wish-add-all-btn {
-    grid-column: 1 / -1;
-    font-size: 0.88rem;
-  }
-  .wish-drawer-foot [hidden] {
-    display: none;
-  }
-  .wish-drawer-foot .wish-share-fallback,
-  .wish-drawer-foot > p {
-    grid-column: 1 / -1;
-    margin: 0;
-  }
-  .wish-drawer-foot > p {
-    font-size: var(--font-size-micro-mobile, 0.75rem);
-    line-height: 1.35;
-  }
-}
-
-@media (max-height: 500px) {
-  .wish-drawer-head {
-    padding: calc(4px + env(safe-area-inset-top, 0px)) 16px 4px;
-  }
-  .wish-drawer-foot:not([hidden]) {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 6px;
-    padding: 6px 16px calc(6px + env(safe-area-inset-bottom, 0px));
-  }
-  .wish-drawer-foot:not([hidden]):has(.wish-add-all-btn[hidden]) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .wish-drawer-foot .btn-block {
-    grid-column: auto;
-    margin-top: 0;
-    min-height: 44px;
-    padding: 6px 8px;
-    font-size: 0.75rem;
-    line-height: 1.15;
-    white-space: normal;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-  }
-  .wish-drawer-foot .btn-block:not([hidden]) ~ .btn-block {
-    margin-top: 0;
-  }
-  .wish-drawer-foot [hidden] {
-    display: none;
-  }
-  .wish-drawer-foot .wish-share-fallback {
-    grid-column: 1 / -1;
-    margin-top: 2px;
-  }
-  .wish-drawer-foot > p[data-i18n="wish.storageNote"] {
-    display: none;
-  }
-}
-
-.wish-share-fallback {
-  margin-top: 10px;
-}
-
-.wish-share-fallback-row {
-  display: flex;
-  gap: 8px;
-  align-items: stretch;
-}
-
-.wish-share-input {
-  flex: 1;
-  min-width: 0;
-  min-height: 44px;
-  padding: 8px 10px;
-  font-size: 0.8rem;
-  color: var(--paper);
-  background: var(--ink);
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius);
-}
-
-.wish-share-copy-btn {
-  min-width: 64px;
-  min-height: 44px;
-  flex-shrink: 0;
-}
-
-.wish-share-status {
-  margin: 6px 0 0;
-  font-size: 0.75rem;
-}
-
-@media (max-width: 767px), (pointer: coarse) {
-  .wish-share-input {
-    font-size: max(16px, 1rem);
-  }
-}
-
-/* =============== WELCOME PAGE (post-confirm discount) =============== */
-/* Shown on welcome.html only, where Kit sends a subscriber after they click
-   the confirmation link. The code is a thing people retype into Stripe's
-   promo box, so it is set in a monospaced face at a size that survives being
-   read off a phone, with generous letter-spacing so O/0 and I/1 stay apart. */
-.welcome-code-card {
-  max-width: 380px;
-  margin: 28px auto 22px;
-  padding: 22px 24px;
-  border: 1px solid var(--hide);
-  border-radius: var(--radius-lg);
-  background: var(--ink-2);
-  text-align: center;
-
-  & .welcome-code-label {
-    font-size: 0.72rem;
-    text-transform: uppercase;
-    letter-spacing: 0.14em;
-    color: var(--whiskey);
-    font-weight: 700;
-    margin: 0 0 6px;
-  }
-  & .welcome-code {
-    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: clamp(1.5rem, 6vw, 2rem);
-    font-weight: 700;
-    letter-spacing: 0.12em;
-    color: var(--paper);
-    margin: 0 0 10px;
-    /* Long codes should wrap rather than push the card wide on a 320px screen. */
-    overflow-wrap: anywhere;
-  }
-  & .welcome-code-hint {
-    font-size: 0.82rem;
-    margin: 0;
-    color: var(--paper-dim);
-  }
-}
-
-/* The lede sits directly above the code card, so it stays short and does not
-   compete with it -- the code is what the visitor came for. */
-.welcome-lede {
-  max-width: 34ch;
-  margin-left: auto;
-  margin-right: auto;
-}
-
-.welcome-footnote {
-  max-width: 46ch;
-  margin: 28px auto 0;
-  font-size: 0.85rem;
-  color: var(--paper-dim);
-  /* Already inherits the global `p { text-wrap: pretty }`, but pretty only
-     avoids the single-word-orphan worst case -- at 390px this still wrapped
-     to a 34px "a link." stub on its own last line (rendered audit). balance
-     evens out every line the 46ch measure forces instead of just dodging
-     the worst break. */
-  text-wrap: balance;
-}
-
-/* Same orphan, same fix: #welcomeCodeStatus (the "couldn't reach the
-   server" / "pass your address along" status message) wrapped to a 78px
-   last line at 390px. It has no max-width of its own -- `.tight-hero
-   p.muted` above only sets width: fit-content -- so balance is the whole
-   fix here, redistributing whatever line count that natural width forces. */
-#welcomeCodeStatus {
-  text-wrap: balance;
-}
+/* Wishlist drawer rules live in assets/css/wishlist-drawer.css (lazy-loaded with wishlist-drawer.js). */
 
 /* Two more orphans the text-layout gate measured at 320px: reviews.html's
    "Email (private -- we never publish this)" and safety.html's "Date the
@@ -4268,9 +3814,9 @@ section {
   & .container > * {
     max-width: 960px;
   }
-  /* 48rem (768px): keeps hero ledes comfortable without wide desktop lines. */
+  /* Shared 68ch prose measure: keeps hero ledes comfortable on desktop. */
   & p:not(.breadcrumb) {
-    max-width: 48rem;
+    max-width: var(--prose-measure);
     margin: 14px 0 0;
     font-size: 1.05rem;
   }
@@ -4448,86 +3994,6 @@ nav.page-index details[open] > summary::after {
   margin-bottom: 0;
 }
 
-/* Progressive-enhancement FAQ search and category filter toolbar (faq.html). */
-.faq-filters {
-  margin: 0 0 var(--space-6);
-  padding: 0;
-  background: transparent;
-  border: 0;
-
-  &[hidden] {
-    display: none;
-  }
-}
-.faq-filter-search {
-  margin-bottom: var(--space-3);
-}
-.faq-search-input {
-  width: 100%;
-  min-height: 44px;
-  padding: 10px 14px;
-  font-family: var(--font-body);
-  font-size: 1rem;
-  color: var(--paper);
-  background: var(--ink);
-  border: 1px solid var(--control-border);
-  border-radius: var(--radius-md);
-
-  &::placeholder {
-    color: var(--paper-dim);
-  }
-  &:focus-visible {
-    outline: 2px solid var(--whiskey);
-    outline-offset: 2px;
-    border-color: var(--whiskey);
-  }
-}
-.faq-filter-pills {
-  gap: 8px;
-  margin-bottom: var(--space-3);
-
-  & .filter-pill {
-    min-height: 38px;
-    padding: 6px 14px;
-    white-space: normal;
-    text-align: center;
-    line-height: 1.25;
-  }
-}
-@media (max-width: 1024px), (pointer: coarse) {
-  .faq-filter-pills .filter-pill {
-    min-height: var(--touch-target-min, 44px);
-  }
-}
-.faq-filter-count {
-  margin: 0;
-  font-size: 0.88rem;
-  color: var(--paper-dim);
-}
-.faq-empty {
-  margin-top: var(--space-4);
-  padding: var(--space-5);
-  background: var(--ink);
-  border: 1px solid var(--hide);
-  border-radius: var(--radius-md);
-  text-align: center;
-
-  &[hidden] {
-    display: none;
-  }
-  & p {
-    margin: 0 0 var(--space-4);
-    color: var(--paper);
-    font-size: 1rem;
-  }
-}
-.faq-empty-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-  justify-content: center;
-}
-
 .back-to-top {
   margin: var(--space-6) 0 0;
 
@@ -4573,8 +4039,8 @@ section.policy-glance {
     display: grid;
     gap: 2px var(--space-4);
 
-    @media (min-width: 600px) {
-      grid-template-columns: 9.5rem 1fr;
+    @media (min-width: 601px) {
+      grid-template-columns: 9.5rem minmax(0, 1fr);
     }
   }
   & dt {
@@ -4658,7 +4124,7 @@ hr.rule {
 
 .two-col {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 56px;
   align-items: center;
 
@@ -4997,7 +4463,7 @@ hr.rule {
   display: inline-block;
   vertical-align: middle;
   line-height: 1;
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   letter-spacing: 0.08em;
   text-transform: uppercase;
   font-weight: 600;
@@ -5039,7 +4505,7 @@ hr.rule {
     color 0.2s ease;
   padding: 0 10px;
   font-family: var(--font-body);
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   font-weight: 700;
   letter-spacing: 0.05em;
 
@@ -5054,7 +4520,6 @@ hr.rule {
     height: 36px;
     padding: 0 7px 0 6px;
     gap: 3px;
-    font-size: 0.68rem;
   }
   @media (max-width: 380px) {
     padding: 0 8px;
@@ -5213,146 +4678,6 @@ hr.rule {
   }
 }
 
-/* ── Shop Page Specifics ───────────────────────────── */
-.shop-page-hero .container > * {
-  max-width: none;
-}
-.shop-lede {
-  max-width: 1040px;
-  margin: 0 0 22px;
-  font-size: 1.05rem;
-}
-@media (min-width: 768px) {
-  .shop-page-hero {
-    padding: 20px 0 18px;
-    & .breadcrumb {
-      margin: 0 0 4px;
-      font-size: 0.72rem;
-    }
-    & h1 {
-      margin: 0;
-      font-size: clamp(1.85rem, 2.7vw, 2.4rem);
-      line-height: 1.12;
-    }
-    & .shop-hero-header {
-      margin: 4px 0 6px;
-      justify-content: flex-start;
-    }
-    & p.shop-lede {
-      margin: 0;
-      font-size: 0.92rem;
-      line-height: 1.5;
-      max-width: 68ch;
-      color: var(--paper-dim);
-    }
-  }
-  .shop-hero-layout {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 6px;
-  }
-  .shop-hero-meta {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    text-align: left;
-    min-width: 0;
-    max-width: 68ch;
-  }
-}
-/* Phones: the intro is two lines until "More" is tapped, the hero and the
-   catalogue section give back their padding, and with the policy note moved
-   under the grid the first row of products is on the first screen (it began
-   at y=971 of an 844px screen; 2026-12 shop audit). The copy is the owner's
-   and all of it stays in the page: clamped, never cut. */
-.shop-lede-more {
-  display: none;
-}
-@media (max-width: 600px) {
-  .shop-page-hero {
-    padding: 12px 0 8px;
-  }
-  .shop-page-hero .breadcrumb {
-    margin-bottom: 2px;
-  }
-  .shop-page-hero .shop-hero-header {
-    margin: 0 0 4px;
-    gap: 2px 8px;
-  }
-  .shop-page-hero h1 {
-    margin: 0 0 4px;
-    line-height: 1.15;
-  }
-  .shop-page-hero p.shop-lede {
-    margin: 0;
-    font-size: 0.92rem;
-    line-height: 1.42;
-  }
-  .shop-lede:not(.is-expanded) {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    overflow: hidden;
-  }
-  .shop-lede:focus {
-    outline: none;
-  }
-  .shop-lede-more {
-    display: inline-flex;
-    align-items: center;
-    min-width: var(--touch-target-min, 44px);
-    min-height: 44px;
-    padding: 0 12px 0 0;
-    border: 0;
-    background: none;
-    color: var(--whiskey);
-    font-family: var(--font-body);
-    font-size: 0.88rem;
-    font-weight: 600;
-    text-decoration: underline;
-    text-underline-offset: 3px;
-    cursor: pointer;
-
-    &[hidden] {
-      display: none;
-    }
-    &:focus-visible {
-      outline: 2px solid var(--whiskey);
-      outline-offset: 2px;
-      border-radius: 4px;
-    }
-  }
-  #shop-catalog {
-    padding-top: 4px;
-  }
-}
-.shop-cta-actions {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 14px;
-  margin-top: 28px;
-}
-.shop-cta-btn-row {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 12px;
-}
-.shop-cta-secondary {
-  font-size: 0.88rem;
-  color: var(--paper-dim);
-}
-.shop-cta-secondary a {
-  color: var(--whiskey);
-  text-decoration: underline;
-}
-.shop-cta-secondary a:hover {
-  color: var(--paper);
-}
-
 /* ── Gift Card Modal (Native Dialog Styling) ── */
 @keyframes giftModalIn {
   from {
@@ -5451,7 +4776,7 @@ dialog.gift-modal::backdrop {
 @media (max-width: 480px) {
   .gift-modal-tabs .btn {
     padding: 7px 9px;
-    font-size: 0.68rem;
+    font-size: var(--font-size-micro);
     letter-spacing: normal;
     white-space: nowrap;
   }
@@ -5563,7 +4888,7 @@ dialog.gift-modal::backdrop {
   background: var(--ink-3);
   border: 1px solid var(--hide);
   color: var(--paper-dim);
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   font-weight: 600;
   line-height: 1.4;
   flex-shrink: 0;
@@ -5588,7 +4913,7 @@ dialog.gift-modal::backdrop {
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 4px 10px;
+  gap: var(--touch-target-gap) 10px;
   margin-top: 1.5rem;
   font-size: 0.85rem;
   color: var(--paper-dim);
@@ -5959,24 +5284,6 @@ dialog.gift-modal::backdrop {
 }
 
 @media (max-width: 1024px), (pointer: coarse) {
-  .wish-drawer-close {
-    position: relative;
-    overflow: visible;
-  }
-
-  .wish-drawer-close::after {
-    content: "";
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    width: var(--touch-target-min);
-    height: var(--touch-target-min);
-    min-width: 100%;
-    min-height: 100%;
-    transform: translate(-50%, -50%);
-    z-index: 1;
-  }
-
   /* Mobile nav theme switch: keep the compact visual pill track via ::before
      while expanding the button's real hit target to >= 44x44px. */
   .nav-mobile-prefs {
@@ -6136,424 +5443,9 @@ dialog.gift-modal::backdrop {
    behind the text so it doesn't block selection, or we can just keep z-index: 1 
    since it's a button and pointer-events handles clicks. */
 
-/* =============== UGC / COMMUNITY SOCIAL PROOF STRIP =============== */
-.ugc-section {
-  padding: 80px 0;
-  background: var(--ink-2);
-  border-top: 1px solid var(--hide);
-  border-bottom: 1px solid var(--hide);
-  transition: background 0.3s ease;
-}
-
-@media (max-width: 768px) {
-  .ugc-section {
-    padding: 50px 0;
-  }
-}
-
-.ugc-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 24px;
-  margin-bottom: 32px;
-}
-
-@container (max-width: 900px) {
-  .ugc-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
-@media (max-width: 900px) {
-  .ugc-grid {
-    grid-template-columns: repeat(2, 1fr);
-    gap: 20px;
-  }
-}
-
-@media (max-width: 600px) {
-  .ugc-grid {
-    grid-template-columns: 1fr;
-    gap: 24px;
-  }
-}
-
-.ugc-card {
-  background: var(--ink-3);
-  border: 1px solid var(--hide);
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  box-shadow: var(--shadow);
-  transition:
-    transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1),
-    border-color 0.3s ease,
-    box-shadow 0.3s ease;
-}
-
-.ugc-card:hover,
-.ugc-card:has(:focus-visible) {
-  transform: translateY(-6px) scale(1.01);
-  border-color: var(--whiskey-dim);
-  box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.5);
-}
-
-:root[data-theme="light"] .ugc-card:hover,
-:root[data-theme="light"] .ugc-card:has(:focus-visible) {
-  box-shadow: 0 20px 40px -15px rgba(60, 40, 20, 0.15);
-}
-
-.ugc-card-media {
-  position: relative;
-  width: 100%;
-  aspect-ratio: 1 / 1;
-  background: var(--ink);
-  overflow: hidden;
-}
-
-.ugc-card-media img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: center center;
-  display: block;
-  transition: transform 0.5s ease;
-}
-
-.ugc-card:hover .ugc-card-media img {
-  transform: scale(1.05);
-}
-
-.ugc-media-badge {
-  position: absolute;
-  top: 12px;
-  right: 12px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 10px;
-  background: rgba(23, 19, 15, 0.85);
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
-  color: #f3ead9;
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  border-radius: 20px;
-  border: 1px solid rgba(255, 255, 255, 0.15);
-  pointer-events: none;
-}
-
-:root[data-theme="light"] .ugc-media-badge {
-  background: rgba(250, 245, 234, 0.9);
-  color: #221a14;
-  border-color: rgba(0, 0, 0, 0.1);
-}
-
-.ugc-product-tag {
-  position: absolute;
-  bottom: 12px;
-  left: 12px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  background: var(--ink-2);
-  color: var(--whiskey);
-  font-size: 0.78rem;
-  font-weight: 600;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--hide);
-  text-decoration: none;
-  transition:
-    background 0.2s ease,
-    color 0.2s ease,
-    transform 0.2s ease;
-  z-index: 2;
-}
-
-.ugc-product-tag:hover {
-  background: var(--whiskey);
-  color: var(--ink);
-  transform: translateY(-2px);
-}
-
-.ugc-product-tag:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
-.ugc-card-body {
-  padding: 20px;
-  display: flex;
-  flex-direction: column;
-  flex-grow: 1;
-  gap: 12px;
-}
-
-.ugc-author-row {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.ugc-author-handle {
-  font-size: 0.82rem;
-  color: var(--paper-dim);
-  font-weight: 500;
-}
-
-.ugc-caption {
-  font-size: 0.92rem;
-  line-height: 1.5;
-  color: var(--paper);
-  margin: 0;
-  display: -webkit-box;
-  -webkit-line-clamp: 4;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.ugc-post-link,
-.ugc-product-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  align-self: flex-start;
-  font-size: 0.85rem;
-  font-weight: 600;
-  color: var(--whiskey);
-  text-decoration: none;
-  margin-top: auto;
-  padding-top: 4px;
-  transition:
-    color 0.2s ease,
-    transform 0.2s ease;
-}
-
-.ugc-post-link:hover,
-.ugc-product-link:hover {
-  color: var(--paper);
-  transform: translateX(2px);
-}
-
-.ugc-post-link:focus-visible,
-.ugc-product-link:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
-.ugc-cta {
-  text-align: center;
-  margin-top: 32px;
-}
-
-/* =============== FAQ ACCORDION & REVIEW PROMPT =============== */
-.shop-faq-section {
-  background: var(--ink-2);
-  border-top: 1px solid var(--hide);
-  border-bottom: 1px solid var(--hide);
-  padding: 72px 0;
-}
-
-:root[data-theme="light"] .shop-faq-section {
-  background: var(--ink-2);
-}
-
-.faq-accordion {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  max-width: 840px;
-  margin: 0 auto;
-}
-
-.faq-accordion-item {
-  background: var(--ink-3);
-  border: 1px solid var(--hide);
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-  box-shadow: var(--shadow);
-  transition:
-    border-color 0.25s ease,
-    box-shadow 0.25s ease,
-    transform 0.25s ease;
-}
-
-.faq-accordion-item:hover,
-.faq-accordion-item:has(:focus-visible) {
-  border-color: var(--whiskey-dim);
-}
-
-.faq-accordion-item[open] {
-  border-color: var(--whiskey);
-  box-shadow: 0 16px 36px -12px rgba(0, 0, 0, 0.4);
-}
-
-:root[data-theme="light"] .faq-accordion-item[open] {
-  box-shadow: 0 16px 36px -12px rgba(60, 40, 20, 0.15);
-}
-
-.faq-accordion-summary {
-  padding: 20px 24px;
-  cursor: pointer;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 16px;
-  font-family: var(--font-display);
-  font-size: 1.2rem;
-  font-weight: 400;
-  color: var(--paper);
-  list-style: none;
-  /* Same reasoning as the card titles above: a question that wraps was
-     leaving its last word alone ("Where can I meet you in / person?" broke
-     61px under a 186px line). `pretty` only refuses the stub -- it does not
-     balance -- so the line count and the left-aligned fill are unchanged.
-     Not `balance`: these sit in a flex row beside a chevron, and evening the
-     lines would pull the question away from the row's left edge. */
-  text-wrap: pretty;
-  transition:
-    color 0.2s ease,
-    background 0.2s ease;
-}
-
-.faq-accordion-summary::-webkit-details-marker {
-  display: none;
-}
-
-.faq-accordion-summary::after {
-  content: "+";
-  font-family: var(--font-body);
-  font-size: 1.5rem;
-  font-weight: 400;
-  color: var(--whiskey);
-  transition:
-    transform 0.25s cubic-bezier(0.34, 1.56, 0.64, 1),
-    color 0.2s ease;
-  flex-shrink: 0;
-  line-height: 1;
-}
-
-.faq-accordion-item[open] .faq-accordion-summary::after {
-  transform: rotate(45deg);
-  color: var(--rose-text);
-}
-
-.faq-accordion-summary:hover {
-  color: var(--whiskey);
-}
-
-.faq-accordion-summary:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: -2px;
-}
-
-.faq-accordion-content {
-  padding: 0 24px 20px;
-  color: var(--paper-dim);
-  font-size: 1rem;
-  line-height: 1.65;
-  border-top: 1px solid color-mix(in oklch, var(--hide) 30%, transparent);
-  margin-top: 4px;
-  padding-top: 16px;
-}
-
-.faq-accordion-content p,
-.faq-accordion-content ul,
-.faq-accordion-content ol {
-  margin: 0 0 0.8em;
-}
-
-.faq-accordion-content ul,
-.faq-accordion-content ol {
-  padding-left: 1.35em;
-}
-
-.faq-accordion-content ul {
-  list-style: disc;
-}
-
-.faq-accordion-content ol {
-  list-style: decimal;
-}
-
-.faq-accordion-content li + li {
-  margin-top: 0.3em;
-}
-
-.faq-accordion-content h3,
-.faq-accordion-content h4 {
-  margin: 1em 0 0.4em;
-  font-size: 1rem;
-  font-weight: 700;
-  color: var(--paper);
-}
-
-.faq-accordion-content hr {
-  border: 0;
-  border-top: 1px solid var(--hide);
-  margin: 1em 0;
-}
-
-.faq-accordion-content > :last-child {
-  margin-bottom: 0;
-}
-
-.faq-accordion-content a {
-  color: var(--whiskey);
-  text-decoration: underline;
-  transition: color 0.2s ease;
-}
-
-.faq-accordion-content a:hover {
-  color: var(--paper);
-}
-
-.review-prompt-section {
-  padding: 64px 0;
-  background: var(--ink-2);
-  border-top: 1px solid var(--hide);
-  border-bottom: 1px solid var(--hide);
-}
-
-.review-prompt-card {
-  background: var(--ink-3);
-  border: 1px solid var(--hide);
-  border-radius: var(--radius-lg);
-  padding: 44px 36px;
-  max-width: 720px;
-  margin: 0 auto;
-  text-align: center;
-  box-shadow: var(--shadow);
-  transition:
-    transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1),
-    border-color 0.3s ease,
-    box-shadow 0.3s ease;
-}
-
-.review-prompt-card:hover {
-  border-color: var(--whiskey-dim);
-}
-
-.review-prompt-card h2 {
-  font-family: var(--font-display);
-  font-size: clamp(1.6rem, 3vw, 2.2rem);
-  margin-bottom: 12px;
-  color: var(--paper);
-}
-
-.review-prompt-card p {
-  color: var(--paper-dim);
-  font-size: 1rem;
-  line-height: 1.6;
-  max-width: 560px;
-  margin: 0 auto 28px;
-}
-
+/* Shared review CTA row used by shop.html (#reviews) and thank-you.html
+   (#post-purchase-review); lives in core styles.css so both pages inherit
+   the same 16px flex spacing and mobile full-width stacking. */
 .review-prompt-actions {
   display: flex;
   gap: 16px;
@@ -6563,17 +5455,6 @@ dialog.gift-modal::backdrop {
 }
 
 @media (max-width: 600px) {
-  .faq-accordion-summary {
-    padding: 16px 18px;
-    font-size: 1.05rem;
-  }
-  .faq-accordion-content {
-    padding: 0 18px 16px;
-    font-size: 0.92rem;
-  }
-  .review-prompt-card {
-    padding: 32px 20px;
-  }
   .review-prompt-actions {
     flex-direction: column;
     width: 100%;
@@ -6656,6 +5537,8 @@ dialog.restock-alert-modal {
    position. Same treatment as .safety-error; the colour is the third
    signal after the words and aria-invalid, never the only one. */
 .field-error {
+  display: block;
+  margin-top: 4px;
   color: var(--error);
   font-size: 0.92rem;
   font-weight: 600;
@@ -6714,263 +5597,7 @@ dialog.restock-alert-modal {
   outline-offset: 2px;
 }
 
-/* --- Search Modal Dialog --- */
-dialog.global-search-modal {
-  display: none;
-  position: fixed;
-  inset: 0;
-  margin: auto;
-  border: none;
-  padding: 0;
-  background: transparent;
-  width: min(680px, 94vw);
-  max-width: 680px;
-  max-height: min(85vh, 760px);
-  max-height: min(85dvh, 760px);
-  z-index: 1000;
-  color: var(--paper);
-  box-sizing: border-box;
-}
-
-dialog.global-search-modal[open] {
-  display: flex;
-  flex-direction: column;
-  animation: searchModalFadeIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-@keyframes searchModalFadeIn {
-  from {
-    opacity: 0;
-    transform: translateY(-8px) scale(0.98);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-
-dialog.global-search-modal::backdrop {
-  background: rgba(10, 8, 6, 0.78);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-}
-
-:root[data-theme="light"] dialog.global-search-modal::backdrop {
-  background: rgba(40, 30, 20, 0.45);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-}
-
-.global-search-container {
-  display: flex;
-  flex-direction: column;
-  background: var(--ink-2);
-  border: 1px solid var(--hide);
-  border-radius: var(--radius-lg);
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
-  overflow: hidden;
-  width: 100%;
-}
-
-/* --- Modal Header / Search Bar --- */
-.global-search-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-bottom: 1px solid var(--hide);
-  padding: 10px 16px;
-  background: var(--ink-2);
-  gap: 10px;
-  transition: border-color 0.15s ease;
-}
-
-.global-search-header:has(.global-search-input:focus-visible) {
-  border-bottom-color: var(--whiskey);
-}
-
-.global-search-input-wrapper {
-  display: flex;
-  align-items: center;
-  flex: 1 1 auto;
-  min-width: 0;
-  gap: 10px;
-  position: relative;
-}
-
-.global-search-icon {
-  color: var(--paper-dim);
-  flex-shrink: 0;
-}
-
-.global-search-input {
-  width: 100%;
-  min-width: 0;
-  min-height: var(--touch-target-min);
-  border: none;
-  background: transparent;
-  font-family: var(--font-body);
-  font-size: 1rem;
-  color: var(--paper);
-  padding: 10px 8px;
-  border-radius: 6px;
-  text-overflow: ellipsis;
-}
-
-.global-search-input:focus-visible {
-  outline: 2px solid transparent;
-  outline-offset: 2px;
-  border-radius: 6px;
-  box-shadow: var(--focus-ring-shadow-inset);
-}
-
-/* The dialog has its own clear and close buttons; WebKit's built-in cancel
-   "x" on type=search made three of them in a row once you typed. */
-.global-search-input::-webkit-search-cancel-button,
-.global-search-input::-webkit-search-decoration {
-  appearance: none;
-  display: none;
-}
-
-.global-search-input::placeholder {
-  color: var(--paper-dim);
-}
-
-.global-search-clear-btn {
-  background: color-mix(in srgb, var(--paper-dim) 22%, transparent);
-  border: none;
-  color: var(--paper-dim);
-  cursor: pointer;
-  width: 26px;
-  height: 26px;
-  padding: 4px;
-  border-radius: 999px;
-  font-size: 0.8rem;
-  line-height: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  transition:
-    color 0.15s ease,
-    transform 0.15s ease;
-}
-.global-search-clear-btn svg {
-  width: 15px;
-  height: 15px;
-}
-
-.global-search-clear-btn[hidden] {
-  display: none;
-}
-
-.global-search-clear-btn:hover {
-  color: var(--paper);
-  background: var(--ink-3);
-  transform: scale(1.06);
-}
-
-.global-search-close-btn {
-  background: none;
-  border: none;
-  border-left: 1px solid var(--hide);
-  color: var(--paper-dim);
-  font-size: 1.5rem;
-  line-height: 1;
-  cursor: pointer;
-  padding: 6px 10px 6px 14px;
-  margin-left: 6px;
-  border-radius: 0 6px 6px 0;
-  transition:
-    color 0.15s ease,
-    transform 0.15s ease;
-}
-
-.global-search-close-btn:hover {
-  color: var(--whiskey);
-  transform: scale(1.1);
-}
-
-@media (max-width: 1024px), (pointer: coarse) {
-  .global-search-clear-btn {
-    width: var(--touch-target-min);
-    height: var(--touch-target-min);
-    min-width: var(--touch-target-min);
-    min-height: var(--touch-target-min);
-    padding: 9px;
-    background-clip: content-box;
-  }
-
-  .global-search-close-btn {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    min-width: var(--touch-target-min);
-    min-height: var(--touch-target-min);
-  }
-
-  .global-search-chips-list .search-chip,
-  .search-recent-chips .search-chip,
-  .search-empty-suggestions .search-chip {
-    min-height: var(--touch-target-min);
-  }
-}
-
-/* --- Popular Search Quick Chips --- */
-.global-search-chips-section {
-  padding: 14px 20px;
-  border-bottom: 1px solid var(--hide);
-  background: var(--ink-2);
-}
-
-.global-search-chips-title {
-  font-family: var(--font-body);
-  text-transform: uppercase;
-  font-size: 0.75rem;
-  letter-spacing: 0.12em;
-  color: var(--whiskey);
-  margin: 0 0 10px 0;
-  font-weight: 700;
-}
-
-.global-search-chips-list {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.global-search-chips-list .search-chip {
-  white-space: normal;
-  line-height: 1.25;
-}
-
-.global-search-chips-list .search-chip span {
-  min-width: 0;
-  overflow-wrap: break-word;
-}
-
-@media (max-width: 600px) {
-  .global-search-chips-list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 480px) {
-  .global-search-chips-section {
-    padding: 12px 12px;
-  }
-  .global-search-chips-list .search-chip {
-    padding: 8px 10px;
-    font-size: 0.72rem;
-    gap: 6px;
-  }
-}
-
-@media (max-width: 359px) {
-  .global-search-chips-list {
-    grid-template-columns: 1fr;
-  }
-}
+/* Global search modal rules live in assets/css/global-search.css (lazy-loaded with global-search.js). */
 
 .search-chip {
   display: inline-flex;
@@ -7000,10 +5627,6 @@ dialog.global-search-modal::backdrop {
   flex-shrink: 0;
 }
 
-.search-empty-suggestions .search-chip {
-  width: auto;
-}
-
 .search-chip:hover,
 .search-chip:focus-visible {
   transform: translateY(-2px);
@@ -7019,499 +5642,7 @@ dialog.global-search-modal::backdrop {
   box-shadow: var(--focus-ring-shadow);
 }
 
-/* --- Results Listbox & Sections --- */
-.global-search-results-wrapper {
-  max-height: min(56vh, 480px);
-  max-height: min(56dvh, 480px);
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.global-search-results-wrapper::-webkit-scrollbar {
-  width: 6px;
-}
-
-.global-search-results-wrapper::-webkit-scrollbar-track {
-  background: var(--ink-2);
-}
-
-.global-search-results-wrapper::-webkit-scrollbar-thumb {
-  background: var(--hide);
-  border-radius: 3px;
-}
-
-.search-results-section {
-  display: flex;
-  flex-direction: column;
-}
-
-.search-section-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 9px 20px;
-  background: var(--ink-3);
-  border-top: 1px solid var(--hide);
-  border-bottom: 1px solid var(--hide);
-  font-family: var(--font-body);
-  font-size: 0.85rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-  color: var(--whiskey);
-}
-
-.search-results-section:first-child .search-section-header {
-  border-top: none;
-}
-
-.search-section-count {
-  background: var(--ink-2);
-  border: 1px solid var(--hide);
-  color: var(--paper-dim);
-  font-size: 0.72rem;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-family: var(--font-body);
-  font-weight: 600;
-}
-
-/* --- Result Item Rows --- */
-.search-result-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  padding: 12px 20px;
-  border-bottom: 1px solid var(--hide);
-  cursor: pointer;
-  text-decoration: none;
-  color: inherit;
-  transition:
-    background 0.15s ease,
-    border-left-color 0.15s ease;
-  border-left: 3px solid transparent;
-}
-
-.search-result-item:last-child {
-  border-bottom: none;
-}
-
-.search-result-item:hover,
-.search-result-item.is-selected {
-  background: var(--ink-3);
-  border-left-color: var(--whiskey);
-  outline: none;
-}
-
-/* The ARIA grid cell that wraps the row's main link (see setResultsGridRole()
-   in main.js). Purely structural -- it inherits the flex behaviour the link
-   used to have directly, so the row looks byte-identical to before. */
-.search-item-cell {
-  display: flex;
-  align-items: center;
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.search-item-main {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex: 1 1 auto;
-  min-width: 0;
-  text-decoration: none;
-  color: inherit;
-}
-
-.search-item-thumb {
-  width: 52px;
-  height: 52px;
-  border-radius: 8px;
-  object-fit: cover;
-  border: 1px solid var(--hide);
-  flex-shrink: 0;
-  background: var(--ink-3);
-}
-
-.search-event-badge {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-width: 52px;
-  height: 52px;
-  background: var(--ink-3);
-  border: 1px solid var(--whiskey);
-  border-radius: 8px;
-  color: var(--whiskey);
-  font-weight: 700;
-  font-size: 0.72rem;
-  text-align: center;
-  flex-shrink: 0;
-  line-height: 1.2;
-  padding: 2px;
-}
-
-.search-faq-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--ink-3);
-  border: 1px solid var(--hide);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--whiskey);
-  font-weight: 700;
-  flex-shrink: 0;
-  font-size: 1.1rem;
-}
-
-.search-item-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.search-item-title {
-  font-weight: 600;
-  font-size: 0.95rem;
-  color: var(--paper);
-  margin: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.search-item-meta {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.85rem;
-  flex-wrap: wrap;
-}
-
-.search-item-price {
-  color: var(--whiskey);
-  font-weight: 700;
-}
-
-/* Search results only: the three status chips (in-stock / out-of-stock /
-   coming-soon) share one compact, vertically-centred size so they line up
-   with the price. Scoped to the modal because .coming-soon is also the PDP
-   header badge, which keeps the larger .stock-badge pill there. */
-.search-item-meta .stock-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  line-height: 1;
-  font-size: 0.6875rem;
-  padding: 2px 6px;
-  margin: 0;
-  border-radius: 3px;
-  letter-spacing: 0.02em;
-  vertical-align: middle;
-}
-
-.stock-badge.in-stock {
-  background: rgba(92, 168, 108, 0.15);
-  /* --sage-strong, not --sage: see the token's comment at the top of this
-     file. This is the only badge in the shop that was failing contrast. */
-  color: var(--sage-strong);
-  border: 1px solid var(--sage-strong);
-  font-weight: 600;
-}
-
-.stock-badge.out-of-stock {
-  background: rgba(209, 59, 59, 0.15);
-  color: #f59a9a;
-  border: 1px solid var(--error);
-  font-weight: 600;
-}
-:root[data-theme="light"] .stock-badge.out-of-stock {
-  color: var(--error);
-}
-@media (prefers-color-scheme: light) {
-  :root:not([data-theme="dark"]):not([data-theme="light"]) .stock-badge.out-of-stock {
-    color: var(--error);
-  }
-}
-
-.search-tag-pill {
-  display: inline-block;
-  font-size: 0.7rem;
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: var(--ink-3);
-  border: 1px solid var(--hide);
-  color: var(--paper-dim);
-}
-
-.search-item-blurb {
-  font-size: 0.8rem;
-  color: var(--paper-dim);
-  margin: 0;
-  line-height: 1.35;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.search-item-action {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-shrink: 0;
-  min-width: 72px;
-}
-
-.search-variant-picker {
-  display: none;
-  align-items: center;
-  gap: 6px;
-  justify-content: flex-end;
-}
-
-.search-item-action.is-expanded .search-variant-trigger {
-  display: none;
-}
-
-.search-item-action.is-expanded .search-variant-picker,
-.search-variant-picker:not([hidden]) {
-  display: flex;
-  animation: variantPickerFadeIn 0.18s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-@keyframes variantPickerFadeIn {
-  from {
-    opacity: 0;
-    transform: scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-.search-variant-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  justify-content: flex-end;
-  align-items: center;
-  max-width: 320px;
-}
-
-.search-variant-chip {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 4px 10px;
-  border-radius: var(--radius-pill, 999px);
-  border: 1px solid var(--control-border);
-  background: var(--ink-3);
-  color: var(--paper);
-  font-family: var(--font-body);
-  font-size: 0.75rem;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-  line-height: 1.2;
-  transition:
-    transform 0.15s ease,
-    border-color 0.15s ease,
-    background 0.15s ease,
-    color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-
-.search-variant-chip:hover:not([disabled]):not(.is-sold-out),
-.search-variant-chip:focus-visible:not([disabled]):not(.is-sold-out) {
-  transform: translateY(-1px);
-  border-color: var(--whiskey);
-  background: rgba(214, 155, 92, 0.18);
-  color: var(--whiskey);
-  box-shadow: 0 0 0 2px rgba(214, 155, 92, 0.35);
-  outline: none;
-}
-
-.search-variant-chip[aria-checked="true"] {
-  border-color: var(--whiskey);
-  background: var(--whiskey);
-  color: var(--ink);
-}
-
-.search-variant-chip.is-sold-out,
-.search-variant-chip[disabled] {
-  opacity: 0.45;
-  cursor: not-allowed;
-  text-decoration: line-through;
-  border-color: var(--hide);
-  background: var(--ink-2);
-  color: var(--paper-dim);
-}
-
-/* A gift set needs one radiogroup per variant-bearing member, so its picker
-   stacks instead of sitting on one line (live audit C1). */
-.search-bundle-picker.search-variant-picker:not([hidden]),
-.search-item-action.is-expanded .search-bundle-picker {
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
-}
-
-.search-variant-group {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 3px;
-}
-
-.search-variant-group-label {
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--paper-dim);
-}
-
-.search-bundle-hint {
-  margin: 0;
-  font-size: 0.72rem;
-  color: var(--whiskey);
-  text-align: right;
-}
-
-.search-variant-chip.is-added {
-  background: var(--success);
-  color: var(--ink);
-  border-color: var(--success);
-  transform: scale(1.03);
-}
-
-@media (max-width: 600px) {
-  .search-result-item {
-    flex-wrap: wrap;
-    gap: 8px;
-  }
-  .search-item-action {
-    width: 100%;
-    justify-content: flex-start;
-    margin-top: 4px;
-  }
-  .search-variant-picker {
-    max-width: 100%;
-    width: 100%;
-    justify-content: flex-start;
-  }
-  .search-variant-chips {
-    max-width: 100%;
-    justify-content: flex-start;
-  }
-}
-
-.search-add-btn {
-  background: var(--whiskey);
-  color: var(--ink);
-  border: none;
-  border-radius: 6px;
-  padding: 6px 12px;
-  font-size: 0.8rem;
-  font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-  transition:
-    transform 0.15s ease,
-    background 0.15s ease;
-}
-
-.search-add-btn:hover {
-  transform: scale(1.04);
-  background: var(--paper);
-}
-
-.search-add-btn.is-added {
-  background: var(--success);
-  color: var(--ink);
-}
-
-/* --- Empty / No Results State --- */
-.search-empty-state {
-  padding: 36px 20px;
-  text-align: center;
-  color: var(--paper-dim);
-}
-
-.search-empty-icon {
-  font-size: 2rem;
-  margin-bottom: 8px;
-}
-
-.search-empty-title {
-  font-family: var(--font-heading);
-  font-size: 1.25rem;
-  color: var(--paper);
-  margin: 0 0 6px 0;
-}
-
-.search-empty-text {
-  font-size: 0.88rem;
-  line-height: 1.45;
-  max-width: 440px;
-  margin: 0 auto 16px;
-}
-
-.search-empty-suggestions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-}
-
-/* --- Modal Footer / Keyboard Shortcut Hints --- */
-.global-search-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 20px;
-  background: var(--ink-3);
-  border-top: 1px solid var(--hide);
-  font-size: 0.75rem;
-  color: var(--paper-dim);
-}
-
-/* "↑ ↓ Navigate · ↵ Select · ESC Close" names keys a touch build does not
-   have (live audit L6), and the footer holds nothing else. A laptop with a
-   touchscreen still reports a fine PRIMARY pointer, so it keeps them. Must
-   come after the rule above: same specificity, later wins. */
-@media (pointer: coarse) {
-  .global-search-footer {
-    display: none;
-  }
-}
-
-.search-key-hint {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.search-key-hint kbd {
-  background: var(--ink-2);
-  border: 1px solid var(--hide);
-  border-radius: 4px;
-  padding: 2px 5px;
-  font-size: 0.7rem;
-  color: var(--whiskey);
-  font-family: monospace;
-}
-
 @media print {
-  #global-search-modal,
   .nav-search-btn {
     display: none !important;
   }
@@ -7597,11 +5728,7 @@ dialog.global-search-modal::backdrop {
   margin-left: 6px;
   color: var(--paper-dim);
   font-weight: 500;
-}
-@media (max-width: 1024px), (pointer: coarse) {
-  .pdp-variant-option small {
-    font-size: var(--font-size-micro-mobile, 0.75rem);
-  }
+  font-size: var(--font-size-micro);
 }
 .pdp-variant-option input {
   position: absolute;
@@ -7892,68 +6019,11 @@ html:has(.yl-compare-bar:not([hidden])):has(.yl-promo-banner) {
   }
 }
 
-/* --- 2. shop.html toolbar -------------------------------------------
-   #filterRow, #concernFilterRow and #scentFieldWrap all ship empty and are
-   filled by buildFilters() in main.js, taking .shop-toolbar from 169px to
-   541px at 393px wide. That is the single largest shift on the page: it
-   sits at the fold, so everything below it (the sort row, the policy note,
-   the grid) is displaced by up to ~370px. The ladder tracks where the
-   category/concern pills re-wrap.
-   Phones (<=767px) reserve nothing: there the pills live in the closed
-   bottom sheet and .shop-toolbar is display:none (see the phone filter bar
-   block), so the first product row sits right under the sticky
-   search/Filter/Sort row instead of ~520px further down. */
-@media (min-width: 768px) {
-  .shop-toolbar:has(#filterRow:empty) {
-    min-height: 36px;
-  }
-}
-
-/* Spanish, whose labels wrap to more lines (shop.html's head script sets the
-   attribute before first paint). */
-html[data-yl-lang="es"] {
-  @media (min-width: 768px) and (max-width: 1111px) {
-    & .shop-sort {
-      min-height: 87px;
-      align-content: flex-start;
-    }
-  }
-  @media (min-width: 984px) {
-    & #filterRow {
-      min-height: 62px;
-      align-content: flex-start;
-    }
-    & .shop-toolbar:has(#filterRow:empty) {
-      min-height: 169px;
-    }
-  }
-  @media (min-width: 984px) and (max-width: 1167px) {
-    & .shop-toolbar:has(#filterRow:empty) {
-      min-height: 212px;
-    }
-    & #concernFilterRow {
-      min-height: 66px;
-      align-content: flex-start;
-    }
-  }
-}
-
-/* --- 3. shop.html result count + product grid ------------------------
-   #shopCount is one line of live-region text (22px at every width).
-   #shopGrid holds 19 cards -- 15,900px tall on a phone, 6,000px at three
-   columns -- so it only ever GROWS past the reservation and can never pull
-   content back up. One row's worth is reserved, which is all the viewport
-   can ever see, and a soft skeleton fills it so a slow connection shows a
-   loading catalogue rather than a blank hole. */
-#shopCount:empty {
-  min-height: 22px;
-}
-#shopGrid:empty,
+/* --- 3. index.html featured product grid ------------------------------ */
 #featuredGrid:empty {
   min-height: 740px;
 }
 @media (min-width: 981px) {
-  #shopGrid:empty,
   #featuredGrid:empty {
     min-height: 920px;
   }
@@ -8042,24 +6112,6 @@ html[data-yl-lang="es"] {
   margin-left: 4px;
 }
 
-/* Global search "no results" suggestion row (main.js renderNoResultsHtml) --
-   sits under the popular-search chips, links to the full shop and contact. */
-.search-empty-links {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px 20px;
-  margin-top: 16px;
-}
-.search-empty-link {
-  font-size: 0.88rem;
-  color: var(--whiskey);
-  text-decoration: underline;
-}
-.search-empty-link:hover,
-.search-empty-link:focus-visible {
-  color: var(--paper);
-}
 
 /* =====================================================================
    SELF-HOSTED WEBFONTS  (performance pass, 2026-09-02)
@@ -8154,70 +6206,6 @@ html[data-yl-lang="es"] {
   color: var(--whiskey);
   border: 1px solid rgba(214, 155, 92, 0.45);
 }
-.search-notify-link {
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-/* Search on a phone is a sheet pinned to the top of the screen, not a card
-   centred in it. Centred, the field sat at y=217 of 667 with nothing typed
-   and jumped to y=115 the moment results arrived, and the on-screen keyboard
-   covers the lower half of a centred card anyway. Pinned, the field is where
-   the thumb left it and the results get every pixel under it.
-   (Rendered-page audit, 2026-12-11.) */
-@media (max-width: 600px) {
-  dialog.global-search-modal {
-    inset: 0;
-    margin: 0;
-    width: 100%;
-    max-width: none;
-    height: 100%;
-    max-height: none;
-  }
-  dialog.global-search-modal[open] {
-    /* No scale: a full-bleed sheet that grows from 98% shows a 4px frame of
-       the page for the length of the animation. And an explicit `none`: the
-       element also carries .gift-modal, whose translate(-50%, -50%) the
-       desktop animation's end state happens to override. */
-    animation-name: searchSheetFadeIn;
-    transform: none;
-  }
-  .global-search-container {
-    flex: 1 1 auto;
-    min-height: 0;
-    border: none;
-    border-radius: 0;
-    box-shadow: none;
-    padding-top: env(safe-area-inset-top, 0px);
-  }
-  .global-search-results-wrapper {
-    flex: 1 1 auto;
-    min-height: 0;
-    max-height: none;
-    padding-bottom: env(safe-area-inset-bottom, 0px);
-  }
-  .global-search-close-btn {
-    margin-right: -6px;
-  }
-  /* A 353px row cut every product name off mid-word ("Y'all Heal Now
-     Miracle Frankin..."), and the names are how a shopper tells three
-     salves apart. Two lines. */
-  .search-item-title {
-    white-space: normal;
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-  }
-}
-@keyframes searchSheetFadeIn {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
 
 /* Phone header controls meet the 44px target size (verify-B M-8) without
    changing the desktop header. */
@@ -8240,7 +6228,7 @@ html[data-yl-lang="es"] {
      2026-11-28). Its 44x44 tap area comes from the invisible ::after in the
      WCAG 2.5.8 touch-target block instead, so the target size is unchanged. */
   .nav-cta {
-    gap: 2px;
+    gap: var(--touch-target-gap);
   }
 }
 
@@ -8366,78 +6354,6 @@ html[data-yl-lang="es"] {
   }
 }
 
-/* ---- PDP Buy Now Button ---- */
-.yl-buy-now {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  min-height: 44px;
-  padding: var(--space-3) var(--space-5);
-  border-radius: var(--radius);
-  border: 1.5px solid var(--whiskey);
-  background: var(--whiskey);
-  color: var(--ink);
-  font-family: var(--font-body);
-  font-size: var(--font-size-base);
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  cursor: pointer;
-  white-space: nowrap;
-  transition:
-    transform 0.25s var(--ease-spring-soft),
-    background 0.25s ease,
-    border-color 0.25s ease,
-    color 0.25s ease,
-    box-shadow 0.25s ease;
-  box-shadow: var(--shadow);
-}
-
-.yl-buy-now::after {
-  display: none;
-}
-
-.yl-buy-now:hover {
-  background: var(--whiskey-dim);
-  border-color: var(--whiskey-dim);
-  color: var(--on-fill);
-  transform: translateY(-2px);
-}
-
-.yl-buy-now:active {
-  transform: translateY(0) scale(0.98);
-}
-
-.yl-buy-now:focus-visible {
-  outline: 2px solid var(--focus-ring);
-  outline-offset: 2px;
-}
-
-.yl-buy-now:disabled,
-.yl-buy-now[aria-disabled="true"] {
-  opacity: 0.45;
-  cursor: not-allowed;
-  box-shadow: none;
-  transform: none;
-}
-
-.pdp-actions .yl-buy-now {
-  flex: 1 1 180px;
-}
-
-@media (max-width: 540px) {
-  .pdp-actions .yl-buy-now {
-    /* Shares its row with the save-for-later heart (flex-basis was 100%,
-       which pushed the heart onto a row of its own). 150px is the width at
-       which it gives the row up instead: beside the heart on any phone,
-       never squeezed next to the quantity stepper. */
-    flex: 1 1 150px;
-    white-space: normal;
-    text-wrap: balance;
-    text-align: center;
-  }
-}
-
 @media (max-width: 768px) {
   .lightbox-close {
     top: 16px;
@@ -8555,71 +6471,6 @@ html[data-yl-lang="es"] {
   }
 }
 
-@media (max-width: 1024px), (pointer: coarse) {
-  #wishDrawer .btn-sm {
-    min-height: 44px;
-  }
-}
-
-/* ---- Recent Searches in Global Search Modal ---- */
-.search-recent-group {
-  padding: var(--space-3) var(--space-5);
-  border-bottom: 1px solid var(--hide);
-  background: var(--ink-2);
-}
-
-.search-recent-group[hidden] {
-  display: none;
-}
-
-.search-recent-title {
-  font-family: var(--font-body);
-  text-transform: uppercase;
-  font-size: var(--font-size-xs);
-  letter-spacing: 0.12em;
-  color: var(--whiskey);
-  margin: 0;
-  font-weight: 700;
-}
-
-.search-recent-clear {
-  background: transparent;
-  border: none;
-  color: var(--paper-dim);
-  font-family: var(--font-body);
-  font-size: var(--font-size-xs);
-  font-weight: 600;
-  cursor: pointer;
-  padding: var(--space-1) var(--space-2);
-  min-height: 32px;
-  border-radius: var(--radius-sm);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-  transition: color 0.15s ease;
-}
-
-.search-recent-clear:hover,
-.search-recent-clear:focus-visible {
-  color: var(--whiskey);
-}
-
-.search-recent-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-}
-
-.search-recent-chips .search-chip {
-  width: auto;
-  padding: 6px 12px;
-  font-size: var(--font-size-sm);
-}
-
-@media (max-width: 480px) {
-  .search-recent-group {
-    padding: var(--space-3);
-  }
-}
 
 .ticker-fallback-link {
   color: inherit;

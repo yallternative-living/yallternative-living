@@ -319,6 +319,90 @@ export function cleanSingleLine(value, max) {
 }
 
 /**
+ * Locked-down HTML response for Worker-rendered pages (gift note slips,
+ * unsubscribe and retention preference screens). Always sets `no-store`,
+ * `noindex`, `no-referrer`, `nosniff`, `DENY` framing, and an optional
+ * route-specific `Content-Security-Policy`.
+ */
+export function htmlResponse(html, status, csp) {
+  const headers = {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Robots-Tag": "noindex, nofollow",
+    "Referrer-Policy": "no-referrer",
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY"
+  };
+  if (csp) headers["Content-Security-Policy"] = csp;
+  return new Response(html, { status: status || 200, headers });
+}
+
+/**
+ * Extracts the buyer's first name from a Stripe session. Pass
+ * `{ includeFallbacks: true }` to also check `shipping.name` and
+ * `latest_charge.billing_details.name` when `customer_details.name` is absent.
+ */
+export function firstNameOf(session, options) {
+  const details = (session && session.customer_details) || {};
+  let raw = details.name;
+  if (!raw && options && options.includeFallbacks) {
+    const shipping = (session && session.shipping) || {};
+    const latestCharge =
+      session && session.latest_charge && typeof session.latest_charge === "object"
+        ? session.latest_charge
+        : null;
+    const billing = (latestCharge && latestCharge.billing_details) || {};
+    raw = shipping.name || billing.name;
+  }
+  const name = String(raw || "").trim();
+  return name ? name.split(/\s+/)[0] : "";
+}
+
+/**
+ * Parses a non-negative integer or returns `fallback`. Pass `{ max, rejectBlank }`
+ * to enforce an upper bound or treat empty/nullish inputs as missing rather than `0`.
+ */
+export function intOr(value, fallback, options) {
+  if (options && options.rejectBlank && (value === "" || value === null || value === undefined)) {
+    return fallback;
+  }
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 0) return fallback;
+  if (options && options.max !== undefined && parsed > options.max) return fallback;
+  return Math.round(parsed);
+}
+
+/**
+ * Normalizes a value onto a single line. Without options, coerces nullish to
+ * `""`, collapses whitespace runs (`\s+`) to a single space, and trims.
+ *
+ * Options:
+ * - `maxLen` (`number`): truncate output to `maxLen` characters.
+ * - `stripControl` (`boolean`): strip unprintable ASCII control characters first.
+ * - `stringOnly` (`boolean`): return `""` for non-string inputs.
+ * - `preserveSpaces` (`boolean`): normalize CRLF/CR, slice before replacing
+ *   `[\r\n\t]+` with `" "` (preserving runs of ordinary spaces).
+ */
+export function oneLine(value, options) {
+  if (!options || typeof options !== "object") {
+    return String(value === null || value === undefined ? "" : value)
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+  if (options.stringOnly && typeof value !== "string") return "";
+  let s = String(value === null || value === undefined ? "" : value);
+  if (options.preserveSpaces) {
+    s = s.replace(/\r\n?/g, "\n");
+    if (options.stripControl) s = stripControlChars(s);
+    if (options.maxLen !== undefined) s = s.slice(0, options.maxLen);
+    return s.trim().replace(/[\r\n\t]+/g, " ");
+  }
+  if (options.stripControl) s = stripControlChars(s);
+  s = s.replace(/\s+/g, " ").trim();
+  return options.maxLen !== undefined ? s.slice(0, options.maxLen) : s;
+}
+
+/**
  * Extracts a strict Bearer token from the `Authorization` header (rejecting
  * internal whitespace and non-Bearer schemes).
  */

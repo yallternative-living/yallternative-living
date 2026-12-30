@@ -1,4 +1,4 @@
-/* ---- shop.html: Apothecary Quiz banner, modal & results ---- */
+/* ---- shop.html: Apothecary Quiz modal & results (lazy-loaded on demand) ---- */
 
 /* ── Apothecary Quiz Section Styles ───────────────────── */
 @keyframes quizStepFadeIn {
@@ -56,107 +56,8 @@
 }
 
 /* =====================================================================
-   SEMANTIC CLASSES REPLACING INLINE STYLES (Quiz & Shared Utilities)
+   SEMANTIC CLASSES REPLACING INLINE STYLES (Quiz Modal & Results)
    ===================================================================== */
-
-.apothecary-quiz-banner {
-  background: linear-gradient(
-    135deg,
-    var(--ink-2) 0%,
-    oklch(from var(--whiskey) l c h / 0.12) 100%
-  );
-  border: 1px solid oklch(from var(--whiskey) l c h / 0.3);
-  border-radius: var(--radius-lg);
-  padding: var(--space-4) var(--space-5);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 1.25rem;
-  margin-bottom: var(--space-2);
-  box-shadow: var(--shadow);
-}
-
-.apothecary-quiz-banner-text {
-  flex: 1 1 300px;
-}
-
-.apothecary-quiz-eyebrow {
-  color: var(--whiskey);
-  font-size: var(--font-size-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-  font-weight: 700;
-}
-
-.apothecary-quiz-heading {
-  font-family: var(--font-heading);
-  margin: var(--space-1) 0;
-  font-size: 1.5rem;
-}
-
-.apothecary-quiz-sub {
-  margin: 0;
-  font-size: 0.9rem;
-}
-
-.apothecary-quiz-cta {
-  gap: var(--space-2);
-  font-weight: 700;
-}
-
-/* The way in to the quiz from the top of the catalogue (shop.html, directly
-   above #shopGrid). One quiet line; the link is a full 44px target. */
-.shop-count-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0 var(--space-3);
-  margin: 0 0 var(--space-3);
-
-  &:empty {
-    display: none;
-  }
-
-  & .shop-count,
-  & .shop-quiz-entry {
-    margin: 0;
-  }
-}
-.shop-quiz-entry {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 var(--space-2);
-  margin: 0 0 var(--space-3);
-  font-size: 0.9rem;
-  color: var(--paper-dim);
-}
-/* A phone has room for the count and the link on one line, not for the
-   question that introduces it. */
-@media (max-width: 600px) {
-  .shop-count-row {
-    margin-bottom: var(--space-2);
-  }
-  .shop-quiz-entry-lead {
-    display: none;
-  }
-}
-
-.shop-quiz-entry-link {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  color: var(--whiskey);
-  font-weight: 700;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.shop-quiz-entry-link:hover {
-  color: var(--paper);
-}
 
 .quiz-modal-content {
   max-width: 620px;
@@ -224,7 +125,8 @@
 }
 
 .quiz-reset-btn,
-.quiz-retake-btn {
+.quiz-retake-btn,
+.quiz-share-btn {
   min-height: 44px;
   padding: 0 var(--space-3);
   font-size: 0.82rem;
@@ -236,14 +138,20 @@
   box-shadow: none;
 }
 
+.quiz-share-btn {
+  padding: 0 var(--space-2);
+}
+
 .quiz-reset-btn:hover,
-.quiz-retake-btn:hover {
+.quiz-retake-btn:hover,
+.quiz-share-btn:hover {
   color: var(--paper);
   transform: none;
 }
 
 .quiz-reset-btn[hidden],
-.quiz-forward[hidden] {
+.quiz-forward[hidden],
+.quiz-routine-add[hidden] {
   display: none;
 }
 
@@ -251,6 +159,12 @@
   font-size: 1.05rem;
   margin-bottom: var(--space-4);
   color: var(--whiskey);
+}
+
+.quiz-step-subtitle {
+  margin: -0.5rem 0 var(--space-3);
+  font-size: 0.85rem;
+  color: var(--paper-dim);
 }
 
 /* The heading takes focus when its question appears (that is what reads
@@ -291,9 +205,14 @@
   color: var(--paper);
 }
 
-.quiz-option-card input[type="radio"] {
+.quiz-option-card input[type="radio"],
+.quiz-option-card input[type="checkbox"] {
   margin-right: var(--space-2);
   accent-color: var(--whiskey);
+}
+
+.quiz-option-exclusive {
+  grid-column: 1 / -1;
 }
 
 .quiz-option-card p {
@@ -358,6 +277,12 @@
   font-size: 1.25rem;
   line-height: 1.2;
   overflow-wrap: anywhere;
+}
+
+.quiz-rec-name a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
 }
 
 .quiz-rec-price {
@@ -499,6 +424,154 @@
   white-space: nowrap;
 }
 
+/* =============== APOTHECARY QUIZ: ALLERGENS, RUNNERS & ROUTINE =============== */
+.quiz-safety-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  width: 100%;
+  margin: var(--space-2) 0 var(--space-3);
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: rgba(50, 77, 57, 0.72);
+  border: 1px solid rgba(175, 206, 180, 0.4);
+  color: #d6ecd9;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  text-align: left;
+}
+
+.quiz-safety-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.quiz-edit-allergens {
+  background: none;
+  border: none;
+  padding: 2px 4px;
+  min-height: 44px;
+  color: #e4f5e7;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.quiz-edit-allergens:hover,
+.quiz-edit-allergens:focus-visible {
+  color: var(--whiskey);
+}
+
+[data-theme="light"] .quiz-safety-bar {
+  background: #e7f2ea;
+  border-color: #2e593a;
+  color: #1c3c26;
+}
+
+[data-theme="light"] .quiz-edit-allergens {
+  color: #15311e;
+}
+
+.quiz-runner-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 6px 8px 6px 6px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-sm);
+  background: var(--ink-2);
+}
+
+.quiz-runner-row:hover {
+  border-color: var(--whiskey);
+}
+
+.quiz-runner-row .quiz-runner {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+
+.quiz-runner-add,
+.quiz-runner-choose {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid oklch(from var(--whiskey) l c h / 0.55);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--paper);
+  font-family: var(--font-body);
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.2s, background 0.2s;
+}
+
+.quiz-runner-add:hover,
+.quiz-runner-choose:hover {
+  border-color: var(--whiskey);
+  background: oklch(from var(--whiskey) l c h / 0.12);
+}
+
+.quiz-routine-add {
+  margin-top: var(--space-3);
+  border-color: oklch(from var(--whiskey) l c h / 0.65);
+  color: var(--paper);
+  font-variant-numeric: tabular-nums;
+}
+
+.quiz-result-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 4px 10px;
+  margin-top: var(--space-2);
+}
+
+.quiz-footer-sep {
+  color: var(--hide);
+  font-size: 0.8rem;
+}
+
+.quiz-share-status {
+  margin: 4px 0 0;
+  font-size: 0.78rem;
+  color: var(--whiskey);
+  min-height: 1em;
+}
+
+.quiz-share-status:empty {
+  display: none;
+}
+
+.quiz-empty-copy {
+  margin: var(--space-2) 0 var(--space-4);
+  font-size: 0.9rem;
+  color: var(--paper-dim);
+}
+
+.quiz-empty-actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-2);
+}
+
 /* Phones. The dialog used to spend its first 330px on a centred title block
    and a Reset button, so at 375x667 the fourth answer and every Back / Next
    button sat below the fold of a dialog that did not look scrollable
@@ -541,6 +614,16 @@
     margin-bottom: var(--space-2);
   }
 
+  .quiz-step-nav {
+    flex-wrap: wrap;
+    align-items: stretch;
+  }
+
+  .quiz-step-nav .btn {
+    flex: 1 1 auto;
+    padding: 12px 16px;
+  }
+
   .quiz-options-grid {
     gap: var(--space-2);
     margin-bottom: var(--space-2);
@@ -572,6 +655,43 @@
   .quiz-recommended-card h3 {
     font-size: 1.1rem;
   }
+
+  .quiz-step-subtitle {
+    margin: -0.25rem 0 var(--space-2);
+    font-size: 0.78rem;
+  }
+
+  .quiz-options-grid.quiz-options-multi {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .quiz-options-multi .quiz-option-card {
+    padding: 0.45rem 0.6rem;
+    min-height: 44px;
+    font-size: 0.85rem;
+  }
+
+  .quiz-options-multi .quiz-option-desc {
+    display: none;
+  }
+
+  .quiz-runner-row {
+    flex-wrap: wrap;
+    gap: 6px;
+    padding: 6px;
+  }
+
+  .quiz-runner-row .quiz-runner {
+    flex: 1 1 100%;
+  }
+
+  .quiz-runner-add,
+  .quiz-runner-choose {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 0 9px;
+    font-size: 0.75rem;
+  }
 }
 
 @media (max-width: 640px) and (min-height: 501px) {
@@ -581,23 +701,79 @@
 }
 
 @media (prefers-contrast: more) {
-  .quiz-option-card {
+  .quiz-option-card,
+  .quiz-safety-bar,
+  .quiz-runner-row,
+  .quiz-runner-choose,
+  .quiz-routine-add {
     border-width: 1.5px;
+  }
+
+  .quiz-runner-choose,
+  .quiz-routine-add {
+    border-color: var(--whiskey);
+  }
+
+  .quiz-safety-bar {
+    background: #0f2414;
+    border-color: var(--success);
+    color: #edf7ef;
+  }
+
+  .quiz-edit-allergens {
+    color: #fffaf0;
+  }
+
+  [data-theme="light"] .quiz-safety-bar {
+    background: #e6f4ea;
+    border-color: var(--success);
+    color: #0d2a15;
+  }
+
+  [data-theme="light"] .quiz-edit-allergens {
+    color: #0a2211;
+  }
+
+  .quiz-safety-bar :focus-visible {
+    outline: 3px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+}
+
+@media (prefers-contrast: more) and (prefers-color-scheme: light) {
+  :is(:root):not([data-theme="dark"]):not([data-theme="light"]) .quiz-safety-bar {
+    background: #e6f4ea;
+    border-color: var(--success);
+    color: #0d2a15;
+  }
+
+  :is(:root):not([data-theme="dark"]):not([data-theme="light"]) .quiz-edit-allergens {
+    color: #0a2211;
   }
 }
 
 @media (forced-colors: active) {
-  .quiz-option-card {
+  .quiz-option-card,
+  .quiz-edit-allergens,
+  .quiz-runner-choose,
+  .quiz-routine-add {
     border: 1px solid ButtonText;
     background: ButtonFace;
     color: ButtonText;
     box-shadow: none;
   }
 
-  .apothecary-quiz-banner,
   .quiz-modal-content,
   .quiz-recommended-card {
     border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+
+  .quiz-safety-bar,
+  .quiz-runner-row {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
     box-shadow: none;
   }
 

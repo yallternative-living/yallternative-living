@@ -4127,7 +4127,9 @@ async function main() {
     const requestedSubflows = [];
     lazyPage.page.on("request", (req) => {
       const u = req.url();
-      if (/\/assets\/js\/orders-(gift-cards|claim-drawer|change-request)\.js/.test(u)) {
+      if (
+        /\/assets\/js\/orders-(gift-cards|gift-receipt|claim-drawer|change-request)\.js/.test(u)
+      ) {
         requestedSubflows.push(new URL(u).pathname);
       }
     });
@@ -4169,8 +4171,18 @@ async function main() {
     check(
       "claim drawer module loads once on click and is cached for repeat clicks",
       claimReqs.length === 1 &&
-        requestedSubflows.filter((p) => p.endsWith("orders-gift-cards.js")).length === 0,
+        requestedSubflows.filter((p) => p.endsWith("orders-gift-cards.js")).length === 0 &&
+        requestedSubflows.filter((p) => p.endsWith("orders-gift-receipt.js")).length === 0,
       JSON.stringify(requestedSubflows)
+    );
+    const delegatedChecks = await lazyPage.page.evaluate(() => ({
+      claimErr: window.YL_ORDERS_PAGE.validateClaimPhotos([], "damaged"),
+      addrErr: window.YL_ORDERS_PAGE.validateUsShippingAddress({ line1: "" })
+    }));
+    check(
+      "YL_ORDERS_PAGE delegates validateClaimPhotos and validateUsShippingAddress to loaded modules",
+      /photo/i.test(delegatedChecks.claimErr) && /street address/i.test(delegatedChecks.addrErr),
+      JSON.stringify(delegatedChecks)
     );
     await lazyPage.context.close();
 
@@ -4229,6 +4241,102 @@ async function main() {
       JSON.stringify({ recoveredOpen, retryPageErrors })
     );
     await retryContext.close();
+
+    // Gift receipt ?gift_receipt= lazy-load, retry recovery, and photo validation
+    const giftLazyContext = await browser.createBrowserContext();
+    const giftLazyPage = await giftLazyContext.newPage();
+    await giftLazyPage.setBypassServiceWorker(true);
+    const giftLazyErrors = [];
+    giftLazyPage.on("pageerror", (e) => giftLazyErrors.push(e.message));
+    await giftLazyPage.setRequestInterception(true);
+    let failGiftModOnce = true;
+    const giftModReqs = [];
+    giftLazyPage.on("request", (req) => {
+      const u = req.url();
+      if (u.includes("/assets/js/orders-gift-receipt.js")) {
+        giftModReqs.push(new URL(u).pathname);
+        if (failGiftModOnce) {
+          failGiftModOnce = false;
+          return req.abort("failed");
+        }
+      }
+      if (u.includes("/api/gift-receipt?token=")) {
+        return req.respond({
+          status: 200,
+          contentType: "application/json",
+          body: JSON.stringify({
+            ok: true,
+            giftReceipt: true,
+            order: {
+              orderNumber: "GIFT7741",
+              placedAt: 1757400000,
+              status: "delivered",
+              trackingUrl: "",
+              isGiftOrder: true,
+              hidePrices: true,
+              items: [
+                {
+                  productId: "tallow-balm",
+                  name: "Whipped Tallow Balm",
+                  variant: "4 oz",
+                  quantity: 1,
+                  kind: "product"
+                }
+              ],
+              claims: []
+            }
+          })
+        });
+      }
+      return req.continue();
+    });
+    await giftLazyPage.goto(`${base}/orders.html?gift_receipt=gift.lazy.token`, {
+      waitUntil: "networkidle2"
+    });
+    const giftRetryNotice = await waitFor(giftLazyPage, () => {
+      const box = document.querySelector("#ordersList .orders-module-error");
+      const btn = box && box.querySelector("button");
+      return box && btn
+        ? { role: box.getAttribute("role"), btnText: btn.textContent.trim() }
+        : null;
+    });
+    check(
+      "failed orders-gift-receipt.js load shows recoverable role=alert retry notice",
+      !!giftRetryNotice &&
+        giftRetryNotice.role === "alert" &&
+        /Try again/i.test(giftRetryNotice.btnText),
+      JSON.stringify(giftRetryNotice)
+    );
+    await giftLazyPage.click("#ordersList .orders-module-error button");
+    const giftViewState = await waitFor(giftLazyPage, () => {
+      const card = document.querySelector(".gift-receipt-card");
+      const form = document.getElementById("giftClaimForm");
+      return card && form ? { text: card.textContent, hasForm: true } : null;
+    });
+    check(
+      "clicking Try again lazy-loads orders-gift-receipt.js and renders price-free gift receipt",
+      !!giftViewState &&
+        giftModReqs.length === 2 &&
+        /Order #GIFT7741/.test(giftViewState.text) &&
+        /Prices hidden/.test(giftViewState.text) &&
+        !giftViewState.text.includes("$"),
+      JSON.stringify({ giftModReqs, text: giftViewState && giftViewState.text })
+    );
+    await giftLazyPage.select("#giftClaimType", "damaged");
+    await giftLazyPage.type("#giftRecipientEmail", "recipient@example.com");
+    await giftLazyPage.click("#giftClaimSubmitBtn");
+    const giftPhotoErr = await waitFor(giftLazyPage, () => {
+      const box = document.getElementById("giftClaimError");
+      return box && !box.hidden && box.textContent.trim() ? box.textContent.trim() : null;
+    });
+    check(
+      "gift receipt damaged claim validates missing photo uploads via relocated claim helper",
+      typeof giftPhotoErr === "string" &&
+        /photo/i.test(giftPhotoErr) &&
+        giftLazyErrors.length === 0,
+      JSON.stringify({ giftPhotoErr, giftLazyErrors })
+    );
+    await giftLazyContext.close();
 
     /* ------------------------------------------------------------ 14 */
     console.log("\nScenario 14: mobile viewport workshop transfer_seat validation and submission");
@@ -4463,6 +4571,105 @@ async function main() {
       mobileWorkshop.pageErrors.join(" | ")
     );
     await mobileWorkshop.context.close();
+
+    /* ------------------------------------------------------------ Tracking copy button touch target */
+    console.log(
+      "\nScenario: tracking copy button keeps >= 44px touch target in landscape and portrait"
+    );
+    const trackingOrders = {
+      orders: [
+        {
+          sessionId: "cs_test_tracking_touch",
+          placedAt: 1757400000,
+          shippedAt: 1757486400,
+          amountTotalCents: 4400,
+          currency: "usd",
+          status: "shipped",
+          trackingUrl:
+            "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400111899562849102345",
+          items: [
+            {
+              name: `${variantProduct.name} (${liveOption.label})`,
+              quantity: 2,
+              unitCents: Math.round(variantProduct.price * 100),
+              productId: variantProduct.id,
+              variant: liveOption.label,
+              kind: "product",
+              reorderable: true
+            }
+          ]
+        }
+      ],
+      loyalty: { balance: 40, threshold: 100, rewardCents: 500, pointsToReward: 60 },
+      claims: [],
+      claimToken: "v1.mock-claim-session-token.sig"
+    };
+
+    for (const vp of [
+      { label: "640x360 landscape", width: 640, height: 360 },
+      { label: "390x844 portrait", width: 390, height: 844 }
+    ]) {
+      const trackingTouch = await pageWith(browser, base, {
+        list: { status: 200, body: trackingOrders }
+      });
+      await trackingTouch.page.setViewport({
+        width: vp.width,
+        height: vp.height,
+        isMobile: true,
+        hasTouch: true
+      });
+      await trackingTouch.page.goto(`${base}/orders.html?token=v1.tracking-touch.sig`, {
+        waitUntil: "networkidle2"
+      });
+      const rendered = await waitFor(
+        trackingTouch.page,
+        () => !!document.querySelector(".yl-copy-btn") && !!document.querySelector(".yl-track-btn")
+      );
+      check(`tracking copy and track buttons render at ${vp.label}`, !!rendered);
+
+      const metrics = await trackingTouch.page.evaluate(() => {
+        const copyBtn = document.querySelector(".yl-copy-btn");
+        const trackBtn = document.querySelector(".yl-track-btn");
+        const copyRect = copyBtn ? copyBtn.getBoundingClientRect() : null;
+        const trackRect = trackBtn ? trackBtn.getBoundingClientRect() : null;
+        return {
+          copyWidth: copyRect ? copyRect.width : 0,
+          copyHeight: copyRect ? copyRect.height : 0,
+          trackHeight: trackRect ? trackRect.height : 0,
+          copyText: copyBtn ? copyBtn.textContent.trim() : "",
+          docOverflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+          scrollWidth: document.documentElement.scrollWidth,
+          innerWidth: window.innerWidth
+        };
+      });
+      check(
+        `.yl-copy-btn measures >= 44px tall at ${vp.label} with zero horizontal overflow`,
+        metrics.copyHeight >= 44 &&
+          metrics.copyWidth >= 44 &&
+          metrics.trackHeight >= 44 &&
+          !metrics.docOverflow,
+        JSON.stringify(metrics)
+      );
+
+      await trackingTouch.page.click(".yl-copy-btn");
+      const afterCopy = await waitFor(trackingTouch.page, () => {
+        const copyBtn = document.querySelector(".yl-copy-btn");
+        if (!copyBtn || copyBtn.textContent.trim() === "Copy") return null;
+        const r = copyBtn.getBoundingClientRect();
+        return { text: copyBtn.textContent.trim(), height: r.height };
+      });
+      check(
+        `clicking .yl-copy-btn at ${vp.label} switches label without shrinking below 44px`,
+        !!afterCopy && /copied/i.test(afterCopy.text) && afterCopy.height >= 44,
+        JSON.stringify(afterCopy)
+      );
+      check(
+        `no uncaught page errors at ${vp.label}`,
+        trackingTouch.pageErrors.length === 0,
+        trackingTouch.pageErrors.join(" | ")
+      );
+      await trackingTouch.context.close();
+    }
   } finally {
     await browser.close();
     server.close();

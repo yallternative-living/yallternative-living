@@ -809,7 +809,10 @@ assert(
    ========================================================== */
 {
   const internals = require("../assets/js/cart.js");
-  const { resolveFreeGift, resolveFreeGiftThresholdCents } = require("../workers/checkout.js");
+  const {
+    resolveFreeGift,
+    resolveFreeGiftThresholdCents
+  } = require("../workers/checkout-internals.js");
   eq(typeof internals.freeGiftFor, "function", "cart.js exports freeGiftFor");
   eq(
     typeof resolveFreeGiftThresholdCents,
@@ -6754,6 +6757,118 @@ assert(
     mockWindow.YL_PRODUCTS = null;
     storage.clear();
     YLCart.init({ force: true });
+
+    // --- Lazy cart.css loader (ensureCartCss) ---
+    {
+      const headChildren = [];
+      const linkListeners = new WeakMap();
+      const origHead = mockDocument.head;
+      const origCreate = mockDocument.createElement;
+      const origDocQs = mockDocument.querySelector;
+      const makeHead = () => ({
+        children: headChildren,
+        querySelector: (sel) => {
+          if (sel === 'link[rel="stylesheet"][href="/assets/css/cart.css"]') {
+            return (
+              headChildren.find(
+                (el) =>
+                  el.tagName === "LINK" &&
+                  el.rel === "stylesheet" &&
+                  el.href === "/assets/css/cart.css"
+              ) || null
+            );
+          }
+          return null;
+        },
+        appendChild: (el) => {
+          el.parentNode = mockDocument.head;
+          headChildren.push(el);
+          return el;
+        },
+        removeChild: (el) => {
+          const idx = headChildren.indexOf(el);
+          if (idx !== -1) headChildren.splice(idx, 1);
+          el.parentNode = null;
+          return el;
+        }
+      });
+      try {
+        mockDocument.head = makeHead();
+        mockDocument.querySelector = () => null;
+        mockDocument.createElement = (tag) => {
+          const el = origCreate(tag);
+          if (String(tag).toLowerCase() === "link") {
+            const map = {};
+            linkListeners.set(el, map);
+            el.addEventListener = (type, fn) => {
+              (map[type] = map[type] || []).push(fn);
+            };
+          }
+          return el;
+        };
+
+        // 1. Error fallback settles cleanly and removes failed <link> so next call can retry
+        const pErr1 = YLCart.ensureCartCss();
+        const pErr2 = YLCart.ensureCartCss();
+        assert(pErr1 === pErr2, "ensureCartCss deduplicates concurrent calls while loading");
+        eq(headChildren.length, 1, "ensureCartCss injects a single <link> element");
+        const failedLink = headChildren[0];
+        eq(failedLink.href, "/assets/css/cart.css", "injected <link> targets /assets/css/cart.css");
+        (linkListeners.get(failedLink).error || []).forEach((fn) => fn());
+        await pErr1;
+        eq(headChildren.length, 0, "failed cart.css <link> is removed on error so retries work");
+
+        // 2. Retry after error injects fresh <link> and resolves on load
+        const pLoad = YLCart.ensureCartCss();
+        eq(headChildren.length, 1, "retry after error injects a fresh <link>");
+        const loadedLink = headChildren[0];
+        (linkListeners.get(loadedLink).load || []).forEach((fn) => fn());
+        await pLoad;
+        eq(
+          loadedLink.dataset.ylLoaded,
+          "true",
+          "loaded <link> is marked dataset.ylLoaded = 'true'"
+        );
+
+        // 3. Subsequent calls reuse the loaded stylesheet without injecting another <link>
+        await YLCart.ensureCartCss();
+        eq(headChildren.length, 1, "subsequent ensureCartCss calls do not inject duplicate <link>");
+      } finally {
+        mockDocument.head = origHead;
+        mockDocument.createElement = origCreate;
+        mockDocument.querySelector = origDocQs;
+      }
+
+      // 4. Static contract: zero HTML files eagerly link cart.css, and sw.js excludes it from ASSETS_TO_CACHE
+      const fs = require("fs");
+      const path = require("path");
+      const rootDir = path.resolve(__dirname, "..");
+      const htmlFiles = [
+        ...fs
+          .readdirSync(rootDir)
+          .filter((f) => f.endsWith(".html"))
+          .map((f) => path.join(rootDir, f)),
+        ...fs
+          .readdirSync(path.join(rootDir, "products"))
+          .filter((f) => f.endsWith(".html"))
+          .map((f) => path.join(rootDir, "products", f))
+      ];
+      const eagerCartCssHtml = htmlFiles.filter((f) =>
+        /<link\b[^>]*rel=["']stylesheet["'][^>]*cart\.css/i.test(fs.readFileSync(f, "utf8"))
+      );
+      eq(
+        eagerCartCssHtml.length,
+        0,
+        "zero storefront HTML files include an eager <link rel='stylesheet' ... cart.css>"
+      );
+      const swSrc = fs.readFileSync(path.join(rootDir, "sw.js"), "utf8");
+      const swCacheBlock =
+        (swSrc.match(/const ASSETS_TO_CACHE\s*=\s*\[([\s\S]*?)\];/) || [])[1] || "";
+      assert(
+        !swCacheBlock.includes("/assets/css/cart.css"),
+        "sw.js excludes /assets/css/cart.css from ASSETS_TO_CACHE"
+      );
+    }
 
     console.log(`\ncart.test.js: ${passed} passed, ${failed} failed`);
     process.exit(failed ? 1 : 0);

@@ -1,0 +1,214 @@
+/* =============== UGC / COMMUNITY SOCIAL PROOF STRIP =============== */
+.ugc-section {
+  padding: 80px 0;
+  background: var(--ink-2);
+  border-top: 1px solid var(--hide);
+  border-bottom: 1px solid var(--hide);
+  transition: background 0.3s ease;
+}
+
+@media (max-width: 768px) {
+  .ugc-section {
+    padding: 50px 0;
+  }
+}
+
+.ugc-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 24px;
+  margin-bottom: 32px;
+}
+
+@container (max-width: 900px) {
+  .ugc-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .ugc-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+  }
+}
+
+@media (max-width: 600px) {
+  .ugc-grid {
+    grid-template-columns: 1fr;
+    gap: 24px;
+  }
+}
+
+.ugc-card {
+  background: var(--ink-3);
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: var(--shadow);
+  transition:
+    transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1),
+    border-color 0.3s ease,
+    box-shadow 0.3s ease;
+}
+
+.ugc-card:hover,
+.ugc-card:has(:focus-visible) {
+  transform: translateY(-6px) scale(1.01);
+  border-color: var(--whiskey-dim);
+  box-shadow: 0 20px 40px -15px rgba(0, 0, 0, 0.5);
+}
+
+:root[data-theme="light"] .ugc-card:hover,
+:root[data-theme="light"] .ugc-card:has(:focus-visible) {
+  box-shadow: 0 20px 40px -15px rgba(60, 40, 20, 0.15);
+}
+
+.ugc-card-media {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  background: var(--ink);
+  overflow: hidden;
+}
+
+.ugc-card-media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center center;
+  display: block;
+  transition: transform 0.5s ease;
+}
+
+.ugc-card:hover .ugc-card-media img {
+  transform: scale(1.05);
+}
+
+.ugc-media-badge {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  background: rgba(23, 19, 15, 0.85);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  color: #f3ead9;
+  font-size: var(--font-size-micro);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  pointer-events: none;
+}
+
+:root[data-theme="light"] .ugc-media-badge {
+  background: rgba(250, 245, 234, 0.9);
+  color: #221a14;
+  border-color: rgba(0, 0, 0, 0.1);
+}
+
+.ugc-product-tag {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  background: var(--ink-2);
+  color: var(--whiskey);
+  font-size: 0.78rem;
+  font-weight: 600;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--hide);
+  text-decoration: none;
+  transition:
+    background 0.2s ease,
+    color 0.2s ease,
+    transform 0.2s ease;
+  z-index: 2;
+}
+
+.ugc-product-tag:hover {
+  background: var(--whiskey);
+  color: var(--ink);
+  transform: translateY(-2px);
+}
+
+.ugc-product-tag:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.ugc-card-body {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  gap: 12px;
+}
+
+.ugc-author-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ugc-author-handle {
+  font-size: 0.82rem;
+  color: var(--paper-dim);
+  font-weight: 500;
+}
+
+.ugc-caption {
+  font-size: 0.92rem;
+  line-height: 1.5;
+  color: var(--paper);
+  margin: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ugc-post-link,
+.ugc-product-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  align-self: flex-start;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--whiskey);
+  text-decoration: none;
+  margin-top: auto;
+  padding-top: 4px;
+  transition:
+    color 0.2s ease,
+    transform 0.2s ease;
+}
+
+.ugc-post-link:hover,
+.ugc-product-link:hover {
+  color: var(--paper);
+  transform: translateX(2px);
+}
+
+.ugc-post-link:focus-visible,
+.ugc-product-link:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.ugc-cta {
+  text-align: center;
+  margin-top: 32px;
+}

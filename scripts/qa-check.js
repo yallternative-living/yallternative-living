@@ -1477,6 +1477,168 @@ if (!cssFiles.length) {
   }
 }
 
+/* ---------- 8b) CSS typography legibility floor (>= 0.75rem / 12px) ---------- */
+section("CSS typography legibility floor (>= 0.75rem / 12px)");
+
+function splitCssTopLevelArgs(argStr) {
+  var args = [];
+  var depth = 0;
+  var cur = "";
+  for (var i = 0; i < argStr.length; i++) {
+    var ch = argStr[i];
+    if (ch === "(") {
+      depth++;
+      cur += ch;
+    } else if (ch === ")") {
+      depth = Math.max(0, depth - 1);
+      cur += ch;
+    } else if (ch === "," && depth === 0) {
+      args.push(cur.trim());
+      cur = "";
+    } else {
+      cur += ch;
+    }
+  }
+  if (cur.trim()) args.push(cur.trim());
+  return args;
+}
+
+function parseStaticFontSizePx(expr) {
+  var clean = expr.trim();
+  if (/^var\(\s*--font-size-micro(?:-mobile)?(?:\s*,\s*([^)]+))?\s*\)$/i.test(clean)) {
+    return 12;
+  }
+  if (/^0(?:px|rem|em|pt)?$/i.test(clean)) {
+    return 0;
+  }
+  var m = clean.match(/^([0-9]*\.?[0-9]+)(rem|px|pt|em)$/i);
+  if (!m) return null;
+  var n = parseFloat(m[1]);
+  var unit = m[2].toLowerCase();
+  if (unit === "rem" || unit === "em") return n * 16;
+  if (unit === "px") return n;
+  if (unit === "pt") return (n * 4) / 3;
+  return null;
+}
+
+function findSub12FontSizeHits(cssText, relPath) {
+  var hits = [];
+  var stripped = cssText.replace(/\/\*[\s\S]*?\*\//g, function (m) {
+    return m.replace(/[^\n]/g, " ");
+  });
+  var fluidRe = /\b[0-9]*\.?[0-9]+(?:cqi|cqw|vi|vw|svw|lvw|dvw)\b/i;
+  var declRe = /(?:^|[\s;{])font-size\s*:\s*([^;{}]+)/gi;
+  var m;
+  while ((m = declRe.exec(stripped)) !== null) {
+    var rawVal = m[1]
+      .replace(/\s*!important\s*$/i, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    var line = stripped
+      .slice(0, m.index + (m[0].length - m[0].trimStart().length))
+      .split("\n").length;
+    if (/^(?:inherit|initial|unset|revert)$/i.test(rawVal)) continue;
+
+    var clampMatch = rawVal.match(/^clamp\(([\s\S]+)\)$/i);
+    if (clampMatch) {
+      var clampArgs = splitCssTopLevelArgs(clampMatch[1]);
+      var clampMinPx = clampArgs.length >= 1 ? parseStaticFontSizePx(clampArgs[0]) : null;
+      if (clampMinPx === null || clampMinPx < 12) {
+        hits.push({
+          file: relPath,
+          line: line,
+          value: rawVal,
+          reason: "clamp() minimum must resolve to at least 0.75rem / 12px"
+        });
+      }
+      continue;
+    }
+
+    var maxMatch = rawVal.match(/^max\(([\s\S]+)\)$/i);
+    if (maxMatch) {
+      var maxArgs = splitCssTopLevelArgs(maxMatch[1]);
+      var hasValidFloor = maxArgs.some(function (arg) {
+        var px = parseStaticFontSizePx(arg);
+        return px !== null && px >= 12;
+      });
+      if (!hasValidFloor) {
+        hits.push({
+          file: relPath,
+          line: line,
+          value: rawVal,
+          reason: "max() must include a static floor of at least 0.75rem / 12px"
+        });
+      }
+      continue;
+    }
+
+    if (fluidRe.test(rawVal)) {
+      hits.push({
+        file: relPath,
+        line: line,
+        value: rawVal,
+        reason:
+          "unclamped container/viewport unit in font-size -- wrap in max(var(--font-size-micro), ...) or clamp(0.75rem, ...)"
+      });
+      continue;
+    }
+
+    var staticPx = parseStaticFontSizePx(rawVal);
+    if (staticPx !== null && staticPx > 0 && staticPx < 12) {
+      hits.push({
+        file: relPath,
+        line: line,
+        value: rawVal,
+        reason:
+          "resolves to " +
+          Number(staticPx.toFixed(2)) +
+          "px (< 12px / 0.75rem) -- use var(--font-size-micro)"
+      });
+    }
+  }
+  return hits;
+}
+
+if (!cssFiles.length) {
+  fail("CSS typography floor guard", "no CSS files found in assets/css/");
+} else {
+  var stylesRootText = fs.readFileSync(path.join(cssDir, "styles.css"), "utf8");
+  var hasMicroToken = /--font-size-micro\s*:\s*0\.75rem\s*;/.test(stylesRootText);
+  var hasMicroMobileAlias =
+    /--font-size-micro-mobile\s*:\s*var\(\s*--font-size-micro\s*\)\s*;/.test(stylesRootText);
+  if (hasMicroToken && hasMicroMobileAlias) {
+    ok(
+      "assets/css/styles.css defines --font-size-micro: 0.75rem and --font-size-micro-mobile alias"
+    );
+  } else {
+    fail(
+      "CSS typography floor token",
+      "assets/css/styles.css must define --font-size-micro: 0.75rem and --font-size-micro-mobile: var(--font-size-micro)"
+    );
+  }
+
+  var fontFloorHits = [];
+  cssFiles.forEach(function (fileName) {
+    var relPath = "assets/css/" + fileName;
+    var text = fs.readFileSync(path.join(cssDir, fileName), "utf8");
+    fontFloorHits = fontFloorHits.concat(findSub12FontSizeHits(text, relPath));
+  });
+  if (!fontFloorHits.length) {
+    ok(
+      "all font-size declarations meet the 0.75rem / 12px legibility floor (" +
+        cssFiles.length +
+        " stylesheets checked)"
+    );
+  } else {
+    fontFloorHits.forEach(function (hit) {
+      fail(
+        "CSS typography floor: " + hit.file + ":" + hit.line,
+        hit.reason + " (got: font-size: " + hit.value + ")"
+      );
+    });
+  }
+}
+
 /* ---------- 9) DOMAIN placeholder not shipped ---------- */
 section("Live-domain placeholder");
 var DOMAIN_PLACEHOLDER = "your-domain-here.com";
@@ -2921,6 +3083,29 @@ if (!fs.existsSync(productsJsonPath)) {
         "doesn't match assets/data/products.json (the real canonical source, e.g. after an /admin edit) -- run npm run build-data"
       );
     }
+    var productsDetailsPath = path.join(ROOT, "assets/js/products-details-data.js");
+    if (!fs.existsSync(productsDetailsPath)) {
+      fail("assets/js/products-details-data.js", "missing -- run npm run build-data");
+    } else {
+      try {
+        delete require.cache[require.resolve(productsDetailsPath)];
+      } catch (e) {
+        /* not loaded yet, fine */
+      }
+      require(productsDetailsPath);
+      var expectedDetails = buildSiteData.projectProductDetails(canonicalCatalog);
+      var generatedDetails = global.window.YL_PRODUCT_DETAILS || {};
+      if (JSON.stringify(generatedDetails) === JSON.stringify(expectedDetails)) {
+        ok(
+          "assets/js/products-details-data.js's window.YL_PRODUCT_DETAILS deep-equals a fresh projection of products.json"
+        );
+      } else {
+        fail(
+          "assets/js/products-details-data.js is stale",
+          "doesn't match assets/data/products.json -- run npm run build-data"
+        );
+      }
+    }
   } catch (e) {
     fail("assets/data/products.json", "invalid JSON -- " + e.message);
   }
@@ -4176,24 +4361,67 @@ try {
     );
   }
 
-  var requiredCssClasses = [
+  var requiredShopFaqCssClasses = [
     ".shop-faq-section",
     ".faq-accordion",
     ".faq-accordion-item",
     ".faq-accordion-summary",
-    ".faq-accordion-content",
-    ".review-prompt-section",
-    ".review-prompt-card",
-    ".review-prompt-actions"
+    ".faq-accordion-content"
   ];
-  var cssText = fs.readFileSync(path.join(ROOT, "assets/css/styles.css"), "utf8");
-  var missingCss = requiredCssClasses.filter(function (cls) {
-    return cssText.indexOf(cls) === -1;
+  var shopCssText = fs.readFileSync(path.join(ROOT, "assets/css/shop.css"), "utf8");
+  var missingShopFaqCss = requiredShopFaqCssClasses.filter(function (cls) {
+    return shopCssText.indexOf(cls) === -1;
   });
-  if (!missingCss.length) {
-    ok("styles.css contains all Milestone 3 required CSS classes");
+  if (!missingShopFaqCss.length) {
+    ok("shop.css contains all Milestone 3 required FAQ accordion CSS classes");
   } else {
-    fail("styles.css missing required CSS classes", missingCss.join(", "));
+    fail("shop.css missing required FAQ accordion CSS classes", missingShopFaqCss.join(", "));
+  }
+
+  var requiredThankYouReviewPromptCssClasses = [".review-prompt-section", ".review-prompt-card"];
+  var thankYouCssText = fs.readFileSync(path.join(ROOT, "assets/css/thank-you.css"), "utf8");
+  var missingThankYouReviewPromptCss = requiredThankYouReviewPromptCssClasses.filter(
+    function (cls) {
+      return thankYouCssText.indexOf(cls) === -1;
+    }
+  );
+  if (!missingThankYouReviewPromptCss.length) {
+    ok("thank-you.css contains all Milestone 3 route-only review prompt CSS classes");
+  } else {
+    fail(
+      "thank-you.css missing required review prompt CSS classes",
+      missingThankYouReviewPromptCss.join(", ")
+    );
+  }
+
+  var stylesCssText = fs.readFileSync(path.join(ROOT, "assets/css/styles.css"), "utf8");
+  var hasReviewPromptActionsCss = stylesCssText.indexOf(".review-prompt-actions") !== -1;
+  if (hasReviewPromptActionsCss) {
+    ok("styles.css defines shared .review-prompt-actions layout rules");
+  } else {
+    fail("styles.css missing shared .review-prompt-actions layout rules");
+  }
+
+  var reviewActionsStylesheetRe =
+    /<link\s+rel="stylesheet"\s+href="assets\/css\/styles\.css(?:\?[^"]*)?"/i;
+  var shopLoadsReviewActionsCss =
+    shopHtmlContent.indexOf("review-prompt-actions") !== -1 &&
+    reviewActionsStylesheetRe.test(shopHtmlContent);
+  var thankYouLoadsReviewActionsCss =
+    thankYouHtmlContent.indexOf("review-prompt-actions") !== -1 &&
+    reviewActionsStylesheetRe.test(thankYouHtmlContent);
+  if (hasReviewPromptActionsCss && shopLoadsReviewActionsCss && thankYouLoadsReviewActionsCss) {
+    ok("shop.html and thank-you.html both load assets/css/styles.css for .review-prompt-actions");
+  } else {
+    fail(
+      "shop.html and thank-you.html must both load the stylesheet defining .review-prompt-actions",
+      "styles.css=" +
+        hasReviewPromptActionsCss +
+        ", shop.html=" +
+        shopLoadsReviewActionsCss +
+        ", thank-you.html=" +
+        thankYouLoadsReviewActionsCss
+    );
   }
 } catch (e) {
   fail("Milestone 3 verification", e.message);
@@ -4710,6 +4938,7 @@ try {
   var missingModals = [];
   var eagerSearchScripts = [];
   var eagerWebMcpScripts = [];
+  var eagerProductDetailsScripts = [];
   var emojiViolations = [];
   var emojiRegex = /[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/u;
 
@@ -4739,6 +4968,10 @@ try {
 
     if (/<script[^>]+src="[^"]*webmcp-tools\.js[^"]*"/i.test(htmlContent)) {
       eagerWebMcpScripts.push(relPath);
+    }
+
+    if (/<script[^>]+src="[^"]*products-details-data\.js[^"]*"/i.test(htmlContent)) {
+      eagerProductDetailsScripts.push(relPath);
     }
 
     var modalStart = htmlContent.indexOf('id="global-search-modal"');
@@ -4809,6 +5042,22 @@ try {
     );
   }
 
+  if (eagerProductDetailsScripts.length === 0) {
+    ok(
+      "Zero of " +
+        allPagesToVerify.length +
+        " pages eagerly load products-details-data.js (loaded on demand via ensureProductDetailsLoaded)"
+    );
+  } else {
+    fail(
+      "Pages eagerly loading products-details-data.js",
+      eagerProductDetailsScripts.slice(0, 5).join(", ") +
+        (eagerProductDetailsScripts.length > 5
+          ? " and " + (eagerProductDetailsScripts.length - 5) + " more"
+          : "")
+    );
+  }
+
   var mainJsForLazyLoad = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
   if (
     mainJsForLazyLoad.indexOf("function ensureSearchIndexLoaded") !== -1 &&
@@ -4833,6 +5082,20 @@ try {
     fail(
       "assets/js/main.js WebMCP loader",
       "missing ensureWebMcpLoaded() for /assets/js/webmcp-tools.js?v=2.0"
+    );
+  }
+
+  if (
+    mainJsForLazyLoad.indexOf("function ensureProductDetailsLoaded") !== -1 &&
+    mainJsForLazyLoad.indexOf("/assets/js/products-details-data.js?v=2.0") !== -1
+  ) {
+    ok(
+      "assets/js/main.js lazy-loads /assets/js/products-details-data.js?v=2.0 via ensureProductDetailsLoaded()"
+    );
+  } else {
+    fail(
+      "assets/js/main.js product details lazy-loader",
+      "missing ensureProductDetailsLoaded() for /assets/js/products-details-data.js?v=2.0"
     );
   }
 
@@ -5472,6 +5735,9 @@ section("Draft products exclusion & stale product page pruning");
     var productsDataJs = fs.existsSync(path.join(ROOT, "assets/js/products-data.js"))
       ? fs.readFileSync(path.join(ROOT, "assets/js/products-data.js"), "utf8")
       : "";
+    var productsDetailsDataJs = fs.existsSync(path.join(ROOT, "assets/js/products-details-data.js"))
+      ? fs.readFileSync(path.join(ROOT, "assets/js/products-details-data.js"), "utf8")
+      : "";
 
     draftProductIds.forEach(function (id) {
       var htmlRel = "products/" + id + ".html";
@@ -5504,11 +5770,19 @@ section("Draft products exclusion & stale product page pruning");
       }
       if (
         searchDataJs.indexOf('"' + id + '"') !== -1 ||
-        productsDataJs.indexOf('"' + id + '"') !== -1
+        productsDataJs.indexOf('"' + id + '"') !== -1 ||
+        productsDetailsDataJs.indexOf('"' + id + '"') !== -1
       ) {
-        fail(id + ": draft product must not appear in search-data.js or products-data.js", id);
+        fail(
+          id +
+            ": draft product must not appear in search-data.js, products-data.js, or products-details-data.js",
+          id
+        );
       } else {
-        ok(id + ": draft product excluded from search-data.js and products-data.js");
+        ok(
+          id +
+            ": draft product excluded from search-data.js, products-data.js, and products-details-data.js"
+        );
       }
     });
   }
@@ -8402,8 +8676,8 @@ section("Localization: dictionary coverage");
       ]
     },
     {
-      surface: "Bundle missing-option alert (main.js)",
-      file: "assets/js/main.js",
+      surface: "Bundle missing-option alert (shop-bundles.js)",
+      file: "assets/js/shop-bundles.js",
       keys: ["tpl.bundleMissingOption"]
     }
   ];

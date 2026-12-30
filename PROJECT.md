@@ -82,7 +82,7 @@
 - `assets/js/cart.js`: Core cart state, pricing, and checkout controller (lazy-loads `assets/js/cart-drawer.js`).
 - `assets/js/cart-drawer.js`: Lazy-loaded cart drawer DOM renderer and `seasonalNotice` rendering.
 - `assets/css/styles.css`: Sitewide styles and announcement accents.
-- `assets/css/quiz.css`: Shop-only Apothecary Quiz styles (loaded exclusively by `shop.html`).
+- `assets/css/quiz.css`: Shop-only Apothecary Quiz modal styles (lazy-loaded on demand by `assets/js/main.js` on `shop.html`).
 - `assets/css/cart.css`: Cart drawer styles and seasonal notice styles.
 - `scripts/qa-check.js`: Static assertion gate.
 - `scripts/*.test.js`: Unit test suites.

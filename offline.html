@@ -21,17 +21,34 @@
     :root:not([data-theme="dark"]) body { background: #faf5ea; color: #1b1712; }
     :root:not([data-theme="dark"]) .lede { color: #4a3f33; }
   }
+  #main-content {
+    min-height: 70vh;
+    min-height: 70dvh;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: 48px 20px;
+    max-width: 640px;
+    margin: 0 auto;
+  }
+  .offline-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 16px;
+    margin-top: 20px;
+  }
 </style>
 </head>
 <body>
-<main id="main-content" class="container" style="min-height: 70vh; display: flex; flex-direction: column; justify-content: center; padding: 48px 20px; max-width: 640px; margin: 0 auto;">
+<main id="main-content" class="container">
   <p class="eyebrow">Y'allternative Living</p>
   <h1 style="margin-top: 8px;">You're offline right now</h1>
   <p class="lede">This page isn't saved on your device yet, so we can't show it without a connection. The pages you've already visited still work, and everything comes back the moment you're online.</p>
-  <p style="margin-top: 20px;">
+  <div class="offline-actions">
     <a class="btn btn-primary" href="/shop.html">Browse the shop</a>
     <a class="btn btn-outline" href="/">Go home</a>
-  </p>
+  </div>
 </main>
 </body>
 </html>

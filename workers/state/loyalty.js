@@ -31,10 +31,15 @@
  *   a TOCTOU race across two concurrent Worker invocations; this cannot be.
  */
 
+/** Non-throwing canonical email normalization (trim + lowercase, or `""` for non-strings). */
+export function cleanEmail(value) {
+  return typeof value === "string" ? value.trim().toLowerCase() : "";
+}
+
 /** Canonical customer key. Lowercase + trim only -- no provider-specific games. */
 export function normalizeEmail(email) {
   if (typeof email !== "string") throw new TypeError("loyalty: email must be a string.");
-  const clean = email.trim().toLowerCase();
+  const clean = cleanEmail(email);
   if (clean.length < 3 || clean.length > 254 || !/^[^\s@]+@[^\s@.]+\.[^\s@]+$/.test(clean)) {
     throw new TypeError("loyalty: email is not a valid address.");
   }

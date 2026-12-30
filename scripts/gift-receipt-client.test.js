@@ -287,9 +287,19 @@ function loadOrdersSandbox(options = {}) {
 
   const utilsSrc = fs.readFileSync(path.join(ROOT, "assets/js/storefront-utils.js"), "utf8");
   const fulfillmentSrc = fs.readFileSync(path.join(ROOT, "assets/js/order-fulfillment.js"), "utf8");
+  const claimDrawerSrc = fs.readFileSync(
+    path.join(ROOT, "assets/js/orders-claim-drawer.js"),
+    "utf8"
+  );
+  const giftReceiptSrc = fs.readFileSync(
+    path.join(ROOT, "assets/js/orders-gift-receipt.js"),
+    "utf8"
+  );
   const ordersSrc = fs.readFileSync(path.join(ROOT, "assets/js/orders.js"), "utf8");
   vm.runInNewContext(utilsSrc, sandbox, { filename: "assets/js/storefront-utils.js" });
   vm.runInNewContext(fulfillmentSrc, sandbox, { filename: "assets/js/order-fulfillment.js" });
+  vm.runInNewContext(claimDrawerSrc, sandbox, { filename: "assets/js/orders-claim-drawer.js" });
+  vm.runInNewContext(giftReceiptSrc, sandbox, { filename: "assets/js/orders-gift-receipt.js" });
   vm.runInNewContext(ordersSrc, sandbox, { filename: "assets/js/orders.js" });
 
   return {
