@@ -21,10 +21,22 @@ const SVELTIA_CMS_VERSION = readPackageSveltiaVersion(ROOT_DIR);
 const SAVE_SCREENSHOTS = process.env.SAVE_SCREENSHOTS === "1";
 
 const MOCK_REPO_FILES = [
-  "assets/data/products/cleansing-spray.json",
-  "assets/data/catalog-config.json",
-  "assets/data/content.json",
-  "assets/img/logo.png"
+  {
+    repoPath: "assets/data/products/cleansing-spray.json",
+    fixturePath: "scripts/fixtures/catalog/products/cleansing-spray.json"
+  },
+  {
+    repoPath: "assets/data/catalog-config.json",
+    fixturePath: "scripts/fixtures/catalog/catalog-config.json"
+  },
+  {
+    repoPath: "assets/data/content.json",
+    fixturePath: "scripts/fixtures/catalog/content.json"
+  },
+  {
+    repoPath: "assets/img/logo.png",
+    fixturePath: "assets/img/logo.png"
+  }
 ];
 
 const CORS_HEADERS = {
@@ -34,15 +46,16 @@ const CORS_HEADERS = {
 };
 
 function buildMockTree() {
-  return MOCK_REPO_FILES.map((relPath) => {
-    const absPath = path.join(ROOT_DIR, relPath);
+  return MOCK_REPO_FILES.map(({ repoPath, fixturePath }) => {
+    const absPath = path.join(ROOT_DIR, fixturePath);
     if (!fs.existsSync(absPath)) {
-      throw new Error(`Required fixture file missing from repo: ${relPath}`);
+      throw new Error(`Required fixture file missing from repo: ${fixturePath}`);
     }
     const buf = fs.readFileSync(absPath);
     const sha = crypto.createHash("sha1").update(buf).digest("hex");
     return {
-      path: relPath,
+      path: repoPath,
+      fixturePath,
       mode: "100644",
       type: "blob",
       sha,
@@ -100,11 +113,18 @@ function installGitHubMock(page, tree) {
       });
     }
     if (url.includes("/git/trees/")) {
+      const apiTree = tree.map(({ path: p, mode, type, sha, size }) => ({
+        path: p,
+        mode,
+        type,
+        sha,
+        size
+      }));
       return req.respond({
         status: 200,
         headers: CORS_HEADERS,
         contentType: "application/json",
-        body: JSON.stringify({ sha: "tree123", tree, truncated: false })
+        body: JSON.stringify({ sha: "tree123", tree: apiTree, truncated: false })
       });
     }
     if (
@@ -171,7 +191,7 @@ function installGitHubMock(page, tree) {
             : tree.find((t) => expr && expr.endsWith(":" + t.path));
           if (entry) {
             repoObj[alias] = {
-              text: fs.readFileSync(path.join(ROOT_DIR, entry.path), "utf8")
+              text: fs.readFileSync(path.join(ROOT_DIR, entry.fixturePath), "utf8")
             };
           }
         }

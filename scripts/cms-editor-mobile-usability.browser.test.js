@@ -18,14 +18,38 @@ const ROOT_DIR = path.resolve(__dirname, "..");
 const SVELTIA_CMS_VERSION = readPackageSveltiaVersion(ROOT_DIR);
 
 const MOCK_REPO_FILES = [
-  "assets/data/products/cleansing-spray.json",
-  "assets/data/journal/magnesium-salve-benefits.json",
-  "assets/data/catalog-config.json",
-  "assets/data/events.json",
-  "assets/data/content.json",
-  "assets/data/quiz.json",
-  "assets/data/social-feed.json",
-  "assets/img/logo.png"
+  {
+    repoPath: "assets/data/products/cleansing-spray.json",
+    fixturePath: "scripts/fixtures/catalog/products/cleansing-spray.json"
+  },
+  {
+    repoPath: "assets/data/journal/magnesium-salve-benefits.json",
+    fixturePath: "scripts/fixtures/catalog/journal/magnesium-salve-benefits.json"
+  },
+  {
+    repoPath: "assets/data/catalog-config.json",
+    fixturePath: "scripts/fixtures/catalog/catalog-config.json"
+  },
+  {
+    repoPath: "assets/data/events.json",
+    fixturePath: "scripts/fixtures/catalog/events.json"
+  },
+  {
+    repoPath: "assets/data/content.json",
+    fixturePath: "scripts/fixtures/catalog/content.json"
+  },
+  {
+    repoPath: "assets/data/quiz.json",
+    fixturePath: "scripts/fixtures/catalog/quiz.json"
+  },
+  {
+    repoPath: "assets/data/social-feed.json",
+    fixturePath: "scripts/fixtures/catalog/social-feed.json"
+  },
+  {
+    repoPath: "assets/img/logo.png",
+    fixturePath: "assets/img/logo.png"
+  }
 ];
 
 const CORS_HEADERS = {
@@ -35,15 +59,16 @@ const CORS_HEADERS = {
 };
 
 function buildMockTree() {
-  return MOCK_REPO_FILES.map((relPath) => {
-    const absPath = path.join(ROOT_DIR, relPath);
+  return MOCK_REPO_FILES.map(({ repoPath, fixturePath }) => {
+    const absPath = path.join(ROOT_DIR, fixturePath);
     if (!fs.existsSync(absPath)) {
-      throw new Error(`Required fixture file missing from repo: ${relPath}`);
+      throw new Error(`Required fixture file missing from repo: ${fixturePath}`);
     }
     const buf = fs.readFileSync(absPath);
     const sha = crypto.createHash("sha1").update(buf).digest("hex");
     return {
-      path: relPath,
+      path: repoPath,
+      fixturePath,
       mode: "100644",
       type: "blob",
       sha,
@@ -53,7 +78,10 @@ function buildMockTree() {
 }
 
 function buildPaginatedMockTree(baseTree, totalProducts = 28) {
-  const templatePath = path.join(ROOT_DIR, "assets/data/products/cleansing-spray.json");
+  const templatePath = path.join(
+    ROOT_DIR,
+    "scripts/fixtures/catalog/products/cleansing-spray.json"
+  );
   const template = JSON.parse(fs.readFileSync(templatePath, "utf8"));
   const extraEntries = [];
   for (let i = 2; i <= totalProducts; i++) {
@@ -377,7 +405,7 @@ function installGitHubMock(page, tree, { commitOid = "deadbeef1234" } = {}) {
               text:
                 typeof entry.text === "string"
                   ? entry.text
-                  : fs.readFileSync(path.join(ROOT_DIR, entry.path), "utf8")
+                  : fs.readFileSync(path.join(ROOT_DIR, entry.fixturePath), "utf8")
             };
           }
         }

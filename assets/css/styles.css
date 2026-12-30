@@ -2396,6 +2396,10 @@ section {
     & .card-ingredients summary {
       padding: 6px 0;
       font-size: 0.84rem;
+
+      @media (max-width: 767px), (pointer: coarse) {
+        min-height: 44px;
+      }
     }
     & .card-foot {
       padding-top: 8px;
@@ -2475,6 +2479,15 @@ section {
     & .tag-pills {
       margin-top: 0;
     }
+    & .tag-pill {
+      font-size: var(--font-size-micro-mobile, 0.75rem);
+      letter-spacing: 0.02em;
+      line-height: 1.25;
+      padding: 3px 8px 3px 6px;
+      border-radius: 12px;
+      white-space: normal;
+      overflow-wrap: normal;
+    }
     & .card-foot {
       margin-top: auto;
       padding-top: 8px;
@@ -2496,27 +2509,39 @@ section {
       top: 6px;
       right: 6px;
     }
-    /* Two lines rather than an ellipsis: "Coming Soon" was cut to "COMING
-       S…" on all seven cards at 320px, and "Próximamente" up to 375px. The
-       heart's 44px target ends 50px from the right edge; the flag stops
-       2px short of it. */
+    /* Compact Title Case chip: wraps multi-word flags at spaces without
+       splitting single-word badges like "Próximamente" mid-word, while
+       stopping 2px short of the heart's 44px target (50px from right). */
     & .card-flag {
       top: 8px;
-      left: 8px;
-      max-width: calc(100% - 60px);
-      padding: 4px 7px;
+      left: 6px;
+      max-width: calc(100% - 56px);
+      padding: 3px 6px;
       border-radius: 12px;
       font-size: 0.6875rem;
-      letter-spacing: 0.02em;
+      line-height: 1.2;
+      letter-spacing: 0;
+      text-transform: none;
       white-space: normal;
-      overflow-wrap: anywhere;
-      text-overflow: clip;
+      overflow-wrap: normal;
+      word-break: normal;
+      text-overflow: ellipsis;
     }
     /* Three 44px dots are what a 138px photo (a 320px phone) can hold; a
        fourth photo is on the product page. */
     & .card-gallery-dot:nth-child(n + 4) {
       display: none;
     }
+  }
+}
+
+@container (max-width: 340px) {
+  :is(#shopGrid, #featuredGrid) > .card[data-id] .card-flag {
+    left: 5px;
+    max-width: calc(100% - 55px);
+    padding: 3px 4px;
+    font-size: 0.625rem;
+    letter-spacing: -0.02em;
   }
 }
 
@@ -4603,10 +4628,8 @@ hr.rule {
 }
 
 .tag-pill {
-  display: inline-flex;
-  gap: 4px;
-  align-items: center;
-  justify-content: center;
+  display: inline-block;
+  vertical-align: middle;
   line-height: 1;
   font-size: 0.72rem;
   letter-spacing: 0.08em;
@@ -4620,6 +4643,11 @@ hr.rule {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.tag-pill > .yl-icon {
+  vertical-align: -0.15em;
+  margin-right: 4px;
 }
 
 /* ── Language Selector & Translation ──────────────────── */
@@ -6693,6 +6721,8 @@ html:has(.yl-compare-bar:not([hidden])):has(.yl-promo-banner) {
   html:has(.announcement-bar):has(.shop-controls) {
     --sticky-top-offset: calc(var(--announcement-h) + 144px);
   }
+}
+@media (max-width: 767px) and (min-height: 501px) {
   html:has(.pdp-sticky-bar) {
     --sticky-bottom-offset: calc(
       var(--pdp-sticky-h, 61px) + 24px + env(safe-area-inset-bottom, 0px)
