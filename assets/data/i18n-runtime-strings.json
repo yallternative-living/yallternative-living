@@ -5595,6 +5595,14 @@
       ]
     },
     {
+      "key": "tpl.pdpNotifyVariantBack",
+      "text": "Notify me when {variant} is back",
+      "source": "assets/js/pdp-engine.js",
+      "verify": [
+        "tpl.pdpNotifyVariantBack"
+      ]
+    },
+    {
       "key": "tpl.pdpReviewsSummaryOne",
       "text": "from {count} review of this product",
       "source": "scripts/build-site-data.js",

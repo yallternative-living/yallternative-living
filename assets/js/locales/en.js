@@ -1889,6 +1889,7 @@
     "tpl.pdpJumpUpToManyOrBox": "Save up to {pct}% in {count} gift sets or a custom box",
     "tpl.pdpJumpUpToOne": "Save up to {pct}% in a gift set",
     "tpl.pdpJumpUpToOneOrBox": "Save up to {pct}% in a gift set or a custom box",
+    "tpl.pdpNotifyVariantBack": "Notify me when {variant} is back",
     "tpl.pdpReviewsSummaryOne": "from {count} review of this product",
     "tpl.pdpReviewsSummaryOther": "from {count} reviews of this product",
     "tpl.pdpSaveOn": "Save on {product}",
