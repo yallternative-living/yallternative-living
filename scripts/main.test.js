@@ -3921,8 +3921,9 @@ assert(
   mainJsSource.indexOf("(TAG_LABELS[t] || attrEsc(t))") !== -1,
   "an unknown product tag is escaped before it reaches the card (main.js tagPillsHTML)"
 );
+const ugcFeedJsSource = fs404.readFileSync(path404.join(repoRoot, "assets/js/ugc-feed.js"), "utf8");
 assert(
-  mainJsSource.indexOf("safeImageSrc(post.image)") !== -1 &&
+  ugcFeedJsSource.indexOf("safeImageSrc(post.image)") !== -1 &&
     mainJsSource.indexOf("attrEsc(rootAbsImage(imagePath))") !== -1,
   "the UGC feed image src goes through safeImageSrc and pictureHTML escapes it"
 );

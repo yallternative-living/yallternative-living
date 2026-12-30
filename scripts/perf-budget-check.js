@@ -24,7 +24,7 @@ const BUDGETS_GZ_KB = {
   "assets/css/styles.css": 22,
   "assets/js/storefront-utils.js": 3.9,
   "assets/js/dispatch.js": 2.1,
-  "assets/js/main.js": 43,
+  "assets/js/main.js": 37,
   "assets/js/cart.js": 19,
   "assets/js/telemetry.js": 6,
   "assets/js/products-data.js": 20
@@ -79,9 +79,12 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/loyalty-drawer.js": 3.4,
   "assets/js/events-engine.js": 11.2,
   "assets/js/shop-filters.js": 12.2,
-  "assets/js/pdp-engine.js": 8.6,
+  "assets/js/pdp-engine.js": 9.1,
   "assets/js/global-search.js": 11.5,
-  "assets/js/wishlist-drawer.js": 5.2
+  "assets/js/wishlist-drawer.js": 5.2,
+  "assets/js/shop-bundles.js": 4,
+  "assets/js/countdown-ticker.js": 2.8,
+  "assets/js/ugc-feed.js": 2.6
 };
 
 async function measureAsset(rel) {

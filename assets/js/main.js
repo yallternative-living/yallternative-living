@@ -5048,7 +5048,8 @@
          for the filters in the URL; drawing them again here, unfiltered,
          put all eight back under ?scent=, ?concern= or ?q= and showed the
          section under a category that hides it (2026-12 audit). */
-      if (!(shopGrid && filterRow)) renderBundles(data);
+      var sbCatalog = getShopBundles();
+      if (!(shopGrid && filterRow) && sbCatalog) sbCatalog.renderBundles(data);
       var sfPickup = getShopFilters();
       if (sfPickup) sfPickup.handlePickupMarketDeepLink();
 
@@ -5179,557 +5180,37 @@
     }, []);
   }
 
-  /* A set's price is either set outright (`price`) or worked out as a
-     percentage off the sum of its parts (`discountPercent`, the older form
-     and still the fallback). A chosen member upgrade (the 8 oz shea, the
-     24 oz soak) is added ON TOP: at face value against an explicit price,
-     folded in before the discount on the percentage path. Either way the
-     picker never gives an upgrade away. bundleLinePrice() in cart.js,
-     resolveBundlePriceDollars() in workers/checkout.js and bundlePricing()
-     in scripts/build-site-data.js run the identical rule and the four MUST
-     agree -- the Worker is what actually charges, so a mismatch means the
-     card advertises a price the customer is not billed. */
-  function bundleVariantPickerHTML(bundle, members) {
-    if (!members.length) return "";
-    var fields = members
-      .map(function (m) {
-        var radioName = "bundle-variant-" + bundle.id + "-" + m.productId;
-        var memberBase = m.product && typeof m.product.price === "number" ? m.product.price : 0;
-        var pricesDiffer = m.options.some((o) => {
-          return o && Number(o.priceDelta);
-        });
-        var options = m.options
-          .map((o) => {
-            var delta = Number(o.priceDelta) || 0;
-            var suffixHtml = o.soldOut
-              ? " <small>sold out</small>"
-              : pricesDiffer && memberBase > 0
-                ? ' <small class="pdp-variant-price">&middot; ' +
-                  formatMoney(memberBase + delta) +
-                  "</small>"
-                : "";
-            return (
-              '<label class="pdp-variant-option' +
-              (o.soldOut ? " is-sold-out" : "") +
-              '">' +
-              '<input type="radio" class="bundle-variant-radio" name="' +
-              attrEsc(radioName) +
-              '" value="' +
-              attrEsc(o.label) +
-              '" data-delta="' +
-              delta +
-              '" data-product-id="' +
-              attrEsc(m.productId) +
-              '"' +
-              (o.soldOut ? ' disabled aria-disabled="true" data-sold-out="true"' : "") +
-              ">" +
-              "<span>" +
-              attrEsc(o.label) +
-              suffixHtml +
-              "</span>" +
-              "</label>"
-            );
-          })
-          .join("");
-        return (
-          '<fieldset class="bundle-variant-field pdp-variant-group bundle-variant-group" data-product-id="' +
-          attrEsc(m.productId) +
-          '" data-variant-name="' +
-          attrEsc(m.variantName) +
-          '" data-required="true">' +
-          '<legend class="bundle-variant-label" data-i18n-tpl="tpl.bundleVariantLabel" data-i18n-vars="' +
-          i18nVarsAttr({ product: m.product.name, variant: m.variantName }) +
-          '">' +
-          attrEsc(m.product.name) +
-          " \u2014 " +
-          attrEsc(m.variantName) +
-          "</legend>" +
-          options +
-          "</fieldset>"
-        );
-      })
-      .join("");
-    return (
-      '<div class="bundle-variants">' +
-      '<p class="bundle-variants-hint">' +
-      (members.length > 1
-        ? "This set needs a choice for each of these before it can go in the cart."
-        : "This set needs a choice before it can go in the cart.") +
-      "</p>" +
-      fields +
-      '<p class="bundle-variant-error" role="alert" hidden></p>' +
-      "</div>"
-    );
-  }
-
-  /* The shop's scent filter, for a gift set: a set has no scent of its own,
-     only its members do. A set matches a scent when ANY member carries it
-     ("a set with something lavender in it"), except "Unscented", which a set
-     only matches when EVERY member that has a scent is unscented -- anyone
-     filtering for unscented is avoiding fragrance, and one lavender salve in
-     the box defeats that. Members with no scent field at all (a tee, a
-     keychain) neither match nor spoil a match. Sets used to ignore the
-     filter entirely: all eight showed under every scent (2026-12 audit). */
-  function bundleMatchesScent(b, scent, pMap) {
-    if (!scent || scent === "all") return true;
-    if (!Array.isArray(b?.productIds)) return false;
-    var scents = b.productIds
-      .map((id) => {
-        var sc = pMap?.get?.(id)?.scent;
-        return typeof sc === "string" ? sc.trim() : "";
-      })
-      .filter(Boolean);
-    return (
-      !!scents.length &&
-      (scent === "Unscented" ? scents.every((s) => s === "Unscented") : scents.includes(scent))
-    );
-  }
-
-  function matchList(arr, req, negate) {
-    return (
-      !req?.length ||
-      (negate
-        ? !req.some((v) => (arr || []).includes(v))
-        : req.every((v) => (arr || []).includes(v)))
-    );
-  }
-
-  function bundleMatchesAttributes(b, tags, excl, pMap) {
-    if (!tags?.length && !excl?.length) return true;
-    if (!Array.isArray(b?.productIds)) return false;
-    var members = b.productIds.map((id) => pMap?.get?.(id)).filter(Boolean);
-    if (tags?.length) {
-      var topical = members.filter(
-        (p) => p.category !== "apparel" && p.category !== "gift-cards" && p.category !== "potions"
-      );
-      if (!topical.length || !topical.every((p) => matchList(p.tags, tags))) return false;
+  /* ---------- Shop bundles engine (extracted to assets/js/shop-bundles.js) ---------- */
+  var shopBundles;
+  function getShopBundles() {
+    if (shopBundles) return shopBundles;
+    var make = typeof window !== "undefined" ? window.YL_SHOP_BUNDLES : null;
+    if (!make && typeof module !== "undefined" && module.exports && typeof require === "function") {
+      make = require("./shop-bundles.js");
     }
-    return !excl?.length || members.every((p) => matchList(p.allergens, excl, 1));
-  }
-
-  function isBundleAvailable(b, pMap) {
-    return !!(
-      b &&
-      bundleMembersAvailable(b, pMap) &&
-      bundleVariantMembers(b, pMap).every((m) =>
-        m.options.some(
-          (o) =>
-            o &&
-            o.soldOut !== true &&
-            !(typeof o.stock === "number" && Number.isFinite(o.stock) && o.stock <= 0)
-        )
-      )
-    );
-  }
-
-  function pdpProductBuyable(p) {
-    return (
-      !p ||
-      (!p.comingSoon &&
-        p.inStock !== false &&
-        !(typeof p.stock === "number" && Number.isFinite(p.stock) && p.stock <= 0) &&
-        (!p.variants?.options?.length ||
-          p.variants.options.some(
-            (o) =>
-              o &&
-              o.soldOut !== true &&
-              !(typeof o.stock === "number" && Number.isFinite(o.stock) && o.stock <= 0)
-          )))
-    );
-  }
-
-  function syncBundleCardOptions(card, pMap) {
-    var displaced;
-    card.querySelectorAll(".bundle-variant-radio").forEach((radio) => {
-      var opt = pMap
-        .get(radio.getAttribute("data-product-id"))
-        ?.variants?.options?.find((o) => o && o.label === radio.value);
-      if (!opt) return;
-      if (opt.soldOut && radio.checked) displaced = !(radio.checked = false);
-      markOptionSoldOut(radio, !!opt.soldOut, true);
+    if (typeof make !== "function") return null;
+    shopBundles = make({
+      attrEsc,
+      bundleMembersAvailable,
+      bundlePriceFor,
+      bundleVariantMembers,
+      byId,
+      cardDisplayPrice,
+      formatMoney,
+      getProdFrom,
+      getProductMap,
+      i18nTr,
+      i18nVarsAttr,
+      markOptionSoldOut,
+      pictureHTML,
+      qs,
+      qsa,
+      wireReveal
     });
-    if (displaced) refreshBundleCardPrice(card);
+    shopBundles.initShopBundles();
+    return shopBundles;
   }
-
-  function matchesPriceBand(price, band) {
-    if (!band || band === "all") return true;
-    var n = Number(price);
-    if (!Number.isFinite(n)) return false;
-    if (band === "under-15") return n < 15;
-    if (band === "15-25") return n >= 15 && n < 25;
-    if (band === "25-40") return n >= 25 && n < 40;
-    if (band === "40-plus") return n >= 40;
-    return true;
-  }
-
-  function productMatchesPrice(p, band) {
-    if (!band || band === "all") return true;
-    if (!p || typeof p.price !== "number") return false;
-    var opts = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
-    var open = opts.filter((o) => {
-      return o && !o.soldOut;
-    });
-    var pool = open.length ? open : opts;
-    if (pool.length) {
-      return pool.some((o) => {
-        return matchesPriceBand(p.price + (Number(o.priceDelta) || 0), band);
-      });
-    }
-    return matchesPriceBand(cardDisplayPrice(p), band);
-  }
-
-  function bundleBasePrice(b, pMap) {
-    var full = (b.productIds || []).reduce((sum, id) => {
-      var p = pMap ? pMap.get(id) : null;
-      return sum + (p ? p.originalPrice || p.price || 0 : 0);
-    }, 0);
-    return bundlePriceFor(b, full, 0);
-  }
-
-  function filterBundlesList(
-    bundles,
-    pMap,
-    q,
-    concern,
-    scent,
-    tags,
-    excl,
-    expandedTokens,
-    price,
-    inStock
-  ) {
-    var c = (concern || "all").trim();
-    return (bundles || []).filter((b) => {
-      if (
-        !isBundleAvailable(b, pMap) ||
-        (inStock &&
-          (b.comingSoon === true ||
-            b.inStock === false ||
-            (typeof b.stock === "number" && b.stock <= 0) ||
-            (Array.isArray(b.productIds) &&
-              b.productIds.some((id) => {
-                var p = pMap?.get?.(id);
-                return !p || !pdpProductBuyable(p);
-              })))) ||
-        !bundleMatchesScent(b, scent, pMap) ||
-        !bundleMatchesAttributes(b, tags, excl, pMap) ||
-        (c !== "all" && !b.concerns?.includes(c)) ||
-        (price && price !== "all" && !matchesPriceBand(bundleBasePrice(b, pMap), price))
-      )
-        return false;
-      if (!q) return true;
-      var haystack = (
-        b.name +
-        " " +
-        b.blurb +
-        " " +
-        b.productIds.map((id) => pMap.get(id)?.name || "").join(" ")
-      ).toLowerCase();
-      return (
-        haystack.includes(q) ||
-        !!(expandedTokens && [...expandedTokens].some((t) => haystack.includes(t)))
-      );
-    });
-  }
-
-  function bundlesHTML(bundles, productsById) {
-    var pMap = getProductMap();
-    return bundles
-      .map((b) => {
-        var items = b.productIds.map((id) => getProdFrom(id, productsById, pMap)).filter(Boolean);
-        if (items.length !== b.productIds.length) return ""; // a referenced product went missing -- skip rather than show a broken card
-        var fullPrice = items.reduce((sum, p) => sum + (p.originalPrice || p.price), 0);
-        var bundlePrice = bundlePriceFor(b, fullPrice, 0);
-        var members = bundleVariantMembers(b, productsById);
-        var firstImage = items[0].image;
-        var includesList = items.map((p) => "<li>" + attrEsc(p.name) + "</li>").join("");
-        return (
-          '<article class="card bundle-card reveal" data-bundle-id="' +
-          attrEsc(b.id) +
-          '">' +
-          '<div class="card-media">' +
-          pictureHTML(items[0], { imagePath: firstImage, alt: b.name }) +
-          "</div>" +
-          '<div class="card-body">' +
-          '<span class="card-cat">Gift Set</span>' +
-          "<h3>" +
-          attrEsc(b.name) +
-          "</h3>" +
-          "<p>" +
-          attrEsc(b.blurb) +
-          "</p>" +
-          '<ul class="bundle-includes">' +
-          includesList +
-          "</ul>" +
-          bundleVariantPickerHTML(b, members) +
-          '<div class="card-foot">' +
-          '<div class="card-foot-row">' +
-          '<span class="price"><span class="bundle-price-now">' +
-          formatMoney(bundlePrice) +
-          '</span> <s class="bundle-full-price">' +
-          formatMoney(fullPrice) +
-          "</s></span>" +
-          '<button type="button" class="btn btn-primary btn-sm ' +
-          (members.length ? "bundle-add-btn" : "yl-add-item") +
-          '"' +
-          ' data-item-id="bundle-' +
-          attrEsc(b.id) +
-          '"' +
-          ' data-item-name="' +
-          attrEsc(b.name) +
-          '"' +
-          ' data-item-price="' +
-          bundlePrice.toFixed(2) +
-          '"' +
-          ' data-item-description="' +
-          attrEsc(b.blurb) +
-          '"' +
-          ' data-item-image="' +
-          attrEsc(firstImage) +
-          '"' +
-          ' data-bundle-full-price="' +
-          fullPrice.toFixed(2) +
-          '"' +
-          ' data-bundle-discount="' +
-          (Number(b.discountPercent) || 0) +
-          '"' +
-          (typeof b.price === "number" && isFinite(b.price) && b.price > 0
-            ? ' data-bundle-price="' + b.price.toFixed(2) + '"'
-            : "") +
-          ' data-item-categories="bundle">' +
-          "Add Set to Cart" +
-          "</button>" +
-          "</div>" +
-          "</div>" +
-          "</div>" +
-          "</article>"
-        );
-      })
-      .join("");
-  }
-
-  /* Read every option picker on one gift-set card: what has been chosen,
-     what is still missing, and what the choices add to the full price. */
-  function bundleCardSelection(card) {
-    var groups = card.querySelectorAll(".bundle-variant-field[data-product-id]");
-    var chosen = {};
-    var missing = null;
-    var missingFields = [];
-    var deltaSum = 0;
-    [...groups].forEach((grp) => {
-      var checked = grp.querySelector('input[type="radio"]:checked');
-      if (!checked || !checked.value || checked.disabled) {
-        if (!missing) missing = grp;
-        missingFields.push(grp);
-        return;
-      }
-      chosen[grp.getAttribute("data-product-id")] = checked.value;
-      deltaSum += Number(checked.getAttribute("data-delta")) || 0;
-    });
-    return {
-      chosen: chosen,
-      missing: missing,
-      missingFields: missingFields,
-      deltaSum: deltaSum,
-      total: groups.length
-    };
-  }
-
-  /* Upgrading a member (e.g., the 24 oz soak) genuinely costs more, so the
-     set's price moves with the choice instead of selling an $8 upgrade for
-     nothing. resolveBundlePriceDollars() in workers/checkout.js does the
-     identical arithmetic and is what actually charges. */
-  function refreshBundleCardPrice(card) {
-    var btn = card.querySelector(".bundle-add-btn");
-    if (!btn) return null;
-    var baseFull = parseFloat(btn.getAttribute("data-bundle-full-price")) || 0;
-    var discount = Number(btn.getAttribute("data-bundle-discount")) || 0;
-    var setPrice = parseFloat(btn.getAttribute("data-bundle-price"));
-    var sel = bundleCardSelection(card);
-    var full = Math.round((baseFull + sel.deltaSum) * 100) / 100;
-    var now = bundlePriceFor(
-      { price: isFinite(setPrice) ? setPrice : undefined, discountPercent: discount },
-      baseFull,
-      sel.deltaSum
-    );
-    var nowEl = card.querySelector(".bundle-price-now");
-    var fullEl = card.querySelector(".bundle-full-price");
-    if (nowEl) nowEl.textContent = formatMoney(now);
-    if (fullEl) fullEl.textContent = formatMoney(full);
-    btn.setAttribute("data-item-price", now.toFixed(2));
-    return sel;
-  }
-
-  document.addEventListener("change", (e) => {
-    var radio = e.target?.closest?.(".bundle-variant-radio");
-    if (!radio) return;
-    var field = radio.closest(".bundle-variant-field");
-    if (field) field.classList.remove("is-missing");
-    var card = radio.closest(".bundle-card");
-    if (!card) return;
-    var sel = refreshBundleCardPrice(card);
-    var err = card.querySelector(".bundle-variant-error");
-    if (err && sel && !sel.missing) {
-      err.textContent = "";
-      err.hidden = true;
-    }
-  });
-
-  function formatBundleMissingError(option) {
-    return i18nTr(
-      "tpl.bundleMissingOption",
-      { option: option },
-      "Choose " + option + " before adding this set."
-    );
-  }
-
-  document.addEventListener("yl-language-changed", () => {
-    qsa(".bundle-card .bundle-variant-error:not([hidden])").forEach((err) => {
-      var missing = err.closest(".bundle-card")?.querySelector(".bundle-variant-field.is-missing");
-      if (!missing) return;
-      var label = missing.querySelector(".bundle-variant-label");
-      err.textContent = formatBundleMissingError(label ? label.textContent : "an option");
-    });
-  });
-
-  document.addEventListener("click", function (e) {
-    var btn = e.target?.closest?.(".bundle-add-btn");
-    if (!btn) return;
-    var card = btn.closest(".bundle-card");
-    if (!card) return;
-    e.preventDefault();
-    var pMap = getProductMap();
-    var bundle = pMap.get(card.getAttribute("data-bundle-id") || btn.getAttribute("data-item-id"));
-    syncBundleCardOptions(card, pMap);
-    var err = card.querySelector(".bundle-variant-error");
-    if (bundle && !isBundleAvailable(bundle, pMap)) {
-      if (err) {
-        err.textContent = "This gift set is currently sold out.";
-        err.hidden = false;
-      }
-      return;
-    }
-    var sel = refreshBundleCardPrice(card);
-    if (!sel) return;
-    if (sel.missing) {
-      /* Refuse the add and say which choice is outstanding, rather than
-         disabling a button with no explanation. role="alert" on the notice
-         means a screen reader hears it without moving focus off the set. */
-      card.querySelectorAll(".bundle-variant-field[data-product-id]").forEach((f) => {
-        f.classList.toggle("is-missing", sel.missingFields.includes(f));
-      });
-      var label = sel.missing.querySelector(".bundle-variant-label");
-      if (err) {
-        err.textContent = formatBundleMissingError(label ? label.textContent : "an option");
-        err.hidden = false;
-      }
-      var firstRadio = sel.missing.querySelector('input[type="radio"]:not(:disabled)');
-      if (firstRadio) firstRadio.focus();
-      return;
-    }
-    if (err) {
-      err.textContent = "";
-      err.hidden = true;
-    }
-    if (!(window.YLCart && typeof window.YLCart.addItem === "function")) return;
-    window.YLCart.addItem({
-      id: btn.getAttribute("data-item-id"),
-      name: btn.getAttribute("data-item-name"),
-      price: parseFloat(btn.getAttribute("data-item-price")) || 0,
-      image: btn.getAttribute("data-item-image") || "",
-      category: btn.getAttribute("data-item-categories") || "bundle",
-      bundleVariants: sel.chosen,
-      qty: 1
-    });
-  });
-
-  function renderBundles(data, query, concern, scent, tags, excludeAllergens, price, inStock) {
-    var bundlesList = byId("bundlesList");
-    var bundlesSection = qs(".bundles-section");
-    if (!bundlesList) return;
-    if (!data.bundles || !data.bundles.length) {
-      bundlesList.innerHTML = "";
-      bundlesList.removeAttribute("data-yl-bundles");
-      if (bundlesSection) bundlesSection.style.display = "none";
-      return;
-    }
-    var tpl = bundlesList.querySelector?.("template");
-    var hash = window.location?.hash || "";
-    var hashTargetsBundles = /^#(?:gift-sets|(?:set|bundle)-)/.test(hash);
-    if (
-      tpl &&
-      !(query && query.trim()) &&
-      (!concern || concern === "all") &&
-      (!scent || scent === "all") &&
-      (!price || price === "all") &&
-      !(tags && tags.length) &&
-      !(excludeAllergens && excludeAllergens.length) &&
-      !inStock &&
-      !hashTargetsBundles &&
-      window.YL_UTILS?.observeNear
-    ) {
-      if (bundlesSection) bundlesSection.style.display = "";
-      if (!tpl._o) {
-        var hydrateBundles = () => {
-          if (bundlesSection && bundlesSection.style.display === "none") return;
-          if (tpl._o) tpl._o.disconnect();
-          tpl.remove();
-          renderBundles(data);
-        };
-        tpl._o = window.YL_UTILS.observeNear(bundlesSection || bundlesList, hydrateBundles);
-        if (!tpl._h && typeof window.addEventListener === "function") {
-          tpl._h = () => {
-            if (/^#(?:gift-sets|(?:set|bundle)-)/.test(window.location?.hash || "")) {
-              hydrateBundles();
-              window.removeEventListener("hashchange", tpl._h);
-            }
-          };
-          window.addEventListener("hashchange", tpl._h);
-        }
-      }
-      return;
-    }
-    if (tpl?._o) tpl._o.disconnect();
-    if (tpl?._h && typeof window.removeEventListener === "function") {
-      window.removeEventListener("hashchange", tpl._h);
-    }
-    var pMap = getProductMap();
-    var filteredBundles = filterBundlesList(
-      data.bundles,
-      pMap,
-      (query || "").trim().toLowerCase(),
-      concern,
-      scent,
-      tags,
-      excludeAllergens,
-      null,
-      price,
-      inStock
-    );
-
-    if (!filteredBundles.length) {
-      bundlesList.innerHTML = "";
-      bundlesList.removeAttribute("data-yl-bundles");
-      if (bundlesSection) bundlesSection.style.display = "none";
-      return;
-    }
-    if (bundlesSection) bundlesSection.style.display = "";
-    var bundleSig = filteredBundles
-      .map((b) => {
-        return b.id;
-      })
-      .join("|");
-    if (
-      bundlesList.getAttribute("data-yl-bundles") === bundleSig &&
-      bundlesList.children &&
-      bundlesList.children.length === filteredBundles.length
-    ) {
-      return;
-    }
-    bundlesList.innerHTML = bundlesHTML(filteredBundles, pMap);
-    bundlesList.setAttribute("data-yl-bundles", bundleSig);
-    wireReveal(bundlesList);
-  }
+  getShopBundles();
 
   /* Only rendered for products carrying real per-listing Etsy review data
      (products-data.js's p.rating, kept in sync by scripts/apply-etsy-
@@ -6312,14 +5793,15 @@
       make = require("./shop-filters.js");
     }
     if (typeof make !== "function") return null;
+    var sb = getShopBundles();
     shopFilters = make({
       EAGER_CARD_COUNT: EAGER_CARD_COUNT,
       SPANISH_SEARCH_ALIASES: SPANISH_SEARCH_ALIASES,
       _S: _S,
       a11y: a11y,
       attrEsc: attrEsc,
-      bundleBasePrice: bundleBasePrice,
-      bundlesHTML: bundlesHTML,
+      bundleBasePrice: sb ? sb.bundleBasePrice : undefined,
+      bundlesHTML: sb ? sb.bundlesHTML : undefined,
       byId: byId,
       canHydrateStaticCards: canHydrateStaticCards,
       cardHTML: cardHTML,
@@ -6332,7 +5814,7 @@
       hasGlobalSearch: function () {
         return !!globalSearch;
       },
-      filterBundlesList: filterBundlesList,
+      filterBundlesList: sb ? sb.filterBundlesList : undefined,
       getActiveVariantForWishBtn: getActiveVariantForWishBtn,
       getCompareIds: getCompareIds,
       getHdrBottom: function () {
@@ -6342,14 +5824,14 @@
       getWishlist: getWishlist,
       hydrateStaticCards: hydrateStaticCards,
       isWished: isWished,
-      matchList: matchList,
+      matchList: sb ? sb.matchList : undefined,
       medicalQueryRoute: medicalQueryRoute,
       normalizeSearchDiacritics: normalizeSearchDiacritics,
-      productMatchesPrice: productMatchesPrice,
+      productMatchesPrice: sb ? sb.productMatchesPrice : undefined,
       qs: qs,
       qsa: qsa,
       quizVibeShopConcern: quizVibeShopConcern,
-      renderBundles: renderBundles,
+      renderBundles: sb ? sb.renderBundles : undefined,
       renderCards: renderCards,
       renderMedicalNote: renderMedicalNote,
       replaceSpanishSearchPhrases: replaceSpanishSearchPhrases,
@@ -6839,10 +6321,6 @@
   }
 
   // 2. Render Social Feed (UGC Community Gallery) if enabled
-  var socialFeedGrid = byId("socialFeedGrid");
-  var homeSocialFeedSection = byId("homeSocialFeed");
-  var shopSocialFeedGrid = byId("shopSocialFeedGrid");
-  var shopSocialFeedSection = byId("shopSocialFeed");
   var enableSocialFeed =
     window.YL_CONTENT &&
     window.YL_CONTENT.site &&
@@ -6868,274 +6346,27 @@
       ? window.YL_CONTENT.site.enableJournal
       : /*YL:site.enableJournal*/ false; /*/YL:site.enableJournal*/
 
-  /* Only fetch the live Behold Instagram feed on production hosts and outside
-     automated browsers (same boundary as assets/js/telemetry.js). Every local
-     preview, CI integration run, and browser audit that opens index.html or
-     shop.html otherwise counts against Behold's monthly view quota (which hit
-     HTTP 402 pausedByOverage on 2026-11-28). Non-production and webdriver
-     sessions render the static YL_SOCIAL_FEED fallback instead. */
-  var LIVE_SOCIAL_PROD_HOSTS = ["yallternativeliving.com", "www.yallternativeliving.com"];
-
-  function shouldFetchLiveSocialFeed() {
-    if (
-      (typeof window !== "undefined" && window.navigator && window.navigator.webdriver) ||
-      (typeof navigator !== "undefined" && navigator && navigator.webdriver)
-    ) {
-      return false;
+  /* ---------- UGC Social Feed (extracted to assets/js/ugc-feed.js) ---------- */
+  var ugcFeed = (function () {
+    var make = typeof window !== "undefined" ? window.YL_UGC_FEED : null;
+    if (!make && typeof module !== "undefined" && module.exports && typeof require === "function") {
+      make = require("./ugc-feed.js");
     }
-    var host;
-    try {
-      host = (typeof window !== "undefined" && window.location && window.location.hostname) || "";
-    } catch {
-      return false;
-    }
-    return LIVE_SOCIAL_PROD_HOSTS.indexOf(String(host).toLowerCase()) !== -1;
-  }
-
-  function renderUgcFeed(gridElem, sectionElem) {
-    var isEnabled =
-      window.YL_CONTENT &&
-      window.YL_CONTENT.site &&
-      window.YL_CONTENT.site.enableSocialFeed !== undefined
-        ? window.YL_CONTENT.site.enableSocialFeed
-        : enableSocialFeed;
-    if (!isEnabled || !gridElem || !sectionElem) return;
-
-    var feedId =
-      window.YL_CONTENT &&
-      window.YL_CONTENT.site &&
-      window.YL_CONTENT.site.instagramFeedId !== undefined
-        ? String(window.YL_CONTENT.site.instagramFeedId).trim()
-        : instagramFeedId;
-
-    function renderCards(posts) {
-      if (!posts || posts.length === 0) return;
-      sectionElem.style.display = "block";
-      var catalogProducts =
-        window.YL_PRODUCTS && Array.isArray(window.YL_PRODUCTS.products)
-          ? window.YL_PRODUCTS.products
-          : [];
-      gridElem.innerHTML = posts
-        .map((post) => {
-          var captionText = typeof post.caption === "string" ? post.caption : "";
-          var altText =
-            (post.imageAlt && String(post.imageAlt).trim()) ||
-            post.altText ||
-            (captionText
-              ? "Instagram post: " + captionText.slice(0, 80)
-              : "Y'allternative Living customer post");
-          var productId = typeof post.productId === "string" ? post.productId.trim() : "";
-          var resolvedProductName =
-            typeof post.productName === "string" ? post.productName.trim() : "";
-          if (!resolvedProductName && productId) {
-            var matchedProduct = catalogProducts.find(function (p) {
-              return p && p.id === productId;
-            });
-            if (
-              matchedProduct &&
-              typeof matchedProduct.name === "string" &&
-              matchedProduct.name.trim()
-            ) {
-              resolvedProductName = matchedProduct.name.trim();
-            }
-          }
-          var productTagHtml = "";
-          var encodedProductId = productId ? encodeURIComponent(productId) : "";
-          if (productId && resolvedProductName) {
-            productTagHtml =
-              '<a href="shop.html#' +
-              attrEsc(encodedProductId) +
-              '" class="ugc-product-tag" aria-label="View ' +
-              attrEsc(resolvedProductName) +
-              ' in shop">' +
-              '  <svg class="yl-icon" aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
-              _S.bag +
-              "</svg> " +
-              attrEsc(resolvedProductName) +
-              "</a>";
-          }
-          var postLink = instagramPermalink(post.url);
-          var postHandle =
-            (typeof post.handle === "string" && post.handle.trim()) || "@yallternativeliving";
-          var linkHtml = "";
-          if (postLink) {
-            linkHtml =
-              '<a href="' +
-              attrEsc(postLink) +
-              '" target="_blank" rel="noopener noreferrer" class="ugc-post-link">View Post <span aria-hidden="true">&#8599;</span><span class="sr-only" data-i18n-tpl="tpl.ugcPostContext" data-i18n-vars="' +
-              i18nVarsAttr({ handle: postHandle }) +
-              '"> by ' +
-              attrEsc(postHandle) +
-              " (opens in new tab)</span></a>";
-          } else if (productId && resolvedProductName) {
-            linkHtml =
-              '<a href="shop.html#' +
-              attrEsc(encodedProductId) +
-              '" class="ugc-product-link">Shop ' +
-              attrEsc(resolvedProductName) +
-              ' <span aria-hidden="true">&#8594;</span></a>';
-          }
-
-          var badgeHtml = "";
-          if (postLink) {
-            var isReel = Boolean(
-              post.isReel ||
-              post.mediaType === "VIDEO" ||
-              /^https:\/\/(?:www\.)?instagram\.com\/reel\//i.test(postLink)
-            );
-            var trimmedBadge = typeof post.badge === "string" ? post.badge.trim() : "";
-            var badgeLabel = isReel ? "Reel" : trimmedBadge || "Instagram";
-            var badgeIcon = isReel
-              ? '<svg class="yl-icon" aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" stroke="none"><polygon points="6 3 20 12 6 21 6 3"/></svg>'
-              : '<svg class="yl-icon" aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.2" cy="6.8" r="1"/></svg>';
-            badgeHtml =
-              '    <div class="ugc-media-badge">' +
-              badgeIcon +
-              "      <span>" +
-              attrEsc(badgeLabel) +
-              "</span>" +
-              "    </div>";
-          }
-
-          var ugcImgSrc = safeImageSrc(post.image);
-          var ugcMediaHtml = pictureHTML(
-            { image: ugcImgSrc },
-            {
-              alt: altText,
-              width: 400,
-              height: 400,
-              loading: "lazy",
-              sizes: "(max-width: 600px) 92vw, (max-width: 980px) 46vw, 400px"
-            }
-          );
-
-          return (
-            /* A <div>, not an <article>: role="listitem" is not a valid role
-               override for <article>, so each card announced itself as a
-               stray article instead of as item N of the surrounding
-               role="list" feed (axe aria-allowed-role). */
-            '<div class="ugc-card reveal" role="listitem">' +
-            '  <div class="ugc-card-media">' +
-            "    " +
-            ugcMediaHtml +
-            badgeHtml +
-            productTagHtml +
-            "  </div>" +
-            '  <div class="ugc-card-body">' +
-            '    <div class="ugc-author-row">' +
-            '      <span class="ugc-author-handle">' +
-            attrEsc(postHandle) +
-            "</span>" +
-            "    </div>" +
-            '    <p class="ugc-caption">' +
-            attrEsc(post.caption) +
-            "</p>" +
-            linkHtml +
-            "  </div>" +
-            "</div>"
-          );
-        })
-        .join("");
-      wireReveal(sectionElem);
-    }
-
-    function fallbackToStaticFeed() {
-      if (!window.YL_SOCIAL_FEED) return;
-      var socialPosts = window.YL_SOCIAL_FEED.posts || [];
-      if (socialPosts.length === 0) return;
-      renderCards(socialPosts);
-    }
-
-    // Zero CLS: render static fallback feed synchronously on initial paint
-    // so the section height and card grid layout are established before the
-    // asynchronous Behold network request completes.
-    fallbackToStaticFeed();
-
-    if (feedId && shouldFetchLiveSocialFeed()) {
-      fetch("https://feeds.behold.so/" + encodeURIComponent(feedId))
-        .then((res) => {
-          if (!res.ok) throw new Error("Behold fetch failed: " + res.status);
-          return res.json();
-        })
-        .then(function (data) {
-          var rawPosts = Array.isArray(data) ? data : (data && data.posts) || [];
-          if (rawPosts.length === 0) {
-            fallbackToStaticFeed();
-            return;
-          }
-          var defaultUsername =
-            String((data && data.username) || "yallternativeliving")
-              .trim()
-              .replace(/^@+/, "") || "yallternativeliving";
-          var normalized = rawPosts
-            .map((p) => {
-              var safePermalink = instagramPermalink(p.permalink);
-              var isReel = Boolean(
-                p.isReel ||
-                p.mediaType === "VIDEO" ||
-                /^https:\/\/(?:www\.)?instagram\.com\/reel\//i.test(safePermalink)
-              );
-              var img =
-                (p.sizes && p.sizes.medium && p.sizes.medium.mediaUrl) ||
-                (p.sizes && p.sizes.small && p.sizes.small.mediaUrl) ||
-                (p.sizes && p.sizes.large && p.sizes.large.mediaUrl) ||
-                p.thumbnailUrl ||
-                (!isReel ? p.mediaUrl : "") ||
-                "";
-              var cap = p.prunedCaption || p.caption || "";
-              var rawUser =
-                typeof p.username === "string" ? p.username.trim().replace(/^@+/, "") : "";
-              var handle = "@" + (rawUser || defaultUsername);
-              return {
-                image: img,
-                caption: cap,
-                altText:
-                  p.altText ||
-                  p.accessibilityCaption ||
-                  (cap
-                    ? "Y'allternative Living post: " + cap.slice(0, 80)
-                    : "Y'allternative Living Instagram post"),
-                author:
-                  p.author ||
-                  (p.username && p.username !== defaultUsername
-                    ? p.username
-                    : "Y'allternative Living"),
-                handle: handle,
-                /* A permalink that is not on instagram.com is dropped rather
-                   than fixed up: the card then renders with no View Post link. */
-                url:
-                  instagramPermalink(p.permalink) ||
-                  (!p.permalink && p.id ? "https://www.instagram.com/p/" + p.id : ""),
-                isReel: isReel,
-                mediaType: p.mediaType
-              };
-            })
-            .filter((post) => {
-              return Boolean(post.image);
-            });
-          renderCards(normalized.slice(0, 6));
-        })
-        .catch(() => {
-          fallbackToStaticFeed();
-        });
-    } else {
-      fallbackToStaticFeed();
-    }
-  }
-
-  renderUgcFeed(socialFeedGrid, homeSocialFeedSection);
-  if (shopSocialFeedGrid && shopSocialFeedSection) {
-    var hydrateShopSocial = () => renderUgcFeed(shopSocialFeedGrid, shopSocialFeedSection);
-    var socialAnchor =
-      shopSocialFeedSection.style?.display === "none"
-        ? shopSocialFeedSection.previousElementSibling || shopSocialFeedSection
-        : shopSocialFeedSection;
-    if (window.location?.hash === "#shopSocialFeed" || !window.YL_UTILS?.observeNear) {
-      hydrateShopSocial();
-    } else {
-      window.YL_UTILS.observeNear(socialAnchor, hydrateShopSocial);
-    }
-  }
+    if (typeof make !== "function") return null;
+    return make({
+      _S,
+      attrEsc,
+      byId,
+      enableSocialFeed,
+      i18nVarsAttr,
+      instagramFeedId,
+      instagramPermalink,
+      pictureHTML,
+      safeImageSrc,
+      wireReveal
+    });
+  })();
+  if (ugcFeed) ugcFeed.initUgcFeed();
 
   /* ---------- Journal Engine (extracted to assets/js/journal-engine.js) ---------- */
   var journalEngine = (function () {
@@ -7448,349 +6679,27 @@
     ).getTime();
   }
 
-  function pickNextEvent(list, todayStr, nowMs) {
-    var now = typeof nowMs === "number" ? nowMs : Date.now();
-    var best = null;
-    (list || []).forEach((evt) => {
-      if (!evt || !evt.date) return;
-      /* Same cutoff the events.html list uses (see the auto-promote block
-         above): a multi-day market stays the "next" pop-up through its final
-         day, so day two reads as happening now instead of skipping ahead to
-         the following event while the list right below it still shows the
-         market that's open today. */
-      if (String(evt.endDate || evt.date).slice(0, 10) < todayStr) return;
-      /* ...but not past its closing time on that last day: the hero said
-         "HAPPENING NOW" all evening after a 4pm close (2026-12 audit). */
-      var endMs = eventEndMs(evt);
-      if (endMs !== null && !isNaN(endMs) && endMs <= now) return;
-      var t = eventStartMs(evt);
-      if (isNaN(t)) return;
-      /* Take the SOONEST event, not merely the first one in the array.
-         events.json is hand-ordered through the CMS, so an event Savanna
-         adds out of sequence would otherwise have the hero counting down to
-         a date weeks away while events.html -- which sorts -- names a
-         different pop-up as the next one. */
-      if (!best || t < best.startTime) best = { event: evt, startTime: t };
+  /* ---------- Market countdown ticker (extracted to assets/js/countdown-ticker.js) ---------- */
+  var countdownTicker = (function () {
+    var make = typeof window !== "undefined" ? window.YL_COUNTDOWN_TICKER : null;
+    if (!make && typeof module !== "undefined" && module.exports && typeof require === "function") {
+      make = require("./countdown-ticker.js");
+    }
+    if (typeof make !== "function") return null;
+    return make({
+      _S,
+      attrEsc,
+      byId,
+      eventEndMs,
+      eventStartMs,
+      rootAbsLink,
+      todayInEastern,
+      updateAnnouncementCrowding
     });
-    return best;
+  })();
+  if (siteFlagEnabled("enableCountdownTicker") && countdownTicker) {
+    countdownTicker.initCountdownTicker();
   }
-
-  /* The countdown's wording, shared by the hero ticker and the events-page
-     banner. They used to format separately and drifted: the banner said
-     "1 Day, 01 Hour" while the hero said "1 Days, 01 Hours", and under a
-     minute both said "00 Mins". One rule now: the leading unit is unpadded,
-     the second is zero-padded ("3 Days, 03 Hours"), a value of 1 takes the
-     singular, and under a minute there are no units at all -- the callers
-     say "Less than a minute" instead.
-
-     The unit words are literals here on purpose: the hero's text nodes
-     ("Day,", "Hours until", ...) are matched against en.json by
-     translator.js, and assets/data/i18n-runtime-strings.json verifies each
-     of them against this file. */
-  function countdownParts(remMs) {
-    var totalMin = Math.floor(Math.max(0, Number(remMs) || 0) / 60000);
-    if (totalMin < 1) return [];
-    var d = Math.floor(totalMin / 1440);
-    var h = Math.floor((totalMin % 1440) / 60);
-    var m = totalMin % 60;
-    var DAY = ["days", "Day", "Days"];
-    var HOUR = ["hours", "Hour", "Hours"];
-    var MIN = ["minutes", "Min", "Mins"];
-    var units =
-      d >= 1
-        ? [
-            [DAY, d],
-            [HOUR, h]
-          ]
-        : h > 0
-          ? [
-              [HOUR, h],
-              [MIN, m]
-            ]
-          : [[MIN, m]];
-    return units.map((u, i) => {
-      var n = u[1];
-      return {
-        unit: u[0][0],
-        value: i === 0 || n >= 10 ? String(n) : "0" + n,
-        word: n === 1 ? u[0][1] : u[0][2]
-      };
-    });
-  }
-
-  /* The hero ticker's inner HTML: one span per unit, so the digits keep
-     their ids (#yl-countdown-days / -hours / -minutes). */
-  /* `place` is optional and gets its own span so a phone can drop it: the
-     name, the countdown and "(Greenville, SC)" wrapped the sticky bar to
-     three lines (61px, 15% of a 375px-wide screen) in the 2026-12 audit. */
-  /* The events-page banner names the next event; this makes that name a
-     link to the event's own card further down the page, which is where the
-     tickets, directions and calendar buttons are. The banner used to be a
-     dead end: on a workshop night it counted down to an event whose card
-     sat three phone screens below it, under two markets a week away
-     (rendered-page audit, 2026-12-11). Cards carry id="<event id>". */
-  function countdownCardName(evt) {
-    var name = attrEsc((evt && evt.name) || "");
-    var id = evt && typeof evt.id === "string" ? evt.id : "";
-    if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(id)) return name;
-    return '<a class="countdown-card-link" href="#' + attrEsc(id) + '">' + name + "</a>";
-  }
-
-  function countdownHeroHtml(parts, detailsText, place) {
-    var details =
-      '<span id="heroEventDetails">' +
-      attrEsc(detailsText) +
-      (place ? '<span class="hero-event-place"> (' + attrEsc(place) + ")</span>" : "") +
-      "</span>";
-    if (!parts.length) return "Less than a minute until " + details;
-    return (
-      parts
-        .map((p, i) => {
-          return (
-            '<span id="yl-countdown-' +
-            p.unit +
-            '">' +
-            p.value +
-            "</span> " +
-            p.word +
-            (i < parts.length - 1 ? ", " : " until ")
-          );
-        })
-        .join("") + details
-    );
-  }
-
-  /* The events banner's "3 Days, 03 Hours" (it adds " until pop-up"). */
-  function countdownBannerTime(parts) {
-    if (!parts.length) return "Less than a minute";
-    return parts
-      .map((p) => {
-        return p.value + " " + p.word;
-      })
-      .join(", ");
-  }
-
-  function initCountdownTicker() {
-    var tickerContainer = byId("yl-countdown-ticker");
-    var bannerContainer = byId("eventsCountdownBanner");
-    if (!tickerContainer && !bannerContainer) return;
-
-    var upcomingList =
-      window.YL_EVENTS && window.YL_EVENTS.upcoming ? window.YL_EVENTS.upcoming : [];
-    var picked = pickNextEvent(upcomingList, todayInEastern());
-    var nextEvt = picked ? picked.event : null;
-    /* A workshop is a ticketed night, not a pop-up: the countdown names it
-       as what it is. */
-    var nextKindWord = nextEvt && nextEvt.kind === "workshop" ? "workshop" : "pop-up";
-    var targetTime = picked ? picked.startTime : 0;
-
-    if (!nextEvt) {
-      if (tickerContainer) {
-        var timerEl = byId("heroCountdownTimer");
-        if (timerEl) {
-          timerEl.textContent =
-            "Stay tuned for new confirmed market dates! | Handcrafted in Landrum, SC";
-        }
-        if (
-          tickerContainer.classList &&
-          typeof tickerContainer.querySelector === "function" &&
-          tickerContainer.querySelector(".announcement-segment")
-        ) {
-          tickerContainer.classList.add("is-fallback-countdown");
-        }
-      }
-      if (bannerContainer) {
-        bannerContainer.hidden = true;
-        bannerContainer.innerHTML = "";
-      }
-      updateAnnouncementCrowding();
-      return;
-    }
-    if (bannerContainer) {
-      bannerContainer.hidden = false;
-    }
-    if (tickerContainer && tickerContainer.classList) {
-      tickerContainer.classList.remove("is-fallback-countdown");
-    }
-
-    /* .countdown-card has no rule in styles.css -- the card is drawn entirely
-       by these inline styles. The "in progress today" branch below used to
-       emit the bare class with nothing on it, so from 9am on a market day the
-       banner dropped its panel, border and rendered as raw text. Shared here
-       so both states of the same card stay identical.
-
-       Left-aligned, not centred: the card sits directly under the
-       left-aligned "Upcoming Pop-Ups" heading and above left-aligned event
-       cards, and every page title and section heading on the site shares
-       that left edge. A centred block there put two alignment axes on one
-       screen (2026-09-03). */
-    var countdownCardStyle =
-      "background: var(--ink-3); color: var(--paper); border: 1px solid var(--hide); border-radius: var(--radius-md); padding: 1.25rem; margin-bottom: 1.5rem; text-align: left;";
-
-    function update() {
-      var rem = targetTime - Date.now();
-      var timerEl = tickerContainer ? byId("heroCountdownTimer") : null;
-      var iconHtml = nextEvt.emoji
-        ? '<span class="ticker-emoji" aria-hidden="true" style="margin-right: 4px;">' +
-          attrEsc(nextEvt.emoji) +
-          "</span>"
-        : '<svg class="yl-icon" width="13" height="13" ' + _S.a + ">" + _S.bolt + "</svg> ";
-
-      if (rem <= 0) {
-        if (tickerContainer) {
-          if (timerEl) {
-            var livePlace = nextEvt.venue || nextEvt.location || "";
-            var liveText = livePlace ? nextEvt.name + " \u00b7 " + livePlace : nextEvt.name;
-            timerEl.innerHTML =
-              '<a href="/events.html" style="color: inherit; text-decoration: underline;">' +
-              attrEsc(liveText) +
-              "</a>";
-          }
-          /* The badge next to it is baked into the HTML as "NEXT POP-UP:",
-             which reads wrong once the pop-up is the one happening right now.
-             Match the events-page banner, which already says "Happening Now". */
-          var badgeEl = tickerContainer.querySelector(".ticker-badge");
-          if (badgeEl) {
-            badgeEl.innerHTML =
-              iconHtml + '<span data-i18n="home.happeningNow">HAPPENING NOW:</span>';
-          }
-        }
-        if (bannerContainer) {
-          var placePart = [nextEvt.venue, nextEvt.location].filter(Boolean).join(", ");
-          var liveSub =
-            [placePart, nextEvt.dateLabel].filter(Boolean).join(" \u00b7 ") ||
-            "Come find our table today.";
-          bannerContainer.innerHTML =
-            '<div class="countdown-card" style="' +
-            countdownCardStyle +
-            '"><span class="card-cat" style="color: var(--whiskey); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.1em; font-weight: 700;">Happening Now</span>' +
-            '<p class="countdown-card-title" style="margin: 0.4rem 0 0.6rem; font-family: var(--font-heading);">' +
-            countdownCardName(nextEvt) +
-            "</p>" +
-            '<p style="margin: 0;">' +
-            attrEsc(liveSub) +
-            "</p></div>";
-        }
-        updateAnnouncementCrowding();
-        return;
-      }
-
-      if (tickerContainer) {
-        var tickerBadgeEl = tickerContainer.querySelector(".ticker-badge");
-        if (tickerBadgeEl) {
-          tickerBadgeEl.innerHTML =
-            iconHtml +
-            (nextKindWord === "workshop"
-              ? '<span data-i18n="home.nextWorkshop">NEXT WORKSHOP:</span>'
-              : '<span data-i18n="home.nextPopUp">NEXT POP-UP:</span>');
-        }
-      }
-
-      /* Adaptive precision: when an event is >=24 hours away, minutes are omitted
-         to reduce mobile banner crowding and eliminate artificial tick urgency.
-         When <24 hours away, hours and minutes provide relevant countdown
-         precision, dropping to minutes only under 1 hour. */
-      var parts = countdownParts(rem);
-
-      if (tickerContainer && timerEl) {
-        /* One link, the whole countdown: the bar shipped as a link to the
-           events page and stopped being one the moment this line replaced
-           its contents. */
-        timerEl.innerHTML =
-          '<a class="ticker-link" href="' +
-          attrEsc(rootAbsLink("events.html")) +
-          '">' +
-          countdownHeroHtml(parts, nextEvt.name, nextEvt.location || "") +
-          "</a>";
-      }
-
-      if (bannerContainer) {
-        var timeStr = countdownBannerTime(parts);
-        var nextAppCatHtml = nextEvt.emoji
-          ? '<span aria-hidden="true" style="margin-right: 4px;">' +
-            attrEsc(nextEvt.emoji) +
-            "</span>Next Live Appearance"
-          : "Next Live Appearance";
-        bannerContainer.innerHTML =
-          '<div class="countdown-card" style="' +
-          countdownCardStyle +
-          '">' +
-          '  <span class="card-cat" style="color: var(--whiskey); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.1em; font-weight: 700;">' +
-          nextAppCatHtml +
-          "</span>" +
-          /* Not an <h3>: the "Next Live Appearance" hero repeats the very
-             next event, which the list below renders as its own card with
-             its own heading, so the page outline carried the same heading
-             text twice (audit C, nit N5). It is a restatement, not a new
-             section, so it is styled text now -- .countdown-card-title in
-             styles.css matches the h3 typography exactly. */
-          '  <p class="countdown-card-title">' +
-          countdownCardName(nextEvt) +
-          "</p>" +
-          '  <p class="event-timer-clock" style="font-size: 1.1rem; margin: 0.2rem 0 0.4rem;"><svg class="yl-icon" width="16" height="16" ' +
-          _S.a +
-          '><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 14 14"></polyline></svg> <strong>' +
-          timeStr +
-          "</strong> until " +
-          nextKindWord +
-          "</p>" +
-          '  <p class="event-location" style="font-size: 0.85rem; color: var(--paper-dim); margin: 0;"><svg class="yl-icon" width="14" height="14" ' +
-          _S.a +
-          ">" +
-          _S.pin +
-          "</svg> " +
-          attrEsc([nextEvt.venue, nextEvt.location].filter(Boolean).join(", ") || "Upstate, SC") +
-          "</p>" +
-          /* The day and hours, as the card below words them. The banner
-             said "3 Hours, 11 Mins until workshop" and never said when. */
-          (nextEvt.dateLabel
-            ? '  <p class="event-when" style="font-size: 0.85rem; color: var(--paper-dim); margin: 0.3rem 0 0;">' +
-              attrEsc(nextEvt.dateLabel) +
-              "</p>"
-            : "") +
-          "</div>";
-      }
-      updateAnnouncementCrowding();
-    }
-
-    update();
-    /* Minutes are the finest unit shown, so a 30s tick is plenty. This used
-       to be a bare 1Hz setInterval, so a timer kept running against
-       detached nodes for the life of the tab once the events page re-rendered
-       its banner or a soft navigation replaced the hero ticker. Stop as soon
-       as neither element is the one still mounted under its id. */
-    var countdownIntervalId = setInterval(function () {
-      var tickerMounted = !!tickerContainer && byId("yl-countdown-ticker") === tickerContainer;
-      var bannerMounted = !!bannerContainer && byId("eventsCountdownBanner") === bannerContainer;
-      if (!tickerMounted && !bannerMounted) {
-        clearInterval(countdownIntervalId);
-        return;
-      }
-      /* update() rewrites both regions, which destroyed the link someone
-         had tabbed to and dropped their focus to <body> every 30 seconds. */
-      var holder = [tickerContainer, bannerContainer].filter((region) => {
-        return (
-          region &&
-          document.activeElement &&
-          document.activeElement !== region &&
-          region.contains(document.activeElement)
-        );
-      })[0];
-      update();
-      if (holder && !holder.contains(document.activeElement)) {
-        var again = holder.querySelector("a[href]");
-        if (again) {
-          try {
-            again.focus({ preventScroll: true });
-          } catch (e) {
-            void e;
-            again.focus();
-          }
-        }
-      }
-    }, 30000);
-  }
-  if (siteFlagEnabled("enableCountdownTicker")) initCountdownTicker();
 
   /* ---------- R4: Apothecary Recommendation Quiz Controller ---------- */
 
@@ -8439,6 +7348,9 @@
       addToCartHTML: addToCartHTML,
       attachSwipe: attachSwipe,
       attrEsc: attrEsc,
+      bundleMembersAvailable: bundleMembersAvailable,
+      bundlePriceFor: bundlePriceFor,
+      bundleVariantMembers: bundleVariantMembers,
       byId: byId,
       fetchLiveInventory: fetchLiveInventory,
       formatMoney: formatMoney,
@@ -8448,12 +7360,11 @@
       },
       getLoyaltyConfig: getLoyaltyConfig,
       getProductMap: getProductMap,
-      isBundleAvailable: isBundleAvailable,
+      i18nTr: i18nTr,
       isVariantElSoldOut: isVariantElSoldOut,
       lowStockBadgeHTML: lowStockBadgeHTML,
       loyaltyPointsForPrice: loyaltyPointsForPrice,
       markOptionSoldOut: markOptionSoldOut,
-      pdpProductBuyable: pdpProductBuyable,
       pictureHTML: pictureHTML,
       qs: qs,
       qsa: qsa,
@@ -8462,7 +7373,6 @@
       setTpl: setTpl,
       sizeStockLeft: sizeStockLeft,
       stockListeners: stockListeners,
-      syncBundleCardOptions: syncBundleCardOptions,
       syncWishButtons: syncWishButtons,
       tr: tr,
       trapDialogTabFocus: trapDialogTabFocus,
@@ -8686,7 +7596,7 @@
       priceHTML: priceHTML,
       applyTheme: applyTheme,
       pickFeatured: pickFeatured,
-      pickNextEvent: pickNextEvent,
+      pickNextEvent: countdownTicker.pickNextEvent,
       eventEndMs: eventEndMs,
       labelStartClock: labelStartClock,
       toggleWish: toggleWish,
@@ -8724,9 +7634,9 @@
       buildEventJsonLd: eventsEngine.buildEventJsonLd,
       workshopOfferAvailability: eventsEngine.workshopOfferAvailability,
       buildEventsJsonLd: eventsEngine.buildEventsJsonLd,
-      countdownParts: countdownParts,
-      countdownHeroHtml: countdownHeroHtml,
-      countdownBannerTime: countdownBannerTime,
+      countdownParts: countdownTicker.countdownParts,
+      countdownHeroHtml: countdownTicker.countdownHeroHtml,
+      countdownBannerTime: countdownTicker.countdownBannerTime,
       injectEventJsonLd: eventsEngine.injectEventJsonLd,
       eventInviteOrganizerHTML: eventsEngine.eventInviteOrganizerHTML,
       eventEmailCaptureHTML: eventsEngine.eventEmailCaptureHTML,
@@ -8810,8 +7720,8 @@
       initPdpStickyBar: pdpEngine.initPdpStickyBar,
       announcementBar: announcementBar,
       instagramPermalink: instagramPermalink,
-      shouldFetchLiveSocialFeed: shouldFetchLiveSocialFeed,
-      renderUgcFeed: renderUgcFeed,
+      shouldFetchLiveSocialFeed: ugcFeed.shouldFetchLiveSocialFeed,
+      renderUgcFeed: ugcFeed.renderUgcFeed,
       initApothecaryQuiz: apothecaryQuiz.initApothecaryQuiz,
       analyticsBeforeSend: analyticsBeforeSend,
       analyticsAllowedQuery: analyticsAllowedQuery,

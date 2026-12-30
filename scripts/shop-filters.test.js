@@ -38,6 +38,7 @@ const PRODUCT_CARD_UTILS_SRC = fs.readFileSync(
   "utf8"
 );
 const SHOP_FILTERS_SRC = fs.readFileSync(path.join(ROOT_DIR, "assets/js/shop-filters.js"), "utf8");
+const SHOP_BUNDLES_SRC = fs.readFileSync(path.join(ROOT_DIR, "assets/js/shop-bundles.js"), "utf8");
 const MAIN_JS_SRC = fs.readFileSync(path.join(ROOT_DIR, "assets/js/main.js"), "utf8");
 
 function buildShopMarkup(extraTagButtonsHtml = "") {
@@ -193,6 +194,7 @@ function createShopEnv(options = {}) {
     filename: "assets/js/product-card-utils.js"
   });
   vm.runInContext(SHOP_FILTERS_SRC, context, { filename: "assets/js/shop-filters.js" });
+  vm.runInContext(SHOP_BUNDLES_SRC, context, { filename: "assets/js/shop-bundles.js" });
   vm.runInContext(MAIN_JS_SRC, context, { filename: "assets/js/main.js" });
 
   return {

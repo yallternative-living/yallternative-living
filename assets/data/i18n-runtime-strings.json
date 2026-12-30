@@ -75,7 +75,7 @@
     {
       "key": "box.anOption",
       "text": "an option",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-bundles.js",
       "verify": [
         "an option"
       ]
@@ -154,7 +154,7 @@
     {
       "key": "box.needsChoice",
       "text": "This set needs a choice before it can go in the cart.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-bundles.js",
       "verify": [
         "This set needs a choice before it can go in the cart."
       ]
@@ -162,7 +162,7 @@
     {
       "key": "box.needsChoiceEach",
       "text": "This set needs a choice for each of these before it can go in the cart.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-bundles.js",
       "verify": [
         "This set needs a choice for each of these before it can go in the cart."
       ]
@@ -1733,7 +1733,7 @@
     {
       "key": "home.day",
       "text": "Day,",
-      "source": "assets/js/main.js",
+      "source": "assets/js/countdown-ticker.js",
       "verify": [
         "\"Day\"",
         "\", \""
@@ -1743,7 +1743,7 @@
     {
       "key": "home.days",
       "text": "Days,",
-      "source": "assets/js/main.js",
+      "source": "assets/js/countdown-ticker.js",
       "verify": [
         "Days,"
       ],
@@ -1752,7 +1752,7 @@
     {
       "key": "home.happeningNow",
       "text": "HAPPENING NOW:",
-      "source": "assets/js/main.js",
+      "source": "assets/js/countdown-ticker.js",
       "verify": [
         "home.happeningNow"
       ],
@@ -1761,7 +1761,7 @@
     {
       "key": "home.hour",
       "text": "Hour,",
-      "source": "assets/js/main.js",
+      "source": "assets/js/countdown-ticker.js",
       "verify": [
         "\"Hour\"",
         "\", \""
@@ -1771,7 +1771,7 @@
     {
       "key": "home.hourUntil",
       "text": "Hour until",
-      "source": "assets/js/main.js",
+      "source": "assets/js/countdown-ticker.js",
       "verify": [
         "\"Hour\"",
         "\" until \""
@@ -1781,7 +1781,7 @@
     {
       "key": "home.hours",
       "text": "Hours,",
-      "source": "assets/js/main.js",
+      "source": "assets/js/countdown-ticker.js",
       "verify": [
         "\"Hours\"",
         "\", \""
@@ -1791,7 +1791,7 @@
     {
       "key": "home.hoursUntil",
       "text": "Hours until",
-      "source": "assets/js/main.js",
+      "source": "assets/js/countdown-ticker.js",
       "verify": [
         "Hours until"
       ],
@@ -1800,7 +1800,7 @@
     {
       "key": "home.lessThanAMinuteUntil",
       "text": "Less than a minute until",
-      "source": "assets/js/main.js",
+      "source": "assets/js/countdown-ticker.js",
       "verify": [
         "Less than a minute until "
       ],
@@ -1809,7 +1809,7 @@
     {
       "key": "home.minUntil",
       "text": "Min until",
-      "source": "assets/js/main.js",
+      "source": "assets/js/countdown-ticker.js",
       "verify": [
         "\"Min\"",
         "\" until \""
@@ -1819,7 +1819,7 @@
     {
       "key": "home.minsUntil",
       "text": "Mins until",
-      "source": "assets/js/main.js",
+      "source": "assets/js/countdown-ticker.js",
       "verify": [
         "\"Mins\"",
         "\" until \""
@@ -1829,7 +1829,7 @@
     {
       "key": "home.nextWorkshop",
       "text": "NEXT WORKSHOP:",
-      "source": "assets/js/main.js",
+      "source": "assets/js/countdown-ticker.js",
       "verify": [
         "home.nextWorkshop"
       ],
@@ -3876,7 +3876,7 @@
     {
       "key": "shop.addSetToCart",
       "text": "Add Set to Cart",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-bundles.js",
       "verify": [
         "Add Set to Cart"
       ]
@@ -4722,7 +4722,7 @@
     {
       "key": "tpl.bundleMissingOption",
       "text": "Choose {option} before adding this set.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-bundles.js",
       "verify": [
         "tpl.bundleMissingOption"
       ]
@@ -4738,7 +4738,7 @@
     {
       "key": "tpl.bundleVariantLabel",
       "text": "{product} — {variant}",
-      "source": "assets/js/main.js",
+      "source": "assets/js/shop-bundles.js",
       "verify": [
         "tpl.bundleVariantLabel"
       ],
@@ -6158,7 +6158,7 @@
     {
       "key": "tpl.ugcPostContext",
       "text": " by {handle} (opens in new tab)",
-      "source": "assets/js/main.js",
+      "source": "assets/js/ugc-feed.js",
       "verify": [
         "tpl.ugcPostContext"
       ],
