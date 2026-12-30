@@ -2591,7 +2591,7 @@ if (!cspText) {
 
 /* ---------- 15) Live chat (Tawk.to) placeholder wired consistently ---------- */
 section("Live chat (Tawk.to) placeholder present + identical on every page");
-var TAWK_RE = /<script type="text\/javascript">\s*var Tawk_API[\s\S]*?<\/script>/;
+var TAWK_RE = /<script>\s*var Tawk_API[\s\S]*?<\/script>/;
 var tawkTexts = {};
 PAGES.forEach(function (page) {
   var full = path.join(ROOT, page);
@@ -5794,7 +5794,7 @@ section("Journal post pages (one indexable page per post)");
     // is not one of the page's own tags means CMS text became markup.
     var bodyPart = html.slice(html.indexOf("<body"));
     var scriptTags = bodyPart.match(/<script/g) || [];
-    var ownScripts = bodyPart.match(/<script (src="\/assets\/js\/|type="text\/javascript")/g) || [];
+    var ownScripts = bodyPart.match(/<script(?: src="\/assets\/js\/|>\s*var Tawk_API)/g) || [];
     if (scriptTags.length === ownScripts.length) {
       ok(id + ": every <script> in the body is one of the page's own");
     } else {

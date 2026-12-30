@@ -17,6 +17,7 @@ const vm = require("vm");
 const ROOT = path.resolve(__dirname, "..");
 const tooling = require("./lib/i18n-tooling.js");
 const newStrings = require("./i18n-new-strings.js");
+const { createMockElement } = require("./lib/mock-dom.js");
 
 let passed = 0;
 let failed = 0;
@@ -39,21 +40,16 @@ function assertEqual(actual, expected, label) {
 }
 
 function makeEl(opts) {
-  const classes = new Set(opts.classes || []);
-  const attrs = opts.attrs || {};
-  return {
-    nodeType: opts.nodeType !== undefined ? opts.nodeType : 1,
-    tagName: opts.tagName || "DIV",
-    id: opts.id || "",
-    getAttribute: function (name) {
-      return Object.hasOwn(attrs, name) ? attrs[name] : null;
-    },
-    classList: {
-      contains: function (cls) {
-        return classes.has(cls);
-      }
-    }
-  };
+  const el = createMockElement(
+    opts.tagName || "div",
+    opts.nodeType !== undefined ? { overrides: { nodeType: opts.nodeType } } : {}
+  );
+  if (opts.id) el.id = opts.id;
+  if (opts.classes) el.classList.add(...opts.classes);
+  if (opts.attrs) {
+    for (const [k, v] of Object.entries(opts.attrs)) el.setAttribute(k, v);
+  }
+  return el;
 }
 
 function getHttp(port, reqPath) {

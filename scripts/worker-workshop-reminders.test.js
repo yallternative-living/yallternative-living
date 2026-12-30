@@ -7,8 +7,7 @@
  * Run: node scripts/worker-workshop-reminders.test.js
  */
 
-const { DatabaseSync } = require("node:sqlite");
-const { makeD1, makeNamespace } = require("./lib/d1-emulator.js");
+const { createWorkerEnvFactory } = require("./lib/worker-test-env.js");
 
 let passed = 0;
 let failed = 0;
@@ -63,24 +62,14 @@ const DEC_10_10AM_NY = Date.UTC(2026, 11, 10, 15, 0, 0);
 // 2026-12-10 08:00 AM America/New_York (before default hour 9)
 const DEC_10_8AM_NY = Date.UTC(2026, 11, 10, 13, 0, 0);
 
-async function makeEnv(overrides = {}) {
-  const { GiftCardLedger } = await import("../workers/state/gift-card-ledger.js");
-  const { RateLimitCounter } = await import("../workers/state/rate-limit.js");
-  const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
-  resetSchemaMemo();
-  const db = makeD1(new DatabaseSync(":memory:"));
-  await applyMigrations(db);
-  return {
+const makeEnv = createWorkerEnvFactory({
+  defaults: {
     SITE_ORIGIN: SITE,
     RESEND_API_KEY: "re_test_workshop",
     MAGIC_LINK_SECRET: SIGNING_SECRET,
-    ORDER_NOTIFY_EMAIL: "orders@yallternativeliving.com",
-    STATE_DB: db,
-    GIFT_CARD_LEDGER: makeNamespace(GiftCardLedger),
-    RATE_LIMIT_COUNTER: makeNamespace(RateLimitCounter),
-    ...overrides
-  };
-}
+    ORDER_NOTIFY_EMAIL: "orders@yallternativeliving.com"
+  }
+});
 
 async function seedWorkshopOrder(env, opts = {}) {
   const { recordOrderRow } = await import("../workers/state/orders.js");

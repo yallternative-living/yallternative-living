@@ -3099,7 +3099,6 @@ assert(
     (tag) =>
       tag !== "<script>" &&
       tag !== '<script type="application/ld+json">' &&
-      tag !== '<script type="text/javascript">' &&
       !/^<script src="\/assets\/js\/[^"]+" defer>$/.test(tag)
   );
   eq(foreignScripts, [], "every <script> on the journal page is one of the page's own");
