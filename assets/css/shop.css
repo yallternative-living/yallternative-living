@@ -1066,7 +1066,7 @@ body.shop-sheet-open {
   }
   .shop-mobile-bar {
     display: flex;
-    gap: 6px;
+    gap: var(--touch-target-gap);
     flex: 0 0 auto;
   }
   .shop-mobile-btn {
