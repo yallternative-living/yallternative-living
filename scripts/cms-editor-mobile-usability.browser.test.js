@@ -1671,8 +1671,9 @@ async function verifyStandaloneMenuTouchTargets(page, label) {
   }
 }
 
-async function verifyCoarseTabletOverlays(browser, baseUrl, tree, viewport) {
-  const label = `tablet-coarse ${viewport.width}x${viewport.height}`;
+async function verifyCoarseTabletOverlays(browser, baseUrl, tree, viewport, options = {}) {
+  const isHybrid = Boolean(options.hybridTouch);
+  const label = `${isHybrid ? "tablet-hybrid" : "tablet-coarse"} ${viewport.width}x${viewport.height}`;
   const page = await browser.newPage();
   const pageErrors = [];
   page.on("pageerror", (err) => pageErrors.push(err.message));
@@ -1731,6 +1732,8 @@ async function verifyCoarseTabletOverlays(browser, baseUrl, tree, viewport) {
       const fulfillmentBottom = parseFloat(window.getComputedStyle(fulfillment).bottom) || 0;
       const dockBottom = parseFloat(window.getComputedStyle(dock).bottom) || 0;
       const coarseMatched = window.matchMedia("(pointer: coarse)").matches;
+      const fineMatched = window.matchMedia("(pointer: fine)").matches;
+      const anyCoarseMatched = window.matchMedia("(any-pointer: coarse)").matches;
 
       probeBtn.remove();
       validationBanner.hidden = prevBannerHidden;
@@ -1740,6 +1743,8 @@ async function verifyCoarseTabletOverlays(browser, baseUrl, tree, viewport) {
       return {
         missing: false,
         coarseMatched,
+        fineMatched,
+        anyCoarseMatched,
         fulfillmentBottom,
         dockBottom,
         fulfillment: {
@@ -1760,7 +1765,19 @@ async function verifyCoarseTabletOverlays(browser, baseUrl, tree, viewport) {
     if (homeAudit.missing) {
       throw new Error(`[${label}] Missing overlay elements on #/collections`);
     }
-    if (!homeAudit.coarseMatched) {
+    if (isHybrid) {
+      if (!homeAudit.fineMatched || homeAudit.coarseMatched || !homeAudit.anyCoarseMatched) {
+        throw new Error(
+          `[${label}] Expected (pointer: fine), !(pointer: coarse), and (any-pointer: coarse) to match: ${JSON.stringify(
+            {
+              fineMatched: homeAudit.fineMatched,
+              coarseMatched: homeAudit.coarseMatched,
+              anyCoarseMatched: homeAudit.anyCoarseMatched
+            }
+          )}`
+        );
+      }
+    } else if (!homeAudit.coarseMatched) {
       throw new Error(`[${label}] Expected (pointer: coarse) media query to match`);
     }
     if (Math.abs(homeAudit.fulfillmentBottom - 14) > 1.5) {
@@ -1832,11 +1849,23 @@ async function verifyCoarseTabletOverlays(browser, baseUrl, tree, viewport) {
       validationBanner.hidden = prevBannerHidden;
       publishControl.hidden = prevPublishHidden;
 
+      const textInput = document.querySelector('.app-shell input[role="textbox"]');
+      const backBtn = document.querySelector(
+        '.app-shell [role="toolbar"] button[aria-label="Cancel Editing"]'
+      );
+      const inputRect = textInput ? textInput.getBoundingClientRect() : null;
+      const inputFontSize = textInput ? parseFloat(window.getComputedStyle(textInput).fontSize) : 0;
+      const backRect = backBtn ? backBtn.getBoundingClientRect() : null;
+
       return {
         missing: false,
         help: { width: helpRect.width, height: helpRect.height },
         publish: { width: publishRect.width, height: publishRect.height },
         dismiss: { width: dismissRect.width, height: dismissRect.height },
+        input: inputRect
+          ? { width: inputRect.width, height: inputRect.height, fontSize: inputFontSize }
+          : null,
+        backBtn: backRect ? { width: backRect.width, height: backRect.height } : null,
         dialogButtons
       };
     });
@@ -1854,6 +1883,25 @@ async function verifyCoarseTabletOverlays(browser, baseUrl, tree, viewport) {
           `[${label}] ${name} below 44x44px on tablet editor view: ${JSON.stringify(rect)}`
         );
       }
+    }
+    if (!editorOverlayAudit.input || editorOverlayAudit.input.fontSize < 16) {
+      throw new Error(
+        `[${label}] Editor textbox font-size below 16px on tablet: ${JSON.stringify(editorOverlayAudit.input)}`
+      );
+    }
+    if (editorOverlayAudit.input.height < 43.5) {
+      throw new Error(
+        `[${label}] Editor textbox height below 44px on tablet: ${JSON.stringify(editorOverlayAudit.input)}`
+      );
+    }
+    if (
+      !editorOverlayAudit.backBtn ||
+      editorOverlayAudit.backBtn.width < 43.5 ||
+      editorOverlayAudit.backBtn.height < 43.5
+    ) {
+      throw new Error(
+        `[${label}] Editor Cancel Editing button below 44x44px on tablet: ${JSON.stringify(editorOverlayAudit.backBtn)}`
+      );
     }
     if (editorOverlayAudit.dialogButtons.length !== 3) {
       throw new Error(
@@ -3372,6 +3420,7 @@ async function run() {
       info.pathname.startsWith("/admin") ? { "Content-Security-Policy": adminCsp } : {}
   });
   let browser;
+  let hybridBrowser;
   try {
     await listenLoopback(server, 0);
     const { port } = server.address();
@@ -3413,6 +3462,29 @@ async function run() {
       hasTouch: true,
       isMobile: true
     });
+    // Hybrid tablets / touch laptops expose (pointer: fine) + (any-pointer: coarse) while
+    // (pointer: coarse) is false. CDP touch emulation forces primaryPointerType to coarse in
+    // headless Linux Chromium, so launch with Blink pointer flags (fine=4, coarse|fine=6)
+    // without hasTouch:true to exercise the exact (any-pointer: coarse) media-query path.
+    hybridBrowser = await launchBrowser({
+      extraArgs: ["--blink-settings=primaryPointerType=4,availablePointerTypes=6"]
+    });
+    await verifyCoarseTabletOverlays(
+      hybridBrowser,
+      baseUrl,
+      tree,
+      { width: 820, height: 1180, hasTouch: false, isMobile: false },
+      { hybridTouch: true }
+    );
+    await verifyCoarseTabletOverlays(
+      hybridBrowser,
+      baseUrl,
+      tree,
+      { width: 1024, height: 768, hasTouch: false, isMobile: false },
+      { hybridTouch: true }
+    );
+    await hybridBrowser.close();
+    hybridBrowser = null;
     await verifyLandscapePhoneDockAndDialog(browser, baseUrl, tree);
     await verifyLandscapePhoneDockAndDialog(browser, baseUrl, tree, MOTO_G5_LANDSCAPE);
     await verifyLandscapeTouchOverlays(browser, baseUrl, tree);
@@ -3468,6 +3540,7 @@ async function run() {
 
     console.log("All CMS mobile typography & 44px touch-target checks passed.");
   } finally {
+    if (hybridBrowser) await hybridBrowser.close();
     if (browser) await browser.close();
     server.close();
   }
