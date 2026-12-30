@@ -15,6 +15,7 @@
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { createMockElement } = require("./lib/mock-dom.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const enPhrases = JSON.parse(
@@ -58,41 +59,18 @@ function makeEsTranslator() {
 }
 
 function makeFakeElement(id) {
-  const listeners = {};
-  const attrs = {};
-  const classes = new Set();
-  return {
-    id: id || "",
-    textContent: "",
-    innerHTML: "",
-    value: "",
-    hidden: false,
-    disabled: false,
-    style: {},
-    classList: {
-      add: (...xs) => xs.forEach((c) => classes.add(c)),
-      remove: (...xs) => xs.forEach((c) => classes.delete(c)),
-      toggle: (c, force) => (force ? classes.add(c) : classes.delete(c)),
-      contains: (c) => classes.has(c)
-    },
-    setAttribute: (k, v) => {
-      attrs[k] = String(v);
-    },
-    getAttribute: (k) => (Object.hasOwn(attrs, k) ? attrs[k] : null),
-    removeAttribute: (k) => {
-      delete attrs[k];
-    },
-    addEventListener: (type, fn) => {
-      (listeners[type] = listeners[type] || []).push(fn);
-    },
-    dispatch: (type, evt) => {
-      const e = Object.assign({ type, preventDefault: () => {} }, evt);
-      (listeners[type] || []).forEach((fn) => fn(e));
-    },
-    querySelector: () => null,
-    querySelectorAll: () => [],
-    focus: () => {}
-  };
+  const el = createMockElement("div", {
+    overrides: {
+      value: "",
+      disabled: false,
+      dispatch(type, evt) {
+        this.dispatchEvent(Object.assign({ type, preventDefault: () => {} }, evt));
+      },
+      querySelector: () => null
+    }
+  });
+  if (id) el.id = id;
+  return el;
 }
 
 (async () => {

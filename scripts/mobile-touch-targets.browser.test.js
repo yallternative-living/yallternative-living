@@ -598,6 +598,57 @@ async function run() {
     } finally {
       await dContext.close();
     }
+
+    // 6. Tablet 768x1024 card ingredients summary touch targets
+    console.log("\n=== 6. Tablet 768x1024 .card-ingredients summary touch targets ===");
+    const tContext = await browser.newContext({
+      viewport: { width: 768, height: 1024 },
+      isMobile: false,
+      hasTouch: true
+    });
+    const tPage = await tContext.newPage();
+    try {
+      for (const { route, gridSel } of [
+        { route: "/", gridSel: "#featuredGrid" },
+        { route: "/shop.html", gridSel: "#shopGrid" }
+      ]) {
+        const resp = await tPage.goto(baseUrl + route, { waitUntil: "networkidle" });
+        check(
+          `${route} @768x1024: responds HTTP 200`,
+          resp && resp.status() === 200,
+          `status=${resp ? resp.status() : "none"}`
+        );
+        const summarySel = `${gridSel} > .card[data-id] .card-ingredients summary`;
+        await tPage.waitForSelector(summarySel, { state: "visible", timeout: 10000 });
+        await tPage.waitForTimeout(200);
+
+        const collapsed = await measureGroup(tPage, summarySel);
+        check(
+          `${route} @768x1024: collapsed .card-ingredients summary height >= 44px`,
+          collapsed.count > 0 && collapsed.minH >= 44 && collapsed.minW >= 44,
+          JSON.stringify(collapsed)
+        );
+
+        await tPage.locator(summarySel).first().click();
+        await tPage.waitForTimeout(150);
+        const openSel = `${gridSel} > .card[data-id] .card-ingredients[open] > summary`;
+        const expanded = await measureGroup(tPage, openSel);
+        check(
+          `${route} @768x1024: [open] .card-ingredients summary height >= 44px`,
+          expanded.count > 0 && expanded.minH >= 44 && expanded.minW >= 44,
+          JSON.stringify(expanded)
+        );
+
+        const tabletOv = await measureHorizontalOverflow(tPage);
+        check(
+          `${route} @768x1024: 0px horizontal overflow`,
+          !tabletOv.hasOverflow,
+          JSON.stringify({ overflowPx: tabletOv.overflowPx, offenders: tabletOv.offenders })
+        );
+      }
+    } finally {
+      await tContext.close();
+    }
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));
