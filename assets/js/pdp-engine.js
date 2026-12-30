@@ -16,6 +16,9 @@
       addToCartHTML,
       attachSwipe,
       attrEsc,
+      bundleMembersAvailable,
+      bundlePriceFor,
+      bundleVariantMembers,
       byId,
       fetchLiveInventory,
       formatMoney,
@@ -23,12 +26,11 @@
       getHdrBottom,
       getLoyaltyConfig,
       getProductMap,
-      isBundleAvailable,
+      i18nTr,
       isVariantElSoldOut,
       lowStockBadgeHTML,
       loyaltyPointsForPrice,
       markOptionSoldOut,
-      pdpProductBuyable,
       pictureHTML,
       qs,
       qsa,
@@ -37,12 +39,146 @@
       setTpl,
       sizeStockLeft,
       stockListeners,
-      syncBundleCardOptions,
       syncWishButtons,
       tr,
       trapDialogTabFocus,
       watchHeaderBottom
     } = S;
+
+    var isBundleAvailable = (b, pMap) =>
+      !!(
+        b &&
+        bundleMembersAvailable(b, pMap) &&
+        bundleVariantMembers(b, pMap).every((m) => m.options.some((o) => o && !o.soldOut))
+      );
+
+    var pdpProductBuyable = (p) =>
+      !p ||
+      (!p.comingSoon &&
+        p.inStock !== false &&
+        !(typeof p.stock === "number" && p.stock <= 0) &&
+        (!p.variants?.options?.length || p.variants.options.some((o) => o && !o.soldOut)));
+
+    var missingBundleMsg = (el) => {
+      var lbl = el?.querySelector(".bundle-variant-label")?.textContent || "an option";
+      return i18nTr(
+        "tpl.bundleMissingOption",
+        { option: lbl },
+        "Choose " + lbl + " before adding this set."
+      );
+    };
+
+    function refreshBundleCardPrice(card) {
+      var btn = card.querySelector(".bundle-add-btn");
+      if (!btn) return null;
+      var chosen = {};
+      var missingFields = [];
+      var deltaSum = 0;
+      card.querySelectorAll(".bundle-variant-field[data-product-id]").forEach((grp) => {
+        var r = grp.querySelector('input[type="radio"]:checked');
+        if (!r || !r.value || r.disabled) {
+          missingFields.push(grp);
+          return;
+        }
+        chosen[grp.getAttribute("data-product-id")] = r.value;
+        deltaSum += Number(r.getAttribute("data-delta")) || 0;
+      });
+      var baseFull = parseFloat(btn.getAttribute("data-bundle-full-price")) || 0;
+      var setPrice = parseFloat(btn.getAttribute("data-bundle-price"));
+      var now = bundlePriceFor(
+        {
+          price: isFinite(setPrice) ? setPrice : undefined,
+          discountPercent: Number(btn.getAttribute("data-bundle-discount")) || 0
+        },
+        baseFull,
+        deltaSum
+      );
+      var nowEl = card.querySelector(".bundle-price-now");
+      var fullEl = card.querySelector(".bundle-full-price");
+      if (nowEl) nowEl.textContent = formatMoney(now);
+      if (fullEl) fullEl.textContent = formatMoney(Math.round((baseFull + deltaSum) * 100) / 100);
+      btn.setAttribute("data-item-price", now.toFixed(2));
+      return { chosen, missing: missingFields[0] || null, missingFields };
+    }
+
+    function syncBundleCardOptions(card, pMap) {
+      var displaced;
+      card.querySelectorAll(".bundle-variant-radio").forEach((radio) => {
+        var opt = pMap
+          .get(radio.getAttribute("data-product-id"))
+          ?.variants?.options?.find((o) => o && o.label === radio.value);
+        if (!opt) return;
+        if (opt.soldOut && radio.checked) displaced = !(radio.checked = false);
+        markOptionSoldOut(radio, !!opt.soldOut, true);
+      });
+      if (displaced) refreshBundleCardPrice(card);
+    }
+
+    function initPdpBundleCards() {
+      var sec = byId("pdpBundlesSection");
+      if (!sec) return;
+      sec.addEventListener("change", (e) => {
+        var r = e.target?.closest?.(".bundle-variant-radio");
+        var card = r?.closest(".bundle-card");
+        if (!card) return;
+        r.closest(".bundle-variant-field")?.classList.remove("is-missing");
+        var sel = refreshBundleCardPrice(card);
+        var err = card.querySelector(".bundle-variant-error");
+        if (err && sel && !sel.missing) {
+          err.textContent = "";
+          err.hidden = true;
+        }
+      });
+      document.addEventListener("yl-language-changed", () => {
+        sec.querySelectorAll(".bundle-card .bundle-variant-error:not([hidden])").forEach((err) => {
+          var m = err.closest(".bundle-card")?.querySelector(".bundle-variant-field.is-missing");
+          if (m) err.textContent = missingBundleMsg(m);
+        });
+      });
+      sec.addEventListener("click", (e) => {
+        var btn = e.target?.closest?.(".bundle-add-btn");
+        var card = btn?.closest(".bundle-card");
+        if (!card) return;
+        e.preventDefault();
+        var pMap = getProductMap();
+        var b = pMap.get(card.getAttribute("data-bundle-id") || btn.getAttribute("data-item-id"));
+        syncBundleCardOptions(card, pMap);
+        var err = card.querySelector(".bundle-variant-error");
+        if (b && !isBundleAvailable(b, pMap)) {
+          if (err) {
+            err.textContent = "This gift set is currently sold out.";
+            err.hidden = false;
+          }
+          return;
+        }
+        var sel = refreshBundleCardPrice(card);
+        if (!sel) return;
+        if (sel.missing) {
+          card.querySelectorAll(".bundle-variant-field[data-product-id]").forEach((f) => {
+            f.classList.toggle("is-missing", sel.missingFields.includes(f));
+          });
+          if (err) {
+            err.textContent = missingBundleMsg(sel.missing);
+            err.hidden = false;
+          }
+          sel.missing.querySelector('input[type="radio"]:not(:disabled)')?.focus();
+          return;
+        }
+        if (err) {
+          err.textContent = "";
+          err.hidden = true;
+        }
+        window.YLCart?.addItem?.({
+          id: btn.getAttribute("data-item-id"),
+          name: btn.getAttribute("data-item-name"),
+          price: parseFloat(btn.getAttribute("data-item-price")) || 0,
+          image: btn.getAttribute("data-item-image") || "",
+          category: btn.getAttribute("data-item-categories") || "bundle",
+          bundleVariants: sel.chosen,
+          qty: 1
+        });
+      });
+    }
     function syncPdpVariantActions(val, soldOut) {
       var doc = document;
       var actions = doc.querySelector(".pdp-actions");
@@ -1410,6 +1546,7 @@
       if (dispatch && pdpProduct) {
         dispatch.innerHTML = getDispatchBadgeHTML(pdpProduct);
       }
+      initPdpBundleCards();
     }
 
     function initPdpLiveStock() {
