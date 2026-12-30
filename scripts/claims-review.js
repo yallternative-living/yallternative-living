@@ -189,10 +189,6 @@ const JOURNAL_SOURCE = {
   ]
 };
 
-const ALL_FILES = FILE_SOURCES.map(function (s) {
-  return s.file;
-});
-
 /* ---------------------------------------------------------------
    Pure logic. Everything down to runCli() is offline and side-effect free so
    scripts/claims-review.test.js can drive every branch.
@@ -1503,7 +1499,6 @@ if (require.main === module) {
 module.exports = {
   FILE_SOURCES: FILE_SOURCES,
   JOURNAL_SOURCE: JOURNAL_SOURCE,
-  ALL_FILES: ALL_FILES,
   EMPTY_TREE: EMPTY_TREE,
   RESEND_ENDPOINT: RESEND_ENDPOINT,
   matchPattern: matchPattern,
