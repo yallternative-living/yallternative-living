@@ -6611,8 +6611,6 @@
     countdownTicker.initCountdownTicker();
   }
 
-  if (orderStatus) orderStatus.initOrderStatusModal();
-
   /* ---------- R4: Apothecary Recommendation Quiz Controller ---------- */
 
   /**
@@ -7512,10 +7510,7 @@
       renderReviewCardHtml: reviewsEngine.renderReviewCardHtml,
       reviewDistributionHTML: reviewsEngine.reviewDistributionHTML,
       ratingHTML: ratingHTML,
-      parseOrderStatusQuery: orderStatus.parseOrderStatusQuery,
-      maskEmail: orderStatus.maskEmail,
       initOrderStatusPage: orderStatus.initOrderStatusPage,
-      initOrderStatusModal: orderStatus.initOrderStatusModal,
       orderStatusFallbackHTML: orderStatus.orderStatusFallbackHTML,
       ORDER_STATUS_ENDPOINT: orderStatus.ORDER_STATUS_ENDPOINT,
       isStripeSessionId: orderStatus.isStripeSessionId,

@@ -6,6 +6,7 @@ const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
 const vm = require("vm");
+const { createMockElement } = require("./lib/mock-dom.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const a11y = require("../assets/js/modules/a11y-focus-live.js");
@@ -340,27 +341,19 @@ test("focusFallback skips hidden items and can set tabindex=-1 when allowProgram
 
 test("setFieldError and clearFieldError manage aria-invalid and merge/strip aria-describedby without dropping hints", () => {
   function makeMockEl(initialDescribedBy) {
-    const attrs = {};
-    if (initialDescribedBy) attrs["aria-describedby"] = initialDescribedBy;
     let focusCount = 0;
-    return {
-      attrs,
-      get focusCount() {
-        return focusCount;
-      },
-      getAttribute(k) {
-        return Object.hasOwn(attrs, k) ? attrs[k] : null;
-      },
-      setAttribute(k, v) {
-        attrs[k] = String(v);
-      },
-      removeAttribute(k) {
-        delete attrs[k];
-      },
-      focus() {
-        focusCount++;
+    const el = createMockElement("input", {
+      overrides: {
+        get focusCount() {
+          return focusCount;
+        },
+        focus() {
+          focusCount++;
+        }
       }
-    };
+    });
+    if (initialDescribedBy) el.setAttribute("aria-describedby", initialDescribedBy);
+    return el;
   }
 
   const photoInput = makeMockEl("ordersClaimPhotosHint");

@@ -156,6 +156,9 @@
      so button contrast doesn't collapse when the theme switches. */
   --on-fill: #f3ead9;
   --rose-fill-hover: #612631;
+  /* Fixed dark-surface tokens for overlays that keep a dark scrim in light mode (e.g. .lightbox-modal). */
+  --whiskey-on-dark: #d69b5c;
+  --ink-dark: #17130f;
 
   --pride: linear-gradient(90deg, #e0505a, #e8935a, #e8c65a, #5fae7a, #4f8fc7, #9a6bc9);
 
@@ -2397,8 +2400,8 @@ section {
       padding: 6px 0;
       font-size: 0.84rem;
 
-      @media (max-width: 767px), (pointer: coarse) {
-        min-height: 44px;
+      @media (max-width: 1024px), (pointer: coarse), (any-pointer: coarse) {
+        min-height: var(--touch-target-min, 44px);
       }
     }
     & .card-foot {
@@ -3518,7 +3521,9 @@ section {
   height: 44px;
 }
 
-.wish-toggle {
+.wish-toggle,
+.cart-toggle,
+.nav-search-btn {
   position: relative;
   background: transparent;
   border: 1px solid transparent;
@@ -3553,89 +3558,40 @@ section {
   & svg {
     width: 19px;
     height: 19px;
-  }
-  & .badge {
-    position: absolute;
-    top: -6px;
-    right: -6px;
-    background: var(--rose-dim);
-    color: var(--on-fill);
-    font-size: 0.65rem;
-    font-weight: 700;
-    min-width: 18px;
-    height: 18px;
-    border-radius: 9px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0 4px;
-    line-height: 1;
-    &:empty {
-      display: none;
-    }
   }
 }
 
-/* Cart trigger -- cart.js hooks into this .cart-toggle button itself (opens
-   the drawer on click) and keeps its .cart-count badge in sync; this just
-   styles the wrapper to match the wishlist heart button next to it. Amber
-   badge (vs. the wishlist's rose one) keeps the two icons easy to tell apart. */
-.cart-toggle {
-  position: relative;
-  background: transparent;
-  border: 1px solid transparent;
-  color: var(--paper);
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
+.wish-toggle .badge,
+.cart-toggle .badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  font-size: 0.65rem;
+  font-weight: 700;
+  min-width: 18px;
+  height: 18px;
+  border-radius: 9px;
   display: flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
-  flex: 0 0 auto;
-  padding: 0 !important;
-  box-sizing: border-box !important;
-  line-height: 1 !important;
-  transition:
-    background-color 0.2s ease,
-    color 0.2s ease;
+  padding: 0 4px;
+  line-height: 1;
+  &:empty {
+    display: none;
+  }
+}
 
-  &:hover,
-  &:focus-visible {
-    background: color-mix(in srgb, var(--paper) 9%, transparent);
-    color: var(--whiskey);
-  }
+.wish-toggle .badge {
+  background: var(--rose-dim);
+  color: var(--on-fill);
+}
 
-  @media (max-width: 420px) {
-    width: 34px;
-    height: 34px;
-    flex-shrink: 0;
-  }
-
-  & svg {
-    width: 19px;
-    height: 19px;
-  }
-  & .badge {
-    position: absolute;
-    top: -6px;
-    right: -6px;
-    background: var(--whiskey);
-    color: var(--ink);
-    font-size: 0.65rem;
-    font-weight: 700;
-    min-width: 18px;
-    height: 18px;
-    border-radius: 9px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0 4px;
-    line-height: 1;
-    &:empty {
-      display: none;
-    }
-  }
+/* Cart trigger -- cart.js hooks into this .cart-toggle button itself (opens
+   the drawer on click) and keeps its .cart-count badge in sync; amber badge
+   (vs. the wishlist's rose one) keeps the two icons easy to tell apart. */
+.cart-toggle .badge {
+  background: var(--whiskey);
+  color: var(--ink);
 }
 
 .wish-backdrop {
@@ -5820,9 +5776,9 @@ dialog.gift-modal::backdrop {
   transform: scale(1.04);
 }
 .pdp-zoom-btn[aria-pressed="true"] {
-  background: var(--whiskey);
-  border-color: var(--whiskey);
-  color: var(--ink);
+  background: var(--whiskey-on-dark);
+  border-color: var(--whiskey-on-dark);
+  color: var(--ink-dark);
 }
 .lightbox-stage {
   overflow: hidden;
@@ -5874,6 +5830,12 @@ dialog.gift-modal::backdrop {
   border-color: var(--rose-dim);
   transform: scale(1.05);
 }
+.lightbox-close:focus-visible,
+.lightbox-prev:focus-visible,
+.lightbox-next:focus-visible,
+.lightbox-modal .pdp-zoom-btn:focus-visible {
+  outline-color: var(--whiskey-on-dark);
+}
 .lightbox-prev {
   left: 20px;
 }
@@ -5921,14 +5883,14 @@ dialog.gift-modal::backdrop {
     transform 0.2s;
 }
 .lightbox-dot.active::after {
-  background: var(--whiskey);
+  background: var(--whiskey-on-dark);
   transform: scale(1.2);
 }
 .lightbox-dot:hover::after {
-  background: var(--paper);
+  background: var(--on-fill);
 }
 .lightbox-dot:focus-visible {
-  outline: 2px solid var(--whiskey);
+  outline: 2px solid var(--whiskey-on-dark);
   outline-offset: -8px;
   border-radius: 50%;
 }
@@ -6747,49 +6709,9 @@ dialog.restock-alert-modal {
 }
 
 /* ==================== GLOBAL SEARCH SUITE ==================== */
-.nav-search-btn {
-  position: relative;
-  background: transparent;
-  border: 1px solid transparent;
-  color: var(--paper);
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  flex: 0 0 auto;
-  padding: 0 !important;
-  box-sizing: border-box !important;
-  line-height: 1 !important;
-  transition:
-    background-color 0.2s ease,
-    color 0.2s ease;
-}
-
-.nav-search-btn:hover,
-.nav-search-btn:focus-visible {
-  background: color-mix(in srgb, var(--paper) 9%, transparent);
-  color: var(--whiskey);
-}
-
 .nav-search-btn:focus-visible {
   outline: 2px solid var(--whiskey);
   outline-offset: 2px;
-}
-
-@media (max-width: 420px) {
-  .nav-search-btn {
-    width: 34px;
-    height: 34px;
-    flex-shrink: 0;
-  }
-}
-
-.nav-search-btn svg {
-  width: 19px;
-  height: 19px;
 }
 
 /* --- Search Modal Dialog --- */
@@ -7870,9 +7792,11 @@ dialog.global-search-modal::backdrop {
 :root {
   --injected-bar-h: 38px;
 }
-/* Match the 44px touch-target min-height set on .announcement-bar above so the
-   pre-JS body reservation does not shift 6px down when announcementBar() runs
-   after first paint on mobile/touch viewports. */
+/* Under the mobile/coarse-pointer touch-target rule, .announcement-bar sets
+   min-height: var(--touch-target-min) (44px). Match --injected-bar-h here so
+   body:not(:has(.announcement-bar)) reserves the exact 44px height and does
+   not shift #main-content down 6px (0.0605 CLS) when main.js injects the bar
+   after first paint. */
 @media (max-width: 1024px), (pointer: coarse) {
   :root {
     --injected-bar-h: var(--touch-target-min);
@@ -8730,6 +8654,7 @@ html[data-yl-lang="es"] {
     --paper-dim: #f2e7d5;
     --whiskey: #f2be7e;
     --whiskey-dim: #e8b371;
+    --whiskey-on-dark: #f2be7e;
     --rose: #ec8da0;
     --rose-dim: #6e1f2f;
     --rose-text: #f7a8b8;
