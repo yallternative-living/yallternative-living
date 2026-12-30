@@ -1,0 +1,70 @@
+{
+  "id": "cleansing-spray",
+  "name": "Appalachian Rain Clearing Mist",
+  "comingSoon": true,
+  "category": "ritual",
+  "price": 14,
+  "image": "assets/img/placeholder-coming-soon-1200.png",
+  "blurb": "White sage, cedar, and sweetgrass in a fine mist: two pumps at the doorway after a hard conversation, a guest who overstayed, or a Monday that won't quit. Inspired by Appalachian folk tradition—no smoke, no residue, no landlord complaints. Amber glass, blended in Landrum, SC.",
+  "etsyUrl": "https://www.etsy.com/shop/YallternativeLivinCO",
+  "ingredients": [
+    "Distilled Water",
+    "Witch Hazel",
+    "Essential Oils (White Sage, Cedar, Sweetgrass, Rosemary)",
+    "Vegetable Glycerin",
+    "Preservative"
+  ],
+  "ingredientsNote": "Shake gently before use. Mist doorways, corners, or yourself—anywhere the energy feels stuck. Keep pets out of the room while spraying and off misted surfaces until dry. Skip if you live with cats.",
+  "scent": "Fresh & Clean",
+  "variants": {
+    "name": "Size",
+    "options": [
+      {
+        "label": "2 oz",
+        "priceDelta": 0
+      },
+      {
+        "label": "4 oz",
+        "priceDelta": 8
+      }
+    ]
+  },
+  "tags": [
+    "vegan"
+  ],
+  "allergens": [
+    "essential-oils"
+  ],
+  "concerns": [
+    "sleep-relaxation"
+  ],
+  "scentProfile": {
+    "top": "White Sage, Appalachian Sweetgrass",
+    "heart": "Clean Rainwater, Mountain Air",
+    "base": "Smoked Cedar, Sacred Wood",
+    "intensity": "Subtle",
+    "intensityScore": 2
+  },
+  "usageGuide": {
+    "howToApply": "Shake gently and spritz 2–3 pumps into doorways, corners, or around yourself to refresh the space.",
+    "storage": "Store upright, cool, and shaded. Shelf life: 12 months.",
+    "patchTest": "Aromatherapy mist for ambient room and linen clearing. Spray on a hidden fabric corner first to verify colorfastness."
+  },
+  "keywords": [
+    "cleansing spray",
+    "smudge spray",
+    "smoke-free",
+    "energy clearing",
+    "room mist",
+    "appalachian rain",
+    "aura cleanse",
+    "sacred space",
+    "negative energy"
+  ],
+  "ritualTitle": "The Sacred Hearth Clearing Ritual",
+  "pairsWith": [
+    "porch-sweep-spray",
+    "protection-keychain"
+  ],
+  "estimatedBatchDate": "To be announced"
+}

@@ -5716,6 +5716,7 @@
       canHydrateStaticCards: canHydrateStaticCards,
       cardHTML: cardHTML,
       compareAscii: compareAscii,
+      cssAttrEsc: cssAttrEsc,
       damerauLevenshtein: damerauLevenshtein,
       directStaticCards: directStaticCards,
       ensureSearchIndexLoaded: ensureSearchIndexLoaded,

@@ -1401,7 +1401,7 @@ body.shop-sheet-open {
     font-size: 0.78rem;
   }
 
-  .quiz-options-multi {
+  .quiz-options-grid.quiz-options-multi {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
   }
@@ -1417,12 +1417,19 @@ body.shop-sheet-open {
   }
 
   .quiz-runner-row {
+    flex-wrap: wrap;
     gap: 6px;
     padding: 6px;
   }
 
+  .quiz-runner-row .quiz-runner {
+    flex: 1 1 100%;
+  }
+
   .quiz-runner-add,
   .quiz-runner-choose {
+    width: 100%;
+    box-sizing: border-box;
     padding: 0 9px;
     font-size: 0.75rem;
   }

@@ -9,6 +9,11 @@
 const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer: createSiteServer, listenLoopback } = require("./serve.js");
+const {
+  applyPuppeteerMobileViewport,
+  measureHorizontalOverflow,
+  inspectTouchControls
+} = require("./lib/mobile-viewport.js");
 
 const ROOT = path.resolve(__dirname, "..");
 
@@ -31,7 +36,7 @@ function check(desc, ok, extra = "") {
 async function testReviewPage(browser, baseUrl, routePath, label) {
   console.log(`\nChecking ${label} (${routePath})...`);
   const page = await browser.newPage();
-  await page.setViewport({ width: 390, height: 844 });
+  await applyPuppeteerMobileViewport(page, "iphone");
 
   await page.evaluateOnNewDocument(() => {
     window.__createdUrls = [];
@@ -50,6 +55,25 @@ async function testReviewPage(browser, baseUrl, routePath, label) {
   });
 
   await page.goto(`${baseUrl}${routePath}`, { waitUntil: "networkidle2" });
+
+  // 0. Mobile viewport overflow & touch target checks
+  const initialOverflow = await measureHorizontalOverflow(page);
+  check(
+    `${label}: zero horizontal overflow on mobile viewport (${initialOverflow.innerWidth}px)`,
+    !initialOverflow.hasOverflow,
+    JSON.stringify(initialOverflow)
+  );
+
+  const touchCheck = await inspectTouchControls(
+    page,
+    ['#reviewForm button[type="submit"]', ".review-photo-add"],
+    { minHeight: 40, minWidth: 40 }
+  );
+  check(
+    `${label}: review submit and Add photo touch controls meet mobile dimensions`,
+    touchCheck.ok,
+    JSON.stringify(touchCheck.results)
+  );
 
   // 1. Unified form rules + initial tray state
   const init = await page.evaluate(() => {
@@ -248,7 +272,149 @@ async function testReviewPage(browser, baseUrl, routePath, label) {
     JSON.stringify(removeCheck)
   );
 
-  // 6. Submitting sends only remaining managed photos in FormData and resets tray on confirmed response
+  // 6. Enter-key double-submit while fetch is pending + server refusal fallback display
+  const originalSubmitLabel = await page.$eval('#reviewForm button[type="submit"]', (el) =>
+    el.textContent.trim()
+  );
+
+  await page.evaluate(() => {
+    window.__reviewAdversarial = {
+      fetchCount: 0,
+      turnstileResets: 0,
+      resolvePending: null
+    };
+    window.YL_TELEMETRY = Object.assign(window.YL_TELEMETRY || {}, {
+      waitForTurnstileToken: () => Promise.resolve("mock-token"),
+      resetTurnstile: () => {
+        window.__reviewAdversarial.turnstileResets++;
+      }
+    });
+    window.fetch = () => {
+      window.__reviewAdversarial.fetchCount++;
+      return new Promise((resolve) => {
+        window.__reviewAdversarial.resolvePending = resolve;
+      });
+    };
+
+    const form = document.querySelector("#reviewForm");
+    form.querySelector('input[name="name"]').value = "Trail Tester";
+    form.querySelector('input[name="email"]').value = "";
+    form.querySelector('select[name="rating"]').value = "5";
+    form.querySelector('textarea[name="review"]').value = "Smells wonderful after a long hike.";
+  });
+
+  await page.focus('#reviewForm input[name="name"]');
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(
+    () => window.__reviewAdversarial && window.__reviewAdversarial.fetchCount === 1
+  );
+  // Press Enter a second time AND dispatch a direct submit event while the first fetch is pending
+  // (Chromium suppresses implicit Enter submit once submitBtn.disabled=true, so the direct
+  // submit event proves the JS isSubmitting guard itself blocks concurrent POSTs).
+  await page.keyboard.press("Enter");
+  await page.evaluate(() => {
+    const form = document.querySelector("#reviewForm");
+    form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+  await new Promise((r) => setTimeout(r, 80));
+
+  const duringInFlight = await page.evaluate(() => {
+    const btn = document.querySelector('#reviewForm button[type="submit"]');
+    return {
+      fetchCount: window.__reviewAdversarial.fetchCount,
+      btnDisabled: btn.disabled,
+      btnText: btn.textContent.trim()
+    };
+  });
+
+  check(
+    `${label}: Enter-key double-submit during pending fetch fires only one request and holds Sending state`,
+    duringInFlight.fetchCount === 1 &&
+      duringInFlight.btnDisabled === true &&
+      duringInFlight.btnText === "Sending…",
+    JSON.stringify(duringInFlight)
+  );
+
+  // Resolve the in-flight request with a server refusal
+  const afterRefusal = await page.evaluate(async () => {
+    window.__reviewAdversarial.resolvePending(
+      new Response(
+        JSON.stringify({ ok: false, error: "Too many reviews sent. Please wait a minute." }),
+        {
+          status: 429,
+          headers: { "Content-Type": "application/json" }
+        }
+      )
+    );
+    await new Promise((r) => setTimeout(r, 120));
+    const form = document.querySelector("#reviewForm");
+    const btn = form.querySelector('button[type="submit"]');
+    const fallback = form.querySelector(".form-fallback-note");
+    return {
+      btnDisabled: btn.disabled,
+      btnText: btn.textContent.trim(),
+      fallbackText: fallback ? fallback.textContent.trim() : "",
+      fallbackRole: fallback ? fallback.getAttribute("role") : null,
+      isSubmitted: form.closest(".review-form-wrap").classList.contains("is-submitted"),
+      turnstileResets: window.__reviewAdversarial.turnstileResets
+    };
+  });
+
+  check(
+    `${label}: server refusal restores original button label, resets Turnstile, and renders fallback alert`,
+    afterRefusal.btnDisabled === false &&
+      afterRefusal.btnText === originalSubmitLabel &&
+      afterRefusal.fallbackRole === "alert" &&
+      afterRefusal.fallbackText.includes("Too many reviews sent. Please wait a minute.") &&
+      afterRefusal.isSubmitted === false &&
+      afterRefusal.turnstileResets >= 1,
+    JSON.stringify({ originalSubmitLabel, afterRefusal })
+  );
+
+  const refusalOverflow = await measureHorizontalOverflow(page);
+  check(
+    `${label}: zero horizontal overflow with server refusal fallback visible`,
+    !refusalOverflow.hasOverflow,
+    JSON.stringify(refusalOverflow)
+  );
+
+  // 7. Network error recovery preserves typed review, restores button, and allows clean retry
+  const afterNetworkError = await page.evaluate(async () => {
+    window.fetch = async () => {
+      throw new TypeError("Failed to fetch");
+    };
+    const form = document.querySelector("#reviewForm");
+    form.requestSubmit();
+    await new Promise((r) => setTimeout(r, 120));
+    const btn = form.querySelector('button[type="submit"]');
+    const fallback = form.querySelector(".form-fallback-note");
+    return {
+      btnDisabled: btn.disabled,
+      btnText: btn.textContent.trim(),
+      fallbackText: fallback ? fallback.textContent.trim() : "",
+      reviewText: form.querySelector('textarea[name="review"]').value,
+      isSubmitted: form.closest(".review-form-wrap").classList.contains("is-submitted")
+    };
+  });
+
+  check(
+    `${label}: network error shows fallback guidance, preserves typed text, and restores button label`,
+    afterNetworkError.btnDisabled === false &&
+      afterNetworkError.btnText === originalSubmitLabel &&
+      afterNetworkError.fallbackText.includes("Could not send your review right now") &&
+      afterNetworkError.reviewText === "Smells wonderful after a long hike." &&
+      afterNetworkError.isSubmitted === false,
+    JSON.stringify(afterNetworkError)
+  );
+
+  const networkErrOverflow = await measureHorizontalOverflow(page);
+  check(
+    `${label}: zero horizontal overflow with network error fallback visible`,
+    !networkErrOverflow.hasOverflow,
+    JSON.stringify(networkErrOverflow)
+  );
+
+  // 8. Retry submission sends only remaining managed photos in FormData and resets tray on confirmed response
   const submitCheck = await page.evaluate(async () => {
     if (window.YL_TELEMETRY) {
       window.YL_TELEMETRY.waitForTurnstileToken = () => Promise.resolve("mock-token");
@@ -267,12 +433,6 @@ async function testReviewPage(browser, baseUrl, routePath, label) {
     };
 
     const form = document.querySelector("#reviewForm");
-    form.querySelector('input[name="name"]').value = "Trail Tester";
-    // Intentionally leave email blank to verify optional email submission works
-    form.querySelector('input[name="email"]').value = "";
-    form.querySelector('select[name="rating"]').value = "5";
-    form.querySelector('textarea[name="review"]').value = "Smells wonderful after a long hike.";
-
     const beforeRevoked = window.__revokedUrls.length;
     form.requestSubmit();
 
@@ -281,6 +441,9 @@ async function testReviewPage(browser, baseUrl, routePath, label) {
     return {
       submittedPhotos,
       submittedEmail,
+      hasFallbackNote: Boolean(form.querySelector(".form-fallback-note")),
+      btnDisabled: form.querySelector('button[type="submit"]').disabled,
+      btnText: form.querySelector('button[type="submit"]').textContent.trim(),
       isSubmitted: form.closest(".review-form-wrap").classList.contains("is-submitted"),
       remainingThumbs: document.querySelectorAll(".review-photo-thumb").length,
       statusText: document
@@ -302,13 +465,23 @@ async function testReviewPage(browser, baseUrl, routePath, label) {
     JSON.stringify(submitCheck)
   );
   check(
-    `${label}: confirmed submit shows confirmation, revokes URLs, resets tray and char counter`,
-    submitCheck.isSubmitted &&
+    `${label}: confirmed retry removes fallback, shows confirmation, revokes URLs, resets tray and char counter`,
+    submitCheck.hasFallbackNote === false &&
+      submitCheck.btnDisabled === false &&
+      submitCheck.btnText === originalSubmitLabel &&
+      submitCheck.isSubmitted &&
       submitCheck.remainingThumbs === 0 &&
       submitCheck.statusText.includes("0 of 3 photos") &&
       submitCheck.charCountText === "0 / 1000" &&
       submitCheck.revokedOnReset >= 2,
     JSON.stringify(submitCheck)
+  );
+
+  const finalOverflow = await measureHorizontalOverflow(page);
+  check(
+    `${label}: zero horizontal overflow after confirmed review submission`,
+    !finalOverflow.hasOverflow,
+    JSON.stringify(finalOverflow)
   );
 
   await page.close();

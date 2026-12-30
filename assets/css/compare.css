@@ -393,6 +393,56 @@ dialog.yl-compare-modal::backdrop {
   }
 }
 
+@media (max-height: 500px) {
+  .yl-compare-modal {
+    max-height: min(96dvh, 820px);
+  }
+
+  .yl-compare-modal-head {
+    padding: var(--space-2) var(--space-4);
+  }
+
+  .yl-compare-modal-head h2 {
+    font-size: var(--font-size-md);
+  }
+
+  .yl-compare-table th,
+  .yl-compare-table td {
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .yl-compare-table thead th {
+    position: static;
+    top: auto;
+    box-shadow: none;
+  }
+
+  :root[data-theme="light"] .yl-compare-table thead th {
+    box-shadow: none;
+  }
+
+  .yl-compare-table thead th:first-child {
+    position: sticky;
+    left: 0;
+    top: auto;
+  }
+
+  .yl-compare-col-head {
+    gap: var(--space-1);
+  }
+
+  .yl-compare-table img {
+    width: 44px;
+    height: 44px;
+  }
+
+  .yl-compare-prod-name {
+    min-height: var(--touch-target-min, 44px);
+    font-size: var(--font-size-sm);
+    line-height: 1.25;
+  }
+}
+
 @media (forced-colors: active) {
   .yl-compare-bar,
   .yl-compare-modal {

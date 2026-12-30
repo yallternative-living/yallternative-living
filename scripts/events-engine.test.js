@@ -1808,5 +1808,421 @@ console.log("\nSold-out workshop waitlist CTA & events.html modal:");
   );
 }
 
-console.log(`\nevents-engine.test.js: ${passed} passed, ${failed} failed.`);
-process.exit(failed ? 1 : 0);
+/* -------------------------------------------------------------------------- */
+/* Market alert form runtime behavior (initMarketAlertForm)                   */
+/* -------------------------------------------------------------------------- */
+async function runMarketAlertFormTests() {
+  console.log("\nMarket alert form runtime tests (initMarketAlertForm):");
+  const makeEventsEngine = require("../assets/js/events-engine.js");
+
+  function flushMicrotasks(ticks = 6) {
+    let p = Promise.resolve();
+    for (let i = 0; i < ticks; i++) {
+      p = p.then(() => {});
+    }
+    return p;
+  }
+
+  function createDeferred() {
+    let resolve;
+    let reject;
+    const promise = new Promise((res, rej) => {
+      resolve = res;
+      reject = rej;
+    });
+    return { promise, resolve, reject };
+  }
+
+  function buildMarketAlertHarness(opts = {}) {
+    const emailInput = createMockElement("input");
+    emailInput.name = "email";
+    emailInput.value = opts.initialEmail !== undefined ? opts.initialEmail : "";
+
+    const honeypot = createMockElement("input");
+    honeypot.name = "website_hp";
+    honeypot.value = opts.honeypotValue || "";
+
+    const submitBtn = createMockElement("button");
+    submitBtn.type = "submit";
+    submitBtn.disabled = false;
+    submitBtn.textContent = opts.submitLabel || "Email Me the Next Market Date";
+
+    const status = createMockElement("p");
+    status.id = "eventsMarketAlertStatus";
+    status.hidden = true;
+    status.setAttribute("role", "status");
+
+    const form = createMockElement("form");
+    form.id = "eventsMarketAlertForm";
+    form.action = opts.action || "/api/market-alerts";
+    form.querySelector = (sel) => {
+      if (sel === 'input[name="email"]') return emailInput;
+      if (sel === 'input[name="website_hp"]') return honeypot;
+      if (sel === 'button[type="submit"]') return submitBtn;
+      return null;
+    };
+
+    const scope = {
+      querySelector: (sel) => {
+        if (sel === "#eventsMarketAlertForm") return opts.omitForm ? null : form;
+        if (sel === "#eventsMarketAlertStatus") return opts.omitStatus ? null : status;
+        return null;
+      }
+    };
+
+    const calls = {
+      turnstileWait: 0,
+      turnstileReset: [],
+      fetch: [],
+      plausible: []
+    };
+
+    const origSearch = mockWindow.location.search;
+    const origPlausible = mockWindow.plausible;
+    mockWindow.location.search = opts.search || "";
+    mockWindow.plausible = (eventName) => calls.plausible.push(eventName);
+
+    const engine = makeEventsEngine({
+      tr: (_key, fallback) => fallback,
+      waitForFormTurnstile: (f) => {
+        calls.turnstileWait++;
+        if (typeof opts.waitForFormTurnstile === "function") {
+          return opts.waitForFormTurnstile(f);
+        }
+        return Promise.resolve(opts.turnstileToken !== undefined ? opts.turnstileToken : "");
+      },
+      resetFormTurnstile: (f) => {
+        calls.turnstileReset.push(f);
+      },
+      callFetchWithTimeoutJson: (url, fetchOpts) => {
+        calls.fetch.push({ url, options: fetchOpts });
+        if (typeof opts.callFetchWithTimeoutJson === "function") {
+          return opts.callFetchWithTimeoutJson(url, fetchOpts);
+        }
+        return Promise.resolve({ ok: true, status: 200, isJson: true, data: { ok: true } });
+      }
+    });
+
+    engine.initMarketAlertForm(scope);
+
+    function submit() {
+      let prevented = false;
+      form.dispatchEvent({
+        type: "submit",
+        preventDefault() {
+          prevented = true;
+        }
+      });
+      return { prevented };
+    }
+
+    function cleanup() {
+      mockWindow.location.search = origSearch;
+      if (origPlausible === undefined) delete mockWindow.plausible;
+      else mockWindow.plausible = origPlausible;
+    }
+
+    return { form, status, emailInput, honeypot, submitBtn, calls, submit, cleanup };
+  }
+
+  // 1. Missing #eventsMarketAlertStatus returns early safely
+  {
+    const h = buildMarketAlertHarness({ omitStatus: true });
+    try {
+      const { prevented } = h.submit();
+      eq(
+        prevented,
+        false,
+        "initMarketAlertForm exits early when #eventsMarketAlertStatus is absent"
+      );
+    } finally {
+      h.cleanup();
+    }
+  }
+
+  // 2. ?market-alerts=saved query banner
+  {
+    const h = buildMarketAlertHarness({ search: "?market-alerts=saved" });
+    try {
+      eq(h.status.hidden, false, "?market-alerts=saved unhides #eventsMarketAlertStatus");
+      eq(h.status.getAttribute("role"), "status", "?market-alerts=saved sets role=status");
+      eq(
+        h.status.getAttribute("data-i18n"),
+        "market.saved",
+        "?market-alerts=saved sets data-i18n=market.saved"
+      );
+      assert(
+        h.status.textContent.includes("You're on the list"),
+        "?market-alerts=saved renders confirmation banner copy"
+      );
+    } finally {
+      h.cleanup();
+    }
+  }
+
+  // 3. ?market-alerts=error query banner
+  {
+    const h = buildMarketAlertHarness({ search: "?market-alerts=error" });
+    try {
+      eq(h.status.hidden, false, "?market-alerts=error unhides #eventsMarketAlertStatus");
+      eq(h.status.getAttribute("role"), "alert", "?market-alerts=error sets role=alert");
+      eq(
+        h.status.getAttribute("data-i18n"),
+        "market.check",
+        "?market-alerts=error sets data-i18n=market.check"
+      );
+      assert(
+        h.status.textContent.includes("Check the email address"),
+        "?market-alerts=error renders error guidance copy"
+      );
+    } finally {
+      h.cleanup();
+    }
+  }
+
+  // 4. Silent honeypot drop
+  {
+    const h = buildMarketAlertHarness({
+      initialEmail: "bot@example.com",
+      honeypotValue: "https://spam.example"
+    });
+    try {
+      const { prevented } = h.submit();
+      await flushMicrotasks();
+      eq(prevented, true, "honeypot submit prevents default navigation");
+      eq(h.status.hidden, true, "honeypot drop keeps status hidden silently");
+      eq(h.calls.turnstileWait, 0, "honeypot drop does not invoke Turnstile");
+      eq(h.calls.fetch.length, 0, "honeypot drop does not issue fetch");
+      eq(h.calls.plausible.length, 0, "honeypot drop never fires Market Alert Signup analytics");
+    } finally {
+      h.cleanup();
+    }
+  }
+
+  // 5. Empty / whitespace email validation
+  {
+    const h = buildMarketAlertHarness({ initialEmail: "   " });
+    try {
+      const { prevented } = h.submit();
+      await flushMicrotasks();
+      eq(prevented, true, "empty email submit prevents default");
+      eq(h.status.hidden, false, "empty email unhides status");
+      eq(h.status.getAttribute("role"), "alert", "empty email announces with role=alert");
+      eq(
+        h.status.getAttribute("data-i18n"),
+        "market.need",
+        "empty email sets data-i18n=market.need"
+      );
+      assert(
+        h.status.textContent.includes("We need an email address"),
+        "empty email displays validation message"
+      );
+      eq(h.calls.turnstileWait, 0, "empty email skips Turnstile");
+      eq(h.calls.fetch.length, 0, "empty email skips fetch");
+    } finally {
+      h.cleanup();
+    }
+  }
+
+  // 6. Turnstile token attachment, in-flight button state, confirmed save, input clear, and analytics
+  {
+    const deferred = createDeferred();
+    const h = buildMarketAlertHarness({
+      initialEmail: "  shopper@example.com  ",
+      turnstileToken: "ts-market-token-123",
+      callFetchWithTimeoutJson: () => deferred.promise
+    });
+    try {
+      h.submit();
+      eq(h.submitBtn.disabled, true, "submit disables market alert button while in flight");
+      eq(h.submitBtn.textContent, "Saving...", "submit updates button label to Saving...");
+
+      await flushMicrotasks();
+      eq(h.calls.turnstileWait, 1, "submit waits for Turnstile token");
+      eq(h.calls.fetch.length, 1, "submit calls fetch once");
+      eq(h.calls.fetch[0].url, "/api/market-alerts", "submit posts to form.action");
+      eq(h.calls.fetch[0].options.method, "POST", "submit uses POST method");
+      const sentPayload = JSON.parse(h.calls.fetch[0].options.body);
+      eq(
+        sentPayload,
+        { email: "shopper@example.com", "cf-turnstile-response": "ts-market-token-123" },
+        "submit sends trimmed email and attaches cf-turnstile-response token"
+      );
+
+      deferred.resolve({ ok: true, status: 200, isJson: true, data: { ok: true } });
+      await flushMicrotasks();
+
+      eq(h.calls.turnstileReset.length, 1, "confirmed save resets Turnstile");
+      eq(h.submitBtn.disabled, false, "confirmed save re-enables button");
+      eq(
+        h.submitBtn.textContent,
+        "Email Me the Next Market Date",
+        "confirmed save restores original button label"
+      );
+      eq(h.emailInput.value, "", "confirmed save clears email input");
+      eq(h.status.hidden, false, "confirmed save shows status banner");
+      eq(h.status.getAttribute("role"), "status", "confirmed save sets role=status");
+      eq(
+        h.status.getAttribute("data-i18n"),
+        "market.saved",
+        "confirmed save without server message sets data-i18n=market.saved"
+      );
+      eq(
+        h.calls.plausible,
+        ["Market Alert Signup"],
+        "confirmed save fires window.plausible('Market Alert Signup')"
+      );
+    } finally {
+      h.cleanup();
+    }
+  }
+
+  // 7. Confirmed save with custom server message clears data-i18n and omits empty Turnstile token
+  {
+    const h = buildMarketAlertHarness({
+      initialEmail: "friend@example.com",
+      turnstileToken: "",
+      callFetchWithTimeoutJson: () =>
+        Promise.resolve({
+          ok: true,
+          status: 200,
+          isJson: true,
+          data: { ok: true, message: "Already saved — see you at the next pop-up!" }
+        })
+    });
+    try {
+      h.submit();
+      await flushMicrotasks();
+
+      const sentPayload = JSON.parse(h.calls.fetch[0].options.body);
+      eq(
+        sentPayload,
+        { email: "friend@example.com" },
+        "empty Turnstile token is omitted from JSON payload"
+      );
+      eq(
+        h.status.textContent,
+        "Already saved — see you at the next pop-up!",
+        "confirmed save prefers server body.message when provided"
+      );
+      eq(
+        h.status.getAttribute("data-i18n"),
+        null,
+        "custom server body.message clears data-i18n attribute"
+      );
+      eq(h.calls.plausible, ["Market Alert Signup"], "custom message save still fires analytics");
+    } finally {
+      h.cleanup();
+    }
+  }
+
+  // 8. Server refusal (custom error and generic fallback) does not clear input or fire analytics
+  {
+    const responses = [
+      {
+        ok: false,
+        status: 400,
+        isJson: true,
+        data: { ok: false, error: "Please enter a valid email address." }
+      },
+      { ok: true, status: 200, isJson: true, data: { ok: false } }
+    ];
+    let idx = 0;
+    const h = buildMarketAlertHarness({
+      initialEmail: "typo@invalid",
+      callFetchWithTimeoutJson: () => Promise.resolve(responses[idx++])
+    });
+    try {
+      h.submit();
+      await flushMicrotasks();
+
+      eq(h.calls.turnstileReset.length, 1, "server refusal resets Turnstile");
+      eq(h.submitBtn.disabled, false, "server refusal re-enables button");
+      eq(
+        h.submitBtn.textContent,
+        "Email Me the Next Market Date",
+        "server refusal restores button label"
+      );
+      eq(h.emailInput.value, "typo@invalid", "server refusal preserves typed email");
+      eq(h.status.getAttribute("role"), "alert", "server refusal sets role=alert");
+      eq(
+        h.status.textContent,
+        "Please enter a valid email address.",
+        "server refusal renders server body.error"
+      );
+      eq(h.status.getAttribute("data-i18n"), null, "server body.error clears data-i18n");
+      eq(h.calls.plausible.length, 0, "server refusal never fires analytics");
+
+      h.submit();
+      await flushMicrotasks();
+      assert(
+        h.status.textContent.includes("Please try again in a moment"),
+        "refusal without body.error falls back to market.error copy"
+      );
+      eq(
+        h.status.getAttribute("data-i18n"),
+        "market.error",
+        "generic refusal sets data-i18n=market.error"
+      );
+      eq(h.calls.plausible.length, 0, "generic refusal never fires analytics");
+    } finally {
+      h.cleanup();
+    }
+  }
+
+  // 9. Offline / network .catch() recovery and subsequent retry
+  {
+    let attempt = 0;
+    const h = buildMarketAlertHarness({
+      initialEmail: "retry@example.com",
+      callFetchWithTimeoutJson: () => {
+        attempt++;
+        if (attempt === 1) return Promise.reject(new Error("network-down"));
+        return Promise.resolve({ ok: true, status: 200, isJson: true, data: { ok: true } });
+      }
+    });
+    try {
+      h.submit();
+      await flushMicrotasks();
+
+      eq(h.calls.turnstileReset.length, 1, "offline error resets Turnstile");
+      eq(h.submitBtn.disabled, false, "offline error re-enables button");
+      eq(
+        h.submitBtn.textContent,
+        "Email Me the Next Market Date",
+        "offline error restores original button label"
+      );
+      eq(h.emailInput.value, "retry@example.com", "offline error preserves typed email");
+      eq(h.status.getAttribute("role"), "alert", "offline error sets role=alert");
+      eq(
+        h.status.getAttribute("data-i18n"),
+        "market.conn",
+        "offline error sets data-i18n=market.conn"
+      );
+      assert(
+        h.status.textContent.includes("check your connection"),
+        "offline error shows connection guidance"
+      );
+      eq(h.calls.plausible.length, 0, "offline error never fires analytics");
+
+      // Retry once back online
+      h.submit();
+      await flushMicrotasks();
+      eq(h.emailInput.value, "", "retry after offline error clears email input on confirmed save");
+      eq(h.status.getAttribute("role"), "status", "retry confirmation restores role=status");
+      eq(h.calls.plausible, ["Market Alert Signup"], "retry confirmation fires analytics once");
+    } finally {
+      h.cleanup();
+    }
+  }
+}
+
+runMarketAlertFormTests()
+  .then(() => {
+    console.log(`\nevents-engine.test.js: ${passed} passed, ${failed} failed.`);
+    process.exit(failed ? 1 : 0);
+  })
+  .catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
