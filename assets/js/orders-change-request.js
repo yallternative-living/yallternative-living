@@ -77,10 +77,61 @@
     var refreshGiftCardDeliveriesInCard = ctx.refreshGC;
     var markChangeBtnActiveHold = ctx.markHold;
     var getChangeActionMeta = ctx.api.getChangeActionMeta;
-    var validateUsShippingAddressDetailed = ctx.addrErr;
     var showClaimError = ctx.showErr;
     var clearClaimError = ctx.clearErr;
     var clearFieldErrorState = ctx.clearFieldErr;
+
+    function validateUsShippingAddressDetailed(addr) {
+      var a = addr && typeof addr === "object" ? addr : {};
+      if (!String(a.line1 || "").trim()) {
+        return {
+          field: "line1",
+          message: tr(
+            "orders.changeErrStreet",
+            null,
+            "Please enter a street address for your updated shipping address."
+          )
+        };
+      }
+      if (!String(a.city || "").trim()) {
+        return {
+          field: "city",
+          message: tr(
+            "orders.changeErrCity",
+            null,
+            "Please enter a city for your updated shipping address."
+          )
+        };
+      }
+      if (
+        !/^[A-Z]{2}$/.test(
+          String(a.state || "")
+            .trim()
+            .toUpperCase()
+        )
+      ) {
+        return {
+          field: "state",
+          message: tr("orders.changeErrState", null, "Please select a US state.")
+        };
+      }
+      if (!/^\d{5}(-\d{4})?$/.test(String(a.postal_code || a.postalCode || "").trim())) {
+        return {
+          field: "postal_code",
+          message: tr(
+            "orders.changeErrZip",
+            null,
+            "Please enter a valid 5-digit US ZIP code (or ZIP+4)."
+          )
+        };
+      }
+      return null;
+    }
+
+    function validateUsShippingAddress(addr) {
+      var err = validateUsShippingAddressDetailed(addr);
+      return err ? err.message : "";
+    }
 
     var CHANGE_ADDRESS_FIELD_IDS = {
       line1: "ordersChangeAddrLine1",
@@ -897,7 +948,9 @@
 
     return {
       openChangeRequestDrawer: openChangeRequestDrawer,
-      closeChangeRequestDrawer: closeChangeRequestDrawer
+      closeChangeRequestDrawer: closeChangeRequestDrawer,
+      validateUsShippingAddressDetailed: validateUsShippingAddressDetailed,
+      validateUsShippingAddress: validateUsShippingAddress
     };
   }
 
