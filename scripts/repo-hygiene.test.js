@@ -632,6 +632,20 @@ console.log("\n3. .github/ workflow and action pins & routing");
     "cms-publish.yml does not run a blocking npm audit step"
   );
 
+  // Verify claims-review.yml runs without npm ci, npm install, or cache: "npm"
+  const claimsReviewYml = fs.readFileSync(
+    path.join(ROOT, ".github/workflows/claims-review.yml"),
+    "utf8"
+  );
+  assert(
+    !/npm ci|npm install/.test(claimsReviewYml),
+    "claims-review.yml runs without npm ci / npm install"
+  );
+  assert(
+    !/cache:\s*["']?npm["']?/.test(claimsReviewYml),
+    'claims-review.yml does not configure cache: "npm"'
+  );
+
   // Verify all Node-configured workflows use node-version-file: ".nvmrc" and zero node-version: inputs
   const nodeWorkflows = [
     ".github/workflows/test.yml",
