@@ -3206,11 +3206,243 @@
     return "Date TBD";
   }
 
-  function renderEventCard(ev, idx, kind, getAsset) {
+  function resolvePreviewNowMs(rawNow) {
+    if (rawNow instanceof Date && isFinite(rawNow.getTime())) {
+      return rawNow.getTime();
+    }
+    if (typeof rawNow === "number" && isFinite(rawNow)) {
+      return rawNow;
+    }
+    if (typeof rawNow === "string" && rawNow.trim()) {
+      var parsed = Date.parse(rawNow.trim());
+      if (isFinite(parsed)) return parsed;
+    }
+    return Date.now();
+  }
+
+  function getPreviewTodayInEastern(nowMs) {
+    if (sharedUtils && typeof sharedUtils.todayInEastern === "function") {
+      return sharedUtils.todayInEastern(nowMs);
+    }
+    var t = isFinite(nowMs) ? nowMs : Date.now();
+    var y = Number(new Date(t).toISOString().slice(0, 4));
+    var d = new Date(Date.UTC(y, 2, 7)).getUTCDay();
+    var offsetHours = t >= Date.UTC(y, 2, 14 - d, 7) && t < Date.UTC(y, 10, 7 - d, 6) ? 4 : 5;
+    return new Date(t - offsetHours * 36e5).toISOString().slice(0, 10);
+  }
+
+  function extractPreviewEventIsoDay(rawDate) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})(?:$|T)/.exec(safeString(rawDate));
+    if (!m) return "";
+    var y = Number(m[1]);
+    var mo = Number(m[2]);
+    var day = Number(m[3]);
+    if (mo < 1 || mo > 12 || day < 1) return "";
+    var maxDay =
+      mo === 2 ? (y % 4 || (!(y % 100) && y % 400) ? 28 : 29) : 30 + ((mo + (mo > 7 ? 1 : 0)) & 1);
+    if (day > maxDay) return "";
+    return m[1] + "-" + m[2] + "-" + m[3];
+  }
+
+  function parsePreviewEventSortMs(rawDate) {
+    var raw = safeString(rawDate);
+    if (!extractPreviewEventIsoDay(raw)) return null;
+    var ms = new Date(raw).getTime();
+    return isFinite(ms) ? ms : null;
+  }
+
+  // Mirrors labelClockMinutes / labelStartClock / labelEndClock / eventStartMs /
+  // eventEndMs / eventIsOver in assets/js/main.js for Eastern-time closing cutoffs.
+  function previewLabelClockMinutes(label) {
+    var text = String(label || "");
+    var TOKEN =
+      /(^|[^\d:])(?:\b(?:12\s*)?(noon|midnight)\b|(\d{1,2})(?::([0-5]\d))?(?!\d)(?:\s*([ap])\.?\s?m(?![a-z])\.?|([ap])(?![a-z]))?)/gi;
+    var SEP = /^\s*(?:-|–|—|\/|to|till?|['’]til|until|thru|through)\s*$/i;
+    var tokens = [];
+    var m;
+    while ((m = TOKEN.exec(text))) {
+      var t = { at: m.index + m[1].length, end: TOKEN.lastIndex, value: null, endValue: null };
+      if (m[2]) {
+        var isNoon = m[2].toLowerCase() === "noon";
+        t.value = isNoon ? 720 : 0;
+        t.endValue = isNoon ? 720 : 1440;
+        t.kind = "fixed";
+      } else {
+        var h = parseInt(m[3], 10);
+        var min = m[4] ? parseInt(m[4], 10) : 0;
+        var mer = (m[5] || m[6] || "").toLowerCase();
+        if (mer) {
+          if (h < 1 || h > 12) continue;
+          t.value = t.endValue = ((h % 12) + (mer === "p" ? 12 : 0)) * 60 + min;
+          t.kind = "fixed";
+        } else if (m[4]) {
+          if (h > 23) continue;
+          if (h >= 13 || h === 0 || m[3].charAt(0) === "0") {
+            t.value = t.endValue = h * 60 + min;
+            t.kind = "h24";
+          } else {
+            t.kind = "bare";
+          }
+        } else {
+          if (h < 1 || h > 12) continue;
+          t.kind = "hour";
+        }
+        t.h = h;
+        t.min = min;
+      }
+      tokens.push(t);
+    }
+    function borrow(tok, endValue) {
+      var pm = ((tok.h % 12) + 12) * 60 + tok.min;
+      return pm < endValue ? pm : (tok.h % 12) * 60 + tok.min;
+    }
+    for (var i = 0; i + 1 < tokens.length; i++) {
+      var a = tokens[i];
+      var b = tokens[i + 1];
+      if (a.value !== null || b.value === null) continue;
+      if (!SEP.test(text.slice(a.end, b.at))) continue;
+      a.value = b.kind === "h24" ? a.h * 60 + a.min : borrow(a, b.endValue);
+    }
+    for (var j = tokens.length - 1; j >= 0; j--) {
+      var c = tokens[j];
+      if (c.kind !== "bare" || c.value !== null) continue;
+      var next = null;
+      for (var k = j + 1; k < tokens.length && !next; k++) {
+        if (tokens[k].value !== null) next = tokens[k];
+      }
+      if (!next || next.kind === "h24") c.value = c.h * 60 + c.min;
+      else c.value = borrow(c, next.endValue !== null ? next.endValue : next.value);
+    }
+    var minutes = [];
+    for (var n = 0; n < tokens.length; n++) {
+      if (tokens[n].value !== null) minutes.push(tokens[n].value);
+    }
+    return minutes;
+  }
+
+  function previewLabelStartClock(label) {
+    var mins = previewLabelClockMinutes(label);
+    return mins.length ? { hour: Math.floor(mins[0] / 60), minute: mins[0] % 60 } : null;
+  }
+
+  function previewLabelEndClock(label) {
+    var mins = previewLabelClockMinutes(label);
+    if (mins.length < 2) return null;
+    var last = mins[mins.length - 1];
+    return { hour: Math.floor(last / 60), minute: last % 60 };
+  }
+
+  function getPreviewEasternOffsetForDate(dateObj) {
+    try {
+      var parts = new Intl.DateTimeFormat("en-US", {
+        timeZone: "America/New_York",
+        timeZoneName: "shortOffset"
+      }).formatToParts(dateObj);
+      var tzPart = parts.find(function (p) {
+        return p.type === "timeZoneName";
+      });
+      var raw = tzPart ? tzPart.value : "";
+      var m = /GMT([+-])(\d{1,2})(?::?(\d{2}))?/.exec(raw);
+      if (!m) return null;
+      return m[1] + m[2].padStart(2, "0") + ":" + (m[3] || "00");
+    } catch {
+      return null;
+    }
+  }
+
+  function previewEventStartMs(evt) {
+    var date = String(evt.date || "");
+    var day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+    if (!day) return new Date(date).getTime();
+    var hour = 9;
+    var minute = 0;
+    var clock = previewLabelStartClock(evt.dateLabel);
+    if (clock) {
+      hour = clock.hour;
+      minute = clock.minute;
+    }
+    var y = Number(day[1]);
+    var m = Number(day[2]);
+    var d = Number(day[3]);
+    var offset = getPreviewEasternOffsetForDate(new Date(Date.UTC(y, m - 1, d, 12)));
+    if (!offset) return new Date(y, m - 1, d, hour, minute, 0).getTime();
+    return new Date(
+      date +
+        "T" +
+        String(hour).padStart(2, "0") +
+        ":" +
+        String(minute).padStart(2, "0") +
+        ":00" +
+        offset
+    ).getTime();
+  }
+
+  function previewEventEndMs(evt) {
+    var clock = previewLabelEndClock(evt && evt.dateLabel);
+    var lastDay = extractPreviewEventIsoDay(
+      safeString(evt && evt.endDate) || safeString(evt && evt.date)
+    );
+    if (!clock || !lastDay) return null;
+    return previewEventStartMs({
+      date: lastDay,
+      dateLabel:
+        String(clock.hour % 12 || 12) +
+        ":" +
+        String(clock.minute).padStart(2, "0") +
+        (clock.hour >= 12 ? "pm" : "am")
+    });
+  }
+
+  function previewEventIsOver(evt, nowMs) {
+    var end = previewEventEndMs(evt);
+    return end !== null && end < nowMs;
+  }
+
+  function isPreviewEventExpired(ev, todayStr, nowMs) {
+    var rawCutoff = safeString(ev && ev.endDate) || safeString(ev && ev.date);
+    var cutoffDay = extractPreviewEventIsoDay(rawCutoff);
+    if (!cutoffDay) return false;
+    return cutoffDay < todayStr || previewEventIsOver(ev, nowMs);
+  }
+
+  function sortPreviewEvents(items, direction, getEv) {
+    var epochFallback = Date.UTC(1970, 0, 1);
+    return items
+      .map(function (item, idx) {
+        var ev = getEv ? getEv(item) : item;
+        var parsed = parsePreviewEventSortMs(ev && ev.date);
+        return {
+          item: item,
+          idx: idx,
+          ms: direction === "desc" ? (parsed !== null ? parsed : epochFallback) : parsed
+        };
+      })
+      .sort(function (a, b) {
+        if (direction === "desc") {
+          if (b.ms !== a.ms) return b.ms - a.ms;
+          return a.idx - b.idx;
+        }
+        if (a.ms !== null && b.ms !== null) {
+          if (a.ms !== b.ms) return a.ms - b.ms;
+          return a.idx - b.idx;
+        }
+        if (a.ms !== null) return -1;
+        if (b.ms !== null) return 1;
+        return a.idx - b.idx;
+      })
+      .map(function (x) {
+        return x.item;
+      });
+  }
+
+  function renderEventCard(ev, idx, kind, getAsset, autoArchivedFrom) {
     var emoji = safeString(ev.emoji);
     var name = safeString(ev.name, "Untitled Event");
     var dateLabel = formatPreviewEventDateLabel(ev);
-    var typeLabel = safeString(ev.type, kind === "workshop" ? "Workshop" : "Market");
+    var typeLabel = safeString(
+      ev.type,
+      kind === "workshop" || autoArchivedFrom === "workshop" ? "Workshop" : "Market"
+    );
     var venue = safeString(ev.venue);
     var location = safeString(ev.location);
     var address = safeString(ev.address);
@@ -3253,6 +3485,16 @@
           "Google Search image attached · Not shown on live card" +
             (imageAlt ? " · Alt: " + imageAlt : "")
         )
+      : null;
+
+    var autoArchivedText =
+      autoArchivedFrom === "workshop"
+        ? "Auto-archived on live site · Still in Workshops list"
+        : autoArchivedFrom === "upcoming"
+          ? "Auto-archived on live site · Still in Upcoming list"
+          : "";
+    var autoArchivedNoteEl = autoArchivedText
+      ? hP({ className: "cms-event-auto-archived-note", role: "status" }, autoArchivedText)
       : null;
 
     var ticket = kind === "workshop" ? classifyPreviewWorkshopTicket(ev) : null;
@@ -3345,6 +3587,7 @@
       ticketNoticeEl,
       ticketCtaEl,
       ticketDiagnosticEl,
+      autoArchivedNoteEl,
       seoImageNoteEl
     );
   }
@@ -3353,22 +3596,24 @@
     render: function () {
       var data = resolveEntryData(this.props);
       var getAsset = this.props && this.props.getAsset;
+      var nowMs = resolvePreviewNowMs(this.props && this.props.now);
+      var todayStr = getPreviewTodayInEastern(nowMs);
 
-      var upcoming = Array.isArray(data.upcoming)
+      var rawUpcoming = Array.isArray(data.upcoming)
         ? data.upcoming
             .filter(function (e) {
               return e && typeof e === "object";
             })
             .slice(0, MAX_LIST_ITEMS)
         : [];
-      var workshops = Array.isArray(data.workshops)
+      var rawWorkshops = Array.isArray(data.workshops)
         ? data.workshops
             .filter(function (e) {
               return e && typeof e === "object";
             })
             .slice(0, MAX_LIST_ITEMS)
         : [];
-      var past = Array.isArray(data.past)
+      var rawPast = Array.isArray(data.past)
         ? data.past
             .filter(function (e) {
               return e && typeof e === "object";
@@ -3376,28 +3621,62 @@
             .slice(0, MAX_LIST_ITEMS)
         : [];
 
+      var activeUpcoming = [];
+      var activeWorkshops = [];
+      var pastItems = [];
+
+      rawUpcoming.forEach(function (ev) {
+        if (isPreviewEventExpired(ev, todayStr, nowMs)) {
+          pastItems.push({ ev: ev, autoArchivedFrom: "upcoming" });
+        } else {
+          activeUpcoming.push(ev);
+        }
+      });
+
+      rawWorkshops.forEach(function (ev) {
+        if (isPreviewEventExpired(ev, todayStr, nowMs)) {
+          pastItems.push({ ev: ev, autoArchivedFrom: "workshop" });
+        } else {
+          activeWorkshops.push(ev);
+        }
+      });
+
+      rawPast.forEach(function (ev) {
+        pastItems.push({ ev: ev, autoArchivedFrom: null });
+      });
+
+      var upcoming = sortPreviewEvents(activeUpcoming, "asc");
+      var workshops = sortPreviewEvents(activeWorkshops, "asc");
+      var past = sortPreviewEvents(pastItems, "desc", function (item) {
+        return item.ev;
+      });
+
+      var showUpcomingSection = upcoming.length > 0 || workshops.length === 0;
+
       return renderPreviewShell(
         this,
         "Markets & Pop-Ups Preview",
         hDiv(
           "cms-singleton-preview",
-          renderSectionCard(
-            {
-              eyebrow: "Events Calendar",
-              title: "Upcoming Markets & Pop-Ups (" + upcoming.length + ")"
-            },
-            upcoming.length > 0
-              ? hDiv(
-                  "cms-card-grid",
-                  upcoming.map(function (ev, idx) {
-                    return renderEventCard(ev, idx, "upcoming", getAsset);
-                  })
-                )
-              : hP(
-                  "cms-muted-note",
-                  "No upcoming markets listed right now — shoppers will see the follow-for-dates notice."
-                )
-          ),
+          showUpcomingSection
+            ? renderSectionCard(
+                {
+                  eyebrow: "Events Calendar",
+                  title: "Upcoming Markets & Pop-Ups (" + upcoming.length + ")"
+                },
+                upcoming.length > 0
+                  ? hDiv(
+                      "cms-card-grid",
+                      upcoming.map(function (ev, idx) {
+                        return renderEventCard(ev, idx, "upcoming", getAsset);
+                      })
+                    )
+                  : hP(
+                      "cms-muted-note",
+                      "No upcoming markets listed right now — shoppers will see the follow-for-dates notice."
+                    )
+              )
+            : null,
 
           workshops.length > 0
             ? renderSectionCard(
@@ -3419,8 +3698,8 @@
                 { eyebrow: "Archive", subtitle: "Past Events (" + past.length + ")" },
                 hDiv(
                   "cms-card-grid",
-                  past.slice(0, 12).map(function (ev, idx) {
-                    return renderEventCard(ev, idx, "past", getAsset);
+                  past.slice(0, 12).map(function (item, idx) {
+                    return renderEventCard(item.ev, idx, "past", getAsset, item.autoArchivedFrom);
                   })
                 ),
                 past.length > 12

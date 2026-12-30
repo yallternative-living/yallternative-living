@@ -1678,6 +1678,7 @@ runTest(
   "EventsPreview renders workshop ticketing states, storefront-aligned dates, RSVP links, SEO image notes, and archive truncation",
   () => {
     const inst = new EventsPreview({
+      now: "2026-10-01T12:00:00Z",
       getAsset: (p) => ({ url: "/resolved/" + p }),
       entry: {
         data: {
@@ -1968,6 +1969,7 @@ runTest(
   "EventsPreview shows editor-only diagnostic callouts for partial, overridden, and invalid workshop tickets",
   () => {
     const inst = new EventsPreview({
+      now: "2026-10-01T12:00:00Z",
       entry: {
         data: {
           workshops: [
@@ -2075,6 +2077,288 @@ runTest(
       diagOf("Clean External Workshop").length,
       0,
       "External workshop without spots must not render diagnostic callout"
+    );
+  }
+);
+
+runTest(
+  "EventsPreview mirrors storefront Eastern-time auto-archiving, sorting, workshop-only empty-state hiding, and malformed-date stability",
+  () => {
+    // 1. Eastern-time EST & EDT day cutoff boundaries + same-day closing time + multi-day endDate
+    const frozenUpcoming = Object.freeze({
+      name: "Midnight EST Market",
+      date: "2026-12-11",
+      dateLabel: "December 11, 2026",
+      emoji: "🕯️",
+      url: "https://example.com/rsvp"
+    });
+    const frozenMultiDay = Object.freeze({
+      name: "Two-Day Holiday Market",
+      date: "2026-12-10",
+      endDate: "2026-12-12",
+      dateLabel: "December 10–12, 2026",
+      url: "https://example.com/two-day"
+    });
+    const frozenWorkshop = Object.freeze({
+      name: "Yuletide Gathering Workshop",
+      date: "2026-12-11",
+      endDate: "2026-12-11",
+      dateLabel: "December 11, 2026 · Friday, 6:30pm–8:30pm",
+      emoji: "🌲",
+      price: 60,
+      ticketUrl: "https://checkout.square.site/merchant/TEST/checkout/123"
+    });
+
+    // At 2026-12-12T01:29:00Z (8:29pm EST on Dec 11): all three are still active
+    const beforeCloseVdom = new EventsPreview({
+      now: "2026-12-12T01:29:00Z",
+      entry: {
+        data: {
+          upcoming: [frozenUpcoming, frozenMultiDay],
+          workshops: [frozenWorkshop],
+          past: []
+        }
+      }
+    }).render();
+    assert.strictEqual(
+      findNodesByClass(beforeCloseVdom, "is-past").length,
+      0,
+      "At 8:29pm EST on Dec 11, Dec 11 workshop (closes 8:30pm), Dec 11 market, and Dec 10–12 market must all remain active"
+    );
+    assert(
+      extractText(beforeCloseVdom).includes("Get Tickets — $60"),
+      "Active workshop before closing time renders Get Tickets CTA"
+    );
+    // Soonest-first sort check: Two-Day Holiday Market (Dec 10) must come before Midnight EST Market (Dec 11)
+    const activeNames = findNodesByClass(beforeCloseVdom, "cms-event-name").map((n) =>
+      extractText(n).trim()
+    );
+    assert(
+      activeNames[0].includes("Two-Day Holiday Market") &&
+        activeNames[1].includes("Midnight EST Market"),
+      "Active upcoming markets must sort soonest-first by ev.date"
+    );
+
+    // At 2026-12-12T01:31:00Z (8:31pm EST on Dec 11): workshop auto-archives, no-closing-time market stays active
+    const afterCloseVdom = new EventsPreview({
+      now: "2026-12-12T01:31:00Z",
+      entry: {
+        data: {
+          upcoming: [frozenUpcoming, frozenMultiDay],
+          workshops: [frozenWorkshop],
+          past: []
+        }
+      }
+    }).render();
+    const pastAfterClose = findNodesByClass(afterCloseVdom, "is-past");
+    assert.strictEqual(
+      pastAfterClose.length,
+      1,
+      "At 8:31pm EST on Dec 11, workshop closing at 8:30pm must auto-archive while same-day market without closing time stays active"
+    );
+    const archivedWsText = extractText(pastAfterClose[0]);
+    assert(
+      archivedWsText.includes("Yuletide Gathering Workshop") &&
+        !archivedWsText.includes("🌲") &&
+        !archivedWsText.includes("Get Tickets"),
+      "Auto-archived workshop must render as past card without emoji or Get Tickets CTA"
+    );
+    assert(
+      archivedWsText.includes("Workshop"),
+      "Auto-archived workshop without explicit ev.type preserves Workshop badge"
+    );
+    assert(
+      archivedWsText.includes("Auto-archived on live site · Still in Workshops list"),
+      "Auto-archived workshop must display CMS-only auto-archive badge"
+    );
+    assert.strictEqual(
+      findNodesByClass(pastAfterClose[0], "cms-preview-inert-btn").length,
+      0,
+      "Auto-archived workshop must not render any action buttons"
+    );
+
+    // At 2026-12-12T04:30:00Z (11:30pm EST on Dec 11): Midnight EST Market is STILL active (still Dec 11 in Eastern!)
+    const lateEstVdom = new EventsPreview({
+      now: "2026-12-12T04:30:00Z",
+      entry: { data: { upcoming: [frozenUpcoming], workshops: [], past: [] } }
+    }).render();
+    assert.strictEqual(
+      findNodesByClass(lateEstVdom, "is-past").length,
+      0,
+      "At 11:30pm EST (04:30 UTC next day), same-day market without closing time must stay active"
+    );
+
+    // At 2026-12-12T05:01:00Z (12:01am EST on Dec 12): Midnight EST Market auto-archives, Two-Day (endDate Dec 12) stays active
+    const nextDayEstVdom = new EventsPreview({
+      now: "2026-12-12T05:01:00Z",
+      entry: {
+        data: {
+          upcoming: [frozenUpcoming, frozenMultiDay],
+          workshops: [],
+          past: []
+        }
+      }
+    }).render();
+    const pastNextDay = findNodesByClass(nextDayEstVdom, "is-past");
+    assert.strictEqual(
+      pastNextDay.length,
+      1,
+      "At 12:01am EST on Dec 12, Dec 11 market auto-archives while Dec 10–12 multi-day market stays active through endDate"
+    );
+    const archivedMarketText = extractText(pastNextDay[0]);
+    assert(
+      archivedMarketText.includes("Midnight EST Market") &&
+        !archivedMarketText.includes("🕯️") &&
+        !archivedMarketText.includes("More Info / RSVP") &&
+        archivedMarketText.includes("Auto-archived on live site · Still in Upcoming list"),
+      "Auto-archived upcoming market removes emoji/RSVP CTA and shows Upcoming auto-archive badge"
+    );
+    assert.strictEqual(
+      "autoArchivedFrom" in frozenUpcoming || "autoArchivedFrom" in frozenWorkshop,
+      false,
+      "Auto-archiving must not mutate source entry objects"
+    );
+
+    // EDT summer boundary check: 2026-07-05T03:30:00Z is July 4 11:30pm EDT (active); 04:01Z is July 5 12:01am EDT (archived)
+    const summerEv = { name: "July 4th Market", date: "2026-07-04" };
+    assert.strictEqual(
+      findNodesByClass(
+        new EventsPreview({
+          now: "2026-07-05T03:30:00Z",
+          entry: { data: { upcoming: [summerEv] } }
+        }).render(),
+        "is-past"
+      ).length,
+      0,
+      "At 11:30pm EDT (03:30 UTC), July 4 event stays active"
+    );
+    assert.strictEqual(
+      findNodesByClass(
+        new EventsPreview({
+          now: "2026-07-05T04:01:00Z",
+          entry: { data: { upcoming: [summerEv] } }
+        }).render(),
+        "is-past"
+      ).length,
+      1,
+      "At 12:01am EDT (04:01 UTC), July 4 event auto-archives"
+    );
+
+    // 2. Workshop-only empty-markets suppression + soonest-first workshop sorting
+    const workshopOnlyVdom = new EventsPreview({
+      now: "2026-12-30T16:00:00Z",
+      entry: {
+        data: {
+          upcoming: [{ name: "Expired Market", date: "2026-12-01" }],
+          workshops: [
+            { name: "Later Workshop", date: "2027-02-15", price: 50, spots: 10 },
+            { name: "Sooner Workshop", date: "2027-01-10", price: 45, spots: 8 }
+          ],
+          past: []
+        }
+      }
+    }).render();
+    const workshopOnlyText = extractText(workshopOnlyVdom);
+    assert(
+      !workshopOnlyText.includes("No upcoming markets listed right now"),
+      "Must hide empty-markets notice when only workshops remain active"
+    );
+    assert(
+      !workshopOnlyText.includes("Upcoming Markets & Pop-Ups"),
+      "Must omit empty Upcoming Markets section when active workshops exist"
+    );
+    const activeWsCards = findNodesByClass(workshopOnlyVdom, "cms-event-card").filter(
+      (c) => !String(c.props.className).includes("is-past")
+    );
+    assert.strictEqual(activeWsCards.length, 2, "Both future workshops remain active");
+    assert(
+      extractText(activeWsCards[0]).includes("Sooner Workshop") &&
+        extractText(activeWsCards[1]).includes("Later Workshop"),
+      "Active workshops must sort soonest-first"
+    );
+
+    // 3. Past newest-first sorting, 12-card slice, and combined truncation count (12 past + 1 auto-archived = 13 -> +1 more)
+    const pastArchiveVdom = new EventsPreview({
+      now: "2026-12-30T16:00:00Z",
+      entry: {
+        data: {
+          upcoming: [],
+          workshops: [frozenWorkshop], // 2026-12-11
+          past: [
+            { name: "Older Past Event", date: "2025-05-01" },
+            { name: "Newest Past Event", date: "2026-12-19" },
+            ...Array.from({ length: 10 }, (_, i) => ({
+              name: "Mid Past #" + (i + 1),
+              date: "2026-01-" + String(10 + i).padStart(2, "0")
+            }))
+          ]
+        }
+      }
+    }).render();
+    const pastArchiveText = extractText(pastArchiveVdom);
+    assert(
+      pastArchiveText.includes("Past Events (13)"),
+      "Auto-archived entries must count toward Past Events total"
+    );
+    assert(
+      pastArchiveText.includes("+1 more past event in archive"),
+      "Auto-archived entries must count toward archive truncation notice"
+    );
+    assert(
+      pastArchiveText.includes("No upcoming markets listed right now"),
+      "When both active markets and active workshops are empty, empty-markets notice must appear"
+    );
+    const sortedPastCards = findNodesByClass(pastArchiveVdom, "is-past");
+    assert.strictEqual(sortedPastCards.length, 12, "Combined past list slices to 12 cards");
+    assert(
+      extractText(sortedPastCards[0]).includes("Newest Past Event") &&
+        extractText(sortedPastCards[1]).includes("Yuletide Gathering Workshop"),
+      "Combined past events must sort newest-first (Dec 19 before auto-archived Dec 11)"
+    );
+
+    // 4. Malformed or missing dates stay in their original section and preserve relative order
+    const malformedVdom = new EventsPreview({
+      now: "2026-12-30T16:00:00Z",
+      entry: {
+        data: {
+          upcoming: [
+            { name: "Blank Date First", date: "" },
+            { name: "Valid Future Market", date: "2027-03-01" },
+            { name: "Invalid Calendar Market", date: "2026-02-30" },
+            { name: "Slash Date Market", date: "12/01/2025" },
+            { name: "TBD Market", date: "TBD" }
+          ],
+          workshops: [],
+          past: [
+            { name: "Undated Past A", date: "" },
+            { name: "Dated Past 2025", date: "2025-11-01" },
+            { name: "Undated Past B", date: "not-a-date" }
+          ]
+        }
+      }
+    }).render();
+    const malformedCards = findNodesByClass(malformedVdom, "cms-event-card");
+    const malformedActive = malformedCards
+      .filter((c) => !String(c.props.className).includes("is-past"))
+      .map((c) => extractText(findNodesByClass(c, "cms-event-name")[0]).trim());
+    assert.deepStrictEqual(
+      malformedActive,
+      [
+        "Valid Future Market",
+        "Blank Date First",
+        "Invalid Calendar Market",
+        "Slash Date Market",
+        "TBD Market"
+      ],
+      "Blank and unparseable dates must stay in Upcoming and preserve relative order after valid dated events"
+    );
+    const malformedPast = malformedCards
+      .filter((c) => String(c.props.className).includes("is-past"))
+      .map((c) => extractText(findNodesByClass(c, "cms-event-name")[0]).trim());
+    assert.deepStrictEqual(
+      malformedPast,
+      ["Dated Past 2025", "Undated Past A", "Undated Past B"],
+      "Undated/unparseable past events must sort after dated past events and preserve relative order"
     );
   }
 );
