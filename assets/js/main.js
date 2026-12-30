@@ -3643,8 +3643,11 @@
   }
   function ensureWishlistDrawerLoaded() {
     if (wishlistDrawer) return Promise.resolve(wishlistDrawer);
-    return loadLazyModule("wishlist-drawer", "YL_WISHLIST_DRAWER").then(function (fn) {
-      return ensureWishlistDrawerInstance(fn);
+    return Promise.all([
+      loadLazyModule("wishlist-drawer", "YL_WISHLIST_DRAWER"),
+      loadLazyStylesheet("wishlist-drawer")
+    ]).then(function (res) {
+      return ensureWishlistDrawerInstance(res[0]);
     });
   }
   var pendingWishOpenId = 0;
@@ -8025,8 +8028,11 @@
   }
   function ensureGlobalSearchLoaded() {
     if (globalSearch) return Promise.resolve(globalSearch);
-    return loadLazyModule("global-search", "YL_GLOBAL_SEARCH").then(function (fn) {
-      return ensureGlobalSearchInstance(fn);
+    return Promise.all([
+      loadLazyModule("global-search", "YL_GLOBAL_SEARCH"),
+      loadLazyStylesheet("global-search")
+    ]).then(function (res) {
+      return ensureGlobalSearchInstance(res[0]);
     });
   }
 
@@ -8720,6 +8726,7 @@
       SPANISH_SEARCH_PHRASES: globalSearch ? globalSearch.SPANISH_SEARCH_PHRASES : {},
       replaceSpanishSearchPhrases: replaceSpanishSearchPhrases,
       ensureSearchIndexLoaded: ensureSearchIndexLoaded,
+      loadLazyStylesheet: loadLazyStylesheet,
       ensureWebMcpLoaded: ensureWebMcpLoaded,
       getRecentSearches: globalSearch ? globalSearch.getRecentSearches : null,
       recordRecentSearch: globalSearch ? globalSearch.recordRecentSearch : null,
