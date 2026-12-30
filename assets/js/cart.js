@@ -1380,6 +1380,8 @@
       freeGiftId: "",
       declineFreeGift: false,
       loyaltySignInOpen: false,
+      loyaltyLoading: false,
+      loyaltyLoadError: "",
       optionsOpen: null,
       storageNotice: "",
       recoveryNotice: null,
@@ -1837,6 +1839,8 @@
   var onLoyaltySession = (tok) => {
     setOrdersSessionToken(tok);
     state.loyaltySignInOpen = false;
+    state.loyaltyLoading = false;
+    state.loyaltyLoadError = "";
     if (!tok) root.YL_LOYALTY_DRAWER?.reset?.();
     try {
       ordersSessionChannel?.postMessage(tok ? { type: "session", token: tok } : { type: "clear" });
@@ -3305,12 +3309,16 @@
             setOrdersSessionToken("");
             root.YL_LOYALTY_DRAWER?.reset?.();
             state.loyaltySignInOpen = false;
+            state.loyaltyLoading = false;
+            state.loyaltyLoadError = "";
             render();
             return;
           }
           if (d.type !== "session" || !isStr(d.token) || !d.token.trim()) return;
           setOrdersSessionToken(d.token.trim());
           state.loyaltySignInOpen = false;
+          state.loyaltyLoading = false;
+          state.loyaltyLoadError = "";
           render();
         });
       } catch {
