@@ -62,6 +62,11 @@
 .quiz-modal-content {
   max-width: 620px;
   width: 90%;
+  max-height: 100%;
+  min-height: 0;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
   background: var(--ink-2);
   border: 1px solid oklch(from var(--whiskey) l c h / 0.3);
   border-radius: var(--radius-xl);
@@ -72,10 +77,12 @@
 }
 
 .quiz-modal-close {
-  position: absolute;
-  top: var(--space-4);
-  right: var(--space-4);
-  background: none;
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  margin: -8px -8px -36px auto;
+  background: var(--ink-2);
   border: none;
   font-size: 1.5rem;
   line-height: 1;
@@ -83,7 +90,6 @@
   cursor: pointer;
   min-width: 44px;
   min-height: 44px;
-  display: inline-flex;
   align-items: center;
   justify-content: center;
   border-radius: var(--radius);
@@ -96,6 +102,7 @@
 .quiz-header {
   text-align: center;
   margin-bottom: var(--space-5);
+  padding-inline: 44px;
 }
 
 .quiz-modal-heading {
@@ -400,6 +407,7 @@
   font-size: 0.9rem;
   font-weight: 600;
   line-height: 1.25;
+  overflow-wrap: break-word;
 }
 
 .quiz-runner-price {
@@ -407,6 +415,7 @@
   font-size: 0.9rem;
   font-weight: 700;
   color: var(--whiskey);
+  white-space: nowrap;
 }
 
 /* =============== APOTHECARY QUIZ: ALLERGENS, RUNNERS & ROUTINE =============== */
@@ -562,7 +571,7 @@
    button sat below the fold of a dialog that did not look scrollable
    (rendered audit 2026-12-11: Next at y=861 of 667). One compact title line,
    answers as tight rows, and the whole question fits one screen. */
-@media (max-width: 640px) {
+@media (max-width: 640px), (max-height: 500px) {
   .apothecary-quiz-modal[open] {
     padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px));
     gap: 0;
@@ -574,14 +583,14 @@
   }
 
   .quiz-modal-close {
-    top: 4px;
-    right: 4px;
+    top: 0;
+    margin: -6px -8px -38px auto;
   }
 
   .quiz-header {
     text-align: left;
     margin-bottom: var(--space-2);
-    padding-right: 40px;
+    padding: 0 44px 0 0;
   }
 
   .quiz-header .apothecary-quiz-eyebrow,
@@ -600,7 +609,6 @@
   }
 
   .quiz-options-grid {
-    grid-template-columns: 1fr;
     gap: var(--space-2);
     margin-bottom: var(--space-2);
   }
@@ -637,7 +645,7 @@
     font-size: 0.78rem;
   }
 
-  .quiz-options-multi {
+  .quiz-options-grid.quiz-options-multi {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 6px;
   }
@@ -653,14 +661,27 @@
   }
 
   .quiz-runner-row {
+    flex-wrap: wrap;
     gap: 6px;
     padding: 6px;
   }
 
+  .quiz-runner-row .quiz-runner {
+    flex: 1 1 100%;
+  }
+
   .quiz-runner-add,
   .quiz-runner-choose {
+    width: 100%;
+    box-sizing: border-box;
     padding: 0 9px;
     font-size: 0.75rem;
+  }
+}
+
+@media (max-width: 640px) and (min-height: 501px) {
+  .quiz-options-grid:not(.quiz-options-multi) {
+    grid-template-columns: 1fr;
   }
 }
 
