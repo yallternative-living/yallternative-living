@@ -543,30 +543,30 @@ assert(
   "data-host-url is a relative path, so both www. and the apex stay same-origin"
 );
 
-const netlifyToml = read("netlify.toml");
+const siteWorkerSrc = read("site-worker/index.js");
+const rootWrangler = read("wrangler.toml");
 
-[
-  [ANALYTICS_SCRIPT_PATH, UMAMI_SCRIPT_URL],
-  [ANALYTICS_SEND_PATH, UMAMI_SEND_URL]
-].forEach(([from, to]) => {
-  const block = new RegExp(
-    '\\[\\[redirects\\]\\]\\s*\\n\\s*from = "' +
-      from.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +
-      '"\\s*\\n\\s*to = "' +
-      to.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +
-      '"\\s*\\n\\s*status = 200\\s*\\n\\s*force = true'
-  );
-  assert(block.test(netlifyToml), `netlify.toml proxies ${from} to ${to} (status 200, forced)`);
-});
-
-/* Ordering, not just presence. The clean-URL 301s further down netlify.toml
-   are generated from the page list; if a proxy rule ever ended up after them
-   and one of them grew a wildcard, the tracker's POST would be redirected and
-   analytics would stop with no error anywhere. */
 assert(
-  netlifyToml.indexOf('from = "' + ANALYTICS_SEND_PATH + '"') <
-    netlifyToml.indexOf('from = "/shop"'),
-  "the analytics proxy rules sit above the clean-URL redirects in netlify.toml"
+  siteWorkerSrc.indexOf(`ANALYTICS_SCRIPT_PATH = "${ANALYTICS_SCRIPT_PATH}"`) !== -1,
+  `site-worker/index.js exports ANALYTICS_SCRIPT_PATH = "${ANALYTICS_SCRIPT_PATH}"`
+);
+assert(
+  siteWorkerSrc.indexOf(`ANALYTICS_SEND_PATH = "${ANALYTICS_SEND_PATH}"`) !== -1,
+  `site-worker/index.js exports ANALYTICS_SEND_PATH = "${ANALYTICS_SEND_PATH}"`
+);
+assert(
+  siteWorkerSrc.indexOf(`UMAMI_SCRIPT_URL = "${UMAMI_SCRIPT_URL}"`) !== -1,
+  `site-worker/index.js exports UMAMI_SCRIPT_URL = "${UMAMI_SCRIPT_URL}"`
+);
+assert(
+  siteWorkerSrc.indexOf(`UMAMI_SEND_URL = "${UMAMI_SEND_URL}"`) !== -1,
+  `site-worker/index.js exports UMAMI_SEND_URL = "${UMAMI_SEND_URL}"`
+);
+
+const rwfMatch = /^\s*run_worker_first\s*=\s*\[([^\]]*)\]/m.exec(rootWrangler);
+assert(
+  Boolean(rwfMatch && rwfMatch[1].indexOf('"/porch-light/*"') !== -1),
+  'wrangler.toml run_worker_first routes "/porch-light/*" to site-worker/index.js'
 );
 
 /* And they are explicit paths, never a splat: a wildcard here would proxy
@@ -578,20 +578,7 @@ assert(
 
 /* ------------------------------------------------------------------ 3. CSP */
 
-/* BOTH ROUTES, in both directives. The page cannot know in advance which one
-   it will take, so a policy that allows only one does not "prefer" that one --
-   it silently disables the other.
-
-   Missing https://cloud.umami.is in script-src demotes EVERY visitor to the
-   proxy, where their session id and country become Netlify's edge, and nothing
-   in the dashboard says so. Missing https://gateway.umami.is in connect-src is
-   worse and has already happened here: the direct script loads perfectly and
-   the browser refuses every pageview and every event it sends, which is how
-   this shop's dashboard read zero for weeks. Missing 'self' breaks the loader
-   and the fallback together.
-
-   So all four are asserted, per file, and none of them is optional. */
-["_headers", "netlify.toml"].forEach((file) => {
+["_headers"].forEach((file) => {
   const src = read(file);
   const connect = /connect-src ([^;"]*)/.exec(src);
   assert(connect, `${file} declares a connect-src`);

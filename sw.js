@@ -262,7 +262,8 @@ self.addEventListener("fetch", (event) => {
 
   // Dynamic endpoints and private no-store routes are never cached and never
   // intercepted. /.netlify/ (legacy serverless function paths, now retired)
-  // and /api/ (the Cloudflare Worker checkout proxy, see netlify.toml) return
+  // and /api/ (the direct Cloudflare Worker Route, see workers/wrangler.toml)
+  // return
   // per-request, often personalised, sometimes single-use payloads. Serving
   // one of those from the cache -- or writing one into it -- hands the next
   // shopper someone else's gift-card balance or a dead checkout session.
@@ -271,7 +272,7 @@ self.addEventListener("fetch", (event) => {
   //
   // /orders.html, /thank-you.html, and /order-status.html (and their clean-URL
   // equivalents) carry Cache-Control: no-store and Referrer-Policy: no-referrer
-  // in _headers and netlify.toml because they display order history or receipt
+  // in _headers because they display order history or receipt
   // details; leave them strictly to the live network.
   //
   // /admin/ (the Sveltia CMS: admin/index.html, admin/config.yml and its
@@ -283,8 +284,8 @@ self.addEventListener("fetch", (event) => {
   // let it commit against today's data files. The CMS is a tool for the
   // owner, not a page for shoppers, and it has no offline story -- it
   // needs GitHub to do anything at all -- so it is never served from, or
-  // written into, this cache. Bare /admin is matched too because Netlify
-  // answers it with a redirect to /admin/ and that first hop is what a
+  // written into, this cache. Bare /admin is matched too because _redirects
+  // answers it with a 301 redirect to /admin/ and that first hop is what a
   // bookmark actually requests.
   if (
     url.pathname.startsWith("/.netlify/") ||
@@ -304,8 +305,8 @@ self.addEventListener("fetch", (event) => {
   }
 
   // The analytics proxy (scripts/lib/analytics-proxy.js). Same-origin paths,
-  // but not this site's code: they are rewritten straight through to Umami
-  // Cloud by netlify.toml. Left entirely to the browser.
+  // but not this site's code: they are proxied straight through to Umami
+  // Cloud by site-worker/index.js. Left entirely to the browser.
   //
   // The send endpoint is a POST and the method guard above already skips it.
   // The SCRIPT is the reason this rule exists: it ends in .js, so without it
@@ -349,7 +350,7 @@ self.addEventListener("fetch", (event) => {
             let response = await event.preloadResponse;
             if (!response) {
               // cache: "no-cache" forces conditional revalidation (If-None-Match /
-              // ETag) with Netlify on every fetch instead of trusting a fresh
+              // ETag) with Cloudflare on every fetch instead of trusting a fresh
               // browser disk-cache entry, while still honoring 304 Not Modified.
               response = await fetch(event.request, { cache: "no-cache" });
             }
@@ -392,7 +393,7 @@ self.addEventListener("fetch", (event) => {
       // Stale-While-Revalidate strategy for precached same-origin CSS and JS:
       // serve cached entries immediately from CACHE_NAME to avoid render-blocking
       // origin round-trips, while running a conditional background fetch
-      // ({ cache: "no-cache" }) so Netlify honors ETag/304 validation and
+      // ({ cache: "no-cache" }) so Cloudflare honors ETag/304 validation and
       // refreshes CACHE_NAME for subsequent loads.
       event.respondWith(
         caches

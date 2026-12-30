@@ -9,15 +9,14 @@
  *   1. DIRECT, first: https://cloud.umami.is/script.js, with NO data-host-url,
  *      so it posts straight to gateway.umami.is.
  *   2. FIRST-PARTY, only if the direct copy fails: /porch-light/script.js with
- *      data-host-url="/porch-light", proxied to Umami by the status=200 rules
- *      in netlify.toml.
+ *      data-host-url="/porch-light", proxied to Umami by site-worker/index.js.
  *
  * WHY BOTH, INSTEAD OF JUST THE PROXY:
  * The proxy defeats hostname-matching blockers, which is worth having: without
  * it, a blocked visitor produces no rows at all. But it is not free. Umami
  * builds its session id from the IP of whatever opened the connection, and
- * geolocates the same address -- which through a Netlify proxy is Netlify's
- * edge, not the shopper (src/lib/ip.ts ranks cf-connecting-ip above
+ * geolocates the same address -- which through a proxy is the proxy edge, not
+ * the shopper (src/lib/ip.ts ranks cf-connecting-ip above
  * x-nf-client-connection-ip, and Cloudflare sets cf-connecting-ip to its own
  * peer; confirmed empirically on 2026-09-02, when a send carrying
  * payload.ip=1.1.1.1 was still recorded against the CONNECTING request's
@@ -71,8 +70,8 @@
 
   /* The hostname allow-list, enforced HERE as well as by the tracker itself.
      Umami's own data-domains check disables the tracker after it has loaded;
-     checking first means localhost, the Puppeteer suites' 127.0.0.1 port and
-     Netlify's *.netlify.app previews never even request it. Belt and braces on
+     checking first means localhost, the test suites' 127.0.0.1 port and
+     staging *.workers.dev previews never even request it. Belt and braces on
      the one thing that keeps test runs out of the production dataset -- the
      attribute is copied onto the injected tag too. */
   var domains = (loaderTag.getAttribute("data-domains") || "")

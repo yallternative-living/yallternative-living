@@ -1770,57 +1770,56 @@ assert(
   "feed carries no items while the Journal is switched off"
 );
 
-/* ---------- netlify.toml: the repository source must not be served ---------- */
-const netlifyToml = fs.readFileSync(path.join(__dirname, "..", "netlify.toml"), "utf8");
+/* ---------- Publish allow-list & Cloudflare routing: source must not be served ---------- */
+const { classifyEntry } = require("./prepare-publish.js");
 [
-  "/scripts/*",
-  "/docs/*",
-  "/workers/*",
-  "/cms-auth/*",
-  "/netlify/*",
-  "/.githooks/*",
-  "/package.json",
-  "/package-lock.json",
-  // Per-file rules: Netlify never matched the old "/*.md" glob, so README.md
-  // was served on the live domain (see qa-check "Top-level Markdown files").
-  "/README.md",
-  "/AGENTS.md",
-  "/PROJECT.md",
-  "/TEST_INFRA.md",
-  "/eslint.config.mjs",
-  "/run-launch-checks.command"
+  "scripts",
+  "docs",
+  "workers",
+  "cms-auth",
+  "site-worker",
+  "wrangler.toml",
+  "netlify",
+  "netlify.toml",
+  ".githooks",
+  "package.json",
+  "package-lock.json",
+  "README.md",
+  "AGENTS.md",
+  "PROJECT.md",
+  "TEST_INFRA.md",
+  "eslint.config.mjs",
+  "run-launch-checks.command"
 ].forEach(function (blocked) {
-  const idx = netlifyToml.indexOf('from = "' + blocked + '"');
-  assert(idx !== -1, "netlify.toml has a redirect rule for " + blocked);
-  if (idx !== -1) {
-    const rule = netlifyToml.slice(idx, idx + 200);
-    assert(/status = 404/.test(rule), "netlify.toml returns 404 for " + blocked);
-  }
+  assert(
+    classifyEntry(blocked) === "withhold",
+    "prepare-publish.js withholds " + blocked + " from dist/"
+  );
 });
-/* The Worker answers every /api/* route (checkout, gift-card-balance,
-   stripe-webhook, order-status, restock), so the proxy is a wildcard that
-   forwards the matched remainder with :splat. No rule may exist for the
-   retired /.netlify/functions/* paths: Netlify reserves that prefix and
-   rejects such rules at deploy time. */
-const checkoutIdx = netlifyToml.indexOf('from = "/api/*"');
-assert(checkoutIdx !== -1, "netlify.toml proxies /api/* to the Worker");
+const workerWranglerSrc = fs.readFileSync(
+  path.join(__dirname, "..", "workers", "wrangler.toml"),
+  "utf8"
+);
+const redirectsSrc = fs.readFileSync(path.join(__dirname, "..", "_redirects"), "utf8");
 assert(
-  netlifyToml.indexOf('from = "/scripts/*"') > checkoutIdx,
-  "the /api/* proxy precedes the source-blocking 404 rules"
+  /pattern\s*=\s*"yallternativeliving\.com\/api\/\*"/.test(workerWranglerSrc),
+  "workers/wrangler.toml routes yallternativeliving.com/api/* directly to the Worker"
 );
 assert(
-  /from = "\/api\/\*"\n\s+to = "https:\/\/[^"]+\.workers\.dev\/:splat"\n\s+status = 200/.test(
-    netlifyToml
-  ),
-  "/api/* is a 200 proxy to the Worker with :splat forwarding"
+  /compatibility_flags\s*=\s*\[[^\]]*"global_fetch_strictly_public"/.test(workerWranglerSrc),
+  'workers/wrangler.toml enables compatibility_flags = ["global_fetch_strictly_public"]'
 );
 assert(
-  netlifyToml.indexOf('from = "/.netlify/functions/') === -1,
-  "netlify.toml carries no redirect rule on the reserved /.netlify/functions/ prefix"
+  redirectsSrc.indexOf("/.netlify/functions/") === -1,
+  "_redirects carries no rule on the retired /.netlify/functions/ prefix"
 );
 assert(
-  netlifyToml.indexOf('from = "/admin/*"') === -1,
-  "/admin is still served (no 404 rule for it)"
+  !/^\/admin\/\*/m.test(redirectsSrc),
+  "/admin is still served (no /admin/* block rule in _redirects)"
+);
+assert(
+  fs.existsSync(path.join(__dirname, "..", "site-worker", "index.js")),
+  "site-worker/index.js exists for /porch-light/*, /404, and missing /products/*"
 );
 
 /* ---------- Quiz Referential Integrity ---------- */

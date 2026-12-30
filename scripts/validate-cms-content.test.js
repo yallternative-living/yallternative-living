@@ -241,7 +241,7 @@ async function runTests() {
 
       const headersText = fs.readFileSync(path.join(ROOT, "_headers"), "utf8");
       const headersAdminMatch = headersText.match(
-        /\/admin\/\*\s*\n\s*Content-Security-Policy:\s*(.+)/
+        /\/admin\/\*\s*\n(?:[ \t]+[^\n]*\n)*?[ \t]+Content-Security-Policy:\s*(.+)/
       );
       assert.ok(headersAdminMatch, "could not extract /admin/* CSP from _headers");
       const headersCheck = verifyAdminCspPins(headersAdminMatch[1].trim(), pins, "_headers");
@@ -249,24 +249,6 @@ async function runTests() {
         headersCheck.ok,
         true,
         `${headersCheck.errors.join("; ")} (run npm run sync-sveltia)`
-      );
-
-      const netlifyText = fs.readFileSync(path.join(ROOT, "netlify.toml"), "utf8");
-      const netlifyAdminSection = netlifyText.split(/for\s*=\s*"\/admin\/\*"/)[1];
-      assert.ok(netlifyAdminSection, "could not locate /admin/* headers block in netlify.toml");
-      const netlifyAdminMatch = netlifyAdminSection.match(
-        /Content-Security-Policy\s*=\s*"((?:[^"\\]|\\.)*)"/
-      );
-      assert.ok(netlifyAdminMatch, "could not extract /admin/* CSP from netlify.toml");
-      const netlifyCheck = verifyAdminCspPins(
-        netlifyAdminMatch[1].replace(/\\"/g, '"'),
-        pins,
-        "netlify.toml"
-      );
-      assert.strictEqual(
-        netlifyCheck.ok,
-        true,
-        `${netlifyCheck.errors.join("; ")} (run npm run sync-sveltia)`
       );
     });
 

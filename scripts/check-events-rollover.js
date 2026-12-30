@@ -6,7 +6,7 @@
  * has an endDate or date strictly in the past (America/New_York timezone).
  *
  * Used by scheduled CI tasks and local checks to determine whether a rebuild
- * of site data is necessary, preventing unnecessary Netlify build credit spend.
+ * and redeploy of site data is necessary after a market date passes.
  *
  * SECURITY: assets/js/events-data.js is a generated file (scripts/build-site-data.js
  * writes `window.YL_EVENTS = <JSON>;` behind a fixed doc comment). It is parsed here

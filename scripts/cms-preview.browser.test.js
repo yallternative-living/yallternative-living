@@ -128,7 +128,9 @@ function futureMarketFixture() {
 
 function startServer() {
   const headersFile = fs.readFileSync(path.join(ROOT_DIR, "_headers"), "utf8");
-  const match = headersFile.match(/\/admin\/\*\s*\n\s*Content-Security-Policy:\s*(.+)/);
+  const match = headersFile.match(
+    /\/admin\/\*(?:\s*\n[ \t]+[^\n]+)*?\s*\n[ \t]*Content-Security-Policy:\s*(.+)/
+  );
   if (!match || !match[1].trim()) {
     return Promise.reject(new Error("_headers has no Content-Security-Policy for /admin/*"));
   }

@@ -1440,7 +1440,10 @@
       btn.disabled = true;
       labelEl.textContent = "Published! Live in ~1 min";
       badgeEl.hidden = true;
-      btn.setAttribute("title", "Your changes are live or finishing deploy on Netlify (~1 min).");
+      btn.setAttribute(
+        "title",
+        "Your changes are live or finishing deploy on Cloudflare (~1 min)."
+      );
     } else if (publishState.mode === "expired") {
       btn.disabled = false;
       labelEl.textContent = "Session expired";

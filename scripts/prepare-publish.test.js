@@ -30,6 +30,8 @@ const {
   preparePublish,
   verifyPublishDir,
   classifyEntry,
+  isJournalEnabled,
+  JOURNAL_GATED_ENTRIES,
   PUBLISH_DIR_NAME,
   WITHHELD_ENTRIES,
   REQUIRED_OUTPUT
@@ -93,6 +95,7 @@ try {
       "llms.txt",
       "sw.js",
       "_headers",
+      "_redirects",
       "assets",
       "products",
       "journal",
@@ -112,6 +115,8 @@ try {
       "tmp",
       "package.json",
       "package-lock.json",
+      "site-worker",
+      "wrangler.toml",
       "netlify.toml",
       "eslint.config.mjs",
       "run-launch-checks.command",
@@ -224,13 +229,27 @@ try {
       "every file sw.js precaches that exists in the repo is published"
     );
 
-    const pages = fs.readdirSync(ROOT).filter((name) => /^[^.].*\.html$/.test(name));
+    const journalEnabled = isJournalEnabled(ROOT);
+    const pages = fs
+      .readdirSync(ROOT)
+      .filter(
+        (name) =>
+          /^[^.].*\.html$/.test(name) && (journalEnabled || !JOURNAL_GATED_ENTRIES.includes(name))
+      );
     assert(pages.length >= 15, `top-level pages found (${pages.length})`);
     eq(
       pages.filter((name) => !fs.existsSync(path.join(out, name))),
       [],
-      "every top-level page is published"
+      "every enabled top-level page is published"
     );
+    if (!journalEnabled) {
+      for (const gated of JOURNAL_GATED_ENTRIES) {
+        assert(
+          !fs.existsSync(path.join(out, gated)),
+          `disabled journal entry ${gated} is withheld from dist/`
+        );
+      }
+    }
     for (const dir of ["products", "journal", "assets/img", "assets/fonts", "assets/js/locales"]) {
       // No journal/ at all is the owner's Journal switched off, or empty.
       if (dir === "journal" && !fs.existsSync(path.join(ROOT, dir))) continue;
@@ -244,29 +263,54 @@ try {
     }
   }
 
-  console.log("\n4. netlify.toml publishes the built directory");
+  console.log("\n4. wrangler.toml publishes dist/ and deploy-site.js builds it before minifying");
   {
-    const toml = fs.readFileSync(path.join(ROOT, "netlify.toml"), "utf8");
-    const publish = toml.match(/^\s*publish\s*=\s*"([^"]*)"/m);
-    assert(Boolean(publish), "netlify.toml has a publish setting (absent = failure)");
-    eq(publish && publish[1], PUBLISH_DIR_NAME, "it publishes dist/, not the repository root");
-    const command = toml.match(/^\s*command\s*=\s*"([^"]*)"/m);
-    assert(Boolean(command), "netlify.toml has a build command (absent = failure)");
-    assert(
-      Boolean(command) && /&& node scripts\/prepare-publish\.js$/.test(command[1]),
-      "prepare-publish.js is the LAST build step, joined with && (a failure fails the build)"
+    const toml = fs.readFileSync(path.join(ROOT, "wrangler.toml"), "utf8");
+    const dirMatch = toml.match(/^\s*directory\s*=\s*"([^"]*)"/m);
+    assert(Boolean(dirMatch), "wrangler.toml has an assets directory setting (absent = failure)");
+    eq(
+      dirMatch && dirMatch[1],
+      "./" + PUBLISH_DIR_NAME,
+      "it publishes ./dist, not the repository root"
     );
+    const deploySite = fs.readFileSync(path.join(ROOT, "scripts/deploy-site.js"), "utf8");
     assert(
-      Boolean(command) &&
-        command[1].indexOf("minify-assets.js") < command[1].indexOf("prepare-publish.js"),
-      "...after minify-assets.js, so the minified files are what is copied"
+      deploySite.indexOf("scripts/prepare-publish.js") !== -1 &&
+        deploySite.indexOf("scripts/minify-assets.js") !== -1 &&
+        deploySite.indexOf("scripts/prepare-publish.js") <
+          deploySite.indexOf("scripts/minify-assets.js"),
+      "deploy-site.js runs prepare-publish.js before minify-assets.js --root <outDir>"
     );
     const ignored = fs.readFileSync(path.join(ROOT, ".gitignore"), "utf8");
     assert(/^\/dist\/$/m.test(ignored), "dist/ is git-ignored (a build output, never committed)");
   }
 
-  console.log("\n5. the guards");
+  console.log("\n5. the guards (including disabled journal withholding)");
   {
+    const journalOffRoot = path.join(scratch, "journal-off");
+    fs.mkdirSync(path.join(journalOffRoot, "assets/data"), { recursive: true });
+    fs.mkdirSync(path.join(journalOffRoot, "journal"), { recursive: true });
+    fs.writeFileSync(
+      path.join(journalOffRoot, "assets/data/content.json"),
+      JSON.stringify({ site: { enableJournal: false } })
+    );
+    fs.writeFileSync(path.join(journalOffRoot, "journal/post.html"), "<html></html>");
+    fs.writeFileSync(path.join(journalOffRoot, "journal.html"), "<html></html>");
+    fs.writeFileSync(path.join(journalOffRoot, "feed.xml"), "<rss/>");
+    const offRes = preparePublish({ root: journalOffRoot });
+    for (const gated of ["journal", "journal.html", "feed.xml"]) {
+      assert(
+        offRes.withheld.includes(gated) && !fs.existsSync(path.join(offRes.outDir, gated)),
+        `disabled journal entry ${gated} is withheld when enableJournal is false`
+      );
+    }
+    fs.writeFileSync(path.join(offRes.outDir, "journal.html"), "<html></html>");
+    assert(
+      verifyPublishDir(offRes.outDir, { journalEnabled: false }).some((p) =>
+        p.includes("journal.html")
+      ),
+      "verifyPublishDir refuses disabled journal.html when journalEnabled is false"
+    );
     const tree = path.join(scratch, "tree");
     fs.mkdirSync(path.join(tree, "guides"), { recursive: true });
     fs.mkdirSync(path.join(tree, "assets"), { recursive: true });

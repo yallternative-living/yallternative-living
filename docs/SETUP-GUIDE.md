@@ -14,41 +14,104 @@ a helper, just like Step 1 invites you into the GitHub organization.
 1. Find the GitHub invitation email to join the `yallternative-living`
    organization and accept it.
 
-## Step 2: Hosting & Domain (Netlify & Porkbun)
+## Step 2: Hosting, DNS & Workers Cutover (Cloudflare & Porkbun)
 
-Netlify hosts the site for free.
+Cloudflare Workers with Static Assets hosts the storefront for free (static
+asset requests are free and unlimited), alongside the decoupled checkout Worker
+(`yallternative-checkout`) and CMS auth Worker (`yallternative-cms-auth`).
+`netlify.toml` is retired and deleted.
 
-**A. Deploy on Netlify**
+> [!IMPORTANT]
+> Use the **Y'allternative Living Cloudflare account** (the one owning
+> `yallternative-checkout` and `yallternative-cms-auth`) — **NOT** the
+> personal DarkBiome Cloudflare account.
 
-1. Sign up at [Netlify.com](https://www.netlify.com) → **Add New Site
-   → Import an existing project → GitHub**.
-2. Authorize the **`yallternative-living` organization** (not your
-   personal profile) → **Only select repositories** → check
-   `yallternative-living/yallternative-living` → **Install & Authorize**.
-3. Select that repository and click **Deploy Site**, leave the build
-   settings alone, `netlify.toml` already has the right command.
+**A. Add the zone in Cloudflare (Free plan)**
 
-**B. Point Porkbun's nameservers at Netlify**
+1. Log into the **Y'allternative Living** Cloudflare account → **Add a site /
+   Onboard a domain** → enter `yallternativeliving.com` → choose the **Free**
+   plan.
+2. When Cloudflare shows its two assigned nameservers, note them down — do
+   **not** flip Porkbun yet.
 
-1. In Netlify: **Project configuration → Domain management → Add a
-   domain** (Netlify has renamed "Site settings" to "Project
-   configuration", look for whichever wording your dashboard shows) →
-   enter `yallternativeliving.com` → copy the 4 nameservers shown (e.g.
-   `dns1.p01.nsone.net`).
-2. In Porkbun: **Domain Management → yallternativeliving.com → Details
-   → edit Nameservers** → paste the 4 Netlify values → **Submit**. It
-   can take a little while for the new address to work everywhere , 
-   usually under an hour, sometimes up to 48.
+**B. Import and verify ALL existing DNS records BEFORE switching nameservers**
 
-**C. Logging into `/admin`, skip Netlify entirely**
+Copy every active record verbatim from Netlify DNS (**Domain management →
+yallternativeliving.com → DNS records**) into Cloudflare DNS (**DNS →
+Records**), confirming zero missing mail or verification records:
+
+1. **Google Workspace email (zero downtime):**
+   - `MX` `@` priority `1` → `smtp.google.com.`
+   - `TXT` `@` → `"v=spf1 include:_spf.google.com ~all"`
+   - `TXT` `@` → `"google-site-verification=zVjBiNn6u3PaZfhoKQZHxjQDg6eiP9P24Uwa8P399zg"`
+2. **Resend email records:** copy every Resend DKIM, SPF, and DMARC record
+   verbatim from Netlify DNS before changing nameservers.
+3. **`www` redirect to apex:**
+   - Add a **proxied** placeholder record: `A` `www` → `192.0.2.1` (Proxy
+     status: **Proxied** / orange cloud).
+   - Add a Cloudflare Redirect Rule (**Rules → Redirect Rules → Create rule**):
+     - Match: `www.yallternativeliving.com/*`
+     - Target: `https://yallternativeliving.com/$1`
+     - Status: **301** (Permanent Redirect), **Preserve query string** enabled.
+
+**C. Switch nameservers at Porkbun & check Web Analytics**
+
+1. In Porkbun: **Domain Management → yallternativeliving.com → Details → edit
+   Nameservers** → replace `dns1.p06.nsone.net` .. `dns4.p06.nsone.net` with
+   the two nameservers Cloudflare assigned → **Submit**. Propagation usually
+   takes under an hour (occasionally up to 48 hours).
+2. In Cloudflare (**Analytics & Logs → Web Analytics** / **Speed →
+   Optimization**): keep Cloudflare Web Analytics **auto-beacon OFF** — injecting
+   Cloudflare's beacon script would violate the site's strict Content Security
+   Policy.
+
+**D. Deploy `yallternative-site` and `yallternative-checkout`**
+
+1. Authenticate locally to the **Y'allternative Living** Cloudflare account:
+   - Interactive: `npx wrangler login`, **or**
+   - Token-based: export `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+2. From the repository root, run:
+   ```bash
+   npm run deploy -- --deploy-worker
+   ```
+   This builds and minifies `dist/` (`scripts/deploy-site.js`), attaches the
+   `yallternativeliving.com` Custom Domain to `yallternative-site` (root
+   `wrangler.toml`), attaches the `yallternativeliving.com/api/*` Route to
+   `yallternative-checkout` (`workers/wrangler.toml`, disabling `workers_dev`
+   on `yallternative-checkout`), and verifies live `_version.txt`, `sw.js`
+   `CACHE_NAME`, minified `styles.css`, and `/api/health`.
+
+**E. Enable automatic `/admin` publishing deploys in GitHub Actions**
+
+1. In the **Y'allternative Living** Cloudflare account, create an API token
+   with **Workers Scripts: Edit** permission and copy the Account ID.
+2. In GitHub: **Settings → Secrets and variables → Actions** (and/or the
+   `main-publish` environment), add:
+   - `CLOUDFLARE_API_TOKEN`
+   - `CLOUDFLARE_ACCOUNT_ID`
+   Once set, `.github/workflows/cms-publish.yml` automatically builds `dist/`
+   and deploys Savanna's batched `/admin` saves via `cloudflare/wrangler-action`
+   (`wranglerVersion: "4.177.0"`). If absent, the workflow emits a warning and
+   skips deployment cleanly.
+
+**F. Retire Netlify & tidy git auto-deploys**
+
+1. After DNS propagates and `npm run deploy -- --deploy-worker` passes live
+   verification, disable/delete the old Netlify site (and remove any leftover
+   environment variables there).
+2. If you deploy 100% locally via `npm run deploy:worker`, disconnect
+   Cloudflare Workers Builds git auto-deploys for `yallternative-checkout` (or
+   scope its dashboard settings to production branch `main` and watch path
+   `workers/*` only).
+
+**G. Logging into `/admin`, skip Netlify entirely**
 
 Netlify's old "Git Gateway / OAuth" login is **deprecated** (that's the
 "This feature is deprecated" warning you may have seen, not your fault,
 it just doesn't work anymore). You don't need it. Your `/admin` login
 supports both **Sign in with GitHub** (OAuth backed by the site's `cms-auth/`
 Cloudflare Worker) and **Sign In Using Access Token** (using a GitHub Personal Access
-Token — see **Step 9** below), so you don't need to configure anything in
-Netlify here and can move straight on to Step 3.
+Token — see **Step 9** below), so move straight on to Step 3.
 
 ## Step 3: Payments & Cart (Stripe)
 
@@ -125,7 +188,7 @@ Stripe key, so it needs to be your account, not mine.
      **Settings → Variables and Secrets** → add both as **Secrets**:
      - `STRIPE_SECRET_KEY` (your Stripe Secret key, e.g. `sk_test_...`)
      - `STRIPE_WEBHOOK_SECRET` (your Stripe Signing secret, e.g. `whsec_...`)
-       (Note: Netlify hosts only the static website and requires no Stripe secrets.)
+       (Note: `yallternative-site` serves only static assets and requires no Stripe secrets.)
 
    Because you invited me into your Cloudflare account in step 2, I can see
    that the variables are set and finish the wiring without ever seeing their
@@ -141,9 +204,9 @@ Stripe key, so it needs to be your account, not mine.
 2. Switch Stripe to **Live Mode** (same toggle), copy the **live** Secret key
    and the **live** Webhook Signing secret, and paste them yourself into
    Cloudflare (your Worker → **Settings → Variables and Secrets**) exactly as in
-   Part B step 3, replacing the `sk_test_...` and `whsec_...` values. Netlify is
-   NOT involved. Same rule: the live key never travels through a message to anyone,
-   including me.
+   Part B step 3, replacing the `sk_test_...` and `whsec_...` values. The
+   static storefront Worker holds no Stripe secrets. Same rule: the live key
+   never travels through a message to anyone, including me.
 
 **D. Sales tax, you almost certainly need this on**
 
@@ -254,9 +317,9 @@ silently never arrives.
    sign up → **Domains → Add Domain** → enter `yallternativeliving.com` →
    Resend shows you a few DNS records (a couple of TXT records and an
    MX record) → add each one, exactly as shown, wherever your domain's
-   DNS is managed. **Since Step 2B pointed this domain's nameservers at
-   Netlify, that's now Netlify**, in Netlify: **Domain management →
-   DNS records → Add a record** (not Porkbun anymore). Back in Resend,
+   DNS is managed. **Since Step 2 pointed this domain's nameservers at
+   Cloudflare, manage these in Cloudflare DNS → Records** (not Porkbun or
+   Netlify anymore). Back in Resend,
    click **Verify**, usually confirms within 15 minutes, occasionally
    up to 24 hours.
 2. **API Keys → Create API Key** → copy it (`re_...`).
@@ -264,8 +327,8 @@ silently never arrives.
    `RESEND_API_KEY` as a **Secret** (pasting it yourself, see Step 3).
    The gift-card email turns itself on once all three secrets (`STRIPE_SECRET_KEY`,
    `STRIPE_WEBHOOK_SECRET`, and `RESEND_API_KEY`) are set in Cloudflare AND the
-   domain above shows Verified in Resend. Netlify does NOT host functions and
-   holds none of these secrets.
+   domain above shows Verified in Resend. The static storefront Worker holds
+   none of these secrets.
 
    Optional extras in Cloudflare (Workers Settings → Variables and Secrets),
    only if you want to change a default:

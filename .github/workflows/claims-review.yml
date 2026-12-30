@@ -2,7 +2,7 @@ name: Copy claims review
 
 # Reads ONLY the wording the owner just changed in the CMS and, if any of it
 # reads as a health or bug-repellent promise, leaves her a note. It commits
-# nothing, edits nothing, and cannot fail a deploy -- Netlify does not wait on
+# nothing, edits nothing, and cannot fail a deploy -- Cloudflare does not wait on
 # this workflow, and this workflow never pushes.
 #
 # The five CMS-written data files plus the journal. `paths` and `paths-ignore`

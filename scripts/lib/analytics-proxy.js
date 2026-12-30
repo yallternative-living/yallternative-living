@@ -11,15 +11,15 @@
  *      posts to UMAMI_SEND_URL itself. The visitor's real IP reaches Umami, so
  *      their session id and their country are their own.
  *   2. FIRST-PARTY only on the direct copy's `error` event: ANALYTICS_SCRIPT_PATH
- *      with data-host-url = ANALYTICS_HOST_URL, which the status=200 rewrite
- *      rules in netlify.toml proxy through to Umami.
+ *      with data-host-url = ANALYTICS_HOST_URL, proxied to Umami by
+ *      site-worker/index.js.
  *
  * WHY BOTH
  * List-based blockers match HOSTNAMES, and both Umami hosts are on those lists
  * (the shop owner's own router blocks them at DNS), so route 1 alone counts
  * nothing for a blocked visitor. But route 2 is not free: Umami derives the
  * session id AND the geography from whatever IP opened the connection, which
- * through a Netlify proxy is Netlify's edge. Confirmed empirically on
+ * through a proxy is the proxy edge IP. Confirmed empirically on
  * 2026-09-02 -- a send carrying payload.ip=1.1.1.1 was still recorded against
  * the connecting request's country, so no relay of ours could fix it either.
  *

@@ -167,11 +167,11 @@ about its beta status.
 4. `wrangler deploy`. Leave `STRIPE_TAX_ENABLED` unset, tax turns itself
    on once Stripe Tax is activated in the Dashboard. See DEVELOPMENT.md
    section 8.
-5. Optionally point a route at it (`yallternativeliving.com/api/*`). Not
-   required today: the site reaches the Worker through Netlify's `/api/*`
-   proxy, so `workers_dev` stays on and no route is needed. A real route
-   removes that hop, but it needs Cloudflare running the domain's DNS, and DNS
-   lives at Netlify.
+5. Attach the direct zone route `yallternativeliving.com/api/*` (configured in
+   `workers/wrangler.toml` with `compatibility_flags = ["global_fetch_strictly_public"]`
+   so same-zone catalog fetches do not hit Error 1042, and `workers_dev = false`
+   in production). Deploy from the repo root with `npm run deploy:worker` (or
+   `npx wrangler deploy` inside `workers/`).
 6. Any future change to `checkout.js` needs step 4 run again by hand --
    worth knowing going in, since that's the main thing Option A trades
    away the beta risk to avoid.
@@ -183,15 +183,13 @@ about its beta status.
 > entry plus modular route/state imports, `SITE_ORIGIN` and state bindings
 > configured). Everything left is dashboard clicking, steps 2-4 below.
 
-Cloudflare's own git-integration feature (Workers Builds) auto-deploys
-on every push, the same way Netlify already does for the rest of the
-site, confirmed to exist and to support a subdirectory root (this repo
-isn't a single-Worker repo; `checkout.js` lives under `workers/`) via
-Cloudflare's current docs as of mid-2026. Two things worth knowing
-before picking this over Option B: Cloudflare's own docs still label
-Workers Builds "open beta," not GA, and this exact flow has not been
-run against this project's real Cloudflare/GitHub accounts, treat it
-as "try this," not a guarantee.
+Cloudflare's own git-integration feature (Workers Builds) can auto-deploy
+on pushes to `main` (local-first `npm run deploy:worker` is the primary path
+now that the storefront itself lives on Cloudflare Workers Static Assets). It
+supports a subdirectory root (`workers/`). Two things worth knowing:
+Cloudflare's docs historically labeled Workers Builds "open beta", and dashboard
+watch paths must be scoped so unrelated storefront edits do not trigger
+unnecessary Worker builds.
 
 1. ~~Create and commit `workers/wrangler.toml`.~~ **Done** — inspect
    `workers/wrangler.toml` directly as the single Wrangler configuration
@@ -217,26 +215,14 @@ as "try this," not a guarantee.
    own OAuth app issued. Leave them unset while anyone signs in to the CMS
    with a pasted token: the pin refuses those. Set both or neither: the id
    alone refuses everyone.
-4. **Settings -> Domains & Routes.** Optional, see Option B step 5. If you do
-   add a route, it is `yallternativeliving.com/api/*`, not just
-   `/api/checkout`: the Worker answers all 43 `/api/*` paths listed above.
-
-   _Checked 2026-09-08, and not doable from this repository._ A route (or a
-   custom domain) on a Worker requires the hostname to be a zone on
-   Cloudflare DNS, and `yallternativeliving.com` is not one: its nameservers
-   are Netlify's (`dig NS yallternativeliving.com`), so Cloudflare cannot
-   answer for any name under it and the dashboard will refuse the route.
-   `netlify.toml`'s `/api/*` -> `workers.dev` proxy is therefore the
-   configured and correct path, not a shortcut. Getting rid of the extra hop
-   would take one of two owner-side DNS changes, neither of which is a file
-   in this repo: move the whole domain's nameservers to Cloudflare (then
-   Netlify is reached through Cloudflare's proxy, and the route above just
-   works), or delegate a single subdomain (`api.yallternativeliving.com`)
-   to Cloudflare with an NS record at Netlify and put the route on that,
-   which also means changing the `/api/*` proxy target in
-   `scripts/build-security-headers.js` and the Worker's allowed origins.
-   Audits: this is a known, accepted item, do not re-raise it unless DNS
-   has moved.
+4. **Settings -> Domains & Routes.** Configured in `workers/wrangler.toml` as
+   `yallternativeliving.com/api/*` (covering all 43 `/api/*` paths listed above,
+   taking precedence over the `yallternative-site` Custom Domain), with
+   `compatibility_flags = ["global_fetch_strictly_public"]` (prevents Error
+   1042 on same-zone catalog fetches) and `workers_dev = false` in production.
+   Once `yallternativeliving.com` nameservers move to Cloudflare DNS (see
+   `docs/SETUP-GUIDE.md` Step 2), `npm run deploy:worker` attaches this route
+   directly with zero proxy hop.
 
 5. Every future push to `checkout.js` redeploys automatically, no
    step 4 of Option B (`wrangler deploy`) ever needs to run by hand
@@ -257,16 +243,13 @@ as "try this," not a guarantee.
    Both are dashboard-side; there is no `wrangler.toml` key for either, which
    is why they are also written into that file's header comment.
 
-> **Netlify is a separate meter, and it is already frugal.** Cloudflare
-> deploys this Worker; Netlify builds and publishes the static site. They are
-> configured in two different dashboards and spend independently, so an
-> instruction to "stop building branches" has to name one of them. Netlify's
-> **Branches and deploy contexts** currently reads Branch deploys **None** and
-> Deploy Previews **None** (owner's dashboard screenshot, 7 September 2026) --
-> only `main` builds there. On 6 September 2026 every pull request in the
-> #74-#80 run carried a `Workers Builds: yallternative-checkout` check and no
-> Netlify check, which is the same fact seen from GitHub: the per-branch spend
-> that is left is this Worker's, and step 6 above is where it stops.
+> **Storefront and checkout now share Cloudflare Workers.** The static
+> storefront (`yallternative-site` in root `wrangler.toml`) serves static
+> assets for free and unlimited requests, deployed locally via `npm run deploy`
+> and automatically for `/admin` saves via `.github/workflows/cms-publish.yml`.
+> Netlify is retired and `netlify.toml` has been deleted. If Cloudflare Workers
+> Builds git integration remains enabled for `workers/`, keep step 6 above
+> configured (production branch `main` only, watch path `workers/*`).
 
 If anything in Cloudflare's dashboard doesn't match this (menu names
 move around), fall back to Option B.
@@ -408,7 +391,7 @@ backend) is paid-only and cannot be changed after the fact.
 
 Resend.com -> Domains -> Add Domain -> enter `yallternativeliving.com` -> add the
 DNS records it shows (a couple of TXT records, one MX) wherever this domain's DNS
-is managed (Netlify, since Step 2B of `docs/SETUP-GUIDE.md` pointed the
+is managed (Cloudflare DNS, since Step 2 of `docs/SETUP-GUIDE.md` pointed the
 nameservers there) -> click Verify.
 
 This is NOT optional. The Worker sends `from: gifts@yallternativeliving.com`, and
@@ -1136,8 +1119,8 @@ in case Stripe ever adds it; there is nothing to select for it in the Dashboard.
 ### 4b. Register the Square webhook
 
 Square Developer Dashboard -> your application -> Webhooks -> Subscriptions
--> Add subscription, with the SITE's URL (Netlify proxies `/api/*` to the
-Worker):
+-> Add subscription, with the SITE's URL (routed directly to
+`yallternative-checkout` via `yallternativeliving.com/api/*`):
 
 ```
 https://yallternativeliving.com/api/square-webhook
@@ -1216,33 +1199,26 @@ email within the hour of the save, not within seconds.
 
 Copy the signing secret (`whsec_…`) into `STRIPE_WEBHOOK_SECRET`.
 
-That URL goes through the Netlify proxy (`/api/*` -> the Worker, generated by
-`scripts/build-security-headers.js`). **The proxy must pass the raw body through
-unchanged**, because the signature is computed over the exact bytes; Netlify's
-proxying does not rewrite bodies, but this is the thing to suspect first if
-Stripe reports signature failures. The fallback is to register the workers.dev
-URL with Stripe directly:
-
-```
-https://yallternative-checkout.y-allternative-living.workers.dev/stripe-webhook
-```
-
-Note the missing `/api` in that form, the proxy's `:splat` drops the prefix, so
-the Worker's router accepts both spellings.
+That URL routes directly to `yallternative-checkout` via the Cloudflare Worker
+Route `yallternativeliving.com/api/*` (declared in `workers/wrangler.toml`,
+with `workers_dev = false` in production). Cloudflare passes the raw request
+body through unchanged so Stripe's webhook signature verifies over the exact
+bytes. (`routeOf()` in `workers/checkout.js` still accepts unprefixed paths like
+`/stripe-webhook` for backwards compatibility with older direct calls and unit
+tests.)
 
 Test mode first: run a real test-mode Checkout that buys a gift card, confirm the
 recipient email arrives with a `YALL-XXXX-XXXX-XXXX` code, check that code on the
 site's balance page, then spend it in a second test-mode Checkout and confirm the
 balance goes down.
 
-### 5. Clean up Netlify
+### 5. Retire the old Netlify site
 
-In Netlify's **Project configuration -> Environment variables**, delete the
-variables the retired functions used: `STRIPE_SECRET_KEY`,
-`STRIPE_WEBHOOK_SECRET`, `RESEND_API_KEY`, `RESTOCK_NOTIFY_EMAIL`,
-`RESTOCK_FROM_EMAIL`, `GIFT_CARD_FROM_EMAIL`, `FROM_EMAIL`. Nothing in the
-Netlify build reads them any more, and a live Stripe key sitting in a second
-provider's dashboard is a second place it can leak from.
+Once DNS has cut over to Cloudflare and live verification passes, delete any
+remaining environment variables (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`,
+`RESEND_API_KEY`, `RESTOCK_NOTIFY_EMAIL`, `RESTOCK_FROM_EMAIL`,
+`GIFT_CARD_FROM_EMAIL`, `FROM_EMAIL`) and disable/delete the old Netlify site
+so nothing stale or secret remains on a retired host.
 
 Delete the old Stripe webhook endpoint (if any legacy endpoint remains; the
 live webhook is `/api/stripe-webhook` in `workers/routes/stripe-webhook.js`)
@@ -1299,14 +1275,10 @@ To stand it up (from `workers/`):
    fine; alerts and order copies then go to the staging `ORDER_NOTIFY_EMAIL`)
    and `MAGIC_LINK_SECRET` (any 32+ random characters, different from
    production). Or `npx wrangler secret put NAME --env staging`.
-3. Point a preview site at it. `netlify.toml`'s `/api/*` proxy is generated
-   by `scripts/build-security-headers.js` from the production Worker URL, so a
-   branch deploy or deploy preview forwards to PRODUCTION unless told
-   otherwise. For a staging preview, set that script's Worker origin to the
-   staging URL in the branch being previewed (and `SITE_ORIGIN` in the
-   staging vars to the preview's URL, so the Worker's CORS check and its
-   catalogue reads agree), rebuild, and never merge that change to `main`.
-   Remember every branch deploy spends Netlify build credits (AGENTS.md).
+3. Point a staging storefront preview at it. Update `SITE_ORIGIN` in the
+   staging Worker vars to the staging `yallternative-site-staging` URL so the
+   Worker's CORS check and catalogue reads agree, and never merge temporary
+   staging origins to `main`.
 4. Optional D1: `npx wrangler d1 create yallternative-state-staging`, paste the
    id into the commented `[[env.staging.d1_databases]]` block, redeploy. The
    schema applies itself on the first webhook.
@@ -1346,14 +1318,11 @@ What is still true and worth knowing:
   abandons a checkout normally gets the money back immediately (Stripe sends
   `checkout.session.expired`); the alarm is the backstop for an event that never
   arrives.
-- **The IP a rate limit counts is the one Netlify reports.** Requests arrive
-  through the proxy, so `CF-Connecting-IP` is Netlify's edge address;
-  `clientIp()` (`workers/routes/http.js`) drops trailing `CF-Connecting-IP`
-  hops and uses the last non-Cloudflare `X-Forwarded-For` hop appended by
-  Netlify (falling back to `CF-Connecting-IP` when none remains). Nothing is
-  authorised by it, it only picks a counter bucket, and for direct traffic a
-  determined caller can still rotate buckets. Serving the Worker from a
-  Cloudflare route on the apex domain would fix it.
+- **Client IP rate-limit keying uses Cloudflare's edge header directly.**
+  `clientIp()` (`workers/routes/http.js`) directly trusts `CF-Connecting-IP`
+  (set by Cloudflare's edge, unforgeable with Netlify's proxy hop removed),
+  falling back to the last valid `X-Forwarded-For` entry only when
+  `CF-Connecting-IP` is absent (local unit tests / mocks), else `"unknown"`.
 - **Tax treatment is unchanged.** A redemption still reaches Stripe as a
   discount, so Stripe rates the reduced amount, while tax law generally treats a
   gift card as a payment method. The balance is real now; the tax shape is not

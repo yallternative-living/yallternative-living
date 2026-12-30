@@ -39,13 +39,13 @@ runs without installing Playwright browsers and still passes.
     race the parallel pool:
     1. `smoke-test.test.js` (spawns `scripts/smoke-test.js`, which runs the live site build),
     2. `m1-compilation-challenger.test.js` (calls `buildSiteData()` in-process),
-    3. `express-checkout.test.js` (mutates `content.json`, `_headers`, and `netlify.toml` in place while testing `build-security-headers.js`),
+    3. `express-checkout.test.js` (mutates `content.json`, `_headers`, and `_redirects` in place while testing `build-security-headers.js`),
     4. `build-site-data.test.js` (writes temporary draft product/journal files and calls `loadCatalog()`),
     5. `verify-pdp-metadata.js` (PDP OpenGraph/microdata assertions; run `node scripts/verify-pdp-metadata.js` for the live count), and
     6. `verify-build-reproducibility.js` (rebuilds the site five times and diffs every generated file).
   - `scripts/qa-check.js`: static assertions (run `node scripts/qa-check.js`
     for the live assertion count) covering links, images, JSON-LD, pricing,
-    CSP parity across `_headers` and `netlify.toml`, lockfile hygiene, and
+    Cloudflare `_headers` and `_redirects` rules, lockfile hygiene, and
     markup contracts.
 
   The two run independently and `npm test` exits non-zero if either fails. It
@@ -71,10 +71,11 @@ runs without installing Playwright browsers and still passes.
   `integration` logs (`--- <file> (<secs>s) ---`), update `SUITE_SECONDS`, and
   verify balance locally with `node scripts/integration-shards.test.js`.
   - `scripts/minified-build.browser.test.js` (ephemeral port): the only suite
-    that runs the bytes Netlify actually serves. During Netlify builds,
-    `scripts/minify-assets.js` minifies the shipped JS/CSS directories in place
-    (see [AGENTS.md](AGENTS.md#3-maintenance-scripts--verification-pipeline) for
-    the canonical minifier scope) and nothing it writes is committed, so every
+    that runs the minified bytes served from `dist/`. During builds
+    (`scripts/deploy-site.js`), `scripts/prepare-publish.js` copies allow-listed
+    assets into `dist/` and `scripts/minify-assets.js --root dist` minifies the
+    shipped JS/CSS inside `dist/` only (see [AGENTS.md](AGENTS.md#3-maintenance-scripts--verification-pipeline) for
+    the canonical minifier scope), never mutating the repo root, so every
     other suite exercises the readable source.
     This one copies the tree to a scratch directory, runs the real minifier
     there (`--root`), pins its contract (every owned file smaller and carrying
@@ -241,7 +242,7 @@ section is held to.
 
 - **`scripts/qa-check.js`** (run `node scripts/qa-check.js` for the live
   assertion count). For this feature:
-  CSP byte parity across `_headers` and `netlify.toml` with the Google Translate origins gone, zero
+  Cloudflare `_headers` CSP rules with the Google Translate origins gone, zero
   legacy Google Translate CSS, valid active dictionaries (`en` and `es`) with
   matching key sets, brand glossary validation (`assets/data/brand-glossary.json`),
   one `assets/js/locales/<code>.js` per active locale, a size ceiling
@@ -473,8 +474,9 @@ drops, by reason:
 - **The workflow has never executed.** `.github/workflows/search-enrich.yml` is
   unverified in CI: the `queue: max` concurrency, the rebase-and-retry push
   (originally designed when the retired `i18n-bot` also fired on `products.json`
-  pushes; `i18n-bot.yml` was retired on 2026-10-23), and whether Netlify's
-  webhook fires for a `GITHUB_TOKEN` push are all first-run questions. Run it
+  pushes; `i18n-bot.yml` was retired on 2026-10-23), and whether a bot push
+  triggers downstream deploys (Cloudflare Workers static assets are now deployed
+  explicitly via `npm run deploy` or `.github/workflows/cms-publish.yml`) are all first-run questions. Run it
   once with `dry_run: true` and read the artifact before trusting it.
 - **Search quality is not gated.** Nothing fails if the bot writes twelve words
   nobody would ever type. The gate is that it writes nothing dangerous.
@@ -695,7 +697,7 @@ green in a clean worktree at HEAD with these files added.
 
 ## What this one does NOT do
 
-- **It never edits her copy, and it never blocks a deploy.** Netlify does not
+- **It never edits her copy, and it never blocks a deploy.** Deploys do not
   wait on this workflow, the workflow never pushes, and the review step is
   `|| true`.
 - **It does not re-audit the catalogue.** Only what changed. The standing
@@ -1147,7 +1149,7 @@ WARNINGS for `auto.*` keys and hard failures for every other key. Rules 2 and 3
 stay hard for all keys.
 
 The case is real and happens on every product edit: the owner saves a blurb in
-the CMS, that commit lands on main, and Netlify builds it BEFORE the new
+the CMS, that commit lands on main, and the site builds it BEFORE the new
 translation lands. For that one deploy the old English is reachable nowhere and its
 digest is stale, both on the same key, and neither is anybody's mistake. Under
 the old gate that is a failed deploy and a failed-deploy email the owner cannot
@@ -1256,7 +1258,8 @@ touches a file the CMS writes, plus `workflow_dispatch` with a `dry_run` input
 that defaulted to true. The commit step was LAST, so a failing build, gate or test
 run after the translation step had written files aborted the job and the tree
 went away with the runner, there was no cleanup path to get wrong. No `[skip
-ci]` and no `[skip netlify]`: Netlify honours both and that push had to deploy.
+ci]` (and historically no `[skip netlify]`, now obsolete since Netlify is retired):
+the push had to run CI and deploy.
 
 Strings the checks refused were filed on ONE tracking issue, found by exact title
 and updated rather than duplicated: key, locale, the rule that fired, the
@@ -1279,16 +1282,8 @@ English.
    them as optimistic upper bounds and budget a human read of ja.
 5. Run it again with `dry_run` **false**. It commits and pushes as
    `github-actions[bot]`.
-6. **Verify Netlify actually deployed that commit**, this is the one link in
-   the chain that no GitHub documentation confirms. GitHub does not start a
-   _workflow run_ from a `GITHUB_TOKEN` push, and the open question is whether
-   the push _webhook_ still fires for third parties. The case that it does is
-   strong (GitHub enumerates its non-Actions suppressions one at a time and
-   spells out a Pages carve-out with no equivalent for webhooks; `GITHUB_TOKEN`
-   is not on the `push` webhook exclusion list; Netlify forum threads have users
-   reporting duplicate builds from Actions commit-backs) but it is circumstantial,
-   at roughly 90% confidence. Settle it empirically: GitHub → Settings →
-   Webhooks → the Netlify hook → Recent Deliveries, and look for a `push` with
-   `sender: github-actions[bot]`. If it did not fire, the fix is a Netlify build
-   hook called from the workflow's last step, five lines.
+6. **Verify the deploy actually served that commit** (historically this was a
+   Netlify webhook check; on Cloudflare Workers with Static Assets, deploys are
+   run explicitly by `scripts/deploy-site.js` or `cms-publish.yml` and verified
+   against `https://yallternativeliving.com/_version.txt`).
 7. Only after step 6 should anyone treat the pipeline as unattended.

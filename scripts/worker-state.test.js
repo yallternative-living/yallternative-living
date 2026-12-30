@@ -3156,54 +3156,34 @@ async function testEndToEndMoneyPath() {
 }
 
 /* ==========================================================================
-   15. The generated netlify.toml.
-
-   The four Netlify functions are deleted. Their paths must not 404 into the
-   SPA-ish void or, worse, keep working from a cached deploy: they answer 410
-   Gone, which is the only status that tells a stale client to stop asking.
+   15. Cloudflare Workers routing (replaced retired netlify.toml).
    ========================================================================== */
 
-function testNetlifyRedirects() {
-  console.log("\n15. netlify.toml (the retired functions, and the /api proxy)");
-  const toml = fs.readFileSync(path.join(ROOT, "netlify.toml"), "utf8");
+function testCloudflareRouting() {
+  console.log("\n15. Cloudflare routing (wrangler.toml, workers/wrangler.toml, _redirects)");
+  const workerWrangler = fs.readFileSync(path.join(ROOT, "workers/wrangler.toml"), "utf8");
+  const rootWrangler = fs.readFileSync(path.join(ROOT, "wrangler.toml"), "utf8");
+  const redirects = fs.readFileSync(path.join(ROOT, "_redirects"), "utf8");
 
-  const blocks = toml.split("[[redirects]]").slice(1);
-  const rules = blocks.map((block) => ({
-    from: (/from\s*=\s*"([^"]+)"/.exec(block) || [])[1],
-    to: (/to\s*=\s*"([^"]+)"/.exec(block) || [])[1],
-    status: Number((/status\s*=\s*(\d+)/.exec(block) || [])[1])
-  }));
-
-  /* Netlify reserves the /.netlify/functions/ prefix and rejects redirect
-     rules on it at deploy time ("4 invalid redirect rules"), so the retired
-     function URLs get no rule at all: a deleted function answers 404 on its
-     own, and nothing in assets/js references those paths any more. */
-  for (const legacy of [
-    "/.netlify/functions/gift-card-balance",
-    "/.netlify/functions/redeem-points",
-    "/.netlify/functions/fulfill-gift-card",
-    "/.netlify/functions/submit-restock"
-  ]) {
-    const rule = rules.find((r) => r.from === legacy);
-    assert(!rule, `netlify.toml carries no (rejected) redirect rule for ${legacy}`);
+  assert(!fs.existsSync(path.join(ROOT, "netlify.toml")), "retired netlify.toml is removed");
+  assert(
+    /pattern\s*=\s*"yallternativeliving\.com\/api\/\*"/.test(workerWrangler),
+    "workers/wrangler.toml attaches yallternativeliving.com/api/* directly"
+  );
+  assert(
+    /compatibility_flags\s*=\s*\[[^\]]*"global_fetch_strictly_public"/.test(workerWrangler),
+    'workers/wrangler.toml enables compatibility_flags = ["global_fetch_strictly_public"]'
+  );
+  const rwfMatch = /^\s*run_worker_first\s*=\s*\[([^\]]*)\]/m.exec(rootWrangler);
+  const rwf = rwfMatch ? rwfMatch[1] : "";
+  for (const route of ["/porch-light/*", "/404", "/404.html"]) {
+    assert(rwf.includes(`"${route}"`), `root wrangler.toml run_worker_first covers ${route}`);
   }
   assert(
-    !fs.existsSync(path.join(ROOT, "netlify", "functions", "gift-card-balance.js")),
-    "the retired Netlify Function source is gone"
+    !redirects.includes("/.netlify/functions/"),
+    "_redirects carries no /.netlify/functions/* rules"
   );
-
-  const proxy = rules.find((r) => r.from === "/api/*");
-  assert(Boolean(proxy), "netlify.toml proxies the whole /api/* surface to the Worker");
-  eq(proxy && proxy.status, 200, "the proxy is a proxy (200), not a cross-origin redirect");
-  assert(
-    Boolean(proxy) && /^https:\/\/[^/]+\.workers\.dev\/:splat$/.test(proxy.to),
-    "the proxy forwards the path with :splat, so every route reaches the Worker"
-  );
-  assert(
-    rules.findIndex((r) => r.from === "/api/*") < rules.findIndex((r) => r.from === "/scripts/*"),
-    "the proxy is matched before the blocked-path rules, as Netlify takes the first match"
-  );
-
+  assert(!/^\/admin\/\*/m.test(redirects), "_redirects carries no /admin/* block rule");
   assert(
     !fs.existsSync(path.join(ROOT, "netlify", "functions")),
     "netlify/functions is gone -- the money path is one Worker now"
@@ -3949,7 +3929,7 @@ async function testSharedStripeOrderHelpers() {
   await testOrderStatusRoute();
   await testRestockRoute();
   await testEndToEndMoneyPath();
-  testNetlifyRedirects();
+  testCloudflareRouting();
   await testMultiCardWebhookLifecycle(makeDb);
   await testAtomicPromoRedemption(makeDb);
   await testStateDocsSync();

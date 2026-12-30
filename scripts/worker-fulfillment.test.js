@@ -1477,7 +1477,7 @@ async function main() {
   const adminCsp =
     (headers.split("/admin/*")[1] || "")
       .split("\n")
-      .find((l) => /Content-Security-Policy/.test(l)) || "";
+      .find((l) => /^\s*Content-Security-Policy:\s*/.test(l)) || "";
   assert(
     /script-src 'self'/.test(adminCsp),
     "/admin/* CSP allows same-origin scripts (fulfillment.js)"

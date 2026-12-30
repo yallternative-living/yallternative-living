@@ -1685,7 +1685,7 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
   const cmsLabelsPath = "admin/cms-labels.js";
   const cmsAuthWranglerPath = "cms-auth/wrangler.toml";
   const minifyAssetsPath = "scripts/minify-assets.js";
-  const netlifyTomlPath = "netlify.toml";
+  const redirectsPath = "_redirects";
   const checkoutWorkerPath = "workers/checkout.js";
 
   const doc = readRel(root, docPath, { fail });
@@ -1703,7 +1703,7 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
   const cmsLabelsSrc = readRel(root, cmsLabelsPath, { fail });
   const cmsAuthWranglerSrc = readRel(root, cmsAuthWranglerPath, { fail });
   const minifyAssetsSrc = readRel(root, minifyAssetsPath, { fail });
-  const netlifyTomlSrc = readRel(root, netlifyTomlPath, { fail });
+  const redirectsSrc = readRel(root, redirectsPath, { fail });
   const checkoutWorkerSrc = readRel(root, checkoutWorkerPath, { fail });
   if (
     doc === null ||
@@ -1721,7 +1721,7 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
     cmsLabelsSrc === null ||
     cmsAuthWranglerSrc === null ||
     minifyAssetsSrc === null ||
-    netlifyTomlSrc === null ||
+    redirectsSrc === null ||
     checkoutWorkerSrc === null
   ) {
     return;
@@ -1898,15 +1898,11 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
     return;
   }
 
-  // Non-vacuous extraction of canonical / redirect from netlify.toml
-  if (
-    !/\[\[redirects\]\][\s\S]{0,120}?from\s*=\s*["']\/index\.html["'][\s\S]{0,120}?to\s*=\s*["']\/["'][\s\S]{0,120}?status\s*=\s*301\b/.test(
-      netlifyTomlSrc
-    )
-  ) {
+  // Non-vacuous extraction of canonical / redirect from _redirects
+  if (!/^\/index\.html\s+\/\s+301$/m.test(redirectsSrc)) {
     fail(
-      `Development guide parity (${netlifyTomlPath} -> ${docPath})`,
-      `could not locate 301 redirect from "/index.html" to "/" in ${netlifyTomlPath}`
+      `Development guide parity (${redirectsPath} -> ${docPath})`,
+      `could not locate 301 redirect from "/index.html" to "/" in ${redirectsPath}`
     );
     return;
   }
@@ -1959,7 +1955,7 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
   }
   if (!section5 || !section6) {
     fail(
-      `Development guide parity (${netlifyTomlPath} -> ${docPath})`,
+      `Development guide parity (${redirectsPath} -> ${docPath})`,
       `could not locate Section 5 or Section 6 in ${docPath}`
     );
     return;
@@ -2277,19 +2273,19 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
     foundFailure = true;
   }
 
-  // 14) Canonical / home links in Sections 5 & 6 (netlify.toml)
+  // 14) Canonical / home links in Sections 5 & 6 (_redirects)
   const staleHeaderHrefMatch = /\bhref=["']\/?index\.html["']/i.exec(section5);
   if (staleHeaderHrefMatch) {
     fail(
-      `Development guide parity (${netlifyTomlPath} -> ${docPath})`,
-      `stale link "${staleHeaderHrefMatch[0]}" in ${docPath} Section 5 contradicts canonical "/" redirect in ${netlifyTomlPath}`
+      `Development guide parity (${redirectsPath} -> ${docPath})`,
+      `stale link "${staleHeaderHrefMatch[0]}" in ${docPath} Section 5 contradicts canonical "/" redirect in ${redirectsPath}`
     );
     foundFailure = true;
   }
   if (!/\bhref=["']\/["']/.test(section5)) {
     fail(
-      `Development guide parity (${netlifyTomlPath} -> ${docPath})`,
-      `missing canonical href="/" home link in ${docPath} Section 5 required by ${netlifyTomlPath}`
+      `Development guide parity (${redirectsPath} -> ${docPath})`,
+      `missing canonical href="/" home link in ${docPath} Section 5 required by ${redirectsPath}`
     );
     foundFailure = true;
   }
@@ -2297,15 +2293,15 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
   const staleFooterPathMatch = /\(\s*`?\/index\.html`?\s*,/i.exec(section6Norm);
   if (staleFooterPathMatch) {
     fail(
-      `Development guide parity (${netlifyTomlPath} -> ${docPath})`,
-      `stale footer path "${staleFooterPathMatch[0]}" in ${docPath} Section 6 contradicts canonical "/" redirect in ${netlifyTomlPath}`
+      `Development guide parity (${redirectsPath} -> ${docPath})`,
+      `stale footer path "${staleFooterPathMatch[0]}" in ${docPath} Section 6 contradicts canonical "/" redirect in ${redirectsPath}`
     );
     foundFailure = true;
   }
   if (!/\(\s*`\/`\s*,/.test(section6Norm)) {
     fail(
-      `Development guide parity (${netlifyTomlPath} -> ${docPath})`,
-      `missing canonical \`/\` root-absolute link example in ${docPath} Section 6 required by ${netlifyTomlPath}`
+      `Development guide parity (${redirectsPath} -> ${docPath})`,
+      `missing canonical \`/\` root-absolute link example in ${docPath} Section 6 required by ${redirectsPath}`
     );
     foundFailure = true;
   }
@@ -5125,24 +5121,25 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
 }
 
 /**
- * 27. Netlify build and minifier parity: verifies that `AGENTS.md` documents
+ * 27. Cloudflare build and minifier parity: verifies that `AGENTS.md` documents
  *     every `JS_DIRS` and `CSS_DIRS` directory from `scripts/minify-assets.js`
- *     (including `admin`), states that `scripts/minify-assets.js` runs in place
- *     before `scripts/prepare-publish.js` copies into `dist/` (matching
- *     `netlify.toml` `[build] command`), and matches the exact `[build] ignore`
- *     excluded path list and count in `netlify.toml`.
+ *     (including `admin`), states that `scripts/minify-assets.js` runs on
+ *     `dist/` after `scripts/prepare-publish.js` (matching
+ *     `scripts/deploy-site.js` and `wrangler.toml`).
  *
  *     Reads ONLY code/config/docs (never live CMS JSON under assets/data/).
  */
 function checkNetlifyBuildAndMinifierParity(root, { ok, fail }) {
   const docPath = "AGENTS.md";
   const minifyPath = "scripts/minify-assets.js";
-  const netlifyPath = "netlify.toml";
+  const wranglerPath = "wrangler.toml";
+  const deploySitePath = "scripts/deploy-site.js";
 
   const doc = readRel(root, docPath, { fail });
   const minifySrc = readRel(root, minifyPath, { fail });
-  const netlifySrc = readRel(root, netlifyPath, { fail });
-  if (doc === null || minifySrc === null || netlifySrc === null) return;
+  const wranglerSrc = readRel(root, wranglerPath, { fail });
+  const deploySiteSrc = readRel(root, deploySitePath, { fail });
+  if (doc === null || minifySrc === null || wranglerSrc === null || deploySiteSrc === null) return;
 
   // 1) Non-vacuous extraction of JS_DIRS and CSS_DIRS from scripts/minify-assets.js
   function extractStringArray(src, varName) {
@@ -5154,7 +5151,7 @@ function checkNetlifyBuildAndMinifierParity(root, { ok, fail }) {
   const jsDirs = extractStringArray(minifySrc, "JS_DIRS");
   if (jsDirs.length === 0) {
     fail(
-      `Netlify build & minifier parity (${minifyPath} -> ${docPath})`,
+      `Cloudflare build & minifier parity (${minifyPath} -> ${docPath})`,
       `could not extract non-empty JS_DIRS array from ${minifyPath}`
     );
     return;
@@ -5162,47 +5159,29 @@ function checkNetlifyBuildAndMinifierParity(root, { ok, fail }) {
   const cssDirs = extractStringArray(minifySrc, "CSS_DIRS");
   if (cssDirs.length === 0) {
     fail(
-      `Netlify build & minifier parity (${minifyPath} -> ${docPath})`,
+      `Cloudflare build & minifier parity (${minifyPath} -> ${docPath})`,
       `could not extract non-empty CSS_DIRS array from ${minifyPath}`
     );
     return;
   }
 
-  // 2) Non-vacuous extraction of pre-publish command order from netlify.toml
-  const cmdMatch = /^\s*command\s*=\s*"([^"]+)"/m.exec(netlifySrc);
-  if (!cmdMatch) {
+  // 2) Verify wrangler.toml publishes ./dist
+  if (!/^\s*directory\s*=\s*"\.\/dist"/m.test(wranglerSrc)) {
     fail(
-      `Netlify build & minifier parity (${netlifyPath} -> ${docPath})`,
-      `could not extract [build] command from ${netlifyPath}`
-    );
-    return;
-  }
-  const buildCmd = cmdMatch[1];
-  const minifyIdx = buildCmd.indexOf("scripts/minify-assets.js");
-  const prepareIdx = buildCmd.indexOf("scripts/prepare-publish.js");
-  if (minifyIdx === -1 || prepareIdx === -1 || minifyIdx > prepareIdx) {
-    fail(
-      `Netlify build & minifier parity (${netlifyPath} -> ${docPath})`,
-      `could not verify scripts/minify-assets.js runs before scripts/prepare-publish.js in ${netlifyPath} [build] command`
+      `Cloudflare build & minifier parity (${wranglerPath} -> ${docPath})`,
+      `could not verify assets directory = "./dist" in ${wranglerPath}`
     );
     return;
   }
 
-  // 3) Non-vacuous extraction of [build] ignore exclude pathspecs from netlify.toml
-  const ignoreMatch = /^\s*ignore\s*=\s*"([^"]+)"/m.exec(netlifySrc);
-  if (!ignoreMatch) {
+  // 3) Non-vacuous extraction of prepare-publish -> minify-assets --root order from scripts/deploy-site.js
+  const prepIdx = deploySiteSrc.indexOf("scripts/prepare-publish.js");
+  const minIdx = deploySiteSrc.indexOf("scripts/minify-assets.js");
+  const hasRootFlag = /"scripts\/minify-assets\.js"\s*,\s*"--root"/.test(deploySiteSrc);
+  if (prepIdx === -1 || minIdx === -1 || prepIdx > minIdx || !hasRootFlag) {
     fail(
-      `Netlify build & minifier parity (${netlifyPath} -> ${docPath})`,
-      `could not extract [build] ignore from ${netlifyPath}`
-    );
-    return;
-  }
-  const excludeTokenRe = /'(:(?:\([^)]*exclude[^)]*\))[^']+)'/g;
-  const liveIgnoreTokens = [...ignoreMatch[1].matchAll(excludeTokenRe)].map((m) => m[1]);
-  if (liveIgnoreTokens.length === 0) {
-    fail(
-      `Netlify build & minifier parity (${netlifyPath} -> ${docPath})`,
-      `could not extract any :(...exclude)... tokens from [build] ignore in ${netlifyPath}`
+      `Cloudflare build & minifier parity (${deploySitePath} -> ${docPath})`,
+      `could not verify scripts/prepare-publish.js runs before scripts/minify-assets.js --root in ${deploySitePath}`
     );
     return;
   }
@@ -5221,7 +5200,7 @@ function checkNetlifyBuildAndMinifierParity(root, { ok, fail }) {
   }
   if (missingGlobs.length) {
     fail(
-      `Netlify build & minifier parity (${minifyPath} -> ${docPath})`,
+      `Cloudflare build & minifier parity (${minifyPath} -> ${docPath})`,
       `missing minification scope token(s) ${missingGlobs.join(", ")} in ${docPath} (JS_DIRS/CSS_DIRS in ${minifyPath})`
     );
     foundFailure = true;
@@ -5241,82 +5220,30 @@ function checkNetlifyBuildAndMinifierParity(root, { ok, fail }) {
     }
     if (rowMissing.length) {
       fail(
-        `Netlify build & minifier parity (${minifyPath} -> ${docPath})`,
+        `Cloudflare build & minifier parity (${minifyPath} -> ${docPath})`,
         `npm run minify table row in ${docPath} is missing ${rowMissing.join(", ")} (JS_DIRS/CSS_DIRS in ${minifyPath})`
       );
       foundFailure = true;
     }
   }
 
-  // Check B: In-place minification order (must not claim minification runs inside dist/ or publish directory)
-  const staleInsideDistRe =
-    /(?:rewrites|minif(?:y|ies))\b[^\n]{0,260}\binside\s+(?:the\s+publish\s+directory|`?dist\/?`?)/i;
-  const staleInsideMatch = staleInsideDistRe.exec(doc);
-  if (staleInsideMatch) {
-    fail(
-      `Netlify build & minifier parity (${netlifyPath}, ${minifyPath} -> ${docPath})`,
-      `stale claim "${staleInsideMatch[0]}" in ${docPath} contradicts ${minifyPath} running in place before scripts/prepare-publish.js in ${netlifyPath}`
-    );
-    foundFailure = true;
-  }
+  // Check B: Minification runs on dist/ AFTER prepare-publish.js (must not claim in-place before prepare-publish)
   if (
-    !/(?:scripts\/minify-assets\.js|Minifies)\b[^\n]{0,260}\bbefore\s+`?scripts\/prepare-publish\.js`?/i.test(
+    !/(?:scripts\/minify-assets\.js|minif(?:y|ies))\b[^\n]{0,260}\b(?:after\s+`?scripts\/prepare-publish\.js`?|on\s+`?dist\/?`?)/i.test(
       doc
     )
   ) {
     fail(
-      `Netlify build & minifier parity (${netlifyPath} -> ${docPath})`,
-      `${docPath} must document that scripts/minify-assets.js runs before scripts/prepare-publish.js (matching ${netlifyPath})`
+      `Cloudflare build & minifier parity (${deploySitePath} -> ${docPath})`,
+      `${docPath} must document that scripts/minify-assets.js runs on dist/ after scripts/prepare-publish.js (matching ${deploySitePath})`
     );
     foundFailure = true;
-  }
-
-  // Check C: [build] ignore excluded path list and count in AGENTS.md
-  const docIgnoreTokens = [...doc.matchAll(excludeTokenRe)].map((m) => m[1]);
-  const liveSet = new Set(liveIgnoreTokens);
-  const docSet = new Set(docIgnoreTokens);
-
-  const missingIgnore = liveIgnoreTokens.filter((tok) => !docSet.has(tok));
-  if (missingIgnore.length) {
-    fail(
-      `Netlify build & minifier parity (${netlifyPath} -> ${docPath})`,
-      `missing [build] ignore token(s) ${missingIgnore.join(", ")} in ${docPath} (live list in ${netlifyPath})`
-    );
-    foundFailure = true;
-  }
-  const extraIgnore = [...docSet].filter((tok) => !liveSet.has(tok));
-  if (extraIgnore.length) {
-    fail(
-      `Netlify build & minifier parity (${netlifyPath} -> ${docPath})`,
-      `stale [build] ignore token(s) ${extraIgnore.join(", ")} in ${docPath} not present in ${netlifyPath}`
-    );
-    foundFailure = true;
-  }
-
-  const countMatches = [...doc.matchAll(/\b(\d+)\s+excluded\s+paths\b/g)];
-  if (countMatches.length === 0) {
-    fail(
-      `Netlify build & minifier parity (${netlifyPath} -> ${docPath})`,
-      `missing "${liveIgnoreTokens.length} excluded paths" count in ${docPath} (live list in ${netlifyPath})`
-    );
-    foundFailure = true;
-  } else {
-    const staleCounts = countMatches
-      .map((m) => Number(m[1]))
-      .filter((n) => n !== liveIgnoreTokens.length);
-    if (staleCounts.length) {
-      fail(
-        `Netlify build & minifier parity (${netlifyPath} -> ${docPath})`,
-        `stale count "${staleCounts.join(", ")} excluded paths" in ${docPath} disagrees with ${liveIgnoreTokens.length} excluded paths in ${netlifyPath}`
-      );
-      foundFailure = true;
-    }
   }
 
   if (foundFailure) return;
 
   ok(
-    `Netlify build & minifier parity: ${docPath} matches JS_DIRS (${jsDirs.length}), CSS_DIRS (${cssDirs.length}) in ${minifyPath}, pre-publish order, and ${liveIgnoreTokens.length} [build] ignore paths in ${netlifyPath}`
+    `Cloudflare build & minifier parity: ${docPath} matches JS_DIRS (${jsDirs.length}), CSS_DIRS (${cssDirs.length}) in ${minifyPath}, ${wranglerPath}, and prepare-publish -> minify-assets --root order in ${deploySitePath}`
   );
 }
 
@@ -5625,7 +5552,7 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     return;
   }
 
-  // 4) clientIp() last non-Cloudflare X-Forwarded-For hop
+  // 4) clientIp() trusts CF-Connecting-IP directly, with X-Forwarded-For fallback
   const clientIpMatch = /\bexport\s+function\s+clientIp\s*\([^)]*\)\s*\{/.exec(httpSrc);
   const clientIpBody = clientIpMatch
     ? extractBalancedBlock(httpSrc, clientIpMatch.index + clientIpMatch[0].length - 1, "{", "}")
@@ -5633,13 +5560,14 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
   if (
     !clientIpBody ||
     !/CF-Connecting-IP/.test(clientIpBody) ||
+    !/if\s*\(\s*direct\s*\)\s*return\s+direct/.test(clientIpBody) ||
+    /hops\.pop\(\)/.test(clientIpBody) ||
     !/X-Forwarded-For/.test(clientIpBody) ||
-    !/hops\.pop\(\)/.test(clientIpBody) ||
     !/return\s+hops\[hops\.length\s*-\s*1\]/.test(clientIpBody)
   ) {
     fail(
       `Worker runtime contract parity (${httpPath} -> ${stateLayerDocPath})`,
-      `could not verify last non-Cloudflare X-Forwarded-For hop logic in clientIp() in ${httpPath}`
+      `could not verify direct CF-Connecting-IP return (no hops.pop()) with X-Forwarded-For fallback in clientIp() in ${httpPath}`
     );
     return;
   }
@@ -5985,7 +5913,7 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     foundFailure = true;
   }
 
-  // E) clientIp() last non-Cloudflare X-Forwarded-For hop
+  // E) clientIp() trusts CF-Connecting-IP directly
   for (const [docPath, docText] of [
     [stateLayerDocPath, stateLayerDoc],
     [workersDocPath, workersDoc]
@@ -5997,10 +5925,17 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
       );
       foundFailure = true;
     }
-    if (!/last\s+non-Cloudflare\s+`?X-Forwarded-For`?\s+hop/i.test(docText)) {
+    if (/last\s+non-Cloudflare\s+`?X-Forwarded-For`?\s+hop/i.test(docText)) {
       fail(
         `Worker runtime contract parity (${httpPath} -> ${docPath})`,
-        `missing "last non-Cloudflare X-Forwarded-For hop" contract in ${docPath}`
+        `stale clientIp() claim "last non-Cloudflare X-Forwarded-For hop" in ${docPath}`
+      );
+      foundFailure = true;
+    }
+    if (!/CF-Connecting-IP/.test(docText)) {
+      fail(
+        `Worker runtime contract parity (${httpPath} -> ${docPath})`,
+        `missing direct CF-Connecting-IP clientIp() contract in ${docPath}`
       );
       foundFailure = true;
     }
@@ -6996,7 +6931,8 @@ function checkCmsAndReadmeDocsParity(root, { ok, fail }) {
   const editingPath = "docs/EDITING-GUIDE.md";
   const publishYmlPath = ".github/workflows/cms-publish.yml";
   const configPath = "admin/config.yml";
-  const netlifyPath = "netlify.toml";
+  const preparePublishPath = "scripts/prepare-publish.js";
+  const redirectsPath = "_redirects";
   const indexPath = "index.html";
   const pkgPath = "package.json";
   const syncSveltiaPath = "scripts/sync-sveltia.js";
@@ -7009,7 +6945,8 @@ function checkCmsAndReadmeDocsParity(root, { ok, fail }) {
   const editingDoc = readRel(root, editingPath, { fail });
   const publishYml = readRel(root, publishYmlPath, { fail });
   const configYml = readRel(root, configPath, { fail });
-  const netlifyToml = readRel(root, netlifyPath, { fail });
+  const preparePublishSrc = readRel(root, preparePublishPath, { fail });
+  const redirectsSrc = readRel(root, redirectsPath, { fail });
   const indexHtml = readRel(root, indexPath, { fail });
   const pkgRaw = readRel(root, pkgPath, { fail });
   const syncSveltiaSrc = readRel(root, syncSveltiaPath, { fail });
@@ -7023,7 +6960,8 @@ function checkCmsAndReadmeDocsParity(root, { ok, fail }) {
     editingDoc === null ||
     publishYml === null ||
     configYml === null ||
-    netlifyToml === null ||
+    preparePublishSrc === null ||
+    redirectsSrc === null ||
     indexHtml === null ||
     pkgRaw === null ||
     syncSveltiaSrc === null ||
@@ -7106,24 +7044,29 @@ function checkCmsAndReadmeDocsParity(root, { ok, fail }) {
     }
   }
 
-  // --- 2) Journal disabled status (netlify.toml + index.html -> README.md, docs/DEVELOPMENT.md) ---
-  const journal404Routes = ["/journal.html", "/feed.xml", "/journal/*"];
-  const redirectBlocks = netlifyToml.split("[[redirects]]").slice(1);
-  const missingJournal404Routes = journal404Routes.filter((route) => {
-    return !redirectBlocks.some(
-      (block) =>
-        block.includes(`from = "${route}"`) &&
-        /\bstatus\s*=\s*404\b/.test(block) &&
-        /\bforce\s*=\s*true\b/.test(block)
-    );
-  });
+  // --- 2) Journal disabled status (scripts/prepare-publish.js + _redirects + index.html -> README.md, docs/DEVELOPMENT.md) ---
+  const journalGateMatch = /\bconst\s+JOURNAL_GATED_ENTRIES\s*=\s*\[([^\]]*)\]/.exec(
+    preparePublishSrc
+  );
+  const gatedEntries = journalGateMatch
+    ? [...journalGateMatch[1].matchAll(/["']([^"']+)["']/g)].map((m) => m[1])
+    : [];
+  const expectedJournalEntries = ["journal", "journal.html", "feed.xml"];
+  const missingJournalEntries = expectedJournalEntries.filter((e) => !gatedEntries.includes(e));
+  const hasJournalRedirectInFile = /^\/journal(\/|\s)/m.test(redirectsSrc);
   const emptyJournalNavSlot = "<!--YL:nav.journal--><!--/YL:nav.journal-->";
   const hasEmptyIndexNavSlot = indexHtml.includes(emptyJournalNavSlot);
 
-  if (missingJournal404Routes.length > 0) {
+  if (missingJournalEntries.length > 0) {
     fail(
-      `CMS & README docs parity (${netlifyPath} -> ${readmePath}, ${devPath})`,
-      `could not verify forced HTTP 404 redirect(s) for ${missingJournal404Routes.join(", ")} in ${netlifyPath}`
+      `CMS & README docs parity (${preparePublishPath} -> ${readmePath}, ${devPath})`,
+      `could not verify JOURNAL_GATED_ENTRIES includes ${missingJournalEntries.join(", ")} in ${preparePublishPath}`
+    );
+    hadFailure = true;
+  } else if (hasJournalRedirectInFile) {
+    fail(
+      `CMS & README docs parity (${redirectsPath} -> ${readmePath}, ${devPath})`,
+      `found /journal redirect rule in ${redirectsPath} while Journal is disabled`
     );
     hadFailure = true;
   } else if (!hasEmptyIndexNavSlot) {
@@ -7138,14 +7081,14 @@ function checkCmsAndReadmeDocsParity(root, { ok, fail }) {
       .find((line) => /^\s*-\s+\*\*Journal\b/.test(line));
     if (!readmeJournalLine) {
       fail(
-        `CMS & README docs parity (${netlifyPath} -> ${readmePath})`,
+        `CMS & README docs parity (${preparePublishPath} -> ${readmePath})`,
         `could not locate Journal dashboard bullet in ${readmePath}`
       );
       hadFailure = true;
     } else if (!/\bdisabled\b/i.test(readmeJournalLine) || !/\b404\b/.test(readmeJournalLine)) {
       fail(
-        `CMS & README docs parity (${netlifyPath} -> ${readmePath})`,
-        `Journal bullet in ${readmePath} must state that Journal is currently disabled and returns 404 (source: ${netlifyPath})`
+        `CMS & README docs parity (${preparePublishPath} -> ${readmePath})`,
+        `Journal bullet in ${readmePath} must state that Journal is currently disabled and returns 404 (source: ${preparePublishPath})`
       );
       hadFailure = true;
     }
@@ -7157,22 +7100,22 @@ function checkCmsAndReadmeDocsParity(root, { ok, fail }) {
     );
     if (!fileStructureSection) {
       fail(
-        `CMS & README docs parity (${netlifyPath} -> ${devPath})`,
+        `CMS & README docs parity (${preparePublishPath} -> ${devPath})`,
         `could not locate Section 2 (File structure) in ${devPath}`
       );
       hadFailure = true;
     } else {
       if (fileStructureSection.includes("plus generated products/*.html and journal/*.html")) {
         fail(
-          `CMS & README docs parity (${netlifyPath} -> ${devPath})`,
-          `stale unqualified "plus generated products/*.html and journal/*.html" in Section 2 of ${devPath} contradicts forced 404 redirects in ${netlifyPath}`
+          `CMS & README docs parity (${preparePublishPath} -> ${devPath})`,
+          `stale unqualified "plus generated products/*.html and journal/*.html" in Section 2 of ${devPath} contradicts JOURNAL_GATED_ENTRIES in ${preparePublishPath}`
         );
         hadFailure = true;
       }
       if (fileStructureSection.includes("Journal index (+ generated journal/*.html post pages)")) {
         fail(
-          `CMS & README docs parity (${netlifyPath} -> ${devPath})`,
-          `stale active Journal index entry in Section 2 of ${devPath} contradicts forced 404 redirects in ${netlifyPath}`
+          `CMS & README docs parity (${preparePublishPath} -> ${devPath})`,
+          `stale active Journal index entry in Section 2 of ${devPath} contradicts JOURNAL_GATED_ENTRIES in ${preparePublishPath}`
         );
         hadFailure = true;
       }
@@ -7188,8 +7131,8 @@ function checkCmsAndReadmeDocsParity(root, { ok, fail }) {
         !/\b404\b/.test(devJournalHtmlLine)
       ) {
         fail(
-          `CMS & README docs parity (${netlifyPath} -> ${devPath})`,
-          `journal.html entry in Section 2 of ${devPath} must note Journal is currently disabled and returns 404 (source: ${netlifyPath})`
+          `CMS & README docs parity (${preparePublishPath} -> ${devPath})`,
+          `journal.html entry in Section 2 of ${devPath} must note Journal is currently disabled and returns 404 (source: ${preparePublishPath})`
         );
         hadFailure = true;
       }
@@ -7199,8 +7142,8 @@ function checkCmsAndReadmeDocsParity(root, { ok, fail }) {
         !/\b404\b/.test(devJournalGlobLine)
       ) {
         fail(
-          `CMS & README docs parity (${netlifyPath} -> ${devPath})`,
-          `journal/*.html entry in Section 2 of ${devPath} must note Journal is currently disabled and returns 404 (source: ${netlifyPath})`
+          `CMS & README docs parity (${preparePublishPath} -> ${devPath})`,
+          `journal/*.html entry in Section 2 of ${devPath} must note Journal is currently disabled and returns 404 (source: ${preparePublishPath})`
         );
         hadFailure = true;
       }
@@ -7236,7 +7179,7 @@ function checkCmsAndReadmeDocsParity(root, { ok, fail }) {
     pkg.devDependencies && typeof pkg.devDependencies["@sveltia/cms"] === "string"
       ? pkg.devDependencies["@sveltia/cms"]
       : "";
-  const syncTargets = ["admin/index.html", "admin/config.yml", "_headers", "netlify.toml"];
+  const syncTargets = ["admin/index.html", "admin/config.yml", "_headers"];
   const missingSyncTargets = syncTargets.filter((t) => !syncSveltiaSrc.includes(t));
 
   if (!hasObjectPublishMode) {
