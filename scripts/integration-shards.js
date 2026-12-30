@@ -106,6 +106,7 @@ const SUITE_SECONDS = {
   "recently-viewed.browser.test.js": 10,
   "recently-viewed-cta-wrap.browser.test.js": 10,
   "per-size-stock.browser.test.js": 9,
+  "service-worker-offline.browser.test.js": 8,
   "shop-pdp-live-audit.browser.test.js": 9,
   "admin-help-mobile-ergonomics.browser.test.js": 8,
   "free-salve-promo.browser.test.js": 8,
