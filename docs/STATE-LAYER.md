@@ -152,7 +152,7 @@ shares these architectural guarantees:
   unknown paths return a JSON 404.
 - **Proxy path normalization:** Netlify proxies `/api/*` to the Worker with
   `:splat`, which **drops the `/api` prefix** (`/api/order-status` arrives as
-  `/order-status`). `routeOf()` in `workers/checkout.js` accepts both spellings
+  `/order-status`). `routeOf()` in `workers/checkout-internals.js` accepts both spellings
   so the same build works behind the proxy or on a Cloudflare route.
 
 Key security and privacy invariants across the routes:

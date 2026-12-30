@@ -120,7 +120,8 @@ const liveChecks = [
   ["Local QA & git hooks parity", docParity.checkLocalQaAndHooksParity],
   ["CMS & README docs parity", docParity.checkCmsAndReadmeDocsParity],
   ["Worker & Stripe docs parity", docParity.checkWorkerStripeDocsParity],
-  ["Frontend module and test stack parity", docParity.checkFrontendModuleAndTestStackParity]
+  ["Frontend module and test stack parity", docParity.checkFrontendModuleAndTestStackParity],
+  ["Checkout module attribution parity", docParity.checkCheckoutModuleAttributionParity]
 ];
 
 liveChecks.forEach(([name, checkFn]) => {
@@ -4470,7 +4471,235 @@ test("checkFrontendModuleAndTestStackParity passes on clean fixture and catches 
   });
 });
 
-test("node scripts/qa-check.js --hygiene-only runs all 34 parity checks and exits 0", () => {
+test("checkCheckoutModuleAttributionParity passes on clean fixture and catches doc drift, stale size, and vacuous extraction", () => {
+  function seedCheckoutAttributionFixture(dir) {
+    copyRel(dir, "workers/checkout-internals.js");
+    copyRel(dir, "workers/routes/stripe-webhook.js");
+    copyRel(dir, "workers/README.md");
+    copyRel(dir, "docs/STATE-LAYER.md");
+    copyRel(dir, "docs/DEVELOPMENT.md");
+  }
+
+  // Clean fixture passes
+  withTempDir((dir) => {
+    seedCheckoutAttributionFixture(dir);
+    const c = makeCollector();
+    docParity.checkCheckoutModuleAttributionParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "unexpected failures: " + c.fails.join("; "));
+    assert.strictEqual(c.oks.length, 1, "expected 1 ok");
+  });
+
+  // Negative drift cases
+  const docDriftCases = [
+    {
+      name: "stale ~211 KiB size claim in workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) =>
+        s.replace(
+          "`npx wrangler deploy --dry-run` builds it clean (`workers/checkout.js`",
+          "`npx wrangler deploy --dry-run` builds it clean (~211 KiB `workers/checkout.js`"
+        ),
+      expectedTokens: ["~211 KiB", "workers/checkout.js", "workers/README.md"]
+    },
+    {
+      name: "STRIPE_TAX_ENABLED misattributed to workers/checkout.js in workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) =>
+        s.replace(
+          "kill switch; `workers/checkout-internals.js`).",
+          "kill switch; `workers/checkout.js`)."
+        ),
+      expectedTokens: ["STRIPE_TAX_ENABLED", "workers/checkout-internals.js", "workers/README.md"]
+    },
+    {
+      name: "STRIPE_TAX_ENABLED omits owning module in workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) => s.replace("; `workers/checkout-internals.js`).", ")."),
+      expectedTokens: ["STRIPE_TAX_ENABLED", "workers/checkout-internals.js", "workers/README.md"]
+    },
+    {
+      name: "tax-probe / isTaxEnabled misattributed to checkout.js in workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) =>
+        s.replace("| `checkout-internals.js` `isTaxEnabled` |", "| `checkout.js` `isTaxEnabled` |"),
+      expectedTokens: ["tax-probe", "workers/checkout-internals.js", "workers/README.md"]
+    },
+    {
+      name: "routeOf() misattributed to workers/checkout.js in docs/STATE-LAYER.md",
+      file: "docs/STATE-LAYER.md",
+      mutate: (s) =>
+        s.replace(
+          "`routeOf()` in `workers/checkout-internals.js`",
+          "`routeOf()` in `workers/checkout.js`"
+        ),
+      expectedTokens: ["routeOf()", "workers/checkout-internals.js", "docs/STATE-LAYER.md"]
+    },
+    {
+      name: "routeOf() omits owning module in docs/STATE-LAYER.md",
+      file: "docs/STATE-LAYER.md",
+      mutate: (s) => s.replace("`routeOf()` in `workers/checkout-internals.js`", "`routeOf()`"),
+      expectedTokens: ["routeOf()", "workers/checkout-internals.js", "docs/STATE-LAYER.md"]
+    },
+    {
+      name: "resolveFreeShippingThresholdCents misattributed to workers/checkout.js in docs/DEVELOPMENT.md",
+      file: "docs/DEVELOPMENT.md",
+      mutate: (s) =>
+        s.replace(
+          "`resolveFreeShippingThresholdCents(catalog)` in `workers/checkout-internals.js`",
+          "`resolveFreeShippingThresholdCents(catalog)` in `workers/checkout.js`"
+        ),
+      expectedTokens: [
+        "resolveFreeShippingThresholdCents",
+        "workers/checkout-internals.js",
+        "docs/DEVELOPMENT.md"
+      ]
+    },
+    {
+      name: "DEFAULT_FREE_SHIPPING_THRESHOLD_CENTS omitted from docs/DEVELOPMENT.md",
+      file: "docs/DEVELOPMENT.md",
+      mutate: (s) => s.replace("`DEFAULT_FREE_SHIPPING_THRESHOLD_CENTS`", "the default"),
+      expectedTokens: [
+        "DEFAULT_FREE_SHIPPING_THRESHOLD_CENTS",
+        "workers/checkout-internals.js",
+        "docs/DEVELOPMENT.md"
+      ]
+    },
+    {
+      name: "pickupLabelFor() misattributed to workers/checkout.js in docs/DEVELOPMENT.md",
+      file: "docs/DEVELOPMENT.md",
+      mutate: (s) =>
+        s.replace(
+          "`pickupLabelFor()` in `workers/routes/stripe-webhook.js`",
+          "`pickupLabelFor()` in `workers/checkout.js`"
+        ),
+      expectedTokens: ["pickupLabelFor", "workers/routes/stripe-webhook.js", "docs/DEVELOPMENT.md"]
+    },
+    {
+      name: "applySales() misattributed to workers/checkout.js in docs/DEVELOPMENT.md",
+      file: "docs/DEVELOPMENT.md",
+      mutate: (s) =>
+        s.replace(
+          "`applySales()` in `workers/checkout-internals.js`",
+          "`applySales()` in `workers/checkout.js`"
+        ),
+      expectedTokens: ["applySales", "workers/checkout-internals.js", "docs/DEVELOPMENT.md"]
+    },
+    {
+      name: "resolveBundlePriceDollars() misattributed to workers/checkout.js in docs/DEVELOPMENT.md",
+      file: "docs/DEVELOPMENT.md",
+      mutate: (s) =>
+        s.replace(
+          "`resolveBundlePriceDollars()` in `workers/checkout-internals.js`",
+          "`resolveBundlePriceDollars()` in `workers/checkout.js`"
+        ),
+      expectedTokens: [
+        "resolveBundlePriceDollars",
+        "workers/checkout-internals.js",
+        "docs/DEVELOPMENT.md"
+      ]
+    }
+  ];
+
+  docDriftCases.forEach(({ name, file, mutate, expectedTokens }) => {
+    withTempDir((dir) => {
+      seedCheckoutAttributionFixture(dir);
+      const target = path.join(dir, file);
+      const before = fs.readFileSync(target, "utf8");
+      const after = mutate(before);
+      assert.notStrictEqual(after, before, `mutator for ${name} must modify ${file}`);
+      fs.writeFileSync(target, after, "utf8");
+
+      const c = makeCollector();
+      docParity.checkCheckoutModuleAttributionParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected failure for ${name}`);
+      assert.strictEqual(c.oks.length, 0, `drift for ${name} must not emit ok`);
+      for (const token of expectedTokens) {
+        assert.ok(
+          c.fails.some((f) => f.includes(token)),
+          `failure for ${name} must mention ${token}: ${c.fails.join("; ")}`
+        );
+      }
+    });
+  });
+
+  // Vacuous-extraction cases: removing any tracked symbol from its source module must fail
+  const vacuousCases = [
+    {
+      file: "workers/checkout-internals.js",
+      symbol: "isTaxEnabled",
+      mutate: (s) =>
+        s.replace("export async function isTaxEnabled(", "export async function taxCheck(")
+    },
+    {
+      file: "workers/checkout-internals.js",
+      symbol: "STRIPE_TAX_ENABLED",
+      mutate: (s) => s.replace(/env\.STRIPE_TAX_ENABLED/g, "env.REMOVED_TAX_FLAG")
+    },
+    {
+      file: "workers/checkout-internals.js",
+      symbol: "tax-probe",
+      mutate: (s) => s.replace('key: "tax-probe"', 'key: "removed-probe"')
+    },
+    {
+      file: "workers/checkout-internals.js",
+      symbol: "routeOf",
+      mutate: (s) => s.replace("export function routeOf(", "export function normalizedPath(")
+    },
+    {
+      file: "workers/checkout-internals.js",
+      symbol: "resolveFreeShippingThresholdCents",
+      mutate: (s) =>
+        s.replace(
+          "export function resolveFreeShippingThresholdCents(",
+          "export function getShipThreshold("
+        )
+    },
+    {
+      file: "workers/checkout-internals.js",
+      symbol: "DEFAULT_FREE_SHIPPING_THRESHOLD_CENTS",
+      mutate: (s) =>
+        s.replace("const DEFAULT_FREE_SHIPPING_THRESHOLD_CENTS =", "const REMOVED_SHIP_THRESHOLD =")
+    },
+    {
+      file: "workers/checkout-internals.js",
+      symbol: "applySales",
+      mutate: (s) => s.replace("function applySales(", "function applyDiscounts(")
+    },
+    {
+      file: "workers/checkout-internals.js",
+      symbol: "resolveBundlePriceDollars",
+      mutate: (s) =>
+        s.replace("export function resolveBundlePriceDollars(", "export function bundlePrice(")
+    },
+    {
+      file: "workers/routes/stripe-webhook.js",
+      symbol: "pickupLabelFor",
+      mutate: (s) => s.replace("export function pickupLabelFor(", "export function marketLabelFor(")
+    }
+  ];
+
+  vacuousCases.forEach(({ file, symbol, mutate }) => {
+    withTempDir((dir) => {
+      seedCheckoutAttributionFixture(dir);
+      const target = path.join(dir, file);
+      const before = fs.readFileSync(target, "utf8");
+      const after = mutate(before);
+      assert.notStrictEqual(after, before, `vacuous mutator for ${symbol} must modify ${file}`);
+      fs.writeFileSync(target, after, "utf8");
+
+      const c = makeCollector();
+      docParity.checkCheckoutModuleAttributionParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected vacuous-extraction failure for ${symbol}`);
+      assert.strictEqual(c.oks.length, 0, `vacuous extraction for ${symbol} must not emit ok`);
+      assert.ok(
+        c.fails.some((f) => f.includes(file) && f.includes(symbol)),
+        `vacuous failure for ${symbol} must name ${file} and ${symbol}: ${c.fails.join("; ")}`
+      );
+    });
+  });
+});
+
+test("node scripts/qa-check.js --hygiene-only runs all 35 parity checks and exits 0", () => {
   const res = spawnSync(process.execPath, [QA_CHECK, "--hygiene-only"], {
     cwd: ROOT,
     encoding: "utf8"
@@ -4512,7 +4741,8 @@ test("node scripts/qa-check.js --hygiene-only runs all 34 parity checks and exit
       res.stdout.includes("Local QA & git hooks parity") &&
       res.stdout.includes("CMS & README docs parity") &&
       res.stdout.includes("Worker & Stripe docs parity") &&
-      res.stdout.includes("Frontend module and test stack parity"),
+      res.stdout.includes("Frontend module and test stack parity") &&
+      res.stdout.includes("Checkout module attribution parity"),
     "expected all parity checks in --hygiene-only output"
   );
 });

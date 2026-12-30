@@ -8055,7 +8055,303 @@ function checkFrontendModuleAndTestStackParity(root, { ok, fail }) {
 }
 
 /**
- * Runs all thirty-four zero-dependency code-to-documentation parity checks.
+ * 35. Checkout module attribution parity across `workers/README.md`,
+ *     `docs/STATE-LAYER.md`, and `docs/DEVELOPMENT.md`:
+ *     - Non-vacuous source verification of extracted checkout helpers in
+ *       `workers/checkout-internals.js` (`isTaxEnabled`, `STRIPE_TAX_ENABLED`,
+ *       `tax-probe`, `routeOf`, `resolveFreeShippingThresholdCents`,
+ *       `DEFAULT_FREE_SHIPPING_THRESHOLD_CENTS`, `applySales`,
+ *       `resolveBundlePriceDollars`) and `pickupLabelFor` in
+ *       `workers/routes/stripe-webhook.js`.
+ *     - Rejects stale `~211 KiB` size claims in `workers/README.md`.
+ *     - Ensures none of the three guides attributes those helpers to
+ *       `workers/checkout.js` or omits their real owning module.
+ *
+ * @param {string} root
+ * @param {{ ok: Function, fail: Function }} reporters
+ */
+function checkCheckoutModuleAttributionParity(root, { ok, fail }) {
+  const internalsPath = "workers/checkout-internals.js";
+  const webhookPath = "workers/routes/stripe-webhook.js";
+  const checkoutPath = "workers/checkout.js";
+  const workersReadmePath = "workers/README.md";
+  const stateLayerDocPath = "docs/STATE-LAYER.md";
+  const devDocPath = "docs/DEVELOPMENT.md";
+
+  const internalsSrc = readRel(root, internalsPath, { fail });
+  const webhookSrc = readRel(root, webhookPath, { fail });
+  const workersReadme = readRel(root, workersReadmePath, { fail });
+  const stateLayerDoc = readRel(root, stateLayerDocPath, { fail });
+  const devDoc = readRel(root, devDocPath, { fail });
+  if (
+    internalsSrc === null ||
+    webhookSrc === null ||
+    workersReadme === null ||
+    stateLayerDoc === null ||
+    devDoc === null
+  ) {
+    return;
+  }
+
+  const internalsCode = stripJsComments(internalsSrc);
+  const webhookCode = stripJsComments(webhookSrc);
+
+  // 1) Non-vacuous source verification before comparing against documentation
+  const sourceContracts = [
+    {
+      source: internalsPath,
+      code: internalsCode,
+      symbol: "isTaxEnabled",
+      pattern: /\bexport\s+async\s+function\s+isTaxEnabled\s*\(/
+    },
+    {
+      source: internalsPath,
+      code: internalsCode,
+      symbol: "STRIPE_TAX_ENABLED",
+      pattern: /\benv\.STRIPE_TAX_ENABLED\b/
+    },
+    {
+      source: internalsPath,
+      code: internalsCode,
+      symbol: "tax-probe",
+      pattern: /\balertOwner\s*\([\s\S]{0,160}?\bkey\s*:\s*["']tax-probe["']/
+    },
+    {
+      source: internalsPath,
+      code: internalsCode,
+      symbol: "routeOf",
+      pattern: /\bexport\s+function\s+routeOf\s*\(/
+    },
+    {
+      source: internalsPath,
+      code: internalsCode,
+      symbol: "resolveFreeShippingThresholdCents",
+      pattern: /\bexport\s+function\s+resolveFreeShippingThresholdCents\s*\(/
+    },
+    {
+      source: internalsPath,
+      code: internalsCode,
+      symbol: "DEFAULT_FREE_SHIPPING_THRESHOLD_CENTS",
+      pattern: /\bconst\s+DEFAULT_FREE_SHIPPING_THRESHOLD_CENTS\s*=/
+    },
+    {
+      source: internalsPath,
+      code: internalsCode,
+      symbol: "applySales",
+      pattern: /\bfunction\s+applySales\s*\(/
+    },
+    {
+      source: internalsPath,
+      code: internalsCode,
+      symbol: "resolveBundlePriceDollars",
+      pattern: /\bexport\s+function\s+resolveBundlePriceDollars\s*\(/
+    },
+    {
+      source: webhookPath,
+      code: webhookCode,
+      symbol: "pickupLabelFor",
+      pattern: /\bexport\s+function\s+pickupLabelFor\s*\(/
+    }
+  ];
+
+  const missingSourceSymbols = sourceContracts.filter(({ code, pattern }) => !pattern.test(code));
+  if (missingSourceSymbols.length > 0) {
+    for (const { source, symbol } of missingSourceSymbols) {
+      fail(
+        `Checkout module attribution parity (${source})`,
+        `could not verify symbol "${symbol}" in ${source} (refusing vacuous pass)`
+      );
+    }
+    return;
+  }
+
+  let hadFailure = false;
+
+  // 2) workers/README.md: stale ~211 KiB size claim
+  if (/~?\s*211\s*KiB\b/i.test(workersReadme)) {
+    fail(
+      `Checkout module attribution parity (${checkoutPath} -> ${workersReadmePath})`,
+      `stale "~211 KiB" file-size claim for ${checkoutPath} in ${workersReadmePath}`
+    );
+    hadFailure = true;
+  }
+
+  // 3) workers/README.md: STRIPE_TAX_ENABLED env-var row
+  const stripeTaxRowMatch = /^\|\s*`STRIPE_TAX_ENABLED`\s*\|.*$/m.exec(workersReadme);
+  if (!stripeTaxRowMatch) {
+    fail(
+      `Checkout module attribution parity (${internalsPath} -> ${workersReadmePath})`,
+      `missing STRIPE_TAX_ENABLED table row in ${workersReadmePath} (defined in ${internalsPath})`
+    );
+    hadFailure = true;
+  } else {
+    const row = stripeTaxRowMatch[0];
+    if (/\bcheckout\.js\b/.test(row)) {
+      fail(
+        `Checkout module attribution parity (${internalsPath} -> ${workersReadmePath})`,
+        `STRIPE_TAX_ENABLED row in ${workersReadmePath} attributes symbol to ${checkoutPath} instead of ${internalsPath}`
+      );
+      hadFailure = true;
+    }
+    if (!row.includes(internalsPath)) {
+      fail(
+        `Checkout module attribution parity (${internalsPath} -> ${workersReadmePath})`,
+        `STRIPE_TAX_ENABLED row in ${workersReadmePath} must reference owning module ${internalsPath}`
+      );
+      hadFailure = true;
+    }
+  }
+
+  // 4) workers/README.md: tax-probe owner alert row in Section 2f
+  const taxProbeRowMatch = /^\|[^\n]*\|\s*`tax-probe`\s*\|.*$/m.exec(workersReadme);
+  if (!taxProbeRowMatch) {
+    fail(
+      `Checkout module attribution parity (${internalsPath} -> ${workersReadmePath})`,
+      `missing tax-probe owner alert row in ${workersReadmePath} (emitted by isTaxEnabled in ${internalsPath})`
+    );
+    hadFailure = true;
+  } else {
+    const row = taxProbeRowMatch[0];
+    if (/\bcheckout\.js\b/.test(row)) {
+      fail(
+        `Checkout module attribution parity (${internalsPath} -> ${workersReadmePath})`,
+        `tax-probe / isTaxEnabled row in ${workersReadmePath} attributes alert to ${checkoutPath} instead of ${internalsPath}`
+      );
+      hadFailure = true;
+    }
+    if (!row.includes("checkout-internals.js") || !row.includes("isTaxEnabled")) {
+      fail(
+        `Checkout module attribution parity (${internalsPath} -> ${workersReadmePath})`,
+        `tax-probe owner alert row in ${workersReadmePath} must cite checkout-internals.js and isTaxEnabled (${internalsPath})`
+      );
+      hadFailure = true;
+    }
+  }
+
+  // 5) docs/STATE-LAYER.md: routeOf() attribution
+  if (!/\brouteOf\(\)/.test(stateLayerDoc)) {
+    fail(
+      `Checkout module attribution parity (${internalsPath} -> ${stateLayerDocPath})`,
+      `missing routeOf() documentation in ${stateLayerDocPath} (defined in ${internalsPath})`
+    );
+    hadFailure = true;
+  } else {
+    if (
+      /`routeOf\(\)`[\s\S]{0,60}`workers\/checkout\.js`/.test(stateLayerDoc) ||
+      /`workers\/checkout\.js`[\s\S]{0,60}`routeOf\(\)`/.test(stateLayerDoc)
+    ) {
+      fail(
+        `Checkout module attribution parity (${internalsPath} -> ${stateLayerDocPath})`,
+        `routeOf() in ${stateLayerDocPath} is misattributed to ${checkoutPath} instead of ${internalsPath}`
+      );
+      hadFailure = true;
+    }
+    if (
+      !/`routeOf\(\)`[\s\S]{0,60}`workers\/checkout-internals\.js`/.test(stateLayerDoc) &&
+      !/`workers\/checkout-internals\.js`[\s\S]{0,60}`routeOf\(\)`/.test(stateLayerDoc)
+    ) {
+      fail(
+        `Checkout module attribution parity (${internalsPath} -> ${stateLayerDocPath})`,
+        `routeOf() in ${stateLayerDocPath} must reference owning module ${internalsPath}`
+      );
+      hadFailure = true;
+    }
+  }
+
+  // 6) docs/DEVELOPMENT.md: extracted helper attributions
+  const devAttributions = [
+    {
+      symbol: "resolveFreeShippingThresholdCents",
+      symbolPattern: /`resolveFreeShippingThresholdCents(?:\([^)]*\))?`/,
+      stalePattern:
+        /`resolveFreeShippingThresholdCents(?:\([^)]*\))?`[\s\S]{0,40}`workers\/checkout\.js`|`workers\/checkout\.js`[\s\S]{0,40}`resolveFreeShippingThresholdCents(?:\([^)]*\))?`/,
+      validPattern:
+        /`resolveFreeShippingThresholdCents(?:\([^)]*\))?`[\s\S]{0,40}`workers\/checkout-internals\.js`|`workers\/checkout-internals\.js`[\s\S]{0,40}`resolveFreeShippingThresholdCents(?:\([^)]*\))?`/,
+      owner: internalsPath
+    },
+    {
+      symbol: "pickupLabelFor",
+      symbolPattern: /`pickupLabelFor\(\)`/,
+      stalePattern:
+        /`pickupLabelFor\(\)`[\s\S]{0,40}`workers\/checkout\.js`|`workers\/checkout\.js`[\s\S]{0,40}`pickupLabelFor\(\)`/,
+      validPattern:
+        /`pickupLabelFor\(\)`[\s\S]{0,40}`workers\/routes\/stripe-webhook\.js`|`workers\/routes\/stripe-webhook\.js`[\s\S]{0,40}`pickupLabelFor\(\)`/,
+      owner: webhookPath
+    },
+    {
+      symbol: "applySales",
+      symbolPattern: /`applySales\(\)`/,
+      stalePattern:
+        /`applySales\(\)`[\s\S]{0,40}`workers\/checkout\.js`|`workers\/checkout\.js`[\s\S]{0,40}`applySales\(\)`/,
+      validPattern:
+        /`applySales\(\)`[\s\S]{0,40}`workers\/checkout-internals\.js`|`workers\/checkout-internals\.js`[\s\S]{0,40}`applySales\(\)`/,
+      owner: internalsPath
+    },
+    {
+      symbol: "resolveBundlePriceDollars",
+      symbolPattern: /`resolveBundlePriceDollars\(\)`/,
+      stalePattern:
+        /`resolveBundlePriceDollars\(\)`[\s\S]{0,40}`workers\/checkout\.js`|`workers\/checkout\.js`[\s\S]{0,40}`resolveBundlePriceDollars\(\)`/,
+      validPattern:
+        /`resolveBundlePriceDollars\(\)`[\s\S]{0,40}`workers\/checkout-internals\.js`|`workers\/checkout-internals\.js`[\s\S]{0,40}`resolveBundlePriceDollars\(\)`/,
+      owner: internalsPath
+    }
+  ];
+
+  for (const { symbol, symbolPattern, stalePattern, validPattern, owner } of devAttributions) {
+    if (!symbolPattern.test(devDoc)) {
+      fail(
+        `Checkout module attribution parity (${owner} -> ${devDocPath})`,
+        `missing "${symbol}" documentation in ${devDocPath} (defined in ${owner})`
+      );
+      hadFailure = true;
+      continue;
+    }
+    if (stalePattern.test(devDoc)) {
+      fail(
+        `Checkout module attribution parity (${owner} -> ${devDocPath})`,
+        `"${symbol}" in ${devDocPath} is misattributed to ${checkoutPath} instead of ${owner}`
+      );
+      hadFailure = true;
+    }
+    if (!validPattern.test(devDoc)) {
+      fail(
+        `Checkout module attribution parity (${owner} -> ${devDocPath})`,
+        `"${symbol}" in ${devDocPath} must reference owning module ${owner}`
+      );
+      hadFailure = true;
+    }
+  }
+
+  // Verify DEFAULT_FREE_SHIPPING_THRESHOLD_CENTS stays documented alongside
+  // resolveFreeShippingThresholdCents in docs/DEVELOPMENT.md without attributing it to workers/checkout.js
+  if (!/`DEFAULT_FREE_SHIPPING_THRESHOLD_CENTS`/.test(devDoc)) {
+    fail(
+      `Checkout module attribution parity (${internalsPath} -> ${devDocPath})`,
+      `missing "DEFAULT_FREE_SHIPPING_THRESHOLD_CENTS" documentation in ${devDocPath} (defined in ${internalsPath})`
+    );
+    hadFailure = true;
+  } else if (
+    /`DEFAULT_FREE_SHIPPING_THRESHOLD_CENTS`[\s\S]{0,40}`workers\/checkout\.js`|`workers\/checkout\.js`[\s\S]{0,40}`DEFAULT_FREE_SHIPPING_THRESHOLD_CENTS`/.test(
+      devDoc
+    )
+  ) {
+    fail(
+      `Checkout module attribution parity (${internalsPath} -> ${devDocPath})`,
+      `"DEFAULT_FREE_SHIPPING_THRESHOLD_CENTS" in ${devDocPath} is misattributed to ${checkoutPath} instead of ${internalsPath}`
+    );
+    hadFailure = true;
+  }
+
+  if (!hadFailure) {
+    ok(
+      `Checkout module attribution parity: ${workersReadmePath}, ${stateLayerDocPath}, and ${devDocPath} attribute all 9 tracked checkout symbols to ${internalsPath} and ${webhookPath} without stale ~211 KiB claims`
+    );
+  }
+}
+
+/**
+ * Runs all thirty-five zero-dependency code-to-documentation parity checks.
  *
  * @param {string} root
  * @param {{ ok: Function, fail: Function }} reporters
@@ -8095,6 +8391,7 @@ function runDocParityChecks(root, reporters) {
   checkCmsAndReadmeDocsParity(root, reporters);
   checkWorkerStripeDocsParity(root, reporters);
   checkFrontendModuleAndTestStackParity(root, reporters);
+  checkCheckoutModuleAttributionParity(root, reporters);
   // workers/wrangler.toml.example was retired in favor of single-source
   // workers/wrangler.toml + repo-hygiene's runWorkerConfigHygiene check.
 }
@@ -8138,5 +8435,6 @@ module.exports = {
   checkCmsAndReadmeDocsParity,
   checkWorkerStripeDocsParity,
   checkFrontendModuleAndTestStackParity,
+  checkCheckoutModuleAttributionParity,
   runDocParityChecks
 };
