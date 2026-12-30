@@ -243,6 +243,7 @@ import {
   evaluatePromotion,
   findPromotionCode,
   handlePromoPreview,
+  isRewardPromoRevoked,
   welcomeCodeOwnerHasOrdered
 } from "./routes/promo-preview.js";
 import { handleStripeWebhook, pickupLabelFor } from "./routes/stripe-webhook.js";
@@ -297,12 +298,7 @@ import {
 } from "./routes/retention.js";
 import { bytesToHex, hmacSha256, isUsableSecret, timingSafeEqualStrings } from "./state/crypto.js";
 import { handleReferralIssue } from "./routes/referrals.js";
-import { getRewardByPromoId } from "./state/loyalty.js";
-import {
-  getReferralAttributionByRewardPromoId,
-  hasPriorBuyerOrder,
-  hasReferredCanonical
-} from "./state/referrals.js";
+import { hasPriorBuyerOrder, hasReferredCanonical } from "./state/referrals.js";
 import {
   canonicalEmailForDedupe,
   hashEmail,
@@ -1849,19 +1845,8 @@ async function evaluateCheckoutPromo(
   if (await isPromoExhaustedInD1(env, found)) {
     refuse("expired", PROMO_COPY.expired);
   }
-  if (env && env.STATE_DB && found.id) {
-    try {
-      const vaultReward = await getRewardByPromoId(env.STATE_DB, found.id);
-      if (vaultReward && vaultReward.status !== "active") {
-        refuse("expired", PROMO_COPY.expired);
-      }
-      const refReward = await getReferralAttributionByRewardPromoId(env.STATE_DB, found.id);
-      if (refReward && refReward.status !== "rewarded") {
-        refuse("expired", PROMO_COPY.expired);
-      }
-    } catch (err) {
-      console.warn(`${logPrefix}: loyalty_rewards check failed:`, err && err.message);
-    }
+  if (await isRewardPromoRevoked(env, found, logPrefix)) {
+    refuse("expired", PROMO_COPY.expired);
   }
   if (await welcomeCodeOwnerHasOrdered(env, found)) {
     refuse("rejected", PROMO_COPY.first_order_only);

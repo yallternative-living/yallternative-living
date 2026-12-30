@@ -6,6 +6,8 @@
  * Run: node scripts/worker-stripe.test.js
  */
 
+const { jsonResponse } = require("./lib/worker-test-env.js");
+
 const reportError = console.error.bind(console);
 
 let passed = 0;
@@ -29,13 +31,6 @@ function ok(condition, label) {
     failed++;
     reportError(`  ✗ ${label}\n      expected truthy value`);
   }
-}
-
-function jsonResponse(body, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json" }
-  });
 }
 
 function rawResponse(body, status = 200) {

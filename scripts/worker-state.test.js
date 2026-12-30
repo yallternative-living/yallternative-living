@@ -27,6 +27,7 @@
 const path = require("path");
 const fs = require("fs");
 const { DatabaseSync } = require("node:sqlite");
+const { signStripeWebhook, withFrozenNow } = require("./lib/worker-test-env.js");
 
 const ROOT = path.join(__dirname, "..");
 
@@ -1577,18 +1578,7 @@ function testWranglerConfig() {
    handlers would be testing nothing.
    ========================================================================== */
 
-const nodeCrypto = require("crypto");
-
 const WEBHOOK_SECRET = "whsec_test_secret_for_the_suite";
-
-/** Build the `Stripe-Signature` header Stripe would send for this body. */
-function signWebhook(rawBody, secret = WEBHOOK_SECRET, timestamp = Math.floor(Date.now() / 1000)) {
-  const signature = nodeCrypto
-    .createHmac("sha256", secret)
-    .update(`${timestamp}.${rawBody}`, "utf8")
-    .digest("hex");
-  return `t=${timestamp},v1=${signature}`;
-}
 
 /**
  * A Worker env with the state layer wired up the way wrangler.toml wires it:
@@ -1612,17 +1602,6 @@ async function makeRouteEnv(overrides = {}) {
     RATE_LIMIT_COUNTER: makeNamespace(RateLimitCounter),
     ...overrides
   };
-}
-
-/** Pin Date.now() to a fixed instant for fixed-window rate-limit loops, always restoring it. */
-async function withFrozenNow(ms, fn) {
-  const original = Date.now;
-  Date.now = () => ms;
-  try {
-    return await fn();
-  } finally {
-    Date.now = original;
-  }
 }
 
 /** Swap global.fetch for a recorder, run `fn`, always put it back. */
@@ -1844,16 +1823,21 @@ async function testWebhookRoute() {
 
   /* --- signature verification (ported from the Netlify function's tests) --- */
   const body = JSON.stringify({ id: "evt_sig", type: "ping" });
-  const parsed = await verifyStripeSignature(body, signWebhook(body), WEBHOOK_SECRET);
+  const parsed = await verifyStripeSignature(
+    body,
+    signStripeWebhook(body, WEBHOOK_SECRET),
+    WEBHOOK_SECRET
+  );
   eq(parsed.id, "evt_sig", "a correctly signed body verifies and parses");
 
   await throwsAsync(
-    () => verifyStripeSignature(body, signWebhook(body, "whsec_wrong"), WEBHOOK_SECRET),
+    () => verifyStripeSignature(body, signStripeWebhook(body, "whsec_wrong"), WEBHOOK_SECRET),
     "Signature mismatch",
     "a body signed with the wrong secret is rejected"
   );
   await throwsAsync(
-    () => verifyStripeSignature(`${body} `, signWebhook(body), WEBHOOK_SECRET),
+    () =>
+      verifyStripeSignature(`${body} `, signStripeWebhook(body, WEBHOOK_SECRET), WEBHOOK_SECRET),
     "Signature mismatch",
     "a tampered body is rejected"
   );
@@ -1876,14 +1860,14 @@ async function testWebhookRoute() {
     () =>
       verifyStripeSignature(
         body,
-        signWebhook(body, WEBHOOK_SECRET, Math.floor(Date.now() / 1000) - 4000),
+        signStripeWebhook(body, WEBHOOK_SECRET, Math.floor(Date.now() / 1000) - 4000),
         WEBHOOK_SECRET
       ),
     "outside tolerance",
     "a captured payload replayed an hour later is rejected"
   );
   await throwsAsync(
-    () => verifyStripeSignature(body, signWebhook(body), ""),
+    () => verifyStripeSignature(body, signStripeWebhook(body, WEBHOOK_SECRET), ""),
     "STRIPE_WEBHOOK_SECRET is not configured",
     "no configured secret means no verification, and no processing"
   );
@@ -1934,7 +1918,7 @@ async function testWebhookRoute() {
     async () => {
       const res = await worker.fetch(
         post("/api/stripe-webhook", purchaseBody, {
-          "Stripe-Signature": signWebhook(purchaseBody)
+          "Stripe-Signature": signStripeWebhook(purchaseBody, WEBHOOK_SECRET)
         }),
         purchaseEnv,
         noCtx
@@ -1989,7 +1973,7 @@ async function testWebhookRoute() {
     async () => {
       const res = await worker.fetch(
         post("/api/stripe-webhook", purchaseBody, {
-          "Stripe-Signature": signWebhook(purchaseBody)
+          "Stripe-Signature": signStripeWebhook(purchaseBody, WEBHOOK_SECRET)
         }),
         purchaseEnv,
         noCtx
@@ -2054,7 +2038,7 @@ async function testWebhookRoute() {
     async () => {
       const res = await worker.fetch(
         post("/api/stripe-webhook", completedBody, {
-          "Stripe-Signature": signWebhook(completedBody)
+          "Stripe-Signature": signStripeWebhook(completedBody, WEBHOOK_SECRET)
         }),
         spendEnv,
         noCtx
@@ -2120,7 +2104,9 @@ async function testWebhookRoute() {
     const body = settleEvent(evtId);
     await withFetch(resendOnly, async () => {
       const res = await worker.fetch(
-        post("/api/stripe-webhook", body, { "Stripe-Signature": signWebhook(body) }),
+        post("/api/stripe-webhook", body, {
+          "Stripe-Signature": signStripeWebhook(body, WEBHOOK_SECRET)
+        }),
         settleEnv,
         noCtx
       );
@@ -2184,7 +2170,9 @@ async function testWebhookRoute() {
   });
   await withFetch(resendForAsync, async () => {
     const res = await worker.fetch(
-      post("/api/stripe-webhook", unpaidBody, { "Stripe-Signature": signWebhook(unpaidBody) }),
+      post("/api/stripe-webhook", unpaidBody, {
+        "Stripe-Signature": signStripeWebhook(unpaidBody, WEBHOOK_SECRET)
+      }),
       asyncEnv,
       noCtx
     );
@@ -2202,7 +2190,9 @@ async function testWebhookRoute() {
   });
   await withFetch(resendForAsync, async () => {
     const res = await worker.fetch(
-      post("/api/stripe-webhook", paidBody, { "Stripe-Signature": signWebhook(paidBody) }),
+      post("/api/stripe-webhook", paidBody, {
+        "Stripe-Signature": signStripeWebhook(paidBody, WEBHOOK_SECRET)
+      }),
       asyncEnv,
       noCtx
     );
@@ -2241,7 +2231,9 @@ async function testWebhookRoute() {
   });
   await withFetch(resendForAsync, async (calls) => {
     const res = await worker.fetch(
-      post("/api/stripe-webhook", failedBody, { "Stripe-Signature": signWebhook(failedBody) }),
+      post("/api/stripe-webhook", failedBody, {
+        "Stripe-Signature": signStripeWebhook(failedBody, WEBHOOK_SECRET)
+      }),
       asyncEnv,
       noCtx
     );
@@ -2289,7 +2281,9 @@ async function testWebhookRoute() {
     },
     async (calls) => {
       const res = await worker.fetch(
-        post("/api/stripe-webhook", expiredBody, { "Stripe-Signature": signWebhook(expiredBody) }),
+        post("/api/stripe-webhook", expiredBody, {
+          "Stripe-Signature": signStripeWebhook(expiredBody, WEBHOOK_SECRET)
+        }),
         expireEnv,
         noCtx
       );
@@ -2355,7 +2349,9 @@ async function testWebhookRoute() {
   const partialBody = JSON.stringify(partial);
   await withFetch(stripeForRefunds, async () => {
     const res = await worker.fetch(
-      post("/api/stripe-webhook", partialBody, { "Stripe-Signature": signWebhook(partialBody) }),
+      post("/api/stripe-webhook", partialBody, {
+        "Stripe-Signature": signStripeWebhook(partialBody, WEBHOOK_SECRET)
+      }),
       refundEnv,
       noCtx
     );
@@ -2384,7 +2380,9 @@ async function testWebhookRoute() {
   const grownBody = JSON.stringify(grown);
   await withFetch(stripeForRefunds, async () => {
     const res = await worker.fetch(
-      post("/api/stripe-webhook", grownBody, { "Stripe-Signature": signWebhook(grownBody) }),
+      post("/api/stripe-webhook", grownBody, {
+        "Stripe-Signature": signStripeWebhook(grownBody, WEBHOOK_SECRET)
+      }),
       refundEnv,
       noCtx
     );
@@ -2413,7 +2411,9 @@ async function testWebhookRoute() {
   const againBody = JSON.stringify(again);
   await withFetch(stripeForRefunds, async () => {
     await worker.fetch(
-      post("/api/stripe-webhook", againBody, { "Stripe-Signature": signWebhook(againBody) }),
+      post("/api/stripe-webhook", againBody, {
+        "Stripe-Signature": signStripeWebhook(againBody, WEBHOOK_SECRET)
+      }),
       refundEnv,
       noCtx
     );
@@ -2479,7 +2479,9 @@ async function testWebhookRoute() {
     const partialBody = JSON.stringify(partialCashRefund);
     await withFetch(stripeForSplitRefunds, async () => {
       const res = await worker.fetch(
-        post("/api/stripe-webhook", partialBody, { "Stripe-Signature": signWebhook(partialBody) }),
+        post("/api/stripe-webhook", partialBody, {
+          "Stripe-Signature": signStripeWebhook(partialBody, WEBHOOK_SECRET)
+        }),
         splitEnv,
         noCtx
       );
@@ -2509,7 +2511,9 @@ async function testWebhookRoute() {
     const fullBody = JSON.stringify(fullCashRefund);
     await withFetch(stripeForSplitRefunds, async () => {
       const res = await worker.fetch(
-        post("/api/stripe-webhook", fullBody, { "Stripe-Signature": signWebhook(fullBody) }),
+        post("/api/stripe-webhook", fullBody, {
+          "Stripe-Signature": signStripeWebhook(fullBody, WEBHOOK_SECRET)
+        }),
         splitEnv,
         noCtx
       );
@@ -2541,7 +2545,7 @@ async function testWebhookRoute() {
     await withFetch(stripeForSplitRefunds, async () => {
       const res = await worker.fetch(
         post("/api/stripe-webhook", redeliveredBody, {
-          "Stripe-Signature": signWebhook(redeliveredBody)
+          "Stripe-Signature": signStripeWebhook(redeliveredBody, WEBHOOK_SECRET)
         }),
         splitEnv,
         noCtx
@@ -2605,7 +2609,9 @@ async function testWebhookRoute() {
       },
       async () => {
         const res = await worker.fetch(
-          post("/api/stripe-webhook", unpaidBody, { "Stripe-Signature": signWebhook(unpaidBody) }),
+          post("/api/stripe-webhook", unpaidBody, {
+            "Stripe-Signature": signStripeWebhook(unpaidBody, WEBHOOK_SECRET)
+          }),
           unpaidEnv,
           noCtx
         );
@@ -2635,7 +2641,9 @@ async function testWebhookRoute() {
   /* --- unrelated events, and the startup guard -------------------------- */
   const ignored = JSON.stringify({ id: "evt_ignored", type: "payment_intent.created", data: {} });
   const ignoredRes = await worker.fetch(
-    post("/api/stripe-webhook", ignored, { "Stripe-Signature": signWebhook(ignored) }),
+    post("/api/stripe-webhook", ignored, {
+      "Stripe-Signature": signStripeWebhook(ignored, WEBHOOK_SECRET)
+    }),
     await makeRouteEnv(),
     noCtx
   );
@@ -2649,7 +2657,9 @@ async function testWebhookRoute() {
      here would mean no gift card is ever fulfilled on a fresh deploy. */
   const unbound = await makeRouteEnv({ STATE_DB: undefined });
   const degraded = await worker.fetch(
-    post("/api/stripe-webhook", ignored, { "Stripe-Signature": signWebhook(ignored) }),
+    post("/api/stripe-webhook", ignored, {
+      "Stripe-Signature": signStripeWebhook(ignored, WEBHOOK_SECRET)
+    }),
     unbound,
     noCtx
   );
@@ -2664,7 +2674,9 @@ async function testWebhookRoute() {
 
   const noLedger = await makeRouteEnv({ GIFT_CARD_LEDGER: undefined });
   const guarded = await worker.fetch(
-    post("/api/stripe-webhook", ignored, { "Stripe-Signature": signWebhook(ignored) }),
+    post("/api/stripe-webhook", ignored, {
+      "Stripe-Signature": signStripeWebhook(ignored, WEBHOOK_SECRET)
+    }),
     noLedger,
     noCtx
   );
@@ -3041,7 +3053,9 @@ async function testEndToEndMoneyPath() {
     },
     async () => {
       const res = await worker.fetch(
-        post("/api/stripe-webhook", completed, { "Stripe-Signature": signWebhook(completed) }),
+        post("/api/stripe-webhook", completed, {
+          "Stripe-Signature": signStripeWebhook(completed, WEBHOOK_SECRET)
+        }),
         env,
         noCtx
       );
@@ -3122,7 +3136,9 @@ async function testEndToEndMoneyPath() {
       url.includes("api.resend.com") ? { ok: true, status: 200, json: async () => ({}) } : null,
     async () => {
       const res = await worker.fetch(
-        post("/api/stripe-webhook", spend, { "Stripe-Signature": signWebhook(spend) }),
+        post("/api/stripe-webhook", spend, {
+          "Stripe-Signature": signStripeWebhook(spend, WEBHOOK_SECRET)
+        }),
         env,
         noCtx
       );
@@ -3259,7 +3275,9 @@ async function testMultiCardWebhookLifecycle(makeDb) {
       url.includes("api.resend.com") ? { ok: true, status: 200, json: async () => ({}) } : null,
     async () => {
       const res = await worker.fetch(
-        post("/api/stripe-webhook", paidPayload, { "Stripe-Signature": signWebhook(paidPayload) }),
+        post("/api/stripe-webhook", paidPayload, {
+          "Stripe-Signature": signStripeWebhook(paidPayload, WEBHOOK_SECRET)
+        }),
         env,
         noCtx
       );
@@ -3316,7 +3334,7 @@ async function testMultiCardWebhookLifecycle(makeDb) {
     async () => {
       const res = await worker.fetch(
         post("/api/stripe-webhook", refundPayload, {
-          "Stripe-Signature": signWebhook(refundPayload)
+          "Stripe-Signature": signStripeWebhook(refundPayload, WEBHOOK_SECRET)
         }),
         env,
         noCtx
@@ -3355,7 +3373,9 @@ async function testMultiCardWebhookLifecycle(makeDb) {
     }
   });
   const expRes = await worker.fetch(
-    post("/api/stripe-webhook", expPayload, { "Stripe-Signature": signWebhook(expPayload) }),
+    post("/api/stripe-webhook", expPayload, {
+      "Stripe-Signature": signStripeWebhook(expPayload, WEBHOOK_SECRET)
+    }),
     env,
     noCtx
   );

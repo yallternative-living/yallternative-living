@@ -14,6 +14,7 @@ const { execFileSync, spawnSync } = require("child_process");
 
 const ROOT = path.resolve(__dirname, "..");
 const QA_CHECK = path.join(ROOT, "scripts", "qa-check.js");
+const repoHygiene = require("./lib/repo-hygiene.js");
 const EXPECTED_SETUP_NODE_SHA = "8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce";
 
 let passed = 0;
@@ -116,6 +117,36 @@ function runHygieneOnly(dir, extraArgs) {
   });
 }
 
+function runHygieneInProcess(dir, extraOpts) {
+  const passedLabels = [];
+  const failedLines = [];
+  const lines = [];
+  repoHygiene.runHygieneChecks(
+    dir,
+    Object.assign(
+      {
+        ok: (label) => {
+          passedLabels.push(label);
+          lines.push("  ✓ " + label);
+        },
+        fail: (label, detail) => {
+          const msg = label + (detail ? " -- " + detail : "");
+          failedLines.push(msg);
+          lines.push("  ✗ " + msg);
+        }
+      },
+      extraOpts || {}
+    )
+  );
+  return {
+    status: failedLines.length ? 1 : 0,
+    passed: passedLabels,
+    failed: failedLines,
+    output: lines.join("\n"),
+    stdout: lines.join("\n")
+  };
+}
+
 function cleanup(dir) {
   fs.rmSync(dir, { recursive: true, force: true });
 }
@@ -126,8 +157,18 @@ console.log("\n1. scripts/qa-check.js --hygiene-only fixture tests");
 {
   const dir = makeCleanHygieneFixture();
   try {
-    const res = runHygieneOnly(dir);
-    assert(res.status === 0, "clean fixture passes --hygiene-only", res.stdout + res.stderr);
+    const cliRes = runHygieneOnly(dir);
+    assert(
+      cliRes.status === 0 && cliRes.stdout.includes("All good."),
+      "clean fixture passes --hygiene-only CLI end-to-end",
+      cliRes.stdout + cliRes.stderr
+    );
+    const inProcRes = runHygieneInProcess(dir);
+    assert(
+      inProcRes.status === 0,
+      "clean fixture passes runHygieneChecks in-process",
+      inProcRes.output
+    );
   } finally {
     cleanup(dir);
   }
@@ -143,11 +184,11 @@ console.log("\n1. scripts/qa-check.js --hygiene-only fixture tests");
   try {
     writeFile(dir, rel, "junk\n");
     git(dir, ["add", "-f", rel]);
-    const res = runHygieneOnly(dir);
+    const res = runHygieneInProcess(dir);
     assert(
-      res.status === 1 && res.stdout.includes(rel),
+      res.status === 1 && res.output.includes(rel),
       `fails when fixture tracks ${name} (${rel})`,
-      res.stdout
+      res.output
     );
   } finally {
     cleanup(dir);
@@ -161,8 +202,8 @@ console.log("\n1. scripts/qa-check.js --hygiene-only fixture tests");
     git(dir, ["add", "bun.lock"]);
     const res = runHygieneOnly(dir);
     assert(
-      res.status === 1 && res.stdout.includes("bun.lock"),
-      "fails when fixture contains bun.lock",
+      res.status === 1 && res.stdout.includes("bun.lock") && res.stdout.includes("FAILURES:"),
+      "fails --hygiene-only CLI end-to-end when fixture contains bun.lock",
       res.stdout
     );
   } finally {
@@ -208,11 +249,11 @@ console.log("\n1. scripts/qa-check.js --hygiene-only fixture tests");
         "This documentation file has enough body text to pass the length gate and links to [Missing](./does-not-exist.md).\n"
     );
     git(dir, ["add", "docs/BROKEN-PATH.md"]);
-    const res = runHygieneOnly(dir);
+    const res = runHygieneInProcess(dir);
     assert(
-      res.status === 1 && res.stdout.includes("does-not-exist.md"),
+      res.status === 1 && res.output.includes("does-not-exist.md"),
       "fails on broken relative Markdown file link",
-      res.stdout
+      res.output
     );
   } finally {
     cleanup(dir);
@@ -229,11 +270,11 @@ console.log("\n1. scripts/qa-check.js --hygiene-only fixture tests");
         "This documentation file has enough body text to pass the length gate and links to [Bad Anchor](GUIDE.md#no-such-heading).\n"
     );
     git(dir, ["add", "docs/BROKEN-ANCHOR.md"]);
-    const res = runHygieneOnly(dir);
+    const res = runHygieneInProcess(dir);
     assert(
-      res.status === 1 && res.stdout.includes("no-such-heading"),
+      res.status === 1 && res.output.includes("no-such-heading"),
       "fails on broken relative Markdown heading anchor",
-      res.stdout
+      res.output
     );
   } finally {
     cleanup(dir);
@@ -255,11 +296,11 @@ console.log("\n1. scripts/qa-check.js --hygiene-only fixture tests");
       'export function handler(env) { return env.EXAMPLE_DOCUMENTED_VAR || ""; }\n'
     );
     git(dir, ["add", "workers/README.md", "workers/routes/sample.js"]);
-    const passRes = runHygieneOnly(dir);
+    const passRes = runHygieneInProcess(dir);
     assert(
       passRes.status === 0,
-      "passes --hygiene-only when all Worker env.* keys are documented in workers/README.md",
-      passRes.stdout + passRes.stderr
+      "passes runHygieneChecks when all Worker env.* keys are documented in workers/README.md",
+      passRes.output
     );
 
     writeFile(
@@ -268,14 +309,13 @@ console.log("\n1. scripts/qa-check.js --hygiene-only fixture tests");
       'export function handler(env) { return env.EXAMPLE_DOCUMENTED_VAR || env.EXAMPLE_TEST_VAR || ""; }\n'
     );
     git(dir, ["add", "workers/routes/sample.js"]);
-    const failRes = runHygieneOnly(dir);
+    const failRes = runHygieneInProcess(dir);
     assert(
-      failRes.status === 1 && failRes.stdout.includes("EXAMPLE_TEST_VAR"),
-      "fails --hygiene-only when workers/routes/ introduces an undocumented env.EXAMPLE_TEST_VAR",
-      failRes.stdout
+      failRes.status === 1 && failRes.output.includes("EXAMPLE_TEST_VAR"),
+      "fails runHygieneChecks when workers/routes/ introduces an undocumented env.EXAMPLE_TEST_VAR",
+      failRes.output
     );
 
-    const repoHygiene = require("./lib/repo-hygiene.js");
     const allowlistFailures = [];
     const allowlistPasses = [];
     repoHygiene.runWorkerConfigHygiene(dir, {
@@ -287,6 +327,43 @@ console.log("\n1. scripts/qa-check.js --hygiene-only fixture tests");
       allowlistFailures.length === 0 && allowlistPasses.length === 1,
       "exempts explicitly allowlisted Worker env keys in runWorkerConfigHygiene",
       allowlistFailures.join("; ")
+    );
+
+    // Regression: regex literals with unmatched quotes/comment tokens, template
+    // expressions containing comments, CRLF line endings, and inline block comments.
+    writeFile(
+      dir,
+      "workers/routes/sample.js",
+      [
+        "export function handler(env) {",
+        "  const re = /can(?:'t|not)\\/\\/*/i;",
+        "  // env.COMMENTED_AFTER_REGEX_VAR",
+        "  const tpl = `ok-${/* env.COMMENTED_IN_TPL_VAR */ env.EXAMPLE_DOCUMENTED_VAR}`;",
+        "  const inline = env/* inline comment */.EXAMPLE_INLINE_VAR;",
+        "  return re.test(tpl) ? inline : '';",
+        "}"
+      ].join("\r\n") + "\r\n"
+    );
+    const collected = repoHygiene.collectWorkerEnvReads(dir);
+    assert(
+      !collected.keys.has("COMMENTED_AFTER_REGEX_VAR"),
+      "ignores commented env.* after regex literal with unmatched quote"
+    );
+    assert(
+      !collected.keys.has("COMMENTED_IN_TPL_VAR"),
+      "ignores commented env.* inside template expression"
+    );
+    assert(
+      collected.keys.has("EXAMPLE_DOCUMENTED_VAR") &&
+        collected.keys.get("EXAMPLE_DOCUMENTED_VAR").includes("workers/routes/sample.js:4"),
+      "collects env.* inside template expression with accurate CRLF line number",
+      JSON.stringify(collected.keys.get("EXAMPLE_DOCUMENTED_VAR"))
+    );
+    assert(
+      collected.keys.has("EXAMPLE_INLINE_VAR") &&
+        collected.keys.get("EXAMPLE_INLINE_VAR").includes("workers/routes/sample.js:5"),
+      "collects env.* across inline block comment with accurate CRLF line number",
+      JSON.stringify(collected.keys.get("EXAMPLE_INLINE_VAR"))
     );
   } finally {
     cleanup(dir);
@@ -317,11 +394,11 @@ console.log("\n1. scripts/qa-check.js --hygiene-only fixture tests");
       ].join("\n")
     );
     git(dir, ["add", ".nvmrc", ".github/workflows/ci.yml"]);
-    const passRes = runHygieneOnly(dir);
+    const passRes = runHygieneInProcess(dir);
     assert(
       passRes.status === 0,
-      'passes --hygiene-only when .nvmrc exists and actions/setup-node uses node-version-file: ".nvmrc"',
-      passRes.stdout + passRes.stderr
+      'passes runHygieneChecks when .nvmrc exists and actions/setup-node uses node-version-file: ".nvmrc"',
+      passRes.output
     );
 
     // Hardcoded exact Node version pin fails
@@ -342,11 +419,11 @@ console.log("\n1. scripts/qa-check.js --hygiene-only fixture tests");
       ].join("\n")
     );
     git(dir, ["add", ".github/workflows/ci.yml"]);
-    const hardcodedRes = runHygieneOnly(dir);
+    const hardcodedRes = runHygieneInProcess(dir);
     assert(
-      hardcodedRes.status === 1 && hardcodedRes.stdout.includes("hardcoded `node-version`"),
-      'fails --hygiene-only when a workflow hardcodes node-version: "24.20.0"',
-      hardcodedRes.stdout
+      hardcodedRes.status === 1 && hardcodedRes.output.includes("hardcoded `node-version`"),
+      'fails runHygieneChecks when a workflow hardcodes node-version: "24.20.0"',
+      hardcodedRes.output
     );
 
     // Hardcoded node-version alongside node-version-file also fails
@@ -368,11 +445,11 @@ console.log("\n1. scripts/qa-check.js --hygiene-only fixture tests");
       ].join("\n")
     );
     git(dir, ["add", ".github/workflows/ci.yml"]);
-    const dualRes = runHygieneOnly(dir);
+    const dualRes = runHygieneInProcess(dir);
     assert(
-      dualRes.status === 1 && dualRes.stdout.includes("hardcoded `node-version`"),
-      "fails --hygiene-only when a workflow includes both node-version-file and node-version",
-      dualRes.stdout
+      dualRes.status === 1 && dualRes.output.includes("hardcoded `node-version`"),
+      "fails runHygieneChecks when a workflow includes both node-version-file and node-version",
+      dualRes.output
     );
 
     // Missing node-version-file on actions/setup-node fails
@@ -393,12 +470,12 @@ console.log("\n1. scripts/qa-check.js --hygiene-only fixture tests");
       ].join("\n")
     );
     git(dir, ["add", ".github/workflows/ci.yml"]);
-    const missingFileRes = runHygieneOnly(dir);
+    const missingFileRes = runHygieneInProcess(dir);
     assert(
       missingFileRes.status === 1 &&
-        missingFileRes.stdout.includes('missing `node-version-file: ".nvmrc"`'),
-      'fails --hygiene-only when actions/setup-node omits node-version-file: ".nvmrc"',
-      missingFileRes.stdout
+        missingFileRes.output.includes('missing `node-version-file: ".nvmrc"`'),
+      'fails runHygieneChecks when actions/setup-node omits node-version-file: ".nvmrc"',
+      missingFileRes.output
     );
 
     // Wrong node-version-file target fails
@@ -419,11 +496,11 @@ console.log("\n1. scripts/qa-check.js --hygiene-only fixture tests");
       ].join("\n")
     );
     git(dir, ["add", ".github/workflows/ci.yml"]);
-    const wrongTargetRes = runHygieneOnly(dir);
+    const wrongTargetRes = runHygieneInProcess(dir);
     assert(
-      wrongTargetRes.status === 1 && wrongTargetRes.stdout.includes(".node-version"),
-      'fails --hygiene-only when node-version-file points to a file other than ".nvmrc"',
-      wrongTargetRes.stdout
+      wrongTargetRes.status === 1 && wrongTargetRes.output.includes(".node-version"),
+      'fails runHygieneChecks when node-version-file points to a file other than ".nvmrc"',
+      wrongTargetRes.output
     );
 
     // Missing .nvmrc fails even when workflow specifies node-version-file: ".nvmrc"
@@ -445,11 +522,11 @@ console.log("\n1. scripts/qa-check.js --hygiene-only fixture tests");
     );
     git(dir, ["rm", "-f", "-q", ".nvmrc"]);
     git(dir, ["add", ".github/workflows/ci.yml"]);
-    const missingNvmrcRes = runHygieneOnly(dir);
+    const missingNvmrcRes = runHygieneInProcess(dir);
     assert(
-      missingNvmrcRes.status === 1 && missingNvmrcRes.stdout.includes("missing .nvmrc"),
-      "fails --hygiene-only when .nvmrc is missing",
-      missingNvmrcRes.stdout
+      missingNvmrcRes.status === 1 && missingNvmrcRes.output.includes("missing .nvmrc"),
+      "fails runHygieneChecks when .nvmrc is missing",
+      missingNvmrcRes.output
     );
   } finally {
     cleanup(dir);
@@ -501,7 +578,6 @@ console.log("\n2. netlify.toml [build] ignore command behavior");
       ".gitignore",
       ".prettierignore",
       ".prettierrc.json",
-      ".stylelintrc.json",
       "README.md",
       "docs/GUIDE.md",
       "scripts/fixtures/catalog/products.json",
@@ -576,6 +652,12 @@ console.log("\n3. .github/ workflow and action pins & routing");
     ),
     "qa job is gated on main pushes or non-doc changes"
   );
+  assert(
+    /\nconcurrency:\n\s+group: qa-\$\{\{ github\.ref \}\}\n\s+cancel-in-progress: \$\{\{ github\.event_name == 'pull_request' \}\}/.test(
+      testYml
+    ),
+    "test.yml scopes cancel-in-progress to pull_request events"
+  );
 
   assert(
     searchEnrichYml.includes(`actions/setup-node@${EXPECTED_SETUP_NODE_SHA}`),
@@ -630,6 +712,20 @@ console.log("\n3. .github/ workflow and action pins & routing");
   assert(
     !/npm\s+(?:run\s+audit:deps|audit\b)/.test(cmsPublishYml),
     "cms-publish.yml does not run a blocking npm audit step"
+  );
+
+  // Verify claims-review.yml runs without npm ci, npm install, or cache: "npm"
+  const claimsReviewYml = fs.readFileSync(
+    path.join(ROOT, ".github/workflows/claims-review.yml"),
+    "utf8"
+  );
+  assert(
+    !/npm ci|npm install/.test(claimsReviewYml),
+    "claims-review.yml runs without npm ci / npm install"
+  );
+  assert(
+    !/cache:\s*["']?npm["']?/.test(claimsReviewYml),
+    'claims-review.yml does not configure cache: "npm"'
   );
 
   // Verify all Node-configured workflows use node-version-file: ".nvmrc" and zero node-version: inputs

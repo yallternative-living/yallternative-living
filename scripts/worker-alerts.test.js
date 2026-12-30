@@ -19,8 +19,11 @@
 
 const fs = require("fs");
 const path = require("path");
-const nodeCrypto = require("crypto");
-const { createWorkerEnvFactory } = require("./lib/worker-test-env.js");
+const {
+  collectingCtx,
+  createStripeWebhookRequest,
+  createWorkerEnvFactory
+} = require("./lib/worker-test-env.js");
 
 const ROOT = path.join(__dirname, "..");
 
@@ -130,39 +133,7 @@ async function withMocks(fn, options = {}) {
   }
 }
 
-/** A ctx that remembers what was handed to waitUntil, so a test can await it. */
-function collectingCtx() {
-  const promises = [];
-  return {
-    promises,
-    waitUntil(p) {
-      promises.push(p);
-    },
-    async settle() {
-      while (promises.length) {
-        const batch = promises.splice(0, promises.length);
-        await Promise.all(batch);
-      }
-    }
-  };
-}
-
-function signWebhook(rawBody, timestamp = Math.floor(Date.now() / 1000)) {
-  const signature = nodeCrypto
-    .createHmac("sha256", WEBHOOK_SECRET)
-    .update(`${timestamp}.${rawBody}`, "utf8")
-    .digest("hex");
-  return `t=${timestamp},v1=${signature}`;
-}
-
-function webhookRequest(event) {
-  const raw = JSON.stringify(event);
-  return new Request(`${SITE}/api/stripe-webhook`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "Stripe-Signature": signWebhook(raw) },
-    body: raw
-  });
-}
+const webhookRequest = createStripeWebhookRequest({ site: SITE, secret: WEBHOOK_SECRET });
 
 const alertsOnly = (calls) =>
   calls.resend.filter((c) => String(c.message.subject).startsWith("[Shop alert]"));
@@ -875,6 +846,24 @@ async function testTransientD1Retry() {
       "2026-12-23",
       "getJobState and setJobState both recover from a transient D1 error"
     );
+
+    // Exercise real pause(delayMs) + real setTimeout exponential backoff.
+    const recordedDelays = [];
+    let delayCalls = 0;
+    const realBackoff = await withD1Retry(
+      async () => {
+        delayCalls++;
+        if (delayCalls < 3) throw refErr;
+        return "ok";
+      },
+      {
+        baseDelayMs: 1,
+        label: "test-real-backoff",
+        onRetry: (_err, _attempt, delayMs) => recordedDelays.push(delayMs)
+      }
+    );
+    eq(realBackoff, "ok", "real-timer withD1Retry recovers on attempt 3");
+    eq(recordedDelays, [1, 2], "withD1Retry records exponential backoff delays [1, 2]");
   } finally {
     console.warn = quiet;
   }
@@ -1551,10 +1540,30 @@ async function testRetentionSweepsDailyGate() {
   await testUnwindPinnedAtSource();
   await testOwnerField();
   await testTransientD1Retry();
-  await testClaimRetryAndCacheFallback();
-  await testDailyCronTransientDebounce();
-  await testEnsureSchemaRetryAndLowStockRollback();
-  await testMultiStepD1OutageCollapse();
+  const { D1_RETRY_BASE_DELAY_MS } = await import("../workers/state/job-state.js");
+  eq(D1_RETRY_BASE_DELAY_MS, 150, "D1_RETRY_BASE_DELAY_MS defaults to 150ms");
+  const retryDelays = [];
+  const origSetTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = (fn, ms, ...args) => {
+    if (ms === 150 || ms === 300) {
+      retryDelays.push(ms);
+      return origSetTimeout(fn, 0, ...args);
+    }
+    return origSetTimeout(fn, ms, ...args);
+  };
+  try {
+    await testClaimRetryAndCacheFallback();
+    await testDailyCronTransientDebounce();
+    await testEnsureSchemaRetryAndLowStockRollback();
+    await testMultiStepD1OutageCollapse();
+  } finally {
+    globalThis.setTimeout = origSetTimeout;
+  }
+  assert(
+    retryDelays.includes(150) && retryDelays.includes(300),
+    "Sections 7b-7e invoke real 150ms and 300ms D1 retry backoff delays",
+    `observed delays: ${JSON.stringify(retryDelays)}`
+  );
   await testRetentionSweepsDailyGate();
   console.log(`\nworker-alerts.test.js: ${passed} passed, ${failed} failed`);
   process.exit(failed ? 1 : 0);

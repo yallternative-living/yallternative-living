@@ -59,16 +59,6 @@ const FIXED_GATES = [
   // future suite that runs the real build belongs on this list, whether it
   // spawns it or requires it.
   "m1-compilation-challenger.test.js",
-  // Spawns scripts/build-security-headers.js after mutating content.json,
-  // _headers, and netlify.toml in place; keep it out of the parallel pool so
-  // it cannot race build-security-headers.test.js.
-  "express-checkout.test.js",
-  // Writes temporary draft product/journal files into live assets/data/ and
-  // calls buildScript.loadCatalog(), which rewrites assets/data/products.json
-  // and assets/data/product-draft-refs.json in place before restoring them in
-  // finally; keep it out of the parallel pool so it cannot race suites like
-  // global-search.test.js that read products.json concurrently.
-  "build-site-data.test.js",
   "verify-pdp-metadata.js",
   // Asserts determinism: verifies that five successive rebuilds produce zero
   // diffs across all generated files (products, journal pages, sitemap, feed,
@@ -76,62 +66,114 @@ const FIXED_GATES = [
   "verify-build-reproducibility.js"
 ];
 
+const HEAVY_FIRST = [
+  "cms-post-merge-isolation.test.js",
+  "doc-parity.test.js",
+  "repo-hygiene.test.js",
+  "live-data-test-policy.test.js",
+  "build-site-data.test.js",
+  "express-checkout.test.js",
+  "storefront-upgrades.test.js",
+  "worker-alerts.test.js",
+  "worker-gift-note.test.js"
+];
+const heavyRank = new Map(HEAVY_FIRST.map((f, i) => [f, i]));
+
 const suites = fs
   .readdirSync(SCRIPTS_DIR)
   .filter(
     (f) =>
       f.endsWith(".test.js") && !f.endsWith(".browser.test.js") && FIXED_GATES.indexOf(f) === -1
   )
-  .sort();
+  .sort((a, b) => {
+    const ra = heavyRank.has(a) ? heavyRank.get(a) : HEAVY_FIRST.length;
+    const rb = heavyRank.has(b) ? heavyRank.get(b) : HEAVY_FIRST.length;
+    if (ra !== rb) return ra - rb;
+    return a.localeCompare(b);
+  });
 
-if (!suites.length) {
+const cliArgs = process.argv.slice(2);
+const POOL_ONLY = cliArgs.includes("--pool-only");
+const FIXED_ONLY = cliArgs.includes("--fixed-only");
+
+if (POOL_ONLY && FIXED_ONLY) {
+  console.error("Cannot pass both --pool-only and --fixed-only to scripts/run-unit-tests.js.");
+  process.exit(1);
+}
+
+const runPool = !FIXED_ONLY;
+const runFixed = !POOL_ONLY;
+
+if (runPool && !suites.length) {
   console.error("No *.test.js suites found in scripts/ -- did they get moved or deleted?");
   process.exit(1);
 }
 
-const missingGates = FIXED_GATES.filter((f) => !fs.existsSync(path.join(SCRIPTS_DIR, f)));
-if (missingGates.length) {
-  missingGates.forEach((f) =>
-    console.error(`Unit gate scripts/${f} is listed in run-unit-tests.js but does not exist.`)
-  );
-  console.error("Refusing to report a pass on a gate that silently vanished.");
-  process.exit(1);
+if (runFixed) {
+  const missingGates = FIXED_GATES.filter((f) => !fs.existsSync(path.join(SCRIPTS_DIR, f)));
+  if (missingGates.length) {
+    missingGates.forEach((f) =>
+      console.error(`Unit gate scripts/${f} is listed in run-unit-tests.js but does not exist.`)
+    );
+    console.error("Refusing to report a pass on a gate that silently vanished.");
+    process.exit(1);
+  }
 }
 
-const maxWorkers = Math.max(1, Math.min(os.cpus() ? os.cpus().length : 4, suites.length));
-console.log(
-  `Running ${suites.length} unit test suites in parallel across ${maxWorkers} workers, ` +
-    `then ${FIXED_GATES.length} Node-only gates sequentially...\n`
-);
+const cpus = typeof os.cpus === "function" ? os.cpus() : [];
+const cpuCount = Array.isArray(cpus) && cpus.length > 0 ? cpus.length : 4;
+const maxWorkers = Math.max(1, Math.min(cpuCount, Math.max(1, suites.length)));
+
+if (runPool && runFixed) {
+  console.log(
+    `Running ${suites.length} unit test suites in parallel across ${maxWorkers} workers, ` +
+      `then ${FIXED_GATES.length} Node-only gates sequentially...\n`
+  );
+} else if (runPool) {
+  console.log(
+    `Running ${suites.length} unit test suites in parallel across ${maxWorkers} workers...\n`
+  );
+} else {
+  console.log(`Running ${FIXED_GATES.length} Node-only fixed gates sequentially...\n`);
+}
 
 (async () => {
-  const { results, failures } = await runSuitePool({
-    suites,
-    maxWorkers,
-    scriptsDir: SCRIPTS_DIR,
-    cwd: ROOT_DIR,
-    env: process.env,
-    formatHeader: (res) => `--- ${res.file} (${(res.durationMs / 1000).toFixed(2)}s) ---`
-  });
+  const results = [];
+  const failures = [];
+
+  if (runPool) {
+    const poolOutcome = await runSuitePool({
+      suites,
+      maxWorkers,
+      scriptsDir: SCRIPTS_DIR,
+      cwd: ROOT_DIR,
+      env: process.env,
+      formatHeader: (res) => `--- ${res.file} (${(res.durationMs / 1000).toFixed(2)}s) ---`
+    });
+    results.push(...poolOutcome.results);
+    failures.push(...poolOutcome.failures);
+  }
 
   // Sequential Node-only gates. They are not `*.test.js` and are run last so
   // the build-driving one cannot race the pool.
-  for (const file of FIXED_GATES) {
-    const res = await runSuite(file, {
-      scriptsDir: SCRIPTS_DIR,
-      cwd: ROOT_DIR,
-      env: process.env
-    });
-    results.push(res);
-    console.log(`--- ${res.file} (${(res.durationMs / 1000).toFixed(2)}s) ---`);
-    if (res.stdout) process.stdout.write(res.stdout);
-    if (res.stderr) process.stderr.write(res.stderr);
-    if (!res.ok) {
-      failures.push(formatFailure(res));
+  if (runFixed) {
+    for (const file of FIXED_GATES) {
+      const res = await runSuite(file, {
+        scriptsDir: SCRIPTS_DIR,
+        cwd: ROOT_DIR,
+        env: process.env
+      });
+      results.push(res);
+      console.log(`--- ${res.file} (${(res.durationMs / 1000).toFixed(2)}s) ---`);
+      if (res.stdout) process.stdout.write(res.stdout);
+      if (res.stderr) process.stderr.write(res.stderr);
+      if (!res.ok) {
+        failures.push(formatFailure(res));
+      }
     }
   }
 
-  const total = suites.length + FIXED_GATES.length;
+  const total = (runPool ? suites.length : 0) + (runFixed ? FIXED_GATES.length : 0);
   console.log("\n==================================================");
   if (failures.length) {
     console.log(`Unit suites: ${total - failures.length}/${total} passed.`);

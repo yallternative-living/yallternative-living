@@ -158,12 +158,16 @@ console.log("\n--- The plan is the same on every runner ---");
   );
 }
 
-console.log("\n--- Three shards are roughly even ---");
+console.log("\n--- Workflow shards are roughly even ---");
 {
-  const bins = planShards(all, 3, playwrightSuites);
+  const workflowSrc = fs.readFileSync(path.join(ROOT, ".github/workflows/test.yml"), "utf8");
+  const workflowShardMatch = /--shard=\$\{\{ matrix\.shard \}\}\/(\d+)/.exec(workflowSrc);
+  const workflowTotal = workflowShardMatch ? Number(workflowShardMatch[1]) : 0;
+  ok(workflowTotal === 5, "test.yml integration job runs 5 shards", `got ${workflowTotal}`);
+  const bins = planShards(all, workflowTotal || 5, playwrightSuites);
   const loads = bins.map((bin, i) =>
     estimateShardLoad(bin, {
-      total: 3,
+      total: workflowTotal || 5,
       shardIndex: i + 1,
       hasPlaywrightSetup: playwrightSuites.length > 0
     })
@@ -177,7 +181,7 @@ console.log("\n--- Three shards are roughly even ---");
 
   const suiteOnlyLoads = bins.map((bin, i) =>
     estimateShardLoad(bin, {
-      total: 3,
+      total: workflowTotal || 5,
       shardIndex: i + 1,
       hasPlaywrightSetup: false
     })

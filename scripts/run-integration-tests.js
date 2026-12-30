@@ -33,9 +33,14 @@
  */
 
 const fs = require("fs");
-const os = require("os");
 const path = require("path");
-const { SPLIT_SUITE, SERIAL_SUITES, shardFrom, planShards } = require("./integration-shards.js");
+const {
+  SUITE_SECONDS,
+  SPLIT_SUITE,
+  SERIAL_SUITES,
+  shardFrom,
+  planShards
+} = require("./integration-shards.js");
 const { runSuitePool } = require("./lib/parallel-test-runner.js");
 
 const SCRIPTS_DIR = __dirname;
@@ -86,6 +91,36 @@ try {
   process.exit(1);
 }
 
+function parseWorkers(argv, env) {
+  let raw;
+  for (const arg of argv) {
+    if (arg === "--workers") {
+      throw new Error("--workers requires a positive integer value (use --workers=N).");
+    }
+    if (arg.startsWith("--workers=")) {
+      raw = arg.slice("--workers=".length);
+    }
+  }
+  if (raw === undefined && Object.hasOwn(env, "INTEGRATION_WORKERS")) {
+    raw = env.INTEGRATION_WORKERS;
+  }
+  if (raw === undefined) return null;
+  const trimmed = String(raw).trim();
+  if (!/^[1-9]\d*$/.test(trimmed)) {
+    throw new Error(`Invalid worker count "${raw}": expected a positive integer.`);
+  }
+  return Number(trimmed);
+}
+
+const isCi = Boolean(process.env.CI && process.env.CI !== "false" && process.env.CI !== "0");
+let requestedWorkers = null;
+try {
+  requestedWorkers = parseWorkers(process.argv.slice(2), process.env);
+} catch (err) {
+  console.error(`Integration test runner: ${err.message}`);
+  process.exit(1);
+}
+
 /* Suites that drive Playwright go to the one shard whose runner installs its
    engines. Detected from the source, so a new Playwright suite is pinned
    without anyone remembering to list it. */
@@ -107,12 +142,18 @@ if (!suites.length) {
 /* Suites in SERIAL_SUITES (imported from integration-shards.js so the planner
    and runner share one source of truth) run serially with maxWorkers: 1 after
    the parallel pool finishes. */
-const parallelSuites = suites.filter((f) => !SERIAL_SUITES.has(f));
+const parallelSuites = suites
+  .filter((f) => !SERIAL_SUITES.has(f))
+  .sort((a, b) => {
+    const diff = (SUITE_SECONDS[b] || 0) - (SUITE_SECONDS[a] || 0);
+    return diff !== 0 ? diff : a.localeCompare(b);
+  });
 const serialSuites = suites.filter((f) => SERIAL_SUITES.has(f));
 
+const defaultWorkers = 4;
 const maxWorkers = Math.max(
   1,
-  Math.min(os.cpus() ? os.cpus().length : 4, 4, parallelSuites.length || 1)
+  Math.min(requestedWorkers ?? defaultWorkers, parallelSuites.length || 1)
 );
 if (shard) {
   console.log(
@@ -129,8 +170,17 @@ console.log(
 
 /* A suite that every shard runs a slice of is told which slice. */
 function envFor(file) {
-  if (!shard || file !== SPLIT_SUITE) return process.env;
-  return Object.assign({}, process.env, { A11Y_SHARD: `${shard.index}/${shard.total}` });
+  const extra = {};
+  if (shard && file === SPLIT_SUITE) {
+    extra.A11Y_SHARD = `${shard.index}/${shard.total}`;
+  }
+  if (file === SPLIT_SUITE && !process.env.A11Y_CONCURRENCY) {
+    extra.A11Y_CONCURRENCY = isCi ? "1" : "2";
+  }
+  if (!process.env.INTEGRATION_POOL_CONCURRENCY) {
+    extra.INTEGRATION_POOL_CONCURRENCY = isCi ? "1" : "2";
+  }
+  return Object.keys(extra).length ? Object.assign({}, process.env, extra) : process.env;
 }
 
 const formatHeader = (res) =>

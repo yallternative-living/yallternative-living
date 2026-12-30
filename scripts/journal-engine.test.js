@@ -666,6 +666,14 @@ console.log("\n--- 8. Hash Sync, A11y, i18n & BreadcrumbList ---");
     "active filter banner carries data-i18n-tpl=tpl.journalTaggedWith"
   );
   assert(
+    app.innerHTML.includes('class="btn btn-sm btn-outline" id="journalClearFilter"'),
+    "active filter banner renders #journalClearFilter with btn-sm"
+  );
+  assert(
+    !app.innerHTML.includes("btn-xs"),
+    "active filter banner does not use undefined btn-xs class"
+  );
+  assert(
     app._tags
       .filter((t) => t.getAttribute("data-tag") === "Botanical Care")
       .every((t) => t.getAttribute("aria-pressed") === "true"),

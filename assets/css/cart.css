@@ -2492,7 +2492,7 @@ html:has(.yl-embedded-checkout-dialog[open]) {
   padding: 10px 12px 10px 14px;
   border-radius: var(--radius);
   border: 1px solid oklch(from var(--whiskey) l c h / 0.55);
-  background: var(--charcoal, #1e1a17);
+  background: var(--ink-2);
   color: var(--paper);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
   font-size: 0.85rem;
@@ -2532,7 +2532,7 @@ html:has(.yl-embedded-checkout-dialog[open]) {
   min-width: 32px;
   padding: 4px 10px;
   border-radius: 6px;
-  border: 1px solid var(--hide);
+  border: 1px solid var(--control-border);
   background: transparent;
   color: var(--paper);
   font-size: 0.78rem;
@@ -2558,21 +2558,18 @@ html:has(.yl-embedded-checkout-dialog[open]) {
 }
 
 [data-theme="light"] .yl-promo-banner {
-  background: var(--paper);
-  color: var(--ink);
   border-color: oklch(from var(--whiskey) l c h / 0.65);
   box-shadow: 0 6px 20px rgba(30, 24, 21, 0.16);
 }
 
-[data-theme="light"] .yl-promo-banner-code {
-  color: var(--ink);
-  background: oklch(from var(--whiskey) l c h / 0.22);
-}
-
-[data-theme="light"] .yl-promo-banner-remove,
-[data-theme="light"] .yl-promo-banner-dismiss {
-  color: var(--ink);
-  border-color: rgba(30, 24, 21, 0.28);
+body:has(.yl-cart-drawer:popover-open) .yl-promo-banner,
+body:has(.yl-cart-drawer[data-open="true"]) .yl-promo-banner,
+body:has(.wish-drawer.open) .yl-promo-banner,
+body:has(.nav-links.open) .yl-promo-banner,
+body:has(dialog.shop-filter-sheet[open]) .yl-promo-banner {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 @media (max-width: 767px) and (min-height: 501px) {

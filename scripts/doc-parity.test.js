@@ -59,11 +59,17 @@ function withTempDir(fn) {
   }
 }
 
+const sourceBytesCache = new Map();
+
 function copyRel(destDir, relPath) {
-  const src = path.join(ROOT, relPath);
   const dst = path.join(destDir, relPath);
+  let buf = sourceBytesCache.get(relPath);
+  if (buf === undefined) {
+    buf = fs.readFileSync(path.join(ROOT, relPath));
+    sourceBytesCache.set(relPath, buf);
+  }
   fs.mkdirSync(path.dirname(dst), { recursive: true });
-  fs.copyFileSync(src, dst);
+  fs.writeFileSync(dst, buf);
   return dst;
 }
 
@@ -375,20 +381,33 @@ test("retires workers/wrangler.toml.example in favor of single-source workers/wr
   );
 });
 
+let cachedWorkerJsRelPaths = null;
+
 function copyWorkerJsTree(destDir) {
-  function walk(absDir, relDir) {
-    for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
-      if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
-      const absPath = path.join(absDir, entry.name);
-      const relPath = path.join(relDir, entry.name);
-      if (entry.isDirectory()) {
-        walk(absPath, relPath);
-      } else if (entry.isFile() && entry.name.endsWith(".js") && !entry.name.endsWith(".test.js")) {
-        copyRel(destDir, relPath);
+  if (!cachedWorkerJsRelPaths) {
+    const collected = [];
+    function walk(absDir, relDir) {
+      for (const entry of fs.readdirSync(absDir, { withFileTypes: true })) {
+        if (entry.name.startsWith(".") || entry.name === "node_modules") continue;
+        const absPath = path.join(absDir, entry.name);
+        const relPath = path.join(relDir, entry.name);
+        if (entry.isDirectory()) {
+          walk(absPath, relPath);
+        } else if (
+          entry.isFile() &&
+          entry.name.endsWith(".js") &&
+          !entry.name.endsWith(".test.js")
+        ) {
+          collected.push(relPath);
+        }
       }
     }
+    walk(path.join(ROOT, "workers"), "workers");
+    cachedWorkerJsRelPaths = collected;
   }
-  walk(path.join(ROOT, "workers"), "workers");
+  for (const relPath of cachedWorkerJsRelPaths) {
+    copyRel(destDir, relPath);
+  }
   copyRel(destDir, "workers/README.md");
 }
 
@@ -2839,10 +2858,10 @@ test("Netlify build & minifier parity passes on clean fixture and rejects drift 
       expectedToken: ":(exclude)stale-extra"
     },
     {
-      name: "stale 14 excluded paths count in AGENTS.md",
-      mutate: (src) => src.replace("15 excluded paths", "14 excluded paths"),
+      name: "stale 13 excluded paths count in AGENTS.md",
+      mutate: (src) => src.replace("14 excluded paths", "13 excluded paths"),
       expectedSource: "netlify.toml",
-      expectedToken: "14 excluded paths"
+      expectedToken: "13 excluded paths"
     }
   ];
 

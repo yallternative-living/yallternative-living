@@ -49,7 +49,10 @@ function syncSocialFeed() {
       }
     });
 
-    fs.writeFileSync(feedPath, JSON.stringify(data, null, 2) + "\n", "utf8");
+    const nextRaw = JSON.stringify(data, null, 2) + "\n";
+    if (nextRaw !== raw) {
+      fs.writeFileSync(feedPath, nextRaw, "utf8");
+    }
 
     console.log(
       `[social-feed-sync] Verified ${posts.length} UGC posts (${validCount} local assets verified).`
