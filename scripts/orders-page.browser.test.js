@@ -4571,6 +4571,105 @@ async function main() {
       mobileWorkshop.pageErrors.join(" | ")
     );
     await mobileWorkshop.context.close();
+
+    /* ------------------------------------------------------------ Tracking copy button touch target */
+    console.log(
+      "\nScenario: tracking copy button keeps >= 44px touch target in landscape and portrait"
+    );
+    const trackingOrders = {
+      orders: [
+        {
+          sessionId: "cs_test_tracking_touch",
+          placedAt: 1757400000,
+          shippedAt: 1757486400,
+          amountTotalCents: 4400,
+          currency: "usd",
+          status: "shipped",
+          trackingUrl:
+            "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400111899562849102345",
+          items: [
+            {
+              name: `${variantProduct.name} (${liveOption.label})`,
+              quantity: 2,
+              unitCents: Math.round(variantProduct.price * 100),
+              productId: variantProduct.id,
+              variant: liveOption.label,
+              kind: "product",
+              reorderable: true
+            }
+          ]
+        }
+      ],
+      loyalty: { balance: 40, threshold: 100, rewardCents: 500, pointsToReward: 60 },
+      claims: [],
+      claimToken: "v1.mock-claim-session-token.sig"
+    };
+
+    for (const vp of [
+      { label: "640x360 landscape", width: 640, height: 360 },
+      { label: "390x844 portrait", width: 390, height: 844 }
+    ]) {
+      const trackingTouch = await pageWith(browser, base, {
+        list: { status: 200, body: trackingOrders }
+      });
+      await trackingTouch.page.setViewport({
+        width: vp.width,
+        height: vp.height,
+        isMobile: true,
+        hasTouch: true
+      });
+      await trackingTouch.page.goto(`${base}/orders.html?token=v1.tracking-touch.sig`, {
+        waitUntil: "networkidle2"
+      });
+      const rendered = await waitFor(
+        trackingTouch.page,
+        () => !!document.querySelector(".yl-copy-btn") && !!document.querySelector(".yl-track-btn")
+      );
+      check(`tracking copy and track buttons render at ${vp.label}`, !!rendered);
+
+      const metrics = await trackingTouch.page.evaluate(() => {
+        const copyBtn = document.querySelector(".yl-copy-btn");
+        const trackBtn = document.querySelector(".yl-track-btn");
+        const copyRect = copyBtn ? copyBtn.getBoundingClientRect() : null;
+        const trackRect = trackBtn ? trackBtn.getBoundingClientRect() : null;
+        return {
+          copyWidth: copyRect ? copyRect.width : 0,
+          copyHeight: copyRect ? copyRect.height : 0,
+          trackHeight: trackRect ? trackRect.height : 0,
+          copyText: copyBtn ? copyBtn.textContent.trim() : "",
+          docOverflow: document.documentElement.scrollWidth > window.innerWidth + 1,
+          scrollWidth: document.documentElement.scrollWidth,
+          innerWidth: window.innerWidth
+        };
+      });
+      check(
+        `.yl-copy-btn measures >= 44px tall at ${vp.label} with zero horizontal overflow`,
+        metrics.copyHeight >= 44 &&
+          metrics.copyWidth >= 44 &&
+          metrics.trackHeight >= 44 &&
+          !metrics.docOverflow,
+        JSON.stringify(metrics)
+      );
+
+      await trackingTouch.page.click(".yl-copy-btn");
+      const afterCopy = await waitFor(trackingTouch.page, () => {
+        const copyBtn = document.querySelector(".yl-copy-btn");
+        if (!copyBtn || copyBtn.textContent.trim() === "Copy") return null;
+        const r = copyBtn.getBoundingClientRect();
+        return { text: copyBtn.textContent.trim(), height: r.height };
+      });
+      check(
+        `clicking .yl-copy-btn at ${vp.label} switches label without shrinking below 44px`,
+        !!afterCopy && /copied/i.test(afterCopy.text) && afterCopy.height >= 44,
+        JSON.stringify(afterCopy)
+      );
+      check(
+        `no uncaught page errors at ${vp.label}`,
+        trackingTouch.pageErrors.length === 0,
+        trackingTouch.pageErrors.join(" | ")
+      );
+      await trackingTouch.context.close();
+    }
   } finally {
     await browser.close();
     server.close();
