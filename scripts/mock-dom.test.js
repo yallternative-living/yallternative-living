@@ -9,7 +9,7 @@
 "use strict";
 
 const assert = require("assert");
-const { createMockElement, createMockStorage } = require("./lib/mock-dom.js");
+const { createMockElement, createMockStorage, createMockTextNode } = require("./lib/mock-dom.js");
 
 let passed = 0;
 let failed = 0;
@@ -339,6 +339,146 @@ test("opt-in overrides: installs methods and preserves getter/setter descriptors
   assert.strictEqual(el.customProp, "init");
   el.customProp = "updated";
   assert.strictEqual(el.customProp, "UPDATED");
+});
+
+// ---------------------------------------------------------------------------
+// Additive defaults: nodeType and class attribute synchronization
+// ---------------------------------------------------------------------------
+test("default: nodeType is 1 and setAttribute/removeAttribute('class') sync with className & classList", () => {
+  const el = createMockElement("div");
+  assert.strictEqual(el.nodeType, 1);
+
+  el.setAttribute("class", "card featured");
+  assert.strictEqual(el.getAttribute("class"), "card featured");
+  assert.strictEqual(el.className, "card featured");
+  assert.strictEqual(el.classList.contains("card"), true);
+  assert.strictEqual(el.classList.contains("featured"), true);
+
+  el.removeAttribute("class");
+  assert.strictEqual(el.getAttribute("class"), null);
+  assert.strictEqual(el.className, "");
+  assert.strictEqual(el.classList.contains("card"), false);
+});
+
+// ---------------------------------------------------------------------------
+// createMockTextNode & opt-in textNodes
+// ---------------------------------------------------------------------------
+test("createMockTextNode: creates nodeType 3 node with stringified textContent", () => {
+  const t = createMockTextNode("hello");
+  assert.strictEqual(t.nodeType, 3);
+  assert.strictEqual(t.textContent, "hello");
+  assert.strictEqual(t.parentNode, null);
+  assert.deepStrictEqual(t.childNodes, []);
+
+  assert.strictEqual(createMockTextNode(null).textContent, "");
+  assert.strictEqual(createMockTextNode(undefined).textContent, "");
+  assert.strictEqual(createMockTextNode(42).textContent, "42");
+});
+
+test("opt-in textNodes: separates childNodes from children, backs textContent, detaches moved nodes", () => {
+  const parentA = createMockElement("div", { textNodes: true });
+  const parentB = createMockElement("div", { textNodes: true });
+  const span = createMockElement("span", { textNodes: true });
+  span.textContent = "world";
+
+  const lead = createMockTextNode("hello ");
+  parentA.appendChild(lead);
+  parentA.appendChild(span);
+
+  assert.strictEqual(parentA.childNodes.length, 2);
+  assert.strictEqual(parentA.children.length, 1);
+  assert.strictEqual(parentA.children[0], span);
+  assert.strictEqual(parentA.firstChild, lead);
+  assert.strictEqual(parentA.textContent, "hello world");
+
+  // Moving span to parentB detaches it from parentA
+  parentB.appendChild(span);
+  assert.strictEqual(span.parentNode, parentB);
+  assert.strictEqual(parentA.children.length, 0);
+  assert.strictEqual(parentA.textContent, "hello ");
+  assert.strictEqual(parentB.textContent, "world");
+
+  // insertBefore with null appends to end (unlike default unshift) and detaches
+  const first = createMockElement("p", { textNodes: true });
+  first.textContent = "1";
+  const second = createMockElement("p", { textNodes: true });
+  second.textContent = "2";
+  parentB.insertBefore(first, span);
+  parentB.insertBefore(second, null);
+  assert.deepStrictEqual(parentB.children, [first, span, second]);
+
+  // Moving first via insertBefore detaches from old position
+  parentA.insertBefore(first, lead);
+  assert.strictEqual(first.parentNode, parentA);
+  assert.deepStrictEqual(parentA.childNodes, [first, lead]);
+  assert.deepStrictEqual(parentB.children, [span, second]);
+
+  // Setting textContent clears childNodes and inserts a text node (or empties)
+  parentB.textContent = "replaced";
+  assert.strictEqual(parentB.childNodes.length, 1);
+  assert.strictEqual(parentB.childNodes[0].nodeType, 3);
+  assert.strictEqual(parentB.children.length, 0);
+  assert.strictEqual(parentB.textContent, "replaced");
+
+  parentB.textContent = "";
+  assert.strictEqual(parentB.childNodes.length, 0);
+  assert.strictEqual(parentB.textContent, "");
+});
+
+// ---------------------------------------------------------------------------
+// opt-in treeSelectors
+// ---------------------------------------------------------------------------
+test("opt-in treeSelectors: matches, querySelector, querySelectorAll, closest across selectors", () => {
+  const mk = (tag) => createMockElement(tag, { textNodes: true, treeSelectors: true });
+  const root = mk("section");
+  root.id = "orders";
+  root.className = "panel active";
+
+  const form = mk("form");
+  form.id = "claimForm";
+  const radio1 = mk("input");
+  radio1.type = "radio";
+  radio1.name = "reason";
+  radio1.value = "damaged";
+  radio1.checked = false;
+
+  const radio2 = mk("input");
+  radio2.type = "radio";
+  radio2.name = "reason";
+  radio2.value = "wrong_item";
+  radio2.checked = true;
+
+  const note = mk("p");
+  note.className = "hint muted";
+  note.setAttribute("data-i18n", "orders.hint");
+  note.setAttribute("data-key", "prefix-value");
+  note.textContent = "Details";
+
+  form.appendChild(radio1);
+  form.appendChild(radio2);
+  form.appendChild(note);
+  root.appendChild(form);
+
+  assert.strictEqual(root.matches("#orders"), true);
+  assert.strictEqual(root.matches("section.panel.active"), true);
+  assert.strictEqual(root.matches("div.panel"), false);
+  assert.strictEqual(note.matches("[data-i18n]"), true);
+  assert.strictEqual(note.matches('[data-i18n="orders.hint"]'), true);
+  assert.strictEqual(note.matches('[data-key^="prefix-"]'), true);
+  assert.strictEqual(note.matches('[data-key^="other-"]'), false);
+  assert.strictEqual(radio2.matches('input[name="reason"]:checked'), true);
+  assert.strictEqual(radio1.matches('input[name="reason"]:checked'), false);
+
+  assert.strictEqual(root.querySelector("#claimForm"), form);
+  assert.strictEqual(root.querySelector(".hint"), note);
+  assert.strictEqual(root.querySelector('form input[name="reason"]:checked'), radio2);
+  assert.strictEqual(root.querySelector(".missing"), null);
+  assert.deepStrictEqual(root.querySelectorAll("input"), [radio1, radio2]);
+  assert.deepStrictEqual(root.querySelectorAll("p, form"), [form, note]);
+
+  assert.strictEqual(radio2.closest("form"), form);
+  assert.strictEqual(radio2.closest(".panel"), root);
+  assert.strictEqual(radio2.closest(".nonexistent"), null);
 });
 
 console.log(`\nResults: ${passed} passed, ${failed} failed.`);

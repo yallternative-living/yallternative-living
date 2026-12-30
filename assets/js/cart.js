@@ -302,17 +302,6 @@
     );
   };
 
-  var salveRule = () =>
-    getVolumePricingRules().find((r) => r.category === "salves") || DEFAULT_VOLUME_PRICING[0];
-
-  var isQualifying2ozSalve = (item) => {
-    return itemMatchesRule(item, salveRule());
-  };
-
-  var qualifying2ozSalveCount = (items) => {
-    return ruleQualifyingCount(salveRule(), items);
-  };
-
   var getActiveRuleForItem = (item, items) => {
     var matchedRule = null;
     var lowestPrice = null;
@@ -959,7 +948,6 @@
       makeCartLine,
       sanitizeStoredItems,
       lineKey,
-      bundleVariantKey,
       normalizeBundleVariants,
       bundleVariantMembersFor,
       boxChoiceMembers,
@@ -968,10 +956,7 @@
       deltaForLabel,
       clampQty,
       startQtyFromAttr,
-      isQualifying2ozSalve,
-      qualifying2ozSalveCount,
       unitPrice,
-      effectiveUnitPrice: unitPrice,
       subtotal,
       physicalSubtotal,
       totalCount,

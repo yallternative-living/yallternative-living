@@ -10,10 +10,9 @@
  * Run: node scripts/challenger-m1-stress.test.js
  */
 
-const workerModule = require("../workers/checkout.js");
-const worker = workerModule.default || workerModule;
 const cartEngine = require("../assets/js/cart.js");
 const { createMockElement } = require("./lib/mock-dom.js");
+const { createCheckoutHarness } = require("./lib/checkout-test-harness.js");
 
 let totalPassed = 0;
 let totalFailed = 0;
@@ -143,104 +142,21 @@ const mockEvents = {
   ]
 };
 
-const mockEnv = {
-  STRIPE_SECRET_KEY: "sk_test_mock_secret_key",
-  SITE_ORIGIN: "https://yallternativeliving.com",
-  STRIPE_TAX_ENABLED: "true"
-};
-
-const mockCtx = {
-  waitUntil: () => {}
-};
-
-async function executeWorkerCheckout(body, customEnv = mockEnv, mockStripeResponses = {}) {
-  let capturedSessionParams = null;
-  let capturedCouponParams = null;
-  let capturedCustomerParams = null;
-
-  const originalFetch = global.fetch;
-  global.fetch = async (url, opts) => {
-    const u = String(url);
-    if (u.includes("products.json")) {
-      return {
-        ok: true,
-        clone: () => ({ body: null }),
-        json: async () => mockCatalog
-      };
-    }
-    if (u.includes("events.json")) {
-      return {
-        ok: true,
-        clone: () => ({ body: null }),
-        json: async () => mockEvents
-      };
-    }
-    if (u.includes("api.stripe.com/v1/customers")) {
-      capturedCustomerParams = new URLSearchParams(opts.body);
-      return {
-        ok: true,
-        json: async () => ({ id: "cus_mock_pickup_123" })
-      };
-    }
-    if (u.includes("api.stripe.com/v1/promotion_codes")) {
-      if (mockStripeResponses.promoCode) {
-        return {
-          ok: true,
-          json: async () => mockStripeResponses.promoCode
-        };
-      }
-      return { ok: false, status: 404, json: async () => ({ error: "Promo code not found" }) };
-    }
-    if (u.includes("api.stripe.com/v1/coupons")) {
-      capturedCouponParams = new URLSearchParams(opts.body);
-      return {
-        ok: true,
-        json: async () => ({ id: "coupon_ephemeral_mock" })
-      };
-    }
-    if (u.includes("api.stripe.com/v1/checkout/sessions")) {
-      capturedSessionParams = new URLSearchParams(opts.body);
-      if (mockStripeResponses.sessionError) {
-        return {
-          ok: false,
-          status: 400,
-          json: async () => ({ error: { message: mockStripeResponses.sessionError } })
-        };
-      }
-      return {
-        ok: true,
-        json: async () => ({
-          id: "cs_mock_123",
-          url: "https://checkout.stripe.com/c/pay/cs_mock_123"
-        })
-      };
-    }
-    return { ok: false, status: 404, json: async () => ({}) };
-  };
-
-  try {
-    const req = new Request("https://yallternativeliving.com/api/checkout", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Origin: "https://yallternativeliving.com"
-      },
-      body: typeof body === "string" ? body : JSON.stringify(body)
-    });
-
-    const res = await worker.fetch(req, customEnv, mockCtx);
-    const data = await res.json();
-    return {
-      status: res.status,
-      data,
-      sessionParams: capturedSessionParams,
-      couponParams: capturedCouponParams,
-      customerParams: capturedCustomerParams
-    };
-  } finally {
-    global.fetch = originalFetch;
-  }
-}
+const executeWorkerCheckout = createCheckoutHarness({
+  catalog: mockCatalog,
+  events: mockEvents,
+  env: {
+    STRIPE_SECRET_KEY: "sk_test_mock_secret_key",
+    SITE_ORIGIN: "https://yallternativeliving.com",
+    STRIPE_TAX_ENABLED: "true"
+  },
+  taxSettings: null,
+  promoCodePolicy: "mock",
+  couponId: "coupon_ephemeral_mock",
+  sessionId: "cs_mock_123",
+  sessionUrl: "https://checkout.stripe.com/c/pay/cs_mock_123",
+  fallbackStatus: 404
+});
 
 // ---------------------------------------------------------------------------
 // TEST SUITE 1: workers/checkout.js Adversarial Payload, Sanitization & Tax
@@ -254,7 +170,7 @@ async function testWorkerAdversarial() {
   {
     const res = await executeWorkerCheckout("This is not JSON");
     eq(res.status, 400, "Worker rejects non-JSON body with 400");
-    assert(res.data.error != null, "Worker returns error message for non-JSON body");
+    assert(res.body.error != null, "Worker returns error message for non-JSON body");
   }
 
   // 1.2 Primitive body payloads (numbers, booleans, null, empty array)
@@ -277,7 +193,7 @@ async function testWorkerAdversarial() {
     }
     const res = await executeWorkerCheckout({ items: oversizedItems });
     eq(res.status, 400, "Worker rejects > 50 line items with 400");
-    eq(res.data.error, "Too many line items.", "Worker returns exact item limit message");
+    eq(res.body.error, "Too many line items.", "Worker returns exact item limit message");
   }
 
   // 1.4 Non-existent product ID
@@ -287,7 +203,7 @@ async function testWorkerAdversarial() {
     });
     eq(res.status, 400, "Worker rejects unknown product ID with 400");
     eq(
-      res.data.error,
+      res.body.error,
       "Product not found: ghost-item-does-not-exist",
       "Worker returns safe ClientError message"
     );
@@ -300,7 +216,7 @@ async function testWorkerAdversarial() {
     });
     eq(res.status, 400, "Worker rejects sold-out variant with 400");
     eq(
-      res.data.error,
+      res.body.error,
       "Product not purchasable: frankincense-salve",
       "Worker returns not purchasable message"
     );
@@ -316,24 +232,23 @@ async function testWorkerAdversarial() {
     });
     eq(clientError.status, 400, "A cart problem is a 400");
     eq(
-      clientError.data.error,
+      clientError.body.error,
       "Product not found: ghost-item",
       "A cart problem returns text the shopper can act on"
     );
 
     const internal = await executeWorkerCheckout(
       { items: [{ id: "lavender-soak", qty: 1 }] },
-      mockEnv,
       { sessionError: "No such customer: 'cus_secret_internal_id'" }
     );
     eq(internal.status, 400, "An internal Stripe failure is still a 400 to the browser");
     eq(
-      internal.data.error,
+      internal.body.error,
       "Checkout failed. Please try again.",
       "An internal Stripe failure returns the generic message"
     );
     assert(
-      !String(internal.data.error).includes("cus_secret_internal_id"),
+      !String(internal.body.error).includes("cus_secret_internal_id"),
       "Raw Stripe error detail never reaches the browser"
     );
   }

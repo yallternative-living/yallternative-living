@@ -13,6 +13,7 @@ const {
   resolveRasterPath
 } = require("./generate-og-cards.js");
 const shopToolsFactory = require("../assets/js/shop-tools.js");
+const { createMockElement } = require("./lib/mock-dom.js");
 
 let passed = 0;
 let failed = 0;
@@ -126,36 +127,21 @@ eq(
 console.log("Testing shop-tools.js photo object unwrapping (custom box + quiz)...");
 
 function makeElement(id) {
-  const listeners = {};
-  return {
-    id: id || "",
-    hidden: false,
-    innerHTML: "",
-    style: {},
-    dataset: {},
-    classList: {
-      add: function () {},
-      remove: function () {},
-      toggle: function () {}
-    },
-    addEventListener: function (ev, fn) {
-      listeners[ev] = listeners[ev] || [];
-      listeners[ev].push(fn);
-    },
-    trigger: function (ev, eventObj) {
-      (listeners[ev] || []).forEach(function (fn) {
-        fn(eventObj);
-      });
-    },
-    querySelector: function () {
-      return null;
-    },
-    querySelectorAll: function () {
-      return [];
-    },
-    focus: function () {},
-    scrollIntoView: function () {}
-  };
+  const el = createMockElement("div", {
+    overrides: {
+      trigger: function (ev, eventObj) {
+        (this._listeners[ev] || []).forEach(function (fn) {
+          fn(eventObj);
+        });
+      },
+      querySelector: function () {
+        return null;
+      },
+      scrollIntoView: function () {}
+    }
+  });
+  if (id) el.id = id;
+  return el;
 }
 
 function runWithDomMocks(fn) {

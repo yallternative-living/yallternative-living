@@ -17,6 +17,7 @@
 const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
+const { createMockElement } = require("./lib/mock-dom.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const FIXTURE_DIR = path.join(ROOT, "scripts", "fixtures", "catalog");
@@ -76,66 +77,19 @@ function test(name, fn) {
  */
 function createMockEl(tagName, opts) {
   const o = opts || {};
-  const attrs = Object.assign({}, o.attrs || {});
-  const el = {
-    nodeType: 1,
-    tagName: String(tagName || "div").toUpperCase(),
-    className: o.className || "",
-    id: o.id || "",
-    textContent: o.textContent || "",
-    disabled: !!o.disabled,
-    dataset: Object.assign({}, o.dataset || {}),
-    parentNode: null,
-    children: [],
-    attrs,
-    getAttribute(name) {
-      return Object.hasOwn(attrs, name) ? attrs[name] : null;
-    },
-    setAttribute(name, val) {
-      attrs[name] = String(val);
-    },
-    appendChild(child) {
-      child.parentNode = el;
-      el.children.push(child);
-      return child;
-    },
-    remove() {
-      if (el.parentNode) {
-        const idx = el.parentNode.children.indexOf(el);
-        if (idx !== -1) el.parentNode.children.splice(idx, 1);
-        el.parentNode = null;
-      }
-    },
-    matches(selector) {
-      return selector
-        .split(",")
-        .map((s) => s.trim())
-        .some((part) => {
-          if (part.startsWith("#")) return el.id === part.slice(1);
-          if (part.startsWith(".")) {
-            const cls = part.slice(1);
-            return el.className.split(/\s+/).includes(cls);
-          }
-          return el.tagName.toLowerCase() === part.toLowerCase();
-        });
-    },
-    querySelector(selector) {
-      for (const child of el.children) {
-        if (child.matches(selector)) return child;
-        const found = child.querySelector(selector);
-        if (found) return found;
-      }
-      return null;
-    },
-    closest(selector) {
-      let cur = el;
-      while (cur) {
-        if (cur.matches && cur.matches(selector)) return cur;
-        cur = cur.parentNode;
-      }
-      return null;
+  const el = createMockElement(tagName, {
+    treeSelectors: true,
+    overrides: {
+      disabled: !!o.disabled
     }
-  };
+  });
+  if (o.className) el.className = o.className;
+  if (o.id) el.id = o.id;
+  if (o.textContent) el.textContent = o.textContent;
+  if (o.dataset) Object.assign(el.dataset, o.dataset);
+  if (o.attrs) {
+    for (const [k, v] of Object.entries(o.attrs)) el.setAttribute(k, v);
+  }
   return el;
 }
 

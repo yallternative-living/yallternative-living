@@ -976,20 +976,20 @@ function nextDayStamp(ymd) {
   return `${y}${mo}${day}`;
 }
 
-function pickupGoogleCalendarUrl(evt) {
+function buildGoogleCalendarUrl(evt, { datePattern, defaultName, formatTitle, defaultNote }) {
   if (!evt) return "";
-  const startRaw = String(evt.date || "").trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(startRaw)) return "";
-  const endRaw = /^\d{4}-\d{2}-\d{2}$/.test(String(evt.endDate || "").trim())
-    ? String(evt.endDate).trim()
-    : startRaw;
+  const startMatch = datePattern.exec(String(evt.date || "").trim());
+  if (!startMatch) return "";
+  const startRaw = startMatch[1];
+  const endMatch = datePattern.exec(String(evt.endDate || "").trim());
+  const endRaw = endMatch ? endMatch[1] : startRaw;
   const startStamp = startRaw.replace(/-/g, "");
   const endStamp = nextDayStamp(endRaw);
   if (!endStamp) return "";
-  const name = oneLine(evt.name) || "Pop-Up Market";
-  const title = name.includes("Y'allternative") ? name : `Y'allternative Living at ${name}`;
+  const name = oneLine(evt.name) || defaultName;
+  const title = name.includes("Y'allternative") ? name : formatTitle(name);
   const dateLabel = oneLine(evt.dateLabel);
-  const note = oneLine(evt.note) || "Local market pick-up for your Y'allternative Living order.";
+  const note = oneLine(evt.note) || defaultNote;
   const details = (dateLabel ? `When: ${dateLabel}\n\n` : "") + note;
   const location = pickupEventLocation(evt) || "Landrum, SC";
   return (
@@ -1037,29 +1037,12 @@ function matchWorkshopEvents(events, workshopIds) {
 }
 
 export function workshopGoogleCalendarUrl(evt) {
-  if (!evt) return "";
-  const rawStart = String(evt.date || "").trim();
-  const startMatch = /^(\d{4}-\d{2}-\d{2})/.exec(rawStart);
-  if (!startMatch) return "";
-  const startRaw = startMatch[1];
-  const endMatch = /^(\d{4}-\d{2}-\d{2})/.exec(String(evt.endDate || "").trim());
-  const endRaw = endMatch ? endMatch[1] : startRaw;
-  const startStamp = startRaw.replace(/-/g, "");
-  const endStamp = nextDayStamp(endRaw);
-  if (!endStamp) return "";
-  const name = oneLine(evt.name) || "Y'allternative Living Workshop";
-  const title = name.includes("Y'allternative") ? name : `${name} — Y'allternative Living`;
-  const dateLabel = oneLine(evt.dateLabel);
-  const note = oneLine(evt.note) || "Your reserved workshop seat with Y'allternative Living.";
-  const details = (dateLabel ? `When: ${dateLabel}\n\n` : "") + note;
-  const location = pickupEventLocation(evt) || "Landrum, SC";
-  return (
-    "https://calendar.google.com/calendar/render?action=TEMPLATE" +
-    `&text=${encodeURIComponent(title)}` +
-    `&dates=${encodeURIComponent(`${startStamp}/${endStamp}`)}` +
-    `&details=${encodeURIComponent(details)}` +
-    `&location=${encodeURIComponent(location)}`
-  );
+  return buildGoogleCalendarUrl(evt, {
+    datePattern: /^(\d{4}-\d{2}-\d{2})/,
+    defaultName: "Y'allternative Living Workshop",
+    formatTitle: (name) => `${name} — Y'allternative Living`,
+    defaultNote: "Your reserved workshop seat with Y'allternative Living."
+  });
 }
 
 function formatWorkshopConfirmationBlocks(workshopEvents, eventsUrl) {
@@ -1169,7 +1152,12 @@ export function buyerOrderConfirmationEmail(session, items, opts = {}) {
     const evDateLabel = oneLine(pickupEvent.dateLabel);
     const evLocation = pickupEventLocation(pickupEvent);
     const mapsUrl = pickupGoogleMapsUrl(pickupEvent);
-    const calUrl = pickupGoogleCalendarUrl(pickupEvent);
+    const calUrl = buildGoogleCalendarUrl(pickupEvent, {
+      datePattern: /^(\d{4}-\d{2}-\d{2})$/,
+      defaultName: "Pop-Up Market",
+      formatTitle: (name) => `Y'allternative Living at ${name}`,
+      defaultNote: "Local market pick-up for your Y'allternative Living order."
+    });
 
     const pTextLines = [`Local market pick-up: ${evName}`];
     if (evDateLabel) pTextLines.push(`When: ${evDateLabel}`);
