@@ -613,7 +613,7 @@
 .orders-loyalty-table th {
   padding: 8px 10px 8px 0;
   text-align: left;
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -714,7 +714,7 @@
 .orders-referral-eyebrow,
 .orders-email-prefs-eyebrow {
   display: block;
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   font-weight: 700;
   letter-spacing: 0.09em;
   text-transform: uppercase;
@@ -941,7 +941,7 @@
 }
 
 .yl-fulfillment-stepper.thank-you-timeline .timeline-sub {
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   color: var(--paper-dim);
   display: block;
 }

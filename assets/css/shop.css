@@ -257,7 +257,7 @@
   }
 
   & label {
-    font-size: 0.72rem;
+    font-size: var(--font-size-micro);
     letter-spacing: 0.12em;
     text-transform: uppercase;
     color: var(--paper-dim);
@@ -370,7 +370,7 @@
   border-radius: 10px;
   background: var(--rose-dim);
   color: var(--on-fill);
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   font-weight: 700;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -583,7 +583,7 @@ dialog.shop-filter-sheet[open]::backdrop {
 .shop-sheet-label {
   margin: 0 0 10px;
   font-family: var(--font-body);
-  font-size: 0.72rem;
+  font-size: var(--font-size-micro);
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--paper-dim);
@@ -863,7 +863,7 @@ body.shop-sheet-open {
 }
 
 .custom-box-option-cat {
-  font-size: 0.7rem;
+  font-size: var(--font-size-micro);
   letter-spacing: 0.05em;
   color: var(--paper-dim);
   text-transform: uppercase;
@@ -1136,7 +1136,7 @@ body.shop-sheet-open {
   }
   .custom-box-count-pill,
   .custom-box-saving {
-    font-size: 0.7rem;
+    font-size: var(--font-size-micro);
     padding: 0.1rem 0.42rem;
   }
   .custom-box-price-tag {
@@ -1424,7 +1424,7 @@ body.shop-sheet-open {
     padding: 20px 0 18px;
     & .breadcrumb {
       margin: 0 0 4px;
-      font-size: 0.72rem;
+      font-size: var(--font-size-micro);
     }
     & h1 {
       margin: 0;
