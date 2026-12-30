@@ -1067,12 +1067,14 @@ function checkBrowserAnalyticsParity(root, { ok, fail }) {
   const requiredSources = ["assets/js/main.js", "assets/js/telemetry.js"];
   const optionalSources = [
     "assets/js/cart.js",
+    "assets/js/cart-checkout.js",
     "assets/js/buy-now.js",
     "assets/js/events-engine.js",
     "assets/js/shop-filters.js",
     "assets/js/pdp-engine.js",
     "assets/js/shop-tools.js",
     "assets/js/apothecary-quiz.js",
+    "assets/js/restock-modal.js",
     "assets/js/thank-you.js",
     "assets/js/translator.js"
   ];
@@ -2383,12 +2385,17 @@ function checkProjectI18nParity(root, { ok, fail }) {
   const docPath = "PROJECT.md";
   const mainPath = "assets/js/main.js";
   const cartPath = "assets/js/cart.js";
+  const cartCheckoutPath = "assets/js/cart-checkout.js";
   const checkoutPath = "workers/checkout.js";
   const translatorPath = "assets/js/translator.js";
 
   const doc = readRel(root, docPath, { fail });
   const mainSrc = readRel(root, mainPath, { fail });
   const cartSrc = readRel(root, cartPath, { fail });
+  const cartCheckoutAbs = path.join(root, cartCheckoutPath);
+  const cartCheckoutSrc = fs.existsSync(cartCheckoutAbs)
+    ? fs.readFileSync(cartCheckoutAbs, "utf8")
+    : "";
   const checkoutSrc = readRel(root, checkoutPath, { fail });
   const translatorSrc = readRel(root, translatorPath, { fail });
   if (
@@ -2430,11 +2437,11 @@ function checkProjectI18nParity(root, { ok, fail }) {
     }
   }
 
-  // Non-vacuous source contract assertions on assets/js/cart.js & workers/checkout.js
-  if (!/\blocale\s*:\s*checkoutLocale\s*\(\s*\)/.test(cartSrc)) {
+  // Non-vacuous source contract assertions on assets/js/cart-checkout.js & workers/checkout.js
+  if (!/\blocale\s*:\s*checkoutLocale\s*\(\s*\)/.test(cartSrc + "\n" + cartCheckoutSrc)) {
     fail(
-      `Project i18n parity (${cartPath} -> ${docPath})`,
-      `could not locate locale: checkoutLocale() payload contract in ${cartPath}`
+      `Project i18n parity (${cartCheckoutPath} -> ${docPath})`,
+      `could not locate locale: checkoutLocale() payload contract in ${cartPath} or ${cartCheckoutPath}`
     );
     return;
   }
@@ -2597,7 +2604,7 @@ function checkTestInfraParity(root, { ok, fail }) {
   const docPath = "TEST_INFRA.md";
   const lazyTestPath = "scripts/translator-lazy-locales.browser.test.js";
   const i18nNewPath = "scripts/i18n-new-strings.js";
-  const mainPath = "assets/js/main.js";
+  const mainPath = "assets/js/medical-query-router.js";
   const esLocalePath = "assets/js/locales/es.js";
   const searchEnrichTestPath = "scripts/search-enrich.test.js";
   const claimsReviewTestPath = "scripts/claims-review.test.js";
@@ -6190,11 +6197,18 @@ function checkProjectQuizAndRitualParity(root, { ok, fail }) {
     return;
   }
 
-  // 5) Non-vacuous shop.html asset loading check
-  if (!/<link\b[^>]*href=["']assets\/css\/quiz\.css(?:\?[^"']*)?["']/i.test(shopHtmlSrc)) {
+  // 5) Non-vacuous shop.html / main.js asset loading check
+  if (/<link\b[^>]*href=["']\/?assets\/css\/quiz\.css(?:\?[^"']*)?["']/i.test(shopHtmlSrc)) {
     fail(
       `Project quiz and ritual parity (${shopHtmlPath} -> ${docPath})`,
-      `could not locate assets/css/quiz.css stylesheet link in ${shopHtmlPath}`
+      `unexpected eager assets/css/quiz.css stylesheet link in ${shopHtmlPath} (expected lazy load via ${mainPath})`
+    );
+    return;
+  }
+  if (!/["']\/?assets\/css\/quiz\.css(?:\?[^"']*)?["']/.test(mainCodeOnly)) {
+    fail(
+      `Project quiz and ritual parity (${mainPath} -> ${docPath})`,
+      `could not locate lazy assets/css/quiz.css stylesheet loader in ${mainPath}`
     );
     return;
   }
@@ -6254,7 +6268,7 @@ function checkProjectQuizAndRitualParity(root, { ok, fail }) {
 
   // 6d) Require current contract tokens in PROJECT.md
   const requiredTokens = [
-    { token: "assets/css/quiz.css", source: `${quizCssPath}, ${shopHtmlPath}` },
+    { token: "assets/css/quiz.css", source: `${quizCssPath}, ${mainPath}` },
     { token: "assets/js/quiz-data.js", source: `${buildPath}, ${shopHtmlPath}` },
     { token: "RUNTIME_QUIZ_KEYS", source: buildPath }
   ];

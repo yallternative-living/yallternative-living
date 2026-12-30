@@ -2921,6 +2921,29 @@ if (!fs.existsSync(productsJsonPath)) {
         "doesn't match assets/data/products.json (the real canonical source, e.g. after an /admin edit) -- run npm run build-data"
       );
     }
+    var productsDetailsPath = path.join(ROOT, "assets/js/products-details-data.js");
+    if (!fs.existsSync(productsDetailsPath)) {
+      fail("assets/js/products-details-data.js", "missing -- run npm run build-data");
+    } else {
+      try {
+        delete require.cache[require.resolve(productsDetailsPath)];
+      } catch (e) {
+        /* not loaded yet, fine */
+      }
+      require(productsDetailsPath);
+      var expectedDetails = buildSiteData.projectProductDetails(canonicalCatalog);
+      var generatedDetails = global.window.YL_PRODUCT_DETAILS || {};
+      if (JSON.stringify(generatedDetails) === JSON.stringify(expectedDetails)) {
+        ok(
+          "assets/js/products-details-data.js's window.YL_PRODUCT_DETAILS deep-equals a fresh projection of products.json"
+        );
+      } else {
+        fail(
+          "assets/js/products-details-data.js is stale",
+          "doesn't match assets/data/products.json -- run npm run build-data"
+        );
+      }
+    }
   } catch (e) {
     fail("assets/data/products.json", "invalid JSON -- " + e.message);
   }
@@ -4176,24 +4199,39 @@ try {
     );
   }
 
-  var requiredCssClasses = [
+  var requiredShopFaqCssClasses = [
     ".shop-faq-section",
     ".faq-accordion",
     ".faq-accordion-item",
     ".faq-accordion-summary",
-    ".faq-accordion-content",
+    ".faq-accordion-content"
+  ];
+  var shopCssText = fs.readFileSync(path.join(ROOT, "assets/css/shop.css"), "utf8");
+  var missingShopFaqCss = requiredShopFaqCssClasses.filter(function (cls) {
+    return shopCssText.indexOf(cls) === -1;
+  });
+  if (!missingShopFaqCss.length) {
+    ok("shop.css contains all Milestone 3 required FAQ accordion CSS classes");
+  } else {
+    fail("shop.css missing required FAQ accordion CSS classes", missingShopFaqCss.join(", "));
+  }
+
+  var requiredReviewPromptCssClasses = [
     ".review-prompt-section",
     ".review-prompt-card",
     ".review-prompt-actions"
   ];
-  var cssText = fs.readFileSync(path.join(ROOT, "assets/css/styles.css"), "utf8");
-  var missingCss = requiredCssClasses.filter(function (cls) {
-    return cssText.indexOf(cls) === -1;
+  var thankYouCssText = fs.readFileSync(path.join(ROOT, "assets/css/thank-you.css"), "utf8");
+  var missingReviewPromptCss = requiredReviewPromptCssClasses.filter(function (cls) {
+    return thankYouCssText.indexOf(cls) === -1;
   });
-  if (!missingCss.length) {
-    ok("styles.css contains all Milestone 3 required CSS classes");
+  if (!missingReviewPromptCss.length) {
+    ok("thank-you.css contains all Milestone 3 required review prompt CSS classes");
   } else {
-    fail("styles.css missing required CSS classes", missingCss.join(", "));
+    fail(
+      "thank-you.css missing required review prompt CSS classes",
+      missingReviewPromptCss.join(", ")
+    );
   }
 } catch (e) {
   fail("Milestone 3 verification", e.message);
@@ -4710,6 +4748,7 @@ try {
   var missingModals = [];
   var eagerSearchScripts = [];
   var eagerWebMcpScripts = [];
+  var eagerProductDetailsScripts = [];
   var emojiViolations = [];
   var emojiRegex = /[\u{1F300}-\u{1F9FF}\u{2600}-\u{26FF}\u{2700}-\u{27BF}]/u;
 
@@ -4739,6 +4778,10 @@ try {
 
     if (/<script[^>]+src="[^"]*webmcp-tools\.js[^"]*"/i.test(htmlContent)) {
       eagerWebMcpScripts.push(relPath);
+    }
+
+    if (/<script[^>]+src="[^"]*products-details-data\.js[^"]*"/i.test(htmlContent)) {
+      eagerProductDetailsScripts.push(relPath);
     }
 
     var modalStart = htmlContent.indexOf('id="global-search-modal"');
@@ -4809,6 +4852,22 @@ try {
     );
   }
 
+  if (eagerProductDetailsScripts.length === 0) {
+    ok(
+      "Zero of " +
+        allPagesToVerify.length +
+        " pages eagerly load products-details-data.js (loaded on demand via ensureProductDetailsLoaded)"
+    );
+  } else {
+    fail(
+      "Pages eagerly loading products-details-data.js",
+      eagerProductDetailsScripts.slice(0, 5).join(", ") +
+        (eagerProductDetailsScripts.length > 5
+          ? " and " + (eagerProductDetailsScripts.length - 5) + " more"
+          : "")
+    );
+  }
+
   var mainJsForLazyLoad = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
   if (
     mainJsForLazyLoad.indexOf("function ensureSearchIndexLoaded") !== -1 &&
@@ -4833,6 +4892,20 @@ try {
     fail(
       "assets/js/main.js WebMCP loader",
       "missing ensureWebMcpLoaded() for /assets/js/webmcp-tools.js?v=2.0"
+    );
+  }
+
+  if (
+    mainJsForLazyLoad.indexOf("function ensureProductDetailsLoaded") !== -1 &&
+    mainJsForLazyLoad.indexOf("/assets/js/products-details-data.js?v=2.0") !== -1
+  ) {
+    ok(
+      "assets/js/main.js lazy-loads /assets/js/products-details-data.js?v=2.0 via ensureProductDetailsLoaded()"
+    );
+  } else {
+    fail(
+      "assets/js/main.js product details lazy-loader",
+      "missing ensureProductDetailsLoaded() for /assets/js/products-details-data.js?v=2.0"
     );
   }
 
@@ -5472,6 +5545,9 @@ section("Draft products exclusion & stale product page pruning");
     var productsDataJs = fs.existsSync(path.join(ROOT, "assets/js/products-data.js"))
       ? fs.readFileSync(path.join(ROOT, "assets/js/products-data.js"), "utf8")
       : "";
+    var productsDetailsDataJs = fs.existsSync(path.join(ROOT, "assets/js/products-details-data.js"))
+      ? fs.readFileSync(path.join(ROOT, "assets/js/products-details-data.js"), "utf8")
+      : "";
 
     draftProductIds.forEach(function (id) {
       var htmlRel = "products/" + id + ".html";
@@ -5504,11 +5580,19 @@ section("Draft products exclusion & stale product page pruning");
       }
       if (
         searchDataJs.indexOf('"' + id + '"') !== -1 ||
-        productsDataJs.indexOf('"' + id + '"') !== -1
+        productsDataJs.indexOf('"' + id + '"') !== -1 ||
+        productsDetailsDataJs.indexOf('"' + id + '"') !== -1
       ) {
-        fail(id + ": draft product must not appear in search-data.js or products-data.js", id);
+        fail(
+          id +
+            ": draft product must not appear in search-data.js, products-data.js, or products-details-data.js",
+          id
+        );
       } else {
-        ok(id + ": draft product excluded from search-data.js and products-data.js");
+        ok(
+          id +
+            ": draft product excluded from search-data.js, products-data.js, and products-details-data.js"
+        );
       }
     });
   }
@@ -8402,8 +8486,8 @@ section("Localization: dictionary coverage");
       ]
     },
     {
-      surface: "Bundle missing-option alert (main.js)",
-      file: "assets/js/main.js",
+      surface: "Bundle missing-option alert (shop-bundles.js)",
+      file: "assets/js/shop-bundles.js",
       keys: ["tpl.bundleMissingOption"]
     }
   ];

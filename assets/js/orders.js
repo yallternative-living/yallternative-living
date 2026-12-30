@@ -47,14 +47,8 @@
   var LINK_ENDPOINT = "/api/orders/request-link";
   var LIST_ENDPOINT = "/api/orders";
   var EMAIL_PREFS_ENDPOINT = "/api/orders/email-preferences";
-  var CLAIMS_ENDPOINT = "/api/orders/claims";
-  var GIFT_RECEIPT_ENDPOINT = "/api/gift-receipt";
   var LOYALTY_REDEEM_ENDPOINT = "/api/loyalty/redeem";
   var CONTACT_EMAIL = "orders@yallternativeliving.com";
-  var MAX_CLAIM_PHOTOS = 3;
-  var MAX_PHOTO_BYTES = 4 * 1024 * 1024;
-  var MAX_TOTAL_PHOTO_BYTES = 10 * 1024 * 1024;
-  var ALLOWED_PHOTO_TYPES = ["image/jpeg", "image/png", "image/webp"];
   /* sessionStorage, this tab only: holds the short-lived read-only
      sessionToken minted when the one-time emailed link is burned (plus
      OPENED_FLAG as a fallback if no sessionToken was issued). Never an
@@ -1343,84 +1337,8 @@
         )
       );
       for (var i = 0; i < rewards.length; i++) {
-        (function (rw) {
-          if (!rw || !rw.code) return;
-          var row = el("div", "orders-loyalty-reward-row");
-          var info = el("div", "orders-loyalty-reward-info");
-          info.appendChild(el("code", "orders-loyalty-code", String(rw.code)));
-          var offText = formatDollarsFull(rw.amountCents || rewardCents);
-          if (offText) {
-            info.appendChild(
-              el(
-                "span",
-                "orders-loyalty-reward-amount",
-                tr("orders.rewardAmountOff", { amount: offText }, offText + " off")
-              )
-            );
-          }
-          var expText = formatRewardExpiry(rw.expiresAt);
-          if (expText) {
-            info.appendChild(el("span", "orders-loyalty-reward-expiry muted", expText));
-          }
-          row.appendChild(info);
-
-          var actions = el("div", "orders-loyalty-reward-actions");
-          var copyLabel = tr("orders.copyCodeBtn", null, "Copy code");
-          var copyBtn = el("button", "btn orders-loyalty-copy-btn", copyLabel);
-          copyBtn.type = "button";
-          copyBtn.addEventListener("click", function () {
-            var codeStr = String(rw.code);
-            var done = function () {
-              copyBtn.textContent = tr("orders.copiedCodeBtn", null, "Copied");
-              statusEl.classList.remove("is-error");
-              statusEl.textContent = tr(
-                "orders.copiedCodeNotice",
-                { code: codeStr },
-                "Copied " + codeStr + " to clipboard."
-              );
-              setTimeout(function () {
-                copyBtn.textContent = copyLabel;
-              }, 1800);
-            };
-            if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-              navigator.clipboard.writeText(codeStr).then(done, done);
-            } else {
-              done();
-            }
-          });
-          actions.appendChild(copyBtn);
-
-          var applyBtn = el(
-            "button",
-            "btn btn-primary orders-loyalty-apply-btn",
-            tr("orders.applyToCartBtn", null, "Apply to cart")
-          );
-          applyBtn.type = "button";
-          applyBtn.addEventListener("click", function () {
-            if (window.YLCart && typeof window.YLCart.applyPromoCode === "function") {
-              var applied = window.YLCart.applyPromoCode({
-                valid: true,
-                code: String(rw.code),
-                kind: "amount",
-                amountOffCents: Number(rw.amountCents) || rewardCents,
-                minimumAmountCents: 0,
-                firstTimeOnly: false
-              });
-              if (applied) {
-                statusEl.classList.remove("is-error");
-                statusEl.textContent = tr(
-                  "orders.rewardAppliedNotice",
-                  { code: String(rw.code) },
-                  "Applied " + String(rw.code) + " to your cart."
-                );
-                if (typeof window.YLCart.open === "function") window.YLCart.open();
-              }
-            }
-          });
-          actions.appendChild(applyBtn);
-          row.appendChild(actions);
-          vaultWrap.appendChild(row);
-        })(rewards[i]);
+        var rewardRow = renderRewardRow(rewards[i], rewardCents, statusEl);
+        if (rewardRow) vaultWrap.appendChild(rewardRow);
       }
       box.appendChild(vaultWrap);
     }
@@ -1627,95 +1545,103 @@
       rewardsWrap.appendChild(rewardStatusEl);
 
       for (var ri = 0; ri < activeRewards.length; ri++) {
-        (function (rw) {
-          if (!rw || !rw.code) return;
-          var rwRow = el("div", "orders-loyalty-reward-row orders-referral-reward-row");
-          var rwInfo = el("div", "orders-loyalty-reward-info");
-          rwInfo.appendChild(el("code", "orders-loyalty-code", String(rw.code)));
-          var offText = formatDollarsFull(rw.amountCents || discountCents);
-          if (offText) {
-            rwInfo.appendChild(
-              el(
-                "span",
-                "orders-loyalty-reward-amount",
-                tr("orders.rewardAmountOff", { amount: offText }, offText + " off")
-              )
-            );
-          }
-          var expText = formatRewardExpiry(rw.expiresAt);
-          if (expText) {
-            rwInfo.appendChild(el("span", "orders-loyalty-reward-expiry muted", expText));
-          }
-          rwRow.appendChild(rwInfo);
-
-          var rwActions = el("div", "orders-loyalty-reward-actions");
-          var rwCopyLabel = tr("orders.copyCodeBtn", null, "Copy code");
-          var rwCopyBtn = el(
-            "button",
-            "btn orders-loyalty-copy-btn orders-referral-reward-copy-btn",
-            rwCopyLabel
-          );
-          rwCopyBtn.type = "button";
-          rwCopyBtn.addEventListener("click", function () {
-            var codeStr = String(rw.code);
-            var done = function () {
-              rwCopyBtn.textContent = tr("orders.copiedCodeBtn", null, "Copied");
-              rewardStatusEl.classList.remove("is-error");
-              rewardStatusEl.textContent = tr(
-                "orders.copiedCodeNotice",
-                { code: codeStr },
-                "Copied " + codeStr + " to clipboard."
-              );
-              if (typeof window !== "undefined" && typeof window.setTimeout === "function") {
-                window.setTimeout(function () {
-                  rwCopyBtn.textContent = rwCopyLabel;
-                }, 1800);
-              }
-            };
-            if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-              navigator.clipboard.writeText(codeStr).then(done, done);
-            } else {
-              done();
-            }
-          });
-          rwActions.appendChild(rwCopyBtn);
-
-          var rwApplyBtn = el(
-            "button",
-            "btn btn-primary orders-loyalty-apply-btn orders-referral-reward-apply-btn",
-            tr("orders.applyToCartBtn", null, "Apply to cart")
-          );
-          rwApplyBtn.type = "button";
-          rwApplyBtn.addEventListener("click", function () {
-            if (window.YLCart && typeof window.YLCart.applyPromoCode === "function") {
-              var applied = window.YLCart.applyPromoCode({
-                valid: true,
-                code: String(rw.code),
-                kind: "amount",
-                amountOffCents: Number(rw.amountCents) || discountCents,
-                minimumAmountCents: 0,
-                firstTimeOnly: false
-              });
-              if (applied) {
-                rewardStatusEl.classList.remove("is-error");
-                rewardStatusEl.textContent = tr(
-                  "orders.rewardAppliedNotice",
-                  { code: String(rw.code) },
-                  "Applied " + String(rw.code) + " to your cart."
-                );
-                if (typeof window.YLCart.open === "function") window.YLCart.open();
-              }
-            }
-          });
-          rwActions.appendChild(rwApplyBtn);
-          rwRow.appendChild(rwActions);
-          rewardsWrap.appendChild(rwRow);
-        })(activeRewards[ri]);
+        var rwRow = renderRewardRow(activeRewards[ri], discountCents, rewardStatusEl, {
+          row: "orders-referral-reward-row",
+          copyBtn: "orders-referral-reward-copy-btn",
+          applyBtn: "orders-referral-reward-apply-btn"
+        });
+        if (rwRow) rewardsWrap.appendChild(rwRow);
       }
       box.appendChild(rewardsWrap);
     }
 
     return box;
+  }
+
+  function renderRewardRow(rw, fallbackCents, statusEl, extraClasses) {
+    if (!rw || !rw.code) return null;
+    var extra = extraClasses || {};
+    var codeStr = String(rw.code);
+    var row = el("div", "orders-loyalty-reward-row" + (extra.row ? " " + extra.row : ""));
+    var info = el("div", "orders-loyalty-reward-info");
+    info.appendChild(el("code", "orders-loyalty-code", codeStr));
+    var offText = formatDollarsFull(rw.amountCents || fallbackCents);
+    if (offText) {
+      info.appendChild(
+        el(
+          "span",
+          "orders-loyalty-reward-amount",
+          tr("orders.rewardAmountOff", { amount: offText }, offText + " off")
+        )
+      );
+    }
+    var expText = formatRewardExpiry(rw.expiresAt);
+    if (expText) {
+      info.appendChild(el("span", "orders-loyalty-reward-expiry muted", expText));
+    }
+    row.appendChild(info);
+
+    var actions = el("div", "orders-loyalty-reward-actions");
+    var copyLabel = tr("orders.copyCodeBtn", null, "Copy code");
+    var copyBtn = el(
+      "button",
+      "btn orders-loyalty-copy-btn" + (extra.copyBtn ? " " + extra.copyBtn : ""),
+      copyLabel
+    );
+    copyBtn.type = "button";
+    copyBtn.addEventListener("click", function () {
+      var done = function () {
+        copyBtn.textContent = tr("orders.copiedCodeBtn", null, "Copied");
+        statusEl.classList.remove("is-error");
+        statusEl.textContent = tr(
+          "orders.copiedCodeNotice",
+          { code: codeStr },
+          "Copied " + codeStr + " to clipboard."
+        );
+        if (typeof window !== "undefined" && typeof window.setTimeout === "function") {
+          window.setTimeout(function () {
+            copyBtn.textContent = copyLabel;
+          }, 1800);
+        }
+      };
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+        navigator.clipboard.writeText(codeStr).then(done, done);
+      } else {
+        done();
+      }
+    });
+    actions.appendChild(copyBtn);
+
+    var applyBtn = el(
+      "button",
+      "btn btn-primary orders-loyalty-apply-btn" + (extra.applyBtn ? " " + extra.applyBtn : ""),
+      tr("orders.applyToCartBtn", null, "Apply to cart")
+    );
+    applyBtn.type = "button";
+    applyBtn.addEventListener("click", function () {
+      if (window.YLCart && typeof window.YLCart.applyPromoCode === "function") {
+        var applied = window.YLCart.applyPromoCode({
+          valid: true,
+          code: codeStr,
+          kind: "amount",
+          amountOffCents: Number(rw.amountCents) || fallbackCents,
+          minimumAmountCents: 0,
+          firstTimeOnly: false
+        });
+        if (applied) {
+          statusEl.classList.remove("is-error");
+          statusEl.textContent = tr(
+            "orders.rewardAppliedNotice",
+            { code: codeStr },
+            "Applied " + codeStr + " to your cart."
+          );
+          if (typeof window.YLCart.open === "function") window.YLCart.open();
+        }
+      }
+    });
+    actions.appendChild(applyBtn);
+    row.appendChild(actions);
+    return row;
   }
 
   /**
@@ -2345,56 +2271,6 @@
     }
   }
 
-  function formatFileSize(bytes) {
-    var n = Number(bytes) || 0;
-    if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + " MB";
-    return Math.max(1, Math.round(n / 1024)) + " KB";
-  }
-
-  function validateClaimPhotos(files, claimType) {
-    var list = Array.isArray(files) ? files : [];
-    if ((claimType === "damaged" || claimType === "wrong_item") && list.length === 0) {
-      return tr(
-        "orders.claimPhotoRequired",
-        null,
-        "Please attach at least one photo of the item and packaging for damaged or wrong-item claims."
-      );
-    }
-    if (list.length > MAX_CLAIM_PHOTOS) {
-      return tr(
-        "orders.claimPhotoMaxCount",
-        { max: MAX_CLAIM_PHOTOS },
-        "You can attach up to " + MAX_CLAIM_PHOTOS + " photos per claim."
-      );
-    }
-    var total = 0;
-    for (var i = 0; i < list.length; i++) {
-      var f = list[i];
-      var mime = String((f && f.type) || "")
-        .trim()
-        .toLowerCase();
-      if (ALLOWED_PHOTO_TYPES.indexOf(mime) === -1) {
-        return tr("orders.claimPhotoBadType", null, "Photos must be JPEG, PNG, or WebP images.");
-      }
-      var size = Number(f && f.size) || 0;
-      if (size <= 0) {
-        return tr("orders.claimPhotoEmpty", null, "One of the selected photos is empty.");
-      }
-      if (size > MAX_PHOTO_BYTES) {
-        return tr("orders.claimPhotoTooLarge", null, "Each photo must be 4 MB or smaller.");
-      }
-      total += size;
-      if (total > MAX_TOTAL_PHOTO_BYTES) {
-        return tr(
-          "orders.claimPhotoTotalTooLarge",
-          null,
-          "Total photo size must be 10 MB or smaller."
-        );
-      }
-    }
-    return "";
-  }
-
   function refreshGiftCardDeliveriesInCard(cardEl, order) {
     if (!cardEl || !cardEl.querySelector) return;
     var wrap = cardEl.querySelector(".orders-gift-cards");
@@ -2434,45 +2310,6 @@
     return !!(a11y && a11y.clearFieldError && a11y.clearFieldError(target, errorId));
   }
 
-  function ensureClaimPhotoStatusRegion(parentEl) {
-    var existing = document.getElementById("ordersClaimPhotoStatus");
-    if (existing) return existing;
-    var photosEl = document.getElementById("ordersClaimPhotos");
-    var parent =
-      parentEl ||
-      (photosEl && photosEl.parentNode) ||
-      document.getElementById("ordersClaimDialog") ||
-      document.body;
-    var a11y = getA11y();
-    if (a11y && a11y.ensureLiveRegion) {
-      return a11y.ensureLiveRegion({
-        id: "ordersClaimPhotoStatus",
-        className: "sr-only",
-        role: "status",
-        live: "polite",
-        atomic: true,
-        parent: parent
-      });
-    }
-    var region = el("span", "sr-only");
-    region.id = "ordersClaimPhotoStatus";
-    region.setAttribute("role", "status");
-    region.setAttribute("aria-live", "polite");
-    region.setAttribute("aria-atomic", "true");
-    if (parent && parent.appendChild) parent.appendChild(region);
-    return region;
-  }
-
-  function clearClaimFieldErrors(itemsList, photoInput) {
-    if (itemsList && itemsList.querySelectorAll) {
-      clearFieldErrorState(
-        itemsList.querySelectorAll('input[type="checkbox"]'),
-        "ordersClaimError"
-      );
-    }
-    if (photoInput) clearFieldErrorState(photoInput, "ordersClaimError");
-  }
-
   function showClaimError(errorBox, text, options) {
     if (!errorBox) return;
     var opts = options || {};
@@ -2492,128 +2329,6 @@
     errorBox.textContent = "";
     errorBox.hidden = true;
     if (targets) clearFieldErrorState(targets, errorBox.id);
-  }
-
-  function updatePhotoLabel(labelEl, claimType) {
-    if (!labelEl) return;
-    labelEl.textContent =
-      claimType === "damaged" || claimType === "wrong_item"
-        ? tr(
-            "orders.claimPhotosRequiredLabel",
-            null,
-            "Photos of the item & packaging (required, up to 3)"
-          )
-        : tr("orders.claimPhotosOptionalLabel", null, "Photos (optional, up to 3)");
-  }
-
-  function renderSelectedPhotos(listEl, state) {
-    if (!listEl) return;
-    while (listEl.firstChild) listEl.removeChild(listEl.firstChild);
-    listEl.hidden = !state.files.length;
-    if (!state.files.length) return;
-    var removeText = tr("orders.claimRemovePhoto", null, "Remove");
-    state.files.forEach(function (f, idx) {
-      var fileName = f.name || "Photo " + (idx + 1);
-      var li = el("li", "orders-claim-photo-item");
-      li.appendChild(el("span", "", fileName + " (" + formatFileSize(f.size) + ")"));
-      var removeBtn = el("button", "orders-claim-photo-remove", removeText);
-      removeBtn.type = "button";
-      removeBtn.setAttribute("aria-label", removeText + " " + fileName);
-      removeBtn.addEventListener("click", function () {
-        state.files.splice(idx, 1);
-        renderSelectedPhotos(listEl, state);
-        var photoInput = document.getElementById("ordersClaimPhotos");
-        var statusRegion = ensureClaimPhotoStatusRegion();
-        var msg = "Removed " + fileName;
-        var a11y = getA11y();
-        if (a11y && a11y.handleListRemoval) {
-          a11y.handleListRemoval({
-            listRoot: listEl,
-            itemSelector: ".orders-claim-photo-remove",
-            removedIndex: idx,
-            fallback: photoInput,
-            liveRegion: statusRegion,
-            message: msg
-          });
-        } else {
-          var rem = listEl.querySelectorAll(".orders-claim-photo-remove");
-          focusControl(rem[idx] || rem[idx - 1] || photoInput);
-          if (statusRegion) statusRegion.textContent = msg;
-        }
-      });
-      li.appendChild(removeBtn);
-      listEl.appendChild(li);
-    });
-  }
-
-  function collectSelectedClaimItems(itemsList) {
-    var out = [];
-    if (!itemsList) return out;
-    itemsList.querySelectorAll(".orders-claim-item-row").forEach(function (row) {
-      var cb = row.querySelector('input[type="checkbox"]');
-      if (!cb || !cb.checked) return;
-      var qtySel = row.querySelector("select");
-      out.push({
-        index: Number(row.getAttribute("data-item-index")),
-        productId: row.getAttribute("data-product-id") || "",
-        variant: row.getAttribute("data-variant") || "",
-        name: row.getAttribute("data-item-name") || "",
-        quantity: qtySel ? Number(qtySel.value) || 1 : 1
-      });
-    });
-    return out;
-  }
-
-  function validateUsShippingAddressDetailed(addr) {
-    var a = addr && typeof addr === "object" ? addr : {};
-    if (!String(a.line1 || "").trim()) {
-      return {
-        field: "line1",
-        message: tr(
-          "orders.changeErrStreet",
-          null,
-          "Please enter a street address for your updated shipping address."
-        )
-      };
-    }
-    if (!String(a.city || "").trim()) {
-      return {
-        field: "city",
-        message: tr(
-          "orders.changeErrCity",
-          null,
-          "Please enter a city for your updated shipping address."
-        )
-      };
-    }
-    if (
-      !/^[A-Z]{2}$/.test(
-        String(a.state || "")
-          .trim()
-          .toUpperCase()
-      )
-    ) {
-      return {
-        field: "state",
-        message: tr("orders.changeErrState", null, "Please select a US state.")
-      };
-    }
-    if (!/^\d{5}(-\d{4})?$/.test(String(a.postal_code || a.postalCode || "").trim())) {
-      return {
-        field: "postal_code",
-        message: tr(
-          "orders.changeErrZip",
-          null,
-          "Please enter a valid 5-digit US ZIP code (or ZIP+4)."
-        )
-      };
-    }
-    return null;
-  }
-
-  function validateUsShippingAddress(addr) {
-    var err = validateUsShippingAddressDetailed(addr);
-    return err ? err.message : "";
   }
 
   /* -------------------------------------------- on-demand sub-flow loader */
@@ -2638,15 +2353,13 @@
         },
         refreshGC: refreshGiftCardDeliveriesInCard,
         markHold: markChangeBtnActiveHold,
-        addrErr: validateUsShippingAddressDetailed,
+        copyGiftLink: copyGiftReceiptLink,
+        getClaimMod: function () {
+          return getMod("orders-claim-drawer", "YL_ORDERS_CLAIM_DRAWER");
+        },
         showErr: showClaimError,
         clearErr: clearClaimError,
-        clearClaimErrs: clearClaimFieldErrors,
         clearFieldErr: clearFieldErrorState,
-        photoStatus: ensureClaimPhotoStatusRegion,
-        photoLabel: updatePhotoLabel,
-        renderPhotos: renderSelectedPhotos,
-        collectItems: collectSelectedClaimItems,
         a11y: getA11y,
         focus: focusControl,
         api: window.YL_ORDERS_PAGE
@@ -2673,27 +2386,18 @@
     if (cached) return Promise.resolve(cached);
     return (modLoads[name] =
       modLoads[name] ||
-      new Promise(function (resolve, reject) {
-        if (typeof document === "undefined" || !document.head) {
-          modLoads[name] = null;
-          reject(new Error("Unavailable"));
-          return;
-        }
-        var s = document.createElement("script");
-        var fail = function (e) {
-          modLoads[name] = null;
-          if (s.parentNode) s.parentNode.removeChild(s);
-          reject(e || new Error("Unavailable"));
-        };
-        s.src = "/assets/js/" + name + ".js";
-        s.onload = function () {
+      utils.loadModule(name, globalName).then(
+        function () {
           var inst = getMod(name, globalName);
-          if (inst) resolve(inst);
-          else fail();
-        };
-        s.onerror = fail;
-        document.head.appendChild(s);
-      }));
+          if (inst) return inst;
+          modLoads[name] = null;
+          throw new Error("Unavailable");
+        },
+        function (e) {
+          modLoads[name] = null;
+          throw e || new Error("Unavailable");
+        }
+      ));
   }
 
   function showModuleLoadNotice(host, onRetry) {
@@ -2833,6 +2537,29 @@
     );
   }
 
+  function validateClaimPhotos(files, claimType) {
+    var inst = getMod("orders-claim-drawer", "YL_ORDERS_CLAIM_DRAWER");
+    return inst ? inst.validateClaimPhotos(files, claimType) : "";
+  }
+
+  function validateUsShippingAddress(addr) {
+    var inst = getMod("orders-change-request", "YL_ORDERS_CHANGE_REQUEST");
+    return inst ? inst.validateUsShippingAddress(addr) : "";
+  }
+
+  function renderGiftReceiptView(container, order, giftToken, shareUrl) {
+    var inst = getMod("orders-gift-receipt", "YL_ORDERS_GIFT_RECEIPT");
+    if (inst && getMod("orders-claim-drawer", "YL_ORDERS_CLAIM_DRAWER")) {
+      return inst.renderGiftReceiptView(container, order, giftToken, shareUrl);
+    }
+    return Promise.all([
+      loadOrderModule("orders-gift-receipt", "YL_ORDERS_GIFT_RECEIPT"),
+      loadOrderModule("orders-claim-drawer", "YL_ORDERS_CLAIM_DRAWER")
+    ]).then(function (mods) {
+      return mods[0].renderGiftReceiptView(container, order, giftToken, shareUrl);
+    });
+  }
+
   /**
    * Renders an informational or error notice inside the specified container.
    *
@@ -2925,488 +2652,6 @@
       void e;
       return "";
     }
-  }
-
-  function loadGiftReceipt(token) {
-    return request(GIFT_RECEIPT_ENDPOINT + "?token=" + encodeURIComponent(token), {
-      method: "GET",
-      headers: { Accept: "application/json" },
-      cache: "no-store"
-    });
-  }
-
-  function submitGiftClaimRequest(formData, giftToken) {
-    return request(CLAIMS_ENDPOINT, {
-      method: "POST",
-      headers: {
-        Accept: "application/json",
-        Authorization: "Bearer " + giftToken
-      },
-      cache: "no-store",
-      body: formData
-    });
-  }
-
-  function renderGiftReceiptView(container, order, giftToken, shareUrl) {
-    while (container.firstChild) container.removeChild(container.firstChild);
-    var ref = order.orderNumber || shortOrderRef(order.sessionId);
-    var when = placedOn(order.placedAt);
-    var statusText = statusWords(order.status, order.delivery);
-
-    var layout = el("div", "gift-receipt-layout");
-
-    /* Left column: price-free gift receipt card */
-    var receiptCard = el("section", "orders-card gift-receipt-card");
-    receiptCard.setAttribute("aria-labelledby", "giftReceiptHeading");
-
-    var head = el("div", "orders-card-head");
-    var heading = el("h2", "orders-card-title", when ? "Placed " + when : "Gift Order");
-    heading.id = "giftReceiptHeading";
-    head.appendChild(heading);
-
-    var statusPill = el("span", "orders-status");
-    statusPill.appendChild(el("span", "gift-status-dot", ""));
-    statusPill.appendChild(document.createTextNode(statusText + " · Gift Order"));
-    head.appendChild(statusPill);
-    receiptCard.appendChild(head);
-
-    receiptCard.appendChild(
-      el("p", "orders-card-ref", (ref ? "Order #" + ref + " · " : "") + "Prices hidden")
-    );
-
-    var trackUrl = safeLinkUrl(order.trackingUrl);
-    if (trackUrl || order.status === "shipped" || order.status === "delivered") {
-      var trackStrip = el("div", "gift-receipt-track-strip");
-      trackStrip.appendChild(el("span", "", statusText));
-      if (trackUrl) {
-        var trackA = el("a", "", "Track shipment ↗");
-        trackA.setAttribute("href", trackUrl);
-        trackA.setAttribute("target", "_blank");
-        trackA.setAttribute("rel", "noopener noreferrer");
-        trackStrip.appendChild(trackA);
-      }
-      receiptCard.appendChild(trackStrip);
-    }
-
-    var badgesWrap = el("div", "orders-claim-badges");
-    badgesWrap.hidden = true;
-    receiptCard.appendChild(badgesWrap);
-    paintClaimBadges(badgesWrap, order.claims, []);
-
-    receiptCard.appendChild(el("h3", "gift-receipt-section-label", "What's in it"));
-    var items = Array.isArray(order.items) ? order.items : [];
-    if (items.length) {
-      var list = el("ul", "orders-items gift-receipt-items");
-      for (var i = 0; i < items.length; i++) {
-        var line = items[i] || {};
-        var qty = Number(line.quantity) > 0 ? Math.round(Number(line.quantity)) : 1;
-        var itemName = String(line.name == null ? "Item" : line.name);
-        if (line.variant && itemName.indexOf(line.variant) === -1) {
-          itemName += " (" + line.variant + ")";
-        }
-        var li = el("li", "orders-item");
-        li.appendChild(el("span", "orders-item-name", itemName));
-        li.appendChild(el("span", "orders-item-qty", "× " + qty));
-        list.appendChild(li);
-      }
-      receiptCard.appendChild(list);
-    } else {
-      receiptCard.appendChild(
-        el(
-          "p",
-          "muted",
-          "Item details are unavailable. Email orders@yallternativeliving.com for help."
-        )
-      );
-    }
-
-    var actions = el("div", "orders-actions no-print");
-    var printBtn = el(
-      "button",
-      "btn btn-outline btn-sm orders-print-gift-btn",
-      "Print Gift Receipt"
-    );
-    printBtn.type = "button";
-    printBtn.addEventListener("click", function () {
-      printOrderCard(receiptCard, { hidePrices: true });
-    });
-    actions.appendChild(printBtn);
-
-    var copyLinkBtn = el(
-      "button",
-      "btn btn-outline btn-sm orders-copy-gift-btn",
-      "Copy Gift Receipt Link"
-    );
-    copyLinkBtn.type = "button";
-    copyLinkBtn.addEventListener("click", function () {
-      copyGiftReceiptLink(shareUrl || window.location.href, copyLinkBtn);
-    });
-    actions.appendChild(copyLinkBtn);
-
-    var orderStatusNorm = String(order.status || "").toLowerCase();
-    var claimClosedForStatus =
-      orderStatusNorm === "refunded" ||
-      orderStatusNorm === "disputed" ||
-      orderStatusNorm === "disputed_lost" ||
-      orderStatusNorm === "cancelled" ||
-      orderStatusNorm === "canceled";
-
-    if (!claimClosedForStatus) {
-      var jumpBtn = el(
-        "button",
-        "btn btn-outline btn-sm orders-claim-btn",
-        "Request exchange or report damage"
-      );
-      jumpBtn.type = "button";
-      jumpBtn.addEventListener("click", function () {
-        var typeEl = document.getElementById("giftClaimType");
-        if (typeEl && typeof typeEl.focus === "function") typeEl.focus();
-        var panel = document.getElementById("giftClaimPanel");
-        if (panel && typeof panel.scrollIntoView === "function") {
-          panel.scrollIntoView({ behavior: "smooth", block: "start" });
-        }
-      });
-      actions.appendChild(jumpBtn);
-    }
-    receiptCard.appendChild(actions);
-    layout.appendChild(receiptCard);
-
-    /* Right column: recipient exchange & damage claim panel */
-    var claimPanel = el("section", "orders-card gift-receipt-claim-panel no-print");
-    claimPanel.id = "giftClaimPanel";
-    claimPanel.setAttribute("aria-labelledby", "giftClaimHeading");
-
-    var claimHeading = el("h2", "gift-claim-heading", "Need an exchange or replacement?");
-    claimHeading.id = "giftClaimHeading";
-    claimPanel.appendChild(claimHeading);
-
-    if (claimClosedForStatus) {
-      claimPanel.appendChild(
-        el(
-          "p",
-          "gift-claim-subtitle",
-          "Online exchanges and damage claims are closed because this order is marked " +
-            statusText.toLowerCase() +
-            ". Please email orders@yallternativeliving.com with your order number if you need help."
-        )
-      );
-      layout.appendChild(claimPanel);
-      container.appendChild(layout);
-      return;
-    }
-
-    claimPanel.appendChild(
-      el(
-        "p",
-        "gift-claim-subtitle",
-        "Your gift giver will not be notified, and prices stay hidden."
-      )
-    );
-
-    var form = el("form", "gift-claim-form");
-    form.id = "giftClaimForm";
-    form.setAttribute("novalidate", "");
-
-    /* What happened? */
-    var typeField = el("div", "orders-claim-field");
-    var typeLabel = el("label", "", "What happened?");
-    typeLabel.setAttribute("for", "giftClaimType");
-    var typeSelect = el("select", "");
-    typeSelect.id = "giftClaimType";
-    typeSelect.name = "claim_type";
-    [
-      ["exchange", "Exchange request"],
-      ["damaged", "Item arrived damaged"],
-      ["wrong_item", "Wrong item received"]
-    ].forEach(function (pair) {
-      var opt = el("option", "", pair[1]);
-      opt.value = pair[0];
-      typeSelect.appendChild(opt);
-    });
-    typeField.appendChild(typeLabel);
-    typeField.appendChild(typeSelect);
-    form.appendChild(typeField);
-
-    /* Preferred resolution (exchange or replacement ONLY — never refund) */
-    var resFieldset = el("fieldset", "gift-resolution-fieldset");
-    resFieldset.appendChild(el("legend", "", "Preferred resolution"));
-    var resGrid = el("div", "gift-resolution-grid");
-    [
-      ["exchange", "Exchange for another scent/size", true],
-      ["replacement", "Send a replacement", false]
-    ].forEach(function (opt) {
-      var cardLbl = el("label", "gift-resolution-card");
-      var radio = el("input", "");
-      radio.type = "radio";
-      radio.name = "resolution";
-      radio.value = opt[0];
-      radio.checked = opt[2];
-      cardLbl.appendChild(radio);
-      cardLbl.appendChild(el("span", "", opt[1]));
-      resGrid.appendChild(cardLbl);
-    });
-    resFieldset.appendChild(resGrid);
-    form.appendChild(resFieldset);
-
-    /* Select items */
-    var itemsFieldset = el("fieldset", "orders-claim-fieldset");
-    itemsFieldset.appendChild(el("legend", "", "Select items"));
-    var itemsBox = el("div", "");
-    itemsBox.id = "giftClaimItems";
-    for (var j = 0; j < items.length; j++) {
-      var it = items[j] || {};
-      var maxQ = Number(it.quantity) > 0 ? Math.round(Number(it.quantity)) : 1;
-      var row = el("div", "orders-claim-item-row");
-      row.setAttribute("data-item-index", String(j));
-      row.setAttribute("data-product-id", String(it.productId || ""));
-      row.setAttribute("data-variant", String(it.variant || ""));
-      row.setAttribute("data-item-name", String(it.name || "Item"));
-
-      var cbLbl = el("label", "orders-claim-item-check");
-      var cb = el("input", "");
-      cb.type = "checkbox";
-      cb.name = "items";
-      cb.checked = j === 0;
-      cbLbl.appendChild(cb);
-      cbLbl.appendChild(el("span", "", String(it.name || "Item")));
-      row.appendChild(cbLbl);
-
-      var qtyLbl = el("label", "orders-claim-item-qty");
-      qtyLbl.appendChild(document.createTextNode("Qty:"));
-      var qSel = el("select", "");
-      qSel.name = "qty_" + j;
-      qSel.setAttribute("aria-label", "Quantity for " + String(it.name || "Item"));
-      for (var q = 1; q <= maxQ; q++) {
-        var qOpt = el("option", "", String(q));
-        qOpt.value = String(q);
-        qSel.appendChild(qOpt);
-      }
-      qSel.value = String(maxQ);
-      qtyLbl.appendChild(qSel);
-      row.appendChild(qtyLbl);
-      itemsBox.appendChild(row);
-    }
-    itemsFieldset.appendChild(itemsBox);
-    form.appendChild(itemsFieldset);
-
-    /* Photo upload (required for damaged/wrong_item, optional for exchange) */
-    var photoField = el("div", "orders-claim-field");
-    var photoLabel = el("label", "", "Photos (optional, up to 3)");
-    photoLabel.setAttribute("for", "giftClaimPhotos");
-    var photoInput = el("input", "");
-    photoInput.id = "giftClaimPhotos";
-    photoInput.name = "photos";
-    photoInput.type = "file";
-    photoInput.accept = "image/jpeg,image/png,image/webp";
-    photoInput.multiple = true;
-    var photoHint = el(
-      "p",
-      "orders-claim-hint",
-      "JPEG, PNG, or WebP. Required for damaged or wrong-item claims (up to 3 photos)."
-    );
-    var photoList = el("ul", "orders-claim-photo-list");
-    photoList.hidden = true;
-    photoField.appendChild(photoLabel);
-    photoField.appendChild(photoInput);
-    photoField.appendChild(photoHint);
-    photoField.appendChild(photoList);
-    form.appendChild(photoField);
-
-    /* Notes */
-    var notesField = el("div", "orders-claim-field");
-    var notesLabel = el("label", "", "Details (optional)");
-    notesLabel.setAttribute("for", "giftClaimNotes");
-    var notesInput = el("textarea", "");
-    notesInput.id = "giftClaimNotes";
-    notesInput.name = "notes";
-    notesInput.maxLength = 2000;
-    notesInput.placeholder = "Tell us which scent/size you'd like or what arrived damaged.";
-    notesField.appendChild(notesLabel);
-    notesField.appendChild(notesInput);
-    form.appendChild(notesField);
-
-    /* Recipient email */
-    var emailField = el("div", "orders-claim-field");
-    var emailLabel = el("label", "", "Your email for updates");
-    emailLabel.setAttribute("for", "giftRecipientEmail");
-    var emailInput = el("input", "");
-    emailInput.id = "giftRecipientEmail";
-    emailInput.name = "recipient_email";
-    emailInput.type = "email";
-    emailInput.autocomplete = "email";
-    emailInput.required = true;
-    emailInput.placeholder = "recipient@example.com";
-    emailField.appendChild(emailLabel);
-    emailField.appendChild(emailInput);
-    form.appendChild(emailField);
-
-    var errorBox = el("div", "field-error", "");
-    errorBox.id = "giftClaimError";
-    errorBox.setAttribute("role", "alert");
-    errorBox.hidden = true;
-    form.appendChild(errorBox);
-
-    var submitBtn = el("button", "btn btn-primary gift-claim-submit-btn", "Submit gift request");
-    submitBtn.type = "submit";
-    submitBtn.id = "giftClaimSubmitBtn";
-    form.appendChild(submitBtn);
-
-    var confirmBox = el("div", "gift-claim-confirmation");
-    confirmBox.id = "giftClaimConfirmation";
-    confirmBox.setAttribute("role", "status");
-    confirmBox.hidden = true;
-
-    var giftFilesState = { files: [] };
-    var claimSubmitted = false;
-
-    typeSelect.addEventListener("change", function () {
-      updatePhotoLabel(photoLabel, typeSelect.value);
-      var targetRes = typeSelect.value === "exchange" ? "exchange" : "replacement";
-      var radioMatch = form.querySelector('input[name="resolution"][value="' + targetRes + '"]');
-      if (radioMatch) radioMatch.checked = true;
-      clearClaimError(errorBox);
-    });
-
-    photoInput.addEventListener("change", function () {
-      clearClaimError(errorBox, photoInput);
-      var incoming = photoInput.files ? Array.from(photoInput.files) : [];
-      var combined = giftFilesState.files.concat(incoming);
-      var checkErr = validateClaimPhotos(combined, "exchange");
-      if (checkErr) {
-        showClaimError(errorBox, checkErr, { invalidTargets: photoInput });
-        photoInput.value = "";
-        return;
-      }
-      giftFilesState.files = combined;
-      photoInput.value = "";
-      renderSelectedPhotos(photoList, giftFilesState);
-    });
-
-    form.addEventListener("submit", function (e) {
-      e.preventDefault();
-      if (claimSubmitted || submitBtn.disabled) return;
-      clearClaimError(errorBox);
-      clearClaimFieldErrors(itemsBox, photoInput);
-      clearFieldErrorState(emailInput, "giftClaimError");
-
-      var claimType = typeSelect.value;
-      var checkedRes = form.querySelector('input[name="resolution"]:checked');
-      var resolution = checkedRes ? checkedRes.value : "exchange";
-      var selectedItems = collectSelectedClaimItems(itemsBox);
-      if (!selectedItems.length) {
-        showClaimError(errorBox, "Please select at least one item from this order.", {
-          invalidTargets: itemsBox.querySelectorAll('input[type="checkbox"]')
-        });
-        return;
-      }
-
-      var photoErr = validateClaimPhotos(giftFilesState.files, claimType);
-      if (photoErr) {
-        showClaimError(errorBox, photoErr, { invalidTargets: photoInput });
-        return;
-      }
-
-      var recipientEmail = String(emailInput.value || "").trim();
-      if (
-        !recipientEmail ||
-        recipientEmail.indexOf("@") === -1 ||
-        !/^[^\s@]+@[^\s@.]+\.[^\s@]+$/.test(recipientEmail)
-      ) {
-        showClaimError(
-          errorBox,
-          "Please enter a valid email address so we can send your claim updates.",
-          { invalidTargets: emailInput }
-        );
-        return;
-      }
-
-      var fd = new FormData();
-      fd.append("gift_receipt_token", giftToken);
-      fd.append("claim_type", claimType);
-      fd.append("resolution", resolution);
-      fd.append("items", JSON.stringify(selectedItems));
-      fd.append("notes", String(notesInput.value || "").trim());
-      fd.append("recipient_email", recipientEmail);
-      for (var fIdx = 0; fIdx < giftFilesState.files.length; fIdx++) {
-        fd.append("photos", giftFilesState.files[fIdx]);
-      }
-
-      submitBtn.disabled = true;
-      submitBtn.textContent = "Submitting request…";
-
-      submitGiftClaimRequest(fd, giftToken).then(
-        function (res) {
-          if (res.status === 200 && res.data && res.data.ok && res.data.reference) {
-            claimSubmitted = true;
-            submitBtn.disabled = true;
-            submitBtn.textContent = "Submit gift request";
-            var newClaim = res.data.claim || {
-              id: res.data.reference,
-              claimType: claimType,
-              resolution: resolution,
-              items: selectedItems,
-              photoCount: giftFilesState.files.length,
-              status: "submitted"
-            };
-            if (!Array.isArray(order.claims)) order.claims = [];
-            order.claims.unshift(newClaim);
-            paintClaimBadges(badgesWrap, order.claims, []);
-            giftFilesState.files = [];
-            renderSelectedPhotos(photoList, giftFilesState);
-            if (typeof form.reset === "function") form.reset();
-            form.hidden = true;
-            var emailed = Boolean(res.data.emailed);
-            while (confirmBox.firstChild) confirmBox.removeChild(confirmBox.firstChild);
-            confirmBox.appendChild(
-              el(
-                "p",
-                "",
-                "Request received" +
-                  (ref ? " for Order #" + ref : "") +
-                  " (" +
-                  res.data.reference +
-                  ")"
-              )
-            );
-            confirmBox.appendChild(
-              el(
-                "p",
-                "muted",
-                emailed
-                  ? "We've sent a private confirmation to your email. Your gift giver will not be notified."
-                  : "Keep this reference handy. A real person will review your request and follow up within 1–2 business days. Your gift giver will not be notified."
-              )
-            );
-            confirmBox.hidden = false;
-            confirmBox.setAttribute("tabindex", "-1");
-            if (typeof confirmBox.focus === "function") confirmBox.focus();
-            return;
-          }
-          submitBtn.disabled = false;
-          submitBtn.textContent = "Submit gift request";
-          showClaimError(
-            errorBox,
-            String(
-              (res.data && res.data.error) ||
-                "We couldn't submit your request right now. Please try again or email orders@yallternativeliving.com."
-            )
-          );
-        },
-        function () {
-          submitBtn.disabled = false;
-          submitBtn.textContent = "Submit gift request";
-          showClaimError(
-            errorBox,
-            "We couldn't submit your request right now. Please try again or email orders@yallternativeliving.com."
-          );
-        }
-      );
-    });
-
-    claimPanel.appendChild(form);
-    claimPanel.appendChild(confirmBox);
-    layout.appendChild(claimPanel);
-    container.appendChild(layout);
   }
 
   /**
@@ -3766,40 +3011,57 @@
       }
       if (containerSm && containerSm.classList) containerSm.classList.add("container-gift-receipt");
       resultFirst();
-      renderNotice(listEl, "Opening your gift receipt…", false);
-      loadGiftReceipt(giftToken).then(
-        function (res) {
-          if (res.status === 200 && res.data && res.data.ok && res.data.order) {
-            var gOrder = res.data.order;
-            var gRef = gOrder.orderNumber || shortOrderRef(gOrder.sessionId);
-            if (headerLede) {
-              headerLede.textContent =
-                "Price-free gift summary" +
-                (gRef ? " for Order #" + gRef : "") +
-                ". Start an exchange or report damage without needing the buyer's email.";
-            }
-            renderGiftReceiptView(listEl, gOrder, giftToken, window.location.href);
-            return;
+      var openGiftReceiptFlow = function () {
+        renderNotice(listEl, "Opening your gift receipt…", false);
+        Promise.all([
+          loadOrderModule("orders-gift-receipt", "YL_ORDERS_GIFT_RECEIPT"),
+          loadOrderModule("orders-claim-drawer", "YL_ORDERS_CLAIM_DRAWER")
+        ]).then(
+          function (mods) {
+            var giftMod = mods[0];
+            giftMod.loadGiftReceipt(giftToken).then(
+              function (res) {
+                if (res.status === 200 && res.data && res.data.ok && res.data.order) {
+                  var gOrder = res.data.order;
+                  var gRef = gOrder.orderNumber || shortOrderRef(gOrder.sessionId);
+                  if (headerLede) {
+                    headerLede.textContent =
+                      "Price-free gift summary" +
+                      (gRef ? " for Order #" + gRef : "") +
+                      ". Start an exchange or report damage without needing the buyer's email.";
+                  }
+                  giftMod.renderGiftReceiptView(listEl, gOrder, giftToken, window.location.href);
+                  return;
+                }
+                if (headerLede) {
+                  headerLede.textContent = "We couldn't open this gift receipt.";
+                }
+                var errMsg =
+                  (res.data && res.data.error) ||
+                  "This gift receipt link is invalid or has expired. Ask the gift giver for a fresh link or email orders@yallternativeliving.com.";
+                renderNotice(listEl, String(errMsg), true);
+                focusNotice();
+              },
+              function () {
+                if (headerLede) headerLede.textContent = "We couldn't open this gift receipt.";
+                renderNotice(
+                  listEl,
+                  "We couldn't load this gift receipt right now. Please try again in a minute or email orders@yallternativeliving.com.",
+                  true
+                );
+                focusNotice();
+              }
+            );
+          },
+          function () {
+            if (headerLede) headerLede.textContent = "We couldn't open this gift receipt.";
+            while (listEl.firstChild) listEl.removeChild(listEl.firstChild);
+            showModuleLoadNotice(listEl, openGiftReceiptFlow);
+            focusNotice();
           }
-          if (headerLede) {
-            headerLede.textContent = "We couldn't open this gift receipt.";
-          }
-          var errMsg =
-            (res.data && res.data.error) ||
-            "This gift receipt link is invalid or has expired. Ask the gift giver for a fresh link or email orders@yallternativeliving.com.";
-          renderNotice(listEl, String(errMsg), true);
-          focusNotice();
-        },
-        function () {
-          if (headerLede) headerLede.textContent = "We couldn't open this gift receipt.";
-          renderNotice(
-            listEl,
-            "We couldn't load this gift receipt right now. Please try again in a minute or email orders@yallternativeliving.com.",
-            true
-          );
-          focusNotice();
-        }
-      );
+        );
+      };
+      openGiftReceiptFlow();
       return;
     }
 

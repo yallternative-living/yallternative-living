@@ -110,6 +110,9 @@ async function run() {
   console.log("\n--- 2. Worker POST /api/express-checkout ---");
 
   const workerMod = await import(pathToFileURL(path.join(ROOT, "workers/checkout.js")).href);
+  const checkoutInternals = await import(
+    pathToFileURL(path.join(ROOT, "workers/checkout-internals.js")).href
+  );
   const worker = workerMod.default;
   const catalogJson = JSON.parse(
     fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
@@ -2899,22 +2902,22 @@ async function run() {
     "hasTaxableExpressItems matches calculateExpressTax taxable-line and shipping rules",
     () => {
       assert.strictEqual(
-        workerMod.hasTaxableExpressItems([{ unitAmount: 2500, qty: 1, noTax: true }], 0),
+        checkoutInternals.hasTaxableExpressItems([{ unitAmount: 2500, qty: 1, noTax: true }], 0),
         false,
         "noTax: true item with $0 shipping is non-taxable"
       );
       assert.strictEqual(
-        workerMod.hasTaxableExpressItems([{ unitAmount: 0, qty: 1, noTax: false }], 0),
+        checkoutInternals.hasTaxableExpressItems([{ unitAmount: 0, qty: 1, noTax: false }], 0),
         false,
         "$0 item with $0 shipping is non-taxable"
       );
       assert.strictEqual(
-        workerMod.hasTaxableExpressItems([{ unitAmount: 2500, qty: 1, noTax: true }], 1000),
+        checkoutInternals.hasTaxableExpressItems([{ unitAmount: 2500, qty: 1, noTax: true }], 1000),
         true,
         "positive shipping makes order taxable even if lines are noTax"
       );
       assert.strictEqual(
-        workerMod.hasTaxableExpressItems([{ unitAmount: 2500, qty: 1, noTax: false }], 0),
+        checkoutInternals.hasTaxableExpressItems([{ unitAmount: 2500, qty: 1, noTax: false }], 0),
         true,
         "positive taxable line makes order taxable"
       );

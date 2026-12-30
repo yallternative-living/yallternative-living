@@ -32,7 +32,7 @@
  * marketing discount is Stripe's business, not the ledger's.
  */
 
-import { ClientError, escapeHtml, json, resolveSiteOrigin } from "./http.js";
+import { ClientError, escapeHtml, json, oneLine, resolveSiteOrigin } from "./http.js";
 import { readBoundedRequest } from "./photo-uploads.js";
 
 const MAX_WEBHOOK_BYTES = 1024 * 1024;
@@ -297,18 +297,6 @@ function dollars(cents) {
   const abs = Math.abs(n);
   const sign = n < 0 ? "-" : "";
   return abs % 100 === 0 ? `${sign}$${abs / 100}` : `${sign}$${(abs / 100).toFixed(2)}`;
-}
-
-/**
- * A field that must stay on one line. CR and LF survive checkout.js's
- * stripControlChars (it keeps them on purpose, for gift messages), and a buyer
- * name or gift sender that broke onto a line of its own could pass for one of
- * this email's own headings in the plain-text body.
- */
-function oneLine(value) {
-  return String(value === null || value === undefined ? "" : value)
-    .replace(/\s+/g, " ")
-    .trim();
 }
 
 /**

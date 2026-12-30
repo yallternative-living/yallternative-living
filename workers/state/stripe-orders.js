@@ -35,6 +35,7 @@
  */
 
 import { ensureSchema } from "./migrations.js";
+import { cleanEmail } from "./loyalty.js";
 import { findSessionIdByShortRef, normalizeShortOrderRef } from "./orders.js";
 import { hashEmail } from "./retention.js";
 import { fetchStripeOrder, isOrderId, isPaymentIntentId } from "../routes/stripe.js";
@@ -42,10 +43,6 @@ import { fetchStripeOrder, isOrderId, isPaymentIntentId } from "../routes/stripe
 const NOT_FOUND = Object.freeze({ found: false, error: "not_found" });
 
 export { isOrderId, isPaymentIntentId };
-
-function normalizeEmail(value) {
-  return typeof value === "string" ? value.trim().toLowerCase() : "";
-}
 
 /**
  * Only http(s) links are echoed back; a `javascript:` tracking_url would be an
@@ -289,7 +286,7 @@ function readItems(session) {
 export async function lookupOrder(env, args) {
   const params = args || {};
   const rawId = typeof params.sessionId === "string" ? params.sessionId.trim() : "";
-  const email = normalizeEmail(params.email);
+  const email = cleanEmail(params.email);
 
   if (!email.includes("@")) return { ...NOT_FOUND };
 
@@ -328,10 +325,8 @@ export async function lookupOrder(env, args) {
     const latestCharge =
       pi.latest_charge && typeof pi.latest_charge === "object" ? pi.latest_charge : null;
     const emailCandidates = [
-      normalizeEmail(pi.receipt_email),
-      normalizeEmail(
-        latestCharge && latestCharge.billing_details && latestCharge.billing_details.email
-      )
+      cleanEmail(pi.receipt_email),
+      cleanEmail(latestCharge && latestCharge.billing_details && latestCharge.billing_details.email)
     ].filter(Boolean);
     if (!emailCandidates.length || !emailCandidates.includes(email)) {
       return { ...NOT_FOUND };
@@ -366,7 +361,7 @@ export async function lookupOrder(env, args) {
   }
 
   const session = lookup.order;
-  const onFile = normalizeEmail(
+  const onFile = cleanEmail(
     (session.customer_details && session.customer_details.email) || session.customer_email
   );
   if (!onFile || onFile !== email) return { ...NOT_FOUND };

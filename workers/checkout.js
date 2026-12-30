@@ -320,7 +320,6 @@ import {
 // Read-only and degrading (an unreachable content.json reads as "codes on"),
 // so the money path gains no new way to fail from it.
 import { loadSiteSettings } from "./state/site-data.js";
-import { easternToday, ticketEntriesOf } from "./state/tickets.js";
 import {
   availabilityForCheckout,
   handleInventory,
@@ -331,13 +330,7 @@ import {
   uncountedTickets,
   unwindRefusedSession
 } from "./routes/inventory.js";
-import { fetchCachedSiteResponse, responseServedAt } from "./state/site-fetch.js";
-import {
-  findVariantOption,
-  normalizeVariantLabel,
-  productStock,
-  unitFor
-} from "./state/stock-units.js";
+import { findVariantOption, unitFor } from "./state/stock-units.js";
 import { sweepOldEvents } from "./state/webhook-events.js";
 import { sweepBurnedTokens } from "./state/magic-link.js";
 import { ensureSchema } from "./state/migrations.js";
@@ -359,10 +352,38 @@ import { runShipNoticeSweep } from "./routes/ship-notice.js";
 import { runOrderDigest } from "./routes/order-digest.js";
 import { runWorkshopReminders } from "./routes/workshop-reminders.js";
 import { runReactionExport } from "./routes/reaction-export.js";
+import {
+  CHECKOUT_RATE_LIMIT,
+  CUSTOM_BOX_ID,
+  GIFT_CARD_ID,
+  SESSION_EXPIRES_SECONDS,
+  STRIPE_MIN_CHARGE_CENTS,
+  applyFreeGift,
+  boxChoiceLabels,
+  bundleMapOf,
+  findEntry,
+  findPickupEvent,
+  getVolumePricingRules,
+  hasTaxableExpressItems,
+  hasVariantOptions,
+  isTaxEnabled,
+  itemMatchesVolumeRule,
+  loadCatalog,
+  loadEvents,
+  productMapOf,
+  resolveBoxVariantChoices,
+  resolveCustomBoxCents,
+  resolveFreeShippingThresholdCents,
+  resolveGiftCardAmountCents,
+  resolveGiftWrap,
+  resolvePickupAddress,
+  resolveUnitAmountCents,
+  routeOf,
+  unavailableDetails,
+  unavailableReasonOf,
+  validateGiftRecipientEmail
+} from "./checkout-internals.js";
 
-const GIFT_CARD_ID = "yallternative-gift-card";
-const GIFT_CARD_MIN = 10;
-const GIFT_CARD_MAX = 500;
 const MAX_GIFT_CARDS_PER_ORDER = 5;
 
 // Stripe product tax codes (https://docs.stripe.com/tax/tax-codes).
@@ -414,278 +435,6 @@ const MAX_METADATA_KEYS = 45;
 // every other route this Worker answers -- three copies of an origin allowlist
 // is three chances for one of them to drift open.
 
-// Bake active sales into a freshly loaded catalog, mirroring
-// scripts/build-site-data.js's "Process Products" step (and qa-check.js's
-// copy of it -- change one, change all three). The shop pages render prices
-// from the generated, sale-adjusted catalog, so the raw products.json this
-// Worker fetches must get the same transform before any price is validated
-// against it: without this, a live category sale displays one price on the
-// site and charges another at checkout. Bundle math is unaffected on
-// purpose -- resolveBundlePriceDollars() prefers originalPrice (the
-// pre-sale price), exactly like main.js's bundlesHTML(), so bundle
-// discounts don't stack with a sale on either side.
-function applySales(catalog) {
-  const salesByCategory = {};
-  for (const s of Array.isArray(catalog.sales) ? catalog.sales : []) {
-    if (s && s.category) salesByCategory[s.category] = s;
-  }
-  for (const p of Array.isArray(catalog.products) ? catalog.products : []) {
-    if (p.sale && p.sale.price) {
-      p.originalPrice = p.price;
-      p.price = p.sale.price;
-    } else if (salesByCategory[p.category] && typeof p.price === "number") {
-      const catSale = salesByCategory[p.category];
-      p.originalPrice = p.price;
-      p.price = Math.round(p.price * (1 - catSale.percentOff / 100) * 100) / 100;
-      p.sale = { label: catSale.label };
-    }
-  }
-  return catalog;
-}
-
-// Fetch + cache the canonical catalog from the deployed site so prices here
-// always match assets/data/products.json (the single source of truth).
-async function loadCatalog(env, ctx) {
-  const res = await fetchCachedSiteResponse(`${env.SITE_ORIGIN}/assets/data/products.json`, ctx);
-  if (!res || !res.ok) throw new Error("Could not load product catalog");
-  const catalog = applySales(await res.json());
-  /* When the site served this copy, in the site's own clock (Netlify's Date
-     header survives the edge cache, so a cache hit still reports the ORIGIN
-     fetch). The inventory ledger uses it to refuse a reseed from a catalog
-     older than the last owner correction. Non-enumerable: nothing that
-     serialises or fingerprints the catalog should see it. */
-  const served = responseServedAt(res);
-  Object.defineProperty(catalog, "fetchedAt", {
-    value: served !== null ? served : Date.now(),
-    enumerable: false,
-    configurable: true,
-    writable: true
-  });
-  /* Workshop tickets sold on the site are catalogue entries too, built from
-     events.json's "Workshops & classes" list (workers/state/tickets.js), so
-     pricing, the sold-out refusals and the inventory ledger treat a ticket
-     exactly like a tracked product. Added after applySales on purpose: a
-     category sale never touches a ticket, which is priced as the CMS says on
-     the card. When the calendar cannot be read, no ticket can be sold (its
-     line is refused as unknown) and the catalogue is flagged so
-     availabilityForCheckout does not sync a ticket-less list into the ledger
-     -- that would mark every ticket row untracked and erase the sales. */
-  if (!Array.isArray(catalog.products)) catalog.products = [];
-  try {
-    const events = await loadEvents(env, ctx);
-    const eventsFetchedAt = events && events.fetchedAt;
-    /* Each ticket carries the fetch time of events.json, where its spots
-       come from, so the ledger's reseed guard judges it by that file and
-       the products by theirs (workers/state/inventory.js syncInventory). */
-    const ticketEntries = ticketEntriesOf(events, easternToday()).map((t) =>
-      Number.isFinite(eventsFetchedAt) ? { ...t, fetchedAt: eventsFetchedAt } : t
-    );
-    catalog.products = catalog.products.concat(ticketEntries);
-  } catch (err) {
-    console.warn("checkout: events.json unreachable, no tickets on sale:", err && err.message);
-    Object.defineProperty(catalog, "ticketsUnavailable", {
-      value: true,
-      enumerable: false,
-      configurable: true
-    });
-  }
-  return catalog;
-}
-
-// Same fetch+cache treatment for the market calendar. Only needed when a
-// pickup order has to be taxed at the market rather than the buyer's home
-// address, so failures here are non-fatal -- see resolvePickupAddress.
-async function loadEvents(env, ctx) {
-  const res = await fetchCachedSiteResponse(`${env.SITE_ORIGIN}/assets/data/events.json`, ctx);
-  if (!res || !res.ok) throw new Error("Could not load events");
-  const events = await res.json();
-  // When the site served it (see loadCatalog): ticket rows in the inventory
-  // ledger are seeded from this file, guarded by this time.
-  const served = responseServedAt(res);
-  if (events && typeof events === "object" && served !== null) {
-    Object.defineProperty(events, "fetchedAt", {
-      value: served,
-      enumerable: false,
-      configurable: true
-    });
-  }
-  return events;
-}
-
-/**
- * Decide whether to send automatic_tax on this Checkout Session.
- *
- * Default is "auto": ask Stripe whether Tax is actually ready
- * (GET /v1/tax/settings -> status "active" means the account has the
- * required info to calculate), and turn tax on the moment it is. That means
- * Savanna finishing her registration in the Stripe Dashboard is the whole
- * switch -- no code change, no redeploy, nobody to notify. It also handles
- * test vs. live correctly for free, since Tax settings are per-mode and the
- * answer follows whichever key this Worker is using.
- *
- * Why not simply always send automatic_tax and let Stripe sort it out:
- * calling it while Tax is still `pending` makes Stripe reject the entire
- * Checkout Session, so an unconditional version breaks every purchase until
- * the paperwork is done. Hence the probe.
- *
- * Env override (`STRIPE_TAX_ENABLED`):
- *   unset / "auto"  -> probe Stripe (default)
- *   "true"          -> force on, skip the probe
- *   "false" / "off" -> force off; kill switch if tax ever needs stopping
- *                      faster than a Dashboard change can be made
- *
- * Anything unrecognised falls back to "auto" rather than guessing.
- *
- * The probe is cached for an hour and keyed per site+mode, so this is not a
- * per-checkout API call. Any failure -- network, bad key, unexpected shape
- * -- resolves to false, which is the safe direction: an order that should
- * have charged tax is a bookkeeping problem, an order Stripe refuses to
- * create is a lost sale.
- */
-async function isTaxEnabled(env, ctx) {
-  const override = String(env.STRIPE_TAX_ENABLED || "auto").toLowerCase();
-  if (override === "true") return true;
-  if (override === "false" || override === "off") return false;
-
-  const mode = String(env.STRIPE_SECRET_KEY || "").includes("_live_") ? "live" : "test";
-  const cache = typeof caches !== "undefined" ? caches.default : null;
-  // Synthetic key: never contains the API key, only site + mode.
-  const cacheKey = new Request(`${env.SITE_ORIGIN}/__internal/tax-status?mode=${mode}`);
-
-  if (cache) {
-    const hit = await cache.match(cacheKey);
-    if (hit) {
-      try {
-        const cached = await hit.json();
-        return Boolean(cached.active);
-      } catch (e) {
-        // Fall through and re-probe on an unreadable cache entry.
-      }
-    }
-  }
-
-  let active = false;
-  // Did we actually get a definitive answer from Stripe? A probe that never
-  // reached a good response (network error, non-2xx, unparseable body) leaves
-  // this false. We still fail open -- active stays false, so the order is
-  // created without tax -- but a *failed* probe must not be cached like a
-  // genuine "tax is off" result. Otherwise one transient Stripe blip would
-  // pin every SC order to untaxed for the full hour-long cache window.
-  let probeSucceeded = false;
-  let probeFailure = "";
-  try {
-    const res = await stripeFetch(env, "/tax/settings");
-    if (res.ok) {
-      const settings = await res.json();
-      active = settings && settings.status === "active";
-      probeSucceeded = true;
-    } else {
-      probeFailure = `Stripe answered HTTP ${res.status || "?"}`;
-    }
-  } catch (e) {
-    active = false;
-    probeFailure = (e && e.message) || "network error";
-  }
-
-  if (!probeSucceeded) {
-    // Failing open is the right call for the shopper, but it is invisible to
-    // the shop: every order created while the probe is down is untaxed and
-    // nothing else says so. One alert per six hours, not per checkout.
-    alertOwner(env, ctx, {
-      key: "tax-probe",
-      subject: "Sales-tax check failed -- orders are being created WITHOUT tax",
-      details: {
-        cause: probeFailure,
-        mode,
-        "what happens":
-          "checkout keeps working; Stripe Tax is left off until the check succeeds again",
-        "what to check":
-          "Stripe Dashboard -> Tax -> Settings, and that STRIPE_SECRET_KEY has Tax Settings read"
-      }
-    });
-  }
-
-  if (cache && ctx) {
-    // Cache a real result for the full hour; cache a failed probe for only
-    // 60s so we re-probe soon instead of serving stale "no tax" for an hour.
-    const maxAge = probeSucceeded ? 3600 : 60;
-    const toCache = new Response(JSON.stringify({ active }), {
-      headers: {
-        "Content-Type": "application/json",
-        "Cache-Control": `max-age=${maxAge}`
-      }
-    });
-    ctx.waitUntil(cache.put(cacheKey, toCache));
-  }
-  return active;
-}
-
-/**
- * Work out where a pickup order is actually delivered, for tax purposes.
- *
- * South Carolina (like most states) sources sales tax to the point of
- * delivery, and for a market pickup that's the market -- not wherever the
- * buyer happens to live. Counties add 1-3% on top of the 6% state rate, so
- * rating a Landrum pickup at a Charleston home address is simply the wrong
- * number.
- *
- * The market label arrives from the client, so it's re-derived from
- * events.json here rather than trusted -- same rule as prices. A caller who
- * invents a label, or picks a market with no ZIP recorded, gets null back
- * and the checkout quietly falls back to collecting a shipping address,
- * which is the pre-existing behaviour. Returning null is always safe.
- *
- * Stripe needs country + state + 5-digit ZIP to resolve a US jurisdiction;
- * the state is read off the tail of the "City, ST" location string, since
- * markets aren't always in SC (past events include Flat Rock, NC).
- */
-// Is this label a market that's actually on the calendar? This is the single
-// gate on whether an order is treated as a pickup at all -- it runs on every
-// checkout, tax on or off (an unvalidated label used to waive shipping on any
-// order that merely sent the field). Returns the calendar event, or null.
-function findPickupEvent(events, pickupMarket, todayStr = easternToday()) {
-  if (!events || !pickupMarket || typeof pickupMarket !== "string") return null;
-  // Workshops are on the calendar too (the events page and cart.js list them
-  // with the markets), and an order can be picked up at one.
-  const upcoming = (Array.isArray(events.upcoming) ? events.upcoming : []).concat(
-    Array.isArray(events.workshops) ? events.workshops : []
-  );
-  return (
-    upcoming.find(
-      (e) => e && isStillOnCalendar(e, todayStr) && pickupLabelFor(e) === pickupMarket
-    ) || null
-  );
-}
-
-/**
- * Is this entry still one a shopper could collect at? Exactly the rule the
- * build archives by (scripts/build-site-data.js: an entry moves to "Where
- * We've Been" once `endDate || date` sorts before today), judged on today in
- * Eastern time rather than on the day of the last build. events.json's
- * `upcoming` keeps a market until someone moves it, and `workshops` keeps
- * every class ever listed, so without this a pickup label for "Old Class --
- * Jan 1, 2020" waived shipping (red team, 2026-10-09). An entry with no date
- * at all -- a standing market like "Saturdays 9am-12pm" -- stays, as the
- * build keeps it.
- */
-function isStillOnCalendar(evt, todayStr) {
-  const lastDay = evt.endDate || evt.date;
-  return !lastDay || !(String(lastDay) < todayStr);
-}
-
-function resolvePickupAddress(events, pickupMarket) {
-  const evt = findPickupEvent(events, pickupMarket);
-  if (!evt) return null;
-
-  const zip = String(evt.zip || "").trim();
-  if (!/^\d{5}$/.test(zip)) return null;
-
-  const stateMatch = String(evt.location || "").match(/,\s*([A-Za-z]{2})\s*$/);
-  const state = stateMatch ? stateMatch[1].toUpperCase() : "SC";
-
-  return { state, postal_code: zip, country: "US" };
-}
-
 // Stripe rates an order against a Customer's saved shipping address when the
 // session itself doesn't collect one, which is the only way to pin a pickup
 // order to the market inside Checkout. (Stripe's purpose-built feature for
@@ -706,61 +455,6 @@ async function createPickupCustomer(env, address, marketLabel) {
   if (!res.ok) return null;
   const customer = await res.json();
   return customer && customer.id ? customer.id : null;
-}
-
-// Bundle buttons render data-item-id="bundle-<id>" (see main.js's
-// bundlesHTML()), but a bundle's own `id` in products.json never carries
-// that prefix (e.g. button id "bundle-starter-self-care-set" vs. catalog id
-// "starter-self-care-set") -- strip it back off before searching the
-// bundles array, or every bundle checkout would 404 against its own catalog.
-// A single checkout validates every line item against the same catalog, so
-// each item was rebuilding an identical id->product (and id->bundle) Map and
-// running O(N) `.find()` scans. Build each lookup Map once per catalog object
-// and cache it in a WeakMap keyed by that catalog, turning findEntry and the
-// price resolvers into O(1) lookups with no repeated allocation. The WeakMap
-// key means a fresh catalog (e.g. after cache expiry) transparently gets its
-// own maps, and old ones are garbage-collected with the catalog they belong to.
-const productMapCache = new WeakMap();
-const bundleMapCache = new WeakMap();
-
-function productMapOf(catalog) {
-  let map = productMapCache.get(catalog);
-  if (!map) {
-    const products = Array.isArray(catalog.products) ? catalog.products : [];
-    map = new Map(products.map((p) => [p.id, p]));
-    productMapCache.set(catalog, map);
-  }
-  return map;
-}
-
-function bundleMapOf(catalog) {
-  let map = bundleMapCache.get(catalog);
-  if (!map) {
-    const bundles = Array.isArray(catalog.bundles) ? catalog.bundles : [];
-    map = new Map(bundles.map((b) => [b.id, b]));
-    bundleMapCache.set(catalog, map);
-  }
-  return map;
-}
-
-function findEntry(catalog, id) {
-  const found = productMapOf(catalog).get(id);
-  if (found) return found;
-  const bundleId = id.startsWith("bundle-") ? id.slice("bundle-".length) : id;
-  return bundleMapOf(catalog).get(bundleId) || null;
-}
-
-// Variant labels arrive from the client and are matched against the catalog's
-// own option list via normalizeVariantLabel/findVariantOption (imported from
-// ./state/stock-units.js), never trusted as free text. Callers treat null as
-// "fail closed" when hasVariantOptions(entry) is true.
-function hasVariantOptions(entry) {
-  return Boolean(
-    entry &&
-    entry.variants &&
-    Array.isArray(entry.variants.options) &&
-    entry.variants.options.length
-  );
 }
 
 /**
@@ -883,203 +577,6 @@ function resolveBundleVariantChoices(catalog, bundle, rawChoices, lineId) {
 }
 
 /**
- * The members of a build-your-own box that are sold in sizes/scents/blends,
- * with all valid catalog options eligible. Each chosen option's catalog
- * priceDelta is folded into the box subtotal before the box discount in
- * resolveCustomBoxCents(). cart.js's boxChoiceMembers() holds the identical
- * rule and the two MUST agree.
- */
-function boxVariantMembers(catalog, productIds) {
-  const productMap = productMapOf(catalog);
-  const seen = new Set();
-  const members = [];
-  for (const rawId of Array.isArray(productIds) ? productIds : []) {
-    const id = String(rawId);
-    if (seen.has(id)) continue;
-    seen.add(id);
-    const p = productMap.get(id);
-    if (!hasVariantOptions(p)) continue;
-    const boxable = p.variants.options.filter((o) => o && typeof o.label === "string" && o.label);
-    members.push({ productId: id, product: p, boxable, open: boxable.filter((o) => !o.soldOut) });
-  }
-  return members;
-}
-
-/**
- * Validate the per-member choices a build-your-own box arrived with.
- *
- * Until the 2026-12 audit a box checked out as `{id, qty, boxProductIds}` and
- * nothing else: a box holding the Shimmer Body Oil (three scents) or a tee
- * was paid for with no scent or size anywhere on the order, and its stock
- * hold was taken from whichever size the product page happens to pre-select.
- * Same contract as resolveBundleVariantChoices() above -- an unknown,
- * sold-out or missing choice is a 400 the drawer surfaces -- with one
- * difference: a member with exactly ONE option a box may hold needs no
- * choice, because there is nothing to choose.
- *
- * Returns [{productId, productName, variantName, label}] in the catalog's
- * own spelling.
- */
-function resolveBoxVariantChoices(catalog, productIds, rawChoices) {
-  const members = boxVariantMembers(catalog, productIds);
-  const choices =
-    rawChoices && typeof rawChoices === "object" && !Array.isArray(rawChoices) ? rawChoices : {};
-  const memberIds = new Set(members.map((m) => m.productId));
-  for (const key of Object.keys(choices)) {
-    if (!memberIds.has(key)) {
-      throw new ClientError(`"${key}" is not a choice this box needs.`, 400, {
-        errorCode: "box_invalid_choice",
-        errorParams: { key: String(key) }
-      });
-    }
-  }
-  const resolved = [];
-  for (const m of members) {
-    const variantName = (m.product.variants && m.product.variants.name) || "Option";
-    const requested = choices[m.productId];
-    let opt;
-    if (requested === undefined || requested === null || requested === "") {
-      if (m.open.length !== 1) {
-        throw new ClientError(
-          m.open.length
-            ? `Please choose a ${variantName.toLowerCase()} for the ${m.product.name} in your box.`
-            : `Sold out: ${m.product.name}`,
-          400,
-          m.open.length
-            ? {
-                errorCode: "box_missing_choice",
-                errorParams: {
-                  variant: variantName.toLowerCase(),
-                  product: String(m.product.name)
-                }
-              }
-            : {
-                ...unavailableDetails({
-                  id: CUSTOM_BOX_ID,
-                  reason: "member_unavailable",
-                  member: m.productId
-                }),
-                errorCode: "item_sold_out",
-                errorParams: { item: String(m.product.name) }
-              }
-        );
-      }
-      opt = m.open[0];
-    } else {
-      opt = findVariantOption(m.product, requested);
-      if (!opt || !m.boxable.includes(opt)) {
-        throw new ClientError(
-          `That ${variantName.toLowerCase()} of the ${m.product.name} can't go in a box.`,
-          400,
-          {
-            errorCode: "box_unavailable_choice",
-            errorParams: {
-              variant: variantName.toLowerCase(),
-              product: String(m.product.name)
-            }
-          }
-        );
-      }
-      if (opt.soldOut) {
-        throw new ClientError(
-          `${m.product.name} (${opt.label}) is sold out, so the box can't be made up that way.`,
-          400,
-          {
-            ...unavailableDetails({
-              id: CUSTOM_BOX_ID,
-              variant: opt.label,
-              reason: "member_unavailable",
-              member: m.productId
-            }),
-            errorCode: "box_member_sold_out",
-            errorParams: {
-              product: String(m.product.name),
-              variant: String(opt.label)
-            }
-          }
-        );
-      }
-    }
-    resolved.push({
-      productId: m.productId,
-      productName: m.product.name,
-      variantName,
-      label: opt.label,
-      priceDelta: typeof opt.priceDelta === "number" ? opt.priceDelta : 0
-    });
-  }
-  return resolved;
-}
-
-/**
- * The same choices as a plain `{memberId: label}` map, WITHOUT refusing
- * anything: allocateStock() runs before the line is validated and only needs
- * to know which size's count to draw from. A choice that will be refused a
- * moment later simply contributes nothing here.
- */
-function boxChoiceLabels(catalog, productIds, rawChoices) {
-  const choices =
-    rawChoices && typeof rawChoices === "object" && !Array.isArray(rawChoices) ? rawChoices : {};
-  const labels = {};
-  for (const m of boxVariantMembers(catalog, productIds)) {
-    const asked = findVariantOption(m.product, choices[m.productId]);
-    const opt = asked && m.boxable.includes(asked) ? asked : m.open.length === 1 ? m.open[0] : null;
-    if (opt) labels[m.productId] = opt.label;
-  }
-  return labels;
-}
-
-// A bundle's price is either set outright (`price`) or worked out as a
-// percentage off the sum of its parts (`discountPercent`, the older form
-// and still the fallback). A chosen member option that costs more (the
-// 8 oz shea, the 24 oz soak) is added ON TOP:
-//   - explicit price: at face value, so a $5 upgrade costs $5;
-//   - percentage: folded into the full price before the discount, which is
-//     what that model has always done.
-// Either way the picker never hands out a free upgrade. The identical rule
-// lives in assets/js/cart.js, workers/checkout.js and
-// scripts/build-site-data.js and the three MUST agree -- the Worker is the
-// one that actually charges, and a mismatch means the drawer quotes a price
-// the customer is not billed.
-// The deltas come from the catalog options resolved above, never from the
-// payload.
-function resolveBundlePriceDollars(catalog, bundle, variantChoices) {
-  if (!bundle || !Array.isArray(bundle.productIds) || !bundle.productIds.length) return null;
-  const productMap = productMapOf(catalog);
-  let baseSum = 0;
-  for (const id of bundle.productIds) {
-    const p = productMap.get(id);
-    if (!p || typeof p.price !== "number") return null; // referential integrity issue -- fail closed
-    baseSum += typeof p.originalPrice === "number" ? p.originalPrice : p.price;
-  }
-  let deltaSum = 0;
-  if (Array.isArray(variantChoices)) {
-    for (const choice of variantChoices) {
-      deltaSum += Number(choice.priceDelta) || 0;
-    }
-  }
-  const fixed = bundle.price;
-  if (typeof fixed === "number" && Number.isFinite(fixed) && fixed > 0) {
-    return Math.round((fixed + deltaSum) * 100) / 100;
-  }
-  return Math.round((baseSum + deltaSum) * (1 - (bundle.discountPercent || 0) / 100) * 100) / 100;
-}
-
-/**
- * The structured half of an availability refusal. It rides on the ClientError
- * as `details` and reaches the browser as a top-level `unavailable` array next
- * to the human `error`, so the cart drawer can drop the line it names instead
- * of just quoting the refusal (assets/js/cart.js dropUnavailableLines()).
- *   id      the cart line id exactly as the client sent it
- *   variant the chosen option label, when the refusal is about one option
- *   reason  "sold_out" | "coming_soon" | "member_unavailable"
- *   member  for a set or box, the member product id that is unavailable
- */
-function unavailableDetails(entry) {
-  return { unavailable: [entry] };
-}
-
-/**
  * Refuses a cart asking for more than is left, when the caller asked to be
  * told (`exactQuantities`, which cart.js sends). Without it the order was
  * quietly made smaller and the shopper found out on Stripe's page, if at all
@@ -1103,18 +600,6 @@ function assertQuantitiesMet(items, allocation, lineItems) {
     400,
     { shortened }
   );
-}
-
-/** `live` is the ledger's count by unit id; the catalogue's stands in without it. */
-function unavailableReasonOf(product, live) {
-  if (!product) return "Product not found";
-  if (product.comingSoon) return "Not available yet";
-  if (product.inStock === false) return "Sold out";
-  // What the product has left as a whole: its own count, or across its sizes
-  // when they are counted separately (workers/state/stock-units.js).
-  const left = productStock(product, live);
-  if (left !== undefined && left <= 0) return "Sold out";
-  return null;
 }
 
 /**
@@ -1293,176 +778,6 @@ function allocateStock(items, catalog, availability) {
   });
 }
 
-// The least Stripe will charge in USD. A total of exactly zero is allowed (a
-// card that covers everything); anything between is refused at session
-// creation.
-const STRIPE_MIN_CHARGE_CENTS = 50;
-
-const QUALIFYING_2OZ_SALVE_PRICE_CENTS = 1500;
-
-const DEFAULT_VOLUME_PRICING = [
-  {
-    id: "salves-2oz",
-    name: "2 oz Salve Multi-Buy",
-    category: "salves",
-    qualifyingVariant: "2 oz",
-    minQuantity: 2,
-    unitPrice: QUALIFYING_2OZ_SALVE_PRICE_CENTS / 100,
-    label: "2+ for $15 each",
-    enabled: true
-  }
-];
-
-function getVolumePricingRules(catalog) {
-  if (catalog && Array.isArray(catalog.volumePricing)) {
-    return catalog.volumePricing.filter((r) => r && r.enabled !== false);
-  }
-  if (catalog && catalog.shop && Array.isArray(catalog.shop.volumePricing)) {
-    return catalog.shop.volumePricing.filter((r) => r && r.enabled !== false);
-  }
-  return DEFAULT_VOLUME_PRICING;
-}
-
-// Volume pricing decides how many units of a rule's product are in the cart,
-// which is what unlocks the cheaper unit price. Every input to that decision
-// therefore has to come from the catalog, not from the payload (F11): a
-// client that could assert its own `category`, or have an unrecognised
-// `variant` string taken at face value, could mix two unrelated products and
-// still collect the multi-buy price. So:
-//   - the category is ONLY ever the catalog entry's category (no
-//     item.category fallback, no per-id hardcodes for products whose entry
-//     failed to load -- an unknown id simply doesn't qualify),
-//   - a variant claim is resolved against the entry's real option list and
-//     the CATALOG's label is what gets compared to the rule.
-// Products with no options at all can still qualify (Sleep Salve is a 2oz
-// salve with nothing to choose), but only on the catalog's own text.
-function itemMatchesVolumeRule(item, rule, catalog) {
-  if (!item || !item.id || !rule || rule.enabled === false) return false;
-  if (!catalog) return false;
-  const entry = findEntry(catalog, String(item.id));
-  if (!entry) return false;
-  if ((entry.category || "") !== rule.category) return false;
-
-  if (rule.qualifyingVariant) {
-    // Whitespace is stripped entirely here (not just collapsed) so a rule
-    // written "2 oz" still matches a catalog option labelled "2oz".
-    const normQ = String(rule.qualifyingVariant).trim().toLowerCase().replace(/\s+/g, "");
-    if (hasVariantOptions(entry)) {
-      const opt = findVariantOption(entry, item.variant || item.variantLabel);
-      if (!opt || opt.soldOut) return false;
-      return String(opt.label).trim().toLowerCase().replace(/\s+/g, "") === normQ;
-    }
-    const text = (
-      String(entry.name || "") +
-      " " +
-      String(entry.blurb || "") +
-      " " +
-      String(entry.description || "")
-    )
-      .toLowerCase()
-      .replace(/\s+/g, "");
-    return text.includes(normQ);
-  }
-  return true;
-}
-
-function isQualifying2ozSalve(item, catalog) {
-  const rules = getVolumePricingRules(catalog);
-  const salveRule = rules.find((r) => r.category === "salves") || DEFAULT_VOLUME_PRICING[0];
-  return itemMatchesVolumeRule(item, salveRule, catalog);
-}
-
-// Resolve a validated unit price (in cents) for an item, honoring a chosen
-// variant's priceDelta when one is supplied and valid. `isBundle` picks the
-// bundle-pricing path above instead of a plain product's own `price` field.
-function resolveUnitAmountCents(
-  catalog,
-  entry,
-  variantLabel,
-  isBundle,
-  ruleCountsOrSalveCount,
-  bundleVariantChoices
-) {
-  let matchedDiscountCents = null;
-  if (!isBundle && entry) {
-    const rules = getVolumePricingRules(catalog);
-
-    if (typeof ruleCountsOrSalveCount === "number") {
-      if (
-        ruleCountsOrSalveCount >= 2 &&
-        isQualifying2ozSalve(
-          { id: entry.id, category: entry.category, variant: variantLabel },
-          catalog
-        )
-      ) {
-        const salveRule = rules.find((r) => r.category === "salves") || DEFAULT_VOLUME_PRICING[0];
-        matchedDiscountCents = Math.round(Number(salveRule.unitPrice) * 100);
-      }
-    } else if (ruleCountsOrSalveCount && typeof ruleCountsOrSalveCount.get === "function") {
-      for (const rule of rules) {
-        const ruleKey = rule.id || rule.name || rule.category;
-        const count = ruleCountsOrSalveCount.get(ruleKey) || 0;
-        const minQ = typeof rule.minQuantity === "number" ? rule.minQuantity : 2;
-        if (
-          count >= minQ &&
-          itemMatchesVolumeRule(
-            { id: entry.id, category: entry.category, variant: variantLabel },
-            rule,
-            catalog
-          )
-        ) {
-          const discountCents = Math.round(Number(rule.unitPrice) * 100);
-          if (matchedDiscountCents === null || discountCents < matchedDiscountCents) {
-            matchedDiscountCents = discountCents;
-          }
-        }
-      }
-    }
-  }
-
-  let price;
-  if (isBundle) {
-    price = resolveBundlePriceDollars(catalog, entry, bundleVariantChoices);
-  } else {
-    price = typeof entry.price === "number" ? entry.price : null;
-  }
-  if (price === null || price === undefined) return null;
-  if (!isBundle && hasVariantOptions(entry)) {
-    // A product with options is only sold AS one of those options. Anything
-    // else -- an unknown label, a sold-out one, or no label at all -- is not
-    // purchasable, rather than quietly falling back to the base price:
-    //   - an unknown label used to charge base price for a product no page
-    //     ever offered at that price (and left fulfilment with no size),
-    //   - "no label" can only reach here from a stale cart or a tampered
-    //     client, since every add-to-cart control picks an option.
-    // Matching is by the CATALOG's label (normalised for case/whitespace),
-    // and the matched option is what names the Stripe line item.
-    const opt = findVariantOption(entry, variantLabel);
-    if (!opt || opt.soldOut) return null;
-    if (typeof opt.priceDelta === "number") price += opt.priceDelta;
-  }
-
-  const baseCents = Math.round(price * 100);
-  if (matchedDiscountCents !== null) {
-    return Math.min(baseCents, matchedDiscountCents);
-  }
-  return baseCents;
-}
-
-// Gift card: parse "Preset $NN" -- see the file-level comment above for why
-// this doesn't go through the normal variants.options lookup. Anything that
-// is not a well-formed preset inside the allowed range is NOT purchasable
-// (null, the same answer an unknown variant gets), never clamped: until the
-// 2026-09-09 audit an unparseable label sold a $10 card and a "$999" label
-// sold a $500 one, the only fallback-to-a-price left in a file whose rule is
-// to fail closed -- and a card issued for an amount nobody chose is a refund.
-function resolveGiftCardAmountCents(variantLabel) {
-  const m = /^Preset \$(\d+(?:\.\d{1,2})?)$/.exec(String(variantLabel || "").trim());
-  const raw = m ? parseFloat(m[1]) : NaN;
-  if (!Number.isFinite(raw) || raw < GIFT_CARD_MIN || raw > GIFT_CARD_MAX) return null;
-  return Math.round(raw * 100);
-}
-
 function truncate(s, max) {
   return String(s || "").slice(0, max);
 }
@@ -1471,217 +786,6 @@ function truncate(s, max) {
 // characters that have no business in Stripe metadata and would otherwise land
 // unescaped in the gift-card email the webhook sends. Tabs and newlines
 // survive: a gift message is allowed to have lines.
-
-/**
- * Validate a gift-card recipient address before it becomes the destination of
- * a real email carrying real money.
- *
- * This is the one client-supplied string this Worker hands to an outbound
- * mailer: routes/stripe-webhook.js sends the redeemable code to whatever address
- * lands in session metadata. An unvalidated value meant a typo silently
- * burned the card (the code exists, nobody can receive it), and a value
- * carrying a CR/LF or a control byte is header-injection material on the way
- * out. Reject at checkout, where the shopper can still fix it, with a message
- * they're allowed to see (ClientError -> 400 with this text).
- */
-const MAX_EMAIL_LEN = 254; // RFC 5321 practical maximum
-
-function validateGiftRecipientEmail(raw) {
-  const clean = stripControlChars(raw);
-  if (
-    !clean ||
-    clean.length > MAX_EMAIL_LEN ||
-    !/^[^\s@,;<>]+@[^\s@,;<>.]+(?:\.[^\s@,;<>.]+)+$/.test(clean)
-  ) {
-    throw new ClientError("Please enter a valid email address for your gift card recipient.", 400, {
-      errorCode: "gift_card_invalid_email"
-    });
-  }
-  return clean;
-}
-
-// Automatic free gift resolution. Reads the dedicated CMS-editable
-// `shop.freeGift` object ({ threshold, name }) so editors can disable (0),
-// rename, or change the threshold without icon/keyword guessing. Only falls
-// back to the legacy `shop.shippingMilestones` scan and $60 pocket salve
-// default when `shop.freeGift` is completely absent from an older products.json.
-const DEFAULT_FREE_GIFT_THRESHOLD_CENTS = 6000; // $60.00
-const DEFAULT_FREE_GIFT_NAME = "Free Handcrafted Pocket Salve";
-const FREE_GIFT_LINE_NAME = "Free Handcrafted Pocket Salve (gift)";
-
-function normalizeFreeGiftName(raw) {
-  const trimmed = String(raw || "").trim();
-  if (!trimmed) return DEFAULT_FREE_GIFT_NAME;
-  return /^free /i.test(trimmed) ? trimmed : `Free ${trimmed}`;
-}
-
-function formatFreeGiftLineName(name) {
-  const normalized = normalizeFreeGiftName(name);
-  return /\(gift\)\s*$/i.test(normalized) ? normalized : `${normalized} (gift)`;
-}
-
-function resolveFreeGift(catalog) {
-  const shop = catalog && catalog.shop && typeof catalog.shop === "object" ? catalog.shop : null;
-  const fg = shop ? shop.freeGift : undefined;
-  if (fg === false) return null;
-  if (fg && typeof fg === "object") {
-    if (fg.enabled === false) return null;
-    const raw = fg.threshold;
-    let thresholdCents;
-    if (raw === null || raw === undefined || raw === "") {
-      thresholdCents = DEFAULT_FREE_GIFT_THRESHOLD_CENTS;
-    } else {
-      const dollars = Number(raw);
-      if (!Number.isFinite(dollars)) {
-        thresholdCents = DEFAULT_FREE_GIFT_THRESHOLD_CENTS;
-      } else if (dollars <= 0) {
-        return null;
-      } else {
-        thresholdCents = Math.round(dollars * 100);
-      }
-    }
-    const name = normalizeFreeGiftName(fg.name);
-    const options = Array.isArray(fg.options)
-      ? fg.options.map((id) => (typeof id === "string" ? id.trim() : "")).filter(Boolean)
-      : null;
-    return { thresholdCents, name, lineName: formatFreeGiftLineName(name), options };
-  }
-  const milestones = shop && Array.isArray(shop.shippingMilestones) ? shop.shippingMilestones : [];
-  for (const m of milestones) {
-    if (!m) continue;
-    const reward = String(m.reward || "").trim();
-    const isGiftMilestone = m.icon === "gift" || /salve|gift/i.test(reward);
-    const dollars = Number(m.threshold);
-    if (isGiftMilestone && Number.isFinite(dollars) && dollars > 0) {
-      const name = normalizeFreeGiftName(reward);
-      return {
-        thresholdCents: Math.round(dollars * 100),
-        name,
-        lineName: formatFreeGiftLineName(name)
-      };
-    }
-  }
-  return {
-    thresholdCents: DEFAULT_FREE_GIFT_THRESHOLD_CENTS,
-    name: DEFAULT_FREE_GIFT_NAME,
-    lineName: FREE_GIFT_LINE_NAME
-  };
-}
-
-function resolveFreeGiftThresholdCents(catalog) {
-  const gift = resolveFreeGift(catalog);
-  return gift ? gift.thresholdCents : 0;
-}
-
-function applyFreeGift(
-  body,
-  catalog,
-  physicalSubtotalCents,
-  metadata,
-  lineItems,
-  availability = null
-) {
-  const freeGift = resolveFreeGift(catalog);
-  if (
-    !freeGift ||
-    freeGift.thresholdCents <= 0 ||
-    physicalSubtotalCents < freeGift.thresholdCents
-  ) {
-    return;
-  }
-  const optedOut = Boolean(
-    body &&
-    (body.freeGiftOptOut === true ||
-      body.freeGiftOptOut === "true" ||
-      body.free_gift_opt_out === true ||
-      body.free_gift_opt_out === "true")
-  );
-  if (optedOut) {
-    metadata.free_gift = "declined";
-    return;
-  }
-
-  const rawId = body && (body.freeGiftId !== undefined ? body.freeGiftId : body.free_gift_id);
-  const requestedId = typeof rawId === "string" ? rawId.trim() : "";
-  const products = catalog && Array.isArray(catalog.products) ? catalog.products : [];
-  const byId = new Map(products.filter((p) => p && p.id).map((p) => [String(p.id), p]));
-  const optionIds = Array.isArray(freeGift.options) ? freeGift.options : [];
-  const validOptions = optionIds
-    .map((id) => byId.get(id))
-    .filter(
-      (p) => p && !p.comingSoon && p.inStock !== false && productStock(p, availability) !== 0
-    );
-  if (optionIds.length && !validOptions.length) {
-    return;
-  }
-  const chosen = validOptions.find((p) => String(p.id) === requestedId) || validOptions[0] || null;
-
-  metadata.free_gift = "true";
-  if (chosen) {
-    metadata.free_gift_id = String(chosen.id);
-    const ingList = Array.isArray(chosen.ingredients)
-      ? chosen.ingredients
-          .map((i) => (typeof i === "string" ? i : (i && i.name) || ""))
-          .filter(Boolean)
-      : [];
-    const descParts = [];
-    if (ingList.length) descParts.push(`Ingredients: ${ingList.join(", ")}`);
-    if (chosen.ingredientsNote) descParts.push(String(chosen.ingredientsNote).trim());
-    lineItems.push({
-      name: formatFreeGiftLineName(`${freeGift.name} — ${chosen.name}`),
-      image: null,
-      description: descParts.length ? descParts.join(". ") : null,
-      unitAmount: 0,
-      qty: 1,
-      isGiftCard: false,
-      taxCode: null,
-      noTax: true
-    });
-    return;
-  }
-
-  lineItems.push({
-    name: freeGift.lineName,
-    image: null,
-    description: null,
-    unitAmount: 0,
-    qty: 1,
-    isGiftCard: false,
-    taxCode: null,
-    noTax: true
-  });
-}
-
-function formatGiftWrapLineName(label) {
-  const cleaned = String(label || "")
-    .trim()
-    .replace(/^add\s+/i, "")
-    .trim();
-  if (!cleaned) return "Gift wrapping";
-  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
-}
-
-function resolveGiftWrap(catalog) {
-  const shop = catalog && catalog.shop && typeof catalog.shop === "object" ? catalog.shop : null;
-  const gw = shop ? shop.giftWrap : undefined;
-  if (!gw || typeof gw !== "object" || Array.isArray(gw) || gw.enabled !== true) return null;
-  if (typeof gw.price === "boolean" || (typeof gw.price === "object" && gw.price !== null)) {
-    return null;
-  }
-  const dollars = Number(gw.price);
-  if (!Number.isFinite(dollars) || dollars < 0.01 || dollars > 100) return null;
-  const priceCents = Math.round(dollars * 100);
-  if (!(priceCents > 0)) return null;
-  const label = String(gw.label || "").trim() || "Add gift wrapping";
-  const description = String(gw.description || "").trim();
-  return {
-    enabled: true,
-    label,
-    description,
-    priceCents,
-    lineName: formatGiftWrapLineName(label)
-  };
-}
 
 function applyGiftOptions(body, hasPhysicalItems, catalog, metadata, lineItems, requirePhysical) {
   const isGift = Boolean(
@@ -1742,123 +846,6 @@ function applyGiftOptions(body, hasPhysicalItems, catalog, metadata, lineItems, 
 // products.json and the shop's own customBox rules:
 //   - the feature must actually be configured,
 //   - every chosen id must be a real product,
-//   - every chosen product must be in an eligible category,
-//   - the count must sit within the configured min/max,
-//   - the price is recomputed from the real product prices, never trusted.
-// Any failure throws, which the caller turns into a 400 -- fail closed.
-const CUSTOM_BOX_ID = "custom-box";
-
-function resolveCustomBoxCents(catalog, productIds, live, rawChoices) {
-  const cfg = (catalog.shop && catalog.shop.customBox) || null;
-  if (!cfg) {
-    throw new ClientError("Custom boxes are not enabled.", 400, {
-      errorCode: "custom_box_disabled"
-    });
-  }
-  if (!Array.isArray(productIds) || !productIds.length) {
-    throw new ClientError("Custom box is empty.", 400, { errorCode: "custom_box_empty" });
-  }
-
-  const minItems = Number.isFinite(cfg.minItems) ? cfg.minItems : 1;
-  const maxItems = Number.isFinite(cfg.maxItems) ? cfg.maxItems : 12;
-  if (productIds.length < minItems || productIds.length > maxItems) {
-    throw new ClientError(
-      `A custom box must contain between ${minItems} and ${maxItems} items.`,
-      400,
-      {
-        errorCode: "custom_box_count",
-        errorParams: { min: String(minItems), max: String(maxItems) }
-      }
-    );
-  }
-
-  const eligible = Array.isArray(cfg.eligibleCategories) ? cfg.eligibleCategories : null;
-  const productMap = productMapOf(catalog);
-
-  const products = [];
-  for (const rawId of productIds) {
-    const p = productMap.get(String(rawId));
-    if (!p || typeof p.price !== "number") {
-      throw new ClientError(`Product not found in box: ${rawId}`, 400, {
-        errorCode: "custom_box_product_not_found",
-        errorParams: { item: String(rawId) }
-      });
-    }
-    // Coming soon, `inStock === false` or a tracked stock of 0: the same
-    // three fields the shop hides a product behind, so a stale builder or an
-    // edited payload cannot put an unsellable product in a box.
-    const unavailable = unavailableReasonOf(p, live);
-    if (unavailable) {
-      throw new ClientError(`${unavailable}: ${p.name || rawId}`, 400, {
-        ...unavailableDetails({
-          id: CUSTOM_BOX_ID,
-          reason: "member_unavailable",
-          member: String(rawId)
-        }),
-        errorCode: unavailable === "Not available yet" ? "item_coming_soon" : "item_sold_out",
-        errorParams: { item: String(p.name || rawId) }
-      });
-    }
-    if (eligible && eligible.indexOf(p.category) === -1) {
-      throw new ClientError(`Not eligible for a custom box: ${rawId}`, 400, {
-        errorCode: "custom_box_not_eligible",
-        errorParams: { item: String(rawId) }
-      });
-    }
-    products.push(p);
-  }
-
-  // Resolve variant choices against the catalog so priceDelta is always
-  // derived server-side and never trusted from client payloads.
-  const choiceMapInput = Array.isArray(rawChoices)
-    ? Object.fromEntries(
-        rawChoices
-          .filter((c) => c && typeof c.productId === "string" && typeof c.label === "string")
-          .map((c) => [c.productId, c.label])
-      )
-    : rawChoices;
-  const resolvedChoices = resolveBoxVariantChoices(catalog, productIds, choiceMapInput);
-  const deltaById = new Map(resolvedChoices.map((c) => [c.productId, Number(c.priceDelta) || 0]));
-
-  let fullPrice = 0;
-  for (const p of products) {
-    const delta = deltaById.get(String(p.id)) || 0;
-    fullPrice += Math.max(0, p.price + delta);
-  }
-  fullPrice = Math.max(0, fullPrice);
-
-  const pct = Number.isFinite(cfg.discountPercent) ? cfg.discountPercent : 0;
-  // Clamp the discount defensively: a mis-typed 500 in the CMS shouldn't be
-  // able to produce a negative line total.
-  const safePct = Math.min(Math.max(pct, 0), 90);
-  return Math.round(fullPrice * (1 - safePct / 100) * 100);
-}
-
-// Free-shipping threshold, in cents, straight from the catalog the site is
-// already rendering from (products.json shop.freeShippingThreshold, editable
-// in the CMS). Keeping this out of a constant is the whole point: the
-// announcement bar, the product cards and the cart drawer all read that
-// value, so hardcoding it here means changing it in the CMS updates every
-// promise on the site while Stripe quietly keeps billing at the old number.
-//
-// Semantics match the client (assets/js/cart.js freeShipThreshold() and
-// main.js's announcement bar):
-//   missing / non-numeric -> DEFAULT_FREE_SHIPPING_THRESHOLD_CENTS
-//   <= 0                  -> free shipping disabled (admin/config.yml:
-//                            "Set to 0 to disable"), flat rate always applies
-const DEFAULT_FREE_SHIPPING_THRESHOLD_CENTS = 4000; // $40.00
-
-function resolveFreeShippingThresholdCents(catalog) {
-  const raw = catalog && catalog.shop ? catalog.shop.freeShippingThreshold : undefined;
-  if (raw === null || raw === undefined || raw === "") {
-    return DEFAULT_FREE_SHIPPING_THRESHOLD_CENTS;
-  }
-  const dollars = Number(raw);
-  if (!Number.isFinite(dollars)) return DEFAULT_FREE_SHIPPING_THRESHOLD_CENTS;
-  if (dollars <= 0) return 0; // promise switched off
-  return Math.round(dollars * 100);
-}
-
 /**
  * Price and validate every cart line against the catalog -- the ONE place
  * the shop turns `{id, qty, variant}` into a Stripe line item. handleCheckout
@@ -2300,7 +1287,7 @@ function isPromoRefusal(stripeError) {
  *   omitted, the catalog's own `stock` caps each line
  * @returns {{lineItems: object[], subtotalCents: number}}
  */
-export function priceCart(catalog, items, availability) {
+function priceCart(catalog, items, availability) {
   if (!Array.isArray(items) || items.length === 0) {
     throw new ClientError("Cart is empty or invalid.", 400, { errorCode: "cart_empty" });
   }
@@ -2317,19 +1304,6 @@ export function priceCart(catalog, items, availability) {
     lineItems,
     subtotalCents: lineItems.reduce((sum, li) => sum + li.unitAmount * li.qty, 0)
   };
-}
-
-/**
- * Which route is this? Accepts both the path Netlify's `/api/*` proxy forwards
- * (`/checkout`, because `:splat` drops the prefix) and the full `/api/checkout`
- * a Cloudflare route on the apex domain would deliver -- see the file header.
- * A trailing slash is ignored; anything else is not a route.
- */
-export function routeOf(pathname) {
-  let path = String(pathname || "").replace(/\/+$/, "");
-  if (path === "/api" || path.startsWith("/api/")) path = path.slice(4);
-  if (path === "") path = "/checkout"; // the bare proxy target, historically
-  return path;
 }
 
 const ROUTES = {
@@ -2415,20 +1389,6 @@ const ROUTES = {
   "/merchant-feed.xml": (request, env, origin, ctx) =>
     handleMerchantFeed(request, env, origin, ctx, { loadCatalog })
 };
-
-/**
- * Session creation per client per minute. Every other public route already
- * runs through checkRateLimit; this one -- the only route that creates
- * Stripe objects (a Customer, a Coupon, a Session) on every call -- did not
- * (2026-09-09 audit). An honest shopper clicks Checkout a handful of times in
- * a minute at the very most; a loop hitting it costs Stripe API quota and
- * clutters the account for free. Fails OPEN like order-status: a limiter
- * that cannot count must not take checkout offline.
- */
-export const CHECKOUT_RATE_LIMIT = { limit: 12, period: 60 };
-
-/** How long an unpaid Checkout Session stays payable. Stripe's minimum is 30 minutes. */
-export const SESSION_EXPIRES_SECONDS = 31 * 60;
 
 /* How many earlier sessions one checkout will expire to get a card's money
    back. One is the real case (Back from Stripe, then Checkout again); the
@@ -3879,14 +2839,6 @@ function normalizeExpressAddress(raw) {
   return { country, state, postal_code: postalCode, city, line1, line2 };
 }
 
-function hasTaxableExpressItems(lineItems, chargeShippingCents) {
-  return (
-    (Array.isArray(lineItems) &&
-      lineItems.some((li) => li && !li.noTax && li.unitAmount > 0 && li.qty > 0)) ||
-    chargeShippingCents > 0
-  );
-}
-
 /**
  * Calls Stripe Tax Calculations API when Stripe Tax is active and a destination
  * address is available so Express Checkout Element shows exact destination tax
@@ -4937,31 +3889,3 @@ export default {
  */
 export { GiftCardLedger } from "./state/gift-card-ledger.js";
 export { RateLimitCounter } from "./state/rate-limit.js";
-
-export {
-  isTaxEnabled,
-  loadCatalog,
-  loadEvents,
-  findEntry,
-  pickupLabelFor,
-  findPickupEvent,
-  resolvePickupAddress,
-  normalizeVariantLabel,
-  findVariantOption,
-  hasVariantOptions,
-  validateGiftRecipientEmail,
-  resolveFreeGift,
-  resolveFreeGiftThresholdCents,
-  applyFreeGift,
-  resolveGiftWrap,
-  FREE_GIFT_LINE_NAME,
-  resolveBundlePriceDollars,
-  resolveUnitAmountCents,
-  resolveGiftCardAmountCents,
-  resolveCustomBoxCents,
-  resolveFreeShippingThresholdCents,
-  isQualifying2ozSalve,
-  itemMatchesVolumeRule,
-  getVolumePricingRules,
-  hasTaxableExpressItems
-};
