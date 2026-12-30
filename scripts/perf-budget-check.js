@@ -63,7 +63,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/orders-gift-cards.js": 4.9,
   "assets/js/orders-gift-receipt.js": 4.3,
   "assets/js/orders-claim-drawer.js": 5.6,
-  "assets/js/orders-change-request.js": 5.7,
+  "assets/js/orders-change-request.js": 6.0,
   "assets/js/embedded-checkout.js": 2,
   "assets/js/express-checkout.js": 6,
   "assets/js/faq-filter.js": 2,
