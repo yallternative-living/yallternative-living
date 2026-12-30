@@ -1450,6 +1450,105 @@ async function run() {
       }
       await page.browserContext().close();
     }
+
+    /* ---- 11: tablet notify CTA wrapping & zero horizontal clipping (EN & ES) ---- */
+    console.log(
+      "\n11. tablet notify CTA wrapping and zero clipping (821px, 834px, 860px; EN & ES)"
+    );
+    {
+      const comingSoonFile = pages.find((file) => {
+        const html = fs.readFileSync(path.join(ROOT, "products", file), "utf8");
+        return html.includes("yl-notify-toggle") && html.includes("stock-badge coming-soon");
+      });
+      const soldOutFile = pages.find((file) => {
+        const html = fs.readFileSync(path.join(ROOT, "products", file), "utf8");
+        return html.includes("yl-notify-toggle") && html.includes("stock-badge sold-out");
+      });
+      check(
+        "catalogue has at least one coming-soon and one sold-out notify PDP to verify",
+        Boolean(comingSoonFile && soldOutFile),
+        JSON.stringify({ comingSoonFile, soldOutFile })
+      );
+
+      const tabletTargets = [
+        { kind: "coming-soon", file: comingSoonFile },
+        { kind: "sold-out", file: soldOutFile }
+      ].filter((t) => Boolean(t.file));
+      const tabletWidths = [821, 834, 860];
+      const langs = [
+        { code: "en", query: "" },
+        { code: "es", query: "?lang=es" }
+      ];
+
+      for (const target of tabletTargets) {
+        for (const lang of langs) {
+          const urlPath = `/products/${target.file}${lang.query}`;
+          const page = await openPage(browser, base, urlPath, {
+            width: tabletWidths[0],
+            height: 1024,
+            deviceScaleFactor: 1
+          });
+          const failures = [];
+          for (const width of tabletWidths) {
+            await page.setViewport({ width, height: 1024, deviceScaleFactor: 1 });
+            await sleep(80);
+            const metrics = await page.evaluate(() => {
+              const cta = document.querySelector(".pdp-actions .pdp-cta-btn");
+              const compare = document.querySelector(".pdp-actions .pdp-compare-btn");
+              if (!cta) return { hasCta: false };
+              const ctaRect = cta.getBoundingClientRect();
+              const compareRect = compare ? compare.getBoundingClientRect() : null;
+              return {
+                hasCta: true,
+                text: cta.textContent.trim(),
+                scrollWidth: cta.scrollWidth,
+                clientWidth: cta.clientWidth,
+                ctaWidth: Math.round(ctaRect.width),
+                ctaBottom: Math.round(ctaRect.bottom),
+                compareTop: compareRect ? Math.round(compareRect.top) : null
+              };
+            });
+            if (!metrics.hasCta || metrics.scrollWidth > metrics.clientWidth) {
+              failures.push({ width, ...metrics });
+            }
+          }
+          check(
+            `${target.kind} (${target.file}, ${lang.code}) notify CTA has zero horizontal clipping at ${tabletWidths.join("px, ")}px`,
+            failures.length === 0,
+            JSON.stringify(failures)
+          );
+
+          // At desktop (1280px), notify CTA and Compare should remain side by side on one row
+          await page.setViewport(DESKTOP);
+          await sleep(80);
+          const desktopRow = await page.evaluate(() => {
+            const cta = document.querySelector(".pdp-actions .pdp-cta-btn");
+            const compare = document.querySelector(".pdp-actions .pdp-compare-btn");
+            if (!cta || !compare) return { ok: false };
+            const ctaRect = cta.getBoundingClientRect();
+            const compareRect = compare.getBoundingClientRect();
+            return {
+              ok:
+                cta.scrollWidth <= cta.clientWidth &&
+                Math.abs(ctaRect.top - compareRect.top) <= 4 &&
+                compareRect.left >= ctaRect.right - 1,
+              ctaScrollWidth: cta.scrollWidth,
+              ctaClientWidth: cta.clientWidth,
+              ctaTop: Math.round(ctaRect.top),
+              compareTop: Math.round(compareRect.top),
+              ctaRight: Math.round(ctaRect.right),
+              compareLeft: Math.round(compareRect.left)
+            };
+          });
+          check(
+            `${target.kind} (${target.file}, ${lang.code}) keeps notify CTA and Compare side by side on desktop (1280px)`,
+            desktopRow.ok,
+            JSON.stringify(desktopRow)
+          );
+          await page.browserContext().close();
+        }
+      }
+    }
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));

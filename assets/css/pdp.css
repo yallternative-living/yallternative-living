@@ -1549,6 +1549,12 @@ a.pdp-ritual-item-name:focus-visible {
 .pdp-actions .pdp-cta-btn {
   flex: 1 1 220px;
   justify-content: center;
+  white-space: normal;
+  text-wrap: balance;
+  text-align: center;
+}
+.pdp-actions .yl-notify-toggle {
+  flex-basis: 260px;
 }
 .pdp-qty {
   display: inline-flex;
