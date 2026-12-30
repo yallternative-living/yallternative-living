@@ -1335,7 +1335,7 @@ a.pdp-ritual-item-name:focus-visible {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 4px 20px;
+  gap: var(--touch-target-gap) 20px;
 }
 
 .pdp-fit-help-link {
