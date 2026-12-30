@@ -32,6 +32,11 @@
     return "/products/" + String(p.id || "") + ".html";
   }
 
+  function isOptionSoldOut(p, o) {
+    if (!o || o.soldOut) return true;
+    return !!(p && p.stockByOption === true && typeof o.stock === "number" && o.stock <= 0);
+  }
+
   function isProductInStock(p) {
     if (!p) return false;
     if (p.comingSoon || p.outOfStock === true || p.inStock === false || p.stock === 0) {
@@ -39,7 +44,7 @@
     }
     if (p.variants && Array.isArray(p.variants.options) && p.variants.options.length > 0) {
       return p.variants.options.some(function (o) {
-        return o && !o.soldOut;
+        return !isOptionSoldOut(p, o);
       });
     }
     return true;
@@ -347,7 +352,7 @@
                 return {
                   label: String(o.label || ""),
                   price: round2((Number(p.price) || 0) + delta),
-                  soldOut: !!o.soldOut
+                  soldOut: isOptionSoldOut(p, o)
                 };
               })
             };
@@ -451,17 +456,15 @@
               }
               qty = Math.min(parsedQty, MAX_ADD_QTY);
             }
-            if (typeof p.stock === "number" && p.stock > 0 && qty > p.stock) {
-              qty = p.stock;
-            }
 
             var variantName = "";
             var variantLabel = "";
             var variantDelta = 0;
+            var matchedOpt = null;
 
             if (p.variants && Array.isArray(p.variants.options) && p.variants.options.length > 0) {
               var available = p.variants.options.filter(function (o) {
-                return o && !o.soldOut;
+                return !isOptionSoldOut(p, o);
               });
               var validLabels = available.map(function (o) {
                 return o.label;
@@ -485,7 +488,6 @@
                 };
               }
               var reqNorm = requestedVariant.toLowerCase();
-              var matchedOpt = null;
               for (var i = 0; i < p.variants.options.length; i++) {
                 var opt = p.variants.options[i];
                 if (
@@ -511,7 +513,7 @@
                   validOptions: validLabels
                 };
               }
-              if (matchedOpt.soldOut) {
+              if (isOptionSoldOut(p, matchedOpt)) {
                 return {
                   ok: false,
                   error:
@@ -529,6 +531,16 @@
               variantDelta = Number(matchedOpt.priceDelta) || 0;
             }
 
+            var stockLimit =
+              p.stockByOption === true && matchedOpt && typeof matchedOpt.stock === "number"
+                ? matchedOpt.stock
+                : typeof p.stock === "number"
+                  ? p.stock
+                  : null;
+            if (typeof stockLimit === "number" && stockLimit > 0 && qty > stockLimit) {
+              qty = stockLimit;
+            }
+
             addFn.call(cart, {
               id: p.id,
               name: p.name,
@@ -538,7 +550,7 @@
               variantName: variantName,
               variantLabel: variantLabel,
               variantDelta: variantDelta,
-              maxQty: typeof p.stock === "number" && p.stock > 0 ? p.stock : null,
+              maxQty: typeof stockLimit === "number" && stockLimit > 0 ? stockLimit : null,
               qty: qty
             });
 
