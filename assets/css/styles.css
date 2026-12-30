@@ -2400,8 +2400,8 @@ section {
       padding: 6px 0;
       font-size: 0.84rem;
 
-      @media (max-width: 767px), (pointer: coarse) {
-        min-height: 44px;
+      @media (max-width: 1024px), (pointer: coarse), (any-pointer: coarse) {
+        min-height: var(--touch-target-min, 44px);
       }
     }
     & .card-foot {

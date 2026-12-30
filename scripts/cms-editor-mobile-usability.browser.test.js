@@ -52,6 +52,9 @@ const MOCK_REPO_FILES = [
   }
 ];
 
+const CONTENT_MOCK_FILE = MOCK_REPO_FILES.find((f) => f.fixturePath.endsWith("/content.json"));
+const CONTENT_REPO_PATH = CONTENT_MOCK_FILE.repoPath;
+
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "*",
@@ -3193,7 +3196,7 @@ async function verifyPaginatedCollectionListOverlays(
 
 async function verifyJournalSwitchSidebarAndPreview(browser, baseUrl, baseTree) {
   const rawContent = JSON.parse(
-    fs.readFileSync(path.join(ROOT_DIR, "assets/data/content.json"), "utf8")
+    fs.readFileSync(path.join(ROOT_DIR, CONTENT_MOCK_FILE.fixturePath), "utf8")
   );
   const viewports = [
     { name: "desktop-1280x800", viewport: { width: 1280, height: 800 }, isDesktop: true },
@@ -3212,7 +3215,7 @@ async function verifyJournalSwitchSidebarAndPreview(browser, baseUrl, baseTree) 
     const contentBuf = Buffer.from(contentText, "utf8");
     const contentSha = crypto.createHash("sha1").update(contentBuf).digest("hex");
     const tree = baseTree.map((entry) =>
-      entry.path === "assets/data/content.json"
+      entry.path === CONTENT_REPO_PATH
         ? { ...entry, sha: contentSha, size: contentBuf.length, text: contentText }
         : entry
     );
