@@ -17,8 +17,7 @@
  * Run: node scripts/worker-stock-units.test.js
  */
 
-const { DatabaseSync } = require("node:sqlite");
-const { makeD1, makeNamespace } = require("./lib/d1-emulator.js");
+const { createWorkerEnvFactory, makeMigratedDb } = require("./lib/worker-test-env.js");
 
 const workerModule = require("../workers/checkout.js");
 const worker = workerModule.default || workerModule;
@@ -114,27 +113,15 @@ const catalog = {
 const mockEvents = { upcoming: [], past: [] };
 const noCtx = { waitUntil: () => {} };
 
-async function freshDb() {
-  const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
-  const { resetInventoryMemo } = await import("../workers/state/inventory.js");
-  resetSchemaMemo();
-  resetInventoryMemo();
-  const db = makeD1(new DatabaseSync(":memory:"));
-  await applyMigrations(db);
-  return db;
-}
+const freshDb = () => makeMigratedDb({ resets: ["inventory"] });
 
-async function makeEnv() {
-  const { GiftCardLedger } = await import("../workers/state/gift-card-ledger.js");
-  const { RateLimitCounter } = await import("../workers/state/rate-limit.js");
-  return {
+const makeEnv = createWorkerEnvFactory({
+  resets: ["inventory"],
+  defaults: {
     SITE_ORIGIN: "https://yallternativeliving.com",
-    STRIPE_SECRET_KEY: "sk_test_units",
-    STATE_DB: await freshDb(),
-    GIFT_CARD_LEDGER: makeNamespace(GiftCardLedger),
-    RATE_LIMIT_COUNTER: makeNamespace(RateLimitCounter)
-  };
-}
+    STRIPE_SECRET_KEY: "sk_test_units"
+  }
+});
 
 function stubSite(overrideCatalog) {
   const originalFetch = global.fetch;

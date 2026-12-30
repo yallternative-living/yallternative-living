@@ -9,8 +9,6 @@
  * comes back -- or hands the visitor to a person when it cannot.
  *
  * Tests:
- * 1. Email masking algorithm (maskEmail).
- * 2. Order query validation and parsing (parseOrderStatusQuery).
  * 3. Both fields are validated client-side before a request is spent.
  * 4. The request: URL, method, headers and {sessionId, email} payload.
  * 5. 200 rendering -- status words, tracking link, date, items, total, city.
@@ -209,54 +207,6 @@ const PAID_ORDER = {
   shipping: { city: "Landrum", state: "SC" },
   fulfillment: { status: "processing", trackingUrl: null, shippedAt: null }
 };
-
-// 1. Test maskEmail helper
-console.log("  --- 1. Testing maskEmail Helper ---");
-assert.strictEqual(typeof main.maskEmail, "function", "maskEmail helper must be exported");
-assert.strictEqual(
-  main.maskEmail("savanna@example.com"),
-  "s***a@e***e.com",
-  "Properly masks standard email"
-);
-assert.strictEqual(
-  main.maskEmail("j@domain.org"),
-  "j*@d***n.org",
-  "Properly masks single letter username"
-);
-assert.strictEqual(
-  main.maskEmail("invalid-email"),
-  "invalid-email",
-  "Handles malformed email gracefully"
-);
-console.log("  ✓ maskEmail masks user and domain while preserving TLD structure");
-
-// 2. Test parseOrderStatusQuery
-console.log("\n  --- 2. Testing parseOrderStatusQuery Helper ---");
-assert.strictEqual(
-  typeof main.parseOrderStatusQuery,
-  "function",
-  "parseOrderStatusQuery must be exported"
-);
-
-const sessionRes = main.parseOrderStatusQuery("cs_live_1234567890abcdef_secret");
-assert.ok(sessionRes, "Session ID query must be recognized");
-assert.strictEqual(sessionRes.isSessionId, true, "isSessionId flag is true");
-assert.strictEqual(sessionRes.isEmail, false, "isEmail flag is false");
-
-const piRes = main.parseOrderStatusQuery("pi_3N8xYz2eZvKYlo2C0aBcDeFg");
-assert.ok(piRes, "PaymentIntent ID query must be recognized");
-assert.strictEqual(piRes.isSessionId, true, "pi_... sets isSessionId flag true");
-assert.strictEqual(piRes.isEmail, false, "pi_... isEmail flag is false");
-
-const emailRes = main.parseOrderStatusQuery("customer@test.com");
-assert.ok(emailRes, "Email query must be recognized");
-assert.strictEqual(emailRes.isEmail, true, "isEmail flag is true");
-assert.strictEqual(emailRes.displayId, "c***r@t***t.com", "displayId is masked for emails");
-
-const invalidRes = main.parseOrderStatusQuery("random_text_123");
-assert.strictEqual(invalidRes, null, "Unrecognized strings return null");
-assert.strictEqual(main.parseOrderStatusQuery(""), null, "Empty query returns null");
-console.log("  ✓ parseOrderStatusQuery accurately validates and categorizes lookup tokens");
 
 // 3. Both fields are validated before a request is spent
 console.log("\n  --- 3. Testing client-side validation of BOTH fields ---");

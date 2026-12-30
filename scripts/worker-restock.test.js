@@ -20,7 +20,8 @@
  */
 
 const { DatabaseSync } = require("node:sqlite");
-const { makeD1, makeNamespace } = require("./lib/d1-emulator.js");
+const { makeD1 } = require("./lib/d1-emulator.js");
+const { createIpGenerator, createWorkerEnvFactory } = require("./lib/worker-test-env.js");
 
 let passed = 0;
 let failed = 0;
@@ -94,29 +95,17 @@ const SIX_AM_NY = Date.parse("2026-09-02T10:00:00Z");
 /** The next NY day, still after 08:00. */
 const NEXT_DAY_NY = Date.parse("2026-09-03T13:00:00Z");
 
-let ipCounter = 0;
-function freshIp() {
-  ipCounter += 1;
-  return `198.51.100.${ipCounter % 250}`;
-}
+const freshIp = createIpGenerator("198.51.100");
 
-async function makeEnv(overrides = {}) {
-  const { RateLimitCounter } = await import("../workers/state/rate-limit.js");
-  const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
-  resetSchemaMemo();
-  const db = makeD1(new DatabaseSync(":memory:"));
-  await applyMigrations(db);
-  const env = {
+const makeEnv = createWorkerEnvFactory({
+  giftCardLedger: false,
+  defaults: {
     SITE_ORIGIN: SITE,
     RESEND_API_KEY: "re_test_restock",
     MAGIC_LINK_SECRET: SIGNING_SECRET,
-    RESTOCK_NOTIFY_EMAIL: "shop@yallternativeliving.com",
-    STATE_DB: db,
-    RATE_LIMIT_COUNTER: makeNamespace(RateLimitCounter),
-    ...overrides
-  };
-  return env;
-}
+    RESTOCK_NOTIFY_EMAIL: "shop@yallternativeliving.com"
+  }
+});
 
 /**
  * Swap global.fetch for a recorder answering products.json, content.json and

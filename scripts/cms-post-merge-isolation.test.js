@@ -22,7 +22,11 @@ const {
   compileMergedTree,
   runPostMergeIsolation,
   extractGateFailureSummary,
-  writeGitHubOutputs
+  writeGitHubOutputs,
+  parseCliArgs,
+  parseGateSpec,
+  sanitizeGateErrorLines,
+  runStage
 } = require("./cms-post-merge-isolation.js");
 const { COMMIT_MESSAGE, POST_MERGE_COMPILE_STEPS } = require("./cms-compile.js");
 
@@ -664,6 +668,177 @@ async function runStaticPhotoIsolationRegression() {
     fs.rmSync(repo.dir, { recursive: true, force: true });
   }
 }
+
+// 9. --run-stage CLI parsing, gate spec parsing, pass path, and failure isolation path
+{
+  const parsed = parseCliArgs([
+    "--run-stage",
+    "sanity",
+    "--base-head",
+    "deadbeef",
+    "--branches",
+    "cms/products/a cms/products/b",
+    "--output",
+    "/tmp/gh-out.txt",
+    "--gate",
+    "smoke:node scripts/smoke-test.js",
+    "--gate",
+    "unit-qa:npm test"
+  ]);
+  assert.strictEqual(parsed.runStage, "sanity");
+  assert.strictEqual(parsed.baseHead, "deadbeef");
+  assert.deepStrictEqual(parsed.branches, ["cms/products/a", "cms/products/b"]);
+  assert.strictEqual(parsed.outputPath, "/tmp/gh-out.txt");
+  assert.deepStrictEqual(parsed.gates, ["smoke:node scripts/smoke-test.js", "unit-qa:npm test"]);
+
+  const smokeSpec = parseGateSpec("smoke:node scripts/smoke-test.js");
+  assert.deepStrictEqual(smokeSpec, {
+    id: "smoke",
+    cmd: process.execPath,
+    args: ["scripts/smoke-test.js"]
+  });
+  const npmSpec = parseGateSpec("unit-qa:npm test");
+  assert.deepStrictEqual(npmSpec, {
+    id: "unit-qa",
+    cmd: "npm",
+    args: ["test"]
+  });
+  assert.throws(() => parseGateSpec("missing-colon"), /Invalid --gate specification/);
+  assert.throws(() => parseGateSpec("smoke:   "), /Invalid --gate specification/);
+
+  assert.strictEqual(
+    sanitizeGateErrorLines("line1\n::error title=Foo::bar\nnot ::error here\n::error baz"),
+    "line1\n  [gate-error] title=Foo::bar\nnot ::error here\n  [gate-error] baz"
+  );
+
+  // 9a. runStage pass path: runs all gates in order, prints raw output, returns publishable result
+  const passCalls = [];
+  const passPrinted = [];
+  const passResult = runStage({
+    cwd: ROOT,
+    stage: "sanity",
+    baseHead: "abc1234",
+    branches: ["cms/products/a", "cms/products/b"],
+    gates: ["smoke:node scripts/smoke-test.js", "unit-qa:npm test"],
+    log: () => {},
+    writeOutput: (text) => passPrinted.push(text),
+    cmdRunner: (cmd, args) => {
+      passCalls.push({ cmd, args });
+      return { ok: true, status: 0, output: `OK ${args.join(" ")}\n` };
+    }
+  });
+  assert.deepStrictEqual(passCalls, [
+    { cmd: process.execPath, args: ["scripts/smoke-test.js"] },
+    { cmd: "npm", args: ["test"] }
+  ]);
+  assert.deepStrictEqual(passPrinted, ["OK scripts/smoke-test.js\n", "OK test\n"]);
+  assert.deepStrictEqual(passResult, {
+    hasChanges: true,
+    mergedBranches: ["cms/products/a", "cms/products/b"],
+    rejected: [],
+    isolationHalted: false,
+    attempts: 0
+  });
+
+  // 9b. runStage failure path: sanitizes ::error lines, triggers isolation, skips subsequent gates
+  const repo = createTempCmsRepo();
+  try {
+    repo.addBranch("cms/products/good", "assets/data/good.json", '{"ok":true}\n');
+    repo.addBranch("cms/products/bad", "assets/data/bad.json", '{"ok":false}\n');
+    repo.mergeIntoMain("cms/products/good");
+    repo.mergeIntoMain("cms/products/bad");
+
+    const stageCmdCalls = [];
+    const stagePrinted = [];
+    const emitted = [];
+    const failResult = runStage({
+      cwd: repo.dir,
+      stage: "sanity",
+      baseHead: repo.baseHead,
+      branches: ["cms/products/good", "cms/products/bad"],
+      gates: ["smoke:node scripts/smoke-test.js", "unit-qa:npm test"],
+      log: () => {},
+      writeOutput: (text) => stagePrinted.push(text),
+      cmdRunner: (cmd, args) => {
+        stageCmdCalls.push({ cmd, args });
+        if (args[0] === "scripts/smoke-test.js") {
+          return {
+            ok: false,
+            status: 1,
+            output:
+              "Running smoke checks...\n::error title=Smoke test gate failed::Page: shop.html - broken link\n"
+          };
+        }
+        return { ok: true, status: 0, output: "should not run" };
+      },
+      compileFn: () => ({ ok: true, output: "" }),
+      emitError: (title, message) => emitted.push({ title, message }),
+      gateRunner: (gateId, cwd) => {
+        if (fs.existsSync(path.join(cwd, "assets", "data", "bad.json"))) {
+          return { ok: false, status: 1, output: "still broken" };
+        }
+        return { ok: true, status: 0, output: "PASS" };
+      }
+    });
+
+    assert.strictEqual(
+      stageCmdCalls.length,
+      1,
+      "runStage must stop after the first failing gate and hand off to isolation"
+    );
+    assert(
+      stagePrinted.length === 1 &&
+        stagePrinted[0].includes("  [gate-error] title=Smoke test gate failed::") &&
+        !/^::error /m.test(stagePrinted[0]),
+      `runStage must sanitize ^::error prefixes before printing, got: ${stagePrinted[0]}`
+    );
+    assert.strictEqual(failResult.hasChanges, true);
+    assert.deepStrictEqual(failResult.mergedBranches, ["cms/products/good"]);
+    assert.deepStrictEqual(failResult.rejected, ["cms/products/bad"]);
+    assert.strictEqual(failResult.isolationHalted, false);
+    assert.strictEqual(emitted.length, 1);
+    assert.strictEqual(emitted[0].title, "CMS branch failed smoke test gate");
+  } finally {
+    fs.rmSync(repo.dir, { recursive: true, force: true });
+  }
+
+  // 9c. CLI --run-stage end-to-end pass writes GITHUB_OUTPUT keys
+  const cliTmp = fs.mkdtempSync(path.join(os.tmpdir(), "cms-run-stage-cli-"));
+  try {
+    const outFile = path.join(cliTmp, "github-output.txt");
+    const okScript = path.join(cliTmp, "pass.js");
+    fs.writeFileSync(okScript, 'console.log("gate-passed-ok");\n', "utf8");
+    const cliRes = spawnSync(
+      process.execPath,
+      [
+        path.join(ROOT, "scripts", "cms-post-merge-isolation.js"),
+        "--run-stage",
+        "sanity",
+        "--base-head",
+        "abc1234",
+        "--branches",
+        "cms/products/a",
+        "--output",
+        outFile,
+        "--gate",
+        `smoke:node ${okScript}`
+      ],
+      { cwd: ROOT, encoding: "utf8" }
+    );
+    assert.strictEqual(cliRes.status, 0, `CLI --run-stage failed: ${cliRes.stderr}`);
+    assert(cliRes.stdout.includes("gate-passed-ok"), "CLI --run-stage must print gate stdout");
+    const outText = fs.readFileSync(outFile, "utf8");
+    assert(outText.includes("has_changes=true\n"));
+    assert(outText.includes("merged_branches=cms/products/a\n"));
+    assert(outText.includes("rejected=\n"));
+    assert(outText.includes("isolation_halted=false\n"));
+  } finally {
+    fs.rmSync(cliTmp, { recursive: true, force: true });
+  }
+}
+console.log(
+  "✓ --run-stage pass, failure sanitization, isolation handoff, and CLI outputs verified"
+);
 
 runStaticPhotoIsolationRegression()
   .then(() => {
