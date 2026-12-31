@@ -17,6 +17,29 @@
     (typeof module !== "undefined" && module.exports && typeof require === "function"
       ? require("./storefront-utils.js")
       : {});
+  var loadedCheckoutUtils = null;
+  function getCheckoutUtils() {
+    return (
+      (typeof window !== "undefined" && window.YL_CHECKOUT_UTILS) ||
+      (root && root.YL_CHECKOUT_UTILS) ||
+      loadedCheckoutUtils ||
+      (typeof module !== "undefined" && module.exports && typeof require === "function"
+        ? require("./checkout-utils.js")
+        : null)
+    );
+  }
+  function loadCheckoutUtils() {
+    var cu = getCheckoutUtils();
+    if (cu) return Promise.resolve(cu);
+    var u = (typeof window !== "undefined" && window.YL_UTILS) || (root && root.YL_UTILS) || utils;
+    if (u && typeof u.loadModule === "function") {
+      return u.loadModule("checkout-utils", "YL_CHECKOUT_UTILS").then(function (m) {
+        loadedCheckoutUtils = m;
+        return m;
+      });
+    }
+    return Promise.reject(new Error("Checkout utilities unavailable"));
+  }
   var deltaForLabel = utils.deltaForLabel;
   var EXPRESS_URL = "/api/express-checkout";
   var STRIPE_MIN_CHARGE_CENTS = 50;
@@ -360,8 +383,10 @@
     var seq = (mountSeq[surface] = (mountSeq[surface] || 0) + 1);
     setLoadingState(mountEl, fallbackEl);
 
-    return utils
-      .loadStripeJs()
+    return loadCheckoutUtils()
+      .then(function (coUtils) {
+        return coUtils.loadStripeJs();
+      })
       .then(function (StripeCtor) {
         if (mountSeq[surface] !== seq) return { mounted: false };
         var stripe = StripeCtor(pk);
@@ -546,11 +571,15 @@
                   billingAddress: billingDetails.address || null,
                   email: billingDetails.email || ""
                 });
-                var earlierEntries = utils.readCheckoutSessions(
-                  24 * 60 * 60 * 1000,
-                  undefined,
-                  root && root.localStorage
-                );
+                var coUtils = getCheckoutUtils() || {};
+                var earlierEntries =
+                  typeof coUtils.readCheckoutSessions === "function"
+                    ? coUtils.readCheckoutSessions(
+                        24 * 60 * 60 * 1000,
+                        undefined,
+                        root && root.localStorage
+                      )
+                    : [];
                 var earlier = earlierEntries.map(function (e) {
                   return e.id;
                 });
@@ -560,8 +589,8 @@
                 ) {
                   createBody.priorSessions = earlier;
                   var earlierTokens =
-                    typeof utils.readCheckoutSessionTokens === "function"
-                      ? utils.readCheckoutSessionTokens(
+                    typeof coUtils.readCheckoutSessionTokens === "function"
+                      ? coUtils.readCheckoutSessionTokens(
                           24 * 60 * 60 * 1000,
                           undefined,
                           root && root.localStorage
@@ -607,12 +636,15 @@
                 return null;
               }
               if (data.paymentIntentId) {
-                utils.rememberCheckoutSession(
-                  data.paymentIntentId,
-                  root && root.localStorage,
-                  undefined,
-                  data.reclaimToken
-                );
+                var coSave = getCheckoutUtils();
+                if (coSave && typeof coSave.rememberCheckoutSession === "function") {
+                  coSave.rememberCheckoutSession(
+                    data.paymentIntentId,
+                    root && root.localStorage,
+                    undefined,
+                    data.reclaimToken
+                  );
+                }
               }
               var amountChanged =
                 typeof data.amountCents === "number" && data.amountCents !== ctrl.amountCents;
@@ -1156,7 +1188,13 @@
     initPdp: initPdp,
     syncPdp: syncPdp,
     watchPdp: watchPdp,
-    loadStripeJs: utils.loadStripeJs
+    loadStripeJs: function () {
+      var cu = getCheckoutUtils();
+      if (cu && typeof cu.loadStripeJs === "function") return cu.loadStripeJs();
+      return loadCheckoutUtils().then(function (m) {
+        return m.loadStripeJs();
+      });
+    }
   };
 
   root.YL_EXPRESS_CHECKOUT = api;

@@ -32,6 +32,7 @@ const FIXTURE_CONTENT = JSON.parse(
 const UTILS_SRC = fs.readFileSync(path.join(ROOT, "assets/js/storefront-utils.js"), "utf8");
 const CART_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart.js"), "utf8");
 const CART_CHECKOUT_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart-checkout.js"), "utf8");
+const CHECKOUT_UTILS_SRC = fs.readFileSync(path.join(ROOT, "assets/js/checkout-utils.js"), "utf8");
 const MAIN_SRC = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
 
 let passed = 0;
@@ -526,6 +527,11 @@ async function run() {
           scriptEl.dispatchEvent("load");
           return;
         }
+        if (scriptEl.src.includes("checkout-utils.js")) {
+          vm.runInContext(CHECKOUT_UTILS_SRC, ctx, { filename: "checkout-utils.js" });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
         if (scriptEl.src.includes("buy-now.js")) {
           ctx.YL_BUY_NOW = {
             run: () => {
@@ -579,6 +585,11 @@ async function run() {
       onScriptAppend(scriptEl, ctx) {
         if (scriptEl.src.includes("cart-checkout.js")) {
           vm.runInContext(CART_CHECKOUT_SRC, ctx, { filename: "cart-checkout.js" });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("checkout-utils.js")) {
+          vm.runInContext(CHECKOUT_UTILS_SRC, ctx, { filename: "checkout-utils.js" });
           scriptEl.dispatchEvent("load");
           return;
         }

@@ -58,6 +58,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/css/wishlist-drawer.css": 1.9,
   "assets/js/buy-now.js": 3.3,
   "assets/js/cart-checkout.js": 4.6,
+  "assets/js/checkout-utils.js": 1,
   "assets/js/cart-drawer.js": 16.5,
   "assets/js/cart-milestones.js": 2,
   "assets/js/products-details-data.js": 2.5,

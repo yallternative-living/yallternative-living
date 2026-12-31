@@ -193,13 +193,26 @@
     return payload;
   };
 
+  var getCheckoutUtils = () =>
+    env().YL_CHECKOUT_UTILS || root.YL_CHECKOUT_UTILS || cjsReq("./checkout-utils.js") || null;
+  var loadCheckoutUtils = () => {
+    var cu = getCheckoutUtils();
+    if (cu) return Promise.resolve(cu);
+    var u = getUtils();
+    return isFn(u.loadModule)
+      ? u.loadModule("checkout-utils", "YL_CHECKOUT_UTILS")
+      : Promise.resolve(null);
+  };
   var recentCheckoutSessions = (now) => {
-    return getUtils().readCheckoutSessions(35 * 60 * 1000, now, env().localStorage);
+    var cu = getCheckoutUtils();
+    return cu && isFn(cu.readCheckoutSessions)
+      ? cu.readCheckoutSessions(35 * 60 * 1000, now, env().localStorage)
+      : [];
   };
   var recentCheckoutSessionTokens = (now) => {
-    var u = getUtils();
-    return typeof u.readCheckoutSessionTokens === "function"
-      ? u.readCheckoutSessionTokens(35 * 60 * 1000, now, env().localStorage)
+    var cu = getCheckoutUtils();
+    return cu && isFn(cu.readCheckoutSessionTokens)
+      ? cu.readCheckoutSessionTokens(35 * 60 * 1000, now, env().localStorage)
       : null;
   };
   var rememberCheckoutSession = (data) => {
@@ -208,12 +221,16 @@
       var m = /(cs_(?:test|live)_[A-Za-z0-9]+)/.exec((data && data.url) || "");
       id = m ? m[1] : "";
     }
-    getUtils().rememberCheckoutSession(
-      id,
-      env().localStorage,
-      undefined,
-      data && data.reclaimToken
-    );
+    var cu = getCheckoutUtils();
+    if (cu && isFn(cu.rememberCheckoutSession)) {
+      cu.rememberCheckoutSession(id, env().localStorage, undefined, data && data.reclaimToken);
+    } else {
+      loadCheckoutUtils()
+        .then((m) =>
+          m?.rememberCheckoutSession?.(id, env().localStorage, undefined, data && data.reclaimToken)
+        )
+        .catch(() => {});
+    }
   };
 
   var postJson = (url, body, timeoutMs) => {
@@ -456,8 +473,11 @@
       if (ex) go(ex);
       return;
     }
-    c.loadModule("express-checkout", "YL_EXPRESS_CHECKOUT")
-      .then(go)
+    Promise.all([
+      c.loadModule("express-checkout", "YL_EXPRESS_CHECKOUT"),
+      loadCheckoutUtils().catch(() => null)
+    ])
+      .then((m) => go(m[0]))
       .catch(() => {});
   };
 
@@ -468,7 +488,8 @@
     }
     Promise.all([
       c.loadModule("express-checkout", "YL_EXPRESS_CHECKOUT"),
-      c.loadModule("buy-now", "YL_BUY_NOW")
+      c.loadModule("buy-now", "YL_BUY_NOW"),
+      loadCheckoutUtils().catch(() => null)
     ])
       .then((m) => {
         m[0].initPdp(pk, Math.round(c.freeShipThreshold() * 100), m[1], buyNowCtx(c));
@@ -495,42 +516,53 @@
     ctx.syncCheckoutButton();
     ctx.clearCheckoutError();
 
-    var stripePk = getStripePublishableKey();
-    var checkoutBody = buildCartCheckoutBody(ctx, true);
-    if (stripePk) checkoutBody.uiMode = "embedded";
+    var go = () => {
+      var stripePk = getStripePublishableKey();
+      var checkoutBody = buildCartCheckoutBody(ctx, true);
+      if (stripePk) checkoutBody.uiMode = "embedded";
 
-    ctx.track("Checkout Start", {
-      itemCount: ctx.totalCount(state.items),
-      subtotalCents: Math.round(ctx.subtotal(state.items) * 100),
-      isPickup: !!state.isPickup
-    });
-
-    var settle = ctx.settleCheckout;
-    var postPromise = postJson(ctx.checkoutUrl, checkoutBody, CHECKOUT_TIMEOUT_MS);
-    postPromise.catch(() => {});
-
-    var bnCtx = buyNowCtx(ctx, checkoutBody.items, settle);
-
-    ctx
-      .loadModule("buy-now", "YL_BUY_NOW")
-      .then((bn) => bn.finishCartCheckout(postPromise, stripePk, bnCtx))
-      .catch(() => {
-        settle();
-        ctx.render();
-        ctx.showCheckoutError(ctx.genericCheckoutError());
+      ctx.track("Checkout Start", {
+        itemCount: ctx.totalCount(state.items),
+        subtotalCents: Math.round(ctx.subtotal(state.items) * 100),
+        isPickup: !!state.isPickup
       });
+
+      var settle = ctx.settleCheckout;
+      var postPromise = postJson(ctx.checkoutUrl, checkoutBody, CHECKOUT_TIMEOUT_MS);
+      postPromise.catch(() => {});
+
+      var bnCtx = buyNowCtx(ctx, checkoutBody.items, settle);
+
+      ctx
+        .loadModule("buy-now", "YL_BUY_NOW")
+        .then((bn) => bn.finishCartCheckout(postPromise, stripePk, bnCtx))
+        .catch(() => {
+          settle();
+          ctx.render();
+          ctx.showCheckoutError(ctx.genericCheckoutError());
+        });
+    };
+
+    if (getCheckoutUtils()) go();
+    else
+      loadCheckoutUtils()
+        .catch(() => null)
+        .then(go);
   };
 
   var buyNow = (c, itemOrBtn, btnEl) => {
     if (c.isCheckoutBusy()) return Promise.resolve(false);
     var ctx = buyNowCtx(c);
     var w = env();
-    if (w.YL_BUY_NOW) return w.YL_BUY_NOW.run(itemOrBtn, btnEl, ctx);
+    if (w.YL_BUY_NOW && getCheckoutUtils()) return w.YL_BUY_NOW.run(itemOrBtn, btnEl, ctx);
     c.setInFlight(true);
-    return c.loadModule("buy-now", "YL_BUY_NOW").then(
-      (bn) => {
+    return Promise.all([
+      c.loadModule("buy-now", "YL_BUY_NOW"),
+      loadCheckoutUtils().catch(() => null)
+    ]).then(
+      (m) => {
         c.setInFlight(false);
-        return bn.run(itemOrBtn, btnEl, ctx);
+        return m[0].run(itemOrBtn, btnEl, ctx);
       },
       () => {
         c.setInFlight(false);

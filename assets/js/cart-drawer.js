@@ -31,6 +31,25 @@
   var a11y = root.YL_A11y || cjsReq("./modules/a11y-focus-live.js");
   var dispatch = root.YL_DISPATCH || cjsReq("./dispatch.js") || {};
 
+  var promoCodePromptFor = (s) =>
+    (isStr(s?.promoCodePrompt) ? s.promoCodePrompt.trim() : "") || "Add promo code";
+
+  var renderGiftOptionRow = (id, name, chk, title, desc, price) =>
+    `<label class="yl-gift-opt" for="${id}"><input type="checkbox" id="${id}" name="${name}"${chk ? " checked" : ""}><span>${price ? `<span><b>${title}</b><em>${price}</em></span>` : `<b>${title}</b>`}${desc ? `<small>${desc}</small>` : ""}</span></label>`;
+
+  var giftRecipientHtml = (email, key, idx, lbl, err) => {
+    var v = String(email || "").trim(),
+      e = escapeHtml,
+      c = "yl-cart-deliver",
+      id = "yl-r-" + idx;
+    return (
+      `<div class="yl-cart-recipient-edit${err ? " is-invalid" : ""}"><label class="${c}-label" for="${id}">${e(lbl)}</label>` +
+      `<div class="${c}-row"><input type="email" id="${id}" class="${c}-input" data-cart-action="recipient-email" data-key="${e(key)}" value="${e(v)}" autocomplete="email"${err ? ` aria-invalid="true" aria-describedby="${id}e"` : ""}></div>` +
+      (err ? `<p class="${c}-alert" id="${id}e" role="alert">${e(err)}</p>` : "") +
+      "</div>"
+    );
+  };
+
   var GIFT_CARD_ID = "yallternative-gift-card";
   var GIFT_CARD_THROTTLED = "Too many attempts, try again in a minute.";
   var MAX_GIFT_CARDS = 5;
@@ -898,7 +917,7 @@
               ? `<span class="yl-cart-recipient${it.id === GIFT_CARD_ID ? " sr-only" : ""}">${escapeHtml(tr("tpl.cartRecipient", { email: it.giftRecipientEmail }, "For: " + it.giftRecipientEmail))}</span>`
               : "") +
             (it.id === GIFT_CARD_ID
-              ? utils.giftRecipientHtml(
+              ? giftRecipientHtml(
                   it.giftRecipientEmail,
                   key,
                   idx,
@@ -1594,7 +1613,7 @@
       var giftOrderHTML = "";
       var gwCfg = giftWrapConfig();
       if (enableGiftOrders && hasPhysical) {
-        var giftOpt = utils.renderGiftOptionRow;
+        var giftOpt = renderGiftOptionRow;
         giftOrderHTML =
           '<div class="yl-cart-giftorder-wrap' +
           (state.isGiftOrder ? " is-active" : "") +
@@ -2390,11 +2409,7 @@
     };
 
     var promoSectionHTML = (siteCfg, promoDiscount, codeFormHTML) => {
-      var prompt = utils.promoCodePromptFor
-        ? utils.promoCodePromptFor(siteCfg)
-        : isStr(siteCfg.promoCodePrompt) && siteCfg.promoCodePrompt.trim()
-          ? siteCfg.promoCodePrompt.trim()
-          : "Add promo code";
+      var prompt = promoCodePromptFor(siteCfg);
       var tagIcon = cartSvg("tag", 14);
       var promo = state.appliedPromo;
       var staged = !promo ? pendingPromo() : "";
@@ -2550,7 +2565,10 @@
   root.YL_CART_DRAWER = {
     create,
     promoCopy,
-    promoGiftCardPurchaseNotice
+    promoGiftCardPurchaseNotice,
+    promoCodePromptFor,
+    renderGiftOptionRow,
+    giftRecipientHtml
   };
   if (typeof module !== "undefined" && module.exports) module.exports = root.YL_CART_DRAWER;
 })(typeof window !== "undefined" ? window : this);
