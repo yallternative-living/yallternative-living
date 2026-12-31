@@ -26,7 +26,7 @@ I've set up a simple **Website Dashboard** where you can edit the site's content
   - **Etsy Sync:** _Note: Because Etsy blocks automated fetches, your Etsy star ratings and review counts are updated from manual snapshots using `npm run sync-etsy` (`scripts/apply-etsy-snapshot.js`)._
   - **Square Register:** Once connected (SETUP-GUIDE Step 10), every sale rung up at a market -- cash, card, or a freebie -- comes off the site's Stock count within seconds, and the register shows the site's live count. The match is the item's SKU in Square = the product's ID.
 
-- **How it works:** Whenever you make changes and click **Save**, the system waits **3 minutes** to batch consecutive saves into a single update, then runs automated checks and publishes the live site in about **5–10 minutes** (or click **Publish Now** in the bottom-right corner to bypass the 3-minute wait and publish right away).
+- **How it works:** Whenever you make changes and click **Save**, the system waits **1 minute** to batch consecutive saves into a single update, then runs automated checks and publishes the live site in about **3–5 minutes** (or click **Publish Now** in the bottom-right corner to bypass the 1-minute wait and publish right away).
 
 ### 2. Launch Checklist
 

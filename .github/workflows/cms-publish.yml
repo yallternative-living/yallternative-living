@@ -6,10 +6,10 @@ run-name: >-
 #
 # HOW IT WORKS:
 # 1. When Savanna saves an entry in /admin, Sveltia commits to a branch matching `cms/**`.
-# 2. This workflow starts and waits for a 3-minute quiet window (debounce).
+# 2. This workflow starts and waits for a 1-minute quiet window (debounce).
 # 3. If Savanna saves more edits during that window, GitHub cancels the previous run
-#    and restarts the 3-minute timer (via `cancel-in-progress: true`).
-# 4. Once 3 minutes elapse with no further saves, every active `cms/**` branch is
+#    and restarts the 1-minute timer (via `cancel-in-progress: true`).
+# 4. Once 1 minute elapses with no further saves, every active `cms/**` branch is
 #    merged into `main` one at a time WITHOUT committing, and the merge RESULT (what
 #    the merge would actually add to main) is checked against a CONTENT-ONLY
 #    ALLOW-LIST (see is_allowed_path below): only the JSON files and images Sveltia
@@ -84,8 +84,8 @@ on:
     # `public_repo` OAuth token (`POST /repos/{owner}/{repo}/dispatches`).
     # GitHub always runs `repository_dispatch` from the default branch (`main`).
     #   - cms-edit-saved:  auto-dispatched once per new cms/* SHA after Save;
-    #                      keeps the 3-minute debounce window so consecutive saves
-    #                      batch into 1 Netlify production build.
+    #                      keeps the 1-minute debounce window so consecutive saves
+    #                      batch into 1 Cloudflare Workers production build.
     #   - cms-publish-now: dispatched by the "Publish Now" button; skips debounce.
     types:
       - cms-edit-saved
@@ -98,14 +98,14 @@ on:
   workflow_dispatch:
     inputs:
       immediate:
-        description: "Skip 3-minute debounce window and publish immediately"
+        description: "Skip 1-minute debounce window and publish immediately"
         required: false
         default: false
         type: boolean
 
 # Two-job concurrency model:
 #   - `debounce` uses `cancel-in-progress: true` so a newer `cms-edit-saved`
-#     resets the 3-minute timer and a manual `cms-publish-now` (or `immediate`
+#     resets the 1-minute timer and a manual `cms-publish-now` (or `immediate`
 #     workflow_dispatch) immediately cancels any sleeping debounce run.
 #   - `batch-and-publish` uses `cancel-in-progress: false` so an active merge,
 #     QA gate, push, or branch cleanup is NEVER killed mid-flight.
@@ -155,8 +155,8 @@ jobs:
         run: |
           set -euo pipefail
           echo "CMS edit detected from Sveltia (/admin)."
-          echo "Waiting 180 seconds (3 minutes) to batch consecutive saves into a single production build..."
-          sleep 180
+          echo "Waiting 60 seconds (1 minute) to batch consecutive saves into a single production build..."
+          sleep 60
           echo "Quiet window elapsed. Proceeding to batch and publish."
 
   batch-and-publish:
@@ -165,7 +165,7 @@ jobs:
     if: needs.debounce.outputs.pending == 'true'
     environment: main-publish
     runs-on: ubuntu-latest
-    # The two browser gates (step 6) take about five minutes of this.
+    # The two parallel browser gates (step 6) normally take ~1-2 minutes of this.
     timeout-minutes: 25
     concurrency:
       group: cms-auto-publisher-publish
@@ -748,6 +748,7 @@ jobs:
             --gate "unit-qa:npm test"
 
       - name: Cache Playwright Chromium
+        id: playwright-cache
         if: steps.sanity-gates.outputs.has_changes == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -757,22 +758,37 @@ jobs:
             playwright-chromium-${{ runner.os }}-${{ runner.arch }}-
             playwright-${{ runner.os }}-${{ runner.arch }}-
 
+      - name: Install Playwright Chromium
+        if: steps.sanity-gates.outputs.has_changes == 'true'
+        env:
+          CACHE_HIT: ${{ steps.playwright-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          CHROMIUM_BIN="$(node -e 'console.log(require("playwright").chromium.executablePath())')"
+          if [ "$CACHE_HIT" != "true" ] || [ -z "$CHROMIUM_BIN" ] || [ ! -x "$CHROMIUM_BIN" ]; then
+            npx playwright install chromium
+            CHROMIUM_BIN="$(node -e 'console.log(require("playwright").chromium.executablePath())')"
+          fi
+          if ! ldd_out="$(LC_ALL=C ldd "$CHROMIUM_BIN" 2>&1)" || printf '%s\n' "$ldd_out" | grep -q 'not found'; then
+            npx playwright install-deps chromium
+          fi
+
       - name: Accessibility & Text-Layout Gates
         id: browser-gates
         if: steps.sanity-gates.outputs.has_changes == 'true'
         # The two browser gates content can fail (step 6 in the header says which, and
         # why the rest are left to test.yml). Same rule as the step above: no token
-        # here. Restores cached Playwright Chromium and ensures system deps are present
-        # before launching a11y-check.js and text-layout-check.js via puppeteer-core.
+        # here. Runs a11y-check.js and text-layout-check.js concurrently on the
+        # cached Playwright Chromium binary provisioned above.
         env:
           BASE_HEAD: ${{ steps.merge-cms.outputs.base_head }}
           MERGED_BRANCHES: ${{ steps.sanity-gates.outputs.merged_branches }}
         run: |
           set -euo pipefail
-          npx playwright install --with-deps chromium
 
           node scripts/cms-post-merge-isolation.js \
             --run-stage browser \
+            --parallel \
             --base-head "$BASE_HEAD" \
             --branches "$MERGED_BRANCHES" \
             --output "$GITHUB_OUTPUT" \

@@ -337,9 +337,20 @@ async function runTextLayout(opts = {}) {
                 const pendingImgs = Array.from(document.querySelectorAll("img")).filter((img) => {
                   if (img.complete) return false;
                   const r = img.getBoundingClientRect();
-                  return (
-                    r.width > 0 && r.height > 0 && !!(img.currentSrc || img.getAttribute("src"))
-                  );
+                  if (r.width <= 0 || r.height <= 0) return false;
+                  if (!(img.currentSrc || img.getAttribute("src"))) return false;
+                  // Off-screen loading="lazy" images never begin fetching without scrolling,
+                  // so waiting on their load event only stalls out the 2s timeout at every viewport.
+                  if (
+                    img.loading === "lazy" &&
+                    (r.bottom <= 0 ||
+                      r.top >= window.innerHeight ||
+                      r.right <= 0 ||
+                      r.left >= window.innerWidth)
+                  ) {
+                    return false;
+                  }
+                  return true;
                 });
                 if (pendingImgs.length) {
                   let timerId;

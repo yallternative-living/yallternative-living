@@ -2179,7 +2179,7 @@ async function run() {
               publishStatus.hidden = pubMode !== "status";
               publishStatus.textContent =
                 pubMode === "status"
-                  ? "Changes saved — auto-publishing in ~3 min. Click Publish Now to publish right away."
+                  ? "Changes saved — auto-publishing in ~1 min. Click Publish Now to publish right away."
                   : "";
               validationBanner.hidden = false;
               validationBanner.innerHTML =
@@ -2476,7 +2476,7 @@ async function run() {
 
       publishControl.hidden = false;
       publishStatus.hidden = false;
-      publishStatus.textContent = "Changes saved — auto-publishing in ~3 min.";
+      publishStatus.textContent = "Changes saved — auto-publishing in ~1 min.";
       validationBanner.hidden = false;
 
       const hStyle = window.getComputedStyle(helpLink);

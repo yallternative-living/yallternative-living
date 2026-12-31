@@ -3678,7 +3678,7 @@ const configYmlText = fs.readFileSync(path.join(ROOT, "admin/config.yml"), "utf8
 assert(
   configYmlText.includes(".HEIC") &&
     configYmlText.includes("Renaming keeps the product's web link safe") &&
-    configYmlText.includes("wait 3 min to batch together, then take ~5–10 min to go live"),
+    configYmlText.includes("wait 1 min to batch together, then take ~3–5 min to go live"),
   "admin/config.yml carries JPG/PNG/HEIC, rename checklist, and unified publish-time hints"
 );
 assert(
@@ -4705,7 +4705,7 @@ assert(
     cmsPublishParsed.jobs.debounce &&
     cmsPublishParsed.jobs.debounce.concurrency &&
     cmsPublishParsed.jobs.debounce.concurrency["cancel-in-progress"] === true,
-  "cms-publish.yml debounce job must set cancel-in-progress: true so cms-publish-now preempts sleep 180"
+  "cms-publish.yml debounce job must set cancel-in-progress: true so cms-publish-now preempts sleep 60"
 );
 assert(
   cmsPublishParsed &&

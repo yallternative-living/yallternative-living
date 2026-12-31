@@ -359,10 +359,28 @@ console.log("\n--- The workflow runs the shards the plan makes ---");
   );
   ok(!workflow.includes("puppeteer/install.mjs"), "test.yml does not run puppeteer/install.mjs");
   const cmsWorkflow = fs.readFileSync(path.join(ROOT, ".github/workflows/cms-publish.yml"), "utf8");
+  const cmsChromiumInstallStep =
+    cmsWorkflow
+      .split(/-\s*name:\s*Install Playwright Chromium\b/)[1]
+      ?.split(/\n\s*-\s*(?:name|run|uses):/)[0] || "";
   ok(
-    cmsWorkflow.includes("path: ~/.cache/ms-playwright") &&
-      cmsWorkflow.includes("npx playwright install --with-deps chromium"),
-    "cms-publish.yml caches ~/.cache/ms-playwright and installs Playwright Chromium"
+    /id:\s*playwright-cache/.test(cmsWorkflow) &&
+      cmsWorkflow.includes("path: ~/.cache/ms-playwright") &&
+      /key:\s*playwright-chromium-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\$\{\{ hashFiles\('package-lock\.json'\) \}\}/.test(
+        cmsWorkflow
+      ),
+    "cms-publish.yml caches ~/.cache/ms-playwright with id playwright-cache and playwright-chromium key"
+  );
+  ok(
+    cmsChromiumInstallStep.includes("steps.playwright-cache.outputs.cache-hit") &&
+      cmsChromiumInstallStep.includes('require("playwright").chromium.executablePath()') &&
+      /! -x\s+"\$CHROMIUM_BIN"/.test(cmsChromiumInstallStep) &&
+      /\bnpx playwright install chromium\b/.test(cmsChromiumInstallStep) &&
+      /\bldd\b/.test(cmsChromiumInstallStep) &&
+      cmsChromiumInstallStep.includes("not found") &&
+      /\bnpx playwright install-deps chromium\b/.test(cmsChromiumInstallStep) &&
+      !/npx playwright install --with-deps chromium\b/.test(cmsWorkflow),
+    "cms-publish.yml gates Playwright Chromium install on cache-hit, executable check, and ldd missing-lib check"
   );
   ok(
     !cmsWorkflow.includes("puppeteer/install.mjs"),
