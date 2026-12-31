@@ -713,6 +713,29 @@ console.log("\n3. .github/ workflow and action pins & routing");
     assert(!/^\s*node-version:/m.test(wf), `${rel} contains zero hardcoded node-version: inputs`);
   });
 
+  // Verify daily-build-hook.yml runs in main-publish, serializes deploys without
+  // cancelling in-flight runs, pins ubuntu-24.04, and enables npm caching.
+  const dailyBuildHookYml = fs.readFileSync(
+    path.join(ROOT, ".github/workflows/daily-build-hook.yml"),
+    "utf8"
+  );
+  assert(
+    /^\s*environment:\s*main-publish\s*$/m.test(dailyBuildHookYml),
+    "daily-build-hook.yml scopes check-and-trigger to the main-publish environment"
+  );
+  assert(
+    /\nconcurrency:\n\s+group:\s*\S+\n\s+cancel-in-progress:\s*false\b/.test(dailyBuildHookYml),
+    "daily-build-hook.yml serializes deploys with concurrency and cancel-in-progress: false"
+  );
+  assert(
+    /^\s*runs-on:\s*ubuntu-24\.04\s*$/m.test(dailyBuildHookYml),
+    "daily-build-hook.yml pins runs-on: ubuntu-24.04"
+  );
+  assert(
+    /^\s*cache:\s*["']?npm["']?\s*$/m.test(dailyBuildHookYml),
+    'daily-build-hook.yml configures actions/setup-node with cache: "npm"'
+  );
+
   // Verify cms-publish.yml and search-enrich.yml mint short-lived GitHub App tokens
   // in the `main-publish` environment using a full-SHA-pinned action and never push
   // to `main` with `secrets.GITHUB_TOKEN`.

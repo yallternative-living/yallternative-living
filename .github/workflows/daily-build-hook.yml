@@ -8,8 +8,9 @@ name: Event Rollover Deploy (Dormant)
 # unnecessary GitHub Actions runs until explicitly activated by the owner.
 #
 # When ready to enable automated rollover deploys:
-# 1. Set repository secrets `CLOUDFLARE_API_TOKEN` (Workers Scripts: Edit) and
-#    `CLOUDFLARE_ACCOUNT_ID`.
+# 1. Set `CLOUDFLARE_API_TOKEN` (Workers Scripts: Edit) and
+#    `CLOUDFLARE_ACCOUNT_ID` in the `main-publish` environment (or repository
+#    secrets).
 # 2. Uncomment the `schedule:` cron block below.
 
 on:
@@ -30,13 +31,18 @@ on:
   # schedule:
   #   - cron: "0 9 * * *"
 
+concurrency:
+  group: event-rollover-deploy
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
 jobs:
   check-and-trigger:
     name: Check Rollover & Deploy Site
-    runs-on: ubuntu-latest
+    environment: main-publish
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Check Out Repository
@@ -48,6 +54,7 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: ".nvmrc"
+          cache: "npm"
 
       - name: Check If Event Rollover Is Needed
         id: check-events
