@@ -1419,15 +1419,48 @@
 
   // Gift Card Modal controller (Native Dialog Pattern)
   var giftModal = byId("giftCardModal");
+  function focusGiftModal(modal) {
+    /* Focus the first amount preset, not the email field two-thirds of
+       the way down: focusing the field scrolled the dialog so its title,
+       close button and amount preview opened off-screen on phones. */
+    setTimeout(function () {
+      if (!modal || !modal.open) return;
+      var first = modal.querySelector("[data-amount]") || byId("closeGiftModalBtn");
+      /* preventScroll, then back to the top: the presets sit under a
+         tall preview on a 667px phone, so focusing one still scrolled
+         the dialog past its own title (audit, 2026-12-11). The focus
+         ring is on screen the moment the shopper scrolls to it. */
+      if (first) {
+        try {
+          first.focus({ preventScroll: true });
+        } catch {
+          first.focus();
+        }
+      }
+      modal.scrollTop = 0;
+      var scroller = modal.querySelector(".gift-modal-content, .gift-modal-body");
+      if (scroller) scroller.scrollTop = 0;
+    }, 50);
+  }
+  function openGiftModal(opener, targetModal) {
+    var modal = targetModal || giftModal;
+    if (!modal) return Promise.resolve();
+    return Promise.resolve(loadLazyStylesheet("/assets/css/gift-card.css"))
+      .catch(function () {
+        /* Fall back to opening the functional dialog if CSS fails to load. */
+      })
+      .then(function () {
+        window.YL_UTILS?.hydrateDialog?.(modal);
+        window.YL_INIT_GIFT_CARD?.();
+        modal._ylOpener = opener;
+        modal._ylCartHandoff = false;
+        if (!modal.open) {
+          modal.showModal();
+        }
+        focusGiftModal(modal);
+      });
+  }
   if (giftModal) {
-    function openGiftModal(opener) {
-      window.YL_UTILS?.hydrateDialog?.(giftModal);
-      window.YL_INIT_GIFT_CARD?.();
-      giftModal._ylOpener = opener;
-      giftModal._ylCartHandoff = false;
-      giftModal.showModal();
-    }
-
     // 1. Open modal via CTA buttons or by clicking the gift card product card itself
     document.addEventListener("click", function (e) {
       var target = e.target.closest('a[href="#gift-cards"]');
@@ -1446,26 +1479,6 @@
             ? document.activeElement
             : target
         );
-        /* Focus the first amount preset, not the email field two-thirds of
-           the way down: focusing the field scrolled the dialog so its title,
-           close button and amount preview opened off-screen on phones. */
-        setTimeout(function () {
-          var first = giftModal.querySelector("[data-amount]") || byId("closeGiftModalBtn");
-          /* preventScroll, then back to the top: the presets sit under a
-             tall preview on a 667px phone, so focusing one still scrolled
-             the dialog past its own title (audit, 2026-12-11). The focus
-             ring is on screen the moment the shopper scrolls to it. */
-          if (first) {
-            try {
-              first.focus({ preventScroll: true });
-            } catch {
-              first.focus();
-            }
-          }
-          giftModal.scrollTop = 0;
-          var scroller = giftModal.querySelector(".gift-modal-content, .gift-modal-body");
-          if (scroller) scroller.scrollTop = 0;
-        }, 50);
       }
     });
 
@@ -7054,6 +7067,7 @@
       replaceSpanishSearchPhrases: replaceSpanishSearchPhrases,
       ensureSearchIndexLoaded: ensureSearchIndexLoaded,
       loadLazyStylesheet: loadLazyStylesheet,
+      openGiftModal: openGiftModal,
       ensureWebMcpLoaded: ensureWebMcpLoaded,
       getRecentSearches: globalSearch ? globalSearch.getRecentSearches : null,
       recordRecentSearch: globalSearch ? globalSearch.recordRecentSearch : null,

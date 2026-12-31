@@ -984,12 +984,18 @@ const INTERACTIVE_STATES = [
     borderContrastRoot: "#giftCardModal",
     settle: 400,
     open: `
+      return (async function () {
       ${OPEN_HELPERS}
       var modal = assertPresent("#giftCardModal", "the gift card modal");
       if (!modal.open) {
         var card = document.querySelector('.card[data-id="yallternative-gift-card"]');
         if (card) card.click();
         else if (typeof modal.showModal === "function") modal.showModal();
+        /* gift-card.css loads on demand before #giftCardModal.showModal(). */
+        var deadline = Date.now() + 5000;
+        while (!modal.open && Date.now() < deadline) {
+          await new Promise(function (r) { setTimeout(r, 25); });
+        }
       }
       assertPresent("#giftCardModal[open]", "the gift card modal, open");
       var tab = assertPresent("#tabCheckGiftCardBalance", "the Check Balance tab");
@@ -1006,6 +1012,7 @@ const INTERACTIVE_STATES = [
         throw new Error("the Check Balance tab did not set aria-selected=true");
       }
       return "gift card balance open";
+      })();
     `
   },
   {
@@ -1103,6 +1110,7 @@ const INTERACTIVE_STATES = [
     pages: ["shop.html", "products/yallternative-gift-card.html"],
     settle: 400,
     open: `
+      return (async function () {
       ${OPEN_HELPERS}
       if (window.location.pathname.indexOf("shop.html") !== -1) {
         var modal = assertPresent("#giftCardModal", "the gift card modal");
@@ -1110,6 +1118,11 @@ const INTERACTIVE_STATES = [
           var card = document.querySelector('.card[data-id="yallternative-gift-card"]');
           if (card) card.click();
           else if (typeof modal.showModal === "function") modal.showModal();
+          /* gift-card.css loads on demand before #giftCardModal.showModal(). */
+          var deadline = Date.now() + 5000;
+          while (!modal.open && Date.now() < deadline) {
+            await new Promise(function (r) { setTimeout(r, 25); });
+          }
         }
         assertPresent("#giftCardModal[open]", "the gift card modal, open");
       }
@@ -1124,6 +1137,7 @@ const INTERACTIVE_STATES = [
         throw new Error("the custom gift card amount input is not visible");
       }
       return "gift card custom amount visible";
+      })();
     `
   },
   {
