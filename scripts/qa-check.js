@@ -9625,6 +9625,56 @@ async function runFullQa() {
     }
   })();
 
+  section("Footer Journal link matches site.enableJournal");
+  (function () {
+    var contentPath = path.join(ROOT, "assets/data/content.json");
+    var footerPath = path.join(ROOT, "assets/data/footer.html");
+    var contentJson = JSON.parse(fs.readFileSync(contentPath, "utf8"));
+    var journalOn = !!(contentJson.site && contentJson.site.enableJournal);
+    var footerTpl = fs.readFileSync(footerPath, "utf8");
+    if (
+      footerTpl.indexOf("<!--YL:footer.journal-->") !== -1 &&
+      footerTpl.indexOf("<!--/YL:footer.journal-->") !== -1
+    ) {
+      ok("assets/data/footer.html carries <!--YL:footer.journal--> markers");
+    } else {
+      fail("assets/data/footer.html missing <!--YL:footer.journal--> markers");
+    }
+    var targets = PAGES.filter(function (p) {
+      return p !== "journal.html";
+    }).concat(generatedPages("products"));
+    var journalHrefRe = /<a\b[^>]*\bhref\s*=\s*["']\/?journal\.html(?:[?#][^"']*)?["']/i;
+    var footerRe = /<footer\b[^>]*class=["'][^"']*site-footer[^"']*["'][^>]*>([\s\S]*?)<\/footer>/i;
+    var bad = [];
+    targets.forEach(function (rel) {
+      var full = path.join(ROOT, rel);
+      if (!fs.existsSync(full)) return;
+      var html = readTextCached(full);
+      if (!journalOn) {
+        if (journalHrefRe.test(html)) bad.push(rel);
+      } else {
+        var fm = footerRe.exec(html);
+        if (!fm || !journalHrefRe.test(fm[1])) bad.push(rel);
+      }
+    });
+    if (bad.length === 0) {
+      ok(
+        journalOn
+          ? "all " + targets.length + " storefront pages include the footer Journal link"
+          : "no shipped storefront page (" +
+              targets.length +
+              " scanned) links to disabled /journal.html"
+      );
+    } else {
+      fail(
+        journalOn
+          ? "storefront pages missing footer Journal link while site.enableJournal=true"
+          : "shipped storefront pages link to /journal.html while site.enableJournal=false",
+        bad.slice(0, 15).join(", ") + (bad.length > 15 ? " (+" + (bad.length - 15) + " more)" : "")
+      );
+    }
+  })();
+
   /* ---------- Summary ---------- */
   console.log("\n" + "=".repeat(50));
   console.log(passCount + " checks passed, " + failures.length + " failed.");

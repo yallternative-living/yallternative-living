@@ -20,52 +20,17 @@
   var normalizeGiftCardCode = (v) => getUtils().normalizeGiftCardCode(v);
 
   var CHECKOUT_LOCALES = ["en", "es"];
-  var MAX_GIFT_CARDS = 5;
-  var MAX_QTY = 99;
-  var GIFT_CARD_ID = "yallternative-gift-card";
-  var TICKET_ID_PREFIX = "ticket-";
-  var PROMO_CODE_RE = /^[A-Z0-9][A-Z0-9-]{1,39}$/;
+  var { MAX_GIFT_CARDS, GIFT_CARD_ID, TICKET_ID_PREFIX, GIFT_CARD_THROTTLED } = getUtils();
   var GIFT_CARD_BALANCE_URL = "/api/gift-card-balance";
-  var GIFT_CARD_THROTTLED = "Too many attempts, try again in a minute.";
   var GIFT_CARD_UNAVAILABLE =
     "Gift cards can't be checked right now. Your card is fine; try again in a moment.";
   var GIFT_CARD_CONFLICT = "That gift card balance changed; please re-apply it.";
   var CHECKOUT_TIMEOUT_MS = 20000;
 
-  var shipsNothing = (it) => {
-    if (!it) return false;
-    var id = String(it.id);
-    return id === GIFT_CARD_ID || id.startsWith(TICKET_ID_PREFIX);
-  };
-
-  var clampQty = (qty, maxQty) => {
-    var n = Math.floor(Number(qty));
-    if (!isFinite(n) || n < 1) n = 1;
-    var cap = maxQty && Number(maxQty) > 0 ? Math.min(Number(maxQty), MAX_QTY) : MAX_QTY;
-    return Math.min(n, cap);
-  };
-
-  var normalizeBundleVariants = (raw) => {
-    if (!raw || typeof raw !== "object" || isArr(raw)) return null;
-    var plain = {};
-    var found = 0;
-    Object.keys(raw)
-      .sort()
-      .forEach((pid) => {
-        var label = raw[pid];
-        if (isStr(pid) && pid.trim() && isStr(label) && label.trim()) {
-          plain[pid] = label;
-          found = 1;
-        }
-      });
-    return found ? plain : null;
-  };
-
-  var normalizePromoCode = (raw) => {
-    if (!isStr(raw)) return "";
-    var code = raw.replace(/\s+/g, "").toUpperCase();
-    return PROMO_CODE_RE.test(code) ? code : "";
-  };
+  var shipsNothing = (it) => getUtils().shipsNothing(it);
+  var clampQty = (qty, maxQty) => getUtils().clampQty(qty, maxQty);
+  var normalizeBundleVariants = (raw) => getUtils().normalizeBundleVariants(raw);
+  var normalizePromoCode = (raw) => getUtils().normalizePromoCode(raw);
 
   var getStripePublishableKey = () => {
     var w = env();

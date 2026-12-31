@@ -7366,6 +7366,11 @@ function buildSiteData() {
     }
   });
 
+  FOOTER_INNER = applyFooterJournalGate(
+    FOOTER_INNER,
+    !!(CONTENT.site && CONTENT.site.enableJournal)
+  );
+
   const FOOTER_BLOCK = '<footer class="site-footer">\n' + FOOTER_INNER + "\n</footer>";
   /* welcome.html is the post-signup confirmation page, so omit the redundant
      #footerSignup newsletter card while keeping the rest of the shared footer
@@ -11317,6 +11322,27 @@ function renderTawkChatHtml(site) {
   );
 }
 
+/**
+ * Gate the shared footer's Journal link on `site.enableJournal` so no
+ * published page links to a withheld `/journal.html` (404) while the
+ * Journal is turned off, and flipping the switch on restores the link
+ * across every top-level, product, and journal page in one build.
+ *
+ * @param {string} html
+ * @param {boolean} enableJournal
+ * @returns {string}
+ */
+function applyFooterJournalGate(html, enableJournal) {
+  return String(html || "").replace(
+    /<!--YL:footer\.journal-->[\s\S]*?<!--\/YL:footer\.journal-->/g,
+    function () {
+      return enableJournal
+        ? '<!--YL:footer.journal--><li><a href="/journal.html">Journal</a></li><!--/YL:footer.journal-->'
+        : "<!--YL:footer.journal--><!--/YL:footer.journal-->";
+    }
+  );
+}
+
 function renderSiteHeaderHtml(manifest, opts) {
   const m = manifest || {};
   const o = opts || {};
@@ -11756,7 +11782,9 @@ function renderProductPdpHtml(
   }
 
   const footerHtml = c.footerInner
-    ? '  <footer class="site-footer">\n' + c.footerInner + "\n  </footer>\n"
+    ? '  <footer class="site-footer">\n' +
+      applyFooterJournalGate(c.footerInner, !!c.enableJournal) +
+      "\n  </footer>\n"
     : "";
 
   return (
@@ -12826,7 +12854,9 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
       "\n"
     : "";
   const footerHtml = c.footerInner
-    ? '  <footer class="site-footer">\n' + c.footerInner + "\n  </footer>\n"
+    ? '  <footer class="site-footer">\n' +
+      applyFooterJournalGate(c.footerInner, !!c.enableJournal) +
+      "\n  </footer>\n"
     : "";
   const clockSvg =
     '<svg class="journal-clock-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>';
@@ -14443,6 +14473,7 @@ if (typeof module !== "undefined" && module.exports) {
     renderRelatedProductsHtml: renderRelatedProductsHtml,
     renderStickyBarHtml: renderStickyBarHtml,
     renderProductPdpHtml: renderProductPdpHtml,
+    applyFooterJournalGate: applyFooterJournalGate,
     SUPPORTED_LOCALES: SUPPORTED_LOCALES,
     validateLocalesAndGlossary: validateLocalesAndGlossary,
     validateDictionaryCoverage: validateDictionaryCoverage,

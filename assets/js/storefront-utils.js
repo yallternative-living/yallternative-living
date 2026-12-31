@@ -32,7 +32,13 @@
     }
   ];
 
-  var DEFAULT_TIMEOUT_MS = 15000;
+  var DEFAULT_TIMEOUT_MS = 15000,
+    MAX_GIFT_CARDS = 5,
+    MAX_QTY = 99,
+    GIFT_CARD_ID = "yallternative-gift-card",
+    TICKET_ID_PREFIX = "ticket-",
+    PROMO_CODE_RE = /^[A-Z0-9][A-Z0-9-]{1,39}$/,
+    GIFT_CARD_THROTTLED = "Too many attempts, try again in a minute.";
 
   var pMap,
     pRef,
@@ -44,6 +50,41 @@
   var api = {
     DEFAULT_VOLUME_PRICING,
     DEFAULT_TIMEOUT_MS,
+    MAX_GIFT_CARDS,
+    MAX_QTY,
+    GIFT_CARD_ID,
+    TICKET_ID_PREFIX,
+    PROMO_CODE_RE,
+    GIFT_CARD_THROTTLED,
+
+    shipsNothing(it) {
+      var id = it && String(it.id);
+      return !!id && (id === GIFT_CARD_ID || id.startsWith(TICKET_ID_PREFIX));
+    },
+
+    clampQty(n, cap) {
+      var q = parseInt(n, 10),
+        c = posNum(cap);
+      return Math.min(isNaN(q) || q < 1 ? 1 : q, c ? Math.min(c, MAX_QTY) : MAX_QTY);
+    },
+
+    normalizeBundleVariants(raw) {
+      if (!raw || typeof raw != "object" || isArr(raw)) return null;
+      var out = {},
+        ok = 0;
+      Object.keys(raw)
+        .sort()
+        .forEach((k) => {
+          var v = raw[k];
+          if (strTrim(k) && strTrim(v)) ((out[k] = v), (ok = 1));
+        });
+      return ok ? out : null;
+    },
+
+    normalizePromoCode(raw) {
+      var c = typeof raw == "string" ? raw.replace(/\s+/g, "").toUpperCase() : "";
+      return PROMO_CODE_RE.test(c) ? c : "";
+    },
 
     resetProductMapCache() {
       pMap = pRef = bRef = pOnlyMap = pOnlyRef = 0;

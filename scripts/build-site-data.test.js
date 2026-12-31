@@ -5848,7 +5848,12 @@ assert(
     path.join(repoRoot, "assets", "data", "footer.html"),
     "utf8"
   );
-  for (const marker of ["site.footerTagline", "site.newsletterTitle", "site.newsletterSubtext"]) {
+  for (const marker of [
+    "site.footerTagline",
+    "site.newsletterTitle",
+    "site.newsletterSubtext",
+    "footer.journal"
+  ]) {
     assert(
       footerTemplate.includes(`<!--YL:${marker}-->`) &&
         footerTemplate.includes(`<!--/YL:${marker}-->`),
@@ -5856,9 +5861,31 @@ assert(
     );
   }
 
+  const gatedOff = buildScript.applyFooterJournalGate(footerTemplate, false);
+  const gatedOn = buildScript.applyFooterJournalGate(gatedOff, true);
+  assert(
+    gatedOff.includes("<!--YL:footer.journal--><!--/YL:footer.journal-->") &&
+      !gatedOff.includes('href="/journal.html"'),
+    "applyFooterJournalGate omits /journal.html link when enableJournal is false"
+  );
+  assert(
+    gatedOn.includes(
+      '<!--YL:footer.journal--><li><a href="/journal.html">Journal</a></li><!--/YL:footer.journal-->'
+    ),
+    "applyFooterJournalGate restores /journal.html link when enableJournal is flipped back on"
+  );
+
   const indexHtml = fs.readFileSync(path.join(repoRoot, "index.html"), "utf8");
   const welcomeHtml = fs.readFileSync(path.join(repoRoot, "welcome.html"), "utf8");
   const contactHtml = fs.readFileSync(path.join(repoRoot, "contact.html"), "utf8");
+  const contentJson = JSON.parse(
+    fs.readFileSync(path.join(repoRoot, "assets", "data", "content.json"), "utf8")
+  );
+  const journalOn = !!(contentJson.site && contentJson.site.enableJournal);
+  assert(
+    indexHtml.includes('href="/journal.html"') === journalOn,
+    `index.html footer Journal link matches site.enableJournal=${journalOn}`
+  );
   assert(
     indexHtml.includes("<!--YL:site.footerTagline-->") &&
       indexHtml.includes("<!--YL:site.newsletterTitle-->") &&

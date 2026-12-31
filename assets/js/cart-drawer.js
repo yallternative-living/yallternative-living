@@ -26,7 +26,11 @@
     escapeHtml,
     safeLinkUrl,
     pickupLabelFor,
-    tr
+    tr,
+    GIFT_CARD_ID,
+    GIFT_CARD_THROTTLED,
+    MAX_GIFT_CARDS,
+    TICKET_ID_PREFIX
   } = utils;
   var a11y = root.YL_A11y || cjsReq("./modules/a11y-focus-live.js");
   var drawerA11y = () => root.YL_A11yDrawer || cjsReq("./modules/a11y-drawer.js");
@@ -54,10 +58,6 @@
     );
   };
 
-  var GIFT_CARD_ID = "yallternative-gift-card";
-  var GIFT_CARD_THROTTLED = "Too many attempts, try again in a minute.";
-  var MAX_GIFT_CARDS = 5;
-  var TICKET_ID_PREFIX = "ticket-";
   var UNDO_MS = 8000;
   var FALLBACK_PICKUP_LABEL = "Landrum SC Farmers Market (Saturdays 9am-12pm)";
   /* The gift card box's own controls (see the note where they are bound). */
