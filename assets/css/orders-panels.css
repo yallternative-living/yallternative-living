@@ -1,0 +1,845 @@
+/* =====================================================================
+   ORDERS DEFERRED PANELS & DIALOGS
+   Loaded on demand by loadOrderModule() in assets/js/orders.js when any
+   secondary order feature module (claim drawer, change request, gift
+   cards, gift receipt, or waitlists) is triggered.
+   ===================================================================== */
+
+/* ---- orders.html: self-serve claim & change-request dialogs ---- */
+
+.orders-claim-dialog {
+  width: min(600px, calc(100vw - 24px));
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+  background: var(--ink-2);
+  color: var(--paper);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
+}
+
+.orders-claim-dialog::backdrop {
+  background: rgba(10, 8, 6, 0.72);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+}
+
+:root[data-theme="light"] .orders-claim-dialog::backdrop {
+  background: rgba(40, 30, 20, 0.45);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]):not([data-theme="light"])
+    .orders-claim-dialog::backdrop {
+    background: rgba(40, 30, 20, 0.45);
+  }
+}
+
+.orders-claim-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.orders-claim-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 22px 14px;
+  border-bottom: 1px solid var(--hide);
+}
+
+.orders-claim-header h2 {
+  margin: 0 0 4px;
+  font-size: 1.25rem;
+}
+
+.orders-claim-subtitle {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--paper-dim);
+}
+
+.orders-claim-close {
+  flex-shrink: 0;
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--paper);
+  font-size: 1.4rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.orders-claim-close:hover,
+.orders-claim-close:focus-visible {
+  border-color: var(--whiskey);
+  color: var(--whiskey);
+}
+
+.orders-claim-body {
+  padding: 18px 22px 22px;
+  overflow-y: auto;
+}
+
+.orders-claim-field {
+  margin-bottom: 16px;
+}
+
+.orders-claim-field label,
+.orders-claim-fieldset legend {
+  display: block;
+  margin-bottom: 6px;
+  font-weight: 600;
+  font-size: 0.92rem;
+}
+
+.orders-claim-field select,
+.orders-claim-field textarea,
+.orders-claim-field input[type="text"],
+.orders-claim-field input[type="email"],
+.orders-claim-field input[type="file"] {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  background: var(--ink);
+  color: var(--paper);
+  font: inherit;
+  min-height: 44px;
+}
+
+.orders-claim-field [aria-invalid="true"],
+.orders-claim-field input[type="text"][aria-invalid="true"],
+.orders-claim-field input[type="email"][aria-invalid="true"],
+.orders-claim-field select[aria-invalid="true"],
+.orders-claim-field textarea[aria-invalid="true"] {
+  border-color: var(--error);
+}
+
+.orders-claim-field textarea {
+  min-height: 88px;
+  resize: vertical;
+}
+
+.orders-claim-fieldset {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink);
+}
+
+.orders-change-transfer-fields legend {
+  padding: 0 6px;
+  color: var(--whiskey);
+}
+
+.orders-change-transfer-fields .orders-claim-field:last-child {
+  margin-bottom: 0;
+}
+
+.orders-change-workshop-helper {
+  margin: 8px 0 0;
+  font-size: 0.88rem;
+  color: var(--paper-dim);
+}
+
+.orders-change-workshop-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0 0 16px;
+  font-size: 0.88rem;
+  color: var(--paper-dim);
+}
+
+.orders-change-workshop-note[hidden] {
+  display: none;
+}
+
+.orders-change-workshop-note p {
+  margin: 0;
+}
+
+.orders-change-workshop-note-icon {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--whiskey);
+}
+
+.orders-change-address-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 0 12px;
+}
+
+.orders-claim-item-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 8px 0;
+  border-top: 1px solid var(--hide);
+}
+
+.orders-claim-item-row:first-of-type {
+  border-top: 0;
+  padding-top: 2px;
+}
+
+.orders-claim-item-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  flex: 1 1 200px;
+  cursor: pointer;
+  font-weight: 500;
+  margin: 0;
+}
+
+.orders-claim-item-check input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  accent-color: var(--whiskey);
+}
+
+.orders-claim-item-qty {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.88rem;
+  color: var(--paper-dim);
+}
+
+.orders-claim-item-qty select {
+  width: auto;
+  min-width: 64px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  background: var(--ink-2);
+  color: var(--paper);
+  font: inherit;
+}
+
+.orders-claim-policy {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.orders-claim-policy p {
+  margin: 0 0 8px;
+}
+
+.orders-claim-policy p:last-child {
+  margin-bottom: 0;
+}
+
+.orders-claim-hint {
+  margin: 6px 0 0;
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+}
+
+.orders-claim-photo-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.orders-claim-photo-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink);
+  font-size: 0.85rem;
+}
+
+.orders-claim-photo-remove {
+  min-height: 36px;
+  padding: 4px 10px;
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--paper);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.orders-claim-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  margin-top: 18px;
+}
+
+.orders-claim-actions .btn {
+  min-height: 44px;
+}
+
+.orders-claim-success {
+  padding: 14px 16px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink);
+}
+
+.orders-claim-success-ref {
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--whiskey);
+  font-variant-numeric: tabular-nums;
+  margin: 8px 0;
+}
+
+/* ---- orders.html: gift card delivery status & self-serve resend ---- */
+.orders-gift-cards {
+  margin: 12px 0 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink);
+}
+
+.orders-gift-cards-heading {
+  margin: 0 0 8px;
+  font-family: var(--font-body);
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--paper-dim);
+}
+
+.orders-gift-card-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 8px 0;
+  border-top: 1px solid var(--hide);
+}
+
+.orders-gift-card-row:first-of-type {
+  border-top: 0;
+  padding-top: 0;
+}
+
+.orders-gift-card-info {
+  min-width: 0;
+  flex: 1 1 220px;
+}
+
+.orders-gift-card-title {
+  margin: 0 0 4px;
+  font-size: 0.92rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.orders-gift-card-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 0.82rem;
+}
+
+.orders-gift-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--hide);
+  font-weight: 600;
+  font-size: 0.78rem;
+}
+
+.orders-gift-status.is-scheduled {
+  border-color: var(--whiskey);
+  color: var(--whiskey);
+}
+
+.orders-gift-status.is-sent {
+  border-color: var(--sage);
+  color: var(--paper);
+}
+
+.orders-gift-status.is-failed {
+  border-color: var(--error);
+  color: var(--error);
+}
+
+.orders-gift-status.is-cancelled,
+.orders-gift-status.is-paused {
+  border-color: var(--hide);
+  color: var(--paper-dim);
+}
+
+.orders-gift-block-note {
+  margin: 6px 0 0;
+  font-size: 0.82rem;
+  color: var(--paper-dim);
+}
+
+.orders-gift-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.orders-gift-resend-btn,
+.orders-gift-edit-btn {
+  min-height: 44px;
+}
+
+.orders-gift-edit-btn.is-active {
+  border-color: var(--whiskey);
+  color: var(--whiskey);
+  background: oklch(from var(--whiskey) l c h / 0.12);
+}
+
+.orders-gift-resend-btn[hidden],
+.orders-gift-edit-btn[hidden],
+.orders-gift-edit-form[hidden],
+.orders-gift-confirm[hidden] {
+  display: none;
+}
+
+.orders-gift-edit-form,
+.orders-gift-confirm {
+  flex: 1 0 100%;
+  margin-top: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--whiskey);
+  border-radius: var(--radius);
+  background: var(--panel, var(--ink));
+}
+
+.orders-gift-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.orders-gift-edit-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+}
+
+@media (min-width: 540px) {
+  .orders-gift-edit-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.orders-gift-edit-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.orders-gift-edit-label {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--paper-dim);
+}
+
+.orders-gift-edit-input,
+.orders-gift-edit-textarea {
+  width: 100%;
+  padding: 8px 10px;
+  font-size: 0.9rem;
+  font-family: inherit;
+  color: var(--paper);
+  background: var(--ink);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius);
+}
+
+.orders-gift-edit-input[aria-invalid="true"],
+.orders-gift-edit-textarea[aria-invalid="true"] {
+  border-color: var(--error);
+}
+
+.orders-gift-edit-input {
+  min-height: 44px;
+}
+
+.orders-gift-edit-textarea {
+  resize: vertical;
+  min-height: 64px;
+}
+
+@media (max-width: 1024px), (pointer: coarse) {
+  .orders-gift-edit-input,
+  .orders-gift-edit-textarea,
+  .orders-claim-item-qty select {
+    font-size: 1rem;
+  }
+
+  .orders-claim-photo-remove {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
+.orders-gift-edit-input:focus-visible,
+.orders-gift-edit-textarea:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 2px;
+  border-color: var(--whiskey);
+}
+
+.orders-gift-edit-error {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--error);
+}
+
+.orders-gift-confirm-text {
+  margin: 0 0 8px;
+  font-size: 0.85rem;
+  color: var(--paper);
+}
+
+.orders-gift-edit-actions,
+.orders-gift-confirm-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.orders-gift-edit-actions button,
+.orders-gift-confirm-actions button {
+  min-height: 44px;
+}
+
+.orders-gift-resend-meta {
+  color: var(--paper-dim);
+}
+
+.orders-gift-feedback {
+  margin: 6px 0 0;
+  font-size: 0.82rem;
+  color: var(--paper-dim);
+}
+
+.orders-gift-feedback.is-error {
+  color: var(--error);
+}
+
+/* ---- orders.html: gift receipt two-column recipient view & claim panel ---- */
+.container-sm.container-gift-receipt {
+  max-width: 1120px;
+}
+
+.gift-receipt-layout,
+.gift-resolution-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+}
+
+.gift-receipt-layout {
+  gap: 24px;
+  align-items: start;
+}
+
+@media (min-width: 900px) {
+  .gift-receipt-layout {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.gift-receipt-track-strip,
+.gift-resolution-card,
+.gift-claim-confirmation {
+  border: 1px solid var(--hide);
+  border-radius: var(--radius);
+  background: var(--ink);
+}
+
+.gift-receipt-track-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+  padding: 10px 14px;
+  margin: 0 0 18px;
+  font-size: 0.9rem;
+}
+
+.gift-receipt-track-strip a {
+  color: var(--whiskey);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.gift-receipt-track-strip a:hover,
+.gift-receipt-track-strip a:focus-visible {
+  text-decoration: underline;
+}
+
+.gift-receipt-section-label {
+  margin: 0 0 10px;
+  font-size: 0.75rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--paper-dim);
+}
+
+.gift-claim-heading {
+  margin: 0 0 6px;
+  font-size: 1.5rem;
+}
+
+.gift-claim-subtitle {
+  margin: 0 0 18px;
+  font-size: 0.92rem;
+  color: var(--paper-dim);
+}
+
+.gift-resolution-fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0 0 16px;
+}
+
+.gift-resolution-fieldset legend {
+  display: block;
+  margin-bottom: 8px;
+  font-weight: 600;
+  font-size: 0.92rem;
+}
+
+.gift-resolution-grid {
+  gap: 10px;
+}
+
+@media (min-width: 520px) {
+  .gift-resolution-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.gift-resolution-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  min-height: 44px;
+  cursor: pointer;
+  font-size: 0.92rem;
+  font-weight: 500;
+}
+
+.gift-resolution-card:has(input:checked),
+.gift-claim-confirmation {
+  border-color: var(--whiskey);
+}
+
+.gift-resolution-card input[type="radio"] {
+  margin-top: 3px;
+  accent-color: var(--whiskey);
+}
+
+.gift-claim-submit-btn {
+  width: 100%;
+  justify-content: center;
+}
+
+.gift-claim-confirmation {
+  margin-top: 14px;
+  padding: 12px 14px;
+}
+
+.gift-claim-confirmation p {
+  margin: 0 0 4px;
+}
+
+.gift-claim-confirmation p:last-child {
+  margin-bottom: 0;
+}
+
+/* ---- orders.html: back-in-stock & workshop waitlists card ---- */
+.orders-waitlists-list {
+  border-top: 1px solid var(--hide);
+}
+
+.orders-waitlist-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--hide);
+}
+
+.orders-waitlist-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 2px;
+}
+
+.orders-waitlist-info {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.orders-waitlist-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-bottom: 4px;
+}
+
+.orders-waitlist-name {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 0.98rem;
+  font-weight: 600;
+  color: var(--paper);
+}
+
+.orders-waitlist-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: var(--radius);
+  border: 1px solid var(--hide);
+  background: var(--ink);
+  color: var(--paper-dim);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+
+.orders-waitlist-badge.is-available {
+  border-color: oklch(from var(--sage) l c h / 0.45);
+  background: oklch(from var(--sage) l c h / 0.16);
+  color: var(--sage);
+}
+
+.orders-waitlist-meta {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.orders-waitlist-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.orders-waitlist-actions .btn {
+  min-height: 44px;
+}
+
+.orders-waitlists-status {
+  margin: 10px 0 0;
+  font-size: 0.85rem;
+  color: var(--sage);
+}
+
+.orders-waitlists-status:empty {
+  display: none;
+}
+
+.orders-waitlists-status.is-error {
+  color: var(--crimson);
+}
+
+/* =====================================================================
+   ACCESSIBILITY: PREFERS-CONTRAST: MORE & FORCED COLORS (DEFERRED PANELS)
+   ===================================================================== */
+
+@media (prefers-contrast: more) {
+  .orders-claim-dialog,
+  .orders-claim-close,
+  .orders-claim-fieldset,
+  .orders-claim-policy,
+  .orders-waitlist-badge {
+    border-width: 1.5px;
+  }
+
+  .orders-claim-close,
+  .orders-claim-field input,
+  .orders-claim-field select,
+  .orders-claim-field textarea,
+  .orders-claim-item-qty,
+  .orders-claim-photo-remove {
+    border-color: var(--control-border);
+    border-width: 1.5px;
+  }
+
+  .orders-claim-dialog :focus-visible {
+    outline: 3px solid var(--focus-ring);
+    outline-offset: 2px;
+  }
+}
+
+@media (forced-colors: active) {
+  .orders-claim-dialog,
+  .orders-claim-fieldset,
+  .orders-claim-policy {
+    border: 1px solid CanvasText;
+    box-shadow: none;
+  }
+
+  .orders-waitlist-badge {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+
+  .orders-claim-close,
+  .orders-claim-photo-remove,
+  .orders-waitlist-actions .btn {
+    border: 1px solid ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+    box-shadow: none;
+  }
+
+  .orders-claim-dialog :focus-visible {
+    outline: 2px solid Highlight !important;
+    outline-offset: 2px !important;
+    box-shadow: none;
+  }
+}

@@ -5364,6 +5364,119 @@ async function main() {
       mobileFlow.pageErrors.join(" | ")
     );
     await mobileFlow.context.close();
+
+    /* ----------------------------------------------------------- lazy CSS split */
+    console.log("\nScenario 16: deferred orders-panels.css & media=print orders-print.css");
+    const lazyCssScenario = await pageWith(browser, base, {
+      listStatus: 200,
+      listBody: {
+        orders: [
+          {
+            ...ORDERS.orders[0],
+            claimEligible: true,
+            allowedChangeActions: ["cancel_order", "edit_address"]
+          }
+        ]
+      }
+    });
+    const cssRequests = [];
+    lazyCssScenario.page.on("response", (res) => {
+      const url = res.url();
+      if (url.includes("/assets/css/orders")) {
+        cssRequests.push({ url, status: res.status() });
+      }
+    });
+
+    await lazyCssScenario.page.goto(`${base}/orders.html`, { waitUntil: "networkidle2" });
+    const initialCssState = await lazyCssScenario.page.evaluate(() => {
+      const printLink = document.querySelector('link[rel="stylesheet"][href*="orders-print.css"]');
+      const panelsLink = document.querySelector(
+        'link[rel="stylesheet"][href*="orders-panels.css"]'
+      );
+      const panelsFetched = performance
+        .getEntriesByType("resource")
+        .some((e) => e.name.includes("orders-panels.css"));
+      return {
+        hasPrintLink: Boolean(printLink),
+        printMedia: printLink ? printLink.getAttribute("media") : null,
+        hasPanelsLink: Boolean(panelsLink),
+        panelsFetched
+      };
+    });
+    check(
+      "initial orders.html links orders-print.css with media='print'",
+      initialCssState.hasPrintLink && initialCssState.printMedia === "print",
+      JSON.stringify(initialCssState)
+    );
+    check(
+      "initial orders.html does not download orders-panels.css before lazy modules trigger",
+      !initialCssState.hasPanelsLink &&
+        !initialCssState.panelsFetched &&
+        !cssRequests.some((r) => r.url.includes("orders-panels.css")),
+      JSON.stringify({ initialCssState, cssRequests })
+    );
+
+    await lazyCssScenario.page.goto(`${base}/orders.html?token=valid-lazy-css-token`, {
+      waitUntil: "networkidle2"
+    });
+    await waitFor(lazyCssScenario.page, () => Boolean(document.querySelector(".orders-claim-btn")));
+    if (process.env.SAVE_SCREENSHOTS === "1") {
+      await lazyCssScenario.page.screenshot({ path: "/tmp/orders-initial-history.png" });
+    }
+    const beforeClaimClickPanels = await lazyCssScenario.page.evaluate(() => ({
+      hasLink: Boolean(document.querySelector('link[rel="stylesheet"][href*="orders-panels.css"]')),
+      fetched: performance
+        .getEntriesByType("resource")
+        .some((e) => e.name.includes("orders-panels.css"))
+    }));
+    check(
+      "order history without secondary panels does not download orders-panels.css",
+      !beforeClaimClickPanels.hasLink &&
+        !beforeClaimClickPanels.fetched &&
+        !cssRequests.some((r) => r.url.includes("orders-panels.css")),
+      JSON.stringify({ beforeClaimClickPanels, cssRequests })
+    );
+
+    await lazyCssScenario.page.click(".orders-claim-btn");
+    const dialogStyled = await waitFor(lazyCssScenario.page, () => {
+      const dlg = document.querySelector(".orders-claim-dialog[open]");
+      if (!dlg) return null;
+      const cs = window.getComputedStyle(dlg);
+      const link = document.querySelector('link[rel="stylesheet"][href*="orders-panels.css"]');
+      const resEntry = performance
+        .getEntriesByType("resource")
+        .find((e) => e.name.includes("orders-panels.css"));
+      return {
+        hasLink: Boolean(link),
+        hasSheet: Boolean(link && link.sheet),
+        fetched: Boolean(resEntry),
+        display: cs.display,
+        flexDirection: cs.flexDirection,
+        overflow: cs.overflow
+      };
+    });
+    if (process.env.SAVE_SCREENSHOTS === "1") {
+      await lazyCssScenario.page.screenshot({ path: "/tmp/orders-claim-drawer-styled.png" });
+    }
+    check(
+      "triggering claim drawer loads orders-panels.css and styles .orders-claim-dialog[open]",
+      Boolean(
+        dialogStyled &&
+        dialogStyled.hasLink &&
+        dialogStyled.hasSheet &&
+        dialogStyled.fetched &&
+        dialogStyled.display === "flex" &&
+        dialogStyled.flexDirection === "column" &&
+        dialogStyled.overflow === "hidden"
+      ),
+      JSON.stringify({ dialogStyled, cssRequests })
+    );
+    check(
+      "no uncaught page errors during lazy CSS split scenario",
+      lazyCssScenario.pageErrors.length === 0,
+      lazyCssScenario.pageErrors.join(" | ")
+    );
+    await lazyCssScenario.context.close();
   } finally {
     await browser.close();
     server.close();

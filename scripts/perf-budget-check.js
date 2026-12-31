@@ -57,6 +57,8 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/css/lightbox.css": 1.6,
   "assets/css/medical-note.css": 0.5,
   "assets/css/orders.css": 5.7,
+  "assets/css/orders-panels.css": 2.8,
+  "assets/css/orders-print.css": 0.8,
   "assets/css/pdp.css": 6.6,
   "assets/css/policy.css": 0.5,
   "assets/css/quiz.css": 2.8,

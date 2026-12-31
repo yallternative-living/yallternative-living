@@ -198,7 +198,10 @@
       }
     }));
   }
-  if (typeof window !== "undefined") window.YL_ENSURE_CSS = ensureCss;
+  if (typeof window !== "undefined") {
+    window.YL_ENSURE_CSS = ensureCss;
+    window.YL_LOAD_LAZY_STYLESHEET = loadLazyStylesheet;
+  }
 
   var lazyCssLoads = {};
   function loadLazyStylesheet(nameOrHref) {
