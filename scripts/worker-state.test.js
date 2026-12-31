@@ -1222,16 +1222,11 @@ async function testStripeOrders(makeDb) {
    ========================================================================== */
 
 async function testMigrations() {
-  console.log("\n7. migrations (idempotent schema application)");
-  const mod = await import("../workers/state/migrations.js");
-  const {
-    applyMigrations,
-    ensureSchema,
-    resetSchemaMemo,
-    SCHEMA_ALTERS,
-    SCHEMA_STATEMENTS,
-    SCHEMA_VERSION
-  } = mod;
+  console.log("\n7. migrations (idempotent schema application & runtime guard)");
+  const runtimeMod = await import("../workers/state/migrations.js");
+  const runnerMod = await import("../workers/migrations-runner.js");
+  const { ensureSchema, resetSchemaMemo, SCHEMA_VERSION } = runtimeMod;
+  const { applyMigrations, SCHEMA_ALTERS, SCHEMA_STATEMENTS } = runnerMod;
 
   const db = makeD1(new DatabaseSync(":memory:"));
   const first = await applyMigrations(db);
@@ -1254,11 +1249,116 @@ async function testMigrations() {
 
   resetSchemaMemo();
   const memoDb = makeD1(new DatabaseSync(":memory:"));
-  const a = ensureSchema(memoDb);
-  const b = ensureSchema(memoDb);
-  assert(a === b, "ensureSchema memoises the in-flight migration for the isolate");
-  await a;
+  await applyMigrations(memoDb);
+  const memoQueries = [];
+  const spyMemoDb = {
+    prepare(sql) {
+      memoQueries.push(sql);
+      return memoDb.prepare(sql);
+    }
+  };
+  const a = ensureSchema(spyMemoDb);
+  const b = ensureSchema(spyMemoDb);
+  assert(a === b, "ensureSchema memoises the in-flight verification for the isolate");
+  eq(
+    await a,
+    { applied: false, version: SCHEMA_VERSION },
+    "ensureSchema resolves with { applied: false, version } on a current DB"
+  );
+  eq(memoQueries.length, 1, "cold isolate ensureSchema executes exactly one D1 query");
+  assert(
+    /^SELECT version FROM schema_version WHERE id = 1$/i.test(memoQueries[0].trim()),
+    "ensureSchema cold start runs read-only SELECT version FROM schema_version WHERE id = 1"
+  );
+  eq(
+    await ensureSchema(spyMemoDb),
+    { applied: false, version: SCHEMA_VERSION },
+    "subsequent ensureSchema calls return cached result"
+  );
+  eq(memoQueries.length, 1, "subsequent ensureSchema calls execute zero D1 queries");
+
+  // Empty DB: ensureSchema throws actionable migration error and clears memo so retry works.
   resetSchemaMemo();
+  const emptyDb = makeD1(new DatabaseSync(":memory:"));
+  let emptyErr = null;
+  try {
+    await ensureSchema(emptyDb);
+  } catch (err) {
+    emptyErr = err;
+  }
+  assert(
+    emptyErr &&
+      emptyErr.code === "D1_SCHEMA_BEHIND" &&
+      emptyErr.message.includes(`schema_version=${SCHEMA_VERSION}`) &&
+      /wrangler d1 execute/i.test(emptyErr.message),
+    "ensureSchema throws actionable D1_SCHEMA_BEHIND error on empty DB"
+  );
+  await applyMigrations(emptyDb);
+  eq(
+    await ensureSchema(emptyDb),
+    { applied: false, version: SCHEMA_VERSION },
+    "ensureSchema cleared memo on empty-DB failure and succeeds once migrated"
+  );
+
+  // Outdated DB: ensureSchema throws actionable migration error and clears memo.
+  resetSchemaMemo();
+  const outdatedDb = makeD1(new DatabaseSync(":memory:"));
+  await outdatedDb.prepare(SCHEMA_STATEMENTS[0]).run();
+  await outdatedDb
+    .prepare("INSERT INTO schema_version (id, version, applied_at) VALUES (1, ?, 0)")
+    .bind(SCHEMA_VERSION - 1)
+    .run();
+  let outdatedErr = null;
+  try {
+    await ensureSchema(outdatedDb);
+  } catch (err) {
+    outdatedErr = err;
+  }
+  assert(
+    outdatedErr &&
+      outdatedErr.code === "D1_SCHEMA_BEHIND" &&
+      outdatedErr.message.includes(`v${SCHEMA_VERSION - 1}`) &&
+      outdatedErr.message.includes(`schema_version=${SCHEMA_VERSION}`) &&
+      /wrangler d1 execute/i.test(outdatedErr.message),
+    "ensureSchema throws actionable D1_SCHEMA_BEHIND error on outdated DB"
+  );
+  await applyMigrations(outdatedDb);
+  eq(
+    await ensureSchema(outdatedDb),
+    { applied: false, version: SCHEMA_VERSION },
+    "ensureSchema cleared memo on outdated-DB failure and succeeds once migrated"
+  );
+  resetSchemaMemo();
+
+  // Production bundle check: workers/checkout.js must not bundle migrations DDL.
+  const esbuild = require("esbuild");
+  const bundleRes = await esbuild.build({
+    entryPoints: [path.join(ROOT, "workers", "checkout.js")],
+    bundle: true,
+    minify: true,
+    write: false,
+    format: "esm",
+    platform: "neutral",
+    target: "es2022",
+    mainFields: ["browser", "module", "main"]
+  });
+  const bundleText = Buffer.from(bundleRes.outputFiles[0].contents).toString("utf8");
+  for (const stmt of [...SCHEMA_STATEMENTS, ...SCHEMA_ALTERS]) {
+    assert(
+      !bundleText.includes(stmt),
+      `bundled workers/checkout.js excludes migration DDL: ${stmt.slice(0, 48)}`
+    );
+  }
+  assert(
+    !/CREATE TABLE IF NOT EXISTS (?:schema_version|webhook_events|adverse_events|loyalty_rewards)/i.test(
+      bundleText
+    ),
+    "bundled workers/checkout.js contains no D1 CREATE TABLE DDL from migrations"
+  );
+  assert(
+    !/ALTER TABLE (?:inventory|orders|gift_card_deliveries)/i.test(bundleText),
+    "bundled workers/checkout.js contains no D1 ALTER TABLE DDL from migrations"
+  );
 
   // Parity with the documented schema: every table and index in schema.sql must
   // exist in SCHEMA_STATEMENTS, and vice versa.
@@ -1471,10 +1571,10 @@ async function testMigrations() {
     .run();
 
   resetSchemaMemo();
-  const v15Upgraded = await ensureSchema(v14Db);
+  const v15Upgraded = await applyMigrations(v14Db);
   eq(v15Upgraded, { applied: true, version: SCHEMA_VERSION }, "v14 database upgrades to v15");
   resetSchemaMemo();
-  const v15Again = await ensureSchema(v14Db);
+  const v15Again = await applyMigrations(v14Db);
   eq(v15Again, { applied: false, version: SCHEMA_VERSION }, "v15 migration is idempotent");
   const v14Preserved = await v14Db
     .prepare(
@@ -1519,10 +1619,10 @@ async function testMigrations() {
     .run();
 
   resetSchemaMemo();
-  const v16Upgraded = await ensureSchema(v15Db);
+  const v16Upgraded = await applyMigrations(v15Db);
   eq(v16Upgraded, { applied: true, version: SCHEMA_VERSION }, "v15 database upgrades to v16");
   resetSchemaMemo();
-  const v16Again = await ensureSchema(v15Db);
+  const v16Again = await applyMigrations(v15Db);
   eq(v16Again, { applied: false, version: SCHEMA_VERSION }, "v16 migration is idempotent");
   const topicTable = await v15Db
     .prepare(
@@ -1801,7 +1901,7 @@ const WEBHOOK_SECRET = "whsec_test_secret_for_the_suite";
 async function makeRouteEnv(overrides = {}) {
   const { GiftCardLedger } = await import("../workers/state/gift-card-ledger.js");
   const { RateLimitCounter } = await import("../workers/state/rate-limit.js");
-  const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
+  const { applyMigrations, resetSchemaMemo } = await import("../workers/migrations-runner.js");
   resetSchemaMemo();
   const db = makeD1(new DatabaseSync(":memory:"));
   await applyMigrations(db);
@@ -4118,7 +4218,7 @@ async function testSharedStripeOrderHelpers() {
    ========================================================================== */
 
 (async () => {
-  const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
+  const { applyMigrations, resetSchemaMemo } = await import("../workers/migrations-runner.js");
   const makeDb = async () => {
     const db = makeD1(new DatabaseSync(":memory:"));
     await applyMigrations(db);

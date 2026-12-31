@@ -39,7 +39,7 @@ const MEMO_RESET_LOADERS = {
  * recorder), and apply all migrations.
  */
 async function makeMigratedDb({ resets = [], wrapDb } = {}) {
-  const { applyMigrations, resetSchemaMemo } = await import("../../workers/state/migrations.js");
+  const { applyMigrations, resetSchemaMemo } = await import("../../workers/migrations-runner.js");
   resetSchemaMemo();
   for (const entry of resets) {
     if (typeof entry === "function") {

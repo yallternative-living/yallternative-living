@@ -100,7 +100,7 @@ function fetchSpy(response) {
 
 (async () => {
   const analytics = await import("../workers/routes/analytics.js");
-  const migrations = await import("../workers/state/migrations.js");
+  const migrations = await import("../workers/migrations-runner.js");
   const sends = await import("../workers/state/analytics-sends.js");
   const webhook = await import("../workers/routes/stripe-webhook.js");
 
