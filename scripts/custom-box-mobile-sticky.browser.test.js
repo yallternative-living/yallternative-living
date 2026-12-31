@@ -33,7 +33,7 @@ function check(desc, ok, extra = "") {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-async function openPage(browser, base, vp, theme) {
+async function openPage(browser, base, vp, theme, lang = "en") {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
   await page.setViewport({
@@ -44,9 +44,14 @@ async function openPage(browser, base, vp, theme) {
     hasTouch: !!vp.hasTouch
   });
   await page.setCacheEnabled(false);
-  await page.evaluateOnNewDocument((t) => {
-    localStorage.setItem("yl-theme", t);
-  }, theme);
+  await page.evaluateOnNewDocument(
+    (t, l) => {
+      localStorage.setItem("yl-theme", t);
+      if (l && l !== "en") localStorage.setItem("yl-lang", l);
+    },
+    theme,
+    lang
+  );
   await page.setRequestInterception(true);
   page.on("request", (req) => {
     const url = req.url();
@@ -60,6 +65,13 @@ async function openPage(browser, base, vp, theme) {
     (local ? req.continue() : req.abort("blockedbyclient")).catch(() => {});
   });
   await page.goto(base + "/shop.html", { waitUntil: "networkidle2", timeout: 45000 });
+  if (lang && lang !== "en") {
+    await page.waitForFunction(
+      (target) => document.documentElement.getAttribute("data-yl-lang") === target,
+      { timeout: 10000 },
+      lang
+    );
+  }
   await page.evaluate(() => {
     const sec = document.getElementById("custom-box-section");
     if (sec) sec.scrollIntoView({ behavior: "instant" });
@@ -787,6 +799,150 @@ async function run() {
         );
       } finally {
         await context.close();
+      }
+    }
+
+    console.log(
+      "\n5. Mobile edit-mode footer keeps Cancel + Update on one row (320x568, 375x812, 667x375 in EN & ES)"
+    );
+    const editViewports = [
+      { name: "320x568", width: 320, height: 568, isMobile: true, hasTouch: true },
+      { name: "375x812", width: 375, height: 812, isMobile: true, hasTouch: true },
+      { name: "667x375", width: 667, height: 375, isMobile: true, hasTouch: true }
+    ];
+    for (const vp of editViewports) {
+      for (const lang of ["en", "es"]) {
+        const theme = vp.width === 375 && lang === "en" ? "light" : "dark";
+        const label = `${vp.name}-${lang}`;
+        const { context, page } = await openPage(browser, base, vp, theme, lang);
+        try {
+          const editState = await page.evaluate(() => {
+            const cbs = Array.from(
+              document.querySelectorAll(
+                '#customBoxCard input[type="checkbox"][name="custom_box_items"]'
+              )
+            ).slice(0, 3);
+            const ids = cbs.map((cb) => cb.value);
+            for (const id of ids) {
+              const cb = document.querySelector(
+                `#customBoxCard input[type="checkbox"][value="${CSS.escape(id)}"]`
+              );
+              if (cb && !cb.checked) cb.click();
+            }
+            const groups = Array.from(
+              document.querySelectorAll("#customBoxCard .custom-box-choice-group")
+            );
+            for (const grp of groups) {
+              const radio = grp.querySelector('input[type="radio"]:not(:disabled)');
+              if (radio && !radio.checked) radio.click();
+            }
+            const addBtn = document.getElementById("customBoxAdd");
+            if (!addBtn || addBtn.disabled) {
+              return { ok: false, reason: "addBtn missing or disabled before creating box" };
+            }
+            addBtn.click();
+            const cart = window.YLCart;
+            if (cart && typeof cart.close === "function") cart.close();
+            const boxItem =
+              cart &&
+              typeof cart.items === "function" &&
+              cart.items().find((it) => it && it.id === "custom-box");
+            if (!boxItem) {
+              return { ok: false, reason: "custom-box not found in cart" };
+            }
+            const key = cart.lineKey(boxItem);
+            window.dispatchEvent(new CustomEvent("yl-edit-custom-box", { detail: { key } }));
+
+            const sec = document.getElementById("custom-box-section");
+            if (sec) {
+              const r = sec.getBoundingClientRect();
+              window.scrollTo({
+                top: window.scrollY + r.top + r.height * 0.25,
+                behavior: "instant"
+              });
+            }
+
+            const foot = document.querySelector("#customBoxCard .custom-box-foot");
+            const cancelBtn = document.getElementById("customBoxCancel");
+            const updateBtn = document.getElementById("customBoxAdd");
+            if (!foot || !cancelBtn || !updateBtn) {
+              return { ok: false, reason: "missing footer or edit buttons" };
+            }
+            const fr = foot.getBoundingClientRect();
+            const cr = cancelBtn.getBoundingClientRect();
+            const ur = updateBtn.getBoundingClientRect();
+            const cancelCenterY = cr.top + cr.height / 2;
+            const updateCenterY = ur.top + ur.height / 2;
+            return {
+              ok: true,
+              scrollWidth: document.documentElement.scrollWidth,
+              innerWidth: window.innerWidth,
+              footHeight: fr.height,
+              footLeft: fr.left,
+              footRight: fr.right,
+              footBottom: fr.bottom,
+              vh: window.innerHeight,
+              cancel: {
+                left: cr.left,
+                right: cr.right,
+                top: cr.top,
+                bottom: cr.bottom,
+                width: cr.width,
+                height: cr.height,
+                text: cancelBtn.textContent.trim()
+              },
+              update: {
+                left: ur.left,
+                right: ur.right,
+                top: ur.top,
+                bottom: ur.bottom,
+                width: ur.width,
+                height: ur.height,
+                text: updateBtn.textContent.trim()
+              },
+              sameRow:
+                Math.abs(cancelCenterY - updateCenterY) <= 4 &&
+                cr.right <= ur.left + 1 &&
+                cr.bottom > ur.top &&
+                ur.bottom > cr.top,
+              withinFooter: cr.left >= fr.left - 1 && ur.right <= fr.right + 1
+            };
+          });
+          await sleep(100);
+
+          check(`[${label}] entered custom box edit mode`, editState.ok, editState.reason || "");
+          if (editState.ok) {
+            check(
+              `[${label}] #customBoxCancel and #customBoxAdd share one horizontal row`,
+              editState.sameRow,
+              `cancel=${JSON.stringify(editState.cancel)} update=${JSON.stringify(editState.update)}`
+            );
+            check(
+              `[${label}] both edit buttons keep >= 44x44px touch targets`,
+              editState.cancel.width >= 44 &&
+                editState.cancel.height >= 44 &&
+                editState.update.width >= 44 &&
+                editState.update.height >= 44,
+              `cancel=${Math.round(editState.cancel.width)}x${Math.round(editState.cancel.height)} update=${Math.round(editState.update.width)}x${Math.round(editState.update.height)}`
+            );
+            check(
+              `[${label}] zero horizontal overflow and buttons stay inside footer`,
+              editState.scrollWidth <= editState.innerWidth && editState.withinFooter,
+              `scrollWidth=${editState.scrollWidth} innerWidth=${editState.innerWidth} withinFooter=${editState.withinFooter}`
+            );
+            check(
+              `[${label}] .custom-box-foot stays under 120px tall in edit mode`,
+              editState.footHeight <= 120,
+              `height=${Math.round(editState.footHeight)}px`
+            );
+
+            if (CAPTURE_SCREENSHOTS) {
+              await page.screenshot({ path: `/tmp/custom-box-edit-${label}.png` });
+            }
+          }
+        } finally {
+          await context.close();
+        }
       }
     }
   } finally {
