@@ -29,7 +29,7 @@ const BUDGETS_GZ_KB = {
   "assets/js/dispatch.js": 2.1,
   "assets/js/main.js": 37,
   "assets/js/cart.js": 16,
-  "assets/js/telemetry.js": 6,
+  "assets/js/telemetry.js": 4.2,
   "assets/js/products-data.js": 20
 };
 
@@ -94,7 +94,8 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/wishlist-drawer.js": 6.4,
   "assets/js/shop-bundles.js": 4,
   "assets/js/countdown-ticker.js": 2.8,
-  "assets/js/ugc-feed.js": 2.6
+  "assets/js/ugc-feed.js": 2.6,
+  "assets/js/turnstile-loader.js": 2.2
 };
 
 async function measureAsset(rel) {
