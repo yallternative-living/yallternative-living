@@ -4814,7 +4814,9 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
     return;
   }
 
-  // 5) Non-vacuous source contract: More menu -> Stripe Coupons & Print Packing Slip
+  // 5) Non-vacuous source contract: More menu -> Stripe Coupons & Copy Market Post, Print Packing Slip,
+  //    Live Inventory controls (#inventory-filter-chips, #inventory-sort-low, #inventory-print-prep),
+  //    and All Orders Export CSV (#fulfillment-export-csv)
   const moreMenuIdx = adminIndexSrc.indexOf('id="fulfillment-more-btn"');
   const stripeCouponsIdx = adminIndexSrc.indexOf("Stripe Coupons");
   if (moreMenuIdx === -1 || stripeCouponsIdx === -1 || stripeCouponsIdx < moreMenuIdx) {
@@ -4823,6 +4825,32 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
       `could not verify #fulfillment-more-btn wrapping Stripe Coupons in ${adminIndexPath}`
     );
     return;
+  }
+  const copyMarketsIdx = adminIndexSrc.indexOf('id="fulfillment-copy-markets"');
+  if (
+    copyMarketsIdx === -1 ||
+    copyMarketsIdx < moreMenuIdx ||
+    !adminIndexSrc.includes("Copy Market Post")
+  ) {
+    fail(
+      `Editor docs hidden-key & drift guard (${adminIndexPath})`,
+      `could not verify #fulfillment-copy-markets ("Copy Market Post") under #fulfillment-more-btn in ${adminIndexPath}`
+    );
+    return;
+  }
+  for (const [idAttr, label] of [
+    ['id="inventory-filter-chips"', "#inventory-filter-chips"],
+    ['id="inventory-sort-low"', "#inventory-sort-low"],
+    ['id="inventory-print-prep"', "#inventory-print-prep"],
+    ['id="fulfillment-export-csv"', "#fulfillment-export-csv"]
+  ]) {
+    if (!adminIndexSrc.includes(idAttr)) {
+      fail(
+        `Editor docs hidden-key & drift guard (${adminIndexPath})`,
+        `could not locate ${label} control in ${adminIndexPath}`
+      );
+      return;
+    }
   }
   if (!fulfillmentSrc.includes("Print Packing Slip")) {
     fail(
@@ -5046,6 +5074,90 @@ function checkEditorDocsHiddenKeysAndDriftParity(root, { ok, fail }) {
     fail(
       `Editor docs hidden-key & drift guard (${adminIndexPath}, ${fulfillmentPath} -> ${editingGuidePath})`,
       `${editingGuidePath} must document Orders & Fulfillment -> More -> Stripe Coupons and Print Packing Slip`
+    );
+    foundFailure = true;
+  }
+
+  // Shipped Fulfillment & Live Inventory controls parity (Copy Market Post, Live Inventory chips,
+  // Low Stock First, Print Market Prep, Export CSV)
+  const helpControlChecks = [
+    [
+      /<b>More<\/b>[^.]{0,40}<b>Copy Market Post<\/b>/i.test(helpNorm),
+      "<b>More</b> -> <b>Copy Market Post</b>"
+    ],
+    [
+      /<b>Low Stock \((?:&le;|≤|<=)5\)<\/b>/i.test(helpNorm) &&
+        helpNorm.includes("<b>Sold Out</b>") &&
+        helpNorm.includes("<b>Waitlist</b>"),
+      "Live Inventory filter chips (<b>Low Stock (&le;5)</b>, <b>Sold Out</b>, <b>Waitlist</b>)"
+    ],
+    [helpNorm.includes("<b>Low Stock First</b>"), "<b>Low Stock First</b>"],
+    [helpNorm.includes("<b>Print Market Prep</b>"), "<b>Print Market Prep</b>"],
+    [
+      /<b>All Orders<\/b>[^.]{0,40}<b>Export CSV<\/b>/i.test(helpNorm),
+      "<b>All Orders</b> -> <b>Export CSV</b>"
+    ]
+  ];
+  for (const [ok, label] of helpControlChecks) {
+    if (!ok) {
+      fail(
+        `Editor docs hidden-key & drift guard (${adminIndexPath} -> ${helpHtmlPath})`,
+        `${helpHtmlPath} must document ${label}`
+      );
+      foundFailure = true;
+    }
+  }
+
+  const guideControlChecks = [
+    [
+      /Orders & Fulfillment\s*(?:→|->)\s*More\s*(?:→|->)\s*Copy Market Post|`Orders & Fulfillment`\s*(?:→|->)\s*`More`\s*(?:→|->)\s*`Copy Market Post`/.test(
+        editingGuideSrc
+      ),
+      "Orders & Fulfillment -> More -> Copy Market Post"
+    ],
+    [
+      /Low Stock \((?:≤|<=)5\)/.test(editingGuideSrc) &&
+        editingGuideSrc.includes("Sold Out") &&
+        editingGuideSrc.includes("Waitlist"),
+      "Live Inventory filter chips (Low Stock (<=5), Sold Out, Waitlist)"
+    ],
+    [editingGuideSrc.includes("Low Stock First"), "Low Stock First"],
+    [editingGuideSrc.includes("Print Market Prep"), "Print Market Prep"],
+    [/All Orders[\s\S]{0,80}Export CSV/.test(editingGuideSrc), "All Orders -> Export CSV"]
+  ];
+  for (const [ok, label] of guideControlChecks) {
+    if (!ok) {
+      fail(
+        `Editor docs hidden-key & drift guard (${adminIndexPath} -> ${editingGuidePath})`,
+        `${editingGuidePath} must document ${label}`
+      );
+      foundFailure = true;
+    }
+  }
+
+  // Sveltia CMS 5.26+ create-button label & Products filter wording drift checks
+  const staleCreateLabelRe = /\b(?:New Product|New Post)\b/;
+  for (const [labelPath, text] of [
+    [adminConfigPath, adminConfigSrc],
+    [editingGuidePath, editingGuideSrc],
+    [helpHtmlPath, helpVisibleText]
+  ]) {
+    const staleMatch = staleCreateLabelRe.exec(text);
+    if (staleMatch) {
+      fail(
+        `Editor docs hidden-key & drift guard (${adminIndexPath} -> ${labelPath})`,
+        `stale pre-5.26 Sveltia create-button label "${staleMatch[0]}" in ${labelPath}; use "New"`
+      );
+      foundFailure = true;
+    }
+  }
+
+  const staleProductFilterChipsRe = /\b1-click\s+(?:filter|preset)\s+chips\b/i;
+  const staleFilterMatch = staleProductFilterChipsRe.exec(editingGuideSrc);
+  if (staleFilterMatch) {
+    fail(
+      `Editor docs hidden-key & drift guard (${adminConfigPath} -> ${editingGuidePath})`,
+      `stale Products view_filters wording "${staleFilterMatch[0]}" in ${editingGuidePath}; describe Sveltia's Filter menu`
     );
     foundFailure = true;
   }

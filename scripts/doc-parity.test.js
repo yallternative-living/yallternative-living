@@ -2721,6 +2721,85 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
           '              - name: label\n                label: "Gift wrap label"\n                condition: { field: "shop.giftWrap.enabled", value: true }'
         ),
       expectedToken: "condition:"
+    },
+    {
+      name: "reintroduced stale 'New Product' label in admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) =>
+        src.replace("or click 'New' to add one.", "or click 'New Product' to add one."),
+      expectedToken: "New Product"
+    },
+    {
+      name: "reintroduced stale 'New Post' label in admin/config.yml",
+      file: "admin/config.yml",
+      mutate: (src) => src.replace("or 'New' to start one", "or 'New Post' to start one"),
+      expectedToken: "New Post"
+    },
+    {
+      name: "reintroduced stale 'New Post' label in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) => src.replace("with a **New** button.", "with a **New Post** button."),
+      expectedToken: "New Post"
+    },
+    {
+      name: "reintroduced stale 1-click filter chips wording in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) => src.replace("Features a **Filter** menu", "Features 1-click filter chips"),
+      expectedToken: "1-click filter chips"
+    },
+    {
+      name: "omitted Copy Market Post in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) => src.replace(/Copy Market Post/g, "Share Schedule"),
+      expectedToken: "Copy Market Post"
+    },
+    {
+      name: "omitted Live Inventory filter chips in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) => src.replace("<b>Low Stock (&le;5)</b>", "<b>Low Items</b>"),
+      expectedToken: "Live Inventory filter chips"
+    },
+    {
+      name: "omitted Low Stock First in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) => src.replace(/Low Stock First/g, "Sort Inventory"),
+      expectedToken: "Low Stock First"
+    },
+    {
+      name: "omitted Print Market Prep in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) => src.replace(/Print Market Prep/g, "Print Checklist"),
+      expectedToken: "Print Market Prep"
+    },
+    {
+      name: "omitted Export CSV under All Orders in admin/help.html",
+      file: "admin/help.html",
+      mutate: (src) => src.replace(/Export CSV/g, "Download Orders"),
+      expectedToken: "Export CSV"
+    },
+    {
+      name: "omitted Copy Market Post in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) => src.replace(/Copy Market Post/g, "Share Schedule"),
+      expectedToken: "Copy Market Post"
+    },
+    {
+      name: "omitted Low Stock First in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) => src.replace(/Low Stock First/g, "Sort Inventory"),
+      expectedToken: "Low Stock First"
+    },
+    {
+      name: "omitted Print Market Prep in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) => src.replace(/Print Market Prep/g, "Print Checklist"),
+      expectedToken: "Print Market Prep"
+    },
+    {
+      name: "omitted Export CSV in docs/EDITING-GUIDE.md",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (src) => src.replace(/Export CSV/g, "Download Orders"),
+      expectedToken: "Export CSV"
     }
   ];
 
@@ -2780,6 +2859,37 @@ test("Editor docs hidden-key & drift guard passes on clean fixture and rejects l
       file: "admin/config.yml",
       mutate: (src) => src.replace("- name: giftWrap", "- name: removedGiftWrap"),
       expectedToken: "shop.giftWrap"
+    },
+    {
+      name: "removed #fulfillment-copy-markets from admin/index.html",
+      file: "admin/index.html",
+      mutate: (src) =>
+        src.replace('id="fulfillment-copy-markets"', 'id="fulfillment-other-markets"'),
+      expectedToken: "#fulfillment-copy-markets"
+    },
+    {
+      name: "removed #inventory-filter-chips from admin/index.html",
+      file: "admin/index.html",
+      mutate: (src) => src.replace('id="inventory-filter-chips"', 'id="inventory-other-chips"'),
+      expectedToken: "#inventory-filter-chips"
+    },
+    {
+      name: "removed #inventory-sort-low from admin/index.html",
+      file: "admin/index.html",
+      mutate: (src) => src.replace('id="inventory-sort-low"', 'id="inventory-other-sort"'),
+      expectedToken: "#inventory-sort-low"
+    },
+    {
+      name: "removed #inventory-print-prep from admin/index.html",
+      file: "admin/index.html",
+      mutate: (src) => src.replace('id="inventory-print-prep"', 'id="inventory-other-prep"'),
+      expectedToken: "#inventory-print-prep"
+    },
+    {
+      name: "removed #fulfillment-export-csv from admin/index.html",
+      file: "admin/index.html",
+      mutate: (src) => src.replace('id="fulfillment-export-csv"', 'id="fulfillment-other-csv"'),
+      expectedToken: "#fulfillment-export-csv"
     }
   ];
 
