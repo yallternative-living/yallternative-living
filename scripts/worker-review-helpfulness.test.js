@@ -4,7 +4,7 @@
  */
 
 const assert = require("assert");
-const { makeMemoryD1 } = require("./lib/d1-emulator.js");
+const { makeMigratedDb } = require("./lib/worker-test-env.js");
 
 let passed = 0;
 let failed = 0;
@@ -70,7 +70,7 @@ function makeReq(path, { method = "GET", body = null, ip = "198.51.100.21" } = {
 async function run() {
   const { default: worker } = await import("../workers/checkout.js");
 
-  const db = makeMemoryD1();
+  const db = await makeMigratedDb();
   const env = {
     STATE_DB: db,
     SITE_ORIGIN: "https://yallternativeliving.com",

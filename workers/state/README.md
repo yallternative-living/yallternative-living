@@ -35,7 +35,7 @@ Object SQLite are emulated on `node:sqlite`).
 | `loyalty.js` | D1 (`loyalty_ledger`, `loyalty_rewards`) | Append-only Alt-Points ledger with atomic balance-checked debits and self-serve reward vault |
 | `magic-link.js` | Stateless + D1 (`burned_tokens`) | HMAC-signed single-use tokens and AES-GCM sealed subjects |
 | `merchant-variants.js` | Stateless | Shared Google Merchant Center and Schema.org variant-attribute mapper and `<g:id>` formatter |
-| `migrations.js` | D1 (`schema_version`) | Idempotent first-request schema bootstrap (`SCHEMA_VERSION = 27`, 31 tables) |
+| `migrations.js` | D1 (`schema_version`) | Lightweight runtime schema version guard (`SCHEMA_VERSION = 27`, 31 tables; DDL applied at deploy time via `workers/schema.sql` / `workers/migrations-runner.js`) |
 | `order-emails.js` | D1 (`order_emails`) | Once-per-order record of transactional emails already delivered (ship notices, workshop reminders) |
 | `orders.js` | D1 (`orders`) | Passwordless customer order history keyed by email SHA-256 (no raw email) |
 | `promo-redemptions.js` | D1 (`promo_redemptions`) | Tracks D1 promo-code holds/commits for capped promo codes, gift-card stacking, and Express Checkout `pi_*` PaymentIntents (35m / 14d async holds) |
@@ -271,22 +271,30 @@ Session `cs_...` lookups. A mismatch returns exactly the same
 `{ found: false, error: "not_found" }` as a missing order, so the endpoint is
 not an enumeration oracle. **Rate-limit it by IP in the caller.**
 
-## `migrations.js` — schema at first request
+## `migrations.js` — runtime schema guard & deploy-time migrations
 
 ```js
 await ensureSchema(env.STATE_DB); // top of any handler that touches D1
 ```
 
-Applies `workers/schema.sql` (`SCHEMA_VERSION = 27`, 31 tables, transcribed into
-`SCHEMA_STATEMENTS` plus additive `SCHEMA_ALTERS`, because a Worker cannot read
-files at runtime). This includes the three route-owned D1 tables (`adverse_events`
-from `workers/routes/safety-report.js`, `market_alert_subscribers` from
-`workers/routes/market-alerts.js`, and `review_votes` from
-`workers/routes/review-helpfulness.js`) alongside the state-module tables above.
-Guarded twice: a `schema_version` row and an isolate-level memo, so the steady
-state is zero queries. Every statement is `CREATE … IF NOT EXISTS`.
-`scripts/worker-state.test.js` fails if `schema.sql` and `SCHEMA_STATEMENTS`
-ever declare different tables or indexes, or if this README falls out of sync
+Verifies at isolate cold start that D1 has been migrated to `SCHEMA_VERSION = 27`
+(31 tables in `workers/schema.sql`) using a single read-only
+`SELECT version FROM schema_version WHERE id = 1` query, then memoizes the
+result per isolate so subsequent requests execute zero queries. If the database
+is uninitialized or behind `SCHEMA_VERSION`, `ensureSchema` clears the isolate
+memo and throws an actionable error naming the deploy-time `wrangler d1 execute`
+command.
+
+Full DDL (`SCHEMA_STATEMENTS`, `SCHEMA_ALTERS`, and `applyMigrations`) lives
+outside the production Worker bundle in `workers/migrations-runner.js` (used by
+D1 unit tests and upgrade verification) and `workers/schema.sql` (applied at
+deploy time by `scripts/deploy-site.js --deploy-worker`). This includes the three
+route-owned D1 tables (`adverse_events` from `workers/routes/safety-report.js`,
+`market_alert_subscribers` from `workers/routes/market-alerts.js`, and
+`review_votes` from `workers/routes/review-helpfulness.js`) alongside the
+state-module tables above. `scripts/worker-state.test.js` fails if
+`schema.sql` and `SCHEMA_STATEMENTS` ever declare different tables or indexes,
+if `workers/checkout.js` bundles D1 DDL, or if this README falls out of sync
 with `SCHEMA_VERSION`, `workers/schema.sql`, or `workers/state/`.
 
 ---
