@@ -71,7 +71,10 @@ keep it in sync if you change the design system.
 - Voice: warm, funny, a little irreverent, proudly Southern and
   proudly queer. Not corporate. Think "goth meets Southern meets your
   favorite cousin who makes soap." Never mock the customer; the edge is
-  self-aware, not mean.
+  self-aware, not mean. Uses a 3-tier pronoun split: personal `I`/`me`/`my`
+  for maker, brand, and community touchpoints; clean neutral copy for navigation
+  (`About`, `Get in Touch`) and automated/system UI; and business-entity `we`
+  strictly in legal/regulatory pages (`safety.html`, `privacy.html`, `terms.html`).
 
 The canonical catalog sources live in `assets/data/products/*.json` (one file
 per product) and `assets/data/catalog-config.json` (product order, volume
@@ -95,7 +98,7 @@ runs.
   shop.html             Full catalog (products & bundles from assets/data/products.json) with category filters + sort
   events.html           Markets, fairs & Pride pop-ups (upcoming + past)
   about.html            Brand story / founder note
-  contact.html          Contact, socials, where to find us in person
+  contact.html          Contact, socials, where to find me in person
   orders.html           Passwordless Your Orders history + receipt-code lookup (section 22)
   faq.html              Frequently Asked Questions (generated from assets/data/products.json)
   reviews.html          Customer reviews
@@ -224,7 +227,9 @@ themed for **dark (default) and light mode** via `[data-theme]` + a
 
 - `--ink / --ink-2 / --ink-3`, background layers (elevated dark grey in
   dark mode, warm paper in light mode, never pure `#000`/`#fff`)
-- `--paper / --paper-dim`, text (primary / muted)
+- `--paper / --paper-dim`, text (primary / muted; `--paper-dim` lifted to
+  `#dfd4c2` in dark mode and `#4a3e31` in light mode for crisp readability
+  alongside bright display headings)
 - `--hide`, hairline borders (leather brown)
 - `--whiskey` / `--whiskey-dim`, amber accent
 - `--rose` / `--rose-dim`, wine/rose accent (primary CTA color)
@@ -326,7 +331,7 @@ whichever nav link matches the current page; the others should have no
         <li><a href="/">Home</a></li>
         <li><a href="shop.html">Shop</a></li>
         <li><a href="events.html">Events</a></li>
-        <li><a href="about.html">Our Story</a></li>
+        <li><a href="about.html">About</a></li>
         <li><a href="contact.html">Contact</a></li>
         <!--YL:nav.journal--><!--/YL:nav.journal-->
       </ul>
@@ -911,11 +916,17 @@ the site:
   root `wrangler.toml` (`directory = "./dist"`, `html_handling = "none"`,
   `not_found_handling = "none"`, `run_worker_first = ["/porch-light/*", "/404", "/404.html"]`)
   plus `site-worker/index.js`. Static asset requests are free and unlimited
-  and never invoke the Worker script. Deploy locally with `npm run deploy` (or
-  `npm run deploy:dry-run` / `npm run preview:cf`), and Savanna's `/admin`
-  saves auto-deploy via `.github/workflows/cms-publish.yml` (`cloudflare/wrangler-action`,
-  `wranglerVersion: "4.177.0"`) when `CLOUDFLARE_API_TOKEN` and
-  `CLOUDFLARE_ACCOUNT_ID` are configured.
+  and never invoke the Worker script. Verified `main` commits auto-deploy via
+  `.github/workflows/deploy.yml` after `QA checks` passes (deploying
+  `yallternative-checkout` before `yallternative-site` when `workers/` changed
+  since live `_version.txt`, plus `yallternative-cms-auth` when `cms-auth/`
+  changed); Savanna's `/admin` saves auto-deploy via
+  `.github/workflows/cms-publish.yml` and search enrichment commits auto-deploy
+  via `.github/workflows/search-enrich.yml` (all using
+  `cloudflare/wrangler-action`, `wranglerVersion: "4.177.0"` when
+  `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are configured). Deploy
+  locally with `npm run deploy` (or `npm run deploy:dry-run` /
+  `npm run preview:cf`).
 - **Netlify**, Retired. `netlify.toml` has been removed from the repository
   after migrating static hosting to Cloudflare Workers with Static Assets.
 - **Vercel**, Retired. `vercel.json` has been removed from the repository.
@@ -1175,7 +1186,7 @@ swap without racing the hero LCP image preload. To refresh or inspect the font
 files, run `node scripts/self-host-fonts.js` and follow
 [`docs/SELF-HOSTING-FONTS.md`](SELF-HOSTING-FONTS.md).
 
-The homepage hero photo and the "Our Story" founder photo both also get
+The homepage hero photo and the "About" founder photo both also get
 an explicit `<link rel="preload" as="image">` in their page's `<head>`,
 since each is that page's LCP (largest contentful paint) element , 
 telling the browser to fetch it immediately instead of discovering it

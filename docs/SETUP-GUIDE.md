@@ -63,7 +63,12 @@ Records**), confirming zero missing mail or verification records:
 2. In Cloudflare (**Analytics & Logs → Web Analytics** / **Speed →
    Optimization**): keep Cloudflare Web Analytics **auto-beacon OFF** — injecting
    Cloudflare's beacon script would violate the site's strict Content Security
-   Policy.
+   Policy. If the beacon (`static.cloudflareinsights.com/beacon.min.js`) ever
+   ghost-injects on browser HTML requests while the dashboard shows no site
+   configured, run a toggle-reset: complete Web Analytics onboarding for
+   `yallternativeliving.com`, set **Real User Measurements** to **Disable**,
+   click **Update**, **Delete** the site entry, and run **Caching →
+   Configuration → Purge Everything**.
 
 **D. Deploy `yallternative-site` and `yallternative-checkout`**
 
@@ -96,9 +101,10 @@ Records**), confirming zero missing mail or verification records:
    - `CLOUDFLARE_API_TOKEN`
    - `CLOUDFLARE_ACCOUNT_ID`
    Once set:
-   - `.github/workflows/deploy.yml` automatically deploys `yallternative-checkout`
-     (when `workers/` changed), `yallternative-site`, and `yallternative-cms-auth`
-     (when `cms-auth/` changed) after `QA checks` passes on `main`.
+   - `.github/workflows/deploy.yml` automatically deploys verified `main` commits
+     after `QA checks` passes (`yallternative-checkout` before
+     `yallternative-site` when `workers/` changed, `yallternative-site`, and
+     `yallternative-cms-auth` when `cms-auth/` changed).
    - `.github/workflows/cms-publish.yml` automatically builds `dist/` and deploys
      Savanna's batched `/admin` saves.
    - `.github/workflows/search-enrich.yml` automatically builds `dist/` and

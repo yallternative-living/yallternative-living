@@ -4463,7 +4463,7 @@
       safeString(story.title) || safeString(story.body) || featureImg
         ? renderSectionCard(
             {
-              eyebrow: safeString(story.eyebrow, "Our Story"),
+              eyebrow: safeString(story.eyebrow, "My Story"),
               title: safeString(story.title),
               props: { "data-content-card": "home-story" }
             },
@@ -4766,7 +4766,7 @@
     return renderSectionCard(
       {
         eyebrow: "Contact Page",
-        title: safeString(contact.heroTitle, "Contact Us"),
+        title: safeString(contact.heroTitle, "Let's Talk, Y'all"),
         props: { "data-content-section": "contact" }
       },
       safeString(contact.heroIntro) ? hP("cms-hero-sub", safeString(contact.heroIntro)) : null,
@@ -4812,7 +4812,7 @@
         findTitle || findText1 || findText2
           ? hDiv(
               { className: "cms-mini-card", "data-contact-card": "find" },
-              h("strong", null, findTitle || "Find Us In Person"),
+              h("strong", null, findTitle || "Find Me In Person"),
               findText1 ? hP("cms-mini-card-copy", findText1) : null,
               findText2 ? hP("cms-mini-card-copy", findText2) : null
             )

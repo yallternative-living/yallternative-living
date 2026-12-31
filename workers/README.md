@@ -245,9 +245,10 @@ trigger unnecessary Worker builds.
 > storefront (`yallternative-site` in root `wrangler.toml`) serves static
 > assets for free and unlimited requests. Automated production deploys run
 > through `.github/workflows/deploy.yml` via `cloudflare/wrangler-action` after
-> `QA checks` passes on `main` (deploying `yallternative-checkout`,
-> `yallternative-site`, and `yallternative-cms-auth` in dependency order),
-> while `.github/workflows/cms-publish.yml` deploys `/admin` saves,
+> `QA checks` passes on `main` (deploying `yallternative-checkout` before
+> `yallternative-site` whenever `workers/` changed since live `_version.txt`,
+> plus `yallternative-cms-auth` when `cms-auth/` changed), while
+> `.github/workflows/cms-publish.yml` deploys `/admin` saves,
 > `.github/workflows/search-enrich.yml` deploys search enrichment commits, and
 > `npm run deploy` / `npm run deploy:worker` remain available for manual local
 > deploys. Netlify is retired and `netlify.toml` has been deleted. If
@@ -262,15 +263,19 @@ move around), fall back to Option B.
 
 Cloudflare's own best-practices docs are explicit that manual `wrangler
 deploy` from someone's laptop shouldn't be the long-term answer, some
-form of CI/CD should own it. Their most heavily-documented path for that
-is GitHub Actions + the official `cloudflare/wrangler-action`, which this repo
-now uses in `.github/workflows/deploy.yml` (using `CLOUDFLARE_API_TOKEN` and
-`CLOUDFLARE_ACCOUNT_ID` in the `main`-only `main-publish` environment after
-`QA checks` passes on `main`), alongside `.github/workflows/cms-publish.yml`
-and `.github/workflows/search-enrich.yml`. Option B (Wrangler CLI) stays
-available for manual/emergency deploys, and Workers Builds (Option A) remains
-an optional dashboard-only alternative. For isolated test-mode validation,
-`workers/wrangler.toml` also defines a configured `[env.staging]` environment
+form of CI/CD should own it. **`.github/workflows/deploy.yml` now fills that
+role** via GitHub Actions + `cloudflare/wrangler-action` (using
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the `main`-only
+`main-publish` environment): after `QA checks` passes on `main`, it deploys
+`yallternative-checkout` whenever `workers/` changed since live `_version.txt`
+(before deploying `yallternative-site`), deploys `yallternative-cms-auth` when
+`cms-auth/` changed, verifies live `_version.txt` / `sw.js` / minified CSS /
+`/api/health`, and pings IndexNow — alongside `.github/workflows/cms-publish.yml`
+and `.github/workflows/search-enrich.yml`. Keep Option A (Workers Builds)
+scoped to `main` and `workers/*` if left enabled as a dashboard-only
+alternative, or use Option B (`npm run deploy:worker`) for manual/emergency
+deploys. For isolated test-mode validation, `workers/wrangler.toml` also
+defines a configured `[env.staging]` environment
 (`yallternative-checkout-staging`, deployed manually via
 `npx wrangler deploy --env staging` with `crons = []` and separate Stripe
 test-mode secrets; see section 7 below).

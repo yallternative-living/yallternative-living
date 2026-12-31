@@ -5351,8 +5351,8 @@ test("checkDeployAndCiDocsParity passes on clean fixture and catches doc drift a
         "### Option A, Cloudflare Workers Builds (dashboard-only, open beta), **this is the configured path**"
       )
       .replace(
-        "Option B (Wrangler CLI) stays",
-        "(a third option, not written up here, overkill for a single small Worker). Option B (Wrangler CLI) stays"
+        "or use Option B (`npm run deploy:worker`)",
+        "(a third option, not written up here, overkill for a single small Worker) or use Option B (`npm run deploy:worker`)"
       );
     assert.notStrictEqual(mutated, src, "workers/README.md mutator must apply");
     fs.writeFileSync(file, mutated, "utf8");

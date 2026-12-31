@@ -7029,11 +7029,11 @@ function checkLocalQaAndHooksParity(root, { ok, fail }) {
  * 32. CMS & README docs parity across `README.md`, `docs/DEVELOPMENT.md`, and
  *     `docs/EDITING-GUIDE.md`:
  *     - Publish timing in `README.md` matches the debounce sleep in
- *       `.github/workflows/cms-publish.yml` and the 5-10 min window + Publish
+ *       `.github/workflows/cms-publish.yml` and the 3-5 min window + Publish
  *       Now bypass in `admin/config.yml` (rejects stale `1-2 minutes` claim).
  *     - Journal disabled status in `README.md` and `docs/DEVELOPMENT.md`
  *       (Section 2 File structure and header nav snippet) matches forced HTTP
- *       404 redirects in `netlify.toml` and the empty Journal nav slot in
+ *       404 redirects in `_redirects` and the empty Journal nav slot in
  *       `index.html`.
  *     - Section 20 of `docs/DEVELOPMENT.md` documents object-form
  *       `publish_mode` (`type: editorial_workflow`,
