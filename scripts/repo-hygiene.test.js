@@ -40,6 +40,7 @@ for (const key of Object.keys(process.env)) {
 const QA_CHECK = path.join(ROOT, "scripts", "qa-check.js");
 const repoHygiene = require("./lib/repo-hygiene.js");
 const EXPECTED_SETUP_NODE_SHA = "8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce";
+const EXPECTED_CACHE_SHA = "55cc8345863c7cc4c66a329aec7e433d2d1c52a9";
 
 let passed = 0;
 let failed = 0;
@@ -672,6 +673,26 @@ console.log("\n3. .github/ workflow and action pins & routing");
     "test.yml qa job runs Dependency Vulnerability Audit (npm run audit:deps) right after npm ci"
   );
 
+  // Verify qa job caches ESLint and Prettier files with pinned actions/cache after npm ci and before npm run qa:static
+  const npmCiIdx = qaBlock.indexOf("- run: npm ci --no-audit --no-fund");
+  const qaCacheIdx = qaBlock.indexOf(`uses: actions/cache@${EXPECTED_CACHE_SHA}`);
+  const qaStaticIdx = qaBlock.indexOf("run: npm run qa:static");
+  assert(
+    qaCacheIdx !== -1 &&
+      npmCiIdx !== -1 &&
+      qaStaticIdx !== -1 &&
+      qaCacheIdx > npmCiIdx &&
+      qaCacheIdx < qaStaticIdx,
+    "test.yml qa job uses pinned actions/cache after npm ci and before npm run qa:static"
+  );
+  const qaCacheBlock =
+    qaCacheIdx !== -1 && qaStaticIdx !== -1 ? qaBlock.slice(qaCacheIdx, qaStaticIdx) : "";
+  assert(
+    qaCacheBlock.includes("node_modules/.cache/eslint/cache") &&
+      qaCacheBlock.includes("node_modules/.cache/prettier/cache"),
+    "test.yml qa job caches node_modules/.cache/eslint/cache and node_modules/.cache/prettier/cache"
+  );
+
   // Verify cms-publish.yml does NOT block shop publishes on npm audit
   const cmsPublishYml = fs.readFileSync(
     path.join(ROOT, ".github/workflows/cms-publish.yml"),
@@ -752,6 +773,29 @@ console.log("\n3. .github/ workflow and action pins & routing");
     "ruleset-drift.yml runs scripts/check-ruleset-drift.js against ruleset ID 23845255"
   );
 
+  // Verify daily-build-hook.yml runs in main-publish, serializes deploys without
+  // cancelling in-flight runs, pins ubuntu-24.04, and enables npm caching.
+  const dailyBuildHookYml = fs.readFileSync(
+    path.join(ROOT, ".github/workflows/daily-build-hook.yml"),
+    "utf8"
+  );
+  assert(
+    /^\s*environment:\s*main-publish\s*$/m.test(dailyBuildHookYml),
+    "daily-build-hook.yml scopes check-and-trigger to the main-publish environment"
+  );
+  assert(
+    /\nconcurrency:\n\s+group:\s*\S+\n\s+cancel-in-progress:\s*false\b/.test(dailyBuildHookYml),
+    "daily-build-hook.yml serializes deploys with concurrency and cancel-in-progress: false"
+  );
+  assert(
+    /^\s*runs-on:\s*ubuntu-24\.04\s*$/m.test(dailyBuildHookYml),
+    "daily-build-hook.yml pins runs-on: ubuntu-24.04"
+  );
+  assert(
+    /^\s*cache:\s*["']?npm["']?\s*$/m.test(dailyBuildHookYml),
+    'daily-build-hook.yml configures actions/setup-node with cache: "npm"'
+  );
+
   // Verify cms-publish.yml and search-enrich.yml mint short-lived GitHub App tokens
   // in the `main-publish` environment using a full-SHA-pinned action and never push
   // to `main` with `secrets.GITHUB_TOKEN`.
@@ -794,6 +838,41 @@ console.log("\n3. .github/ workflow and action pins & routing");
     !enrichPushBlock.includes("secrets.GITHUB_TOKEN"),
     "search-enrich.yml push step uses the minted GitHub App token instead of secrets.GITHUB_TOKEN"
   );
+  assert(
+    !/\[skip netlify\]/i.test(searchEnrichYml),
+    "search-enrich.yml contains no stale [skip netlify] comment"
+  );
+  assert(
+    enrichPushBlock.includes("id: commit-push") &&
+      enrichPushBlock.includes('echo "pushed=false" >> "$GITHUB_OUTPUT"') &&
+      enrichPushBlock.includes('echo "pushed=true" >> "$GITHUB_OUTPUT"'),
+    "search-enrich.yml Commit and push step sets id and emits pushed=true/false outputs"
+  );
+  assert(
+    enrichPushBlock.includes("- name: Check Cloudflare Secrets") &&
+      enrichPushBlock.includes("id: check-cf-secrets") &&
+      enrichPushBlock.includes(
+        "env.DRY_RUN != 'true' && steps.commit-push.outputs.pushed == 'true'"
+      ) &&
+      enrichPushBlock.includes("secrets.CLOUDFLARE_API_TOKEN") &&
+      enrichPushBlock.includes("secrets.CLOUDFLARE_ACCOUNT_ID") &&
+      enrichPushBlock.includes('echo "configured=false" >> "$GITHUB_OUTPUT"') &&
+      enrichPushBlock.includes('echo "configured=true" >> "$GITHUB_OUTPUT"'),
+    "search-enrich.yml checks and gates Cloudflare secrets gracefully"
+  );
+  assert(
+    enrichPushBlock.includes("- name: Build dist/ for Cloudflare Workers") &&
+      enrichPushBlock.includes("node scripts/deploy-site.js --build-only") &&
+      enrichPushBlock.includes("- name: Deploy Storefront to Cloudflare Workers") &&
+      enrichPushBlock.includes(
+        "cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3"
+      ) &&
+      enrichPushBlock.includes('wranglerVersion: "4.177.0"') &&
+      enrichPushBlock.includes("apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}") &&
+      enrichPushBlock.includes("accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}") &&
+      enrichPushBlock.includes("command: deploy"),
+    "search-enrich.yml builds dist/ and deploys via pinned cloudflare/wrangler-action with direct secrets"
+  );
 
   // Verify downstream workflows skip bot pushes on `on: push` to avoid duplicate runs
   // when cms-publish.yml pushes with a GitHub App token and dispatches workflow_dispatch.
@@ -810,6 +889,52 @@ console.log("\n3. .github/ workflow and action pins & routing");
         "github.event.head_commit.committer.name != 'Y''allternative CMS Publisher'"
       ),
       `${name} skips CMS Publisher committer on push events`
+    );
+  });
+
+  // Verify Cloudflare deploy secrets are scoped directly to cloudflare/wrangler-action
+  // steps and never exported to $GITHUB_ENV in cms-publish.yml, daily-build-hook.yml,
+  // or search-enrich.yml.
+  [
+    {
+      name: "cms-publish.yml",
+      content: cmsPublishYml,
+      deployStep: "Deploy Storefront to Cloudflare Workers"
+    },
+    {
+      name: "daily-build-hook.yml",
+      content: dailyBuildHookYml,
+      deployStep: "Deploy to Cloudflare Workers"
+    },
+    {
+      name: "search-enrich.yml",
+      content: searchEnrichYml,
+      deployStep: "Deploy Storefront to Cloudflare Workers"
+    }
+  ].forEach(({ name, content, deployStep }) => {
+    const checkSecretsBlock = content
+      .split("- name: Check Cloudflare Secrets")[1]
+      .split(/\n {6}- name:/)[0];
+    assert(
+      !checkSecretsBlock.includes("GITHUB_ENV"),
+      `${name} Check Cloudflare Secrets step does not write to GITHUB_ENV`
+    );
+    assert(
+      !/CF_API_TOKEN|CF_ACCOUNT_ID/.test(content),
+      `${name} does not export or reference CF_API_TOKEN / CF_ACCOUNT_ID env vars`
+    );
+    assert(
+      checkSecretsBlock.includes('echo "configured=false" >> "$GITHUB_OUTPUT"') &&
+        checkSecretsBlock.includes('echo "configured=true" >> "$GITHUB_OUTPUT"'),
+      `${name} Check Cloudflare Secrets step outputs configured boolean to GITHUB_OUTPUT`
+    );
+
+    const deployBlock = content.split(`- name: ${deployStep}`)[1].split(/\n {6}- name:/)[0];
+    assert(
+      /uses:\s*cloudflare\/wrangler-action@/.test(deployBlock) &&
+        /apiToken:\s*\$\{\{\s*secrets\.CLOUDFLARE_API_TOKEN\s*\}\}/.test(deployBlock) &&
+        /accountId:\s*\$\{\{\s*secrets\.CLOUDFLARE_ACCOUNT_ID\s*\}\}/.test(deployBlock),
+      `${name} ${deployStep} step passes secrets.CLOUDFLARE_API_TOKEN and secrets.CLOUDFLARE_ACCOUNT_ID directly`
     );
   });
 }
