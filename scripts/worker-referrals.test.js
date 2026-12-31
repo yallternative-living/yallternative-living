@@ -176,7 +176,7 @@ async function run() {
     await import("../workers/routes/referrals.js");
   const { drainEmailQueue } = await import("../workers/routes/retention-emails.js");
   const { hashEmail, recordOrder, suppressEmail } = await import("../workers/state/retention.js");
-  const { sealSubject, signToken } = await import("../workers/state/magic-link.js");
+  const { sealSubject, sealText, signToken } = await import("../workers/state/magic-link.js");
   const { recordOrderRow } = await import("../workers/state/orders.js");
   const { getReferralAttribution } = await import("../workers/state/referrals.js");
 
@@ -1187,6 +1187,104 @@ async function run() {
       loyRow && loyRow.status,
       "redeemed",
       "manual loyalty reward from expanded breakdown transitions to redeemed"
+    );
+  }
+
+  console.log("10. Loyalty-only OTP Bearer sessions unseal check.scope on POST /api/referral");
+  {
+    const { env, db, resendCalls } = await makeEnv();
+    const loyaltyEmail = "loyalty-only-ref@example.com";
+    await db
+      .prepare(
+        `INSERT INTO loyalty_ledger (email, points, order_id, reason, created_at)
+         VALUES (?, 150, 'admin_grant_ref_1', 'birthday', ?)`
+      )
+      .bind(loyaltyEmail, Date.now())
+      .run();
+
+    const reqCodeRes = await worker.fetch(
+      new Request(`${SITE}/api/orders/request-code`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: SITE,
+          "CF-Connecting-IP": freshIp()
+        },
+        body: JSON.stringify({ email: loyaltyEmail })
+      }),
+      env
+    );
+    eq(reqCodeRes.status, 200, "loyalty-only request-code returns 200");
+    eq(resendCalls.length, 1, "loyalty-only request-code sends 1 email");
+    const otpMatch = /\b(\d{6})\b/.exec(resendCalls[0].body.text || "");
+    assert(otpMatch !== null, "loyalty-only OTP email contains 6-digit code");
+
+    const verifyRes = await worker.fetch(
+      new Request(`${SITE}/api/orders/verify-code`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Origin: SITE,
+          "CF-Connecting-IP": freshIp()
+        },
+        body: JSON.stringify({ email: loyaltyEmail, code: otpMatch[1] })
+      }),
+      env
+    );
+    eq(verifyRes.status, 200, "loyalty-only verify-code returns 200");
+    const { sessionToken } = await verifyRes.json();
+    assert(typeof sessionToken === "string" && sessionToken.length > 20, "returns Bearer token");
+
+    const refRes = await worker.fetch(
+      new Request(`${SITE}/api/referral`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${sessionToken}`,
+          Origin: SITE,
+          "CF-Connecting-IP": freshIp()
+        },
+        body: "{}"
+      }),
+      env
+    );
+    eq(refRes.status, 200, "POST /api/referral returns 200 for loyalty-only OTP Bearer session");
+    const refBody = await refRes.json();
+    eq(refBody.configured, true, "loyalty-only referral response has configured: true");
+    assert(
+      typeof refBody.code === "string" && refBody.code.length > 0,
+      "loyalty-only referral response returns a referral code"
+    );
+    assert(
+      typeof refBody.shareUrl === "string" && refBody.shareUrl.includes(`?ref=${refBody.code}`),
+      "loyalty-only referral response returns a shareUrl with ?ref="
+    );
+
+    // Mismatched scope (sealed email hash != token subject emailHash) must still be rejected with 404
+    const subjectHash = await hashEmail("subject-only@example.com");
+    const mismatchedToken = await signToken(SIGNING_SECRET, {
+      subject: await sealSubject(SIGNING_SECRET, subjectHash),
+      purpose: "orders-session",
+      scope: await sealText(SIGNING_SECRET, "other-user@example.com", "orders-session-email"),
+      ttlSeconds: 1800
+    });
+    const badScopeRes = await worker.fetch(
+      new Request(`${SITE}/api/referral`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${mismatchedToken.token}`,
+          Origin: SITE,
+          "CF-Connecting-IP": freshIp()
+        },
+        body: "{}"
+      }),
+      env
+    );
+    eq(
+      badScopeRes.status,
+      404,
+      "POST /api/referral rejects Bearer token when unsealed scope hash mismatches subject"
     );
   }
 

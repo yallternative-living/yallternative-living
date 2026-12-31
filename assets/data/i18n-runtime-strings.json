@@ -5783,11 +5783,27 @@
       "note": "live audit 2026-12-11"
     },
     {
+      "key": "tpl.quizEmpty",
+      "text": "Excluding {allergens} filtered out all matching in-stock items for your answers.",
+      "source": "assets/js/quiz-helpers.js",
+      "verify": [
+        "tpl.quizEmpty"
+      ]
+    },
+    {
       "key": "tpl.quizPicked",
       "text": "Picked for your answers: {picks}.",
       "source": "assets/js/apothecary-quiz.js",
       "verify": [
         "tpl.quizPicked"
+      ]
+    },
+    {
+      "key": "tpl.quizSafe",
+      "text": "Allergen-Safe Results · Excluding {allergens}",
+      "source": "assets/js/quiz-helpers.js",
+      "verify": [
+        "tpl.quizSafe"
       ]
     },
     {

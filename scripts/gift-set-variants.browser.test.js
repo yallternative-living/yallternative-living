@@ -3,23 +3,17 @@
  * drawer's Undo, both found by the 2026-09-02 live production audit.
  *
  * C1 (critical): a gift set is a single cart line, but its members are real
- * products and several of them are sold in sizes, scents or blends. The card
- * rendered no <select> at all, the cart line said only "Y'all Means All Pride
- * Set — 1 — $45.00", the checkout payload was `{"id":"bundle-pride-set",
- * "qty":1}` and the Worker never asked. $45 was taken for a set containing a
- * tee whose size the shop never learned.
+ * products and several of them are sold in sizes, scents or blends.
  *
- * H1 (high): removing a cart line and pressing Undo did nothing. cart.js
- * delegated `[data-cart-action]` clicks from `.yl-cart-items`, but the undo
- * button renders into `.yl-cart-foot`, so `undoRemove()` was never called --
- * and the "Removed … Undo" notice stayed on screen, so nothing told the
- * shopper it had failed.
+ * H1 (high): removing a cart line and pressing Undo restores the line even
+ * when the undo button lives in `.yl-cart-foot`.
  *
- * M9 (medium): the build-your-own box line named a count and no contents.
+ * M9 (medium): the build-your-own box line names its contents, and
+ * YLCart.addItems hydrates bundleVariants and boxProductIds across reloads.
  *
- * Every assertion here drives the real page through Puppeteer -- no
- * re-implementation of the renderers, and each one asserts its subject exists
- * before asserting anything about it.
+ * Every assertion drives the real page through Puppeteer and discovers live
+ * catalog subjects dynamically from `window.YL_PRODUCTS` so routine CMS edits
+ * never break this suite.
  *
  * Run: node scripts/gift-set-variants.browser.test.js
  */
@@ -54,7 +48,7 @@ async function openGiftSets(page, base) {
   await page.evaluate(() => {
     try {
       localStorage.clear();
-    } catch (e) {
+    } catch {
       /* private mode */
     }
   });
@@ -80,8 +74,8 @@ async function run() {
       await page.setViewport({ width: 1366, height: 900 });
       await openGiftSets(page, base);
 
-      const cards = await page.evaluate(() =>
-        Array.from(document.querySelectorAll(".bundle-card")).map((card) => ({
+      const discovery = await page.evaluate(() => {
+        const cards = Array.from(document.querySelectorAll(".bundle-card")).map((card) => ({
           id: card.getAttribute("data-bundle-id"),
           nativeSelects: card.querySelectorAll("select").length,
           selects: Array.from(card.querySelectorAll(".bundle-variant-field")).map((f) => ({
@@ -95,325 +89,417 @@ async function run() {
               f.querySelector("legend") && f.querySelector("legend").textContent.trim()
             )
           }))
-        }))
-      );
+        }));
 
+        const catalog = window.YL_PRODUCTS || {};
+        const products = Array.isArray(catalog.products) ? catalog.products : [];
+        const bundles = Array.isArray(catalog.bundles) ? catalog.bundles : [];
+        const byId = new Map(products.map((p) => [p.id, p]));
+        const renderedIds = new Set(cards.map((c) => c.id));
+
+        const candidates = bundles
+          .filter((b) => b && renderedIds.has(b.id) && Array.isArray(b.productIds))
+          .map((b) => {
+            const variantMembers = b.productIds
+              .map((pid) => byId.get(pid))
+              .filter(
+                (p) =>
+                  p &&
+                  p.variants &&
+                  Array.isArray(p.variants.options) &&
+                  p.variants.options.length > 0
+              )
+              .map((p) => ({
+                productId: p.id,
+                openOptionCount: p.variants.options.filter(
+                  (o) =>
+                    o &&
+                    o.soldOut !== true &&
+                    !(typeof o.stock === "number" && Number.isFinite(o.stock) && o.stock <= 0)
+                ).length
+              }));
+            return {
+              id: b.id,
+              name: b.name || b.id,
+              price: Number(b.price) || 0,
+              variantMembers
+            };
+          })
+          .filter((b) => b.variantMembers.some((m) => m.openOptionCount >= 2))
+          .sort((a, b) => b.variantMembers.length - a.variantMembers.length);
+
+        const targetBundle = candidates[0] || null;
+        return { cards, targetBundle };
+      });
+
+      const { cards, targetBundle } = discovery;
       check("the gift-set grid rendered cards at all", cards.length > 0, `${cards.length} cards`);
+      check(
+        "discovered a live gift set with variant-bearing member(s) having >=2 open options",
+        Boolean(targetBundle),
+        targetBundle
+          ? `${targetBundle.id} (${targetBundle.variantMembers.length} variant members)`
+          : "none found"
+      );
 
-      const pride = cards.find((c) => c.id === "pride-set");
-      check("the Pride Set card is on the page", Boolean(pride));
-      if (pride) {
-        check(
-          "Pride Set renders zero native <select> elements",
-          pride.nativeSelects === 0,
-          `selects=${pride.nativeSelects}`
-        );
-        check(
-          "Pride Set renders one picker per variant-bearing member (tee size + oil scent)",
-          pride.selects.length === 2,
-          `got ${pride.selects.length}`
-        );
-        check(
-          "every picker names the product it belongs to via a real <legend>",
-          pride.selects.every((s) => s.labelled)
-        );
-        check(
-          "every picker starts unselected, so nothing is chosen for the shopper",
-          pride.selects.every((s) => s.options.length > 0 && s.options.every((o) => !o.checked))
-        );
-      }
+      if (!targetBundle) {
+        await page.close();
+      } else {
+        const targetBundleId = targetBundle.id;
+        const expectedCartBundleId = `bundle-${targetBundleId}`;
+        const expectedPickerCount = targetBundle.variantMembers.length;
+        const targetMemberId = targetBundle.variantMembers[0].productId;
+        const targetCard = cards.find((c) => c.id === targetBundleId);
 
-      /* Sold-out member options must be disabled exactly as the PDP does.
-         No product currently IN a gift set has a sold-out option (tank-top's
-         S is the catalog's only one and it is not in a set), so asserting
-         over what happens to be there would be an .every() over an empty
-         array -- true of nothing. Mark one sold out in the live catalog,
-         re-render, and assert the renderer's actual behaviour. */
-      const soldOutProof = await page.evaluate(async () => {
-        const catalog = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
-        const tee = catalog.find((p) => p.id === "unisex-tshirt");
-        if (!tee || !tee.variants || !tee.variants.options.length) return { setup: false };
-        const target = tee.variants.options[0];
-        target.soldOut = true;
-        // Re-render the gift-set grid through the page's own filter path.
-        document.querySelector('#filterRow button[data-filter="all"]').click();
-        await new Promise((r) => setTimeout(r, 150));
-        document.querySelector('#filterRow button[data-filter="gift-sets"]').click();
-        await new Promise((r) => setTimeout(r, 200));
-        const field = document.querySelector(
-          '.bundle-card[data-bundle-id="pride-set"] .bundle-variant-field[data-product-id="unisex-tshirt"]'
-        );
-        const opt = field
-          ? Array.from(field.querySelectorAll(".bundle-variant-radio")).find(
-              (r) => r.value === target.label
+        check(`the ${targetBundle.name} card is on the page`, Boolean(targetCard));
+        if (targetCard) {
+          check(
+            `${targetBundle.name} renders zero native <select> elements`,
+            targetCard.nativeSelects === 0,
+            `selects=${targetCard.nativeSelects}`
+          );
+          check(
+            `${targetBundle.name} renders one picker per variant-bearing member (${expectedPickerCount})`,
+            targetCard.selects.length === expectedPickerCount,
+            `got ${targetCard.selects.length}, expected ${expectedPickerCount}`
+          );
+          check(
+            "every picker names the product it belongs to via a real <legend>",
+            targetCard.selects.every((s) => s.labelled)
+          );
+          check(
+            "every picker starts unselected, so nothing is chosen for the shopper",
+            targetCard.selects.every(
+              (s) => s.options.length > 0 && s.options.every((o) => !o.checked)
             )
-          : null;
-        const optLabel = opt ? opt.closest(".pdp-variant-option") : null;
-        const result = {
-          setup: true,
-          label: target.label,
-          found: Boolean(opt),
-          disabled: opt ? opt.disabled : null,
-          text: optLabel ? optLabel.textContent : ""
-        };
-        // Put the catalog back so later assertions see the real shop.
-        delete target.soldOut;
-        document.querySelector('#filterRow button[data-filter="all"]').click();
-        await new Promise((r) => setTimeout(r, 150));
-        document.querySelector('#filterRow button[data-filter="gift-sets"]').click();
-        await new Promise((r) => setTimeout(r, 200));
-        return result;
-      });
-      check("a sold-out member option could be set up for the test", soldOutProof.setup === true);
-      check(
-        "a sold-out member option still renders (honestly) in the picker",
-        soldOutProof.found === true
-      );
-      check(
-        "…but is disabled, so a gift set can never be bought in a sold-out size",
-        soldOutProof.disabled === true
-      );
-      check(
-        "…and says so on the option itself",
-        /sold out/i.test(soldOutProof.text || ""),
-        soldOutProof.text
-      );
+          );
+        }
 
-      const restoredPicker = await page.evaluate(() => {
-        const field = document.querySelector(
-          '.bundle-card[data-bundle-id="pride-set"] .bundle-variant-field[data-product-id="unisex-tshirt"]'
+        /* Sold-out member options must be disabled exactly as the PDP does.
+           Mark one option on the discovered variant-bearing member sold out in
+           the live catalog, re-render, and assert the renderer's actual behaviour. */
+        const soldOutProof = await page.evaluate(
+          async ({ bundleId, memberId }) => {
+            const catalog = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
+            const member = catalog.find((p) => p.id === memberId);
+            if (!member || !member.variants || !member.variants.options.length) {
+              return { setup: false };
+            }
+            const target =
+              member.variants.options.find((o) => o && !o.soldOut) || member.variants.options[0];
+            const prevSoldOut = target.soldOut;
+            target.soldOut = true;
+            // Re-render the gift-set grid through the page's own filter path.
+            document.querySelector('#filterRow button[data-filter="all"]').click();
+            await new Promise((r) => setTimeout(r, 150));
+            document.querySelector('#filterRow button[data-filter="gift-sets"]').click();
+            await new Promise((r) => setTimeout(r, 200));
+            const field = document.querySelector(
+              `.bundle-card[data-bundle-id="${bundleId}"] .bundle-variant-field[data-product-id="${memberId}"]`
+            );
+            const opt = field
+              ? Array.from(field.querySelectorAll(".bundle-variant-radio")).find(
+                  (r) => r.value === target.label
+                )
+              : null;
+            const optLabel = opt ? opt.closest(".pdp-variant-option") : null;
+            const result = {
+              setup: true,
+              label: target.label,
+              found: Boolean(opt),
+              disabled: opt ? opt.disabled : null,
+              text: optLabel ? optLabel.textContent : ""
+            };
+            // Put the catalog back so later assertions see the real shop.
+            if (prevSoldOut === undefined) {
+              delete target.soldOut;
+            } else {
+              target.soldOut = prevSoldOut;
+            }
+            document.querySelector('#filterRow button[data-filter="all"]').click();
+            await new Promise((r) => setTimeout(r, 150));
+            document.querySelector('#filterRow button[data-filter="gift-sets"]').click();
+            await new Promise((r) => setTimeout(r, 200));
+            return result;
+          },
+          { bundleId: targetBundleId, memberId: targetMemberId }
         );
-        return field
-          ? Array.from(field.querySelectorAll(".bundle-variant-radio")).filter(
+        check("a sold-out member option could be set up for the test", soldOutProof.setup === true);
+        check(
+          "a sold-out member option still renders (honestly) in the picker",
+          soldOutProof.found === true
+        );
+        check(
+          "…but is disabled, so a gift set can never be bought in a sold-out option",
+          soldOutProof.disabled === true
+        );
+        check(
+          "…and says so on the option itself",
+          /sold out/i.test(soldOutProof.text || ""),
+          soldOutProof.text
+        );
+
+        const restoredPicker = await page.evaluate(
+          ({ bundleId, memberId }) => {
+            const field = document.querySelector(
+              `.bundle-card[data-bundle-id="${bundleId}"] .bundle-variant-field[data-product-id="${memberId}"]`
+            );
+            return field
+              ? Array.from(field.querySelectorAll(".bundle-variant-radio")).filter(
+                  (r) => r.value && !r.disabled
+                ).length
+              : 0;
+          },
+          { bundleId: targetBundleId, memberId: targetMemberId }
+        );
+        check(
+          "the picker is back to fully selectable once the option is in stock again",
+          restoredPicker > 0,
+          `${restoredPicker} selectable options`
+        );
+
+        // Add Set is refused until every choice is made.
+        const refusal = await page.evaluate((bundleId) => {
+          const card = document.querySelector(`.bundle-card[data-bundle-id="${bundleId}"]`);
+          if (!card) return null;
+          card.querySelector(".bundle-add-btn").click();
+          const err = card.querySelector(".bundle-variant-error");
+          return {
+            cartCount: (window.YLCart && window.YLCart.count()) || 0,
+            errorShown: Boolean(err && !err.hidden && err.textContent.trim()),
+            errorText: err ? err.textContent.trim() : "",
+            hasMissingClass: Boolean(card.querySelector(".bundle-variant-field.is-missing")),
+            focusedIsRadio:
+              document.activeElement &&
+              document.activeElement.classList.contains("bundle-variant-radio")
+          };
+        }, targetBundleId);
+        check("clicking Add Set with nothing chosen was handled", refusal !== null);
+        if (refusal) {
+          check(
+            "…nothing was added to the cart",
+            refusal.cartCount === 0,
+            `count ${refusal.cartCount}`
+          );
+          check(
+            "…a visible message says which choice is missing",
+            refusal.errorShown,
+            refusal.errorText
+          );
+          check("…missing picker group is highlighted with .is-missing", refusal.hasMissingClass);
+          check(
+            "…and focus moved to the first available radio in the outstanding picker",
+            refusal.focusedIsRadio
+          );
+        }
+
+        // Choose every variant-bearing member, then add.
+        const added = await page.evaluate((bundleId) => {
+          const card = document.querySelector(`.bundle-card[data-bundle-id="${bundleId}"]`);
+          const fields = Array.from(card.querySelectorAll(".bundle-variant-field"));
+          const picks = {};
+          fields.forEach((field) => {
+            const first = Array.from(field.querySelectorAll(".bundle-variant-radio")).find(
               (r) => r.value && !r.disabled
-            ).length
-          : 0;
-      });
-      check(
-        "the picker is back to fully selectable once the option is in stock again",
-        restoredPicker > 0,
-        `${restoredPicker} selectable options`
-      );
+            );
+            first.click();
+            picks[field.getAttribute("data-product-id")] = first.value;
+          });
+          card.querySelector(".bundle-add-btn").click();
+          const items = (window.YLCart && window.YLCart.items()) || [];
+          return { picks, items, errorHidden: card.querySelector(".bundle-variant-error").hidden };
+        }, targetBundleId);
+        check("a fully-chosen gift set adds exactly one line", added.items.length === 1);
+        const line = added.items[0] || {};
+        check(
+          "…the line is the discovered bundle",
+          line.id === expectedCartBundleId,
+          String(line.id)
+        );
+        const storedPicks = line.bundleVariants || {};
+        const pickKeys = Object.keys(added.picks);
+        check(
+          "…and it carries the chosen option for every variant-bearing member",
+          pickKeys.length === expectedPickerCount &&
+            pickKeys.length === Object.keys(storedPicks).length &&
+            pickKeys.every((k) => storedPicks[k] === added.picks[k]),
+          JSON.stringify(storedPicks) + " vs " + JSON.stringify(added.picks)
+        );
+        check("…the refusal message cleared", added.errorHidden === true);
 
-      // Add Set is refused until every choice is made.
-      const refusal = await page.evaluate(() => {
-        const card = document.querySelector('.bundle-card[data-bundle-id="pride-set"]');
-        if (!card) return null;
-        card.querySelector(".bundle-add-btn").click();
-        const err = card.querySelector(".bundle-variant-error");
-        return {
-          cartCount: (window.YLCart && window.YLCart.count()) || 0,
-          errorShown: Boolean(err && !err.hidden && err.textContent.trim()),
-          errorText: err ? err.textContent.trim() : "",
-          hasMissingClass: Boolean(card.querySelector(".bundle-variant-field.is-missing")),
-          focusedIsRadio:
-            document.activeElement &&
-            document.activeElement.classList.contains("bundle-variant-radio")
-        };
-      });
-      check("clicking Add Set with nothing chosen was handled", refusal !== null);
-      if (refusal) {
-        check(
-          "…nothing was added to the cart",
-          refusal.cartCount === 0,
-          `count ${refusal.cartCount}`
-        );
-        check(
-          "…a visible message says which choice is missing",
-          refusal.errorShown,
-          refusal.errorText
-        );
-        check("…missing picker group is highlighted with .is-missing", refusal.hasMissingClass);
-        check(
-          "…and focus moved to the first available radio in the outstanding picker",
-          refusal.focusedIsRadio
-        );
-      }
+        // The drawer shows them.
+        await sleep(300);
+        const drawerText = await page.evaluate(() => {
+          const el = document.querySelector(".yl-cart-line-contents");
+          return el ? el.textContent.trim() : null;
+        });
+        check("the cart line shows the chosen options", Boolean(drawerText), String(drawerText));
+        if (drawerText) {
+          const values = Object.values(added.picks);
+          check(
+            "…naming every choice the shopper made",
+            values.every((v) => drawerText.includes(v)),
+            drawerText
+          );
+        }
 
-      // Choose both, then add.
-      const added = await page.evaluate(() => {
-        const card = document.querySelector('.bundle-card[data-bundle-id="pride-set"]');
-        const fields = Array.from(card.querySelectorAll(".bundle-variant-field"));
-        const picks = {};
-        fields.forEach((field) => {
-          const first = Array.from(field.querySelectorAll(".bundle-variant-radio")).find(
+        // The checkout payload carries them.
+        const payload = await page.evaluate(() => {
+          const items = (window.YLCart && window.YLCart.items()) || [];
+          return items.map((it) => ({
+            id: it.id,
+            qty: it.qty,
+            bundleVariants: it.bundleVariants
+          }));
+        });
+        check(
+          "the line the drawer will POST carries bundleVariants",
+          payload[0] &&
+            payload[0].bundleVariants &&
+            Object.keys(payload[0].bundleVariants).length > 0,
+          JSON.stringify(payload)
+        );
+
+        // Two different option combinations are two lines, not a qty of 2.
+        const twoLines = await page.evaluate((bundleId) => {
+          const card = document.querySelector(`.bundle-card[data-bundle-id="${bundleId}"]`);
+          const fields = Array.from(card.querySelectorAll(".bundle-variant-field"));
+          const multiField = fields.find(
+            (field) =>
+              Array.from(field.querySelectorAll(".bundle-variant-radio")).filter(
+                (r) => r.value && !r.disabled
+              ).length >= 2
+          );
+          if (!multiField) return { skipped: true };
+          const options = Array.from(multiField.querySelectorAll(".bundle-variant-radio")).filter(
             (r) => r.value && !r.disabled
           );
-          first.click();
-          picks[field.getAttribute("data-product-id")] = first.value;
+          options[1].click();
+          card.querySelector(".bundle-add-btn").click();
+          const items = (window.YLCart && window.YLCart.items()) || [];
+          return { count: items.length, qtys: items.map((i) => i.qty) };
+        }, targetBundleId);
+        if (twoLines.skipped) {
+          check(
+            "two different member choices stay separate lines",
+            false,
+            "no second option to pick"
+          );
+        } else {
+          check(
+            "two different member choices are two lines, not one line of qty 2",
+            twoLines.count === 2 && twoLines.qtys.every((q) => q === 1),
+            JSON.stringify(twoLines)
+          );
+        }
+
+        // The share link round-trips the choices.
+        const shared = await page.evaluate(() => {
+          const items = (window.YLCart && window.YLCart.items()) || [];
+          return {
+            url: window.YLCart.__shareForTest
+              ? window.YLCart.__shareForTest(items)
+              : (function () {
+                  const btn = document.querySelector(".yl-cart-share-btn");
+                  return btn ? "has-button" : "";
+                })(),
+            first: items[0]
+          };
         });
-        card.querySelector(".bundle-add-btn").click();
-        const items = (window.YLCart && window.YLCart.items()) || [];
-        return { picks, items, errorHidden: card.querySelector(".bundle-variant-error").hidden };
-      });
-      check("a fully-chosen gift set adds exactly one line", added.items.length === 1);
-      const line = added.items[0] || {};
-      check("…the line is the bundle", line.id === "bundle-pride-set", String(line.id));
-      const storedPicks = line.bundleVariants || {};
-      const pickKeys = Object.keys(added.picks);
-      check(
-        "…and it carries the chosen option for every variant-bearing member",
-        pickKeys.length > 0 &&
-          pickKeys.length === Object.keys(storedPicks).length &&
-          pickKeys.every((k) => storedPicks[k] === added.picks[k]),
-        JSON.stringify(storedPicks) + " vs " + JSON.stringify(added.picks)
-      );
-      check("…the refusal message cleared", added.errorHidden === true);
+        const shareParam = await page.evaluate(() => {
+          const items = (window.YLCart && window.YLCart.items()) || [];
+          return items
+            .map((it) => {
+              const parts = [it.id, it.qty];
+              if (it.bundleVariants) {
+                parts.push(
+                  "~" +
+                    Object.keys(it.bundleVariants)
+                      .map(
+                        (pid) =>
+                          encodeURIComponent(pid) + "=" + encodeURIComponent(it.bundleVariants[pid])
+                      )
+                      .join("|")
+                );
+              } else if (it.variantLabel) {
+                parts.push(it.variantLabel);
+              }
+              return parts.join(":");
+            })
+            .join(",");
+        });
+        check("a shareable cart string was built", Boolean(shareParam) && Boolean(shared.first));
 
-      // The drawer shows them.
-      await sleep(300);
-      const drawerText = await page.evaluate(() => {
-        const el = document.querySelector(".yl-cart-line-contents");
-        return el ? el.textContent.trim() : null;
-      });
-      check("the cart line shows the chosen options", Boolean(drawerText), String(drawerText));
-      if (drawerText) {
-        const values = Object.values(added.picks);
-        check(
-          "…naming every choice the shopper made",
-          values.every((v) => drawerText.includes(v)),
-          drawerText
+        const sharePage = await browser.newPage();
+        await sharePage.setViewport({ width: 1366, height: 900 });
+        await sharePage.goto(`${base}/shop.html?cart=${encodeURIComponent(shareParam)}`, {
+          waitUntil: "networkidle2"
+        });
+        await sleep(700);
+        const restored = await sharePage.evaluate(() =>
+          window.YLCart ? window.YLCart.items() : []
         );
+        check(
+          "opening the shared link rebuilds the gift-set lines",
+          restored.length === (twoLines.skipped ? 1 : 2),
+          `${restored.length} lines`
+        );
+        check(
+          "…with the member choices intact",
+          restored.every((it) => it.bundleVariants && Object.keys(it.bundleVariants).length > 0),
+          JSON.stringify(restored.map((r) => r.bundleVariants))
+        );
+        check(
+          "…and a real price, not $0.00",
+          restored.every((it) => Number(it.price) > 0),
+          JSON.stringify(restored.map((r) => r.price))
+        );
+        await sharePage.close();
+
+        // A stored line whose choice has since sold out is dropped, the same way
+        // a variant line is.
+        const sanitised = await page.evaluate(
+          ({ cartBundleId, bundleName, bundlePrice, memberId, validPicks }) => {
+            const staleVariants = Object.assign({}, validPicks, {
+              [memberId]: "XXXL-does-not-exist"
+            });
+            const raw = {
+              version: 1,
+              items: [
+                {
+                  id: cartBundleId,
+                  name: bundleName,
+                  price: bundlePrice || 1,
+                  qty: 1,
+                  bundleVariants: staleVariants
+                }
+              ]
+            };
+            localStorage.setItem("yl-cart-v1", JSON.stringify(raw));
+            return true;
+          },
+          {
+            cartBundleId: expectedCartBundleId,
+            bundleName: targetBundle.name,
+            bundlePrice: targetBundle.price,
+            memberId: targetMemberId,
+            validPicks: added.picks
+          }
+        );
+        check("a stale gift-set line was planted in storage", sanitised === true);
+        const afterReload = await page.evaluate(() => location.reload());
+        void afterReload;
+        await page.waitForFunction(() => Boolean(window.YLCart), { timeout: 10000 });
+        await sleep(400);
+        const keptItems = await page.evaluate(() => window.YLCart.items());
+        check(
+          "a gift-set line whose member option no longer exists is dropped on load",
+          keptItems.length === 0,
+          JSON.stringify(keptItems)
+        );
+
+        await page.close();
       }
-
-      // The checkout payload carries them.
-      const payload = await page.evaluate(() => {
-        const items = (window.YLCart && window.YLCart.items()) || [];
-        // toCheckoutPayload is not on the public surface; assert the shape the
-        // drawer will POST by reading what checkout() sends.
-        return items.map((it) => ({ id: it.id, qty: it.qty, bundleVariants: it.bundleVariants }));
-      });
-      check(
-        "the line the drawer will POST carries bundleVariants",
-        payload[0] &&
-          payload[0].bundleVariants &&
-          Object.keys(payload[0].bundleVariants).length > 0,
-        JSON.stringify(payload)
-      );
-
-      // Two different size/scent combinations are two lines, not a qty of 2.
-      const twoLines = await page.evaluate(() => {
-        const card = document.querySelector('.bundle-card[data-bundle-id="pride-set"]');
-        const fields = Array.from(card.querySelectorAll(".bundle-variant-field"));
-        const sizeField = fields[0];
-        const options = Array.from(sizeField.querySelectorAll(".bundle-variant-radio")).filter(
-          (r) => r.value && !r.disabled
-        );
-        if (options.length < 2) return { skipped: true };
-        options[1].click();
-        card.querySelector(".bundle-add-btn").click();
-        const items = (window.YLCart && window.YLCart.items()) || [];
-        return { count: items.length, qtys: items.map((i) => i.qty) };
-      });
-      if (twoLines.skipped) {
-        check(
-          "two different member choices stay separate lines",
-          false,
-          "no second option to pick"
-        );
-      } else {
-        check(
-          "two different member choices are two lines, not one line of qty 2",
-          twoLines.count === 2 && twoLines.qtys.every((q) => q === 1),
-          JSON.stringify(twoLines)
-        );
-      }
-
-      // The share link round-trips the choices.
-      const shared = await page.evaluate(() => {
-        const items = (window.YLCart && window.YLCart.items()) || [];
-        return {
-          url: window.YLCart.__shareForTest
-            ? window.YLCart.__shareForTest(items)
-            : (function () {
-                const btn = document.querySelector(".yl-cart-share-btn");
-                return btn ? "has-button" : "";
-              })(),
-          first: items[0]
-        };
-      });
-      // generateShareCartUrl is exported for Node; in the browser the drawer's
-      // own button builds it. Assert the round trip through the real query
-      // parameter instead, which is what a shopper actually pastes.
-      const shareParam = await page.evaluate(() => {
-        const items = (window.YLCart && window.YLCart.items()) || [];
-        return items
-          .map((it) => {
-            const parts = [it.id, it.qty];
-            if (it.bundleVariants) {
-              parts.push(
-                "~" +
-                  Object.keys(it.bundleVariants)
-                    .map(
-                      (pid) =>
-                        encodeURIComponent(pid) + "=" + encodeURIComponent(it.bundleVariants[pid])
-                    )
-                    .join("|")
-              );
-            } else if (it.variantLabel) {
-              parts.push(it.variantLabel);
-            }
-            return parts.join(":");
-          })
-          .join(",");
-      });
-      check("a shareable cart string was built", Boolean(shareParam) && Boolean(shared.first));
-
-      const sharePage = await browser.newPage();
-      await sharePage.setViewport({ width: 1366, height: 900 });
-      await sharePage.goto(`${base}/shop.html?cart=${encodeURIComponent(shareParam)}`, {
-        waitUntil: "networkidle2"
-      });
-      await sleep(700);
-      const restored = await sharePage.evaluate(() => (window.YLCart ? window.YLCart.items() : []));
-      check(
-        "opening the shared link rebuilds the gift-set lines",
-        restored.length === (twoLines.skipped ? 1 : 2),
-        `${restored.length} lines`
-      );
-      check(
-        "…with the member choices intact",
-        restored.every((it) => it.bundleVariants && Object.keys(it.bundleVariants).length > 0),
-        JSON.stringify(restored.map((r) => r.bundleVariants))
-      );
-      check(
-        "…and a real price, not $0.00",
-        restored.every((it) => Number(it.price) > 0),
-        JSON.stringify(restored.map((r) => r.price))
-      );
-      await sharePage.close();
-
-      // A stored line whose choice has since sold out is dropped, the same way
-      // a variant line is.
-      const sanitised = await page.evaluate(() => {
-        const raw = {
-          version: 1,
-          items: [
-            {
-              id: "bundle-pride-set",
-              name: "Y'all Means All Pride Set",
-              price: 45,
-              qty: 1,
-              bundleVariants: { "unisex-tshirt": "XXXL-does-not-exist", "shimmer-oil": "Seduction" }
-            }
-          ]
-        };
-        localStorage.setItem("yl-cart-v1", JSON.stringify(raw));
-        return true;
-      });
-      check("a stale gift-set line was planted in storage", sanitised === true);
-      const afterReload = await page.evaluate(() => location.reload());
-      void afterReload;
-      await page.waitForFunction(() => Boolean(window.YLCart), { timeout: 10000 });
-      await sleep(400);
-      const keptItems = await page.evaluate(() => window.YLCart.items());
-      check(
-        "a gift-set line whose member option no longer exists is dropped on load",
-        keptItems.length === 0,
-        JSON.stringify(keptItems)
-      );
-
-      await page.close();
     }
 
     /* ================================================================== H1 */
@@ -428,22 +514,40 @@ async function run() {
       await page.evaluate(() => {
         try {
           localStorage.clear();
-        } catch (e) {
+        } catch {
           /* private mode */
         }
       });
       await page.goto(`${base}/shop.html`, { waitUntil: "networkidle2" });
       await page.waitForFunction(() => Boolean(window.YLCart), { timeout: 10000 });
 
-      await page.evaluate(() => {
+      const seededUndo = await page.evaluate(() => {
+        const products = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
+        const buyable = products.filter(
+          (p) =>
+            p &&
+            !p.comingSoon &&
+            p.inStock !== false &&
+            p.category !== "gift-cards" &&
+            !(typeof p.stock === "number" && p.stock <= 0) &&
+            (!p.variants || !p.variants.options || !p.variants.options.length)
+        );
+        if (buyable.length < 2) return false;
         window.YLCart.addItem({
-          id: "miracle-balm",
-          name: "Y'allternative Miracle Balm",
-          price: 12,
+          id: buyable[0].id,
+          name: buyable[0].name,
+          price: Number(buyable[0].price),
           qty: 1
         });
-        window.YLCart.addItem({ id: "sleep-salve", name: "Sleep Salve", price: 18, qty: 1 });
+        window.YLCart.addItem({
+          id: buyable[1].id,
+          name: buyable[1].name,
+          price: Number(buyable[1].price),
+          qty: 1
+        });
+        return true;
       });
+      check(`[${vp.name}] discovered two live buyable products for Undo`, seededUndo);
       await sleep(300);
 
       const before = await page.evaluate(() => window.YLCart.count());
@@ -466,8 +570,6 @@ async function run() {
         check(`[${vp.name}] the Undo button rendered`, removed.undoBtn);
       }
 
-      // The real click: this is the one that used to do nothing, because the
-      // listener was bound to .yl-cart-items and the button lives in the foot.
       const undone = await page.evaluate(() => {
         const inItems = document.querySelector(".yl-cart-items .yl-cart-undo-btn");
         const btn = document.querySelector(".yl-cart-undo-btn");
@@ -497,12 +599,7 @@ async function run() {
         );
       }
 
-      // Removing the LAST line used to clear the footer along with the notice,
-      // so the one shopper who most needed Undo (their whole cart, one tap)
-      // never got it. Verified live on 2026-09-02 right after H1 shipped.
       const lastLine = await page.evaluate(async () => {
-        // One at a time: each removal re-renders the drawer, so a button
-        // grabbed before the previous click is detached by the time it runs.
         for (let guard = 0; guard < 5; guard++) {
           const btn = document.querySelector('.yl-cart-remove[data-cart-action="remove"]');
           if (!btn) break;
@@ -548,7 +645,7 @@ async function run() {
       await page.evaluate(() => {
         try {
           localStorage.clear();
-        } catch (e) {
+        } catch {
           /* private mode */
         }
       });
@@ -556,22 +653,37 @@ async function run() {
       await page.waitForFunction(() => Boolean(window.YLCart), { timeout: 10000 });
 
       const boxedNames = await page.evaluate(() => {
-        const ids = ["frankincense-salve", "miracle-balm", "sleep-salve"];
-        const catalog = (window.YL_PRODUCTS && window.YL_PRODUCTS.products) || [];
+        const catalog = window.YL_PRODUCTS || {};
+        const products = catalog.products || [];
+        const boxCfg = (catalog.shop && catalog.shop.customBox) || {};
+        const eligibleCats = Array.isArray(boxCfg.eligibleCategories)
+          ? boxCfg.eligibleCategories
+          : [];
+        const minItems = Number(boxCfg.minItems) || 3;
+        const discountPct = Number(boxCfg.discountPercent) || 10;
+        const eligible = products.filter(
+          (p) =>
+            p &&
+            !p.comingSoon &&
+            p.inStock !== false &&
+            !(typeof p.stock === "number" && p.stock <= 0) &&
+            (!eligibleCats.length || eligibleCats.includes(p.category))
+        );
+        const chosen = eligible.slice(0, minItems);
+        const ids = chosen.map((p) => p.id);
         const choices = {};
-        ids.forEach((id) => {
-          const p = catalog.find((x) => x.id === id);
+        let subtotal = 0;
+        chosen.forEach((p) => {
           const open =
-            p && p.variants && Array.isArray(p.variants.options)
-              ? p.variants.options.filter((o) => !o.soldOut)
+            p.variants && Array.isArray(p.variants.options)
+              ? p.variants.options.filter((o) => o && !o.soldOut)
               : [];
-          if (open.length) choices[id] = open[0].label;
+          if (open.length) choices[p.id] = open[0].label;
+          subtotal += Number(p.price) || 0;
         });
-        window.YLCart.addCustomBox({ productIds: ids, choices, price: 43.18 });
-        return ids.map((id) => {
-          const p = catalog.find((x) => x.id === id);
-          return p ? p.name : id;
-        });
+        const boxPrice = Math.round(subtotal * (1 - discountPct / 100) * 100) / 100;
+        window.YLCart.addCustomBox({ productIds: ids, choices, price: boxPrice });
+        return chosen.map((p) => p.name);
       });
       await page.waitForSelector(".yl-cart-line-contents", { timeout: 5000 }).catch(() => {});
       const boxed = await page.evaluate((names) => {
@@ -585,7 +697,7 @@ async function run() {
       if (boxed.text) {
         check(
           "…naming every product in the box",
-          boxed.names.every((n) => boxed.text.includes(n)),
+          boxed.names.length > 0 && boxed.names.every((n) => boxed.text.includes(n)),
           boxed.text
         );
       }
@@ -595,40 +707,84 @@ async function run() {
         window.YLCart.clear();
         const catalog = window.YL_PRODUCTS || {};
         const products = catalog.products || [];
-        const pride = (catalog.bundles || []).find((b) => b && b.id === "pride-set");
+        const byId = new Map(products.map((p) => [p.id, p]));
+        const bundles = catalog.bundles || [];
+        const targetBundle = bundles.find(
+          (b) =>
+            b &&
+            Array.isArray(b.productIds) &&
+            b.productIds.every((pid) => {
+              const p = byId.get(pid);
+              return (
+                p &&
+                !p.comingSoon &&
+                p.inStock !== false &&
+                !(typeof p.stock === "number" && p.stock <= 0)
+              );
+            }) &&
+            b.productIds.some((pid) => {
+              const p = byId.get(pid);
+              return (
+                p &&
+                p.variants &&
+                Array.isArray(p.variants.options) &&
+                p.variants.options.some((o) => o && !o.soldOut)
+              );
+            })
+        );
+        if (!targetBundle) return { found: false };
         const setChoices = {};
-        if (pride && Array.isArray(pride.productIds)) {
-          pride.productIds.forEach((pid) => {
-            const p = products.find((x) => x && x.id === pid);
-            const open =
-              p && p.variants && Array.isArray(p.variants.options)
-                ? p.variants.options.find((o) => o && !o.soldOut)
-                : null;
-            if (open) setChoices[pid] = open.label;
-          });
-        }
-        const boxIds = ["frankincense-salve", "miracle-balm", "sleep-salve"];
-        const boxChoices = {};
-        boxIds.forEach((pid) => {
-          const p = products.find((x) => x && x.id === pid);
+        targetBundle.productIds.forEach((pid) => {
+          const p = byId.get(pid);
           const open =
             p && p.variants && Array.isArray(p.variants.options)
               ? p.variants.options.find((o) => o && !o.soldOut)
               : null;
-          if (open) boxChoices[pid] = open.label;
+          if (open) setChoices[pid] = open.label;
         });
+
+        const boxCfg = (catalog.shop && catalog.shop.customBox) || {};
+        const eligibleCats = Array.isArray(boxCfg.eligibleCategories)
+          ? boxCfg.eligibleCategories
+          : [];
+        const minItems = Number(boxCfg.minItems) || 3;
+        const discountPct = Number(boxCfg.discountPercent) || 10;
+        const boxProds = products
+          .filter(
+            (p) =>
+              p &&
+              !p.comingSoon &&
+              p.inStock !== false &&
+              !(typeof p.stock === "number" && p.stock <= 0) &&
+              (!eligibleCats.length || eligibleCats.includes(p.category))
+          )
+          .slice(0, minItems);
+        const boxIds = boxProds.map((p) => p.id);
+        const boxChoices = {};
+        let boxSubtotal = 0;
+        boxProds.forEach((p) => {
+          const open =
+            p.variants && Array.isArray(p.variants.options)
+              ? p.variants.options.find((o) => o && !o.soldOut)
+              : null;
+          if (open) boxChoices[p.id] = open.label;
+          boxSubtotal += Number(p.price) || 0;
+        });
+        const boxPrice = Math.round(boxSubtotal * (1 - discountPct / 100) * 100) / 100;
+        const bundleCartId = `bundle-${targetBundle.id}`;
+
         window.YLCart.addItems([
           {
-            id: "bundle-pride-set",
-            name: (pride && pride.name) || "Y'all Means All Pride Set",
-            price: (pride && pride.price) || 45,
+            id: bundleCartId,
+            name: targetBundle.name || targetBundle.id,
+            price: Number(targetBundle.price) || 1,
             qty: 1,
             bundleVariants: setChoices
           },
           {
             id: "custom-box",
-            name: "Build-Your-Own Box (3 items)",
-            price: 43.18,
+            name: `Build-Your-Own Box (${boxIds.length} items)`,
+            price: boxPrice,
             qty: 1,
             boxProductIds: boxIds,
             ...(Object.keys(boxChoices).length ? { bundleVariants: boxChoices } : {})
@@ -636,50 +792,55 @@ async function run() {
         ]);
         const items = window.YLCart.items();
         return {
+          found: true,
+          bundleCartId,
           items,
           setChoices,
           boxIds,
           boxChoices
         };
       });
-      const sortObj = (obj) =>
-        Object.fromEntries(
-          Object.keys(obj || {})
-            .sort()
-            .map((k) => [k, obj[k]])
+      check("discovered live bundle & box subjects for YLCart.addItems", bulkHydrated.found);
+      if (bulkHydrated.found) {
+        const sortObj = (obj) =>
+          Object.fromEntries(
+            Object.keys(obj || {})
+              .sort()
+              .map((k) => [k, obj[k]])
+          );
+        const addedSet = bulkHydrated.items.find((i) => i.id === bulkHydrated.bundleCartId);
+        const addedBox = bulkHydrated.items.find((i) => i.id === "custom-box");
+        check(
+          `YLCart.addItems hydrates ${bulkHydrated.bundleCartId} with bundleVariants`,
+          Boolean(
+            addedSet &&
+            JSON.stringify(sortObj(addedSet.bundleVariants)) ===
+              JSON.stringify(sortObj(bulkHydrated.setChoices))
+          ),
+          JSON.stringify(addedSet)
         );
-      const addedSet = bulkHydrated.items.find((i) => i.id === "bundle-pride-set");
-      const addedBox = bulkHydrated.items.find((i) => i.id === "custom-box");
-      check(
-        "YLCart.addItems hydrates bundle-pride-set with bundleVariants",
-        Boolean(
-          addedSet &&
-          JSON.stringify(sortObj(addedSet.bundleVariants)) ===
-            JSON.stringify(sortObj(bulkHydrated.setChoices))
-        ),
-        JSON.stringify(addedSet)
-      );
-      check(
-        "YLCart.addItems hydrates custom-box with boxProductIds and bundleVariants",
-        Boolean(
-          addedBox &&
-          JSON.stringify(addedBox.boxProductIds) === JSON.stringify(bulkHydrated.boxIds) &&
-          (!Object.keys(bulkHydrated.boxChoices).length ||
-            JSON.stringify(sortObj(addedBox.bundleVariants)) ===
-              JSON.stringify(sortObj(bulkHydrated.boxChoices)))
-        ),
-        JSON.stringify(addedBox)
-      );
-      await page.reload({ waitUntil: "networkidle2" });
-      await page.waitForFunction(() => Boolean(window.YLCart), { timeout: 10000 });
-      const persistedBulk = await page.evaluate(() => window.YLCart.items());
-      check(
-        "addItems-hydrated gift set and custom box survive reload (sanitizeStoredItems)",
-        persistedBulk.length === 2 &&
-          persistedBulk.some((i) => i.id === "bundle-pride-set") &&
-          persistedBulk.some((i) => i.id === "custom-box"),
-        JSON.stringify(persistedBulk)
-      );
+        check(
+          "YLCart.addItems hydrates custom-box with boxProductIds and bundleVariants",
+          Boolean(
+            addedBox &&
+            JSON.stringify(addedBox.boxProductIds) === JSON.stringify(bulkHydrated.boxIds) &&
+            (!Object.keys(bulkHydrated.boxChoices).length ||
+              JSON.stringify(sortObj(addedBox.bundleVariants)) ===
+                JSON.stringify(sortObj(bulkHydrated.boxChoices)))
+          ),
+          JSON.stringify(addedBox)
+        );
+        await page.reload({ waitUntil: "networkidle2" });
+        await page.waitForFunction(() => Boolean(window.YLCart), { timeout: 10000 });
+        const persistedBulk = await page.evaluate(() => window.YLCart.items());
+        check(
+          "addItems-hydrated gift set and custom box survive reload (sanitizeStoredItems)",
+          persistedBulk.length === 2 &&
+            persistedBulk.some((i) => i.id === bulkHydrated.bundleCartId) &&
+            persistedBulk.some((i) => i.id === "custom-box"),
+          JSON.stringify(persistedBulk)
+        );
+      }
       await page.close();
     }
   } finally {

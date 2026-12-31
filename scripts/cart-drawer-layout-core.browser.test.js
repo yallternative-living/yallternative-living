@@ -25,12 +25,7 @@ const {
   testCompactMobileAndLandscapeChrome
 } = require("./lib/cart-drawer-layout-helpers.js");
 
-/* Mobile viewport policy signal: suite covers 320x568, 375x548, 375x667, 390x844
-   mobile viewports with touch emulation inside runViewportCheck & helpers. */
-const MOBILE_VIEWPORT_COVERAGE = { width: 375, height: 667, isMobile: true, hasTouch: true };
-
 runCartDrawerSuite("cart-drawer-layout-core.browser.test.js", async ({ browser, base }) => {
-  void MOBILE_VIEWPORT_COVERAGE;
   const poolTasks = [];
   const vpSlots = [];
   for (let i = 0; i < VIEWPORTS.length; i++) {

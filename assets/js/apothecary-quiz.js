@@ -484,7 +484,7 @@
         var allItems = catalog.concat(
           bundles.map((b) => {
             var short = (b.productIds || []).some((id) => isOff(pMap.get(id)));
-            return Object.assign({}, b, { isBundle: true, stock: short ? 0 : undefined });
+            return Object.assign({}, b, short ? { isBundle: true, stock: 0 } : { isBundle: true });
           })
         );
         if (!allItems.length) return;
@@ -504,7 +504,9 @@
         if (quizParam) qh.syncQuizUrl?.(quizParam);
 
         var exclLabelList = allergenLabels(excl);
-        var safetyBarHtml = qh.buildSafetyBarHtml?.(exclLabelList, CHECK_SVG, attrEsc) || "";
+        var quizI18n = { i18nTr: tr, i18nTplAttr, i18nVarsAttr };
+        var safetyBarHtml =
+          qh.buildSafetyBarHtml?.(exclLabelList, CHECK_SVG, attrEsc, quizI18n) || "";
 
         var goToAllergenStep = () => {
           var aIdx = allergenStepIdx();
@@ -522,7 +524,8 @@
 
         if (results && noMatches) {
           activeRoutineUpdater = null;
-          results.innerHTML = qh.buildEmptyStateHtml?.(safetyBarHtml, exclLabelList, attrEsc) || "";
+          results.innerHTML =
+            qh.buildEmptyStateHtml?.(safetyBarHtml, exclLabelList, attrEsc, quizI18n) || "";
           results.style.display = "block";
           var emptyLang = root.YL_TRANSLATOR?.getCurrentLanguage?.();
           if (emptyLang && emptyLang !== "en")
@@ -746,11 +749,30 @@
         showQuizResults();
       };
 
-      onLang?.(() => {
+      onLang?.((e) => {
         if (!results || results.style.display !== "block") return;
+        var lang = e?.detail?.lang || root.YL_TRANSLATOR?.getCurrentLanguage?.();
+        if (lang && root.YL_TRANSLATOR?.translateTree) {
+          root.YL_TRANSLATOR.translateTree(results, lang);
+          return;
+        }
         qsa(results, "[data-i18n]").forEach((el) => {
           var key = el.getAttribute("data-i18n");
           if (key) el.textContent = tr(key, null, el.textContent);
+        });
+        qsa(results, "[data-i18n-tpl]").forEach((el) => {
+          var tplKey = el.getAttribute("data-i18n-tpl");
+          if (!tplKey) return;
+          var vars = null;
+          var rawVars = el.getAttribute("data-i18n-vars");
+          if (rawVars) {
+            try {
+              vars = JSON.parse(rawVars);
+            } catch {
+              vars = null;
+            }
+          }
+          el.textContent = tr(tplKey, vars, el.textContent);
         });
       });
 

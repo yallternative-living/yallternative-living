@@ -149,6 +149,7 @@ async function withMocks(fn, options = {}) {
     if (u.includes("api.stripe.com")) return jsonRes({});
     if (u.includes("api.resend.com")) {
       calls.resend.push({ message: JSON.parse(body), headers: (opts && opts.headers) || {} });
+      if (typeof options.resendStatus === "number") return jsonRes({}, options.resendStatus);
       if (options.resendFails) return jsonRes({}, 500);
       return jsonRes({ id: "email_1" });
     }
@@ -2883,7 +2884,9 @@ async function testInlineOrderCodeFlow() {
   const routes = await import("../workers/routes/orders.js");
   const { verifyToken } = await import("../workers/state/magic-link.js");
   const { recordOrderRow } = await import("../workers/state/orders.js");
-  const { hashEmail, recordOrder, suppressEmail } = await import("../workers/state/retention.js");
+  const { hashEmail, recordOrder, suppressEmail, canonicalEmailForDedupe } =
+    await import("../workers/state/retention.js");
+  const { saveReferralCode } = await import("../workers/state/referrals.js");
   const env = await makeEnv();
 
   await recordOrderRow(env.STATE_DB, {
@@ -3229,6 +3232,122 @@ async function testInlineOrderCodeFlow() {
       k.startsWith("86400:10:orders-auth:d:")
     ),
     "request-code: shared daily per-address counter was consulted"
+  );
+
+  // Referral-only Gmail alias shopper (dots + plus tag) finds referral_codes via canonical_email,
+  // sends OTP, verifies into a Bearer session, and can call POST /api/referral
+  const gmailAlias = "j.doe+shop@gmail.com";
+  const gmailCanonical = canonicalEmailForDedupe(gmailAlias);
+  const gmailCanonicalHash = await hashEmail(gmailCanonical);
+  const gmailNormalizedHash = await hashEmail(gmailAlias);
+  await saveReferralCode(env.STATE_DB, {
+    canonicalEmail: gmailCanonical,
+    email: gmailAlias,
+    emailHash: gmailCanonicalHash,
+    code: "YALLGMAIL1",
+    promoId: "promo_gmail_alias_1"
+  });
+  let gmailCode = "";
+  await withMocks(async (calls) => {
+    const out = await routes.sendOrderCode(env, gmailAlias, gmailNormalizedHash);
+    eq(out.sent, true, "sendOrderCode: referral-only Gmail alias returns sent: true");
+    eq(calls.resend.length, 1, "sendOrderCode: referral-only Gmail alias sends 1 code email");
+    gmailCode = /\b(\d{6})\b/.exec(calls.resend[0].message.text)[1];
+  });
+  const gmailVerifyRes = await worker.fetch(
+    post(
+      "/api/orders/verify-code",
+      { email: gmailAlias, code: gmailCode },
+      { "X-Forwarded-For": "198.51.100.111" }
+    ),
+    env,
+    collectingCtx()
+  );
+  eq(gmailVerifyRes.status, 200, "verify-code: referral-only Gmail alias verifies with 200");
+  const gmailSess = (await gmailVerifyRes.json()).sessionToken;
+  assert(
+    typeof gmailSess === "string" && gmailSess.length > 20,
+    "verify-code: referral-only Gmail alias receives Bearer sessionToken"
+  );
+  await withMocks(async () => {
+    const refRes = await worker.fetch(
+      post("/api/referral", {}, { Authorization: `Bearer ${gmailSess}` }),
+      env,
+      collectingCtx()
+    );
+    eq(refRes.status, 200, "POST /api/referral: referral-only Gmail alias Bearer returns 200");
+    const refJson = await refRes.json();
+    eq(refJson.code, "YALLGMAIL1", "POST /api/referral returns existing Gmail alias referral code");
+  });
+
+  // Active OTP preservation: Resend 503 or 429 must not overwrite an existing unexpired code_hash
+  let preservedCode = "";
+  await withMocks(async (calls) => {
+    const first = await routes.sendOrderCode(env, "coder@example.com", coderHash);
+    eq(first.sent, true, "sendOrderCode: initial code send succeeds");
+    preservedCode = /\b(\d{6})\b/.exec(calls.resend[0].message.text)[1];
+  });
+  const rowBeforeOutage = await env.STATE_DB.prepare(
+    "SELECT code_hash FROM order_auth_codes WHERE email_hash = ?"
+  )
+    .bind(coderHash)
+    .first();
+  assert(
+    Boolean(rowBeforeOutage && rowBeforeOutage.code_hash),
+    "order_auth_codes stores code_hash after Resend 200"
+  );
+
+  await withMocks(
+    async () => {
+      const outage503 = await routes.sendOrderCode(env, "coder@example.com", coderHash);
+      eq(outage503.sent, false, "sendOrderCode: Resend 503 returns sent: false");
+      eq(outage503.reason, "resend-refused", "sendOrderCode: Resend 503 reports resend-refused");
+    },
+    { resendStatus: 503 }
+  );
+  const rowAfter503 = await env.STATE_DB.prepare(
+    "SELECT code_hash FROM order_auth_codes WHERE email_hash = ?"
+  )
+    .bind(coderHash)
+    .first();
+  eq(
+    rowAfter503 && rowAfter503.code_hash,
+    rowBeforeOutage.code_hash,
+    "Resend 503 leaves existing code_hash in order_auth_codes untouched"
+  );
+
+  await withMocks(
+    async () => {
+      const outage429 = await routes.sendOrderCode(env, "coder@example.com", coderHash);
+      eq(outage429.sent, false, "sendOrderCode: Resend 429 returns sent: false");
+      eq(outage429.reason, "resend-refused", "sendOrderCode: Resend 429 reports resend-refused");
+    },
+    { resendStatus: 429 }
+  );
+  const rowAfter429 = await env.STATE_DB.prepare(
+    "SELECT code_hash FROM order_auth_codes WHERE email_hash = ?"
+  )
+    .bind(coderHash)
+    .first();
+  eq(
+    rowAfter429 && rowAfter429.code_hash,
+    rowBeforeOutage.code_hash,
+    "Resend 429 leaves existing code_hash in order_auth_codes untouched"
+  );
+
+  const preservedVerify = await worker.fetch(
+    post(
+      "/api/orders/verify-code",
+      { email: "coder@example.com", code: preservedCode },
+      { "X-Forwarded-For": "198.51.100.112" }
+    ),
+    env,
+    collectingCtx()
+  );
+  eq(
+    preservedVerify.status,
+    200,
+    "verify-code: prior valid OTP remains verifiable after Resend 503 and 429 failures"
   );
 }
 
