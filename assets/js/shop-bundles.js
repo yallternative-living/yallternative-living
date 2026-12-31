@@ -345,11 +345,36 @@
       bundleUtils.bindBundleCardInteractions(document, bundleDeps);
     }
 
+    var deferredObserver = null;
+    var deferredHashHandler = null;
+    var deferredTemplate = null;
+    var deferredData = null;
+
+    function teardownDeferredHydration() {
+      if (deferredObserver) {
+        if (typeof deferredObserver.disconnect === "function") {
+          deferredObserver.disconnect();
+        }
+        deferredObserver = null;
+      }
+      if (
+        deferredHashHandler &&
+        typeof window !== "undefined" &&
+        typeof window.removeEventListener === "function"
+      ) {
+        window.removeEventListener("hashchange", deferredHashHandler);
+      }
+      deferredHashHandler = null;
+      deferredTemplate = null;
+      deferredData = null;
+    }
+
     function renderBundles(data, query, concern, scent, tags, excludeAllergens, price, inStock) {
       var bundlesList = byId("bundlesList");
       var bundlesSection = qs(".bundles-section");
       if (!bundlesList) return;
-      if (!data.bundles || !data.bundles.length) {
+      if (!data || !data.bundles || !data.bundles.length) {
+        teardownDeferredHydration();
         bundlesList.innerHTML = "";
         bundlesList.removeAttribute("data-yl-bundles");
         if (bundlesSection) bundlesSection.style.display = "none";
@@ -371,30 +396,40 @@
         window.YL_UTILS?.observeNear
       ) {
         if (bundlesSection) bundlesSection.style.display = "";
-        if (!tpl._o) {
-          var hydrateBundles = () => {
-            if (bundlesSection && bundlesSection.style.display === "none") return;
-            if (tpl._o) tpl._o.disconnect();
-            tpl.remove();
-            renderBundles(data);
+        if (deferredTemplate === tpl) {
+          deferredData = data;
+          return;
+        }
+        teardownDeferredHydration();
+        deferredTemplate = tpl;
+        deferredData = data;
+        var hydrated = false;
+        var hydrateBundles = () => {
+          if (hydrated || deferredTemplate !== tpl) return;
+          if (bundlesSection && bundlesSection.style.display === "none") return;
+          hydrated = true;
+          var nextData = deferredData;
+          teardownDeferredHydration();
+          tpl.remove();
+          renderBundles(nextData);
+        };
+        if (typeof window.addEventListener === "function") {
+          deferredHashHandler = () => {
+            if (/^#(?:gift-sets|(?:set|bundle)-)/.test(window.location?.hash || "")) {
+              hydrateBundles();
+            }
           };
-          tpl._o = window.YL_UTILS.observeNear(bundlesSection || bundlesList, hydrateBundles);
-          if (!tpl._h && typeof window.addEventListener === "function") {
-            tpl._h = () => {
-              if (/^#(?:gift-sets|(?:set|bundle)-)/.test(window.location?.hash || "")) {
-                hydrateBundles();
-                window.removeEventListener("hashchange", tpl._h);
-              }
-            };
-            window.addEventListener("hashchange", tpl._h);
-          }
+          window.addEventListener("hashchange", deferredHashHandler);
+        }
+        var obs = window.YL_UTILS.observeNear(bundlesSection || bundlesList, hydrateBundles);
+        if (hydrated) {
+          if (obs && typeof obs.disconnect === "function") obs.disconnect();
+        } else {
+          deferredObserver = obs || null;
         }
         return;
       }
-      if (tpl?._o) tpl._o.disconnect();
-      if (tpl?._h && typeof window.removeEventListener === "function") {
-        window.removeEventListener("hashchange", tpl._h);
-      }
+      teardownDeferredHydration();
       var pMap = getProductMap();
       var filteredBundles = filterBundlesList(
         data.bundles,

@@ -293,6 +293,27 @@ async function run() {
       "renders status bar with escaped labels, icon, and Edit sensitivities button",
       bar
     );
+    assert(
+      bar.includes('data-i18n-tpl="tpl.quizSafe"') &&
+        bar.includes("data-i18n-vars=") &&
+        bar.includes('data-i18n="quiz.editAllergens"') &&
+        bar.includes("<svg/><span "),
+      "attaches data-i18n-tpl, data-i18n-vars, and data-i18n while keeping SVG icon outside translated span",
+      bar
+    );
+    const customBar = qh.buildSafetyBarHtml(["<img src=x>", "Beeswax"], "<svg/>", attrEsc, {
+      i18nTr: (k, _v, fb) => (k === "quiz.editAllergens" ? "Editar sensibilidades" : fb),
+      i18nVarsAttr: (v) => attrEsc(JSON.stringify(v)),
+      i18nTplAttr: (k, v) =>
+        ' data-i18n-tpl="' + k + '" data-i18n-vars="' + attrEsc(JSON.stringify(v)) + '"'
+    });
+    assert(
+      customBar.includes(">Editar sensibilidades</button>") &&
+        customBar.includes("&lt;img src=x&gt;, Beeswax") &&
+        !customBar.includes("<img src=x>"),
+      "uses passed i18n helpers and escapes unsafe allergen label markup",
+      customBar
+    );
   }
 
   console.log("\n5. buildEmptyStateHtml");
@@ -321,6 +342,77 @@ async function run() {
       copyText.length > 0 && !/\s{2,}/.test(copyText) && !/^Excluding\s+filtered/.test(copyText),
       "renders grammatical fallback copy with no double spaces when exclLabels is empty",
       copyText
+    );
+    assert(
+      nonEmpty.includes('data-i18n="quiz.resultsTitle"') &&
+        nonEmpty.includes('data-i18n="quiz.emptyTitle"') &&
+        nonEmpty.includes('data-i18n-tpl="tpl.quizEmpty"') &&
+        nonEmpty.includes("data-i18n-vars=") &&
+        nonEmpty.includes('data-i18n="quiz.editAllergensCta"') &&
+        nonEmpty.includes('data-i18n="quiz.clearAllergens"') &&
+        nonEmpty.includes('data-i18n="quiz.retake"'),
+      "attaches data-i18n and data-i18n-tpl attributes to every user-visible string in non-empty empty state",
+      nonEmpty
+    );
+    assert(
+      emptyHtml.includes('data-i18n="quiz.emptyCopy"') &&
+        !emptyHtml.includes('data-i18n-tpl="tpl.quizEmpty"'),
+      "uses static data-i18n key quiz.emptyCopy when exclLabels is empty",
+      emptyHtml
+    );
+
+    const esDict = {
+      "quiz.resultsTitle": "Tu combinación ideal de la botica",
+      "quiz.emptyTitle": "No hay coincidencias con esas exclusiones",
+      "quiz.emptyCopy":
+        "No se encontraron artículos en existencia que coincidan con tus respuestas.",
+      "quiz.editAllergensCta": "Editar sensibilidades",
+      "quiz.clearAllergens": "Quitar filtros y ver opciones seguras",
+      "quiz.retake": "Volver a hacer el cuestionario"
+    };
+    const localizedEmpty = qh.buildEmptyStateHtml("", [], attrEsc, {
+      i18nTr: (k, _v, fb) => esDict[k] || fb
+    });
+    assert(
+      Object.values(esDict).every((val) => localizedEmpty.includes(val)),
+      "applies optional i18nTr helper to all static empty-state labels",
+      localizedEmpty
+    );
+
+    // Locale parity across source JSON and compiled JS bundles for all allergen UI keys.
+    const enJson = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "assets/data/locales/en.json"), "utf8")
+    ).phrases;
+    const esJson = JSON.parse(
+      fs.readFileSync(path.join(ROOT, "assets/data/locales/es.json"), "utf8")
+    ).phrases;
+    const enJs = require("../assets/js/locales/en.js").phrases;
+    const esJs = require("../assets/js/locales/es.js").phrases;
+    const requiredKeys = [
+      "quiz.resultsTitle",
+      "quiz.retake",
+      "quiz.editAllergens",
+      "quiz.editAllergensCta",
+      "quiz.emptyTitle",
+      "quiz.emptyCopy",
+      "quiz.clearAllergens",
+      "tpl.quizSafe",
+      "tpl.quizEmpty"
+    ];
+    const parityOk = requiredKeys.every(
+      (k) =>
+        typeof enJson[k] === "string" &&
+        enJson[k].length > 0 &&
+        typeof esJson[k] === "string" &&
+        esJson[k].length > 0 &&
+        esJson[k] !== enJson[k] &&
+        enJs[k] === enJson[k] &&
+        esJs[k] === esJson[k]
+    );
+    assert(
+      parityOk,
+      "all allergen safety bar and empty-state keys exist in EN/ES JSON and compiled JS bundles",
+      requiredKeys.map((k) => `${k}: en=${!!enJson[k]} es=${!!esJson[k]}`).join(", ")
     );
   }
 
