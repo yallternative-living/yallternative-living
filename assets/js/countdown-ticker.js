@@ -203,19 +203,39 @@
         tickerContainer.classList.remove("is-fallback-countdown");
       }
 
-      /* .countdown-card has no rule in styles.css -- the card is drawn entirely
-         by these inline styles. The "in progress today" branch below used to
-         emit the bare class with nothing on it, so from 9am on a market day the
-         banner dropped its panel, border and rendered as raw text. Shared here
-         so both states of the same card stay identical.
-
-         Left-aligned, not centred: the card sits directly under the
-         left-aligned "Upcoming Pop-Ups" heading and above left-aligned event
-         cards, and every page title and section heading on the site shares
-         that left edge. A centred block there put two alignment axes on one
-         screen (2026-09-03). */
-      var countdownCardStyle =
-        "background: var(--ink-3); color: var(--paper); border: 1px solid var(--hide); border-radius: var(--radius-md); padding: 1.25rem; margin-bottom: 1.5rem; text-align: left;";
+      /* Styled in assets/css/events.css (.countdown-card split layout). */
+      function countdownUnitsHtml(parts, kindWord) {
+        if (!parts.length) {
+          return (
+            '<div class="countdown-timer-panel">' +
+            '<span class="countdown-caption">Starting soon</span>' +
+            "</div>"
+          );
+        }
+        return (
+          '<div class="countdown-timer-panel">' +
+          '<div class="countdown-units">' +
+          parts
+            .map(function (p) {
+              return (
+                '<div class="countdown-unit">' +
+                '<span class="countdown-num">' +
+                attrEsc(p.value) +
+                "</span>" +
+                '<span class="countdown-label">' +
+                attrEsc(p.word) +
+                "</span>" +
+                "</div>"
+              );
+            })
+            .join("") +
+          "</div>" +
+          '<span class="countdown-caption">until ' +
+          attrEsc(kindWord) +
+          "</span>" +
+          "</div>"
+        );
+      }
 
       function update() {
         var now = Date.now();
@@ -268,15 +288,17 @@
               [placePart, nextEvt.dateLabel].filter(Boolean).join(" \u00b7 ") ||
               "Come find our table today.";
             bannerContainer.innerHTML =
-              '<div class="countdown-card" style="' +
-              countdownCardStyle +
-              '"><span class="card-cat" style="color: var(--whiskey); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.1em; font-weight: 700;">Happening Now</span>' +
-              '<p class="countdown-card-title" style="margin: 0.4rem 0 0.6rem; font-family: var(--font-heading);">' +
+              '<div class="countdown-card is-live">' +
+              '<div class="countdown-card-main">' +
+              '<span class="countdown-eyebrow">Happening Now</span>' +
+              '<p class="countdown-card-title">' +
               countdownCardName(nextEvt) +
               "</p>" +
-              '<p style="margin: 0;">' +
+              '<p class="countdown-meta">' +
               attrEsc(liveSub) +
-              "</p></div>";
+              "</p></div>" +
+              '<div class="countdown-timer-panel"><span class="countdown-caption">Live Now</span></div>' +
+              "</div>";
           }
           updateAnnouncementCrowding();
           return;
@@ -312,49 +334,42 @@
         }
 
         if (bannerContainer) {
-          var timeStr = countdownBannerTime(parts);
           var nextAppCatHtml = nextEvt.emoji
             ? '<span aria-hidden="true" style="margin-right: 4px;">' +
               attrEsc(nextEvt.emoji) +
               "</span>Next Live Appearance"
             : "Next Live Appearance";
+          var calIconSvg =
+            '<svg class="yl-icon" width="14" height="14" ' +
+            _S.a +
+            '><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>';
           bannerContainer.innerHTML =
-            '<div class="countdown-card" style="' +
-            countdownCardStyle +
-            '">' +
-            '  <span class="card-cat" style="color: var(--whiskey); font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.1em; font-weight: 700;">' +
+            '<div class="countdown-card">' +
+            '  <div class="countdown-card-main">' +
+            '    <span class="countdown-eyebrow">' +
             nextAppCatHtml +
             "</span>" +
-            /* Not an <h3>: the "Next Live Appearance" hero repeats the very
-               next event, which the list below renders as its own card with
-               its own heading, so the page outline carried the same heading
-               text twice (audit C, nit N5). It is a restatement, not a new
-               section, so it is styled text now -- .countdown-card-title in
-               styles.css matches the h3 typography exactly. */
-            '  <p class="countdown-card-title">' +
+            '    <p class="countdown-card-title">' +
             countdownCardName(nextEvt) +
             "</p>" +
-            '  <p class="event-timer-clock" style="font-size: 1.1rem; margin: 0.2rem 0 0.4rem;"><svg class="yl-icon" width="16" height="16" ' +
-            _S.a +
-            '><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 14 14"></polyline></svg> <strong>' +
-            timeStr +
-            "</strong> until " +
-            nextKindWord +
-            "</p>" +
-            '  <p class="event-location" style="font-size: 0.85rem; color: var(--paper-dim); margin: 0;"><svg class="yl-icon" width="14" height="14" ' +
+            '    <div class="countdown-meta">' +
+            (nextEvt.dateLabel
+              ? '      <span class="event-when">' +
+                calIconSvg +
+                " " +
+                attrEsc(nextEvt.dateLabel) +
+                "</span>"
+              : "") +
+            '      <span class="event-location"><svg class="yl-icon" width="14" height="14" ' +
             _S.a +
             ">" +
             _S.pin +
             "</svg> " +
             attrEsc([nextEvt.venue, nextEvt.location].filter(Boolean).join(", ") || "Upstate, SC") +
-            "</p>" +
-            /* The day and hours, as the card below words them. The banner
-               said "3 Hours, 11 Mins until workshop" and never said when. */
-            (nextEvt.dateLabel
-              ? '  <p class="event-when" style="font-size: 0.85rem; color: var(--paper-dim); margin: 0.3rem 0 0;">' +
-                attrEsc(nextEvt.dateLabel) +
-                "</p>"
-              : "") +
+            "</span>" +
+            "    </div>" +
+            "  </div>" +
+            countdownUnitsHtml(parts, nextKindWord) +
             "</div>";
         }
         updateAnnouncementCrowding();

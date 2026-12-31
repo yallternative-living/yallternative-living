@@ -6,7 +6,7 @@
 - **Canonical HTML**: https://yallternativeliving.com/products/hand-scrub.html
 - **Live stock API**: https://yallternativeliving.com/api/catalog.json
 ## Description
-Our 4 oz Bourbon & Grit hand scrub in warm bourbon vanilla. Pumice, pink salt, and sugar cut through grime while coconut and olive oils soften hard-working hands.
+A 4 oz Bourbon & Grit hand scrub in warm bourbon vanilla. Pumice, pink salt, and sugar cut through grime while coconut and olive oils soften hard-working hands.
 
 ## Ingredients
 

@@ -668,7 +668,7 @@ window.YL_PRODUCTS = {
           "photo": "assets/img/hand-scrub-alt3.jpg"
         }
       ],
-      "blurb": "Our 4 oz Bourbon & Grit hand scrub in warm bourbon vanilla. Pumice, pink salt, and sugar cut through grime while coconut and olive oils soften hard-working hands.",
+      "blurb": "A 4 oz Bourbon & Grit hand scrub in warm bourbon vanilla. Pumice, pink salt, and sugar cut through grime while coconut and olive oils soften hard-working hands.",
       "rating": {
         "value": 5,
         "count": 2
@@ -1332,7 +1332,7 @@ window.YL_PRODUCTS = {
       ],
       "discountPercent": 10,
       "price": 40,
-      "blurb": "The essential trio for anyone navigating life south of the Mason-Dixon: the do-everything salve folks keep reordering, the bourbon-vanilla scrub that gets your hands actually clean, and the citronella porch mist that smells like August on the back steps. Three of our most-reviewed goods, one easy yes.",
+      "blurb": "The essential trio for anyone navigating life south of the Mason-Dixon: the do-everything salve folks keep reordering, the bourbon-vanilla scrub that gets your hands actually clean, and the citronella porch mist that smells like August on the back steps. Three of my most-reviewed goods, one easy yes.",
       "concerns": [
         "dry-skin",
         "sore-muscles",
@@ -1411,7 +1411,7 @@ window.YL_PRODUCTS = {
       ],
       "discountPercent": 10,
       "price": 23,
-      "blurb": "A soft place to land: the unscented, essential-oil-free Miracle Balm for wherever skin needs backup, paired with our raw-shea body butter for everywhere else. For new parents, sensitive skin, and anybody having a rough go.",
+      "blurb": "A soft place to land: the unscented, essential-oil-free Miracle Balm for wherever skin needs backup, paired with my raw-shea body butter for everywhere else. For new parents, sensitive skin, and anybody having a rough go.",
       "concerns": [
         "dry-skin",
         "daily-glow",
@@ -1429,7 +1429,7 @@ window.YL_PRODUCTS = {
       ],
       "discountPercent": 15,
       "price": 46,
-      "blurb": "Can't decide? Try a little of everything. Four bestselling picks for less than buying them solo: the salve everyone reorders, the bourbon-vanilla scrub, a lavender soak, and our citronella porch mist for long Southern evenings. A full tour of the shop in one box.",
+      "blurb": "Can't decide? Try a little of everything. Four bestselling picks for less than buying them solo: the salve everyone reorders, the bourbon-vanilla scrub, a lavender soak, and my citronella porch mist for long Southern evenings. A full tour of the shop in one box.",
       "concerns": [
         "dry-skin",
         "sore-muscles",
@@ -1447,7 +1447,7 @@ window.YL_PRODUCTS = {
       ],
       "discountPercent": 10,
       "price": 43,
-      "blurb": "Built for crisp Blue Ridge evenings: draw a warm tub with peppermint and black pepper backroad salts, soften dry cuticles and rough hands with our frankincense tin, and finish with whipped lavender shea before bed. Cold-weather comfort in three easy steps.",
+      "blurb": "Built for crisp Blue Ridge evenings: draw a warm tub with peppermint and black pepper backroad salts, soften dry cuticles and rough hands with my frankincense tin, and finish with whipped lavender shea before bed. Cold-weather comfort in three easy steps.",
       "concerns": [
         "sore-muscles",
         "dry-skin",
