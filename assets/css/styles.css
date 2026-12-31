@@ -5168,14 +5168,11 @@ dialog.restock-alert-modal {
   display: inline-block;
   padding: 1px 7px;
   border-radius: 999px;
-  background: oklch(from var(--whiskey) l c h / 0.16);
-  color: var(--whiskey);
+  background: var(--whiskey);
+  color: var(--ink);
   font-size: var(--font-size-micro-mobile);
   font-weight: 700;
   white-space: nowrap;
-}
-:root[data-theme="light"] .pdp-variant-option .pdp-variant-savings {
-  color: var(--whiskey-dim);
 }
 .pdp-variant-option input {
   position: absolute;
