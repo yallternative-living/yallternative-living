@@ -542,7 +542,13 @@ const PRODUCT_PAGE_PIN = {
     // Hydrated quick-add / restock-alert / configure-card buttons in Recently Viewed cards
     // (each .btn carries a ::before pseudo-element; fallback a.btn-outline.btn-sm links are counted below).
     { selector: ".recently-viewed-foot button.btn", allowance: 1 },
-    { selector: "a.btn-outline.btn-sm", allowance: 1 }
+    { selector: "a.btn-outline.btn-sm", allowance: 1 },
+    // Multi-variant PDP review form variant selector and review-list variant filter
+    // (both <select> elements inherit the sitewide SVG chevron background-image,
+    // which axe flags as color-contrast incomplete, identical to #review_rating;
+    // both themes use --paper on --ink-2 with 0 violations).
+    { selector: "#review_variant", allowance: 1 },
+    { selector: "#pdpReviewVariantFilter", allowance: 1 }
   ]
 };
 /* 2026-09-02: every scan carrying the language picker rose by exactly one
@@ -1305,12 +1311,13 @@ const INTERACTIVE_INCOMPLETE_BASELINE = {
   /* Measured 2026-12-25 at 390x844 with #customGiftAmount revealed: 5 nodes on
      shop.html (open #giftCardModal: × close glyph under
      label-content-name-mismatch plus obscured/backdrop color-contrast and
-     link-in-text-block) and 5 nodes on products/yallternative-gift-card.html
-     (color-contrast); 0 violations in both themes. */
+     link-in-text-block) and 6 nodes on products/yallternative-gift-card.html
+     (color-contrast; +1 after #827 added the #review_variant <select> with the
+     sitewide SVG chevron background-image); 0 violations in both themes. */
   "shop.html [dark] {gift card custom amount @390}": 5,
   "shop.html [light] {gift card custom amount @390}": 5,
-  "products/yallternative-gift-card.html [dark] {gift card custom amount @390}": 5,
-  "products/yallternative-gift-card.html [light] {gift card custom amount @390}": 5,
+  "products/yallternative-gift-card.html [dark] {gift card custom amount @390}": 6,
+  "products/yallternative-gift-card.html [light] {gift card custom amount @390}": 6,
   /* Measured on 1280x800 with #fulfillment-workspace open: 0 undecidable nodes
      and 0 violations in both dark and light themes. */
   "admin/index.html [dark] {fulfillment workspace open @1280}": 0,

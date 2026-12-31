@@ -989,8 +989,12 @@
               "</button>"
             : "";
 
+          var rosterHTML = ctx.ticketRoster?.(drawer, it, key, idx, escapeHtml) || "";
+
           return (
-            '<div class="yl-cart-line yl-cart-item">' +
+            '<div class="yl-cart-line yl-cart-item' +
+            (rosterHTML ? " yl-cart-line--ticket" : "") +
+            '">' +
             '<img class="yl-cart-thumb" src="' +
             escapeHtml(rootRelativeImage(it.image)) +
             '" alt="" width="60" height="60" loading="lazy">' +
@@ -1050,6 +1054,7 @@
             saveBtnHTML +
             editBoxBtnHTML +
             "</div>" +
+            rosterHTML +
             "</div>"
           );
         })
@@ -1887,6 +1892,7 @@
         noticeBlockHTML(true) +
         breakdownHTML +
         estimatedTotalHTML +
+        (ctx.ticketFooterNote?.() || "") +
         /* A checkout error goes HERE, above the button. It used to be appended
          after it, which grew the dock upward and moved Checkout 69px out
          from under the finger that had just pressed it. */

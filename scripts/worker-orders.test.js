@@ -1151,9 +1151,10 @@ async function testList() {
       "loyalty",
       "orders",
       "referral",
+      "restockSignups",
       "sessionToken"
     ],
-    "the body holds orders, loyalty, referral, emailPreferences, claims, changeRequests, giftCardDeliveries, claimToken, claimTokenExpiresAt, and sessionToken"
+    "the body holds orders, loyalty, referral, emailPreferences, restockSignups, claims, changeRequests, giftCardDeliveries, claimToken, claimTokenExpiresAt, and sessionToken"
   );
   assert(
     typeof data.sessionToken === "string" && data.sessionToken.startsWith("v1."),
@@ -1261,9 +1262,10 @@ async function testList() {
         "giftCardDeliveries",
         "loyalty",
         "orders",
-        "referral"
+        "referral",
+        "restockSignups"
       ],
-      "Bearer replay returns orders, loyalty, referral, emailPreferences, claims, changeRequests, giftCardDeliveries, and a fresh in-memory claimToken without re-minting a sliding sessionToken"
+      "Bearer replay returns orders, loyalty, referral, emailPreferences, restockSignups, claims, changeRequests, giftCardDeliveries, and a fresh in-memory claimToken without re-minting a sliding sessionToken"
     );
     eq(
       firstBody.orders.map((o) => o.sessionId),
@@ -3820,6 +3822,342 @@ async function testOrdersEmailPreferences() {
 }
 
 /* ==========================================================================
+   5f. Orders portal waitlists (D1 index, GET /api/orders, POST /api/orders/restock-cancel)
+   ========================================================================== */
+
+async function testOrdersRestockWaitlists() {
+  console.log("\n5f. Orders portal waitlists (D1 index, enrichment, scoped cancel, rate limits)");
+  const worker = (await import("../workers/checkout.js")).default;
+  const { resetSchemaMemo } = await import("../workers/state/migrations.js");
+  const { applyMigrations } = await import("../workers/migrations-runner.js");
+  const {
+    addRestockSignup,
+    deleteRestockSignupForEmail,
+    listRestockSignupsForEmail,
+    markRestockNotified
+  } = await import("../workers/state/restock-signups.js");
+  const { getEmailPreferences, hashEmail } = await import("../workers/state/retention.js");
+  const { recordOrderRow } = await import("../workers/state/orders.js");
+  const { sealSubject, signToken } = await import("../workers/state/magic-link.js");
+  const { ORDERS_SESSION_PURPOSE } = await import("../workers/routes/orders.js");
+
+  resetSchemaMemo();
+  const env = await makeEnv();
+  await applyMigrations(env.STATE_DB);
+
+  // 1. Index exists on restock_signups(email, notified_at)
+  const idxList = await env.STATE_DB.prepare("PRAGMA index_list(restock_signups)").all();
+  const hasEmailIdx = ((idxList && idxList.results) || []).some(
+    (r) => r && r.name === "restock_signups_email"
+  );
+  assert(hasEmailIdx, "restock_signups_email index exists after migration");
+
+  // 2. State helpers: scoped list + scoped delete + case-insensitive normalization
+  const alice = "alice.waitlist@example.com";
+  const bob = "bob.waitlist@example.com";
+  await addRestockSignup(
+    env.STATE_DB,
+    {
+      id: "rs_prod_in",
+      productId: "sleep-salve",
+      variant: "",
+      email: "Alice.Waitlist@Example.com"
+    },
+    1_760_000_100_000
+  );
+  await addRestockSignup(
+    env.STATE_DB,
+    { id: "rs_prod_out", productId: "sold-out-balm", variant: "Large", email: alice },
+    1_760_000_200_000
+  );
+  await addRestockSignup(
+    env.STATE_DB,
+    { id: "rs_workshop", productId: "ticket-salve-class-2099", variant: "", email: alice },
+    1_760_000_300_000
+  );
+  await addRestockSignup(
+    env.STATE_DB,
+    { id: "rs_notified", productId: "tank-top", variant: "M", email: alice },
+    1_760_000_050_000
+  );
+  await markRestockNotified(env.STATE_DB, "rs_notified", 1_760_000_060_000);
+  await addRestockSignup(
+    env.STATE_DB,
+    { id: "rs_bob", productId: "sleep-salve", variant: "", email: bob },
+    1_760_000_400_000
+  );
+
+  const listed = await listRestockSignupsForEmail(env.STATE_DB, "  ALICE.WAITLIST@EXAMPLE.COM ");
+  eq(
+    listed.map((r) => r.id),
+    ["rs_workshop", "rs_prod_out", "rs_prod_in"],
+    "listRestockSignupsForEmail returns only un-notified rows for normalized email, newest first"
+  );
+
+  const wrongOwnerDel = await deleteRestockSignupForEmail(env.STATE_DB, "rs_bob", alice);
+  eq(wrongOwnerDel, { deleted: false }, "deleteRestockSignupForEmail refuses cross-user deletion");
+  const notifiedDel = await deleteRestockSignupForEmail(env.STATE_DB, "rs_notified", alice);
+  eq(notifiedDel, { deleted: false }, "deleteRestockSignupForEmail ignores already-notified rows");
+
+  // 3. GET /api/orders returns enriched restockSignups + POST /api/orders/restock-cancel
+  await recordOrderRow(env.STATE_DB, {
+    sessionId: "cs_test_wl_alice",
+    email: alice,
+    amountTotal: 1800,
+    items: [{ name: "Sleep Salve", quantity: 1, unitCents: 1800, productId: "sleep-salve" }]
+  });
+  await env.STATE_DB.prepare(
+    "INSERT INTO order_signals (order_id, email, email_hash, placed_at) VALUES (?, ?, ?, ?)"
+  )
+    .bind("cs_test_wl_alice", alice, await hashEmail(alice), 1_760_000_000_000)
+    .run();
+
+  const aliceHash = await hashEmail(alice);
+  const aliceSession = await signToken(SIGNING_SECRET, {
+    subject: await sealSubject(SIGNING_SECRET, aliceHash),
+    purpose: ORDERS_SESSION_PURPOSE
+  });
+
+  const originalFetch = global.fetch;
+  global.fetch = async (url) => {
+    const u = String(url);
+    const jsonRes = (data, status = 200) => ({
+      ok: status < 400,
+      status,
+      clone: () => ({ body: null }),
+      headers: new Headers(),
+      json: async () => data,
+      text: async () => JSON.stringify(data)
+    });
+    if (u.includes("products.json")) {
+      return jsonRes({
+        products: [
+          { id: "sleep-salve", name: "Sleep Salve", category: "salves", price: 20, inStock: true },
+          {
+            id: "sold-out-balm",
+            name: "Sold Out Balm",
+            category: "salves",
+            price: 15,
+            inStock: false,
+            variants: { name: "Size", options: [{ label: "Large", priceDelta: 5, soldOut: true }] }
+          }
+        ],
+        bundles: []
+      });
+    }
+    if (u.includes("events.json")) {
+      return jsonRes({
+        events: [],
+        workshops: [
+          {
+            id: "salve-class-2099",
+            name: "Salve Making Workshop",
+            date: "2099-06-15",
+            price: 60,
+            spots: 4
+          }
+        ]
+      });
+    }
+    if (u.includes("content.json")) return jsonRes({ site: { enableOrderHistory: true } });
+    if (u.includes("api.resend.com")) return jsonRes({ id: "email_wl_1" });
+    return jsonRes({}, 404);
+  };
+
+  try {
+    const listRes = await worker.fetch(
+      get("/api/orders", { Authorization: `Bearer ${aliceSession.token}` }),
+      env,
+      collectingCtx()
+    );
+    eq(listRes.status, 200, "GET /api/orders returns 200 with restockSignups");
+    const listBody = await listRes.json();
+    eq(listBody.restockSignups.length, 3, "GET /api/orders returns all 3 pending signups");
+
+    const wsRow = listBody.restockSignups.find((r) => r.id === "rs_workshop");
+    eq(wsRow.kind, "workshop", "ticket-* signup is identified as workshop");
+    eq(wsRow.inStock, true, "workshop with open spots reports inStock: true");
+    eq(wsRow.price, 60, "workshop signup includes numeric price");
+    eq(wsRow.url, "/events.html#salve-class-2099", "workshop signup links to events anchor");
+
+    const inStockRow = listBody.restockSignups.find((r) => r.id === "rs_prod_in");
+    eq(inStockRow.kind, "product", "product signup has kind: product");
+    eq(inStockRow.inStock, true, "in-stock product reports inStock: true");
+    eq(inStockRow.price, 20, "product signup includes numeric price");
+    eq(inStockRow.url, "/products/sleep-salve.html", "product signup links to product page");
+
+    const outRow = listBody.restockSignups.find((r) => r.id === "rs_prod_out");
+    eq(outRow.inStock, false, "sold-out product reports inStock: false");
+    eq(outRow.price, 20, "variant signup adds variant priceDelta to price");
+    eq(outRow.url, "/products/sold-out-balm.html?variant=Large", "variant signup encodes variant");
+
+    // Unauthenticated cancel -> 403
+    const unauth = await worker.fetch(
+      post("/api/orders/restock-cancel", { id: "rs_prod_out" }),
+      env,
+      collectingCtx()
+    );
+    eq(unauth.status, 403, "POST /api/orders/restock-cancel rejects unauthenticated caller (403)");
+
+    // Cross-user cancel -> 404, Bob's row untouched
+    const cross = await worker.fetch(
+      post(
+        "/api/orders/restock-cancel",
+        { id: "rs_bob" },
+        {
+          Authorization: `Bearer ${aliceSession.token}`
+        }
+      ),
+      env,
+      collectingCtx()
+    );
+    eq(cross.status, 404, "POST /api/orders/restock-cancel rejects cross-user row with 404");
+    const bobStillThere = await listRestockSignupsForEmail(env.STATE_DB, bob);
+    eq(bobStillThere.length, 1, "cross-user cancel leaves other shopper's signup intact");
+
+    // Valid cancel -> 200 with updated list, emailPreferences.topics.restock unchanged
+    const delRes = await worker.fetch(
+      post(
+        "/api/orders/restock-cancel",
+        { id: "rs_prod_out" },
+        {
+          Authorization: `Bearer ${aliceSession.token}`
+        }
+      ),
+      env,
+      collectingCtx()
+    );
+    eq(delRes.status, 200, "POST /api/orders/restock-cancel returns 200 for owner's row");
+    const delBody = await delRes.json();
+    eq(delBody.ok, true, "cancel response sets ok: true");
+    eq(
+      delBody.restockSignups.map((r) => r.id),
+      ["rs_workshop", "rs_prod_in"],
+      "cancel response returns updated remaining signups"
+    );
+    const prefsAfter = await getEmailPreferences(env.STATE_DB, alice);
+    eq(
+      prefsAfter.topics.restock,
+      true,
+      "single waitlist cancellation does not disable global restock email topic"
+    );
+
+    // Waitlist-only shopper (no past orders) can request magic link, view waitlists, and cancel
+    const waitlistOnlyEmail = "waitlist-only@example.com";
+    await addRestockSignup(
+      env.STATE_DB,
+      { id: "rs_only_1", productId: "sleep-salve", variant: "", email: waitlistOnlyEmail },
+      1_760_000_500_000
+    );
+    const { sendOrderLink, sendOrderCode } = await import("../workers/routes/orders.js");
+    const capturedLinks = [];
+    const capturedCodes = [];
+    const savedFetch = global.fetch;
+    global.fetch = async (url, opts) => {
+      if (String(url).includes("api.resend.com")) {
+        const msg = JSON.parse(opts.body);
+        const m = /\?token=([^&\s"]+)/.exec(msg.text || "");
+        if (m) capturedLinks.push(decodeURIComponent(m[1]));
+        const cm = /:\s*(\d{6})\b/.exec(msg.text || "");
+        if (cm) capturedCodes.push(cm[1]);
+        return { ok: true, status: 200, json: async () => ({ id: "email_wl_only" }) };
+      }
+      return savedFetch(url, opts);
+    };
+    const sent = await sendOrderLink(
+      env,
+      waitlistOnlyEmail,
+      await hashEmail(waitlistOnlyEmail),
+      Date.now()
+    );
+    eq(sent.sent, true, "waitlist-only shopper with no orders receives a magic link");
+    assert(capturedLinks.length === 1, "magic link token was generated for waitlist-only shopper");
+
+    const codeSent = await sendOrderCode(
+      env,
+      waitlistOnlyEmail,
+      await hashEmail(waitlistOnlyEmail),
+      Date.now()
+    );
+    eq(codeSent.sent, true, "waitlist-only shopper with no orders receives a 6-digit sign-in code");
+    assert(capturedCodes.length === 1, "6-digit code was sent for waitlist-only shopper");
+    const verifyRes = await worker.fetch(
+      post("/api/orders/verify-code", { email: waitlistOnlyEmail, code: capturedCodes[0] }),
+      env,
+      collectingCtx()
+    );
+    eq(verifyRes.status, 200, "waitlist-only shopper can verify 6-digit inline code");
+    const verifyBody = await verifyRes.json();
+    assert(verifyBody.sessionToken, "verify-code returns sessionToken for waitlist-only shopper");
+    const wlCodeListRes = await worker.fetch(
+      get("/api/orders", { Authorization: `Bearer ${verifyBody.sessionToken}` }),
+      env,
+      collectingCtx()
+    );
+    eq(wlCodeListRes.status, 200, "waitlist-only code session can read GET /api/orders");
+    const wlCodeListBody = await wlCodeListRes.json();
+    eq(
+      wlCodeListBody.restockSignups.map((r) => r.id),
+      ["rs_only_1"],
+      "waitlist-only code session receives pending restockSignups"
+    );
+
+    const wlListRes = await worker.fetch(
+      get(`/api/orders?token=${encodeURIComponent(capturedLinks[0])}`),
+      env,
+      collectingCtx()
+    );
+    eq(wlListRes.status, 200, "waitlist-only shopper magic link opens GET /api/orders");
+    const wlListBody = await wlListRes.json();
+    eq(wlListBody.orders, [], "waitlist-only shopper gets empty orders array");
+    eq(
+      wlListBody.restockSignups.map((r) => r.id),
+      ["rs_only_1"],
+      "waitlist-only shopper receives their pending restockSignups"
+    );
+    const wlCancelRes = await worker.fetch(
+      post(
+        "/api/orders/restock-cancel",
+        { id: "rs_only_1" },
+        {
+          Authorization: `Bearer ${wlListBody.sessionToken}`
+        }
+      ),
+      env,
+      collectingCtx()
+    );
+    eq(wlCancelRes.status, 200, "waitlist-only shopper can cancel alert with minted sessionToken");
+    const wlCancelBody = await wlCancelRes.json();
+    eq(wlCancelBody.restockSignups, [], "waitlist-only shopper list is now empty");
+
+    // Rate limiting on POST /api/orders/restock-cancel (limit 15/min)
+    const rlIp = "198.51.100.244";
+    let got429 = false;
+    for (let i = 0; i < 16; i++) {
+      const r = await worker.fetch(
+        post(
+          "/api/orders/restock-cancel",
+          { id: "missing" },
+          {
+            Authorization: `Bearer ${aliceSession.token}`,
+            "X-Forwarded-For": rlIp
+          }
+        ),
+        env,
+        collectingCtx()
+      );
+      if (r.status === 429) {
+        got429 = true;
+        break;
+      }
+    }
+    assert(got429, "POST /api/orders/restock-cancel enforces rate limiting with HTTP 429");
+  } finally {
+    global.fetch = originalFetch;
+  }
+}
+
+/* ==========================================================================
    Runner
    ========================================================================== */
 
@@ -4057,6 +4395,7 @@ async function testItemizedOrderTotalsAndLazyBackfill() {
   await testKitChoiceMetadataAndReorderability();
   await testOrdersEmailPreferences();
   await testItemizedOrderTotalsAndLazyBackfill();
+  await testOrdersRestockWaitlists();
   testDocsAndPages();
 
   const { resetSchemaMemo } = await import("../workers/state/migrations.js");

@@ -1746,21 +1746,28 @@
     box.appendChild(footer);
 
     function submitPrefs(payload) {
+      var saveErr = tr(
+        "orders.emailPrefsSaveError",
+        "Could not update email preferences right now."
+      );
+      function setPrefsStatus(msg, cls) {
+        statusEl.classList.remove("is-error", "is-saved");
+        if (cls) statusEl.classList.add(cls);
+        statusEl.textContent = msg;
+      }
       var sessionToken = readSavedSessionToken();
       if (!sessionToken) {
-        statusEl.classList.remove("is-saved");
-        statusEl.classList.add("is-error");
-        statusEl.textContent = tr(
-          "orders.emailPrefsSessionExpired",
-          "Your orders session expired. Request a fresh link to update email preferences."
+        setPrefsStatus(
+          tr(
+            "orders.emailPrefsSessionExpired",
+            "Your orders session expired. Request a fresh link to update email preferences."
+          ),
+          "is-error"
         );
         return;
       }
-      saveBtn.disabled = true;
-      unsubBtn.disabled = true;
-      statusEl.classList.remove("is-error");
-      statusEl.classList.remove("is-saved");
-      statusEl.textContent = tr("orders.emailPrefsSaving", "Saving preferences…");
+      saveBtn.disabled = unsubBtn.disabled = true;
+      setPrefsStatus(tr("orders.emailPrefsSaving", "Saving preferences…"));
 
       request(EMAIL_PREFS_ENDPOINT, {
         method: "POST",
@@ -1774,10 +1781,7 @@
       })
         .then((res) => {
           if (!res || res.status !== 200 || !res.data || !res.data.emailPreferences) {
-            throw new Error(
-              (res && res.data && res.data.error) ||
-                tr("orders.emailPrefsSaveError", "Could not update email preferences right now.")
-            );
+            throw new Error((res && res.data && res.data.error) || saveErr);
           }
           var nextPrefs = res.data.emailPreferences;
           if (lastRenderedOrdersData) lastRenderedOrdersData.emailPreferences = nextPrefs;
@@ -1792,10 +1796,7 @@
             return;
           }
           if (res.data.ok !== true) {
-            throw new Error(
-              (res.data && res.data.error) ||
-                tr("orders.emailPrefsSaveError", "Could not update email preferences right now.")
-            );
+            throw new Error((res.data && res.data.error) || saveErr);
           }
           var nextTopics = nextPrefs.topics || {};
           var anyOn = false;
@@ -1805,41 +1806,30 @@
             if (checkboxes[id]) checkboxes[id].checked = on;
             if (on) anyOn = true;
           }
-          saveBtn.disabled = false;
-          unsubBtn.disabled = false;
-          statusEl.classList.remove("is-error");
-          statusEl.classList.add("is-saved");
-          statusEl.textContent = anyOn
-            ? tr("orders.emailPrefsSaved", "Preferences saved")
-            : tr("orders.emailPrefsUnsubSaved", "Unsubscribed from automated emails");
+          saveBtn.disabled = unsubBtn.disabled = false;
+          setPrefsStatus(
+            anyOn
+              ? tr("orders.emailPrefsSaved", "Preferences saved")
+              : tr("orders.emailPrefsUnsubSaved", "Unsubscribed from automated emails"),
+            "is-saved"
+          );
         })
         .catch((err) => {
-          saveBtn.disabled = false;
-          unsubBtn.disabled = false;
-          statusEl.classList.remove("is-saved");
-          statusEl.classList.add("is-error");
-          statusEl.textContent =
-            (err && err.message) ||
-            tr("orders.emailPrefsSaveError", "Could not update email preferences right now.");
+          saveBtn.disabled = unsubBtn.disabled = false;
+          setPrefsStatus((err && err.message) || saveErr, "is-error");
         });
     }
 
     saveBtn.addEventListener("click", () => {
-      submitPrefs({
-        topics: {
-          lifecycle: Boolean(checkboxes.lifecycle && checkboxes.lifecycle.checked),
-          restock: Boolean(checkboxes.restock && checkboxes.restock.checked),
-          market: Boolean(checkboxes.market && checkboxes.market.checked),
-          birthday: Boolean(checkboxes.birthday && checkboxes.birthday.checked)
-        }
-      });
+      var topics = {};
+      for (var t of topicDefs) topics[t.id] = Boolean(checkboxes[t.id]?.checked);
+      submitPrefs({ topics: topics });
     });
 
     unsubBtn.addEventListener("click", () => {
-      submitPrefs({
-        unsubscribeAll: true,
-        topics: { lifecycle: false, restock: false, market: false, birthday: false }
-      });
+      var topics = {};
+      for (var t of topicDefs) topics[t.id] = false;
+      submitPrefs({ unsubscribeAll: true, topics: topics });
     });
 
     return box;
@@ -1879,6 +1869,9 @@
     }
     if (data && data.emailPreferences && typeof data.emailPreferences === "object") {
       container.appendChild(renderEmailPreferences(data.emailPreferences));
+    }
+    if (data && isArr(data.restockSignups) && data.restockSignups.length) {
+      container.appendChild(mountRestockWaitlists(data));
     }
     if (!orders.length) {
       container.appendChild(
@@ -2364,6 +2357,7 @@
         request: request,
         utils: utils,
         placedOn: placedOn,
+        readSession: readSavedSessionToken,
         token: () => {
           return claimSessionToken;
         },
@@ -2481,6 +2475,22 @@
     var placeholder = el("div", "orders-gift-cards orders-gift-cards-loading");
     loadGiftCardsInto(placeholder, order);
     return placeholder;
+  }
+
+  function mountRestockWaitlists(data) {
+    var m = getMod("orders-waitlists", "YL_ORDERS_WAITLISTS");
+    if (m) return m.renderRestockWaitlists(data.restockSignups, data);
+    var host = el("section", "orders-waitlists orders-waitlists-loading");
+    var load = () => {
+      host.textContent = "";
+      loadOrderModule("orders-waitlists", "YL_ORDERS_WAITLISTS").then(
+        (i) =>
+          host.parentNode?.replaceChild(i.renderRestockWaitlists(data.restockSignups, data), host),
+        () => showModuleLoadNotice(host, load)
+      );
+    };
+    load();
+    return host;
   }
 
   var pendingDrawerSeq = 0;

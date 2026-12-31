@@ -28,6 +28,7 @@ window.YL_SITE_REVIEWS = [
   {
     "id": "etsy-2026-09-cassie",
     "productId": "frankincense-salve",
+    "variant": "2 oz",
     "name": "Cassie (Etsy)",
     "rating": 5,
     "text": "I’ve had a bad eczema flare up on my hands for 11 months now. Like, so bad that it’s hard to sleep because of the pain and itchiness. This is the only product that has made an improvement for me. I still have some eczema on my hands, but this is the clearest they’ve been in the last almost a year.",
@@ -60,6 +61,7 @@ window.YL_SITE_REVIEWS = [
   {
     "id": "etsy-2026-05-doris",
     "productId": "frankincense-salve",
+    "variant": "1 oz",
     "name": "Doris (Etsy)",
     "rating": 5,
     "text": "Excited to try this product",
@@ -90,6 +92,7 @@ window.YL_SITE_REVIEWS = [
   {
     "id": "etsy-2026-05-leila",
     "productId": "frankincense-salve",
+    "variant": "2 oz",
     "name": "Leila (Etsy)",
     "rating": 5,
     "text": "salve is effective and doesn't burn when applied to cuts, chafed skin.",
@@ -110,6 +113,7 @@ window.YL_SITE_REVIEWS = [
   {
     "id": "etsy-2026-03-brianna",
     "productId": "frankincense-salve",
+    "variant": "1 oz",
     "name": "Brianna (Etsy)",
     "rating": 5,
     "text": "10/10 would recommend buying :)",
@@ -140,6 +144,7 @@ window.YL_SITE_REVIEWS = [
   {
     "id": "etsy-2026-03-lisa",
     "productId": "frankincense-salve",
+    "variant": "2 oz",
     "name": "Lisa (Etsy)",
     "rating": 5,
     "text": "10/10 stars. Reordering again, gave as gifts for x-mas for my family and friends. Kept two for myself and just gave one to my son to help with razor burn. This has helped him so much and has helped me with everything from razor burn to rashes. Thank you",
@@ -171,6 +176,7 @@ window.YL_SITE_REVIEWS = [
   {
     "id": "etsy-2025-11-tiffany",
     "productId": "frankincense-salve",
+    "variant": "2 oz",
     "name": "Tiffany (Etsy)",
     "rating": 5,
     "text": "Great moisturizer for cracked skin!",

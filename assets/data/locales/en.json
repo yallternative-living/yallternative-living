@@ -2102,6 +2102,25 @@
     "tpl.cartLoyaltyApplyBtn": "Apply {reward} reward",
     "tpl.cartLoyaltyRedeemBtn": "Redeem {threshold} pts for {reward}",
     "tpl.cartLoyaltyRedeemAnother": "Redeem {threshold} pts for another {reward}",
-    "tpl.cartLoyaltyPointsToGo": "{points} more pts for {reward} off."
+    "tpl.cartLoyaltyPointsToGo": "{points} more pts for {reward} off.",
+    "orders.waitlistsAria": "Back-in-stock & workshop waitlists",
+    "orders.waitlistsEyebrow": "Waitlists",
+    "orders.waitlistsHeading": "Back-in-stock & workshop waitlists",
+    "orders.waitlistsIntro": "We will email you once when a sold-out batch or workshop seat opens up. Remove any item anytime.",
+    "orders.waitlistSeatsOpen": "Seats open",
+    "orders.waitlistBackInStock": "Back in stock",
+    "orders.waitlistWaiting": "Waiting",
+    "orders.waitlistKindWorkshop": "Workshop",
+    "orders.waitlistKindProduct": "Product",
+    "orders.waitlistJoined": "Joined {date}",
+    "orders.waitlistAddToCart": "Add to cart",
+    "orders.waitlistAddedToCart": "Added to cart",
+    "orders.waitlistAddedStatus": "{name} added to your cart.",
+    "orders.waitlistViewWorkshop": "View workshop",
+    "orders.waitlistRemoveBtn": "Remove alert",
+    "orders.waitlistSessionExpired": "Your orders session expired. Request a fresh link to update your waitlists.",
+    "orders.waitlistRemoving": "Removing alert…",
+    "orders.waitlistRemoveError": "Could not remove this alert right now.",
+    "orders.waitlistRemovedStatus": "Removed alert for {name}."
   }
 }

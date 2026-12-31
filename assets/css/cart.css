@@ -461,6 +461,89 @@
   font-size: 0.75rem;
   line-height: 1.35;
 }
+.yl-cart-line--ticket {
+  flex-wrap: wrap;
+}
+.yl-cart-roster {
+  flex: 1 0 100%;
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hide);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.yl-cart-roster-title {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--paper);
+}
+.yl-cart-roster-seat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--hide);
+}
+.yl-cart-roster-seat:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+.yl-cart-roster-seat-label {
+  margin: 0;
+  font-size: var(--font-size-micro);
+  font-weight: 600;
+  color: var(--paper-dim);
+}
+.yl-cart-roster-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 0.82rem;
+  color: var(--paper);
+  cursor: pointer;
+}
+.yl-cart-roster-check input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--whiskey);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.yl-cart-roster-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.yl-cart-roster-field .yl-cart-deliver-input {
+  flex: 0 0 auto;
+  width: 100%;
+}
+.yl-cart-roster-field.is-invalid .yl-cart-deliver-input {
+  border-color: var(--error);
+}
+.yl-cart-roster-more summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--whiskey);
+}
+.yl-cart-roster-more-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 8px;
+}
+.yl-cart-roster-note {
+  margin: 4px 0 0;
+  font-size: 0.76rem;
+  color: var(--paper-dim);
+}
 .yl-cart-badge {
   display: inline-block;
   font-size: var(--font-size-micro);

@@ -89,6 +89,7 @@ export async function loadProductIndex(env, ctx) {
         id: entry.id,
         name: typeof entry.name === "string" ? entry.name : entry.id,
         category: typeof entry.category === "string" ? entry.category : "",
+        price: Number.isFinite(Number(entry.price)) ? Number(entry.price) : null,
         usageGuide:
           entry.usageGuide && typeof entry.usageGuide === "object" ? entry.usageGuide : null,
         // Availability, carried verbatim (including `undefined`, which for
@@ -160,6 +161,7 @@ export async function loadProductIndex(env, ctx) {
       id: ticket.id,
       name: ticket.name,
       category: ticket.category,
+      price: Number.isFinite(Number(ticket.price)) ? Number(ticket.price) : null,
       usageGuide: null,
       stock: ticket.stock,
       inStock: undefined,
@@ -301,4 +303,33 @@ export async function loadEvents(env, ctx) {
     workshops: Array.isArray(data.workshops) ? data.workshops : [],
     past: Array.isArray(data.past) ? data.past : []
   };
+}
+
+/**
+ * `{ reviewId -> { id, productId } }` loaded from `assets/data/site-reviews.json`.
+ * Returns `null` (not an empty Map) when the site JSON is unreachable or malformed
+ * so callers like `/api/reviews/helpfulness` can fail closed with 503 rather than
+ * rejecting every valid review or accepting unknown ids.
+ *
+ * @returns {Promise<Map<string, {id: string, productId: string}>|null>}
+ */
+export async function loadReviewIndex(env, ctx) {
+  let data;
+  try {
+    data = await loadSiteJson(env, ctx, "/assets/data/site-reviews.json");
+  } catch (err) {
+    console.warn("site-data: site-reviews.json is unreachable:", err && err.message);
+    return null;
+  }
+  if (!data || !Array.isArray(data.reviews)) return null;
+  const index = new Map();
+  for (const entry of data.reviews) {
+    if (!entry || typeof entry.id !== "string") continue;
+    const id = entry.id.trim();
+    if (!id) continue;
+    const productId =
+      typeof entry.productId === "string" ? entry.productId.trim().toLowerCase() : "";
+    index.set(id, { id, productId });
+  }
+  return index;
 }

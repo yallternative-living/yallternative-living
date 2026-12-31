@@ -51,6 +51,7 @@ export const SCHEMA_STATEMENTS = [
   // v4 / v11: automation tables (see workers/schema.sql for the rationale)
   `CREATE TABLE IF NOT EXISTS restock_signups (id TEXT PRIMARY KEY, product_id TEXT NOT NULL, variant TEXT NOT NULL DEFAULT '', email TEXT NOT NULL, created_at INTEGER NOT NULL, notified_at INTEGER, UNIQUE (product_id, variant, email))`,
   `CREATE INDEX IF NOT EXISTS restock_signups_pending ON restock_signups (product_id, variant, notified_at)`,
+  `CREATE INDEX IF NOT EXISTS restock_signups_email ON restock_signups (email, notified_at)`,
   `CREATE TABLE IF NOT EXISTS market_alert_subscribers (email TEXT PRIMARY KEY, created_at INTEGER NOT NULL, consent_text TEXT NOT NULL, last_event_id TEXT, last_sent_at INTEGER)`,
   `CREATE TABLE IF NOT EXISTS job_state (job TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER NOT NULL)`,
   // v5: the analytics send claim (see workers/schema.sql for the rationale)
@@ -113,7 +114,14 @@ export const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS loyalty_rewards_promo ON loyalty_rewards (promo_id)`,
   // v24: short-lived 6-digit inline sign-in codes (workers/routes/orders.js)
   `CREATE TABLE IF NOT EXISTS order_auth_codes (email_hash TEXT PRIMARY KEY, code_hash TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL)`,
-  `CREATE INDEX IF NOT EXISTS order_auth_codes_expires_at ON order_auth_codes (expires_at)`
+  `CREATE INDEX IF NOT EXISTS order_auth_codes_expires_at ON order_auth_codes (expires_at)`,
+  // v27: anonymized review helpfulness votes (workers/routes/review-helpfulness.js)
+  `CREATE TABLE IF NOT EXISTS review_votes (review_id TEXT NOT NULL, product_id TEXT NOT NULL DEFAULT '', voter_hash TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (review_id, voter_hash))`,
+  `CREATE INDEX IF NOT EXISTS review_votes_product ON review_votes (product_id, review_id)`,
+  // v27: per-seat workshop attendee roster and allergy notes (workers/state/workshop-attendees.js)
+  `CREATE TABLE IF NOT EXISTS workshop_attendees (session_id TEXT NOT NULL, workshop_id TEXT NOT NULL, seat_index INTEGER NOT NULL CHECK (seat_index >= 0), use_buyer INTEGER NOT NULL DEFAULT 0 CHECK (use_buyer IN (0, 1)), attendee_name TEXT NOT NULL DEFAULT '', attendee_email TEXT NOT NULL DEFAULT '', allergy_notes TEXT NOT NULL DEFAULT '', workshop_date TEXT NOT NULL DEFAULT '', status TEXT NOT NULL CHECK (status IN ('pending','confirmed','released','cancelled')), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (session_id, workshop_id, seat_index))`,
+  `CREATE INDEX IF NOT EXISTS workshop_attendees_status ON workshop_attendees (status, updated_at)`,
+  `CREATE INDEX IF NOT EXISTS workshop_attendees_purge ON workshop_attendees (workshop_date, status)`
 ];
 
 /**

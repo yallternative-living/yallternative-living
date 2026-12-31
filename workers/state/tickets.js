@@ -141,7 +141,8 @@ export function ticketEntriesOf(events, todayStr) {
       stock: Number(workshop.spots),
       image: siteImagePath(workshop.image),
       isTicket: true,
-      workshopId
+      workshopId,
+      workshopDate: lastDay
     });
   }
   return out;

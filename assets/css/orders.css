@@ -689,7 +689,8 @@
 }
 
 .orders-referral,
-.orders-email-prefs {
+.orders-email-prefs,
+.orders-waitlists {
   padding: 16px 18px;
   border: 1px solid var(--hide);
   border-top: 2px solid var(--whiskey);
@@ -712,7 +713,8 @@
 }
 
 .orders-referral-eyebrow,
-.orders-email-prefs-eyebrow {
+.orders-email-prefs-eyebrow,
+.orders-waitlists-eyebrow {
   display: block;
   font-size: var(--font-size-micro);
   font-weight: 700;
@@ -1773,12 +1775,14 @@
   margin-bottom: 0;
 }
 
-.orders-email-prefs-title {
+.orders-email-prefs-title,
+.orders-waitlists-title {
   margin: 2px 0 6px;
   font-size: 1.35rem;
 }
 
-.orders-email-prefs-intro {
+.orders-email-prefs-intro,
+.orders-waitlists-intro {
   margin: 0 0 14px;
   font-size: 0.88rem;
   color: var(--paper-dim);
@@ -1905,6 +1909,99 @@
   text-underline-offset: 2px;
 }
 
+/* ---- orders.html: back-in-stock & workshop waitlists card ---- */
+.orders-waitlists-list {
+  border-top: 1px solid var(--hide);
+}
+
+.orders-waitlist-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--hide);
+}
+
+.orders-waitlist-row:last-child {
+  border-bottom: 0;
+  padding-bottom: 2px;
+}
+
+.orders-waitlist-info {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.orders-waitlist-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin-bottom: 4px;
+}
+
+.orders-waitlist-name {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 0.98rem;
+  font-weight: 600;
+  color: var(--paper);
+}
+
+.orders-waitlist-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: var(--radius);
+  border: 1px solid var(--hide);
+  background: var(--ink);
+  color: var(--paper-dim);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+
+.orders-waitlist-badge.is-available {
+  border-color: oklch(from var(--sage) l c h / 0.45);
+  background: oklch(from var(--sage) l c h / 0.16);
+  color: var(--sage);
+}
+
+.orders-waitlist-meta {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--paper-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.orders-waitlist-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.orders-waitlist-actions .btn {
+  min-height: 44px;
+}
+
+.orders-waitlists-status {
+  margin: 10px 0 0;
+  font-size: 0.85rem;
+  color: var(--sage);
+}
+
+.orders-waitlists-status:empty {
+  display: none;
+}
+
+.orders-waitlists-status.is-error {
+  color: var(--crimson);
+}
+
 /* =====================================================================
    ACCESSIBILITY: PREFERS-CONTRAST: MORE
    ===================================================================== */
@@ -1921,7 +2018,9 @@
   .order-lookup-card,
   .orders-gift-badge,
   .orders-confirm,
-  .orders-email-prefs-notice {
+  .orders-email-prefs-notice,
+  .orders-waitlists,
+  .orders-waitlist-badge {
     border-width: 1.5px;
   }
 
@@ -1954,14 +2053,16 @@
   .orders-loyalty,
   .orders-loyalty-reward-row,
   .orders-confirm,
-  .orders-email-prefs-notice {
+  .orders-email-prefs-notice,
+  .orders-waitlists {
     border: 1px solid CanvasText;
     box-shadow: none;
   }
 
   .orders-claim-badge,
   .orders-gift-badge,
-  .orders-loyalty-code {
+  .orders-loyalty-code,
+  .orders-waitlist-badge {
     border: 1px solid CanvasText;
     background: Canvas;
     color: CanvasText;
@@ -1969,7 +2070,8 @@
 
   .orders-claim-close,
   .orders-claim-photo-remove,
-  .orders-loyalty-apply-btn {
+  .orders-loyalty-apply-btn,
+  .orders-waitlist-actions .btn {
     border: 1px solid ButtonText;
     background: ButtonFace;
     color: ButtonText;
