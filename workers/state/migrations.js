@@ -345,17 +345,11 @@ export async function applyMigrations(db, now = Date.now()) {
   if (await tableSql("order_claims")) {
     await db
       .prepare(
-        `UPDATE order_claims
-            SET status = 'closed', updated_at = ?
-          WHERE status NOT IN ('resolved', 'closed', 'rejected')
-            AND EXISTS (
-              SELECT 1 FROM order_claims newer
-               WHERE newer.session_id = order_claims.session_id
-                 AND newer.claim_type = order_claims.claim_type
-                 AND newer.status NOT IN ('resolved', 'closed', 'rejected')
-                 AND (newer.created_at > order_claims.created_at
-                      OR (newer.created_at = order_claims.created_at AND newer.id > order_claims.id))
-            )`
+        "UPDATE order_claims SET status = 'closed', updated_at = ? WHERE status NOT IN ('resolved', " +
+          "'closed', 'rejected') AND EXISTS ( SELECT 1 FROM order_claims newer WHERE newer.session_id " +
+          "= order_claims.session_id AND newer.claim_type = order_claims.claim_type AND newer.status " +
+          "NOT IN ('resolved', 'closed', 'rejected') AND (newer.created_at > order_claims.created_at " +
+          "OR (newer.created_at = order_claims.created_at AND newer.id > order_claims.id)) )"
       )
       .bind(now)
       .run();
@@ -363,16 +357,12 @@ export async function applyMigrations(db, now = Date.now()) {
   if (crSql) {
     await db
       .prepare(
-        `UPDATE order_change_requests
-            SET status = 'closed', updated_at = ?
-          WHERE status NOT IN ('resolved', 'closed', 'rejected', 'completed')
-            AND EXISTS (
-              SELECT 1 FROM order_change_requests newer
-               WHERE newer.session_id = order_change_requests.session_id
-                 AND newer.status NOT IN ('resolved', 'closed', 'rejected', 'completed')
-                 AND (newer.created_at > order_change_requests.created_at
-                      OR (newer.created_at = order_change_requests.created_at AND newer.id > order_change_requests.id))
-            )`
+        "UPDATE order_change_requests SET status = 'closed', updated_at = ? WHERE status NOT IN " +
+          "('resolved', 'closed', 'rejected', 'completed') AND EXISTS ( SELECT 1 FROM " +
+          "order_change_requests newer WHERE newer.session_id = order_change_requests.session_id AND " +
+          "newer.status NOT IN ('resolved', 'closed', 'rejected', 'completed') AND (newer.created_at " +
+          "> order_change_requests.created_at OR (newer.created_at = order_change_requests.created_at " +
+          "AND newer.id > order_change_requests.id)) )"
       )
       .bind(now)
       .run();
@@ -390,8 +380,8 @@ export async function applyMigrations(db, now = Date.now()) {
   }
   await db
     .prepare(
-      `INSERT INTO schema_version (id, version, applied_at) VALUES (1, ?, ?)
-       ON CONFLICT(id) DO UPDATE SET version = excluded.version, applied_at = excluded.applied_at`
+      "INSERT INTO schema_version (id, version, applied_at) VALUES (1, ?, ?) ON CONFLICT(id) DO " +
+        "UPDATE SET version = excluded.version, applied_at = excluded.applied_at"
     )
     .bind(SCHEMA_VERSION, now)
     .run();

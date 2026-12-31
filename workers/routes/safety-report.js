@@ -469,11 +469,10 @@ export async function handleSafetyReport(request, env, origin) {
   try {
     await ensureSchema(env.STATE_DB);
     await env.STATE_DB.prepare(
-      `INSERT INTO adverse_events (
-         id, created_at, product_id, lot, channel, first_use_date, reaction_date,
-         body_area, description, outcomes, stopped_use, reporter_name, reporter_email,
-         reporter_phone, age_range, sex, contact_consent, serious, status, ip_hash
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      "INSERT INTO adverse_events ( id, created_at, product_id, lot, channel, first_use_date, " +
+        "reaction_date, body_area, description, outcomes, stopped_use, reporter_name, " +
+        "reporter_email, reporter_phone, age_range, sex, contact_consent, serious, status, ip_hash " +
+        ") VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     )
       .bind(
         reference,

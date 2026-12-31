@@ -201,6 +201,149 @@ function createOrdersVmHarness(options = {}) {
   };
 }
 
+function createDrawerHelpers({
+  doc,
+  el,
+  tr: translate = tr,
+  request,
+  token,
+  shortOrderRef: formatRef = shortOrderRef,
+  placedOn = () => ""
+}) {
+  const isFn = (x) => typeof x === "function";
+  const isOpen = (d) => !!(d && (d.open || d.hasAttribute?.("open")));
+  const mkBtn = (cls, text, onClick, type) => {
+    const b = el("button", cls, text);
+    b.type = type || "button";
+    if (onClick) b.addEventListener("click", onClick);
+    return b;
+  };
+  return {
+    isOpen,
+    open(d) {
+      if (d && !d.open) {
+        if (isFn(d.showModal)) d.showModal();
+        else d.setAttribute("open", "");
+      }
+    },
+    close(d) {
+      if (d) {
+        if (isFn(d.close) && d.open) d.close();
+        else d.removeAttribute("open");
+      }
+    },
+    restoreFocus(s) {
+      if (!s) return;
+      const t = s.triggerBtn;
+      if (t && !t.disabled && isFn(t.focus)) {
+        t.focus();
+        return;
+      }
+      let f = s.badgesWrap;
+      if (!f || f.hidden) f = s.card || t?.closest?.(".orders-card, .order-status-result");
+      if (f && isFn(f.focus)) {
+        if (!f.hasAttribute("tabindex")) f.setAttribute("tabindex", "-1");
+        f.focus();
+      }
+    },
+    subtitle(o) {
+      const r = formatRef(o?.sessionId);
+      const w = placedOn(o?.placedAt);
+      return (
+        (r ? translate("orders.orderNumber", { ref: r }, "Order #" + r) : "Order") +
+        (w ? " · " + translate("orders.placedOn", { date: w }, "Placed " + w) : "")
+      );
+    },
+    shell(p, t, cl, sl, oc, ox) {
+      const d = el("dialog", "orders-claim-dialog");
+      const hd = el("div", "orders-claim-header");
+      const tw = el("div", "");
+      const h2 = el("h2", "", t);
+      const sb = el("p", "orders-claim-subtitle", "");
+      const cb = mkBtn("orders-claim-close", "×", oc);
+      const bd = el("div", "orders-claim-body");
+      const fm = el("form", "orders-claim-form");
+      const er = el("div", "field-error", "");
+      const ac = el("div", "orders-claim-actions");
+      const su = mkBtn("btn btn-primary", sl, null, "submit");
+      const cn = mkBtn("btn btn-outline", translate("orders.claimCancel", null, "Cancel"), oc);
+      const ok = el("div", "orders-claim-success");
+      d.id = p + "Dialog";
+      d.setAttribute("aria-labelledby", p + "Title");
+      d.setAttribute("aria-modal", "true");
+      h2.id = p + "Title";
+      sb.id = p + "Subtitle";
+      tw.append(h2, sb);
+      cb.id = p + "CloseBtn";
+      cb.setAttribute("aria-label", cl);
+      hd.append(tw, cb);
+      d.append(hd);
+      fm.id = p + "Form";
+      fm.setAttribute("novalidate", "");
+      er.id = p + "Error";
+      er.setAttribute("role", "alert");
+      er.hidden = true;
+      su.id = p + "SubmitBtn";
+      ac.append(su, cn);
+      ok.id = p + "Success";
+      ok.setAttribute("role", "status");
+      ok.hidden = true;
+      return {
+        dlg: d,
+        form: fm,
+        errorBox: er,
+        submitBtn: su,
+        successBox: ok,
+        mount() {
+          fm.append(er, ac);
+          bd.append(fm, ok);
+          d.append(bd);
+          doc.body.append(d);
+          if (ox) d.addEventListener("cancel", ox);
+          return d;
+        }
+      };
+    },
+    renderSuccess(b, f, h, r, d, o) {
+      f.hidden = true;
+      b.textContent = "";
+      const a = el("div", "orders-claim-actions");
+      a.append(mkBtn("btn btn-primary", translate("orders.claimDone", null, "Done"), o));
+      b.append(
+        el("p", "", h),
+        el("p", "orders-claim-success-ref", String(r)),
+        el("p", "muted", d),
+        a
+      );
+      b.hidden = false;
+      b.setAttribute("tabindex", "-1");
+      if (isFn(b.focus)) b.focus();
+    },
+    post(u, b, j) {
+      const h = { Accept: "application/json" };
+      if (j) h["Content-Type"] = "application/json";
+      const tok = typeof token === "function" ? token() : "";
+      if (tok) h.Authorization = "Bearer " + tok;
+      return request(u, { method: "POST", headers: h, body: j ? JSON.stringify(b) : b });
+    },
+    flight() {
+      const m = Object.create(null);
+      return {
+        pending(i) {
+          return !!(i && m[i]);
+        },
+        start(i) {
+          if (i) m[i] = true;
+        },
+        finish(k, d, a, e) {
+          if (k) delete m[k];
+          return isOpen(d) && !!a && (a === e || (!!k && String(a.order?.sessionId || "") === k));
+        }
+      };
+    }
+  };
+}
+
 module.exports = {
   DEFAULT_ORDERS_URL,
   createTestRunner,
@@ -212,5 +355,6 @@ module.exports = {
   clearFieldErr,
   shortOrderRef,
   createBadgeRecorder,
+  createDrawerHelpers,
   createOrdersVmHarness
 };

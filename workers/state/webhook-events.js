@@ -80,8 +80,8 @@ export async function claimEvent(db, eventId, type, now = Date.now()) {
   assertEventId(eventId);
   const res = await db
     .prepare(
-      `INSERT OR IGNORE INTO webhook_events (event_id, type, status, claimed_at)
-       VALUES (?, ?, 'processing', ?)`
+      "INSERT OR IGNORE INTO webhook_events (event_id, type, status, claimed_at) VALUES (?, ?, " +
+        "'processing', ?)"
     )
     .bind(eventId, typeof type === "string" ? type.slice(0, 120) : null, now)
     .run();
@@ -93,8 +93,8 @@ export async function claimEvent(db, eventId, type, now = Date.now()) {
   // redelivery lose.
   const takeover = await db
     .prepare(
-      `UPDATE webhook_events SET claimed_at = ?
-        WHERE event_id = ? AND status = 'processing' AND claimed_at < ?`
+      "UPDATE webhook_events SET claimed_at = ? WHERE event_id = ? AND status = 'processing' AND " +
+        "claimed_at < ?"
     )
     .bind(now, eventId, now - STALE_CLAIM_MS)
     .run();
@@ -110,8 +110,8 @@ export async function markEventDone(db, eventId, now = Date.now()) {
   assertEventId(eventId);
   const res = await db
     .prepare(
-      `UPDATE webhook_events SET status = 'done', completed_at = ?
-        WHERE event_id = ? AND status <> 'done'`
+      "UPDATE webhook_events SET status = 'done', completed_at = ? WHERE event_id = ? AND status " +
+        "<> 'done'"
     )
     .bind(now, eventId)
     .run();

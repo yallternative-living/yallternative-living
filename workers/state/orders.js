@@ -211,10 +211,9 @@ export async function recordOrderRow(db, args, now = Date.now()) {
       : 0;
   const res = await db
     .prepare(
-      `INSERT OR IGNORE INTO orders
-         (session_id, email_hash, payment_intent, created, amount_total, currency, status,
-          line_items_json, tracking_url, shipped_at, delivery, is_gift_order, hide_prices, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      "INSERT OR IGNORE INTO orders (session_id, email_hash, payment_intent, created, " +
+        "amount_total, currency, status, line_items_json, tracking_url, shipped_at, delivery, " +
+        "is_gift_order, hide_prices, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     )
     .bind(
       sessionId,
@@ -242,8 +241,8 @@ export async function recordOrderRow(db, args, now = Date.now()) {
   if (!recorded && lines.length > 0) {
     const fix = await db
       .prepare(
-        `UPDATE orders SET line_items_json = ?, updated_at = ?
-          WHERE session_id = ? AND line_items_json = '[]'`
+        "UPDATE orders SET line_items_json = ?, updated_at = ? WHERE session_id = ? AND " +
+          "line_items_json = '[]'"
       )
       .bind(JSON.stringify(lines), now, sessionId)
       .run();
@@ -266,10 +265,8 @@ export async function findOrderByPaymentIntent(db, paymentIntent) {
   if (!db || !intent) return null;
   return db
     .prepare(
-      `SELECT session_id, payment_intent, email_hash, created, amount_total, currency, status, tracking_url, updated_at
-         FROM orders
-        WHERE payment_intent = ?
-        LIMIT 1`
+      "SELECT session_id, payment_intent, email_hash, created, amount_total, currency, status, " +
+        "tracking_url, updated_at FROM orders WHERE payment_intent = ? LIMIT 1"
     )
     .bind(intent)
     .first();
@@ -293,8 +290,7 @@ export async function markOrderStatusByPaymentIntent(db, paymentIntent, status, 
   if (!db || !intent || !nextStatus) return false;
   const res = await db
     .prepare(
-      `UPDATE orders SET status = ?, updated_at = ?
-        WHERE payment_intent = ? AND status IS NOT ?`
+      "UPDATE orders SET status = ?, updated_at = ? WHERE payment_intent = ? AND status IS NOT ?"
     )
     .bind(nextStatus, now, intent, nextStatus)
     .run();
@@ -329,11 +325,12 @@ export async function cancelPendingOrderEmails(db, sessionId, now = Date.now()) 
   const idMarks = exactIds.map(() => "?").join(", ");
   const res = await db
     .prepare(
-      `UPDATE email_queue
-          SET status = 'skipped', sent_at = ?
-        WHERE status = 'pending'
-          AND kind IN (${kindMarks})
-          AND (id IN (${idMarks}) OR (json_valid(payload) AND json_extract(payload, '$.orderId') = ?))`
+      "UPDATE email_queue SET status = 'skipped', sent_at = ? WHERE status = 'pending' AND kind " +
+        "IN (" +
+        kindMarks +
+        ") AND (id IN (" +
+        idMarks +
+        ") OR (json_valid(payload) AND json_extract(payload, '$.orderId') = ?))"
     )
     .bind(now, ...DISPUTE_CANCEL_EMAIL_KINDS, ...exactIds, sid)
     .run();
@@ -352,8 +349,8 @@ export async function markRefunded(db, paymentIntent, now = Date.now()) {
   if (!intent) return false;
   const res = await db
     .prepare(
-      `UPDATE orders SET status = 'refunded', updated_at = ?
-        WHERE payment_intent = ? AND status IS NOT 'refunded'`
+      "UPDATE orders SET status = 'refunded', updated_at = ? WHERE payment_intent = ? AND status " +
+        "IS NOT 'refunded'"
     )
     .bind(now, intent)
     .run();
@@ -378,14 +375,10 @@ export async function mergeShipment(db, args, now = Date.now()) {
   const shippedAt = normalizeShippedAt(params.shippedAt);
   const res = await db
     .prepare(
-      `UPDATE orders
-          SET status = ?,
-              tracking_url = ?,
-              shipped_at = COALESCE(?, shipped_at),
-              updated_at = ?
-        WHERE payment_intent = ?
-          AND status NOT IN ('refunded', 'disputed', 'disputed_lost')
-          AND (status IS NOT ? OR tracking_url IS NOT ? OR (? IS NOT NULL AND shipped_at IS NOT ?))`
+      "UPDATE orders SET status = ?, tracking_url = ?, shipped_at = COALESCE(?, shipped_at), " +
+        "updated_at = ? WHERE payment_intent = ? AND status NOT IN ('refunded', 'disputed', " +
+        "'disputed_lost') AND (status IS NOT ? OR tracking_url IS NOT ? OR (? IS NOT NULL AND " +
+        "shipped_at IS NOT ?))"
     )
     .bind(status, trackingUrl, shippedAt, now, intent, status, trackingUrl, shippedAt, shippedAt)
     .run();
@@ -408,15 +401,10 @@ export async function mergeShipmentBySession(db, args, now = Date.now()) {
   const shippedAt = normalizeShippedAt(params.shippedAt);
   const res = await db
     .prepare(
-      `UPDATE orders
-          SET status = ?,
-              tracking_url = ?,
-              shipped_at = COALESCE(?, shipped_at),
-              updated_at = ?
-        WHERE session_id = ?
-          AND payment_intent IS NULL
-          AND status IS NOT 'refunded'
-          AND (status IS NOT ? OR tracking_url IS NOT ? OR (? IS NOT NULL AND shipped_at IS NOT ?))`
+      "UPDATE orders SET status = ?, tracking_url = ?, shipped_at = COALESCE(?, shipped_at), " +
+        "updated_at = ? WHERE session_id = ? AND payment_intent IS NULL AND status IS NOT " +
+        "'refunded' AND (status IS NOT ? OR tracking_url IS NOT ? OR (? IS NOT NULL AND shipped_at " +
+        "IS NOT ?))"
     )
     .bind(status, trackingUrl, shippedAt, now, sessionId, status, trackingUrl, shippedAt, shippedAt)
     .run();
@@ -521,10 +509,7 @@ export async function findOrderForEmailHash(db, sessionId, emailHash) {
   if (!db || !sid || !hash) return null;
   const row = await db
     .prepare(
-      `SELECT ${ORDER_COLUMNS}
-         FROM orders
-        WHERE session_id = ? AND email_hash = ?
-        LIMIT 1`
+      "SELECT " + ORDER_COLUMNS + " FROM orders WHERE session_id = ? AND email_hash = ? LIMIT 1"
     )
     .bind(sid, hash)
     .first();
@@ -545,12 +530,7 @@ export async function findOrderBySessionId(db, sessionId) {
   const sid = text(sessionId, 255).trim();
   if (!db || !sid) return null;
   const row = await db
-    .prepare(
-      `SELECT ${ORDER_COLUMNS}
-         FROM orders
-        WHERE session_id = ?
-        LIMIT 1`
-    )
+    .prepare("SELECT " + ORDER_COLUMNS + " FROM orders WHERE session_id = ? LIMIT 1")
     .bind(sid)
     .first();
   return mapOrderRow(row);
@@ -573,10 +553,7 @@ export async function findSessionIdByShortRef(db, emailHash, shortRef) {
   if (!db || !hash || !normalized) return null;
   const res = await db
     .prepare(
-      `SELECT session_id
-         FROM orders
-        WHERE email_hash = ?
-        ORDER BY created DESC, session_id DESC`
+      "SELECT session_id FROM orders WHERE email_hash = ? ORDER BY created DESC, session_id DESC"
     )
     .bind(hash)
     .all();
@@ -600,9 +577,9 @@ export async function listOrders(db, emailHash, limit = MAX_ORDERS_LISTED) {
   const cap = Math.min(Math.max(Number(limit) || MAX_ORDERS_LISTED, 1), MAX_ORDERS_LISTED);
   const res = await db
     .prepare(
-      `SELECT session_id, created, amount_total, currency, status, line_items_json,
-              tracking_url, shipped_at, delivery, is_gift_order, hide_prices
-         FROM orders WHERE email_hash = ? ORDER BY created DESC, session_id DESC LIMIT ?`
+      "SELECT session_id, created, amount_total, currency, status, line_items_json, tracking_url, " +
+        "shipped_at, delivery, is_gift_order, hide_prices FROM orders WHERE email_hash = ? ORDER BY " +
+        "created DESC, session_id DESC LIMIT ?"
     )
     .bind(String(emailHash || ""), cap)
     .all();
@@ -692,9 +669,9 @@ export async function emailsForHashes(db, hashes) {
     const placeholders = slice.map(() => "?").join(", ");
     const res = await db
       .prepare(
-        `SELECT email_hash, email, placed_at FROM order_signals
-          WHERE email_hash IN (${placeholders})
-          ORDER BY placed_at DESC`
+        "SELECT email_hash, email, placed_at FROM order_signals WHERE email_hash IN (" +
+          placeholders +
+          ") ORDER BY placed_at DESC"
       )
       .bind(...slice)
       .all();

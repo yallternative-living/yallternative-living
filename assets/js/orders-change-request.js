@@ -69,10 +69,8 @@
   function create(ctx) {
     var el = ctx.el;
     var tr = ctx.tr;
-    var request = ctx.request;
     var getClaimSessionToken = ctx.token;
     var shortOrderRef = ctx.api.shortOrderRef;
-    var placedOn = ctx.placedOn;
     var paintClaimBadges = ctx.api.paintClaimBadges;
     var refreshGiftCardDeliveriesInCard = ctx.refreshGC;
     var markChangeBtnActiveHold = ctx.markHold;
@@ -80,6 +78,7 @@
     var showClaimError = ctx.showErr;
     var clearClaimError = ctx.clearErr;
     var clearFieldErrorState = ctx.clearFieldErr;
+    var drawer = ctx.drawer;
 
     function validateUsShippingAddressDetailed(addr) {
       var a = addr && typeof addr === "object" ? addr : {};
@@ -186,70 +185,28 @@
       return null;
     }
 
-    function submitChangeRequest(payload) {
-      var headers = {
-        "Content-Type": "application/json",
-        Accept: "application/json"
-      };
-      if (getClaimSessionToken()) headers.Authorization = "Bearer " + getClaimSessionToken();
-      return request(CHANGE_REQUEST_ENDPOINT, {
-        method: "POST",
-        headers: headers,
-        body: JSON.stringify(payload)
-      });
-    }
-
     var changeDialog = null;
     var activeChangeState = null;
-    var inFlightSessions = Object.create(null);
-
-    function isChangeDialogOpen() {
-      return !!(
-        changeDialog &&
-        (changeDialog.open ||
-          (typeof changeDialog.hasAttribute === "function" && changeDialog.hasAttribute("open")))
-      );
-    }
+    var flight = drawer.flight();
 
     function ensureChangeDialog() {
       if (changeDialog) return changeDialog;
-      var dlg = document.createElement("dialog");
-      dlg.id = "ordersChangeDialog";
-      dlg.className = "orders-claim-dialog";
-      dlg.setAttribute("aria-labelledby", "ordersChangeTitle");
-      dlg.setAttribute("aria-modal", "true");
-
-      var header = el("div", "orders-claim-header");
-      var titleWrap = el("div", "");
-      var title = el(
-        "h2",
-        "",
-        tr("orders.changeDialogTitle", null, "Cancel order or update shipping address")
+      var shell = drawer.shell(
+        "ordersChange",
+        tr("orders.changeDialogTitle", null, "Cancel order or update shipping address"),
+        tr("orders.changeClose", null, "Close pre-fulfillment request dialog"),
+        tr("orders.changeSubmit", null, "Submit request"),
+        closeChangeRequestDrawer,
+        function () {
+          drawer.restoreFocus(activeChangeState);
+          activeChangeState = null;
+        }
       );
-      title.id = "ordersChangeTitle";
-      var subtitle = el("p", "orders-claim-subtitle", "");
-      subtitle.id = "ordersChangeSubtitle";
-      titleWrap.appendChild(title);
-      titleWrap.appendChild(subtitle);
-
-      var closeBtn = el("button", "orders-claim-close", "×");
-      closeBtn.type = "button";
-      closeBtn.id = "ordersChangeCloseBtn";
-      closeBtn.setAttribute(
-        "aria-label",
-        tr("orders.changeClose", null, "Close pre-fulfillment request dialog")
-      );
-      closeBtn.addEventListener("click", function () {
-        closeChangeRequestDrawer();
-      });
-      header.appendChild(titleWrap);
-      header.appendChild(closeBtn);
-      dlg.appendChild(header);
-
-      var body = el("div", "orders-claim-body");
-      var form = el("form", "orders-claim-form");
-      form.id = "ordersChangeForm";
-      form.setAttribute("novalidate", "");
+      var dlg = shell.dlg;
+      var form = shell.form;
+      var errorBox = shell.errorBox;
+      var submitBtn = shell.submitBtn;
+      var successBox = shell.successBox;
 
       /* Request type */
       var typeField = el("div", "orders-claim-field");
@@ -483,46 +440,7 @@
       );
       form.appendChild(workshopReminderNote);
 
-      /* Inline error */
-      var errorBox = el("div", "field-error", "");
-      errorBox.id = "ordersChangeError";
-      errorBox.setAttribute("role", "alert");
-      errorBox.hidden = true;
-      form.appendChild(errorBox);
-
-      /* Actions */
-      var formActions = el("div", "orders-claim-actions");
-      var submitBtn = el(
-        "button",
-        "btn btn-primary",
-        tr("orders.changeSubmit", null, "Submit request")
-      );
-      submitBtn.type = "submit";
-      submitBtn.id = "ordersChangeSubmitBtn";
-      var cancelBtn = el("button", "btn btn-outline", tr("orders.claimCancel", null, "Cancel"));
-      cancelBtn.type = "button";
-      cancelBtn.addEventListener("click", function () {
-        closeChangeRequestDrawer();
-      });
-      formActions.appendChild(submitBtn);
-      formActions.appendChild(cancelBtn);
-      form.appendChild(formActions);
-      body.appendChild(form);
-
-      /* Success confirmation panel */
-      var successBox = el("div", "orders-claim-success");
-      successBox.id = "ordersChangeSuccess";
-      successBox.setAttribute("role", "status");
-      successBox.hidden = true;
-      body.appendChild(successBox);
-
-      dlg.appendChild(body);
-      document.body.appendChild(dlg);
-
-      dlg.addEventListener("cancel", function () {
-        restoreChangeDrawerFocus();
-        activeChangeState = null;
-      });
+      shell.mount();
 
       var addressInputs = {
         line1: line1F.input,
@@ -561,7 +479,7 @@
         var sessionKey = String(
           (activeChangeState.order && activeChangeState.order.sessionId) || ""
         );
-        if (sessionKey && inFlightSessions[sessionKey]) return;
+        if (flight.pending(sessionKey)) return;
         clearClaimError(errorBox);
         clearAllChangeAddressInvalid();
 
@@ -623,20 +541,13 @@
           payload.attendee_email = transfer.attendee_email;
         }
 
-        if (sessionKey) inFlightSessions[sessionKey] = true;
+        flight.start(sessionKey);
         submitBtn.disabled = true;
         submitBtn.textContent = tr("orders.changeSubmitting", null, "Submitting request…");
 
-        submitChangeRequest(payload).then(
+        drawer.post(CHANGE_REQUEST_ENDPOINT, payload, true).then(
           function (res) {
-            if (sessionKey) delete inFlightSessions[sessionKey];
-            var isCurrent =
-              isChangeDialogOpen() &&
-              !!activeChangeState &&
-              (activeChangeState === state ||
-                (sessionKey &&
-                  String((activeChangeState.order && activeChangeState.order.sessionId) || "") ===
-                    sessionKey));
+            var isCurrent = flight.finish(sessionKey, changeDialog, activeChangeState, state);
             if (isCurrent) {
               submitBtn.disabled = false;
               submitBtn.textContent = tr("orders.changeSubmit", null, "Submit request");
@@ -698,14 +609,7 @@
             }
           },
           function () {
-            if (sessionKey) delete inFlightSessions[sessionKey];
-            var isCurrent =
-              isChangeDialogOpen() &&
-              !!activeChangeState &&
-              (activeChangeState === state ||
-                (sessionKey &&
-                  String((activeChangeState.order && activeChangeState.order.sessionId) || "") ===
-                    sessionKey));
+            var isCurrent = flight.finish(sessionKey, changeDialog, activeChangeState, state);
             if (isCurrent) {
               submitBtn.disabled = false;
               submitBtn.textContent = tr("orders.changeSubmit", null, "Submit request");
@@ -727,16 +631,12 @@
     }
 
     function renderChangeSuccess(successBox, form, reference, requestType, emailed) {
-      form.hidden = true;
-      while (successBox.firstChild) successBox.removeChild(successBox.firstChild);
       var savedHeadline =
         requestType === "cancel_order"
           ? tr("orders.changeSavedCancel", null, "Your cancellation request is on file.")
           : requestType === "transfer_seat"
             ? tr("orders.changeSavedTransfer", null, "Your seat transfer request is on file.")
             : tr("orders.changeSavedAddress", null, "Your address update request is on file.");
-      successBox.appendChild(el("p", "", savedHeadline));
-      successBox.appendChild(el("p", "orders-claim-success-ref", String(reference)));
       var savedDetail =
         requestType === "transfer_seat"
           ? emailed
@@ -761,18 +661,14 @@
                 null,
                 "We've placed a hold flag on your order. Keep this reference handy while our packing desk reviews it."
               );
-      successBox.appendChild(el("p", "muted", savedDetail));
-      var actions = el("div", "orders-claim-actions");
-      var doneBtn = el("button", "btn btn-primary", tr("orders.claimDone", null, "Done"));
-      doneBtn.type = "button";
-      doneBtn.addEventListener("click", function () {
-        closeChangeRequestDrawer();
-      });
-      actions.appendChild(doneBtn);
-      successBox.appendChild(actions);
-      successBox.hidden = false;
-      successBox.setAttribute("tabindex", "-1");
-      if (typeof successBox.focus === "function") successBox.focus();
+      drawer.renderSuccess(
+        successBox,
+        form,
+        savedHeadline,
+        reference,
+        savedDetail,
+        closeChangeRequestDrawer
+      );
     }
 
     function openChangeRequestDrawer(order, badgesWrap, triggerBtn, card) {
@@ -789,17 +685,8 @@
       };
 
       var ref = shortOrderRef(order.sessionId);
-      var when = placedOn(order.placedAt);
       var subtitle = document.getElementById("ordersChangeSubtitle");
-      if (subtitle) {
-        var changeOrderPart = ref
-          ? tr("orders.orderNumber", { ref: ref }, "Order #" + ref)
-          : "Order";
-        var changeDatePart = when
-          ? " · " + tr("orders.placedOn", { date: when }, "Placed " + when)
-          : "";
-        subtitle.textContent = changeOrderPart + changeDatePart;
-      }
+      if (subtitle) subtitle.textContent = drawer.subtitle(order);
 
       var titleEl = document.getElementById("ordersChangeTitle");
       var form = document.getElementById("ordersChangeForm");
@@ -824,8 +711,7 @@
       var errorBox = document.getElementById("ordersChangeError");
       var submitBtn = document.getElementById("ordersChangeSubmitBtn");
 
-      var sessionKey = String(order.sessionId || "");
-      var isPending = !!(sessionKey && inFlightSessions[sessionKey]);
+      var isPending = flight.pending(order.sessionId);
       if (submitBtn) {
         submitBtn.disabled = isPending;
         submitBtn.textContent = isPending
@@ -896,13 +782,7 @@
       clearClaimError(errorBox);
       clearAllChangeAddressInvalid();
 
-      if (!dlg.open) {
-        if (typeof dlg.showModal === "function") {
-          dlg.showModal();
-        } else {
-          dlg.setAttribute("open", "");
-        }
-      }
+      drawer.open(dlg);
       if (transferOnly && attendeeNameInput) {
         attendeeNameInput.focus();
       } else if (cancelOnly) {
@@ -914,35 +794,10 @@
       }
     }
 
-    function restoreChangeDrawerFocus() {
-      if (!activeChangeState) return;
-      var trigger = activeChangeState.triggerBtn;
-      if (trigger && !trigger.disabled && typeof trigger.focus === "function") {
-        trigger.focus();
-        return;
-      }
-      var fallback = activeChangeState.badgesWrap;
-      if (!fallback || fallback.hidden) {
-        fallback =
-          activeChangeState.card ||
-          (trigger && trigger.closest
-            ? trigger.closest(".orders-card, .order-status-result")
-            : null);
-      }
-      if (fallback && typeof fallback.focus === "function") {
-        if (!fallback.hasAttribute("tabindex")) fallback.setAttribute("tabindex", "-1");
-        fallback.focus();
-      }
-    }
-
     function closeChangeRequestDrawer() {
       if (!changeDialog) return;
-      if (typeof changeDialog.close === "function" && changeDialog.open) {
-        changeDialog.close();
-      } else {
-        changeDialog.removeAttribute("open");
-      }
-      restoreChangeDrawerFocus();
+      drawer.close(changeDialog);
+      drawer.restoreFocus(activeChangeState);
       activeChangeState = null;
     }
 

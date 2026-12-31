@@ -629,8 +629,8 @@ const EVENTS = {
   "App Updated": [mainJs, []],
   404: [mainJs, ["path"]],
   "Cart Opened": [cartJs, ["itemCount"]],
-  "Cart Shared": [cartJs, ["itemCount"]],
-  "Shared Cart Opened": [cartJs, ["itemCount"]],
+  "Cart Shared": [read("assets/js/cart-drawer.js"), ["itemCount"]],
+  "Shared Cart Opened": [read("assets/js/shared-cart.js"), ["itemCount"]],
   "Gift Card Applied": [cartJs, []],
   /* No properties: the code is the owner's marketing and which one was used
      is Stripe's report to make. */

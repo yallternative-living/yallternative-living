@@ -133,44 +133,10 @@ function validateXmlStrict(xmlString) {
   };
 }
 
-const { createMockElement, createMockStorage } = require("./lib/mock-dom.js");
+const { installMockDomGlobals } = require("./lib/mock-dom.js");
 
 // Minimal browser mock for Node unit tests
-const mockLocalStorage = createMockStorage();
-
-const mockDocument = {
-  documentElement: createMockElement("html"),
-  getElementById: () => null,
-  querySelector: () => null,
-  querySelectorAll: () => [],
-  createElement: (tag) => createMockElement(tag),
-  body: createMockElement("body"),
-  addEventListener: () => {}
-};
-
-const mockWindow = {
-  document: mockDocument,
-  localStorage: mockLocalStorage,
-  matchMedia: () => ({
-    matches: false,
-    addEventListener: () => {},
-    removeEventListener: () => {}
-  }),
-  location: {
-    href: "https://yallternativeliving.com/journal.html",
-    hash: "",
-    search: "",
-    pathname: "/journal.html",
-    hostname: "yallternativeliving.com",
-    origin: "https://yallternativeliving.com"
-  },
-  addEventListener: () => {}
-};
-
-global.window = mockWindow;
-global.document = mockDocument;
-global.localStorage = mockLocalStorage;
-global.navigator = { userAgent: "node" };
+installMockDomGlobals({ pathname: "/journal.html" });
 
 const productsData = JSON.parse(
   fs.readFileSync(path.join(ROOT, "assets/data/products.json"), "utf8")
