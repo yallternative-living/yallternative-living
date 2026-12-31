@@ -1844,6 +1844,22 @@ singletons:
             search_fields: ["name"]
             hint: "Leave blank for a whole-shop review."
           - {
+              name: variant,
+              label: "Purchased variant",
+              widget: string,
+              required: false,
+              hint: "Optional size, scent, or blend the reviewer bought (e.g. '2 oz')."
+            }
+          - {
+              name: helpfulCount,
+              label: "Seed helpful count",
+              widget: number,
+              value_type: int,
+              min: 0,
+              required: false,
+              hint: "Optional starting helpfulness count combined with live voter counts."
+            }
+          - {
               name: date,
               label: "Review date",
               widget: datetime,

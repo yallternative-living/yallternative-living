@@ -139,7 +139,7 @@ works either way (§6.1).
 
 ### 4.2 The route contract and envelope
 
-For the complete 43-route inventory (methods, request shapes, and status codes),
+For the complete 45-route inventory (methods, request shapes, and status codes),
 see the route table in [`workers/README.md`](../workers/README.md). Every route
 shares these architectural guarantees:
 
@@ -278,7 +278,7 @@ by hand; and a dropped alarm is silent, while an undrained row is visible to
 not a subsystem.
 
 **The cron (`crons = ["7 * * * *"]`)** in `workers/checkout.js` runs, in order
-(20 steps: 8 daily-gated maintenance sweeps plus 12 hourly/cadence jobs):
+(21 steps: 9 daily-gated maintenance sweeps plus 12 hourly/cadence jobs):
 daily-gated maintenance sweeps (`sweepOldEvents` at 30 days,
 `sweepBurnedTokens` for expired tokens, `sweepExpiredOrderAuthCodes` for
 expired `order_auth_codes`, and 90-day sweeps for `analytics_sends`,
@@ -599,7 +599,7 @@ architecture context:
   (never hand-edited) and deployed into `dist/` via `npm run deploy`
   (`scripts/deploy-site.js`). `netlify.toml` is retired and deleted.
 - **Cron.** Active in `workers/wrangler.toml` as `[triggers] crons = ["7 * * * *"]`.
-  The hourly `scheduled()` handler in `workers/checkout.js` runs 20 steps:
+  The hourly `scheduled()` handler in `workers/checkout.js` runs 21 steps:
   daily-gated maintenance sweeps (30-day default `webhook_events` sweep via
   `sweepOldEvents`, expired `burned_tokens` sweep, expired `order_auth_codes`
   sweep via `sweepExpiredOrderAuthCodes`, and 90-day retention sweeps for

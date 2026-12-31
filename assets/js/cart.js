@@ -719,6 +719,7 @@
 
   var getCheckoutMod = () => root.YL_CART_CHECKOUT || cjsReq("./cart-checkout.js");
   var getMilestonesMod = () => root.YL_CART_MILESTONES || cjsReq("./cart-milestones.js");
+  var getAttendeesMod = () => root.YL_CART_ATTENDEES || cjsReq("./cart-attendees.js");
   var getShippingMilestones = () =>
     getMilestonesMod()?.getShippingMilestones?.() || [
       { threshold: freeShipThreshold(), reward: "Free Tracked Shipping", icon: "truck" }
@@ -1320,8 +1321,10 @@
         if (isStr(liveBundle.name) && liveBundle.name) it.name = liveBundle.name;
         var setFirst = isArr(liveBundle.productIds) ? catalogEntry(liveBundle.productIds[0]) : null;
         if (setFirst?.image) it.image = setFirst.image;
-      } else if (liveTicket) {
-        price = Number(liveTicket.price);
+      } else if (liveTicket || String(it.id).startsWith(TICKET_ID_PREFIX)) {
+        if (liveTicket) price = Number(liveTicket.price);
+        var attMod = getAttendeesMod();
+        if (attMod && it.attendees) it.attendees = attMod.normalizeAttendees(it.attendees, it.qty);
       } else if (live && it.id !== GIFT_CARD_ID && isNum(live.price)) {
         price = live.price;
         if (isStr(live.name) && live.name) it.name = live.name;
@@ -1626,6 +1629,9 @@
     changeCompositeVariant,
     setGiftDeliverOn,
     setGiftRecipientEmail,
+    ticketRoster: (drawer, it, key, idx, esc) =>
+      getAttendeesMod()?.roster?.(drawer, it, key, idx, esc, state, attH) || "",
+    ticketFooterNote: () => getAttendeesMod()?.footerNoteHtml?.(state.items) || "",
     saveForLater,
     armUndoTimer,
     removeLine,
@@ -1658,9 +1664,16 @@
     var da = root.YL_A11yDrawer || cjsReq("./modules/a11y-drawer.js");
     return mod && da ? bindDrawer(mod) : null;
   };
+  var ensureAttendeesLoaded = () =>
+    !state.items.some((it) => it && String(it.id).startsWith(TICKET_ID_PREFIX)) || getAttendeesMod()
+      ? Promise.resolve(getAttendeesMod())
+      : loadModule("cart-attendees", "YL_CART_ATTENDEES")
+          .then((m) => (m && drawerCtrl && render(), m))
+          .catch(() => null);
   var loadCartDrawer = () => {
     var existing = getDrawer();
     if (existing) {
+      ensureAttendeesLoaded();
       return calendarUpcoming()
         ? Promise.resolve(existing)
         : ensureEventsLoaded().then(() => existing);
@@ -1679,6 +1692,7 @@
       loadModule("modules/a11y-drawer", "YL_A11yDrawer"),
       loadModule("cart-milestones", "YL_CART_MILESTONES").catch(() => null),
       hasComp ? compP : Promise.resolve(null),
+      ensureAttendeesLoaded(),
       ensureEventsLoaded()
     ]).then((mods) => bindDrawer(mods[0]));
   };
@@ -1728,7 +1742,10 @@
   };
   var openDrawer = (opener) => {
     var dm = getDrawer();
-    if (dm) return dm.openDrawer(opener);
+    if (dm) {
+      ensureAttendeesLoaded();
+      return dm.openDrawer(opener);
+    }
     var capturedOpener =
       a11y?.pickOpener?.(opener, null) ||
       (typeof document !== "undefined" ? document.activeElement : null);
@@ -2039,6 +2056,14 @@
       tr("gift.cartRecipientCleared", "Recipient cleared")
     );
 
+  var attH = {
+    lineKey,
+    save,
+    clearError: clearCheckoutError,
+    render,
+    focus: focusQuietly
+  };
+
   var saveForLater = (key) => {
     var idx = findLineIndex(state.items, key);
     var item = idx !== -1 ? state.items[idx] : null;
@@ -2208,6 +2233,7 @@
   var markRedirecting = (onReset) => {
     checkoutPhase = "redirecting";
     activeBuyNowRestore = isFn(onReset) ? onReset : null;
+    getAttendeesMod()?.stripStoredAttendees?.(state.items, STORAGE_KEY, STORAGE_VERSION);
     syncCheckoutButton();
     clearRedirectGuard();
     redirectGuardTimer = setTimeout(resetCheckoutUi, REDIRECT_GUARD_MS);
@@ -2291,6 +2317,16 @@
       resolvePdpPromo,
       invalidGiftDeliver,
       invalidGiftRecipient,
+      validateTicketAttendees: () =>
+        !!getAttendeesMod()?.focusInvalidAttendee?.(state.items, lineKey, {
+          onInvalid: (bad) => {
+            state.rosterValidated = true;
+            render();
+            showCheckoutError(bad.error);
+          },
+          reveal: revealInDrawer,
+          focus: focusQuietly
+        }),
       lineControl,
       revealInDrawer,
       focusQuietly,

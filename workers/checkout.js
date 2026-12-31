@@ -16,6 +16,7 @@
  *   POST /api/restock                "tell me when it's back"    (routes/restock.js)
  *   POST /api/contact                contact page inquiry        (routes/contact.js)
  *   POST /api/review                 customer review submission  (routes/contact.js)
+ *   GET/POST /api/reviews/helpfulness review helpfulness votes   (routes/review-helpfulness.js)
  *   POST /api/safety-report          report a reaction (MoCRA)     (routes/safety-report.js)
  *   GET  /api/gift-note              printable gift note (owner, signed link) (routes/gift-note.js)
  *   GET  /api/inventory              live stock counts           (routes/inventory.js)
@@ -251,13 +252,24 @@ import { handleOrderStatus } from "./routes/order-status.js";
 import { handleOrderSummary } from "./routes/order-summary.js";
 import { handleRestock, runLowStockCheck, runRestockAlerts } from "./routes/restock.js";
 import { handleContact, handleReview } from "./routes/contact.js";
+import {
+  handleReviewHelpfulnessGet,
+  handleReviewHelpfulnessPost
+} from "./routes/review-helpfulness.js";
 import { handleSafetyReport } from "./routes/safety-report.js";
 import { handleGiftNote } from "./routes/gift-note.js";
 import { handleGiftReceipt } from "./routes/gift-receipt.js";
 import { handleMarketAlerts, runMarketReminders } from "./routes/market-alerts.js";
+import {
+  purgePastWorkshopAttendeePii,
+  savePendingAttendees,
+  sweepExpiredPendingAttendees,
+  validateWorkshopAttendees
+} from "./state/workshop-attendees.js";
 import { handleSquareWebhook, runSquareReconcile } from "./routes/square-webhook.js";
 import {
   handleOrdersEmailPreferences,
+  handleOrdersRestockCancel,
   handleOrdersList,
   handleOrdersRequestCode,
   handleOrdersRequestLink,
@@ -1195,6 +1207,16 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
       }
     }
 
+    let ticketAttendees = null;
+    if (isTicket) {
+      const wid = entry.workshopId || String(entry.id || "").replace(/^ticket-/, "");
+      const check = validateWorkshopAttendees(item.attendees, qty, wid, entry.workshopDate || "");
+      if (!check.ok) {
+        throw new ClientError(check.error, 400, { errorCode: check.errorCode });
+      }
+      ticketAttendees = check.attendees;
+    }
+
     // Bundles have no category of their own, but every current bundle is
     // a mix of apothecary goods, so general tangible goods is correct for
     // them too. Only apparel and gift cards need to differ.
@@ -1261,6 +1283,7 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
       productId: String(entry.id),
       variant: variantOption ? variantOption.label : "",
       kind,
+      ...(ticketAttendees ? { attendees: ticketAttendees } : {}),
       ...(bundleVariants ? { bundleVariants } : {})
     };
   });
@@ -1340,6 +1363,7 @@ const ROUTES = {
   "/restock": handleRestock,
   "/contact": handleContact,
   "/review": handleReview,
+  "/reviews/helpfulness": handleReviewHelpfulnessPost,
   // MoCRA adverse-event intake -- the endpoint behind the /safety URL printed
   // on the packaging (routes/safety-report.js). Needs STATE_DB and answers 503
   // without it: a reaction report received into nowhere is the one outcome
@@ -1372,6 +1396,7 @@ const ROUTES = {
   "/orders/verify-code": handleOrdersVerifyCode,
   "/orders": handleOrdersList,
   "/orders/email-preferences": handleOrdersEmailPreferences,
+  "/orders/restock-cancel": handleOrdersRestockCancel,
   "/orders/claims": handleOrderClaim,
   "/orders/change-request": handleOrderChangeRequest,
   "/orders/gift-card-resend": handleGiftCardResend,
@@ -2778,6 +2803,13 @@ async function handleCheckout(request, env, ctx, origin) {
         { appliedGiftCardCouponId }
       );
 
+      const workshopAttendeeRows = lineItems.flatMap((li) =>
+        li.isTicket && Array.isArray(li.attendees) ? li.attendees : []
+      );
+      if (workshopAttendeeRows.length && env.STATE_DB) {
+        await savePendingAttendees(env.STATE_DB, session.id, workshopAttendeeRows);
+      }
+
       const sessionReclaimToken = await signReclaimToken(env, session.id);
       const sessionBody = {
         sessionId: session.id,
@@ -3480,6 +3512,19 @@ export default {
         return json({ error: "Failed to load inventory." }, 500, origin, env);
       }
     }
+    // Review helpfulness counts & voter state (routes/review-helpfulness.js):
+    // public GET, no-store; POST toggles a vote via ROUTES below.
+    if (route === "/reviews/helpfulness" && request.method === "GET") {
+      try {
+        return await handleReviewHelpfulnessGet(request, env, origin);
+      } catch (err) {
+        if (err instanceof ClientError) {
+          return json(clientErrorBody(err), err.status || 400, origin, env);
+        }
+        console.error("reviews helpfulness GET failed:", err && err.stack ? err.stack : err);
+        return json({ error: "Review helpfulness is temporarily unavailable." }, 500, origin, env);
+      }
+    }
     // Lightweight readiness check (routes/health.js): public GET/HEAD, no-store.
     if (route === "/health" && (request.method === "GET" || request.method === "HEAD")) {
       try {
@@ -3645,7 +3690,8 @@ export default {
           "known-token sweep",
           "order-email sweep",
           "email-queue sweep",
-          "square-sales sweep"
+          "square-sales sweep",
+          "workshop-attendees sweep"
         ]);
         const retrySweep = (label, fn) => () => withD1Retry(fn, { label: `cron:${label}` });
 
@@ -3720,6 +3766,13 @@ export default {
                 [
                   "square-sales sweep",
                   retrySweep("square-sales sweep", () => sweepSquareSales(env.STATE_DB))
+                ],
+                /* Purge guest PII and allergy notes 30 days after the workshop date passes. */
+                [
+                  "workshop-attendees sweep",
+                  retrySweep("workshop-attendees sweep", () =>
+                    purgePastWorkshopAttendeePii(env.STATE_DB, todayNy)
+                  )
                 ]
               ]
             : []),
@@ -3752,7 +3805,13 @@ export default {
               const promo = await sweepStalePromoHolds(env.STATE_DB, undefined, undefined, {
                 beforeRelease
               });
-              return { ...inv, promoReleased: promo.released, promoSkipped: promo.skipped };
+              const attendees = await sweepExpiredPendingAttendees(env.STATE_DB);
+              return {
+                ...inv,
+                promoReleased: promo.released,
+                promoSkipped: promo.skipped,
+                attendeesSwept: attendees.swept
+              };
             })
           ],
           /* The market register (routes/square-webhook.js): re-read Square's
