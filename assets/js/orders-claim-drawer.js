@@ -19,16 +19,15 @@
   function create(ctx) {
     var el = ctx.el;
     var tr = ctx.tr;
-    var request = ctx.request;
     var getClaimSessionToken = ctx.token;
     var shortOrderRef = ctx.api.shortOrderRef;
-    var placedOn = ctx.placedOn;
     var paintClaimBadges = ctx.api.paintClaimBadges;
     var showClaimError = ctx.showErr;
     var clearClaimError = ctx.clearErr;
     var clearFieldErrorState = ctx.clearFieldErr;
     var getA11y = ctx.a11y;
     var focusControl = ctx.focus;
+    var drawer = ctx.drawer;
 
     function formatFileSize(bytes) {
       var n = Number(bytes) || 0;
@@ -189,64 +188,28 @@
       return out;
     }
 
-    function submitClaimRequest(formData) {
-      var headers = { Accept: "application/json" };
-      if (getClaimSessionToken()) headers.Authorization = "Bearer " + getClaimSessionToken();
-      return request(CLAIMS_ENDPOINT, {
-        method: "POST",
-        headers: headers,
-        body: formData
-      });
-    }
-
     var claimDialog = null;
     var activeClaimState = null;
-    var inFlightSessions = Object.create(null);
-
-    function isClaimDialogOpen() {
-      return !!(
-        claimDialog &&
-        (claimDialog.open ||
-          (typeof claimDialog.hasAttribute === "function" && claimDialog.hasAttribute("open")))
-      );
-    }
+    var flight = drawer.flight();
 
     function ensureClaimDialog() {
       if (claimDialog) return claimDialog;
-      var dlg = document.createElement("dialog");
-      dlg.id = "ordersClaimDialog";
-      dlg.className = "orders-claim-dialog";
-      dlg.setAttribute("aria-labelledby", "ordersClaimTitle");
-      dlg.setAttribute("aria-modal", "true");
-
-      var header = el("div", "orders-claim-header");
-      var titleWrap = el("div", "");
-      var title = el(
-        "h2",
-        "",
-        tr("orders.claimDialogTitle", null, "Request exchange or report damage")
+      var shell = drawer.shell(
+        "ordersClaim",
+        tr("orders.claimDialogTitle", null, "Request exchange or report damage"),
+        tr("orders.claimClose", null, "Close claim dialog"),
+        tr("orders.claimSubmit", null, "Submit claim"),
+        closeClaimDrawer,
+        function () {
+          drawer.restoreFocus(activeClaimState);
+          activeClaimState = null;
+        }
       );
-      title.id = "ordersClaimTitle";
-      var subtitle = el("p", "orders-claim-subtitle", "");
-      subtitle.id = "ordersClaimSubtitle";
-      titleWrap.appendChild(title);
-      titleWrap.appendChild(subtitle);
-
-      var closeBtn = el("button", "orders-claim-close", "×");
-      closeBtn.type = "button";
-      closeBtn.id = "ordersClaimCloseBtn";
-      closeBtn.setAttribute("aria-label", tr("orders.claimClose", null, "Close claim dialog"));
-      closeBtn.addEventListener("click", function () {
-        closeClaimDrawer();
-      });
-      header.appendChild(titleWrap);
-      header.appendChild(closeBtn);
-      dlg.appendChild(header);
-
-      var body = el("div", "orders-claim-body");
-      var form = el("form", "orders-claim-form");
-      form.id = "ordersClaimForm";
-      form.setAttribute("novalidate", "");
+      var dlg = shell.dlg;
+      var form = shell.form;
+      var errorBox = shell.errorBox;
+      var submitBtn = shell.submitBtn;
+      var successBox = shell.successBox;
 
       /* Claim type */
       var typeField = el("div", "orders-claim-field");
@@ -366,52 +329,7 @@
       notesField.appendChild(notesInput);
       form.appendChild(notesField);
 
-      /* Inline error */
-      var errorBox = el("div", "field-error", "");
-      errorBox.id = "ordersClaimError";
-      errorBox.setAttribute("role", "alert");
-      errorBox.hidden = true;
-      form.appendChild(errorBox);
-
-      /* Actions */
-      var formActions = el("div", "orders-claim-actions");
-      var submitBtn = el(
-        "button",
-        "btn btn-primary",
-        tr("orders.claimSubmit", null, "Submit claim")
-      );
-      submitBtn.type = "submit";
-      submitBtn.id = "ordersClaimSubmitBtn";
-      var cancelBtn = el("button", "btn btn-outline", tr("orders.claimCancel", null, "Cancel"));
-      cancelBtn.type = "button";
-      cancelBtn.addEventListener("click", function () {
-        closeClaimDrawer();
-      });
-      formActions.appendChild(submitBtn);
-      formActions.appendChild(cancelBtn);
-      form.appendChild(formActions);
-      body.appendChild(form);
-
-      /* Success confirmation panel */
-      var successBox = el("div", "orders-claim-success");
-      successBox.id = "ordersClaimSuccess";
-      successBox.setAttribute("role", "status");
-      successBox.hidden = true;
-      body.appendChild(successBox);
-
-      dlg.appendChild(body);
-      document.body.appendChild(dlg);
-
-      dlg.addEventListener("cancel", function () {
-        if (
-          activeClaimState &&
-          activeClaimState.triggerBtn &&
-          typeof activeClaimState.triggerBtn.focus === "function"
-        ) {
-          activeClaimState.triggerBtn.focus();
-        }
-        activeClaimState = null;
-      });
+      shell.mount();
 
       typeSelect.addEventListener("change", function () {
         if (!activeClaimState) return;
@@ -458,7 +376,7 @@
         e.preventDefault();
         if (!activeClaimState || submitBtn.disabled) return;
         var sessionKey = String((activeClaimState.order && activeClaimState.order.sessionId) || "");
-        if (sessionKey && inFlightSessions[sessionKey]) return;
+        if (flight.pending(sessionKey)) return;
         clearClaimError(errorBox);
         clearClaimFieldErrors(itemsList, photoInput);
 
@@ -507,20 +425,13 @@
           fd.append("photos", files[i]);
         }
 
-        if (sessionKey) inFlightSessions[sessionKey] = true;
+        flight.start(sessionKey);
         submitBtn.disabled = true;
         submitBtn.textContent = tr("orders.claimSubmitting", null, "Submitting claim…");
 
-        submitClaimRequest(fd).then(
+        drawer.post(CLAIMS_ENDPOINT, fd).then(
           function (res) {
-            if (sessionKey) delete inFlightSessions[sessionKey];
-            var isCurrent =
-              isClaimDialogOpen() &&
-              !!activeClaimState &&
-              (activeClaimState === state ||
-                (sessionKey &&
-                  String((activeClaimState.order && activeClaimState.order.sessionId) || "") ===
-                    sessionKey));
+            var isCurrent = flight.finish(sessionKey, claimDialog, activeClaimState, state);
             if (isCurrent) {
               submitBtn.disabled = !(
                 activeClaimState.order &&
@@ -559,14 +470,7 @@
             }
           },
           function () {
-            if (sessionKey) delete inFlightSessions[sessionKey];
-            var isCurrent =
-              isClaimDialogOpen() &&
-              !!activeClaimState &&
-              (activeClaimState === state ||
-                (sessionKey &&
-                  String((activeClaimState.order && activeClaimState.order.sessionId) || "") ===
-                    sessionKey));
+            var isCurrent = flight.finish(sessionKey, claimDialog, activeClaimState, state);
             if (isCurrent) {
               submitBtn.disabled = !(
                 activeClaimState.order &&
@@ -672,40 +576,24 @@
     }
 
     function renderClaimSuccess(successBox, form, reference, emailed) {
-      form.hidden = true;
-      while (successBox.firstChild) successBox.removeChild(successBox.firstChild);
-      successBox.appendChild(
-        el("p", "", tr("orders.claimSavedLead", null, "Your claim is on file."))
+      drawer.renderSuccess(
+        successBox,
+        form,
+        tr("orders.claimSavedLead", null, "Your claim is on file."),
+        reference,
+        emailed
+          ? tr(
+              "orders.claimSavedEmailed",
+              null,
+              "We've emailed this reference to the address on your order. A real person will review it and follow up within 1–2 business days."
+            )
+          : tr(
+              "orders.claimSavedNoEmail",
+              null,
+              "Keep this reference handy. A real person will review your claim and follow up within 1–2 business days."
+            ),
+        closeClaimDrawer
       );
-      successBox.appendChild(el("p", "orders-claim-success-ref", String(reference)));
-      successBox.appendChild(
-        el(
-          "p",
-          "muted",
-          emailed
-            ? tr(
-                "orders.claimSavedEmailed",
-                null,
-                "We've emailed this reference to the address on your order. A real person will review it and follow up within 1–2 business days."
-              )
-            : tr(
-                "orders.claimSavedNoEmail",
-                null,
-                "Keep this reference handy. A real person will review your claim and follow up within 1–2 business days."
-              )
-        )
-      );
-      var actions = el("div", "orders-claim-actions");
-      var doneBtn = el("button", "btn btn-primary", tr("orders.claimDone", null, "Done"));
-      doneBtn.type = "button";
-      doneBtn.addEventListener("click", function () {
-        closeClaimDrawer();
-      });
-      actions.appendChild(doneBtn);
-      successBox.appendChild(actions);
-      successBox.hidden = false;
-      successBox.setAttribute("tabindex", "-1");
-      if (typeof successBox.focus === "function") successBox.focus();
     }
 
     function openClaimDrawer(order, badgesWrap, triggerBtn) {
@@ -717,14 +605,8 @@
         files: []
       };
 
-      var ref = shortOrderRef(order.sessionId);
-      var when = placedOn(order.placedAt);
       var subtitle = document.getElementById("ordersClaimSubtitle");
-      if (subtitle) {
-        var orderPart = ref ? tr("orders.orderNumber", { ref: ref }, "Order #" + ref) : "Order";
-        var datePart = when ? " · " + tr("orders.placedOn", { date: when }, "Placed " + when) : "";
-        subtitle.textContent = orderPart + datePart;
-      }
+      if (subtitle) subtitle.textContent = drawer.subtitle(order);
 
       var form = document.getElementById("ordersClaimForm");
       var successBox = document.getElementById("ordersClaimSuccess");
@@ -758,8 +640,7 @@
       renderClaimPolicyNote(policyBox, order, typeSelect.value);
       updatePhotoLabel(photoLabel, typeSelect.value);
 
-      var sessionKey = String(order.sessionId || "");
-      var isPending = !!(sessionKey && inFlightSessions[sessionKey]);
+      var isPending = flight.pending(order.sessionId);
       if (submitBtn) {
         submitBtn.textContent = isPending
           ? tr("orders.claimSubmitting", null, "Submitting claim…")
@@ -825,30 +706,14 @@
         }
       }
 
-      if (!dlg.open) {
-        if (typeof dlg.showModal === "function") {
-          dlg.showModal();
-        } else {
-          dlg.setAttribute("open", "");
-        }
-      }
+      drawer.open(dlg);
       typeSelect.focus();
     }
 
     function closeClaimDrawer() {
       if (!claimDialog) return;
-      if (typeof claimDialog.close === "function" && claimDialog.open) {
-        claimDialog.close();
-      } else {
-        claimDialog.removeAttribute("open");
-      }
-      if (
-        activeClaimState &&
-        activeClaimState.triggerBtn &&
-        typeof activeClaimState.triggerBtn.focus === "function"
-      ) {
-        activeClaimState.triggerBtn.focus();
-      }
+      drawer.close(claimDialog);
+      drawer.restoreFocus(activeClaimState);
       activeClaimState = null;
     }
 

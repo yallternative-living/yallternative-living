@@ -2395,7 +2395,7 @@
     {
       "key": "orders.claimDone",
       "text": "Done",
-      "source": "assets/js/orders-claim-drawer.js",
+      "source": "assets/js/orders.js",
       "verify": [
         "Done"
       ],
