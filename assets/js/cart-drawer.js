@@ -109,12 +109,15 @@
     var fallback = verdict && isStr(verdict.error) ? verdict.error : "";
     if (reason === "minimum_not_met") {
       var minCents = verdict && Number(verdict.minimumAmountCents);
-      var amount = minCents > 0 ? money(minCents / 100) : "";
-      return tr(
-        "tpl.promoMinimum",
-        { amount: amount },
-        fallback || "This code needs a subtotal of at least " + amount + "."
-      );
+      if (Number.isFinite(minCents) && minCents > 0) {
+        var amount = money(minCents / 100);
+        return tr(
+          "tpl.promoMinimum",
+          { amount: amount },
+          fallback || "This code needs a subtotal of at least " + amount + "."
+        );
+      }
+      return fallback || tr("cart.promoRejected", "That code couldn't be applied to this order.");
     }
     if (reason === "gift_card_purchase") return promoGiftCardPurchaseNotice();
     if (reason === "cart_invalid") {

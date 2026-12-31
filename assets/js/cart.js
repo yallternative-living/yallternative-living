@@ -1718,6 +1718,7 @@
       subtotal: sub,
       physicalSubtotal: physSub,
       giftWrapCost: giftWrapCost,
+      goodsSubtotal: goodsCents / 100,
       shippingCost: shippingCost,
       gcDiscount: gcDiscount,
       gcShares: gcShares,
@@ -2092,8 +2093,9 @@
     syncCheckoutButton();
   };
 
+  var CART_CSS_HREF = "/assets/css/cart.css";
   var ensureCartCss = () =>
-    isFn(root.YL_ENSURE_CSS) ? root.YL_ENSURE_CSS("/assets/css/cart.css") : Promise.resolve();
+    isFn(root.YL_ENSURE_CSS) ? root.YL_ENSURE_CSS(CART_CSS_HREF) : Promise.resolve();
 
   var loadModule = (name, globalName) => {
     var css = name !== "shared-cart" ? ensureCartCss() : null;
@@ -2451,8 +2453,7 @@
     promoCartSig = cartSignature(state.items);
     save();
     render();
-    var t = cartTotals();
-    var off = money(promoDiscountFor(normalized, t.subtotal + (t.giftWrapCost || 0)));
+    var off = money(promoDiscountFor(normalized, cartTotals().goodsSubtotal));
     announce(
       tr(
         "tpl.promoApplied",
@@ -2821,6 +2822,7 @@
       state,
       siteConf,
       subtotal,
+      promoGoodsSubtotal: () => cartTotals().goodsSubtotal,
       promoGiftCardPurchaseNotice,
       tr,
       save,

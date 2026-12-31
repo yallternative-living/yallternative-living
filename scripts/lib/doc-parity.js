@@ -8000,7 +8000,1039 @@ function checkFrontendModuleAndTestStackParity(root, { ok, fail }) {
 }
 
 /**
- * Runs all thirty-four zero-dependency code-to-documentation parity checks.
+ * 35. Checkout module attribution parity across `workers/README.md`,
+ *     `docs/STATE-LAYER.md`, and `docs/DEVELOPMENT.md`:
+ *     - Non-vacuous source verification of extracted checkout helpers in
+ *       `workers/checkout-internals.js` (`isTaxEnabled`, `STRIPE_TAX_ENABLED`,
+ *       `tax-probe`, `routeOf`, `resolveFreeShippingThresholdCents`,
+ *       `DEFAULT_FREE_SHIPPING_THRESHOLD_CENTS`, `applySales`,
+ *       `resolveBundlePriceDollars`) and `pickupLabelFor` in
+ *       `workers/routes/stripe-webhook.js`.
+ *     - Rejects stale `~211 KiB` size claims in `workers/README.md`.
+ *     - Ensures none of the three guides attributes those helpers to
+ *       `workers/checkout.js` or omits their real owning module.
+ *
+ * @param {string} root
+ * @param {{ ok: Function, fail: Function }} reporters
+ */
+function checkCheckoutModuleAttributionParity(root, { ok, fail }) {
+  const internalsPath = "workers/checkout-internals.js";
+  const webhookPath = "workers/routes/stripe-webhook.js";
+  const checkoutPath = "workers/checkout.js";
+  const workersReadmePath = "workers/README.md";
+  const stateLayerDocPath = "docs/STATE-LAYER.md";
+  const devDocPath = "docs/DEVELOPMENT.md";
+
+  const internalsSrc = readRel(root, internalsPath, { fail });
+  const webhookSrc = readRel(root, webhookPath, { fail });
+  const workersReadme = readRel(root, workersReadmePath, { fail });
+  const stateLayerDoc = readRel(root, stateLayerDocPath, { fail });
+  const devDoc = readRel(root, devDocPath, { fail });
+  if (
+    internalsSrc === null ||
+    webhookSrc === null ||
+    workersReadme === null ||
+    stateLayerDoc === null ||
+    devDoc === null
+  ) {
+    return;
+  }
+
+  const internalsCode = stripJsComments(internalsSrc);
+  const webhookCode = stripJsComments(webhookSrc);
+
+  // 1) Non-vacuous source verification before comparing against documentation
+  const sourceContracts = [
+    {
+      source: internalsPath,
+      code: internalsCode,
+      symbol: "isTaxEnabled",
+      pattern: /\bexport\s+async\s+function\s+isTaxEnabled\s*\(/
+    },
+    {
+      source: internalsPath,
+      code: internalsCode,
+      symbol: "STRIPE_TAX_ENABLED",
+      pattern: /\benv\.STRIPE_TAX_ENABLED\b/
+    },
+    {
+      source: internalsPath,
+      code: internalsCode,
+      symbol: "tax-probe",
+      pattern: /\balertOwner\s*\([\s\S]{0,160}?\bkey\s*:\s*["']tax-probe["']/
+    },
+    {
+      source: internalsPath,
+      code: internalsCode,
+      symbol: "routeOf",
+      pattern: /\bexport\s+function\s+routeOf\s*\(/
+    },
+    {
+      source: internalsPath,
+      code: internalsCode,
+      symbol: "resolveFreeShippingThresholdCents",
+      pattern: /\bexport\s+function\s+resolveFreeShippingThresholdCents\s*\(/
+    },
+    {
+      source: internalsPath,
+      code: internalsCode,
+      symbol: "DEFAULT_FREE_SHIPPING_THRESHOLD_CENTS",
+      pattern: /\bconst\s+DEFAULT_FREE_SHIPPING_THRESHOLD_CENTS\s*=/
+    },
+    {
+      source: internalsPath,
+      code: internalsCode,
+      symbol: "applySales",
+      pattern: /\bfunction\s+applySales\s*\(/
+    },
+    {
+      source: internalsPath,
+      code: internalsCode,
+      symbol: "resolveBundlePriceDollars",
+      pattern: /\bexport\s+function\s+resolveBundlePriceDollars\s*\(/
+    },
+    {
+      source: webhookPath,
+      code: webhookCode,
+      symbol: "pickupLabelFor",
+      pattern: /\bexport\s+function\s+pickupLabelFor\s*\(/
+    }
+  ];
+
+  const missingSourceSymbols = sourceContracts.filter(({ code, pattern }) => !pattern.test(code));
+  if (missingSourceSymbols.length > 0) {
+    for (const { source, symbol } of missingSourceSymbols) {
+      fail(
+        `Checkout module attribution parity (${source})`,
+        `could not verify symbol "${symbol}" in ${source} (refusing vacuous pass)`
+      );
+    }
+    return;
+  }
+
+  let hadFailure = false;
+
+  // 2) workers/README.md: stale ~211 KiB size claim
+  if (/~?\s*211\s*KiB\b/i.test(workersReadme)) {
+    fail(
+      `Checkout module attribution parity (${checkoutPath} -> ${workersReadmePath})`,
+      `stale "~211 KiB" file-size claim for ${checkoutPath} in ${workersReadmePath}`
+    );
+    hadFailure = true;
+  }
+
+  // 3) workers/README.md: STRIPE_TAX_ENABLED env-var row
+  const stripeTaxRowMatch = /^\|\s*`STRIPE_TAX_ENABLED`\s*\|.*$/m.exec(workersReadme);
+  if (!stripeTaxRowMatch) {
+    fail(
+      `Checkout module attribution parity (${internalsPath} -> ${workersReadmePath})`,
+      `missing STRIPE_TAX_ENABLED table row in ${workersReadmePath} (defined in ${internalsPath})`
+    );
+    hadFailure = true;
+  } else {
+    const row = stripeTaxRowMatch[0];
+    if (/\bcheckout\.js\b/.test(row)) {
+      fail(
+        `Checkout module attribution parity (${internalsPath} -> ${workersReadmePath})`,
+        `STRIPE_TAX_ENABLED row in ${workersReadmePath} attributes symbol to ${checkoutPath} instead of ${internalsPath}`
+      );
+      hadFailure = true;
+    }
+    if (!row.includes(internalsPath)) {
+      fail(
+        `Checkout module attribution parity (${internalsPath} -> ${workersReadmePath})`,
+        `STRIPE_TAX_ENABLED row in ${workersReadmePath} must reference owning module ${internalsPath}`
+      );
+      hadFailure = true;
+    }
+  }
+
+  // 4) workers/README.md: tax-probe owner alert row in Section 2f
+  const taxProbeRowMatch = /^\|[^\n]*\|\s*`tax-probe`\s*\|.*$/m.exec(workersReadme);
+  if (!taxProbeRowMatch) {
+    fail(
+      `Checkout module attribution parity (${internalsPath} -> ${workersReadmePath})`,
+      `missing tax-probe owner alert row in ${workersReadmePath} (emitted by isTaxEnabled in ${internalsPath})`
+    );
+    hadFailure = true;
+  } else {
+    const row = taxProbeRowMatch[0];
+    if (/\bcheckout\.js\b/.test(row)) {
+      fail(
+        `Checkout module attribution parity (${internalsPath} -> ${workersReadmePath})`,
+        `tax-probe / isTaxEnabled row in ${workersReadmePath} attributes alert to ${checkoutPath} instead of ${internalsPath}`
+      );
+      hadFailure = true;
+    }
+    if (!row.includes("checkout-internals.js") || !row.includes("isTaxEnabled")) {
+      fail(
+        `Checkout module attribution parity (${internalsPath} -> ${workersReadmePath})`,
+        `tax-probe owner alert row in ${workersReadmePath} must cite checkout-internals.js and isTaxEnabled (${internalsPath})`
+      );
+      hadFailure = true;
+    }
+  }
+
+  // 5) docs/STATE-LAYER.md: routeOf() attribution
+  if (!/\brouteOf\(\)/.test(stateLayerDoc)) {
+    fail(
+      `Checkout module attribution parity (${internalsPath} -> ${stateLayerDocPath})`,
+      `missing routeOf() documentation in ${stateLayerDocPath} (defined in ${internalsPath})`
+    );
+    hadFailure = true;
+  } else {
+    if (
+      /`routeOf\(\)`[\s\S]{0,60}`workers\/checkout\.js`/.test(stateLayerDoc) ||
+      /`workers\/checkout\.js`[\s\S]{0,60}`routeOf\(\)`/.test(stateLayerDoc)
+    ) {
+      fail(
+        `Checkout module attribution parity (${internalsPath} -> ${stateLayerDocPath})`,
+        `routeOf() in ${stateLayerDocPath} is misattributed to ${checkoutPath} instead of ${internalsPath}`
+      );
+      hadFailure = true;
+    }
+    if (
+      !/`routeOf\(\)`[\s\S]{0,60}`workers\/checkout-internals\.js`/.test(stateLayerDoc) &&
+      !/`workers\/checkout-internals\.js`[\s\S]{0,60}`routeOf\(\)`/.test(stateLayerDoc)
+    ) {
+      fail(
+        `Checkout module attribution parity (${internalsPath} -> ${stateLayerDocPath})`,
+        `routeOf() in ${stateLayerDocPath} must reference owning module ${internalsPath}`
+      );
+      hadFailure = true;
+    }
+  }
+
+  // 6) docs/DEVELOPMENT.md: extracted helper attributions
+  const devAttributions = [
+    {
+      symbol: "resolveFreeShippingThresholdCents",
+      symbolPattern: /`resolveFreeShippingThresholdCents(?:\([^)]*\))?`/,
+      stalePattern:
+        /`resolveFreeShippingThresholdCents(?:\([^)]*\))?`[\s\S]{0,40}`workers\/checkout\.js`|`workers\/checkout\.js`[\s\S]{0,40}`resolveFreeShippingThresholdCents(?:\([^)]*\))?`/,
+      validPattern:
+        /`resolveFreeShippingThresholdCents(?:\([^)]*\))?`[\s\S]{0,40}`workers\/checkout-internals\.js`|`workers\/checkout-internals\.js`[\s\S]{0,40}`resolveFreeShippingThresholdCents(?:\([^)]*\))?`/,
+      owner: internalsPath
+    },
+    {
+      symbol: "pickupLabelFor",
+      symbolPattern: /`pickupLabelFor\(\)`/,
+      stalePattern:
+        /`pickupLabelFor\(\)`[\s\S]{0,40}`workers\/checkout\.js`|`workers\/checkout\.js`[\s\S]{0,40}`pickupLabelFor\(\)`/,
+      validPattern:
+        /`pickupLabelFor\(\)`[\s\S]{0,40}`workers\/routes\/stripe-webhook\.js`|`workers\/routes\/stripe-webhook\.js`[\s\S]{0,40}`pickupLabelFor\(\)`/,
+      owner: webhookPath
+    },
+    {
+      symbol: "applySales",
+      symbolPattern: /`applySales\(\)`/,
+      stalePattern:
+        /`applySales\(\)`[\s\S]{0,40}`workers\/checkout\.js`|`workers\/checkout\.js`[\s\S]{0,40}`applySales\(\)`/,
+      validPattern:
+        /`applySales\(\)`[\s\S]{0,40}`workers\/checkout-internals\.js`|`workers\/checkout-internals\.js`[\s\S]{0,40}`applySales\(\)`/,
+      owner: internalsPath
+    },
+    {
+      symbol: "resolveBundlePriceDollars",
+      symbolPattern: /`resolveBundlePriceDollars\(\)`/,
+      stalePattern:
+        /`resolveBundlePriceDollars\(\)`[\s\S]{0,40}`workers\/checkout\.js`|`workers\/checkout\.js`[\s\S]{0,40}`resolveBundlePriceDollars\(\)`/,
+      validPattern:
+        /`resolveBundlePriceDollars\(\)`[\s\S]{0,40}`workers\/checkout-internals\.js`|`workers\/checkout-internals\.js`[\s\S]{0,40}`resolveBundlePriceDollars\(\)`/,
+      owner: internalsPath
+    }
+  ];
+
+  for (const { symbol, symbolPattern, stalePattern, validPattern, owner } of devAttributions) {
+    if (!symbolPattern.test(devDoc)) {
+      fail(
+        `Checkout module attribution parity (${owner} -> ${devDocPath})`,
+        `missing "${symbol}" documentation in ${devDocPath} (defined in ${owner})`
+      );
+      hadFailure = true;
+      continue;
+    }
+    if (stalePattern.test(devDoc)) {
+      fail(
+        `Checkout module attribution parity (${owner} -> ${devDocPath})`,
+        `"${symbol}" in ${devDocPath} is misattributed to ${checkoutPath} instead of ${owner}`
+      );
+      hadFailure = true;
+    }
+    if (!validPattern.test(devDoc)) {
+      fail(
+        `Checkout module attribution parity (${owner} -> ${devDocPath})`,
+        `"${symbol}" in ${devDocPath} must reference owning module ${owner}`
+      );
+      hadFailure = true;
+    }
+  }
+
+  // Verify DEFAULT_FREE_SHIPPING_THRESHOLD_CENTS stays documented alongside
+  // resolveFreeShippingThresholdCents in docs/DEVELOPMENT.md without attributing it to workers/checkout.js
+  if (!/`DEFAULT_FREE_SHIPPING_THRESHOLD_CENTS`/.test(devDoc)) {
+    fail(
+      `Checkout module attribution parity (${internalsPath} -> ${devDocPath})`,
+      `missing "DEFAULT_FREE_SHIPPING_THRESHOLD_CENTS" documentation in ${devDocPath} (defined in ${internalsPath})`
+    );
+    hadFailure = true;
+  } else if (
+    /`DEFAULT_FREE_SHIPPING_THRESHOLD_CENTS`[\s\S]{0,40}`workers\/checkout\.js`|`workers\/checkout\.js`[\s\S]{0,40}`DEFAULT_FREE_SHIPPING_THRESHOLD_CENTS`/.test(
+      devDoc
+    )
+  ) {
+    fail(
+      `Checkout module attribution parity (${internalsPath} -> ${devDocPath})`,
+      `"DEFAULT_FREE_SHIPPING_THRESHOLD_CENTS" in ${devDocPath} is misattributed to ${checkoutPath} instead of ${internalsPath}`
+    );
+    hadFailure = true;
+  }
+
+  if (!hadFailure) {
+    ok(
+      `Checkout module attribution parity: ${workersReadmePath}, ${stateLayerDocPath}, and ${devDocPath} attribute all 9 tracked checkout symbols to ${internalsPath} and ${webhookPath} without stale ~211 KiB claims`
+    );
+  }
+}
+
+/**
+ * 36. Lazy-module frontend docs parity
+ *
+ * Verifies five live lazy-loaded CSS/JS contracts against four storefront
+ * guides (`docs/DEVELOPMENT.md`, `docs/STRIPE-MIGRATION.md`, `PROJECT.md`, and
+ * `TEST_INFRA.md`):
+ *   - `index.html` deferred `<script>` block vs. `docs/DEVELOPMENT.md`.
+ *   - `ensureCartCss()` on-demand `/assets/css/cart.css` loading in
+ *     `assets/js/cart.js` vs. `docs/DEVELOPMENT.md` (no eager `<head>` link).
+ *   - `ASSETS_TO_CACHE` in `sw.js` (precaches `/assets/js/cart.js`, excludes
+ *     `/assets/css/cart.css`) vs. `docs/STRIPE-MIGRATION.md`.
+ *   - `checkoutLocale()` and `toCheckoutPayload()` in `assets/js/cart-checkout.js`
+ *     (absent from `assets/js/cart.js`) vs. `PROJECT.md`.
+ *   - `medicalQueryRoute()` and `data-i18n="search.medicalNoteLede"` in
+ *     `assets/js/medical-query-router.js` (loader stub in `assets/js/main.js`)
+ *     vs. `TEST_INFRA.md`.
+ *
+ * @param {string} root
+ * @param {{ ok: Function, fail: Function }} reporters
+ */
+function checkLazyModuleDocsParity(root, { ok, fail }) {
+  const indexPath = "index.html";
+  const cartPath = "assets/js/cart.js";
+  const swPath = "sw.js";
+  const cartCheckoutPath = "assets/js/cart-checkout.js";
+  const medicalRouterPath = "assets/js/medical-query-router.js";
+  const mainPath = "assets/js/main.js";
+
+  const devDocPath = "docs/DEVELOPMENT.md";
+  const migrationDocPath = "docs/STRIPE-MIGRATION.md";
+  const projectDocPath = "PROJECT.md";
+  const testInfraDocPath = "TEST_INFRA.md";
+
+  const indexSrc = readRel(root, indexPath, { fail });
+  const cartSrc = readRel(root, cartPath, { fail });
+  const swSrc = readRel(root, swPath, { fail });
+  const cartCheckoutSrc = readRel(root, cartCheckoutPath, { fail });
+  const medicalRouterSrc = readRel(root, medicalRouterPath, { fail });
+  const mainSrc = readRel(root, mainPath, { fail });
+
+  const devDoc = readRel(root, devDocPath, { fail });
+  const migrationDoc = readRel(root, migrationDocPath, { fail });
+  const projectDoc = readRel(root, projectDocPath, { fail });
+  const testInfraDoc = readRel(root, testInfraDocPath, { fail });
+
+  if (
+    indexSrc === null ||
+    cartSrc === null ||
+    swSrc === null ||
+    cartCheckoutSrc === null ||
+    medicalRouterSrc === null ||
+    mainSrc === null ||
+    devDoc === null ||
+    migrationDoc === null ||
+    projectDoc === null ||
+    testInfraDoc === null
+  ) {
+    return;
+  }
+
+  let extractionFailed = false;
+
+  // 1) Non-vacuous extraction: index.html deferred scripts
+  const indexDeferredScripts = [
+    ...indexSrc.matchAll(/<script\s+src=["'](assets\/js\/[^"']+)["']\s+defer><\/script>/g)
+  ].map((m) => m[1]);
+  if (indexDeferredScripts.length === 0) {
+    fail(
+      `Lazy-module frontend docs parity (${indexPath})`,
+      `could not extract deferred <script src="assets/js/..." defer> tags from ${indexPath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 2) Non-vacuous extraction: assets/js/cart.js CART_CSS_HREF + ensureCartCss()
+  const cartCssHrefMatch = /\bCART_CSS_HREF\s*=\s*["']([^"']+)["']/.exec(cartSrc);
+  const cartCssHref = cartCssHrefMatch ? cartCssHrefMatch[1] : "";
+  const hasEnsureCartCss =
+    /\b(?:var|const|let)\s+ensureCartCss\s*=|\bfunction\s+ensureCartCss\s*\(/.test(cartSrc);
+  if (!cartCssHref || !hasEnsureCartCss) {
+    fail(
+      `Lazy-module frontend docs parity (${cartPath})`,
+      `could not locate CART_CSS_HREF and ensureCartCss() lazy CSS loader in ${cartPath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 3) Non-vacuous extraction: sw.js ASSETS_TO_CACHE
+  const swAssetsDecl = /\bASSETS_TO_CACHE\s*=\s*\[/.exec(swSrc);
+  const swAssetsBlock = swAssetsDecl
+    ? extractBalancedBlock(swSrc, swAssetsDecl.index + swAssetsDecl[0].length - 1, "[", "]")
+    : null;
+  const swAssetsEntries = swAssetsBlock
+    ? [...stripJsComments(swAssetsBlock).matchAll(/['"]([^'"]+)['"]/g)].map((m) => m[1])
+    : [];
+  const excludedCartCss = cartCssHref || "/assets/css/cart.css";
+  if (
+    swAssetsEntries.length === 0 ||
+    !swAssetsEntries.includes("/assets/js/cart.js") ||
+    swAssetsEntries.includes(excludedCartCss)
+  ) {
+    fail(
+      `Lazy-module frontend docs parity (${swPath})`,
+      `could not verify ASSETS_TO_CACHE in ${swPath} precaches /assets/js/cart.js and excludes ${excludedCartCss} (extracted ${swAssetsEntries.length} entries)`
+    );
+    extractionFailed = true;
+  }
+
+  // 4) Non-vacuous extraction: assets/js/cart-checkout.js checkoutLocale() + toCheckoutPayload()
+  const hasCheckoutLocale =
+    /\b(?:var|const|let)\s+checkoutLocale\s*=|\bfunction\s+checkoutLocale\s*\(/.test(
+      cartCheckoutSrc
+    );
+  const hasToCheckoutPayloadLocale =
+    /\b(?:var|const|let)\s+toCheckoutPayload\s*=|\bfunction\s+toCheckoutPayload\s*\(/.test(
+      cartCheckoutSrc
+    ) && /\blocale\s*:\s*checkoutLocale\s*\(\s*\)/.test(cartCheckoutSrc);
+  const cartDefinesCheckoutLocale =
+    /\b(?:var|const|let)\s+checkoutLocale\s*=|\bfunction\s+checkoutLocale\s*\(/.test(
+      stripJsComments(cartSrc)
+    );
+  if (!hasCheckoutLocale || !hasToCheckoutPayloadLocale || cartDefinesCheckoutLocale) {
+    fail(
+      `Lazy-module frontend docs parity (${cartCheckoutPath}, ${cartPath})`,
+      `could not verify checkoutLocale() and toCheckoutPayload() locale contract in ${cartCheckoutPath} (not defined in ${cartPath})`
+    );
+    extractionFailed = true;
+  }
+
+  // 5) Non-vacuous extraction: assets/js/medical-query-router.js & assets/js/main.js loader stub
+  const hasMedicalQueryRoute = /\bfunction\s+medicalQueryRoute\s*\(/.test(medicalRouterSrc);
+  const hasMedicalNoteLede = /data-i18n=["']search\.medicalNoteLede["']/.test(medicalRouterSrc);
+  const mainHasMedicalRouterStub = /loadLazyModule\(\s*["']medical-query-router["']/.test(mainSrc);
+  const mainHasMedicalNoteLede = /data-i18n=["']search\.medicalNoteLede["']/.test(mainSrc);
+  if (
+    !hasMedicalQueryRoute ||
+    !hasMedicalNoteLede ||
+    !mainHasMedicalRouterStub ||
+    mainHasMedicalNoteLede
+  ) {
+    fail(
+      `Lazy-module frontend docs parity (${medicalRouterPath}, ${mainPath})`,
+      `could not verify medicalQueryRoute() and data-i18n="search.medicalNoteLede" in ${medicalRouterPath} with lazy-loader stub in ${mainPath}`
+    );
+    extractionFailed = true;
+  }
+
+  if (extractionFailed) return;
+
+  let hadFailure = false;
+
+  // --- Doc 1: docs/DEVELOPMENT.md (deferred scripts + lazy cart.css) ---
+  const devScriptBlockMatch = /```html\r?\n([\s\S]*?<\/body>\r?\n<\/html>)\r?\n```/.exec(devDoc);
+  const devDeferredScripts = devScriptBlockMatch
+    ? [
+        ...devScriptBlockMatch[1].matchAll(
+          /<script\s+src=["'](assets\/js\/[^"']+)["']\s+defer><\/script>/g
+        )
+      ].map((m) => m[1])
+    : [];
+  if (devDeferredScripts.length === 0) {
+    fail(
+      `Lazy-module frontend docs parity (${indexPath} -> ${devDocPath})`,
+      `missing closing deferred <script> block in ${devDocPath} (live contract in ${indexPath})`
+    );
+    hadFailure = true;
+  } else {
+    for (const scriptSrc of indexDeferredScripts) {
+      if (!devDeferredScripts.includes(scriptSrc)) {
+        fail(
+          `Lazy-module frontend docs parity (${indexPath} -> ${devDocPath})`,
+          `missing deferred script "${scriptSrc}" in ${devDocPath} closing script block (live contract in ${indexPath})`
+        );
+        hadFailure = true;
+      }
+    }
+    for (const scriptSrc of devDeferredScripts) {
+      if (!indexDeferredScripts.includes(scriptSrc)) {
+        fail(
+          `Lazy-module frontend docs parity (${indexPath} -> ${devDocPath})`,
+          `stale deferred script "${scriptSrc}" in ${devDocPath} closing script block not present in ${indexPath}`
+        );
+        hadFailure = true;
+      }
+    }
+  }
+
+  const staleEagerCartCssRe = /<link\b[^>]*rel=["']stylesheet["'][^>]*cart\.css[^>]*>/i;
+  const staleEagerCartCssMatch = staleEagerCartCssRe.exec(devDoc);
+  if (staleEagerCartCssMatch) {
+    fail(
+      `Lazy-module frontend docs parity (${cartPath} -> ${devDocPath})`,
+      `stale eager cart.css stylesheet link instruction ("${staleEagerCartCssMatch[0]}") in ${devDocPath} contradicts on-demand ensureCartCss() in ${cartPath}`
+    );
+    hadFailure = true;
+  }
+  for (const token of ["ensureCartCss()", cartCssHref]) {
+    if (!devDoc.includes(token)) {
+      fail(
+        `Lazy-module frontend docs parity (${cartPath} -> ${devDocPath})`,
+        `missing required token "${token}" in ${devDocPath} (live contract in ${cartPath})`
+      );
+      hadFailure = true;
+    }
+  }
+
+  // --- Doc 2: docs/STRIPE-MIGRATION.md (sw.js precache contract) ---
+  const staleSwCartCssRe =
+    /precache\s+`?(?:\/assets\/js\/)?cart\.js`?\s+and\s+`?(?:\/assets\/css\/)?cart\.css`?/i;
+  const staleSwMatch = staleSwCartCssRe.exec(migrationDoc);
+  if (staleSwMatch) {
+    fail(
+      `Lazy-module frontend docs parity (${swPath} -> ${migrationDocPath})`,
+      `stale sw.js precache claim ("${staleSwMatch[0]}") in ${migrationDocPath} contradicts ASSETS_TO_CACHE in ${swPath}`
+    );
+    hadFailure = true;
+  }
+  for (const token of ["/assets/js/cart.js", cartCssHref, "ASSETS_TO_CACHE"]) {
+    if (!migrationDoc.includes(token)) {
+      fail(
+        `Lazy-module frontend docs parity (${swPath} -> ${migrationDocPath})`,
+        `missing required token "${token}" in ${migrationDocPath} (live contract in ${swPath})`
+      );
+      hadFailure = true;
+    }
+  }
+
+  // --- Doc 3: PROJECT.md (cart-checkout.js inventory + checkoutLocale attribution) ---
+  const staleProjectLocaleRe =
+    /`?assets\/js\/cart\.js`?\s+sends\s+`?locale`?\s+in\s+the\s+checkout\s+payload/i;
+  const staleProjectLocaleMatch = staleProjectLocaleRe.exec(projectDoc);
+  if (staleProjectLocaleMatch) {
+    fail(
+      `Lazy-module frontend docs parity (${cartCheckoutPath} -> ${projectDocPath})`,
+      `stale checkout locale attribution ("${staleProjectLocaleMatch[0]}") in ${projectDocPath} contradicts checkoutLocale()/toCheckoutPayload() in ${cartCheckoutPath}`
+    );
+    hadFailure = true;
+  }
+  for (const token of ["assets/js/cart-checkout.js", "checkoutLocale()", "toCheckoutPayload()"]) {
+    if (!projectDoc.includes(token)) {
+      fail(
+        `Lazy-module frontend docs parity (${cartCheckoutPath} -> ${projectDocPath})`,
+        `missing required token "${token}" in ${projectDocPath} (live contract in ${cartCheckoutPath})`
+      );
+      hadFailure = true;
+    }
+  }
+
+  // --- Doc 4: TEST_INFRA.md (medical-query-router.js attribution) ---
+  const testInfraStalePatterns = [
+    {
+      re: /\*\*What the client does\.\*\*\s+`?assets\/js\/main\.js`?,\s+the\s+`?MEDICAL-QUERY ROUTER`?\s+block/i,
+      source: `${medicalRouterPath}, ${mainPath}`,
+      detail: "stale medicalQueryRoute() attribution to assets/js/main.js"
+    },
+    {
+      re: /data-i18n="search\.medicalNoteLede"`?\s+in\s+`?assets\/js\/main\.js`?/i,
+      source: medicalRouterPath,
+      detail: 'stale data-i18n="search.medicalNoteLede" attribution to assets/js/main.js'
+    },
+    {
+      re: /proves\s+the\s+string\s+still\s+exists\s+in\s+`?(?:assets\/js\/)?main\.js`?/i,
+      source: medicalRouterPath,
+      detail: "stale runtime manifest main.js check attribution"
+    }
+  ];
+  for (const { re, source, detail } of testInfraStalePatterns) {
+    const m = re.exec(testInfraDoc);
+    if (m) {
+      fail(
+        `Lazy-module frontend docs parity (${source} -> ${testInfraDocPath})`,
+        `${detail} ("${m[0].replace(/\s+/g, " ").trim()}") in ${testInfraDocPath} contradicts live source in ${source}`
+      );
+      hadFailure = true;
+    }
+  }
+  for (const token of [
+    "assets/js/medical-query-router.js",
+    "medicalQueryRoute()",
+    'data-i18n="search.medicalNoteLede"'
+  ]) {
+    if (!testInfraDoc.includes(token)) {
+      fail(
+        `Lazy-module frontend docs parity (${medicalRouterPath} -> ${testInfraDocPath})`,
+        `missing required token "${token}" in ${testInfraDocPath} (live contract in ${medicalRouterPath})`
+      );
+      hadFailure = true;
+    }
+  }
+
+  if (!hadFailure) {
+    ok(
+      `Lazy-module frontend docs parity: ${devDocPath}, ${migrationDocPath}, ${projectDocPath}, and ${testInfraDocPath} match ${indexDeferredScripts.length} deferred scripts in ${indexPath}, ensureCartCss() in ${cartPath}, ASSETS_TO_CACHE in ${swPath}, checkoutLocale() in ${cartCheckoutPath}, and medicalQueryRoute() in ${medicalRouterPath}`
+    );
+  }
+}
+
+/**
+ * 37. Test, build, and CI runner docs parity: verifies that `AGENTS.md`,
+ *     `TEST_INFRA.md`, and `docs/DEVELOPMENT.md` stay synchronized with:
+ *       1) live text-layout scripts (`scripts/text-layout-check.js`,
+ *          `scripts/text-layout-narrow.browser.test.js`,
+ *          `scripts/text-layout-wide.browser.test.js`) and the
+ *          `.github/workflows/cms-publish.yml` text-layout gate (with zero
+ *          references to retired `text-layout.browser.test.js`),
+ *       2) `FIXED_GATES` and `HEAVY_FIRST` in `scripts/run-unit-tests.js`,
+ *       3) the CI integration shard matrix in `.github/workflows/test.yml`,
+ *       4) direct Playwright `*.browser.test.js` suite count detected by
+ *          `scripts/run-integration-tests.js`, and
+ *       5) the `npm run build-data` script command in `package.json`.
+ *
+ * @param {string} root
+ * @param {{ ok: Function, fail: Function }} reporters
+ */
+function checkTestAndCiRunnerDocsParity(root, { ok, fail }) {
+  const runUnitPath = "scripts/run-unit-tests.js";
+  const runIntegPath = "scripts/run-integration-tests.js";
+  const testWorkflowPath = ".github/workflows/test.yml";
+  const cmsWorkflowPath = ".github/workflows/cms-publish.yml";
+  const textLayoutCheckPath = "scripts/text-layout-check.js";
+  const textLayoutNarrowPath = "scripts/text-layout-narrow.browser.test.js";
+  const textLayoutWidePath = "scripts/text-layout-wide.browser.test.js";
+  const pkgPath = "package.json";
+  const agentsDocPath = "AGENTS.md";
+  const testInfraDocPath = "TEST_INFRA.md";
+  const devDocPath = "docs/DEVELOPMENT.md";
+
+  const runUnitSrc = readRel(root, runUnitPath, { fail });
+  const runIntegSrc = readRel(root, runIntegPath, { fail });
+  const testWorkflowSrc = readRel(root, testWorkflowPath, { fail });
+  const cmsWorkflowSrc = readRel(root, cmsWorkflowPath, { fail });
+  const textLayoutCheckSrc = readRel(root, textLayoutCheckPath, { fail });
+  const textLayoutNarrowSrc = readRel(root, textLayoutNarrowPath, { fail });
+  const textLayoutWideSrc = readRel(root, textLayoutWidePath, { fail });
+  const pkgRaw = readRel(root, pkgPath, { fail });
+  const agentsDoc = readRel(root, agentsDocPath, { fail });
+  const testInfraDoc = readRel(root, testInfraDocPath, { fail });
+  const devDoc = readRel(root, devDocPath, { fail });
+
+  if (
+    runUnitSrc === null ||
+    runIntegSrc === null ||
+    testWorkflowSrc === null ||
+    cmsWorkflowSrc === null ||
+    textLayoutCheckSrc === null ||
+    textLayoutNarrowSrc === null ||
+    textLayoutWideSrc === null ||
+    pkgRaw === null ||
+    agentsDoc === null ||
+    testInfraDoc === null ||
+    devDoc === null
+  ) {
+    return;
+  }
+
+  const WORD_TO_NUM = {
+    one: 1,
+    two: 2,
+    three: 3,
+    four: 4,
+    five: 5,
+    six: 6,
+    seven: 7,
+    eight: 8,
+    nine: 9,
+    ten: 10,
+    eleven: 11,
+    twelve: 12,
+    thirteen: 13,
+    fourteen: 14,
+    fifteen: 15,
+    sixteen: 16,
+    seventeen: 17,
+    eighteen: 18,
+    nineteen: 19,
+    twenty: 20
+  };
+  function parseCountToken(raw) {
+    if (!raw) return null;
+    const lower = String(raw).trim().toLowerCase();
+    if (/^\d+$/.test(lower)) return Number(lower);
+    return Object.hasOwn(WORD_TO_NUM, lower) ? WORD_TO_NUM[lower] : null;
+  }
+
+  function extractStringArrayConst(cleanSrc, constName) {
+    const declRe = new RegExp(`\\bconst\\s+${constName}\\s*=\\s*\\[`);
+    const match = declRe.exec(cleanSrc);
+    if (!match) return [];
+    const openIdx = match.index + match[0].length - 1;
+    const block = extractBalancedBlock(cleanSrc, openIdx, "[", "]");
+    if (!block) return [];
+    return [...block.matchAll(/["']([^"']+)["']/g)].map((m) => m[1]);
+  }
+
+  function extractViewportWidths(src) {
+    const match = /\bconst\s+VIEWPORTS\s*=\s*\[/.exec(src);
+    if (!match) return [];
+    const openIdx = match.index + match[0].length - 1;
+    const block = extractBalancedBlock(src, openIdx, "[", "]");
+    if (!block) return [];
+    return [...block.matchAll(/\bwidth\s*:\s*(\d+)/g)].map((m) => Number(m[1]));
+  }
+
+  let extractionFailed = false;
+
+  // 1) Non-vacuous extraction: text-layout CMS gate & split viewport suites
+  const cmsTextLayoutGateRe = /--gate\s+"text-layout:node\s+scripts\/text-layout-check\.js"/;
+  if (!cmsTextLayoutGateRe.test(cmsWorkflowSrc)) {
+    fail(
+      `Test and CI runner docs parity (${cmsWorkflowPath})`,
+      `could not extract --gate "text-layout:node scripts/text-layout-check.js" from ${cmsWorkflowPath}`
+    );
+    extractionFailed = true;
+  }
+  if (!/\bfunction\s+runTextLayout\s*\(/.test(textLayoutCheckSrc)) {
+    fail(
+      `Test and CI runner docs parity (${textLayoutCheckPath})`,
+      `could not extract function runTextLayout() from ${textLayoutCheckPath}`
+    );
+    extractionFailed = true;
+  }
+  const narrowWidths = extractViewportWidths(textLayoutNarrowSrc);
+  if (narrowWidths.length === 0) {
+    fail(
+      `Test and CI runner docs parity (${textLayoutNarrowPath})`,
+      `could not extract VIEWPORTS widths from ${textLayoutNarrowPath}`
+    );
+    extractionFailed = true;
+  }
+  const wideWidths = extractViewportWidths(textLayoutWideSrc);
+  if (wideWidths.length === 0) {
+    fail(
+      `Test and CI runner docs parity (${textLayoutWidePath})`,
+      `could not extract VIEWPORTS widths from ${textLayoutWidePath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 2) Non-vacuous extraction: FIXED_GATES & HEAVY_FIRST in scripts/run-unit-tests.js
+  const cleanRunUnitSrc = stripJsComments(runUnitSrc);
+  const fixedGates = extractStringArrayConst(cleanRunUnitSrc, "FIXED_GATES");
+  if (fixedGates.length === 0) {
+    fail(
+      `Test and CI runner docs parity (${runUnitPath})`,
+      `could not extract non-empty FIXED_GATES array from ${runUnitPath}`
+    );
+    extractionFailed = true;
+  }
+  const heavyFirst = extractStringArrayConst(cleanRunUnitSrc, "HEAVY_FIRST");
+  if (heavyFirst.length === 0) {
+    fail(
+      `Test and CI runner docs parity (${runUnitPath})`,
+      `could not extract non-empty HEAVY_FIRST array from ${runUnitPath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 3) Non-vacuous extraction: CI integration shard count in .github/workflows/test.yml
+  const matrixShardMatch = /\bshard:\s*\[([^\]]+)\]/.exec(testWorkflowSrc);
+  const matrixShards = matrixShardMatch
+    ? matrixShardMatch[1]
+        .split(",")
+        .map((s) => Number(s.trim()))
+        .filter((n) => Number.isInteger(n) && n > 0)
+    : [];
+  const cliShardMatch = /--shard=\$\{\{\s*matrix\.shard\s*\}\}\/(\d+)/.exec(testWorkflowSrc);
+  const cliShardTotal = cliShardMatch ? Number(cliShardMatch[1]) : 0;
+  if (matrixShards.length === 0 || cliShardTotal === 0 || matrixShards.length !== cliShardTotal) {
+    fail(
+      `Test and CI runner docs parity (${testWorkflowPath})`,
+      `could not extract matching integration shard matrix (${matrixShards.length}) and --shard=N/${cliShardTotal} from ${testWorkflowPath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 4) Non-vacuous extraction: direct Playwright *.browser.test.js suites
+  const detectorPatternRe = /\/require\\\(\(\["'\]\)playwright\\1\\\)\//;
+  if (!detectorPatternRe.test(runIntegSrc)) {
+    fail(
+      `Test and CI runner docs parity (${runIntegPath})`,
+      `could not extract playwright require detector from ${runIntegPath}`
+    );
+    extractionFailed = true;
+  }
+  const scriptsDir = path.join(root, "scripts");
+  const browserSuites = fs.existsSync(scriptsDir)
+    ? fs
+        .readdirSync(scriptsDir)
+        .filter((name) => name.endsWith(".browser.test.js"))
+        .sort()
+    : [];
+  const directPlaywrightRe = /require\((["'])playwright\1\)/;
+  const playwrightSuites = browserSuites.filter((name) =>
+    directPlaywrightRe.test(fs.readFileSync(path.join(scriptsDir, name), "utf8"))
+  );
+  if (playwrightSuites.length === 0) {
+    fail(
+      `Test and CI runner docs parity (scripts/*.browser.test.js)`,
+      `could not extract any direct playwright-requiring suites under scripts/*.browser.test.js`
+    );
+    extractionFailed = true;
+  }
+
+  // 5) Non-vacuous extraction: package.json scripts["build-data"]
+  let buildDataCmd;
+  try {
+    const pkg = JSON.parse(pkgRaw);
+    buildDataCmd =
+      pkg && pkg.scripts && typeof pkg.scripts["build-data"] === "string"
+        ? pkg.scripts["build-data"].trim()
+        : "";
+  } catch (err) {
+    fail(
+      `Test and CI runner docs parity (${pkgPath})`,
+      `invalid JSON in ${pkgPath}: ${err.message}`
+    );
+    return;
+  }
+  if (!buildDataCmd) {
+    fail(
+      `Test and CI runner docs parity (${pkgPath})`,
+      `could not extract scripts["build-data"] from ${pkgPath}`
+    );
+    extractionFailed = true;
+  }
+
+  if (extractionFailed) return;
+
+  let hadFailure = false;
+
+  // --- Invariant 1: Text-layout scripts & CMS publish gate ---
+  const retiredTextLayoutToken = "text-layout.browser.test.js";
+  const textLayoutDocs = [
+    { docPath: agentsDocPath, content: agentsDoc },
+    { docPath: testInfraDocPath, content: testInfraDoc },
+    { docPath: devDocPath, content: devDoc }
+  ];
+  for (const { docPath, content } of textLayoutDocs) {
+    if (content.includes(retiredTextLayoutToken)) {
+      fail(
+        `Test and CI runner docs parity (${cmsWorkflowPath}, ${textLayoutCheckPath} -> ${docPath})`,
+        `stale nonexistent token "${retiredTextLayoutToken}" in ${docPath} contradicts ${textLayoutCheckPath}, ${textLayoutNarrowPath}, and ${textLayoutWidePath}`
+      );
+      hadFailure = true;
+    }
+  }
+  if (!agentsDoc.includes("text-layout-check.js")) {
+    fail(
+      `Test and CI runner docs parity (${cmsWorkflowPath} -> ${agentsDocPath})`,
+      `missing required token "text-layout-check.js" in ${agentsDocPath} (live CMS gate in ${cmsWorkflowPath})`
+    );
+    hadFailure = true;
+  }
+  if (!/batch-and-publish[\s\S]{0,350}text-layout-check\.js/.test(devDoc)) {
+    fail(
+      `Test and CI runner docs parity (${cmsWorkflowPath} -> ${devDocPath})`,
+      `missing required token "text-layout-check.js" in batch-and-publish description of ${devDocPath} (live CMS gate in ${cmsWorkflowPath})`
+    );
+    hadFailure = true;
+  }
+  const narrowViewportToken = `${narrowWidths.join("/")}px`;
+  const wideViewportToken = `${wideWidths.join("/")}px`;
+  const testInfraTextLayoutTokens = [
+    { token: textLayoutNarrowPath, source: textLayoutNarrowPath },
+    { token: narrowViewportToken, source: textLayoutNarrowPath },
+    { token: textLayoutWidePath, source: textLayoutWidePath },
+    { token: wideViewportToken, source: textLayoutWidePath },
+    { token: textLayoutCheckPath, source: textLayoutCheckPath }
+  ];
+  for (const { token, source } of testInfraTextLayoutTokens) {
+    if (!testInfraDoc.includes(token)) {
+      fail(
+        `Test and CI runner docs parity (${source} -> ${testInfraDocPath})`,
+        `missing required token "${token}" in ${testInfraDocPath} (live contract in ${source})`
+      );
+      hadFailure = true;
+    }
+  }
+
+  // --- Invariant 2: FIXED_GATES & HEAVY_FIRST in TEST_INFRA.md ---
+  const testArchSection =
+    extractMarkdownSection(testInfraDoc, /^## Test Architecture\b/m, /^## Coverage Goals\b/m) || "";
+  const unitPoolSection =
+    extractMarkdownSection(
+      testArchSection,
+      /^- \*\*Unit pool\*\*/m,
+      /^- \*\*Integration pool\*\*/m
+    ) || "";
+  const fixedGatesCountMatch =
+    /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+sequential\s+`?FIXED_GATES`?/i.exec(
+      unitPoolSection
+    );
+  const documentedFixedCount = fixedGatesCountMatch
+    ? parseCountToken(fixedGatesCountMatch[1])
+    : null;
+  if (documentedFixedCount !== fixedGates.length) {
+    fail(
+      `Test and CI runner docs parity (${runUnitPath} -> ${testInfraDocPath})`,
+      `FIXED_GATES count mismatch in ${testInfraDocPath}: found "${fixedGatesCountMatch ? fixedGatesCountMatch[0] : "missing"}" but ${runUnitPath} defines ${fixedGates.length} FIXED_GATES`
+    );
+    hadFailure = true;
+  }
+  const fixedGateSet = new Set(fixedGates);
+  const numberedFixedItems = [...unitPoolSection.matchAll(/^\s*\d+\.\s+`([^`]+)`/gm)].map(
+    (m) => m[1]
+  );
+  for (const gate of fixedGates) {
+    if (!numberedFixedItems.includes(gate)) {
+      fail(
+        `Test and CI runner docs parity (${runUnitPath} -> ${testInfraDocPath})`,
+        `missing required FIXED_GATES entry "${gate}" in ${testInfraDocPath} (live list in ${runUnitPath})`
+      );
+      hadFailure = true;
+    }
+  }
+  for (const item of numberedFixedItems) {
+    if (!fixedGateSet.has(item)) {
+      fail(
+        `Test and CI runner docs parity (${runUnitPath} -> ${testInfraDocPath})`,
+        `stale FIXED_GATES entry "${item}" in ${testInfraDocPath} is not in FIXED_GATES in ${runUnitPath}`
+      );
+      hadFailure = true;
+    }
+  }
+  const movedToHeavyPool = ["build-site-data.test.js", "express-checkout.test.js"].filter(
+    (suite) => heavyFirst.includes(suite) && !fixedGateSet.has(suite)
+  );
+  if (movedToHeavyPool.length > 0) {
+    if (!unitPoolSection.includes("HEAVY_FIRST")) {
+      fail(
+        `Test and CI runner docs parity (${runUnitPath} -> ${testInfraDocPath})`,
+        `missing required token "HEAVY_FIRST" in Unit pool section of ${testInfraDocPath} (live pool in ${runUnitPath})`
+      );
+      hadFailure = true;
+    }
+    for (const suite of movedToHeavyPool) {
+      if (!unitPoolSection.includes(suite)) {
+        fail(
+          `Test and CI runner docs parity (${runUnitPath} -> ${testInfraDocPath})`,
+          `missing required HEAVY_FIRST suite note "${suite}" in Unit pool section of ${testInfraDocPath} (live pool in ${runUnitPath})`
+        );
+        hadFailure = true;
+      }
+    }
+  }
+
+  // --- Invariant 3: CI integration shard count in TEST_INFRA.md ---
+  const expectedShardFlag = `--shard=N/${cliShardTotal}`;
+  if (!testArchSection.includes(expectedShardFlag)) {
+    fail(
+      `Test and CI runner docs parity (${testWorkflowPath} -> ${testInfraDocPath})`,
+      `missing required token "${expectedShardFlag}" in ${testInfraDocPath} (live matrix in ${testWorkflowPath})`
+    );
+    hadFailure = true;
+  }
+  for (const m of testInfraDoc.matchAll(/--shard=N\/(\d+)/g)) {
+    if (Number(m[1]) !== cliShardTotal) {
+      fail(
+        `Test and CI runner docs parity (${testWorkflowPath} -> ${testInfraDocPath})`,
+        `stale shard token "${m[0]}" in ${testInfraDocPath} contradicts ${cliShardTotal} shards in ${testWorkflowPath}`
+      );
+      hadFailure = true;
+    }
+  }
+  const shardPhraseMatches = [
+    ...testArchSection.matchAll(
+      /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+shards\b/gi
+    )
+  ];
+  if (shardPhraseMatches.length < 2) {
+    fail(
+      `Test and CI runner docs parity (${testWorkflowPath} -> ${testInfraDocPath})`,
+      `missing required "${cliShardTotal} shards" statements in Test Architecture section of ${testInfraDocPath} (expected integration pool + CI summary matching ${testWorkflowPath})`
+    );
+    hadFailure = true;
+  } else {
+    for (const m of shardPhraseMatches) {
+      if (parseCountToken(m[1]) !== cliShardTotal) {
+        fail(
+          `Test and CI runner docs parity (${testWorkflowPath} -> ${testInfraDocPath})`,
+          `stale shard count "${m[0]}" in ${testInfraDocPath} contradicts ${cliShardTotal} shards in ${testWorkflowPath}`
+        );
+        hadFailure = true;
+      }
+    }
+  }
+
+  // --- Invariant 4: Direct Playwright *.browser.test.js count in AGENTS.md ---
+  const crossBrowserSection =
+    extractMarkdownSection(agentsDoc, /^### Cross-Browser Gate\b/m, /^### Accessibility Gate\b/m) ||
+    "";
+  const playwrightCountMatch =
+    /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\s+`?\*\.browser\.test\.js`?\s+suites\s+require\s+`?playwright`?\s+directly/i.exec(
+      crossBrowserSection
+    );
+  const documentedPlaywrightCount = playwrightCountMatch
+    ? parseCountToken(playwrightCountMatch[1])
+    : null;
+  if (documentedPlaywrightCount !== playwrightSuites.length) {
+    fail(
+      `Test and CI runner docs parity (scripts/*.browser.test.js, ${runIntegPath} -> ${agentsDocPath})`,
+      `Playwright browser suite count mismatch in ${agentsDocPath}: found "${playwrightCountMatch ? playwrightCountMatch[0] : "missing"}" but scripts/*.browser.test.js has ${playwrightSuites.length} direct playwright-requiring suites`
+    );
+    hadFailure = true;
+  }
+
+  // --- Invariant 5: npm run build-data expansion in docs/DEVELOPMENT.md ---
+  const staleBuildDataExpansion = "node scripts/build-site-data.js && npm run format";
+  if (devDoc.includes(staleBuildDataExpansion)) {
+    fail(
+      `Test and CI runner docs parity (${pkgPath} -> ${devDocPath})`,
+      `stale token "${staleBuildDataExpansion}" in ${devDocPath} contradicts scripts["build-data"] ("${buildDataCmd}") in ${pkgPath}`
+    );
+    hadFailure = true;
+  }
+  const updatingSection =
+    extractMarkdownSection(
+      devDoc,
+      /^## 11\. Updating the site later\b/m,
+      /^## 12\. Deployment\b/m
+    ) || "";
+  if (!updatingSection.includes(buildDataCmd)) {
+    fail(
+      `Test and CI runner docs parity (${pkgPath} -> ${devDocPath})`,
+      `missing required scripts["build-data"] expansion "${buildDataCmd}" in section 11 of ${devDocPath} (live contract in ${pkgPath})`
+    );
+    hadFailure = true;
+  }
+
+  if (!hadFailure) {
+    ok(
+      `Test and CI runner docs parity: ${agentsDocPath}, ${testInfraDocPath}, and ${devDocPath} match ${fixedGates.length} FIXED_GATES (${runUnitPath}), ${cliShardTotal} CI integration shards (${testWorkflowPath}), ${playwrightSuites.length} direct Playwright suites (${runIntegPath}), text-layout-check.js + narrow (${narrowViewportToken}) / wide (${wideViewportToken}) suites, and build-data in ${pkgPath}`
+    );
+  }
+}
+
+/**
+ * Runs all thirty-seven zero-dependency code-to-documentation parity checks.
  *
  * @param {string} root
  * @param {{ ok: Function, fail: Function }} reporters
@@ -8040,6 +9072,9 @@ function runDocParityChecks(root, reporters) {
   checkCmsAndReadmeDocsParity(root, reporters);
   checkWorkerStripeDocsParity(root, reporters);
   checkFrontendModuleAndTestStackParity(root, reporters);
+  checkCheckoutModuleAttributionParity(root, reporters);
+  checkLazyModuleDocsParity(root, reporters);
+  checkTestAndCiRunnerDocsParity(root, reporters);
   // workers/wrangler.toml.example was retired in favor of single-source
   // workers/wrangler.toml + repo-hygiene's runWorkerConfigHygiene check.
 }
@@ -8083,5 +9118,8 @@ module.exports = {
   checkCmsAndReadmeDocsParity,
   checkWorkerStripeDocsParity,
   checkFrontendModuleAndTestStackParity,
+  checkCheckoutModuleAttributionParity,
+  checkLazyModuleDocsParity,
+  checkTestAndCiRunnerDocsParity,
   runDocParityChecks
 };
