@@ -773,6 +773,50 @@ console.log("\n3. .github/ workflow and action pins & routing");
       `${name} skips CMS Publisher committer on push events`
     );
   });
+
+  // Verify Cloudflare deploy secrets are scoped directly to cloudflare/wrangler-action
+  // steps and never exported to $GITHUB_ENV in cms-publish.yml or daily-build-hook.yml.
+  const dailyBuildHookYml = fs.readFileSync(
+    path.join(ROOT, ".github/workflows/daily-build-hook.yml"),
+    "utf8"
+  );
+  [
+    {
+      name: "cms-publish.yml",
+      content: cmsPublishYml,
+      deployStep: "Deploy Storefront to Cloudflare Workers"
+    },
+    {
+      name: "daily-build-hook.yml",
+      content: dailyBuildHookYml,
+      deployStep: "Deploy to Cloudflare Workers"
+    }
+  ].forEach(({ name, content, deployStep }) => {
+    const checkSecretsBlock = content
+      .split("- name: Check Cloudflare Secrets")[1]
+      .split(/\n {6}- name:/)[0];
+    assert(
+      !checkSecretsBlock.includes("GITHUB_ENV"),
+      `${name} Check Cloudflare Secrets step does not write to GITHUB_ENV`
+    );
+    assert(
+      !/CF_API_TOKEN|CF_ACCOUNT_ID/.test(content),
+      `${name} does not export or reference CF_API_TOKEN / CF_ACCOUNT_ID env vars`
+    );
+    assert(
+      checkSecretsBlock.includes('echo "configured=false" >> "$GITHUB_OUTPUT"') &&
+        checkSecretsBlock.includes('echo "configured=true" >> "$GITHUB_OUTPUT"'),
+      `${name} Check Cloudflare Secrets step outputs configured boolean to GITHUB_OUTPUT`
+    );
+
+    const deployBlock = content.split(`- name: ${deployStep}`)[1].split(/\n {6}- name:/)[0];
+    assert(
+      /uses:\s*cloudflare\/wrangler-action@/.test(deployBlock) &&
+        /apiToken:\s*\$\{\{\s*secrets\.CLOUDFLARE_API_TOKEN\s*\}\}/.test(deployBlock) &&
+        /accountId:\s*\$\{\{\s*secrets\.CLOUDFLARE_ACCOUNT_ID\s*\}\}/.test(deployBlock),
+      `${name} ${deployStep} step passes secrets.CLOUDFLARE_API_TOKEN and secrets.CLOUDFLARE_ACCOUNT_ID directly`
+    );
+  });
 }
 
 /* ---------- 4) .githooks/pre-push linked-worktree GIT_DIR isolation ---------- */
