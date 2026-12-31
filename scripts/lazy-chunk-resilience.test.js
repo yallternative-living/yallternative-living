@@ -909,6 +909,11 @@ async function run() {
           scriptEl.dispatchEvent("load");
           return;
         }
+        if (scriptEl.src.includes("modules/a11y-drawer.js")) {
+          ctx.YL_A11yDrawer = {};
+          scriptEl.dispatchEvent("load");
+          return;
+        }
         if (scriptEl.src.includes("search-data.js")) {
           ctx.YL_SEARCH_INDEX = { products: [], events: [], faq: [], synonyms: {} };
           scriptEl.dispatchEvent("load");

@@ -35,6 +35,14 @@ test("exports expected YL_A11y, YL_A11yDrawer, and YL_A11yForms APIs in browser 
   const sandbox = { window: {} };
   sandbox.window = sandbox;
   vm.runInNewContext(coreSrc, sandbox, { filename: "a11y-focus-live.js" });
+  ["setSiblingsInert", "hasOtherModalDialog", "handoffModalDialog", "trapDialogTabFocus"].forEach(
+    (fn) =>
+      assert.strictEqual(
+        sandbox.YL_A11y[fn],
+        undefined,
+        `YL_A11y.${fn} absent before a11y-drawer.js loads`
+      )
+  );
   vm.runInNewContext(drawerSrc, sandbox, { filename: "a11y-drawer.js" });
   vm.runInNewContext(formsSrc, sandbox, { filename: "a11y-forms.js" });
   const api = sandbox.YL_A11y;
@@ -52,6 +60,16 @@ test("exports expected YL_A11y, YL_A11yDrawer, and YL_A11yForms APIs in browser 
     "updateLiveRegion",
     "announce"
   ].forEach((fn) => assert.strictEqual(typeof api[fn], "function", `YL_A11y.${fn} is a function`));
+  ["setSiblingsInert", "hasOtherModalDialog", "handoffModalDialog", "trapDialogTabFocus"].forEach(
+    (fn) => {
+      assert.strictEqual(typeof drawerApi[fn], "function", `YL_A11yDrawer.${fn} is a function`);
+      assert.strictEqual(
+        typeof api[fn],
+        "function",
+        `YL_A11y.${fn} attached when a11y-drawer.js loads`
+      );
+    }
+  );
   [
     "buildSelector",
     "captureFocus",
@@ -652,8 +670,10 @@ test("setSiblingsInert keeps inert until all overlapping data-*-inert claims are
     window: {},
     document: { body: { children: [main, nav, wish, externalInert] } }
   };
+  const drawerSrc = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-drawer.js"), "utf8");
   sandbox.window = sandbox;
   vm.runInNewContext(src, sandbox, { filename: "a11y-focus-live.js" });
+  vm.runInNewContext(drawerSrc, sandbox, { filename: "a11y-drawer.js" });
   const api = sandbox.YL_A11y;
 
   api.setSiblingsInert(true, [nav], "data-nav-inert");
@@ -687,10 +707,12 @@ test("setSiblingsInert keeps inert until all overlapping data-*-inert claims are
 
 test("trapDialogTabFocus collapses named radio groups to one Tab stop and handles all-disabled radios", () => {
   const src = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-focus-live.js"), "utf8");
+  const drawerSrc = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-drawer.js"), "utf8");
   const documentMock = { activeElement: null };
   const sandbox = { window: {}, document: documentMock };
   sandbox.window = sandbox;
   vm.runInNewContext(src, sandbox, { filename: "a11y-focus-live.js" });
+  vm.runInNewContext(drawerSrc, sandbox, { filename: "a11y-drawer.js" });
   const api = sandbox.YL_A11y;
 
   const makeControl = (tagName, opts = {}) => {
@@ -877,8 +899,10 @@ test("setSiblingsInert with ancestorAware marks non-header body children and non
       }
     }
   };
+  const drawerSrc = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-drawer.js"), "utf8");
   sandbox.window = sandbox;
   vm.runInNewContext(src, sandbox, { filename: "a11y-focus-live.js" });
+  vm.runInNewContext(drawerSrc, sandbox, { filename: "a11y-drawer.js" });
   const api = sandbox.YL_A11y;
 
   api.setSiblingsInert(true, [navLinks, navToggle], "data-nav-inert", { ancestorAware: true });
@@ -945,9 +969,11 @@ test("trapDialogTabFocus with extraStops cycles Tab and Shift+Tab strictly betwe
     querySelectorAll: () => [firstLink, middleLink, langSelect]
   };
 
+  const drawerSrc = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-drawer.js"), "utf8");
   const sandbox = { window: {}, document: documentMock };
   sandbox.window = sandbox;
   vm.runInNewContext(src, sandbox, { filename: "a11y-focus-live.js" });
+  vm.runInNewContext(drawerSrc, sandbox, { filename: "a11y-drawer.js" });
   const api = sandbox.YL_A11y;
 
   const makeTabEvent = (shiftKey) => ({

@@ -2375,6 +2375,11 @@
         }
 
         function openSheet(trigger, focusTarget) {
+          if (typeof window !== "undefined") {
+            window.YL_UTILS?.loadModule?.("modules/a11y-drawer", "YL_A11yDrawer", {
+              v: "2.0"
+            })?.catch?.(function () {});
+          }
           lastTrigger = trigger || document.activeElement;
           sheet._ylOpener = lastTrigger;
           if (typeof sheet.showModal === "function") {

@@ -733,6 +733,11 @@
 
       function setStickySheetOpen(open, restoreFocus) {
         if (!stickySheet || !stickyTrigger) return;
+        if (open && typeof window !== "undefined") {
+          window.YL_UTILS?.loadModule?.("modules/a11y-drawer", "YL_A11yDrawer", {
+            v: "2.0"
+          })?.catch?.(function () {});
+        }
         stickySheet.hidden = !open;
         stickyTrigger.setAttribute("aria-expanded", open ? "true" : "false");
         if (open) {

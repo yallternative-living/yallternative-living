@@ -134,6 +134,10 @@
   function loadLazyModule(name, globalName, opts) {
     return utils.loadModule(name, globalName, Object.assign({ v: "2.0" }, opts));
   }
+  function ensureA11yDrawerLoaded() {
+    if (a11y && typeof a11y.setSiblingsInert === "function") return Promise.resolve(a11y);
+    return loadLazyModule("modules/a11y-drawer", "YL_A11yDrawer");
+  }
 
   var ensureCssLoads = Object.create(null);
   function ensureCss(href, opts, cb) {
@@ -780,7 +784,10 @@
       _S.a +
       '><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
 
+    var pendingNavOpenId = 0;
+
     function closeNav(restoreFocus) {
+      pendingNavOpenId++;
       navLinks.classList.remove("open");
       navToggle.setAttribute("aria-expanded", "false");
       navToggle.setAttribute("aria-label", "Open menu");
@@ -792,11 +799,7 @@
       }
     }
 
-    navToggle.addEventListener("click", () => {
-      if (navLinks.classList.contains("open")) {
-        closeNav(true);
-        return;
-      }
+    function finishOpenNav() {
       navLinks.classList.add("open");
       navToggle.setAttribute("aria-expanded", "true");
       navToggle.setAttribute("aria-label", "Close menu");
@@ -822,6 +825,27 @@
           }
         }
       }
+    }
+
+    navToggle.addEventListener("click", () => {
+      if (navLinks.classList.contains("open")) {
+        closeNav(true);
+        return;
+      }
+      if (!navMQ.matches || (a11y && typeof a11y.setSiblingsInert === "function")) {
+        finishOpenNav();
+        return;
+      }
+      var reqId = ++pendingNavOpenId;
+      ensureA11yDrawerLoaded()
+        .then(function () {
+          if (reqId !== pendingNavOpenId || navLinks.classList.contains("open")) return;
+          finishOpenNav();
+        })
+        .catch(function () {
+          if (reqId !== pendingNavOpenId || navLinks.classList.contains("open")) return;
+          finishOpenNav();
+        });
     });
     /* The drawer was five links and then roughly 900px of nothing, and it
        omitted FAQ, Reviews and Policies entirely -- they existed only in the
@@ -3332,12 +3356,17 @@
     ensureWishlistDrawerInstance(cjsReq("./wishlist-drawer.js"));
   }
   function ensureWishlistDrawerLoaded() {
-    if (wishlistDrawer) return Promise.resolve(wishlistDrawer);
+    if (wishlistDrawer && a11y && typeof a11y.setSiblingsInert === "function") {
+      return Promise.resolve(wishlistDrawer);
+    }
     return Promise.all([
-      loadLazyModule("wishlist-drawer", "YL_WISHLIST_DRAWER"),
-      loadLazyStylesheet("wishlist-drawer")
+      wishlistDrawer
+        ? Promise.resolve(null)
+        : loadLazyModule("wishlist-drawer", "YL_WISHLIST_DRAWER"),
+      loadLazyStylesheet("wishlist-drawer"),
+      ensureA11yDrawerLoaded()
     ]).then(function (res) {
-      return ensureWishlistDrawerInstance(res[0]);
+      return wishlistDrawer || ensureWishlistDrawerInstance(res[0]);
     });
   }
   function hydrateSharedWishlist() {
@@ -3360,7 +3389,7 @@
   }
   var pendingWishOpenId = 0;
   function openWishDrawer(onOpened) {
-    if (wishlistDrawer) {
+    if (wishlistDrawer && a11y && typeof a11y.setSiblingsInert === "function") {
       wishlistDrawer.openWishDrawer();
       if (typeof onOpened === "function") onOpened();
       return;
@@ -3550,13 +3579,17 @@
         image: toggle.getAttribute("data-notify-image") || ""
       };
       var opener = document.activeElement || toggle;
-      if (restockModal) {
+      if (restockModal && a11y && typeof a11y.trapDialogTabFocus === "function") {
         restockModal.open(productId, variant, fallback, opener);
         return;
       }
       var reqId = ++pendingRestockReqId;
-      loadLazyModule("restock-modal", "YL_RESTOCK_MODAL")
-        .then(function (fn) {
+      Promise.all([
+        restockModal ? Promise.resolve(null) : loadLazyModule("restock-modal", "YL_RESTOCK_MODAL"),
+        ensureA11yDrawerLoaded()
+      ])
+        .then(function (res) {
+          var fn = res[0];
           if (!restockModal && typeof fn === "function") {
             restockModal = fn({
               byId: byId,
@@ -5813,12 +5846,15 @@
     ensureGlobalSearchInstance(cjsReq("./global-search.js"));
   }
   function ensureGlobalSearchLoaded() {
-    if (globalSearch) return Promise.resolve(globalSearch);
+    if (globalSearch && a11y && typeof a11y.trapDialogTabFocus === "function") {
+      return Promise.resolve(globalSearch);
+    }
     return Promise.all([
-      loadLazyModule("global-search", "YL_GLOBAL_SEARCH"),
-      loadLazyStylesheet("global-search")
+      globalSearch ? Promise.resolve(null) : loadLazyModule("global-search", "YL_GLOBAL_SEARCH"),
+      loadLazyStylesheet("global-search"),
+      ensureA11yDrawerLoaded()
     ]).then(function (res) {
-      return ensureGlobalSearchInstance(res[0]);
+      return globalSearch || ensureGlobalSearchInstance(res[0]);
     });
   }
 

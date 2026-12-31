@@ -94,6 +94,7 @@ const { startStaticServer } = require("./serve.js");
         open: el.classList.contains("open")
       }));
       await menuToggle.click();
+      await page.waitForSelector(".nav-links.open", { timeout: 5000 });
       // main.js moves focus into the first link in the SAME task as it adds
       // `.open`. If the CSS ever animates `visibility` on the way open, that
       // focus() silently no-ops (the element is still hidden at that instant)
