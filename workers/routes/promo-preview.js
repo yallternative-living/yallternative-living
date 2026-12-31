@@ -195,10 +195,11 @@ export async function welcomeCodeOwnerHasOrdered(env, promotionCode) {
  * Has a loyalty reward or referral reward promotion code been revoked,
  * redeemed, or otherwise moved out of its spendable state in D1?
  *
- * Ensures the D1 schema exists before querying `loyalty_rewards` and
- * `referral_attributions` so cold or partially migrated databases do not fail
- * open on missing tables. Fails OPEN on a real database error, matching
- * `welcomeCodeOwnerHasOrdered` and `isPromoExhaustedInD1`.
+ * Ensures the D1 schema is current before querying `loyalty_rewards` and
+ * `referral_attributions`. Fails CLOSED (`return true`) on `D1_SCHEMA_BEHIND`
+ * (uninitialized or outdated D1 schema) so revoked reward codes cannot slip
+ * through, while still failing OPEN (`return false`) on transient D1 outages,
+ * matching `welcomeCodeOwnerHasOrdered` and `isPromoExhaustedInD1`.
  */
 export async function isRewardPromoRevoked(env, promotionCode, logPrefix = "promo") {
   const promoId =
@@ -216,6 +217,7 @@ export async function isRewardPromoRevoked(env, promotionCode, logPrefix = "prom
     }
   } catch (err) {
     console.warn(`${logPrefix}: reward status check failed:`, err && err.message);
+    if (err && err.code === "D1_SCHEMA_BEHIND") return true;
   }
   return false;
 }

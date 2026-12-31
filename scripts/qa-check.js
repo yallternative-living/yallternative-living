@@ -7680,12 +7680,12 @@ async function runFullQa() {
       fail("workers/checkout.js header comment does not list /api/safety-report");
     }
 
-    var migrations = fs.readFileSync(path.join(ROOT, "workers/state/migrations.js"), "utf8");
+    var migrations = fs.readFileSync(path.join(ROOT, "workers/migrations-runner.js"), "utf8");
     var schemaSql = fs.readFileSync(path.join(ROOT, "workers/schema.sql"), "utf8");
     if (/CREATE TABLE IF NOT EXISTS adverse_events/.test(migrations)) {
-      ok("workers/state/migrations.js creates the adverse_events table");
+      ok("workers/migrations-runner.js creates the adverse_events table");
     } else {
-      fail("workers/state/migrations.js has no adverse_events table");
+      fail("workers/migrations-runner.js has no adverse_events table");
     }
     if (/CREATE TABLE IF NOT EXISTS adverse_events/.test(schemaSql)) {
       ok("workers/schema.sql documents the adverse_events table");
