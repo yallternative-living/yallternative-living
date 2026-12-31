@@ -89,6 +89,8 @@ import {
 } from "../state/gift-card-deliveries.js";
 import {
   cancelPendingOrderEmails,
+  deriveOrderSubtotalCents,
+  extractOrderTotals,
   findOrderByPaymentIntent,
   markOrderStatusByPaymentIntent,
   markRefunded,
@@ -555,21 +557,13 @@ function renderGiftBadgesHtml(hasGiftWrap, hidePrices) {
 function extractOrderEmailSummary(session, isBuyer, hasWorkshop) {
   const s = session || {};
   const metadata = s.metadata || {};
-  const totals = s.total_details || {};
+  const extracted = extractOrderTotals(s);
   const totalCents = Number(s.amount_total);
-  const giftCardCents = Math.max(0, Number(metadata.gift_card_amount_applied_cents || 0));
-  const giftCardShipCents = Math.max(0, Number(metadata.gift_card_shipping_applied_cents || 0));
-  const explicitPromoCents = Number(metadata.promo_discount_cents);
-  const discountCents =
-    Number.isFinite(explicitPromoCents) && explicitPromoCents > 0
-      ? Math.round(explicitPromoCents)
-      : Math.max(
-          0,
-          Number(totals.amount_discount || 0) - Math.max(0, giftCardCents - giftCardShipCents)
-        );
-  const shippingCents = Number(totals.amount_shipping || 0);
-  const taxCents = Number(totals.amount_tax || 0);
-  const discountCode = oneLine(metadata.discount_code);
+  const giftCardCents = extracted.giftCardAppliedCents;
+  const discountCents = extracted.amountDiscountCents;
+  const shippingCents = extracted.amountShippingCents;
+  const taxCents = extracted.amountTaxCents;
+  const discountCode = extracted.discountCode || "";
   const pickupMarket = oneLine(metadata.pickup_market);
   const shipTo = pickupMarket ? [] : shipToLinesOf(s);
   const noShip = !pickupMarket && !shipTo.length && !(shippingCents > 0);
@@ -580,8 +574,8 @@ function extractOrderEmailSummary(session, isBuyer, hasWorkshop) {
   const total = Number.isFinite(totalCents) ? dollars(totalCents) : "";
 
   const moneyRows = [];
-  if (Number.isFinite(Number(s.amount_subtotal))) {
-    moneyRows.push(["Subtotal", dollars(s.amount_subtotal)]);
+  if (extracted.amountSubtotalCents !== null) {
+    moneyRows.push(["Subtotal", dollars(extracted.amountSubtotalCents)]);
   }
   if (discountCents > 0) {
     moneyRows.push([
@@ -1563,66 +1557,115 @@ async function settleRedemption(session, env) {
   //   Stripe's own `times_redeemed`, so release the temporary D1 hold to avoid
   //   double-counting.
   // - Stacked ephemeral coupons and Express PaymentIntents do NOT bump Stripe's
-  //   `times_redeemed`, so commit in D1 and deactivate exhausted Stripe codes.
-  if (metadata.promo_id && env && env.STATE_DB) {
-    try {
-      if (metadata.promo_via === "promotion_code") {
+  //   `times_redeemed`, so commit every promo ID in D1 independently and
+  //   deactivate exhausted Stripe promotion codes. Commit/fetch failures are
+  //   collected so every promoId AND gift card settles before throwing for
+  //   Stripe retry.
+  const promoIds = (
+    metadata.promo_redemption_ids
+      ? String(metadata.promo_redemption_ids)
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : metadata.promo_id
+        ? [String(metadata.promo_id).trim()]
+        : []
+  ).filter((id, i, arr) => id && arr.indexOf(id) === i);
+  const promoSettlementErrors = [];
+
+  if (promoIds.length > 0 && env && env.STATE_DB) {
+    if (metadata.promo_via === "promotion_code") {
+      try {
         await releasePromoRedemption(env.STATE_DB, session.id);
-      } else {
-        await commitPromoRedemption(env.STATE_DB, session.id, {
-          promoId: metadata.promo_id,
-          couponId: metadata.promo_coupon_id || null,
-          code: metadata.discount_code || ""
-        });
+      } catch (err) {
+        console.error("stripe-webhook: D1 promo_redemptions release failed:", err && err.message);
+        promoSettlementErrors.push(`release(${session.id}): ${err && err.message}`);
+      }
+    } else {
+      for (const promoId of promoIds) {
+        let promo = null;
+        let fetchFailedErr = null;
         try {
-          const promo = await stripeGet(
+          promo = await stripeGet(
             env,
-            `/promotion_codes/${encodeURIComponent(metadata.promo_id)}?expand[]=coupon`
+            `/promotion_codes/${encodeURIComponent(promoId)}?expand[]=coupon`
           );
-          if (promo && promo.active !== false) {
-            const coupon = promo.coupon && typeof promo.coupon === "object" ? promo.coupon : null;
-            const maxPromo = Number(promo.max_redemptions);
-            const maxCoupon = coupon ? Number(coupon.max_redemptions) : 0;
-            const hasPromoCap = Number.isFinite(maxPromo) && maxPromo > 0;
-            const hasCouponCap = Number.isFinite(maxCoupon) && maxCoupon > 0;
-            if (hasPromoCap || hasCouponCap) {
-              const counts = await countPromoRedemptions(
-                env.STATE_DB,
-                metadata.promo_id,
-                hasCouponCap && coupon && coupon.id ? coupon.id : null
-              );
-              const promoExhausted =
-                hasPromoCap && Number(promo.times_redeemed || 0) + counts.promoCount >= maxPromo;
-              const couponExhausted =
-                hasCouponCap &&
-                Number(coupon.times_redeemed || 0) + counts.couponCount >= maxCoupon;
-              if (promoExhausted || couponExhausted) {
-                await deactivatePromotionCode(env, metadata.promo_id);
-              }
+        } catch (fetchErr) {
+          fetchFailedErr = fetchErr;
+          console.warn(
+            "stripe-webhook: promo fetch failed:",
+            promoId,
+            fetchErr && fetchErr.message
+          );
+        }
+        const coupon =
+          promo && promo.coupon && typeof promo.coupon === "object" ? promo.coupon : null;
+        const fallbackCouponId =
+          promoId === metadata.promo_id ? metadata.promo_coupon_id || null : null;
+        const fallbackCode = promoId === metadata.promo_id ? metadata.discount_code || "" : "";
+        let committedOk = false;
+        try {
+          await commitPromoRedemption(env.STATE_DB, session.id, {
+            promoId,
+            couponId: (coupon && coupon.id) || fallbackCouponId,
+            code: (promo && promo.code) || fallbackCode
+          });
+          committedOk = true;
+        } catch (commitErr) {
+          console.error(
+            "stripe-webhook: D1 promo_redemptions commit failed:",
+            promoId,
+            commitErr && commitErr.message
+          );
+          promoSettlementErrors.push(`commit(${promoId}): ${commitErr && commitErr.message}`);
+        }
+        if (fetchFailedErr && committedOk) {
+          promoSettlementErrors.push(`fetch(${promoId}): ${fetchFailedErr.message}`);
+          continue;
+        }
+        if (!promo || promo.active === false) continue;
+        try {
+          const maxPromo = Number(promo.max_redemptions);
+          const maxCoupon = coupon ? Number(coupon.max_redemptions) : 0;
+          const hasPromoCap = Number.isFinite(maxPromo) && maxPromo > 0;
+          const hasCouponCap = Number.isFinite(maxCoupon) && maxCoupon > 0;
+          if (hasPromoCap || hasCouponCap) {
+            const counts = await countPromoRedemptions(
+              env.STATE_DB,
+              promoId,
+              hasCouponCap && coupon && coupon.id ? coupon.id : null
+            );
+            const promoExhausted =
+              hasPromoCap && Number(promo.times_redeemed || 0) + counts.promoCount >= maxPromo;
+            const couponExhausted =
+              hasCouponCap && Number(coupon.times_redeemed || 0) + counts.couponCount >= maxCoupon;
+            if (promoExhausted || couponExhausted) {
+              await deactivatePromotionCode(env, promoId);
             }
           }
         } catch (deactErr) {
           console.warn(
             "stripe-webhook: promo deactivation check failed:",
+            promoId,
             deactErr && deactErr.message
           );
         }
       }
-    } catch (err) {
-      console.error("stripe-webhook: D1 promo_redemptions settle failed:", err && err.message);
     }
-    try {
-      await markRewardStatus(env.STATE_DB, { promoId: metadata.promo_id }, "redeemed");
-    } catch (err) {
-      console.warn("stripe-webhook: loyalty_rewards mark redeemed failed:", err && err.message);
-    }
-    try {
-      await markReferralRewardRedeemed(env.STATE_DB, metadata.promo_id);
-    } catch (err) {
-      console.warn(
-        "stripe-webhook: referral_attributions mark redeemed failed:",
-        err && err.message
-      );
+    for (const promoId of promoIds) {
+      try {
+        await markRewardStatus(env.STATE_DB, { promoId }, "redeemed");
+      } catch (err) {
+        console.warn("stripe-webhook: loyalty_rewards mark redeemed failed:", err && err.message);
+      }
+      try {
+        await markReferralRewardRedeemed(env.STATE_DB, promoId);
+      } catch (err) {
+        console.warn(
+          "stripe-webhook: referral_attributions mark redeemed failed:",
+          err && err.message
+        );
+      }
     }
   } else if (
     env &&
@@ -1650,7 +1693,12 @@ async function settleRedemption(session, env) {
   }
 
   const redemptions = parseGiftCardRedemptions(metadata);
-  if (!redemptions.length) return null;
+  if (!redemptions.length) {
+    if (promoSettlementErrors.length > 0) {
+      throw new Error(`promo redemption settle failed: ${promoSettlementErrors.join("; ")}`);
+    }
+    return null;
+  }
 
   const totals = session.total_details || {};
   const discounted = Number(totals.amount_discount);
@@ -1712,6 +1760,10 @@ async function settleRedemption(session, env) {
         `gift-balance-email-${session.id}-${ledger.code}`
       );
     }
+  }
+
+  if (promoSettlementErrors.length > 0) {
+    throw new Error(`promo redemption settle failed: ${promoSettlementErrors.join("; ")}`);
   }
 
   if (!results.length) return null;
@@ -1921,7 +1973,7 @@ async function handleSessionExpired(session, env) {
     }
     results.release = results.releases[0];
   }
-  if (metadata.promo_id && env && env.STATE_DB) {
+  if ((metadata.promo_redemption_ids || metadata.promo_id) && env && env.STATE_DB) {
     try {
       results.promoReleased = await releasePromoRedemption(env.STATE_DB, session.id);
     } catch (err) {
@@ -2203,17 +2255,25 @@ async function persistOrder(session, env) {
   const isGiftOrder = metadata.is_gift_order === "true";
   const hidePrices =
     metadata.hide_prices === "true" || (isGiftOrder && metadata.hide_prices !== "false");
+  const totals = extractOrderTotals(session);
   const row = await recordOrderRow(env.STATE_DB, {
     sessionId: session.id,
     email,
     paymentIntent: paymentIntentIdOf(session),
     created: Number.isFinite(created) && created > 0 ? created * 1000 : now,
-    amountTotal: Number(session.amount_total) || 0,
+    amountTotal: totals.amountTotalCents,
+    amountSubtotal: deriveOrderSubtotalCents(session, totals, totals.amountTotalCents),
+    amountDiscount: totals.amountDiscountCents,
+    discountCode: totals.discountCode,
+    giftCardApplied: totals.giftCardAppliedCents,
+    amountShipping: totals.amountShippingCents,
+    amountTax: totals.amountTaxCents,
     currency: typeof session.currency === "string" ? session.currency : "usd",
     status: isGiftCardOnly && !hasFutureScheduledGiftCard ? "fulfilled" : "processing",
     delivery,
     isGiftOrder,
     hidePrices,
+    orderNote: metadata.order_note || null,
     items: items || []
   });
   // Only a TRANSIENT failure is worth a redelivery: Stripe answering 4xx

@@ -262,6 +262,7 @@ function mockPromo(code, opts = {}) {
       minimum_amount: opts.minimumCents || null,
       minimum_amount_currency: opts.minimumCents ? "usd" : null
     },
+    metadata: opts.metadata || {},
     coupon
   };
 }
@@ -313,7 +314,11 @@ async function executeCheckout(body, options = {}) {
     const u = String(url);
     const method = (opts && opts.method) || "GET";
     if (u.includes("products.json")) {
-      return { ok: true, clone: () => ({ body: null }), json: async () => mockCatalog };
+      return {
+        ok: true,
+        clone: () => ({ body: null }),
+        json: async () => options.catalog || mockCatalog
+      };
     }
     if (u.includes("events.json")) {
       return { ok: true, clone: () => ({ body: null }), json: async () => mockEvents };
@@ -4757,6 +4762,349 @@ async function runWorkerCheckoutTests() {
       } finally {
         console.warn = origWarn;
       }
+    }
+  }
+
+  /* ==========================================================================
+     Batch 50: Stackable loyalty rewards + #834 red-team hardening
+     ========================================================================== */
+  {
+    const { DatabaseSync } = require("node:sqlite");
+    const { makeD1 } = require("./lib/d1-emulator.js");
+    const { applyMigrations, resetSchemaMemo } = await import("../workers/migrations-runner.js");
+    resetSchemaMemo();
+
+    const stackedCatalog = {
+      shop: { freeShippingThreshold: 40, shippingCost: 6, enablePromoCodes: true },
+      products: [
+        { id: "soap-bar", name: "Goat Milk Soap Bar", price: 16, stock: 20 },
+        { id: "tallow-balm", name: "Whipped Tallow Balm", price: 20, stock: 20 },
+        { id: "tiny-balm", name: "Tiny Balm", price: 10.25, stock: 20 }
+      ]
+    };
+
+    const promoCodes = {
+      WELCOME15: mockPromo("WELCOME15", { percent: 15 }),
+      FREEALL: mockPromo("FREEALL", { percent: 100 }),
+      "ALT-1": mockPromo("ALT-1", {
+        amountCents: 500,
+        maxRedemptions: 1,
+        metadata: { purpose: "loyalty" }
+      }),
+      "ALT-2": mockPromo("ALT-2", {
+        amountCents: 500,
+        maxRedemptions: 1,
+        metadata: { purpose: "loyalty" }
+      }),
+      "ALT-3": mockPromo("ALT-3", {
+        amountCents: 500,
+        maxRedemptions: 1,
+        metadata: { purpose: "loyalty" }
+      }),
+      "ALT-4": mockPromo("ALT-4", {
+        amountCents: 500,
+        maxRedemptions: 1,
+        metadata: { purpose: "loyalty" }
+      }),
+      "ALT-5": mockPromo("ALT-5", {
+        amountCents: 500,
+        maxRedemptions: 1,
+        metadata: { purpose: "loyalty" }
+      }),
+      "ALT-6": mockPromo("ALT-6", {
+        amountCents: 500,
+        maxRedemptions: 1,
+        metadata: { purpose: "loyalty" }
+      }),
+      "ALT-MIN20": mockPromo("ALT-MIN20", {
+        amountCents: 500,
+        minimumCents: 2000,
+        maxRedemptions: 1,
+        metadata: { purpose: "loyalty" }
+      }),
+      "ALT-PCT50": mockPromo("ALT-PCT50", {
+        percent: 50,
+        maxRedemptions: 1,
+        metadata: { purpose: "loyalty" }
+      }),
+      HALF50: mockPromo("HALF50", { percent: 50 }),
+      MARKETING10: mockPromo("MARKETING10", {
+        amountCents: 1000,
+        metadata: { purpose: "campaign" }
+      })
+    };
+
+    // 1) WELCOME15 (15% of $52 = $7.80) + 2 $5 loyalty rewards -> single ephemeral coupon ($17.80) + 3 D1 holds
+    const db = makeD1(new DatabaseSync(":memory:"));
+    await applyMigrations(db);
+    const stacked = await executeCheckout(
+      {
+        items: [
+          { id: "soap-bar", qty: 2 },
+          { id: "tallow-balm", qty: 1 }
+        ],
+        discount_code: "WELCOME15",
+        loyalty_reward_codes: ["ALT-1", "ALT-2"]
+      },
+      { catalog: stackedCatalog, promoCodes, env: { STATE_DB: db } }
+    );
+    eq(stacked.status, 200, "stacked promo + 2 loyalty rewards checkout succeeds");
+    eq(stacked.couponMints, 1, "stacked checkout mints one ephemeral Stripe coupon");
+    eq(stacked.couponParams.get("amount_off"), "1780", "ephemeral coupon folds 15% + 2x$5 = 1780c");
+    eq(
+      stacked.sessionParams.get("allow_promotion_codes"),
+      null,
+      "stacked checkout disables hosted allow_promotion_codes"
+    );
+    eq(
+      stacked.sessionParams.get("metadata[promo_redemption_ids]"),
+      "promo_WELCOME15,promo_ALT-1,promo_ALT-2",
+      "session metadata records all stacked promo IDs"
+    );
+    const heldRows = await db
+      .prepare(
+        "SELECT promo_id, state FROM promo_redemptions WHERE session_id = ? ORDER BY promo_id"
+      )
+      .bind("cs_test_mock_session")
+      .all();
+    eq(
+      (heldRows.results || []).map((r) => [r.promo_id, r.state]),
+      [
+        ["promo_ALT-1", "active"],
+        ["promo_ALT-2", "active"],
+        ["promo_WELCOME15", "active"]
+      ],
+      "D1 reserves all 3 stacked promo IDs"
+    );
+
+    // 2) Red-team #1: 100%-off marketing promo + loyalty reward refused cleanly (no zero-value burn!)
+    const db100 = makeD1(new DatabaseSync(":memory:"));
+    await applyMigrations(db100);
+    const hundredPlusReward = await executeCheckout(
+      {
+        items: [{ id: "soap-bar", qty: 1 }],
+        discount_code: "FREEALL",
+        loyalty_reward_codes: ["ALT-1"]
+      },
+      { catalog: stackedCatalog, promoCodes, env: { STATE_DB: db100 } }
+    );
+    eq(hundredPlusReward.status, 400, "100%-off promo + loyalty reward is rejected cleanly");
+    eq(
+      hundredPlusReward.data && hundredPlusReward.data.promo && hundredPlusReward.data.promo.code,
+      "ALT-1",
+      "refusal identifies the wasted loyalty reward code"
+    );
+    const zeroBurnRows = await db100.prepare("SELECT COUNT(*) AS n FROM promo_redemptions").first();
+    eq(Number(zeroBurnRows.n), 0, "no promo hold created when reward would be burned for $0");
+
+    // 3) Red-team #1: over-stacked rewards exceeding cart subtotal refused cleanly
+    const overStack = await executeCheckout(
+      {
+        items: [{ id: "tiny-balm", qty: 1 }],
+        loyalty_reward_codes: ["ALT-1", "ALT-2", "ALT-3", "ALT-4"]
+      },
+      { catalog: stackedCatalog, promoCodes, env: { STATE_DB: db100 } }
+    );
+    eq(overStack.status, 400, "over-stacked rewards exceeding subtotal are rejected");
+    eq(
+      overStack.data && overStack.data.promo && overStack.data.promo.code,
+      "ALT-4",
+      "refusal identifies the excess 4th reward that would apply for $0"
+    );
+
+    // 4) Red-team #3: 1 reward in discount_code + 5 in loyalty_reward_codes capped at 5
+    const sixBypass = await executeCheckout(
+      {
+        items: [{ id: "tallow-balm", qty: 3 }],
+        discount_code: "ALT-1",
+        loyalty_reward_codes: ["ALT-2", "ALT-3", "ALT-4", "ALT-5", "ALT-6"]
+      },
+      { catalog: stackedCatalog, promoCodes, env: { STATE_DB: db100 } }
+    );
+    eq(sixBypass.status, 400, "1 reward in discount_code + 5 in loyalty_reward_codes rejected");
+    eq(
+      sixBypass.data && sixBypass.data.promo && sixBypass.data.promo.code,
+      "ALT-6",
+      "6th reward code is named in rejection"
+    );
+
+    // 5) Red-team #4: post-marketing minimum_amount & %-off evaluation
+    // $32 goods - HALF50 ($16) = $16 remaining < $20 minimum on ALT-MIN20
+    const postMktMin = await executeCheckout(
+      {
+        items: [{ id: "soap-bar", qty: 2 }],
+        discount_code: "HALF50",
+        loyalty_reward_codes: ["ALT-MIN20"]
+      },
+      { catalog: stackedCatalog, promoCodes, env: { STATE_DB: db100 } }
+    );
+    eq(
+      postMktMin.status,
+      400,
+      "loyalty reward minimum_amount evaluated against post-marketing balance"
+    );
+    eq(
+      postMktMin.data && postMktMin.data.promo && postMktMin.data.promo.reason,
+      "minimum_not_met",
+      "refusal reason is minimum_not_met after marketing promo lowers subtotal"
+    );
+    // $32 goods - HALF50 ($16) = $16 remaining; 50% loyalty reward = $8 (not $16!), total = $24 (2400c)
+    const postMktPct = await executeCheckout(
+      {
+        items: [{ id: "soap-bar", qty: 2 }],
+        discount_code: "HALF50",
+        loyalty_reward_codes: ["ALT-PCT50"]
+      },
+      { catalog: stackedCatalog, promoCodes, env: { STATE_DB: db100 } }
+    );
+    eq(postMktPct.status, 200, "stacked % loyalty reward applies to post-marketing subtotal");
+    eq(
+      postMktPct.couponParams.get("amount_off"),
+      "2400",
+      "HALF50 ($16) + 50% of remaining $16 ($8) = 2400c"
+    );
+
+    // 6) Non-loyalty code refused in loyalty_reward_codes
+    const badStack = await executeCheckout(
+      {
+        items: [{ id: "soap-bar", qty: 2 }],
+        loyalty_reward_codes: ["MARKETING10"]
+      },
+      { catalog: stackedCatalog, promoCodes, env: { STATE_DB: db100 } }
+    );
+    eq(badStack.status, 400, "non-loyalty marketing code rejected in loyalty_reward_codes");
+
+    // 7) Red-team #2: settleRedemption isolates per-promo failures and propagates commit error for retry
+    const workerMod = await import("../workers/checkout.js");
+    const whSecret = "whsec_batch50_test";
+    const makeSignedEvent = async (eventObj) => {
+      const payload = JSON.stringify(eventObj);
+      const ts = Math.floor(Date.now() / 1000);
+      const key = await crypto.subtle.importKey(
+        "raw",
+        new TextEncoder().encode(whSecret),
+        { name: "HMAC", hash: "SHA-256" },
+        false,
+        ["sign"]
+      );
+      const sig = await crypto.subtle.sign(
+        "HMAC",
+        key,
+        new TextEncoder().encode(`${ts}.${payload}`)
+      );
+      const hex = Array.from(new Uint8Array(sig))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+      return new Request("https://yallternativeliving.com/api/stripe-webhook", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "stripe-signature": `t=${ts},v1=${hex}`
+        },
+        body: payload
+      });
+    };
+    const dbRetry = makeD1(new DatabaseSync(":memory:"));
+    await applyMigrations(dbRetry);
+    // Wrap dbRetry.prepare so committing promo_FAIL throws while promo_OK succeeds!
+    const realPrepare = dbRetry.prepare.bind(dbRetry);
+    let failPromoCommit = true;
+    const partialFailDb = {
+      ...dbRetry,
+      prepare(sql) {
+        const stmt = realPrepare(sql);
+        const origBind = stmt.bind.bind(stmt);
+        return {
+          ...stmt,
+          bind(...args) {
+            const bound = origBind(...args);
+            const origRun = bound.run.bind(bound);
+            return {
+              ...bound,
+              async run() {
+                if (
+                  failPromoCommit &&
+                  /INSERT INTO promo_redemptions/i.test(sql) &&
+                  args.includes("promo_FAIL")
+                ) {
+                  throw new Error("simulated D1 commit failure");
+                }
+                return origRun();
+              }
+            };
+          }
+        };
+      }
+    };
+    const origFetchWh = global.fetch;
+    global.fetch = async (url) => {
+      const u = String(url);
+      if (u.includes("/promotion_codes/")) {
+        const id = decodeURIComponent(u.split("/promotion_codes/")[1].split("?")[0]);
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            id,
+            code: id.replace("promo_", ""),
+            active: true,
+            max_redemptions: 1,
+            times_redeemed: 0,
+            coupon: { id: "cpn_" + id }
+          })
+        };
+      }
+      if (u.includes("/line_items")) {
+        return { ok: true, status: 200, json: async () => ({ data: [], has_more: false }) };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    };
+    try {
+      const whRes = await workerMod.default.fetch(
+        await makeSignedEvent({
+          id: "evt_batch50_partial_1",
+          type: "checkout.session.completed",
+          data: {
+            object: {
+              id: "cs_batch50_partial",
+              payment_status: "paid",
+              amount_total: 1000,
+              amount_subtotal: 2000,
+              currency: "usd",
+              customer_details: { email: "buyer@example.com" },
+              metadata: {
+                promo_id: "promo_FAIL",
+                promo_redemption_ids: "promo_FAIL,promo_OK",
+                promo_via: "ephemeral_coupon",
+                discount_code: "FAIL"
+              }
+            }
+          }
+        }),
+        {
+          SITE_ORIGIN: "https://yallternativeliving.com",
+          STRIPE_SECRET_KEY: "sk_test_batch50",
+          STRIPE_WEBHOOK_SECRET: whSecret,
+          GIFT_CARD_LEDGER: {
+            idFromName: (n) => n,
+            get: () => ({ fetch: async () => new Response("{}") })
+          },
+          STATE_DB: partialFailDb
+        },
+        { waitUntil: () => {} }
+      );
+      eq(whRes.status, 500, "settleRedemption commit failure returns 500 so Stripe retries");
+      const okCommitted = await dbRetry
+        .prepare("SELECT state FROM promo_redemptions WHERE session_id = ? AND promo_id = ?")
+        .bind("cs_batch50_partial", "promo_OK")
+        .first();
+      eq(
+        okCommitted && okCommitted.state,
+        "committed",
+        "failure on promo_FAIL does not prevent promo_OK from committing"
+      );
+    } finally {
+      global.fetch = origFetchWh;
     }
   }
 

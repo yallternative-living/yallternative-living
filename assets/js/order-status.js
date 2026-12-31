@@ -238,11 +238,24 @@
         card.appendChild(list);
       }
 
-      var total = formatOrderAmount(order?.amountTotalCents ?? order?.amountTotal, order?.currency);
-      if (total) {
-        var totalP = el("p", "order-status-total");
-        setTpl(totalP, "Order total: " + total, "tpl.orderTotal", { total });
-        card.appendChild(totalP);
+      var totalsMod =
+        (typeof window !== "undefined" && window.YL_ORDER_TOTALS) ||
+        (typeof require === "function" ? require("./order-totals.js") : null);
+      var totalsEl = isFn(totalsMod?.renderTotals)
+        ? totalsMod.renderTotals(doc, order, { setTpl, totalClass: "order-status-total" })
+        : null;
+      if (totalsEl) {
+        card.appendChild(totalsEl);
+      } else {
+        var total = formatOrderAmount(
+          order?.amountTotalCents ?? order?.amountTotal,
+          order?.currency
+        );
+        if (total) {
+          var totalP = el("p", "order-status-total");
+          setTpl(totalP, "Order total: " + total, "tpl.orderTotal", { total });
+          card.appendChild(totalP);
+        }
       }
 
       /* City and state only. The Worker never sends the street or the phone,

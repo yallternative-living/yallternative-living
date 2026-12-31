@@ -75,7 +75,17 @@ import {
   setEmailPreferences,
   suppressionReason
 } from "../state/retention.js";
-import { emailForHash, hasOrders, listOrders, MAX_ORDERS_LISTED } from "../state/orders.js";
+import {
+  backfillOrderTotals,
+  deriveOrderSubtotalCents,
+  emailForHash,
+  extractOrderTotals,
+  findOrderForEmailHash,
+  hasOrders,
+  listOrders,
+  MAX_ORDERS_LISTED
+} from "../state/orders.js";
+import { fetchStripeOrder, isOrderId } from "./stripe.js";
 import { listClaimsForOrders } from "../state/claims.js";
 import { getAllowedChangeActions, listChangeRequestsForOrders } from "../state/change-requests.js";
 import {
@@ -110,6 +120,7 @@ export const ORDERS_LINK_RATE_LIMIT = { limit: 3, period: 600 };
 export const ORDERS_LINK_DAILY_LIMIT = { limit: 10, period: 86400 };
 export const ORDERS_LIST_RATE_LIMIT = { limit: 10, period: 60 };
 export const ORDERS_EMAIL_PREFS_RATE_LIMIT = { limit: 15, period: 60 };
+export const ORDERS_RECEIPT_TOTALS_RATE_LIMIT = { limit: 20, period: 60 };
 export const ORDERS_RESTOCK_CANCEL_RATE_LIMIT = { limit: 15, period: 60 };
 export const ORDERS_VERIFY_EMAIL_RATE_LIMIT = { limit: 10, period: 600 };
 export const ORDERS_TOKEN_PURPOSE = "orders";
@@ -937,4 +948,120 @@ export async function handleOrdersRestockCancel(request, env, origin, ctx) {
 
   const restockSignups = await loadEnrichedRestockSignups(env, ctx, buyerEmail);
   return json({ ok: true, restockSignups }, 200, origin, env);
+}
+
+/* ---------------------------------------- POST /api/orders/receipt-totals */
+
+/**
+ * Lazy backfill for legacy D1 `orders` rows whose itemized breakdown columns
+ * are still NULL. Authenticates the customer's Bearer `orders-session` token,
+ * verifies ownership in D1, returns cached totals immediately if already
+ * populated, or fetches from Stripe once and caches the breakdown in D1.
+ */
+export async function handleOrderReceiptTotals(request, env, origin, ctx) {
+  const config = retentionConfig(env);
+  if (!env.STATE_DB || !config.signingSecret) {
+    return unavailable(origin, env, "Order history is temporarily unavailable.");
+  }
+  if (!(await historyEnabled(env, ctx))) return switchedOff(origin, env);
+
+  const ipLimit = await checkRateLimit(env, `orders-receipt-totals:${clientIp(request)}`, {
+    ...ORDERS_RECEIPT_TOTALS_RATE_LIMIT,
+    failOpen: true
+  });
+  if (!ipLimit.success) {
+    return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
+  }
+
+  const token = bearerToken(request);
+  const check = await verifyToken(config.signingSecret, token, {
+    purpose: ORDERS_SESSION_PURPOSE
+  });
+  if (!check.valid || !check.subject) {
+    return json({ error: BAD_LINK_MESSAGE }, 403, origin, env);
+  }
+  const emailHash = await openSubject(config.signingSecret, check.subject);
+  if (!emailHash) return json({ error: BAD_LINK_MESSAGE }, 403, origin, env);
+
+  const addrLimit = await checkRateLimit(env, `orders-receipt-totals:h:${emailHash}`, {
+    ...ORDERS_RECEIPT_TOTALS_RATE_LIMIT,
+    failOpen: true
+  });
+  if (!addrLimit.success) {
+    return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
+  }
+
+  const body = await readJson(request);
+  const sessionId = typeof body.sessionId === "string" ? body.sessionId.trim() : "";
+  if (!isOrderId(sessionId)) {
+    throw new ClientError("Invalid order reference.", 400);
+  }
+
+  await ensureSchema(env.STATE_DB);
+  const existing = await findOrderForEmailHash(env.STATE_DB, sessionId, emailHash);
+  if (!existing) {
+    return json({ error: "Order not found." }, 404, origin, env);
+  }
+
+  if (existing.amountSubtotalCents !== null) {
+    return json(
+      {
+        ok: true,
+        cached: true,
+        sessionId: existing.sessionId,
+        amountSubtotalCents: existing.amountSubtotalCents,
+        amountDiscountCents: existing.amountDiscountCents ?? 0,
+        discountCode: existing.discountCode || null,
+        giftCardAppliedCents: existing.giftCardAppliedCents ?? 0,
+        amountShippingCents: existing.amountShippingCents ?? 0,
+        amountTaxCents: existing.amountTaxCents ?? 0,
+        amountTotalCents: existing.amountTotalCents
+      },
+      200,
+      origin,
+      env
+    );
+  }
+
+  if (!env.STRIPE_SECRET_KEY) {
+    return unavailable(origin, env, "Itemized receipt totals are temporarily unavailable.");
+  }
+
+  const lookup = await fetchStripeOrder(env, sessionId);
+  if (!lookup || !lookup.ok || !lookup.order) {
+    if (lookup && lookup.reason === "not_found") {
+      return json({ error: "Receipt breakdown not found." }, 404, origin, env);
+    }
+    return unavailable(origin, env, "Could not load itemized receipt totals right now.");
+  }
+
+  const extracted = extractOrderTotals(lookup.order);
+  const normalized = {
+    amountSubtotalCents: deriveOrderSubtotalCents(
+      lookup.order,
+      extracted,
+      existing.amountTotalCents
+    ),
+    amountDiscountCents: extracted.amountDiscountCents,
+    discountCode: extracted.discountCode,
+    giftCardAppliedCents: extracted.giftCardAppliedCents,
+    amountShippingCents: extracted.amountShippingCents,
+    amountTaxCents: extracted.amountTaxCents,
+    amountTotalCents: existing.amountTotalCents
+  };
+  if (normalized.amountSubtotalCents !== null) {
+    await backfillOrderTotals(env.STATE_DB, sessionId, emailHash, normalized);
+  }
+
+  return json(
+    {
+      ok: true,
+      cached: false,
+      sessionId: existing.sessionId,
+      ...normalized
+    },
+    200,
+    origin,
+    env
+  );
 }

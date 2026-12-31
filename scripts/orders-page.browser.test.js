@@ -3352,13 +3352,14 @@ async function main() {
     const drawerAfterApply = await waitFor(loyPage.page, () => {
       const drawer = document.querySelector(".yl-cart-drawer.is-open, #yl-cart-drawer.is-open");
       const foot = document.getElementById("yl-cart-foot");
-      const applied = localStorage.getItem("yl_applied_promo");
-      if (!foot || !applied) return null;
+      const appliedRaw = localStorage.getItem("yl_applied_loyalty_rewards");
+      if (!foot || !appliedRaw) return null;
+      const appliedList = JSON.parse(appliedRaw);
       const html = foot.innerHTML || "";
       if (!html.includes("ALT5-NEW1") || !html.includes("yl-cart-loyalty-vault")) return null;
       return {
         open: !!drawer,
-        appliedCode: JSON.parse(applied).code,
+        appliedCode: Array.isArray(appliedList) && appliedList[0] ? appliedList[0].code : "",
         hasVault: html.includes("yl-cart-loyalty-vault")
       };
     });

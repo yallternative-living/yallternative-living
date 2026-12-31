@@ -66,9 +66,9 @@ export const SCHEMA_STATEMENTS = [
   `CREATE TABLE IF NOT EXISTS inventory (product_id TEXT PRIMARY KEY, on_hand INTEGER NOT NULL CHECK (on_hand >= 0), reserved INTEGER NOT NULL DEFAULT 0 CHECK (reserved >= 0 AND reserved <= on_hand), seed_stock INTEGER NOT NULL, seed_at INTEGER NOT NULL DEFAULT 0, synced_at INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS inventory_holds (session_id TEXT NOT NULL, product_id TEXT NOT NULL, qty INTEGER NOT NULL CHECK (qty > 0), state TEXT NOT NULL CHECK (state IN ('active','committed','released','restocked')), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (session_id, product_id))`,
   `CREATE INDEX IF NOT EXISTS inventory_holds_state ON inventory_holds (state, created_at)`,
-  // v9: the order history (see workers/schema.sql and workers/state/orders.js
+  // v9 / v28: the order history (see workers/schema.sql and workers/state/orders.js
   // for why the address is stored only as a hash, and why nothing sweeps it)
-  `CREATE TABLE IF NOT EXISTS orders (session_id TEXT PRIMARY KEY, email_hash TEXT NOT NULL, payment_intent TEXT, created INTEGER NOT NULL, amount_total INTEGER NOT NULL, currency TEXT NOT NULL, status TEXT NOT NULL, line_items_json TEXT NOT NULL, tracking_url TEXT, shipped_at TEXT, delivery TEXT, is_gift_order INTEGER NOT NULL DEFAULT 0, hide_prices INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS orders (session_id TEXT PRIMARY KEY, email_hash TEXT NOT NULL, payment_intent TEXT, created INTEGER NOT NULL, amount_total INTEGER NOT NULL, amount_subtotal INTEGER, amount_discount INTEGER, discount_code TEXT, gift_card_applied INTEGER, amount_shipping INTEGER, amount_tax INTEGER, currency TEXT NOT NULL, status TEXT NOT NULL, line_items_json TEXT NOT NULL, tracking_url TEXT, shipped_at TEXT, delivery TEXT, is_gift_order INTEGER NOT NULL DEFAULT 0, hide_prices INTEGER NOT NULL DEFAULT 0, order_note TEXT, updated_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS orders_email_hash ON orders (email_hash, created)`,
   `CREATE INDEX IF NOT EXISTS orders_payment_intent ON orders (payment_intent)`,
   // v10: the register (see workers/schema.sql and workers/state/square-sync.js
@@ -82,9 +82,9 @@ export const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS order_claims_session ON order_claims (session_id, created_at)`,
   `CREATE INDEX IF NOT EXISTS order_claims_email_hash ON order_claims (email_hash, created_at)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS order_claims_active_unique ON order_claims (session_id, claim_type) WHERE status NOT IN ('resolved', 'closed', 'rejected')`,
-  // v13: D1 redemption tracking for promo codes folded into combined ephemeral
-  // Stripe coupons alongside gift cards (see workers/schema.sql).
-  `CREATE TABLE IF NOT EXISTS promo_redemptions (session_id TEXT PRIMARY KEY, promo_id TEXT NOT NULL, coupon_id TEXT, code TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('active','committed','released')), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
+  // v13 / v28: D1 redemption tracking for promo codes folded into combined
+  // ephemeral Stripe coupons alongside gift cards or stacked loyalty rewards.
+  `CREATE TABLE IF NOT EXISTS promo_redemptions (session_id TEXT NOT NULL, promo_id TEXT NOT NULL, coupon_id TEXT, code TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('active','committed','released')), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (session_id, promo_id))`,
   `CREATE INDEX IF NOT EXISTS promo_redemptions_promo ON promo_redemptions (promo_id, state)`,
   `CREATE INDEX IF NOT EXISTS promo_redemptions_coupon ON promo_redemptions (coupon_id, state)`,
   // v14 / v21: pre-fulfillment cancel, address edit & seat transfer requests (see workers/schema.sql)
@@ -136,6 +136,13 @@ export const SCHEMA_ALTERS = [
   `ALTER TABLE orders ADD COLUMN delivery TEXT`,
   `ALTER TABLE orders ADD COLUMN is_gift_order INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE orders ADD COLUMN hide_prices INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE orders ADD COLUMN amount_subtotal INTEGER`,
+  `ALTER TABLE orders ADD COLUMN amount_discount INTEGER`,
+  `ALTER TABLE orders ADD COLUMN discount_code TEXT`,
+  `ALTER TABLE orders ADD COLUMN gift_card_applied INTEGER`,
+  `ALTER TABLE orders ADD COLUMN amount_shipping INTEGER`,
+  `ALTER TABLE orders ADD COLUMN amount_tax INTEGER`,
+  `ALTER TABLE orders ADD COLUMN order_note TEXT`,
   `ALTER TABLE gift_card_deliveries ADD COLUMN sending_at INTEGER`,
   `ALTER TABLE gift_card_deliveries ADD COLUMN edit_version INTEGER NOT NULL DEFAULT 0`
 ];
@@ -280,6 +287,17 @@ export async function applyMigrations(db, now = Date.now()) {
       )
       .bind(now)
       .run();
+  }
+
+  // v28 upgrade: widen promo_redemptions primary key to (session_id, promo_id)
+  // so multiple stacked promo/loyalty reward codes can be held per checkout.
+  const prSql = await tableSql("promo_redemptions");
+  if (prSql && !prSql.includes("PRIMARY KEY (session_id, promo_id)")) {
+    await rebuildTable(
+      "promo_redemptions",
+      "v28",
+      "session_id, promo_id, coupon_id, code, state, created_at, updated_at"
+    );
   }
 
   for (const statement of SCHEMA_STATEMENTS.slice(1)) {

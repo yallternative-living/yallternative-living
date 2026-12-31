@@ -1575,7 +1575,8 @@ assert(
     eq(redeemed.reward.code, "ALT5-8K2M", "redeemLoyaltyPoints resolves with minted reward");
     footHTML = drawerFootHTML();
     assert(
-      footHTML.includes("ALT5-8K2M") && footHTML.includes("$5 off"),
+      footHTML.includes("ALT5-8K2M") &&
+        (footHTML.includes("-$5.00") || footHTML.includes("Alt-Points reward")),
       "redeemLoyaltyPoints applies the $5 reward code to the cart drawer"
     );
 
@@ -7029,6 +7030,135 @@ assert(
         storage.clear();
         YLCart.init({ force: true });
       }
+    }
+
+    /* =========================================================================
+       Batch 50: Stackable Alt-Points loyalty rewards + red-team #5 hardening
+       ========================================================================= */
+    {
+      storage.clear();
+      mockWindow.YL_CONTENT = {
+        site: {
+          enablePromoCodes: true,
+          freeShippingThreshold: 40,
+          shippingCost: 6,
+          loyalty: { enabled: true, name: "Alt-Points", singular: "Alt-Point", pointsPerDollar: 1 }
+        }
+      };
+      mockWindow.YL_PRODUCTS = [
+        { id: "soap-bar", name: "Goat Milk Soap Bar", price: 16, stock: 10 },
+        { id: "tallow-balm", name: "Whipped Tallow Balm", price: 20, stock: 10 }
+      ];
+      YLCart.init({ force: true });
+      YLCart.addItem({ id: "soap-bar", name: "Goat Milk Soap Bar", price: 16, qty: 2 });
+      YLCart.addItem({ id: "tallow-balm", name: "Whipped Tallow Balm", price: 20, qty: 1 });
+
+      YLCart.applyPromoCode({
+        valid: true,
+        code: "WELCOME15",
+        kind: "percent",
+        percentOff: 15,
+        minimumAmountCents: 0
+      });
+      eq(
+        YLCart.applyLoyaltyReward({ valid: true, code: "ALT-5A9K", amountOffCents: 500 }),
+        true,
+        "applyLoyaltyReward accepts first $5 reward alongside promo"
+      );
+      eq(
+        YLCart.applyLoyaltyReward({ valid: true, code: "ALT-8M2P", amountOffCents: 500 }),
+        true,
+        "applyLoyaltyReward stacks second $5 reward"
+      );
+      // Duplicate code in appliedLoyaltyRewards updates in place
+      YLCart.applyLoyaltyReward({ valid: true, code: "alt-5a9k", amountOffCents: 500 });
+
+      let footHTML = drawerFootHTML();
+      assert(
+        footHTML.includes("Promo code (WELCOME15)") && footHTML.includes("-$7.80"),
+        "drawer shows marketing promo discount line (-$7.80)"
+      );
+      assert(
+        footHTML.includes("Alt-Points rewards (2)") &&
+          (footHTML.includes("-$10.00") || footHTML.includes("-$10<")),
+        "drawer shows stacked Alt-Points rewards line (-$10)"
+      );
+      assert(footHTML.includes("$34.20"), "drawer shows stacked estimated total ($34.20)");
+
+      // Red-team #5a: dedupe when the same code sits in BOTH appliedPromo and appliedLoyaltyRewards
+      YLCart.applyPromoCode({
+        valid: true,
+        code: "ALT-5A9K",
+        kind: "amount",
+        amountOffCents: 500,
+        minimumAmountCents: 0
+      });
+      footHTML = drawerFootHTML();
+      assert(
+        footHTML.includes("$42.00") || footHTML.includes("$42<"),
+        "duplicate code in appliedPromo and appliedLoyaltyRewards is never double-counted ($52 - $5 - $5 = $42)"
+      );
+
+      // Red-team #5b: checkout payload preserves orderNote (param 8) AND loyaltyRewardCodes (param 9)
+      const cartCheckout = require("../assets/js/cart-checkout.js");
+      const payload = cartCheckout.toCheckoutPayload(
+        [{ id: "soap-bar", qty: 2 }],
+        "",
+        [],
+        false,
+        "",
+        "WELCOME15",
+        null,
+        null,
+        "Leave on porch",
+        ["ALT-5A9K", "ALT-8M2P"]
+      );
+      eq(payload.order_note, "Leave on porch", "toCheckoutPayload preserves param 8 order_note");
+      eq(
+        payload.loyalty_reward_codes,
+        ["ALT-5A9K", "ALT-8M2P"],
+        "toCheckoutPayload sends param 9 loyalty_reward_codes"
+      );
+
+      // Red-team #5c: buy-now reconcileCheckoutRefusal removes ONLY the rejected loyalty reward
+      const buyNow = require("../assets/js/buy-now.js");
+      const stateRef = {
+        appliedPromo: { code: "WELCOME15", valid: true, kind: "percent", percentOff: 15 },
+        appliedLoyaltyRewards: [
+          { code: "ALT-5A9K", amountOffCents: 500, valid: true },
+          { code: "ALT-8M2P", amountOffCents: 500, valid: true }
+        ],
+        loyaltyLoadError: "",
+        promoError: "",
+        promoOpen: false
+      };
+      const bnCtx = {
+        state: stateRef,
+        save: () => {},
+        track: () => {},
+        tr: (_k, _p, fb) => fb,
+        promoReasonClass: (r) => r,
+        isFatalPromoReason: () => true,
+        promoCopy: (r) => "Rejected: " + r
+      };
+      const errObj = buyNow.classifyCheckoutRefusal(
+        { status: 400 },
+        { promo: { code: "ALT-8M2P", applied: false, reason: "expired" } },
+        bnCtx
+      );
+      buyNow.reconcileCheckoutRefusal(errObj, bnCtx);
+      eq(
+        stateRef.appliedPromo && stateRef.appliedPromo.code,
+        "WELCOME15",
+        "rejecting a stacked loyalty reward leaves appliedPromo intact"
+      );
+      eq(
+        stateRef.appliedLoyaltyRewards.map((r) => r.code),
+        ["ALT-5A9K"],
+        "rejecting a stacked loyalty reward removes ONLY the matching code"
+      );
+      storage.clear();
+      YLCart.init({ force: true });
     }
 
     console.log(`\ncart.test.js: ${passed} passed, ${failed} failed`);

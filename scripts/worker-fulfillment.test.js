@@ -644,6 +644,18 @@ async function main() {
     "resolves email from order_signals"
   );
   assert(unfulfilledJson.orders[0].payment_intent === "pi_3TestMock0000", "returns payment intent");
+  assert(
+    Object.hasOwn(unfulfilledJson.orders[0], "order_note"),
+    "unfulfilled-orders includes order_note column"
+  );
+  await env.STATE_DB.prepare("UPDATE orders SET order_note = ? WHERE session_id = ?")
+    .bind("Leave by the fern on the porch", unfulfilledJson.orders[0].session_id)
+    .run();
+  const withNoteJson = await (await handleUnfulfilledOrders(request(AUTH), env, ORIGIN)).json();
+  assert(
+    withNoteJson.orders[0].order_note === "Leave by the fern on the porch",
+    "unfulfilled-orders returns persisted order_note text"
+  );
 
   /* ------------------------------------------------ rate limiting */
   {

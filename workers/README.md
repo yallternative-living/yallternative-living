@@ -10,7 +10,7 @@
 
 `checkout.js` is the live backend for **the entire money path**. The on-site
 cart (`assets/js/cart.js`) POSTs to it and gets back a Stripe Checkout URL, and
-all **45 active backend endpoints** (`/checkout` plus the 44 entries in `ROUTES`
+all **46 active backend endpoints** (`/checkout` plus the 45 entries in `ROUTES`
 in `workers/checkout.js`, including the handlers migrated from Netlify Functions)
 live behind the same router:
 
@@ -47,6 +47,7 @@ live behind the same router:
 | `POST /api/orders/verify-code`        | `{email, code}` -> verifies the 6-digit code (5-attempt cap, burned atomically) and returns a 30-minute signed `orders-session` Bearer token |
 | `GET /api/orders?token=`              | the orders behind that link (newest 25) + points balance + email preferences + short-lived claim token; burns the link token |
 | `POST /api/orders/email-preferences`  | `Authorization: Bearer <orders-session>` + `{topics}` or `{unsubscribeAll: true}` -> updates all four automated email topic preferences (`lifecycle`, `restock`, `market`, `birthday`), clears non-bounce/non-manual suppression on re-opt-in, and preserves hard-bounce and manual suppression records (`Cache-Control: no-store`) |
+| `POST /api/orders/receipt-totals`     | `Authorization: Bearer <orders-session>` + `{sessionId}` -> returns stored itemized receipt totals for that order, or fetches from Stripe once and caches them on legacy NULL rows (`Cache-Control: no-store`) |
 | `POST /api/orders/restock-cancel`     | `Authorization: Bearer <orders-session>` + `{id}` -> deletes one pending `restock_signups` row scoped to the authenticated buyer email and returns the updated enriched `restockSignups` list (`Cache-Control: no-store`) |
 | `POST /api/orders/claims`             | authenticated self-serve exchange / damage / wrong-item claim (`YL-RC-...` row in D1 + Resend attachments) |
 | `POST /api/orders/change-request`     | authenticated pre-fulfillment cancel or shipping-address edit request (`YL-CR-...` non-PII row in D1 + urgent email to shop) |
@@ -220,7 +221,7 @@ unnecessary Worker builds.
    with a pasted token: the pin refuses those. Set both or neither: the id
    alone refuses everyone.
 4. **Settings -> Domains & Routes.** Configured in `workers/wrangler.toml` as
-   `yallternativeliving.com/api/*` (covering all 45 `/api/*` paths listed above,
+   `yallternativeliving.com/api/*` (covering all 46 `/api/*` paths listed above,
    taking precedence over the `yallternative-site` Custom Domain), with
    `compatibility_flags = ["global_fetch_strictly_public"]` (prevents Error
    1042 on same-zone catalog fetches) and `workers_dev = false` in production.
@@ -445,6 +446,7 @@ only when both `site.enableOrderHistory` and `site.enableLoyaltyPoints` are
 | `POST /api/orders/verify-code`  | `{email, code}` | Inline cart drawer sign-in step 2. Enforces IP and fail-closed per-address rate limits, atomically claims an attempt slot (5-attempt cap, returning the same neutral `403` on mismatch, expiry, or lockout to prevent account enumeration), validates the 6-digit code in constant time, burns the challenge atomically on success, and mints a 30-minute signed `orders-session` Bearer token (`Cache-Control: no-store`). |
 | `GET /api/orders?token=`        | `?token=`    | Verifies the `orders`-purpose token, opens its sealed subject (the address hash, AES-GCM under a key derived from `MAGIC_LINK_SECRET`, the URL never carries the bare hash), lists that hash's orders newest-first (25 at most), resolves `buyerEmail` to attach `emailPreferences` (`bounced`, `manualSuppressed`, `topics`) plus points balance when `enableLoyaltyPoints` is on, then burns the token (`burned_tokens`) last, so an error mid-read does not spend the link. Every refusal, expired, replayed, tampered, wrong purpose, is the same `403`. `Cache-Control: no-store`. |
 | `POST /api/orders/email-preferences` | `Authorization: Bearer` + `{topics}` or `{unsubscribeAll: true}` | Authenticates the buyer via a signed `orders-session` Bearer token (403 on missing, expired, or wrong-purpose tokens), enforces per-IP and per-address rate limits (429), and persists all four topic states via `setEmailPreferences` (`Cache-Control: no-store`). Re-enabling at least one topic clears non-bounce, non-manual `email_suppression` rows; hard-bounced and manually suppressed addresses remain protected. |
+| `POST /api/orders/receipt-totals` | `Authorization: Bearer` + `{sessionId}` | Authenticates the buyer via a signed `orders-session` Bearer token (403 on missing, expired, or wrong-purpose tokens), enforces per-IP and per-address rate limits (429), verifies order ownership in D1 (404 otherwise), and returns cached itemized totals or lazily backfills legacy NULL rows from Stripe once (`Cache-Control: no-store`). |
 | `POST /api/orders/restock-cancel` | `Authorization: Bearer` + `{id}` | Authenticates the buyer via a signed `orders-session` Bearer token (403 on invalid token), enforces per-IP and per-address rate limits (429), deletes only the matching pending `restock_signups` row for the authenticated email (404 when absent or owned by another shopper), and returns `{ ok: true, restockSignups }` (`Cache-Control: no-store`). |
 
 **The token carries a SEALED SHA-256 of the address, never the address**
