@@ -139,7 +139,7 @@ works either way (§6.1).
 
 ### 4.2 The route contract and envelope
 
-For the complete 45-route inventory (methods, request shapes, and status codes),
+For the complete 46-route inventory (methods, request shapes, and status codes),
 see the route table in [`workers/README.md`](../workers/README.md). Every route
 shares these architectural guarantees:
 
@@ -446,11 +446,15 @@ by the same webhook that recorded it.
 ### 4.10 The order history (schema version 9)
 
 Two additive tables — `orders` (extended with `shipped_at` and `delivery` in
-schema v15, plus `is_gift_order` and `hide_prices` gift columns in schema v23)
+schema v15, `is_gift_order` and `hide_prices` gift columns in schema v23, plus
+itemized financial breakdown columns `amount_subtotal`, `amount_discount`,
+`discount_code`, `gift_card_applied`, `amount_shipping`, `amount_tax`, and
+`order_note` in schema v28)
 and `order_auth_codes` (schema v24, swept daily by `sweepExpiredOrderAuthCodes`)
-— and five routes (`POST /api/orders/request-link`,
+— and six routes (`POST /api/orders/request-link`,
 `POST /api/orders/request-code`, `POST /api/orders/verify-code`,
-`GET /api/orders`, and `POST /api/orders/email-preferences` in
+`GET /api/orders`, `POST /api/orders/receipt-totals`, and
+`POST /api/orders/email-preferences` in
 `workers/routes/orders.js`).
 
 | Table    | Holds                                                                                              | Idempotency                                   |

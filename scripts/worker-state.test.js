@@ -1856,6 +1856,343 @@ async function testMigrations() {
     "transfer_seat",
     "rebuilt order_change_requests accepts request_type = 'transfer_seat'"
   );
+
+  // v26 -> v28 upgrade: adds itemized totals + order_note columns to orders,
+  // widens promo_redemptions PK to (session_id, promo_id), preserves existing
+  // rows, and keeps both promo_redemptions indexes.
+  const v26Db = makeD1(new DatabaseSync(":memory:"));
+  await v26Db.prepare(SCHEMA_STATEMENTS[0]).run();
+  await v26Db
+    .prepare(
+      `CREATE TABLE orders (
+        session_id TEXT PRIMARY KEY, email_hash TEXT NOT NULL, payment_intent TEXT,
+        created INTEGER NOT NULL, amount_total INTEGER NOT NULL, currency TEXT NOT NULL,
+        status TEXT NOT NULL, line_items_json TEXT NOT NULL, tracking_url TEXT,
+        shipped_at TEXT, delivery TEXT, is_gift_order INTEGER NOT NULL DEFAULT 0,
+        hide_prices INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL
+      )`
+    )
+    .run();
+  await v26Db
+    .prepare(
+      `CREATE TABLE promo_redemptions (
+        session_id TEXT PRIMARY KEY, promo_id TEXT NOT NULL, coupon_id TEXT,
+        code TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('active','committed','released')),
+        created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+      )`
+    )
+    .run();
+  await v26Db
+    .prepare(
+      `INSERT INTO orders (session_id, email_hash, payment_intent, created, amount_total, currency, status, line_items_json, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .bind(
+      "cs_v26_legacy",
+      "hash_v26",
+      "pi_v26",
+      1770000000000,
+      4200,
+      "usd",
+      "shipped",
+      "[]",
+      1770000000000
+    )
+    .run();
+  await v26Db
+    .prepare(
+      `INSERT INTO promo_redemptions (session_id, promo_id, coupon_id, code, state, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 'committed', ?, ?)`
+    )
+    .bind(
+      "cs_v26_promo",
+      "promo_legacy_1",
+      "cpn_legacy_1",
+      "LEGACY10",
+      1770000000000,
+      1770000000000
+    )
+    .run();
+  await v26Db
+    .prepare("INSERT INTO schema_version (id, version, applied_at) VALUES (1, 26, 1770000000000)")
+    .run();
+
+  resetSchemaMemo();
+  const v28Upgraded = await applyMigrations(v26Db);
+  eq(v28Upgraded, { applied: true, version: SCHEMA_VERSION }, "v26 database upgrades to v28");
+  eq(SCHEMA_VERSION, 28, "SCHEMA_VERSION is 28");
+  resetSchemaMemo();
+  eq(
+    await applyMigrations(v26Db),
+    { applied: false, version: SCHEMA_VERSION },
+    "v28 migration is idempotent on re-run"
+  );
+
+  // Verify all 7 new orders columns exist
+  const ordersCols = ((await v26Db.prepare("PRAGMA table_info(orders)").all()).results || []).map(
+    (c) => c.name
+  );
+  for (const col of [
+    "amount_subtotal",
+    "amount_discount",
+    "discount_code",
+    "gift_card_applied",
+    "amount_shipping",
+    "amount_tax",
+    "order_note"
+  ]) {
+    assert(ordersCols.includes(col), `v28 orders table includes ${col}`);
+  }
+
+  // Verify promo_redemptions composite PK & indexes & preserved row
+  const prRow = await v26Db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'promo_redemptions'")
+    .first();
+  assert(
+    prRow && prRow.sql.includes("PRIMARY KEY (session_id, promo_id)"),
+    "v28 promo_redemptions uses composite PRIMARY KEY (session_id, promo_id)"
+  );
+  const prIndexes = (
+    (
+      await v26Db
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'promo_redemptions'"
+        )
+        .all()
+    ).results || []
+  ).map((r) => r.name);
+  assert(
+    prIndexes.includes("promo_redemptions_promo") && prIndexes.includes("promo_redemptions_coupon"),
+    "v28 preserves promo_redemptions_promo and promo_redemptions_coupon indexes"
+  );
+  const keptPromo = await v26Db
+    .prepare(
+      "SELECT session_id, promo_id, coupon_id, code, state FROM promo_redemptions WHERE session_id = 'cs_v26_promo'"
+    )
+    .first();
+  eq(
+    keptPromo,
+    {
+      session_id: "cs_v26_promo",
+      promo_id: "promo_legacy_1",
+      coupon_id: "cpn_legacy_1",
+      code: "LEGACY10",
+      state: "committed"
+    },
+    "v28 rebuild preserves existing promo_redemptions row"
+  );
+
+  // Also allow inserting a second promo_id for the same session_id
+  await v26Db
+    .prepare(
+      `INSERT INTO promo_redemptions (session_id, promo_id, coupon_id, code, state, created_at, updated_at)
+       VALUES (?, ?, ?, ?, 'active', ?, ?)`
+    )
+    .bind(
+      "cs_v26_promo",
+      "promo_stacked_2",
+      "cpn_stacked_2",
+      "ALT-5555",
+      1770000001000,
+      1770000001000
+    )
+    .run();
+  const stackedCount = await v26Db
+    .prepare("SELECT COUNT(*) AS n FROM promo_redemptions WHERE session_id = 'cs_v26_promo'")
+    .first();
+  eq(Number(stackedCount.n), 2, "v28 promo_redemptions permits stacked promo_ids per session");
+
+  const {
+    backfillOrderTotals,
+    deriveOrderSubtotalCents,
+    extractOrderTotals,
+    findOrderForEmailHash,
+    recordOrderRow
+  } = await import("../workers/state/orders.js");
+  const legacyOrder = await findOrderForEmailHash(v26Db, "cs_v26_legacy", "hash_v26");
+  eq(legacyOrder.amountTotalCents, 4200, "v26 legacy order preserves amountTotalCents");
+  eq(legacyOrder.amountSubtotalCents, null, "v26 legacy order has null amountSubtotalCents");
+  eq(legacyOrder.orderNote, null, "v26 legacy order has null orderNote");
+
+  const bf = await backfillOrderTotals(v26Db, "cs_v26_legacy", "hash_v26", {
+    amountSubtotalCents: 5000,
+    amountDiscountCents: 1000,
+    discountCode: "WINTER15",
+    giftCardAppliedCents: 500,
+    amountShippingCents: 1000,
+    amountTaxCents: 300
+  });
+  eq(bf.updated, true, "backfillOrderTotals populates NULL legacy row once");
+  const bfSecond = await backfillOrderTotals(v26Db, "cs_v26_legacy", "hash_v26", {
+    amountSubtotalCents: 9999
+  });
+  eq(bfSecond.updated, false, "backfillOrderTotals never overwrites already-populated row");
+  const populated = await findOrderForEmailHash(v26Db, "cs_v26_legacy", "hash_v26");
+  eq(populated.amountSubtotalCents, 5000, "backfilled amountSubtotalCents persists");
+  eq(populated.discountCode, "WINTER15", "backfilled discountCode persists");
+  eq(populated.giftCardAppliedCents, 500, "backfilled giftCardAppliedCents persists");
+
+  // Gross shipping invariant on $20 goods + $6 shipping paid fully by $26 gift card (cs_* AND pi_*)
+  const csGcShip = extractOrderTotals({
+    id: "cs_gc_ship_1",
+    amount_subtotal: 2000,
+    amount_total: 0,
+    total_details: { amount_discount: 2000, amount_shipping: 0, amount_tax: 0 },
+    metadata: {
+      gift_card_amount_applied_cents: "2600",
+      gift_card_shipping_applied_cents: "600",
+      gift_card_redemptions: JSON.stringify([
+        { c: "YALL-1111-2222-3333", a: 2600, g: 2000, s: 600 }
+      ])
+    }
+  });
+  eq(
+    csGcShip,
+    {
+      amountSubtotalCents: 2000,
+      amountDiscountCents: 0,
+      discountCode: null,
+      giftCardAppliedCents: 2600,
+      amountShippingCents: 600,
+      amountTaxCents: 0,
+      amountTotalCents: 0
+    },
+    "cs_* extractOrderTotals adds gift_card_shipping_applied_cents back into gross shipping"
+  );
+  eq(
+    csGcShip.amountSubtotalCents -
+      csGcShip.amountDiscountCents -
+      csGcShip.giftCardAppliedCents +
+      csGcShip.amountShippingCents +
+      csGcShip.amountTaxCents,
+    csGcShip.amountTotalCents,
+    "cs_* accounting invariant holds when gift card covers shipping"
+  );
+
+  const piGcShip = extractOrderTotals({
+    id: "pi_gc_ship_1",
+    amount_received: 0,
+    metadata: {
+      yl_subtotal_cents: "2000",
+      yl_shipping_cents: "0",
+      yl_tax_cents: "0",
+      gift_card_redemptions: JSON.stringify([
+        { c: "YALL-AAAA-BBBB-CCCC", a: 2600, g: 2000, s: 600 }
+      ])
+    }
+  });
+  eq(
+    piGcShip,
+    {
+      amountSubtotalCents: 2000,
+      amountDiscountCents: 0,
+      discountCode: null,
+      giftCardAppliedCents: 2600,
+      amountShippingCents: 600,
+      amountTaxCents: 0,
+      amountTotalCents: 0
+    },
+    "pi_* extractOrderTotals adds entry.s shipping share back into gross shipping"
+  );
+  eq(
+    piGcShip.amountSubtotalCents -
+      piGcShip.amountDiscountCents -
+      piGcShip.giftCardAppliedCents +
+      piGcShip.amountShippingCents +
+      piGcShip.amountTaxCents,
+    piGcShip.amountTotalCents,
+    "pi_* accounting invariant holds when gift card covers shipping"
+  );
+
+  // Stacked marketing + 2 loyalty reward codes merged cleanly (widened to 180 chars)
+  const stackedTotals = extractOrderTotals({
+    id: "cs_stacked_codes",
+    amount_subtotal: 5000,
+    amount_total: 3500,
+    total_details: { amount_discount: 1500, amount_shipping: 0, amount_tax: 0 },
+    metadata: {
+      discount_code: "SPRING10",
+      loyalty_reward_codes: "ALT-1111,ALT-2222,spring10",
+      promo_discount_cents: "1500"
+    }
+  });
+  eq(
+    stackedTotals.discountCode,
+    "SPRING10, ALT-1111, ALT-2222",
+    "extractOrderTotals merges marketing + unique stacked loyalty codes"
+  );
+
+  // deriveOrderSubtotalCents refuses to blindly substitute total when adjustments exist
+  const missingSubtotalSource = {
+    id: "cs_legacy_no_sub",
+    amount_total: 0,
+    total_details: { amount_discount: 2000, amount_shipping: 0, amount_tax: 0 },
+    metadata: {
+      gift_card_amount_applied_cents: "2600",
+      gift_card_shipping_applied_cents: "600"
+    }
+  };
+  const missingExtracted = extractOrderTotals(missingSubtotalSource);
+  eq(missingExtracted.amountSubtotalCents, null, "cs_* omits subtotal when Stripe omits it");
+  eq(
+    deriveOrderSubtotalCents(missingSubtotalSource, missingExtracted, 0),
+    2000,
+    "deriveOrderSubtotalCents reconstructs goods subtotal with gift card shipping"
+  );
+  eq(
+    deriveOrderSubtotalCents(
+      { id: "cs_bad_math", amount_total: 500, total_details: { amount_shipping: 1000 } },
+      {
+        amountSubtotalCents: null,
+        amountDiscountCents: 0,
+        giftCardAppliedCents: 0,
+        amountShippingCents: 1000,
+        amountTaxCents: 0,
+        amountTotalCents: 500
+      },
+      500
+    ),
+    null,
+    "deriveOrderSubtotalCents returns null rather than fabricating a negative subtotal"
+  );
+
+  // order_note persistence, control-char stripping, trim, 500-char cap, COALESCE preservation
+  const noteDb = await recordOrderRow(v26Db, {
+    sessionId: "cs_note_1",
+    email: "note@example.com",
+    amountTotal: 2500,
+    orderNote: "  Leave at\x00 side porch\nThanks!\t ",
+    items: [{ name: "Salve", quantity: 1, unitCents: 2500, productId: "p1", kind: "product" }]
+  });
+  const noteRow = await findOrderForEmailHash(v26Db, "cs_note_1", noteDb.emailHash);
+  eq(
+    noteRow.orderNote,
+    "Leave at side porch\nThanks!",
+    "recordOrderRow persists sanitized order_note"
+  );
+  await recordOrderRow(v26Db, {
+    sessionId: "cs_note_1",
+    email: "note@example.com",
+    amountTotal: 2500,
+    orderNote: "   ",
+    items: [{ name: "Salve", quantity: 1, unitCents: 2500, productId: "p1", kind: "product" }]
+  });
+  const noteAfterRetry = await findOrderForEmailHash(v26Db, "cs_note_1", noteDb.emailHash);
+  eq(
+    noteAfterRetry.orderNote,
+    "Leave at side porch\nThanks!",
+    "recordOrderRow preserves existing order_note when retry omits/empties it"
+  );
+  const longNote = "x".repeat(600);
+  const longRes = await recordOrderRow(v26Db, {
+    sessionId: "cs_note_long",
+    email: "note@example.com",
+    amountTotal: 1000,
+    orderNote: longNote,
+    items: []
+  });
+  const longRow = await findOrderForEmailHash(v26Db, "cs_note_long", longRes.emailHash);
+  eq(longRow.orderNote.length, 500, "recordOrderRow caps order_note at 500 chars");
 }
 
 /* ==========================================================================
@@ -3921,6 +4258,63 @@ async function testAtomicPromoRedemption(makeDb) {
     ]);
     eq(r1.ok, true, "uncapped promo reservation 1 succeeds");
     eq(r2.ok, true, "uncapped promo reservation 2 succeeds");
+
+    // commitPromoRedemption preserves existing coupon_id and code when excluded is empty/null
+    const { commitPromoRedemption, sweepStalePromoHolds } =
+      await import("../workers/state/promo-redemptions.js");
+    await reservePromoRedemption(
+      db,
+      {
+        sessionId: "cs_preserve_meta",
+        promoId: "promo_preserve_1",
+        couponId: "cpn_keep_me",
+        code: "KEEPME10"
+      },
+      now - 60 * 60 * 1000
+    );
+    await commitPromoRedemption(
+      db,
+      "cs_preserve_meta",
+      { promoId: "promo_preserve_1", couponId: null, code: "" },
+      now
+    );
+    const preserved = await db
+      .prepare(
+        "SELECT coupon_id, code, state FROM promo_redemptions WHERE session_id = ? AND promo_id = ?"
+      )
+      .bind("cs_preserve_meta", "promo_preserve_1")
+      .first();
+    eq(
+      preserved,
+      { coupon_id: "cpn_keep_me", code: "KEEPME10", state: "committed" },
+      "commitPromoRedemption preserves existing coupon_id and code on conflict"
+    );
+
+    // Stacked active holds under one session_id are grouped once by sweepStalePromoHolds
+    const staleAt = now - 60 * 60 * 1000;
+    await reservePromoRedemption(
+      db,
+      { sessionId: "cs_sweep_stack", promoId: "promo_sw_1", couponId: "cpn_sw_1", code: "SW1" },
+      staleAt
+    );
+    await reservePromoRedemption(
+      db,
+      { sessionId: "cs_sweep_stack", promoId: "promo_sw_2", couponId: "cpn_sw_2", code: "SW2" },
+      staleAt + 1000
+    );
+    const seenSweep = [];
+    const swept = await sweepStalePromoHolds(db, now, 30 * 60 * 1000, {
+      beforeRelease: (sid) => {
+        seenSweep.push(sid);
+        return true;
+      }
+    });
+    eq(
+      seenSweep.filter((s) => s === "cs_sweep_stack").length,
+      1,
+      "sweepStalePromoHolds visits stacked session_id once via GROUP BY"
+    );
+    assert(swept.released >= 1, "sweepStalePromoHolds releases stale stacked holds");
   }
 }
 

@@ -177,9 +177,9 @@ export async function reservePromoRedemption(db, args, now = Date.now()) {
     await db
       .prepare(
         "INSERT INTO promo_redemptions (session_id, promo_id, coupon_id, code, state, created_at, " +
-          "updated_at) VALUES (?, ?, ?, ?, 'active', ?, ?) ON CONFLICT(session_id) DO UPDATE SET " +
-          "promo_id = excluded.promo_id, coupon_id = excluded.coupon_id, code = excluded.code, state " +
-          "= 'active', updated_at = excluded.updated_at"
+          "updated_at) VALUES (?, ?, ?, ?, 'active', ?, ?) ON CONFLICT(session_id, promo_id) DO " +
+          "UPDATE SET coupon_id = excluded.coupon_id, code = excluded.code, state = 'active', " +
+          "updated_at = excluded.updated_at"
       )
       .bind(sessionId, promoId, couponId, code, now, now)
       .run();
@@ -210,13 +210,14 @@ export async function reservePromoRedemption(db, args, now = Date.now()) {
   if (hasCouponCap) {
     if (couponId) {
       predicates.push(
-        "(SELECT COUNT(*) FROM promo_redemptions WHERE coupon_id = ? AND session_id != ? AND (state " +
-          "= 'committed' OR (state = 'active' AND (created_at > ? OR (session_id LIKE 'pi_%' AND " +
-          "created_at > ?))))) + ? < ?"
+        "(SELECT COUNT(*) FROM promo_redemptions WHERE coupon_id = ? AND NOT (session_id = ? AND " +
+          "promo_id = ?) AND (state = 'committed' OR (state = 'active' AND (created_at > ? OR " +
+          "(session_id LIKE 'pi_%' AND created_at > ?))))) + ? < ?"
       );
       bindings.push(
         couponId,
         sessionId,
+        promoId,
         cutoff,
         asyncCutoff,
         Number(args.stripeCouponTimesRedeemed || 0),
@@ -233,9 +234,8 @@ export async function reservePromoRedemption(db, args, now = Date.now()) {
       "INSERT INTO promo_redemptions (session_id, promo_id, coupon_id, code, state, created_at, " +
         "updated_at) SELECT ?, ?, ?, ?, 'active', ?, ? WHERE " +
         predicates.join(" AND ") +
-        " ON CONFLICT(session_id) DO UPDATE SET promo_id = excluded.promo_id, coupon_id = " +
-        "excluded.coupon_id, code = excluded.code, state = 'active', updated_at = " +
-        "excluded.updated_at"
+        " ON CONFLICT(session_id, promo_id) DO UPDATE SET coupon_id = excluded.coupon_id, code = " +
+        "excluded.code, state = 'active', updated_at = excluded.updated_at"
     )
     .bind(...bindings)
     .run();
@@ -264,8 +264,10 @@ export async function commitPromoRedemption(db, sessionId, meta = {}, now = Date
     await db
       .prepare(
         "INSERT INTO promo_redemptions (session_id, promo_id, coupon_id, code, state, created_at, " +
-          "updated_at) VALUES (?, ?, ?, ?, 'committed', ?, ?) ON CONFLICT(session_id) DO UPDATE SET " +
-          "state = 'committed', updated_at = excluded.updated_at"
+          "updated_at) VALUES (?, ?, ?, ?, 'committed', ?, ?) ON CONFLICT(session_id, promo_id) " +
+          "DO UPDATE SET coupon_id = COALESCE(NULLIF(excluded.coupon_id, ''), " +
+          "promo_redemptions.coupon_id), code = CASE WHEN excluded.code != '' THEN excluded.code " +
+          "ELSE promo_redemptions.code END, state = 'committed', updated_at = excluded.updated_at"
       )
       .bind(
         String(sessionId),
@@ -348,8 +350,8 @@ export async function sweepStalePromoHolds(
   const cutoff = now - ttlMs;
   const rows = await db
     .prepare(
-      "SELECT session_id FROM promo_redemptions WHERE state = 'active' AND created_at <= ? ORDER " +
-        "BY created_at ASC LIMIT 100"
+      "SELECT session_id FROM promo_redemptions WHERE state = 'active' AND created_at < ? " +
+        "GROUP BY session_id ORDER BY MIN(created_at) ASC LIMIT 100"
     )
     .bind(cutoff)
     .all();

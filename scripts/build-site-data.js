@@ -1594,6 +1594,7 @@ const IDENTICAL_BY_DESIGN = {
     es: "iCal and Apple Calendar are product names, .ics is a file extension"
   },
   "cart.subtotal": { es: "Subtotal is the ordinary Spanish word" },
+  "orders.subtotal": { es: "Subtotal is the ordinary Spanish word" },
   "reviews.general": { es: "General is the ordinary Spanish word" },
   "auto.festival.9f8f3e": { es: "Festival is the ordinary Spanish word" },
   "tpl.bundleVariantLabel": {

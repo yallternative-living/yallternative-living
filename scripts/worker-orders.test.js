@@ -1177,23 +1177,30 @@ async function testList() {
     Object.keys(data.orders[0]).sort(),
     [
       "allowedChangeActions",
+      "amountDiscountCents",
+      "amountShippingCents",
+      "amountSubtotalCents",
+      "amountTaxCents",
       "amountTotalCents",
       "changeRequestEligible",
       "changeRequests",
       "claims",
       "currency",
       "delivery",
+      "discountCode",
+      "giftCardAppliedCents",
       "giftCardDeliveries",
       "hidePrices",
       "isGiftOrder",
       "items",
+      "orderNote",
       "placedAt",
       "sessionId",
       "shippedAt",
       "status",
       "trackingUrl"
     ],
-    "each order: date, items, total, currency, status, tracking, shippedAt, delivery, reference, claims, changeRequests, giftCardDeliveries, allowedChangeActions, changeRequestEligible"
+    "each order: date, items, total, currency, status, tracking, shippedAt, delivery, reference, claims, changeRequests, giftCardDeliveries, allowedChangeActions, changeRequestEligible, itemized totals, orderNote"
   );
   eq(
     Object.keys(data.orders[0].items[0]).sort(),

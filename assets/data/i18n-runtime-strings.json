@@ -7469,6 +7469,42 @@
         "orders.waitlistRemovedStatus"
       ],
       "note": "orders portal waitlists card 2026-12-30"
+    },
+    {
+      "key": "orders.discountCode",
+      "text": "Discount ({code})",
+      "source": "assets/js/order-totals.js",
+      "verify": [
+        "orders.discountCode"
+      ],
+      "note": "itemized order totals discount label with promo code"
+    },
+    {
+      "key": "orders.coveredByGiftCard",
+      "text": "(covered by gift card)",
+      "source": "assets/js/order-totals.js",
+      "verify": [
+        "orders.coveredByGiftCard"
+      ],
+      "note": "zero total suffix when covered by gift card"
+    },
+    {
+      "key": "tpl.cartOptRewards",
+      "text": "Rewards ({count})",
+      "source": "assets/js/cart-drawer.js",
+      "verify": [
+        "tpl.cartOptRewards"
+      ],
+      "note": "active cart options summary chip for multiple stacked loyalty rewards"
+    },
+    {
+      "key": "cart.optReward",
+      "text": "Reward",
+      "source": "assets/js/cart-drawer.js",
+      "verify": [
+        "cart.optReward"
+      ],
+      "note": "active cart options summary chip for one applied loyalty reward"
     }
   ]
 }

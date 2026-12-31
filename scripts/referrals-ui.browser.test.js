@@ -286,11 +286,11 @@ async function run() {
       );
       check("Copy code button updates to Copied", true);
 
-      // Apply to cart applies promo and opens cart drawer
+      // Apply to cart applies reward into stacked loyalty rewards storage and opens cart drawer
       await page.click(".orders-referral-reward-apply-btn");
       await page.waitForFunction(
         () => {
-          const raw = localStorage.getItem("yl_applied_promo") || "";
+          const raw = localStorage.getItem("yl_applied_loyalty_rewards") || "";
           const drawer = document.querySelector(
             ".yl-cart-drawer.open, [aria-modal='true'].yl-cart-drawer"
           );
@@ -299,7 +299,8 @@ async function run() {
         { timeout: 5000 }
       );
       const appliedFromOrders = await page.evaluate(() => {
-        const promo = JSON.parse(localStorage.getItem("yl_applied_promo") || "null");
+        const rewards = JSON.parse(localStorage.getItem("yl_applied_loyalty_rewards") || "[]");
+        const promo = Array.isArray(rewards) ? rewards[0] || null : null;
         const drawer = document.querySelector(
           ".yl-cart-drawer.open, [aria-modal='true'].yl-cart-drawer"
         );
@@ -433,6 +434,10 @@ async function run() {
       await page.evaluate(() => {
         sessionStorage.setItem("yl_orders_session_token", "test-session-token");
         localStorage.removeItem("yl_applied_promo");
+        localStorage.removeItem("yl_applied_loyalty_rewards");
+        if (window.YLCart && window.YLCart.removeLoyaltyReward) {
+          window.YLCart.removeLoyaltyReward();
+        }
         const catalog = window.YL_PRODUCTS && window.YL_PRODUCTS.products;
         const item = (catalog || []).find((p) => p.inStock !== false && p.price >= 20);
         if (item && window.YLCart) {
@@ -486,14 +491,15 @@ async function run() {
       await page.click(".yl-cart-loyalty-vault .yl-cart-lv-apply");
       await page.waitForFunction(
         () => {
-          const raw = localStorage.getItem("yl_applied_promo") || "";
+          const raw = localStorage.getItem("yl_applied_loyalty_rewards") || "";
           return raw.includes("REF-CART5");
         },
         { timeout: 3000 }
       );
-      const appliedFromDrawer = await page.evaluate(() =>
-        JSON.parse(localStorage.getItem("yl_applied_promo") || "null")
-      );
+      const appliedFromDrawer = await page.evaluate(() => {
+        const rewards = JSON.parse(localStorage.getItem("yl_applied_loyalty_rewards") || "[]");
+        return Array.isArray(rewards) ? rewards[0] || null : null;
+      });
       check(
         "clicking Apply $5 reward in cart drawer applies referral code",
         Boolean(
