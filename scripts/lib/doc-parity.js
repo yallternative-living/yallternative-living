@@ -7998,7 +7998,475 @@ function checkFrontendModuleAndTestStackParity(root, { ok, fail }) {
 }
 
 /**
- * Runs all thirty-four zero-dependency code-to-documentation parity checks.
+ * Parses a positive integer expressed as digits ("14") or an English number
+ * word ("four", "twelve") for deterministic count parity checks.
+ *
+ * @param {string} raw
+ * @returns {number|null}
+ */
+function parseNumberToken(raw) {
+  if (!raw) return null;
+  const normalized = String(raw).trim().toLowerCase();
+  if (/^\d+$/.test(normalized)) return Number(normalized);
+  const words = {
+    one: 1,
+    two: 2,
+    three: 3,
+    four: 4,
+    five: 5,
+    six: 6,
+    seven: 7,
+    eight: 8,
+    nine: 9,
+    ten: 10,
+    eleven: 11,
+    twelve: 12,
+    thirteen: 13,
+    fourteen: 14,
+    fifteen: 15,
+    sixteen: 16,
+    seventeen: 17,
+    eighteen: 18,
+    nineteen: 19,
+    twenty: 20
+  };
+  return Object.hasOwn(words, normalized) ? words[normalized] : null;
+}
+
+/**
+ * Extracts a string-literal array from `const <constName> = [ ... ]` in
+ * comment-stripped JS source.
+ *
+ * @param {string} cleanSrc
+ * @param {string} constName
+ * @returns {string[]}
+ */
+function extractStringArrayFromJs(cleanSrc, constName) {
+  const declRe = new RegExp(`\\bconst\\s+${constName}\\s*=\\s*\\[`);
+  const match = declRe.exec(cleanSrc);
+  if (!match) return [];
+  const openIdx = cleanSrc.indexOf("[", match.index);
+  const block = extractBalancedBlock(cleanSrc, openIdx, "[", "]");
+  if (!block) return [];
+  const items = [];
+  const strRe = /(["'])([^"'\r\n]+)\1/g;
+  let m;
+  while ((m = strRe.exec(block)) !== null) {
+    items.push(m[2]);
+  }
+  return items;
+}
+
+/**
+ * Verifies test-runner, build-script, and CI workflow contracts against
+ * AGENTS.md, TEST_INFRA.md, and docs/DEVELOPMENT.md:
+ *   1. Text-layout CMS gate (`scripts/text-layout-check.js`) and split
+ *      viewport suites (`text-layout-narrow.browser.test.js`,
+ *      `text-layout-wide.browser.test.js`) vs nonexistent
+ *      `text-layout.browser.test.js`.
+ *   2. Sequential `FIXED_GATES` and parallel `HEAVY_FIRST` worker pool in
+ *      `scripts/run-unit-tests.js` vs `TEST_INFRA.md`.
+ *   3. CI integration shard count (`matrix.shard` and `--shard=N/5` in
+ *      `.github/workflows/test.yml`) vs `TEST_INFRA.md`.
+ *   4. Direct Playwright `*.browser.test.js` suite count detected by
+ *      `scripts/run-integration-tests.js` vs `AGENTS.md`.
+ *   5. `npm run build-data` expansion in `package.json` vs
+ *      `docs/DEVELOPMENT.md`.
+ *
+ * @param {string} root
+ * @param {{ ok: Function, fail: Function }} reporters
+ */
+function checkTestAndCiRunnerDocsParity(root, { ok, fail }) {
+  const cmsPublishPath = ".github/workflows/cms-publish.yml";
+  const testWorkflowPath = ".github/workflows/test.yml";
+  const unitRunnerPath = "scripts/run-unit-tests.js";
+  const integrationRunnerPath = "scripts/run-integration-tests.js";
+  const pkgPath = "package.json";
+  const agentsDocPath = "AGENTS.md";
+  const testInfraDocPath = "TEST_INFRA.md";
+  const devDocPath = "docs/DEVELOPMENT.md";
+
+  const cmsPublishSrc = readRel(root, cmsPublishPath, { fail });
+  const testWorkflowSrc = readRel(root, testWorkflowPath, { fail });
+  const unitRunnerSrc = readRel(root, unitRunnerPath, { fail });
+  const integrationRunnerSrc = readRel(root, integrationRunnerPath, { fail });
+  const pkgSrc = readRel(root, pkgPath, { fail });
+  const agentsDoc = readRel(root, agentsDocPath, { fail });
+  const testInfraDoc = readRel(root, testInfraDocPath, { fail });
+  const devDoc = readRel(root, devDocPath, { fail });
+  if (
+    !cmsPublishSrc ||
+    !testWorkflowSrc ||
+    !unitRunnerSrc ||
+    !integrationRunnerSrc ||
+    !pkgSrc ||
+    !agentsDoc ||
+    !testInfraDoc ||
+    !devDoc
+  ) {
+    return;
+  }
+
+  // --- Vacuous-extraction guards on live sources ---
+
+  // 1. CMS text-layout gate + split text-layout browser suites
+  const cmsTextLayoutMatch = /--gate\s+"text-layout:node\s+scripts\/([^"\s]+)"/.exec(cmsPublishSrc);
+  if (!cmsTextLayoutMatch || !cmsTextLayoutMatch[1]) {
+    fail(
+      `Test and CI runner docs parity (${cmsPublishPath} -> ${agentsDocPath}, ${devDocPath}, ${testInfraDocPath})`,
+      `could not extract text-layout gate script from ${cmsPublishPath} (missing --gate "text-layout:node scripts/...")`
+    );
+    return;
+  }
+  const cmsTextLayoutScript = cmsTextLayoutMatch[1];
+  const cmsTextLayoutRel = `scripts/${cmsTextLayoutScript}`;
+  if (!fs.existsSync(path.join(root, cmsTextLayoutRel))) {
+    fail(
+      `Test and CI runner docs parity (${cmsPublishPath} -> ${cmsTextLayoutRel})`,
+      `extracted text-layout gate script ${cmsTextLayoutRel} from ${cmsPublishPath} does not exist on disk`
+    );
+    return;
+  }
+
+  const scriptsDir = path.join(root, "scripts");
+  const scriptEntries = fs.existsSync(scriptsDir) ? fs.readdirSync(scriptsDir).sort() : [];
+  const splitTextLayoutSuites = scriptEntries.filter((name) =>
+    /^text-layout-.+\.browser\.test\.js$/.test(name)
+  );
+  if (splitTextLayoutSuites.length < 2) {
+    fail(
+      `Test and CI runner docs parity (scripts/text-layout-*.browser.test.js -> ${testInfraDocPath})`,
+      `expected at least 2 split text-layout-*.browser.test.js suites in scripts/ (found ${splitTextLayoutSuites.length})`
+    );
+    return;
+  }
+  const splitSuiteViewports = [];
+  for (const suite of splitTextLayoutSuites) {
+    const suiteRel = `scripts/${suite}`;
+    const suiteSrc = readRel(root, suiteRel, { fail });
+    if (!suiteSrc) return;
+    const widths = [];
+    const widthRe = /\bwidth\s*:\s*(\d+)/g;
+    let wm;
+    while ((wm = widthRe.exec(stripJsComments(suiteSrc))) !== null) {
+      widths.push(wm[1]);
+    }
+    if (widths.length === 0) {
+      fail(
+        `Test and CI runner docs parity (${suiteRel} -> ${testInfraDocPath})`,
+        `could not extract VIEWPORTS widths from ${suiteRel}`
+      );
+      return;
+    }
+    splitSuiteViewports.push({ suite, suiteRel, widths });
+  }
+
+  // 2. Unit runner FIXED_GATES and HEAVY_FIRST
+  const cleanUnitRunner = stripJsComments(unitRunnerSrc);
+  const fixedGates = extractStringArrayFromJs(cleanUnitRunner, "FIXED_GATES");
+  if (fixedGates.length === 0) {
+    fail(
+      `Test and CI runner docs parity (${unitRunnerPath} -> ${testInfraDocPath})`,
+      `could not extract non-empty FIXED_GATES array from ${unitRunnerPath}`
+    );
+    return;
+  }
+  const heavyFirst = extractStringArrayFromJs(cleanUnitRunner, "HEAVY_FIRST");
+  if (heavyFirst.length === 0) {
+    fail(
+      `Test and CI runner docs parity (${unitRunnerPath} -> ${testInfraDocPath})`,
+      `could not extract non-empty HEAVY_FIRST array from ${unitRunnerPath}`
+    );
+    return;
+  }
+
+  // 3. CI integration shard count in test.yml
+  const shardMatrixMatch = /^\s*shard\s*:\s*\[([^\]]+)\]/m.exec(testWorkflowSrc);
+  const matrixShards = shardMatrixMatch
+    ? shardMatrixMatch[1]
+        .split(",")
+        .map((s) => s.trim())
+        .filter((s) => /^\d+$/.test(s))
+    : [];
+  const shardCliMatch = /--shard=\$\{\{\s*matrix\.shard\s*\}\}\/(\d+)/.exec(testWorkflowSrc);
+  if (matrixShards.length === 0 || !shardCliMatch) {
+    fail(
+      `Test and CI runner docs parity (${testWorkflowPath} -> ${testInfraDocPath})`,
+      `could not extract integration shard matrix and --shard=N/<total> from ${testWorkflowPath}`
+    );
+    return;
+  }
+  const shardCount = Number(shardCliMatch[1]);
+  if (matrixShards.length !== shardCount) {
+    fail(
+      `Test and CI runner docs parity (${testWorkflowPath} -> ${testInfraDocPath})`,
+      `matrix shard count (${matrixShards.length}) disagrees with --shard=N/${shardCount} in ${testWorkflowPath}`
+    );
+    return;
+  }
+
+  // 4. Direct Playwright *.browser.test.js suite count
+  if (
+    !integrationRunnerSrc.includes("playwrightSuites") ||
+    !/require\\\(\(\["'\]\)playwright\\1\\\)/.test(integrationRunnerSrc)
+  ) {
+    fail(
+      `Test and CI runner docs parity (${integrationRunnerPath} -> ${agentsDocPath})`,
+      `could not find playwrightSuites playwright-require detector in ${integrationRunnerPath}`
+    );
+    return;
+  }
+  const browserSuites = scriptEntries.filter((name) => name.endsWith(".browser.test.js"));
+  const directPlaywrightSuites = browserSuites.filter((name) =>
+    /require\((["'])playwright\1\)/.test(fs.readFileSync(path.join(scriptsDir, name), "utf8"))
+  );
+  if (directPlaywrightSuites.length === 0) {
+    fail(
+      `Test and CI runner docs parity (${integrationRunnerPath}, scripts/*.browser.test.js -> ${agentsDocPath})`,
+      `found 0 scripts/*.browser.test.js suites requiring "playwright" directly`
+    );
+    return;
+  }
+
+  // 5. package.json build-data script
+  let pkg;
+  try {
+    pkg = JSON.parse(pkgSrc);
+  } catch (err) {
+    fail(
+      `Test and CI runner docs parity (${pkgPath} -> ${devDocPath})`,
+      `could not parse ${pkgPath}: ${err.message}`
+    );
+    return;
+  }
+  const buildDataCmd =
+    pkg && pkg.scripts && typeof pkg.scripts["build-data"] === "string"
+      ? pkg.scripts["build-data"].trim()
+      : "";
+  if (!buildDataCmd) {
+    fail(
+      `Test and CI runner docs parity (${pkgPath} -> ${devDocPath})`,
+      `missing non-empty scripts["build-data"] in ${pkgPath}`
+    );
+    return;
+  }
+
+  let hadFailure = false;
+
+  // --- Parity Check 1: Text-layout runner & split browser suites ---
+  const staleTextLayoutToken = "text-layout.browser.test.js";
+  for (const [docPath, docSrc] of [
+    [agentsDocPath, agentsDoc],
+    [testInfraDocPath, testInfraDoc],
+    [devDocPath, devDoc]
+  ]) {
+    if (docSrc.includes(staleTextLayoutToken)) {
+      fail(
+        `Test and CI runner docs parity (${cmsPublishPath}, ${cmsTextLayoutRel} -> ${docPath})`,
+        `stale nonexistent "${staleTextLayoutToken}" reference in ${docPath} (live runner is ${cmsTextLayoutRel} plus ${splitTextLayoutSuites.join(", ")})`
+      );
+      hadFailure = true;
+    }
+    if (!docSrc.includes(cmsTextLayoutScript)) {
+      fail(
+        `Test and CI runner docs parity (${cmsPublishPath} -> ${docPath})`,
+        `missing "${cmsTextLayoutScript}" in ${docPath} (live CMS text-layout gate in ${cmsPublishPath})`
+      );
+      hadFailure = true;
+    }
+  }
+  for (const { suiteRel, widths } of splitSuiteViewports) {
+    if (!testInfraDoc.includes(suiteRel)) {
+      fail(
+        `Test and CI runner docs parity (${suiteRel} -> ${testInfraDocPath})`,
+        `missing split text-layout suite "${suiteRel}" in ${testInfraDocPath}`
+      );
+      hadFailure = true;
+    }
+    const widthSpec = `${widths.join("/")}px`;
+    if (!testInfraDoc.includes(widthSpec)) {
+      fail(
+        `Test and CI runner docs parity (${suiteRel} -> ${testInfraDocPath})`,
+        `missing viewport spec "${widthSpec}" for ${suiteRel} in ${testInfraDocPath}`
+      );
+      hadFailure = true;
+    }
+  }
+
+  // --- Parity Check 2: FIXED_GATES & HEAVY_FIRST in TEST_INFRA.md ---
+  const unitPoolStart = testInfraDoc.indexOf("- **Unit pool**");
+  const integrationPoolStart = testInfraDoc.indexOf("- **Integration pool**");
+  const unitPoolSection =
+    unitPoolStart !== -1 && integrationPoolStart > unitPoolStart
+      ? testInfraDoc.slice(unitPoolStart, integrationPoolStart)
+      : "";
+  if (!unitPoolSection) {
+    fail(
+      `Test and CI runner docs parity (${unitRunnerPath} -> ${testInfraDocPath})`,
+      `missing "- **Unit pool**" section in ${testInfraDocPath}`
+    );
+    hadFailure = true;
+  } else {
+    const fixedCountMatch = /([a-z0-9]+)\s+sequential\s+`?FIXED_GATES`?/i.exec(unitPoolSection);
+    const documentedFixedCount = fixedCountMatch ? parseNumberToken(fixedCountMatch[1]) : null;
+    if (documentedFixedCount !== fixedGates.length) {
+      fail(
+        `Test and CI runner docs parity (${unitRunnerPath} -> ${testInfraDocPath})`,
+        `stale or missing FIXED_GATES count ("${fixedCountMatch ? fixedCountMatch[0] : "missing"}") in ${testInfraDocPath}; ${unitRunnerPath} defines ${fixedGates.length} sequential FIXED_GATES`
+      );
+      hadFailure = true;
+    }
+
+    const fixedListStart = unitPoolSection.search(/sequential\s+`?FIXED_GATES`?/i);
+    const qaCheckStart = unitPoolSection.indexOf("- `scripts/qa-check.js`");
+    const fixedListSlice =
+      fixedListStart !== -1 && qaCheckStart > fixedListStart
+        ? unitPoolSection.slice(fixedListStart, qaCheckStart)
+        : "";
+    const documentedFixedGates = [];
+    const gateItemRe = /^\s*\d+\.\s+`([^`]+)`/gm;
+    let gm;
+    while ((gm = gateItemRe.exec(fixedListSlice)) !== null) {
+      documentedFixedGates.push(gm[1]);
+    }
+    const fixedSet = new Set(fixedGates);
+    const docFixedSet = new Set(documentedFixedGates);
+    const missingGates = fixedGates.filter((g) => !docFixedSet.has(g));
+    const extraGates = documentedFixedGates.filter((g) => !fixedSet.has(g));
+    if (missingGates.length > 0) {
+      fail(
+        `Test and CI runner docs parity (${unitRunnerPath} -> ${testInfraDocPath})`,
+        `missing FIXED_GATES entries [${missingGates.join(", ")}] in ${testInfraDocPath} (defined in ${unitRunnerPath})`
+      );
+      hadFailure = true;
+    }
+    if (extraGates.length > 0) {
+      fail(
+        `Test and CI runner docs parity (${unitRunnerPath} -> ${testInfraDocPath})`,
+        `stale extra FIXED_GATES entries [${extraGates.join(", ")}] in ${testInfraDocPath} (not in ${unitRunnerPath} FIXED_GATES)`
+      );
+      hadFailure = true;
+    }
+    if (!unitPoolSection.includes("HEAVY_FIRST")) {
+      fail(
+        `Test and CI runner docs parity (${unitRunnerPath} -> ${testInfraDocPath})`,
+        `missing "HEAVY_FIRST" parallel worker pool reference in ${testInfraDocPath} (defined in ${unitRunnerPath})`
+      );
+      hadFailure = true;
+    }
+    for (const heavySuite of ["build-site-data.test.js", "express-checkout.test.js"]) {
+      if (heavyFirst.includes(heavySuite) && !fixedSet.has(heavySuite)) {
+        const preFixedSlice =
+          fixedListStart !== -1 ? unitPoolSection.slice(0, fixedListStart) : unitPoolSection;
+        if (!preFixedSlice.includes(heavySuite)) {
+          fail(
+            `Test and CI runner docs parity (${unitRunnerPath} -> ${testInfraDocPath})`,
+            `missing parallel HEAVY_FIRST note for "${heavySuite}" in ${testInfraDocPath} (scheduled in HEAVY_FIRST in ${unitRunnerPath})`
+          );
+          hadFailure = true;
+        }
+      }
+    }
+  }
+
+  // --- Parity Check 3: CI integration shard count in TEST_INFRA.md ---
+  const expectedShardFlag = `--shard=N/${shardCount}`;
+  if (!testInfraDoc.includes(expectedShardFlag)) {
+    fail(
+      `Test and CI runner docs parity (${testWorkflowPath} -> ${testInfraDocPath})`,
+      `missing "${expectedShardFlag}" in ${testInfraDocPath} (live shard matrix in ${testWorkflowPath} has ${shardCount} shards)`
+    );
+    hadFailure = true;
+  }
+  const shardFlagRe = /--shard=N\/(\d+)/g;
+  let sfm;
+  while ((sfm = shardFlagRe.exec(testInfraDoc)) !== null) {
+    if (Number(sfm[1]) !== shardCount) {
+      fail(
+        `Test and CI runner docs parity (${testWorkflowPath} -> ${testInfraDocPath})`,
+        `stale shard flag "${sfm[0]}" in ${testInfraDocPath} contradicts ${shardCount} shards in ${testWorkflowPath}`
+      );
+      hadFailure = true;
+    }
+  }
+  const shardProseRe = /\b(?:as|across)\s+([a-z0-9]+)\s+shards\b/gi;
+  const shardProseMatches = [];
+  let spm;
+  while ((spm = shardProseRe.exec(testInfraDoc)) !== null) {
+    shardProseMatches.push({ full: spm[0], parsed: parseNumberToken(spm[1]) });
+  }
+  if (shardProseMatches.length === 0) {
+    fail(
+      `Test and CI runner docs parity (${testWorkflowPath} -> ${testInfraDocPath})`,
+      `missing CI shard count description ("as ${shardCount} shards" / "across ${shardCount} shards") in ${testInfraDocPath}`
+    );
+    hadFailure = true;
+  } else {
+    for (const entry of shardProseMatches) {
+      if (entry.parsed !== shardCount) {
+        fail(
+          `Test and CI runner docs parity (${testWorkflowPath} -> ${testInfraDocPath})`,
+          `stale shard count "${entry.full}" in ${testInfraDocPath} contradicts ${shardCount} shards in ${testWorkflowPath}`
+        );
+        hadFailure = true;
+      }
+    }
+  }
+
+  // --- Parity Check 4: Direct Playwright *.browser.test.js count in AGENTS.md ---
+  const crossBrowserSection = extractMarkdownSection(
+    agentsDoc,
+    /^### Cross-Browser Gate\b/m,
+    /^### Accessibility Gate\b/m
+  );
+  const pwCountMatch = crossBrowserSection
+    ? /\b([a-z0-9]+)\s+`?\*\.browser\.test\.js`?\s+suites\s+require\s+`?playwright`?\s+directly/i.exec(
+        crossBrowserSection
+      )
+    : null;
+  const documentedPwCount = pwCountMatch ? parseNumberToken(pwCountMatch[1]) : null;
+  if (documentedPwCount !== directPlaywrightSuites.length) {
+    fail(
+      `Test and CI runner docs parity (${integrationRunnerPath}, scripts/*.browser.test.js -> ${agentsDocPath})`,
+      `stale or missing direct Playwright suite count ("${pwCountMatch ? pwCountMatch[0] : "missing"}") in ${agentsDocPath}; live detector in ${integrationRunnerPath} matches ${directPlaywrightSuites.length} suites`
+    );
+    hadFailure = true;
+  }
+
+  // --- Parity Check 5: npm run build-data expansion in docs/DEVELOPMENT.md ---
+  const buildDataRe = /`npm run build-data`\s*\(\s*`([^`]+)`\s*\)/g;
+  const buildDataMatches = [];
+  let bdm;
+  while ((bdm = buildDataRe.exec(devDoc)) !== null) {
+    buildDataMatches.push(bdm[1].trim());
+  }
+  if (buildDataMatches.length === 0) {
+    fail(
+      `Test and CI runner docs parity (${pkgPath} -> ${devDocPath})`,
+      `missing \`npm run build-data\` (\`${buildDataCmd}\`) expansion in ${devDocPath} (live command in ${pkgPath})`
+    );
+    hadFailure = true;
+  } else {
+    for (const expanded of buildDataMatches) {
+      if (expanded !== buildDataCmd) {
+        fail(
+          `Test and CI runner docs parity (${pkgPath} -> ${devDocPath})`,
+          `stale \`npm run build-data\` expansion "${expanded}" in ${devDocPath} contradicts "${buildDataCmd}" in ${pkgPath}`
+        );
+        hadFailure = true;
+      }
+    }
+  }
+
+  if (!hadFailure) {
+    ok(
+      `Test and CI runner docs parity: ${agentsDocPath}, ${testInfraDocPath}, and ${devDocPath} match ${cmsTextLayoutRel} + ${splitTextLayoutSuites.length} split text-layout suites, ${fixedGates.length} FIXED_GATES + HEAVY_FIRST in ${unitRunnerPath}, ${shardCount} CI shards in ${testWorkflowPath}, ${directPlaywrightSuites.length} direct Playwright suites, and build-data in ${pkgPath}`
+    );
+  }
+}
+
+/**
+ * Runs all thirty-five zero-dependency code-to-documentation parity checks.
  *
  * @param {string} root
  * @param {{ ok: Function, fail: Function }} reporters
@@ -8038,6 +8506,7 @@ function runDocParityChecks(root, reporters) {
   checkCmsAndReadmeDocsParity(root, reporters);
   checkWorkerStripeDocsParity(root, reporters);
   checkFrontendModuleAndTestStackParity(root, reporters);
+  checkTestAndCiRunnerDocsParity(root, reporters);
   // workers/wrangler.toml.example was retired in favor of single-source
   // workers/wrangler.toml + repo-hygiene's runWorkerConfigHygiene check.
 }
@@ -8081,5 +8550,6 @@ module.exports = {
   checkCmsAndReadmeDocsParity,
   checkWorkerStripeDocsParity,
   checkFrontendModuleAndTestStackParity,
+  checkTestAndCiRunnerDocsParity,
   runDocParityChecks
 };

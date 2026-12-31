@@ -34,15 +34,15 @@ runs without installing Playwright browsers and still passes.
 - **Unit pool**, `npm test` -> `scripts/run-test.js`, which runs BOTH of:
   - `scripts/run-unit-tests.js`: every `scripts/*.test.js` that is not
     `*.browser.test.js` and not in `FIXED_GATES` (run `node scripts/run-unit-tests.js`
-    for the live suite count), in a parallel worker pool, then six sequential
+    for the live suite count), in a parallel worker pool (with `build-site-data.test.js`
+    and `express-checkout.test.js` scheduled in the parallel `HEAVY_FIRST` worker pool
+    defined in `scripts/run-unit-tests.js`), then four sequential
     `FIXED_GATES` that mutate or rebuild files in place and therefore must not
     race the parallel pool:
     1. `smoke-test.test.js` (spawns `scripts/smoke-test.js`, which runs the live site build),
     2. `m1-compilation-challenger.test.js` (calls `buildSiteData()` in-process),
-    3. `express-checkout.test.js` (mutates `content.json`, `_headers`, and `_redirects` in place while testing `build-security-headers.js`),
-    4. `build-site-data.test.js` (writes temporary draft product/journal files and calls `loadCatalog()`),
-    5. `verify-pdp-metadata.js` (PDP OpenGraph/microdata assertions; run `node scripts/verify-pdp-metadata.js` for the live count), and
-    6. `verify-build-reproducibility.js` (rebuilds the site five times and diffs every generated file).
+    3. `verify-pdp-metadata.js` (PDP OpenGraph/microdata assertions; run `node scripts/verify-pdp-metadata.js` for the live count), and
+    4. `verify-build-reproducibility.js` (rebuilds the site five times and diffs every generated file).
   - `scripts/qa-check.js`: static assertions (run `node scripts/qa-check.js`
     for the live assertion count) covering links, images, JSON-LD, pricing,
     Cloudflare `_headers` and `_redirects` rules, lockfile hygiene, and
@@ -57,8 +57,8 @@ runs without installing Playwright browsers and still passes.
   `scripts/*.browser.test.js` (run `npm run test:integration` for the live
   suite count), each on its own port or an ephemeral
   one, in a worker pool. A suite on the fixed list that has gone missing is a
-  hard failure, not a silent skip. CI runs the pool as three shards
-  (`--shard=N/3`, planned in `scripts/integration-shards.js`); a local run
+  hard failure, not a silent skip. CI runs the pool as 5 shards
+  (`--shard=N/5`, planned in `scripts/integration-shards.js`); a local run
   with no shard runs everything. Every discovered integration suite must have a
   positive entry in `SUITE_SECONDS` in `scripts/integration-shards.js` —
   `scripts/integration-shards.test.js` (part of `npm test`, or standalone via
@@ -98,8 +98,11 @@ runs without installing Playwright browsers and still passes.
   - `scripts/test-m2-ugc-strip.js` (8085), `scripts/security_stress_test.js`
     (8086, XSS payloads under the real site CSP with a positive control that
     proves the policy is enforced), `scripts/reveal-check.js` (8087).
-  - `scripts/text-layout.browser.test.js` (ephemeral port): 20 pages x 6
-    viewports (320-1440px), measuring the line boxes of every heading, button
+  - `scripts/text-layout-narrow.browser.test.js` (320/375/430px, `ORPHAN_BUDGET = 1`)
+    and `scripts/text-layout-wide.browser.test.js` (768/1024/1440px, `ORPHAN_BUDGET = 0`)
+    (ephemeral ports), backed by the shared runner and full 6-viewport sweep CLI
+    `scripts/text-layout-check.js` (invoked directly by `.github/workflows/cms-publish.yml`):
+    20 pages x 6 viewports (320-1440px), measuring the line boxes of every heading, button
     label, form label and accordion summary. Two gates: no string may be
     clipped by its own box (a hard zero, `.btn` is `nowrap` + `overflow:
 hidden`, so an over-long label is cut at both ends rather than wrapped),
@@ -131,7 +134,7 @@ hidden`, so an over-long label is cut at both ends rather than wrapped),
 
 - **CI**, `.github/workflows/test.yml`: runs the zero-install `doc-hygiene`
   gate on every push and PR, plus the `qa` and conditional browser gates
-  (`integration` across 3 shards, `cross-browser`, and the `browser` rollup).
+  (`integration` across 5 shards, `cross-browser`, and the `browser` rollup).
   See [AGENTS.md](AGENTS.md#what-ci-runs) for the full six-job breakdown,
   path filters, and workflow index.
 
@@ -1020,7 +1023,9 @@ criterion for that change.
 matrix, shelf invitations, and rendered-word allowlist, while
 `scripts/search-enrich.test.js` (run `node scripts/search-enrich.test.js`) pins
 the enrichment filters, build-gate parity, and empty
-`QUERY_SIDE_BLOCKED_BY_BUILD_ONLY`. `scripts/text-layout.browser.test.js` is
+`QUERY_SIDE_BLOCKED_BY_BUILD_ONLY`. `scripts/text-layout-check.js` (along with the
+split `scripts/text-layout-narrow.browser.test.js` and
+`scripts/text-layout-wide.browser.test.js` integration suites) is
 green with the note rendering, and the note was measured at 320/375/768px: no
 horizontal overflow, no clipping.
 
