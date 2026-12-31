@@ -53,6 +53,7 @@
         ensureProductDetailsLoaded: ensureDetails
       } = sh,
       cardPrice = sh.cardPriceHTML || priceHTML,
+      stockCap = (p, lbl) => (sh.sizeStockLeft ? sh.sizeStockLeft(p, lbl) : p?.stock),
       tpl = sh.i18nTplAttr || (() => ""),
       tr = sh.i18nTr || ((k, v, fb) => fb),
       ss = () => (typeof sessionStorage != "undefined" ? sessionStorage : 0),
@@ -82,12 +83,20 @@
       return c;
     }
 
+    function pruneCompareIds() {
+      var ids = getCompareIds(),
+        m = getProductMap?.();
+      if (!m || !m.size) return ids;
+      var live = ids.filter((id) => m.has(id));
+      return live.length !== ids.length ? saveCompareIds(live) : ids;
+    }
+
     var isInCompare = (id) => getCompareIds().includes(id),
       clearCompareIds = () => saveCompareIds([]);
 
     function toggleCompareId(id) {
       var s = String(id || "").trim(),
-        ids = getCompareIds(),
+        ids = pruneCompareIds(),
         i = ids.indexOf(s),
         added = false,
         full = false;
@@ -256,7 +265,9 @@
           if (!canBuy(p))
             return '<a class="btn btn-outline btn-sm" href="' + h + '">View Product</a>';
           var chosen = chosenOf(p),
-            va = sh.variantAttrs?.(p) || "";
+            va = sh.variantAttrs?.(p) || "",
+            cap = stockCap(p, chosen || null),
+            sa = typeof cap == "number" && cap > 0 ? ' data-item-max-quantity="' + cap + '"' : "";
           if (chosen && va) {
             va = va.replace(
               /data-item-custom1-value="[^"]*"/,
@@ -276,6 +287,7 @@
             esc(p.category || "") +
             '"' +
             va +
+            sa +
             '>Add to Cart</button><a class="btn btn-outline btn-sm" href="' +
             h +
             '">View</a></div>'
@@ -297,7 +309,7 @@
         lastFull,
         pickedVariants = Object.create(null);
       var prods = () =>
-        getCompareIds()
+        pruneCompareIds()
           .map((id) => getProductMap()?.get(id))
           .filter(Boolean);
       var setLive = (t) =>
@@ -330,7 +342,7 @@
           : cb?.();
       var syncUI = (full) => {
         lastFull = !!full;
-        var ids = getCompareIds(),
+        var ids = pruneCompareIds(),
           cnt = ids.length,
           m = getProductMap();
         qsa(".card-compare-btn").forEach((b) => {
@@ -400,16 +412,16 @@
         );
         bar.hidden = true;
         ensureCss(() => {
-          if (bar && getCompareIds().length > 0) bar.hidden = false;
+          if (bar && pruneCompareIds().length > 0) bar.hidden = false;
         });
       };
       var open = () => {
-        if (prods().length < 2) return;
+        if (prods().length < 2) return void syncUI();
         var ae = doc.activeElement;
         opener = ae && ae !== doc.body && ae !== doc.documentElement ? ae : 0;
         var show = () => {
           var latest = prods();
-          if (latest.length < 2) return;
+          if (latest.length < 2) return void syncUI();
           if (!modal) {
             modal = Object.assign(doc.createElement("dialog"), {
               className: "yl-compare-modal",
@@ -435,11 +447,16 @@
                     el.getAttribute("data-compare-price-for") === pid &&
                     (el.innerHTML = cardPrice(p, val))
                 );
-              qsa(".yl-add-item[data-item-id]", modal).forEach(
-                (b) =>
-                  b.getAttribute("data-item-id") === pid &&
-                  b.setAttribute("data-item-custom1-value", val)
-              );
+              qsa(".yl-add-item[data-item-id]", modal).forEach((b) => {
+                if (b.getAttribute("data-item-id") !== pid) return;
+                b.setAttribute("data-item-custom1-value", val);
+                if (p) {
+                  var cap = stockCap(p, val);
+                  if (typeof cap == "number" && cap > 0)
+                    b.setAttribute("data-item-max-quantity", String(cap));
+                  else b.removeAttribute("data-item-max-quantity");
+                }
+              });
             });
             modal.addEventListener("click", (e) => {
               if (e.target === modal || e.target.closest(".yl-compare-close-btn")) return close();

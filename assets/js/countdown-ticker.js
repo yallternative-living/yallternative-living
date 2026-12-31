@@ -158,13 +158,24 @@
          as what it is. */
       var nextKindWord = nextEvt && nextEvt.kind === "workshop" ? "workshop" : "pop-up";
       var targetTime = picked ? picked.startTime : 0;
+      var countdownIntervalId = null;
 
-      if (!nextEvt) {
+      function renderFallback() {
+        if (countdownIntervalId !== null) {
+          clearInterval(countdownIntervalId);
+          countdownIntervalId = null;
+        }
         if (tickerContainer) {
           var timerEl = byId("heroCountdownTimer");
           if (timerEl) {
             timerEl.textContent =
               "Stay tuned for new confirmed market dates! | Handcrafted in Landrum, SC";
+          }
+          if (typeof tickerContainer.querySelector === "function") {
+            var badgeEl = tickerContainer.querySelector(".ticker-badge");
+            if (badgeEl) {
+              badgeEl.innerHTML = '<span data-i18n="home.nextPopUp">NEXT POP-UP:</span>';
+            }
           }
           if (
             tickerContainer.classList &&
@@ -179,6 +190,10 @@
           bannerContainer.innerHTML = "";
         }
         updateAnnouncementCrowding();
+      }
+
+      if (!nextEvt) {
+        renderFallback();
         return;
       }
       if (bannerContainer) {
@@ -203,7 +218,24 @@
         "background: var(--ink-3); color: var(--paper); border: 1px solid var(--hide); border-radius: var(--radius-md); padding: 1.25rem; margin-bottom: 1.5rem; text-align: left;";
 
       function update() {
-        var rem = targetTime - Date.now();
+        var now = Date.now();
+        var todayStr = todayInEastern();
+        var endMs = nextEvt ? eventEndMs(nextEvt) : null;
+        var isPastEnd =
+          !nextEvt ||
+          String(nextEvt.endDate || nextEvt.date || "").slice(0, 10) < todayStr ||
+          (endMs !== null && !isNaN(endMs) && endMs <= now);
+        if (isPastEnd) {
+          var repicked = pickNextEvent(upcomingList, todayStr, now);
+          nextEvt = repicked ? repicked.event : null;
+          nextKindWord = nextEvt && nextEvt.kind === "workshop" ? "workshop" : "pop-up";
+          targetTime = repicked ? repicked.startTime : 0;
+          if (!nextEvt) {
+            renderFallback();
+            return;
+          }
+        }
+        var rem = targetTime - now;
         var timerEl = tickerContainer ? byId("heroCountdownTimer") : null;
         var iconHtml = nextEvt.emoji
           ? '<span class="ticker-emoji" aria-hidden="true" style="margin-right: 4px;">' +
@@ -329,12 +361,13 @@
       }
 
       update();
+      if (!nextEvt) return;
       /* Minutes are the finest unit shown, so a 30s tick is plenty. This used
          to be a bare 1Hz setInterval, so a timer kept running against
          detached nodes for the life of the tab once the events page re-rendered
          its banner or a soft navigation replaced the hero ticker. Stop as soon
          as neither element is the one still mounted under its id. */
-      var countdownIntervalId = setInterval(function () {
+      countdownIntervalId = setInterval(function () {
         var tickerMounted = !!tickerContainer && byId("yl-countdown-ticker") === tickerContainer;
         var bannerMounted = !!bannerContainer && byId("eventsCountdownBanner") === bannerContainer;
         if (!tickerMounted && !bannerMounted) {

@@ -29,6 +29,11 @@ const fs = require("fs");
 const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
+const {
+  applyPuppeteerMobileViewport,
+  measureHorizontalOverflow,
+  inspectTouchControls
+} = require("./lib/mobile-viewport.js");
 
 const ROOT = path.resolve(__dirname, "..");
 
@@ -138,6 +143,9 @@ const ORDERS = {
 async function pageWith(browser, base, scenario) {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
+  if (scenario && scenario.mobile) {
+    await applyPuppeteerMobileViewport(page, scenario.mobile === true ? "iphone" : scenario.mobile);
+  }
   const seen = {
     link: [],
     list: [],
@@ -4828,6 +4836,533 @@ async function main() {
       printScenario.pageErrors.join(" | ")
     );
     await printScenario.context.close();
+
+    /* ---------------------------------------------------------------- mobile */
+    console.log("\nScenario 15: mobile interactive orders flows (375x667 & 390x844)");
+
+    // 15A. Mobile 375x667 magic-link request form
+    const mobileMagic = await pageWith(browser, base, { mobile: "se" });
+    await mobileMagic.page.goto(`${base}/orders.html`, { waitUntil: "networkidle2" });
+    await waitFor(mobileMagic.page, () => {
+      const btn = document.querySelector('#ordersRequestForm button[type="submit"]');
+      return !!(btn && !btn.disabled);
+    });
+    const magicOverflowBefore = await measureHorizontalOverflow(mobileMagic.page);
+    check(
+      "[mobile 375x667] magic-link page has zero horizontal overflow before submit",
+      !magicOverflowBefore.hasOverflow,
+      JSON.stringify(magicOverflowBefore)
+    );
+    const magicTouch = await inspectTouchControls(
+      mobileMagic.page,
+      ["#ordersEmailInput", '#ordersRequestForm button[type="submit"]'],
+      { minHeight: 36, minWidth: 44 }
+    );
+    check(
+      "[mobile 375x667] magic-link input and submit button fit viewport with usable touch targets",
+      magicTouch.ok,
+      JSON.stringify(magicTouch.results)
+    );
+    await mobileMagic.page.type("#ordersEmailInput", "mobile-shopper@example.com");
+    await mobileMagic.page.click('#ordersRequestForm button[type="submit"]');
+    const magicConfirmed = await waitFor(mobileMagic.page, () => {
+      const confirm = document.getElementById("ordersRequestConfirm");
+      return !!(confirm && !confirm.hidden);
+    });
+    const magicOverflowAfter = await measureHorizontalOverflow(mobileMagic.page);
+    check(
+      "[mobile 375x667] magic-link submit POSTs /api/orders/request-link and shows confirmation with zero overflow",
+      Boolean(magicConfirmed) &&
+        mobileMagic.seen.link.length === 1 &&
+        !magicOverflowAfter.hasOverflow &&
+        mobileMagic.pageErrors.length === 0,
+      JSON.stringify({
+        magicConfirmed,
+        links: mobileMagic.seen.link,
+        magicOverflowAfter,
+        pageErrors: mobileMagic.pageErrors
+      })
+    );
+    await mobileMagic.context.close();
+
+    // 15B. Mobile 390x844 authenticated order management flows:
+    // claim drawer, cancel/address change request, inline gift-card edit & resend,
+    // reward vault redemption, email preferences, and reorder-to-cart drawer.
+    let mobileLoyaltyState = {
+      balance: 140,
+      threshold: 100,
+      rewardCents: 500,
+      pointsToReward: 0,
+      canRedeem: true,
+      entries: [
+        {
+          id: "loy_mob_1",
+          points: 140,
+          reason: "order",
+          orderId: "cs_test_mobile_flow",
+          createdAt: Date.UTC(2026, 11, 20)
+        }
+      ],
+      rewards: [
+        {
+          id: "rw_mob_1",
+          code: "ALT5-MOB0",
+          amountCents: 500,
+          pointsSpent: 100,
+          expiresAt: Math.floor(Date.now() / 1000) + 90 * 86400,
+          status: "active",
+          createdAt: 1760500000
+        }
+      ]
+    };
+    const mobileAfterRedeemLoyalty = {
+      balance: 40,
+      threshold: 100,
+      rewardCents: 500,
+      pointsToReward: 60,
+      canRedeem: false,
+      entries: [
+        {
+          id: "loy_mob_2",
+          points: -100,
+          reason: "redemption",
+          orderId: null,
+          createdAt: Date.now()
+        },
+        ...mobileLoyaltyState.entries
+      ],
+      rewards: [
+        {
+          id: "rw_mob_2",
+          code: "ALT5-MOB1",
+          amountCents: 500,
+          pointsSpent: 100,
+          expiresAt: Math.floor(Date.now() / 1000) + 90 * 86400,
+          status: "active",
+          createdAt: Math.floor(Date.now() / 1000)
+        },
+        ...mobileLoyaltyState.rewards
+      ]
+    };
+    const mobileOrdersPayload = {
+      orders: [
+        {
+          sessionId: "cs_test_mobile_flow",
+          placedAt: 1760500000,
+          amountTotalCents: 8750,
+          currency: "usd",
+          status: "processing",
+          trackingUrl: "",
+          items: [
+            {
+              name: `${variantProduct.name} (${liveOption.label})`,
+              quantity: 1,
+              unitCents: Math.round(variantProduct.price * 100),
+              productId: variantProduct.id,
+              variant: liveOption.label,
+              kind: "product",
+              reorderable: true
+            },
+            {
+              name: plainProduct.name,
+              quantity: 1,
+              unitCents: Math.round(plainProduct.price * 100),
+              productId: plainProduct.id,
+              variant: "",
+              kind: "product",
+              reorderable: true
+            }
+          ],
+          giftCardDeliveries: [
+            {
+              sessionId: "cs_test_mobile_flow",
+              unitKey: "m-0",
+              recipientEmail: "scheduled.mobile@example.com",
+              senderName: "Riley",
+              personalMessage: "Enjoy!",
+              amountCents: 5000,
+              deliverOn: "2027-02-14",
+              deliverAt: 1802613600,
+              status: "scheduled",
+              sentAt: 0,
+              resendCount: 0,
+              lastResentAt: 0,
+              attempts: 0,
+              resendsRemaining: 5,
+              canResend: true
+            },
+            {
+              sessionId: "cs_test_mobile_flow",
+              unitKey: "m-1",
+              recipientEmail: "sent.mobile@example.com",
+              senderName: "Riley",
+              personalMessage: "Already sent",
+              amountCents: 2500,
+              deliverOn: "",
+              deliverAt: 0,
+              status: "sent",
+              sentAt: 1760500100,
+              resendCount: 0,
+              lastResentAt: 0,
+              attempts: 1,
+              resendsRemaining: 5,
+              canResend: true
+            }
+          ]
+        }
+      ],
+      loyalty: mobileLoyaltyState,
+      emailPreferences: {
+        bounced: false,
+        manualSuppressed: false,
+        topics: { lifecycle: true, restock: false, market: false, birthday: false }
+      },
+      claims: [],
+      changeRequests: [],
+      claimToken: "v1.mobile-claim.sig",
+      sessionToken: "v1.mobile-session.sig"
+    };
+
+    const mobileFlow = await pageWith(browser, base, {
+      mobile: "iphone",
+      list: () => ({
+        status: 200,
+        body: { ...mobileOrdersPayload, loyalty: mobileLoyaltyState }
+      }),
+      claims: {
+        status: 200,
+        body: {
+          ok: true,
+          reference: "YL-RC-MOB-1001",
+          emailed: true,
+          claim: {
+            id: "YL-RC-MOB-1001",
+            sessionId: "cs_test_mobile_flow",
+            claimType: "exchange",
+            resolution: "exchange",
+            items: [{ name: plainProduct.name, quantity: 1 }],
+            photoCount: 0,
+            status: "submitted"
+          }
+        }
+      },
+      changeRequest: ({ body }) => {
+        const parsed = JSON.parse(body || "{}");
+        return {
+          status: 201,
+          body: {
+            ok: true,
+            reference: "YL-CR-MOB-2002",
+            emailed: true,
+            changeRequest: {
+              id: "YL-CR-MOB-2002",
+              sessionId: parsed.session_id,
+              requestType: parsed.request_type,
+              status: "pending",
+              createdAt: 1760600000
+            }
+          }
+        };
+      },
+      giftCardUpdate: ({ body }) => {
+        const parsed = JSON.parse(body || "{}");
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            delivery: {
+              sessionId: parsed.session_id,
+              unitKey: parsed.unit_key,
+              recipientEmail: parsed.recipient_email,
+              senderName: "Riley",
+              personalMessage: parsed.personal_message || "",
+              amountCents: 5000,
+              deliverOn: parsed.deliver_on || "2027-02-14",
+              deliverAt: 1802613600,
+              status: "scheduled",
+              sentAt: 0,
+              resendCount: 0,
+              lastResentAt: 0,
+              attempts: 0,
+              resendsRemaining: 5,
+              canResend: true
+            }
+          }
+        };
+      },
+      giftCardResend: () => ({
+        status: 200,
+        body: {
+          ok: true,
+          action: "resent",
+          delivery: {
+            sessionId: "cs_test_mobile_flow",
+            unitKey: "m-1",
+            recipientEmail: "sent.mobile@example.com",
+            senderName: "Riley",
+            personalMessage: "Already sent",
+            amountCents: 2500,
+            deliverOn: "",
+            deliverAt: 0,
+            status: "sent",
+            sentAt: 1760500100,
+            resendCount: 1,
+            lastResentAt: Math.floor(Date.now() / 1000),
+            attempts: 2,
+            resendsRemaining: 4,
+            canResend: true
+          }
+        }
+      }),
+      loyaltyBalance: () => ({ status: 200, body: mobileLoyaltyState }),
+      loyaltyRedeem: () => {
+        mobileLoyaltyState = mobileAfterRedeemLoyalty;
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            reward: mobileAfterRedeemLoyalty.rewards[0],
+            promo: {
+              valid: true,
+              code: "ALT5-MOB1",
+              kind: "amount",
+              amountOffCents: 500,
+              minimumAmountCents: 0,
+              firstTimeOnly: false
+            },
+            loyalty: mobileAfterRedeemLoyalty
+          }
+        };
+      }
+    });
+
+    await mobileFlow.page.goto(`${base}/orders.html?token=v1.mobile-flow.sig`, {
+      waitUntil: "networkidle2"
+    });
+    await waitFor(
+      mobileFlow.page,
+      () =>
+        !!document.querySelector(".orders-claim-btn") &&
+        !!document.querySelector(".orders-change-btn") &&
+        !!document.querySelector(".orders-loyalty-redeem-btn") &&
+        !!document.querySelector(".orders-email-prefs-save")
+    );
+
+    const listOverflow = await measureHorizontalOverflow(mobileFlow.page);
+    check(
+      "[mobile 390x844] authenticated order history has zero horizontal overflow",
+      !listOverflow.hasOverflow,
+      JSON.stringify(listOverflow)
+    );
+    const listTouch = await inspectTouchControls(
+      mobileFlow.page,
+      [
+        ".orders-reorder-btn",
+        ".orders-claim-btn",
+        ".orders-change-btn",
+        ".orders-loyalty-redeem-btn",
+        ".orders-email-prefs-save"
+      ],
+      { minHeight: 36, minWidth: 44 }
+    );
+    check(
+      "[mobile 390x844] order card, loyalty redeem, and email preference controls meet touch/fit checks",
+      listTouch.ok,
+      JSON.stringify(listTouch.results)
+    );
+
+    // 1) Order claim drawer on mobile
+    await mobileFlow.page.click(".orders-claim-btn");
+    await waitFor(mobileFlow.page, () => {
+      const dlg = document.getElementById("ordersClaimDialog");
+      return !!(dlg && dlg.open);
+    });
+    const claimOverflow = await measureHorizontalOverflow(mobileFlow.page);
+    const claimTouch = await inspectTouchControls(
+      mobileFlow.page,
+      ["#ordersClaimType", "#ordersClaimSubmitBtn"],
+      { minHeight: 36, minWidth: 44 }
+    );
+    check(
+      "[mobile 390x844] claim drawer opens with zero overflow and usable touch controls",
+      !claimOverflow.hasOverflow && claimTouch.ok,
+      JSON.stringify({ claimOverflow, claimTouch: claimTouch.results })
+    );
+    await mobileFlow.page.select("#ordersClaimType", "exchange");
+    await mobileFlow.page.click('#ordersClaimItems input[type="checkbox"]');
+    await mobileFlow.page.click("#ordersClaimSubmitBtn");
+    await waitFor(mobileFlow.page, () => {
+      const dlg = document.getElementById("ordersClaimDialog");
+      const status = document.getElementById("ordersClaimStatus");
+      return Boolean((dlg && !dlg.open) || (status && /YL-RC-MOB-1001/i.test(status.textContent)));
+    });
+    await mobileFlow.page.evaluate(() => {
+      const dlg = document.getElementById("ordersClaimDialog");
+      if (dlg && dlg.open) dlg.close();
+    });
+    check(
+      "[mobile 390x844] claim drawer submits POST /api/orders/claims",
+      mobileFlow.seen.claims.length === 1,
+      JSON.stringify(mobileFlow.seen.claims)
+    );
+
+    // 2) Cancel & address change request dialog on mobile
+    await mobileFlow.page.click(".orders-change-btn");
+    await waitFor(mobileFlow.page, () => {
+      const dlg = document.getElementById("ordersChangeDialog");
+      return !!(dlg && dlg.open);
+    });
+    await mobileFlow.page.select("#ordersChangeType", "edit_address");
+    const changeOverflow = await measureHorizontalOverflow(mobileFlow.page);
+    const changeTouch = await inspectTouchControls(
+      mobileFlow.page,
+      [
+        "#ordersChangeAddrName",
+        "#ordersChangeAddrLine1",
+        "#ordersChangeAddrZip",
+        "#ordersChangeSubmitBtn"
+      ],
+      { minHeight: 36, minWidth: 44 }
+    );
+    check(
+      "[mobile 390x844] change-request address form has zero overflow and usable touch controls",
+      !changeOverflow.hasOverflow && changeTouch.ok,
+      JSON.stringify({ changeOverflow, changeTouch: changeTouch.results })
+    );
+    await mobileFlow.page.type("#ordersChangeAddrName", "Riley Mobile");
+    await mobileFlow.page.type("#ordersChangeAddrLine1", "789 Porch Ln");
+    await mobileFlow.page.type("#ordersChangeAddrCity", "Landrum");
+    await mobileFlow.page.select("#ordersChangeAddrState", "SC");
+    await mobileFlow.page.type("#ordersChangeAddrZip", "29356");
+    await mobileFlow.page.click("#ordersChangeSubmitBtn");
+    await waitFor(mobileFlow.page, () => {
+      const dlg = document.getElementById("ordersChangeDialog");
+      const status = document.getElementById("ordersChangeStatus");
+      return Boolean((dlg && !dlg.open) || (status && /YL-CR-MOB-2002/i.test(status.textContent)));
+    });
+    await mobileFlow.page.evaluate(() => {
+      const dlg = document.getElementById("ordersChangeDialog");
+      if (dlg && dlg.open) dlg.close();
+    });
+    check(
+      "[mobile 390x844] change-request dialog submits edit_address to POST /api/orders/change-request",
+      mobileFlow.seen.changeRequests.length === 1 &&
+        JSON.parse(mobileFlow.seen.changeRequests[0].body).request_type === "edit_address",
+      JSON.stringify(mobileFlow.seen.changeRequests)
+    );
+
+    // 3) Inline gift-card edit and resend on mobile
+    await mobileFlow.page.click('.orders-gift-card-row[data-unit-key="m-0"] .orders-gift-edit-btn');
+    const gcEditOverflow = await measureHorizontalOverflow(mobileFlow.page);
+    const gcEditTouch = await inspectTouchControls(
+      mobileFlow.page,
+      [
+        '.orders-gift-card-row[data-unit-key="m-0"] .orders-gift-edit-form input[type="email"]',
+        '.orders-gift-card-row[data-unit-key="m-0"] .orders-gift-edit-form button[type="submit"]'
+      ],
+      { minHeight: 36, minWidth: 44 }
+    );
+    check(
+      "[mobile 390x844] inline gift-card editor has zero overflow and usable touch controls",
+      !gcEditOverflow.hasOverflow && gcEditTouch.ok,
+      JSON.stringify({ gcEditOverflow, gcEditTouch: gcEditTouch.results })
+    );
+    await mobileFlow.page.evaluate(() => {
+      const form = document.querySelector(
+        '.orders-gift-card-row[data-unit-key="m-0"] .orders-gift-edit-form'
+      );
+      form.querySelector('input[type="email"]').value = "updated.mobile@example.com";
+      form.querySelector("textarea").value = "Updated mobile gift note!";
+    });
+    await mobileFlow.page.click(
+      '.orders-gift-card-row[data-unit-key="m-0"] .orders-gift-edit-form button[type="submit"]'
+    );
+    await waitFor(mobileFlow.page, () => {
+      const form = document.querySelector(
+        '.orders-gift-card-row[data-unit-key="m-0"] .orders-gift-edit-form'
+      );
+      return Boolean(form && form.hidden);
+    });
+    check(
+      "[mobile 390x844] inline gift-card editor saves via POST /api/orders/gift-card-update",
+      mobileFlow.seen.giftCardUpdates.length === 1 &&
+        JSON.parse(mobileFlow.seen.giftCardUpdates[0].body).recipient_email ===
+          "updated.mobile@example.com",
+      JSON.stringify(mobileFlow.seen.giftCardUpdates)
+    );
+
+    await mobileFlow.page.click(
+      '.orders-gift-card-row[data-unit-key="m-1"] .orders-gift-resend-btn'
+    );
+    await waitFor(mobileFlow.page, () => {
+      const row = document.querySelector('.orders-gift-card-row[data-unit-key="m-1"]');
+      return Boolean(row && /resent|4 remaining/i.test(row.textContent));
+    });
+    check(
+      "[mobile 390x844] gift-card resend button posts to /api/orders/gift-card-resend",
+      mobileFlow.seen.giftCardResends.length === 1,
+      JSON.stringify(mobileFlow.seen.giftCardResends)
+    );
+
+    // 4) Reward vault redemption on mobile
+    await mobileFlow.page.click(".orders-loyalty-redeem-btn");
+    const mobileVaultRedeemed = await waitFor(mobileFlow.page, () => {
+      const codes = Array.from(document.querySelectorAll(".orders-loyalty-code")).map((el) =>
+        el.textContent.trim()
+      );
+      return codes.includes("ALT5-MOB1");
+    });
+    const vaultOverflow = await measureHorizontalOverflow(mobileFlow.page);
+    check(
+      "[mobile 390x844] reward vault redemption posts /api/loyalty/redeem and updates vault with zero overflow",
+      Boolean(mobileVaultRedeemed) &&
+        mobileFlow.seen.loyaltyRedeem.length === 1 &&
+        !vaultOverflow.hasOverflow,
+      JSON.stringify({ mobileVaultRedeemed, vaultOverflow, seen: mobileFlow.seen.loyaltyRedeem })
+    );
+
+    // 5) Email preferences save on mobile
+    await mobileFlow.page.click('.orders-email-prefs input[data-topic="restock"]');
+    await mobileFlow.page.click(".orders-email-prefs-save");
+    const mobilePrefsSaved = await waitFor(mobileFlow.page, () => {
+      const el = document.querySelector(".orders-email-prefs-status");
+      return Boolean(el && /Preferences saved/i.test(el.textContent));
+    });
+    const prefsOverflow = await measureHorizontalOverflow(mobileFlow.page);
+    check(
+      "[mobile 390x844] email preferences save posts /api/orders/email-preferences with zero overflow",
+      Boolean(mobilePrefsSaved) &&
+        mobileFlow.seen.emailPreferences.length === 1 &&
+        !prefsOverflow.hasOverflow,
+      JSON.stringify({ mobilePrefsSaved, prefsOverflow, seen: mobileFlow.seen.emailPreferences })
+    );
+
+    // 6) Reorder-to-cart drawer on mobile
+    await mobileFlow.page.click(".orders-card:first-child .orders-reorder-btn");
+    const mobileCartReady = await waitFor(mobileFlow.page, () => {
+      const d = document.getElementById("yl-cart-drawer");
+      const open =
+        !!d &&
+        (d.matches(":popover-open") ||
+          d.getAttribute("data-open") === "true" ||
+          d.classList.contains("open"));
+      return Boolean(open && window.YLCart && window.YLCart.items().length === 2);
+    });
+    const reorderOverflow = await measureHorizontalOverflow(mobileFlow.page);
+    check(
+      "[mobile 390x844] reorder populates cart and opens cart drawer with zero horizontal overflow",
+      Boolean(mobileCartReady) && !reorderOverflow.hasOverflow,
+      JSON.stringify({ mobileCartReady, reorderOverflow })
+    );
+    if (process.env.SAVE_SCREENSHOTS === "1") {
+      await mobileFlow.page.screenshot({ path: "/tmp/orders-mobile-reorder-drawer.png" });
+    }
+    check(
+      "[mobile 390x844] no uncaught page errors across interactive mobile orders flows",
+      mobileFlow.pageErrors.length === 0,
+      mobileFlow.pageErrors.join(" | ")
+    );
+    await mobileFlow.context.close();
   } finally {
     await browser.close();
     server.close();

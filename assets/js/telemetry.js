@@ -337,7 +337,7 @@
           }
         });
         obs.observe(opts);
-        observers.push(obs);
+        observers.push({ observer: obs, handler: handler });
       } catch {
         /* browser rejected entryType/options */
       }
@@ -510,8 +510,27 @@
       state.reported = true;
       for (var i = 0; i < observers.length; i++) {
         try {
-          if (typeof observers[i].takeRecords === "function") observers[i].takeRecords();
-          observers[i].disconnect();
+          var item = observers[i];
+          var obs = item && item.observer;
+          if (obs && typeof obs.takeRecords === "function") {
+            var records = obs.takeRecords();
+            if (
+              records &&
+              typeof records.length === "number" &&
+              typeof item.handler === "function"
+            ) {
+              for (var j = 0; j < records.length; j++) {
+                try {
+                  item.handler(records[j]);
+                } catch {
+                  /* never throw from observer record flush */
+                }
+              }
+            }
+          }
+          if (obs && typeof obs.disconnect === "function") {
+            obs.disconnect();
+          }
         } catch {
           /* ignore */
         }
@@ -834,6 +853,17 @@
               },
               { once: true }
             );
+            existing.addEventListener(
+              "error",
+              function () {
+                scriptPromise = null;
+                if (existing.parentNode && typeof existing.parentNode.removeChild === "function") {
+                  existing.parentNode.removeChild(existing);
+                }
+                resolve(null);
+              },
+              { once: true }
+            );
             return;
           }
           var s = doc.createElement("script");
@@ -851,6 +881,9 @@
             "error",
             function () {
               scriptPromise = null;
+              if (s.parentNode && typeof s.parentNode.removeChild === "function") {
+                s.parentNode.removeChild(s);
+              }
               resolve(null);
             },
             { once: true }
@@ -880,6 +913,8 @@
         return;
       }
       var action = resolveTurnstileAction(targetForm) || resolveTurnstileAction(container);
+      targetForm._ylTurnstileFailed = false;
+      delete targetForm._ylTurnstileFailedAt;
       if (targetForm.setAttribute) {
         targetForm.setAttribute("data-yl-turnstile-rendered", "1");
       }

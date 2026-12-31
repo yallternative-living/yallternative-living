@@ -336,25 +336,61 @@
       if (referralCardEl) referralCardEl.hidden = true;
     }
 
+    var referralCopyResetTimer = null;
+
     function copyReferralText(text, btn, defaultLabel) {
       if (!text) return;
-      var finish = function () {
-        var labelSpan = btn ? btn.querySelector(".copy-text") || btn.querySelector("span") : null;
-        if (labelSpan) labelSpan.textContent = "Copied!";
-        if (referralCopyStatusEl) referralCopyStatusEl.textContent = "Referral link copied.";
-        if (typeof window.setTimeout === "function") {
-          window.setTimeout(function () {
-            if (labelSpan) labelSpan.textContent = defaultLabel;
-          }, 1800);
+      var labelSpan = btn ? btn.querySelector(".copy-text") || btn.querySelector("span") : null;
+      var showResult = function (label, announcement) {
+        if (labelSpan) {
+          labelSpan.textContent = label;
+          if (referralCopyResetTimer !== null) {
+            if (typeof window.clearTimeout === "function") {
+              window.clearTimeout(referralCopyResetTimer);
+            } else if (typeof clearTimeout === "function") {
+              clearTimeout(referralCopyResetTimer);
+            }
+            referralCopyResetTimer = null;
+          }
+          if (typeof window.setTimeout === "function") {
+            referralCopyResetTimer = window.setTimeout(function () {
+              referralCopyResetTimer = null;
+              labelSpan.textContent = defaultLabel;
+            }, 2500);
+          }
         }
+        if (referralCopyStatusEl) referralCopyStatusEl.textContent = announcement;
       };
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-        navigator.clipboard.writeText(text).then(finish, finish);
-      } else {
-        if (referralLinkInputEl && typeof referralLinkInputEl.select === "function") {
-          referralLinkInputEl.select();
+      var selectFallback = function () {
+        if (referralLinkInputEl) {
+          try {
+            if (typeof referralLinkInputEl.focus === "function") referralLinkInputEl.focus();
+            if (typeof referralLinkInputEl.select === "function") referralLinkInputEl.select();
+            if (typeof referralLinkInputEl.setSelectionRange === "function") {
+              referralLinkInputEl.setSelectionRange(0, referralLinkInputEl.value.length);
+            }
+          } catch {
+            /* selection API unavailable: the link is still visible in the input */
+          }
         }
-        finish();
+        showResult(
+          "Select & copy",
+          "Copying is not available here. Your referral link is selected; copy it by hand."
+        );
+      };
+      if (
+        typeof navigator !== "undefined" &&
+        navigator.clipboard &&
+        typeof navigator.clipboard.writeText === "function"
+      ) {
+        navigator.clipboard
+          .writeText(text)
+          .then(function () {
+            showResult("Copied!", "Referral link copied.");
+          })
+          .catch(selectFallback);
+      } else {
+        selectFallback();
       }
     }
 
@@ -418,6 +454,8 @@
     }
 
     var confirmedState = null;
+    var orderConfirmed = false;
+    var summaryPending = false;
 
     function renderLoyaltyEarned(loyaltyCfg, earnedPts) {
       if (!loyaltyRowEl) return;
@@ -842,6 +880,8 @@
     /* Reached when the Worker cannot vouch for the session: no total, no
        "paid" wording, and a pointer at the two records that do exist. */
     function showUnconfirmed(unreachable) {
+      if (orderConfirmed || confirmedState) return;
+      summaryPending = false;
       if (eyebrowEl) eyebrowEl.textContent = "Order Confirmation";
       if (badgeWrapEl) badgeWrapEl.hidden = true;
       if (cardEl) {
@@ -880,6 +920,23 @@
        person's address, right under the sentence. Built once, with DOM
        calls only. */
     var retryWrap = null;
+    function setRetryBusy(isBusy) {
+      if (!retryWrap) return;
+      var btn = retryWrap.querySelector ? retryWrap.querySelector("button") : null;
+      if (!btn) return;
+      if (isBusy) {
+        if (typeof btn.setAttribute === "function") {
+          btn.setAttribute("aria-busy", "true");
+          btn.setAttribute("aria-disabled", "true");
+        }
+      } else {
+        if (typeof btn.removeAttribute === "function") {
+          btn.removeAttribute("aria-busy");
+          btn.removeAttribute("aria-disabled");
+        }
+        btn.disabled = false;
+      }
+    }
     function showRetry() {
       if (!ledeEl || !ledeEl.parentNode || typeof document.createElement !== "function") return;
       if (!retryWrap) {
@@ -891,6 +948,15 @@
         again.id = "thankYouCheckAgain";
         again.textContent = "Check again";
         again.addEventListener("click", function () {
+          if (
+            (typeof again.getAttribute === "function" &&
+              again.getAttribute("aria-disabled") === "true") ||
+            summaryPending ||
+            orderConfirmed ||
+            confirmedState
+          ) {
+            return;
+          }
           if (typeof retryOrderSummary === "function") retryOrderSummary();
         });
         var mail = document.createElement("a");
@@ -910,6 +976,7 @@
         ledeEl.parentNode.insertBefore(retryWrap, ledeEl.nextSibling);
       }
       retryWrap.hidden = false;
+      setRetryBusy(false);
     }
     var retryOrderSummary = null;
     /* While the Worker has not answered, the page must not say "your order
@@ -928,9 +995,11 @@
       if (timelineEl) timelineEl.hidden = true;
       hidePickupCard();
       hideReferralCard();
-      /* Hidden only when focus is elsewhere: hiding the button someone just
-         pressed dropped keyboard focus to <body>. */
+      /* Hidden only when focus is elsewhere: hiding or natively disabling the
+         button someone just pressed drops keyboard focus to <body>. Keep focus
+         intact and mark the button busy/aria-disabled instead. */
       if (retryWrap) {
+        setRetryBusy(true);
         var pressed = retryWrap.querySelector ? retryWrap.querySelector("button") : null;
         if (!pressed || document.activeElement !== pressed) retryWrap.hidden = true;
       }
@@ -1000,29 +1069,90 @@
            retried; an answer about the session (any other 4xx, or a body
            that says it is not paid) is not. */
       var RETRY_DELAYS_MS = [1500, 4000, 8000];
-      var askAgain = function (attempt) {
-        if (attempt >= RETRY_DELAYS_MS.length || typeof window.setTimeout !== "function") {
+      var summaryGeneration = 0;
+      var activeSummaryController = null;
+      var retryTimer = null;
+
+      var clearRetryTimer = function () {
+        if (retryTimer !== null && retryTimer !== undefined) {
+          if (typeof window.clearTimeout === "function") {
+            window.clearTimeout(retryTimer);
+          } else if (typeof clearTimeout === "function") {
+            clearTimeout(retryTimer);
+          }
+          retryTimer = null;
+        }
+      };
+
+      var cancelPendingSummary = function () {
+        clearRetryTimer();
+        if (activeSummaryController) {
+          var toAbort = activeSummaryController;
+          activeSummaryController = null;
+          try {
+            toAbort.abort();
+          } catch {
+            /* AbortController already aborted or unavailable */
+          }
+        }
+      };
+
+      var askAgain = function (attempt, token) {
+        if (
+          token !== summaryGeneration ||
+          orderConfirmed ||
+          confirmedState ||
+          attempt >= RETRY_DELAYS_MS.length ||
+          typeof window.setTimeout !== "function"
+        ) {
           return false;
         }
-        window.setTimeout(function () {
-          askForSummary(attempt + 1);
+        clearRetryTimer();
+        retryTimer = window.setTimeout(function () {
+          retryTimer = null;
+          if (token !== summaryGeneration || orderConfirmed || confirmedState) return;
+          askForSummary(attempt + 1, token);
         }, RETRY_DELAYS_MS[attempt]);
         return true;
       };
-      var askForSummary = function (attempt) {
+      var askForSummary = function (attempt, token) {
+        if (token !== summaryGeneration || orderConfirmed || confirmedState) return;
+        cancelPendingSummary();
+        var controller = typeof AbortController === "function" ? new AbortController() : null;
+        activeSummaryController = controller;
         /* An answer that never comes is a failure too: without this the
              page said "One moment" for as long as it was open. */
         var limit =
           typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
             ? AbortSignal.timeout(10000)
             : undefined;
+        var signal;
+        if (controller && limit) {
+          if (typeof AbortSignal.any === "function") {
+            signal = AbortSignal.any([controller.signal, limit]);
+          } else {
+            limit.addEventListener(
+              "abort",
+              function () {
+                controller.abort(limit.reason);
+              },
+              { once: true }
+            );
+            signal = controller.signal;
+          }
+        } else if (controller) {
+          signal = controller.signal;
+        } else {
+          signal = limit;
+        }
         fetch("/api/order-summary", {
           method: "POST",
-          signal: limit,
+          signal: signal,
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ sessionId: sessionId })
         })
           .then(function (res) {
+            if (token !== summaryGeneration || orderConfirmed || confirmedState) return undefined;
             if (res.ok) return res.json();
             if (res.status === 429 || res.status >= 500) {
               var busy = new Error("order-summary busy");
@@ -1032,6 +1162,8 @@
             return null;
           })
           .then(function (summary) {
+            if (token !== summaryGeneration || orderConfirmed || confirmedState) return;
+            if (activeSummaryController === controller) activeSummaryController = null;
             if (!summary || summary.found !== true) return showUnconfirmed();
             var paid =
               summary.paymentStatus === "paid" || summary.paymentStatus === "no_payment_required";
@@ -1040,6 +1172,10 @@
             if (!isFinite(summary.amountTotalCents) || summary.amountTotalCents < 0) {
               return showUnconfirmed();
             }
+
+            orderConfirmed = true;
+            summaryPending = false;
+            cancelPendingSummary();
 
             if (eyebrowEl) eyebrowEl.textContent = "Order Confirmed \u00b7 Receipt Issued";
             if (badgeText) badgeText.textContent = "Payment Received";
@@ -1217,21 +1353,33 @@
             }
           })
           .catch(function () {
+            if (token !== summaryGeneration || orderConfirmed || confirmedState) return;
+            if (activeSummaryController === controller) activeSummaryController = null;
+            var timedOut = !!limit && limit.aborted;
+            if (controller && controller.signal.aborted && !timedOut) return;
             /* A rejected fetch (offline, dropped connection) or a busy
                  service. The card stays on "Confirming payment..." while
                  another attempt is scheduled. One that timed out has used up
                  its patience: it gets one more try, not three. */
-            var timedOut = !!limit && limit.aborted;
-            if (!askAgain(timedOut ? attempt + 2 : attempt)) showUnconfirmed(true);
+            if (!askAgain(timedOut ? attempt + 2 : attempt, token)) showUnconfirmed(true);
           });
       };
       retryOrderSummary = function () {
+        if (summaryPending || orderConfirmed || confirmedState) return;
+        cancelPendingSummary();
+        summaryGeneration += 1;
+        var token = summaryGeneration;
+        summaryPending = true;
         showPending();
-        askForSummary(0);
+        askForSummary(0, token);
       };
       try {
-        askForSummary(0);
+        summaryGeneration += 1;
+        var initialToken = summaryGeneration;
+        summaryPending = true;
+        askForSummary(0, initialToken);
       } catch {
+        summaryPending = false;
         /* Fallback remains the initial URL amount hint */
       }
 
