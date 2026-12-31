@@ -512,6 +512,108 @@ const giftPayload3 = cart.toCheckoutPayload(
 eq(giftPayload3.isGiftOrder, undefined, "toCheckoutPayload omits isGiftOrder when false");
 eq(giftPayload3.giftMessage, undefined, "toCheckoutPayload omits giftMessage when not a gift");
 
+// Non-gift order note serialization, clamping, whitespace/digital omission, and coexistence
+const orderNotePayload = cart.toCheckoutPayload(
+  [{ id: "lavender-soak", qty: 1 }],
+  null,
+  null,
+  false,
+  "",
+  null,
+  null,
+  null,
+  "  Leave on side porch behind the fern  "
+);
+eq(orderNotePayload.isGiftOrder, undefined, "orderNote does not set isGiftOrder");
+eq(orderNotePayload.hidePrices, undefined, "orderNote does not set hidePrices");
+eq(
+  orderNotePayload.orderNote,
+  "Leave on side porch behind the fern",
+  "toCheckoutPayload includes trimmed orderNote for non-gift physical order"
+);
+eq(
+  orderNotePayload.order_note,
+  "Leave on side porch behind the fern",
+  "toCheckoutPayload includes order_note snake_case"
+);
+
+const longOrderNotePayload = cart.toCheckoutPayload(
+  [{ id: "lavender-soak", qty: 1 }],
+  null,
+  null,
+  false,
+  "",
+  null,
+  null,
+  null,
+  "N".repeat(600)
+);
+eq(
+  longOrderNotePayload.orderNote.length,
+  500,
+  "toCheckoutPayload clamps orderNote to 500 characters"
+);
+eq(
+  longOrderNotePayload.order_note.length,
+  500,
+  "toCheckoutPayload clamps order_note to 500 characters"
+);
+
+const emptyOrderNotePayload = cart.toCheckoutPayload(
+  [{ id: "lavender-soak", qty: 1 }],
+  null,
+  null,
+  false,
+  "",
+  null,
+  null,
+  null,
+  "   \n\t  "
+);
+eq(emptyOrderNotePayload.orderNote, undefined, "toCheckoutPayload omits whitespace-only orderNote");
+eq(
+  emptyOrderNotePayload.order_note,
+  undefined,
+  "toCheckoutPayload omits whitespace-only order_note"
+);
+
+const digitalOrderNotePayload = cart.toCheckoutPayload(
+  [{ id: "yallternative-gift-card", qty: 1 }],
+  null,
+  null,
+  false,
+  "",
+  null,
+  null,
+  null,
+  "Leave on porch"
+);
+eq(
+  digitalOrderNotePayload.orderNote,
+  undefined,
+  "toCheckoutPayload omits orderNote for digital-only cart"
+);
+eq(
+  digitalOrderNotePayload.order_note,
+  undefined,
+  "toCheckoutPayload omits order_note for digital-only cart"
+);
+
+const bothNotesPayload = cart.toCheckoutPayload(
+  [{ id: "lavender-soak", qty: 1 }],
+  null,
+  null,
+  true,
+  "Happy birthday!",
+  null,
+  { hidePrices: true },
+  null,
+  "Gate code 1234"
+);
+eq(bothNotesPayload.giftMessage, "Happy birthday!", "coexisting giftMessage preserved");
+eq(bothNotesPayload.orderNote, "Gate code 1234", "coexisting orderNote preserved");
+eq(bothNotesPayload.order_note, "Gate code 1234", "coexisting order_note preserved");
+
 // 2. generateShareCartUrl
 const shareItems = [
   { id: "frankincense-salve", qty: 2, variantLabel: "2oz" },

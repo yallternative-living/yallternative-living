@@ -1645,7 +1645,8 @@
 }
 
 /* Gift Order & Message */
-.yl-cart-giftorder-wrap {
+.yl-cart-giftorder-wrap,
+.yl-cart-ordernote-wrap {
   margin: 10px 0;
   padding: 10px 12px;
   background: var(--ink-3);
@@ -1657,7 +1658,10 @@
 }
 .yl-cart-giftorder-wrap:hover,
 .yl-cart-giftorder-wrap:focus-within,
-.yl-cart-giftorder-wrap.is-active {
+.yl-cart-giftorder-wrap.is-active,
+.yl-cart-ordernote-wrap:hover,
+.yl-cart-ordernote-wrap:focus-within,
+.yl-cart-ordernote-wrap.is-active {
   border-color: var(--whiskey);
 }
 .yl-cart-giftorder-label {
@@ -1685,7 +1689,8 @@
   align-items: center;
   gap: 6px;
 }
-.yl-cart-giftmessage-container {
+.yl-cart-giftmessage-container,
+.yl-cart-ordernote-container {
   margin-top: 8px;
   padding-top: 8px;
   border-top: 1px solid oklch(from var(--whiskey) l c h / 0.15);
@@ -1780,7 +1785,8 @@
   border: 1px solid var(--hide);
   border-radius: 8px;
 }
-.yl-cart-giftcard-toggle {
+.yl-cart-giftcard-toggle,
+.yl-cart-ordernote-toggle {
   background: none;
   border: none;
   color: var(--whiskey);
@@ -1796,7 +1802,8 @@
   width: 100%;
   text-align: left;
 }
-.yl-cart-giftcard-toggle:hover {
+.yl-cart-giftcard-toggle:hover,
+.yl-cart-ordernote-toggle:hover {
   text-decoration: underline;
 }
 .yl-cart-giftcard-form {
@@ -2340,6 +2347,7 @@ html:has(.yl-embedded-checkout-dialog[open]) {
   .yl-cart-milestones,
   .yl-cart-ship,
   .yl-cart-pickup-wrap,
+  .yl-cart-ordernote-wrap,
   .yl-cart-giftorder-wrap,
   .yl-cart-giftcard-wrap,
   .yl-cart-loyalty-card,
@@ -2412,6 +2420,7 @@ html:has(.yl-embedded-checkout-dialog[open]) {
   .yl-cart-milestones,
   .yl-cart-ship,
   .yl-cart-pickup-wrap,
+  .yl-cart-ordernote-wrap,
   .yl-cart-giftorder-wrap,
   .yl-cart-giftcard-wrap,
   .yl-cart-seasonal-content,

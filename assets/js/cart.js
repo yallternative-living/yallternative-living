@@ -1009,6 +1009,8 @@
       giftMessage: "",
       giftWrap: false,
       hidePrices: true,
+      orderNote: "",
+      orderNoteOpen: false,
       isPickup: false,
       pickupMarket: "",
       freeGiftId: "",
@@ -1034,6 +1036,7 @@
   var GIFT_MESSAGE_KEY = "yl_gift_message";
   var GIFT_WRAP_KEY = "yl_gift_wrap";
   var HIDE_PRICES_KEY = "yl_hide_prices";
+  var ORDER_NOTE_KEY = "yl_order_note";
   var PICKUP_KEY = "yl_cart_is_pickup";
   var PICKUP_MARKET_KEY = "yl_cart_pickup_market";
   var FREE_GIFT_ID_KEY = "yl_free_gift_id";
@@ -1049,6 +1052,7 @@
     GIFT_MESSAGE_KEY,
     GIFT_WRAP_KEY,
     HIDE_PRICES_KEY,
+    ORDER_NOTE_KEY,
     PICKUP_KEY,
     PICKUP_MARKET_KEY,
     FREE_GIFT_ID_KEY,
@@ -1367,6 +1371,7 @@
     state.giftMessage = lsGet(GIFT_MESSAGE_KEY) || "";
     state.giftWrap = lsGet(GIFT_WRAP_KEY) === "true";
     state.hidePrices = lsGet(HIDE_PRICES_KEY) !== "false";
+    state.orderNote = lsGet(ORDER_NOTE_KEY) || "";
     state.isPickup = lsGet(PICKUP_KEY) === "true";
     state.pickupMarket = lsGet(PICKUP_MARKET_KEY) || "";
     state.freeGiftId = lsGet(FREE_GIFT_ID_KEY) || "";
@@ -1428,6 +1433,7 @@
     lsPut(GIFT_MESSAGE_KEY, state.giftMessage);
     lsPut(GIFT_WRAP_KEY, state.giftWrap ? "true" : "");
     lsPut(HIDE_PRICES_KEY, state.hidePrices ? "" : "false");
+    lsPut(ORDER_NOTE_KEY, state.orderNote);
     lsPut(PICKUP_KEY, state.isPickup ? "true" : "");
     lsPut(PICKUP_MARKET_KEY, state.isPickup && state.pickupMarket ? state.pickupMarket : "");
     lsPut(FREE_GIFT_ID_KEY, state.freeGiftId || "");
@@ -1999,6 +2005,8 @@
       state.giftMessage = "";
       state.giftWrap = false;
       state.hidePrices = true;
+      state.orderNote = "";
+      state.orderNoteOpen = false;
     }
     save();
     render();
