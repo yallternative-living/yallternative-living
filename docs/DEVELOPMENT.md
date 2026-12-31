@@ -415,6 +415,8 @@ after the footer, before `</body>`:
 <script src="assets/js/modules/a11y-focus-live.js?v=2.0" defer></script>
 <script src="assets/js/dispatch.js?v=2.0" defer></script>
 <script src="assets/js/product-compare.js?v=2.0" defer></script>
+<script src="assets/js/countdown-ticker.js?v=2.0" defer></script>
+<script src="assets/js/ugc-feed.js?v=2.0" defer></script>
 <script src="assets/js/main.js?v=2.0" defer></script>
 <script src="assets/js/cart.js" defer></script>
 <script src="assets/js/telemetry.js?v=2.0" defer></script>
@@ -438,9 +440,10 @@ Notes:
   `welcome.js` on `welcome.html`, `reviews-engine.js` and `review-form.js` on
   `reviews.html`, `shared-cart.js` and `shop-tools.js` on `shop.html`, `orders.js` on `orders.html`,
   and `thank-you.js` on `thank-you.html`). Leaving `cart.js` off a new page
-  means clicking Add to Cart there does nothing. You'll also need
-  `<link rel="stylesheet" href="assets/css/cart.css">` in the `<head>` alongside
-  `styles.css` (section 4) for the drawer to be styled instead of unstyled HTML.
+  means clicking Add to Cart there does nothing. Do **not** add an eager
+  `<link rel="stylesheet" href="assets/css/cart.css">` in `<head>` (which fails
+  `scripts/cart.test.js`); `assets/js/cart.js` lazy-loads `/assets/css/cart.css`
+  on demand via `ensureCartCss()` when cart UI is needed.
 
 ## 7. Content already researched (use real facts, never placeholders)
 

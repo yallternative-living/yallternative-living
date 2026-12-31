@@ -7998,7 +7998,284 @@ function checkFrontendModuleAndTestStackParity(root, { ok, fail }) {
 }
 
 /**
- * Runs all thirty-four zero-dependency code-to-documentation parity checks.
+ * 35. Lazy-module and deferred-script parity: verifies that the four storefront
+ *     developer guides (`docs/DEVELOPMENT.md`, `docs/STRIPE-MIGRATION.md`,
+ *     `PROJECT.md`, and `TEST_INFRA.md`) match live deferred-script and
+ *     lazy-loaded module contracts across `index.html`, `assets/js/cart.js`,
+ *     `sw.js`, `assets/js/cart-checkout.js`, `assets/js/medical-query-router.js`,
+ *     and `assets/js/main.js`.
+ */
+function checkLazyModuleAndScriptParity(root, { ok, fail }) {
+  const indexPath = "index.html";
+  const cartPath = "assets/js/cart.js";
+  const swPath = "sw.js";
+  const cartCheckoutPath = "assets/js/cart-checkout.js";
+  const medicalRouterPath = "assets/js/medical-query-router.js";
+  const mainPath = "assets/js/main.js";
+
+  const devDocPath = "docs/DEVELOPMENT.md";
+  const migrationDocPath = "docs/STRIPE-MIGRATION.md";
+  const projectDocPath = "PROJECT.md";
+  const testInfraDocPath = "TEST_INFRA.md";
+
+  const indexSrc = readRel(root, indexPath, { fail });
+  const cartSrc = readRel(root, cartPath, { fail });
+  const swSrc = readRel(root, swPath, { fail });
+  const cartCheckoutSrc = readRel(root, cartCheckoutPath, { fail });
+  const medicalRouterSrc = readRel(root, medicalRouterPath, { fail });
+  const mainSrc = readRel(root, mainPath, { fail });
+
+  const devDoc = readRel(root, devDocPath, { fail });
+  const migrationDoc = readRel(root, migrationDocPath, { fail });
+  const projectDoc = readRel(root, projectDocPath, { fail });
+  const testInfraDoc = readRel(root, testInfraDocPath, { fail });
+
+  if (
+    indexSrc === null ||
+    cartSrc === null ||
+    swSrc === null ||
+    cartCheckoutSrc === null ||
+    medicalRouterSrc === null ||
+    mainSrc === null ||
+    devDoc === null ||
+    migrationDoc === null ||
+    projectDoc === null ||
+    testInfraDoc === null
+  ) {
+    return;
+  }
+
+  // --- Non-vacuous source contract extraction ---
+  const deferredScriptRe = /<script\s+src=["'](assets\/js\/[^"']+)["']\s+defer><\/script>/g;
+  const indexDeferredScripts = [...indexSrc.matchAll(deferredScriptRe)].map((m) => m[1]);
+  if (indexDeferredScripts.length === 0) {
+    fail(
+      `Lazy-module and deferred-script parity (${indexPath} -> ${devDocPath})`,
+      `could not extract any deferred <script src="assets/js/..." defer> tags from ${indexPath} to verify ${devDocPath}`
+    );
+    return;
+  }
+
+  if (
+    !/\bCART_CSS_HREF\s*=\s*["']\/assets\/css\/cart\.css["']/.test(cartSrc) ||
+    !/\b(?:var|const|let)\s+ensureCartCss\s*=|\bfunction\s+ensureCartCss\s*\(/.test(cartSrc)
+  ) {
+    fail(
+      `Lazy-module and deferred-script parity (${cartPath} -> ${devDocPath})`,
+      `could not locate CART_CSS_HREF = "/assets/css/cart.css" and ensureCartCss() in ${cartPath} to verify ${devDocPath}`
+    );
+    return;
+  }
+
+  const swAssignMatch = /\bconst\s+ASSETS_TO_CACHE\s*=\s*\[/.exec(swSrc);
+  const swCacheBlock = swAssignMatch
+    ? extractBalancedBlock(swSrc, swAssignMatch.index + swAssignMatch[0].length - 1, "[", "]")
+    : null;
+  const swCachedAssets = swCacheBlock
+    ? [...stripJsComments(swCacheBlock).matchAll(/["']([^"']+)["']/g)].map((m) => m[1])
+    : [];
+  if (swCachedAssets.length === 0) {
+    fail(
+      `Lazy-module and deferred-script parity (${swPath} -> ${migrationDocPath})`,
+      `could not extract ASSETS_TO_CACHE entries from ${swPath} to verify ${migrationDocPath}`
+    );
+    return;
+  }
+  if (!swCachedAssets.includes("/assets/js/cart.js")) {
+    fail(
+      `Lazy-module and deferred-script parity (${swPath} -> ${migrationDocPath})`,
+      `expected "/assets/js/cart.js" in ASSETS_TO_CACHE in ${swPath} to verify ${migrationDocPath}`
+    );
+    return;
+  }
+  if (swCachedAssets.includes("/assets/css/cart.css")) {
+    fail(
+      `Lazy-module and deferred-script parity (${swPath} -> ${migrationDocPath})`,
+      `unexpected "/assets/css/cart.css" in ASSETS_TO_CACHE in ${swPath} contradicts lazy CSS contract documented in ${migrationDocPath}`
+    );
+    return;
+  }
+
+  if (
+    !/\b(?:var|const|let)\s+checkoutLocale\s*=|\bfunction\s+checkoutLocale\s*\(/.test(
+      cartCheckoutSrc
+    ) ||
+    !/\btoCheckoutPayload\b[\s\S]{0,1200}\blocale\s*:\s*checkoutLocale\s*\(\s*\)/.test(
+      cartCheckoutSrc
+    )
+  ) {
+    fail(
+      `Lazy-module and deferred-script parity (${cartCheckoutPath} -> ${projectDocPath})`,
+      `could not locate checkoutLocale() and locale: checkoutLocale() inside toCheckoutPayload() in ${cartCheckoutPath} to verify ${projectDocPath}`
+    );
+    return;
+  }
+
+  if (
+    !/\bfunction\s+medicalQueryRoute\s*\(/.test(medicalRouterSrc) ||
+    !/data-i18n=["']search\.medicalNoteLede["']/.test(medicalRouterSrc)
+  ) {
+    fail(
+      `Lazy-module and deferred-script parity (${medicalRouterPath} -> ${testInfraDocPath})`,
+      `could not locate medicalQueryRoute() and data-i18n="search.medicalNoteLede" in ${medicalRouterPath} to verify ${testInfraDocPath}`
+    );
+    return;
+  }
+
+  if (
+    !/loadLazyModule\(\s*["']medical-query-router["']/.test(mainSrc) ||
+    /data-i18n=["']search\.medicalNoteLede["']/.test(mainSrc)
+  ) {
+    fail(
+      `Lazy-module and deferred-script parity (${mainPath} -> ${testInfraDocPath})`,
+      `could not verify loadLazyModule("medical-query-router") stub (without inline search.medicalNoteLede) in ${mainPath} to verify ${testInfraDocPath}`
+    );
+    return;
+  }
+
+  let hadFailure = false;
+
+  // --- Doc 1: docs/DEVELOPMENT.md (deferred scripts + lazy cart.css) ---
+  const htmlFences = [...devDoc.matchAll(/```html\r?\n([\s\S]*?)```/g)].map((m) => m[1]);
+  const scriptBlock = htmlFences.find((block) => block.includes("assets/js/content-data.js")) || "";
+  const docDeferredScripts = [...scriptBlock.matchAll(deferredScriptRe)].map((m) => m[1]);
+  if (docDeferredScripts.length === 0) {
+    fail(
+      `Lazy-module and deferred-script parity (${indexPath} -> ${devDocPath})`,
+      `missing closing deferred <script> HTML block in ${devDocPath} (live contract in ${indexPath})`
+    );
+    hadFailure = true;
+  } else {
+    const docScriptSet = new Set(docDeferredScripts);
+    const indexScriptSet = new Set(indexDeferredScripts);
+    for (const src of indexDeferredScripts) {
+      if (!docScriptSet.has(src)) {
+        fail(
+          `Lazy-module and deferred-script parity (${indexPath} -> ${devDocPath})`,
+          `missing deferred script "${src}" in ${devDocPath} (present in ${indexPath})`
+        );
+        hadFailure = true;
+      }
+    }
+    for (const src of docDeferredScripts) {
+      if (!indexScriptSet.has(src)) {
+        fail(
+          `Lazy-module and deferred-script parity (${indexPath} -> ${devDocPath})`,
+          `stale deferred script "${src}" in ${devDocPath} (absent from ${indexPath})`
+        );
+        hadFailure = true;
+      }
+    }
+  }
+
+  const staleDevCartCssRe =
+    /you(?:'ll|\s+will)\s+(?:also\s+)?need\s+`?<link[^>]*cart\.css[^>]*>`?/i;
+  const staleDevCartCssMatch = staleDevCartCssRe.exec(devDoc);
+  if (staleDevCartCssMatch) {
+    fail(
+      `Lazy-module and deferred-script parity (${cartPath} -> ${devDocPath})`,
+      `stale claim "${staleDevCartCssMatch[0]}" in ${devDocPath} contradicts lazy ensureCartCss() loading in ${cartPath}`
+    );
+    hadFailure = true;
+  }
+  for (const token of ["ensureCartCss()", "/assets/css/cart.css"]) {
+    if (!devDoc.includes(token)) {
+      fail(
+        `Lazy-module and deferred-script parity (${cartPath} -> ${devDocPath})`,
+        `missing required token "${token}" in ${devDocPath} (live contract in ${cartPath})`
+      );
+      hadFailure = true;
+    }
+  }
+
+  // --- Doc 2: docs/STRIPE-MIGRATION.md (sw.js precache contract) ---
+  const staleSwCartCssRe =
+    /precache\s+`?(?:\/assets\/js\/)?cart\.js`?\s+and\s+`?(?:\/assets\/css\/)?cart\.css`?/i;
+  const staleSwCartCssMatch = staleSwCartCssRe.exec(migrationDoc);
+  if (staleSwCartCssMatch) {
+    fail(
+      `Lazy-module and deferred-script parity (${swPath} -> ${migrationDocPath})`,
+      `stale claim "${staleSwCartCssMatch[0]}" in ${migrationDocPath} contradicts ASSETS_TO_CACHE in ${swPath} (which excludes /assets/css/cart.css)`
+    );
+    hadFailure = true;
+  }
+  for (const token of ["/assets/js/cart.js", "/assets/css/cart.css", "ASSETS_TO_CACHE"]) {
+    if (!migrationDoc.includes(token)) {
+      fail(
+        `Lazy-module and deferred-script parity (${swPath} -> ${migrationDocPath})`,
+        `missing required token "${token}" in ${migrationDocPath} (live contract in ${swPath})`
+      );
+      hadFailure = true;
+    }
+  }
+  if (!/(?:exclud|omit)\w*[\s\S]{0,60}\/assets\/css\/cart\.css/i.test(migrationDoc)) {
+    fail(
+      `Lazy-module and deferred-script parity (${swPath} -> ${migrationDocPath})`,
+      `missing explicit exclusion of "/assets/css/cart.css" from ASSETS_TO_CACHE in ${migrationDocPath} (live contract in ${swPath})`
+    );
+    hadFailure = true;
+  }
+
+  // --- Doc 3: PROJECT.md (cart-checkout.js inventory and checkoutLocale()) ---
+  const staleProjectCartLocaleRe =
+    /`?assets\/js\/cart\.js`?\s+sends\s+`?locale`?\s+in\s+the\s+checkout\s+payload/i;
+  const staleProjectCartLocaleMatch = staleProjectCartLocaleRe.exec(projectDoc);
+  if (staleProjectCartLocaleMatch) {
+    fail(
+      `Lazy-module and deferred-script parity (${cartCheckoutPath} -> ${projectDocPath})`,
+      `stale claim "${staleProjectCartLocaleMatch[0]}" in ${projectDocPath} contradicts checkoutLocale() / toCheckoutPayload() in ${cartCheckoutPath}`
+    );
+    hadFailure = true;
+  }
+  for (const token of ["assets/js/cart-checkout.js", "checkoutLocale()"]) {
+    if (!projectDoc.includes(token)) {
+      fail(
+        `Lazy-module and deferred-script parity (${cartCheckoutPath} -> ${projectDocPath})`,
+        `missing required token "${token}" in ${projectDocPath} (live contract in ${cartCheckoutPath})`
+      );
+      hadFailure = true;
+    }
+  }
+
+  // --- Doc 4: TEST_INFRA.md (medical-query-router.js attribution) ---
+  const staleTestInfraMedicalPatterns = [
+    /\*\*What the client does\.\*\*\s+`?assets\/js\/main\.js`?,\s+the\s+`?MEDICAL-QUERY ROUTER`?\s+block/i,
+    /data-i18n="search\.medicalNoteLede"`?\s+in\s+`?assets\/js\/main\.js`?/i,
+    /proves\s+the\s+string\s+still\s+exists\s+in\s+`?(?:assets\/js\/)?main\.js`?/i
+  ];
+  for (const re of staleTestInfraMedicalPatterns) {
+    const m = re.exec(testInfraDoc);
+    if (m) {
+      fail(
+        `Lazy-module and deferred-script parity (${medicalRouterPath}, ${mainPath} -> ${testInfraDocPath})`,
+        `stale claim "${m[0]}" in ${testInfraDocPath} contradicts lazy-loaded ${medicalRouterPath} (loaded by stub in ${mainPath})`
+      );
+      hadFailure = true;
+    }
+  }
+  for (const token of [
+    "assets/js/medical-query-router.js",
+    "medicalQueryRoute()",
+    'data-i18n="search.medicalNoteLede"'
+  ]) {
+    if (!testInfraDoc.includes(token)) {
+      fail(
+        `Lazy-module and deferred-script parity (${medicalRouterPath} -> ${testInfraDocPath})`,
+        `missing required token "${token}" in ${testInfraDocPath} (live contract in ${medicalRouterPath})`
+      );
+      hadFailure = true;
+    }
+  }
+
+  if (!hadFailure) {
+    ok(
+      `Lazy-module and deferred-script parity: ${devDocPath} (${indexDeferredScripts.length} deferred scripts from ${indexPath}, ensureCartCss() in ${cartPath}), ${migrationDocPath} (${swPath} ASSETS_TO_CACHE), ${projectDocPath} (${cartCheckoutPath} checkoutLocale()), and ${testInfraDocPath} (${medicalRouterPath} medicalQueryRoute()/search.medicalNoteLede)`
+    );
+  }
+}
+
+/**
+ * Runs all thirty-five zero-dependency code-to-documentation parity checks.
  *
  * @param {string} root
  * @param {{ ok: Function, fail: Function }} reporters
@@ -8038,6 +8315,7 @@ function runDocParityChecks(root, reporters) {
   checkCmsAndReadmeDocsParity(root, reporters);
   checkWorkerStripeDocsParity(root, reporters);
   checkFrontendModuleAndTestStackParity(root, reporters);
+  checkLazyModuleAndScriptParity(root, reporters);
   // workers/wrangler.toml.example was retired in favor of single-source
   // workers/wrangler.toml + repo-hygiene's runWorkerConfigHygiene check.
 }
@@ -8081,5 +8359,6 @@ module.exports = {
   checkCmsAndReadmeDocsParity,
   checkWorkerStripeDocsParity,
   checkFrontendModuleAndTestStackParity,
+  checkLazyModuleAndScriptParity,
   runDocParityChecks
 };

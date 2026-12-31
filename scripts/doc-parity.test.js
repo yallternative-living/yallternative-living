@@ -120,7 +120,8 @@ const liveChecks = [
   ["Local QA & git hooks parity", docParity.checkLocalQaAndHooksParity],
   ["CMS & README docs parity", docParity.checkCmsAndReadmeDocsParity],
   ["Worker & Stripe docs parity", docParity.checkWorkerStripeDocsParity],
-  ["Frontend module and test stack parity", docParity.checkFrontendModuleAndTestStackParity]
+  ["Frontend module and test stack parity", docParity.checkFrontendModuleAndTestStackParity],
+  ["Lazy-module and deferred-script parity", docParity.checkLazyModuleAndScriptParity]
 ];
 
 liveChecks.forEach(([name, checkFn]) => {
@@ -4453,7 +4454,256 @@ test("checkFrontendModuleAndTestStackParity passes on clean fixture and catches 
   });
 });
 
-test("node scripts/qa-check.js --hygiene-only runs all 34 parity checks and exits 0", () => {
+test("checkLazyModuleAndScriptParity passes on clean fixture and catches doc drift and vacuous extraction", () => {
+  function seedLazyModuleFixture(dir) {
+    [
+      "index.html",
+      "assets/js/cart.js",
+      "sw.js",
+      "assets/js/cart-checkout.js",
+      "assets/js/medical-query-router.js",
+      "assets/js/main.js",
+      "docs/DEVELOPMENT.md",
+      "docs/STRIPE-MIGRATION.md",
+      "PROJECT.md",
+      "TEST_INFRA.md"
+    ].forEach((rel) => copyRel(dir, rel));
+  }
+
+  // Positive fixture passes
+  withTempDir((dir) => {
+    seedLazyModuleFixture(dir);
+    const c = makeCollector();
+    docParity.checkLazyModuleAndScriptParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(
+      c.oks.some((o) => o.includes("Lazy-module and deferred-script parity")),
+      "expected passing assertion"
+    );
+  });
+
+  // Drift 1 (docs/DEVELOPMENT.md): omit countdown-ticker.js and ugc-feed.js from deferred script block
+  withTempDir((dir) => {
+    seedLazyModuleFixture(dir);
+    const file = path.join(dir, "docs/DEVELOPMENT.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src
+      .replace('<script src="assets/js/countdown-ticker.js?v=2.0" defer></script>\n', "")
+      .replace('<script src="assets/js/ugc-feed.js?v=2.0" defer></script>\n', "");
+    assert.notStrictEqual(mutated, src, "DEVELOPMENT.md script mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkLazyModuleAndScriptParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("index.html") &&
+          f.includes("assets/js/countdown-ticker.js?v=2.0") &&
+          f.includes("docs/DEVELOPMENT.md")
+      ),
+      "expected missing countdown-ticker.js failure: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("index.html") &&
+          f.includes("assets/js/ugc-feed.js?v=2.0") &&
+          f.includes("docs/DEVELOPMENT.md")
+      ),
+      "expected missing ugc-feed.js failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 2 (docs/DEVELOPMENT.md): reintroduce eager cart.css <link> instruction and drop ensureCartCss()
+  withTempDir((dir) => {
+    seedLazyModuleFixture(dir);
+    const file = path.join(dir, "docs/DEVELOPMENT.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src.replace(
+      /Do \*\*not\*\* add an eager[\s\S]*?when cart UI is needed\./,
+      'You\'ll also need `<link rel="stylesheet" href="assets/css/cart.css">` in the `<head>` alongside `styles.css`.'
+    );
+    assert.notStrictEqual(mutated, src, "DEVELOPMENT.md cart.css mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkLazyModuleAndScriptParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("assets/js/cart.js") &&
+          f.includes("cart.css") &&
+          f.includes("docs/DEVELOPMENT.md")
+      ),
+      "expected stale eager cart.css failure: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("assets/js/cart.js") &&
+          f.includes("ensureCartCss()") &&
+          f.includes("docs/DEVELOPMENT.md")
+      ),
+      "expected missing ensureCartCss() failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 3 (docs/STRIPE-MIGRATION.md): reintroduce stale sw.js precache of cart.css
+  withTempDir((dir) => {
+    seedLazyModuleFixture(dir);
+    const file = path.join(dir, "docs/STRIPE-MIGRATION.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src.replace(
+      /precache `\/assets\/js\/cart\.js` while excluding `\/assets\/css\/cart\.css`[\s\S]*?from `ASSETS_TO_CACHE`/,
+      "precache `cart.js` and `cart.css` while omitting `thank-you.js` from `ASSETS_TO_CACHE`"
+    );
+    assert.notStrictEqual(mutated, src, "STRIPE-MIGRATION.md mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkLazyModuleAndScriptParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("sw.js") && f.includes("cart.css") && f.includes("docs/STRIPE-MIGRATION.md")
+      ),
+      "expected stale sw.js precache cart.css failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 4 (PROJECT.md): remove cart-checkout.js and attribute checkout locale to cart.js
+  withTempDir((dir) => {
+    seedLazyModuleFixture(dir);
+    const file = path.join(dir, "PROJECT.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src
+      .replace(/assets\/js\/cart-checkout\.js/g, "assets/js/cart.js")
+      .replace(/checkoutLocale\(\)/g, "localeHelper()")
+      .replace(
+        /`assets\/js\/cart\.js` computes `locale` via `localeHelper\(\)` and\s+sends it in the checkout payload \(`toCheckoutPayload\(\)`\)/,
+        "`assets/js/cart.js` sends `locale` in the checkout payload"
+      );
+    assert.notStrictEqual(mutated, src, "PROJECT.md mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkLazyModuleAndScriptParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("assets/js/cart-checkout.js") &&
+          f.includes("PROJECT.md") &&
+          f.includes("locale")
+      ),
+      "expected PROJECT.md stale cart.js locale failure: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("assets/js/cart-checkout.js") &&
+          f.includes("checkoutLocale()") &&
+          f.includes("PROJECT.md")
+      ),
+      "expected PROJECT.md missing checkoutLocale() failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 5 (TEST_INFRA.md): reintroduce main.js attribution for medicalQueryRoute and search.medicalNoteLede
+  withTempDir((dir) => {
+    seedLazyModuleFixture(dir);
+    const file = path.join(dir, "TEST_INFRA.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src
+      .replace(
+        /\*\*What the client does\.\*\* Lazy-loaded `assets\/js\/medical-query-router\.js`[\s\S]*?in `assets\/js\/main\.js`\)\./,
+        "**What the client does.** `assets/js/main.js`, the `MEDICAL-QUERY ROUTER` block."
+      )
+      .replace(
+        /via `data-i18n="search\.medicalNoteLede"` in\s+lazy-loaded `assets\/js\/medical-query-router\.js`/,
+        'via `data-i18n="search.medicalNoteLede"` in `assets/js/main.js`'
+      )
+      .replace(
+        "proves the string still exists in `assets/js/medical-query-router.js`",
+        "proves the string still exists in `main.js`"
+      );
+    assert.notStrictEqual(mutated, src, "TEST_INFRA.md mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkLazyModuleAndScriptParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("assets/js/medical-query-router.js") &&
+          f.includes("MEDICAL-QUERY ROUTER") &&
+          f.includes("TEST_INFRA.md")
+      ),
+      "expected TEST_INFRA.md stale MEDICAL-QUERY ROUTER failure: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("assets/js/medical-query-router.js") &&
+          f.includes("search.medicalNoteLede") &&
+          f.includes("TEST_INFRA.md")
+      ),
+      "expected TEST_INFRA.md stale search.medicalNoteLede attribution failure: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // Vacuous extraction guards
+  const vacuousCases = [
+    {
+      name: "index.html has zero deferred scripts",
+      file: "index.html",
+      content: "<!doctype html><html><body></body></html>\n",
+      expectedToken: "index.html"
+    },
+    {
+      name: "assets/js/cart.js removes ensureCartCss",
+      file: "assets/js/cart.js",
+      content: "/* refactored without ensureCartCss */\n",
+      expectedToken: "assets/js/cart.js"
+    },
+    {
+      name: "sw.js removes ASSETS_TO_CACHE",
+      file: "sw.js",
+      content: "/* refactored without precache list */\n",
+      expectedToken: "sw.js"
+    },
+    {
+      name: "assets/js/cart-checkout.js removes checkoutLocale",
+      file: "assets/js/cart-checkout.js",
+      content: "/* refactored without checkoutLocale */\n",
+      expectedToken: "assets/js/cart-checkout.js"
+    },
+    {
+      name: "assets/js/medical-query-router.js removes medicalQueryRoute",
+      file: "assets/js/medical-query-router.js",
+      content: "/* refactored without medicalQueryRoute */\n",
+      expectedToken: "assets/js/medical-query-router.js"
+    },
+    {
+      name: "assets/js/main.js removes medical-query-router lazy loader",
+      file: "assets/js/main.js",
+      content: "/* refactored without lazy loader */\n",
+      expectedToken: "assets/js/main.js"
+    }
+  ];
+
+  vacuousCases.forEach(({ name, file, content, expectedToken }) => {
+    withTempDir((dir) => {
+      seedLazyModuleFixture(dir);
+      writeRel(dir, file, content);
+      const c = makeCollector();
+      docParity.checkLazyModuleAndScriptParity(dir, c);
+      assert.ok(
+        c.fails.some((f) => f.includes(expectedToken)),
+        `expected vacuous-extraction failure for ${name} mentioning ${expectedToken}: ${c.fails.join("; ")}`
+      );
+      assert.strictEqual(c.oks.length, 0, `vacuous extraction (${name}) must not emit ok`);
+    });
+  });
+});
+
+test("node scripts/qa-check.js --hygiene-only runs all 35 parity checks and exits 0", () => {
   const res = spawnSync(process.execPath, [QA_CHECK, "--hygiene-only"], {
     cwd: ROOT,
     encoding: "utf8"
@@ -4495,7 +4745,8 @@ test("node scripts/qa-check.js --hygiene-only runs all 34 parity checks and exit
       res.stdout.includes("Local QA & git hooks parity") &&
       res.stdout.includes("CMS & README docs parity") &&
       res.stdout.includes("Worker & Stripe docs parity") &&
-      res.stdout.includes("Frontend module and test stack parity"),
+      res.stdout.includes("Frontend module and test stack parity") &&
+      res.stdout.includes("Lazy-module and deferred-script parity"),
     "expected all parity checks in --hygiene-only output"
   );
 });
