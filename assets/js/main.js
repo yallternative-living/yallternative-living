@@ -54,6 +54,7 @@
   var rootAbsImage = utils.rootAbsImage;
   var getVolumePricingRules = utils.getVolumePricingRules;
   var getProductMap = utils.getProductMap;
+  var getIndividualProductMap = utils.getIndividualProductMap;
   var bundlePriceFor = utils.bundlePriceFor;
   var bundleMembersAvailable = utils.bundleMembersAvailable;
   var getLoyaltyConfig = utils.getLoyaltyConfig;
@@ -127,28 +128,27 @@
       opts = null;
     }
     var doc = typeof document !== "undefined" ? document : null;
-    var head =
-      doc && (doc.head || (doc.getElementsByTagName && doc.getElementsByTagName("head")[0]));
+    var head = doc?.head || doc?.getElementsByTagName?.("head")[0];
     if (!head || typeof doc.createElement !== "function") {
-      if (typeof cb === "function") cb();
-      return;
+      cb?.();
+      return Promise.resolve();
     }
-    var id = opts && opts.id;
+    var id = opts?.id;
     var sel = 'link[rel="stylesheet"][href="' + href + '"]';
     var el =
-      (id && doc.getElementById && doc.getElementById(id)) ||
-      (head.querySelector && head.querySelector(sel)) ||
-      (doc.querySelector && doc.querySelector(sel)) ||
+      (id && doc.getElementById?.(id)) ||
+      head.querySelector?.(sel) ||
+      doc.querySelector?.(sel) ||
       null;
     var entry = ensureCssLoads[href];
-    if (el && ((entry && entry.st === 2) || el.sheet || (el.dataset && el.dataset.ylLoaded))) {
+    if (el && (entry?.st === 2 || el.sheet || el.dataset?.ylLoaded)) {
       ensureCssLoads[href] = { st: 2, cbs: [] };
-      if (typeof cb === "function") cb();
-      return;
+      cb?.();
+      return Promise.resolve();
     }
     if (!entry) entry = ensureCssLoads[href] = { st: 0, cbs: [] };
     if (typeof cb === "function") entry.cbs.push(cb);
-    if (entry.st === 1 && el) return;
+    if (entry.st === 1 && el) return entry.p;
     entry.st = 1;
     var isNew = !el;
     if (isNew) {
@@ -162,72 +162,57 @@
         el.setAttribute("href", href);
       }
     }
-    var done = function (ok) {
-      entry.st = ok ? 2 : 0;
-      if (ok) {
-        if (el.dataset) el.dataset.ylLoaded = "1";
+    return (entry.p = new Promise((resolve) => {
+      var done = (ok) => {
+        entry.st = ok ? 2 : 0;
+        if (ok) {
+          if (el.dataset) el.dataset.ylLoaded = "true";
+        } else {
+          if (ensureCssLoads[href] === entry) delete ensureCssLoads[href];
+          el.parentNode?.removeChild(el);
+        }
+        entry.cbs.splice(0).forEach((fn) => fn());
+        resolve();
+      };
+      if (typeof el.addEventListener === "function") {
+        el.addEventListener("load", () => done(true), { once: true });
+        el.addEventListener("error", () => done(false), { once: true });
+        if (isNew) head.appendChild(el);
       } else {
-        if (ensureCssLoads[href] === entry) delete ensureCssLoads[href];
-        if (el.parentNode) el.parentNode.removeChild(el);
+        if (isNew) head.appendChild(el);
+        done(true);
       }
-      var cbs = entry.cbs.splice(0);
-      for (var i = 0; i < cbs.length; i++) cbs[i]();
-    };
-    if (typeof el.addEventListener === "function") {
-      el.addEventListener(
-        "load",
-        function () {
-          done(true);
-        },
-        { once: true }
-      );
-      el.addEventListener(
-        "error",
-        function () {
-          done(false);
-        },
-        { once: true }
-      );
-      if (isNew) head.appendChild(el);
-    } else {
-      if (isNew) head.appendChild(el);
-      done(true);
-    }
+    }));
   }
+  if (typeof window !== "undefined") window.YL_ENSURE_CSS = ensureCss;
 
   var lazyCssLoads = {};
   function loadLazyStylesheet(nameOrHref) {
     if (typeof document === "undefined" || typeof document.createElement !== "function") {
       return Promise.resolve();
     }
-    var isHref = nameOrHref.indexOf("/") === 0;
+    var isHref = nameOrHref[0] === "/";
     var href = isHref ? nameOrHref : "/assets/css/" + nameOrHref + ".css?v=2.0";
-    if (isHref && typeof document.querySelector === "function") {
-      var preExisting =
+    if (isHref && document.querySelector) {
+      if (
         document.querySelector('link[rel="stylesheet"][href="' + href + '"]') ||
-        document.querySelector('link[rel="stylesheet"][href*="' + href.replace(/^\//, "") + '"]');
-      if (preExisting) return lazyCssLoads[href] || Promise.resolve();
+        document.querySelector('link[rel="stylesheet"][href*="' + href.slice(1) + '"]')
+      ) {
+        return lazyCssLoads[href] || Promise.resolve();
+      }
     }
     var parent = document.head || document.body || document.documentElement;
     if (!parent) return Promise.resolve();
     return (lazyCssLoads[href] =
       lazyCssLoads[href] ||
-      new Promise(function (resolve, reject) {
-        var existing =
-          typeof document.querySelector === "function"
-            ? document.querySelector('link[rel="stylesheet"][href="' + href + '"]')
-            : null;
-        if (existing && existing.sheet) {
-          resolve();
-          return;
-        }
+      new Promise((resolve, reject) => {
+        var existing = document.querySelector?.('link[rel="stylesheet"][href="' + href + '"]');
+        if (existing?.sheet) return resolve();
         var link = existing || document.createElement("link");
-        link.onload = function () {
-          resolve();
-        };
-        link.onerror = function (e) {
+        link.onload = () => resolve();
+        link.onerror = (e) => {
           lazyCssLoads[href] = null;
-          if (link.parentNode) link.parentNode.removeChild(link);
+          link.parentNode?.removeChild(link);
           reject(e || new Error("Stylesheet load failed"));
         };
         if (!existing) {
@@ -1419,15 +1404,48 @@
 
   // Gift Card Modal controller (Native Dialog Pattern)
   var giftModal = byId("giftCardModal");
+  function focusGiftModal(modal) {
+    /* Focus the first amount preset, not the email field two-thirds of
+       the way down: focusing the field scrolled the dialog so its title,
+       close button and amount preview opened off-screen on phones. */
+    setTimeout(function () {
+      if (!modal || !modal.open) return;
+      var first = modal.querySelector("[data-amount]") || byId("closeGiftModalBtn");
+      /* preventScroll, then back to the top: the presets sit under a
+         tall preview on a 667px phone, so focusing one still scrolled
+         the dialog past its own title (audit, 2026-12-11). The focus
+         ring is on screen the moment the shopper scrolls to it. */
+      if (first) {
+        try {
+          first.focus({ preventScroll: true });
+        } catch {
+          first.focus();
+        }
+      }
+      modal.scrollTop = 0;
+      var scroller = modal.querySelector(".gift-modal-content, .gift-modal-body");
+      if (scroller) scroller.scrollTop = 0;
+    }, 50);
+  }
+  function openGiftModal(opener, targetModal) {
+    var modal = targetModal || giftModal;
+    if (!modal) return Promise.resolve();
+    return Promise.resolve(loadLazyStylesheet("/assets/css/gift-card.css"))
+      .catch(function () {
+        /* Fall back to opening the functional dialog if CSS fails to load. */
+      })
+      .then(function () {
+        window.YL_UTILS?.hydrateDialog?.(modal);
+        window.YL_INIT_GIFT_CARD?.();
+        modal._ylOpener = opener;
+        modal._ylCartHandoff = false;
+        if (!modal.open) {
+          modal.showModal();
+        }
+        focusGiftModal(modal);
+      });
+  }
   if (giftModal) {
-    function openGiftModal(opener) {
-      window.YL_UTILS?.hydrateDialog?.(giftModal);
-      window.YL_INIT_GIFT_CARD?.();
-      giftModal._ylOpener = opener;
-      giftModal._ylCartHandoff = false;
-      giftModal.showModal();
-    }
-
     // 1. Open modal via CTA buttons or by clicking the gift card product card itself
     document.addEventListener("click", function (e) {
       var target = e.target.closest('a[href="#gift-cards"]');
@@ -1446,26 +1464,6 @@
             ? document.activeElement
             : target
         );
-        /* Focus the first amount preset, not the email field two-thirds of
-           the way down: focusing the field scrolled the dialog so its title,
-           close button and amount preview opened off-screen on phones. */
-        setTimeout(function () {
-          var first = giftModal.querySelector("[data-amount]") || byId("closeGiftModalBtn");
-          /* preventScroll, then back to the top: the presets sit under a
-             tall preview on a 667px phone, so focusing one still scrolled
-             the dialog past its own title (audit, 2026-12-11). The focus
-             ring is on screen the moment the shopper scrolls to it. */
-          if (first) {
-            try {
-              first.focus({ preventScroll: true });
-            } catch {
-              first.focus();
-            }
-          }
-          giftModal.scrollTop = 0;
-          var scroller = giftModal.querySelector(".gift-modal-content, .gift-modal-body");
-          if (scroller) scroller.scrollTop = 0;
-        }, 50);
       }
     });
 
@@ -3417,6 +3415,7 @@
         a11y: a11y,
         _S: _S,
         getProductMap: getProductMap,
+        getIndividualProductMap: getIndividualProductMap,
         findVariantOption: findVariantOption,
         sizeStockLeft: sizeStockLeft,
         pictureHTML: pictureHTML,
@@ -6650,6 +6649,7 @@
       i18nTplAttr: i18nTplAttr,
       i18nTr: i18nTr,
       variantAttrs: variantAttrs,
+      sizeStockLeft: sizeStockLeft,
       onLang: function (fn) {
         document.addEventListener("yl-language-changed", fn);
       },
@@ -7053,7 +7053,9 @@
       SPANISH_SEARCH_PHRASES: globalSearch ? globalSearch.SPANISH_SEARCH_PHRASES : {},
       replaceSpanishSearchPhrases: replaceSpanishSearchPhrases,
       ensureSearchIndexLoaded: ensureSearchIndexLoaded,
+      ensureCss: ensureCss,
       loadLazyStylesheet: loadLazyStylesheet,
+      openGiftModal: openGiftModal,
       ensureWebMcpLoaded: ensureWebMcpLoaded,
       getRecentSearches: globalSearch ? globalSearch.getRecentSearches : null,
       recordRecentSearch: globalSearch ? globalSearch.recordRecentSearch : null,

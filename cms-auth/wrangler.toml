@@ -40,6 +40,7 @@
 #      GitHub OAuth App callback in step 1. The two must match exactly.
 
 name = "yallternative-cms-auth"
+account_id = "82a609d5472582e7e8da06e7396002d0"
 main = "sveltia-auth.js"
 compatibility_date = "2026-01-01"
 minify = true

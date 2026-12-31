@@ -39,8 +39,11 @@ const { MARKER } = require("./minify-assets");
 
 const DEFAULT_ROOT = path.resolve(__dirname, "..");
 const WRANGLER_VERSION = "4.177.0";
+const EXPECTED_ACCOUNT_ID = "82a609d5472582e7e8da06e7396002d0";
+const EXPECTED_ACCOUNT_LABEL = "Y.allternative.living@gmail.com";
 const SITE_ORIGIN = "https://yallternativeliving.com";
 const VERSION_FILE_NAME = "_version.txt";
+const PROJECT_ENV_KEYS = new Set(["CLOUDFLARE_API_TOKEN", "CLOUDFLARE_ACCOUNT_ID"]);
 
 const BUILD_STEPS = [
   { name: "optimize-images", args: ["scripts/optimize-images.js", "--require-sharp"] },
@@ -100,9 +103,10 @@ function parseArgs(argv) {
   return opts;
 }
 
-function defaultRunStep(cmd, args, cwd, capture) {
+function defaultRunStep(cmd, args, cwd, capture, env) {
   const res = spawnSync(cmd, args, {
     cwd,
+    env: env || process.env,
     encoding: "utf8",
     stdio: capture ? "pipe" : "inherit"
   });
@@ -112,6 +116,87 @@ function defaultRunStep(cmd, args, cwd, capture) {
     stdout: res.stdout || "",
     stderr: res.stderr || ""
   };
+}
+
+/**
+ * Loads optional project-scoped Cloudflare credentials from gitignored
+ * `.env.local` (or `.env`) without overriding keys already present in
+ * `baseEnv`, and enforces `EXPECTED_ACCOUNT_ID` so deploys can never target a
+ * different Cloudflare account.
+ *
+ * @param {string} root
+ * @param {NodeJS.ProcessEnv} [baseEnv]
+ * @returns {NodeJS.ProcessEnv}
+ */
+function loadProjectEnv(root, baseEnv) {
+  const env = Object.assign({}, baseEnv || process.env);
+  for (const filename of [".env.local", ".env"]) {
+    const filePath = path.join(root, filename);
+    if (!fs.existsSync(filePath)) continue;
+    const raw = fs.readFileSync(filePath, "utf8");
+    for (const line of raw.split(/\r?\n/)) {
+      const trimmed = line.trim();
+      if (!trimmed || trimmed.startsWith("#")) continue;
+      const eq = trimmed.indexOf("=");
+      if (eq <= 0) continue;
+      const key = trimmed
+        .slice(0, eq)
+        .trim()
+        .replace(/^export\s+/, "");
+      if (!PROJECT_ENV_KEYS.has(key) || env[key]) continue;
+      let val = trimmed.slice(eq + 1).trim();
+      if (
+        (val.startsWith('"') && val.endsWith('"') && val.length >= 2) ||
+        (val.startsWith("'") && val.endsWith("'") && val.length >= 2)
+      ) {
+        val = val.slice(1, -1);
+      }
+      if (val) env[key] = val;
+    }
+  }
+  if (env.CLOUDFLARE_ACCOUNT_ID && env.CLOUDFLARE_ACCOUNT_ID !== EXPECTED_ACCOUNT_ID) {
+    throw new Error(
+      `Refusing to deploy: CLOUDFLARE_ACCOUNT_ID (${env.CLOUDFLARE_ACCOUNT_ID}) does not match ` +
+        `expected ${EXPECTED_ACCOUNT_LABEL} account (${EXPECTED_ACCOUNT_ID}).`
+    );
+  }
+  env.CLOUDFLARE_ACCOUNT_ID = EXPECTED_ACCOUNT_ID;
+  return env;
+}
+
+/**
+ * Verifies the active Wrangler authentication has access to the pinned
+ * Y'allternative Living Cloudflare account before attempting a live deploy.
+ *
+ * @param {string} root
+ * @param {function} runStep
+ * @param {NodeJS.ProcessEnv} [env]
+ */
+function verifyCloudflareAccount(root, runStep, env) {
+  const activeEnv = env || process.env;
+  if (activeEnv.CLOUDFLARE_ACCOUNT_ID && activeEnv.CLOUDFLARE_ACCOUNT_ID !== EXPECTED_ACCOUNT_ID) {
+    throw new Error(
+      `Refusing to deploy: CLOUDFLARE_ACCOUNT_ID (${activeEnv.CLOUDFLARE_ACCOUNT_ID}) does not match ` +
+        `expected ${EXPECTED_ACCOUNT_LABEL} account (${EXPECTED_ACCOUNT_ID}).`
+    );
+  }
+  const res = runStep(
+    "npx",
+    ["--yes", `wrangler@${WRANGLER_VERSION}`, "whoami"],
+    root,
+    true,
+    activeEnv
+  );
+  const combined = `${res.stdout || ""}\n${res.stderr || ""}`;
+  if (!res.ok || !combined.includes(EXPECTED_ACCOUNT_ID)) {
+    throw new Error(
+      `Refusing to deploy: Wrangler is not authenticated to ${EXPECTED_ACCOUNT_LABEL} ` +
+        `(expected account ID ${EXPECTED_ACCOUNT_ID}). ` +
+        `Wrangler OAuth logins are machine-global, so signing into another project overrides it. ` +
+        `Recommended fix: put a scoped CLOUDFLARE_API_TOKEN for ${EXPECTED_ACCOUNT_LABEL} in ` +
+        `gitignored .env.local (or run \`npx wrangler logout && npx wrangler login\`).`
+    );
+  }
 }
 
 function checkCleanTree(root, runStep) {
@@ -311,9 +396,10 @@ function hasActiveStagingD1Binding(workersDir) {
  * @param {{ staging?: boolean, dryRun?: boolean }} opts
  * @param {function} runStep
  * @param {number} [schemaVersion]
+ * @param {NodeJS.ProcessEnv} [env]
  * @returns {{ skipped: boolean, dryRun?: boolean, dbName?: string, version?: number }}
  */
-function runD1SchemaMigration(workersDir, opts, runStep, schemaVersion) {
+function runD1SchemaMigration(workersDir, opts, runStep, schemaVersion, env) {
   const dbName = opts.staging ? "yallternative-state-staging" : "yallternative-state";
   if (opts.staging && !hasActiveStagingD1Binding(workersDir)) {
     console.log(
@@ -340,14 +426,14 @@ function runD1SchemaMigration(workersDir, opts, runStep, schemaVersion) {
     return { skipped: true, dryRun: true, dbName, version };
   }
 
-  const schemaRes = runStep("npx", schemaArgs, workersDir, false);
+  const schemaRes = runStep("npx", schemaArgs, workersDir, false, env);
   if (!schemaRes.ok) {
     throw new Error(
       `wrangler d1 execute (schema.sql) failed for ${dbName} (exit ${schemaRes.status}).`
     );
   }
 
-  const versionRes = runStep("npx", versionArgs, workersDir, false);
+  const versionRes = runStep("npx", versionArgs, workersDir, false, env);
   if (!versionRes.ok) {
     throw new Error(
       `wrangler d1 execute (schema_version=${version}) failed for ${dbName} (exit ${versionRes.status}).`
@@ -357,11 +443,11 @@ function runD1SchemaMigration(workersDir, opts, runStep, schemaVersion) {
   return { skipped: false, dbName, version };
 }
 
-function runWranglerDeploy(cwd, opts, runStep) {
+function runWranglerDeploy(cwd, opts, runStep, env) {
   const args = ["--yes", `wrangler@${WRANGLER_VERSION}`, "deploy"];
   if (opts.staging) args.push("--env", "staging");
   if (opts.dryRun) args.push("--dry-run");
-  const res = runStep("npx", args, cwd, false);
+  const res = runStep("npx", args, cwd, false, env);
   if (!res.ok) {
     throw new Error(`wrangler deploy failed in ${cwd} (exit ${res.status}).`);
   }
@@ -373,6 +459,15 @@ async function main() {
 
   if (!opts.allowDirty && !opts.buildOnly && !opts.dryRun) {
     checkCleanTree(root, defaultRunStep);
+  }
+
+  let deployEnv = process.env;
+  if (!opts.buildOnly) {
+    deployEnv = loadProjectEnv(root);
+    if (!opts.dryRun) {
+      console.log(`Verifying Cloudflare account (${EXPECTED_ACCOUNT_ID})...`);
+      verifyCloudflareAccount(root, defaultRunStep, deployEnv);
+    }
   }
 
   if (!opts.skipQa && !opts.buildOnly) {
@@ -390,14 +485,14 @@ async function main() {
   if (opts.buildOnly) return;
 
   console.log(`Deploying storefront via wrangler@${WRANGLER_VERSION}...`);
-  runWranglerDeploy(root, opts, defaultRunStep);
+  runWranglerDeploy(root, opts, defaultRunStep, deployEnv);
 
   if (opts.deployWorker) {
     const workersDir = path.join(root, "workers");
     console.log(`Applying D1 schema migrations via wrangler@${WRANGLER_VERSION}...`);
-    runD1SchemaMigration(workersDir, opts, defaultRunStep);
+    runD1SchemaMigration(workersDir, opts, defaultRunStep, undefined, deployEnv);
     console.log(`Deploying checkout Worker (workers/) via wrangler@${WRANGLER_VERSION}...`);
-    runWranglerDeploy(workersDir, opts, defaultRunStep);
+    runWranglerDeploy(workersDir, opts, defaultRunStep, deployEnv);
   }
 
   if (opts.deployCmsAuth) {
@@ -405,7 +500,8 @@ async function main() {
     runWranglerDeploy(
       path.join(root, "cms-auth"),
       Object.assign({}, opts, { staging: false }),
-      defaultRunStep
+      defaultRunStep,
+      deployEnv
     );
   }
 
@@ -433,11 +529,15 @@ if (require.main === module) {
 
 module.exports = {
   WRANGLER_VERSION,
+  EXPECTED_ACCOUNT_ID,
+  EXPECTED_ACCOUNT_LABEL,
   SITE_ORIGIN,
   VERSION_FILE_NAME,
   BUILD_STEPS,
   parseArgs,
   checkCleanTree,
+  loadProjectEnv,
+  verifyCloudflareAccount,
   buildDist,
   runD1SchemaMigration,
   verifyLiveDeploy

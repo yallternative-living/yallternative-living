@@ -32,25 +32,21 @@
     }
   ];
 
-  var DEFAULT_TIMEOUT_MS = 15000,
-    STRIPE_JS_URL = "https://js.stripe.com/v3/",
-    CHECKOUT_SESSIONS_KEY = "yl-checkout-sessions";
+  var DEFAULT_TIMEOUT_MS = 15000;
 
   var pMap,
     pRef,
     bRef,
-    stripeJsPromise,
+    pOnlyMap,
+    pOnlyRef,
     modLoads = Object.create(null);
-
-  var isSessId = (id) => typeof id == "string" && /^(cs|pi)_\w{6,255}$/.test(id),
-    getStore = (s) => (s !== undefined ? s : resolveGlobal("localStorage"));
 
   var api = {
     DEFAULT_VOLUME_PRICING,
     DEFAULT_TIMEOUT_MS,
 
     resetProductMapCache() {
-      pMap = pRef = bRef = 0;
+      pMap = pRef = bRef = pOnlyMap = pOnlyRef = 0;
     },
 
     getProductMap(cat = resolveGlobal("YL_PRODUCTS")) {
@@ -64,6 +60,16 @@
         bs.forEach((b) => b?.id && pMap.set(b.id, b).set("bundle-" + b.id, b));
       }
       return pMap;
+    },
+
+    getIndividualProductMap(cat = resolveGlobal("YL_PRODUCTS")) {
+      var ps = cat?.products || [];
+      if (!pOnlyMap || pOnlyRef !== ps || pOnlyMap.size !== ps.length) {
+        pOnlyMap = new Map();
+        pOnlyRef = ps;
+        ps.forEach((p) => p?.id && pOnlyMap.set(p.id, p));
+      }
+      return pOnlyMap;
     },
 
     todayInEastern(now) {
@@ -134,8 +140,6 @@
         text: c.emoji + " Earn " + pts + " " + unit
       };
     },
-
-    promoCodePromptFor: (s) => strTrim(s?.promoCodePrompt) || "Add promo code",
 
     tr(key, vars, fb) {
       if (fb === undefined) {
@@ -278,29 +282,6 @@
       return 0;
     },
 
-    loadStripeJs() {
-      var ctor = resolveFn("Stripe");
-      if (ctor) return P.resolve(ctor);
-      if (stripeJsPromise) return stripeJsPromise;
-      var doc = G.document;
-      if (!isFn(doc?.createElement)) return P.reject(err("Stripe.js requires a browser document"));
-      return (stripeJsPromise = new P((res, rej) => {
-        var fail = (m) => {
-            stripeJsPromise = 0;
-            rej(err(m));
-          },
-          ex = doc.querySelector?.('script[src="' + STRIPE_JS_URL + '"]'),
-          el = ex || assign(doc.createElement("script"), { src: STRIPE_JS_URL, async: true });
-        once(el, "load", () =>
-          resolveFn("Stripe")
-            ? res(resolveFn("Stripe"))
-            : fail("Stripe.js loaded without Stripe global")
-        );
-        once(el, "error", () => fail("Failed to load Stripe.js"));
-        ex || (doc.head || doc.body || doc.documentElement).appendChild(el);
-      }));
-    },
-
     loadModule(name, globalName, opts) {
       var m = resolveGlobal(globalName);
       if (m) return P.resolve(m);
@@ -337,48 +318,6 @@
         }));
     },
 
-    readCheckoutSessions(ttlMs, now, st) {
-      var at = ts(now),
-        ttl = posNum(ttlMs) || 864e5;
-      try {
-        return JSON.parse(getStore(st)?.getItem?.(CHECKOUT_SESSIONS_KEY) || "[]")
-          .filter((e) => isSessId(e?.id) && isNum(e.at) && at - e.at < ttl)
-          .slice(-3);
-      } catch {
-        return [];
-      }
-    },
-
-    readCheckoutSessionTokens(ttlMs, now, st) {
-      var out = {},
-        any = false;
-      api.readCheckoutSessions(ttlMs, now, st).forEach((e) => {
-        if (typeof e?.token == "string" && /^[0-9a-f]{64}$/i.test(e.token)) {
-          out[e.id] = e.token;
-          any = true;
-        }
-      });
-      return any ? out : null;
-    },
-
-    rememberCheckoutSession(id, st, now, token) {
-      if (!isSessId(id)) return;
-      try {
-        var s = getStore(st),
-          at = ts(now),
-          entry = { id, at };
-        if (typeof token == "string" && /^[0-9a-f]{64}$/i.test(token)) entry.token = token;
-        s?.setItem?.(
-          CHECKOUT_SESSIONS_KEY,
-          JSON.stringify(
-            [...api.readCheckoutSessions(0, at, s).filter((e) => e.id !== id), entry].slice(-3)
-          )
-        );
-      } catch {
-        /* ignore private-mode storage failures */
-      }
-    },
-
     getGiftWrapConfig(shop) {
       var gw = shop?.giftWrap,
         p,
@@ -403,25 +342,9 @@
       };
     },
 
-    renderGiftOptionRow: (id, name, chk, title, desc, price) =>
-      `<label class="yl-gift-opt" for="${id}"><input type="checkbox" id="${id}" name="${name}"${chk ? " checked" : ""}><span>${price ? `<span><b>${title}</b><em>${price}</em></span>` : `<b>${title}</b>`}${desc ? `<small>${desc}</small>` : ""}</span></label>`,
-
     isValidGiftEmail(raw) {
       var v = String(raw || "").trim();
       return !v || (v.length <= 254 && /^[^\s@,;<>]+@[^\s@,;<>.]+(?:\.[^\s@,;<>.]+)+$/.test(v));
-    },
-
-    giftRecipientHtml(email, key, idx, lbl, err) {
-      var v = String(email || "").trim(),
-        e = api.escapeHtml,
-        c = "yl-cart-deliver",
-        id = "yl-r-" + idx;
-      return (
-        `<div class="yl-cart-recipient-edit${err ? " is-invalid" : ""}"><label class="${c}-label" for="${id}">${e(lbl)}</label>` +
-        `<div class="${c}-row"><input type="email" id="${id}" class="${c}-input" data-cart-action="recipient-email" data-key="${e(key)}" value="${e(v)}" autocomplete="email"${err ? ` aria-invalid="true" aria-describedby="${id}e"` : ""}></div>` +
-        (err ? `<p class="${c}-alert" id="${id}e" role="alert">${e(err)}</p>` : "") +
-        "</div>"
-      );
     },
 
     hydrateDialog(dialog) {

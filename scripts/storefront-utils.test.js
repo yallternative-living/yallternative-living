@@ -16,11 +16,9 @@ const path = require("path");
 const vm = require("vm");
 
 const ROOT = path.join(__dirname, "..");
-const utils = Object.assign(
-  {},
-  require("../assets/js/storefront-utils.js"),
-  require("../assets/js/product-card-utils.js")
-);
+const storefrontUtils = require("../assets/js/storefront-utils.js");
+const checkoutUtils = require("../assets/js/checkout-utils.js");
+const utils = Object.assign({}, storefrontUtils, require("../assets/js/product-card-utils.js"));
 
 let passed = 0;
 let failed = 0;
@@ -47,6 +45,7 @@ function eq(actual, expected, label) {
 
 const EXPECTED_HELPERS = [
   "getProductMap",
+  "getIndividualProductMap",
   "todayInEastern",
   "getVolumePricingRules",
   "bundlePriceFor",
@@ -65,10 +64,7 @@ const EXPECTED_HELPERS = [
   "pickupLabelFor",
   "siteFlagEnabled",
   "deltaForLabel",
-  "loadStripeJs",
   "loadModule",
-  "readCheckoutSessions",
-  "rememberCheckoutSession",
   "isOptionSoldOut",
   "isSoldOutProduct",
   "getCardFlag",
@@ -81,24 +77,65 @@ const EXPECTED_HELPERS = [
   "getMatchingVolumeRule"
 ];
 
+const EXPECTED_CHECKOUT_HELPERS = [
+  "loadStripeJs",
+  "readCheckoutSessions",
+  "readCheckoutSessionTokens",
+  "rememberCheckoutSession"
+];
+
+const REMOVED_FROM_STOREFRONT_UTILS = [
+  "promoCodePromptFor",
+  "renderGiftOptionRow",
+  "giftRecipientHtml",
+  "loadStripeJs",
+  "readCheckoutSessions",
+  "readCheckoutSessionTokens",
+  "rememberCheckoutSession"
+];
+
 console.log("Running storefront-utils.js unit tests...\n");
 
 /* 1. Module exports & UMD browser global parity */
 EXPECTED_HELPERS.forEach((name) => {
   assert(typeof utils[name] === "function", `module.exports exposes ${name}()`);
 });
+EXPECTED_CHECKOUT_HELPERS.forEach((name) => {
+  assert(
+    typeof checkoutUtils[name] === "function",
+    `checkout-utils.js module.exports exposes ${name}()`
+  );
+});
+REMOVED_FROM_STOREFRONT_UTILS.forEach((name) => {
+  assert(
+    storefrontUtils[name] === undefined,
+    `storefront-utils.js no longer exposes moved helper ${name}`
+  );
+});
 
 (function testBrowserUmd() {
   const src = fs.readFileSync(path.join(ROOT, "assets/js/storefront-utils.js"), "utf8");
   const cardSrc = fs.readFileSync(path.join(ROOT, "assets/js/product-card-utils.js"), "utf8");
+  const coSrc = fs.readFileSync(path.join(ROOT, "assets/js/checkout-utils.js"), "utf8");
   const sandbox = { window: {} };
   vm.createContext(sandbox);
   vm.runInContext(src, sandbox, { filename: "storefront-utils.js" });
   vm.runInContext(cardSrc, sandbox, { filename: "product-card-utils.js" });
+  vm.runInContext(coSrc, sandbox, { filename: "checkout-utils.js" });
   assert(
     sandbox.window.YL_CARD_UTILS && typeof sandbox.window.YL_CARD_UTILS === "object",
     "publishes window.YL_CARD_UTILS in browser"
   );
+  assert(
+    sandbox.window.YL_CHECKOUT_UTILS && typeof sandbox.window.YL_CHECKOUT_UTILS === "object",
+    "publishes window.YL_CHECKOUT_UTILS in browser"
+  );
+  EXPECTED_CHECKOUT_HELPERS.forEach((name) => {
+    assert(
+      typeof sandbox.window.YL_CHECKOUT_UTILS[name] === "function",
+      `window.YL_CHECKOUT_UTILS exposes ${name}()`
+    );
+  });
   const browserUtils = sandbox.window.YL_UTILS;
   assert(browserUtils && typeof browserUtils === "object", "publishes window.YL_UTILS in browser");
   EXPECTED_HELPERS.forEach((name) => {
@@ -414,6 +451,17 @@ eq(utils.rootAbsImage("data:image/png;base64,abc"), "data:image/png;base64,abc",
     eq(pMap.get("set-1").id, "set-1", "indexes bundles by id");
     eq(pMap.get("bundle-set-1").id, "set-1", "indexes bundles by bundle-<id>");
 
+    const pOnlyMap = utils.getIndividualProductMap();
+    assert(pOnlyMap instanceof Map, "getIndividualProductMap returns a Map");
+    eq(pOnlyMap.get("salve-a").name, "Salve A", "getIndividualProductMap indexes products by id");
+    eq(pOnlyMap.has("set-1"), false, "getIndividualProductMap excludes raw bundle IDs");
+    eq(pOnlyMap.has("bundle-set-1"), false, "getIndividualProductMap excludes bundle-prefixed IDs");
+    eq(
+      pOnlyMap.size,
+      sampleCatalog.products.length,
+      "getIndividualProductMap indexes only products"
+    );
+
     eq(
       utils.bundleMembersAvailable({ productIds: ["salve-a"] }, pMap),
       true,
@@ -485,7 +533,11 @@ eq(utils.rootAbsImage("data:image/png;base64,abc"), "data:image/png;base64,abc",
       /(function\s+(loadStripeJs|readPriorSessions|rememberPaymentIntent|deltaForLabel)\s*\(|\bvar\s+(stripeJsPromise|CHECKOUT_SESSIONS_KEY|CHECKOUT_SESSION_TTL_MS)\b)/
     ],
     ["assets/js/orders.js", /function\s+(siteFlagEnabled|money|safeLinkUrl)\s*\(/],
-    ["assets/js/cart.js", /\bvar\s+(CHECKOUT_SESSIONS_KEY|CHECKOUT_SESSION_TTL_MS)\b/]
+    ["assets/js/cart.js", /\bvar\s+(CHECKOUT_SESSIONS_KEY|CHECKOUT_SESSION_TTL_MS)\b/],
+    [
+      "assets/js/cart-checkout.js",
+      /(function\s+loadStripeJs\s*\(|\bvar\s+(stripeJsPromise|CHECKOUT_SESSIONS_KEY)\b)/
+    ]
   ];
   forbidden.forEach(([rel, re]) => {
     const src = fs.readFileSync(path.join(ROOT, rel), "utf8");
@@ -563,33 +615,48 @@ eq(utils.rootAbsImage("data:image/png;base64,abc"), "data:image/png;base64,abc",
   );
 
   // Cart write adds a fresh cs_ session without pruning the 2-hour-old express pi_
-  utils.rememberCheckoutSession("cs_test_freshCart01", storage, now);
+  const validToken = "a".repeat(64);
+  checkoutUtils.rememberCheckoutSession("cs_test_freshCart01", storage, now, validToken);
   // Invalid ID is ignored
-  utils.rememberCheckoutSession("invalid_session", storage, now);
+  checkoutUtils.rememberCheckoutSession("invalid_session", storage, now);
 
   eq(
-    utils.readCheckoutSessions(CART_TTL, now, storage).map((e) => e.id),
+    checkoutUtils.readCheckoutSessions(CART_TTL, now, storage).map((e) => e.id),
     ["cs_test_freshCart01"],
     "cart 35m read omits 2-hour-old express pi_ and returns fresh cs_"
   );
   eq(
-    utils.readCheckoutSessions(EXPRESS_TTL, now, storage).map((e) => e.id),
+    checkoutUtils.readCheckoutSessionTokens(CART_TTL, now, storage),
+    { cs_test_freshCart01: validToken },
+    "readCheckoutSessionTokens returns valid 64-hex token map"
+  );
+  eq(
+    checkoutUtils.readCheckoutSessions(EXPRESS_TTL, now, storage).map((e) => e.id),
     ["pi_express_twoHoursOld", "cs_test_freshCart01"],
     "cart write preserves 2-hour-old express pi_ while pruning >24h and invalid entries"
   );
 
   // Deduplication and 3-entry cap (.slice(-3))
-  utils.rememberCheckoutSession("pi_express_twoHoursOld", storage, now + 1000);
-  utils.rememberCheckoutSession("cs_test_second02", storage, now + 2000);
-  utils.rememberCheckoutSession("cs_test_third03", storage, now + 3000);
+  checkoutUtils.rememberCheckoutSession("pi_express_twoHoursOld", storage, now + 1000, "not-hex");
+  checkoutUtils.rememberCheckoutSession("cs_test_second02", storage, now + 2000);
+  checkoutUtils.rememberCheckoutSession("cs_test_third03", storage, now + 3000);
   eq(
-    utils.readCheckoutSessions(EXPRESS_TTL, now + 3000, storage).map((e) => e.id),
+    checkoutUtils.readCheckoutSessions(EXPRESS_TTL, now + 3000, storage).map((e) => e.id),
     ["pi_express_twoHoursOld", "cs_test_second02", "cs_test_third03"],
     "rememberCheckoutSession deduplicates and caps to last 3 entries"
   );
+  eq(
+    checkoutUtils.readCheckoutSessionTokens(EXPRESS_TTL, now + 3000, storage),
+    null,
+    "readCheckoutSessionTokens ignores non-64-hex tokens and returns null when none remain"
+  );
 
   // Handles missing or throwing storage gracefully
-  eq(utils.readCheckoutSessions(CART_TTL, now, null), [], "null storage returns empty array");
+  eq(
+    checkoutUtils.readCheckoutSessions(CART_TTL, now, null),
+    [],
+    "null storage returns empty array"
+  );
   const throwingStorage = {
     getItem() {
       throw new Error("SecurityError");
@@ -599,11 +666,11 @@ eq(utils.rootAbsImage("data:image/png;base64,abc"), "data:image/png;base64,abc",
     }
   };
   eq(
-    utils.readCheckoutSessions(CART_TTL, now, throwingStorage),
+    checkoutUtils.readCheckoutSessions(CART_TTL, now, throwingStorage),
     [],
     "throwing storage returns empty array"
   );
-  utils.rememberCheckoutSession("cs_test_noThrow01", throwingStorage, now);
+  checkoutUtils.rememberCheckoutSession("cs_test_noThrow01", throwingStorage, now);
   assert(true, "rememberCheckoutSession ignores storage errors");
 })();
 
@@ -611,9 +678,8 @@ eq(utils.rootAbsImage("data:image/png;base64,abc"), "data:image/png;base64,abc",
 (function testExpressExportsSharedLoader() {
   const expressClient = require("../assets/js/express-checkout.js");
   assert(
-    typeof expressClient.loadStripeJs === "function" &&
-      expressClient.loadStripeJs === utils.loadStripeJs,
-    "YL_EXPRESS_CHECKOUT.loadStripeJs references shared YL_UTILS.loadStripeJs"
+    typeof expressClient.loadStripeJs === "function",
+    "YL_EXPRESS_CHECKOUT exposes loadStripeJs delegating to shared YL_CHECKOUT_UTILS.loadStripeJs"
   );
 })();
 
@@ -780,7 +846,7 @@ async function testLoadStripeJs() {
     delete global.document;
     let errMsg = "";
     try {
-      await utils.loadStripeJs();
+      await checkoutUtils.loadStripeJs();
     } catch (e) {
       errMsg = e.message;
     }
@@ -799,7 +865,7 @@ async function testLoadStripeJs() {
       },
       head: { appendChild: () => {} }
     };
-    const missingGlobalPromise = utils.loadStripeJs();
+    const missingGlobalPromise = checkoutUtils.loadStripeJs();
     existingScript.emit("load");
     let missingMsg = "";
     try {
@@ -821,7 +887,7 @@ async function testLoadStripeJs() {
       createElement: () => createScript(),
       head: { appendChild: () => {} }
     };
-    const failPromise = utils.loadStripeJs();
+    const failPromise = checkoutUtils.loadStripeJs();
     failScript.emit("error");
     let failMsg = "";
     try {
@@ -839,7 +905,7 @@ async function testLoadStripeJs() {
       head: { appendChild: (el) => appended.push(el) }
     };
     const expressClient = require("../assets/js/express-checkout.js");
-    const p1 = utils.loadStripeJs();
+    const p1 = checkoutUtils.loadStripeJs();
     const p2 = expressClient.loadStripeJs();
     assert(p1 === p2, "concurrent loadStripeJs() calls share one in-flight promise");
     eq(appended.length, 1, "only one Stripe.js script tag is appended");
@@ -853,7 +919,7 @@ async function testLoadStripeJs() {
     assert(r1 === fakeStripe && r2 === fakeStripe, "both callers resolve to the same Stripe ctor");
 
     // 5. Existing global Stripe resolves immediately without touching document
-    const fast = await utils.loadStripeJs();
+    const fast = await checkoutUtils.loadStripeJs();
     assert(fast === fakeStripe, "existing window.Stripe resolves immediately");
   } finally {
     if (prevWin === undefined) delete global.window;

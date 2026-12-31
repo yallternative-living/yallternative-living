@@ -179,9 +179,10 @@ about its beta status.
 ### Option A, Cloudflare Workers Builds (dashboard-only, open beta), **this is the configured path**
 
 > **Step 1 is already done.** `workers/wrangler.toml` is committed, and
-> `npx wrangler deploy --dry-run` builds it clean (~211 KiB `workers/checkout.js`
-> entry plus modular route/state imports, `SITE_ORIGIN` and state bindings
-> configured). Everything left is dashboard clicking, steps 2-4 below.
+> `npx wrangler deploy --dry-run` builds it clean (`workers/checkout.js`
+> entry plus `workers/checkout-internals.js` and modular route/state imports,
+> `SITE_ORIGIN` and state bindings configured). Everything left is dashboard
+> clicking, steps 2-4 below.
 
 Cloudflare's own git-integration feature (Workers Builds) can auto-deploy
 on pushes to `main` (local-first `npm run deploy:worker` is the primary path
@@ -547,7 +548,7 @@ and the codes are what customers actually type.
 | `TURNSTILE_HOSTNAMES`             | `"yallternativeliving.com,www.yallternativeliving.com"` (set in `workers/wrangler.toml`); if unset, derives apex + `www.` from `SITE_ORIGIN` (loopback hosts are refused unless explicitly listed) | Comma-separated allowlist of frontend hostnames accepted from Cloudflare Turnstile `siteverify` responses (`workers/routes/turnstile.js`).                                                                      |
 | `GITHUB_REPO`                     | `"yallternative-living/yallternative-living"` (set in `workers/wrangler.toml`)                                              | Public `owner/repo` checked live against GitHub for `permissions.push` on fulfillment dashboard requests (`workers/routes/fulfillment.js`).                                                                     |
 | `UMAMI_WEBSITE_ID`                | set in `workers/wrangler.toml` (same value as `assets/data/content.json` `site.umamiWebsiteId`)                             | The Umami website the webhook books each paid order's revenue against ("Order Paid", `routes/analytics.js`). Unset -> the webhook logs once and books nothing; the site's own page views are unaffected.        |
-| `STRIPE_TAX_ENABLED`              | unset (auto-detected hourly from Stripe Tax Settings); staging sets `"false"`                                               | Optional override for Stripe automatic sales tax (`"true"` forces on without checking, `"false"` acts as a kill switch; `workers/checkout.js`).                                                                 |
+| `STRIPE_TAX_ENABLED`              | unset (auto-detected hourly from Stripe Tax Settings); staging sets `"false"`                                               | Optional override for Stripe automatic sales tax (`"true"` forces on without checking, `"false"` acts as a kill switch; `workers/checkout-internals.js`).                                                       |
 | `STRIPE_WELCOME_COUPON_ID`        | `"bp6jmXLh"` (set in `workers/wrangler.toml`)                                                                               | If ever unset -> `/api/welcome-code` answers `configured: false` and `welcome.html` falls back to the CMS `site.welcomeCode`. That fallback is the ONLY remaining use of that field.                            |
 | `STRIPE_BIRTHDAY_COUPON_ID`       | `"xOE7mT0X"` (set in `workers/wrangler.toml`)                                                                               | If ever unset -> the birthday cron logs and mints nothing.                                                                                                                                                      |
 | `STRIPE_LOYALTY_COUPON_ID`        | unset; falls back to `STRIPE_BIRTHDAY_COUPON_ID`                                                                            | Unset with no birthday coupon -> points accrue but never pay out.                                                                                                                                               |
@@ -828,7 +829,7 @@ logged only.
 
 | Site                                 | Key                             | When                                                                                     |
 | ------------------------------------ | ------------------------------- | ---------------------------------------------------------------------------------------- |
-| `checkout.js` `isTaxEnabled`         | `tax-probe`                     | The Stripe Tax probe failed (non-2xx or network) and checkout is failing open to no tax. |
+| `checkout-internals.js` `isTaxEnabled` | `tax-probe`                   | The Stripe Tax probe failed (non-2xx or network) and checkout is failing open to no tax. |
 | `checkout.js` gift-card unwind       | `gift-card-unwind:<session id>` | A session could not be expired or its coupon deleted after a ledger race; needs a hand.  |
 | `routes/stripe-webhook.js` top-level | `webhook:<event type>`          | A handler threw after the D1 claim; the claim was released and Stripe will retry.        |
 | `checkout.js` `scheduled`            | `cron:ensure-schema`            | The hourly cron could not initialize the D1 schema (`ensureSchema`); all hourly steps were skipped until the next tick. |
@@ -1204,7 +1205,7 @@ That URL routes directly to `yallternative-checkout` via the Cloudflare Worker
 Route `yallternativeliving.com/api/*` (declared in `workers/wrangler.toml`,
 with `workers_dev = false` in production). Cloudflare passes the raw request
 body through unchanged so Stripe's webhook signature verifies over the exact
-bytes. (`routeOf()` in `workers/checkout.js` still accepts unprefixed paths like
+bytes. (`routeOf()` in `workers/checkout-internals.js` still accepts unprefixed paths like
 `/stripe-webhook` for backwards compatibility with older direct calls and unit
 tests.)
 

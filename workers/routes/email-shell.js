@@ -29,40 +29,41 @@ export const EMAIL_FOOTER_SLOT = "<!--YL_EMAIL_FOOTER-->";
 const DEFAULT_FOOTER_HTML =
   '<a class="yl-link" href="https://yallternativeliving.com" style="color:#7f4a13;text-decoration:underline;">yallternativeliving.com</a>';
 
+const DARK_THEME_RULES = [
+  [".yl-canvas", "background-color:#0f0c0a !important;", 1],
+  [
+    ".yl-sheet",
+    "background-color:#17130f !important;border-color:#342a21 !important;color:#f3ead9 !important;",
+    1
+  ],
+  [".yl-sheet h2", "color:#f3ead9 !important;"],
+  [".yl-rule", "border-color:#2c231b !important;"],
+  [".yl-brand", "color:#f3ead9 !important;"],
+  [".yl-heading", "color:#f3ead9 !important;"],
+  [".yl-subheading", "color:#d69b5c !important;"],
+  [".yl-body", "color:#e8dfd0 !important;"],
+  [".yl-muted", "color:#cfc0a8 !important;"],
+  [".yl-accent", "color:#d69b5c !important;"],
+  [".yl-link", "color:#d69b5c !important;"],
+  [".yl-alert", "color:#f09a82 !important;"],
+  [
+    ".yl-well",
+    "background-color:#221b15 !important;border-color:#342a21 !important;color:#f3ead9 !important;",
+    1
+  ],
+  [".yl-btn", "background-color:#d69b5c !important;color:#17130f !important;", 1]
+];
+
 const THEME_STYLES =
   "<style>" +
   ":root{color-scheme:light dark;supported-color-schemes:light dark;}" +
   ".yl-sheet h2{margin:0 0 16px;font-family:Georgia,'Times New Roman',serif;font-size:21px;line-height:1.3;font-weight:400;color:#221a14;}" +
   "@media (prefers-color-scheme:dark){" +
-  ".yl-canvas{background-color:#0f0c0a !important;}" +
-  ".yl-sheet{background-color:#17130f !important;border-color:#342a21 !important;color:#f3ead9 !important;}" +
-  ".yl-sheet h2{color:#f3ead9 !important;}" +
-  ".yl-rule{border-color:#2c231b !important;}" +
-  ".yl-brand{color:#f3ead9 !important;}" +
-  ".yl-heading{color:#f3ead9 !important;}" +
-  ".yl-subheading{color:#d69b5c !important;}" +
-  ".yl-body{color:#e8dfd0 !important;}" +
-  ".yl-muted{color:#cfc0a8 !important;}" +
-  ".yl-accent{color:#d69b5c !important;}" +
-  ".yl-link{color:#d69b5c !important;}" +
-  ".yl-alert{color:#f09a82 !important;}" +
-  ".yl-well{background-color:#221b15 !important;border-color:#342a21 !important;color:#f3ead9 !important;}" +
-  ".yl-btn{background-color:#d69b5c !important;color:#17130f !important;}" +
+  DARK_THEME_RULES.map(([sel, decl]) => `${sel}{${decl}}`).join("") +
   "}" +
-  "[data-ogsb] .yl-canvas,[data-ogsc] .yl-canvas{background-color:#0f0c0a !important;}" +
-  "[data-ogsb] .yl-sheet,[data-ogsc] .yl-sheet{background-color:#17130f !important;border-color:#342a21 !important;color:#f3ead9 !important;}" +
-  "[data-ogsc] .yl-sheet h2{color:#f3ead9 !important;}" +
-  "[data-ogsc] .yl-rule{border-color:#2c231b !important;}" +
-  "[data-ogsc] .yl-brand{color:#f3ead9 !important;}" +
-  "[data-ogsc] .yl-heading{color:#f3ead9 !important;}" +
-  "[data-ogsc] .yl-subheading{color:#d69b5c !important;}" +
-  "[data-ogsc] .yl-body{color:#e8dfd0 !important;}" +
-  "[data-ogsc] .yl-muted{color:#cfc0a8 !important;}" +
-  "[data-ogsc] .yl-accent{color:#d69b5c !important;}" +
-  "[data-ogsc] .yl-link{color:#d69b5c !important;}" +
-  "[data-ogsc] .yl-alert{color:#f09a82 !important;}" +
-  "[data-ogsb] .yl-well,[data-ogsc] .yl-well{background-color:#221b15 !important;border-color:#342a21 !important;color:#f3ead9 !important;}" +
-  "[data-ogsb] .yl-btn,[data-ogsc] .yl-btn{background-color:#d69b5c !important;color:#17130f !important;}" +
+  DARK_THEME_RULES.map(
+    ([sel, decl, bg]) => `${bg ? `[data-ogsb] ${sel},` : ""}[data-ogsc] ${sel}{${decl}}`
+  ).join("") +
   "</style>";
 
 /**

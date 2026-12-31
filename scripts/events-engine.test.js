@@ -9,44 +9,12 @@
 const fs = require("fs");
 const path = require("path");
 
-const { createMockElement, createMockStorage } = require("./lib/mock-dom.js");
+const { createMockElement, installMockDomGlobals } = require("./lib/mock-dom.js");
 
 // Mock browser environment for Node.js test execution
-const mockLocalStorage = createMockStorage();
-
-const mockDocument = {
-  documentElement: createMockElement("html"),
-  getElementById: () => null,
-  querySelector: () => null,
-  querySelectorAll: () => [],
-  createElement: (tag) => createMockElement(tag),
-  body: createMockElement("body"),
-  addEventListener: () => {}
-};
-
-const mockWindow = {
-  document: mockDocument,
-  localStorage: mockLocalStorage,
-  matchMedia: () => ({
-    matches: false,
-    addEventListener: () => {},
-    removeEventListener: () => {}
-  }),
-  location: {
-    href: "https://yallternativeliving.com/events.html",
-    hash: "",
-    search: "",
-    pathname: "/events.html",
-    hostname: "yallternativeliving.com",
-    origin: "https://yallternativeliving.com"
-  },
-  addEventListener: () => {}
-};
-
-global.window = mockWindow;
-global.document = mockDocument;
-global.localStorage = mockLocalStorage;
-global.navigator = { userAgent: "node" };
+const { window: mockWindow, document: mockDocument } = installMockDomGlobals({
+  pathname: "/events.html"
+});
 
 const main = require("../assets/js/main.js");
 const mainSource =
@@ -2216,6 +2184,242 @@ async function runMarketAlertFormTests() {
     }
   }
 }
+
+function runCountdownRolloverTests() {
+  console.log("\n11. Countdown ticker eventEndMs rollover & fallback lifecycle:");
+
+  const makeCountdownTicker = require("../assets/js/countdown-ticker.js");
+
+  function buildCountdownHarness({ upcoming, initialNowMs, todayFn }) {
+    let fakeNow = initialNowMs;
+    const origDateNow = Date.now;
+    const origSetInterval = global.setInterval;
+    const origClearInterval = global.clearInterval;
+    const origEvents = mockWindow.YL_EVENTS;
+
+    let intervalFn = null;
+    let intervalMs = null;
+    let nextTimerId = 100;
+    const clearedIds = [];
+
+    Date.now = () => fakeNow;
+    global.setInterval = (fn, ms) => {
+      intervalFn = fn;
+      intervalMs = ms;
+      return ++nextTimerId;
+    };
+    global.clearInterval = (id) => {
+      clearedIds.push(id);
+    };
+
+    const tickerContainer = createMockElement("div", { treeSelectors: true });
+    tickerContainer.id = "yl-countdown-ticker";
+    const badgeEl = createMockElement("span", { treeSelectors: true });
+    badgeEl.className = "ticker-badge";
+    badgeEl.innerHTML = '<span data-i18n="home.nextPopUp">NEXT POP-UP:</span>';
+    const timerEl = createMockElement("span", { treeSelectors: true });
+    timerEl.id = "heroCountdownTimer";
+    const annSegment = createMockElement("span", { treeSelectors: true });
+    annSegment.className = "announcement-segment";
+    tickerContainer.appendChild(badgeEl);
+    tickerContainer.appendChild(timerEl);
+    tickerContainer.appendChild(annSegment);
+
+    const bannerContainer = createMockElement("div", { treeSelectors: true });
+    bannerContainer.id = "eventsCountdownBanner";
+
+    const byIdMap = {
+      "yl-countdown-ticker": tickerContainer,
+      heroCountdownTimer: timerEl,
+      eventsCountdownBanner: bannerContainer
+    };
+
+    mockWindow.YL_EVENTS = { upcoming };
+
+    const parseIcsUtcMs = (stamp) =>
+      Date.UTC(
+        Number(stamp.slice(0, 4)),
+        Number(stamp.slice(4, 6)) - 1,
+        Number(stamp.slice(6, 8)),
+        Number(stamp.slice(9, 11)),
+        Number(stamp.slice(11, 13)),
+        Number(stamp.slice(13, 15))
+      );
+
+    let crowdingCalls = 0;
+    const ticker = makeCountdownTicker({
+      _S: { a: "", bolt: "", pin: "" },
+      attrEsc: (s) =>
+        String(s == null ? "" : s)
+          .replace(/&/g, "&amp;")
+          .replace(/</g, "&lt;")
+          .replace(/>/g, "&gt;")
+          .replace(/"/g, "&quot;"),
+      byId: (id) => byIdMap[id] || null,
+      eventEndMs: main.eventEndMs,
+      eventStartMs: (evt) => {
+        const times = main.getCalendarTimes(evt);
+        return times ? parseIcsUtcMs(times.start) : Date.parse(evt.date + "T14:00:00Z");
+      },
+      rootAbsLink: (p) => "/" + p,
+      todayInEastern: () => todayFn(fakeNow),
+      updateAnnouncementCrowding: () => {
+        crowdingCalls++;
+      }
+    });
+
+    ticker.initCountdownTicker();
+
+    return {
+      tickerContainer,
+      badgeEl,
+      timerEl,
+      bannerContainer,
+      getIntervalMs: () => intervalMs,
+      getTimerId: () => nextTimerId,
+      getClearedIds: () => clearedIds,
+      getCrowdingCalls: () => crowdingCalls,
+      advanceAndTick: (newNowMs) => {
+        fakeNow = newNowMs;
+        if (intervalFn) intervalFn();
+      },
+      cleanup: () => {
+        Date.now = origDateNow;
+        global.setInterval = origSetInterval;
+        global.clearInterval = origClearInterval;
+        mockWindow.YL_EVENTS = origEvents;
+      }
+    };
+  }
+
+  // 1. Live event rolls over past eventEndMs to the next upcoming event
+  {
+    const event1 = {
+      id: "live-market-aug15",
+      date: "2099-08-15",
+      endDate: "2099-08-15",
+      dateLabel: "August 15, 2099 · Saturday, 10am–4pm",
+      name: "Summerville Market",
+      venue: "Town Square",
+      location: "Summerville, SC"
+    };
+    const event2 = {
+      id: "next-workshop-aug21",
+      date: "2099-08-21",
+      endDate: "2099-08-21",
+      dateLabel: "August 21, 2099 · Friday, 6pm–9pm",
+      name: "Charlotte Night Workshop",
+      kind: "workshop",
+      venue: "Arts Hall",
+      location: "Charlotte, NC"
+    };
+    // 2099-08-15 12:00 EDT (UTC-4) -> during event1
+    const duringEvent1 = Date.parse("2099-08-15T12:00:00-04:00");
+    // 2099-08-15 18:00 EDT (UTC-4) -> 2 hours past event1's 4pm end
+    const afterEvent1 = Date.parse("2099-08-15T18:00:00-04:00");
+
+    const h = buildCountdownHarness({
+      upcoming: [event1, event2],
+      initialNowMs: duringEvent1,
+      todayFn: () => "2099-08-15"
+    });
+    try {
+      eq(h.getIntervalMs(), 30000, "countdown schedules a 30s tick interval");
+      assert(
+        h.badgeEl.innerHTML.includes("HAPPENING NOW:"),
+        "active event initially shows HAPPENING NOW: badge"
+      );
+      assert(
+        h.timerEl.innerHTML.includes("Summerville Market"),
+        "active event initially shows current event name in hero ticker"
+      );
+      assert(
+        h.bannerContainer.innerHTML.includes("Happening Now") &&
+          h.bannerContainer.innerHTML.includes("Summerville Market"),
+        "active event initially shows Happening Now in events banner"
+      );
+
+      h.advanceAndTick(afterEvent1);
+
+      assert(
+        !h.badgeEl.innerHTML.includes("HAPPENING NOW:") &&
+          h.badgeEl.innerHTML.includes("NEXT WORKSHOP:"),
+        "rolling past eventEndMs replaces HAPPENING NOW: with NEXT WORKSHOP:"
+      );
+      assert(
+        h.timerEl.innerHTML.includes("Charlotte Night Workshop"),
+        "hero ticker advances to the next scheduled event without reload"
+      );
+      assert(
+        h.bannerContainer.hidden === false &&
+          h.bannerContainer.innerHTML.includes("Next Live Appearance") &&
+          h.bannerContainer.innerHTML.includes("Charlotte Night Workshop"),
+        "events banner advances to the next scheduled event without reload"
+      );
+      eq(
+        h.getClearedIds().length,
+        0,
+        "interval stays active while a subsequent event is scheduled"
+      );
+    } finally {
+      h.cleanup();
+    }
+  }
+
+  // 2. Last scheduled event rolls over past eventEndMs into fallback and stops interval
+  {
+    const lastEvent = {
+      id: "final-market-aug15",
+      date: "2099-08-15",
+      endDate: "2099-08-15",
+      dateLabel: "August 15, 2099 · Saturday, 10am–4pm",
+      name: "Final Summer Market",
+      venue: "Town Square",
+      location: "Landrum, SC"
+    };
+    const duringLast = Date.parse("2099-08-15T12:00:00-04:00");
+    const afterLast = Date.parse("2099-08-15T18:00:00-04:00");
+
+    const h = buildCountdownHarness({
+      upcoming: [lastEvent],
+      initialNowMs: duringLast,
+      todayFn: () => "2099-08-15"
+    });
+    try {
+      assert(
+        h.badgeEl.innerHTML.includes("HAPPENING NOW:"),
+        "last event initially shows HAPPENING NOW: badge"
+      );
+
+      h.advanceAndTick(afterLast);
+
+      assert(
+        !h.badgeEl.innerHTML.includes("HAPPENING NOW:"),
+        "fallback clears HAPPENING NOW: from ticker badge"
+      );
+      eq(
+        h.timerEl.textContent,
+        "Stay tuned for new confirmed market dates! | Handcrafted in Landrum, SC",
+        "fallback renders no-event message in hero ticker"
+      );
+      assert(
+        h.tickerContainer.classList.contains("is-fallback-countdown"),
+        "fallback adds is-fallback-countdown class to ticker container"
+      );
+      eq(h.bannerContainer.hidden, true, "fallback hides eventsCountdownBanner");
+      eq(h.bannerContainer.innerHTML, "", "fallback clears eventsCountdownBanner HTML");
+      eq(
+        h.getClearedIds(),
+        [h.getTimerId()],
+        "fallback stops the 30s countdown interval when no future events remain"
+      );
+    } finally {
+      h.cleanup();
+    }
+  }
+}
+
+runCountdownRolloverTests();
 
 runMarketAlertFormTests()
   .then(() => {

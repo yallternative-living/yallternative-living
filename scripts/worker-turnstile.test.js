@@ -1,11 +1,12 @@
 /**
  * @fileoverview Unit tests for canonical Cloudflare Turnstile verification
- * (workers/routes/turnstile.js) and all 5 protected storefront endpoints:
+ * (workers/routes/turnstile.js) and all 6 protected storefront endpoints:
  *   - POST /api/contact              (action: "contact")
  *   - POST /api/review               (action: "review")
  *   - POST /api/restock              (action: "restock_alert")
  *   - POST /api/market-alerts        (action: "market_alert")
  *   - POST /api/orders/request-link  (action: "order_link")
+ *   - POST /api/orders/request-code  (action: "order_code")
  *
  * Run: node scripts/worker-turnstile.test.js
  */
@@ -45,7 +46,8 @@ async function run() {
   const { handleContact, handleReview } = await import("../workers/routes/contact.js");
   const { handleRestock } = await import("../workers/routes/restock.js");
   const { handleMarketAlerts } = await import("../workers/routes/market-alerts.js");
-  const { handleOrdersRequestLink } = await import("../workers/routes/orders.js");
+  const { handleOrdersRequestCode, handleOrdersRequestLink } =
+    await import("../workers/routes/orders.js");
 
   console.log("--- 1. Static configuration & CSP invariants ---");
   {
@@ -214,7 +216,7 @@ async function run() {
     }
   }
 
-  console.log("--- 3. End-to-end gating across all 5 protected Worker routes ---");
+  console.log("--- 3. End-to-end gating across all 6 protected Worker routes ---");
   {
     const { applyMigrations, resetSchemaMemo } = await import("../workers/migrations-runner.js");
     resetSchemaMemo();
@@ -233,12 +235,29 @@ async function run() {
     const origFetch = global.fetch;
     const usedTokens = new Set();
     let resendSends = 0;
+    let turnstileUnavailable = false;
 
     global.fetch = async (url, opts) => {
       const u = String(url);
       if (u === tsMod.TURNSTILE_SITEVERIFY_URL) {
+        if (turnstileUnavailable) {
+          throw new Error("siteverify outage");
+        }
         const params = new URLSearchParams(String(opts && opts.body));
         const tok = params.get("response") || "";
+        // Tokens formatted as "host:<hostname>:<action>:<id>" test hostname mismatches.
+        const hostMatch = /^host:([a-z0-9.-]+):([a-z_]+):([a-z0-9]+)$/.exec(tok);
+        if (hostMatch) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              success: true,
+              action: hostMatch[2],
+              hostname: hostMatch[1]
+            })
+          };
+        }
         // Tokens formatted as "ok:<action>:<id>" succeed once and fail on replay.
         const m = /^ok:([a-z_]+):([a-z0-9]+)$/.exec(tok);
         if (!m) {
@@ -408,6 +427,89 @@ async function run() {
         (await handleOrdersRequestLink(ordersReq("ok:order_link:7"), env, origin, null)).status,
         403,
         "/api/orders/request-link rejects replayed token"
+      );
+
+      // 6. Order 6-digit sign-in code: missing, wrong action, wrong host, outage, valid, replay
+      const ordersCodeReq = (tok, ip) =>
+        new Request(`${origin}/api/orders/request-code`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Accept: "application/json",
+            "CF-Connecting-IP": ip
+          },
+          body: JSON.stringify({
+            email: "buyer@example.com",
+            "cf-turnstile-response": tok
+          })
+        });
+      eq(
+        (await handleOrdersRequestCode(ordersCodeReq("", "198.51.100.101"), env, origin, null))
+          .status,
+        403,
+        "/api/orders/request-code rejects missing token"
+      );
+      eq(
+        (
+          await handleOrdersRequestCode(
+            ordersCodeReq("ok:order_link:8", "198.51.100.102"),
+            env,
+            origin,
+            null
+          )
+        ).status,
+        403,
+        "/api/orders/request-code rejects mismatched action token"
+      );
+      eq(
+        (
+          await handleOrdersRequestCode(
+            ordersCodeReq("host:localhost:order_code:9", "198.51.100.103"),
+            env,
+            origin,
+            null
+          )
+        ).status,
+        403,
+        "/api/orders/request-code rejects mismatched hostname"
+      );
+      turnstileUnavailable = true;
+      eq(
+        (
+          await handleOrdersRequestCode(
+            ordersCodeReq("ok:order_code:10", "198.51.100.104"),
+            env,
+            origin,
+            null
+          )
+        ).status,
+        503,
+        "/api/orders/request-code returns 503 when Turnstile is unavailable"
+      );
+      turnstileUnavailable = false;
+      eq(
+        (
+          await handleOrdersRequestCode(
+            ordersCodeReq("ok:order_code:11", "198.51.100.105"),
+            env,
+            origin,
+            null
+          )
+        ).status,
+        200,
+        "/api/orders/request-code accepts valid order_code token"
+      );
+      eq(
+        (
+          await handleOrdersRequestCode(
+            ordersCodeReq("ok:order_code:11", "198.51.100.106"),
+            env,
+            origin,
+            null
+          )
+        ).status,
+        403,
+        "/api/orders/request-code rejects replayed order_code token"
       );
       ok(resendSends > 0, "legitimate requests still deliver through existing handlers");
     } finally {

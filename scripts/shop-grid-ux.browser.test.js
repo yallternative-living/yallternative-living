@@ -36,16 +36,18 @@
 
 const fs = require("fs");
 const path = require("path");
-const { AsyncLocalStorage } = require("async_hooks");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { createStaticServer, listenLoopback } = require("./serve.js");
+const {
+  resolvePoolConcurrency,
+  createBufferedSuiteReporter
+} = require("./lib/browser-test-pool.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const SHOT_DIR = process.env.YL_SHOT_DIR || "";
-const poolOverride = Number(process.env.INTEGRATION_POOL_CONCURRENCY);
-const CONCURRENCY =
-  Number.isInteger(poolOverride) && poolOverride >= 1 ? poolOverride : process.env.CI ? 2 : 3;
-const reporterStore = new AsyncLocalStorage();
+const CONCURRENCY = resolvePoolConcurrency();
+const reporter = createBufferedSuiteReporter();
+const { emitReport, runSlottedPool: runPool, log, check } = reporter;
 
 const PHONE = { name: "phone 390x844", width: 390, height: 844, isMobile: true, hasTouch: true };
 const SMALL_PHONE = {
@@ -56,98 +58,6 @@ const SMALL_PHONE = {
   hasTouch: true
 };
 const DESKTOP = { name: "desktop 1280x800", width: 1280, height: 800 };
-
-let passed = 0;
-let failed = 0;
-const errors = [];
-function createReporter() {
-  const logs = [];
-  let taskPassed = 0;
-  let taskFailed = 0;
-  const taskErrors = [];
-  return {
-    logs,
-    errors: taskErrors,
-    fatal: null,
-    get passed() {
-      return taskPassed;
-    },
-    get failed() {
-      return taskFailed;
-    },
-    log(text) {
-      logs.push({ level: "log", text });
-    },
-    record(desc, ok, extra = "") {
-      if (ok) {
-        taskPassed++;
-        logs.push({ level: "log", text: `  ✓ ${desc}` });
-      } else {
-        taskFailed++;
-        const msg = `  ✗ ${desc}${extra ? " -- " + extra : ""}`;
-        logs.push({ level: "error", text: msg });
-        taskErrors.push(msg);
-      }
-    }
-  };
-}
-
-function emitReport(rep) {
-  if (!rep) return;
-  for (const entry of rep.logs) {
-    if (entry.level === "error") console.error(entry.text);
-    else console.log(entry.text);
-  }
-  passed += rep.passed;
-  failed += rep.failed;
-  errors.push(...rep.errors);
-  if (rep.fatal) throw rep.fatal;
-}
-
-async function runPool(tasks, concurrency) {
-  const results = new Map();
-  let nextIdx = 0;
-  const worker = async () => {
-    while (nextIdx < tasks.length) {
-      const task = tasks[nextIdx++];
-      const rep = createReporter();
-      await reporterStore.run(rep, async () => {
-        try {
-          await task.fn();
-        } catch (err) {
-          rep.fatal = err;
-        }
-      });
-      results.set(task.slot, rep);
-    }
-  };
-  const count = Math.max(1, Math.min(concurrency, tasks.length));
-  await Promise.all(Array.from({ length: count }, () => worker()));
-  return results;
-}
-
-function log(text) {
-  const rep = reporterStore.getStore();
-  if (rep) rep.log(text);
-  else console.log(text);
-}
-
-function check(desc, ok, extra = "") {
-  const rep = reporterStore.getStore();
-  if (rep) {
-    rep.record(desc, ok, extra);
-    return;
-  }
-  if (ok) {
-    passed++;
-    console.log(`  ✓ ${desc}`);
-  } else {
-    failed++;
-    const msg = `  ✗ ${desc}${extra ? " -- " + extra : ""}`;
-    console.error(msg);
-    errors.push(msg);
-  }
-}
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -2627,11 +2537,11 @@ async function run() {
   }
 
   console.log("\n================================================================");
-  console.log(`shop-grid-ux.browser.test.js: ${passed} passed, ${failed} failed`);
+  console.log(`shop-grid-ux.browser.test.js: ${reporter.passed} passed, ${reporter.failed} failed`);
   console.log("================================================================");
-  if (failed > 0 || passed === 0) {
+  if (reporter.failed > 0 || reporter.passed === 0) {
     console.error("\nFAILURES:");
-    errors.forEach((e) => console.error(e));
+    reporter.errors.forEach((e) => console.error(e));
     process.exit(1);
   }
 }

@@ -155,7 +155,7 @@ shares these architectural guarantees:
   `yallternativeliving.com/api/*` (with
   `compatibility_flags = ["global_fetch_strictly_public"]` so same-zone catalog
   fetches do not hit Error 1042, and `workers_dev = false` in production).
-  `routeOf()` in `workers/checkout.js` still accepts both `/api/<path>` and
+  `routeOf()` in `workers/checkout-internals.js` still accepts both `/api/<path>` and
   unprefixed `/<path>` spellings for backwards compatibility with older direct
   calls and local tests.
 

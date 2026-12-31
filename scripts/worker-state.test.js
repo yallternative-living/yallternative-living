@@ -331,6 +331,219 @@ async function testGiftCardLedger() {
     method: "POST"
   });
   eq(unknown.status, 404, "the fetch dispatcher refuses any method not on the allowlist");
+
+  // --- adversarial: void guards, stale pi_* cancel in reserve(), HTTP 400 on invalid_recipient ---
+  eq(
+    new LedgerError("invalid_recipient").status,
+    400,
+    "LedgerError('invalid_recipient') maps to HTTP 400"
+  );
+  eq(
+    new LedgerError("already_voided").status,
+    409,
+    "LedgerError('already_voided') maps to HTTP 409"
+  );
+
+  // 1) HTTP 400 on invalid_recipient via fetch()
+  {
+    const badRecipientRes = await ns
+      .get(ns.idFromName("YALL-STUB01"))
+      .fetch("https://x/updateRecipientEmail", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ recipientEmail: "not-an-email" })
+      });
+    eq(badRecipientRes.status, 400, "updateRecipientEmail() returns HTTP 400 on invalid_recipient");
+    const badRecipientBody = await badRecipientRes.json();
+    eq(badRecipientBody.error, "invalid_recipient", "invalid_recipient error code is returned");
+  }
+
+  // 2) Hold release, alarm expiry, reserve(), and restore() after void()
+  {
+    const vCtx = makeDurableCtx();
+    const vCard = new GiftCardLedger(vCtx, {});
+    await vCard.issue({ code: "YALL-VOIDADV1", initialCents: 5000 });
+    await vCard.reserve({ sessionId: "cs_hold_rel", cents: 2000 });
+    await vCard.reserve({ sessionId: "cs_hold_exp", cents: 1000 });
+
+    const voided = await vCard.void({ reason: "order_refunded", externalId: "ch_void_adv1" });
+    eq(voided.balanceCents, 0, "void() zeroes spendable balance");
+    eq(voided.voidedCents, 2000, "void() voids only the unheld spendable balance initially");
+    eq(voided.spentOrPendingCents, 3000, "void() reports held cents in spentOrPendingCents");
+
+    // Releasing an active hold on a voided card must not credit balance back
+    const rel = await vCard.release({ sessionId: "cs_hold_rel", reason: "session_expired" });
+    eq(rel.released, true, "release() still resolves the active hold on a voided card");
+    eq(rel.remainingCents, 0, "release() on a voided card keeps remainingCents at 0");
+    let snap = await vCard.getBalance();
+    eq(snap.balanceCents, 0, "balanceCents stays 0 after releasing a hold on a voided card");
+    eq(snap.pendingCents, 1000, "released hold is no longer pending");
+    eq(snap.voidedCents, 4000, "voidedCents absorbs the released hold");
+    eq((await vCard.audit()).ok, true, "audit() passes after hold release on a voided card");
+
+    // Expiring an active hold via alarm() on a voided card must not credit balance back
+    vCtx.storage.sql.exec(
+      "UPDATE reservations SET expires_at = 1 WHERE session_id = 'cs_hold_exp'"
+    );
+    const alarmOut = await vCard.alarm();
+    eq(alarmOut.expired, 1, "alarm() expires the stale hold on a voided card");
+    snap = await vCard.getBalance();
+    eq(snap.balanceCents, 0, "balanceCents stays 0 after alarm expiry on a voided card");
+    eq(snap.pendingCents, 0, "expired hold is no longer pending");
+    eq(snap.voidedCents, 5000, "voidedCents absorbs the expired hold");
+    eq((await vCard.audit()).ok, true, "audit() passes after alarm expiry on a voided card");
+
+    // reserve() on a voided card throws LedgerError('already_voided') with status 409
+    let reserveErr = null;
+    try {
+      await vCard.reserve({ sessionId: "cs_after_void", cents: 100 });
+    } catch (err) {
+      reserveErr = err;
+    }
+    eq(
+      reserveErr && reserveErr.code,
+      "already_voided",
+      "reserve() on a voided card throws already_voided"
+    );
+    eq(reserveErr && reserveErr.status, 409, "reserve() on a voided card carries HTTP status 409");
+
+    // HTTP fetch() for reserve() on a voided card returns 409
+    const reserveHttp = await vCard.fetch(
+      new Request("https://x/reserve", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId: "cs_after_void_http", cents: 100 })
+      })
+    );
+    eq(reserveHttp.status, 409, "HTTP reserve() on a voided card returns 409");
+    eq((await reserveHttp.json()).error, "already_voided", "HTTP reserve() returns already_voided");
+
+    // restore() on a voided card returns restored:false, reason:'already_voided' without crediting
+    const restoreOut = await vCard.restore({ chargeId: "ch_refund_after_void", cents: 2000 });
+    eq(restoreOut.restored, false, "restore() on a voided card returns restored: false");
+    eq(
+      restoreOut.alreadyRestored,
+      false,
+      "restore() on a voided card returns alreadyRestored: false"
+    );
+    eq(
+      restoreOut.reason,
+      "already_voided",
+      "restore() on a voided card returns reason: already_voided"
+    );
+    eq(restoreOut.balanceCents, 0, "restore() on a voided card leaves balanceCents at 0");
+    eq((await vCard.getBalance()).balanceCents, 0, "stored balanceCents remains 0 after restore()");
+    eq((await vCard.audit()).ok, true, "audit() passes after restore() on a voided card");
+  }
+
+  // 3) Partial commit() and zero commit() after void()
+  {
+    const pCtx = makeDurableCtx();
+    const pCard = new GiftCardLedger(pCtx, {});
+    await pCard.issue({ code: "YALL-VOIDPART1", initialCents: 5000 });
+    await pCard.reserve({ sessionId: "cs_partial_void", cents: 3000 });
+    await pCard.reserve({ sessionId: "cs_zero_void", cents: 1000 });
+    await pCard.void({ reason: "dispute", externalId: "dp_void_1" });
+
+    const partial = await pCard.commit({ sessionId: "cs_partial_void", cents: 1200 });
+    eq(partial.committed, true, "partial commit() still settles the spent portion");
+    eq(partial.cents, 1200, "partial commit() records spent cents");
+    eq(partial.releasedCents, 1800, "partial commit() reports unspent cents");
+    let snap = await pCard.getBalance();
+    eq(snap.balanceCents, 0, "partial commit() on a voided card returns no cents to balanceCents");
+    eq(snap.spentCents, 1200, "partial commit() moves spent cents to spentCents");
+    eq(snap.voidedCents, 2800, "voidedCents absorbs unspent partial-commit cents (1000 + 1800)");
+    eq((await pCard.audit()).ok, true, "audit() passes after partial commit() on a voided card");
+
+    const zero = await pCard.commit({ sessionId: "cs_zero_void", cents: 0 });
+    eq(zero.committed, false, "zero commit() on a voided card does not commit");
+    snap = await pCard.getBalance();
+    eq(snap.balanceCents, 0, "zero commit() on a voided card leaves balanceCents at 0");
+    eq(snap.pendingCents, 0, "zero commit() resolves the active hold");
+    eq(snap.voidedCents, 3800, "voidedCents absorbs zero-commit hold (2800 + 1000)");
+    eq((await pCard.audit()).ok, true, "audit() passes after zero commit() on a voided card");
+  }
+
+  // 4) Stale pi_* hold expiry inside reserve() cancels PaymentIntent or defers expiry by 1h
+  {
+    const origFetch = global.fetch;
+    const cancelCalls = [];
+    let cancelStatus = 200;
+    global.fetch = async (url, init = {}) => {
+      const u = String(url);
+      if (u.includes("/v1/payment_intents/") && u.endsWith("/cancel") && init.method === "POST") {
+        cancelCalls.push(u);
+        return new Response(
+          JSON.stringify(
+            cancelStatus === 200
+              ? { id: "pi_stale", status: "canceled" }
+              : { error: { message: "boom" } }
+          ),
+          { status: cancelStatus, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return origFetch(url, init);
+    };
+    try {
+      // 4a) Cancel succeeds -> stale pi_* expires and new reserve() succeeds
+      const sCtx = makeDurableCtx();
+      const sCard = new GiftCardLedger(sCtx, { STRIPE_SECRET_KEY: "sk_test_pi_cancel" });
+      await sCard.issue({ code: "YALL-PICANCEL1", initialCents: 3000 });
+      await sCard.reserve({ sessionId: "pi_stale_ok_1", cents: 3000 });
+      sCtx.storage.sql.exec(
+        "UPDATE reservations SET expires_at = 1 WHERE session_id = 'pi_stale_ok_1'"
+      );
+
+      cancelStatus = 200;
+      const nextHold = await sCard.reserve({ sessionId: "cs_after_pi_ok", cents: 3000 });
+      eq(
+        cancelCalls.length,
+        1,
+        "reserve() calls cancelPaymentIntent() before expiring a stale pi_* hold"
+      );
+      assert(
+        Boolean(
+          cancelCalls[0] && cancelCalls[0].includes("/v1/payment_intents/pi_stale_ok_1/cancel")
+        ),
+        "reserve() cancels the exact stale pi_* PaymentIntent"
+      );
+      eq(nextHold.reservedCents, 3000, "reserve() succeeds after stale pi_* cancellation succeeds");
+      eq((await sCard.audit()).ok, true, "audit() passes after stale pi_* expiry in reserve()");
+
+      // 4b) Cancel fails -> stale pi_* expiry deferred by 1h and reserve() cannot steal funds
+      const fCtx = makeDurableCtx();
+      const fCard = new GiftCardLedger(fCtx, { STRIPE_SECRET_KEY: "sk_test_pi_cancel" });
+      await fCard.issue({ code: "YALL-PICANCEL2", initialCents: 3000 });
+      await fCard.reserve({ sessionId: "pi_stale_fail_1", cents: 3000 });
+      fCtx.storage.sql.exec(
+        "UPDATE reservations SET expires_at = 1 WHERE session_id = 'pi_stale_fail_1'"
+      );
+
+      cancelStatus = 500;
+      const beforeFail = Date.now();
+      await throwsAsync(
+        () => fCard.reserve({ sessionId: "cs_after_pi_fail", cents: 3000 }),
+        "insufficient_balance",
+        "reserve() refuses when stale pi_* cancelPaymentIntent() fails and hold is deferred"
+      );
+      eq(
+        cancelCalls.length,
+        2,
+        "reserve() attempted cancelPaymentIntent() on the failing stale pi_* hold"
+      );
+      const deferredRow = fCtx.storage.sql
+        .exec("SELECT state, expires_at FROM reservations WHERE session_id = 'pi_stale_fail_1'")
+        .toArray()[0];
+      eq(deferredRow.state, "active", "failed cancel leaves stale pi_* hold active");
+      assert(
+        deferredRow.expires_at >= beforeFail + 55 * 60 * 1000,
+        "failed cancel defers stale pi_* hold expiry by ~1 hour"
+      );
+      eq((await fCard.audit()).ok, true, "audit() passes after deferred pi_* expiry in reserve()");
+    } finally {
+      global.fetch = origFetch;
+    }
+  }
 }
 
 /* ==========================================================================

@@ -1547,6 +1547,145 @@ assert(main.isWished("tshirt"), "legacy bare entry stays wished when variant rem
   main._resetState();
 }
 
+/* 5f. Default catalog fallback & product-only bundle rejection */
+{
+  const fsWish = require("fs");
+  const pathWish = require("path");
+  const storefrontUtils = require("../assets/js/storefront-utils.js");
+  const prevProducts = mockWindow.YL_PRODUCTS;
+  const prevLocation = mockWindow.location;
+  const prevHistory = mockWindow.history;
+  const prevWishDrawer = elementsById.get("wishDrawer");
+  const prevWishCount = elementsById.get("wishCount");
+
+  const liveCatalog = JSON.parse(
+    fsWish.readFileSync(pathWish.join(__dirname, "..", "assets", "data", "products.json"), "utf8")
+  );
+  const mockDrawerEl = createEl("div");
+  const mockCountEl = createEl("span");
+  elementsById.set("wishDrawer", mockDrawerEl);
+  elementsById.set("wishCount", mockCountEl);
+  mockWindow.history = { replaceState: () => {} };
+
+  try {
+    mockWindow.YL_PRODUCTS = liveCatalog;
+    storefrontUtils.resetProductMapCache();
+    mockLocalStorage.clear();
+    main._resetState();
+
+    // Acceptance criterion: raw + prefixed bundle IDs rejected on default catalog fallback.
+    const dualBundleParsed = main.parseSharedWishlistParam(
+      "starter-self-care-set,bundle-starter-self-care-set"
+    );
+    eq(
+      dualBundleParsed,
+      [],
+      "parseSharedWishlistParam without explicit catalog rejects raw and prefixed bundle IDs"
+    );
+    eq(
+      dualBundleParsed.unavailableCount,
+      2,
+      "parseSharedWishlistParam counts both raw and prefixed bundle tokens in unavailableCount"
+    );
+
+    // Mixed valid live product + live bundle raw/prefixed IDs -> only valid product returned once.
+    const sampleProduct = (liveCatalog.products || []).find(
+      (p) =>
+        p &&
+        p.id &&
+        p.id !== "yallternative-gift-card" &&
+        !p.comingSoon &&
+        p.inStock !== false &&
+        p.stock !== 0 &&
+        typeof p.price === "number"
+    );
+    const sampleBundle = (liveCatalog.bundles || [])[0];
+    if (sampleProduct && sampleBundle) {
+      const mixedParam = `${sampleProduct.id},${sampleBundle.id},bundle-${sampleBundle.id},${sampleProduct.id}`;
+      const mixedParsed = main.parseSharedWishlistParam(mixedParam);
+      eq(
+        mixedParsed,
+        [{ id: sampleProduct.id, variantLabel: "" }],
+        "parseSharedWishlistParam keeps valid live product once and rejects bundle keys"
+      );
+      eq(
+        mixedParsed.unavailableCount,
+        2,
+        "parseSharedWishlistParam increments unavailableCount for each rejected live bundle token"
+      );
+    }
+
+    // Percentage-only bundle (no numeric price) must never throw during hydrateSharedWishlist().
+    const pctBundle = {
+      id: "pct-only-test-bundle",
+      name: "Percentage-Only Test Bundle",
+      productIds: sampleProduct ? [sampleProduct.id] : ["frankincense-salve"],
+      discountPercent: 15
+    };
+    mockWindow.YL_PRODUCTS = {
+      products: liveCatalog.products || [],
+      bundles: (liveCatalog.bundles || []).concat([pctBundle])
+    };
+    storefrontUtils.resetProductMapCache();
+    mockDrawerEl.classList.remove("open");
+    mockWindow.location = {
+      origin: "https://yallternativeliving.com",
+      pathname: "/shop.html",
+      search: "?wishlist=" + encodeURIComponent(pctBundle.id),
+      hash: ""
+    };
+    let threw = false;
+    try {
+      const hydratedPct = main.hydrateSharedWishlist();
+      eq(hydratedPct, true, "hydrateSharedWishlist handles percentage-only bundle ID cleanly");
+    } catch {
+      threw = true;
+    }
+    eq(threw, false, "hydrateSharedWishlist with percentage-only bundle ID does not throw");
+    assert(
+      mockDrawerEl.classList.contains("open"),
+      "hydrateSharedWishlist still opens #wishDrawer for percentage-only bundle link"
+    );
+    assert(
+      wishBodyEl.innerHTML.includes("1 item in this link is no longer available."),
+      "hydrateSharedWishlist shows unavailable-items notice for percentage-only bundle ID"
+    );
+
+    // Guard buildWishlistCartLines against bundles and records lacking finite numeric price.
+    const guarded = main.buildWishlistCartLines([
+      { product: pctBundle, variantLabel: "" },
+      { product: { id: "no-price-item", name: "Broken Item" }, variantLabel: "" },
+      ...(sampleBundle ? [{ product: sampleBundle, variantLabel: "" }] : []),
+      ...(sampleProduct ? [{ product: sampleProduct, variantLabel: "" }] : [])
+    ]);
+    eq(
+      guarded.items.length,
+      sampleProduct ? 1 : 0,
+      "buildWishlistCartLines never emits cart lines for bundles or records without numeric price"
+    );
+    eq(
+      guarded.skippedCount,
+      sampleBundle ? 3 : 2,
+      "buildWishlistCartLines increments skippedCount for each rejected bundle or non-priced record"
+    );
+    assert(
+      guarded.items.every((line) => typeof line.price === "number" && isFinite(line.price)),
+      "every emitted wishlist cart line has a finite numeric price"
+    );
+  } finally {
+    if (prevWishDrawer === undefined) elementsById.delete("wishDrawer");
+    else elementsById.set("wishDrawer", prevWishDrawer);
+    if (prevWishCount === undefined) elementsById.delete("wishCount");
+    else elementsById.set("wishCount", prevWishCount);
+    mockWindow.YL_PRODUCTS = prevProducts;
+    storefrontUtils.resetProductMapCache();
+    mockWindow.location = prevLocation;
+    mockWindow.history = prevHistory;
+    mockLocalStorage.clear();
+    main._resetState();
+  }
+}
+
 /* 6. renderWishDrawer */
 mockLocalStorage.clear();
 main._resetState();
@@ -6621,6 +6760,117 @@ eq(
         eq(appended.length, 2, "loadLazyStylesheet re-injects <link> on retry");
         appended[1].onload();
         await retryPromise;
+
+        // 3. Absolute href (/assets/css/gift-card.css) inside openGiftModal:
+        //    loads stylesheet before showModal(), deduplicates repeat opens, and focuses preset
+        const origUtils = global.window.YL_UTILS;
+        const origInitGiftCard = global.window.YL_INIT_GIFT_CARD;
+        let hydrateCalls = 0;
+        let initGiftCardCalls = 0;
+        let presetFocusCalls = 0;
+        let showModalCalls = 0;
+        const mockPreset = {
+          focus() {
+            presetFocusCalls++;
+          }
+        };
+        const mockModal = {
+          open: false,
+          scrollTop: 42,
+          showModal() {
+            showModalCalls++;
+            this.open = true;
+          },
+          querySelector(sel) {
+            if (sel === "[data-amount]") return mockPreset;
+            return null;
+          }
+        };
+        global.window.YL_UTILS = {
+          hydrateDialog() {
+            hydrateCalls++;
+          }
+        };
+        global.window.YL_INIT_GIFT_CARD = () => {
+          initGiftCardCalls++;
+        };
+        try {
+          const opener = { id: "giftCardCta" };
+          const openPromise = main.openGiftModal(opener, mockModal);
+          eq(appended.length, 3, "openGiftModal injects /assets/css/gift-card.css <link>");
+          eq(
+            appended[2].href,
+            "/assets/css/gift-card.css",
+            "openGiftModal requests absolute /assets/css/gift-card.css href"
+          );
+          eq(showModalCalls, 0, "openGiftModal waits for gift-card.css before calling showModal()");
+          appended[2].onload();
+          await openPromise;
+          eq(showModalCalls, 1, "openGiftModal calls showModal() after gift-card.css loads");
+          eq(hydrateCalls, 1, "openGiftModal hydrates the dialog template");
+          eq(initGiftCardCalls, 1, "openGiftModal initializes the gift card widget");
+          eq(mockModal._ylOpener, opener, "openGiftModal records opener for focus restore");
+          eq(mockModal._ylCartHandoff, false, "openGiftModal resets _ylCartHandoff flag");
+          await new Promise((r) => setTimeout(r, 70));
+          eq(
+            presetFocusCalls,
+            1,
+            "openGiftModal focuses the first [data-amount] preset after opening"
+          );
+          eq(mockModal.scrollTop, 0, "openGiftModal resets modal scrollTop to 0 after opening");
+
+          // Reopen reuses the existing /assets/css/gift-card.css <link> without duplicating it
+          mockModal.open = false;
+          await main.openGiftModal(null, mockModal);
+          eq(
+            appended.length,
+            3,
+            "openGiftModal does not inject duplicate gift-card.css <link> on reopen"
+          );
+          eq(showModalCalls, 2, "openGiftModal opens cleanly on subsequent calls");
+
+          // 4. Transient CSS fetch failure still opens the functional dialog gracefully
+          main._resetState();
+          appended.length = 0;
+          mockModal.open = false;
+          const failOpenPromise = main.openGiftModal(opener, mockModal);
+          eq(appended.length, 1, "openGiftModal injects gift-card.css <link> on fresh state");
+          appended[0].onerror(new Error("network down"));
+          await failOpenPromise;
+          eq(
+            showModalCalls,
+            3,
+            "openGiftModal still calls showModal() when gift-card.css fails to load"
+          );
+          eq(
+            appended.length,
+            0,
+            "failed gift-card.css <link> is removed so future opens can retry"
+          );
+        } finally {
+          global.window.YL_UTILS = origUtils;
+          global.window.YL_INIT_GIFT_CARD = origInitGiftCard;
+        }
+
+        // 5. HTML contract: shop.html omits eager gift-card.css link while keeping CMS preview rule;
+        //    products/yallternative-gift-card.html keeps its eager link.
+        const shopHtml = fsTest.readFileSync(pathTest.join(projectRoot, "shop.html"), "utf8");
+        const giftPdpHtml = fsTest.readFileSync(
+          pathTest.join(projectRoot, "products/yallternative-gift-card.html"),
+          "utf8"
+        );
+        assert(
+          !/<link[^>]+gift-card\.css/i.test(shopHtml),
+          "shop.html does not eagerly link gift-card.css in document head"
+        );
+        assert(
+          shopHtml.includes("/*YL:shop.giftCardImage*/") && shopHtml.includes(".gift-card-preview"),
+          "shop.html preserves inline .gift-card-preview CMS background rule"
+        );
+        assert(
+          giftPdpHtml.includes('<link rel="stylesheet" href="/assets/css/gift-card.css">'),
+          "products/yallternative-gift-card.html keeps eager /assets/css/gift-card.css link"
+        );
       } finally {
         global.document.head = origHead;
         global.document.querySelector = origQuerySelector;

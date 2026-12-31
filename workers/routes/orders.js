@@ -67,6 +67,7 @@ import {
 import { bytesToHex, hexToBytes, hmacSha256, timingSafeEqualBytes } from "../state/crypto.js";
 import { buildLoyaltySnapshot } from "../state/loyalty.js";
 import {
+  canonicalEmailForDedupe,
   EMAIL_TOPICS,
   getEmailPreferences,
   hashEmail,
@@ -357,16 +358,20 @@ export function orderCodeEmail(code) {
 
 async function hasOrdersOrRewards(db, email, emailHash) {
   if (await hasOrders(db, emailHash)) return true;
+  const canonical = canonicalEmailForDedupe(email);
   const [ledgerRow, rewardRow, refRow] = await Promise.all([
     db.prepare("SELECT 1 FROM loyalty_ledger WHERE email = ? LIMIT 1").bind(email).first(),
     db.prepare("SELECT 1 FROM loyalty_rewards WHERE email = ? LIMIT 1").bind(email).first(),
-    db.prepare("SELECT 1 FROM referral_codes WHERE email_hash = ? LIMIT 1").bind(emailHash).first()
+    db
+      .prepare("SELECT 1 FROM referral_codes WHERE canonical_email = ? LIMIT 1")
+      .bind(canonical)
+      .first()
   ]);
   return Boolean(ledgerRow || rewardRow || refRow);
 }
 
 /**
- * Generates, hashes, stores, and emails a 10-minute 6-digit verification code
+ * Generates, hashes, emails, and stores a 10-minute 6-digit verification code
  * when the address has past orders or Alt-Points/referral records and is not
  * hard-bounced.
  *
@@ -388,19 +393,6 @@ export async function sendOrderCode(env, email, emailHash, now = Date.now()) {
   const nowSeconds = Math.floor(now / 1000);
   const expiresAt = nowSeconds + ORDERS_CODE_TTL_SECONDS;
 
-  await db
-    .prepare(
-      `INSERT INTO order_auth_codes (email_hash, code_hash, attempts, expires_at, created_at)
-       VALUES (?, ?, 0, ?, ?)
-       ON CONFLICT(email_hash) DO UPDATE SET
-         code_hash = excluded.code_hash,
-         attempts = 0,
-         expires_at = excluded.expires_at,
-         created_at = excluded.created_at`
-    )
-    .bind(emailHash, codeHash, expiresAt, nowSeconds)
-    .run();
-
   const body = orderCodeEmail(code);
   const delivery = await sendEmail(
     env,
@@ -411,6 +403,17 @@ export async function sendOrderCode(env, email, emailHash, now = Date.now()) {
     console.error(`orders: Resend refused the code email (${delivery.status})`);
     return { sent: false, reason: "resend-refused" };
   }
+
+  await db
+    .prepare(
+      "INSERT INTO order_auth_codes (email_hash, code_hash, attempts, expires_at, created_at) " +
+        "VALUES (?, ?, 0, ?, ?) ON CONFLICT(email_hash) DO UPDATE SET code_hash = " +
+        "excluded.code_hash, attempts = 0, expires_at = excluded.expires_at, created_at = " +
+        "excluded.created_at"
+    )
+    .bind(emailHash, codeHash, expiresAt, nowSeconds)
+    .run();
+
   return { sent: true };
 }
 
@@ -452,12 +455,8 @@ export async function handleOrdersVerifyCode(request, env, origin, ctx) {
   // Atomically reserve an attempt slot BEFORE comparing digests so concurrent
   // verify requests cannot bypass the 5-attempt cap.
   const claimed = await env.STATE_DB.prepare(
-    `UPDATE order_auth_codes
-        SET attempts = attempts + 1
-      WHERE email_hash = ?
-        AND expires_at > ?
-        AND attempts < ?
-     RETURNING code_hash, attempts`
+    "UPDATE order_auth_codes SET attempts = attempts + 1 WHERE email_hash = ? AND expires_at > " +
+      "? AND attempts < ? RETURNING code_hash, attempts"
   )
     .bind(emailHash, nowSeconds, ORDERS_CODE_MAX_ATTEMPTS)
     .first();

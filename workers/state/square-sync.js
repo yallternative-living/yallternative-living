@@ -231,8 +231,8 @@ export async function claimSquareSale(db, orderId, lines, locationId, now = Date
   const id = assertOrderId(orderId);
   const res = await db
     .prepare(
-      `INSERT OR IGNORE INTO square_sales (order_id, state, lines_json, location_id, sold_at, updated_at)
-       VALUES (?, 'pending', ?, ?, ?, ?)`
+      "INSERT OR IGNORE INTO square_sales (order_id, state, lines_json, location_id, sold_at, " +
+        "updated_at) VALUES (?, 'pending', ?, ?, ?, ?)"
     )
     .bind(
       id,
@@ -391,18 +391,13 @@ export async function upsertCatalogRows(db, rows, now = Date.now()) {
   const statements = list.map((r) =>
     db
       .prepare(
-        `INSERT INTO square_catalog (variation_id, sku, item_name, variation_name, product_id, resolved_at)
-         VALUES (?, ?, ?, ?, ?, ?)
-         ON CONFLICT(variation_id) DO UPDATE SET
-           sku               = excluded.sku,
-           item_name         = excluded.item_name,
-           variation_name    = excluded.variation_name,
-           last_pushed_count = CASE WHEN square_catalog.product_id IS excluded.product_id
-                                    THEN square_catalog.last_pushed_count ELSE NULL END,
-           last_pushed_at    = CASE WHEN square_catalog.product_id IS excluded.product_id
-                                    THEN square_catalog.last_pushed_at ELSE NULL END,
-           product_id        = excluded.product_id,
-           resolved_at       = excluded.resolved_at`
+        "INSERT INTO square_catalog (variation_id, sku, item_name, variation_name, product_id, " +
+          "resolved_at) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(variation_id) DO UPDATE SET sku = " +
+          "excluded.sku, item_name = excluded.item_name, variation_name = excluded.variation_name, " +
+          "last_pushed_count = CASE WHEN square_catalog.product_id IS excluded.product_id THEN " +
+          "square_catalog.last_pushed_count ELSE NULL END, last_pushed_at = CASE WHEN " +
+          "square_catalog.product_id IS excluded.product_id THEN square_catalog.last_pushed_at ELSE " +
+          "NULL END, product_id = excluded.product_id, resolved_at = excluded.resolved_at"
       )
       .bind(
         r.variationId.trim().slice(0, 128),
@@ -516,8 +511,8 @@ export async function listingStamp(db, now = Date.now()) {
 export async function unmapStale(db, listedAt) {
   const res = await db
     .prepare(
-      `UPDATE square_catalog SET product_id = NULL, last_pushed_count = NULL, last_pushed_at = NULL
-        WHERE product_id IS NOT NULL AND resolved_at < ?`
+      "UPDATE square_catalog SET product_id = NULL, last_pushed_count = NULL, last_pushed_at = " +
+        "NULL WHERE product_id IS NOT NULL AND resolved_at < ?"
     )
     .bind(Number(listedAt) || 0)
     .run();

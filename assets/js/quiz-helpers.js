@@ -3,16 +3,14 @@
 ((root) => {
   "use strict";
 
-  var isArr = Array.isArray;
+  var isArr = Array.isArray,
+    isNum = (v) => typeof v == "number",
+    posStock = (it) => isNum(it.stock) && it.stock > 0,
+    isOpenOpt = (o) => Boolean(o && !o.soldOut && o.stock !== 0);
 
   var encodeQuizState = (singleVals, excl) => {
     if (!isArr(singleVals) || !singleVals.length) return null;
-    var sorted = isArr(excl)
-      ? excl
-          .filter((k) => k && k !== "none")
-          .slice()
-          .sort()
-      : [];
+    var sorted = isArr(excl) ? excl.filter((k) => k && k !== "none").sort() : [];
     return singleVals.join(".") + (sorted.length ? "~" + sorted.join(",") : "");
   };
 
@@ -32,19 +30,19 @@
       if (q && q.type === "multi") multiQ = { q, idx };
       else singleQs.push({ q, idx });
     });
-    if (singleVals.length !== singleQs.length) return null;
-    for (var i = 0; i < singleQs.length; i++) {
-      if (!singleQs[i].q?.options?.some((o) => o.value === singleVals[i])) return null;
-    }
-    if (allergenVals.length) {
-      if (!multiQ) return null;
-      var validExcl = new Set(
-        (multiQ.q.options || [])
-          .filter((o) => !o.exclusive && o.value !== "none")
-          .map((o) => o.value)
-      );
-      if (!allergenVals.every((k) => validExcl.has(k))) return null;
-    }
+    if (
+      singleVals.length !== singleQs.length ||
+      singleQs.some((s, i) => !s.q?.options?.some((o) => o.value === singleVals[i]))
+    )
+      return null;
+    if (
+      allergenVals.length &&
+      (!multiQ ||
+        !allergenVals.every((k) =>
+          (multiQ.q.options || []).some((o) => o.value === k && !o.exclusive && o.value !== "none")
+        ))
+    )
+      return null;
     return { singleQs, singleVals, multiQ, allergenVals };
   };
 
@@ -52,51 +50,113 @@
     if (!root.history?.replaceState || !root.location) return;
     try {
       var u = new URL(root.location.href);
-      if (val) u.searchParams.set("quiz", val);
-      else u.searchParams.delete("quiz");
+      val ? u.searchParams.set("quiz", val) : u.searchParams.delete("quiz");
       root.history.replaceState(null, "", u.pathname + u.search + u.hash);
     } catch {
       /* ignore invalid URL in test stubs */
     }
   };
 
-  var buildSafetyBarHtml = (exclLabels, checkSvg, attrEsc) =>
+  var i18nKey = (esc, i, k, fb) =>
+      ' data-i18n="quiz.' + k + '">' + esc(i?.i18nTr?.("quiz." + k, null, fb) || fb),
+    i18nTpl = (esc, i, k, a) => {
+      var v = { allergens: a };
+      return (
+        i?.i18nTplAttr?.(k, v) ||
+        ' data-i18n-tpl="' +
+          k +
+          '" data-i18n-vars="' +
+          (i?.i18nVarsAttr?.(v) || esc(JSON.stringify(v))) +
+          '"'
+      );
+    },
+    i18nBtn = (esc, i, cls, id, k, fb) =>
+      '<button type="button" class="' +
+      cls +
+      '" id="' +
+      id +
+      '"' +
+      i18nKey(esc, i, k, fb) +
+      "</button>";
+
+  var buildSafetyBarHtml = (exclLabels, checkSvg, attrEsc, i18n) =>
     exclLabels.length
       ? '<div class="quiz-safety-bar" role="status"><span class="quiz-safety-text">' +
         checkSvg +
-        " Allergen-Safe Results &middot; Excluding " +
+        "<span" +
+        i18nTpl(attrEsc, i18n, "tpl.quizSafe", exclLabels.join(", ")) +
+        ">Allergen-Safe Results &middot; Excluding " +
         attrEsc(exclLabels.join(", ")) +
-        '</span><button type="button" class="quiz-edit-allergens" id="quizEditAllergensBtn">Edit sensitivities</button></div>'
+        "</span></span>" +
+        i18nBtn(
+          attrEsc,
+          i18n,
+          "quiz-edit-allergens",
+          "quizEditAllergensBtn",
+          "editAllergens",
+          "Edit sensitivities"
+        ) +
+        "</div>"
       : "";
 
-  var buildEmptyStateHtml = (safetyBarHtml, exclLabels, attrEsc) => {
-    var labels = isArr(exclLabels) ? exclLabels.filter(Boolean) : [];
-    var copy = labels.length
-      ? "Excluding " +
-        attrEsc(labels.join(", ")) +
-        " filtered out all matching in-stock items for your answers."
-      : "No matching in-stock items were found for your answers.";
+  var buildEmptyStateHtml = (safetyBarHtml, exclLabels, attrEsc, i18n) => {
+    var labels = isArr(exclLabels) ? exclLabels.filter(Boolean) : [],
+      joined = labels.join(", ");
     return (
-      '<div class="card quiz-recommended-card quiz-empty-state reveal"><span class="card-cat">Your Apothecary Match</span>' +
+      '<div class="card quiz-recommended-card quiz-empty-state reveal"><span class="card-cat"' +
+      i18nKey(attrEsc, i18n, "resultsTitle", "Your Apothecary Match") +
+      "</span>" +
       safetyBarHtml +
-      '<h3 class="quiz-rec-name" tabindex="-1">No matches with those exclusions</h3>' +
-      '<p class="quiz-empty-copy">' +
-      copy +
-      "</p>" +
-      '<div class="quiz-empty-actions">' +
-      '<button type="button" class="btn btn-primary" id="quizEditAllergensCta">Edit Sensitivities</button>' +
-      '<button type="button" class="btn btn-outline" id="quizClearAllergensBtn">Clear Filters &amp; View Safe Picks</button>' +
+      '<h3 class="quiz-rec-name" tabindex="-1"' +
+      i18nKey(attrEsc, i18n, "emptyTitle", "No matches with those exclusions") +
+      '</h3><p class="quiz-empty-copy"><span' +
+      (labels.length
+        ? i18nTpl(attrEsc, i18n, "tpl.quizEmpty", joined) +
+          ">Excluding " +
+          attrEsc(joined) +
+          " filtered out all matching in-stock items for your answers."
+        : i18nKey(
+            attrEsc,
+            i18n,
+            "emptyCopy",
+            "No matching in-stock items were found for your answers."
+          )) +
+      '</span></p><div class="quiz-empty-actions">' +
+      i18nBtn(
+        attrEsc,
+        i18n,
+        "btn btn-primary",
+        "quizEditAllergensCta",
+        "editAllergensCta",
+        "Edit Sensitivities"
+      ) +
+      i18nBtn(
+        attrEsc,
+        i18n,
+        "btn btn-outline",
+        "quizClearAllergensBtn",
+        "clearAllergens",
+        "Clear Filters & View Safe Picks"
+      ) +
       "</div>" +
-      '<button type="button" class="btn btn-link btn-sm quiz-retake-btn" id="quizRetakeBtn">Take Quiz Again</button></div>'
+      i18nBtn(
+        attrEsc,
+        i18n,
+        "btn btn-link btn-sm quiz-retake-btn",
+        "quizRetakeBtn",
+        "retake",
+        "Take Quiz Again"
+      ) +
+      "</div>"
     );
   };
 
   var getRecPrice = (it, pMap, bundlePriceFor) =>
-    typeof it.price == "number"
+    isNum(it.price)
       ? it.price
-      : typeof it.bundlePrice == "number"
+      : isNum(it.bundlePrice)
         ? it.bundlePrice
-        : typeof it.regularPrice == "number"
+        : isNum(it.regularPrice)
           ? it.regularPrice
           : isArr(it.productIds)
             ? bundlePriceFor(
@@ -121,35 +181,32 @@
     '" data-item-description="' +
     ctx.attrEsc(it.blurb || "") +
     '"' +
-    (typeof it.stock == "number" && it.stock > 0
-      ? ' data-item-max-quantity="' + it.stock + '"'
-      : "");
+    (posStock(it) ? ' data-item-max-quantity="' + it.stock + '"' : "");
 
   var buildRunnersHtml = (runnerItems, ctx) =>
     runnerItems
       .map((it) => {
-        var pVal = Number(ctx.getRecPrice(it)) || 0;
-        var ready = ctx.isDirectAddReady(it);
-        var actionHtml = ready
-          ? '<button type="button" class="quiz-runner-add yl-add-item"' +
-            itemAddAttrs(it, pVal, ctx) +
-            ctx.quizVariantAttrs(it) +
-            ">Add to Cart</button>"
-          : '<a class="quiz-runner-choose" href="' +
-            ctx.attrEsc(
-              ctx.isCardItem(it) ? ctx.rootAbsLink("shop.html#gift-cards") : ctx.quizItemHref(it)
-            ) +
-            '">Choose Options</a>';
+        var pVal = Number(ctx.getRecPrice(it)) || 0,
+          esc = ctx.attrEsc,
+          href = ctx.quizItemHref(it),
+          actionHtml = ctx.isDirectAddReady(it)
+            ? '<button type="button" class="quiz-runner-add yl-add-item"' +
+              itemAddAttrs(it, pVal, ctx) +
+              ctx.quizVariantAttrs(it) +
+              ">Add to Cart</button>"
+            : '<a class="quiz-runner-choose" href="' +
+              esc(ctx.isCardItem(it) ? ctx.rootAbsLink("shop.html#gift-cards") : href) +
+              '">Choose Options</a>';
         return (
           '<li class="quiz-runner-row"><a class="quiz-runner" href="' +
-          ctx.attrEsc(ctx.quizItemHref(it)) +
+          esc(href) +
           '">' +
           ctx.pictureHTML(
             { name: it.name, image: ctx.quizItemImage(it) },
             { single: true, alt: "", width: 56, height: 56 }
           ) +
           '<span class="quiz-runner-name">' +
-          ctx.attrEsc(it.name) +
+          esc(it.name) +
           '</span><span class="quiz-runner-price">' +
           ctx.itemPriceHtml(it, pVal) +
           "</span></a>" +
@@ -170,49 +227,44 @@
     '<p class="quiz-share-status" id="quizShareStatus" role="status" aria-live="polite"></p></div>';
 
   var wireResultActions = (opts) => {
-    var byId = opts.byId;
-    var routineBtn = byId("quizAddRoutineBtn");
-    var updateRoutineBtn = () => {
-      if (!routineBtn) return;
-      var ready = opts.getReadyRoutine();
-      if (ready.length < 2) {
-        routineBtn.hidden = true;
-        return;
-      }
-      var total = ready.reduce((s, x) => s + x.price + (x.variantDelta || 0), 0);
-      routineBtn.textContent =
-        "Add Full Routine (" + ready.length + " items \u00b7 " + opts.formatMoney(total) + ")";
-      routineBtn.hidden = false;
-    };
-    updateRoutineBtn();
-    if (routineBtn) {
-      routineBtn.addEventListener("click", () => {
+    var byId = opts.byId,
+      routineBtn = byId("quizAddRoutineBtn"),
+      updateRoutineBtn = () => {
+        if (!routineBtn) return;
         var ready = opts.getReadyRoutine();
-        if (ready.length < 2) return;
-        if (opts.modal) opts.modal._ylCartHandoff = true;
-        opts.closeQuizModal();
-        root.YLCart?.addItems?.(ready);
-      });
-    }
+        routineBtn.hidden = ready.length < 2;
+        if (!routineBtn.hidden) {
+          routineBtn.textContent =
+            "Add Full Routine (" +
+            ready.length +
+            " items \u00b7 " +
+            opts.formatMoney(ready.reduce((s, x) => s + x.price + (x.variantDelta || 0), 0)) +
+            ")";
+        }
+      };
+    updateRoutineBtn();
+    routineBtn?.addEventListener("click", () => {
+      var ready = opts.getReadyRoutine();
+      if (ready.length < 2) return;
+      if (opts.modal) opts.modal._ylCartHandoff = true;
+      opts.closeQuizModal();
+      root.YLCart?.addItems?.(ready);
+    });
     byId("quizEditAllergensBtn")?.addEventListener("click", opts.goToAllergenStep);
     byId("quizShareBtn")?.addEventListener("click", () => copyShareLink(byId("quizShareStatus")));
     return updateRoutineBtn;
   };
 
   var restoreQuizInputs = (quizSection, quizGroupNames, parsed, cssAttrEsc) => {
+    var nameSel = (idx) => 'input[name="' + cssAttrEsc(quizGroupNames[idx]) + '"]';
     parsed.singleQs.forEach((entry, i) => {
       var inp = quizSection.querySelector(
-        'input[name="' +
-          cssAttrEsc(quizGroupNames[entry.idx]) +
-          '"][value="' +
-          cssAttrEsc(parsed.singleVals[i]) +
-          '"]'
+        nameSel(entry.idx) + '[value="' + cssAttrEsc(parsed.singleVals[i]) + '"]'
       );
       if (inp) inp.checked = true;
     });
     if (parsed.multiQ) {
-      var mName = cssAttrEsc(quizGroupNames[parsed.multiQ.idx]);
-      quizSection.querySelectorAll('input[name="' + mName + '"]').forEach((cb) => {
+      quizSection.querySelectorAll(nameSel(parsed.multiQ.idx)).forEach((cb) => {
         cb.checked = parsed.allergenVals.length
           ? parsed.allergenVals.includes(cb.value)
           : cb.dataset.exclusive === "true" || cb.value === "none";
@@ -221,122 +273,109 @@
   };
 
   var buildCartLine = (it, chosenLabel, ctx) => {
-    var basePrice = Number(ctx.getRecPrice(it)) || 0;
     var openOpts =
-      !it.isBundle && isArr(it.variants?.options)
-        ? it.variants.options.filter((o) => o && !o.soldOut && o.stock !== 0)
-        : [];
-    var vLabel = chosenLabel || (openOpts.length === 1 ? openOpts[0].label : "");
-    var vDelta = vLabel ? ctx.optionDelta(it, vLabel) : 0;
+        !it.isBundle && isArr(it.variants?.options) ? it.variants.options.filter(isOpenOpt) : [],
+      vLabel = chosenLabel || (openOpts.length === 1 ? openOpts[0].label : "");
     return {
       id: it.isBundle ? "bundle-" + it.id : it.id,
       name: it.name,
-      price: basePrice,
+      price: Number(ctx.getRecPrice(it)) || 0,
       image: ctx.quizItemImage(it),
       category: it.isBundle ? "bundles" : it.category || "",
       variantName: vLabel && it.variants?.name ? it.variants.name : "",
       variantLabel: vLabel,
-      variantDelta: vDelta,
-      maxQty: typeof it.stock == "number" && it.stock > 0 ? it.stock : null,
+      variantDelta: vLabel ? ctx.optionDelta(it, vLabel) : 0,
+      maxQty: posStock(it) ? it.stock : null,
       qty: 1
     };
   };
 
   var getReadyRoutine = (match, runnerItems, ctx) => {
-    var list = [];
-    var seen = new Set();
-    var pushItem = (it, chosenLabel) => {
-      var line = buildCartLine(it, chosenLabel, ctx);
-      if (!seen.has(line.id)) {
-        seen.add(line.id);
-        list.push(line);
-      }
-    };
+    var list = [],
+      seen = new Set(),
+      pushItem = (it, chosenLabel) => {
+        var line = buildCartLine(it, chosenLabel, ctx);
+        if (!seen.has(line.id)) {
+          seen.add(line.id);
+          list.push(line);
+        }
+      };
     if (!ctx.isOff(match) && !ctx.isGiftCardMatch && !ctx.matchBundleVariants) {
-      var pickedRadio = ctx.needsChoice
+      var pick = ctx.needsChoice
         ? ctx.results.querySelector(".quiz-rec-variants input[type='radio']:checked")
         : null;
-      if (!ctx.needsChoice || pickedRadio) {
-        pushItem(match, pickedRadio ? pickedRadio.value : "");
-      }
+      if (!ctx.needsChoice || pick) pushItem(match, pick ? pick.value : "");
     }
-    runnerItems.forEach((it) => {
-      if (ctx.isDirectAddReady(it)) pushItem(it, "");
-    });
+    runnerItems.forEach((it) => ctx.isDirectAddReady(it) && pushItem(it, ""));
     return list;
   };
 
   var copyShareLink = (statusEl) => {
-    var url = root.location?.href || "";
-    var done = () => {
-      if (statusEl) statusEl.textContent = "Result link copied!";
-    };
+    var url = root.location?.href || "",
+      set = (m) => statusEl && (statusEl.textContent = m);
     if (root.navigator?.clipboard?.writeText) {
-      root.navigator.clipboard.writeText(url).then(done, () => {
-        if (statusEl) statusEl.textContent = url;
-      });
-    } else if (statusEl) {
-      statusEl.textContent = url;
-    }
+      root.navigator.clipboard.writeText(url).then(
+        () => set("Result link copied!"),
+        () => set(url)
+      );
+    } else set(url);
   };
 
   var quizVariantPickerHTML = (p, attrEsc, formatMoney) => {
-    var v = p.variants;
-    var hasPriceSpread = v.options.some((o) => (Number(o?.priceDelta) || 0) !== 0);
-    var pills = v.options
-      .map((o, i) => {
-        var delta = +o.priceDelta || 0;
-        var out = Boolean(o.soldOut || o.stock === 0);
-        var id = "quizRecVariant" + i;
-        return (
-          '<label class="pdp-variant-option' +
-          (out ? " is-sold-out" : "") +
-          '" for="' +
-          id +
-          '"><input type="radio" name="quizRecVariant" id="' +
-          id +
-          '" value="' +
-          attrEsc(o.label) +
-          '" data-delta="' +
-          delta +
-          '"' +
-          (out ? " disabled" : "") +
-          "><span>" +
-          attrEsc(o.label) +
-          (out
-            ? " <small>sold out</small>"
-            : hasPriceSpread
-              ? ' <small class="pdp-variant-price">&middot; ' +
-                formatMoney(p.price + delta) +
-                "</small>"
-              : "") +
-          "</span></label>"
-        );
-      })
-      .join("");
+    var v = p.variants,
+      hasPriceSpread = v.options.some((o) => +o?.priceDelta);
     return (
       '<fieldset class="pdp-variant-group quiz-rec-variants"><legend>' +
       attrEsc(v.name || "Option") +
       "</legend>" +
-      pills +
+      v.options
+        .map((o, i) => {
+          var delta = +o.priceDelta || 0,
+            out = !isOpenOpt(o),
+            id = "quizRecVariant" + i,
+            lbl = attrEsc(o.label);
+          return (
+            '<label class="pdp-variant-option' +
+            (out ? " is-sold-out" : "") +
+            '" for="' +
+            id +
+            '"><input type="radio" name="quizRecVariant" id="' +
+            id +
+            '" value="' +
+            lbl +
+            '" data-delta="' +
+            delta +
+            '"' +
+            (out ? " disabled" : "") +
+            "><span>" +
+            lbl +
+            (out
+              ? " <small>sold out</small>"
+              : hasPriceSpread
+                ? ' <small class="pdp-variant-price">&middot; ' +
+                  formatMoney(p.price + delta) +
+                  "</small>"
+                : "") +
+            "</span></label>"
+          );
+        })
+        .join("") +
       "</fieldset>"
     );
   };
 
   var legacyScoreQuizItems = (allItems, quizSection, isOff) => {
     var qv = (n, d) =>
-      quizSection.querySelector('input[name="quiz-' + n + '"]:checked')?.value || d;
-    var v = qv("vibe", "gothic-calm"),
+        quizSection.querySelector('input[name="quiz-' + n + '"]:checked')?.value || d,
+      v = qv("vibe", "gothic-calm"),
       n = qv("need", "hydration"),
       t = qv("intent", "treat-myself");
     return allItems
       .map((it) => {
         var id = it.id,
           c = it.category,
-          hit = (m, k, s) => {
-            var xs = s.split(" ");
-            return m === k && (xs.includes(id) || xs.includes(c));
-          },
+          off = isOff(it),
+          hit = (m, k, s) => m === k && s.split(" ").some((x) => x === id || x === c),
           score =
             (hit(v, "gothic-calm", "sleep-salve lavender-soak bath-tea night-ritual-set") ||
             hit(v, "ritual-rest", "shea-butter bath-tea cleansing-spray night-ritual-set") ||
@@ -360,8 +399,8 @@
               : 0) +
             (hit(t, "ritual-bath", "soaks bath-tea cleansing-spray") ? 5 : 0) +
             (t === "treat-myself" && (id === "shimmer-oil" || it.featured) ? 3 : 0) -
-            (isOff(it) ? 20 : 0);
-        return { item: it, score, fitsPurpose: 0, available: isOff(it) ? 0 : 1 };
+            (off ? 20 : 0);
+        return { item: it, score, fitsPurpose: 0, available: off ? 0 : 1 };
       })
       .sort((x, y) => y.score - x.score);
   };
