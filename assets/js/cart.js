@@ -23,7 +23,16 @@
     getProductMap: getCartProductMap,
     pickupLabelFor,
     deltaForLabel,
-    tr
+    tr,
+    MAX_GIFT_CARDS,
+    MAX_QTY,
+    GIFT_CARD_ID,
+    TICKET_ID_PREFIX,
+    GIFT_CARD_THROTTLED,
+    shipsNothing,
+    clampQty,
+    normalizeBundleVariants,
+    normalizePromoCode
   } = utils;
   var a11y = root.YL_A11y || cjsReq("./modules/a11y-focus-live.js");
 
@@ -38,7 +47,6 @@
   };
   var isTkt = (it) => !!it && String(it.id).startsWith(TICKET_ID_PREFIX);
   var CHECKOUT_URL = "/api/checkout"; // Cloudflare Worker route (workers/checkout.js)
-  var GIFT_CARD_THROTTLED = "Too many attempts, try again in a minute.";
   /* Promo codes (Stripe promotion codes). The drawer asks the Worker whether
      a code works and for how much BEFORE checkout (workers/routes/promo-
      preview.js), so the total it shows is the total Stripe's page opens at.
@@ -50,27 +58,11 @@
      re-checks the code -- and the discount shown in between is recomputed
      locally from the code's own terms (see promoDiscountFor). */
   var PROMO_REVALIDATE_MS = 900;
-  var PROMO_CODE_RE = /^[A-Z0-9][A-Z0-9-]{1,39}$/;
   var DEFAULT_FREE_SHIP = 40; // products.json shop.freeShippingThreshold
-  var MAX_QTY = 99;
-  var GIFT_CARD_ID = "yallternative-gift-card";
-  /* Workshop tickets: cart lines "ticket-<workshop id>", offered by the Buy
-     Tickets button on an events-page workshop card and priced by the Worker
-     from the same CMS entry (workers/state/tickets.js). */
-  var TICKET_ID_PREFIX = "ticket-";
   /* Marks a known-id table built without the calendar: every ticket id
      passes it (see knownItemIds). Not a string any real id can be. */
   var ANY_TICKET = "\u0000any-ticket";
 
-  /* A line that ships nothing: the gift card (emailed) and workshop tickets.
-     Neither counts toward shipping, the free-shipping or free-salve
-     milestones, the dispatch countdown or the pickup toggle -- the same split
-     workers/checkout.js makes with physicalSubtotalCents. */
-  var shipsNothing = (it) => {
-    if (!it) return false;
-    var id = String(it.id);
-    return id === GIFT_CARD_ID || id.startsWith(TICKET_ID_PREFIX);
-  };
   /* Flat shipping rate below the free-shipping threshold. Mirrors
      flatShippingRateCents in workers/checkout.js -- a business constant, not
      a CMS field -- so the drawer quotes the same number Stripe charges. */
@@ -123,26 +115,6 @@
       .sort()
       .map((pid) => pid + "=" + clean[pid])
       .join(";");
-  };
-
-  /* Only ever a flat {productId: optionLabel} map of non-empty strings.
-     localStorage and the ?cart= link are both shopper-writable, so anything
-     else (nested objects, numbers, prototype junk) is discarded rather than
-     carried into the checkout payload. */
-  var normalizeBundleVariants = (raw) => {
-    if (!raw || typeof raw !== "object" || isArr(raw)) return null;
-    var plain = {};
-    var found = 0;
-    Object.keys(raw)
-      .sort()
-      .forEach((pid) => {
-        var label = raw[pid];
-        if (isStr(pid) && pid.trim() && isStr(label) && label.trim()) {
-          plain[pid] = label;
-          found = 1;
-        }
-      });
-    return found ? plain : null;
   };
 
   var bundleVariantMembersFor = (bundle, catalog) => {
@@ -266,17 +238,6 @@
      workers/checkout.js enforces (GIFT_CARD_MIN / GIFT_CARD_MAX). */
   var GIFT_CARD_MIN_DOLLARS = 10;
   var GIFT_CARD_MAX_DOLLARS = 500;
-
-  // cap: an optional per-product ceiling (from data-item-max-quantity, a
-  // real stock count -- see main.js's addToCartHTML()), always additionally
-  // bounded by the cart's own hard MAX_QTY.
-  var clampQty = (n, cap) => {
-    var q = parseInt(n, 10);
-    if (isNaN(q) || q < 1) return 1;
-    var ceiling = cap && cap > 0 ? Math.min(cap, MAX_QTY) : MAX_QTY;
-    if (q > ceiling) return ceiling;
-    return q;
-  };
 
   /* Product pages carry a quantity stepper that writes data-item-quantity on
      the Add to Cart button; everywhere else the attribute is absent and the
@@ -697,8 +658,6 @@
      spelling of them -- workers/checkout.js maps es to es-419 and pt to
      pt-BR on the way out, because a cached copy of this file can outlive any
      mapping written here. */
-  var MAX_GIFT_CARDS = 5;
-
   /* assets/js/dispatch.js, shared with the product cards. */
   var dispatch = root.YL_DISPATCH || cjsReq("./dispatch.js") || {};
   var calculateDispatchStatus = dispatch.status;
@@ -820,16 +779,6 @@
     utils.getGiftWrapConfig ? utils.getGiftWrapConfig(shopConfig()) : null;
 
   /* ---------------- Promo codes (pure, unit-testable in Node) ---------------- */
-
-  /* Upper-case a typed code and drop the spacing a paste can carry. "" for
-     anything that could not be a code -- the Worker applies the same rule
-     (normalizePromoCode in workers/routes/promo-preview.js), so nothing that
-     fails here is worth a request. */
-  var normalizePromoCode = (raw) => {
-    if (!isStr(raw)) return "";
-    var code = raw.replace(/\s+/g, "").toUpperCase();
-    return PROMO_CODE_RE.test(code) ? code : "";
-  };
 
   /* The stored shape of an applied code: the Worker's verdict, kept so the
      discount can be re-estimated locally as the cart changes without a

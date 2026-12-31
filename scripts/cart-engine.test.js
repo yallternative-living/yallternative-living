@@ -48,6 +48,24 @@ eq(cart.clampQty(3, 5), 3, "clampQty under per-product cap");
 eq(cart.clampQty(9, 5), 5, "clampQty over per-product cap");
 eq(cart.clampQty(999, 5), 5, "clampQty per-product cap wins over hard ceiling");
 eq(cart.clampQty(999, 500), 99, "clampQty hard ceiling wins when cap is looser");
+// Parity between clampQty and buildBuyNowPayload on fractional, non-numeric, and capped inputs.
+for (const [qty, maxQty, expected, label] of [
+  [2.9, undefined, 2, "fractional number"],
+  ["3.7", undefined, 3, "fractional string"],
+  ["3abc", undefined, 3, "leading-integer string"],
+  ["abc", undefined, 1, "non-numeric string"],
+  [-5, undefined, 1, "negative quantity"],
+  [9, 5, 5, "numeric stock cap"],
+  [9, "5", 5, "numeric-string stock cap"],
+  [999, 500, 99, "hard 99 ceiling over loose cap"]
+]) {
+  eq(cart.clampQty(qty, maxQty), expected, `clampQty (${label})`);
+  eq(
+    cart.buildBuyNowPayload({ id: "bath-tea", qty, maxQty }).items[0].qty,
+    expected,
+    `buildBuyNowPayload qty matches clampQty (${label})`
+  );
+}
 
 /* startQtyFromAttr: parses & clamps a product page's data-item-quantity
    attribute (addItemFromButton's starting qty for a brand new line). A

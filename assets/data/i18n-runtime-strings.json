@@ -704,7 +704,7 @@
     {
       "key": "cart.giftCardThrottled",
       "text": "Too many attempts, try again in a minute.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/storefront-utils.js",
       "verify": [
         "Too many attempts, try again in a minute."
       ]
@@ -1054,7 +1054,7 @@
     {
       "key": "cart.promoThrottled",
       "text": "Too many attempts, try again in a minute.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/storefront-utils.js",
       "verify": [
         "Too many attempts, try again in a minute."
       ],
