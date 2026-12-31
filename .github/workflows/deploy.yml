@@ -1,0 +1,203 @@
+name: Deploy Production
+
+# Automatically deploys `main` to Cloudflare Workers after `QA checks` passes on
+# a `push` to `main` (and supports manual `workflow_dispatch` deploys).
+#
+# Security & ordering invariants:
+# - Runs in the `main`-only `main-publish` environment with read-only
+#   `GITHUB_TOKEN` (`permissions: contents: read`, `persist-credentials: false`).
+# - Serializes deploys (`cancel-in-progress: false`) so concurrent merges never
+#   race or cancel an in-flight publish.
+# - Skips `[bot]` actors (`yallternative-main-publisher[bot]`) and
+#   `Y'allternative CMS Publisher` commits because `cms-publish.yml` and
+#   `search-enrich.yml` already deploy `yallternative-site` directly.
+# - Checks live `https://yallternativeliving.com/_version.txt` so an out-of-order
+#   older `QA checks` completion can never downgrade production, and detects
+#   whether `workers/` or `cms-auth/` changed since the last live commit.
+# - Deploys in dependency order: D1 schema check + `yallternative-checkout`
+#   (`workers/`) first when `workers/` changed, then `yallternative-site` (root),
+#   then `yallternative-cms-auth` (`cms-auth/`) when `cms-auth/` changed, followed
+#   by live verification (`node scripts/deploy-site.js --verify-only`) and
+#   non-blocking IndexNow notification.
+# - Cloudflare secrets are scoped directly to the deploy steps that require them
+#   and never written to `$GITHUB_ENV`. If absent, emits a warning and skips.
+
+on:
+  workflow_run:
+    workflows: ["QA checks"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      deploy_worker:
+        description: "Force deploy checkout Worker (workers/)"
+        required: false
+        default: false
+        type: boolean
+      deploy_cms_auth:
+        description: "Force deploy CMS auth Worker (cms-auth/)"
+        required: false
+        default: false
+        type: boolean
+      dry_run:
+        description: "Build dist/ and run wrangler --dry-run without deploying"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Deploy to Cloudflare Workers
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event.workflow_run.event == 'push' &&
+        github.event.workflow_run.head_branch == 'main' &&
+        github.event.workflow_run.conclusion == 'success' &&
+        !endsWith(github.event.workflow_run.actor.login, '[bot]') &&
+        github.event.workflow_run.head_commit.committer.name != 'Y''allternative CMS Publisher'
+      )
+    environment: main-publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Check Out Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set Up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+          cache: "npm"
+
+      - name: Check Cloudflare Secrets
+        id: check-cf-secrets
+        env:
+          RAW_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          RAW_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          token=$(printf '%s' "$RAW_TOKEN" | tr -d '[:space:]')
+          account=$(printf '%s' "$RAW_ACCOUNT" | tr -d '[:space:]')
+          if [ -z "$token" ] || [ -z "$account" ]; then
+            echo "::warning::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID not configured; skipping Cloudflare deploy."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+
+      - name: Detect Deploy Targets
+        id: targets
+        if: steps.check-cf-secrets.outputs.configured == 'true' || inputs.dry_run == true
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          FORCE_WORKER: ${{ inputs.deploy_worker == true }}
+          FORCE_CMS_AUTH: ${{ inputs.deploy_cms_auth == true }}
+        run: |
+          set -euo pipefail
+          HEAD_SHA=$(git rev-parse HEAD)
+          LIVE_SHA=$(curl -sS --max-time 15 "https://yallternativeliving.com/_version.txt?ci=${HEAD_SHA}" 2>/dev/null | tr -d '[:space:]' || true)
+          echo "HEAD_SHA=$HEAD_SHA"
+          echo "LIVE_SHA=${LIVE_SHA:-<unavailable>}"
+
+          if [[ "$LIVE_SHA" =~ ^[0-9a-f]{40}$ ]] && ! git cat-file -e "${LIVE_SHA}^{commit}" 2>/dev/null; then
+            git fetch --no-tags "https://github.com/${GITHUB_REPOSITORY}.git" main >/dev/null 2>&1 || true
+          fi
+
+          if [ "$EVENT_NAME" = "workflow_run" ] && [[ "$LIVE_SHA" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "${LIVE_SHA}^{commit}" 2>/dev/null; then
+            if git merge-base --is-ancestor "$HEAD_SHA" "$LIVE_SHA"; then
+              echo "Production is already at or ahead of HEAD ($LIVE_SHA); skipping deploy."
+              echo "skip_all=true" >> "$GITHUB_OUTPUT"
+              echo "deploy_worker=false" >> "$GITHUB_OUTPUT"
+              echo "deploy_cms_auth=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          fi
+
+          DIFF_RANGE=""
+          if [[ "$LIVE_SHA" =~ ^[0-9a-f]{40}$ ]] && git cat-file -e "${LIVE_SHA}^{commit}" 2>/dev/null && git merge-base --is-ancestor "$LIVE_SHA" "$HEAD_SHA"; then
+            DIFF_RANGE="${LIVE_SHA}..${HEAD_SHA}"
+          elif git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
+            DIFF_RANGE="HEAD~1..${HEAD_SHA}"
+          fi
+          echo "DIFF_RANGE=${DIFF_RANGE:-<none>}"
+
+          DEPLOY_WORKER="$FORCE_WORKER"
+          DEPLOY_CMS_AUTH="$FORCE_CMS_AUTH"
+          if [ -n "$DIFF_RANGE" ]; then
+            if git diff --name-only "$DIFF_RANGE" -- workers/ | grep -q .; then
+              DEPLOY_WORKER="true"
+            fi
+            if git diff --name-only "$DIFF_RANGE" -- cms-auth/ | grep -q .; then
+              DEPLOY_CMS_AUTH="true"
+            fi
+          fi
+
+          echo "skip_all=false" >> "$GITHUB_OUTPUT"
+          echo "deploy_worker=$DEPLOY_WORKER" >> "$GITHUB_OUTPUT"
+          echo "deploy_cms_auth=$DEPLOY_CMS_AUTH" >> "$GITHUB_OUTPUT"
+          echo "Targets: site=true, checkout_worker=$DEPLOY_WORKER, cms_auth=$DEPLOY_CMS_AUTH"
+
+      - name: Install Build Dependencies
+        if: (steps.check-cf-secrets.outputs.configured == 'true' || inputs.dry_run == true) && steps.targets.outputs.skip_all != 'true'
+        run: npm ci --omit=dev --no-audit --no-fund
+
+      - name: Check D1 Schema Version
+        if: steps.check-cf-secrets.outputs.configured == 'true' && steps.targets.outputs.skip_all != 'true' && steps.targets.outputs.deploy_worker == 'true' && inputs.dry_run != true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: node scripts/deploy-site.js --migrate-d1-only
+
+      - name: Deploy Checkout Worker to Cloudflare Workers
+        if: steps.check-cf-secrets.outputs.configured == 'true' && steps.targets.outputs.skip_all != 'true' && steps.targets.outputs.deploy_worker == 'true'
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4.177.0"
+          workingDirectory: workers
+          command: ${{ inputs.dry_run == true && 'deploy --dry-run' || 'deploy' }}
+
+      - name: Build dist/ for Cloudflare Workers
+        if: (steps.check-cf-secrets.outputs.configured == 'true' || inputs.dry_run == true) && steps.targets.outputs.skip_all != 'true'
+        run: node scripts/deploy-site.js --build-only
+
+      - name: Deploy Storefront to Cloudflare Workers
+        if: steps.check-cf-secrets.outputs.configured == 'true' && steps.targets.outputs.skip_all != 'true'
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4.177.0"
+          command: ${{ inputs.dry_run == true && 'deploy --dry-run' || 'deploy' }}
+
+      - name: Deploy CMS Auth Worker to Cloudflare Workers
+        if: steps.check-cf-secrets.outputs.configured == 'true' && steps.targets.outputs.skip_all != 'true' && steps.targets.outputs.deploy_cms_auth == 'true'
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4.177.0"
+          workingDirectory: cms-auth
+          command: ${{ inputs.dry_run == true && 'deploy --dry-run' || 'deploy' }}
+
+      - name: Verify Live Production Deploy
+        if: steps.check-cf-secrets.outputs.configured == 'true' && steps.targets.outputs.skip_all != 'true' && inputs.dry_run != true
+        run: node scripts/deploy-site.js --verify-only
+
+      - name: Notify IndexNow
+        if: steps.check-cf-secrets.outputs.configured == 'true' && steps.targets.outputs.skip_all != 'true' && inputs.dry_run != true
+        continue-on-error: true
+        run: node scripts/submit-indexnow.js

@@ -20,6 +20,8 @@
  * Usage:
  *   node scripts/deploy-site.js [options]
  *     --build-only       Build and verify dist/ without deploying
+ *     --verify-only      Verify live production matches HEAD, sw.js CACHE_NAME, minified CSS & /api/health
+ *     --migrate-d1-only  Run the D1 schema_version probe/fresh-bootstrap check without deploying
  *     --dry-run          Build dist/ and run `wrangler deploy --dry-run`
  *     --skip-qa          Skip `npm run qa:local` before building
  *     --allow-dirty      Allow deploying with uncommitted git changes
@@ -59,6 +61,8 @@ const BUILD_STEPS = [
  * @param {!Array<string>} argv
  * @returns {{
  *   buildOnly: boolean,
+ *   verifyOnly: boolean,
+ *   migrateD1Only: boolean,
  *   dryRun: boolean,
  *   skipQa: boolean,
  *   allowDirty: boolean,
@@ -73,6 +77,8 @@ const BUILD_STEPS = [
 function parseArgs(argv) {
   const opts = {
     buildOnly: false,
+    verifyOnly: false,
+    migrateD1Only: false,
     dryRun: false,
     skipQa: false,
     allowDirty: false,
@@ -86,6 +92,8 @@ function parseArgs(argv) {
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--build-only") opts.buildOnly = true;
+    else if (arg === "--verify-only") opts.verifyOnly = true;
+    else if (arg === "--migrate-d1-only") opts.migrateD1Only = true;
     else if (arg === "--dry-run") opts.dryRun = true;
     else if (arg === "--skip-qa") opts.skipQa = true;
     else if (arg === "--allow-dirty") opts.allowDirty = true;
@@ -561,6 +569,19 @@ function runDeployTargets(root, opts, runStep, env) {
 async function main() {
   const opts = parseArgs(process.argv.slice(2));
   const root = DEFAULT_ROOT;
+
+  if (opts.verifyOnly) {
+    const sha = readGitSha(root, defaultRunStep);
+    const cacheName = readLocalCacheName(root);
+    await verifyLiveDeploy({ sha, cacheName });
+    return;
+  }
+
+  if (opts.migrateD1Only) {
+    const deployEnv = loadProjectEnv(root);
+    runD1SchemaMigration(path.join(root, "workers"), opts, defaultRunStep, undefined, deployEnv);
+    return;
+  }
 
   if (!opts.allowDirty && !opts.buildOnly && !opts.dryRun) {
     checkCleanTree(root, defaultRunStep);
