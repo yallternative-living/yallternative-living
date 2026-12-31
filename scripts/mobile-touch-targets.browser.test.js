@@ -325,6 +325,85 @@ async function measureBrandWord(page) {
   });
 }
 
+async function measureHeaderHitBoxes(page, itemSelector) {
+  return page.evaluate((itemSel) => {
+    const container = document.querySelector(".nav-cta");
+    if (!container) return { found: false, count: 0 };
+    const containerStyle = window.getComputedStyle(container);
+    const computedColGap = Math.round((parseFloat(containerStyle.columnGap) || 0) * 10) / 10;
+
+    const items = Array.from(container.querySelectorAll(itemSel))
+      .map((el) => {
+        const st = window.getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        const visible =
+          !el.hidden &&
+          st.display !== "none" &&
+          st.visibility !== "hidden" &&
+          r.width > 0 &&
+          r.height > 0;
+        const afterSt = window.getComputedStyle(el, "::after");
+        const hasAfter = afterSt.content !== "none" && afterSt.content !== "normal";
+        const afterW = hasAfter ? parseFloat(afterSt.width) || 0 : 0;
+        const afterH = hasAfter ? parseFloat(afterSt.height) || 0 : 0;
+        const effW = Math.max(r.width, afterW);
+        const effH = Math.max(r.height, afterH);
+        const cx = (r.left + r.right) / 2;
+        const cy = (r.top + r.bottom) / 2;
+        return {
+          id: el.id || "",
+          className: typeof el.className === "string" ? el.className.trim() : "",
+          visible,
+          w: Math.round(r.width * 10) / 10,
+          h: Math.round(r.height * 10) / 10,
+          hasAfter,
+          afterW: Math.round(afterW * 10) / 10,
+          afterH: Math.round(afterH * 10) / 10,
+          left: r.left,
+          right: r.right,
+          effLeft: cx - effW / 2,
+          effRight: cx + effW / 2,
+          effTop: cy - effH / 2,
+          effBottom: cy + effH / 2
+        };
+      })
+      .filter((item) => item.visible);
+
+    const visualGaps = [];
+    const hitBoxGaps = [];
+    for (let i = 0; i < items.length - 1; i++) {
+      const a = items[i];
+      const b = items[i + 1];
+      visualGaps.push(b.left - a.right);
+      hitBoxGaps.push(b.effLeft - a.effRight);
+    }
+
+    const round1 = (v) => Math.round(v * 10) / 10;
+    const minVisualGap = visualGaps.length ? round1(Math.min(...visualGaps)) : null;
+    const minHitBoxGap = hitBoxGaps.length ? round1(Math.min(...hitBoxGaps)) : null;
+
+    return {
+      found: true,
+      count: items.length,
+      computedColGap,
+      allVisualAtLeast44: items.length > 0 && items.every((it) => it.w >= 43.5 && it.h >= 43.5),
+      allAfterAtLeast44:
+        items.length > 0 &&
+        items.every((it) => it.hasAfter && it.afterW >= 43.5 && it.afterH >= 43.5),
+      minVisualGap,
+      minHitBoxGap,
+      items: items.map(({ id, w, h, hasAfter, afterW, afterH }) => ({
+        id,
+        w,
+        h,
+        hasAfter,
+        afterW,
+        afterH
+      }))
+    };
+  }, itemSelector);
+}
+
 async function run() {
   const server = await startStaticServer({ root: ROOT });
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
@@ -697,6 +776,20 @@ async function run() {
         JSON.stringify(desktopSummaries)
       );
 
+      const desktopHeader = await measureHeaderHitBoxes(
+        dPage,
+        "#wishToggle, #globalSearchTrigger, .cart-toggle"
+      );
+      check(
+        "Desktop / @1280x800 (pointer: fine): .nav-cta keeps 4px gap, 40x40px icons, and 44x44px ::after hit boxes",
+        desktopHeader.found &&
+          desktopHeader.count === 3 &&
+          desktopHeader.computedColGap === 4 &&
+          desktopHeader.items.every((it) => it.w === 40 && it.h === 40) &&
+          desktopHeader.allAfterAtLeast44,
+        JSON.stringify(desktopHeader)
+      );
+
       await dPage.goto(baseUrl + "/products/frankincense-salve.html", { waitUntil: "networkidle" });
       const desktopBundle = await measureGroup(dPage, ".pdp-bundle-shop-link");
       check(
@@ -706,6 +799,36 @@ async function run() {
       );
     } finally {
       await dContext.close();
+    }
+
+    // 5b. Wide coarse-pointer tablet 1280x800: 44x44px targets & 8px gap while .nav-toggle stays hidden
+    const wideCoarseContext = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      isMobile: false,
+      hasTouch: true
+    });
+    const wideCoarsePage = await wideCoarseContext.newPage();
+    try {
+      await wideCoarsePage.goto(baseUrl + "/", { waitUntil: "networkidle" });
+      const wideCoarseHeader = await measureHeaderHitBoxes(
+        wideCoarsePage,
+        "#wishToggle, #globalSearchTrigger, .cart-toggle, .nav-toggle"
+      );
+      check(
+        "Wide coarse-pointer tablet / @1280x800: .nav-cta expands to 44x44px with 8px gap while .nav-toggle stays hidden",
+        wideCoarseHeader.found &&
+          wideCoarseHeader.count === 3 &&
+          wideCoarseHeader.computedColGap >= 8 &&
+          wideCoarseHeader.allVisualAtLeast44 &&
+          wideCoarseHeader.allAfterAtLeast44 &&
+          wideCoarseHeader.minVisualGap !== null &&
+          wideCoarseHeader.minVisualGap >= 7.9 &&
+          wideCoarseHeader.minHitBoxGap !== null &&
+          wideCoarseHeader.minHitBoxGap >= 7.9,
+        JSON.stringify(wideCoarseHeader)
+      );
+    } finally {
+      await wideCoarseContext.close();
     }
 
     // 6. Tablet 768x1024 card ingredients summary touch targets
@@ -789,6 +912,10 @@ async function run() {
           ".nav-cta",
           "#wishToggle, #globalSearchTrigger, .cart-toggle, .nav-toggle"
         );
+        const navCtaHits = await measureHeaderHitBoxes(
+          gPage,
+          "#wishToggle, #globalSearchTrigger, .cart-toggle, .nav-toggle"
+        );
         const navFitsViewport = await gPage.evaluate(() => {
           const nav = document.querySelector(".nav");
           if (!nav) return false;
@@ -798,7 +925,7 @@ async function run() {
         const shopOv = await measureHorizontalOverflow(gPage);
         const checkPageOverflow = vp.width >= 360;
         check(
-          `/shop.html @${vp.name}: .nav-cta 4 controls >= 44px with computed & rendered gap >= 8px${checkPageOverflow ? " and 0px overflow" : ""}`,
+          `/shop.html @${vp.name}: .nav-cta 4 controls >= 44px with computed, visual & ::after hit-box gap >= 8px${checkPageOverflow ? " and 0px overflow" : ""}`,
           navCta.found &&
             navCta.count === 4 &&
             navCta.allAtLeast44 &&
@@ -806,9 +933,12 @@ async function run() {
             navCta.minHorizontalGap !== null &&
             navCta.minHorizontalGap >= 7.9 &&
             navCta.allGapsAtLeast8 &&
+            navCtaHits.allAfterAtLeast44 &&
+            navCtaHits.minHitBoxGap !== null &&
+            navCtaHits.minHitBoxGap >= 7.9 &&
             navFitsViewport &&
             (!checkPageOverflow || !shopOv.hasOverflow),
-          JSON.stringify({ navCta, navFitsViewport, overflowPx: shopOv.overflowPx })
+          JSON.stringify({ navCta, navCtaHits, navFitsViewport, overflowPx: shopOv.overflowPx })
         );
 
         const brandWord = await measureBrandWord(gPage);
@@ -897,6 +1027,86 @@ async function run() {
       );
     } finally {
       await gContext.close();
+    }
+
+    // 8. Coarse-pointer landscape smartphones (844x390, 932x430) & touch tablets (820x1180)
+    console.log(
+      "\n=== 8. Coarse-pointer landscape & tablet header touch targets + ::after hit boxes ==="
+    );
+    const WIDE_TOUCH_VIEWPORTS = [
+      {
+        name: "844x390 (coarse landscape)",
+        width: 844,
+        height: 390,
+        isMobile: true,
+        hasTouch: true
+      },
+      {
+        name: "932x430 (coarse landscape)",
+        width: 932,
+        height: 430,
+        isMobile: true,
+        hasTouch: true
+      },
+      {
+        name: "820x1180 (coarse tablet)",
+        width: 820,
+        height: 1180,
+        isMobile: true,
+        hasTouch: true
+      },
+      {
+        name: "820x1180 (hybrid tablet)",
+        width: 820,
+        height: 1180,
+        isMobile: false,
+        hasTouch: true
+      }
+    ];
+    const samplePdpRoute = CORE_ROUTES.find((r) => r.startsWith("/products/"));
+    const WIDE_TOUCH_ROUTES = samplePdpRoute
+      ? ["/", "/shop.html", samplePdpRoute]
+      : ["/", "/shop.html"];
+    const HEADER_TOUCH_SEL = "#wishToggle, #globalSearchTrigger, .cart-toggle, .nav-toggle";
+
+    for (const vp of WIDE_TOUCH_VIEWPORTS) {
+      const wtContext = await browser.newContext({
+        viewport: { width: vp.width, height: vp.height },
+        deviceScaleFactor: 2,
+        isMobile: vp.isMobile,
+        hasTouch: vp.hasTouch
+      });
+      const wtPage = await wtContext.newPage();
+      try {
+        for (const route of WIDE_TOUCH_ROUTES) {
+          await wtPage.goto(baseUrl + route, { waitUntil: "networkidle" });
+          await wtPage.waitForTimeout(150);
+
+          const headerHits = await measureHeaderHitBoxes(wtPage, HEADER_TOUCH_SEL);
+          const brandWord = await measureBrandWord(wtPage);
+          const ov = await measureHorizontalOverflow(wtPage);
+
+          check(
+            `${route} @${vp.name}: .nav-cta 4 controls >= 44x44px, 44x44px ::after hit boxes, visual & hit-box gaps >= 8px, .brand-word visible, 0px overflow`,
+            headerHits.found &&
+              headerHits.count === 4 &&
+              headerHits.computedColGap >= 8 &&
+              headerHits.allVisualAtLeast44 &&
+              headerHits.allAfterAtLeast44 &&
+              headerHits.minVisualGap !== null &&
+              headerHits.minVisualGap >= 7.9 &&
+              headerHits.minHitBoxGap !== null &&
+              headerHits.minHitBoxGap >= 7.9 &&
+              brandWord.found &&
+              brandWord.visible &&
+              brandWord.unclipped &&
+              !ov.hasOverflow,
+            JSON.stringify({ headerHits, brandWord, overflowPx: ov.overflowPx })
+          );
+        }
+      } finally {
+        await wtContext.close();
+      }
     }
   } finally {
     if (browser) await browser.close();
