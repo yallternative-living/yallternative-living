@@ -221,15 +221,15 @@
                 '<div class="countdown-unit">' +
                 '<span class="countdown-num">' +
                 attrEsc(p.value) +
-                "</span>" +
+                "</span> " +
                 '<span class="countdown-label">' +
                 attrEsc(p.word) +
                 "</span>" +
                 "</div>"
               );
             })
-            .join("") +
-          "</div>" +
+            .join('<span class="sr-only">, </span>') +
+          "</div> " +
           '<span class="countdown-caption">until ' +
           attrEsc(kindWord) +
           "</span>" +
