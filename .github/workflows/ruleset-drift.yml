@@ -3,8 +3,16 @@ name: Ruleset drift check
 # Daily read-only audit of the live `protect-main` repository ruleset (ID 23845255).
 # Verifies that enforcement remains `active`, targeting `~DEFAULT_BRANCH`, with
 # `deletion`, `non_fast_forward`, `pull_request`, and strict `required_status_checks`
-# (`doc-hygiene`, `browser`), and that `bypass_actors` contains only the scoped
-# `main-publish` GitHub App (actor_type: "Integration", bypass_mode: "always").
+# (`doc-hygiene`, `browser`).
+#
+# GitHub's REST API omits `bypass_actors` unless the caller has ruleset write
+# privileges (repository administration write). Rather than escalating this
+# daily job beyond `contents: read`, the workflow passes
+# `--allow-redacted-bypass-actors` (failing closed if `bypass_actors` is ever
+# returned empty, malformed, or with any actor other than
+# `yallternative-main-publisher` App ID 6469588). For a full audit including
+# `bypass_actors`, run locally with an admin token:
+#   GITHUB_TOKEN="$(gh auth token)" node scripts/check-ruleset-drift.js
 #
 # Zero package install: scripts/check-ruleset-drift.js relies solely on Node.js
 # built-ins and global fetch.
@@ -24,7 +32,7 @@ permissions:
 jobs:
   check-ruleset-drift:
     name: Check protect-main ruleset drift
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,4 +46,5 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}
           RULESET_ID: "23845255"
-        run: node scripts/check-ruleset-drift.js
+          EXPECTED_BYPASS_APP_ID: "6469588"
+        run: node scripts/check-ruleset-drift.js --allow-redacted-bypass-actors

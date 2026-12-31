@@ -768,9 +768,16 @@ console.log("\n3. .github/ workflow and action pins & routing");
     "ruleset-drift.yml runs without npm ci / npm install"
   );
   assert(
+    /^\s*runs-on:\s*ubuntu-24\.04\s*$/m.test(rulesetDriftYml),
+    "ruleset-drift.yml pins runs-on: ubuntu-24.04"
+  );
+  assert(
     rulesetDriftYml.includes('RULESET_ID: "23845255"') &&
-      rulesetDriftYml.includes("node scripts/check-ruleset-drift.js"),
-    "ruleset-drift.yml runs scripts/check-ruleset-drift.js against ruleset ID 23845255"
+      rulesetDriftYml.includes('EXPECTED_BYPASS_APP_ID: "6469588"') &&
+      rulesetDriftYml.includes(
+        "node scripts/check-ruleset-drift.js --allow-redacted-bypass-actors"
+      ),
+    "ruleset-drift.yml runs scripts/check-ruleset-drift.js --allow-redacted-bypass-actors against ruleset ID 23845255 and expected App ID 6469588"
   );
 
   // Verify daily-build-hook.yml runs in main-publish, serializes deploys without

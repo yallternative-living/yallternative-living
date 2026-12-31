@@ -17,6 +17,7 @@ const path = require("path");
 
 const DEFAULT_REPO = "yallternative-living/yallternative-living";
 const DEFAULT_RULESET_ID = 23845255;
+const DEFAULT_EXPECTED_APP_ID = 6469588;
 const EXPECTED_RULESET_NAME = "protect-main";
 const EXPECTED_TARGET = "branch";
 const EXPECTED_INCLUDE_REF = "~DEFAULT_BRANCH";
@@ -34,8 +35,8 @@ const REQUEST_TIMEOUT_MS = 15000;
  * `protect-main` security contract.
  *
  * @param {unknown} ruleset
- * @param {{ expectedId?: number, expectedName?: string, expectedAppId?: number|null }} [options]
- * @returns {{ ok: boolean, failures: string[], summary: { id: number|null, name: string|null, enforcement: string|null, ruleTypes: string[], statusChecks: string[], bypassActors: Array<{ actor_type: string|null, actor_id: number|null, bypass_mode: string|null }> } }}
+ * @param {{ expectedId?: number, expectedName?: string, expectedAppId?: number|null, allowRedactedBypassActors?: boolean }} [options]
+ * @returns {{ ok: boolean, failures: string[], summary: { id: number|null, name: string|null, enforcement: string|null, ruleTypes: string[], statusChecks: string[], bypassActors: Array<{ actor_type: string|null, actor_id: number|null, bypass_mode: string|null }>, bypassActorsRedacted: boolean } }}
  */
 function validateRuleset(ruleset, options = {}) {
   const expectedId =
@@ -43,9 +44,12 @@ function validateRuleset(ruleset, options = {}) {
   const expectedName =
     options.expectedName === undefined ? EXPECTED_RULESET_NAME : options.expectedName;
   const expectedAppId =
-    options.expectedAppId === undefined || options.expectedAppId === null
-      ? null
-      : Number(options.expectedAppId);
+    options.expectedAppId === undefined
+      ? DEFAULT_EXPECTED_APP_ID
+      : options.expectedAppId === null
+        ? null
+        : Number(options.expectedAppId);
+  const allowRedactedBypassActors = options.allowRedactedBypassActors === true;
 
   const failures = [];
   const summary = {
@@ -54,7 +58,8 @@ function validateRuleset(ruleset, options = {}) {
     enforcement: null,
     ruleTypes: [],
     statusChecks: [],
-    bypassActors: []
+    bypassActors: [],
+    bypassActorsRedacted: false
   };
 
   if (!ruleset || typeof ruleset !== "object" || Array.isArray(ruleset)) {
@@ -156,10 +161,20 @@ function validateRuleset(ruleset, options = {}) {
     }
   }
 
-  const bypassActors = Array.isArray(ruleset.bypass_actors) ? ruleset.bypass_actors : null;
-  if (!bypassActors) {
+  const hasBypassActorsField =
+    Object.hasOwn(ruleset, "bypass_actors") && ruleset.bypass_actors !== undefined;
+  if (!hasBypassActorsField) {
+    if (allowRedactedBypassActors) {
+      summary.bypassActorsRedacted = true;
+    } else {
+      failures.push(
+        "Expected ruleset.bypass_actors to be an array (omitted by GitHub for read-only tokens; run with a ruleset-admin token or pass --allow-redacted-bypass-actors for read-only CI checks)."
+      );
+    }
+  } else if (!Array.isArray(ruleset.bypass_actors)) {
     failures.push("Expected ruleset.bypass_actors to be an array.");
   } else {
+    const bypassActors = ruleset.bypass_actors;
     summary.bypassActors = bypassActors.map((actor) => ({
       actor_type: actor && typeof actor.actor_type === "string" ? actor.actor_type : null,
       actor_id: actor && typeof actor.actor_id === "number" ? actor.actor_id : null,
@@ -273,7 +288,11 @@ function parseArgs(argv, env = process.env) {
     inputPath: null,
     repo: env.GITHUB_REPOSITORY || DEFAULT_REPO,
     rulesetId: Number(env.RULESET_ID || DEFAULT_RULESET_ID),
-    expectedAppId: env.EXPECTED_BYPASS_APP_ID ? Number(env.EXPECTED_BYPASS_APP_ID) : null
+    expectedAppId:
+      env.EXPECTED_BYPASS_APP_ID !== undefined && env.EXPECTED_BYPASS_APP_ID !== ""
+        ? Number(env.EXPECTED_BYPASS_APP_ID)
+        : DEFAULT_EXPECTED_APP_ID,
+    allowRedactedBypassActors: env.ALLOW_REDACTED_BYPASS_ACTORS === "true"
   };
 
   for (let i = 0; i < argv.length; i++) {
@@ -294,6 +313,8 @@ function parseArgs(argv, env = process.env) {
       opts.expectedAppId = Number(argv[++i]);
     } else if (arg.startsWith("--expected-app-id=")) {
       opts.expectedAppId = Number(arg.slice("--expected-app-id=".length));
+    } else if (arg === "--allow-redacted-bypass-actors") {
+      opts.allowRedactedBypassActors = true;
     } else if (arg === "--help" || arg === "-h") {
       opts.help = true;
     } else {
@@ -318,7 +339,7 @@ async function main(argv = process.argv.slice(2), env = process.env) {
   const opts = parseArgs(argv, env);
   if (opts.help) {
     console.log(
-      "Usage: node scripts/check-ruleset-drift.js [--input <path>] [--repo <owner/repo>] [--ruleset-id <id>] [--expected-app-id <id>]"
+      "Usage: node scripts/check-ruleset-drift.js [--input <path>] [--repo <owner/repo>] [--ruleset-id <id>] [--expected-app-id <id>] [--allow-redacted-bypass-actors]"
     );
     return 0;
   }
@@ -338,16 +359,25 @@ async function main(argv = process.argv.slice(2), env = process.env) {
   const result = validateRuleset(payload, {
     expectedId: opts.rulesetId,
     expectedName: EXPECTED_RULESET_NAME,
-    expectedAppId: opts.expectedAppId
+    expectedAppId: opts.expectedAppId,
+    allowRedactedBypassActors: opts.allowRedactedBypassActors
   });
 
   if (result.ok) {
+    const bypassNote = result.summary.bypassActorsRedacted
+      ? 'redacted (GitHub omits bypass_actors for read-only tokens; run locally with GITHUB_TOKEN="$(gh auth token)" to audit bypass_actors)'
+      : JSON.stringify(result.summary.bypassActors);
     console.log(
       `Ruleset drift check passed for "${result.summary.name}" (ID ${result.summary.id}): ` +
         `enforcement=${result.summary.enforcement}, rules=[${result.summary.ruleTypes.join(", ")}], ` +
         `checks=[${result.summary.statusChecks.join(", ")}], ` +
-        `bypass_actors=${JSON.stringify(result.summary.bypassActors)}.`
+        `bypass_actors=${bypassNote}.`
     );
+    if (result.summary.bypassActorsRedacted && env.GITHUB_ACTIONS === "true") {
+      console.log(
+        "::notice title=bypass_actors redacted for read-only token::GitHub omits bypass_actors unless the token has ruleset write access. Run locally with an admin token (GITHUB_TOKEN=$(gh auth token) node scripts/check-ruleset-drift.js) to audit bypass_actors."
+      );
+    }
     return 0;
   }
 
@@ -379,6 +409,7 @@ if (require.main === module) {
 module.exports = {
   DEFAULT_REPO,
   DEFAULT_RULESET_ID,
+  DEFAULT_EXPECTED_APP_ID,
   EXPECTED_RULESET_NAME,
   EXPECTED_TARGET,
   EXPECTED_INCLUDE_REF,
