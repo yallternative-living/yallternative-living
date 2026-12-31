@@ -103,7 +103,9 @@
     giftMessage,
     discountCode,
     giftOptions,
-    freeGiftPrefs
+    freeGiftPrefs,
+    orderNote,
+    loyaltyRewardCodes
   ) => {
     var payload = {
       items: (items || []).map((it) => {
@@ -119,6 +121,14 @@
           if (it.giftSenderName) o.giftSenderName = it.giftSenderName;
           if (it.giftMessage) o.giftMessage = it.giftMessage;
           if (it.giftDeliverOn) o.giftDeliverOn = it.giftDeliverOn;
+        }
+        if (String(it.id).startsWith(TICKET_ID_PREFIX)) {
+          var att = (
+            env().YL_CART_ATTENDEES ||
+            root.YL_CART_ATTENDEES ||
+            cjsReq("./cart-attendees.js")
+          )?.toPayloadAttendees(it);
+          if (att?.length) o.attendees = att;
         }
         return o;
       }),
@@ -144,9 +154,23 @@
       setDual("giftCardCodes", "gift_card_codes", cleanCards);
       setDual("giftCardCode", "gift_card_code", cleanCards[0]);
     }
+    var hasGC = payload.items.some((o) => o?.id === GIFT_CARD_ID);
     var cleanPromo = normalizePromoCode(discountCode);
-    if (cleanPromo && !payload.items.some((o) => o?.id === GIFT_CARD_ID)) {
+    if (cleanPromo && !hasGC) {
       setDual("discountCode", "discount_code", cleanPromo);
+    }
+    if (!hasGC && isArr(loyaltyRewardCodes)) {
+      var cleanRewards = [];
+      for (var rawR of loyaltyRewardCodes) {
+        if (cleanRewards.length >= MAX_GIFT_CARDS) break;
+        var cleanR = normalizePromoCode(rawR);
+        if (cleanR && cleanR !== cleanPromo && !cleanRewards.includes(cleanR)) {
+          cleanRewards.push(cleanR);
+        }
+      }
+      if (cleanRewards.length) {
+        setDual("loyaltyRewardCodes", "loyalty_reward_codes", cleanRewards);
+      }
     }
     if (isGiftOrder) {
       setDual("isGiftOrder", "is_gift_order", true);
@@ -154,6 +178,10 @@
       var gOpts = giftOptions || {};
       setDual("hidePrices", "hide_prices", gOpts.hidePrices !== false);
       if (gOpts.giftWrap) setDual("giftWrap", "gift_wrap", true);
+    }
+    var cleanOrderNote = isStr(orderNote) ? orderNote.trim().slice(0, 500) : "";
+    if (cleanOrderNote && (items || []).some((it) => it && !shipsNothing(it))) {
+      setDual("orderNote", "order_note", cleanOrderNote);
     }
     if (freeGiftPrefs?.optOut) setDual("freeGiftOptOut", "free_gift_opt_out", true);
     else if (freeGiftPrefs?.id) setDual("freeGiftId", "free_gift_id", String(freeGiftPrefs.id));
@@ -179,7 +207,10 @@
       normalized.id === GIFT_CARD_ID ? null : o.discountCode,
       ships && o.isGiftOrder
         ? { giftWrap: Boolean(o.giftWrap), hidePrices: o.hidePrices !== false }
-        : null
+        : null,
+      null,
+      null,
+      normalized.id === GIFT_CARD_ID ? null : o.loyaltyRewardCodes
     );
     if (normalized.id !== GIFT_CARD_ID && isArr(o.priorSessions) && o.priorSessions.length) {
       payload.priorSessions = o.priorSessions.slice();
@@ -330,7 +361,9 @@
             hidePrices: state.hidePrices !== false
           }
         : null,
-      fgPrefs
+      fgPrefs,
+      ships ? state.orderNote : "",
+      c.loyaltyRewardCodesToSend?.() || null
     );
     var earlier = recentCheckoutSessions().map((e) => e.id);
     if (earlier.length && state.items.some((it) => it && it.id !== GIFT_CARD_ID)) {
@@ -372,6 +405,7 @@
             ? state.appliedGiftCards.map((card) => card.code)
             : null,
           discountCode: c.promoCodeToSend(),
+          loyaltyRewardCodes: c.loyaltyRewardCodesToSend?.() || null,
           priorSessions: recentCheckoutSessions().map((e) => e.id),
           priorSessionTokens: recentCheckoutSessionTokens(),
           ...o
@@ -409,7 +443,18 @@
           !noPromo && c.siteConf().enablePromoCodes !== false && state.appliedPromo
             ? Math.round(c.promoDiscountFor(state.appliedPromo, sub / 100) * 100)
             : 0;
-        var due = Math.max(0, sub - p) + ship;
+        var pCode = p > 0 && state.appliedPromo ? normalizePromoCode(state.appliedPromo.code) : "";
+        var lr =
+          !noPromo && c.siteConf().enablePromoCodes !== false && state.appliedLoyaltyRewards?.length
+            ? Math.min(
+                Math.max(0, sub - p),
+                state.appliedLoyaltyRewards.reduce(
+                  (s, r) => s + (r.code !== pCode ? r.amountOffCents || 0 : 0),
+                  0
+                )
+              )
+            : 0;
+        var due = Math.max(0, sub - p - lr) + ship;
         var gc = Math.min(due, c.gcBalanceCents());
         if (due - gc > 0 && due - gc < 50) gc = Math.max(0, due - 50);
         return Math.max(0, due - gc);
@@ -418,6 +463,8 @@
         (state.appliedPromo
           ? state.appliedPromo.code + ":" + (state.appliedPromo.minimumAmountCents || 0)
           : "") +
+        "|" +
+        (state.appliedLoyaltyRewards || []).map((r) => r.code).join(",") +
         "|" +
         c.pendingPromo(),
       addItem: c.addItem,
@@ -508,6 +555,7 @@
       ctx.focusQuietly(badIn);
       return;
     }
+    if (ctx.validateTicketAttendees?.()) return;
     ctx.setCheckoutStarting();
     ctx.clearRedirectGuard();
     ctx.syncCheckoutButton();

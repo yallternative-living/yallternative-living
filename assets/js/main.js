@@ -2836,6 +2836,43 @@
     return html + "</span>";
   }
 
+  function unitPriceHTML(p, variantLabel) {
+    var opts = p && p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
+    var opt = (variantLabel ? findVariantOption(p, variantLabel) : null) || cardDefaultOption(p);
+    var fn =
+      cardUtils && typeof cardUtils.getUnitPricing === "function" ? cardUtils.getUnitPricing : null;
+    if (!opt || !fn) return "";
+    var d = Number(opt.priceDelta);
+    var price = p.price + (Number.isFinite(d) ? d : 0);
+    var up = fn(opt.label, price, opts, p.price);
+    if (!up) return "";
+    var ps = "$" + up.perUnit.toFixed(2);
+    var isSoak = up.unit === "soak";
+    var isEach = up.unit === "each";
+    var unitKey = isSoak
+      ? "tpl.unitPricePerSoak"
+      : isEach
+        ? "tpl.unitPriceEach"
+        : "tpl.unitPricePerOz";
+    var unitFallback = ps + (isSoak ? " per soak" : isEach ? " each" : " per oz");
+    var html =
+      "<span" +
+      i18nTplAttr(unitKey, { price: ps }) +
+      ">" +
+      attrEsc(i18nTr(unitKey, { price: ps }, unitFallback)) +
+      "</span>";
+    if (up.savingsPct > 0) {
+      var pct = String(up.savingsPct);
+      html +=
+        ' <span class="yl-compare-savings"' +
+        i18nTplAttr("tpl.savePct", { pct: pct }) +
+        ">" +
+        attrEsc(i18nTr("tpl.savePct", { pct: pct }, "Save " + pct + "%")) +
+        "</span>";
+    }
+    return html;
+  }
+
   /* ---------- Size/scent/blend picker (only for products that have one) ----------
      The <option> value doubles as the exact label the button's
      data-item-custom1-value must match (see addToCartHTML() and cart.js's
@@ -6084,6 +6121,7 @@
       getProductMap: getProductMap,
       priceHTML: priceHTML,
       cardPriceHTML: cardPriceHTML,
+      unitPrice: unitPriceHTML,
       a11y: a11y,
       focusElementFallback: focusElementFallback,
       ensureCss: ensureCss,

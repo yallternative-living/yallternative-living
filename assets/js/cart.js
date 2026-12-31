@@ -191,12 +191,11 @@
     return { choices: normalizeBundleVariants(out), missing, members };
   };
 
-  var catalogBundle = (id) => {
+  var catalogBundle = (id, catalog) => {
     var s = String(id || "");
     var bare = s.startsWith("bundle-") ? s.slice(7) : s;
-    return (
-      (isArr(getCatalog()?.bundles) ? getCatalog().bundles : []).find((b) => b?.id === bare) || null
-    );
+    var cat = catalog || getCatalog();
+    return (isArr(cat?.bundles) ? cat.bundles : []).find((b) => b?.id === bare) || null;
   };
 
   var bundleLinePrice = (bundle, bundleVariants, catalog) => {
@@ -217,6 +216,30 @@
     }
     return bundlePriceDollars(bundle, baseSum, deltaSum);
   };
+
+  var getCompMod = () => root.YL_CART_COMPOSITE || cjsReq("./cart-composite.js");
+  var compDeps = () => ({
+    getCatalog,
+    getCartProductMap,
+    normalizeBundleVariants,
+    catalogBundle,
+    catalogEntry,
+    boxChoiceMembers,
+    bundleVariantMembersFor,
+    bundleLinePrice,
+    resolveBoxChoices,
+    isOptionSoldOut,
+    lineKey,
+    findLineIndex,
+    roomFor,
+    clampQty
+  });
+
+  var customBoxLinePrice = (productIds, bundleVariants, catalog) =>
+    getCompMod()?.customBoxLinePrice?.(productIds, bundleVariants, compDeps(), catalog) ?? 0;
+
+  var compositeVariantMembersFor = (item, catalog) =>
+    getCompMod()?.compositeVariantMembersFor?.(item, compDeps(), catalog) || [];
 
   /* A bundle's price is either set outright (`price`) or worked out as a
    percentage off the sum of its parts (`discountPercent`, the older form
@@ -400,8 +423,8 @@
     });
   };
 
-  var catalogEntry = (id) => {
-    var list = getCatalog()?.products;
+  var catalogEntry = (id, catalog) => {
+    var list = (catalog || getCatalog())?.products;
     return isArr(list) ? list.find((p) => p && p.id === id) || null : null;
   };
 
@@ -433,15 +456,15 @@
      so the drawer quoted 13 sets of a kit whose shea butter had 4 on the
      shelf while the Worker quietly sold 4 (2026-12 audit). Returns
      [{key, stock, per}] for a set or box line, null for any other line. */
-  var compositeMembers = (item) => {
+  var compositeMembers = (item, catalog) => {
     if (!item || item.id === GIFT_CARD_ID) return null;
     var ids =
       item.id === "custom-box"
         ? isArr(item.boxProductIds)
           ? item.boxProductIds
           : []
-        : !catalogEntry(item.id)
-          ? catalogBundle(item.id)?.productIds || null
+        : !catalogEntry(item.id, catalog)
+          ? catalogBundle(item.id, catalog)?.productIds || null
           : null;
     if (!isArr(ids)) return null;
     var picked =
@@ -449,7 +472,7 @@
     var byKey = {};
     var out = [];
     ids.forEach((rawId) => {
-      var p = catalogEntry(String(rawId));
+      var p = catalogEntry(String(rawId), catalog);
       if (!p) return;
       var key = null;
       var stock = null;
@@ -476,12 +499,12 @@
   };
 
   /* Units of shelf `shelf` the lines of `list` hold, leaving out line `skip`. */
-  var unitsOnShelf = (list, shelf, skip) => {
+  var unitsOnShelf = (list, shelf, skip, catalog) => {
     var units = 0;
     for (var line of list) {
       if (!line || lineKey(line) === skip) continue;
       var qty = parseInt(line.qty, 10) || 0;
-      var members = compositeMembers(line);
+      var members = compositeMembers(line, catalog);
       if (members) {
         for (var m of members) if (m.key === shelf) units += qty * m.per;
       } else if (sharesStockAcrossLines(line) && stockKeyOf(line) === shelf) {
@@ -491,13 +514,16 @@
     return units;
   };
 
-  var roomFor = (list, item, cap) => {
+  var roomFor = (list, item, cap, catalog) => {
     var key = lineKey(item);
-    var members = compositeMembers(item);
+    var members = compositeMembers(item, catalog);
     if (members) {
       var room = null;
       for (var m of members) {
-        var sets = Math.max(0, Math.floor((m.stock - unitsOnShelf(list, m.key, key)) / m.per));
+        var sets = Math.max(
+          0,
+          Math.floor((m.stock - unitsOnShelf(list, m.key, key, catalog)) / m.per)
+        );
         room = room === null ? sets : Math.min(room, sets);
       }
       return room;
@@ -505,7 +531,7 @@
     if (item?.stockKey && cap === 0) return 0;
     if (!(cap > 0)) return null;
     return sharesStockAcrossLines(item)
-      ? Math.max(0, cap - unitsOnShelf(list, stockKeyOf(item), key))
+      ? Math.max(0, cap - unitsOnShelf(list, stockKeyOf(item), key, catalog))
       : cap;
   };
 
@@ -612,6 +638,40 @@
     return { items: list, item: updated, key: nextKey, changed: true };
   };
 
+  var changeCompositeVariantInList = (items, key, memberId, nextLabel, catalog) =>
+    getCompMod()?.changeCompositeVariantInList?.(
+      items,
+      key,
+      memberId,
+      nextLabel,
+      compDeps(),
+      catalog
+    ) || { items: (items || []).slice(), item: null, key, changed: false };
+
+  var replaceCustomBoxInList = (items, oldKey, nextBox, catalog) =>
+    getCompMod()?.replaceCustomBoxInList?.(items, oldKey, nextBox, compDeps(), catalog) || {
+      items: (items || []).slice(),
+      item: null,
+      key: oldKey,
+      changed: false
+    };
+
+  var cartSignatureOf = (items, giftWrap) => {
+    return (
+      (items || [])
+        .map((it) =>
+          [
+            it.id,
+            it.variantLabel || "",
+            it.qty,
+            (it.boxProductIds || []).join("+"),
+            bundleVariantKey(it.bundleVariants)
+          ].join(":")
+        )
+        .join("|") + (giftWrap ? "|gw" : "")
+    );
+  };
+
   // The exact payload shape workers/checkout.js validates. Gift-card lines
   // additionally carry recipient/sender/message so the Worker can attach
   // them to the Stripe session as metadata -- never as anything that
@@ -659,6 +719,7 @@
 
   var getCheckoutMod = () => root.YL_CART_CHECKOUT || cjsReq("./cart-checkout.js");
   var getMilestonesMod = () => root.YL_CART_MILESTONES || cjsReq("./cart-milestones.js");
+  var getAttendeesMod = () => root.YL_CART_ATTENDEES || cjsReq("./cart-attendees.js");
   var getShippingMilestones = () =>
     getMilestonesMod()?.getShippingMilestones?.() || [
       { threshold: freeShipThreshold(), reward: "Free Tracked Shipping", icon: "truck" }
@@ -919,6 +980,8 @@
       boxChoiceMembers,
       resolveBoxChoices,
       bundleLinePrice,
+      customBoxLinePrice,
+      compositeVariantMembersFor,
       deltaForLabel,
       clampQty,
       startQtyFromAttr,
@@ -928,6 +991,9 @@
       totalCount,
       addToList,
       changeVariantInList,
+      changeCompositeVariantInList,
+      replaceCustomBoxInList,
+      cartSignature: cartSignatureOf,
       setGiftDeliverInList,
       setGiftRecipientInList,
       invalidGiftDeliver,
@@ -998,6 +1064,7 @@
       giftCardError: "",
       giftCardLoading: false,
       appliedPromo: null,
+      appliedLoyaltyRewards: [],
       promoOpen: false,
       promoError: "",
       promoLoading: false,
@@ -1009,6 +1076,8 @@
       giftMessage: "",
       giftWrap: false,
       hidePrices: true,
+      orderNote: "",
+      orderNoteOpen: false,
       isPickup: false,
       pickupMarket: "",
       freeGiftId: "",
@@ -1026,6 +1095,7 @@
 
   var GC_STORAGE_KEY = "yl_applied_gift_card";
   var PROMO_STORAGE_KEY = "yl_applied_promo";
+  var LOYALTY_REWARDS_STORAGE_KEY = "yl_applied_loyalty_rewards";
   var PENDING_PROMO_KEY = "yl_pending_welcome_promo";
   var pendingPromoMem = "";
   /* A stored code confirmed within this long is trusted on page load. */
@@ -1034,6 +1104,7 @@
   var GIFT_MESSAGE_KEY = "yl_gift_message";
   var GIFT_WRAP_KEY = "yl_gift_wrap";
   var HIDE_PRICES_KEY = "yl_hide_prices";
+  var ORDER_NOTE_KEY = "yl_order_note";
   var PICKUP_KEY = "yl_cart_is_pickup";
   var PICKUP_MARKET_KEY = "yl_cart_pickup_market";
   var FREE_GIFT_ID_KEY = "yl_free_gift_id";
@@ -1045,10 +1116,12 @@
     STORAGE_KEY,
     GC_STORAGE_KEY,
     PROMO_STORAGE_KEY,
+    LOYALTY_REWARDS_STORAGE_KEY,
     GIFT_ORDER_KEY,
     GIFT_MESSAGE_KEY,
     GIFT_WRAP_KEY,
     HIDE_PRICES_KEY,
+    ORDER_NOTE_KEY,
     PICKUP_KEY,
     PICKUP_MARKET_KEY,
     FREE_GIFT_ID_KEY,
@@ -1251,8 +1324,10 @@
         if (isStr(liveBundle.name) && liveBundle.name) it.name = liveBundle.name;
         var setFirst = isArr(liveBundle.productIds) ? catalogEntry(liveBundle.productIds[0]) : null;
         if (setFirst?.image) it.image = setFirst.image;
-      } else if (liveTicket) {
-        price = Number(liveTicket.price);
+      } else if (liveTicket || String(it.id).startsWith(TICKET_ID_PREFIX)) {
+        if (liveTicket) price = Number(liveTicket.price);
+        var attMod = getAttendeesMod();
+        if (attMod && it.attendees) it.attendees = attMod.normalizeAttendees(it.attendees, it.qty);
       } else if (live && it.id !== GIFT_CARD_ID && isNum(live.price)) {
         price = live.price;
         if (isStr(live.name) && live.name) it.name = live.name;
@@ -1363,10 +1438,16 @@
     }
     state.appliedGiftCards = readJsonKey(GC_STORAGE_KEY, normalizeGiftCards, []);
     state.appliedPromo = readJsonKey(PROMO_STORAGE_KEY, normalizeAppliedPromo, null);
+    state.appliedLoyaltyRewards = readJsonKey(
+      LOYALTY_REWARDS_STORAGE_KEY,
+      normalizeLoyaltyRewards,
+      []
+    );
     state.isGiftOrder = lsGet(GIFT_ORDER_KEY) === "true";
     state.giftMessage = lsGet(GIFT_MESSAGE_KEY) || "";
     state.giftWrap = lsGet(GIFT_WRAP_KEY) === "true";
     state.hidePrices = lsGet(HIDE_PRICES_KEY) !== "false";
+    state.orderNote = lsGet(ORDER_NOTE_KEY) || "";
     state.isPickup = lsGet(PICKUP_KEY) === "true";
     state.pickupMarket = lsGet(PICKUP_MARKET_KEY) || "";
     state.freeGiftId = lsGet(FREE_GIFT_ID_KEY) || "";
@@ -1424,10 +1505,15 @@
       state.appliedGiftCards.length ? JSON.stringify(state.appliedGiftCards) : ""
     );
     lsPut(PROMO_STORAGE_KEY, state.appliedPromo ? JSON.stringify(state.appliedPromo) : "");
+    lsPut(
+      LOYALTY_REWARDS_STORAGE_KEY,
+      state.appliedLoyaltyRewards.length ? JSON.stringify(state.appliedLoyaltyRewards) : ""
+    );
     lsPut(GIFT_ORDER_KEY, state.isGiftOrder ? "true" : "");
     lsPut(GIFT_MESSAGE_KEY, state.giftMessage);
     lsPut(GIFT_WRAP_KEY, state.giftWrap ? "true" : "");
     lsPut(HIDE_PRICES_KEY, state.hidePrices ? "" : "false");
+    lsPut(ORDER_NOTE_KEY, state.orderNote);
     lsPut(PICKUP_KEY, state.isPickup ? "true" : "");
     lsPut(PICKUP_MARKET_KEY, state.isPickup && state.pickupMarket ? state.pickupMarket : "");
     lsPut(FREE_GIFT_ID_KEY, state.freeGiftId || "");
@@ -1449,6 +1535,23 @@
       if (out.length >= MAX_GIFT_CARDS) return;
       var card = normalizeGiftCard(x);
       if (card && !out.some((c) => c.code === card.code)) out.push(card);
+    });
+    return out;
+  };
+
+  var normalizeLoyaltyReward = (rw) => {
+    if (!rw || typeof rw !== "object" || rw.valid === false) return null;
+    var code = normalizePromoCode(rw.code);
+    var c = Math.round(Number(rw.amountOffCents || rw.amountCents));
+    return code && isFinite(c) && c > 0 ? { code, amountOffCents: c, valid: true } : null;
+  };
+
+  var normalizeLoyaltyRewards = (raw) => {
+    var out = [];
+    (isArr(raw) ? raw : raw ? [raw] : []).forEach((x) => {
+      if (out.length >= MAX_GIFT_CARDS) return;
+      var rw = normalizeLoyaltyReward(x);
+      if (rw && !out.some((r) => r.code === rw.code)) out.push(rw);
     });
     return out;
   };
@@ -1523,6 +1626,7 @@
     catalogBundle,
     getCatalog,
     normalizeBundleVariants,
+    boxChoiceMembers,
     normalizePromoCode,
     promoDiscountFor,
     getShippingMilestones,
@@ -1545,14 +1649,20 @@
     applyPendingPromo,
     applyPromoCode,
     removePromo,
+    applyLoyaltyReward,
+    removeLoyaltyReward,
     applyGiftCard,
     checkGiftCardBalance,
     serverErrorCopy,
     trackPromoRejected,
     changeQty,
     changeVariant,
+    changeCompositeVariant,
     setGiftDeliverOn,
     setGiftRecipientEmail,
+    ticketRoster: (drawer, it, key, idx, esc) =>
+      getAttendeesMod()?.roster?.(drawer, it, key, idx, esc, state, attH) || "",
+    ticketFooterNote: () => getAttendeesMod()?.footerNoteHtml?.(state.items) || "",
     saveForLater,
     armUndoTimer,
     removeLine,
@@ -1585,17 +1695,35 @@
     var da = root.YL_A11yDrawer || cjsReq("./modules/a11y-drawer.js");
     return mod && da ? bindDrawer(mod) : null;
   };
+  var ensureAttendeesLoaded = () =>
+    !state.items.some((it) => it && String(it.id).startsWith(TICKET_ID_PREFIX)) || getAttendeesMod()
+      ? Promise.resolve(getAttendeesMod())
+      : loadModule("cart-attendees", "YL_CART_ATTENDEES")
+          .then((m) => (m && drawerCtrl && render(), m))
+          .catch(() => null);
   var loadCartDrawer = () => {
     var existing = getDrawer();
     if (existing) {
+      ensureAttendeesLoaded();
       return calendarUpcoming()
         ? Promise.resolve(existing)
         : ensureEventsLoaded().then(() => existing);
     }
+    var hasComp = state.items.some(
+      (it) => it?.id === "custom-box" || (!catalogEntry(it?.id) && catalogBundle(it?.id))
+    );
+    var compP = loadModule("cart-composite", "YL_CART_COMPOSITE")
+      .then((m) => {
+        if (m && !hasComp && isDrawerOpen()) render();
+        return m;
+      })
+      .catch(() => null);
     return Promise.all([
       loadModule("cart-drawer", "YL_CART_DRAWER"),
       loadModule("modules/a11y-drawer", "YL_A11yDrawer"),
       loadModule("cart-milestones", "YL_CART_MILESTONES").catch(() => null),
+      hasComp ? compP : Promise.resolve(null),
+      ensureAttendeesLoaded(),
       ensureEventsLoaded()
     ]).then((mods) => bindDrawer(mods[0]));
   };
@@ -1604,7 +1732,8 @@
   var focusQuietly = (el) => !!a11y?.focusQuietly?.(el);
   var restoreFooterFocus = (sel) => !!drawerCtrl?.restoreFooterFocus?.(sel);
   var lineControl = (key, action) => drawerCtrl?.lineControl?.(key, action) || null;
-  var restoreLineFocus = (key, action) => !!drawerCtrl?.restoreLineFocus?.(key, action);
+  var restoreLineFocus = (key, action, memberId) =>
+    !!drawerCtrl?.restoreLineFocus?.(key, action, memberId);
   var focusIsIn = (sel) => (a11y?.focusIsIn ? a11y.focusIsIn(sel) : true);
   var revealInDrawer = (el) => a11y?.scrollIntoViewRespectingMotion?.(el);
   var syncDockHeight = () => drawerCtrl?.syncDockHeight?.();
@@ -1644,7 +1773,10 @@
   };
   var openDrawer = (opener) => {
     var dm = getDrawer();
-    if (dm) return dm.openDrawer(opener);
+    if (dm) {
+      ensureAttendeesLoaded();
+      return dm.openDrawer(opener);
+    }
     var capturedOpener =
       a11y?.pickOpener?.(opener, null) ||
       (typeof document !== "undefined" ? document.activeElement : null);
@@ -1715,8 +1847,19 @@
     var promoActive = promoEnabled && !!state.appliedPromo && !buyingGC;
     var goodsCents = Math.round(sub * 100) + Math.round(giftWrapCost * 100);
     var promoDiscount = promoActive ? promoDiscountFor(state.appliedPromo, goodsCents / 100) : 0;
+    var promoCents = Math.round(promoDiscount * 100);
+    var promoCode = promoActive ? normalizePromoCode(state.appliedPromo.code) : "";
+    var dedupedRewards =
+      promoEnabled && !buyingGC
+        ? state.appliedLoyaltyRewards.filter((r) => !promoCode || r.code !== promoCode)
+        : [];
+    var loyaltyActive = dedupedRewards.length > 0;
+    var rawLoyaltyCents = loyaltyActive
+      ? dedupedRewards.reduce((s, r) => s + (r.amountOffCents || 0), 0)
+      : 0;
+    var loyaltyCents = Math.min(Math.max(0, goodsCents - promoCents), rawLoyaltyCents);
 
-    var remGoodsCents = Math.max(0, goodsCents - Math.round(promoDiscount * 100));
+    var remGoodsCents = Math.max(0, goodsCents - promoCents - loyaltyCents);
     var shipCents = Math.round(shippingCost * 100);
     var maxCoverableCents = remGoodsCents + shipCents;
     var gcDiscountCents = 0;
@@ -1735,6 +1878,17 @@
         return { code: card.code, balance: card.balance, applied: take / 100 };
       });
     }
+    var minChargeCapped = false;
+    if (
+      !gcDiscountCents &&
+      ((promoActive && loyaltyActive) || dedupedRewards.length >= 2) &&
+      maxCoverableCents > 0 &&
+      maxCoverableCents < 50
+    ) {
+      loyaltyCents = Math.max(0, loyaltyCents - (50 - maxCoverableCents));
+      maxCoverableCents = Math.max(0, goodsCents - promoCents - loyaltyCents) + shipCents;
+      minChargeCapped = true;
+    }
     var gcDiscount = gcDiscountCents / 100;
     return {
       subtotal: sub,
@@ -1748,6 +1902,9 @@
       promoEnabled: promoEnabled,
       promoActive: promoActive,
       promoDiscount: promoDiscount,
+      loyaltyActive: loyaltyActive,
+      loyaltyDiscount: loyaltyCents / 100,
+      minChargeCapped: minChargeCapped,
       estimatedTotal: Math.max(0, (maxCoverableCents - gcDiscountCents) / 100)
     };
   };
@@ -1905,6 +2062,34 @@
     applyPendingPromo();
   };
 
+  var compositeSuffix = (res) =>
+    (res.merged ? ", merged with matching item" : "") +
+    (res.stockCapped ? ", quantity adjusted to available stock" : "") +
+    ", estimated total " +
+    money(cartTotals().estimatedTotal);
+
+  var changeCompositeVariant = (key, memberId, nextLabel) => {
+    var res = changeCompositeVariantInList(state.items, key, memberId, nextLabel);
+    if (!res.changed) {
+      render();
+      if (res.stockCapped) announce(tr("cart.maxReached", "That's all we have of this one."));
+      restoreLineFocus(key, "composite-variant", memberId);
+      return false;
+    }
+    state.items = res.items;
+    save();
+    render();
+    restoreLineFocus(res.key, "composite-variant", memberId);
+    announce(
+      (catalogEntry(memberId)?.name || res.item.name) +
+        " updated to " +
+        nextLabel +
+        compositeSuffix(res)
+    );
+    applyPendingPromo();
+    return true;
+  };
+
   var updateGiftField = (fn, key, val, act, fallback) => {
     var res = fn(state.items, key, val);
     if (!res.changed) return;
@@ -1926,6 +2111,14 @@
       "recipient-email",
       tr("gift.cartRecipientCleared", "Recipient cleared")
     );
+
+  var attH = {
+    lineKey,
+    save,
+    clearError: clearCheckoutError,
+    render,
+    focus: focusQuietly
+  };
 
   var saveForLater = (key) => {
     var idx = findLineIndex(state.items, key);
@@ -1999,6 +2192,8 @@
       state.giftMessage = "";
       state.giftWrap = false;
       state.hidePrices = true;
+      state.orderNote = "";
+      state.orderNoteOpen = false;
     }
     save();
     render();
@@ -2094,6 +2289,7 @@
   var markRedirecting = (onReset) => {
     checkoutPhase = "redirecting";
     activeBuyNowRestore = isFn(onReset) ? onReset : null;
+    getAttendeesMod()?.stripStoredAttendees?.(state.items, STORAGE_KEY, STORAGE_VERSION);
     syncCheckoutButton();
     clearRedirectGuard();
     redirectGuardTimer = setTimeout(resetCheckoutUi, REDIRECT_GUARD_MS);
@@ -2169,6 +2365,7 @@
       checkoutUrl: CHECKOUT_URL,
       render,
       promoCodeToSend,
+      loyaltyRewardCodesToSend,
       freeShipThreshold,
       promoReasonClass,
       isFatalPromoReason,
@@ -2177,6 +2374,16 @@
       resolvePdpPromo,
       invalidGiftDeliver,
       invalidGiftRecipient,
+      validateTicketAttendees: () =>
+        !!getAttendeesMod()?.focusInvalidAttendee?.(state.items, lineKey, {
+          onInvalid: (bad) => {
+            state.rosterValidated = true;
+            render();
+            showCheckoutError(bad.error);
+          },
+          reveal: revealInDrawer,
+          focus: focusQuietly
+        }),
       lineControl,
       revealInDrawer,
       focusQuietly,
@@ -2487,6 +2694,40 @@
       : state.appliedPromo.code;
   };
 
+  var loyaltyRewardCodesToSend = () =>
+    siteConf().enablePromoCodes === false || !state.appliedLoyaltyRewards.length || buyingGiftCard()
+      ? null
+      : state.appliedLoyaltyRewards.map((r) => r.code);
+
+  var applyLoyaltyReward = (rw) => {
+    var normalized = normalizeLoyaltyReward(rw);
+    if (!normalized) return false;
+    var idx = state.appliedLoyaltyRewards.findIndex((r) => r.code === normalized.code);
+    if (idx !== -1) state.appliedLoyaltyRewards[idx] = normalized;
+    else if (state.appliedLoyaltyRewards.length >= MAX_GIFT_CARDS) return false;
+    else state.appliedLoyaltyRewards.push(normalized);
+    save();
+    render();
+    announce(
+      "Alt-Points reward " +
+        normalized.code +
+        " applied (" +
+        money(normalized.amountOffCents / 100) +
+        " off)"
+    );
+    return true;
+  };
+
+  var removeLoyaltyReward = (code) => {
+    var clean = normalizePromoCode(code);
+    state.appliedLoyaltyRewards = clean
+      ? state.appliedLoyaltyRewards.filter((r) => r.code !== clean)
+      : [];
+    save();
+    render();
+    announce("Alt-Points reward removed");
+  };
+
   var removePromo = (focusToggle) => {
     state.appliedPromo = null;
     state.promoOpen = false;
@@ -2536,15 +2777,7 @@
      request only confirms (or, past a minimum or an expiry, withdraws) it. */
   var promoCartSig = null;
   var promoRevalidateTimer = null;
-  var cartSignature = (items) => {
-    return (
-      (items || [])
-        .map((it) =>
-          [it.id, it.variantLabel || "", it.qty, (it.boxProductIds || []).join("+")].join(":")
-        )
-        .join("|") + (state.isGiftOrder && state.giftWrap ? "|gw" : "")
-    );
-  };
+  var cartSignature = (items) => cartSignatureOf(items, state.isGiftOrder && state.giftWrap);
   var schedulePromoRevalidate = () => {
     var sig = cartSignature(state.items);
     if (promoCartSig === null) {
@@ -2587,7 +2820,13 @@
   };
 
   function redeemLoyaltyPoints(opts) {
-    var ctx = { sessionToken: getOrdersSessionToken(), tr, applyPromoCode };
+    var ctx = {
+      sessionToken: getOrdersSessionToken(),
+      tr,
+      applyPromoCode,
+      applyRw: applyLoyaltyReward,
+      onSession: onLoyaltySession
+    };
     var mod = root.YL_LOYALTY_DRAWER || cjsReq("./loyalty-drawer.js");
     if (mod && isFn(mod.redeem)) return mod.redeem(opts, ctx);
     return loadModule("loyalty-drawer", "YL_LOYALTY_DRAWER").then((m) => m.redeem(opts, ctx));
@@ -2854,6 +3093,21 @@
     return true;
   };
 
+  var replaceCustomBox = (oldKey, nextBox) => {
+    var res = replaceCustomBoxInList(state.items, oldKey, nextBox);
+    if (!res.changed) {
+      if (res.stockCapped) showNotice(tr("cart.maxReached", "That's all we have of this one."));
+      return false;
+    }
+    state.items = res.items;
+    save();
+    updateBadges();
+    openDrawer();
+    announce("Custom box updated" + compositeSuffix(res) + ".");
+    applyPendingPromo();
+    return true;
+  };
+
   var stripQueryParams = (params, keys) => {
     try {
       if (!root?.history?.replaceState) return;
@@ -2976,6 +3230,8 @@
     addItem: addItem,
     addItems: addItems,
     addCustomBox: addCustomBox,
+    replaceCustomBox: replaceCustomBox,
+    lineKey: lineKey,
     refreshStock: refreshStock,
     buyNow: buyNow,
     buildBuyNowPayload: (item, opts) => getCheckoutMod()?.buildBuyNowPayload?.(item, opts) ?? null,
@@ -2989,6 +3245,8 @@
     getStripePublishableKey: getStripePublishableKey,
     applyGiftCard: applyGiftCard,
     applyPromoCode: applyPromoCode,
+    applyLoyaltyReward: applyLoyaltyReward,
+    removeLoyaltyReward: removeLoyaltyReward,
     checkAndApplyPromoCode: checkAndApplyPromoCode,
     normalizeGiftCardCode: normalizeGiftCardCode,
     getWalletPoints: getWalletPoints,

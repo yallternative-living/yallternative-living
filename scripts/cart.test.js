@@ -1575,7 +1575,8 @@ assert(
     eq(redeemed.reward.code, "ALT5-8K2M", "redeemLoyaltyPoints resolves with minted reward");
     footHTML = drawerFootHTML();
     assert(
-      footHTML.includes("ALT5-8K2M") && footHTML.includes("$5 off"),
+      footHTML.includes("ALT5-8K2M") &&
+        (footHTML.includes("-$5.00") || footHTML.includes("Alt-Points reward")),
       "redeemLoyaltyPoints applies the $5 reward code to the cart drawer"
     );
 
@@ -6372,9 +6373,10 @@ assert(
       storage.set("yl_cart_pickup_market", marketLabel);
       storage.set("yl_is_gift_order", "true");
       storage.set("yl_gift_message", "Happy birthday!");
+      storage.set("yl_order_note", "Leave on side porch");
       YLCart.init({ force: true });
 
-      // 1) Buy Now omits cart pickup and gift flags by default
+      // 1) Buy Now omits cart pickup, gift, and order note flags by default
       await YLCart.buyNow({
         id: "salve-ok",
         name: "Salve OK",
@@ -6389,6 +6391,8 @@ assert(
       eq(buyNowBody?.is_gift_order, undefined, "Buy Now omits cart is_gift_order");
       eq(buyNowBody?.giftMessage, undefined, "Buy Now omits cart giftMessage");
       eq(buyNowBody?.gift_message, undefined, "Buy Now omits cart gift_message");
+      eq(buyNowBody?.orderNote, undefined, "Buy Now omits cart orderNote");
+      eq(buyNowBody?.order_note, undefined, "Buy Now omits cart order_note");
 
       // 2) Direct buildBuyNowPayload still accepts explicit option overrides
       const explicitPayload = YLCart.buildBuyNowPayload(
@@ -6426,6 +6430,8 @@ assert(
       eq(cartBody?.pickupMarket, marketLabel, "Cart drawer checkout sends pickupMarket");
       eq(cartBody?.isGiftOrder, true, "Cart drawer checkout sends isGiftOrder");
       eq(cartBody?.giftMessage, "Happy birthday!", "Cart drawer checkout sends giftMessage");
+      eq(cartBody?.orderNote, "Leave on side porch", "Cart drawer checkout sends orderNote");
+      eq(cartBody?.order_note, "Leave on side porch", "Cart drawer checkout sends order_note");
 
       // 4) Removing a non-final item preserves pickup and gift flags
       const fireDrawerClick = (action, key) => {
@@ -6446,6 +6452,11 @@ assert(
       eq(YLCart.items().length, 1, "one item remains after removing first of two");
       eq(storage.get("yl_cart_is_pickup"), "true", "pickup flag preserved while cart has items");
       eq(storage.get("yl_is_gift_order"), "true", "gift flag preserved while cart has items");
+      eq(
+        storage.get("yl_order_note"),
+        "Leave on side porch",
+        "order note preserved while cart has items"
+      );
 
       // 5) Removing the final item clears pickup and gift flags from localStorage and memory
       fireDrawerClick("remove", require("../assets/js/cart.js").lineKey(YLCart.items()[0]));
@@ -6462,6 +6473,30 @@ assert(
       );
       eq(storage.get("yl_is_gift_order"), undefined, "removing last item clears yl_is_gift_order");
       eq(storage.get("yl_gift_message"), undefined, "removing last item clears yl_gift_message");
+      eq(storage.get("yl_order_note"), undefined, "removing last item clears yl_order_note");
+
+      // 5b) en/es locale parity for collapsible order note keys
+      const enLoc = JSON.parse(
+        fs.readFileSync(path.join(__dirname, "..", "assets/data/locales/en.json"), "utf8")
+      );
+      const esLoc = JSON.parse(
+        fs.readFileSync(path.join(__dirname, "..", "assets/data/locales/es.json"), "utf8")
+      );
+      [
+        "cart.optOrderNote",
+        "cart.orderNoteToggle",
+        "cart.orderNoteLabel",
+        "cart.orderNotePlaceholder"
+      ].forEach((k) => {
+        assert(
+          typeof enLoc.phrases[k] === "string" && enLoc.phrases[k].trim().length > 0,
+          "en.json defines " + k
+        );
+        assert(
+          typeof esLoc.phrases[k] === "string" && esLoc.phrases[k].trim().length > 0,
+          "es.json defines " + k
+        );
+      });
 
       // 6) ?pickup= URL activation still works on an empty cart
       mockWindow.location = {
@@ -6995,6 +7030,135 @@ assert(
         storage.clear();
         YLCart.init({ force: true });
       }
+    }
+
+    /* =========================================================================
+       Batch 50: Stackable Alt-Points loyalty rewards + red-team #5 hardening
+       ========================================================================= */
+    {
+      storage.clear();
+      mockWindow.YL_CONTENT = {
+        site: {
+          enablePromoCodes: true,
+          freeShippingThreshold: 40,
+          shippingCost: 6,
+          loyalty: { enabled: true, name: "Alt-Points", singular: "Alt-Point", pointsPerDollar: 1 }
+        }
+      };
+      mockWindow.YL_PRODUCTS = [
+        { id: "soap-bar", name: "Goat Milk Soap Bar", price: 16, stock: 10 },
+        { id: "tallow-balm", name: "Whipped Tallow Balm", price: 20, stock: 10 }
+      ];
+      YLCart.init({ force: true });
+      YLCart.addItem({ id: "soap-bar", name: "Goat Milk Soap Bar", price: 16, qty: 2 });
+      YLCart.addItem({ id: "tallow-balm", name: "Whipped Tallow Balm", price: 20, qty: 1 });
+
+      YLCart.applyPromoCode({
+        valid: true,
+        code: "WELCOME15",
+        kind: "percent",
+        percentOff: 15,
+        minimumAmountCents: 0
+      });
+      eq(
+        YLCart.applyLoyaltyReward({ valid: true, code: "ALT-5A9K", amountOffCents: 500 }),
+        true,
+        "applyLoyaltyReward accepts first $5 reward alongside promo"
+      );
+      eq(
+        YLCart.applyLoyaltyReward({ valid: true, code: "ALT-8M2P", amountOffCents: 500 }),
+        true,
+        "applyLoyaltyReward stacks second $5 reward"
+      );
+      // Duplicate code in appliedLoyaltyRewards updates in place
+      YLCart.applyLoyaltyReward({ valid: true, code: "alt-5a9k", amountOffCents: 500 });
+
+      let footHTML = drawerFootHTML();
+      assert(
+        footHTML.includes("Promo code (WELCOME15)") && footHTML.includes("-$7.80"),
+        "drawer shows marketing promo discount line (-$7.80)"
+      );
+      assert(
+        footHTML.includes("Alt-Points rewards (2)") &&
+          (footHTML.includes("-$10.00") || footHTML.includes("-$10<")),
+        "drawer shows stacked Alt-Points rewards line (-$10)"
+      );
+      assert(footHTML.includes("$34.20"), "drawer shows stacked estimated total ($34.20)");
+
+      // Red-team #5a: dedupe when the same code sits in BOTH appliedPromo and appliedLoyaltyRewards
+      YLCart.applyPromoCode({
+        valid: true,
+        code: "ALT-5A9K",
+        kind: "amount",
+        amountOffCents: 500,
+        minimumAmountCents: 0
+      });
+      footHTML = drawerFootHTML();
+      assert(
+        footHTML.includes("$42.00") || footHTML.includes("$42<"),
+        "duplicate code in appliedPromo and appliedLoyaltyRewards is never double-counted ($52 - $5 - $5 = $42)"
+      );
+
+      // Red-team #5b: checkout payload preserves orderNote (param 8) AND loyaltyRewardCodes (param 9)
+      const cartCheckout = require("../assets/js/cart-checkout.js");
+      const payload = cartCheckout.toCheckoutPayload(
+        [{ id: "soap-bar", qty: 2 }],
+        "",
+        [],
+        false,
+        "",
+        "WELCOME15",
+        null,
+        null,
+        "Leave on porch",
+        ["ALT-5A9K", "ALT-8M2P"]
+      );
+      eq(payload.order_note, "Leave on porch", "toCheckoutPayload preserves param 8 order_note");
+      eq(
+        payload.loyalty_reward_codes,
+        ["ALT-5A9K", "ALT-8M2P"],
+        "toCheckoutPayload sends param 9 loyalty_reward_codes"
+      );
+
+      // Red-team #5c: buy-now reconcileCheckoutRefusal removes ONLY the rejected loyalty reward
+      const buyNow = require("../assets/js/buy-now.js");
+      const stateRef = {
+        appliedPromo: { code: "WELCOME15", valid: true, kind: "percent", percentOff: 15 },
+        appliedLoyaltyRewards: [
+          { code: "ALT-5A9K", amountOffCents: 500, valid: true },
+          { code: "ALT-8M2P", amountOffCents: 500, valid: true }
+        ],
+        loyaltyLoadError: "",
+        promoError: "",
+        promoOpen: false
+      };
+      const bnCtx = {
+        state: stateRef,
+        save: () => {},
+        track: () => {},
+        tr: (_k, _p, fb) => fb,
+        promoReasonClass: (r) => r,
+        isFatalPromoReason: () => true,
+        promoCopy: (r) => "Rejected: " + r
+      };
+      const errObj = buyNow.classifyCheckoutRefusal(
+        { status: 400 },
+        { promo: { code: "ALT-8M2P", applied: false, reason: "expired" } },
+        bnCtx
+      );
+      buyNow.reconcileCheckoutRefusal(errObj, bnCtx);
+      eq(
+        stateRef.appliedPromo && stateRef.appliedPromo.code,
+        "WELCOME15",
+        "rejecting a stacked loyalty reward leaves appliedPromo intact"
+      );
+      eq(
+        stateRef.appliedLoyaltyRewards.map((r) => r.code),
+        ["ALT-5A9K"],
+        "rejecting a stacked loyalty reward removes ONLY the matching code"
+      );
+      storage.clear();
+      YLCart.init({ force: true });
     }
 
     console.log(`\ncart.test.js: ${passed} passed, ${failed} failed`);

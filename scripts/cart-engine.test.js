@@ -512,6 +512,108 @@ const giftPayload3 = cart.toCheckoutPayload(
 eq(giftPayload3.isGiftOrder, undefined, "toCheckoutPayload omits isGiftOrder when false");
 eq(giftPayload3.giftMessage, undefined, "toCheckoutPayload omits giftMessage when not a gift");
 
+// Non-gift order note serialization, clamping, whitespace/digital omission, and coexistence
+const orderNotePayload = cart.toCheckoutPayload(
+  [{ id: "lavender-soak", qty: 1 }],
+  null,
+  null,
+  false,
+  "",
+  null,
+  null,
+  null,
+  "  Leave on side porch behind the fern  "
+);
+eq(orderNotePayload.isGiftOrder, undefined, "orderNote does not set isGiftOrder");
+eq(orderNotePayload.hidePrices, undefined, "orderNote does not set hidePrices");
+eq(
+  orderNotePayload.orderNote,
+  "Leave on side porch behind the fern",
+  "toCheckoutPayload includes trimmed orderNote for non-gift physical order"
+);
+eq(
+  orderNotePayload.order_note,
+  "Leave on side porch behind the fern",
+  "toCheckoutPayload includes order_note snake_case"
+);
+
+const longOrderNotePayload = cart.toCheckoutPayload(
+  [{ id: "lavender-soak", qty: 1 }],
+  null,
+  null,
+  false,
+  "",
+  null,
+  null,
+  null,
+  "N".repeat(600)
+);
+eq(
+  longOrderNotePayload.orderNote.length,
+  500,
+  "toCheckoutPayload clamps orderNote to 500 characters"
+);
+eq(
+  longOrderNotePayload.order_note.length,
+  500,
+  "toCheckoutPayload clamps order_note to 500 characters"
+);
+
+const emptyOrderNotePayload = cart.toCheckoutPayload(
+  [{ id: "lavender-soak", qty: 1 }],
+  null,
+  null,
+  false,
+  "",
+  null,
+  null,
+  null,
+  "   \n\t  "
+);
+eq(emptyOrderNotePayload.orderNote, undefined, "toCheckoutPayload omits whitespace-only orderNote");
+eq(
+  emptyOrderNotePayload.order_note,
+  undefined,
+  "toCheckoutPayload omits whitespace-only order_note"
+);
+
+const digitalOrderNotePayload = cart.toCheckoutPayload(
+  [{ id: "yallternative-gift-card", qty: 1 }],
+  null,
+  null,
+  false,
+  "",
+  null,
+  null,
+  null,
+  "Leave on porch"
+);
+eq(
+  digitalOrderNotePayload.orderNote,
+  undefined,
+  "toCheckoutPayload omits orderNote for digital-only cart"
+);
+eq(
+  digitalOrderNotePayload.order_note,
+  undefined,
+  "toCheckoutPayload omits order_note for digital-only cart"
+);
+
+const bothNotesPayload = cart.toCheckoutPayload(
+  [{ id: "lavender-soak", qty: 1 }],
+  null,
+  null,
+  true,
+  "Happy birthday!",
+  null,
+  { hidePrices: true },
+  null,
+  "Gate code 1234"
+);
+eq(bothNotesPayload.giftMessage, "Happy birthday!", "coexisting giftMessage preserved");
+eq(bothNotesPayload.orderNote, "Gate code 1234", "coexisting orderNote preserved");
+eq(bothNotesPayload.order_note, "Gate code 1234", "coexisting order_note preserved");
+
 // 2. generateShareCartUrl
 const shareItems = [
   { id: "frankincense-salve", qty: 2, variantLabel: "2oz" },
@@ -2699,6 +2801,323 @@ delete global.window.YL_PRODUCTS;
     { "shimmer-oil": "Lavender" },
     "hydrated custom-box line carries bundleVariants into checkout payload"
   );
+}
+
+/* ---- Inline composite variant switching & custom box replacement ---- */
+{
+  const compCatalog = {
+    shop: {
+      customBox: {
+        minItems: 3,
+        maxItems: 5,
+        discountPercent: 10,
+        eligibleCategories: ["salves", "body", "soaks"]
+      }
+    },
+    products: [
+      {
+        id: "unisex-tshirt",
+        name: "Unisex T-Shirt",
+        price: 30,
+        category: "apparel",
+        variants: {
+          name: "Size",
+          options: [
+            { label: "M", priceDelta: 0, stock: 3 },
+            { label: "L", priceDelta: 2, stock: 2 },
+            { label: "XL", priceDelta: 4, stock: 0, soldOut: true }
+          ]
+        }
+      },
+      {
+        id: "shimmer-oil",
+        name: "Shimmer Oil",
+        price: 20,
+        category: "body",
+        stock: 5,
+        variants: {
+          name: "Scent",
+          options: [
+            { label: "Y'all Means All", priceDelta: 0 },
+            { label: "Smoked Cedar", priceDelta: 0 }
+          ]
+        }
+      },
+      {
+        id: "shea-butter",
+        name: "Whipped Shea Butter",
+        price: 18,
+        category: "body",
+        stock: 4,
+        variants: {
+          name: "Size",
+          options: [
+            { label: "4 oz", priceDelta: 0 },
+            { label: "8 oz", priceDelta: 5 },
+            { label: "16 oz", priceDelta: 12, soldOut: true }
+          ]
+        }
+      },
+      {
+        id: "frankincense-salve",
+        name: "Frankincense Salve",
+        price: 20,
+        category: "salves",
+        stock: 6
+      },
+      {
+        id: "hand-scrub",
+        name: "Hand Scrub",
+        price: 14,
+        category: "body",
+        stock: 6
+      },
+      {
+        id: "backroad-soak",
+        name: "Backroad Soak",
+        price: 10,
+        category: "soaks",
+        stock: 6
+      },
+      {
+        id: "sold-out-salve",
+        name: "Sold Out Salve",
+        price: 15,
+        category: "salves",
+        stock: 0,
+        inStock: false
+      }
+    ],
+    bundles: [
+      {
+        id: "pride-set",
+        name: "Y'all Means All Pride Set",
+        productIds: ["unisex-tshirt", "shimmer-oil"],
+        price: 45,
+        discountPercent: 10
+      }
+    ]
+  };
+
+  // 1. Curated bundle member variant switch updates price, bundleVariants, and lineKey
+  const prideStart = [
+    {
+      id: "bundle-pride-set",
+      name: "Y'all Means All Pride Set",
+      price: 45,
+      qty: 1,
+      bundleVariants: { "shimmer-oil": "Y'all Means All", "unisex-tshirt": "M" }
+    }
+  ];
+  const swBundle = cart.changeCompositeVariantInList(
+    prideStart,
+    cart.lineKey(prideStart[0]),
+    "unisex-tshirt",
+    "L",
+    compCatalog
+  );
+  eq(swBundle.changed, true, "changeCompositeVariantInList switches curated bundle member size");
+  eq(
+    swBundle.item.bundleVariants,
+    { "shimmer-oil": "Y'all Means All", "unisex-tshirt": "L" },
+    "curated bundle bundleVariants updated with new size"
+  );
+  eq(swBundle.item.price, 47, "curated bundle price adds +$2 size delta (45 -> 47)");
+  eq(
+    swBundle.key !== cart.lineKey(prideStart[0]),
+    true,
+    "curated bundle lineKey changes after variant switch"
+  );
+
+  // 2. Rejects sold-out member option
+  const swSoldOut = cart.changeCompositeVariantInList(
+    prideStart,
+    cart.lineKey(prideStart[0]),
+    "unisex-tshirt",
+    "XL",
+    compCatalog
+  );
+  eq(swSoldOut.changed, false, "changeCompositeVariantInList rejects sold-out bundle option");
+
+  // 3. Duplicate-key merge & stock cap clamping on curated bundle
+  const twoSets = [
+    {
+      id: "bundle-pride-set",
+      name: "Y'all Means All Pride Set",
+      price: 45,
+      qty: 2,
+      bundleVariants: { "shimmer-oil": "Y'all Means All", "unisex-tshirt": "M" }
+    },
+    {
+      id: "bundle-pride-set",
+      name: "Y'all Means All Pride Set",
+      price: 47,
+      qty: 1,
+      bundleVariants: { "shimmer-oil": "Y'all Means All", "unisex-tshirt": "L" }
+    }
+  ];
+  const mergedSet = cart.changeCompositeVariantInList(
+    twoSets,
+    cart.lineKey(twoSets[0]),
+    "unisex-tshirt",
+    "L",
+    compCatalog
+  );
+  eq(mergedSet.changed, true, "curated bundle switch merges into matching line");
+  eq(mergedSet.merged, true, "curated bundle merge sets merged=true");
+  eq(mergedSet.stockCapped, true, "curated bundle merge clamps to L stock (2)");
+  eq(mergedSet.items.length, 1, "merged curated bundles collapse to 1 line");
+  eq(mergedSet.items[0].qty, 2, "merged curated bundle qty clamped to 2 (1 + 2 -> 2)");
+
+  // 4. Custom box inline variant switch recalculates 10% discounted box price
+  const boxStart = [
+    {
+      id: "custom-box",
+      name: "Build-Your-Own Box (3 items)",
+      price: 46.8,
+      qty: 1,
+      boxProductIds: ["frankincense-salve", "hand-scrub", "shea-butter"],
+      bundleVariants: { "shea-butter": "4 oz" }
+    }
+  ];
+  const swBox = cart.changeCompositeVariantInList(
+    boxStart,
+    cart.lineKey(boxStart[0]),
+    "shea-butter",
+    "8 oz",
+    compCatalog
+  );
+  eq(swBox.changed, true, "changeCompositeVariantInList switches custom box member variant");
+  eq(swBox.item.bundleVariants, { "shea-butter": "8 oz" }, "custom box bundleVariants updated");
+  // (20 + 14 + 23) * 0.9 = 57 * 0.9 = 51.3
+  eq(swBox.item.price, 51.3, "custom box price recomputes 10% discount with +$5 upgrade (51.3)");
+
+  // 5. Rejects sold-out custom box member option
+  const swBoxSoldOut = cart.changeCompositeVariantInList(
+    boxStart,
+    cart.lineKey(boxStart[0]),
+    "shea-butter",
+    "16 oz",
+    compCatalog
+  );
+  eq(
+    swBoxSoldOut.changed,
+    false,
+    "changeCompositeVariantInList rejects sold-out custom box option"
+  );
+
+  // 6. replaceCustomBoxInList updates box in place, preserves qty, and recomputes price
+  const boxQty2 = [{ ...boxStart[0], qty: 2 }];
+  const repRes = cart.replaceCustomBoxInList(
+    boxQty2,
+    cart.lineKey(boxQty2[0]),
+    {
+      productIds: ["frankincense-salve", "hand-scrub", "shea-butter", "backroad-soak"],
+      choices: { "shea-butter": "8 oz" }
+    },
+    compCatalog
+  );
+  eq(repRes.changed, true, "replaceCustomBoxInList replaces custom box in place");
+  eq(repRes.items.length, 1, "replaceCustomBoxInList does not create a duplicate line");
+  eq(repRes.item.qty, 2, "replaceCustomBoxInList preserves original line quantity");
+  eq(repRes.item.name, "Build-Your-Own Box (4 items)", "replaceCustomBoxInList updates item count");
+  // (20 + 14 + 23 + 10) * 0.9 = 67 * 0.9 = 60.3
+  eq(repRes.item.price, 60.3, "replaceCustomBoxInList recomputes 10% discounted 4-item price");
+
+  // 7. replaceCustomBoxInList rejects sold-out product or < minItems
+  const repSoldOut = cart.replaceCustomBoxInList(
+    boxQty2,
+    cart.lineKey(boxQty2[0]),
+    {
+      productIds: ["frankincense-salve", "hand-scrub", "sold-out-salve"],
+      choices: {}
+    },
+    compCatalog
+  );
+  eq(repSoldOut.changed, false, "replaceCustomBoxInList rejects box with sold-out product");
+  const repTooSmall = cart.replaceCustomBoxInList(
+    boxQty2,
+    cart.lineKey(boxQty2[0]),
+    {
+      productIds: ["frankincense-salve", "hand-scrub"],
+      choices: {}
+    },
+    compCatalog
+  );
+  eq(repTooSmall.changed, false, "replaceCustomBoxInList rejects box below minItems");
+
+  // 8. replaceCustomBoxInList merges duplicate boxes and clamps to stock
+  const twoBoxes = [
+    { ...boxStart[0], qty: 3 },
+    {
+      id: "custom-box",
+      name: "Build-Your-Own Box (3 items)",
+      price: 51.3,
+      qty: 2,
+      boxProductIds: ["frankincense-salve", "hand-scrub", "shea-butter"],
+      bundleVariants: { "shea-butter": "8 oz" }
+    }
+  ];
+  const repMerged = cart.replaceCustomBoxInList(
+    twoBoxes,
+    cart.lineKey(twoBoxes[0]),
+    {
+      productIds: ["frankincense-salve", "hand-scrub", "shea-butter"],
+      choices: { "shea-butter": "8 oz" }
+    },
+    compCatalog
+  );
+  eq(repMerged.changed, true, "replaceCustomBoxInList merges into identical existing box");
+  eq(repMerged.merged, true, "replaceCustomBoxInList sets merged=true");
+  eq(repMerged.stockCapped, true, "replaceCustomBoxInList clamps merged qty to shea stock (4)");
+  eq(repMerged.items.length, 1, "merged boxes collapse to 1 line");
+  eq(repMerged.items[0].qty, 4, "merged box qty clamped to 4 (3 + 2 -> 4)");
+
+  // 9. cartSignature updates when bundleVariants changes (triggers promo revalidation)
+  const sigBefore = cart.cartSignature(prideStart, false);
+  const sigAfter = cart.cartSignature(swBundle.items, false);
+  eq(
+    sigBefore !== sigAfter,
+    true,
+    "cartSignature changes when curated bundle bundleVariants changes"
+  );
+  const boxSigBefore = cart.cartSignature(boxStart, false);
+  const boxSigAfter = cart.cartSignature(swBox.items, false);
+  eq(
+    boxSigBefore !== boxSigAfter,
+    true,
+    "cartSignature changes when custom box bundleVariants changes"
+  );
+
+  // 10. replaceCustomBoxInList deduplicates productIds and rejects negative stock
+  const repDedup = cart.replaceCustomBoxInList(
+    boxStart,
+    cart.lineKey(boxStart[0]),
+    {
+      productIds: ["frankincense-salve", "frankincense-salve", "hand-scrub", "shea-butter"],
+      choices: { "shea-butter": "4 oz" }
+    },
+    compCatalog
+  );
+  eq(repDedup.changed, true, "replaceCustomBoxInList deduplicates duplicate productIds");
+  eq(
+    repDedup.item.boxProductIds,
+    ["frankincense-salve", "hand-scrub", "shea-butter"],
+    "deduplicated boxProductIds preserves order without duplicates"
+  );
+
+  const negStockCatalog = structuredClone(compCatalog);
+  negStockCatalog.products.find((p) => p.id === "hand-scrub").stock = -1;
+  const repNeg = cart.replaceCustomBoxInList(
+    boxStart,
+    cart.lineKey(boxStart[0]),
+    {
+      productIds: ["frankincense-salve", "hand-scrub", "shea-butter"],
+      choices: { "shea-butter": "4 oz" }
+    },
+    negStockCatalog
+  );
+  eq(repNeg.changed, false, "replaceCustomBoxInList rejects product with negative stock (<= 0)");
 }
 
 Promise.all(asyncChecks).then(

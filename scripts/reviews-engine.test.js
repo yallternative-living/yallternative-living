@@ -1208,4 +1208,145 @@ console.log(
   );
 })();
 
+// 18. Helpfulness sort, variant filtering, variant tags, PDP search/variant/reset, and helpfulness voting
+(async () => {
+  var makeEngine = require("../assets/js/reviews-engine.js");
+  var eng = makeEngine({
+    byId: () => null,
+    qs: () => null,
+    attrEsc: (s) =>
+      String(s == null ? "" : s)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;"),
+    rootAbsLink: (p) => "/" + String(p || "").replace(/^\/+/, ""),
+    i18nVarsAttr: (o) => JSON.stringify(o || {}),
+    setTpl: () => {},
+    tr: (_k, _v, f) => f,
+    wireReveal: () => {},
+    focusElementFallback: () => {}
+  });
+
+  var prods = {
+    "frankincense-salve": {
+      id: "frankincense-salve",
+      name: "Frankincense Salve",
+      category: "Salves",
+      variants: { name: "Size", options: [{ label: "1 oz" }, { label: "2 oz" }] }
+    }
+  };
+  var sample = [
+    {
+      id: "rev-a",
+      productId: "frankincense-salve",
+      name: "Cassie",
+      rating: 5,
+      text: "Great for eczema",
+      date: "2025-11-18",
+      variant: "2 oz",
+      helpfulCount: 2,
+      verifiedBuyer: true
+    },
+    {
+      id: "rev-b",
+      productId: "frankincense-salve",
+      name: "Doris",
+      rating: 5,
+      text: "Soothing balm",
+      date: "2026-03-01",
+      variant: "1 oz",
+      helpfulCount: 5,
+      verifiedBuyer: true
+    },
+    {
+      id: "rev-c",
+      productId: "frankincense-salve",
+      name: "Leila",
+      rating: 5,
+      text: "Daily staple",
+      date: "2026-02-01",
+      variant: "2 oz",
+      helpfulCount: 5,
+      verifiedBuyer: true
+    }
+  ];
+
+  // Sort by Most helpful breaks ties by newest date and adds live D1 counts
+  var byHelpful = eng.filterReviews(sample, "", "all", prods, { sortBy: "helpful" });
+  assert.deepStrictEqual(
+    byHelpful.map((r) => r.id),
+    ["rev-b", "rev-c", "rev-a"],
+    "sortBy: helpful orders by highest helpfulCount with newest date tiebreaker"
+  );
+
+  var byLiveHelpful = eng.filterReviews(sample, "", "all", prods, {
+    sortBy: "helpful",
+    helpfulCounts: { "rev-a": 10 }
+  });
+  assert.deepStrictEqual(
+    byLiveHelpful.map((r) => r.id),
+    ["rev-a", "rev-b", "rev-c"],
+    "sortBy: helpful combines static helpfulCount seed with live helpfulCounts"
+  );
+
+  // Variant filter + variant keyword search
+  var onlyTwoOz = eng.filterReviews(sample, "", "all", prods, { variant: "2 oz" });
+  assert.deepStrictEqual(
+    onlyTwoOz.map((r) => r.id),
+    ["rev-a", "rev-c"],
+    "filterReviews filters by purchased variant"
+  );
+  var queryVariant = eng.filterReviews(sample, "1 oz", "all", prods, {});
+  assert.deepStrictEqual(
+    queryVariant.map((r) => r.id),
+    ["rev-b"],
+    "filterReviews keyword search matches variant text"
+  );
+
+  // Card rendering includes variant tag and Helpful (N) button
+  var cardHtml = eng.renderReviewCardHtml(sample[0], prods["frankincense-salve"], {
+    isPdp: true,
+    helpfulCounts: { "rev-a": 3 },
+    votedIds: new Set(["rev-a"])
+  });
+  assert.ok(
+    cardHtml.includes('<span class="review-variant-tag">Size: 2 oz</span>'),
+    "renderReviewCardHtml renders prefixed variant tag"
+  );
+  assert.ok(
+    cardHtml.includes('class="review-helpful-btn is-voted"') &&
+      cardHtml.includes('data-review-id="rev-a"') &&
+      cardHtml.includes('aria-pressed="true"') &&
+      cardHtml.includes('<span class="review-helpful-count">5</span>'),
+    "renderReviewCardHtml renders Helpful (N) button with combined count and voted state"
+  );
+
+  // Generated frankincense-salve PDP contains search input, variant filter, Most helpful sort, and form variant selector
+  var pdpHtml = fs.readFileSync(
+    path.join(__dirname, "..", "products", "frankincense-salve.html"),
+    "utf8"
+  );
+  assert.ok(
+    pdpHtml.includes('id="pdpReviewSearchInput"') &&
+      pdpHtml.includes('id="pdpReviewVariantFilter"') &&
+      pdpHtml.includes('<option value="helpful">Sort: Most helpful</option>') &&
+      pdpHtml.includes('id="review_variant"') &&
+      pdpHtml.includes('class="review-variant-tag"') &&
+      pdpHtml.includes('class="review-helpful-btn"'),
+    "Generated frankincense-salve.html renders search, variant filter, Most helpful sort, review_variant, and Helpful buttons"
+  );
+
+  // reviews.html also includes Most helpful sort option
+  var hubHtml = fs.readFileSync(path.join(__dirname, "..", "reviews.html"), "utf8");
+  assert.ok(
+    hubHtml.includes('<option value="helpful">Sort: Most helpful</option>'),
+    "reviews.html includes Most helpful sort option"
+  );
+
+  console.log(
+    "  ✓ Helpfulness sort, variant filtering, variant tags, Helpful button markup, and generated PDP controls"
+  );
+})();
+
 console.log("\nAll reviews-engine unit tests passed successfully!");

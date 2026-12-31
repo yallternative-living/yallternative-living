@@ -295,6 +295,7 @@ CREATE TABLE IF NOT EXISTS restock_signups (
   UNIQUE (product_id, variant, email)
 );
 CREATE INDEX IF NOT EXISTS restock_signups_pending ON restock_signups (product_id, variant, notified_at);
+CREATE INDEX IF NOT EXISTS restock_signups_email ON restock_signups (email, notified_at);
 
 CREATE TABLE IF NOT EXISTS market_alert_subscribers (
   email          TEXT PRIMARY KEY,
@@ -437,20 +438,27 @@ CREATE INDEX IF NOT EXISTS inventory_holds_state ON inventory_holds (state, crea
 -- not one. Rows are small (a JSON list of name/qty/unit price per line).
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS orders (
-  session_id      TEXT PRIMARY KEY,
-  email_hash      TEXT NOT NULL,
-  payment_intent  TEXT,
-  created         INTEGER NOT NULL,
-  amount_total    INTEGER NOT NULL,
-  currency        TEXT NOT NULL,
-  status          TEXT NOT NULL,
-  line_items_json TEXT NOT NULL,
-  tracking_url    TEXT,
-  shipped_at      TEXT,
-  delivery        TEXT,
-  is_gift_order   INTEGER NOT NULL DEFAULT 0,
-  hide_prices     INTEGER NOT NULL DEFAULT 0,
-  updated_at      INTEGER NOT NULL
+  session_id        TEXT PRIMARY KEY,
+  email_hash        TEXT NOT NULL,
+  payment_intent    TEXT,
+  created           INTEGER NOT NULL,
+  amount_total      INTEGER NOT NULL,
+  amount_subtotal   INTEGER,
+  amount_discount   INTEGER,
+  discount_code     TEXT,
+  gift_card_applied INTEGER,
+  amount_shipping   INTEGER,
+  amount_tax        INTEGER,
+  currency          TEXT NOT NULL,
+  status            TEXT NOT NULL,
+  line_items_json   TEXT NOT NULL,
+  tracking_url      TEXT,
+  shipped_at        TEXT,
+  delivery          TEXT,
+  is_gift_order     INTEGER NOT NULL DEFAULT 0,
+  hide_prices       INTEGER NOT NULL DEFAULT 0,
+  order_note        TEXT,
+  updated_at        INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS orders_email_hash ON orders (email_hash, created);
 CREATE INDEX IF NOT EXISTS orders_payment_intent ON orders (payment_intent);
@@ -537,13 +545,14 @@ CREATE UNIQUE INDEX IF NOT EXISTS order_claims_active_unique ON order_claims (se
 -- reused on a second order.
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS promo_redemptions (
-  session_id  TEXT PRIMARY KEY,
+  session_id  TEXT NOT NULL,
   promo_id    TEXT NOT NULL,
   coupon_id   TEXT,
   code        TEXT NOT NULL,
   state       TEXT NOT NULL CHECK (state IN ('active','committed','released')),
   created_at  INTEGER NOT NULL,
-  updated_at  INTEGER NOT NULL
+  updated_at  INTEGER NOT NULL,
+  PRIMARY KEY (session_id, promo_id)
 );
 CREATE INDEX IF NOT EXISTS promo_redemptions_promo ON promo_redemptions (promo_id, state);
 CREATE INDEX IF NOT EXISTS promo_redemptions_coupon ON promo_redemptions (coupon_id, state);
@@ -714,6 +723,53 @@ CREATE TABLE IF NOT EXISTS order_auth_codes (
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS order_auth_codes_expires_at ON order_auth_codes (expires_at);
+
+-- ---------------------------------------------------------------------------
+-- v27 (2026-12-30): review_votes -- helpfulness voting on customer reviews
+-- (GET/POST /api/reviews/helpfulness in workers/routes/review-helpfulness.js).
+--
+-- Keyed by (review_id, voter_hash) so each anonymized voter holds at most one
+-- vote per review and can toggle it cleanly. `voter_hash` is a domain-separated
+-- salted SHA-256 prefix of the client IP (never the raw IP). `product_id` is
+-- indexed so PDP queries filter to one product without a full-table scan.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS review_votes (
+  review_id  TEXT NOT NULL,
+  product_id TEXT NOT NULL DEFAULT '',
+  voter_hash TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (review_id, voter_hash)
+);
+CREATE INDEX IF NOT EXISTS review_votes_product ON review_votes (product_id, review_id);
+
+-- ---------------------------------------------------------------------------
+-- v27 (2026-12-30): workshop_attendees -- per-seat workshop attendee roster
+-- and botanical/food allergy notes captured in the cart drawer
+-- (workers/state/workshop-attendees.js, workers/checkout.js,
+-- workers/routes/stripe-webhook.js, workers/routes/workshop-reminders.js).
+--
+-- Stored in D1 keyed by (session_id, workshop_id, seat_index) rather than
+-- Stripe Checkout metadata to avoid Stripe's 500-character value limit.
+-- Unpaid 'pending' rows are deleted on session expiry and by the hourly hold
+-- sweep; full refunds mark rows 'cancelled' and scrub PII; daily retention
+-- purges guest PII and allergy notes 30 days after workshop_date passes.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS workshop_attendees (
+  session_id     TEXT NOT NULL,
+  workshop_id    TEXT NOT NULL,
+  seat_index     INTEGER NOT NULL CHECK (seat_index >= 0),
+  use_buyer      INTEGER NOT NULL DEFAULT 0 CHECK (use_buyer IN (0, 1)),
+  attendee_name  TEXT NOT NULL DEFAULT '',
+  attendee_email TEXT NOT NULL DEFAULT '',
+  allergy_notes  TEXT NOT NULL DEFAULT '',
+  workshop_date  TEXT NOT NULL DEFAULT '',
+  status         TEXT NOT NULL CHECK (status IN ('pending','confirmed','released','cancelled')),
+  created_at     INTEGER NOT NULL,
+  updated_at     INTEGER NOT NULL,
+  PRIMARY KEY (session_id, workshop_id, seat_index)
+);
+CREATE INDEX IF NOT EXISTS workshop_attendees_status ON workshop_attendees (status, updated_at);
+CREATE INDEX IF NOT EXISTS workshop_attendees_purge ON workshop_attendees (workshop_date, status);
 
 
 

@@ -27,7 +27,8 @@ import { claimDaily, nyClock, setJobState, withD1Retry } from "../state/job-stat
 import { loadEvents, loadSiteSettings } from "../state/site-data.js";
 import { TICKET_ID_PREFIX, workshopIdOf } from "../state/tickets.js";
 import { emailForHash, shortOrderRef } from "../state/orders.js";
-import { getOrderSignal, suppressionReason } from "../state/retention.js";
+import { getOrderSignal, hashEmail, suppressionReason } from "../state/retention.js";
+import { getConfirmedAttendeesForWorkshop } from "../state/workshop-attendees.js";
 import {
   orderEmailSent,
   recordOrderEmail,
@@ -265,64 +266,108 @@ export async function runWorkshopReminders(env, ctx, now = Date.now()) {
       const matchedOrders = activeOrders.filter((row) => orderMatchesWorkshop(row, wid));
 
       for (const orderRow of matchedOrders) {
-        const sendId = workshopReminderSendId(orderRow.session_id, wid);
-        const alreadySent = await withD1Retry(() => orderEmailSent(db, WORKSHOP_REMINDER, sendId), {
-          label: "workshop-reminders:check-sent"
-        });
-        if (alreadySent) continue;
-
-        if (budget <= 0) {
-          result.truncated = true;
-          break;
-        }
-
         const buyerEmail = await resolveBuyerEmailForOrder(db, orderRow);
-        if (!buyerEmail) {
-          result.skipped++;
-          continue;
+        const attendees = await withD1Retry(
+          () => getConfirmedAttendeesForWorkshop(db, orderRow.session_id, wid),
+          { label: "workshop-reminders:select-attendees" }
+        );
+
+        const recipients = [];
+        const seenEmails = new Set();
+        if (buyerEmail) {
+          const normBuyer = buyerEmail.toLowerCase();
+          seenEmails.add(normBuyer);
+          recipients.push({
+            email: buyerEmail,
+            isGuest: false,
+            sendId: workshopReminderSendId(orderRow.session_id, wid),
+            idempotencyKey: `workshop-reminder-${orderRow.session_id}-${wid}`.slice(0, 255)
+          });
         }
 
-        const reason = await suppressionReason(db, buyerEmail);
-        if (reason === "bounce" || reason === "invalid") {
+        for (const att of attendees || []) {
+          const guestEmail =
+            att && typeof att.attendee_email === "string" ? att.attendee_email.trim() : "";
+          if (!guestEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(guestEmail)) continue;
+          const normGuest = guestEmail.toLowerCase();
+          if (seenEmails.has(normGuest)) continue;
+          seenEmails.add(normGuest);
+          const guestKey = (await hashEmail(normGuest)).slice(0, 16);
+          recipients.push({
+            email: guestEmail,
+            isGuest: true,
+            sendId: workshopReminderSendId(orderRow.session_id, wid, guestKey),
+            idempotencyKey: `workshop-reminder-${orderRow.session_id}-${wid}-${guestKey}`.slice(
+              0,
+              255
+            )
+          });
+        }
+
+        if (!recipients.length) {
           result.skipped++;
           continue;
         }
 
         const orderRef = shortOrderRef(orderRow.session_id);
         const message = workshopReminderEmail(workshop, orderRef, config.siteOrigin, intro);
-        const idempotencyKey = `workshop-reminder-${orderRow.session_id}-${wid}`.slice(0, 255);
 
-        let delivery;
-        try {
-          delivery = await sendEmail(
-            env,
-            {
-              from: fromAddress(env),
-              to: buyerEmail,
-              reply_to: CANONICAL_ORDERS_EMAIL,
-              subject: message.subject,
-              html: message.html,
-              text: message.text
-            },
-            idempotencyKey
+        for (const recipient of recipients) {
+          const alreadySent = await withD1Retry(
+            () => orderEmailSent(db, WORKSHOP_REMINDER, recipient.sendId),
+            { label: "workshop-reminders:check-sent" }
           );
-        } catch (err) {
-          delivery = { ok: false, status: 0, error: err && err.message };
-        }
-        budget--;
+          if (alreadySent) continue;
 
-        if (!delivery || !delivery.ok) {
-          result.failed++;
-          console.error(
-            `workshop-reminders: send refused for ${orderRow.session_id} (${(delivery && delivery.status) || "error"})`
-          );
-          continue;
+          if (budget <= 0) {
+            result.truncated = true;
+            break;
+          }
+
+          const reason = await suppressionReason(db, recipient.email);
+          if (
+            reason === "bounce" ||
+            reason === "invalid" ||
+            (recipient.isGuest && reason === "complaint")
+          ) {
+            result.skipped++;
+            continue;
+          }
+
+          let delivery;
+          try {
+            delivery = await sendEmail(
+              env,
+              {
+                from: fromAddress(env),
+                to: recipient.email,
+                reply_to: CANONICAL_ORDERS_EMAIL,
+                subject: message.subject,
+                html: message.html,
+                text: message.text
+              },
+              recipient.idempotencyKey
+            );
+          } catch (err) {
+            delivery = { ok: false, status: 0, error: err && err.message };
+          }
+          budget--;
+
+          if (!delivery || !delivery.ok) {
+            result.failed++;
+            console.error(
+              `workshop-reminders: send refused for ${orderRow.session_id} (${(delivery && delivery.status) || "error"})`
+            );
+            continue;
+          }
+
+          await withD1Retry(() => recordOrderEmail(db, WORKSHOP_REMINDER, recipient.sendId, now), {
+            label: "workshop-reminders:record-sent"
+          });
+          result.sent++;
         }
 
-        await withD1Retry(() => recordOrderEmail(db, WORKSHOP_REMINDER, sendId, now), {
-          label: "workshop-reminders:record-sent"
-        });
-        result.sent++;
+        if (result.truncated) break;
       }
 
       if (result.truncated) break;

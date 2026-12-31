@@ -916,6 +916,67 @@ async function testMobileDrawerRegressions(env) {
   );
 }
 
+async function testOptionalLazyChunkFallbacks(env) {
+  console.log("\n=== Optional lazy chunk fallbacks (cart-composite & cart-milestones) ===");
+  const Module = require("module");
+  const { win, doc, cartDrawerMod } = env;
+  const prevComp = win.YL_CART_COMPOSITE;
+  const prevMile = win.YL_CART_MILESTONES;
+  const origLoad = Module._load;
+  const { state, drawerApi } = createDrawerHarness(env);
+  try {
+    // Simulate failed loads for both lazy helper chunks.
+    win.YL_CART_COMPOSITE = null;
+    win.YL_CART_MILESTONES = null;
+    Module._load = function (req) {
+      if (req === "./cart-composite.js" || req === "./cart-milestones.js") return null;
+      return origLoad.apply(this, arguments);
+    };
+
+    eq(
+      cartDrawerMod.renderGiftOptionRow("opt-id", "opt", true, "Gift wrap", "Pretty"),
+      "",
+      "renderGiftOptionRow returns empty string without throwing when cart-milestones.js fails"
+    );
+    eq(
+      cartDrawerMod.generateShareCartUrl([{ id: "lavender-soak", qty: 1 }]),
+      "",
+      "generateShareCartUrl returns empty string without throwing when cart-milestones.js fails"
+    );
+
+    const variantProd = fixtureProducts.products.find(
+      (p) =>
+        p &&
+        p.id !== "yallternative-gift-card" &&
+        p.variants &&
+        Array.isArray(p.variants.options) &&
+        p.variants.options.length >= 2
+    );
+    assert(!!variantProd, "Discovered fixture product with >=2 variants");
+    state.isGiftOrder = true;
+    state.items = [
+      {
+        id: variantProd.id,
+        name: variantProd.name,
+        price: variantProd.price,
+        variantLabel: variantProd.variants.options[0].label,
+        variantDelta: 0,
+        qty: 1
+      }
+    ];
+    drawerApi.render();
+    const sel = doc.querySelector('#yl-cart-drawer select[data-cart-action="variant"]');
+    assert(
+      !!sel && sel.querySelectorAll("option").length === variantProd.variants.options.length,
+      "Non-composite variant select still renders all options when cart-composite.js fails to load"
+    );
+  } finally {
+    Module._load = origLoad;
+    win.YL_CART_COMPOSITE = prevComp;
+    win.YL_CART_MILESTONES = prevMile;
+  }
+}
+
 async function main() {
   const env = await setupDomEnvironment();
   await testMultiGiftCards(env);
@@ -923,6 +984,7 @@ async function main() {
   await testLoyaltyLazyLoadRecovery(env);
   await testTurnstileRejectionRecovery(env);
   await testMobileDrawerRegressions(env);
+  await testOptionalLazyChunkFallbacks(env);
 
   console.log(`\ncart-drawer.test.js: ${passed} passed, ${failed} failed`);
   try {

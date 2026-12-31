@@ -75,7 +75,17 @@ import {
   setEmailPreferences,
   suppressionReason
 } from "../state/retention.js";
-import { emailForHash, hasOrders, listOrders, MAX_ORDERS_LISTED } from "../state/orders.js";
+import {
+  backfillOrderTotals,
+  deriveOrderSubtotalCents,
+  emailForHash,
+  extractOrderTotals,
+  findOrderForEmailHash,
+  hasOrders,
+  listOrders,
+  MAX_ORDERS_LISTED
+} from "../state/orders.js";
+import { fetchStripeOrder, isOrderId } from "./stripe.js";
 import { listClaimsForOrders } from "../state/claims.js";
 import { getAllowedChangeActions, listChangeRequestsForOrders } from "../state/change-requests.js";
 import {
@@ -84,7 +94,15 @@ import {
 } from "../state/gift-card-deliveries.js";
 import { ORDER_CLAIM_TOKEN_PURPOSE, ORDER_CLAIM_TOKEN_TTL_SECONDS } from "./claims.js";
 import { giftReceiptLink } from "./gift-receipt.js";
-import { loadSiteSettings } from "../state/site-data.js";
+import { loadProductIndex, loadSiteSettings } from "../state/site-data.js";
+import { availableCounts } from "../state/inventory.js";
+import {
+  deleteRestockSignupForEmail,
+  hasPendingRestockSignups,
+  listRestockSignupsForEmail
+} from "../state/restock-signups.js";
+import { findVariantOption, isVariantInStock } from "./restock.js";
+import { TICKET_ID_PREFIX, TICKET_NAME_PREFIX } from "../state/tickets.js";
 import { fromAddress, sendEmail } from "./gift-cards.js";
 import {
   CANONICAL_ORDERS_EMAIL,
@@ -102,6 +120,8 @@ export const ORDERS_LINK_RATE_LIMIT = { limit: 3, period: 600 };
 export const ORDERS_LINK_DAILY_LIMIT = { limit: 10, period: 86400 };
 export const ORDERS_LIST_RATE_LIMIT = { limit: 10, period: 60 };
 export const ORDERS_EMAIL_PREFS_RATE_LIMIT = { limit: 15, period: 60 };
+export const ORDERS_RECEIPT_TOTALS_RATE_LIMIT = { limit: 20, period: 60 };
+export const ORDERS_RESTOCK_CANCEL_RATE_LIMIT = { limit: 15, period: 60 };
 export const ORDERS_VERIFY_EMAIL_RATE_LIMIT = { limit: 10, period: 600 };
 export const ORDERS_TOKEN_PURPOSE = "orders";
 export const ORDERS_TOKEN_TTL_SECONDS = 24 * 60 * 60;
@@ -182,14 +202,21 @@ export function orderLinkEmail(linkUrl, intro) {
 export async function sendOrderLink(env, email, emailHash, now = Date.now(), intro = "") {
   const db = env.STATE_DB;
   const config = retentionConfig(env);
-  if (!(await hasOrders(db, emailHash))) return { sent: false, reason: "no-orders" };
+  const buyerHasOrders = await hasOrders(db, emailHash);
+  const buyerHasWaitlists = buyerHasOrders ? false : await hasPendingRestockSignups(db, email);
+  if (!buyerHasOrders && !buyerHasWaitlists) return { sent: false, reason: "no-orders" };
   const suppressed = await suppressionReason(db, email);
   if (suppressed === "bounce" || suppressed === "invalid") {
     return { sent: false, reason: "suppressed" };
   }
+  const resolvedEmail = await emailForHash(db, emailHash);
+  const sealedEmail = resolvedEmail
+    ? undefined
+    : await sealText(config.signingSecret, email, ORDERS_SESSION_EMAIL_DOMAIN);
   const minted = await signToken(config.signingSecret, {
     subject: await sealSubject(config.signingSecret, emailHash),
     purpose: ORDERS_TOKEN_PURPOSE,
+    ...(sealedEmail ? { scope: sealedEmail } : {}),
     ttlSeconds: ORDERS_TOKEN_TTL_SECONDS,
     now
   });
@@ -359,15 +386,16 @@ export function orderCodeEmail(code) {
 async function hasOrdersOrRewards(db, email, emailHash) {
   if (await hasOrders(db, emailHash)) return true;
   const canonical = canonicalEmailForDedupe(email);
-  const [ledgerRow, rewardRow, refRow] = await Promise.all([
+  const [ledgerRow, rewardRow, refRow, waitlist] = await Promise.all([
     db.prepare("SELECT 1 FROM loyalty_ledger WHERE email = ? LIMIT 1").bind(email).first(),
     db.prepare("SELECT 1 FROM loyalty_rewards WHERE email = ? LIMIT 1").bind(email).first(),
     db
       .prepare("SELECT 1 FROM referral_codes WHERE canonical_email = ? LIMIT 1")
       .bind(canonical)
-      .first()
+      .first(),
+    hasPendingRestockSignups(db, email)
   ]);
-  return Boolean(ledgerRow || rewardRow || refRow);
+  return Boolean(ledgerRow || rewardRow || refRow || waitlist);
 }
 
 /**
@@ -640,6 +668,7 @@ export async function handleOrdersList(request, env, origin, ctx) {
     const session = await signToken(config.signingSecret, {
       subject: await sealSubject(config.signingSecret, emailHash),
       purpose: ORDERS_SESSION_PURPOSE,
+      ...(check.scope ? { scope: check.scope } : {}),
       ttlSeconds: ORDERS_SESSION_TTL_SECONDS
     });
     sessionToken = session.token;
@@ -648,21 +677,26 @@ export async function handleOrdersList(request, env, origin, ctx) {
   let loyalty = null;
   let referral = null;
   let emailPreferences = null;
+  let restockSignups = [];
   const site = await loadSiteSettings(env, ctx);
   let buyerEmail = await emailForHash(env.STATE_DB, emailHash);
-  if (!buyerEmail && !usingMagicLink && check.scope) {
+  if (!buyerEmail && check.scope) {
     const unsealed = await openText(config.signingSecret, check.scope, ORDERS_SESSION_EMAIL_DOMAIN);
     if (unsealed && (await hashEmail(unsealed)) === emailHash) {
       buyerEmail = unsealed;
     }
   }
   if (buyerEmail) {
-    const prefs = await getEmailPreferences(env.STATE_DB, buyerEmail);
+    const [prefs, signups] = await Promise.all([
+      getEmailPreferences(env.STATE_DB, buyerEmail),
+      loadEnrichedRestockSignups(env, ctx, buyerEmail)
+    ]);
     emailPreferences = {
       bounced: Boolean(prefs.bounced),
       manualSuppressed: Boolean(prefs.manualSuppressed),
       topics: prefs.topics
     };
+    restockSignups = signups;
   }
   if (site.enableLoyaltyPoints !== false && buyerEmail) {
     loyalty = await buildLoyaltySnapshot(env.STATE_DB, buyerEmail, config);
@@ -683,6 +717,7 @@ export async function handleOrdersList(request, env, origin, ctx) {
     claims,
     changeRequests,
     giftCardDeliveries: enrichedGiftCardDeliveries,
+    restockSignups,
     claimToken: claimSession.token,
     claimTokenExpiresAt: claimSession.expiresAt
   };
@@ -691,6 +726,66 @@ export async function handleOrdersList(request, env, origin, ctx) {
   if (sessionToken) payload.sessionToken = sessionToken;
 
   return json(payload, 200, origin, env);
+}
+
+/**
+ * Loads the authenticated shopper's pending `restock_signups` rows and enriches
+ * each with catalog metadata and live inventory availability.
+ *
+ * @param {object} env
+ * @param {object} ctx
+ * @param {string} buyerEmail
+ * @returns {Promise<Array<object>>}
+ */
+async function loadEnrichedRestockSignups(env, ctx, buyerEmail) {
+  const rows = await listRestockSignupsForEmail(env.STATE_DB, buyerEmail);
+  if (!rows.length) return [];
+  const [index, liveCounts] = await Promise.all([
+    loadProductIndex(env, ctx),
+    availableCounts(env.STATE_DB)
+  ]);
+  return rows.map((row) => {
+    const entry = index.get(row.productId) || null;
+    const isWorkshop = Boolean(
+      (entry && entry.isTicket) || row.productId.startsWith(TICKET_ID_PREFIX)
+    );
+    const kind = isWorkshop ? "workshop" : "product";
+    let name = (entry && entry.name) || row.productId;
+    if (isWorkshop && name.startsWith(TICKET_NAME_PREFIX)) {
+      name = name.slice(TICKET_NAME_PREFIX.length);
+    }
+    const inStock = entry ? isVariantInStock(entry, row.variant, liveCounts) : false;
+    let price = entry && Number.isFinite(Number(entry.price)) ? Number(entry.price) : null;
+    if (price !== null && entry && row.variant) {
+      const opt = findVariantOption(entry, row.variant);
+      if (opt && Number.isFinite(Number(opt.priceDelta))) {
+        price = Math.round((price + Number(opt.priceDelta)) * 100) / 100;
+      }
+    }
+    let url = "";
+    if (isWorkshop) {
+      const workshopId =
+        (entry && entry.workshopId) ||
+        row.productId.slice(
+          row.productId.startsWith(TICKET_ID_PREFIX) ? TICKET_ID_PREFIX.length : 0
+        );
+      url = workshopId ? `/events.html#${encodeURIComponent(workshopId)}` : "/events.html";
+    } else if (row.productId) {
+      const base = `/products/${encodeURIComponent(row.productId)}.html`;
+      url = row.variant ? `${base}?variant=${encodeURIComponent(row.variant)}` : base;
+    }
+    return {
+      id: row.id,
+      productId: row.productId,
+      variant: row.variant,
+      name,
+      kind,
+      createdAt: row.createdAt,
+      inStock,
+      price,
+      url
+    };
+  });
 }
 
 /* -------------------------------------- POST /api/orders/email-preferences */
@@ -781,6 +876,189 @@ export async function handleOrdersEmailPreferences(request, env, origin, ctx) {
         manualSuppressed: Boolean(result.manualSuppressed),
         topics: result.topics
       }
+    },
+    200,
+    origin,
+    env
+  );
+}
+
+/* ------------------------------------------- POST /api/orders/restock-cancel */
+
+export async function handleOrdersRestockCancel(request, env, origin, ctx) {
+  const config = retentionConfig(env);
+  if (!env.STATE_DB || !config.signingSecret) {
+    return unavailable(origin, env, "Order history is temporarily unavailable.");
+  }
+  if (!(await historyEnabled(env, ctx))) return switchedOff(origin, env);
+
+  const ipLimit = await checkRateLimit(env, `orders-restock-cancel:${clientIp(request)}`, {
+    ...ORDERS_RESTOCK_CANCEL_RATE_LIMIT,
+    failOpen: true
+  });
+  if (!ipLimit.success) {
+    return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
+  }
+
+  const token = bearerToken(request);
+  const check = await verifyToken(config.signingSecret, token, {
+    purpose: ORDERS_SESSION_PURPOSE
+  });
+  if (!check.valid || !check.subject) {
+    return json({ error: BAD_LINK_MESSAGE }, 403, origin, env);
+  }
+  const emailHash = await openSubject(config.signingSecret, check.subject);
+  if (!emailHash) return json({ error: BAD_LINK_MESSAGE }, 403, origin, env);
+
+  const addrLimit = await checkRateLimit(env, `orders-restock-cancel:h:${emailHash}`, {
+    ...ORDERS_RESTOCK_CANCEL_RATE_LIMIT,
+    failOpen: true
+  });
+  if (!addrLimit.success) {
+    return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
+  }
+
+  const body = await readJson(request);
+  const id = typeof (body && body.id) === "string" ? body.id.trim() : "";
+  if (!id || id.length > 128) {
+    throw new ClientError("Please specify which waitlist alert to remove.", 400);
+  }
+
+  await ensureSchema(env.STATE_DB);
+  let buyerEmail = await emailForHash(env.STATE_DB, emailHash);
+  if (!buyerEmail && check.scope) {
+    const unsealed = await openText(config.signingSecret, check.scope, ORDERS_SESSION_EMAIL_DOMAIN);
+    if (unsealed && (await hashEmail(unsealed)) === emailHash) {
+      buyerEmail = unsealed;
+    }
+  }
+  if (!buyerEmail) {
+    return json(
+      { error: "We could not find an email address for this session." },
+      404,
+      origin,
+      env
+    );
+  }
+
+  const { deleted } = await deleteRestockSignupForEmail(env.STATE_DB, id, buyerEmail);
+  if (!deleted) {
+    return json({ error: "Waitlist alert not found." }, 404, origin, env);
+  }
+
+  const restockSignups = await loadEnrichedRestockSignups(env, ctx, buyerEmail);
+  return json({ ok: true, restockSignups }, 200, origin, env);
+}
+
+/* ---------------------------------------- POST /api/orders/receipt-totals */
+
+/**
+ * Lazy backfill for legacy D1 `orders` rows whose itemized breakdown columns
+ * are still NULL. Authenticates the customer's Bearer `orders-session` token,
+ * verifies ownership in D1, returns cached totals immediately if already
+ * populated, or fetches from Stripe once and caches the breakdown in D1.
+ */
+export async function handleOrderReceiptTotals(request, env, origin, ctx) {
+  const config = retentionConfig(env);
+  if (!env.STATE_DB || !config.signingSecret) {
+    return unavailable(origin, env, "Order history is temporarily unavailable.");
+  }
+  if (!(await historyEnabled(env, ctx))) return switchedOff(origin, env);
+
+  const ipLimit = await checkRateLimit(env, `orders-receipt-totals:${clientIp(request)}`, {
+    ...ORDERS_RECEIPT_TOTALS_RATE_LIMIT,
+    failOpen: true
+  });
+  if (!ipLimit.success) {
+    return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
+  }
+
+  const token = bearerToken(request);
+  const check = await verifyToken(config.signingSecret, token, {
+    purpose: ORDERS_SESSION_PURPOSE
+  });
+  if (!check.valid || !check.subject) {
+    return json({ error: BAD_LINK_MESSAGE }, 403, origin, env);
+  }
+  const emailHash = await openSubject(config.signingSecret, check.subject);
+  if (!emailHash) return json({ error: BAD_LINK_MESSAGE }, 403, origin, env);
+
+  const addrLimit = await checkRateLimit(env, `orders-receipt-totals:h:${emailHash}`, {
+    ...ORDERS_RECEIPT_TOTALS_RATE_LIMIT,
+    failOpen: true
+  });
+  if (!addrLimit.success) {
+    return json({ error: "Too many requests. Please try again in a minute." }, 429, origin, env);
+  }
+
+  const body = await readJson(request);
+  const sessionId = typeof body.sessionId === "string" ? body.sessionId.trim() : "";
+  if (!isOrderId(sessionId)) {
+    throw new ClientError("Invalid order reference.", 400);
+  }
+
+  await ensureSchema(env.STATE_DB);
+  const existing = await findOrderForEmailHash(env.STATE_DB, sessionId, emailHash);
+  if (!existing) {
+    return json({ error: "Order not found." }, 404, origin, env);
+  }
+
+  if (existing.amountSubtotalCents !== null) {
+    return json(
+      {
+        ok: true,
+        cached: true,
+        sessionId: existing.sessionId,
+        amountSubtotalCents: existing.amountSubtotalCents,
+        amountDiscountCents: existing.amountDiscountCents ?? 0,
+        discountCode: existing.discountCode || null,
+        giftCardAppliedCents: existing.giftCardAppliedCents ?? 0,
+        amountShippingCents: existing.amountShippingCents ?? 0,
+        amountTaxCents: existing.amountTaxCents ?? 0,
+        amountTotalCents: existing.amountTotalCents
+      },
+      200,
+      origin,
+      env
+    );
+  }
+
+  if (!env.STRIPE_SECRET_KEY) {
+    return unavailable(origin, env, "Itemized receipt totals are temporarily unavailable.");
+  }
+
+  const lookup = await fetchStripeOrder(env, sessionId);
+  if (!lookup || !lookup.ok || !lookup.order) {
+    if (lookup && lookup.reason === "not_found") {
+      return json({ error: "Receipt breakdown not found." }, 404, origin, env);
+    }
+    return unavailable(origin, env, "Could not load itemized receipt totals right now.");
+  }
+
+  const extracted = extractOrderTotals(lookup.order);
+  const normalized = {
+    amountSubtotalCents: deriveOrderSubtotalCents(
+      lookup.order,
+      extracted,
+      existing.amountTotalCents
+    ),
+    amountDiscountCents: extracted.amountDiscountCents,
+    discountCode: extracted.discountCode,
+    giftCardAppliedCents: extracted.giftCardAppliedCents,
+    amountShippingCents: extracted.amountShippingCents,
+    amountTaxCents: extracted.amountTaxCents,
+    amountTotalCents: existing.amountTotalCents
+  };
+  if (normalized.amountSubtotalCents !== null) {
+    await backfillOrderTotals(env.STATE_DB, sessionId, emailHash, normalized);
+  }
+
+  return json(
+    {
+      ok: true,
+      cached: false,
+      sessionId: existing.sessionId,
+      ...normalized
     },
     200,
     origin,

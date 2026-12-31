@@ -10,7 +10,7 @@
 
 `checkout.js` is the live backend for **the entire money path**. The on-site
 cart (`assets/js/cart.js`) POSTs to it and gets back a Stripe Checkout URL, and
-all **43 active backend endpoints** (`/checkout` plus the 42 entries in `ROUTES`
+all **46 active backend endpoints** (`/checkout` plus the 45 entries in `ROUTES`
 in `workers/checkout.js`, including the handlers migrated from Netlify Functions)
 live behind the same router:
 
@@ -27,7 +27,8 @@ live behind the same router:
 | `POST /api/referral`                  | `{sessionId}` -> creates/returns the buyer's stable Give-$5/Get-$5 referral link and friend Stripe Promotion Code (rate-limited; never exposes buyer email) |
 | `POST /api/restock`                   | `{email, product, variant?}` -> stores a restock signup in D1 and emails the shop   |
 | `POST /api/contact`                   | first-party contact form (`contact.html`) -> emails the shop via Resend + sender confirmation (rate-limited, optional Turnstile) |
-| `POST /api/review`                    | first-party product review form -> emails the shop via Resend + sender confirmation; accepts multipart photo uploads up to 3 photos (`MAX_REVIEW_PHOTOS = 3`, JPEG/PNG/WebP, 4 MiB each / 10 MiB total) (rate-limited, optional Turnstile) |
+| `POST /api/review`                    | first-party product review form -> emails the shop via Resend + sender confirmation; accepts optional `variant` and multipart photo uploads up to 3 photos (`MAX_REVIEW_PHOTOS = 3`, JPEG/PNG/WebP, 4 MiB each / 10 MiB total) (rate-limited, optional Turnstile) |
+| `GET/POST /api/reviews/helpfulness`   | D1-backed review helpfulness voting (`review_votes`): `GET ?productId=` returns per-review counts and caller voted IDs; `POST {reviewId}` validates against `site-reviews.json`, derives `product_id` server-side, and toggles one domain-separated anonymized vote per IP hash (requires `REVIEW_VOTE_SALT` or `MAGIC_LINK_SECRET`, rate-limited via `RATE_LIMIT_COUNTER`) |
 | `POST /api/safety-report`             | a reaction report (MoCRA) -> a three-year D1 row (`adverse_events`) + two emails    |
 | `GET /api/gift-note`                  | the owner's printable 4x6 gift note for an order (signed link from the order email; prints short order ref + signed gift-receipt URL when `hide_prices` is active) |
 | `GET /api/gift-receipt`               | `?token=<gift_receipt>` (or Bearer) -> price-free, PII-free gift receipt payload (order number, date, fulfillment status, tracking link, items, active claims) for gift recipients; rate-limited per IP and per order |
@@ -46,6 +47,8 @@ live behind the same router:
 | `POST /api/orders/verify-code`        | `{email, code}` -> verifies the 6-digit code (5-attempt cap, burned atomically) and returns a 30-minute signed `orders-session` Bearer token |
 | `GET /api/orders?token=`              | the orders behind that link (newest 25) + points balance + email preferences + short-lived claim token; burns the link token |
 | `POST /api/orders/email-preferences`  | `Authorization: Bearer <orders-session>` + `{topics}` or `{unsubscribeAll: true}` -> updates all four automated email topic preferences (`lifecycle`, `restock`, `market`, `birthday`), clears non-bounce/non-manual suppression on re-opt-in, and preserves hard-bounce and manual suppression records (`Cache-Control: no-store`) |
+| `POST /api/orders/receipt-totals`     | `Authorization: Bearer <orders-session>` + `{sessionId}` -> returns stored itemized receipt totals for that order, or fetches from Stripe once and caches them on legacy NULL rows (`Cache-Control: no-store`) |
+| `POST /api/orders/restock-cancel`     | `Authorization: Bearer <orders-session>` + `{id}` -> deletes one pending `restock_signups` row scoped to the authenticated buyer email and returns the updated enriched `restockSignups` list (`Cache-Control: no-store`) |
 | `POST /api/orders/claims`             | authenticated self-serve exchange / damage / wrong-item claim (`YL-RC-...` row in D1 + Resend attachments) |
 | `POST /api/orders/change-request`     | authenticated pre-fulfillment cancel or shipping-address edit request (`YL-CR-...` non-PII row in D1 + urgent email to shop) |
 | `POST /api/orders/gift-card-resend`   | authenticated buyer self-serve gift card resend (sent/failed cards, up to 5 resends with 5-min cooldown) or early "Send now" (scheduled cards, requiring `confirm_early_send: true` or returning `400 confirm_early_send_required`); refuses orders with blocked statuses (`refunded`, `disputed`, `disputed_lost`) or pending cancel requests (`409`) via Resend (`workers/routes/gift-card-deliveries.js`) |
@@ -218,7 +221,7 @@ unnecessary Worker builds.
    with a pasted token: the pin refuses those. Set both or neither: the id
    alone refuses everyone.
 4. **Settings -> Domains & Routes.** Configured in `workers/wrangler.toml` as
-   `yallternativeliving.com/api/*` (covering all 43 `/api/*` paths listed above,
+   `yallternativeliving.com/api/*` (covering all 46 `/api/*` paths listed above,
    taking precedence over the `yallternative-site` Custom Domain), with
    `compatibility_flags = ["global_fetch_strictly_public"]` (prevents Error
    1042 on same-zone catalog fetches) and `workers_dev = false` in production.
@@ -443,6 +446,8 @@ only when both `site.enableOrderHistory` and `site.enableLoyaltyPoints` are
 | `POST /api/orders/verify-code`  | `{email, code}` | Inline cart drawer sign-in step 2. Enforces IP and fail-closed per-address rate limits, atomically claims an attempt slot (5-attempt cap, returning the same neutral `403` on mismatch, expiry, or lockout to prevent account enumeration), validates the 6-digit code in constant time, burns the challenge atomically on success, and mints a 30-minute signed `orders-session` Bearer token (`Cache-Control: no-store`). |
 | `GET /api/orders?token=`        | `?token=`    | Verifies the `orders`-purpose token, opens its sealed subject (the address hash, AES-GCM under a key derived from `MAGIC_LINK_SECRET`, the URL never carries the bare hash), lists that hash's orders newest-first (25 at most), resolves `buyerEmail` to attach `emailPreferences` (`bounced`, `manualSuppressed`, `topics`) plus points balance when `enableLoyaltyPoints` is on, then burns the token (`burned_tokens`) last, so an error mid-read does not spend the link. Every refusal, expired, replayed, tampered, wrong purpose, is the same `403`. `Cache-Control: no-store`. |
 | `POST /api/orders/email-preferences` | `Authorization: Bearer` + `{topics}` or `{unsubscribeAll: true}` | Authenticates the buyer via a signed `orders-session` Bearer token (403 on missing, expired, or wrong-purpose tokens), enforces per-IP and per-address rate limits (429), and persists all four topic states via `setEmailPreferences` (`Cache-Control: no-store`). Re-enabling at least one topic clears non-bounce, non-manual `email_suppression` rows; hard-bounced and manually suppressed addresses remain protected. |
+| `POST /api/orders/receipt-totals` | `Authorization: Bearer` + `{sessionId}` | Authenticates the buyer via a signed `orders-session` Bearer token (403 on missing, expired, or wrong-purpose tokens), enforces per-IP and per-address rate limits (429), verifies order ownership in D1 (404 otherwise), and returns cached itemized totals or lazily backfills legacy NULL rows from Stripe once (`Cache-Control: no-store`). |
+| `POST /api/orders/restock-cancel` | `Authorization: Bearer` + `{id}` | Authenticates the buyer via a signed `orders-session` Bearer token (403 on invalid token), enforces per-IP and per-address rate limits (429), deletes only the matching pending `restock_signups` row for the authenticated email (404 when absent or owned by another shopper), and returns `{ ok: true, restockSignups }` (`Cache-Control: no-store`). |
 
 **The token carries a SEALED SHA-256 of the address, never the address**
 (`workers/state/magic-link.js`: the `subject` claim is the hash encrypted
@@ -617,8 +622,8 @@ suppression list itself is unaffected, it is keyed on the address, not the
 token, but old links stop resolving, so rotate only when you mean to.
 
 **The cron.** `workers/wrangler.toml` has `[triggers] crons = ["7 * * * *"]`.
-One hourly tick runs, in order, the `steps` array in `workers/checkout.js` (20
-steps: 8 daily-gated maintenance sweeps plus 12 hourly/cadence jobs):
+One hourly tick runs, in order, the `steps` array in `workers/checkout.js` (21
+steps: 9 daily-gated maintenance sweeps plus 12 hourly/cadence jobs):
 
 - `webhook-events sweep` — daily-gated 30-day default sweep of `webhook_events`
 - `burned-token sweep` — daily-gated sweep of expired `burned_tokens`
@@ -628,7 +633,8 @@ steps: 8 daily-gated maintenance sweeps plus 12 hourly/cadence jobs):
 - `order-email sweep` — daily-gated 90-day sweep of `order_emails`
 - `email-queue sweep` — daily-gated 90-day sweep of `email_queue`
 - `square-sales sweep` — daily-gated 90-day sweep of `square_sales`
-- `inventory hold sweep` — hourly release of stale `inventory_holds` (35m / 14d async; cancels stale unpaid `pi_*` intents)
+- `workshop-attendees sweep` — daily-gated 30-day post-workshop PII purge of `workshop_attendees`
+- `inventory hold sweep` — hourly release of stale `inventory_holds` (35m / 14d async; cancels stale unpaid `pi_*` intents and sweeps expired pending `workshop_attendees`)
 - `square sync` — hourly Square POS catalogue and inventory reconciliation
 - `ship-notice sweep` — hourly check for newly shipped PaymentIntents
 - `birthday club` — daily (9am `America/New_York`) birthday code minting

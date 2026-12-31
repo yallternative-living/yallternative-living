@@ -33,7 +33,7 @@ import {
   hasSentGiftCardDelivery,
   listChangeRequestsForOrders
 } from "../state/change-requests.js";
-import { isLineReorderable } from "../state/orders.js";
+import { backfillOrderTotals, isLineReorderable } from "../state/orders.js";
 import { hashEmail, normalizeEmail } from "../state/retention.js";
 import { sealSubject, signToken } from "../state/magic-link.js";
 import { ORDER_CLAIM_TOKEN_PURPOSE, ORDER_CLAIM_TOKEN_TTL_SECONDS } from "./claims.js";
@@ -226,6 +226,16 @@ export async function handleOrderStatus(request, env, origin) {
           }
         );
         changeRequestEligible = allowedChangeActions.length > 0;
+        if (
+          d1Order &&
+          d1Order.amountSubtotalCents === null &&
+          order.amountSubtotalCents !== null &&
+          order.amountSubtotalCents !== undefined
+        ) {
+          await backfillOrderTotals(env.STATE_DB, order.sessionId, emailHash, order).catch(
+            () => {}
+          );
+        }
       }
     } catch (err) {
       console.error("order-status: D1 enrichment failed:", (err && err.message) || "unknown error");
@@ -267,6 +277,16 @@ export async function handleOrderStatus(request, env, origin) {
       // page nor a future caller has to guess at the unit.
       amountTotal: order.amountTotalCents,
       amountTotalCents: order.amountTotalCents,
+      amountSubtotalCents:
+        order.amountSubtotalCents !== undefined ? order.amountSubtotalCents : null,
+      amountDiscountCents:
+        order.amountDiscountCents !== undefined ? order.amountDiscountCents : null,
+      discountCode: order.discountCode || null,
+      giftCardAppliedCents:
+        order.giftCardAppliedCents !== undefined ? order.giftCardAppliedCents : null,
+      amountShippingCents:
+        order.amountShippingCents !== undefined ? order.amountShippingCents : null,
+      amountTaxCents: order.amountTaxCents !== undefined ? order.amountTaxCents : null,
       currency: order.currency,
       placedAt: order.placedAt,
       items,

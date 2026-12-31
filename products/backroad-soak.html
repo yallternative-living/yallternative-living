@@ -377,17 +377,18 @@
           <span class="price pdp-price">
             $<span class="pdp-price-value">10</span>
           </span>
+          <span class="pdp-unit-price" id="pdpUnitPrice" data-i18n-tpl="tpl.unitPricePerOz" data-i18n-vars="{&quot;price&quot;:&quot;$1.00&quot;}">$1.00 per oz</span>
           <span class="alt-points-badge" data-i18n-tpl="tpl.earnPoints" data-i18n-vars="{&quot;emoji&quot;:&quot;★&quot;,&quot;points&quot;:&quot;10&quot;,&quot;unit&quot;:&quot;Alt-Points&quot;}">★ Earn 10 Alt-Points</span>
         </div>
         <fieldset class="pdp-variant-group variant-group" data-base-price="10.00">
           <legend>Size<span class="pdp-variant-current" id="pdpVariantCurrent" aria-hidden="true"></span></legend>
           <label class="pdp-variant-option" for="pdpVariant0">
             <input type="radio" name="pdpVariant" id="pdpVariant0" value="10 oz" data-delta="0" data-image="/assets/img/backroad-soak.jpg" checked>
-            <span>10 oz <small class="pdp-variant-price">&middot; $10</small></span>
+            <span>10 oz <small class="pdp-variant-price">&middot; $10</small> <small class="pdp-variant-unit" data-i18n-tpl="tpl.unitPricePerOz" data-i18n-vars="{&quot;price&quot;:&quot;$1.00&quot;}">$1.00 per oz</small></span>
           </label>
           <label class="pdp-variant-option" for="pdpVariant1">
             <input type="radio" name="pdpVariant" id="pdpVariant1" value="24 oz" data-delta="8" data-image="/assets/img/backroad-soak-alt2.jpg">
-            <span>24 oz <small class="pdp-variant-price">&middot; $18</small></span>
+            <span>24 oz <small class="pdp-variant-price">&middot; $18</small> <small class="pdp-variant-unit" data-i18n-tpl="tpl.unitPricePerOz" data-i18n-vars="{&quot;price&quot;:&quot;$0.75&quot;}">$0.75 per oz</small> <small class="pdp-variant-savings" data-i18n-tpl="tpl.savePct" data-i18n-vars="{&quot;pct&quot;:&quot;25&quot;}">Save 25%</small></span>
           </label>
         </fieldset>
         <div class="pdp-actions">
@@ -508,17 +509,27 @@
       </div>
       <div class="pdp-reviews-distribution" id="pdpReviewsDistribution"><div class="review-distribution" role="img" aria-label="Rating breakdown out of 3 reviews: 3 5-star, 0 4-star, 0 3-star, 0 2-star, 0 1-star"><div aria-hidden="true"><div class="review-dist-row"><span class="review-dist-label">5★</span><span class="review-dist-track"><span class="review-dist-fill" style="width:100%"></span></span><span class="review-dist-count">3</span></div><div class="review-dist-row"><span class="review-dist-label">4★</span><span class="review-dist-track"><span class="review-dist-fill" style="width:0%"></span></span><span class="review-dist-count">0</span></div><div class="review-dist-row"><span class="review-dist-label">3★</span><span class="review-dist-track"><span class="review-dist-fill" style="width:0%"></span></span><span class="review-dist-count">0</span></div><div class="review-dist-row"><span class="review-dist-label">2★</span><span class="review-dist-track"><span class="review-dist-fill" style="width:0%"></span></span><span class="review-dist-count">0</span></div><div class="review-dist-row"><span class="review-dist-label">1★</span><span class="review-dist-track"><span class="review-dist-fill" style="width:0%"></span></span><span class="review-dist-count">0</span></div></div></div></div>
       <div class="pdp-reviews-controls">
-        <div class="reviews-toolbar">
-          <div class="filter-row review-rating-chips" role="group" aria-label="Filter reviews by star rating"><button class="filter-pill active" type="button" data-rating="all" aria-pressed="true" data-i18n-tpl="tpl.reviewsAll" data-i18n-vars="{&quot;count&quot;:3}">All ratings (3)</button><button class="filter-pill" type="button" data-rating="5" aria-pressed="false" data-i18n-tpl-aria-label="tpl.reviewsStarAria" data-i18n-vars="{&quot;star&quot;:5,&quot;count&quot;:3}" aria-label="5 star, 3 reviews">5★ (3)</button><button class="filter-pill" type="button" data-rating="4" aria-pressed="false" disabled aria-disabled="true" data-i18n-tpl-aria-label="tpl.reviewsStarAria" data-i18n-vars="{&quot;star&quot;:4,&quot;count&quot;:0}" aria-label="4 star, 0 reviews">4★ (0)</button><button class="filter-pill" type="button" data-rating="3" aria-pressed="false" disabled aria-disabled="true" data-i18n-tpl-aria-label="tpl.reviewsStarAria" data-i18n-vars="{&quot;star&quot;:3,&quot;count&quot;:0}" aria-label="3 star, 0 reviews">3★ (0)</button><button class="filter-pill" type="button" data-rating="2" aria-pressed="false" disabled aria-disabled="true" data-i18n-tpl-aria-label="tpl.reviewsStarAria" data-i18n-vars="{&quot;star&quot;:2,&quot;count&quot;:0}" aria-label="2 star, 0 reviews">2★ (0)</button><button class="filter-pill" type="button" data-rating="1" aria-pressed="false" disabled aria-disabled="true" data-i18n-tpl-aria-label="tpl.reviewsStarAria" data-i18n-vars="{&quot;star&quot;:1,&quot;count&quot;:0}" aria-label="1 star, 0 reviews">1★ (0)</button><button class="filter-pill" type="button" data-photo-filter="true" aria-pressed="false" disabled aria-disabled="true" aria-label="With photos, 0 reviews">With photos (0)</button></div>
+        <div class="reviews-filter-container pdp-reviews-filter-bar">
+          <div class="field reviews-search-field">
+            <label for="pdpReviewSearchInput" class="sr-only">Search reviews of this product</label>
+            <div class="search-input-wrap">
+              <svg class="icon-search" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input type="search" id="pdpReviewSearchInput" name="pdp_review_search" placeholder="Search reviews of this product…" autocomplete="off">
+            </div>
+          </div>
           <div class="reviews-select-group">
             <label for="pdpReviewSort" class="sr-only">Sort reviews</label>
             <span class="yl-select-wrap"><select id="pdpReviewSort" name="pdp_review_sort" class="reviews-select">
               <option value="newest">Sort: Newest first</option>
+              <option value="helpful">Sort: Most helpful</option>
               <option value="highest">Sort: Highest rated</option>
               <option value="lowest">Sort: Lowest rated</option>
               <option value="photos" disabled>Sort: With photos first</option>
             </select></span>
           </div>
+        </div>
+        <div class="reviews-toolbar">
+          <div class="filter-row review-rating-chips" role="group" aria-label="Filter reviews by star rating"><button class="filter-pill active" type="button" data-rating="all" aria-pressed="true" data-i18n-tpl="tpl.reviewsAll" data-i18n-vars="{&quot;count&quot;:3}">All ratings (3)</button><button class="filter-pill" type="button" data-rating="5" aria-pressed="false" data-i18n-tpl-aria-label="tpl.reviewsStarAria" data-i18n-vars="{&quot;star&quot;:5,&quot;count&quot;:3}" aria-label="5 star, 3 reviews">5★ (3)</button><button class="filter-pill" type="button" data-rating="4" aria-pressed="false" disabled aria-disabled="true" data-i18n-tpl-aria-label="tpl.reviewsStarAria" data-i18n-vars="{&quot;star&quot;:4,&quot;count&quot;:0}" aria-label="4 star, 0 reviews">4★ (0)</button><button class="filter-pill" type="button" data-rating="3" aria-pressed="false" disabled aria-disabled="true" data-i18n-tpl-aria-label="tpl.reviewsStarAria" data-i18n-vars="{&quot;star&quot;:3,&quot;count&quot;:0}" aria-label="3 star, 0 reviews">3★ (0)</button><button class="filter-pill" type="button" data-rating="2" aria-pressed="false" disabled aria-disabled="true" data-i18n-tpl-aria-label="tpl.reviewsStarAria" data-i18n-vars="{&quot;star&quot;:2,&quot;count&quot;:0}" aria-label="2 star, 0 reviews">2★ (0)</button><button class="filter-pill" type="button" data-rating="1" aria-pressed="false" disabled aria-disabled="true" data-i18n-tpl-aria-label="tpl.reviewsStarAria" data-i18n-vars="{&quot;star&quot;:1,&quot;count&quot;:0}" aria-label="1 star, 0 reviews">1★ (0)</button><button class="filter-pill" type="button" data-photo-filter="true" aria-pressed="false" disabled aria-disabled="true" aria-label="With photos, 0 reviews">With photos (0)</button></div>
         </div>
         <div class="reviews-count-banner" id="pdpReviewsCountBanner" aria-live="polite">Showing 3 reviews</div>
         <div id="pdpReviewsEmptyState" class="reviews-empty-state" hidden>
@@ -531,28 +542,31 @@
             <div class="review-card-top">
               <span class="stars" data-stars="5" aria-hidden="true">★★★★★</span>
               <span class="sr-only">Rated 5 out of 5</span>
-              <span class="badge badge-verified">Verified buyer</span>
+              <div class="review-card-badges"><span class="badge badge-verified">Verified buyer</span></div>
             </div>
             <blockquote class="review-text">Love Backroad Recovery! Fast shipping!</blockquote>
             <footer class="review-meta"><cite>Elizabeth (Etsy)</cite> <span class="muted">&middot; Dec 2025</span> <span class="muted">&middot; <span data-i18n="reviews.postedOnEtsy">posted on Etsy</span></span></footer>
+            <div class="review-card-actions"><button type="button" class="review-helpful-btn" data-review-id="etsy-2025-12-elizabeth" data-product-id="backroad-soak" data-seed-count="0" aria-pressed="false"><svg class="icon-thumb-up" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/></svg> <span class="review-helpful-label">Helpful (<span class="review-helpful-count">0</span>)</span></button></div>
           </article>
           <article class="quote-card review-card">
             <div class="review-card-top">
               <span class="stars" data-stars="5" aria-hidden="true">★★★★★</span>
               <span class="sr-only">Rated 5 out of 5</span>
-              <span class="badge badge-verified">Verified buyer</span>
+              <div class="review-card-badges"><span class="badge badge-verified">Verified buyer</span></div>
             </div>
             <blockquote class="review-text">Packaging was super cute. Love that it came with a scooper. Most relaxing bath ever! Rinses out clean, no residue.</blockquote>
             <footer class="review-meta"><cite>Elaina (Etsy)</cite> <span class="muted">&middot; Aug 2025</span> <span class="muted">&middot; <span data-i18n="reviews.postedOnEtsy">posted on Etsy</span></span></footer>
+            <div class="review-card-actions"><button type="button" class="review-helpful-btn" data-review-id="etsy-2025-08-elaina" data-product-id="backroad-soak" data-seed-count="0" aria-pressed="false"><svg class="icon-thumb-up" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/></svg> <span class="review-helpful-label">Helpful (<span class="review-helpful-count">0</span>)</span></button></div>
           </article>
           <article class="quote-card review-card">
             <div class="review-card-top">
               <span class="stars" data-stars="5" aria-hidden="true">★★★★★</span>
               <span class="sr-only">Rated 5 out of 5</span>
-              <span class="badge badge-verified">Verified buyer</span>
+              <div class="review-card-badges"><span class="badge badge-verified">Verified buyer</span></div>
             </div>
             <blockquote class="review-text">I swear by this bath soak! I love working in my yard but tend to overdo it. Works so well for drawing out inflamation from achy muscles. Leaves my skin soft and smells like heaven.</blockquote>
             <footer class="review-meta"><cite>Mary (Etsy)</cite> <span class="muted">&middot; Aug 2025</span> <span class="muted">&middot; <span data-i18n="reviews.postedOnEtsy">posted on Etsy</span></span></footer>
+            <div class="review-card-actions"><button type="button" class="review-helpful-btn" data-review-id="etsy-2025-08-mary-2" data-product-id="backroad-soak" data-seed-count="0" aria-pressed="false"><svg class="icon-thumb-up" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/></svg> <span class="review-helpful-label">Helpful (<span class="review-helpful-count">0</span>)</span></button></div>
           </article>
       </div>
       <div class="review-form-wrap">
@@ -565,6 +579,7 @@
           <div class="field"><label for="review_name">Name or handle</label><input type="text" id="review_name" name="name" required autocomplete="name" placeholder="Your name or @handle"></div>
           <div class="field"><label for="review_email">Email <small class="muted">(never published)</small></label><input type="email" id="review_email" name="email" autocomplete="email" placeholder="you@email.com"></div>
           <div class="field field-wide"><label for="review_rating">Rating</label><select id="review_rating" name="rating" required><option value="" data-i18n="reviews.selectRating">Select a rating</option><option value="5" data-i18n="reviews.star5">★★★★★ (5: loved it)</option><option value="4" data-i18n="reviews.star4">★★★★☆ (4: really good)</option><option value="3" data-i18n="reviews.star3">★★★☆☆ (3: it's fine)</option><option value="2" data-i18n="reviews.star2">★★☆☆☆ (2: not great)</option><option value="1" data-i18n="reviews.star1">★☆☆☆☆ (1: disappointed)</option></select></div>
+          <div class="field"><label for="review_variant">Size <small class="muted">(optional)</small></label><select id="review_variant" name="variant"><option value="">Select size (optional)</option><option value="10 oz">10 oz</option><option value="24 oz">24 oz</option></select></div>
           <div class="field field-wide"><label for="review_text">Your review</label><textarea id="review_text" name="review" rows="4" required maxlength="1000" placeholder="How did it feel, smell, or hold up?"></textarea></div>
           <div class="field field-wide"><label for="review_photos"><span data-i18n="reviews.photosLabel">Photos</span> <small class="muted" data-i18n="reviews.photosOptional">(optional, up to 3)</small></label><input type="file" id="review_photos" name="photos" accept="image/jpeg,image/png,image/webp" multiple aria-describedby="review_photos_hint"><p id="review_photos_hint" class="review-form-note" data-i18n="reviews.photosHint">Optional: JPEG, PNG, or WebP. Up to 3 photos, max 4 MB each (10 MB total). Reviewed before publishing.</p><p id="review_photos_error" class="review-photo-error" role="alert" hidden></p></div>
           <button class="btn btn-primary" type="submit">Submit review</button>
@@ -612,11 +627,11 @@
             <legend class="pdp-ritual-variant-label">Size</legend>
             <label class="pdp-variant-option">
               <input type="radio" class="pdp-ritual-variant-radio" name="ritual_variant_backroad-soak" value="10 oz" data-delta="0" data-product-id="backroad-soak" checked>
-              <span>10 oz <small class="pdp-variant-price">&middot; $10</small></span>
+              <span>10 oz <small class="pdp-variant-price">&middot; $10</small> <small class="pdp-variant-unit" data-i18n-tpl="tpl.unitPricePerOz" data-i18n-vars="{&quot;price&quot;:&quot;$1.00&quot;}">$1.00 per oz</small></span>
             </label>
             <label class="pdp-variant-option">
               <input type="radio" class="pdp-ritual-variant-radio" name="ritual_variant_backroad-soak" value="24 oz" data-delta="8" data-product-id="backroad-soak">
-              <span>24 oz <small class="pdp-variant-price">&middot; $18</small></span>
+              <span>24 oz <small class="pdp-variant-price">&middot; $18</small> <small class="pdp-variant-unit" data-i18n-tpl="tpl.unitPricePerOz" data-i18n-vars="{&quot;price&quot;:&quot;$0.75&quot;}">$0.75 per oz</small> <small class="pdp-variant-savings" data-i18n-tpl="tpl.savePct" data-i18n-vars="{&quot;pct&quot;:&quot;25&quot;}">Save 25%</small></span>
             </label>
           </fieldset>
         </div>
@@ -639,11 +654,11 @@
             <legend class="pdp-ritual-variant-label">Size</legend>
             <label class="pdp-variant-option">
               <input type="radio" class="pdp-ritual-variant-radio" name="ritual_variant_frankincense-salve" value="2 oz" data-delta="0" data-product-id="frankincense-salve" checked>
-              <span>2 oz <small class="pdp-variant-price">&middot; $20</small></span>
+              <span>2 oz <small class="pdp-variant-price">&middot; $20</small> <small class="pdp-variant-unit" data-i18n-tpl="tpl.unitPricePerOz" data-i18n-vars="{&quot;price&quot;:&quot;$10.00&quot;}">$10.00 per oz</small> <small class="pdp-variant-savings" data-i18n-tpl="tpl.savePct" data-i18n-vars="{&quot;pct&quot;:&quot;29&quot;}">Save 29%</small></span>
             </label>
             <label class="pdp-variant-option">
               <input type="radio" class="pdp-ritual-variant-radio" name="ritual_variant_frankincense-salve" value="1 oz" data-delta="-6" data-product-id="frankincense-salve">
-              <span>1 oz <small class="pdp-variant-price">&middot; $14</small></span>
+              <span>1 oz <small class="pdp-variant-price">&middot; $14</small> <small class="pdp-variant-unit" data-i18n-tpl="tpl.unitPricePerOz" data-i18n-vars="{&quot;price&quot;:&quot;$14.00&quot;}">$14.00 per oz</small></span>
             </label>
           </fieldset>
         </div>
@@ -756,11 +771,11 @@
           <legend class="sr-only">Size</legend>
             <label class="pdp-variant-option">
               <input type="radio" name="pdpStickyVariant" value="10 oz" data-delta="0" data-image="/assets/img/backroad-soak.jpg" checked>
-              <span>10 oz <small class="pdp-variant-price">&middot; $10</small></span>
+              <span>10 oz <small class="pdp-variant-price">&middot; $10</small> <small class="pdp-variant-unit" data-i18n-tpl="tpl.unitPricePerOz" data-i18n-vars="{&quot;price&quot;:&quot;$1.00&quot;}">$1.00 per oz</small></span>
             </label>
             <label class="pdp-variant-option">
               <input type="radio" name="pdpStickyVariant" value="24 oz" data-delta="8" data-image="/assets/img/backroad-soak-alt2.jpg">
-              <span>24 oz <small class="pdp-variant-price">&middot; $18</small></span>
+              <span>24 oz <small class="pdp-variant-price">&middot; $18</small> <small class="pdp-variant-unit" data-i18n-tpl="tpl.unitPricePerOz" data-i18n-vars="{&quot;price&quot;:&quot;$0.75&quot;}">$0.75 per oz</small> <small class="pdp-variant-savings" data-i18n-tpl="tpl.savePct" data-i18n-vars="{&quot;pct&quot;:&quot;25&quot;}">Save 25%</small></span>
             </label>
         </fieldset>
       </div>

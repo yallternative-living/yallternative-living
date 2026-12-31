@@ -36,7 +36,7 @@
 
 import { ensureSchema } from "./migrations.js";
 import { cleanEmail } from "./loyalty.js";
-import { findSessionIdByShortRef, normalizeShortOrderRef } from "./orders.js";
+import { extractOrderTotals, findSessionIdByShortRef, normalizeShortOrderRef } from "./orders.js";
 import { hashEmail } from "./retention.js";
 import { fetchStripeOrder, isOrderId, isPaymentIntentId } from "../routes/stripe.js";
 
@@ -337,13 +337,20 @@ export async function lookupOrder(env, args) {
     const { status, paymentStatus } = mapPaymentIntentStatus(pi);
     const isGiftOrder = meta.is_gift_order === "true";
     const hidePrices = meta.hide_prices === "true" || (isGiftOrder && meta.hide_prices !== "false");
+    const totals = extractOrderTotals(pi);
 
     return {
       found: true,
       sessionId: pi.id,
       status,
       paymentStatus,
-      amountTotalCents: Number(pi.amount_received || pi.amount) || 0,
+      amountTotalCents: totals.amountTotalCents,
+      amountSubtotalCents: totals.amountSubtotalCents,
+      amountDiscountCents: totals.amountDiscountCents,
+      discountCode: totals.discountCode,
+      giftCardAppliedCents: totals.giftCardAppliedCents,
+      amountShippingCents: totals.amountShippingCents,
+      amountTaxCents: totals.amountTaxCents,
       currency: trimText(pi.currency, 8) || "usd",
       placedAt: Number(pi.created) || null,
       items: readPaymentIntentItems(meta),
@@ -370,13 +377,20 @@ export async function lookupOrder(env, args) {
   const isGiftOrder = sessionMeta.is_gift_order === "true";
   const hidePrices =
     sessionMeta.hide_prices === "true" || (isGiftOrder && sessionMeta.hide_prices !== "false");
+  const totals = extractOrderTotals(session);
 
   return {
     found: true,
     sessionId: session.id,
     status: trimText(session.status, 40),
     paymentStatus: trimText(session.payment_status, 40),
-    amountTotalCents: Number(session.amount_total) || 0,
+    amountTotalCents: totals.amountTotalCents,
+    amountSubtotalCents: totals.amountSubtotalCents,
+    amountDiscountCents: totals.amountDiscountCents,
+    discountCode: totals.discountCode,
+    giftCardAppliedCents: totals.giftCardAppliedCents,
+    amountShippingCents: totals.amountShippingCents,
+    amountTaxCents: totals.amountTaxCents,
     currency: trimText(session.currency, 8) || "usd",
     placedAt: Number(session.created) || null,
     items: readItems(session),

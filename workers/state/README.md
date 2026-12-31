@@ -7,9 +7,9 @@
 > trade-offs, and free-plan budgets see
 > [`docs/STATE-LAYER.md`](../../docs/STATE-LAYER.md).
 
-26 small ES modules that give the Worker the server-side state a static site
+27 small ES modules that give the Worker the server-side state a static site
 plus Stripe cannot provide on their own: strongly consistent gift-card balances,
-exact rate limits, D1 schema migrations (`SCHEMA_VERSION = 26` across 30 tables
+exact rate limits, D1 schema migrations (`SCHEMA_VERSION = 28` across 32 tables
 in `workers/schema.sql`), live inventory and workshop ticket ledgers, Square POS
 sync, order history, claims and change requests, scheduled gift card deliveries,
 retention/automation tables, and resilient cached reads of the storefront's own
@@ -20,7 +20,7 @@ and active in production. Run the core state tests with
 `node scripts/worker-state.test.js` (no network, no `wrangler`; D1 and Durable
 Object SQLite are emulated on `node:sqlite`).
 
-## Module inventory (26 modules)
+## Module inventory (27 modules)
 
 | Module | Backing store | Responsibility |
 | --- | --- | --- |
@@ -35,7 +35,7 @@ Object SQLite are emulated on `node:sqlite`).
 | `loyalty.js` | D1 (`loyalty_ledger`, `loyalty_rewards`) | Append-only Alt-Points ledger with atomic balance-checked debits and self-serve reward vault |
 | `magic-link.js` | Stateless + D1 (`burned_tokens`) | HMAC-signed single-use tokens and AES-GCM sealed subjects |
 | `merchant-variants.js` | Stateless | Shared Google Merchant Center and Schema.org variant-attribute mapper and `<g:id>` formatter |
-| `migrations.js` | D1 (`schema_version`) | Lightweight runtime schema version guard (`SCHEMA_VERSION = 26`, 30 tables; DDL applied at deploy time via `workers/schema.sql` / `workers/migrations-runner.js`) |
+| `migrations.js` | D1 (`schema_version`) | Lightweight runtime schema version guard (`SCHEMA_VERSION = 28`, 32 tables; DDL applied at deploy time via `workers/schema.sql` / `workers/migrations-runner.js`) |
 | `order-emails.js` | D1 (`order_emails`) | Once-per-order record of transactional emails already delivered (ship notices, workshop reminders) |
 | `orders.js` | D1 (`orders`) | Passwordless customer order history keyed by email SHA-256 (no raw email) |
 | `promo-redemptions.js` | D1 (`promo_redemptions`) | Tracks D1 promo-code holds/commits for capped promo codes, gift-card stacking, and Express Checkout `pi_*` PaymentIntents (35m / 14d async holds) |
@@ -43,13 +43,14 @@ Object SQLite are emulated on `node:sqlite`).
 | `referrals.js` | D1 (`referral_codes`, `referral_attributions`) | Give-$5/Get-$5 buyer referral codes, friend order attributions, reward tracking, and refund/dispute revocations |
 | `restock-signups.js` | D1 (`restock_signups`) | Per-product/variant back-in-stock signups and batched notification tracking |
 | `retention.js` | D1 (7 retention tables) | Order signals, delayed email queue, suppression list, per-topic preferences, contacts, birthday club, welcome codes |
-| `site-data.js` | Cached HTTP (`site-fetch.js`) | Non-money-path cached reads of `products.json`, `content.json`, and `events.json` |
+| `site-data.js` | Cached HTTP (`site-fetch.js`) | Non-money-path cached reads of `products.json`, `content.json`, `events.json`, and `site-reviews.json` |
 | `site-fetch.js` | Stateless (Fetch + CF cache) | 5-minute cached storefront JSON fetch with one 200ms retry on network/5xx blips |
 | `square-sync.js` | D1 (`square_sales`, `square_catalog`) | SKU-to-product mapping, crash-safe Square order claims, and pushed-count tracking |
 | `stock-units.js` | Stateless | Shared rule for product-wide vs per-option (`<id>::<option>`) stock unit IDs |
 | `stripe-orders.js` | Stripe API + D1 (`orders` short-ref lookup) | Sanitised single-order lookup for `cs_...` sessions, Express Checkout `pi_...` PaymentIntents, and D1 short refs verified against order email |
 | `tickets.js` | Stateless | Converts CMS workshops (`events.json`) into tracked `ticket-<id>` catalog entries |
 | `webhook-events.js` | D1 (`webhook_events`) | Exactly-once claim/done/release lifecycle for Stripe and Square webhooks |
+| `workshop-attendees.js` | D1 (`workshop_attendees`) | Per-seat workshop attendee roster and allergy notes (validated on checkout, committed on payment, purged 30 days post-workshop) |
 
 ---
 
@@ -277,8 +278,8 @@ not an enumeration oracle. **Rate-limit it by IP in the caller.**
 await ensureSchema(env.STATE_DB); // top of any handler that touches D1
 ```
 
-Verifies at isolate cold start that D1 has been migrated to `SCHEMA_VERSION = 26`
-(30 tables in `workers/schema.sql`) using a single read-only
+Verifies at isolate cold start that D1 has been migrated to `SCHEMA_VERSION = 28`
+(32 tables in `workers/schema.sql`) using a single read-only
 `SELECT version FROM schema_version WHERE id = 1` query, then memoizes the
 result per isolate so subsequent requests execute zero queries. If the database
 is uninitialized or behind `SCHEMA_VERSION`, `ensureSchema` clears the isolate
@@ -288,9 +289,10 @@ command.
 Full DDL (`SCHEMA_STATEMENTS`, `SCHEMA_ALTERS`, and `applyMigrations`) lives
 outside the production Worker bundle in `workers/migrations-runner.js` (used by
 D1 unit tests and upgrade verification) and `workers/schema.sql` (applied at
-deploy time by `scripts/deploy-site.js --deploy-worker`). This includes the two
-route-owned D1 tables (`adverse_events` from `workers/routes/safety-report.js`
-and `market_alert_subscribers` from `workers/routes/market-alerts.js`) alongside
+deploy time by `scripts/deploy-site.js --deploy-worker`). This includes the three
+route-owned D1 tables (`adverse_events` from `workers/routes/safety-report.js`,
+`market_alert_subscribers` from `workers/routes/market-alerts.js`, and
+`review_votes` from `workers/routes/review-helpfulness.js`) alongside
 the state-module tables above. `scripts/worker-state.test.js` fails if
 `schema.sql` and `SCHEMA_STATEMENTS` ever declare different tables or indexes,
 if `workers/checkout.js` bundles D1 DDL, or if this README falls out of sync

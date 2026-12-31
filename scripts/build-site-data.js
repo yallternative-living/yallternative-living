@@ -95,7 +95,8 @@ const { workshopSellsOnSite } = require("../assets/js/workshop-utils.js");
 const { getEasternOffsetForDate } = require("../assets/js/event-time-utils.js");
 const {
   resolveVariantSalePricing,
-  getMatchingVolumeRule
+  getMatchingVolumeRule,
+  getUnitPricing
 } = require("../assets/js/product-card-utils.js");
 /* Shared variant-attribute mapper used by both this static build and the
    live Cloudflare Worker feed (workers/routes/live-feeds.js). */
@@ -1037,6 +1038,7 @@ function renderVariantPillOptionsHtml(options, opts) {
   const hasFiniteBase = typeof cfg.basePrice === "number" && Number.isFinite(cfg.basePrice);
   const basePrice = hasFiniteBase ? cfg.basePrice : 0;
   const showPriceSuffix = cfg.showPriceSuffix !== false && hasFiniteBase;
+  const showUnitPrice = cfg.showUnitPrice !== false && showPriceSuffix;
   const disableSoldOut = Boolean(cfg.disableSoldOut);
   const selectFirstAvailable = Boolean(cfg.selectFirstAvailable);
   const inputClassAttr = cfg.inputClass ? ' class="' + escapeHtml(cfg.inputClass) + '"' : "";
@@ -1075,10 +1077,38 @@ function renderVariantPillOptionsHtml(options, opts) {
         suffixHtml = " <small>sold out</small>";
       } else {
         if (pricesDiffer && showPriceSuffix) {
+          const optPrice = basePrice + delta;
           suffixHtml =
-            ' <small class="pdp-variant-price">&middot; ' +
-            formatMoney(basePrice + delta) +
-            "</small>";
+            ' <small class="pdp-variant-price">&middot; ' + formatMoney(optPrice) + "</small>";
+          const up = showUnitPrice ? getUnitPricing(label, optPrice, options, basePrice) : null;
+          if (up) {
+            const unitPriceStr = "$" + up.perUnit.toFixed(2);
+            const unitTpl =
+              up.unit === "soak"
+                ? "tpl.unitPricePerSoak"
+                : up.unit === "each"
+                  ? "tpl.unitPriceEach"
+                  : "tpl.unitPricePerOz";
+            const unitSuffix =
+              up.unit === "soak" ? " per soak" : up.unit === "each" ? " each" : " per oz";
+            suffixHtml +=
+              ' <small class="pdp-variant-unit" data-i18n-tpl="' +
+              unitTpl +
+              '" data-i18n-vars="' +
+              i18nVarsAttr({ price: unitPriceStr }) +
+              '">' +
+              unitPriceStr +
+              unitSuffix +
+              "</small>";
+            if (up.savingsPct > 0) {
+              suffixHtml +=
+                ' <small class="pdp-variant-savings" data-i18n-tpl="tpl.savePct" data-i18n-vars="' +
+                i18nVarsAttr({ pct: String(up.savingsPct) }) +
+                '">Save ' +
+                up.savingsPct +
+                "%</small>";
+            }
+          }
         }
         if (selectFirstAvailable && !firstSelected) {
           firstSelected = true;
@@ -1564,6 +1594,7 @@ const IDENTICAL_BY_DESIGN = {
     es: "iCal and Apple Calendar are product names, .ics is a file extension"
   },
   "cart.subtotal": { es: "Subtotal is the ordinary Spanish word" },
+  "orders.subtotal": { es: "Subtotal is the ordinary Spanish word" },
   "reviews.general": { es: "General is the ordinary Spanish word" },
   "auto.festival.9f8f3e": { es: "Festival is the ordinary Spanish word" },
   "tpl.bundleVariantLabel": {
@@ -10653,6 +10684,14 @@ function renderPdpReviewsHtml(p, reviews, options) {
         }
       }
       const isVerified = Boolean(r.orderRef) || r.verifiedBuyer === true;
+      const variantTagHtml = renderReviewVariantTagStatic(r, p);
+      const badgesHtml =
+        variantTagHtml || isVerified
+          ? '              <div class="review-card-badges">' +
+            variantTagHtml +
+            (isVerified ? '<span class="badge badge-verified">Verified buyer</span>' : "") +
+            "</div>\n"
+          : "";
       const ownerReplyHtml = r.ownerReply
         ? '            <div class="review-owner-reply"><p class="review-owner-reply-label">Reply from Savanna</p><p>' +
           escapeHtml(r.ownerReply) +
@@ -10669,9 +10708,7 @@ function renderPdpReviewsHtml(p, reviews, options) {
         '              <span class="sr-only">Rated ' +
         Number(r.rating) +
         " out of 5</span>\n" +
-        (isVerified
-          ? '              <span class="badge badge-verified">Verified buyer</span>\n'
-          : "") +
+        badgesHtml +
         "            </div>\n" +
         '            <blockquote class="review-text">' +
         escapeHtml(r.text) +
@@ -10686,6 +10723,9 @@ function renderPdpReviewsHtml(p, reviews, options) {
           : "") +
         "</footer>\n" +
         ownerReplyHtml +
+        "            " +
+        renderReviewHelpfulBtnStatic(r, p.id) +
+        "\n" +
         "          </article>"
       );
     })
@@ -10772,16 +10812,76 @@ function renderPdpReviewsHtml(p, reviews, options) {
     const photoCount = countReviewsWithPhotosStatic(mine);
     chipHtml += renderPhotoFilterPillStatic(photoCount);
 
+    const hasMultiVariants =
+      p && p.variants && Array.isArray(p.variants.options) && p.variants.options.length > 1;
+    const reviewVariants = [];
+    if (hasMultiVariants) {
+      const seenV = new Set();
+      mine.forEach(function (r) {
+        const v = r && typeof r.variant === "string" ? r.variant.trim() : "";
+        if (v && !seenV.has(v.toLowerCase())) {
+          seenV.add(v.toLowerCase());
+          reviewVariants.push(v);
+        }
+      });
+    }
+    let variantSelectHtml = "";
+    if (hasMultiVariants && reviewVariants.length > 0) {
+      const vLabel = String((p.variants && p.variants.name) || "Option").trim();
+      const allLabel = vLabel.toLowerCase() === "size" ? "Size: All sizes" : vLabel + ": All";
+      const orderedOpts = [];
+      const addedKeys = new Set();
+      p.variants.options.forEach(function (opt) {
+        const lbl = opt && typeof opt.label === "string" ? opt.label.trim() : "";
+        if (lbl && !addedKeys.has(lbl.toLowerCase())) {
+          addedKeys.add(lbl.toLowerCase());
+          orderedOpts.push(lbl);
+        }
+      });
+      reviewVariants.forEach(function (v) {
+        if (!addedKeys.has(v.toLowerCase())) {
+          addedKeys.add(v.toLowerCase());
+          orderedOpts.push(v);
+        }
+      });
+      variantSelectHtml =
+        '            <label for="pdpReviewVariantFilter" class="sr-only">Filter reviews by ' +
+        escapeHtml(vLabel.toLowerCase()) +
+        "</label>\n" +
+        '            <span class="yl-select-wrap"><select id="pdpReviewVariantFilter" name="pdp_review_variant" class="reviews-select">\n' +
+        '              <option value="all">' +
+        escapeHtml(allLabel) +
+        "</option>\n" +
+        orderedOpts
+          .map(function (opt) {
+            return (
+              '              <option value="' +
+              escapeHtml(opt) +
+              '">' +
+              escapeHtml(vLabel + ": " + opt) +
+              "</option>\n"
+            );
+          })
+          .join("") +
+        "            </select></span>\n";
+    }
+
     controlsHtml =
       '      <div class="pdp-reviews-controls">\n' +
-      '        <div class="reviews-toolbar">\n' +
-      '          <div class="filter-row review-rating-chips" role="group" aria-label="Filter reviews by star rating">' +
-      chipHtml +
-      "</div>\n" +
+      '        <div class="reviews-filter-container pdp-reviews-filter-bar">\n' +
+      '          <div class="field reviews-search-field">\n' +
+      '            <label for="pdpReviewSearchInput" class="sr-only">Search reviews of this product</label>\n' +
+      '            <div class="search-input-wrap">\n' +
+      '              <svg class="icon-search" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>\n' +
+      '              <input type="search" id="pdpReviewSearchInput" name="pdp_review_search" placeholder="Search reviews of this product…" autocomplete="off">\n' +
+      "            </div>\n" +
+      "          </div>\n" +
       '          <div class="reviews-select-group">\n' +
+      variantSelectHtml +
       '            <label for="pdpReviewSort" class="sr-only">Sort reviews</label>\n' +
       '            <span class="yl-select-wrap"><select id="pdpReviewSort" name="pdp_review_sort" class="reviews-select">\n' +
       '              <option value="newest">Sort: Newest first</option>\n' +
+      '              <option value="helpful">Sort: Most helpful</option>\n' +
       '              <option value="highest">Sort: Highest rated</option>\n' +
       '              <option value="lowest">Sort: Lowest rated</option>\n' +
       '              <option value="photos"' +
@@ -10789,6 +10889,11 @@ function renderPdpReviewsHtml(p, reviews, options) {
       ">Sort: With photos first</option>\n" +
       "            </select></span>\n" +
       "          </div>\n" +
+      "        </div>\n" +
+      '        <div class="reviews-toolbar">\n' +
+      '          <div class="filter-row review-rating-chips" role="group" aria-label="Filter reviews by star rating">' +
+      chipHtml +
+      "</div>\n" +
       "        </div>\n" +
       '        <div class="reviews-count-banner" id="pdpReviewsCountBanner" aria-live="polite">Showing ' +
       count +
@@ -10800,6 +10905,29 @@ function renderPdpReviewsHtml(p, reviews, options) {
       "        </div>\n" +
       "      </div>\n";
   }
+
+  const formVariantHtml =
+    p && p.variants && Array.isArray(p.variants.options) && p.variants.options.length > 1
+      ? '          <div class="field"><label for="review_variant">' +
+        escapeHtml(String(p.variants.name || "Option").trim()) +
+        ' <small class="muted">(optional)</small></label><select id="review_variant" name="variant"><option value="">Select ' +
+        escapeHtml(
+          String(p.variants.name || "option")
+            .trim()
+            .toLowerCase()
+        ) +
+        " (optional)</option>" +
+        p.variants.options
+          .filter(function (o) {
+            return o && typeof o.label === "string" && o.label.trim();
+          })
+          .map(function (o) {
+            const lbl = o.label.trim();
+            return '<option value="' + escapeHtml(lbl) + '">' + escapeHtml(lbl) + "</option>";
+          })
+          .join("") +
+        "</select></div>\n"
+      : "";
 
   return (
     '    <section class="pdp-reviews" id="pdpReviews" aria-labelledby="pdpReviewsHeading">\n' +
@@ -10839,6 +10967,7 @@ function renderPdpReviewsHtml(p, reviews, options) {
     '          <div class="field"><label for="review_name">Name or handle</label><input type="text" id="review_name" name="name" required autocomplete="name" placeholder="Your name or @handle"></div>\n' +
     '          <div class="field"><label for="review_email">Email <small class="muted">(never published)</small></label><input type="email" id="review_email" name="email" autocomplete="email" placeholder="you@email.com"></div>\n' +
     '          <div class="field field-wide"><label for="review_rating">Rating</label><select id="review_rating" name="rating" required><option value="" data-i18n="reviews.selectRating">Select a rating</option><option value="5" data-i18n="reviews.star5">★★★★★ (5: loved it)</option><option value="4" data-i18n="reviews.star4">★★★★☆ (4: really good)</option><option value="3" data-i18n="reviews.star3">★★★☆☆ (3: it\'s fine)</option><option value="2" data-i18n="reviews.star2">★★☆☆☆ (2: not great)</option><option value="1" data-i18n="reviews.star1">★☆☆☆☆ (1: disappointed)</option></select></div>\n' +
+    formVariantHtml +
     '          <div class="field field-wide"><label for="review_text">Your review</label><textarea id="review_text" name="review" rows="4" required maxlength="1000" placeholder="' +
     (p.id === "yallternative-gift-card"
       ? "How was sending or redeeming your gift card?"
@@ -11425,13 +11554,44 @@ function renderProductPdpHtml(
   // already selected. Show the pre-selected option's price (the first one not
   // sold out, which is what the radio group checks); the range lives in the
   // AggregateOffer JSON-LD, and the radios update this number on change.
+  let selectedLabel = "";
   let selectedPrice = range.low;
   if (product.variants && Array.isArray(product.variants.options)) {
     const firstOpen = product.variants.options.find(function (o) {
       return o && !o.soldOut;
     });
-    if (firstOpen) selectedPrice = product.price + (Number(firstOpen.priceDelta) || 0);
+    if (firstOpen) {
+      selectedLabel = firstOpen.label != null ? String(firstOpen.label) : "";
+      selectedPrice = product.price + (Number(firstOpen.priceDelta) || 0);
+    }
   }
+  const selectedUnit =
+    product.id !== "yallternative-gift-card" && selectedLabel
+      ? getUnitPricing(
+          selectedLabel,
+          selectedPrice,
+          product.variants && product.variants.options,
+          product.price
+        )
+      : null;
+  const pdpUnitPriceHtml = selectedUnit
+    ? '          <span class="pdp-unit-price" id="pdpUnitPrice" data-i18n-tpl="' +
+      (selectedUnit.unit === "soak"
+        ? "tpl.unitPricePerSoak"
+        : selectedUnit.unit === "each"
+          ? "tpl.unitPriceEach"
+          : "tpl.unitPricePerOz") +
+      '" data-i18n-vars="' +
+      i18nVarsAttr({ price: "$" + selectedUnit.perUnit.toFixed(2) }) +
+      '">$' +
+      selectedUnit.perUnit.toFixed(2) +
+      (selectedUnit.unit === "soak"
+        ? " per soak"
+        : selectedUnit.unit === "each"
+          ? " each"
+          : " per oz") +
+      "</span>\n"
+    : "";
   /* .pdp-price-value replaces the old itemprop="price" span: main.js's
      variant picker rewrites this number on every size change and needs a
      hook, but it must not be a second schema.org entity (finding L5). */
@@ -11741,6 +11901,7 @@ function renderProductPdpHtml(
     (product.originalPrice
       ? '          <span class="original-price">' + formatMoney(product.originalPrice) + "</span>\n"
       : "") +
+    pdpUnitPriceHtml +
     pdpPointsBadgeHtml +
     "        </div>\n" +
     volumeDealHtml +
@@ -12995,6 +13156,7 @@ function renderBundleCardHtml(b, productsById, manifest, opts) {
           radioName: radioName,
           basePrice: memberBase,
           showPriceSuffix: memberBase > 0,
+          showUnitPrice: false,
           disableSoldOut: true,
           selectFirstAvailable: false,
           inputClass: "bundle-variant-radio",
@@ -13617,6 +13779,37 @@ function renderReviewPhotosHtmlStatic(r, product, indent) {
   );
 }
 
+function renderReviewVariantTagStatic(r, product) {
+  const raw = r && typeof r.variant === "string" ? r.variant.trim() : "";
+  if (!raw) return "";
+  const vName =
+    product && product.variants && typeof product.variants.name === "string"
+      ? product.variants.name.trim()
+      : "";
+  const label = vName && !raw.includes(":") ? vName + ": " + raw : raw;
+  return '<span class="review-variant-tag">' + escapeHtml(label) + "</span>";
+}
+
+function renderReviewHelpfulBtnStatic(r, productId) {
+  const seed = Math.max(0, Math.round(Number(r && r.helpfulCount) || 0));
+  const rid = escapeHtml((r && r.id) || "");
+  const pid = escapeHtml(productId || (r && r.productId) || "");
+  return (
+    '<div class="review-card-actions">' +
+    '<button type="button" class="review-helpful-btn" data-review-id="' +
+    rid +
+    '" data-product-id="' +
+    pid +
+    '" data-seed-count="' +
+    seed +
+    '" aria-pressed="false">' +
+    '<svg class="icon-thumb-up" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/></svg> ' +
+    '<span class="review-helpful-label">Helpful (<span class="review-helpful-count">' +
+    seed +
+    "</span>)</span></button></div>"
+  );
+}
+
 /**
  * Static review card for reviews.html (#reviewsGrid), matching
  * renderReviewCardHtml() in assets/js/main.js.
@@ -13633,6 +13826,11 @@ function renderReviewCardHtmlStatic(r, product) {
       '<svg class="icon-badge-check" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l3.09 2.22 3.79-.37 1.83 3.32 3.24 1.98-.79 3.72.79 3.72-3.24 1.98-1.83 3.32-3.79-.37L12 22l-3.09-2.22-3.79.37-1.83-3.32-3.24-1.98.79-3.72-.79-3.72 3.24-1.98 1.83-3.32 3.79.37L12 2z"/><polyline points="9 12 11 14 15 10"/></svg>' +
       " Verified buyer</span>"
     : "";
+  const variantTagHtml = renderReviewVariantTagStatic(r, product);
+  const badgesHtml =
+    variantTagHtml || verifiedBadgeHtml
+      ? '<div class="review-card-badges">' + variantTagHtml + verifiedBadgeHtml + "</div>"
+      : "";
 
   let productLabel = "";
   if (product) {
@@ -13672,7 +13870,7 @@ function renderReviewCardHtmlStatic(r, product) {
     '">Rated ' +
     escapeHtml(ratingValue) +
     " out of 5 stars.</span>" +
-    verifiedBadgeHtml +
+    badgesHtml +
     "</div>" +
     "<p>&ldquo;" +
     escapeHtml(r.text || "") +
@@ -13682,6 +13880,7 @@ function renderReviewCardHtmlStatic(r, product) {
     byline +
     "</footer>" +
     ownerReplyHtml +
+    renderReviewHelpfulBtnStatic(r, product && product.id) +
     "</div>"
   );
 }

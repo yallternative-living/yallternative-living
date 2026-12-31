@@ -461,6 +461,89 @@
   font-size: 0.75rem;
   line-height: 1.35;
 }
+.yl-cart-line--ticket {
+  flex-wrap: wrap;
+}
+.yl-cart-roster {
+  flex: 1 0 100%;
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hide);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.yl-cart-roster-title {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--paper);
+}
+.yl-cart-roster-seat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--hide);
+}
+.yl-cart-roster-seat:last-child {
+  padding-bottom: 0;
+  border-bottom: none;
+}
+.yl-cart-roster-seat-label {
+  margin: 0;
+  font-size: var(--font-size-micro);
+  font-weight: 600;
+  color: var(--paper-dim);
+}
+.yl-cart-roster-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  font-size: 0.82rem;
+  color: var(--paper);
+  cursor: pointer;
+}
+.yl-cart-roster-check input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--whiskey);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.yl-cart-roster-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.yl-cart-roster-field .yl-cart-deliver-input {
+  flex: 0 0 auto;
+  width: 100%;
+}
+.yl-cart-roster-field.is-invalid .yl-cart-deliver-input {
+  border-color: var(--error);
+}
+.yl-cart-roster-more summary {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--whiskey);
+}
+.yl-cart-roster-more-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 8px;
+}
+.yl-cart-roster-note {
+  margin: 4px 0 0;
+  font-size: 0.76rem;
+  color: var(--paper-dim);
+}
 .yl-cart-badge {
   display: inline-block;
   font-size: var(--font-size-micro);
@@ -575,6 +658,48 @@
   outline: 2px solid var(--whiskey);
   outline-offset: 2px;
   border-radius: 4px;
+}
+.yl-cart-edit-box-btn {
+  color: var(--whiskey);
+  text-decoration-color: oklch(from var(--whiskey) l c h / 0.65);
+}
+.yl-cart-edit-box-btn:hover {
+  text-decoration-color: var(--whiskey);
+}
+.yl-cart-composite-variants {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+.yl-cart-composite-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  padding: 6px 8px;
+  background: var(--ink-3);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+}
+.yl-cart-composite-label {
+  font-size: 0.76rem;
+  line-height: 1.3;
+  color: var(--paper-dim);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.yl-cart-composite-row .yl-select-wrap {
+  display: flex;
+  width: 100%;
+}
+.yl-cart-composite-select {
+  width: 100%;
+  margin-top: 0;
+  border: none;
+  background-color: transparent;
+  padding: 4px 28px 4px 0;
+  text-align: left;
 }
 .yl-cart-actions-row {
   display: flex;
@@ -1160,6 +1285,15 @@
   border-top: 1px solid var(--hide);
   border-bottom: 1px solid var(--hide);
 }
+.yl-cart-lv-code-row + .yl-cart-lv-code-row {
+  border-top: 0;
+}
+.yl-cart-lv-cap {
+  margin: 2px 0 0;
+  font-size: var(--font-size-micro);
+  color: var(--paper-dim);
+  line-height: 1.35;
+}
 .yl-cart-lv-code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.82rem;
@@ -1631,7 +1765,8 @@
 }
 
 /* Gift Order & Message */
-.yl-cart-giftorder-wrap {
+.yl-cart-giftorder-wrap,
+.yl-cart-ordernote-wrap {
   margin: 10px 0;
   padding: 10px 12px;
   background: var(--ink-3);
@@ -1643,7 +1778,10 @@
 }
 .yl-cart-giftorder-wrap:hover,
 .yl-cart-giftorder-wrap:focus-within,
-.yl-cart-giftorder-wrap.is-active {
+.yl-cart-giftorder-wrap.is-active,
+.yl-cart-ordernote-wrap:hover,
+.yl-cart-ordernote-wrap:focus-within,
+.yl-cart-ordernote-wrap.is-active {
   border-color: var(--whiskey);
 }
 .yl-cart-giftorder-label {
@@ -1671,7 +1809,8 @@
   align-items: center;
   gap: 6px;
 }
-.yl-cart-giftmessage-container {
+.yl-cart-giftmessage-container,
+.yl-cart-ordernote-container {
   margin-top: 8px;
   padding-top: 8px;
   border-top: 1px solid oklch(from var(--whiskey) l c h / 0.15);
@@ -1766,7 +1905,8 @@
   border: 1px solid var(--hide);
   border-radius: 8px;
 }
-.yl-cart-giftcard-toggle {
+.yl-cart-giftcard-toggle,
+.yl-cart-ordernote-toggle {
   background: none;
   border: none;
   color: var(--whiskey);
@@ -1782,7 +1922,8 @@
   width: 100%;
   text-align: left;
 }
-.yl-cart-giftcard-toggle:hover {
+.yl-cart-giftcard-toggle:hover,
+.yl-cart-ordernote-toggle:hover {
   text-decoration: underline;
 }
 .yl-cart-giftcard-form {
@@ -2326,6 +2467,7 @@ html:has(.yl-embedded-checkout-dialog[open]) {
   .yl-cart-milestones,
   .yl-cart-ship,
   .yl-cart-pickup-wrap,
+  .yl-cart-ordernote-wrap,
   .yl-cart-giftorder-wrap,
   .yl-cart-giftcard-wrap,
   .yl-cart-loyalty-card,
@@ -2398,6 +2540,7 @@ html:has(.yl-embedded-checkout-dialog[open]) {
   .yl-cart-milestones,
   .yl-cart-ship,
   .yl-cart-pickup-wrap,
+  .yl-cart-ordernote-wrap,
   .yl-cart-giftorder-wrap,
   .yl-cart-giftcard-wrap,
   .yl-cart-seasonal-content,

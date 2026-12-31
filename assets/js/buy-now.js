@@ -196,6 +196,7 @@
     }
     if (data?.promo?.applied === false && data.promo.reason) {
       err.promoReason = ctx.promoReasonClass(data.promo.reason);
+      err.promoCode = str(data.promo.code).trim().toUpperCase();
       // On single-item Buy Now, never wipe a cart's valid promo for item-scoped
       // refusals like minimum_not_met or not_applicable -- only globally dead codes.
       var fatalPromo = ctx.isBuyNow
@@ -226,9 +227,16 @@
     if (err?.promoReason) {
       ctx.track("Promo Code Rejected", { reason: err.promoReason });
       if (state && err.dp) {
-        state.appliedPromo = null;
-        state.promoOpen = true;
-        state.promoError = err.shopperMessage || ctx.promoCopy("rejected");
+        var rej = err.promoCode;
+        var lr = isArr(state.appliedLoyaltyRewards) ? state.appliedLoyaltyRewards : [];
+        if (rej && lr.some((r) => str(r?.code).trim().toUpperCase() === rej)) {
+          state.appliedLoyaltyRewards = lr.filter((r) => str(r?.code).trim().toUpperCase() !== rej);
+          state.loyaltyLoadError = err.shopperMessage || ctx.promoCopy("rejected");
+        } else {
+          state.appliedPromo = null;
+          state.promoOpen = true;
+          state.promoError = err.shopperMessage || ctx.promoCopy("rejected");
+        }
         ctx.save();
       }
     }

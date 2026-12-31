@@ -160,3 +160,71 @@ export async function markRestockNotified(db, id, now = Date.now()) {
     .bind(Math.round(now), String(id))
     .run();
 }
+
+/**
+ * Pending (un-notified) restock and workshop waitlist signups for one shopper,
+ * newest first. Served by `restock_signups_email (email, notified_at)` so it
+ * never scans the table, and strictly scoped to the normalized lowercase email.
+ *
+ * @param {object} db D1 binding
+ * @param {string} email Shopper email (normalized to trimmed lowercase)
+ * @param {number} [limit=50]
+ * @returns {Promise<Array<{id: string, productId: string, variant: string, createdAt: number}>>}
+ */
+export async function listRestockSignupsForEmail(db, email, limit = RESTOCK_BATCH_LIMIT) {
+  if (!db) return [];
+  const normalized = normalizeEmail(email);
+  const cap = Math.min(Math.max(Number(limit) || 1, 1), RESTOCK_BATCH_LIMIT);
+  const res = await db
+    .prepare(
+      "SELECT id, product_id AS productId, variant, created_at AS createdAt FROM restock_signups " +
+        "WHERE email = ? AND notified_at IS NULL ORDER BY created_at DESC, id DESC LIMIT ?"
+    )
+    .bind(normalized, cap)
+    .all();
+  return ((res && res.results) || []).map((row) => ({
+    id: String(row.id),
+    productId: String(row.productId),
+    variant: normalizeVariant(row.variant),
+    createdAt: Number(row.createdAt) || 0
+  }));
+}
+
+/**
+ * Deletes a single pending waitlist signup strictly scoped to both `id` and
+ * the normalized lowercase `email`, so one shopper cannot cancel another's row.
+ *
+ * @param {object} db D1 binding
+ * @param {string} id Signup row id
+ * @param {string} email Shopper email (normalized to trimmed lowercase)
+ * @returns {Promise<{deleted: boolean}>}
+ */
+export async function deleteRestockSignupForEmail(db, id, email) {
+  if (!db) return { deleted: false };
+  const signupId = String(id === null || id === undefined ? "" : id).trim();
+  if (!signupId || signupId.length > 128) return { deleted: false };
+  const normalized = normalizeEmail(email);
+  const res = await db
+    .prepare("DELETE FROM restock_signups WHERE id = ? AND email = ? AND notified_at IS NULL")
+    .bind(signupId, normalized)
+    .run();
+  return { deleted: (res && res.meta && res.meta.changes) === 1 };
+}
+
+/**
+ * Cheap index-backed existence check for pending waitlist signups, used so
+ * waitlist-only shoppers with no prior orders can still open `/orders.html`.
+ *
+ * @param {object} db D1 binding
+ * @param {string} email Shopper email (normalized to trimmed lowercase)
+ * @returns {Promise<boolean>}
+ */
+export async function hasPendingRestockSignups(db, email) {
+  if (!db) return false;
+  const normalized = normalizeEmail(email);
+  const row = await db
+    .prepare("SELECT 1 FROM restock_signups WHERE email = ? AND notified_at IS NULL LIMIT 1")
+    .bind(normalized)
+    .first();
+  return Boolean(row);
+}

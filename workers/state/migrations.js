@@ -21,7 +21,7 @@
  * Bump when `workers/schema.sql` / `workers/migrations-runner.js` changes.
  * See `workers/schema.sql` and `workers/state/README.md` for version history.
  */
-export const SCHEMA_VERSION = 26;
+export const SCHEMA_VERSION = 28;
 
 export function isNoSuchTable(err) {
   return /no such table/i.test(String((err && err.message) || err));
