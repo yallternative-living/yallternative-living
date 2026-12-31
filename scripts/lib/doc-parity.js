@@ -3099,19 +3099,24 @@ function checkGiftCardDeliveriesExportParity(root, { ok, fail }) {
 }
 
 /**
- * 16. State layer refund, async-hold, and cart-recovery contract parity:
- *     verifies `docs/STATE-LAYER.md` against `workers/routes/stripe-webhook.js`
- *     and `workers/routes/retention-emails.js`.
+ * 16. State layer refund, async-hold, cart-recovery, and hosted-checkout
+ *     recovery/promo-code contract parity: verifies `docs/STATE-LAYER.md`
+ *     against `workers/routes/stripe-webhook.js`,
+ *     `workers/routes/retention-emails.js`, and `workers/checkout.js`.
  */
 function checkStateLayerContractParity(root, { ok, fail }) {
   const docPath = "docs/STATE-LAYER.md";
   const webhookPath = "workers/routes/stripe-webhook.js";
   const retentionEmailsPath = "workers/routes/retention-emails.js";
+  const checkoutPath = "workers/checkout.js";
 
   const doc = readRel(root, docPath, { fail });
   const webhookSrc = readRel(root, webhookPath, { fail });
   const retentionEmailsSrc = readRel(root, retentionEmailsPath, { fail });
-  if (doc === null || webhookSrc === null || retentionEmailsSrc === null) return;
+  const checkoutSrc = readRel(root, checkoutPath, { fail });
+  if (doc === null || webhookSrc === null || retentionEmailsSrc === null || checkoutSrc === null) {
+    return;
+  }
 
   // Non-vacuous source contract assertions before scanning docs/STATE-LAYER.md.
   if (
@@ -3140,6 +3145,33 @@ function checkStateLayerContractParity(root, { ok, fail }) {
     fail(
       `State layer contract parity (${retentionEmailsPath} -> ${docPath})`,
       `could not locate session.metadata.recovery_cart / /shop.html?cart=...&recovery=1 contract in ${retentionEmailsPath}`
+    );
+    return;
+  }
+  const cleanCheckoutSrc = stripJsComments(checkoutSrc);
+  if (/\ballow_promotion_codes\b/.test(cleanCheckoutSrc)) {
+    fail(
+      `State layer contract parity (${checkoutPath} -> ${docPath})`,
+      `unexpected "allow_promotion_codes" found in ${checkoutPath}; update ${docPath} and parity check if Stripe hosted promo codes were intentionally re-enabled`
+    );
+    return;
+  }
+  const recoveryMatch = /\bconst\s+allowHostedRecovery\s*=\s*([\s\S]*?);/.exec(cleanCheckoutSrc);
+  const recoveryConditions = recoveryMatch
+    ? recoveryMatch[1]
+        .split("&&")
+        .map((part) => part.replace(/\s+/g, " ").trim())
+        .filter(Boolean)
+    : [];
+  if (
+    recoveryConditions.length === 0 ||
+    !/params\.append\(\s*["']after_expiration\[recovery\]\[enabled\]["']\s*,\s*["']true["']\s*\)/.test(
+      cleanCheckoutSrc
+    )
+  ) {
+    fail(
+      `State layer contract parity (${checkoutPath} -> ${docPath})`,
+      `could not extract allowHostedRecovery conditions and after_expiration[recovery][enabled]=true from ${checkoutPath}`
     );
     return;
   }
@@ -3195,10 +3227,53 @@ function checkStateLayerContractParity(root, { ok, fail }) {
     foundFailure = true;
   }
 
+  // 4) Hosted checkout promo-code and recovery contract: never sends allow_promotion_codes,
+  //    and gates after_expiration[recovery][enabled]=true on all extracted allowHostedRecovery conditions.
+  const stalePromoClaimMatch =
+    /`?allow_promotion_codes`?\s*(?:=\s*true|stays\s+on\s+the\s+hosted\s+page)/i.exec(doc);
+  if (stalePromoClaimMatch) {
+    fail(
+      `State layer contract parity (${checkoutPath} -> ${docPath})`,
+      `stale promo-code claim "${stalePromoClaimMatch[0]}" in ${docPath} contradicts ${checkoutPath} never sending allow_promotion_codes`
+    );
+    foundFailure = true;
+  }
+  if (!/never\s+sends\s+`?allow_promotion_codes`?/i.test(doc)) {
+    fail(
+      `State layer contract parity (${checkoutPath} -> ${docPath})`,
+      `missing explicit "never sends allow_promotion_codes" contract in ${docPath} required by ${checkoutPath}`
+    );
+    foundFailure = true;
+  }
+  const staleConditionCountMatch = /\ball\s+six\s+conditions\b/i.exec(doc);
+  if (staleConditionCountMatch) {
+    fail(
+      `State layer contract parity (${checkoutPath} -> ${docPath})`,
+      `stale hosted-recovery count "${staleConditionCountMatch[0]}" in ${docPath}; ${checkoutPath} enforces ${recoveryConditions.length} allowHostedRecovery conditions`
+    );
+    foundFailure = true;
+  }
+  if (!new RegExp(`\\ball\\s+${recoveryConditions.length}\\b`, "i").test(doc)) {
+    fail(
+      `State layer contract parity (${checkoutPath} -> ${docPath})`,
+      `missing hosted-recovery condition count "all ${recoveryConditions.length}" in ${docPath} required by ${checkoutPath}`
+    );
+    foundFailure = true;
+  }
+  for (const cond of recoveryConditions) {
+    if (!doc.includes(cond)) {
+      fail(
+        `State layer contract parity (${checkoutPath} -> ${docPath})`,
+        `missing allowHostedRecovery condition "${cond}" in ${docPath} required by ${checkoutPath}`
+      );
+      foundFailure = true;
+    }
+  }
+
   if (foundFailure) return;
 
   ok(
-    `State layer contract parity: ${docPath} matches refund, async-hold, and cart-recovery contracts in ${webhookPath} and ${retentionEmailsPath}`
+    `State layer contract parity: ${docPath} matches refund, async-hold, cart-recovery, and ${recoveryConditions.length}-condition hosted-recovery (no allow_promotion_codes) contracts in ${webhookPath}, ${retentionEmailsPath}, and ${checkoutPath}`
   );
 }
 
@@ -5389,6 +5464,8 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
   const restockPath = "workers/routes/restock.js";
   const analyticsPath = "workers/routes/analytics.js";
   const stripeWebhookPath = "workers/routes/stripe-webhook.js";
+  const healthPath = "workers/routes/health.js";
+  const reviewHelpfulnessPath = "workers/routes/review-helpfulness.js";
 
   const workersDocPath = "workers/README.md";
   const stateDocPath = "workers/state/README.md";
@@ -5405,6 +5482,8 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
   const restockSrc = readRel(root, restockPath, { fail });
   const analyticsSrc = readRel(root, analyticsPath, { fail });
   const stripeWebhookSrc = readRel(root, stripeWebhookPath, { fail });
+  const healthSrc = readRel(root, healthPath, { fail });
+  const reviewHelpfulnessSrc = readRel(root, reviewHelpfulnessPath, { fail });
 
   const workersDoc = readRel(root, workersDocPath, { fail });
   const stateDoc = readRel(root, stateDocPath, { fail });
@@ -5422,6 +5501,8 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     restockSrc === null ||
     analyticsSrc === null ||
     stripeWebhookSrc === null ||
+    healthSrc === null ||
+    reviewHelpfulnessSrc === null ||
     workersDoc === null ||
     stateDoc === null ||
     stateLayerDoc === null ||
@@ -5508,11 +5589,13 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
   }
   if (
     !/\bsweepExpiredOrderAuthCodes\b/.test(cleanSteps) ||
-    !/\brunWorkshopReminders\b/.test(cleanSteps)
+    !/\brunWorkshopReminders\b/.test(cleanSteps) ||
+    !/\bpurgePastWorkshopAttendeePii\b/.test(cleanSteps) ||
+    !dailyJobs.includes("workshop-attendees sweep")
   ) {
     fail(
       `Worker runtime contract parity (${checkoutPath} -> ${stateLayerDocPath})`,
-      `could not locate sweepExpiredOrderAuthCodes and runWorkshopReminders in scheduled() in ${checkoutPath}`
+      `could not locate sweepExpiredOrderAuthCodes, runWorkshopReminders, and workshop-attendees sweep (purgePastWorkshopAttendeePii) in scheduled() in ${checkoutPath}`
     );
     return;
   }
@@ -5599,27 +5682,33 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     return;
   }
 
-  // 3) Order history 5-route, 503, dual-gate, 2-table, and state contracts
+  // 3) Order history 7-route, 503, dual-gate, 2-table, v28 columns, and state contracts
   const expectedOrderHandlers = [
     "handleOrdersRequestLink",
     "handleOrdersRequestCode",
     "handleOrdersVerifyCode",
     "handleOrdersList",
-    "handleOrdersEmailPreferences"
+    "handleOrdersEmailPreferences",
+    "handleOrdersRestockCancel",
+    "handleOrderReceiptTotals"
   ];
   const missingOrderHandlers = expectedOrderHandlers.filter(
     (fn) => !new RegExp(`\\bexport\\s+async\\s+function\\s+${fn}\\b`).test(ordersRouteSrc)
   );
+  const historyEnabledCalls = (
+    ordersRouteSrc.match(/\bhistoryEnabled\s*\(\s*env\s*,\s*ctx\s*\)/g) || []
+  ).length;
   if (
     missingOrderHandlers.length > 0 ||
     !/!env\.STATE_DB\s*\|\|\s*!config\.signingSecret/.test(ordersRouteSrc) ||
     !/site\.enableOrderHistory\s*===\s*false\s*&&\s*site\.enableLoyaltyPoints\s*===\s*false/.test(
       ordersRouteSrc
-    )
+    ) ||
+    historyEnabledCalls < 4
   ) {
     fail(
       `Worker runtime contract parity (${ordersRoutePath} -> ${workersDocPath})`,
-      `could not verify 5 order handlers, STATE_DB/signingSecret 503 check, and dual feature gate in ${ordersRoutePath}`
+      `could not verify ${expectedOrderHandlers.length} order handlers (missing: ${missingOrderHandlers.join(", ") || "none"}), STATE_DB/signingSecret 503 check, historyEnabled 404 gates, and dual feature gate in ${ordersRoutePath}`
     );
     return;
   }
@@ -5633,17 +5722,30 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
         ")"
       )
     : null;
+  const v28OrderColumns = [
+    "amount_subtotal",
+    "amount_discount",
+    "discount_code",
+    "gift_card_applied",
+    "amount_shipping",
+    "amount_tax",
+    "order_note"
+  ];
+  const missingV28Columns = ordersTableBlock
+    ? v28OrderColumns.filter((col) => !new RegExp(`\\b${col}\\b`).test(ordersTableBlock))
+    : v28OrderColumns;
   if (
     !ordersTableBlock ||
     !/\bshipped_at\b/.test(ordersTableBlock) ||
     !/\bdelivery\b/.test(ordersTableBlock) ||
     !/\bis_gift_order\b/.test(ordersTableBlock) ||
     !/\bhide_prices\b/.test(ordersTableBlock) ||
+    missingV28Columns.length > 0 ||
     !/CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+order_auth_codes\b/i.test(schemaSrc)
   ) {
     fail(
       `Worker runtime contract parity (${schemaPath} -> ${workersDocPath})`,
-      `could not verify orders v15/v23 columns and order_auth_codes table in ${schemaPath}`
+      `could not verify orders v15/v23/v28 columns (missing: ${missingV28Columns.join(", ") || "none"}) and order_auth_codes table in ${schemaPath}`
     );
     return;
   }
@@ -5790,6 +5892,32 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     return;
   }
 
+  // 8) /api/health schema_version check, schema_behind, d1Version, requiredVersion, and 503
+  const cleanHealthSrc = stripJsComments(healthSrc);
+  if (
+    !/SELECT\s+version\s+FROM\s+schema_version\s+WHERE\s+id\s*=\s*1/i.test(cleanHealthSrc) ||
+    !cleanHealthSrc.includes('"schema_behind"') ||
+    !/\bd1Version\b/.test(cleanHealthSrc) ||
+    !/\brequiredVersion\b/.test(cleanHealthSrc) ||
+    !/ok\s*\?\s*200\s*:\s*503/.test(cleanHealthSrc)
+  ) {
+    fail(
+      `Worker runtime contract parity (${healthPath} -> ${workersDocPath})`,
+      `could not verify schema_version probe, schema_behind, d1Version, requiredVersion, and HTTP 503 in ${healthPath}`
+    );
+    return;
+  }
+
+  // 9) REVIEW_VOTE_SALT optional secret with fallback to MAGIC_LINK_SECRET
+  const cleanReviewHelpfulnessSrc = stripJsComments(reviewHelpfulnessSrc);
+  if (!/env\.REVIEW_VOTE_SALT\s*\|\|\s*env\.MAGIC_LINK_SECRET/.test(cleanReviewHelpfulnessSrc)) {
+    fail(
+      `Worker runtime contract parity (${reviewHelpfulnessPath} -> ${workersDocPath})`,
+      `could not verify env.REVIEW_VOTE_SALT || env.MAGIC_LINK_SECRET fallback in ${reviewHelpfulnessPath}`
+    );
+    return;
+  }
+
   let foundFailure = false;
 
   // --- Documentation contract assertions ---
@@ -5877,7 +6005,7 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     foundFailure = true;
   }
 
-  // C) Order history 5-route, 503, dual-gate, 2-table, and state contracts
+  // C) Order history 7-route, 503, dual-gate, 2-table, v28 columns, and state contracts
   const orderHistoryWorkersSection = extractMarkdownSection(workersDoc, /^### 2b-ii\./m, /^### /m);
   if (!orderHistoryWorkersSection) {
     fail(
@@ -5888,23 +6016,37 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
   } else {
     if (
       /\bBoth routes answer 503\b/i.test(orderHistoryWorkersSection) ||
+      /\bAll 5 routes\b/i.test(orderHistoryWorkersSection) ||
       /\bis one additive table\b/i.test(orderHistoryWorkersSection)
     ) {
       fail(
         `Worker runtime contract parity (${ordersRoutePath} -> ${workersDocPath})`,
-        `stale 2-route or 1-table claim in section 2b-ii of ${workersDocPath}`
+        `stale 2-route, 5-route, or 1-table claim in section 2b-ii of ${workersDocPath}`
       );
       foundFailure = true;
     }
+    const orderHistoryIntro = orderHistoryWorkersSection.split(/^\| Route\b/m)[0] || "";
+    for (const introToken of ["7 routes", "receipt-totals", "restock-cancel"]) {
+      if (!orderHistoryIntro.includes(introToken)) {
+        fail(
+          `Worker runtime contract parity (${ordersRoutePath} -> ${workersDocPath})`,
+          `missing order-history gating token "${introToken}" in section 2b-ii intro of ${workersDocPath}`
+        );
+        foundFailure = true;
+      }
+    }
     const requiredOrderTokens = [
-      "5 routes",
+      "7 routes",
       "STATE_DB",
       "MAGIC_LINK_SECRET",
       "enableOrderHistory",
       "enableLoyaltyPoints",
+      "receipt-totals",
+      "restock-cancel",
       "is_gift_order",
       "hide_prices",
-      "order_auth_codes"
+      "order_auth_codes",
+      ...v28OrderColumns
     ];
     for (const token of requiredOrderTokens) {
       if (!orderHistoryWorkersSection.includes(token)) {
@@ -5929,12 +6071,22 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     );
     foundFailure = true;
   } else {
+    if (/\bsix routes\b/i.test(orderHistoryStateLayerSection)) {
+      fail(
+        `Worker runtime contract parity (${ordersRoutePath} -> ${stateLayerDocPath})`,
+        `stale "six routes" count in section 4.10 of ${stateLayerDocPath}`
+      );
+      foundFailure = true;
+    }
     const requiredStateLayerOrderTokens = [
+      "seven routes",
       "/api/orders/request-link",
       "/api/orders/request-code",
       "/api/orders/verify-code",
       "GET /api/orders",
+      "/api/orders/receipt-totals",
       "/api/orders/email-preferences",
+      "/api/orders/restock-cancel",
       "is_gift_order",
       "hide_prices",
       "order_auth_codes"
@@ -6019,6 +6171,8 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
   }
   const stateLayerSweepMatches = stateLayerDoc.match(/\bsweepExpiredOrderAuthCodes\b/g) || [];
   const stateLayerWorkshopMatches = stateLayerDoc.match(/\brunWorkshopReminders\b/g) || [];
+  const stateLayerWorkshopSweepMatches =
+    stateLayerDoc.match(/\bpurgePastWorkshopAttendeePii\b/g) || [];
   if (stateLayerSweepMatches.length < 3) {
     fail(
       `Worker runtime contract parity (${checkoutPath} -> ${stateLayerDocPath})`,
@@ -6030,6 +6184,27 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     fail(
       `Worker runtime contract parity (${checkoutPath} -> ${stateLayerDocPath})`,
       `missing "runWorkshopReminders" across cron sections (§4.6, §5) of ${stateLayerDocPath}`
+    );
+    foundFailure = true;
+  }
+  if (stateLayerWorkshopSweepMatches.length < 3) {
+    fail(
+      `Worker runtime contract parity (${checkoutPath} -> ${stateLayerDocPath})`,
+      `missing "purgePastWorkshopAttendeePii" across cron/sweeper sections (§3, §4.6, §5) of ${stateLayerDocPath}`
+    );
+    foundFailure = true;
+  }
+  const cronAlertRow = workersDoc
+    .split(/\r?\n/)
+    .find((line) => /^\|\s*`checkout\.js`\s+`scheduled`\s*\|\s*`cron:<step label>`/.test(line));
+  if (
+    !cronAlertRow ||
+    !new RegExp(`\\b${dailySweepCount}\\s+daily\\s+maintenance\\s+sweeps\\b`).test(cronAlertRow) ||
+    !cronAlertRow.includes("`retention-sweeps`")
+  ) {
+    fail(
+      `Worker runtime contract parity (${checkoutPath} -> ${workersDocPath})`,
+      `missing "${dailySweepCount} daily maintenance sweeps" gated by retention-sweeps in Owner Alerts table of ${workersDocPath}`
     );
     foundFailure = true;
   }
@@ -6135,10 +6310,63 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     foundFailure = true;
   }
 
+  // I) /api/health row in workers/README.md
+  const healthRow = workersDoc
+    .split(/\r?\n/)
+    .find((line) => /^\|\s*`GET\/HEAD \/api\/health`/.test(line));
+  if (!healthRow) {
+    fail(
+      `Worker runtime contract parity (${healthPath} -> ${workersDocPath})`,
+      `could not locate GET/HEAD /api/health row in ${workersDocPath}`
+    );
+    foundFailure = true;
+  } else {
+    if (/\bSELECT 1\b/i.test(healthRow)) {
+      fail(
+        `Worker runtime contract parity (${healthPath} -> ${workersDocPath})`,
+        `stale "SELECT 1" probe claim on GET/HEAD /api/health in ${workersDocPath}`
+      );
+      foundFailure = true;
+    }
+    const requiredHealthTokens = [
+      "SELECT version FROM schema_version WHERE id = 1",
+      "schema_behind",
+      "d1Version",
+      "requiredVersion",
+      "503"
+    ];
+    for (const token of requiredHealthTokens) {
+      if (!healthRow.includes(token)) {
+        fail(
+          `Worker runtime contract parity (${healthPath} -> ${workersDocPath})`,
+          `missing /api/health token "${token}" in ${workersDocPath}`
+        );
+        foundFailure = true;
+      }
+    }
+  }
+
+  // J) REVIEW_VOTE_SALT in Optional secrets section of workers/README.md
+  const optionalSecretsSection = extractMarkdownSection(
+    workersDoc,
+    /^\*\*Optional \/ feature-gated secrets/m,
+    /^> Note on Turnstile|^### /m
+  );
+  const reviewVoteSaltLine = optionalSecretsSection
+    ? optionalSecretsSection.split(/\r?\n/).find((line) => line.includes("REVIEW_VOTE_SALT"))
+    : null;
+  if (!reviewVoteSaltLine || !reviewVoteSaltLine.includes("MAGIC_LINK_SECRET")) {
+    fail(
+      `Worker runtime contract parity (${reviewHelpfulnessPath} -> ${workersDocPath})`,
+      `missing optional secret "REVIEW_VOTE_SALT" (with MAGIC_LINK_SECRET fallback) in Optional secrets section of ${workersDocPath}`
+    );
+    foundFailure = true;
+  }
+
   if (foundFailure) return;
 
   ok(
-    `Worker runtime contract parity: ${totalEndpoints} endpoints, ${totalCronSteps} cron steps (${dailySweepCount}+${hourlyJobCount}), loyalty auth/webhook debits, 5-route/2-table order history, clientIp() last-hop, restock D1/events/variant-slug, Umami ${expectedAbortSignalToken}, and stripe-webhook/analytics revenue log contracts match across ${workersDocPath}, ${stateDocPath}, ${stateLayerDocPath}, and ${analyticsDocPath}`
+    `Worker runtime contract parity: ${totalEndpoints} endpoints, ${totalCronSteps} cron steps (${dailySweepCount}+${hourlyJobCount}), /api/health schema_version probe, loyalty auth/webhook debits, ${expectedOrderHandlers.length}-route/2-table order history, REVIEW_VOTE_SALT secret, clientIp() last-hop, restock D1/events/variant-slug, Umami ${expectedAbortSignalToken}, and stripe-webhook/analytics revenue log contracts match across ${workersDocPath}, ${stateDocPath}, ${stateLayerDocPath}, and ${analyticsDocPath}`
   );
 }
 
@@ -9199,7 +9427,890 @@ function checkTestAndCiRunnerDocsParity(root, { ok, fail }) {
 }
 
 /**
- * Runs all thirty-seven zero-dependency code-to-documentation parity checks.
+ * 38. Guides contract parity: verifies eight verified code-to-doc contracts
+ *     across `docs/ANALYTICS.md`, `docs/DEVELOPMENT.md`, and
+ *     `docs/EDITING-GUIDE.md`:
+ *     1. `admin/config.yml` declares `umamiWebsiteId` as `widget: hidden` ->
+ *        `docs/ANALYTICS.md` documents it as hidden in `/admin` rather than
+ *        editable in Site Settings UI.
+ *     2. `site-worker/index.js` serves `/porch-light/script.js` with
+ *        `cacheTtl: 3600` and `Cache-Control: public, max-age=3600` ->
+ *        `docs/ANALYTICS.md` documents the 1-hour (`max-age=3600`) cache TTL
+ *        without stale 24-hour disk-cache claims.
+ *     3. `scripts/lib/analytics-proxy.js`, `site-worker/index.js`, and
+ *        `workers/routes/analytics.js` each define `UMAMI_SEND_URL` ->
+ *        `docs/ANALYTICS.md` Umami host-migration steps list all three files.
+ *     4. `package.json` includes `site-worker` / `site-worker/**\/*.js` in
+ *        `lint`, `format`, and `format:check` -> `docs/DEVELOPMENT.md` Section 2
+ *        includes `site-worker/` and `site-worker/**\/*.js`.
+ *     5. `index.html` `#navLinks` labels `about.html` as `About` ->
+ *        `docs/DEVELOPMENT.md` header boilerplate matches that label.
+ *     6. `assets/js/main.js` `addToCartHTML()` and `cardHTML()` render no
+ *        Etsy listing link -> `docs/DEVELOPMENT.md` does not claim product cards
+ *        render `"or view the listing on Etsy"` links.
+ *     7. `workers/state/orders.js` (`REORDERABLE_KINDS`) and
+ *        `assets/js/orders.js` (`cartLinesFor`, `rebuildBundleCartLine`,
+ *        `rebuildCustomBoxCartLine`) reorder custom boxes and gift sets ->
+ *        `docs/DEVELOPMENT.md` documents kit reorder support while skipping
+ *        gift cards and unavailable options.
+ *     8. `_redirects` permanently redirects `/order-status.html` and
+ *        `/order-status` to `/orders.html` with 301 -> `docs/EDITING-GUIDE.md`
+ *        does not claim the Your Orders switch hides links on a separate
+ *        `order-status` page.
+ */
+function checkGuidesContractParity(root, { ok, fail }) {
+  const analyticsDocPath = "docs/ANALYTICS.md";
+  const devDocPath = "docs/DEVELOPMENT.md";
+  const editingDocPath = "docs/EDITING-GUIDE.md";
+  const adminConfigPath = "admin/config.yml";
+  const siteWorkerPath = "site-worker/index.js";
+  const analyticsProxyPath = "scripts/lib/analytics-proxy.js";
+  const workerAnalyticsPath = "workers/routes/analytics.js";
+  const pkgPath = "package.json";
+  const indexHtmlPath = "index.html";
+  const mainJsPath = "assets/js/main.js";
+  const ordersStatePath = "workers/state/orders.js";
+  const ordersJsPath = "assets/js/orders.js";
+  const redirectsPath = "_redirects";
+
+  const analyticsDoc = readRel(root, analyticsDocPath, { fail });
+  const devDoc = readRel(root, devDocPath, { fail });
+  const editingDoc = readRel(root, editingDocPath, { fail });
+  const adminConfigSrc = readRel(root, adminConfigPath, { fail });
+  const siteWorkerSrc = readRel(root, siteWorkerPath, { fail });
+  const analyticsProxySrc = readRel(root, analyticsProxyPath, { fail });
+  const workerAnalyticsSrc = readRel(root, workerAnalyticsPath, { fail });
+  const pkgRaw = readRel(root, pkgPath, { fail });
+  const indexHtmlSrc = readRel(root, indexHtmlPath, { fail });
+  const mainJsSrc = readRel(root, mainJsPath, { fail });
+  const ordersStateSrc = readRel(root, ordersStatePath, { fail });
+  const ordersJsSrc = readRel(root, ordersJsPath, { fail });
+  const redirectsSrc = readRel(root, redirectsPath, { fail });
+
+  if (
+    analyticsDoc === null ||
+    devDoc === null ||
+    editingDoc === null ||
+    adminConfigSrc === null ||
+    siteWorkerSrc === null ||
+    analyticsProxySrc === null ||
+    workerAnalyticsSrc === null ||
+    pkgRaw === null ||
+    indexHtmlSrc === null ||
+    mainJsSrc === null ||
+    ordersStateSrc === null ||
+    ordersJsSrc === null ||
+    redirectsSrc === null
+  ) {
+    return;
+  }
+
+  let extractionFailed = false;
+
+  // 1) Non-vacuous extraction: umamiWebsiteId widget: hidden in admin/config.yml
+  const umamiFieldMatch = /\bname:\s*umamiWebsiteId\b/.exec(adminConfigSrc);
+  const umamiOpenIdx = umamiFieldMatch
+    ? adminConfigSrc.lastIndexOf("{", umamiFieldMatch.index)
+    : -1;
+  const umamiBlock =
+    umamiOpenIdx !== -1 ? extractBalancedBlock(adminConfigSrc, umamiOpenIdx, "{", "}") : null;
+  const umamiWidgetMatch = umamiBlock ? /\bwidget:\s*(\w+)/.exec(umamiBlock) : null;
+  if (!umamiBlock || !umamiWidgetMatch || umamiWidgetMatch[1] !== "hidden") {
+    fail(
+      `Guides contract parity (${adminConfigPath} -> ${analyticsDocPath})`,
+      `could not extract umamiWebsiteId with widget: hidden from ${adminConfigPath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 2) Non-vacuous extraction: /porch-light/script.js cacheTtl & Cache-Control in site-worker/index.js
+  const siteWorkerCode = stripJsComments(siteWorkerSrc);
+  const cacheTtlMatch = /\bcacheTtl\s*:\s*(\d+)/.exec(siteWorkerCode);
+  const maxAgeMatch =
+    /headers\.set\(\s*["']Cache-Control["']\s*,\s*["']public,\s*max-age=(\d+)["']\s*\)/.exec(
+      siteWorkerCode
+    );
+  const cacheTtl = cacheTtlMatch ? Number(cacheTtlMatch[1]) : 0;
+  const maxAge = maxAgeMatch ? Number(maxAgeMatch[1]) : 0;
+  const cacheHours = cacheTtl > 0 && cacheTtl % 3600 === 0 ? cacheTtl / 3600 : 0;
+  if (!cacheTtl || !maxAge || cacheTtl !== maxAge || !cacheHours) {
+    fail(
+      `Guides contract parity (${siteWorkerPath} -> ${analyticsDocPath})`,
+      `could not extract matching cacheTtl and Cache-Control max-age from ${siteWorkerPath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 3) Non-vacuous extraction: UMAMI_SEND_URL across all three analytics files
+  const proxyCode = stripJsComments(analyticsProxySrc);
+  const workerAnalyticsCode = stripJsComments(workerAnalyticsSrc);
+  const proxySendOriginMatch = /\bUMAMI_SEND_ORIGIN\s*=\s*["']([^"']+)["']/.exec(proxyCode);
+  const proxySendUrlMatch = /\bUMAMI_SEND_URL\s*=\s*([^;\n]+)/.exec(proxyCode);
+  const siteWorkerSendUrlMatch = /\bUMAMI_SEND_URL\s*=\s*["']([^"']+)["']/.exec(siteWorkerCode);
+  const workerSendUrlMatch = /\bUMAMI_SEND_URL\s*=\s*["']([^"']+)["']/.exec(workerAnalyticsCode);
+  if (!proxySendOriginMatch || !proxySendUrlMatch) {
+    fail(
+      `Guides contract parity (${analyticsProxyPath} -> ${analyticsDocPath})`,
+      `could not extract UMAMI_SEND_ORIGIN / UMAMI_SEND_URL from ${analyticsProxyPath}`
+    );
+    extractionFailed = true;
+  }
+  if (!siteWorkerSendUrlMatch) {
+    fail(
+      `Guides contract parity (${siteWorkerPath} -> ${analyticsDocPath})`,
+      `could not extract UMAMI_SEND_URL from ${siteWorkerPath}`
+    );
+    extractionFailed = true;
+  }
+  if (!workerSendUrlMatch) {
+    fail(
+      `Guides contract parity (${workerAnalyticsPath} -> ${analyticsDocPath})`,
+      `could not extract UMAMI_SEND_URL from ${workerAnalyticsPath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 4) Non-vacuous extraction: package.json lint, format, and format:check include site-worker
+  let lintCmd;
+  let formatCmd;
+  let formatCheckCmd;
+  try {
+    const pkg = JSON.parse(pkgRaw);
+    lintCmd = pkg && pkg.scripts && typeof pkg.scripts.lint === "string" ? pkg.scripts.lint : "";
+    formatCmd =
+      pkg && pkg.scripts && typeof pkg.scripts.format === "string" ? pkg.scripts.format : "";
+    formatCheckCmd =
+      pkg && pkg.scripts && typeof pkg.scripts["format:check"] === "string"
+        ? pkg.scripts["format:check"]
+        : "";
+  } catch (err) {
+    fail(
+      `Guides contract parity (${pkgPath} -> ${devDocPath})`,
+      `invalid JSON in ${pkgPath}: ${err.message}`
+    );
+    return;
+  }
+  if (
+    !lintCmd.includes("site-worker") ||
+    !formatCmd.includes("site-worker/**/*.js") ||
+    !formatCheckCmd.includes("site-worker/**/*.js")
+  ) {
+    fail(
+      `Guides contract parity (${pkgPath} -> ${devDocPath})`,
+      `could not verify site-worker / site-worker/**/*.js scope across lint, format, and format:check in ${pkgPath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 5) Non-vacuous extraction: about.html nav label in index.html
+  const navUlMatch = /<ul\b[^>]*\bid=["']navLinks["'][^>]*>([\s\S]*?)<\/ul>/i.exec(indexHtmlSrc);
+  const aboutLinkMatch = navUlMatch
+    ? /<a\b[^>]*\bhref=["']about\.html["'][^>]*>([^<]+)<\/a>/i.exec(navUlMatch[1])
+    : null;
+  const aboutNavLabel = aboutLinkMatch ? aboutLinkMatch[1].trim() : "";
+  if (!aboutNavLabel) {
+    fail(
+      `Guides contract parity (${indexHtmlPath} -> ${devDocPath})`,
+      `could not extract about.html label inside #navLinks in ${indexHtmlPath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 6) Non-vacuous extraction: addToCartHTML and cardHTML in assets/js/main.js render no Etsy listing link
+  const mainJsCode = stripJsComments(mainJsSrc);
+  const addToCartMatch = /\bfunction\s+addToCartHTML\s*\([^)]*\)\s*\{/.exec(mainJsCode);
+  const addToCartBody = addToCartMatch
+    ? extractBalancedBlock(
+        mainJsCode,
+        addToCartMatch.index + addToCartMatch[0].length - 1,
+        "{",
+        "}"
+      )
+    : null;
+  const cardHtmlMatch = /\bfunction\s+cardHTML\s*\([^)]*\)\s*\{/.exec(mainJsCode);
+  const cardHtmlBody = cardHtmlMatch
+    ? extractBalancedBlock(mainJsCode, cardHtmlMatch.index + cardHtmlMatch[0].length - 1, "{", "}")
+    : null;
+  if (!addToCartBody || !cardHtmlBody) {
+    fail(
+      `Guides contract parity (${mainJsPath} -> ${devDocPath})`,
+      `could not extract addToCartHTML() and cardHTML() from ${mainJsPath}`
+    );
+    extractionFailed = true;
+  }
+  const cardsRenderEtsyLink =
+    (addToCartBody && /on\s+Etsy|etsyUrl/i.test(addToCartBody)) ||
+    (cardHtmlBody && /on\s+Etsy|etsyUrl/i.test(cardHtmlBody));
+
+  // 7) Non-vacuous extraction: REORDERABLE_KINDS in workers/state/orders.js and kit rebuilders in assets/js/orders.js
+  const ordersStateCode = stripJsComments(ordersStateSrc);
+  const reorderKindsMatch = /\bREORDERABLE_KINDS\s*=\s*(\[[^\]]+\])/.exec(ordersStateCode);
+  const reorderKinds = reorderKindsMatch
+    ? [...reorderKindsMatch[1].matchAll(/["']([^"']+)["']/g)].map((m) => m[1])
+    : [];
+  if (!reorderKinds.includes("gift-set") || !reorderKinds.includes("custom-box")) {
+    fail(
+      `Guides contract parity (${ordersStatePath} -> ${devDocPath})`,
+      `could not extract REORDERABLE_KINDS including "gift-set" and "custom-box" from ${ordersStatePath}`
+    );
+    extractionFailed = true;
+  }
+
+  const ordersJsCode = stripJsComments(ordersJsSrc);
+  const rebuildBundleMatch = /\bfunction\s+rebuildBundleCartLine\s*\([^)]*\)\s*\{/.exec(
+    ordersJsCode
+  );
+  const rebuildBoxMatch = /\bfunction\s+rebuildCustomBoxCartLine\s*\([^)]*\)\s*\{/.exec(
+    ordersJsCode
+  );
+  const cartLinesForMatch = /\bfunction\s+cartLinesFor\s*\([^)]*\)\s*\{/.exec(ordersJsCode);
+  const cartLinesForBody = cartLinesForMatch
+    ? extractBalancedBlock(
+        ordersJsCode,
+        cartLinesForMatch.index + cartLinesForMatch[0].length - 1,
+        "{",
+        "}"
+      )
+    : null;
+  if (
+    !rebuildBundleMatch ||
+    !rebuildBoxMatch ||
+    !cartLinesForBody ||
+    !cartLinesForBody.includes("rebuildBundleCartLine(") ||
+    !cartLinesForBody.includes("rebuildCustomBoxCartLine(")
+  ) {
+    fail(
+      `Guides contract parity (${ordersJsPath} -> ${devDocPath})`,
+      `could not extract cartLinesFor() calling rebuildBundleCartLine() and rebuildCustomBoxCartLine() from ${ordersJsPath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 8) Non-vacuous extraction: /order-status(.html) 301 redirects in _redirects
+  const hasOrderStatusHtmlRedirect = /^\/order-status\.html\s+\/orders\.html\s+301\b/m.test(
+    redirectsSrc
+  );
+  const hasOrderStatusRedirect = /^\/order-status\s+\/orders\.html\s+301\b/m.test(redirectsSrc);
+  if (!hasOrderStatusHtmlRedirect || !hasOrderStatusRedirect) {
+    fail(
+      `Guides contract parity (${redirectsPath} -> ${editingDocPath})`,
+      `could not extract 301 redirects for /order-status.html and /order-status -> /orders.html from ${redirectsPath}`
+    );
+    extractionFailed = true;
+  }
+
+  if (extractionFailed) return;
+
+  let hadFailure = false;
+
+  // --- Contract 1: docs/ANALYTICS.md umamiWebsiteId hidden in /admin ---
+  const analyticsIntro = extractMarkdownSection(analyticsDoc, /^#\s+/m, /^##\s+0\./m) || "";
+  const analyticsIntroNorm = analyticsIntro.replace(/\s+/g, " ");
+  const staleAdminEditableMatch =
+    /\/admin\b[^.\n]{0,40}Site\s+Settings[^.\n]{0,40}umamiWebsiteId/i.exec(analyticsIntroNorm);
+  if (staleAdminEditableMatch) {
+    fail(
+      `Guides contract parity (${adminConfigPath} -> ${analyticsDocPath})`,
+      `stale editable-in-CMS claim "${staleAdminEditableMatch[0]}" in ${analyticsDocPath} contradicts widget: hidden for umamiWebsiteId in ${adminConfigPath}`
+    );
+    hadFailure = true;
+  }
+  if (!/\bwidget:\s*hidden\b|hidden\s+in\s+`?\/admin`?/i.test(analyticsIntroNorm)) {
+    fail(
+      `Guides contract parity (${adminConfigPath} -> ${analyticsDocPath})`,
+      `missing hidden-in-/admin note for "umamiWebsiteId" in ${analyticsDocPath} (declared widget: hidden in ${adminConfigPath})`
+    );
+    hadFailure = true;
+  }
+
+  // --- Contract 2: docs/ANALYTICS.md 1-hour /porch-light/script.js cache TTL ---
+  const analyticsSec0 = extractMarkdownSection(analyticsDoc, /^##\s+0\./m, /^##\s+1\./m) || "";
+  const analyticsSec0Norm = analyticsSec0.replace(/\s+/g, " ");
+  const staleCacheMatch = /\b24-hour\s+disk-cache\b/i.exec(analyticsSec0Norm);
+  if (staleCacheMatch) {
+    fail(
+      `Guides contract parity (${siteWorkerPath} -> ${analyticsDocPath})`,
+      `stale cache TTL "${staleCacheMatch[0]}" in ${analyticsDocPath} contradicts max-age=${maxAge} (${cacheHours}-hour) in ${siteWorkerPath}`
+    );
+    hadFailure = true;
+  }
+  const expectedCacheToken = `${cacheHours}-hour`;
+  const expectedMaxAgeToken = `max-age=${maxAge}`;
+  if (
+    !analyticsSec0Norm.includes(expectedCacheToken) ||
+    !analyticsSec0Norm.includes(expectedMaxAgeToken)
+  ) {
+    fail(
+      `Guides contract parity (${siteWorkerPath} -> ${analyticsDocPath})`,
+      `missing "${expectedCacheToken}" / "${expectedMaxAgeToken}" cache TTL in ${analyticsDocPath} (live contract in ${siteWorkerPath})`
+    );
+    hadFailure = true;
+  }
+
+  // --- Contract 3: docs/ANALYTICS.md three-file Umami host migration ---
+  const hostMoveSection =
+    extractMarkdownSection(
+      analyticsDoc,
+      /^\d+\.\s+\*\*Has Umami moved its collection host again\?\*\*/m,
+      /^\d+\.\s+\*\*Is `\/porch-light\/api\/send`/m
+    ) || "";
+  const hostMoveNorm = hostMoveSection.replace(/\s+/g, " ");
+  const staleBothFilesMatch = /\bupdate\s+\*\*both\*\*/i.exec(hostMoveNorm);
+  if (staleBothFilesMatch) {
+    fail(
+      `Guides contract parity (${analyticsProxyPath}, ${siteWorkerPath}, ${workerAnalyticsPath} -> ${analyticsDocPath})`,
+      `stale two-file claim "${staleBothFilesMatch[0]}" in ${analyticsDocPath} omits ${workerAnalyticsPath}`
+    );
+    hadFailure = true;
+  }
+  for (const requiredFile of [analyticsProxyPath, siteWorkerPath, workerAnalyticsPath]) {
+    if (!hostMoveNorm.includes(requiredFile)) {
+      fail(
+        `Guides contract parity (${requiredFile} -> ${analyticsDocPath})`,
+        `missing required host-migration file "${requiredFile}" in ${analyticsDocPath} (defines UMAMI_SEND_URL in ${requiredFile})`
+      );
+      hadFailure = true;
+    }
+  }
+  if (!hostMoveNorm.includes("UMAMI_SEND_URL")) {
+    fail(
+      `Guides contract parity (${workerAnalyticsPath} -> ${analyticsDocPath})`,
+      `missing required token "UMAMI_SEND_URL" in Umami host-migration runbook of ${analyticsDocPath} (defined in ${workerAnalyticsPath})`
+    );
+    hadFailure = true;
+  }
+
+  // --- Contract 4: docs/DEVELOPMENT.md site-worker lint/format scope ---
+  const devSec2 = extractMarkdownSection(devDoc, /^##\s+2\./m, /^##\s+3\./m) || "";
+  const lintLineMatch = /^npm run lint\b.*$/m.exec(devSec2);
+  if (!lintLineMatch || !lintLineMatch[0].includes("site-worker/")) {
+    fail(
+      `Guides contract parity (${pkgPath} -> ${devDocPath})`,
+      `missing "site-worker/" in npm run lint scope in ${devDocPath} Section 2 (live lint script in ${pkgPath})`
+    );
+    hadFailure = true;
+  }
+  if (!devSec2.includes("site-worker/**/*.js")) {
+    fail(
+      `Guides contract parity (${pkgPath} -> ${devDocPath})`,
+      `missing "site-worker/**/*.js" in Prettier format scope in ${devDocPath} Section 2 (live format scripts in ${pkgPath})`
+    );
+    hadFailure = true;
+  }
+
+  // --- Contract 5: docs/DEVELOPMENT.md header nav boilerplate about.html label ---
+  const devNavUlMatch = /<ul\b[^>]*\bid=["']navLinks["'][^>]*>([\s\S]*?)<\/ul>/i.exec(devDoc);
+  const devAboutLinkMatch = devNavUlMatch
+    ? /<a\b[^>]*\bhref=["']about\.html["'][^>]*>([^<]+)<\/a>/i.exec(devNavUlMatch[1])
+    : null;
+  const devAboutLabel = devAboutLinkMatch ? devAboutLinkMatch[1].trim() : "";
+  if (devAboutLabel !== aboutNavLabel) {
+    fail(
+      `Guides contract parity (${indexHtmlPath} -> ${devDocPath})`,
+      `header nav boilerplate about.html label "${devAboutLabel || "missing"}" in ${devDocPath} contradicts "${aboutNavLabel}" in ${indexHtmlPath}`
+    );
+    hadFailure = true;
+  }
+
+  // --- Contract 6: docs/DEVELOPMENT.md no product-card Etsy listing links ---
+  if (!cardsRenderEtsyLink) {
+    const devDocNorm = devDoc.replace(/\s+/g, " ");
+    const staleEtsyLinkMatch =
+      /or\s+view\s+the\s+listing\s+on\s+Etsy(?:\s*↗)?|direct\s+listing\s+link\s+on\s+every\s+product/i.exec(
+        devDocNorm
+      );
+    if (staleEtsyLinkMatch) {
+      fail(
+        `Guides contract parity (${mainJsPath} -> ${devDocPath})`,
+        `stale product-card Etsy link claim "${staleEtsyLinkMatch[0]}" in ${devDocPath} contradicts addToCartHTML()/cardHTML() in ${mainJsPath}`
+      );
+      hadFailure = true;
+    }
+  }
+
+  // --- Contract 7: docs/DEVELOPMENT.md orders.html Reorder kit support ---
+  const reorderSection =
+    extractMarkdownSection(
+      devDoc,
+      /^\d+\.\s+\*\*Reorder\*\*/m,
+      /^\*\*Where the data lives\.\*\*/m
+    ) || "";
+  const reorderNorm = reorderSection.replace(/\s+/g, " ");
+  const staleKitSkipMatch =
+    /build-your-own\s+boxes\s+and\s+gift\s+sets[^.]{0,80}not\s+re-added/i.exec(reorderNorm);
+  if (staleKitSkipMatch) {
+    fail(
+      `Guides contract parity (${ordersStatePath}, ${ordersJsPath} -> ${devDocPath})`,
+      `stale kit-reorder claim "${staleKitSkipMatch[0]}" in ${devDocPath} contradicts REORDERABLE_KINDS in ${ordersStatePath} and cartLinesFor() in ${ordersJsPath}`
+    );
+    hadFailure = true;
+  }
+  if (!/custom[\s-]box(?:es)?/i.test(reorderNorm) || !/gift[\s-]sets?/i.test(reorderNorm)) {
+    fail(
+      `Guides contract parity (${ordersStatePath}, ${ordersJsPath} -> ${devDocPath})`,
+      `missing custom-box / gift-set reorder documentation in ${devDocPath} (live support in ${ordersStatePath} and ${ordersJsPath})`
+    );
+    hadFailure = true;
+  }
+
+  // --- Contract 8: docs/EDITING-GUIDE.md retired order-status page switch claim ---
+  const yourOrdersSwitchSection =
+    extractMarkdownSection(
+      editingDoc,
+      /^\*\*One switch \(Site Settings → Switches & branding → Shop · Show the Your Orders/m,
+      /^\*\*Points:\*\*/m
+    ) || "";
+  const yourOrdersSwitchNorm = yourOrdersSwitchSection.replace(/\s+/g, " ");
+  const staleOrderStatusSwitchMatch = /\border-status\s+page\b/i.exec(yourOrdersSwitchNorm);
+  if (staleOrderStatusSwitchMatch) {
+    fail(
+      `Guides contract parity (${redirectsPath} -> ${editingDocPath})`,
+      `stale retired page reference "${staleOrderStatusSwitchMatch[0]}" in Your Orders switch note of ${editingDocPath} contradicts 301 redirect to /orders.html in ${redirectsPath}`
+    );
+    hadFailure = true;
+  }
+  if (
+    !/\bfooter\b/i.test(yourOrdersSwitchNorm) ||
+    !/\bthank-you\s+page\b/i.test(yourOrdersSwitchNorm)
+  ) {
+    fail(
+      `Guides contract parity (${redirectsPath} -> ${editingDocPath})`,
+      `missing active Your Orders switch locations ("footer", "thank-you page") in ${editingDocPath} (verified against ${redirectsPath})`
+    );
+    hadFailure = true;
+  }
+
+  if (!hadFailure) {
+    ok(
+      `Guides contract parity: ${analyticsDocPath}, ${devDocPath}, and ${editingDocPath} match hidden umamiWebsiteId (${adminConfigPath}), ${cacheHours}-hour /porch-light/script.js cache (${siteWorkerPath}), 3-file Umami host migration (${analyticsProxyPath}, ${siteWorkerPath}, ${workerAnalyticsPath}), site-worker lint/format scope (${pkgPath}), "${aboutNavLabel}" nav label (${indexHtmlPath}), cardHTML/addToCartHTML without Etsy links (${mainJsPath}), kit reorder support (${ordersStatePath}, ${ordersJsPath}), and retired /order-status redirect (${redirectsPath})`
+    );
+  }
+}
+
+/**
+ * 39. Deploy and CI docs parity: verifies that `workers/README.md`,
+ *     `docs/SETUP-GUIDE.md`, `TEST_INFRA.md`, `AGENTS.md`, and `docs/TODO.md`
+ *     stay synchronized with live deploy/CI contracts in:
+ *     - `.github/workflows/deploy.yml` (`QA checks`, `cloudflare/wrangler-action`,
+ *       `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `workers`, `cms-auth`)
+ *     - `.github/workflows/claims-review.yml` (`LLM_PROVIDER: vertex`,
+ *       `VERTEX_API_KEY`, `GEMINI_API_KEY`, non-zero exit on unexpected status
+ *       or missing `$SUMMARY_JSON`, no `|| true`)
+ *     - `.github/workflows/search-enrich.yml` (Cloudflare secrets,
+ *       `scripts/deploy-site.js --build-only`, `cloudflare/wrangler-action`)
+ *     - `.github/workflows/daily-build-hook.yml` (workflow `name:`)
+ *     - `scripts/run-unit-tests.js` (`HEAVY_FIRST` parallel pool vs. sequential
+ *       `FIXED_GATES`)
+ *
+ * @param {string} root
+ * @param {{ ok: Function, fail: Function }} reporters
+ */
+function checkDeployAndCiDocsParity(root, { ok, fail }) {
+  const deployWorkflowPath = ".github/workflows/deploy.yml";
+  const claimsWorkflowPath = ".github/workflows/claims-review.yml";
+  const searchEnrichWorkflowPath = ".github/workflows/search-enrich.yml";
+  const dailyHookWorkflowPath = ".github/workflows/daily-build-hook.yml";
+  const runUnitPath = "scripts/run-unit-tests.js";
+
+  const workersReadmePath = "workers/README.md";
+  const setupGuidePath = "docs/SETUP-GUIDE.md";
+  const testInfraPath = "TEST_INFRA.md";
+  const agentsPath = "AGENTS.md";
+  const todoPath = "docs/TODO.md";
+
+  const deployWorkflowSrc = readRel(root, deployWorkflowPath, { fail });
+  const claimsWorkflowSrc = readRel(root, claimsWorkflowPath, { fail });
+  const searchEnrichWorkflowSrc = readRel(root, searchEnrichWorkflowPath, { fail });
+  const dailyHookWorkflowSrc = readRel(root, dailyHookWorkflowPath, { fail });
+  const runUnitSrc = readRel(root, runUnitPath, { fail });
+
+  const workersReadmeDoc = readRel(root, workersReadmePath, { fail });
+  const setupGuideDoc = readRel(root, setupGuidePath, { fail });
+  const testInfraDoc = readRel(root, testInfraPath, { fail });
+  const agentsDoc = readRel(root, agentsPath, { fail });
+  const todoDoc = readRel(root, todoPath, { fail });
+
+  if (
+    deployWorkflowSrc === null ||
+    claimsWorkflowSrc === null ||
+    searchEnrichWorkflowSrc === null ||
+    dailyHookWorkflowSrc === null ||
+    runUnitSrc === null ||
+    workersReadmeDoc === null ||
+    setupGuideDoc === null ||
+    testInfraDoc === null ||
+    agentsDoc === null ||
+    todoDoc === null
+  ) {
+    return;
+  }
+
+  function extractStringArrayConst(cleanSrc, constName) {
+    const declRe = new RegExp(`\\bconst\\s+${constName}\\s*=\\s*\\[`);
+    const match = declRe.exec(cleanSrc);
+    if (!match) return [];
+    const openIdx = match.index + match[0].length - 1;
+    const block = extractBalancedBlock(cleanSrc, openIdx, "[", "]");
+    if (!block) return [];
+    return [...block.matchAll(/["']([^"']+)["']/g)].map((m) => m[1]);
+  }
+
+  let extractionFailed = false;
+
+  // 1) Non-vacuous extraction: .github/workflows/deploy.yml
+  const qaWorkflowMatch = /workflows:\s*\[\s*["']([^"']+)["']\s*\]/.exec(deployWorkflowSrc);
+  const qaWorkflowName = qaWorkflowMatch ? qaWorkflowMatch[1].trim() : "";
+  if (!qaWorkflowName) {
+    fail(
+      `Deploy and CI docs parity (${deployWorkflowPath})`,
+      `could not extract workflow_run workflows name from ${deployWorkflowPath}`
+    );
+    extractionFailed = true;
+  }
+  const deployActionMatch = /uses:\s*(cloudflare\/wrangler-action)@/.exec(deployWorkflowSrc);
+  const wranglerAction = deployActionMatch ? deployActionMatch[1] : "";
+  if (!wranglerAction) {
+    fail(
+      `Deploy and CI docs parity (${deployWorkflowPath})`,
+      `could not extract cloudflare/wrangler-action step from ${deployWorkflowPath}`
+    );
+    extractionFailed = true;
+  }
+  const deploySecrets = new Set(
+    [...deployWorkflowSrc.matchAll(/secrets\.(CLOUDFLARE_API_TOKEN|CLOUDFLARE_ACCOUNT_ID)\b/g)].map(
+      (m) => m[1]
+    )
+  );
+  if (!deploySecrets.has("CLOUDFLARE_API_TOKEN") || !deploySecrets.has("CLOUDFLARE_ACCOUNT_ID")) {
+    fail(
+      `Deploy and CI docs parity (${deployWorkflowPath})`,
+      `could not extract CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets from ${deployWorkflowPath}`
+    );
+    extractionFailed = true;
+  }
+  const deployWorkingDirs = new Set(
+    [...deployWorkflowSrc.matchAll(/workingDirectory:\s*([a-zA-Z0-9._/-]+)/g)].map((m) => m[1])
+  );
+  if (!deployWorkingDirs.has("workers") || !deployWorkingDirs.has("cms-auth")) {
+    fail(
+      `Deploy and CI docs parity (${deployWorkflowPath})`,
+      `could not extract workers and cms-auth workingDirectory targets from ${deployWorkflowPath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 2) Non-vacuous extraction: .github/workflows/claims-review.yml
+  const llmProviderMatch = /^\s*LLM_PROVIDER:\s*([a-zA-Z0-9_-]+)\s*$/m.exec(claimsWorkflowSrc);
+  const llmProvider = llmProviderMatch ? llmProviderMatch[1].trim() : "";
+  if (!llmProvider) {
+    fail(
+      `Deploy and CI docs parity (${claimsWorkflowPath})`,
+      `could not extract LLM_PROVIDER from ${claimsWorkflowPath}`
+    );
+    extractionFailed = true;
+  }
+  const primarySecretMatch = /VERTEX_API_KEY:\s*\$\{\{\s*secrets\.(VERTEX_API_KEY)\s*\}\}/.exec(
+    claimsWorkflowSrc
+  );
+  const primarySecret = primarySecretMatch ? primarySecretMatch[1] : "";
+  if (!primarySecret) {
+    fail(
+      `Deploy and CI docs parity (${claimsWorkflowPath})`,
+      `could not extract VERTEX_API_KEY secret from ${claimsWorkflowPath}`
+    );
+    extractionFailed = true;
+  }
+  const fallbackSecretMatch = /GEMINI_API_KEY:\s*\$\{\{\s*secrets\.(GEMINI_API_KEY)\s*\}\}/.exec(
+    claimsWorkflowSrc
+  );
+  const fallbackSecret = fallbackSecretMatch ? fallbackSecretMatch[1] : "";
+  if (!fallbackSecret) {
+    fail(
+      `Deploy and CI docs parity (${claimsWorkflowPath})`,
+      `could not extract GEMINI_API_KEY secret from ${claimsWorkflowPath}`
+    );
+    extractionFailed = true;
+  }
+  const hasStrictExitGuard =
+    /\[\s*"\$STATUS"\s+-ne\s+0\s*\]\s*&&\s*\[\s*"\$STATUS"\s+-ne\s+1\s*\]/.test(
+      claimsWorkflowSrc
+    ) && /\[\s*!\s+-f\s+"\$SUMMARY_JSON"\s*\]/.test(claimsWorkflowSrc);
+  if (!hasStrictExitGuard) {
+    fail(
+      `Deploy and CI docs parity (${claimsWorkflowPath})`,
+      `could not extract strict $STATUS (0/1) and $SUMMARY_JSON exit guard from ${claimsWorkflowPath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 3) Non-vacuous extraction: .github/workflows/search-enrich.yml
+  const searchEnrichSecrets = new Set(
+    [
+      ...searchEnrichWorkflowSrc.matchAll(
+        /secrets\.(CLOUDFLARE_API_TOKEN|CLOUDFLARE_ACCOUNT_ID)\b/g
+      )
+    ].map((m) => m[1])
+  );
+  const searchEnrichActionMatch = /uses:\s*(cloudflare\/wrangler-action)@/.exec(
+    searchEnrichWorkflowSrc
+  );
+  const searchEnrichAction = searchEnrichActionMatch ? searchEnrichActionMatch[1] : "";
+  const searchEnrichHasBuild = searchEnrichWorkflowSrc.includes(
+    "scripts/deploy-site.js --build-only"
+  );
+  if (
+    !searchEnrichSecrets.has("CLOUDFLARE_API_TOKEN") ||
+    !searchEnrichSecrets.has("CLOUDFLARE_ACCOUNT_ID") ||
+    !searchEnrichAction ||
+    !searchEnrichHasBuild
+  ) {
+    fail(
+      `Deploy and CI docs parity (${searchEnrichWorkflowPath})`,
+      `could not extract Cloudflare deploy contract (CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, scripts/deploy-site.js --build-only, cloudflare/wrangler-action) from ${searchEnrichWorkflowPath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 4) Non-vacuous extraction: .github/workflows/daily-build-hook.yml
+  const dailyHookNameMatch = /^name:\s*(.+?)\s*$/m.exec(dailyHookWorkflowSrc);
+  const dailyHookName = dailyHookNameMatch ? dailyHookNameMatch[1].trim() : "";
+  if (!dailyHookName) {
+    fail(
+      `Deploy and CI docs parity (${dailyHookWorkflowPath})`,
+      `could not extract workflow name from ${dailyHookWorkflowPath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 5) Non-vacuous extraction: scripts/run-unit-tests.js
+  const cleanRunUnitSrc = stripJsComments(runUnitSrc);
+  const fixedGates = extractStringArrayConst(cleanRunUnitSrc, "FIXED_GATES");
+  const heavyFirst = extractStringArrayConst(cleanRunUnitSrc, "HEAVY_FIRST");
+  if (fixedGates.length === 0 || heavyFirst.length === 0) {
+    fail(
+      `Deploy and CI docs parity (${runUnitPath})`,
+      `could not extract non-empty FIXED_GATES (${fixedGates.length}) and HEAVY_FIRST (${heavyFirst.length}) arrays from ${runUnitPath}`
+    );
+    extractionFailed = true;
+  }
+
+  if (extractionFailed) return;
+
+  let hadFailure = false;
+
+  // --- Doc 1: workers/README.md (deploy.yml + wrangler-action vs Workers Builds) ---
+  const deployingSection =
+    extractMarkdownSection(
+      workersReadmeDoc,
+      /^## Deploying `checkout\.js`/m,
+      /^## Sign-in Worker\b/m
+    ) || "";
+  const requiredWorkersTokens = [
+    { token: deployWorkflowPath, source: deployWorkflowPath },
+    { token: wranglerAction, source: deployWorkflowPath },
+    { token: qaWorkflowName, source: deployWorkflowPath }
+  ];
+  for (const { token, source } of requiredWorkersTokens) {
+    if (!deployingSection.includes(token)) {
+      fail(
+        `Deploy and CI docs parity (${source} -> ${workersReadmePath})`,
+        `missing required token "${token}" in Deploying section of ${workersReadmePath} (live contract in ${source})`
+      );
+      hadFailure = true;
+    }
+  }
+  const retiredWorkersPhrases = [
+    {
+      re: /Option A \(Workers Builds\) is what this repo is now set up for/i,
+      label: "Option A (Workers Builds) is what this repo is now set up for"
+    },
+    {
+      re: /### Option A[^\n]*this is the configured path/i,
+      label: "Option A ... this is the configured path"
+    },
+    {
+      re: /not\s+written up here/i,
+      label: "wrangler-action dismissed as not written up here"
+    },
+    {
+      re: /overkill for a single small Worker/i,
+      label: "wrangler-action dismissed as overkill for a single small Worker"
+    }
+  ];
+  for (const { re, label } of retiredWorkersPhrases) {
+    if (re.test(deployingSection)) {
+      fail(
+        `Deploy and CI docs parity (${deployWorkflowPath} -> ${workersReadmePath})`,
+        `stale contradictory phrase "${label}" in ${workersReadmePath} contradicts active ${deployWorkflowPath}`
+      );
+      hadFailure = true;
+    }
+  }
+
+  // --- Doc 2: docs/SETUP-GUIDE.md (Step 2E lists deploy.yml alongside cms-publish.yml & search-enrich.yml) ---
+  const step2ESection =
+    extractMarkdownSection(
+      setupGuideDoc,
+      /^\*\*E\. Enable automatic\b/m,
+      /^\*\*F\. Retire Netlify\b/m
+    ) || "";
+  const requiredSetupTokens = [
+    { token: "CLOUDFLARE_API_TOKEN", source: deployWorkflowPath },
+    { token: "CLOUDFLARE_ACCOUNT_ID", source: deployWorkflowPath },
+    { token: deployWorkflowPath, source: deployWorkflowPath },
+    { token: ".github/workflows/cms-publish.yml", source: deployWorkflowPath },
+    { token: searchEnrichWorkflowPath, source: searchEnrichWorkflowPath }
+  ];
+  for (const { token, source } of requiredSetupTokens) {
+    if (!step2ESection.includes(token)) {
+      fail(
+        `Deploy and CI docs parity (${source} -> ${setupGuidePath})`,
+        `missing required token "${token}" in Step 2E of ${setupGuidePath} (live contract in ${source})`
+      );
+      hadFailure = true;
+    }
+  }
+
+  // --- Doc 3: TEST_INFRA.md (search-enrich.yml, deploy.yml, claims-review.yml) ---
+  const searchEnrichNotCovered =
+    extractMarkdownSection(
+      testInfraDoc,
+      /^### What is NOT covered here\b/m,
+      /^## What is NOT covered, and why that matters\b/m
+    ) || "";
+  if (/The workflow has never executed/i.test(searchEnrichNotCovered)) {
+    fail(
+      `Deploy and CI docs parity (${searchEnrichWorkflowPath} -> ${testInfraPath})`,
+      `stale contradictory phrase "The workflow has never executed" in ${testInfraPath} contradicts ${searchEnrichWorkflowPath}`
+    );
+    hadFailure = true;
+  }
+  const requiredSearchEnrichTokens = [
+    { token: searchEnrichWorkflowPath, source: searchEnrichWorkflowPath },
+    { token: searchEnrichAction, source: searchEnrichWorkflowPath },
+    { token: deployWorkflowPath, source: deployWorkflowPath }
+  ];
+  for (const { token, source } of requiredSearchEnrichTokens) {
+    if (!searchEnrichNotCovered.includes(token)) {
+      fail(
+        `Deploy and CI docs parity (${source} -> ${testInfraPath})`,
+        `missing required token "${token}" in search-enrich notes of ${testInfraPath} (live contract in ${source})`
+      );
+      hadFailure = true;
+    }
+  }
+
+  const claimsSection =
+    extractMarkdownSection(
+      testInfraDoc,
+      /^# The copy claims reviewer\b/m,
+      /^# The 2026-09-04 research brief/m
+    ) || "";
+  const requiredClaimsTokens = [
+    { token: "LLM_PROVIDER", source: claimsWorkflowPath },
+    { token: llmProvider, source: claimsWorkflowPath },
+    { token: primarySecret, source: claimsWorkflowPath },
+    { token: fallbackSecret, source: claimsWorkflowPath },
+    { token: "$SUMMARY_JSON", source: claimsWorkflowPath }
+  ];
+  for (const { token, source } of requiredClaimsTokens) {
+    if (!claimsSection.includes(token)) {
+      fail(
+        `Deploy and CI docs parity (${source} -> ${testInfraPath})`,
+        `missing required token "${token}" in claims-review section of ${testInfraPath} (live contract in ${source})`
+      );
+      hadFailure = true;
+    }
+  }
+  if (/review step is[\s\S]{0,20}\|\|\s*true/i.test(claimsSection)) {
+    fail(
+      `Deploy and CI docs parity (${claimsWorkflowPath} -> ${testInfraPath})`,
+      `stale contradictory phrase "review step is || true" in ${testInfraPath} contradicts strict exit guard in ${claimsWorkflowPath}`
+    );
+    hadFailure = true;
+  }
+
+  const finalVerifySection =
+    extractMarkdownSection(
+      testInfraDoc,
+      /^6\.\s+\*\*Verify the deploy actually served that commit\*\*/m,
+      null
+    ) || "";
+  const requiredFinalDeployTokens = [
+    { token: "deploy.yml", source: deployWorkflowPath },
+    { token: "search-enrich.yml", source: searchEnrichWorkflowPath },
+    { token: "cms-publish.yml", source: deployWorkflowPath },
+    { token: "scripts/deploy-site.js", source: deployWorkflowPath }
+  ];
+  for (const { token, source } of requiredFinalDeployTokens) {
+    if (!finalVerifySection.includes(token)) {
+      fail(
+        `Deploy and CI docs parity (${source} -> ${testInfraPath})`,
+        `missing required token "${token}" in final deploy verification step of ${testInfraPath} (live contract in ${source})`
+      );
+      hadFailure = true;
+    }
+  }
+
+  // --- Doc 4: AGENTS.md (Step 11 HEAVY_FIRST parallel pool vs FIXED_GATES) ---
+  const npmTestRowMatch = /^\|\s*11\s*\|\s*`npm run test`[^\n]*$/m.exec(agentsDoc);
+  const npmTestRow = npmTestRowMatch ? npmTestRowMatch[0] : "";
+  const parallelHeavySuites = ["express-checkout.test.js", "build-site-data.test.js"].filter(
+    (s) => heavyFirst.includes(s) && !fixedGates.includes(s)
+  );
+  if (parallelHeavySuites.length > 0) {
+    if (!npmTestRow.includes("HEAVY_FIRST")) {
+      fail(
+        `Deploy and CI docs parity (${runUnitPath} -> ${agentsPath})`,
+        `missing required token "HEAVY_FIRST" in Step 11 (npm run test) row of ${agentsPath} (live pool in ${runUnitPath})`
+      );
+      hadFailure = true;
+    }
+    for (const suite of parallelHeavySuites) {
+      if (!npmTestRow.includes(suite)) {
+        fail(
+          `Deploy and CI docs parity (${runUnitPath} -> ${agentsPath})`,
+          `missing required HEAVY_FIRST suite "${suite}" in Step 11 (npm run test) row of ${agentsPath} (live pool in ${runUnitPath})`
+        );
+        hadFailure = true;
+      }
+      const isolatedRe = new RegExp(`isolated\\s+\`?${suite.replace(/\./g, "\\.")}\`?`, "i");
+      if (isolatedRe.test(npmTestRow)) {
+        fail(
+          `Deploy and CI docs parity (${runUnitPath} -> ${agentsPath})`,
+          `stale phrase "isolated ${suite}" in Step 11 (npm run test) row of ${agentsPath} contradicts parallel HEAVY_FIRST pool in ${runUnitPath}`
+        );
+        hadFailure = true;
+      }
+    }
+  }
+
+  // --- Doc 5: docs/TODO.md (Event Rollover Deploy (Dormant) matches daily-build-hook.yml) ---
+  if (!todoDoc.includes(dailyHookName)) {
+    fail(
+      `Deploy and CI docs parity (${dailyHookWorkflowPath} -> ${todoPath})`,
+      `missing required workflow name "${dailyHookName}" in ${todoPath} (live name in ${dailyHookWorkflowPath})`
+    );
+    hadFailure = true;
+  }
+  const retiredDailyHookName = "Event Rollover Build Hook (Dormant)";
+  if (dailyHookName !== retiredDailyHookName && todoDoc.includes(retiredDailyHookName)) {
+    fail(
+      `Deploy and CI docs parity (${dailyHookWorkflowPath} -> ${todoPath})`,
+      `stale workflow name "${retiredDailyHookName}" in ${todoPath} contradicts "${dailyHookName}" in ${dailyHookWorkflowPath}`
+    );
+    hadFailure = true;
+  }
+
+  if (!hadFailure) {
+    ok(
+      `Deploy and CI docs parity: ${workersReadmePath}, ${setupGuidePath}, ${testInfraPath}, ${agentsPath}, and ${todoPath} match ${deployWorkflowPath} (${qaWorkflowName}, ${wranglerAction}), ${claimsWorkflowPath} (${llmProvider}/${primarySecret}), ${searchEnrichWorkflowPath}, ${dailyHookWorkflowPath} ("${dailyHookName}"), and ${runUnitPath} (HEAVY_FIRST/${fixedGates.length} FIXED_GATES)`
+    );
+  }
+}
+
+/**
+ * Runs all thirty-nine zero-dependency code-to-documentation parity checks.
  *
  * @param {string} root
  * @param {{ ok: Function, fail: Function }} reporters
@@ -9242,6 +10353,8 @@ function runDocParityChecks(root, reporters) {
   checkCheckoutModuleAttributionParity(root, reporters);
   checkLazyModuleDocsParity(root, reporters);
   checkTestAndCiRunnerDocsParity(root, reporters);
+  checkGuidesContractParity(root, reporters);
+  checkDeployAndCiDocsParity(root, reporters);
   // workers/wrangler.toml.example was retired in favor of single-source
   // workers/wrangler.toml + repo-hygiene's runWorkerConfigHygiene check.
 }
@@ -9288,5 +10401,7 @@ module.exports = {
   checkCheckoutModuleAttributionParity,
   checkLazyModuleDocsParity,
   checkTestAndCiRunnerDocsParity,
+  checkGuidesContractParity,
+  checkDeployAndCiDocsParity,
   runDocParityChecks
 };

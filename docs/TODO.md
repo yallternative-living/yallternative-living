@@ -23,6 +23,6 @@
       - cron: "0 9 * * *" # 09:00 UTC = 5:00 AM EDT / 4:00 AM EST daily
     ```
 - [ ] **Step 4: Test Execution**
-  - In GitHub Actions: go to **Event Rollover Build Hook (Dormant)**.
+  - In GitHub Actions: go to **Event Rollover Deploy (Dormant)**.
   - Click **Run workflow** with `dry_run: true` to test the rollover detector without deploying.
   - If an event is expired and you want to run a real deploy (`node scripts/deploy-site.js --build-only` + `cloudflare/wrangler-action`), run with `dry_run: false`.

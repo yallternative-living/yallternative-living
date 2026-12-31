@@ -930,6 +930,9 @@
     padding: 6px 0;
     gap: 10px;
   }
+  .yl-cart-roster {
+    padding-bottom: 12px;
+  }
   .yl-cart-thumb {
     width: 52px;
     height: 52px;
@@ -1005,6 +1008,7 @@
   .yl-cart-foot-dock > .yl-cart-checkout {
     grid-area: checkout;
     min-height: 44px;
+    padding-inline: 14px;
   }
   .yl-cart-foot-dock > .yl-cart-trust-badges {
     display: none;

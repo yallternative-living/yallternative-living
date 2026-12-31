@@ -92,7 +92,7 @@ Records**), confirming zero missing mail or verification records:
    on `yallternative-checkout`), and verifies live `_version.txt`, `sw.js`
    `CACHE_NAME`, minified `styles.css`, and `/api/health`.
 
-**E. Enable automatic storefront deploys in GitHub Actions (`/admin` & search enrichment)**
+**E. Enable automatic production deploys in GitHub Actions (`main`, `/admin` & search enrichment)**
 
 1. In the **Y'allternative Living** Cloudflare account, create an API token
    with **Workers Scripts: Edit** permission and copy the Account ID.
@@ -100,16 +100,19 @@ Records**), confirming zero missing mail or verification records:
    `main-publish` environment), add:
    - `CLOUDFLARE_API_TOKEN`
    - `CLOUDFLARE_ACCOUNT_ID`
-   Once set, `.github/workflows/deploy.yml` automatically deploys verified
-   `main` commits after `QA checks` passes (deploying `yallternative-checkout`
-   before `yallternative-site` when `workers/` changed),
-   `.github/workflows/cms-publish.yml` automatically builds `dist/`
-   and deploys Savanna's batched `/admin` saves, and
-   `.github/workflows/search-enrich.yml` automatically builds `dist/` and
-   deploys updated search vocabulary and `sw.js` after pushing enrichment
-   commits to `main`, all via `cloudflare/wrangler-action`
-   (`wranglerVersion: "4.177.0"`). If absent, workflows emit a warning and
-   skip deployment cleanly.
+   Once set:
+   - `.github/workflows/deploy.yml` automatically deploys verified `main` commits
+     after `QA checks` passes (`yallternative-checkout` before
+     `yallternative-site` when `workers/` changed, `yallternative-site`, and
+     `yallternative-cms-auth` when `cms-auth/` changed).
+   - `.github/workflows/cms-publish.yml` automatically builds `dist/` and deploys
+     Savanna's batched `/admin` saves.
+   - `.github/workflows/search-enrich.yml` automatically builds `dist/` and
+     deploys updated search vocabulary and `sw.js` after pushing enrichment
+     commits to `main`.
+   All three workflows deploy via `cloudflare/wrangler-action`
+   (`wranglerVersion: "4.177.0"`). If either secret is absent, they emit a
+   warning and skip deployment cleanly.
 
 **F. Retire Netlify & tidy git auto-deploys**
 

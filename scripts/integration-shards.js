@@ -146,6 +146,7 @@ const SUITE_SECONDS = {
   "medical-query-router.browser.test.js": 14,
   "referrals-ui.browser.test.js": 14,
   "challenger-r2-r5-adversarial.browser.test.js": 12,
+  "events-card-layout.browser.test.js": 12,
   "events-market-alert.browser.test.js": 12,
   "minified-build.browser.test.js": 12,
   "announcement-bar-crowding.browser.test.js": 10,
@@ -169,6 +170,7 @@ const SUITE_SECONDS = {
   "hidden-attribute-safeguard.browser.test.js": 8,
   "quote-card-layout.browser.test.js": 8,
   "lazy-chunk-resilience.browser.test.js": 12,
+  "landscape-button-wrap.browser.test.js": 15,
   "challenger-m4-stress.browser.test.js": 3,
   "faq-filter.browser.test.js": 3
 };

@@ -6,10 +6,12 @@ and the link-tagging convention for Instagram, Etsy and market QR codes.
 Umami Cloud, website id `a134e5d8-e8e5-4a8e-90e9-c21e9dba5acb`, free **Hobby**
 plan. The id lives in two places on purpose:
 
-- the CMS (`/admin` → Site Settings → `umamiWebsiteId`, i.e.
-  `assets/data/content.json` → `site.umamiWebsiteId`), this is what puts the
-  tracker on every page. Clearing it removes the tracker on the next
-  `npm run build-data`: nothing loads and nothing is counted.
+- the repository configuration (`assets/data/content.json` →
+  `site.umamiWebsiteId`; `umamiWebsiteId` is declared `widget: hidden` in
+  `admin/config.yml`, so it is hidden in `/admin` rather than editable in the
+  Site Settings UI), this is what puts the tracker on every page. Clearing it
+  removes the tracker on the next `npm run build-data`: nothing loads and
+  nothing is counted.
 - `UMAMI_WEBSITE_ID` in `workers/wrangler.toml`, this is what lets the Stripe
   webhook book revenue. The Worker has no filesystem and cannot read the CMS.
 
@@ -73,9 +75,9 @@ the edge (`cf: { cacheTtl: 3600, cacheEverything: true }`) and serves it with
 
 `sw.js` has an explicit skip for `/porch-light/`: the script ends in `.js`, and
 the service worker's network-first branch would otherwise revalidate it with
-`cache: "no-cache"` on **every** page load, bypassing fresh 24-hour disk-cache
-hits, and then keep a third-party script in this site's own cache across
-deploys. A test pins the skip.
+`cache: "no-cache"` on **every** page load, bypassing fresh 1-hour (`max-age=3600`)
+disk-cache hits, and then keep a third-party script in this site's own cache
+across deploys. A test pins the skip.
 
 ### Do Not Track and Global Privacy Control are not honoured
 
@@ -484,12 +486,15 @@ Two routes means two ways for it to go quiet, and one of them is silent.
    `api-gateway-eu.umami.dev`, then `api-gateway.umami.dev`, now
    `gateway.umami.is` (umami-software/umami discussion #2719; still
    undocumented). Re-read the host literal out of
-   `https://cloud.umami.is/script.js`, then update **both**
-   `UMAMI_SEND_ORIGIN`/`UMAMI_SEND_URL` in `scripts/lib/analytics-proxy.js` and
-   `site-worker/index.js`, then re-run `npm run build-security-headers` and
-   `npm run deploy`. A move breaks the direct route with
-   a visible CSP violation **and** the fallback route silently, on the Worker's
-   side of the hop, where nothing reaches the browser console.
+   `https://cloud.umami.is/script.js`, then update all **three** files:
+   `UMAMI_SEND_ORIGIN`/`UMAMI_SEND_URL` in `scripts/lib/analytics-proxy.js`,
+   `UMAMI_SEND_URL` in `site-worker/index.js`, and `UMAMI_SEND_URL` in
+   `workers/routes/analytics.js` (which sends server-side `Order Paid` revenue
+   events), then re-run `npm run build-security-headers` and
+   `npm run deploy:worker` (so both the storefront and checkout Worker update).
+   A move breaks the direct route with a visible CSP violation, **and** breaks
+   both the fallback route and server-side `Order Paid` revenue reporting
+   silently on the Workers' side, where nothing reaches the browser console.
 
 4. **Is `/porch-light/api/send` still a 200?** Only reachable by testing the
    fallback deliberately (§4 step 5). A 404 means `/porch-light/*` is not
