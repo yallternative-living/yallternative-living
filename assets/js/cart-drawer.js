@@ -30,6 +30,7 @@
   } = utils;
   var a11y = root.YL_A11y || cjsReq("./modules/a11y-focus-live.js");
   var drawerA11y = () => root.YL_A11yDrawer || cjsReq("./modules/a11y-drawer.js");
+  var getCompMod = () => root.YL_CART_COMPOSITE || cjsReq("./cart-composite.js");
   var dispatch = root.YL_DISPATCH || cjsReq("./dispatch.js") || {};
 
   var promoCodePromptFor = (s) =>
@@ -312,6 +313,7 @@
         else if (action === "deliver-now") ctx.setGiftDeliverOn(key, "");
         else if (action === "remove") ctx.removeLine(key);
         else if (action === "save") ctx.saveForLater(key);
+        else if (action === "edit-box") getCompMod()?.openEditBox?.(key, root, closeDrawer);
         else if (action === "undo") ctx.undoRemove();
         else if (action === "decline-free-gift" || action === "restore-free-gift") {
           var dec = action === "decline-free-gift";
@@ -329,6 +331,12 @@
         var closestAct = (a) => e.target?.closest?.('[data-cart-action="' + a + '"]');
         var el = closestAct("variant");
         if (el) return ctx.changeVariant(el.getAttribute("data-key"), el.value);
+        if ((el = closestAct("composite-variant")))
+          return ctx.changeCompositeVariant(
+            el.getAttribute("data-key"),
+            el.getAttribute("data-member-id"),
+            el.value
+          );
         if ((el = closestAct("deliver-date")))
           return ctx.setGiftDeliverOn(el.getAttribute("data-key"), el.value);
         if ((el = closestAct("recipient-email")))
@@ -384,14 +392,21 @@
 
     var lineControl = (key, action) =>
       drawerA11y()?.findActionControl?.(itemsEl, key, action) || null;
-    var restoreLineFocus = (key, action) =>
-      !!drawerA11y()?.restoreActionFocus?.(itemsEl, key, action, {
-        variant: ["variant", "inc", "dec", "remove"],
-        "deliver-date": ["deliver-date", "deliver-now", "remove"],
-        "recipient-email": ["recipient-email", "deliver-date", "remove"],
-        inc: ["inc", "dec", "remove"],
-        dec: ["dec", "inc", "remove"]
-      });
+    var restoreLineFocus = (key, action, memberId) =>
+      !!drawerA11y()?.restoreActionFocus?.(
+        itemsEl,
+        key,
+        action,
+        {
+          variant: ["variant", "inc", "dec", "remove"],
+          "composite-variant": ["composite-variant", "inc", "dec", "remove"],
+          "deliver-date": ["deliver-date", "deliver-now", "remove"],
+          "recipient-email": ["recipient-email", "deliver-date", "remove"],
+          inc: ["inc", "dec", "remove"],
+          dec: ["dec", "inc", "remove"]
+        },
+        memberId
+      );
 
     /* The .yl-cart-line a key belongs to. */
 
@@ -860,25 +875,14 @@
            lists its contents (live audit M9) -- the box used to read only
            "Build-Your-Own Box (3 items)", with the picker already reset, so
            there was no way to check what you had chosen. */
-          var lineContents = "";
           var lineBundleChoices = ctx.normalizeBundleVariants(it.bundleVariants);
-          if (it.id === "custom-box" && isArr(it.boxProductIds)) {
-            // Each product in the box, with the scent/size picked for it.
-            lineContents = it.boxProductIds
-              .map((pid) => {
-                var boxed = catalogEntry(pid);
-                var picked = lineBundleChoices ? lineBundleChoices[pid] : "";
-                return (boxed ? boxed.name : pid) + (picked ? " (" + picked + ")" : "");
-              })
-              .join(" · ");
-          } else if (lineBundleChoices) {
-            lineContents = Object.keys(lineBundleChoices)
-              .map((pid) => {
-                var member = catalogEntry(pid);
-                return (member ? member.name : pid) + ": " + lineBundleChoices[pid];
-              })
-              .join(" · ");
-          }
+          var comp = getCompMod()?.renderCompositeParts?.(it, key, {
+            ctx,
+            escapeHtml,
+            formatDelta,
+            tr
+          }) || { lineContents: "", compositeHTML: "", editBoxBtnHTML: "", bundleHref: "" };
+          var { lineContents, compositeHTML, editBoxBtnHTML, renderOpts } = comp;
           var activeRule = ctx.getActiveRuleForItem(it, state.items);
           var isDiscounted = !!activeRule;
           var baseUnitPrice =
@@ -922,10 +926,11 @@
               : "";
 
           var prod = catalogEntry(it.id);
-          var productHref = "";
+          var productHref = comp.bundleHref || "";
           if (it.id && String(it.id).startsWith(TICKET_ID_PREFIX)) {
             productHref = "/events.html";
           } else if (
+            !productHref &&
             it.id &&
             it.id !== "custom-box" &&
             !String(it.id).startsWith("bundle-") &&
@@ -950,7 +955,6 @@
               : null;
           var variantHTML = "";
           if (variantOpts) {
-            var soldOutTxt = tr("shop.soldOut", "Sold out");
             var vName = prod.variants.name || "Variant";
             var vAria = tr(
               "tpl.variantFor",
@@ -963,23 +967,7 @@
               '" aria-label="' +
               escapeHtml(vAria) +
               '">' +
-              variantOpts
-                .map((opt) => {
-                  var so = ctx.isOptionSoldOut(opt);
-                  var label =
-                    opt.label + formatDelta(opt.priceDelta) + (so ? " (" + soldOutTxt + ")" : "");
-                  return (
-                    '<option value="' +
-                    escapeHtml(opt.label) +
-                    '"' +
-                    (opt.label === it.variantLabel ? " selected" : "") +
-                    (so ? " disabled" : "") +
-                    ">" +
-                    escapeHtml(label) +
-                    "</option>"
-                  );
-                })
-                .join("") +
+              (renderOpts ? renderOpts(variantOpts, it.variantLabel) : "") +
               "</select></span>";
           } else if (variantText) {
             variantHTML =
@@ -1036,6 +1024,7 @@
                 escapeHtml(lineContents) +
                 "</span>"
               : "") +
+            compositeHTML +
             (recipientText || "") +
             deliverHTML +
             (isDiscounted
@@ -1074,6 +1063,7 @@
             "</div>" +
             "</div>" +
             saveBtnHTML +
+            editBoxBtnHTML +
             "</div>" +
             "</div>"
           );

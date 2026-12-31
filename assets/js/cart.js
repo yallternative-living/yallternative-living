@@ -191,12 +191,11 @@
     return { choices: normalizeBundleVariants(out), missing, members };
   };
 
-  var catalogBundle = (id) => {
+  var catalogBundle = (id, catalog) => {
     var s = String(id || "");
     var bare = s.startsWith("bundle-") ? s.slice(7) : s;
-    return (
-      (isArr(getCatalog()?.bundles) ? getCatalog().bundles : []).find((b) => b?.id === bare) || null
-    );
+    var cat = catalog || getCatalog();
+    return (isArr(cat?.bundles) ? cat.bundles : []).find((b) => b?.id === bare) || null;
   };
 
   var bundleLinePrice = (bundle, bundleVariants, catalog) => {
@@ -217,6 +216,30 @@
     }
     return bundlePriceDollars(bundle, baseSum, deltaSum);
   };
+
+  var getCompMod = () => root.YL_CART_COMPOSITE || cjsReq("./cart-composite.js");
+  var compDeps = () => ({
+    getCatalog,
+    getCartProductMap,
+    normalizeBundleVariants,
+    catalogBundle,
+    catalogEntry,
+    boxChoiceMembers,
+    bundleVariantMembersFor,
+    bundleLinePrice,
+    resolveBoxChoices,
+    isOptionSoldOut,
+    lineKey,
+    findLineIndex,
+    roomFor,
+    clampQty
+  });
+
+  var customBoxLinePrice = (productIds, bundleVariants, catalog) =>
+    getCompMod()?.customBoxLinePrice?.(productIds, bundleVariants, compDeps(), catalog) ?? 0;
+
+  var compositeVariantMembersFor = (item, catalog) =>
+    getCompMod()?.compositeVariantMembersFor?.(item, compDeps(), catalog) || [];
 
   /* A bundle's price is either set outright (`price`) or worked out as a
    percentage off the sum of its parts (`discountPercent`, the older form
@@ -400,8 +423,8 @@
     });
   };
 
-  var catalogEntry = (id) => {
-    var list = getCatalog()?.products;
+  var catalogEntry = (id, catalog) => {
+    var list = (catalog || getCatalog())?.products;
     return isArr(list) ? list.find((p) => p && p.id === id) || null : null;
   };
 
@@ -433,15 +456,15 @@
      so the drawer quoted 13 sets of a kit whose shea butter had 4 on the
      shelf while the Worker quietly sold 4 (2026-12 audit). Returns
      [{key, stock, per}] for a set or box line, null for any other line. */
-  var compositeMembers = (item) => {
+  var compositeMembers = (item, catalog) => {
     if (!item || item.id === GIFT_CARD_ID) return null;
     var ids =
       item.id === "custom-box"
         ? isArr(item.boxProductIds)
           ? item.boxProductIds
           : []
-        : !catalogEntry(item.id)
-          ? catalogBundle(item.id)?.productIds || null
+        : !catalogEntry(item.id, catalog)
+          ? catalogBundle(item.id, catalog)?.productIds || null
           : null;
     if (!isArr(ids)) return null;
     var picked =
@@ -449,7 +472,7 @@
     var byKey = {};
     var out = [];
     ids.forEach((rawId) => {
-      var p = catalogEntry(String(rawId));
+      var p = catalogEntry(String(rawId), catalog);
       if (!p) return;
       var key = null;
       var stock = null;
@@ -476,12 +499,12 @@
   };
 
   /* Units of shelf `shelf` the lines of `list` hold, leaving out line `skip`. */
-  var unitsOnShelf = (list, shelf, skip) => {
+  var unitsOnShelf = (list, shelf, skip, catalog) => {
     var units = 0;
     for (var line of list) {
       if (!line || lineKey(line) === skip) continue;
       var qty = parseInt(line.qty, 10) || 0;
-      var members = compositeMembers(line);
+      var members = compositeMembers(line, catalog);
       if (members) {
         for (var m of members) if (m.key === shelf) units += qty * m.per;
       } else if (sharesStockAcrossLines(line) && stockKeyOf(line) === shelf) {
@@ -491,13 +514,16 @@
     return units;
   };
 
-  var roomFor = (list, item, cap) => {
+  var roomFor = (list, item, cap, catalog) => {
     var key = lineKey(item);
-    var members = compositeMembers(item);
+    var members = compositeMembers(item, catalog);
     if (members) {
       var room = null;
       for (var m of members) {
-        var sets = Math.max(0, Math.floor((m.stock - unitsOnShelf(list, m.key, key)) / m.per));
+        var sets = Math.max(
+          0,
+          Math.floor((m.stock - unitsOnShelf(list, m.key, key, catalog)) / m.per)
+        );
         room = room === null ? sets : Math.min(room, sets);
       }
       return room;
@@ -505,7 +531,7 @@
     if (item?.stockKey && cap === 0) return 0;
     if (!(cap > 0)) return null;
     return sharesStockAcrossLines(item)
-      ? Math.max(0, cap - unitsOnShelf(list, stockKeyOf(item), key))
+      ? Math.max(0, cap - unitsOnShelf(list, stockKeyOf(item), key, catalog))
       : cap;
   };
 
@@ -610,6 +636,40 @@
     }
     if (room !== null && room > 0) updated.qty = clampQty(updated.qty, room);
     return { items: list, item: updated, key: nextKey, changed: true };
+  };
+
+  var changeCompositeVariantInList = (items, key, memberId, nextLabel, catalog) =>
+    getCompMod()?.changeCompositeVariantInList?.(
+      items,
+      key,
+      memberId,
+      nextLabel,
+      compDeps(),
+      catalog
+    ) || { items: (items || []).slice(), item: null, key, changed: false };
+
+  var replaceCustomBoxInList = (items, oldKey, nextBox, catalog) =>
+    getCompMod()?.replaceCustomBoxInList?.(items, oldKey, nextBox, compDeps(), catalog) || {
+      items: (items || []).slice(),
+      item: null,
+      key: oldKey,
+      changed: false
+    };
+
+  var cartSignatureOf = (items, giftWrap) => {
+    return (
+      (items || [])
+        .map((it) =>
+          [
+            it.id,
+            it.variantLabel || "",
+            it.qty,
+            (it.boxProductIds || []).join("+"),
+            bundleVariantKey(it.bundleVariants)
+          ].join(":")
+        )
+        .join("|") + (giftWrap ? "|gw" : "")
+    );
   };
 
   // The exact payload shape workers/checkout.js validates. Gift-card lines
@@ -919,6 +979,8 @@
       boxChoiceMembers,
       resolveBoxChoices,
       bundleLinePrice,
+      customBoxLinePrice,
+      compositeVariantMembersFor,
       deltaForLabel,
       clampQty,
       startQtyFromAttr,
@@ -928,6 +990,9 @@
       totalCount,
       addToList,
       changeVariantInList,
+      changeCompositeVariantInList,
+      replaceCustomBoxInList,
+      cartSignature: cartSignatureOf,
       setGiftDeliverInList,
       setGiftRecipientInList,
       invalidGiftDeliver,
@@ -1523,6 +1588,7 @@
     catalogBundle,
     getCatalog,
     normalizeBundleVariants,
+    boxChoiceMembers,
     normalizePromoCode,
     promoDiscountFor,
     getShippingMilestones,
@@ -1551,6 +1617,7 @@
     trackPromoRejected,
     changeQty,
     changeVariant,
+    changeCompositeVariant,
     setGiftDeliverOn,
     setGiftRecipientEmail,
     saveForLater,
@@ -1592,10 +1659,20 @@
         ? Promise.resolve(existing)
         : ensureEventsLoaded().then(() => existing);
     }
+    var hasComp = state.items.some(
+      (it) => it?.id === "custom-box" || (!catalogEntry(it?.id) && catalogBundle(it?.id))
+    );
+    var compP = loadModule("cart-composite", "YL_CART_COMPOSITE")
+      .then((m) => {
+        if (m && !hasComp && isDrawerOpen()) render();
+        return m;
+      })
+      .catch(() => null);
     return Promise.all([
       loadModule("cart-drawer", "YL_CART_DRAWER"),
       loadModule("modules/a11y-drawer", "YL_A11yDrawer"),
       loadModule("cart-milestones", "YL_CART_MILESTONES").catch(() => null),
+      hasComp ? compP : Promise.resolve(null),
       ensureEventsLoaded()
     ]).then((mods) => bindDrawer(mods[0]));
   };
@@ -1604,7 +1681,8 @@
   var focusQuietly = (el) => !!a11y?.focusQuietly?.(el);
   var restoreFooterFocus = (sel) => !!drawerCtrl?.restoreFooterFocus?.(sel);
   var lineControl = (key, action) => drawerCtrl?.lineControl?.(key, action) || null;
-  var restoreLineFocus = (key, action) => !!drawerCtrl?.restoreLineFocus?.(key, action);
+  var restoreLineFocus = (key, action, memberId) =>
+    !!drawerCtrl?.restoreLineFocus?.(key, action, memberId);
   var focusIsIn = (sel) => (a11y?.focusIsIn ? a11y.focusIsIn(sel) : true);
   var revealInDrawer = (el) => a11y?.scrollIntoViewRespectingMotion?.(el);
   var syncDockHeight = () => drawerCtrl?.syncDockHeight?.();
@@ -1903,6 +1981,34 @@
       )
     );
     applyPendingPromo();
+  };
+
+  var compositeSuffix = (res) =>
+    (res.merged ? ", merged with matching item" : "") +
+    (res.stockCapped ? ", quantity adjusted to available stock" : "") +
+    ", estimated total " +
+    money(cartTotals().estimatedTotal);
+
+  var changeCompositeVariant = (key, memberId, nextLabel) => {
+    var res = changeCompositeVariantInList(state.items, key, memberId, nextLabel);
+    if (!res.changed) {
+      render();
+      if (res.stockCapped) announce(tr("cart.maxReached", "That's all we have of this one."));
+      restoreLineFocus(key, "composite-variant", memberId);
+      return false;
+    }
+    state.items = res.items;
+    save();
+    render();
+    restoreLineFocus(res.key, "composite-variant", memberId);
+    announce(
+      (catalogEntry(memberId)?.name || res.item.name) +
+        " updated to " +
+        nextLabel +
+        compositeSuffix(res)
+    );
+    applyPendingPromo();
+    return true;
   };
 
   var updateGiftField = (fn, key, val, act, fallback) => {
@@ -2536,15 +2642,7 @@
      request only confirms (or, past a minimum or an expiry, withdraws) it. */
   var promoCartSig = null;
   var promoRevalidateTimer = null;
-  var cartSignature = (items) => {
-    return (
-      (items || [])
-        .map((it) =>
-          [it.id, it.variantLabel || "", it.qty, (it.boxProductIds || []).join("+")].join(":")
-        )
-        .join("|") + (state.isGiftOrder && state.giftWrap ? "|gw" : "")
-    );
-  };
+  var cartSignature = (items) => cartSignatureOf(items, state.isGiftOrder && state.giftWrap);
   var schedulePromoRevalidate = () => {
     var sig = cartSignature(state.items);
     if (promoCartSig === null) {
@@ -2854,6 +2952,21 @@
     return true;
   };
 
+  var replaceCustomBox = (oldKey, nextBox) => {
+    var res = replaceCustomBoxInList(state.items, oldKey, nextBox);
+    if (!res.changed) {
+      if (res.stockCapped) showNotice(tr("cart.maxReached", "That's all we have of this one."));
+      return false;
+    }
+    state.items = res.items;
+    save();
+    updateBadges();
+    openDrawer();
+    announce("Custom box updated" + compositeSuffix(res) + ".");
+    applyPendingPromo();
+    return true;
+  };
+
   var stripQueryParams = (params, keys) => {
     try {
       if (!root?.history?.replaceState) return;
@@ -2976,6 +3089,8 @@
     addItem: addItem,
     addItems: addItems,
     addCustomBox: addCustomBox,
+    replaceCustomBox: replaceCustomBox,
+    lineKey: lineKey,
     refreshStock: refreshStock,
     buyNow: buyNow,
     buildBuyNowPayload: (item, opts) => getCheckoutMod()?.buildBuyNowPayload?.(item, opts) ?? null,

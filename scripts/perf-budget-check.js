@@ -67,6 +67,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/modules/a11y-drawer.js": 2.3,
   "assets/js/modules/a11y-forms.js": 1.3,
   "assets/js/cart-milestones.js": 2,
+  "assets/js/cart-composite.js": 2.8,
   "assets/js/products-details-data.js": 2.5,
   "assets/js/events-data.js": 3.5,
   "assets/js/search-data.js": 22,

@@ -576,6 +576,48 @@
   outline-offset: 2px;
   border-radius: 4px;
 }
+.yl-cart-edit-box-btn {
+  color: var(--whiskey);
+  text-decoration-color: oklch(from var(--whiskey) l c h / 0.65);
+}
+.yl-cart-edit-box-btn:hover {
+  text-decoration-color: var(--whiskey);
+}
+.yl-cart-composite-variants {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+.yl-cart-composite-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 6px 2px 10px;
+  background: var(--ink-3);
+  border: 1px solid var(--control-border);
+  border-radius: var(--radius-sm);
+}
+.yl-cart-composite-label {
+  font-size: 0.76rem;
+  color: var(--paper-dim);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.yl-cart-composite-row .yl-select-wrap {
+  flex: 0 0 auto;
+  max-width: 68%;
+}
+.yl-cart-composite-select {
+  margin-top: 0;
+  border: none;
+  background-color: transparent;
+  padding: 4px 26px 4px 6px;
+  text-align: right;
+}
 .yl-cart-actions-row {
   display: flex;
   align-items: center;

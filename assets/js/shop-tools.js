@@ -56,12 +56,14 @@
          with no scent, so fulfilment had to guess). Every catalog option is
          eligible; its priceDelta is folded into the box subtotal before the
          box discount, matching cart.js and workers/checkout.js. */
-      var boxOptions = (p) =>
+      var allProds = data.products || [],
+        BOX_HASH = "#custom-box-section",
+        boxOptions = (p) =>
           (p?.variants?.options || []).filter((o) => o?.label && typeof o.label == "string"),
         boxOpenOptions = (p) => boxOptions(p).filter((o) => !o.soldOut),
         hasVariants = (p) => !!(isArr(p?.variants?.options) && p.variants.options.length),
         eligibleNow = () =>
-          (data.products || []).filter(
+          allProds.filter(
             (p) =>
               !p.comingSoon &&
               p.inStock !== false &&
@@ -80,22 +82,23 @@
       var chosen = [];
       // productId -> the option label picked for it (scent, blend or size).
       var choices = {};
+      var editingKey = null;
+      var editNotice = "";
+      var EDIT_BOX_KEY = "yl-edit-box-key";
       var eligibleMap = new Map(eligible.map((x) => [x.id, x]));
 
-      var loc = window.location || {};
-      var sid = loc.search && new URLSearchParams(loc.search).get("box");
-      var sidSoldOutName = "";
-      var sidSoldOutMsg = (name) =>
-        name +
-        " is currently sold out and couldn\u2019t be preselected. Pick from the in-stock items below.";
-      var updateSidNotice = () => {
-        if (!sid || eligibleMap.has(sid)) {
-          sidSoldOutName = "";
-          return;
-        }
-        var preProd = (data.products || []).find((p) => p && p.id === sid);
-        sidSoldOutName = preProd ? preProd.name : "";
-      };
+      var loc = window.location || {},
+        urlParams = loc.search ? new URLSearchParams(loc.search) : null,
+        sid = urlParams?.get("box"),
+        editFlag = Boolean(urlParams?.get("editBox")),
+        sidSoldOutName = "",
+        sidSoldOutMsg = (name) =>
+          name +
+          " is currently sold out and couldn\u2019t be preselected. Pick from the in-stock items below.",
+        updateSidNotice = () => {
+          sidSoldOutName =
+            sid && !eligibleMap.has(sid) ? allProds.find((p) => p?.id === sid)?.name || "" : "";
+        };
       if (sid && eligibleMap.has(sid)) chosen.push(sid);
       updateSidNotice();
 
@@ -310,11 +313,11 @@
           '<div class="custom-box-tracker" role="group" aria-label="Box progress">' +
           trackerHtml +
           "</div>" +
-          (sidSoldOutName
+          (editNotice || sidSoldOutName
             ? '<p class="bundle-variant-error custom-box-notice" role="alert"' +
-              tpl("tpl.boxSoldOut", { product: sidSoldOutName }) +
+              (editNotice ? "" : tpl("tpl.boxSoldOut", { product: sidSoldOutName })) +
               ">" +
-              attrEsc(sidSoldOutMsg(sidSoldOutName)) +
+              attrEsc(editNotice || sidSoldOutMsg(sidSoldOutName)) +
               "</p>"
             : "") +
           "</div>" +
@@ -382,11 +385,18 @@
           summaryHTML() +
           "</p>" +
           "</div>" +
+          '<div class="custom-box-foot-actions">' +
+          (editingKey
+            ? '<button type="button" class="btn btn-outline custom-box-cancel-btn" id="customBoxCancel">Cancel edit</button>'
+            : "") +
           '<button type="button" class="btn btn-primary custom-box-btn' +
           (ready ? " is-ready" : "") +
           '" id="customBoxAdd"' +
           (ready ? "" : ' disabled aria-disabled="true"') +
-          '><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg> Add Box to Cart</button>' +
+          '><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2L3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4z"/><line x1="3" y1="6" x2="21" y2="6"/><path d="M16 10a4 4 0 0 1-8 0"/></svg> ' +
+          (editingKey ? "Update box in cart" : "Add Box to Cart") +
+          "</button>" +
+          "</div>" +
           "</div>";
         var tx = root && root.YL_TRANSLATOR;
         var activeLang = tx?.getCurrentLanguage?.();
@@ -422,8 +432,11 @@
         render();
         // Re-rendering blows away focus; put it back on the control just used.
         var again = qs(card, 'input[value="' + cssAttrEsc(id) + '"]');
-        again?.focus({ preventScroll: true });
+        focusNoScroll(again);
       });
+
+      var focusNoScroll = (el) => el?.focus?.({ preventScroll: true });
+      var scrollBox = () => section.scrollIntoView?.({ behavior: "instant" });
 
       var setMissingErr = (w) => {
         var err = qs(card, ".custom-box-choice-error");
@@ -437,10 +450,23 @@
         err.hidden = false;
       };
 
+      var resetBox = () => {
+        editingKey = null;
+        editNotice = "";
+        chosen = [];
+        choices = {};
+        render();
+      };
+
       card.addEventListener("click", (e) => {
+        if (e.target.closest("#customBoxCancel")) {
+          resetBox();
+          return focusNoScroll(qs(card, 'input[type="checkbox"]'));
+        }
         if (!e.target.closest("#customBoxAdd")) return;
         if (chosen.length < minItems || chosen.length > maxItems) return;
-        if (!window.YLCart?.addCustomBox) return;
+        var cart = window.YLCart;
+        if (!cart?.[editingKey ? "replaceCustomBox" : "addCustomBox"]) return;
         var waiting = missingChoice();
         if (waiting) {
           /* Refuse and say which pick is outstanding, as Add Set does. */
@@ -453,22 +479,22 @@
             g.classList.toggle("is-missing", !choices[g.getAttribute("data-product-id")]);
           });
           setMissingErr(waiting);
-          var target = err || grp;
-          target?.scrollIntoView?.({ block: "end" });
-          var firstRadio = grp && qs(grp, 'input[type="radio"]:not(:disabled)');
-          firstRadio?.focus({ preventScroll: true });
+          (err || grp)?.scrollIntoView?.({ block: "end" });
+          grp && focusNoScroll(qs(grp, 'input[type="radio"]:not(:disabled)'));
           return;
         }
-        var added = window.YLCart.addCustomBox({
+        var payload = {
           productIds: chosen.slice(),
           price: boxPrice(),
           count: chosen.length,
           choices: boxChoices()
-        });
-        if (added === false) return;
-        chosen = [];
-        choices = {};
-        render();
+        };
+        if (
+          (editingKey ? cart.replaceCustomBox(editingKey, payload) : cart.addCustomBox(payload)) !==
+          false
+        ) {
+          resetBox();
+        }
       });
 
       onLang?.(() => {
@@ -505,23 +531,81 @@
         var focused = card.contains(document.activeElement) ? document.activeElement.id : "";
         render();
         var again = focused && byId(focused);
-        if (again) again.focus({ preventScroll: true });
+        focusNoScroll(again);
       });
 
-      var isDeepLink = loc.hash === "#custom-box-section" || Boolean(sid);
-      if (isDeepLink) {
-        hydrateBox();
-        if (loc.hash === "#custom-box-section" && section.scrollIntoView) {
-          section.scrollIntoView({ behavior: "instant" });
-          requestAnimationFrame?.(() => section.scrollIntoView({ behavior: "instant" }));
+      var enterEditMode = (rawKey) => {
+        var cart = window.YLCart,
+          target =
+            rawKey &&
+            cart?.items?.().find((it) => it?.id === "custom-box" && cart.lineKey?.(it) === rawKey);
+        if (!target || !isArr(target.boxProductIds)) return false;
+        editingKey = rawKey;
+        chosen = [];
+        choices = {};
+        var unavailable = [],
+          bv = target.bundleVariants || {};
+        target.boxProductIds.forEach((rawId) => {
+          var pid = String(rawId),
+            p = eligibleMap.get(pid);
+          if (!p) {
+            unavailable.push(allProds.find((x) => x?.id === pid)?.name || pid);
+            return;
+          }
+          if (chosen.includes(pid) || chosen.length >= maxItems) return;
+          chosen.push(pid);
+          if (hasVariants(p) && bv[pid]) {
+            if (boxOpenOptions(p).some((o) => o.label === bv[pid])) choices[pid] = bv[pid];
+            else unavailable.push(p.name + " (" + bv[pid] + ")");
+          }
+        });
+        editNotice = unavailable.length
+          ? unavailable.join(", ") + " is currently unavailable. Pick a replacement below."
+          : "";
+        try {
+          sessionStorage.removeItem(EDIT_BOX_KEY);
+          if (editFlag) history?.replaceState?.(null, "", loc.pathname + loc.hash);
+        } catch {
+          /* ignore */
         }
-      } else {
+        rendered = true;
+        render();
+        cart.whenDrawerReady?.();
+        scrollBox();
+        focusNoScroll(qs(card, 'input[type="checkbox"]:checked'));
+        return true;
+      };
+
+      var pendingEditKey = "";
+      try {
+        pendingEditKey = sessionStorage.getItem(EDIT_BOX_KEY) || "";
+      } catch {
+        /* ignore */
+      }
+      var tryEdit = () => (editFlag || loc.hash === BOX_HASH) && enterEditMode(pendingEditKey);
+      var editedOnLoad = tryEdit();
+      if (!editedOnLoad && pendingEditKey && !window.YLCart) {
+        document.addEventListener?.("DOMContentLoaded", tryEdit, { once: true });
+      }
+
+      window.addEventListener?.("yl-edit-custom-box", (e) => {
+        if (e?.detail?.key) enterEditMode(e.detail.key);
+      });
+
+      var isDeepLink = loc.hash === BOX_HASH || Boolean(sid) || editFlag;
+      if (isDeepLink && !editedOnLoad) {
+        hydrateBox();
+        if (loc.hash === BOX_HASH && section.scrollIntoView) {
+          scrollBox();
+          requestAnimationFrame?.(scrollBox);
+        }
+      } else if (!editedOnLoad) {
         var boxObserver = root?.YL_UTILS?.observeNear
           ? root.YL_UTILS.observeNear(section, hydrateBox)
           : (hydrateBox(), null);
         if (boxObserver) {
           window.addEventListener?.("hashchange", () => {
-            if (window.location?.hash === "#custom-box-section") {
+            if (window.location?.hash === BOX_HASH) {
               boxObserver.disconnect();
               hydrateBox();
             }
