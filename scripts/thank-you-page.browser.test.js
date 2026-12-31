@@ -132,12 +132,19 @@ async function openPage(browser, base, opts) {
     if (url.pathname.startsWith("/api/")) {
       const call = { path: url.pathname, method: req.method(), body: req.postData() || "" };
       calls.push(call);
-      const answer = opts.respond(call, calls) || { status: 404, body: { found: false } };
-      return req.respond({
-        status: answer.status,
-        contentType: "application/json",
-        body: JSON.stringify(answer.body)
-      });
+      const result = opts.respond(call, calls);
+      const send = (ans) => {
+        const answer = ans || { status: 404, body: { found: false } };
+        return req.respond({
+          status: answer.status,
+          contentType: "application/json",
+          body: JSON.stringify(answer.body)
+        });
+      };
+      if (result && typeof result.then === "function") {
+        return result.then(send);
+      }
+      return send(result);
     }
     return req.continue();
   });
@@ -1104,6 +1111,271 @@ async function testPrintMedia(browser, base) {
   await page.close();
 }
 
+async function testOverlappingRetryAndStale404(browser, base) {
+  console.log("\n10. Overlapping retry clicks & delayed stale 404 guard");
+  let summaryAttempt = 0;
+  let releaseDelayed404 = null;
+  const { page, calls } = await openPage(browser, base, {
+    respond: (call) => {
+      if (call.path !== "/api/order-summary") return { status: 200, body: { configured: false } };
+      summaryAttempt += 1;
+      if (summaryAttempt === 1) {
+        return { status: 404, body: { found: false } };
+      }
+      if (summaryAttempt === 2) {
+        return new Promise((resolve) => {
+          releaseDelayed404 = () => resolve({ status: 404, body: { found: false } });
+        });
+      }
+      return { status: 200, body: summary({ fulfillment: "ship", amountTotalCents: 4200 }) };
+    }
+  });
+
+  await page.waitForSelector("#thankYouCheckAgain", { visible: true });
+  await page.focus("#thankYouCheckAgain");
+  await page.keyboard.press("Enter");
+  await page.waitForFunction(() => {
+    const btn = document.getElementById("thankYouCheckAgain");
+    return btn && btn.getAttribute("aria-busy") === "true";
+  });
+
+  // Trigger rapid duplicate clicks and Enter presses while request #2 is still in flight.
+  await page.click("#thankYouCheckAgain");
+  await page.click("#thankYouCheckAgain");
+  await page.keyboard.press("Enter");
+  await new Promise((r) => setTimeout(r, 150));
+
+  const whilePending = await page.evaluate(() => {
+    const btn = document.getElementById("thankYouCheckAgain");
+    return {
+      ariaBusy: btn ? btn.getAttribute("aria-busy") : null,
+      ariaDisabled: btn ? btn.getAttribute("aria-disabled") : null,
+      activeId: document.activeElement ? document.activeElement.id : "",
+      activeIsBody: document.activeElement === document.body
+    };
+  });
+  const summaryCallsWhilePending = calls.filter((c) => c.path === "/api/order-summary").length;
+  check(
+    "rapid clicks and Enter presses while pending send at most one active /api/order-summary request",
+    summaryCallsWhilePending === 2,
+    `calls=${summaryCallsWhilePending}`
+  );
+  check(
+    "pending retry marks #thankYouCheckAgain busy/aria-disabled without dropping focus to <body>",
+    whilePending.ariaBusy === "true" &&
+      whilePending.ariaDisabled === "true" &&
+      !whilePending.activeIsBody &&
+      whilePending.activeId === "thankYouCheckAgain",
+    JSON.stringify(whilePending)
+  );
+
+  // Finish the delayed 404 and verify #thankYouCheckAgain re-enables for another retry.
+  releaseDelayed404();
+  await page.waitForFunction(() => {
+    const btn = document.getElementById("thankYouCheckAgain");
+    return btn && !btn.getAttribute("aria-busy") && !btn.getAttribute("aria-disabled");
+  });
+  const afterFailure = await page.evaluate(() => {
+    const btn = document.getElementById("thankYouCheckAgain");
+    return {
+      ariaBusy: btn ? btn.getAttribute("aria-busy") : null,
+      ariaDisabled: btn ? btn.getAttribute("aria-disabled") : null,
+      disabled: btn ? btn.disabled : null
+    };
+  });
+  check(
+    "completed 404 re-enables #thankYouCheckAgain",
+    afterFailure.ariaBusy === null &&
+      afterFailure.ariaDisabled === null &&
+      afterFailure.disabled === false,
+    JSON.stringify(afterFailure)
+  );
+
+  // Retry again and verify confirmation sticks and focus stays off <body>.
+  await page.click("#thankYouCheckAgain");
+  await page.waitForFunction(
+    () =>
+      document.getElementById("thankYouTimeline") &&
+      !document.getElementById("thankYouTimeline").hidden
+  );
+  await new Promise((r) => setTimeout(r, 200));
+
+  const confirmedView = await page.evaluate(() => {
+    const badge = document.querySelector(".receipt-status-badge span:not(.status-pulse)");
+    const timeline = document.getElementById("thankYouTimeline");
+    return {
+      badge: badge ? badge.textContent.trim() : "",
+      timelineVisible: Boolean(timeline && !timeline.hidden),
+      activeIsBody: document.activeElement === document.body
+    };
+  });
+  check(
+    "subsequent retry confirms receipt, keeps Payment Received & timeline visible, and keeps focus off <body>",
+    confirmedView.badge === "Payment Received" &&
+      confirmedView.timelineVisible &&
+      !confirmedView.activeIsBody,
+    JSON.stringify(confirmedView)
+  );
+  check("cart is emptied after retry confirmation", (await cartLines(page)) === 0);
+  await page.close();
+}
+
+async function testReferralCopyFallback(browser, base) {
+  console.log(
+    "\n11. Referral link copy success, NotAllowedError rejection, and missing Clipboard API"
+  );
+  const referralBody = {
+    configured: true,
+    code: "YALL-COPY5",
+    shareUrl: "https://yallternativeliving.com/shop.html?ref=YALL-COPY5",
+    discountCents: 500,
+    minimumCents: 2000
+  };
+  const respondReferral = (call) =>
+    call.path === "/api/referral"
+      ? { status: 200, body: referralBody }
+      : { status: 200, body: summary({ fulfillment: "ship", amountTotalCents: 4200 }) };
+
+  // 11a. Clipboard writeText resolves + rapid clicks clear previous reset timer
+  {
+    const { page } = await openPage(browser, base, { respond: respondReferral });
+    await page.waitForFunction(
+      () =>
+        document.getElementById("thankYouReferralCard") &&
+        !document.getElementById("thankYouReferralCard").hidden
+    );
+    await page.evaluate(() => {
+      window.__copiedTexts = [];
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          writeText: (txt) => {
+            window.__copiedTexts.push(txt);
+            return Promise.resolve();
+          }
+        }
+      });
+    });
+    await page.click("#copyReferralLinkBtn");
+    await page.waitForFunction(
+      () =>
+        document.querySelector("#copyReferralLinkBtn .copy-text").textContent.trim() === "Copied!"
+    );
+    const okState = await page.evaluate(() => ({
+      label: document.querySelector("#copyReferralLinkBtn .copy-text").textContent.trim(),
+      status: document.getElementById("referralCopyStatus").textContent.trim(),
+      copied: window.__copiedTexts
+    }));
+    check(
+      "resolved clipboard write shows Copied! and announces Referral link copied.",
+      okState.label === "Copied!" &&
+        okState.status === "Referral link copied." &&
+        okState.copied[0] === referralBody.shareUrl,
+      JSON.stringify(okState)
+    );
+
+    // Click again at 1.4s; at 2.8s (past first 2.5s timer) label must still read Copied!
+    await new Promise((r) => setTimeout(r, 1400));
+    await page.click("#copyReferralLinkBtn");
+    await new Promise((r) => setTimeout(r, 1400));
+    const stillCopied = await page.$eval("#copyReferralLinkBtn .copy-text", (el) =>
+      el.textContent.trim()
+    );
+    check(
+      "rapid clicks clear prior label reset timer so Copied! is not prematurely cleared",
+      stillCopied === "Copied!",
+      stillCopied
+    );
+    await page.close();
+  }
+
+  // 11b. Clipboard writeText rejects with NotAllowedError
+  {
+    const { page } = await openPage(browser, base, { respond: respondReferral });
+    await page.waitForFunction(
+      () =>
+        document.getElementById("thankYouReferralCard") &&
+        !document.getElementById("thankYouReferralCard").hidden
+    );
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          writeText: () => Promise.reject(new DOMException("Clipboard blocked", "NotAllowedError"))
+        }
+      });
+    });
+    await page.click("#copyReferralLinkBtn");
+    await page.waitForFunction(
+      () => document.getElementById("referralCopyStatus").textContent.trim().length > 0
+    );
+    const rejectedState = await page.evaluate(() => {
+      const input = document.getElementById("thankYouReferralLink");
+      return {
+        label: document.querySelector("#copyReferralLinkBtn .copy-text").textContent.trim(),
+        status: document.getElementById("referralCopyStatus").textContent.trim(),
+        selStart: input ? input.selectionStart : -1,
+        selEnd: input ? input.selectionEnd : -1,
+        valLen: input ? input.value.length : 0
+      };
+    });
+    check(
+      "rejected clipboard write selects #thankYouReferralLink and announces manual copy fallback (never Copied!)",
+      rejectedState.label === "Select & copy" &&
+        rejectedState.label !== "Copied!" &&
+        rejectedState.status.includes("Copying is not available") &&
+        rejectedState.status !== "Referral link copied." &&
+        rejectedState.selStart === 0 &&
+        rejectedState.selEnd === rejectedState.valLen &&
+        rejectedState.valLen > 0,
+      JSON.stringify(rejectedState)
+    );
+    await page.close();
+  }
+
+  // 11c. Missing navigator.clipboard.writeText
+  {
+    const { page } = await openPage(browser, base, { respond: respondReferral });
+    await page.waitForFunction(
+      () =>
+        document.getElementById("thankYouReferralCard") &&
+        !document.getElementById("thankYouReferralCard").hidden
+    );
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: undefined
+      });
+    });
+    await page.click("#copyReferralLinkBtn");
+    await page.waitForFunction(
+      () => document.getElementById("referralCopyStatus").textContent.trim().length > 0
+    );
+    const missingState = await page.evaluate(() => {
+      const input = document.getElementById("thankYouReferralLink");
+      return {
+        label: document.querySelector("#copyReferralLinkBtn .copy-text").textContent.trim(),
+        status: document.getElementById("referralCopyStatus").textContent.trim(),
+        selStart: input ? input.selectionStart : -1,
+        selEnd: input ? input.selectionEnd : -1,
+        valLen: input ? input.value.length : 0
+      };
+    });
+    check(
+      "missing Clipboard API selects #thankYouReferralLink and announces manual copy fallback (never Copied!)",
+      missingState.label === "Select & copy" &&
+        missingState.label !== "Copied!" &&
+        missingState.status.includes("Copying is not available") &&
+        missingState.status !== "Referral link copied." &&
+        missingState.selStart === 0 &&
+        missingState.selEnd === missingState.valLen &&
+        missingState.valLen > 0,
+      JSON.stringify(missingState)
+    );
+    await page.close();
+  }
+}
+
 (async () => {
   if (!CART_LINE) {
     console.error("thank-you-page: no plain in-stock product to put in the cart");
@@ -1122,6 +1394,8 @@ async function testPrintMedia(browser, base) {
     await testWorkshopDetails(browser, base);
     await testMobileViewport(browser, base);
     await testPrintMedia(browser, base);
+    await testOverlappingRetryAndStale404(browser, base);
+    await testReferralCopyFallback(browser, base);
   } catch (err) {
     failed++;
     errors.push("  ✗ suite crashed: " + (err && err.stack ? err.stack : err));

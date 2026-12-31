@@ -415,6 +415,8 @@ after the footer, before `</body>`:
 <script src="assets/js/modules/a11y-focus-live.js?v=2.0" defer></script>
 <script src="assets/js/dispatch.js?v=2.0" defer></script>
 <script src="assets/js/product-compare.js?v=2.0" defer></script>
+<script src="assets/js/countdown-ticker.js?v=2.0" defer></script>
+<script src="assets/js/ugc-feed.js?v=2.0" defer></script>
 <script src="assets/js/main.js?v=2.0" defer></script>
 <script src="assets/js/cart.js" defer></script>
 <script src="assets/js/telemetry.js?v=2.0" defer></script>
@@ -438,9 +440,11 @@ Notes:
   `welcome.js` on `welcome.html`, `reviews-engine.js` and `review-form.js` on
   `reviews.html`, `shared-cart.js` and `shop-tools.js` on `shop.html`, `orders.js` on `orders.html`,
   and `thank-you.js` on `thank-you.html`). Leaving `cart.js` off a new page
-  means clicking Add to Cart there does nothing. You'll also need
-  `<link rel="stylesheet" href="assets/css/cart.css">` in the `<head>` alongside
-  `styles.css` (section 4) for the drawer to be styled instead of unstyled HTML.
+  means clicking Add to Cart there does nothing. Do **not** add an eager
+  stylesheet `<link>` for `cart.css` in `<head>`: `assets/js/cart.js`
+  lazy-loads `/assets/css/cart.css` on demand via `ensureCartCss()` when cart
+  UI opens or loads (and `scripts/cart.test.js` fails if any storefront HTML
+  page links `cart.css` eagerly).
 
 ## 7. Content already researched (use real facts, never placeholders)
 
@@ -510,7 +514,7 @@ every product) but is no longer the only way to buy.
 - Shipping: a flat $10 charge (inline `1000` cents assigned to `shippingCents`
   in `workers/checkout.js`) applies below the free-shipping threshold, and shipping
   is free at or above it. The threshold is **not** hardcoded in the Worker:
-  `resolveFreeShippingThresholdCents(catalog)` in `workers/checkout.js` reads
+  `resolveFreeShippingThresholdCents(catalog)` in `workers/checkout-internals.js` reads
   `shop.freeShippingThreshold` dynamically from `assets/data/products.json`
   (editable via `/admin` so the announcement bar, cart drawer, and Stripe
   Checkout stay in sync), falling back to `DEFAULT_FREE_SHIPPING_THRESHOLD_CENTS`
@@ -588,7 +592,7 @@ every product) but is no longer the only way to buy.
   order to a cheaper jurisdiction. All of these paths are covered in
   `scripts/backend-functions.test.js`.
 
-  One coupling to know about: `pickupLabelFor()` in `workers/checkout.js`
+  One coupling to know about: `pickupLabelFor()` in `workers/routes/stripe-webhook.js`
   must stay byte-identical to the `<option>` label cart.js builds for the
   pickup dropdown. Change one and change the other; the test suite pins both.
 
@@ -1065,7 +1069,7 @@ See [`workers/README.md`](../workers/README.md) and
 
 Note for whoever sets the promotion code's restrictions: sale prices are
 baked into `unit_amount` before Stripe ever sees them (see the comment
-above `applySales()` in `workers/checkout.js`), so a percentage promotion
+above `applySales()` in `workers/checkout-internals.js`), so a percentage promotion
 code stacks on top of an active sale. A minimum order value on the
 promotion code is the practical guard.
 
@@ -1269,7 +1273,7 @@ field alongside `discountPercent` (when `price` is present it is used directly;
 when omitted, `discountPercent` off the sum of component prices is used as the
 fallback, with any chosen member variant `priceDelta` added on top). Both the
 browser (`main.js` / `cart.js` for display) and the checkout Worker
-(`resolveBundlePriceDollars()` in `workers/checkout.js` for the actual Stripe
+(`resolveBundlePriceDollars()` in `workers/checkout-internals.js` for the actual Stripe
 charge) validate and derive the authoritative bundle price from the compiled
 `assets/data/products.json`, so a tampered client price is never trusted (see
 section 8). Bundles can be edited or expanded at any time: use `/admin`
