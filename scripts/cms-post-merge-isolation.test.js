@@ -52,7 +52,8 @@ const {
   parseCliArgs,
   parseGateSpec,
   sanitizeGateErrorLines,
-  runStage
+  runStage,
+  runStageParallel
 } = require("./cms-post-merge-isolation.js");
 const { COMMIT_MESSAGE, POST_MERGE_COMPILE_STEPS } = require("./cms-compile.js");
 
@@ -418,6 +419,10 @@ console.log("✓ all four post-merge gate scripts verified for structured ::erro
   assert(
     sanitySection.includes('--gate "perf:npm run test:perf"'),
     'Compile Data & Run Sanity Gates must pass --gate "perf:npm run test:perf" to cms-post-merge-isolation.js'
+  );
+  assert(
+    sanitySection.includes("id: playwright-cache") && browserSection.includes("--parallel"),
+    "cms-publish.yml must cache Playwright Chromium with id playwright-cache and run browser gates with --parallel"
   );
   assert(
     workflow.includes("steps.sanity-gates.outputs.rejected") &&
@@ -985,6 +990,231 @@ console.log(
   "✓ --run-stage pass, failure sanitization, isolation handoff, and CLI outputs verified"
 );
 
+// 9d. --parallel CLI parsing, runStageParallel concurrency, ordered output, and failure handoff
+async function runParallelStageTests() {
+  const parsedParallel = parseCliArgs([
+    "--run-stage",
+    "browser",
+    "--parallel",
+    "--base-head",
+    "deadbeef",
+    "--branches",
+    "cms/products/a cms/products/b",
+    "--gate",
+    "a11y:node scripts/a11y-check.js",
+    "--gate",
+    "text-layout:node scripts/text-layout-check.js"
+  ]);
+  assert.strictEqual(parsedParallel.parallel, true, "--parallel must set opts.parallel = true");
+
+  // Pass path: starts second gate before first resolves, prints output in declared order
+  const events = [];
+  const printed = [];
+  let releaseFirst;
+  const firstStarted = new Promise((resolve) => {
+    releaseFirst = resolve;
+  });
+  const passResult = await runStageParallel({
+    cwd: ROOT,
+    stage: "browser",
+    baseHead: "abc1234",
+    branches: ["cms/products/a", "cms/products/b"],
+    gates: ["a11y:node scripts/a11y-check.js", "text-layout:node scripts/text-layout-check.js"],
+    log: () => {},
+    writeOutput: (text) => printed.push(text),
+    asyncCmdRunner: async (cmd, args) => {
+      const name = args[0].includes("a11y") ? "a11y" : "text-layout";
+      events.push(`start:${name}`);
+      if (name === "a11y") {
+        await firstStarted;
+        events.push("end:a11y");
+        return { ok: true, status: 0, output: "OUT a11y\n" };
+      }
+      events.push("end:text-layout");
+      releaseFirst();
+      return { ok: true, status: 0, output: "OUT text-layout\n" };
+    }
+  });
+  assert.deepStrictEqual(
+    events,
+    ["start:a11y", "start:text-layout", "end:text-layout", "end:a11y"],
+    "runStageParallel must start both gates concurrently before awaiting completion"
+  );
+  assert.deepStrictEqual(
+    printed,
+    ["OUT a11y\n", "OUT text-layout\n"],
+    "runStageParallel must flush outputs in declared gate order even when gate 2 finishes first"
+  );
+  assert.deepStrictEqual(passResult, {
+    hasChanges: true,
+    mergedBranches: ["cms/products/a", "cms/products/b"],
+    rejected: [],
+    isolationHalted: false,
+    attempts: 0
+  });
+
+  // Failure path 1: both fail (text-layout finishes faster); must wait for a11y and hand a11y to isolation
+  const repo1 = createTempCmsRepo();
+  try {
+    repo1.addBranch("cms/pages/good", "assets/data/good.json", '{"ok":true}\n');
+    repo1.addBranch("cms/pages/bad", "assets/data/bad.json", '{"ok":false}\n');
+    repo1.mergeIntoMain("cms/pages/good");
+    repo1.mergeIntoMain("cms/pages/bad");
+
+    let slowerFinished = false;
+    let slowerFinishedBeforeIsolation = false;
+    let releaseSlow;
+    const slowGate = new Promise((resolve) => {
+      releaseSlow = resolve;
+    });
+    const out1 = [];
+    const emitted1 = [];
+    const failRes1 = await runStageParallel({
+      cwd: repo1.dir,
+      stage: "browser",
+      baseHead: repo1.baseHead,
+      branches: ["cms/pages/good", "cms/pages/bad"],
+      gates: ["a11y:node scripts/a11y-check.js", "text-layout:node scripts/text-layout-check.js"],
+      log: () => {},
+      writeOutput: (text) => out1.push(text),
+      compileFn: () => ({ ok: true, output: "" }),
+      emitError: (title, message) => {
+        slowerFinishedBeforeIsolation = slowerFinished;
+        emitted1.push({ title, message });
+      },
+      asyncCmdRunner: async (cmd, args) => {
+        if (args[0].includes("a11y")) {
+          await slowGate;
+          slowerFinished = true;
+          return {
+            ok: false,
+            status: 1,
+            output: "::error title=Accessibility gate failed::Page: about.html - contrast\n"
+          };
+        }
+        setTimeout(releaseSlow, 20);
+        return {
+          ok: false,
+          status: 1,
+          output: "::error title=Text-layout gate failed::Page: faq.html - clipped\n"
+        };
+      },
+      gateRunner: (gateId, cwd) => {
+        if (gateId === "a11y" && fs.existsSync(path.join(cwd, "assets", "data", "bad.json"))) {
+          return { ok: false, status: 1, output: "still failing a11y" };
+        }
+        return { ok: true, status: 0, output: "PASS" };
+      }
+    });
+    assert.strictEqual(
+      slowerFinishedBeforeIsolation,
+      true,
+      "runStageParallel must wait for all child gates to exit before triggering isolation"
+    );
+    assert(
+      out1.every((line) => !/^::error /m.test(line)) &&
+        out1[0].includes("  [gate-error] title=Accessibility gate failed::") &&
+        out1[1].includes("  [gate-error] title=Text-layout gate failed::"),
+      `runStageParallel must sanitize ^::error prefixes in both failing gate outputs, got: ${JSON.stringify(out1)}`
+    );
+    assert.strictEqual(failRes1.hasChanges, true);
+    assert.deepStrictEqual(failRes1.mergedBranches, ["cms/pages/good"]);
+    assert.deepStrictEqual(failRes1.rejected, ["cms/pages/bad"]);
+    assert.strictEqual(emitted1[0].title, "CMS branch failed accessibility gate");
+  } finally {
+    fs.rmSync(repo1.dir, { recursive: true, force: true });
+  }
+
+  // Failure path 2: a11y passes, text-layout fails -> hands text-layout to isolation
+  const repo2 = createTempCmsRepo();
+  try {
+    repo2.addBranch("cms/pages/good", "assets/data/good.json", '{"ok":true}\n');
+    repo2.addBranch("cms/pages/bad", "assets/data/bad.json", '{"ok":false}\n');
+    repo2.mergeIntoMain("cms/pages/good");
+    repo2.mergeIntoMain("cms/pages/bad");
+
+    const emitted2 = [];
+    const failRes2 = await runStageParallel({
+      cwd: repo2.dir,
+      stage: "browser",
+      baseHead: repo2.baseHead,
+      branches: ["cms/pages/good", "cms/pages/bad"],
+      gates: ["a11y:node scripts/a11y-check.js", "text-layout:node scripts/text-layout-check.js"],
+      log: () => {},
+      writeOutput: () => {},
+      compileFn: () => ({ ok: true, output: "" }),
+      emitError: (title, message) => emitted2.push({ title, message }),
+      asyncCmdRunner: async (cmd, args) => {
+        if (args[0].includes("a11y")) {
+          return { ok: true, status: 0, output: "a11y OK" };
+        }
+        return {
+          ok: false,
+          status: 1,
+          output: "::error title=Text-layout gate failed::Page: faq.html - orphan\n"
+        };
+      },
+      gateRunner: (gateId, cwd) => {
+        if (
+          gateId === "text-layout" &&
+          fs.existsSync(path.join(cwd, "assets", "data", "bad.json"))
+        ) {
+          return { ok: false, status: 1, output: "still failing text-layout" };
+        }
+        return { ok: true, status: 0, output: "PASS" };
+      }
+    });
+    assert.strictEqual(failRes2.hasChanges, true);
+    assert.deepStrictEqual(failRes2.mergedBranches, ["cms/pages/good"]);
+    assert.deepStrictEqual(failRes2.rejected, ["cms/pages/bad"]);
+    assert.strictEqual(emitted2[0].title, "CMS branch failed text-layout gate");
+  } finally {
+    fs.rmSync(repo2.dir, { recursive: true, force: true });
+  }
+
+  // End-to-end CLI --run-stage browser --parallel writes GITHUB_OUTPUT keys
+  const cliTmp = fs.mkdtempSync(path.join(os.tmpdir(), "cms-run-stage-parallel-cli-"));
+  try {
+    const outFile = path.join(cliTmp, "github-output.txt");
+    const okA = path.join(cliTmp, "pass-a.js");
+    const okB = path.join(cliTmp, "pass-b.js");
+    fs.writeFileSync(okA, 'console.log("parallel-gate-a-ok");\n', "utf8");
+    fs.writeFileSync(okB, 'console.log("parallel-gate-b-ok");\n', "utf8");
+    const cliRes = spawnSync(
+      process.execPath,
+      [
+        path.join(ROOT, "scripts", "cms-post-merge-isolation.js"),
+        "--run-stage",
+        "browser",
+        "--parallel",
+        "--base-head",
+        "abc1234",
+        "--branches",
+        "cms/products/a",
+        "--output",
+        outFile,
+        "--gate",
+        `a11y:node ${okA}`,
+        "--gate",
+        `text-layout:node ${okB}`
+      ],
+      { cwd: ROOT, encoding: "utf8" }
+    );
+    assert.strictEqual(cliRes.status, 0, `CLI --run-stage --parallel failed: ${cliRes.stderr}`);
+    assert(
+      cliRes.stdout.includes("parallel-gate-a-ok") && cliRes.stdout.includes("parallel-gate-b-ok"),
+      "CLI --run-stage --parallel must print both gate outputs"
+    );
+    const outText = fs.readFileSync(outFile, "utf8");
+    assert(outText.includes("has_changes=true\n"));
+    assert(outText.includes("merged_branches=cms/products/a\n"));
+    assert(outText.includes("rejected=\n"));
+    assert(outText.includes("isolation_halted=false\n"));
+  } finally {
+    fs.rmSync(cliTmp, { recursive: true, force: true });
+  }
+}
+
 // 10. push-main bounded fetch-and-replay retry loop (workflow contract + real bare-remote git tests)
 {
   const workflow = fs.readFileSync(
@@ -1551,7 +1781,13 @@ console.log(
   "✓ push-main bounded fetch-and-replay retry loop, credential scrubbing, and edge cases verified"
 );
 
-runStaticPhotoIsolationRegression()
+runParallelStageTests()
+  .then(() => {
+    console.log(
+      "✓ --parallel stage concurrency, ordered output, failure sanitization, isolation handoff, and CLI outputs verified"
+    );
+    return runStaticPhotoIsolationRegression();
+  })
   .then(() => {
     console.log(
       "✓ multi-branch isolation with new static photo generates AVIF/WebP variants, updates manifest, and passes QA"

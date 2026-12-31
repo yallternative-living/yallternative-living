@@ -31,7 +31,7 @@ I've set up a simple **Website Dashboard** where you can edit the site's content
   - Markets & Events: Add upcoming market dates or move past dates to "recent appearances."
   - FAQ List: Change the customer questions and answers.
   - Shop Info: Edit the shop description or banner texts.
-- How it works: When you make changes and click **Save**, the system waits through a 3-minute quiet debounce window (`sleep 180` in `.github/workflows/cms-publish.yml`) to batch consecutive edits together, then runs the ~5–10 minute build and QA pipeline (`admin/config.yml`) before updating the live site — or tap **Publish Now** in the bottom-right corner of `/admin` to skip the 3-minute wait.
+- How it works: When you make changes and click **Save**, the system waits through a 1-minute quiet debounce window (`sleep 60` in `.github/workflows/cms-publish.yml`) to batch consecutive edits together, then runs the ~3–5 minute build and QA pipeline (`admin/config.yml`) before updating the live site — or tap **Publish Now** in the bottom-right corner of `/admin` to skip the 1-minute wait.
 - For technical setup (if you want me to walk you through it): See [Section 20 (CMS Auth Setup)](#20-product-editor-sveltia-cms-at-admin-explained).
 
 ### 2. Checklist to Launch Your Store (Linking Your Tools)
@@ -1404,11 +1404,11 @@ Sveltia's editorial workflow (configured in object form in `admin/config.yml` as
 `CMS.registerValidator()` checks stay enforced on Save): **Save** commits to a `cms/...` branch and opens a
 pull request, and the two-job **CMS Auto-Publisher** workflow
 (`.github/workflows/cms-publish.yml`) handles publishing automatically without
-manual PR merges — `debounce` (`cancel-in-progress: true`) waits out a 3-minute
+manual PR merges — `debounce` (`cancel-in-progress: true`) waits out a 1-minute
 quiet window to batch consecutive saves (or is bypassed immediately via
 **Publish Now**), and `batch-and-publish` (`cancel-in-progress: false`) enforces
-a content-only allow-list, runs content QA (`smoke`, `npm test`,
-`a11y-check.js`, and `text-layout-check.js`), merges all valid branches
+a content-only allow-list, runs content QA (`smoke`, `npm test`, and parallel
+`a11y-check.js` and `text-layout-check.js` on cached Playwright Chromium), merges all valid branches
 into `main` in one push, and deploys `yallternative-site` via
 `cloudflare/wrangler-action` (`wranglerVersion: "4.177.0"`) when
 `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` are configured (graceful
