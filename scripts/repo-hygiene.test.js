@@ -720,6 +720,7 @@ console.log("\n3. .github/ workflow and action pins & routing");
   // Verify all Node-configured workflows use node-version-file: ".nvmrc" and zero node-version: inputs
   const nodeWorkflows = [
     ".github/workflows/test.yml",
+    ".github/workflows/deploy.yml",
     ".github/workflows/cms-publish.yml",
     ".github/workflows/claims-review.yml",
     ".github/workflows/ruleset-drift.yml",
@@ -778,6 +779,71 @@ console.log("\n3. .github/ workflow and action pins & routing");
         "node scripts/check-ruleset-drift.js --allow-redacted-bypass-actors"
       ),
     "ruleset-drift.yml runs scripts/check-ruleset-drift.js --allow-redacted-bypass-actors against ruleset ID 23845255 and expected App ID 6469588"
+  );
+
+  // Verify deploy.yml runs after QA checks on main (plus workflow_dispatch),
+  // uses read-only GITHUB_TOKEN in main-publish, serializes deploys, checks
+  // full git history, skips bot publishers, deploys workers/ before site, and
+  // verifies live production via deploy-site.js --verify-only.
+  const deployYml = fs.readFileSync(path.join(ROOT, ".github/workflows/deploy.yml"), "utf8");
+  assert(
+    /^\s*workflow_run:\s*$/m.test(deployYml) &&
+      deployYml.includes('workflows: ["QA checks"]') &&
+      /^\s*workflow_dispatch:\s*$/m.test(deployYml),
+    "deploy.yml triggers on QA checks workflow_run (main) and workflow_dispatch"
+  );
+  assert(
+    /^permissions:\n {2}contents: read\s*$/m.test(deployYml) && !/:\s*write\b/.test(deployYml),
+    "deploy.yml declares read-only permissions (contents: read only)"
+  );
+  assert(
+    /^\s*environment:\s*main-publish\s*$/m.test(deployYml),
+    "deploy.yml scopes deploy job to the main-publish environment"
+  );
+  assert(
+    /\nconcurrency:\n\s+group:\s*deploy-production\n\s+cancel-in-progress:\s*false\b/.test(
+      deployYml
+    ),
+    "deploy.yml serializes production deploys with cancel-in-progress: false"
+  );
+  assert(
+    /^\s*runs-on:\s*ubuntu-24\.04\s*$/m.test(deployYml),
+    "deploy.yml pins runs-on: ubuntu-24.04"
+  );
+  assert(
+    deployYml.includes("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1") &&
+      deployYml.includes("fetch-depth: 0") &&
+      deployYml.includes("persist-credentials: false"),
+    "deploy.yml pins actions/checkout with fetch-depth: 0 and persist-credentials: false"
+  );
+  assert(
+    deployYml.includes(`actions/setup-node@${EXPECTED_SETUP_NODE_SHA} # v7.2.0`) &&
+      /^\s*cache:\s*["']?npm["']?\s*$/m.test(deployYml),
+    'deploy.yml pins actions/setup-node with cache: "npm"'
+  );
+  assert(
+    deployYml.includes("!endsWith(github.event.workflow_run.actor.login, '[bot]')") &&
+      deployYml.includes(
+        "github.event.workflow_run.head_commit.committer.name != 'Y''allternative CMS Publisher'"
+      ),
+    "deploy.yml skips bot publishers on workflow_run to avoid duplicate deploys"
+  );
+  assert(
+    deployYml.indexOf("Deploy Checkout Worker to Cloudflare Workers") !== -1 &&
+      deployYml.indexOf("Deploy Storefront to Cloudflare Workers") !== -1 &&
+      deployYml.indexOf("Deploy Checkout Worker to Cloudflare Workers") <
+        deployYml.indexOf("Deploy Storefront to Cloudflare Workers"),
+    "deploy.yml deploys checkout Worker before storefront"
+  );
+  assert(
+    deployYml.includes("node scripts/deploy-site.js --migrate-d1-only") &&
+      deployYml.includes("node scripts/deploy-site.js --build-only") &&
+      deployYml.includes("node scripts/deploy-site.js --verify-only") &&
+      deployYml.includes(
+        "cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3"
+      ) &&
+      deployYml.includes('wranglerVersion: "4.177.0"'),
+    "deploy.yml uses pinned wrangler-action and deploy-site.js --migrate-d1-only / --build-only / --verify-only"
   );
 
   // Verify daily-build-hook.yml runs in main-publish, serializes deploys without
@@ -903,6 +969,11 @@ console.log("\n3. .github/ workflow and action pins & routing");
   // steps and never exported to $GITHUB_ENV in cms-publish.yml, daily-build-hook.yml,
   // or search-enrich.yml.
   [
+    {
+      name: "deploy.yml",
+      content: deployYml,
+      deployStep: "Deploy Storefront to Cloudflare Workers"
+    },
     {
       name: "cms-publish.yml",
       content: cmsPublishYml,

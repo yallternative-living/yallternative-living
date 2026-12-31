@@ -64,6 +64,8 @@ function seedPublishDir(outDir) {
   await test("parseArgs handles defaults and every supported flag", () => {
     assert.deepStrictEqual(parseArgs([]), {
       buildOnly: false,
+      verifyOnly: false,
+      migrateD1Only: false,
       dryRun: false,
       skipQa: false,
       allowDirty: false,
@@ -77,6 +79,8 @@ function seedPublishDir(outDir) {
 
     const parsed = parseArgs([
       "--build-only",
+      "--verify-only",
+      "--migrate-d1-only",
       "--dry-run",
       "--skip-qa",
       "--allow-dirty",
@@ -90,6 +94,8 @@ function seedPublishDir(outDir) {
     ]);
     assert.deepStrictEqual(parsed, {
       buildOnly: true,
+      verifyOnly: true,
+      migrateD1Only: true,
       dryRun: true,
       skipQa: true,
       allowDirty: true,
