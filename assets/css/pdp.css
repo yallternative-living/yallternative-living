@@ -1787,11 +1787,13 @@ a.pdp-ritual-item-name:focus-visible {
 .pdp-reviews {
   margin: 40px 0;
 }
-.pdp-reviews-summary {
+.pdp-reviews .pdp-reviews-summary {
   margin: 6px 0 0;
+  text-wrap: balance;
 }
-.pdp-reviews-disclosure {
+.pdp-reviews .pdp-reviews-disclosure {
   margin: 6px 0 0;
+  text-wrap: balance;
 }
 .pdp-reviews .review-text {
   margin: 8px 0;
@@ -1834,9 +1836,10 @@ a.pdp-ritual-item-name:focus-visible {
     padding: 10px 12px 12px;
   }
   .pdp-related .related-card h3 {
-    font-size: 1rem;
+    font-size: 0.94rem;
     line-height: 1.25;
     overflow-wrap: anywhere;
+    text-wrap: balance;
   }
 }
 .related-card-link {

@@ -2647,7 +2647,7 @@ const ISO_DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
 /* An upcoming market or a workshop that ends before it starts is refused,
    naming the event. Built anyway, a market dated 2026-12-12 with an end date
    of 2026-12-11 shipped a zero-length calendar (.ics) entry -- DTSTART =
-   DTEND -- and was archived to "Where We've Been" on its own opening day,
+   DTEND -- and was archived to "Recent Appearances" on its own opening day,
    because the archive judges by endDate (red team, 2026-10-09). Compared
    only when both are written YYYY-MM-DD; a workshop's dates are held to
    that format below, and a market's free-form dates are not this check's
@@ -2682,7 +2682,7 @@ function mergeWorkshopsIntoUpcoming(events) {
        only a workshop with a name and a YYYY-MM-DD date, so a card without
        one would offer a Buy Tickets button checkout refuses as unknown -- and
        a date the archive cannot compare ("11/20/2026" sorts before any
-       "2026-..." string) moves the workshop to "Where We've Been" the day it
+       "2026-..." string) moves the workshop to "Recent Appearances" the day it
        is published, with no warning (red team, 2026-10-08). The CMS form
        requires both and writes the date as YYYY-MM-DD; this catches a hand
        edit. */
@@ -4095,7 +4095,7 @@ function buildSiteData() {
       const evtCutoff = evt.endDate || evt.date;
       if (evtCutoff && evtCutoff < todayStr) {
         EVENTS.past = EVENTS.past || [];
-        // Carry the dates across. main.js sorts "Where We've Been"
+        // Carry the dates across. main.js sorts "Recent Appearances"
         // most-recent-first and falls back to 1970-01-01 for a dateless
         // entry, so dropping `date` here used to bury the market that JUST
         // happened at the bottom of the list -- past the 3-card carousel,

@@ -1465,7 +1465,7 @@ singletons:
         summary: "{{fields.dateLabel}} — {{fields.name}} ({{fields.location}})"
         hint: "Confirmed dates only — customers may show up in person."
         # Was `description:` on the section, where Sveltia renders it nowhere.
-        comment: "Your pop-up schedule: markets, fairs and Pride dates. Once a date passes, the event moves itself to 'Where We've Been'. Saved edits wait 1 min to batch together, then take ~3–5 min to go live — or tap 'Publish Now' to push live right away."
+        comment: "Your pop-up schedule: markets, fairs and Pride dates. Once a date passes, the event moves itself to 'Recent Appearances'. Saved edits wait 1 min to batch together, then take ~3–5 min to go live — or tap 'Publish Now' to push live right away."
         fields:
           - { name: name, label: "Event name", widget: string, hint: "e.g. Saturday Night Lights" }
           - {
@@ -1590,7 +1590,7 @@ singletons:
         collapsed: true
         summary: "{{fields.dateLabel}} — {{fields.name}}"
         hint: "Your own ticketed nights. Fill in a price and the number of spots and people can buy tickets right on the website — no Square link needed."
-        comment: "To sell tickets on the site: fill in the name, date, date & time, price and Tickets available, and leave 'Outside ticket link' blank. Save (waits 1 min to batch, then ~3–5 min to go live — or tap 'Publish Now' to push live right away) and a Buy Tickets button appears automatically. Tickets go through the shop's checkout with no sales tax and no shipping, and spots count down on their own. Once the date passes it moves to 'Where We've Been'."
+        comment: "To sell tickets on the site: fill in the name, date, date & time, price and Tickets available, and leave 'Outside ticket link' blank. Save (waits 1 min to batch, then ~3–5 min to go live — or tap 'Publish Now' to push live right away) and a Buy Tickets button appears automatically. Tickets go through the shop's checkout with no sales tax and no shipping, and spots count down on their own. Once the date passes it moves to 'Recent Appearances'."
         fields:
           - { name: name, label: "Workshop name", widget: string, hint: "e.g. Potions & Pour Decisions" }
           - {
@@ -1729,7 +1729,7 @@ singletons:
         collapsed: true
         minimize_collapsed: true
         summary: "{{fields.dateLabel}} — {{fields.name}} ({{fields.location}})"
-        hint: "Shown under 'Where We've Been'. Upcoming events move here on their own once their date passes."
+        hint: "Shown under 'Recent Appearances'. Upcoming events move here on their own once their date passes."
         fields:
           - { name: name, label: "Event name", widget: string }
           - {
@@ -3140,16 +3140,16 @@ singletons:
               - { name: formTitle, label: "“Send a Message” heading", widget: string }
               - { name: formDesc, label: "Form helper text", widget: text, required: false, hint: "The automatic reply email also promises an answer within two business days. If you change the response time here, ask for the email to be changed too." }
               - { name: directTitle, label: "“Direct & Socials” heading", widget: string }
-              - { name: findTitle, label: "“Find Us In Person” heading", widget: string }
+              - { name: findTitle, label: "“Find Me In Person” heading", widget: string }
               - {
                   name: findText1,
-                  label: "Find Us — paragraph 1",
+                  label: "Find Me — paragraph 1",
                   widget: text,
                   required: false
                 }
               - {
                   name: findText2,
-                  label: "Find Us — paragraph 2",
+                  label: "Find Me — paragraph 2",
                   widget: text,
                   required: false
                 }

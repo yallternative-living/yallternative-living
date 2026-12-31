@@ -63,7 +63,12 @@ Records**), confirming zero missing mail or verification records:
 2. In Cloudflare (**Analytics & Logs → Web Analytics** / **Speed →
    Optimization**): keep Cloudflare Web Analytics **auto-beacon OFF** — injecting
    Cloudflare's beacon script would violate the site's strict Content Security
-   Policy.
+   Policy. If the beacon (`static.cloudflareinsights.com/beacon.min.js`) ever
+   ghost-injects on browser HTML requests while the dashboard shows no site
+   configured, run a toggle-reset: complete Web Analytics onboarding for
+   `yallternativeliving.com`, set **Real User Measurements** to **Disable**,
+   click **Update**, **Delete** the site entry, and run **Caching →
+   Configuration → Purge Everything**.
 
 **D. Deploy `yallternative-site` and `yallternative-checkout`**
 
@@ -95,12 +100,15 @@ Records**), confirming zero missing mail or verification records:
    `main-publish` environment), add:
    - `CLOUDFLARE_API_TOKEN`
    - `CLOUDFLARE_ACCOUNT_ID`
-   Once set, `.github/workflows/cms-publish.yml` automatically builds `dist/`
+   Once set, `.github/workflows/deploy.yml` automatically deploys verified
+   `main` commits after `QA checks` passes (deploying `yallternative-checkout`
+   before `yallternative-site` when `workers/` changed),
+   `.github/workflows/cms-publish.yml` automatically builds `dist/`
    and deploys Savanna's batched `/admin` saves, and
    `.github/workflows/search-enrich.yml` automatically builds `dist/` and
    deploys updated search vocabulary and `sw.js` after pushing enrichment
-   commits to `main`, both via `cloudflare/wrangler-action`
-   (`wranglerVersion: "4.177.0"`). If absent, both workflows emit a warning and
+   commits to `main`, all via `cloudflare/wrangler-action`
+   (`wranglerVersion: "4.177.0"`). If absent, workflows emit a warning and
    skip deployment cleanly.
 
 **F. Retire Netlify & tidy git auto-deploys**
