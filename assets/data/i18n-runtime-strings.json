@@ -847,6 +847,15 @@
       ]
     },
     {
+      "key": "cart.optOrderNote",
+      "text": "Note",
+      "source": "assets/js/cart-drawer.js",
+      "verify": [
+        "cart.optOrderNote",
+        "Note"
+      ]
+    },
+    {
       "key": "cart.optPickup",
       "text": "Pickup",
       "source": "assets/js/cart-drawer.js",
@@ -862,6 +871,33 @@
       "verify": [
         "cart.optPromo",
         "Promo"
+      ]
+    },
+    {
+      "key": "cart.orderNoteLabel",
+      "text": "Order or delivery note (optional)",
+      "source": "assets/js/cart-drawer.js",
+      "verify": [
+        "cart.orderNoteLabel",
+        "Order or delivery note (optional)"
+      ]
+    },
+    {
+      "key": "cart.orderNotePlaceholder",
+      "text": "Delivery instructions, porch drop-off, or pickup notes (Max 500 characters)…",
+      "source": "assets/js/cart-drawer.js",
+      "verify": [
+        "cart.orderNotePlaceholder",
+        "Delivery instructions, porch drop-off, or pickup notes (Max 500 characters)…"
+      ]
+    },
+    {
+      "key": "cart.orderNoteToggle",
+      "text": "Add order or delivery note",
+      "source": "assets/js/cart-drawer.js",
+      "verify": [
+        "cart.orderNoteToggle",
+        "Add order or delivery note"
       ]
     },
     {
@@ -1391,6 +1427,46 @@
       "source": "assets/js/product-compare.js",
       "verify": [
         "Product comparison tray"
+      ]
+    },
+    {
+      "key": "compare.unitPrice",
+      "text": "Unit Price",
+      "source": "assets/js/product-compare.js",
+      "verify": [
+        "Unit Price"
+      ]
+    },
+    {
+      "key": "tpl.savePct",
+      "text": "Save {pct}%",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.savePct"
+      ]
+    },
+    {
+      "key": "tpl.unitPriceEach",
+      "text": "{price} each",
+      "source": "assets/js/pdp-engine.js",
+      "verify": [
+        "tpl.unitPriceEach"
+      ]
+    },
+    {
+      "key": "tpl.unitPricePerOz",
+      "text": "{price} per oz",
+      "source": "assets/js/pdp-engine.js",
+      "verify": [
+        "tpl.unitPricePerOz"
+      ]
+    },
+    {
+      "key": "tpl.unitPricePerSoak",
+      "text": "{price} per soak",
+      "source": "assets/js/pdp-engine.js",
+      "verify": [
+        "tpl.unitPricePerSoak"
       ]
     },
     {

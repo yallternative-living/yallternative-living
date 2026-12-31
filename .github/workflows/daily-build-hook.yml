@@ -8,8 +8,9 @@ name: Event Rollover Deploy (Dormant)
 # unnecessary GitHub Actions runs until explicitly activated by the owner.
 #
 # When ready to enable automated rollover deploys:
-# 1. Set repository secrets `CLOUDFLARE_API_TOKEN` (Workers Scripts: Edit) and
-#    `CLOUDFLARE_ACCOUNT_ID`.
+# 1. Set `CLOUDFLARE_API_TOKEN` (Workers Scripts: Edit) and
+#    `CLOUDFLARE_ACCOUNT_ID` in the `main-publish` environment (or repository
+#    secrets).
 # 2. Uncomment the `schedule:` cron block below.
 
 on:
@@ -30,13 +31,18 @@ on:
   # schedule:
   #   - cron: "0 9 * * *"
 
+concurrency:
+  group: event-rollover-deploy
+  cancel-in-progress: false
+
 permissions:
   contents: read
 
 jobs:
   check-and-trigger:
     name: Check Rollover & Deploy Site
-    runs-on: ubuntu-latest
+    environment: main-publish
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - name: Check Out Repository
@@ -48,6 +54,7 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: ".nvmrc"
+          cache: "npm"
 
       - name: Check If Event Rollover Is Needed
         id: check-events
@@ -84,12 +91,6 @@ jobs:
             echo "configured=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          echo "::add-mask::$token"
-          echo "::add-mask::$account"
-          {
-            echo "CF_API_TOKEN=$token"
-            echo "CF_ACCOUNT_ID=$account"
-          } >> "$GITHUB_ENV"
           echo "configured=true" >> "$GITHUB_OUTPUT"
 
       - name: Install Build Dependencies
@@ -104,8 +105,8 @@ jobs:
         if: (steps.check-events.outputs.rollover_needed == 'true' || inputs.force_build == true) && steps.check-cf-secrets.outputs.configured == 'true' && inputs.dry_run != true
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:
-          apiToken: ${{ env.CF_API_TOKEN }}
-          accountId: ${{ env.CF_ACCOUNT_ID }}
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: "4.177.0"
           command: deploy
 

@@ -8714,8 +8714,10 @@ function checkLazyModuleDocsParity(root, { ok, fail }) {
  *          references to retired `text-layout.browser.test.js`),
  *       2) `FIXED_GATES` and `HEAVY_FIRST` in `scripts/run-unit-tests.js`,
  *       3) the CI integration shard matrix in `.github/workflows/test.yml`,
- *       4) direct Playwright `*.browser.test.js` suite count detected by
- *          `scripts/run-integration-tests.js`, and
+ *       4) direct Playwright and multi-engine `*.browser.test.js` suite counts
+ *          detected by `scripts/integration-shards.js` and routed across
+ *          `scripts/run-integration-tests.js` and
+ *          `scripts/run-cross-browser-tests.js`, and
  *       5) the `npm run build-data` script command in `package.json`.
  *
  * @param {string} root
@@ -8724,6 +8726,8 @@ function checkLazyModuleDocsParity(root, { ok, fail }) {
 function checkTestAndCiRunnerDocsParity(root, { ok, fail }) {
   const runUnitPath = "scripts/run-unit-tests.js";
   const runIntegPath = "scripts/run-integration-tests.js";
+  const runCrossPath = "scripts/run-cross-browser-tests.js";
+  const integShardsPath = "scripts/integration-shards.js";
   const testWorkflowPath = ".github/workflows/test.yml";
   const cmsWorkflowPath = ".github/workflows/cms-publish.yml";
   const textLayoutCheckPath = "scripts/text-layout-check.js";
@@ -8736,6 +8740,8 @@ function checkTestAndCiRunnerDocsParity(root, { ok, fail }) {
 
   const runUnitSrc = readRel(root, runUnitPath, { fail });
   const runIntegSrc = readRel(root, runIntegPath, { fail });
+  const runCrossSrc = readRel(root, runCrossPath, { fail });
+  const integShardsSrc = readRel(root, integShardsPath, { fail });
   const testWorkflowSrc = readRel(root, testWorkflowPath, { fail });
   const cmsWorkflowSrc = readRel(root, cmsWorkflowPath, { fail });
   const textLayoutCheckSrc = readRel(root, textLayoutCheckPath, { fail });
@@ -8749,6 +8755,8 @@ function checkTestAndCiRunnerDocsParity(root, { ok, fail }) {
   if (
     runUnitSrc === null ||
     runIntegSrc === null ||
+    runCrossSrc === null ||
+    integShardsSrc === null ||
     testWorkflowSrc === null ||
     cmsWorkflowSrc === null ||
     textLayoutCheckSrc === null ||
@@ -8882,12 +8890,27 @@ function checkTestAndCiRunnerDocsParity(root, { ok, fail }) {
     extractionFailed = true;
   }
 
-  // 4) Non-vacuous extraction: direct Playwright *.browser.test.js suites
+  // 4) Non-vacuous extraction: direct Playwright and multi-engine *.browser.test.js suites
   const detectorPatternRe = /\/require\\\(\(\["'\]\)playwright\\1\\\)\//;
-  if (!detectorPatternRe.test(runIntegSrc)) {
+  const multiEnginePatternRe = /\/\\b\(\?:firefox\|webkit\)\\b\//;
+  if (!detectorPatternRe.test(integShardsSrc) || !multiEnginePatternRe.test(integShardsSrc)) {
+    fail(
+      `Test and CI runner docs parity (${integShardsPath})`,
+      `could not extract playwright/multi-engine detectors from ${integShardsPath}`
+    );
+    extractionFailed = true;
+  }
+  if (!runIntegSrc.includes("partitionBrowserSuites(")) {
     fail(
       `Test and CI runner docs parity (${runIntegPath})`,
-      `could not extract playwright require detector from ${runIntegPath}`
+      `could not verify partitionBrowserSuites() usage in ${runIntegPath}`
+    );
+    extractionFailed = true;
+  }
+  if (!runCrossSrc.includes("partitionBrowserSuites(")) {
+    fail(
+      `Test and CI runner docs parity (${runCrossPath})`,
+      `could not verify partitionBrowserSuites() usage in ${runCrossPath}`
     );
     extractionFailed = true;
   }
@@ -8899,13 +8922,24 @@ function checkTestAndCiRunnerDocsParity(root, { ok, fail }) {
         .sort()
     : [];
   const directPlaywrightRe = /require\((["'])playwright\1\)/;
+  const multiEngineRe = /\b(?:firefox|webkit)\b/;
   const playwrightSuites = browserSuites.filter((name) =>
     directPlaywrightRe.test(fs.readFileSync(path.join(scriptsDir, name), "utf8"))
+  );
+  const multiEngineSuites = playwrightSuites.filter((name) =>
+    multiEngineRe.test(fs.readFileSync(path.join(scriptsDir, name), "utf8"))
   );
   if (playwrightSuites.length === 0) {
     fail(
       `Test and CI runner docs parity (scripts/*.browser.test.js)`,
       `could not extract any direct playwright-requiring suites under scripts/*.browser.test.js`
+    );
+    extractionFailed = true;
+  }
+  if (multiEngineSuites.length === 0) {
+    fail(
+      `Test and CI runner docs parity (scripts/*.browser.test.js)`,
+      `could not extract any multi-engine (firefox/webkit) suites under scripts/*.browser.test.js`
     );
     extractionFailed = true;
   }
@@ -9094,7 +9128,7 @@ function checkTestAndCiRunnerDocsParity(root, { ok, fail }) {
     }
   }
 
-  // --- Invariant 4: Direct Playwright *.browser.test.js count in AGENTS.md ---
+  // --- Invariant 4: Direct Playwright & multi-engine *.browser.test.js counts in AGENTS.md ---
   const crossBrowserSection =
     extractMarkdownSection(agentsDoc, /^### Cross-Browser Gate\b/m, /^### Accessibility Gate\b/m) ||
     "";
@@ -9107,8 +9141,22 @@ function checkTestAndCiRunnerDocsParity(root, { ok, fail }) {
     : null;
   if (documentedPlaywrightCount !== playwrightSuites.length) {
     fail(
-      `Test and CI runner docs parity (scripts/*.browser.test.js, ${runIntegPath} -> ${agentsDocPath})`,
+      `Test and CI runner docs parity (scripts/*.browser.test.js, ${integShardsPath} -> ${agentsDocPath})`,
       `Playwright browser suite count mismatch in ${agentsDocPath}: found "${playwrightCountMatch ? playwrightCountMatch[0] : "missing"}" but scripts/*.browser.test.js has ${playwrightSuites.length} direct playwright-requiring suites`
+    );
+    hadFailure = true;
+  }
+  const multiEngineCountMatch =
+    /\b(\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s+multi-engine\s+`?\*\.browser\.test\.js`?\s+suites/i.exec(
+      crossBrowserSection
+    );
+  const documentedMultiEngineCount = multiEngineCountMatch
+    ? parseCountToken(multiEngineCountMatch[1])
+    : null;
+  if (documentedMultiEngineCount !== multiEngineSuites.length) {
+    fail(
+      `Test and CI runner docs parity (scripts/*.browser.test.js, ${integShardsPath} -> ${agentsDocPath})`,
+      `multi-engine Playwright suite count mismatch in ${agentsDocPath}: found "${multiEngineCountMatch ? multiEngineCountMatch[0] : "missing"}" but scripts/*.browser.test.js has ${multiEngineSuites.length} multi-engine suites`
     );
     hadFailure = true;
   }
@@ -9138,7 +9186,7 @@ function checkTestAndCiRunnerDocsParity(root, { ok, fail }) {
 
   if (!hadFailure) {
     ok(
-      `Test and CI runner docs parity: ${agentsDocPath}, ${testInfraDocPath}, and ${devDocPath} match ${fixedGates.length} FIXED_GATES (${runUnitPath}), ${cliShardTotal} CI integration shards (${testWorkflowPath}), ${playwrightSuites.length} direct Playwright suites (${runIntegPath}), text-layout-check.js + narrow (${narrowViewportToken}) / wide (${wideViewportToken}) suites, and build-data in ${pkgPath}`
+      `Test and CI runner docs parity: ${agentsDocPath}, ${testInfraDocPath}, and ${devDocPath} match ${fixedGates.length} FIXED_GATES (${runUnitPath}), ${cliShardTotal} CI integration shards (${testWorkflowPath}), ${playwrightSuites.length} direct Playwright suites (${multiEngineSuites.length} multi-engine routed via ${integShardsPath}), text-layout-check.js + narrow (${narrowViewportToken}) / wide (${wideViewportToken}) suites, and build-data in ${pkgPath}`
     );
   }
 }

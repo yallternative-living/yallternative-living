@@ -103,7 +103,8 @@
     giftMessage,
     discountCode,
     giftOptions,
-    freeGiftPrefs
+    freeGiftPrefs,
+    orderNote
   ) => {
     var payload = {
       items: (items || []).map((it) => {
@@ -154,6 +155,10 @@
       var gOpts = giftOptions || {};
       setDual("hidePrices", "hide_prices", gOpts.hidePrices !== false);
       if (gOpts.giftWrap) setDual("giftWrap", "gift_wrap", true);
+    }
+    var cleanOrderNote = isStr(orderNote) ? orderNote.trim().slice(0, 500) : "";
+    if (cleanOrderNote && (items || []).some((it) => it && !shipsNothing(it))) {
+      setDual("orderNote", "order_note", cleanOrderNote);
     }
     if (freeGiftPrefs?.optOut) setDual("freeGiftOptOut", "free_gift_opt_out", true);
     else if (freeGiftPrefs?.id) setDual("freeGiftId", "free_gift_id", String(freeGiftPrefs.id));
@@ -330,7 +335,8 @@
             hidePrices: state.hidePrices !== false
           }
         : null,
-      fgPrefs
+      fgPrefs,
+      ships ? state.orderNote : ""
     );
     var earlier = recentCheckoutSessions().map((e) => e.id);
     if (earlier.length && state.items.some((it) => it && it.id !== GIFT_CARD_ID)) {

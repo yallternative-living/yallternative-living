@@ -1531,7 +1531,8 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   font-weight: 600;
 }
 
-.fulfillment-workspace .order-gift-note {
+.fulfillment-workspace .order-gift-note,
+.fulfillment-workspace .order-note {
   margin: 0 0 12px;
   padding: 9px 12px;
   border-radius: 6px;
@@ -1541,7 +1542,8 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
   color: var(--fw-ink);
 }
 
-.fulfillment-workspace .order-gift-note strong {
+.fulfillment-workspace .order-gift-note strong,
+.fulfillment-workspace .order-note strong {
   color: var(--fw-badge-ink);
 }
 
@@ -1945,21 +1947,24 @@ html[data-theme="light"] .fulfillment-tab[aria-selected="true"] {
     width: 72px;
   }
 
-  .slip-gift-note {
+  .slip-gift-note,
+  .slip-order-note {
     margin: 0 0 20px;
     padding: 12px 14px;
     border: 1.5px dashed #333333;
     border-radius: 6px;
   }
 
-  .slip-gift-note h2 {
+  .slip-gift-note h2,
+  .slip-order-note h2 {
     margin: 0 0 4px;
     font-size: 9.5pt;
     text-transform: uppercase;
     letter-spacing: 0.04em;
   }
 
-  .slip-gift-note p {
+  .slip-gift-note p,
+  .slip-order-note p {
     margin: 0;
     white-space: pre-wrap;
   }

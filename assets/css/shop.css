@@ -1015,6 +1015,18 @@ body.shop-sheet-open {
   font-size: 0.9rem;
 }
 
+.custom-box-foot-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem;
+}
+
+.custom-box-cancel-btn {
+  min-height: 44px;
+  padding: 0.65rem 1.1rem;
+}
+
 .custom-box-btn {
   display: inline-flex;
   align-items: center;

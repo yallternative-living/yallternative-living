@@ -327,19 +327,37 @@ async function run() {
         );
         check("…the refusal message cleared", added.errorHidden === true);
 
-        // The drawer shows them.
+        // The drawer shows them (inline composite variant pickers for multi-option
+        // members and/or .yl-cart-line-contents for static members).
         await sleep(300);
-        const drawerText = await page.evaluate(() => {
-          const el = document.querySelector(".yl-cart-line-contents");
-          return el ? el.textContent.trim() : null;
+        const drawerDisplay = await page.evaluate(() => {
+          const lineEl = document.querySelector(".yl-cart-item");
+          if (!lineEl) return null;
+          const contentsEl = lineEl.querySelector(".yl-cart-line-contents");
+          const selects = Array.from(lineEl.querySelectorAll(".yl-cart-composite-select")).map(
+            (s) => ({
+              memberId: s.getAttribute("data-member-id") || "",
+              value: s.value
+            })
+          );
+          return {
+            text: contentsEl ? contentsEl.textContent.trim() : "",
+            selects
+          };
         });
-        check("the cart line shows the chosen options", Boolean(drawerText), String(drawerText));
-        if (drawerText) {
-          const values = Object.values(added.picks);
+        const hasDisplay = Boolean(
+          drawerDisplay && (drawerDisplay.text || drawerDisplay.selects.length > 0)
+        );
+        check("the cart line shows the chosen options", hasDisplay, JSON.stringify(drawerDisplay));
+        if (hasDisplay) {
+          const byMember = new Map(drawerDisplay.selects.map((s) => [s.memberId, s.value]));
+          const entries = Object.entries(added.picks);
           check(
             "…naming every choice the shopper made",
-            values.every((v) => drawerText.includes(v)),
-            drawerText
+            entries.every(([pid, val]) =>
+              byMember.has(pid) ? byMember.get(pid) === val : drawerDisplay.text.includes(val)
+            ),
+            JSON.stringify(drawerDisplay)
           );
         }
 
@@ -685,11 +703,23 @@ async function run() {
         window.YLCart.addCustomBox({ productIds: ids, choices, price: boxPrice });
         return chosen.map((p) => p.name);
       });
-      await page.waitForSelector(".yl-cart-line-contents", { timeout: 5000 }).catch(() => {});
+      await page
+        .waitForSelector(".yl-cart-line-contents, .yl-cart-composite-variants", { timeout: 5000 })
+        .catch(() => {});
       const boxed = await page.evaluate((names) => {
-        const el = document.querySelector(".yl-cart-line-contents");
+        const lineEl = document.querySelector(".yl-cart-item");
+        const parts = [];
+        if (lineEl) {
+          const contentsEl = lineEl.querySelector(".yl-cart-line-contents");
+          if (contentsEl && contentsEl.textContent.trim()) {
+            parts.push(contentsEl.textContent.trim());
+          }
+          lineEl.querySelectorAll(".yl-cart-composite-label").forEach((lbl) => {
+            if (lbl.textContent.trim()) parts.push(lbl.textContent.trim());
+          });
+        }
         return {
-          text: el ? el.textContent.trim() : null,
+          text: parts.length ? parts.join(" · ") : null,
           names
         };
       }, boxedNames);
