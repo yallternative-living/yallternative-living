@@ -1468,12 +1468,22 @@ test("detects undocumented and stale exports in gift-card-deliveries.js vs worke
   });
 });
 
-test("detects refund, async-hold, and cart-recovery drift in docs/STATE-LAYER.md", () => {
+test("detects refund, async-hold, cart-recovery, and hosted-recovery drift in docs/STATE-LAYER.md", () => {
   const seedStateLayerFixture = (dir) => {
     copyRel(dir, "docs/STATE-LAYER.md");
     copyRel(dir, "workers/routes/stripe-webhook.js");
     copyRel(dir, "workers/routes/retention-emails.js");
+    copyRel(dir, "workers/checkout.js");
   };
+
+  // Positive control: clean fixture passes
+  withTempDir((dir) => {
+    seedStateLayerFixture(dir);
+    const c = makeCollector();
+    docParity.checkStateLayerContractParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.strictEqual(c.oks.length, 1);
+  });
 
   // 1) Reintroduced retired min(applied, refunded) claim
   withTempDir((dir) => {
@@ -1573,6 +1583,120 @@ test("detects refund, async-hold, and cart-recovery drift in docs/STATE-LAYER.md
           f.includes("docs/STATE-LAYER.md")
       ),
       "failure must name retention-emails.js, fallback URL, and docs/STATE-LAYER.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // 5) Reintroduced false allow_promotion_codes claim in docs/STATE-LAYER.md
+  withTempDir((dir) => {
+    seedStateLayerFixture(dir);
+    const docPath = path.join(dir, "docs/STATE-LAYER.md");
+    const before = fs.readFileSync(docPath, "utf8");
+    const mutated = before.replace(
+      "`workers/checkout.js` never sends `allow_promotion_codes`",
+      "`allow_promotion_codes` stays on the hosted page"
+    );
+    assert.notStrictEqual(mutated, before, "allow_promotion_codes mutator must modify doc");
+    fs.writeFileSync(docPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkStateLayerContractParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure for stale allow_promotion_codes claim");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/checkout.js") &&
+          f.includes("allow_promotion_codes") &&
+          f.includes("docs/STATE-LAYER.md")
+      ),
+      "failure must name workers/checkout.js, allow_promotion_codes, and docs/STATE-LAYER.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  // 6) Stale 6-condition hosted recovery count and omitted allowHostedRecovery conditions
+  withTempDir((dir) => {
+    seedStateLayerFixture(dir);
+    const docPath = path.join(dir, "docs/STATE-LAYER.md");
+    const before = fs.readFileSync(docPath, "utf8");
+    const mutated = before
+      .replace("all 9 `allowHostedRecovery` conditions", "all six conditions")
+      .replace("allPromoMetas.length === 0", "removedPromoCheck")
+      .replace("!appliedGiftCardCouponId", "removedGiftCardCouponCheck")
+      .replace("activeGiftCardRedemptions.length === 0", "removedGiftCardRedemptionCheck");
+    assert.notStrictEqual(mutated, before, "allowHostedRecovery mutator must modify doc");
+    fs.writeFileSync(docPath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkStateLayerContractParity(dir, c);
+    assert.ok(c.fails.length >= 4, "expected failures for stale count and 3 omitted conditions");
+    for (const token of [
+      "all six conditions",
+      "allPromoMetas.length === 0",
+      "!appliedGiftCardCouponId",
+      "activeGiftCardRedemptions.length === 0"
+    ]) {
+      assert.ok(
+        c.fails.some(
+          (f) =>
+            f.includes("workers/checkout.js") &&
+            f.includes(token) &&
+            f.includes("docs/STATE-LAYER.md")
+        ),
+        `failure must name workers/checkout.js, ${token}, and docs/STATE-LAYER.md: ${c.fails.join("; ")}`
+      );
+    }
+  });
+
+  // 7) Non-vacuous source extraction guards for workers/checkout.js
+  withTempDir((dir) => {
+    seedStateLayerFixture(dir);
+    const checkoutFile = path.join(dir, "workers/checkout.js");
+    const before = fs.readFileSync(checkoutFile, "utf8");
+    const mutated = before.replace("const allowHostedRecovery =", "const removedRecoveryGuard =");
+    assert.notStrictEqual(mutated, before, "vacuous allowHostedRecovery mutator must modify file");
+    fs.writeFileSync(checkoutFile, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkStateLayerContractParity(dir, c);
+    assert.ok(
+      c.fails.length > 0,
+      "expected non-vacuous failure when allowHostedRecovery is missing"
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/checkout.js") &&
+          f.includes("allowHostedRecovery") &&
+          f.includes("docs/STATE-LAYER.md")
+      ),
+      "vacuous failure must name workers/checkout.js, allowHostedRecovery, and docs/STATE-LAYER.md: " +
+        c.fails.join("; ")
+    );
+  });
+
+  withTempDir((dir) => {
+    seedStateLayerFixture(dir);
+    const checkoutFile = path.join(dir, "workers/checkout.js");
+    const before = fs.readFileSync(checkoutFile, "utf8");
+    const mutated = before.replace(
+      'params.append("after_expiration[recovery][enabled]", "true");',
+      'params.append("after_expiration[recovery][enabled]", "true");\n        params.append("allow_promotion_codes", "true");'
+    );
+    assert.notStrictEqual(mutated, before, "vacuous promo-code mutator must modify file");
+    fs.writeFileSync(checkoutFile, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkStateLayerContractParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected failure when allow_promotion_codes is added to source");
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/checkout.js") &&
+          f.includes("allow_promotion_codes") &&
+          f.includes("docs/STATE-LAYER.md")
+      ),
+      "failure must name workers/checkout.js, allow_promotion_codes, and docs/STATE-LAYER.md: " +
         c.fails.join("; ")
     );
   });
@@ -3045,6 +3169,8 @@ test("Worker runtime contract parity passes on clean fixture and rejects doc dri
     "workers/routes/restock.js",
     "workers/routes/analytics.js",
     "workers/routes/stripe-webhook.js",
+    "workers/routes/health.js",
+    "workers/routes/review-helpfulness.js",
     "workers/README.md",
     "workers/state/README.md",
     "docs/STATE-LAYER.md",
@@ -3120,8 +3246,45 @@ test("Worker runtime contract parity passes on clean fixture and rejects doc dri
     {
       name: "stale 2-route / 1-table order history in workers/README.md",
       file: "workers/README.md",
-      mutate: (s) => s.replace("All 5 routes answer `503`", "Both routes answer 503"),
+      mutate: (s) => s.replace("All 7 routes answer `503`", "Both routes answer 503"),
       expectedTokens: ["workers/routes/orders.js", "workers/README.md"]
+    },
+    {
+      name: "stale All 5 routes and omitted receipt-totals/restock-cancel 404 gate in workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) =>
+        s.replace(
+          "All 7 routes answer `503` when `STATE_DB` or\n`MAGIC_LINK_SECRET` is missing. Five routes (`request-link`, `GET /api/orders`,\n`email-preferences`, `receipt-totals`, and `restock-cancel`) answer `404`",
+          "All 5 routes answer `503` when `STATE_DB` or\n`MAGIC_LINK_SECRET` is missing. `request-link`, `GET /api/orders`, and\n`email-preferences` answer `404`"
+        ),
+      expectedTokens: [
+        "workers/routes/orders.js",
+        "workers/README.md",
+        "receipt-totals",
+        "restock-cancel"
+      ]
+    },
+    {
+      name: "omitted schema v28 orders columns in workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) =>
+        s.replace(/amount_subtotal/g, "removed_subtotal").replace(/order_note/g, "removed_note"),
+      expectedTokens: ["workers/schema.sql", "workers/README.md", "amount_subtotal", "order_note"]
+    },
+    {
+      name: "stale six routes and omitted restock-cancel in docs/STATE-LAYER.md section 4.10",
+      file: "docs/STATE-LAYER.md",
+      mutate: (s) =>
+        s.replace(
+          "— and seven routes (`POST /api/orders/request-link`,\n`POST /api/orders/request-code`, `POST /api/orders/verify-code`,\n`GET /api/orders`, `POST /api/orders/receipt-totals`,\n`POST /api/orders/email-preferences`, and `POST /api/orders/restock-cancel` in",
+          "— and six routes (`POST /api/orders/request-link`,\n`POST /api/orders/request-code`, `POST /api/orders/verify-code`,\n`GET /api/orders`, `POST /api/orders/receipt-totals`, and\n`POST /api/orders/email-preferences` in"
+        ),
+      expectedTokens: [
+        "workers/routes/orders.js",
+        "docs/STATE-LAYER.md",
+        "six routes",
+        "/api/orders/restock-cancel"
+      ]
     },
     {
       name: "omitted order_auth_codes in docs/STATE-LAYER.md section 4.10",
@@ -3217,6 +3380,46 @@ test("Worker runtime contract parity passes on clean fixture and rejects doc dri
         "workers/routes/restock.js",
         "workers/README.md",
         "restock-<product id>-<hash>"
+      ]
+    },
+    {
+      name: "stale SELECT 1 on GET/HEAD /api/health in workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) =>
+        s.replace(
+          '| `GET/HEAD /api/health`                | lightweight readiness probe (`SELECT version FROM schema_version WHERE id = 1` on `STATE_DB`, returning `d1: "schema_behind"` with `d1Version` and `requiredVersion` and HTTP `503` when behind `SCHEMA_VERSION`; DO binding check, Turnstile flag; `no-store`) |',
+          "| `GET/HEAD /api/health`                | lightweight readiness probe (`SELECT 1` on `STATE_DB`, DO binding check, Turnstile flag; `no-store`) |"
+        ),
+      expectedTokens: ["workers/routes/health.js", "workers/README.md", "SELECT 1", "schema_behind"]
+    },
+    {
+      name: "stale 8 daily maintenance sweeps in Owner Alerts table of workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) =>
+        s.replace(
+          "the 9 daily maintenance sweeps gated by `retention-sweeps`",
+          "the 8 daily maintenance sweeps gated by `retention-sweeps`"
+        ),
+      expectedTokens: ["workers/checkout.js", "workers/README.md", "9 daily maintenance sweeps"]
+    },
+    {
+      name: "omitted purgePastWorkshopAttendeePii in docs/STATE-LAYER.md",
+      file: "docs/STATE-LAYER.md",
+      mutate: (s) => s.replace("purgePastWorkshopAttendeePii", "removedWorkshopSweep"),
+      expectedTokens: ["workers/checkout.js", "docs/STATE-LAYER.md", "purgePastWorkshopAttendeePii"]
+    },
+    {
+      name: "omitted REVIEW_VOTE_SALT in Optional secrets of workers/README.md",
+      file: "workers/README.md",
+      mutate: (s) =>
+        s.replace(
+          "npx wrangler secret put REVIEW_VOTE_SALT              # optional -- salts anonymized voter hashes in /api/reviews/helpfulness (falls back to MAGIC_LINK_SECRET when unset)\n",
+          ""
+        ),
+      expectedTokens: [
+        "workers/routes/review-helpfulness.js",
+        "workers/README.md",
+        "REVIEW_VOTE_SALT"
       ]
     }
   ];
@@ -3319,6 +3522,41 @@ test("Worker runtime contract parity passes on clean fixture and rejects doc dri
           "analytics: UMAMI_WEBSITE_ID is not set"
         ),
       expectedToken: "workers/routes/stripe-webhook.js"
+    },
+    {
+      name: "missing schema_behind check in workers/routes/health.js",
+      file: "workers/routes/health.js",
+      mutate: (s) => s.replace(/"schema_behind"/g, '"legacy_ok"'),
+      expectedToken: "workers/routes/health.js"
+    },
+    {
+      name: "missing handleOrdersRestockCancel handler in workers/routes/orders.js",
+      file: "workers/routes/orders.js",
+      mutate: (s) =>
+        s.replace(
+          "export async function handleOrdersRestockCancel",
+          "export async function removedRestockCancel"
+        ),
+      expectedToken: "workers/routes/orders.js"
+    },
+    {
+      name: "missing v28 amount_subtotal column in workers/schema.sql",
+      file: "workers/schema.sql",
+      mutate: (s) => s.replace("amount_subtotal   INTEGER,", ""),
+      expectedToken: "workers/schema.sql"
+    },
+    {
+      name: "missing purgePastWorkshopAttendeePii in workers/checkout.js",
+      file: "workers/checkout.js",
+      mutate: (s) => s.replace(/purgePastWorkshopAttendeePii/g, "removedWorkshopPurge"),
+      expectedToken: "workers/checkout.js"
+    },
+    {
+      name: "missing REVIEW_VOTE_SALT fallback in workers/routes/review-helpfulness.js",
+      file: "workers/routes/review-helpfulness.js",
+      mutate: (s) =>
+        s.replace("env.REVIEW_VOTE_SALT || env.MAGIC_LINK_SECRET", "env.MAGIC_LINK_SECRET"),
+      expectedToken: "workers/routes/review-helpfulness.js"
     }
   ];
 

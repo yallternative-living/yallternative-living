@@ -3099,19 +3099,24 @@ function checkGiftCardDeliveriesExportParity(root, { ok, fail }) {
 }
 
 /**
- * 16. State layer refund, async-hold, and cart-recovery contract parity:
- *     verifies `docs/STATE-LAYER.md` against `workers/routes/stripe-webhook.js`
- *     and `workers/routes/retention-emails.js`.
+ * 16. State layer refund, async-hold, cart-recovery, and hosted-checkout
+ *     recovery/promo-code contract parity: verifies `docs/STATE-LAYER.md`
+ *     against `workers/routes/stripe-webhook.js`,
+ *     `workers/routes/retention-emails.js`, and `workers/checkout.js`.
  */
 function checkStateLayerContractParity(root, { ok, fail }) {
   const docPath = "docs/STATE-LAYER.md";
   const webhookPath = "workers/routes/stripe-webhook.js";
   const retentionEmailsPath = "workers/routes/retention-emails.js";
+  const checkoutPath = "workers/checkout.js";
 
   const doc = readRel(root, docPath, { fail });
   const webhookSrc = readRel(root, webhookPath, { fail });
   const retentionEmailsSrc = readRel(root, retentionEmailsPath, { fail });
-  if (doc === null || webhookSrc === null || retentionEmailsSrc === null) return;
+  const checkoutSrc = readRel(root, checkoutPath, { fail });
+  if (doc === null || webhookSrc === null || retentionEmailsSrc === null || checkoutSrc === null) {
+    return;
+  }
 
   // Non-vacuous source contract assertions before scanning docs/STATE-LAYER.md.
   if (
@@ -3140,6 +3145,33 @@ function checkStateLayerContractParity(root, { ok, fail }) {
     fail(
       `State layer contract parity (${retentionEmailsPath} -> ${docPath})`,
       `could not locate session.metadata.recovery_cart / /shop.html?cart=...&recovery=1 contract in ${retentionEmailsPath}`
+    );
+    return;
+  }
+  const cleanCheckoutSrc = stripJsComments(checkoutSrc);
+  if (/\ballow_promotion_codes\b/.test(cleanCheckoutSrc)) {
+    fail(
+      `State layer contract parity (${checkoutPath} -> ${docPath})`,
+      `unexpected "allow_promotion_codes" found in ${checkoutPath}; update ${docPath} and parity check if Stripe hosted promo codes were intentionally re-enabled`
+    );
+    return;
+  }
+  const recoveryMatch = /\bconst\s+allowHostedRecovery\s*=\s*([\s\S]*?);/.exec(cleanCheckoutSrc);
+  const recoveryConditions = recoveryMatch
+    ? recoveryMatch[1]
+        .split("&&")
+        .map((part) => part.replace(/\s+/g, " ").trim())
+        .filter(Boolean)
+    : [];
+  if (
+    recoveryConditions.length === 0 ||
+    !/params\.append\(\s*["']after_expiration\[recovery\]\[enabled\]["']\s*,\s*["']true["']\s*\)/.test(
+      cleanCheckoutSrc
+    )
+  ) {
+    fail(
+      `State layer contract parity (${checkoutPath} -> ${docPath})`,
+      `could not extract allowHostedRecovery conditions and after_expiration[recovery][enabled]=true from ${checkoutPath}`
     );
     return;
   }
@@ -3195,10 +3227,53 @@ function checkStateLayerContractParity(root, { ok, fail }) {
     foundFailure = true;
   }
 
+  // 4) Hosted checkout promo-code and recovery contract: never sends allow_promotion_codes,
+  //    and gates after_expiration[recovery][enabled]=true on all extracted allowHostedRecovery conditions.
+  const stalePromoClaimMatch =
+    /`?allow_promotion_codes`?\s*(?:=\s*true|stays\s+on\s+the\s+hosted\s+page)/i.exec(doc);
+  if (stalePromoClaimMatch) {
+    fail(
+      `State layer contract parity (${checkoutPath} -> ${docPath})`,
+      `stale promo-code claim "${stalePromoClaimMatch[0]}" in ${docPath} contradicts ${checkoutPath} never sending allow_promotion_codes`
+    );
+    foundFailure = true;
+  }
+  if (!/never\s+sends\s+`?allow_promotion_codes`?/i.test(doc)) {
+    fail(
+      `State layer contract parity (${checkoutPath} -> ${docPath})`,
+      `missing explicit "never sends allow_promotion_codes" contract in ${docPath} required by ${checkoutPath}`
+    );
+    foundFailure = true;
+  }
+  const staleConditionCountMatch = /\ball\s+six\s+conditions\b/i.exec(doc);
+  if (staleConditionCountMatch) {
+    fail(
+      `State layer contract parity (${checkoutPath} -> ${docPath})`,
+      `stale hosted-recovery count "${staleConditionCountMatch[0]}" in ${docPath}; ${checkoutPath} enforces ${recoveryConditions.length} allowHostedRecovery conditions`
+    );
+    foundFailure = true;
+  }
+  if (!new RegExp(`\\ball\\s+${recoveryConditions.length}\\b`, "i").test(doc)) {
+    fail(
+      `State layer contract parity (${checkoutPath} -> ${docPath})`,
+      `missing hosted-recovery condition count "all ${recoveryConditions.length}" in ${docPath} required by ${checkoutPath}`
+    );
+    foundFailure = true;
+  }
+  for (const cond of recoveryConditions) {
+    if (!doc.includes(cond)) {
+      fail(
+        `State layer contract parity (${checkoutPath} -> ${docPath})`,
+        `missing allowHostedRecovery condition "${cond}" in ${docPath} required by ${checkoutPath}`
+      );
+      foundFailure = true;
+    }
+  }
+
   if (foundFailure) return;
 
   ok(
-    `State layer contract parity: ${docPath} matches refund, async-hold, and cart-recovery contracts in ${webhookPath} and ${retentionEmailsPath}`
+    `State layer contract parity: ${docPath} matches refund, async-hold, cart-recovery, and ${recoveryConditions.length}-condition hosted-recovery (no allow_promotion_codes) contracts in ${webhookPath}, ${retentionEmailsPath}, and ${checkoutPath}`
   );
 }
 
@@ -5389,6 +5464,8 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
   const restockPath = "workers/routes/restock.js";
   const analyticsPath = "workers/routes/analytics.js";
   const stripeWebhookPath = "workers/routes/stripe-webhook.js";
+  const healthPath = "workers/routes/health.js";
+  const reviewHelpfulnessPath = "workers/routes/review-helpfulness.js";
 
   const workersDocPath = "workers/README.md";
   const stateDocPath = "workers/state/README.md";
@@ -5405,6 +5482,8 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
   const restockSrc = readRel(root, restockPath, { fail });
   const analyticsSrc = readRel(root, analyticsPath, { fail });
   const stripeWebhookSrc = readRel(root, stripeWebhookPath, { fail });
+  const healthSrc = readRel(root, healthPath, { fail });
+  const reviewHelpfulnessSrc = readRel(root, reviewHelpfulnessPath, { fail });
 
   const workersDoc = readRel(root, workersDocPath, { fail });
   const stateDoc = readRel(root, stateDocPath, { fail });
@@ -5422,6 +5501,8 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     restockSrc === null ||
     analyticsSrc === null ||
     stripeWebhookSrc === null ||
+    healthSrc === null ||
+    reviewHelpfulnessSrc === null ||
     workersDoc === null ||
     stateDoc === null ||
     stateLayerDoc === null ||
@@ -5508,11 +5589,13 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
   }
   if (
     !/\bsweepExpiredOrderAuthCodes\b/.test(cleanSteps) ||
-    !/\brunWorkshopReminders\b/.test(cleanSteps)
+    !/\brunWorkshopReminders\b/.test(cleanSteps) ||
+    !/\bpurgePastWorkshopAttendeePii\b/.test(cleanSteps) ||
+    !dailyJobs.includes("workshop-attendees sweep")
   ) {
     fail(
       `Worker runtime contract parity (${checkoutPath} -> ${stateLayerDocPath})`,
-      `could not locate sweepExpiredOrderAuthCodes and runWorkshopReminders in scheduled() in ${checkoutPath}`
+      `could not locate sweepExpiredOrderAuthCodes, runWorkshopReminders, and workshop-attendees sweep (purgePastWorkshopAttendeePii) in scheduled() in ${checkoutPath}`
     );
     return;
   }
@@ -5599,27 +5682,33 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     return;
   }
 
-  // 3) Order history 5-route, 503, dual-gate, 2-table, and state contracts
+  // 3) Order history 7-route, 503, dual-gate, 2-table, v28 columns, and state contracts
   const expectedOrderHandlers = [
     "handleOrdersRequestLink",
     "handleOrdersRequestCode",
     "handleOrdersVerifyCode",
     "handleOrdersList",
-    "handleOrdersEmailPreferences"
+    "handleOrdersEmailPreferences",
+    "handleOrdersRestockCancel",
+    "handleOrderReceiptTotals"
   ];
   const missingOrderHandlers = expectedOrderHandlers.filter(
     (fn) => !new RegExp(`\\bexport\\s+async\\s+function\\s+${fn}\\b`).test(ordersRouteSrc)
   );
+  const historyEnabledCalls = (
+    ordersRouteSrc.match(/\bhistoryEnabled\s*\(\s*env\s*,\s*ctx\s*\)/g) || []
+  ).length;
   if (
     missingOrderHandlers.length > 0 ||
     !/!env\.STATE_DB\s*\|\|\s*!config\.signingSecret/.test(ordersRouteSrc) ||
     !/site\.enableOrderHistory\s*===\s*false\s*&&\s*site\.enableLoyaltyPoints\s*===\s*false/.test(
       ordersRouteSrc
-    )
+    ) ||
+    historyEnabledCalls < 4
   ) {
     fail(
       `Worker runtime contract parity (${ordersRoutePath} -> ${workersDocPath})`,
-      `could not verify 5 order handlers, STATE_DB/signingSecret 503 check, and dual feature gate in ${ordersRoutePath}`
+      `could not verify ${expectedOrderHandlers.length} order handlers (missing: ${missingOrderHandlers.join(", ") || "none"}), STATE_DB/signingSecret 503 check, historyEnabled 404 gates, and dual feature gate in ${ordersRoutePath}`
     );
     return;
   }
@@ -5633,17 +5722,30 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
         ")"
       )
     : null;
+  const v28OrderColumns = [
+    "amount_subtotal",
+    "amount_discount",
+    "discount_code",
+    "gift_card_applied",
+    "amount_shipping",
+    "amount_tax",
+    "order_note"
+  ];
+  const missingV28Columns = ordersTableBlock
+    ? v28OrderColumns.filter((col) => !new RegExp(`\\b${col}\\b`).test(ordersTableBlock))
+    : v28OrderColumns;
   if (
     !ordersTableBlock ||
     !/\bshipped_at\b/.test(ordersTableBlock) ||
     !/\bdelivery\b/.test(ordersTableBlock) ||
     !/\bis_gift_order\b/.test(ordersTableBlock) ||
     !/\bhide_prices\b/.test(ordersTableBlock) ||
+    missingV28Columns.length > 0 ||
     !/CREATE\s+TABLE\s+IF\s+NOT\s+EXISTS\s+order_auth_codes\b/i.test(schemaSrc)
   ) {
     fail(
       `Worker runtime contract parity (${schemaPath} -> ${workersDocPath})`,
-      `could not verify orders v15/v23 columns and order_auth_codes table in ${schemaPath}`
+      `could not verify orders v15/v23/v28 columns (missing: ${missingV28Columns.join(", ") || "none"}) and order_auth_codes table in ${schemaPath}`
     );
     return;
   }
@@ -5790,6 +5892,32 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     return;
   }
 
+  // 8) /api/health schema_version check, schema_behind, d1Version, requiredVersion, and 503
+  const cleanHealthSrc = stripJsComments(healthSrc);
+  if (
+    !/SELECT\s+version\s+FROM\s+schema_version\s+WHERE\s+id\s*=\s*1/i.test(cleanHealthSrc) ||
+    !cleanHealthSrc.includes('"schema_behind"') ||
+    !/\bd1Version\b/.test(cleanHealthSrc) ||
+    !/\brequiredVersion\b/.test(cleanHealthSrc) ||
+    !/ok\s*\?\s*200\s*:\s*503/.test(cleanHealthSrc)
+  ) {
+    fail(
+      `Worker runtime contract parity (${healthPath} -> ${workersDocPath})`,
+      `could not verify schema_version probe, schema_behind, d1Version, requiredVersion, and HTTP 503 in ${healthPath}`
+    );
+    return;
+  }
+
+  // 9) REVIEW_VOTE_SALT optional secret with fallback to MAGIC_LINK_SECRET
+  const cleanReviewHelpfulnessSrc = stripJsComments(reviewHelpfulnessSrc);
+  if (!/env\.REVIEW_VOTE_SALT\s*\|\|\s*env\.MAGIC_LINK_SECRET/.test(cleanReviewHelpfulnessSrc)) {
+    fail(
+      `Worker runtime contract parity (${reviewHelpfulnessPath} -> ${workersDocPath})`,
+      `could not verify env.REVIEW_VOTE_SALT || env.MAGIC_LINK_SECRET fallback in ${reviewHelpfulnessPath}`
+    );
+    return;
+  }
+
   let foundFailure = false;
 
   // --- Documentation contract assertions ---
@@ -5877,7 +6005,7 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     foundFailure = true;
   }
 
-  // C) Order history 5-route, 503, dual-gate, 2-table, and state contracts
+  // C) Order history 7-route, 503, dual-gate, 2-table, v28 columns, and state contracts
   const orderHistoryWorkersSection = extractMarkdownSection(workersDoc, /^### 2b-ii\./m, /^### /m);
   if (!orderHistoryWorkersSection) {
     fail(
@@ -5888,23 +6016,37 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
   } else {
     if (
       /\bBoth routes answer 503\b/i.test(orderHistoryWorkersSection) ||
+      /\bAll 5 routes\b/i.test(orderHistoryWorkersSection) ||
       /\bis one additive table\b/i.test(orderHistoryWorkersSection)
     ) {
       fail(
         `Worker runtime contract parity (${ordersRoutePath} -> ${workersDocPath})`,
-        `stale 2-route or 1-table claim in section 2b-ii of ${workersDocPath}`
+        `stale 2-route, 5-route, or 1-table claim in section 2b-ii of ${workersDocPath}`
       );
       foundFailure = true;
     }
+    const orderHistoryIntro = orderHistoryWorkersSection.split(/^\| Route\b/m)[0] || "";
+    for (const introToken of ["7 routes", "receipt-totals", "restock-cancel"]) {
+      if (!orderHistoryIntro.includes(introToken)) {
+        fail(
+          `Worker runtime contract parity (${ordersRoutePath} -> ${workersDocPath})`,
+          `missing order-history gating token "${introToken}" in section 2b-ii intro of ${workersDocPath}`
+        );
+        foundFailure = true;
+      }
+    }
     const requiredOrderTokens = [
-      "5 routes",
+      "7 routes",
       "STATE_DB",
       "MAGIC_LINK_SECRET",
       "enableOrderHistory",
       "enableLoyaltyPoints",
+      "receipt-totals",
+      "restock-cancel",
       "is_gift_order",
       "hide_prices",
-      "order_auth_codes"
+      "order_auth_codes",
+      ...v28OrderColumns
     ];
     for (const token of requiredOrderTokens) {
       if (!orderHistoryWorkersSection.includes(token)) {
@@ -5929,12 +6071,22 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     );
     foundFailure = true;
   } else {
+    if (/\bsix routes\b/i.test(orderHistoryStateLayerSection)) {
+      fail(
+        `Worker runtime contract parity (${ordersRoutePath} -> ${stateLayerDocPath})`,
+        `stale "six routes" count in section 4.10 of ${stateLayerDocPath}`
+      );
+      foundFailure = true;
+    }
     const requiredStateLayerOrderTokens = [
+      "seven routes",
       "/api/orders/request-link",
       "/api/orders/request-code",
       "/api/orders/verify-code",
       "GET /api/orders",
+      "/api/orders/receipt-totals",
       "/api/orders/email-preferences",
+      "/api/orders/restock-cancel",
       "is_gift_order",
       "hide_prices",
       "order_auth_codes"
@@ -6019,6 +6171,8 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
   }
   const stateLayerSweepMatches = stateLayerDoc.match(/\bsweepExpiredOrderAuthCodes\b/g) || [];
   const stateLayerWorkshopMatches = stateLayerDoc.match(/\brunWorkshopReminders\b/g) || [];
+  const stateLayerWorkshopSweepMatches =
+    stateLayerDoc.match(/\bpurgePastWorkshopAttendeePii\b/g) || [];
   if (stateLayerSweepMatches.length < 3) {
     fail(
       `Worker runtime contract parity (${checkoutPath} -> ${stateLayerDocPath})`,
@@ -6030,6 +6184,27 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     fail(
       `Worker runtime contract parity (${checkoutPath} -> ${stateLayerDocPath})`,
       `missing "runWorkshopReminders" across cron sections (§4.6, §5) of ${stateLayerDocPath}`
+    );
+    foundFailure = true;
+  }
+  if (stateLayerWorkshopSweepMatches.length < 3) {
+    fail(
+      `Worker runtime contract parity (${checkoutPath} -> ${stateLayerDocPath})`,
+      `missing "purgePastWorkshopAttendeePii" across cron/sweeper sections (§3, §4.6, §5) of ${stateLayerDocPath}`
+    );
+    foundFailure = true;
+  }
+  const cronAlertRow = workersDoc
+    .split(/\r?\n/)
+    .find((line) => /^\|\s*`checkout\.js`\s+`scheduled`\s*\|\s*`cron:<step label>`/.test(line));
+  if (
+    !cronAlertRow ||
+    !new RegExp(`\\b${dailySweepCount}\\s+daily\\s+maintenance\\s+sweeps\\b`).test(cronAlertRow) ||
+    !cronAlertRow.includes("`retention-sweeps`")
+  ) {
+    fail(
+      `Worker runtime contract parity (${checkoutPath} -> ${workersDocPath})`,
+      `missing "${dailySweepCount} daily maintenance sweeps" gated by retention-sweeps in Owner Alerts table of ${workersDocPath}`
     );
     foundFailure = true;
   }
@@ -6135,10 +6310,63 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     foundFailure = true;
   }
 
+  // I) /api/health row in workers/README.md
+  const healthRow = workersDoc
+    .split(/\r?\n/)
+    .find((line) => /^\|\s*`GET\/HEAD \/api\/health`/.test(line));
+  if (!healthRow) {
+    fail(
+      `Worker runtime contract parity (${healthPath} -> ${workersDocPath})`,
+      `could not locate GET/HEAD /api/health row in ${workersDocPath}`
+    );
+    foundFailure = true;
+  } else {
+    if (/\bSELECT 1\b/i.test(healthRow)) {
+      fail(
+        `Worker runtime contract parity (${healthPath} -> ${workersDocPath})`,
+        `stale "SELECT 1" probe claim on GET/HEAD /api/health in ${workersDocPath}`
+      );
+      foundFailure = true;
+    }
+    const requiredHealthTokens = [
+      "SELECT version FROM schema_version WHERE id = 1",
+      "schema_behind",
+      "d1Version",
+      "requiredVersion",
+      "503"
+    ];
+    for (const token of requiredHealthTokens) {
+      if (!healthRow.includes(token)) {
+        fail(
+          `Worker runtime contract parity (${healthPath} -> ${workersDocPath})`,
+          `missing /api/health token "${token}" in ${workersDocPath}`
+        );
+        foundFailure = true;
+      }
+    }
+  }
+
+  // J) REVIEW_VOTE_SALT in Optional secrets section of workers/README.md
+  const optionalSecretsSection = extractMarkdownSection(
+    workersDoc,
+    /^\*\*Optional \/ feature-gated secrets/m,
+    /^> Note on Turnstile|^### /m
+  );
+  const reviewVoteSaltLine = optionalSecretsSection
+    ? optionalSecretsSection.split(/\r?\n/).find((line) => line.includes("REVIEW_VOTE_SALT"))
+    : null;
+  if (!reviewVoteSaltLine || !reviewVoteSaltLine.includes("MAGIC_LINK_SECRET")) {
+    fail(
+      `Worker runtime contract parity (${reviewHelpfulnessPath} -> ${workersDocPath})`,
+      `missing optional secret "REVIEW_VOTE_SALT" (with MAGIC_LINK_SECRET fallback) in Optional secrets section of ${workersDocPath}`
+    );
+    foundFailure = true;
+  }
+
   if (foundFailure) return;
 
   ok(
-    `Worker runtime contract parity: ${totalEndpoints} endpoints, ${totalCronSteps} cron steps (${dailySweepCount}+${hourlyJobCount}), loyalty auth/webhook debits, 5-route/2-table order history, clientIp() last-hop, restock D1/events/variant-slug, Umami ${expectedAbortSignalToken}, and stripe-webhook/analytics revenue log contracts match across ${workersDocPath}, ${stateDocPath}, ${stateLayerDocPath}, and ${analyticsDocPath}`
+    `Worker runtime contract parity: ${totalEndpoints} endpoints, ${totalCronSteps} cron steps (${dailySweepCount}+${hourlyJobCount}), /api/health schema_version probe, loyalty auth/webhook debits, ${expectedOrderHandlers.length}-route/2-table order history, REVIEW_VOTE_SALT secret, clientIp() last-hop, restock D1/events/variant-slug, Umami ${expectedAbortSignalToken}, and stripe-webhook/analytics revenue log contracts match across ${workersDocPath}, ${stateDocPath}, ${stateLayerDocPath}, and ${analyticsDocPath}`
   );
 }
 
