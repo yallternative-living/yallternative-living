@@ -1191,6 +1191,26 @@ body.shop-sheet-open {
     box-shadow: 0 -8px 22px rgba(60, 40, 20, 0.16);
   }
 }
+@media (max-width: 767px) and (max-height: 500px) {
+  /* Unstick shop toolbar and custom-box footer on short landscape phones
+     (matching pdp.css and styles.css max-height: 500px guards) so only the
+     site header stays pinned. */
+  .shop-controls,
+  .custom-box-foot,
+  :root[data-theme="light"] .custom-box-foot,
+  :root:not([data-theme="dark"]):not([data-theme="light"]) .custom-box-foot {
+    position: static;
+    box-shadow: none;
+  }
+  .custom-box-option,
+  .custom-box-choices,
+  .custom-box-choice-group,
+  .custom-box-choice-error,
+  .custom-box-option :is(input, button, select, textarea, a),
+  .custom-box-choice-group :is(input, button, select, textarea, a) {
+    scroll-margin-bottom: 0;
+  }
+}
 /* Isolate layout/style recalculations on catalog cards without content-visibility
    (matching styles.css: interactive product cards and #shop-faq stay out of
    content-visibility so off-screen layout geometry never collapses or overlaps);
