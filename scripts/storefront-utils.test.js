@@ -74,7 +74,10 @@ const EXPECTED_HELPERS = [
   "normalizeVariantLabel",
   "resolveVariantSalePricing",
   "productQualifiesForVolumeRule",
-  "getMatchingVolumeRule"
+  "getMatchingVolumeRule",
+  "optionDelta",
+  "discPrice",
+  "prodImg"
 ];
 
 const EXPECTED_CHECKOUT_HELPERS = [
@@ -820,6 +823,62 @@ eq(utils.rootAbsImage("data:image/png;base64,abc"), "data:image/png;base64,abc",
     null,
     "cardDefaultOption returns null when picker is hidden"
   );
+
+  // optionDelta (shared pricing helper with soldOut & stock !== 0 guards)
+  const pricedProd = {
+    id: "salve-delta",
+    price: 20,
+    variants: {
+      options: [
+        { label: "1 oz", priceDelta: -6, stock: 5 },
+        { label: "4 oz", priceDelta: 12, stock: 3 },
+        { label: "Sold Out", priceDelta: 8, soldOut: true },
+        { label: "Zero Stock", priceDelta: 10, stock: 0 },
+        { label: "Bad Delta", priceDelta: NaN, stock: 2 }
+      ]
+    }
+  };
+  eq(
+    utils.optionDelta(pricedProd, "1 oz"),
+    -6,
+    "optionDelta returns negative delta for open option"
+  );
+  eq(
+    utils.optionDelta(pricedProd, "4 oz"),
+    12,
+    "optionDelta returns positive delta for open option"
+  );
+  eq(utils.optionDelta(pricedProd, "Sold Out"), 0, "optionDelta returns 0 for soldOut option");
+  eq(utils.optionDelta(pricedProd, "Zero Stock"), 0, "optionDelta returns 0 for stock: 0 option");
+  eq(utils.optionDelta(pricedProd, "Missing"), 0, "optionDelta returns 0 for missing label");
+  eq(utils.optionDelta(pricedProd, ""), 0, "optionDelta returns 0 for empty label");
+  eq(utils.optionDelta(pricedProd, "Bad Delta"), 0, "optionDelta returns 0 for non-finite delta");
+  eq(utils.optionDelta(null, "1 oz"), 0, "optionDelta returns 0 for null product");
+
+  // discPrice
+  eq(utils.discPrice(50, 10), 45, "discPrice applies percentage discount");
+  eq(utils.discPrice(33.33, 15), 28.33, "discPrice rounds discounted price to cents");
+  eq(utils.discPrice(20, 0), 20, "discPrice returns full price for 0%");
+  eq(utils.discPrice(20, undefined), 20, "discPrice handles missing discount percentage");
+
+  // prodImg
+  eq(
+    utils.prodImg({ image: "assets/img/a.jpg", images: ["assets/img/b.jpg"] }),
+    "assets/img/a.jpg",
+    "prodImg prefers top-level image"
+  );
+  eq(
+    utils.prodImg({ images: ["  assets/img/b.jpg  "] }),
+    "assets/img/b.jpg",
+    "prodImg falls back to trimmed first string in images[]"
+  );
+  eq(
+    utils.prodImg({ images: [{ photo: " assets/img/c.jpg " }] }),
+    "assets/img/c.jpg",
+    "prodImg falls back to trimmed images[0].photo"
+  );
+  eq(utils.prodImg({}), "", "prodImg returns empty string when no image is present");
+  eq(utils.prodImg(null), "", "prodImg returns empty string for null product");
 })();
 
 /* 11. readJsonSafely & loadStripeJs (async) */
