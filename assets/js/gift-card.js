@@ -1,3 +1,4 @@
+/* global module, require */
 /**
  * @fileoverview Digital gift card purchase and live balance lookup widget.
  *
@@ -13,7 +14,11 @@
      The legacy Netlify function that used to serve this is deleted (404). */
   var BALANCE_URL = "/api/gift-card-balance";
 
-  var utils = window.YL_UTILS;
+  var utils =
+    (typeof window !== "undefined" && window.YL_UTILS) ||
+    (typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require("./storefront-utils.js")
+      : {});
   var money = utils.money;
   var normalizeGiftCardCode = utils.normalizeGiftCardCode;
   var escapeHtml = utils.escapeHtml;
@@ -865,6 +870,166 @@
     });
   }
 
-  if (typeof window !== "undefined") window.YL_INIT_GIFT_CARD = initGiftCardWidget;
-  initGiftCardWidget();
+  function loadGiftCardCssFallback(href) {
+    if (typeof document === "undefined" || typeof document.createElement !== "function") {
+      return Promise.resolve();
+    }
+    if (
+      typeof document.querySelector === "function" &&
+      (document.querySelector('link[rel="stylesheet"][href="' + href + '"]') ||
+        document.querySelector('link[rel="stylesheet"][href*="' + href.slice(1) + '"]'))
+    ) {
+      return Promise.resolve();
+    }
+    var parent = document.head || document.body || document.documentElement;
+    if (!parent) return Promise.resolve();
+    return new Promise(function (resolve, reject) {
+      var link = document.createElement("link");
+      link.rel = "stylesheet";
+      link.href = href;
+      link.onload = function () {
+        resolve();
+      };
+      link.onerror = function (e) {
+        if (link.parentNode) link.parentNode.removeChild(link);
+        reject(e || new Error("Stylesheet load failed"));
+      };
+      parent.appendChild(link);
+    });
+  }
+
+  function focusGiftModal(modal) {
+    setTimeout(function () {
+      if (!modal || !modal.open) return;
+      var first =
+        (typeof modal.querySelector === "function" && modal.querySelector("[data-amount]")) ||
+        (typeof document !== "undefined" && document.getElementById("closeGiftModalBtn"));
+      if (first && typeof first.focus === "function") {
+        try {
+          first.focus({ preventScroll: true });
+        } catch {
+          first.focus();
+        }
+      }
+      modal.scrollTop = 0;
+      var scroller =
+        typeof modal.querySelector === "function"
+          ? modal.querySelector(".gift-modal-content, .gift-modal-body")
+          : null;
+      if (scroller) scroller.scrollTop = 0;
+    }, 50);
+  }
+
+  function openGiftModal(opener, targetModal, loadCssFn) {
+    var modal =
+      targetModal ||
+      (typeof document !== "undefined" ? document.getElementById("giftCardModal") : null);
+    if (!modal) return Promise.resolve();
+    var cssLoader = typeof loadCssFn === "function" ? loadCssFn : loadGiftCardCssFallback;
+    return Promise.resolve(cssLoader("/assets/css/gift-card.css"))
+      .catch(function () {
+        /* Fall back to opening the functional dialog if CSS fails to load. */
+      })
+      .then(function () {
+        if (typeof window !== "undefined" && window.YL_UTILS && window.YL_UTILS.hydrateDialog) {
+          window.YL_UTILS.hydrateDialog(modal);
+        }
+        if (typeof window !== "undefined" && typeof window.YL_INIT_GIFT_CARD === "function") {
+          window.YL_INIT_GIFT_CARD();
+        } else {
+          initGiftCardWidget();
+        }
+        modal._ylOpener = opener;
+        modal._ylCartHandoff = false;
+        if (!modal.open && typeof modal.showModal === "function") {
+          modal.showModal();
+        }
+        focusGiftModal(modal);
+      });
+  }
+
+  function initGiftCardModal() {
+    if (typeof document === "undefined" || typeof document.getElementById !== "function") return;
+    var giftModal = document.getElementById("giftCardModal");
+    if (!giftModal || typeof giftModal.addEventListener !== "function") return;
+
+    if (typeof document.addEventListener === "function") {
+      document.addEventListener("click", function (e) {
+        if (!e || !e.target || typeof e.target.closest !== "function") return;
+        var target = e.target.closest('a[href="#gift-cards"]');
+        if (!target) {
+          var card = e.target.closest('.card[data-id="yallternative-gift-card"]');
+          if (card && !e.target.closest(".wish-btn") && !e.target.closest(".card-gallery-dot")) {
+            target = card;
+          }
+        }
+        if (target) {
+          e.preventDefault();
+          openGiftModal(
+            document.activeElement &&
+              document.activeElement !== document.body &&
+              document.activeElement !== document.documentElement
+              ? document.activeElement
+              : target
+          );
+        }
+      });
+    }
+
+    giftModal.addEventListener("click", function (e) {
+      if (
+        e &&
+        e.target &&
+        typeof e.target.closest === "function" &&
+        e.target.closest("#closeGiftModalBtn")
+      ) {
+        giftModal.close();
+      }
+    });
+
+    if (typeof HTMLDialogElement !== "undefined" && !("closedBy" in HTMLDialogElement.prototype)) {
+      giftModal.addEventListener("click", function (event) {
+        if (event.target !== giftModal) return;
+        var rect = giftModal.getBoundingClientRect();
+        var isDialogContent =
+          rect.top <= event.clientY &&
+          event.clientY <= rect.top + rect.height &&
+          rect.left <= event.clientX &&
+          event.clientX <= rect.left + rect.width;
+        if (!isDialogContent) {
+          giftModal.close();
+        }
+      });
+    }
+
+    giftModal.addEventListener("close", function () {
+      var a11y = typeof window !== "undefined" ? window.YL_A11y : null;
+      if (!giftModal._ylCartHandoff && a11y && typeof a11y.restoreFocus === "function") {
+        a11y.restoreFocus(giftModal._ylOpener, {
+          fallback: ['a[href="#gift-cards"]', ".cart-toggle"]
+        });
+      }
+      giftModal._ylCartHandoff = false;
+    });
+
+    if (
+      typeof window !== "undefined" &&
+      window.location &&
+      window.location.hash === "#gift-cards"
+    ) {
+      openGiftModal(null, giftModal);
+    }
+  }
+
+  if (typeof window !== "undefined") {
+    if (!window.YL_INIT_GIFT_CARD) window.YL_INIT_GIFT_CARD = initGiftCardWidget;
+    window.YL_OPEN_GIFT_MODAL = openGiftModal;
+  }
+  if (typeof module !== "undefined" && module.exports) {
+    module.exports = { openGiftModal: openGiftModal };
+  }
+  if (typeof document !== "undefined") {
+    initGiftCardWidget();
+    initGiftCardModal();
+  }
 })();

@@ -327,6 +327,10 @@ async function run() {
     const cartSrc = fs.readFileSync(path.join(ROOT, "assets/js/cart.js"), "utf8");
     const cartCheckoutSrc = fs.readFileSync(path.join(ROOT, "assets/js/cart-checkout.js"), "utf8");
     const mainSrc = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
+    const newsletterSrc = fs.readFileSync(
+      path.join(ROOT, "assets/js/newsletter-signup.js"),
+      "utf8"
+    );
     const restockSrc = fs.readFileSync(path.join(ROOT, "assets/js/restock-modal.js"), "utf8");
     const ordersSrc = fs.readFileSync(path.join(ROOT, "assets/js/orders.js"), "utf8");
     const giftCardSrc = fs.readFileSync(path.join(ROOT, "assets/js/gift-card.js"), "utf8");
@@ -344,7 +348,7 @@ async function run() {
       "restock modal requires res.ok && body && body.success === true"
     );
     assert.ok(
-      mainSrc.includes("if (!result.ok || !result.isJson || hasError)"),
+      newsletterSrc.includes("if (!result.ok || !result.isJson || hasError)"),
       "footer newsletter requires valid non-error JSON object"
     );
   });

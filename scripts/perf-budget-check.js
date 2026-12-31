@@ -116,6 +116,8 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/ugc-feed.js": 2.6,
   "assets/js/lightbox.js": 2.7,
   "assets/js/contact-form.js": 1.8,
+  "assets/js/mobile-nav.js": 3.0,
+  "assets/js/newsletter-signup.js": 1.5,
   "assets/js/turnstile-loader.js": 2.2
 };
 

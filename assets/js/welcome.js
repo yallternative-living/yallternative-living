@@ -38,7 +38,17 @@
   var shopCta = document.getElementById("welcomeShopCta");
   var copyBtn = document.getElementById("welcomeCodeCopyBtn");
   var copyStatus = document.getElementById("welcomeCodeCopyStatus");
-  if (!card || !codeEl) return;
+  if (!codeEl) return;
+  if (!card) {
+    var staticSite = (window.YL_CONTENT && window.YL_CONTENT.site) || {};
+    var staticCode = staticSite.welcomeCode;
+    if (staticCode && staticCode !== "YOUR_WELCOME_CODE") {
+      codeEl.textContent = staticCode;
+    } else if (noCode) {
+      noCode.hidden = false;
+    }
+    return;
+  }
 
   var DEFAULT_MAYBE_SENT =
     "If that address is on our list and hasn't ordered with us before, your code is on its way to its inbox.";

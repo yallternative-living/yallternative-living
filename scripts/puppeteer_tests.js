@@ -94,10 +94,20 @@ const { startStaticServer } = require("./serve.js");
         open: el.classList.contains("open")
       }));
       await menuToggle.click();
-      // main.js moves focus into the first link in the SAME task as it adds
-      // `.open`. If the CSS ever animates `visibility` on the way open, that
-      // focus() silently no-ops (the element is still hidden at that instant)
-      // and a keyboard user's next Tab leaves the menu they just opened.
+      // mobile-nav.js is lazy-loaded on first click, then adds `.open` and moves
+      // focus into the first link in the same task. Wait for `.open` to land so
+      // we still verify that visibility flips immediately (not animated) and
+      // focus lands inside the drawer.
+      await page
+        .waitForFunction(
+          () => {
+            // eslint-disable-next-line no-undef
+            const nav = document.querySelector(".nav-links");
+            return Boolean(nav && nav.classList.contains("open"));
+          },
+          { timeout: 5000 }
+        )
+        .catch(() => {});
       const openState = await page.evaluate(() => {
         // eslint-disable-next-line no-undef
         const nav = document.querySelector(".nav-links");

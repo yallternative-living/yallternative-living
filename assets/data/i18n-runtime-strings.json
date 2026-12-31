@@ -1606,7 +1606,7 @@
     {
       "key": "footer.signupInvalidEmail",
       "text": "Please enter a valid email address.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/newsletter-signup.js",
       "verify": [
         "Please enter a valid email address."
       ],
@@ -1615,7 +1615,7 @@
     {
       "key": "footer.signupNetworkError",
       "text": "We couldn't reach the server, so you haven't been subscribed. Email us and we'll add you:",
-      "source": "assets/js/main.js",
+      "source": "assets/js/newsletter-signup.js",
       "verify": [
         "We couldn't reach the server, so you haven't been subscribed. Email us and we'll add you:"
       ],
@@ -1624,7 +1624,7 @@
     {
       "key": "footer.signupQueued",
       "text": "You're on the list, y'all! Your welcome code email is queued and on its way.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/newsletter-signup.js",
       "verify": [
         "You're on the list, y'all! Your welcome code email is queued and on its way."
       ],
@@ -1633,7 +1633,7 @@
     {
       "key": "footer.signupRateLimited",
       "text": "Too many tries in a row. Please wait a minute and try again.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/newsletter-signup.js",
       "verify": [
         "Too many tries in a row. Please wait a minute and try again."
       ],
@@ -1642,7 +1642,7 @@
     {
       "key": "footer.signupUnavailable",
       "text": "Newsletter signup is temporarily unavailable. Email us and we'll add you:",
-      "source": "assets/js/main.js",
+      "source": "assets/js/newsletter-signup.js",
       "verify": [
         "Newsletter signup is temporarily unavailable. Email us and we'll add you:"
       ],
@@ -1651,7 +1651,7 @@
     {
       "key": "form.badEmail",
       "text": "Please enter a valid email address.",
-      "source": "assets/js/main.js",
+      "source": "assets/js/newsletter-signup.js",
       "verify": [
         "Please enter a valid email address."
       ],
@@ -2021,7 +2021,7 @@
     {
       "key": "nav.appearance",
       "text": "Appearance",
-      "source": "assets/js/main.js",
+      "source": "assets/js/mobile-nav.js",
       "verify": [
         "themeLabel.textContent = \"Appearance\""
       ],
@@ -2030,7 +2030,7 @@
     {
       "key": "nav.language",
       "text": "Language",
-      "source": "assets/js/main.js",
+      "source": "assets/js/mobile-nav.js",
       "verify": [
         "langLabel.textContent = \"Language\""
       ],
@@ -2039,7 +2039,7 @@
     {
       "key": "nav.preferences",
       "text": "Preferences",
-      "source": "assets/js/main.js",
+      "source": "assets/js/mobile-nav.js",
       "verify": [
         "prefHeading.textContent = \"Preferences\""
       ],

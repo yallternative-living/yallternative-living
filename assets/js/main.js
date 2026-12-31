@@ -646,7 +646,7 @@
     skipTarget.setAttribute("tabindex", "-1");
   }
 
-  /* ---------- Mobile nav ---------- */
+  /* ---------- Mobile nav (lazy-loaded assets/js/mobile-nav.js) ---------- */
   var syncOpenNavSheet = null;
   var hdrListeners = [];
   var hdrBottom = -1;
@@ -656,382 +656,36 @@
   var navToggle = qs(".nav-toggle");
   var navLinks = qs(".nav-links");
   if (navToggle && navLinks) {
-    /* Below 880px, .nav-links is visually hidden (opacity/transform)
-       when closed, but it's still `position:fixed` and covers most of
-       the viewport, and being visually hidden doesn't remove its links
-       from the tab order or a screen reader's accessibility tree. A
-       keyboard user tabbing past the hamburger would land on invisible
-       links, and a mobile screen-reader user swiping through the page
-       would hit them too. `inert` removes closed-panel links from both
-       until the panel is actually open. Above 1024px the panel is always
-       visible inline, so it should never be inert there. */
     var navMQ = window.matchMedia("(max-width: 1024px)");
-    function syncNavInert() {
-      var open = navLinks.classList.contains("open");
-      var isModal = !!(navMQ.matches && open);
-      if (navMQ.matches && !open) {
-        navLinks.setAttribute("inert", "");
-      } else {
-        navLinks.removeAttribute("inert");
-      }
-      if (isModal) {
-        navLinks.setAttribute("data-i18n-aria-label", "nav.mainNavigation");
-        navLinks.setAttribute("aria-label", tr("nav.mainNavigation", null, "Main Navigation"));
-        navLinks.__ylOriginalAriaLabel = "Main Navigation";
-      } else {
-        navLinks.removeAttribute("aria-label");
-        navLinks.removeAttribute("data-i18n-aria-label");
-        delete navLinks.__ylOriginalAriaLabel;
-      }
-      /* The open panel overlays a scroll-locked page: Tab and assistive tech
-         must stay inside the drawer and its toggle button. Ancestor-aware
-         inert marks both non-header body children and sibling header controls
-         (.brand and non-toggle .nav-cta buttons) inert while coordinating
-         managed data-*-inert claims with cart, wishlist, and search modals. */
-      var header = navLinks?.closest?.("header") ?? null;
-      a11y?.setSiblingsInert?.(isModal, [navLinks, navToggle], "data-nav-inert", {
-        ancestorAware: true
-      });
-      syncNavSheet(isModal, header);
-    }
-
-    /* The comment above has always said "scroll-locked page", and nothing
-       locked it: two swipes on the open drawer moved the page behind it from
-       scrollY 895 to 1491 (rendered-page audit, 2026-12-11), with the hero
-       sliding past under the translucent header. `html.nav-open` (styles.css)
-       is the lock.
-
-       The drawer's height was a calc from a 66px header literal, which left
-       it 2px short of the bottom at 375px and wrong wherever the header is
-       not 66px tall. While it is open it is sized from the header's real
-       bottom edge instead; the calc stays as the no-measurement fallback. */
-    function syncNavSheet(isOpen, header) {
-      var root = document.documentElement;
-      if (root && root.classList && typeof root.classList.toggle === "function") {
-        root.classList.toggle("nav-open", !!isOpen);
-      }
-      if (!navLinks.style) return;
-      if (!isOpen || !header || typeof header.getBoundingClientRect !== "function") {
-        navLinks.style.minHeight = "";
-        navLinks.style.maxHeight = "";
-        return;
-      }
-      var headerRect = header.getBoundingClientRect();
-      if (root && root.style && root.style.setProperty && headerRect.height > 0) {
-        root.style.setProperty("--header-h", Math.round(headerRect.height) + "px");
-      }
-      var viewportH =
-        (window.visualViewport && window.visualViewport.height) ||
-        window.innerHeight ||
-        (root && root.clientHeight) ||
-        0;
-      /* The drawer hangs from the header's padding box (top: 100%), which
-         ends above its 1px bottom border; measuring to the border box left
-         the drawer 1px short of the screen's bottom edge. */
-      var headerBorder = 0;
-      if (typeof window.getComputedStyle === "function") {
-        headerBorder = parseFloat(window.getComputedStyle(header).borderBottomWidth) || 0;
-      }
-      var room = Math.round(viewportH - headerRect.bottom + headerBorder);
-      if (room > 120) {
-        navLinks.style.minHeight = room + "px";
-        navLinks.style.maxHeight = room + "px";
-      }
-    }
-    syncOpenNavSheet = function () {
-      if (!navLinks.classList.contains("open")) return;
-      var header = navLinks?.closest?.("header") ?? null;
-      syncNavSheet(navMQ.matches, header);
+    var mobileNav = null;
+    var syncNavInertLight = () => {
+      if (navMQ.matches && !navLinks.classList.contains("open")) navLinks.setAttribute("inert", "");
+      else navLinks.removeAttribute("inert");
     };
-    if (typeof window.addEventListener === "function") {
-      window.addEventListener(
-        "resize",
-        () => {
-          if (navLinks.classList.contains("open")) syncNavInert();
-        },
-        { passive: true }
-      );
-    }
-    if (window.visualViewport && typeof window.visualViewport.addEventListener === "function") {
-      window.visualViewport.addEventListener(
-        "resize",
-        () => {
-          if (navLinks.classList.contains("open")) syncNavInert();
-        },
-        { passive: true }
-      );
-    }
-    if (typeof navMQ.addEventListener === "function") {
-      navMQ.addEventListener("change", () => {
-        if (!navMQ.matches && navLinks.classList.contains("open")) {
-          closeNav(false);
-          return;
-        }
-        syncNavInert();
-      });
-    }
-    syncNavInert();
-    var menuIconSVG =
-      '<svg class="yl-icon" width="20" height="20" ' +
-      _S.a +
-      '><line x1="3" y1="12" x2="21" y2="12"></line><line x1="3" y1="6" x2="21" y2="6"></line><line x1="3" y1="18" x2="21" y2="18"></line></svg>';
-    var closeIconSVG =
-      '<svg class="yl-icon" width="20" height="20" ' +
-      _S.a +
-      '><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>';
-
-    function closeNav(restoreFocus) {
-      navLinks.classList.remove("open");
-      navToggle.setAttribute("aria-expanded", "false");
-      navToggle.setAttribute("aria-label", "Open menu");
-      navToggle.innerHTML = menuIconSVG;
-      syncNavInert();
-      if (restoreFocus === true) {
-        if (a11y && a11y.restoreOpener) a11y.restoreOpener(navToggle);
-        else navToggle.focus();
-      }
-    }
-
+    syncNavInertLight();
+    navMQ.addEventListener?.("change", syncNavInertLight);
     navToggle.addEventListener("click", () => {
-      if (navLinks.classList.contains("open")) {
-        closeNav(true);
-        return;
-      }
-      navLinks.classList.add("open");
-      navToggle.setAttribute("aria-expanded", "true");
-      navToggle.setAttribute("aria-label", "Close menu");
-      navToggle.innerHTML = closeIconSVG;
-      syncNavInert();
-      /* nav-toggle sits after nav-links in the DOM (it lives inside
-         nav-cta), so a keyboard user who just opened the menu and hits
-         Tab would move into page content, not into the menu they just
-         opened -- there's nothing later in tab order pointing back at
-         it. Moving focus straight into the first link sidesteps the
-         whole DOM-order problem instead of fighting it. */
-      var firstLink = navLinks.querySelector("a");
-      /* preventScroll: focus() honours scroll-padding-top, and each open
-         walked the page behind the menu up by 16px (900, 884, 868...). */
-      if (firstLink) {
-        if (a11y && a11y.focusQuietly) {
-          a11y.focusQuietly(firstLink);
-        } else {
-          try {
-            firstLink.focus({ preventScroll: true });
-          } catch {
-            firstLink.focus();
+      if (mobileNav) return mobileNav.toggle();
+      loadLazyModule("mobile-nav", "YL_MOBILE_NAV")
+        .then((fn) => {
+          if (!mobileNav && typeof fn === "function") {
+            mobileNav = fn({
+              navToggle,
+              navLinks,
+              navMQ,
+              a11y,
+              tr,
+              svgAttrs: _S.a,
+              currentTheme,
+              applyTheme,
+              rootAbsLink,
+              trapDialogTabFocus
+            });
+            syncOpenNavSheet = mobileNav.syncOpenNavSheet;
           }
-        }
-      }
-    });
-    /* The drawer was five links and then roughly 900px of nothing, and it
-       omitted FAQ, Reviews and Policies entirely -- they existed only in the
-       footer, which is a long scroll away on a phone (live audit L5). These
-       are appended rather than written into all 17 pages' markup because the
-       same <ul> is the desktop bar, where eight links would not fit; CSS
-       hides .nav-secondary above the drawer breakpoint. No-JS visitors lose
-       nothing: the footer still carries all three. */
-    (function addSecondaryNavLinks() {
-      if (navLinks.querySelector(".nav-secondary")) return;
-      var extras = [
-        { href: "/faq.html", label: "FAQ" },
-        { href: "/reviews.html", label: "Reviews" },
-        { href: "/policies.html", label: "Policies" }
-      ];
-      /* The drawer's only way into the catalogue was "Shop", which lands on
-         all 22 goods. These are the same category names shop.html's own
-         filter pills use, as one-tap shortcuts under it. */
-      var shopLink = navLinks.querySelector('a[href$="shop.html"]');
-      var shopLi = shopLink && shopLink.parentNode;
-      if (shopLi && shopLi.parentNode === navLinks) {
-        var catsLi = document.createElement("li");
-        catsLi.className = "nav-secondary nav-shop-cats";
-        [
-          { hash: "salves", label: "Salves & Balms" },
-          { hash: "body", label: "Body & Skin" },
-          { hash: "soaks", label: "Soaks" },
-          { hash: "gift-sets", label: "Gift Sets" },
-          { hash: "apparel", label: "Apparel" }
-        ].forEach((cat) => {
-          var chip = document.createElement("a");
-          chip.href = rootAbsLink("shop.html#" + cat.hash);
-          chip.textContent = cat.label;
-          catsLi.appendChild(chip);
-        });
-        navLinks.insertBefore(catsLi, shopLi.nextSibling);
-      }
-
-      var heading = document.createElement("li");
-      heading.className = "nav-secondary nav-secondary-heading";
-      heading.setAttribute("aria-hidden", "true");
-      heading.textContent = "More";
-      navLinks.appendChild(heading);
-      extras.forEach((item) => {
-        var li = document.createElement("li");
-        li.className = "nav-secondary";
-        var a = document.createElement("a");
-        a.href = item.href;
-        a.textContent = item.label;
-        li.appendChild(a);
-        navLinks.appendChild(li);
-      });
-
-      var prefHeading = document.createElement("li");
-      prefHeading.className = "nav-secondary nav-secondary-heading";
-      prefHeading.setAttribute("aria-hidden", "true");
-      prefHeading.textContent = "Preferences";
-      navLinks.appendChild(prefHeading);
-
-      var prefsLi = document.createElement("li");
-      prefsLi.className = "nav-secondary nav-mobile-prefs";
-
-      var themeRow = document.createElement("div");
-      themeRow.className = "nav-mobile-pref-row";
-      var themeLabel = document.createElement("span");
-      themeLabel.className = "nav-mobile-pref-label";
-      themeLabel.textContent = "Appearance";
-      var mobileThemeBtn = document.createElement("button");
-      mobileThemeBtn.type = "button";
-      mobileThemeBtn.className = "theme-toggle nav-mobile-theme-toggle";
-      mobileThemeBtn.id = "mobileThemeToggle";
-      mobileThemeBtn.setAttribute("role", "switch");
-      mobileThemeBtn.setAttribute("aria-checked", currentTheme() === "light" ? "true" : "false");
-      mobileThemeBtn.setAttribute("aria-label", "Toggle dark and light mode");
-      mobileThemeBtn.innerHTML =
-        '<span class="knob" aria-hidden="true">' +
-        '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-moon"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>' +
-        '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="icon-sun"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>' +
-        "</span>";
-      mobileThemeBtn.addEventListener("click", () => {
-        var next = currentTheme() === "light" ? "dark" : "light";
-        try {
-          localStorage.setItem("yl-theme", next);
-        } catch {
-          /* ignore */
-        }
-        applyTheme(next);
-      });
-      themeRow.appendChild(themeLabel);
-      themeRow.appendChild(mobileThemeBtn);
-      prefsLi.appendChild(themeRow);
-
-      var langRow = document.createElement("div");
-      langRow.className = "nav-mobile-pref-row";
-      var langLabel = document.createElement("label");
-      langLabel.className = "nav-mobile-pref-label";
-      langLabel.setAttribute("for", "mobileLangSelect");
-      langLabel.textContent = "Language";
-      var langSelect = document.createElement("select");
-      langSelect.id = "mobileLangSelect";
-      langSelect.name = "mobile_language";
-      langSelect.className = "nav-mobile-lang-select";
-      /* Each option is the language's own name for itself ("Deutsch", "日本語"),
-         so it must never be translated -- the desktop selector is skipped for
-         the same reason -- and each carries its own lang so a screen reader
-         reads "Deutsch" in German, not in the page's language (WCAG 2.1 SC
-         3.1.2). */
-      langSelect.setAttribute("translate", "no");
-
-      var langs = (window.YL_TRANSLATOR && window.YL_TRANSLATOR.LANGUAGES) || [
-        { code: "en", name: "English" },
-        { code: "es", name: "Español" }
-      ];
-      var activeLang =
-        (window.YL_TRANSLATOR && typeof window.YL_TRANSLATOR.getCurrentLanguage === "function"
-          ? window.YL_TRANSLATOR.getCurrentLanguage()
-          : (function () {
-              try {
-                return localStorage.getItem("yl-lang") || "en";
-              } catch {
-                return "en";
-              }
-            })()) || "en";
-      langs.forEach((l) => {
-        var opt = document.createElement("option");
-        opt.value = l.code;
-        opt.textContent = l.name;
-        opt.setAttribute("lang", l.code);
-        if (l.code === activeLang) opt.selected = true;
-        langSelect.appendChild(opt);
-      });
-      /* setLanguage() resolves to the language actually IN EFFECT, which is
-         not always the one asked for: when a dictionary cannot load
-         (offline, a 404 after a bad deploy) it keeps the page as it is and
-         fires no yl-language-changed. The select used to ignore that answer,
-         so it sat on 日本語 over an English page -- and picking 日本語 again
-         fired no change event at all (red team, 2026-10-09). Follow the
-         answer. `langRequest` drops a stale answer when the shopper has
-         already picked again. */
-      var langRequest = 0;
-      langSelect.addEventListener("change", function () {
-        var select = this;
-        if (window.YL_TRANSLATOR && typeof window.YL_TRANSLATOR.setLanguage === "function") {
-          var mine = ++langRequest;
-          var settle = function (lang) {
-            if (mine !== langRequest) return;
-            var current =
-              typeof window.YL_TRANSLATOR.getCurrentLanguage === "function"
-                ? window.YL_TRANSLATOR.getCurrentLanguage()
-                : null;
-            var resolved = typeof lang === "string" && lang ? lang : current;
-            if (resolved && select.value !== resolved) select.value = resolved;
-          };
-          var result;
-          try {
-            result = window.YL_TRANSLATOR.setLanguage(select.value);
-          } catch {
-            result = null;
-          }
-          Promise.resolve(result).then(settle, function () {
-            settle(null);
-          });
-        } else {
-          try {
-            localStorage.setItem("yl-lang", this.value);
-          } catch {
-            /* ignore */
-          }
-        }
-      });
-      document.addEventListener("yl-language-changed", (e) => {
-        if (e.detail && e.detail.lang) {
-          langSelect.value = e.detail.lang;
-        }
-        if (navMQ.matches && navLinks.classList.contains("open")) {
-          navLinks.setAttribute("aria-label", tr("nav.mainNavigation", null, "Main Navigation"));
-        }
-      });
-      langRow.appendChild(langLabel);
-      langRow.appendChild(langSelect);
-      prefsLi.appendChild(langRow);
-
-      navLinks.appendChild(prefsLi);
-    })();
-
-    navLinks.querySelectorAll("a").forEach((a) => {
-      a.addEventListener("click", () => closeNav(false));
-    });
-
-    /* Tab cycles strictly between the open drawer's focusable controls and
-       .nav-toggle via the shared YL_A11y dialog trap, while ancestor-aware
-       inert keeps sibling .nav-cta buttons out of the tab order and AT tree. */
-    document.addEventListener("keydown", (e) => {
-      if (e.key !== "Tab") return;
-      if (!navMQ.matches || !navLinks.classList.contains("open")) return;
-      trapDialogTabFocus(e, navLinks, { extraStops: [navToggle] });
-    });
-    document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && navMQ.matches && navLinks.classList.contains("open")) {
-        closeNav(true);
-      }
-    });
-    document.addEventListener("click", (e) => {
-      if (
-        navLinks.classList.contains("open") &&
-        !navLinks.contains(e.target) &&
-        !navToggle.contains(e.target)
-      ) {
-        closeNav(false);
-      }
+          mobileNav?.toggle();
+        })
+        .catch(() => lazyLoadFail("open the menu"));
     });
   }
 
@@ -1208,194 +862,29 @@
   var yearEl = byId("year");
   if (yearEl) yearEl.textContent = new Date().getFullYear();
 
-  /* ---------- Newsletter signup: honeypot guard ----------
-     The hidden "leave this field blank" input in the footer signup
-     form is invisible and untabbable for real visitors, but simple
-     spam bots often fill in every field they find. If it's non-empty
-     on submit we quietly drop that one submission instead of sending
-     it on -- no account, backend, or paid service needed for this.
-     This degrades safely: with JS off, the field just stays blank
-     (real people can't see it to fill it in) and the form still posts
-     normally straight to the email provider. */
-  var signupForms = qsa(".footer-signup-form");
-  signupForms.forEach(function (form) {
-    form.addEventListener("submit", function (e) {
-      var hp = form.querySelector('input[name="footer_website"]');
-      if (hp && hp.value) {
-        e.preventDefault();
-        return;
-      }
-
-      /* Guard for an unconfigured placeholder action URL: never show the
-         subscribed-confirmation state when no request was actually sent. */
-      if (form.action.includes("YOUR_KIT_FORM_ACTION_URL")) {
-        e.preventDefault();
-        showFormFallback(
-          form,
-          "Our newsletter isn't connected yet, so you haven't been subscribed. Email us to be added: ",
-          "hello@yallternativeliving.com"
-        );
-        return;
-      }
-
-      /* Submit via AJAX so the page never navigates away to Kit.
-
-         This used to pass mode:"no-cors", which makes the response opaque:
-         status is always 0, res.ok is always false, and the promise resolves
-         no matter what the server said. The old .then() therefore showed
-         "You're on the list, y'all!" for every outcome, including a rejected
-         or misrouted submission -- telling someone they had subscribed when
-         they had not, so they would never think to try again. Kit answers
-         preflight with `access-control-allow-origin: *` and permits POST plus
-         the accept header, so a normal CORS request works and the response can
-         actually be read. */
+  /* ---------- Newsletter signup: honeypot guard + lazy handler ---------- */
+  var newsletterSignup = null;
+  qsa(".footer-signup-form").forEach((form) => {
+    form.addEventListener("submit", (e) => {
       e.preventDefault();
-      var button = form.querySelector('button[type="submit"]');
-      var buttonLabel = button ? button.textContent : "";
-      if (button) {
-        button.disabled = true;
-        button.textContent = "Joining...";
-      }
-
-      var restoreButton = function () {
-        if (!button) return;
-        button.disabled = false;
-        button.textContent = buttonLabel;
-      };
-
-      var emailInput = form.querySelector('input[name="email_address"], input[type="email"]');
-      var payload = {
-        email_address: emailInput ? emailInput.value.trim() : "",
-        footer_website: hp ? hp.value : ""
-      };
-
-      callFetchWithTimeoutJson(form.getAttribute("action") || "/api/newsletter-signup", {
-        method: "POST",
-        body: JSON.stringify(payload),
-        headers: {
-          "Content-Type": "application/json",
-          Accept: "application/json"
-        }
-      })
-        .then(function (result) {
-          var data = result.data;
-          var isObj = !!data && typeof data === "object" && !Array.isArray(data);
-          var hasError =
-            !isObj ||
-            Boolean(data.error) ||
-            (Array.isArray(data.errors) ? data.errors.length > 0 : Boolean(data.errors)) ||
-            data.ok === false ||
-            data.success === false ||
-            data.status === "error";
-          if (!result.ok || !result.isJson || hasError) {
-            restoreButton();
-            var code = isObj && typeof data.code === "string" ? data.code : "";
-            var serverError = isObj && typeof data.error === "string" ? data.error.trim() : "";
-            var fbMsg, fbMail;
-            if (code === "invalid_email") {
-              fbMsg = tr(
-                "footer.signupInvalidEmail",
-                {},
-                serverError || "Please enter a valid email address."
-              );
-            } else if (code === "rate_limited" || result.status === 429) {
-              fbMsg = tr(
-                "footer.signupRateLimited",
-                {},
-                serverError || "Too many tries in a row. Please wait a minute and try again."
-              );
-            } else if (
-              code !== "service_unavailable" &&
-              result.status >= 400 &&
-              result.status < 500
-            ) {
-              fbMsg =
-                serverError ||
-                tr("footer.signupInvalidEmail", {}, "Please enter a valid email address.");
-            } else {
-              fbMsg =
-                tr(
-                  "footer.signupUnavailable",
-                  {},
-                  "Newsletter signup is temporarily unavailable. Email us and we'll add you:"
-                ) + " ";
-              fbMail = HELLO_EMAIL;
-            }
-            showFormFallback(form, fbMsg, fbMail);
-            return;
+      var hp = form.querySelector('input[name="footer_website"]');
+      if (hp && hp.value) return;
+      if (newsletterSignup) return newsletterSignup.handleSubmit(form, hp);
+      loadLazyModule("newsletter-signup", "YL_NEWSLETTER_SIGNUP")
+        .then((fn) => {
+          if (!newsletterSignup && typeof fn === "function") {
+            newsletterSignup = fn({
+              tr,
+              callFetchWithTimeoutJson,
+              showFormFallback,
+              focusConfirmation
+            });
           }
-          var oldFallback = form.querySelector(".form-fallback-note");
-          if (oldFallback) oldFallback.remove();
-          var box = form.closest(".footer-signup");
-          if (box) {
-            box.classList.add("is-subscribed");
-            var confirmEl = box.querySelector(".footer-signup-confirm");
-            if (confirmEl && data.welcomeDelivery === "queued") {
-              var queuedText = tr(
-                "footer.signupQueued",
-                {},
-                "You're on the list, y'all! Your welcome code email is queued and on its way."
-              );
-              var glyph =
-                typeof confirmEl.querySelector === "function"
-                  ? confirmEl.querySelector(".glyph")
-                  : null;
-              confirmEl.textContent = "";
-              if (glyph && typeof confirmEl.appendChild === "function") {
-                confirmEl.appendChild(glyph);
-                confirmEl.appendChild(document.createTextNode(" " + queuedText));
-              } else {
-                confirmEl.textContent = queuedText;
-              }
-            }
-            focusConfirmation(confirmEl);
-          }
+          newsletterSignup?.handleSubmit(form, hp);
         })
-        .catch(() => {
-          /* Deliberately not falling back to form.submit() here. That fired a
-             real full-page POST, dumping the visitor on Kit's own site with no
-             way back. Say plainly that it did not go through and hand over a
-             mailbox that does, matching the contact and restock handlers. */
-          restoreButton();
-          showFormFallback(
-            form,
-            tr(
-              "footer.signupNetworkError",
-              {},
-              "We couldn't reach the server, so you haven't been subscribed. Email us and we'll add you:"
-            ) + " ",
-            "hello@yallternativeliving.com"
-          );
-        });
+        .catch(() => lazyLoadFail("subscribe to the newsletter"));
     });
   });
-
-  /* ---------- Welcome page: show the subscriber discount code ----------
-     welcome.html is where Kit's "after confirming redirect to" sends people
-     once they click the confirmation link. The code itself lives in
-     content.json under site.welcomeCode (editable at /admin), never hardcoded
-     in the markup, so it can be rotated without a code change.
-
-     Both blocks start hidden. If no real code is configured we reveal the
-     "it's coming by email" copy instead of printing the placeholder --
-     showing a code that fails at checkout is worse than showing none, and
-     matches how the contact, review and newsletter handlers refuse to fake
-     a result they cannot deliver. */
-  var welcomeCodeEl = byId("welcomeCode");
-  if (welcomeCodeEl) {
-    var welcomeSite = (window.YL_CONTENT && window.YL_CONTENT.site) || {};
-    var welcomeCode = welcomeSite.welcomeCode;
-    var codeIsReal = !!welcomeCode && welcomeCode !== "YOUR_WELCOME_CODE";
-    var codeCard = byId("welcomeCodeCard");
-    var noCode = byId("welcomeNoCode");
-
-    if (codeIsReal) {
-      welcomeCodeEl.textContent = welcomeCode;
-      if (codeCard) codeCard.hidden = false;
-    } else if (noCode) {
-      noCode.hidden = false;
-    }
-  }
 
   /* ---------- Newsletter signup: post-redirect confirmation ----------
      Fallback for the no-JS / native-POST path when Kit's "redirect after
@@ -1411,110 +900,6 @@
     }
     if (window.history && window.history.replaceState) {
       window.history.replaceState({}, "", window.location.pathname + window.location.hash);
-    }
-  }
-
-  // Gift Card Modal controller (Native Dialog Pattern)
-  var giftModal = byId("giftCardModal");
-  function focusGiftModal(modal) {
-    /* Focus the first amount preset, not the email field two-thirds of
-       the way down: focusing the field scrolled the dialog so its title,
-       close button and amount preview opened off-screen on phones. */
-    setTimeout(function () {
-      if (!modal || !modal.open) return;
-      var first = modal.querySelector("[data-amount]") || byId("closeGiftModalBtn");
-      /* preventScroll, then back to the top: the presets sit under a
-         tall preview on a 667px phone, so focusing one still scrolled
-         the dialog past its own title (audit, 2026-12-11). The focus
-         ring is on screen the moment the shopper scrolls to it. */
-      if (first) {
-        try {
-          first.focus({ preventScroll: true });
-        } catch {
-          first.focus();
-        }
-      }
-      modal.scrollTop = 0;
-      var scroller = modal.querySelector(".gift-modal-content, .gift-modal-body");
-      if (scroller) scroller.scrollTop = 0;
-    }, 50);
-  }
-  function openGiftModal(opener, targetModal) {
-    var modal = targetModal || giftModal;
-    if (!modal) return Promise.resolve();
-    return Promise.resolve(loadLazyStylesheet("/assets/css/gift-card.css"))
-      .catch(function () {
-        /* Fall back to opening the functional dialog if CSS fails to load. */
-      })
-      .then(function () {
-        window.YL_UTILS?.hydrateDialog?.(modal);
-        window.YL_INIT_GIFT_CARD?.();
-        modal._ylOpener = opener;
-        modal._ylCartHandoff = false;
-        if (!modal.open) {
-          modal.showModal();
-        }
-        focusGiftModal(modal);
-      });
-  }
-  if (giftModal) {
-    // 1. Open modal via CTA buttons or by clicking the gift card product card itself
-    document.addEventListener("click", function (e) {
-      var target = e.target.closest('a[href="#gift-cards"]');
-      if (!target) {
-        var card = e.target.closest('.card[data-id="yallternative-gift-card"]');
-        if (card && !e.target.closest(".wish-btn") && !e.target.closest(".card-gallery-dot")) {
-          target = card;
-        }
-      }
-      if (target) {
-        e.preventDefault();
-        openGiftModal(
-          document.activeElement &&
-            document.activeElement !== document.body &&
-            document.activeElement !== document.documentElement
-            ? document.activeElement
-            : target
-        );
-      }
-    });
-
-    // 2. Close modal via close button (delegated so it works after lazy template hydration)
-    giftModal.addEventListener("click", (e) => {
-      if (e.target?.closest?.("#closeGiftModalBtn")) {
-        giftModal.close();
-      }
-    });
-
-    // 3. Fallback light-dismiss for older browsers that lack native closedby support
-    if (typeof HTMLDialogElement !== "undefined" && !("closedBy" in HTMLDialogElement.prototype)) {
-      giftModal.addEventListener("click", (event) => {
-        if (event.target !== giftModal) return;
-        var rect = giftModal.getBoundingClientRect();
-        var isDialogContent =
-          rect.top <= event.clientY &&
-          event.clientY <= rect.top + rect.height &&
-          rect.left <= event.clientX &&
-          event.clientX <= rect.left + rect.width;
-        if (!isDialogContent) {
-          giftModal.close();
-        }
-      });
-    }
-
-    // 4. Restore opener focus on close (unless handing off to the Cart Drawer)
-    giftModal.addEventListener("close", () => {
-      if (!giftModal._ylCartHandoff && a11y && typeof a11y.restoreFocus === "function") {
-        a11y.restoreFocus(giftModal._ylOpener, {
-          fallback: ['a[href="#gift-cards"]', ".cart-toggle"]
-        });
-      }
-      giftModal._ylCartHandoff = false;
-    });
-
-    // 5. Automatically open if hash matches on load
-    if (window.location.hash === "#gift-cards") {
-      openGiftModal(null);
     }
   }
 
@@ -1625,8 +1010,6 @@
       retryBtn.focus({ preventScroll: true });
     }
   }
-
-  var HELLO_EMAIL = "hello@yallternativeliving.com";
 
   /* ---------- Contact form (extracted to assets/js/contact-form.js) ----------
      Loaded only on contact.html before main.js. */
@@ -6519,7 +5902,8 @@
       ensureSearchIndexLoaded: ensureSearchIndexLoaded,
       ensureCss: ensureCss,
       loadLazyStylesheet: loadLazyStylesheet,
-      openGiftModal: openGiftModal,
+      openGiftModal: (opener, targetModal) =>
+        cjsReq("./gift-card.js").openGiftModal(opener, targetModal, loadLazyStylesheet),
       ensureWebMcpLoaded: ensureWebMcpLoaded,
       getRecentSearches: globalSearch ? globalSearch.getRecentSearches : null,
       recordRecentSearch: globalSearch ? globalSearch.recordRecentSearch : null,
