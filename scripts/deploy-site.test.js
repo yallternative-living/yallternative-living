@@ -6,6 +6,8 @@
  *   - checkCleanTree (clean, dirty, git error)
  *   - buildDist (step ordering: prepare-publish before minify-assets --root <outDir>,
  *     _version.txt written with HEAD SHA, verifyPublishDir enforcement)
+ *   - runDeployTargets (backend-first deploy order, abort before storefront on D1/Worker
+ *     failure, storefront-only deploys, --dry-run and --staging edge cases)
  *   - verifyLiveDeploy (all checks passing, retry before succeeding, timeout/failure)
  *
  * Run: node scripts/deploy-site.test.js
@@ -27,6 +29,7 @@ const {
   verifyCloudflareAccount,
   buildDist,
   runD1SchemaMigration,
+  runDeployTargets,
   verifyLiveDeploy
 } = require("./deploy-site.js");
 const { REQUIRED_OUTPUT } = require("./prepare-publish.js");
@@ -523,6 +526,184 @@ function seedPublishDir(outDir) {
         ),
       /wrangler d1 execute \(schema\.sql\) failed/
     );
+  });
+
+  await test("runDeployTargets runs D1 migration and checkout Worker before storefront when --deploy-worker is set", () => {
+    const repoRoot = path.resolve(__dirname, "..");
+    const workersDir = path.join(repoRoot, "workers");
+    const cmsAuthDir = path.join(repoRoot, "cms-auth");
+    const customEnv = {
+      CLOUDFLARE_API_TOKEN: "tok_order",
+      CLOUDFLARE_ACCOUNT_ID: EXPECTED_ACCOUNT_ID
+    };
+    const calls = [];
+    const runStep = (cmd, args, cwd, capture, env) => {
+      calls.push({ cmd, args, cwd, capture, env });
+      if (args.includes("d1") && args.includes("--json")) {
+        return {
+          ok: true,
+          status: 0,
+          stdout: '[{"results":[{"version":9999}],"success":true}]',
+          stderr: ""
+        };
+      }
+      return { ok: true, status: 0, stdout: "", stderr: "" };
+    };
+
+    runDeployTargets(
+      repoRoot,
+      { deployWorker: true, deployCmsAuth: true, staging: false, dryRun: false },
+      runStep,
+      customEnv
+    );
+
+    assert.strictEqual(calls.length, 4);
+    assert.strictEqual(calls[0].cwd, workersDir);
+    assert.ok(calls[0].args.includes("d1"));
+    assert.strictEqual(calls[0].env, customEnv);
+
+    assert.strictEqual(calls[1].cwd, workersDir);
+    assert.ok(calls[1].args.includes("deploy"));
+    assert.strictEqual(calls[1].env, customEnv);
+
+    assert.strictEqual(calls[2].cwd, repoRoot);
+    assert.ok(calls[2].args.includes("deploy"));
+    assert.strictEqual(calls[2].env, customEnv);
+
+    assert.strictEqual(calls[3].cwd, cmsAuthDir);
+    assert.ok(calls[3].args.includes("deploy"));
+    assert.strictEqual(calls[3].env, customEnv);
+  });
+
+  await test("runDeployTargets aborts before storefront deploy when D1 migration fails", () => {
+    const repoRoot = path.resolve(__dirname, "..");
+    const workersDir = path.join(repoRoot, "workers");
+    const calls = [];
+    const runStep = (cmd, args, cwd) => {
+      calls.push({ cmd, args, cwd });
+      if (args.includes("d1") && args.includes("--json")) {
+        return {
+          ok: true,
+          status: 0,
+          stdout: '[{"results":[{"version":1}],"success":true}]',
+          stderr: ""
+        };
+      }
+      return { ok: true, status: 0, stdout: "", stderr: "" };
+    };
+
+    assert.throws(
+      () =>
+        runDeployTargets(
+          repoRoot,
+          { deployWorker: true, deployCmsAuth: true, staging: false, dryRun: false },
+          runStep
+        ),
+      /Refusing automatic schema\.sql apply/
+    );
+
+    assert.strictEqual(calls.length, 1);
+    assert.strictEqual(calls[0].cwd, workersDir);
+    assert.ok(calls[0].args.includes("d1"));
+  });
+
+  await test("runDeployTargets aborts before storefront deploy when checkout Worker deploy fails", () => {
+    const repoRoot = path.resolve(__dirname, "..");
+    const workersDir = path.join(repoRoot, "workers");
+    const calls = [];
+    const runStep = (cmd, args, cwd) => {
+      calls.push({ cmd, args, cwd });
+      if (args.includes("d1") && args.includes("--json")) {
+        return {
+          ok: true,
+          status: 0,
+          stdout: '[{"results":[{"version":9999}],"success":true}]',
+          stderr: ""
+        };
+      }
+      if (cwd === workersDir && args.includes("deploy")) {
+        return { ok: false, status: 1, stdout: "", stderr: "worker deploy failed" };
+      }
+      return { ok: true, status: 0, stdout: "", stderr: "" };
+    };
+
+    assert.throws(
+      () =>
+        runDeployTargets(
+          repoRoot,
+          { deployWorker: true, deployCmsAuth: true, staging: false, dryRun: false },
+          runStep
+        ),
+      /wrangler deploy failed/
+    );
+
+    assert.strictEqual(calls.length, 2);
+    assert.strictEqual(calls[0].cwd, workersDir);
+    assert.ok(calls[0].args.includes("d1"));
+    assert.strictEqual(calls[1].cwd, workersDir);
+    assert.ok(calls[1].args.includes("deploy"));
+    assert.ok(!calls.some((c) => c.cwd === repoRoot));
+  });
+
+  await test("runDeployTargets deploys storefront only when --deploy-worker is not set", () => {
+    const repoRoot = path.resolve(__dirname, "..");
+    const calls = [];
+    const runStep = (cmd, args, cwd) => {
+      calls.push({ cmd, args, cwd });
+      return { ok: true, status: 0, stdout: "", stderr: "" };
+    };
+
+    runDeployTargets(
+      repoRoot,
+      { deployWorker: false, deployCmsAuth: false, staging: false, dryRun: false },
+      runStep
+    );
+
+    assert.strictEqual(calls.length, 1);
+    assert.strictEqual(calls[0].cwd, repoRoot);
+    assert.ok(calls[0].args.includes("deploy"));
+    assert.ok(!calls[0].args.includes("--dry-run"));
+    assert.ok(!calls[0].args.includes("--env"));
+  });
+
+  await test("runDeployTargets preserves --dry-run and --staging backend-first ordering", () => {
+    const repoRoot = path.resolve(__dirname, "..");
+    const workersDir = path.join(repoRoot, "workers");
+    const cmsAuthDir = path.join(repoRoot, "cms-auth");
+
+    const dryCalls = [];
+    runDeployTargets(
+      repoRoot,
+      { deployWorker: true, deployCmsAuth: false, staging: false, dryRun: true },
+      (cmd, args, cwd) => {
+        dryCalls.push({ cmd, args, cwd });
+        return { ok: true, status: 0, stdout: "", stderr: "" };
+      }
+    );
+    assert.strictEqual(dryCalls.length, 2);
+    assert.strictEqual(dryCalls[0].cwd, workersDir);
+    assert.ok(dryCalls[0].args.includes("--dry-run"));
+    assert.strictEqual(dryCalls[1].cwd, repoRoot);
+    assert.ok(dryCalls[1].args.includes("--dry-run"));
+
+    const stagingCalls = [];
+    runDeployTargets(
+      repoRoot,
+      { deployWorker: true, deployCmsAuth: true, staging: true, dryRun: false },
+      (cmd, args, cwd) => {
+        stagingCalls.push({ cmd, args, cwd });
+        return { ok: true, status: 0, stdout: "", stderr: "" };
+      }
+    );
+    assert.strictEqual(stagingCalls.length, 3);
+    assert.strictEqual(stagingCalls[0].cwd, workersDir);
+    assert.ok(stagingCalls[0].args.includes("--env"));
+    assert.ok(stagingCalls[0].args.includes("staging"));
+    assert.strictEqual(stagingCalls[1].cwd, repoRoot);
+    assert.ok(stagingCalls[1].args.includes("--env"));
+    assert.ok(stagingCalls[1].args.includes("staging"));
+    assert.strictEqual(stagingCalls[2].cwd, cmsAuthDir);
+    assert.ok(!stagingCalls[2].args.includes("--env"));
   });
 
   console.log(`\ndeploy-site.test.js: ${passed} passed, ${failed} failed`);
