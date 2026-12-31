@@ -1167,8 +1167,8 @@ hit the same per-order claim, but are not needed.
 Copy the subscription's **Signature key** into `SQUARE_WEBHOOK_SIGNATURE_KEY`.
 Square signs the exact notification URL above plus the raw body (HMAC-SHA256,
 base64, in `x-square-hmacsha256-signature`), and the Worker verifies against
-`SITE_ORIGIN` + `/api/square-webhook`, never against its own `request.url`,
-which is the workers.dev hostname behind the proxy. If the subscription was
+`SITE_ORIGIN` + `/api/square-webhook` rather than `request.url`, so staging
+hosts or host/scheme differences never break signature verification. If the subscription was
 registered under any other string, set `SQUARE_WEBHOOK_NOTIFICATION_URL` to
 it. There is no timestamp check, on purpose: unlike Stripe, Square retries
 with the ORIGINAL body and `created_at` (with exponential backoff, for up to

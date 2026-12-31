@@ -125,7 +125,8 @@ const liveChecks = [
   ["Lazy-module frontend docs parity", docParity.checkLazyModuleDocsParity],
   ["Test and CI runner docs parity", docParity.checkTestAndCiRunnerDocsParity],
   ["Guides contract parity", docParity.checkGuidesContractParity],
-  ["Deploy and CI docs parity", docParity.checkDeployAndCiDocsParity]
+  ["Deploy and CI docs parity", docParity.checkDeployAndCiDocsParity],
+  ["State README & Wrangler config parity", docParity.checkStateAndWranglerConfigParity]
 ];
 
 liveChecks.forEach(([name, checkFn]) => {
@@ -182,6 +183,28 @@ test("detects undocumented .js module added to workers/state/", () => {
         (f) => f.includes("undocumented-state.js") && f.includes("workers/state/README.md")
       ),
       "failure must name missing module and target doc: " + c.fails.join("; ")
+    );
+  });
+});
+
+test("detects missing ## detail heading in workers/state/README.md", () => {
+  withTempDir((dir) => {
+    const stateSrcDir = path.join(ROOT, "workers", "state");
+    for (const f of fs.readdirSync(stateSrcDir)) {
+      if (f.endsWith(".js")) copyRel(dir, path.join("workers", "state", f));
+    }
+    const readmePath = copyRel(dir, "workers/state/README.md");
+    const src = fs.readFileSync(readmePath, "utf8");
+    const mutated = src.replace(/^## `referrals\.js`[\s\S]*?(?=^## `workshop-attendees\.js`)/m, "");
+    assert.notStrictEqual(mutated, src, "referrals.js detail heading mutator must apply");
+    fs.writeFileSync(readmePath, mutated, "utf8");
+
+    const c = makeCollector();
+    docParity.checkStateModuleParity(dir, c);
+    assert.ok(c.fails.length > 0, "expected missing detail heading failure");
+    assert.ok(
+      c.fails.some((f) => f.includes("referrals.js") && f.includes("detail heading")),
+      "failure must name missing detail heading: " + c.fails.join("; ")
     );
   });
 });
@@ -5783,6 +5806,7 @@ test("checkDeployAndCiDocsParity passes on clean fixture and catches doc drift a
       ".github/workflows/search-enrich.yml",
       ".github/workflows/daily-build-hook.yml",
       "scripts/run-unit-tests.js",
+      "workers/wrangler.toml",
       "workers/README.md",
       "docs/SETUP-GUIDE.md",
       "TEST_INFRA.md",
@@ -5997,6 +6021,45 @@ test("checkDeployAndCiDocsParity passes on clean fixture and catches doc drift a
     );
   });
 
+  // Drift 7 (docs/SETUP-GUIDE.md omits D1: Edit and Workers Routes: Edit for CLOUDFLARE_API_TOKEN)
+  withTempDir((dir) => {
+    seedDeployCiDocsFixture(dir);
+    const file = path.join(dir, "docs/SETUP-GUIDE.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src.replace(
+      "**Workers Scripts: Edit**, **D1: Edit**, and **Workers Routes: Edit**",
+      "**Workers Scripts: Edit**"
+    );
+    assert.notStrictEqual(mutated, src, "docs/SETUP-GUIDE.md token scope mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkDeployAndCiDocsParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("docs/SETUP-GUIDE.md") && f.includes("D1: Edit")),
+      "expected D1: Edit scope drift failure: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some((f) => f.includes("docs/SETUP-GUIDE.md") && f.includes("Workers Routes: Edit")),
+      "expected Workers Routes: Edit scope drift failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 8 (TEST_INFRA.md omits LLM_THINKING from claims-review Environment table)
+  withTempDir((dir) => {
+    seedDeployCiDocsFixture(dir);
+    const file = path.join(dir, "TEST_INFRA.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src.replace(/^\| `LLM_THINKING`[^\n]*\n/m, "");
+    assert.notStrictEqual(mutated, src, "TEST_INFRA.md LLM_THINKING mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkDeployAndCiDocsParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("TEST_INFRA.md") && f.includes("LLM_THINKING")),
+      "expected TEST_INFRA.md LLM_THINKING drift failure: " + c.fails.join("; ")
+    );
+  });
+
   // Vacuous extraction 1: .github/workflows/deploy.yml emptied
   withTempDir((dir) => {
     seedDeployCiDocsFixture(dir);
@@ -6063,7 +6126,241 @@ test("checkDeployAndCiDocsParity passes on clean fixture and catches doc drift a
   });
 });
 
-test("node scripts/qa-check.js --hygiene-only runs all 39 parity checks and exits 0", () => {
+test("checkWorkerRuntimeContractParity dynamically detects an 8th exported handler in orders.js", () => {
+  withTempDir((dir) => {
+    [
+      "workers/checkout.js",
+      "workers/routes/http.js",
+      "workers/routes/retention.js",
+      "workers/routes/retention-emails.js",
+      "workers/routes/orders.js",
+      "workers/routes/restock.js",
+      "workers/routes/analytics.js",
+      "workers/routes/stripe-webhook.js",
+      "workers/routes/health.js",
+      "workers/routes/review-helpfulness.js",
+      "workers/state/orders.js",
+      "workers/schema.sql",
+      "workers/README.md",
+      "workers/state/README.md",
+      "docs/STATE-LAYER.md",
+      "docs/ANALYTICS.md"
+    ].forEach((rel) => copyRel(dir, rel));
+
+    const ordersPath = path.join(dir, "workers/routes/orders.js");
+    fs.appendFileSync(
+      ordersPath,
+      "\nexport async function handleOrdersExtraAudit() { return new Response('ok'); }\n",
+      "utf8"
+    );
+
+    const c = makeCollector();
+    docParity.checkWorkerRuntimeContractParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("workers/README.md") && f.includes("8 routes")),
+      "expected dynamic 8-route mismatch in workers/README.md: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some((f) => f.includes("docs/STATE-LAYER.md") && f.includes("eight routes")),
+      "expected dynamic eight-route mismatch in docs/STATE-LAYER.md: " + c.fails.join("; ")
+    );
+  });
+});
+
+test("checkStateAndWranglerConfigParity passes on clean fixture and catches doc/config drift and vacuous extraction", () => {
+  function seedStateWranglerFixture(dir) {
+    [
+      "workers/state/analytics-sends.js",
+      "workers/routes/stripe-webhook.js",
+      ".github/workflows/deploy.yml",
+      "wrangler.toml",
+      "workers/wrangler.toml",
+      "cms-auth/wrangler.toml",
+      "workers/state/README.md",
+      "workers/README.md",
+      "docs/STATE-LAYER.md"
+    ].forEach((rel) => copyRel(dir, rel));
+  }
+
+  // Positive fixture passes
+  withTempDir((dir) => {
+    seedStateWranglerFixture(dir);
+    const c = makeCollector();
+    docParity.checkStateAndWranglerConfigParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(
+      c.oks.some((o) => o.includes("State README & Wrangler config parity")),
+      "expected passing assertion"
+    );
+  });
+
+  // Drift 1: workers/state/README.md reverts analytics_sends to Permanent
+  withTempDir((dir) => {
+    seedStateWranglerFixture(dir);
+    const file = path.join(dir, "workers/state/README.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src.replace(
+      "Per-session claim (90-day retention) preventing duplicate Umami revenue reporting",
+      "Permanent per-session claim preventing duplicate Umami revenue reporting"
+    );
+    assert.notStrictEqual(mutated, src, "analytics_sends Permanent mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkStateAndWranglerConfigParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("workers/state/README.md") && f.includes("Permanent")),
+      "expected Permanent analytics_sends drift failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 2: workers/state/README.md reverts releaseAnalyticsSend claim to UMAMI_WEBSITE_ID was unset
+  withTempDir((dir) => {
+    seedStateWranglerFixture(dir);
+    const file = path.join(dir, "workers/state/README.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src.replace(
+      'only released when `outcome.reason === "no-fetch"`, i.e., when the\n  request provably never left',
+      "only released if `UMAMI_WEBSITE_ID` was unset"
+    );
+    assert.notStrictEqual(mutated, src, "analytics_sends no-fetch mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkStateAndWranglerConfigParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("workers/state/README.md") && f.includes("no-fetch")),
+      "expected no-fetch release drift failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 3: workers/README.md reintroduces stale behind-the-proxy Square webhook wording
+  withTempDir((dir) => {
+    seedStateWranglerFixture(dir);
+    const file = path.join(dir, "workers/README.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src.replace(
+      "`SITE_ORIGIN` + `/api/square-webhook` rather than `request.url`",
+      "`SITE_ORIGIN` + `/api/square-webhook`, never against its own `request.url`, which is the workers.dev hostname behind the proxy"
+    );
+    assert.notStrictEqual(mutated, src, "workers/README.md proxy mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkStateAndWranglerConfigParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("workers/README.md") && f.includes("behind the proxy")),
+      "expected workers/README.md proxy phrasing failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 4: docs/STATE-LAYER.md reintroduces stale Square proxy wording
+  withTempDir((dir) => {
+    seedStateWranglerFixture(dir);
+    const file = path.join(dir, "docs/STATE-LAYER.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src.replace(
+      "(or\n  `SQUARE_WEBHOOK_NOTIFICATION_URL` if set, rather than `request.url`)",
+      "(the URL Square was given; the proxy means `request.url` is the wrong string)"
+    );
+    assert.notStrictEqual(mutated, src, "docs/STATE-LAYER.md proxy mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkStateAndWranglerConfigParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("docs/STATE-LAYER.md") && f.includes("the proxy means")),
+      "expected docs/STATE-LAYER.md proxy phrasing failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 5: cms-auth/wrangler.toml reintroduces retired Netlify proxy comment
+  withTempDir((dir) => {
+    seedStateWranglerFixture(dir);
+    const file = path.join(dir, "cms-auth/wrangler.toml");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src.replace(
+      "Unlike yallternative-checkout, which mounts directly on\n# yallternativeliving.com/api/* with workers_dev = false",
+      "Unlike checkout, this Worker is reached directly, not via a Netlify proxy"
+    );
+    assert.notStrictEqual(mutated, src, "cms-auth/wrangler.toml Netlify proxy mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkStateAndWranglerConfigParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("cms-auth/wrangler.toml") && f.includes("Netlify proxy")),
+      "expected cms-auth/wrangler.toml Netlify proxy failure: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some(
+        (f) => f.includes("cms-auth/wrangler.toml") && f.includes("yallternativeliving.com/api/*")
+      ),
+      "expected cms-auth/wrangler.toml direct route failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 6: wrangler.toml drops .github/workflows/deploy.yml
+  withTempDir((dir) => {
+    seedStateWranglerFixture(dir);
+    const file = path.join(dir, "wrangler.toml");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src.replace(/\.github\/workflows\/deploy\.yml/g, "manual deploy");
+    assert.notStrictEqual(mutated, src, "wrangler.toml deploy.yml mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkStateAndWranglerConfigParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("wrangler.toml") && f.includes("deploy.yml")),
+      "expected wrangler.toml deploy.yml failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 7: workers/wrangler.toml drops deploy.yml and reintroduces broken comment #4
+  withTempDir((dir) => {
+    seedStateWranglerFixture(dir);
+    const file = path.join(dir, "workers/wrangler.toml");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src
+      .replace(/\.github\/workflows\/deploy\.yml/g, "Workers Builds")
+      .replace("step #3 below", "comment #4 below");
+    assert.notStrictEqual(mutated, src, "workers/wrangler.toml mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkStateAndWranglerConfigParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("workers/wrangler.toml") && f.includes("deploy.yml")),
+      "expected workers/wrangler.toml deploy.yml failure: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some((f) => f.includes("workers/wrangler.toml") && f.includes("comment #4")),
+      "expected workers/wrangler.toml comment #4 failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Vacuous extraction 1: analytics-sends.js emptied
+  withTempDir((dir) => {
+    seedStateWranglerFixture(dir);
+    writeRel(dir, "workers/state/analytics-sends.js", "export const ORDER_PAID = 'order-paid';\n");
+    const c = makeCollector();
+    docParity.checkStateAndWranglerConfigParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("workers/state/analytics-sends.js")),
+      "expected vacuous analytics-sends.js failure: " + c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0, "vacuous extraction must not emit ok");
+  });
+
+  // Vacuous extraction 2: stripe-webhook.js emptied
+  withTempDir((dir) => {
+    seedStateWranglerFixture(dir);
+    writeRel(dir, "workers/routes/stripe-webhook.js", "export function handleStripeWebhook() {}\n");
+    const c = makeCollector();
+    docParity.checkStateAndWranglerConfigParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("workers/routes/stripe-webhook.js")),
+      "expected vacuous stripe-webhook.js failure: " + c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0, "vacuous extraction must not emit ok");
+  });
+});
+
+test("node scripts/qa-check.js --hygiene-only runs all 40 parity checks and exits 0", () => {
   const res = spawnSync(process.execPath, [QA_CHECK, "--hygiene-only"], {
     cwd: ROOT,
     encoding: "utf8"
@@ -6110,7 +6407,8 @@ test("node scripts/qa-check.js --hygiene-only runs all 39 parity checks and exit
       res.stdout.includes("Lazy-module frontend docs parity") &&
       res.stdout.includes("Test and CI runner docs parity") &&
       res.stdout.includes("Guides contract parity") &&
-      res.stdout.includes("Deploy and CI docs parity"),
+      res.stdout.includes("Deploy and CI docs parity") &&
+      res.stdout.includes("State README & Wrangler config parity"),
     "expected all parity checks in --hygiene-only output"
   );
 });
