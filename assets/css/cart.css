@@ -1524,19 +1524,17 @@
 .yl-cart-milestone-pin {
   position: absolute;
   top: 100%;
-  transform: translate(-64%, 6px);
+  transform: translate(-100%, 6px);
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-end;
   gap: 2px;
-  text-align: center;
+  text-align: right;
   pointer-events: none;
   z-index: 2;
 }
-.yl-cart-milestone-pin:last-child {
-  transform: translate(-100%, 6px);
-  align-items: flex-end;
-  text-align: right;
+.yl-cart-milestone-pin:not(:last-child) {
+  transform: translate(calc(-100% - 8px), 6px);
 }
 .yl-cart-milestone-pin .yl-cart-icon {
   width: 20px;
@@ -1593,18 +1591,11 @@
     margin: 0;
   }
   .yl-cart-milestone-pin {
-    flex-direction: column;
     gap: 1px;
-    align-items: center;
-    text-align: center;
+    transform: translate(-100%, 4px);
   }
   .yl-cart-milestone-pin:not(:last-child) {
-    transform: translate(-64%, 4px);
-  }
-  .yl-cart-milestone-pin:last-child {
-    align-items: flex-end;
-    text-align: right;
-    transform: translate(-100%, 4px);
+    transform: translate(calc(-100% - 8px), 4px);
   }
   .yl-cart-milestone-pin .yl-cart-icon {
     display: none;
@@ -1617,11 +1608,6 @@
   .yl-cart-milestones,
   .yl-cart-ship {
     padding-inline: 14px;
-  }
-  .yl-cart-milestone-pin:not(:last-child) {
-    align-items: flex-end;
-    text-align: right;
-    transform: translate(calc(-100% - 8px), 4px);
   }
 }
 @media (max-height: 500px) {
