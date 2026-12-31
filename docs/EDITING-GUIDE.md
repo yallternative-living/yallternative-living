@@ -15,8 +15,8 @@ Whenever you want to make changes to the live site, open **yallternativeliving.c
 Your dashboard is organized into clean, partitioned sections in the left sidebar:
 
 ### Content & Catalog (Collections)
-- **Products (Top Priority)**: Manage your catalog items, edit prices, set size/scent variants, upload photos, add ingredients, and update stock levels. Features 1-click filter chips (*In Stock*, *Out of Stock*, *Coming Soon*, *Salves & Balms*, *Bath Soaks*), collapsible category accordion groups, fast search, and live preview links.
-- **Journal** *(off by default — hidden from the sidebar until you turn on `Site Settings` → `Switches & branding` → `Site · Show the Journal (blog)`, save, and reload)*: Each post is its own entry with a **New Post** button. Write kitchen updates, herbal deep-dives, and community announcements with a visual formatting toolbar and live preview links.
+- **Products (Top Priority)**: Manage your catalog items, edit prices, set size/scent variants, upload photos, add ingredients, and update stock levels. Features a **Filter** menu (*In Stock*, *Out of Stock*, *Coming Soon*, *Salves & Balms*, *Bath Soaks*), collapsible category accordion groups, fast search, and live preview links.
+- **Journal** *(off by default — hidden from the sidebar until you turn on `Site Settings` → `Switches & branding` → `Site · Show the Journal (blog)`, save, and reload)*: Each post is its own entry with a **New** button. Write kitchen updates, herbal deep-dives, and community announcements with a visual formatting toolbar and live preview links.
 
 ### Store Operations (Sections)
 1. **Shop & Catalog Settings** — Your store mechanics:
@@ -155,7 +155,7 @@ it anywhere yourself.
 
 #### A. Changing a Product's Base Price
 1. In `/admin`, click **Products** under **Collections** in the left sidebar.
-2. Click the item you want to edit (e.g., *Y'all Heal Now Miracle Frankincense Salve*). You can filter the catalog with 1-click preset chips (*In Stock*, *Out of Stock*, *Coming Soon*, *Salves & Balms*, *Bath Soaks*) or use the search bar.
+2. Click the item you want to edit (e.g., *Y'all Heal Now Miracle Frankincense Salve*). You can filter the catalog using the **Filter** menu (*In Stock*, *Out of Stock*, *Coming Soon*, *Salves & Balms*, *Bath Soaks*) or use the search bar.
 3. Find the **Price** field and type the new price (e.g. `20`).
 4. Click **Save** in the top bar. All bundle discounts, cart calculations, and SEO tags update automatically!
 
@@ -178,7 +178,7 @@ Manage stock with complete transparency and urgency without artificial hype.
 - **Saving a new Stock count resets the live count to that number.** Only retype it when you have actually recounted the shelf; re-saving the product with the *same* number leaves the live count alone.
 - **Site Settings → Switches & branding → Shop · Show live stock counts** (on by default) is the switch for the shop showing the live number. Off, product cards show the count as it was at the last publish; checkout still uses the live one so it can never sell what has already gone.
 
-**Restocking? Use Orders & Fulfillment → Live Inventory.** It shows what is really left right now, has **+5** and **+10** buttons, and takes effect at once with nothing to publish. The "Stock count" field on a product shows the number you last typed, not what is left: if you typed 5 in spring and sold all 5, typing 5 again changes nothing, because to the site nothing changed. The one exception: if the product's Stock count says **0**, type the new number there and save, so the product page is rebuilt for sale as well.
+**Restocking? Use Orders & Fulfillment → Live Inventory.** It shows what is really left right now, has **+5** and **+10** buttons, and takes effect at once with nothing to publish. You can narrow the list with the **Live Inventory** filter chips (**Low Stock (≤5)**, **Sold Out**, **Waitlist**), toggle **Low Stock First** to sort lowest stock and highest waitlist to the top, and click **Print Market Prep** to print a low-stock-first checklist for packing market bins and restocking batches. The "Stock count" field on a product shows the number you last typed, not what is left: if you typed 5 in spring and sold all 5, typing 5 again changes nothing, because to the site nothing changed. The one exception: if the product's Stock count says **0**, type the new number there and save, so the product page is rebuilt for sale as well.
 
 **Sizes that run out separately.** A tee with 1 L and 3 1X on the shelf should not say "Only 4 left" on L. Open **Variants → Options** and give **every** option its own **Stock count for this option**. Once every option has a number, each size counts down on its own, the product page shows the count for the size being looked at, a size that reaches 0 greys out by itself, and the product-level Stock count is ignored. It is all or none: fill in every option, or leave them all blank to keep one shared count. If only some options are filled in, the editor blocks **Save** inline and highlights the options field until every option has a count or all of them are blank.
 
@@ -355,6 +355,8 @@ Use **Orders & Fulfillment** — the button at the bottom left of `/admin` (hidd
 3. Paste the carrier's tracking link (`http://` or `https://` — anything else is refused with a message rather than saved).
 4. Click **Mark Shipped** to push the update to Stripe automatically.
 
+Need a spreadsheet of orders for bookkeeping or market records? Switch to the **All Orders** tab in **Orders & Fulfillment** and click **Export CSV**.
+
 If it ever tells you that you are signed out, click its **Go to CMS Sign-In** link, sign in there, come back to the dashboard and press **Check again** — no harm done. The page as a whole accepts thirty requests a minute (about one page load plus a click per order), after which it asks you to wait a minute.
 
 Marking an order shipped does three things. Their order-status page starts saying **Shipped**
@@ -457,6 +459,7 @@ customer's Alt-Points balance and how far they are from the next reward code.
 2. Click **Add Event** under **Upcoming pop-ups**.
 3. Fill in the event title, start date (and end date if multi-day), friendly date label (e.g. `Saturday, Oct 12 · 9am–2pm`), location, and event link.
 4. **⚠️ Crucial Sales Tax Note**: Always enter the **5-digit ZIP code** for any market where customers can select "Local Market Pickup" during online checkout. Sales tax in South Carolina is based on the exact pickup location, so the ZIP code ensures accurate tax calculation.
+5. **Share your upcoming schedule:** Open **Orders & Fulfillment** and click **Copy Market Post** in the header bar (on narrow or short screens, open **More** → **Copy Market Post**) to copy your upcoming markets and workshops as a ready-to-paste Instagram or Facebook post.
 
 #### A2. Workshops & Classes — selling tickets on the website
 Your own ticketed nights (like Potions & Pour Decisions) live in their own list, and people can buy tickets right on the site — no Square link to build.
@@ -493,7 +496,7 @@ Good to know:
 #### C. Journal / Blog (Journal)
 > **Off by default:** The **Journal** section is hidden from the sidebar until you turn on `Site Settings` → `Switches & branding` → `Site · Show the Journal (blog)`, save, and reload `/admin`. While it is off, the Journal page, posts, navigation link, and RSS feed stay hidden.
 
-1. Once enabled, click **Journal** in the sidebar to see the list of posts. Click a post to edit it, or **New Post** (top right) to write one.
+1. Once enabled, click **Journal** in the sidebar to see the list of posts. Click a post to edit it, or **New** (top right) to write one.
 2. (The page title and intro line shown above the post list live under **Site Settings → Journal page**, along with the three small labels every post page carries: the **← Back to Journal** link and the **Newer post** / **Older post** links at the bottom.)
 3. Enter the title, date, and a **Short teaser** (1–2 sentences for card previews; it is also the description search engines and social cards show for the post).
 4. Write your story in the main content box using the formatting toolbar (bold, italics, headings, bullet lists).
@@ -617,7 +620,7 @@ The dashboard gives you control over your entire catalog, promotions, pricing, m
 | **Mark one size sold out** | `Products` → `Variants (Sizes / Scents)` → Switch `Sold out?` to ON | Size shows as greyed-out "(Sold out)" in picker |
 | **Mark whole item sold out** | `Products` → Set `Stock count` to 0 or uncheck `In stock` | Shows "Sold Out" badge & Restock Email signup |
 | **Show low stock urgency** | `Products` → Set `Stock count` to 1, 2, 3, 4, or 5 | Shows "Only X left! — order soon" badge |
-| **Restock a sold-out item** | `Orders & Fulfillment` → `Live Inventory` → `+5`, `+10` or type the number → `Save` | The shop shows it at once; nothing to publish |
+| **Restock a sold-out item** | `Orders & Fulfillment` → `Live Inventory` → `+5`, `+10` or type the number → `Save` (filter with `Low Stock (≤5)`, `Sold Out`, `Waitlist`, toggle `Low Stock First`, or click `Print Market Prep`) | The shop shows it at once; nothing to publish |
 | **Hide live counts on the shop** | `Site Settings` → `Switches & branding` → untick `Shop · Show live stock counts` | Cards show the last-published count; checkout still uses the live one |
 | **Match a Square register item to a product** | Square Dashboard → the item → `SKU` = the product's ID (or list it under `Products` → `Square SKUs (register)`) | Register sales count the Stock count down; the register shows the site's live count |
 | **Pause the Square sync** | `Site Settings` → `Switches & branding` → untick `Shop · Sync stock with Square` | Register sales stop counting down and nothing is sent to Square until it's back on |
@@ -627,6 +630,7 @@ The dashboard gives you control over your entire catalog, promotions, pricing, m
 | **Change free shipping minimum** | `Shop & Catalog Settings` → `Shop details & shipping` → `Free shipping threshold` | Progress bar & checkout threshold update |
 | **Update or pause gift wrapping** | `Shop & Catalog Settings` → `Shop details & shipping` → `Gift wrapping` | Toggle `Enable gift wrapping` or set `Gift wrap price` (`$0.01`–`$100.00`) and wording; preview updates live |
 | **Add market / pop-up date** | `Markets & Pop-Ups` → Add event (include ZIP code!) | Shows on event list & calculates pickup tax |
+| **Copy upcoming markets for social** | `Orders & Fulfillment` → `Copy Market Post` in the header bar (on narrow or short screens, `Orders & Fulfillment` → `More` → `Copy Market Post`) | Copies upcoming markets and workshops as a ready-to-paste Instagram or Facebook post |
 | **Sell tickets to a workshop** | `Markets & Pop-Ups` → `Workshops & classes` → Add workshop (price + tickets available, no outside link) | Buy Tickets button on the Events page; spots count down as they sell |
 | **Feature customer review** | `Customer Reviews` → Check "Feature on homepage?" | Displays in homepage testimonials carousel |
 | **Publish blog post** | Turn on `Site Settings` → `Switches & branding` → `Site · Show the Journal (blog)` (off by default, then reload) → `Journal` → Add post with visual editor | Live blog article with calculated read time |
@@ -637,6 +641,7 @@ The dashboard gives you control over your entire catalog, promotions, pricing, m
 | **Edit the "how to use it" email** | `Products` → Click product → `Usage & care` | Same copy the product page shows and the after-delivery email sends |
 | **Turn that email off, or move it** | `Site Settings` → `Switches & branding` → `Emails to customers · …` | Switch it off entirely, or change how many days after shipping it goes |
 | **Print a packing slip** | `Orders & Fulfillment` → `To Ship` → `Print Packing Slip` | Prints a packing slip with items, chosen free salve, gift note, and address |
+| **Export orders to CSV** | `Orders & Fulfillment` → `All Orders` → `Export CSV` | Downloads a CSV spreadsheet of orders |
 | **Tell a customer it shipped** | `Orders & Fulfillment` → `To Ship` → paste tracking link → `Mark Shipped` | Sends the tracking email and updates their Your Orders page (Walkthrough 5b) |
 | **Change the wording on the Your Orders page** | `Site Settings` → `Your Orders page` | Headline, intro, labels, button, confirmation (Walkthrough 5c) |
 | **Hide the Your Orders page** | `Site Settings` → `Switches & branding` → `Shop · Show the Your Orders page` | Off hides its links and shows an "email us" note on the page |

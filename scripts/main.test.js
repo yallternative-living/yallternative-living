@@ -6760,6 +6760,117 @@ eq(
         eq(appended.length, 2, "loadLazyStylesheet re-injects <link> on retry");
         appended[1].onload();
         await retryPromise;
+
+        // 3. Absolute href (/assets/css/gift-card.css) inside openGiftModal:
+        //    loads stylesheet before showModal(), deduplicates repeat opens, and focuses preset
+        const origUtils = global.window.YL_UTILS;
+        const origInitGiftCard = global.window.YL_INIT_GIFT_CARD;
+        let hydrateCalls = 0;
+        let initGiftCardCalls = 0;
+        let presetFocusCalls = 0;
+        let showModalCalls = 0;
+        const mockPreset = {
+          focus() {
+            presetFocusCalls++;
+          }
+        };
+        const mockModal = {
+          open: false,
+          scrollTop: 42,
+          showModal() {
+            showModalCalls++;
+            this.open = true;
+          },
+          querySelector(sel) {
+            if (sel === "[data-amount]") return mockPreset;
+            return null;
+          }
+        };
+        global.window.YL_UTILS = {
+          hydrateDialog() {
+            hydrateCalls++;
+          }
+        };
+        global.window.YL_INIT_GIFT_CARD = () => {
+          initGiftCardCalls++;
+        };
+        try {
+          const opener = { id: "giftCardCta" };
+          const openPromise = main.openGiftModal(opener, mockModal);
+          eq(appended.length, 3, "openGiftModal injects /assets/css/gift-card.css <link>");
+          eq(
+            appended[2].href,
+            "/assets/css/gift-card.css",
+            "openGiftModal requests absolute /assets/css/gift-card.css href"
+          );
+          eq(showModalCalls, 0, "openGiftModal waits for gift-card.css before calling showModal()");
+          appended[2].onload();
+          await openPromise;
+          eq(showModalCalls, 1, "openGiftModal calls showModal() after gift-card.css loads");
+          eq(hydrateCalls, 1, "openGiftModal hydrates the dialog template");
+          eq(initGiftCardCalls, 1, "openGiftModal initializes the gift card widget");
+          eq(mockModal._ylOpener, opener, "openGiftModal records opener for focus restore");
+          eq(mockModal._ylCartHandoff, false, "openGiftModal resets _ylCartHandoff flag");
+          await new Promise((r) => setTimeout(r, 70));
+          eq(
+            presetFocusCalls,
+            1,
+            "openGiftModal focuses the first [data-amount] preset after opening"
+          );
+          eq(mockModal.scrollTop, 0, "openGiftModal resets modal scrollTop to 0 after opening");
+
+          // Reopen reuses the existing /assets/css/gift-card.css <link> without duplicating it
+          mockModal.open = false;
+          await main.openGiftModal(null, mockModal);
+          eq(
+            appended.length,
+            3,
+            "openGiftModal does not inject duplicate gift-card.css <link> on reopen"
+          );
+          eq(showModalCalls, 2, "openGiftModal opens cleanly on subsequent calls");
+
+          // 4. Transient CSS fetch failure still opens the functional dialog gracefully
+          main._resetState();
+          appended.length = 0;
+          mockModal.open = false;
+          const failOpenPromise = main.openGiftModal(opener, mockModal);
+          eq(appended.length, 1, "openGiftModal injects gift-card.css <link> on fresh state");
+          appended[0].onerror(new Error("network down"));
+          await failOpenPromise;
+          eq(
+            showModalCalls,
+            3,
+            "openGiftModal still calls showModal() when gift-card.css fails to load"
+          );
+          eq(
+            appended.length,
+            0,
+            "failed gift-card.css <link> is removed so future opens can retry"
+          );
+        } finally {
+          global.window.YL_UTILS = origUtils;
+          global.window.YL_INIT_GIFT_CARD = origInitGiftCard;
+        }
+
+        // 5. HTML contract: shop.html omits eager gift-card.css link while keeping CMS preview rule;
+        //    products/yallternative-gift-card.html keeps its eager link.
+        const shopHtml = fsTest.readFileSync(pathTest.join(projectRoot, "shop.html"), "utf8");
+        const giftPdpHtml = fsTest.readFileSync(
+          pathTest.join(projectRoot, "products/yallternative-gift-card.html"),
+          "utf8"
+        );
+        assert(
+          !/<link[^>]+gift-card\.css/i.test(shopHtml),
+          "shop.html does not eagerly link gift-card.css in document head"
+        );
+        assert(
+          shopHtml.includes("/*YL:shop.giftCardImage*/") && shopHtml.includes(".gift-card-preview"),
+          "shop.html preserves inline .gift-card-preview CMS background rule"
+        );
+        assert(
+          giftPdpHtml.includes('<link rel="stylesheet" href="/assets/css/gift-card.css">'),
+          "products/yallternative-gift-card.html keeps eager /assets/css/gift-card.css link"
+        );
       } finally {
         global.document.head = origHead;
         global.document.querySelector = origQuerySelector;

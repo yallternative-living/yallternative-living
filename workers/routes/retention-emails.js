@@ -1801,8 +1801,8 @@ export async function revokeLoyaltyForOrder(
         if (!existingRestore) {
           await db
             .prepare(
-              `INSERT INTO loyalty_ledger (email, points, order_id, reason, ref_id, created_at)
-               VALUES (?, ?, NULL, 'payout_restored', ?, ?)`
+              "INSERT INTO loyalty_ledger (email, points, order_id, reason, ref_id, created_at) VALUES " +
+                "(?, ?, NULL, 'payout_restored', ?, ?)"
             )
             .bind(earned.email, restorePts, restoreRef, now)
             .run();
@@ -1815,8 +1815,8 @@ export async function revokeLoyaltyForOrder(
   const revokePts = Math.round(Number(earned.points));
   await db
     .prepare(
-      `INSERT INTO loyalty_ledger (email, points, order_id, reason, ref_id, created_at)
-       VALUES (?, ?, NULL, ?, ?, ?)`
+      "INSERT INTO loyalty_ledger (email, points, order_id, reason, ref_id, created_at) VALUES " +
+        "(?, ?, NULL, ?, ?, ?)"
     )
     .bind(earned.email, -revokePts, String(reason || "refund").slice(0, 64), revokeRef, now)
     .run();
@@ -1866,8 +1866,8 @@ export async function revokeLoyaltyForOrder(
       if (!existingRestore && rw.pointsSpent > 0) {
         await db
           .prepare(
-            `INSERT INTO loyalty_ledger (email, points, order_id, reason, ref_id, created_at)
-             VALUES (?, ?, NULL, 'payout_restored', ?, ?)`
+            "INSERT INTO loyalty_ledger (email, points, order_id, reason, ref_id, created_at) VALUES " +
+              "(?, ?, NULL, 'payout_restored', ?, ?)"
           )
           .bind(earned.email, rw.pointsSpent, restoreRef, now)
           .run();

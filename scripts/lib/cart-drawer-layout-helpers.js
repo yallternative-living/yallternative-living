@@ -43,15 +43,14 @@
  */
 
 const path = require("path");
-const { AsyncLocalStorage } = require("async_hooks");
 const { launchBrowser } = require("./puppeteer-launch.js");
 const { createStaticServer, listenLoopback } = require("../serve.js");
+const { resolvePoolConcurrency, createBufferedSuiteReporter } = require("./browser-test-pool.js");
 
 const ROOT = path.resolve(__dirname, "../..");
-const poolOverride = Number(process.env.INTEGRATION_POOL_CONCURRENCY);
-const CONCURRENCY =
-  Number.isInteger(poolOverride) && poolOverride >= 1 ? poolOverride : process.env.CI ? 2 : 3;
-const reporterStore = new AsyncLocalStorage();
+const CONCURRENCY = resolvePoolConcurrency();
+const reporter = createBufferedSuiteReporter();
+const { emitReport, runSlottedPool: runPool, check } = reporter;
 
 const VIEWPORTS = [
   [667, 375],
@@ -67,90 +66,6 @@ const VIEWPORTS = [
 /* The least content height the footer's scroller may show. HEAD at
    2026-10-09 measured 12/12/42/49/123px at the first five viewports above. */
 const FLOOR_PX = 150;
-
-let passed = 0;
-let failed = 0;
-const errors = [];
-
-function createReporter() {
-  const logs = [];
-  let taskPassed = 0;
-  let taskFailed = 0;
-  const taskErrors = [];
-  return {
-    logs,
-    errors: taskErrors,
-    fatal: null,
-    get passed() {
-      return taskPassed;
-    },
-    get failed() {
-      return taskFailed;
-    },
-    record(desc, ok, extra = "") {
-      if (ok) {
-        taskPassed++;
-        logs.push({ level: "log", text: `  ✓ ${desc}` });
-      } else {
-        taskFailed++;
-        const msg = `  ✗ ${desc}${extra ? " -- " + extra : ""}`;
-        logs.push({ level: "error", text: msg });
-        taskErrors.push(msg);
-      }
-    }
-  };
-}
-
-function emitReport(rep) {
-  if (!rep) return;
-  for (const entry of rep.logs) {
-    if (entry.level === "error") console.error(entry.text);
-    else console.log(entry.text);
-  }
-  passed += rep.passed;
-  failed += rep.failed;
-  errors.push(...rep.errors);
-  if (rep.fatal) throw rep.fatal;
-}
-
-async function runPool(tasks, concurrency) {
-  const results = new Map();
-  let nextIdx = 0;
-  const worker = async () => {
-    while (nextIdx < tasks.length) {
-      const task = tasks[nextIdx++];
-      const rep = createReporter();
-      await reporterStore.run(rep, async () => {
-        try {
-          await task.fn();
-        } catch (err) {
-          rep.fatal = err;
-        }
-      });
-      results.set(task.slot, rep);
-    }
-  };
-  const count = Math.max(1, Math.min(concurrency, tasks.length));
-  await Promise.all(Array.from({ length: count }, () => worker()));
-  return results;
-}
-
-function check(desc, ok, extra = "") {
-  const rep = reporterStore.getStore();
-  if (rep) {
-    rep.record(desc, ok, extra);
-    return;
-  }
-  if (ok) {
-    passed++;
-    console.log(`  ✓ ${desc}`);
-  } else {
-    failed++;
-    const msg = `  ✗ ${desc}${extra ? " -- " + extra : ""}`;
-    console.error(msg);
-    errors.push(msg);
-  }
-}
 
 async function closePageAndContext(page) {
   if (!page) return;
@@ -2948,28 +2863,8 @@ async function runRerenderCheck(browser, base, w, h, name, sel, revealed) {
   }
 }
 
-async function runViewportLayoutChecks(browser, base) {
-  for (const [w, h] of VIEWPORTS) {
-    await runViewportCheck(browser, base, w, h);
-  }
-}
-
-async function runScrollPreservationChecks(browser, base) {
-  /* Scroll position across a re-render. 1200x640 exercises the split
-     layout's own scroller (a short desktop window, so the region is small
-     enough that pick-up has to be scrolled to), 375x667 and 667x375 the
-     drawer-wide one. */
-  for (const [w, h] of SCROLL_PRESERVATION_CASES) {
-    for (const [name, sel, revealed] of SCROLL_PRESERVATION_TOGGLES) {
-      await runRerenderCheck(browser, base, w, h, name, sel, revealed);
-    }
-  }
-}
-
 async function runCartDrawerSuite(suiteName, runnerFn) {
-  passed = 0;
-  failed = 0;
-  errors.length = 0;
+  reporter.reset();
 
   // serve.listenLoopback binds 127.0.0.1 on an ephemeral port (serve.test.js
   // asserts no harness calls listen() itself).
@@ -3010,15 +2905,15 @@ async function runCartDrawerSuite(suiteName, runnerFn) {
   }
 
   console.log("\n================================================================");
-  console.log(`${suiteName}: ${passed} passed, ${failed} failed`);
+  console.log(`${suiteName}: ${reporter.passed} passed, ${reporter.failed} failed`);
   console.log("================================================================");
-  if (passed === 0) {
+  if (reporter.passed === 0) {
     console.error("No assertions ran -- refusing to report a pass.");
     process.exit(1);
   }
-  if (failed > 0) {
+  if (reporter.failed > 0) {
     console.error("\nFAILURES:");
-    errors.forEach((e) => console.error(e));
+    reporter.errors.forEach((e) => console.error(e));
     process.exit(1);
   }
 }
@@ -3033,8 +2928,6 @@ module.exports = {
   runCartDrawerSuite,
   runViewportCheck,
   runRerenderCheck,
-  runViewportLayoutChecks,
-  runScrollPreservationChecks,
   testPhoneSingleScroller,
   testDesktopSingleScroller,
   testControlsAndPickup,

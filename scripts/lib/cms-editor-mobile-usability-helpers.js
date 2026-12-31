@@ -19,14 +19,11 @@ const {
   readAdminCsp,
   installGitHubMock
 } = require("./cms-github-mock.js");
+const { resolvePoolConcurrency, runWorkerPool } = require("./browser-test-pool.js");
 
 const ROOT_DIR = path.resolve(__dirname, "../..");
 const SVELTIA_CMS_VERSION = readPackageSveltiaVersion(ROOT_DIR);
-const poolOverride = Number(process.env.INTEGRATION_POOL_CONCURRENCY);
-const CONCURRENCY = Math.min(
-  2,
-  Number.isInteger(poolOverride) && poolOverride >= 1 ? poolOverride : 2
-);
+const CONCURRENCY = resolvePoolConcurrency({ ciDefault: 2, localDefault: 2, max: 2 });
 
 const MOCK_REPO_FILES = [
   {
@@ -3332,40 +3329,43 @@ async function withContexts(browser, count, fn) {
 }
 
 async function runPoolWithContexts(tasks, contexts) {
+  if (!tasks.length || !contexts.length) return [];
   const results = new Array(tasks.length);
-  let nextIndex = 0;
-  let failed = false;
-  const workerCount = Math.min(contexts.length, tasks.length);
-  const workers = Array.from({ length: workerCount }, async (_, workerIdx) => {
-    // One BrowserContext per concurrent worker slot avoids Sveltia IndexedDB upgrade deadlocks
-    // while keeping each slot's cache warm for the group's commitOid tree.
-    const ctx = contexts[workerIdx];
-    while (nextIndex < tasks.length && !failed) {
-      const idx = nextIndex++;
-      const logs = [];
-      const log = (...args) => logs.push(args.join(" "));
-      try {
-        await tasks[idx].fn(ctx, log);
-        results[idx] = {
-          order: tasks[idx].order,
-          logs,
-          passed: true,
-          failed: false,
-          error: null
-        };
-      } catch (err) {
-        failed = true;
-        results[idx] = {
-          order: tasks[idx].order,
-          logs,
-          passed: false,
-          failed: true,
-          error: err
-        };
-      }
-    }
-  });
-  await Promise.all(workers);
+  try {
+    await runWorkerPool(
+      tasks,
+      contexts.length,
+      async (task, idx, workerIdx) => {
+        // One BrowserContext per concurrent worker slot avoids Sveltia IndexedDB upgrade deadlocks
+        // while keeping each slot's cache warm for the group's commitOid tree.
+        const ctx = contexts[workerIdx];
+        const logs = [];
+        const log = (...args) => logs.push(args.join(" "));
+        try {
+          await task.fn(ctx, log);
+          results[idx] = {
+            order: task.order,
+            logs,
+            passed: true,
+            failed: false,
+            error: null
+          };
+        } catch (err) {
+          results[idx] = {
+            order: task.order,
+            logs,
+            passed: false,
+            failed: true,
+            error: err
+          };
+          throw err;
+        }
+      },
+      { stopOnError: true }
+    );
+  } catch {
+    // Failure details are captured in results[] and rethrown by flushBufferedResults().
+  }
   return results.filter(Boolean);
 }
 

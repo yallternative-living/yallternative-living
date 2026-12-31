@@ -67,9 +67,15 @@ Records**), confirming zero missing mail or verification records:
 
 **D. Deploy `yallternative-site` and `yallternative-checkout`**
 
-1. Authenticate locally to the **Y'allternative Living** Cloudflare account:
-   - Interactive: `npx wrangler login`, **or**
-   - Token-based: export `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+1. Authenticate locally to the **Y'allternative Living** Cloudflare account
+   (`account_id = "82a609d5472582e7e8da06e7396002d0"`, pinned across
+   `wrangler.toml`, `workers/wrangler.toml`, and `cms-auth/wrangler.toml`):
+   - **Recommended (project-scoped, never overwritten by other repos):** save
+     `CLOUDFLARE_API_TOKEN=<token>` in gitignored `.env.local` at the repo root.
+     `scripts/deploy-site.js` loads `.env.local` automatically and verifies the
+     account via `wrangler whoami` before deploying.
+   - **Or** export `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in your
+     shell, or use interactive `npx wrangler login` (machine-global).
 2. From the repository root, run:
    ```bash
    npm run deploy -- --deploy-worker

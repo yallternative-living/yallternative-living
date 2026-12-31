@@ -40,10 +40,9 @@
 /** Fixed-window counters older than this many windows are dropped by the alarm. */
 const WINDOW_RETENTION = 2;
 
-const COUNTER_SCHEMA = `CREATE TABLE IF NOT EXISTS windows (
-    window_start INTEGER PRIMARY KEY,
-    hits         INTEGER NOT NULL
-  )`;
+const COUNTER_SCHEMA =
+  "CREATE TABLE IF NOT EXISTS windows ( window_start INTEGER PRIMARY KEY, hits INTEGER NOT " +
+  "NULL )";
 
 /**
  * @param {object} env Worker bindings
@@ -130,8 +129,8 @@ export class RateLimitCounter {
     const outcome = this.ctx.storage.transactionSync(() => {
       this.sql.exec("DELETE FROM windows WHERE window_start < ?", windowStart);
       this.sql.exec(
-        `INSERT INTO windows (window_start, hits) VALUES (?, 1)
-         ON CONFLICT(window_start) DO UPDATE SET hits = hits + 1`,
+        "INSERT INTO windows (window_start, hits) VALUES (?, 1) ON CONFLICT(window_start) DO UPDATE " +
+          "SET hits = hits + 1",
         windowStart
       );
       const hits = this.sql

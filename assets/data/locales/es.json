@@ -2062,7 +2062,7 @@
     "orders.emailPrefsLifecycleLabel": "Seguimiento de pedidos y lealtad",
     "orders.emailPrefsLifecycleDesc": "Guías de uso, solicitudes de reseña, recordatorios de reposición, recompensas de lealtad y códigos de bienvenida.",
     "orders.emailPrefsRestockLabel": "Avisos de reposición",
-    "orders.emailPrefsRestockDesc": "Notificaciones únicas cuando vuelva a estar disponible un artículo agotado que pediste.",
+    "orders.emailPrefsRestockDesc": "Notificaciones únicas cuando vuelva a estar disponible un artículo agotado por el que preguntaste.",
     "orders.emailPrefsMarketLabel": "Recordatorios de mercados locales",
     "orders.emailPrefsMarketDesc": "Un aviso el día anterior cuando tengamos mesa en un próximo mercado.",
     "orders.emailPrefsBirthdayLabel": "Recompensas del club de cumpleaños",

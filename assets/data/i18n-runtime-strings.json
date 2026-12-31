@@ -2395,7 +2395,7 @@
     {
       "key": "orders.claimDone",
       "text": "Done",
-      "source": "assets/js/orders-claim-drawer.js",
+      "source": "assets/js/orders.js",
       "verify": [
         "Done"
       ],
@@ -4955,7 +4955,7 @@
     {
       "key": "tpl.cartReplenishLost",
       "text": "We couldn't add {count} item(s) from your restock link because that exact option is currently unavailable:",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/shared-cart.js",
       "verify": [
         "tpl.cartReplenishLost"
       ],
@@ -4982,7 +4982,7 @@
     {
       "key": "tpl.cartShareLost",
       "text": "Items in this link we couldn't add (sold out, or a gift card): {count}.",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/shared-cart.js",
       "verify": [
         "tpl.cartShareLost"
       ],
@@ -6069,7 +6069,7 @@
     {
       "key": "tpl.sharedCartLoadedOne",
       "text": "Shared cart loaded with {count} item!",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/shared-cart.js",
       "verify": [
         "tpl.sharedCartLoadedOne"
       ]
@@ -6077,7 +6077,7 @@
     {
       "key": "tpl.sharedCartLoadedOther",
       "text": "Shared cart loaded with {count} items!",
-      "source": "assets/js/cart.js",
+      "source": "assets/js/shared-cart.js",
       "verify": [
         "tpl.sharedCartLoadedOther"
       ]
