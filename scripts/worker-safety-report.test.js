@@ -870,7 +870,7 @@ async function testFormPost() {
 
 async function testSchema() {
   console.log("\n11. Schema version 3");
-  const { SCHEMA_VERSION, SCHEMA_STATEMENTS } = await import("../workers/state/migrations.js");
+  const { SCHEMA_VERSION, SCHEMA_STATEMENTS } = await import("../workers/migrations-runner.js");
   eq(SCHEMA_VERSION >= 3, true, "the schema version was bumped for adverse_events");
 
   const { RECORD_RETENTION_YEARS } = await import("../workers/routes/safety-report.js");

@@ -1355,7 +1355,7 @@ async function run() {
   /* ------------------------------------------------------------------ 9 */
   console.log("\n9. schema.sql, the CMS and the docs keep up");
   {
-    const migrations = await import("../workers/state/migrations.js");
+    const migrations = await import("../workers/migrations-runner.js");
     assert(migrations.SCHEMA_VERSION >= 10, "SCHEMA_VERSION was bumped for the register's tables");
     const schema = fs.readFileSync(path.join(ROOT, "workers", "schema.sql"), "utf8");
     for (const table of ["square_sales", "square_catalog"]) {

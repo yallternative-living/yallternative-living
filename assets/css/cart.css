@@ -681,6 +681,9 @@
   font-variant-numeric: tabular-nums;
 }
 @media (max-width: 1024px), (pointer: coarse) {
+  .yl-cart-details {
+    gap: var(--touch-target-gap, 8px);
+  }
   .yl-cart-name-link {
     display: inline-flex;
     align-items: center;
@@ -697,6 +700,10 @@
   .yl-cart-deliver-input {
     min-height: 44px;
     font-size: 16px;
+  }
+  .yl-cart-variant-select,
+  .yl-cart-actions-row {
+    margin-top: 0;
   }
   .yl-cart-deliver-now {
     min-height: 44px;
@@ -844,14 +851,7 @@
     width: 52px;
     height: 52px;
   }
-  .yl-cart-details {
-    gap: 2px;
-  }
-  .yl-cart-variant-select {
-    margin-top: 0;
-  }
   .yl-cart-actions-row {
-    margin-top: 2px;
     gap: 8px;
   }
   .yl-cart-qty-pill {
@@ -1566,19 +1566,17 @@
 .yl-cart-milestone-pin {
   position: absolute;
   top: 100%;
-  transform: translate(-64%, 6px);
+  transform: translate(-100%, 6px);
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-end;
   gap: 2px;
-  text-align: center;
+  text-align: right;
   pointer-events: none;
   z-index: 2;
 }
-.yl-cart-milestone-pin:last-child {
-  transform: translate(-100%, 6px);
-  align-items: flex-end;
-  text-align: right;
+.yl-cart-milestone-pin:not(:last-child) {
+  transform: translate(calc(-100% - 8px), 6px);
 }
 .yl-cart-milestone-pin .yl-cart-icon {
   width: 20px;
@@ -1635,18 +1633,11 @@
     margin: 0;
   }
   .yl-cart-milestone-pin {
-    flex-direction: column;
     gap: 1px;
-    align-items: center;
-    text-align: center;
+    transform: translate(-100%, 4px);
   }
   .yl-cart-milestone-pin:not(:last-child) {
-    transform: translate(-64%, 4px);
-  }
-  .yl-cart-milestone-pin:last-child {
-    align-items: flex-end;
-    text-align: right;
-    transform: translate(-100%, 4px);
+    transform: translate(calc(-100% - 8px), 4px);
   }
   .yl-cart-milestone-pin .yl-cart-icon {
     display: none;
@@ -1659,11 +1650,6 @@
   .yl-cart-milestones,
   .yl-cart-ship {
     padding-inline: 14px;
-  }
-  .yl-cart-milestone-pin:not(:last-child) {
-    align-items: flex-end;
-    text-align: right;
-    transform: translate(calc(-100% - 8px), 4px);
   }
 }
 @media (max-height: 500px) {

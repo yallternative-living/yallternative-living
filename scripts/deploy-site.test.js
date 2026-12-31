@@ -26,6 +26,7 @@ const {
   loadProjectEnv,
   verifyCloudflareAccount,
   buildDist,
+  runD1SchemaMigration,
   verifyLiveDeploy
 } = require("./deploy-site.js");
 const { REQUIRED_OUTPUT } = require("./prepare-publish.js");
@@ -377,6 +378,150 @@ function seedPublishDir(outDir) {
           { CLOUDFLARE_ACCOUNT_ID: EXPECTED_ACCOUNT_ID }
         ),
       /not authenticated to Y\.allternative\.living@gmail\.com/i
+    );
+  });
+
+  await test("runD1SchemaMigration probes and applies schema.sql + schema_version on fresh empty DB", () => {
+    const calls = [];
+    const customEnv = {
+      CLOUDFLARE_API_TOKEN: "tok_test",
+      CLOUDFLARE_ACCOUNT_ID: EXPECTED_ACCOUNT_ID
+    };
+    const runStep = (cmd, args, cwd, capture, env) => {
+      calls.push({ cmd, args, cwd, capture, env });
+      if (calls.length === 1) {
+        return { ok: false, status: 1, stdout: "", stderr: "no such table: schema_version" };
+      }
+      return { ok: true, status: 0, stdout: "", stderr: "" };
+    };
+    const workersDir = path.resolve(__dirname, "..", "workers");
+    const res = runD1SchemaMigration(
+      workersDir,
+      { staging: false, dryRun: false },
+      runStep,
+      26,
+      customEnv
+    );
+    assert.strictEqual(res.skipped, false);
+    assert.strictEqual(res.dbName, "yallternative-state");
+    assert.strictEqual(res.version, 26);
+    assert.strictEqual(calls.length, 3);
+    assert.strictEqual(calls[0].cmd, "npx");
+    assert.strictEqual(calls[0].cwd, workersDir);
+    assert.strictEqual(calls[0].capture, true);
+    assert.strictEqual(calls[0].env, customEnv);
+    assert.ok(calls[0].args.includes("--json"));
+    assert.ok(calls[0].args.includes("--remote"));
+    assert.strictEqual(calls[0].args.filter((a) => a === "--yes").length, 2);
+    assert.ok(calls[1].args.includes("--file=schema.sql"));
+    assert.ok(calls[1].args.includes("yallternative-state"));
+    assert.ok(calls[1].args.includes("--remote"));
+    assert.strictEqual(calls[1].args.filter((a) => a === "--yes").length, 2);
+    assert.strictEqual(calls[1].env, customEnv);
+    assert.ok(calls[2].args.includes("--command"));
+    assert.ok(calls[2].args.some((a) => /INSERT INTO schema_version.*26/.test(a)));
+    assert.strictEqual(calls[2].args.filter((a) => a === "--yes").length, 2);
+    assert.strictEqual(calls[2].env, customEnv);
+  });
+
+  await test("runD1SchemaMigration skips migration when remote D1 is already current", () => {
+    const calls = [];
+    const runStep = (cmd, args) => {
+      calls.push({ cmd, args });
+      return {
+        ok: true,
+        status: 0,
+        stdout: 'warning preamble\n[{"results":[{"version":26}],"success":true}]',
+        stderr: ""
+      };
+    };
+    const workersDir = path.resolve(__dirname, "..", "workers");
+    const res = runD1SchemaMigration(workersDir, { staging: false, dryRun: false }, runStep, 26);
+    assert.strictEqual(res.skipped, true);
+    assert.strictEqual(res.alreadyCurrent, true);
+    assert.strictEqual(res.currentVersion, 26);
+    assert.strictEqual(res.version, 26);
+    assert.strictEqual(calls.length, 1);
+  });
+
+  await test("runD1SchemaMigration refuses automatic schema.sql apply when 0 < current < target", () => {
+    const calls = [];
+    const runStep = (cmd, args) => {
+      calls.push({ cmd, args });
+      return {
+        ok: true,
+        status: 0,
+        stdout: '[{"results":[{"version":25}],"success":true}]',
+        stderr: ""
+      };
+    };
+    const workersDir = path.resolve(__dirname, "..", "workers");
+    assert.throws(
+      () => runD1SchemaMigration(workersDir, { staging: false, dryRun: false }, runStep, 26),
+      /Refusing automatic schema\.sql apply/
+    );
+    assert.strictEqual(calls.length, 1);
+  });
+
+  await test("runD1SchemaMigration throws on non-missing-table probe failure", () => {
+    const calls = [];
+    const workersDir = path.resolve(__dirname, "..", "workers");
+    assert.throws(
+      () =>
+        runD1SchemaMigration(
+          workersDir,
+          { staging: false, dryRun: false },
+          (cmd, args) => {
+            calls.push({ cmd, args });
+            return { ok: false, status: 1, stdout: "", stderr: "APIError [code: 7403]" };
+          },
+          26
+        ),
+      /schema_version probe.*failed/
+    );
+    assert.strictEqual(calls.length, 1);
+  });
+
+  await test("runD1SchemaMigration skips remote execution on --dry-run and unbound staging D1", () => {
+    const calls = [];
+    const runStep = (cmd, args) => {
+      calls.push({ cmd, args });
+      return { ok: true, status: 0, stdout: "", stderr: "" };
+    };
+    const workersDir = path.resolve(__dirname, "..", "workers");
+    const dryRes = runD1SchemaMigration(workersDir, { staging: false, dryRun: true }, runStep, 26);
+    assert.strictEqual(dryRes.skipped, true);
+    assert.strictEqual(dryRes.dryRun, true);
+    assert.strictEqual(calls.length, 0);
+
+    const stagingRes = runD1SchemaMigration(
+      workersDir,
+      { staging: true, dryRun: false },
+      runStep,
+      26
+    );
+    assert.strictEqual(stagingRes.skipped, true);
+    assert.strictEqual(calls.length, 0);
+  });
+
+  await test("runD1SchemaMigration throws when schema.sql execution fails on fresh DB", () => {
+    let n = 0;
+    const workersDir = path.resolve(__dirname, "..", "workers");
+    assert.throws(
+      () =>
+        runD1SchemaMigration(
+          workersDir,
+          { staging: false, dryRun: false },
+          () => {
+            n += 1;
+            if (n === 1) {
+              return { ok: false, status: 1, stdout: "", stderr: "no such table: schema_version" };
+            }
+            return { ok: false, status: 1, stdout: "", stderr: "d1 err" };
+          },
+          26
+        ),
+      /wrangler d1 execute \(schema\.sql\) failed/
     );
   });
 
