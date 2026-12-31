@@ -18,12 +18,11 @@
  */
 
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
-const fs = require("fs");
 const path = require("path");
 const { startStaticServer } = require("./serve.js");
+const { installGitHubMock, readAdminCsp } = require("./lib/cms-github-mock.js");
 
 const ROOT_DIR = path.resolve(__dirname, "..");
-const PORT = 8105;
 
 let server;
 let browser;
@@ -127,17 +126,9 @@ function futureMarketFixture() {
 }
 
 function startServer() {
-  const headersFile = fs.readFileSync(path.join(ROOT_DIR, "_headers"), "utf8");
-  const match = headersFile.match(
-    /\/admin\/\*(?:\s*\n[ \t]+[^\n]+)*?\s*\n[ \t]*Content-Security-Policy:\s*(.+)/
-  );
-  if (!match || !match[1].trim()) {
-    return Promise.reject(new Error("_headers has no Content-Security-Policy for /admin/*"));
-  }
-  const adminCsp = match[1].trim();
+  const adminCsp = readAdminCsp(ROOT_DIR);
   return startStaticServer({
     root: ROOT_DIR,
-    port: PORT,
     headers: (info) =>
       info.pathname.startsWith("/admin") ? { "Content-Security-Policy": adminCsp } : {},
     onRequest(req, res, ctx) {
@@ -312,14 +303,17 @@ function startServer() {
 async function run() {
   console.log("Starting Sveltia CMS Live Preview & Unified Fulfillment Browser Test...");
   await startServer();
+  const port = server.address().port;
 
   const errors = [];
   try {
     browser = await launchBrowser();
 
     const page = await browser.newPage();
-    await page.evaluateOnNewDocument((port) => {
-      window.__YL_GITHUB_API_BASE__ = `http://localhost:${port}/mock-github`;
+    await page.setRequestInterception(true);
+    installGitHubMock(page, [], { rootDir: ROOT_DIR });
+    await page.evaluateOnNewDocument((serverPort) => {
+      window.__YL_GITHUB_API_BASE__ = `http://localhost:${serverPort}/mock-github`;
       window.__YL_TEST_CMS_LISTENERS__ = { preSave: [], postSave: [] };
       let cmsRef;
       Object.defineProperty(window, "CMS", {
@@ -345,7 +339,7 @@ async function run() {
           }
         }
       });
-    }, PORT);
+    }, port);
     page.on("console", (msg) => {
       if (msg.type() === "error") {
         errors.push(`Console Error: ${msg.text()}`);
@@ -356,7 +350,7 @@ async function run() {
     });
 
     console.log("  Navigating to /admin/index.html...");
-    await page.goto(`http://localhost:${PORT}/admin/index.html`, {
+    await page.goto(`http://localhost:${port}/admin/index.html`, {
       waitUntil: "networkidle2",
       timeout: 20000
     });
@@ -1431,7 +1425,7 @@ async function run() {
         `#fulfillment-toggle must be hidden when signed out, got: ${JSON.stringify(signedOutToggle)}`
       );
     }
-    await page.goto(`http://localhost:${PORT}/admin/index.html?panel=fulfillment`, {
+    await page.goto(`http://localhost:${port}/admin/index.html?panel=fulfillment`, {
       waitUntil: "networkidle2",
       timeout: 20000
     });
@@ -2095,7 +2089,7 @@ async function run() {
     console.log("  ✓ In-flight fetch aborted/discarded on sign-out (zero PII re-paint)");
 
     // 8. Legacy /admin/fulfillment.html redirects into unified /admin/?panel=fulfillment
-    await page.goto(`http://localhost:${PORT}/admin/fulfillment.html`, {
+    await page.goto(`http://localhost:${port}/admin/fulfillment.html`, {
       waitUntil: "networkidle2",
       timeout: 20000
     });
@@ -2108,7 +2102,7 @@ async function run() {
     );
 
     // 8b. Mobile overlay vertical stacking & desktop editor banner specificity regression checks
-    await page.goto(`http://localhost:${PORT}/admin/index.html`, {
+    await page.goto(`http://localhost:${port}/admin/index.html`, {
       waitUntil: "networkidle2",
       timeout: 20000
     });
@@ -3225,7 +3219,7 @@ async function run() {
     });
     try {
       const hybridPage = await hybridBrowser.newPage();
-      await hybridPage.goto(`http://localhost:${PORT}/robots.txt`, {
+      await hybridPage.goto(`http://localhost:${port}/robots.txt`, {
         waitUntil: "domcontentloaded"
       });
       const cardHostHtml = await page.evaluate(() => {
@@ -3233,7 +3227,7 @@ async function run() {
         return host ? host.outerHTML : "";
       });
       await hybridPage.setContent(
-        `<!doctype html><html><head><link rel="stylesheet" href="http://localhost:${PORT}/assets/css/styles.css"><link rel="stylesheet" href="http://localhost:${PORT}/admin/preview.css"></head><body>${cardHostHtml}</body></html>`,
+        `<!doctype html><html><head><link rel="stylesheet" href="http://localhost:${port}/assets/css/styles.css"><link rel="stylesheet" href="http://localhost:${port}/admin/preview.css"></head><body>${cardHostHtml}</body></html>`,
         { waitUntil: "networkidle0" }
       );
       const hybridMetrics = await hybridPage.evaluate(async () => {
