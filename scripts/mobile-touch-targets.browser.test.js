@@ -21,6 +21,15 @@
  *      .pdp-fit-help-actions, and nav.not-found-links plus .brand-word
  *      non-truncation across 320x568, 360x640, 375x667, 390x844, 430x932,
  *      and 640x360.
+ *   7. Coarse-pointer landscape (844x390) hit-box clearance between
+ *      .card-compare-btn::after (44x44px) and .card-title-link on / and
+ *      /shop.html, with desktop 1280x800 card density preserved.
+ *   8. Coarse-pointer landscape (844x390, 932x430) and tablet (820x1180)
+ *      .nav-cta header touch targets (4 controls >= 44x44px, ::after hit boxes,
+ *      >= 8px visual & hit-box gaps), with desktop 1280x800 fine-pointer parity.
+ *   9. Apothecary Quiz modal (#start-apothecary-quiz-btn) keeps hidden on step 1
+ *      with 0px .quiz-foot height, >= 8px vertical gap below .quiz-step-nav on
+ *      steps 2-4, and step 2 fit without vertical scrolling at 320x568.
  *
  * Run: node scripts/mobile-touch-targets.browser.test.js
  */
@@ -323,6 +332,155 @@ async function measureBrandWord(page) {
       unclipped: el.scrollWidth <= el.clientWidth
     };
   });
+}
+
+async function auditCompareTitleHitBoxes(page, gridSelector) {
+  return page.evaluate((gridSel) => {
+    const cards = Array.from(document.querySelectorAll(`${gridSel} > .card[data-id]`));
+    const issues = [];
+    let checked = 0;
+
+    for (const card of cards) {
+      const cardStyle = window.getComputedStyle(card);
+      const cardRect = card.getBoundingClientRect();
+      if (
+        cardStyle.display === "none" ||
+        cardStyle.visibility === "hidden" ||
+        cardRect.width <= 0 ||
+        cardRect.height <= 0
+      ) {
+        continue;
+      }
+
+      const compareBtn = card.querySelector(".card-compare-btn");
+      const titleLink = card.querySelector(".card-title-link");
+      if (!compareBtn || !titleLink) {
+        continue;
+      }
+
+      const cmpStyle = window.getComputedStyle(compareBtn);
+      const titleStyle = window.getComputedStyle(titleLink);
+      if (cmpStyle.display === "none" || titleStyle.display === "none") {
+        continue;
+      }
+
+      titleLink.scrollIntoView({ block: "center", inline: "nearest", behavior: "instant" });
+      const cmpRect = compareBtn.getBoundingClientRect();
+      const titleRect = titleLink.getBoundingClientRect();
+      const afterStyle = window.getComputedStyle(compareBtn, "::after");
+      const afterW = parseFloat(afterStyle.width) || 0;
+      const afterH = parseFloat(afterStyle.height) || 0;
+      const hitW = Math.max(cmpRect.width, afterW);
+      const hitH = Math.max(cmpRect.height, afterH);
+      const afterCenterY = cmpRect.top + cmpRect.height / 2;
+      const afterBottom = afterCenterY + hitH / 2;
+      const verticalOverlap = Math.max(0, afterBottom - titleRect.top);
+
+      const sampleX = Math.min(
+        titleRect.right - 1,
+        Math.max(titleRect.left + 1, cmpRect.left + cmpRect.width / 2)
+      );
+      const hitAt1 = document.elementFromPoint(sampleX, titleRect.top + 1);
+      const hitAt2 = document.elementFromPoint(sampleX, titleRect.top + 2);
+      const okAt1 = !!(hitAt1 && hitAt1.closest(".card-title-link") === titleLink);
+      const okAt2 = !!(hitAt2 && hitAt2.closest(".card-title-link") === titleLink);
+
+      checked++;
+      if (hitW < 43.5 || hitH < 43.5 || verticalOverlap > 0.05 || !okAt1 || !okAt2) {
+        issues.push({
+          id: card.dataset.id || "",
+          hitW: Math.round(hitW * 10) / 10,
+          hitH: Math.round(hitH * 10) / 10,
+          verticalOverlap: Math.round(verticalOverlap * 10) / 10,
+          okAt1,
+          okAt2,
+          hit1Tag: hitAt1 ? `${hitAt1.tagName.toLowerCase()}.${hitAt1.className}` : "null",
+          hit2Tag: hitAt2 ? `${hitAt2.tagName.toLowerCase()}.${hitAt2.className}` : "null"
+        });
+      }
+    }
+
+    return { totalCards: cards.length, checked, issues };
+  }, gridSelector);
+}
+
+async function measureHeaderHitBoxes(page, itemSelector) {
+  return page.evaluate((itemSel) => {
+    const container = document.querySelector(".nav-cta");
+    if (!container) return { found: false, count: 0 };
+    const containerStyle = window.getComputedStyle(container);
+    const computedColGap = Math.round((parseFloat(containerStyle.columnGap) || 0) * 10) / 10;
+
+    const items = Array.from(container.querySelectorAll(itemSel))
+      .map((el) => {
+        const st = window.getComputedStyle(el);
+        const r = el.getBoundingClientRect();
+        const visible =
+          !el.hidden &&
+          st.display !== "none" &&
+          st.visibility !== "hidden" &&
+          r.width > 0 &&
+          r.height > 0;
+        const afterSt = window.getComputedStyle(el, "::after");
+        const hasAfter = afterSt.content !== "none" && afterSt.content !== "normal";
+        const afterW = hasAfter ? parseFloat(afterSt.width) || 0 : 0;
+        const afterH = hasAfter ? parseFloat(afterSt.height) || 0 : 0;
+        const effW = Math.max(r.width, afterW);
+        const effH = Math.max(r.height, afterH);
+        const cx = (r.left + r.right) / 2;
+        const cy = (r.top + r.bottom) / 2;
+        return {
+          id: el.id || "",
+          className: typeof el.className === "string" ? el.className.trim() : "",
+          visible,
+          w: Math.round(r.width * 10) / 10,
+          h: Math.round(r.height * 10) / 10,
+          hasAfter,
+          afterW: Math.round(afterW * 10) / 10,
+          afterH: Math.round(afterH * 10) / 10,
+          left: r.left,
+          right: r.right,
+          effLeft: cx - effW / 2,
+          effRight: cx + effW / 2,
+          effTop: cy - effH / 2,
+          effBottom: cy + effH / 2
+        };
+      })
+      .filter((item) => item.visible);
+
+    const visualGaps = [];
+    const hitBoxGaps = [];
+    for (let i = 0; i < items.length - 1; i++) {
+      const a = items[i];
+      const b = items[i + 1];
+      visualGaps.push(b.left - a.right);
+      hitBoxGaps.push(b.effLeft - a.effRight);
+    }
+
+    const round1 = (v) => Math.round(v * 10) / 10;
+    const minVisualGap = visualGaps.length ? round1(Math.min(...visualGaps)) : null;
+    const minHitBoxGap = hitBoxGaps.length ? round1(Math.min(...hitBoxGaps)) : null;
+
+    return {
+      found: true,
+      count: items.length,
+      computedColGap,
+      allVisualAtLeast44: items.length > 0 && items.every((it) => it.w >= 43.5 && it.h >= 43.5),
+      allAfterAtLeast44:
+        items.length > 0 &&
+        items.every((it) => it.hasAfter && it.afterW >= 43.5 && it.afterH >= 43.5),
+      minVisualGap,
+      minHitBoxGap,
+      items: items.map(({ id, w, h, hasAfter, afterW, afterH }) => ({
+        id,
+        w,
+        h,
+        hasAfter,
+        afterW,
+        afterH
+      }))
+    };
+  }, itemSelector);
 }
 
 async function run() {
@@ -697,6 +855,53 @@ async function run() {
         JSON.stringify(desktopSummaries)
       );
 
+      const desktopHeader = await measureHeaderHitBoxes(
+        dPage,
+        "#wishToggle, #globalSearchTrigger, .cart-toggle"
+      );
+      check(
+        "Desktop / @1280x800 (pointer: fine): .nav-cta keeps 4px gap, 40x40px icons, and 44x44px ::after hit boxes",
+        desktopHeader.found &&
+          desktopHeader.count === 3 &&
+          desktopHeader.computedColGap === 4 &&
+          desktopHeader.items.every((it) => it.w === 40 && it.h === 40) &&
+          desktopHeader.allAfterAtLeast44,
+        JSON.stringify(desktopHeader)
+      );
+
+      for (const { route, gridSel } of [
+        { route: "/", gridSel: "#featuredGrid" },
+        { route: "/shop.html", gridSel: "#shopGrid" }
+      ]) {
+        if (route !== "/") {
+          await dPage.goto(baseUrl + route, { waitUntil: "networkidle" });
+        }
+        const desktopCardDensity = await dPage.evaluate((sel) => {
+          const cards = Array.from(document.querySelectorAll(`${sel} > .card[data-id]`));
+          const margins = [];
+          const gaps = [];
+          for (const card of cards) {
+            const topline = card.querySelector(".card-topline");
+            const body = card.querySelector(".card-body");
+            if (topline)
+              margins.push(parseFloat(window.getComputedStyle(topline).marginBottom) || 0);
+            if (body) gaps.push(parseFloat(window.getComputedStyle(body).rowGap) || 0);
+          }
+          return {
+            count: cards.length,
+            maxToplineMarginBottom: margins.length ? Math.max(...margins) : null,
+            maxBodyRowGap: gaps.length ? Math.max(...gaps) : null
+          };
+        }, gridSel);
+        check(
+          `Desktop ${route} @1280x800: .card-topline keeps 0px margin-bottom and .card-body keeps 5px gap`,
+          desktopCardDensity.count > 0 &&
+            desktopCardDensity.maxToplineMarginBottom === 0 &&
+            desktopCardDensity.maxBodyRowGap === 5,
+          JSON.stringify(desktopCardDensity)
+        );
+      }
+
       await dPage.goto(baseUrl + "/products/frankincense-salve.html", { waitUntil: "networkidle" });
       const desktopBundle = await measureGroup(dPage, ".pdp-bundle-shop-link");
       check(
@@ -706,6 +911,36 @@ async function run() {
       );
     } finally {
       await dContext.close();
+    }
+
+    // 5b. Wide coarse-pointer tablet 1280x800: 44x44px targets & 8px gap while .nav-toggle stays hidden
+    const wideCoarseContext = await browser.newContext({
+      viewport: { width: 1280, height: 800 },
+      isMobile: false,
+      hasTouch: true
+    });
+    const wideCoarsePage = await wideCoarseContext.newPage();
+    try {
+      await wideCoarsePage.goto(baseUrl + "/", { waitUntil: "networkidle" });
+      const wideCoarseHeader = await measureHeaderHitBoxes(
+        wideCoarsePage,
+        "#wishToggle, #globalSearchTrigger, .cart-toggle, .nav-toggle"
+      );
+      check(
+        "Wide coarse-pointer tablet / @1280x800: .nav-cta expands to 44x44px with 8px gap while .nav-toggle stays hidden",
+        wideCoarseHeader.found &&
+          wideCoarseHeader.count === 3 &&
+          wideCoarseHeader.computedColGap >= 8 &&
+          wideCoarseHeader.allVisualAtLeast44 &&
+          wideCoarseHeader.allAfterAtLeast44 &&
+          wideCoarseHeader.minVisualGap !== null &&
+          wideCoarseHeader.minVisualGap >= 7.9 &&
+          wideCoarseHeader.minHitBoxGap !== null &&
+          wideCoarseHeader.minHitBoxGap >= 7.9,
+        JSON.stringify(wideCoarseHeader)
+      );
+    } finally {
+      await wideCoarseContext.close();
     }
 
     // 6. Tablet 768x1024 card ingredients summary touch targets
@@ -789,6 +1024,10 @@ async function run() {
           ".nav-cta",
           "#wishToggle, #globalSearchTrigger, .cart-toggle, .nav-toggle"
         );
+        const navCtaHits = await measureHeaderHitBoxes(
+          gPage,
+          "#wishToggle, #globalSearchTrigger, .cart-toggle, .nav-toggle"
+        );
         const navFitsViewport = await gPage.evaluate(() => {
           const nav = document.querySelector(".nav");
           if (!nav) return false;
@@ -798,7 +1037,7 @@ async function run() {
         const shopOv = await measureHorizontalOverflow(gPage);
         const checkPageOverflow = vp.width >= 360;
         check(
-          `/shop.html @${vp.name}: .nav-cta 4 controls >= 44px with computed & rendered gap >= 8px${checkPageOverflow ? " and 0px overflow" : ""}`,
+          `/shop.html @${vp.name}: .nav-cta 4 controls >= 44px with computed, visual & ::after hit-box gap >= 8px${checkPageOverflow ? " and 0px overflow" : ""}`,
           navCta.found &&
             navCta.count === 4 &&
             navCta.allAtLeast44 &&
@@ -806,9 +1045,12 @@ async function run() {
             navCta.minHorizontalGap !== null &&
             navCta.minHorizontalGap >= 7.9 &&
             navCta.allGapsAtLeast8 &&
+            navCtaHits.allAfterAtLeast44 &&
+            navCtaHits.minHitBoxGap !== null &&
+            navCtaHits.minHitBoxGap >= 7.9 &&
             navFitsViewport &&
             (!checkPageOverflow || !shopOv.hasOverflow),
-          JSON.stringify({ navCta, navFitsViewport, overflowPx: shopOv.overflowPx })
+          JSON.stringify({ navCta, navCtaHits, navFitsViewport, overflowPx: shopOv.overflowPx })
         );
 
         const brandWord = await measureBrandWord(gPage);
@@ -897,6 +1139,288 @@ async function run() {
       );
     } finally {
       await gContext.close();
+    }
+
+    // 8. Coarse-pointer landscape 844x390: .card-compare-btn::after vs .card-title-link hit-box clearance
+    console.log(
+      "\n=== 8. Coarse-pointer landscape 844x390: .card-compare-btn vs .card-title-link hit boxes ==="
+    );
+    const landscapeHitContext = await browser.newContext(
+      playwrightMobileContextOptions({
+        name: "mobile-landscape-844x390",
+        width: 844,
+        height: 390,
+        deviceScaleFactor: 2,
+        isMobile: true,
+        hasTouch: true
+      })
+    );
+    const landscapeHitPage = await landscapeHitContext.newPage();
+    try {
+      for (const { route, gridSel } of [
+        { route: "/shop.html", gridSel: "#shopGrid" },
+        { route: "/", gridSel: "#featuredGrid" }
+      ]) {
+        const resp = await landscapeHitPage.goto(baseUrl + route, { waitUntil: "networkidle" });
+        check(
+          `${route} @844x390: responds HTTP 200`,
+          resp && resp.status() === 200,
+          `status=${resp ? resp.status() : "none"}`
+        );
+        await landscapeHitPage.waitForSelector(`${gridSel} > .card[data-id] .card-compare-btn`, {
+          state: "visible",
+          timeout: 10000
+        });
+        await landscapeHitPage.waitForTimeout(200);
+
+        const audit = await auditCompareTitleHitBoxes(landscapeHitPage, gridSel);
+        const ov = await measureHorizontalOverflow(landscapeHitPage);
+        check(
+          `${route} @844x390: all ${audit.checked} cards have >=44x44px .card-compare-btn::after with 0px overlap and clean elementFromPoint (+1px/+2px) on .card-title-link`,
+          audit.checked > 0 && audit.issues.length === 0 && !ov.hasOverflow,
+          JSON.stringify({ audit, overflowPx: ov.overflowPx })
+        );
+      }
+    } finally {
+      await landscapeHitContext.close();
+    }
+
+    // 9. Coarse-pointer landscape smartphones (844x390, 932x430) & touch tablets (820x1180)
+    console.log(
+      "\n=== 9. Coarse-pointer landscape & tablet header touch targets + ::after hit boxes ==="
+    );
+    const WIDE_TOUCH_VIEWPORTS = [
+      {
+        name: "844x390 (coarse landscape)",
+        width: 844,
+        height: 390,
+        isMobile: true,
+        hasTouch: true
+      },
+      {
+        name: "932x430 (coarse landscape)",
+        width: 932,
+        height: 430,
+        isMobile: true,
+        hasTouch: true
+      },
+      {
+        name: "820x1180 (coarse tablet)",
+        width: 820,
+        height: 1180,
+        isMobile: true,
+        hasTouch: true
+      },
+      {
+        name: "820x1180 (hybrid tablet)",
+        width: 820,
+        height: 1180,
+        isMobile: false,
+        hasTouch: true
+      }
+    ];
+    const samplePdpRoute = CORE_ROUTES.find((r) => r.startsWith("/products/"));
+    const WIDE_TOUCH_ROUTES = samplePdpRoute
+      ? ["/", "/shop.html", samplePdpRoute]
+      : ["/", "/shop.html"];
+    const HEADER_TOUCH_SEL = "#wishToggle, #globalSearchTrigger, .cart-toggle, .nav-toggle";
+
+    for (const vp of WIDE_TOUCH_VIEWPORTS) {
+      const wtContext = await browser.newContext({
+        viewport: { width: vp.width, height: vp.height },
+        deviceScaleFactor: 2,
+        isMobile: vp.isMobile,
+        hasTouch: vp.hasTouch
+      });
+      const wtPage = await wtContext.newPage();
+      try {
+        for (const route of WIDE_TOUCH_ROUTES) {
+          await wtPage.goto(baseUrl + route, { waitUntil: "networkidle" });
+          await wtPage.waitForTimeout(150);
+
+          const headerHits = await measureHeaderHitBoxes(wtPage, HEADER_TOUCH_SEL);
+          const brandWord = await measureBrandWord(wtPage);
+          const ov = await measureHorizontalOverflow(wtPage);
+
+          check(
+            `${route} @${vp.name}: .nav-cta 4 controls >= 44x44px, 44x44px ::after hit boxes, visual & hit-box gaps >= 8px, .brand-word visible, 0px overflow`,
+            headerHits.found &&
+              headerHits.count === 4 &&
+              headerHits.computedColGap >= 8 &&
+              headerHits.allVisualAtLeast44 &&
+              headerHits.allAfterAtLeast44 &&
+              headerHits.minVisualGap !== null &&
+              headerHits.minVisualGap >= 7.9 &&
+              headerHits.minHitBoxGap !== null &&
+              headerHits.minHitBoxGap >= 7.9 &&
+              brandWord.found &&
+              brandWord.visible &&
+              brandWord.unclipped &&
+              !ov.hasOverflow,
+            JSON.stringify({ headerHits, brandWord, overflowPx: ov.overflowPx })
+          );
+        }
+      } finally {
+        await wtContext.close();
+      }
+    }
+
+    // 10. Apothecary Quiz modal: 8px vertical gap between .quiz-step-nav buttons and #start-apothecary-quiz-btn
+    console.log("\n=== 10. Apothecary Quiz reset-button touch gap (>= 8px) ===");
+    const QUIZ_CASES = [
+      {
+        label: "320x568",
+        path: "/shop.html",
+        width: 320,
+        height: 568,
+        lang: "en",
+        checkStep2Fit: true
+      },
+      {
+        label: "390x844",
+        path: "/shop.html",
+        width: 390,
+        height: 844,
+        lang: "en",
+        checkStep2Fit: false
+      },
+      {
+        label: "320x568 (?lang=es)",
+        path: "/shop.html?lang=es",
+        width: 320,
+        height: 568,
+        lang: "es",
+        checkStep2Fit: false
+      }
+    ];
+    for (const qc of QUIZ_CASES) {
+      const qContext = await browser.newContext(playwrightMobileContextOptions("iphone"));
+      const qPage = await qContext.newPage();
+      try {
+        await qPage.setViewportSize({ width: qc.width, height: qc.height });
+        await qPage.goto(baseUrl + qc.path, { waitUntil: "networkidle" });
+        if (qc.lang === "es") {
+          await qPage.waitForFunction(
+            () => document.documentElement.getAttribute("lang") === "es",
+            { timeout: 10000 }
+          );
+          await qPage.waitForTimeout(150);
+        }
+        await qPage.evaluate(() => {
+          const btn = document.getElementById("open-apothecary-quiz-btn");
+          if (btn) btn.click();
+        });
+        await qPage.waitForFunction(
+          () => {
+            const dlg = document.getElementById("apothecary-quiz-modal");
+            const step1 = document.getElementById("quiz-step-1");
+            return !!(dlg && dlg.open && step1 && step1.getClientRects().length > 0);
+          },
+          { timeout: 10000 }
+        );
+
+        const step1State = await qPage.evaluate(() => {
+          const reset = document.getElementById("start-apothecary-quiz-btn");
+          const foot = document.querySelector("#apothecary-quiz-modal .quiz-foot");
+          const resetStyle = reset ? window.getComputedStyle(reset) : null;
+          return {
+            resetFound: !!reset,
+            resetHidden: !!(reset && reset.hidden),
+            resetDisplay: resetStyle ? resetStyle.display : null,
+            footHeight: foot ? Math.round(foot.getBoundingClientRect().height * 10) / 10 : -1
+          };
+        });
+        check(
+          `Quiz @${qc.label} step 1: #start-apothecary-quiz-btn stays hidden with 0px .quiz-foot height`,
+          step1State.resetFound &&
+            step1State.resetHidden &&
+            step1State.resetDisplay === "none" &&
+            step1State.footHeight === 0,
+          JSON.stringify(step1State)
+        );
+
+        for (const stepNo of [2, 3, 4]) {
+          await qPage.waitForTimeout(450);
+          await qPage
+            .locator(`#quiz-step-${stepNo - 1} .quiz-option-card`)
+            .first()
+            .click();
+          await qPage.waitForFunction(
+            (id) => {
+              const el = document.getElementById(id);
+              return !!el && el.getClientRects().length > 0;
+            },
+            `quiz-step-${stepNo}`,
+            { timeout: 5000 }
+          );
+          await qPage.waitForTimeout(300);
+
+          const m = await qPage.evaluate((id) => {
+            const step = document.getElementById(id);
+            const reset = document.getElementById("start-apothecary-quiz-btn");
+            const content = document.querySelector("#apothecary-quiz-modal .quiz-modal-content");
+            if (!step || !reset || !content) return { found: false };
+            const resetStyle = window.getComputedStyle(reset);
+            const resetRect = reset.getBoundingClientRect();
+            const navButtons = Array.from(step.querySelectorAll(".quiz-step-nav button"))
+              .map((btn) => {
+                const st = window.getComputedStyle(btn);
+                const r = btn.getBoundingClientRect();
+                return {
+                  text: btn.textContent.trim(),
+                  visible:
+                    !btn.hidden &&
+                    st.display !== "none" &&
+                    st.visibility !== "hidden" &&
+                    r.width > 0 &&
+                    r.height > 0,
+                  bottom: r.bottom,
+                  gapToReset: Math.round((resetRect.top - r.bottom) * 10) / 10
+                };
+              })
+              .filter((b) => b.visible);
+            return {
+              found: true,
+              resetVisible:
+                !reset.hidden &&
+                resetStyle.display !== "none" &&
+                resetRect.width > 0 &&
+                resetRect.height > 0,
+              computedMarginTop: parseFloat(resetStyle.marginTop) || 0,
+              navButtonCount: navButtons.length,
+              minGap: navButtons.length ? Math.min(...navButtons.map((b) => b.gapToReset)) : null,
+              navButtons,
+              contentScrollHeight: content.scrollHeight,
+              contentClientHeight: content.clientHeight
+            };
+          }, `quiz-step-${stepNo}`);
+
+          const minExpectedButtons = stepNo === 4 ? 2 : 1;
+          check(
+            `Quiz @${qc.label} step ${stepNo}: .quiz-step-nav buttons stay >= 8px above #start-apothecary-quiz-btn`,
+            m.found &&
+              m.resetVisible &&
+              m.computedMarginTop >= 8 &&
+              m.navButtonCount >= minExpectedButtons &&
+              m.minGap !== null &&
+              m.minGap >= 7.9,
+            JSON.stringify(m)
+          );
+
+          if (qc.checkStep2Fit && stepNo === 2) {
+            check(
+              `Quiz @${qc.label} step 2: modal fits without vertical scrolling`,
+              m.found && m.contentScrollHeight <= m.contentClientHeight + 1,
+              JSON.stringify({
+                scrollHeight: m.contentScrollHeight,
+                clientHeight: m.contentClientHeight
+              })
+            );
+          }
+        }
+      } finally {
+        await qContext.close();
+      }
     }
   } finally {
     if (browser) await browser.close();
