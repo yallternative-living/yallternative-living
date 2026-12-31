@@ -4871,6 +4871,10 @@ dialog.gift-modal::backdrop {
     box-sizing: border-box;
   }
 
+  .announcement-bar a:focus-visible {
+    outline-offset: -3px;
+  }
+
   .announcement-bar a.ticker-link {
     display: inline-block;
     align-content: center;

@@ -15,6 +15,10 @@
  *  10. Product page controls inside overflow: hidden containers (.pdp-accordion-summary, .pdp-qty-input,
  *      .related-card-link) draw inset :focus-visible rings that stay inside their parent clip box at
  *      desktop (1280x800) and mobile (390x844) viewports.
+ *  11. Mobile navigation drawer semantics, ancestor-aware inert, Tab trap & Spanish label at 390x844.
+ *  12. Zero :focus-visible ring clipping across .announcement-bar, .global-search-results-wrapper,
+ *      .orders-claim-body, and .yl-cart-upsell-list at 768x1024, 1024x900, and 1280x800 in dark and
+ *      light themes.
  */
 
 const path = require("path");
@@ -1133,6 +1137,462 @@ async function run() {
       }
     } finally {
       await mobileCtx.close();
+    }
+
+    /* 12. Focus-visible ring clipping regression suite across 4 containers (dark & light) */
+    console.log(
+      "\n[12] Focus-visible ring clipping across 4 containers (768x1024, 1024x900, 1280x800, dark/light)"
+    );
+
+    async function openThemedContext(width, height, theme) {
+      const ctx = await browser.newContext({ viewport: { width, height } });
+      await ctx.addInitScript((t) => {
+        try {
+          window.localStorage.setItem("yl-theme", t);
+          window.localStorage.setItem("yl-lang", "en");
+        } catch {
+          // ignore storage errors
+        }
+        if (document.documentElement) {
+          document.documentElement.setAttribute("data-theme", t);
+        }
+      }, theme);
+      return ctx;
+    }
+
+    const focusThemes = ["dark", "light"];
+
+    // 12a. Announcement bar link focus ring at 768x1024 and 1024x900 (dark & light)
+    for (const vp of [
+      { name: "768x1024", width: 768, height: 1024 },
+      { name: "1024x900", width: 1024, height: 900 }
+    ]) {
+      for (const theme of focusThemes) {
+        const ctx = await openThemedContext(vp.width, vp.height, theme);
+        const p = await ctx.newPage();
+        try {
+          await p.goto(`${baseUrl}/index.html`, { waitUntil: "networkidle" });
+          await p.waitForSelector(".announcement-bar a", { state: "visible" });
+          await p.evaluate(() => {
+            const skip = document.querySelector(".skip-link");
+            if (skip) skip.focus();
+          });
+          let reachedAnnouncement = false;
+          for (let step = 0; step < 5; step++) {
+            await p.keyboard.press("Tab");
+            reachedAnnouncement = await p.evaluate(() =>
+              Boolean(
+                document.activeElement && document.activeElement.matches(".announcement-bar a")
+              )
+            );
+            if (reachedAnnouncement) break;
+          }
+          const annRing = await p.evaluate(() => {
+            const el = document.activeElement;
+            const bar = el ? el.closest(".announcement-bar") : null;
+            if (!el || !bar || !el.matches(".announcement-bar a")) return { found: false };
+            const style = getComputedStyle(el);
+            const barStyle = getComputedStyle(bar);
+            const outlineWidth = parseFloat(style.outlineWidth) || 0;
+            const outlineOffset = parseFloat(style.outlineOffset) || 0;
+            const outwardReach = outlineOffset + outlineWidth;
+            const elRect = el.getBoundingClientRect();
+            const barRect = bar.getBoundingClientRect();
+            const clipTop = Math.max(0, barRect.top + (parseFloat(barStyle.borderTopWidth) || 0));
+            const clipBottom = barRect.bottom - (parseFloat(barStyle.borderBottomWidth) || 0);
+            const outTop = elRect.top - outwardReach;
+            const outBottom = elRect.bottom + outwardReach;
+            return {
+              found: true,
+              focusVisible: el.matches(":focus-visible"),
+              outlineStyle: style.outlineStyle,
+              outlineWidth,
+              outlineOffset,
+              outlineMatchesColor: style.outlineColor === style.color,
+              height: Math.round(elRect.height * 10) / 10,
+              topClipPx: Math.max(0, Math.round((clipTop - outTop) * 10) / 10),
+              bottomClipPx: Math.max(0, Math.round((outBottom - clipBottom) * 10) / 10),
+              outTop: Math.round(outTop * 10) / 10,
+              clipTop: Math.round(clipTop * 10) / 10
+            };
+          });
+          check(
+            `Announcement bar (${vp.name} ${theme}): link has unclipped inset focus ring and >=44px height`,
+            reachedAnnouncement &&
+              annRing.found &&
+              annRing.focusVisible &&
+              annRing.outlineStyle !== "none" &&
+              annRing.outlineWidth >= 2 &&
+              annRing.outlineOffset === -3 &&
+              annRing.outlineMatchesColor &&
+              annRing.height >= 44 &&
+              annRing.topClipPx === 0 &&
+              annRing.bottomClipPx === 0,
+            JSON.stringify(annRing)
+          );
+          if (
+            process.env.CAPTURE_A11Y_SCREENSHOTS === "1" &&
+            vp.name === "768x1024" &&
+            theme === "dark"
+          ) {
+            await p.screenshot({ path: "/tmp/a11y-focus-announcement-768-dark.png" });
+          }
+        } finally {
+          await ctx.close();
+        }
+      }
+    }
+
+    // 12b. Global Search results wrapper at 768x1024 and 1280x800 (dark & light)
+    for (const vp of [
+      { name: "768x1024", width: 768, height: 1024 },
+      { name: "1280x800", width: 1280, height: 800 }
+    ]) {
+      for (const theme of focusThemes) {
+        const ctx = await openThemedContext(vp.width, vp.height, theme);
+        const p = await ctx.newPage();
+        try {
+          await p.goto(`${baseUrl}/index.html`, { waitUntil: "networkidle" });
+          await p.waitForFunction(() => !!window.YL_A11y);
+          await p.keyboard.press(`${modifier}+k`);
+          await p.waitForSelector("#global-search-modal[open]");
+          await p.fill("#globalSearchInput", "a");
+          await p.waitForSelector("#globalSearchResultsWrapper a.search-item-main", {
+            state: "visible"
+          });
+          await p.waitForTimeout(100);
+
+          const overflowInfo = await p.evaluate(() => {
+            const w = document.getElementById("globalSearchResultsWrapper");
+            const count = w ? w.querySelectorAll("a.search-item-main").length : 0;
+            return {
+              count,
+              scrollHeight: w ? w.scrollHeight : 0,
+              clientHeight: w ? w.clientHeight : 0
+            };
+          });
+
+          const clippedRows = [];
+          let measuredRows = 0;
+          let scrolledPastTop = false;
+          for (let step = 0; step < 30; step++) {
+            await p.keyboard.press("Tab");
+            const rowState = await p.evaluate(() => {
+              const el = document.activeElement;
+              const wrapper = document.getElementById("globalSearchResultsWrapper");
+              if (!el || !wrapper || !wrapper.contains(el)) {
+                return { inWrapper: false };
+              }
+              if (!el.matches("a.search-item-main")) {
+                return { inWrapper: true, isMainRow: false };
+              }
+              const style = getComputedStyle(el);
+              const wStyle = getComputedStyle(wrapper);
+              const outlineWidth = parseFloat(style.outlineWidth) || 0;
+              const outlineOffset = parseFloat(style.outlineOffset) || 0;
+              const outwardReach = outlineOffset + outlineWidth;
+              const elRect = el.getBoundingClientRect();
+              const wRect = wrapper.getBoundingClientRect();
+              const clipTop = wRect.top + (parseFloat(wStyle.borderTopWidth) || 0);
+              const clipBottom = wRect.bottom - (parseFloat(wStyle.borderBottomWidth) || 0);
+              const outTop = elRect.top - outwardReach;
+              const outBottom = elRect.bottom + outwardReach;
+              return {
+                inWrapper: true,
+                isMainRow: true,
+                focusVisible: el.matches(":focus-visible"),
+                scrollTop: wrapper.scrollTop,
+                topClipPx: Math.max(0, Math.round((clipTop - outTop) * 10) / 10),
+                bottomClipPx: Math.max(0, Math.round((outBottom - clipBottom) * 10) / 10),
+                text: (el.textContent || "").trim().slice(0, 40)
+              };
+            });
+            if (rowState.inWrapper && rowState.isMainRow) {
+              measuredRows++;
+              if (rowState.scrollTop > 0) scrolledPastTop = true;
+              if (
+                !rowState.focusVisible ||
+                rowState.bottomClipPx > 0.5 ||
+                rowState.topClipPx > 0.5
+              ) {
+                clippedRows.push(rowState);
+              }
+              if (
+                process.env.CAPTURE_A11Y_SCREENSHOTS === "1" &&
+                vp.name === "1280x800" &&
+                theme === "dark" &&
+                scrolledPastTop &&
+                measuredRows === 8
+              ) {
+                await p.screenshot({ path: "/tmp/a11y-focus-global-search-1280-dark.png" });
+              }
+              if (scrolledPastTop && measuredRows >= 10) break;
+            }
+          }
+          check(
+            `Global Search (${vp.name} ${theme}): a.search-item-main focus rings have 0px bottom/top clipping`,
+            overflowInfo.scrollHeight > overflowInfo.clientHeight &&
+              measuredRows >= 4 &&
+              scrolledPastTop &&
+              clippedRows.length === 0,
+            JSON.stringify({ overflowInfo, measuredRows, scrolledPastTop, clippedRows })
+          );
+        } finally {
+          await ctx.close();
+        }
+      }
+    }
+
+    // 12c. Orders damage-claim drawer body at 768x1024 and 1280x800 (dark & light)
+    const mockOrdersForFocus = {
+      orders: [
+        {
+          sessionId: "cs_test_focus_claim",
+          placedAt: 1757400000,
+          amountTotalCents: 6800,
+          currency: "usd",
+          status: "shipped",
+          trackingUrl: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400123",
+          items: [
+            {
+              name: "Sleep Salve (2 oz)",
+              quantity: 2,
+              unitCents: 1800,
+              productId: "sleep-salve",
+              variant: "2 oz",
+              kind: "product",
+              reorderable: true
+            },
+            {
+              name: "Backroad Bath Soak (8 oz)",
+              quantity: 1,
+              unitCents: 1600,
+              productId: "backroad-soak",
+              variant: "8 oz",
+              kind: "product",
+              reorderable: true
+            }
+          ]
+        }
+      ],
+      loyalty: { balance: 40, threshold: 100, rewardCents: 500, pointsToReward: 60 },
+      claims: [],
+      sessionToken: "v1.mock-orders-session-token.sig",
+      claimToken: "v1.mock-claim-session-token.sig"
+    };
+
+    for (const vp of [
+      { name: "768x1024", width: 768, height: 1024 },
+      { name: "1280x800", width: 1280, height: 800 }
+    ]) {
+      for (const theme of focusThemes) {
+        const ctx = await openThemedContext(vp.width, vp.height, theme);
+        const p = await ctx.newPage();
+        await p.route("**/*", (route) => {
+          const url = route.request().url();
+          if (url === `${baseUrl}/sw.js`) return route.abort("blockedbyclient");
+          if (url.startsWith(`${baseUrl}/api/orders`)) {
+            return route.fulfill({
+              status: 200,
+              contentType: "application/json",
+              headers: { "Cache-Control": "no-store" },
+              body: JSON.stringify(mockOrdersForFocus)
+            });
+          }
+          if (url.startsWith(`${baseUrl}/api/`)) {
+            return route.fulfill({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({ ok: true })
+            });
+          }
+          if (url.startsWith(baseUrl) || url.startsWith("data:") || url.startsWith("blob:")) {
+            return route.continue();
+          }
+          return route.abort("blockedbyclient");
+        });
+        try {
+          await p.goto(`${baseUrl}/orders.html?token=tok_focus_claim_test`, {
+            waitUntil: "networkidle"
+          });
+          await p.waitForSelector(".orders-claim-btn", { state: "visible" });
+          await p.click(".orders-claim-btn");
+          await p.waitForSelector("#ordersClaimDialog[open]");
+          await p.waitForTimeout(100);
+
+          const measuredControls = {};
+          for (let step = 0; step < 30; step++) {
+            await p.keyboard.press("Tab");
+            const ctrlState = await p.evaluate(() => {
+              const el = document.activeElement;
+              const body = document.querySelector("#ordersClaimDialog .orders-claim-body");
+              if (!el || !body || !body.contains(el)) return { inBody: false };
+              let key = null;
+              if (el.id === "ordersClaimPhotos") key = "ordersClaimPhotos";
+              else if (el.id === "ordersClaimSubmitBtn") key = "ordersClaimSubmitBtn";
+              else if (
+                el.tagName === "BUTTON" &&
+                (el.id === "ordersClaimCancelBtn" ||
+                  el.classList.contains("orders-claim-cancel") ||
+                  /cancel/i.test(el.textContent || ""))
+              ) {
+                key = "ordersClaimCancel";
+              }
+              if (!key) return { inBody: true, key: null };
+              const style = getComputedStyle(el);
+              const bStyle = getComputedStyle(body);
+              const outlineWidth = parseFloat(style.outlineWidth) || 0;
+              const outlineOffset = parseFloat(style.outlineOffset) || 0;
+              const outwardReach = outlineOffset + outlineWidth;
+              const elRect = el.getBoundingClientRect();
+              const bRect = body.getBoundingClientRect();
+              const clipTop = bRect.top + (parseFloat(bStyle.borderTopWidth) || 0);
+              const clipBottom = bRect.bottom - (parseFloat(bStyle.borderBottomWidth) || 0);
+              const outTop = elRect.top - outwardReach;
+              const outBottom = elRect.bottom + outwardReach;
+              return {
+                inBody: true,
+                key,
+                focusVisible: el.matches(":focus-visible"),
+                outlineStyle: style.outlineStyle,
+                topClipPx: Math.max(0, Math.round((clipTop - outTop) * 10) / 10),
+                bottomClipPx: Math.max(0, Math.round((outBottom - clipBottom) * 10) / 10),
+                scrollTop: body.scrollTop
+              };
+            });
+            if (ctrlState.inBody && ctrlState.key && !measuredControls[ctrlState.key]) {
+              measuredControls[ctrlState.key] = ctrlState;
+              if (
+                process.env.CAPTURE_A11Y_SCREENSHOTS === "1" &&
+                vp.name === "1280x800" &&
+                theme === "dark" &&
+                ctrlState.key === "ordersClaimSubmitBtn"
+              ) {
+                await p.screenshot({ path: "/tmp/a11y-focus-orders-claim-1280-dark.png" });
+              }
+            }
+            if (
+              measuredControls.ordersClaimPhotos &&
+              measuredControls.ordersClaimSubmitBtn &&
+              measuredControls.ordersClaimCancel
+            ) {
+              break;
+            }
+          }
+          const requiredKeys = ["ordersClaimPhotos", "ordersClaimSubmitBtn", "ordersClaimCancel"];
+          const allUnclipped = requiredKeys.every((k) => {
+            const c = measuredControls[k];
+            return (
+              c &&
+              c.focusVisible &&
+              c.outlineStyle !== "none" &&
+              c.bottomClipPx <= 0.5 &&
+              c.topClipPx <= 0.5
+            );
+          });
+          check(
+            `Orders claim drawer (${vp.name} ${theme}): #ordersClaimPhotos, #ordersClaimSubmitBtn, and Cancel have 0px bottom/top focus clipping`,
+            allUnclipped,
+            JSON.stringify(measuredControls)
+          );
+        } finally {
+          await ctx.close();
+        }
+      }
+    }
+
+    // 12d. Cart upsell list 3rd card horizontal focus scroll at 768x1024 and 1280x800 (dark & light)
+    for (const vp of [
+      { name: "768x1024", width: 768, height: 1024 },
+      { name: "1280x800", width: 1280, height: 800 }
+    ]) {
+      for (const theme of focusThemes) {
+        const ctx = await openThemedContext(vp.width, vp.height, theme);
+        const p = await ctx.newPage();
+        try {
+          await p.goto(`${baseUrl}/shop.html`, { waitUntil: "networkidle" });
+          await p.waitForFunction(() => !!window.YLCart);
+          await p.evaluate(() => {
+            window.YLCart.add({
+              id: "sleep-salve",
+              name: "Sleep Salve",
+              price: 18,
+              variant: "2 oz",
+              qty: 1
+            });
+            window.YLCart.open();
+          });
+          await p.waitForSelector(".yl-cart-upsell-list .yl-cart-upsell-item", {
+            state: "visible"
+          });
+          await p.waitForTimeout(150);
+
+          // Focus the first upsell item, then Tab forward to the 3rd upsell item
+          await p.evaluate(() => {
+            const first = document.querySelector(".yl-cart-upsell-list .yl-cart-upsell-item");
+            if (first) first.focus();
+          });
+          let reachedThird = false;
+          for (let step = 0; step < 15; step++) {
+            await p.keyboard.press("Tab");
+            reachedThird = await p.evaluate(() => {
+              const items = document.querySelectorAll(".yl-cart-upsell-list .yl-cart-upsell-item");
+              return items.length >= 3 && document.activeElement === items[2];
+            });
+            if (reachedThird) break;
+          }
+          await p.waitForTimeout(200);
+
+          const upsellRing = await p.evaluate(() => {
+            const list = document.querySelector(".yl-cart-upsell-list");
+            const items = list ? list.querySelectorAll(".yl-cart-upsell-item") : [];
+            const el = items[2];
+            if (!list || !el) return { found: false, count: items.length };
+            const style = getComputedStyle(el);
+            const listStyle = getComputedStyle(list);
+            const outlineWidth = parseFloat(style.outlineWidth) || 0;
+            const outlineOffset = parseFloat(style.outlineOffset) || 0;
+            const outwardReach = outlineOffset + outlineWidth;
+            const elRect = el.getBoundingClientRect();
+            const listRect = list.getBoundingClientRect();
+            const clipLeft = listRect.left + (parseFloat(listStyle.borderLeftWidth) || 0);
+            const clipRight = listRect.right - (parseFloat(listStyle.borderRightWidth) || 0);
+            const outLeft = elRect.left - outwardReach;
+            const outRight = elRect.right + outwardReach;
+            return {
+              found: true,
+              count: items.length,
+              isActive: document.activeElement === el,
+              focusVisible: el.matches(":focus-visible"),
+              outlineStyle: style.outlineStyle,
+              scrollLeft: Math.round(list.scrollLeft * 10) / 10,
+              scrollWidth: list.scrollWidth,
+              clientWidth: list.clientWidth,
+              rightClipPx: Math.max(0, Math.round((outRight - clipRight) * 10) / 10),
+              leftClipPx: Math.max(0, Math.round((clipLeft - outLeft) * 10) / 10)
+            };
+          });
+          check(
+            `Cart upsell list (${vp.name} ${theme}): Tab to 3rd card scrolls scrollLeft > 0 with 0px right-edge clipping`,
+            reachedThird &&
+              upsellRing.found &&
+              upsellRing.isActive &&
+              upsellRing.focusVisible &&
+              upsellRing.outlineStyle !== "none" &&
+              upsellRing.scrollLeft > 0 &&
+              upsellRing.rightClipPx === 0 &&
+              upsellRing.leftClipPx === 0,
+            JSON.stringify(upsellRing)
+          );
+          if (process.env.CAPTURE_A11Y_SCREENSHOTS === "1" && vp.name === "1280x800") {
+            await p.screenshot({
+              path: `/tmp/a11y-focus-cart-upsell-1280-${theme}.png`
+            });
+          }
+        } finally {
+          await ctx.close();
+        }
+      }
     }
   } finally {
     await browser.close();
