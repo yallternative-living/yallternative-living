@@ -148,9 +148,14 @@
   }
 }
 
-@media (max-width: 767px), (pointer: coarse) {
+@media (max-width: 1024px), (pointer: coarse), (any-pointer: coarse) {
   .reviews-select {
     min-height: 44px;
+  }
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .reviews-select {
     font-size: 1rem;
   }
 }
