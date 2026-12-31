@@ -1067,6 +1067,8 @@ function checkBrowserAnalyticsParity(root, { ok, fail }) {
   const requiredSources = ["assets/js/main.js", "assets/js/telemetry.js"];
   const optionalSources = [
     "assets/js/cart.js",
+    "assets/js/cart-drawer.js",
+    "assets/js/shared-cart.js",
     "assets/js/cart-checkout.js",
     "assets/js/buy-now.js",
     "assets/js/events-engine.js",

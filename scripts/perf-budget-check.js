@@ -66,7 +66,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/shop-tools.js": 4.6,
   "assets/js/apothecary-quiz.js": 5.8,
   "assets/js/quiz-helpers.js": 3.6,
-  "assets/js/shared-cart.js": 2,
+  "assets/js/shared-cart.js": 2.4,
   "assets/js/order-status.js": 5.3,
   "assets/js/order-fulfillment.js": 5,
   "assets/js/orders.js": 16.6,

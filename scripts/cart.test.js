@@ -6765,6 +6765,26 @@ assert(
       const origHead = mockDocument.head;
       const origCreate = mockDocument.createElement;
       const origDocQs = mockDocument.querySelector;
+      const origGetById = mockDocument.getElementById;
+      const origMatchMedia = mockWindow.matchMedia;
+      const origEnsureCss = mockWindow.YL_ENSURE_CSS;
+      const origLoc = mockWindow.location;
+      mockDocument.getElementById = () => null;
+      mockDocument.querySelector = () => null;
+      mockWindow.location = {
+        pathname: "/",
+        search: "",
+        hash: "",
+        origin: "https://yallternativeliving.com"
+      };
+      mockWindow.matchMedia = () => ({
+        matches: false,
+        addEventListener: () => {},
+        removeEventListener: () => {}
+      });
+      const mainMod = require("../assets/js/main.js");
+      mainMod._resetState();
+      mockWindow.YL_ENSURE_CSS = mainMod.ensureCss;
       const makeHead = () => ({
         children: headChildren,
         querySelector: (sel) => {
@@ -6837,6 +6857,10 @@ assert(
         mockDocument.head = origHead;
         mockDocument.createElement = origCreate;
         mockDocument.querySelector = origDocQs;
+        mockDocument.getElementById = origGetById;
+        mockWindow.matchMedia = origMatchMedia;
+        mockWindow.YL_ENSURE_CSS = origEnsureCss;
+        mockWindow.location = origLoc;
       }
 
       // 4. Static contract: zero HTML files eagerly link cart.css, and sw.js excludes it from ASSETS_TO_CACHE

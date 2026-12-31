@@ -135,6 +135,39 @@
     );
   };
 
+  /* Generate a shareable link that encodes the current cart state. */
+  var generateShareCartUrl = (items, norm) => {
+    if (!items || !items.length) return "";
+    var compact = items
+      .map((it) => {
+        var parts = [it.id, it.qty];
+        /* Gift-set choices ride in the third field behind a "~" marker, as
+           "~productId=Label|productId=Label". Each half is percent-encoded so
+           a label containing a separator (or the marker itself) survives the
+           round trip -- parseSharedCartParam decodes and then re-validates
+           every pair against the catalog. */
+        var bundleChoices = norm ? norm(it.bundleVariants) : it.bundleVariants || null;
+        // A box names everything in it, picked scent or not.
+        if (bundleChoices || it.boxProductIds) {
+          parts.push(
+            "~" +
+              (it.boxProductIds || Object.keys(bundleChoices))
+                .map((pid) => {
+                  var label = (bundleChoices && bundleChoices[pid]) || "";
+                  return encodeURIComponent(pid) + "=" + encodeURIComponent(label);
+                })
+                .join("|")
+          );
+        } else if (it.variantLabel) {
+          parts.push(it.variantLabel);
+        }
+        return parts.join(":");
+      })
+      .join(",");
+    var origin = root.location?.origin || "";
+    return (origin ? origin : "") + "/shop.html?cart=" + encodeURIComponent(compact);
+  };
+
   var create = (ctx) => {
     var {
       state,
@@ -200,7 +233,8 @@
       syncCartExpressCheckout,
       setExpressCtx,
       setExpressTotalDue,
-      shareCart,
+      track,
+      totalCount,
       loadModule,
       getOrdersSessionToken,
       onLoyaltySession,
@@ -2042,6 +2076,38 @@
         });
       }
 
+      var shareCart = () => {
+        var url = generateShareCartUrl(state.items, normalizeBundleVariants);
+        /* Fired here, on the click, rather than in the clipboard .then below:
+           the link is produced either way -- when navigator.clipboard is
+           missing (any insecure context, some webviews) the fallback prompt()
+           shows the shopper the same URL to copy by hand. The item count only;
+           the share URL encodes the cart contents and is not reported. */
+        if (track) {
+          track("Cart Shared", {
+            itemCount: totalCount ? totalCount(state.items) : 0
+          });
+        }
+        if (navigator.clipboard?.writeText) {
+          navigator.clipboard
+            .writeText(url)
+            .catch(() => {
+              prompt("Copy your cart share link:", url);
+            })
+            .then(() => {
+              state.shareCartNotice = "Link Copied to Clipboard!";
+              render();
+              announce("Cart share link copied to clipboard");
+              setTimeout(() => {
+                state.shareCartNotice = "";
+                render();
+              }, 3000);
+            });
+        } else {
+          prompt("Copy your cart share link:", url);
+        }
+      };
+
       var shareBtn = footQuery(".yl-cart-share-btn");
       if (shareBtn) shareBtn.addEventListener("click", shareCart);
 
@@ -2549,6 +2615,7 @@
 
   root.YL_CART_DRAWER = {
     create,
+    generateShareCartUrl,
     promoCopy,
     promoGiftCardPurchaseNotice
   };

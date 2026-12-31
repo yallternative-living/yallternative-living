@@ -127,28 +127,27 @@
       opts = null;
     }
     var doc = typeof document !== "undefined" ? document : null;
-    var head =
-      doc && (doc.head || (doc.getElementsByTagName && doc.getElementsByTagName("head")[0]));
+    var head = doc?.head || doc?.getElementsByTagName?.("head")[0];
     if (!head || typeof doc.createElement !== "function") {
-      if (typeof cb === "function") cb();
-      return;
+      cb?.();
+      return Promise.resolve();
     }
-    var id = opts && opts.id;
+    var id = opts?.id;
     var sel = 'link[rel="stylesheet"][href="' + href + '"]';
     var el =
-      (id && doc.getElementById && doc.getElementById(id)) ||
-      (head.querySelector && head.querySelector(sel)) ||
-      (doc.querySelector && doc.querySelector(sel)) ||
+      (id && doc.getElementById?.(id)) ||
+      head.querySelector?.(sel) ||
+      doc.querySelector?.(sel) ||
       null;
     var entry = ensureCssLoads[href];
-    if (el && ((entry && entry.st === 2) || el.sheet || (el.dataset && el.dataset.ylLoaded))) {
+    if (el && (entry?.st === 2 || el.sheet || el.dataset?.ylLoaded)) {
       ensureCssLoads[href] = { st: 2, cbs: [] };
-      if (typeof cb === "function") cb();
-      return;
+      cb?.();
+      return Promise.resolve();
     }
     if (!entry) entry = ensureCssLoads[href] = { st: 0, cbs: [] };
     if (typeof cb === "function") entry.cbs.push(cb);
-    if (entry.st === 1 && el) return;
+    if (entry.st === 1 && el) return entry.p;
     entry.st = 1;
     var isNew = !el;
     if (isNew) {
@@ -162,72 +161,57 @@
         el.setAttribute("href", href);
       }
     }
-    var done = function (ok) {
-      entry.st = ok ? 2 : 0;
-      if (ok) {
-        if (el.dataset) el.dataset.ylLoaded = "1";
+    return (entry.p = new Promise((resolve) => {
+      var done = (ok) => {
+        entry.st = ok ? 2 : 0;
+        if (ok) {
+          if (el.dataset) el.dataset.ylLoaded = "true";
+        } else {
+          if (ensureCssLoads[href] === entry) delete ensureCssLoads[href];
+          el.parentNode?.removeChild(el);
+        }
+        entry.cbs.splice(0).forEach((fn) => fn());
+        resolve();
+      };
+      if (typeof el.addEventListener === "function") {
+        el.addEventListener("load", () => done(true), { once: true });
+        el.addEventListener("error", () => done(false), { once: true });
+        if (isNew) head.appendChild(el);
       } else {
-        if (ensureCssLoads[href] === entry) delete ensureCssLoads[href];
-        if (el.parentNode) el.parentNode.removeChild(el);
+        if (isNew) head.appendChild(el);
+        done(true);
       }
-      var cbs = entry.cbs.splice(0);
-      for (var i = 0; i < cbs.length; i++) cbs[i]();
-    };
-    if (typeof el.addEventListener === "function") {
-      el.addEventListener(
-        "load",
-        function () {
-          done(true);
-        },
-        { once: true }
-      );
-      el.addEventListener(
-        "error",
-        function () {
-          done(false);
-        },
-        { once: true }
-      );
-      if (isNew) head.appendChild(el);
-    } else {
-      if (isNew) head.appendChild(el);
-      done(true);
-    }
+    }));
   }
+  if (typeof window !== "undefined") window.YL_ENSURE_CSS = ensureCss;
 
   var lazyCssLoads = {};
   function loadLazyStylesheet(nameOrHref) {
     if (typeof document === "undefined" || typeof document.createElement !== "function") {
       return Promise.resolve();
     }
-    var isHref = nameOrHref.indexOf("/") === 0;
+    var isHref = nameOrHref[0] === "/";
     var href = isHref ? nameOrHref : "/assets/css/" + nameOrHref + ".css?v=2.0";
-    if (isHref && typeof document.querySelector === "function") {
-      var preExisting =
+    if (isHref && document.querySelector) {
+      if (
         document.querySelector('link[rel="stylesheet"][href="' + href + '"]') ||
-        document.querySelector('link[rel="stylesheet"][href*="' + href.replace(/^\//, "") + '"]');
-      if (preExisting) return lazyCssLoads[href] || Promise.resolve();
+        document.querySelector('link[rel="stylesheet"][href*="' + href.slice(1) + '"]')
+      ) {
+        return lazyCssLoads[href] || Promise.resolve();
+      }
     }
     var parent = document.head || document.body || document.documentElement;
     if (!parent) return Promise.resolve();
     return (lazyCssLoads[href] =
       lazyCssLoads[href] ||
-      new Promise(function (resolve, reject) {
-        var existing =
-          typeof document.querySelector === "function"
-            ? document.querySelector('link[rel="stylesheet"][href="' + href + '"]')
-            : null;
-        if (existing && existing.sheet) {
-          resolve();
-          return;
-        }
+      new Promise((resolve, reject) => {
+        var existing = document.querySelector?.('link[rel="stylesheet"][href="' + href + '"]');
+        if (existing?.sheet) return resolve();
         var link = existing || document.createElement("link");
-        link.onload = function () {
-          resolve();
-        };
-        link.onerror = function (e) {
+        link.onload = () => resolve();
+        link.onerror = (e) => {
           lazyCssLoads[href] = null;
-          if (link.parentNode) link.parentNode.removeChild(link);
+          link.parentNode?.removeChild(link);
           reject(e || new Error("Stylesheet load failed"));
         };
         if (!existing) {
@@ -7053,6 +7037,7 @@
       SPANISH_SEARCH_PHRASES: globalSearch ? globalSearch.SPANISH_SEARCH_PHRASES : {},
       replaceSpanishSearchPhrases: replaceSpanishSearchPhrases,
       ensureSearchIndexLoaded: ensureSearchIndexLoaded,
+      ensureCss: ensureCss,
       loadLazyStylesheet: loadLazyStylesheet,
       ensureWebMcpLoaded: ensureWebMcpLoaded,
       getRecentSearches: globalSearch ? globalSearch.getRecentSearches : null,
