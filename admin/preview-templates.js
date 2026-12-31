@@ -1274,6 +1274,12 @@
             opt.priceDelta !== 0
           );
         });
+        var rawPrice = data && data.price;
+        var hasFinitePrice =
+          typeof rawPrice === "number"
+            ? isFinite(rawPrice)
+            : typeof rawPrice === "string" && rawPrice.trim() !== "" && isFinite(Number(rawPrice));
+        var showPriceSuffix = hasFinitePrice && isFinite(pricing.effectiveBase);
         var radioName = "cms-variant-" + safeString(data.id, "preview");
         var optionPills = variantOptions.map(function (opt, idx) {
           var label = safeString(opt.label, "Option " + (idx + 1));
@@ -1283,14 +1289,48 @@
           var optPrice = Math.max(0, pricing.effectiveBase + delta);
           var isChecked = !optOut && idx === selectedOptIdx;
           var suffixEl = null;
+          var unitEl = null;
+          var savingsEl = null;
           if (optOut) {
             suffixEl = h("small", null, "sold out");
-          } else if (pricesDiffer) {
+          } else if (pricesDiffer && showPriceSuffix) {
             suffixEl = h(
               "small",
               { className: "pdp-variant-price" },
               "· " + formatCompactMoney(optPrice)
             );
+            var unitPricing =
+              pricing.effectiveBase > 0 &&
+              variantOptions.length > 1 &&
+              sharedCardUtils &&
+              typeof sharedCardUtils.getUnitPricing === "function"
+                ? sharedCardUtils.getUnitPricing(
+                    label,
+                    optPrice,
+                    variantOptions,
+                    pricing.effectiveBase
+                  )
+                : null;
+            if (unitPricing) {
+              var unitSuffix =
+                unitPricing.unit === "soak"
+                  ? " per soak"
+                  : unitPricing.unit === "each"
+                    ? " each"
+                    : " per oz";
+              unitEl = h(
+                "small",
+                { className: "pdp-variant-unit" },
+                "$" + unitPricing.perUnit.toFixed(2) + unitSuffix
+              );
+              if (unitPricing.savingsPct > 0) {
+                savingsEl = h(
+                  "small",
+                  { className: "pdp-variant-savings" },
+                  "Save " + unitPricing.savingsPct + "%"
+                );
+              }
+            }
           }
           return h(
             "label",
@@ -1314,7 +1354,16 @@
                 }
               }
             }),
-            hSpan(null, label, suffixEl ? " " : null, suffixEl)
+            hSpan(
+              null,
+              label,
+              suffixEl ? " " : null,
+              suffixEl,
+              unitEl ? " " : null,
+              unitEl,
+              savingsEl ? " " : null,
+              savingsEl
+            )
           );
         });
         variantPicker = h(
@@ -3634,6 +3683,23 @@
                     var linkedProd = prodId ? resolveProductById(prodId) : null;
                     var prodLabel =
                       linkedProd && typeof linkedProd.name === "string" ? linkedProd.name : prodId;
+                    var variantRaw = safeString(r.variant);
+                    var variantGroupName =
+                      linkedProd && linkedProd.variants ? safeString(linkedProd.variants.name) : "";
+                    var variantLabel = variantRaw
+                      ? variantGroupName && variantRaw.indexOf(":") === -1
+                        ? variantGroupName + ": " + variantRaw
+                        : variantRaw
+                      : "";
+                    var rawHelpful =
+                      typeof r.helpfulCount === "number"
+                        ? r.helpfulCount
+                        : typeof r.helpfulCount === "string" && r.helpfulCount.trim()
+                          ? Number(r.helpfulCount.trim())
+                          : 0;
+                    var helpfulCount = Number.isFinite(rawHelpful)
+                      ? Math.max(0, Math.round(rawHelpful))
+                      : 0;
                     var isVerified = Boolean(safeString(r.orderRef)) || r.verifiedBuyer === true;
 
                     return h(
@@ -3642,6 +3708,7 @@
                       hDiv(
                         "cms-review-head",
                         renderStarsNode(r.rating),
+                        variantLabel ? hSpan("review-variant-tag", variantLabel) : null,
                         isVerified ? hSpan("cms-journal-tag", "Verified Buyer") : null,
                         r.featured ? hSpan("cms-badge-sale-chip", "Featured") : null
                       ),
@@ -3695,7 +3762,11 @@
                             hP("cms-owner-reply-label", "Reply from Savanna"),
                             h("p", null, ownerReply)
                           )
-                        : null
+                        : null,
+                      hDiv(
+                        "cms-review-actions",
+                        hSpan("cms-review-helpful-badge", "Helpful (" + helpfulCount + ")")
+                      )
                     );
                   })
                 )

@@ -134,12 +134,55 @@ async function run() {
       `productY=${Math.round(reviewsLayout.productSelect.y)}, sortY=${Math.round(reviewsLayout.sortSelect.y)}`
     );
     check(
-      "reviews.html @ 768x1024: search field and select group share the top row",
+      "reviews.html @ 768x1024: .reviews-search-field stays >= 240px wide",
+      reviewsLayout.search && reviewsLayout.search.w >= 240,
+      `searchW=${Math.round(reviewsLayout.search ? reviewsLayout.search.w : 0)}px`
+    );
+    check(
+      "reviews.html @ 768x1024: select group and write link wrap cleanly onto row 2",
       reviewsLayout.search &&
         reviewsLayout.selectGroup &&
-        Math.abs(reviewsLayout.search.y - reviewsLayout.selectGroup.y) <= 10,
-      `searchY=${Math.round(reviewsLayout.search.y)}, selectGroupY=${Math.round(reviewsLayout.selectGroup.y)}`
+        reviewsLayout.writeLink &&
+        reviewsLayout.selectGroup.y >= reviewsLayout.search.bottom - 2 &&
+        Math.abs(reviewsLayout.selectGroup.y - reviewsLayout.writeLink.y) <= 10,
+      `searchBottom=${Math.round(reviewsLayout.search.bottom)}, selectGroupY=${Math.round(reviewsLayout.selectGroup.y)}, writeLinkY=${Math.round(reviewsLayout.writeLink.y)}`
     );
+
+    // Verify search field stays >= 240px with zero overflow across tablet widths in EN and ES
+    const tabletWidths = [768, 820, 900, 960];
+    for (const locale of [
+      { code: "en", query: "" },
+      { code: "es", query: "?lang=es" }
+    ]) {
+      const localeCtx = await browser.newContext({
+        viewport: { width: tabletWidths[0], height: 1024 }
+      });
+      const localePage = await localeCtx.newPage();
+      for (const width of tabletWidths) {
+        await localePage.setViewportSize({ width, height: 1024 });
+        await localePage.goto(`${baseUrl}/reviews.html${locale.query}`, {
+          waitUntil: "networkidle"
+        });
+        const overflow = await measureHorizontalOverflow(localePage);
+        const searchBox = await localePage.evaluate(() => {
+          const el = document.querySelector(".reviews-search-field");
+          if (!el) return null;
+          const r = el.getBoundingClientRect();
+          return { w: r.width, h: r.height };
+        });
+        check(
+          `reviews.html @ ${width}x1024 (${locale.code.toUpperCase()}): zero horizontal overflow`,
+          !overflow.hasOverflow,
+          `overflow=${overflow.overflowPx}px`
+        );
+        check(
+          `reviews.html @ ${width}x1024 (${locale.code.toUpperCase()}): .reviews-search-field width >= 240px`,
+          searchBox && searchBox.w >= 240,
+          `searchW=${Math.round(searchBox ? searchBox.w : 0)}px`
+        );
+      }
+      await localeCtx.close();
+    }
 
     await tabletPage.goto(`${baseUrl}/shop.html`, { waitUntil: "networkidle" });
     await tabletPage.waitForSelector("#shopGrid > .card[data-id]", { timeout: 15000 });
@@ -242,16 +285,26 @@ async function run() {
     const mobileReviews = await mobilePage.evaluate(() => {
       const select = document.querySelector("#reviewProductFilter");
       const group = document.querySelector(".reviews-select-group");
+      const search = document.querySelector(".reviews-search-field");
       return {
         selectH: select ? select.getBoundingClientRect().height : 0,
         selectW: select ? select.getBoundingClientRect().width : 0,
-        groupW: group ? group.getBoundingClientRect().width : 0
+        groupW: group ? group.getBoundingClientRect().width : 0,
+        searchH: search ? search.getBoundingClientRect().height : 0,
+        searchW: search ? search.getBoundingClientRect().width : 0
       };
     });
     check(
       "reviews.html @ 390x844: .reviews-select fills mobile width with >= 44px height",
       mobileReviews.selectH >= 44 && Math.abs(mobileReviews.selectW - mobileReviews.groupW) <= 4,
       `h=${Math.round(mobileReviews.selectH)}px, w=${Math.round(mobileReviews.selectW)}/${Math.round(mobileReviews.groupW)}px`
+    );
+    check(
+      "reviews.html @ 390x844: .reviews-search-field stays full width without vertical flex bloat",
+      mobileReviews.searchH >= 44 &&
+        mobileReviews.searchH < 80 &&
+        Math.abs(mobileReviews.searchW - mobileReviews.groupW) <= 4,
+      `h=${Math.round(mobileReviews.searchH)}px, w=${Math.round(mobileReviews.searchW)}/${Math.round(mobileReviews.groupW)}px`
     );
 
     await mobilePage.goto(`${baseUrl}/shop.html`, { waitUntil: "networkidle" });
