@@ -8040,7 +8040,7 @@ runTest(
 );
 
 runTest(
-  "admin/preview.css aligns light-mode product preview card colors with storefront tokens",
+  "admin/preview.css aligns dark-mode and light-mode product preview card colors with storefront tokens",
   () => {
     const previewCssPath = path.join(__dirname, "..", "admin", "preview.css");
     const stylesCssPath = path.join(__dirname, "..", "assets", "css", "styles.css");
@@ -8061,6 +8061,9 @@ runTest(
       }
       return null;
     };
+
+    const previewDarkBlock = extractBalancedBlock(previewCss, /\.cms-preview-wrapper\s*\{/);
+    assert(previewDarkBlock, "admin/preview.css must define dark-mode .cms-preview-wrapper block");
 
     const previewLightBlock = extractBalancedBlock(
       previewCss,
@@ -8105,6 +8108,9 @@ runTest(
       "admin/preview.css must keep light-mode --card-bg: #ffffff for non-storefront CMS panels"
     );
 
+    const storefrontDarkMatch = stylesCss.match(/:root\s*\{([^}]*)\}/);
+    assert(storefrontDarkMatch, "assets/css/styles.css must define dark :root tokens");
+
     const storefrontLightMatch = stylesCss.match(/:root\[data-theme="light"\]\s*\{([^}]*)\}/);
     assert(storefrontLightMatch, 'assets/css/styles.css must define :root[data-theme="light"]');
 
@@ -8113,7 +8119,30 @@ runTest(
       return m ? m[1].trim().toLowerCase() : null;
     };
 
-    for (const token of ["--ink-2", "--paper", "--paper-dim", "--whiskey"]) {
+    for (const token of ["--ink-2", "--ink-3", "--paper", "--paper-dim", "--whiskey", "--hide"]) {
+      const previewVal = readToken(previewDarkBlock, token);
+      const storefrontVal = readToken(storefrontDarkMatch[1], token);
+      assert(previewVal, `admin/preview.css dark theme must define ${token}`);
+      assert(storefrontVal, `assets/css/styles.css dark theme must define ${token}`);
+      assert.strictEqual(
+        previewVal,
+        storefrontVal,
+        `Dark-mode ${token} in admin/preview.css (${previewVal}) must match assets/css/styles.css (${storefrontVal})`
+      );
+    }
+
+    const darkInk2 = readToken(previewDarkBlock, "--ink-2");
+    for (const panelToken of ["--surface", "--card-bg"]) {
+      const panelVal = readToken(previewDarkBlock, panelToken);
+      assert(panelVal, `admin/preview.css dark theme must define ${panelToken}`);
+      assert.strictEqual(
+        panelVal,
+        darkInk2,
+        `Dark-mode ${panelToken} in admin/preview.css (${panelVal}) must match --ink-2 (${darkInk2})`
+      );
+    }
+
+    for (const token of ["--ink-2", "--ink-3", "--paper", "--paper-dim", "--whiskey", "--hide"]) {
       const previewVal = readToken(previewLightBlock, token);
       const storefrontVal = readToken(storefrontLightMatch[1], token);
       assert(previewVal, `admin/preview.css light theme must define ${token}`);
