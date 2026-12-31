@@ -1,11 +1,11 @@
 /**
  * @fileoverview Splits the integration pool across CI runners.
  *
- * `npm run test:integration` is about 1,100 suite-seconds of browser work. On
- * one four-core runner the pool already runs four suites at a time, so the
- * only way left to make it faster is more runners: `--shard=2/3` runs the
- * second of three slices, and the `integration` job in
- * .github/workflows/test.yml starts one runner per slice.
+ * `npm run test:integration` is about 1,100 suite-seconds of Chromium browser
+ * work. On one four-core runner the pool already runs four suites at a time, so
+ * the only way left to make it faster is more runners: `--shard=2/8` runs the
+ * second of eight slices, and the `integration` job in
+ * .github/workflows/test.yml starts one uniform Chromium-only runner per slice.
  *
  * The rule a sharded gate has to keep is that nothing falls between the
  * slices. Three things hold that here:
@@ -20,17 +20,18 @@
  *     `--shard=N/TOTAL` it passes disagree: a matrix of [1, 2] against a total
  *     of 3 would be a third of the gate silently never running.
  *
- * Two suites are placed by rule rather than by weight:
+ * Multi-engine Playwright suites (any `*.browser.test.js` that requires
+ * `playwright` and references `firefox` or `webkit`) are routed by
+ * `partitionBrowserSuites()` to `scripts/run-cross-browser-tests.js`
+ * (`npm run test:cross-browser`), which runs on the 3-engine `cross-browser`
+ * CI runner. Every remaining `*.browser.test.js` suite runs Chromium-only in
+ * the sharded `integration` pool with zero shard 1 pinning.
+ *
+ * One suite is placed by rule rather than by weight:
  *
  *   - a11y-check.js is the longest suite by far (one page at a time, every
  *     page in two themes), so it runs in EVERY shard and scans only its own
  *     slice of the pages (see sliceUnits; the runner passes A11Y_SHARD).
- *   - Suites that drive Playwright are pinned to shard 1, the only shard whose
- *     runner installs the Playwright engines and the system libraries WebKit
- *     needs. Shard 1 also pays a fixed Playwright cache + install setup cost
- *     (PLAYWRIGHT_SETUP_WALL_SECONDS) before the test step starts, so
- *     planShards() pre-loads shard 1 with that wall-clock offset scaled by
- *     POOL_WORKERS.
  *
  * Suites in SERIAL_SUITES run alone (maxWorkers: 1) after the parallel pool
  * finishes, so each second of serial runtime adds 1s of wall-clock time
@@ -41,6 +42,48 @@
  * SUITE_SECONDS; scripts/integration-shards.test.js fails `npm test` on any
  * missing or stale key so weights cannot silently drift to the fallback.
  */
+
+const fs = require("fs");
+const path = require("path");
+
+const DIRECT_PLAYWRIGHT_RE = /require\((["'])playwright\1\)/;
+const MULTI_ENGINE_RE = /\b(?:firefox|webkit)\b/;
+
+/**
+ * Returns true when a browser suite source requires Playwright directly and
+ * exercises Firefox or WebKit, meaning it must run on the 3-engine
+ * `cross-browser` runner rather than the Chromium-only `integration` pool.
+ * @param {string} source
+ * @return {boolean}
+ */
+function isMultiEnginePlaywrightSource(source) {
+  return DIRECT_PLAYWRIGHT_RE.test(source) && MULTI_ENGINE_RE.test(source);
+}
+
+/**
+ * Partitions all `scripts/*.browser.test.js` suites into two disjoint,
+ * exhaustive lists: Chromium-only suites for `run-integration-tests.js` and
+ * multi-engine Playwright suites for `run-cross-browser-tests.js`.
+ * @param {string} scriptsDir
+ * @return {{browserSuites: !Array<string>, integrationBrowserSuites: !Array<string>, crossBrowserSuites: !Array<string>}}
+ */
+function partitionBrowserSuites(scriptsDir) {
+  const browserSuites = fs
+    .readdirSync(scriptsDir)
+    .filter((f) => f.endsWith(".browser.test.js"))
+    .sort();
+  const integrationBrowserSuites = [];
+  const crossBrowserSuites = [];
+  for (const file of browserSuites) {
+    const src = fs.readFileSync(path.join(scriptsDir, file), "utf8");
+    if (isMultiEnginePlaywrightSource(src)) {
+      crossBrowserSuites.push(file);
+    } else {
+      integrationBrowserSuites.push(file);
+    }
+  }
+  return { browserSuites, integrationBrowserSuites, crossBrowserSuites };
+}
 
 /* Wall-clock seconds per suite, calibrated on 2026-12-29 across a four-worker
    pool (matching ubuntu-latest's four-core runner). Refresh from a CI run's
@@ -59,7 +102,6 @@ const SUITE_SECONDS = {
   "cms-editor-mobile-usability-overlays.browser.test.js": 76,
   "mobile-variant-select-font-size.browser.test.js": 76,
   "pdp-buy-box-interactions.browser.test.js": 73,
-  "challenger-m2-verification.browser.test.js": 71,
   "gift-card-layout.browser.test.js": 65,
   "thank-you-page.browser.test.js": 60,
   "cms-new-entry-unsaved-guard.browser.test.js": 56,
@@ -68,7 +110,6 @@ const SUITE_SECONDS = {
   "orders-page.browser.test.js": 66,
   "promo-code-drawer.browser.test.js": 48,
   "post-purchase-live-audit.browser.test.js": 47,
-  "m4-adversarial-challenger.browser.test.js": 46,
   "reveal-check.js": 43,
   "translation-privacy-flow.browser.test.js": 41,
   "cart-entry-points.browser.test.js": 40,
@@ -137,17 +178,8 @@ const DEFAULT_SUITE_SECONDS = 15;
    seconds into equivalent parallel suite-seconds. */
 const POOL_WORKERS = 4;
 
-/* Median wall-clock setup differential between PLAYWRIGHT_SHARD (32.0s median
-   for Chromium/Firefox/WebKit cache restore + install) and shards 2-N
-   (14.0-15.5s median for Chromium-only cache restore + install) across
-   post-Playwright-migration CI runs (16.5-18.0s differential -> 17s). */
-const PLAYWRIGHT_SETUP_WALL_SECONDS = 17;
-
 /* The suite every shard runs a slice of. */
 const SPLIT_SUITE = "a11y-check.js";
-
-/* The shard whose runner has the Playwright engines. */
-const PLAYWRIGHT_SHARD = 1;
 
 /* Suites that enforce wall-clock SLA budgets (e.g., smoke-test < 3000ms median
    on CI) measure CPU contention rather than code speed when run concurrently
@@ -208,24 +240,15 @@ function effectiveWeightFor(file, serialSet) {
  *   - split suite (`a11y-check.js`): SUITE_SECONDS / total
  *   - serial post-pool suite: SUITE_SECONDS * POOL_WORKERS
  *   - parallel suite: SUITE_SECONDS
- *   - Playwright cache + install overhead on PLAYWRIGHT_SHARD (when total > 1
- *     and Playwright suites are present): PLAYWRIGHT_SETUP_WALL_SECONDS * POOL_WORKERS
  * Dividing by POOL_WORKERS yields estimated wall-clock seconds.
  * @param {!Array<string>} bin
- * @param {{total: number, shardIndex: number, hasPlaywrightSetup?: boolean, serialSuites?: !Iterable<string>}} opts
+ * @param {{total: number, serialSuites?: !Iterable<string>}} opts
  * @return {number}
  */
 function estimateShardLoad(bin, opts) {
   const total = opts.total;
   const serial = opts.serialSuites ? new Set(opts.serialSuites) : SERIAL_SUITES;
   let load = 0;
-  if (
-    opts.hasPlaywrightSetup &&
-    total > 1 &&
-    opts.shardIndex === Math.min(PLAYWRIGHT_SHARD, total)
-  ) {
-    load += PLAYWRIGHT_SETUP_WALL_SECONDS * POOL_WORKERS;
-  }
   for (const file of bin) {
     if (file === SPLIT_SUITE) {
       load += secondsFor(file) / total;
@@ -241,16 +264,14 @@ function estimateShardLoad(bin, opts) {
  * runner arrives at the same answer on its own.
  * @param {!Array<string>} suites Every suite, as the runner lists them.
  * @param {number} total Number of shards.
- * @param {!Array<string>=} playwrightSuites Suites that need Playwright.
  * @param {!Iterable<string>=} serialSuites Suites run serially after the pool.
  * @return {!Array<!Array<string>>} One list per shard; [0] is shard 1.
  */
-function planShards(suites, total, playwrightSuites, serialSuites) {
+function planShards(suites, total, serialSuites) {
   if (!Number.isInteger(total) || total < 1) throw new Error(`Bad shard count: ${total}`);
   if (new Set(suites).size !== suites.length) {
     throw new Error("The suite list names a suite twice; a shard plan needs each one once.");
   }
-  const pinned = new Set(playwrightSuites || []);
   const serial = serialSuites === undefined ? SERIAL_SUITES : new Set(serialSuites);
   const bins = Array.from({ length: total }, () => []);
   const load = new Array(total).fill(0);
@@ -261,19 +282,10 @@ function planShards(suites, total, playwrightSuites, serialSuites) {
       load[i] += secondsFor(SPLIT_SUITE) / total;
     }
   }
-  const pinnedBin = Math.min(PLAYWRIGHT_SHARD, total) - 1;
-  if (total > 1 && pinned.size > 0) {
-    load[pinnedBin] += PLAYWRIGHT_SETUP_WALL_SECONDS * POOL_WORKERS;
-  }
   const rest = [];
   suites.forEach((file) => {
     if (file === SPLIT_SUITE) return;
-    if (pinned.has(file)) {
-      bins[pinnedBin].push(file);
-      load[pinnedBin] += effectiveWeightFor(file, serial);
-    } else {
-      rest.push(file);
-    }
+    rest.push(file);
   });
   rest
     .sort(
@@ -306,12 +318,14 @@ function sliceUnits(units, shard) {
 }
 
 module.exports = {
+  DIRECT_PLAYWRIGHT_RE,
+  MULTI_ENGINE_RE,
   SUITE_SECONDS,
   POOL_WORKERS,
-  PLAYWRIGHT_SETUP_WALL_SECONDS,
   SPLIT_SUITE,
-  PLAYWRIGHT_SHARD,
   SERIAL_SUITES,
+  isMultiEnginePlaywrightSource,
+  partitionBrowserSuites,
   parseShard,
   shardFrom,
   estimateShardLoad,

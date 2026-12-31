@@ -1,18 +1,22 @@
 /**
  * @fileoverview Holds the sharded integration pool together.
  *
- * CI runs `npm run test:integration` as three slices on three runners. The
- * failure this suite exists to prevent is the quiet one: a suite that belongs
- * to no slice, or a slice no runner is told to run, and a board that stays
- * green because nothing that ran failed. So it checks, against the real
- * scripts/ directory and the real workflow file:
+ * CI runs `npm run test:integration` as eight uniform Chromium-only slices on
+ * eight runners, while multi-engine Playwright suites (Firefox/WebKit) run in
+ * `npm run test:cross-browser`. The failure this suite exists to prevent is the
+ * quiet one: a suite that belongs to no gate or slice, or a slice no runner is
+ * told to run, and a board that stays green because nothing that ran failed. So
+ * it checks, against the real scripts/ directory and the real workflow file:
  *
- *   - every suite is in exactly one shard, for every shard count from 1 to 8;
+ *   - every `*.browser.test.js` suite belongs to either `integration` or
+ *     `cross-browser` with zero overlap and zero omissions;
+ *   - every integration suite is in exactly one shard, for every shard count
+ *     from 1 to 8;
  *   - a11y-check.js is in every shard, and its page slices are disjoint and
  *     together are the whole list;
- *   - suites that require Playwright are all in the shard that installs it;
  *   - the workflow's matrix and the `--shard=N/TOTAL` it passes name the same
- *     shards, and the Playwright install is on the shard the plan pins to;
+ *     8 shards, and every integration shard uses the uniform Chromium-only
+ *     cache and install steps;
  *   - an unreadable or out-of-range shard stops both runners with exit 1
  *     before a browser is opened.
  *
@@ -27,10 +31,9 @@ const { spawnSync } = require("child_process");
 const {
   SUITE_SECONDS,
   POOL_WORKERS,
-  PLAYWRIGHT_SETUP_WALL_SECONDS,
   SPLIT_SUITE,
-  PLAYWRIGHT_SHARD,
   SERIAL_SUITES,
+  partitionBrowserSuites,
   parseShard,
   shardFrom,
   estimateShardLoad,
@@ -61,27 +64,62 @@ function throws(fn) {
   }
 }
 
-/* ---- the real suite list, read the way the runner builds it ---- */
+/* ---- the real suite list, read the way the runners build it ---- */
 const runnerSource = fs.readFileSync(path.join(SCRIPTS, "run-integration-tests.js"), "utf8");
+const crossRunnerSource = fs.readFileSync(path.join(SCRIPTS, "run-cross-browser-tests.js"), "utf8");
+const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8"));
 const fixedBlock = /const FIXED_SUITES = \[([^\]]*)\]/.exec(runnerSource);
 const fixed = fixedBlock ? (fixedBlock[1].match(/"[^"]+"/g) || []).map((q) => q.slice(1, -1)) : [];
-const browserSuites = fs
-  .readdirSync(SCRIPTS)
-  .filter((f) => f.endsWith(".browser.test.js"))
-  .sort();
-const all = fixed.concat(browserSuites);
-const playwrightSuites = all.filter((f) =>
-  /require\((["'])playwright\1\)/.test(fs.readFileSync(path.join(SCRIPTS, f), "utf8"))
-);
+const { browserSuites, integrationBrowserSuites, crossBrowserSuites } =
+  partitionBrowserSuites(SCRIPTS);
+const all = fixed.concat(integrationBrowserSuites);
 
 console.log("--- The subject exists ---");
 ok(fixed.length >= 6, "FIXED_SUITES was read out of run-integration-tests.js", `${fixed.length}`);
 ok(fixed.includes(SPLIT_SUITE), `${SPLIT_SUITE} is on the fixed list`);
 ok(browserSuites.length > 0, "there are *.browser.test.js suites to place");
-ok(playwrightSuites.length > 0, "at least one integration suite requires Playwright");
 ok(
-  runnerSource.includes("planShards(allSuites, shard.total, playwrightSuites)"),
-  "the runner takes its slice from the plan over the full list"
+  integrationBrowserSuites.length > 0,
+  "there are Chromium-only *.browser.test.js suites for integration",
+  `${integrationBrowserSuites.length}`
+);
+ok(
+  crossBrowserSuites.length > 0,
+  "there are multi-engine *.browser.test.js suites routed to cross-browser",
+  `${crossBrowserSuites.length}`
+);
+{
+  const integSet = new Set(integrationBrowserSuites);
+  const crossSet = new Set(crossBrowserSuites);
+  const overlap = integrationBrowserSuites.filter((f) => crossSet.has(f));
+  const union = new Set([...integSet, ...crossSet]);
+  const omitted = browserSuites.filter((f) => !union.has(f));
+  ok(
+    overlap.length === 0 && omitted.length === 0 && union.size === browserSuites.length,
+    `integration (${integrationBrowserSuites.length}) and cross-browser (${crossBrowserSuites.length}) form a disjoint, complete cover of all ${browserSuites.length} *.browser.test.js suites`,
+    `overlap=${overlap.join(",")} omitted=${omitted.join(",")}`
+  );
+  ok(
+    crossSet.has("challenger-m2-verification.browser.test.js") &&
+      crossSet.has("m4-adversarial-challenger.browser.test.js"),
+    "both Firefox/WebKit suites route to cross-browser",
+    crossBrowserSuites.join(", ")
+  );
+  ok(
+    pkg.scripts && pkg.scripts["test:cross-browser"] === "node scripts/run-cross-browser-tests.js",
+    "package.json test:cross-browser invokes scripts/run-cross-browser-tests.js",
+    pkg.scripts && pkg.scripts["test:cross-browser"]
+  );
+  ok(
+    crossRunnerSource.includes('"cross-browser-check.js"') &&
+      crossRunnerSource.includes("partitionBrowserSuites(SCRIPTS_DIR)"),
+    "run-cross-browser-tests.js runs cross-browser-check.js and partitionBrowserSuites() multi-engine suites"
+  );
+}
+ok(
+  runnerSource.includes("partitionBrowserSuites(SCRIPTS_DIR)") &&
+    runnerSource.includes("planShards(allSuites, shard.total)"),
+  "the integration runner takes its Chromium-only slice from planShards() with zero shard 1 pinning"
 );
 ok(
   runnerSource.includes("SERIAL_SUITES") &&
@@ -114,7 +152,7 @@ ok(
 
 console.log("\n--- Every suite is in exactly one shard ---");
 for (let total = 1; total <= 8; total++) {
-  const bins = planShards(all, total, playwrightSuites);
+  const bins = planShards(all, total);
   const where = {};
   bins.forEach((bin, i) =>
     bin.forEach((f) => {
@@ -133,27 +171,19 @@ for (let total = 1; total <= 8; total++) {
     where[SPLIT_SUITE] && where[SPLIT_SUITE].length === total,
     `${total} shard(s): ${SPLIT_SUITE} runs in every shard`
   );
-  ok(
-    playwrightSuites.every(
-      (f) => where[f].length === 1 && where[f][0] === Math.min(PLAYWRIGHT_SHARD, total)
-    ),
-    `${total} shard(s): every Playwright suite is in shard ${Math.min(PLAYWRIGHT_SHARD, total)}`
-  );
 }
 
 console.log("\n--- The plan is the same on every runner ---");
 {
-  const forward = planShards(all, 3, playwrightSuites).map((b) => b.slice().sort().join("|"));
-  const reversed = planShards(all.slice().reverse(), 3, playwrightSuites.slice().reverse()).map(
-    (b) => b.slice().sort().join("|")
-  );
+  const forward = planShards(all, 8).map((b) => b.slice().sort().join("|"));
+  const reversed = planShards(all.slice().reverse(), 8).map((b) => b.slice().sort().join("|"));
   ok(forward.join("#") === reversed.join("#"), "membership does not depend on listing order");
   ok(
-    throws(() => planShards(all.concat(all[0]), 3, playwrightSuites)),
+    throws(() => planShards(all.concat(all[0]), 8)),
     "a suite listed twice is refused rather than run twice"
   );
   ok(
-    throws(() => planShards(all, 0, playwrightSuites)),
+    throws(() => planShards(all, 0)),
     "zero shards is refused"
   );
 }
@@ -163,35 +193,25 @@ console.log("\n--- Workflow shards are roughly even ---");
   const workflowSrc = fs.readFileSync(path.join(ROOT, ".github/workflows/test.yml"), "utf8");
   const workflowShardMatch = /--shard=\$\{\{ matrix\.shard \}\}\/(\d+)/.exec(workflowSrc);
   const workflowTotal = workflowShardMatch ? Number(workflowShardMatch[1]) : 0;
-  ok(workflowTotal === 5, "test.yml integration job runs 5 shards", `got ${workflowTotal}`);
-  const bins = planShards(all, workflowTotal || 5, playwrightSuites);
-  const loads = bins.map((bin, i) =>
+  ok(workflowTotal === 8, "test.yml integration job runs 8 shards", `got ${workflowTotal}`);
+  const bins = planShards(all, workflowTotal || 8);
+  const loads = bins.map((bin) =>
     estimateShardLoad(bin, {
-      total: workflowTotal || 5,
-      shardIndex: i + 1,
-      hasPlaywrightSetup: playwrightSuites.length > 0
+      total: workflowTotal || 8
     })
   );
+  const wallSeconds = loads.map((n) => n / POOL_WORKERS);
+  const spreadSeconds = Math.max(...wallSeconds) - Math.min(...wallSeconds);
   ok(Math.min(...loads) > 0, "no shard is empty", loads.join(", "));
   ok(
     Math.max(...loads) / Math.min(...loads) < 1.5,
-    "the heaviest shard is under 1.5x the lightest (including Shard 1 Playwright setup & serial cost)",
+    "the heaviest shard is under 1.5x the lightest (including serial post-pool cost)",
     loads.map((n) => Math.round(n)).join(", ")
   );
-
-  const suiteOnlyLoads = bins.map((bin, i) =>
-    estimateShardLoad(bin, {
-      total: workflowTotal || 5,
-      shardIndex: i + 1,
-      hasPlaywrightSetup: false
-    })
-  );
-  const pwIdx = PLAYWRIGHT_SHARD - 1;
-  const otherSuiteLoads = suiteOnlyLoads.filter((_, i) => i !== pwIdx);
   ok(
-    PLAYWRIGHT_SETUP_WALL_SECONDS > 0 && suiteOnlyLoads[pwIdx] < Math.min(...otherSuiteLoads),
-    `shard ${PLAYWRIGHT_SHARD} receives less suite load to offset its ${PLAYWRIGHT_SETUP_WALL_SECONDS}s Playwright setup`,
-    suiteOnlyLoads.map((n) => Math.round(n)).join(", ")
+    spreadSeconds <= 1,
+    `estimated wall-clock spread across ${workflowTotal || 8} shards is <= 1s (${spreadSeconds.toFixed(1)}s)`,
+    wallSeconds.map((s) => `${s.toFixed(1)}s`).join(", ")
   );
 
   /* Serial post-pool weighting: a shard carrying a serial suite must receive
@@ -213,7 +233,7 @@ console.log("\n--- Workflow shards are roughly even ---");
       "synthetic-f.browser.test.js",
       "synthetic-g.browser.test.js"
     ];
-    const [binA, binB] = planShards(synthetic, 2, [], [serialSuite]);
+    const [binA, binB] = planShards(synthetic, 2, [serialSuite]);
     const serialBin = binA.includes(serialSuite) ? binA : binB;
     const otherBin = serialBin === binA ? binB : binA;
     ok(
@@ -294,28 +314,23 @@ console.log("\n--- The workflow runs the shards the plan makes ---");
     workflow.includes("npm run test:integration -- --shard=${{ matrix.shard }}/"),
     "the shard is passed to npm run test:integration"
   );
-  const install =
-    /if: matrix\.shard == (\d+)\n\s*run: npx playwright install --with-deps chromium firefox webkit/.exec(
-      workflow
-    );
-  ok(
-    !!install && Number(install[1]) === PLAYWRIGHT_SHARD,
-    `Playwright full engines are installed on shard ${PLAYWRIGHT_SHARD}, where its suites are pinned`
-  );
   const integrationBlock = workflow.split(/\n {2}integration:/)[1].split(/\n {2}cross-browser:/)[0];
   ok(
-    /-\s*name:\s*Cache Playwright engines\n\s*uses:\s*actions\/cache@/.test(integrationBlock),
-    "integration caches ~/.cache/ms-playwright on every shard (not gated to shard 1)"
+    /-\s*name:\s*Cache Playwright Chromium\n\s*uses:\s*actions\/cache@/.test(integrationBlock) &&
+      /key:\s*playwright-chromium-\$\{\{ runner\.os \}\}-\$\{\{ runner\.arch \}\}-\$\{\{ hashFiles\('package-lock\.json'\) \}\}/.test(
+        integrationBlock
+      ),
+    "integration uses one uniform playwright-chromium cache key on every shard"
   );
   ok(
-    !/&&\s*''\s*\|\|/.test(integrationBlock),
-    "integration cache key expression avoids falsy empty-string ternary branch"
+    !/matrix\.shard\s*[=!]=\s*1/.test(integrationBlock),
+    "integration has no shard-1 conditional cache or install branch"
   );
   ok(
-    /if: matrix\.shard != 1\n\s*run: npx playwright install --with-deps chromium\b/.test(
+    /-\s*name:\s*Install Playwright Chromium\n\s*run:\s*npx playwright install --with-deps chromium\s*$/m.test(
       integrationBlock
-    ),
-    "non-Playwright shards install Playwright Chromium only"
+    ) && !/playwright install[^\n]*(?:firefox|webkit)/.test(integrationBlock),
+    "every integration shard unconditionally installs Playwright Chromium only"
   );
   ok(!workflow.includes("puppeteer/install.mjs"), "test.yml does not run puppeteer/install.mjs");
   const cmsWorkflow = fs.readFileSync(path.join(ROOT, ".github/workflows/cms-publish.yml"), "utf8");
