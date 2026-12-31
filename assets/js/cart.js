@@ -1631,6 +1631,7 @@
     if (existing) return Promise.resolve(existing);
     return Promise.all([
       loadModule("cart-drawer", "YL_CART_DRAWER"),
+      loadModule("modules/a11y-drawer", "YL_A11yDrawer").catch(() => null),
       loadModule("cart-milestones", "YL_CART_MILESTONES").catch(() => null)
     ]).then((mods) => bindDrawer(mods[0]));
   };

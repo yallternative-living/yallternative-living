@@ -29,6 +29,7 @@
     tr
   } = utils;
   var a11y = root.YL_A11y || cjsReq("./modules/a11y-focus-live.js");
+  var drawerA11y = () => root.YL_A11yDrawer || cjsReq("./modules/a11y-drawer.js");
   var dispatch = root.YL_DISPATCH || cjsReq("./dispatch.js") || {};
 
   var GIFT_CARD_ID = "yallternative-gift-card";
@@ -270,7 +271,7 @@
        in main.js caught up. `toggle` stays wired as the fallback
        (handleDrawerClosed() is idempotent), and it is still how an open is
        noticed. */
-      a11y?.bindPopoverDrawer?.(drawer, handleDrawerOpened, handleDrawerClosed);
+      drawerA11y()?.bindPopoverDrawer?.(drawer, handleDrawerOpened, handleDrawerClosed);
 
       /* Delegated from the DRAWER, not from .yl-cart-items. The undo button
        lives in the footer (`.yl-cart-foot`), so an items-only listener never
@@ -378,9 +379,10 @@
     var focusQuietly = (el) => !!a11y?.focusQuietly?.(el);
     var restoreFooterFocus = (sel) => focusQuietly(footQuery(sel));
 
-    var lineControl = (key, action) => a11y?.findActionControl?.(itemsEl, key, action) || null;
+    var lineControl = (key, action) =>
+      drawerA11y()?.findActionControl?.(itemsEl, key, action) || null;
     var restoreLineFocus = (key, action) =>
-      !!a11y?.restoreActionFocus?.(itemsEl, key, action, {
+      !!drawerA11y()?.restoreActionFocus?.(itemsEl, key, action, {
         variant: ["variant", "inc", "dec", "remove"],
         "deliver-date": ["deliver-date", "deliver-now", "remove"],
         "recipient-email": ["recipient-email", "deliver-date", "remove"],
@@ -407,7 +409,7 @@
      its words after the fact, and Spanish runs longer (193px measured, 217px
      real, so focused controls sat 11px under it). Watch the footer and
      re-measure whenever its box changes. */
-    var dockSync = a11y?.createDockHeightSync?.(0.6);
+    var dockSync = drawerA11y()?.createDockHeightSync?.(0.6);
     var syncDockHeight = () => dockSync?.(drawer, footQuery(".yl-cart-foot-dock"));
 
     /* render() rebuilds the footer with innerHTML, and the element that
@@ -441,7 +443,7 @@
      attempt succeeds; this re-attempts on the next frame anyway, because a
      focus() whose result is never checked is exactly how that shipped. */
     var focusDrawer = (attemptsLeft) => {
-      a11y?.focusWithRetry?.(
+      drawerA11y()?.focusWithRetry?.(
         drawer?.querySelector?.(".yl-cart-close"),
         () => drawerIsOpen && !!drawer,
         attemptsLeft,
@@ -508,7 +510,7 @@
      160+, Firefox and Safari, where scrollbar-gutter: stable stops reserving
      space once overflow becomes hidden). Where there was no scrollbar (phones,
      overlay scrollbars, short pages) nothing is reserved. */
-    var markScrollGutter = () => a11y?.markScrollGutter?.(root, drawerIsOpen);
+    var markScrollGutter = () => drawerA11y()?.markScrollGutter?.(root, drawerIsOpen);
 
     var postOpenRafToken = 0;
     var pendingStockRefresh = false;
@@ -550,7 +552,7 @@
       var p = a11y?.pickOpener?.(opener || h?.opener, drawer) || h?.opener;
       if (p && h?.dialog?.contains?.(p)) p = h.opener || null;
       drawerOpener = p || drawerOpener;
-      a11y?.showPopoverOrAttr?.(drawer);
+      drawerA11y()?.showPopoverOrAttr?.(drawer);
       handleDrawerOpened(deferNonCritical);
       if (deferNonCritical) {
         var runToken = ++postOpenRafToken;
@@ -566,7 +568,7 @@
 
     var closeDrawer = () => {
       if (!drawer) return;
-      a11y?.hidePopoverOrAttr?.(drawer);
+      drawerA11y()?.hidePopoverOrAttr?.(drawer);
       handleDrawerClosed();
     };
 
@@ -628,9 +630,10 @@
      must leave the field, its text and the caret where they were: the rest
      of a gift note went nowhere (live audit 2026-12-11). */
     var render = (opts) => {
-      var cap = a11y && a11y.captureFocus && footEl ? a11y.captureFocus(footEl) : null;
+      var da = drawerA11y();
+      var cap = da && da.captureFocus && footEl ? da.captureFocus(footEl) : null;
       renderDrawer(opts);
-      if (cap && a11y.restoreFocus) a11y.restoreFocus(cap, { root: footEl });
+      if (cap && a11y && a11y.restoreFocus) a11y.restoreFocus(cap, { root: footEl });
     };
 
     var appliedBannerHTML = (wrapCls, icon, code, balCls, bal, note, btnCls, attrs, aria, rm) => {
@@ -741,7 +744,7 @@
       ensureDrawer();
       var savedFootScroll =
         drawerIsOpen && footEl
-          ? a11y?.captureScroll?.([footQuery(".yl-cart-foot-scroll"), footEl, drawer])
+          ? drawerA11y()?.captureScroll?.([footQuery(".yl-cart-foot-scroll"), footEl, drawer])
           : null;
       if (seasonalNoticeEl) {
         var seasonalCfg = siteConf().seasonalNotice;
@@ -1874,7 +1877,10 @@
           "</div>";
       }
       if (drawerIsOpen && footEl && savedFootScroll) {
-        a11y?.restoreScroll?.([footQuery(".yl-cart-foot-scroll"), footEl, drawer], savedFootScroll);
+        drawerA11y()?.restoreScroll?.(
+          [footQuery(".yl-cart-foot-scroll"), footEl, drawer],
+          savedFootScroll
+        );
       }
       if (!deferDockSync) syncDockHeight();
       setExpressCtx({ footEl: footEl, hasPhysical: hasPhysical, totalDue: estimatedTotal });

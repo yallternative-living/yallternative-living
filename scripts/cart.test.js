@@ -6498,20 +6498,20 @@ assert(
       let captureCalls = 0;
       let restoreCalls = 0;
       let gutterOrder = [];
-      const origCapture = mockWindow.YL_A11y.captureScroll;
-      const origRestore = mockWindow.YL_A11y.restoreScroll;
-      const origGutter = mockWindow.YL_A11y.markScrollGutter;
+      const origCapture = mockWindow.YL_A11yDrawer.captureScroll;
+      const origRestore = mockWindow.YL_A11yDrawer.restoreScroll;
+      const origGutter = mockWindow.YL_A11yDrawer.markScrollGutter;
       const origRaf = mockWindow.requestAnimationFrame;
 
-      mockWindow.YL_A11y.captureScroll = (els) => {
+      mockWindow.YL_A11yDrawer.captureScroll = (els) => {
         captureCalls++;
         return origCapture(els);
       };
-      mockWindow.YL_A11y.restoreScroll = (els, saved) => {
+      mockWindow.YL_A11yDrawer.restoreScroll = (els, saved) => {
         restoreCalls++;
         return origRestore(els, saved);
       };
-      mockWindow.YL_A11y.markScrollGutter = (...args) => {
+      mockWindow.YL_A11yDrawer.markScrollGutter = (...args) => {
         gutterOrder.push("markScrollGutter");
         return origGutter(...args);
       };
@@ -6549,9 +6549,9 @@ assert(
       eq(restoreCalls, 1, "renderDrawer calls restoreScroll when drawer is open");
 
       // Restore mocks
-      mockWindow.YL_A11y.captureScroll = origCapture;
-      mockWindow.YL_A11y.restoreScroll = origRestore;
-      mockWindow.YL_A11y.markScrollGutter = origGutter;
+      mockWindow.YL_A11yDrawer.captureScroll = origCapture;
+      mockWindow.YL_A11yDrawer.restoreScroll = origRestore;
+      mockWindow.YL_A11yDrawer.markScrollGutter = origGutter;
       mockWindow.requestAnimationFrame = origRaf;
       YLCart.close();
     }

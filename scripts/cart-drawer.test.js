@@ -107,14 +107,16 @@ async function setupDomEnvironment() {
   // Load shared utilities and modules fresh into this Window.
   const utilsPath = require.resolve("../assets/js/storefront-utils.js");
   const a11yPath = require.resolve("../assets/js/modules/a11y-focus-live.js");
+  const a11yDrawerPath = require.resolve("../assets/js/modules/a11y-drawer.js");
   const drawerPath = require.resolve("../assets/js/cart-drawer.js");
   const loyaltyPath = require.resolve("../assets/js/loyalty-drawer.js");
-  for (const p of [utilsPath, a11yPath, drawerPath, loyaltyPath]) {
+  for (const p of [utilsPath, a11yPath, a11yDrawerPath, drawerPath, loyaltyPath]) {
     delete require.cache[p];
   }
 
   win.YL_UTILS = require(utilsPath);
   win.YL_A11y = require(a11yPath);
+  win.YL_A11yDrawer = require(a11yDrawerPath);
   const cartDrawerMod = require(drawerPath);
   const loyaltyDrawerMod = require(loyaltyPath);
 

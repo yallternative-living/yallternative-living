@@ -2288,6 +2288,15 @@
     );
   }
 
+  function getA11yForms() {
+    return (
+      (typeof window !== "undefined" && window.YL_A11yForms) ||
+      (typeof module !== "undefined" && module.exports && typeof require === "function"
+        ? require("./modules/a11y-forms.js")
+        : null)
+    );
+  }
+
   function focusControl(node) {
     if (!node || !node.focus) return false;
     var a11y = getA11y();
@@ -2301,13 +2310,13 @@
   }
 
   function setFieldErrorState(target, errorId, options) {
-    var a11y = getA11y();
-    return !!(a11y && a11y.setFieldError && a11y.setFieldError(target, errorId, options));
+    var forms = getA11yForms();
+    return !!(forms && forms.setFieldError && forms.setFieldError(target, errorId, options));
   }
 
   function clearFieldErrorState(target, errorId) {
-    var a11y = getA11y();
-    return !!(a11y && a11y.clearFieldError && a11y.clearFieldError(target, errorId));
+    var forms = getA11yForms();
+    return !!(forms && forms.clearFieldError && forms.clearFieldError(target, errorId));
   }
 
   function showClaimError(errorBox, text, options) {
@@ -2361,6 +2370,7 @@
         clearErr: clearClaimError,
         clearFieldErr: clearFieldErrorState,
         a11y: getA11y,
+        a11yForms: getA11yForms,
         focus: focusControl,
         api: window.YL_ORDERS_PAGE
       })

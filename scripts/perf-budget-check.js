@@ -26,6 +26,7 @@ const ROOT = path.resolve(__dirname, "..");
 const BUDGETS_GZ_KB = {
   "assets/css/styles.css": 22,
   "assets/js/storefront-utils.js": 3.9,
+  "assets/js/modules/a11y-focus-live.js": 3.6,
   "assets/js/dispatch.js": 2.1,
   "assets/js/main.js": 37,
   "assets/js/cart.js": 16,
@@ -59,6 +60,8 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/buy-now.js": 3.3,
   "assets/js/cart-checkout.js": 4.6,
   "assets/js/cart-drawer.js": 16.5,
+  "assets/js/modules/a11y-drawer.js": 2.3,
+  "assets/js/modules/a11y-forms.js": 1.3,
   "assets/js/cart-milestones.js": 2,
   "assets/js/products-details-data.js": 2.5,
   "assets/js/search-data.js": 22,

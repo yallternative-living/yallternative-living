@@ -28,6 +28,11 @@
     var clearClaimError = ctx.clearErr;
     var clearFieldErrorState = ctx.clearFieldErr;
     var getA11y = ctx.a11y;
+    var getA11yForms =
+      ctx.a11yForms ||
+      function () {
+        return (typeof window !== "undefined" && window.YL_A11yForms) || null;
+      };
     var focusControl = ctx.focus;
 
     function formatFileSize(bytes) {
@@ -150,9 +155,9 @@
           var photoInput = document.getElementById("ordersClaimPhotos");
           var statusRegion = ensureClaimPhotoStatusRegion();
           var msg = "Removed " + fileName;
-          var a11y = getA11y();
-          if (a11y && a11y.handleListRemoval) {
-            a11y.handleListRemoval({
+          var forms = getA11yForms();
+          if (forms && forms.handleListRemoval) {
+            forms.handleListRemoval({
               listRoot: listEl,
               itemSelector: ".orders-claim-photo-remove",
               removedIndex: idx,
