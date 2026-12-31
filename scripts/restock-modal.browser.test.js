@@ -64,7 +64,13 @@ async function run() {
     args: ["--no-sandbox", "--disable-setuid-sandbox"]
   });
 
-  const context = await browser.newContext(playwrightMobileContextOptions("iphone"));
+  const context = await browser.newContext({
+    ...playwrightMobileContextOptions("iphone"),
+    // Block sw.js at the browser context level: page.route() does not intercept
+    // Service Worker registrations or fetches once activated, which otherwise
+    // lets /sw.js bypass both the restock-modal.js counter and POST /api/restock mock.
+    serviceWorkers: "block"
+  });
   const page = await context.newPage();
 
   let restockScriptRequests = 0;

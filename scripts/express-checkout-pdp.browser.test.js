@@ -3,9 +3,8 @@
 
 /**
  * @fileoverview Playwright browser test verifying PDP Express Checkout applies
- * variant price deltas on multi-price product pages:
- *   - /products/frankincense-salve.html (negative delta: 2 oz $20 -> 1 oz $14)
- *   - /products/backroad-soak.html (positive delta + qty crossing $40 free shipping: 3 x 24 oz $54)
+ * variant price deltas, promo discounts, gift card coverage, and free-shipping
+ * thresholds on dynamically discovered multi-price live product pages.
  *
  * Named *.browser.test.js so npm test / CI qa job excludes it and CI integration
  * shard 1 (which installs Playwright engines) runs it automatically.
@@ -21,6 +20,80 @@ const {
   measureHorizontalOverflow,
   inspectTouchControls
 } = require("./lib/mobile-viewport.js");
+
+const CATALOG = require("../assets/data/products.json");
+const FREE_SHIPPING_THRESHOLD_CENTS = Math.round(
+  Number((CATALOG.shop && CATALOG.shop.freeShippingThreshold) || 0) * 100
+);
+const FLAT_SHIPPING_CENTS = 1000;
+
+function isOptionAvailable(opt) {
+  return Boolean(
+    opt &&
+    opt.soldOut !== true &&
+    !(typeof opt.stock === "number" && Number.isFinite(opt.stock) && opt.stock <= 0)
+  );
+}
+
+function isPhysicalBuyable(p) {
+  return Boolean(
+    p &&
+    !p.comingSoon &&
+    !p.digital &&
+    p.category !== "gift-cards" &&
+    p.inStock !== false &&
+    !(typeof p.stock === "number" && Number.isFinite(p.stock) && p.stock <= 0)
+  );
+}
+
+function expectedShippingFor(subtotalCents) {
+  const isFree =
+    FREE_SHIPPING_THRESHOLD_CENTS > 0 && subtotalCents >= FREE_SHIPPING_THRESHOLD_CENTS;
+  return {
+    id: isFree ? "free-shipping" : "standard-shipping",
+    cents: isFree ? 0 : FLAT_SHIPPING_CENTS
+  };
+}
+
+function discoverDeltaSubject(direction) {
+  for (const p of CATALOG.products || []) {
+    if (!isPhysicalBuyable(p)) continue;
+    const opts = p.variants && Array.isArray(p.variants.options) ? p.variants.options : [];
+    if (opts.length < 2) continue;
+    const defaultOpt = opts[0];
+    if (!isOptionAvailable(defaultOpt)) continue;
+    const baseUnitCents = Math.round(
+      (Number(p.price) + (Number(defaultOpt.priceDelta) || 0)) * 100
+    );
+    if (FREE_SHIPPING_THRESHOLD_CENTS > 0 && baseUnitCents >= FREE_SHIPPING_THRESHOLD_CENTS) {
+      continue;
+    }
+    const altIdx = opts.findIndex((o, idx) => {
+      if (idx === 0 || !isOptionAvailable(o)) return false;
+      const delta = Number(o.priceDelta) || 0;
+      if (direction === "negative" && delta >= 0) return false;
+      if (direction === "positive" && delta <= 0) return false;
+      const altUnitCents = Math.round((Number(p.price) + delta) * 100);
+      return (
+        altUnitCents > 0 &&
+        (FREE_SHIPPING_THRESHOLD_CENTS <= 0 || altUnitCents < FREE_SHIPPING_THRESHOLD_CENTS)
+      );
+    });
+    if (altIdx === -1) continue;
+    const altOpt = opts[altIdx];
+    const altUnitCents = Math.round((Number(p.price) + (Number(altOpt.priceDelta) || 0)) * 100);
+    return {
+      product: p,
+      route: `/products/${p.id}.html`,
+      defaultOpt,
+      altOpt,
+      altIdx,
+      baseUnitCents,
+      altUnitCents
+    };
+  }
+  return null;
+}
 
 let passed = 0;
 let failed = 0;
@@ -39,6 +112,18 @@ async function checkAsync(name, fn) {
 
 async function run() {
   console.log("PDP Express Checkout Variant Delta Browser Tests\n");
+
+  const negSubject = discoverDeltaSubject("negative");
+  const posSubject = discoverDeltaSubject("positive");
+  assert.ok(
+    negSubject,
+    "Expected at least one live physical multi-variant product with a negative priceDelta below free shipping threshold"
+  );
+  assert.ok(
+    posSubject,
+    "Expected at least one live physical multi-variant product with a positive priceDelta below free shipping threshold"
+  );
+
   const server = createStaticServer();
   await listenLoopback(server, 0);
   const port = server.address().port;
@@ -64,15 +149,29 @@ async function run() {
           created: [],
           updated: [],
           mountCount: 0,
+          unmountCount: 0,
+          submitCount: 0,
+          confirmPaymentCalls: [],
           listeners: {}
         };
         window.Stripe = function () {
           return {
+            confirmPayment: function (confirmOpts) {
+              window.__stripeLog.confirmPaymentCalls.push({
+                clientSecret: confirmOpts && confirmOpts.clientSecret,
+                redirect: confirmOpts && confirmOpts.redirect
+              });
+              return new Promise(function () {});
+            },
             elements: function (cfg) {
               window.__stripeLog.created.push(cfg);
               return {
                 update: function (u) {
                   window.__stripeLog.updated.push(u);
+                },
+                submit: function () {
+                  window.__stripeLog.submitCount++;
+                  return Promise.resolve({});
                 },
                 create: function () {
                   return {
@@ -91,7 +190,9 @@ async function run() {
                         });
                       }
                     },
-                    unmount: function () {},
+                    unmount: function () {
+                      window.__stripeLog.unmountCount++;
+                    },
                     destroy: function () {}
                   };
                 }
@@ -117,6 +218,12 @@ async function run() {
             });
           });
         }
+        if (
+          url.startsWith(baseUrl + "/api/express-checkout") &&
+          typeof opts.onExpressApi === "function"
+        ) {
+          return opts.onExpressApi(route);
+        }
         if (url.startsWith(baseUrl + "/api/")) {
           return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
         }
@@ -135,10 +242,15 @@ async function run() {
       return { context, page };
     }
 
+    const negBaseShip = expectedShippingFor(negSubject.baseUnitCents);
+    const negInitialCents = negSubject.baseUnitCents + negBaseShip.cents;
+    const negAltShip = expectedShippingFor(negSubject.altUnitCents);
+    const negAltTotalCents = negSubject.altUnitCents + negAltShip.cents;
+
     await checkAsync(
-      "/products/frankincense-salve.html updates Stripe Elements to 2400 cents when switching from 2 oz ($20) to 1 oz ($14)",
+      `${negSubject.route} updates Stripe Elements to ${negAltTotalCents} cents when switching from ${negSubject.defaultOpt.label} to ${negSubject.altOpt.label}`,
       async () => {
-        const { context, page } = await openPdpWithMockStripe("/products/frankincense-salve.html");
+        const { context, page } = await openPdpWithMockStripe(negSubject.route);
         try {
           const initial = await page.evaluate(() => ({
             created: window.__stripeLog.created,
@@ -147,17 +259,17 @@ async function run() {
           assert.strictEqual(initial.mountCount, 1, "mounted once on load");
           assert.strictEqual(
             initial.created[0].amount,
-            3000,
-            "initial 2 oz ($20) + $10 shipping = 3000 cents"
+            negInitialCents,
+            `initial ${negSubject.defaultOpt.label} + shipping = ${negInitialCents} cents`
           );
 
-          await page.click('label[for="pdpVariant1"]');
+          await page.click(`label[for="pdpVariant${negSubject.altIdx}"]`);
           await page.waitForFunction(
-            () =>
+            (want) =>
               window.__stripeLog.updated.some(
-                (u) => typeof u.amount === "number" && u.amount === 2400
+                (u) => typeof u.amount === "number" && u.amount === want
               ),
-            null,
+            negAltTotalCents,
             { timeout: 5000 }
           );
 
@@ -180,18 +292,18 @@ async function run() {
           const amountUpdates = after.updated.filter((u) => typeof u.amount === "number");
           assert.strictEqual(
             amountUpdates[amountUpdates.length - 1].amount,
-            2400,
-            "1 oz ($14) + $10 shipping = 2400 cents"
+            negAltTotalCents,
+            `${negSubject.altOpt.label} + shipping = ${negAltTotalCents} cents`
           );
           assert.strictEqual(
             after.clickRes.shippingRates[0].id,
-            "standard-shipping",
-            "1 oz ($14) resolves standard shipping"
+            negAltShip.id,
+            `${negSubject.altOpt.label} resolves ${negAltShip.id}`
           );
-          assert.strictEqual(after.clickRes.shippingRates[0].amount, 1000);
+          assert.strictEqual(after.clickRes.shippingRates[0].amount, negAltShip.cents);
 
           if (process.env.SAVE_SCREENSHOTS === "1") {
-            await page.screenshot({ path: "/tmp/pdp-frankincense-salve-1oz.png" });
+            await page.screenshot({ path: "/tmp/pdp-express-negative-delta.png" });
           }
         } finally {
           await context.close();
@@ -199,10 +311,22 @@ async function run() {
       }
     );
 
+    const posBaseShip = expectedShippingFor(posSubject.baseUnitCents);
+    const posInitialCents = posSubject.baseUnitCents + posBaseShip.cents;
+    const posAltShip = expectedShippingFor(posSubject.altUnitCents);
+    const posAltTotalCents = posSubject.altUnitCents + posAltShip.cents;
+    const qtyForFreeShip =
+      FREE_SHIPPING_THRESHOLD_CENTS > 0
+        ? Math.max(2, Math.ceil(FREE_SHIPPING_THRESHOLD_CENTS / posSubject.altUnitCents))
+        : 3;
+    const posMultiSubCents = posSubject.altUnitCents * qtyForFreeShip;
+    const posMultiShip = expectedShippingFor(posMultiSubCents);
+    const posMultiTotalCents = posMultiSubCents + posMultiShip.cents;
+
     await checkAsync(
-      "/products/backroad-soak.html updates Stripe Elements to 5400 cents with Free shipping for 3 x 24 oz ($54)",
+      `${posSubject.route} updates Stripe Elements to ${posMultiTotalCents} cents with ${posMultiShip.id} for ${qtyForFreeShip} x ${posSubject.altOpt.label}`,
       async () => {
-        const { context, page } = await openPdpWithMockStripe("/products/backroad-soak.html");
+        const { context, page } = await openPdpWithMockStripe(posSubject.route);
         try {
           const initial = await page.evaluate(() => ({
             created: window.__stripeLog.created,
@@ -211,30 +335,29 @@ async function run() {
           assert.strictEqual(initial.mountCount, 1, "mounted once on load");
           assert.strictEqual(
             initial.created[0].amount,
-            2000,
-            "initial 10 oz ($10) + $10 shipping = 2000 cents"
+            posInitialCents,
+            `initial ${posSubject.defaultOpt.label} + shipping = ${posInitialCents} cents`
           );
 
-          // Select 24 oz (+8.00 -> $18 + $10 shipping = 2800 cents)
-          await page.click('label[for="pdpVariant1"]');
+          await page.click(`label[for="pdpVariant${posSubject.altIdx}"]`);
           await page.waitForFunction(
-            () =>
+            (want) =>
               window.__stripeLog.updated.some(
-                (u) => typeof u.amount === "number" && u.amount === 2800
+                (u) => typeof u.amount === "number" && u.amount === want
               ),
-            null,
+            posAltTotalCents,
             { timeout: 5000 }
           );
 
-          // Increase qty to 3 (3 x $18 = $54 >= $40 free shipping -> 5400 cents)
-          await page.click('.pdp-qty-btn[data-qty-step="1"]');
-          await page.click('.pdp-qty-btn[data-qty-step="1"]');
+          for (let step = 1; step < qtyForFreeShip; step++) {
+            await page.click('.pdp-qty-btn[data-qty-step="1"]');
+          }
           await page.waitForFunction(
-            () =>
+            (want) =>
               window.__stripeLog.updated.some(
-                (u) => typeof u.amount === "number" && u.amount === 5400
+                (u) => typeof u.amount === "number" && u.amount === want
               ),
-            null,
+            posMultiTotalCents,
             { timeout: 5000 }
           );
 
@@ -257,18 +380,18 @@ async function run() {
           const amountUpdates = after.updated.filter((u) => typeof u.amount === "number");
           assert.strictEqual(
             amountUpdates[amountUpdates.length - 1].amount,
-            5400,
-            "3 x 24 oz ($54) resolves 5400 cents with free shipping"
+            posMultiTotalCents,
+            `${qtyForFreeShip} x ${posSubject.altOpt.label} resolves ${posMultiTotalCents} cents`
           );
           assert.strictEqual(
             after.clickRes.shippingRates[0].id,
-            "free-shipping",
-            "3 x 24 oz resolves free-shipping rate"
+            posMultiShip.id,
+            `${qtyForFreeShip} x ${posSubject.altOpt.label} resolves ${posMultiShip.id} rate`
           );
-          assert.strictEqual(after.clickRes.shippingRates[0].amount, 0);
+          assert.strictEqual(after.clickRes.shippingRates[0].amount, posMultiShip.cents);
 
           if (process.env.SAVE_SCREENSHOTS === "1") {
-            await page.screenshot({ path: "/tmp/pdp-backroad-soak-3x24oz.png" });
+            await page.screenshot({ path: "/tmp/pdp-express-positive-delta-free-ship.png" });
           }
         } finally {
           await context.close();
@@ -276,8 +399,12 @@ async function run() {
       }
     );
 
+    const promoDiscountedCents = Math.round(negSubject.baseUnitCents * 0.8);
+    const promoShip = expectedShippingFor(promoDiscountedCents);
+    const promoExpectedCents = promoDiscountedCents + promoShip.cents;
+
     await checkAsync(
-      "/products/frankincense-salve.html subtracts active promo from PDP Express Checkout and surfaces quote errors on page",
+      `${negSubject.route} subtracts active promo from PDP Express Checkout and surfaces quote errors on page`,
       async () => {
         const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
         const page = await context.newPage();
@@ -360,7 +487,7 @@ async function run() {
             return route.abort();
           });
 
-          await page.goto(baseUrl + "/products/frankincense-salve.html", {
+          await page.goto(baseUrl + negSubject.route, {
             waitUntil: "networkidle"
           });
           await page.waitForFunction(
@@ -372,8 +499,8 @@ async function run() {
           const initial = await page.evaluate(() => window.__stripeLog.created[0].amount);
           assert.strictEqual(
             initial,
-            2600,
-            "20% promo on $20 salve ($16) + $10 shipping = 2600 cents"
+            promoExpectedCents,
+            `20% promo + shipping = ${promoExpectedCents} cents`
           );
 
           // Trigger shippingaddresschange error -> displays on-page error & calls ev.reject()
@@ -408,16 +535,17 @@ async function run() {
       }
     );
 
+    const coveringGiftCardDollars = Math.ceil(negInitialCents / 100);
     await checkAsync(
-      "/products/frankincense-salve.html unmounts PDP Express Checkout when a $30 gift card covers $20 item + $10 shipping",
+      `${negSubject.route} unmounts PDP Express Checkout when a gift card covers item + shipping`,
       async () => {
         const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
         const page = await context.newPage();
         try {
-          await page.addInitScript(() => {
+          await page.addInitScript((gcBalance) => {
             localStorage.setItem(
               "yl_applied_gift_card",
-              JSON.stringify([{ code: "YALL-TEST-3000-ABCD", balance: 30, valid: true }])
+              JSON.stringify([{ code: "YALL-TEST-COVER-ABCD", balance: gcBalance, valid: true }])
             );
             window.__stripeLog = { created: [], mountCount: 0 };
             window.Stripe = function () {
@@ -440,7 +568,7 @@ async function run() {
                 }
               };
             };
-          });
+          }, coveringGiftCardDollars);
 
           await page.route("**/*", (route) => {
             const url = route.request().url();
@@ -464,7 +592,7 @@ async function run() {
             return route.abort();
           });
 
-          await page.goto(baseUrl + "/products/frankincense-salve.html", {
+          await page.goto(baseUrl + negSubject.route, {
             waitUntil: "networkidle"
           });
           await page.waitForFunction(() => Boolean(window.YL_EXPRESS_CHECKOUT), null, {
@@ -477,7 +605,11 @@ async function run() {
             expressHidden: document.getElementById("pdpExpressCheckout").hidden,
             buyNowHidden: document.getElementById("pdpBuyNow").hidden
           }));
-          assert.strictEqual(state.mountCount, 0, "does not mount when $30 GC covers $30 total");
+          assert.strictEqual(
+            state.mountCount,
+            0,
+            "does not mount when gift card covers full total"
+          );
           assert.strictEqual(state.expressHidden, true, "#pdpExpressCheckout stays hidden");
           assert.strictEqual(state.buyNowHidden, false, "fallback Buy Now button stays visible");
 
@@ -490,20 +622,21 @@ async function run() {
       }
     );
 
+    const ineligibleMinCents = negSubject.baseUnitCents + 3000;
     await checkAsync(
-      "/products/frankincense-salve.html keeps keyboard focus on .yl-buy-now-promo-msg after confirming ineligible promo",
+      `${negSubject.route} keeps keyboard focus on .yl-buy-now-promo-msg after confirming ineligible promo`,
       async () => {
         const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
         const page = await context.newPage();
         try {
-          await page.addInitScript(() => {
+          await page.addInitScript((minCents) => {
             localStorage.setItem(
               "yl_applied_promo",
               JSON.stringify({
-                code: "MIN50",
+                code: "MINORDER",
                 kind: "percent",
                 percentOff: 20,
-                minimumAmountCents: 5000,
+                minimumAmountCents: minCents,
                 checkedAt: Date.now()
               })
             );
@@ -541,7 +674,7 @@ async function run() {
                 }
               };
             };
-          });
+          }, ineligibleMinCents);
 
           await page.route("**/*", (route) => {
             const url = route.request().url();
@@ -565,7 +698,7 @@ async function run() {
                 body: JSON.stringify({
                   valid: false,
                   reason: "minimum_not_met",
-                  minimumAmountCents: 5000
+                  minimumAmountCents: ineligibleMinCents
                 })
               });
             }
@@ -576,7 +709,7 @@ async function run() {
             return route.abort();
           });
 
-          await page.goto(baseUrl + "/products/frankincense-salve.html", {
+          await page.goto(baseUrl + negSubject.route, {
             waitUntil: "networkidle"
           });
           await page.waitForFunction(
@@ -739,7 +872,7 @@ async function run() {
             return route.abort();
           });
 
-          await page.goto(baseUrl + "/products/frankincense-salve.html", {
+          await page.goto(baseUrl + negSubject.route, {
             waitUntil: "networkidle"
           });
           await page.waitForFunction(() => window.__stripeLog.mountCount >= 1, null, {
@@ -780,10 +913,41 @@ async function run() {
     );
 
     await checkAsync(
-      "[mobile 390x844] /products/frankincense-salve.html Express Checkout updates on size tap with zero overflow and usable touch controls",
+      `[mobile 390x844] ${negSubject.route} Express Checkout handles size tap, click/confirm listeners, quote errors, and gift-card unmount`,
       async () => {
-        const { context, page } = await openPdpWithMockStripe("/products/frankincense-salve.html", {
-          mobile: "iphone"
+        const expressPayloads = [];
+        const { context, page } = await openPdpWithMockStripe(negSubject.route, {
+          mobile: "iphone",
+          onExpressApi: (route) => {
+            let parsed;
+            try {
+              parsed = JSON.parse(route.request().postData() || "{}");
+            } catch {
+              parsed = {};
+            }
+            expressPayloads.push(parsed);
+            if (parsed.action === "quote" && parsed.shippingAddress?.country === "CA") {
+              return route.fulfill({
+                status: 400,
+                contentType: "application/json",
+                body: JSON.stringify({
+                  error: "We currently ship physical orders within the United States only.",
+                  errorCode: "express_us_shipping_only"
+                })
+              });
+            }
+            if (parsed.action === "create") {
+              return route.fulfill({
+                status: 200,
+                contentType: "application/json",
+                body: JSON.stringify({
+                  clientSecret: "pi_mobile_test_secret_390",
+                  sessionId: "pi_mobile_test_390"
+                })
+              });
+            }
+            return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+          }
         });
         try {
           const overflowBefore = await measureHorizontalOverflow(page);
@@ -797,7 +961,7 @@ async function run() {
             page,
             [
               'label[for="pdpVariant0"]',
-              'label[for="pdpVariant1"]',
+              `label[for="pdpVariant${negSubject.altIdx}"]`,
               "#pdpAddToCart",
               "#pdpBuyNow",
               "#pdpExpressCheckout .mock-express-btn"
@@ -810,25 +974,211 @@ async function run() {
             `mobile Express Checkout controls failed touch/fit check: ${JSON.stringify(touch.results)}`
           );
 
-          await page.click('label[for="pdpVariant1"]');
+          await page.click(`label[for="pdpVariant${negSubject.altIdx}"]`);
+          await page.waitForFunction(
+            (want) =>
+              window.__stripeLog.updated.some(
+                (u) => typeof u.amount === "number" && u.amount === want
+              ),
+            negAltTotalCents,
+            { timeout: 5000 }
+          );
+
+          // Tap the mounted Express Checkout button and invoke Stripe's click listener
+          await page.click("#pdpExpressCheckout .mock-express-btn");
+          const clickOpts = await page.evaluate(
+            () =>
+              new Promise((resolve) => {
+                window.__stripeLog.listeners.click({
+                  resolve: (opts) => resolve(opts)
+                });
+              })
+          );
+          assert.strictEqual(clickOpts.emailRequired, true, "mobile click listener requires email");
+          assert.strictEqual(
+            clickOpts.shippingAddressRequired,
+            true,
+            "mobile click listener requires shipping address"
+          );
+          assert(
+            Array.isArray(clickOpts.allowedShippingCountries) &&
+              clickOpts.allowedShippingCountries.includes("US"),
+            `expected US in allowedShippingCountries, got: ${JSON.stringify(clickOpts)}`
+          );
+
+          // Trigger quote error on mobile -> ev.reject() called and .yl-buy-now-error rendered without overflow
+          const quoteResult = await page.evaluate(
+            () =>
+              new Promise((resolve) => {
+                window.__stripeLog.listeners.shippingaddresschange({
+                  address: { country: "CA", state: "ON", postal_code: "M5V" },
+                  resolve: () => resolve({ rejected: false }),
+                  reject: () => {
+                    const errEl = document.querySelector(".yl-buy-now-error");
+                    resolve({
+                      rejected: true,
+                      errorText: errEl ? errEl.textContent.trim() : ""
+                    });
+                  }
+                });
+              })
+          );
+          assert.strictEqual(quoteResult.rejected, true, "mobile quote error calls ev.reject()");
+          assert(
+            /United States only/i.test(quoteResult.errorText),
+            `expected mobile US-only quote error, got: ${quoteResult.errorText}`
+          );
+
+          const overflowAfterQuoteErr = await measureHorizontalOverflow(page);
+          assert.strictEqual(
+            overflowAfterQuoteErr.hasOverflow,
+            false,
+            `mobile PDP overflow after quote error: ${JSON.stringify(overflowAfterQuoteErr)}`
+          );
+
+          // Trigger confirm listener on mobile -> posts action:create and invokes stripe.confirmPayment
+          await page.evaluate(() => {
+            window.__stripeLog.listeners.confirm({
+              paymentFailed: () => {},
+              shippingAddress: {
+                name: "Mobile Shopper",
+                address: {
+                  line1: "123 Porch Rd",
+                  city: "Landrum",
+                  state: "SC",
+                  postal_code: "29356",
+                  country: "US"
+                }
+              },
+              billingDetails: { email: "mobile@example.com" }
+            });
+          });
           await page.waitForFunction(
             () =>
-              window.__stripeLog.updated.some(
-                (u) => typeof u.amount === "number" && u.amount === 2400
-              ),
+              window.__stripeLog &&
+              Array.isArray(window.__stripeLog.confirmPaymentCalls) &&
+              window.__stripeLog.confirmPaymentCalls.length >= 1,
             null,
             { timeout: 5000 }
           );
 
-          const overflowAfter = await measureHorizontalOverflow(page);
+          const confirmState = await page.evaluate(() => ({
+            submitCount: window.__stripeLog.submitCount,
+            confirmCalls: window.__stripeLog.confirmPaymentCalls
+          }));
+          const createReq = expressPayloads.find((p) => p && p.action === "create");
+          assert(createReq, "mobile confirm posted action:create to /api/express-checkout");
           assert.strictEqual(
-            overflowAfter.hasOverflow,
-            false,
-            `mobile PDP overflow after variant tap: ${JSON.stringify(overflowAfter)}`
+            createReq.checkoutSource,
+            "buy_now",
+            "mobile confirm uses buy_now source"
+          );
+          assert.strictEqual(
+            confirmState.submitCount,
+            1,
+            "elements.submit() invoked before create"
+          );
+          assert.strictEqual(
+            confirmState.confirmCalls[0].clientSecret,
+            "pi_mobile_test_secret_390",
+            "stripe.confirmPayment called with clientSecret"
           );
 
           if (process.env.SAVE_SCREENSHOTS === "1") {
             await page.screenshot({ path: "/tmp/pdp-express-mobile.png" });
+          }
+
+          // Verify gift-card unmount behavior on a clean mobile 390x844 context
+          const gcContext = await browser.newContext(playwrightMobileContextOptions("iphone"));
+          try {
+            const gcPage = await gcContext.newPage();
+            await gcPage.addInitScript((gcBalance) => {
+              localStorage.setItem(
+                "yl_applied_gift_card",
+                JSON.stringify([{ code: "YALL-MOB-COVER-ABCD", balance: gcBalance, valid: true }])
+              );
+              window.__stripeLog = { created: [], mountCount: 0, unmountCount: 0 };
+              window.Stripe = function () {
+                return {
+                  elements: function (cfg) {
+                    window.__stripeLog.created.push(cfg);
+                    return {
+                      update: function () {},
+                      create: function () {
+                        return {
+                          on: function () {},
+                          mount: function () {
+                            window.__stripeLog.mountCount++;
+                          },
+                          unmount: function () {
+                            window.__stripeLog.unmountCount++;
+                          },
+                          destroy: function () {}
+                        };
+                      }
+                    };
+                  }
+                };
+              };
+            }, coveringGiftCardDollars);
+            await gcPage.route("**/*", (route) => {
+              const url = route.request().url();
+              if (url === baseUrl + "/sw.js") return route.abort();
+              if (url.startsWith(baseUrl + "/assets/js/content-data.js")) {
+                return route.fetch().then(async (res) => {
+                  const body = await res.text();
+                  await route.fulfill({
+                    status: res.status(),
+                    contentType: "application/javascript",
+                    body:
+                      body +
+                      '\nif (window.YL_CONTENT && window.YL_CONTENT.site) { window.YL_CONTENT.site.stripePublishableKey = "pk_test_pdp_browser_check"; }\n'
+                  });
+                });
+              }
+              if (url.startsWith(baseUrl + "/api/")) {
+                return route.fulfill({ status: 200, contentType: "application/json", body: "{}" });
+              }
+              if (url.startsWith(baseUrl) || url.startsWith("data:")) return route.continue();
+              return route.abort();
+            });
+            await gcPage.goto(baseUrl + negSubject.route, {
+              waitUntil: "networkidle"
+            });
+            await gcPage.waitForFunction(() => Boolean(window.YL_EXPRESS_CHECKOUT), null, {
+              timeout: 10000
+            });
+            await gcPage.waitForTimeout(150);
+
+            const gcMobileState = await gcPage.evaluate(() => ({
+              mountCount: window.__stripeLog.mountCount,
+              expressHidden: document.getElementById("pdpExpressCheckout").hidden,
+              buyNowHidden: document.getElementById("pdpBuyNow").hidden
+            }));
+            assert.strictEqual(
+              gcMobileState.mountCount,
+              0,
+              "mobile PDP does not mount Express Checkout when gift card covers total"
+            );
+            assert.strictEqual(
+              gcMobileState.expressHidden,
+              true,
+              "mobile #pdpExpressCheckout stays hidden when covered by gift card"
+            );
+            assert.strictEqual(
+              gcMobileState.buyNowHidden,
+              false,
+              "mobile fallback #pdpBuyNow stays visible when covered by gift card"
+            );
+
+            const overflowAfterGc = await measureHorizontalOverflow(gcPage);
+            assert.strictEqual(
+              overflowAfterGc.hasOverflow,
+              false,
+              `mobile PDP overflow after gift-card unmount: ${JSON.stringify(overflowAfterGc)}`
+            );
+          } finally {
+            await gcContext.close();
           }
         } finally {
           await context.close();
