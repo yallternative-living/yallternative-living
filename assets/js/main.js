@@ -1616,181 +1616,24 @@
     }
   }
 
-  /* ---------- Contact form submit handler (first-party /api/contact -> Resend) ---------- */
-  var ORDER_REF_RE = /^[A-Za-z0-9_-]{3,40}$/;
-
-  function sanitizeOrderRef(raw) {
-    if (typeof raw !== "string") return "";
-    var trimmed = raw.trim();
-    return ORDER_REF_RE.test(trimmed) ? trimmed : "";
-  }
-
-  function prefillContactOrderRef(forms, searchStr) {
-    if (!forms || !forms.length) return "";
-    var search =
-      searchStr !== undefined
-        ? searchStr
-        : typeof window !== "undefined" && window.location
-          ? window.location.search
-          : "";
-    if (!search) return "";
-    var orderRef = "";
-    try {
-      orderRef = sanitizeOrderRef(new URLSearchParams(search).get("order"));
-    } catch {
-      orderRef = "";
-    }
-    if (!orderRef) return "";
-    [...forms].forEach(function (form) {
-      if (!form || typeof form.querySelector !== "function") return;
-      var orderInput = form.querySelector('input[name="order"], input[name="order_ref"], #order');
-      if (orderInput && !String(orderInput.value || "").trim()) {
-        orderInput.value = orderRef;
-        return;
-      }
-      var msgField = form.querySelector('textarea[name="message"], #message');
-      if (msgField && !String(msgField.value || "").trim()) {
-        msgField.value = "Order reference: " + orderRef + "\n\n";
-      }
-    });
-    return orderRef;
-  }
-
-  var WHOLESALE_EMAIL = "wholesale@yallternativeliving.com";
   var HELLO_EMAIL = "hello@yallternativeliving.com";
 
-  var normalizeContactTopic = (raw) => {
-    var v = typeof raw === "string" ? raw.trim().toLowerCase() : "";
-    return /^(wholesale|stockist|retail)$/.test(v)
-      ? "wholesale"
-      : /^(custom|bulk|event)$/.test(v)
-        ? "custom"
-        : "general";
-  };
-  var isWholesaleTopic = (t) => t === "wholesale" || t === "custom";
-  var getContactFallbackEmail = (form) => {
-    var sel = form?.querySelector?.('select[name="topic"], #topic');
-    return sel && isWholesaleTopic(normalizeContactTopic(sel.value))
-      ? WHOLESALE_EMAIL
-      : HELLO_EMAIL;
-  };
-  function syncContactTopic(form, searchStr) {
-    var sel = form?.querySelector?.('select[name="topic"], #topic');
-    if (!form?.querySelector) return "general";
-    if (searchStr) {
-      try {
-        var rt = new URLSearchParams(searchStr).get("topic");
-        if (rt && sel) sel.value = normalizeContactTopic(rt);
-      } catch {
-        // Ignore malformed query string
-      }
-    }
-    var active = sel ? normalizeContactTopic(sel.value) : "general";
-    var showBulk = isWholesaleTopic(active);
-    var bulk = form.querySelector("#contactBulkFields, .contact-bulk-fields");
-    if (bulk) {
-      bulk.hidden = !showBulk;
-      bulk.querySelectorAll?.("input, textarea, select").forEach((el) => {
-        el.disabled = !showBulk;
-      });
-    }
-    return active;
-  }
-
-  var contactForms = qsa(".contact-form");
-  if (window.location.search.includes("sent=1")) {
-    contactForms.forEach((form) => {
-      var col = form.closest(".contact-form-col");
-      if (col) col.classList.add("is-submitted");
+  /* ---------- Contact form (extracted to assets/js/contact-form.js) ----------
+     Loaded only on contact.html before main.js. */
+  var contactForm = (function () {
+    var make = typeof window !== "undefined" ? window.YL_CONTACT_FORM : null;
+    if (!make && cjsReq) make = cjsReq("./contact-form.js");
+    if (typeof make !== "function") return null;
+    return make({
+      qsa: qsa,
+      focusConfirmation: focusConfirmation,
+      waitForFormTurnstile: waitForFormTurnstile,
+      resetFormTurnstile: resetFormTurnstile,
+      callFetchWithTimeoutJson: callFetchWithTimeoutJson,
+      showFormFallback: showFormFallback
     });
-    if (window.history && window.history.replaceState) {
-      window.history.replaceState({}, "", window.location.pathname + window.location.hash);
-    }
-  }
-  prefillContactOrderRef(contactForms, window.location.search);
-  contactForms.forEach(function (form) {
-    syncContactTopic(form, window.location.search);
-    var topicSel = form.querySelector('select[name="topic"], #topic');
-    if (topicSel) {
-      topicSel.addEventListener("change", () => {
-        syncContactTopic(form);
-      });
-    }
-    form.addEventListener("submit", function (e) {
-      var col = form.closest(".contact-form-col");
-      var fallbackEmail = getContactFallbackEmail(form);
-      if (form.action.includes("YOUR_FORM_ID")) {
-        e.preventDefault();
-        showFormFallback(
-          form,
-          "This form isn't connected yet, so your message wasn't sent. Please email us directly at ",
-          fallbackEmail
-        );
-        return;
-      }
-      if (!window.fetch) return;
-      e.preventDefault();
-      var submitBtn = form.querySelector('button[type="submit"]');
-      var submitLabel = submitBtn ? submitBtn.textContent : "";
-      if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.textContent = "Sending…";
-      }
-      var restoreBtn = function () {
-        if (!submitBtn) return;
-        submitBtn.disabled = false;
-        submitBtn.textContent = submitLabel;
-      };
-      waitForFormTurnstile(form)
-        .then(() => {
-          return callFetchWithTimeoutJson(form.action, {
-            method: "POST",
-            body: new FormData(form),
-            headers: { Accept: "application/json" }
-          });
-        })
-        .then(function (result) {
-          var body = result.isJson ? result.data : null;
-          /* Success is the Worker SAYING so ({ ok: true, sent: true }), not
-             merely a 200: a proxy or edge page that answers 200 with
-             HTML used to wipe the form and thank the shopper for a
-             message that went nowhere. */
-          if (result.ok && body && body.sent === true) {
-            var oldFallback = form.querySelector(".form-fallback-note");
-            if (oldFallback) oldFallback.remove();
-            if (col) {
-              col.classList.add("is-submitted");
-              if (typeof col.scrollIntoView === "function") {
-                col.scrollIntoView({ behavior: "smooth", block: "start" });
-              }
-              focusConfirmation(col.querySelector(".contact-form-confirm"));
-            }
-            form.reset();
-            syncContactTopic(form);
-            resetFormTurnstile(form);
-            restoreBtn();
-          } else {
-            resetFormTurnstile(form);
-            restoreBtn();
-            showFormFallback(
-              form,
-              (body && body.error) ||
-                "Could not send your message right now. Please email us directly at ",
-              fallbackEmail
-            );
-          }
-        })
-        .catch(() => {
-          resetFormTurnstile(form);
-          restoreBtn();
-          showFormFallback(
-            form,
-            "Could not send your message right now. Please email us directly at ",
-            fallbackEmail
-          );
-        });
-    });
-  });
+  })();
+  if (contactForm) contactForm.initContactForms();
 
   /* ---------- Wishlist / "Saved For Later" (localStorage, no backend) ----------
      A client-side save list that persists in the shopper's browser --
@@ -3537,339 +3380,38 @@
     slide.removeAttribute("data-image");
   }
 
-  /* ---------- Premium 2026 Lightbox Modal ---------- */
-  (function initLightbox() {
-    var DEFAULT_LIGHTBOX_LABEL = "Product photo viewer";
-    var dialog = document.createElement("dialog");
-    dialog.id = "imageLightboxModal";
-    dialog.className = "lightbox-modal";
-    /* Without a name a screen reader announces this as just "dialog" -- the
-       other two dialogs on the page both carry aria-labelledby, this one was
-       missed. */
-    dialog.setAttribute("aria-label", DEFAULT_LIGHTBOX_LABEL);
-    dialog.setAttribute("closedby", "any");
-    dialog.innerHTML =
-      '<div class="lightbox-toolbar">' +
-      '  <button type="button" class="pdp-zoom-btn" id="lightboxZoomBtn" aria-pressed="false" aria-label="Zoom image">' +
-      '    <svg class="yl-icon" width="18" height="18" ' +
-      _S.a +
-      '><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line class="pdp-zoom-plus" x1="11" y1="8" x2="11" y2="14"/><line x1="8" y1="11" x2="14" y2="11"/></svg>' +
-      '    <span class="pdp-zoom-label">Zoom</span>' +
-      "  </button>" +
-      '  <button type="button" class="lightbox-close" aria-label="Close lightbox">&times;</button>' +
-      "</div>" +
-      '<div class="lightbox-content">' +
-      '  <button type="button" class="lightbox-prev" aria-label="Previous image">&#10094;</button>' +
-      '  <div class="lightbox-stage" id="lightboxStage"><img id="lightboxImage" alt="Enlarged product image"></div>' +
-      '  <button type="button" class="lightbox-next" aria-label="Next image">&#10095;</button>' +
-      "</div>" +
-      '<div class="lightbox-dots" id="lightboxDots"></div>' +
-      '<div class="sr-only" id="lightboxStatus" aria-live="polite" aria-atomic="true"></div>';
-
-    var currentImages = [];
-    var currentAlts = [];
-    var currentIndex = 0;
-    var currentProduct = null;
-    var isZoomed = false;
-    var lastTapTime = 0;
-    var stageEl = dialog.querySelector("#lightboxStage");
-    var statusEl = dialog.querySelector("#lightboxStatus");
-    var imgEl = dialog.querySelector("#lightboxImage");
-    var zoomBtn = dialog.querySelector("#lightboxZoomBtn");
-    var dotsContainer = dialog.querySelector("#lightboxDots");
-
-    function updateZoomOrigin(clientX, clientY) {
-      if (!isZoomed || !stageEl || !imgEl) return;
-      if (typeof stageEl.getBoundingClientRect !== "function") return;
-      var rect = stageEl.getBoundingClientRect();
-      if (!rect || !rect.width || !rect.height) return;
-      var px = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100));
-      var py = Math.max(0, Math.min(100, ((clientY - rect.top) / rect.height) * 100));
-      imgEl.style.transformOrigin = px.toFixed(1) + "% " + py.toFixed(1) + "%";
+  /* ---------- Photo Lightbox Modal (lazy-loaded from assets/js/lightbox.js) ---------- */
+  var lightboxCtrl = null;
+  var pendingLightboxReqId = 0;
+  window.openLightbox = function (images, startSrc, productId, alts, dialogLabel) {
+    if (!images || !images.length) return;
+    var opener = document.activeElement;
+    if (lightboxCtrl) {
+      lightboxCtrl.open(images, startSrc, productId, alts, dialogLabel, opener);
+      return;
     }
-
-    function setZoom(nextZoomed, originX, originY) {
-      isZoomed = !!nextZoomed;
-      dialog.classList.toggle("is-zoomed", isZoomed);
-      if (stageEl) {
-        stageEl.classList.toggle("is-zoomed", isZoomed);
-      }
-      if (imgEl) {
-        imgEl.classList.toggle("is-zoomed", isZoomed);
-        if (isZoomed) {
-          if (typeof originX === "number" && typeof originY === "number") {
-            updateZoomOrigin(originX, originY);
-          } else {
-            imgEl.style.transformOrigin = "50% 50%";
-          }
-          imgEl.style.transform = "scale(2)";
-        } else {
-          imgEl.style.transform = "";
-          imgEl.style.transformOrigin = "";
-        }
-      }
-      if (zoomBtn) {
-        zoomBtn.setAttribute("aria-pressed", isZoomed ? "true" : "false");
-        zoomBtn.setAttribute(
-          "aria-label",
-          isZoomed
-            ? tr("lightbox.resetZoom", null, "Reset image zoom")
-            : tr("auto.zoomImage.30144a", null, "Zoom image")
-        );
-        zoomBtn.classList.toggle("is-active", isZoomed);
-        var zoomLabel = zoomBtn.querySelector(".pdp-zoom-label");
-        if (zoomLabel) {
-          zoomLabel.textContent = isZoomed
-            ? tr("lightbox.zoomOut", null, "Zoom Out")
-            : tr("auto.zoom.9b3cbe", null, "Zoom");
-        }
-        var plusLine = zoomBtn.querySelector(".pdp-zoom-plus");
-        if (plusLine) plusLine.style.display = isZoomed ? "none" : "";
-      }
-    }
-
-    function showImage(idx) {
-      /* With no images the index maths below lands on currentImages[0] ===
-         undefined, and `img.src = undefined` stringifies to "undefined" --
-         a real request for /undefined (404) behind a broken-image icon. */
-      if (!currentImages.length) return;
-      setZoom(false);
-      if (idx < 0) idx = currentImages.length - 1;
-      if (idx >= currentImages.length) idx = 0;
-      currentIndex = idx;
-      var total = currentImages.length;
-      var photoLabel = total > 1 ? "Photo " + (currentIndex + 1) + " of " + total : "Photo";
-      var customAlt =
-        (currentProduct &&
-          (currentIndex === 0
-            ? currentProduct.imageAlt && String(currentProduct.imageAlt).trim()
-            : Array.isArray(currentProduct.images) &&
-              imgItemAlt(currentProduct.images[currentIndex - 1]))) ||
-        (Array.isArray(currentAlts) && currentAlts[currentIndex]
-          ? String(currentAlts[currentIndex]).trim()
-          : "");
-      var alt =
-        customAlt ||
-        (currentProduct
-          ? currentProduct.name +
-            (total > 1 ? ", photo " + (currentIndex + 1) + " of " + total : "")
-          : "Enlarged product image");
-      /* The image list is the JPEG originals (data-images / p.images), but
-         every one of them has AVIF and WebP renditions in the manifest;
-         loading the JPEG here was ~2x the bytes on the most-used
-         interaction on the page. Same <picture> the cards and PDP use. */
-      var manifest =
-        window.YL_IMAGES &&
-        window.YL_IMAGES[String(currentImages[currentIndex]).replace(/^\/+/, "")];
-      if (stageEl && manifest && typeof pictureHTML === "function") {
-        stageEl.innerHTML = pictureHTML(currentProduct || { name: alt }, {
-          imagePath: currentImages[currentIndex],
-          width: manifest.width || 900,
-          height: manifest.height || 900,
-          loading: "eager",
-          decoding: "async",
-          sizes: "(max-width: 900px) 100vw, 900px",
-          alt: alt
-        });
-        imgEl = stageEl.querySelector("img") || imgEl;
-        imgEl.id = "lightboxImage";
-      } else {
-        /* No manifest entry for this photo: a bare <img>, and a FRESH one --
-           setting src on the <img> inside the previous <picture> left its
-           AVIF/WebP <source>s in charge, so the old photo kept showing under
-           the new alt text. */
-        if (stageEl) {
-          stageEl.innerHTML = '<img id="lightboxImage" alt="">';
-          imgEl = stageEl.querySelector("img");
-        }
-        imgEl.src = currentImages[currentIndex];
-        imgEl.alt = alt;
-      }
-      if (statusEl) {
-        statusEl.textContent = photoLabel;
-        statusEl.setAttribute("data-i18n-tpl", total > 1 ? "tpl.photoNofM" : "tpl.photo");
-        statusEl.setAttribute(
-          "data-i18n-vars",
-          JSON.stringify({ n: currentIndex + 1, total: total })
-        );
-      }
-
-      // Update dots
-      var dots = dotsContainer.querySelectorAll(".lightbox-dot");
-      dots.forEach((dot, i) => {
-        var isActive = i === currentIndex;
-        dot.classList.toggle("active", isActive);
-        if (isActive) {
-          dot.setAttribute("aria-current", "true");
-        } else {
-          dot.removeAttribute("aria-current");
-        }
-      });
-    }
-
-    if (zoomBtn) {
-      zoomBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        setZoom(!isZoomed);
-      });
-    }
-
-    if (stageEl) {
-      stageEl.addEventListener("dblclick", (e) => {
-        e.stopPropagation();
-        setZoom(!isZoomed, e.clientX, e.clientY);
-      });
-      stageEl.addEventListener("pointermove", (e) => {
-        if (!isZoomed) return;
-        updateZoomOrigin(e.clientX, e.clientY);
-      });
-      stageEl.addEventListener(
-        "touchend",
-        (e) => {
-          var now = Date.now();
-          if (now - lastTapTime > 0 && now - lastTapTime < 320) {
-            var touch = e.changedTouches && e.changedTouches[0];
-            setZoom(
-              !isZoomed,
-              touch ? touch.clientX : undefined,
-              touch ? touch.clientY : undefined
-            );
-            lastTapTime = 0;
-          } else {
-            lastTapTime = now;
-          }
-        },
-        { passive: true }
-      );
-    }
-
-    dialog.addEventListener("close", function () {
-      setZoom(false);
-      var op = dialog._ylOpener;
-      dialog._ylOpener = null;
-      if (dialog._ylCartHandoff) {
-        dialog._ylCartHandoff = false;
-        return;
-      }
-      if (op && typeof op.focus === "function" && document.contains(op)) {
-        if (window.YL_A11y && window.YL_A11y.restoreOpener) window.YL_A11y.restoreOpener(op);
-        else op.focus();
-      }
-    });
-
-    dialog.querySelector(".lightbox-close").addEventListener("click", () => {
-      setZoom(false);
-      dialog.close();
-    });
-
-    dialog.querySelector(".lightbox-prev").addEventListener("click", (e) => {
-      e.stopPropagation();
-      showImage(currentIndex - 1);
-    });
-
-    dialog.querySelector(".lightbox-next").addEventListener("click", (e) => {
-      e.stopPropagation();
-      showImage(currentIndex + 1);
-    });
-
-    // Close when clicking the backdrop
-    dialog.addEventListener("click", (e) => {
-      var rect = dialog.getBoundingClientRect();
-      var isInDialog =
-        e.clientX >= rect.left &&
-        e.clientX <= rect.right &&
-        e.clientY >= rect.top &&
-        e.clientY <= rect.bottom;
-      if (!isInDialog) {
-        dialog.close();
-      }
-    });
-
-    // Keyboard navigation (Arrow keys)
-    dialog.addEventListener("keydown", (e) => {
-      if (e.key === "ArrowLeft") {
-        e.preventDefault();
-        showImage(currentIndex - 1);
-      } else if (e.key === "ArrowRight") {
-        e.preventDefault();
-        showImage(currentIndex + 1);
-      }
-    });
-
-    // Mobile touch swipe gestures
-    attachSwipe(
-      dialog,
-      function () {
-        showImage(currentIndex + 1);
-      },
-      function () {
-        showImage(currentIndex - 1);
-      }
-    );
-
-    window.openLightbox = function (images, startSrc, productId, alts, dialogLabel) {
-      currentImages = images || [];
-      currentAlts = Array.isArray(alts) ? alts : [];
-      currentProduct = null;
-      if (productId) {
-        var lbMap = getProductMap();
-        currentProduct = (lbMap && lbMap.get(productId)) || null;
-        if (
-          !currentProduct &&
-          window.YL_SEARCH_INDEX &&
-          Array.isArray(window.YL_SEARCH_INDEX.products)
-        ) {
-          currentProduct =
-            window.YL_SEARCH_INDEX.products.find((p) => {
-              return p && p.id === productId;
-            }) || null;
-        }
-      }
-      // Nothing to enlarge: opening an empty viewer shows the reader a blank
-      // modal they then have to dismiss.
-      if (!currentImages.length) return;
-      if (!dialog.parentNode) document.body.appendChild(dialog);
-      var resolvedLabel =
-        typeof dialogLabel === "string" && dialogLabel.trim()
-          ? dialogLabel.trim()
-          : DEFAULT_LIGHTBOX_LABEL;
-      dialog.setAttribute("aria-label", resolvedLabel);
-      var startIdx = currentImages.indexOf(startSrc);
-      if (startIdx === -1) startIdx = 0;
-
-      // Build dots
-      dotsContainer.innerHTML = "";
-      if (currentImages.length > 1) {
-        currentImages.forEach(function (_, i) {
-          var dot = document.createElement("button");
-          dot.type = "button";
-          dot.className = "lightbox-dot";
-          dot.setAttribute("aria-label", "Go to image " + (i + 1));
-          dot.addEventListener("click", (e) => {
-            e.stopPropagation();
-            showImage(i);
+    var reqId = ++pendingLightboxReqId;
+    loadLazyModule("lightbox", "YL_LIGHTBOX")
+      .then(function (fn) {
+        if (!lightboxCtrl && typeof fn === "function") {
+          lightboxCtrl = fn({
+            _S: _S,
+            attachSwipe: attachSwipe,
+            byId: byId,
+            getProductMap: getProductMap,
+            imgItemAlt: imgItemAlt,
+            pictureHTML: pictureHTML,
+            tr: tr
           });
-          dotsContainer.appendChild(dot);
-        });
-        dialog.querySelector(".lightbox-prev").style.display = "flex";
-        dialog.querySelector(".lightbox-next").style.display = "flex";
-      } else {
-        dialog.querySelector(".lightbox-prev").style.display = "none";
-        dialog.querySelector(".lightbox-next").style.display = "none";
-      }
-
-      if (!dialog.open) {
-        var ae = document.activeElement;
-        dialog._ylOpener =
-          ae && ae !== document.body && ae !== document.documentElement && !dialog.contains(ae)
-            ? ae
-            : byId("pdpGalleryOpen") || null;
-        dialog._ylCartHandoff = false;
-      }
-      showImage(startIdx);
-      dialog.showModal();
-    };
-  })();
+        }
+        if (lightboxCtrl && reqId === pendingLightboxReqId) {
+          lightboxCtrl.open(images, startSrc, productId, alts, dialogLabel, opener);
+        }
+      })
+      .catch(function () {
+        if (reqId === pendingLightboxReqId) lazyLoadFail("open photo viewer");
+      });
+  };
 
   /* ---------- Shop-card photo gallery: dot clicks ----------
      Delegated so it works for cards rendered now, later (re-filtered/
@@ -5076,6 +4618,10 @@
       make = require("./events-engine.js");
     }
     if (typeof make !== "function") return null;
+    var ec =
+      (typeof window !== "undefined" && window.YL_EVENT_CLOCK) ||
+      (cjsReq ? cjsReq("./event-clock.js") : null) ||
+      {};
     return make({
       LIVE_INVENTORY_URL: LIVE_INVENTORY_URL,
       LOW_STOCK_THRESHOLD: LOW_STOCK_THRESHOLD,
@@ -5086,13 +4632,13 @@
       callFetchWithTimeoutJson: callFetchWithTimeoutJson,
       classifyWorkshopTicket: classifyWorkshopTicket,
       escapeRegExp: escapeRegExp,
-      eventEndMs: eventEndMs,
-      eventIsOver: eventIsOver,
-      eventStartMs: eventStartMs,
-      getEasternOffsetForDate: getEasternOffsetForDate,
+      eventEndMs: ec.eventEndMs,
+      eventIsOver: ec.eventIsOver,
+      eventStartMs: ec.eventStartMs,
+      getEasternOffsetForDate: ec.getEasternOffsetForDate,
       i18nVarsAttr: i18nVarsAttr,
-      labelEndClock: labelEndClock,
-      labelStartClock: labelStartClock,
+      labelEndClock: ec.labelEndClock,
+      labelStartClock: ec.labelStartClock,
       liveStockEnabled: liveStockEnabled,
       markReveal: markReveal,
       resetFormTurnstile: resetFormTurnstile,
@@ -5834,202 +5380,11 @@
   })();
 
   /* ---------- R1: Live Market Event Countdown Ticker ---------- */
-
-  /* Picks the pop-up the hero ticker and the events-page banner should point
-     at, given today's date as a YYYY-MM-DD string. Returns
-     { event, startTime } or null when there's nothing left on the calendar.
-     Split out of initCountdownTicker so it can be unit-tested without a DOM
-     (scripts/main.test.js). */
-  /* When an event starts, as epoch ms -- what the countdown counts down to.
-     A full ISO stamp in `date` (with its own UTC offset) is used as written.
-     The CMS date field stores the day only, so for those the start comes
-     from the first clock time in dateLabel ("November 6, 2026 · Friday,
-     6:30pm" -> 6:30pm, "Sat & Sun, 11am–7pm" -> 11am) -- the hours the
-     event card already shows. It used to be a flat 9am in the visitor's own
-     zone, so an evening event read "in progress today" from breakfast on.
-     The time is Eastern, where the markets are, not the visitor's zone; a
-     label with no time keeps 9am. */
-  /* The opening clock time in a dateLabel, as {hour, minute} in 24h, or null.
-     The FIRST time in the label wins, whichever way it is written:
-       "6:30pm", "6:30 p.m.", "11am", "6p", "9a"   -- its own am/pm
-       "6:30–9pm", "6–9pm", "6:30 til 9pm",
-       "6:30/9pm", "6 to 9pm", "8–noon"            -- a range: the start takes
-                                                      the end's half of the day
-       "noon–4pm", "midnight"                      -- the words
-       "18:30", "08:00"                            -- 24-hour
-       "Doors 5:30, class 6–9pm"                   -- a bare H:MM borrows from
-                                                      the next time in the label
-     A range start borrows from its END, converted to 24h first: the start is
-     the pm reading unless that would land at or after the end, in which case
-     it is the morning. So "11–2pm" opens at 11am, "10–12pm" at 10am (12pm is
-     noon, the EARLIEST pm hour -- the old rule treated 12 as the latest and
-     read 22:00), "8–noon" at 8am and "6–9pm" at 6pm. A bare "H:MM" is
-     24-hour only when the hour is 13+ or zero-padded; otherwise it borrows
-     the same way from the next time after it ("Doors 5:30" before a 6pm
-     class is 5:30pm) and is read as written only when nothing follows. A
-     bare hour with no am/pm ("Oct 17", "Table 4") is never a time on its own
-     -- only as the start of a range. Red team, 2026-10-08 and 2026-10-09.
-     No lookbehind: the file still has to parse in older Safari, so group 1
-     carries the character before each token instead. */
-  function labelClockMinutes(label) {
-    var text = String(label || "");
-    var TOKEN =
-      /(^|[^\d:])(?:\b(?:12\s*)?(noon|midnight)\b|(\d{1,2})(?::([0-5]\d))?(?!\d)(?:\s*([ap])\.?\s?m(?![a-z])\.?|([ap])(?![a-z]))?)/gi;
-    var SEP = /^\s*(?:-|–|—|\/|to|till?|['’]til|until|thru|through)\s*$/i;
-    var tokens = [];
-    var m;
-    while ((m = TOKEN.exec(text))) {
-      var t = { at: m.index + m[1].length, end: TOKEN.lastIndex, value: null, endValue: null };
-      if (m[2]) {
-        var isNoon = m[2].toLowerCase() === "noon";
-        t.value = isNoon ? 720 : 0;
-        // As the END of a range, midnight closes the day.
-        t.endValue = isNoon ? 720 : 1440;
-        t.kind = "fixed";
-      } else {
-        var h = parseInt(m[3], 10);
-        var min = m[4] ? parseInt(m[4], 10) : 0;
-        var mer = (m[5] || m[6] || "").toLowerCase();
-        if (mer) {
-          if (h < 1 || h > 12) continue;
-          t.value = t.endValue = ((h % 12) + (mer === "p" ? 12 : 0)) * 60 + min;
-          t.kind = "fixed";
-        } else if (m[4]) {
-          if (h > 23) continue;
-          if (h >= 13 || h === 0 || m[3].charAt(0) === "0") {
-            t.value = t.endValue = h * 60 + min;
-            t.kind = "h24";
-          } else {
-            t.kind = "bare";
-          }
-        } else {
-          if (h < 1 || h > 12) continue;
-          t.kind = "hour";
-        }
-        t.h = h;
-        t.min = min;
-      }
-      tokens.push(t);
-    }
-    function borrow(tok, endValue) {
-      var pm = ((tok.h % 12) + 12) * 60 + tok.min;
-      return pm < endValue ? pm : (tok.h % 12) * 60 + tok.min;
-    }
-    // Ranges: a start with no am/pm of its own takes it from the end.
-    for (var i = 0; i + 1 < tokens.length; i++) {
-      var a = tokens[i];
-      var b = tokens[i + 1];
-      if (a.value !== null || b.value === null) continue;
-      if (!SEP.test(text.slice(a.end, b.at))) continue;
-      a.value = b.kind === "h24" ? a.h * 60 + a.min : borrow(a, b.endValue);
-    }
-    // A bare H:MM outside a range borrows from the next time after it.
-    for (var j = tokens.length - 1; j >= 0; j--) {
-      var c = tokens[j];
-      if (c.kind !== "bare" || c.value !== null) continue;
-      var next = null;
-      for (var k = j + 1; k < tokens.length && !next; k++) {
-        if (tokens[k].value !== null) next = tokens[k];
-      }
-      if (!next || next.kind === "h24") c.value = c.h * 60 + c.min;
-      else c.value = borrow(c, next.endValue !== null ? next.endValue : next.value);
-    }
-    var minutes = [];
-    for (var n = 0; n < tokens.length; n++) {
-      if (tokens[n].value !== null) minutes.push(tokens[n].value);
-    }
-    return minutes;
-  }
-
-  function labelStartClock(label) {
-    var mins = labelClockMinutes(label);
-    return mins.length ? { hour: Math.floor(mins[0] / 60), minute: mins[0] % 60 } : null;
-  }
-
-  /* The closing time: the last of two or more times in the label
-     ("10am–4pm"). A label with one time names only the start. */
-  function labelEndClock(label) {
-    var mins = labelClockMinutes(label);
-    if (mins.length < 2) return null;
-    var last = mins[mins.length - 1];
-    return { hour: Math.floor(last / 60), minute: last % 60 };
-  }
-
-  /* When the event's last day closes, in ms, or null when the label gives
-     no closing time (then the whole last day counts, as before). */
-  function eventEndMs(evt) {
-    var clock = labelEndClock(evt && evt.dateLabel);
-    var lastDay = String((evt && (evt.endDate || evt.date)) || "");
-    if (!clock || !/^\d{4}-\d{2}-\d{2}$/.test(lastDay)) return null;
-    return eventStartMs({
-      date: lastDay,
-      dateLabel:
-        String(clock.hour % 12 || 12) +
-        ":" +
-        String(clock.minute).padStart(2, "0") +
-        (clock.hour >= 12 ? "pm" : "am")
-    });
-  }
-
-  function eventIsOver(evt) {
-    var end = eventEndMs(evt);
-    return end !== null && end < Date.now();
-  }
-  if (typeof window !== "undefined") window.YL_EVENT_OVER = eventIsOver;
-
-  /* Resolves the real America/New_York UTC offset ("-04:00" EDT or "-05:00"
-     EST) for a given calendar date, so a market's start time can be
-     serialized as a correct, DST-aware ISO-8601 timestamp regardless of
-     which side of a March/November transition it falls on. Uses noon UTC
-     of that calendar date -- comfortably inside the same Eastern calendar
-     day on either side of midnight, so it can never resolve to the wrong
-     day's offset near a transition. Returns null if Intl can't answer
-     (extremely old engines only; every call site treats null as "omit the
-     offset" rather than guessing). */
-  function getEasternOffsetForDate(dateObj) {
-    try {
-      var parts = new Intl.DateTimeFormat("en-US", {
-        timeZone: "America/New_York",
-        timeZoneName: "shortOffset"
-      }).formatToParts(dateObj);
-      var tzPart = parts.find((p) => {
-        return p.type === "timeZoneName";
-      });
-      var raw = tzPart ? tzPart.value : "";
-      var m = /GMT([+-])(\d{1,2})(?::?(\d{2}))?/.exec(raw);
-      if (!m) return null;
-      return m[1] + m[2].padStart(2, "0") + ":" + (m[3] || "00");
-    } catch {
-      return null;
-    }
-  }
-
-  function eventStartMs(evt) {
-    var date = String(evt.date);
-    var day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-    if (!day) return new Date(date).getTime();
-    var hour = 9;
-    var minute = 0;
-    var clock = labelStartClock(evt.dateLabel);
-    if (clock) {
-      hour = clock.hour;
-      minute = clock.minute;
-    }
-    var y = Number(day[1]);
-    var m = Number(day[2]);
-    var d = Number(day[3]);
-    var offset = getEasternOffsetForDate(new Date(Date.UTC(y, m - 1, d, 12)));
-    if (!offset) return new Date(y, m - 1, d, hour, minute, 0).getTime();
-    return new Date(
-      date +
-        "T" +
-        String(hour).padStart(2, "0") +
-        ":" +
-        String(minute).padStart(2, "0") +
-        ":00" +
-        offset
-    ).getTime();
-  }
+  /* Event clock helpers extracted to assets/js/event-clock.js (loaded on
+     index.html, shop.html, events.html, thank-you.html, and on demand in cart.js). */
+  var eventClock =
+    (typeof window !== "undefined" && window.YL_EVENT_CLOCK) ||
+    (cjsReq ? cjsReq("./event-clock.js") : null);
 
   /* ---------- Market countdown ticker (extracted to assets/js/countdown-ticker.js) ---------- */
   var countdownTicker = (function () {
@@ -6038,12 +5393,13 @@
       make = require("./countdown-ticker.js");
     }
     if (typeof make !== "function") return null;
+    var ec = eventClock || {};
     return make({
       _S,
       attrEsc,
       byId,
-      eventEndMs,
-      eventStartMs,
+      eventEndMs: ec.eventEndMs,
+      eventStartMs: ec.eventStartMs,
       rootAbsLink,
       todayInEastern,
       updateAnnouncementCrowding
@@ -6915,16 +6271,6 @@
     });
   })();
 
-  if (typeof window !== "undefined") {
-    window.__ylEventClock = {
-      safeUrl: safeUrl,
-      labelStartClock: labelStartClock,
-      labelEndClock: labelEndClock,
-      eventStartMs: eventStartMs,
-      eventEndMs: eventEndMs
-    };
-  }
-
   /* ---------- Node.js / Unit Test Export ---------- */
   if (typeof module !== "undefined" && module.exports) {
     var sfExport = getShopFilters();
@@ -6966,8 +6312,8 @@
       applyTheme: applyTheme,
       pickFeatured: pickFeatured,
       pickNextEvent: countdownTicker.pickNextEvent,
-      eventEndMs: eventEndMs,
-      labelStartClock: labelStartClock,
+      eventEndMs: eventClock ? eventClock.eventEndMs : null,
+      labelStartClock: eventClock ? eventClock.labelStartClock : null,
       toggleWish: toggleWish,
       isWished: isWished,
       generateShareWishlistUrl: wishlistDrawer ? wishlistDrawer.generateShareWishlistUrl : null,
@@ -6997,7 +6343,7 @@
       generateGoogleMapsDirUrl: eventsEngine.generateGoogleMapsDirUrl,
       generateAppleMapsDirUrl: eventsEngine.generateAppleMapsDirUrl,
       getEventStreetAddress: eventsEngine.getEventStreetAddress,
-      getEasternOffsetForDate: getEasternOffsetForDate,
+      getEasternOffsetForDate: eventClock ? eventClock.getEasternOffsetForDate : null,
       buildEventDateTimeISO: eventsEngine.buildEventDateTimeISO,
       buildEventJsonLdLocation: eventsEngine.buildEventJsonLdLocation,
       buildEventJsonLd: eventsEngine.buildEventJsonLd,
@@ -7063,11 +6409,11 @@
       matchVariantOption: pdpEngine.matchVariantOption,
       syncPdpVariantUrl: pdpEngine.syncPdpVariantUrl,
       initPdpVariantDeepLink: pdpEngine.initPdpVariantDeepLink,
-      sanitizeOrderRef: sanitizeOrderRef,
-      prefillContactOrderRef: prefillContactOrderRef,
-      normalizeContactTopic: normalizeContactTopic,
-      syncContactTopic: syncContactTopic,
-      getContactFallbackEmail: getContactFallbackEmail,
+      sanitizeOrderRef: contactForm ? contactForm.sanitizeOrderRef : null,
+      prefillContactOrderRef: contactForm ? contactForm.prefillContactOrderRef : null,
+      normalizeContactTopic: contactForm ? contactForm.normalizeContactTopic : null,
+      syncContactTopic: contactForm ? contactForm.syncContactTopic : null,
+      getContactFallbackEmail: contactForm ? contactForm.getContactFallbackEmail : null,
       getCompareIds: productCompare ? productCompare.getCompareIds : getCompareIds,
       toggleCompareId: productCompare ? productCompare.toggleCompareId : null,
       clearCompareIds: productCompare ? productCompare.clearCompareIds : null,

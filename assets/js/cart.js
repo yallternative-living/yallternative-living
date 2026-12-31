@@ -1631,7 +1631,8 @@
     if (existing) return Promise.resolve(existing);
     return Promise.all([
       loadModule("cart-drawer", "YL_CART_DRAWER"),
-      loadModule("cart-milestones", "YL_CART_MILESTONES").catch(() => null)
+      loadModule("cart-milestones", "YL_CART_MILESTONES").catch(() => {}),
+      loadModule("event-clock", "YL_EVENT_CLOCK").catch(() => {})
     ]).then((mods) => bindDrawer(mods[0]));
   };
   var isDrawerOpen = () => !!(drawerCtrl && drawerCtrl.isOpen());

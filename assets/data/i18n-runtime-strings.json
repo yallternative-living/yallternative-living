@@ -1585,7 +1585,7 @@
     {
       "key": "form.messageFailed",
       "text": "Could not send your message right now. Please email us directly at",
-      "source": "assets/js/main.js",
+      "source": "assets/js/contact-form.js",
       "verify": [
         "Could not send your message right now. Please email us directly at"
       ],
@@ -3340,7 +3340,7 @@
     {
       "key": "pdp.closeLightbox",
       "text": "Close lightbox",
-      "source": "assets/js/main.js",
+      "source": "assets/js/lightbox.js",
       "verify": [
         "Close lightbox"
       ]
@@ -3374,7 +3374,7 @@
     {
       "key": "pdp.nextImage",
       "text": "Next image",
-      "source": "assets/js/main.js",
+      "source": "assets/js/lightbox.js",
       "verify": [
         "Next image"
       ]
@@ -3400,7 +3400,7 @@
     {
       "key": "pdp.photoViewer",
       "text": "Product photo viewer",
-      "source": "assets/js/main.js",
+      "source": "assets/js/lightbox.js",
       "verify": [
         "Product photo viewer"
       ]
@@ -3408,7 +3408,7 @@
     {
       "key": "pdp.previousImage",
       "text": "Previous image",
-      "source": "assets/js/main.js",
+      "source": "assets/js/lightbox.js",
       "verify": [
         "Previous image"
       ]
@@ -5648,7 +5648,7 @@
     {
       "key": "tpl.photo",
       "text": "Photo",
-      "source": "assets/js/main.js",
+      "source": "assets/js/lightbox.js",
       "verify": [
         "tpl.photo"
       ],
@@ -5657,7 +5657,7 @@
     {
       "key": "tpl.photoNofM",
       "text": "Photo {n} of {total}",
-      "source": "assets/js/main.js",
+      "source": "assets/js/lightbox.js",
       "verify": [
         "tpl.photoNofM"
       ],
