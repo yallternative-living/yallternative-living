@@ -873,6 +873,156 @@ async function run() {
       }
       await page.close();
     }
+
+    /* ====================================== Stacked composite picker layout */
+    console.log("\n--- Stacked composite variant picker rows (desktop / tablet / mobile) ---");
+    for (const vp of [
+      { name: "desktop", width: 1366, height: 900, expectTouchTarget: false },
+      { name: "tablet", width: 768, height: 1024, expectTouchTarget: true },
+      { name: "mobile", width: 375, height: 812, expectTouchTarget: true }
+    ]) {
+      const page = await browser.newPage();
+      await page.setViewport({ width: vp.width, height: vp.height });
+      await page.goto(`${base}/shop.html`, { waitUntil: "networkidle2" });
+      await page.evaluate(() => {
+        try {
+          localStorage.clear();
+        } catch {
+          /* private mode */
+        }
+      });
+      await page.goto(`${base}/shop.html`, { waitUntil: "networkidle2" });
+      await page.waitForFunction(() => Boolean(window.YLCart), { timeout: 10000 });
+
+      const seededCount = await page.evaluate(() => {
+        const catalog = window.YL_PRODUCTS || {};
+        const products = catalog.products || [];
+        const boxCfg = (catalog.shop && catalog.shop.customBox) || {};
+        const eligibleCats = Array.isArray(boxCfg.eligibleCategories)
+          ? boxCfg.eligibleCategories
+          : [];
+        const minItems = Number(boxCfg.minItems) || 3;
+        const discountPct = Number(boxCfg.discountPercent) || 10;
+        const withMultiVariants = products.filter(
+          (p) =>
+            p &&
+            !p.comingSoon &&
+            p.inStock !== false &&
+            !(typeof p.stock === "number" && p.stock <= 0) &&
+            (!eligibleCats.length || eligibleCats.includes(p.category)) &&
+            p.variants &&
+            Array.isArray(p.variants.options) &&
+            p.variants.options.filter((o) => o && !o.soldOut).length >= 2
+        );
+        const chosen = withMultiVariants.slice(0, minItems);
+        if (!chosen.length) return 0;
+        const ids = chosen.map((p) => p.id);
+        const choices = {};
+        let subtotal = 0;
+        chosen.forEach((p) => {
+          const open = p.variants.options.filter((o) => o && !o.soldOut);
+          choices[p.id] = open[0].label;
+          subtotal += Number(p.price) || 0;
+        });
+        const boxPrice = Math.round(subtotal * (1 - discountPct / 100) * 100) / 100;
+        window.YLCart.addCustomBox({ productIds: ids, choices, price: boxPrice });
+        return chosen.length;
+      });
+      check(
+        `[${vp.name}] discovered live multi-variant products for stacked composite picker check`,
+        seededCount > 0,
+        `${seededCount} products`
+      );
+      await page.waitForSelector(".yl-cart-composite-row", { timeout: 5000 }).catch(() => {});
+      await sleep(250);
+
+      const layout = await page.evaluate(() => {
+        const drawer = document.querySelector(".yl-cart-drawer");
+        const rows = Array.from(document.querySelectorAll(".yl-cart-composite-row")).map((row) => {
+          const label = row.querySelector(".yl-cart-composite-label");
+          const wrap = row.querySelector(".yl-select-wrap");
+          const select = row.querySelector(".yl-cart-composite-select");
+          const rowRect = row.getBoundingClientRect();
+          const rowStyle = getComputedStyle(row);
+          const padL = parseFloat(rowStyle.paddingLeft) || 0;
+          const padR = parseFloat(rowStyle.paddingRight) || 0;
+          const borderL = parseFloat(rowStyle.borderLeftWidth) || 0;
+          const borderR = parseFloat(rowStyle.borderRightWidth) || 0;
+          const innerWidth = rowRect.width - padL - padR - borderL - borderR;
+          const labelRect = label ? label.getBoundingClientRect() : null;
+          const wrapRect = wrap ? wrap.getBoundingClientRect() : null;
+          const selectRect = select ? select.getBoundingClientRect() : null;
+          const labelStyle = label ? getComputedStyle(label) : null;
+          const selectStyle = select ? getComputedStyle(select) : null;
+          return {
+            text: label ? label.textContent.trim() : "",
+            flexDirection: rowStyle.flexDirection,
+            innerWidth,
+            labelScrollWidth: label ? label.scrollWidth : 0,
+            labelClientWidth: label ? label.clientWidth : 0,
+            labelWhiteSpace: labelStyle ? labelStyle.whiteSpace : "",
+            labelLeft: labelRect ? labelRect.left : 0,
+            labelBottom: labelRect ? labelRect.bottom : 0,
+            wrapWidth: wrapRect ? wrapRect.width : 0,
+            selectLeft: selectRect ? selectRect.left : 0,
+            selectTop: selectRect ? selectRect.top : 0,
+            selectWidth: selectRect ? selectRect.width : 0,
+            selectHeight: selectRect ? selectRect.height : 0,
+            selectTextAlign: selectStyle ? selectStyle.textAlign : ""
+          };
+        });
+        return {
+          drawerOverflow: drawer ? drawer.scrollWidth - drawer.clientWidth : -1,
+          rows
+        };
+      });
+
+      check(
+        `[${vp.name}] composite variant rows rendered in the cart drawer`,
+        layout.rows.length === seededCount && layout.rows.length > 0,
+        `${layout.rows.length} rows`
+      );
+      check(
+        `[${vp.name}] cart drawer has zero horizontal overflow`,
+        layout.drawerOverflow >= 0 && layout.drawerOverflow <= 1,
+        `overflow=${layout.drawerOverflow}px`
+      );
+      check(
+        `[${vp.name}] every composite row stacks vertically with zero label truncation`,
+        layout.rows.every(
+          (r) =>
+            r.flexDirection === "column" &&
+            r.labelWhiteSpace !== "nowrap" &&
+            r.labelScrollWidth <= r.labelClientWidth &&
+            r.selectTop >= r.labelBottom - 1
+        ),
+        JSON.stringify(layout.rows)
+      );
+      check(
+        `[${vp.name}] every composite select is full-width and left-aligned under its label`,
+        layout.rows.every(
+          (r) =>
+            r.selectTextAlign === "left" &&
+            Math.abs(r.selectLeft - r.labelLeft) <= 2 &&
+            Math.abs(r.wrapWidth - r.innerWidth) <= 2 &&
+            Math.abs(r.selectWidth - r.innerWidth) <= 2
+        ),
+        JSON.stringify(layout.rows)
+      );
+      if (vp.expectTouchTarget) {
+        check(
+          `[${vp.name}] every composite select meets >= 44x44px touch-target size`,
+          layout.rows.every((r) => r.selectWidth >= 44 && r.selectHeight >= 44),
+          JSON.stringify(
+            layout.rows.map((r) => ({
+              w: Math.round(r.selectWidth),
+              h: Math.round(r.selectHeight)
+            }))
+          )
+        );
+      }
+      await page.close();
+    }
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));
