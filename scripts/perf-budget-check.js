@@ -24,13 +24,14 @@ const ROOT = path.resolve(__dirname, "..");
 // Strict budgets (gzipped bytes after esbuild minification).
 // Set intentionally tight around current baselines so bloat triggers CI immediately.
 const BUDGETS_GZ_KB = {
-  "assets/css/styles.css": 22,
+  "assets/css/styles.css": 18.5,
   "assets/js/storefront-utils.js": 3.9,
   "assets/js/modules/a11y-focus-live.js": 3.6,
+  "assets/js/event-time-utils.js": 2.1,
   "assets/js/dispatch.js": 2.1,
   "assets/js/main.js": 37,
   "assets/js/cart.js": 16,
-  "assets/js/telemetry.js": 6,
+  "assets/js/telemetry.js": 4.2,
   "assets/js/products-data.js": 20
 };
 
@@ -46,6 +47,8 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/css/gift-card.css": 1.9,
   "assets/css/global-search.css": 3.5,
   "assets/css/journal.css": 3,
+  "assets/css/lightbox.css": 1.6,
+  "assets/css/medical-note.css": 0.5,
   "assets/css/orders.css": 5.4,
   "assets/css/pdp.css": 6.5,
   "assets/css/policy.css": 0.5,
@@ -65,6 +68,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/modules/a11y-forms.js": 1.3,
   "assets/js/cart-milestones.js": 2,
   "assets/js/products-details-data.js": 2.5,
+  "assets/js/events-data.js": 3.5,
   "assets/js/search-data.js": 22,
   "assets/js/webmcp-tools.js": 6,
   "assets/js/shop-tools.js": 4.6,
@@ -98,7 +102,10 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/wishlist-drawer.js": 6.4,
   "assets/js/shop-bundles.js": 4,
   "assets/js/countdown-ticker.js": 2.8,
-  "assets/js/ugc-feed.js": 2.6
+  "assets/js/ugc-feed.js": 2.6,
+  "assets/js/lightbox.js": 2.7,
+  "assets/js/contact-form.js": 1.8,
+  "assets/js/turnstile-loader.js": 2.2
 };
 
 async function measureAsset(rel) {

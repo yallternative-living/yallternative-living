@@ -672,7 +672,7 @@
   var checkGiftCardBalance = (code) => {
     var mod = getCheckoutMod();
     if (mod) return mod.checkGiftCardBalance(code);
-    return loadModule("cart-checkout", "YL_CART_CHECKOUT").then(
+    return loadCheckout().then(
       (co) => co.checkGiftCardBalance(code),
       () =>
         Promise.reject(
@@ -871,7 +871,7 @@
     var mod = getCheckoutMod();
     return mod
       ? run(mod)
-      : loadModule("cart-checkout", "YL_CART_CHECKOUT").then(run, () => {
+      : loadCheckout().then(run, () => {
           throw err("Codes can't be checked right now.", "unavailable");
         });
   };
@@ -1100,7 +1100,7 @@
   }
 
   var upcomingPickupEvents = () => {
-    var list = isArr(root.YL_EVENTS?.upcoming) ? root.YL_EVENTS.upcoming : [];
+    var list = calendarUpcoming() || [];
     if (!list.length) return [];
     var today = todayInEasternCart();
     return list.filter((evt) => {
@@ -1371,8 +1371,13 @@
     state.pickupMarket = lsGet(PICKUP_MARKET_KEY) || "";
     state.freeGiftId = lsGet(FREE_GIFT_ID_KEY) || "";
     state.declineFreeGift = lsGet(DECLINE_FREE_GIFT_KEY) === "true";
+    validatePickupState();
+    if (dropped > 0 || state.loadNotice) save();
+  };
+
+  var validatePickupState = () => {
     var upcoming = upcomingPickupEvents();
-    if (isArr(root.YL_EVENTS?.upcoming) && !upcoming.length) {
+    if (calendarUpcoming() && !upcoming.length) {
       state.isPickup = false;
       state.pickupMarket = "";
     } else if (
@@ -1382,8 +1387,17 @@
     ) {
       state.pickupMarket = "";
     }
-    if (dropped > 0 || state.loadNotice) save();
   };
+
+  var ensureEventsLoaded = () =>
+    calendarUpcoming()
+      ? Promise.resolve(root.YL_EVENTS)
+      : loadModule("events-data", "YL_EVENTS", { v: "2.0", script: 1 })
+          .then((ev) => {
+            validatePickupState();
+            return ev;
+          })
+          .catch(() => null);
 
   var isQuotaError = (err) =>
     !!err &&
@@ -1573,11 +1587,16 @@
   };
   var loadCartDrawer = () => {
     var existing = getDrawer();
-    if (existing) return Promise.resolve(existing);
+    if (existing) {
+      return calendarUpcoming()
+        ? Promise.resolve(existing)
+        : ensureEventsLoaded().then(() => existing);
+    }
     return Promise.all([
       loadModule("cart-drawer", "YL_CART_DRAWER"),
       loadModule("modules/a11y-drawer", "YL_A11yDrawer"),
-      loadModule("cart-milestones", "YL_CART_MILESTONES").catch(() => null)
+      loadModule("cart-milestones", "YL_CART_MILESTONES").catch(() => null),
+      ensureEventsLoaded()
     ]).then((mods) => bindDrawer(mods[0]));
   };
   var isDrawerOpen = () => !!(drawerCtrl && drawerCtrl.isOpen());
@@ -1614,8 +1633,6 @@
       el = document.createElement("div");
       el.id = "yl-lazy-load-alert";
       el.setAttribute("role", "alert");
-      el.style.cssText =
-        "position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:9999;background:var(--ink-2,#1c1612);color:var(--paper,#fffaf0);border:1px solid var(--error,#ff9b9b);padding:10px 16px;border-radius:8px;max-width:min(92vw,420px);font-size:0.9rem;box-shadow:0 8px 24px rgba(0,0,0,.35);";
       document.body.appendChild(el);
     }
     el.textContent = msg;
@@ -2135,11 +2152,14 @@
     }));
   };
 
-  var loadModule = (name, globalName) => {
-    var css = !/^(?:shared-cart|checkout-utils|modules\/)/.test(name) ? ensureCartCss() : null;
-    var p = utils.loadModule(name, globalName);
+  var loadModule = (name, globalName, opts) => {
+    var css = !/^(?:shared-cart|checkout-utils|events-data|modules\/)/.test(name)
+      ? ensureCartCss()
+      : null;
+    var p = utils.loadModule(name, globalName, opts);
     return css ? Promise.all([p, css]).then((r) => r[0]) : p;
   };
+  var loadCheckout = () => loadModule("cart-checkout", "YL_CART_CHECKOUT");
 
   var lastExpressCtx = null;
 
@@ -2202,7 +2222,7 @@
     ) {
       return;
     }
-    loadModule("cart-checkout", "YL_CART_CHECKOUT")
+    loadCheckout()
       .then((co) => co.syncCartExpressCheckout(checkoutCtx()))
       .catch(() => {});
   };
@@ -2213,24 +2233,28 @@
     }
     var mod = getCheckoutMod();
     if (mod) return mod.initPdpExpressCheckout(checkoutCtx());
-    loadModule("cart-checkout", "YL_CART_CHECKOUT")
+    loadCheckout()
       .then((co) => co.initPdpExpressCheckout(checkoutCtx()))
       .catch(() => {});
   };
 
   var checkout = () => {
     if (!state.items.length || checkoutInFlight || checkoutPhase === "redirecting") return;
+    var needEvents = state.isPickup && !calendarUpcoming();
     var mod = getCheckoutMod();
-    if (mod) return mod.checkout(checkoutCtx());
+    if (mod && !needEvents) return mod.checkout(checkoutCtx());
     checkoutInFlight = true;
     checkoutPhase = "starting";
     syncCheckoutButton();
     clearCheckoutError();
-    loadModule("cart-checkout", "YL_CART_CHECKOUT").then(
-      (co) => {
+    Promise.all([
+      mod ? Promise.resolve(mod) : loadCheckout(),
+      needEvents ? ensureEventsLoaded() : null
+    ]).then(
+      (res) => {
         checkoutInFlight = false;
         checkoutPhase = "";
-        co.checkout(checkoutCtx());
+        res[0].checkout(checkoutCtx());
       },
       () => {
         checkoutInFlight = false;
@@ -2607,7 +2631,7 @@
     var mod = getCheckoutMod();
     if (mod) return mod.buyNow(checkoutCtx(), itemOrBtn, btnEl);
     checkoutInFlight = true;
-    return loadModule("cart-checkout", "YL_CART_CHECKOUT").then(
+    return loadCheckout().then(
       (co) => {
         checkoutInFlight = false;
         return co.buyNow(checkoutCtx(), itemOrBtn, btnEl);
@@ -2629,6 +2653,9 @@
     initialized = true;
     load();
     updateBadges();
+    if (state.isPickup && !calendarUpcoming()) {
+      ensureEventsLoaded().then(() => isDrawerOpen() && render());
+    }
     /* A code restored from storage is re-checked once when its last check
        is older than PROMO_RECHECK_MS: it may have expired or been used up
        overnight, and until the cart changes nothing else would ask. Not on
@@ -2668,13 +2695,18 @@
          with the raw text as the "market": a past event's card, or a typed
          URL, showed $0 shipping in the drawer and then the Worker -- which
          only honours upcoming markets -- charged shipping at Stripe. */
-      var matchedPickup =
-        market && siteCfg.enableLocalPickup !== false ? resolvePickupMarket(market) : null;
-      if (matchedPickup) {
-        state.isPickup = true;
-        state.pickupMarket = matchedPickup;
-        save();
-        render();
+      var applyUrlPickup = () => {
+        var matchedPickup = resolvePickupMarket(market);
+        if (matchedPickup) {
+          state.isPickup = true;
+          state.pickupMarket = matchedPickup;
+          save();
+          render();
+        }
+      };
+      if (market && siteCfg.enableLocalPickup !== false) {
+        if (calendarUpcoming()) applyUrlPickup();
+        else ensureEventsLoaded().then(applyUrlPickup);
       }
     }
 
@@ -2950,7 +2982,7 @@
     openEmbeddedCheckout: (clientSecret, fallbackUrl) => {
       var mod = getCheckoutMod();
       if (mod) return mod.openEmbeddedCheckout(checkoutCtx(), clientSecret, fallbackUrl);
-      return loadModule("cart-checkout", "YL_CART_CHECKOUT").then((co) =>
+      return loadCheckout().then((co) =>
         co.openEmbeddedCheckout(checkoutCtx(), clientSecret, fallbackUrl)
       );
     },

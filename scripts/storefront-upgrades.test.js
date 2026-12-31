@@ -821,6 +821,139 @@ async function run() {
     }
   );
 
+  await checkAsync(
+    "Turnstile lazy facade loads turnstile-loader.js on demand via loadModule or script fallback and fails open",
+    async () => {
+      const telemetryPath = require.resolve(path.join(ROOT, "assets/js/telemetry.js"));
+      const loaderMod = require(path.join(ROOT, "assets/js/turnstile-loader.js"));
+      const prevTurnstileLoader = mockWindow.YL_TURNSTILE_LOADER;
+      const prevSiteKey = mockWindow.YL_CONTENT?.site?.turnstileSiteKey;
+      delete mockWindow.YL_TURNSTILE_LOADER;
+      if (mockWindow.YL_CONTENT?.site) delete mockWindow.YL_CONTENT.site.turnstileSiteKey;
+      try {
+        // 1. Via YL_UTILS.loadModule: zero loads before interaction, loads once on focusin
+        delete require.cache[telemetryPath];
+        const lazyTel = require(telemetryPath);
+        const loadCalls = [];
+        const cfScripts = [];
+        let focusHandler = null;
+        const formEl = createEl("form");
+        formEl.className = "contact-form";
+        const inputEl = createEl("input");
+        inputEl.closest = (sel) => (sel.includes(".contact-form") ? formEl : null);
+        const localHead = createEl("head");
+        const lazyWin = {
+          YL_CONTENT: { site: { turnstileSiteKey: "0x4AAAAAAA_lazy_key" } },
+          YL_UTILS: {
+            loadModule: (name, globalName) => {
+              loadCalls.push({ name, globalName });
+              lazyWin[globalName] = loaderMod;
+              return Promise.resolve(loaderMod);
+            }
+          },
+          turnstile: {
+            render: () => "wid_lazy_1",
+            getResponse: (id) => (id === "wid_lazy_1" ? "tok_lazy_ok" : ""),
+            reset: () => {}
+          }
+        };
+        const lazyDoc = {
+          head: localHead,
+          addEventListener: (t, fn) => {
+            if (t === "focusin") focusHandler = fn;
+          },
+          querySelector: () => null,
+          createElement: (tag) => {
+            const el = createEl(tag);
+            if (tag === "script") cfScripts.push(el);
+            return el;
+          }
+        };
+
+        const res = lazyTel.initTurnstileLoader({ window: lazyWin, document: lazyDoc, lazy: true });
+        assert.strictEqual(res.active, true);
+        assert.strictEqual(loadCalls.length, 0, "no lazy module load before user interaction");
+        assert.strictEqual(cfScripts.length, 0, "no Cloudflare script before user interaction");
+
+        focusHandler({ target: inputEl });
+        await new Promise((r) => setTimeout(r, 10));
+        assert.strictEqual(loadCalls.length, 1, "turnstile-loader requested once on focusin");
+        assert.deepStrictEqual(loadCalls[0], {
+          name: "turnstile-loader",
+          globalName: "YL_TURNSTILE_LOADER"
+        });
+        assert.strictEqual(formEl.getAttribute("data-yl-turnstile-widget-id"), "wid_lazy_1");
+        assert.strictEqual(await lazyTel.waitForTurnstileToken(formEl, 500), "tok_lazy_ok");
+
+        // 2. Fail-open when loadModule rejects
+        delete require.cache[telemetryPath];
+        const failTel = require(telemetryPath);
+        const failWin = {
+          YL_CONTENT: { site: { turnstileSiteKey: "0x4AAAAAAA_fail_key" } },
+          YL_UTILS: {
+            loadModule: () => Promise.reject(new Error("offline"))
+          }
+        };
+        const failDoc = {
+          head: createEl("head"),
+          addEventListener: () => {},
+          querySelector: () => null,
+          createElement: (t) => createEl(t)
+        };
+        failTel.initTurnstileLoader({ window: failWin, document: failDoc, lazy: true });
+        const failForm = createEl("form");
+        failForm.className = "contact-form";
+        assert.strictEqual(
+          await failTel.waitForTurnstileToken(failForm, 500),
+          "",
+          "waitForTurnstileToken resolves empty string when turnstile-loader fails to load"
+        );
+
+        // 3. Script-tag fallback when YL_UTILS is absent
+        delete require.cache[telemetryPath];
+        const fallbackTel = require(telemetryPath);
+        const injected = [];
+        const fbWin = {
+          YL_CONTENT: { site: { turnstileSiteKey: "0x4AAAAAAA_fb_key" } },
+          turnstile: {
+            render: () => "wid_fb_1",
+            getResponse: () => "tok_fb_1",
+            reset: () => {}
+          }
+        };
+        const fbDoc = {
+          head: {
+            appendChild: (s) => {
+              injected.push(s);
+              fbWin.YL_TURNSTILE_LOADER = loaderMod;
+              if (typeof s.onload === "function") s.onload();
+            }
+          },
+          addEventListener: () => {},
+          querySelector: () => null,
+          createElement: (t) => createEl(t)
+        };
+        fallbackTel.initTurnstileLoader({ window: fbWin, document: fbDoc, lazy: true });
+        const fbForm = createEl("form");
+        fbForm.className = "contact-form";
+        const fbTok = await fallbackTel.waitForTurnstileToken(fbForm, 1000);
+        assert.strictEqual(injected.length, 1, "script fallback injects turnstile-loader.js once");
+        assert.strictEqual(injected[0].src, "/assets/js/turnstile-loader.js");
+        assert.strictEqual(fbTok, "tok_fb_1");
+
+        // Restore cached telemetry module for any later tests
+        delete require.cache[telemetryPath];
+      } finally {
+        if (prevTurnstileLoader === undefined) delete mockWindow.YL_TURNSTILE_LOADER;
+        else mockWindow.YL_TURNSTILE_LOADER = prevTurnstileLoader;
+        if (mockWindow.YL_CONTENT?.site) {
+          if (prevSiteKey === undefined) delete mockWindow.YL_CONTENT.site.turnstileSiteKey;
+          else mockWindow.YL_CONTENT.site.turnstileSiteKey = prevSiteKey;
+        }
+      }
+    }
+  );
+
   // =========================================================================
   // 2. webmcp-tools.js
   // =========================================================================

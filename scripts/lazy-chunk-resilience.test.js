@@ -30,6 +30,10 @@ const FIXTURE_CONTENT = JSON.parse(
 );
 
 const UTILS_SRC = fs.readFileSync(path.join(ROOT, "assets/js/storefront-utils.js"), "utf8");
+const EVENT_TIME_UTILS_SRC = fs.readFileSync(
+  path.join(ROOT, "assets/js/event-time-utils.js"),
+  "utf8"
+);
 const CART_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart.js"), "utf8");
 const CART_CHECKOUT_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart-checkout.js"), "utf8");
 const CHECKOUT_UTILS_SRC = fs.readFileSync(path.join(ROOT, "assets/js/checkout-utils.js"), "utf8");
@@ -473,6 +477,7 @@ function createBrowserSandbox(opts = {}) {
 
   const ctx = vm.createContext(sandbox);
   vm.runInContext(UTILS_SRC, ctx, { filename: "storefront-utils.js" });
+  vm.runInContext(EVENT_TIME_UTILS_SRC, ctx, { filename: "event-time-utils.js" });
 
   return {
     ctx,
@@ -661,6 +666,11 @@ async function run() {
         }
         if (scriptEl.src.includes("cart-milestones.js")) {
           scriptEl.dispatchEvent("error");
+          return;
+        }
+        if (scriptEl.src.includes("events-data.js")) {
+          ctx.YL_EVENTS = { upcoming: [], past: [] };
+          scriptEl.dispatchEvent("load");
         }
       }
     });
@@ -732,6 +742,11 @@ async function run() {
           ctx.YL_CART_MILESTONES = {
             getShippingMilestones: () => [{ threshold: 40, reward: "Free Shipping", icon: "truck" }]
           };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("events-data.js")) {
+          ctx.YL_EVENTS = { upcoming: [], past: [] };
           scriptEl.dispatchEvent("load");
         }
       }
@@ -987,6 +1002,11 @@ async function run() {
             getShippingMilestones: () => [{ threshold: 40, reward: "Free Shipping", icon: "truck" }]
           };
           scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("events-data.js")) {
+          ctx.YL_EVENTS = { upcoming: [], past: [] };
+          scriptEl.dispatchEvent("load");
         }
       }
     });
@@ -1052,6 +1072,121 @@ async function run() {
       assert.strictEqual(checkoutAttempts, 1, "checkout() must attempt loading checkout-utils.js");
       assert.strictEqual(settled, true, "checkout() must settle on checkout-utils.js failure");
       assert.strictEqual(shownError, "Checkout unavailable");
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  await test("openLightbox shows #yl-lazy-load-alert when lightbox.js fails, retries cleanly, and does not reopen after close", async () => {
+    let lbAttempts = 0;
+    let openCalls = 0;
+    let capturedOnClose = null;
+    const env = createBrowserSandbox({
+      readyState: "loading",
+      onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("lightbox.js")) {
+          lbAttempts++;
+          if (lbAttempts === 1) {
+            scriptEl.dispatchEvent("error");
+            return;
+          }
+          ctx.YL_LIGHTBOX = (deps) => {
+            capturedOnClose = deps.onClose;
+            return {
+              open: () => {
+                openCalls++;
+              }
+            };
+          };
+          scriptEl.dispatchEvent("load");
+        }
+      }
+    });
+
+    try {
+      vm.runInContext(MAIN_SRC, env.ctx, { filename: "main.js" });
+
+      env.window.openLightbox(["/assets/img/a.jpg"], "/assets/img/a.jpg");
+      await flushMicrotasks();
+
+      const alertEl = env.document.getElementById("yl-lazy-load-alert");
+      assert.ok(alertEl, "lightbox.js failure must render #yl-lazy-load-alert");
+      assert.strictEqual(openCalls, 0);
+
+      env.window.openLightbox(["/assets/img/a.jpg"], "/assets/img/a.jpg");
+      await flushMicrotasks();
+
+      assert.strictEqual(lbAttempts, 2, "lightbox.js must retry cleanly");
+      assert.strictEqual(openCalls, 1, "lightbox must open on retry");
+      assert.strictEqual(typeof capturedOnClose, "function", "lightbox receives onClose hook");
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  await test("ensureSearchIndexLoaded retries events-data.js and refreshes search-data.js after transient events-data failure", async () => {
+    let eventsAttempts = 0;
+    let searchAttempts = 0;
+    const env = createBrowserSandbox({
+      readyState: "loading",
+      onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("events-data.js")) {
+          eventsAttempts++;
+          if (eventsAttempts === 1) {
+            scriptEl.dispatchEvent("error");
+            return;
+          }
+          ctx.YL_EVENTS = { upcoming: [{ id: "ev1", name: "Landrum Market" }], past: [] };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("search-data.js")) {
+          searchAttempts++;
+          ctx.YL_SEARCH_INDEX = {
+            products: [],
+            events: ctx.YL_EVENTS ? ctx.YL_EVENTS.upcoming : [],
+            faq: [],
+            synonyms: {}
+          };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("medical-query-router.js")) {
+          ctx.YL_MEDICAL_QUERY_ROUTER = { match: () => null };
+          scriptEl.dispatchEvent("load");
+        }
+      }
+    });
+
+    try {
+      let capturedEnsureSearch = null;
+      env.window.YL_GLOBAL_SEARCH = (shared) => {
+        capturedEnsureSearch = shared.ensureSearchIndexLoaded;
+        return {
+          initGlobalSearchModal: () => {},
+          openModal: () => {},
+          onIndexLoaded: () => {}
+        };
+      };
+      vm.runInContext(MAIN_SRC, env.ctx, { filename: "main.js" });
+      const modal = env.document.createElement("dialog");
+      modal.id = "global-search-modal";
+      const trigger = env.document.createElement("button");
+      trigger.id = "globalSearchTrigger";
+      env.document.body.appendChild(modal);
+      env.document.body.appendChild(trigger);
+
+      env.document.dispatchEvent({ type: "click", target: trigger });
+      await flushMicrotasks();
+      assert.strictEqual(eventsAttempts, 1);
+      assert.strictEqual(searchAttempts, 1);
+      assert.strictEqual(env.window.YL_SEARCH_INDEX.events.length, 0);
+      assert.strictEqual(typeof capturedEnsureSearch, "function");
+
+      await capturedEnsureSearch();
+      assert.strictEqual(eventsAttempts, 2, "retry must reload events-data.js");
+      assert.strictEqual(searchAttempts, 2, "retry must reload search-data.js with events");
+      assert.strictEqual(env.window.YL_SEARCH_INDEX.events.length, 1);
     } finally {
       env.cleanup();
     }

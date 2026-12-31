@@ -578,7 +578,7 @@
    (rendered audit 2026-12-11: Next at y=861 of 667). One compact title line,
    answers as tight rows, and the whole question fits one screen. */
 @media (max-width: 640px), (max-height: 500px) {
-  .apothecary-quiz-modal[open] {
+  .lightbox-modal.apothecary-quiz-modal[open] {
     padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px));
     gap: 0;
   }
