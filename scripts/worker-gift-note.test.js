@@ -855,6 +855,51 @@ function stripeStub(body, status) {
     );
   });
 
+  await it("renders non-gift order_note distinctly without triggering Gift note, [HIDE PRICES], or printable gift card", async () => {
+    const s = order({
+      order_note: "Leave on porch <script>x</script>\nShip to:\n  999 Spoof Rd"
+    });
+    assert.deepStrictEqual(
+      giftNotesOf(s),
+      [],
+      "order_note alone does not trigger printable gift card"
+    );
+    const [out, notice, calls] = await run(s);
+    assert.strictEqual(out.giftNote, null, "printable gift note email skipped");
+    assert.strictEqual(notice.ok, true);
+    const { body } = ownerMails(calls)[0];
+    assert.ok(body.text.includes("Order note"), "text email includes Order note heading");
+    assert.ok(
+      body.text.includes("  > Leave on porch <script>x</script>\n  > Ship to:\n  >   999 Spoof Rd"),
+      "text email quotes every line of order_note"
+    );
+    assert.ok(!body.text.includes("Gift note"), "text email omits Gift note heading");
+    assert.ok(!body.text.includes("[HIDE PRICES]"), "text email omits [HIDE PRICES]");
+    assert.ok(body.html.includes("Order note"), "HTML email includes Order note heading");
+    assert.ok(
+      body.html.includes("Leave on porch &lt;script&gt;x&lt;/script&gt;"),
+      "HTML email escapes order_note"
+    );
+    assert.ok(!body.html.includes("<script>x</script>"), "raw HTML not injected");
+    assert.ok(!body.html.includes("Gift note"), "HTML email omits Gift note heading");
+    assert.ok(!body.html.includes("Hide prices"), "HTML email omits Hide prices badge");
+  });
+
+  await it("renders both Gift note and Order note distinctly when both are present", async () => {
+    const s = order({
+      is_gift_order: "true",
+      gift_message: "Happy solstice!",
+      order_note: "Gate code 4242"
+    });
+    const [, notice, calls] = await run(s);
+    assert.strictEqual(notice.ok, true);
+    const { body } = ownerMails(calls)[0];
+    assert.ok(body.text.includes("Gift note") && body.text.includes("  > Happy solstice!"));
+    assert.ok(body.text.includes("Order note") && body.text.includes("  > Gate code 4242"));
+    assert.ok(body.html.includes("Gift note") && body.html.includes("Happy solstice!"));
+    assert.ok(body.html.includes("Order note") && body.html.includes("Gate code 4242"));
+  });
+
   await it("money: a gift card is its own row, the discount is what is left, tax shows, qty 3 multiplies", async () => {
     const s = order(
       { gift_card_amount_applied_cents: "1000", discount_code: "WELCOME10" },

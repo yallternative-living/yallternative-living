@@ -1092,6 +1092,12 @@ a.pdp-ritual-item-name:focus-visible {
   text-decoration: line-through;
 }
 
+.pdp-unit-price {
+  font-size: var(--font-size-micro-mobile);
+  font-weight: 500;
+  color: var(--paper-dim);
+}
+
 .pdp-volume-deal {
   margin: 0;
   font-size: 0.9rem;

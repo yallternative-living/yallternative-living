@@ -6372,9 +6372,10 @@ assert(
       storage.set("yl_cart_pickup_market", marketLabel);
       storage.set("yl_is_gift_order", "true");
       storage.set("yl_gift_message", "Happy birthday!");
+      storage.set("yl_order_note", "Leave on side porch");
       YLCart.init({ force: true });
 
-      // 1) Buy Now omits cart pickup and gift flags by default
+      // 1) Buy Now omits cart pickup, gift, and order note flags by default
       await YLCart.buyNow({
         id: "salve-ok",
         name: "Salve OK",
@@ -6389,6 +6390,8 @@ assert(
       eq(buyNowBody?.is_gift_order, undefined, "Buy Now omits cart is_gift_order");
       eq(buyNowBody?.giftMessage, undefined, "Buy Now omits cart giftMessage");
       eq(buyNowBody?.gift_message, undefined, "Buy Now omits cart gift_message");
+      eq(buyNowBody?.orderNote, undefined, "Buy Now omits cart orderNote");
+      eq(buyNowBody?.order_note, undefined, "Buy Now omits cart order_note");
 
       // 2) Direct buildBuyNowPayload still accepts explicit option overrides
       const explicitPayload = YLCart.buildBuyNowPayload(
@@ -6426,6 +6429,8 @@ assert(
       eq(cartBody?.pickupMarket, marketLabel, "Cart drawer checkout sends pickupMarket");
       eq(cartBody?.isGiftOrder, true, "Cart drawer checkout sends isGiftOrder");
       eq(cartBody?.giftMessage, "Happy birthday!", "Cart drawer checkout sends giftMessage");
+      eq(cartBody?.orderNote, "Leave on side porch", "Cart drawer checkout sends orderNote");
+      eq(cartBody?.order_note, "Leave on side porch", "Cart drawer checkout sends order_note");
 
       // 4) Removing a non-final item preserves pickup and gift flags
       const fireDrawerClick = (action, key) => {
@@ -6446,6 +6451,11 @@ assert(
       eq(YLCart.items().length, 1, "one item remains after removing first of two");
       eq(storage.get("yl_cart_is_pickup"), "true", "pickup flag preserved while cart has items");
       eq(storage.get("yl_is_gift_order"), "true", "gift flag preserved while cart has items");
+      eq(
+        storage.get("yl_order_note"),
+        "Leave on side porch",
+        "order note preserved while cart has items"
+      );
 
       // 5) Removing the final item clears pickup and gift flags from localStorage and memory
       fireDrawerClick("remove", require("../assets/js/cart.js").lineKey(YLCart.items()[0]));
@@ -6462,6 +6472,30 @@ assert(
       );
       eq(storage.get("yl_is_gift_order"), undefined, "removing last item clears yl_is_gift_order");
       eq(storage.get("yl_gift_message"), undefined, "removing last item clears yl_gift_message");
+      eq(storage.get("yl_order_note"), undefined, "removing last item clears yl_order_note");
+
+      // 5b) en/es locale parity for collapsible order note keys
+      const enLoc = JSON.parse(
+        fs.readFileSync(path.join(__dirname, "..", "assets/data/locales/en.json"), "utf8")
+      );
+      const esLoc = JSON.parse(
+        fs.readFileSync(path.join(__dirname, "..", "assets/data/locales/es.json"), "utf8")
+      );
+      [
+        "cart.optOrderNote",
+        "cart.orderNoteToggle",
+        "cart.orderNoteLabel",
+        "cart.orderNotePlaceholder"
+      ].forEach((k) => {
+        assert(
+          typeof enLoc.phrases[k] === "string" && enLoc.phrases[k].trim().length > 0,
+          "en.json defines " + k
+        );
+        assert(
+          typeof esLoc.phrases[k] === "string" && esLoc.phrases[k].trim().length > 0,
+          "es.json defines " + k
+        );
+      });
 
       // 6) ?pickup= URL activation still works on an empty cart
       mockWindow.location = {

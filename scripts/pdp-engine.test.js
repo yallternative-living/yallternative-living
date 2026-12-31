@@ -1389,5 +1389,176 @@ withPdpEnv(
   }
 );
 
+/* ============================================================================
+ * 11. Unit pricing helper (product-card-utils.js) & PDP #pdpUnitPrice sync
+ * ============================================================================ */
+(() => {
+  const cardUtils = require("../assets/js/product-card-utils.js");
+  assert(
+    typeof cardUtils.getUnitPricing === "function",
+    "product-card-utils exports getUnitPricing"
+  );
+
+  // 1. Ounce & soak pack parsing, rounding, and savings math across all 6 multi-size consumables
+  const salveOpts = [
+    { label: "2 oz", priceDelta: 0 },
+    { label: "1 oz", priceDelta: -6 }
+  ];
+  const salve2 = cardUtils.getUnitPricing("2 oz", 20, salveOpts, 20);
+  eq(salve2.count, 2, "frankincense-salve 2 oz count");
+  eq(salve2.unit, "oz", "frankincense-salve 2 oz unit");
+  eq(salve2.perUnit.toFixed(2), "10.00", "frankincense-salve 2 oz perUnit");
+  eq(salve2.savingsPct, 29, "frankincense-salve 2 oz saves 29% vs 1 oz");
+  const salve1 = cardUtils.getUnitPricing("1 oz", 14, salveOpts, 20);
+  eq(salve1.perUnit.toFixed(2), "14.00", "frankincense-salve 1 oz perUnit");
+  eq(salve1.savingsPct, 0, "frankincense-salve 1 oz baseline has 0% savings");
+
+  const sheaOpts = [
+    { label: "4 oz", priceDelta: 0 },
+    { label: "8 oz", priceDelta: 5 }
+  ];
+  const shea8 = cardUtils.getUnitPricing("8 oz", 23, sheaOpts, 18);
+  eq(shea8.perUnit.toFixed(2), "2.88", "shea-butter 8 oz rounds $2.875 to $2.88/oz");
+  eq(shea8.savingsPct, 36, "shea-butter 8 oz saves 36% vs 4 oz");
+
+  const soakOpts = [
+    { label: "10 oz", priceDelta: 0 },
+    { label: "24 oz", priceDelta: 8 }
+  ];
+  const soak24 = cardUtils.getUnitPricing("24 oz", 18, soakOpts, 10);
+  eq(soak24.perUnit.toFixed(2), "0.75", "epsom soak 24 oz is $0.75/oz");
+  eq(soak24.savingsPct, 25, "epsom soak 24 oz saves 25% vs 10 oz");
+
+  const sprayOpts = [
+    { label: "2 oz", priceDelta: 0 },
+    { label: "4 oz", priceDelta: 8 }
+  ];
+  const spray4 = cardUtils.getUnitPricing("4 oz", 22, sprayOpts, 14);
+  eq(spray4.perUnit.toFixed(2), "5.50", "cleansing-spray 4 oz is $5.50/oz");
+  eq(spray4.savingsPct, 21, "cleansing-spray 4 oz saves 21% vs 2 oz");
+
+  const teaOpts = [
+    { label: "Single Soak", priceDelta: 0 },
+    { label: "3-Pack", priceDelta: 12 }
+  ];
+  const tea1 = cardUtils.getUnitPricing("Single Soak", 12, teaOpts, 12);
+  eq(tea1.count, 1, "bath-tea Single Soak count=1");
+  eq(tea1.unit, "soak", "bath-tea Single Soak unit=soak");
+  eq(tea1.perUnit.toFixed(2), "12.00", "bath-tea Single Soak is $12.00/soak");
+  eq(tea1.savingsPct, 0, "bath-tea Single Soak baseline has 0% savings");
+  const tea3 = cardUtils.getUnitPricing("3-Pack", 24, teaOpts, 12);
+  eq(tea3.count, 3, "bath-tea 3-Pack count=3");
+  eq(tea3.unit, "soak", "bath-tea 3-Pack unit=soak");
+  eq(tea3.perUnit.toFixed(2), "8.00", "bath-tea 3-Pack is $8.00/soak");
+  eq(tea3.savingsPct, 33, "bath-tea 3-Pack saves 33% vs Single Soak");
+
+  // Non-soak N-Pack must NOT print "per soak" / "por baño"
+  const nonSoakPackOpts = [
+    { label: "Single", priceDelta: 0 },
+    { label: "2-Pack", priceDelta: 8 }
+  ];
+  const nonSoak2 = cardUtils.getUnitPricing("2-Pack", 18, nonSoakPackOpts, 10);
+  eq(nonSoak2.count, 2, "non-soak 2-Pack count=2");
+  eq(nonSoak2.unit, "each", "non-soak 2-Pack unit=each (not soak)");
+  eq(nonSoak2.perUnit.toFixed(2), "9.00", "non-soak 2-Pack is $9.00 each");
+  const nonSoakStandalone = cardUtils.getUnitPricing("2-Pack", 18);
+  eq(nonSoakStandalone.unit, "each", "standalone 2-Pack without soak context uses unit=each");
+
+  // 2. Sold-out smaller size must NOT act as savings baseline
+  const soldOutBaseOpts = [
+    { label: "1 oz", priceDelta: -6, soldOut: true },
+    { label: "2 oz", priceDelta: 0 }
+  ];
+  const salve2NoBase = cardUtils.getUnitPricing("2 oz", 20, soldOutBaseOpts, 20);
+  eq(salve2NoBase.savingsPct, 0, "sold-out 1 oz option is excluded as savings baseline for 2 oz");
+
+  // 3. Non-consumables and invalid inputs return null
+  [
+    "S",
+    "M",
+    "L",
+    "XL",
+    "1X",
+    "Seduction",
+    "Black Lava & Pink Himalayan Salt",
+    "Preset $10",
+    ""
+  ].forEach((lbl) => {
+    eq(cardUtils.getUnitPricing(lbl, 20), null, `non-consumable "${lbl}" returns null`);
+  });
+  eq(cardUtils.getUnitPricing("2 oz", 0), null, "zero price returns null");
+  eq(cardUtils.getUnitPricing("2 oz", -5), null, "negative price returns null");
+
+  // 4. updatePdpVariantDom updates #pdpUnitPrice on variant change (EN and ES)
+  withPdpEnv(
+    {
+      lang: "en",
+      html: `
+        <div class="pdp-details">
+          <div class="pdp-price-row">
+            <span class="price pdp-price">$<span class="pdp-price-value">20</span></span>
+            <span class="pdp-unit-price" id="pdpUnitPrice">$10.00 per oz</span>
+          </div>
+          <fieldset class="pdp-variant-group" data-base-price="20">
+            <input type="radio" name="pdpVariant" value="2 oz" data-delta="0" checked>
+            <input type="radio" name="pdpVariant" value="1 oz" data-delta="-6">
+          </fieldset>
+        </div>`
+    },
+    ({ doc, win, engine }) => {
+      engine.initPdpVariantDeepLink();
+      const radio1oz = doc.querySelector('input[value="1 oz"]');
+      radio1oz.checked = true;
+      radio1oz.dispatchEvent(new win.Event("change", { bubbles: true }));
+      const unitEl = doc.getElementById("pdpUnitPrice");
+      eq(
+        unitEl.textContent,
+        "$14.00 per oz",
+        "EN variant change updates #pdpUnitPrice to $14.00 per oz"
+      );
+      eq(
+        unitEl.getAttribute("data-i18n-tpl"),
+        "tpl.unitPricePerOz",
+        "EN variant change sets data-i18n-tpl=tpl.unitPricePerOz"
+      );
+      eq(unitEl.hidden, false, "#pdpUnitPrice remains visible for consumable variant");
+    }
+  );
+
+  withPdpEnv(
+    {
+      lang: "es",
+      html: `
+        <div class="pdp-details">
+          <div class="pdp-price-row">
+            <span class="price pdp-price">$<span class="pdp-price-value">12</span></span>
+            <span class="pdp-unit-price" id="pdpUnitPrice">$12.00 por baño</span>
+          </div>
+          <fieldset class="pdp-variant-group" data-base-price="12">
+            <input type="radio" name="pdpVariant" value="Single Soak" data-delta="0" checked>
+            <input type="radio" name="pdpVariant" value="3-Pack" data-delta="12">
+          </fieldset>
+        </div>`
+    },
+    ({ doc, win, engine }) => {
+      engine.initPdpVariantDeepLink();
+      const radio3pk = doc.querySelector('input[value="3-Pack"]');
+      radio3pk.checked = true;
+      radio3pk.dispatchEvent(new win.Event("change", { bubbles: true }));
+      const unitEl = doc.getElementById("pdpUnitPrice");
+      eq(
+        unitEl.textContent,
+        "$8.00 por baño",
+        "ES variant change updates #pdpUnitPrice to $8.00 por baño"
+      );
+      eq(
+        unitEl.getAttribute("data-i18n-tpl"),
+        "tpl.unitPricePerSoak",
+        "ES variant change sets data-i18n-tpl=tpl.unitPricePerSoak"
+      );
+    }
+  );
+})();
+
 console.log(`\nResults: ${passed} passed, ${failed} failed.`);
 if (failed > 0) process.exit(1);

@@ -295,17 +295,25 @@ async function run() {
       await page.waitForFunction(
         () =>
           window.YLCart.items().length === 1 &&
-          Boolean(document.querySelector(".yl-cart-line-contents")),
+          Boolean(
+            document.querySelector(".yl-cart-line-contents") ||
+            document.querySelector(".yl-cart-composite-select")
+          ),
         { timeout: 5000 }
       );
       const added = await page.evaluate(() => {
         const line = window.YLCart.items()[0];
         const contents = document.querySelector(".yl-cart-line-contents");
+        const selects = {};
+        document.querySelectorAll(".yl-cart-composite-select").forEach((s) => {
+          selects[s.getAttribute("data-member-id") || ""] = s.value;
+        });
         return {
           id: line.id,
           boxProductIds: line.boxProductIds,
           bundleVariants: line.bundleVariants,
-          contents: contents ? contents.textContent.trim() : ""
+          contents: contents ? contents.textContent.trim() : "",
+          selects
         };
       });
       check(
@@ -321,8 +329,10 @@ async function run() {
       );
       check(
         "the drawer line shows them",
-        added.contents.includes("(Y'all Means All)") && added.contents.includes("(8 oz)"),
-        added.contents
+        (added.selects["shimmer-oil"] === "Y'all Means All" ||
+          added.contents.includes("(Y'all Means All)")) &&
+          (added.selects["shea-butter"] === "8 oz" || added.contents.includes("(8 oz)")),
+        JSON.stringify({ contents: added.contents, selects: added.selects })
       );
       await shot(page, `box-in-drawer-${vp.name}`);
       await page.browserContext().close();
