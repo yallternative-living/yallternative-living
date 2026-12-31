@@ -3087,8 +3087,8 @@ export async function handleStripeWebhook(request, env, origin, ctx) {
   let claimed = false;
   try {
     if (hasClaimTable) {
-      // Lazily, once per isolate: the Worker has no filesystem, so the schema
-      // is applied from migrations.js rather than read from workers/schema.sql.
+      // Once per isolate: verify D1 schema_version >= SCHEMA_VERSION (zero DDL
+      // at runtime; workers/schema.sql is applied at deploy time).
       await ensureSchema(env.STATE_DB);
 
       claimed = await claimEvent(env.STATE_DB, event.id, event.type);

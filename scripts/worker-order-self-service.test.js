@@ -48,7 +48,7 @@ function freshIp() {
 async function makeEnv(overrides = {}) {
   const { GiftCardLedger } = await import("../workers/state/gift-card-ledger.js");
   const { RateLimitCounter } = await import("../workers/state/rate-limit.js");
-  const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
+  const { applyMigrations, resetSchemaMemo } = await import("../workers/migrations-runner.js");
   resetSchemaMemo();
   const db = makeD1(new DatabaseSync(":memory:"));
   await applyMigrations(db);
@@ -1519,7 +1519,7 @@ async function main() {
     "\n9. v25 -> v26 migration deduplicates pre-existing active rows before unique index"
   );
   {
-    const { applyMigrations, SCHEMA_VERSION } = await import("../workers/state/migrations.js");
+    const { applyMigrations, SCHEMA_VERSION } = await import("../workers/migrations-runner.js");
     const db = makeD1(new DatabaseSync(":memory:"));
     await db
       .prepare(

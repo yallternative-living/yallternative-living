@@ -11,10 +11,10 @@
 **Status: live in production.** The bindings are live in `workers/wrangler.toml`
 (D1 database `yallternative-state`, `database_id = "7039063c-e2dd-41c3-bcb6-f17ac785e972"`,
 hourly cron `["7 * * * *"]`, and SQLite-backed Durable Objects `GiftCardLedger`
-and `RateLimitCounter` exported by `workers/checkout.js`). The D1 schema in
-`workers/schema.sql` is applied automatically by `workers/state/migrations.js`
-(see [`workers/state/README.md`](../workers/state/README.md) for the current
-schema version, table count, and module inventory). Gift cards, the Stripe and
+and `RateLimitCounter` exported by `workers/checkout.js`). The D1 schema in `workers/schema.sql` is applied at deploy time
+(`scripts/deploy-site.js --deploy-worker`) and verified at isolate cold start
+by `workers/state/migrations.js` (see [`workers/state/README.md`](../workers/state/README.md)
+for the current schema version, table count, and module inventory). Gift cards, the Stripe and
 Square webhooks, live inventory, order status/history, claims, change requests,
 restock, retention, and loyalty points all run on this layer.
 
@@ -578,8 +578,8 @@ architecture context:
 
 - **D1 (`STATE_DB`).** Provisioned in `workers/wrangler.toml` as
   `yallternative-state` (`database_id = "7039063c-e2dd-41c3-bcb6-f17ac785e972"`,
-  region `WNAM`), with `workers/schema.sql` applied automatically at first
-  request by `workers/state/migrations.js` (see
+  region `WNAM`), with `workers/schema.sql` applied at deploy time and verified
+  at isolate cold start by `workers/state/migrations.js` (see
   [`workers/state/README.md`](../workers/state/README.md) for the authoritative
   schema version, table inventory, and per-module storage contracts).
 - **Stripe → Developers → Webhooks.** Point the endpoint at

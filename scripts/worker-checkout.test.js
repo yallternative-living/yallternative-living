@@ -3016,7 +3016,7 @@ async function runWorkerCheckoutTests() {
   {
     const { DatabaseSync } = require("node:sqlite");
     const { makeD1 } = require("./lib/d1-emulator.js");
-    const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
+    const { applyMigrations, resetSchemaMemo } = await import("../workers/migrations-runner.js");
     const { holdRows, resetInventoryMemo } = await import("../workers/state/inventory.js");
     resetSchemaMemo();
     resetInventoryMemo();
@@ -3123,7 +3123,7 @@ async function runWorkerCheckoutTests() {
 
     const { DatabaseSync } = require("node:sqlite");
     const { makeD1 } = require("./lib/d1-emulator.js");
-    const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
+    const { applyMigrations, resetSchemaMemo } = await import("../workers/migrations-runner.js");
     const { holdRows, resetInventoryMemo } = await import("../workers/state/inventory.js");
     resetSchemaMemo();
     resetInventoryMemo();
@@ -3197,7 +3197,7 @@ async function runWorkerCheckoutTests() {
   {
     const { DatabaseSync } = require("node:sqlite");
     const { makeD1 } = require("./lib/d1-emulator.js");
-    const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
+    const { applyMigrations, resetSchemaMemo } = await import("../workers/migrations-runner.js");
     const { holdRows, resetInventoryMemo } = await import("../workers/state/inventory.js");
     const ledgerDb = async () => {
       resetSchemaMemo();
@@ -3640,7 +3640,7 @@ async function runWorkerCheckoutTests() {
   {
     const { DatabaseSync } = require("node:sqlite");
     const { makeD1 } = require("./lib/d1-emulator.js");
-    const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
+    const { applyMigrations, resetSchemaMemo } = await import("../workers/migrations-runner.js");
     resetSchemaMemo();
     const db = makeD1(new DatabaseSync(":memory:"));
     await applyMigrations(db);
@@ -3695,7 +3695,7 @@ async function runWorkerCheckoutTests() {
   {
     const { DatabaseSync } = require("node:sqlite");
     const { makeD1 } = require("./lib/d1-emulator.js");
-    const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
+    const { applyMigrations, resetSchemaMemo } = await import("../workers/migrations-runner.js");
     resetSchemaMemo();
     const db = makeD1(new DatabaseSync(":memory:"));
     await applyMigrations(db);
@@ -4119,7 +4119,7 @@ async function runWorkerCheckoutTests() {
   {
     const { DatabaseSync } = require("node:sqlite");
     const { makeD1 } = require("./lib/d1-emulator.js");
-    const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
+    const { applyMigrations, resetSchemaMemo } = await import("../workers/migrations-runner.js");
     const { recordReward } = await import("../workers/state/loyalty.js");
     const { saveReferralAttribution } = await import("../workers/state/referrals.js");
 
@@ -4536,8 +4536,10 @@ async function runWorkerCheckoutTests() {
       assert(expRwd.piParams !== null, "express-checkout creates PI for rewarded referral");
     }
 
-    // 3) Cold unmigrated D1: empty cold DB runs ensureSchema cleanly, and
-    //    pre-v20 DB with revoked referral row migrates and refuses the code
+    // 3) Cold unmigrated D1: runtime guard fails closed in ensureSchema (zero
+    //    runtime DDL), isRewardPromoRevoked fails closed on D1_SCHEMA_BEHIND
+    //    while logging a migration warning; pre-v20 DB migrated via
+    //    applyMigrations refuses the revoked referral.
     {
       const warnings = [];
       const origWarn = console.warn;
@@ -4550,8 +4552,13 @@ async function runWorkerCheckoutTests() {
           { items: CART_ONE, discount_code: "COLD10" },
           { promoCodes: coldCodes, env: { STATE_DB: emptyColdDb } }
         );
-        eq(stdCold.status, 200, "cold unmigrated empty D1: checkout succeeds after ensureSchema");
-        eq(stdCold.data.promo.applied, true, "cold unmigrated empty D1: valid code applies");
+        eq(stdCold.status, 400, "cold unmigrated empty D1: checkout fails closed on reward check");
+        eq(
+          stdCold.data.promo,
+          { code: "COLD10", applied: false, reason: "expired" },
+          "cold unmigrated empty D1: checkout reports reason=expired"
+        );
+        eq(stdCold.sessionParams, null, "cold unmigrated empty D1: checkout creates no session");
         const lrTable = await emptyColdDb
           .prepare(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'loyalty_rewards'"
@@ -4559,37 +4566,34 @@ async function runWorkerCheckoutTests() {
           .first();
         eq(
           Boolean(lrTable),
-          true,
-          "cold unmigrated empty D1: ensureSchema created loyalty_rewards table"
+          false,
+          "cold unmigrated empty D1: runtime ensureSchema does not execute DDL"
         );
-        eq(
-          warnings.filter((w) => w.includes("reward") || w.includes("loyalty_rewards")).length,
-          0,
-          "cold unmigrated empty D1: no reward-status warning logged"
+        assert(
+          warnings.some((w) => w.includes("wrangler d1 execute") && w.includes("schema_version=")),
+          "cold unmigrated empty D1: logs actionable migration warning"
         );
       } finally {
         console.warn = origWarn;
       }
 
       const preV20DbStd = await makePreV20RevokedReferralDb("promo_COLDREF", "COLDREF");
+      await applyMigrations(preV20DbStd);
       const coldRefCodes = { COLDREF: mockPromo("COLDREF", { amountCents: 500 }) };
       const stdColdRev = await executeCheckout(
         { items: CART_ONE, discount_code: "COLDREF" },
         { promoCodes: coldRefCodes, env: { STATE_DB: preV20DbStd } }
       );
-      eq(
-        stdColdRev.status,
-        400,
-        "pre-v20 cold unmigrated D1: checkout migrates and refuses revoked referral reward"
-      );
+      eq(stdColdRev.status, 400, "migrated pre-v20 D1: checkout refuses revoked referral reward");
       eq(
         stdColdRev.data.promo,
         { code: "COLDREF", applied: false, reason: "expired" },
-        "pre-v20 cold unmigrated D1: checkout reports reason=expired"
+        "migrated pre-v20 D1: checkout reports reason=expired"
       );
-      eq(stdColdRev.sessionParams, null, "pre-v20 cold unmigrated D1: checkout creates no session");
+      eq(stdColdRev.sessionParams, null, "migrated pre-v20 D1: checkout creates no session");
 
       const preV20DbExp = await makePreV20RevokedReferralDb("promo_COLDREF", "COLDREF");
+      await applyMigrations(preV20DbExp);
       const expColdRev = await executeExpressCheckout(
         { discount_code: "COLDREF" },
         { promoCodes: coldRefCodes, env: { STATE_DB: preV20DbExp } }
@@ -4597,14 +4601,14 @@ async function runWorkerCheckoutTests() {
       eq(
         expColdRev.status,
         400,
-        "pre-v20 cold unmigrated D1: express-checkout migrates and refuses revoked referral reward"
+        "migrated pre-v20 D1: express-checkout refuses revoked referral reward"
       );
       eq(
         expColdRev.data.promo,
         { code: "COLDREF", applied: false, reason: "expired" },
-        "pre-v20 cold unmigrated D1: express-checkout reports reason=expired"
+        "migrated pre-v20 D1: express-checkout reports reason=expired"
       );
-      eq(expColdRev.piParams, null, "pre-v20 cold unmigrated D1: express-checkout creates no PI");
+      eq(expColdRev.piParams, null, "migrated pre-v20 D1: express-checkout creates no PI");
     }
 
     // 4) Simulated D1 outage: logs warning and fails open on checkout & express-checkout
@@ -4652,7 +4656,7 @@ async function runWorkerCheckoutTests() {
   {
     const { DatabaseSync } = require("node:sqlite");
     const { makeD1 } = require("./lib/d1-emulator.js");
-    const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
+    const { applyMigrations, resetSchemaMemo } = await import("../workers/migrations-runner.js");
     resetSchemaMemo();
 
     const stackedCatalog = {

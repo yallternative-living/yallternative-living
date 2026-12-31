@@ -275,7 +275,9 @@ function installGitHubStub(state) {
 }
 
 async function main() {
-  const { ensureSchema } = await import("file://" + process.cwd() + "/workers/state/migrations.js");
+  const { applyMigrations, resetSchemaMemo } = await import(
+    "file://" + process.cwd() + "/workers/migrations-runner.js"
+  );
   const {
     handleUnfulfilledOrders,
     handleFulfillOrder,
@@ -298,7 +300,8 @@ async function main() {
     RATE_LIMITER: makeLimiter()
   };
 
-  await ensureSchema(env.STATE_DB);
+  resetSchemaMemo();
+  await applyMigrations(env.STATE_DB);
 
   // Setup: mock an unfulfilled order
   await env.STATE_DB.prepare(
@@ -1020,7 +1023,7 @@ async function main() {
       const now = Date.now();
       const { makeD1: makeEmulatedD1 } = require("./lib/d1-emulator.js");
       const { applyMigrations, resetSchemaMemo } = await import(
-        "file://" + process.cwd() + "/workers/state/migrations.js"
+        "file://" + process.cwd() + "/workers/migrations-runner.js"
       );
       resetSchemaMemo();
       const db = makeEmulatedD1(new DatabaseSync(":memory:"));
@@ -1636,7 +1639,6 @@ async function main() {
   const { makeD1: makeFullD1 } = require("./lib/d1-emulator.js");
   const { handleFulfillmentInventoryGet } = await import("../workers/routes/fulfillment.js");
   const { addRestockSignup } = await import("../workers/state/restock-signups.js");
-  const { applyMigrations } = await import("../workers/state/migrations.js");
   const invDb = makeFullD1(new DatabaseSync(":memory:"));
   await applyMigrations(invDb);
   await invDb
