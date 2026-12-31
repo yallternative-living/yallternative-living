@@ -43,6 +43,22 @@ async function checkAsync(name, fn) {
   }
 }
 
+async function clickCentered(page, selector) {
+  await page.evaluate((sel) => {
+    const el = document.querySelector(sel);
+    if (el) el.scrollIntoView({ block: "center", behavior: "instant" });
+  }, selector);
+  await page.click(selector);
+}
+
+async function typeCentered(page, selector, text) {
+  await page.evaluate((sel) => {
+    const el = document.querySelector(sel);
+    if (el) el.scrollIntoView({ block: "center", behavior: "instant" });
+  }, selector);
+  await page.type(selector, text);
+}
+
 async function openContactPage(browser, base, opts = {}) {
   const context = await browser.createBrowserContext();
   const page = await context.newPage();
@@ -187,13 +203,13 @@ async function run() {
           );
           assert.strictEqual(customVisible, true, "custom reveals bulk fields");
 
-          await page.type("#name", "Savanna Fan");
-          await page.type("#email", "buyer@example.com");
-          await page.type("#organization", "Blue Ridge Apothecary");
-          await page.type("#quantity", "36 units");
-          await page.type("#message", "Looking for a custom wedding favor run.");
+          await typeCentered(page, "#name", "Savanna Fan");
+          await typeCentered(page, "#email", "buyer@example.com");
+          await typeCentered(page, "#organization", "Blue Ridge Apothecary");
+          await typeCentered(page, "#quantity", "36 units");
+          await typeCentered(page, "#message", "Looking for a custom wedding favor run.");
 
-          await page.click('.contact-form button[type="submit"]');
+          await clickCentered(page, '.contact-form button[type="submit"]');
 
           // While Turnstile wait is pending, submit button is disabled with Sending… label
           const pendingState = await page.evaluate(() => {
@@ -298,10 +314,10 @@ async function run() {
           const msgVal = await page.$eval("#message", (el) => el.value);
           assert.strictEqual(msgVal, "", "unsafe ?order= value must not prefill message");
 
-          await page.type("#name", "Morgan");
-          await page.type("#email", "morgan@example.com");
-          await page.type("#message", "Checking on my order status.");
-          await page.click('.contact-form button[type="submit"]');
+          await typeCentered(page, "#name", "Morgan");
+          await typeCentered(page, "#email", "morgan@example.com");
+          await typeCentered(page, "#message", "Checking on my order status.");
+          await clickCentered(page, '.contact-form button[type="submit"]');
 
           await page.waitForSelector(".form-fallback-note", { timeout: 5000 });
           const htmlFallback = await page.evaluate(() => {
@@ -338,7 +354,7 @@ async function run() {
 
           // Switch to wholesale topic and trigger 500 JSON error -> wholesale fallback email
           await page.select("#topic", "wholesale");
-          await page.click('.contact-form button[type="submit"]');
+          await clickCentered(page, '.contact-form button[type="submit"]');
           await page.waitForFunction(
             () => {
               const note = document.querySelector(".form-fallback-note");
@@ -432,13 +448,13 @@ async function run() {
             "mobile order ref prefilled"
           );
 
-          await page.type("#name", "Riley Mobile");
-          await page.type("#email", "riley@example.com");
-          await page.type("#organization", "Peachtree Goods");
-          await page.type("#message", "Wholesale shelf inquiry from phone.");
+          await typeCentered(page, "#name", "Riley Mobile");
+          await typeCentered(page, "#email", "riley@example.com");
+          await typeCentered(page, "#organization", "Peachtree Goods");
+          await typeCentered(page, "#message", "Wholesale shelf inquiry from phone.");
 
           // First submit -> 503 error -> wholesale fallback note, zero overflow
-          await page.click('.contact-form button[type="submit"]');
+          await clickCentered(page, '.contact-form button[type="submit"]');
           await page.waitForSelector(".form-fallback-note", { timeout: 5000 });
 
           const fallbackCheck = await page.evaluate(() => {
@@ -471,7 +487,7 @@ async function run() {
           }
 
           // Second submit -> 200 { ok: true, sent: true } -> confirmation focused, fallback removed, zero overflow
-          await page.click('.contact-form button[type="submit"]');
+          await clickCentered(page, '.contact-form button[type="submit"]');
           await page.waitForFunction(
             () => {
               const col = document.querySelector(".contact-form-col");
