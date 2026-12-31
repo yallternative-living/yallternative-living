@@ -2946,7 +2946,7 @@ section {
   }
   .footer-legal {
     column-gap: 16px;
-    row-gap: 0;
+    row-gap: var(--touch-target-gap);
   }
   .footer-legal a {
     margin-left: 0;
