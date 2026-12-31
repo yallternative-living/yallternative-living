@@ -10019,6 +10019,353 @@ assert(
     console.log("✓ Sveltia 5.26.2 UX upgrades verified");
   }
 
+  console.log(
+    "--- 13. Testing Sveltia 5.26.2 DOM adapters (<bdi> breadcrumbs, icon tooltips, #/assets & portaled menus) ---"
+  );
+  {
+    const {
+      replaceJargonInText,
+      renameJargon,
+      applyHelpfulTooltips,
+      extractVisibleControlText,
+      rewriteSingletonBreadcrumbs,
+      TOOLTIP_BY_LABEL
+    } = cmsLabels;
+
+    // 13a. Expanded Assets jargon replacements
+    for (const [raw, expected] of [
+      ["All Assets", "All Photos & Media"],
+      ["Global Assets", "Global Photos & Media"],
+      ["Upload New Assets", "Upload New Photos & Media"],
+      ["Delete Selected Assets", "Delete Selected Photos & Media"],
+      ["Create Entry or Assets", "Create Entry or Photos & Media"],
+      ["Show Assets", "Show Photos & Media"],
+      ["⁨All Assets⁩ Asset Folder", "All Photos & Media Folder"],
+      ["⁨Global Assets⁩ Asset Folder", "Global Photos & Media Folder"]
+    ]) {
+      assert.strictEqual(
+        replaceJargonInText(raw, { allowNav: false }),
+        expected,
+        `replaceJargonInText("${raw}") must rewrite to "${expected}"`
+      );
+    }
+
+    // Helper to build realistic nested mock DOM nodes (linked firstChild/nextSibling + childNodes)
+    const linkChildren = (children) => {
+      for (let i = 0; i < children.length; i++) {
+        children[i].nextSibling = i + 1 < children.length ? children[i + 1] : null;
+      }
+      return children[0] || null;
+    };
+    const makeText = (text) => ({ nodeType: 3, textContent: text, nextSibling: null });
+    const makeEl = ({ tagName = "DIV", attrs = {}, className = "", children = [], closest }) => {
+      const attrMap = { ...attrs };
+      const el = {
+        nodeType: 1,
+        tagName: tagName.toUpperCase(),
+        id: attrMap.id || "",
+        className,
+        classList: {
+          contains: (cls) => className.split(/\s+/).includes(cls)
+        },
+        childNodes: children,
+        firstChild: linkChildren(children),
+        nextSibling: null,
+        get textContent() {
+          return children.map((c) => c.textContent || "").join("");
+        },
+        getAttribute: (k) => (Object.hasOwn(attrMap, k) ? attrMap[k] : null),
+        setAttribute: (k, v) => {
+          attrMap[k] = String(v);
+        },
+        closest: closest || (() => null),
+        _attrs: attrMap
+      };
+      return el;
+    };
+
+    // 13b. Singleton <bdi> breadcrumb in-place text-node mutation
+    const filesTextNode = makeText("Files");
+    const bdiFiles = makeEl({ tagName: "BDI", children: [filesTextNode] });
+    const sepTextNode = makeText(" › ");
+    const bdiSection = makeEl({ tagName: "BDI", children: [makeText("Site Settings")] });
+    const breadcrumbSpan = makeEl({
+      tagName: "SPAN",
+      className: "sui truncated-text",
+      children: [bdiFiles, sepTextNode, bdiSection],
+      closest: (sel) => (sel === "h2" ? { tagName: "H2" } : null)
+    });
+    rewriteSingletonBreadcrumbs({
+      querySelectorAll: (sel) => (sel === "span.truncated-text" ? [breadcrumbSpan] : [])
+    });
+    assert.strictEqual(
+      filesTextNode.textContent,
+      "Sections",
+      "rewriteSingletonBreadcrumbs must mutate the existing text node inside <bdi> in place"
+    );
+    assert.strictEqual(
+      bdiFiles.firstChild,
+      filesTextNode,
+      "Svelte <bdi> text node reference must stay intact after breadcrumb rewrite"
+    );
+    assert.strictEqual(
+      breadcrumbSpan.textContent,
+      "Sections › Site Settings",
+      "Singleton breadcrumb must read 'Sections › Site Settings'"
+    );
+
+    // 13c. applyHelpfulTooltips with icon spans, aria-label overrides, menuitemcheckbox, and route-aware Create New Entry
+    const viewLiveBtn = makeEl({
+      tagName: "BUTTON",
+      attrs: { role: "button" },
+      children: [
+        makeEl({
+          tagName: "SPAN",
+          className: "label",
+          children: [makeText("View on Live Site")]
+        }),
+        makeEl({
+          tagName: "SPAN",
+          className: "sui icon material-symbols-outlined",
+          attrs: { "aria-hidden": "true" },
+          children: [makeText("open_in_new")]
+        })
+      ]
+    });
+    assert.strictEqual(
+      extractVisibleControlText(viewLiveBtn),
+      "View on Live Site",
+      "extractVisibleControlText must strip aria-hidden Material Symbols icon spans"
+    );
+
+    const sideBySideItem = makeEl({
+      tagName: "BUTTON",
+      attrs: { role: "menuitemcheckbox" },
+      children: [
+        makeEl({
+          tagName: "DIV",
+          className: "content label",
+          children: [makeText("Show Side-by-Side Preview")]
+        }),
+        makeEl({
+          tagName: "SPAN",
+          className: "sui icon material-symbols-outlined",
+          attrs: { "aria-hidden": "true" },
+          children: [makeText("check")]
+        })
+      ]
+    });
+
+    const duplicateItem = makeEl({
+      tagName: "BUTTON",
+      attrs: { role: "menuitem", "aria-label": "Duplicate Entry" },
+      children: [
+        makeEl({
+          tagName: "DIV",
+          className: "content label",
+          children: [makeText("Duplicate")]
+        })
+      ]
+    });
+
+    const newEntryBtn = makeEl({
+      tagName: "BUTTON",
+      attrs: { role: "button", "aria-label": "Create New Entry" },
+      children: [
+        makeEl({
+          tagName: "SPAN",
+          className: "sui icon material-symbols-outlined",
+          attrs: { "aria-hidden": "true" },
+          children: [makeText("edit")]
+        }),
+        makeEl({
+          tagName: "SPAN",
+          className: "label",
+          children: [makeText("New")]
+        })
+      ]
+    });
+
+    const customDuplicateItem = makeEl({
+      tagName: "BUTTON",
+      attrs: {
+        role: "menuitem",
+        "aria-label": "Duplicate Entry",
+        title: "Custom duplicate hint"
+      },
+      children: [makeText("Duplicate")]
+    });
+
+    let queriedTooltipSelector = "";
+    const tooltipScope = {
+      querySelectorAll(sel) {
+        queriedTooltipSelector = sel;
+        return [viewLiveBtn, sideBySideItem, duplicateItem, newEntryBtn, customDuplicateItem];
+      }
+    };
+
+    const appliedProducts = applyHelpfulTooltips(tooltipScope, {
+      hash: "#/collections/products"
+    });
+    assert(
+      queriedTooltipSelector.includes('[role="menuitemcheckbox"]'),
+      'applyHelpfulTooltips must query [role="menuitemcheckbox"]'
+    );
+    assert.strictEqual(
+      appliedProducts,
+      4,
+      "applyHelpfulTooltips must apply tooltips to all 4 Sveltia 5.26.2 controls without touching custom title"
+    );
+    assert.strictEqual(viewLiveBtn.getAttribute("title"), TOOLTIP_BY_LABEL["View on Live Site"]);
+    assert.strictEqual(
+      sideBySideItem.getAttribute("title"),
+      TOOLTIP_BY_LABEL["Show Side-by-Side Preview"]
+    );
+    assert.strictEqual(duplicateItem.getAttribute("title"), TOOLTIP_BY_LABEL.Duplicate);
+    assert.strictEqual(newEntryBtn.getAttribute("title"), TOOLTIP_BY_LABEL["New Product"]);
+    assert.strictEqual(
+      customDuplicateItem.getAttribute("title"),
+      "Custom duplicate hint",
+      "Custom non-generic tooltip must not be overwritten"
+    );
+
+    // Switching route to #/collections/journal must refresh Create New Entry tooltip to New Post
+    const appliedJournal = applyHelpfulTooltips(tooltipScope, {
+      hash: "#/collections/journal"
+    });
+    assert.strictEqual(
+      appliedJournal,
+      1,
+      "Switching from products to journal must update Create New Entry tooltip"
+    );
+    assert.strictEqual(newEntryBtn.getAttribute("title"), TOOLTIP_BY_LABEL["New Post"]);
+
+    // 13d. renameJargon() for #/assets, portaled + menu, and user-copy preservation
+    const plusButton = makeEl({
+      tagName: "BUTTON",
+      attrs: { role: "button", "aria-label": "Create Entry or Assets" },
+      closest: (sel) => (sel.includes('[role="toolbar"]') ? {} : null)
+    });
+    const portaledMenu = makeEl({
+      tagName: "DIV",
+      attrs: { role: "menu", "aria-label": "Create Entry or Assets" },
+      closest: (sel) => (sel.includes('[role="menu"]') ? {} : null)
+    });
+    const portaledAssetsText = makeText("Assets");
+    const portaledMenuItemLabel = makeEl({
+      tagName: "DIV",
+      className: "content label",
+      children: [portaledAssetsText],
+      closest: (sel) =>
+        sel.includes('[role="menu"]') || sel.includes('[role="menuitem"]') ? {} : null
+    });
+    const mediaToggleBtn = makeEl({
+      tagName: "BUTTON",
+      attrs: { role: "button", "aria-label": "Show Assets" },
+      closest: (sel) => (sel.includes('[role="toolbar"]') ? {} : null)
+    });
+    const assetsNav = makeEl({
+      tagName: "NAV",
+      attrs: { "aria-label": "Assets" },
+      closest: (sel) => (sel.includes("nav") ? {} : null)
+    });
+    const assetsHeadingText = makeText("All Assets");
+    const assetsHeadingBdi = makeEl({
+      tagName: "BDI",
+      children: [assetsHeadingText],
+      closest: (sel) => (sel.includes("h2") ? {} : null)
+    });
+    const assetsGrid = makeEl({
+      tagName: "DIV",
+      attrs: { role: "grid", "aria-label": "Assets" },
+      children: [makeText("Assets")]
+    });
+    const userCopyText = makeText("Assets");
+    const userTextboxLabel = makeEl({
+      tagName: "SPAN",
+      className: "label",
+      children: [userCopyText],
+      closest: (sel) => (sel.includes('[role="textbox"]') ? {} : null)
+    });
+
+    const savedDoc13 = global.document;
+    let queriedJargonSelector = "";
+    try {
+      global.document = {
+        querySelectorAll(sel) {
+          queriedJargonSelector = sel;
+          return [
+            plusButton,
+            portaledMenu,
+            portaledMenuItemLabel,
+            mediaToggleBtn,
+            assetsNav,
+            assetsHeadingBdi,
+            assetsGrid,
+            userTextboxLabel
+          ];
+        }
+      };
+      renameJargon();
+    } finally {
+      global.document = savedDoc13;
+    }
+
+    assert(
+      queriedJargonSelector.includes('[role="menu"]') &&
+        queriedJargonSelector.includes('[role="menuitem"] .label') &&
+        queriedJargonSelector.includes("h2 bdi"),
+      'renameJargon() must query [role="menu"], [role="menuitem"] .label, and h2 bdi'
+    );
+    assert.strictEqual(
+      plusButton.getAttribute("aria-label"),
+      "Create Entry or Photos & Media",
+      "+ button aria-label must replace Assets with Photos & Media"
+    );
+    assert.strictEqual(
+      portaledMenu.getAttribute("aria-label"),
+      "Create Entry or Photos & Media",
+      "Portaled + menu aria-label must replace Assets with Photos & Media"
+    );
+    assert.strictEqual(
+      portaledAssetsText.textContent,
+      "Photos & Media",
+      "Portaled + menuitem label must replace Assets with Photos & Media"
+    );
+    assert.strictEqual(
+      mediaToggleBtn.getAttribute("aria-label"),
+      "Show Photos & Media",
+      "Collection media toggle aria-label must replace Show Assets with Show Photos & Media"
+    );
+    assert.strictEqual(
+      assetsNav.getAttribute("aria-label"),
+      "Photos & Media",
+      "Assets sidebar nav aria-label must be rewritten to Photos & Media"
+    );
+    assert.strictEqual(
+      assetsHeadingText.textContent,
+      "All Photos & Media",
+      "#/assets h2 > bdi heading must rewrite All Assets to All Photos & Media"
+    );
+    assert.strictEqual(
+      assetsGrid.getAttribute("aria-label"),
+      "Photos & Media",
+      "#/assets grid aria-label must be rewritten to Photos & Media"
+    );
+    assert.strictEqual(
+      assetsGrid.firstChild.textContent,
+      "Assets",
+      "Grid container text nodes must not be mutated by aria-only grid rewrite"
+    );
+    assert.strictEqual(
+      userCopyText.textContent,
+      "Assets",
+      "User-authored copy inside [role=textbox] must remain untouched"
+    );
+
+    console.log("✓ Sveltia 5.26.2 DOM adapters verified");
+  }
+
   console.log("==================================================");
   console.log("CMS Labels & Category Resolution: All tests passed.");
   console.log("==================================================");

@@ -63,6 +63,7 @@ const SUITE_SECONDS = {
   "gift-card-layout.browser.test.js": 65,
   "thank-you-page.browser.test.js": 60,
   "cms-new-entry-unsaved-guard.browser.test.js": 56,
+  "cms-labels-dom-parity.browser.test.js": 25,
   "quiz-flow.browser.test.js": 54,
   "orders-page.browser.test.js": 53,
   "promo-code-drawer.browser.test.js": 48,
