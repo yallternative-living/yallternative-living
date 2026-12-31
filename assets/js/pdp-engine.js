@@ -14,6 +14,12 @@
       ? require("./bundle-card-utils.js")
       : null);
 
+  var getCardUtils = () =>
+    (root && root.YL_CARD_UTILS) ||
+    (typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require("./product-card-utils.js")
+      : null);
+
   var makePdpEngine = (S) => {
     S = S || {};
     var {
@@ -1069,6 +1075,24 @@
       });
     }
 
+    function syncPdpUnitPrice(val, price) {
+      var el = byId("pdpUnitPrice") || qs(".pdp-price-row .pdp-unit-price");
+      if (!el) return;
+      var cu = getCardUtils();
+      var up = cu && typeof cu.getUnitPricing === "function" ? cu.getUnitPricing(val, price) : null;
+      if (!up) {
+        el.hidden = true;
+        el.textContent = "";
+        return;
+      }
+      var priceStr = "$" + up.perUnit.toFixed(2);
+      var key = up.unit === "soak" ? "tpl.unitPricePerSoak" : "tpl.unitPricePerOz";
+      el.hidden = false;
+      setTpl(el, priceStr + (up.unit === "soak" ? " per soak" : " per oz"), key, {
+        price: priceStr
+      });
+    }
+
     function swapPdpGalleryImage(src, activeThumb) {
       if (!src) return;
       var safe = safeImageSrc(src);
@@ -1166,6 +1190,7 @@
         else mainPrice.textContent = formattedPrice;
       }
       syncPdpPointsBadge(newPrice);
+      syncPdpUnitPrice(val, newPrice);
       var stickyBar = doc.getElementById("pdpStickyBar");
       var stickyPrice = stickyBar && stickyBar.querySelector(".pdp-sticky-price");
       if (stickyPrice) stickyPrice.textContent = formattedPrice;

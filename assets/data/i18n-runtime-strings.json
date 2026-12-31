@@ -1394,6 +1394,38 @@
       ]
     },
     {
+      "key": "compare.unitPrice",
+      "text": "Unit Price",
+      "source": "assets/js/product-compare.js",
+      "verify": [
+        "Unit Price"
+      ]
+    },
+    {
+      "key": "tpl.savePct",
+      "text": "Save {pct}%",
+      "source": "assets/js/main.js",
+      "verify": [
+        "tpl.savePct"
+      ]
+    },
+    {
+      "key": "tpl.unitPricePerOz",
+      "text": "{price} per oz",
+      "source": "assets/js/pdp-engine.js",
+      "verify": [
+        "tpl.unitPricePerOz"
+      ]
+    },
+    {
+      "key": "tpl.unitPricePerSoak",
+      "text": "{price} per soak",
+      "source": "assets/js/pdp-engine.js",
+      "verify": [
+        "tpl.unitPricePerSoak"
+      ]
+    },
+    {
       "key": "compare.unscentedNa",
       "text": "Unscented / N/A",
       "source": "assets/js/product-compare.js",
