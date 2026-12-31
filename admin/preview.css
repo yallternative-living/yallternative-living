@@ -863,11 +863,20 @@ body {
 }
 
 .cms-milestone-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   font-size: 0.85rem;
   padding: 6px 10px;
   border-radius: 8px;
   background: var(--ink-2);
   border: 1px solid var(--hide);
+}
+
+.cms-milestone-icon {
+  flex-shrink: 0;
+  color: var(--whiskey);
+  display: block;
 }
 
 .cms-faq-list {

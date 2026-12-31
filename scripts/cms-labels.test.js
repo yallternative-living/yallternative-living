@@ -1160,6 +1160,27 @@ assert.strictEqual(
   "events.upcoming must enable add_to_top for mobile-friendly additions"
 );
 
+{
+  const soloVoiceContentSingleton = (config.singletons || []).find((s) => s.name === "content");
+  assert(soloVoiceContentSingleton, "content singleton must exist in admin/config.yml");
+  const homeField = (soloVoiceContentSingleton.fields || []).find((f) => f.name === "home");
+  const homeFindUsField = ((homeField && homeField.fields) || []).find((f) => f.name === "findUs");
+  assert.strictEqual(
+    homeFindUsField && homeFindUsField.label,
+    "“Popping Up In The Wild” section",
+    "home.findUs label must match solo-maker first-person heading in content.json"
+  );
+  const aboutField = (soloVoiceContentSingleton.fields || []).find((f) => f.name === "about");
+  const aboutCommunityField = ((aboutField && aboutField.fields) || []).find(
+    (f) => f.name === "community"
+  );
+  assert.strictEqual(
+    aboutCommunityField && aboutCommunityField.label,
+    "“Find Me In The Wild” section",
+    "about.community label must match solo-maker first-person heading in content.json"
+  );
+}
+
 console.log("✓ admin/config.yml is clean of ingredientsLabel and Etsy hint");
 
 // 4. Test protection-keychain and other products in built assets

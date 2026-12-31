@@ -3288,6 +3288,190 @@ async function run() {
       "  ✓ ProductPreview desktop card parity (3/2 media, 2-line blurb clamp, dark/light themes) & 44px mobile/coarse-pointer touch targets verified"
     );
 
+    // 8b. StoreConfigPreview milestone icons + EventsPreview & ContentPreview solo-maker labels
+    const milestoneAndLabelCheck = await page.evaluate(async () => {
+      const previews = window.YL_CMS_PREVIEWS;
+      const mountVdom = (node, container) => {
+        const SVG_NS = "http://www.w3.org/2000/svg";
+        const build = (n, inSvg) => {
+          if (n === null || n === undefined || typeof n === "boolean") {
+            return document.createTextNode("");
+          }
+          if (typeof n === "string" || typeof n === "number") {
+            return document.createTextNode(String(n));
+          }
+          if (Array.isArray(n)) {
+            const frag = document.createDocumentFragment();
+            n.forEach((child) => frag.appendChild(build(child, inSvg)));
+            return frag;
+          }
+          const isSvg = inSvg || n.type === "svg";
+          const el = isSvg
+            ? document.createElementNS(SVG_NS, n.type)
+            : document.createElement(n.type);
+          const props = n.props || {};
+          Object.keys(props).forEach((k) => {
+            if (k === "children" || k === "key" || typeof props[k] === "function") return;
+            if (k === "className") {
+              el.setAttribute("class", String(props[k]));
+            } else if (props[k] !== null && props[k] !== undefined && props[k] !== false) {
+              el.setAttribute(k, String(props[k]));
+            }
+          });
+          const children =
+            n.children !== undefined
+              ? n.children
+              : props.children !== undefined
+                ? props.children
+                : [];
+          (Array.isArray(children) ? children : [children]).forEach((c) => {
+            el.appendChild(build(c, isSvg));
+          });
+          return el;
+        };
+        container.appendChild(build(node, false));
+      };
+
+      const cssLink = document.createElement("link");
+      cssLink.id = "test-milestone-preview-css";
+      cssLink.rel = "stylesheet";
+      cssLink.href = "/admin/preview.css";
+      document.head.appendChild(cssLink);
+      await new Promise((resolve) => {
+        cssLink.onload = resolve;
+        cssLink.onerror = resolve;
+        setTimeout(resolve, 1500);
+      });
+
+      const host = document.createElement("div");
+      host.id = "test-milestone-label-host";
+      host.style.width = "640px";
+      document.body.appendChild(host);
+
+      const storeVdom = new previews.storeConfig({
+        entry: {
+          data: {
+            shop: {
+              freeShippingThreshold: 40,
+              freeGift: { threshold: 60, name: "Free Pocket Salve" },
+              shippingMilestones: [
+                { threshold: 40, reward: "Free Tracked Shipping", icon: "truck" },
+                { threshold: 60, reward: "Free Pocket Salve", icon: "gift" },
+                { threshold: 80, reward: "Mystery Sample", icon: "sparkle" },
+                { threshold: 100, reward: "Handwritten Note", icon: "heart" },
+                { threshold: 120, reward: "Unknown Fallback", icon: "rocket" },
+                { threshold: 140, reward: "Proto Fallback", icon: "constructor" }
+              ]
+            }
+          }
+        }
+      }).render();
+      mountVdom(storeVdom, host);
+
+      const eventsVdom = new previews.events({
+        entry: {
+          data: {
+            upcoming: [],
+            workshops: [],
+            past: [{ name: "Landrum Farmers Market", date: "2026-06-01" }]
+          }
+        }
+      }).render();
+      mountVdom(eventsVdom, host);
+
+      const contentBlankVdom = new previews.content({
+        entry: {
+          data: {
+            home: {
+              findUs: { eyebrow: "", title: "Popping Up In The Wild", text: "Local markets." }
+            }
+          }
+        }
+      }).render();
+      const contentCustomVdom = new previews.content({
+        entry: {
+          data: {
+            home: {
+              findUs: {
+                eyebrow: "Catch Me Locally",
+                title: "Popping Up In The Wild",
+                text: "Local markets."
+              }
+            }
+          }
+        }
+      }).render();
+      const blankWrap = document.createElement("div");
+      blankWrap.id = "test-content-blank";
+      mountVdom(contentBlankVdom, blankWrap);
+      host.appendChild(blankWrap);
+      const customWrap = document.createElement("div");
+      customWrap.id = "test-content-custom";
+      mountVdom(contentCustomVdom, customWrap);
+      host.appendChild(customWrap);
+
+      const milestoneItems = Array.from(host.querySelectorAll(".cms-milestone-item"));
+      const milestoneData = milestoneItems.map((el) => {
+        const svg = el.querySelector("svg[data-milestone-icon]");
+        const style = window.getComputedStyle(el);
+        return {
+          text: el.textContent.trim(),
+          icon: svg ? svg.getAttribute("data-milestone-icon") : null,
+          ariaHidden: svg ? svg.getAttribute("aria-hidden") : null,
+          shapeCount: svg ? svg.children.length : 0,
+          display: style.display,
+          alignItems: style.alignItems
+        };
+      });
+
+      const eventsText = host.textContent;
+      const blankFindUsMeta =
+        blankWrap.querySelector(".cms-mini-card-meta")?.textContent.trim() || "";
+      const customFindUsMeta =
+        customWrap.querySelector(".cms-mini-card-meta")?.textContent.trim() || "";
+
+      host.remove();
+      cssLink.remove();
+
+      return {
+        milestoneData,
+        hasRecentAppearances: eventsText.includes("Recent Appearances (1)"),
+        hasPastEvents: eventsText.includes("Past Events ("),
+        blankFindUsMeta,
+        customFindUsMeta
+      };
+    });
+
+    const expectedIcons = ["truck", "gift", "sparkle", "heart", "truck", "truck"];
+    if (
+      milestoneAndLabelCheck.milestoneData.length !== expectedIcons.length ||
+      milestoneAndLabelCheck.milestoneData.some(
+        (m, i) =>
+          m.icon !== expectedIcons[i] ||
+          m.ariaHidden !== "true" ||
+          m.shapeCount < 1 ||
+          (m.display !== "inline-flex" && m.display !== "flex") ||
+          m.alignItems !== "center"
+      )
+    ) {
+      throw new Error(
+        `StoreConfigPreview milestone icon browser check failed: ${JSON.stringify(milestoneAndLabelCheck.milestoneData)}`
+      );
+    }
+    if (
+      !milestoneAndLabelCheck.hasRecentAppearances ||
+      milestoneAndLabelCheck.hasPastEvents ||
+      milestoneAndLabelCheck.blankFindUsMeta !== "Find Me In Person" ||
+      milestoneAndLabelCheck.customFindUsMeta !== "Catch Me Locally"
+    ) {
+      throw new Error(
+        `EventsPreview/ContentPreview solo-maker label browser check failed: ${JSON.stringify(milestoneAndLabelCheck)}`
+      );
+    }
+    console.log(
+      "  ✓ StoreConfigPreview milestone SVG icons (inline-flex + truck fallback) and EventsPreview/ContentPreview solo-maker labels verified"
+    );
+
     // 9. Zero unexpected console errors
     const criticalErrors = errors.filter(
       (e) => !e.includes("githubstatus.com") && !e.includes("manifest")

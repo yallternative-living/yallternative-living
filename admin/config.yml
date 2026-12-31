@@ -2827,7 +2827,7 @@ singletons:
               - { name: title, label: "Heading", widget: string }
               - { name: text, label: "Text under the heading", widget: text, required: false }
           - name: findUs
-            label: "“We Pop Up In The Wild” section"
+            label: "“Popping Up In The Wild” section"
             widget: object
             collapsed: true
             fields:
@@ -2889,7 +2889,7 @@ singletons:
               hint: "Short description for screen readers & Google Images. Leave blank to keep the default description."
             }
           - name: community
-            label: "“Find Us In The Wild” section"
+            label: "“Find Me In The Wild” section"
             widget: object
             collapsed: true
             fields:

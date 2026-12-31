@@ -106,6 +106,7 @@ const {
   SocialFeedPreview,
   ALL_PREVIEWS,
   SEARCH_CHIP_ICON_SPECS,
+  MILESTONE_ICON_SPECS,
   sanitizeImageUrl,
   setCatalogData,
   resetCatalogData
@@ -2297,8 +2298,8 @@ runTest(
     }).render();
     const pastArchiveText = extractText(pastArchiveVdom);
     assert(
-      pastArchiveText.includes("Past Events (13)"),
-      "Auto-archived entries must count toward Past Events total"
+      pastArchiveText.includes("Recent Appearances (13)"),
+      "Auto-archived entries must count toward Recent Appearances total"
     );
     assert(
       pastArchiveText.includes("+1 more past event in archive"),
@@ -8465,6 +8466,159 @@ runTest(
       bannersOn.length,
       0,
       "Journal Page card must omit off-state banner when enableJournal is true"
+    );
+  }
+);
+
+runTest(
+  "StoreConfigPreview renders milestone SVG icons for all 4 config options and falls back to truck for unknown or prototype keys",
+  () => {
+    const configYml = yaml.load(
+      fs.readFileSync(path.join(__dirname, "..", "admin", "config.yml"), "utf8")
+    );
+    const storeConfigFile = (configYml.singletons || []).find((s) => s.name === "storeConfig");
+    assert(storeConfigFile, "storeConfig singleton must exist in admin/config.yml");
+    const shopField = storeConfigFile.fields.find((f) => f.name === "shop");
+    const milestonesField = shopField.fields.find((f) => f.name === "shippingMilestones");
+    const iconField = milestonesField.fields.find((f) => f.name === "icon");
+    const configIconKeys = iconField.options.map((o) => o.value).sort();
+    const previewIconKeys = Object.keys(MILESTONE_ICON_SPECS).sort();
+
+    assert.deepStrictEqual(
+      previewIconKeys,
+      ["gift", "heart", "sparkle", "truck"],
+      "MILESTONE_ICON_SPECS must expose exactly truck, gift, sparkle, heart"
+    );
+    assert.deepStrictEqual(
+      previewIconKeys,
+      configIconKeys,
+      "Preview MILESTONE_ICON_SPECS keys must match admin/config.yml shippingMilestones[].icon options"
+    );
+
+    const validMilestones = [
+      { threshold: 30, reward: "Perk Truck", icon: "truck" },
+      { threshold: 50, reward: "Perk Gift", icon: "gift" },
+      { threshold: 70, reward: "Perk Sparkle", icon: "sparkle" },
+      { threshold: 90, reward: "Perk Heart", icon: "heart" }
+    ];
+    const fallbackMilestones = [
+      { threshold: 100, reward: "Perk Missing" },
+      { threshold: 110, reward: "Perk Blank", icon: "   " },
+      { threshold: 120, reward: "Perk Unknown", icon: "rocket" },
+      { threshold: 130, reward: "Perk ToString", icon: "toString" },
+      { threshold: 140, reward: "Perk Proto", icon: "__proto__" },
+      { threshold: 150, reward: "Perk Constructor", icon: "constructor" }
+    ];
+
+    const assertMilestoneIcons = (milestonesInput, expectedIcons) => {
+      const vdom = new StoreConfigPreview({
+        entry: {
+          data: {
+            shop: {
+              freeShippingThreshold: 30,
+              freeGift: { threshold: 50, name: "Perk Gift" },
+              shippingMilestones: milestonesInput
+            }
+          }
+        }
+      }).render();
+
+      const items = findNodesByClass(vdom, "cms-milestone-item");
+      assert.strictEqual(
+        items.length,
+        expectedIcons.length,
+        "Expected milestone items must all render"
+      );
+
+      items.forEach((itemNode, idx) => {
+        const svgs = findNodesByType(itemNode, "svg");
+        assert.strictEqual(svgs.length, 1, `Milestone ${idx} must render exactly one inline <svg>`);
+        assert.strictEqual(
+          svgs[0].props["aria-hidden"],
+          "true",
+          `Milestone ${idx} <svg> must set aria-hidden="true"`
+        );
+        assert.strictEqual(
+          svgs[0].props["data-milestone-icon"],
+          expectedIcons[idx],
+          `Milestone ${idx} should resolve icon '${expectedIcons[idx]}'`
+        );
+        assert(
+          Array.isArray(svgs[0].children) && svgs[0].children.length > 0,
+          `Milestone ${idx} <svg> must render vDOM shape children`
+        );
+        assert(
+          !svgs[0].props.dangerouslySetInnerHTML,
+          `Milestone ${idx} <svg> must never use dangerouslySetInnerHTML`
+        );
+      });
+    };
+
+    assertMilestoneIcons(validMilestones, ["truck", "gift", "sparkle", "heart"]);
+    // Note: freeGift appends a synced gift tier when none is in fallbackMilestones
+    assertMilestoneIcons(fallbackMilestones, [
+      "truck",
+      "truck",
+      "truck",
+      "truck",
+      "truck",
+      "truck",
+      "gift"
+    ]);
+  }
+);
+
+runTest(
+  "ContentPreview findUs card falls back to 'Find Me In Person' when eyebrow is blank and keeps custom eyebrow",
+  () => {
+    const blankEyebrowVdom = new ContentPreview({
+      entry: {
+        data: {
+          home: {
+            findUs: {
+              eyebrow: "   ",
+              title: "Popping Up In The Wild",
+              text: "Catch my folding table at local markets."
+            }
+          }
+        }
+      }
+    }).render();
+    const blankCards = findNodesByClass(blankEyebrowVdom, "cms-mini-card");
+    const blankFindUsCard = blankCards.find((c) =>
+      extractText(c).includes("Popping Up In The Wild")
+    );
+    assert(blankFindUsCard, "findUs mini card must render when title is present");
+    const blankMeta = findNodesByClass(blankFindUsCard, "cms-mini-card-meta")[0];
+    assert.strictEqual(
+      extractText(blankMeta),
+      "Find Me In Person",
+      "Blank findUs.eyebrow must fall back to 'Find Me In Person'"
+    );
+
+    const customEyebrowVdom = new ContentPreview({
+      entry: {
+        data: {
+          home: {
+            findUs: {
+              eyebrow: "Catch Me Locally",
+              title: "Popping Up In The Wild",
+              text: "Catch my folding table at local markets."
+            }
+          }
+        }
+      }
+    }).render();
+    const customCards = findNodesByClass(customEyebrowVdom, "cms-mini-card");
+    const customFindUsCard = customCards.find((c) =>
+      extractText(c).includes("Popping Up In The Wild")
+    );
+    assert(customFindUsCard, "findUs mini card must render with custom eyebrow");
+    const customMeta = findNodesByClass(customFindUsCard, "cms-mini-card-meta")[0];
+    assert.strictEqual(
+      extractText(customMeta),
+      "Catch Me Locally",
+      "Populated findUs.eyebrow must override the fallback label"
     );
   }
 );
