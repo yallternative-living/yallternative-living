@@ -170,6 +170,56 @@ async function verifyViewportLocale(browser, baseUrl, vp, lang, theme) {
       structure
     );
 
+    // Modal header geometry check: 44x44px close button & zero heading overlap
+    const modalHeadGeom = await page.evaluate(() => {
+      const head = document.querySelector("#ylCompareModal > .yl-compare-modal-head");
+      const heading = head && head.querySelector("h2");
+      const closeBtn = head && head.querySelector(".yl-compare-modal-close");
+      const rect = (el) => {
+        if (!el) return null;
+        const r = el.getBoundingClientRect();
+        return {
+          top: Math.round(r.top * 10) / 10,
+          bottom: Math.round(r.bottom * 10) / 10,
+          left: Math.round(r.left * 10) / 10,
+          right: Math.round(r.right * 10) / 10,
+          w: Math.round(r.width * 10) / 10,
+          h: Math.round(r.height * 10) / 10
+        };
+      };
+      const headRect = rect(head);
+      const headingRect = rect(heading);
+      const closeRect = rect(closeBtn);
+      const overlaps =
+        !!(headingRect && closeRect) &&
+        headingRect.left < closeRect.right - 0.5 &&
+        headingRect.right > closeRect.left + 0.5 &&
+        headingRect.top < closeRect.bottom - 0.5 &&
+        headingRect.bottom > closeRect.top + 0.5;
+      return {
+        head: headRect,
+        heading: headingRect,
+        headingText: heading ? heading.textContent.trim() : "",
+        close: closeRect,
+        overlaps
+      };
+    });
+
+    check(
+      `${label}: .yl-compare-modal-close keeps full 44x44px touch target without overlapping heading`,
+      !!(
+        modalHeadGeom.head &&
+        modalHeadGeom.heading &&
+        modalHeadGeom.close &&
+        modalHeadGeom.close.w >= 44 &&
+        modalHeadGeom.close.h >= 44 &&
+        !modalHeadGeom.overlaps &&
+        modalHeadGeom.close.left >= modalHeadGeom.heading.right - 0.5 &&
+        modalHeadGeom.close.right <= modalHeadGeom.head.right + 1
+      ),
+      modalHeadGeom
+    );
+
     // Header geometry check: zero overlap & aligned Remove buttons
     const headerGeom = await page.evaluate(() => {
       const cols = Array.from(document.querySelectorAll("#ylCompareModal .yl-compare-col-head"));
@@ -512,8 +562,15 @@ async function run() {
       }
     }
 
-    // Also verify dark theme explicitly at desktop-1440 EN, plus narrow short landscape (568x320) light theme where horizontal scroll is guaranteed
+    // Also verify dark theme explicitly at desktop-1440 EN, narrow mobile 320x568 ES for close-button flex-shrink regression, plus narrow short landscape (568x320) light theme where horizontal scroll is guaranteed
     await verifyViewportLocale(browser, baseUrl, VIEWPORTS[0], "en", "dark");
+    await verifyViewportLocale(
+      browser,
+      baseUrl,
+      { name: "mobile-320", width: 320, height: 568, mobile: true },
+      "es",
+      ""
+    );
     await verifyViewportLocale(
       browser,
       baseUrl,
