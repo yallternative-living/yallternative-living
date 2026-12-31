@@ -1464,66 +1464,95 @@ async function settleRedemption(session, env) {
   //   Stripe's own `times_redeemed`, so release the temporary D1 hold to avoid
   //   double-counting.
   // - Stacked ephemeral coupons and Express PaymentIntents do NOT bump Stripe's
-  //   `times_redeemed`, so commit in D1 and deactivate exhausted Stripe codes.
-  if (metadata.promo_id && env && env.STATE_DB) {
+  //   `times_redeemed`, so commit every promo ID in D1 and deactivate exhausted
+  //   Stripe promotion codes.
+  const promoIds = (
+    metadata.promo_redemption_ids
+      ? String(metadata.promo_redemption_ids)
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : metadata.promo_id
+        ? [String(metadata.promo_id).trim()]
+        : []
+  ).filter((id, i, arr) => id && arr.indexOf(id) === i);
+
+  if (promoIds.length > 0 && env && env.STATE_DB) {
     try {
       if (metadata.promo_via === "promotion_code") {
         await releasePromoRedemption(env.STATE_DB, session.id);
       } else {
-        await commitPromoRedemption(env.STATE_DB, session.id, {
-          promoId: metadata.promo_id,
-          couponId: metadata.promo_coupon_id || null,
-          code: metadata.discount_code || ""
-        });
-        try {
-          const promo = await stripeGet(
-            env,
-            `/promotion_codes/${encodeURIComponent(metadata.promo_id)}?expand[]=coupon`
-          );
-          if (promo && promo.active !== false) {
-            const coupon = promo.coupon && typeof promo.coupon === "object" ? promo.coupon : null;
-            const maxPromo = Number(promo.max_redemptions);
-            const maxCoupon = coupon ? Number(coupon.max_redemptions) : 0;
-            const hasPromoCap = Number.isFinite(maxPromo) && maxPromo > 0;
-            const hasCouponCap = Number.isFinite(maxCoupon) && maxCoupon > 0;
-            if (hasPromoCap || hasCouponCap) {
-              const counts = await countPromoRedemptions(
-                env.STATE_DB,
-                metadata.promo_id,
-                hasCouponCap && coupon && coupon.id ? coupon.id : null
-              );
-              const promoExhausted =
-                hasPromoCap && Number(promo.times_redeemed || 0) + counts.promoCount >= maxPromo;
-              const couponExhausted =
-                hasCouponCap &&
-                Number(coupon.times_redeemed || 0) + counts.couponCount >= maxCoupon;
-              if (promoExhausted || couponExhausted) {
-                await deactivatePromotionCode(env, metadata.promo_id);
+        for (const promoId of promoIds) {
+          let promo = null;
+          try {
+            promo = await stripeGet(
+              env,
+              `/promotion_codes/${encodeURIComponent(promoId)}?expand[]=coupon`
+            );
+          } catch (fetchErr) {
+            console.warn(
+              "stripe-webhook: promo fetch failed:",
+              promoId,
+              fetchErr && fetchErr.message
+            );
+          }
+          const coupon =
+            promo && promo.coupon && typeof promo.coupon === "object" ? promo.coupon : null;
+          const fallbackCouponId =
+            promoId === metadata.promo_id ? metadata.promo_coupon_id || null : null;
+          const fallbackCode = promoId === metadata.promo_id ? metadata.discount_code || "" : "";
+          await commitPromoRedemption(env.STATE_DB, session.id, {
+            promoId,
+            couponId: (coupon && coupon.id) || fallbackCouponId,
+            code: (promo && promo.code) || fallbackCode
+          });
+          try {
+            if (promo && promo.active !== false) {
+              const maxPromo = Number(promo.max_redemptions);
+              const maxCoupon = coupon ? Number(coupon.max_redemptions) : 0;
+              const hasPromoCap = Number.isFinite(maxPromo) && maxPromo > 0;
+              const hasCouponCap = Number.isFinite(maxCoupon) && maxCoupon > 0;
+              if (hasPromoCap || hasCouponCap) {
+                const counts = await countPromoRedemptions(
+                  env.STATE_DB,
+                  promoId,
+                  hasCouponCap && coupon && coupon.id ? coupon.id : null
+                );
+                const promoExhausted =
+                  hasPromoCap && Number(promo.times_redeemed || 0) + counts.promoCount >= maxPromo;
+                const couponExhausted =
+                  hasCouponCap &&
+                  Number(coupon.times_redeemed || 0) + counts.couponCount >= maxCoupon;
+                if (promoExhausted || couponExhausted) {
+                  await deactivatePromotionCode(env, promoId);
+                }
               }
             }
+          } catch (deactErr) {
+            console.warn(
+              "stripe-webhook: promo deactivation check failed:",
+              deactErr && deactErr.message
+            );
           }
-        } catch (deactErr) {
-          console.warn(
-            "stripe-webhook: promo deactivation check failed:",
-            deactErr && deactErr.message
-          );
         }
       }
     } catch (err) {
       console.error("stripe-webhook: D1 promo_redemptions settle failed:", err && err.message);
     }
-    try {
-      await markRewardStatus(env.STATE_DB, { promoId: metadata.promo_id }, "redeemed");
-    } catch (err) {
-      console.warn("stripe-webhook: loyalty_rewards mark redeemed failed:", err && err.message);
-    }
-    try {
-      await markReferralRewardRedeemed(env.STATE_DB, metadata.promo_id);
-    } catch (err) {
-      console.warn(
-        "stripe-webhook: referral_attributions mark redeemed failed:",
-        err && err.message
-      );
+    for (const promoId of promoIds) {
+      try {
+        await markRewardStatus(env.STATE_DB, { promoId }, "redeemed");
+      } catch (err) {
+        console.warn("stripe-webhook: loyalty_rewards mark redeemed failed:", err && err.message);
+      }
+      try {
+        await markReferralRewardRedeemed(env.STATE_DB, promoId);
+      } catch (err) {
+        console.warn(
+          "stripe-webhook: referral_attributions mark redeemed failed:",
+          err && err.message
+        );
+      }
     }
   } else if (
     env &&
@@ -1822,7 +1851,7 @@ async function handleSessionExpired(session, env) {
     }
     results.release = results.releases[0];
   }
-  if (metadata.promo_id && env && env.STATE_DB) {
+  if ((metadata.promo_redemption_ids || metadata.promo_id) && env && env.STATE_DB) {
     try {
       results.promoReleased = await releasePromoRedemption(env.STATE_DB, session.id);
     } catch (err) {

@@ -1160,6 +1160,15 @@
   border-top: 1px solid var(--hide);
   border-bottom: 1px solid var(--hide);
 }
+.yl-cart-lv-code-row + .yl-cart-lv-code-row {
+  border-top: 0;
+}
+.yl-cart-lv-cap {
+  margin: 2px 0 0;
+  font-size: var(--font-size-micro);
+  color: var(--paper-dim);
+  line-height: 1.35;
+}
 .yl-cart-lv-code {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 0.82rem;

@@ -1575,7 +1575,8 @@ assert(
     eq(redeemed.reward.code, "ALT5-8K2M", "redeemLoyaltyPoints resolves with minted reward");
     footHTML = drawerFootHTML();
     assert(
-      footHTML.includes("ALT5-8K2M") && footHTML.includes("$5 off"),
+      footHTML.includes("ALT5-8K2M") &&
+        (footHTML.includes("-$5.00") || footHTML.includes("Alt-Points rewards")),
       "redeemLoyaltyPoints applies the $5 reward code to the cart drawer"
     );
 
@@ -6995,6 +6996,151 @@ assert(
         storage.clear();
         YLCart.init({ force: true });
       }
+    }
+
+    /* =========================================================================
+       Stackable Alt-Points loyalty rewards + marketing promo code
+       ========================================================================= */
+    {
+      storage.clear();
+      mockWindow.YL_CONTENT = {
+        site: {
+          enablePromoCodes: true,
+          freeShippingThreshold: 40,
+          shippingCost: 6,
+          loyalty: { enabled: true, name: "Alt-Points", singular: "Alt-Point", pointsPerDollar: 1 }
+        }
+      };
+      mockWindow.YL_PRODUCTS = [
+        { id: "soap-bar", name: "Goat Milk Soap Bar", price: 16, stock: 10 },
+        { id: "tallow-balm", name: "Whipped Tallow Balm", price: 20, stock: 10 }
+      ];
+      YLCart.init({ force: true });
+      YLCart.addItem({ id: "soap-bar", name: "Goat Milk Soap Bar", price: 16, qty: 2 });
+      YLCart.addItem({ id: "tallow-balm", name: "Whipped Tallow Balm", price: 20, qty: 1 });
+
+      // Apply 1 marketing promo (15% off $52 = $7.80) + 2 $5 loyalty rewards ($10.00)
+      YLCart.applyPromoCode({
+        valid: true,
+        code: "WELCOME15",
+        kind: "percent",
+        percentOff: 15,
+        minimumAmountCents: 0
+      });
+      eq(
+        YLCart.applyLoyaltyReward({ valid: true, code: "ALT-5A9K", amountOffCents: 500 }),
+        true,
+        "applyLoyaltyReward accepts first $5 reward alongside promo"
+      );
+      eq(
+        YLCart.applyLoyaltyReward({ valid: true, code: "ALT-8M2P", amountOffCents: 500 }),
+        true,
+        "applyLoyaltyReward stacks second $5 reward without overwriting the first"
+      );
+      // Duplicate code updates in place rather than duplicating
+      YLCart.applyLoyaltyReward({ valid: true, code: "alt-5a9k", amountOffCents: 500 });
+
+      let footHTML = drawerFootHTML();
+      assert(
+        footHTML.includes("WELCOME15") &&
+          footHTML.includes("Promo code (WELCOME15)") &&
+          footHTML.includes("-$7.80"),
+        "drawer shows marketing promo discount line (-$7.80)"
+      );
+      assert(
+        footHTML.includes("Alt-Points rewards (2 codes)") &&
+          (footHTML.includes("-$10.00") || footHTML.includes("-$10<")),
+        "drawer shows stacked Alt-Points rewards breakdown line (-$10)"
+      );
+      assert(
+        footHTML.includes("$34.20"),
+        "drawer shows stacked estimated total ($52.00 - $7.80 - $10.00 = $34.20)"
+      );
+
+      // Checkout payload carries both discount_code and loyalty_reward_codes
+      const cartCheckout = require("../assets/js/cart-checkout.js");
+      const payload = cartCheckout.toCheckoutPayload(
+        [{ id: "soap-bar", qty: 2 }],
+        "",
+        [],
+        false,
+        "",
+        "WELCOME15",
+        null,
+        null,
+        ["ALT-5A9K", "ALT-8M2P"]
+      );
+      eq(payload.discount_code, "WELCOME15", "toCheckoutPayload preserves discount_code");
+      eq(
+        payload.loyalty_reward_codes,
+        ["ALT-5A9K", "ALT-8M2P"],
+        "toCheckoutPayload emits loyalty_reward_codes"
+      );
+      eq(
+        payload.loyaltyRewardCodes,
+        ["ALT-5A9K", "ALT-8M2P"],
+        "toCheckoutPayload emits camelCase loyaltyRewardCodes"
+      );
+
+      // Cap at 5 stacked loyalty rewards
+      eq(
+        YLCart.applyLoyaltyReward({ code: "ALT-3", amountOffCents: 500 }),
+        true,
+        "3rd reward stacks"
+      );
+      eq(
+        YLCart.applyLoyaltyReward({ code: "ALT-4", amountOffCents: 500 }),
+        true,
+        "4th reward stacks"
+      );
+      eq(
+        YLCart.applyLoyaltyReward({ code: "ALT-5", amountOffCents: 500 }),
+        true,
+        "5th reward stacks"
+      );
+      eq(
+        YLCart.applyLoyaltyReward({ code: "ALT-6", amountOffCents: 500 }),
+        false,
+        "6th reward is rejected by MAX_LOYALTY_REWARDS (5)"
+      );
+
+      // Independent removal of promo vs individual loyalty reward
+      storage.delete("yl_applied_promo");
+      YLCart.init({ force: true });
+      footHTML = drawerFootHTML();
+      assert(
+        !footHTML.includes("Promo code (WELCOME15)") &&
+          footHTML.includes("Alt-Points rewards (5 codes)"),
+        "removing promo code preserves stacked loyalty rewards"
+      );
+      YLCart.removeLoyaltyReward("ALT-5A9K");
+      footHTML = drawerFootHTML();
+      assert(
+        footHTML.includes("Alt-Points rewards (4 codes)"),
+        "removing a single loyalty reward removes only that code"
+      );
+
+      // $0.50 minimum charge cap when stacked rewards exceed subtotal - $0.50
+      storage.clear();
+      mockWindow.YL_CONTENT = {
+        site: {
+          enablePromoCodes: true,
+          loyalty: { enabled: true, name: "Alt-Points", singular: "Alt-Point", pointsPerDollar: 1 }
+        }
+      };
+      mockWindow.YL_PRODUCTS = [{ id: "small-item", name: "Small Item", price: 10.25, stock: 5 }];
+      mockWindow.YL_PRODUCTS.shop = { freeShippingThreshold: 1, shippingCost: 6 };
+      YLCart.init({ force: true });
+      YLCart.addItem({ id: "small-item", name: "Small Item", price: 10.25, qty: 1 });
+      YLCart.applyLoyaltyReward({ code: "ALT-1", amountOffCents: 500 });
+      YLCart.applyLoyaltyReward({ code: "ALT-2", amountOffCents: 500 });
+      footHTML = drawerFootHTML();
+      assert(
+        footHTML.includes("$0.50") && footHTML.includes("$0.50 minimum charge applied"),
+        "drawer caps stacked discounts to preserve Stripe's $0.50 minimum charge"
+      );
+      storage.clear();
+      YLCart.init({ force: true });
     }
 
     console.log(`\ncart.test.js: ${passed} passed, ${failed} failed`);

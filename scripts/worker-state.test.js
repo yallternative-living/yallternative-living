@@ -4113,6 +4113,266 @@ async function testSharedStripeOrderHelpers() {
   eq(outage.status, 503, "fetchStripeOrder preserves 503 status");
 }
 
+async function testStackedPromoRedemptionLifecycle(makeDb) {
+  console.log("\n18. Stacked promo_redemptions migration & webhook settlement/expiry");
+  const { GiftCardLedger } = await import("../workers/state/gift-card-ledger.js");
+  const { applyMigrations, resetSchemaMemo, SCHEMA_STATEMENTS, SCHEMA_VERSION } =
+    await import("../workers/state/migrations.js");
+  const { reservePromoRedemption } = await import("../workers/state/promo-redemptions.js");
+  const { handleStripeWebhook } = await import("../workers/routes/stripe-webhook.js");
+
+  // 1) v26 -> v27 upgrade widens promo_redemptions PK from (session_id) to (session_id, promo_id)
+  resetSchemaMemo();
+  const v26Db = makeD1(new DatabaseSync(":memory:"));
+  await v26Db.prepare(SCHEMA_STATEMENTS[0]).run();
+  await v26Db
+    .prepare(
+      `CREATE TABLE promo_redemptions (
+         session_id TEXT PRIMARY KEY,
+         promo_id TEXT NOT NULL,
+         coupon_id TEXT NOT NULL DEFAULT '',
+         code TEXT NOT NULL DEFAULT '',
+         state TEXT NOT NULL CHECK (state IN ('active','committed')),
+         created_at INTEGER NOT NULL,
+         expires_at INTEGER NOT NULL,
+         updated_at INTEGER NOT NULL
+       )`
+    )
+    .run();
+  await v26Db
+    .prepare(
+      `INSERT INTO promo_redemptions
+         (session_id, promo_id, coupon_id, code, state, created_at, expires_at, updated_at)
+       VALUES (?, ?, ?, ?, 'committed', ?, ?, ?)`
+    )
+    .bind("cs_v26_1", "promo_OLD", "cpn_OLD", "OLD10", 1700000000000, 1700003600000, 1700000100000)
+    .run();
+  await v26Db
+    .prepare("INSERT INTO schema_version (id, version, applied_at) VALUES (1, 26, 1700000000000)")
+    .run();
+
+  const upgraded = await applyMigrations(v26Db);
+  eq(upgraded, { applied: true, version: SCHEMA_VERSION }, "v26 database upgrades to v27");
+  const kept = await v26Db
+    .prepare("SELECT session_id, promo_id, state FROM promo_redemptions WHERE session_id = ?")
+    .bind("cs_v26_1")
+    .first();
+  eq(
+    kept,
+    { session_id: "cs_v26_1", promo_id: "promo_OLD", state: "committed" },
+    "v27 rebuild preserves existing promo_redemptions row"
+  );
+
+  // Reserve 3 distinct promo_ids under one session_id
+  const now = 1_700_000_000_000;
+  for (const [promoId, couponId, code] of [
+    ["promo_W15", "cpn_W15", "WELCOME15"],
+    ["promo_A1", "cpn_A1", "ALT-1"],
+    ["promo_A2", "cpn_A2", "ALT-2"]
+  ]) {
+    const r = await reservePromoRedemption(
+      v26Db,
+      { sessionId: "cs_stack_1", promoId, couponId, code, maxPromoRedemptions: 1 },
+      now
+    );
+    eq(r.ok, true, `reservePromoRedemption succeeds for ${promoId} in shared session`);
+  }
+  const countRes = await v26Db
+    .prepare("SELECT COUNT(*) AS n FROM promo_redemptions WHERE session_id = ?")
+    .bind("cs_stack_1")
+    .first();
+  eq(countRes.n, 3, "composite PK (session_id, promo_id) stores all 3 holds for one session");
+
+  // 2) checkout.session.completed commits all stacked promo_redemption_ids, deactivates single-use promos, and marks loyalty_rewards redeemed
+  const db = await makeDb();
+  const sessId = "cs_stack_complete";
+  for (const [promoId, code] of [
+    ["promo_W15", "WELCOME15"],
+    ["promo_ALT1", "ALT-1"],
+    ["promo_ALT2", "ALT-2"]
+  ]) {
+    await reservePromoRedemption(
+      db,
+      { sessionId: sessId, promoId, couponId: "cpn_" + code, code, maxPromoRedemptions: 1 },
+      now
+    );
+  }
+  for (const [promoId, code] of [
+    ["promo_ALT1", "ALT-1"],
+    ["promo_ALT2", "ALT-2"]
+  ]) {
+    await db
+      .prepare(
+        `INSERT INTO loyalty_rewards
+           (id, email, code, promo_id, amount_cents, points_spent, status, expires_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 500, 100, 'active', ?, ?, ?)`
+      )
+      .bind("rw_" + code, "customer@example.com", code, promoId, now + 86400, now, now)
+      .run();
+  }
+
+  const stripeCalls = [];
+  const origFetch = globalThis.fetch;
+  const secret = "whsec_stack_test";
+  const sign = async (payload) => {
+    const ts = Math.floor(Date.now() / 1000);
+    const key = await crypto.subtle.importKey(
+      "raw",
+      new TextEncoder().encode(secret),
+      { name: "HMAC", hash: "SHA-256" },
+      false,
+      ["sign"]
+    );
+    const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${ts}.${payload}`));
+    const hex = Array.from(new Uint8Array(sig))
+      .map((b) => b.toString(16).padStart(2, "0"))
+      .join("");
+    return `t=${ts},v1=${hex}`;
+  };
+
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    stripeCalls.push({ method: init.method || "GET", url: u });
+    if (u.includes("/v1/promotion_codes/promo_W15") && (!init.method || init.method === "GET")) {
+      return new Response(
+        JSON.stringify({ id: "promo_W15", active: true, max_redemptions: null, times_redeemed: 0 }),
+        { status: 200 }
+      );
+    }
+    if (u.includes("/v1/promotion_codes/promo_ALT") && (!init.method || init.method === "GET")) {
+      const id = u.split("/").pop();
+      return new Response(
+        JSON.stringify({ id, active: true, max_redemptions: 1, times_redeemed: 0 }),
+        { status: 200 }
+      );
+    }
+    return new Response(JSON.stringify({ ok: true, deleted: true }), { status: 200 });
+  };
+  try {
+    const completedPayload = JSON.stringify({
+      id: "evt_stack_complete_1",
+      type: "checkout.session.completed",
+      data: {
+        object: {
+          id: sessId,
+          payment_status: "paid",
+          metadata: {
+            promo_id: "promo_W15",
+            promo_redemption_ids: "promo_W15,promo_ALT1,promo_ALT2",
+            discount_code: "WELCOME15",
+            gift_card_coupon_id: "cpn_ephem_1"
+          }
+        }
+      }
+    });
+    const res = await handleStripeWebhook(
+      new Request("https://yallternativeliving.com/stripe-webhook", {
+        method: "POST",
+        headers: { "Stripe-Signature": await sign(completedPayload) },
+        body: completedPayload
+      }),
+      {
+        STATE_DB: db,
+        GIFT_CARD_LEDGER: makeNamespace(GiftCardLedger),
+        STRIPE_SECRET_KEY: "sk_test_123",
+        STRIPE_WEBHOOK_SECRET: secret
+      }
+    );
+    eq(res.status, 200, "stacked checkout.session.completed webhook returns 200");
+
+    const states = await db
+      .prepare(
+        "SELECT promo_id, state FROM promo_redemptions WHERE session_id = ? ORDER BY promo_id"
+      )
+      .bind(sessId)
+      .all();
+    eq(
+      (states.results || []).map((r) => [r.promo_id, r.state]),
+      [
+        ["promo_ALT1", "committed"],
+        ["promo_ALT2", "committed"],
+        ["promo_W15", "committed"]
+      ],
+      "webhook commits all 3 stacked promo_redemptions rows"
+    );
+    const rwStates = await db
+      .prepare("SELECT code, status FROM loyalty_rewards ORDER BY code")
+      .all();
+    eq(
+      (rwStates.results || []).map((r) => [r.code, r.status]),
+      [
+        ["ALT-1", "redeemed"],
+        ["ALT-2", "redeemed"]
+      ],
+      "webhook marks every stacked loyalty_rewards row as redeemed"
+    );
+    assert(
+      stripeCalls.some(
+        (c) => c.method === "POST" && c.url.endsWith("/v1/promotion_codes/promo_ALT1")
+      ) &&
+        stripeCalls.some(
+          (c) => c.method === "POST" && c.url.endsWith("/v1/promotion_codes/promo_ALT2")
+        ),
+      "webhook deactivates both exhausted single-use Stripe promotion codes"
+    );
+
+    // 3) checkout.session.expired releases all stacked D1 holds and deletes the ephemeral coupon
+    const expSess = "cs_stack_expired";
+    for (const [promoId, code] of [
+      ["promo_W15", "WELCOME15"],
+      ["promo_EXP1", "ALT-EXP1"],
+      ["promo_EXP2", "ALT-EXP2"]
+    ]) {
+      await reservePromoRedemption(
+        db,
+        { sessionId: expSess, promoId, couponId: "cpn_" + code, code, maxPromoRedemptions: 1 },
+        now
+      );
+    }
+    stripeCalls.length = 0;
+    const expiredPayload = JSON.stringify({
+      id: "evt_stack_expired_1",
+      type: "checkout.session.expired",
+      data: {
+        object: {
+          id: expSess,
+          metadata: {
+            promo_redemption_ids: "promo_W15,promo_EXP1,promo_EXP2",
+            gift_card_ephemeral_coupon_id: "cpn_ephem_exp"
+          }
+        }
+      }
+    });
+    const expRes = await handleStripeWebhook(
+      new Request("https://yallternativeliving.com/stripe-webhook", {
+        method: "POST",
+        headers: { "Stripe-Signature": await sign(expiredPayload) },
+        body: expiredPayload
+      }),
+      {
+        STATE_DB: db,
+        GIFT_CARD_LEDGER: makeNamespace(GiftCardLedger),
+        STRIPE_SECRET_KEY: "sk_test_123",
+        STRIPE_WEBHOOK_SECRET: secret
+      }
+    );
+    eq(expRes.status, 200, "stacked checkout.session.expired webhook returns 200");
+    const rem = await db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM promo_redemptions WHERE session_id = ? AND state = 'active'"
+      )
+      .bind(expSess)
+      .first();
+    eq(rem.n, 0, "checkout.session.expired releases all stacked D1 promo holds");
+    assert(
+      stripeCalls.some((c) => c.method === "DELETE" && c.url.endsWith("/v1/coupons/cpn_ephem_exp")),
+      "checkout.session.expired deletes the ephemeral combined Stripe coupon"
+    );
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+}
+
 /* ==========================================================================
    Runner
    ========================================================================== */
@@ -4145,6 +4405,7 @@ async function testSharedStripeOrderHelpers() {
   testCloudflareRouting();
   await testMultiCardWebhookLifecycle(makeDb);
   await testAtomicPromoRedemption(makeDb);
+  await testStackedPromoRedemptionLifecycle(makeDb);
   await testStateDocsSync();
   resetSchemaMemo();
 

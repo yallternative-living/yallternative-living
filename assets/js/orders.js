@@ -1541,8 +1541,15 @@
       "btn btn-primary orders-loyalty-apply-btn" + (extra.applyBtn ? " " + extra.applyBtn : ""),
       tr("orders.applyToCartBtn", "Apply to cart"),
       () => {
-        if (window.YLCart && isFn(window.YLCart.applyPromoCode)) {
-          var applied = window.YLCart.applyPromoCode({
+        var applyFn =
+          window.YLCart &&
+          (isFn(window.YLCart.applyLoyaltyReward)
+            ? window.YLCart.applyLoyaltyReward
+            : isFn(window.YLCart.applyPromoCode)
+              ? window.YLCart.applyPromoCode
+              : null);
+        if (applyFn) {
+          var applied = applyFn({
             valid: true,
             code: codeStr,
             kind: "amount",

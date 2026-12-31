@@ -101,8 +101,11 @@
  * v26 (2026-12-29) added partial unique indexes `order_claims_active_unique` and
  * `order_change_requests_active_unique` so concurrent submissions cannot insert
  * duplicate active claims or change requests for the same order.
+ * v27 (2026-12-30) widened `promo_redemptions` primary key from `(session_id)`
+ * to `(session_id, promo_id)` so a single checkout session can atomically hold
+ * and commit stacked promo and loyalty reward codes.
  */
-export const SCHEMA_VERSION = 26;
+export const SCHEMA_VERSION = 27;
 
 /** Verbatim from workers/schema.sql. Keep the two in sync -- worker-state.test.js compares every statement. */
 export const SCHEMA_STATEMENTS = [
@@ -167,9 +170,9 @@ export const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS order_claims_session ON order_claims (session_id, created_at)`,
   `CREATE INDEX IF NOT EXISTS order_claims_email_hash ON order_claims (email_hash, created_at)`,
   `CREATE UNIQUE INDEX IF NOT EXISTS order_claims_active_unique ON order_claims (session_id, claim_type) WHERE status NOT IN ('resolved', 'closed', 'rejected')`,
-  // v13: D1 redemption tracking for promo codes folded into combined ephemeral
-  // Stripe coupons alongside gift cards (see workers/schema.sql).
-  `CREATE TABLE IF NOT EXISTS promo_redemptions (session_id TEXT PRIMARY KEY, promo_id TEXT NOT NULL, coupon_id TEXT, code TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('active','committed','released')), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
+  // v13 / v27: D1 redemption tracking for promo codes and stacked loyalty
+  // rewards folded into combined ephemeral Stripe coupons (see workers/schema.sql).
+  `CREATE TABLE IF NOT EXISTS promo_redemptions (session_id TEXT NOT NULL, promo_id TEXT NOT NULL, coupon_id TEXT, code TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('active','committed','released')), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (session_id, promo_id))`,
   `CREATE INDEX IF NOT EXISTS promo_redemptions_promo ON promo_redemptions (promo_id, state)`,
   `CREATE INDEX IF NOT EXISTS promo_redemptions_coupon ON promo_redemptions (coupon_id, state)`,
   // v14 / v21: pre-fulfillment cancel, address edit & seat transfer requests (see workers/schema.sql)
@@ -366,6 +369,17 @@ export async function applyMigrations(db, now = Date.now()) {
       )
       .bind(now)
       .run();
+  }
+
+  // v27 upgrade: SQLite cannot widen a PRIMARY KEY in place, so rebuild any
+  // pre-v27 promo_redemptions table lacking PRIMARY KEY (session_id, promo_id).
+  const prSql = await tableSql("promo_redemptions");
+  if (prSql && !prSql.includes("PRIMARY KEY (session_id, promo_id)")) {
+    await rebuildTable(
+      "promo_redemptions",
+      "v27",
+      "session_id, promo_id, coupon_id, code, state, created_at, updated_at"
+    );
   }
 
   for (const statement of SCHEMA_STATEMENTS.slice(1)) {

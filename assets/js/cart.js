@@ -998,6 +998,7 @@
       giftCardError: "",
       giftCardLoading: false,
       appliedPromo: null,
+      appliedLoyaltyRewards: [],
       promoOpen: false,
       promoError: "",
       promoLoading: false,
@@ -1026,6 +1027,7 @@
 
   var GC_STORAGE_KEY = "yl_applied_gift_card";
   var PROMO_STORAGE_KEY = "yl_applied_promo";
+  var LOYALTY_REWARDS_STORAGE_KEY = "yl_applied_loyalty_rewards";
   var PENDING_PROMO_KEY = "yl_pending_welcome_promo";
   var pendingPromoMem = "";
   /* A stored code confirmed within this long is trusted on page load. */
@@ -1045,6 +1047,7 @@
     STORAGE_KEY,
     GC_STORAGE_KEY,
     PROMO_STORAGE_KEY,
+    LOYALTY_REWARDS_STORAGE_KEY,
     GIFT_ORDER_KEY,
     GIFT_MESSAGE_KEY,
     GIFT_WRAP_KEY,
@@ -1363,6 +1366,11 @@
     }
     state.appliedGiftCards = readJsonKey(GC_STORAGE_KEY, normalizeGiftCards, []);
     state.appliedPromo = readJsonKey(PROMO_STORAGE_KEY, normalizeAppliedPromo, null);
+    state.appliedLoyaltyRewards = readJsonKey(
+      LOYALTY_REWARDS_STORAGE_KEY,
+      normalizeLoyaltyRewards,
+      []
+    );
     state.isGiftOrder = lsGet(GIFT_ORDER_KEY) === "true";
     state.giftMessage = lsGet(GIFT_MESSAGE_KEY) || "";
     state.giftWrap = lsGet(GIFT_WRAP_KEY) === "true";
@@ -1424,6 +1432,10 @@
       state.appliedGiftCards.length ? JSON.stringify(state.appliedGiftCards) : ""
     );
     lsPut(PROMO_STORAGE_KEY, state.appliedPromo ? JSON.stringify(state.appliedPromo) : "");
+    lsPut(
+      LOYALTY_REWARDS_STORAGE_KEY,
+      state.appliedLoyaltyRewards.length ? JSON.stringify(state.appliedLoyaltyRewards) : ""
+    );
     lsPut(GIFT_ORDER_KEY, state.isGiftOrder ? "true" : "");
     lsPut(GIFT_MESSAGE_KEY, state.giftMessage);
     lsPut(GIFT_WRAP_KEY, state.giftWrap ? "true" : "");
@@ -1449,6 +1461,23 @@
       if (out.length >= MAX_GIFT_CARDS) return;
       var card = normalizeGiftCard(x);
       if (card && !out.some((c) => c.code === card.code)) out.push(card);
+    });
+    return out;
+  };
+
+  var normalizeLoyaltyReward = (rw) => {
+    if (!rw || typeof rw !== "object" || rw.valid === false) return null;
+    var code = normalizePromoCode(rw.code);
+    var c = Math.round(Number(rw.amountOffCents || rw.amountCents));
+    return code && isFinite(c) && c > 0 ? { code, amountOffCents: c, valid: true } : null;
+  };
+
+  var normalizeLoyaltyRewards = (raw) => {
+    var out = [];
+    (isArr(raw) ? raw : raw ? [raw] : []).forEach((x) => {
+      if (out.length >= MAX_GIFT_CARDS) return;
+      var rw = normalizeLoyaltyReward(x);
+      if (rw && !out.some((r) => r.code === rw.code)) out.push(rw);
     });
     return out;
   };
@@ -1545,6 +1574,8 @@
     applyPendingPromo,
     applyPromoCode,
     removePromo,
+    applyLoyaltyReward,
+    removeLoyaltyReward,
     applyGiftCard,
     checkGiftCardBalance,
     serverErrorCopy,
@@ -1715,8 +1746,14 @@
     var promoActive = promoEnabled && !!state.appliedPromo && !buyingGC;
     var goodsCents = Math.round(sub * 100) + Math.round(giftWrapCost * 100);
     var promoDiscount = promoActive ? promoDiscountFor(state.appliedPromo, goodsCents / 100) : 0;
+    var promoCents = Math.round(promoDiscount * 100);
+    var loyaltyActive = promoEnabled && state.appliedLoyaltyRewards.length > 0 && !buyingGC;
+    var rawLoyaltyCents = loyaltyActive
+      ? state.appliedLoyaltyRewards.reduce((s, r) => s + (r.amountOffCents || 0), 0)
+      : 0;
+    var loyaltyCents = Math.min(Math.max(0, goodsCents - promoCents), rawLoyaltyCents);
 
-    var remGoodsCents = Math.max(0, goodsCents - Math.round(promoDiscount * 100));
+    var remGoodsCents = Math.max(0, goodsCents - promoCents - loyaltyCents);
     var shipCents = Math.round(shippingCost * 100);
     var maxCoverableCents = remGoodsCents + shipCents;
     var gcDiscountCents = 0;
@@ -1735,6 +1772,17 @@
         return { code: card.code, balance: card.balance, applied: take / 100 };
       });
     }
+    var minChargeCapped = false;
+    if (
+      !gcDiscountCents &&
+      ((promoActive && loyaltyActive) || state.appliedLoyaltyRewards.length >= 2) &&
+      maxCoverableCents > 0 &&
+      maxCoverableCents < 50
+    ) {
+      loyaltyCents = Math.max(0, loyaltyCents - (50 - maxCoverableCents));
+      maxCoverableCents = Math.max(0, goodsCents - promoCents - loyaltyCents) + shipCents;
+      minChargeCapped = true;
+    }
     var gcDiscount = gcDiscountCents / 100;
     return {
       subtotal: sub,
@@ -1748,6 +1796,9 @@
       promoEnabled: promoEnabled,
       promoActive: promoActive,
       promoDiscount: promoDiscount,
+      loyaltyActive: loyaltyActive,
+      loyaltyDiscount: loyaltyCents / 100,
+      minChargeCapped: minChargeCapped,
       estimatedTotal: Math.max(0, (maxCoverableCents - gcDiscountCents) / 100)
     };
   };
@@ -2169,6 +2220,7 @@
       checkoutUrl: CHECKOUT_URL,
       render,
       promoCodeToSend,
+      loyaltyRewardCodesToSend,
       freeShipThreshold,
       promoReasonClass,
       isFatalPromoReason,
@@ -2487,6 +2539,43 @@
       : state.appliedPromo.code;
   };
 
+  var loyaltyRewardCodesToSend = () => {
+    return siteConf().enablePromoCodes === false ||
+      !state.appliedLoyaltyRewards.length ||
+      buyingGiftCard()
+      ? null
+      : state.appliedLoyaltyRewards.map((r) => r.code);
+  };
+
+  var applyLoyaltyReward = (rw) => {
+    var normalized = normalizeLoyaltyReward(rw);
+    if (!normalized) return false;
+    var idx = state.appliedLoyaltyRewards.findIndex((r) => r.code === normalized.code);
+    if (idx !== -1) state.appliedLoyaltyRewards[idx] = normalized;
+    else if (state.appliedLoyaltyRewards.length >= MAX_GIFT_CARDS) return false;
+    else state.appliedLoyaltyRewards.push(normalized);
+    save();
+    render();
+    announce(
+      "Alt-Points reward " +
+        normalized.code +
+        " applied (" +
+        money(normalized.amountOffCents / 100) +
+        " off)"
+    );
+    return true;
+  };
+
+  var removeLoyaltyReward = (code) => {
+    var clean = normalizePromoCode(code);
+    state.appliedLoyaltyRewards = clean
+      ? state.appliedLoyaltyRewards.filter((r) => r.code !== clean)
+      : [];
+    save();
+    render();
+    announce("Alt-Points reward removed");
+  };
+
   var removePromo = (focusToggle) => {
     state.appliedPromo = null;
     state.promoOpen = false;
@@ -2587,10 +2676,47 @@
   };
 
   function redeemLoyaltyPoints(opts) {
-    var ctx = { sessionToken: getOrdersSessionToken(), tr, applyPromoCode };
-    var mod = root.YL_LOYALTY_DRAWER || cjsReq("./loyalty-drawer.js");
-    if (mod && isFn(mod.redeem)) return mod.redeem(opts, ctx);
-    return loadModule("loyalty-drawer", "YL_LOYALTY_DRAWER").then((m) => m.redeem(opts, ctx));
+    var o = opts || {};
+    var tok = String(o.sessionToken || getOrdersSessionToken() || "").trim();
+    var payload = tok
+      ? {}
+      : { email: String(o.email || "").trim(), token: String(o.token || "").trim() };
+    if (!tok && !(payload.email && payload.token)) {
+      return Promise.reject(
+        new Error(tr("cart.loyaltyAuthRequired", "Open your orders link to redeem Alt-Points."))
+      );
+    }
+    var ik = String(o.idempotencyKey || "").trim();
+    if (ik) payload.idempotencyKey = ik;
+    var headers = { "Content-Type": "application/json" };
+    if (tok) headers.Authorization = "Bearer " + tok;
+    var failMsg = tr("cart.loyaltyRedeemFailed", "Could not redeem Alt-Points right now.");
+    if (typeof fetch !== "function") return Promise.reject(new Error(failMsg));
+    return fetch("/api/loyalty/redeem", {
+      method: "POST",
+      headers: headers,
+      body: JSON.stringify(payload)
+    }).then((r) =>
+      r
+        .json()
+        .catch(() => null)
+        .then((d) => {
+          if (!r.ok || !d?.ok) {
+            if (tok && (r.status === 401 || r.status === 403)) onLoyaltySession("");
+            throw new Error(d?.error || failMsg);
+          }
+          var promo =
+            d.promo ||
+            (d.reward && {
+              valid: true,
+              code: d.reward.code,
+              amountOffCents: d.reward.amountCents || 500
+            });
+          if (promo && o.autoApply !== false) applyLoyaltyReward(promo);
+          if (d.loyalty) root.YL_LOYALTY_DRAWER?.setSnapshot?.(d.loyalty, tok);
+          return d;
+        })
+    );
   }
 
   var restoreCartFromUrl = (searchStr) => {
@@ -2989,6 +3115,8 @@
     getStripePublishableKey: getStripePublishableKey,
     applyGiftCard: applyGiftCard,
     applyPromoCode: applyPromoCode,
+    applyLoyaltyReward: applyLoyaltyReward,
+    removeLoyaltyReward: removeLoyaltyReward,
     checkAndApplyPromoCode: checkAndApplyPromoCode,
     normalizeGiftCardCode: normalizeGiftCardCode,
     getWalletPoints: getWalletPoints,

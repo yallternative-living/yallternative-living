@@ -262,6 +262,7 @@ function mockPromo(code, opts = {}) {
       minimum_amount: opts.minimumCents || null,
       minimum_amount_currency: opts.minimumCents ? "usd" : null
     },
+    metadata: opts.metadata || {},
     coupon
   };
 }
@@ -313,7 +314,11 @@ async function executeCheckout(body, options = {}) {
     const u = String(url);
     const method = (opts && opts.method) || "GET";
     if (u.includes("products.json")) {
-      return { ok: true, clone: () => ({ body: null }), json: async () => mockCatalog };
+      return {
+        ok: true,
+        clone: () => ({ body: null }),
+        json: async () => options.catalog || mockCatalog
+      };
     }
     if (u.includes("events.json")) {
       return { ok: true, clone: () => ({ body: null }), json: async () => mockEvents };
@@ -4639,6 +4644,178 @@ async function runWorkerCheckoutTests() {
         console.warn = origWarn;
       }
     }
+  }
+
+  /* ==========================================================================
+     Stackable Alt-Points / referral loyalty rewards + marketing promo code
+     ========================================================================== */
+  {
+    const { DatabaseSync } = require("node:sqlite");
+    const { makeD1 } = require("./lib/d1-emulator.js");
+    const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
+    resetSchemaMemo();
+
+    const stackedCatalog = {
+      shop: { freeShippingThreshold: 40, shippingCost: 6, enablePromoCodes: true },
+      products: [
+        { id: "soap-bar", name: "Goat Milk Soap Bar", price: 16, stock: 20 },
+        { id: "tallow-balm", name: "Whipped Tallow Balm", price: 20, stock: 20 },
+        { id: "tiny-balm", name: "Tiny Balm", price: 10.25, stock: 20 },
+        {
+          id: "yallternative-gift-card",
+          name: "Gift Card",
+          price: 25,
+          variants: { options: [{ label: "$25", priceDelta: 0 }] }
+        }
+      ]
+    };
+
+    const promoCodes = {
+      WELCOME15: mockPromo("WELCOME15", { percent: 15 }),
+      "ALT-5A9K": mockPromo("ALT-5A9K", {
+        amountCents: 500,
+        maxRedemptions: 1,
+        metadata: { purpose: "loyalty" }
+      }),
+      "ALT-8M2P": mockPromo("ALT-8M2P", {
+        amountCents: 500,
+        maxRedemptions: 1,
+        metadata: { purpose: "loyalty" }
+      }),
+      "REF-9Z": mockPromo("REF-9Z", {
+        amountCents: 500,
+        maxRedemptions: 1,
+        metadata: { purpose: "referral_reward" }
+      }),
+      MARKETING10: mockPromo("MARKETING10", {
+        amountCents: 1000,
+        metadata: { purpose: "campaign" }
+      })
+    };
+
+    // 1) Stacking WELCOME15 (15% of $52 = $7.80) + 2 $5 loyalty rewards -> single ephemeral coupon ($17.80) + 3 D1 holds
+    const db = makeD1(new DatabaseSync(":memory:"));
+    await applyMigrations(db);
+    const stacked = await executeCheckout(
+      {
+        items: [
+          { id: "soap-bar", qty: 2 },
+          { id: "tallow-balm", qty: 1 }
+        ],
+        discount_code: "WELCOME15",
+        loyalty_reward_codes: ["ALT-5A9K", "ALT-8M2P"]
+      },
+      { catalog: stackedCatalog, promoCodes, env: { STATE_DB: db } }
+    );
+    eq(stacked.status, 200, "stacked promo + 2 loyalty rewards checkout succeeds");
+    eq(stacked.couponMints, 1, "stacked checkout mints exactly one ephemeral Stripe coupon");
+    eq(
+      stacked.couponParams.get("amount_off"),
+      "1780",
+      "ephemeral coupon folds 15% of $52 ($7.80) + two $5 loyalty rewards ($10.00) = 1780 cents"
+    );
+    assert(
+      stacked.sessionParams.get("discounts[0][coupon]"),
+      "stacked session attaches ephemeral discounts[0][coupon]"
+    );
+    eq(
+      stacked.sessionParams.get("discounts[0][promotion_code]"),
+      null,
+      "stacked session does not attach discounts[0][promotion_code]"
+    );
+    eq(
+      stacked.sessionParams.get("metadata[promo_redemption_ids]"),
+      "promo_WELCOME15,promo_ALT-5A9K,promo_ALT-8M2P",
+      "session metadata records all stacked promo IDs compactly"
+    );
+    const heldRows = await db
+      .prepare(
+        "SELECT promo_id, state FROM promo_redemptions WHERE session_id = ? ORDER BY promo_id"
+      )
+      .bind("cs_test_mock_session")
+      .all();
+    eq(
+      (heldRows.results || []).map((r) => [r.promo_id, r.state]),
+      [
+        ["promo_ALT-5A9K", "active"],
+        ["promo_ALT-8M2P", "active"],
+        ["promo_WELCOME15", "active"]
+      ],
+      "D1 promo_redemptions holds all 3 stacked promo IDs under one session_id"
+    );
+
+    // 2) Single loyalty reward alone (no promo, no gift cards) -> native promotion_code, 0 ephemeral coupons
+    const single = await executeCheckout(
+      {
+        items: [{ id: "tallow-balm", qty: 1 }],
+        loyalty_reward_codes: ["REF-9Z"]
+      },
+      { catalog: stackedCatalog, promoCodes }
+    );
+    eq(single.status, 200, "single referral reward checkout succeeds");
+    eq(single.couponMints, 0, "single referral reward does not mint an ephemeral coupon");
+    eq(
+      single.sessionParams.get("discounts[0][promotion_code]"),
+      "promo_REF-9Z",
+      "single referral reward attaches native discounts[0][promotion_code]"
+    );
+
+    // 3) Marketing promo code smuggled into loyalty_reward_codes -> HTTP 400
+    const smuggled = await executeCheckout(
+      {
+        items: [{ id: "tallow-balm", qty: 1 }],
+        discount_code: "WELCOME15",
+        loyalty_reward_codes: ["MARKETING10"]
+      },
+      { catalog: stackedCatalog, promoCodes }
+    );
+    eq(
+      smuggled.status,
+      400,
+      "non-loyalty marketing code in loyalty_reward_codes is rejected (400)"
+    );
+    eq(smuggled.sessionParams, null, "rejected marketing code creates no Stripe session");
+
+    // 4) Gift-card arbitrage guard blocks loyalty_reward_codes when buying a gift card
+    const gcArbitrage = await executeCheckout(
+      {
+        items: [{ id: "yallternative-gift-card", qty: 1, variantLabel: "$25" }],
+        loyalty_reward_codes: ["ALT-5A9K"]
+      },
+      { catalog: stackedCatalog, promoCodes }
+    );
+    eq(gcArbitrage.status, 400, "loyalty_reward_codes rejected when cart contains gift card");
+    eq(gcArbitrage.sessionParams, null, "gift-card arbitrage rejection creates no Stripe session");
+
+    // 5) $0.50 Stripe minimum charge guardrail: $10.25 subtotal (free shipping) - two $5 rewards = $0.25 -> capped to $9.75 off ($0.50 charge)
+    const minChargeCatalog = {
+      shop: { freeShippingThreshold: 1, shippingCost: 6, enablePromoCodes: true },
+      products: stackedCatalog.products
+    };
+    const capped = await executeCheckout(
+      {
+        items: [{ id: "tiny-balm", qty: 1 }],
+        loyalty_reward_codes: ["ALT-5A9K", "ALT-8M2P"]
+      },
+      { catalog: minChargeCatalog, promoCodes }
+    );
+    eq(capped.status, 200, "$0.50 minimum charge guardrail allows checkout to succeed");
+    eq(
+      capped.couponParams.get("amount_off"),
+      "975",
+      "combined coupon is capped to 975 cents so $10.25 - $9.75 = $0.50 Stripe minimum"
+    );
+
+    // 6) More than 5 loyalty_reward_codes -> HTTP 400
+    const tooMany = await executeCheckout(
+      {
+        items: [{ id: "tallow-balm", qty: 2 }],
+        loyalty_reward_codes: ["A1", "A2", "A3", "A4", "A5", "A6"]
+      },
+      { catalog: stackedCatalog, promoCodes }
+    );
+    eq(tooMany.status, 400, "more than 5 loyalty_reward_codes is rejected (400)");
+    eq(tooMany.sessionParams, null, "over-limit loyalty_reward_codes creates no Stripe session");
   }
 
   console.log(`\nworker-checkout.test.js: ${passed} passed, ${failed} failed`);

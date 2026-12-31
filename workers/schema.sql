@@ -522,25 +522,26 @@ CREATE INDEX IF NOT EXISTS order_claims_email_hash ON order_claims (email_hash, 
 CREATE UNIQUE INDEX IF NOT EXISTS order_claims_active_unique ON order_claims (session_id, claim_type) WHERE status NOT IN ('resolved', 'closed', 'rejected');
 
 -- ---------------------------------------------------------------------------
--- v13 (2026-12-24): promo_redemptions -- D1 redemption tracking for promo
--- codes folded into combined ephemeral Stripe coupons alongside gift cards.
+-- v13 (2026-12-24), v27 (2026-12-30): promo_redemptions -- D1 redemption
+-- tracking for promo codes and stacked loyalty rewards folded into combined
+-- ephemeral Stripe coupons (or Express Checkout PaymentIntents).
 --
 -- Stripe Checkout allows only one `discounts` entry. When a shopper stacks a
--- promo code with one or more gift cards, checkout mints a single-use
+-- promo code with loyalty rewards or gift cards, checkout mints a single-use
 -- ephemeral `amount_off` coupon (`discounts[0][coupon]`) for the combined
 -- goods discount. Stripe does not increment `promotion_code.times_redeemed`
 -- on that path, so this table tracks active holds and committed redemptions
--- for capped / single-use codes (such as welcome codes) so they cannot be
--- reused on a second order.
+-- per (session_id, promo_id) so capped / single-use codes cannot be reused.
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS promo_redemptions (
-  session_id  TEXT PRIMARY KEY,
+  session_id  TEXT NOT NULL,
   promo_id    TEXT NOT NULL,
   coupon_id   TEXT,
   code        TEXT NOT NULL,
   state       TEXT NOT NULL CHECK (state IN ('active','committed','released')),
   created_at  INTEGER NOT NULL,
-  updated_at  INTEGER NOT NULL
+  updated_at  INTEGER NOT NULL,
+  PRIMARY KEY (session_id, promo_id)
 );
 CREATE INDEX IF NOT EXISTS promo_redemptions_promo ON promo_redemptions (promo_id, state);
 CREATE INDEX IF NOT EXISTS promo_redemptions_coupon ON promo_redemptions (coupon_id, state);

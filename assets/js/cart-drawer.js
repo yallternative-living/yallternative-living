@@ -28,6 +28,7 @@
     pickupLabelFor,
     tr
   } = utils;
+  var et = (...a) => escapeHtml(tr(...a));
   var a11y = root.YL_A11y || cjsReq("./modules/a11y-focus-live.js");
   var drawerA11y = () => root.YL_A11yDrawer || cjsReq("./modules/a11y-drawer.js");
   var dispatch = root.YL_DISPATCH || cjsReq("./dispatch.js") || {};
@@ -203,8 +204,9 @@
       physicalSubtotal,
       catalogEntry,
       buyingGiftCard,
-      applyPromoCode,
       removePromo,
+      applyLoyaltyReward,
+      removeLoyaltyReward,
       checkout,
       syncCartExpressCheckout,
       track,
@@ -522,6 +524,17 @@
     var postOpenRafToken = 0;
     var pendingStockRefresh = false;
 
+    var replaceNode = (node, html) => {
+      if (!node?.parentNode) return;
+      if (html && document.createElement) {
+        var h = document.createElement("div");
+        h.innerHTML = html;
+        if (h.firstChild) node.parentNode.replaceChild?.(h.firstChild, node);
+      } else {
+        node.parentNode.removeChild?.(node);
+      }
+    };
+
     var flushDeferredDrawerWork = (runToken) => {
       var shouldRefreshStock = pendingStockRefresh && drawerIsOpen && state.items.length > 0;
       pendingStockRefresh = false;
@@ -530,18 +543,7 @@
         syncDockHeight();
         syncCartExpressCheckout();
         var upsellSlot = footQuery(".yl-cart-upsell-slot");
-        if (upsellSlot && state.items.length) {
-          var html = upsellHTML();
-          if (html && document.createElement) {
-            var holder = document.createElement("div");
-            holder.innerHTML = html;
-            if (holder.firstChild && upsellSlot.parentNode) {
-              upsellSlot.parentNode.replaceChild(holder.firstChild, upsellSlot);
-            }
-          } else if (upsellSlot.parentNode) {
-            upsellSlot.parentNode.removeChild(upsellSlot);
-          }
-        }
+        if (upsellSlot && state.items.length) replaceNode(upsellSlot, upsellHTML());
       }
       if (shouldRefreshStock) root.YL_REFRESH_STOCK?.();
     };
@@ -596,7 +598,7 @@
         ) +
         "</span> " +
         '<button type="button" class="yl-cart-undo-btn" data-cart-action="undo">' +
-        escapeHtml(tr("cart.undo", "Undo")) +
+        et("cart.undo", "Undo") +
         "</button></p>"
       );
     };
@@ -905,7 +907,7 @@
            site's muted *text* token and clears AA. */
           var recipientText =
             (it.giftRecipientEmail
-              ? `<span class="yl-cart-recipient${it.id === GIFT_CARD_ID ? " sr-only" : ""}">${escapeHtml(tr("tpl.cartRecipient", { email: it.giftRecipientEmail }, "For: " + it.giftRecipientEmail))}</span>`
+              ? `<span class="yl-cart-recipient${it.id === GIFT_CARD_ID ? " sr-only" : ""}">${et("tpl.cartRecipient", { email: it.giftRecipientEmail }, "For: " + it.giftRecipientEmail)}</span>`
               : "") +
             (it.id === GIFT_CARD_ID
               ? giftRecipientHtml(
@@ -1099,7 +1101,7 @@
           giftInner =
             giftNameHtml +
             '<span class="yl-cart-variant">' +
-            escapeHtml(tr("cart.freeGiftDeclined", "Opted out — not included in your order.")) +
+            et("cart.freeGiftDeclined", "Opted out — not included in your order.") +
             "</span>";
         } else {
           var selGift = ctx.selectedFreeGiftOption(freeGift);
@@ -1116,11 +1118,11 @@
             '<div class="yl-cart-title-row">' +
             giftNameHtml +
             '<span class="yl-cart-line-total yl-cart-gift-price">' +
-            escapeHtml(tr("cart.shippingFree", "Free")) +
+            et("cart.shippingFree", "Free") +
             "</span></div>" +
             (selGift
               ? '<span class="yl-select-wrap yl-select-wrap-block"><select class="yl-cart-variant-select yl-cart-gift-select" name="free_gift_formula" data-cart-action="free-gift-select" aria-label="' +
-                escapeHtml(tr("cart.freeGiftFormulaLabel", "Choose free salve formula")) +
+                et("cart.freeGiftFormulaLabel", "Choose free salve formula") +
                 '">' +
                 freeGift.options
                   .map(
@@ -1151,7 +1153,7 @@
                   : "") +
                 (ing || selGift.ingredientsNote
                   ? '<details class="yl-cart-gift-ing"><summary>' +
-                    escapeHtml(tr("cart.freeGiftIngredients", "Ingredients")) +
+                    et("cart.freeGiftIngredients", "Ingredients") +
                     "</summary>" +
                     (ing ? "<p>" + escapeHtml(ing) + "</p>" : "") +
                     (selGift.ingredientsNote
@@ -1162,7 +1164,7 @@
                     "</details>"
                   : "")
               : '<span class="yl-cart-variant">' +
-                escapeHtml(tr("cart.freeGiftNote", "Added to your order at checkout.")) +
+                et("cart.freeGiftNote", "Added to your order at checkout.") +
                 "</span>");
         }
         freeGiftHTML =
@@ -1275,120 +1277,7 @@
       setSlot(milestonesEl, shipHTML);
 
       var siteCfg = siteConf();
-      var enableGiftOrders = siteCfg.enableGiftOrders !== false;
-      var enableShareCart = siteCfg.enableShareCart !== false;
-
-      /* Alt-Points credit server-side on paid orders; show whole-dollar preview
-       or the live vault/redemption panel when an orders session is active. */
-      var loyalty = getLoyaltyConfig();
-      var loyaltyHTML = "";
-      var ordersSess = loyalty.enabled ? ctx.getOrdersSessionToken() : "";
-      var lvCtx = null;
-      if (loyalty.enabled) {
-        var promoOff =
-          siteCfg.enablePromoCodes !== false && state.appliedPromo && !buyingGiftCard()
-            ? ctx.promoDiscountFor(state.appliedPromo, sub)
-            : 0;
-        var gcGoodsOff = buyingGiftCard()
-          ? 0
-          : Math.min(Math.max(0, sub - promoOff), ctx.gcBalanceCents() / 100);
-        var netGoods = Math.max(0, sub - promoOff - gcGoodsOff);
-        var earnedPts = loyaltyPointsForCents(Math.round(netGoods * 100), loyalty);
-        var earnHtml = "";
-        if (earnedPts > 0) {
-          var ptsLabel = earnedPts === 1 ? loyalty.singular : loyalty.name;
-          earnHtml =
-            '<div class="yl-cart-loyalty-earn"><span class="yl-cart-loyalty-earn-text">' +
-            escapeHtml(
-              tr(
-                "tpl.cartLoyaltyEarn",
-                { emoji: loyalty.emoji, points: "__PTS__", unit: ptsLabel },
-                loyalty.emoji + " This order earns __PTS__ " + ptsLabel
-              )
-            ).replace("__PTS__", '<strong id="yl-cart-earn-points">' + earnedPts + "</strong>") +
-            "</span></div>";
-        }
-        if (ordersSess || state.loyaltySignInOpen) {
-          lvCtx = {
-            sessionToken: ordersSess,
-            signInOpen: !ordersSess && !!state.loyaltySignInOpen,
-            earnHtml,
-            loyalty,
-            appliedPromo: state.appliedPromo,
-            promosAllowed: siteCfg.enablePromoCodes !== false && !buyingGiftCard(),
-            escapeHtml,
-            tr,
-            render,
-            applyPromoCode,
-            removePromo,
-            redeemLoyaltyPoints,
-            onSession: ctx.onLoyaltySession
-          };
-        }
-        var failLoyaltySignIn = () => {
-          state.loyaltyLoading = false;
-          state.loyaltySignInOpen = false;
-          state.loyaltyLoadError = tr(
-            "tpl.cartLoyaltySignInLoadFailed",
-            { unit: loyalty.name },
-            "Could not open " + loyalty.name + " sign-in right now. Try again."
-          );
-          render();
-          if (drawerIsOpen) restoreFooterFocus(".yl-cart-loyalty-signin");
-        };
-        if (lvCtx && root.YL_LOYALTY_DRAWER) {
-          loyaltyHTML = root.YL_LOYALTY_DRAWER.renderHTML(lvCtx) || "";
-        } else if (lvCtx && !state.loyaltyLoading) {
-          state.loyaltyLoading = true;
-          ctx.loadModule("loyalty-drawer", "YL_LOYALTY_DRAWER").then(
-            (m) => {
-              state.loyaltyLoading = false;
-              if (ordersSess) {
-                m?.ensureLoaded?.(lvCtx);
-              } else if (isFn(m?.openSignIn)) {
-                m.openSignIn(lvCtx);
-              } else {
-                failLoyaltySignIn();
-              }
-            },
-            () => {
-              state.loyaltyLoading = false;
-              if (!ordersSess) failLoyaltySignIn();
-            }
-          );
-        }
-        if (!loyaltyHTML && earnHtml) {
-          var lang = root.YL_TRANSLATOR?.getCurrentLanguage?.();
-          loyaltyHTML =
-            '<div class="yl-cart-loyalty-card"' +
-            (lang && lang !== "en" ? ' data-yl-localized="' + escapeHtml(lang) + '"' : "") +
-            ">" +
-            earnHtml +
-            '<div class="yl-cart-loyalty-summary"><span>' +
-            escapeHtml(
-              tr(
-                "tpl.cartLoyaltyRate",
-                { unit: loyalty.name },
-                "100 " + loyalty.name + " = $5 off code emailed automatically."
-              )
-            ) +
-            "</span>" +
-            (ordersSess
-              ? ""
-              : ' <button type="button" class="yl-cart-loyalty-signin"' +
-                (state.loyaltyLoading ? " disabled" : "") +
-                ">" +
-                escapeHtml(tr("loyalty.signInToRedeem", "Sign in to redeem")) +
-                "</button>") +
-            "</div>" +
-            (!ordersSess && state.loyaltyLoadError
-              ? '<p class="yl-cart-lv-err" role="alert">' +
-                escapeHtml(state.loyaltyLoadError) +
-                "</p>"
-              : "") +
-            "</div>";
-        }
-      }
+      var lr = state.appliedLoyaltyRewards || [];
 
       var activeOpts = [];
       if (state.appliedGiftCards.length) {
@@ -1534,7 +1423,7 @@
             '<div class="yl-cart-salve-nudge">' +
               cartSvg("leaf", 13) +
               " <strong>" +
-              escapeHtml(tr("cart.mixMatchLabel", "Mix & Match:")) +
+              et("cart.mixMatchLabel", "Mix & Match:") +
               "</strong> " +
               escapeHtml(
                 tr(
@@ -1579,7 +1468,7 @@
             '<div class="yl-cart-salve-nudge yl-cart-salve-nudge-active">' +
               cartSvg("star", 13) +
               " <strong>" +
-              escapeHtml(tr("cart.mixMatchLabel", "Mix & Match:")) +
+              et("cart.mixMatchLabel", "Mix & Match:") +
               "</strong> " +
               escapeHtml(
                 tr(
@@ -1600,7 +1489,7 @@
        adding something that ships brings it back as the shopper left it. */
       var giftOrderHTML = "";
       var gwCfg = ctx.giftWrapConfig();
-      if (enableGiftOrders && hasPhysical) {
+      if (siteCfg.enableGiftOrders !== false && hasPhysical) {
         var giftOpt = renderGiftOptionRow;
         giftOrderHTML =
           '<div class="yl-cart-giftorder-wrap' +
@@ -1639,14 +1528,113 @@
       }
 
       var totals = ctx.cartTotals();
-      var giftWrapCost = totals.giftWrapCost || 0;
-      var shippingCost = totals.shippingCost;
-      var gcShares = totals.gcShares || [];
-      var buyingGC = totals.buyingGiftCard;
-      var enablePromoCodes = totals.promoEnabled;
-      var promoDiscount = totals.promoDiscount;
-      var estimatedTotal = totals.estimatedTotal;
+      var {
+        giftWrapCost = 0,
+        shippingCost,
+        gcShares = [],
+        buyingGiftCard: buyingGC,
+        promoEnabled: enablePromoCodes,
+        promoDiscount,
+        loyaltyDiscount = 0,
+        estimatedTotal
+      } = totals;
       if (totals.promoActive) ctx.schedulePromoRevalidate();
+
+      var loyalty = getLoyaltyConfig();
+      var loyaltyHTML = "";
+      var ordersSess = loyalty.enabled ? ctx.getOrdersSessionToken() : "";
+      var lvCtx = null;
+      var failLoyaltySignIn = () => {
+        state.loyaltyLoading = false;
+        state.loyaltySignInOpen = false;
+        state.loyaltyLoadError = tr(
+          "tpl.cartLoyaltySignInLoadFailed",
+          { unit: loyalty.name },
+          "Could not open " + loyalty.name + " sign-in right now. Try again."
+        );
+        render();
+        if (drawerIsOpen) restoreFooterFocus(".yl-cart-loyalty-signin");
+      };
+      if (loyalty.enabled) {
+        var netGoods = Math.max(0, sub - promoDiscount - loyaltyDiscount - totals.gcDiscount);
+        var earnedPts = loyaltyPointsForCents(Math.round(netGoods * 100), loyalty);
+        var earnHtml = "";
+        if (earnedPts > 0) {
+          var ptsLabel = earnedPts === 1 ? loyalty.singular : loyalty.name;
+          earnHtml =
+            '<div class="yl-cart-loyalty-earn"><span class="yl-cart-loyalty-earn-text">' +
+            et(
+              "tpl.cartLoyaltyEarn",
+              { emoji: loyalty.emoji, points: "__PTS__", unit: ptsLabel },
+              loyalty.emoji + " This order earns __PTS__ " + ptsLabel
+            ).replace("__PTS__", '<strong id="yl-cart-earn-points">' + earnedPts + "</strong>") +
+            "</span></div>";
+        }
+        if (ordersSess || state.loyaltySignInOpen || (lr.length && !buyingGC)) {
+          lvCtx = {
+            sessionToken: ordersSess,
+            signInOpen: !ordersSess && !!state.loyaltySignInOpen,
+            earnHtml,
+            loyalty,
+            rewards: lr,
+            promosAllowed: enablePromoCodes && !buyingGC,
+            escapeHtml,
+            tr,
+            render,
+            applyRw: applyLoyaltyReward,
+            rmRw: removeLoyaltyReward,
+            redeemLoyaltyPoints,
+            onSession: ctx.onLoyaltySession
+          };
+        }
+        if (lvCtx && root.YL_LOYALTY_DRAWER) {
+          loyaltyHTML = root.YL_LOYALTY_DRAWER.renderHTML(lvCtx) || "";
+        } else if (lvCtx && !state.loyaltyLoading) {
+          state.loyaltyLoading = true;
+          ctx.loadModule("loyalty-drawer", "YL_LOYALTY_DRAWER").then(
+            (m) => {
+              state.loyaltyLoading = false;
+              if (ordersSess) m?.ensureLoaded?.(lvCtx);
+              else if (state.loyaltySignInOpen && isFn(m?.openSignIn)) m.openSignIn(lvCtx);
+              else if (lr.length && m) render();
+              else failLoyaltySignIn();
+            },
+            () => {
+              state.loyaltyLoading = false;
+              if (!ordersSess && state.loyaltySignInOpen) failLoyaltySignIn();
+            }
+          );
+        }
+        if (!loyaltyHTML && earnHtml) {
+          var lang = root.YL_TRANSLATOR?.getCurrentLanguage?.();
+          loyaltyHTML =
+            '<div class="yl-cart-loyalty-card"' +
+            (lang && lang !== "en" ? ' data-yl-localized="' + escapeHtml(lang) + '"' : "") +
+            ">" +
+            earnHtml +
+            '<div class="yl-cart-loyalty-summary"><span>' +
+            et(
+              "tpl.cartLoyaltyRate",
+              { unit: loyalty.name },
+              "100 " + loyalty.name + " = $5 off code emailed automatically."
+            ) +
+            "</span>" +
+            (ordersSess
+              ? ""
+              : ' <button type="button" class="yl-cart-loyalty-signin"' +
+                (state.loyaltyLoading ? " disabled" : "") +
+                ">" +
+                et("loyalty.signInToRedeem", "Sign in to redeem") +
+                "</button>") +
+            "</div>" +
+            (!ordersSess && state.loyaltyLoadError
+              ? '<p class="yl-cart-lv-err" role="alert">' +
+                escapeHtml(state.loyaltyLoadError) +
+                "</p>"
+              : "") +
+            "</div>";
+        }
+      }
 
       var gcIcon = cartSvg("gift", 14);
       var gcRowsHTML = state.appliedGiftCards
@@ -1731,70 +1719,69 @@
         : "";
       var codesHTML = '<div class="yl-cart-codes">' + giftCardHTML + promoHTML + "</div>";
 
+      var tLine = (cls, l, v) =>
+        '<div class="yl-cart-' + cls + '"><span>' + l + "</span><strong>" + v + "</strong></div>";
       var gcDiscountLinesHTML = gcShares
         .filter((s) => s.applied > 0)
-        .map(
-          (s) =>
-            '<div class="yl-cart-discount-line"><span>' +
-            tr("cart.giftCardDiscount", "Gift Card Discount") +
-            " (" +
-            escapeHtml(s.code) +
-            ")</span><strong>-" +
-            money(s.applied) +
-            "</strong></div>"
+        .map((s) =>
+          tLine(
+            "discount-line",
+            tr("cart.giftCardDiscount", "Gift Card Discount") + " (" + escapeHtml(s.code) + ")",
+            "-" + money(s.applied)
+          )
         )
         .join("");
       var breakdownHTML =
         '<div class="yl-cart-breakdown">' +
-        '<div class="yl-cart-subtotal"><span>Subtotal</span><strong>' +
-        money(sub) +
-        "</strong></div>" +
+        tLine("subtotal", "Subtotal", money(sub)) +
         (giftWrapCost > 0
-          ? '<div class="yl-cart-subtotal yl-cart-total-giftwrap"><span>Gift wrap</span><strong>' +
-            money(giftWrapCost) +
-            "</strong></div>"
+          ? tLine("subtotal yl-cart-total-giftwrap", "Gift wrap", money(giftWrapCost))
           : "") +
-        '<div class="yl-cart-subtotal yl-cart-total-shipping"><span>Shipping</span><strong>' +
-        (shippingCost > 0 ? money(shippingCost) : escapeHtml(tr("cart.shippingFree", "Free"))) +
-        "</strong></div>" +
+        tLine(
+          "subtotal yl-cart-total-shipping",
+          "Shipping",
+          shippingCost > 0 ? money(shippingCost) : et("cart.shippingFree", "Free")
+        ) +
         (promoDiscount > 0
-          ? '<div class="yl-cart-discount-line yl-cart-promo-line"><span>' +
-            escapeHtml(
-              tr(
+          ? tLine(
+              "discount-line yl-cart-promo-line",
+              et(
                 "tpl.promoDiscountLine",
                 { code: state.appliedPromo.code },
                 "Promo code (" + state.appliedPromo.code + ")"
-              )
-            ) +
-            "</span><strong>-" +
-            money(promoDiscount) +
-            "</strong></div>"
+              ),
+              "-" + money(promoDiscount)
+            )
+          : "") +
+        (loyaltyDiscount > 0
+          ? tLine(
+              "discount-line yl-cart-loyalty-line",
+              "Alt-Points rewards (" + lr.length + (lr.length === 1 ? " code)" : " codes)"),
+              "-" + money(loyaltyDiscount)
+            )
           : "") +
         gcDiscountLinesHTML +
+        (totals.minChargeCapped
+          ? '<p class="yl-cart-lv-cap">$0.50 minimum charge applied.</p>'
+          : "") +
         "</div>";
       /* "Total Due" promised a final number this page cannot know: sales tax
        is calculated by Stripe against the address collected at checkout. */
-      var estimatedTotalHTML =
-        '<div class="yl-cart-subtotal yl-cart-total-due"><span>Estimated total (before tax)</span><strong>' +
-        money(estimatedTotal) +
-        "</strong></div>";
+      var estimatedTotalHTML = tLine(
+        "subtotal yl-cart-total-due",
+        "Estimated total (before tax)",
+        money(estimatedTotal)
+      );
 
-      var shareCartHTML = "";
-      if (enableShareCart) {
-        shareCartHTML =
-          '<div class="yl-cart-share-wrap">' +
-          /* No aria-label: "Share cart link" hid the visible "Share Cart with
-           Friend" (and the "copied" notice that replaces it) from anyone
-           using voice control, which addresses a button by what it shows
-           (WCAG 2.5.3; axe label-content-name-mismatch, surfaced once the
-           footer had room to show this button). */
-          '<button type="button" class="yl-cart-share-btn">' +
-          cartSvg("share", 13, "yl-icon") +
-          " " +
-          (state.shareCartNotice || "Share Cart with Friend") +
-          "</button>" +
-          "</div>";
-      }
+      /* No aria-label: "Share cart link" hid visible label from voice control */
+      var shareCartHTML =
+        siteCfg.enableShareCart !== false
+          ? '<div class="yl-cart-share-wrap"><button type="button" class="yl-cart-share-btn">' +
+            cartSvg("share", 13, "yl-icon") +
+            " " +
+            (state.shareCartNotice || "Share Cart with Friend") +
+            "</button></div>"
+          : "";
 
       /* Two regions. `.yl-cart-foot-scroll` holds everything a shopper scrolls
        to, in the order a shopper decides things: what changes the price
@@ -1826,10 +1813,10 @@
         '" aria-controls="yl-cart-options-panel">' +
         '<span class="yl-cart-options-head">' +
         '<span class="yl-cart-options-title">' +
-        escapeHtml(tr("cart.optionsTitle", "Order options & codes")) +
+        et("cart.optionsTitle", "Order options & codes") +
         "</span>" +
         '<span class="yl-cart-options-sub">' +
-        escapeHtml(tr("cart.optionsSub", "Gift card, promo, gift note, pickup, share")) +
+        et("cart.optionsSub", "Gift card, promo, gift note, pickup, share") +
         "</span>" +
         "</span>" +
         (activeOpts.length
@@ -1915,17 +1902,15 @@
        gift card was applied (its own form gone) it matched only the promo
        one, which then ran a gift-card lookup on the promo code as well. The
        GC_* selectors name the gift card's own controls and nothing else. */
-      var gcToggleBtn = footQuery(GC_TOGGLE);
-      if (gcToggleBtn) {
-        gcToggleBtn.addEventListener("click", () => {
-          state.giftCardOpen = !state.giftCardOpen;
-          state.giftCardError = "";
+      var bindToggle = (sel, openKey, errKey, inSel) => {
+        footQuery(sel)?.addEventListener("click", () => {
+          state[openKey] = !state[openKey];
+          state[errKey] = "";
           render();
-          /* Open: into the box. Closed: back on the toggle that was pressed,
-           which the render replaced. */
-          restoreFooterFocus(state.giftCardOpen ? GC_INPUT : GC_TOGGLE);
+          restoreFooterFocus(state[openKey] ? inSel : sel);
         });
-      }
+      };
+      bindToggle(GC_TOGGLE, "giftCardOpen", "giftCardError", GC_INPUT);
 
       var gcApplyBtn = footQuery(GC_APPLY);
       var gcInput = footQuery(GC_INPUT);
@@ -1985,7 +1970,7 @@
       bindCodeInput(gcInput, gcApplyBtn, "giftCardDraft", doApplyGC);
       bindGcRemove(footEl, GC_TOGGLE, false);
 
-      bindPromoControls();
+      bindPromoControls(bindToggle);
       if (lvCtx && root.YL_LOYALTY_DRAWER) root.YL_LOYALTY_DRAWER.bind(footEl, lvCtx);
       var loyaltySignInBtn = footQuery(".yl-cart-loyalty-signin");
       if (loyaltySignInBtn) {
@@ -2009,16 +1994,13 @@
 
       var bindGiftCb = (id, fn) => {
         var sel = "#yl-cart-" + id + "-checkbox";
-        var cb = footQuery(sel);
-        if (cb) {
-          cb.addEventListener("change", () => {
-            var msg = fn(cb.checked);
-            save();
-            render();
-            restoreFooterFocus(sel);
-            announce(msg);
-          });
-        }
+        footQuery(sel)?.addEventListener("change", (e) => {
+          var msg = fn(e.target.checked);
+          save();
+          render();
+          restoreFooterFocus(sel);
+          announce(msg);
+        });
       };
       bindGiftCb("giftorder", (on) => {
         state.isGiftOrder = on;
@@ -2034,13 +2016,10 @@
         state.giftWrap = on;
         return on ? "Gift wrap added." : "Gift wrap removed.";
       });
-      var giftMsgInput = footQuery("#yl-cart-giftmessage-input");
-      if (giftMsgInput) {
-        giftMsgInput.addEventListener("input", () => {
-          state.giftMessage = giftMsgInput.value.slice(0, 500);
-          save();
-        });
-      }
+      footQuery("#yl-cart-giftmessage-input")?.addEventListener("input", (e) => {
+        state.giftMessage = e.target.value.slice(0, 500);
+        save();
+      });
 
       var shareCart = () => {
         var url = generateShareCartUrl(state.items, ctx.normalizeBundleVariants);
@@ -2065,8 +2044,7 @@
         }
       };
 
-      var shareBtn = footQuery(".yl-cart-share-btn");
-      if (shareBtn) shareBtn.addEventListener("click", shareCart);
+      footQuery(".yl-cart-share-btn")?.addEventListener("click", shareCart);
 
       var pickupCb = footQuery("#yl-cart-pickup-checkbox");
       var pickupSelect = footQuery("#yl-cart-pickup-select");
@@ -2300,8 +2278,8 @@
             "</span>" +
             '<span class="yl-cart-upsell-add">' +
             (slot.added
-              ? cartSvg("check", 12, "", 3) + " " + escapeHtml(tr("cart.upsellAdded", "Added"))
-              : escapeHtml(tr("tpl.upsellAdd", { price: money(price) }, "+ Add " + money(price)))) +
+              ? cartSvg("check", 12, "", 3) + " " + et("cart.upsellAdded", "Added")
+              : et("tpl.upsellAdd", { price: money(price) }, "+ Add " + money(price))) +
             "</span>" +
             "</div>" +
             "</button>" +
@@ -2347,14 +2325,7 @@
       var focusedId = document.activeElement?.getAttribute?.("data-upsell-add") || null;
       var focusedSlot =
         focusedId && held[focusedId] ? (state.upsellSlots || []).indexOf(focusedId) : -1;
-      var html = upsellHTML();
-      if (html) {
-        var holder = document.createElement("div");
-        holder.innerHTML = html;
-        if (holder.firstChild) row.parentNode.replaceChild?.(holder.firstChild, row);
-      } else {
-        row.parentNode.removeChild?.(row);
-      }
+      replaceNode(row, upsellHTML());
       state.upsellSwapAt = Date.now();
       if (focusedSlot !== -1) {
         var nextId = (state.upsellSlots || [])[focusedSlot];
@@ -2413,8 +2384,6 @@
     };
 
     var promoSectionHTML = (siteCfg, promoDiscount, codeFormHTML) => {
-      var prompt = promoCodePromptFor(siteCfg);
-      var tagIcon = cartSvg("tag", 14);
       var promo = state.appliedPromo;
       var staged = !promo ? ctx.pendingPromo() : "";
       var buyingCard = buyingGiftCard();
@@ -2422,6 +2391,8 @@
       if (promo || staged) {
         var pb = root.YL_PROMO_BANNER;
         var minCents = promo ? promo.minimumAmountCents : pb ? pb.pendingMin() : 0;
+        var minAmt = minCents > 0 ? money(minCents / 100) : "";
+        var offAmt = promo && promo.kind !== "percent" ? money(promo.amountOffCents / 100) : "";
         var detail = buyingCard
           ? promoGiftCardPurchaseNotice()
           : !promo
@@ -2431,8 +2402,8 @@
             : minCents > 0 && !(promoDiscount > 0)
               ? tr(
                   "tpl.promoMinimum",
-                  { amount: money(minCents / 100) },
-                  "This code needs a subtotal of at least " + money(minCents / 100) + "."
+                  { amount: minAmt },
+                  "This code needs a subtotal of at least " + minAmt + "."
                 )
               : (promo.kind === "percent"
                   ? tr(
@@ -2440,11 +2411,7 @@
                       { percent: promo.percentOff },
                       promo.percentOff + "% off"
                     )
-                  : tr(
-                      "tpl.promoAmountOff",
-                      { amount: money(promo.amountOffCents / 100) },
-                      money(promo.amountOffCents / 100) + " off"
-                    )) +
+                  : tr("tpl.promoAmountOff", { amount: offAmt }, offAmt + " off")) +
                 (promo.firstTimeOnly ? " · " + tr("cart.promoFirstOrder", "first order only") : "");
         html += appliedBannerHTML(
           " yl-cart-promo-applied" + (buyingCard || !promo ? " yl-cart-promo-idle" : ""),
@@ -2455,18 +2422,18 @@
           "",
           " yl-cart-promo-remove",
           "",
-          escapeHtml(tr("cart.promoRemove", "Remove promo code")),
-          escapeHtml(tr("cart.remove", "Remove"))
+          et("cart.promoRemove", "Remove promo code"),
+          et("cart.remove", "Remove")
         );
       } else {
-        var ph = escapeHtml(tr("cart.promoPlaceholder", "Promo code"));
+        var ph = et("cart.promoPlaceholder", "Promo code");
         html +=
           '<button type="button" class="yl-cart-giftcard-toggle yl-cart-promo-toggle" aria-expanded="' +
           (state.promoOpen ? "true" : "false") +
           '">' +
-          tagIcon +
+          cartSvg("tag", 14) +
           " " +
-          escapeHtml(prompt) +
+          escapeHtml(promoCodePromptFor(siteCfg)) +
           "</button>" +
           codeFormHTML(
             state.promoOpen,
@@ -2487,17 +2454,9 @@
       return html + "</div>";
     };
 
-    var bindPromoControls = () => {
+    var bindPromoControls = (bindToggle) => {
       if (!footEl) return;
-      var toggle = footQuery(".yl-cart-promo-toggle");
-      if (toggle) {
-        toggle.addEventListener("click", () => {
-          state.promoOpen = !state.promoOpen;
-          state.promoError = "";
-          render();
-          restoreFooterFocus(state.promoOpen ? ".yl-cart-promo-input" : ".yl-cart-promo-toggle");
-        });
-      }
+      bindToggle(".yl-cart-promo-toggle", "promoOpen", "promoError", ".yl-cart-promo-input");
       var applyBtn = footQuery(".yl-cart-promo-btn");
       var input = footQuery(".yl-cart-promo-input");
       var failPromo = (msg) => {
@@ -2529,8 +2488,7 @@
         );
       };
       bindCodeInput(input, applyBtn, "promoDraft", doApplyPromo);
-      var removeBtn = footQuery(".yl-cart-promo-remove");
-      if (removeBtn) removeBtn.addEventListener("click", () => removePromo(true));
+      footQuery(".yl-cart-promo-remove")?.addEventListener("click", () => removePromo(true));
     };
 
     /* The id of the footer control that has focus, when it has one. A late
