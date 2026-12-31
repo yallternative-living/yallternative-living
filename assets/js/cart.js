@@ -1122,8 +1122,9 @@
     var today = todayInEasternCart();
     return list.filter((evt) => {
       if (!evt) return false;
-      // Over once its own hours say so, not at midnight (main.js reads them).
-      if (isFn(root.YL_EVENT_OVER) && root.YL_EVENT_OVER(evt)) return false;
+      // Over once its own hours say so, not at midnight (main.js or lazy event-time-utils).
+      var isOver = root.YL_EVENT_OVER || root.YL_EVENT_TIME_UTILS?.eventIsOver;
+      if (isFn(isOver) && isOver(evt)) return false;
       var lastDay = String(evt.endDate || evt.date || "").slice(0, 10);
       if (!/^\d{4}-\d{2}-\d{2}$/.test(lastDay)) return true;
       return lastDay >= today;
@@ -1408,15 +1409,24 @@
     }
   };
 
-  var ensureEventsLoaded = () =>
-    calendarUpcoming()
-      ? Promise.resolve(root.YL_EVENTS)
-      : loadModule("events-data", "YL_EVENTS", { v: "2.0", script: 1 })
-          .then((ev) => {
-            validatePickupState();
-            return ev;
-          })
-          .catch(() => null);
+  var ensureEventsLoaded = () => {
+    var needEv = !calendarUpcoming(),
+      needTime = !isFn(root.YL_EVENT_OVER || root.YL_EVENT_TIME_UTILS?.eventIsOver);
+    if (!needEv && !needTime) return Promise.resolve(root.YL_EVENTS);
+    return Promise.all([
+      needEv
+        ? loadModule("events-data", "YL_EVENTS", { v: "2.0", script: 1 }).catch(() => null)
+        : Promise.resolve(root.YL_EVENTS),
+      needTime
+        ? loadModule("event-time-utils", "YL_EVENT_TIME_UTILS", { v: "2.0", script: 1 }).catch(
+            () => null
+          )
+        : null
+    ]).then(([ev]) => {
+      if (ev) validatePickupState();
+      return ev;
+    });
+  };
 
   var isQuotaError = (err) =>
     !!err &&
@@ -2320,7 +2330,7 @@
   };
 
   var loadModule = (name, globalName, opts) => {
-    var css = !/^(?:shared-cart|checkout-utils|events-data|modules\/)/.test(name)
+    var css = !/^(?:shared-cart|checkout-utils|events-data|event-time-utils|modules\/)/.test(name)
       ? ensureCartCss()
       : null;
     var p = utils.loadModule(name, globalName, opts);
