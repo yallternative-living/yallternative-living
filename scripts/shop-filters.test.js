@@ -33,6 +33,10 @@ const STOREFRONT_UTILS_SRC = fs.readFileSync(
   path.join(ROOT_DIR, "assets/js/storefront-utils.js"),
   "utf8"
 );
+const EVENT_TIME_UTILS_SRC = fs.readFileSync(
+  path.join(ROOT_DIR, "assets/js/event-time-utils.js"),
+  "utf8"
+);
 const PRODUCT_CARD_UTILS_SRC = fs.readFileSync(
   path.join(ROOT_DIR, "assets/js/product-card-utils.js"),
   "utf8"
@@ -205,6 +209,7 @@ function createShopEnv(options = {}) {
 
   const context = vm.createContext(win);
   vm.runInContext(STOREFRONT_UTILS_SRC, context, { filename: "assets/js/storefront-utils.js" });
+  vm.runInContext(EVENT_TIME_UTILS_SRC, context, { filename: "assets/js/event-time-utils.js" });
   vm.runInContext(PRODUCT_CARD_UTILS_SRC, context, {
     filename: "assets/js/product-card-utils.js"
   });
