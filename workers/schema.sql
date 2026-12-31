@@ -1,13 +1,16 @@
 -- ---------------------------------------------------------------------------
 -- workers/schema.sql -- D1 schema for the Y'allternative Living state layer.
 --
--- This file is the human-readable source of truth. The Worker applies the SAME
--- statements at runtime from workers/state/migrations.js (a Worker cannot read
--- files at runtime), and scripts/worker-state.test.js fails the build if the two
--- ever drift apart.
+-- This file is the human-readable source of truth, applied at deploy time via
+-- `scripts/deploy-site.js --deploy-worker` (or `wrangler d1 execute`).
+-- `workers/migrations-runner.js` mirrors the SAME statements for in-memory
+-- SQLite test seeding and upgrade verification, and `scripts/worker-state.test.js`
+-- fails the build if the two ever drift apart. `workers/state/migrations.js`
+-- ships only a lightweight runtime `schema_version` guard in the Worker bundle.
 --
 -- Apply by hand to a fresh database with:
 --   wrangler d1 execute yallternative-state --remote --file=workers/schema.sql
+-- (and upsert `schema_version` to `SCHEMA_VERSION`, or use `npm run deploy:worker`).
 --
 -- Every statement is IF NOT EXISTS, so re-running it is free and harmless.
 --
@@ -19,7 +22,7 @@
 -- ---------------------------------------------------------------------------
 
 -- Applied-schema marker. `id` is pinned to 1 by a CHECK so the table can hold
--- at most one row and migrations.js can upsert it without a race.
+-- at most one row and deploy-time / test migrations can upsert it without a race.
 CREATE TABLE IF NOT EXISTS schema_version (
   id         INTEGER PRIMARY KEY CHECK (id = 1),
   version    INTEGER NOT NULL,
@@ -410,7 +413,7 @@ CREATE INDEX IF NOT EXISTS inventory_holds_state ON inventory_holds (state, crea
 
 -- ---------------------------------------------------------------------------
 -- v9 (2026-09-09): orders -- the customer's own order history (v8 added
--- seed_at / synced_at to inventory; see workers/state/migrations.js).
+-- seed_at / synced_at to inventory; see workers/migrations-runner.js).
 --
 -- Stripe stays the system of record for an order; this is the customer-facing
 -- COPY that /orders.html lists, written once per paid Checkout Session by the

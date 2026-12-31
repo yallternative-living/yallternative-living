@@ -1573,7 +1573,7 @@ async function run() {
 
     // The live database is at v7 (no seed_at / synced_at); v8 must add them.
     const { applyMigrations, resetSchemaMemo, SCHEMA_VERSION } =
-      await import("../workers/state/migrations.js");
+      await import("../workers/migrations-runner.js");
     const raw = new DatabaseSync(":memory:");
     raw.exec(`CREATE TABLE schema_version (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL, applied_at INTEGER NOT NULL);
       INSERT INTO schema_version VALUES (1, 7, 0);

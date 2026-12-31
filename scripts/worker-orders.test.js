@@ -3822,7 +3822,7 @@ async function testOrdersEmailPreferences() {
 async function testOrdersRestockWaitlists() {
   console.log("\n5f. Orders portal waitlists (D1 index, enrichment, scoped cancel, rate limits)");
   const worker = (await import("../workers/checkout.js")).default;
-  const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
+  const { applyMigrations, resetSchemaMemo } = await import("../workers/migrations-runner.js");
   const {
     addRestockSignup,
     deleteRestockSignupForEmail,

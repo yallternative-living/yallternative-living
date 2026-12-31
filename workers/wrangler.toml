@@ -213,8 +213,13 @@ crons = ["7 * * * *"]
 #   npx wrangler d1 create yallternative-state      # prints the database_id
 #   npx wrangler d1 execute yallternative-state --remote --file=workers/schema.sql
 #
-# (The schema is also applied automatically at the first webhook request by
-# workers/state/migrations.js, so step two is belt and braces.)
+# (`scripts/deploy-site.js --deploy-worker` applies `workers/schema.sql` and
+# stamps `schema_version` on fresh DBs before `wrangler deploy`;
+# `workers/state/migrations.js` is a lightweight runtime guard that verifies
+# `schema_version >= SCHEMA_VERSION`. If Workers Builds git auto-deploy is
+# enabled, apply any future D1 upgrade migration BEFORE pushing a
+# `SCHEMA_VERSION` bump to `main` — or deploy via `npm run deploy:worker` —
+# and when bootstrapping by hand also upsert `schema_version`.)
 #
 # The Durable Object bindings below are already valid: checkout.js -- this
 # Worker's `main` -- exports GiftCardLedger and RateLimitCounter at the foot of
@@ -284,9 +289,10 @@ new_sqlite_classes = ["GiftCardLedger", "RateLimitCounter"]
 # state, analytics sends, order emails, inventory, orders, and Square sync; see
 # workers/schema.sql). Created once per environment with
 #   npx wrangler d1 create yallternative-state
-# (this one: 2026-09-02, region WNAM). workers/schema.sql is applied lazily by
-# workers/state/migrations.js at the first webhook request, or up front with
-# the `d1 execute` command in the header above.
+# (this one: 2026-09-02, region WNAM). workers/schema.sql is applied at deploy
+# time via `scripts/deploy-site.js --deploy-worker` (or the `d1 execute` command
+# in the header above); workers/state/migrations.js verifies `schema_version` at
+# isolate cold start without bundling DDL into the Worker runtime.
 #
 # The Worker degrades rather than crashes if this binding is missing at
 # runtime: checkout keeps working, the webhook processes events without the
