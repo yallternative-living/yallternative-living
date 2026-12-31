@@ -67,7 +67,7 @@ window.YL_CONTENT = {
       "essentialOils": "Contains essential oils. If you are pregnant, nursing, or using it on a child, check with your doctor first.",
       "nutAllergy": "Made with plant butters and oils that can include tree-nut-derived ingredients (see the full ingredient list above). Skip it if you have a nut allergy.",
       "stopUse": "Stop using it if irritation or a rash develops.",
-      "reactionPrompt": "Had a reaction? Tell us and we will log it and make it right."
+      "reactionPrompt": "Had a reaction? Tell me and I'll log it and make it right."
     }
   },
   "contact": {

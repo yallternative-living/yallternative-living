@@ -1067,10 +1067,10 @@
     function eventInviteOrganizerHTML() {
       return (
         '<p class="events-invite-organizer"><span data-i18n="events.hostEventCta">' +
-        "Run a market, fair, or Pride event and want us at your table?</span> " +
+        "Run a market, fair, or Pride event and want me at your table?</span> " +
         '<a href="mailto:events@yallternativeliving.com?subject=' +
         encodeURIComponent("Invite Y'allternative Living to your market") +
-        '" data-i18n="events.inviteUs">Invite us</a>.</p>'
+        '" data-i18n="events.inviteUs">Invite me</a>.</p>'
       );
     }
 
@@ -1627,13 +1627,8 @@
         : '<div class="event-actions-row">' +
           '<div class="event-cta-main">' +
           ticket.cta +
-          (safeUrl(ev.url)
-            ? '<a class="btn btn-primary btn-sm btn-block" href="' +
-              attrEsc(safeUrl(ev.url)) +
-              '" target="_blank" rel="noopener noreferrer">More Info / RSVP<span class="sr-only"> (opens in new tab)</span></a>'
-            : "") +
           '<a class="btn ' +
-          (safeUrl(ev.url) || ticket.cta ? "btn-outline" : "btn-primary") +
+          (ticket.cta ? "btn-outline" : "btn-primary") +
           ' btn-sm btn-block" href="shop.html?pickup_market=' +
           pickupParam +
           '#shop-catalog">' +
@@ -1647,6 +1642,11 @@
             ? "Order Ahead / Pick Up Here"
             : "Reserve / Pick Up at This Booth") +
           "</a>" +
+          (safeUrl(ev.url)
+            ? '<a class="btn btn-outline btn-sm btn-block" href="' +
+              attrEsc(safeUrl(ev.url)) +
+              '" target="_blank" rel="noopener noreferrer">More Info / RSVP<span class="sr-only"> (opens in new tab)</span></a>'
+            : "") +
           "</div>" +
           '<div class="event-calendar-row">' +
           '<div class="event-calendar-pills">' +

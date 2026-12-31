@@ -71,7 +71,7 @@
     "loyaltyBadgeEmoji": "★",
     "enableApothecaryQuiz": true,
     "birthdayTitle": "Join The Birthday Club",
-    "birthdaySubtext": "Give us the month and day and we'll email you a $5 off code on your birthday (orders $20+, good for 30 days).",
+    "birthdaySubtext": "Share your birth month and day for a $5 off birthday code (orders $20+, good for 30 days).",
     "enableLowStockAlerts": false,
     "enableOrderDigest": true,
     "enableMarketReminders": true,
@@ -84,14 +84,14 @@
       "marketReminderHour": 9,
       "orderConfirmationIntro": "Your order is officially on the bench! Thank you for supporting queer-owned, small-batch self-care brewed by hand in Landrum, SC.",
       "shipNoticeIntro": "Packed by hand, taped up, and handed over to the carrier. Your order has left Landrum, SC and is officially somebody else's problem for a few days.",
-      "usageGuideIntro": "Here's how to actually use the thing, before you just smell it and put it on a shelf. (We see you. We do it too.)",
-      "reviewRequestIntro": "You've had it a little while now, so: tell us the truth. Good, bad, or \"it's fine, I guess.\" We can take it, and the next person reading the page genuinely needs to know.",
-      "replenishmentEmailIntro": "Running low? We built you a shortcut before you have to think about it. One click drops your usual back into your cart — no account, no hunting through the shop.",
+      "usageGuideIntro": "Here's how to actually use the thing, before you just smell it and put it on a shelf. (I see you. I do it too.)",
+      "reviewRequestIntro": "You've had it a little while now, so: tell me the truth. Good, bad, or \"it's fine, I guess.\" I can take it, and the next person reading the page genuinely needs to know.",
+      "replenishmentEmailIntro": "Running low? I built you a shortcut before you have to think about it. One click drops your usual back into your cart — no account, no hunting through the shop.",
       "restockEmailIntro": "Good news: the item you've been watching is back on the shelf. Small batches go fast, so here's your heads-up first.",
-      "marketReminderIntro": "Quick reminder that we'll have a table tomorrow. Come say hey, smell everything, and grab whatever you've had your eye on.",
-      "sizeConfirmationIntro": "Your set is on the bench. One thing before it ships: a couple of the pieces come in more than one size or scent, and we'd rather ask than guess.",
+      "marketReminderIntro": "Quick reminder that I'll have a table tomorrow. Come say hey, smell everything, and grab whatever you've had your eye on.",
+      "sizeConfirmationIntro": "Your set is on the bench. One thing before it ships: a couple of the pieces come in more than one size or scent, and I'd rather ask than guess.",
       "recoveryEmailIntro": "No judgment — checkout is a whole ordeal sometimes. Everything's still where you left it, and this link picks it right back up.",
-      "birthdayEmailIntro": "Happy birthday, y'all! Here's a little gift on us, because you told us when to celebrate you and we wrote it down.",
+      "birthdayEmailIntro": "Happy birthday, y'all! Here's a little gift on me, because you told me when to celebrate you and I wrote it down.",
       "giftCardRecipientNote": "",
       "orderLinkIntro": "Somebody — hopefully you — asked to see the orders placed with this email address. Here's your one-time sign-in link:"
     },
@@ -122,9 +122,9 @@
       "text": "The stuff y'all keep coming back for, from the flagship tee to the salve that keeps dry skin soft and evening wind-downs cozy."
     },
     "story": {
-      "eyebrow": "Our Story",
+      "eyebrow": "My Story",
       "title": "Made By Hand, Made For Y'all",
-      "body": "Y'allternative Living started with someone tired of choosing between \"self-care\" and \"affordable\"—so she made it herself. Every salve, soak, and scrub is stirred, poured, and labeled by hand in Landrum, SC.\n\nSouthern-raised, alt-inspired, and unapologetically queer, we make the goods we wish existed for us."
+      "body": "Y'allternative Living started because I got tired of choosing between \"self-care\" and \"affordable\"—so I made it myself. Every salve, soak, and scrub is stirred, poured, and labeled by hand in Landrum, SC.\n\nSouthern-raised, alt-inspired, and unapologetically queer, I make the goods I wish existed for us."
     },
     "reviews": {
       "eyebrow": "4.9★ on Etsy",
@@ -136,21 +136,21 @@
       "text": "Behind the scenes, fresh batches, and market updates."
     },
     "findUs": {
-      "eyebrow": "Find Us In Person",
-      "title": "We Pop Up In The Wild",
-      "text": "Farmers markets, Pride tables, and anywhere folks need a little grit and glitter. Our folding table stays moving all season—follow @yallternativeliving on Instagram and TikTok to catch us in person."
+      "eyebrow": "Find Me In Person",
+      "title": "Popping Up In The Wild",
+      "text": "Farmers markets, Pride tables, and anywhere folks need a little grit and glitter. My folding table stays moving all season—follow @yallternativeliving on Instagram and TikTok to catch me in person."
     }
   },
   "about": {
     "heroTitle": "Part Alt, Part Grit, All Heart",
-    "heroIntro": "This is the part where we're supposed to sound polished and corporate. Instead, here's the truth: just a girl, a stove full of salves, and a whole lot of us who never fit neatly into one box. Come on in.",
+    "heroIntro": "This is the part where I'm supposed to sound polished and corporate. Instead, here's the truth: just a girl, a stove full of salves, and a whole lot of us who never fit neatly into one box. Come on in.",
     "bioHeading": "Hey Y'all, I'm Savanna",
     "bio": "I'm the hands, the nose, and most days the mouth behind Y'allternative Living. Every salve, soak, and scrub gets mixed, poured, and labeled by hand right in Landrum, SC. No factories, no focus groups. Just me, my kitchen, and an unreasonable number of jars.\n\nGrowing up in these foothills, you get handed sweet tea in one hand and a church potluck plate in the other. Spend enough years here and you start thinking you have to pick a side: country or alternative, Southern or strange. Turns out, this dirt raised a whole quiet army of us—alt kids working the peach stand, emo kids who still say \"y'all,\" queer folks who never left because this is home too. Backroads and porch lights still run through everything I make, eyebrow-raising parts included. Y'allternative Living is for everyone who got tired of choosing.\n\nWhat started as kitchen batches of soaks and salves has grown into a full apothecary—and showing up face-to-face is still part of the job, not an afterthought. I built this so people like us get honest, handmade self-care made with us in mind.",
     "bioImage": "assets/img/unisex-tshirt.jpg",
     "secondaryImage": "assets/img/beard-salve.jpg",
     "community": {
-      "title": "Find Us In The Wild",
-      "text": "The internet's great, but this shop was built face-to-face—where you can smell the shea butter before you buy it. Catch our folding table at farmers markets, festivals, and Pride events with a little extra glitter on the display. Taking up space in person matters just as much as online.",
+      "title": "Find Me In The Wild",
+      "text": "The internet's great, but this shop was built face-to-face—where you can smell the shea butter before you buy it. Catch my folding table at farmers markets, festivals, and Pride events with a little extra glitter on the display. Taking up space in person matters just as much as online.",
       "quote": "Follow @yallternativeliving on Instagram and TikTok for real-time updates on where the table lands next."
     },
     "closing": {
@@ -181,14 +181,14 @@
       "giftSetsTitle": "Gift Sets",
       "faqBannerTitle": "Got Questions?",
       "customTitle": "Custom Orders, Wholesale, Or Bulk For An Event?",
-      "customText": "Wedding welcome baskets, boutique restocks, market swag, Pride tables: if you need a pile of good-smelling things made your way, we're into it. Tell us what you're dreaming up.",
+      "customText": "Wedding welcome baskets, boutique restocks, market swag, Pride tables: if you need a pile of good-smelling things made your way, I'm into it. Tell me what you're dreaming up.",
       "reviewsTitle": "Customer Reviews",
       "ugcEyebrow": "Community In Action",
-      "ugcTitle": "How Y'all Use Our Apothecary",
-      "ugcText": "From bedtime rituals to farmers market hauls, see how our handmade salves & soaks fit into your daily life.",
+      "ugcTitle": "How Y'all Use The Apothecary",
+      "ugcText": "From bedtime rituals to farmers market hauls, see how these handmade salves & soaks fit into your daily life.",
       "faqEyebrow": "Got Questions?",
       "faqTitle": "Frequently Asked Questions",
-      "faqText": "Everything you need to know about our handmade salves, soaks, shipping, and custom orders."
+      "faqText": "Everything you need to know about my handmade salves, soaks, shipping, and custom orders."
     },
     "safetyNotes": {
       "externalUse": "For external use only. Keep away from eyes and broken skin, and keep out of reach of children.",
@@ -196,12 +196,12 @@
       "essentialOils": "Contains essential oils. If you are pregnant, nursing, or using it on a child, check with your doctor first.",
       "nutAllergy": "Made with plant butters and oils that can include tree-nut-derived ingredients (see the full ingredient list above). Skip it if you have a nut allergy.",
       "stopUse": "Stop using it if irritation or a rash develops.",
-      "reactionPrompt": "Had a reaction? Tell us and we will log it and make it right."
+      "reactionPrompt": "Had a reaction? Tell me and I'll log it and make it right."
     }
   },
   "events": {
-    "heroTitle": "Catch Us In Person",
-    "heroIntro": "We bring our small-batch apothecary, queer apparel, and good vibes to farmers markets, artisan fairs, and Pride events across Upstate SC and beyond. Every confirmed date lands here first.",
+    "heroTitle": "Catch Me In Person",
+    "heroIntro": "I bring small-batch apothecary, queer apparel, and good vibes to farmers markets, artisan fairs, and Pride events across Upstate SC and beyond. Every confirmed date lands here first.",
     "sections": {
       "upcomingTitle": "Upcoming Pop-Ups",
       "workshopsTitle": "Workshops & Classes",
@@ -213,7 +213,7 @@
   },
   "contact": {
     "heroTitle": "Let's Talk, Y'all",
-    "heroIntro": "Got a custom order brewing, a wholesale question, or just want to tell us your dog's name? We're all ears. Pick whichever door's easiest and come on in.",
+    "heroIntro": "Got a custom order brewing, a wholesale question, or just want to tell me your dog's name? I'm all ears. Pick whichever door's easiest and come on in.",
     "image": "assets/img/backroad-soak.jpg",
     "email": "hello@yallternativeliving.com",
     "namePlaceholder": "Your name or handle",
@@ -221,13 +221,13 @@
     "messagePlaceholder": "Got a custom salve blend in mind, need 50 favors for your gay wedding, or checking market stock before Saturday?",
     "sections": {
       "formTitle": "Send a Message",
-      "formDesc": "For custom orders, wholesale, or support. We usually reply within two business days.",
+      "formDesc": "For custom orders, wholesale, or support. I usually reply within two business days.",
       "directTitle": "Direct & Socials",
-      "findTitle": "Find Us In Person",
+      "findTitle": "Find Me In Person",
       "findText1": "Based in Landrum, SC, in the foothills—popping up at local markets and events all season.",
-      "findText2": "Follow @yallternativeliving on socials to see where we're heading next.",
+      "findText2": "Follow @yallternativeliving on socials to see where I'm heading next.",
       "closingTitle": "Can't Wait To Hear From You",
-      "closingText": "While you wait on us to write back, go on and treat yourself: salves, soaks, and scents for the black sheep & bold hearts are just a click away."
+      "closingText": "While you wait on me to write back, go on and treat yourself: salves, soaks, and scents for the black sheep & bold hearts are just a click away."
     }
   },
   "orders": {
@@ -235,25 +235,25 @@
     "headline": "Your Orders",
     "lede": "No account, no password. Enter your checkout email for a link to every order placed with it—what you bought, where it is, and a Reorder button that refills your cart.",
     "emailLabel": "Email used at checkout:",
-    "emailHint": "We'll email a one-time link to that address. It opens once and expires in 24 hours.",
+    "emailHint": "A one-time sign-in link will be emailed to that address. It opens once and expires in 24 hours.",
     "buttonText": "Email me a link",
-    "confirmation": "If we have orders for that address, a link is on its way. It works once and expires in 24 hours. Nothing in your inbox? Check spam, then try again in ten minutes."
+    "confirmation": "If there are orders for that address, a link is on its way. It works once and expires in 24 hours. Nothing in your inbox? Check spam, then try again in ten minutes."
   },
   "faq": {
     "heroTitle": "Frequently Asked Questions",
-    "heroIntro": "Shipping, returns, gift cards, ingredients, custom orders, and where to find us. Still need help? Drop us a line on the contact page."
+    "heroIntro": "Shipping, returns, gift cards, ingredients, custom orders, and where to find me. Still need help? Drop me a line on the contact page."
   },
   "legal": {
     "privacy": {
-      "intro": "We don't like small print any more than you do, so here's what actually happens with your information when you spend time on this site: no jargon, no funny business.",
+      "intro": "Nobody likes small print, so here's what actually happens with your information when you spend time on this site: no jargon, no funny business.",
       "lastUpdated": "November 27, 2026"
     },
     "terms": {
-      "intro": "Every shop's got rules, and here are ours. By visiting our site or buying something from us, you agree to the following terms and conditions.",
+      "intro": "Every shop's got rules, and here are the ground rules for Y'allternative Living. By visiting this site or placing an order, you agree to the following terms and conditions.",
       "lastUpdated": "November 27, 2026"
     },
     "policies": {
-      "intro": "How we get our goods to you, and what happens if things go wrong. Straightforward answers, no nonsense."
+      "intro": "How your goods get to you, and what happens if things go wrong. Straightforward answers, no nonsense."
     }
   },
   "journal": {

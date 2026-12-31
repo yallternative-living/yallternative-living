@@ -1366,7 +1366,7 @@
             '<span class="yl-cart-pickup-custom-check" aria-hidden="true"></span>' +
             '<div class="yl-cart-pickup-text">' +
             '<span class="yl-cart-pickup-title">Local Market Pick-up (Free)</span>' +
-            '<span class="yl-cart-pickup-sub">Skip shipping &amp; collect at our next market booth</span>' +
+            '<span class="yl-cart-pickup-sub">Skip shipping &amp; pick up at an upcoming market booth</span>' +
             "</div>" +
             "</label>" +
             '<div id="yl-cart-pickup-select-container" class="yl-cart-pickup-select-container"' +

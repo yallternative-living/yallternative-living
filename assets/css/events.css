@@ -173,70 +173,72 @@
   position: relative;
   display: flex;
   flex-direction: column;
-  text-align: center;
+  text-align: left;
+  background: var(--ink-2);
+  border: 1px solid var(--hide);
 }
 .event-card .card-body {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  text-align: center;
+  align-items: stretch;
+  text-align: left;
   flex: 1;
+  gap: 8px;
+  padding: 20px 22px 18px;
 }
 .event-card .card-cat {
-  align-self: center;
-  margin: 0 auto 6px;
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  margin: 0;
+  padding-right: 48px;
   font-size: var(--font-size-micro);
-  font-weight: 600;
+  font-weight: 700;
   text-transform: uppercase;
-  letter-spacing: 0.08em;
+  letter-spacing: 0.12em;
   color: var(--whiskey);
 }
 .event-card .card-body h3 {
-  font-size: 1.25rem;
-  margin-top: 2px;
-  margin-bottom: 12px;
-  line-height: 1.3;
-  text-align: center;
+  font-size: 1.24rem;
+  margin: 0 0 2px;
+  line-height: 1.22;
+  text-align: left;
+  text-wrap: balance;
 }
 .event-date {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
   font-weight: 600;
-  font-size: 0.88rem;
+  font-size: 0.9rem;
   color: var(--paper);
-  background: var(--ink-2);
-  border: 1px solid var(--hide);
-  border-radius: 9999px;
-  padding: 6px 16px;
-  margin: 0 auto 12px;
-  line-height: 1.35;
-  width: fit-content;
-  max-width: 100%;
-  text-align: center;
+  margin: 2px 0 4px;
+  line-height: 1.4;
+}
+.event-date time {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 7px;
 }
 .event-date svg {
   color: var(--whiskey);
   flex-shrink: 0;
+  margin-top: 3px;
 }
 .event-location {
   display: flex;
   align-items: center;
-  justify-content: center;
   font-size: 0.88rem;
   font-weight: 600;
   color: var(--paper);
-  margin: 0 auto 4px;
-  line-height: 1.4;
-  text-align: center;
-  width: 100%;
+  margin: 0;
+  line-height: 1.35;
 }
 .event-venue-name {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  gap: 5px;
+  gap: 6px;
 }
 .event-venue-name svg {
   color: var(--whiskey);
@@ -244,24 +246,20 @@
 }
 .event-venue-address {
   display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  font-size: 0.85rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  font-size: 0.84rem;
   color: var(--paper-dim);
-  margin: 0 auto 6px;
+  margin: 0;
   line-height: 1.4;
-  text-align: center;
-  width: 100%;
 }
 .event-place {
   font-weight: 500;
-  color: var(--paper);
+  color: var(--paper-dim);
 }
 .event-addr-divider {
-  color: var(--paper-muted);
-  font-size: 0.8em;
+  display: none;
 }
 .event-street {
   color: var(--paper-dim);
@@ -269,13 +267,11 @@
 .event-directions-links {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  flex-wrap: wrap;
   gap: 6px;
   font-size: 0.82rem;
-  color: var(--paper-muted);
-  margin: 0 auto 10px;
-  width: 100%;
-  text-align: center;
+  color: var(--paper-dim);
+  margin: 0 0 2px;
 }
 .event-directions-links .event-map-link {
   color: var(--whiskey);
@@ -297,12 +293,9 @@
 }
 .event-desc {
   font-size: 0.88rem;
-  line-height: 1.55;
+  line-height: 1.5;
   color: var(--paper-dim);
-  margin: 0 auto 16px;
-  max-width: 92%;
-  text-align: center;
-  flex: 1;
+  margin: 4px 0 8px;
 }
 /* Workshop cards: the ticket price and, from the live count, spots left. */
 .event-price,
@@ -310,8 +303,7 @@
   font-size: 0.9rem;
   line-height: 1.4;
   color: var(--paper);
-  margin: 0 auto 8px;
-  text-align: center;
+  margin: 0 0 4px;
 }
 .event-spots {
   font-size: 0.82rem;
@@ -322,45 +314,44 @@
   font-weight: 700;
   color: var(--paper);
 }
-/* Share: a small icon in the top-right corner of every upcoming card --
-   the phone's share sheet, or a copied link with a "Link copied!" bubble. */
+/* Share icon tucked beside .card-cat so every h3 keeps full card width. */
 .event-share-btn {
   position: absolute;
-  top: 10px;
-  right: 10px;
+  top: 14px;
+  right: 16px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
   padding: 0;
-  border-radius: 9999px;
-  border: 1px solid var(--control-border);
-  background: var(--ink-2);
-  color: var(--whiskey);
+  border-radius: 50%;
+  border: 1px solid var(--hide);
+  background: transparent;
+  color: var(--paper-dim);
   cursor: pointer;
-  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  transition:
+    color 0.16s ease,
+    border-color 0.16s ease,
+    background 0.16s ease;
 }
-/* Touch targets on the page people use one-handed, standing at a market
-   (measured at 375px, 2026-12-11): the two map links were 85x23 and 77x23
-   side by side, the calendar buttons 34px tall, the share button 36x36, the
-   journal tags 23px, the star filters 32px. Each gets a 44px hit area on
-   touch; a mouse keeps the tighter layout. */
 .event-share-btn::after {
   content: "";
   position: absolute;
-  inset: -4px;
+  inset: -5px;
 }
 @media (max-width: 1024px), (pointer: coarse) {
   .event-share-btn {
+    top: 12px;
+    right: 12px;
     width: 44px;
     height: 44px;
   }
   .event-share-btn::after {
     inset: 0;
   }
-  .event-card .card-cat,
-  .event-card .card-body h3 {
+  .event-card .card-cat {
+    min-height: 38px;
     padding-right: 52px;
   }
   .event-directions-links .event-map-link {
@@ -377,13 +368,11 @@
 .event-share-btn:focus-visible {
   background: var(--ink-3);
   border-color: var(--whiskey);
+  color: var(--whiskey);
 }
 .event-share-btn.is-copied::after {
   content: "Link copied!";
   position: absolute;
-  /* left/bottom are named because the button's enlarged touch area
-     (::after { inset: -4px }) shares this pseudo-element: left over, they
-     pinned all four sides and crushed the tip to a sliver. */
   inset: calc(100% + 6px) 0 auto auto;
   padding: 4px 8px;
   border-radius: 6px;
@@ -394,50 +383,6 @@
   white-space: nowrap;
   pointer-events: none;
 }
-/* Event cards read from one left edge: label, title, date pill, place,
-   description, lists and price all start at the same x, with the buttons
-   full-width underneath. Centring the header over left-aligned paragraphs
-   put two alignment axes in one card. The label and title stop short of
-   the share icon in the corner. */
-.event-card,
-.event-card .card-body,
-.event-card .card-body h3 {
-  text-align: left;
-}
-.event-card .card-body {
-  align-items: stretch;
-}
-.event-card .card-cat,
-.event-card .event-date {
-  align-self: flex-start;
-  margin-left: 0;
-  margin-right: 0;
-}
-.event-card .card-cat,
-.event-card .card-body h3 {
-  padding-right: 44px;
-}
-.event-card .event-location,
-.event-card .event-venue-name,
-.event-card .event-venue-address,
-.event-card .event-directions-links {
-  justify-content: flex-start;
-  margin-left: 0;
-  margin-right: 0;
-  text-align: left;
-}
-.event-card .event-desc,
-.event-card .event-includes-label,
-.event-card .event-includes,
-.event-card .event-goodtoknow,
-.event-card .event-price,
-.event-card .event-spots {
-  align-self: stretch;
-  max-width: none;
-  margin-left: 0;
-  margin-right: 0;
-  text-align: left;
-}
 /* Workshop cards: "What's included" and "Good to know". */
 .event-includes-label {
   font-size: var(--font-size-micro);
@@ -445,33 +390,28 @@
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--paper-dim);
-  margin: 0 auto 6px;
-  text-align: center;
+  margin: 4px 0 2px;
 }
 .event-includes {
   list-style: none;
-  margin: 0 auto 12px;
+  margin: 0 0 8px;
   padding: 0;
-  max-width: 92%;
   font-size: 0.85rem;
   line-height: 1.45;
   color: var(--paper);
-  text-align: center;
 }
 .event-includes li + li {
   margin-top: 3px;
 }
 .event-includes li::before {
   content: "✦ ";
-  color: var(--paper-dim);
+  color: var(--whiskey);
 }
 .event-goodtoknow {
   font-size: 0.82rem;
   line-height: 1.45;
   color: var(--paper-dim);
-  margin: 0 auto 12px;
-  max-width: 92%;
-  text-align: center;
+  margin: 0 0 8px;
 }
 .event-actions-row {
   margin-top: auto;
@@ -479,8 +419,7 @@
   border-top: 1px solid var(--hide);
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 12px;
+  gap: 8px;
   width: 100%;
 }
 .event-cta-main {
@@ -496,59 +435,38 @@
   line-height: 1.3;
 }
 .event-calendar-row {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
   width: 100%;
 }
 .event-calendar-pills {
   display: flex;
-  flex-direction: row;
   align-items: stretch;
   justify-content: center;
-  gap: 8px;
-  flex-wrap: nowrap;
+  gap: 14px;
+  flex-wrap: wrap;
   width: 100%;
 }
 .event-calendar-pills a {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  flex: 1 1 0;
-  min-width: 0;
-  padding: 6px 8px;
-  border-radius: 9999px;
-  border: 1px solid var(--control-border);
-  background: var(--ink-2);
-  color: var(--paper);
-  font-size: 0.75rem;
+  gap: 5px;
+  padding: 4px 2px;
+  color: var(--paper-dim);
+  font-size: 0.78rem;
   font-weight: 500;
   text-decoration: none;
   white-space: nowrap;
-  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
-}
-.event-calendar-pills a .cal-btn-visible {
-  text-align: center;
-  white-space: normal;
+  transition: color 0.16s ease;
 }
 .event-calendar-pills a svg {
   flex-shrink: 0;
   color: var(--whiskey);
-  opacity: 0.85;
 }
 .event-calendar-pills a:hover,
 .event-calendar-pills a:focus-visible {
-  background: var(--ink-3);
-  border-color: var(--whiskey);
-  color: var(--whiskey);
-  transform: translateY(-1px);
-}
-.event-calendar-pills a:hover svg,
-.event-calendar-pills a:focus-visible svg {
-  opacity: 1;
+  color: var(--paper);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
 /* --- 4. events.html countdown banner + upcoming grid -----------------
@@ -682,21 +600,112 @@ section:has(> .container > #upcomingEvents[hidden]) .countdown-card {
    unless overridden, which left the city pin floating in the middle of the
    otherwise left-aligned countdown card. */
 .countdown-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 20px 36px;
+  background:
+    radial-gradient(ellipse at 100% 0%, rgba(214, 155, 92, 0.12), transparent 55%),
+    var(--ink-2);
+  color: var(--paper);
   border: 1px solid var(--hide);
+  border-radius: var(--radius-lg);
+  padding: 24px 28px;
+  margin-bottom: 28px;
+  text-align: left;
   box-shadow: var(--shadow);
 }
-.countdown-card .event-location {
-  justify-content: flex-start;
-  text-align: left;
+.countdown-card-main {
+  min-width: 0;
+}
+.countdown-eyebrow {
+  display: inline-block;
+  color: var(--whiskey);
+  font-size: var(--font-size-micro);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+}
+.countdown-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 18px;
+  margin: 4px 0 0;
+  font-size: 0.9rem;
+  color: var(--paper-dim);
+}
+.countdown-card .event-location,
+.countdown-card .event-when {
+  display: inline-flex;
+  align-items: center;
   gap: 6px;
-  margin-left: 0;
-  margin-right: 0;
+  margin: 0;
+  font-weight: 400;
+  color: var(--paper-dim);
   width: auto;
 }
 .countdown-card .event-location svg,
-.countdown-card .event-timer-clock svg {
+.countdown-card .event-when svg {
   color: var(--whiskey);
   flex-shrink: 0;
+}
+.countdown-timer-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+.countdown-units {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+}
+.countdown-unit {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 72px;
+  padding: 10px 14px;
+  border-radius: var(--radius);
+  background: var(--ink-3);
+  border: 1px solid var(--hide);
+}
+.countdown-num {
+  font-family: var(--font-display);
+  font-size: clamp(1.5rem, 2.6vw, 2rem);
+  line-height: 1;
+  color: var(--paper);
+  font-variant-numeric: tabular-nums;
+}
+.countdown-label {
+  margin-top: 4px;
+  font-size: var(--font-size-micro);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--paper-dim);
+}
+.countdown-caption {
+  font-size: var(--font-size-micro);
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--whiskey);
+}
+@media (max-width: 767px) {
+  .countdown-card {
+    grid-template-columns: 1fr;
+    padding: 20px;
+    gap: 16px;
+  }
+  .countdown-timer-panel {
+    align-items: flex-start;
+  }
+  .countdown-unit {
+    min-width: 68px;
+  }
 }
 
 /* When only a single market or workshop is in its grid, let it span a
