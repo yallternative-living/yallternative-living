@@ -120,6 +120,14 @@
           if (it.giftMessage) o.giftMessage = it.giftMessage;
           if (it.giftDeliverOn) o.giftDeliverOn = it.giftDeliverOn;
         }
+        if (String(it.id).startsWith(TICKET_ID_PREFIX)) {
+          var att = (
+            env().YL_CART_ATTENDEES ||
+            root.YL_CART_ATTENDEES ||
+            cjsReq("./cart-attendees.js")
+          )?.toPayloadAttendees(it);
+          if (att?.length) o.attendees = att;
+        }
         return o;
       }),
       exactQuantities: true,
@@ -508,6 +516,7 @@
       ctx.focusQuietly(badIn);
       return;
     }
+    if (ctx.validateTicketAttendees?.()) return;
     ctx.setCheckoutStarting();
     ctx.clearRedirectGuard();
     ctx.syncCheckoutButton();

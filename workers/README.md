@@ -615,8 +615,8 @@ suppression list itself is unaffected, it is keyed on the address, not the
 token, but old links stop resolving, so rotate only when you mean to.
 
 **The cron.** `workers/wrangler.toml` has `[triggers] crons = ["7 * * * *"]`.
-One hourly tick runs, in order, the `steps` array in `workers/checkout.js` (20
-steps: 8 daily-gated maintenance sweeps plus 12 hourly/cadence jobs):
+One hourly tick runs, in order, the `steps` array in `workers/checkout.js` (21
+steps: 9 daily-gated maintenance sweeps plus 12 hourly/cadence jobs):
 
 - `webhook-events sweep` — daily-gated 30-day default sweep of `webhook_events`
 - `burned-token sweep` — daily-gated sweep of expired `burned_tokens`
@@ -626,7 +626,8 @@ steps: 8 daily-gated maintenance sweeps plus 12 hourly/cadence jobs):
 - `order-email sweep` — daily-gated 90-day sweep of `order_emails`
 - `email-queue sweep` — daily-gated 90-day sweep of `email_queue`
 - `square-sales sweep` — daily-gated 90-day sweep of `square_sales`
-- `inventory hold sweep` — hourly release of stale `inventory_holds` (35m / 14d async; cancels stale unpaid `pi_*` intents)
+- `workshop-attendees sweep` — daily-gated 30-day post-workshop PII purge of `workshop_attendees`
+- `inventory hold sweep` — hourly release of stale `inventory_holds` (35m / 14d async; cancels stale unpaid `pi_*` intents and sweeps expired pending `workshop_attendees`)
 - `square sync` — hourly Square POS catalogue and inventory reconciliation
 - `ship-notice sweep` — hourly check for newly shipped PaymentIntents
 - `birthday club` — daily (9am `America/New_York`) birthday code minting

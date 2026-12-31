@@ -101,8 +101,11 @@
  * v26 (2026-12-29) added partial unique indexes `order_claims_active_unique` and
  * `order_change_requests_active_unique` so concurrent submissions cannot insert
  * duplicate active claims or change requests for the same order.
+ * v27 (2026-12-30) added `workshop_attendees` -- per-seat workshop attendee
+ * roster and botanical/food allergy notes keyed by (session_id, workshop_id,
+ * seat_index), swept on expiry/refund and purged 30 days post-workshop.
  */
-export const SCHEMA_VERSION = 26;
+export const SCHEMA_VERSION = 27;
 
 /** Verbatim from workers/schema.sql. Keep the two in sync -- worker-state.test.js compares every statement. */
 export const SCHEMA_STATEMENTS = [
@@ -199,7 +202,12 @@ export const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS loyalty_rewards_promo ON loyalty_rewards (promo_id)`,
   // v24: short-lived 6-digit inline sign-in codes (workers/routes/orders.js)
   `CREATE TABLE IF NOT EXISTS order_auth_codes (email_hash TEXT PRIMARY KEY, code_hash TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL)`,
-  `CREATE INDEX IF NOT EXISTS order_auth_codes_expires_at ON order_auth_codes (expires_at)`
+  `CREATE INDEX IF NOT EXISTS order_auth_codes_expires_at ON order_auth_codes (expires_at)`,
+  // v27: per-seat workshop attendee roster and allergy notes (workers/state/workshop-attendees.js)
+  `CREATE TABLE IF NOT EXISTS workshop_attendees (session_id TEXT NOT NULL, workshop_id TEXT NOT NULL, seat_index INTEGER NOT NULL CHECK (seat_index >= 0), use_buyer INTEGER NOT NULL DEFAULT 0 CHECK (use_buyer IN (0, 1)), attendee_name TEXT NOT NULL DEFAULT '', attendee_email TEXT NOT NULL DEFAULT '', allergy_notes TEXT NOT NULL DEFAULT '', workshop_date TEXT NOT NULL DEFAULT '', status TEXT NOT NULL CHECK (status IN ('pending','confirmed','released','cancelled')), created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (session_id, workshop_id, seat_index))`,
+  `CREATE INDEX IF NOT EXISTS workshop_attendees_status ON workshop_attendees (status, created_at)`,
+  `CREATE INDEX IF NOT EXISTS workshop_attendees_workshop ON workshop_attendees (workshop_id, status)`,
+  `CREATE INDEX IF NOT EXISTS workshop_attendees_purge ON workshop_attendees (workshop_date, status)`
 ];
 
 /**

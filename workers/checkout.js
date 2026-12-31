@@ -255,6 +255,12 @@ import { handleSafetyReport } from "./routes/safety-report.js";
 import { handleGiftNote } from "./routes/gift-note.js";
 import { handleGiftReceipt } from "./routes/gift-receipt.js";
 import { handleMarketAlerts, runMarketReminders } from "./routes/market-alerts.js";
+import {
+  purgePastWorkshopAttendeePii,
+  savePendingAttendees,
+  sweepExpiredPendingAttendees,
+  validateWorkshopAttendees
+} from "./state/workshop-attendees.js";
 import { handleSquareWebhook, runSquareReconcile } from "./routes/square-webhook.js";
 import {
   handleOrdersEmailPreferences,
@@ -1182,6 +1188,16 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
       }
     }
 
+    let ticketAttendees = null;
+    if (isTicket) {
+      const wid = entry.workshopId || String(entry.id || "").replace(/^ticket-/, "");
+      const check = validateWorkshopAttendees(item.attendees, qty, wid, entry.workshopDate || "");
+      if (!check.ok) {
+        throw new ClientError(check.error, 400, { errorCode: check.errorCode });
+      }
+      ticketAttendees = check.attendees;
+    }
+
     // Bundles have no category of their own, but every current bundle is
     // a mix of apothecary goods, so general tangible goods is correct for
     // them too. Only apparel and gift cards need to differ.
@@ -1248,6 +1264,7 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
       productId: String(entry.id),
       variant: variantOption ? variantOption.label : "",
       kind,
+      ...(ticketAttendees ? { attendees: ticketAttendees } : {}),
       ...(bundleVariants ? { bundleVariants } : {})
     };
   });
@@ -2763,6 +2780,13 @@ async function handleCheckout(request, env, ctx, origin) {
         { appliedGiftCardCouponId }
       );
 
+      const workshopAttendeeRows = lineItems.flatMap((li) =>
+        li.isTicket && Array.isArray(li.attendees) ? li.attendees : []
+      );
+      if (workshopAttendeeRows.length && env.STATE_DB) {
+        await savePendingAttendees(env.STATE_DB, session.id, workshopAttendeeRows);
+      }
+
       const sessionReclaimToken = await signReclaimToken(env, session.id);
       const sessionBody = {
         sessionId: session.id,
@@ -3628,7 +3652,8 @@ export default {
           "known-token sweep",
           "order-email sweep",
           "email-queue sweep",
-          "square-sales sweep"
+          "square-sales sweep",
+          "workshop-attendees sweep"
         ]);
         const retrySweep = (label, fn) => () => withD1Retry(fn, { label: `cron:${label}` });
 
@@ -3703,6 +3728,13 @@ export default {
                 [
                   "square-sales sweep",
                   retrySweep("square-sales sweep", () => sweepSquareSales(env.STATE_DB))
+                ],
+                /* Purge guest PII and allergy notes 30 days after the workshop date passes. */
+                [
+                  "workshop-attendees sweep",
+                  retrySweep("workshop-attendees sweep", () =>
+                    purgePastWorkshopAttendeePii(env.STATE_DB, todayNy)
+                  )
                 ]
               ]
             : []),
@@ -3735,7 +3767,13 @@ export default {
               const promo = await sweepStalePromoHolds(env.STATE_DB, undefined, undefined, {
                 beforeRelease
               });
-              return { ...inv, promoReleased: promo.released, promoSkipped: promo.skipped };
+              const attendees = await sweepExpiredPendingAttendees(env.STATE_DB);
+              return {
+                ...inv,
+                promoReleased: promo.released,
+                promoSkipped: promo.skipped,
+                attendeesSwept: attendees.swept
+              };
             })
           ],
           /* The market register (routes/square-webhook.js): re-read Square's

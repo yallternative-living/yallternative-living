@@ -3145,8 +3145,8 @@ test("Worker runtime contract parity passes on clean fixture and rejects doc dri
       file: "workers/README.md",
       mutate: (s) =>
         s.replace(
-          "8 daily-gated maintenance sweeps plus 12 hourly/cadence jobs",
-          "8 daily-gated maintenance sweeps plus 11 hourly/cadence jobs"
+          "9 daily-gated maintenance sweeps plus 12 hourly/cadence jobs",
+          "9 daily-gated maintenance sweeps plus 11 hourly/cadence jobs"
         ),
       expectedTokens: ["workers/checkout.js", "workers/README.md", "12 hourly/cadence jobs"]
     },

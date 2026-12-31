@@ -712,5 +712,36 @@ CREATE TABLE IF NOT EXISTS order_auth_codes (
 );
 CREATE INDEX IF NOT EXISTS order_auth_codes_expires_at ON order_auth_codes (expires_at);
 
+-- ---------------------------------------------------------------------------
+-- v27 (2026-12-30): workshop_attendees -- per-seat workshop attendee roster
+-- and botanical/food allergy notes captured in the cart drawer
+-- (workers/state/workshop-attendees.js, workers/checkout.js,
+-- workers/routes/stripe-webhook.js, workers/routes/workshop-reminders.js).
+--
+-- Stored in D1 keyed by (session_id, workshop_id, seat_index) rather than
+-- Stripe Checkout metadata to avoid Stripe's 500-character value limit.
+-- Unpaid 'pending' rows are deleted on session expiry and by the hourly hold
+-- sweep; full refunds mark rows 'cancelled' and scrub PII; daily retention
+-- purges guest PII and allergy notes 30 days after workshop_date passes.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS workshop_attendees (
+  session_id     TEXT NOT NULL,
+  workshop_id    TEXT NOT NULL,
+  seat_index     INTEGER NOT NULL CHECK (seat_index >= 0),
+  use_buyer      INTEGER NOT NULL DEFAULT 0 CHECK (use_buyer IN (0, 1)),
+  attendee_name  TEXT NOT NULL DEFAULT '',
+  attendee_email TEXT NOT NULL DEFAULT '',
+  allergy_notes  TEXT NOT NULL DEFAULT '',
+  workshop_date  TEXT NOT NULL DEFAULT '',
+  status         TEXT NOT NULL CHECK (status IN ('pending','confirmed','released','cancelled')),
+  created_at     INTEGER NOT NULL,
+  updated_at     INTEGER NOT NULL,
+  PRIMARY KEY (session_id, workshop_id, seat_index)
+);
+CREATE INDEX IF NOT EXISTS workshop_attendees_status ON workshop_attendees (status, created_at);
+CREATE INDEX IF NOT EXISTS workshop_attendees_workshop ON workshop_attendees (workshop_id, status);
+CREATE INDEX IF NOT EXISTS workshop_attendees_purge ON workshop_attendees (workshop_date, status);
+
+
 
 
