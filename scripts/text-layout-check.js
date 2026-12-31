@@ -46,6 +46,11 @@ const path = require("path");
 const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
 const { emitWorkflowError } = require("./lib/gh-annotations.js");
+const {
+  resolvePoolConcurrency,
+  runWorkerPool,
+  createCheckRunner
+} = require("./lib/browser-test-pool.js");
 
 const ROOT = path.resolve(__dirname, "..");
 
@@ -247,149 +252,127 @@ async function runTextLayout(opts = {}) {
   const suiteName = opts.suiteName || "text-layout-check.js";
   const pages = buildPages();
 
-  let passed = 0;
-  let failed = 0;
-  const errors = [];
-
-  function check(desc, ok, extra = "") {
-    if (ok) {
-      passed++;
-      console.log(`  ✓ ${desc}`);
-    } else {
-      failed++;
-      const msg = `  ✗ ${desc}${extra ? " -- " + extra : ""}`;
-      console.error(msg);
-      errors.push(msg);
-    }
-  }
+  const runner = createCheckRunner(suiteName, { failOnZero: false });
+  const { check } = runner;
 
   const server = await startStaticServer({ root: ROOT });
   const base = `http://127.0.0.1:${server.address().port}`;
-  const isCi = Boolean(process.env.CI && process.env.CI !== "false" && process.env.CI !== "0");
-  const poolOverride = Number(process.env.INTEGRATION_POOL_CONCURRENCY);
-  const CONCURRENCY =
-    Number.isInteger(poolOverride) && poolOverride >= 1 ? poolOverride : isCi ? 2 : 3;
-  const pageSlots = new Array(pages.length);
+  const CONCURRENCY = resolvePoolConcurrency();
+  let pageSlots = [];
   let browser;
   let renders = 0;
 
   try {
     browser = await launchBrowser({ protocolTimeout: 120000 });
-    let nextIndex = 0;
 
-    async function runWorker() {
-      for (;;) {
-        const pageIndex = nextIndex++;
-        if (pageIndex >= pages.length) return;
-        const url = pages[pageIndex];
-        const perViewport = new Array(viewports.length);
-        const context = await browser.createBrowserContext();
-        try {
-          const page = await context.newPage();
-          await page.setRequestInterception(true);
-          page.on("request", (req) => {
-            const reqUrl = req.url();
-            if (reqUrl === base + "/sw.js") {
-              return void req.abort("blockedbyclient").catch(() => {});
-            }
-            if (reqUrl.startsWith(base + "/api/")) {
-              return void req
-                .respond({ status: 200, contentType: "application/json", body: "{}" })
-                .catch(() => {});
-            }
-            const local =
-              reqUrl.startsWith(base) || reqUrl.startsWith("data:") || reqUrl.startsWith("blob:");
-            (local ? req.continue() : req.abort("blockedbyclient")).catch(() => {});
-          });
+    if (pages.length && viewports.length) {
+      pageSlots = await runWorkerPool(
+        pages,
+        CONCURRENCY,
+        async (url) => {
+          const perViewport = new Array(viewports.length);
+          const context = await browser.createBrowserContext();
+          try {
+            const page = await context.newPage();
+            await page.setRequestInterception(true);
+            page.on("request", (req) => {
+              const reqUrl = req.url();
+              if (reqUrl === base + "/sw.js") {
+                return void req.abort("blockedbyclient").catch(() => {});
+              }
+              if (reqUrl.startsWith(base + "/api/")) {
+                return void req
+                  .respond({ status: 200, contentType: "application/json", body: "{}" })
+                  .catch(() => {});
+              }
+              const local =
+                reqUrl.startsWith(base) || reqUrl.startsWith("data:") || reqUrl.startsWith("blob:");
+              (local ? req.continue() : req.abort("blockedbyclient")).catch(() => {});
+            });
 
-          // Start at the smallest viewport and walk strictly ascending so
-          // updateAnnouncementCrowding() (early-return at max-width: 1100px)
-          // only ever activates once we reach >1100px (e.g. 1440px).
-          await page.setViewport({
-            width: viewports[0].width,
-            height: viewports[0].height,
-            deviceScaleFactor: 1
-          });
-          await page.goto(base + url, { waitUntil: "networkidle2", timeout: 45000 });
-          await page.evaluate(async () => {
-            // The scroll reveal parks content at opacity 0 until main.js sees it;
-            // un-arm it so every string is laid out, not just what is in view.
-            document
-              .querySelectorAll(".reveal-armed")
-              .forEach((el) => el.classList.remove("reveal-armed"));
-            if (document.fonts && document.fonts.ready) {
-              let timerId;
-              await Promise.race([
-                document.fonts.ready,
-                new Promise((resolve) => {
-                  timerId = setTimeout(resolve, 10000);
-                })
-              ]);
-              if (timerId !== undefined) clearTimeout(timerId);
-            }
-          });
-
-          for (let vi = 0; vi < viewports.length; vi++) {
-            const vp = viewports[vi];
-            if (vi > 0) {
-              await page.setViewport({
-                width: vp.width,
-                height: vp.height,
-                deviceScaleFactor: 1
-              });
-            }
-            await page.evaluate(async (isWide) => {
+            // Start at the smallest viewport and walk strictly ascending so
+            // updateAnnouncementCrowding() (early-return at max-width: 1100px)
+            // only ever activates once we reach >1100px (e.g. 1440px).
+            await page.setViewport({
+              width: viewports[0].width,
+              height: viewports[0].height,
+              deviceScaleFactor: 1
+            });
+            await page.goto(base + url, { waitUntil: "networkidle2", timeout: 45000 });
+            await page.evaluate(async () => {
+              // The scroll reveal parks content at opacity 0 until main.js sees it;
+              // un-arm it so every string is laid out, not just what is in view.
               document
                 .querySelectorAll(".reveal-armed")
                 .forEach((el) => el.classList.remove("reveal-armed"));
-              if (isWide) {
-                // main.js debounces updateAnnouncementCrowding() by 150ms on resize.
-                await new Promise((resolve) => setTimeout(resolve, 300));
-              }
-              const pendingImgs = Array.from(document.querySelectorAll("img")).filter((img) => {
-                if (img.complete) return false;
-                const r = img.getBoundingClientRect();
-                return r.width > 0 && r.height > 0 && !!(img.currentSrc || img.getAttribute("src"));
-              });
-              if (pendingImgs.length) {
+              if (document.fonts && document.fonts.ready) {
                 let timerId;
                 await Promise.race([
-                  Promise.allSettled(
-                    pendingImgs.map(
-                      (img) =>
-                        new Promise((resolve) => {
-                          img.addEventListener("load", resolve, { once: true });
-                          img.addEventListener("error", resolve, { once: true });
-                        })
-                    )
-                  ),
+                  document.fonts.ready,
                   new Promise((resolve) => {
-                    timerId = setTimeout(resolve, 2000);
+                    timerId = setTimeout(resolve, 10000);
                   })
                 ]);
                 if (timerId !== undefined) clearTimeout(timerId);
               }
-              await new Promise((resolve) =>
-                requestAnimationFrame(() => requestAnimationFrame(resolve))
-              );
-            }, vp.width > 1100);
-            const found = await page.evaluate(COLLECT);
-            perViewport[vi] = found;
-          }
-          pageSlots[pageIndex] = perViewport;
-        } finally {
-          await context.close();
-        }
-      }
-    }
+            });
 
-    if (pages.length && viewports.length) {
-      const workerCount = Math.min(CONCURRENCY, pages.length);
-      const outcomes = await Promise.allSettled(
-        Array.from({ length: workerCount }, () => runWorker())
+            for (let vi = 0; vi < viewports.length; vi++) {
+              const vp = viewports[vi];
+              if (vi > 0) {
+                await page.setViewport({
+                  width: vp.width,
+                  height: vp.height,
+                  deviceScaleFactor: 1
+                });
+              }
+              await page.evaluate(async (isWide) => {
+                document
+                  .querySelectorAll(".reveal-armed")
+                  .forEach((el) => el.classList.remove("reveal-armed"));
+                if (isWide) {
+                  // main.js debounces updateAnnouncementCrowding() by 150ms on resize.
+                  await new Promise((resolve) => setTimeout(resolve, 300));
+                }
+                const pendingImgs = Array.from(document.querySelectorAll("img")).filter((img) => {
+                  if (img.complete) return false;
+                  const r = img.getBoundingClientRect();
+                  return (
+                    r.width > 0 && r.height > 0 && !!(img.currentSrc || img.getAttribute("src"))
+                  );
+                });
+                if (pendingImgs.length) {
+                  let timerId;
+                  await Promise.race([
+                    Promise.allSettled(
+                      pendingImgs.map(
+                        (img) =>
+                          new Promise((resolve) => {
+                            img.addEventListener("load", resolve, { once: true });
+                            img.addEventListener("error", resolve, { once: true });
+                          })
+                      )
+                    ),
+                    new Promise((resolve) => {
+                      timerId = setTimeout(resolve, 2000);
+                    })
+                  ]);
+                  if (timerId !== undefined) clearTimeout(timerId);
+                }
+                await new Promise((resolve) =>
+                  requestAnimationFrame(() => requestAnimationFrame(resolve))
+                );
+              }, vp.width > 1100);
+              const found = await page.evaluate(COLLECT);
+              perViewport[vi] = found;
+            }
+            return perViewport;
+          } finally {
+            await context.close();
+          }
+        },
+        { stopOnError: true }
       );
-      const firstRejection = outcomes.find((o) => o.status === "rejected");
-      if (firstRejection) throw firstRejection.reason;
     }
   } finally {
     if (browser) await browser.close();
@@ -446,41 +429,37 @@ async function runTextLayout(opts = {}) {
     );
   }
 
-  console.log("\n================================================================");
-  console.log(`${suiteName}: ${passed} passed, ${failed} failed`);
-  console.log("================================================================");
-  if (failed > 0) {
-    console.error("\nFAILURES:");
-    errors.forEach((e) => console.error(e));
-    const affectedPages = Array.from(
-      new Set(
-        clipped
-          .concat(orphans.length > orphanBudget ? orphans : [])
-          .map((item) => String(item.page || "").replace(/^\/+/, ""))
-          .filter(Boolean)
-      )
-    ).slice(0, 3);
-    const pageLabel = affectedPages.length ? affectedPages.join(", ") : "site-wide";
-    const parts = [];
-    if (clipped.length > 0) {
-      const firstClip = clipped[0];
-      parts.push(
-        `${clipped.length} clipped text item(s), e.g. ${String(firstClip.page).replace(/^\/+/, "")} @${firstClip.viewport}px ("${firstClip.text}")`
+  runner.finish({
+    onFail: ({ errors }) => {
+      const affectedPages = Array.from(
+        new Set(
+          clipped
+            .concat(orphans.length > orphanBudget ? orphans : [])
+            .map((item) => String(item.page || "").replace(/^\/+/, ""))
+            .filter(Boolean)
+        )
+      ).slice(0, 3);
+      const pageLabel = affectedPages.length ? affectedPages.join(", ") : "site-wide";
+      const parts = [];
+      if (clipped.length > 0) {
+        const firstClip = clipped[0];
+        parts.push(
+          `${clipped.length} clipped text item(s), e.g. ${String(firstClip.page).replace(/^\/+/, "")} @${firstClip.viewport}px ("${firstClip.text}")`
+        );
+      }
+      if (orphans.length > orphanBudget) {
+        const examples = orphans
+          .slice(0, 2)
+          .map((o) => `${String(o.page).replace(/^\/+/, "")} @${o.viewport}px ("${o.text}")`)
+          .join(", ");
+        parts.push(`orphaned last lines ${orphans.length}/${orphanBudget} budget (${examples})`);
+      }
+      emitWorkflowError(
+        "Text-layout gate failed",
+        `Page: ${pageLabel} - ${parts.length ? parts.join("; ") : errors.slice(0, 2).join("; ")}`
       );
     }
-    if (orphans.length > orphanBudget) {
-      const examples = orphans
-        .slice(0, 2)
-        .map((o) => `${String(o.page).replace(/^\/+/, "")} @${o.viewport}px ("${o.text}")`)
-        .join(", ");
-      parts.push(`orphaned last lines ${orphans.length}/${orphanBudget} budget (${examples})`);
-    }
-    emitWorkflowError(
-      "Text-layout gate failed",
-      `Page: ${pageLabel} - ${parts.length ? parts.join("; ") : errors.slice(0, 2).join("; ")}`
-    );
-    process.exit(1);
-  }
+  });
 }
 
 module.exports = {
