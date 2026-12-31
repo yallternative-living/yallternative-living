@@ -789,6 +789,19 @@ function truncate(s, max) {
 // unescaped in the gift-card email the webhook sends. Tabs and newlines
 // survive: a gift message is allowed to have lines.
 
+function applyOrderNote(body, hasPhysicalItems, metadata) {
+  if (!hasPhysicalItems || !body || typeof body !== "object") return;
+  const rawOrderNote = body.order_note !== undefined ? body.order_note : body.orderNote;
+  if (typeof rawOrderNote !== "string") return;
+  const cleanNote = stripControlChars(rawOrderNote).trim().slice(0, MAX_GIFT_TEXT_LEN);
+  if (!cleanNote) return;
+  if (Object.keys(metadata).length < MAX_METADATA_KEYS) {
+    metadata.order_note = cleanNote;
+  } else {
+    console.warn("checkout: dropped order_note due to MAX_METADATA_KEYS limit");
+  }
+}
+
 function applyGiftOptions(body, hasPhysicalItems, catalog, metadata, lineItems, requirePhysical) {
   const isGift = Boolean(
     body &&
@@ -2651,6 +2664,8 @@ async function handleCheckout(request, env, ctx, origin) {
           activeGiftCardRedemptions.length > 0 ? "ephemeral_coupon" : "promotion_code";
       }
 
+      applyOrderNote(body, hasPhysicalItems, metadata);
+
       assertMetadataFits(metadata);
       Object.keys(metadata).forEach((key) => {
         params.append(`metadata[${key}]`, metadata[key]);
@@ -3318,6 +3333,8 @@ async function handleExpressCheckout(request, env, ctx, origin) {
       );
     }
     Object.assign(metadata, serializedItemChunks);
+
+    applyOrderNote(body, hasPhysicalItems, metadata);
 
     assertMetadataFits(metadata);
 

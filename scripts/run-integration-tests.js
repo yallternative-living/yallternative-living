@@ -12,10 +12,13 @@
  *    - security_stress_test.js (port 8086)
  *    - reveal-check.js (port 8087)
  *
- * 2. Every `scripts/*.browser.test.js`, discovered by glob. That suffix is the
- *    contract: a suite that drives Puppeteer or Playwright carries it and is
- *    therefore excluded from the Node-only unit pool (run-unit-tests.js) and
- *    from the CI `qa` job, which sets PUPPETEER_SKIP_DOWNLOAD. Audit H-16/H-17.
+ * 2. Every Chromium-only `scripts/*.browser.test.js`, discovered by
+ *    `partitionBrowserSuites()` in `scripts/integration-shards.js`. That suffix
+ *    is the contract: a suite that drives Puppeteer or Playwright carries it and
+ *    is therefore excluded from the Node-only unit pool (run-unit-tests.js) and
+ *    from the CI `qa` job, which installs no browsers. Audit H-16/H-17.
+ *    Multi-engine Playwright suites (using Firefox or WebKit) auto-route to
+ *    `scripts/run-cross-browser-tests.js` (`npm run test:cross-browser`).
  *
  * A suite in the fixed list that no longer exists is a hard failure, not a
  * silent skip -- the previous `.filter(existsSync)` meant deleting a gate made
@@ -23,8 +26,8 @@
  *
  * Output is buffered per suite so logs remain clean, readable, and non-interleaved.
  *
- * CI splits the pool across runners: `--shard=2/3` (or INTEGRATION_SHARD=2/3)
- * runs the second of three slices. The plan, and the rules that keep a suite
+ * CI splits the pool across runners: `--shard=2/8` (or INTEGRATION_SHARD=2/8)
+ * runs the second of eight slices. The plan, and the rules that keep a suite
  * from falling between slices, live in scripts/integration-shards.js. With no
  * shard this runs everything, which is what a local run and
  * `npm run test:integration` do.
@@ -38,6 +41,7 @@ const {
   SUITE_SECONDS,
   SPLIT_SUITE,
   SERIAL_SUITES,
+  partitionBrowserSuites,
   shardFrom,
   planShards
 } = require("./integration-shards.js");
@@ -66,14 +70,11 @@ if (missing.length) {
   process.exit(1);
 }
 
-const browserSuites = fs
-  .readdirSync(SCRIPTS_DIR)
-  .filter((f) => f.endsWith(".browser.test.js"))
-  .sort();
+const { integrationBrowserSuites: browserSuites } = partitionBrowserSuites(SCRIPTS_DIR);
 
 if (!browserSuites.length) {
   console.error(
-    "No scripts/*.browser.test.js suites found -- the browser-driven suites were renamed or deleted."
+    "No Chromium-only scripts/*.browser.test.js suites found -- the browser-driven suites were renamed or deleted."
   );
   process.exit(1);
 }
@@ -121,16 +122,7 @@ try {
   process.exit(1);
 }
 
-/* Suites that drive Playwright go to the one shard whose runner installs its
-   engines. Detected from the source, so a new Playwright suite is pinned
-   without anyone remembering to list it. */
-const playwrightSuites = allSuites.filter((f) =>
-  /require\((["'])playwright\1\)/.test(fs.readFileSync(path.join(SCRIPTS_DIR, f), "utf8"))
-);
-
-const suites = shard
-  ? planShards(allSuites, shard.total, playwrightSuites)[shard.index - 1]
-  : allSuites;
+const suites = shard ? planShards(allSuites, shard.total)[shard.index - 1] : allSuites;
 if (!suites.length) {
   console.error(
     `Shard ${shard.index}/${shard.total} was planned with no suites: more shards than work. ` +

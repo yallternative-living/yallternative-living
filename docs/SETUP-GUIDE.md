@@ -87,7 +87,7 @@ Records**), confirming zero missing mail or verification records:
    on `yallternative-checkout`), and verifies live `_version.txt`, `sw.js`
    `CACHE_NAME`, minified `styles.css`, and `/api/health`.
 
-**E. Enable automatic `/admin` publishing deploys in GitHub Actions**
+**E. Enable automatic storefront deploys in GitHub Actions (`/admin` & search enrichment)**
 
 1. In the **Y'allternative Living** Cloudflare account, create an API token
    with **Workers Scripts: Edit** permission and copy the Account ID.
@@ -96,9 +96,12 @@ Records**), confirming zero missing mail or verification records:
    - `CLOUDFLARE_API_TOKEN`
    - `CLOUDFLARE_ACCOUNT_ID`
    Once set, `.github/workflows/cms-publish.yml` automatically builds `dist/`
-   and deploys Savanna's batched `/admin` saves via `cloudflare/wrangler-action`
-   (`wranglerVersion: "4.177.0"`). If absent, the workflow emits a warning and
-   skips deployment cleanly.
+   and deploys Savanna's batched `/admin` saves, and
+   `.github/workflows/search-enrich.yml` automatically builds `dist/` and
+   deploys updated search vocabulary and `sw.js` after pushing enrichment
+   commits to `main`, both via `cloudflare/wrangler-action`
+   (`wranglerVersion: "4.177.0"`). If absent, both workflows emit a warning and
+   skip deployment cleanly.
 
 **F. Retire Netlify & tidy git auto-deploys**
 

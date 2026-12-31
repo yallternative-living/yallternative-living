@@ -311,19 +311,39 @@
     );
   };
 
-  var bindDrawerEvents = (drawer, onSet) => {
-    if (!drawer || drawer._ylAttBound || !onSet) return;
+  var bindDrawerEvents = (drawer, getItems, lineKeyFn, onCommit, focusFn) => {
+    if (!drawer || drawer._ylAttBound || !onCommit) return;
     drawer._ylAttBound = true;
     var handle = (e, isChange) => {
       var el = e.target?.closest?.('[data-cart-action^="attendee-"]');
       if (!el || (!isChange && el.type === "checkbox")) return;
-      onSet(
+      var res = setAttendeeFieldInList(
+        getItems(),
         el.getAttribute("data-key"),
         el.getAttribute("data-seat"),
         el.getAttribute("data-cart-action").slice(9),
         el.type === "checkbox" ? el.checked : el.value,
-        isChange
+        lineKeyFn
       );
+      if (!res.changed) return;
+      var actEl = isChange && typeof document !== "undefined" ? document.activeElement : null;
+      var fAct = actEl?.getAttribute?.("data-cart-action");
+      var fKey = actEl?.getAttribute?.("data-key");
+      var fSeat = actEl?.getAttribute?.("data-seat");
+      var rendered = onCommit(res.items, isChange);
+      if (rendered && fAct && fKey && fSeat !== null && fSeat !== undefined) {
+        var esc = typeof CSS !== "undefined" && CSS.escape ? CSS.escape : (s) => s;
+        var target = drawer.querySelector(
+          '[data-cart-action="' +
+            fAct +
+            '"][data-key="' +
+            esc(fKey) +
+            '"][data-seat="' +
+            esc(fSeat) +
+            '"]'
+        );
+        if (target && focusFn) focusFn(target);
+      }
     };
     drawer.addEventListener("input", (e) => handle(e, false));
     drawer.addEventListener("change", (e) => handle(e, true));
@@ -334,10 +354,10 @@
       ? '<p class="yl-cart-roster-note">Guests with an email receive the 24-hour venue reminder.</p>'
       : "";
 
-  var focusInvalidAttendee = (items, lineKeyFn, helpers) => {
+  var focusInvalidAttendee = (items, lineKeyFn, onInvalid, reveal, focus) => {
     var bad = invalidTicketAttendee(items, lineKeyFn);
     if (!bad) return false;
-    helpers.onInvalid(bad);
+    onInvalid(bad);
     var drawer = typeof document !== "undefined" && document.getElementById("yl-cart-drawer");
     var el = drawer?.querySelector(
       '[data-cart-action="' +
@@ -349,10 +369,27 @@
         '"]'
     );
     if (el) {
-      helpers.reveal(el);
-      helpers.focus(el);
+      reveal(el);
+      focus(el);
     }
     return true;
+  };
+
+  var renderDrawerRoster = (
+    drawer,
+    item,
+    key,
+    lineIdx,
+    esc,
+    showMissing,
+    getItems,
+    lineKeyFn,
+    onCommit,
+    focusFn
+  ) => {
+    if (!isTicketItem(item)) return "";
+    bindDrawerEvents(drawer, getItems, lineKeyFn, onCommit, focusFn);
+    return renderRosterHtml(item, key, lineIdx, esc, !!showMissing);
   };
 
   var api = {
@@ -366,6 +403,7 @@
     invalidTicketAttendee,
     toPayloadAttendees,
     renderRosterHtml,
+    renderDrawerRoster,
     bindDrawerEvents,
     footerNoteHtml,
     focusInvalidAttendee

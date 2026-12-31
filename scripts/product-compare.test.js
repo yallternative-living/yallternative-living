@@ -214,6 +214,9 @@ function createHarness(opts = {}) {
   if (opts.omitSizeStockLeft !== true) {
     shared.sizeStockLeft = makeSizeStockLeft;
   }
+  if (opts.sharedOverrides) {
+    Object.assign(shared, opts.sharedOverrides);
+  }
 
   const api = win.YL_PRODUCT_COMPARE(shared);
 
@@ -582,6 +585,94 @@ async function main() {
       assert.strictEqual(h.win.sessionStorage.getItem("yl-compare"), null);
       assert.strictEqual(bar.hidden, true);
       assert.strictEqual(cardBtns[2].getAttribute("aria-pressed"), "false");
+    } finally {
+      h.destroy();
+    }
+  });
+
+  await test("compare modal renders Unit Price row, N/A fallback, and updates on variant change", () => {
+    const cardUtils = require("../assets/js/product-card-utils.js");
+    const consumableProducts = [
+      {
+        id: "fixture-salve-multi",
+        name: "Fixture Salve",
+        price: 20,
+        category: "Salves",
+        image: "assets/img/fixture-salve.jpg",
+        inStock: true,
+        variants: {
+          name: "Size",
+          options: [
+            { label: "2 oz", priceDelta: 0 },
+            { label: "1 oz", priceDelta: -6 }
+          ]
+        }
+      },
+      {
+        id: "fixture-tee-apparel",
+        name: "Fixture Tee",
+        price: 30,
+        category: "Apparel",
+        image: "assets/img/fixture-tee.jpg",
+        inStock: true,
+        variants: {
+          name: "Size",
+          options: [
+            { label: "S", priceDelta: 0 },
+            { label: "L", priceDelta: 0 }
+          ]
+        }
+      }
+    ];
+    const h = createHarness({
+      products: consumableProducts,
+      initialIds: ["fixture-salve-multi", "fixture-tee-apparel"],
+      sharedOverrides: {
+        unitPrice: (p, lbl) => {
+          const opts = p.variants?.options || [];
+          const opt = opts.find((o) => o.label === lbl) || opts[0];
+          const up =
+            opt &&
+            cardUtils.getUnitPricing(
+              opt.label,
+              p.price + (Number(opt.priceDelta) || 0),
+              opts,
+              p.price
+            );
+          if (!up) return "";
+          const base = `$${up.perUnit.toFixed(2)} per ${up.unit}`;
+          return up.savingsPct > 0
+            ? `<span>${base}</span> <span class="yl-compare-savings">Save ${up.savingsPct}%</span>`
+            : `<span>${base}</span>`;
+        }
+      }
+    });
+    try {
+      h.api.initProductCompare();
+      h.doc.querySelector(".yl-compare-open-btn").click();
+      const modal = h.doc.getElementById("ylCompareModal");
+      const headers = Array.from(modal.querySelectorAll("tbody th")).map((th) => th.textContent);
+      const priceIdx = headers.indexOf("Price");
+      const unitIdx = headers.indexOf("Unit Price");
+      assert.strictEqual(unitIdx, priceIdx + 1, "Unit Price row sits directly below Price");
+
+      const salveCell = modal.querySelector('[data-compare-unit-price-for="fixture-salve-multi"]');
+      const teeCell = modal.querySelector('[data-compare-unit-price-for="fixture-tee-apparel"]');
+      assert(salveCell.textContent.includes("$10.00 per oz"), "shows $10.00 per oz for 2 oz salve");
+      assert(salveCell.textContent.includes("Save 29%"), "shows Save 29% badge for 2 oz salve");
+      assert.strictEqual(teeCell.textContent.trim(), "N/A", "shows N/A for non-consumable apparel");
+
+      const sel = modal.querySelector('[data-compare-variant-for="fixture-salve-multi"]');
+      sel.value = "1 oz";
+      sel.dispatchEvent(new h.win.Event("change", { bubbles: true }));
+      assert(
+        salveCell.textContent.includes("$14.00 per oz"),
+        "variant change updates unit price cell to $14.00 per oz"
+      );
+      assert(
+        !salveCell.textContent.includes("Save"),
+        "baseline 1 oz size does not show a Save badge"
+      );
     } finally {
       h.destroy();
     }

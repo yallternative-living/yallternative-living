@@ -15,15 +15,14 @@
   "use strict";
 
   var isArr = Array.isArray;
-  var isNum = (v) => typeof v === "number";
   var isObj = (v) => !!(v && typeof v === "object");
   var fin = Number.isFinite;
-  var finNum = (v) => isNum(v) && fin(v);
+  var finNum = (v) => typeof v === "number" && fin(v);
   var norm = (s) =>
     String(s ?? "")
-      .trim()
       .toLowerCase()
       .replace(/\s+/g, "");
+  var outStock = (v) => finNum(v) && v <= 0;
   var mkFlag = (type, label) => ({ type, className: "card-flag card-flag-" + type, label });
   var optsOf = (p) => (isArr(p?.variants?.options) ? p.variants.options.filter(isObj) : []);
   var safeUrl = (u) =>
@@ -45,83 +44,106 @@
     sls: "Sodium Lauryl Sulfate (SLS)"
   };
 
+  var isSoldOutOpt = (o) => isObj(o) && (o.soldOut === true || outStock(o.stock));
+  var isSoldOutProd = (p) => {
+    if (!isObj(p)) return false;
+    var o = optsOf(p);
+    return p.inStock === false || outStock(p.stock) || (o.length > 0 && o.every(isSoldOutOpt));
+  };
+  var hasPicker = (p) =>
+    isObj(p) &&
+    p.id !== "yallternative-gift-card" &&
+    !p.comingSoon &&
+    !isSoldOutProd(p) &&
+    optsOf(p).length > 0;
+  var defOptIdx = (p) =>
+    hasPicker(p) ? p.variants.options.findIndex((o) => isObj(o) && !isSoldOutOpt(o)) : -1;
+  var qualVol = (p, rule, selectedLabel) => {
+    if (!isObj(p) || !isObj(rule)) return false;
+    if (p.id === "miracle-balm") return false;
+    if (p.id === "sleep-salve") return true;
+    var q = norm(rule.qualifyingVariant),
+      o = optsOf(p);
+    return o.length
+      ? selectedLabel != null
+        ? norm(selectedLabel) === q
+        : o.some((x) => norm(x.label) === q)
+      : norm((p.name || "") + (p.blurb || "") + (p.description || "")).includes(q);
+  };
+  var parseUnit = (s, isSoak) => {
+    var m = norm(s).match(/^(?:(\d+(?:\.\d+)?)oz|singlesoak|(\d+)-?pack)$/),
+      c = m && +(m[1] || m[2] || 1);
+    return c > 0 ? { c, u: m[1] ? "oz" : m[2] && !isSoak ? "each" : "soak" } : null;
+  };
+
   var cardApi = {
     ALLERGEN_MAP,
-
-    isOptionSoldOut: (o) => isObj(o) && (o.soldOut === true || (finNum(o.stock) && o.stock <= 0)),
-
-    isSoldOutProduct(p) {
-      if (!isObj(p)) return false;
-      var o = optsOf(p);
-      return (
-        p.inStock === false ||
-        (finNum(p.stock) && p.stock <= 0) ||
-        (o.length > 0 && o.every(cardApi.isOptionSoldOut))
-      );
-    },
+    isOptionSoldOut: isSoldOutOpt,
+    isSoldOutProduct: isSoldOutProd,
 
     getCardFlag(p, saleLabel) {
       if (!isObj(p)) return null;
       if (p.comingSoon) return mkFlag("soon", "Coming Soon");
-      if (cardApi.isSoldOutProduct(p)) return mkFlag("sold-out", "Sold out");
-      var sl = typeof saleLabel === "string" && saleLabel ? saleLabel : p.sale?.label;
-      if (typeof sl === "string" && sl) return mkFlag("sale", sl);
-      return p.bestseller === true || (isArr(p.tags) && p.tags.includes("bestseller"))
-        ? mkFlag("bestseller", "Bestseller")
-        : null;
+      if (isSoldOutProd(p)) return mkFlag("sold-out", "Sold out");
+      var sl = (typeof saleLabel === "string" && saleLabel) || p.sale?.label;
+      return typeof sl === "string" && sl
+        ? mkFlag("sale", sl)
+        : p.bestseller === true || (isArr(p.tags) && p.tags.includes("bestseller"))
+          ? mkFlag("bestseller", "Bestseller")
+          : null;
     },
 
-    cardHasPicker: (p) =>
-      isObj(p) &&
-      p.id !== "yallternative-gift-card" &&
-      !p.comingSoon &&
-      !cardApi.isSoldOutProduct(p) &&
-      optsOf(p).length > 0,
-
-    cardDefaultOptionIndex: (p) =>
-      cardApi.cardHasPicker(p)
-        ? p.variants.options.findIndex((o) => isObj(o) && !cardApi.isOptionSoldOut(o))
-        : -1,
+    cardHasPicker: hasPicker,
+    cardDefaultOptionIndex: defOptIdx,
 
     cardDefaultOption(p) {
-      var i = cardApi.cardDefaultOptionIndex(p);
+      var i = defOptIdx(p);
       return i < 0 ? null : p.variants.options[i];
     },
 
     normalizeVariantLabel: norm,
 
+    getUnitPricing(label, price, options, basePrice) {
+      var isSoak = isArr(options) && options.some((o) => /soak/.test(norm(o?.label)));
+      var u = parseUnit(label, isSoak);
+      if (!u || !finNum(price) || price <= 0) return null;
+      var perUnit = price / u.c,
+        minC = 1 / 0,
+        minP = 0,
+        savingsPct = 0;
+      if (isArr(options) && finNum(basePrice)) {
+        options.forEach((o) => {
+          var ou = !isSoldOutOpt(o) && parseUnit(o?.label, isSoak);
+          if (!ou || ou.u !== u.u) return;
+          var op = basePrice + (fin(+o.priceDelta) ? +o.priceDelta : 0);
+          if (op > 0 && ou.c < minC) {
+            minC = ou.c;
+            minP = op / ou.c;
+          }
+        });
+        if (u.c > minC && minP > perUnit) savingsPct = Math.round((1 - perUnit / minP) * 100);
+      }
+      return { count: u.c, unit: u.u, perUnit, savingsPct };
+    },
+
     resolveVariantSalePricing(basePrice, originalPrice, priceDelta, activeSale) {
       var base = finNum(basePrice) && basePrice > 0 ? basePrice : 0;
-      var d = Number(priceDelta);
-      if (!fin(d)) d = 0;
+      var d = fin(+priceDelta) ? +priceDelta : 0;
       var price = Math.max(0, base + d);
       var showStrike = !!(activeSale && !d && finNum(originalPrice) && originalPrice > price);
       return { price, delta: d, showStrike, originalPrice: showStrike ? originalPrice : null };
     },
 
-    productQualifiesForVolumeRule(p, rule, selectedLabel) {
-      if (!isObj(p) || !isObj(rule)) return false;
-      var q = norm(rule.qualifyingVariant);
-      var id = String(p.id || "");
-      if (id === "miracle-balm") return false;
-      if (id === "sleep-salve") return true;
-      var o = optsOf(p);
-      if (o.length) {
-        return selectedLabel != null
-          ? norm(selectedLabel) === q
-          : o.some((x) => norm(x.label) === q);
-      }
-      return norm((p.name || "") + " " + (p.blurb || "") + " " + (p.description || "")).includes(q);
-    },
+    productQualifiesForVolumeRule: qualVol,
 
     getMatchingVolumeRule: (p, rules, selectedLabel) =>
       isObj(p) && p.category && isArr(rules)
         ? rules.find((r) => {
             if (!isObj(r) || r.enabled === false || r.category !== p.category) return false;
-            var up = Number(r.unitPrice);
+            var up = +r.unitPrice;
             return (
-              !(isNum(p.price) && fin(up) && up >= p.price) &&
-              (!r.qualifyingVariant || cardApi.productQualifiesForVolumeRule(p, r, selectedLabel))
+              !(finNum(p.price) && fin(up) && up >= p.price) &&
+              (!r.qualifyingVariant || qualVol(p, r, selectedLabel))
             );
           }) || null
         : null,
@@ -131,30 +153,7 @@
         (url = safeUrl(url))
       )
         ? url
-        : "",
-
-    observeNear(el, fn, margin) {
-      if (!el) return null;
-      if (typeof IntersectionObserver !== "function") {
-        if (typeof document !== "undefined" && document.readyState === "loading") {
-          document.addEventListener("DOMContentLoaded", fn, { once: true });
-        } else {
-          fn();
-        }
-        return null;
-      }
-      var io = new IntersectionObserver(
-        (es) => {
-          if (es.some((e) => e.isIntersecting)) {
-            io.disconnect();
-            fn();
-          }
-        },
-        { rootMargin: margin || "600px 0px" }
-      );
-      io.observe(el);
-      return io;
-    }
+        : ""
   };
 
   if (root) {

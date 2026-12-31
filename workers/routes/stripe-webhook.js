@@ -705,6 +705,7 @@ export function ownerOrderEmail(session, items, opts = {}) {
     metadata.hide_prices === "true" ||
     (metadata.is_gift_order === "true" && metadata.hide_prices !== "false");
   const isGift = metadata.is_gift_order === "true" || hasGiftWrap || notes.length > 0;
+  const orderNote = String(metadata.order_note || "").trim();
   const buyerEmail = oneLine(buyerEmailOf(session));
   const paymentIntentId = paymentIntentIdOf(session);
   const dashboardLink = paymentIntentId
@@ -764,6 +765,9 @@ export function ownerOrderEmail(session, items, opts = {}) {
     });
     if (opts.giftNoteEmailed) textParts.push(`  (${PRINT_POINTER})`);
   }
+  if (orderNote) {
+    textParts.push("", "Order note", quoted(orderNote));
+  }
   textParts.push("");
   if (pickupRejected) textParts.push(PICKUP_REJECTED);
   if (pickupMarket) textParts.push(`Local pick-up at ${pickupMarket}`);
@@ -815,6 +819,12 @@ export function ownerOrderEmail(session, items, opts = {}) {
         ? emailP(escapeHtml(PRINT_POINTER), { muted: true, margin: "6px 0" })
         : "")
     : "";
+  const htmlOrderNote = orderNote
+    ? h2("Order note") +
+      '<div class="yl-well" style="margin:0 0 10px;padding:12px 16px;background-color:#f1e9d8;border:1px solid #d8cbb4;border-radius:6px;">' +
+      p(escapeHtml(orderNote), "white-space:pre-wrap;") +
+      "</div>"
+    : "";
   const htmlShip =
     (pickupRejected
       ? `<p class="yl-alert" style="margin:8px 0;font-size:14px;color:#8a2f1c;">${escapeHtml(PICKUP_REJECTED)}</p>`
@@ -841,6 +851,7 @@ export function ownerOrderEmail(session, items, opts = {}) {
           : "")
     ) +
     htmlGift +
+    htmlOrderNote +
     htmlShip +
     (dashboardLink ? renderEmailButton(dashboardLink, "Open the payment in Stripe") : "") +
     emailP(`Session: ${escapeHtml(session.id)}`, { muted: true, margin: "12px 0 0" });
