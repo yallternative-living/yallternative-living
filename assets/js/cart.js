@@ -1662,12 +1662,25 @@
     );
   var ensureAttendeesLoaded = () =>
     ensureLazy(state.items.some(isTkt), getAttendeesMod(), "cart-attendees", "YL_CART_ATTENDEES");
+  var ensureProductDetailsLoaded = () =>
+    root.YL_PRODUCT_DETAILS
+      ? Promise.resolve(root.YL_PRODUCT_DETAILS)
+      : loadModule("products-details-data", "YL_PRODUCT_DETAILS", { v: "2.0", script: 1 })
+          .then((d) => {
+            if (d && drawerCtrl && isDrawerOpen()) {
+              if (!Object.keys(state.upsellHold || {}).length) state.upsellSlots = [];
+              render();
+            }
+            return d;
+          })
+          .catch(() => null);
   var loadCartDrawer = () => {
     var existing = getDrawer();
     if (existing) {
       ensureMilestonesLoaded();
       ensureCompositeLoaded();
       ensureAttendeesLoaded();
+      ensureProductDetailsLoaded();
       return calendarUpcoming()
         ? Promise.resolve(existing)
         : ensureEventsLoaded().then(() => existing);
@@ -1681,6 +1694,7 @@
         return m;
       })
       .catch(() => null);
+    ensureProductDetailsLoaded();
     return Promise.all([
       loadModule("cart-drawer", "YL_CART_DRAWER"),
       loadModule("modules/a11y-drawer", "YL_A11yDrawer"),
@@ -1740,6 +1754,7 @@
       ensureMilestonesLoaded();
       ensureCompositeLoaded();
       ensureAttendeesLoaded();
+      ensureProductDetailsLoaded();
       return dm.openDrawer(opener);
     }
     var capturedOpener =
@@ -2320,7 +2335,9 @@
   };
 
   var loadModule = (name, globalName, opts) => {
-    var css = !/^(?:shared-cart|checkout-utils|events-data|modules\/)/.test(name)
+    var css = !/^(?:shared-cart|checkout-utils|events-data|products-details-data|modules\/)/.test(
+      name
+    )
       ? ensureCartCss()
       : null;
     var p = utils.loadModule(name, globalName, opts);

@@ -2197,16 +2197,12 @@
       return opts.filter((o) => o && !o.soldOut && (!counted || o.stock > 0));
     };
 
-    var pickUpsellOpt = (opts, want) => {
-      if (!opts?.length) return null;
-      return (
-        (want && opts.find((o) => o.label === want)) || opts.find((o) => !o.priceDelta) || opts[0]
-      );
-    };
+    var pickUpsellOpt = (opts, want) =>
+      opts?.length
+        ? (want && opts.find((o) => o.label === want)) || opts.find((o) => !o.priceDelta) || opts[0]
+        : null;
 
-    var upsellPrice = (p, opt) => {
-      return (Number(p.price) || 0) + (opt ? Number(opt.priceDelta) || 0 : 0);
-    };
+    var upsellPrice = (p, opt) => (Number(p.price) || 0) + (opt ? Number(opt.priceDelta) || 0 : 0);
 
     /* Every product that could be suggested, ranked by cart pairings,
      remaining shipping/gift milestone gap, featured flag, and catalog order. */
@@ -2216,9 +2212,11 @@
       var pMap = getCartProductMap();
       var pairs = {};
       Object.keys(inCart).forEach((id) => {
-        (pMap.get(id)?.pairsWith || []).forEach((pid) => {
-          pairs[pid] = (pairs[pid] || 0) + 1;
-        });
+        (root.YL_PRODUCT_DETAILS?.[id]?.pairsWith || pMap.get(id)?.pairsWith || []).forEach(
+          (pid) => {
+            pairs[pid] = (pairs[pid] || 0) + 1;
+          }
+        );
       });
       var ms = ctx.calculateMilestoneStatus(physicalSubtotal(state.items), null, state.isPickup);
       var gap = !state.isPickup && ms && !ms.isAllUnlocked && ms.remaining > 0 ? ms.remaining : 0;
@@ -2253,29 +2251,21 @@
     var upsellSlots = () => {
       var candidates = upsellCandidates();
       var byId = {};
-      candidates.forEach((p) => {
-        byId[p.id] = p;
-      });
+      candidates.forEach((p) => (byId[p.id] = p));
       var hold = state.upsellHold || {};
       var used = {};
-      var slots = (state.upsellSlots || []).map((id) => {
-        if (!byId[id] && !hold[id]) return null;
-        used[id] = true;
-        return id;
-      });
+      var slots = (state.upsellSlots || []).map((id) =>
+        byId[id] || hold[id] ? ((used[id] = 1), id) : null
+      );
       var pool = candidates.filter((p) => !used[p.id]);
       for (var i = 0; i < UPSELL_SLOTS; i++) {
-        if (i >= slots.length) slots.push(null);
-        if (slots[i] === null && pool.length) slots[i] = pool.shift().id;
+        if (slots[i] == null && pool.length) slots[i] = pool.shift().id;
       }
-      slots = slots.filter((id) => id !== null).slice(0, UPSELL_SLOTS);
-      state.upsellSlots = slots;
+      state.upsellSlots = slots = slots.filter(Boolean).slice(0, UPSELL_SLOTS);
       var pMap = getCartProductMap();
       return slots
-        .map((id) => {
-          return { product: byId[id] || pMap.get(id), added: !!hold[id] };
-        })
-        .filter((slot) => !!slot.product);
+        .map((id) => ({ product: byId[id] || pMap.get(id), added: !!hold[id] }))
+        .filter((s) => s.product);
     };
 
     var upsellHTML = () => {

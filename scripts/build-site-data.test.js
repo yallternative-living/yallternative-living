@@ -5168,6 +5168,8 @@ assert(
         originalPrice: null,
         etsyUrl: "https://www.etsy.com/listing/123",
         ritualTitle: "Working Hands Ritual",
+        keywords: ["salve", "herbal balm"],
+        pairsWith: ["tee"],
         scentProfile: {
           top: "Lavender",
           heart: "Chamomile",
@@ -5235,6 +5237,14 @@ assert(
     !Object.hasOwn(salve, "scentProfile"),
     "projectClientCatalog omits scentProfile (moved to products-details-data.js)"
   );
+  assert(
+    !Object.hasOwn(salve, "keywords"),
+    "projectClientCatalog omits keywords (moved to search-data.js)"
+  );
+  assert(
+    !Object.hasOwn(salve, "pairsWith"),
+    "projectClientCatalog omits pairsWith (moved to products-details-data.js)"
+  );
 
   eq(
     giftCard.description,
@@ -5269,10 +5279,11 @@ assert(
           intensity: "Medium",
           intensityScore: 3
         },
-        storage: "Store in a cool, dry place."
+        storage: "Store in a cool, dry place.",
+        pairsWith: ["tee"]
       }
     },
-    "projectProductDetails maps non-empty scentProfile and storage by product id and omits empty entries"
+    "projectProductDetails maps non-empty scentProfile, storage, and pairsWith by product id and omits empty entries"
   );
 })();
 

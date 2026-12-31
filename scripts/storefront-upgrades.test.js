@@ -1055,6 +1055,26 @@ async function run() {
           "",
           "get_product_details falls back to empty string when YL_PRODUCT_DETAILS is unavailable"
         );
+
+        // 2c. search_catalog fallback with stripped YL_PRODUCTS + lazy YL_SEARCH_INDEX keywords
+        const prevSearch = envWin.YL_SEARCH;
+        const prevSearchIdx = envWin.YL_SEARCH_INDEX;
+        try {
+          delete envWin.YL_SEARCH;
+          envWin.YL_SEARCH_INDEX = {
+            products: [{ id: "frankincense-salve", keywords: ["lazywebmcptoken"] }]
+          };
+          const kwRes = byName.search_catalog.execute({ query: "lazywebmcptoken" });
+          assert(
+            kwRes.items.some((item) => item.id === "frankincense-salve"),
+            "search_catalog fallback reads keywords from YL_SEARCH_INDEX when omitted from YL_PRODUCTS"
+          );
+        } finally {
+          if (prevSearch === undefined) delete envWin.YL_SEARCH;
+          else envWin.YL_SEARCH = prevSearch;
+          if (prevSearchIdx === undefined) delete envWin.YL_SEARCH_INDEX;
+          else envWin.YL_SEARCH_INDEX = prevSearchIdx;
+        }
       } finally {
         envWin.YL_PRODUCTS = prevProducts;
         if (prevDetails === undefined) delete envWin.YL_PRODUCT_DETAILS;

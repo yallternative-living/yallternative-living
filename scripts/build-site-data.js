@@ -314,10 +314,11 @@ function selectedStock(p) {
 
 /* Pure, non-mutating projection of the canonical catalog for window.YL_PRODUCTS.
    Omits build-only keys (top-level faq, product etsyUrl and ritualTitle, empty
-   description, null originalPrice) and lazy-loaded details (usageGuide and
-   scentProfile, emitted separately in assets/js/products-details-data.js) so
-   later build steps still read the full CATALOG while every storefront page
-   ships a smaller core JS bundle. */
+   description, null originalPrice) and lazy-loaded fields (usageGuide,
+   scentProfile, and pairsWith emitted in assets/js/products-details-data.js;
+   keywords emitted in assets/js/search-data.js) so later build steps still
+   read the full CATALOG while every storefront page ships a smaller core JS
+   bundle. */
 function projectClientCatalog(catalog) {
   if (!catalog || typeof catalog !== "object") return catalog;
   const out = {};
@@ -332,7 +333,9 @@ function projectClientCatalog(catalog) {
             pk === "etsyUrl" ||
             pk === "ritualTitle" ||
             pk === "usageGuide" ||
-            pk === "scentProfile"
+            pk === "scentProfile" ||
+            pk === "keywords" ||
+            pk === "pairsWith"
           ) {
             return;
           }
@@ -349,9 +352,10 @@ function projectClientCatalog(catalog) {
   return out;
 }
 
-/* Pure, non-mutating projection of lazy product details (scentProfile and
-   usageGuide.storage) keyed by product id for window.YL_PRODUCT_DETAILS.
-   Omits products that have neither field so the companion script stays small. */
+/* Pure, non-mutating projection of lazy product details (scentProfile,
+   usageGuide.storage, and pairsWith) keyed by product id for
+   window.YL_PRODUCT_DETAILS. Omits products that have none of these fields
+   so the companion script stays small. */
 function projectProductDetails(catalog) {
   const out = {};
   if (!catalog || typeof catalog !== "object" || !Array.isArray(catalog.products)) return out;
@@ -367,6 +371,9 @@ function projectProductDetails(catalog) {
       p.usageGuide.storage.length > 0
     ) {
       entry.storage = p.usageGuide.storage;
+    }
+    if (Array.isArray(p.pairsWith) && p.pairsWith.length > 0) {
+      entry.pairsWith = p.pairsWith.slice();
     }
     if (Object.keys(entry).length > 0) {
       out[p.id] = entry;
@@ -4182,13 +4189,14 @@ function buildSiteData() {
   writeFile("assets/js/products-data.js", productsDataJs);
 
   /* ---------- 1a) assets/js/products-details-data.js ----------
-   Lazy companion script holding scentProfile (read only by product-compare.js)
-   and usageGuide.storage (read only by webmcp-tools.js) keyed by product id.
-   Loaded on demand via <script> tag for file:// compatibility without inflating
-   the core products-data.js payload on every page. */
+   Lazy companion script holding scentProfile (read only by product-compare.js),
+   usageGuide.storage (read only by webmcp-tools.js), and pairsWith (read only
+   by cart-drawer.js) keyed by product id. Loaded on demand via <script> tag
+   for file:// compatibility without inflating the core products-data.js payload
+   on every page. */
   const productsDetailsDataJs =
     "/**\n" +
-    " * @fileoverview Auto-generated lazy product details (scentProfile and storage).\n" +
+    " * @fileoverview Auto-generated lazy product details (scentProfile, storage, and pairsWith).\n" +
     " * Loaded on demand into global variable YL_PRODUCT_DETAILS.\n" +
     " * Do not hand-edit this file.\n" +
     " * @const {!Object}\n" +
@@ -4441,13 +4449,7 @@ function buildSiteData() {
       overlay.ingredientsLabel = ingLabel;
     }
     const mergedKw = mergeEnrichedKeywords(p.keywords, []);
-    const baseKw = Array.isArray(p.keywords) ? p.keywords : [];
-    if (
-      mergedKw.length !== baseKw.length ||
-      mergedKw.some(function (k, i) {
-        return k !== baseKw[i];
-      })
-    ) {
+    if (mergedKw.length) {
       overlay.keywords = mergedKw;
     }
     const expectedCatLabel = CATEGORY_LABEL[p.category] || p.category || "Apothecary";

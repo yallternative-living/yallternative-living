@@ -1190,6 +1190,27 @@
         };
       }
 
+      var searchIndexProdCache = null;
+      var searchIndexProdMap = null;
+      function getSearchIndexProduct(id) {
+        var idx = typeof window !== "undefined" ? window.YL_SEARCH_INDEX : null;
+        if (!idx || !id) return null;
+        if (idx.productOverlays && Object.prototype.hasOwnProperty.call(idx.productOverlays, id)) {
+          return idx.productOverlays[id];
+        }
+        if (Array.isArray(idx.products)) {
+          if (searchIndexProdCache !== idx) {
+            searchIndexProdCache = idx;
+            searchIndexProdMap = new Map();
+            idx.products.forEach((ip) => {
+              if (ip && ip.id) searchIndexProdMap.set(ip.id, ip);
+            });
+          }
+          return searchIndexProdMap.get(id) || null;
+        }
+        return null;
+      }
+
       function matchesQuery(p, qContext) {
         /* A query that was ONLY router words matches nothing -- not "everything",
          which is what an empty `exact` means one line below. The note above the
@@ -1206,7 +1227,13 @@
           : "";
         /* Boolean substring filter, not a ranking, so the bot's keywords widen
          what the shop box finds without being able to reorder anything. */
-        var keywordList = (Array.isArray(p.keywords) ? p.keywords : [])
+        var overlay = getSearchIndexProduct(p.id);
+        var ownerKeywords = Array.isArray(overlay?.keywords)
+          ? overlay.keywords
+          : Array.isArray(p.keywords)
+            ? p.keywords
+            : [];
+        var keywordList = ownerKeywords
           .concat(Array.isArray(p.autoKeywords) ? p.autoKeywords : [])
           .join(" ");
         var ingredientList = Array.isArray(p.ingredients) ? p.ingredients.join(" ") : "";
@@ -1276,7 +1303,7 @@
             " " +
             (catLabel[p.category] || p.category || "") +
             " " +
-            (Array.isArray(p.keywords) ? p.keywords.join(" ") : "")
+            ownerKeywords.join(" ")
           )
             .toLowerCase()
             .replace(/[^a-z0-9\s]/g, " ")

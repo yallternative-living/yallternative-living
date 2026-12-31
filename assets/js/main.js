@@ -6318,6 +6318,9 @@
           ensureGlobalSearchLoaded().catch(function () {
             return null;
           });
+          ensureSearchIndexLoaded().catch(function () {
+            return null;
+          });
         },
         { once: true }
       );
