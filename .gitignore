@@ -8,8 +8,8 @@ node_modules
 .env.*
 !.env.example
 
-# The publish directory scripts/prepare-publish.js builds on Netlify. Never
-# committed: it is a copy of what the site serves.
+# The publish directory scripts/prepare-publish.js builds for Cloudflare Workers
+# with Static Assets. Never committed: it is a copy of what the site serves.
 /dist/
 
 # Deploy-tool local state
@@ -49,8 +49,8 @@ tmp/
 *.diff
 *.patch
 *.bak
-# Local render probes and screenshots. Netlify publishes dist/ per netlify.toml,
-# and scratch/ is strictly local and must never be committed.
+# Local render probes and screenshots. Cloudflare Workers serves dist/ per
+# wrangler.toml, and scratch/ is strictly local and must never be committed.
 scratch/
 
 # Local reports

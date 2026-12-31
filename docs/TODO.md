@@ -7,10 +7,10 @@
 - `.github/workflows/daily-build-hook.yml` is **DORMANT** by default (`schedule:` commented out, `workflow_dispatch` only) and uses `scripts/check-events-rollover.js` so it only builds and deploys when an upcoming market date has actually passed.
 
 ### Activation Checklist (When Ready):
-- [ ] **Step 1: Verify Cloudflare Account & API Token**
+- [x] **Step 1: Verify Cloudflare Account & API Token** _(already configured for `deploy.yml`, `cms-publish.yml`, and `search-enrich.yml`)_
   - In the **Y'allternative Living Cloudflare account** (the account owning `yallternative-site` and `yallternative-checkout`), create an API token with **Workers Scripts: Edit** permission for the account.
   - Copy the Account ID from the Cloudflare dashboard sidebar.
-- [ ] **Step 2: Save Secrets in GitHub Repository**
+- [x] **Step 2: Save Secrets in GitHub Repository** _(already configured for `deploy.yml`, `cms-publish.yml`, and `search-enrich.yml`; confirm scope covers `daily-build-hook.yml` if enabling it)_
   - In GitHub repository: **Settings** → **Secrets and variables** → **Actions**.
   - Add two repository secrets:
     - `CLOUDFLARE_API_TOKEN`: the Workers Scripts: Edit token from Step 1.

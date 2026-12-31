@@ -408,12 +408,12 @@ jobs:
 
             # Every commit on the branch lands in main's history, not just the net
             # change the allow-list checks below. A message carrying a CI/deploy skip
-            # token would ride along -- and Netlify honours `[skip netlify]` anywhere in
-            # a push, so that production build would be silently skipped (AGENTS.md).
+            # token (`[skip ci]`, `[skip actions]`, or legacy `[skip netlify]`)
+            # would ride along and skip GitHub Actions gates or deploys (AGENTS.md).
             # Sveltia never writes one; a branch that has one did not come from it.
             if git log --format=%B "HEAD..$branch_clean" |
               grep -Eiq '\[(skip|no)[ _-]?(ci|netlify|actions)\]|\[(ci|netlify|actions)[ _-]?skip\]|^skip-checks:[[:space:]]*true'; then
-              echo "::error title=CMS branch carries a skip token::$branch_clean was NOT merged: a commit message on it contains a CI or deploy skip token ([skip netlify], [skip ci], ...), which would ride into main's history and skip the production build. Sveltia never writes one. Other CMS branches still publish; review or delete this one."
+              echo "::error title=CMS branch carries a skip token::$branch_clean was NOT merged: a commit message on it contains a CI or deploy skip token ([skip ci], [skip actions], or legacy [skip netlify]), which would ride into main's history and skip CI/deploy workflows. Sveltia never writes one. Other CMS branches still publish; review or delete this one."
               rejected_branches="${rejected_branches}${branch_clean} "
               echo "::endgroup::"
               continue
