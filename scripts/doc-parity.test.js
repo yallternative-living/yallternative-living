@@ -5779,6 +5779,7 @@ test("checkDeployAndCiDocsParity passes on clean fixture and catches doc drift a
   function seedDeployCiDocsFixture(dir) {
     [
       ".github/workflows/deploy.yml",
+      ".github/workflows/deploy-storefront.yml",
       ".github/workflows/claims-review.yml",
       ".github/workflows/search-enrich.yml",
       ".github/workflows/daily-build-hook.yml",

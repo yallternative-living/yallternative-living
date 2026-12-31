@@ -721,6 +721,7 @@ console.log("\n3. .github/ workflow and action pins & routing");
   const nodeWorkflows = [
     ".github/workflows/test.yml",
     ".github/workflows/deploy.yml",
+    ".github/workflows/deploy-storefront.yml",
     ".github/workflows/cms-publish.yml",
     ".github/workflows/claims-review.yml",
     ".github/workflows/ruleset-drift.yml",
@@ -846,19 +847,72 @@ console.log("\n3. .github/ workflow and action pins & routing");
     "deploy.yml uses pinned wrangler-action and deploy-site.js --migrate-d1-only / --build-only / --verify-only"
   );
 
-  // Verify daily-build-hook.yml runs in main-publish, serializes deploys without
-  // cancelling in-flight runs, pins ubuntu-24.04, and enables npm caching.
+  // Verify deploy-storefront.yml is a reusable workflow_call workflow in main-publish
+  // that serializes under deploy-production, checks live _version.txt ancestry, builds
+  // dist/, deploys via pinned cloudflare/wrangler-action, and verifies live production.
+  const deployStorefrontYml = fs.readFileSync(
+    path.join(ROOT, ".github/workflows/deploy-storefront.yml"),
+    "utf8"
+  );
+  assert(
+    /^\s*workflow_call:\s*$/m.test(deployStorefrontYml) &&
+      /^\s*target_ref:\s*$/m.test(deployStorefrontYml) &&
+      /^\s*allow_same_sha:\s*$/m.test(deployStorefrontYml) &&
+      /^\s*notify_indexnow:\s*$/m.test(deployStorefrontYml) &&
+      /^\s*CLOUDFLARE_API_TOKEN:\s*$/m.test(deployStorefrontYml) &&
+      /^\s*CLOUDFLARE_ACCOUNT_ID:\s*$/m.test(deployStorefrontYml),
+    "deploy-storefront.yml declares workflow_call inputs (target_ref, allow_same_sha, notify_indexnow) and explicit Cloudflare secrets"
+  );
+  assert(
+    /^permissions:\n {2}contents: read\s*$/m.test(deployStorefrontYml) &&
+      !/:\s*write\b/.test(deployStorefrontYml),
+    "deploy-storefront.yml declares read-only permissions (contents: read only)"
+  );
+  assert(
+    /^\s*environment:\s*main-publish\s*$/m.test(deployStorefrontYml) &&
+      /^\s*runs-on:\s*ubuntu-24\.04\s*$/m.test(deployStorefrontYml),
+    "deploy-storefront.yml runs on ubuntu-24.04 in the main-publish environment"
+  );
+  assert(
+    /\n {4}concurrency:\n {6}group:\s*deploy-production\n {6}cancel-in-progress:\s*false\b/.test(
+      deployStorefrontYml
+    ),
+    "deploy-storefront.yml configures job-level concurrency group deploy-production with cancel-in-progress: false"
+  );
+  assert(
+    deployStorefrontYml.includes(
+      "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1"
+    ) &&
+      deployStorefrontYml.includes("fetch-depth: 0") &&
+      deployStorefrontYml.includes("persist-credentials: false") &&
+      deployStorefrontYml.includes(`actions/setup-node@${EXPECTED_SETUP_NODE_SHA} # v7.2.0`) &&
+      /^\s*cache:\s*["']?npm["']?\s*$/m.test(deployStorefrontYml),
+    "deploy-storefront.yml pins actions/checkout (fetch-depth: 0, persist-credentials: false) and actions/setup-node (cache: npm)"
+  );
+  assert(
+    deployStorefrontYml.includes("node scripts/deploy-site.js --check-version") &&
+      deployStorefrontYml.includes("--allow-same-sha") &&
+      deployStorefrontYml.includes("node scripts/deploy-site.js --build-only") &&
+      deployStorefrontYml.includes(
+        "cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3"
+      ) &&
+      deployStorefrontYml.includes('wranglerVersion: "4.177.0"') &&
+      deployStorefrontYml.includes("node scripts/deploy-site.js --verify-only"),
+    "deploy-storefront.yml runs --check-version, --build-only, pinned wrangler-action (4.177.0), and --verify-only"
+  );
+
+  // Verify daily-build-hook.yml splits rollover detection from storefront deployment,
+  // preserves event-rollover-deploy job concurrency, and delegates deploys to
+  // deploy-storefront.yml with allow_same_sha: true.
   const dailyBuildHookYml = fs.readFileSync(
     path.join(ROOT, ".github/workflows/daily-build-hook.yml"),
     "utf8"
   );
   assert(
-    /^\s*environment:\s*main-publish\s*$/m.test(dailyBuildHookYml),
-    "daily-build-hook.yml scopes check-and-trigger to the main-publish environment"
-  );
-  assert(
-    /\nconcurrency:\n\s+group:\s*\S+\n\s+cancel-in-progress:\s*false\b/.test(dailyBuildHookYml),
-    "daily-build-hook.yml serializes deploys with concurrency and cancel-in-progress: false"
+    /\n {4}concurrency:\n {6}group:\s*event-rollover-deploy\n {6}cancel-in-progress:\s*false\b/.test(
+      dailyBuildHookYml
+    ),
+    "daily-build-hook.yml serializes rollover checks with job-level event-rollover-deploy concurrency and cancel-in-progress: false"
   );
   assert(
     /^\s*runs-on:\s*ubuntu-24\.04\s*$/m.test(dailyBuildHookYml),
@@ -867,6 +921,12 @@ console.log("\n3. .github/ workflow and action pins & routing");
   assert(
     /^\s*cache:\s*["']?npm["']?\s*$/m.test(dailyBuildHookYml),
     'daily-build-hook.yml configures actions/setup-node with cache: "npm"'
+  );
+  assert(
+    dailyBuildHookYml.includes("uses: ./.github/workflows/deploy-storefront.yml") &&
+      /^\s*allow_same_sha:\s*true\s*$/m.test(dailyBuildHookYml) &&
+      !dailyBuildHookYml.includes("cloudflare/wrangler-action"),
+    "daily-build-hook.yml delegates storefront deploys to deploy-storefront.yml with allow_same_sha: true and no inline wrangler-action"
   );
 
   // Verify cms-publish.yml and search-enrich.yml mint short-lived GitHub App tokens
@@ -898,7 +958,7 @@ console.log("\n3. .github/ workflow and action pins & routing");
 
   const cmsPushBlock = cmsPublishYml
     .split("- name: Push to Main & Clean Up CMS Branches")[1]
-    .split("- name: Notify IndexNow")[0];
+    .split("- name: Fail On Rejected CMS Branches")[0];
   assert(
     !cmsPushBlock.includes("secrets.GITHUB_TOKEN"),
     "cms-publish.yml push step uses the minted GitHub App token instead of secrets.GITHUB_TOKEN"
@@ -918,34 +978,31 @@ console.log("\n3. .github/ workflow and action pins & routing");
   assert(
     enrichPushBlock.includes("id: commit-push") &&
       enrichPushBlock.includes('echo "pushed=false" >> "$GITHUB_OUTPUT"') &&
-      enrichPushBlock.includes('echo "pushed=true" >> "$GITHUB_OUTPUT"'),
-    "search-enrich.yml Commit and push step sets id and emits pushed=true/false outputs"
+      enrichPushBlock.includes('echo "pushed=true" >> "$GITHUB_OUTPUT"') &&
+      enrichPushBlock.includes('echo "published_head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"'),
+    "search-enrich.yml Commit and push step sets id and emits pushed and published_head outputs"
   );
   assert(
-    enrichPushBlock.includes("- name: Check Cloudflare Secrets") &&
-      enrichPushBlock.includes("id: check-cf-secrets") &&
-      enrichPushBlock.includes(
-        "env.DRY_RUN != 'true' && steps.commit-push.outputs.pushed == 'true'"
-      ) &&
-      enrichPushBlock.includes("secrets.CLOUDFLARE_API_TOKEN") &&
-      enrichPushBlock.includes("secrets.CLOUDFLARE_ACCOUNT_ID") &&
-      enrichPushBlock.includes('echo "configured=false" >> "$GITHUB_OUTPUT"') &&
-      enrichPushBlock.includes('echo "configured=true" >> "$GITHUB_OUTPUT"'),
-    "search-enrich.yml checks and gates Cloudflare secrets gracefully"
+    /\n {4}concurrency:\n {6}group:\s*search-enrich-main\n {6}queue:\s*max\b/.test(searchEnrichYml),
+    "search-enrich.yml keeps search-enrich-main (queue: max) concurrency on the enrich job"
   );
-  assert(
-    enrichPushBlock.includes("- name: Build dist/ for Cloudflare Workers") &&
-      enrichPushBlock.includes("node scripts/deploy-site.js --build-only") &&
-      enrichPushBlock.includes("- name: Deploy Storefront to Cloudflare Workers") &&
-      enrichPushBlock.includes(
-        "cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3"
-      ) &&
-      enrichPushBlock.includes('wranglerVersion: "4.177.0"') &&
-      enrichPushBlock.includes("apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}") &&
-      enrichPushBlock.includes("accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}") &&
-      enrichPushBlock.includes("command: deploy"),
-    "search-enrich.yml builds dist/ and deploys via pinned cloudflare/wrangler-action with direct secrets"
-  );
+
+  // Verify cms-publish.yml, search-enrich.yml, and daily-build-hook.yml all delegate
+  // storefront deployment to the reusable deploy-storefront.yml workflow with explicit
+  // secrets and zero duplicate inline cloudflare/wrangler-action steps.
+  [
+    { name: "cms-publish.yml", content: cmsPublishYml },
+    { name: "search-enrich.yml", content: searchEnrichYml },
+    { name: "daily-build-hook.yml", content: dailyBuildHookYml }
+  ].forEach(({ name, content }) => {
+    assert(
+      content.includes("uses: ./.github/workflows/deploy-storefront.yml") &&
+        !content.includes("cloudflare/wrangler-action") &&
+        /CLOUDFLARE_API_TOKEN:\s*\$\{\{\s*secrets\.CLOUDFLARE_API_TOKEN\s*\}\}/.test(content) &&
+        /CLOUDFLARE_ACCOUNT_ID:\s*\$\{\{\s*secrets\.CLOUDFLARE_ACCOUNT_ID\s*\}\}/.test(content),
+      `${name} delegates storefront deploys to ./.github/workflows/deploy-storefront.yml with explicit Cloudflare secrets and zero inline wrangler-action`
+    );
+  });
 
   // Verify downstream workflows skip bot pushes on `on: push` to avoid duplicate runs
   // when cms-publish.yml pushes with a GitHub App token and dispatches workflow_dispatch.
@@ -966,8 +1023,7 @@ console.log("\n3. .github/ workflow and action pins & routing");
   });
 
   // Verify Cloudflare deploy secrets are scoped directly to cloudflare/wrangler-action
-  // steps and never exported to $GITHUB_ENV in cms-publish.yml, daily-build-hook.yml,
-  // or search-enrich.yml.
+  // steps and never exported to $GITHUB_ENV in deploy.yml and deploy-storefront.yml.
   [
     {
       name: "deploy.yml",
@@ -975,18 +1031,8 @@ console.log("\n3. .github/ workflow and action pins & routing");
       deployStep: "Deploy Storefront to Cloudflare Workers"
     },
     {
-      name: "cms-publish.yml",
-      content: cmsPublishYml,
-      deployStep: "Deploy Storefront to Cloudflare Workers"
-    },
-    {
-      name: "daily-build-hook.yml",
-      content: dailyBuildHookYml,
-      deployStep: "Deploy to Cloudflare Workers"
-    },
-    {
-      name: "search-enrich.yml",
-      content: searchEnrichYml,
+      name: "deploy-storefront.yml",
+      content: deployStorefrontYml,
       deployStep: "Deploy Storefront to Cloudflare Workers"
     }
   ].forEach(({ name, content, deployStep }) => {

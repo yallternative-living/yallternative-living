@@ -1,0 +1,121 @@
+name: Deploy Storefront
+
+# Reusable workflow that builds and deploys `yallternative-site` to Cloudflare
+# Workers with Static Assets under the shared `deploy-production` concurrency
+# group so all automated storefront publish paths serialize against `deploy.yml`.
+#
+# Security & ordering invariants:
+# - Runs in the `main`-only `main-publish` environment with read-only
+#   `GITHUB_TOKEN` (`permissions: contents: read`, `persist-credentials: false`).
+# - Serializes uploads under job-level `concurrency: deploy-production`
+#   (`cancel-in-progress: false`) so concurrent callers never race or cancel an
+#   in-flight publish.
+# - Checks live `https://yallternativeliving.com/_version.txt` ancestry via
+#   `node scripts/deploy-site.js --check-version` before building/deploying so
+#   older commits can never downgrade production (with optional `--allow-same-sha`
+#   for event rollover rebuilds).
+# - Cloudflare secrets are passed explicitly and scoped directly to the deploy
+#   step, never written to `$GITHUB_ENV`. If absent, emits a warning and skips.
+# - Verifies every deploy on the live site via
+#   `node scripts/deploy-site.js --verify-only`.
+
+on:
+  workflow_call:
+    inputs:
+      target_ref:
+        description: "Git ref or commit SHA to build and deploy"
+        required: false
+        default: "main"
+        type: string
+      allow_same_sha:
+        description: "Allow redeploying when live _version.txt already matches HEAD (e.g. event rollover)"
+        required: false
+        default: false
+        type: boolean
+      notify_indexnow:
+        description: "Submit sitemap URLs to IndexNow after live deploy verification"
+        required: false
+        default: false
+        type: boolean
+    secrets:
+      CLOUDFLARE_API_TOKEN:
+        description: "Cloudflare API token with Workers Scripts: Edit"
+        required: false
+      CLOUDFLARE_ACCOUNT_ID:
+        description: "Cloudflare account ID"
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy-storefront:
+    name: Deploy Storefront to Cloudflare Workers
+    environment: main-publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    steps:
+      - name: Check Out Repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.target_ref }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set Up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: ".nvmrc"
+          cache: "npm"
+
+      - name: Check Cloudflare Secrets
+        id: check-cf-secrets
+        env:
+          RAW_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          RAW_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          token=$(printf '%s' "$RAW_TOKEN" | tr -d '[:space:]')
+          account=$(printf '%s' "$RAW_ACCOUNT" | tr -d '[:space:]')
+          if [ -z "$token" ] || [ -z "$account" ]; then
+            echo "::warning::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID not configured; skipping Cloudflare storefront deploy."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+
+      - name: Check Live Version Ancestry
+        id: check-version
+        if: steps.check-cf-secrets.outputs.configured == 'true'
+        run: |
+          set -euo pipefail
+          node scripts/deploy-site.js --check-version ${{ inputs.allow_same_sha == true && '--allow-same-sha' || '' }}
+
+      - name: Install Build Dependencies
+        if: steps.check-cf-secrets.outputs.configured == 'true' && steps.check-version.outputs.should_deploy == 'true'
+        run: npm ci --omit=dev --no-audit --no-fund
+
+      - name: Build dist/ for Cloudflare Workers
+        if: steps.check-cf-secrets.outputs.configured == 'true' && steps.check-version.outputs.should_deploy == 'true'
+        run: node scripts/deploy-site.js --build-only
+
+      - name: Deploy Storefront to Cloudflare Workers
+        if: steps.check-cf-secrets.outputs.configured == 'true' && steps.check-version.outputs.should_deploy == 'true'
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4.177.0"
+          command: deploy
+
+      - name: Verify Live Production Deploy
+        if: steps.check-cf-secrets.outputs.configured == 'true' && steps.check-version.outputs.should_deploy == 'true'
+        run: node scripts/deploy-site.js --verify-only
+
+      - name: Notify IndexNow
+        if: steps.check-cf-secrets.outputs.configured == 'true' && steps.check-version.outputs.should_deploy == 'true' && inputs.notify_indexnow == true
+        continue-on-error: true
+        run: node scripts/submit-indexnow.js
