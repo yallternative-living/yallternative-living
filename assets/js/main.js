@@ -3807,6 +3807,7 @@
       }
     );
 
+    var lightboxOpenSeq = 0;
     window.openLightbox = function (images, startSrc, productId, alts, dialogLabel) {
       currentImages = images || [];
       currentAlts = Array.isArray(alts) ? alts : [];
@@ -3867,7 +3868,12 @@
         dialog._ylCartHandoff = false;
       }
       showImage(startIdx);
-      dialog.showModal();
+      var openSeq = ++lightboxOpenSeq;
+      var finishOpen = function () {
+        if (openSeq !== lightboxOpenSeq) return;
+        if (!dialog.open) dialog.showModal();
+      };
+      loadLazyStylesheet("lightbox").then(finishOpen, finishOpen);
     };
   })();
 
@@ -4321,9 +4327,12 @@
   }
   function ensureMedicalQueryRouterLoaded() {
     if (medicalQueryRouter) return Promise.resolve(medicalQueryRouter);
-    return loadLazyModule("medical-query-router", "YL_MEDICAL_QUERY_ROUTER")
-      .then(function (fn) {
-        return ensureMedicalQueryRouterInstance(fn);
+    return Promise.all([
+      loadLazyModule("medical-query-router", "YL_MEDICAL_QUERY_ROUTER"),
+      loadLazyStylesheet("medical-note").catch(function () {})
+    ])
+      .then(function (res) {
+        return ensureMedicalQueryRouterInstance(res[0]);
       })
       .catch(function (err) {
         lazyLoadFail("load search helpers");
@@ -6094,11 +6103,13 @@
       : loadLazyModule("apothecary-quiz", "YL_APOTHECARY_QUIZ").then(function (fn) {
           return ensureApothecaryQuiz(fn);
         });
-    return Promise.all([modPromise, loadLazyStylesheet("/assets/css/quiz.css")]).then(
-      function (results) {
-        return results[0];
-      }
-    );
+    return Promise.all([
+      modPromise,
+      loadLazyStylesheet("/assets/css/quiz.css"),
+      loadLazyStylesheet("lightbox").catch(function () {})
+    ]).then(function (results) {
+      return results[0];
+    });
   }
 
   function initApothecaryQuizLazy() {
