@@ -95,7 +95,8 @@ const { workshopSellsOnSite } = require("../assets/js/workshop-utils.js");
 const { getEasternOffsetForDate } = require("../assets/js/event-time-utils.js");
 const {
   resolveVariantSalePricing,
-  getMatchingVolumeRule
+  getMatchingVolumeRule,
+  getUnitPricing
 } = require("../assets/js/product-card-utils.js");
 /* Shared variant-attribute mapper used by both this static build and the
    live Cloudflare Worker feed (workers/routes/live-feeds.js). */
@@ -1037,6 +1038,7 @@ function renderVariantPillOptionsHtml(options, opts) {
   const hasFiniteBase = typeof cfg.basePrice === "number" && Number.isFinite(cfg.basePrice);
   const basePrice = hasFiniteBase ? cfg.basePrice : 0;
   const showPriceSuffix = cfg.showPriceSuffix !== false && hasFiniteBase;
+  const showUnitPrice = cfg.showUnitPrice !== false && showPriceSuffix;
   const disableSoldOut = Boolean(cfg.disableSoldOut);
   const selectFirstAvailable = Boolean(cfg.selectFirstAvailable);
   const inputClassAttr = cfg.inputClass ? ' class="' + escapeHtml(cfg.inputClass) + '"' : "";
@@ -1075,10 +1077,38 @@ function renderVariantPillOptionsHtml(options, opts) {
         suffixHtml = " <small>sold out</small>";
       } else {
         if (pricesDiffer && showPriceSuffix) {
+          const optPrice = basePrice + delta;
           suffixHtml =
-            ' <small class="pdp-variant-price">&middot; ' +
-            formatMoney(basePrice + delta) +
-            "</small>";
+            ' <small class="pdp-variant-price">&middot; ' + formatMoney(optPrice) + "</small>";
+          const up = showUnitPrice ? getUnitPricing(label, optPrice, options, basePrice) : null;
+          if (up) {
+            const unitPriceStr = "$" + up.perUnit.toFixed(2);
+            const unitTpl =
+              up.unit === "soak"
+                ? "tpl.unitPricePerSoak"
+                : up.unit === "each"
+                  ? "tpl.unitPriceEach"
+                  : "tpl.unitPricePerOz";
+            const unitSuffix =
+              up.unit === "soak" ? " per soak" : up.unit === "each" ? " each" : " per oz";
+            suffixHtml +=
+              ' <small class="pdp-variant-unit" data-i18n-tpl="' +
+              unitTpl +
+              '" data-i18n-vars="' +
+              i18nVarsAttr({ price: unitPriceStr }) +
+              '">' +
+              unitPriceStr +
+              unitSuffix +
+              "</small>";
+            if (up.savingsPct > 0) {
+              suffixHtml +=
+                ' <small class="pdp-variant-savings" data-i18n-tpl="tpl.savePct" data-i18n-vars="' +
+                i18nVarsAttr({ pct: String(up.savingsPct) }) +
+                '">Save ' +
+                up.savingsPct +
+                "%</small>";
+            }
+          }
         }
         if (selectFirstAvailable && !firstSelected) {
           firstSelected = true;
@@ -11426,13 +11456,44 @@ function renderProductPdpHtml(
   // already selected. Show the pre-selected option's price (the first one not
   // sold out, which is what the radio group checks); the range lives in the
   // AggregateOffer JSON-LD, and the radios update this number on change.
+  let selectedLabel = "";
   let selectedPrice = range.low;
   if (product.variants && Array.isArray(product.variants.options)) {
     const firstOpen = product.variants.options.find(function (o) {
       return o && !o.soldOut;
     });
-    if (firstOpen) selectedPrice = product.price + (Number(firstOpen.priceDelta) || 0);
+    if (firstOpen) {
+      selectedLabel = firstOpen.label != null ? String(firstOpen.label) : "";
+      selectedPrice = product.price + (Number(firstOpen.priceDelta) || 0);
+    }
   }
+  const selectedUnit =
+    product.id !== "yallternative-gift-card" && selectedLabel
+      ? getUnitPricing(
+          selectedLabel,
+          selectedPrice,
+          product.variants && product.variants.options,
+          product.price
+        )
+      : null;
+  const pdpUnitPriceHtml = selectedUnit
+    ? '          <span class="pdp-unit-price" id="pdpUnitPrice" data-i18n-tpl="' +
+      (selectedUnit.unit === "soak"
+        ? "tpl.unitPricePerSoak"
+        : selectedUnit.unit === "each"
+          ? "tpl.unitPriceEach"
+          : "tpl.unitPricePerOz") +
+      '" data-i18n-vars="' +
+      i18nVarsAttr({ price: "$" + selectedUnit.perUnit.toFixed(2) }) +
+      '">$' +
+      selectedUnit.perUnit.toFixed(2) +
+      (selectedUnit.unit === "soak"
+        ? " per soak"
+        : selectedUnit.unit === "each"
+          ? " each"
+          : " per oz") +
+      "</span>\n"
+    : "";
   /* .pdp-price-value replaces the old itemprop="price" span: main.js's
      variant picker rewrites this number on every size change and needs a
      hook, but it must not be a second schema.org entity (finding L5). */
@@ -11742,6 +11803,7 @@ function renderProductPdpHtml(
     (product.originalPrice
       ? '          <span class="original-price">' + formatMoney(product.originalPrice) + "</span>\n"
       : "") +
+    pdpUnitPriceHtml +
     pdpPointsBadgeHtml +
     "        </div>\n" +
     volumeDealHtml +
@@ -12996,6 +13058,7 @@ function renderBundleCardHtml(b, productsById, manifest, opts) {
           radioName: radioName,
           basePrice: memberBase,
           showPriceSuffix: memberBase > 0,
+          showUnitPrice: false,
           disableSoldOut: true,
           selectFirstAvailable: false,
           inputClass: "bundle-variant-radio",

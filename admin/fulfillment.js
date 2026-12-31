@@ -301,6 +301,7 @@
       typeof safeOrder.pickup_market === "string" ? safeOrder.pickup_market.trim() : "";
     var shippingAddress = formatShippingAddress(safeOrder.shipping_address);
     var giftNote = typeof safeOrder.gift_note === "string" ? safeOrder.gift_note.trim() : "";
+    var orderNote = typeof safeOrder.order_note === "string" ? safeOrder.order_note.trim() : "";
     var parsed = parseOrderItems(safeOrder);
     var items = parsed.ok ? parsed.items : [];
     var totalUnits = 0;
@@ -352,6 +353,15 @@
         "</div>"
       : "";
 
+    var orderNoteHtml = orderNote
+      ? '<div class="slip-order-note">' +
+        "<h2>Order Note</h2>" +
+        "<p>" +
+        escapeHtml(orderNote) +
+        "</p>" +
+        "</div>"
+      : "";
+
     return (
       '<header class="slip-header">' +
       "<div>" +
@@ -394,6 +404,7 @@
       "</tbody>" +
       "</table>" +
       giftHtml +
+      orderNoteHtml +
       '<footer class="slip-footer">' +
       "<p><strong>Thank y&#039;all for supporting handmade, queer-owned small-batch self-care!</strong></p>" +
       "<p>Questions about your box? Email hello@yallternativeliving.com &middot; yallternativeliving.com</p>" +
@@ -1790,6 +1801,7 @@
     var trackingUrl = orderTrackingUrl(order);
     var pickupMarket = typeof order.pickup_market === "string" ? order.pickup_market.trim() : "";
     var giftNote = typeof order.gift_note === "string" ? order.gift_note.trim() : "";
+    var orderNote = typeof order.order_note === "string" ? order.order_note.trim() : "";
     var canFulfill = tone === "processing";
     var isHeld = Boolean(order.fulfillment_hold);
 
@@ -1818,6 +1830,10 @@
       ? '<div class="order-gift-note"><strong>Gift note:</strong> ' +
         escapeHtml(giftNote) +
         "</div>"
+      : "";
+
+    var orderNoteHtml = orderNote
+      ? '<div class="order-note"><strong>Order note:</strong> ' + escapeHtml(orderNote) + "</div>"
       : "";
 
     var fulfillmentAreaHtml = "";
@@ -1891,6 +1907,7 @@
       itemsHtml(order) +
       "</ul>" +
       giftHtml +
+      orderNoteHtml +
       fulfillmentAreaHtml +
       '<div id="' +
       escapeHtml(cardErrorId) +

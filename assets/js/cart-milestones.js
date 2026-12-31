@@ -184,11 +184,42 @@
     return mk(msg, pct, nextMilestone, remaining, false);
   };
 
+  var generateShareCartUrl = (items, norm) => {
+    if (!items || !items.length) return "";
+    var compact = items
+      .map((it) => {
+        var parts = [it.id, it.qty];
+        var bundleChoices = norm ? norm(it.bundleVariants) : it.bundleVariants || null;
+        if (bundleChoices || it.boxProductIds) {
+          parts.push(
+            "~" +
+              (it.boxProductIds || Object.keys(bundleChoices))
+                .map((pid) => {
+                  var label = (bundleChoices && bundleChoices[pid]) || "";
+                  return encodeURIComponent(pid) + "=" + encodeURIComponent(label);
+                })
+                .join("|")
+          );
+        } else if (it.variantLabel) {
+          parts.push(it.variantLabel);
+        }
+        return parts.join(":");
+      })
+      .join(",");
+    var origin = env().location?.origin || "";
+    return origin + "/shop.html?cart=" + encodeURIComponent(compact);
+  };
+
+  var renderGiftOptionRow = (id, name, chk, title, desc, price) =>
+    `<label class="yl-gift-opt" for="${id}"><input type="checkbox" id="${id}" name="${name}"${chk ? " checked" : ""}><span>${price ? `<span><b>${title}</b><em>${price}</em></span>` : `<b>${title}</b>`}${desc ? `<small>${desc}</small>` : ""}</span></label>`;
+
   root.YL_CART_MILESTONES = {
     getShippingMilestones,
     freeGiftFor,
     selectedFreeGiftOption,
-    calculateMilestoneStatus
+    calculateMilestoneStatus,
+    generateShareCartUrl,
+    renderGiftOptionRow
   };
 
   if (typeof module !== "undefined" && module.exports) {

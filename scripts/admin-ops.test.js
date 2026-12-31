@@ -230,6 +230,45 @@ assert(
   !pickupSlip.includes("slip-gift-note"),
   "packing slip omits Gift Note box when gift_note is empty"
 );
+assert(
+  !pickupSlip.includes("slip-order-note"),
+  "packing slip omits Order Note box when order_note is absent"
+);
+
+const orderNoteOnlySlip = fulfillment.buildPackingSlipHtml({
+  session_id: "cs_live_note0003",
+  created: Date.UTC(2026, 10, 28),
+  items: [{ name: "Frankincense Salve", variant: "2 oz", quantity: 1 }],
+  order_note: "Leave behind porch planter <img src=x onerror=alert(1)>"
+});
+assert(
+  orderNoteOnlySlip.includes("slip-order-note") &&
+    orderNoteOnlySlip.includes("<h2>Order Note</h2>") &&
+    orderNoteOnlySlip.includes("Leave behind porch planter &lt;img src=x onerror=alert(1)&gt;"),
+  "packing slip renders escaped Order Note box when order_note is present"
+);
+assert(
+  !orderNoteOnlySlip.includes("slip-gift-note") &&
+    !orderNoteOnlySlip.includes("<h2>Gift Note</h2>"),
+  "packing slip does not render Gift Note box for order_note alone"
+);
+
+const bothNotesSlip = fulfillment.buildPackingSlipHtml({
+  session_id: "cs_live_both0004",
+  created: Date.UTC(2026, 10, 28),
+  items: [{ name: "Frankincense Salve", variant: "2 oz", quantity: 1 }],
+  gift_note: "Happy birthday!",
+  order_note: "Gate code #44"
+});
+assert(
+  bothNotesSlip.includes("slip-gift-note") &&
+    bothNotesSlip.includes("<h2>Gift Note</h2>") &&
+    bothNotesSlip.includes("Happy birthday!") &&
+    bothNotesSlip.includes("slip-order-note") &&
+    bothNotesSlip.includes("<h2>Order Note</h2>") &&
+    bothNotesSlip.includes("Gate code #44"),
+  "packing slip renders Gift Note and Order Note distinctly when both are present"
+);
 
 eq(
   fulfillment.safeHttpUrl("https://tools.usps.com/go/TrackConfirmAction?tLabels=9400"),

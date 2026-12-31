@@ -35,7 +35,7 @@
     "lint": "eslint --cache --cache-strategy content --cache-location node_modules/.cache/eslint/cache --max-warnings 0 scripts assets/js admin site-worker workers cms-auth sw.js eslint.config.mjs",
     "format": "prettier --write \"scripts/**/*.js\" \"assets/js/**/*.js\" \"admin/**/*.js\" \"site-worker/**/*.js\" \"workers/**/*.js\" \"cms-auth/**/*.js\" \"sw.js\" \"eslint.config.mjs\"",
     "format:check": "prettier --cache --cache-strategy content --cache-location node_modules/.cache/prettier/cache --check \"scripts/**/*.js\" \"assets/js/**/*.js\" \"admin/**/*.js\" \"site-worker/**/*.js\" \"workers/**/*.js\" \"cms-auth/**/*.js\" \"sw.js\" \"eslint.config.mjs\"",
-    "test:cross-browser": "node scripts/cross-browser-check.js",
+    "test:cross-browser": "node scripts/run-cross-browser-tests.js",
     "audit:deps": "npm audit --audit-level=high"
   },
   "dependencies": {

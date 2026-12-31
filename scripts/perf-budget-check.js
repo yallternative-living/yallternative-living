@@ -5,9 +5,11 @@
  * @fileoverview Performance, bundle-size, and Worker-bundling budget gate.
  *
  * Enforces explicit ceilings on minified + gzipped frontend JS/CSS payloads
- * (matching scripts/minify-assets.js's transform) and verifies that the
- * Cloudflare Worker entrypoint (`workers/checkout.js`) bundles cleanly with
- * esbuild so syntax or broken-import regressions fail CI before merging.
+ * (matching scripts/minify-assets.js's transform), verifies that all three
+ * Cloudflare Worker entrypoints (`workers/checkout.js`, `site-worker/index.js`,
+ * and `cms-auth/sveltia-auth.js`) bundle cleanly with esbuild within budget,
+ * and enforces `minify = true` across all three `wrangler.toml` configs so
+ * syntax, bloat, or broken-import regressions fail CI before merging.
  */
 
 const fs = require("fs");
@@ -37,6 +39,11 @@ const BUDGETS_GZ_KB = {
 
 const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 120;
 const WORKER_BUNDLE_GZ_BUDGET_KB = 175;
+const WORKER_BUDGETS_GZ_KB = {
+  "workers/checkout.js": WORKER_BUNDLE_GZ_BUDGET_KB,
+  "site-worker/index.js": 3,
+  "cms-auth/sveltia-auth.js": 8
+};
 
 /* Loaded by one page, or only on demand: held to a ceiling of their own and
    left out of the core total, which is what EVERY page downloads. */
@@ -50,7 +57,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/css/lightbox.css": 1.6,
   "assets/css/medical-note.css": 0.5,
   "assets/css/orders.css": 5.4,
-  "assets/css/pdp.css": 6.5,
+  "assets/css/pdp.css": 6.6,
   "assets/css/policy.css": 0.5,
   "assets/css/quiz.css": 2.8,
   "assets/css/recently-viewed.css": 1.2,
@@ -63,15 +70,16 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/buy-now.js": 3.3,
   "assets/js/cart-checkout.js": 4.6,
   "assets/js/checkout-utils.js": 1,
-  "assets/js/cart-drawer.js": 16.5,
+  "assets/js/cart-drawer.js": 16.7,
   "assets/js/modules/a11y-drawer.js": 2.3,
   "assets/js/modules/a11y-forms.js": 1.3,
   "assets/js/cart-milestones.js": 2,
+  "assets/js/cart-composite.js": 2.8,
   "assets/js/products-details-data.js": 2.5,
   "assets/js/events-data.js": 3.5,
   "assets/js/search-data.js": 22,
   "assets/js/webmcp-tools.js": 6,
-  "assets/js/shop-tools.js": 4.6,
+  "assets/js/shop-tools.js": 4.9,
   "assets/js/apothecary-quiz.js": 5.8,
   "assets/js/quiz-helpers.js": 3.6,
   "assets/js/shared-cart.js": 2.4,
@@ -88,9 +96,9 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/reviews-engine.js": 4,
   "assets/js/review-form.js": 3.5,
   "assets/js/journal-engine.js": 4.3,
-  "assets/js/product-compare.js": 4.2,
+  "assets/js/product-compare.js": 4.3,
   "assets/js/workshop-utils.js": 1,
-  "assets/js/product-card-utils.js": 1.5,
+  "assets/js/product-card-utils.js": 1.7,
   "assets/js/bundle-card-utils.js": 2,
   "assets/js/loyalty-drawer.js": 3.4,
   "assets/js/events-engine.js": 11.2,
@@ -130,8 +138,11 @@ async function measureAsset(rel) {
   };
 }
 
-async function verifyWorkerBundlesCleanly() {
-  const entry = path.join(ROOT, "workers/checkout.js");
+async function bundleWorkerEntry(rel, maxGzKb, root = ROOT) {
+  const entry = path.join(root, rel);
+  if (!fs.existsSync(entry)) {
+    throw new Error(`Missing Worker entrypoint: ${rel}`);
+  }
   const res = await esbuild.build({
     entryPoints: [entry],
     bundle: true,
@@ -140,14 +151,20 @@ async function verifyWorkerBundlesCleanly() {
     format: "esm",
     platform: "neutral",
     target: "es2022",
-    mainFields: ["browser", "module", "main"]
+    mainFields: ["browser", "module", "main"],
+    logLevel: "silent"
   });
   const out = res.outputFiles && res.outputFiles[0];
   if (!out || !out.contents || out.contents.length === 0) {
-    throw new Error("workers/checkout.js produced empty bundle");
+    throw new Error(`${rel} produced empty bundle`);
   }
   const gzKb = (await gzipAsync(out.contents, { level: 9 })).length / 1024;
-  return { rawKb: out.contents.length / 1024, gzKb };
+  return { rel, rawKb: out.contents.length / 1024, gzKb, maxGzKb };
+}
+
+async function verifyWorkerBundlesCleanly(root = ROOT, targets = WORKER_BUDGETS_GZ_KB) {
+  const entries = Object.entries(targets);
+  return Promise.all(entries.map(([rel, maxGzKb]) => bundleWorkerEntry(rel, maxGzKb, root)));
 }
 
 function parseWranglerMinifySections(tomlText) {
@@ -171,6 +188,7 @@ function parseWranglerMinifySections(tomlText) {
 
 function verifyWranglerMinification(root = ROOT) {
   const checks = [
+    { rel: "wrangler.toml", requiredSections: ["", "env.staging"] },
     { rel: "workers/wrangler.toml", requiredSections: ["", "env.staging"] },
     { rel: "cms-auth/wrangler.toml", requiredSections: [""] }
   ];
@@ -209,7 +227,7 @@ async function main() {
     Promise.all(coreEntries.map(([rel]) => measureAsset(rel))),
     Promise.all(pageEntries.map(([rel]) => measureAsset(rel))),
     verifyWorkerBundlesCleanly().then(
-      (worker) => ({ ok: true, worker }),
+      (workers) => ({ ok: true, workers }),
       (err) => ({ ok: false, err })
     )
   ]);
@@ -249,16 +267,17 @@ async function main() {
   }
 
   if (workerOutcome.ok) {
-    const worker = workerOutcome.worker;
-    // Cloudflare Workers Free tier limit is 3 MB gzipped (1 MB historically); keep minified bundle under 185 KB gz.
-    const wStatus = worker.gzKb <= WORKER_BUNDLE_GZ_BUDGET_KB ? "PASS" : "FAIL";
-    console.log(
-      `  [${wStatus}] ${"workers/checkout.js bundle".padEnd(28)} raw=${worker.rawKb.toFixed(1)}KB gz=${worker.gzKb.toFixed(1)}KB (limit ${WORKER_BUNDLE_GZ_BUDGET_KB}KB)`
-    );
-    if (worker.gzKb > WORKER_BUNDLE_GZ_BUDGET_KB) {
-      failures.push(
-        `Worker bundle ${worker.gzKb.toFixed(1)}KB gz exceeds ${WORKER_BUNDLE_GZ_BUDGET_KB}KB budget`
+    // Cloudflare Workers Free tier limit is 3 MB gzipped (1 MB historically); keep minified bundles within tight per-Worker ceilings.
+    for (const worker of workerOutcome.workers) {
+      const wStatus = worker.gzKb <= worker.maxGzKb ? "PASS" : "FAIL";
+      console.log(
+        `  [${wStatus}] ${`${worker.rel} bundle`.padEnd(28)} raw=${worker.rawKb.toFixed(1)}KB gz=${worker.gzKb.toFixed(1)}KB (limit ${worker.maxGzKb}KB)`
       );
+      if (worker.gzKb > worker.maxGzKb) {
+        failures.push(
+          `${worker.rel} bundle ${worker.gzKb.toFixed(1)}KB gz exceeds ${worker.maxGzKb}KB budget`
+        );
+      }
     }
   } else {
     const err = workerOutcome.err;
@@ -284,6 +303,7 @@ async function main() {
 module.exports = {
   BUDGETS_GZ_KB,
   WORKER_BUNDLE_GZ_BUDGET_KB,
+  WORKER_BUDGETS_GZ_KB,
   measureAsset,
   verifyWorkerBundlesCleanly,
   verifyWranglerMinification
