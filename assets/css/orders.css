@@ -1568,11 +1568,19 @@
   min-height: 64px;
 }
 
-@media (max-width: 767px), (pointer: coarse) {
+@media (max-width: 1024px), (pointer: coarse) {
   .orders-referral-input,
   .orders-gift-edit-input,
-  .orders-gift-edit-textarea {
+  .orders-gift-edit-textarea,
+  .orders-claim-item-qty select {
     font-size: 1rem;
+  }
+
+  .orders-claim-photo-remove,
+  .orders-totals-load-btn {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
   }
 }
 
