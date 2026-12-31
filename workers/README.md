@@ -521,7 +521,7 @@ through which a consumer can report an adverse event; this is it.
   crosses $1M the period becomes six years**, change `RECORD_RETENTION_YEARS`
   in `routes/safety-report.js`, the note on the table in `schema.sql`, the copy
   on `safety.html` and the paragraph in `privacy.html` together. It is a floor,
-  not a purge date: the cron in `checkout.js` deletes from `webhook_events`,
+  not a purge date: the cron in `workers/cron.js` deletes from `webhook_events`,
   `burned_tokens` and `email_queue`, and `adverse_events` must never be added to
   that list.
 
@@ -629,9 +629,12 @@ Rotating it invalidates every outstanding unsubscribe and points link. The
 suppression list itself is unaffected, it is keyed on the address, not the
 token, but old links stop resolving, so rotate only when you mean to.
 
-**The cron.** `workers/wrangler.toml` has `[triggers] crons = ["7 * * * *"]`.
-One hourly tick runs, in order, the `steps` array in `workers/checkout.js` (21
-steps: 9 daily-gated maintenance sweeps plus 12 hourly/cadence jobs):
+**The cron.** `workers/wrangler-cron.toml` (`yallternative-cron`) has
+`[triggers] crons = ["7 * * * *"]`. One hourly tick runs, in order, the `steps`
+array in `workers/cron.js` (21 steps: 9 daily-gated maintenance sweeps plus 12
+hourly/cadence jobs; provision the same Worker secrets on `yallternative-cron`
+via `npx wrangler secret put <NAME> -c wrangler-cron.toml` before removing
+`[triggers]` from `yallternative-checkout` in production):
 
 - `webhook-events sweep` — daily-gated 30-day default sweep of `webhook_events`
 - `burned-token sweep` — daily-gated sweep of expired `burned_tokens`
@@ -749,7 +752,7 @@ with the Stripe line names unexpanded, and the size question is simply not asked
 
 ### 2e. Restock alerts, low-stock notes, market reminders, workshop reminders and the monthly reaction export
 
-Five more jobs the hourly cron runs (`scheduled` in `checkout.js`): `restock alerts`
+Five more jobs the hourly cron runs (`scheduled` in `cron.js`): `restock alerts`
 and `low-stock check` run before `order digest`, while `market reminders`,
 `workshop reminders`, and `reaction export` run after it. Like the digest, none of them is on the money path: each is gated
 by a switch in `assets/data/content.json` (`site.*`, editable under Site
@@ -847,9 +850,9 @@ logged only.
 | `checkout-internals.js` `isTaxEnabled` | `tax-probe`                   | The Stripe Tax probe failed (non-2xx or network) and checkout is failing open to no tax. |
 | `checkout.js` gift-card unwind       | `gift-card-unwind:<session id>` | A session could not be expired or its coupon deleted after a ledger race; needs a hand.  |
 | `routes/stripe-webhook.js` top-level | `webhook:<event type>`          | A handler threw after the D1 claim; the claim was released and Stripe will retry.        |
-| `checkout.js` `scheduled`            | `cron:ensure-schema`            | The hourly cron could not verify the D1 schema (`ensureSchema`); all hourly steps were skipped until the next tick. |
-| `checkout.js` `scheduled`            | `cron:<step label>`             | One scheduled step threw; the rest still ran (daily/monthly jobs and the 9 daily maintenance sweeps gated by `retention-sweeps` hold a single transient D1 blip until two consecutive ticks fail and dedupe for 24 hours). |
-| `checkout.js` `scheduled`            | `cron:d1-outage`                | Two or more scheduled steps hit transient D1 errors in the same tick; collapsed into one alert (debounced + 24h when only daily/maintenance jobs are affected, immediate + 6h otherwise). |
+| `cron.js` `scheduled`                | `cron:ensure-schema`            | The hourly cron could not verify the D1 schema (`ensureSchema`); all hourly steps were skipped until the next tick. |
+| `cron.js` `scheduled`                | `cron:<step label>`             | One scheduled step threw; the rest still ran (daily/monthly jobs and the 9 daily maintenance sweeps gated by `retention-sweeps` hold a single transient D1 blip until two consecutive ticks fail and dedupe for 24 hours). |
+| `cron.js` `scheduled`                | `cron:d1-outage`                | Two or more scheduled steps hit transient D1 errors in the same tick; collapsed into one alert (debounced + 24h when only daily/maintenance jobs are affected, immediate + 6h otherwise). |
 | `routes/gift-card-deliveries.js`     | `gift-card-delivery-failed:<session id>:<unit key>` | A scheduled digital gift card email failed after `MAX_DELIVERY_ATTEMPTS` Resend attempts and needs a manual resend. |
 | `routes/stripe-webhook.js` gift cards | `gift-card-missing-recipient:<session id>:<unit key>` | A paid gift card lacked a recipient (and buyer) email or valid amount and could not be issued automatically. |
 | `routes/stripe-webhook.js` gift cards | `gift-card-fallback-buyer:<session id>:<unit key>` | A paid gift card lacked a recipient email, so it was issued to the buyer's email instead. |

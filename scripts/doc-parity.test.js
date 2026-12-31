@@ -259,17 +259,17 @@ test("detects undocumented Stripe webhook event while excluding explicit no-op e
   });
 });
 
-test("detects undocumented scheduled() cron job in workers/checkout.js", () => {
+test("detects undocumented scheduled() cron job in workers/cron.js", () => {
   withTempDir((dir) => {
-    const checkoutPath = copyRel(dir, "workers/checkout.js");
+    const cronPath = copyRel(dir, "workers/cron.js");
     copyRel(dir, "workers/README.md");
-    const src = fs.readFileSync(checkoutPath, "utf8");
+    const src = fs.readFileSync(cronPath, "utf8");
     const mutated = src.replace(
       '          ["email queue drain", () => drainEmailQueue(env, ctx)]',
       '          ["undocumented nightly job", async () => {}],\n          ["email queue drain", () => drainEmailQueue(env, ctx)]'
     );
     assert.notStrictEqual(mutated, src, "cron mutation must apply");
-    fs.writeFileSync(checkoutPath, mutated, "utf8");
+    fs.writeFileSync(cronPath, mutated, "utf8");
 
     const c = makeCollector();
     docParity.checkCronJobParity(dir, c);
@@ -3162,6 +3162,7 @@ test("Cloudflare build & minifier parity passes on clean fixture and rejects dri
 test("Worker runtime contract parity passes on clean fixture and rejects doc drift and vacuous sources", () => {
   const fixtureFiles = [
     "workers/checkout.js",
+    "workers/cron.js",
     "workers/routes/retention.js",
     "workers/routes/retention-emails.js",
     "workers/routes/orders.js",
@@ -3310,26 +3311,26 @@ test("Worker runtime contract parity passes on clean fixture and rejects doc dri
       file: "workers/README.md",
       mutate: (s) =>
         s.replace(
-          "9 daily-gated maintenance sweeps plus 12 hourly/cadence jobs",
-          "9 daily-gated maintenance sweeps plus 11 hourly/cadence jobs"
+          "9 daily-gated maintenance sweeps plus 12\nhourly/cadence jobs",
+          "9 daily-gated maintenance sweeps plus 11\nhourly/cadence jobs"
         ),
-      expectedTokens: ["workers/checkout.js", "workers/README.md", "12 hourly/cadence jobs"]
+      expectedTokens: ["workers/cron.js", "workers/README.md", "12 hourly/cadence jobs"]
     },
     {
       name: "stale section 2e cron order in workers/README.md",
       file: "workers/README.md",
       mutate: (s) =>
         s.replace(
-          "Five more jobs the hourly cron runs (`scheduled` in `checkout.js`): `restock alerts`\nand `low-stock check` run before `order digest`, while `market reminders`,\n`workshop reminders`, and `reaction export` run after it.",
-          "Four more jobs the hourly cron runs (`scheduled` in `checkout.js`, after the\norder digest)."
+          "Five more jobs the hourly cron runs (`scheduled` in `cron.js`): `restock alerts`\nand `low-stock check` run before `order digest`, while `market reminders`,\n`workshop reminders`, and `reaction export` run after it.",
+          "Four more jobs the hourly cron runs (`scheduled` in `cron.js`, after the\norder digest)."
         ),
-      expectedTokens: ["workers/checkout.js", "workers/README.md", "order digest"]
+      expectedTokens: ["workers/cron.js", "workers/README.md", "order digest"]
     },
     {
       name: "omitted runWorkshopReminders in docs/STATE-LAYER.md",
       file: "docs/STATE-LAYER.md",
       mutate: (s) => s.replace(/runWorkshopReminders/g, "removedWorkshopJob"),
-      expectedTokens: ["workers/checkout.js", "docs/STATE-LAYER.md", "runWorkshopReminders"]
+      expectedTokens: ["workers/cron.js", "docs/STATE-LAYER.md", "runWorkshopReminders"]
     },
     {
       name: "inverted clientIp() first X-Forwarded-For entry in docs/STATE-LAYER.md",
@@ -3402,13 +3403,13 @@ test("Worker runtime contract parity passes on clean fixture and rejects doc dri
           "the 9 daily maintenance sweeps gated by `retention-sweeps`",
           "the 8 daily maintenance sweeps gated by `retention-sweeps`"
         ),
-      expectedTokens: ["workers/checkout.js", "workers/README.md", "9 daily maintenance sweeps"]
+      expectedTokens: ["workers/cron.js", "workers/README.md", "9 daily maintenance sweeps"]
     },
     {
       name: "omitted purgePastWorkshopAttendeePii in docs/STATE-LAYER.md",
       file: "docs/STATE-LAYER.md",
       mutate: (s) => s.replace("purgePastWorkshopAttendeePii", "removedWorkshopSweep"),
-      expectedTokens: ["workers/checkout.js", "docs/STATE-LAYER.md", "purgePastWorkshopAttendeePii"]
+      expectedTokens: ["workers/cron.js", "docs/STATE-LAYER.md", "purgePastWorkshopAttendeePii"]
     },
     {
       name: "omitted REVIEW_VOTE_SALT in Optional secrets of workers/README.md",
@@ -3548,10 +3549,10 @@ test("Worker runtime contract parity passes on clean fixture and rejects doc dri
       expectedToken: "workers/schema.sql"
     },
     {
-      name: "missing purgePastWorkshopAttendeePii in workers/checkout.js",
-      file: "workers/checkout.js",
+      name: "missing purgePastWorkshopAttendeePii in workers/cron.js",
+      file: "workers/cron.js",
       mutate: (s) => s.replace(/purgePastWorkshopAttendeePii/g, "removedWorkshopPurge"),
-      expectedToken: "workers/checkout.js"
+      expectedToken: "workers/cron.js"
     },
     {
       name: "missing REVIEW_VOTE_SALT fallback in workers/routes/review-helpfulness.js",

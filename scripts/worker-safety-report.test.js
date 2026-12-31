@@ -887,9 +887,9 @@ async function testSchema() {
   assert(/CREATE TABLE IF NOT EXISTS adverse_events/.test(sql), "…and so does workers/schema.sql");
   assert(/THREE YEARS/i.test(sql), "…and schema.sql says how long the rows are kept");
 
-  // The cron sweeps three tables. This must never become four.
-  const checkout = fs.readFileSync(path.join(ROOT, "workers", "checkout.js"), "utf8");
-  const scheduled = checkout.slice(checkout.indexOf("async scheduled("));
+  // The cron sweeps maintenance tables. adverse_events must never be swept.
+  const cron = fs.readFileSync(path.join(ROOT, "workers", "cron.js"), "utf8");
+  const scheduled = cron.slice(cron.indexOf("async scheduled("));
   assert(
     scheduled.indexOf("adverse_events") === -1,
     "the cron does not sweep adverse_events -- retention is a minimum, never a purge"

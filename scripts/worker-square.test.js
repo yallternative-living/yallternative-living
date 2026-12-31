@@ -1340,14 +1340,21 @@ async function run() {
     );
     eq(await sync.applySquareSale(env.STATE_DB, "never"), null, "...and so is applying one");
 
-    // The cron wiring in checkout.js.
-    const source = fs.readFileSync(path.join(ROOT, "workers", "checkout.js"), "utf8");
+    // The cron wiring in cron.js and webhook route in checkout.js.
+    const cronSource = fs.readFileSync(path.join(ROOT, "workers", "cron.js"), "utf8");
+    const checkoutSource = fs.readFileSync(path.join(ROOT, "workers", "checkout.js"), "utf8");
     assert(
-      /"square sync"[\s\S]{0,200}runSquareReconcile/.test(source),
-      "checkout.js's cron runs the reconcile"
+      /"square sync"[\s\S]{0,200}runSquareReconcile/.test(cronSource),
+      "cron.js's cron runs the reconcile"
     );
-    assert(/"square-sales sweep"[\s\S]{0,200}sweepSquareSales/.test(source), "...and the sweep");
-    assert(/"\/square-webhook": handleSquareWebhook/.test(source), "...and routes /square-webhook");
+    assert(
+      /"square-sales sweep"[\s\S]{0,200}sweepSquareSales/.test(cronSource),
+      "...and the sweep"
+    );
+    assert(
+      /"\/square-webhook": handleSquareWebhook/.test(checkoutSource),
+      "...and checkout.js routes /square-webhook"
+    );
     await ctx.settle();
     square.restore();
   }

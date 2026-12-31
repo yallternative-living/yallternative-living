@@ -59,6 +59,14 @@ function writeValidWranglerConfigs(root, overrides = {}) {
       'name = "yallternative-checkout-staging"',
       "minify = true"
     ].join("\n"),
+    "workers/wrangler-cron.toml": [
+      'name = "yallternative-cron"',
+      "minify = true",
+      "",
+      "[env.staging]",
+      'name = "yallternative-cron-staging"',
+      "minify = true"
+    ].join("\n"),
     "cms-auth/wrangler.toml": ['name = "yallternative-cms-auth"', "minify = true"].join("\n")
   };
 
@@ -73,19 +81,20 @@ function writeValidWranglerConfigs(root, overrides = {}) {
 async function run() {
   console.log("Testing scripts/perf-budget-check.js...\n");
 
-  await test("exports WORKER_BUNDLE_GZ_BUDGET_KB and covers all three Workers", () => {
+  await test("exports WORKER_BUNDLE_GZ_BUDGET_KB and covers all four Workers", () => {
     assert.strictEqual(typeof WORKER_BUNDLE_GZ_BUDGET_KB, "number");
     assert.strictEqual(WORKER_BUDGETS_GZ_KB["workers/checkout.js"], WORKER_BUNDLE_GZ_BUDGET_KB);
     assert.deepStrictEqual(Object.keys(WORKER_BUDGETS_GZ_KB).sort(), [
       "cms-auth/sveltia-auth.js",
       "site-worker/index.js",
-      "workers/checkout.js"
+      "workers/checkout.js",
+      "workers/cron.js"
     ]);
   });
 
-  await test("verifyWorkerBundlesCleanly() bundles all three Workers within budget", async () => {
+  await test("verifyWorkerBundlesCleanly() bundles all four Workers within budget", async () => {
     const results = await verifyWorkerBundlesCleanly();
-    assert.strictEqual(results.length, 3);
+    assert.strictEqual(results.length, 4);
     const byRel = new Map(results.map((r) => [r.rel, r]));
 
     for (const [rel, maxGzKb] of Object.entries(WORKER_BUDGETS_GZ_KB)) {
@@ -123,23 +132,28 @@ async function run() {
     }
   });
 
-  await test("verifyWranglerMinification() passes on live repository for all three configs", () => {
+  await test("verifyWranglerMinification() passes on live repository for all four configs", () => {
     const results = verifyWranglerMinification();
     assert.deepStrictEqual(
       results.map((r) => r.rel),
-      ["wrangler.toml", "workers/wrangler.toml", "cms-auth/wrangler.toml"]
+      [
+        "wrangler.toml",
+        "workers/wrangler.toml",
+        "workers/wrangler-cron.toml",
+        "cms-auth/wrangler.toml"
+      ]
     );
     for (const r of results) {
       assert.strictEqual(r.ok, true, `${r.rel} failed: ${r.reason || "unknown"}`);
     }
   });
 
-  await test("verifyWranglerMinification() passes when all three configs set required minify = true", () => {
+  await test("verifyWranglerMinification() passes when all four configs set required minify = true", () => {
     const tmp = makeTempDir();
     try {
       writeValidWranglerConfigs(tmp);
       const results = verifyWranglerMinification(tmp);
-      assert.strictEqual(results.length, 3);
+      assert.strictEqual(results.length, 4);
       assert.ok(results.every((r) => r.ok));
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });

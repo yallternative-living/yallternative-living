@@ -1088,10 +1088,10 @@ async function testCronWiring() {
   console.log("\n7. Cron wiring");
   const fs = require("fs");
   const path = require("path");
-  const source = fs.readFileSync(path.join(__dirname, "..", "workers", "checkout.js"), "utf8");
+  const source = fs.readFileSync(path.join(__dirname, "..", "workers", "cron.js"), "utf8");
   assert(
     source.includes("runRestockAlerts(env, ctx)"),
-    "the scheduled handler in checkout.js calls runRestockAlerts"
+    "the scheduled handler in cron.js calls runRestockAlerts"
   );
   assert(
     /runLowStockCheck\(env, ctx(?:, now)?\)/.test(source),

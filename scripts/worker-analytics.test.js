@@ -520,10 +520,10 @@ function fetchSpy(response) {
   });
 
   await it("the cron sweeps the claim table, so it is not the one table that grows forever", () => {
-    const checkout = fs.readFileSync(path.join(ROOT, "workers/checkout.js"), "utf8");
+    const cron = fs.readFileSync(path.join(ROOT, "workers/cron.js"), "utf8");
     assert.ok(
-      checkout.includes("sweepAnalyticsSends"),
-      "workers/checkout.js's scheduled handler sweeps analytics_sends"
+      cron.includes("sweepAnalyticsSends"),
+      "workers/cron.js's scheduled handler sweeps analytics_sends"
     );
   });
 

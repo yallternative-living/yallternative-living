@@ -179,24 +179,10 @@ KIT_FORM_ID = "9867317"
 # ===========================================================================
 # CRON
 #
-# One hourly trigger runs every scheduled job in checkout.js's `scheduled`
-# handler: retention sweeps, Square sync, ship-notice sweep, birthday club,
-# restock/low-stock checks, order digest, market reminders, reaction export,
-# and the email-queue drain (see `steps` in workers/checkout.js).
-#
-# HOURLY, NOT DAILY, and that is deliberate:
-#   - the abandoned-checkout recovery mail wants to go out within the hour;
-#   - a daily trigger that fails has to wait 24h for its next chance, while an
-#     hourly one retries by itself;
-#   - the birthday job is idempotent per member per year AND gated to 9am
-#     America/New_York, so 24 ticks a day still send exactly one birthday code.
-# Cron triggers are free on the Workers Free plan and each tick is one indexed
-# D1 query when there is nothing to do.
-#
-# :07 rather than :00 to stay off the crowded top of the hour.
+# Scheduled background jobs live in the dedicated `yallternative-cron` Worker
+# (`workers/cron.js` + `workers/wrangler-cron.toml`, `[triggers] crons = ["7 * * * *"]`)
+# so latency-sensitive `/api/*` HTTP traffic does not bundle cron modules.
 # ===========================================================================
-[triggers]
-crons = ["7 * * * *"]
 
 # ===========================================================================
 # STATE LAYER (workers/state/*, workers/schema.sql)
@@ -365,10 +351,7 @@ LOYALTY_REWARD_CENTS = "500"
 # STRIPE_WELCOME_COUPON_ID = ""
 # STRIPE_BIRTHDAY_COUPON_ID = ""
 
-# No hourly jobs on staging: the Worker must not send digests, birthday codes
-# or reminders from a test deployment.
-[env.staging.triggers]
-crons = []
+# Scheduled cron jobs live in `workers/wrangler-cron.toml` (disabled on staging).
 
 [[env.staging.durable_objects.bindings]]
 name = "GIFT_CARD_LEDGER"

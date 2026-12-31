@@ -170,6 +170,16 @@ jobs:
           workingDirectory: workers
           command: ${{ inputs.dry_run == true && 'deploy --dry-run' || 'deploy' }}
 
+      - name: Deploy Cron Worker to Cloudflare Workers
+        if: steps.check-cf-secrets.outputs.configured == 'true' && steps.targets.outputs.skip_all != 'true' && steps.targets.outputs.deploy_worker == 'true'
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          wranglerVersion: "4.177.0"
+          workingDirectory: workers
+          command: ${{ inputs.dry_run == true && 'deploy -c wrangler-cron.toml --dry-run' || 'deploy -c wrangler-cron.toml' }}
+
       - name: Build dist/ for Cloudflare Workers
         if: (steps.check-cf-secrets.outputs.configured == 'true' || inputs.dry_run == true) && steps.targets.outputs.skip_all != 'true'
         run: node scripts/deploy-site.js --build-only

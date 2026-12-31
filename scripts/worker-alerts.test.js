@@ -588,7 +588,7 @@ async function testWiredTaxProbe() {
 
 async function testWiredCron() {
   console.log("\n5c. a failing cron step alerts, and the other steps still run");
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = (await import("../workers/cron.js")).default;
   const quiet = console.error;
   console.error = () => {};
   try {
@@ -1053,7 +1053,7 @@ async function testClaimRetryAndCacheFallback() {
 
 async function testDailyCronTransientDebounce() {
   console.log("\n7c. daily cron transient D1 errors debounce and alert at most once per 24h");
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = (await import("../workers/cron.js")).default;
   const { resetAlertMemo } = await import("../workers/routes/alerts.js");
   const quietErr = console.error;
   const quietWarn = console.warn;
@@ -1189,7 +1189,7 @@ async function testDailyCronTransientDebounce() {
 
 async function testEnsureSchemaRetryAndLowStockRollback() {
   console.log("\n7d. ensureSchema retries in cron and low-stock rolls back day marker on error");
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = (await import("../workers/cron.js")).default;
   const { resetSchemaMemo } = await import("../workers/state/migrations.js");
   const { resetAlertMemo } = await import("../workers/routes/alerts.js");
   const { runLowStockCheck } = await import("../workers/routes/restock.js");
@@ -1354,7 +1354,7 @@ async function testEnsureSchemaRetryAndLowStockRollback() {
 
 async function testMultiStepD1OutageCollapse() {
   console.log("\n7e. multi-step transient D1 outages collapse into one alert");
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = (await import("../workers/cron.js")).default;
   const { resetSchemaMemo } = await import("../workers/state/migrations.js");
   const { resetAlertMemo } = await import("../workers/routes/alerts.js");
   const quietErr = console.error;
@@ -1461,7 +1461,7 @@ async function testMultiStepD1OutageCollapse() {
 
 async function testRetentionSweepsDailyGate() {
   console.log("\n7f. 90-day retention sweeps run once per NY day; inventory holds stay hourly");
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = (await import("../workers/cron.js")).default;
   const { resetSchemaMemo } = await import("../workers/state/migrations.js");
   const { resetAlertMemo } = await import("../workers/routes/alerts.js");
   const quietErr = console.error;

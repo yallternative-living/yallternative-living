@@ -2,7 +2,7 @@
  * @fileoverview Unit and integration tests for 24-hour workshop reminders:
  *   - workers/routes/workshop-reminders.js (runWorkshopReminders, workshopsStartingOn,
  *     orderMatchesWorkshop, workshopReminderEmail)
- *   - workers/checkout.js scheduled() cron wiring
+ *   - workers/cron.js scheduled() cron wiring
  *
  * Run: node scripts/worker-workshop-reminders.test.js
  */
@@ -446,6 +446,17 @@ async function main() {
       eq(tick3.reason, "already-ran", "tick 3 sees day completed");
       eq(calls.resend.length, total, "zero duplicates after batch completes");
     });
+  }
+
+  console.log("5. workers/cron.js scheduled() wiring");
+  {
+    const fs = require("fs");
+    const path = require("path");
+    const cronSrc = fs.readFileSync(path.join(__dirname, "..", "workers", "cron.js"), "utf8");
+    assert(
+      cronSrc.includes("runWorkshopReminders(env, ctx, now)"),
+      "workers/cron.js scheduled() invokes runWorkshopReminders(env, ctx, now)"
+    );
   }
 
   console.log(`\nworker-workshop-reminders.test.js: ${passed} passed, ${failed} failed`);

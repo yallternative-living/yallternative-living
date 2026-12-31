@@ -26,7 +26,7 @@
  *     --skip-qa          Skip `npm run qa:local` before building
  *     --allow-dirty      Allow deploying with uncommitted git changes
  *     --staging          Deploy to `[env.staging]` (`yallternative-site-staging`)
- *     --deploy-worker    Also deploy `workers/` (`yallternative-checkout`)
+ *     --deploy-worker    Also deploy `workers/` (`yallternative-checkout` and `yallternative-cron`)
  *     --deploy-cms-auth  Also deploy `cms-auth/` (`yallternative-cms-auth`)
  *     --skip-verify      Skip post-deploy live verification
  *     --skip-indexnow    Skip IndexNow ping after live verification
@@ -517,8 +517,9 @@ function runD1SchemaMigration(workersDir, opts, runStep, schemaVersion, env) {
   return { skipped: false, dbName, version };
 }
 
-function runWranglerDeploy(cwd, opts, runStep, env) {
+function runWranglerDeploy(cwd, opts, runStep, env, config) {
   const args = ["--yes", `wrangler@${WRANGLER_VERSION}`, "deploy"];
+  if (config) args.push("-c", config);
   if (opts.staging) args.push("--env", "staging");
   if (opts.dryRun) args.push("--dry-run");
   const res = runStep("npx", args, cwd, false, env);
@@ -528,9 +529,10 @@ function runWranglerDeploy(cwd, opts, runStep, env) {
 }
 
 /**
- * Deploys Cloudflare Worker targets in dependency order: D1 schema migration
- * and `yallternative-checkout` (`workers/`) first when `--deploy-worker` is
- * set, then `yallternative-site` (`root`), and finally `yallternative-cms-auth`
+ * Deploys Cloudflare Worker targets in dependency order: D1 schema migration,
+ * `yallternative-checkout` (`workers/wrangler.toml`), and `yallternative-cron`
+ * (`workers/wrangler-cron.toml`) first when `--deploy-worker` is set, then
+ * `yallternative-site` (`root`), and finally `yallternative-cms-auth`
  * (`cms-auth/`) when `--deploy-cms-auth` is set.
  *
  * Any backend migration or Worker deploy error throws before the storefront is
@@ -548,8 +550,14 @@ function runDeployTargets(root, opts, runStep, env) {
     const workersDir = path.join(root, "workers");
     console.log(`Applying D1 schema migrations via wrangler@${WRANGLER_VERSION}...`);
     runD1SchemaMigration(workersDir, opts, step, undefined, env);
-    console.log(`Deploying checkout Worker (workers/) via wrangler@${WRANGLER_VERSION}...`);
+    console.log(
+      `Deploying checkout Worker (workers/wrangler.toml) via wrangler@${WRANGLER_VERSION}...`
+    );
     runWranglerDeploy(workersDir, opts, step, env);
+    console.log(
+      `Deploying cron Worker (workers/wrangler-cron.toml) via wrangler@${WRANGLER_VERSION}...`
+    );
+    runWranglerDeploy(workersDir, opts, step, env, "wrangler-cron.toml");
   }
 
   console.log(`Deploying storefront via wrangler@${WRANGLER_VERSION}...`);

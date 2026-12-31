@@ -4795,7 +4795,12 @@ async function runFullQa() {
     }
 
     var expectedCfAccount = "82a609d5472582e7e8da06e7396002d0";
-    ["wrangler.toml", "workers/wrangler.toml", "cms-auth/wrangler.toml"].forEach(function (cfg) {
+    [
+      "wrangler.toml",
+      "workers/wrangler.toml",
+      "workers/wrangler-cron.toml",
+      "cms-auth/wrangler.toml"
+    ].forEach(function (cfg) {
       var tomlText = fs.readFileSync(path.join(ROOT, cfg), "utf8");
       if (new RegExp('^\\s*account_id\\s*=\\s*"' + expectedCfAccount + '"', "m").test(tomlText)) {
         ok(cfg + " pins Cloudflare account_id = " + expectedCfAccount);

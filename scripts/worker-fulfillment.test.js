@@ -1067,7 +1067,7 @@ async function main() {
 
       await db.prepare("DELETE FROM job_state").run();
       await seed();
-      const workerModule = await import("file://" + path.join(ROOT, "workers/checkout.js"));
+      const workerModule = await import("file://" + path.join(ROOT, "workers/cron.js"));
       const worker = workerModule.default || workerModule;
       const pending = [];
       const realFetch = global.fetch;

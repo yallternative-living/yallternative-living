@@ -781,10 +781,10 @@ function checkStripeWebhookEventParity(root, reporters) {
 }
 
 /**
- * 5. `scheduled()` cron job parity: `workers/checkout.js` vs `workers/README.md`.
+ * 5. `scheduled()` cron job parity: `workers/cron.js` vs `workers/README.md`.
  */
 function checkCronJobParity(root, { ok, fail }) {
-  const srcPath = "workers/checkout.js";
+  const srcPath = "workers/cron.js";
   const docPath = "workers/README.md";
   const src = readRel(root, srcPath, { fail });
   const doc = readRel(root, docPath, { fail });
@@ -1414,7 +1414,7 @@ function findOptionsObjectInCall(callArgs) {
  * Resolves an `alertOwner` `key:` expression into one or more normalized key
  * patterns. Supports direct string/template literals and indirect local
  * variables or helper functions (e.g. `clientErrorAlertKey` in
- * `workers/routes/client-report.js` and `cron:${label}` in `workers/checkout.js`).
+ * `workers/routes/client-report.js` and `cron:${label}` in `workers/cron.js`).
  *
  * @param {string} expr
  * @param {string} cleanSrc
@@ -5455,6 +5455,7 @@ function checkNetlifyBuildAndMinifierParity(root, { ok, fail }) {
  */
 function checkWorkerRuntimeContractParity(root, { ok, fail }) {
   const checkoutPath = "workers/checkout.js";
+  const cronPath = "workers/cron.js";
   const retentionPath = "workers/routes/retention.js";
   const retentionEmailsPath = "workers/routes/retention-emails.js";
   const ordersRoutePath = "workers/routes/orders.js";
@@ -5473,6 +5474,7 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
   const analyticsDocPath = "docs/ANALYTICS.md";
 
   const checkoutSrc = readRel(root, checkoutPath, { fail });
+  const cronSrc = readRel(root, cronPath, { fail });
   const retentionSrc = readRel(root, retentionPath, { fail });
   const retentionEmailsSrc = readRel(root, retentionEmailsPath, { fail });
   const ordersRouteSrc = readRel(root, ordersRoutePath, { fail });
@@ -5492,6 +5494,7 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
 
   if (
     checkoutSrc === null ||
+    cronSrc === null ||
     retentionSrc === null ||
     retentionEmailsSrc === null ||
     ordersRouteSrc === null ||
@@ -5543,12 +5546,12 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
   const routesCount = routeKeys.length;
   const totalEndpoints = routesCount + 1;
 
-  const schedIdx = checkoutSrc.indexOf("async scheduled(");
+  const schedIdx = cronSrc.indexOf("async scheduled(");
   const stepsMatch =
-    schedIdx >= 0 ? /\bconst\s+steps\s*=\s*\[/.exec(checkoutSrc.slice(schedIdx)) : null;
+    schedIdx >= 0 ? /\bconst\s+steps\s*=\s*\[/.exec(cronSrc.slice(schedIdx)) : null;
   const stepsBlock = stepsMatch
     ? extractBalancedBlock(
-        checkoutSrc,
+        cronSrc,
         schedIdx + stepsMatch.index + stepsMatch[0].length - 1,
         "[",
         "]"
@@ -5556,8 +5559,8 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     : null;
   if (!stepsBlock) {
     fail(
-      `Worker runtime contract parity (${checkoutPath} -> ${workersDocPath})`,
-      `could not extract scheduled() steps array from ${checkoutPath}`
+      `Worker runtime contract parity (${cronPath} -> ${workersDocPath})`,
+      `could not extract scheduled() steps array from ${cronPath}`
     );
     return;
   }
@@ -5582,8 +5585,8 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
   const hourlyJobCount = totalCronSteps - dailySweepCount;
   if (dailySweepCount === 0 || hourlyJobCount <= 0) {
     fail(
-      `Worker runtime contract parity (${checkoutPath} -> ${workersDocPath})`,
-      `could not extract daily-gated sweeps and hourly/cadence jobs from ${checkoutPath}`
+      `Worker runtime contract parity (${cronPath} -> ${workersDocPath})`,
+      `could not extract daily-gated sweeps and hourly/cadence jobs from ${cronPath}`
     );
     return;
   }
@@ -5594,8 +5597,8 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     !dailyJobs.includes("workshop-attendees sweep")
   ) {
     fail(
-      `Worker runtime contract parity (${checkoutPath} -> ${stateLayerDocPath})`,
-      `could not locate sweepExpiredOrderAuthCodes, runWorkshopReminders, and workshop-attendees sweep (purgePastWorkshopAttendeePii) in scheduled() in ${checkoutPath}`
+      `Worker runtime contract parity (${cronPath} -> ${stateLayerDocPath})`,
+      `could not locate sweepExpiredOrderAuthCodes, runWorkshopReminders, and workshop-attendees sweep (purgePastWorkshopAttendeePii) in scheduled() in ${cronPath}`
     );
     return;
   }
@@ -5604,8 +5607,8 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
   const digestIdx = allCronJobs.indexOf("order digest");
   if (restockIdx === -1 || lowStockIdx === -1 || digestIdx === -1) {
     fail(
-      `Worker runtime contract parity (${checkoutPath} -> ${workersDocPath})`,
-      `could not locate restock alerts, low-stock check, and order digest in scheduled() in ${checkoutPath}`
+      `Worker runtime contract parity (${cronPath} -> ${workersDocPath})`,
+      `could not locate restock alerts, low-stock check, and order digest in scheduled() in ${cronPath}`
     );
     return;
   }
@@ -6134,7 +6137,7 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     ).test(cronWorkersSection)
   ) {
     fail(
-      `Worker runtime contract parity (${checkoutPath} -> ${workersDocPath})`,
+      `Worker runtime contract parity (${cronPath} -> ${workersDocPath})`,
       `missing cron step count "${dailySweepCount} daily-gated maintenance sweeps plus ${hourlyJobCount} hourly/cadence jobs" in ${workersDocPath}`
     );
     foundFailure = true;
@@ -6142,7 +6145,7 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
   const section2e = extractMarkdownSection(workersDoc, /^### 2e\./m, /^### /m);
   if (!section2e) {
     fail(
-      `Worker runtime contract parity (${checkoutPath} -> ${workersDocPath})`,
+      `Worker runtime contract parity (${cronPath} -> ${workersDocPath})`,
       `could not locate section "### 2e." in ${workersDocPath}`
     );
     foundFailure = true;
@@ -6150,7 +6153,7 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     if (restockIdx < digestIdx && lowStockIdx < digestIdx) {
       if (/Four more jobs[\s\S]{0,80}after the\s+order digest/i.test(section2e)) {
         fail(
-          `Worker runtime contract parity (${checkoutPath} -> ${workersDocPath})`,
+          `Worker runtime contract parity (${cronPath} -> ${workersDocPath})`,
           `stale cron ordering "Four more jobs ... after the order digest" in section 2e of ${workersDocPath}`
         );
         foundFailure = true;
@@ -6162,7 +6165,7 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
         !/workshop reminders/i.test(section2e)
       ) {
         fail(
-          `Worker runtime contract parity (${checkoutPath} -> ${workersDocPath})`,
+          `Worker runtime contract parity (${cronPath} -> ${workersDocPath})`,
           `missing cron ordering ("restock alerts" and "low-stock check" before "order digest") or "workshop reminders" in section 2e of ${workersDocPath}`
         );
         foundFailure = true;
@@ -6175,35 +6178,35 @@ function checkWorkerRuntimeContractParity(root, { ok, fail }) {
     stateLayerDoc.match(/\bpurgePastWorkshopAttendeePii\b/g) || [];
   if (stateLayerSweepMatches.length < 3) {
     fail(
-      `Worker runtime contract parity (${checkoutPath} -> ${stateLayerDocPath})`,
+      `Worker runtime contract parity (${cronPath} -> ${stateLayerDocPath})`,
       `missing "sweepExpiredOrderAuthCodes" across cron/sweeper sections (§3, §4.6, §5) of ${stateLayerDocPath}`
     );
     foundFailure = true;
   }
   if (stateLayerWorkshopMatches.length < 2) {
     fail(
-      `Worker runtime contract parity (${checkoutPath} -> ${stateLayerDocPath})`,
+      `Worker runtime contract parity (${cronPath} -> ${stateLayerDocPath})`,
       `missing "runWorkshopReminders" across cron sections (§4.6, §5) of ${stateLayerDocPath}`
     );
     foundFailure = true;
   }
   if (stateLayerWorkshopSweepMatches.length < 3) {
     fail(
-      `Worker runtime contract parity (${checkoutPath} -> ${stateLayerDocPath})`,
+      `Worker runtime contract parity (${cronPath} -> ${stateLayerDocPath})`,
       `missing "purgePastWorkshopAttendeePii" across cron/sweeper sections (§3, §4.6, §5) of ${stateLayerDocPath}`
     );
     foundFailure = true;
   }
   const cronAlertRow = workersDoc
     .split(/\r?\n/)
-    .find((line) => /^\|\s*`checkout\.js`\s+`scheduled`\s*\|\s*`cron:<step label>`/.test(line));
+    .find((line) => /^\|\s*`cron\.js`\s+`scheduled`\s*\|\s*`cron:<step label>`/.test(line));
   if (
     !cronAlertRow ||
     !new RegExp(`\\b${dailySweepCount}\\s+daily\\s+maintenance\\s+sweeps\\b`).test(cronAlertRow) ||
     !cronAlertRow.includes("`retention-sweeps`")
   ) {
     fail(
-      `Worker runtime contract parity (${checkoutPath} -> ${workersDocPath})`,
+      `Worker runtime contract parity (${cronPath} -> ${workersDocPath})`,
       `missing "${dailySweepCount} daily maintenance sweeps" gated by retention-sweeps in Owner Alerts table of ${workersDocPath}`
     );
     foundFailure = true;

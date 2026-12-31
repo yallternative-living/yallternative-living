@@ -567,6 +567,9 @@ function collectWorkerEnvReads(root) {
   if (fs.existsSync(path.join(root, "workers/checkout.js"))) {
     files.push("workers/checkout.js");
   }
+  if (fs.existsSync(path.join(root, "workers/cron.js"))) {
+    files.push("workers/cron.js");
+  }
   files.push(...listWorkerJsFiles(root, "workers/routes"));
   files.push(...listWorkerJsFiles(root, "workers/state"));
 

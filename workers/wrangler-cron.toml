@@ -1,0 +1,100 @@
+# Cloudflare Worker config for the scheduled cron jobs (`yallternative-cron`).
+#
+# Deployed alongside `yallternative-checkout` via `npm run deploy:worker`
+# (or `npx wrangler deploy -c wrangler-cron.toml` from `workers/`).
+#
+# ROLLOUT NOTE: Provision the same Worker secrets on `yallternative-cron`
+# (`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `RESEND_API_KEY`,
+# `MAGIC_LINK_SECRET`, and optional `SQUARE_ACCESS_TOKEN` / `KIT_API_KEY`)
+# via `npx wrangler secret put <NAME> -c wrangler-cron.toml` BEFORE removing
+# `[triggers]` from `yallternative-checkout` in production.
+
+name = "yallternative-cron"
+account_id = "82a609d5472582e7e8da06e7396002d0"
+main = "cron.js"
+compatibility_date = "2026-01-01"
+# Required so same-zone fetches to https://yallternativeliving.com/assets/data/*.json
+# go out through the public edge and hit `yallternative-site` instead of failing
+# with Cloudflare Error 1042.
+compatibility_flags = ["global_fetch_strictly_public"]
+minify = true
+
+# No HTTP routes and workers_dev OFF: this Worker only runs scheduled cron ticks.
+workers_dev = false
+preview_urls = false
+
+[observability]
+enabled = true
+head_sampling_rate = 1
+
+[observability.logs]
+enabled = true
+invocation_logs = true
+
+[observability.traces]
+enabled = true
+head_sampling_rate = 0.2
+
+[vars]
+ORDER_NOTIFY_EMAIL = "orders@yallternativeliving.com"
+RESTOCK_NOTIFY_EMAIL = "shop@yallternativeliving.com"
+CONTACT_NOTIFY_EMAIL = "hello@yallternativeliving.com"
+REVIEW_NOTIFY_EMAIL = "shop@yallternativeliving.com"
+SAFETY_REPORT_EMAIL = "safety@yallternativeliving.com"
+SITE_ORIGIN = "https://yallternativeliving.com"
+LOYALTY_REDEEM_THRESHOLD = "100"
+LOYALTY_REWARD_CENTS = "500"
+STRIPE_WELCOME_COUPON_ID = "bp6jmXLh"
+STRIPE_BIRTHDAY_COUPON_ID = "xOE7mT0X"
+KIT_FORM_ID = "9867317"
+# STRIPE_LOYALTY_COUPON_ID = "promo_coupon_id_here"
+# RETENTION_FROM_EMAIL = "Y'allternative Living <hello@yallternativeliving.com>"
+# SQUARE_LOCATION_ID = "L..."
+# SQUARE_ENVIRONMENT = "production"
+
+# ===========================================================================
+# CRON
+#
+# One hourly trigger runs every scheduled job in `workers/cron.js`:
+# retention sweeps, Square sync, ship-notice sweep, birthday club,
+# restock/low-stock checks, order digest, market reminders, workshop
+# reminders, reaction export, scheduled gift cards, and the email-queue drain.
+#
+# :07 rather than :00 to stay off the crowded top of the hour.
+# ===========================================================================
+[triggers]
+crons = ["7 * * * *"]
+
+# Shared persistent Worker state (see workers/schema.sql and workers/wrangler.toml).
+[[d1_databases]]
+binding = "STATE_DB"
+database_name = "yallternative-state"
+database_id = "7039063c-e2dd-41c3-bcb6-f17ac785e972"
+
+# ===========================================================================
+# STAGING -- `npx wrangler deploy -c wrangler-cron.toml --env staging`
+# Cron triggers are explicitly disabled on staging so test deployments never
+# send digests, birthday codes, or reminders.
+# ===========================================================================
+[env.staging]
+name = "yallternative-cron-staging"
+compatibility_flags = ["global_fetch_strictly_public"]
+minify = true
+workers_dev = false
+preview_urls = false
+
+[env.staging.observability]
+enabled = true
+
+[env.staging.vars]
+ORDER_NOTIFY_EMAIL = "orders@yallternativeliving.com"
+RESTOCK_NOTIFY_EMAIL = "shop@yallternativeliving.com"
+CONTACT_NOTIFY_EMAIL = "hello@yallternativeliving.com"
+REVIEW_NOTIFY_EMAIL = "shop@yallternativeliving.com"
+SAFETY_REPORT_EMAIL = "safety@yallternativeliving.com"
+SITE_ORIGIN = "https://yallternative-site-staging.y-allternative-living.workers.dev"
+LOYALTY_REDEEM_THRESHOLD = "100"
+LOYALTY_REWARD_CENTS = "500"
+
+[env.staging.triggers]
+crons = []

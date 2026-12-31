@@ -3310,7 +3310,7 @@ async function testWebhookWiring() {
 
 async function testCron() {
   console.log("\n10. The scheduled (cron) handler");
-  const worker = (await import("../workers/checkout.js")).default;
+  const worker = (await import("../workers/cron.js")).default;
   const mod = await import("../workers/routes/retention-emails.js");
   const state = await import("../workers/state/retention.js");
   const env = await makeEnv();
@@ -3357,10 +3357,15 @@ async function testCron() {
    ========================================================================== */
 
 function testConfig() {
-  console.log("\n11. wrangler.toml, schema.sql and the docs");
+  console.log("\n11. wrangler.toml, wrangler-cron.toml, schema.sql and the docs");
   const toml = fs.readFileSync(path.join(ROOT, "workers", "wrangler.toml"), "utf8");
-  assert(/^\[triggers\]$/m.test(toml), "wrangler.toml declares a [triggers] section");
-  const crons = /crons\s*=\s*\[([^\]]*)\]/.exec(toml);
+  const cronToml = fs.readFileSync(path.join(ROOT, "workers", "wrangler-cron.toml"), "utf8");
+  assert(
+    !/^\[triggers\]$/m.test(toml),
+    "wrangler.toml does not declare [triggers] (moved to wrangler-cron.toml)"
+  );
+  assert(/^\[triggers\]$/m.test(cronToml), "wrangler-cron.toml declares a [triggers] section");
+  const crons = /crons\s*=\s*\[([^\]]*)\]/.exec(cronToml);
   assert(crons !== null, "with a crons list");
   assert(
     crons !== null && /"[^"]+"/.test(crons[1]),
