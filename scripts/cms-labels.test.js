@@ -3678,7 +3678,7 @@ const configYmlText = fs.readFileSync(path.join(ROOT, "admin/config.yml"), "utf8
 assert(
   configYmlText.includes(".HEIC") &&
     configYmlText.includes("Renaming keeps the product's web link safe") &&
-    configYmlText.includes("wait 1 min to batch together, then take ~3–5 min to go live"),
+    configYmlText.includes("wait 1 min to batch together (~3–5 min total to go live)"),
   "admin/config.yml carries JPG/PNG/HEIC, rename checklist, and unified publish-time hints"
 );
 assert(

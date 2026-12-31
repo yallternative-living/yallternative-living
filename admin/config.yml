@@ -183,7 +183,7 @@ collections:
     label: "Products"
     label_singular: Product
     icon: inventory_2
-    description: "Your product catalog. Click any product to edit price, stock, photos or details, or click 'New' to add one. Tip: use the ⋮ menu → Duplicate to copy a product when launching a new scent. Deleting a product also takes its page, and any gift set it's in, off the shop. Saved edits wait 1 min to batch together, then take ~3–5 min to go live — or tap 'Publish Now' in the bottom-right corner to push live right away."
+    description: "Your product catalog. Click any product to edit price, stock, photos or details, or click 'New' to add one. Tip: use the ⋮ menu → Duplicate to copy a product when launching a new scent. Deleting a product also takes its page, and any gift set it's in, off the shop. Saved edits wait 1 min to batch together (~3–5 min total to go live) — or tap 'Publish Now' in the bottom-right corner to skip the wait (~2–4 min)."
     folder: assets/data/products
     extension: json
     format: json
@@ -812,7 +812,7 @@ collections:
     label: "Journal"
     label_singular: Post
     icon: article
-    description: "Your blog. Click a post to edit it, or 'New' to start one — saved posts wait 1 min to batch together, then take ~3–5 min to go live, or tap 'Publish Now' in the bottom-right corner to push live right away. Each post gets its own web address, built from its title the first time you save (so 'Why Magnesium & Arnica?' becomes yallternativeliving.com/journal/why-magnesium-arnica.html). That address never changes afterward, even if you retitle the post later, so a shared link keeps working. The blog's on/off switch, page heading and Back/Newer/Older wording live under Site Settings."
+    description: "Your blog. Click a post to edit it, or 'New' to start one — saved posts wait 1 min to batch together (~3–5 min total to go live), or tap 'Publish Now' in the bottom-right corner to skip the wait (~2–4 min). Each post gets its own web address, built from its title the first time you save (so 'Why Magnesium & Arnica?' becomes yallternativeliving.com/journal/why-magnesium-arnica.html). That address never changes afterward, even if you retitle the post later, so a shared link keeps working. The blog's on/off switch, page heading and Back/Newer/Older wording live under Site Settings."
     folder: assets/data/journal
     extension: json
     format: json
@@ -1465,7 +1465,7 @@ singletons:
         summary: "{{fields.dateLabel}} — {{fields.name}} ({{fields.location}})"
         hint: "Confirmed dates only — customers may show up in person."
         # Was `description:` on the section, where Sveltia renders it nowhere.
-        comment: "Your pop-up schedule: markets, fairs and Pride dates. Once a date passes, the event moves itself to 'Recent Appearances'. Saved edits wait 1 min to batch together, then take ~3–5 min to go live — or tap 'Publish Now' to push live right away."
+        comment: "Your pop-up schedule: markets, fairs and Pride dates. Once a date passes, the event moves itself to 'Recent Appearances'. Saved edits wait 1 min to batch together (~3–5 min total to go live) — or tap 'Publish Now' to skip the wait (~2–4 min)."
         fields:
           - { name: name, label: "Event name", widget: string, hint: "e.g. Saturday Night Lights" }
           - {
@@ -1590,7 +1590,7 @@ singletons:
         collapsed: true
         summary: "{{fields.dateLabel}} — {{fields.name}}"
         hint: "Your own ticketed nights. Fill in a price and the number of spots and people can buy tickets right on the website — no Square link needed."
-        comment: "To sell tickets on the site: fill in the name, date, date & time, price and Tickets available, and leave 'Outside ticket link' blank. Save (waits 1 min to batch, then ~3–5 min to go live — or tap 'Publish Now' to push live right away) and a Buy Tickets button appears automatically. Tickets go through the shop's checkout with no sales tax and no shipping, and spots count down on their own. Once the date passes it moves to 'Recent Appearances'."
+        comment: "To sell tickets on the site: fill in the name, date, date & time, price and Tickets available, and leave 'Outside ticket link' blank. Save (waits 1 min to batch, ~3–5 min total to go live — or tap 'Publish Now' to skip the wait, ~2–4 min) and a Buy Tickets button appears automatically. Tickets go through the shop's checkout with no sales tax and no shipping, and spots count down on their own. Once the date passes it moves to 'Recent Appearances'."
         fields:
           - { name: name, label: "Workshop name", widget: string, hint: "e.g. Potions & Pour Decisions" }
           - {
@@ -1962,7 +1962,7 @@ singletons:
         collapsed: true
         summary: "Banners, shop switches, automated emails, logos & social links"
         hint: "Your top announcement bar and seasonal notice come first. Below them: feature on/off switches, logos, newsletter wording, social links, and automated emails."
-        comment: "Wording and photos across your pages (homepage, About, Contact, logos), plus the on/off switches for site features. Click any section below to open it, edit, then Save — edits wait 1 min to batch together, then take ~3–5 min to go live, or tap 'Publish Now' to push live right away."
+        comment: "Wording and photos across your pages (homepage, About, Contact, logos), plus the on/off switches for site features. Click any section below to open it, edit, then Save — edits wait 1 min to batch together (~3–5 min total to go live), or tap 'Publish Now' to skip the wait (~2–4 min)."
         fields:
           # --- Banners --------------------------------------------------
           - name: announcement
