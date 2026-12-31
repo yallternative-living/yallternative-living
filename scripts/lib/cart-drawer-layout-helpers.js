@@ -2555,6 +2555,60 @@ async function testCompactMobileAndLandscapeChrome(browser, base) {
     );
     await closePageAndContext(page);
   }
+
+  // 3. Mobile & tablet touch-target gap (>= 8px between stacked line controls:
+  //    title link, variant select, quantity buttons, and Save for later, including Spanish).
+  const gapCases = [
+    { w: 320, h: 568, path: "/index.html", label: "320x568" },
+    { w: 360, h: 640, path: "/index.html", label: "360x640" },
+    { w: 640, h: 360, path: "/index.html", label: "640x360" },
+    { w: 768, h: 1024, path: "/index.html", label: "768x1024" },
+    { w: 320, h: 568, path: "/index.html?lang=es", label: "320x568 (es)" }
+  ];
+  for (const gc of gapCases) {
+    const tag = `${gc.label} line control gaps`;
+    const page = await openCatalogueCart(browser, base, gc.w, gc.h, {
+      count: 2,
+      pick: "options",
+      path: gc.path
+    });
+    try {
+      const m = await page.evaluate(() => {
+        const line = document.querySelector("#yl-cart-items .yl-cart-line");
+        if (!line) return { missing: true };
+        const nameLink = line.querySelector("a.yl-cart-name-link");
+        const variantSelect = line.querySelector("select.yl-cart-variant-select");
+        const qtyBtns = Array.from(line.querySelectorAll(".yl-cart-qty-pill button"));
+        const saveBtn = line.querySelector("button.yl-cart-save-btn");
+        if (!nameLink || !variantSelect || qtyBtns.length < 2 || !saveBtn) {
+          return {
+            missing: true,
+            hasName: !!nameLink,
+            hasSelect: !!variantSelect,
+            qtyCount: qtyBtns.length,
+            hasSave: !!saveBtn
+          };
+        }
+        const nr = nameLink.getBoundingClientRect();
+        const sr = variantSelect.getBoundingClientRect();
+        const qrs = qtyBtns.map((b) => b.getBoundingClientRect());
+        const br = saveBtn.getBoundingClientRect();
+        const round1 = (v) => Math.round(v * 10) / 10;
+        return {
+          nameToSelect: round1(sr.top - nr.bottom),
+          selectToQty: round1(Math.min(...qrs.map((r) => r.top - sr.bottom))),
+          qtyToSave: round1(Math.min(...qrs.map((r) => br.top - r.bottom)))
+        };
+      });
+      check(
+        `${tag}: stacked cart line controls maintain >= 8px vertical gap (title->select ${m.nameToSelect}px, select->qty ${m.selectToQty}px, qty->save ${m.qtyToSave}px)`,
+        !m.missing && m.nameToSelect >= 8 && m.selectToQty >= 8 && m.qtyToSave >= 8,
+        JSON.stringify(m)
+      );
+    } finally {
+      await closePageAndContext(page);
+    }
+  }
 }
 
 async function testMobileMilestonePins(browser, base) {

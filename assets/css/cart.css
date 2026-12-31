@@ -639,6 +639,9 @@
   font-variant-numeric: tabular-nums;
 }
 @media (max-width: 1024px), (pointer: coarse) {
+  .yl-cart-details {
+    gap: var(--touch-target-gap, 8px);
+  }
   .yl-cart-name-link {
     display: inline-flex;
     align-items: center;
@@ -655,6 +658,10 @@
   .yl-cart-deliver-input {
     min-height: 44px;
     font-size: 16px;
+  }
+  .yl-cart-variant-select,
+  .yl-cart-actions-row {
+    margin-top: 0;
   }
   .yl-cart-deliver-now {
     min-height: 44px;
@@ -802,14 +809,7 @@
     width: 52px;
     height: 52px;
   }
-  .yl-cart-details {
-    gap: 2px;
-  }
-  .yl-cart-variant-select {
-    margin-top: 0;
-  }
   .yl-cart-actions-row {
-    margin-top: 2px;
     gap: 8px;
   }
   .yl-cart-qty-pill {
