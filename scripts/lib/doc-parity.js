@@ -1676,7 +1676,7 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
   const retentionPath = "workers/routes/retention.js";
   const welcomeJsPath = "assets/js/welcome.js";
   const reviewsHtmlPath = "reviews.html";
-  const migrationsPath = "workers/state/migrations.js";
+  const migrationsPath = "workers/migrations-runner.js";
   const adminConfigPath = "admin/config.yml";
   const adminIndexPath = "admin/index.html";
   const shopHtmlPath = "shop.html";

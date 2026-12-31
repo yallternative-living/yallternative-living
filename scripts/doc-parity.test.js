@@ -490,7 +490,7 @@ test("Development guide parity passes on clean fixture and rejects each retired 
       "workers/routes/retention.js",
       "assets/js/welcome.js",
       "reviews.html",
-      "workers/state/migrations.js",
+      "workers/migrations-runner.js",
       "admin/config.yml",
       "admin/index.html",
       "shop.html",
@@ -543,7 +543,7 @@ test("Development guide parity passes on clean fixture and rejects each retired 
       name: "orders attributed to schema v8",
       snippet:
         "\n**Where the data lives.** `orders` in D1 (schema v8; `workers/state/orders.js`).\n",
-      expectedSource: "workers/state/migrations.js",
+      expectedSource: "workers/migrations-runner.js",
       expectedToken: "schema v8"
     },
     {

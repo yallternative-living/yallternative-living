@@ -631,7 +631,7 @@ async function run() {
   {
     const { DatabaseSync } = require("node:sqlite");
     const { makeD1 } = require("./lib/d1-emulator.js");
-    const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
+    const { applyMigrations, resetSchemaMemo } = await import("../workers/migrations-runner.js");
     const { recordOrderRow } = await import("../workers/state/orders.js");
     const { hashEmail } = await import("../workers/state/retention.js");
     const freshDb = async () => {
@@ -715,7 +715,7 @@ async function run() {
   {
     const { DatabaseSync } = require("node:sqlite");
     const { makeD1 } = require("./lib/d1-emulator.js");
-    const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
+    const { applyMigrations, resetSchemaMemo } = await import("../workers/migrations-runner.js");
     const { recordReward } = await import("../workers/state/loyalty.js");
     const { saveReferralAttribution } = await import("../workers/state/referrals.js");
     const FUTURE_EXP = Math.floor(Date.now() / 1000) + 86400 * 30;
@@ -836,8 +836,9 @@ async function run() {
     );
     eq(rewardedRef.data.valid, true, "preview rewarded referral_attributions: valid");
 
-    // Cold unmigrated empty D1 (untracked catalog so availabilityForCheckout
-    // does not pre-migrate): runs ensureSchema cleanly without warnings
+    // Cold unmigrated empty D1: runtime guard fails closed in ensureSchema
+    // (does not run DDL at runtime), and isRewardPromoRevoked logs a clear
+    // migration warning while failing open so valid promos still preview.
     const untrackedCatalog = {
       products: [{ id: "lavender-soak", name: "Lavender Soak", price: 18.0, category: "soaks" }],
       bundles: [],
@@ -858,7 +859,7 @@ async function run() {
             env: { STATE_DB: emptyColdDb }
           }
         );
-        eq(r.data.valid, true, "preview on cold unmigrated empty D1: valid code passes");
+        eq(r.data.valid, true, "preview on cold unmigrated empty D1: valid code fails open");
         const lrTable = await emptyColdDb
           .prepare(
             "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'loyalty_rewards'"
@@ -866,20 +867,20 @@ async function run() {
           .first();
         eq(
           Boolean(lrTable),
-          true,
-          "preview on cold unmigrated empty D1: ensureSchema created loyalty_rewards table"
+          false,
+          "preview on cold unmigrated empty D1: runtime ensureSchema does not execute DDL"
         );
-        eq(
-          warnings.filter((w) => w.includes("reward") || w.includes("loyalty_rewards")).length,
-          0,
-          "preview on cold unmigrated empty D1: zero reward warnings logged"
+        assert(
+          warnings.some((w) => w.includes("wrangler d1 execute")),
+          "preview on cold unmigrated empty D1: logs actionable migration warning"
         );
       } finally {
         console.warn = origWarn;
       }
     }
 
-    // Cold unmigrated pre-v20 D1 (missing loyalty_rewards table, revoked referral row present)
+    // Pre-v20 D1 migrated at deploy time via applyMigrations: runtime guard
+    // verifies schema_version and refuses the revoked referral reward.
     {
       resetSchemaMemo();
       const preV20Db = makeD1(new DatabaseSync(":memory:"));
@@ -914,6 +915,7 @@ async function run() {
         rewardExpiresAt: FUTURE_EXP,
         status: "revoked"
       });
+      await applyMigrations(preV20Db);
       const r = await executePreview(
         { code: "COLDREFREV", items: CART },
         {
@@ -922,13 +924,9 @@ async function run() {
           env: { STATE_DB: preV20Db }
         }
       );
-      eq(r.status, 200, "preview on pre-v20 cold unmigrated D1: HTTP 200");
-      eq(
-        r.data.valid,
-        false,
-        "preview on pre-v20 cold unmigrated D1: migrates and refuses revoked referral reward"
-      );
-      eq(r.data.reason, "expired", "preview on pre-v20 cold unmigrated D1: reason is expired");
+      eq(r.status, 200, "preview on migrated pre-v20 D1: HTTP 200");
+      eq(r.data.valid, false, "preview on migrated pre-v20 D1: refuses revoked referral reward");
+      eq(r.data.reason, "expired", "preview on migrated pre-v20 D1: reason is expired");
     }
 
     // D1 error fail-open on preview

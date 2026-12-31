@@ -891,8 +891,8 @@ async function run() {
   const webhookMod = await import(
     pathToFileURL(path.join(ROOT, "workers/routes/stripe-webhook.js")).href
   );
-  const { ensureSchema } = await import(
-    pathToFileURL(path.join(ROOT, "workers/state/migrations.js")).href
+  const { applyMigrations, resetSchemaMemo } = await import(
+    pathToFileURL(path.join(ROOT, "workers/migrations-runner.js")).href
   );
 
   await checkAsync(
@@ -906,8 +906,9 @@ async function run() {
         return new Response(JSON.stringify({}), { status: 200 });
       };
       try {
+        resetSchemaMemo();
         const db = makeMemoryD1();
-        await ensureSchema(db);
+        await applyMigrations(db);
         const ledger = await makeRealLedger("YALL-ABCD-EFGH-2345", 500);
         const env = {
           STATE_DB: db,
@@ -1229,9 +1230,6 @@ async function run() {
 
   const { DatabaseSync } = require("node:sqlite");
   const { makeD1 } = require("./lib/d1-emulator.js");
-  const { applyMigrations, resetSchemaMemo } = await import(
-    pathToFileURL(path.join(ROOT, "workers/state/migrations.js")).href
-  );
   const { countPromoRedemptions, reservePromoRedemption } = await import(
     pathToFileURL(path.join(ROOT, "workers/state/promo-redemptions.js")).href
   );
@@ -4246,7 +4244,7 @@ async function run() {
       const resendPayloads = [];
       const db = makeMemoryD1();
       const { applyMigrations } = await import(
-        pathToFileURL(path.join(ROOT, "workers/state/migrations.js")).href
+        pathToFileURL(path.join(ROOT, "workers/migrations-runner.js")).href
       );
       await applyMigrations(db);
       const { reserveInventory } = await import(
@@ -4412,7 +4410,7 @@ async function run() {
     async () => {
       const db = makeMemoryD1();
       const { applyMigrations } = await import(
-        pathToFileURL(path.join(ROOT, "workers/state/migrations.js")).href
+        pathToFileURL(path.join(ROOT, "workers/migrations-runner.js")).href
       );
       await applyMigrations(db);
       const { reservePromoRedemption, countPromoRedemptions, sweepStalePromoHolds } = await import(

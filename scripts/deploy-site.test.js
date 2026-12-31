@@ -23,6 +23,7 @@ const {
   parseArgs,
   checkCleanTree,
   buildDist,
+  runD1SchemaMigration,
   verifyLiveDeploy
 } = require("./deploy-site.js");
 const { REQUIRED_OUTPUT } = require("./prepare-publish.js");
@@ -297,6 +298,63 @@ function seedPublishDir(outDir) {
           log: () => {}
         }),
       /Live deploy verification failed.*healthOk=false/
+    );
+  });
+
+  await test("runD1SchemaMigration applies schema.sql and stamps schema_version before deploy", () => {
+    const calls = [];
+    const runStep = (cmd, args, cwd) => {
+      calls.push({ cmd, args, cwd });
+      return { ok: true, status: 0, stdout: "", stderr: "" };
+    };
+    const workersDir = path.resolve(__dirname, "..", "workers");
+    const res = runD1SchemaMigration(workersDir, { staging: false, dryRun: false }, runStep, 26);
+    assert.strictEqual(res.skipped, false);
+    assert.strictEqual(res.dbName, "yallternative-state");
+    assert.strictEqual(res.version, 26);
+    assert.strictEqual(calls.length, 2);
+    assert.strictEqual(calls[0].cmd, "npx");
+    assert.strictEqual(calls[0].cwd, workersDir);
+    assert.ok(calls[0].args.includes("--file=schema.sql"));
+    assert.ok(calls[0].args.includes("yallternative-state"));
+    assert.ok(calls[0].args.includes("--remote"));
+    assert.ok(calls[1].args.includes("--command"));
+    assert.ok(calls[1].args.some((a) => /INSERT INTO schema_version.*26/.test(a)));
+  });
+
+  await test("runD1SchemaMigration skips remote execution on --dry-run and unbound staging D1", () => {
+    const calls = [];
+    const runStep = (cmd, args) => {
+      calls.push({ cmd, args });
+      return { ok: true, status: 0, stdout: "", stderr: "" };
+    };
+    const workersDir = path.resolve(__dirname, "..", "workers");
+    const dryRes = runD1SchemaMigration(workersDir, { staging: false, dryRun: true }, runStep, 26);
+    assert.strictEqual(dryRes.skipped, true);
+    assert.strictEqual(dryRes.dryRun, true);
+    assert.strictEqual(calls.length, 0);
+
+    const stagingRes = runD1SchemaMigration(
+      workersDir,
+      { staging: true, dryRun: false },
+      runStep,
+      26
+    );
+    assert.strictEqual(stagingRes.skipped, true);
+    assert.strictEqual(calls.length, 0);
+  });
+
+  await test("runD1SchemaMigration throws when wrangler d1 execute fails", () => {
+    const workersDir = path.resolve(__dirname, "..", "workers");
+    assert.throws(
+      () =>
+        runD1SchemaMigration(
+          workersDir,
+          { staging: false, dryRun: false },
+          () => ({ ok: false, status: 1, stdout: "", stderr: "d1 err" }),
+          26
+        ),
+      /wrangler d1 execute \(schema\.sql\) failed/
     );
   });
 

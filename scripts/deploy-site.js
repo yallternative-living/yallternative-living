@@ -286,6 +286,77 @@ async function verifyLiveDeploy(options) {
   throw new Error(`Live deploy verification failed for ${sha} (${lastSummary}).`);
 }
 
+function readSchemaVersion(root) {
+  const migrationsPath = path.join(root, "workers", "state", "migrations.js");
+  const src = fs.readFileSync(migrationsPath, "utf8");
+  const match = /export\s+const\s+SCHEMA_VERSION\s*=\s*(\d+)\s*;/.exec(src);
+  if (!match) {
+    throw new Error(`Could not locate SCHEMA_VERSION in ${migrationsPath}.`);
+  }
+  return Number(match[1]);
+}
+
+function hasActiveStagingD1Binding(workersDir) {
+  const tomlPath = path.join(workersDir, "wrangler.toml");
+  if (!fs.existsSync(tomlPath)) return false;
+  const toml = fs.readFileSync(tomlPath, "utf8");
+  return /^\s*\[\[env\.staging\.d1_databases\]\]/m.test(toml);
+}
+
+/**
+ * Applies `workers/schema.sql` and upserts `schema_version` to `SCHEMA_VERSION`
+ * against the target remote D1 database before deploying the checkout Worker.
+ *
+ * @param {string} workersDir
+ * @param {{ staging?: boolean, dryRun?: boolean }} opts
+ * @param {function} runStep
+ * @param {number} [schemaVersion]
+ * @returns {{ skipped: boolean, dryRun?: boolean, dbName?: string, version?: number }}
+ */
+function runD1SchemaMigration(workersDir, opts, runStep, schemaVersion) {
+  const dbName = opts.staging ? "yallternative-state-staging" : "yallternative-state";
+  if (opts.staging && !hasActiveStagingD1Binding(workersDir)) {
+    console.log(
+      `Skipping D1 schema migration for staging: [[env.staging.d1_databases]] is not bound in workers/wrangler.toml.`
+    );
+    return { skipped: true, dbName };
+  }
+
+  const version =
+    typeof schemaVersion === "number" ? schemaVersion : readSchemaVersion(path.dirname(workersDir));
+
+  const baseArgs = ["--yes", `wrangler@${WRANGLER_VERSION}`, "d1", "execute", dbName, "--remote"];
+  if (opts.staging) baseArgs.push("--env", "staging");
+
+  const schemaArgs = [...baseArgs, "--file=schema.sql"];
+  const versionSql =
+    `INSERT INTO schema_version (id, version, applied_at) VALUES (1, ${version}, CAST(strftime('%s','now') AS INTEGER) * 1000) ` +
+    `ON CONFLICT(id) DO UPDATE SET version = excluded.version, applied_at = excluded.applied_at;`;
+  const versionArgs = [...baseArgs, "--command", versionSql];
+
+  if (opts.dryRun) {
+    console.log(`[dry-run] Would apply D1 schema: npx ${schemaArgs.join(" ")}`);
+    console.log(`[dry-run] Would stamp schema_version=${version}: npx ${versionArgs.join(" ")}`);
+    return { skipped: true, dryRun: true, dbName, version };
+  }
+
+  const schemaRes = runStep("npx", schemaArgs, workersDir, false);
+  if (!schemaRes.ok) {
+    throw new Error(
+      `wrangler d1 execute (schema.sql) failed for ${dbName} (exit ${schemaRes.status}).`
+    );
+  }
+
+  const versionRes = runStep("npx", versionArgs, workersDir, false);
+  if (!versionRes.ok) {
+    throw new Error(
+      `wrangler d1 execute (schema_version=${version}) failed for ${dbName} (exit ${versionRes.status}).`
+    );
+  }
+
+  return { skipped: false, dbName, version };
+}
+
 function runWranglerDeploy(cwd, opts, runStep) {
   const args = ["--yes", `wrangler@${WRANGLER_VERSION}`, "deploy"];
   if (opts.staging) args.push("--env", "staging");
@@ -322,8 +393,11 @@ async function main() {
   runWranglerDeploy(root, opts, defaultRunStep);
 
   if (opts.deployWorker) {
+    const workersDir = path.join(root, "workers");
+    console.log(`Applying D1 schema migrations via wrangler@${WRANGLER_VERSION}...`);
+    runD1SchemaMigration(workersDir, opts, defaultRunStep);
     console.log(`Deploying checkout Worker (workers/) via wrangler@${WRANGLER_VERSION}...`);
-    runWranglerDeploy(path.join(root, "workers"), opts, defaultRunStep);
+    runWranglerDeploy(workersDir, opts, defaultRunStep);
   }
 
   if (opts.deployCmsAuth) {
@@ -365,5 +439,6 @@ module.exports = {
   parseArgs,
   checkCleanTree,
   buildDist,
+  runD1SchemaMigration,
   verifyLiveDeploy
 };

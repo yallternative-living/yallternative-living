@@ -855,7 +855,7 @@ async function run() {
   console.log("7. v20 -> v21 migration preserves existing referral_attributions rows");
   {
     const { applyMigrations, resetSchemaMemo, SCHEMA_VERSION } =
-      await import("../workers/state/migrations.js");
+      await import("../workers/migrations-runner.js");
     resetSchemaMemo();
     const raw = new DatabaseSync(":memory:");
     raw.exec(`

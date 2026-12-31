@@ -193,7 +193,7 @@ const allLogLines = [];
 async function testSignupStore() {
   console.log("\n1. restock-signups.js (D1: store, de-duplicate, pending, notified)");
   const mod = await import("../workers/state/restock-signups.js");
-  const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
+  const { applyMigrations, resetSchemaMemo } = await import("../workers/migrations-runner.js");
   resetSchemaMemo();
   const db = makeD1(new DatabaseSync(":memory:"));
   await applyMigrations(db);

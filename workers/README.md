@@ -346,10 +346,11 @@ The production state layer is **live** in `workers/wrangler.toml`:
 `STATE_DB` is bound to `yallternative-state`
 (`database_id = "7039063c-e2dd-41c3-bcb6-f17ac785e972"`, region `WNAM`),
 Durable Objects `GIFT_CARD_LEDGER` and `RATE_LIMIT_COUNTER` are exported by
-`workers/checkout.js` with `new_sqlite_classes`, and `workers/state/migrations.js`
-applies `workers/schema.sql` automatically (see
-[`workers/state/README.md`](./state/README.md) for the current schema version
-and table inventory).
+`workers/checkout.js` with `new_sqlite_classes`, `workers/schema.sql` is applied
+at deploy time (`scripts/deploy-site.js --deploy-worker`), and
+`workers/state/migrations.js` verifies `schema_version` at isolate cold start
+(see [`workers/state/README.md`](./state/README.md) for the current schema
+version and table inventory).
 
 ### 1. D1 database (`STATE_DB`)
 
@@ -370,9 +371,9 @@ schema:
 npx wrangler d1 execute yallternative-state --remote --file=workers/schema.sql
 ```
 
-(The Worker also applies the same statements itself at the first webhook
-request, `workers/state/migrations.js`, so this is belt and braces, not the
-only path.)
+(`scripts/deploy-site.js --deploy-worker` runs this and stamps `schema_version`
+before `wrangler deploy`; `workers/state/migrations.js` verifies `schema_version`
+at isolate cold start and fails closed if migrations have not been applied.)
 
 Workshop tickets need this database. Products fall back to their static
 Stock count when D1 is missing or failing; a workshop ticket does not, a

@@ -1,10 +1,12 @@
 -- ---------------------------------------------------------------------------
 -- workers/schema.sql -- D1 schema for the Y'allternative Living state layer.
 --
--- This file is the human-readable source of truth. The Worker applies the SAME
--- statements at runtime from workers/state/migrations.js (a Worker cannot read
--- files at runtime), and scripts/worker-state.test.js fails the build if the two
--- ever drift apart.
+-- This file is the human-readable source of truth, applied at deploy time via
+-- `scripts/deploy-site.js --deploy-worker` (or `wrangler d1 execute`).
+-- `workers/migrations-runner.js` mirrors the SAME statements for in-memory
+-- SQLite test seeding and upgrade verification, and `scripts/worker-state.test.js`
+-- fails the build if the two ever drift apart. `workers/state/migrations.js`
+-- ships only a lightweight runtime `schema_version` guard in the Worker bundle.
 --
 -- Apply by hand to a fresh database with:
 --   wrangler d1 execute yallternative-state --remote --file=workers/schema.sql
