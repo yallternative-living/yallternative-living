@@ -167,17 +167,18 @@ window.YL_SEARCH_INDEX = (function () {
     },
     "hand-scrub": {
       "autoKeywords": [
-        "pumice",
-        "himalayan pink salt",
-        "epsom salt",
-        "hardworking hands",
-        "mechanic hands",
-        "kitchen hands",
+        "pumice paste",
         "pink clay",
-        "bourbon and grit",
-        "handscrub",
-        "bourben",
-        "pumace"
+        "himalayan salt",
+        "epsom",
+        "dirt under nails",
+        "woodshop gift",
+        "greasy fingers",
+        "sinkside wash",
+        "mechanic soap",
+        "pumiss",
+        "burban",
+        "vanila"
       ]
     },
     "lavender-soak": {
@@ -1270,8 +1271,9 @@ window.YL_SEARCH_INDEX = (function () {
       "bourbon balm",
       "whiskey scented",
       "borbon",
-      "bourbon vanilla scrub",
-      "bourbon hand soap"
+      "whiskey soap",
+      "boozy vanilla",
+      "bourbon scent"
     ],
     "dry_skin": [
       "itchy beard",
@@ -1281,12 +1283,10 @@ window.YL_SEARCH_INDEX = (function () {
       "rough patches",
       "chapped knuckles",
       "dry elbows",
-      "rough hands",
-      "dirty hands",
-      "greasy hands",
-      "calloused hands",
-      "dry patches",
       "flaky skin",
+      "dry patches",
+      "callused hands",
+      "rough hands",
       "cracked knuckles",
       "cracked skin",
       "scaly legs",
@@ -1419,24 +1419,26 @@ window.YL_SEARCH_INDEX = (function () {
       "calendula butter",
       "marigold balm"
     ],
+    "pumice": [
+      "pumice soap",
+      "lava rock soap",
+      "grit soap",
+      "pumice wash"
+    ],
     "scrub": [
-      "hand polish",
-      "exfoliating paste",
-      "gritty soap",
-      "hand wash with pumice",
+      "grit wash",
+      "mechanics scrub",
+      "heavy duty hand soap",
+      "hand exfoliator",
       "shower scrub",
       "sugar polish",
       "body buffer",
       "exfoliater"
     ],
-    "pumice": [
-      "pumice soap",
-      "pumice scrub",
-      "pumice hand cleaner"
-    ],
     "salt": [
       "pink salt scrub",
-      "salt hand scrub"
+      "epsom scrub",
+      "salt wash"
     ],
     "goth": [
       "goth charm",

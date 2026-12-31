@@ -1923,19 +1923,22 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
     return;
   }
 
-  // Non-vacuous extraction of 3-minute debounce (sleep 180) from .github/workflows/cms-publish.yml
-  // and ~5-10 min pipeline timing from admin/config.yml
-  if (!/\bsleep\s+180\b/.test(cmsPublishSrc)) {
+  // Non-vacuous extraction of whole-minute debounce (sleep <seconds>) from .github/workflows/cms-publish.yml
+  // and ~3-5 min pipeline timing from admin/config.yml
+  const cmsSleepMatch = /\bsleep\s+(\d+)\b/.exec(cmsPublishSrc);
+  const cmsSleepSecs = cmsSleepMatch ? Number(cmsSleepMatch[1]) : 0;
+  if (!cmsSleepMatch || cmsSleepSecs <= 0 || cmsSleepSecs % 60 !== 0) {
     fail(
       `Development guide parity (${cmsPublishPath} -> ${docPath})`,
-      `could not locate 3-minute debounce ("sleep 180") in ${cmsPublishPath}`
+      `could not locate positive whole-minute debounce ("sleep <seconds>") in ${cmsPublishPath}`
     );
     return;
   }
-  if (!/5[–-]10\s*min\b/i.test(adminConfigSrc)) {
+  const cmsDebounceMins = cmsSleepSecs / 60;
+  if (!/3[–-]5\s*min\b/i.test(adminConfigSrc)) {
     fail(
       `Development guide parity (${adminConfigPath} -> ${docPath})`,
-      `could not locate 5–10 min publish pipeline timing in ${adminConfigPath}`
+      `could not locate 3–5 min publish pipeline timing in ${adminConfigPath}`
     );
     return;
   }
@@ -2256,21 +2259,25 @@ function checkDevelopmentGuideParity(root, { ok, fail }) {
   if (staleMinuteOrTwoMatch) {
     fail(
       `Development guide parity (${cmsPublishPath}, ${adminConfigPath} -> ${docPath})`,
-      `stale publish latency "${staleMinuteOrTwoMatch[0]}" in ${docPath} contradicts 3-minute debounce (sleep 180) in ${cmsPublishPath} and 5–10 min pipeline in ${adminConfigPath}`
+      `stale publish latency "${staleMinuteOrTwoMatch[0]}" in ${docPath} contradicts ${cmsDebounceMins}-minute debounce (sleep ${cmsSleepSecs}) in ${cmsPublishPath} and 3–5 min pipeline in ${adminConfigPath}`
     );
     foundFailure = true;
   }
-  if (!/\b3-minute\b|\bsleep\s+180\b/i.test(quickStartNorm)) {
+  const debounceTimingRe = new RegExp(
+    `\\b${cmsDebounceMins}-minute\\b|\\bsleep\\s+${cmsSleepSecs}\\b`,
+    "i"
+  );
+  if (!debounceTimingRe.test(quickStartNorm)) {
     fail(
       `Development guide parity (${cmsPublishPath} -> ${docPath})`,
-      `missing 3-minute debounce timing ("3-minute" / "sleep 180") in ${docPath} Quick-Start Guide required by ${cmsPublishPath}`
+      `missing ${cmsDebounceMins}-minute debounce timing ("${cmsDebounceMins}-minute" / "sleep ${cmsSleepSecs}") in ${docPath} Quick-Start Guide required by ${cmsPublishPath}`
     );
     foundFailure = true;
   }
-  if (!/\b5[–-]10\s*minute/i.test(quickStartNorm)) {
+  if (!/\b3[–-]5\s*minute/i.test(quickStartNorm)) {
     fail(
       `Development guide parity (${adminConfigPath} -> ${docPath})`,
-      `missing 5–10 minute build/QA pipeline timing in ${docPath} Quick-Start Guide required by ${adminConfigPath}`
+      `missing 3–5 minute build/QA pipeline timing in ${docPath} Quick-Start Guide required by ${adminConfigPath}`
     );
     foundFailure = true;
   }
@@ -7103,7 +7110,7 @@ function checkCmsAndReadmeDocsParity(root, { ok, fail }) {
   const sleepMatch = /\bsleep\s+(\d+)\b/.exec(publishYml);
   const sleepSecs = sleepMatch ? Number(sleepMatch[1]) : 0;
   const hasPublishNowDispatch = publishYml.includes("cms-publish-now");
-  const hasConfigWindow = /5\s*[–-]\s*10\s*min/i.test(configYml);
+  const hasConfigWindow = /3\s*[–-]\s*5\s*min/i.test(configYml);
   const hasConfigPublishNow = configYml.includes("Publish Now");
 
   if (!sleepMatch || sleepSecs <= 0 || sleepSecs % 60 !== 0) {
@@ -7121,7 +7128,7 @@ function checkCmsAndReadmeDocsParity(root, { ok, fail }) {
   } else if (!hasConfigWindow || !hasConfigPublishNow) {
     fail(
       `CMS & README docs parity (${configPath} -> ${readmePath})`,
-      `could not locate 5-10 min publish window and \`Publish Now\` contract in ${configPath}`
+      `could not locate 3-5 min publish window and \`Publish Now\` contract in ${configPath}`
     );
     hadFailure = true;
   } else {
@@ -7130,7 +7137,7 @@ function checkCmsAndReadmeDocsParity(root, { ok, fail }) {
     if (staleTimingMatch) {
       fail(
         `CMS & README docs parity (${publishYmlPath} -> ${readmePath})`,
-        `stale publish timing claim "${staleTimingMatch[0]}" in ${readmePath} contradicts ${debounceMins}-minute debounce in ${publishYmlPath} and 5-10 min window in ${configPath}`
+        `stale publish timing claim "${staleTimingMatch[0]}" in ${readmePath} contradicts ${debounceMins}-minute debounce in ${publishYmlPath} and 3-5 min window in ${configPath}`
       );
       hadFailure = true;
     }
@@ -7142,10 +7149,10 @@ function checkCmsAndReadmeDocsParity(root, { ok, fail }) {
       );
       hadFailure = true;
     }
-    if (!/\b5\s*(?:[-–]|to)\s*10\s*minutes?\b/i.test(readmeDoc)) {
+    if (!/\b3\s*(?:[-–]|to)\s*5\s*minutes?\b/i.test(readmeDoc)) {
       fail(
         `CMS & README docs parity (${configPath} -> ${readmePath})`,
-        `missing 5-10 minute publish window in ${readmePath} (source: ${configPath})`
+        `missing 3-5 minute publish window in ${readmePath} (source: ${configPath})`
       );
       hadFailure = true;
     }

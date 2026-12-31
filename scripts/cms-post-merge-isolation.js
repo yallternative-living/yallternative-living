@@ -28,7 +28,7 @@
  */
 
 const fs = require("fs");
-const { spawnSync } = require("child_process");
+const { spawn, spawnSync } = require("child_process");
 const { compileCmsBatch } = require("./cms-compile.js");
 const {
   emitWorkflowError,
@@ -491,12 +491,148 @@ function runStage(options) {
   };
 }
 
+function runCmdAsync(cmd, args, cwd, extraEnv) {
+  return new Promise((resolve) => {
+    let settled = false;
+    let stdout = "";
+    let stderr = "";
+    const finish = (result) => {
+      if (settled) return;
+      settled = true;
+      resolve(result);
+    };
+
+    let child;
+    try {
+      child = spawn(cmd, args, {
+        cwd,
+        env: extraEnv ? Object.assign({}, process.env, extraEnv) : process.env,
+        shell: false,
+        stdio: ["ignore", "pipe", "pipe"]
+      });
+    } catch (err) {
+      finish({
+        ok: false,
+        status: 1,
+        signal: null,
+        output: String(err && err.message ? err.message : err)
+      });
+      return;
+    }
+
+    if (child.stdout) {
+      child.stdout.setEncoding("utf8");
+      child.stdout.on("data", (chunk) => {
+        stdout += chunk;
+      });
+    }
+    if (child.stderr) {
+      child.stderr.setEncoding("utf8");
+      child.stderr.on("data", (chunk) => {
+        stderr += chunk;
+      });
+    }
+
+    child.on("error", (err) => {
+      finish({
+        ok: false,
+        status: 1,
+        signal: null,
+        output: String(err && err.message ? err.message : err)
+      });
+    });
+
+    child.on("close", (code, signal) => {
+      const status = code === null ? 1 : code;
+      finish({
+        ok: status === 0 && !signal,
+        status,
+        signal,
+        output: `${stdout}\n${stderr}`
+      });
+    });
+  });
+}
+
+/**
+ * Runs a sequence of stage gates concurrently without a shell, awaiting every
+ * child process to exit before flushing buffered outputs in declared order or
+ * triggering post-merge isolation on the first failing gate in declared order.
+ *
+ * @param {object} options
+ * @returns {Promise<object>}
+ */
+async function runStageParallel(options) {
+  const cwd = options.cwd || process.cwd();
+  const stage = options.stage;
+  const baseHead = options.baseHead;
+  const branches = (options.branches || [])
+    .map((b) => String(b || "").trim())
+    // eslint-disable-next-line no-control-regex
+    .filter((b) => b && !/[\x00-\x1f\x7f\s]/.test(b));
+  const rawGates = options.gates || [];
+  const asyncCmdRunner = options.asyncCmdRunner || runCmdAsync;
+  const log = options.log || console.log;
+  const writeOutput =
+    options.writeOutput ||
+    ((text) => {
+      if (text) process.stdout.write(text.endsWith("\n") ? text : `${text}\n`);
+    });
+
+  if (!STAGE_GATES[stage]) {
+    throw new Error(`Unsupported stage: ${stage}`);
+  }
+  if (!rawGates.length) {
+    throw new Error(`At least one --gate "<id>:<cmd>" is required for --run-stage ${stage}`);
+  }
+
+  const parsedGates = rawGates.map((g) => (typeof g === "string" ? parseGateSpec(g) : g));
+  const labels = parsedGates.map((g) => (GATES[g.id] && GATES[g.id].label) || g.id);
+  log(`Running ${labels.join(", ")} in parallel...`);
+
+  const results = await Promise.all(
+    parsedGates.map((gate) => asyncCmdRunner(gate.cmd, gate.args, cwd))
+  );
+
+  const firstFailedIdx = results.findIndex((r) => !r.ok);
+  if (firstFailedIdx === -1) {
+    for (let i = 0; i < results.length; i++) {
+      writeOutput(results[i].output);
+    }
+    return {
+      hasChanges: true,
+      mergedBranches: branches,
+      rejected: [],
+      isolationHalted: false,
+      attempts: 0
+    };
+  }
+
+  for (let i = 0; i < results.length; i++) {
+    writeOutput(results[i].ok ? results[i].output : sanitizeGateErrorLines(results[i].output));
+  }
+  return runPostMergeIsolation({
+    cwd,
+    stage,
+    failedGate: parsedGates[firstFailedIdx].id,
+    baseHead,
+    branches,
+    initialLog: results[firstFailedIdx].output || "",
+    maxAttempts: options.maxAttempts,
+    gateRunner: options.gateRunner,
+    compileFn: options.compileFn,
+    emitError: options.emitError,
+    log
+  });
+}
+
 function parseCliArgs(argv) {
   const opts = {};
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--stage") opts.stage = argv[++i];
     else if (arg === "--run-stage") opts.runStage = argv[++i];
+    else if (arg === "--parallel") opts.parallel = true;
     else if (arg === "--gate") {
       if (!opts.gates) opts.gates = [];
       opts.gates.push(argv[++i]);
@@ -512,32 +648,46 @@ function parseCliArgs(argv) {
 }
 
 if (require.main === module) {
-  const cli = parseCliArgs(process.argv.slice(2));
-  let result;
-  if (cli.runStage) {
-    result = runStage({
-      cwd: process.cwd(),
-      stage: cli.runStage,
-      gates: cli.gates || [],
-      baseHead: cli.baseHead,
-      branches: cli.branches || [],
-      maxAttempts: Number.isFinite(cli.maxAttempts) ? cli.maxAttempts : undefined
-    });
-  } else {
-    const initialLog =
-      cli.logPath && fs.existsSync(cli.logPath) ? fs.readFileSync(cli.logPath, "utf8") : "";
-    result = runPostMergeIsolation({
-      cwd: process.cwd(),
-      stage: cli.stage,
-      failedGate: cli.failedGate,
-      baseHead: cli.baseHead,
-      branches: cli.branches || [],
-      initialLog,
-      maxAttempts: Number.isFinite(cli.maxAttempts) ? cli.maxAttempts : undefined
-    });
-  }
-  writeGitHubOutputs(cli.outputPath, result);
-  process.exit(0);
+  (async () => {
+    const cli = parseCliArgs(process.argv.slice(2));
+    let result;
+    if (cli.runStage && cli.parallel) {
+      result = await runStageParallel({
+        cwd: process.cwd(),
+        stage: cli.runStage,
+        gates: cli.gates || [],
+        baseHead: cli.baseHead,
+        branches: cli.branches || [],
+        maxAttempts: Number.isFinite(cli.maxAttempts) ? cli.maxAttempts : undefined
+      });
+    } else if (cli.runStage) {
+      result = runStage({
+        cwd: process.cwd(),
+        stage: cli.runStage,
+        gates: cli.gates || [],
+        baseHead: cli.baseHead,
+        branches: cli.branches || [],
+        maxAttempts: Number.isFinite(cli.maxAttempts) ? cli.maxAttempts : undefined
+      });
+    } else {
+      const initialLog =
+        cli.logPath && fs.existsSync(cli.logPath) ? fs.readFileSync(cli.logPath, "utf8") : "";
+      result = runPostMergeIsolation({
+        cwd: process.cwd(),
+        stage: cli.stage,
+        failedGate: cli.failedGate,
+        baseHead: cli.baseHead,
+        branches: cli.branches || [],
+        initialLog,
+        maxAttempts: Number.isFinite(cli.maxAttempts) ? cli.maxAttempts : undefined
+      });
+    }
+    writeGitHubOutputs(cli.outputPath, result);
+    process.exit(0);
+  })().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
 }
 
 module.exports = {
@@ -552,5 +702,7 @@ module.exports = {
   parseCliArgs,
   parseGateSpec,
   sanitizeGateErrorLines,
-  runStage
+  runCmdAsync,
+  runStage,
+  runStageParallel
 };

@@ -672,7 +672,7 @@ test("Development guide parity passes on clean fixture and rejects each retired 
       name: "stale minute or two publish timing in Quick-Start Guide",
       mutate: (doc) =>
         doc.replace(
-          /waits through a 3-minute quiet debounce window[^\n]*/,
+          /waits through a 1-minute quiet debounce window[^\n]*/,
           "automatically sends the updates to the website. The live site will rebuild and update itself in about a minute or two."
         ),
       expectedSource: ".github/workflows/cms-publish.yml",
@@ -840,11 +840,11 @@ test("Development guide parity passes on clean fixture and rejects each retired 
       expectedToken: "/coupons"
     },
     {
-      name: "removed sleep 180 debounce in .github/workflows/cms-publish.yml",
+      name: "removed sleep 60 debounce in .github/workflows/cms-publish.yml",
       file: ".github/workflows/cms-publish.yml",
-      mutate: (src) => src.replace("sleep 180", "sleep 0"),
+      mutate: (src) => src.replace("sleep 60", "sleep 0"),
       expectedSource: ".github/workflows/cms-publish.yml",
-      expectedToken: "sleep 180"
+      expectedToken: "sleep <seconds>"
     }
   ];
 
@@ -3975,7 +3975,7 @@ test("CMS & README docs parity passes on clean fixture and rejects stale docs an
       file: "README.md",
       mutate: (s) =>
         s.replace(
-          "waits **3 minutes** to batch consecutive saves into a single update, then runs automated checks and publishes the live site in about **5–10 minutes** (or click **Publish Now** in the bottom-right corner to bypass the 3-minute wait and publish right away).",
+          "waits **1 minute** to batch consecutive saves into a single update, then runs automated checks and publishes the live site in about **3–5 minutes** (or click **Publish Now** in the bottom-right corner to bypass the 1-minute wait and publish right away).",
           "rebuilds and reflects your changes in about 1-2 minutes."
         ),
       expectedTokens: ["README.md", ".github/workflows/cms-publish.yml", "1-2 minutes"]
@@ -4084,7 +4084,7 @@ test("CMS & README docs parity passes on clean fixture and rejects stale docs an
     {
       name: "missing sleep debounce in .github/workflows/cms-publish.yml",
       file: ".github/workflows/cms-publish.yml",
-      mutate: (s) => s.replace("sleep 180", "# debounce removed"),
+      mutate: (s) => s.replace("sleep 60", "# debounce removed"),
       expectedToken: ".github/workflows/cms-publish.yml"
     },
     {
