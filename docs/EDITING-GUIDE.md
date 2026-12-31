@@ -25,7 +25,7 @@ Your dashboard is organized into clean, partitioned sections in the left sidebar
    - **Category sales**: Put whole categories on sale at once with percentage discounts (e.g. *15% off Body & Skin*).
    - **Gift bundles**: Create curated gift sets (*Discovery Flight*, *Everyday Armor Kit*) at a price you set.
    - **FAQ**: Update questions and answers on shipping, returns, paying, gift cards, promo codes, ingredients, shelf life, and custom orders.
-2. **Markets & Pop-Ups** — Add upcoming pop-up markets, craft fairs, and Pride events. Upcoming dates display chronologically, and past appearances automatically archive themselves under "Where We've Been."
+2. **Markets & Pop-Ups** — Add upcoming pop-up markets, craft fairs, and Pride events. Upcoming dates display chronologically, and past appearances automatically archive themselves under "Recent Appearances."
 3. **Customer Reviews** — Publish customer reviews and choose which glowing testimonials feature on the homepage carousel.
 
 ### Global Configuration (Sections)
@@ -128,7 +128,7 @@ Some customers will type a condition or a medicine word into the search box —
 "psoriasis", "cure", "pain", "wound salve" — and some will type a bug word,
 "mosquito bites" or "ticks". You do not have to write anything for that, and you
 should not try to. The site already recognises those words. It shows a short
-note above the results that says we make comfort products, not medicines, and
+note above the results that says Y'allternative Living makes comfort products, not medicines, and
 that nothing here is meant to diagnose, treat, cure or prevent anything, and it
 points the customer at the right shelf — dry, rough skin, or wind-down, or after
 a long day, or porch nights and trail days — by name, not by condition and not
@@ -483,8 +483,8 @@ Good to know:
 - Leave the price or the number of tickets blank and the card says "Tickets coming soon" — handy for announcing a night before tickets open.
 - Renaming a workshop is safe, even after tickets have sold: the **Workshop ID** fills itself in the first time you save and never changes, so the count and any shared links carry on.
 - **Moving the date of a workshop that hasn't happened yet** (a postponement) keeps its tickets: the people who bought still have their spots, the count left carries on, and shared links still work. Move it by the end of the night it was meant to happen — from the next day on, a new date counts as a brand-new workshop (below).
-- **Giving a past workshop a new date** — say, reusing last month's Potions & Pour Decisions for next month — starts a fresh workshop: it gets a new Workshop ID when it's published, and its ticket count starts again from **Tickets available**, so check that number is right for the new night. Links people shared to the past night stay with the past night, which stays in "Where We've Been".
-- The day after the workshop it moves itself to "Where We've Been" and ticket sales close.
+- **Giving a past workshop a new date** — say, reusing last month's Potions & Pour Decisions for next month — starts a fresh workshop: it gets a new Workshop ID when it's published, and its ticket count starts again from **Tickets available**, so check that number is right for the new night. Links people shared to the past night stay with the past night, which stays in "Recent Appearances".
+- The day after the workshop it moves itself to "Recent Appearances" and ticket sales close.
 
 #### B. Publishing Customer Reviews (Customer Reviews)
 1. Click **Customer Reviews** in the sidebar.

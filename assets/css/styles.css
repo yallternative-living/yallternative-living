@@ -2642,7 +2642,7 @@ section {
   }
   & p,
   & .lede {
-    max-width: 86ch;
+    max-width: 98ch;
     margin: 0 auto 28px;
     text-align: center;
     text-wrap: balance;
@@ -3685,12 +3685,12 @@ section {
      specificity so it already wins on max-width) so body copy actually
      uses the open space, consistently across every page-hero. */
   & .container > * {
-    max-width: 1120px;
+    max-width: 1240px;
   }
   /* Generous hero lede measure with balanced breaks so inner-page banners
      use their open width cleanly without stub orphans or narrow 3-line stacks. */
   & p:not(.breadcrumb) {
-    max-width: 90ch;
+    max-width: 108ch;
     margin: 14px 0 0;
     font-size: 1.06rem;
     line-height: 1.55;

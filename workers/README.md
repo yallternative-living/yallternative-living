@@ -250,8 +250,12 @@ unnecessary Worker builds.
 
 > **Storefront and checkout now share Cloudflare Workers.** The static
 > storefront (`yallternative-site` in root `wrangler.toml`) serves static
-> assets for free and unlimited requests, deployed locally via `npm run deploy`
-> and automatically for `/admin` saves via `.github/workflows/cms-publish.yml`.
+> assets for free and unlimited requests, deployed automatically from `main`
+> via `.github/workflows/deploy.yml` after `QA checks` passes (deploying
+> `yallternative-checkout` before `yallternative-site` whenever `workers/`
+> changed since live `_version.txt`), automatically for `/admin` saves via
+> `.github/workflows/cms-publish.yml`, and locally via `npm run deploy`
+> (`npm run deploy:worker` to also deploy `workers/`).
 > Netlify is retired and `netlify.toml` has been deleted. If Cloudflare Workers
 > Builds git integration remains enabled for `workers/`, keep step 6 above
 > configured (production branch `main` only, watch path `workers/*`).
@@ -263,15 +267,14 @@ move around), fall back to Option B.
 
 Cloudflare's own best-practices docs are explicit that manual `wrangler
 deploy` from someone's laptop shouldn't be the long-term answer, some
-form of CI/CD should own it. Their most heavily-documented path for that
-is GitHub Actions + the official `wrangler-action` (a third option, not
-written up here since it needs a hand-authored workflow file and a
-Cloudflare API token stored as a GitHub secret, more setup than either
-option above, and overkill for a single small Worker). Workers Builds
-(Option A) is Cloudflare's own answer for "I want CI/CD but don't want
-to write a workflow file", a real, reasonable choice, just not the
-one with the longest track record, which is why Option B leads above
-for this particular file. For isolated test-mode validation, `workers/wrangler.toml`
+form of CI/CD should own it. **`.github/workflows/deploy.yml` now fills that
+role**: after `QA checks` passes on `main`, it deploys `yallternative-checkout`
+whenever `workers/` changed since live `_version.txt` (before deploying
+`yallternative-site`), deploys `yallternative-cms-auth` when `cms-auth/`
+changed, verifies live `_version.txt` / `sw.js` / minified CSS / `/api/health`,
+and pings IndexNow. Keep Option A (Workers Builds) scoped to `main` and
+`workers/*` if left enabled, or use Option B (`npm run deploy:worker`) for
+manual deploys. For isolated test-mode validation, `workers/wrangler.toml`
 also defines a configured `[env.staging]` environment (`yallternative-checkout-staging`,
 deployed manually via `npx wrangler deploy --env staging` with `crons = []` and
 separate Stripe test-mode secrets; see section 7 below).
