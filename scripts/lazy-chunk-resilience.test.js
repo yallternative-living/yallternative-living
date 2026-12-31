@@ -30,6 +30,10 @@ const FIXTURE_CONTENT = JSON.parse(
 );
 
 const UTILS_SRC = fs.readFileSync(path.join(ROOT, "assets/js/storefront-utils.js"), "utf8");
+const EVENT_TIME_UTILS_SRC = fs.readFileSync(
+  path.join(ROOT, "assets/js/event-time-utils.js"),
+  "utf8"
+);
 const CART_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart.js"), "utf8");
 const CART_CHECKOUT_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart-checkout.js"), "utf8");
 const MAIN_SRC = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
@@ -472,6 +476,7 @@ function createBrowserSandbox(opts = {}) {
 
   const ctx = vm.createContext(sandbox);
   vm.runInContext(UTILS_SRC, ctx, { filename: "storefront-utils.js" });
+  vm.runInContext(EVENT_TIME_UTILS_SRC, ctx, { filename: "event-time-utils.js" });
 
   return {
     ctx,

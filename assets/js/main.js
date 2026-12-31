@@ -88,6 +88,20 @@
       : {});
   var classifyWorkshopTicket = workshopUtils.classifyWorkshopTicket;
 
+  var eventTimeUtils =
+    (typeof window !== "undefined" && window.YL_EVENT_TIME_UTILS) ||
+    (typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require("./event-time-utils.js")
+      : {});
+  var labelStartClock = eventTimeUtils.labelStartClock;
+  var labelEndClock = eventTimeUtils.labelEndClock;
+  var getEasternOffsetForDate = eventTimeUtils.getEasternOffsetForDate;
+  var eventStartMs = eventTimeUtils.eventStartMs;
+  var eventEndMs = eventTimeUtils.eventEndMs;
+  var eventIsOver = eventTimeUtils.eventIsOver;
+  var eventDateLabelWithTime = eventTimeUtils.eventDateLabelWithTime;
+  if (typeof window !== "undefined") window.YL_EVENT_OVER = eventIsOver;
+
   var a11y =
     (typeof window !== "undefined" && window.YL_A11y) ||
     (typeof module !== "undefined" && module.exports && typeof require === "function"
@@ -5086,6 +5100,7 @@
       callFetchWithTimeoutJson: callFetchWithTimeoutJson,
       classifyWorkshopTicket: classifyWorkshopTicket,
       escapeRegExp: escapeRegExp,
+      eventDateLabelWithTime: eventDateLabelWithTime,
       eventEndMs: eventEndMs,
       eventIsOver: eventIsOver,
       eventStartMs: eventStartMs,
@@ -5871,165 +5886,8 @@
      -- only as the start of a range. Red team, 2026-10-08 and 2026-10-09.
      No lookbehind: the file still has to parse in older Safari, so group 1
      carries the character before each token instead. */
-  function labelClockMinutes(label) {
-    var text = String(label || "");
-    var TOKEN =
-      /(^|[^\d:])(?:\b(?:12\s*)?(noon|midnight)\b|(\d{1,2})(?::([0-5]\d))?(?!\d)(?:\s*([ap])\.?\s?m(?![a-z])\.?|([ap])(?![a-z]))?)/gi;
-    var SEP = /^\s*(?:-|–|—|\/|to|till?|['’]til|until|thru|through)\s*$/i;
-    var tokens = [];
-    var m;
-    while ((m = TOKEN.exec(text))) {
-      var t = { at: m.index + m[1].length, end: TOKEN.lastIndex, value: null, endValue: null };
-      if (m[2]) {
-        var isNoon = m[2].toLowerCase() === "noon";
-        t.value = isNoon ? 720 : 0;
-        // As the END of a range, midnight closes the day.
-        t.endValue = isNoon ? 720 : 1440;
-        t.kind = "fixed";
-      } else {
-        var h = parseInt(m[3], 10);
-        var min = m[4] ? parseInt(m[4], 10) : 0;
-        var mer = (m[5] || m[6] || "").toLowerCase();
-        if (mer) {
-          if (h < 1 || h > 12) continue;
-          t.value = t.endValue = ((h % 12) + (mer === "p" ? 12 : 0)) * 60 + min;
-          t.kind = "fixed";
-        } else if (m[4]) {
-          if (h > 23) continue;
-          if (h >= 13 || h === 0 || m[3].charAt(0) === "0") {
-            t.value = t.endValue = h * 60 + min;
-            t.kind = "h24";
-          } else {
-            t.kind = "bare";
-          }
-        } else {
-          if (h < 1 || h > 12) continue;
-          t.kind = "hour";
-        }
-        t.h = h;
-        t.min = min;
-      }
-      tokens.push(t);
-    }
-    function borrow(tok, endValue) {
-      var pm = ((tok.h % 12) + 12) * 60 + tok.min;
-      return pm < endValue ? pm : (tok.h % 12) * 60 + tok.min;
-    }
-    // Ranges: a start with no am/pm of its own takes it from the end.
-    for (var i = 0; i + 1 < tokens.length; i++) {
-      var a = tokens[i];
-      var b = tokens[i + 1];
-      if (a.value !== null || b.value === null) continue;
-      if (!SEP.test(text.slice(a.end, b.at))) continue;
-      a.value = b.kind === "h24" ? a.h * 60 + a.min : borrow(a, b.endValue);
-    }
-    // A bare H:MM outside a range borrows from the next time after it.
-    for (var j = tokens.length - 1; j >= 0; j--) {
-      var c = tokens[j];
-      if (c.kind !== "bare" || c.value !== null) continue;
-      var next = null;
-      for (var k = j + 1; k < tokens.length && !next; k++) {
-        if (tokens[k].value !== null) next = tokens[k];
-      }
-      if (!next || next.kind === "h24") c.value = c.h * 60 + c.min;
-      else c.value = borrow(c, next.endValue !== null ? next.endValue : next.value);
-    }
-    var minutes = [];
-    for (var n = 0; n < tokens.length; n++) {
-      if (tokens[n].value !== null) minutes.push(tokens[n].value);
-    }
-    return minutes;
-  }
-
-  function labelStartClock(label) {
-    var mins = labelClockMinutes(label);
-    return mins.length ? { hour: Math.floor(mins[0] / 60), minute: mins[0] % 60 } : null;
-  }
-
-  /* The closing time: the last of two or more times in the label
-     ("10am–4pm"). A label with one time names only the start. */
-  function labelEndClock(label) {
-    var mins = labelClockMinutes(label);
-    if (mins.length < 2) return null;
-    var last = mins[mins.length - 1];
-    return { hour: Math.floor(last / 60), minute: last % 60 };
-  }
-
-  /* When the event's last day closes, in ms, or null when the label gives
-     no closing time (then the whole last day counts, as before). */
-  function eventEndMs(evt) {
-    var clock = labelEndClock(evt && evt.dateLabel);
-    var lastDay = String((evt && (evt.endDate || evt.date)) || "");
-    if (!clock || !/^\d{4}-\d{2}-\d{2}$/.test(lastDay)) return null;
-    return eventStartMs({
-      date: lastDay,
-      dateLabel:
-        String(clock.hour % 12 || 12) +
-        ":" +
-        String(clock.minute).padStart(2, "0") +
-        (clock.hour >= 12 ? "pm" : "am")
-    });
-  }
-
-  function eventIsOver(evt) {
-    var end = eventEndMs(evt);
-    return end !== null && end < Date.now();
-  }
-  if (typeof window !== "undefined") window.YL_EVENT_OVER = eventIsOver;
-
-  /* Resolves the real America/New_York UTC offset ("-04:00" EDT or "-05:00"
-     EST) for a given calendar date, so a market's start time can be
-     serialized as a correct, DST-aware ISO-8601 timestamp regardless of
-     which side of a March/November transition it falls on. Uses noon UTC
-     of that calendar date -- comfortably inside the same Eastern calendar
-     day on either side of midnight, so it can never resolve to the wrong
-     day's offset near a transition. Returns null if Intl can't answer
-     (extremely old engines only; every call site treats null as "omit the
-     offset" rather than guessing). */
-  function getEasternOffsetForDate(dateObj) {
-    try {
-      var parts = new Intl.DateTimeFormat("en-US", {
-        timeZone: "America/New_York",
-        timeZoneName: "shortOffset"
-      }).formatToParts(dateObj);
-      var tzPart = parts.find((p) => {
-        return p.type === "timeZoneName";
-      });
-      var raw = tzPart ? tzPart.value : "";
-      var m = /GMT([+-])(\d{1,2})(?::?(\d{2}))?/.exec(raw);
-      if (!m) return null;
-      return m[1] + m[2].padStart(2, "0") + ":" + (m[3] || "00");
-    } catch {
-      return null;
-    }
-  }
-
-  function eventStartMs(evt) {
-    var date = String(evt.date);
-    var day = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
-    if (!day) return new Date(date).getTime();
-    var hour = 9;
-    var minute = 0;
-    var clock = labelStartClock(evt.dateLabel);
-    if (clock) {
-      hour = clock.hour;
-      minute = clock.minute;
-    }
-    var y = Number(day[1]);
-    var m = Number(day[2]);
-    var d = Number(day[3]);
-    var offset = getEasternOffsetForDate(new Date(Date.UTC(y, m - 1, d, 12)));
-    if (!offset) return new Date(y, m - 1, d, hour, minute, 0).getTime();
-    return new Date(
-      date +
-        "T" +
-        String(hour).padStart(2, "0") +
-        ":" +
-        String(minute).padStart(2, "0") +
-        ":00" +
-        offset
-    ).getTime();
-  }
+  /* Event clock parsing, Eastern DST offsets, and closing cutoffs live in
+     assets/js/event-time-utils.js (loaded above as eventTimeUtils). */
 
   /* ---------- Market countdown ticker (extracted to assets/js/countdown-ticker.js) ---------- */
   var countdownTicker = (function () {

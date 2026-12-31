@@ -92,6 +92,7 @@ const {
 } = require("./lib/site-metadata.js");
 const cmsRules = require("../admin/cms-validation-rules.js");
 const { workshopSellsOnSite } = require("../assets/js/workshop-utils.js");
+const { getEasternOffsetForDate } = require("../assets/js/event-time-utils.js");
 const {
   resolveVariantSalePricing,
   getMatchingVolumeRule
@@ -5671,24 +5672,6 @@ function buildSiteData() {
     const full = match[1].trim();
     const commaIdx = full.indexOf(",");
     return commaIdx > 0 ? full.slice(0, commaIdx).trim() : full;
-  }
-
-  function getEasternOffsetForDate(dateObj) {
-    try {
-      const parts = new Intl.DateTimeFormat("en-US", {
-        timeZone: "America/New_York",
-        timeZoneName: "shortOffset"
-      }).formatToParts(dateObj);
-      const tzPart = parts.find(function (part) {
-        return part.type === "timeZoneName";
-      });
-      const raw = tzPart ? tzPart.value : "";
-      const m = /GMT([+-])(\d{1,2})(?::?(\d{2}))?/.exec(raw);
-      if (!m) return null;
-      return m[1] + m[2].padStart(2, "0") + ":" + (m[3] || "00");
-    } catch {
-      return null;
-    }
   }
 
   function buildEventDateTimeISO(dateStr) {
@@ -11826,6 +11809,7 @@ function renderProductPdpHtml(
     '  <script src="/assets/js/image-manifest.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/site-reviews-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/storefront-utils.js?v=2.0" defer></script>\n' +
+    '  <script src="/assets/js/event-time-utils.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/product-card-utils.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/modules/a11y-focus-live.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/dispatch.js?v=2.0" defer></script>\n' +
@@ -12829,6 +12813,7 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
     '  <script src="/assets/js/events-data.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/image-manifest.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/storefront-utils.js?v=2.0" defer></script>\n' +
+    '  <script src="/assets/js/event-time-utils.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/product-card-utils.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/modules/a11y-focus-live.js?v=2.0" defer></script>\n' +
     '  <script src="/assets/js/dispatch.js?v=2.0" defer></script>\n' +

@@ -1,4 +1,4 @@
-/* global module */
+/* global module, require */
 /**
  * @fileoverview Events & workshops rendering, past-events carousel, ICS export,
  * Event JSON-LD, and market alerts. Loaded only by events.html
@@ -7,6 +7,12 @@
  */
 ((root) => {
   "use strict";
+
+  var eventTimeUtils =
+    (root && root.YL_EVENT_TIME_UTILS) ||
+    (typeof module !== "undefined" && module.exports && typeof require === "function"
+      ? require("./event-time-utils.js")
+      : {});
 
   var makeEventsEngine = (S) => {
     S = S || {};
@@ -20,6 +26,7 @@
       callFetchWithTimeoutJson,
       classifyWorkshopTicket,
       escapeRegExp,
+      eventDateLabelWithTime,
       eventEndMs,
       eventIsOver,
       eventStartMs,
@@ -37,6 +44,7 @@
       waitForFormTurnstile,
       wireReveal
     } = S;
+    eventDateLabelWithTime = eventDateLabelWithTime || eventTimeUtils.eventDateLabelWithTime;
     var publishHelpers = function () {
       if (typeof window !== "undefined") {
         window.YL_EVENT_HELPERS = {
@@ -1223,35 +1231,8 @@
       });
     }
 
-    /* Past events bake the hours into dateLabel ("August 29-30, 2026 - Sat &
-     Sun, 11am-7pm"); the upcoming one did not, so the only event a shopper
-     might actually turn up to was the one that never said what time (live
-     audit L10). The time IS in the data -- ev.date is a full ISO stamp with
-     the event's own UTC offset, which the countdown already reads. Take the
-     clock time from the string literally rather than through Date, so a
-     visitor in another timezone is told the market's local hours and not
-     their own. */
-    function eventStartTimeLabel(isoDate) {
-      var m = /T(\d{2}):(\d{2})/.exec(String(isoDate || ""));
-      if (!m) return "";
-      var hour = parseInt(m[1], 10);
-      var minute = m[2];
-      if (isNaN(hour)) return "";
-      var suffix = hour >= 12 ? "pm" : "am";
-      var display = hour % 12;
-      if (display === 0) display = 12;
-      return display + (minute === "00" ? "" : ":" + minute) + suffix;
-    }
-
-    function eventDateLabelWithTime(ev) {
-      var label = (ev && ev.dateLabel) || "";
-      if (!label) return label;
-      // Already carries hours (every past event does) -- leave it alone.
-      if (/\d\s*(?:am|pm)/i.test(label)) return label;
-      var start = eventStartTimeLabel(ev && ev.date);
-      if (!start) return label;
-      return label + " \u00b7 from " + start;
-    }
+    /* eventStartTimeLabel and eventDateLabelWithTime live in
+       assets/js/event-time-utils.js (passed via S or window.YL_EVENT_TIME_UTILS). */
 
     function resolveEventDetails(ev) {
       var venue = ev && ev.venue ? String(ev.venue).trim() : "";

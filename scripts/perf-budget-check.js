@@ -26,6 +26,7 @@ const ROOT = path.resolve(__dirname, "..");
 const BUDGETS_GZ_KB = {
   "assets/css/styles.css": 22,
   "assets/js/storefront-utils.js": 3.9,
+  "assets/js/event-time-utils.js": 2.1,
   "assets/js/dispatch.js": 2.1,
   "assets/js/main.js": 37,
   "assets/js/cart.js": 16,
