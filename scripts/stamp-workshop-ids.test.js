@@ -448,7 +448,7 @@ async function run() {
     {
       const { DatabaseSync } = require("node:sqlite");
       const { makeD1 } = require("./lib/d1-emulator.js");
-      const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
+      const { applyMigrations, resetSchemaMemo } = await import("../workers/migrations-runner.js");
       const inv = await import("../workers/state/inventory.js");
       resetSchemaMemo();
       inv.resetInventoryMemo();

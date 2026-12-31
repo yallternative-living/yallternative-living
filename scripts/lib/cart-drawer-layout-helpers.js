@@ -2555,6 +2555,60 @@ async function testCompactMobileAndLandscapeChrome(browser, base) {
     );
     await closePageAndContext(page);
   }
+
+  // 3. Mobile & tablet touch-target gap (>= 8px between stacked line controls:
+  //    title link, variant select, quantity buttons, and Save for later, including Spanish).
+  const gapCases = [
+    { w: 320, h: 568, path: "/index.html", label: "320x568" },
+    { w: 360, h: 640, path: "/index.html", label: "360x640" },
+    { w: 640, h: 360, path: "/index.html", label: "640x360" },
+    { w: 768, h: 1024, path: "/index.html", label: "768x1024" },
+    { w: 320, h: 568, path: "/index.html?lang=es", label: "320x568 (es)" }
+  ];
+  for (const gc of gapCases) {
+    const tag = `${gc.label} line control gaps`;
+    const page = await openCatalogueCart(browser, base, gc.w, gc.h, {
+      count: 2,
+      pick: "options",
+      path: gc.path
+    });
+    try {
+      const m = await page.evaluate(() => {
+        const line = document.querySelector("#yl-cart-items .yl-cart-line");
+        if (!line) return { missing: true };
+        const nameLink = line.querySelector("a.yl-cart-name-link");
+        const variantSelect = line.querySelector("select.yl-cart-variant-select");
+        const qtyBtns = Array.from(line.querySelectorAll(".yl-cart-qty-pill button"));
+        const saveBtn = line.querySelector("button.yl-cart-save-btn");
+        if (!nameLink || !variantSelect || qtyBtns.length < 2 || !saveBtn) {
+          return {
+            missing: true,
+            hasName: !!nameLink,
+            hasSelect: !!variantSelect,
+            qtyCount: qtyBtns.length,
+            hasSave: !!saveBtn
+          };
+        }
+        const nr = nameLink.getBoundingClientRect();
+        const sr = variantSelect.getBoundingClientRect();
+        const qrs = qtyBtns.map((b) => b.getBoundingClientRect());
+        const br = saveBtn.getBoundingClientRect();
+        const round1 = (v) => Math.round(v * 10) / 10;
+        return {
+          nameToSelect: round1(sr.top - nr.bottom),
+          selectToQty: round1(Math.min(...qrs.map((r) => r.top - sr.bottom))),
+          qtyToSave: round1(Math.min(...qrs.map((r) => br.top - r.bottom)))
+        };
+      });
+      check(
+        `${tag}: stacked cart line controls maintain >= 8px vertical gap (title->select ${m.nameToSelect}px, select->qty ${m.selectToQty}px, qty->save ${m.qtyToSave}px)`,
+        !m.missing && m.nameToSelect >= 8 && m.selectToQty >= 8 && m.qtyToSave >= 8,
+        JSON.stringify(m)
+      );
+    } finally {
+      await closePageAndContext(page);
+    }
+  }
 }
 
 async function testMobileMilestonePins(browser, base) {
@@ -2564,11 +2618,18 @@ async function testMobileMilestonePins(browser, base) {
     [390, 844],
     [440, 800],
     [500, 800],
-    [600, 800]
+    [600, 800],
+    [768, 1024],
+    [1280, 800],
+    [1440, 900]
   ];
   const locales = [
     { code: "en", path: "/index.html" },
     { code: "es", path: "/index.html?lang=es" }
+  ];
+  const subtotalStates = [
+    { label: "unreached", reached: false },
+    { label: "reached", reached: true }
   ];
 
   for (const locale of locales) {
@@ -2592,7 +2653,9 @@ async function testMobileMilestonePins(browser, base) {
           window.YLCart.render();
         }
       });
-      if (locale.code === "es") {
+
+      const applySpanishLocale = async () => {
+        if (locale.code !== "es") return;
         await page.evaluate(() => {
           if (window.YL_TRANSLATOR && typeof window.YL_TRANSLATOR.translatePage === "function") {
             window.YL_TRANSLATOR.translatePage("es");
@@ -2606,93 +2669,132 @@ async function testMobileMilestonePins(browser, base) {
         await page.evaluate(
           () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
         );
-      }
+      };
 
-      for (let i = 0; i < widths.length; i++) {
-        const [w, h] = widths[i];
-        const tag = `${w}x${h} (${locale.code}) milestones`;
-        if (i > 0) {
-          // Keep isMobile/hasTouch identical across all widths so Chromium never reloads.
-          await page.setViewport({
-            width: w,
-            height: h,
-            deviceScaleFactor: 1,
-            isMobile: true,
-            hasTouch: true
+      await applySpanishLocale();
+
+      let currentViewport = `${firstW}x${firstH}`;
+      for (const state of subtotalStates) {
+        if (state.reached) {
+          await page.evaluate(() => {
+            if (window.YLCart && typeof window.YLCart.addItem === "function") {
+              window.YLCart.addItem({
+                id: "milestone-reached-fixture",
+                name: "Milestone Reached Fixture",
+                price: 65,
+                qty: 1
+              });
+            }
+            if (window.YLCart && typeof window.YLCart.render === "function") {
+              window.YLCart.render();
+            }
           });
+          await applySpanishLocale();
           await page.evaluate(
             () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
           );
         }
-        const m = await page.evaluate(() => {
-          const drawer = document.getElementById("yl-cart-drawer");
-          const container = drawer && drawer.querySelector(".yl-cart-milestones");
-          if (!drawer || !container) return { missing: true };
-          const dr = drawer.getBoundingClientRect();
-          const cr = container.getBoundingClientRect();
-          const pins = Array.from(container.querySelectorAll(".yl-cart-milestone-pin"))
-            .filter((el) => {
-              const style = getComputedStyle(el);
-              const r = el.getBoundingClientRect();
-              return style.display !== "none" && r.width > 0 && r.height > 0;
-            })
-            .map((el) => {
-              const r = el.getBoundingClientRect();
-              return {
-                text: el.textContent.replace(/\s+/g, " ").trim(),
-                left: Math.round(r.left * 10) / 10,
-                right: Math.round(r.right * 10) / 10,
-                top: Math.round(r.top * 10) / 10,
-                bottom: Math.round(r.bottom * 10) / 10
-              };
-            })
-            .sort((a, b) => a.left - b.left);
-          return {
-            lang: document.documentElement.lang || "",
-            drawerLeft: Math.round(dr.left * 10) / 10,
-            drawerRight: Math.round(dr.right * 10) / 10,
-            containerBottom: Math.round(cr.bottom * 10) / 10,
-            pins
-          };
-        });
-        if (m.missing) {
-          check(`${tag}: .yl-cart-milestones container exists`, false);
-          continue;
-        }
-        if (locale.code === "es") {
-          check(`${tag}: page rendered in Spanish locale`, /^es\b/i.test(m.lang), `lang=${m.lang}`);
-        }
-        check(
-          `${tag}: renders at least 2 visible milestone pins`,
-          m.pins.length >= 2,
-          JSON.stringify(m.pins)
-        );
-        const bleed = m.pins.filter((p) => p.bottom > m.containerBottom - 0.5);
-        check(
-          `${tag}: every visible milestone pin stays above .yl-cart-milestones bottom border`,
-          m.pins.length >= 2 && bleed.length === 0,
-          `containerBottom=${m.containerBottom} pins=${JSON.stringify(m.pins)}`
-        );
-        const clippedX = m.pins.filter(
-          (p) => p.left < m.drawerLeft - 0.5 || p.right > m.drawerRight + 0.5
-        );
-        check(
-          `${tag}: every visible milestone pin stays within drawer horizontal bounds`,
-          m.pins.length >= 2 && clippedX.length === 0,
-          `drawer=[${m.drawerLeft}, ${m.drawerRight}] pins=${JSON.stringify(m.pins)}`
-        );
-        const overlaps = [];
-        for (let j = 1; j < m.pins.length; j++) {
-          const gap = Math.round((m.pins[j].left - m.pins[j - 1].right) * 10) / 10;
-          if (gap <= 0) {
-            overlaps.push({ prev: m.pins[j - 1], next: m.pins[j], gap });
+
+        for (let i = 0; i < widths.length; i++) {
+          const [w, h] = widths[i];
+          const vpKey = `${w}x${h}`;
+          const tag = `${w}x${h} (${locale.code}, ${state.label}) milestones`;
+          if (vpKey !== currentViewport) {
+            // Keep isMobile/hasTouch identical across all widths so Chromium never reloads.
+            await page.setViewport({
+              width: w,
+              height: h,
+              deviceScaleFactor: 1,
+              isMobile: true,
+              hasTouch: true
+            });
+            currentViewport = vpKey;
+            await page.evaluate(
+              () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+            );
           }
+          const m = await page.evaluate(() => {
+            const drawer = document.getElementById("yl-cart-drawer");
+            const container = drawer && drawer.querySelector(".yl-cart-milestones");
+            if (!drawer || !container) return { missing: true };
+            const dr = drawer.getBoundingClientRect();
+            const cr = container.getBoundingClientRect();
+            const pins = Array.from(container.querySelectorAll(".yl-cart-milestone-pin"))
+              .filter((el) => {
+                const style = getComputedStyle(el);
+                const r = el.getBoundingClientRect();
+                return style.display !== "none" && r.width > 0 && r.height > 0;
+              })
+              .map((el) => {
+                const r = el.getBoundingClientRect();
+                return {
+                  text: el.textContent.replace(/\s+/g, " ").trim(),
+                  reached: el.classList.contains("is-reached"),
+                  left: Math.round(r.left * 10) / 10,
+                  right: Math.round(r.right * 10) / 10,
+                  top: Math.round(r.top * 10) / 10,
+                  bottom: Math.round(r.bottom * 10) / 10
+                };
+              })
+              .sort((a, b) => a.left - b.left);
+            return {
+              lang: document.documentElement.lang || "",
+              drawerLeft: Math.round(dr.left * 10) / 10,
+              drawerRight: Math.round(dr.right * 10) / 10,
+              containerBottom: Math.round(cr.bottom * 10) / 10,
+              pins
+            };
+          });
+          if (m.missing) {
+            check(`${tag}: .yl-cart-milestones container exists`, false);
+            continue;
+          }
+          if (locale.code === "es") {
+            check(
+              `${tag}: page rendered in Spanish locale`,
+              /^es\b/i.test(m.lang),
+              `lang=${m.lang}`
+            );
+          }
+          check(
+            `${tag}: renders at least 2 visible milestone pins`,
+            m.pins.length >= 2,
+            JSON.stringify(m.pins)
+          );
+          if (state.reached) {
+            check(
+              `${tag}: all visible milestone pins are marked .is-reached at $60+ subtotal`,
+              m.pins.length >= 2 && m.pins.every((p) => p.reached),
+              JSON.stringify(m.pins)
+            );
+          }
+          const bleed = m.pins.filter((p) => p.bottom > m.containerBottom - 0.5);
+          check(
+            `${tag}: every visible milestone pin stays above .yl-cart-milestones bottom border`,
+            m.pins.length >= 2 && bleed.length === 0,
+            `containerBottom=${m.containerBottom} pins=${JSON.stringify(m.pins)}`
+          );
+          const clippedX = m.pins.filter(
+            (p) => p.left < m.drawerLeft - 0.5 || p.right > m.drawerRight + 0.5
+          );
+          check(
+            `${tag}: every visible milestone pin stays within drawer horizontal bounds`,
+            m.pins.length >= 2 && clippedX.length === 0,
+            `drawer=[${m.drawerLeft}, ${m.drawerRight}] pins=${JSON.stringify(m.pins)}`
+          );
+          const overlaps = [];
+          for (let j = 1; j < m.pins.length; j++) {
+            const gap = Math.round((m.pins[j].left - m.pins[j - 1].right) * 10) / 10;
+            if (gap <= 0) {
+              overlaps.push({ prev: m.pins[j - 1], next: m.pins[j], gap });
+            }
+          }
+          check(
+            `${tag}: adjacent milestone pins have positive horizontal clearance without overlap`,
+            m.pins.length >= 2 && overlaps.length === 0,
+            JSON.stringify({ pins: m.pins, overlaps })
+          );
         }
-        check(
-          `${tag}: adjacent milestone pins have positive horizontal clearance without overlap`,
-          m.pins.length >= 2 && overlaps.length === 0,
-          JSON.stringify({ pins: m.pins, overlaps })
-        );
       }
     } finally {
       await closePageAndContext(page);

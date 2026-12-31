@@ -49,7 +49,7 @@ async function test(name, fn) {
   const { deliveryKindOf, deliveryKindOfPaymentIntent, parseWorkshopIds } =
     await import("../workers/state/stripe-orders.js");
   const { normalizeDelivery } = await import("../workers/state/orders.js");
-  const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
+  const { applyMigrations, resetSchemaMemo } = await import("../workers/migrations-runner.js");
   const { buyerOrderConfirmationEmail, workshopGoogleCalendarUrl } =
     await import("../workers/routes/stripe-webhook.js");
   const { workshopReminderEmail } = await import("../workers/routes/workshop-reminders.js");

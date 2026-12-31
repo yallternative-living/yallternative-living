@@ -299,7 +299,7 @@ const noCtx = { waitUntil: () => {} };
 async function testRetentionState() {
   console.log("\n1. retention.js (D1: signals, queue, suppression, birthdays)");
   const mod = await import("../workers/state/retention.js");
-  const { applyMigrations, resetSchemaMemo } = await import("../workers/state/migrations.js");
+  const { applyMigrations, resetSchemaMemo } = await import("../workers/migrations-runner.js");
   resetSchemaMemo();
   const db = makeD1(new DatabaseSync(":memory:"));
   await applyMigrations(db);
