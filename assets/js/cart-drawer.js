@@ -29,7 +29,27 @@
     tr
   } = utils;
   var a11y = root.YL_A11y || cjsReq("./modules/a11y-focus-live.js");
+  var drawerA11y = () => root.YL_A11yDrawer || cjsReq("./modules/a11y-drawer.js");
   var dispatch = root.YL_DISPATCH || cjsReq("./dispatch.js") || {};
+
+  var promoCodePromptFor = (s) =>
+    (isStr(s?.promoCodePrompt) ? s.promoCodePrompt.trim() : "") || "Add promo code";
+
+  var renderGiftOptionRow = (id, name, chk, title, desc, price) =>
+    `<label class="yl-gift-opt" for="${id}"><input type="checkbox" id="${id}" name="${name}"${chk ? " checked" : ""}><span>${price ? `<span><b>${title}</b><em>${price}</em></span>` : `<b>${title}</b>`}${desc ? `<small>${desc}</small>` : ""}</span></label>`;
+
+  var giftRecipientHtml = (email, key, idx, lbl, err) => {
+    var v = String(email || "").trim(),
+      e = escapeHtml,
+      c = "yl-cart-deliver",
+      id = "yl-r-" + idx;
+    return (
+      `<div class="yl-cart-recipient-edit${err ? " is-invalid" : ""}"><label class="${c}-label" for="${id}">${e(lbl)}</label>` +
+      `<div class="${c}-row"><input type="email" id="${id}" class="${c}-input" data-cart-action="recipient-email" data-key="${e(key)}" value="${e(v)}" autocomplete="email"${err ? ` aria-invalid="true" aria-describedby="${id}e"` : ""}></div>` +
+      (err ? `<p class="${c}-alert" id="${id}e" role="alert">${e(err)}</p>` : "") +
+      "</div>"
+    );
+  };
 
   var GIFT_CARD_ID = "yallternative-gift-card";
   var GIFT_CARD_THROTTLED = "Too many attempts, try again in a minute.";
@@ -138,6 +158,39 @@
     );
   };
 
+  /* Generate a shareable link that encodes the current cart state. */
+  var generateShareCartUrl = (items, norm) => {
+    if (!items || !items.length) return "";
+    var compact = items
+      .map((it) => {
+        var parts = [it.id, it.qty];
+        /* Gift-set choices ride in the third field behind a "~" marker, as
+           "~productId=Label|productId=Label". Each half is percent-encoded so
+           a label containing a separator (or the marker itself) survives the
+           round trip -- parseSharedCartParam decodes and then re-validates
+           every pair against the catalog. */
+        var bundleChoices = norm ? norm(it.bundleVariants) : it.bundleVariants || null;
+        // A box names everything in it, picked scent or not.
+        if (bundleChoices || it.boxProductIds) {
+          parts.push(
+            "~" +
+              (it.boxProductIds || Object.keys(bundleChoices))
+                .map((pid) => {
+                  var label = (bundleChoices && bundleChoices[pid]) || "";
+                  return encodeURIComponent(pid) + "=" + encodeURIComponent(label);
+                })
+                .join("|")
+          );
+        } else if (it.variantLabel) {
+          parts.push(it.variantLabel);
+        }
+        return parts.join(":");
+      })
+      .join(",");
+    var origin = root.location?.origin || "";
+    return (origin ? origin : "") + "/shop.html?cart=" + encodeURIComponent(compact);
+  };
+
   var create = (ctx) => {
     var {
       state,
@@ -203,7 +256,8 @@
       syncCartExpressCheckout,
       setExpressCtx,
       setExpressTotalDue,
-      shareCart,
+      track,
+      totalCount,
       loadModule,
       getOrdersSessionToken,
       onLoyaltySession,
@@ -273,7 +327,7 @@
        in main.js caught up. `toggle` stays wired as the fallback
        (handleDrawerClosed() is idempotent), and it is still how an open is
        noticed. */
-      a11y?.bindPopoverDrawer?.(drawer, handleDrawerOpened, handleDrawerClosed);
+      drawerA11y()?.bindPopoverDrawer?.(drawer, handleDrawerOpened, handleDrawerClosed);
 
       /* Delegated from the DRAWER, not from .yl-cart-items. The undo button
        lives in the footer (`.yl-cart-foot`), so an items-only listener never
@@ -381,9 +435,10 @@
     var focusQuietly = (el) => !!a11y?.focusQuietly?.(el);
     var restoreFooterFocus = (sel) => focusQuietly(footQuery(sel));
 
-    var lineControl = (key, action) => a11y?.findActionControl?.(itemsEl, key, action) || null;
+    var lineControl = (key, action) =>
+      drawerA11y()?.findActionControl?.(itemsEl, key, action) || null;
     var restoreLineFocus = (key, action) =>
-      !!a11y?.restoreActionFocus?.(itemsEl, key, action, {
+      !!drawerA11y()?.restoreActionFocus?.(itemsEl, key, action, {
         variant: ["variant", "inc", "dec", "remove"],
         "deliver-date": ["deliver-date", "deliver-now", "remove"],
         "recipient-email": ["recipient-email", "deliver-date", "remove"],
@@ -410,8 +465,12 @@
      its words after the fact, and Spanish runs longer (193px measured, 217px
      real, so focused controls sat 11px under it). Watch the footer and
      re-measure whenever its box changes. */
-    var dockSync = a11y?.createDockHeightSync?.(0.6);
-    var syncDockHeight = () => dockSync?.(drawer, footQuery(".yl-cart-foot-dock"));
+    var dockSync;
+    var syncDockHeight = () =>
+      (dockSync = dockSync || drawerA11y()?.createDockHeightSync?.(0.6))?.(
+        drawer,
+        footQuery(".yl-cart-foot-dock")
+      );
 
     /* render() rebuilds the footer with innerHTML, and the element that
      scrolls -- `.yl-cart-foot-scroll` -- is one of the nodes it replaces, so
@@ -444,7 +503,7 @@
      attempt succeeds; this re-attempts on the next frame anyway, because a
      focus() whose result is never checked is exactly how that shipped. */
     var focusDrawer = (attemptsLeft) => {
-      a11y?.focusWithRetry?.(
+      drawerA11y()?.focusWithRetry?.(
         drawer?.querySelector?.(".yl-cart-close"),
         () => drawerIsOpen && !!drawer,
         attemptsLeft,
@@ -511,7 +570,7 @@
      160+, Firefox and Safari, where scrollbar-gutter: stable stops reserving
      space once overflow becomes hidden). Where there was no scrollbar (phones,
      overlay scrollbars, short pages) nothing is reserved. */
-    var markScrollGutter = () => a11y?.markScrollGutter?.(root, drawerIsOpen);
+    var markScrollGutter = () => drawerA11y()?.markScrollGutter?.(root, drawerIsOpen);
 
     var postOpenRafToken = 0;
     var pendingStockRefresh = false;
@@ -553,7 +612,7 @@
       var p = a11y?.pickOpener?.(opener || h?.opener, drawer) || h?.opener;
       if (p && h?.dialog?.contains?.(p)) p = h.opener || null;
       drawerOpener = p || drawerOpener;
-      a11y?.showPopoverOrAttr?.(drawer);
+      drawerA11y()?.showPopoverOrAttr?.(drawer);
       handleDrawerOpened(deferNonCritical);
       if (deferNonCritical) {
         var runToken = ++postOpenRafToken;
@@ -569,7 +628,7 @@
 
     var closeDrawer = () => {
       if (!drawer) return;
-      a11y?.hidePopoverOrAttr?.(drawer);
+      drawerA11y()?.hidePopoverOrAttr?.(drawer);
       handleDrawerClosed();
     };
 
@@ -631,9 +690,10 @@
      must leave the field, its text and the caret where they were: the rest
      of a gift note went nowhere (live audit 2026-12-11). */
     var render = (opts) => {
-      var cap = a11y && a11y.captureFocus && footEl ? a11y.captureFocus(footEl) : null;
+      var da = drawerA11y();
+      var cap = da && da.captureFocus && footEl ? da.captureFocus(footEl) : null;
       renderDrawer(opts);
-      if (cap && a11y.restoreFocus) a11y.restoreFocus(cap, { root: footEl });
+      if (cap && a11y && a11y.restoreFocus) a11y.restoreFocus(cap, { root: footEl });
     };
 
     var appliedBannerHTML = (wrapCls, icon, code, balCls, bal, note, btnCls, attrs, aria, rm) => {
@@ -744,7 +804,7 @@
       ensureDrawer();
       var savedFootScroll =
         drawerIsOpen && footEl
-          ? a11y?.captureScroll?.([footQuery(".yl-cart-foot-scroll"), footEl, drawer])
+          ? drawerA11y()?.captureScroll?.([footQuery(".yl-cart-foot-scroll"), footEl, drawer])
           : null;
       if (seasonalNoticeEl) {
         var seasonalCfg = siteConf().seasonalNotice;
@@ -901,7 +961,7 @@
               ? `<span class="yl-cart-recipient${it.id === GIFT_CARD_ID ? " sr-only" : ""}">${escapeHtml(tr("tpl.cartRecipient", { email: it.giftRecipientEmail }, "For: " + it.giftRecipientEmail))}</span>`
               : "") +
             (it.id === GIFT_CARD_ID
-              ? utils.giftRecipientHtml(
+              ? giftRecipientHtml(
                   it.giftRecipientEmail,
                   key,
                   idx,
@@ -1597,7 +1657,7 @@
       var giftOrderHTML = "";
       var gwCfg = giftWrapConfig();
       if (enableGiftOrders && hasPhysical) {
-        var giftOpt = utils.renderGiftOptionRow;
+        var giftOpt = renderGiftOptionRow;
         giftOrderHTML =
           '<div class="yl-cart-giftorder-wrap' +
           (state.isGiftOrder ? " is-active" : "") +
@@ -1877,7 +1937,10 @@
           "</div>";
       }
       if (drawerIsOpen && footEl && savedFootScroll) {
-        a11y?.restoreScroll?.([footQuery(".yl-cart-foot-scroll"), footEl, drawer], savedFootScroll);
+        drawerA11y()?.restoreScroll?.(
+          [footQuery(".yl-cart-foot-scroll"), footEl, drawer],
+          savedFootScroll
+        );
       }
       if (!deferDockSync) syncDockHeight();
       setExpressCtx({ footEl: footEl, hasPhysical: hasPhysical, totalDue: estimatedTotal });
@@ -2044,6 +2107,38 @@
           save();
         });
       }
+
+      var shareCart = () => {
+        var url = generateShareCartUrl(state.items, normalizeBundleVariants);
+        /* Fired here, on the click, rather than in the clipboard .then below:
+           the link is produced either way -- when navigator.clipboard is
+           missing (any insecure context, some webviews) the fallback prompt()
+           shows the shopper the same URL to copy by hand. The item count only;
+           the share URL encodes the cart contents and is not reported. */
+        if (track) {
+          track("Cart Shared", {
+            itemCount: totalCount ? totalCount(state.items) : 0
+          });
+        }
+        if (navigator.clipboard?.writeText) {
+          navigator.clipboard
+            .writeText(url)
+            .catch(() => {
+              prompt("Copy your cart share link:", url);
+            })
+            .then(() => {
+              state.shareCartNotice = "Link Copied to Clipboard!";
+              render();
+              announce("Cart share link copied to clipboard");
+              setTimeout(() => {
+                state.shareCartNotice = "";
+                render();
+              }, 3000);
+            });
+        } else {
+          prompt("Copy your cart share link:", url);
+        }
+      };
 
       var shareBtn = footQuery(".yl-cart-share-btn");
       if (shareBtn) shareBtn.addEventListener("click", shareCart);
@@ -2393,11 +2488,7 @@
     };
 
     var promoSectionHTML = (siteCfg, promoDiscount, codeFormHTML) => {
-      var prompt = utils.promoCodePromptFor
-        ? utils.promoCodePromptFor(siteCfg)
-        : isStr(siteCfg.promoCodePrompt) && siteCfg.promoCodePrompt.trim()
-          ? siteCfg.promoCodePrompt.trim()
-          : "Add promo code";
+      var prompt = promoCodePromptFor(siteCfg);
       var tagIcon = cartSvg("tag", 14);
       var promo = state.appliedPromo;
       var staged = !promo ? pendingPromo() : "";
@@ -2552,8 +2643,12 @@
 
   root.YL_CART_DRAWER = {
     create,
+    generateShareCartUrl,
     promoCopy,
-    promoGiftCardPurchaseNotice
+    promoGiftCardPurchaseNotice,
+    promoCodePromptFor,
+    renderGiftOptionRow,
+    giftRecipientHtml
   };
   if (typeof module !== "undefined" && module.exports) module.exports = root.YL_CART_DRAWER;
 })(typeof window !== "undefined" ? window : this);

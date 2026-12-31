@@ -59,39 +59,19 @@ import { cancelPaymentIntent } from "../routes/stripe.js";
 export const RESERVATION_TTL_MS = 24 * 60 * 60 * 1000;
 
 export const GIFT_CARD_SCHEMA = [
-  `CREATE TABLE IF NOT EXISTS card (
-     code             TEXT    PRIMARY KEY,
-     initial_cents    INTEGER NOT NULL CHECK (initial_cents > 0),
-     balance_cents    INTEGER NOT NULL CHECK (balance_cents >= 0),
-     recipient_email  TEXT,
-     source           TEXT,
-     stripe_promo_id  TEXT,
-     issued_at        INTEGER NOT NULL
-   )`,
-  `CREATE TABLE IF NOT EXISTS reservations (
-     session_id     TEXT    PRIMARY KEY,
-     reservation_id TEXT    NOT NULL UNIQUE,
-     cents          INTEGER NOT NULL CHECK (cents > 0),
-     state          TEXT    NOT NULL CHECK (state IN ('active','committed','released','expired')),
-     created_at     INTEGER NOT NULL,
-     expires_at     INTEGER NOT NULL,
-     resolved_at    INTEGER
-   )`,
+  "CREATE TABLE IF NOT EXISTS card ( code TEXT PRIMARY KEY, initial_cents INTEGER NOT NULL " +
+    "CHECK (initial_cents > 0), balance_cents INTEGER NOT NULL CHECK (balance_cents >= 0), " +
+    "recipient_email TEXT, source TEXT, stripe_promo_id TEXT, issued_at INTEGER NOT NULL )",
+  "CREATE TABLE IF NOT EXISTS reservations ( session_id TEXT PRIMARY KEY, reservation_id TEXT " +
+    "NOT NULL UNIQUE, cents INTEGER NOT NULL CHECK (cents > 0), state TEXT NOT NULL CHECK " +
+    "(state IN ('active','committed','released','expired')), created_at INTEGER NOT NULL, " +
+    "expires_at INTEGER NOT NULL, resolved_at INTEGER )",
   `CREATE INDEX IF NOT EXISTS reservations_active ON reservations (state, expires_at)`,
-  `CREATE TABLE IF NOT EXISTS restores (
-     charge_id  TEXT    PRIMARY KEY,
-     cents      INTEGER NOT NULL,
-     created_at INTEGER NOT NULL
-   )`,
-  `CREATE TABLE IF NOT EXISTS ledger (
-     id            INTEGER PRIMARY KEY AUTOINCREMENT,
-     created_at    INTEGER NOT NULL,
-     kind          TEXT    NOT NULL,
-     delta_cents   INTEGER NOT NULL,
-     balance_after INTEGER NOT NULL,
-     reason        TEXT,
-     external_id   TEXT
-   )`,
+  "CREATE TABLE IF NOT EXISTS restores ( charge_id TEXT PRIMARY KEY, cents INTEGER NOT NULL, " +
+    "created_at INTEGER NOT NULL )",
+  "CREATE TABLE IF NOT EXISTS ledger ( id INTEGER PRIMARY KEY AUTOINCREMENT, created_at " +
+    "INTEGER NOT NULL, kind TEXT NOT NULL, delta_cents INTEGER NOT NULL, balance_after INTEGER " +
+    "NOT NULL, reason TEXT, external_id TEXT )",
   `CREATE INDEX IF NOT EXISTS ledger_external ON ledger (external_id)`
 ];
 
@@ -284,9 +264,8 @@ export class GiftCardLedger {
     const now = Date.now();
     this.ctx.storage.transactionSync(() => {
       this.sql.exec(
-        `INSERT INTO card
-           (code, initial_cents, balance_cents, recipient_email, source, stripe_promo_id, issued_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        "INSERT INTO card (code, initial_cents, balance_cents, recipient_email, source, " +
+          "stripe_promo_id, issued_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
         code,
         initialCents,
         initialCents,
@@ -368,8 +347,7 @@ export class GiftCardLedger {
       // Conditional debit: the WHERE clause is the real guard. Combined with the
       // CHECK constraint on balance_cents there is no path to a negative balance.
       const write = this.sql.exec(
-        `UPDATE card SET balance_cents = balance_cents - ?
-          WHERE code = ? AND balance_cents >= ?`,
+        "UPDATE card SET balance_cents = balance_cents - ? WHERE code = ? AND balance_cents >= ?",
         cents,
         card.code,
         cents
@@ -379,16 +357,10 @@ export class GiftCardLedger {
       }
 
       this.sql.exec(
-        `INSERT INTO reservations
-           (session_id, reservation_id, cents, state, created_at, expires_at)
-         VALUES (?, ?, ?, 'active', ?, ?)
-         ON CONFLICT(session_id) DO UPDATE SET
-           reservation_id = excluded.reservation_id,
-           cents          = excluded.cents,
-           state          = 'active',
-           created_at     = excluded.created_at,
-           expires_at     = excluded.expires_at,
-           resolved_at    = NULL`,
+        "INSERT INTO reservations (session_id, reservation_id, cents, state, created_at, " +
+          "expires_at) VALUES (?, ?, ?, 'active', ?, ?) ON CONFLICT(session_id) DO UPDATE SET " +
+          "reservation_id = excluded.reservation_id, cents = excluded.cents, state = 'active', " +
+          "created_at = excluded.created_at, expires_at = excluded.expires_at, resolved_at = NULL",
         sessionId,
         reservationId,
         cents,
@@ -793,10 +765,8 @@ export class GiftCardLedger {
     if (!card) return { issued: false, balanceCents: 0, pendingCents: 0, spentCents: 0 };
     const sums = this.sql
       .exec(
-        `SELECT
-           COALESCE(SUM(CASE WHEN state = 'active'    THEN cents END), 0) AS pending,
-           COALESCE(SUM(CASE WHEN state = 'committed' THEN cents END), 0) AS spent
-         FROM reservations`
+        "SELECT COALESCE(SUM(CASE WHEN state = 'active' THEN cents END), 0) AS pending, " +
+          "COALESCE(SUM(CASE WHEN state = 'committed' THEN cents END), 0) AS spent FROM reservations"
       )
       .toArray()[0];
     const restored = this.sql
@@ -822,8 +792,8 @@ export class GiftCardLedger {
 
   #appendSync(now, kind, delta, balanceAfter, reason, externalId) {
     this.sql.exec(
-      `INSERT INTO ledger (created_at, kind, delta_cents, balance_after, reason, external_id)
-       VALUES (?, ?, ?, ?, ?, ?)`,
+      "INSERT INTO ledger (created_at, kind, delta_cents, balance_after, reason, external_id) " +
+        "VALUES (?, ?, ?, ?, ?, ?)",
       now,
       kind,
       delta,

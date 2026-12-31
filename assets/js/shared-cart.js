@@ -226,6 +226,79 @@
     return parseSharedCartParam;
   };
 
+  sharedCart.restore = (search, ctx) => {
+    var params = new URLSearchParams(search);
+    var isRecovery = params.get("recovery") === "1";
+    var isReplenish = params.get("replenish") === "1";
+    var isSys = isRecovery || isReplenish;
+    var cartParam = params.get("cart");
+    if (!cartParam || (!isSys && ctx.siteConf().enableShareCart === false)) return false;
+    var items = ctx.parseSharedCartParam(cartParam, ctx.getCatalog());
+    if (!items) return false;
+    var strip = () =>
+      ctx.stripQueryParams(
+        params,
+        ["cart"].concat(isRecovery ? ["recovery"] : [], isReplenish ? ["replenish"] : [])
+      );
+    ctx.track("Shared Cart Opened", { itemCount: items.length });
+    var lostCount = items.lost || 0;
+    var recovery = null;
+    if (lostCount) {
+      var h = ctx.tr(
+        isReplenish ? "tpl.cartReplenishLost" : "tpl.cartShareLost",
+        { count: lostCount },
+        "Items in this link we couldn't add (" +
+          (isReplenish ? "unavailable" : "sold out, or a gift card") +
+          "): " +
+          lostCount +
+          "."
+      );
+      var recItems = (isArr(items.lostDetails) ? items.lostDetails : [])
+        .filter((d) => d?.name)
+        .map((d) => ({
+          l: d.requestedVariant ? d.name + " (" + d.requestedVariant + ")" : d.name,
+          u:
+            d.id && ctx.catalogEntry(d.id)
+              ? "/products/" + encodeURIComponent(ctx.catalogEntry(d.id).id) + ".html"
+              : ""
+        }));
+      var names = recItems.map((x) => x.l).join(", ");
+      recovery = { h, i: recItems, s: names ? h + " " + names : h };
+    }
+    var st = ctx.state;
+    if (!items.length) {
+      if (isSys) strip();
+      if (recovery) {
+        st.recoveryNotice = recovery;
+        ctx.openDrawer();
+        ctx.render();
+        ctx.announce(recovery.s);
+      }
+      return false;
+    }
+    if (isSys && st.items.length) {
+      var keys = new Set(items.map(ctx.lineKey));
+      st.items = st.items.filter((x) => !keys.has(ctx.lineKey(x)));
+    }
+    items.forEach((it) => {
+      st.items = ctx.addToList(st.items, it);
+    });
+    ctx.save();
+    if (recovery) st.recoveryNotice = recovery;
+    strip();
+    ctx.openDrawer();
+    var n = items.length;
+    ctx.announce(
+      ctx.tr(
+        n === 1 ? "tpl.sharedCartLoadedOne" : "tpl.sharedCartLoadedOther",
+        { count: n },
+        "Shared cart loaded with " + n + " item" + (n === 1 ? "" : "s") + "!"
+      ) + (recovery ? " " + recovery.s : "")
+    );
+    ctx.applyPendingPromo();
+    return true;
+  };
+
   root.YL_SHARED_CART = sharedCart;
   if (typeof module !== "undefined" && module.exports) module.exports = sharedCart;
 })(typeof window !== "undefined" ? window : this);

@@ -70,106 +70,6 @@
     return true;
   }
 
-  function escapeSelectorValue(value) {
-    var str = String(value == null ? "" : value);
-    if (typeof CSS !== "undefined" && CSS && typeof CSS.escape === "function") {
-      return CSS.escape(str);
-    }
-    return str.replace(/([!"#$%&'()*+,./:;<=>?@[\\\]^`{|}~\s])/g, "\\$1");
-  }
-
-  function escapeAttrValue(value) {
-    return String(value == null ? "" : value)
-      .replace(/\\/g, "\\\\")
-      .replace(/"/g, '\\"');
-  }
-
-  function buildSelector(el) {
-    if (!el || el.nodeType !== 1) return "";
-    if (el.id) return "#" + escapeSelectorValue(el.id);
-
-    var tag = el.tagName ? el.tagName.toLowerCase() : "";
-    if (typeof el.getAttribute === "function") {
-      var cartAction = el.getAttribute("data-cart-action");
-      var cartKey = el.getAttribute("data-key");
-      if (cartAction && cartKey) {
-        return (
-          '[data-cart-action="' +
-          escapeAttrValue(cartAction) +
-          '"][data-key="' +
-          escapeAttrValue(cartKey) +
-          '"]'
-        );
-      }
-      var gcCode = el.getAttribute("data-gc-code");
-      if (gcCode) {
-        return '[data-gc-code="' + escapeAttrValue(gcCode) + '"]';
-      }
-      var compareRemove = el.getAttribute("data-compare-remove");
-      if (compareRemove) {
-        return '[data-compare-remove="' + escapeAttrValue(compareRemove) + '"]';
-      }
-      var name = el.getAttribute("name");
-      if (name && tag) {
-        return tag + '[name="' + escapeAttrValue(name) + '"]';
-      }
-    }
-
-    if (typeof el.className === "string" && el.className.trim()) {
-      var classes = el.className
-        .trim()
-        .split(/\s+/)
-        .filter(Boolean)
-        .map(function (c) {
-          return "." + escapeSelectorValue(c);
-        })
-        .join("");
-      if (classes) return (tag || "") + classes;
-    }
-
-    return tag;
-  }
-
-  function captureFocus(container) {
-    if (typeof document === "undefined") return null;
-    var active = document.activeElement;
-    if (!active || active === document.body || active === document.documentElement) {
-      return null;
-    }
-    if (container && typeof container.contains === "function" && !container.contains(active)) {
-      return null;
-    }
-    var tagName = active.tagName ? active.tagName.toLowerCase() : "";
-    var type = typeof active.type === "string" ? active.type.toLowerCase() : "";
-    var isTextInput =
-      tagName === "textarea" ||
-      (tagName === "input" && /^(text|email|search|tel|url|password)$/.test(type));
-
-    var selectionStart = null;
-    var selectionEnd = null;
-    if (isTextInput) {
-      try {
-        selectionStart = typeof active.selectionStart === "number" ? active.selectionStart : null;
-        selectionEnd = typeof active.selectionEnd === "number" ? active.selectionEnd : null;
-      } catch {
-        selectionStart = null;
-        selectionEnd = null;
-      }
-    }
-
-    return {
-      element: active,
-      id: active.id || "",
-      selector: buildSelector(active),
-      tagName: tagName,
-      type: type,
-      isTextInput: isTextInput,
-      value: isTextInput ? active.value : undefined,
-      selectionStart: selectionStart,
-      selectionEnd: selectionEnd
-    };
-  }
-
   function resolveCandidate(candidate, queryRoot) {
     if (!candidate) return null;
     if (typeof candidate === "string") {
@@ -375,157 +275,6 @@
     return true;
   }
 
-  function normalizeElementList(target) {
-    if (!target) return [];
-    if (typeof target.getAttribute === "function" && typeof target.setAttribute === "function") {
-      return [target];
-    }
-    if (Array.isArray(target)) return target;
-    if (typeof target.length === "number" && typeof target !== "string") {
-      return Array.from(target);
-    }
-    return [];
-  }
-
-  function resolveIdToken(errorId) {
-    if (typeof errorId === "string") return errorId.trim();
-    if (errorId && typeof errorId === "object" && typeof errorId.id === "string") {
-      return errorId.id.trim();
-    }
-    return "";
-  }
-
-  function setFieldError(target, errorId, options) {
-    var opts = options && typeof options === "object" ? options : {};
-    var elements = normalizeElementList(target);
-    var idToken = resolveIdToken(errorId);
-    var updated = false;
-
-    for (var i = 0; i < elements.length; i++) {
-      var el = elements[i];
-      if (!el || typeof el.setAttribute !== "function") continue;
-      el.setAttribute("aria-invalid", "true");
-      if (idToken) {
-        var existing =
-          typeof el.getAttribute === "function" ? el.getAttribute("aria-describedby") || "" : "";
-        var tokens = existing
-          .trim()
-          .split(/\s+/)
-          .filter(function (token) {
-            return token && token !== idToken;
-          });
-        tokens.unshift(idToken);
-        el.setAttribute("aria-describedby", tokens.join(" "));
-      }
-      updated = true;
-    }
-
-    if (opts.focus && elements.length) {
-      focusFallback(elements, {
-        root: opts.root,
-        allowProgrammatic: !!opts.allowProgrammatic
-      });
-    }
-    return updated;
-  }
-
-  function clearFieldError(target, errorId) {
-    var elements = normalizeElementList(target);
-    var idToken = resolveIdToken(errorId);
-    var updated = false;
-
-    for (var i = 0; i < elements.length; i++) {
-      var el = elements[i];
-      if (!el || typeof el.removeAttribute !== "function") continue;
-      el.removeAttribute("aria-invalid");
-      if (idToken && typeof el.getAttribute === "function") {
-        var existing = el.getAttribute("aria-describedby") || "";
-        if (existing.trim()) {
-          var remaining = existing
-            .trim()
-            .split(/\s+/)
-            .filter(function (token) {
-              return token && token !== idToken;
-            });
-          if (remaining.length) {
-            if (typeof el.setAttribute === "function") {
-              el.setAttribute("aria-describedby", remaining.join(" "));
-            }
-          } else {
-            el.removeAttribute("aria-describedby");
-          }
-        }
-      }
-      updated = true;
-    }
-
-    return updated;
-  }
-
-  function handleListRemoval(options) {
-    var opts = options && typeof options === "object" ? options : {};
-    var listRoot =
-      opts.listRoot || opts.root || (typeof document !== "undefined" ? document : null);
-    var items = [];
-    if (Array.isArray(opts.items)) {
-      items = opts.items;
-    } else if (
-      opts.items &&
-      typeof opts.items.length === "number" &&
-      typeof opts.items !== "string"
-    ) {
-      items = Array.from(opts.items);
-    } else if (opts.itemSelector && listRoot && typeof listRoot.querySelectorAll === "function") {
-      items = Array.from(listRoot.querySelectorAll(opts.itemSelector));
-    }
-
-    var removedIndex = typeof opts.removedIndex === "number" ? opts.removedIndex : 0;
-    var candidates = [];
-    if (items.length > 0) {
-      if (removedIndex >= 0 && removedIndex < items.length) {
-        candidates.push(items[removedIndex]);
-      }
-      if (removedIndex - 1 >= 0 && removedIndex - 1 < items.length) {
-        candidates.push(items[removedIndex - 1]);
-      }
-      var lastItem = items[items.length - 1];
-      if (lastItem && candidates.indexOf(lastItem) === -1) {
-        candidates.push(lastItem);
-      }
-      if (items[0] && candidates.indexOf(items[0]) === -1) {
-        candidates.push(items[0]);
-      }
-    }
-
-    if (opts.fallback) {
-      if (Array.isArray(opts.fallback)) {
-        candidates = candidates.concat(opts.fallback);
-      } else {
-        candidates.push(opts.fallback);
-      }
-    }
-
-    var focused = focusFallback(candidates, {
-      root: opts.root || listRoot || (typeof document !== "undefined" ? document : null),
-      allowProgrammatic: !!opts.allowProgrammatic
-    });
-
-    var region = opts.liveRegion || null;
-    if (!region && opts.liveRegionOptions) {
-      region = ensureLiveRegion(opts.liveRegionOptions);
-    }
-    var announced = false;
-    if (region && opts.message != null && String(opts.message).trim() !== "") {
-      announced = updateLiveRegion(region, String(opts.message));
-    }
-
-    return {
-      focused: focused,
-      announced: announced,
-      liveRegion: region
-    };
-  }
-
   function scheduleRepeatWrite(fn) {
     if (typeof requestAnimationFrame === "function") {
       var rafId = requestAnimationFrame(fn);
@@ -579,32 +328,6 @@
       region.textContent = next;
     }
     return region;
-  }
-
-  function trapTabFocus(e, container) {
-    if (!e || e.key !== "Tab" || !container || typeof container.querySelectorAll !== "function") {
-      return false;
-    }
-    var focusables = Array.from(
-      container.querySelectorAll(
-        'button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
-      )
-    ).filter(isFocusable);
-    if (!focusables.length) return false;
-    var first = focusables[0];
-    var last = focusables[focusables.length - 1];
-    if (e.shiftKey) {
-      if (document.activeElement === first) {
-        e.preventDefault();
-        last.focus();
-        return true;
-      }
-    } else if (document.activeElement === last) {
-      e.preventDefault();
-      first.focus();
-      return true;
-    }
-    return false;
   }
 
   function hasManagedInertAttr(el) {
@@ -797,19 +520,6 @@
     return true;
   }
 
-  function focusWithRetry(target, isOpen, attemptsLeft, schedule) {
-    if (!isOpen() || !target || typeof target.focus !== "function") return;
-    if (typeof document !== "undefined" && document.activeElement === target) return;
-    focusQuietly(target);
-    if (typeof document !== "undefined" && document.activeElement === target) return;
-    var left = typeof attemptsLeft === "number" ? attemptsLeft : 2;
-    if (left > 0 && typeof schedule === "function") {
-      schedule(function () {
-        focusWithRetry(target, isOpen, left - 1, schedule);
-      });
-    }
-  }
-
   function focusIsIn(selector) {
     var active = typeof document !== "undefined" ? document.activeElement : null;
     if (!active || active === document.body) return true;
@@ -837,19 +547,6 @@
     }
   }
 
-  function captureScroll(els) {
-    return els.map(function (el) {
-      return typeof el?.scrollTop === "number" ? el.scrollTop : 0;
-    });
-  }
-
-  function restoreScroll(els, saved) {
-    if (!saved) return;
-    els.forEach(function (el, i) {
-      if (el && saved[i]) el.scrollTop = saved[i];
-    });
-  }
-
   function createResizeWatcher(cb) {
     var obs = null;
     var tracked = [];
@@ -863,137 +560,6 @@
         tracked[i] = next || null;
       });
     };
-  }
-
-  function markScrollGutter(win, isLocked) {
-    if (typeof document === "undefined") return;
-    var html = !isLocked ? document.documentElement : null;
-    if (!html || !html.setAttribute) return;
-    var w = win || (typeof window !== "undefined" ? window : null);
-    var innerW = w ? w.innerWidth : 0;
-    var clientW = html.clientWidth;
-    var gutter = innerW > 0 && clientW > 0 ? innerW - clientW : 0;
-    var hasAttr =
-      typeof html.hasAttribute === "function" ? html.hasAttribute("data-yl-scroll-gutter") : true;
-    if (gutter > 0) {
-      var val = gutter + "px";
-      if (!hasAttr) html.setAttribute("data-yl-scroll-gutter", "");
-      if (
-        typeof html.style?.getPropertyValue !== "function" ||
-        html.style.getPropertyValue("--yl-scroll-gutter") !== val
-      ) {
-        html.style?.setProperty?.("--yl-scroll-gutter", val);
-      }
-    } else if (hasAttr) {
-      html.removeAttribute?.("data-yl-scroll-gutter");
-      html.style?.removeProperty?.("--yl-scroll-gutter");
-    }
-  }
-
-  function showPopoverOrAttr(el) {
-    if (!el) return;
-    try {
-      if (el.showPopover) el.showPopover();
-      else el.setAttribute("data-open", "true");
-    } catch {
-      el.setAttribute("data-open", "true");
-    }
-  }
-
-  function hidePopoverOrAttr(el) {
-    if (!el) return;
-    try {
-      if (el.hidePopover) el.hidePopover();
-      else el.removeAttribute("data-open");
-    } catch {
-      el.removeAttribute("data-open");
-    }
-  }
-
-  function bindPopoverDrawer(drawer, onOpen, onClose) {
-    if (!drawer || typeof drawer.addEventListener !== "function") return;
-    drawer.addEventListener("beforetoggle", function (e) {
-      if (e && e.newState === "closed" && onClose) onClose();
-    });
-    drawer.addEventListener("toggle", function (e) {
-      var next = e && e.newState;
-      if (next === "open" && onOpen) onOpen();
-      else if (next === "closed" && onClose) onClose();
-    });
-    drawer.addEventListener("keydown", function (e) {
-      if (e.key === "Escape" && onClose) onClose();
-      else if (e.key === "Tab") trapTabFocus(e, drawer);
-    });
-  }
-
-  function findActionControl(container, key, action) {
-    var nodes = container?.querySelectorAll?.("[data-cart-action]") || [];
-    for (var i = 0; i < nodes.length; i++) {
-      var n = nodes[i];
-      if (n?.getAttribute?.("data-key") === key && n.getAttribute("data-cart-action") === action) {
-        return n;
-      }
-    }
-    return null;
-  }
-
-  function restoreActionFocus(container, key, action, orders) {
-    var list = (orders && orders[action]) || ["remove", "inc", "dec"];
-    for (var i = 0; i < list.length; i++) {
-      var el = findActionControl(container, key, list[i]);
-      if (isFocusable(el)) return focusQuietly(el);
-    }
-    return false;
-  }
-
-  function createDockHeightSync(maxShare) {
-    var share = typeof maxShare === "number" ? maxShare : 0.6;
-    var activeDrawer = null;
-    var activeDock = null;
-    var lastDrawer = null;
-    var lastH = null;
-    var lastTall = null;
-    var watch = createResizeWatcher(function () {
-      sync(activeDrawer, activeDock);
-    });
-    function sync(drawer, dock) {
-      activeDrawer = drawer;
-      activeDock = dock;
-      if (!drawer?.style?.setProperty || !dock) return;
-      watch([drawer, dock]);
-      var h = dock.offsetHeight || 0;
-      var drawerH = drawer.clientHeight || 0;
-      var tall = h > 0 && drawerH > 0 && h > drawerH * share;
-      if (drawer !== lastDrawer) {
-        lastDrawer = drawer;
-        lastH = null;
-        lastTall = null;
-      }
-      if (h !== lastH) {
-        if (h > 0) {
-          drawer.style.setProperty("--yl-cart-dock-h", h + "px");
-        } else if (
-          lastH !== null ||
-          typeof drawer.style.getPropertyValue !== "function" ||
-          drawer.style.getPropertyValue("--yl-cart-dock-h")
-        ) {
-          drawer.style.removeProperty("--yl-cart-dock-h");
-        }
-        lastH = h;
-      }
-      if (tall !== lastTall) {
-        if (
-          tall ||
-          lastTall !== null ||
-          typeof drawer.hasAttribute !== "function" ||
-          drawer.hasAttribute("data-yl-dock-tall")
-        ) {
-          drawer.toggleAttribute?.("data-yl-dock-tall", tall);
-        }
-        lastTall = tall;
-      }
-    }
-    return sync;
   }
 
   function isDialogTabStop(el) {
@@ -1102,37 +668,21 @@
   var api = {
     focusQuietly: focusQuietly,
     isFocusable: isFocusable,
-    trapTabFocus: trapTabFocus,
     setSiblingsInert: setSiblingsInert,
     pickOpener: pickOpener,
     restoreOpener: restoreOpener,
     hasOtherModalDialog: hasOtherModalDialog,
     handoffModalDialog: handoffModalDialog,
     flashInlineConfirm: flashInlineConfirm,
-    focusWithRetry: focusWithRetry,
     focusIsIn: focusIsIn,
     prefersReducedMotion: prefersReducedMotion,
     scrollIntoViewRespectingMotion: scrollIntoViewRespectingMotion,
-    captureScroll: captureScroll,
-    restoreScroll: restoreScroll,
     createResizeWatcher: createResizeWatcher,
-    markScrollGutter: markScrollGutter,
-    showPopoverOrAttr: showPopoverOrAttr,
-    hidePopoverOrAttr: hidePopoverOrAttr,
-    bindPopoverDrawer: bindPopoverDrawer,
-    findActionControl: findActionControl,
-    restoreActionFocus: restoreActionFocus,
-    createDockHeightSync: createDockHeightSync,
     trapDialogTabFocus: trapDialogTabFocus,
-    buildSelector: buildSelector,
-    captureFocus: captureFocus,
     restoreFocus: restoreFocus,
     focusFallback: focusFallback,
     ensureLiveRegion: ensureLiveRegion,
     updateLiveRegion: updateLiveRegion,
-    setFieldError: setFieldError,
-    clearFieldError: clearFieldError,
-    handleListRemoval: handleListRemoval,
     announce: announce
   };
 

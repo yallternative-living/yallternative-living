@@ -151,9 +151,8 @@ export async function recordOrder(db, args, now = Date.now()) {
   const emailHash = await hashEmail(email);
   const res = await db
     .prepare(
-      `INSERT OR IGNORE INTO order_signals
-         (order_id, email, email_hash, product_ids, categories, placed_at)
-       VALUES (?, ?, ?, ?, ?, ?)`
+      "INSERT OR IGNORE INTO order_signals (order_id, email, email_hash, product_ids, categories, " +
+        "placed_at) VALUES (?, ?, ?, ?, ?, ?)"
     )
     .bind(orderId, email, emailHash, joinList(params.productIds), joinList(params.categories), now)
     .run();
@@ -193,11 +192,7 @@ export async function reorderedProductIdsAfter(db, email, orderId, placedAt) {
   const since = Number.isFinite(Number(placedAt)) ? Math.round(Number(placedAt)) : 0;
   const res = await db
     .prepare(
-      `SELECT product_ids
-         FROM order_signals
-        WHERE email = ?
-          AND order_id != ?
-          AND placed_at >= ?`
+      "SELECT product_ids FROM order_signals WHERE email = ? AND order_id != ? AND placed_at >= ?"
     )
     .bind(key, String(orderId || ""), since)
     .all();
@@ -235,9 +230,8 @@ export async function enqueueEmail(db, args, now = Date.now()) {
   if (!Number.isFinite(sendAfter)) throw new TypeError("retention: sendAfter must be a number.");
   const res = await db
     .prepare(
-      `INSERT OR IGNORE INTO email_queue
-         (id, kind, email, payload, send_after, status, attempts, created_at)
-       VALUES (?, ?, ?, ?, ?, 'pending', 0, ?)`
+      "INSERT OR IGNORE INTO email_queue (id, kind, email, payload, send_after, status, attempts, " +
+        "created_at) VALUES (?, ?, ?, ?, ?, 'pending', 0, ?)"
     )
     .bind(id, params.kind, email, JSON.stringify(params.payload || {}), Math.round(sendAfter), now)
     .run();
@@ -278,11 +272,8 @@ export async function dueEmails(db, now = Date.now(), limit = 25) {
   const cap = Math.min(Math.max(Number(limit) || 25, 1), 100);
   const res = await db
     .prepare(
-      `SELECT id, kind, email, payload, send_after, attempts
-         FROM email_queue
-        WHERE status = 'pending' AND send_after <= ?
-        ORDER BY send_after ASC
-        LIMIT ?`
+      "SELECT id, kind, email, payload, send_after, attempts FROM email_queue WHERE status = " +
+        "'pending' AND send_after <= ? ORDER BY send_after ASC LIMIT ?"
     )
     .bind(Math.round(now), cap)
     .all();
@@ -322,11 +313,8 @@ export async function markEmailSkipped(db, id, now = Date.now()) {
 export async function markEmailFailed(db, id, now = Date.now()) {
   await db
     .prepare(
-      `UPDATE email_queue
-          SET attempts = attempts + 1,
-              status = CASE WHEN attempts + 1 >= ? THEN 'failed' ELSE 'pending' END,
-              sent_at = ?
-        WHERE id = ?`
+      "UPDATE email_queue SET attempts = attempts + 1, status = CASE WHEN attempts + 1 >= ? THEN " +
+        "'failed' ELSE 'pending' END, sent_at = ? WHERE id = ?"
     )
     .bind(MAX_SEND_ATTEMPTS, now, String(id))
     .run();
@@ -384,9 +372,9 @@ export async function suppressEmail(db, email, reason = "unsubscribe", now = Dat
   for (const k of keys) {
     const res = await db
       .prepare(
-        `INSERT INTO email_suppression (email, reason, created_at) VALUES (?, ?, ?)
-           ON CONFLICT(email) DO UPDATE SET reason = 'bounce'
-           WHERE excluded.reason = 'bounce' AND email_suppression.reason IS NOT 'bounce'`
+        "INSERT INTO email_suppression (email, reason, created_at) VALUES (?, ?, ?) ON " +
+          "CONFLICT(email) DO UPDATE SET reason = 'bounce' WHERE excluded.reason = 'bounce' AND " +
+          "email_suppression.reason IS NOT 'bounce'"
       )
       .bind(k, why, now)
       .run();
@@ -545,11 +533,9 @@ export async function setEmailPreferences(db, email, preferences, now = Date.now
     for (const topic of EMAIL_TOPICS) {
       await db
         .prepare(
-          `INSERT INTO email_topic_preferences (email, topic, subscribed, updated_at)
-           VALUES (?, ?, ?, ?)
-           ON CONFLICT(email, topic) DO UPDATE SET
-             subscribed = excluded.subscribed,
-             updated_at = excluded.updated_at`
+          "INSERT INTO email_topic_preferences (email, topic, subscribed, updated_at) VALUES (?, ?, " +
+            "?, ?) ON CONFLICT(email, topic) DO UPDATE SET subscribed = excluded.subscribed, updated_at " +
+            "= excluded.updated_at"
         )
         .bind(k, topic, topics[topic] ? 1 : 0, Math.round(now))
         .run();
@@ -590,11 +576,9 @@ export async function enableEmailTopic(db, email, topic, now = Date.now(), optio
   for (const k of emailLookupKeys(key)) {
     await db
       .prepare(
-        `INSERT INTO email_topic_preferences (email, topic, subscribed, updated_at)
-         VALUES (?, ?, 1, ?)
-         ON CONFLICT(email, topic) DO UPDATE SET
-           subscribed = 1,
-           updated_at = excluded.updated_at`
+        "INSERT INTO email_topic_preferences (email, topic, subscribed, updated_at) VALUES (?, ?, " +
+          "1, ?) ON CONFLICT(email, topic) DO UPDATE SET subscribed = 1, updated_at = " +
+          "excluded.updated_at"
       )
       .bind(k, topic, Math.round(now))
       .run();
@@ -737,9 +721,9 @@ export async function updateBirthday(db, args, now = Date.now()) {
   const monthDay = normalizeMonthDay(params.monthDay);
   await db
     .prepare(
-      `INSERT INTO birthday_club (email, month_day, consent_at, source) VALUES (?, ?, ?, ?)
-         ON CONFLICT(email) DO UPDATE SET month_day = excluded.month_day,
-                                          consent_at = excluded.consent_at`
+      "INSERT INTO birthday_club (email, month_day, consent_at, source) VALUES (?, ?, ?, ?) ON " +
+        "CONFLICT(email) DO UPDATE SET month_day = excluded.month_day, consent_at = " +
+        "excluded.consent_at"
     )
     .bind(email, monthDay, now, String(params.source || "confirmed-change").slice(0, 32))
     .run();
@@ -752,16 +736,9 @@ export async function birthdaysOn(db, monthDay, limit = 500, now = Date.now()) {
   const cap = Math.min(Math.max(Number(limit) || 500, 1), 500);
   const res = await db
     .prepare(
-      `SELECT b.email, b.month_day
-         FROM birthday_club b
-        WHERE b.month_day = ?
-          AND NOT EXISTS (
-            SELECT 1 FROM email_queue q
-             WHERE q.kind = 'birthday'
-               AND q.email = b.email
-               AND q.created_at >= ?
-          )
-        LIMIT ?`
+      "SELECT b.email, b.month_day FROM birthday_club b WHERE b.month_day = ? AND NOT EXISTS ( " +
+        "SELECT 1 FROM email_queue q WHERE q.kind = 'birthday' AND q.email = b.email AND " +
+        "q.created_at >= ? ) LIMIT ?"
     )
     .bind(key, now - 300 * 86400 * 1000, cap)
     .all();
@@ -782,8 +759,8 @@ export async function saveWelcomeCode(db, args, now = Date.now()) {
   const email = normalizeEmail(params.email);
   const res = await db
     .prepare(
-      `INSERT OR IGNORE INTO welcome_codes (email, code, promo_id, expires_at, created_at)
-       VALUES (?, ?, ?, ?, ?)`
+      "INSERT OR IGNORE INTO welcome_codes (email, code, promo_id, expires_at, created_at) VALUES " +
+        "(?, ?, ?, ?, ?)"
     )
     .bind(
       email,

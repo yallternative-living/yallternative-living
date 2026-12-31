@@ -382,7 +382,7 @@ function makeFakeElement(id) {
     path.join(ROOT, "assets/js/wishlist-drawer.js"),
     "utf8"
   );
-  const cartSrc = fs.readFileSync(path.join(ROOT, "assets/js/cart.js"), "utf8");
+  const sharedCartSrc = fs.readFileSync(path.join(ROOT, "assets/js/shared-cart.js"), "utf8");
   const promoBannerSrc = fs.readFileSync(path.join(ROOT, "assets/js/promo-banner.js"), "utf8");
   const apothecaryQuizSrc = fs.readFileSync(
     path.join(ROOT, "assets/js/apothecary-quiz.js"),
@@ -400,10 +400,10 @@ function makeFakeElement(id) {
     "pdp-engine.js routes ritual CTA labels through tr()"
   );
   assert(
-    cartSrc.includes('"tpl.sharedCartLoadedOne"') &&
+    sharedCartSrc.includes('"tpl.sharedCartLoadedOne"') &&
       promoBannerSrc.includes('"tpl.promoSaved"') &&
       promoBannerSrc.includes('"tpl.promoAppliedSimple"'),
-    "cart.js and promo-banner.js route shared-cart and promo notices through tr()"
+    "shared-cart.js and promo-banner.js route shared-cart and promo notices through tr()"
   );
   assert(
     apothecaryQuizSrc.includes("i18nVarsAttr({ picks: selectedLabels })"),

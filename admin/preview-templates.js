@@ -4023,7 +4023,8 @@
   }
 
   function resolveSitePromoPrompt(site) {
-    return sharedUtils.promoCodePromptFor(site);
+    var raw = site && typeof site.promoCodePrompt === "string" ? site.promoCodePrompt.trim() : "";
+    return raw || "Add promo code";
   }
 
   function resolveUsageGuideSchedule(site) {

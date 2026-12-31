@@ -334,10 +334,10 @@ export async function runReactionExport(env, ctx, now = Date.now()) {
       () =>
         db
           .prepare(
-            `SELECT ${EXPORT_COLUMNS.join(", ")} FROM adverse_events
-              WHERE created_at >= ? AND created_at < ?
-              ORDER BY created_at
-              LIMIT ${MAX_EXPORT_ROWS}`
+            "SELECT " +
+              EXPORT_COLUMNS.join(", ") +
+              " FROM adverse_events WHERE created_at >= ? AND created_at < ? ORDER BY created_at LIMIT " +
+              MAX_EXPORT_ROWS
           )
           .bind(start, end)
           .all(),

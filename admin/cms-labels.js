@@ -138,7 +138,15 @@
       "Paste your backup access key below to sign in to the shop editor.",
     "Since Editorial Workflow is enabled, it must also have read/write access to pull requests.":
       "Only use this backup option if Sign In with GitHub is unavailable.",
-    "You can generate a token on the": "Need a backup key? Create one on your"
+    "You can generate a token on the": "Need a backup key? Create one on your",
+    "All Assets": "All Photos & Media",
+    "Global Assets": "Global Photos & Media",
+    "Upload New Assets": "Upload New Photos & Media",
+    "Delete Selected Assets": "Delete Selected Photos & Media",
+    "Create Entry or Assets": "Create Entry or Photos & Media",
+    "Show Assets": "Show Photos & Media",
+    "All Assets Asset Folder": "All Photos & Media Folder",
+    "Global Assets Asset Folder": "Global Photos & Media Folder"
   };
 
   var NAV_JARGON_REPLACEMENTS = {
@@ -154,7 +162,11 @@
       : (!options || options.allowNav !== false) && Object.hasOwn(NAV_JARGON_REPLACEMENTS, clean)
         ? NAV_JARGON_REPLACEMENTS
         : null;
-    return map ? rawText.replace(clean, map[clean]) : rawText;
+    if (!map) return rawText;
+    var replaced = rawText.replace(clean, map[clean]);
+    return replaced !== rawText
+      ? replaced
+      : rawText.replace(ISOLATE, "").replace(clean, map[clean]);
   }
 
   /**
@@ -551,6 +563,75 @@
     return dismissed;
   }
 
+  function isDecorativeIconElement(node) {
+    if (!node || node.nodeType !== 1) return false;
+    if (typeof node.getAttribute === "function" && node.getAttribute("aria-hidden") === "true") {
+      return true;
+    }
+    if (
+      node.classList &&
+      typeof node.classList.contains === "function" &&
+      node.classList.contains("material-symbols-outlined")
+    ) {
+      return true;
+    }
+    if (
+      typeof node.className === "string" &&
+      /\bmaterial-symbols-outlined\b/.test(node.className)
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  function collectVisibleControlText(node, parts) {
+    if (!node) return;
+    if (node.firstChild) {
+      for (var child = node.firstChild; child; child = child.nextSibling) {
+        if (child.nodeType === 3) {
+          if (child.textContent) parts.push(child.textContent);
+        } else if (child.nodeType === 1 && !isDecorativeIconElement(child)) {
+          collectVisibleControlText(child, parts);
+        }
+      }
+      return;
+    }
+    if (node.childNodes && node.childNodes.length) {
+      for (var i = 0; i < node.childNodes.length; i++) {
+        var c = node.childNodes[i];
+        if (c.nodeType === 3) {
+          if (c.textContent) parts.push(c.textContent);
+        } else if (c.nodeType === 1 && !isDecorativeIconElement(c)) {
+          collectVisibleControlText(c, parts);
+        }
+      }
+      return;
+    }
+    if (node.textContent) parts.push(node.textContent);
+  }
+
+  function extractVisibleControlText(el) {
+    if (!el) return "";
+    if (!el.firstChild && !(el.childNodes && el.childNodes.length)) {
+      return (el.textContent || "").replace(ISOLATE, "").replace(/\s+/g, " ").trim();
+    }
+    var parts = [];
+    collectVisibleControlText(el, parts);
+    return parts.join(" ").replace(ISOLATE, "").replace(/\s+/g, " ").trim();
+  }
+
+  function resolveCreateNewEntryLabel(hash) {
+    var h =
+      typeof hash === "string"
+        ? hash
+        : typeof location !== "undefined" && location && typeof location.hash === "string"
+          ? location.hash
+          : "";
+    if (/^#\/collections\/products(?:\/|$)/.test(h)) return "New Product";
+    if (/^#\/collections\/journal(?:\/|$)/.test(h)) return "New Post";
+    return null;
+  }
+
   function resolveTooltipForLabel(rawLabel, enabled) {
     if (rawLabel === "Shop & Pages") {
       return enabled === true
@@ -567,28 +648,56 @@
       options && typeof options.journalEnabled === "boolean"
         ? options.journalEnabled
         : journalEnabled;
+    var activeHash =
+      options && typeof options.hash === "string"
+        ? options.hash
+        : typeof location !== "undefined" && location && typeof location.hash === "string"
+          ? location.hash
+          : "";
     var controls = scope.querySelectorAll(
-      'button, a[role="tab"], [role="menuitem"], [role="button"], [role="tab"]'
+      'button, a[role="tab"], [role="menuitem"], [role="menuitemcheckbox"], [role="button"], [role="tab"]'
     );
     var applied = 0;
     for (var i = 0; i < controls.length; i++) {
       var el = controls[i];
       if (el.id === "fulfillment-toggle" || el.id === "publish-now-btn") continue;
-      var rawLabel = (el.getAttribute("aria-label") || el.textContent || "")
+      var ariaLabel = (
+        typeof el.getAttribute === "function" ? el.getAttribute("aria-label") || "" : ""
+      )
         .replace(ISOLATE, "")
         .replace(/\s+/g, " ")
         .trim();
-      if (!rawLabel || !Object.prototype.hasOwnProperty.call(TOOLTIP_BY_LABEL, rawLabel)) continue;
+      var visibleLabel = extractVisibleControlText(el);
+      var rawLabel = "";
+      if (ariaLabel === "Create New Entry") {
+        var resolvedNewLabel = resolveCreateNewEntryLabel(activeHash);
+        if (resolvedNewLabel && Object.hasOwn(TOOLTIP_BY_LABEL, resolvedNewLabel)) {
+          rawLabel = resolvedNewLabel;
+        }
+      } else if (ariaLabel && Object.hasOwn(TOOLTIP_BY_LABEL, ariaLabel)) {
+        rawLabel = ariaLabel;
+      }
+      if (!rawLabel && visibleLabel && Object.hasOwn(TOOLTIP_BY_LABEL, visibleLabel)) {
+        rawLabel = visibleLabel;
+      }
+      if (!rawLabel) continue;
       var tip = resolveTooltipForLabel(rawLabel, enabled);
-      var existing = el.getAttribute("title");
+      var existing = typeof el.getAttribute === "function" ? el.getAttribute("title") : null;
+      var existingClean = existing ? existing.replace(ISOLATE, "").trim() : "";
       var isManagedShopAndPagesTip =
         rawLabel === "Shop & Pages" &&
         (existing === SHOP_AND_PAGES_TOOLTIP_WITH_JOURNAL ||
           existing === SHOP_AND_PAGES_TOOLTIP_WITHOUT_JOURNAL);
+      var isManagedCreateNewEntryTip =
+        ariaLabel === "Create New Entry" &&
+        (existing === TOOLTIP_BY_LABEL["New Product"] || existing === TOOLTIP_BY_LABEL["New Post"]);
       if (
         !existing ||
-        existing.replace(ISOLATE, "").trim() === rawLabel ||
-        isManagedShopAndPagesTip
+        existingClean === rawLabel ||
+        (ariaLabel && existingClean === ariaLabel) ||
+        (visibleLabel && existingClean === visibleLabel) ||
+        isManagedShopAndPagesTip ||
+        isManagedCreateNewEntryTip
       ) {
         if (existing !== tip) {
           el.setAttribute("title", tip);
@@ -1056,21 +1165,33 @@
   function renameJargon() {
     if (typeof document === "undefined") return;
     var targets = document.querySelectorAll(
-      'button, [role="menuitem"], [role="button"], dialog, [role="alertdialog"], [role="dialog"], dialog p, dialog div, [role="alertdialog"] p, [role="alertdialog"] div, [role="alertdialog"] a, [role="dialog"] p, [role="dialog"] div, label, header, h1, h2, h3, [id$="-error"], [role="alert"], span.label, span.truncated-text'
+      'button, [role="menu"], [role="menuitem"], [role="menuitem"] .label, [role="button"], dialog, [role="alertdialog"], [role="dialog"], dialog p, dialog div, [role="alertdialog"] p, [role="alertdialog"] div, [role="alertdialog"] a, [role="dialog"] p, [role="dialog"] div, label, nav, header, h1, h2, h3, h1 bdi, h2 bdi, h3 bdi, section p > bdi, main[aria-label], [role="grid"][aria-label], [id$="-error"], [role="alert"], span.label, span.truncated-text'
     );
     for (var i = 0; i < targets.length; i++) {
       var el = targets[i];
-      var isNavChrome = Boolean(el.closest && el.closest('nav, [role="toolbar"], header, h1, h2'));
+      if (el.closest && el.closest('input, textarea, [contenteditable="true"], [role="textbox"]')) {
+        continue;
+      }
+      var tag = el.tagName ? el.tagName.toUpperCase() : "";
+      var role = typeof el.getAttribute === "function" ? el.getAttribute("role") : null;
+      var isAriaOnlyContainer = tag === "MAIN" || role === "grid";
+      var isNavChrome = Boolean(
+        el.closest &&
+        el.closest('nav, [role="toolbar"], [role="menu"], [role="menuitem"], header, h1, h2')
+      );
       var opts = { allowNav: isNavChrome };
-      for (var n = el.firstChild; n; n = n.nextSibling) {
-        if (n.nodeType === 3 && n.textContent) {
-          var updated = replaceJargonInText(n.textContent, opts);
-          if (updated !== n.textContent) n.textContent = updated;
+      if (!isAriaOnlyContainer) {
+        for (var n = el.firstChild; n; n = n.nextSibling) {
+          if (n.nodeType === 3 && n.textContent) {
+            var updated = replaceJargonInText(n.textContent, opts);
+            if (updated !== n.textContent) n.textContent = updated;
+          }
         }
       }
       var aria = el.getAttribute("aria-label");
       if (aria) {
-        var updatedAria = replaceJargonInText(aria, opts);
+        var ariaOpts = role === "grid" ? { allowNav: true } : opts;
+        var updatedAria = replaceJargonInText(aria, ariaOpts);
         if (updatedAria !== aria) el.setAttribute("aria-label", updatedAria);
       }
       var title = el.getAttribute("title");
@@ -4665,6 +4786,79 @@
     }
   }
 
+  function rewriteFilesBreadcrumbTextNode(node) {
+    if (!node) return false;
+    if (node.firstChild) {
+      for (var n = node.firstChild; n; n = n.nextSibling) {
+        if (n.nodeType === 3 && /Files/.test(n.textContent)) {
+          var next = n.textContent.replace(/^(⁨?)Files(⁩?)/, "$1" + GROUP_LABEL + "$2");
+          if (next !== n.textContent) n.textContent = next;
+          return true;
+        }
+        if (n.nodeType === 1 && rewriteFilesBreadcrumbTextNode(n)) {
+          return true;
+        }
+      }
+      return false;
+    }
+    if (node.childNodes && node.childNodes.length) {
+      for (var i = 0; i < node.childNodes.length; i++) {
+        var c = node.childNodes[i];
+        if (c.nodeType === 3 && /Files/.test(c.textContent)) {
+          var nextChild = c.textContent.replace(/^(⁨?)Files(⁩?)/, "$1" + GROUP_LABEL + "$2");
+          if (nextChild !== c.textContent) c.textContent = nextChild;
+          return true;
+        }
+        if (c.nodeType === 1 && rewriteFilesBreadcrumbTextNode(c)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  function rewriteSingletonBreadcrumbs(root) {
+    var scope = root || (typeof document !== "undefined" ? document : null);
+    if (!scope || typeof scope.querySelectorAll !== "function") return;
+    var spans = scope.querySelectorAll("span.truncated-text");
+    for (var i = 0; i < spans.length; i++) {
+      var span = spans[i];
+      var text = (span.textContent || "").replace(ISOLATE, "").trim();
+      if (
+        text === "Files" &&
+        span.parentElement &&
+        span.parentElement.classList &&
+        span.parentElement.classList.contains("label")
+      ) {
+        setText(span, GROUP_LABEL);
+      } else if (/^(Creating|Editing) Files$/.test(text) && span.closest && span.closest("h2")) {
+        var label = currentSingletonLabel();
+        if (label) setText(span, text.replace("Files", label));
+      } else if (/^Files › /.test(text) && span.closest && span.closest("h2")) {
+        /* The editor breadcrumb is one string, "Files › 6. ⚙️ Site Settings"
+           (with Sveltia's isolate marks or <bdi> wrappers around each part):
+           same group name as the sidebar heading, so the same rename, leading
+           word only, mutating the existing text node in place. */
+        rewriteFilesBreadcrumbTextNode(span);
+      }
+    }
+    var headings = scope.querySelectorAll("h2");
+    for (var j = 0; j < headings.length; j++) {
+      var h2 = headings[j];
+      var h2Text = (h2.textContent || "").replace(ISOLATE, "").trim();
+      if (h2Text === "Files") {
+        var singletonLabel = currentSingletonLabel();
+        var replacement = singletonLabel || GROUP_LABEL;
+        var bdi = h2.firstChild;
+        if (bdi && bdi.nodeType === 1 && bdi.firstChild && bdi.firstChild.nodeType === 3) {
+          if (bdi.firstChild.textContent !== replacement) bdi.firstChild.textContent = replacement;
+        } else {
+          setText(h2, replacement);
+        }
+      }
+    }
+  }
+
   function rename() {
     dismissPreSaveErrorDialog();
     dismissSendForReviewDialog();
@@ -4678,33 +4872,7 @@
     hideJournalWhenOff();
     renameJargon();
     applyHelpfulTooltips();
-    if (typeof document === "undefined") return;
-    var spans = document.querySelectorAll("span.truncated-text");
-    for (var i = 0; i < spans.length; i++) {
-      var span = spans[i];
-      var text = span.textContent.replace(ISOLATE, "").trim();
-      if (
-        text === "Files" &&
-        span.parentElement &&
-        span.parentElement.classList.contains("label")
-      ) {
-        setText(span, GROUP_LABEL);
-      } else if (/^(Creating|Editing) Files$/.test(text) && span.closest("h2")) {
-        var label = currentSingletonLabel();
-        if (label) setText(span, text.replace("Files", label));
-      } else if (/^Files › /.test(text) && span.closest("h2")) {
-        /* The editor breadcrumb is one string, "Files › 6. ⚙️ Site Settings"
-           (with Sveltia's isolate marks around each part): same group name
-           as the sidebar heading, so the same rename, leading word only. */
-        for (var n = span.firstChild; n; n = n.nextSibling) {
-          if (n.nodeType === 3 && /Files/.test(n.textContent)) {
-            var next = n.textContent.replace(/^(⁨?)Files(⁩?)/, "$1" + GROUP_LABEL + "$2");
-            if (next !== n.textContent) n.textContent = next;
-            break;
-          }
-        }
-      }
-    }
+    rewriteSingletonBreadcrumbs();
   }
 
   function setText(span, value) {
@@ -5739,7 +5907,11 @@
       GROUP_LABEL: GROUP_LABEL,
       REVIEW_PROMPT_TEXT: REVIEW_PROMPT_TEXT,
       REVIEW_PROMPT_REPLACEMENT: REVIEW_PROMPT_REPLACEMENT,
-      TOOLTIP_BY_LABEL: TOOLTIP_BY_LABEL
+      TOOLTIP_BY_LABEL: TOOLTIP_BY_LABEL,
+      extractVisibleControlText: extractVisibleControlText,
+      resolveCreateNewEntryLabel: resolveCreateNewEntryLabel,
+      rewriteSingletonBreadcrumbs: rewriteSingletonBreadcrumbs,
+      rename: rename
     };
   }
 })();

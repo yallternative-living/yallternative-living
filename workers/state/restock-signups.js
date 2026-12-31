@@ -65,8 +65,8 @@ export async function addRestockSignup(db, args, now = Date.now()) {
   const email = normalizeEmail(params.email);
   const res = await db
     .prepare(
-      `INSERT OR IGNORE INTO restock_signups (id, product_id, variant, email, created_at, notified_at)
-       VALUES (?, ?, ?, ?, ?, NULL)`
+      "INSERT OR IGNORE INTO restock_signups (id, product_id, variant, email, created_at, " +
+        "notified_at) VALUES (?, ?, ?, ?, ?, NULL)"
     )
     .bind(String(params.id || randomId()), productId, variant, email, Math.round(now))
     .run();
@@ -85,11 +85,8 @@ export async function pendingRestockCounts(db) {
   if (!db) return [];
   const res = await db
     .prepare(
-      `SELECT product_id AS productId, variant, COUNT(*) AS waiting
-         FROM restock_signups
-        WHERE notified_at IS NULL
-        GROUP BY product_id, variant
-        ORDER BY waiting DESC`
+      "SELECT product_id AS productId, variant, COUNT(*) AS waiting FROM restock_signups WHERE " +
+        "notified_at IS NULL GROUP BY product_id, variant ORDER BY waiting DESC"
     )
     .all();
   return ((res && res.results) || []).map((row) => ({
@@ -105,10 +102,10 @@ export async function pendingRestockCountsFor(db, productIds) {
   const placeholders = cleanIds.map(() => "?").join(", ");
   const res = await db
     .prepare(
-      `SELECT product_id AS productId, COUNT(*) AS waiting
-         FROM restock_signups
-        WHERE notified_at IS NULL AND product_id IN (${placeholders})
-        GROUP BY product_id`
+      "SELECT product_id AS productId, COUNT(*) AS waiting FROM restock_signups WHERE notified_at " +
+        "IS NULL AND product_id IN (" +
+        placeholders +
+        ") GROUP BY product_id"
     )
     .bind(...cleanIds)
     .all();
@@ -145,11 +142,8 @@ export async function pendingRestockSignups(
   const cap = Math.min(Math.max(Number(limit) || 1, 1), RESTOCK_BATCH_LIMIT);
   const res = await db
     .prepare(
-      `SELECT id, email
-         FROM restock_signups
-        WHERE product_id = ? AND variant = ? AND notified_at IS NULL
-        ORDER BY created_at ASC
-        LIMIT ?`
+      "SELECT id, email FROM restock_signups WHERE product_id = ? AND variant = ? AND notified_at " +
+        "IS NULL ORDER BY created_at ASC LIMIT ?"
     )
     .bind(assertProductId(productId), normalizeVariant(variant), cap)
     .all();
