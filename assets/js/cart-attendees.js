@@ -393,7 +393,7 @@
   var ATTENDEES_STORAGE_KEY = "yl-cart-attendees-v1";
   var safeStorage = (kind) => {
     try {
-      return typeof globalThis !== "undefined" ? globalThis[kind] : null;
+      return globalThis[kind];
     } catch {
       return null;
     }

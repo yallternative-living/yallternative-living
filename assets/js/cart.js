@@ -40,7 +40,7 @@
   var ATT_KEY = "yl-cart-attendees-v1";
   var safeSt = (k) => {
     try {
-      return typeof globalThis < "u" ? globalThis[k] : root?.[k];
+      return globalThis[k];
     } catch {
       return null;
     }
