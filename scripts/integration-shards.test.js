@@ -304,18 +304,34 @@ console.log("\n--- The workflow runs the shards the plan makes ---");
   );
   const integrationBlock = workflow.split(/\n {2}integration:/)[1].split(/\n {2}cross-browser:/)[0];
   ok(
-    /-\s*name:\s*Cache Playwright engines\n\s*uses:\s*actions\/cache@/.test(integrationBlock),
-    "integration caches ~/.cache/ms-playwright on every shard (not gated to shard 1)"
+    /-\s*name:\s*Cache Playwright engines\n\s*uses:\s*actions\/cache@[^\n]*\n\s*id:\s*playwright-cache\b/.test(
+      integrationBlock
+    ),
+    "integration caches ~/.cache/ms-playwright on every shard with id playwright-cache"
   );
   ok(
     !/&&\s*''\s*\|\|/.test(integrationBlock),
     "integration cache key expression avoids falsy empty-string ternary branch"
   );
+  const chromiumInstallStep =
+    integrationBlock
+      .split(/-\s*name:\s*Install Playwright Chromium\b/)[1]
+      ?.split(/\n\s*-\s*(?:name|run|uses):/)[0] || "";
   ok(
-    /if: matrix\.shard != 1\n\s*run: npx playwright install --with-deps chromium\b/.test(
-      integrationBlock
-    ),
-    "non-Playwright shards install Playwright Chromium only"
+    /^\s*if:\s*matrix\.shard != 1\b/m.test(chromiumInstallStep) &&
+      chromiumInstallStep.includes("steps.playwright-cache.outputs.cache-hit") &&
+      chromiumInstallStep.includes('require("playwright").chromium.executablePath()') &&
+      /! -x\s+"\$CHROMIUM_BIN"/.test(chromiumInstallStep) &&
+      /\bnpx playwright install chromium\b/.test(chromiumInstallStep) &&
+      !/\b(?:firefox|webkit)\b/.test(chromiumInstallStep) &&
+      !/npx playwright install --with-deps chromium\b/.test(chromiumInstallStep),
+    "non-Playwright shards gate Playwright Chromium install on cache-hit and executable check"
+  );
+  ok(
+    /\bldd\b/.test(chromiumInstallStep) &&
+      chromiumInstallStep.includes("not found") &&
+      /\bnpx playwright install-deps chromium\b/.test(chromiumInstallStep),
+    "non-Playwright shards gate npx playwright install-deps chromium on missing shared libraries via ldd"
   );
   ok(!workflow.includes("puppeteer/install.mjs"), "test.yml does not run puppeteer/install.mjs");
   const cmsWorkflow = fs.readFileSync(path.join(ROOT, ".github/workflows/cms-publish.yml"), "utf8");
