@@ -51,6 +51,8 @@ const EXEMPT_SUITES = Object.freeze({
 const LAYOUT_ONLY_MOBILE_SUITES = Object.freeze({
   "challenger1-translation-adversarial.browser.test.js":
     "Static translation rendering sweep across desktop and mobile viewports.",
+  "events-card-layout.browser.test.js":
+    "Static event card CTA wrapping and calendar pill height parity sweep across mobile and 3-column desktop viewports (EN/ES).",
   "footer-mobile-layout.browser.test.js":
     "Static mobile footer geometry and overflow verification (EN/ES).",
   "pdp-buy-box-sweep.browser.test.js":

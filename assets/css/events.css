@@ -489,6 +489,12 @@
   gap: 8px;
   width: 100%;
 }
+.event-cta-main .btn-block {
+  white-space: normal;
+  text-wrap: balance;
+  text-align: center;
+  line-height: 1.3;
+}
 .event-calendar-row {
   display: flex;
   flex-direction: column;
@@ -500,7 +506,7 @@
 .event-calendar-pills {
   display: flex;
   flex-direction: row;
-  align-items: center;
+  align-items: stretch;
   justify-content: center;
   gap: 8px;
   flex-wrap: nowrap;

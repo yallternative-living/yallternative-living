@@ -146,6 +146,7 @@ const SUITE_SECONDS = {
   "medical-query-router.browser.test.js": 14,
   "referrals-ui.browser.test.js": 14,
   "challenger-r2-r5-adversarial.browser.test.js": 12,
+  "events-card-layout.browser.test.js": 12,
   "events-market-alert.browser.test.js": 12,
   "minified-build.browser.test.js": 12,
   "announcement-bar-crowding.browser.test.js": 10,
