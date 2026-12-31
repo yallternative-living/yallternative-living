@@ -661,11 +661,10 @@ export async function handleUnfulfilledOrders(request, env, origin) {
   }
 
   const res = await env.STATE_DB.prepare(
-    `SELECT session_id, payment_intent, email_hash, created, amount_total, currency, status, line_items_json, tracking_url, updated_at
-       FROM orders
-      ${whereClause}
-      ORDER BY created DESC
-      LIMIT ?`
+    "SELECT session_id, payment_intent, email_hash, created, amount_total, currency, status, " +
+      "line_items_json, tracking_url, updated_at FROM orders " +
+      whereClause +
+      " ORDER BY created DESC LIMIT ?"
   )
     .bind(MAX_FULFILLMENT_ORDERS + 1)
     .all();
@@ -862,12 +861,10 @@ export async function handleFulfillmentInventorySet(request, env, origin, ctx) {
   const seedStock = hit ? hit.unit.stock : onHand;
 
   await env.STATE_DB.prepare(
-    `INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, seed_at, synced_at, updated_at)
-     VALUES (?, ?, 0, ?, ?, ?, ?)
-     ON CONFLICT(product_id) DO UPDATE SET
-       on_hand    = MAX(excluded.on_hand, inventory.reserved),
-       seed_at    = MAX(inventory.seed_at, excluded.seed_at),
-       updated_at = excluded.updated_at`
+    "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, seed_at, synced_at, " +
+      "updated_at) VALUES (?, ?, 0, ?, ?, ?, ?) ON CONFLICT(product_id) DO UPDATE SET on_hand = " +
+      "MAX(excluded.on_hand, inventory.reserved), seed_at = MAX(inventory.seed_at, " +
+      "excluded.seed_at), updated_at = excluded.updated_at"
   )
     .bind(productId, onHand, seedStock, now, now, now)
     .run();

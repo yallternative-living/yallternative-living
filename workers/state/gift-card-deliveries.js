@@ -62,17 +62,14 @@ function toEpochSeconds(ms) {
 }
 
 function activeOrderDeliveryGuardSql(tableRef) {
-  return `AND NOT EXISTS (
-            SELECT 1 FROM orders o
-             WHERE o.session_id = ${tableRef}.session_id
-               AND LOWER(o.status) IN ('refunded', 'disputed', 'disputed_lost', 'cancelled', 'canceled')
-          )
-          AND NOT EXISTS (
-            SELECT 1 FROM order_change_requests r
-             WHERE r.session_id = ${tableRef}.session_id
-               AND r.request_type = 'cancel_order'
-               AND r.status = 'pending'
-          )`;
+  return (
+    "AND NOT EXISTS ( SELECT 1 FROM orders o WHERE o.session_id = " +
+    tableRef +
+    ".session_id AND LOWER(o.status) IN ('refunded', 'disputed', 'disputed_lost', 'cancelled', " +
+    "'canceled') ) AND NOT EXISTS ( SELECT 1 FROM order_change_requests r WHERE r.session_id = " +
+    tableRef +
+    ".session_id AND r.request_type = 'cancel_order' AND r.status = 'pending' )"
+  );
 }
 
 function mutableDeliveryGuard(now, options = {}) {
@@ -84,11 +81,10 @@ function mutableDeliveryGuard(now, options = {}) {
       ? Math.floor(Number(options.expectedUpdatedAt))
       : null;
   return {
-    sql: `AND status IN ('scheduled', 'failed')
-          AND sent_at IS NULL
-          AND (sending_at IS NULL OR sending_at < ?)
-          AND (? IS NULL OR updated_at = ?)
-          ${activeOrderDeliveryGuardSql("gift_card_deliveries")}`,
+    sql:
+      "AND status IN ('scheduled', 'failed') AND sent_at IS NULL AND (sending_at IS NULL OR " +
+      "sending_at < ?) AND (? IS NULL OR updated_at = ?) " +
+      activeOrderDeliveryGuardSql("gift_card_deliveries"),
     params: [leaseCutoff, expectedUpdatedAt, expectedUpdatedAt]
   };
 }
@@ -254,11 +250,10 @@ export async function recordGiftCardDelivery(db, entry, now = Date.now()) {
 
   const res = await db
     .prepare(
-      `INSERT OR IGNORE INTO gift_card_deliveries
-         (session_id, unit_key, buyer_email_hash, amount_cents, recipient_email,
-          sender_name, personal_message, deliver_on, deliver_at, status,
-          attempts, sent_at, resend_count, last_resent_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, NULL, ?, ?)`
+      "INSERT OR IGNORE INTO gift_card_deliveries (session_id, unit_key, buyer_email_hash, " +
+        "amount_cents, recipient_email, sender_name, personal_message, deliver_on, deliver_at, " +
+        "status, attempts, sent_at, resend_count, last_resent_at, created_at, updated_at) VALUES " +
+        "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 0, NULL, ?, ?)"
     )
     .bind(
       sessionId,
@@ -295,14 +290,12 @@ export async function listDueGiftCardDeliveries(db, now = Date.now(), limit = 50
   try {
     res = await db
       .prepare(
-        `SELECT ${FULL_DELIVERY_COLUMNS}
-           FROM gift_card_deliveries d
-          WHERE d.status = 'scheduled' AND d.deliver_at <= ?
-            AND d.sent_at IS NULL
-            AND (d.sending_at IS NULL OR d.sending_at < ?)
-            ${activeOrderDeliveryGuardSql("d")}
-          ORDER BY d.deliver_at ASC, d.session_id ASC, d.unit_key ASC
-          LIMIT ?`
+        "SELECT " +
+          FULL_DELIVERY_COLUMNS +
+          " FROM gift_card_deliveries d WHERE d.status = 'scheduled' AND d.deliver_at <= ? AND " +
+          "d.sent_at IS NULL AND (d.sending_at IS NULL OR d.sending_at < ?) " +
+          activeOrderDeliveryGuardSql("d") +
+          " ORDER BY d.deliver_at ASC, d.session_id ASC, d.unit_key ASC LIMIT ?"
       )
       .bind(now, leaseCutoff, cap)
       .all();
@@ -338,11 +331,8 @@ export async function claimGiftCardDeliveryForSend(
   const guard = mutableDeliveryGuard(now, options);
   const res = await db
     .prepare(
-      `UPDATE gift_card_deliveries
-          SET sending_at = ?
-        WHERE session_id = ?
-          AND unit_key = ?
-          ${guard.sql}`
+      "UPDATE gift_card_deliveries SET sending_at = ? WHERE session_id = ? AND unit_key = ? " +
+        guard.sql
     )
     .bind(now, sid, ukey, ...guard.params)
     .run();
@@ -357,9 +347,8 @@ export async function releaseGiftCardDeliveryLease(db, sessionId, unitKey, lease
   if (!db || !leaseAt) return;
   await db
     .prepare(
-      `UPDATE gift_card_deliveries
-          SET sending_at = NULL
-        WHERE session_id = ? AND unit_key = ? AND sending_at = ?`
+      "UPDATE gift_card_deliveries SET sending_at = NULL WHERE session_id = ? AND unit_key = ? " +
+        "AND sending_at = ?"
     )
     .bind(text(sessionId, 255).trim(), text(unitKey, 64).trim(), leaseAt)
     .run();
@@ -385,15 +374,9 @@ export async function markGiftCardDeliverySent(
   if (!db) return { updated: false };
   const res = await db
     .prepare(
-      `UPDATE gift_card_deliveries
-          SET status = 'sent',
-              sent_at = COALESCE(sent_at, ?),
-              sending_at = NULL,
-              updated_at = ?
-        WHERE session_id = ?
-          AND unit_key = ?
-          AND status IN ('scheduled', 'failed')
-          AND (? IS NULL OR sending_at = ?)`
+      "UPDATE gift_card_deliveries SET status = 'sent', sent_at = COALESCE(sent_at, ?), " +
+        "sending_at = NULL, updated_at = ? WHERE session_id = ? AND unit_key = ? AND status IN " +
+        "('scheduled', 'failed') AND (? IS NULL OR sending_at = ?)"
     )
     .bind(now, now, text(sessionId, 255).trim(), text(unitKey, 64).trim(), leaseAt, leaseAt)
     .run();
@@ -427,15 +410,9 @@ export async function recordGiftCardDeliveryAttemptFailure(
   const cap = Math.max(1, Math.floor(Number(maxAttempts) || MAX_DELIVERY_ATTEMPTS));
   await db
     .prepare(
-      `UPDATE gift_card_deliveries
-          SET attempts = attempts + 1,
-              status = CASE WHEN attempts + 1 >= ? THEN 'failed' ELSE status END,
-              sending_at = NULL,
-              updated_at = ?
-        WHERE session_id = ?
-          AND unit_key = ?
-          AND status = 'scheduled'
-          AND (? IS NULL OR sending_at = ?)`
+      "UPDATE gift_card_deliveries SET attempts = attempts + 1, status = CASE WHEN attempts + 1 " +
+        ">= ? THEN 'failed' ELSE status END, sending_at = NULL, updated_at = ? WHERE session_id = ? " +
+        "AND unit_key = ? AND status = 'scheduled' AND (? IS NULL OR sending_at = ?)"
     )
     .bind(cap, now, sid, ukey, leaseAt, leaseAt)
     .run();
@@ -471,22 +448,21 @@ export async function listGiftCardDeliveriesForOrders(db, buyerEmailHash, sessio
       const placeholders = ids.map(() => "?").join(", ");
       res = await db
         .prepare(
-          `SELECT ${BUYER_DELIVERY_COLUMNS}
-             FROM gift_card_deliveries
-            WHERE buyer_email_hash = ?
-              AND session_id IN (${placeholders})
-            ORDER BY session_id ASC, unit_key ASC`
+          "SELECT " +
+            BUYER_DELIVERY_COLUMNS +
+            " FROM gift_card_deliveries WHERE buyer_email_hash = ? AND session_id IN (" +
+            placeholders +
+            ") ORDER BY session_id ASC, unit_key ASC"
         )
         .bind(hash, ...ids)
         .all();
     } else {
       res = await db
         .prepare(
-          `SELECT ${BUYER_DELIVERY_COLUMNS}
-             FROM gift_card_deliveries
-            WHERE buyer_email_hash = ?
-            ORDER BY created_at DESC, unit_key ASC
-            LIMIT 100`
+          "SELECT " +
+            BUYER_DELIVERY_COLUMNS +
+            " FROM gift_card_deliveries WHERE buyer_email_hash = ? ORDER BY created_at DESC, unit_key " +
+            "ASC LIMIT 100"
         )
         .bind(hash)
         .all();
@@ -516,9 +492,9 @@ export async function findGiftCardDelivery(db, sessionId, unitKey, buyerEmailHas
   try {
     row = await db
       .prepare(
-        `SELECT ${FULL_DELIVERY_COLUMNS}
-           FROM gift_card_deliveries
-          WHERE session_id = ? AND unit_key = ? AND buyer_email_hash = ?`
+        "SELECT " +
+          FULL_DELIVERY_COLUMNS +
+          " FROM gift_card_deliveries WHERE session_id = ? AND unit_key = ? AND buyer_email_hash = ?"
       )
       .bind(sid, ukey, hash)
       .first();
@@ -549,16 +525,9 @@ export async function fulfillDigitalOrderIfAllGiftCardsSent(db, sessionId, now =
   if (!sid) return { fulfilled: false };
   const res = await db
     .prepare(
-      `UPDATE orders
-          SET status = 'fulfilled', updated_at = ?
-        WHERE session_id = ?
-          AND delivery = 'digital'
-          AND status = 'processing'
-          AND NOT EXISTS (
-            SELECT 1 FROM gift_card_deliveries
-             WHERE session_id = orders.session_id
-               AND status IN ('scheduled', 'failed')
-          )`
+      "UPDATE orders SET status = 'fulfilled', updated_at = ? WHERE session_id = ? AND delivery = " +
+        "'digital' AND status = 'processing' AND NOT EXISTS ( SELECT 1 FROM gift_card_deliveries " +
+        "WHERE session_id = orders.session_id AND status IN ('scheduled', 'failed') )"
     )
     .bind(now, sid)
     .run();
@@ -584,16 +553,10 @@ export async function recordGiftCardResend(
       : now - GIFT_CARD_RESEND_COOLDOWN_MS;
   const res = await db
     .prepare(
-      `UPDATE gift_card_deliveries
-          SET resend_count = resend_count + 1,
-              last_resent_at = ?,
-              updated_at = ?
-        WHERE session_id = ?
-          AND unit_key = ?
-          AND status = 'sent'
-          AND resend_count < ?
-          AND (? IS NULL OR resend_count = ?)
-          AND (last_resent_at IS NULL OR last_resent_at <= ?)`
+      "UPDATE gift_card_deliveries SET resend_count = resend_count + 1, last_resent_at = ?, " +
+        "updated_at = ? WHERE session_id = ? AND unit_key = ? AND status = 'sent' AND resend_count " +
+        "< ? AND (? IS NULL OR resend_count = ?) AND (last_resent_at IS NULL OR last_resent_at <= " +
+        "?)"
     )
     .bind(now, now, sid, ukey, MAX_GIFT_CARD_RESENDS, expectedCount, expectedCount, cooldownCutoff)
     .run();
@@ -640,19 +603,11 @@ export async function updateGiftCardDelivery(
 
   const res = await db
     .prepare(
-      `UPDATE gift_card_deliveries
-          SET recipient_email = ?,
-              personal_message = ?,
-              deliver_on = ?,
-              deliver_at = ?,
-              status = 'scheduled',
-              attempts = 0,
-              edit_version = edit_version + 1,
-              updated_at = CASE WHEN ? > updated_at THEN ? ELSE updated_at + 1 END
-        WHERE session_id = ?
-          AND unit_key = ?
-          AND buyer_email_hash = ?
-          ${guard.sql}`
+      "UPDATE gift_card_deliveries SET recipient_email = ?, personal_message = ?, deliver_on = ?, " +
+        "deliver_at = ?, status = 'scheduled', attempts = 0, edit_version = edit_version + 1, " +
+        "updated_at = CASE WHEN ? > updated_at THEN ? ELSE updated_at + 1 END WHERE session_id = ? " +
+        "AND unit_key = ? AND buyer_email_hash = ? " +
+        guard.sql
     )
     .bind(
       recipientEmail,
@@ -684,9 +639,9 @@ export async function getSerializedGiftCardDelivery(db, sessionId, unitKey, cont
   if (!db) return null;
   const row = await db
     .prepare(
-      `SELECT ${BUYER_DELIVERY_COLUMNS}
-         FROM gift_card_deliveries
-        WHERE session_id = ? AND unit_key = ?`
+      "SELECT " +
+        BUYER_DELIVERY_COLUMNS +
+        " FROM gift_card_deliveries WHERE session_id = ? AND unit_key = ?"
     )
     .bind(text(sessionId, 255).trim(), text(unitKey, 64).trim())
     .first();
@@ -706,9 +661,8 @@ export async function cancelScheduledGiftCardDeliveries(db, sessionId, now = Dat
   try {
     const res = await db
       .prepare(
-        `UPDATE gift_card_deliveries
-            SET status = 'cancelled', updated_at = ?
-          WHERE session_id = ? AND status IN ('scheduled', 'failed')`
+        "UPDATE gift_card_deliveries SET status = 'cancelled', updated_at = ? WHERE session_id = ? " +
+          "AND status IN ('scheduled', 'failed')"
       )
       .bind(now, text(sessionId, 255).trim())
       .run();
@@ -731,9 +685,8 @@ export async function hasPendingCancelRequest(db, sessionId) {
   try {
     const row = await db
       .prepare(
-        `SELECT 1 AS found FROM order_change_requests
-          WHERE session_id = ? AND request_type = 'cancel_order' AND status = 'pending'
-          LIMIT 1`
+        "SELECT 1 AS found FROM order_change_requests WHERE session_id = ? AND request_type = " +
+          "'cancel_order' AND status = 'pending' LIMIT 1"
       )
       .bind(text(sessionId, 255).trim())
       .first();

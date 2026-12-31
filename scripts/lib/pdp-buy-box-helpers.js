@@ -5,6 +5,11 @@
  */
 
 const path = require("path");
+const {
+  resolvePoolConcurrency,
+  runWorkerPool,
+  createCheckRunner
+} = require("./browser-test-pool.js");
 
 const ROOT = path.resolve(__dirname, "../..");
 const DESKTOP = { width: 1280, height: 800, deviceScaleFactor: 1 };
@@ -13,9 +18,7 @@ const DESKTOP = { width: 1280, height: 800, deviceScaleFactor: 1 };
    initPdpStickyBar() draws. */
 const ON_SCREEN = 0.6;
 
-const poolOverride = Number(process.env.INTEGRATION_POOL_CONCURRENCY);
-const CONCURRENCY =
-  Number.isInteger(poolOverride) && poolOverride >= 1 ? poolOverride : process.env.CI ? 2 : 3;
+const CONCURRENCY = resolvePoolConcurrency();
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -86,41 +89,6 @@ const waitCartItems = (page, minLen = 1, timeout = 2000) =>
     )
     .catch(() => {});
 
-function createCheckRunner(suiteName) {
-  let passed = 0;
-  let failed = 0;
-  const errors = [];
-
-  function check(desc, ok, extra = "") {
-    if (ok) {
-      passed++;
-      console.log(`  ✓ ${desc}`);
-    } else {
-      failed++;
-      const msg = `  ✗ ${desc}${extra ? " -- " + extra : ""}`;
-      console.error(msg);
-      errors.push(msg);
-    }
-  }
-
-  function finish() {
-    console.log("\n================================================================");
-    console.log(`${suiteName}: ${passed} passed, ${failed} failed`);
-    console.log("================================================================");
-    if (passed === 0) {
-      console.error("No assertions ran -- refusing to report a pass.");
-      process.exit(1);
-    }
-    if (failed > 0) {
-      console.error("\nFAILURES:");
-      errors.forEach((e) => console.error(e));
-      process.exit(1);
-    }
-  }
-
-  return { check, finish };
-}
-
 function createRecorder(checkFn) {
   const entries = [];
   return {
@@ -139,19 +107,8 @@ function createRecorder(checkFn) {
   };
 }
 
-async function runPool(items, concurrency, fn) {
-  const results = new Array(items.length);
-  let next = 0;
-  const workerCount = Math.min(concurrency, items.length);
-  const workers = Array.from({ length: workerCount }, async (_, workerId) => {
-    for (;;) {
-      const i = next++;
-      if (i >= items.length) return;
-      results[i] = await fn(items[i], i, workerId);
-    }
-  });
-  await Promise.all(workers);
-  return results;
+function runPool(items, concurrency, fn) {
+  return runWorkerPool(items, concurrency, fn);
 }
 
 async function openPage(browser, base, urlPath, viewport, opts = {}) {

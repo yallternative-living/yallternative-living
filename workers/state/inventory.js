@@ -203,16 +203,11 @@ export async function syncInventory(db, tracked, now = Date.now(), catalogFetche
     statements.push(
       db
         .prepare(
-          `INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, seed_at, synced_at, updated_at)
-           VALUES (?, ?, 0, ?, ?, ?, ?)
-           ON CONFLICT(product_id) DO UPDATE SET
-             on_hand    = MAX(excluded.on_hand, inventory.reserved),
-             seed_stock = excluded.seed_stock,
-             seed_at    = excluded.seed_at,
-             synced_at  = excluded.synced_at,
-             updated_at = excluded.updated_at
-           WHERE inventory.seed_stock <> excluded.seed_stock
-             AND inventory.seed_at < excluded.seed_at`
+          "INSERT INTO inventory (product_id, on_hand, reserved, seed_stock, seed_at, synced_at, " +
+            "updated_at) VALUES (?, ?, 0, ?, ?, ?, ?) ON CONFLICT(product_id) DO UPDATE SET on_hand = " +
+            "MAX(excluded.on_hand, inventory.reserved), seed_stock = excluded.seed_stock, seed_at = " +
+            "excluded.seed_at, synced_at = excluded.synced_at, updated_at = excluded.updated_at WHERE " +
+            "inventory.seed_stock <> excluded.seed_stock AND inventory.seed_at < excluded.seed_at"
         )
         .bind(p.id, p.stock, p.stock, seenAt, now, now)
     );
@@ -249,10 +244,10 @@ export async function syncInventory(db, tracked, now = Date.now(), catalogFetche
       statements.push(
         db
           .prepare(
-            `UPDATE inventory SET seed_stock = ?, seed_at = 0, updated_at = ?
-             WHERE seed_stock <> ?
-               AND substr(product_id, 1, ?) <> ?
-               AND product_id NOT IN (${placeholders})`
+            "UPDATE inventory SET seed_stock = ?, seed_at = 0, updated_at = ? WHERE seed_stock <> ? AND " +
+              "substr(product_id, 1, ?) <> ? AND product_id NOT IN (" +
+              placeholders +
+              ")"
           )
           .bind(
             UNTRACKED_SEED,
@@ -267,9 +262,8 @@ export async function syncInventory(db, tracked, now = Date.now(), catalogFetche
       statements.push(
         db
           .prepare(
-            `UPDATE inventory SET seed_stock = ?, seed_at = 0, updated_at = ?
-             WHERE seed_stock <> ?
-               AND substr(product_id, 1, ?) <> ?`
+            "UPDATE inventory SET seed_stock = ?, seed_at = 0, updated_at = ? WHERE seed_stock <> ? AND " +
+              "substr(product_id, 1, ?) <> ?"
           )
           .bind(UNTRACKED_SEED, now, UNTRACKED_SEED, TICKET_ID_PREFIX.length, TICKET_ID_PREFIX)
       );
@@ -278,9 +272,8 @@ export async function syncInventory(db, tracked, now = Date.now(), catalogFetche
     statements.push(
       db
         .prepare(
-          `UPDATE inventory SET seed_stock = ?, seed_at = 0, updated_at = ?
-           WHERE synced_at < ? AND seed_stock <> ?
-             AND substr(product_id, 1, ?) <> ?`
+          "UPDATE inventory SET seed_stock = ?, seed_at = 0, updated_at = ? WHERE synced_at < ? AND " +
+            "seed_stock <> ? AND substr(product_id, 1, ?) <> ?"
         )
         .bind(UNTRACKED_SEED, now, now, UNTRACKED_SEED, TICKET_ID_PREFIX.length, TICKET_ID_PREFIX)
     );
@@ -439,8 +432,8 @@ export async function reserveInventory(db, sessionId, holds, now = Date.now()) {
     statements.push(
       db
         .prepare(
-          `INSERT INTO inventory_holds (session_id, product_id, qty, state, created_at, updated_at)
-           VALUES (?, ?, ?, 'active', ?, ?)`
+          "INSERT INTO inventory_holds (session_id, product_id, qty, state, created_at, updated_at) " +
+            "VALUES (?, ?, ?, 'active', ?, ?)"
         )
         .bind(session, hold.productId, hold.qty, now, now)
     );
@@ -508,18 +501,18 @@ async function transitionHolds(db, sessionId, from, to, apply, now) {
     statements.push(
       db
         .prepare(
-          `UPDATE inventory SET ${apply}, updated_at = ?
-            WHERE product_id = ?
-              AND EXISTS (SELECT 1 FROM inventory_holds
-                           WHERE session_id = ? AND product_id = ? AND state = ?)`
+          "UPDATE inventory SET " +
+            apply +
+            ", updated_at = ? WHERE product_id = ? AND EXISTS (SELECT 1 FROM inventory_holds WHERE " +
+            "session_id = ? AND product_id = ? AND state = ?)"
         )
         .bind(...qtyBinds, now, row.product_id, session, row.product_id, from)
     );
     statements.push(
       db
         .prepare(
-          `UPDATE inventory_holds SET state = ?, updated_at = ?
-            WHERE session_id = ? AND product_id = ? AND state = ?`
+          "UPDATE inventory_holds SET state = ?, updated_at = ? WHERE session_id = ? AND product_id = " +
+            "? AND state = ?"
         )
         .bind(to, now, session, row.product_id, from)
     );
@@ -597,14 +590,14 @@ export async function commitInventory(db, sessionId, now = Date.now()) {
               taken > 0
                 ? db
                     .prepare(
-                      `UPDATE inventory_holds SET qty = ?, updated_at = ?
-                        WHERE session_id = ? AND product_id = ? AND state = 'committed'`
+                      "UPDATE inventory_holds SET qty = ?, updated_at = ? WHERE session_id = ? AND product_id = ? " +
+                        "AND state = 'committed'"
                     )
                     .bind(taken, now, session, hold.productId)
                 : db
                     .prepare(
-                      `UPDATE inventory_holds SET state = 'released', updated_at = ?
-                        WHERE session_id = ? AND product_id = ? AND state = 'committed'`
+                      "UPDATE inventory_holds SET state = 'released', updated_at = ? WHERE session_id = ? AND " +
+                        "product_id = ? AND state = 'committed'"
                     )
                     .bind(now, session, hold.productId)
             );
@@ -626,8 +619,8 @@ export async function commitInventory(db, sessionId, now = Date.now()) {
     }
     const prior = await db
       .prepare(
-        `SELECT SUM(state = 'committed') AS committed, SUM(state = 'restocked') AS refunded
-           FROM inventory_holds WHERE session_id = ?`
+        "SELECT SUM(state = 'committed') AS committed, SUM(state = 'restocked') AS refunded FROM " +
+          "inventory_holds WHERE session_id = ?"
       )
       .bind(session)
       .first();
@@ -746,8 +739,8 @@ export async function awaitDelayedPayment(db, sessionId) {
   const session = assertSessionId(sessionId);
   const res = await db
     .prepare(
-      `UPDATE inventory_holds SET created_at = created_at + ?
-        WHERE session_id = ? AND state = 'active' AND created_at = updated_at`
+      "UPDATE inventory_holds SET created_at = created_at + ? WHERE session_id = ? AND state = " +
+        "'active' AND created_at = updated_at"
     )
     .bind(ASYNC_PAYMENT_HOLD_MS - HOLD_TTL_MS, session)
     .run();
@@ -849,8 +842,9 @@ export async function deductOnHand(db, lines, now = Date.now(), options = {}) {
     ...tracked.map((l) =>
       db
         .prepare(
-          `UPDATE inventory SET on_hand = MAX(reserved, on_hand - ?), updated_at = ?
-            WHERE product_id = ?${guard}`
+          "UPDATE inventory SET on_hand = MAX(reserved, on_hand - ?), updated_at = ? WHERE product_id " +
+            "= ?" +
+            guard
         )
         .bind(l.qty, now, l.productId, ...guardBinds)
     ),

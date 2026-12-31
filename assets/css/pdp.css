@@ -977,6 +977,12 @@ a.pdp-ritual-item-name:focus-visible {
   .pdp-layout .pdp-gallery-main {
     border-radius: 0;
   }
+  .pdp-layout .pdp-gallery-main:focus-visible {
+    outline-offset: -4px;
+  }
+  .pdp-layout .pdp-gallery-main:focus-visible .pdp-hero-vt {
+    view-transition-name: none;
+  }
   .pdp-layout .pdp-main-image {
     aspect-ratio: auto;
     height: 37vh;

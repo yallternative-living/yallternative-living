@@ -734,7 +734,7 @@ build overwrites it. To add a real, confirmed date by hand:
 3. Fill in `date` (`YYYY-MM-DD`, used for sorting and automatic rollover),
    `dateLabel` (however you want it displayed), `name`, `type`, `location`
    (plus `zip` for market-pickup tax rating), and optionally a `url`.
-4. Save and run `npm run build-data` (`node scripts/build-site-data.js`) to
+4. Save and run `npm run build-data` (`node scripts/build-site-data.js && npx prettier --write sw.js`) to
    regenerate `assets/js/events-data.js`, `events.html`, and search data.
 
 Only put confirmed dates in `upcoming`, real customers may plan to

@@ -25,6 +25,7 @@ const {
   clearFieldErr,
   shortOrderRef,
   createBadgeRecorder,
+  createDrawerHelpers,
   createOrdersVmHarness
 } = require("./lib/orders-drawer-test-harness.js");
 
@@ -78,6 +79,16 @@ function createHarness(opts = {}) {
     };
   }
 
+  const drawer = createDrawerHelpers({
+    doc,
+    el,
+    tr,
+    request,
+    token: () => tokenValue,
+    shortOrderRef,
+    placedOn: () => "Jan 15, 2026"
+  });
+
   const mod = win.YL_ORDERS_CHANGE_REQUEST.create({
     el,
     tr,
@@ -101,6 +112,7 @@ function createHarness(opts = {}) {
     showErr,
     clearErr,
     clearFieldErr,
+    drawer,
     api: {
       shortOrderRef,
       paintClaimBadges: badgeRecorder.paintClaimBadges,
@@ -139,6 +151,7 @@ function createHarness(opts = {}) {
     win,
     doc,
     mod,
+    drawer,
     requests,
     calls,
     makeOrderDom,
@@ -515,6 +528,115 @@ async function main() {
         "Closed dialog must not render success panel in background"
       );
       assert.strictEqual(focusCalled, false, "Closed dialog must not steal focus");
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  await test("disabled trigger restores focus to badgesWrap or card fallback on close and cancel", async () => {
+    const h = createHarness();
+    try {
+      const orderA = h.makeOrderDom("cs_order_focus_fb");
+      h.mod.openChangeRequestDrawer(
+        orderA.order,
+        orderA.badgesWrap,
+        orderA.triggerBtn,
+        orderA.card
+      );
+      orderA.triggerBtn.disabled = true;
+      let badgesFocused = false;
+      orderA.badgesWrap.focus = () => {
+        badgesFocused = true;
+      };
+      h.mod.closeChangeRequestDrawer();
+      assert.strictEqual(badgesFocused, true, "Disabled trigger should fall back to badgesWrap");
+      assert.strictEqual(orderA.badgesWrap.getAttribute("tabindex"), "-1");
+
+      // When badgesWrap is hidden, cancel event falls back to the order card
+      orderA.badgesWrap.hidden = true;
+      let cardFocused = false;
+      orderA.card.focus = () => {
+        cardFocused = true;
+      };
+      h.mod.openChangeRequestDrawer(
+        orderA.order,
+        orderA.badgesWrap,
+        orderA.triggerBtn,
+        orderA.card
+      );
+      const dlg = h.doc.getElementById("ordersChangeDialog");
+      dlg.dispatchEvent(new h.win.Event("cancel", { bubbles: false, cancelable: true }));
+      assert.strictEqual(cardFocused, true, "Hidden badgesWrap should fall back to order card");
+      assert.strictEqual(orderA.card.getAttribute("tabindex"), "-1");
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  await test("showModal() and close() fall back to open attribute when native dialog methods are absent", async () => {
+    const h = createHarness();
+    try {
+      const orderA = h.makeOrderDom("cs_order_modal_fb");
+      h.mod.openChangeRequestDrawer(
+        orderA.order,
+        orderA.badgesWrap,
+        orderA.triggerBtn,
+        orderA.card
+      );
+      h.mod.closeChangeRequestDrawer();
+
+      const dlg = h.doc.getElementById("ordersChangeDialog");
+      dlg.showModal = undefined;
+      dlg.close = undefined;
+      Object.defineProperty(dlg, "open", { configurable: true, get: () => false });
+
+      h.mod.openChangeRequestDrawer(
+        orderA.order,
+        orderA.badgesWrap,
+        orderA.triggerBtn,
+        orderA.card
+      );
+      assert.strictEqual(dlg.hasAttribute("open"), true, "Fallback open must set open attribute");
+      assert.strictEqual(h.drawer.isOpen(dlg), true, "isOpen must detect open attribute fallback");
+
+      h.mod.closeChangeRequestDrawer();
+      assert.strictEqual(
+        dlg.hasAttribute("open"),
+        false,
+        "Fallback close must remove open attribute"
+      );
+      assert.strictEqual(h.drawer.isOpen(dlg), false);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  await test("per-drawer flight guards isolate concurrent requests for the same order", async () => {
+    const req1 = deferred();
+    const h = createHarness({ onRequest: () => req1.promise });
+    try {
+      const orderA = h.makeOrderDom("cs_order_shared_flight");
+      const otherFlight = h.drawer.flight();
+      otherFlight.start(orderA.order.sessionId);
+
+      // An in-flight request in another drawer must not block this drawer
+      h.mod.openChangeRequestDrawer(
+        orderA.order,
+        orderA.badgesWrap,
+        orderA.triggerBtn,
+        orderA.card
+      );
+      const submitBtn = h.doc.getElementById("ordersChangeSubmitBtn");
+      assert.strictEqual(submitBtn.disabled, false);
+
+      h.dispatchSubmit();
+      assert.strictEqual(h.requests.length, 1);
+
+      req1.resolve({ status: 201, data: { ok: true, reference: "YL-CR-ISO-1", emailed: true } });
+      await flushMicrotasks();
+
+      // Settling this drawer must not clear the other drawer's in-flight state
+      assert.strictEqual(otherFlight.pending(orderA.order.sessionId), true);
     } finally {
       h.cleanup();
     }

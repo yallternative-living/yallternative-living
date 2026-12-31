@@ -50,13 +50,10 @@ export async function findActiveClaim(db, sessionId, claimType) {
   const closedMarks = CLOSED_CLAIM_STATUSES.map(() => "?").join(", ");
   const row = await db
     .prepare(
-      `SELECT id, status, created_at
-         FROM order_claims
-        WHERE session_id = ?
-          AND claim_type = ?
-          AND status NOT IN (${closedMarks})
-        ORDER BY created_at DESC
-        LIMIT 1`
+      "SELECT id, status, created_at FROM order_claims WHERE session_id = ? AND claim_type = ? " +
+        "AND status NOT IN (" +
+        closedMarks +
+        ") ORDER BY created_at DESC LIMIT 1"
     )
     .bind(sid, type, ...CLOSED_CLAIM_STATUSES)
     .first();
@@ -84,10 +81,9 @@ export async function recordClaim(db, claim, now = Date.now()) {
   const photoCount = Math.max(0, whole(c.photoCount, 0));
   await db
     .prepare(
-      `INSERT INTO order_claims
-         (id, session_id, email_hash, claim_type, resolution, items_json, notes,
-          photo_count, status, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      "INSERT INTO order_claims (id, session_id, email_hash, claim_type, resolution, items_json, " +
+        "notes, photo_count, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, " +
+        "?)"
     )
     .bind(
       text(c.id, 32),
@@ -136,21 +132,18 @@ export async function listClaimsForOrders(db, emailHash, sessionIds = []) {
     const placeholders = ids.map(() => "?").join(", ");
     res = await db
       .prepare(
-        `SELECT id, session_id, claim_type, resolution, items_json, photo_count, status, created_at
-           FROM order_claims
-          WHERE email_hash = ? AND session_id IN (${placeholders})
-          ORDER BY created_at DESC, id DESC`
+        "SELECT id, session_id, claim_type, resolution, items_json, photo_count, status, created_at " +
+          "FROM order_claims WHERE email_hash = ? AND session_id IN (" +
+          placeholders +
+          ") ORDER BY created_at DESC, id DESC"
       )
       .bind(hash, ...ids)
       .all();
   } else {
     res = await db
       .prepare(
-        `SELECT id, session_id, claim_type, resolution, items_json, photo_count, status, created_at
-           FROM order_claims
-          WHERE email_hash = ?
-          ORDER BY created_at DESC, id DESC
-          LIMIT 100`
+        "SELECT id, session_id, claim_type, resolution, items_json, photo_count, status, created_at " +
+          "FROM order_claims WHERE email_hash = ? ORDER BY created_at DESC, id DESC LIMIT 100"
       )
       .bind(hash)
       .all();
@@ -205,11 +198,8 @@ export async function listClaimsForSession(db, sessionId) {
   if (!db || !sid) return [];
   const res = await db
     .prepare(
-      `SELECT id, claim_type, resolution, items_json, photo_count, status, created_at
-         FROM order_claims
-        WHERE session_id = ?
-        ORDER BY created_at DESC, id DESC
-        LIMIT 20`
+      "SELECT id, claim_type, resolution, items_json, photo_count, status, created_at FROM " +
+        "order_claims WHERE session_id = ? ORDER BY created_at DESC, id DESC LIMIT 20"
     )
     .bind(sid)
     .all();

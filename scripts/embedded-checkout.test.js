@@ -168,7 +168,8 @@ async function withEmbeddedEnv(opts, fn) {
   };
 
   const mockWin = {
-    YL_UTILS: {
+    YL_UTILS: {},
+    YL_CHECKOUT_UTILS: {
       loadStripeJs: o.loadStripeJs || (() => Promise.reject(new Error("no stub")))
     }
   };

@@ -185,12 +185,10 @@ export async function findActiveChangeRequest(db, sessionId) {
   try {
     row = await db
       .prepare(
-        `SELECT id, request_type, status, created_at
-           FROM order_change_requests
-          WHERE session_id = ?
-            AND status NOT IN (${closedMarks})
-          ORDER BY created_at DESC, id DESC
-          LIMIT 1`
+        "SELECT id, request_type, status, created_at FROM order_change_requests WHERE session_id = " +
+          "? AND status NOT IN (" +
+          closedMarks +
+          ") ORDER BY created_at DESC, id DESC LIMIT 1"
       )
       .bind(sid, ...CLOSED_CHANGE_REQUEST_STATUSES)
       .first();
@@ -220,9 +218,8 @@ export async function recordChangeRequest(db, req, now = Date.now()) {
   const status = text(r.status, 32).trim() || "pending";
   await db
     .prepare(
-      `INSERT INTO order_change_requests
-         (id, session_id, email_hash, request_type, status, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
+      "INSERT INTO order_change_requests (id, session_id, email_hash, request_type, status, " +
+        "created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
     )
     .bind(
       text(r.id, 32),
@@ -267,20 +264,16 @@ export async function resolveChangeRequest(db, params, now = Date.now()) {
     if (sid) {
       existing = await db
         .prepare(
-          `SELECT id, session_id, request_type, status, created_at, updated_at
-             FROM order_change_requests
-            WHERE id = ? AND session_id = ?
-            LIMIT 1`
+          "SELECT id, session_id, request_type, status, created_at, updated_at FROM " +
+            "order_change_requests WHERE id = ? AND session_id = ? LIMIT 1"
         )
         .bind(id, sid)
         .first();
     } else {
       existing = await db
         .prepare(
-          `SELECT id, session_id, request_type, status, created_at, updated_at
-             FROM order_change_requests
-            WHERE id = ?
-            LIMIT 1`
+          "SELECT id, session_id, request_type, status, created_at, updated_at FROM " +
+            "order_change_requests WHERE id = ? LIMIT 1"
         )
         .bind(id)
         .first();
@@ -313,10 +306,10 @@ export async function resolveChangeRequest(db, params, now = Date.now()) {
   const closedMarks = CLOSED_CHANGE_REQUEST_STATUSES.map(() => "?").join(", ");
   const res = await db
     .prepare(
-      `UPDATE order_change_requests
-          SET status = ?, updated_at = ?
-        WHERE id = ?
-          AND status NOT IN (${closedMarks})`
+      "UPDATE order_change_requests SET status = ?, updated_at = ? WHERE id = ? AND status NOT IN " +
+        "(" +
+        closedMarks +
+        ")"
     )
     .bind(nextStatus, now, existing.id, ...CLOSED_CHANGE_REQUEST_STATUSES)
     .run();
@@ -362,24 +355,22 @@ export async function listChangeRequestsForOrders(db, emailHash, sessionIds = []
       const placeholders = ids.map(() => "?").join(", ");
       res = await db
         .prepare(
-          `SELECT id, session_id, request_type, status, created_at
-             FROM order_change_requests
-            WHERE email_hash = ?
-              AND session_id IN (${placeholders})
-              AND status NOT IN (${closedMarks})
-            ORDER BY created_at DESC, id DESC`
+          "SELECT id, session_id, request_type, status, created_at FROM order_change_requests WHERE " +
+            "email_hash = ? AND session_id IN (" +
+            placeholders +
+            ") AND status NOT IN (" +
+            closedMarks +
+            ") ORDER BY created_at DESC, id DESC"
         )
         .bind(hash, ...ids, ...CLOSED_CHANGE_REQUEST_STATUSES)
         .all();
     } else {
       res = await db
         .prepare(
-          `SELECT id, session_id, request_type, status, created_at
-             FROM order_change_requests
-            WHERE email_hash = ?
-              AND status NOT IN (${closedMarks})
-            ORDER BY created_at DESC, id DESC
-            LIMIT 100`
+          "SELECT id, session_id, request_type, status, created_at FROM order_change_requests WHERE " +
+            "email_hash = ? AND status NOT IN (" +
+            closedMarks +
+            ") ORDER BY created_at DESC, id DESC LIMIT 100"
         )
         .bind(hash, ...CLOSED_CHANGE_REQUEST_STATUSES)
         .all();
@@ -421,11 +412,12 @@ export async function listOpenChangeRequestsBySessions(db, sessionIds) {
       const placeholders = slice.map(() => "?").join(", ");
       const res = await db
         .prepare(
-          `SELECT id, session_id, request_type, status, created_at
-             FROM order_change_requests
-            WHERE session_id IN (${placeholders})
-              AND status NOT IN (${closedMarks})
-            ORDER BY created_at DESC, id DESC`
+          "SELECT id, session_id, request_type, status, created_at FROM order_change_requests WHERE " +
+            "session_id IN (" +
+            placeholders +
+            ") AND status NOT IN (" +
+            closedMarks +
+            ") ORDER BY created_at DESC, id DESC"
         )
         .bind(...slice, ...CLOSED_CHANGE_REQUEST_STATUSES)
         .all();
