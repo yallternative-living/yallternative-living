@@ -1005,6 +1005,7 @@
   .yl-cart-foot-dock > .yl-cart-checkout {
     grid-area: checkout;
     min-height: 44px;
+    padding-inline: 14px;
   }
   .yl-cart-foot-dock > .yl-cart-trust-badges {
     display: none;

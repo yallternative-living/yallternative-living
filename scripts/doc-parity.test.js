@@ -4455,8 +4455,8 @@ test("checkFrontendModuleAndTestStackParity passes on clean fixture and catches 
         "`assets/js/shop-tools.js` (the quiz and the box builder"
       )
       .replace(
-        "Across `scripts/*.browser.test.js`, 14 `*.browser.test.js` suites",
-        "Every other browser suite here drives Puppeteer. 14 `*.browser.test.js` suites"
+        "Across `scripts/*.browser.test.js`, 15 `*.browser.test.js` suites",
+        "Every other browser suite here drives Puppeteer. 15 `*.browser.test.js` suites"
       );
     assert.notStrictEqual(mutated, src, "AGENTS.md mutator must apply");
     fs.writeFileSync(file, mutated, "utf8");
@@ -5191,7 +5191,7 @@ test("checkTestAndCiRunnerDocsParity passes on clean fixture and catches doc dri
     const file = path.join(dir, "AGENTS.md");
     const src = fs.readFileSync(file, "utf8");
     const mutated = src.replace(
-      "Across `scripts/*.browser.test.js`, 14 `*.browser.test.js` suites require `playwright` directly",
+      "Across `scripts/*.browser.test.js`, 15 `*.browser.test.js` suites require `playwright` directly",
       "Across `scripts/*.browser.test.js`, twelve `*.browser.test.js` suites require `playwright` directly"
     );
     assert.notStrictEqual(mutated, src, "AGENTS.md Playwright count mutator must apply");

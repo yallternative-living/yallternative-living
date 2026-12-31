@@ -169,6 +169,7 @@ const SUITE_SECONDS = {
   "hidden-attribute-safeguard.browser.test.js": 8,
   "quote-card-layout.browser.test.js": 8,
   "lazy-chunk-resilience.browser.test.js": 12,
+  "landscape-button-wrap.browser.test.js": 15,
   "challenger-m4-stress.browser.test.js": 3,
   "faq-filter.browser.test.js": 3
 };
