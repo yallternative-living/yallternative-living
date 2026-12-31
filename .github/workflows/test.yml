@@ -66,6 +66,10 @@ name: QA checks
 #     Only the `integration` and `cross-browser` jobs run `npx playwright install`.
 #   * npm cache: setup-node caches ~/.npm keyed on the lockfile so repeat
 #     installs are near-instant.
+#   * ESLint & Prettier cache: the `qa` job persists the content-hashed
+#     ESLint and Prettier caches (node_modules/.cache/eslint/cache and
+#     node_modules/.cache/prettier/cache) across runs so warm runs skip
+#     unchanged files.
 # The biggest lever of all, though, is repo visibility: GitHub Actions is
 # FREE and UNLIMITED on public repos. This is a static marketing site with no
 # real secrets committed (keys are placeholders / GitHub Secrets), so making
@@ -178,6 +182,15 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: Dependency Vulnerability Audit
         run: npm run audit:deps
+      - name: Cache ESLint and Prettier
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            node_modules/.cache/eslint/cache
+            node_modules/.cache/prettier/cache
+          key: qa-static-${{ runner.os }}-${{ hashFiles('package-lock.json', 'eslint.config.mjs', '.prettierrc.json', '.prettierignore') }}-${{ github.sha }}
+          restore-keys: |
+            qa-static-${{ runner.os }}-${{ hashFiles('package-lock.json', 'eslint.config.mjs', '.prettierrc.json', '.prettierignore') }}-
       # Ordered offline gates below match package.json "qa:local" (enforced by scripts/lib/doc-parity.js)
       - name: Lint & Format Check (parallel)
         run: npm run qa:static
@@ -205,26 +218,28 @@ jobs:
   # Shards. One runner took about six minutes over the integration pool with
   # four suites running at a time, and adding workers to a four-core machine
   # buys timing flakes, not speed. Each shard runs
-  # `node scripts/run-integration-tests.js --shard=N/5`; the plan is computed
-  # from the full suite list in every shard (scripts/integration-shards.js),
-  # so no suite can fall between them, and a11y-check.js, the longest suite,
-  # scans a fifth of the pages on each. The matrix list and the "/5" below
-  # have to agree: scripts/integration-shards.test.js reads this file and
-  # fails `npm test` if a shard is listed that is never run or run that is
-  # never listed.
+  # `node scripts/run-integration-tests.js --shard=N/8`; the plan is computed
+  # from the full Chromium-only suite list in every shard
+  # (scripts/integration-shards.js), so no suite can fall between them, and
+  # a11y-check.js, the longest suite, scans an eighth of the pages on each.
+  # Multi-engine Playwright suites (Firefox/WebKit) run in `cross-browser`
+  # instead, so every integration shard installs Chromium only. The matrix list
+  # and the "/8" below have to agree: scripts/integration-shards.test.js reads
+  # this file and fails `npm test` if a shard is listed that is never run or
+  # run that is never listed.
   integration:
     needs: [changes]
     if: github.ref == 'refs/heads/main' || needs.changes.outputs.core == 'true'
     runs-on: ubuntu-latest
-    # About three minutes. Browser jobs are the ones that hang -- a wedged
+    # About two minutes. Browser jobs are the ones that hang -- a wedged
     # page load has no deadline of its own.
     timeout-minutes: 20
     strategy:
       # Let every shard finish: a failure in one says nothing about the suites
-      # in the others, and a cancelled shard is a third of the gate unread.
+      # in the others, and a cancelled shard is an eighth of the gate unread.
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -234,31 +249,36 @@ jobs:
           node-version-file: ".nvmrc"
           cache: "npm"
       - run: npm ci --no-audit --no-fund
-      # Every shard shares Playwright's cached Chromium (via puppeteer-core in
-      # scripts/lib/puppeteer-launch.js). Shard 1 also pins the multi-engine
-      # Playwright suites (PLAYWRIGHT_SHARD in scripts/integration-shards.js),
-      # so shard 1 caches and installs Chromium, Firefox, and WebKit while
-      # shards 2-5 cache and install Chromium only.
-      - name: Cache Playwright engines
+      # Every shard runs Chromium-only suites (Playwright Chromium directly, or
+      # legacy Puppeteer suites via scripts/lib/puppeteer-launch.js), so all 8
+      # shards share one uniform Chromium-only cache key and install step.
+      - name: Cache Playwright Chromium
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: playwright-cache
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ matrix.shard == 1 && 'playwright' || 'playwright-chromium' }}-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+          key: playwright-chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
           # Without restore-keys, any lockfile change is a total cache miss and
           # browsers are re-downloaded. Prefix matches reuse the last run's
           # binaries and let `playwright install` fetch only what moved.
           restore-keys: |
-            ${{ matrix.shard == 1 && 'playwright' || 'playwright-chromium' }}-${{ runner.os }}-${{ runner.arch }}-
-            playwright-${{ runner.os }}-${{ runner.arch }}-
-      # Left unconditional even on a cache hit: the download is skipped but the
-      # system libraries browsers need are not part of the cache.
-      - name: Install Playwright engines
-        if: matrix.shard == 1
-        run: npx playwright install --with-deps chromium firefox webkit
+            playwright-chromium-${{ runner.os }}-${{ runner.arch }}-
+      # All 8 shards skip `playwright install chromium` on an exact cache hit
+      # when the cached Chromium binary is already executable, and run
+      # `install-deps` only when `ldd` fails or reports missing shared libraries.
       - name: Install Playwright Chromium
-        if: matrix.shard != 1
-        run: npx playwright install --with-deps chromium
-      - run: npm run test:integration -- --shard=${{ matrix.shard }}/5
+        env:
+          CACHE_HIT: ${{ steps.playwright-cache.outputs.cache-hit }}
+        run: |
+          CHROMIUM_BIN="$(node -e 'console.log(require("playwright").chromium.executablePath())')"
+          if [ "$CACHE_HIT" != "true" ] || [ -z "$CHROMIUM_BIN" ] || [ ! -x "$CHROMIUM_BIN" ]; then
+            npx playwright install chromium
+            CHROMIUM_BIN="$(node -e 'console.log(require("playwright").chromium.executablePath())')"
+          fi
+          if ! ldd_out="$(LC_ALL=C ldd "$CHROMIUM_BIN" 2>&1)" || printf '%s\n' "$ldd_out" | grep -q 'not found'; then
+            npx playwright install-deps chromium
+          fi
+      - run: npm run test:integration -- --shard=${{ matrix.shard }}/8
 
   cross-browser:
     needs: [changes]

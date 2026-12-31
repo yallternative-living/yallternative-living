@@ -580,6 +580,121 @@ async function runWorkerCheckoutTests() {
     );
   }
 
+  // Test 4b: Non-gift order_note & orderNote sanitization, clamping, digital-only omission, and metadata limit
+  {
+    const result = await executeCheckout({
+      items: [{ id: "lavender-soak", qty: 1 }],
+      order_note: "  Leave by the side gate\nRing bell once\x00\x1F  "
+    });
+    eq(result.status, 200, "Non-gift order with order_note succeeds");
+    eq(
+      result.sessionParams.get("metadata[order_note]"),
+      "Leave by the side gate\nRing bell once",
+      "order_note sanitized (control chars stripped, newline preserved, trimmed)"
+    );
+    eq(
+      result.sessionParams.get("metadata[is_gift_order]"),
+      null,
+      "order_note does not enable is_gift_order"
+    );
+    eq(
+      result.sessionParams.get("metadata[hide_prices]"),
+      null,
+      "order_note does not set hide_prices"
+    );
+
+    const camelResult = await executeCheckout({
+      items: [{ id: "lavender-soak", qty: 1 }],
+      orderNote: "D".repeat(600)
+    });
+    const clamped = camelResult.sessionParams.get("metadata[order_note]");
+    eq(clamped && clamped.length, 500, "camelCase orderNote clamped to 500 characters");
+
+    const blankResult = await executeCheckout({
+      items: [{ id: "lavender-soak", qty: 1 }],
+      order_note: "  \x00\x07  "
+    });
+    eq(
+      blankResult.sessionParams.get("metadata[order_note]"),
+      null,
+      "Whitespace/control-only order_note is omitted from metadata"
+    );
+
+    const digitalResult = await executeCheckout({
+      items: [
+        {
+          id: "yallternative-gift-card",
+          variant: "Preset $25",
+          qty: 1,
+          giftRecipientEmail: "friend@example.com"
+        }
+      ],
+      order_note: "Should not attach to digital-only order"
+    });
+    eq(
+      digitalResult.sessionParams.get("metadata[order_note]"),
+      null,
+      "Digital-only order omits metadata[order_note]"
+    );
+
+    const bothResult = await executeCheckout({
+      items: [{ id: "lavender-soak", qty: 1 }],
+      is_gift_order: true,
+      gift_message: "Happy birthday!",
+      order_note: "Leave under porch bench"
+    });
+    eq(
+      bothResult.sessionParams.get("metadata[gift_message]"),
+      "Happy birthday!",
+      "Coexisting gift_message preserved"
+    );
+    eq(
+      bothResult.sessionParams.get("metadata[order_note]"),
+      "Leave under porch bench",
+      "Coexisting order_note preserved"
+    );
+
+    // 8 gift cards * 4 keys + 2 gift cards * 3 keys = 38 keys + 7 order metadata keys
+    // = 45 keys (exact MAX_METADATA_KEYS)
+    const manyGiftCards = Array.from({ length: 10 }, (_, idx) => ({
+      id: "yallternative-gift-card",
+      variant: "Preset $25",
+      qty: 1,
+      giftRecipientEmail: `rcpt${idx + 1}@example.com`,
+      ...(idx < 8 ? { giftSenderName: `Sender ${idx + 1}` } : {}),
+      giftMessage: `Enjoy card ${idx + 1}`
+    }));
+    const warnings = [];
+    const origWarn = console.warn;
+    let fullMetaResult;
+    try {
+      console.warn = (...args) => warnings.push(args.join(" "));
+      fullMetaResult = await executeCheckout({
+        items: [{ id: "lavender-soak", qty: 1 }, ...manyGiftCards],
+        is_gift_order: true,
+        gift_message: "Happy holidays!",
+        order_note: "Drop gracefully when metadata is full"
+      });
+    } finally {
+      console.warn = origWarn;
+    }
+    eq(
+      fullMetaResult.status,
+      200,
+      "Multi-gift-card order at MAX_METADATA_KEYS still succeeds when order_note is provided"
+    );
+    eq(
+      fullMetaResult.sessionParams.get("metadata[order_note]"),
+      null,
+      "order_note is omitted gracefully rather than overflowing MAX_METADATA_KEYS"
+    );
+    eq(
+      warnings.some((w) => w.includes("order_note") && w.includes("MAX_METADATA_KEYS")),
+      true,
+      "console.warn logged when order_note is dropped at MAX_METADATA_KEYS"
+    );
+  }
+
   // Test 5: Pickup Market validated against events.json (supports
   // pickup_market & pickupMarket). Tax is OFF in this harness, which is
   // exactly the case that used to skip validation entirely.

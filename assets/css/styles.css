@@ -5170,6 +5170,19 @@ dialog.restock-alert-modal {
   font-weight: 500;
   font-size: var(--font-size-micro);
 }
+.pdp-variant-option .pdp-variant-unit {
+  font-size: var(--font-size-micro-mobile);
+}
+.pdp-variant-option .pdp-variant-savings {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--whiskey);
+  color: var(--ink);
+  font-size: var(--font-size-micro-mobile);
+  font-weight: 700;
+  white-space: nowrap;
+}
 .pdp-variant-option input {
   position: absolute;
   opacity: 0;

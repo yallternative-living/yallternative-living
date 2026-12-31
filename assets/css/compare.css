@@ -243,6 +243,24 @@ dialog.yl-compare-modal::backdrop {
   line-height: 1.5;
 }
 
+.yl-compare-unit-price {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 6px;
+}
+
+.yl-compare-savings {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--whiskey);
+  color: var(--ink);
+  font-size: var(--font-size-micro-mobile);
+  font-weight: 700;
+  white-space: nowrap;
+}
+
 .yl-compare-table tbody tr:last-child th,
 .yl-compare-table tbody tr:last-child td {
   border-bottom: none;

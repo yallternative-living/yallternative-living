@@ -246,22 +246,26 @@
     });
   }
 
-  function findActionControl(container, key, action) {
+  function findActionControl(container, key, action, memberId) {
     var nodes = container?.querySelectorAll?.("[data-cart-action]") || [];
     for (var i = 0; i < nodes.length; i++) {
       var n = nodes[i];
-      if (n?.getAttribute?.("data-key") === key && n.getAttribute("data-cart-action") === action) {
+      if (
+        n?.getAttribute?.("data-key") === key &&
+        n.getAttribute("data-cart-action") === action &&
+        (!memberId || n.getAttribute("data-member-id") === memberId)
+      ) {
         return n;
       }
     }
     return null;
   }
 
-  function restoreActionFocus(container, key, action, orders) {
+  function restoreActionFocus(container, key, action, orders, memberId) {
     var list = (orders && orders[action]) || ["remove", "inc", "dec"];
     var c = core();
     for (var i = 0; i < list.length; i++) {
-      var el = findActionControl(container, key, list[i]);
+      var el = findActionControl(container, key, list[i], i === 0 ? memberId : "");
       if (c && typeof c.isFocusable === "function" && c.isFocusable(el)) {
         return typeof c.focusQuietly === "function" ? c.focusQuietly(el) : false;
       }

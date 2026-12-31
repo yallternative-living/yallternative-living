@@ -12,9 +12,8 @@
   var isFn = (v) => typeof v === "function";
   var isStr = (v) => typeof v === "string";
   var isNum = (v) => typeof v === "number";
-  var cjsReq = (p) =>
-    typeof module !== "undefined" && module.exports && isFn(require) ? require(p) : null;
-  var env = () => (typeof window !== "undefined" ? window : root);
+  var cjsReq = (p) => (typeof module < "u" && module.exports && isFn(require) ? require(p) : null);
+  var env = () => (typeof window < "u" ? window : root);
   var getUtils = () => env().YL_UTILS || root.YL_UTILS || cjsReq("./storefront-utils.js") || {};
   var tr = (...a) => getUtils().tr(...a);
   var normalizeGiftCardCode = (v) => getUtils().normalizeGiftCardCode(v);
@@ -25,11 +24,6 @@
   var GIFT_CARD_ID = "yallternative-gift-card";
   var TICKET_ID_PREFIX = "ticket-";
   var PROMO_CODE_RE = /^[A-Z0-9][A-Z0-9-]{1,39}$/;
-  var GIFT_CARD_BALANCE_URL = "/api/gift-card-balance";
-  var GIFT_CARD_THROTTLED = "Too many attempts, try again in a minute.";
-  var GIFT_CARD_UNAVAILABLE =
-    "Gift cards can't be checked right now. Your card is fine; try again in a moment.";
-  var GIFT_CARD_CONFLICT = "That gift card balance changed; please re-apply it.";
   var CHECKOUT_TIMEOUT_MS = 20000;
 
   var shipsNothing = (it) => {
@@ -104,6 +98,7 @@
     discountCode,
     giftOptions,
     freeGiftPrefs,
+    orderNote,
     loyaltyRewardCodes
   ) => {
     var payload = {
@@ -116,10 +111,9 @@
         var bundleChoices = normalizeBundleVariants(it.bundleVariants);
         if (bundleChoices) o.bundleVariants = bundleChoices;
         if (it.id === GIFT_CARD_ID) {
-          if (it.giftRecipientEmail) o.giftRecipientEmail = it.giftRecipientEmail;
-          if (it.giftSenderName) o.giftSenderName = it.giftSenderName;
-          if (it.giftMessage) o.giftMessage = it.giftMessage;
-          if (it.giftDeliverOn) o.giftDeliverOn = it.giftDeliverOn;
+          for (var k of ["giftRecipientEmail", "giftSenderName", "giftMessage", "giftDeliverOn"]) {
+            if (it[k]) o[k] = it[k];
+          }
         }
         return o;
       }),
@@ -130,38 +124,29 @@
       payload[camel] = payload[snake] = val;
     };
     if (pickupMarket) setDual("pickupMarket", "pickup_market", pickupMarket);
-    var rawCards = isArr(giftCardCodes)
-      ? giftCardCodes
-      : isStr(giftCardCodes) && giftCardCodes
-        ? [giftCardCodes]
-        : [];
-    var cleanCards = [];
-    for (var rawC of rawCards) {
-      if (cleanCards.length >= MAX_GIFT_CARDS) break;
-      var cleanC = isStr(rawC) ? rawC.trim().toUpperCase() : "";
-      if (cleanC && !cleanCards.includes(cleanC)) cleanCards.push(cleanC);
-    }
+    var dedupeCodes = (raw, norm, skip) => {
+      var out = [];
+      for (var v of raw) {
+        if (out.length >= MAX_GIFT_CARDS) break;
+        var c = norm(v);
+        if (c && c !== skip && !out.includes(c)) out.push(c);
+      }
+      return out;
+    };
+    var cleanCards = dedupeCodes(
+      isArr(giftCardCodes) ? giftCardCodes : isStr(giftCardCodes) ? [giftCardCodes] : [],
+      (v) => (isStr(v) ? v.trim().toUpperCase() : "")
+    );
     if (cleanCards.length) {
       setDual("giftCardCodes", "gift_card_codes", cleanCards);
       setDual("giftCardCode", "gift_card_code", cleanCards[0]);
     }
     var hasGC = payload.items.some((o) => o?.id === GIFT_CARD_ID);
     var cleanPromo = normalizePromoCode(discountCode);
-    if (cleanPromo && !hasGC) {
-      setDual("discountCode", "discount_code", cleanPromo);
-    }
+    if (cleanPromo && !hasGC) setDual("discountCode", "discount_code", cleanPromo);
     if (!hasGC && isArr(loyaltyRewardCodes)) {
-      var cleanRewards = [];
-      for (var rawR of loyaltyRewardCodes) {
-        if (cleanRewards.length >= MAX_GIFT_CARDS) break;
-        var cleanR = normalizePromoCode(rawR);
-        if (cleanR && cleanR !== cleanPromo && !cleanRewards.includes(cleanR)) {
-          cleanRewards.push(cleanR);
-        }
-      }
-      if (cleanRewards.length) {
-        setDual("loyaltyRewardCodes", "loyalty_reward_codes", cleanRewards);
-      }
+      var cleanRewards = dedupeCodes(loyaltyRewardCodes, normalizePromoCode, cleanPromo);
+      if (cleanRewards.length) setDual("loyaltyRewardCodes", "loyalty_reward_codes", cleanRewards);
     }
     if (isGiftOrder) {
       setDual("isGiftOrder", "is_gift_order", true);
@@ -169,6 +154,10 @@
       var gOpts = giftOptions || {};
       setDual("hidePrices", "hide_prices", gOpts.hidePrices !== false);
       if (gOpts.giftWrap) setDual("giftWrap", "gift_wrap", true);
+    }
+    var cleanOrderNote = isStr(orderNote) ? orderNote.trim().slice(0, 500) : "";
+    if (cleanOrderNote && (items || []).some((it) => it && !shipsNothing(it))) {
+      setDual("orderNote", "order_note", cleanOrderNote);
     }
     if (freeGiftPrefs?.optOut) setDual("freeGiftOptOut", "free_gift_opt_out", true);
     else if (freeGiftPrefs?.id) setDual("freeGiftId", "free_gift_id", String(freeGiftPrefs.id));
@@ -185,20 +174,22 @@
       variantLabel: item.variantLabel || item.variant || ""
     };
     var ships = !shipsNothing(normalized);
+    var isGC = normalized.id === GIFT_CARD_ID;
     var payload = toCheckoutPayload(
       [normalized],
       ships ? o.pickupMarket || null : null,
-      normalized.id === GIFT_CARD_ID ? null : o.giftCardCodes || null,
+      isGC ? null : o.giftCardCodes || null,
       Boolean(ships && o.isGiftOrder),
       o.giftMessage,
-      normalized.id === GIFT_CARD_ID ? null : o.discountCode,
+      isGC ? null : o.discountCode,
       ships && o.isGiftOrder
         ? { giftWrap: Boolean(o.giftWrap), hidePrices: o.hidePrices !== false }
         : null,
       null,
-      normalized.id === GIFT_CARD_ID ? null : o.loyaltyRewardCodes
+      null,
+      isGC ? null : o.loyaltyRewardCodes
     );
-    if (normalized.id !== GIFT_CARD_ID && isArr(o.priorSessions) && o.priorSessions.length) {
+    if (!isGC && isArr(o.priorSessions) && o.priorSessions.length) {
       payload.priorSessions = o.priorSessions.slice();
       if (o.priorSessionTokens && typeof o.priorSessionTokens === "object") {
         payload.priorSessionTokens = o.priorSessionTokens;
@@ -220,18 +211,12 @@
       ? u.loadModule("checkout-utils", "YL_CHECKOUT_UTILS")
       : Promise.resolve(null);
   };
-  var recentCheckoutSessions = (now) => {
+  var readCheckout = (fn, now, fb) => {
     var cu = getCheckoutUtils();
-    return cu && isFn(cu.readCheckoutSessions)
-      ? cu.readCheckoutSessions(35 * 60 * 1000, now, env().localStorage)
-      : [];
+    return cu && isFn(cu[fn]) ? cu[fn](35 * 60 * 1000, now, env().localStorage) : fb;
   };
-  var recentCheckoutSessionTokens = (now) => {
-    var cu = getCheckoutUtils();
-    return cu && isFn(cu.readCheckoutSessionTokens)
-      ? cu.readCheckoutSessionTokens(35 * 60 * 1000, now, env().localStorage)
-      : null;
-  };
+  var recentCheckoutSessions = (now) => readCheckout("readCheckoutSessions", now, []);
+  var recentCheckoutSessionTokens = (now) => readCheckout("readCheckoutSessionTokens", now, null);
   var rememberCheckoutSession = (data) => {
     var id = data && (data.sessionId || data.paymentIntentId || data.id);
     if (!isStr(id)) {
@@ -275,13 +260,21 @@
         new Error(tr("cart.giftCardEnterCode", "Please enter a gift card code."))
       );
     }
-    var downErr = () => new Error(tr("cart.giftCardDown", GIFT_CARD_UNAVAILABLE));
-    return postJson(GIFT_CARD_BALANCE_URL, { code: clean }).then(
+    var downErr = () =>
+      new Error(
+        tr(
+          "cart.giftCardDown",
+          "Gift cards can't be checked right now. Your card is fine; try again in a moment."
+        )
+      );
+    return postJson("/api/gift-card-balance", { code: clean }).then(
       (result) => {
         var data = result.data;
         if (!result.ok) {
           if (result.status === 429) {
-            throw new Error(tr("cart.giftCardThrottled", GIFT_CARD_THROTTLED));
+            throw new Error(
+              tr("cart.giftCardThrottled", "Too many attempts, try again in a minute.")
+            );
           }
           if (result.status >= 500 || !result.res) throw downErr();
           throw new Error(
@@ -322,6 +315,10 @@
     ctx.track("Checkout Failed", { reason: checkoutFailureReason(err) });
   };
 
+  var appliedGcCodes = (s) =>
+    s.appliedGiftCards.length ? s.appliedGiftCards.map((card) => card.code) : null;
+  var priorSessionIds = () => recentCheckoutSessions().map((e) => e.id);
+
   var buildCartCheckoutBody = (c, includePickup) => {
     var state = c.state;
     var ships = state.items.some((it) => !shipsNothing(it));
@@ -335,9 +332,7 @@
     var body = toCheckoutPayload(
       state.items,
       includePickup && state.isPickup && ships ? state.pickupMarket : null,
-      state.appliedGiftCards.length && !c.buyingGiftCard()
-        ? state.appliedGiftCards.map((card) => card.code)
-        : null,
+      !c.buyingGiftCard() ? appliedGcCodes(state) : null,
       state.isGiftOrder && ships,
       state.giftMessage,
       c.promoCodeToSend(),
@@ -348,9 +343,10 @@
           }
         : null,
       fgPrefs,
+      ships ? state.orderNote : "",
       c.loyaltyRewardCodesToSend?.() || null
     );
-    var earlier = recentCheckoutSessions().map((e) => e.id);
+    var earlier = priorSessionIds();
     if (earlier.length && state.items.some((it) => it && it.id !== GIFT_CARD_ID)) {
       body.priorSessions = earlier;
       var earlierTokens = recentCheckoutSessionTokens();
@@ -369,7 +365,7 @@
       lineKey: c.lineKey,
       catalogProduct: c.catalogEntry,
       checkoutItems,
-      giftCardConflict: GIFT_CARD_CONFLICT,
+      giftCardConflict: "That gift card balance changed; please re-apply it.",
       promoReasonClass: c.promoReasonClass,
       isFatalPromoReason: c.isFatalPromoReason,
       promoCopy: c.promoCopy,
@@ -386,12 +382,10 @@
       buildBuyNowPayload: (item, opts) => {
         var o = opts || {};
         var merged = {
-          giftCardCodes: state.appliedGiftCards.length
-            ? state.appliedGiftCards.map((card) => card.code)
-            : null,
+          giftCardCodes: appliedGcCodes(state),
           discountCode: c.promoCodeToSend(),
           loyaltyRewardCodes: c.loyaltyRewardCodesToSend?.() || null,
-          priorSessions: recentCheckoutSessions().map((e) => e.id),
+          priorSessions: priorSessionIds(),
           priorSessionTokens: recentCheckoutSessionTokens(),
           ...o
         };
@@ -403,37 +397,34 @@
         var qty = Math.max(1, Number(item.qty) || 1);
         var entry = c.catalogEntry(item.id);
         if (!entry) return Math.round((Number(item.unitPrice) || 0) * 100) * qty;
-        var variantLabel = item.variantLabel || item.variant || "";
-        var delta = 0;
-        if (variantLabel && isArr(entry.variants?.options)) {
-          var vOpt = entry.variants.options.find((opt) => opt && opt.label === variantLabel);
-          if (vOpt) delta = Number(vOpt.priceDelta) || 0;
-        }
+        var vLbl = item.variantLabel || item.variant || "";
+        var vOpt =
+          vLbl && isArr(entry.variants?.options)
+            ? entry.variants.options.find((opt) => opt?.label === vLbl)
+            : null;
         return Math.round(
           c.subtotal([
             {
               id: entry.id,
               price: Number(entry.price) || 0,
-              variantLabel: variantLabel,
-              variantDelta: delta,
+              variantLabel: vLbl,
+              variantDelta: Number(vOpt?.priceDelta) || 0,
               category: entry.category || "",
-              qty: qty
+              qty
             }
           ]) * 100
         );
       },
       computeNetAmountCents: (item, sub, ship, noPromo) => {
         if (item?.id === GIFT_CARD_ID) return sub + ship;
+        var ok = !noPromo && c.siteConf().enablePromoCodes !== false;
         var p =
-          !noPromo && c.siteConf().enablePromoCodes !== false && state.appliedPromo
+          ok && state.appliedPromo
             ? Math.round(c.promoDiscountFor(state.appliedPromo, sub / 100) * 100)
             : 0;
         var lr =
-          !noPromo && c.siteConf().enablePromoCodes !== false && state.appliedLoyaltyRewards?.length
-            ? Math.min(
-                Math.max(0, sub - p),
-                state.appliedLoyaltyRewards.reduce((s, r) => s + (r.amountOffCents || 0), 0)
-              )
+          ok && state.appliedLoyaltyRewards?.length
+            ? state.appliedLoyaltyRewards.reduce((s, r) => s + (r.amountOffCents || 0), 0)
             : 0;
         var due = Math.max(0, sub - p - lr) + ship;
         var gc = Math.min(due, c.gcBalanceCents());
@@ -477,8 +468,8 @@
     ex?.syncPdp?.();
     var state = c.state;
     if (c.invalidGiftDeliver(state.items) || c.invalidGiftRecipient(state.items)) {
-      if (ex && typeof ex.unmount === "function") ex.unmount("cart");
-      if (ex && typeof ex.unmountCart === "function") ex.unmountCart();
+      ex?.unmount?.("cart");
+      ex?.unmountCart?.();
       return;
     }
     var lastExpressCtx = c.getExpressCtx();
@@ -506,6 +497,8 @@
       .catch(() => {});
   };
 
+  var loadBuyNow = (c) => c.loadModule("buy-now", "YL_BUY_NOW");
+
   var initPdpExpressCheckout = (c) => {
     var pk = getStripePublishableKey();
     if (!pk || !document.getElementById?.("pdpExpressCheckout")) {
@@ -513,7 +506,7 @@
     }
     Promise.all([
       c.loadModule("express-checkout", "YL_EXPRESS_CHECKOUT"),
-      c.loadModule("buy-now", "YL_BUY_NOW"),
+      loadBuyNow(c),
       loadCheckoutUtils()
     ])
       .then((m) => {
@@ -524,14 +517,13 @@
 
   var checkout = (ctx) => {
     var state = ctx.state;
-    if (!state.items.length) return;
-    if (ctx.isCheckoutBusy()) return;
-    var badGift = ctx.invalidGiftDeliver(state.items) || ctx.invalidGiftRecipient(state.items);
+    if (!state.items.length || ctx.isCheckoutBusy()) return;
+    var badDeliv = ctx.invalidGiftDeliver(state.items);
+    var badGift = badDeliv || ctx.invalidGiftRecipient(state.items);
     if (badGift) {
       ctx.render();
       ctx.showCheckoutError(badGift.error);
-      var badAct = ctx.invalidGiftDeliver(state.items) ? "deliver-date" : "recipient-email";
-      var badIn = ctx.lineControl(badGift.key, badAct);
+      var badIn = ctx.lineControl(badGift.key, badDeliv ? "deliver-date" : "recipient-email");
       ctx.revealInDrawer(badIn);
       ctx.focusQuietly(badIn);
       return;
@@ -540,6 +532,12 @@
     ctx.clearRedirectGuard();
     ctx.syncCheckoutButton();
     ctx.clearCheckoutError();
+
+    var fail = () => {
+      ctx.settleCheckout();
+      ctx.render();
+      ctx.showCheckoutError(ctx.genericCheckoutError());
+    };
 
     var go = () => {
       var stripePk = getStripePublishableKey();
@@ -552,29 +550,22 @@
         isPickup: !!state.isPickup
       });
 
-      var settle = ctx.settleCheckout;
       var postPromise = postJson(ctx.checkoutUrl, checkoutBody, CHECKOUT_TIMEOUT_MS);
       postPromise.catch(() => {});
 
-      var bnCtx = buyNowCtx(ctx, checkoutBody.items, settle);
-
-      ctx
-        .loadModule("buy-now", "YL_BUY_NOW")
-        .then((bn) => bn.finishCartCheckout(postPromise, stripePk, bnCtx))
-        .catch(() => {
-          settle();
-          ctx.render();
-          ctx.showCheckoutError(ctx.genericCheckoutError());
-        });
+      loadBuyNow(ctx)
+        .then((bn) =>
+          bn.finishCartCheckout(
+            postPromise,
+            stripePk,
+            buyNowCtx(ctx, checkoutBody.items, ctx.settleCheckout)
+          )
+        )
+        .catch(fail);
     };
 
     if (getCheckoutUtils()) go();
-    else
-      loadCheckoutUtils().then(go, () => {
-        ctx.settleCheckout();
-        ctx.render();
-        ctx.showCheckoutError(ctx.genericCheckoutError());
-      });
+    else loadCheckoutUtils().then(go, fail);
   };
 
   var buyNow = (c, itemOrBtn, btnEl) => {
@@ -583,7 +574,7 @@
     var w = env();
     if (w.YL_BUY_NOW && getCheckoutUtils()) return w.YL_BUY_NOW.run(itemOrBtn, btnEl, ctx);
     c.setInFlight(true);
-    return Promise.all([c.loadModule("buy-now", "YL_BUY_NOW"), loadCheckoutUtils()]).then(
+    return Promise.all([loadBuyNow(c), loadCheckoutUtils()]).then(
       (m) => {
         c.setInFlight(false);
         return m[0].run(itemOrBtn, btnEl, ctx);
@@ -597,8 +588,7 @@
   };
 
   var openEmbeddedCheckout = (c, clientSecret, fallbackUrl) =>
-    c
-      .loadModule("buy-now", "YL_BUY_NOW")
+    loadBuyNow(c)
       .then((bn) => bn.openEmbeddedCheckout(clientSecret, fallbackUrl, buyNowCtx(c)))
       .catch((err) => {
         if (fallbackUrl) return ((env().location = fallbackUrl), { mode: "hosted-fallback" });
@@ -625,7 +615,7 @@
     openEmbeddedCheckout
   };
 
-  if (typeof module !== "undefined" && module.exports) {
+  if (typeof module < "u" && module.exports) {
     module.exports = root.YL_CART_CHECKOUT;
   }
-})(typeof window !== "undefined" ? window : globalThis);
+})(typeof window < "u" ? window : globalThis);

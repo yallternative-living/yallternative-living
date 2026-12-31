@@ -268,6 +268,37 @@
           ")"
         : "",
 
+    pickupOptionText: (evt) => {
+      if (!evt) return "";
+      var name = evt.name || "Pop-up Market";
+      var day = "";
+      var iso = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(evt.date || ""));
+      if (iso) {
+        try {
+          day = new Intl.DateTimeFormat(
+            resolveGlobal("YL_TRANSLATOR")?.getCurrentLanguage?.() || "en",
+            {
+              month: "short",
+              day: "numeric",
+              timeZone: "UTC"
+            }
+          ).format(new Date(Date.UTC(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]))));
+        } catch {
+          day = "";
+        }
+      }
+      return day ? name + ", " + day : name;
+    },
+
+    pickupDetailFor(evt) {
+      if (!evt) return { when: "", where: "" };
+      var where = (evt.venue ? evt.venue + ", " : "") + (evt.location || "Landrum, SC");
+      if (evt.ticketUrl || typeof evt.price === "number") {
+        where = this.tr("tpl.ticketHolders", { place: where }, where + ". Ticket holders only.");
+      }
+      return { when: String(evt.dateLabel || ""), where };
+    },
+
     siteFlagEnabled: (name) => (resolveGlobal("YL_CONTENT")?.site || {})[name] !== false,
 
     deltaForLabel(optionsStr, label) {
@@ -316,6 +347,29 @@
           s.onerror = fail;
           par.appendChild(s);
         }));
+    },
+
+    observeNear(el, fn, margin) {
+      if (!el) return null;
+      if (typeof IntersectionObserver !== "function") {
+        if (typeof document !== "undefined" && document.readyState === "loading") {
+          document.addEventListener("DOMContentLoaded", fn, { once: true });
+        } else {
+          fn();
+        }
+        return null;
+      }
+      var io = new IntersectionObserver(
+        (es) => {
+          if (es.some((e) => e.isIntersecting)) {
+            io.disconnect();
+            fn();
+          }
+        },
+        { rootMargin: margin || "600px 0px" }
+      );
+      io.observe(el);
+      return io;
     },
 
     getGiftWrapConfig(shop) {
