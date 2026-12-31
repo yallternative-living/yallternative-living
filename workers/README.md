@@ -69,8 +69,9 @@ allowlist with `Vary: Origin`. Snipcart is fully removed (see
 `docs/STRIPE-MIGRATION.md`), and this Worker is what replaced it.
 
 The handlers live in `workers/routes/`; the state modules they sit on live in
-`workers/state/`, and `workers/state/migrations.js` applies `workers/schema.sql`
-automatically on first request (see
+`workers/state/`, `workers/schema.sql` is applied at deploy time
+(`npm run deploy:worker`), and `workers/state/migrations.js` verifies
+`schema_version` at isolate cold start (see
 [`workers/state/README.md`](./state/README.md) for the authoritative module
 inventory and per-module storage contracts).
 [`docs/STATE-LAYER.md`](../docs/STATE-LAYER.md) explains why that layer looks
@@ -347,10 +348,11 @@ The production state layer is **live** in `workers/wrangler.toml`:
 `STATE_DB` is bound to `yallternative-state`
 (`database_id = "7039063c-e2dd-41c3-bcb6-f17ac785e972"`, region `WNAM`),
 Durable Objects `GIFT_CARD_LEDGER` and `RATE_LIMIT_COUNTER` are exported by
-`workers/checkout.js` with `new_sqlite_classes`, and `workers/state/migrations.js`
-applies `workers/schema.sql` automatically (see
-[`workers/state/README.md`](./state/README.md) for the current schema version
-and table inventory).
+`workers/checkout.js` with `new_sqlite_classes`, `workers/schema.sql` is applied
+at deploy time (`scripts/deploy-site.js --deploy-worker`), and
+`workers/state/migrations.js` verifies `schema_version` at isolate cold start
+(see [`workers/state/README.md`](./state/README.md) for the current schema
+version and table inventory).
 
 ### 1. D1 database (`STATE_DB`)
 
@@ -371,9 +373,9 @@ schema:
 npx wrangler d1 execute yallternative-state --remote --file=workers/schema.sql
 ```
 
-(The Worker also applies the same statements itself at the first webhook
-request, `workers/state/migrations.js`, so this is belt and braces, not the
-only path.)
+(`scripts/deploy-site.js --deploy-worker` runs this and stamps `schema_version`
+before `wrangler deploy`; `workers/state/migrations.js` verifies `schema_version`
+at isolate cold start and fails closed if migrations have not been applied.)
 
 Workshop tickets need this database. Products fall back to their static
 Stock count when D1 is missing or failing; a workshop ticket does not, a
@@ -510,7 +512,7 @@ through which a consumer can report an adverse event; this is it.
   `burned_tokens` and `email_queue`, and `adverse_events` must never be added to
   that list.
 
-**Tables** (`workers/schema.sql`, applied by `workers/state/migrations.js`):
+**Tables** (`workers/schema.sql`, applied at deploy time and verified at cold start by `workers/state/migrations.js`):
 `order_signals`, `email_queue`, `email_suppression`, `email_contacts`,
 `birthday_club`, `welcome_codes`, `email_topic_preferences`. See
 `docs/STATE-LAYER.md` §4.6 and `workers/state/README.md`.
@@ -831,7 +833,7 @@ logged only.
 | `checkout-internals.js` `isTaxEnabled` | `tax-probe`                   | The Stripe Tax probe failed (non-2xx or network) and checkout is failing open to no tax. |
 | `checkout.js` gift-card unwind       | `gift-card-unwind:<session id>` | A session could not be expired or its coupon deleted after a ledger race; needs a hand.  |
 | `routes/stripe-webhook.js` top-level | `webhook:<event type>`          | A handler threw after the D1 claim; the claim was released and Stripe will retry.        |
-| `checkout.js` `scheduled`            | `cron:ensure-schema`            | The hourly cron could not initialize the D1 schema (`ensureSchema`); all hourly steps were skipped until the next tick. |
+| `checkout.js` `scheduled`            | `cron:ensure-schema`            | The hourly cron could not verify the D1 schema (`ensureSchema`); all hourly steps were skipped until the next tick. |
 | `checkout.js` `scheduled`            | `cron:<step label>`             | One scheduled step threw; the rest still ran (daily/monthly jobs and the 8 daily maintenance sweeps gated by `retention-sweeps` hold a single transient D1 blip until two consecutive ticks fail and dedupe for 24 hours). |
 | `checkout.js` `scheduled`            | `cron:d1-outage`                | Two or more scheduled steps hit transient D1 errors in the same tick; collapsed into one alert (debounced + 24h when only daily/maintenance jobs are affected, immediate + 6h otherwise). |
 | `routes/gift-card-deliveries.js`     | `gift-card-delivery-failed:<session id>:<unit key>` | A scheduled digital gift card email failed after `MAX_DELIVERY_ATTEMPTS` Resend attempts and needs a manual resend. |
@@ -1281,8 +1283,9 @@ To stand it up (from `workers/`):
    Worker's CORS check and catalogue reads agree, and never merge temporary
    staging origins to `main`.
 4. Optional D1: `npx wrangler d1 create yallternative-state-staging`, paste the
-   id into the commented `[[env.staging.d1_databases]]` block, redeploy. The
-   schema applies itself on the first webhook.
+   id into the commented `[[env.staging.d1_databases]]` block, then apply
+   `workers/schema.sql` and stamp `schema_version` (or deploy with
+   `npm run deploy -- --staging --deploy-worker`).
 
 Tear it down with `npx wrangler delete --env staging` when the test is done;
 an idle staging Worker with a test key costs nothing but is one more thing

@@ -218,7 +218,10 @@ async function run() {
 
   console.log("--- 3. End-to-end gating across all 6 protected Worker routes ---");
   {
+    const { applyMigrations, resetSchemaMemo } = await import("../workers/migrations-runner.js");
+    resetSchemaMemo();
     const db = makeMemoryD1();
+    await applyMigrations(db);
     const env = {
       STATE_DB: db,
       RESEND_API_KEY: "re_test_key",

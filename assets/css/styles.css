@@ -2411,6 +2411,10 @@ section {
     }
     & .card-topline {
       min-height: 24px;
+
+      @media (max-width: 767px), (pointer: coarse) {
+        margin-bottom: 6px;
+      }
     }
     & .card-blurb {
       display: -webkit-box;
@@ -4026,6 +4030,10 @@ hr.rule {
   & picture {
     display: block;
   }
+  & img {
+    width: 100%;
+    height: auto;
+  }
   /* about.html links each story photo to the product it shows. */
   & > a {
     display: block;
@@ -4765,6 +4773,7 @@ dialog.gift-modal::backdrop {
 .wish-btn::after,
 .wish-toggle::after,
 .cart-toggle::after,
+.nav-search-btn::after,
 .filter-pill::after,
 .concern-pill::after,
 .social-row a::after {
@@ -5651,9 +5660,10 @@ html:has(.yl-compare-bar:not([hidden])):has(.yl-promo-banner) {
   border: 1px solid rgba(214, 155, 92, 0.45);
 }
 
-/* Phone header controls meet the 44px target size (verify-B M-8) without
-   changing the desktop header. */
-@media (max-width: 768px) {
+/* Touch and narrow-viewport header controls meet the 44px target size
+   (verify-B M-8) without changing desktop fine-pointer headers, including
+   laptops with secondary touchscreens above 1024px. */
+@media (max-width: 768px), (pointer: coarse), (max-width: 1024px) and (any-pointer: coarse) {
   #wishToggle,
   #globalSearchTrigger,
   .cart-toggle,
@@ -5661,7 +5671,6 @@ html:has(.yl-compare-bar:not([hidden])):has(.yl-promo-banner) {
   .nav-toggle {
     min-width: 44px;
     min-height: 44px;
-    display: inline-flex;
     align-items: center;
     justify-content: center;
   }
