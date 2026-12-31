@@ -181,14 +181,57 @@
   }
 
   /**
-   * Checks whether a specific language dictionary is loaded and populated.
+   * Checks whether the full English reverse-lookup index (eager + static HTML keys) is loaded.
    *
-   * @param {string} code The ISO language code to check.
-   * @return {boolean} True if the dictionary phrases exist; false otherwise.
+   * @return {boolean} True if the full English index is present; false otherwise.
    */
-  function hasLocale(code) {
+  function hasEnglishIndex() {
     var locales = getLocales();
-    return !!(locales && locales[code] && locales[code].phrases);
+    if (!locales || !locales.en || !locales.en.phrases) return false;
+    if (locales.en._hasFullIndex) return true;
+    /* Harnesses that inject full en.json directly into window/global.YL_LOCALES.en
+       without setting _isPartialEager already carry the full index. */
+    return !locales.en._isPartialEager;
+  }
+
+  /**
+   * Checks whether a locale script has registered itself (either already hydrated
+   * or holding an unhydrated value array awaiting en-index.js).
+   *
+   * @param {string} code The ISO language code or "en-index".
+   * @return {boolean} True if registered; false otherwise.
+   */
+  function isLocaleRegistered(code) {
+    if (code === "en-index") return hasEnglishIndex();
+    var locales = getLocales();
+    if (!locales || !locales[code]) return false;
+    return !!(locales[code].phrases || Array.isArray(locales[code].values));
+  }
+
+  /**
+   * Hydrates a value-array locale dictionary against the ordered English keys
+   * (eager keys from en.js followed by static keys from en-index.js).
+   *
+   * @param {string} code The ISO language code to hydrate.
+   * @return {boolean} True if the locale has a populated phrases map; false otherwise.
+   */
+  function hydrateLocale(code) {
+    var locales = getLocales();
+    if (!locales || !locales[code]) return false;
+    if (locales[code].phrases) return true;
+    if (!Array.isArray(locales[code].values) || !hasEnglishIndex()) return false;
+    var keys = Object.keys(locales.en.phrases);
+    if (typeof locales[code]._hydrate === "function") {
+      locales[code] = locales[code]._hydrate(keys);
+    } else {
+      var phrases = {};
+      var values = locales[code].values;
+      for (var i = 0; i < keys.length && i < values.length; i++) {
+        phrases[keys[i]] = values[i];
+      }
+      locales[code] = { meta: locales[code].meta, phrases: phrases };
+    }
+    return !!(locales[code] && locales[code].phrases);
   }
 
   /* How long to wait for one dictionary before giving up and staying English.
@@ -197,25 +240,40 @@
   var LOCALE_FETCH_TIMEOUT_MS = 10000;
 
   /**
-   * Ensures a language's dictionary script is loaded and registered.
+   * Ensures a language's dictionary script (or "en-index") is loaded and registered.
    *
    * Resolves true/false and never rejects, because callers fall back to English on failure.
    * Under Node.js, loads via require(); in browsers, appends a script tag.
    *
-   * @param {string} code The ISO language code to fetch.
+   * @param {string} code The ISO language code (or "en-index") to fetch.
    * @return {!Promise<boolean>} Promise resolving to true if loaded; false otherwise.
    */
   function ensureLocale(code) {
-    if (!code || hasLocale(code)) return Promise.resolve(true);
-    var known = LANGUAGES.some(function (l) {
-      return l.code === code;
-    });
+    if (!code || isLocaleRegistered(code)) return Promise.resolve(true);
+    var known =
+      code === "en-index" ||
+      LANGUAGES.some(function (l) {
+        return l.code === code;
+      });
     if (!known) return Promise.resolve(false);
 
     if (typeof document === "undefined" || !document.createElement) {
       /* Node: require it straight in. */
       try {
         var doc = require("./locales/" + code + ".js");
+        if (code === "en-index") {
+          if (doc && doc.phrases) {
+            var locales = getLocales();
+            locales.en = locales.en || {
+              meta: { code: "en", dir: "ltr", name: "English" },
+              phrases: {}
+            };
+            Object.assign(locales.en.phrases, doc.phrases);
+            locales.en._hasFullIndex = true;
+            return Promise.resolve(true);
+          }
+          return Promise.resolve(false);
+        }
         if (doc && doc.phrases) {
           nodeRegistry[code] = doc;
           return Promise.resolve(true);
@@ -250,7 +308,7 @@
            retrying -- the shopper clicks Español, gets nothing, clicks again
            on a working connection, and still gets nothing. Only a real
            registration is remembered. */
-        const registered = hasLocale(code);
+        const registered = isLocaleRegistered(code);
         if (!registered) delete localeLoads[code];
         resolve(registered);
       }
@@ -279,19 +337,33 @@
   var ensureLocaleOverride = null;
 
   /**
-   * Loads both the English index and the target language dictionary in parallel.
+   * Loads the full English reverse-lookup index (en.js + en-index.js) and the
+   * target language dictionary, then hydrates value-array locales and rebuilds
+   * the lookup indices before translation begins.
    *
    * Every translation pass starts by matching a node's text against English, so
-   * both dictionaries must be loaded before translation begins.
+   * en-index.js must be loaded before hydrating and translating into non-English
+   * languages. Appending en-index.js before <code>.js with async=false fetches
+   * them in parallel while guaranteeing execution order.
    *
    * @param {string} code The target ISO language code.
-   * @return {!Promise<boolean>} Promise resolving to true if both dictionaries loaded.
+   * @return {!Promise<boolean>} Promise resolving to true if all required dictionaries loaded.
    */
   function ensureLocalesFor(code) {
     if (code === "en") return Promise.resolve(true);
     var load = ensureLocaleOverride || ensureLocale;
-    return Promise.all([load("en"), load(code)]).then(function (results) {
-      return results[0] && results[1];
+    var tasks = [load("en")];
+    if (!hasEnglishIndex()) {
+      tasks.push(load("en-index"));
+    }
+    tasks.push(load(code));
+    return Promise.all(tasks).then(function (results) {
+      for (var i = 0; i < results.length; i++) {
+        if (!results[i]) return false;
+      }
+      if (!hydrateLocale(code)) return false;
+      buildLookupIndices();
+      return true;
     });
   }
 

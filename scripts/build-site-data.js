@@ -4394,32 +4394,186 @@ function buildSiteData() {
     "})();\n";
   writeFile("assets/js/locales-data.js", localesDataJs);
 
+  const enDoc = LOCALES.en;
+  const enAllKeys = Object.keys((enDoc && enDoc.phrases) || {});
+  const enKeySet = new Set(enAllKeys);
+  const referencedJsKeys = new Set();
+  const jsDirAbs = path.join(ROOT, "assets/js");
+  if (fs.existsSync(jsDirAbs)) {
+    const keyTokenRe = /[a-z][a-zA-Z0-9]*(?:\.[a-zA-Z0-9_-]+)+/g;
+    fs.readdirSync(jsDirAbs)
+      .filter(function (f) {
+        return f.endsWith(".js") && !f.endsWith("-data.js") && f !== "image-manifest.js";
+      })
+      .sort()
+      .forEach(function (f) {
+        const src = fs.readFileSync(path.join(jsDirAbs, f), "utf8");
+        let m;
+        while ((m = keyTokenRe.exec(src)) !== null) {
+          if (enKeySet.has(m[0])) referencedJsKeys.add(m[0]);
+        }
+      });
+  }
+  const eagerEnKeys = [];
+  const indexEnKeys = [];
+  enAllKeys.forEach(function (k) {
+    if (k.indexOf("tpl.") === 0 || referencedJsKeys.has(k)) {
+      eagerEnKeys.push(k);
+    } else {
+      indexEnKeys.push(k);
+    }
+  });
+  const orderedLocaleKeys = eagerEnKeys.concat(indexEnKeys);
+
+  const eagerEnPhrases = {};
+  eagerEnKeys.forEach(function (k) {
+    eagerEnPhrases[k] = enDoc.phrases[k];
+  });
+  const indexEnPhrases = {};
+  indexEnKeys.forEach(function (k) {
+    indexEnPhrases[k] = enDoc.phrases[k];
+  });
+
+  const enLocaleJs =
+    "/**\n" +
+    " * @fileoverview Auto-generated en runtime dictionary (eager subset of assets/data/locales/en.json).\n" +
+    " * Static HTML reverse-lookup keys live in assets/js/locales/en-index.js and load on demand.\n" +
+    " * Registers itself into window.YL_LOCALES. Do not hand-edit this file.\n" +
+    " * @const {!Object}\n" +
+    " */\n" +
+    "/* global module, require */\n" +
+    "(function () {\n" +
+    "  var LOCALE = " +
+    JSON.stringify({ meta: enDoc.meta, phrases: eagerEnPhrases }, null, 2) +
+    ";\n\n" +
+    "  if (typeof window !== 'undefined') {\n" +
+    "    window.YL_LOCALES = window.YL_LOCALES || {};\n" +
+    "    var existing = window.YL_LOCALES['en'];\n" +
+    "    LOCALE._hasEager = true;\n" +
+    "    LOCALE._isPartialEager = true;\n" +
+    "    if (existing && existing._indexPhrases) {\n" +
+    "      LOCALE.phrases = Object.assign({}, LOCALE.phrases, existing._indexPhrases);\n" +
+    "      LOCALE._indexPhrases = existing._indexPhrases;\n" +
+    "      LOCALE._hasFullIndex = true;\n" +
+    "    }\n" +
+    "    window.YL_LOCALES['en'] = LOCALE;\n" +
+    "  }\n\n" +
+    "  if (typeof module !== 'undefined' && module.exports) {\n" +
+    "    var fullPhrases = Object.assign({}, LOCALE.phrases);\n" +
+    "    try {\n" +
+    "      var idx = require('./en-index.js');\n" +
+    "      if (idx && idx.phrases) Object.assign(fullPhrases, idx.phrases);\n" +
+    "    } catch {\n" +
+    "      // Fall back to eager phrases if en-index.js is unavailable.\n" +
+    "    }\n" +
+    "    module.exports = {\n" +
+    "      meta: LOCALE.meta,\n" +
+    "      phrases: fullPhrases,\n" +
+    "      _eagerPhrases: LOCALE.phrases,\n" +
+    "      _hasFullIndex: true\n" +
+    "    };\n" +
+    "  }\n" +
+    "})();\n";
+  writeFile("assets/js/locales/en.js", enLocaleJs);
+
+  const enIndexJs =
+    "/**\n" +
+    " * @fileoverview Auto-generated en static HTML reverse-lookup index (lazy subset of assets/data/locales/en.json).\n" +
+    " * Loaded on demand by assets/js/translator.js before non-English translation.\n" +
+    " * Merges into window.YL_LOCALES.en. Do not hand-edit this file.\n" +
+    " * @const {!Object}\n" +
+    " */\n" +
+    "/* global module */\n" +
+    "(function () {\n" +
+    "  var PHRASES = " +
+    JSON.stringify(indexEnPhrases, null, 2) +
+    ";\n\n" +
+    "  if (typeof window !== 'undefined') {\n" +
+    "    window.YL_LOCALES = window.YL_LOCALES || {};\n" +
+    "    window.YL_LOCALES['en'] = window.YL_LOCALES['en'] || {\n" +
+    "      meta: " +
+    JSON.stringify(enDoc.meta) +
+    ",\n" +
+    "      phrases: {}\n" +
+    "    };\n" +
+    "    window.YL_LOCALES['en']._indexPhrases = PHRASES;\n" +
+    "    if (window.YL_LOCALES['en']._hasEager) {\n" +
+    "      var target = window.YL_LOCALES['en'].phrases;\n" +
+    "      for (var k in PHRASES) {\n" +
+    "        if (\n" +
+    "          Object.prototype.hasOwnProperty.call(PHRASES, k) &&\n" +
+    "          !Object.prototype.hasOwnProperty.call(target, k)\n" +
+    "        ) {\n" +
+    "          target[k] = PHRASES[k];\n" +
+    "        }\n" +
+    "      }\n" +
+    "      window.YL_LOCALES['en']._hasFullIndex = true;\n" +
+    "    }\n" +
+    "  }\n\n" +
+    "  if (typeof module !== 'undefined' && module.exports) {\n" +
+    "    module.exports = { phrases: PHRASES };\n" +
+    "  }\n" +
+    "})();\n";
+  writeFile("assets/js/locales/en-index.js", enIndexJs);
+
   SUPPORTED_LOCALES.forEach(function (code) {
+    if (code === "en") return;
     const doc = LOCALES[code];
+    const values = orderedLocaleKeys.map(function (k) {
+      return doc.phrases[k];
+    });
     const localeJs =
       "/**\n" +
       " * @fileoverview Auto-generated " +
       code +
-      " dictionary. Wrap of assets/data/locales/" +
+      " dictionary (value-array encoded). Wrap of assets/data/locales/" +
       code +
       ".json.\n" +
-      " * Loaded on demand by assets/js/translator.js; registers itself into\n" +
-      " * window.YL_LOCALES. Do not hand-edit this file.\n" +
+      " * Loaded on demand by assets/js/translator.js; hydrates against the combined\n" +
+      " * key order of en.js + en-index.js into window.YL_LOCALES. Do not hand-edit this file.\n" +
       " * @const {!Object}\n" +
       " */\n" +
-      "/* global module */\n" +
+      "/* global module, require */\n" +
       "(function () {\n" +
-      "  var LOCALE = " +
-      JSON.stringify(doc, null, 2) +
+      "  var META = " +
+      JSON.stringify(doc.meta, null, 2) +
+      ";\n" +
+      "  var VALUES = " +
+      JSON.stringify(values, null, 2) +
       ";\n\n" +
+      "  function hydrate(keys) {\n" +
+      "    var phrases = {};\n" +
+      "    for (var i = 0; i < keys.length && i < VALUES.length; i++) {\n" +
+      "      phrases[keys[i]] = VALUES[i];\n" +
+      "    }\n" +
+      "    return { meta: META, phrases: phrases };\n" +
+      "  }\n\n" +
       "  if (typeof window !== 'undefined') {\n" +
       "    window.YL_LOCALES = window.YL_LOCALES || {};\n" +
-      "    window.YL_LOCALES[" +
+      "    var en = window.YL_LOCALES['en'];\n" +
+      "    if (en && en._hasFullIndex && en.phrases) {\n" +
+      "      window.YL_LOCALES[" +
       JSON.stringify(code) +
-      "] = LOCALE;\n" +
+      "] = hydrate(Object.keys(en.phrases));\n" +
+      "    } else {\n" +
+      "      window.YL_LOCALES[" +
+      JSON.stringify(code) +
+      "] = { meta: META, values: VALUES, _hydrate: hydrate };\n" +
+      "    }\n" +
       "  }\n\n" +
       "  if (typeof module !== 'undefined' && module.exports) {\n" +
-      "    module.exports = LOCALE;\n" +
+      "    var enDoc = require('./en.js');\n" +
+      "    var enIndexDoc = require('./en-index.js');\n" +
+      "    var keys = Object.keys((enDoc && enDoc._eagerPhrases) || (enDoc && enDoc.phrases) || {});\n" +
+      "    if (enIndexDoc && enIndexDoc.phrases) {\n" +
+      "      var seen = Object.create(null);\n" +
+      "      for (var i = 0; i < keys.length; i++) seen[keys[i]] = true;\n" +
+      "      var idxKeys = Object.keys(enIndexDoc.phrases);\n" +
+      "      for (var j = 0; j < idxKeys.length; j++) {\n" +
+      "        if (!seen[idxKeys[j]]) keys.push(idxKeys[j]);\n" +
+      "      }\n" +
+      "    }\n" +
+      "    module.exports = hydrate(keys);\n" +
       "  }\n" +
       "})();\n";
     writeFile("assets/js/locales/" + code + ".js", localeJs);

@@ -53,6 +53,7 @@ export default [
       "assets/js/journal-data.js",
       "assets/js/locales-data.js",
       "assets/js/locales/en.js",
+      "assets/js/locales/en-index.js",
       "assets/js/locales/es.js",
       "assets/js/search-data.js",
       "assets/js/social-feed-data.js",

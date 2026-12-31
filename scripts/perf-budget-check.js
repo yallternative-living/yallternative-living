@@ -34,7 +34,8 @@ const BUDGETS_GZ_KB = {
   "assets/js/main.js": 37,
   "assets/js/cart.js": 16.8,
   "assets/js/telemetry.js": 4.2,
-  "assets/js/products-data.js": 20
+  "assets/js/products-data.js": 20,
+  "assets/js/locales/en.js": 16.5
 };
 
 const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 120;
