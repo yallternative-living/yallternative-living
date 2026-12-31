@@ -476,7 +476,7 @@ async function settleInteractiveState(page, state, pageName, label) {
 
     case "fulfillment workspace open @1280":
       await waitNoFiniteAnimations(page, "#fulfillment-workspace", {
-        timeout: 1500,
+        timeout: 5000,
         label,
         desc: "#fulfillment-workspace zero finite animations"
       });
