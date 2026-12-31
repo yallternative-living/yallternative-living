@@ -13,6 +13,7 @@ name: search enrichment bot
 #   node scripts/build-site-data.js   the merge is regenerated for the commit
 #   npm test                          everything else must still pass
 #   commit + push
+#   build dist/ + deploy              Cloudflare Workers (gated on push + secrets)
 #
 # `paths:` is products.json ALONE. Nothing else changes what a good search word
 # for a product would be, and the digest inside the enrichment file means a run
@@ -216,6 +217,7 @@ jobs:
           permission-contents: write
 
       - name: Commit and push
+        id: commit-push
         if: env.DRY_RUN != 'true'
         env:
           GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
@@ -244,6 +246,7 @@ jobs:
           git add assets/data/search-enrichment.json assets/js/search-data.js sw.js
           if git diff --staged --quiet; then
             echo "Nothing to commit -- every product's vocabulary is already current."
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           MSG=$(node -e '
@@ -275,8 +278,8 @@ jobs:
             body.push("search-enrich-bot: automated");
             console.log(head + "\n" + body.join("\n"));
           ')
-          # NO [skip ci] AND NO [skip netlify]: keep commits clean so CI and any
-          # automated deploy hooks stay active.
+          # NO [skip ci]: keep commits clean so CI stays active; storefront
+          # deployment to Cloudflare Workers runs explicitly in the steps below.
           git commit -m "$MSG"
           # Another workflow or push can land on main while this job runs, so a
           # non-fast-forward here is EXPECTED rather than a sign that anything
@@ -287,6 +290,7 @@ jobs:
           for attempt in 1 2 3; do
             if git push; then
               echo "pushed on attempt $attempt"
+              echo "pushed=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
             echo "push rejected on attempt $attempt -- rebasing onto origin/${GITHUB_REF_NAME}"
@@ -297,6 +301,44 @@ jobs:
           done
           echo "::error::could not push after 3 attempts; the next run will recompute from HEAD"
           exit 1
+
+      - name: Check Cloudflare Secrets
+        id: check-cf-secrets
+        if: env.DRY_RUN != 'true' && steps.commit-push.outputs.pushed == 'true'
+        env:
+          RAW_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          RAW_ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          token=$(printf '%s' "$RAW_TOKEN" | tr -d '[:space:]')
+          account=$(printf '%s' "$RAW_ACCOUNT" | tr -d '[:space:]')
+          if [ -z "$token" ] || [ -z "$account" ]; then
+            echo "::warning::CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID not configured; skipping automatic Cloudflare deploy for search enrichment."
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "::add-mask::$token"
+          echo "::add-mask::$account"
+          {
+            echo "CF_API_TOKEN=$token"
+            echo "CF_ACCOUNT_ID=$account"
+          } >> "$GITHUB_ENV"
+          echo "configured=true" >> "$GITHUB_OUTPUT"
+
+      - name: Build dist/ for Cloudflare Workers
+        if: env.DRY_RUN != 'true' && steps.commit-push.outputs.pushed == 'true' && steps.check-cf-secrets.outputs.configured == 'true'
+        run: |
+          set -euo pipefail
+          node scripts/deploy-site.js --build-only
+
+      - name: Deploy Storefront to Cloudflare Workers
+        if: env.DRY_RUN != 'true' && steps.commit-push.outputs.pushed == 'true' && steps.check-cf-secrets.outputs.configured == 'true'
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ env.CF_API_TOKEN }}
+          accountId: ${{ env.CF_ACCOUNT_ID }}
+          wranglerVersion: "4.177.0"
+          command: deploy
 
       # --- report what the policy refused ----------------------------------
       # One issue, found by an exact title, updated rather than duplicated. Runs

@@ -755,6 +755,43 @@ console.log("\n3. .github/ workflow and action pins & routing");
     !enrichPushBlock.includes("secrets.GITHUB_TOKEN"),
     "search-enrich.yml push step uses the minted GitHub App token instead of secrets.GITHUB_TOKEN"
   );
+  assert(
+    !/\[skip netlify\]/i.test(searchEnrichYml),
+    "search-enrich.yml contains no stale [skip netlify] comment"
+  );
+  assert(
+    enrichPushBlock.includes("id: commit-push") &&
+      enrichPushBlock.includes('echo "pushed=false" >> "$GITHUB_OUTPUT"') &&
+      enrichPushBlock.includes('echo "pushed=true" >> "$GITHUB_OUTPUT"'),
+    "search-enrich.yml Commit and push step sets id and emits pushed=true/false outputs"
+  );
+  assert(
+    enrichPushBlock.includes("- name: Check Cloudflare Secrets") &&
+      enrichPushBlock.includes("id: check-cf-secrets") &&
+      enrichPushBlock.includes(
+        "env.DRY_RUN != 'true' && steps.commit-push.outputs.pushed == 'true'"
+      ) &&
+      enrichPushBlock.includes("secrets.CLOUDFLARE_API_TOKEN") &&
+      enrichPushBlock.includes("secrets.CLOUDFLARE_ACCOUNT_ID") &&
+      enrichPushBlock.includes('echo "::add-mask::$token"') &&
+      enrichPushBlock.includes('echo "::add-mask::$account"') &&
+      enrichPushBlock.includes('echo "configured=false" >> "$GITHUB_OUTPUT"') &&
+      enrichPushBlock.includes('echo "configured=true" >> "$GITHUB_OUTPUT"'),
+    "search-enrich.yml checks, masks, and gates Cloudflare secrets gracefully"
+  );
+  assert(
+    enrichPushBlock.includes("- name: Build dist/ for Cloudflare Workers") &&
+      enrichPushBlock.includes("node scripts/deploy-site.js --build-only") &&
+      enrichPushBlock.includes("- name: Deploy Storefront to Cloudflare Workers") &&
+      enrichPushBlock.includes(
+        "cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3"
+      ) &&
+      enrichPushBlock.includes('wranglerVersion: "4.177.0"') &&
+      enrichPushBlock.includes("apiToken: ${{ env.CF_API_TOKEN }}") &&
+      enrichPushBlock.includes("accountId: ${{ env.CF_ACCOUNT_ID }}") &&
+      enrichPushBlock.includes("command: deploy"),
+    "search-enrich.yml builds dist/ and deploys via pinned cloudflare/wrangler-action"
+  );
 
   // Verify downstream workflows skip bot pushes on `on: push` to avoid duplicate runs
   // when cms-publish.yml pushes with a GitHub App token and dispatches workflow_dispatch.

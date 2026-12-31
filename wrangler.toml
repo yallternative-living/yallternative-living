@@ -1,7 +1,8 @@
 # Cloudflare Workers (Static Assets) configuration for the Y'allternative Living storefront.
 #
 # Deployed locally via `npm run deploy` (scripts/deploy-site.js -> wrangler deploy),
-# and automatically for Savanna's /admin Sveltia CMS batches via .github/workflows/cms-publish.yml.
+# and automatically for Savanna's /admin Sveltia CMS batches via .github/workflows/cms-publish.yml
+# and after search enrichment commits via .github/workflows/search-enrich.yml.
 # Static asset requests are free and unlimited and never invoke site-worker/index.js.
 #
 # Checkout and all /api/* routes stay decoupled in workers/wrangler.toml
