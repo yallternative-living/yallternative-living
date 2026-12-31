@@ -930,6 +930,9 @@
     padding: 6px 0;
     gap: 10px;
   }
+  .yl-cart-roster {
+    padding-bottom: 12px;
+  }
   .yl-cart-thumb {
     width: 52px;
     height: 52px;
