@@ -37,7 +37,7 @@ import {
 } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
-import { burnToken, openSubject, openText, signToken, verifyToken } from "../state/magic-link.js";
+import { burnToken, signToken, verifyToken } from "../state/magic-link.js";
 import {
   buildLoyaltySnapshot,
   credit,
@@ -46,7 +46,6 @@ import {
   recordReward
 } from "../state/loyalty.js";
 import { listActiveReferralRewards } from "../state/referrals.js";
-import { emailForHash } from "../state/orders.js";
 import { loadSiteSettings } from "../state/site-data.js";
 import { createPromotionCode } from "./stripe.js";
 import {
@@ -81,6 +80,7 @@ import {
 import { kitSubscribe, kitSubscriberStatus } from "./kit.js";
 import { CANONICAL_HELLO_EMAIL, emailLink, emailP, renderEmailShell } from "./email-shell.js";
 import { MAX_TEXT_FORM_BYTES, readBoundedRequest } from "./photo-uploads.js";
+import { resolveOrdersSessionEmail } from "./orders-session.js";
 
 export const UNSUBSCRIBE_RATE_LIMIT = { limit: 20, period: 60 };
 export const NEWSLETTER_SIGNUP_RATE_LIMIT = { limit: 5, period: 60 };
@@ -89,8 +89,6 @@ export const BIRTHDAY_RATE_LIMIT = { limit: 5, period: 60 };
 export const LOYALTY_BALANCE_RATE_LIMIT = { limit: 10, period: 60 };
 export const LOYALTY_REDEEM_RATE_LIMIT = { limit: 10, period: 60 };
 export const LOYALTY_REDEEM_EMAIL_RATE_LIMIT = { limit: 10, period: 3600 };
-const ORDERS_SESSION_PURPOSE = "orders-session";
-const ORDERS_SESSION_EMAIL_DOMAIN = "orders-session-email";
 
 async function limited(request, env, key, limit) {
   const result = await checkRateLimit(env, `${key}:${clientIp(request)}`, {
@@ -1547,24 +1545,6 @@ async function readOptionalJson(request) {
   } catch (err) {
     throw new ClientError("Invalid request payload.", 400, undefined, { cause: err });
   }
-}
-
-async function resolveOrdersSessionEmail(env, config, token) {
-  if (!token) return null;
-  const check = await verifyToken(config.signingSecret, token, {
-    purpose: ORDERS_SESSION_PURPOSE
-  });
-  if (!check.valid || !check.subject) return null;
-  const emailHash = await openSubject(config.signingSecret, check.subject);
-  if (!emailHash) return null;
-  await ensureSchema(env.STATE_DB);
-  const found = await emailForHash(env.STATE_DB, emailHash);
-  if (found) return found;
-  if (check.scope) {
-    const unsealed = await openText(config.signingSecret, check.scope, ORDERS_SESSION_EMAIL_DOMAIN);
-    if (unsealed && (await hashEmail(unsealed)) === emailHash) return unsealed;
-  }
-  return null;
 }
 
 function buildRewardPromoVerdict(reward) {

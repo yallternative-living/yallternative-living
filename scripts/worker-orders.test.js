@@ -4158,11 +4158,156 @@ async function testOrdersRestockWaitlists() {
   }
 }
 
+async function testOrdersSessionHelper() {
+  console.log("— workers/routes/orders-session.js shared auth helper");
+  const sessionHelper = await import("../workers/routes/orders-session.js");
+  const ordersRoute = await import("../workers/routes/orders.js");
+  const { sealSubject, sealText, signToken } = await import("../workers/state/magic-link.js");
+  const { hashEmail, recordOrder } = await import("../workers/state/retention.js");
+  const { ensureSchema } = await import("../workers/state/migrations.js");
+
+  eq(
+    ordersRoute.ORDERS_SESSION_PURPOSE,
+    sessionHelper.ORDERS_SESSION_PURPOSE,
+    "orders.js re-exports ORDERS_SESSION_PURPOSE from orders-session.js"
+  );
+  eq(
+    ordersRoute.ORDERS_SESSION_EMAIL_DOMAIN,
+    sessionHelper.ORDERS_SESSION_EMAIL_DOMAIN,
+    "orders.js re-exports ORDERS_SESSION_EMAIL_DOMAIN from orders-session.js"
+  );
+
+  const secret = "test-orders-session-helper-signing-secret-32-chars";
+  const email = "helper-test@example.com";
+  const otherEmail = "other-shopper@example.com";
+  const emailHash = await hashEmail(email);
+  const sealedScope = await sealText(secret, email, sessionHelper.ORDERS_SESSION_EMAIL_DOMAIN);
+  const mismatchedScope = await sealText(
+    secret,
+    otherEmail,
+    sessionHelper.ORDERS_SESSION_EMAIL_DOMAIN
+  );
+
+  const sessionTok = await signToken(secret, {
+    subject: await sealSubject(secret, emailHash),
+    purpose: sessionHelper.ORDERS_SESSION_PURPOSE,
+    scope: sealedScope,
+    ttlSeconds: 600
+  });
+  const verified = await sessionHelper.verifyOrdersSession(secret, sessionTok.token);
+  assert(Boolean(verified), "verifyOrdersSession accepts a valid orders-session token");
+  eq(verified.emailHash, emailHash, "verifyOrdersSession unseals emailHash");
+  eq(verified.scope, sealedScope, "verifyOrdersSession preserves scope");
+  eq(verified.purpose, sessionHelper.ORDERS_SESSION_PURPOSE, "verifyOrdersSession returns purpose");
+
+  // Default purpose rejects a magic-link `orders` token, while explicit purpose accepts it.
+  const magicTok = await signToken(secret, {
+    subject: await sealSubject(secret, emailHash),
+    purpose: ordersRoute.ORDERS_TOKEN_PURPOSE,
+    ttlSeconds: 600
+  });
+  eq(
+    await sessionHelper.verifyOrdersSession(secret, magicTok.token),
+    null,
+    "verifyOrdersSession rejects orders magic-link token under default purpose"
+  );
+  const verifiedMagic = await sessionHelper.verifyOrdersSession(secret, magicTok.token, {
+    purpose: ordersRoute.ORDERS_TOKEN_PURPOSE
+  });
+  assert(
+    Boolean(verifiedMagic),
+    "verifyOrdersSession accepts magic-link token with custom purpose"
+  );
+  eq(verifiedMagic.emailHash, emailHash, "verifyOrdersSession unseals magic-link emailHash");
+  eq(verifiedMagic.tokenId, magicTok.tokenId, "verifyOrdersSession returns tokenId for burning");
+
+  // Missing / invalid inputs return null.
+  eq(
+    await sessionHelper.verifyOrdersSession(secret, ""),
+    null,
+    "verifyOrdersSession returns null on empty token"
+  );
+  eq(
+    await sessionHelper.verifyOrdersSession("", sessionTok.token),
+    null,
+    "verifyOrdersSession returns null on missing signing secret"
+  );
+
+  // resolveEmailForOrdersSession: sealed-scope fallback + mismatch rejection + D1 priority.
+  const db = (await makeEnv()).STATE_DB;
+  await ensureSchema(db);
+  eq(
+    await sessionHelper.resolveEmailForOrdersSession(db, secret, emailHash, sealedScope),
+    email,
+    "resolveEmailForOrdersSession falls back to verified sealed scope when D1 has no row"
+  );
+  eq(
+    await sessionHelper.resolveEmailForOrdersSession(db, secret, emailHash, mismatchedScope),
+    null,
+    "resolveEmailForOrdersSession rejects sealed scope whose hash does not match emailHash"
+  );
+  eq(
+    await sessionHelper.resolveEmailForOrdersSession(db, secret, emailHash, null),
+    null,
+    "resolveEmailForOrdersSession returns null when neither D1 nor scope yields an email"
+  );
+
+  await recordOrder(db, {
+    orderId: "cs_orders_session_helper_1",
+    email,
+    totalCents: 1500
+  });
+  eq(
+    await sessionHelper.resolveEmailForOrdersSession(db, secret, emailHash, null),
+    email,
+    "resolveEmailForOrdersSession resolves email from D1 without needing scope"
+  );
+
+  // resolveOrdersSessionEmail: fails before ensureSchema on invalid token, resolves on valid token.
+  let schemaTouched = false;
+  const untouchedDb = {
+    prepare() {
+      schemaTouched = true;
+      throw new Error("ensureSchema should not run for invalid token");
+    },
+    exec() {
+      schemaTouched = true;
+      throw new Error("ensureSchema should not run for invalid token");
+    }
+  };
+  eq(
+    await sessionHelper.resolveOrdersSessionEmail(
+      { STATE_DB: untouchedDb },
+      { signingSecret: secret },
+      "v1.bad.token"
+    ),
+    null,
+    "resolveOrdersSessionEmail returns null on invalid token"
+  );
+  eq(
+    schemaTouched,
+    false,
+    "resolveOrdersSessionEmail does not touch D1/ensureSchema when token verification fails"
+  );
+
+  const freshDb = (await makeEnv()).STATE_DB;
+  eq(
+    await sessionHelper.resolveOrdersSessionEmail(
+      { STATE_DB: freshDb },
+      { signingSecret: secret },
+      sessionTok.token
+    ),
+    email,
+    "resolveOrdersSessionEmail verifies token, ensures schema, and unseals scope email"
+  );
+}
+
 /* ==========================================================================
    Runner
    ========================================================================== */
 
 (async () => {
+  await testOrdersSessionHelper();
   await testMagicLinkSubject();
   await testOrdersState();
   await testCheckoutAndWebhook();
