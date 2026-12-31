@@ -60,6 +60,7 @@ const { launchBrowser } = require("./lib/puppeteer-launch.js");
 const { startStaticServer } = require("./serve.js");
 const { shardFrom, sliceUnits } = require("./integration-shards.js");
 const { emitWorkflowError, extractMentionedPages } = require("./lib/gh-annotations.js");
+const { runWorkerPool } = require("./lib/browser-test-pool.js");
 
 const PORT = 8084;
 const ROOT = path.resolve(__dirname, "..");
@@ -167,32 +168,8 @@ function resolveA11yConcurrency(env = process.env) {
   return env.CI ? 3 : Math.min(6, Math.max(2, Math.floor((os.cpus()?.length || 4) / 2)));
 }
 
-async function runPool(tasks, concurrency, workerFn) {
-  const results = new Array(tasks.length);
-  let nextIdx = 0;
-  let firstError = null;
-  const workerCount = Math.min(concurrency, tasks.length);
-
-  async function worker() {
-    while (!firstError) {
-      const current = nextIdx++;
-      if (current >= tasks.length) return;
-      try {
-        results[current] = await workerFn(tasks[current]);
-      } catch (err) {
-        if (!firstError) firstError = err;
-        return;
-      }
-    }
-  }
-
-  const workers = [];
-  for (let i = 0; i < workerCount; i++) {
-    workers.push(worker());
-  }
-  await Promise.all(workers);
-  if (firstError) throw firstError;
-  return results;
+function runPool(tasks, concurrency, workerFn) {
+  return runWorkerPool(tasks, concurrency, (task) => workerFn(task), { stopOnError: true });
 }
 
 async function waitDoubleRaf(page, timeoutMs = 3000) {
@@ -439,6 +416,19 @@ async function settleInteractiveState(page, state, pageName, label) {
                 return !(timing && timing.iterations === Infinity);
               });
               if (modalBusy) return false;
+            }
+          } else {
+            const presets = document.querySelector(".preset-grid");
+            if (presets && typeof presets.getAnimations === "function") {
+              const presetsBusy = presets.getAnimations({ subtree: true }).some((anim) => {
+                if (anim.playState !== "running" && anim.playState !== "pending") return false;
+                const timing =
+                  anim.effect && typeof anim.effect.getComputedTiming === "function"
+                    ? anim.effect.getComputedTiming()
+                    : null;
+                return !(timing && timing.iterations === Infinity);
+              });
+              if (presetsBusy) return false;
             }
           }
           const group = document.querySelector("#customAmountGroup");
@@ -984,12 +974,18 @@ const INTERACTIVE_STATES = [
     borderContrastRoot: "#giftCardModal",
     settle: 400,
     open: `
+      return (async function () {
       ${OPEN_HELPERS}
       var modal = assertPresent("#giftCardModal", "the gift card modal");
       if (!modal.open) {
         var card = document.querySelector('.card[data-id="yallternative-gift-card"]');
         if (card) card.click();
         else if (typeof modal.showModal === "function") modal.showModal();
+        /* gift-card.css loads on demand before #giftCardModal.showModal(). */
+        var deadline = Date.now() + 5000;
+        while (!modal.open && Date.now() < deadline) {
+          await new Promise(function (r) { setTimeout(r, 25); });
+        }
       }
       assertPresent("#giftCardModal[open]", "the gift card modal, open");
       var tab = assertPresent("#tabCheckGiftCardBalance", "the Check Balance tab");
@@ -1006,6 +1002,7 @@ const INTERACTIVE_STATES = [
         throw new Error("the Check Balance tab did not set aria-selected=true");
       }
       return "gift card balance open";
+      })();
     `
   },
   {
@@ -1103,6 +1100,7 @@ const INTERACTIVE_STATES = [
     pages: ["shop.html", "products/yallternative-gift-card.html"],
     settle: 400,
     open: `
+      return (async function () {
       ${OPEN_HELPERS}
       if (window.location.pathname.indexOf("shop.html") !== -1) {
         var modal = assertPresent("#giftCardModal", "the gift card modal");
@@ -1110,6 +1108,11 @@ const INTERACTIVE_STATES = [
           var card = document.querySelector('.card[data-id="yallternative-gift-card"]');
           if (card) card.click();
           else if (typeof modal.showModal === "function") modal.showModal();
+          /* gift-card.css loads on demand before #giftCardModal.showModal(). */
+          var deadline = Date.now() + 5000;
+          while (!modal.open && Date.now() < deadline) {
+            await new Promise(function (r) { setTimeout(r, 25); });
+          }
         }
         assertPresent("#giftCardModal[open]", "the gift card modal, open");
       }
@@ -1124,6 +1127,7 @@ const INTERACTIVE_STATES = [
         throw new Error("the custom gift card amount input is not visible");
       }
       return "gift card custom amount visible";
+      })();
     `
   },
   {

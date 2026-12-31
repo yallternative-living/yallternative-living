@@ -25,6 +25,7 @@ const {
   clearFieldErr,
   shortOrderRef,
   createBadgeRecorder,
+  createDrawerHelpers,
   createOrdersVmHarness
 } = require("./lib/orders-drawer-test-harness.js");
 
@@ -108,6 +109,16 @@ function createHarness(opts = {}) {
     return selected;
   }
 
+  const drawer = createDrawerHelpers({
+    doc,
+    el,
+    tr,
+    request,
+    token: () => tokenValue,
+    shortOrderRef,
+    placedOn: () => "Jan 10, 2026"
+  });
+
   const mod = win.YL_ORDERS_CLAIM_DRAWER.create({
     el,
     tr,
@@ -142,6 +153,7 @@ function createHarness(opts = {}) {
     },
     collectItems,
     a11y: () => null,
+    drawer,
     api: {
       shortOrderRef,
       validateClaimPhotos,
@@ -193,7 +205,9 @@ function createHarness(opts = {}) {
   return {
     win,
     doc,
+    el,
     mod,
+    drawer,
     requests,
     calls,
     makeOrderDom,
@@ -495,6 +509,112 @@ async function main() {
       assert.strictEqual(orderB.order.claims.length, 1);
       assert.strictEqual(successBox.hidden, true);
       assert.strictEqual(focused, false);
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  await test("disabled trigger restores focus to badgesWrap or card fallback on close and cancel", async () => {
+    const h = createHarness();
+    try {
+      const card = h.el("article", "orders-card");
+      const orderA = h.makeOrderDom("cs_claim_focus_fb", [
+        { name: "Salve", productId: "salve", variant: "", quantity: 1 }
+      ]);
+      card.appendChild(orderA.badgesWrap);
+      card.appendChild(orderA.triggerBtn);
+      h.doc.body.appendChild(card);
+
+      h.mod.openClaimDrawer(orderA.order, orderA.badgesWrap, orderA.triggerBtn);
+      orderA.triggerBtn.disabled = true;
+      let badgesFocused = false;
+      orderA.badgesWrap.focus = () => {
+        badgesFocused = true;
+      };
+      h.mod.closeClaimDrawer();
+      assert.strictEqual(badgesFocused, true, "Disabled trigger should fall back to badgesWrap");
+      assert.strictEqual(orderA.badgesWrap.getAttribute("tabindex"), "-1");
+
+      // When badgesWrap is hidden, cancel falls back to closest .orders-card
+      orderA.badgesWrap.hidden = true;
+      let cardFocused = false;
+      card.focus = () => {
+        cardFocused = true;
+      };
+      h.mod.openClaimDrawer(orderA.order, orderA.badgesWrap, orderA.triggerBtn);
+      const dlg = h.doc.getElementById("ordersClaimDialog");
+      dlg.dispatchEvent(new h.win.Event("cancel", { bubbles: false, cancelable: true }));
+      assert.strictEqual(cardFocused, true, "Hidden badgesWrap should fall back to .orders-card");
+      assert.strictEqual(card.getAttribute("tabindex"), "-1");
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  await test("showModal() and close() fall back to open attribute and FormData omits Content-Type header", async () => {
+    const h = createHarness();
+    try {
+      const orderA = h.makeOrderDom("cs_claim_modal_fb", [
+        { name: "Salve", productId: "salve", variant: "", quantity: 1 }
+      ]);
+      h.mod.openClaimDrawer(orderA.order, orderA.badgesWrap, orderA.triggerBtn);
+      h.mod.closeClaimDrawer();
+
+      const dlg = h.doc.getElementById("ordersClaimDialog");
+      dlg.showModal = undefined;
+      dlg.close = undefined;
+      Object.defineProperty(dlg, "open", { configurable: true, get: () => false });
+
+      h.mod.openClaimDrawer(orderA.order, orderA.badgesWrap, orderA.triggerBtn);
+      assert.strictEqual(dlg.hasAttribute("open"), true, "Fallback open must set open attribute");
+      assert.strictEqual(h.drawer.isOpen(dlg), true);
+
+      h.attachFiles([{ name: "jar.jpg", type: "image/jpeg", size: 512 }]);
+      h.dispatchSubmit();
+      await flushMicrotasks();
+
+      assert.strictEqual(h.requests.length, 1);
+      assert.strictEqual(
+        h.requests[0].headers["Content-Type"],
+        undefined,
+        "FormData POST must not set JSON Content-Type header"
+      );
+      assert.strictEqual(h.requests[0].headers.Accept, "application/json");
+      assert.strictEqual(h.requests[0].headers.Authorization, "Bearer v1.static-claim-token.sig");
+
+      h.mod.closeClaimDrawer();
+      assert.strictEqual(
+        dlg.hasAttribute("open"),
+        false,
+        "Fallback close must remove open attribute"
+      );
+    } finally {
+      h.cleanup();
+    }
+  });
+
+  await test("per-drawer flight guards isolate concurrent claim and change requests for the same order", async () => {
+    const req1 = deferred();
+    const h = createHarness({ onRequest: () => req1.promise });
+    try {
+      const orderA = h.makeOrderDom("cs_claim_shared_flight", [
+        { name: "Salve", productId: "salve", variant: "", quantity: 1 }
+      ]);
+      const changeFlight = h.drawer.flight();
+      changeFlight.start(orderA.order.sessionId);
+
+      h.mod.openClaimDrawer(orderA.order, orderA.badgesWrap, orderA.triggerBtn);
+      const submitBtn = h.doc.getElementById("ordersClaimSubmitBtn");
+      assert.strictEqual(submitBtn.disabled, false);
+
+      h.attachFiles([{ name: "iso.png", type: "image/png", size: 512 }]);
+      h.dispatchSubmit();
+      assert.strictEqual(h.requests.length, 1);
+
+      req1.resolve({ status: 200, data: { ok: true, reference: "YL-RC-ISO-1", emailed: true } });
+      await flushMicrotasks();
+
+      assert.strictEqual(changeFlight.pending(orderA.order.sessionId), true);
     } finally {
       h.cleanup();
     }

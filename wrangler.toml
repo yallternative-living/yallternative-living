@@ -10,6 +10,7 @@
 # via a Cloudflare Redirect Rule on the zone.
 
 name = "yallternative-site"
+account_id = "82a609d5472582e7e8da06e7396002d0"
 main = "site-worker/index.js"
 compatibility_date = "2026-01-01"
 minify = true

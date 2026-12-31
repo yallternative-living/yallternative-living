@@ -268,8 +268,8 @@
 }
 
 /* Baseline keyboard-focus ring for every interactive element. A handful
-   of controls (gallery dots, variant selects, form fields, sort select,
-   skip link) already define their own more specific :focus-visible --
+   of controls (gallery dots, variant selects, form fields, sort select)
+   already define their own more specific :focus-visible --
    those still win on specificity. Everything else -- nav/theme/cart/
    wish toggles, filter pills, every .btn variant -- was relying on
    nothing but the browser's own default, which is inconsistent across
@@ -2864,11 +2864,11 @@ section {
   color: var(--on-fill);
   padding: 12px 20px;
   z-index: 200;
-  border-radius: 0 0 var(--radius) 0;
+  border-radius: var(--radius-sm);
 
   &:focus {
-    left: 0;
-    top: 0;
+    left: 6px;
+    top: 6px;
   }
 }
 

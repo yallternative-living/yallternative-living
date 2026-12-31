@@ -10,6 +10,8 @@ const { createMockElement } = require("./lib/mock-dom.js");
 
 const ROOT = path.resolve(__dirname, "..");
 const a11y = require("../assets/js/modules/a11y-focus-live.js");
+const a11yDrawer = require("../assets/js/modules/a11y-drawer.js");
+const a11yForms = require("../assets/js/modules/a11y-forms.js");
 
 let passed = 0;
 let failed = 0;
@@ -26,27 +28,52 @@ function test(name, fn) {
 
 console.log("Running a11y-focus-live.js unit tests...\n");
 
-test("exports expected YL_A11y API and loads in browser global without DOM side effects", () => {
-  const src = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-focus-live.js"), "utf8");
+test("exports expected YL_A11y, YL_A11yDrawer, and YL_A11yForms APIs in browser globals without DOM side effects", () => {
+  const coreSrc = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-focus-live.js"), "utf8");
+  const drawerSrc = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-drawer.js"), "utf8");
+  const formsSrc = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-forms.js"), "utf8");
   const sandbox = { window: {} };
   sandbox.window = sandbox;
-  vm.runInNewContext(src, sandbox, { filename: "a11y-focus-live.js" });
+  vm.runInNewContext(coreSrc, sandbox, { filename: "a11y-focus-live.js" });
+  vm.runInNewContext(drawerSrc, sandbox, { filename: "a11y-drawer.js" });
+  vm.runInNewContext(formsSrc, sandbox, { filename: "a11y-forms.js" });
   const api = sandbox.YL_A11y;
+  const drawerApi = sandbox.YL_A11yDrawer;
+  const formsApi = sandbox.YL_A11yForms;
   assert.ok(api, "window.YL_A11y exposed");
+  assert.ok(drawerApi, "window.YL_A11yDrawer exposed");
+  assert.ok(formsApi, "window.YL_A11yForms exposed");
   [
     "focusQuietly",
     "isFocusable",
-    "buildSelector",
-    "captureFocus",
     "restoreFocus",
     "focusFallback",
     "ensureLiveRegion",
     "updateLiveRegion",
-    "setFieldError",
-    "clearFieldError",
-    "handleListRemoval",
     "announce"
   ].forEach((fn) => assert.strictEqual(typeof api[fn], "function", `YL_A11y.${fn} is a function`));
+  [
+    "buildSelector",
+    "captureFocus",
+    "trapTabFocus",
+    "focusWithRetry",
+    "captureScroll",
+    "restoreScroll",
+    "markScrollGutter",
+    "showPopoverOrAttr",
+    "hidePopoverOrAttr",
+    "bindPopoverDrawer",
+    "findActionControl",
+    "restoreActionFocus",
+    "createDockHeightSync"
+  ].forEach((fn) => {
+    assert.strictEqual(typeof drawerApi[fn], "function", `YL_A11yDrawer.${fn} is a function`);
+    assert.strictEqual(api[fn], undefined, `YL_A11y.${fn} extracted out of core`);
+  });
+  ["setFieldError", "clearFieldError", "handleListRemoval"].forEach((fn) => {
+    assert.strictEqual(typeof formsApi[fn], "function", `YL_A11yForms.${fn} is a function`);
+    assert.strictEqual(api[fn], undefined, `YL_A11y.${fn} extracted out of core`);
+  });
 });
 
 test("focusQuietly uses preventScroll and falls back to plain focus() when options throw", () => {
@@ -85,9 +112,9 @@ test("isFocusable rejects disabled, hidden, detached, aria-hidden, and zero-rect
 });
 
 test("buildSelector produces stable selectors for id, data attributes, and classes", () => {
-  assert.strictEqual(a11y.buildSelector({ nodeType: 1, id: "shareBtn" }), "#shareBtn");
+  assert.strictEqual(a11yDrawer.buildSelector({ nodeType: 1, id: "shareBtn" }), "#shareBtn");
   assert.strictEqual(
-    a11y.buildSelector({
+    a11yDrawer.buildSelector({
       nodeType: 1,
       tagName: "BUTTON",
       className: "yl-cart-share-btn",
@@ -96,7 +123,7 @@ test("buildSelector produces stable selectors for id, data attributes, and class
     "button.yl-cart-share-btn"
   );
   assert.strictEqual(
-    a11y.buildSelector({
+    a11yDrawer.buildSelector({
       nodeType: 1,
       tagName: "BUTTON",
       getAttribute: (k) => (k === "data-gc-code" ? "YALL-1234" : null)
@@ -357,7 +384,10 @@ test("setFieldError and clearFieldError manage aria-invalid and merge/strip aria
   }
 
   const photoInput = makeMockEl("ordersClaimPhotosHint");
-  assert.strictEqual(a11y.setFieldError(photoInput, "ordersClaimError", { focus: true }), true);
+  assert.strictEqual(
+    a11yForms.setFieldError(photoInput, "ordersClaimError", { focus: true }),
+    true
+  );
   assert.strictEqual(photoInput.getAttribute("aria-invalid"), "true");
   assert.strictEqual(
     photoInput.getAttribute("aria-describedby"),
@@ -366,29 +396,32 @@ test("setFieldError and clearFieldError manage aria-invalid and merge/strip aria
   assert.strictEqual(photoInput.focusCount, 1);
 
   // Calling again does not duplicate the error ID
-  a11y.setFieldError(photoInput, "ordersClaimError");
+  a11yForms.setFieldError(photoInput, "ordersClaimError");
   assert.strictEqual(
     photoInput.getAttribute("aria-describedby"),
     "ordersClaimError ordersClaimPhotosHint"
   );
 
   // Clearing removes aria-invalid and strips only the error ID, keeping the hint ID
-  assert.strictEqual(a11y.clearFieldError(photoInput, "ordersClaimError"), true);
+  assert.strictEqual(a11yForms.clearFieldError(photoInput, "ordersClaimError"), true);
   assert.strictEqual(photoInput.getAttribute("aria-invalid"), null);
   assert.strictEqual(photoInput.getAttribute("aria-describedby"), "ordersClaimPhotosHint");
 
   // Element without a hint removes aria-describedby completely on clear
   const streetInput = makeMockEl("");
-  a11y.setFieldError(streetInput, "ordersChangeError");
+  a11yForms.setFieldError(streetInput, "ordersChangeError");
   assert.strictEqual(streetInput.getAttribute("aria-describedby"), "ordersChangeError");
-  a11y.clearFieldError(streetInput, "ordersChangeError");
+  a11yForms.clearFieldError(streetInput, "ordersChangeError");
   assert.strictEqual(streetInput.getAttribute("aria-invalid"), null);
   assert.strictEqual(streetInput.getAttribute("aria-describedby"), null);
 
   // Multiple elements (e.g. checkbox list) are all updated and cleared together
   const cb1 = makeMockEl("");
   const cb2 = makeMockEl("");
-  assert.strictEqual(a11y.setFieldError([cb1, cb2], "ordersClaimError", { focus: true }), true);
+  assert.strictEqual(
+    a11yForms.setFieldError([cb1, cb2], "ordersClaimError", { focus: true }),
+    true
+  );
   assert.strictEqual(cb1.getAttribute("aria-invalid"), "true");
   assert.strictEqual(cb2.getAttribute("aria-invalid"), "true");
   assert.strictEqual(cb1.getAttribute("aria-describedby"), "ordersClaimError");
@@ -396,7 +429,7 @@ test("setFieldError and clearFieldError manage aria-invalid and merge/strip aria
   assert.strictEqual(cb1.focusCount, 1);
   assert.strictEqual(cb2.focusCount, 0);
 
-  a11y.clearFieldError([cb1, cb2], "ordersClaimError");
+  a11yForms.clearFieldError([cb1, cb2], "ordersClaimError");
   assert.strictEqual(cb1.getAttribute("aria-invalid"), null);
   assert.strictEqual(cb2.getAttribute("aria-invalid"), null);
   assert.strictEqual(cb1.getAttribute("aria-describedby"), null);
@@ -419,7 +452,7 @@ test("handleListRemoval focuses next item, previous item, or fallback and update
   const liveRegion = { textContent: "" };
 
   // Removing index 0 when 2 items remain -> focuses item now at index 0 (btnA)
-  const r1 = a11y.handleListRemoval({
+  const r1 = a11yForms.handleListRemoval({
     items: [btnA, btnB],
     removedIndex: 0,
     fallback: fallbackInput,
@@ -433,7 +466,7 @@ test("handleListRemoval focuses next item, previous item, or fallback and update
 
   // Removing last item (index 1 when 1 item remains) -> focuses previous item (index 0, btnA)
   focusedId = null;
-  const r2 = a11y.handleListRemoval({
+  const r2 = a11yForms.handleListRemoval({
     items: [btnA],
     removedIndex: 1,
     fallback: fallbackInput,
@@ -446,7 +479,7 @@ test("handleListRemoval focuses next item, previous item, or fallback and update
 
   // Removing final item (empty list) -> focuses fallback control
   focusedId = null;
-  const r3 = a11y.handleListRemoval({
+  const r3 = a11yForms.handleListRemoval({
     items: [],
     removedIndex: 0,
     fallback: fallbackInput,
@@ -458,11 +491,21 @@ test("handleListRemoval focuses next item, previous item, or fallback and update
   assert.strictEqual(liveRegion.textContent, "Removed only.png");
 });
 
-test("every storefront HTML page loads a11y-focus-live.js with defer before main.js, cart.js, and orders.js and sw.js precaches it", () => {
+test("every storefront HTML page loads a11y-focus-live.js with defer before main.js, cart.js, and orders.js and sw.js precaches only core", () => {
   const swSrc = fs.readFileSync(path.join(ROOT, "sw.js"), "utf8");
   assert.ok(
     swSrc.includes("'/assets/js/modules/a11y-focus-live.js'"),
     "sw.js precaches /assets/js/modules/a11y-focus-live.js"
+  );
+  assert.strictEqual(
+    swSrc.includes("a11y-drawer.js"),
+    false,
+    "sw.js must not precache a11y-drawer.js"
+  );
+  assert.strictEqual(
+    swSrc.includes("a11y-forms.js"),
+    false,
+    "sw.js must not precache a11y-forms.js"
   );
 
   const journalDir = path.join(ROOT, "journal");
@@ -483,6 +526,24 @@ test("every storefront HTML page loads a11y-focus-live.js with defer before main
   let checked = 0;
   htmlFiles.forEach((rel) => {
     const html = fs.readFileSync(path.join(ROOT, rel), "utf8");
+    assert.strictEqual(
+      html.includes("a11y-drawer.js"),
+      false,
+      `${rel} must not eagerly load lazy a11y-drawer.js`
+    );
+    const formsMatch =
+      /<script\b[^>]*src="[^"]*assets\/js\/modules\/a11y-forms\.js[^"]*"[^>]*>/.exec(html);
+    if (rel === "orders.html") {
+      assert.ok(formsMatch, "orders.html must load assets/js/modules/a11y-forms.js");
+      assert.ok(/\bdefer\b/.test(formsMatch[0]), "orders.html must load a11y-forms.js with defer");
+      const ordersMatch = /<script\b[^>]*src="[^"]*assets\/js\/orders\.js[^"]*"[^>]*>/.exec(html);
+      assert.ok(
+        ordersMatch && formsMatch.index < ordersMatch.index,
+        "orders.html must load a11y-forms.js before orders.js"
+      );
+    } else {
+      assert.strictEqual(formsMatch, null, `${rel} must not load orders-only a11y-forms.js`);
+    }
     const consumerMatches = ["main.js", "cart.js", "orders.js"]
       .map((c) =>
         new RegExp(`<script\\b[^>]*src="[^"]*assets/js/${c.replace(".", "\\.")}`).exec(html)
@@ -996,7 +1057,7 @@ test("createDockHeightSync batches reads before writes and skips redundant write
     }
   };
 
-  const sync = a11y.createDockHeightSync(0.6);
+  const sync = a11yDrawer.createDockHeightSync(0.6);
   sync(drawer, dock);
   assert.deepStrictEqual(
     ops,
@@ -1044,7 +1105,7 @@ test("createDockHeightSync batches reads before writes and skips redundant write
 });
 
 test("markScrollGutter skips removals when gutter is 0 and attribute is absent, and sets/clears cleanly when present", () => {
-  const src = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-focus-live.js"), "utf8");
+  const src = fs.readFileSync(path.join(ROOT, "assets/js/modules/a11y-drawer.js"), "utf8");
   const ops = [];
   const attrs = {};
   const props = {};
@@ -1084,8 +1145,8 @@ test("markScrollGutter skips removals when gutter is 0 and attribute is absent, 
     document: { documentElement: html }
   };
   sandbox.window = sandbox;
-  vm.runInNewContext(src, sandbox, { filename: "a11y-focus-live.js" });
-  const api = sandbox.YL_A11y;
+  vm.runInNewContext(src, sandbox, { filename: "a11y-drawer.js" });
+  const api = sandbox.YL_A11yDrawer;
 
   api.markScrollGutter({ innerWidth: 390 }, false);
   assert.deepStrictEqual(

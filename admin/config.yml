@@ -183,7 +183,7 @@ collections:
     label: "Products"
     label_singular: Product
     icon: inventory_2
-    description: "Your product catalog. Click any product to edit price, stock, photos or details, or click 'New Product' to add one. Tip: use the ⋮ menu → Duplicate to copy a product when launching a new scent. Deleting a product also takes its page, and any gift set it's in, off the shop. Saved edits wait 3 min to batch together, then take ~5–10 min to go live — or tap 'Publish Now' in the bottom-right corner to push live right away."
+    description: "Your product catalog. Click any product to edit price, stock, photos or details, or click 'New' to add one. Tip: use the ⋮ menu → Duplicate to copy a product when launching a new scent. Deleting a product also takes its page, and any gift set it's in, off the shop. Saved edits wait 3 min to batch together, then take ~5–10 min to go live — or tap 'Publish Now' in the bottom-right corner to push live right away."
     folder: assets/data/products
     extension: json
     format: json
@@ -807,12 +807,12 @@ collections:
 
   # The Journal is a FOLDER collection (one JSON file per post) rather than a
   # singleton: it is the one section that really is a list of things, so
-  # /admin shows a proper post list with a "New Post" button.
+  # /admin shows a proper post list with a "New" button.
   - name: journal
     label: "Journal"
     label_singular: Post
     icon: article
-    description: "Your blog. Click a post to edit it, or 'New Post' to start one — saved posts wait 3 min to batch together, then take ~5–10 min to go live, or tap 'Publish Now' in the bottom-right corner to push live right away. Each post gets its own web address, built from its title the first time you save (so 'Why Magnesium & Arnica?' becomes yallternativeliving.com/journal/why-magnesium-arnica.html). That address never changes afterward, even if you retitle the post later, so a shared link keeps working. The blog's on/off switch, page heading and Back/Newer/Older wording live under Site Settings."
+    description: "Your blog. Click a post to edit it, or 'New' to start one — saved posts wait 3 min to batch together, then take ~5–10 min to go live, or tap 'Publish Now' in the bottom-right corner to push live right away. Each post gets its own web address, built from its title the first time you save (so 'Why Magnesium & Arnica?' becomes yallternativeliving.com/journal/why-magnesium-arnica.html). That address never changes afterward, even if you retitle the post later, so a shared link keeps working. The blog's on/off switch, page heading and Back/Newer/Older wording live under Site Settings."
     folder: assets/data/journal
     extension: json
     format: json

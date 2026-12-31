@@ -185,8 +185,8 @@ export async function handleMarketAlerts(request, env, origin) {
   try {
     await ensureSchema(env.STATE_DB);
     await env.STATE_DB.prepare(
-      `INSERT OR IGNORE INTO market_alert_subscribers (email, created_at, consent_text)
-       VALUES (?, ?, ?)`
+      "INSERT OR IGNORE INTO market_alert_subscribers (email, created_at, consent_text) VALUES " +
+        "(?, ?, ?)"
     )
       .bind(email, Date.now(), CONSENT_TEXT)
       .run();
@@ -351,10 +351,8 @@ export async function runMarketReminders(env, ctx, now = Date.now()) {
         () =>
           db
             .prepare(
-              `SELECT email FROM market_alert_subscribers
-                WHERE last_event_id IS NULL OR last_event_id <> ?
-                ORDER BY created_at
-                LIMIT ?`
+              "SELECT email FROM market_alert_subscribers WHERE last_event_id IS NULL OR last_event_id <> " +
+                "? ORDER BY created_at LIMIT ?"
             )
             // One row past the budget: enough to know there is more without counting
             // a list this job has no reason to count.

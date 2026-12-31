@@ -30,19 +30,20 @@
  * string (data-exclude-search), and the token is gone from the URL
  * before the page settles anyway.
  */
-(function () {
+(() => {
   "use strict";
 
-  var utils =
-    (typeof window !== "undefined" && window.YL_UTILS) ||
-    (typeof module !== "undefined" && module.exports && typeof require === "function"
-      ? require("./storefront-utils.js")
-      : {});
-  var fulfillment =
-    (typeof window !== "undefined" && window.YL_ORDER_FULFILLMENT) ||
-    (typeof module !== "undefined" && module.exports && typeof require === "function"
-      ? require("./order-fulfillment.js")
-      : {});
+  var isFn = (x) => typeof x === "function";
+  var isStr = (x) => typeof x === "string";
+  var isArr = Array.isArray;
+  var byId = (id) => document.getElementById(id);
+  var txt = (s) => document.createTextNode(s);
+  var win = () => (typeof window !== "undefined" ? window : null);
+  var cjsReq = (p) =>
+    typeof module !== "undefined" && module.exports && isFn(require) ? require(p) : null;
+
+  var utils = win()?.YL_UTILS || cjsReq("./storefront-utils.js") || {};
+  var fulfillment = win()?.YL_ORDER_FULFILLMENT || cjsReq("./order-fulfillment.js") || {};
 
   var LINK_ENDPOINT = "/api/orders/request-link";
   var LIST_ENDPOINT = "/api/orders";
@@ -60,7 +61,7 @@
   var claimSessionToken = "";
 
   function setClaimToken(token) {
-    claimSessionToken = typeof token === "string" ? token : "";
+    claimSessionToken = isStr(token) ? token : "";
   }
 
   /**
@@ -75,18 +76,22 @@
    * @return {string} Translated string or fallback text.
    */
   function tr(key, vars, fallbackEn) {
+    if (isStr(vars)) {
+      fallbackEn = vars;
+      vars = null;
+    }
     if (vars) templates[fallbackEn] = { key: key, vars: vars };
-    var t = typeof window !== "undefined" ? window.YL_T : null;
+    var t = win()?.YL_T;
     /* English is written here, with its plurals; the dictionary's English
        ("Your orders (1)") is only what a translation is made from. */
-    if (typeof t !== "function" || !inSpanish()) return fallbackEn;
+    if (!isFn(t) || !inSpanish()) return fallbackEn;
     var out;
     try {
       out = t(key, vars || {});
-    } catch (e) {
+    } catch {
       return fallbackEn;
     }
-    if (typeof out !== "string" || !out || out === key) return fallbackEn;
+    if (!isStr(out) || !out || out === key) return fallbackEn;
     /* Until the Spanish has loaded, t() answers with the dictionary's English. */
     if (vars) templates[out] = { key: key, vars: vars };
     return out;
@@ -101,51 +106,40 @@
   /** @return {boolean} Whether the shopper reads the site in Spanish. */
   function inSpanish() {
     try {
-      if (
-        typeof window !== "undefined" &&
-        window.YL_TRANSLATOR &&
-        typeof window.YL_TRANSLATOR.getCurrentLanguage === "function"
-      ) {
-        var live = window.YL_TRANSLATOR.getCurrentLanguage();
-        if (typeof live === "string" && live.toLowerCase() === "es") return true;
-      }
-    } catch (e) {
-      void e;
+      var live = win()?.YL_TRANSLATOR?.getCurrentLanguage?.();
+      if (isStr(live) && live.toLowerCase() === "es") return true;
+    } catch {
+      /* ignore */
     }
     var stored = null;
     try {
       stored = localStorage.getItem("yl-lang");
       if (stored === "es") return true;
-    } catch (e) {
-      void e;
+    } catch {
+      /* ignore */
     }
     try {
-      if (
-        stored !== "en" &&
-        typeof window !== "undefined" &&
-        window.location &&
-        window.location.search
-      ) {
-        var fromUrl = new URLSearchParams(window.location.search).get("lang");
+      var search = win()?.location?.search;
+      if (stored !== "en" && search) {
+        var fromUrl = new URLSearchParams(search).get("lang");
         if (fromUrl && fromUrl.toLowerCase() === "es") return true;
       }
-    } catch (e) {
-      void e;
+    } catch {
+      /* ignore */
     }
     return false;
   }
 
   var siteFlagEnabled = utils.siteFlagEnabled;
 
-  var money =
-    typeof fulfillment.formatOrderAmount === "function"
-      ? fulfillment.formatOrderAmount
-      : function () {
-          return "";
-        };
+  var money = isFn(fulfillment.formatOrderAmount)
+    ? fulfillment.formatOrderAmount
+    : () => {
+        return "";
+      };
 
   function placedOn(seconds) {
-    return typeof fulfillment.formatOrderPlacedAt === "function"
+    return isFn(fulfillment.formatOrderPlacedAt)
       ? fulfillment.formatOrderPlacedAt(seconds, inSpanish() ? "es" : undefined)
       : "";
   }
@@ -167,34 +161,33 @@
       .trim()
       .toLowerCase();
     if (s === "shipped" || s === "fulfilled") {
-      if (d === "pickup") return tr("orders.pickedUp", null, "Picked up");
-      if (d === "workshop") return tr("orders.attended", null, "Attended");
-      if (d === "digital") return tr("orders.sent", null, "Sent");
-      return tr("orders.shipped", null, "Shipped");
+      if (d === "pickup") return tr("orders.pickedUp", "Picked up");
+      if (d === "workshop") return tr("orders.attended", "Attended");
+      if (d === "digital") return tr("orders.sent", "Sent");
+      return tr("orders.shipped", "Shipped");
     }
     if (s === "delivered") {
-      if (d === "workshop") return tr("orders.attended", null, "Attended");
-      return tr("orders.delivered", null, "Delivered");
+      if (d === "workshop") return tr("orders.attended", "Attended");
+      return tr("orders.delivered", "Delivered");
     }
-    if (s === "refunded") return tr("orders.refunded", null, "Refunded");
-    if (s === "cancelled" || s === "canceled") return tr("orders.cancelled", null, "Cancelled");
+    if (s === "refunded") return tr("orders.refunded", "Refunded");
+    if (s === "cancelled" || s === "canceled") return tr("orders.cancelled", "Cancelled");
     /* A disputed order fell through to "Paid, being packed". */
-    if (s === "disputed") return tr("orders.disputed", null, "Under review");
+    if (s === "disputed") return tr("orders.disputed", "Under review");
     /* The webhook writes this once the card issuer sides with the buyer:
        the money went back, and "Paid, being packed" was untrue twice over. */
-    if (s === "disputed_lost") return tr("orders.refunded", null, "Refunded");
-    if (d === "pickup") return tr("orders.pickupProcessing", null, "Paid, market pick-up");
-    if (d === "workshop") return tr("orders.workshopReserved", null, "Seat reserved");
-    if (d === "digital") return tr("orders.digitalProcessing", null, "Paid, delivered by email");
-    return tr("orders.processing", null, "Paid, being packed");
+    if (s === "disputed_lost") return tr("orders.refunded", "Refunded");
+    if (d === "pickup") return tr("orders.pickupProcessing", "Paid, market pick-up");
+    if (d === "workshop") return tr("orders.workshopReserved", "Seat reserved");
+    if (d === "digital") return tr("orders.digitalProcessing", "Paid, delivered by email");
+    return tr("orders.processing", "Paid, being packed");
   }
 
-  var safeLinkUrl =
-    typeof fulfillment.safeHttpUrl === "function"
-      ? fulfillment.safeHttpUrl
-      : function () {
-          return "";
-        };
+  var safeLinkUrl = isFn(fulfillment.safeHttpUrl)
+    ? fulfillment.safeHttpUrl
+    : () => {
+        return "";
+      };
 
   /**
    * Creates an HTML element with optional class name and text content.
@@ -208,8 +201,8 @@
     var node = document.createElement(tag);
     if (className) node.className = className;
     if (text != null) node.textContent = text;
-    var tpl = typeof text === "string" ? templates[text] : null;
-    if (tpl && tpl.key && typeof node.setAttribute === "function") {
+    var tpl = isStr(text) ? templates[text] : null;
+    if (tpl?.key && isFn(node.setAttribute)) {
       node.setAttribute("data-i18n-tpl", tpl.key);
       node.setAttribute("data-i18n-vars", JSON.stringify(tpl.vars));
     }
@@ -217,9 +210,16 @@
   }
 
   /** An aria-label, with the template that translates it when it has one. */
+  function mkBtn(cls, text, onClick, type) {
+    var b = el("button", cls, text);
+    b.type = type || "button";
+    if (onClick) b.addEventListener("click", onClick);
+    return b;
+  }
+
   function label(node, text) {
     node.setAttribute("aria-label", text);
-    var tpl = typeof text === "string" ? templates[text] : null;
+    var tpl = isStr(text) ? templates[text] : null;
     if (!tpl || !tpl.key) return;
     node.setAttribute("data-i18n-tpl-aria-label", tpl.key);
     node.setAttribute("data-i18n-vars", JSON.stringify(tpl.vars));
@@ -245,7 +245,7 @@
 
   function catalogProduct(id) {
     var cat = window.YL_PRODUCTS || {};
-    var list = Array.isArray(cat.products) ? cat.products : [];
+    var list = isArr(cat.products) ? cat.products : [];
     for (var i = 0; i < list.length; i++) {
       if (list[i] && list[i].id === id) return list[i];
     }
@@ -256,7 +256,7 @@
     var bare = String(id || "").replace(/^bundle-/, "");
     if (!bare) return null;
     var cat = window.YL_PRODUCTS || {};
-    var list = Array.isArray(cat.bundles) ? cat.bundles : [];
+    var list = isArr(cat.bundles) ? cat.bundles : [];
     for (var i = 0; i < list.length; i++) {
       if (list[i] && list[i].id === bare) return list[i];
     }
@@ -305,7 +305,7 @@
 
   function liveBundlePrice(bundle, baseSum, deltaSum) {
     var utils = window.YL_UTILS;
-    if (utils && typeof utils.bundlePriceFor === "function") {
+    if (utils && isFn(utils.bundlePriceFor)) {
       return utils.bundlePriceFor(bundle, baseSum, deltaSum);
     }
     var explicit = Number(bundle.price);
@@ -315,17 +315,11 @@
   }
 
   function rebuildBundleCartLine(line, bundle) {
-    if (
-      isUnavailableEntry(bundle) ||
-      !Array.isArray(bundle.productIds) ||
-      !bundle.productIds.length
-    ) {
+    if (isUnavailableEntry(bundle) || !isArr(bundle.productIds) || !bundle.productIds.length) {
       return null;
     }
     var saved =
-      line.bundleVariants &&
-      typeof line.bundleVariants === "object" &&
-      !Array.isArray(line.bundleVariants)
+      line.bundleVariants && typeof line.bundleVariants === "object" && !isArr(line.bundleVariants)
         ? line.bundleVariants
         : {};
     var picked = {};
@@ -339,8 +333,7 @@
       if (isUnavailableEntry(member)) return null;
       if (!firstMember) firstMember = member;
       baseSum += Number(member.originalPrice) || Number(member.price) || 0;
-      var opts =
-        member.variants && Array.isArray(member.variants.options) ? member.variants.options : null;
+      var opts = member.variants && isArr(member.variants.options) ? member.variants.options : null;
       if (opts && opts.length) {
         var opt = matchVariantOption(opts, saved[pid]);
         if (isOptionUnavailable(opt)) return null;
@@ -362,9 +355,9 @@
   }
 
   function rebuildCustomBoxCartLine(line) {
-    var ids = Array.isArray(line.boxProductIds)
+    var ids = isArr(line.boxProductIds)
       ? line.boxProductIds
-          .map(function (id) {
+          .map((id) => {
             return String(id || "").trim();
           })
           .filter(Boolean)
@@ -381,31 +374,27 @@
       if (seen[ids[s]]) return null;
       seen[ids[s]] = true;
     }
-    var eligible = Array.isArray(cfg.eligibleCategories) ? cfg.eligibleCategories : [];
+    var eligible = isArr(cfg.eligibleCategories) ? cfg.eligibleCategories : [];
     var saved =
-      line.bundleVariants &&
-      typeof line.bundleVariants === "object" &&
-      !Array.isArray(line.bundleVariants)
+      line.bundleVariants && typeof line.bundleVariants === "object" && !isArr(line.bundleVariants)
         ? line.bundleVariants
         : {};
     var picked = {};
     var hasPicked = false;
     var sum = 0;
     var firstMember = null;
-    for (var m = 0; m < ids.length; m++) {
-      var pid = ids[m];
+    for (var pid of ids) {
       if (pid === "yallternative-gift-card" || pid === "gift-card") return null;
       var member = catalogProduct(pid);
       if (isUnavailableEntry(member)) return null;
       if (eligible.length && eligible.indexOf(member.category) === -1) return null;
       if (!firstMember) firstMember = member;
       var delta = 0;
-      var opts =
-        member.variants && Array.isArray(member.variants.options) ? member.variants.options : null;
+      var opts = member.variants && isArr(member.variants.options) ? member.variants.options : null;
       if (opts && opts.length) {
         var opt = matchVariantOption(opts, saved[pid]);
         if (!opt && !saved[pid]) {
-          var openOpts = opts.filter(function (o) {
+          var openOpts = opts.filter((o) => {
             return !isOptionUnavailable(o);
           });
           if (openOpts.length === 1) opt = openOpts[0];
@@ -493,8 +482,7 @@
         qty: Number(line.quantity) > 0 ? Math.round(Number(line.quantity)) : 1
       };
       if (typeof entry.stock === "number" && entry.stock > 0) cartLine.maxQty = entry.stock;
-      var options =
-        entry.variants && Array.isArray(entry.variants.options) ? entry.variants.options : null;
+      var options = entry.variants && isArr(entry.variants.options) ? entry.variants.options : null;
       if (options && options.length) {
         var wanted = String(line.variant || "").trim();
         var opt = matchVariantOption(options, wanted);
@@ -513,12 +501,8 @@
 
   function appendRebuildShopLink(statusEl) {
     if (!statusEl) return;
-    statusEl.appendChild(document.createTextNode(" "));
-    var link = el(
-      "a",
-      "orders-rebuild-link",
-      tr("orders.rebuildInShop", null, "Rebuild in the shop")
-    );
+    statusEl.appendChild(txt(" "));
+    var link = el("a", "orders-rebuild-link", tr("orders.rebuildInShop", "Rebuild in the shop"));
     link.setAttribute("href", "shop.html");
     statusEl.appendChild(link);
   }
@@ -536,14 +520,13 @@
       if (statusEl) {
         statusEl.textContent = tr(
           "orders.nothingToReorder",
-          null,
           "Nothing from this order can go straight back in the cart. Gift cards, boxes, and gift sets are picked fresh from the shop."
         );
         if (plan.skippedKits > 0) appendRebuildShopLink(statusEl);
       }
       return plan;
     }
-    if (window.YLCart && typeof window.YLCart.addItems === "function") {
+    if (window.YLCart && isFn(window.YLCart.addItems)) {
       window.YLCart.addItems(plan.items);
     }
     if (statusEl) {
@@ -583,13 +566,12 @@
    * @param {?string} sessionId Stripe Checkout Session ID (e.g. cs_live_...).
    * @return {string} Short order number without the "#", or "" if unavailable.
    */
-  var shortOrderRef =
-    typeof fulfillment.shortOrderRef === "function"
-      ? fulfillment.shortOrderRef
-      : function (sessionId) {
-          var clean = String(sessionId || "").replace(/[^A-Za-z0-9]/g, "");
-          return clean ? clean.slice(-8).toUpperCase() : "";
-        };
+  var shortOrderRef = isFn(fulfillment.shortOrderRef)
+    ? fulfillment.shortOrderRef
+    : (sessionId) => {
+        var clean = String(sessionId || "").replace(/[^A-Za-z0-9]/g, "");
+        return clean ? clean.slice(-8).toUpperCase() : "";
+      };
 
   /**
    * Marks the selected order card as active for printing, invokes window.print(),
@@ -625,20 +607,15 @@
         clearTimeout(fallbackTimer);
         fallbackTimer = null;
       }
-      if (typeof window !== "undefined" && typeof window.removeEventListener === "function") {
-        window.removeEventListener("afterprint", cleanup);
-      }
+      win()?.removeEventListener?.("afterprint", cleanup);
     }
 
-    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-      window.addEventListener("afterprint", cleanup);
-    }
+    win()?.addEventListener?.("afterprint", cleanup);
     fallbackTimer = setTimeout(cleanup, 1500);
-    if (typeof window !== "undefined" && typeof window.print === "function") {
+    if (isFn(win()?.print)) {
       try {
-        window.print();
-      } catch (e) {
-        void e;
+        win().print();
+      } catch {
         cleanup();
       }
     } else {
@@ -653,7 +630,7 @@
     function showStatus(text) {
       if (!btn) return;
       btn.textContent = text;
-      setTimeout(function () {
+      setTimeout(() => {
         btn.textContent = original || "Copy Gift Receipt Link";
       }, 2000);
     }
@@ -666,7 +643,7 @@
     if (
       typeof navigator !== "undefined" &&
       navigator.clipboard &&
-      typeof navigator.clipboard.writeText === "function"
+      isFn(navigator.clipboard.writeText)
     ) {
       navigator.clipboard.writeText(link).then(showCopied, showFailed);
       return;
@@ -684,33 +661,23 @@
     if (head && !head.querySelector(".orders-gift-badge")) {
       var badge = el("span", "orders-gift-badge");
       badge.appendChild(el("span", "gift-status-dot", ""));
-      badge.appendChild(document.createTextNode("Gift Order"));
+      badge.appendChild(txt("Gift Order"));
       head.appendChild(badge);
     }
 
     var ref = shortOrderRef(order.sessionId);
-    var printGiftBtn = el(
-      "button",
-      "btn btn-outline btn-sm orders-print-gift-btn",
-      "Print Gift Receipt"
-    );
-    printGiftBtn.type = "button";
+    var printGiftBtn = mkBtn("btn btn-outline btn-sm orders-print-gift-btn", "Print Gift Receipt");
     label(printGiftBtn, ref ? "Print Gift Receipt for order " + ref : "Print Gift Receipt");
-    printGiftBtn.addEventListener("click", function () {
+    printGiftBtn.addEventListener("click", () => {
       printOrderCard(card, { hidePrices: true });
     });
     actions.appendChild(printGiftBtn);
 
     var giftUrl = safeLinkUrl(order.giftReceiptUrl);
     if (giftUrl) {
-      var copyBtn = el(
-        "button",
-        "btn btn-outline btn-sm orders-copy-gift-btn",
-        "Copy Gift Receipt Link"
-      );
-      copyBtn.type = "button";
+      var copyBtn = mkBtn("btn btn-outline btn-sm orders-copy-gift-btn", "Copy Gift Receipt Link");
       label(copyBtn, ref ? "Copy Gift Receipt Link for order " + ref : "Copy Gift Receipt Link");
-      copyBtn.addEventListener("click", function () {
+      copyBtn.addEventListener("click", () => {
         copyGiftReceiptLink(giftUrl, copyBtn);
       });
       actions.appendChild(copyBtn);
@@ -718,24 +685,24 @@
   }
 
   function matchOrderWorkshops(order) {
-    var data = typeof window !== "undefined" ? window.YL_EVENTS : null;
+    var data = win()?.YL_EVENTS;
     if (!data) return [];
-    var pool = (Array.isArray(data.workshops) ? data.workshops : []).concat(
-      Array.isArray(data.upcoming) ? data.upcoming : [],
-      Array.isArray(data.past) ? data.past : []
+    var pool = (isArr(data.workshops) ? data.workshops : []).concat(
+      isArr(data.upcoming) ? data.upcoming : [],
+      isArr(data.past) ? data.past : []
     );
     if (!pool.length) return [];
     var o = order || {};
     var ids = [];
-    if (Array.isArray(o.workshopIds)) {
+    if (isArr(o.workshopIds)) {
       for (var i = 0; i < o.workshopIds.length; i++) {
         var id = String(o.workshopIds[i] || "").trim();
         if (id && ids.indexOf(id) === -1) ids.push(id);
       }
     }
-    var items = Array.isArray(o.items) ? o.items : [];
+    var items = isArr(o.items) ? o.items : [];
     for (var j = 0; j < items.length; j++) {
-      var pid = items[j] && typeof items[j].productId === "string" ? items[j].productId.trim() : "";
+      var pid = isStr(items[j]?.productId) ? items[j].productId.trim() : "";
       if (pid.indexOf("ticket-") === 0) {
         var wid = pid.slice(7).trim();
         if (wid && ids.indexOf(wid) === -1) ids.push(wid);
@@ -743,7 +710,7 @@
     }
     var matched = [];
     var seen = Object.create(null);
-    var add = function (ev) {
+    var add = (ev) => {
       var key = ev.id || ev.name;
       if (key && !seen[key]) {
         seen[key] = true;
@@ -759,8 +726,8 @@
       }
     }
     if (!matched.length && items.length) {
-      var workshopOnlyPool = (Array.isArray(data.workshops) ? data.workshops : []).concat(
-        (Array.isArray(data.past) ? data.past : []).filter(function (ev) {
+      var workshopOnlyPool = (isArr(data.workshops) ? data.workshops : []).concat(
+        (isArr(data.past) ? data.past : []).filter((ev) => {
           return ev && ev.kind === "workshop";
         })
       );
@@ -768,8 +735,7 @@
         String(o.delivery || "")
           .trim()
           .toLowerCase() === "workshop";
-      for (var m = 0; m < items.length; m++) {
-        var it = items[m];
+      for (var it of items) {
         if (!orderIsWorkshop && (!it || it.kind !== "ticket")) continue;
         var name = String((it && it.name) || "").toLowerCase();
         if (!name) continue;
@@ -888,11 +854,9 @@
       );
     }
 
-    var fulfillmentMod =
-      (typeof window !== "undefined" && window.YL_ORDER_FULFILLMENT) ||
-      (typeof require === "function" ? require("./order-fulfillment.js") : null);
+    var fulfillmentMod = win()?.YL_ORDER_FULFILLMENT || cjsReq("./order-fulfillment.js");
     var renderedCarrierCard = false;
-    if (fulfillmentMod && typeof fulfillmentMod.renderFulfillment === "function") {
+    if (fulfillmentMod && isFn(fulfillmentMod.renderFulfillment)) {
       card.appendChild(
         fulfillmentMod.renderFulfillment(document, order, {
           safeLinkUrl: safeLinkUrl,
@@ -909,7 +873,7 @@
     card.appendChild(badgesWrap);
     paintClaimBadges(badgesWrap, order.claims, order.changeRequests);
 
-    var items = Array.isArray(order.items) ? order.items : [];
+    var items = isArr(order.items) ? order.items : [];
     if (items.length) {
       var list = el("ul", "orders-items");
       for (var i = 0; i < items.length; i++) {
@@ -934,7 +898,7 @@
         el(
           "p",
           "muted",
-          tr("orders.noLines", null, "The line items for this order are on its status page.")
+          tr("orders.noLines", "The line items for this order are on its status page.")
         )
       );
     }
@@ -945,34 +909,30 @@
         el("p", "orders-total", tr("orders.total", { total: total }, "Total: " + total))
       );
 
-    if (Array.isArray(order.giftCardDeliveries) && order.giftCardDeliveries.length > 0) {
+    if (isArr(order.giftCardDeliveries) && order.giftCardDeliveries.length > 0) {
       card.appendChild(mountGiftCardDeliveries(order));
     }
 
     var actions = el("div", "orders-actions");
     var track = renderedCarrierCard ? "" : safeLinkUrl(order.trackingUrl);
     if (track) {
-      var a = el("a", "btn btn-primary btn-sm", tr("orders.track", null, "Track this shipment"));
+      var a = el("a", "btn btn-primary btn-sm", tr("orders.track", "Track this shipment"));
       a.setAttribute("href", track);
       a.setAttribute("rel", "noopener noreferrer");
       a.setAttribute("target", "_blank");
       actions.appendChild(a);
     }
-    var reorderBtn = el(
-      "button",
+    var reorderBtn = mkBtn(
       "btn btn-outline btn-sm orders-reorder-btn",
-      tr("orders.reorder", null, "Reorder")
+      tr("orders.reorder", "Reorder")
     );
-    reorderBtn.type = "button";
     reorderBtn.setAttribute("data-session-id", String(order.sessionId || ""));
     actions.appendChild(reorderBtn);
 
-    var printBtn = el(
-      "button",
+    var printBtn = mkBtn(
       "btn btn-outline btn-sm orders-print-btn",
-      tr("orders.printReceipt", null, "Print Receipt")
+      tr("orders.printReceipt", "Print Receipt")
     );
-    printBtn.type = "button";
     label(
       printBtn,
       ref
@@ -983,9 +943,9 @@
               { date: when },
               "Print Receipt for order placed " + when
             )
-          : tr("orders.printReceipt", null, "Print Receipt")
+          : tr("orders.printReceipt", "Print Receipt")
     );
-    printBtn.addEventListener("click", function () {
+    printBtn.addEventListener("click", () => {
       printOrderCard(card);
     });
     actions.appendChild(printBtn);
@@ -994,14 +954,13 @@
     var activeChange = findActiveChangeRequest(order);
     var changeMeta = getChangeActionMeta(order, ref);
     if (changeMeta.eligible || (activeChange && isProcessingWithoutTracking(order))) {
-      var changeBtn = el("button", "btn btn-outline btn-sm orders-change-btn", changeMeta.label);
-      changeBtn.type = "button";
+      var changeBtn = mkBtn("btn btn-outline btn-sm orders-change-btn", changeMeta.label);
       changeBtn.setAttribute("data-session-id", String(order.sessionId));
       if (activeChange) {
         markChangeBtnActiveHold(changeBtn, activeChange.id, ref);
       } else {
         label(changeBtn, changeMeta.ariaLabel);
-        changeBtn.addEventListener("click", function () {
+        changeBtn.addEventListener("click", () => {
           openChangeRequestDrawer(order, badgesWrap, changeBtn, card);
         });
       }
@@ -1009,12 +968,10 @@
     }
 
     if (order.sessionId) {
-      var claimBtn = el(
-        "button",
+      var claimBtn = mkBtn(
         "btn btn-outline btn-sm orders-claim-btn",
-        tr("orders.requestClaim", null, "Request exchange or report damage")
+        tr("orders.requestClaim", "Request exchange or report damage")
       );
-      claimBtn.type = "button";
       claimBtn.setAttribute("data-session-id", String(order.sessionId));
       label(
         claimBtn,
@@ -1024,19 +981,19 @@
               { ref: ref },
               "Request exchange or report damage for order " + ref
             )
-          : tr("orders.requestClaim", null, "Request exchange or report damage")
+          : tr("orders.requestClaim", "Request exchange or report damage")
       );
-      claimBtn.addEventListener("click", function () {
+      claimBtn.addEventListener("click", () => {
         openClaimDrawer(order, badgesWrap, claimBtn);
       });
       actions.appendChild(claimBtn);
 
-      var status = el("a", "orders-status-link", tr("orders.statusLink", null, "Order status"));
+      var status = el("a", "orders-status-link", tr("orders.statusLink", "Order status"));
       status.setAttribute("href", "orders.html?session_id=" + encodeURIComponent(order.sessionId));
       actions.appendChild(status);
     }
 
-    var helpLink = el("a", "orders-help-link", tr("orders.needHelp", null, "Need help?"));
+    var helpLink = el("a", "orders-help-link", tr("orders.needHelp", "Need help?"));
     helpLink.setAttribute(
       "href",
       ref ? "/contact.html?order=" + encodeURIComponent(ref) : "/contact.html"
@@ -1051,7 +1008,7 @@
               { date: when },
               "Need help? Contact us about order placed " + when
             )
-          : tr("orders.needHelpGenericAria", null, "Need help? Contact us about this order")
+          : tr("orders.needHelpGenericAria", "Need help? Contact us about this order")
     );
     actions.appendChild(helpLink);
 
@@ -1061,7 +1018,7 @@
     note.setAttribute("role", "status");
     note.hidden = true;
     card.appendChild(note);
-    reorderBtn.addEventListener("click", function () {
+    reorderBtn.addEventListener("click", () => {
       note.hidden = false;
       reorder(order, note);
     });
@@ -1074,15 +1031,9 @@
    * @return {string} Normalized points name, falling back to "Alt-Points".
    */
   function getLoyaltyPointsName() {
-    var utils =
-      typeof window !== "undefined" && window.YL_UTILS
-        ? window.YL_UTILS
-        : typeof require === "function"
-          ? require("./storefront-utils.js")
-          : null;
-    var cfg =
-      utils && typeof utils.getLoyaltyConfig === "function" ? utils.getLoyaltyConfig() : null;
-    var name = cfg && typeof cfg.name === "string" ? cfg.name.trim() : "";
+    var u = win()?.YL_UTILS || cjsReq("./storefront-utils.js");
+    var cfg = u && isFn(u.getLoyaltyConfig) ? u.getLoyaltyConfig() : null;
+    var name = isStr(cfg?.name) ? cfg.name.trim() : "";
     return name || "Alt-Points";
   }
 
@@ -1093,8 +1044,8 @@
       var stored =
         (window.sessionStorage && window.sessionStorage.getItem(SESSION_TOKEN_KEY)) || "";
       if (stored) return stored;
-    } catch (e) {
-      void e;
+    } catch {
+      /* ignore */
     }
     return inMemorySessionToken || "";
   }
@@ -1119,14 +1070,14 @@
     var exp = Number(expiresAtSec);
     if (!isFinite(exp) || exp <= 0) return "";
     var days = Math.ceil((exp * 1000 - Date.now()) / 86400000);
-    if (days <= 0) return tr("orders.rewardExpiresToday", null, "Expires today");
-    if (days === 1) return tr("orders.rewardExpiresOneDay", null, "Expires in 1 day");
+    if (days <= 0) return tr("orders.rewardExpiresToday", "Expires today");
+    if (days === 1) return tr("orders.rewardExpiresOneDay", "Expires in 1 day");
     return tr("orders.rewardExpiresDays", { days: days }, "Expires in " + days + " days");
   }
 
   function formatLoyaltyActivity(entry) {
     var reason = String((entry && entry.reason) || "").toLowerCase();
-    var oid = entry && typeof entry.orderId === "string" ? entry.orderId.trim() : "";
+    var oid = isStr(entry?.orderId) ? entry.orderId.trim() : "";
     if (reason === "order" && oid) {
       var shortId = oid
         .replace(/^cs_(?:test|live)_/, "")
@@ -1135,23 +1086,23 @@
       return tr("orders.loyaltyActivityOrder", { id: shortId }, "Order #" + shortId);
     }
     if (reason === "redemption") {
-      return tr("orders.loyaltyActivityClaimed", null, "Reward claimed");
+      return tr("orders.loyaltyActivityClaimed", "Reward claimed");
     }
     if (reason === "payout_restored" || reason === "redemption_failed") {
-      return tr("orders.loyaltyActivityRestored", null, "Points restored");
+      return tr("orders.loyaltyActivityRestored", "Points restored");
     }
     if (reason === "order_refunded" || reason === "refund") {
-      return tr("orders.loyaltyActivityRefunded", null, "Order refunded");
+      return tr("orders.loyaltyActivityRefunded", "Order refunded");
     }
     if (reason === "order_disputed") {
-      return tr("orders.loyaltyActivityDisputed", null, "Order disputed");
+      return tr("orders.loyaltyActivityDisputed", "Order disputed");
     }
     if (reason === "birthday") {
-      return tr("orders.loyaltyActivityBirthday", null, "Birthday bonus");
+      return tr("orders.loyaltyActivityBirthday", "Birthday bonus");
     }
     return Number(entry && entry.points) >= 0
-      ? tr("orders.loyaltyActivityEarned", null, "Points earned")
-      : tr("orders.loyaltyActivityUsed", null, "Points used");
+      ? tr("orders.loyaltyActivityEarned", "Points earned")
+      : tr("orders.loyaltyActivityUsed", "Points used");
   }
 
   function formatDollarsFull(cents) {
@@ -1178,8 +1129,8 @@
     var toGo = Number(loyalty.pointsToReward);
     var canRedeem =
       loyalty.canRedeem === true || (loyalty.canRedeem !== false && points >= threshold);
-    var rewards = Array.isArray(loyalty.rewards) ? loyalty.rewards : [];
-    var entries = Array.isArray(loyalty.entries) ? loyalty.entries : [];
+    var rewards = isArr(loyalty.rewards) ? loyalty.rewards : [];
+    var entries = isArr(loyalty.entries) ? loyalty.entries : [];
 
     var balText = tr("orders.points", { name: name, points: points }, name + " balance: " + points);
     var balP = el("p", "orders-loyalty-balance", balText);
@@ -1225,11 +1176,7 @@
         el(
           "p",
           "muted orders-loyalty-sub",
-          tr(
-            "orders.pointsReady",
-            null,
-            "Your next reward code is on its way, or already in your inbox."
-          )
+          tr("orders.pointsReady", "Your next reward code is on its way, or already in your inbox.")
         )
       );
     }
@@ -1240,8 +1187,7 @@
     statusEl.setAttribute("aria-live", "polite");
 
     if (canRedeem) {
-      var redeemBtn = el(
-        "button",
+      var redeemBtn = mkBtn(
         "btn btn-primary orders-loyalty-redeem-btn",
         tr(
           "orders.redeemPointsBtn",
@@ -1249,13 +1195,11 @@
           "Redeem " + threshold + " points for " + reward
         )
       );
-      redeemBtn.type = "button";
-      redeemBtn.addEventListener("click", function () {
+      redeemBtn.addEventListener("click", () => {
         var sessionToken = readSavedSessionToken();
         if (!sessionToken) {
           statusEl.textContent = tr(
             "orders.redeemSessionExpired",
-            null,
             "Your orders session expired. Request a fresh link to redeem points."
           );
           statusEl.classList.add("is-error");
@@ -1263,9 +1207,9 @@
         }
         redeemBtn.disabled = true;
         statusEl.classList.remove("is-error");
-        statusEl.textContent = tr("orders.redeemingPoints", null, "Issuing your reward code…");
+        statusEl.textContent = tr("orders.redeemingPoints", "Issuing your reward code…");
         var idemKey =
-          typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          typeof crypto !== "undefined" && isFn(crypto.randomUUID)
             ? crypto.randomUUID()
             : "ord-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
         fetch(LOYALTY_REDEEM_ENDPOINT, {
@@ -1276,32 +1220,26 @@
           },
           body: JSON.stringify({ idempotencyKey: idemKey })
         })
-          .then(function (r) {
+          .then((r) => {
             return r
               .json()
-              .catch(function () {
+              .catch(() => {
                 return null;
               })
-              .then(function (j) {
+              .then((j) => {
                 return { ok: r.ok, data: j };
               });
           })
-          .then(function (res) {
+          .then((res) => {
             if (!res.ok || !res.data || !res.data.ok) {
               throw new Error(
                 (res.data && res.data.error) ||
-                  tr("orders.redeemFailed", null, "Could not redeem points right now.")
+                  tr("orders.redeemFailed", "Could not redeem points right now.")
               );
             }
             var nextLoyalty = res.data.loyalty || loyalty;
             if (lastRenderedOrdersData) lastRenderedOrdersData.loyalty = nextLoyalty;
-            if (
-              typeof window !== "undefined" &&
-              window.YL_LOYALTY_DRAWER &&
-              typeof window.YL_LOYALTY_DRAWER.setSnapshot === "function"
-            ) {
-              window.YL_LOYALTY_DRAWER.setSnapshot(nextLoyalty);
-            }
+            win()?.YL_LOYALTY_DRAWER?.setSnapshot?.(nextLoyalty);
             var nextBox = renderLoyalty(nextLoyalty);
             var nextStatus = nextBox.querySelector(".orders-loyalty-status");
             if (nextStatus && res.data.reward && res.data.reward.code) {
@@ -1313,12 +1251,12 @@
             }
             if (box.parentNode) box.parentNode.replaceChild(nextBox, box);
           })
-          .catch(function (err) {
+          .catch((err) => {
             redeemBtn.disabled = false;
             statusEl.classList.add("is-error");
             statusEl.textContent =
               (err && err.message) ||
-              tr("orders.redeemFailed", null, "Could not redeem points right now.");
+              tr("orders.redeemFailed", "Could not redeem points right now.");
           });
       });
       head.appendChild(redeemBtn);
@@ -1333,7 +1271,7 @@
         el(
           "h3",
           "orders-loyalty-section-title",
-          tr("orders.activeRewardsHeading", null, "Active reward codes")
+          tr("orders.activeRewardsHeading", "Active reward codes")
         )
       );
       for (var i = 0; i < rewards.length; i++) {
@@ -1349,26 +1287,26 @@
         el(
           "h3",
           "orders-loyalty-section-title",
-          tr("orders.pointsHistoryHeading", null, "Points history")
+          tr("orders.pointsHistoryHeading", "Points history")
         )
       );
       var tableWrap = el("div", "orders-loyalty-table-wrap");
       var table = el("table", "orders-loyalty-table");
-      var thead = document.createElement("thead");
-      var headRow = document.createElement("tr");
-      headRow.appendChild(el("th", "", tr("orders.historyColDate", null, "Date")));
-      headRow.appendChild(el("th", "", tr("orders.historyColActivity", null, "Activity")));
+      var thead = el("thead");
+      var headRow = el("tr");
+      headRow.appendChild(el("th", "", tr("orders.historyColDate", "Date")));
+      headRow.appendChild(el("th", "", tr("orders.historyColActivity", "Activity")));
       headRow.appendChild(
-        el("th", "orders-loyalty-pts-col", tr("orders.historyColPoints", null, "Points"))
+        el("th", "orders-loyalty-pts-col", tr("orders.historyColPoints", "Points"))
       );
       thead.appendChild(headRow);
       table.appendChild(thead);
 
-      var tbody = document.createElement("tbody");
+      var tbody = el("tbody");
       var shown = Math.min(entries.length, 15);
       for (var j = 0; j < shown; j++) {
         var entry = entries[j] || {};
-        var trEl = document.createElement("tr");
+        var trEl = el("tr");
         trEl.appendChild(el("td", "orders-loyalty-date-cell", formatShortDate(entry.createdAt)));
         trEl.appendChild(el("td", "orders-loyalty-activity-cell", formatLoyaltyActivity(entry)));
         var ptsVal = Number(entry.points) || 0;
@@ -1397,15 +1335,15 @@
    */
   function renderReferral(referral) {
     var box = el("section", "orders-referral");
-    box.setAttribute("aria-label", tr("orders.referralAria", null, "Refer a Friend"));
+    box.setAttribute("aria-label", tr("orders.referralAria", "Refer a Friend"));
 
     var head = el("div", "orders-referral-head");
     var titleWrap = el("div", "orders-referral-copy");
     titleWrap.appendChild(
-      el("span", "orders-referral-eyebrow", tr("orders.referralEyebrow", null, "Refer a Friend"))
+      el("span", "orders-referral-eyebrow", tr("orders.referralEyebrow", "Refer a Friend"))
     );
     titleWrap.appendChild(
-      el("p", "orders-referral-title", tr("orders.referralTitle", null, "Give $5, Get $5"))
+      el("p", "orders-referral-title", tr("orders.referralTitle", "Give $5, Get $5"))
     );
     titleWrap.appendChild(
       el(
@@ -1413,7 +1351,6 @@
         "muted",
         tr(
           "orders.referralDesc",
-          null,
           "Send a friend $5 off their first $20+ order. Once they check out, your $5 off code appears here, in your cart, and by email."
         )
       )
@@ -1429,7 +1366,7 @@
       el(
         "span",
         "orders-referral-stat-label",
-        tr("orders.referralCompletedLabel", null, completed === 1 ? "Referral" : "Referrals")
+        tr("orders.referralCompletedLabel", completed === 1 ? "Referral" : "Referrals")
       )
     );
     var statEarned = el("div", "orders-referral-stat");
@@ -1438,7 +1375,7 @@
       el(
         "span",
         "orders-referral-stat-label",
-        tr("orders.referralRewardsLabel", null, earned === 1 ? "$5 reward" : "$5 rewards")
+        tr("orders.referralRewardsLabel", earned === 1 ? "$5 reward" : "$5 rewards")
       )
     );
     stats.appendChild(statCompleted);
@@ -1450,70 +1387,64 @@
     var code = String(referral.code || "").trim();
     if (shareUrl) {
       var row = el("div", "orders-referral-input-row");
-      var input = document.createElement("input");
+      var input = el("input");
       input.type = "text";
       input.readOnly = true;
       input.className = "orders-referral-input";
       input.value = shareUrl;
-      input.setAttribute("aria-label", tr("orders.referralLinkAria", null, "Your referral link"));
+      input.setAttribute("aria-label", tr("orders.referralLinkAria", "Your referral link"));
       row.appendChild(input);
 
       var statusNote = el("span", "sr-only", "");
       statusNote.setAttribute("role", "status");
       statusNote.setAttribute("aria-live", "polite");
 
-      var copyBtn = el(
-        "button",
+      var copyBtn = mkBtn(
         "btn btn-primary btn-sm orders-referral-copy-btn",
-        tr("orders.referralCopy", null, "Copy Link")
+        tr("orders.referralCopy", "Copy Link")
       );
-      copyBtn.type = "button";
-      var doCopy = function () {
-        var finish = function () {
-          copyBtn.textContent = tr("orders.referralCopied", null, "Copied!");
-          statusNote.textContent = tr("orders.referralCopiedStatus", null, "Referral link copied.");
-          if (typeof window !== "undefined" && typeof window.setTimeout === "function") {
-            window.setTimeout(function () {
-              copyBtn.textContent = tr("orders.referralCopy", null, "Copy Link");
-            }, 1800);
-          }
+      var doCopy = () => {
+        var finish = () => {
+          copyBtn.textContent = tr("orders.referralCopied", "Copied!");
+          statusNote.textContent = tr("orders.referralCopiedStatus", "Referral link copied.");
+          win()?.setTimeout?.(() => {
+            copyBtn.textContent = tr("orders.referralCopy", "Copy Link");
+          }, 1800);
         };
         if (
           typeof navigator !== "undefined" &&
           navigator.clipboard &&
-          typeof navigator.clipboard.writeText === "function"
+          isFn(navigator.clipboard.writeText)
         ) {
           navigator.clipboard.writeText(shareUrl).then(finish, finish);
         } else {
-          if (typeof input.select === "function") input.select();
+          if (isFn(input.select)) input.select();
           finish();
         }
       };
       copyBtn.addEventListener("click", doCopy);
       row.appendChild(copyBtn);
 
-      var shareBtn = el(
-        "button",
+      var shareBtn = mkBtn(
         "btn btn-outline btn-sm orders-referral-share-btn",
-        tr("orders.referralShare", null, "Share")
-      );
-      shareBtn.type = "button";
-      shareBtn.addEventListener("click", function () {
-        if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
-          navigator
-            .share({
-              title: "Give $5, Get $5 at Y'allternative Living",
-              text:
-                "Get $5 off your first $20+ order of handmade self-care from Y'allternative Living" +
-                (code ? " with code " + code : "") +
-                ":",
-              url: shareUrl
-            })
-            .catch(function () {});
-        } else {
-          doCopy();
+        tr("orders.referralShare", "Share"),
+        () => {
+          if (typeof navigator !== "undefined" && isFn(navigator.share)) {
+            navigator
+              .share({
+                title: "Give $5, Get $5 at Y'allternative Living",
+                text:
+                  "Get $5 off your first $20+ order of handmade self-care from Y'allternative Living" +
+                  (code ? " with code " + code : "") +
+                  ":",
+                url: shareUrl
+              })
+              .catch(() => {});
+          } else {
+            doCopy();
+          }
         }
-      });
+      );
       row.appendChild(shareBtn);
       box.appendChild(row);
       box.appendChild(statusNote);
@@ -1521,14 +1452,12 @@
 
     if (code) {
       var codeLine = el("p", "muted orders-referral-code-line", "");
-      codeLine.appendChild(
-        document.createTextNode(tr("orders.referralCodePrefix", null, "Or share code "))
-      );
+      codeLine.appendChild(txt(tr("orders.referralCodePrefix", "Or share code ")));
       codeLine.appendChild(el("code", "orders-referral-code", code));
       box.appendChild(codeLine);
     }
 
-    var activeRewards = Array.isArray(referral.activeRewards) ? referral.activeRewards : [];
+    var activeRewards = isArr(referral.activeRewards) ? referral.activeRewards : [];
     var discountCents = Number(referral.discountCents) || 500;
     if (activeRewards.length > 0) {
       var rewardsWrap = el("div", "orders-referral-rewards orders-loyalty-rewards");
@@ -1536,7 +1465,7 @@
         el(
           "h3",
           "orders-loyalty-section-title",
-          tr("orders.activeReferralRewardsHeading", null, "Active referral rewards")
+          tr("orders.activeReferralRewardsHeading", "Active referral rewards")
         )
       );
       var rewardStatusEl = el("p", "orders-loyalty-status orders-referral-reward-status");
@@ -1582,63 +1511,57 @@
     row.appendChild(info);
 
     var actions = el("div", "orders-loyalty-reward-actions");
-    var copyLabel = tr("orders.copyCodeBtn", null, "Copy code");
-    var copyBtn = el(
-      "button",
+    var copyLabel = tr("orders.copyCodeBtn", "Copy code");
+    var copyBtn = mkBtn(
       "btn orders-loyalty-copy-btn" + (extra.copyBtn ? " " + extra.copyBtn : ""),
-      copyLabel
-    );
-    copyBtn.type = "button";
-    copyBtn.addEventListener("click", function () {
-      var done = function () {
-        copyBtn.textContent = tr("orders.copiedCodeBtn", null, "Copied");
-        statusEl.classList.remove("is-error");
-        statusEl.textContent = tr(
-          "orders.copiedCodeNotice",
-          { code: codeStr },
-          "Copied " + codeStr + " to clipboard."
-        );
-        if (typeof window !== "undefined" && typeof window.setTimeout === "function") {
-          window.setTimeout(function () {
-            copyBtn.textContent = copyLabel;
-          }, 1800);
-        }
-      };
-      if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
-        navigator.clipboard.writeText(codeStr).then(done, done);
-      } else {
-        done();
-      }
-    });
-    actions.appendChild(copyBtn);
-
-    var applyBtn = el(
-      "button",
-      "btn btn-primary orders-loyalty-apply-btn" + (extra.applyBtn ? " " + extra.applyBtn : ""),
-      tr("orders.applyToCartBtn", null, "Apply to cart")
-    );
-    applyBtn.type = "button";
-    applyBtn.addEventListener("click", function () {
-      if (window.YLCart && typeof window.YLCart.applyPromoCode === "function") {
-        var applied = window.YLCart.applyPromoCode({
-          valid: true,
-          code: codeStr,
-          kind: "amount",
-          amountOffCents: Number(rw.amountCents) || fallbackCents,
-          minimumAmountCents: 0,
-          firstTimeOnly: false
-        });
-        if (applied) {
+      copyLabel,
+      () => {
+        var done = () => {
+          copyBtn.textContent = tr("orders.copiedCodeBtn", "Copied");
           statusEl.classList.remove("is-error");
           statusEl.textContent = tr(
-            "orders.rewardAppliedNotice",
+            "orders.copiedCodeNotice",
             { code: codeStr },
-            "Applied " + codeStr + " to your cart."
+            "Copied " + codeStr + " to clipboard."
           );
-          if (typeof window.YLCart.open === "function") window.YLCart.open();
+          win()?.setTimeout?.(() => {
+            copyBtn.textContent = copyLabel;
+          }, 1800);
+        };
+        if (navigator.clipboard && isFn(navigator.clipboard.writeText)) {
+          navigator.clipboard.writeText(codeStr).then(done, done);
+        } else {
+          done();
         }
       }
-    });
+    );
+    actions.appendChild(copyBtn);
+
+    var applyBtn = mkBtn(
+      "btn btn-primary orders-loyalty-apply-btn" + (extra.applyBtn ? " " + extra.applyBtn : ""),
+      tr("orders.applyToCartBtn", "Apply to cart"),
+      () => {
+        if (window.YLCart && isFn(window.YLCart.applyPromoCode)) {
+          var applied = window.YLCart.applyPromoCode({
+            valid: true,
+            code: codeStr,
+            kind: "amount",
+            amountOffCents: Number(rw.amountCents) || fallbackCents,
+            minimumAmountCents: 0,
+            firstTimeOnly: false
+          });
+          if (applied) {
+            statusEl.classList.remove("is-error");
+            statusEl.textContent = tr(
+              "orders.rewardAppliedNotice",
+              { code: codeStr },
+              "Applied " + codeStr + " to your cart."
+            );
+            window.YLCart.open?.();
+          }
+        }
+      }
+    );
     actions.appendChild(applyBtn);
     row.appendChild(actions);
     return row;
@@ -1655,7 +1578,7 @@
    */
   function renderEmailPreferences(emailPreferences) {
     var box = el("section", "orders-email-prefs");
-    box.setAttribute("aria-label", tr("orders.emailPrefsAria", null, "Email preferences"));
+    box.setAttribute("aria-label", tr("orders.emailPrefsAria", "Email preferences"));
 
     var isBounced = Boolean(emailPreferences && emailPreferences.bounced);
     var isManual = Boolean(emailPreferences && emailPreferences.manualSuppressed);
@@ -1666,17 +1589,13 @@
         : {};
 
     box.appendChild(
-      el(
-        "span",
-        "orders-email-prefs-eyebrow",
-        tr("orders.emailPrefsEyebrow", null, "Email preferences")
-      )
+      el("span", "orders-email-prefs-eyebrow", tr("orders.emailPrefsEyebrow", "Email preferences"))
     );
     box.appendChild(
       el(
         "h3",
         "orders-email-prefs-title",
-        tr("orders.emailPrefsHeading", null, "Manage your automated emails")
+        tr("orders.emailPrefsHeading", "Manage your automated emails")
       )
     );
     box.appendChild(
@@ -1685,7 +1604,6 @@
         "orders-email-prefs-intro",
         tr(
           "orders.emailPrefsIntro",
-          null,
           "Choose which automated emails you want from Y'allternative Living. Order receipts and shipping notices always go through."
         )
       )
@@ -1698,7 +1616,7 @@
         el(
           "strong",
           "orders-email-prefs-notice-title",
-          tr("orders.emailPrefsPausedHeading", null, "Email delivery is paused")
+          tr("orders.emailPrefsPausedHeading", "Email delivery is paused")
         )
       );
       notice.appendChild(
@@ -1708,29 +1626,23 @@
           isBounced
             ? tr(
                 "orders.emailPrefsBouncedBody",
-                null,
                 "A previous email to this address bounced, so automated emails are paused and topic settings cannot be changed here."
               )
             : tr(
                 "orders.emailPrefsManualBody",
-                null,
                 "Automated emails to this address are currently paused and topic settings cannot be changed here."
               )
         )
       );
       var supportLine = el("p", "", "");
       supportLine.appendChild(
-        document.createTextNode(
-          tr("orders.emailPrefsSupportPrefix", null, "To restore delivery, email us at ")
-        )
+        txt(tr("orders.emailPrefsSupportPrefix", "To restore delivery, email us at "))
       );
       var mailLink = el("a", "orders-email-prefs-support-link", CONTACT_EMAIL);
       mailLink.href = "mailto:" + CONTACT_EMAIL;
       supportLine.appendChild(mailLink);
       supportLine.appendChild(
-        document.createTextNode(
-          tr("orders.emailPrefsSupportSuffix", null, " and we'll get you sorted out.")
-        )
+        txt(tr("orders.emailPrefsSupportSuffix", " and we'll get you sorted out."))
       );
       notice.appendChild(supportLine);
       box.appendChild(notice);
@@ -1739,46 +1651,42 @@
     var topicDefs = [
       {
         id: "lifecycle",
-        label: tr("orders.emailPrefsLifecycleLabel", null, "Order follow-ups & loyalty"),
+        label: tr("orders.emailPrefsLifecycleLabel", "Order follow-ups & loyalty"),
         desc: tr(
           "orders.emailPrefsLifecycleDesc",
-          null,
           "Usage guides, review requests, replenishment reminders, loyalty rewards, and welcome codes."
         )
       },
       {
         id: "restock",
-        label: tr("orders.emailPrefsRestockLabel", null, "Back-in-stock alerts"),
+        label: tr("orders.emailPrefsRestockLabel", "Back-in-stock alerts"),
         desc: tr(
           "orders.emailPrefsRestockDesc",
-          null,
           "One-time notifications when a sold-out item you asked about returns."
         )
       },
       {
         id: "market",
-        label: tr("orders.emailPrefsMarketLabel", null, "Local market reminders"),
+        label: tr("orders.emailPrefsMarketLabel", "Local market reminders"),
         desc: tr(
           "orders.emailPrefsMarketDesc",
-          null,
           "A day-before heads-up when we'll have a table at an upcoming market."
         )
       },
       {
         id: "birthday",
-        label: tr("orders.emailPrefsBirthdayLabel", null, "Birthday club rewards"),
+        label: tr("orders.emailPrefsBirthdayLabel", "Birthday club rewards"),
         desc: tr(
           "orders.emailPrefsBirthdayDesc",
-          null,
           "Your annual birthday treat and birthday date confirmations."
         )
       }
     ];
 
-    var fieldset = document.createElement("fieldset");
+    var fieldset = el("fieldset");
     fieldset.className = "orders-email-prefs-fieldset";
     if (isReadOnly) fieldset.disabled = true;
-    var legend = el("legend", "sr-only", tr("orders.emailPrefsLegend", null, "Email topics"));
+    var legend = el("legend", "sr-only", tr("orders.emailPrefsLegend", "Email topics"));
     fieldset.appendChild(legend);
 
     var list = el("div", "orders-email-prefs-list" + (isReadOnly ? " is-readonly" : ""));
@@ -1786,7 +1694,7 @@
     for (var ti = 0; ti < topicDefs.length; ti++) {
       var def = topicDefs[ti];
       var rowLabel = el("label", "orders-email-prefs-row");
-      var cb = document.createElement("input");
+      var cb = el("input");
       cb.type = "checkbox";
       cb.className = "orders-email-prefs-check";
       cb.name = "email_topic_" + def.id;
@@ -1809,18 +1717,14 @@
 
     var footer = el("div", "orders-email-prefs-footer");
     var actions = el("div", "orders-email-prefs-actions");
-    var saveBtn = el(
-      "button",
+    var saveBtn = mkBtn(
       "btn btn-primary btn-sm orders-email-prefs-save",
-      tr("orders.emailPrefsSaveBtn", null, "Save preferences")
+      tr("orders.emailPrefsSaveBtn", "Save preferences")
     );
-    saveBtn.type = "button";
-    var unsubBtn = el(
-      "button",
+    var unsubBtn = mkBtn(
       "btn btn-outline btn-sm orders-email-prefs-unsub",
-      tr("orders.emailPrefsUnsubBtn", null, "Unsubscribe from all emails")
+      tr("orders.emailPrefsUnsubBtn", "Unsubscribe from all emails")
     );
-    unsubBtn.type = "button";
     actions.appendChild(saveBtn);
     actions.appendChild(unsubBtn);
     footer.appendChild(actions);
@@ -1838,7 +1742,6 @@
         statusEl.classList.add("is-error");
         statusEl.textContent = tr(
           "orders.emailPrefsSessionExpired",
-          null,
           "Your orders session expired. Request a fresh link to update email preferences."
         );
         return;
@@ -1847,7 +1750,7 @@
       unsubBtn.disabled = true;
       statusEl.classList.remove("is-error");
       statusEl.classList.remove("is-saved");
-      statusEl.textContent = tr("orders.emailPrefsSaving", null, "Saving preferences…");
+      statusEl.textContent = tr("orders.emailPrefsSaving", "Saving preferences…");
 
       request(EMAIL_PREFS_ENDPOINT, {
         method: "POST",
@@ -1859,15 +1762,11 @@
         cache: "no-store",
         body: JSON.stringify(payload)
       })
-        .then(function (res) {
+        .then((res) => {
           if (!res || res.status !== 200 || !res.data || !res.data.emailPreferences) {
             throw new Error(
               (res && res.data && res.data.error) ||
-                tr(
-                  "orders.emailPrefsSaveError",
-                  null,
-                  "Could not update email preferences right now."
-                )
+                tr("orders.emailPrefsSaveError", "Could not update email preferences right now.")
             );
           }
           var nextPrefs = res.data.emailPreferences;
@@ -1878,18 +1777,14 @@
             var noticeEl = readOnlyCard.querySelector(".orders-email-prefs-notice");
             if (noticeEl) {
               noticeEl.setAttribute("tabindex", "-1");
-              if (typeof noticeEl.focus === "function") noticeEl.focus();
+              if (isFn(noticeEl.focus)) noticeEl.focus();
             }
             return;
           }
           if (res.data.ok !== true) {
             throw new Error(
               (res.data && res.data.error) ||
-                tr(
-                  "orders.emailPrefsSaveError",
-                  null,
-                  "Could not update email preferences right now."
-                )
+                tr("orders.emailPrefsSaveError", "Could not update email preferences right now.")
             );
           }
           var nextTopics = nextPrefs.topics || {};
@@ -1905,21 +1800,21 @@
           statusEl.classList.remove("is-error");
           statusEl.classList.add("is-saved");
           statusEl.textContent = anyOn
-            ? tr("orders.emailPrefsSaved", null, "Preferences saved")
-            : tr("orders.emailPrefsUnsubSaved", null, "Unsubscribed from automated emails");
+            ? tr("orders.emailPrefsSaved", "Preferences saved")
+            : tr("orders.emailPrefsUnsubSaved", "Unsubscribed from automated emails");
         })
-        .catch(function (err) {
+        .catch((err) => {
           saveBtn.disabled = false;
           unsubBtn.disabled = false;
           statusEl.classList.remove("is-saved");
           statusEl.classList.add("is-error");
           statusEl.textContent =
             (err && err.message) ||
-            tr("orders.emailPrefsSaveError", null, "Could not update email preferences right now.");
+            tr("orders.emailPrefsSaveError", "Could not update email preferences right now.");
         });
     }
 
-    saveBtn.addEventListener("click", function () {
+    saveBtn.addEventListener("click", () => {
       submitPrefs({
         topics: {
           lifecycle: Boolean(checkboxes.lifecycle && checkboxes.lifecycle.checked),
@@ -1930,7 +1825,7 @@
       });
     });
 
-    unsubBtn.addEventListener("click", function () {
+    unsubBtn.addEventListener("click", () => {
       submitPrefs({
         unsubscribeAll: true,
         topics: { lifecycle: false, restock: false, market: false, birthday: false }
@@ -1953,8 +1848,8 @@
   function renderOrders(container, data) {
     lastRenderedOrdersContainer = container;
     lastRenderedOrdersData = data;
-    while (container.firstChild) container.removeChild(container.firstChild);
-    var orders = data && Array.isArray(data.orders) ? data.orders : [];
+    container.textContent = "";
+    var orders = data && isArr(data.orders) ? data.orders : [];
     var heading = el(
       "h2",
       "orders-list-heading",
@@ -1964,14 +1859,11 @@
             { count: orders.length },
             orders.length === 1 ? "Your order" : "Your " + orders.length + " orders"
           )
-        : tr("orders.none", null, "No orders yet")
+        : tr("orders.none", "No orders yet")
     );
     container.appendChild(heading);
     if (data && data.loyalty) container.appendChild(renderLoyalty(data.loyalty));
-    var site =
-      typeof window !== "undefined" && window.YL_CONTENT && window.YL_CONTENT.site
-        ? window.YL_CONTENT.site
-        : null;
+    var site = win()?.YL_CONTENT?.site || null;
     if (data && data.referral && data.referral.code && (!site || site.enablePromoCodes !== false)) {
       container.appendChild(renderReferral(data.referral));
     }
@@ -1983,23 +1875,23 @@
         el(
           "p",
           "muted",
-          tr("orders.noneText", null, "Nothing has been placed with this address on the site yet.")
+          tr("orders.noneText", "Nothing has been placed with this address on the site yet.")
         )
       );
       return;
     }
     var list = el("div", "orders-list");
-    var topClaims = data && Array.isArray(data.claims) ? data.claims : [];
-    var topChanges = data && Array.isArray(data.changeRequests) ? data.changeRequests : [];
+    var topClaims = data && isArr(data.claims) ? data.claims : [];
+    var topChanges = data && isArr(data.changeRequests) ? data.changeRequests : [];
     for (var i = 0; i < orders.length; i++) {
       var ord = orders[i] || {};
-      if (!Array.isArray(ord.claims) && topClaims.length && ord.sessionId) {
-        ord.claims = topClaims.filter(function (c) {
+      if (!isArr(ord.claims) && topClaims.length && ord.sessionId) {
+        ord.claims = topClaims.filter((c) => {
           return c && c.sessionId === ord.sessionId;
         });
       }
-      if (!Array.isArray(ord.changeRequests) && topChanges.length && ord.sessionId) {
-        ord.changeRequests = topChanges.filter(function (r) {
+      if (!isArr(ord.changeRequests) && topChanges.length && ord.sessionId) {
+        ord.changeRequests = topChanges.filter((r) => {
           return r && r.sessionId === ord.sessionId;
         });
       }
@@ -2011,9 +1903,9 @@
   /* ---------------------------------------------------------- order claims */
 
   function claimTypeLabel(type) {
-    if (type === "damaged") return tr("orders.claimTypeDamaged", null, "Damaged item");
-    if (type === "wrong_item") return tr("orders.claimTypeWrong", null, "Wrong item");
-    if (type === "exchange") return tr("orders.claimTypeExchange", null, "Exchange");
+    if (type === "damaged") return tr("orders.claimTypeDamaged", "Damaged item");
+    if (type === "wrong_item") return tr("orders.claimTypeWrong", "Wrong item");
+    if (type === "exchange") return tr("orders.claimTypeExchange", "Exchange");
     return String(type || "Claim");
   }
 
@@ -2021,11 +1913,10 @@
     var s = String(status || "submitted")
       .trim()
       .toLowerCase();
-    if (s === "under_review") return tr("orders.claimStatusReview", null, "Under review");
-    if (s === "approved") return tr("orders.claimStatusApproved", null, "Approved");
-    if (s === "resolved" || s === "closed")
-      return tr("orders.claimStatusResolved", null, "Resolved");
-    return tr("orders.claimStatusSubmitted", null, "Submitted");
+    if (s === "under_review") return tr("orders.claimStatusReview", "Under review");
+    if (s === "approved") return tr("orders.claimStatusApproved", "Approved");
+    if (s === "resolved" || s === "closed") return tr("orders.claimStatusResolved", "Resolved");
+    return tr("orders.claimStatusSubmitted", "Submitted");
   }
 
   var CLOSED_CHANGE_REQUEST_STATUSES = {
@@ -2036,9 +1927,8 @@
   };
 
   function findActiveChangeRequest(order) {
-    if (!order || !Array.isArray(order.changeRequests)) return null;
-    for (var i = 0; i < order.changeRequests.length; i++) {
-      var req = order.changeRequests[i];
+    if (!order || !isArr(order.changeRequests)) return null;
+    for (var req of order.changeRequests) {
       if (!req || typeof req !== "object") continue;
       var s = String(req.status || "pending")
         .trim()
@@ -2049,9 +1939,8 @@
   }
 
   function hasSentGiftCardDelivery(order) {
-    if (!order || !Array.isArray(order.giftCardDeliveries)) return false;
-    for (var i = 0; i < order.giftCardDeliveries.length; i++) {
-      var card = order.giftCardDeliveries[i];
+    if (!order || !isArr(order.giftCardDeliveries)) return false;
+    for (var card of order.giftCardDeliveries) {
       if (
         card &&
         typeof card === "object" &&
@@ -2075,7 +1964,7 @@
       .trim()
       .toLowerCase();
     if (delivery === "digital" && hasSentGiftCardDelivery(order)) return false;
-    if (Array.isArray(order.allowedChangeActions)) {
+    if (isArr(order.allowedChangeActions)) {
       if (order.allowedChangeActions.length > 0) return true;
       if (!findActiveChangeRequest(order)) return false;
     } else if (typeof order.changeRequestEligible === "boolean") {
@@ -2083,9 +1972,9 @@
       if (!findActiveChangeRequest(order)) return false;
     }
     var rawStatus =
-      order.fulfillment && typeof order.fulfillment.status === "string" && order.fulfillment.status
-        ? order.fulfillment.status
-        : order.status || "processing";
+      (isStr(order.fulfillment?.status) && order.fulfillment.status) ||
+      order.status ||
+      "processing";
     var s = String(rawStatus).trim().toLowerCase();
     return s === "processing";
   }
@@ -2102,10 +1991,9 @@
       .toLowerCase();
     var sentGc = hasSentGiftCardDelivery(order);
 
-    if (Array.isArray(order.allowedChangeActions)) {
+    if (isArr(order.allowedChangeActions)) {
       var filtered = [];
-      for (var i = 0; i < order.allowedChangeActions.length; i++) {
-        var act = order.allowedChangeActions[i];
+      for (var act of order.allowedChangeActions) {
         if (act === "cancel_order" && sentGc) continue;
         if (
           (act === "cancel_order" || act === "edit_address" || act === "transfer_seat") &&
@@ -2156,13 +2044,13 @@
 
     var btnLabel = isWorkshop
       ? transferOnly
-        ? tr("orders.changeOptTransfer", null, "Transfer seat to another person")
-        : tr("orders.changeBtnWorkshop", null, "Manage seat or cancel")
+        ? tr("orders.changeOptTransfer", "Transfer seat to another person")
+        : tr("orders.changeBtnWorkshop", "Manage seat or cancel")
       : editAddressOnly
-        ? tr("orders.changeOptAddress", null, "Update shipping address")
+        ? tr("orders.changeOptAddress", "Update shipping address")
         : cancelOnly
-          ? tr("orders.changeCancelBtn", null, "Cancel order")
-          : tr("orders.changeBtn", null, "Cancel or edit address");
+          ? tr("orders.changeCancelBtn", "Cancel order")
+          : tr("orders.changeBtn", "Cancel or edit address");
     var ariaLabel = isWorkshop
       ? transferOnly
         ? btnLabel + (ref ? " (" + ref + ")" : "")
@@ -2183,12 +2071,12 @@
             ? tr("orders.changeBtnAria", { ref: ref }, "Cancel or edit address for order " + ref)
             : btnLabel;
     var dialogTitle = isWorkshop
-      ? tr("orders.changeDialogTitleWorkshop", null, "Manage workshop seat")
+      ? tr("orders.changeDialogTitleWorkshop", "Manage workshop seat")
       : editAddressOnly
-        ? tr("orders.changeOptAddress", null, "Update shipping address")
+        ? tr("orders.changeOptAddress", "Update shipping address")
         : cancelOnly
-          ? tr("orders.changeCancelDialogTitle", null, "Cancel order")
-          : tr("orders.changeDialogTitle", null, "Cancel order or update shipping address");
+          ? tr("orders.changeCancelDialogTitle", "Cancel order")
+          : tr("orders.changeDialogTitle", "Cancel order or update shipping address");
 
     return {
       actions: actions,
@@ -2210,7 +2098,7 @@
     btn.disabled = true;
     btn.textContent = refText
       ? tr("orders.changeHoldActive", { ref: refText }, "Hold active (" + refText + ")")
-      : tr("orders.changeHoldActiveGeneric", null, "Hold active");
+      : tr("orders.changeHoldActiveGeneric", "Hold active");
     label(
       btn,
       refText && orderRef
@@ -2225,22 +2113,22 @@
 
   function changeRequestBadgeLabel(requestType) {
     if (requestType === "cancel_order") {
-      return tr("orders.changeBadgeCancel", null, "Pending cancellation");
+      return tr("orders.changeBadgeCancel", "Pending cancellation");
     }
     if (requestType === "edit_address") {
-      return tr("orders.changeBadgeAddress", null, "Address update pending");
+      return tr("orders.changeBadgeAddress", "Address update pending");
     }
     if (requestType === "transfer_seat") {
-      return tr("orders.changeBadgeTransfer", null, "Seat transfer pending");
+      return tr("orders.changeBadgeTransfer", "Seat transfer pending");
     }
-    return tr("orders.changeBadgeGeneric", null, "Change request pending");
+    return tr("orders.changeBadgeGeneric", "Change request pending");
   }
 
   function paintClaimBadges(container, claims, changeRequests) {
     if (!container) return;
-    while (container.firstChild) container.removeChild(container.firstChild);
-    var changes = Array.isArray(changeRequests) ? changeRequests : [];
-    var list = Array.isArray(claims) ? claims : [];
+    container.textContent = "";
+    var changes = isArr(changeRequests) ? changeRequests : [];
+    var list = isArr(claims) ? claims : [];
     if (!changes.length && !list.length) {
       container.hidden = true;
       return;
@@ -2252,9 +2140,7 @@
       var changeBadge = el("span", "orders-claim-badge orders-change-badge");
       changeBadge.setAttribute("data-change-type", String(req.requestType || ""));
       changeBadge.appendChild(el("span", "orders-claim-badge-ref", String(req.id)));
-      changeBadge.appendChild(
-        document.createTextNode(" · " + changeRequestBadgeLabel(req.requestType))
-      );
+      changeBadge.appendChild(txt(" · " + changeRequestBadgeLabel(req.requestType)));
       container.appendChild(changeBadge);
     }
     for (var i = 0; i < list.length; i++) {
@@ -2263,9 +2149,7 @@
       var badge = el("span", "orders-claim-badge");
       badge.appendChild(el("span", "orders-claim-badge-ref", String(c.id)));
       badge.appendChild(
-        document.createTextNode(
-          " · " + claimTypeLabel(c.claimType) + " · " + claimStatusLabel(c.status)
-        )
+        txt(" · " + claimTypeLabel(c.claimType) + " · " + claimStatusLabel(c.status))
       );
       container.appendChild(badge);
     }
@@ -2274,18 +2158,17 @@
   function refreshGiftCardDeliveriesInCard(cardEl, order) {
     if (!cardEl || !cardEl.querySelector) return;
     var wrap = cardEl.querySelector(".orders-gift-cards");
-    if (wrap && typeof wrap._refreshGiftCards === "function") {
+    if (wrap && isFn(wrap._refreshGiftCards)) {
       wrap._refreshGiftCards(order);
     }
   }
 
   function getA11y() {
-    return (
-      (typeof window !== "undefined" && window.YL_A11y) ||
-      (typeof module !== "undefined" && module.exports && typeof require === "function"
-        ? require("./modules/a11y-focus-live.js")
-        : null)
-    );
+    return win()?.YL_A11y || cjsReq("./modules/a11y-focus-live.js");
+  }
+
+  function getA11yForms() {
+    return win()?.YL_A11yForms || cjsReq("./modules/a11y-forms.js");
   }
 
   function focusControl(node) {
@@ -2301,13 +2184,11 @@
   }
 
   function setFieldErrorState(target, errorId, options) {
-    var a11y = getA11y();
-    return !!(a11y && a11y.setFieldError && a11y.setFieldError(target, errorId, options));
+    return !!getA11yForms()?.setFieldError?.(target, errorId, options);
   }
 
   function clearFieldErrorState(target, errorId) {
-    var a11y = getA11y();
-    return !!(a11y && a11y.clearFieldError && a11y.clearFieldError(target, errorId));
+    return !!getA11yForms()?.clearFieldError?.(target, errorId);
   }
 
   function showClaimError(errorBox, text, options) {
@@ -2337,6 +2218,131 @@
   var modInst = {};
   var modCtx = null;
 
+  function createOrderDrawerHelpers() {
+    var isOpen = (d) => !!(d && (d.open || d.hasAttribute?.("open")));
+    return {
+      isOpen: isOpen,
+      open: (d) => {
+        if (d && !d.open) {
+          if (isFn(d.showModal)) d.showModal();
+          else d.setAttribute("open", "");
+        }
+      },
+      close: (d) => {
+        if (d) {
+          if (isFn(d.close) && d.open) d.close();
+          else d.removeAttribute("open");
+        }
+      },
+      restoreFocus: (s) => {
+        if (!s) return;
+        var t = s.triggerBtn;
+        if (t && !t.disabled && isFn(t.focus)) {
+          t.focus();
+          return;
+        }
+        var f = s.badgesWrap;
+        if (!f || f.hidden) f = s.card || t?.closest?.(".orders-card, .order-status-result");
+        if (f && isFn(f.focus)) {
+          if (!f.hasAttribute("tabindex")) f.setAttribute("tabindex", "-1");
+          f.focus();
+        }
+      },
+      subtitle: (o) => {
+        var r = shortOrderRef(o?.sessionId);
+        var w = placedOn(o?.placedAt);
+        return (
+          (r ? tr("orders.orderNumber", { ref: r }, "Order #" + r) : "Order") +
+          (w ? " · " + tr("orders.placedOn", { date: w }, "Placed " + w) : "")
+        );
+      },
+      shell: (p, t, cl, sl, oc, ox) => {
+        var d = el("dialog", "orders-claim-dialog");
+        var hd = el("div", "orders-claim-header");
+        var tw = el("div", "");
+        var h2 = el("h2", "", t);
+        var sb = el("p", "orders-claim-subtitle", "");
+        var cb = mkBtn("orders-claim-close", "×", oc);
+        var bd = el("div", "orders-claim-body");
+        var fm = el("form", "orders-claim-form");
+        var er = el("div", "field-error", "");
+        var ac = el("div", "orders-claim-actions");
+        var su = mkBtn("btn btn-primary", sl, null, "submit");
+        var cn = mkBtn("btn btn-outline", tr("orders.claimCancel", "Cancel"), oc);
+        var ok = el("div", "orders-claim-success");
+        d.id = p + "Dialog";
+        d.setAttribute("aria-labelledby", p + "Title");
+        d.setAttribute("aria-modal", "true");
+        h2.id = p + "Title";
+        sb.id = p + "Subtitle";
+        tw.append(h2, sb);
+        cb.id = p + "CloseBtn";
+        cb.setAttribute("aria-label", cl);
+        hd.append(tw, cb);
+        d.append(hd);
+        fm.id = p + "Form";
+        fm.setAttribute("novalidate", "");
+        er.id = p + "Error";
+        er.setAttribute("role", "alert");
+        er.hidden = true;
+        su.id = p + "SubmitBtn";
+        ac.append(su, cn);
+        ok.id = p + "Success";
+        ok.setAttribute("role", "status");
+        ok.hidden = true;
+        return {
+          dlg: d,
+          form: fm,
+          errorBox: er,
+          submitBtn: su,
+          successBox: ok,
+          mount: () => {
+            fm.append(er, ac);
+            bd.append(fm, ok);
+            d.append(bd);
+            document.body.append(d);
+            if (ox) d.addEventListener("cancel", ox);
+            return d;
+          }
+        };
+      },
+      renderSuccess: (b, f, h, r, d, o) => {
+        f.hidden = true;
+        b.textContent = "";
+        var a = el("div", "orders-claim-actions");
+        a.append(mkBtn("btn btn-primary", tr("orders.claimDone", "Done"), o));
+        b.append(
+          el("p", "", h),
+          el("p", "orders-claim-success-ref", String(r)),
+          el("p", "muted", d),
+          a
+        );
+        b.hidden = false;
+        b.setAttribute("tabindex", "-1");
+        if (isFn(b.focus)) b.focus();
+      },
+      post: (u, b, j) => {
+        var h = { Accept: "application/json" };
+        if (j) h["Content-Type"] = "application/json";
+        if (claimSessionToken) h.Authorization = "Bearer " + claimSessionToken;
+        return request(u, { method: "POST", headers: h, body: j ? JSON.stringify(b) : b });
+      },
+      flight: () => {
+        var m = Object.create(null);
+        return {
+          pending: (i) => !!(i && m[i]),
+          start: (i) => {
+            if (i) m[i] = true;
+          },
+          finish: (k, d, a, e) => {
+            if (k) delete m[k];
+            return isOpen(d) && !!a && (a === e || (!!k && String(a.order?.sessionId || "") === k));
+          }
+        };
+      }
+    };
+  }
+
   function orderModCtx() {
     return (
       modCtx ||
@@ -2348,20 +2354,22 @@
         request: request,
         utils: utils,
         placedOn: placedOn,
-        token: function () {
+        token: () => {
           return claimSessionToken;
         },
         refreshGC: refreshGiftCardDeliveriesInCard,
         markHold: markChangeBtnActiveHold,
         copyGiftLink: copyGiftReceiptLink,
-        getClaimMod: function () {
+        getClaimMod: () => {
           return getMod("orders-claim-drawer", "YL_ORDERS_CLAIM_DRAWER");
         },
         showErr: showClaimError,
         clearErr: clearClaimError,
         clearFieldErr: clearFieldErrorState,
         a11y: getA11y,
+        a11yForms: getA11yForms,
         focus: focusControl,
+        drawer: createOrderDrawerHelpers(),
         api: window.YL_ORDERS_PAGE
       })
     );
@@ -2369,16 +2377,15 @@
 
   function getMod(name, globalName) {
     if (modInst[name]) return modInst[name];
-    var root = typeof window !== "undefined" ? window : globalThis;
-    var mod = root && root[globalName];
-    if (!mod && typeof module !== "undefined" && module.exports && typeof require === "function") {
+    var mod = (win() || globalThis)?.[globalName];
+    if (!mod) {
       try {
-        mod = require("./" + name + ".js");
-      } catch (e) {
-        void e;
+        mod = cjsReq("./" + name + ".js");
+      } catch {
+        /* ignore */
       }
     }
-    return mod && mod.create ? (modInst[name] = mod.create(orderModCtx())) : null;
+    return mod?.create ? (modInst[name] = mod.create(orderModCtx())) : null;
   }
 
   function loadOrderModule(name, globalName) {
@@ -2387,13 +2394,13 @@
     return (modLoads[name] =
       modLoads[name] ||
       utils.loadModule(name, globalName).then(
-        function () {
+        () => {
           var inst = getMod(name, globalName);
           if (inst) return inst;
           modLoads[name] = null;
           throw new Error("Unavailable");
         },
-        function (e) {
+        (e) => {
           modLoads[name] = null;
           throw e || new Error("Unavailable");
         }
@@ -2415,14 +2422,9 @@
           : "We couldn\u2019t load this section right now."
       )
     );
-    box.appendChild(document.createTextNode(" "));
-    var btn = el(
-      "button",
-      "btn btn-outline btn-sm",
-      inSpanish() ? "Intentar de nuevo" : "Try again"
-    );
-    btn.type = "button";
-    btn.addEventListener("click", function () {
+    box.appendChild(txt(" "));
+    var btn = mkBtn("btn btn-outline btn-sm", inSpanish() ? "Intentar de nuevo" : "Try again");
+    btn.addEventListener("click", () => {
       if (box.parentNode) box.parentNode.removeChild(box);
       onRetry();
     });
@@ -2433,8 +2435,7 @@
   var pendingGiftCards = [];
   function flushPendingGiftCards(inst) {
     var items = pendingGiftCards.splice(0, pendingGiftCards.length);
-    for (var i = 0; i < items.length; i++) {
-      var entry = items[i];
+    for (var entry of items) {
       if (entry.placeholder && entry.placeholder.parentNode) {
         entry.placeholder.parentNode.replaceChild(
           inst.renderGiftCardDeliveries(entry.order),
@@ -2445,26 +2446,22 @@
   }
 
   function loadGiftCardsInto(placeholder, order) {
-    while (placeholder.firstChild) placeholder.removeChild(placeholder.firstChild);
+    placeholder.textContent = "";
     if (
-      !pendingGiftCards.some(function (item) {
+      !pendingGiftCards.some((item) => {
         return item.placeholder === placeholder;
       })
     ) {
       pendingGiftCards.push({ placeholder: placeholder, order: order });
     }
     return loadOrderModule("orders-gift-cards", "YL_ORDERS_GIFT_CARDS").then(
-      function (inst) {
+      (inst) => {
         var rendered = inst.renderGiftCardDeliveries(order);
-        if (placeholder.parentNode) placeholder.parentNode.replaceChild(rendered, placeholder);
+        placeholder.parentNode?.replaceChild(rendered, placeholder);
         flushPendingGiftCards(inst);
         return rendered;
       },
-      function () {
-        showModuleLoadNotice(placeholder, function () {
-          loadGiftCardsInto(placeholder, order);
-        });
-      }
+      () => showModuleLoadNotice(placeholder, () => loadGiftCardsInto(placeholder, order))
     );
   }
 
@@ -2481,36 +2478,34 @@
     var inst = getMod(name, globalName);
     if (inst) {
       pendingDrawerSeq++;
-      inst[method].apply(null, args);
+      inst[method](...args);
       return Promise.resolve();
     }
-    if (triggerBtn && triggerBtn.getAttribute("aria-busy") === "true") {
+    if (triggerBtn?.getAttribute("aria-busy") === "true") {
       return modLoads[name] || Promise.resolve();
     }
-    if (triggerBtn) triggerBtn.setAttribute("aria-busy", "true");
+    triggerBtn?.setAttribute("aria-busy", "true");
     var seq = ++pendingDrawerSeq;
     var host =
       card ||
-      (triggerBtn &&
-        triggerBtn.closest &&
-        triggerBtn.closest(".orders-card, .order-status-result")) ||
+      triggerBtn?.closest?.(".orders-card, .order-status-result") ||
       lastRenderedOrdersContainer ||
-      (typeof document !== "undefined" && document.getElementById("ordersList")) ||
+      (typeof document !== "undefined" && byId("ordersList")) ||
       null;
-    var prev = host && host.querySelector && host.querySelector(".orders-module-error");
-    if (prev && prev.parentNode) prev.parentNode.removeChild(prev);
+    var prev = host?.querySelector?.(".orders-module-error");
+    prev?.parentNode?.removeChild(prev);
     return loadOrderModule(name, globalName).then(
-      function (loaded) {
-        if (triggerBtn) triggerBtn.removeAttribute("aria-busy");
+      (loaded) => {
+        triggerBtn?.removeAttribute("aria-busy");
         if (seq !== pendingDrawerSeq) return;
-        loaded[method].apply(null, args);
+        loaded[method](...args);
       },
-      function () {
-        if (triggerBtn) triggerBtn.removeAttribute("aria-busy");
+      () => {
+        triggerBtn?.removeAttribute("aria-busy");
         if (seq !== pendingDrawerSeq) return;
-        showModuleLoadNotice(host, function () {
-          openLazyDrawer(name, globalName, method, args, triggerBtn, card);
-        });
+        showModuleLoadNotice(host, () =>
+          openLazyDrawer(name, globalName, method, args, triggerBtn, card)
+        );
       }
     );
   }
@@ -2555,7 +2550,7 @@
     return Promise.all([
       loadOrderModule("orders-gift-receipt", "YL_ORDERS_GIFT_RECEIPT"),
       loadOrderModule("orders-claim-drawer", "YL_ORDERS_CLAIM_DRAWER")
-    ]).then(function (mods) {
+    ]).then((mods) => {
       return mods[0].renderGiftReceiptView(container, order, giftToken, shareUrl);
     });
   }
@@ -2569,16 +2564,14 @@
    * @return {void}
    */
   function renderNotice(container, text, withMail) {
-    while (container.firstChild) container.removeChild(container.firstChild);
+    container.textContent = "";
     var p = el("p", "orders-notice", text);
     if (withMail) {
-      p.appendChild(document.createTextNode(" "));
-      var a = el("a", "", tr("orders.emailUs", null, "Email us"));
+      p.appendChild(txt(" "));
+      var a = el("a", "", tr("orders.emailUs", "Email us"));
       a.setAttribute("href", mailtoHref());
       p.appendChild(a);
-      p.appendChild(
-        document.createTextNode(tr("orders.emailUsTail", null, " and we'll look it up by hand."))
-      );
+      p.appendChild(txt(tr("orders.emailUsTail", " and we'll look it up by hand.")));
     }
     container.appendChild(p);
   }
@@ -2593,13 +2586,11 @@
    * @return {!Promise<{status: number, data: ?Object}>} Promise resolving to status and parsed data.
    */
   function request(url, options) {
-    var helper = (typeof window !== "undefined" && window.YL_FETCH_JSON) || utils.YL_FETCH_JSON;
-    return helper.fetchWithTimeoutJson(url, options).then(function (result) {
-      return {
-        status: result.status,
-        data: result.isJson ? result.data : null
-      };
-    });
+    var helper = win()?.YL_FETCH_JSON || utils.YL_FETCH_JSON;
+    return helper.fetchWithTimeoutJson(url, options).then((result) => ({
+      status: result.status,
+      data: result.isJson ? result.data : null
+    }));
   }
 
   /**
@@ -2611,7 +2602,7 @@
    */
   function requestLink(email, turnstileToken) {
     var payload = { email: email };
-    if (typeof turnstileToken === "string" && turnstileToken.trim()) {
+    if (isStr(turnstileToken) && turnstileToken.trim()) {
       payload["cf-turnstile-response"] = turnstileToken.trim();
     }
     return request(LINK_ENDPOINT, {
@@ -2630,18 +2621,12 @@
    * @return {!Promise<{status: number, data: ?Object}>} Network response promise.
    */
   function loadOrders(token, asSession) {
-    if (asSession) {
-      return request(LIST_ENDPOINT, {
-        method: "GET",
-        headers: { Accept: "application/json", Authorization: "Bearer " + token },
-        cache: "no-store"
-      });
-    }
-    return request(LIST_ENDPOINT + "?token=" + encodeURIComponent(token), {
-      method: "GET",
-      headers: { Accept: "application/json" },
-      cache: "no-store"
-    });
+    var h = { Accept: "application/json" };
+    if (asSession) h.Authorization = "Bearer " + token;
+    return request(
+      asSession ? LIST_ENDPOINT : LIST_ENDPOINT + "?token=" + encodeURIComponent(token),
+      { method: "GET", headers: h, cache: "no-store" }
+    );
   }
 
   function getGiftReceiptTokenFromUrl() {
@@ -2667,7 +2652,7 @@
     try {
       var params = new URLSearchParams(window.location.search);
       token = params.get("token") || "";
-      if (token && window.history && typeof window.history.replaceState === "function") {
+      if (token && window.history && isFn(window.history.replaceState)) {
         params.delete("token");
         var remaining = params.toString();
         var nextUrl =
@@ -2676,8 +2661,8 @@
           (window.location.hash || "");
         window.history.replaceState(null, "", nextUrl);
       }
-    } catch (e) {
-      void e;
+    } catch {
+      /* ignore */
     }
     return token;
   }
@@ -2690,14 +2675,14 @@
    * @return {void}
    */
   function init() {
-    var form = document.getElementById("ordersRequestForm");
-    var emailInput = document.getElementById("ordersEmailInput");
-    var submitBtn = document.getElementById("ordersRequestBtn");
-    var errorEl = document.getElementById("ordersRequestError");
-    var confirmEl = document.getElementById("ordersRequestConfirm");
-    var card = document.getElementById("ordersRequestCard");
-    var resultSection = document.getElementById("ordersResultSection");
-    var listEl = document.getElementById("ordersList");
+    var form = byId("ordersRequestForm");
+    var emailInput = byId("ordersEmailInput");
+    var submitBtn = byId("ordersRequestBtn");
+    var errorEl = byId("ordersRequestError");
+    var confirmEl = byId("ordersRequestConfirm");
+    var card = byId("ordersRequestCard");
+    var resultSection = byId("ordersResultSection");
+    var listEl = byId("ordersList");
     if (!form || !listEl) return;
 
     /**
@@ -2712,11 +2697,7 @@
     if (!siteFlagEnabled("enableOrderHistory")) {
       if (card) card.hidden = true;
       showList();
-      renderNotice(
-        listEl,
-        tr("orders.off", null, "Order history is switched off right now."),
-        true
-      );
+      renderNotice(listEl, tr("orders.off", "Order history is switched off right now."), true);
       return;
     }
 
@@ -2759,49 +2740,37 @@
        not fix it: the failure now carries the address a person answers. */
     function showSendFailure() {
       showRequestError(
-        tr(
-          "orders.sendFailed",
-          null,
-          "We couldn't send a link just now. Try again in a minute, or"
-        ),
+        tr("orders.sendFailed", "We couldn't send a link just now. Try again in a minute, or"),
         false
       );
       if (!errorEl) return;
-      errorEl.appendChild(document.createTextNode(" "));
-      var a = el("a", "", tr("orders.emailUsLower", null, "email us"));
+      errorEl.appendChild(txt(" "));
+      var a = el("a", "", tr("orders.emailUsLower", "email us"));
       a.setAttribute("href", mailtoHref());
       errorEl.appendChild(a);
-      errorEl.appendChild(
-        document.createTextNode(
-          tr("orders.sendFailedTail", null, " from the address you ordered with.")
-        )
-      );
+      errorEl.appendChild(txt(tr("orders.sendFailedTail", " from the address you ordered with.")));
     }
 
     /* The bot check can take several seconds before the request even
        leaves; a disabled button with its label unchanged read as a dead
        page. The label lives in a <span> beside the icon. */
     var btnLabelEl =
-      submitBtn && typeof submitBtn.querySelector === "function"
-        ? submitBtn.querySelector("span")
-        : null;
+      submitBtn && isFn(submitBtn.querySelector) ? submitBtn.querySelector("span") : null;
     var btnLabelText = btnLabelEl ? btnLabelEl.textContent : "";
     function setSending(on) {
       if (submitBtn) submitBtn.disabled = on;
       if (btnLabelEl) {
-        btnLabelEl.textContent = on
-          ? tr("orders.sending", null, "Sending your link…")
-          : btnLabelText;
+        btnLabelEl.textContent = on ? tr("orders.sending", "Sending your link…") : btnLabelText;
       }
     }
 
-    form.addEventListener("submit", function (e) {
+    form.addEventListener("submit", (e) => {
       e.preventDefault();
       var email = emailInput ? String(emailInput.value || "").trim() : "";
       clearRequestError();
       if (!email || email.indexOf("@") === -1 || !/^[^\s@]+@[^\s@.]+\.[^\s@]+$/.test(email)) {
         showRequestError(
-          tr("orders.badEmail", null, "Please enter the email address you ordered with."),
+          tr("orders.badEmail", "Please enter the email address you ordered with."),
           true
         );
         if (emailInput) emailInput.focus();
@@ -2814,28 +2783,28 @@
          answered 403 (2026-12 audit). */
       var telemetry = window.YL_TELEMETRY;
       var tokenReady =
-        telemetry && typeof telemetry.waitForTurnstileToken === "function"
+        telemetry && isFn(telemetry.waitForTurnstileToken)
           ? telemetry.waitForTurnstileToken(form)
           : Promise.resolve(
-              telemetry && typeof telemetry.getTurnstileToken === "function"
+              telemetry && isFn(telemetry.getTurnstileToken)
                 ? telemetry.getTurnstileToken(form)
                 : ""
             );
-      var resetTs = function () {
-        if (window.YL_TELEMETRY && typeof window.YL_TELEMETRY.resetTurnstile === "function") {
+      var resetTs = () => {
+        if (window.YL_TELEMETRY && isFn(window.YL_TELEMETRY.resetTurnstile)) {
           window.YL_TELEMETRY.resetTurnstile(form);
         }
       };
       tokenReady
-        .then(function (tsToken) {
-          if (!tsToken && typeof form.querySelector === "function") {
+        .then((tsToken) => {
+          if (!tsToken && isFn(form.querySelector)) {
             var tsField = form.querySelector('input[name="cf-turnstile-response"]');
-            if (tsField && typeof tsField.value === "string") tsToken = tsField.value.trim();
+            if (isStr(tsField?.value)) tsToken = tsField.value.trim();
           }
           return requestLink(email, tsToken);
         })
         .then(
-          function (res) {
+          (res) => {
             resetTs();
             setSending(false);
             /* The Worker's own { ok: true }, not just a 200 (which any proxy
@@ -2849,22 +2818,22 @@
               var spent =
                 listEl && listEl.querySelector ? listEl.querySelector(".orders-notice") : null;
               if (spent && resultSection) {
-                while (listEl.firstChild) listEl.removeChild(listEl.firstChild);
+                listEl.textContent = "";
                 resultSection.hidden = true;
               }
               if (confirmEl) {
                 confirmEl.hidden = false;
                 // Move focus to the confirmation so a screen reader announces it.
                 confirmEl.setAttribute("tabindex", "-1");
-                if (typeof confirmEl.focus === "function") confirmEl.focus();
+                if (isFn(confirmEl.focus)) confirmEl.focus();
               }
-              var tryWrap = document.getElementById("ordersTryAnotherWrap");
+              var tryWrap = byId("ordersTryAnotherWrap");
               if (tryWrap) tryWrap.hidden = false;
               return;
             }
             if (res.status === 400 && res.data && res.data.error) {
               showRequestError(
-                tr("orders.badEmail", null, "Please enter the email address you ordered with."),
+                tr("orders.badEmail", "Please enter the email address you ordered with."),
                 true
               );
               if (emailInput) emailInput.focus();
@@ -2872,18 +2841,11 @@
             }
             if (res.status === 429) {
               showRequestError(
-                tr(
-                  "orders.rateLimited",
-                  null,
-                  "Too many requests. Please try again in ten minutes."
-                ),
+                tr("orders.rateLimited", "Too many requests. Please try again in ten minutes."),
                 false
               );
             } else if (res.status === 404) {
-              showRequestError(
-                tr("orders.off", null, "Order history is switched off right now."),
-                false
-              );
+              showRequestError(tr("orders.off", "Order history is switched off right now."), false);
             } else if (res.status === 403 && res.data && res.data.error) {
               showRequestError(String(res.data.error), false);
             } else {
@@ -2891,7 +2853,7 @@
             }
             focusError();
           },
-          function () {
+          () => {
             resetTs();
             setSending(false);
             showSendFailure();
@@ -2900,11 +2862,11 @@
         );
     });
 
-    var tryAnotherBtn = document.getElementById("ordersTryAnotherBtn");
+    var tryAnotherBtn = byId("ordersTryAnotherBtn");
     if (tryAnotherBtn) {
-      tryAnotherBtn.addEventListener("click", function () {
+      tryAnotherBtn.addEventListener("click", () => {
         if (confirmEl) confirmEl.hidden = true;
-        var tryWrap = document.getElementById("ordersTryAnotherWrap");
+        var tryWrap = byId("ordersTryAnotherWrap");
         if (tryWrap) tryWrap.hidden = true;
         if (errorEl) {
           errorEl.textContent = "";
@@ -2940,7 +2902,7 @@
        us) takes focus, so the keyboard and the reading position are both on
        it and the form is the next stop. */
     function focusNotice() {
-      var p = typeof listEl.querySelector === "function" ? listEl.querySelector("p") : null;
+      var p = isFn(listEl.querySelector) ? listEl.querySelector("p") : null;
       if (!p || typeof p.focus !== "function") return;
       p.setAttribute("tabindex", "-1");
       p.focus();
@@ -2958,7 +2920,7 @@
       }
     }
     function storeSession(op, value) {
-      if (op === "set" && typeof value === "string" && value) {
+      if (op === "set" && isStr(value) && value) {
         inMemorySessionToken = value;
       } else if (op === "clear") {
         inMemorySessionToken = "";
@@ -2966,27 +2928,21 @@
       try {
         var store = window.sessionStorage;
         if (!store) return inMemorySessionToken || "";
-        if (op === "set" && typeof value === "string" && value) {
+        var msg = null;
+        if (op === "set" && isStr(value) && value) {
           store.setItem(SESSION_TOKEN_KEY, value);
-          try {
-            if (typeof BroadcastChannel === "function") {
-              var ch = new BroadcastChannel("yl_orders_session");
-              ch.postMessage({ type: "session", token: value });
-              ch.close();
-            }
-          } catch (bcErr) {
-            void bcErr;
-          }
+          msg = { type: "session", token: value };
         } else if (op === "clear") {
           store.removeItem(SESSION_TOKEN_KEY);
+          msg = { type: "clear" };
+        }
+        if (msg && typeof BroadcastChannel === "function") {
           try {
-            if (typeof BroadcastChannel === "function") {
-              var clearCh = new BroadcastChannel("yl_orders_session");
-              clearCh.postMessage({ type: "clear" });
-              clearCh.close();
-            }
-          } catch (bcClearErr) {
-            void bcClearErr;
+            var ch = new BroadcastChannel("yl_orders_session");
+            ch.postMessage(msg);
+            ch.close();
+          } catch {
+            /* ignore */
           }
         }
         return store.getItem(SESSION_TOKEN_KEY) || inMemorySessionToken || "";
@@ -2999,7 +2955,7 @@
     var giftToken = getGiftReceiptTokenFromUrl();
     if (giftToken) {
       if (card) card.hidden = true;
-      var statusSection = document.getElementById("orderStatusResultSection");
+      var statusSection = byId("orderStatusResultSection");
       if (statusSection) statusSection.hidden = true;
       var headerH1 = document.querySelector(".order-status-header h1");
       var headerLede = document.querySelector(".order-status-header .lede");
@@ -3011,16 +2967,16 @@
       }
       if (containerSm && containerSm.classList) containerSm.classList.add("container-gift-receipt");
       resultFirst();
-      var openGiftReceiptFlow = function () {
+      var openGiftReceiptFlow = () => {
         renderNotice(listEl, "Opening your gift receipt…", false);
         Promise.all([
           loadOrderModule("orders-gift-receipt", "YL_ORDERS_GIFT_RECEIPT"),
           loadOrderModule("orders-claim-drawer", "YL_ORDERS_CLAIM_DRAWER")
         ]).then(
-          function (mods) {
+          (mods) => {
             var giftMod = mods[0];
             giftMod.loadGiftReceipt(giftToken).then(
-              function (res) {
+              (res) => {
                 if (res.status === 200 && res.data && res.data.ok && res.data.order) {
                   var gOrder = res.data.order;
                   var gRef = gOrder.orderNumber || shortOrderRef(gOrder.sessionId);
@@ -3042,7 +2998,7 @@
                 renderNotice(listEl, String(errMsg), true);
                 focusNotice();
               },
-              function () {
+              () => {
                 if (headerLede) headerLede.textContent = "We couldn't open this gift receipt.";
                 renderNotice(
                   listEl,
@@ -3053,9 +3009,9 @@
               }
             );
           },
-          function () {
+          () => {
             if (headerLede) headerLede.textContent = "We couldn't open this gift receipt.";
-            while (listEl.firstChild) listEl.removeChild(listEl.firstChild);
+            listEl.textContent = "";
             showModuleLoadNotice(listEl, openGiftReceiptFlow);
             focusNotice();
           }
@@ -3082,7 +3038,6 @@
             listEl,
             tr(
               "orders.linkSpent",
-              null,
               "Your link opened your orders once, and that was its one use. Ask for a fresh one below to see them again."
             ),
             false
@@ -3095,12 +3050,12 @@
     /* The card comes back only if the link or session turns out not to work. */
     if (card) card.hidden = true;
     resultFirst();
-    renderNotice(listEl, tr("orders.loading", null, "Opening your orders…"), false);
-    loadOrders(token, usingSession).then(function (res) {
-      if (res.status === 200 && res.data && Array.isArray(res.data.orders)) {
+    renderNotice(listEl, tr("orders.loading", "Opening your orders…"), false);
+    loadOrders(token, usingSession).then((res) => {
+      if (res.status === 200 && res.data && isArr(res.data.orders)) {
         storeFlag("set");
-        claimSessionToken = typeof res.data.claimToken === "string" ? res.data.claimToken : "";
-        if (typeof res.data.sessionToken === "string" && res.data.sessionToken) {
+        claimSessionToken = isStr(res.data.claimToken) ? res.data.claimToken : "";
+        if (isStr(res.data.sessionToken) && res.data.sessionToken) {
           storeSession("set", res.data.sessionToken);
         }
         /* "Type the email you ordered with..." above "Your 4 orders" was
@@ -3123,7 +3078,6 @@
           listEl,
           tr(
             "orders.linkUsed",
-            null,
             "That link has expired or was already used. Ask for a fresh one below; each link opens once."
           ),
           false
@@ -3133,11 +3087,7 @@
       }
       if (res.status === 404) {
         if (card) card.hidden = true;
-        renderNotice(
-          listEl,
-          tr("orders.off", null, "Order history is switched off right now."),
-          true
-        );
+        renderNotice(listEl, tr("orders.off", "Order history is switched off right now."), true);
         return;
       }
       openFailed();
@@ -3152,7 +3102,6 @@
         listEl,
         tr(
           "orders.openFailed",
-          null,
           "We couldn't open your orders just now. Try the link from your email again in a minute, or ask for a fresh one below."
         ),
         true
@@ -3187,8 +3136,8 @@
     validateUsShippingAddress: validateUsShippingAddress
   };
 
-  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
-    document.addEventListener("yl-language-changed", function () {
+  if (typeof document !== "undefined" && isFn(document.addEventListener)) {
+    document.addEventListener("yl-language-changed", () => {
       if (lastRenderedOrdersContainer && lastRenderedOrdersData) {
         renderOrders(lastRenderedOrdersContainer, lastRenderedOrdersData);
       }

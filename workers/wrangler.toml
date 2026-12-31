@@ -26,6 +26,7 @@
 #      Both are dashboard-side; there is no wrangler.toml key for either.
 
 name = "yallternative-checkout"
+account_id = "82a609d5472582e7e8da06e7396002d0"
 main = "checkout.js"
 compatibility_date = "2026-01-01"
 # Required so same-zone fetches to https://yallternativeliving.com/assets/data/*.json

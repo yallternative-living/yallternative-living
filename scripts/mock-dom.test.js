@@ -9,7 +9,12 @@
 "use strict";
 
 const assert = require("assert");
-const { createMockElement, createMockStorage, createMockTextNode } = require("./lib/mock-dom.js");
+const {
+  createMockElement,
+  createMockStorage,
+  createMockTextNode,
+  installMockDomGlobals
+} = require("./lib/mock-dom.js");
 
 let passed = 0;
 let failed = 0;
@@ -479,6 +484,108 @@ test("opt-in treeSelectors: matches, querySelector, querySelectorAll, closest ac
   assert.strictEqual(radio2.closest("form"), form);
   assert.strictEqual(radio2.closest(".panel"), root);
   assert.strictEqual(radio2.closest(".nonexistent"), null);
+});
+
+// ---------------------------------------------------------------------------
+// installMockDomGlobals
+// ---------------------------------------------------------------------------
+test("installMockDomGlobals: installs default globals and returns mutable objects", () => {
+  const env = installMockDomGlobals();
+  try {
+    assert.strictEqual(global.window, env.window);
+    assert.strictEqual(global.document, env.document);
+    assert.strictEqual(global.localStorage, env.localStorage);
+    assert.strictEqual(global.navigator, env.navigator);
+
+    assert.strictEqual(env.window.document, env.document);
+    assert.strictEqual(env.window.localStorage, env.localStorage);
+    assert.strictEqual(env.window.location.href, "https://yallternativeliving.com");
+    assert.strictEqual(env.window.location.pathname, "/");
+    assert.strictEqual(env.window.location.hostname, "yallternativeliving.com");
+    assert.strictEqual(env.window.location.origin, "https://yallternativeliving.com");
+    assert.strictEqual(env.window.location.search, "");
+    assert.strictEqual(env.window.location.hash, "");
+    assert.strictEqual(env.navigator.userAgent, "node");
+    assert.strictEqual(env.document.documentElement.tagName, "HTML");
+    assert.strictEqual(env.document.body.tagName, "BODY");
+    assert.strictEqual(env.document.getElementById("missing"), null);
+    assert.strictEqual(env.document.querySelector(".missing"), null);
+    assert.deepStrictEqual(env.document.querySelectorAll(".missing"), []);
+    assert.strictEqual(env.document.createElement("div").tagName, "DIV");
+    assert.strictEqual(env.window.matchMedia("(prefers-reduced-motion: reduce)").matches, false);
+
+    // Direct mutability for in-test temporary patching
+    env.window.YL_CONTENT = { site: { name: "Test" } };
+    env.window.location.search = "?utm=test";
+    env.document.createElement = () => ({ tagName: "CUSTOM" });
+    assert.strictEqual(global.window.YL_CONTENT.site.name, "Test");
+    assert.strictEqual(global.window.location.search, "?utm=test");
+    assert.strictEqual(global.document.createElement("span").tagName, "CUSTOM");
+
+    env.localStorage.setItem("k", "v");
+    assert.strictEqual(global.localStorage.getItem("k"), "v");
+  } finally {
+    env.restore();
+  }
+});
+
+test("installMockDomGlobals: supports pathname, location, navigator, document, and window overrides", () => {
+  const env = installMockDomGlobals({
+    pathname: "/events.html",
+    location: { search: "?market=landrum" },
+    navigator: { platform: "MacIntel" },
+    document: { title: "Events" },
+    window: { innerWidth: 1200 }
+  });
+  try {
+    assert.strictEqual(env.window.location.pathname, "/events.html");
+    assert.strictEqual(env.window.location.href, "https://yallternativeliving.com/events.html");
+    assert.strictEqual(env.window.location.search, "?market=landrum");
+    assert.strictEqual(env.navigator.userAgent, "node");
+    assert.strictEqual(env.navigator.platform, "MacIntel");
+    assert.strictEqual(env.document.title, "Events");
+    assert.strictEqual(env.window.innerWidth, 1200);
+  } finally {
+    env.restore();
+  }
+});
+
+test("installMockDomGlobals: supports custom localStorage override", () => {
+  const customStorage = createMockStorage();
+  customStorage.setItem("seeded", "yes");
+
+  const env = installMockDomGlobals({ localStorage: customStorage });
+  try {
+    assert.strictEqual(env.localStorage, customStorage);
+    assert.strictEqual(env.window.localStorage, customStorage);
+    assert.strictEqual(global.localStorage, customStorage);
+    assert.strictEqual(global.localStorage.getItem("seeded"), "yes");
+  } finally {
+    env.restore();
+  }
+});
+
+test("installMockDomGlobals: restore() cleans up new globals and restores prior descriptors", () => {
+  const origWindowDesc = Object.getOwnPropertyDescriptor(global, "window");
+  const origDocumentDesc = Object.getOwnPropertyDescriptor(global, "document");
+  const origStorageDesc = Object.getOwnPropertyDescriptor(global, "localStorage");
+  const origNavigatorDesc = Object.getOwnPropertyDescriptor(global, "navigator");
+
+  const env = installMockDomGlobals({
+    pathname: "/journal.html",
+    navigator: { platform: "MacIntel" }
+  });
+  assert.strictEqual(global.window.location.pathname, "/journal.html");
+  assert.strictEqual(global.navigator.platform, "MacIntel");
+
+  env.restore();
+  // Calling restore() a second time is a safe no-op
+  env.restore();
+
+  assert.deepStrictEqual(Object.getOwnPropertyDescriptor(global, "window"), origWindowDesc);
+  assert.deepStrictEqual(Object.getOwnPropertyDescriptor(global, "document"), origDocumentDesc);
+  assert.deepStrictEqual(Object.getOwnPropertyDescriptor(global, "localStorage"), origStorageDesc);
+  assert.deepStrictEqual(Object.getOwnPropertyDescriptor(global, "navigator"), origNavigatorDesc);
 });
 
 console.log(`\nResults: ${passed} passed, ${failed} failed.`);

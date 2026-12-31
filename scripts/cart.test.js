@@ -6498,20 +6498,20 @@ assert(
       let captureCalls = 0;
       let restoreCalls = 0;
       let gutterOrder = [];
-      const origCapture = mockWindow.YL_A11y.captureScroll;
-      const origRestore = mockWindow.YL_A11y.restoreScroll;
-      const origGutter = mockWindow.YL_A11y.markScrollGutter;
+      const origCapture = mockWindow.YL_A11yDrawer.captureScroll;
+      const origRestore = mockWindow.YL_A11yDrawer.restoreScroll;
+      const origGutter = mockWindow.YL_A11yDrawer.markScrollGutter;
       const origRaf = mockWindow.requestAnimationFrame;
 
-      mockWindow.YL_A11y.captureScroll = (els) => {
+      mockWindow.YL_A11yDrawer.captureScroll = (els) => {
         captureCalls++;
         return origCapture(els);
       };
-      mockWindow.YL_A11y.restoreScroll = (els, saved) => {
+      mockWindow.YL_A11yDrawer.restoreScroll = (els, saved) => {
         restoreCalls++;
         return origRestore(els, saved);
       };
-      mockWindow.YL_A11y.markScrollGutter = (...args) => {
+      mockWindow.YL_A11yDrawer.markScrollGutter = (...args) => {
         gutterOrder.push("markScrollGutter");
         return origGutter(...args);
       };
@@ -6549,9 +6549,9 @@ assert(
       eq(restoreCalls, 1, "renderDrawer calls restoreScroll when drawer is open");
 
       // Restore mocks
-      mockWindow.YL_A11y.captureScroll = origCapture;
-      mockWindow.YL_A11y.restoreScroll = origRestore;
-      mockWindow.YL_A11y.markScrollGutter = origGutter;
+      mockWindow.YL_A11yDrawer.captureScroll = origCapture;
+      mockWindow.YL_A11yDrawer.restoreScroll = origRestore;
+      mockWindow.YL_A11yDrawer.markScrollGutter = origGutter;
       mockWindow.requestAnimationFrame = origRaf;
       YLCart.close();
     }
@@ -6765,6 +6765,26 @@ assert(
       const origHead = mockDocument.head;
       const origCreate = mockDocument.createElement;
       const origDocQs = mockDocument.querySelector;
+      const origGetById = mockDocument.getElementById;
+      const origMatchMedia = mockWindow.matchMedia;
+      const origEnsureCss = mockWindow.YL_ENSURE_CSS;
+      const origLoc = mockWindow.location;
+      mockDocument.getElementById = () => null;
+      mockDocument.querySelector = () => null;
+      mockWindow.location = {
+        pathname: "/",
+        search: "",
+        hash: "",
+        origin: "https://yallternativeliving.com"
+      };
+      mockWindow.matchMedia = () => ({
+        matches: false,
+        addEventListener: () => {},
+        removeEventListener: () => {}
+      });
+      const mainMod = require("../assets/js/main.js");
+      mainMod._resetState();
+      mockWindow.YL_ENSURE_CSS = mainMod.ensureCss;
       const makeHead = () => ({
         children: headChildren,
         querySelector: (sel) => {
@@ -6837,6 +6857,10 @@ assert(
         mockDocument.head = origHead;
         mockDocument.createElement = origCreate;
         mockDocument.querySelector = origDocQs;
+        mockDocument.getElementById = origGetById;
+        mockWindow.matchMedia = origMatchMedia;
+        mockWindow.YL_ENSURE_CSS = origEnsureCss;
+        mockWindow.location = origLoc;
       }
 
       // 4. Static contract: zero HTML files eagerly link cart.css, and sw.js excludes it from ASSETS_TO_CACHE

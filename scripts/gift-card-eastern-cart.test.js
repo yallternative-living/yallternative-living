@@ -7,6 +7,7 @@
 
 const assert = require("assert");
 const utils = require("../assets/js/storefront-utils.js");
+const cartDrawer = require("../assets/js/cart-drawer.js");
 const dispatch = require("../assets/js/dispatch.js");
 const cart = require("../assets/js/cart.js");
 
@@ -273,7 +274,7 @@ test("invalidGiftRecipient and giftRecipientHtml validate recipient email inline
   };
   assert.strictEqual(cart.invalidGiftRecipient([goodCard]), null);
 
-  const htmlInvalid = utils.giftRecipientHtml(
+  const htmlInvalid = cartDrawer.giftRecipientHtml(
     "bad-address",
     "yallternative-gift-card|gc-bad-email",
     0,
@@ -283,6 +284,25 @@ test("invalidGiftRecipient and giftRecipientHtml validate recipient email inline
   assert.ok(htmlInvalid.includes('data-cart-action="recipient-email"'));
   assert.ok(htmlInvalid.includes('aria-invalid="true"'));
   assert.ok(htmlInvalid.includes('role="alert"'));
+
+  assert.strictEqual(
+    cartDrawer.promoCodePromptFor({ promoCodePrompt: "  Got a code?  " }),
+    "Got a code?"
+  );
+  assert.strictEqual(cartDrawer.promoCodePromptFor({}), "Add promo code");
+  const giftOptHtml = cartDrawer.renderGiftOptionRow(
+    "opt-1",
+    "gift_wrap",
+    true,
+    "Gift wrap",
+    "Nice paper",
+    "+$5"
+  );
+  assert.ok(
+    giftOptHtml.includes('id="opt-1"') &&
+      giftOptHtml.includes(" checked") &&
+      giftOptHtml.includes("+$5")
+  );
 });
 
 console.log(`\n${passed} passed, ${failed} failed`);
