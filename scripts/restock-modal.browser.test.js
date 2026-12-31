@@ -221,7 +221,14 @@ async function run() {
 
         // Second Enter while request is in flight must be ignored.
         await page.keyboard.press("Enter");
-        await page.waitForTimeout(100);
+
+        // Wait for the first POST /api/restock to arrive (turnstile-loader.js is lazy-loaded
+        // on demand in #808, so a fixed 100ms sleep can expire before fetch fires on busy CI).
+        const reqDeadline = Date.now() + 5000;
+        while (restockApiRequests.length === 0 && Date.now() < reqDeadline) {
+          await page.waitForTimeout(25);
+        }
+        await page.waitForTimeout(150);
 
         const pendingState = await page.evaluate(() => {
           const input = document.getElementById("restock-email-input");
