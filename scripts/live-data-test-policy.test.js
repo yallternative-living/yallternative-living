@@ -49,6 +49,8 @@ const BROWSER_LIVE_AUDIT_ALLOWLIST = Object.freeze({
     "Dynamically selects live product IDs for built-page adversarial checks",
   "challenger1-translation-adversarial.browser.test.js":
     "Loads generated locales-data.js to test built-page translation coverage",
+  "express-checkout-pdp.browser.test.js":
+    "Dynamically discovers multi-variant products and shipping thresholds from live products.json",
   "faq-filter.browser.test.js":
     "Reads live FAQ structure from built catalog config to verify search/filter interactions",
   "live-stock.browser.test.js":
@@ -61,6 +63,8 @@ const BROWSER_LIVE_AUDIT_ALLOWLIST = Object.freeze({
     "Reads live site toggles in content.json to assert touch targets on built pages",
   "orders-page.browser.test.js":
     "Dynamically picks live product/content shapes to drive built orders.html scenarios",
+  "pdp-bundles.browser.test.js":
+    "Dynamically discovers live products with active bundles and computes expected pricing from products.json",
   "pdp-buy-box-interactions.browser.test.js":
     "Dynamically discovers live variant and apparel products to test built PDP interaction flows",
   "pdp-buy-box-sweep.browser.test.js":
@@ -83,6 +87,59 @@ const BROWSER_LIVE_AUDIT_ALLOWLIST = Object.freeze({
     "Loads built search-data.js to audit client search index hydration",
   "thank-you-page.browser.test.js":
     "Dynamically reads live product/locale shapes to verify built thank-you.html flows"
+});
+
+/**
+ * Frozen ratchet baseline for pre-existing browser suites that predate the
+ * browser live-route snapshot-pin rules (out of scope to rewrite in one batch).
+ * Any new browser suite, any new rule violation, or any count increase above
+ * the recorded baseline fails the policy gate; stale entries (0 remaining hits)
+ * also fail so the baseline only ever shrinks.
+ */
+const LEGACY_BROWSER_SNAPSHOT_PIN_ALLOWLIST = Object.freeze({
+  "a11y-focus-live.browser.test.js": { "browser-live-pdp-route-pin": 3 },
+  "challenger-adversarial-suite.browser.test.js": {
+    "browser-live-pdp-route-pin": 5,
+    "browser-live-price-literal-pin": 1
+  },
+  "challenger-m3-stress.browser.test.js": { "browser-live-pdp-route-pin": 1 },
+  "challenger-r2-r5-adversarial.browser.test.js": {
+    "browser-live-pdp-route-pin": 4,
+    "browser-live-price-literal-pin": 10
+  },
+  "challenger1-translation-adversarial.browser.test.js": { "browser-live-pdp-route-pin": 2 },
+  "cms-preview.browser.test.js": { "browser-live-price-literal-pin": 2 },
+  "gift-card-eastern-cart.browser.test.js": { "browser-live-price-literal-pin": 2 },
+  "gift-card-layout.browser.test.js": {
+    "browser-live-pdp-route-pin": 5,
+    "browser-live-price-literal-pin": 11
+  },
+  "i18n-five-flows.browser.test.js": { "browser-live-pdp-route-pin": 1 },
+  "m2-search-variant-adversarial.browser.test.js": { "browser-live-price-literal-pin": 1 },
+  "m4-adversarial-challenger.browser.test.js": { "browser-live-price-literal-pin": 1 },
+  "mobile-shop-layout.browser.test.js": { "browser-live-pdp-route-pin": 2 },
+  "mobile-touch-targets.browser.test.js": { "browser-live-pdp-route-pin": 12 },
+  "modal-cart-handoff.browser.test.js": { "browser-live-pdp-route-pin": 2 },
+  "orders-page.browser.test.js": { "browser-live-price-literal-pin": 2 },
+  "pdp-buy-box-interactions.browser.test.js": {
+    "browser-live-pdp-route-pin": 10,
+    "browser-live-price-literal-pin": 7
+  },
+  "per-size-stock.browser.test.js": { "browser-live-pdp-route-pin": 1 },
+  "promo-code-drawer.browser.test.js": {
+    "browser-live-pdp-route-pin": 1,
+    "browser-live-price-literal-pin": 1
+  },
+  "quote-card-layout.browser.test.js": { "browser-live-pdp-route-pin": 2 },
+  "referrals-ui.browser.test.js": { "browser-live-price-literal-pin": 2 },
+  "ritual-variant-pickers.browser.test.js": {
+    "browser-live-pdp-route-pin": 2,
+    "browser-live-price-literal-pin": 9
+  },
+  "shop-audit-fixes.browser.test.js": { "browser-live-pdp-route-pin": 1 },
+  "shop-grid-ux.browser.test.js": { "browser-live-bundle-count-pin": 1 },
+  "shop-pdp-live-audit.browser.test.js": { "browser-live-pdp-route-pin": 3 },
+  "translation-privacy-flow.browser.test.js": { "browser-live-pdp-route-pin": 4 }
 });
 
 /**
@@ -193,6 +250,70 @@ const LIVE_DATA_FILES = [
   "social-feed.json"
 ];
 const LIVE_DATA_SUBDIRS = ["products", "journal"];
+const BROWSER_LIVE_BUILT_SITE_MARKER = "browser:live-built-site";
+const STATIC_SERVER_CALL_RE = /\b(?:createStaticServer|startStaticServer)\s*\(([^)]*)\)/g;
+const BROWSER_BUILT_ROUTE_NAV_RE =
+  /\b(?:goto|visit|openPage|openPdp[A-Za-z0-9_$]*)\s*\([^;\n]*["'`][^"'`]*(?:\/products\/[a-z0-9-]+\.html|\/shop\.html)/;
+const FIXTURE_SERVER_ARG_RE =
+  /\b(?:tmp|tmpDir|tmpRoot|tempDir|tempRoot|scratchDir|os\.tmpdir|fixture|Fixture|FIXTURE)\b|fixtures\/catalog/;
+const FIXTURE_CATALOG_MOCK_RE =
+  /fixtures\/catalog[^;\n]*(?:products(?:-data)?\.(?:json|js)|catalog-config\.json)/;
+
+function loadLiveBundleIds() {
+  try {
+    const raw = fs.readFileSync(path.join(ROOT_DIR, "assets/data/products.json"), "utf8");
+    const data = JSON.parse(raw);
+    return Array.isArray(data.bundles)
+      ? data.bundles.map((b) => (b && typeof b.id === "string" ? b.id.trim() : "")).filter(Boolean)
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+const LIVE_BUNDLE_IDS = loadLiveBundleIds();
+const LIVE_BUNDLE_ID_PATTERN =
+  LIVE_BUNDLE_IDS.length > 0
+    ? new RegExp(
+        `["'\`](?:[^"'\`]*\\b)?(?:bundle-|#set-|#bundle-)?(?:${LIVE_BUNDLE_IDS.map((id) =>
+          id.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+        ).join("|")})(?:\\b[^"'\`]*)?["'\`]`,
+        "g"
+      )
+    : null;
+
+/**
+ * Detect whether a *.browser.test.js file consumes the live built storefront
+ * by serving the built repository root via createStaticServer/startStaticServer
+ * or navigating to built /products/*.html or /shop.html routes (excluding
+ * fixture-backed browser suites serving temp directories or mocking catalog
+ * data from scripts/fixtures/catalog/).
+ */
+function detectLiveBrowserRouteConsumers(strippedSource, filename = "") {
+  const markers = new Set();
+  if (!filename.endsWith(".browser.test.js")) {
+    return markers;
+  }
+  if (FIXTURE_CATALOG_MOCK_RE.test(strippedSource)) {
+    return markers;
+  }
+  let hasServerCall = false;
+  let servesLiveRoot = false;
+  STATIC_SERVER_CALL_RE.lastIndex = 0;
+  let m;
+  while ((m = STATIC_SERVER_CALL_RE.exec(strippedSource)) !== null) {
+    hasServerCall = true;
+    const arg = (m[1] || "").trim();
+    if (!FIXTURE_SERVER_ARG_RE.test(arg)) {
+      servesLiveRoot = true;
+      break;
+    }
+  }
+  if (servesLiveRoot || (!hasServerCall && BROWSER_BUILT_ROUTE_NAV_RE.test(strippedSource))) {
+    markers.add(BROWSER_LIVE_BUILT_SITE_MARKER);
+  }
+  return markers;
+}
 const PATH_JOIN_CALL_RE = /\bpath\.(?:join|resolve)\s*\(/;
 const DISK_READ_RE = /\b(?:readFileSync|readdirSync|readFile|createReadStream)\s*\(|\bread\s*\(/;
 const REQUIRE_CALL_RE = /\brequire\s*\(/;
@@ -515,6 +636,40 @@ const RULES = [
       /\b(?!fixture|Fixture|FIXTURE)(?:[A-Za-z_$][\w$]*\.posts|(?:live|social)[A-Za-z0-9_$]*)\.length\s*(?:===|==|>=|>)\s*[1-9]\d*/g,
     message:
       "Hard-coded live social-feed count pin against assets/data/social-feed.json (assert structural invariants on live feed or use fixtures)"
+  },
+  {
+    id: "browser-live-pdp-route-pin",
+    requiresAny: [BROWSER_LIVE_BUILT_SITE_MARKER],
+    pattern: /["'`][^"'`]*\/products\/[a-z0-9-]+\.html(?:[?#][^"'`]*)?["'`]/g,
+    message:
+      "Hard-coded /products/<slug>.html route in a browser suite serving the live built site (discover product routes dynamically from catalog data or use scripts/fixtures/catalog/)"
+  },
+  {
+    id: "browser-live-price-literal-pin",
+    requiresAny: [BROWSER_LIVE_BUILT_SITE_MARKER],
+    pattern:
+      /(?:(?:===|==|!==|!=|strictEqual|equal|\.includes\s*\()\s*["'`]\$\d+(?:\.\d{2})?["'`]|["'`]\$\d+(?:\.\d{2})?["'`]\s*(?:===|==|!==|!=)|(?:parseFloat\s*\([^)]*(?:Price|price)[^)]*\)|\.price)\s*(?:===|==|>=|>|<=|<)\s*[1-9]\d*(?:\.\d+)?|\bamount\s*(?:===|==|,)\s*[1-9]\d{2,4}\b|\bassert\.strictEqual\s*\(\s*(?:initial|amount|total|cents)\s*,\s*[1-9]\d{2,4}\b)/g,
+    message:
+      "Hard-coded live currency literal or Stripe cent total in a browser suite serving the live built site (compute expected prices/totals dynamically from catalog and site config data or use fixtures)"
+  },
+  ...(LIVE_BUNDLE_ID_PATTERN
+    ? [
+        {
+          id: "browser-live-bundle-id-pin",
+          requiresAny: [BROWSER_LIVE_BUILT_SITE_MARKER],
+          pattern: LIVE_BUNDLE_ID_PATTERN,
+          message:
+            "Hard-coded live bundle ID in a browser suite serving the live built site (discover active bundles dynamically from catalog data or window.YL_PRODUCTS)"
+        }
+      ]
+    : []),
+  {
+    id: "browser-live-bundle-count-pin",
+    requiresAny: [BROWSER_LIVE_BUILT_SITE_MARKER],
+    pattern:
+      /\b(?!fixture|Fixture|FIXTURE)(?:(?:pdpState|bundle[A-Za-z0-9_$]*)\.cards|[A-Za-z_$][\w$]*\.selects|(?:bundleCards|bundles|pickers|variantGroups))\.length\s*(?:===|==|>=|>)\s*[1-9]\d*/g,
+    message:
+      "Hard-coded bundle card or variant-picker count in a browser suite serving the live built site (derive expected counts dynamically from catalog data or window.YL_PRODUCTS)"
   }
 ];
 
@@ -539,14 +694,19 @@ function checkBrowserLiveReadAllowlist(
 function checkTestSourceForLiveSnapshotPins(source, filename = "<inline>", precomputed = null) {
   const stripped = precomputed ? precomputed.stripped : stripJsComments(source);
   const liveReads = precomputed ? precomputed.reads : detectLiveDataReads(stripped);
-  if (liveReads.size === 0) {
+  const browserLiveMarkers =
+    precomputed && precomputed.browserLiveMarkers
+      ? precomputed.browserLiveMarkers
+      : detectLiveBrowserRouteConsumers(stripped, filename);
+  if (liveReads.size === 0 && browserLiveMarkers.size === 0) {
     return [];
   }
 
+  const effectiveConsumers = new Set([...liveReads, ...browserLiveMarkers]);
   const strippedLines = stripped.split("\n");
   const violations = [];
   for (const rule of RULES) {
-    const applies = rule.requiresAny.some((f) => liveReads.has(f));
+    const applies = rule.requiresAny.some((f) => effectiveConsumers.has(f));
     if (!applies) continue;
 
     rule.pattern.lastIndex = 0;
@@ -1069,6 +1229,98 @@ if (require.main === module) {
     );
   });
 
+  test("flags zero-disk-read browser suite serving repo root with hardcoded PDP routes, prices, bundle IDs, and counts", () => {
+    const sample = `
+      const { createStaticServer } = require("./serve.js");
+      const server = createStaticServer(ROOT);
+      await page.goto(base + "/products/frankincense-salve.html");
+      check("3 bundles", pdpState.cards.length === 3);
+      check("price", byBundleId["discovery-flight"].now === "$46");
+      check("upgraded", parseFloat(upgradeRes.btnPrice) > 46);
+    `;
+    assert.strictEqual(detectLiveDataReads(sample).size, 0, "Synthetic suite has zero disk reads");
+    const markers = detectLiveBrowserRouteConsumers(sample, "synthetic-pdp.browser.test.js");
+    assert(
+      markers.has(BROWSER_LIVE_BUILT_SITE_MARKER),
+      "Expected browser:live-built-site marker for createStaticServer(ROOT)"
+    );
+    const hits = checkTestSourceForLiveSnapshotPins(sample, "synthetic-pdp.browser.test.js");
+    assert(
+      hits.some((h) => h.rule === "browser-live-pdp-route-pin"),
+      `Expected browser-live-pdp-route-pin, got: ${JSON.stringify(hits)}`
+    );
+    assert(
+      hits.some((h) => h.rule === "browser-live-price-literal-pin"),
+      `Expected browser-live-price-literal-pin, got: ${JSON.stringify(hits)}`
+    );
+    assert(
+      hits.some((h) => h.rule === "browser-live-bundle-id-pin"),
+      `Expected browser-live-bundle-id-pin, got: ${JSON.stringify(hits)}`
+    );
+    assert(
+      hits.some((h) => h.rule === "browser-live-bundle-count-pin"),
+      `Expected browser-live-bundle-count-pin, got: ${JSON.stringify(hits)}`
+    );
+  });
+
+  test("flags zero-disk-read browser suite pinning Stripe cent totals or gift-set picker counts", () => {
+    const sample = `
+      const { startStaticServer } = require("./serve.js");
+      const server = await startStaticServer({ root: ROOT });
+      await page.goto(base + "/shop.html");
+      const pride = cards.find((c) => c.id === "pride-set");
+      check("2 pickers", pride.selects.length === 2);
+      assert.strictEqual(initial.created[0].amount, 3000);
+      assert.strictEqual(u.amount === 2400, true);
+    `;
+    assert.strictEqual(detectLiveDataReads(sample).size, 0, "Synthetic suite has zero disk reads");
+    const hits = checkTestSourceForLiveSnapshotPins(sample, "synthetic-checkout.browser.test.js");
+    assert(
+      hits.some((h) => h.rule === "browser-live-bundle-id-pin"),
+      `Expected browser-live-bundle-id-pin, got: ${JSON.stringify(hits)}`
+    );
+    assert(
+      hits.some((h) => h.rule === "browser-live-bundle-count-pin"),
+      `Expected browser-live-bundle-count-pin, got: ${JSON.stringify(hits)}`
+    );
+    assert(
+      hits.some((h) => h.rule === "browser-live-price-literal-pin"),
+      `Expected browser-live-price-literal-pin for Stripe cent totals, got: ${JSON.stringify(hits)}`
+    );
+  });
+
+  test("allows fixture-backed browser suites with fixed prices, totals, and bundle counts", () => {
+    const fixtureServerSample = `
+      const { createStaticServer } = require("./serve.js");
+      const server = createStaticServer(tmpDir);
+      await page.goto(base + "/products/frankincense-salve.html");
+      assert.strictEqual(initial.created[0].amount, 3000);
+      check("3 bundles", pdpState.cards.length === 3);
+    `;
+    const fixtureMockSample = `
+      const { createStaticServer } = require("./serve.js");
+      const fixtureProducts = fs.readFileSync(path.join(ROOT, "scripts/fixtures/catalog/products.json"), "utf8");
+      const server = createStaticServer(ROOT);
+      await page.goto(base + "/shop.html");
+      const pride = cards.find((c) => c.id === "pride-set");
+      check("2 pickers", pride.selects.length === 2);
+    `;
+    for (const [label, sample] of [
+      ["temp-dir server", fixtureServerSample],
+      ["fixture-catalog mock", fixtureMockSample]
+    ]) {
+      const hits = checkTestSourceForLiveSnapshotPins(
+        sample,
+        "synthetic-fixture-backed.browser.test.js"
+      );
+      assert.strictEqual(
+        hits.length,
+        0,
+        `Fixture-backed browser suite (${label}) must produce 0 violations, got: ${JSON.stringify(hits)}`
+      );
+    }
+  });
+
   console.log(
     "\n=== 2. Repository scan across all non-browser unit suites, FIXED_GATES, and all browser suites ==="
   );
@@ -1113,13 +1365,38 @@ if (require.main === module) {
 
   const allViolations = [];
   const unlistedBrowserLiveReads = [];
+  const staleLegacyBaselineEntries = [];
   for (const file of scanFiles) {
     const src = fs.readFileSync(path.join(SCRIPTS_DIR, file), "utf8");
     const stripped = stripJsComments(src);
     const reads = detectLiveDataReads(stripped);
-    const precomputed = { stripped, reads };
+    const browserLiveMarkers = detectLiveBrowserRouteConsumers(stripped, file);
+    const precomputed = { stripped, reads, browserLiveMarkers };
     const hits = checkTestSourceForLiveSnapshotPins(src, file, precomputed);
-    if (hits.length > 0) {
+    const legacyLimits = Object.hasOwn(LEGACY_BROWSER_SNAPSHOT_PIN_ALLOWLIST, file)
+      ? LEGACY_BROWSER_SNAPSHOT_PIN_ALLOWLIST[file]
+      : null;
+    if (legacyLimits) {
+      const hitsByRule = new Map();
+      for (const hit of hits) {
+        if (!hitsByRule.has(hit.rule)) hitsByRule.set(hit.rule, []);
+        hitsByRule.get(hit.rule).push(hit);
+      }
+      for (const [ruleId, ruleHits] of hitsByRule.entries()) {
+        const allowedMax = Object.hasOwn(legacyLimits, ruleId) ? legacyLimits[ruleId] : 0;
+        if (ruleHits.length > allowedMax) {
+          allViolations.push(...ruleHits.slice(allowedMax));
+        }
+      }
+      for (const [ruleId, allowedMax] of Object.entries(legacyLimits)) {
+        const actual = hitsByRule.has(ruleId) ? hitsByRule.get(ruleId).length : 0;
+        if (actual < allowedMax) {
+          staleLegacyBaselineEntries.push(
+            `scripts/${file} [${ruleId}]: baseline=${allowedMax}, actual=${actual}`
+          );
+        }
+      }
+    } else if (hits.length > 0) {
       allViolations.push(...hits);
     }
     const allowlistHit = checkBrowserLiveReadAllowlist(
@@ -1132,6 +1409,20 @@ if (require.main === module) {
       unlistedBrowserLiveReads.push(allowlistHit);
     }
   }
+
+  test("LEGACY_BROWSER_SNAPSHOT_PIN_ALLOWLIST has no stale or over-provisioned entries", () => {
+    for (const suite of Object.keys(LEGACY_BROWSER_SNAPSHOT_PIN_ALLOWLIST)) {
+      assert.ok(
+        fs.existsSync(path.join(SCRIPTS_DIR, suite)),
+        `Legacy baseline suite scripts/${suite} does not exist on disk`
+      );
+    }
+    if (staleLegacyBaselineEntries.length > 0) {
+      assert.fail(
+        `Update LEGACY_BROWSER_SNAPSHOT_PIN_ALLOWLIST to tighten/remove cleaned-up entries:\n  - ${staleLegacyBaselineEntries.join("\n  - ")}`
+      );
+    }
+  });
 
   test(`all ${browserTestFiles.length} browser suites reading live data are explicitly allowlisted`, () => {
     if (unlistedBrowserLiveReads.length > 0) {
@@ -1176,5 +1467,6 @@ module.exports = {
   checkBrowserLiveReadAllowlist,
   checkSearchFixtureParity,
   checkTestSourceForLiveSnapshotPins,
+  detectLiveBrowserRouteConsumers,
   detectLiveDataReads
 };

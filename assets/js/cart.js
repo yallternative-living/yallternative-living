@@ -1778,6 +1778,7 @@
       subtotal: sub,
       physicalSubtotal: physSub,
       giftWrapCost: giftWrapCost,
+      goodsSubtotal: goodsCents / 100,
       shippingCost: shippingCost,
       gcDiscount: gcDiscount,
       gcShares: gcShares,
@@ -2559,8 +2560,7 @@
     promoCartSig = cartSignature(state.items);
     save();
     render();
-    var t = cartTotals();
-    var off = money(promoDiscountFor(normalized, t.subtotal + (t.giftWrapCost || 0)));
+    var off = money(promoDiscountFor(normalized, cartTotals().goodsSubtotal));
     announce(
       tr(
         "tpl.promoApplied",
@@ -2999,6 +2999,7 @@
       state,
       siteConf,
       subtotal,
+      promoGoodsSubtotal: () => cartTotals().goodsSubtotal,
       promoGiftCardPurchaseNotice,
       tr,
       save,

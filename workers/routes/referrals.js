@@ -25,7 +25,7 @@
 import { bearerToken, clientIp, json, readJson, resolveSiteOrigin } from "./http.js";
 import { checkRateLimit } from "../state/rate-limit.js";
 import { ensureSchema } from "../state/migrations.js";
-import { openSubject, verifyToken } from "../state/magic-link.js";
+import { openSubject, openText, verifyToken } from "../state/magic-link.js";
 import { loadSiteSettings } from "../state/site-data.js";
 import { emailForHash } from "../state/orders.js";
 import {
@@ -69,6 +69,7 @@ export const REFERRAL_FRIEND_MAX_REDEMPTIONS = 25;
 export const REFERRAL_REWARD_DAYS = 30;
 
 const ORDERS_SESSION_PURPOSE = "orders-session";
+const ORDERS_SESSION_EMAIL_DOMAIN = "orders-session-email";
 
 export function buildReferralShareUrl(siteOrigin, code) {
   const origin = resolveSiteOrigin(siteOrigin);
@@ -278,6 +279,16 @@ export async function handleReferralIssue(request, env, origin, ctx) {
     if (!emailHash) return json({ error: "Unauthorized" }, 403, origin, env);
     await ensureSchema(env.STATE_DB);
     email = (await emailForHash(env.STATE_DB, emailHash)) || "";
+    if (!email && check.scope) {
+      const unsealed = await openText(
+        config.signingSecret,
+        check.scope,
+        ORDERS_SESSION_EMAIL_DOMAIN
+      );
+      if (unsealed && (await hashEmail(unsealed)) === emailHash) {
+        email = unsealed;
+      }
+    }
     if (!email) return json({ error: "not_found" }, 404, origin, env);
   } else {
     const body = await readJson(request, "Please provide a session ID.");
