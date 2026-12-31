@@ -96,7 +96,7 @@ jobs:
       # Exit codes 0 and 1 are normal review outcomes; exit code 2 (or any other
       # unexpected status) or a missing summary fails this step so real CLI or
       # runtime errors surface instead of silently reporting zero findings.
-      # Netlify does not wait on this workflow, so a red run here never blocks deploys.
+      # Cloudflare deploys (deploy.yml / cms-publish.yml) do not wait on this workflow, so a red run here never blocks deploys.
       - name: Read what changed and review it
         id: review
         env:
