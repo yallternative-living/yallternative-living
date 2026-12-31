@@ -7298,6 +7298,177 @@
         "Email wholesale@<wbr>yallternativeliving.com"
       ],
       "note": "shop.html wholesale CTA button splits email with <wbr> and uses data-i18n"
+    },
+    {
+      "key": "orders.waitlistsAria",
+      "text": "Back-in-stock & workshop waitlists",
+      "source": "assets/js/orders-waitlists.js",
+      "verify": [
+        "orders.waitlistsAria"
+      ],
+      "note": "orders portal waitlists card 2026-12-30"
+    },
+    {
+      "key": "orders.waitlistsEyebrow",
+      "text": "Waitlists",
+      "source": "assets/js/orders-waitlists.js",
+      "verify": [
+        "orders.waitlistsEyebrow"
+      ],
+      "note": "orders portal waitlists card 2026-12-30"
+    },
+    {
+      "key": "orders.waitlistsHeading",
+      "text": "Back-in-stock & workshop waitlists",
+      "source": "assets/js/orders-waitlists.js",
+      "verify": [
+        "orders.waitlistsHeading"
+      ],
+      "note": "orders portal waitlists card 2026-12-30"
+    },
+    {
+      "key": "orders.waitlistsIntro",
+      "text": "We will email you once when a sold-out batch or workshop seat opens up. Remove any item anytime.",
+      "source": "assets/js/orders-waitlists.js",
+      "verify": [
+        "orders.waitlistsIntro"
+      ],
+      "note": "orders portal waitlists card 2026-12-30"
+    },
+    {
+      "key": "orders.waitlistSeatsOpen",
+      "text": "Seats open",
+      "source": "assets/js/orders-waitlists.js",
+      "verify": [
+        "orders.waitlistSeatsOpen"
+      ],
+      "note": "orders portal waitlists card 2026-12-30"
+    },
+    {
+      "key": "orders.waitlistBackInStock",
+      "text": "Back in stock",
+      "source": "assets/js/orders-waitlists.js",
+      "verify": [
+        "orders.waitlistBackInStock"
+      ],
+      "note": "orders portal waitlists card 2026-12-30"
+    },
+    {
+      "key": "orders.waitlistWaiting",
+      "text": "Waiting",
+      "source": "assets/js/orders-waitlists.js",
+      "verify": [
+        "orders.waitlistWaiting"
+      ],
+      "note": "orders portal waitlists card 2026-12-30"
+    },
+    {
+      "key": "orders.waitlistKindWorkshop",
+      "text": "Workshop",
+      "source": "assets/js/orders-waitlists.js",
+      "verify": [
+        "orders.waitlistKindWorkshop"
+      ],
+      "note": "orders portal waitlists card 2026-12-30"
+    },
+    {
+      "key": "orders.waitlistKindProduct",
+      "text": "Product",
+      "source": "assets/js/orders-waitlists.js",
+      "verify": [
+        "orders.waitlistKindProduct"
+      ],
+      "note": "orders portal waitlists card 2026-12-30"
+    },
+    {
+      "key": "orders.waitlistJoined",
+      "text": "Joined {date}",
+      "source": "assets/js/orders-waitlists.js",
+      "verify": [
+        "orders.waitlistJoined"
+      ],
+      "note": "orders portal waitlists card 2026-12-30"
+    },
+    {
+      "key": "orders.waitlistAddToCart",
+      "text": "Add to cart",
+      "source": "assets/js/orders-waitlists.js",
+      "verify": [
+        "orders.waitlistAddToCart"
+      ],
+      "note": "orders portal waitlists card 2026-12-30"
+    },
+    {
+      "key": "orders.waitlistAddedToCart",
+      "text": "Added to cart",
+      "source": "assets/js/orders-waitlists.js",
+      "verify": [
+        "orders.waitlistAddedToCart"
+      ],
+      "note": "orders portal waitlists card 2026-12-30"
+    },
+    {
+      "key": "orders.waitlistAddedStatus",
+      "text": "{name} added to your cart.",
+      "source": "assets/js/orders-waitlists.js",
+      "verify": [
+        "orders.waitlistAddedStatus"
+      ],
+      "note": "orders portal waitlists card 2026-12-30"
+    },
+    {
+      "key": "orders.waitlistViewWorkshop",
+      "text": "View workshop",
+      "source": "assets/js/orders-waitlists.js",
+      "verify": [
+        "orders.waitlistViewWorkshop"
+      ],
+      "note": "orders portal waitlists card 2026-12-30"
+    },
+    {
+      "key": "orders.waitlistRemoveBtn",
+      "text": "Remove alert",
+      "source": "assets/js/orders-waitlists.js",
+      "verify": [
+        "orders.waitlistRemoveBtn"
+      ],
+      "note": "orders portal waitlists card 2026-12-30"
+    },
+    {
+      "key": "orders.waitlistSessionExpired",
+      "text": "Your orders session expired. Request a fresh link to update your waitlists.",
+      "source": "assets/js/orders-waitlists.js",
+      "verify": [
+        "orders.waitlistSessionExpired"
+      ],
+      "note": "orders portal waitlists card 2026-12-30"
+    },
+    {
+      "key": "orders.waitlistRemoving",
+      "text": "Removing alert…",
+      "source": "assets/js/orders-waitlists.js",
+      "verify": [
+        "orders.waitlistRemoving"
+      ],
+      "note": "orders portal waitlists card 2026-12-30"
+    },
+    {
+      "key": "orders.waitlistRemoveError",
+      "text": "Could not remove this alert right now.",
+      "source": "assets/js/orders-waitlists.js",
+      "verify": [
+        "orders.waitlistRemoveError"
+      ],
+      "note": "orders portal waitlists card 2026-12-30"
+    },
+    {
+      "key": "orders.waitlistRemovedStatus",
+      "text": "Removed alert for {name}.",
+      "source": "assets/js/orders-waitlists.js",
+      "verify": [
+        "orders.waitlistRemovedStatus"
+      ],
+      "note": "orders portal waitlists card 2026-12-30"
     }
   ]
 }

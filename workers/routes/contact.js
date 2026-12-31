@@ -140,6 +140,7 @@ export function buildNotificationEmail(
     name,
     email,
     product,
+    variant = "",
     rating,
     message,
     photoCount = 0,
@@ -173,6 +174,7 @@ export function buildNotificationEmail(
     ...(kind === "review"
       ? [
           ["Product", product || "General / whole shop", false],
+          ["Variant", variant, false],
           ["Rating", ratingDisplay, false],
           ...(photoCount > 0
             ? [
@@ -395,6 +397,7 @@ async function handleSubmission(kind, request, env, origin) {
     true
   );
   const product = pickField(data, ["product", "productName", "productId"], MAX_PRODUCT);
+  const variant = kind === "review" ? pickField(data, ["variant"], 100) : "";
   const rating = pickField(data, ["rating"], 20);
   const topic = kind === "contact" ? normalizeContactTopic(pickField(data, ["topic"], 40)) : "";
   const organization = kind === "contact" ? pickField(data, ["organization"], 200) : "";
@@ -519,6 +522,7 @@ async function handleSubmission(kind, request, env, origin) {
     name,
     email,
     product,
+    variant,
     rating,
     message,
     photoCount: attachments.length,

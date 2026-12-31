@@ -39,11 +39,17 @@ export const WORKSHOP_REMINDER = "workshop-reminder";
 
 /**
  * Builds the deterministic idempotency id for a `(session_id, workshop_id)`
- * workshop reminder pair.
+ * workshop reminder pair, optionally scoped to a hashed guest recipient key
+ * so multi-seat guests each get an independent zero-PII send key.
  */
-export function workshopReminderSendId(sessionId, workshopId) {
+export function workshopReminderSendId(sessionId, workshopId, recipientKey = "") {
   const sid = String(sessionId || "").trim();
-  const maxWidLen = Math.max(1, 254 - sid.length);
+  const rkey = String(recipientKey || "")
+    .trim()
+    .replace(/[^A-Za-z0-9_-]+/g, "")
+    .slice(0, 32);
+  const suffix = rkey ? `:${rkey}` : "";
+  const maxWidLen = Math.max(1, 254 - sid.length - suffix.length);
   const wid = String(workshopId || "")
     .trim()
     .replace(/[^A-Za-z0-9_-]+/g, "-")
@@ -52,7 +58,7 @@ export function workshopReminderSendId(sessionId, workshopId) {
   if (!sid || !wid) {
     throw new TypeError("order-emails: sessionId and workshopId are required.");
   }
-  return `${sid}:${wid}`;
+  return `${sid}:${wid}${suffix}`;
 }
 
 function recordKey(kind, id) {
