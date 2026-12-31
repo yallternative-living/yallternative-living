@@ -239,25 +239,13 @@ export async function runWorkshopReminders(env, ctx, now = Date.now()) {
       () =>
         db
           .prepare(
-            `SELECT o.session_id, o.email_hash, o.line_items_json
-               FROM orders o
-              WHERE (
-                  (o.delivery = 'workshop' AND LOWER(o.status) IN ('processing', 'paid'))
-                  OR (
-                    o.line_items_json LIKE '%ticket-%'
-                    AND LOWER(o.status) IN ('processing', 'paid', 'shipped')
-                  )
-                )
-                AND NOT EXISTS (
-                  SELECT 1
-                    FROM order_change_requests ocr
-                   WHERE ocr.session_id = o.session_id
-                     AND (
-                       (ocr.request_type = 'cancel_order' AND LOWER(ocr.status) != 'rejected')
-                       OR (ocr.request_type = 'transfer_seat' AND LOWER(ocr.status) IN ('resolved', 'completed'))
-                     )
-                )
-              ORDER BY o.created ASC, o.session_id ASC`
+            "SELECT o.session_id, o.email_hash, o.line_items_json FROM orders o WHERE ( (o.delivery = " +
+              "'workshop' AND LOWER(o.status) IN ('processing', 'paid')) OR ( o.line_items_json LIKE " +
+              "'%ticket-%' AND LOWER(o.status) IN ('processing', 'paid', 'shipped') ) ) AND NOT EXISTS ( " +
+              "SELECT 1 FROM order_change_requests ocr WHERE ocr.session_id = o.session_id AND ( " +
+              "(ocr.request_type = 'cancel_order' AND LOWER(ocr.status) != 'rejected') OR " +
+              "(ocr.request_type = 'transfer_seat' AND LOWER(ocr.status) IN ('resolved', 'completed')) ) " +
+              ") ORDER BY o.created ASC, o.session_id ASC"
           )
           .all(),
       { label: "workshop-reminders:select-orders" }

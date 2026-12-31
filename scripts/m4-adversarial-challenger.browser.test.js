@@ -25,44 +25,10 @@ const playwright = require("playwright");
 
 const ROOT = path.resolve(__dirname, "..");
 
-const { createMockElement, createMockStorage } = require("./lib/mock-dom.js");
+const { installMockDomGlobals } = require("./lib/mock-dom.js");
 
 // Setup mock DOM environment before importing main.js
-const mockLocalStorage = createMockStorage();
-
-const mockDocument = {
-  documentElement: createMockElement("html"),
-  getElementById: () => null,
-  querySelector: () => null,
-  querySelectorAll: () => [],
-  createElement: (tag) => createMockElement(tag),
-  body: createMockElement("body"),
-  addEventListener: () => {}
-};
-
-const mockWindow = {
-  document: mockDocument,
-  localStorage: mockLocalStorage,
-  matchMedia: () => ({
-    matches: false,
-    addEventListener: () => {},
-    removeEventListener: () => {}
-  }),
-  location: {
-    href: "https://yallternativeliving.com/journal.html",
-    hash: "",
-    search: "",
-    pathname: "/journal.html",
-    hostname: "yallternativeliving.com",
-    origin: "https://yallternativeliving.com"
-  },
-  addEventListener: () => {}
-};
-
-global.window = mockWindow;
-global.document = mockDocument;
-global.localStorage = mockLocalStorage;
-global.navigator = { userAgent: "node" };
+installMockDomGlobals({ pathname: "/journal.html" });
 
 const mainScript = require("../assets/js/main.js");
 

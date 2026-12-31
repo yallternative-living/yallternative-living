@@ -20,8 +20,8 @@ export async function getReferralCodeByCanonical(db, canonicalEmail) {
   if (!db || !canonicalEmail) return null;
   const row = await db
     .prepare(
-      `SELECT canonical_email, email, email_hash, code, promo_id, created_at
-       FROM referral_codes WHERE canonical_email = ? LIMIT 1`
+      "SELECT canonical_email, email, email_hash, code, promo_id, created_at FROM referral_codes " +
+        "WHERE canonical_email = ? LIMIT 1"
     )
     .bind(canonicalEmail)
     .first();
@@ -39,8 +39,8 @@ export async function getReferralCodeByPromoId(db, promoId) {
   if (!db || !promoId) return null;
   const row = await db
     .prepare(
-      `SELECT canonical_email, email, email_hash, code, promo_id, created_at
-       FROM referral_codes WHERE promo_id = ? LIMIT 1`
+      "SELECT canonical_email, email, email_hash, code, promo_id, created_at FROM referral_codes " +
+        "WHERE promo_id = ? LIMIT 1"
     )
     .bind(String(promoId).trim())
     .first();
@@ -58,9 +58,8 @@ export async function getReferralCodeByPromoId(db, promoId) {
 export async function saveReferralCode(db, record, now = Date.now()) {
   const res = await db
     .prepare(
-      `INSERT OR IGNORE INTO referral_codes
-         (canonical_email, email, email_hash, code, promo_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?)`
+      "INSERT OR IGNORE INTO referral_codes (canonical_email, email, email_hash, code, promo_id, " +
+        "created_at) VALUES (?, ?, ?, ?, ?, ?)"
     )
     .bind(record.canonicalEmail, record.email, record.emailHash, record.code, record.promoId, now)
     .run();
@@ -78,11 +77,10 @@ export async function getReferralAttribution(db, sessionId) {
   if (!db || !sessionId) return null;
   const row = await db
     .prepare(
-      `SELECT referred_session_id, referrer_canonical, referrer_email_hash,
-              referred_canonical_hash, friend_code, friend_promo_id,
-              reward_promo_id, reward_code, reward_email_id, reward_expires_at,
-              status, created_at, updated_at
-       FROM referral_attributions WHERE referred_session_id = ? LIMIT 1`
+      "SELECT referred_session_id, referrer_canonical, referrer_email_hash, " +
+        "referred_canonical_hash, friend_code, friend_promo_id, reward_promo_id, reward_code, " +
+        "reward_email_id, reward_expires_at, status, created_at, updated_at FROM " +
+        "referral_attributions WHERE referred_session_id = ? LIMIT 1"
     )
     .bind(String(sessionId).trim())
     .first();
@@ -101,8 +99,8 @@ export async function hasReferredCanonical(db, referredCanonicalHash) {
   if (!db || !referredCanonicalHash) return false;
   const row = await db
     .prepare(
-      `SELECT 1 FROM referral_attributions
-       WHERE referred_canonical_hash = ? AND status != 'revoked' LIMIT 1`
+      "SELECT 1 FROM referral_attributions WHERE referred_canonical_hash = ? AND status != " +
+        "'revoked' LIMIT 1"
     )
     .bind(referredCanonicalHash)
     .first();
@@ -120,12 +118,10 @@ export async function hasReferredCanonical(db, referredCanonicalHash) {
 export async function saveReferralAttribution(db, record, now = Date.now()) {
   const res = await db
     .prepare(
-      `INSERT OR IGNORE INTO referral_attributions
-         (referred_session_id, referrer_canonical, referrer_email_hash,
-          referred_canonical_hash, friend_code, friend_promo_id,
-          reward_promo_id, reward_code, reward_email_id, reward_expires_at,
-          status, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      "INSERT OR IGNORE INTO referral_attributions (referred_session_id, referrer_canonical, " +
+        "referrer_email_hash, referred_canonical_hash, friend_code, friend_promo_id, " +
+        "reward_promo_id, reward_code, reward_email_id, reward_expires_at, status, created_at, " +
+        "updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     )
     .bind(
       record.referredSessionId,
@@ -217,9 +213,8 @@ export async function markReferralAttributionRevoked(
   const status = nextStatus === "revoked_redeemed" ? "revoked_redeemed" : "revoked";
   const res = await db
     .prepare(
-      `UPDATE referral_attributions
-       SET status = ?, updated_at = ?
-       WHERE referred_session_id = ? AND status NOT IN ('revoked', 'revoked_redeemed')`
+      "UPDATE referral_attributions SET status = ?, updated_at = ? WHERE referred_session_id = ? " +
+        "AND status NOT IN ('revoked', 'revoked_redeemed')"
     )
     .bind(status, now, String(sessionId).trim())
     .run();
@@ -239,8 +234,8 @@ export async function getReferralStats(db, referrerCanonical) {
   }
   const rows = await db
     .prepare(
-      `SELECT status FROM referral_attributions
-       WHERE referrer_canonical = ? AND status NOT IN ('revoked', 'revoked_redeemed')`
+      "SELECT status FROM referral_attributions WHERE referrer_canonical = ? AND status NOT IN " +
+        "('revoked', 'revoked_redeemed')"
     )
     .bind(referrerCanonical)
     .all();
@@ -279,18 +274,11 @@ export async function listActiveReferralRewards(
   const fallbackTtlMs = 30 * 86400 * 1000;
   const rows = await db
     .prepare(
-      `SELECT reward_code, reward_promo_id, reward_expires_at, created_at
-       FROM referral_attributions
-       WHERE referrer_canonical = ?
-         AND status = 'rewarded'
-         AND reward_code IS NOT NULL
-         AND reward_code != ''
-         AND (
-           (reward_expires_at IS NOT NULL AND reward_expires_at > ?)
-           OR (reward_expires_at IS NULL AND created_at + ? > ?)
-         )
-       ORDER BY created_at DESC
-       LIMIT ?`
+      "SELECT reward_code, reward_promo_id, reward_expires_at, created_at FROM " +
+        "referral_attributions WHERE referrer_canonical = ? AND status = 'rewarded' AND reward_code " +
+        "IS NOT NULL AND reward_code != '' AND ( (reward_expires_at IS NOT NULL AND " +
+        "reward_expires_at > ?) OR (reward_expires_at IS NULL AND created_at + ? > ?) ) ORDER BY " +
+        "created_at DESC LIMIT ?"
     )
     .bind(referrerCanonical, nowSec, fallbackTtlMs, now, cap)
     .all();
@@ -319,9 +307,8 @@ export async function markReferralRewardRedeemed(db, rewardPromoId, now = Date.n
   if (!db || !pid) return { redeemed: false };
   const res = await db
     .prepare(
-      `UPDATE referral_attributions
-       SET status = 'redeemed', updated_at = ?
-       WHERE reward_promo_id = ? AND status = 'rewarded'`
+      "UPDATE referral_attributions SET status = 'redeemed', updated_at = ? WHERE reward_promo_id " +
+        "= ? AND status = 'rewarded'"
     )
     .bind(now, pid)
     .run();
@@ -342,10 +329,8 @@ export async function getReferralAttributionByRewardPromoId(db, rewardPromoId) {
   if (!db || !pid) return null;
   const row = await db
     .prepare(
-      `SELECT referred_session_id, status, reward_expires_at
-       FROM referral_attributions
-       WHERE reward_promo_id = ?
-       LIMIT 1`
+      "SELECT referred_session_id, status, reward_expires_at FROM referral_attributions WHERE " +
+        "reward_promo_id = ? LIMIT 1"
     )
     .bind(pid)
     .first();

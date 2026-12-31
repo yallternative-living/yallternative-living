@@ -491,7 +491,8 @@ async function run() {
       global.fetch = () => fetchResponder();
       global.window = {
         location: { origin: "https://yallternativeliving.com" },
-        YL_UTILS: {
+        YL_UTILS: {},
+        YL_CHECKOUT_UTILS: {
           loadStripeJs: () =>
             Promise.resolve(() => ({
               elements: () => ({

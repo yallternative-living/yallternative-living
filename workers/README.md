@@ -1204,7 +1204,7 @@ That URL routes directly to `yallternative-checkout` via the Cloudflare Worker
 Route `yallternativeliving.com/api/*` (declared in `workers/wrangler.toml`,
 with `workers_dev = false` in production). Cloudflare passes the raw request
 body through unchanged so Stripe's webhook signature verifies over the exact
-bytes. (`routeOf()` in `workers/checkout.js` still accepts unprefixed paths like
+bytes. (`routeOf()` in `workers/checkout-internals.js` still accepts unprefixed paths like
 `/stripe-webhook` for backwards compatibility with older direct calls and unit
 tests.)
 

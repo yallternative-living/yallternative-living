@@ -32,6 +32,7 @@ const FIXTURE_CONTENT = JSON.parse(
 const UTILS_SRC = fs.readFileSync(path.join(ROOT, "assets/js/storefront-utils.js"), "utf8");
 const CART_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart.js"), "utf8");
 const CART_CHECKOUT_SRC = fs.readFileSync(path.join(ROOT, "assets/js/cart-checkout.js"), "utf8");
+const CHECKOUT_UTILS_SRC = fs.readFileSync(path.join(ROOT, "assets/js/checkout-utils.js"), "utf8");
 const MAIN_SRC = fs.readFileSync(path.join(ROOT, "assets/js/main.js"), "utf8");
 
 let passed = 0;
@@ -526,6 +527,11 @@ async function run() {
           scriptEl.dispatchEvent("load");
           return;
         }
+        if (scriptEl.src.includes("checkout-utils.js")) {
+          vm.runInContext(CHECKOUT_UTILS_SRC, ctx, { filename: "checkout-utils.js" });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
         if (scriptEl.src.includes("buy-now.js")) {
           ctx.YL_BUY_NOW = {
             run: () => {
@@ -579,6 +585,11 @@ async function run() {
       onScriptAppend(scriptEl, ctx) {
         if (scriptEl.src.includes("cart-checkout.js")) {
           vm.runInContext(CART_CHECKOUT_SRC, ctx, { filename: "cart-checkout.js" });
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("checkout-utils.js")) {
+          vm.runInContext(CHECKOUT_UTILS_SRC, ctx, { filename: "checkout-utils.js" });
           scriptEl.dispatchEvent("load");
           return;
         }
@@ -640,6 +651,11 @@ async function run() {
               getFootEl: () => null
             })
           };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("modules/a11y-drawer.js")) {
+          ctx.YL_A11yDrawer = {};
           scriptEl.dispatchEvent("load");
           return;
         }
@@ -707,6 +723,11 @@ async function run() {
               getFootEl: () => null
             })
           };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("modules/a11y-drawer.js")) {
+          ctx.YL_A11yDrawer = {};
           scriptEl.dispatchEvent("load");
           return;
         }
@@ -927,6 +948,125 @@ async function run() {
 
       assert.strictEqual(searchAttempts, 2);
       assert.strictEqual(modalOpened, true, "global search modal must open on retry");
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  await test("loadCartDrawer fails visibly instead of binding a broken drawer when modules/a11y-drawer.js fails, then retries cleanly", async () => {
+    let a11yAttempts = 0;
+    let createCalls = 0;
+    let drawerOpened = false;
+    const env = createBrowserSandbox({
+      onScriptAppend(scriptEl, ctx) {
+        if (scriptEl.src.includes("cart-drawer.js")) {
+          ctx.YL_CART_DRAWER = {
+            create: () => {
+              createCalls++;
+              return {
+                openDrawer: () => {
+                  drawerOpened = true;
+                },
+                closeDrawer: () => {
+                  drawerOpened = false;
+                },
+                isOpen: () => drawerOpened,
+                render: () => {},
+                getFootEl: () => null
+              };
+            },
+            generateShareCartUrl: (items) =>
+              items.length ? "https://yallternativeliving.com/shop.html?cart=ok" : ""
+          };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("modules/a11y-drawer.js")) {
+          a11yAttempts++;
+          if (a11yAttempts === 1) {
+            scriptEl.dispatchEvent("error");
+            return;
+          }
+          ctx.YL_A11yDrawer = {};
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("cart-milestones.js")) {
+          ctx.YL_CART_MILESTONES = {
+            getShippingMilestones: () => [{ threshold: 40, reward: "Free Shipping", icon: "truck" }]
+          };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("event-clock.js")) {
+          ctx.YL_EVENT_CLOCK = { eventIsOver: () => false };
+          ctx.YL_EVENT_OVER = ctx.YL_EVENT_CLOCK.eventIsOver;
+          scriptEl.dispatchEvent("load");
+        }
+      }
+    });
+
+    try {
+      vm.runInContext(CART_SRC, env.ctx, { filename: "cart.js" });
+
+      env.window.YLCart.open();
+      await flushMicrotasks();
+
+      const alertEl = env.document.getElementById("yl-lazy-load-alert");
+      assert.ok(alertEl, "showCartLoadError must render when modules/a11y-drawer.js fails");
+      assert.strictEqual(createCalls, 0, "drawer must not be bound without modules/a11y-drawer.js");
+      assert.strictEqual(drawerOpened, false);
+
+      env.window.YLCart.open();
+      await flushMicrotasks();
+
+      assert.strictEqual(a11yAttempts, 2, "modules/a11y-drawer.js must be retried cleanly");
+      assert.strictEqual(createCalls, 1, "drawer binds once modules/a11y-drawer.js loads");
+      assert.strictEqual(drawerOpened, true, "drawer opens on retry");
+    } finally {
+      env.cleanup();
+    }
+  });
+
+  await test("checkout() surfaces error instead of proceeding without checkout-utils.js", async () => {
+    let settled = false;
+    let shownError = "";
+    let checkoutAttempts = 0;
+    const env = createBrowserSandbox({
+      onScriptAppend(scriptEl) {
+        if (scriptEl.src.includes("checkout-utils.js")) {
+          checkoutAttempts++;
+          scriptEl.dispatchEvent("error");
+        }
+      }
+    });
+
+    try {
+      vm.runInContext(CART_CHECKOUT_SRC, env.ctx, { filename: "cart-checkout.js" });
+
+      env.window.YL_CART_CHECKOUT.checkout({
+        state: { items: [{ id: item.id, qty: 1 }], isPickup: false },
+        isCheckoutBusy: () => false,
+        invalidGiftDeliver: () => null,
+        invalidGiftRecipient: () => null,
+        setCheckoutStarting: () => {},
+        clearRedirectGuard: () => {},
+        syncCheckoutButton: () => {},
+        clearCheckoutError: () => {},
+        settleCheckout: () => {
+          settled = true;
+        },
+        render: () => {},
+        showCheckoutError: (msg) => {
+          shownError = msg;
+        },
+        genericCheckoutError: () => "Checkout unavailable"
+      });
+      await flushMicrotasks();
+
+      assert.strictEqual(checkoutAttempts, 1, "checkout() must attempt loading checkout-utils.js");
+      assert.strictEqual(settled, true, "checkout() must settle on checkout-utils.js failure");
+      assert.strictEqual(shownError, "Checkout unavailable");
     } finally {
       env.cleanup();
     }

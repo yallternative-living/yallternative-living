@@ -709,45 +709,11 @@
     }
   };
 
-  /* Generate a shareable link that encodes the current cart state. */
-  var generateShareCartUrl = (items) => {
-    if (!items || !items.length) return "";
-    var compact = items
-      .map((it) => {
-        var parts = [it.id, it.qty];
-        /* Gift-set choices ride in the third field behind a "~" marker, as
-           "~productId=Label|productId=Label". Each half is percent-encoded so
-           a label containing a separator (or the marker itself) survives the
-           round trip -- parseSharedCartParam decodes and then re-validates
-           every pair against the catalog. */
-        var bundleChoices = normalizeBundleVariants(it.bundleVariants);
-        // A box names everything in it, picked scent or not.
-        if (bundleChoices || it.boxProductIds) {
-          parts.push(
-            "~" +
-              (it.boxProductIds || Object.keys(bundleChoices))
-                .map((pid) => {
-                  var label = (bundleChoices && bundleChoices[pid]) || "";
-                  return encodeURIComponent(pid) + "=" + encodeURIComponent(label);
-                })
-                .join("|")
-          );
-        } else if (it.variantLabel) {
-          parts.push(it.variantLabel);
-        }
-        return parts.join(":");
-      })
-      .join(",");
-    var origin = root.location?.origin || "";
-    return (origin ? origin : "") + "/shop.html?cart=" + encodeURIComponent(compact);
-  };
-
-  /* The ?cart= parser is in assets/js/shop-tools.js: a share link always
-     opens /shop.html (generateShareCartUrl), the one page that loads it.
-     Null on any other page. */
+  /* The ?cart= parser lives in assets/js/shared-cart.js (loaded on shop.html
+     and lazily when ?cart= is present). */
+  var sharedMod = () => root.YL_SHARED_CART || cjsReq("./shared-cart.js");
   var parseSharedCartParam = (cartStr, catalog) => {
-    var make =
-      root.YL_SHARED_CART || cjsReq("./shared-cart.js") || cjsReq("./shop-tools.js")?.sharedCart;
+    var make = sharedMod();
     return isFn(make)
       ? make({
           GIFT_CARD_ID,
@@ -982,7 +948,11 @@
       promoReasonClass,
       isFatalPromoReason,
       checkPromoCode,
-      generateShareCartUrl,
+      generateShareCartUrl: (items) =>
+        (root.YL_CART_DRAWER || cjsReq("./cart-drawer.js"))?.generateShareCartUrl?.(
+          items,
+          normalizeBundleVariants
+        ) || "",
       parseSharedCartParam,
       getWalletPoints,
       setWalletPoints,
@@ -1513,33 +1483,6 @@
     }
     if (!tok) render();
   };
-  var shareCart = () => {
-    var url = generateShareCartUrl(state.items);
-    /* Fired here, on the click, rather than in the clipboard .then below:
-       the link is produced either way -- when navigator.clipboard is
-       missing (any insecure context, some webviews) the fallback prompt()
-       shows the shopper the same URL to copy by hand. The item count only;
-       the share URL encodes the cart contents and is not reported. */
-    track("Cart Shared", { itemCount: totalCount(state.items) });
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard
-        .writeText(url)
-        .catch(() => {
-          prompt("Copy your cart share link:", url);
-        })
-        .then(() => {
-          state.shareCartNotice = "Link Copied to Clipboard!";
-          render();
-          announce("Cart share link copied to clipboard");
-          setTimeout(() => {
-            state.shareCartNotice = "";
-            render();
-          }, 3000);
-        });
-    } else {
-      prompt("Copy your cart share link:", url);
-    }
-  };
   var trackPromoRejected = (reason) => {
     track("Promo Code Rejected", { reason: promoReasonClass(reason) });
   };
@@ -1611,7 +1554,8 @@
     setExpressTotalDue: (val) => {
       if (lastExpressCtx) lastExpressCtx.totalDue = val;
     },
-    shareCart,
+    track,
+    totalCount,
     loadModule,
     getOrdersSessionToken,
     onLoyaltySession,
@@ -1624,15 +1568,17 @@
   var getDrawer = () => {
     if (drawerCtrl) return drawerCtrl;
     var mod = root.YL_CART_DRAWER || cjsReq("./cart-drawer.js");
-    return mod ? bindDrawer(mod) : null;
+    var da = root.YL_A11yDrawer || cjsReq("./modules/a11y-drawer.js");
+    return mod && da ? bindDrawer(mod) : null;
   };
   var loadCartDrawer = () => {
     var existing = getDrawer();
     if (existing) return Promise.resolve(existing);
     return Promise.all([
       loadModule("cart-drawer", "YL_CART_DRAWER"),
-      loadModule("cart-milestones", "YL_CART_MILESTONES").catch(() => {}),
-      loadModule("event-clock", "YL_EVENT_OVER").catch(() => {})
+      loadModule("modules/a11y-drawer", "YL_A11yDrawer"),
+      loadModule("cart-milestones", "YL_CART_MILESTONES").catch(() => null),
+      loadModule("event-clock", "YL_EVENT_OVER").catch(() => null)
     ]).then((mods) => bindDrawer(mods[0]));
   };
   var isDrawerOpen = () => !!(drawerCtrl && drawerCtrl.isOpen());
@@ -2154,57 +2100,44 @@
   };
 
   var CART_CSS_HREF = "/assets/css/cart.css";
-  var CART_CSS_MODS = {
-    "cart-checkout": 1,
-    "cart-drawer": 1,
-    "cart-milestones": 1,
-    "express-checkout": 1,
-    "buy-now": 1,
-    "loyalty-drawer": 1,
-    "promo-banner": 1,
-    "embedded-checkout": 1
-  };
   var cartCssLoad = null;
   var ensureCartCss = () => {
+    if (isFn(root.YL_ENSURE_CSS)) return root.YL_ENSURE_CSS(CART_CSS_HREF);
     if (cartCssLoad) return cartCssLoad;
-    if (typeof document === "undefined" || !document.head || !isFn(document.createElement)) {
-      return Promise.resolve();
-    }
+    var head = typeof document !== "undefined" && document.head;
+    if (!head || !isFn(document.createElement)) return Promise.resolve();
     var sel = 'link[rel="stylesheet"][href="' + CART_CSS_HREF + '"]';
-    var link = document.head.querySelector?.(sel) || document.querySelector?.(sel) || null;
-    if (link && (link.sheet || link.dataset?.ylLoaded === "true")) {
-      return (cartCssLoad = Promise.resolve());
-    }
+    var el = head.querySelector?.(sel) || document.querySelector?.(sel);
+    if (el && (el.sheet || el.dataset?.ylLoaded)) return (cartCssLoad = Promise.resolve());
     return (cartCssLoad = new Promise((resolve) => {
-      var done = () => {
-        if (link.dataset) link.dataset.ylLoaded = "true";
+      var done = (ok) => {
+        if (ok) {
+          if (el.dataset) el.dataset.ylLoaded = "true";
+        } else {
+          cartCssLoad = null;
+          el.parentNode?.removeChild?.(el);
+        }
         resolve();
       };
-      var fail = () => {
-        cartCssLoad = null;
-        link.parentNode?.removeChild?.(link);
-        resolve();
-      };
-      var created = !link;
-      if (created) {
-        link = document.createElement("link");
-        link.rel = "stylesheet";
-        link.href = CART_CSS_HREF;
-        link.setAttribute?.("rel", "stylesheet");
-        link.setAttribute?.("href", CART_CSS_HREF);
+      var isNew = !el;
+      if (isNew) {
+        el = document.createElement("link");
+        el.rel = "stylesheet";
+        el.href = CART_CSS_HREF;
       }
-      if (isFn(link.addEventListener)) {
-        link.addEventListener("load", done, { once: true });
-        link.addEventListener("error", fail, { once: true });
+      if (isFn(el.addEventListener)) {
+        el.addEventListener("load", () => done(true), { once: true });
+        el.addEventListener("error", () => done(false), { once: true });
+        if (isNew) head.appendChild(el);
       } else {
-        done();
+        if (isNew) head.appendChild(el);
+        done(true);
       }
-      if (created) document.head.appendChild(link);
     }));
   };
 
   var loadModule = (name, globalName) => {
-    var css = CART_CSS_MODS[name] ? ensureCartCss() : null;
+    var css = !/^(?:shared-cart|checkout-utils|modules\/)/.test(name) ? ensureCartCss() : null;
     var p = utils.loadModule(name, globalName);
     return css ? Promise.all([p, css]).then((r) => r[0]) : p;
   };
@@ -2216,7 +2149,6 @@
       siteConf,
       checkoutUrl: CHECKOUT_URL,
       render,
-      totalCount,
       promoCodeToSend,
       freeShipThreshold,
       promoReasonClass,
@@ -2639,106 +2571,36 @@
   }
 
   var restoreCartFromUrl = (searchStr) => {
-    var search = searchStr !== undefined ? searchStr : root.location?.search || "";
-    if (!search) return false;
-
-    var params = new URLSearchParams(search);
-    var isRecovery = params.get("recovery") === "1";
-    var isReplenish = params.get("replenish") === "1";
-    var isSystemCart = isRecovery || isReplenish;
-    var siteCfg = siteConf();
-    if (!isSystemCart && siteCfg.enableShareCart === false) return false;
-
-    var cartParam = params.get("cart");
-    if (!cartParam) return false;
-
-    var catalog = getCatalog();
-    var parsedItems = parseSharedCartParam(cartParam, catalog);
-    if (!parsedItems) {
-      var curPath = (root.location && root.location.pathname) || "";
-      if (curPath === "/shop.html" || curPath === "/shop") {
-        loadModule("shared-cart", "YL_SHARED_CART")
-          .then(() => root.YL_SHARED_CART && restoreCartFromUrl(searchStr))
-          .catch(() => {});
-        return false;
-      }
-      var qs = search.charAt(0) === "?" ? search : "?" + search;
-      root.location?.replace?.("/shop.html" + qs + ((root.location && root.location.hash) || ""));
-      return false;
-    }
-    var stripParams = () =>
-      stripQueryParams(
-        params,
-        ["cart"].concat(isRecovery ? ["recovery"] : [], isReplenish ? ["replenish"] : [])
-      );
-    /* The other half of "Cart Shared": that event says a basket was sent, this
-       one says somebody opened it. Without the pair, a shared cart looks like
-       a dead end in the funnel even when it is the shop's best channel.
-       Reported BEFORE the early return below, so a link whose products have
-       since been retired still shows up -- itemCount 0 is the signal that a
-       share link went stale, and it is the only thing sent. The basket itself
-       never leaves the browser: ?cart= is not on ANALYTICS_ALLOWED_PARAMS, so
-       the URL scrubber in main.js drops it from the page view too. */
-    track("Shared Cart Opened", { itemCount: parsedItems.length });
-    var lostDetails = isArr(parsedItems.lostDetails) ? parsedItems.lostDetails : [];
-    var lostCount = parsedItems.lost || 0;
-    var recovery = null;
-    if (lostCount) {
-      var h = isReplenish
-        ? tr(
-            "tpl.cartReplenishLost",
-            { count: lostCount },
-            "Items in this link we couldn't add (unavailable): " + lostCount + "."
+    var loc = root.location;
+    var search = searchStr !== undefined ? searchStr : loc?.search || "";
+    if (!isStr(search) || !search.includes("cart=")) return false;
+    var run = (m) =>
+      isFn(m?.restore)
+        ? m.restore(
+            search,
+            Object.assign(checkoutCtx(), {
+              parseSharedCartParam,
+              stripQueryParams,
+              tr,
+              openDrawer
+            })
           )
-        : tr(
-            "tpl.cartShareLost",
-            { count: lostCount },
-            "Items in this link we couldn't add (sold out, or a gift card): " + lostCount + "."
-          );
-      var recItems = lostDetails
-        .filter((d) => d?.name)
-        .map((d) => {
-          var prod = d.id && catalogEntry(d.id);
-          return {
-            l: d.requestedVariant ? d.name + " (" + d.requestedVariant + ")" : d.name,
-            u: prod ? "/products/" + encodeURIComponent(prod.id) + ".html" : ""
-          };
-        });
-      var names = recItems.map((x) => x.l).join(", ");
-      recovery = { h, i: recItems, s: names ? h + " " + names : h };
-    }
-    if (!parsedItems.length) {
-      if (isSystemCart) stripParams();
-      if (recovery) {
-        state.recoveryNotice = recovery;
-        openDrawer();
-        render();
-        announce(recovery.s);
-      }
+        : false;
+    var mod = sharedMod();
+    if (mod) return run(mod);
+    if (siteConf().enableShareCart === false && !/recovery=1|replenish=1/.test(search)) {
       return false;
     }
-
-    if (isSystemCart && state.items.length) {
-      var incomingKeys = new Set(parsedItems.map(lineKey));
-      state.items = state.items.filter((existing) => !incomingKeys.has(lineKey(existing)));
+    if (/^\/shop(\.html)?$/.test(loc?.pathname || "")) {
+      loadModule("shared-cart", "YL_SHARED_CART")
+        .then(run)
+        .catch(() => {});
+    } else {
+      loc?.replace?.(
+        "/shop.html" + (search[0] === "?" ? search : "?" + search) + (loc?.hash || "")
+      );
     }
-    parsedItems.forEach((item) => {
-      state.items = addToList(state.items, item);
-    });
-    save();
-    if (recovery) state.recoveryNotice = recovery;
-    stripParams();
-    openDrawer();
-    var n = parsedItems.length;
-    announce(
-      tr(
-        n === 1 ? "tpl.sharedCartLoadedOne" : "tpl.sharedCartLoadedOther",
-        { count: n },
-        "Shared cart loaded with " + n + " item" + (n === 1 ? "" : "s") + "!"
-      ) + (recovery ? " " + recovery.s : "")
-    );
-    applyPendingPromo();
-    return true;
+    return false;
   };
 
   var buyNow = (itemOrBtn, btnEl) => {
