@@ -3020,6 +3020,131 @@ async function runCartDrawerSuite(suiteName, runnerFn) {
   }
 }
 
+async function testWorkshopTicketLineGeometry(browser, base) {
+  const cases = [
+    { w: 1440, h: 900, thumbW: 60, gap: 14, label: "1440x900 desktop" },
+    { w: 768, h: 1024, thumbW: 60, gap: 14, label: "768x1024 tablet" },
+    { w: 390, h: 844, thumbW: 52, gap: 10, label: "390x844 mobile" },
+    { w: 320, h: 568, thumbW: 52, gap: 10, label: "320x568 narrow mobile" }
+  ];
+  for (const c of cases) {
+    const tag = `workshop ticket geometry (${c.label})`;
+    const context = await browser.createBrowserContext();
+    let page;
+    try {
+      page = await context.newPage();
+      await page.setViewport({
+        width: c.w,
+        height: c.h,
+        deviceScaleFactor: 1,
+        isMobile: c.w < 800,
+        hasTouch: c.w < 800
+      });
+      await page.evaluateOnNewDocument(() => {
+        try {
+          localStorage.clear();
+          sessionStorage.clear();
+        } catch {
+          /* ignore */
+        }
+      });
+      await page.setRequestInterception(true);
+      page.on("request", (req) => {
+        const url = req.url();
+        if (url.startsWith(base + "/api/")) {
+          req
+            .respond({
+              status: 200,
+              contentType: "application/json",
+              body: JSON.stringify({ stock: {} })
+            })
+            .catch(() => {});
+          return;
+        }
+        const local = url.startsWith(base) || url.startsWith("data:");
+        (local ? req.continue() : req.abort("blockedbyclient")).catch(() => {});
+      });
+      await page.goto(base + "/index.html", { waitUntil: "networkidle2", timeout: 45000 });
+      await page.waitForFunction(
+        () => window.YLCart && typeof window.YLCart.addItem === "function",
+        { timeout: 10000 }
+      );
+      await page.evaluate(() => {
+        window.YLCart.addItem({
+          id: "ticket-yuletide-gathering-workshop-2026-12-11",
+          name: "Sip, Sparkle & Create: A Yuletide Gathering",
+          price: 60,
+          image: "assets/img/logo.png",
+          qty: 2
+        });
+        window.YLCart.open();
+      });
+      await page.waitForSelector("#yl-cart-drawer .yl-cart-line--ticket .yl-cart-roster", {
+        visible: true,
+        timeout: 10000
+      });
+      await waitForDrawerSettled(page);
+      const m = await page.evaluate(() => {
+        const line = document.querySelector("#yl-cart-items .yl-cart-line--ticket");
+        if (!line) return { missing: true };
+        const thumb = line.querySelector(".yl-cart-thumb");
+        const details = line.querySelector(".yl-cart-details");
+        const roster = line.querySelector(".yl-cart-roster");
+        if (!thumb || !details || !roster) {
+          return { missing: true, hasThumb: !!thumb, hasDetails: !!details, hasRoster: !!roster };
+        }
+        const lr = line.getBoundingClientRect();
+        const tr = thumb.getBoundingClientRect();
+        const dr = details.getBoundingClientRect();
+        const rr = roster.getBoundingClientRect();
+        const round1 = (v) => Math.round(v * 10) / 10;
+        return {
+          lineWidth: round1(lr.width),
+          thumbWidth: round1(tr.width),
+          thumbHeight: round1(tr.height),
+          thumbTop: round1(tr.top),
+          thumbRight: round1(tr.right),
+          detailsTop: round1(dr.top),
+          detailsLeft: round1(dr.left),
+          detailsBottom: round1(dr.bottom),
+          detailsWidth: round1(dr.width),
+          rosterTop: round1(rr.top),
+          rosterWidth: round1(rr.width)
+        };
+      });
+      if (m.missing) {
+        check(`${tag}: ticket line, thumb, details, and roster exist`, false, JSON.stringify(m));
+      } else {
+        check(
+          `${tag}: thumbnail keeps ${c.thumbW}px width (${m.thumbWidth}px)`,
+          Math.abs(m.thumbWidth - c.thumbW) <= 1,
+          JSON.stringify(m)
+        );
+        check(
+          `${tag}: details sit beside thumbnail on row 1 (thumbTop=${m.thumbTop}, detailsTop=${m.detailsTop}, gap=${Math.round((m.detailsLeft - m.thumbRight) * 10) / 10}px)`,
+          Math.abs(m.detailsTop - m.thumbTop) <= 2 &&
+            m.detailsLeft >= m.thumbRight + c.gap - 2 &&
+            m.detailsWidth > 0,
+          JSON.stringify(m)
+        );
+        check(
+          `${tag}: details fill remaining row 1 width (${m.detailsWidth}px of ${Math.round((m.lineWidth - m.thumbWidth - c.gap) * 10) / 10}px)`,
+          Math.abs(m.detailsWidth - (m.lineWidth - m.thumbWidth - c.gap)) <= 3,
+          JSON.stringify(m)
+        );
+        check(
+          `${tag}: attendee roster wraps onto row 2 at full line width (${m.rosterWidth}px of ${m.lineWidth}px)`,
+          m.rosterTop >= m.detailsBottom - 1 && Math.abs(m.rosterWidth - m.lineWidth) <= 2,
+          JSON.stringify(m)
+        );
+      }
+    } finally {
+      await closePageAndContext(page);
+      await context.close().catch(() => {});
+    }
+  }
+}
+
 module.exports = {
   CONCURRENCY,
   VIEWPORTS,
@@ -3040,6 +3165,7 @@ module.exports = {
   testFreeGiftLine,
   testVariantSwitcherAndSaveForLater,
   testCompactMobileAndLandscapeChrome,
+  testWorkshopTicketLineGeometry,
   testMobileMilestonePins,
   testScrollbarGutter,
   testBackFromStripe

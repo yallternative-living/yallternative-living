@@ -4858,6 +4858,21 @@ runTest(
     assert.strictEqual(inlinePrices.length, 2, "Differing deltas must show inline prices");
     assert(extractText(inlinePrices[0]).includes("$20"));
     assert(extractText(inlinePrices[1]).includes("$14"));
+    const unitBadges = findNodesByClass(pricedVdom, "pdp-variant-unit");
+    const savingsBadges = findNodesByClass(pricedVdom, "pdp-variant-savings");
+    assert.strictEqual(
+      unitBadges.length,
+      2,
+      "Frankincense Salve must render 2 .pdp-variant-unit badges"
+    );
+    assert.strictEqual(extractText(unitBadges[0]), "$10.00 per oz");
+    assert.strictEqual(extractText(unitBadges[1]), "$14.00 per oz");
+    assert.strictEqual(
+      savingsBadges.length,
+      1,
+      "Frankincense Salve must render 1 .pdp-variant-savings badge"
+    );
+    assert.strictEqual(extractText(savingsBadges[0]), "Save 29%");
     assert.strictEqual(
       findNodesByType(pricedVdom, "select").length,
       0,
@@ -4878,7 +4893,58 @@ runTest(
       "Selecting 1 oz recalculates Alt-Points to 14"
     );
 
-    // 2. Equal deltas (all 0) -> no inline .pdp-variant-price
+    // 2. Bath tea ("per soak") and multi-pack ("each") unit pricing & savings badges
+    const bathTeaVdom = new ProductPreview({
+      entry: {
+        data: {
+          id: "bath-tea",
+          name: "Moonlit Meadow Bath Tea",
+          category: "ritual",
+          price: 12,
+          variants: {
+            name: "Size",
+            options: [
+              { label: "Single Soak", priceDelta: 0 },
+              { label: "3-Pack", priceDelta: 12 }
+            ]
+          }
+        }
+      }
+    }).render();
+    const soakUnits = findNodesByClass(bathTeaVdom, "pdp-variant-unit");
+    const soakSavings = findNodesByClass(bathTeaVdom, "pdp-variant-savings");
+    assert.strictEqual(soakUnits.length, 2, "Bath tea must render 2 per-soak unit badges");
+    assert.strictEqual(extractText(soakUnits[0]), "$12.00 per soak");
+    assert.strictEqual(extractText(soakUnits[1]), "$8.00 per soak");
+    assert.strictEqual(soakSavings.length, 1, "Bath tea 3-Pack must render Save 33% badge");
+    assert.strictEqual(extractText(soakSavings[0]), "Save 33%");
+
+    const packVdom = new ProductPreview({
+      entry: {
+        data: {
+          id: "incense-pack",
+          name: "Cedar Cones",
+          category: "ritual",
+          price: 10,
+          variants: {
+            name: "Pack",
+            options: [
+              { label: "2-Pack", priceDelta: 0 },
+              { label: "6-Pack", priceDelta: 10 }
+            ]
+          }
+        }
+      }
+    }).render();
+    const eachUnits = findNodesByClass(packVdom, "pdp-variant-unit");
+    const eachSavings = findNodesByClass(packVdom, "pdp-variant-savings");
+    assert.strictEqual(eachUnits.length, 2, "Non-soak packs must render 2 'each' unit badges");
+    assert.strictEqual(extractText(eachUnits[0]), "$5.00 each");
+    assert.strictEqual(extractText(eachUnits[1]), "$3.33 each");
+    assert.strictEqual(eachSavings.length, 1);
+    assert.strictEqual(extractText(eachSavings[0]), "Save 33%");
+
+    // 3. Equal deltas (all 0) -> no inline .pdp-variant-price, .pdp-variant-unit, or .pdp-variant-savings
     const flatVdom = new ProductPreview({
       entry: {
         data: {
@@ -4900,6 +4966,176 @@ runTest(
       0,
       "Uniform deltas must omit inline .pdp-variant-price"
     );
+    assert.strictEqual(
+      findNodesByClass(flatVdom, "pdp-variant-unit").length,
+      0,
+      "Uniform-price apparel must omit .pdp-variant-unit"
+    );
+    assert.strictEqual(
+      findNodesByClass(flatVdom, "pdp-variant-savings").length,
+      0,
+      "Uniform-price apparel must omit .pdp-variant-savings"
+    );
+
+    // 4. Sold-out option renders only 'sold out' with 0 unit/savings badges
+    const soldOutOptVdom = new ProductPreview({
+      entry: {
+        data: {
+          id: "frankincense-salve",
+          name: "Frankincense Salve",
+          category: "salves",
+          price: 20,
+          variants: {
+            name: "Size",
+            options: [
+              { label: "2 oz", priceDelta: 0, soldOut: true },
+              { label: "1 oz", priceDelta: -6 }
+            ]
+          }
+        }
+      }
+    }).render();
+    const soldOutPills = findNodesByClass(soldOutOptVdom, "is-sold-out");
+    assert.strictEqual(soldOutPills.length, 1, "Sold-out option pill must render");
+    assert(extractText(soldOutPills[0]).includes("sold out"), "Sold-out pill must say 'sold out'");
+    assert.strictEqual(
+      findNodesByClass(soldOutPills[0], "pdp-variant-price").length,
+      0,
+      "Sold-out pill must omit .pdp-variant-price"
+    );
+    assert.strictEqual(
+      findNodesByClass(soldOutPills[0], "pdp-variant-unit").length,
+      0,
+      "Sold-out pill must omit .pdp-variant-unit"
+    );
+    assert.strictEqual(
+      findNodesByClass(soldOutPills[0], "pdp-variant-savings").length,
+      0,
+      "Sold-out pill must omit .pdp-variant-savings"
+    );
+    assert.strictEqual(
+      findNodesByClass(soldOutOptVdom, "pdp-variant-savings").length,
+      0,
+      "No savings badge when the larger discounted option is sold out"
+    );
+
+    // 5. Missing/zero price and single-size products omit both badges without errors
+    const missingPriceVdom = new ProductPreview({
+      entry: {
+        data: {
+          id: "draft-salve",
+          name: "Draft Salve",
+          variants: {
+            name: "Size",
+            options: [
+              { label: "2 oz", priceDelta: 0 },
+              { label: "4 oz", priceDelta: 10 }
+            ]
+          }
+        }
+      }
+    }).render();
+    assert.strictEqual(findNodesByClass(missingPriceVdom, "pdp-variant-unit").length, 0);
+    assert.strictEqual(findNodesByClass(missingPriceVdom, "pdp-variant-savings").length, 0);
+
+    const zeroPriceVdom = new ProductPreview({
+      entry: {
+        data: {
+          id: "zero-salve",
+          name: "Zero Salve",
+          price: 0,
+          variants: {
+            name: "Size",
+            options: [
+              { label: "2 oz", priceDelta: 0 },
+              { label: "4 oz", priceDelta: 10 }
+            ]
+          }
+        }
+      }
+    }).render();
+    assert.strictEqual(findNodesByClass(zeroPriceVdom, "pdp-variant-unit").length, 0);
+    assert.strictEqual(findNodesByClass(zeroPriceVdom, "pdp-variant-savings").length, 0);
+
+    const singleSizeVdom = new ProductPreview({
+      entry: {
+        data: {
+          id: "single-salve",
+          name: "Single Size Salve",
+          price: 18,
+          variants: {
+            name: "Size",
+            options: [{ label: "2 oz", priceDelta: 0 }]
+          }
+        }
+      }
+    }).render();
+    assert.strictEqual(findNodesByClass(singleSizeVdom, "pdp-variant-unit").length, 0);
+    assert.strictEqual(findNodesByClass(singleSizeVdom, "pdp-variant-savings").length, 0);
+  }
+);
+
+runTest(
+  "ProductPreview recalculates .pdp-variant-unit and .pdp-variant-savings from pricing.effectiveBase under product and category sales",
+  () => {
+    resetCatalogData();
+    // 1. Product-level sale: $20 -> $16 effectiveBase; 2 oz = $16 ($8.00/oz), 1 oz = $10 ($10.00/oz), Save 20%
+    const prodSaleVdom = new ProductPreview({
+      entry: {
+        data: {
+          id: "frankincense-salve",
+          name: "Frankincense Salve",
+          category: "salves",
+          price: 20,
+          sale: { price: 16, label: "20% Off" },
+          variants: {
+            name: "Size",
+            options: [
+              { label: "2 oz", priceDelta: 0 },
+              { label: "1 oz", priceDelta: -6 }
+            ]
+          }
+        }
+      }
+    }).render();
+    const prodSaleUnits = findNodesByClass(prodSaleVdom, "pdp-variant-unit");
+    const prodSaleSavings = findNodesByClass(prodSaleVdom, "pdp-variant-savings");
+    assert.strictEqual(prodSaleUnits.length, 2, "Product sale must render 2 unit price badges");
+    assert.strictEqual(extractText(prodSaleUnits[0]), "$8.00 per oz");
+    assert.strictEqual(extractText(prodSaleUnits[1]), "$10.00 per oz");
+    assert.strictEqual(prodSaleSavings.length, 1, "Product sale must render recalculated savings");
+    assert.strictEqual(extractText(prodSaleSavings[0]), "Save 20%");
+
+    // 2. Category-level sale: 25% off salves ($20 -> $15 effectiveBase); 2 oz = $15 ($7.50/oz), 1 oz = $9 ($9.00/oz), Save 17%
+    setCatalogData({
+      categories: [{ id: "salves", label: "Salves & Balms" }],
+      sales: [{ category: "salves", percentOff: 25, label: "25% Off Salves" }]
+    });
+    const catSaleVdom = new ProductPreview({
+      entry: {
+        data: {
+          id: "frankincense-salve",
+          name: "Frankincense Salve",
+          category: "salves",
+          price: 20,
+          variants: {
+            name: "Size",
+            options: [
+              { label: "2 oz", priceDelta: 0 },
+              { label: "1 oz", priceDelta: -6 }
+            ]
+          }
+        }
+      }
+    }).render();
+    const catSaleUnits = findNodesByClass(catSaleVdom, "pdp-variant-unit");
+    const catSaleSavings = findNodesByClass(catSaleVdom, "pdp-variant-savings");
+    assert.strictEqual(catSaleUnits.length, 2, "Category sale must render 2 unit price badges");
+    assert.strictEqual(extractText(catSaleUnits[0]), "$7.50 per oz");
+    assert.strictEqual(extractText(catSaleUnits[1]), "$9.00 per oz");
+    assert.strictEqual(catSaleSavings.length, 1, "Category sale must render recalculated savings");
+    assert.strictEqual(extractText(catSaleSavings[0]), "Save 17%");
+    resetCatalogData();
   }
 );
 
@@ -6871,6 +7107,153 @@ runTest(
       assert.strictEqual(cardStars[0].props["aria-hidden"], "true");
       assert.strictEqual(extractText(cardStars[0]), expectedCardStars[idx].glyphs);
     });
+  }
+);
+
+runTest(
+  "ReviewsPreview renders .review-variant-tag with product prefixing/pass-through, coerces helpfulCount, and escapes HTML as plain text",
+  () => {
+    resetCatalogData();
+    try {
+      setCatalogData({
+        products: [
+          {
+            id: "frankincense-salve",
+            name: "Frankincense & Myrrh Salve",
+            price: 18,
+            variants: { name: "Size" }
+          },
+          {
+            id: "plain-soak",
+            name: "Plain Botanical Soak",
+            price: 16
+          }
+        ]
+      });
+
+      const xssPayload = "<img src=x onerror=alert(1)>";
+      const reviews = [
+        {
+          name: "Prefixed",
+          productId: "frankincense-salve",
+          variant: "2 oz",
+          helpfulCount: 7,
+          rating: 5,
+          date: "2026-09-08",
+          text: "Works great"
+        },
+        {
+          name: "ColonPassThrough",
+          productId: "frankincense-salve",
+          variant: "Blend: Lavender & Cedar",
+          helpfulCount: 3.6,
+          rating: 5,
+          date: "2026-09-07",
+          text: "Smells lovely"
+        },
+        {
+          name: "NoVariantGroup",
+          productId: "plain-soak",
+          variant: "Travel Tin",
+          helpfulCount: "5",
+          rating: 4,
+          date: "2026-09-06",
+          text: "Handy size"
+        },
+        {
+          name: "WhitespaceVariant",
+          productId: "frankincense-salve",
+          variant: "   ",
+          helpfulCount: -3,
+          rating: 5,
+          date: "2026-09-05",
+          text: "Clean skin"
+        },
+        {
+          name: "MissingVariantNaN",
+          productId: "frankincense-salve",
+          helpfulCount: NaN,
+          rating: 5,
+          date: "2026-09-04",
+          text: "NaN count"
+        },
+        {
+          name: "InfinityAndXss",
+          productId: "plain-soak",
+          variant: xssPayload,
+          helpfulCount: Infinity,
+          rating: 5,
+          date: "2026-09-03",
+          text: "Infinity count"
+        },
+        {
+          name: "NonNumericAndBool",
+          productId: "plain-soak",
+          variant: "",
+          helpfulCount: true,
+          rating: 5,
+          date: "2026-09-02",
+          text: "Bool count"
+        }
+      ];
+
+      const vdom = new ReviewsPreview({ entry: { data: { reviews } } }).render();
+      const cards = findNodesByClass(vdom, "cms-review-card");
+      assert.strictEqual(cards.length, reviews.length, "All review cards must render");
+
+      const expected = [
+        { variant: "Size: 2 oz", helpful: "Helpful (7)" },
+        { variant: "Blend: Lavender & Cedar", helpful: "Helpful (4)" },
+        { variant: "Travel Tin", helpful: "Helpful (5)" },
+        { variant: null, helpful: "Helpful (0)" },
+        { variant: null, helpful: "Helpful (0)" },
+        { variant: xssPayload, helpful: "Helpful (0)" },
+        { variant: null, helpful: "Helpful (0)" }
+      ];
+
+      cards.forEach((card, idx) => {
+        const head = findNodesByClass(card, "cms-review-head")[0];
+        assert(head, `Card ${idx} must render .cms-review-head`);
+        const variantTags = findNodesByClass(head, "review-variant-tag");
+        if (expected[idx].variant === null) {
+          assert.strictEqual(
+            variantTags.length,
+            0,
+            `Card ${idx} must omit .review-variant-tag when variant is empty/missing`
+          );
+        } else {
+          assert.strictEqual(
+            variantTags.length,
+            1,
+            `Card ${idx} must render exactly 1 .review-variant-tag inside .cms-review-head`
+          );
+          assert.strictEqual(variantTags[0].type, "span");
+          assert.strictEqual(
+            variantTags[0].props && variantTags[0].props.dangerouslySetInnerHTML,
+            undefined,
+            "Variant tag must render via plain React text children, not dangerouslySetInnerHTML"
+          );
+          assert.strictEqual(extractText(variantTags[0]), expected[idx].variant);
+        }
+
+        const actions = findNodesByClass(card, "cms-review-actions");
+        assert.strictEqual(actions.length, 1, `Card ${idx} must render .cms-review-actions`);
+        const badges = findNodesByClass(actions[0], "cms-review-helpful-badge");
+        assert.strictEqual(
+          badges.length,
+          1,
+          `Card ${idx} must render .cms-review-helpful-badge inside .cms-review-actions`
+        );
+        assert.strictEqual(
+          badges[0].type,
+          "span",
+          "Helpful badge in preview must be a non-interactive span"
+        );
+        assert.strictEqual(extractText(badges[0]), expected[idx].helpful);
+      });
+    } finally {
+      resetCatalogData();
+    }
   }
 );
 

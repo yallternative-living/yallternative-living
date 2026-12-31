@@ -492,6 +492,7 @@ Good to know:
 3. Enter the customer's name, star rating (1–5), review text, and select the product from the dropdown.
 4. Check **Feature on homepage?** to showcase their review in the homepage testimonial carousel.
 5. Optionally write a short on-brand response in **Reply from Savanna** (shown directly under the review) and attach up to 3 approved snapshots under **Customer photos** (shown as clickable thumbnails on the review card).
+6. Optionally fill in **Purchased variant** to note the size, scent, or blend they bought (shown as a tag on the review card) and **Seed helpful count** to set a starting number of helpful votes.
 
 #### C. Journal / Blog (Journal)
 > **Off by default:** The **Journal** section is hidden from the sidebar until you turn on `Site Settings` → `Switches & branding` → `Site · Show the Journal (blog)`, save, and reload `/admin`. While it is off, the Journal page, posts, navigation link, and RSS feed stay hidden.

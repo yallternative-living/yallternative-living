@@ -22,7 +22,8 @@ const {
   testDesktopSingleScroller,
   testControlsAndPickup,
   testScrollLock,
-  testCompactMobileAndLandscapeChrome
+  testCompactMobileAndLandscapeChrome,
+  testWorkshopTicketLineGeometry
 } = require("./lib/cart-drawer-layout-helpers.js");
 
 runCartDrawerSuite("cart-drawer-layout-core.browser.test.js", async ({ browser, base }) => {
@@ -69,6 +70,11 @@ runCartDrawerSuite("cart-drawer-layout-core.browser.test.js", async ({ browser, 
       slot: "compact-chrome",
       priority: 3,
       fn: () => testCompactMobileAndLandscapeChrome(browser, base)
+    },
+    {
+      slot: "workshop-ticket-geometry",
+      priority: 4,
+      fn: () => testWorkshopTicketLineGeometry(browser, base)
     }
   );
 
@@ -82,6 +88,7 @@ runCartDrawerSuite("cart-drawer-layout-core.browser.test.js", async ({ browser, 
   emitReport(results.get("controls-and-pickup"));
   await testScrollLock(browser, base);
   emitReport(results.get("compact-chrome"));
+  emitReport(results.get("workshop-ticket-geometry"));
 }).catch((err) => {
   console.error("FATAL ERROR IN cart-drawer-layout-core.browser.test.js:", err);
   process.exit(1);
