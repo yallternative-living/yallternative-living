@@ -1406,10 +1406,8 @@
   };
 
   var validatePickupState = () => {
-    var upcoming = upcomingPickupEvents(),
-      changed = false;
+    var upcoming = upcomingPickupEvents();
     if (calendarUpcoming() && !upcoming.length) {
-      changed = !!(state.isPickup || state.pickupMarket);
       state.isPickup = false;
       state.pickupMarket = "";
     } else if (
@@ -1418,9 +1416,7 @@
       !upcoming.map(pickupLabelFor).includes(state.pickupMarket)
     ) {
       state.pickupMarket = "";
-      changed = true;
     }
-    return changed;
   };
 
   var ensureEventsLoaded = () =>
@@ -1428,7 +1424,7 @@
       ? Promise.resolve(root.YL_EVENTS)
       : loadModule("events-data", "YL_EVENTS", { v: "2.0", script: 1 })
           .then((ev) => {
-            if (validatePickupState()) save();
+            validatePickupState();
             return ev;
           })
           .catch(() => null);

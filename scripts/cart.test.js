@@ -6916,7 +6916,7 @@ assert(
           return el;
         };
 
-        // 1. Persisted isPickup=true on a non-event page lazy-loads events-data.js and clears expired pickup
+        // 1. Persisted isPickup=true on a non-event page lazy-loads events-data.js and clears expired pickup in memory without mutating storage on passive load
         storage.clear();
         storage.set("yl_cart_is_pickup", "true");
         storage.set("yl_cart_pickup_market", "Expired Market — Jan 1");
@@ -6928,13 +6928,19 @@ assert(
         );
         eq(
           storage.get("yl_cart_is_pickup"),
+          "true",
+          "passive init() does not mutate yl_cart_is_pickup in localStorage (matches load())"
+        );
+        YLCart.addItem({ id: "salve-ok", name: "Salve OK", price: 20, qty: 1 });
+        eq(
+          storage.get("yl_cart_is_pickup"),
           undefined,
-          "expired pickup flag cleared from storage after events-data.js loads with no upcoming events"
+          "expired pickup flag cleared in memory and persisted on next cart save"
         );
         eq(
           storage.get("yl_cart_pickup_market"),
           undefined,
-          "expired pickup market cleared from storage after events-data.js loads"
+          "expired pickup market cleared in memory and persisted on next cart save"
         );
 
         // 2. whenDrawerReady() lazy-loads events-data.js?v=2.0 when YL_EVENTS is absent and handles network failure gracefully
