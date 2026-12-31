@@ -22,14 +22,9 @@ const {
   testBackFromStripe
 } = require("./lib/cart-drawer-layout-helpers.js");
 
-/* Mobile viewport policy signal: suite covers 320px/375px/390px mobile viewports
-   with touch emulation across testMobileMilestonePins, testFocusAndUndo, and flows. */
-const MOBILE_VIEWPORT_COVERAGE = { width: 375, height: 667, isMobile: true, hasTouch: true };
-
 runCartDrawerSuite(
   "cart-drawer-layout-flows.browser.test.js",
   async ({ browser, base, closeBrowser }) => {
-    void MOBILE_VIEWPORT_COVERAGE;
     const poolTasks = [
       // Start testFocusAndUndo FIRST so its 15.8s UNDO_MS waits overlap with everything else.
       { slot: "focus-and-undo", priority: 0, fn: () => testFocusAndUndo(browser, base) },

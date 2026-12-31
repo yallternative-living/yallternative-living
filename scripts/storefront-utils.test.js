@@ -45,6 +45,7 @@ function eq(actual, expected, label) {
 
 const EXPECTED_HELPERS = [
   "getProductMap",
+  "getIndividualProductMap",
   "todayInEastern",
   "getVolumePricingRules",
   "bundlePriceFor",
@@ -449,6 +450,17 @@ eq(utils.rootAbsImage("data:image/png;base64,abc"), "data:image/png;base64,abc",
     eq(pMap.get("salve-a").name, "Salve A", "indexes products by id");
     eq(pMap.get("set-1").id, "set-1", "indexes bundles by id");
     eq(pMap.get("bundle-set-1").id, "set-1", "indexes bundles by bundle-<id>");
+
+    const pOnlyMap = utils.getIndividualProductMap();
+    assert(pOnlyMap instanceof Map, "getIndividualProductMap returns a Map");
+    eq(pOnlyMap.get("salve-a").name, "Salve A", "getIndividualProductMap indexes products by id");
+    eq(pOnlyMap.has("set-1"), false, "getIndividualProductMap excludes raw bundle IDs");
+    eq(pOnlyMap.has("bundle-set-1"), false, "getIndividualProductMap excludes bundle-prefixed IDs");
+    eq(
+      pOnlyMap.size,
+      sampleCatalog.products.length,
+      "getIndividualProductMap indexes only products"
+    );
 
     eq(
       utils.bundleMembersAvailable({ productIds: ["salve-a"] }, pMap),

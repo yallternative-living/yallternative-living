@@ -116,8 +116,10 @@ const ERROR_STATUS = {
   invalid_amount: 400,
   invalid_session: 400,
   invalid_charge: 400,
+  invalid_recipient: 400,
   not_issued: 404,
   already_issued: 409,
+  already_voided: 409,
   reservation_exists: 409,
   reservation_not_found: 404,
   reservation_not_active: 409,
@@ -310,18 +312,13 @@ export class GiftCardLedger {
     const raw =
       typeof params.recipientEmail === "string" ? params.recipientEmail.trim().toLowerCase() : "";
     if (!raw || raw.length > 254 || !/^[^\s@]+@[^\s@.]+\.[^\s@]+$/.test(raw)) {
-      throw new LedgerError("invalid_recipient", "Valid recipientEmail is required.", 400);
+      throw new LedgerError("invalid_recipient", "Valid recipientEmail is required.");
     }
     return this.ctx.storage.transactionSync(() => {
       const card = this.#card();
       if (!card) throw new LedgerError("not_issued", "Unknown gift-card code.");
-      const voided = this.sql.exec("SELECT 1 FROM ledger WHERE kind = 'void' LIMIT 1").toArray()[0];
-      if (voided) {
-        throw new LedgerError(
-          "already_voided",
-          "Cannot update recipient on a voided gift card.",
-          409
-        );
+      if (this.#isVoidedSync()) {
+        throw new LedgerError("already_voided", "Cannot update recipient on a voided gift card.");
       }
       this.sql.exec("UPDATE card SET recipient_email = ? WHERE code = ?", raw, card.code);
       return this.#snapshot();
@@ -345,9 +342,14 @@ export class GiftCardLedger {
     const expiresAt = now + RESERVATION_TTL_MS;
     const reservationId = `res_${now.toString(36)}_${sessionId.slice(-12)}`;
 
+    await this.#cancelStalePaymentIntents(now);
+
     const result = this.ctx.storage.transactionSync(() => {
       const card = this.#card();
       if (!card) throw new LedgerError("not_issued", "Unknown gift-card code.");
+      if (this.#isVoidedSync()) {
+        throw new LedgerError("already_voided", "Cannot reserve balance on a voided gift card.");
+      }
 
       // Sweep first: a hold from an abandoned session that is already past its
       // 24h life must not keep funds locked just because the alarm has not run.
@@ -458,21 +460,35 @@ export class GiftCardLedger {
       if (unspent > 0) {
         // Shrink the hold to what was really spent and hand the rest back.
         // Recorded as a release so the ledger's history says where the money
-        // went, and the invariant (initial + restored == balance + pending +
-        // spent) holds without a new row kind.
-        this.sql.exec(
-          "UPDATE card SET balance_cents = balance_cents + ? WHERE code = (SELECT code FROM card)",
-          unspent
-        );
+        // went, and the invariant (initial + restored - voided == balance +
+        // pending + spent) holds without a new row kind. On a voided card,
+        // absorb the unspent cents as voided so spendable balance stays zero.
         this.sql.exec("UPDATE reservations SET cents = ? WHERE session_id = ?", spent, sessionId);
-        this.#appendSync(
-          now,
-          "release",
-          unspent,
-          this.#card().balance_cents,
-          "settled_below_hold",
-          sessionId
-        );
+        if (this.#isVoidedSync()) {
+          const balance = this.#card().balance_cents;
+          this.#appendSync(
+            now,
+            "release",
+            unspent,
+            balance + unspent,
+            "settled_below_hold",
+            sessionId
+          );
+          this.#appendSync(now, "void", -unspent, balance, "voided_card_release", sessionId);
+        } else {
+          this.sql.exec(
+            "UPDATE card SET balance_cents = balance_cents + ? WHERE code = (SELECT code FROM card)",
+            unspent
+          );
+          this.#appendSync(
+            now,
+            "release",
+            unspent,
+            this.#card().balance_cents,
+            "settled_below_hold",
+            sessionId
+          );
+        }
       }
       this.sql.exec(
         "UPDATE reservations SET state = 'committed', resolved_at = ? WHERE session_id = ?",
@@ -570,6 +586,14 @@ export class GiftCardLedger {
     return this.ctx.storage.transactionSync(() => {
       const card = this.#card();
       if (!card) throw new LedgerError("not_issued", "Unknown gift-card code.");
+      if (this.#isVoidedSync()) {
+        return {
+          ...this.#snapshot(),
+          restored: false,
+          alreadyRestored: false,
+          reason: "already_voided"
+        };
+      }
       let cents = requestedCents;
       if (sessionId) {
         const resRow = this.sql
@@ -693,33 +717,7 @@ export class GiftCardLedger {
    */
   async alarm() {
     const now = Date.now();
-    if (this.env && this.env.STRIPE_SECRET_KEY) {
-      const stalePis = this.sql
-        .exec(
-          "SELECT session_id FROM reservations WHERE state = 'active' AND expires_at <= ? AND session_id LIKE 'pi_%'",
-          now
-        )
-        .toArray();
-      if (stalePis.length > 0) {
-        for (const row of stalePis) {
-          const sid = row && row.session_id ? String(row.session_id) : "";
-          if (!sid) continue;
-          let canceled = false;
-          try {
-            canceled = await cancelPaymentIntent(this.env, sid);
-          } catch (err) {
-            console.warn(`gift-card-ledger: cancelPaymentIntent failed for ${sid}:`, err);
-          }
-          if (!canceled) {
-            this.sql.exec(
-              "UPDATE reservations SET expires_at = ? WHERE session_id = ? AND state = 'active'",
-              now + 60 * 60 * 1000,
-              sid
-            );
-          }
-        }
-      }
-    }
+    await this.#cancelStalePaymentIntents(now);
     const expired = this.ctx.storage.transactionSync(() => this.#expireStaleSync(now));
     await this.#rescheduleAlarm();
     return { expired };
@@ -756,6 +754,38 @@ export class GiftCardLedger {
 
   #card() {
     return this.sql.exec("SELECT * FROM card LIMIT 1").toArray()[0] || null;
+  }
+
+  #isVoidedSync() {
+    return Boolean(this.sql.exec("SELECT 1 FROM ledger WHERE kind = 'void' LIMIT 1").toArray()[0]);
+  }
+
+  async #cancelStalePaymentIntents(now) {
+    if (!this.env || !this.env.STRIPE_SECRET_KEY) return;
+    const stalePis = this.sql
+      .exec(
+        "SELECT session_id FROM reservations WHERE state = 'active' AND expires_at <= ? AND session_id LIKE 'pi_%'",
+        now
+      )
+      .toArray();
+    if (stalePis.length === 0) return;
+    for (const row of stalePis) {
+      const sid = row && row.session_id ? String(row.session_id) : "";
+      if (!sid) continue;
+      let canceled = false;
+      try {
+        canceled = await cancelPaymentIntent(this.env, sid);
+      } catch (err) {
+        console.warn(`gift-card-ledger: cancelPaymentIntent failed for ${sid}:`, err);
+      }
+      if (!canceled) {
+        this.sql.exec(
+          "UPDATE reservations SET expires_at = ? WHERE session_id = ? AND state = 'active'",
+          now + 60 * 60 * 1000,
+          sid
+        );
+      }
+    }
   }
 
   #snapshot() {
@@ -804,10 +834,13 @@ export class GiftCardLedger {
   }
 
   #releaseRowSync(row, now, kind, reason) {
-    this.sql.exec(
-      "UPDATE card SET balance_cents = balance_cents + ? WHERE code = (SELECT code FROM card)",
-      row.cents
-    );
+    const isVoided = this.#isVoidedSync();
+    if (!isVoided) {
+      this.sql.exec(
+        "UPDATE card SET balance_cents = balance_cents + ? WHERE code = (SELECT code FROM card)",
+        row.cents
+      );
+    }
     this.sql.exec(
       "UPDATE reservations SET state = ?, resolved_at = ? WHERE session_id = ?",
       kind === "expire" ? "expired" : "released",
@@ -815,7 +848,12 @@ export class GiftCardLedger {
       row.session_id
     );
     const balance = this.#card().balance_cents;
-    this.#appendSync(now, kind, row.cents, balance, reason, row.session_id);
+    if (isVoided) {
+      this.#appendSync(now, kind, row.cents, balance + row.cents, reason, row.session_id);
+      this.#appendSync(now, "void", -row.cents, balance, "voided_card_release", row.session_id);
+    } else {
+      this.#appendSync(now, kind, row.cents, balance, reason, row.session_id);
+    }
     return { released: true, cents: row.cents, remainingCents: balance };
   }
 

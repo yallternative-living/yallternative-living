@@ -79,8 +79,9 @@
 - `assets/js/shop-tools.js`: Shop-only custom box builder.
 - `assets/js/apothecary-quiz.js`: Lazy-loaded Apothecary Quiz scorer and modal controller (loaded on demand by `shop.html`).
 - `assets/js/shared-cart.js`: Shop-only shared cart URL parser (`?cart=`).
-- `assets/js/cart.js`: Core cart state, pricing, and checkout controller (lazy-loads `assets/js/cart-drawer.js`).
+- `assets/js/cart.js`: Core cart state, pricing, and checkout controller (lazy-loads `assets/js/cart-drawer.js` and `assets/js/cart-checkout.js`).
 - `assets/js/cart-drawer.js`: Lazy-loaded cart drawer DOM renderer and `seasonalNotice` rendering.
+- `assets/js/cart-checkout.js`: Lazy-loaded checkout payload builder (`checkoutLocale()`, `toCheckoutPayload()`) and Stripe Checkout handoff.
 - `assets/css/styles.css`: Sitewide styles and announcement accents.
 - `assets/css/quiz.css`: Shop-only Apothecary Quiz modal styles (lazy-loaded on demand by `assets/js/main.js` on `shop.html`).
 - `assets/css/cart.css`: Cart drawer styles and seasonal notice styles.
@@ -246,8 +247,9 @@ selectors are excluded from both halves). Re-derive, never quote:
   shoppers receive matching results, while unmapped Spanish terms fall back to
   the English index.
 - **Checkout UI follows the shopper's locale; Worker strings stay English.**
-  `assets/js/cart.js` sends `locale` in the checkout payload, and
-  `workers/checkout.js` validates `body.locale` against `CHECKOUT_LOCALES`,
+  `assets/js/cart-checkout.js` (`checkoutLocale()` inside `toCheckoutPayload()`)
+  sends `locale` in the checkout payload, and `workers/checkout.js` validates
+  `body.locale` against `CHECKOUT_LOCALES`,
   maps `es` to `es-419` and `pt` to `pt-BR` via `STRIPE_LOCALES`, and appends
   `locale` to the Stripe Checkout parameters so Stripe renders its payment page
   in the shopper's language. Worker JSON error strings, `display_name`, and

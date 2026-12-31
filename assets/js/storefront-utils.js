@@ -37,6 +37,8 @@
   var pMap,
     pRef,
     bRef,
+    pOnlyMap,
+    pOnlyRef,
     modLoads = Object.create(null);
 
   var api = {
@@ -44,7 +46,7 @@
     DEFAULT_TIMEOUT_MS,
 
     resetProductMapCache() {
-      pMap = pRef = bRef = 0;
+      pMap = pRef = bRef = pOnlyMap = pOnlyRef = 0;
     },
 
     getProductMap(cat = resolveGlobal("YL_PRODUCTS")) {
@@ -58,6 +60,16 @@
         bs.forEach((b) => b?.id && pMap.set(b.id, b).set("bundle-" + b.id, b));
       }
       return pMap;
+    },
+
+    getIndividualProductMap(cat = resolveGlobal("YL_PRODUCTS")) {
+      var ps = cat?.products || [];
+      if (!pOnlyMap || pOnlyRef !== ps || pOnlyMap.size !== ps.length) {
+        pOnlyMap = new Map();
+        pOnlyRef = ps;
+        ps.forEach((p) => p?.id && pOnlyMap.set(p.id, p));
+      }
+      return pOnlyMap;
     },
 
     todayInEastern(now) {
