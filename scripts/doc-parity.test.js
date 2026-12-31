@@ -123,7 +123,8 @@ const liveChecks = [
   ["Frontend module and test stack parity", docParity.checkFrontendModuleAndTestStackParity],
   ["Checkout module attribution parity", docParity.checkCheckoutModuleAttributionParity],
   ["Lazy-module frontend docs parity", docParity.checkLazyModuleDocsParity],
-  ["Test and CI runner docs parity", docParity.checkTestAndCiRunnerDocsParity]
+  ["Test and CI runner docs parity", docParity.checkTestAndCiRunnerDocsParity],
+  ["Deploy and CI docs parity", docParity.checkDeployAndCiDocsParity]
 ];
 
 liveChecks.forEach(([name, checkFn]) => {
@@ -5310,7 +5311,295 @@ test("checkTestAndCiRunnerDocsParity passes on clean fixture and catches doc dri
   });
 });
 
-test("node scripts/qa-check.js --hygiene-only runs all 37 parity checks and exits 0", () => {
+test("checkDeployAndCiDocsParity passes on clean fixture and catches doc drift and vacuous extraction", () => {
+  function seedDeployCiDocsFixture(dir) {
+    [
+      ".github/workflows/deploy.yml",
+      ".github/workflows/claims-review.yml",
+      ".github/workflows/search-enrich.yml",
+      ".github/workflows/daily-build-hook.yml",
+      "scripts/run-unit-tests.js",
+      "workers/README.md",
+      "docs/SETUP-GUIDE.md",
+      "TEST_INFRA.md",
+      "AGENTS.md",
+      "docs/TODO.md"
+    ].forEach((rel) => copyRel(dir, rel));
+  }
+
+  // Positive fixture passes
+  withTempDir((dir) => {
+    seedDeployCiDocsFixture(dir);
+    const c = makeCollector();
+    docParity.checkDeployAndCiDocsParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture should pass: " + c.fails.join("; "));
+    assert.ok(
+      c.oks.some((o) => o.includes("Deploy and CI docs parity")),
+      "expected passing assertion"
+    );
+  });
+
+  // Drift 1 (workers/README.md claims Workers Builds is configured, omits deploy.yml, dismisses wrangler-action)
+  withTempDir((dir) => {
+    seedDeployCiDocsFixture(dir);
+    const file = path.join(dir, "workers/README.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src
+      .replace(/\.github\/workflows\/deploy\.yml/g, "manual-only")
+      .replace(
+        "### Option A, Cloudflare Workers Builds (dashboard-only optional alternative)",
+        "### Option A, Cloudflare Workers Builds (dashboard-only, open beta), **this is the configured path**"
+      )
+      .replace(
+        "Option B (Wrangler CLI) stays",
+        "(a third option, not written up here, overkill for a single small Worker). Option B (Wrangler CLI) stays"
+      );
+    assert.notStrictEqual(mutated, src, "workers/README.md mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkDeployAndCiDocsParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes(".github/workflows/deploy.yml") &&
+          f.includes("workers/README.md") &&
+          f.includes("configured path")
+      ),
+      "expected workers/README.md configured path drift failure: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes(".github/workflows/deploy.yml") &&
+          f.includes("workers/README.md") &&
+          f.includes("overkill")
+      ),
+      "expected workers/README.md wrangler-action dismissal failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 2 (docs/SETUP-GUIDE.md Step 2E omits .github/workflows/deploy.yml)
+  withTempDir((dir) => {
+    seedDeployCiDocsFixture(dir);
+    const file = path.join(dir, "docs/SETUP-GUIDE.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src.replace(".github/workflows/deploy.yml", ".github/workflows/removed.yml");
+    assert.notStrictEqual(mutated, src, "docs/SETUP-GUIDE.md mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkDeployAndCiDocsParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) => f.includes(".github/workflows/deploy.yml") && f.includes("docs/SETUP-GUIDE.md")
+      ),
+      "expected docs/SETUP-GUIDE.md deploy.yml drift failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 3 (TEST_INFRA.md reintroduces search-enrich never-executed claim & omits deploy.yml/search-enrich.yml in step 6)
+  withTempDir((dir) => {
+    seedDeployCiDocsFixture(dir);
+    const file = path.join(dir, "TEST_INFRA.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src
+      .replace("- **Downstream deploy coordination.**", "- **The workflow has never executed.**")
+      .replace(
+        "run by `.github/workflows/deploy.yml` after `QA checks` passes on `main`,\n   `.github/workflows/cms-publish.yml`, `.github/workflows/search-enrich.yml`,",
+        "run explicitly by `cms-publish.yml`,"
+      );
+    assert.notStrictEqual(mutated, src, "TEST_INFRA.md search-enrich/deploy mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkDeployAndCiDocsParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes(".github/workflows/search-enrich.yml") &&
+          f.includes("TEST_INFRA.md") &&
+          f.includes("never executed")
+      ),
+      "expected TEST_INFRA.md never-executed drift failure: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes(".github/workflows/deploy.yml") &&
+          f.includes("TEST_INFRA.md") &&
+          f.includes("deploy.yml")
+      ),
+      "expected TEST_INFRA.md final deploy verification drift failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 4 (TEST_INFRA.md claims-review omits VERTEX_API_KEY/SUMMARY_JSON and reintroduces || true)
+  withTempDir((dir) => {
+    seedDeployCiDocsFixture(dir);
+    const file = path.join(dir, "TEST_INFRA.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src
+      .replace(/VERTEX_API_KEY/g, "LEGACY_API_KEY")
+      .replace(/\$SUMMARY_JSON/g, "missing-summary")
+      .replace(
+        "In\n  `.github/workflows/claims-review.yml`, exit codes `0` and `1` are normal",
+        "and the review step is `|| true`. Exit codes `0` and `1` are normal"
+      );
+    assert.notStrictEqual(mutated, src, "TEST_INFRA.md claims-review mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkDeployAndCiDocsParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes(".github/workflows/claims-review.yml") &&
+          f.includes("TEST_INFRA.md") &&
+          f.includes("VERTEX_API_KEY")
+      ),
+      "expected TEST_INFRA.md VERTEX_API_KEY drift failure: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes(".github/workflows/claims-review.yml") &&
+          f.includes("TEST_INFRA.md") &&
+          f.includes("|| true")
+      ),
+      "expected TEST_INFRA.md || true drift failure: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes(".github/workflows/claims-review.yml") &&
+          f.includes("TEST_INFRA.md") &&
+          f.includes("$SUMMARY_JSON")
+      ),
+      "expected TEST_INFRA.md $SUMMARY_JSON drift failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 5 (AGENTS.md Step 11 reverts to isolated express-checkout.test.js and omits HEAVY_FIRST)
+  withTempDir((dir) => {
+    seedDeployCiDocsFixture(dir);
+    const file = path.join(dir, "AGENTS.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src.replace(
+      "scheduling `express-checkout.test.js` and `build-site-data.test.js` in the parallel `HEAVY_FIRST` pool",
+      "plus isolated `express-checkout.test.js` and `build-site-data.test.js`"
+    );
+    assert.notStrictEqual(mutated, src, "AGENTS.md HEAVY_FIRST mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkDeployAndCiDocsParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("scripts/run-unit-tests.js") &&
+          f.includes("AGENTS.md") &&
+          f.includes("HEAVY_FIRST")
+      ),
+      "expected AGENTS.md HEAVY_FIRST drift failure: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("scripts/run-unit-tests.js") &&
+          f.includes("AGENTS.md") &&
+          f.includes("isolated express-checkout.test.js")
+      ),
+      "expected AGENTS.md isolated express-checkout.test.js drift failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Drift 6 (docs/TODO.md reverts Event Rollover Deploy (Dormant) to Event Rollover Build Hook (Dormant))
+  withTempDir((dir) => {
+    seedDeployCiDocsFixture(dir);
+    const file = path.join(dir, "docs/TODO.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src.replace(
+      "Event Rollover Deploy (Dormant)",
+      "Event Rollover Build Hook (Dormant)"
+    );
+    assert.notStrictEqual(mutated, src, "docs/TODO.md workflow name mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkDeployAndCiDocsParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes(".github/workflows/daily-build-hook.yml") &&
+          f.includes("docs/TODO.md") &&
+          f.includes("Event Rollover Deploy (Dormant)")
+      ),
+      "expected docs/TODO.md workflow name drift failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Vacuous extraction 1: .github/workflows/deploy.yml emptied
+  withTempDir((dir) => {
+    seedDeployCiDocsFixture(dir);
+    writeRel(dir, ".github/workflows/deploy.yml", "name: empty\n");
+    const c = makeCollector();
+    docParity.checkDeployAndCiDocsParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes(".github/workflows/deploy.yml")),
+      "expected vacuous deploy.yml failure: " + c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0, "vacuous extraction must not emit ok");
+  });
+
+  // Vacuous extraction 2: .github/workflows/claims-review.yml emptied
+  withTempDir((dir) => {
+    seedDeployCiDocsFixture(dir);
+    writeRel(dir, ".github/workflows/claims-review.yml", "name: empty\n");
+    const c = makeCollector();
+    docParity.checkDeployAndCiDocsParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes(".github/workflows/claims-review.yml")),
+      "expected vacuous claims-review.yml failure: " + c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0, "vacuous extraction must not emit ok");
+  });
+
+  // Vacuous extraction 3: .github/workflows/search-enrich.yml emptied
+  withTempDir((dir) => {
+    seedDeployCiDocsFixture(dir);
+    writeRel(dir, ".github/workflows/search-enrich.yml", "name: empty\n");
+    const c = makeCollector();
+    docParity.checkDeployAndCiDocsParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes(".github/workflows/search-enrich.yml")),
+      "expected vacuous search-enrich.yml failure: " + c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0, "vacuous extraction must not emit ok");
+  });
+
+  // Vacuous extraction 4: .github/workflows/daily-build-hook.yml missing name
+  withTempDir((dir) => {
+    seedDeployCiDocsFixture(dir);
+    writeRel(dir, ".github/workflows/daily-build-hook.yml", "on:\n  workflow_dispatch:\n");
+    const c = makeCollector();
+    docParity.checkDeployAndCiDocsParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes(".github/workflows/daily-build-hook.yml")),
+      "expected vacuous daily-build-hook.yml failure: " + c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0, "vacuous extraction must not emit ok");
+  });
+
+  // Vacuous extraction 5: scripts/run-unit-tests.js missing FIXED_GATES/HEAVY_FIRST
+  withTempDir((dir) => {
+    seedDeployCiDocsFixture(dir);
+    writeRel(dir, "scripts/run-unit-tests.js", "/* refactored without pools */\n");
+    const c = makeCollector();
+    docParity.checkDeployAndCiDocsParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("scripts/run-unit-tests.js") && f.includes("HEAVY_FIRST")),
+      "expected vacuous run-unit-tests.js failure: " + c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0, "vacuous extraction must not emit ok");
+  });
+});
+
+test("node scripts/qa-check.js --hygiene-only runs all 38 parity checks and exits 0", () => {
   const res = spawnSync(process.execPath, [QA_CHECK, "--hygiene-only"], {
     cwd: ROOT,
     encoding: "utf8"
@@ -5355,7 +5644,8 @@ test("node scripts/qa-check.js --hygiene-only runs all 37 parity checks and exit
       res.stdout.includes("Frontend module and test stack parity") &&
       res.stdout.includes("Checkout module attribution parity") &&
       res.stdout.includes("Lazy-module frontend docs parity") &&
-      res.stdout.includes("Test and CI runner docs parity"),
+      res.stdout.includes("Test and CI runner docs parity") &&
+      res.stdout.includes("Deploy and CI docs parity"),
     "expected all parity checks in --hygiene-only output"
   );
 });

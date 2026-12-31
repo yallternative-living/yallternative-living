@@ -9199,7 +9199,429 @@ function checkTestAndCiRunnerDocsParity(root, { ok, fail }) {
 }
 
 /**
- * Runs all thirty-seven zero-dependency code-to-documentation parity checks.
+ * 38. Deploy and CI docs parity: verifies that `workers/README.md`,
+ *     `docs/SETUP-GUIDE.md`, `TEST_INFRA.md`, `AGENTS.md`, and `docs/TODO.md`
+ *     stay synchronized with live deploy/CI contracts in:
+ *     - `.github/workflows/deploy.yml` (`QA checks`, `cloudflare/wrangler-action`,
+ *       `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `workers`, `cms-auth`)
+ *     - `.github/workflows/claims-review.yml` (`LLM_PROVIDER: vertex`,
+ *       `VERTEX_API_KEY`, `GEMINI_API_KEY`, non-zero exit on unexpected status
+ *       or missing `$SUMMARY_JSON`, no `|| true`)
+ *     - `.github/workflows/search-enrich.yml` (Cloudflare secrets,
+ *       `scripts/deploy-site.js --build-only`, `cloudflare/wrangler-action`)
+ *     - `.github/workflows/daily-build-hook.yml` (workflow `name:`)
+ *     - `scripts/run-unit-tests.js` (`HEAVY_FIRST` parallel pool vs. sequential
+ *       `FIXED_GATES`)
+ *
+ * @param {string} root
+ * @param {{ ok: Function, fail: Function }} reporters
+ */
+function checkDeployAndCiDocsParity(root, { ok, fail }) {
+  const deployWorkflowPath = ".github/workflows/deploy.yml";
+  const claimsWorkflowPath = ".github/workflows/claims-review.yml";
+  const searchEnrichWorkflowPath = ".github/workflows/search-enrich.yml";
+  const dailyHookWorkflowPath = ".github/workflows/daily-build-hook.yml";
+  const runUnitPath = "scripts/run-unit-tests.js";
+
+  const workersReadmePath = "workers/README.md";
+  const setupGuidePath = "docs/SETUP-GUIDE.md";
+  const testInfraPath = "TEST_INFRA.md";
+  const agentsPath = "AGENTS.md";
+  const todoPath = "docs/TODO.md";
+
+  const deployWorkflowSrc = readRel(root, deployWorkflowPath, { fail });
+  const claimsWorkflowSrc = readRel(root, claimsWorkflowPath, { fail });
+  const searchEnrichWorkflowSrc = readRel(root, searchEnrichWorkflowPath, { fail });
+  const dailyHookWorkflowSrc = readRel(root, dailyHookWorkflowPath, { fail });
+  const runUnitSrc = readRel(root, runUnitPath, { fail });
+
+  const workersReadmeDoc = readRel(root, workersReadmePath, { fail });
+  const setupGuideDoc = readRel(root, setupGuidePath, { fail });
+  const testInfraDoc = readRel(root, testInfraPath, { fail });
+  const agentsDoc = readRel(root, agentsPath, { fail });
+  const todoDoc = readRel(root, todoPath, { fail });
+
+  if (
+    deployWorkflowSrc === null ||
+    claimsWorkflowSrc === null ||
+    searchEnrichWorkflowSrc === null ||
+    dailyHookWorkflowSrc === null ||
+    runUnitSrc === null ||
+    workersReadmeDoc === null ||
+    setupGuideDoc === null ||
+    testInfraDoc === null ||
+    agentsDoc === null ||
+    todoDoc === null
+  ) {
+    return;
+  }
+
+  function extractStringArrayConst(cleanSrc, constName) {
+    const declRe = new RegExp(`\\bconst\\s+${constName}\\s*=\\s*\\[`);
+    const match = declRe.exec(cleanSrc);
+    if (!match) return [];
+    const openIdx = match.index + match[0].length - 1;
+    const block = extractBalancedBlock(cleanSrc, openIdx, "[", "]");
+    if (!block) return [];
+    return [...block.matchAll(/["']([^"']+)["']/g)].map((m) => m[1]);
+  }
+
+  let extractionFailed = false;
+
+  // 1) Non-vacuous extraction: .github/workflows/deploy.yml
+  const qaWorkflowMatch = /workflows:\s*\[\s*["']([^"']+)["']\s*\]/.exec(deployWorkflowSrc);
+  const qaWorkflowName = qaWorkflowMatch ? qaWorkflowMatch[1].trim() : "";
+  if (!qaWorkflowName) {
+    fail(
+      `Deploy and CI docs parity (${deployWorkflowPath})`,
+      `could not extract workflow_run workflows name from ${deployWorkflowPath}`
+    );
+    extractionFailed = true;
+  }
+  const deployActionMatch = /uses:\s*(cloudflare\/wrangler-action)@/.exec(deployWorkflowSrc);
+  const wranglerAction = deployActionMatch ? deployActionMatch[1] : "";
+  if (!wranglerAction) {
+    fail(
+      `Deploy and CI docs parity (${deployWorkflowPath})`,
+      `could not extract cloudflare/wrangler-action step from ${deployWorkflowPath}`
+    );
+    extractionFailed = true;
+  }
+  const deploySecrets = new Set(
+    [...deployWorkflowSrc.matchAll(/secrets\.(CLOUDFLARE_API_TOKEN|CLOUDFLARE_ACCOUNT_ID)\b/g)].map(
+      (m) => m[1]
+    )
+  );
+  if (!deploySecrets.has("CLOUDFLARE_API_TOKEN") || !deploySecrets.has("CLOUDFLARE_ACCOUNT_ID")) {
+    fail(
+      `Deploy and CI docs parity (${deployWorkflowPath})`,
+      `could not extract CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets from ${deployWorkflowPath}`
+    );
+    extractionFailed = true;
+  }
+  const deployWorkingDirs = new Set(
+    [...deployWorkflowSrc.matchAll(/workingDirectory:\s*([a-zA-Z0-9._/-]+)/g)].map((m) => m[1])
+  );
+  if (!deployWorkingDirs.has("workers") || !deployWorkingDirs.has("cms-auth")) {
+    fail(
+      `Deploy and CI docs parity (${deployWorkflowPath})`,
+      `could not extract workers and cms-auth workingDirectory targets from ${deployWorkflowPath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 2) Non-vacuous extraction: .github/workflows/claims-review.yml
+  const llmProviderMatch = /^\s*LLM_PROVIDER:\s*([a-zA-Z0-9_-]+)\s*$/m.exec(claimsWorkflowSrc);
+  const llmProvider = llmProviderMatch ? llmProviderMatch[1].trim() : "";
+  if (!llmProvider) {
+    fail(
+      `Deploy and CI docs parity (${claimsWorkflowPath})`,
+      `could not extract LLM_PROVIDER from ${claimsWorkflowPath}`
+    );
+    extractionFailed = true;
+  }
+  const primarySecretMatch = /VERTEX_API_KEY:\s*\$\{\{\s*secrets\.(VERTEX_API_KEY)\s*\}\}/.exec(
+    claimsWorkflowSrc
+  );
+  const primarySecret = primarySecretMatch ? primarySecretMatch[1] : "";
+  if (!primarySecret) {
+    fail(
+      `Deploy and CI docs parity (${claimsWorkflowPath})`,
+      `could not extract VERTEX_API_KEY secret from ${claimsWorkflowPath}`
+    );
+    extractionFailed = true;
+  }
+  const fallbackSecretMatch = /GEMINI_API_KEY:\s*\$\{\{\s*secrets\.(GEMINI_API_KEY)\s*\}\}/.exec(
+    claimsWorkflowSrc
+  );
+  const fallbackSecret = fallbackSecretMatch ? fallbackSecretMatch[1] : "";
+  if (!fallbackSecret) {
+    fail(
+      `Deploy and CI docs parity (${claimsWorkflowPath})`,
+      `could not extract GEMINI_API_KEY secret from ${claimsWorkflowPath}`
+    );
+    extractionFailed = true;
+  }
+  const hasStrictExitGuard =
+    /\[\s*"\$STATUS"\s+-ne\s+0\s*\]\s*&&\s*\[\s*"\$STATUS"\s+-ne\s+1\s*\]/.test(
+      claimsWorkflowSrc
+    ) && /\[\s*!\s+-f\s+"\$SUMMARY_JSON"\s*\]/.test(claimsWorkflowSrc);
+  if (!hasStrictExitGuard) {
+    fail(
+      `Deploy and CI docs parity (${claimsWorkflowPath})`,
+      `could not extract strict $STATUS (0/1) and $SUMMARY_JSON exit guard from ${claimsWorkflowPath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 3) Non-vacuous extraction: .github/workflows/search-enrich.yml
+  const searchEnrichSecrets = new Set(
+    [
+      ...searchEnrichWorkflowSrc.matchAll(
+        /secrets\.(CLOUDFLARE_API_TOKEN|CLOUDFLARE_ACCOUNT_ID)\b/g
+      )
+    ].map((m) => m[1])
+  );
+  const searchEnrichActionMatch = /uses:\s*(cloudflare\/wrangler-action)@/.exec(
+    searchEnrichWorkflowSrc
+  );
+  const searchEnrichAction = searchEnrichActionMatch ? searchEnrichActionMatch[1] : "";
+  const searchEnrichHasBuild = searchEnrichWorkflowSrc.includes(
+    "scripts/deploy-site.js --build-only"
+  );
+  if (
+    !searchEnrichSecrets.has("CLOUDFLARE_API_TOKEN") ||
+    !searchEnrichSecrets.has("CLOUDFLARE_ACCOUNT_ID") ||
+    !searchEnrichAction ||
+    !searchEnrichHasBuild
+  ) {
+    fail(
+      `Deploy and CI docs parity (${searchEnrichWorkflowPath})`,
+      `could not extract Cloudflare deploy contract (CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, scripts/deploy-site.js --build-only, cloudflare/wrangler-action) from ${searchEnrichWorkflowPath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 4) Non-vacuous extraction: .github/workflows/daily-build-hook.yml
+  const dailyHookNameMatch = /^name:\s*(.+?)\s*$/m.exec(dailyHookWorkflowSrc);
+  const dailyHookName = dailyHookNameMatch ? dailyHookNameMatch[1].trim() : "";
+  if (!dailyHookName) {
+    fail(
+      `Deploy and CI docs parity (${dailyHookWorkflowPath})`,
+      `could not extract workflow name from ${dailyHookWorkflowPath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 5) Non-vacuous extraction: scripts/run-unit-tests.js
+  const cleanRunUnitSrc = stripJsComments(runUnitSrc);
+  const fixedGates = extractStringArrayConst(cleanRunUnitSrc, "FIXED_GATES");
+  const heavyFirst = extractStringArrayConst(cleanRunUnitSrc, "HEAVY_FIRST");
+  if (fixedGates.length === 0 || heavyFirst.length === 0) {
+    fail(
+      `Deploy and CI docs parity (${runUnitPath})`,
+      `could not extract non-empty FIXED_GATES (${fixedGates.length}) and HEAVY_FIRST (${heavyFirst.length}) arrays from ${runUnitPath}`
+    );
+    extractionFailed = true;
+  }
+
+  if (extractionFailed) return;
+
+  let hadFailure = false;
+
+  // --- Doc 1: workers/README.md (deploy.yml + wrangler-action vs Workers Builds) ---
+  const deployingSection =
+    extractMarkdownSection(
+      workersReadmeDoc,
+      /^## Deploying `checkout\.js`/m,
+      /^## Sign-in Worker\b/m
+    ) || "";
+  const requiredWorkersTokens = [
+    { token: deployWorkflowPath, source: deployWorkflowPath },
+    { token: wranglerAction, source: deployWorkflowPath },
+    { token: qaWorkflowName, source: deployWorkflowPath }
+  ];
+  for (const { token, source } of requiredWorkersTokens) {
+    if (!deployingSection.includes(token)) {
+      fail(
+        `Deploy and CI docs parity (${source} -> ${workersReadmePath})`,
+        `missing required token "${token}" in Deploying section of ${workersReadmePath} (live contract in ${source})`
+      );
+      hadFailure = true;
+    }
+  }
+  const retiredWorkersPhrases = [
+    {
+      re: /Option A \(Workers Builds\) is what this repo is now set up for/i,
+      label: "Option A (Workers Builds) is what this repo is now set up for"
+    },
+    {
+      re: /### Option A[^\n]*this is the configured path/i,
+      label: "Option A ... this is the configured path"
+    },
+    {
+      re: /not\s+written up here/i,
+      label: "wrangler-action dismissed as not written up here"
+    },
+    {
+      re: /overkill for a single small Worker/i,
+      label: "wrangler-action dismissed as overkill for a single small Worker"
+    }
+  ];
+  for (const { re, label } of retiredWorkersPhrases) {
+    if (re.test(deployingSection)) {
+      fail(
+        `Deploy and CI docs parity (${deployWorkflowPath} -> ${workersReadmePath})`,
+        `stale contradictory phrase "${label}" in ${workersReadmePath} contradicts active ${deployWorkflowPath}`
+      );
+      hadFailure = true;
+    }
+  }
+
+  // --- Doc 2: docs/SETUP-GUIDE.md (Step 2E lists deploy.yml alongside cms-publish.yml & search-enrich.yml) ---
+  const step2ESection =
+    extractMarkdownSection(
+      setupGuideDoc,
+      /^\*\*E\. Enable automatic\b/m,
+      /^\*\*F\. Retire Netlify\b/m
+    ) || "";
+  const requiredSetupTokens = [
+    { token: "CLOUDFLARE_API_TOKEN", source: deployWorkflowPath },
+    { token: "CLOUDFLARE_ACCOUNT_ID", source: deployWorkflowPath },
+    { token: deployWorkflowPath, source: deployWorkflowPath },
+    { token: ".github/workflows/cms-publish.yml", source: deployWorkflowPath },
+    { token: searchEnrichWorkflowPath, source: searchEnrichWorkflowPath }
+  ];
+  for (const { token, source } of requiredSetupTokens) {
+    if (!step2ESection.includes(token)) {
+      fail(
+        `Deploy and CI docs parity (${source} -> ${setupGuidePath})`,
+        `missing required token "${token}" in Step 2E of ${setupGuidePath} (live contract in ${source})`
+      );
+      hadFailure = true;
+    }
+  }
+
+  // --- Doc 3: TEST_INFRA.md (search-enrich.yml, deploy.yml, claims-review.yml) ---
+  const searchEnrichNotCovered =
+    extractMarkdownSection(
+      testInfraDoc,
+      /^### What is NOT covered here\b/m,
+      /^## What is NOT covered, and why that matters\b/m
+    ) || "";
+  if (/The workflow has never executed/i.test(searchEnrichNotCovered)) {
+    fail(
+      `Deploy and CI docs parity (${searchEnrichWorkflowPath} -> ${testInfraPath})`,
+      `stale contradictory phrase "The workflow has never executed" in ${testInfraPath} contradicts ${searchEnrichWorkflowPath}`
+    );
+    hadFailure = true;
+  }
+  const requiredSearchEnrichTokens = [
+    { token: searchEnrichWorkflowPath, source: searchEnrichWorkflowPath },
+    { token: searchEnrichAction, source: searchEnrichWorkflowPath },
+    { token: deployWorkflowPath, source: deployWorkflowPath }
+  ];
+  for (const { token, source } of requiredSearchEnrichTokens) {
+    if (!searchEnrichNotCovered.includes(token)) {
+      fail(
+        `Deploy and CI docs parity (${source} -> ${testInfraPath})`,
+        `missing required token "${token}" in search-enrich notes of ${testInfraPath} (live contract in ${source})`
+      );
+      hadFailure = true;
+    }
+  }
+
+  const claimsSection =
+    extractMarkdownSection(
+      testInfraDoc,
+      /^# The copy claims reviewer\b/m,
+      /^# The 2026-09-04 research brief/m
+    ) || "";
+  const requiredClaimsTokens = [
+    { token: "LLM_PROVIDER", source: claimsWorkflowPath },
+    { token: llmProvider, source: claimsWorkflowPath },
+    { token: primarySecret, source: claimsWorkflowPath },
+    { token: fallbackSecret, source: claimsWorkflowPath },
+    { token: "$SUMMARY_JSON", source: claimsWorkflowPath }
+  ];
+  for (const { token, source } of requiredClaimsTokens) {
+    if (!claimsSection.includes(token)) {
+      fail(
+        `Deploy and CI docs parity (${source} -> ${testInfraPath})`,
+        `missing required token "${token}" in claims-review section of ${testInfraPath} (live contract in ${source})`
+      );
+      hadFailure = true;
+    }
+  }
+  if (/review step is[\s\S]{0,20}\|\|\s*true/i.test(claimsSection)) {
+    fail(
+      `Deploy and CI docs parity (${claimsWorkflowPath} -> ${testInfraPath})`,
+      `stale contradictory phrase "review step is || true" in ${testInfraPath} contradicts strict exit guard in ${claimsWorkflowPath}`
+    );
+    hadFailure = true;
+  }
+
+  const finalVerifySection =
+    extractMarkdownSection(
+      testInfraDoc,
+      /^6\.\s+\*\*Verify the deploy actually served that commit\*\*/m,
+      null
+    ) || "";
+  const requiredFinalDeployTokens = [
+    { token: "deploy.yml", source: deployWorkflowPath },
+    { token: "search-enrich.yml", source: searchEnrichWorkflowPath },
+    { token: "cms-publish.yml", source: deployWorkflowPath },
+    { token: "scripts/deploy-site.js", source: deployWorkflowPath }
+  ];
+  for (const { token, source } of requiredFinalDeployTokens) {
+    if (!finalVerifySection.includes(token)) {
+      fail(
+        `Deploy and CI docs parity (${source} -> ${testInfraPath})`,
+        `missing required token "${token}" in final deploy verification step of ${testInfraPath} (live contract in ${source})`
+      );
+      hadFailure = true;
+    }
+  }
+
+  // --- Doc 4: AGENTS.md (Step 11 HEAVY_FIRST parallel pool vs FIXED_GATES) ---
+  const npmTestRowMatch = /^\|\s*11\s*\|\s*`npm run test`[^\n]*$/m.exec(agentsDoc);
+  const npmTestRow = npmTestRowMatch ? npmTestRowMatch[0] : "";
+  const parallelHeavySuites = ["express-checkout.test.js", "build-site-data.test.js"].filter(
+    (s) => heavyFirst.includes(s) && !fixedGates.includes(s)
+  );
+  if (parallelHeavySuites.length > 0) {
+    if (!npmTestRow.includes("HEAVY_FIRST")) {
+      fail(
+        `Deploy and CI docs parity (${runUnitPath} -> ${agentsPath})`,
+        `missing required token "HEAVY_FIRST" in Step 11 (npm run test) row of ${agentsPath} (live pool in ${runUnitPath})`
+      );
+      hadFailure = true;
+    }
+    for (const suite of parallelHeavySuites) {
+      if (!npmTestRow.includes(suite)) {
+        fail(
+          `Deploy and CI docs parity (${runUnitPath} -> ${agentsPath})`,
+          `missing required HEAVY_FIRST suite "${suite}" in Step 11 (npm run test) row of ${agentsPath} (live pool in ${runUnitPath})`
+        );
+        hadFailure = true;
+      }
+      const isolatedRe = new RegExp(`isolated\\s+\`?${suite.replace(/\./g, "\\.")}\`?`, "i");
+      if (isolatedRe.test(npmTestRow)) {
+        fail(
+          `Deploy and CI docs parity (${runUnitPath} -> ${agentsPath})`,
+          `stale phrase "isolated ${suite}" in Step 11 (npm run test) row of ${agentsPath} contradicts parallel HEAVY_FIRST pool in ${runUnitPath}`
+        );
+        hadFailure = true;
+      }
+    }
+  }
+
+  // --- Doc 5: docs/TODO.md (Event Rollover Deploy (Dormant) matches daily-build-hook.yml) ---
+  if (!todoDoc.includes(dailyHookName)) {
+    fail(
+      `Deploy and CI docs parity (${dailyHookWorkflowPath} -> ${todoPath})`,
+      `missing required workflow name "${dailyHookName}" in ${todoPath} (live name in ${dailyHookWorkflowPath})`
+    );
+    hadFailure = true;
+  }
+  const retiredDailyHookName = "Event Rollover Build Hook (Dormant)";
+  if (dailyHookName !== retiredDailyHookName && todoDoc.includes(retiredDailyHookName)) {
+    fail(
+      `Deploy and CI docs parity (${dailyHookWorkflowPath} -> ${todoPath})`,
+      `stale workflow name "${retiredDailyHookName}" in ${todoPath} contradicts "${dailyHookName}" in ${dailyHookWorkflowPath}`
+    );
+    hadFailure = true;
+  }
+
+  if (!hadFailure) {
+    ok(
+      `Deploy and CI docs parity: ${workersReadmePath}, ${setupGuidePath}, ${testInfraPath}, ${agentsPath}, and ${todoPath} match ${deployWorkflowPath} (${qaWorkflowName}, ${wranglerAction}), ${claimsWorkflowPath} (${llmProvider}/${primarySecret}), ${searchEnrichWorkflowPath}, ${dailyHookWorkflowPath} ("${dailyHookName}"), and ${runUnitPath} (HEAVY_FIRST/${fixedGates.length} FIXED_GATES)`
+    );
+  }
+}
+
+/**
+ * Runs all thirty-eight zero-dependency code-to-documentation parity checks.
  *
  * @param {string} root
  * @param {{ ok: Function, fail: Function }} reporters
@@ -9242,6 +9664,7 @@ function runDocParityChecks(root, reporters) {
   checkCheckoutModuleAttributionParity(root, reporters);
   checkLazyModuleDocsParity(root, reporters);
   checkTestAndCiRunnerDocsParity(root, reporters);
+  checkDeployAndCiDocsParity(root, reporters);
   // workers/wrangler.toml.example was retired in favor of single-source
   // workers/wrangler.toml + repo-hygiene's runWorkerConfigHygiene check.
 }
@@ -9288,5 +9711,6 @@ module.exports = {
   checkCheckoutModuleAttributionParity,
   checkLazyModuleDocsParity,
   checkTestAndCiRunnerDocsParity,
+  checkDeployAndCiDocsParity,
   runDocParityChecks
 };

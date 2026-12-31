@@ -142,16 +142,7 @@ which method is best for _Steven doing it_, not about avoiding a
 terminal for someone who was never going to run these commands
 regardless.
 
-**Option A (Workers Builds) is what this repo is now set up for**, see the
-committed `workers/wrangler.toml`. The reasoning below is left intact because
-it is still the honest trade-off: Option B was written up as the safer default
-for this specific file, it's the long-established, well-tested path, and
-this Worker touches Stripe secret keys and real payments, where
-favoring the most mature deploy method over the newest one is the right
-trade-off. Option A is documented as a legitimate alternative, not a
-downgrade, reach for it if you'd genuinely rather never run
-`wrangler deploy` again after initial setup, just go in with eyes open
-about its beta status.
+**`.github/workflows/deploy.yml` (GitHub Actions + `cloudflare/wrangler-action`) is the active automated production deploy path for this repo.** After `QA checks` passes on `main`, it deploys `yallternative-checkout` (`workers/`, whenever `workers/` changed since live `_version.txt`, after running the D1 schema check), `yallternative-site` (root `wrangler.toml`), and `yallternative-cms-auth` (`cms-auth/`, whenever `cms-auth/` changed), then verifies live `_version.txt`, `sw.js`, minified CSS, and `/api/health`. Option B (Wrangler CLI / `npm run deploy:worker`) remains the manual/local fallback, and Option A (Cloudflare Workers Builds) is documented below only as an optional dashboard-only alternative — not the configured path.
 
 ### Option B, Wrangler CLI (fallback: well-tested, long track record)
 
@@ -180,21 +171,23 @@ about its beta status.
    worth knowing going in, since that's the main thing Option A trades
    away the beta risk to avoid.
 
-### Option A, Cloudflare Workers Builds (dashboard-only, open beta), **this is the configured path**
+### Option A, Cloudflare Workers Builds (dashboard-only optional alternative)
 
-> **Step 1 is already done.** `workers/wrangler.toml` is committed, and
+> **Not the active deploy path.** Automated production deploys run through
+> `.github/workflows/deploy.yml` via `cloudflare/wrangler-action` after
+> `QA checks` passes on `main`. `workers/wrangler.toml` is committed, and
 > `npx wrangler deploy --dry-run` builds it clean (`workers/checkout.js`
 > entry plus `workers/checkout-internals.js` and modular route/state imports,
-> `SITE_ORIGIN` and state bindings configured). Everything left is dashboard
-> clicking, steps 2-4 below.
+> `SITE_ORIGIN` and state bindings configured). Only use the dashboard steps
+> below if you intentionally switch from GitHub Actions to Cloudflare Workers
+> Builds; do not enable both without scoping watch paths to avoid duplicate
+> auto-deploys.
 
 Cloudflare's own git-integration feature (Workers Builds) can auto-deploy
-on pushes to `main` (local-first `npm run deploy:worker` is the primary path
-now that the storefront itself lives on Cloudflare Workers Static Assets). It
-supports a subdirectory root (`workers/`). Two things worth knowing:
-Cloudflare's docs historically labeled Workers Builds "open beta", and dashboard
-watch paths must be scoped so unrelated storefront edits do not trigger
-unnecessary Worker builds.
+on pushes to `main` from a subdirectory root (`workers/`). Two things worth
+knowing: Cloudflare's docs historically labeled Workers Builds "open beta",
+and dashboard watch paths must be scoped so unrelated storefront edits do not
+trigger unnecessary Worker builds.
 
 1. ~~Create and commit `workers/wrangler.toml`.~~ **Done** — inspect
    `workers/wrangler.toml` directly as the single Wrangler configuration
@@ -250,11 +243,17 @@ unnecessary Worker builds.
 
 > **Storefront and checkout now share Cloudflare Workers.** The static
 > storefront (`yallternative-site` in root `wrangler.toml`) serves static
-> assets for free and unlimited requests, deployed locally via `npm run deploy`
-> and automatically for `/admin` saves via `.github/workflows/cms-publish.yml`.
-> Netlify is retired and `netlify.toml` has been deleted. If Cloudflare Workers
-> Builds git integration remains enabled for `workers/`, keep step 6 above
-> configured (production branch `main` only, watch path `workers/*`).
+> assets for free and unlimited requests. Automated production deploys run
+> through `.github/workflows/deploy.yml` via `cloudflare/wrangler-action` after
+> `QA checks` passes on `main` (deploying `yallternative-checkout`,
+> `yallternative-site`, and `yallternative-cms-auth` in dependency order),
+> while `.github/workflows/cms-publish.yml` deploys `/admin` saves,
+> `.github/workflows/search-enrich.yml` deploys search enrichment commits, and
+> `npm run deploy` / `npm run deploy:worker` remain available for manual local
+> deploys. Netlify is retired and `netlify.toml` has been deleted. If
+> Cloudflare Workers Builds git integration remains enabled for `workers/`,
+> keep step 6 above configured (production branch `main` only, watch path
+> `workers/*`) or disable it so it does not duplicate `.github/workflows/deploy.yml`.
 
 If anything in Cloudflare's dashboard doesn't match this (menu names
 move around), fall back to Option B.
@@ -264,17 +263,17 @@ move around), fall back to Option B.
 Cloudflare's own best-practices docs are explicit that manual `wrangler
 deploy` from someone's laptop shouldn't be the long-term answer, some
 form of CI/CD should own it. Their most heavily-documented path for that
-is GitHub Actions + the official `wrangler-action` (a third option, not
-written up here since it needs a hand-authored workflow file and a
-Cloudflare API token stored as a GitHub secret, more setup than either
-option above, and overkill for a single small Worker). Workers Builds
-(Option A) is Cloudflare's own answer for "I want CI/CD but don't want
-to write a workflow file", a real, reasonable choice, just not the
-one with the longest track record, which is why Option B leads above
-for this particular file. For isolated test-mode validation, `workers/wrangler.toml`
-also defines a configured `[env.staging]` environment (`yallternative-checkout-staging`,
-deployed manually via `npx wrangler deploy --env staging` with `crons = []` and
-separate Stripe test-mode secrets; see section 7 below).
+is GitHub Actions + the official `cloudflare/wrangler-action`, which this repo
+now uses in `.github/workflows/deploy.yml` (using `CLOUDFLARE_API_TOKEN` and
+`CLOUDFLARE_ACCOUNT_ID` in the `main`-only `main-publish` environment after
+`QA checks` passes on `main`), alongside `.github/workflows/cms-publish.yml`
+and `.github/workflows/search-enrich.yml`. Option B (Wrangler CLI) stays
+available for manual/emergency deploys, and Workers Builds (Option A) remains
+an optional dashboard-only alternative. For isolated test-mode validation,
+`workers/wrangler.toml` also defines a configured `[env.staging]` environment
+(`yallternative-checkout-staging`, deployed manually via
+`npx wrangler deploy --env staging` with `crons = []` and separate Stripe
+test-mode secrets; see section 7 below).
 
 Either option: that's the whole client-side contract, `assets/js/cart.js`
 already POSTs `{ items: [{ id, qty, variant }] }` here and redirects the
