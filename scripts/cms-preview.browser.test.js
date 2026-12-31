@@ -445,6 +445,9 @@ async function run() {
           reviews: [
             {
               name: "Valerie",
+              productId: "fixture-salve-a",
+              variant: "2 oz",
+              helpfulCount: 7,
               rating: 5,
               date: "2026-04-12",
               text: "Amazing salve!",
@@ -453,6 +456,9 @@ async function run() {
             },
             {
               name: "Jordan",
+              productId: "fixture-salve-a",
+              variant: "Scent: Lavender",
+              helpfulCount: -2,
               rating: 5,
               date: "2026-03-08",
               text: "Fast shipping and smells incredible!",
@@ -461,6 +467,7 @@ async function run() {
             },
             {
               name: "Alex",
+              variant: "   ",
               rating: 4,
               date: "2026-02-30",
               text: "Picked up at the market.",
@@ -535,13 +542,26 @@ async function run() {
         const cardTexts = cards.map(collectText);
         const fullText = collectText(tree);
         const replyLabels = findByClass(tree, "cms-owner-reply-label");
+        const card0Tags = cards[0] ? findByClass(cards[0], "review-variant-tag") : [];
+        const card1Tags = cards[1] ? findByClass(cards[1], "review-variant-tag") : [];
+        const card2Tags = cards[2] ? findByClass(cards[2], "review-variant-tag") : [];
+        const helpfulBadges = findByClass(tree, "cms-review-helpful-badge");
         return (
           cards.length === 3 &&
           cardTexts[0].includes("Verified Buyer") &&
           cardTexts[0].includes("Apr 2026") &&
+          card0Tags.length === 1 &&
+          collectText(card0Tags[0]).trim() === "Size: 2 oz" &&
           cardTexts[1].includes("Verified Buyer") &&
           cardTexts[1].includes("Mar 2026") &&
+          card1Tags.length === 1 &&
+          collectText(card1Tags[0]).trim() === "Scent: Lavender" &&
           !cardTexts[2].includes("Verified Buyer") &&
+          card2Tags.length === 0 &&
+          helpfulBadges.length === 3 &&
+          collectText(helpfulBadges[0]).trim() === "Helpful (7)" &&
+          collectText(helpfulBadges[1]).trim() === "Helpful (0)" &&
+          collectText(helpfulBadges[2]).trim() === "Helpful (0)" &&
           !fullText.includes("ORD-2026-001") &&
           !fullText.includes("2026-04-12") &&
           !fullText.includes("2026-03-08") &&
@@ -571,6 +591,17 @@ async function run() {
               { id: "fixture-salve-a", name: "Fixture Salve", price: 18 },
               { id: "fixture-scrub-b", name: "Fixture Scrub", price: 14 },
               { id: "fixture-spray-c", name: "Fixture Spray", price: 12 }
+            ]
+          });
+        } else if (key === "reviews") {
+          previews.setCatalogData({
+            products: [
+              {
+                id: "fixture-salve-a",
+                name: "Fixture Salve",
+                price: 18,
+                variants: { name: "Size" }
+              }
             ]
           });
         }

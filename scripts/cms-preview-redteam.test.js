@@ -6874,6 +6874,153 @@ runTest(
   }
 );
 
+runTest(
+  "ReviewsPreview renders .review-variant-tag with product prefixing/pass-through, coerces helpfulCount, and escapes HTML as plain text",
+  () => {
+    resetCatalogData();
+    try {
+      setCatalogData({
+        products: [
+          {
+            id: "frankincense-salve",
+            name: "Frankincense & Myrrh Salve",
+            price: 18,
+            variants: { name: "Size" }
+          },
+          {
+            id: "plain-soak",
+            name: "Plain Botanical Soak",
+            price: 16
+          }
+        ]
+      });
+
+      const xssPayload = "<img src=x onerror=alert(1)>";
+      const reviews = [
+        {
+          name: "Prefixed",
+          productId: "frankincense-salve",
+          variant: "2 oz",
+          helpfulCount: 7,
+          rating: 5,
+          date: "2026-09-08",
+          text: "Works great"
+        },
+        {
+          name: "ColonPassThrough",
+          productId: "frankincense-salve",
+          variant: "Blend: Lavender & Cedar",
+          helpfulCount: 3.6,
+          rating: 5,
+          date: "2026-09-07",
+          text: "Smells lovely"
+        },
+        {
+          name: "NoVariantGroup",
+          productId: "plain-soak",
+          variant: "Travel Tin",
+          helpfulCount: "5",
+          rating: 4,
+          date: "2026-09-06",
+          text: "Handy size"
+        },
+        {
+          name: "WhitespaceVariant",
+          productId: "frankincense-salve",
+          variant: "   ",
+          helpfulCount: -3,
+          rating: 5,
+          date: "2026-09-05",
+          text: "Clean skin"
+        },
+        {
+          name: "MissingVariantNaN",
+          productId: "frankincense-salve",
+          helpfulCount: NaN,
+          rating: 5,
+          date: "2026-09-04",
+          text: "NaN count"
+        },
+        {
+          name: "InfinityAndXss",
+          productId: "plain-soak",
+          variant: xssPayload,
+          helpfulCount: Infinity,
+          rating: 5,
+          date: "2026-09-03",
+          text: "Infinity count"
+        },
+        {
+          name: "NonNumericAndBool",
+          productId: "plain-soak",
+          variant: "",
+          helpfulCount: true,
+          rating: 5,
+          date: "2026-09-02",
+          text: "Bool count"
+        }
+      ];
+
+      const vdom = new ReviewsPreview({ entry: { data: { reviews } } }).render();
+      const cards = findNodesByClass(vdom, "cms-review-card");
+      assert.strictEqual(cards.length, reviews.length, "All review cards must render");
+
+      const expected = [
+        { variant: "Size: 2 oz", helpful: "Helpful (7)" },
+        { variant: "Blend: Lavender & Cedar", helpful: "Helpful (4)" },
+        { variant: "Travel Tin", helpful: "Helpful (5)" },
+        { variant: null, helpful: "Helpful (0)" },
+        { variant: null, helpful: "Helpful (0)" },
+        { variant: xssPayload, helpful: "Helpful (0)" },
+        { variant: null, helpful: "Helpful (0)" }
+      ];
+
+      cards.forEach((card, idx) => {
+        const head = findNodesByClass(card, "cms-review-head")[0];
+        assert(head, `Card ${idx} must render .cms-review-head`);
+        const variantTags = findNodesByClass(head, "review-variant-tag");
+        if (expected[idx].variant === null) {
+          assert.strictEqual(
+            variantTags.length,
+            0,
+            `Card ${idx} must omit .review-variant-tag when variant is empty/missing`
+          );
+        } else {
+          assert.strictEqual(
+            variantTags.length,
+            1,
+            `Card ${idx} must render exactly 1 .review-variant-tag inside .cms-review-head`
+          );
+          assert.strictEqual(variantTags[0].type, "span");
+          assert.strictEqual(
+            variantTags[0].props && variantTags[0].props.dangerouslySetInnerHTML,
+            undefined,
+            "Variant tag must render via plain React text children, not dangerouslySetInnerHTML"
+          );
+          assert.strictEqual(extractText(variantTags[0]), expected[idx].variant);
+        }
+
+        const actions = findNodesByClass(card, "cms-review-actions");
+        assert.strictEqual(actions.length, 1, `Card ${idx} must render .cms-review-actions`);
+        const badges = findNodesByClass(actions[0], "cms-review-helpful-badge");
+        assert.strictEqual(
+          badges.length,
+          1,
+          `Card ${idx} must render .cms-review-helpful-badge inside .cms-review-actions`
+        );
+        assert.strictEqual(
+          badges[0].type,
+          "span",
+          "Helpful badge in preview must be a non-interactive span"
+        );
+        assert.strictEqual(extractText(badges[0]), expected[idx].helpful);
+      });
+    } finally {
+      resetCatalogData();
+    }
+  }
+);
+
 // --- SECTION 18: ALL 12 PREVIOUSLY OMITTED STOREFRONT PREVIEW FIELDS ---
 console.log("\n18. All 12 Storefront-Visible Preview Fields & Adversarial Defenses:");
 

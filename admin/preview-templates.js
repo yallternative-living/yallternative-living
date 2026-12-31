@@ -3634,6 +3634,23 @@
                     var linkedProd = prodId ? resolveProductById(prodId) : null;
                     var prodLabel =
                       linkedProd && typeof linkedProd.name === "string" ? linkedProd.name : prodId;
+                    var variantRaw = safeString(r.variant);
+                    var variantGroupName =
+                      linkedProd && linkedProd.variants ? safeString(linkedProd.variants.name) : "";
+                    var variantLabel = variantRaw
+                      ? variantGroupName && variantRaw.indexOf(":") === -1
+                        ? variantGroupName + ": " + variantRaw
+                        : variantRaw
+                      : "";
+                    var rawHelpful =
+                      typeof r.helpfulCount === "number"
+                        ? r.helpfulCount
+                        : typeof r.helpfulCount === "string" && r.helpfulCount.trim()
+                          ? Number(r.helpfulCount.trim())
+                          : 0;
+                    var helpfulCount = Number.isFinite(rawHelpful)
+                      ? Math.max(0, Math.round(rawHelpful))
+                      : 0;
                     var isVerified = Boolean(safeString(r.orderRef)) || r.verifiedBuyer === true;
 
                     return h(
@@ -3642,6 +3659,7 @@
                       hDiv(
                         "cms-review-head",
                         renderStarsNode(r.rating),
+                        variantLabel ? hSpan("review-variant-tag", variantLabel) : null,
                         isVerified ? hSpan("cms-journal-tag", "Verified Buyer") : null,
                         r.featured ? hSpan("cms-badge-sale-chip", "Featured") : null
                       ),
@@ -3695,7 +3713,11 @@
                             hP("cms-owner-reply-label", "Reply from Savanna"),
                             h("p", null, ownerReply)
                           )
-                        : null
+                        : null,
+                      hDiv(
+                        "cms-review-actions",
+                        hSpan("cms-review-helpful-badge", "Helpful (" + helpfulCount + ")")
+                      )
                     );
                   })
                 )
