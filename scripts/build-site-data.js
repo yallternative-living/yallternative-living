@@ -5644,7 +5644,7 @@ function buildSiteData() {
     '          <p data-i18n="faq.noMatch">No questions match your filter.</p>\n' +
     '          <div class="faq-empty-actions">\n' +
     '            <button type="button" class="btn btn-outline" id="faqResetBtn" data-i18n="faq.showAll">Show all questions</button>\n' +
-    '            <a class="btn btn-primary" href="contact.html" data-i18n="faq.contactUs">Contact Us</a>\n' +
+    '            <a class="btn btn-primary" href="contact.html" data-i18n="faq.contactUs">Get in Touch</a>\n' +
     "          </div>\n" +
     "        </div>\n" +
     "      </div>";
@@ -7942,7 +7942,7 @@ function buildSiteData() {
         DOMAIN +
         "/journal.html): stories, herbal science, and small-batch updates straight from the kitchen.\n"
       : "") +
-    "- [Our Story](" +
+    "- [About](" +
     DOMAIN +
     "/about.html): founder background and brand story.\n" +
     "- [FAQ](" +
@@ -10577,9 +10577,9 @@ function renderPdpTrustHtml(p, shop) {
           ],
           [
             "refresh",
-            "Sealed items and unworn apparel exchange within 14 days &middot; damaged or wrong? email within 7 days and we make it right"
+            "Sealed items and unworn apparel exchange within 14 days &middot; damaged or wrong? email within 7 days and I&#39;ll make it right"
           ],
-          ["lock", "Encrypted checkout — your card details never touch our servers"],
+          ["lock", "Encrypted checkout — your card details stay on Stripe&#39;s servers"],
           ["heart", "Handmade in small batches by one person in Landrum, SC"]
         ];
   const icons = {
@@ -10641,7 +10641,7 @@ function renderEtsyProofHtml(shop) {
     Number(shop.rating).toFixed(1) +
     ' out of 5</strong> &middot; <a href="' +
     escapeHtml(url) +
-    '" target="_blank" rel="noopener noreferrer">our Etsy shop<span class="sr-only"> (opens in new tab)</span></a>' +
+    '" target="_blank" rel="noopener noreferrer">my Etsy shop<span class="sr-only"> (opens in new tab)</span></a>' +
     safeSales +
     "</p>\n"
   );
@@ -10769,7 +10769,7 @@ function renderPdpReviewsHtml(p, reviews, options) {
     mine.some(function (r) {
       return /\(Etsy\)\s*$/i.test(r.name || "");
     })
-      ? '        <p class="pdp-reviews-disclosure muted"><small>Reviews marked &ldquo;posted on Etsy&rdquo; were left on our Etsy shop and are reproduced in the reviewer&rsquo;s own words, unedited.</small></p>\n'
+      ? '        <p class="pdp-reviews-disclosure muted"><small>Reviews marked &ldquo;posted on Etsy&rdquo; were left on my Etsy shop and are reproduced in the reviewer&rsquo;s own words, unedited.</small></p>\n'
       : "";
 
   const distHtml =
@@ -11377,7 +11377,7 @@ function renderSiteHeaderHtml(manifest, opts) {
     (active === "shop" ? ' class="active" aria-current="page"' : "") +
     ">Shop</a></li>\n" +
     '        <li><a href="/events.html">Events</a></li>\n' +
-    '        <li><a href="/about.html">Our Story</a></li>\n' +
+    '        <li><a href="/about.html">About</a></li>\n' +
     '        <li><a href="/contact.html">Contact</a></li>\n' +
     /* The same Journal link the top-level pages get from their nav.journal
        marker; product pages had no slot for it, so the Journal was one click

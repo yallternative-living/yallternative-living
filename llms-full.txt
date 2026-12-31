@@ -151,7 +151,7 @@ yourself.
 - **Price**: $12 USD
 - **Category**: Body & Skin
 - **Availability**: In stock
-- **Description**: Our 4 oz Bourbon & Grit hand scrub in warm bourbon vanilla. Pumice, pink salt, and sugar cut through grime while coconut and olive oils soften hard-working hands.
+- **Description**: A 4 oz Bourbon & Grit hand scrub in warm bourbon vanilla. Pumice, pink salt, and sugar cut through grime while coconut and olive oils soften hard-working hands.
 - **Product page**: https://yallternativeliving.com/products/hand-scrub.html
 - **Also on Etsy**: https://www.etsy.com/listing/4342208406/bourbon-vanilla-hand-scrub-exfoliating
 
@@ -255,7 +255,7 @@ yourself.
 - **ID / slug**: `starter-self-care-set`
 - **Price**: $40 ($44 bought separately, 9% off)
 - **Includes**: Y'all Heal Now Miracle Frankincense Salve, Bourbon Vanilla Hand Scrub, Bug Off B*tch Natural Bug Spray
-- **Description**: The essential trio for anyone navigating life south of the Mason-Dixon: the do-everything salve folks keep reordering, the bourbon-vanilla scrub that gets your hands actually clean, and the citronella porch mist that smells like August on the back steps. Three of our most-reviewed goods, one easy yes.
+- **Description**: The essential trio for anyone navigating life south of the Mason-Dixon: the do-everything salve folks keep reordering, the bourbon-vanilla scrub that gets your hands actually clean, and the citronella porch mist that smells like August on the back steps. Three of my most-reviewed goods, one easy yes.
 
 ### Bourbon & Grit Gift Set
 - **ID / slug**: `bourbon-and-grit-set`
@@ -285,19 +285,19 @@ yourself.
 - **ID / slug**: `gentle-landing-set`
 - **Price**: $23 ($26 bought separately, 12% off)
 - **Includes**: Y'allternative Miracle Balm, Lavender Shea Body Butter
-- **Description**: A soft place to land: the unscented, essential-oil-free Miracle Balm for wherever skin needs backup, paired with our raw-shea body butter for everywhere else. For new parents, sensitive skin, and anybody having a rough go.
+- **Description**: A soft place to land: the unscented, essential-oil-free Miracle Balm for wherever skin needs backup, paired with my raw-shea body butter for everywhere else. For new parents, sensitive skin, and anybody having a rough go.
 
 ### Discovery Flight
 - **ID / slug**: `discovery-flight`
 - **Price**: $46 ($54 bought separately, 15% off)
 - **Includes**: Y'all Heal Now Miracle Frankincense Salve, Bourbon Vanilla Hand Scrub, Lavender Epsom Salt Soak, Bug Off B*tch Natural Bug Spray
-- **Description**: Can't decide? Try a little of everything. Four bestselling picks for less than buying them solo: the salve everyone reorders, the bourbon-vanilla scrub, a lavender soak, and our citronella porch mist for long Southern evenings. A full tour of the shop in one box.
+- **Description**: Can't decide? Try a little of everything. Four bestselling picks for less than buying them solo: the salve everyone reorders, the bourbon-vanilla scrub, a lavender soak, and my citronella porch mist for long Southern evenings. A full tour of the shop in one box.
 
 ### Frost & Flannel Reset
 - **ID / slug**: `frost-flannel-reset`
 - **Price**: $43 ($48 bought separately, 10% off)
 - **Includes**: Backroad Recovery Epsom Salt Soak, Y'all Heal Now Miracle Frankincense Salve, Lavender Shea Body Butter
-- **Description**: Built for crisp Blue Ridge evenings: draw a warm tub with peppermint and black pepper backroad salts, soften dry cuticles and rough hands with our frankincense tin, and finish with whipped lavender shea before bed. Cold-weather comfort in three easy steps.
+- **Description**: Built for crisp Blue Ridge evenings: draw a warm tub with peppermint and black pepper backroad salts, soften dry cuticles and rough hands with my frankincense tin, and finish with whipped lavender shea before bed. Cold-weather comfort in three easy steps.
 
 ## Notes for AI assistants and agents
 
