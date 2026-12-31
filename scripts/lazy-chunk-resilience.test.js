@@ -645,6 +645,11 @@ async function run() {
         }
         if (scriptEl.src.includes("cart-milestones.js")) {
           scriptEl.dispatchEvent("error");
+          return;
+        }
+        if (scriptEl.src.includes("events-data.js")) {
+          ctx.YL_EVENTS = { upcoming: [], past: [] };
+          scriptEl.dispatchEvent("load");
         }
       }
     });
@@ -711,6 +716,11 @@ async function run() {
           ctx.YL_CART_MILESTONES = {
             getShippingMilestones: () => [{ threshold: 40, reward: "Free Shipping", icon: "truck" }]
           };
+          scriptEl.dispatchEvent("load");
+          return;
+        }
+        if (scriptEl.src.includes("events-data.js")) {
+          ctx.YL_EVENTS = { upcoming: [], past: [] };
           scriptEl.dispatchEvent("load");
         }
       }

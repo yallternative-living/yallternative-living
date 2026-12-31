@@ -304,7 +304,7 @@
     loadModule(name, globalName, opts) {
       var m = resolveGlobal(globalName);
       if (m) return P.resolve(m);
-      if (typeof module != "undefined" && module.exports && isFn(require)) {
+      if (!opts?.script && typeof module != "undefined" && module.exports && isFn(require)) {
         try {
           m = require("./" + name + ".js");
           if (m) return P.resolve(m);

@@ -6868,6 +6868,103 @@ assert(
         !swCacheBlock.includes("/assets/css/cart.css"),
         "sw.js excludes /assets/css/cart.css from ASSETS_TO_CACHE"
       );
+      assert(
+        !swCacheBlock.includes("/assets/js/events-data.js"),
+        "sw.js excludes /assets/js/events-data.js from ASSETS_TO_CACHE"
+      );
+    }
+
+    // ------------------------------------------------------------------
+    // Lazy-loaded events-data.js for cart drawer & active pickup validation
+    // ------------------------------------------------------------------
+    {
+      const origEvents = mockWindow.YL_EVENTS;
+      const origHead = mockDocument.head;
+      const origCreate = mockDocument.createElement;
+      const origDocQs = mockDocument.querySelector;
+      const appendedScripts = [];
+      try {
+        // Settle any pending events-data script appended by an earlier test without an onload/onerror hook
+        (mockDocument.body.children || []).forEach((el) => {
+          if (
+            el &&
+            el.src === "/assets/js/events-data.js?v=2.0" &&
+            typeof el.onerror === "function"
+          ) {
+            el.onerror(new Error("reset"));
+          }
+        });
+        await new Promise((r) => setTimeout(r, 0));
+        delete mockWindow.YL_EVENTS;
+        mockDocument.head = {
+          querySelector: () => null,
+          appendChild: (el) => {
+            appendedScripts.push(el);
+            if (el.src === "/assets/js/events-data.js?v=2.0") {
+              queueMicrotask(() => {
+                mockWindow.YL_EVENTS = { upcoming: [] };
+                if (typeof el.onload === "function") el.onload();
+              });
+            }
+            return el;
+          }
+        };
+        mockDocument.querySelector = () => null;
+        mockDocument.createElement = (tag) => {
+          const el = origCreate.call(mockDocument, tag);
+          el.parentNode = { removeChild: () => {} };
+          return el;
+        };
+
+        // 1. Persisted isPickup=true on a non-event page lazy-loads events-data.js and clears expired pickup
+        storage.clear();
+        storage.set("yl_cart_is_pickup", "true");
+        storage.set("yl_cart_pickup_market", "Expired Market — Jan 1");
+        YLCart.init({ force: true });
+        await new Promise((r) => setTimeout(r, 10));
+        assert(
+          appendedScripts.some((s) => s.src === "/assets/js/events-data.js?v=2.0"),
+          "init() with persisted isPickup=true lazy-loads /assets/js/events-data.js?v=2.0"
+        );
+        eq(
+          storage.get("yl_cart_is_pickup"),
+          undefined,
+          "expired pickup flag cleared from storage after events-data.js loads with no upcoming events"
+        );
+        eq(
+          storage.get("yl_cart_pickup_market"),
+          undefined,
+          "expired pickup market cleared from storage after events-data.js loads"
+        );
+
+        // 2. whenDrawerReady() lazy-loads events-data.js?v=2.0 when YL_EVENTS is absent and handles network failure gracefully
+        delete mockWindow.YL_EVENTS;
+        appendedScripts.length = 0;
+        mockDocument.head = {
+          querySelector: () => null,
+          appendChild: (el) => {
+            appendedScripts.push(el);
+            if (el.src === "/assets/js/events-data.js?v=2.0") {
+              if (typeof el.onerror === "function") el.onerror(new Error("offline"));
+            }
+            return el;
+          }
+        };
+        const drawer = await YLCart.whenDrawerReady();
+        assert(drawer, "whenDrawerReady() still resolves drawer when events-data.js fails to load");
+        assert(
+          appendedScripts.some((s) => s.src === "/assets/js/events-data.js?v=2.0"),
+          "whenDrawerReady() attempts to lazy-load /assets/js/events-data.js?v=2.0"
+        );
+      } finally {
+        if (origEvents === undefined) delete mockWindow.YL_EVENTS;
+        else mockWindow.YL_EVENTS = origEvents;
+        mockDocument.head = origHead;
+        mockDocument.createElement = origCreate;
+        mockDocument.querySelector = origDocQs;
+        storage.clear();
+        YLCart.init({ force: true });
+      }
     }
 
     console.log(`\ncart.test.js: ${passed} passed, ${failed} failed`);

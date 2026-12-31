@@ -116,8 +116,8 @@
   var productDetailsLoadPromise = null;
   var globalSearch = null;
   var globalSearchModalReady = false;
-  function loadLazyModule(name, globalName) {
-    return utils.loadModule(name, globalName, { v: "2.0" });
+  function loadLazyModule(name, globalName, opts) {
+    return utils.loadModule(name, globalName, Object.assign({ v: "2.0" }, opts));
   }
 
   var ensureCssLoads = Object.create(null);
@@ -246,8 +246,6 @@
       el = document.createElement("div");
       el.id = "yl-lazy-load-alert";
       el.setAttribute("role", "alert");
-      el.style.cssText =
-        "position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:9999;background:var(--ink-2,#1c1612);color:var(--paper,#fffaf0);border:1px solid var(--error,#ff9b9b);padding:10px 16px;border-radius:8px;max-width:min(92vw,420px);font-size:0.9rem;box-shadow:0 8px 24px rgba(0,0,0,.35);";
       document.body.appendChild(el);
     }
     el.textContent = msg;
@@ -6211,45 +6209,51 @@
       return Promise.resolve(getSearchIndex());
     }
     if (searchIndexLoadPromise) return searchIndexLoadPromise;
+    var loadSearchDataScript = function () {
+      return new Promise(function (resolve) {
+        var existing =
+          typeof document.querySelector === "function" ? qs('script[src*="search-data.js"]') : null;
+        var finish = function () {
+          resolve(
+            typeof window !== "undefined" && window.YL_SEARCH_INDEX
+              ? window.YL_SEARCH_INDEX
+              : getSearchIndex()
+          );
+        };
+        if (existing) {
+          existing.addEventListener("load", finish, { once: true });
+          existing.addEventListener("error", finish, { once: true });
+          return;
+        }
+        var s = document.createElement("script");
+        s.src = "/assets/js/search-data.js?v=2.0";
+        s.async = true;
+        s.addEventListener("load", finish, { once: true });
+        s.addEventListener(
+          "error",
+          function () {
+            resolve(getSearchIndex());
+          },
+          { once: true }
+        );
+        (document.head || document.body || document.documentElement).appendChild(s);
+      });
+    };
+    var hasEvents = typeof window !== "undefined" && !!window.YL_EVENTS;
     var idxPromise = hasIdx
       ? Promise.resolve(window.YL_SEARCH_INDEX)
-      : new Promise(function (resolve) {
-          var existing =
-            typeof document.querySelector === "function"
-              ? qs('script[src*="search-data.js"]')
-              : null;
-          var finish = function () {
-            resolve(
-              typeof window !== "undefined" && window.YL_SEARCH_INDEX
-                ? window.YL_SEARCH_INDEX
-                : getSearchIndex()
-            );
-          };
-          if (existing) {
-            existing.addEventListener("load", finish, { once: true });
-            existing.addEventListener("error", finish, { once: true });
-            return;
-          }
-          var s = document.createElement("script");
-          s.src = "/assets/js/search-data.js?v=2.0";
-          s.async = true;
-          s.addEventListener("load", finish, { once: true });
-          s.addEventListener(
-            "error",
-            function () {
-              resolve(getSearchIndex());
-            },
-            { once: true }
-          );
-          (document.head || document.body || document.documentElement).appendChild(s);
-        });
+      : hasEvents
+        ? loadSearchDataScript()
+        : loadLazyModule("events-data", "YL_EVENTS", { script: 1 })
+            .catch(function () {
+              return null;
+            })
+            .then(loadSearchDataScript);
     var medPromise = ensureMedicalQueryRouterLoaded().catch(function () {
       return null;
     });
     searchIndexLoadPromise = Promise.all([idxPromise, medPromise]).then(function (res) {
-      if (!(typeof window !== "undefined" && window.YL_SEARCH_INDEX) || !medicalQueryRouter) {
-        searchIndexLoadPromise = null;
-      }
+      searchIndexLoadPromise = null;
       if (typeof window !== "undefined" && window.YL_SEARCH_INDEX && globalSearch) {
         globalSearch.onIndexLoaded(window.YL_SEARCH_INDEX);
       }

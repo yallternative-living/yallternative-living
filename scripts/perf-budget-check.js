@@ -61,6 +61,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/cart-drawer.js": 16.5,
   "assets/js/cart-milestones.js": 2,
   "assets/js/products-details-data.js": 2.5,
+  "assets/js/events-data.js": 3.5,
   "assets/js/search-data.js": 22,
   "assets/js/webmcp-tools.js": 6,
   "assets/js/shop-tools.js": 4.6,

@@ -6754,3 +6754,20 @@ html:has(.yl-compare-bar:not([hidden])):has(.yl-promo-banner) {
     font-size: inherit;
   }
 }
+
+#yl-lazy-load-alert {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 9999;
+  background: var(--ink-2, #1c1612);
+  color: var(--paper, #fffaf0);
+  border: 1px solid var(--error, #ff9b9b);
+  padding: 10px 16px;
+  border-radius: 8px;
+  max-width: min(92vw, 420px);
+  font-size: 0.9rem;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+

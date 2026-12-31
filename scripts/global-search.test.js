@@ -1498,10 +1498,143 @@ it("clicking an inline .search-chip opens closed #global-search-modal with the c
   }
 });
 
-console.log(`\n==================================================`);
-console.log(`Global Search Tests: ${passed} passed, ${failed} failed.`);
-console.log(`==================================================\n`);
+(async () => {
+  async function itAsync(name, fn) {
+    try {
+      await fn();
+      passed++;
+    } catch (err) {
+      failed++;
+      console.error(`  ✗ ${name}\n    ${err.message}`);
+    }
+  }
 
-if (failed > 0) {
-  process.exit(1);
-}
+  await itAsync(
+    "ensureSearchIndexLoaded loads events-data.js?v=2.0 before search-data.js?v=2.0 when YL_EVENTS is absent",
+    async () => {
+      await new Promise((r) => setTimeout(r, 0));
+      const savedIndex = global.window.YL_SEARCH_INDEX;
+      const savedEvents = global.window.YL_EVENTS;
+      const savedDoc = global.document;
+      const savedWinDoc = global.window.document;
+      const order = [];
+      let eventsPresentWhenSearchLoaded = false;
+      try {
+        delete global.window.YL_SEARCH_INDEX;
+        delete global.window.YL_EVENTS;
+        const testDoc = {
+          head: {
+            appendChild: (el) => {
+              order.push(el.src);
+              if (el.src === "/assets/js/events-data.js?v=2.0") {
+                queueMicrotask(() => {
+                  global.window.YL_EVENTS = savedEvents;
+                  if (typeof el.onload === "function") el.onload();
+                });
+              } else if (el.src === "/assets/js/search-data.js?v=2.0") {
+                eventsPresentWhenSearchLoaded = !!global.window.YL_EVENTS;
+                queueMicrotask(() => {
+                  global.window.YL_SEARCH_INDEX = savedIndex;
+                  if (el._listeners && el._listeners.load) el._listeners.load();
+                });
+              }
+            }
+          },
+          querySelector: () => null,
+          createElement: (tag) => ({
+            tagName: tag.toUpperCase(),
+            src: "",
+            async: false,
+            _listeners: {},
+            addEventListener: function (ev, fn) {
+              this._listeners[ev] = fn;
+            }
+          })
+        };
+        global.document = testDoc;
+        global.window.document = testDoc;
+
+        await mainJs.ensureSearchIndexLoaded();
+        assert.deepStrictEqual(
+          order,
+          ["/assets/js/events-data.js?v=2.0", "/assets/js/search-data.js?v=2.0"],
+          "events-data.js must load before search-data.js when window.YL_EVENTS is absent"
+        );
+        assert.strictEqual(
+          eventsPresentWhenSearchLoaded,
+          true,
+          "window.YL_EVENTS must be populated before search-data.js runs"
+        );
+      } finally {
+        global.window.YL_SEARCH_INDEX = savedIndex;
+        global.window.YL_EVENTS = savedEvents;
+        global.document = savedDoc;
+        global.window.document = savedWinDoc;
+      }
+    }
+  );
+
+  await itAsync(
+    "ensureSearchIndexLoaded still loads search-data.js?v=2.0 when events-data.js fails",
+    async () => {
+      const savedIndex = global.window.YL_SEARCH_INDEX;
+      const savedEvents = global.window.YL_EVENTS;
+      const savedDoc = global.document;
+      const savedWinDoc = global.window.document;
+      const order = [];
+      try {
+        delete global.window.YL_SEARCH_INDEX;
+        delete global.window.YL_EVENTS;
+        const testDoc = {
+          head: {
+            appendChild: (el) => {
+              order.push(el.src);
+              if (el.src === "/assets/js/events-data.js?v=2.0") {
+                if (typeof el.onerror === "function") el.onerror(new Error("network fail"));
+              } else if (el.src === "/assets/js/search-data.js?v=2.0") {
+                global.window.YL_SEARCH_INDEX = savedIndex;
+                if (el._listeners && el._listeners.load) el._listeners.load();
+              }
+            }
+          },
+          querySelector: () => null,
+          createElement: (tag) => ({
+            tagName: tag.toUpperCase(),
+            src: "",
+            async: false,
+            _listeners: {},
+            addEventListener: function (ev, fn) {
+              this._listeners[ev] = fn;
+            }
+          })
+        };
+        global.document = testDoc;
+        global.window.document = testDoc;
+
+        const idx = await mainJs.ensureSearchIndexLoaded();
+        assert.ok(
+          idx,
+          "ensureSearchIndexLoaded must still resolve search index on events-data error"
+        );
+        assert.deepStrictEqual(
+          order,
+          ["/assets/js/events-data.js?v=2.0", "/assets/js/search-data.js?v=2.0"],
+          "search-data.js must still be injected after events-data.js fails"
+        );
+      } finally {
+        global.window.YL_SEARCH_INDEX = savedIndex;
+        global.window.YL_EVENTS = savedEvents;
+        global.document = savedDoc;
+        global.window.document = savedWinDoc;
+      }
+    }
+  );
+
+  console.log(`\n==================================================`);
+  console.log(`Global Search Tests: ${passed} passed, ${failed} failed.`);
+  console.log(`==================================================\n`);
+
+  if (failed > 0) {
+    process.exit(1);
+  }
+})();

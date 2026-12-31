@@ -9576,6 +9576,42 @@ async function runFullQa() {
     }
   })();
 
+  section("Scoped events-data.js loading (eager on 5 initial-render pages only)");
+  (function () {
+    var expected = ["events.html", "index.html", "orders.html", "shop.html", "thank-you.html"];
+    var allStorefrontPages = PAGES.concat(generatedPages("products"), generatedPages("journal"));
+    var eventsScriptRe = /<script\b[^>]*\bsrc\s*=\s*["'][^"']*events-data\.js[^"']*["'][^>]*>/i;
+    var actual = [];
+    allStorefrontPages.forEach(function (rel) {
+      var full = path.join(ROOT, rel);
+      if (!fs.existsSync(full)) return;
+      if (eventsScriptRe.test(readTextCached(full))) actual.push(rel);
+    });
+    actual.sort();
+    var extra = actual.filter(function (p) {
+      return expected.indexOf(p) === -1;
+    });
+    var missing = expected.filter(function (p) {
+      return actual.indexOf(p) === -1;
+    });
+    if (extra.length === 0 && missing.length === 0) {
+      ok(
+        "only the 5 initial-render pages eagerly include events-data.js (" +
+          expected.join(", ") +
+          "; scanned " +
+          allStorefrontPages.length +
+          " pages)"
+      );
+    } else {
+      fail(
+        "eager events-data.js script tags drifted from the 5 initial-render pages",
+        (extra.length ? "unexpected: " + extra.join(", ") : "") +
+          (extra.length && missing.length ? "; " : "") +
+          (missing.length ? "missing: " + missing.join(", ") : "")
+      );
+    }
+  })();
+
   /* ---------- Summary ---------- */
   console.log("\n" + "=".repeat(50));
   console.log(passCount + " checks passed, " + failures.length + " failed.");
