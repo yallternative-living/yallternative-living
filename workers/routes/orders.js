@@ -390,13 +390,10 @@ export async function sendOrderCode(env, email, emailHash, now = Date.now()) {
 
   await db
     .prepare(
-      `INSERT INTO order_auth_codes (email_hash, code_hash, attempts, expires_at, created_at)
-       VALUES (?, ?, 0, ?, ?)
-       ON CONFLICT(email_hash) DO UPDATE SET
-         code_hash = excluded.code_hash,
-         attempts = 0,
-         expires_at = excluded.expires_at,
-         created_at = excluded.created_at`
+      "INSERT INTO order_auth_codes (email_hash, code_hash, attempts, expires_at, created_at) " +
+        "VALUES (?, ?, 0, ?, ?) ON CONFLICT(email_hash) DO UPDATE SET code_hash = " +
+        "excluded.code_hash, attempts = 0, expires_at = excluded.expires_at, created_at = " +
+        "excluded.created_at"
     )
     .bind(emailHash, codeHash, expiresAt, nowSeconds)
     .run();
@@ -452,12 +449,8 @@ export async function handleOrdersVerifyCode(request, env, origin, ctx) {
   // Atomically reserve an attempt slot BEFORE comparing digests so concurrent
   // verify requests cannot bypass the 5-attempt cap.
   const claimed = await env.STATE_DB.prepare(
-    `UPDATE order_auth_codes
-        SET attempts = attempts + 1
-      WHERE email_hash = ?
-        AND expires_at > ?
-        AND attempts < ?
-     RETURNING code_hash, attempts`
+    "UPDATE order_auth_codes SET attempts = attempts + 1 WHERE email_hash = ? AND expires_at > " +
+      "? AND attempts < ? RETURNING code_hash, attempts"
   )
     .bind(emailHash, nowSeconds, ORDERS_CODE_MAX_ATTEMPTS)
     .first();

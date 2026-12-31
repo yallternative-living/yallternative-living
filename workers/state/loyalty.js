@@ -77,8 +77,8 @@ export async function credit(db, args, now = Date.now()) {
 
   const res = await db
     .prepare(
-      `INSERT OR IGNORE INTO loyalty_ledger (email, points, order_id, reason, created_at)
-       VALUES (?, ?, ?, ?, ?)`
+      "INSERT OR IGNORE INTO loyalty_ledger (email, points, order_id, reason, created_at) VALUES " +
+        "(?, ?, ?, ?, ?)"
     )
     .bind(email, points, orderId, reason, now)
     .run();
@@ -121,10 +121,10 @@ export async function debit(db, args, now = Date.now()) {
 
   const res = await db
     .prepare(
-      `INSERT INTO loyalty_ledger (email, points, order_id, reason, ref_id, created_at)
-       SELECT ?, ?, NULL, ?, ?, ?
-        WHERE (SELECT COALESCE(SUM(points), 0) FROM loyalty_ledger WHERE email = ?) >= ?
-          AND NOT EXISTS (SELECT 1 FROM loyalty_ledger WHERE email = ? AND ref_id = ? AND points < 0)`
+      "INSERT INTO loyalty_ledger (email, points, order_id, reason, ref_id, created_at) SELECT ?, " +
+        "?, NULL, ?, ?, ? WHERE (SELECT COALESCE(SUM(points), 0) FROM loyalty_ledger WHERE email = " +
+        "?) >= ? AND NOT EXISTS (SELECT 1 FROM loyalty_ledger WHERE email = ? AND ref_id = ? AND " +
+        "points < 0)"
     )
     .bind(email, -points, reason, refId, now, email, points, email, refId)
     .run();
@@ -153,8 +153,8 @@ export async function statement(db, email, limit = 50) {
   const cap = Math.min(Math.max(Number(limit) || 50, 1), 200);
   const res = await db
     .prepare(
-      `SELECT id, points, order_id, reason, ref_id, created_at
-         FROM loyalty_ledger WHERE email = ? ORDER BY id DESC LIMIT ?`
+      "SELECT id, points, order_id, reason, ref_id, created_at FROM loyalty_ledger WHERE email = " +
+        "? ORDER BY id DESC LIMIT ?"
     )
     .bind(key, cap)
     .all();
@@ -202,9 +202,9 @@ export async function recordReward(db, args, now = Date.now()) {
 
   const res = await db
     .prepare(
-      `INSERT OR IGNORE INTO loyalty_rewards
-         (id, email, code, promo_id, amount_cents, points_spent, order_id, status, expires_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`
+      "INSERT OR IGNORE INTO loyalty_rewards (id, email, code, promo_id, amount_cents, " +
+        "points_spent, order_id, status, expires_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, " +
+        "?, ?, 'active', ?, ?, ?)"
     )
     .bind(id, email, code, promoId, amountCents, pointsSpent, orderId, expiresAt, now, now)
     .run();
@@ -225,16 +225,16 @@ export async function getRewardById(db, id, email = null) {
     const key = normalizeEmail(email);
     row = await db
       .prepare(
-        `SELECT id, email, code, promo_id, amount_cents, points_spent, order_id, status, expires_at, created_at, updated_at
-           FROM loyalty_rewards WHERE id = ? AND email = ? LIMIT 1`
+        "SELECT id, email, code, promo_id, amount_cents, points_spent, order_id, status, " +
+          "expires_at, created_at, updated_at FROM loyalty_rewards WHERE id = ? AND email = ? LIMIT 1"
       )
       .bind(clean, key)
       .first();
   } else {
     row = await db
       .prepare(
-        `SELECT id, email, code, promo_id, amount_cents, points_spent, order_id, status, expires_at, created_at, updated_at
-           FROM loyalty_rewards WHERE id = ? LIMIT 1`
+        "SELECT id, email, code, promo_id, amount_cents, points_spent, order_id, status, " +
+          "expires_at, created_at, updated_at FROM loyalty_rewards WHERE id = ? LIMIT 1"
       )
       .bind(clean)
       .first();
@@ -250,8 +250,8 @@ export async function getRewardByPromoId(db, promoId) {
   if (!clean) return null;
   const row = await db
     .prepare(
-      `SELECT id, email, code, promo_id, amount_cents, points_spent, order_id, status, expires_at, created_at, updated_at
-         FROM loyalty_rewards WHERE promo_id = ? LIMIT 1`
+      "SELECT id, email, code, promo_id, amount_cents, points_spent, order_id, status, " +
+        "expires_at, created_at, updated_at FROM loyalty_rewards WHERE promo_id = ? LIMIT 1"
     )
     .bind(clean)
     .first();
@@ -266,8 +266,9 @@ export async function findRewardForOrder(db, orderId) {
   if (!clean) return null;
   const row = await db
     .prepare(
-      `SELECT id, email, code, promo_id, amount_cents, points_spent, order_id, status, expires_at, created_at, updated_at
-         FROM loyalty_rewards WHERE order_id = ? ORDER BY created_at DESC LIMIT 1`
+      "SELECT id, email, code, promo_id, amount_cents, points_spent, order_id, status, " +
+        "expires_at, created_at, updated_at FROM loyalty_rewards WHERE order_id = ? ORDER BY " +
+        "created_at DESC LIMIT 1"
     )
     .bind(clean)
     .first();
@@ -283,11 +284,9 @@ export async function listActiveRewards(db, email, now = Date.now(), limit = 20)
   const nowSec = Math.floor(now / 1000);
   const res = await db
     .prepare(
-      `SELECT id, email, code, promo_id, amount_cents, points_spent, order_id, status, expires_at, created_at, updated_at
-         FROM loyalty_rewards
-        WHERE email = ? AND status = 'active' AND expires_at > ?
-        ORDER BY created_at DESC
-        LIMIT ?`
+      "SELECT id, email, code, promo_id, amount_cents, points_spent, order_id, status, " +
+        "expires_at, created_at, updated_at FROM loyalty_rewards WHERE email = ? AND status = " +
+        "'active' AND expires_at > ? ORDER BY created_at DESC LIMIT ?"
     )
     .bind(key, nowSec, cap)
     .all();

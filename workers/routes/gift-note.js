@@ -105,28 +105,27 @@ const GIFT_NOTE_CSP =
   PRINT_SCRIPT_HASH +
   "'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
-const PAGE_STYLE = `
-  @page { size: 4in 6in; margin: 0.25in; }
-  :root { color-scheme: light; }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: #ece6d8; color: #1b1712; font-family: Georgia, "Times New Roman", serif; }
-  .toolbar { display: flex; gap: 12px; align-items: center; padding: 14px 18px; font-family: system-ui, sans-serif; font-size: 14px; background: #fff; border-bottom: 1px solid #d8cfbd; }
-  .toolbar button { font: inherit; padding: 8px 16px; border-radius: 999px; border: 1px solid #7f4a13; background: #7f4a13; color: #fff; cursor: pointer; }
-  .toolbar button:focus-visible { outline: 2px solid #7f4a13; outline-offset: 2px; }
-  .toolbar .muted { color: #5b4d3d; }
-  .sheet { display: grid; gap: 24px; padding: 24px; justify-items: center; }
-  .card { width: 4in; min-height: 6in; background: #fbf7ee; border: 1px solid #cdbf9f; border-radius: 6px; padding: 0.45in 0.4in; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 6px 24px rgba(20, 15, 8, 0.12); }
-  .mark { font-family: system-ui, sans-serif; font-size: 10px; letter-spacing: 0.22em; text-transform: uppercase; color: #7f4a13; text-align: center; }
-  .brand { font-size: 18px; font-weight: 400; text-align: center; margin: 6px 0 0; }
-  .for { font-family: system-ui, sans-serif; font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: #5b4d3d; margin: 0.35in 0 0.12in; }
-  .msg { font-size: 15px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
-  .receipt { font-style: italic; font-size: 14px; color: #5b4d3d; margin: 0; }
-  .from { font-style: italic; font-size: 14px; margin: 0.3in 0 0; }
-  .slip-meta { font-family: system-ui, sans-serif; font-size: 10px; line-height: 1.45; color: #5b4d3d; border-top: 1px solid #d8cfbd; padding-top: 0.14in; margin: 0.2in 0 0; overflow-wrap: anywhere; }
-  .foot { font-family: system-ui, sans-serif; font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: #5b4d3d; text-align: center; margin-top: 0.3in; }
-  .empty { max-width: 32em; margin: 48px auto; padding: 0 24px; font-family: system-ui, sans-serif; line-height: 1.5; }
-  @media print { .toolbar { display: none; } body { background: #fff; } .sheet { padding: 0; gap: 0; } .card { box-shadow: none; border: none; page-break-after: always; min-height: 5.5in; } }
-`;
+const PAGE_STYLE =
+  "@page{size:4in 6in;margin:.25in}" +
+  ":root{color-scheme:light}" +
+  "*{box-sizing:border-box}" +
+  'body{margin:0;background:#ece6d8;color:#1b1712;font-family:Georgia,"Times New Roman",serif}' +
+  ".toolbar{display:flex;gap:12px;align-items:center;padding:14px 18px;font-family:system-ui,sans-serif;font-size:14px;background:#fff;border-bottom:1px solid #d8cfbd}" +
+  ".toolbar button{font:inherit;padding:8px 16px;border-radius:999px;border:1px solid #7f4a13;background:#7f4a13;color:#fff;cursor:pointer}" +
+  ".toolbar button:focus-visible{outline:2px solid #7f4a13;outline-offset:2px}" +
+  ".toolbar .muted{color:#5b4d3d}" +
+  ".sheet{display:grid;gap:24px;padding:24px;justify-items:center}" +
+  ".card{width:4in;min-height:6in;background:#fbf7ee;border:1px solid #cdbf9f;border-radius:6px;padding:.45in .4in;display:flex;flex-direction:column;justify-content:space-between;box-shadow:0 6px 24px rgba(20,15,8,.12)}" +
+  ".mark{font-family:system-ui,sans-serif;font-size:10px;letter-spacing:.22em;text-transform:uppercase;color:#7f4a13;text-align:center}" +
+  ".brand{font-size:18px;font-weight:400;text-align:center;margin:6px 0 0}" +
+  ".for{font-family:system-ui,sans-serif;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#5b4d3d;margin:.35in 0 .12in}" +
+  ".msg{font-size:15px;line-height:1.55;white-space:pre-wrap;overflow-wrap:anywhere;margin:0}" +
+  ".receipt{font-style:italic;font-size:14px;color:#5b4d3d;margin:0}" +
+  ".from{font-style:italic;font-size:14px;margin:.3in 0 0}" +
+  ".slip-meta{font-family:system-ui,sans-serif;font-size:10px;line-height:1.45;color:#5b4d3d;border-top:1px solid #d8cfbd;padding-top:.14in;margin:.2in 0 0;overflow-wrap:anywhere}" +
+  ".foot{font-family:system-ui,sans-serif;font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:#5b4d3d;text-align:center;margin-top:.3in}" +
+  ".empty{max-width:32em;margin:48px auto;padding:0 24px;font-family:system-ui,sans-serif;line-height:1.5}" +
+  "@media print{.toolbar{display:none}body{background:#fff}.sheet{padding:0;gap:0}.card{box-shadow:none;border:none;page-break-after:always;min-height:5.5in}}";
 
 export function renderGiftNoteHtml(session, notes, opts = {}) {
   const buyer = firstNameOf(session, { includeFallbacks: true });

@@ -40,9 +40,8 @@ export async function countPromoRedemptions(db, promoId, couponId = null, now = 
   const asyncCutoff = now - ASYNC_PROMO_HOLD_MS;
   const promoRow = await db
     .prepare(
-      `SELECT COUNT(*) AS n FROM promo_redemptions
-        WHERE promo_id = ?
-          AND (state = 'committed' OR (state = 'active' AND (created_at > ? OR (session_id LIKE 'pi_%' AND created_at > ?))))`
+      "SELECT COUNT(*) AS n FROM promo_redemptions WHERE promo_id = ? AND (state = 'committed' OR " +
+        "(state = 'active' AND (created_at > ? OR (session_id LIKE 'pi_%' AND created_at > ?))))"
     )
     .bind(String(promoId), cutoff, asyncCutoff)
     .first();
@@ -50,9 +49,8 @@ export async function countPromoRedemptions(db, promoId, couponId = null, now = 
   if (couponId) {
     const couponRow = await db
       .prepare(
-        `SELECT COUNT(*) AS n FROM promo_redemptions
-          WHERE coupon_id = ?
-            AND (state = 'committed' OR (state = 'active' AND (created_at > ? OR (session_id LIKE 'pi_%' AND created_at > ?))))`
+        "SELECT COUNT(*) AS n FROM promo_redemptions WHERE coupon_id = ? AND (state = 'committed' " +
+          "OR (state = 'active' AND (created_at > ? OR (session_id LIKE 'pi_%' AND created_at > ?))))"
       )
       .bind(String(couponId), cutoff, asyncCutoff)
       .first();
@@ -79,9 +77,7 @@ export async function hasCommittedPromoRedemption(db, promoId) {
   await ensureSchema(db);
   const row = await db
     .prepare(
-      `SELECT 1 AS hit FROM promo_redemptions
-        WHERE promo_id = ? AND state = 'committed'
-        LIMIT 1`
+      "SELECT 1 AS hit FROM promo_redemptions WHERE promo_id = ? AND state = 'committed' LIMIT 1"
     )
     .bind(pid)
     .first();
@@ -180,15 +176,10 @@ export async function reservePromoRedemption(db, args, now = Date.now()) {
   if (!hasPromoCap && !hasCouponCap) {
     await db
       .prepare(
-        `INSERT INTO promo_redemptions
-           (session_id, promo_id, coupon_id, code, state, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 'active', ?, ?)
-         ON CONFLICT(session_id) DO UPDATE SET
-           promo_id = excluded.promo_id,
-           coupon_id = excluded.coupon_id,
-           code = excluded.code,
-           state = 'active',
-           updated_at = excluded.updated_at`
+        "INSERT INTO promo_redemptions (session_id, promo_id, coupon_id, code, state, created_at, " +
+          "updated_at) VALUES (?, ?, ?, ?, 'active', ?, ?) ON CONFLICT(session_id) DO UPDATE SET " +
+          "promo_id = excluded.promo_id, coupon_id = excluded.coupon_id, code = excluded.code, state " +
+          "= 'active', updated_at = excluded.updated_at"
       )
       .bind(sessionId, promoId, couponId, code, now, now)
       .run();
@@ -202,10 +193,9 @@ export async function reservePromoRedemption(db, args, now = Date.now()) {
 
   if (hasPromoCap) {
     predicates.push(
-      `(SELECT COUNT(*) FROM promo_redemptions
-         WHERE promo_id = ?
-           AND session_id != ?
-           AND (state = 'committed' OR (state = 'active' AND (created_at > ? OR (session_id LIKE 'pi_%' AND created_at > ?))))) + ? < ?`
+      "(SELECT COUNT(*) FROM promo_redemptions WHERE promo_id = ? AND session_id != ? AND (state " +
+        "= 'committed' OR (state = 'active' AND (created_at > ? OR (session_id LIKE 'pi_%' AND " +
+        "created_at > ?))))) + ? < ?"
     );
     bindings.push(
       promoId,
@@ -220,10 +210,9 @@ export async function reservePromoRedemption(db, args, now = Date.now()) {
   if (hasCouponCap) {
     if (couponId) {
       predicates.push(
-        `(SELECT COUNT(*) FROM promo_redemptions
-           WHERE coupon_id = ?
-             AND session_id != ?
-             AND (state = 'committed' OR (state = 'active' AND (created_at > ? OR (session_id LIKE 'pi_%' AND created_at > ?))))) + ? < ?`
+        "(SELECT COUNT(*) FROM promo_redemptions WHERE coupon_id = ? AND session_id != ? AND (state " +
+          "= 'committed' OR (state = 'active' AND (created_at > ? OR (session_id LIKE 'pi_%' AND " +
+          "created_at > ?))))) + ? < ?"
       );
       bindings.push(
         couponId,
@@ -241,16 +230,12 @@ export async function reservePromoRedemption(db, args, now = Date.now()) {
 
   const res = await db
     .prepare(
-      `INSERT INTO promo_redemptions
-         (session_id, promo_id, coupon_id, code, state, created_at, updated_at)
-       SELECT ?, ?, ?, ?, 'active', ?, ?
-        WHERE ${predicates.join("\n          AND ")}
-       ON CONFLICT(session_id) DO UPDATE SET
-         promo_id = excluded.promo_id,
-         coupon_id = excluded.coupon_id,
-         code = excluded.code,
-         state = 'active',
-         updated_at = excluded.updated_at`
+      "INSERT INTO promo_redemptions (session_id, promo_id, coupon_id, code, state, created_at, " +
+        "updated_at) SELECT ?, ?, ?, ?, 'active', ?, ? WHERE " +
+        predicates.join(" AND ") +
+        " ON CONFLICT(session_id) DO UPDATE SET promo_id = excluded.promo_id, coupon_id = " +
+        "excluded.coupon_id, code = excluded.code, state = 'active', updated_at = " +
+        "excluded.updated_at"
     )
     .bind(...bindings)
     .run();
@@ -278,12 +263,9 @@ export async function commitPromoRedemption(db, sessionId, meta = {}, now = Date
   if (promoId) {
     await db
       .prepare(
-        `INSERT INTO promo_redemptions
-           (session_id, promo_id, coupon_id, code, state, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 'committed', ?, ?)
-         ON CONFLICT(session_id) DO UPDATE SET
-           state = 'committed',
-           updated_at = excluded.updated_at`
+        "INSERT INTO promo_redemptions (session_id, promo_id, coupon_id, code, state, created_at, " +
+          "updated_at) VALUES (?, ?, ?, ?, 'committed', ?, ?) ON CONFLICT(session_id) DO UPDATE SET " +
+          "state = 'committed', updated_at = excluded.updated_at"
       )
       .bind(
         String(sessionId),
@@ -298,8 +280,8 @@ export async function commitPromoRedemption(db, sessionId, meta = {}, now = Date
   }
   const res = await db
     .prepare(
-      `UPDATE promo_redemptions SET state = 'committed', updated_at = ?
-        WHERE session_id = ? AND state = 'active'`
+      "UPDATE promo_redemptions SET state = 'committed', updated_at = ? WHERE session_id = ? AND " +
+        "state = 'active'"
     )
     .bind(now, String(sessionId))
     .run();
@@ -318,8 +300,8 @@ export async function releasePromoRedemption(db, sessionId, now = Date.now()) {
   await ensureSchema(db);
   const res = await db
     .prepare(
-      `UPDATE promo_redemptions SET state = 'released', updated_at = ?
-        WHERE session_id = ? AND state = 'active'`
+      "UPDATE promo_redemptions SET state = 'released', updated_at = ? WHERE session_id = ? AND " +
+        "state = 'active'"
     )
     .bind(now, String(sessionId))
     .run();
@@ -342,9 +324,8 @@ export async function extendPromoRedemption(
   const extendedCreatedAt = now + Math.max(0, Number(ttlMs) - PROMO_HOLD_TTL_MS);
   const res = await db
     .prepare(
-      `UPDATE promo_redemptions
-          SET created_at = ?, updated_at = ?
-        WHERE session_id = ? AND state = 'active' AND created_at <= ?`
+      "UPDATE promo_redemptions SET created_at = ?, updated_at = ? WHERE session_id = ? AND state " +
+        "= 'active' AND created_at <= ?"
     )
     .bind(extendedCreatedAt, now, String(sessionId), now)
     .run();
@@ -367,10 +348,8 @@ export async function sweepStalePromoHolds(
   const cutoff = now - ttlMs;
   const rows = await db
     .prepare(
-      `SELECT session_id FROM promo_redemptions
-        WHERE state = 'active' AND created_at <= ?
-        ORDER BY created_at ASC
-        LIMIT 100`
+      "SELECT session_id FROM promo_redemptions WHERE state = 'active' AND created_at <= ? ORDER " +
+        "BY created_at ASC LIMIT 100"
     )
     .bind(cutoff)
     .all();
@@ -391,8 +370,8 @@ export async function sweepStalePromoHolds(
     }
     const res = await db
       .prepare(
-        `UPDATE promo_redemptions SET state = 'released', updated_at = ?
-          WHERE session_id = ? AND state = 'active'`
+        "UPDATE promo_redemptions SET state = 'released', updated_at = ? WHERE session_id = ? AND " +
+          "state = 'active'"
       )
       .bind(now, sid)
       .run();
