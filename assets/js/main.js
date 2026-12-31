@@ -3555,8 +3555,12 @@
         return;
       }
       var reqId = ++pendingRestockReqId;
-      loadLazyModule("restock-modal", "YL_RESTOCK_MODAL")
-        .then(function (fn) {
+      Promise.all([
+        loadLazyModule("restock-modal", "YL_RESTOCK_MODAL"),
+        loadLazyStylesheet("restock-modal").catch(function () {})
+      ])
+        .then(function (res) {
+          var fn = res[0];
           if (!restockModal && typeof fn === "function") {
             restockModal = fn({
               byId: byId,

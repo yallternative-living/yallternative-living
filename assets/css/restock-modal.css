@@ -1,0 +1,27 @@
+/* ── Restock Alert Modal (Native Dialog Styling) ──
+   Lazy-loaded alongside assets/js/restock-modal.js when a shopper clicks
+   a .yl-notify-toggle button (see assets/js/main.js). */
+dialog.restock-alert-modal {
+  max-width: 540px;
+  background-color: var(--ink-2);
+  color: var(--paper);
+}
+.restock-product-preview {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 16px 0 24px;
+  padding: 14px 18px;
+  background: var(--ink-1);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--hide);
+}
+.restock-success-state {
+  padding: 24px 16px;
+  background: var(--ink-1);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--whiskey-glow, rgba(212, 143, 56, 0.2));
+}
+.restock-alert-form [aria-invalid="true"] {
+  border-color: var(--error);
+}

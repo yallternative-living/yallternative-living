@@ -11873,6 +11873,7 @@ function renderProductPdpHtml(
     (product.id === "yallternative-gift-card"
       ? '  <link rel="stylesheet" href="/assets/css/gift-card.css">\n'
       : "") +
+    '  <link rel="stylesheet" href="/assets/css/print.css" media="print">\n' +
     "  <script>\n" +
     "  // No-flash theme init: runs before paint, before main.js.\n" +
     "  (function(){\n" +
@@ -12935,6 +12936,7 @@ function renderJournalPostHtml(post, journalData, domain, ctx) {
     "  <!-- Gloock + DM Sans are self-hosted from /assets/fonts/ via the @font-face rules at the end of styles.css; no font <link> or preload here (see index.html). -->\n" +
     '  <link rel="stylesheet" href="/assets/css/styles.css?v=2.0">\n' +
     '  <link rel="stylesheet" href="/assets/css/journal.css">\n' +
+    '  <link rel="stylesheet" href="/assets/css/print.css" media="print">\n' +
     "  <script>\n" +
     "  // No-flash theme init: runs before paint, before main.js.\n" +
     "  (function(){\n" +

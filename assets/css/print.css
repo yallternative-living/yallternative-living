@@ -1,0 +1,80 @@
+/* ── Print Styles ─────────────────────────────────────── */
+@page {
+  size: portrait;
+  margin: 12mm;
+}
+
+@media print {
+  .site-header,
+  .site-footer,
+  .nav,
+  .nav-cta,
+  .nav-search-btn,
+  .hero-actions,
+  .filter-row,
+  .btn,
+  .theme-toggle,
+  .cart-toggle,
+  .skip-link,
+  .announcement-bar,
+  .order-lookup-card,
+  .order-status-header,
+  #yl-cart-drawer,
+  #sw-update-toast,
+  .yl-promo-banner,
+  .wish-drawer,
+  .wish-backdrop,
+  .thank-you-badge-wrap,
+  .thank-you-actions,
+  .thank-you-sub-actions,
+  .thank-you-referral-card,
+  .btn-copy-ref,
+  .birthday-club-section,
+  .review-prompt-section,
+  dialog.gift-modal,
+  .shop-search {
+    display: none !important;
+  }
+  body,
+  html {
+    background: #fff !important;
+    color: #000 !important;
+    transition: none !important;
+  }
+  body {
+    font-size: 11pt !important;
+  }
+  main,
+  .section,
+  .container {
+    padding: 0 !important;
+    margin: 0 !important;
+    max-width: 100% !important;
+  }
+  .order-status-result-section {
+    display: block !important;
+  }
+  /* The order confirmation is the one page people print. Keep the receipt
+     card and the support line, and drop the dark hero so page one is not a
+     solid block of ink. */
+  .thank-you-hero,
+  .thank-you-hero *,
+  .thank-you-card,
+  .thank-you-card *,
+  .thank-you-support-callout,
+  .thank-you-support-callout * {
+    background: transparent !important;
+    color: #000 !important;
+    box-shadow: none !important;
+    text-shadow: none !important;
+  }
+  .thank-you-card,
+  .thank-you-support-callout,
+  .thank-you-session-row {
+    border: 1px solid #999 !important;
+  }
+  .card {
+    border: 1px solid #ccc !important;
+    break-inside: avoid;
+  }
+}
