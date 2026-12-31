@@ -34,15 +34,15 @@ runs without installing Playwright browsers and still passes.
 - **Unit pool**, `npm test` -> `scripts/run-test.js`, which runs BOTH of:
   - `scripts/run-unit-tests.js`: every `scripts/*.test.js` that is not
     `*.browser.test.js` and not in `FIXED_GATES` (run `node scripts/run-unit-tests.js`
-    for the live suite count), in a parallel worker pool, then six sequential
+    for the live suite count), in a parallel worker pool, then four sequential
     `FIXED_GATES` that mutate or rebuild files in place and therefore must not
     race the parallel pool:
     1. `smoke-test.test.js` (spawns `scripts/smoke-test.js`, which runs the live site build),
     2. `m1-compilation-challenger.test.js` (calls `buildSiteData()` in-process),
-    3. `express-checkout.test.js` (mutates `content.json`, `_headers`, and `_redirects` in place while testing `build-security-headers.js`),
-    4. `build-site-data.test.js` (writes temporary draft product/journal files and calls `loadCatalog()`),
-    5. `verify-pdp-metadata.js` (PDP OpenGraph/microdata assertions; run `node scripts/verify-pdp-metadata.js` for the live count), and
-    6. `verify-build-reproducibility.js` (rebuilds the site five times and diffs every generated file).
+    3. `verify-pdp-metadata.js` (PDP OpenGraph/microdata assertions; run `node scripts/verify-pdp-metadata.js` for the live count), and
+    4. `verify-build-reproducibility.js` (rebuilds the site five times and diffs every generated file).
+    (`build-site-data.test.js` and `express-checkout.test.js` run in the parallel
+    `HEAVY_FIRST` worker pool per `scripts/run-unit-tests.js`.)
   - `scripts/qa-check.js`: static assertions (run `node scripts/qa-check.js`
     for the live assertion count) covering links, images, JSON-LD, pricing,
     Cloudflare `_headers` and `_redirects` rules, lockfile hygiene, and
@@ -57,8 +57,8 @@ runs without installing Playwright browsers and still passes.
   `scripts/*.browser.test.js` (run `npm run test:integration` for the live
   suite count), each on its own port or an ephemeral
   one, in a worker pool. A suite on the fixed list that has gone missing is a
-  hard failure, not a silent skip. CI runs the pool as three shards
-  (`--shard=N/3`, planned in `scripts/integration-shards.js`); a local run
+  hard failure, not a silent skip. CI runs the pool as 5 shards
+  (`--shard=N/5`, planned in `scripts/integration-shards.js`); a local run
   with no shard runs everything. Every discovered integration suite must have a
   positive entry in `SUITE_SECONDS` in `scripts/integration-shards.js` —
   `scripts/integration-shards.test.js` (part of `npm test`, or standalone via
@@ -98,13 +98,16 @@ runs without installing Playwright browsers and still passes.
   - `scripts/test-m2-ugc-strip.js` (8085), `scripts/security_stress_test.js`
     (8086, XSS payloads under the real site CSP with a positive control that
     proves the policy is enforced), `scripts/reveal-check.js` (8087).
-  - `scripts/text-layout.browser.test.js` (ephemeral port): 20 pages x 6
-    viewports (320-1440px), measuring the line boxes of every heading, button
-    label, form label and accordion summary. Two gates: no string may be
-    clipped by its own box (a hard zero, `.btn` is `nowrap` + `overflow:
-hidden`, so an over-long label is cut at both ends rather than wrapped),
-    and orphaned last lines are held to a measured budget so they cannot creep
-    back after the `text-wrap: pretty` fixes.
+  - `scripts/text-layout-narrow.browser.test.js` (320/375/430px) and
+    `scripts/text-layout-wide.browser.test.js` (768/1024/1440px), backed by the
+    shared full-sweep CLI runner `scripts/text-layout-check.js` (ephemeral port;
+    20 pages x 6 viewports across 320-1440px, also invoked directly by
+    `.github/workflows/cms-publish.yml`), measuring the line boxes of every
+    heading, button label, form label and accordion summary. Two gates: no
+    string may be clipped by its own box (a hard zero, `.btn` is `nowrap` +
+    `overflow: hidden`, so an over-long label is cut at both ends rather than
+    wrapped), and orphaned last lines are held to a measured budget so they
+    cannot creep back after the `text-wrap: pretty` fixes.
   - `scripts/orders-page.browser.test.js` (ephemeral port): `orders.html`,
     the passwordless order history, with every `/api/orders*` call answered
     by Puppeteer request interception. The form (JavaScript enables the
@@ -131,7 +134,7 @@ hidden`, so an over-long label is cut at both ends rather than wrapped),
 
 - **CI**, `.github/workflows/test.yml`: runs the zero-install `doc-hygiene`
   gate on every push and PR, plus the `qa` and conditional browser gates
-  (`integration` across 3 shards, `cross-browser`, and the `browser` rollup).
+  (`integration` across 5 shards, `cross-browser`, and the `browser` rollup).
   See [AGENTS.md](AGENTS.md#what-ci-runs) for the full six-job breakdown,
   path filters, and workflow index.
 
@@ -941,7 +944,8 @@ page displaying a product"_; recognising them is not. Four things enforce it:
   ("heal" from the `Y'all Heal Now` product name; diagnose/treat/cure/medicine
   from the footer disclaimer and the note itself).
 
-**What the client does.** `assets/js/main.js`, the `MEDICAL-QUERY ROUTER` block.
+**What the client does.** Lazy-loaded `assets/js/medical-query-router.js` (loaded
+on demand via the `MEDICAL-QUERY ROUTER` loader stub in `assets/js/main.js`).
 `medicalQueryRoute()` tokenises the query the way both engines do (lower case,
 non-alphanumerics become gaps, so "anti-inflammatory" and "anti inflammatory"
 are the same two tokens), matches whole words and phrases, and returns the terms
@@ -1020,22 +1024,24 @@ criterion for that change.
 matrix, shelf invitations, and rendered-word allowlist, while
 `scripts/search-enrich.test.js` (run `node scripts/search-enrich.test.js`) pins
 the enrichment filters, build-gate parity, and empty
-`QUERY_SIDE_BLOCKED_BY_BUILD_ONLY`. `scripts/text-layout.browser.test.js` is
-green with the note rendering, and the note was measured at 320/375/768px: no
-horizontal overflow, no clipping.
+`QUERY_SIDE_BLOCKED_BY_BUILD_ONLY`. `scripts/text-layout-check.js`
+(`scripts/text-layout-narrow.browser.test.js` and
+`scripts/text-layout-wide.browser.test.js`) is green with the note rendering,
+and the note was measured at 320/375/768px: no horizontal overflow, no clipping.
 
 ### What this does NOT do
 
 - **The note is localized under `es` (previously English-only).** The lede is
   keyed as `search.medicalNoteLede` via `data-i18n="search.medicalNoteLede"` in
-  `assets/js/main.js`, declared in `assets/data/i18n-runtime-strings.json`
-  (with every routed variant in `verify`), and translated in
-  `assets/data/locales/en.json` and `assets/data/locales/es.json` (compiled to
-  `assets/js/locales/es.js`) alongside the shelf invitation keys and
-  `search.medicalStartHere`, so the full note renders in Spanish under `es`.
+  lazy-loaded `assets/js/medical-query-router.js`, declared in
+  `assets/data/i18n-runtime-strings.json` (with every routed variant in
+  `verify`), and translated in `assets/data/locales/en.json` and
+  `assets/data/locales/es.json` (compiled to `assets/js/locales/es.js`)
+  alongside the shelf invitation keys and `search.medicalStartHere`, so the full
+  note renders in Spanish under `es`.
 - **Nothing gates the note's WORDING against the brief.** The runtime manifest
-  proves the string still exists in `main.js`; no test proves it still says what
-  a lawyer approved.
+  proves the string still exists in `assets/js/medical-query-router.js`; no test
+  proves it still says what a lawyer approved.
 - **Two inflections are deliberately NOT routed: "insomniac" and "anxious".**
   Both still sit in the shop grid's `SYNONYM_GROUPS` and still find the sleep
   goods. The 7(g) matrix routes "insomnia" and "anxiety", not their inflected

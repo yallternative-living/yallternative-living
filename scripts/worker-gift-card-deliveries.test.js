@@ -756,6 +756,82 @@ async function testRedTeamRefundAndPiResend() {
   });
   eq(v2.alreadyVoided, true, "repeated void with same externalId is idempotent");
   eq((await giftCardLedger(env, code).audit()).ok, true, "void preserves ledger audit invariant");
+
+  // Adversarial: voided card with active holds never regains balance on release, partial commit, restore, or reserve
+  const heldCode = "YALL-VOID-HOLD-0002";
+  const heldLedger = giftCardLedger(env, heldCode);
+  await heldLedger.issue({ initialCents: 5000, recipientEmail: "held@example.com" });
+  await heldLedger.reserve({ sessionId: "cs_redteam_rel", cents: 2000 });
+  await heldLedger.reserve({ sessionId: "cs_redteam_part", cents: 1500 });
+  const vHeld = await heldLedger.void({
+    reason: "order_refunded",
+    externalId: "ch_void_hold:1-1"
+  });
+  eq(vHeld.balanceCents, 0, "void with active holds zeroes spendable balance");
+  eq(vHeld.spentOrPendingCents, 3500, "void preserves spentOrPendingCents for owner alerts");
+
+  await heldLedger.release({ sessionId: "cs_redteam_rel", reason: "session_expired" });
+  eq(
+    (await heldLedger.getBalance()).balanceCents,
+    0,
+    "releasing an active hold on a voided card does not restore spendable balance"
+  );
+  await heldLedger.commit({ sessionId: "cs_redteam_part", cents: 500 });
+  const afterPartial = await heldLedger.getBalance();
+  eq(
+    afterPartial.balanceCents,
+    0,
+    "partial commit on a voided card does not return unspent cents to balance"
+  );
+  eq(
+    afterPartial.voidedCents,
+    4500,
+    "voidedCents includes initial void plus absorbed unspent holds"
+  );
+  eq((await heldLedger.audit()).ok, true, "audit holds after void + release + partial commit");
+
+  const restoredAfterVoid = await heldLedger.restore({
+    chargeId: "ch_redteam_restore",
+    cents: 500
+  });
+  eq(restoredAfterVoid.restored, false, "restore() after void does not credit balance");
+  eq(restoredAfterVoid.reason, "already_voided", "restore() after void reports already_voided");
+  eq(
+    (await heldLedger.getBalance()).balanceCents,
+    0,
+    "balance stays 0 after restore() on voided card"
+  );
+
+  let reserveAfterVoidErr = null;
+  try {
+    await heldLedger.reserve({ sessionId: "cs_redteam_new", cents: 100 });
+  } catch (err) {
+    reserveAfterVoidErr = err;
+  }
+  eq(
+    reserveAfterVoidErr && reserveAfterVoidErr.code,
+    "already_voided",
+    "reserve() after void rejects with already_voided"
+  );
+  eq(
+    reserveAfterVoidErr && reserveAfterVoidErr.status,
+    409,
+    "reserve() after void carries HTTP status 409"
+  );
+
+  // Adversarial: updateRecipientEmail() via DO fetch() returns HTTP 400 on invalid_recipient
+  const stub = env.GIFT_CARD_LEDGER.get(env.GIFT_CARD_LEDGER.idFromName(heldCode));
+  const invalidEmailRes = await stub.fetch("https://gift-card-ledger/updateRecipientEmail", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ recipientEmail: "bad-email" })
+  });
+  eq(invalidEmailRes.status, 400, "DO updateRecipientEmail() returns HTTP 400 for invalid email");
+  eq(
+    (await invalidEmailRes.json()).error,
+    "invalid_recipient",
+    "DO updateRecipientEmail() returns invalid_recipient error code"
+  );
   void GiftCardLedger;
 
   // Refunded order excluded from listDueGiftCardDeliveries and cancelled cleanly
