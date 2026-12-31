@@ -138,6 +138,10 @@
   box-shadow: none;
 }
 
+.quiz-reset-btn {
+  margin-top: var(--touch-target-gap);
+}
+
 .quiz-share-btn {
   padding: 0 var(--space-2);
 }

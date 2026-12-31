@@ -898,6 +898,164 @@ async function run() {
     } finally {
       await gContext.close();
     }
+
+    // 8. Apothecary Quiz modal: 8px vertical gap between .quiz-step-nav buttons and #start-apothecary-quiz-btn
+    console.log("\n=== 8. Apothecary Quiz reset-button touch gap (>= 8px) ===");
+    const QUIZ_CASES = [
+      {
+        label: "320x568",
+        path: "/shop.html",
+        width: 320,
+        height: 568,
+        lang: "en",
+        checkStep2Fit: true
+      },
+      {
+        label: "390x844",
+        path: "/shop.html",
+        width: 390,
+        height: 844,
+        lang: "en",
+        checkStep2Fit: false
+      },
+      {
+        label: "320x568 (?lang=es)",
+        path: "/shop.html?lang=es",
+        width: 320,
+        height: 568,
+        lang: "es",
+        checkStep2Fit: false
+      }
+    ];
+    for (const qc of QUIZ_CASES) {
+      const qContext = await browser.newContext(playwrightMobileContextOptions("iphone"));
+      const qPage = await qContext.newPage();
+      try {
+        await qPage.setViewportSize({ width: qc.width, height: qc.height });
+        await qPage.goto(baseUrl + qc.path, { waitUntil: "networkidle" });
+        if (qc.lang === "es") {
+          await qPage.waitForFunction(
+            () => document.documentElement.getAttribute("lang") === "es",
+            { timeout: 10000 }
+          );
+          await qPage.waitForTimeout(150);
+        }
+        await qPage.evaluate(() => {
+          const btn = document.getElementById("open-apothecary-quiz-btn");
+          if (btn) btn.click();
+        });
+        await qPage.waitForFunction(
+          () => {
+            const dlg = document.getElementById("apothecary-quiz-modal");
+            const step1 = document.getElementById("quiz-step-1");
+            return !!(dlg && dlg.open && step1 && step1.getClientRects().length > 0);
+          },
+          { timeout: 10000 }
+        );
+
+        const step1State = await qPage.evaluate(() => {
+          const reset = document.getElementById("start-apothecary-quiz-btn");
+          const foot = document.querySelector("#apothecary-quiz-modal .quiz-foot");
+          const resetStyle = reset ? window.getComputedStyle(reset) : null;
+          return {
+            resetFound: !!reset,
+            resetHidden: !!(reset && reset.hidden),
+            resetDisplay: resetStyle ? resetStyle.display : null,
+            footHeight: foot ? Math.round(foot.getBoundingClientRect().height * 10) / 10 : -1
+          };
+        });
+        check(
+          `Quiz @${qc.label} step 1: #start-apothecary-quiz-btn stays hidden with 0px .quiz-foot height`,
+          step1State.resetFound &&
+            step1State.resetHidden &&
+            step1State.resetDisplay === "none" &&
+            step1State.footHeight === 0,
+          JSON.stringify(step1State)
+        );
+
+        for (const stepNo of [2, 3, 4]) {
+          await qPage.waitForTimeout(450);
+          await qPage
+            .locator(`#quiz-step-${stepNo - 1} .quiz-option-card`)
+            .first()
+            .click();
+          await qPage.waitForFunction(
+            (id) => {
+              const el = document.getElementById(id);
+              return !!el && el.getClientRects().length > 0;
+            },
+            `quiz-step-${stepNo}`,
+            { timeout: 5000 }
+          );
+          await qPage.waitForTimeout(300);
+
+          const m = await qPage.evaluate((id) => {
+            const step = document.getElementById(id);
+            const reset = document.getElementById("start-apothecary-quiz-btn");
+            const content = document.querySelector("#apothecary-quiz-modal .quiz-modal-content");
+            if (!step || !reset || !content) return { found: false };
+            const resetStyle = window.getComputedStyle(reset);
+            const resetRect = reset.getBoundingClientRect();
+            const navButtons = Array.from(step.querySelectorAll(".quiz-step-nav button"))
+              .map((btn) => {
+                const st = window.getComputedStyle(btn);
+                const r = btn.getBoundingClientRect();
+                return {
+                  text: btn.textContent.trim(),
+                  visible:
+                    !btn.hidden &&
+                    st.display !== "none" &&
+                    st.visibility !== "hidden" &&
+                    r.width > 0 &&
+                    r.height > 0,
+                  bottom: r.bottom,
+                  gapToReset: Math.round((resetRect.top - r.bottom) * 10) / 10
+                };
+              })
+              .filter((b) => b.visible);
+            return {
+              found: true,
+              resetVisible:
+                !reset.hidden &&
+                resetStyle.display !== "none" &&
+                resetRect.width > 0 &&
+                resetRect.height > 0,
+              computedMarginTop: parseFloat(resetStyle.marginTop) || 0,
+              navButtonCount: navButtons.length,
+              minGap: navButtons.length ? Math.min(...navButtons.map((b) => b.gapToReset)) : null,
+              navButtons,
+              contentScrollHeight: content.scrollHeight,
+              contentClientHeight: content.clientHeight
+            };
+          }, `quiz-step-${stepNo}`);
+
+          const minExpectedButtons = stepNo === 4 ? 2 : 1;
+          check(
+            `Quiz @${qc.label} step ${stepNo}: .quiz-step-nav buttons stay >= 8px above #start-apothecary-quiz-btn`,
+            m.found &&
+              m.resetVisible &&
+              m.computedMarginTop >= 8 &&
+              m.navButtonCount >= minExpectedButtons &&
+              m.minGap !== null &&
+              m.minGap >= 7.9,
+            JSON.stringify(m)
+          );
+
+          if (qc.checkStep2Fit && stepNo === 2) {
+            check(
+              `Quiz @${qc.label} step 2: modal fits without vertical scrolling`,
+              m.found && m.contentScrollHeight <= m.contentClientHeight + 1,
+              JSON.stringify({
+                scrollHeight: m.contentScrollHeight,
+                clientHeight: m.contentClientHeight
+              })
+            );
+          }
+        }
+      } finally {
+        await qContext.close();
+      }
+    }
   } finally {
     if (browser) await browser.close();
     await new Promise((resolve) => server.close(resolve));
