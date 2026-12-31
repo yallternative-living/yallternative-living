@@ -38,6 +38,7 @@ invocation_logs = true
 
 [env.staging]
 name = "yallternative-site-staging"
+minify = true
 workers_dev = true
 preview_urls = false
 routes = []
