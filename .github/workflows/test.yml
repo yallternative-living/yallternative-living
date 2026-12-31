@@ -66,6 +66,10 @@ name: QA checks
 #     Only the `integration` and `cross-browser` jobs run `npx playwright install`.
 #   * npm cache: setup-node caches ~/.npm keyed on the lockfile so repeat
 #     installs are near-instant.
+#   * ESLint & Prettier cache: the `qa` job persists the content-hashed
+#     ESLint and Prettier caches (node_modules/.cache/eslint/cache and
+#     node_modules/.cache/prettier/cache) across runs so warm runs skip
+#     unchanged files.
 # The biggest lever of all, though, is repo visibility: GitHub Actions is
 # FREE and UNLIMITED on public repos. This is a static marketing site with no
 # real secrets committed (keys are placeholders / GitHub Secrets), so making
@@ -178,6 +182,15 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - name: Dependency Vulnerability Audit
         run: npm run audit:deps
+      - name: Cache ESLint and Prettier
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            node_modules/.cache/eslint/cache
+            node_modules/.cache/prettier/cache
+          key: qa-static-${{ runner.os }}-${{ hashFiles('package-lock.json', 'eslint.config.mjs', '.prettierrc.json', '.prettierignore') }}-${{ github.sha }}
+          restore-keys: |
+            qa-static-${{ runner.os }}-${{ hashFiles('package-lock.json', 'eslint.config.mjs', '.prettierrc.json', '.prettierignore') }}-
       # Ordered offline gates below match package.json "qa:local" (enforced by scripts/lib/doc-parity.js)
       - name: Lint & Format Check (parallel)
         run: npm run qa:static

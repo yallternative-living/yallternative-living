@@ -40,6 +40,7 @@ for (const key of Object.keys(process.env)) {
 const QA_CHECK = path.join(ROOT, "scripts", "qa-check.js");
 const repoHygiene = require("./lib/repo-hygiene.js");
 const EXPECTED_SETUP_NODE_SHA = "8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce";
+const EXPECTED_CACHE_SHA = "55cc8345863c7cc4c66a329aec7e433d2d1c52a9";
 
 let passed = 0;
 let failed = 0;
@@ -670,6 +671,26 @@ console.log("\n3. .github/ workflow and action pins & routing");
       qaBlock
     ),
     "test.yml qa job runs Dependency Vulnerability Audit (npm run audit:deps) right after npm ci"
+  );
+
+  // Verify qa job caches ESLint and Prettier files with pinned actions/cache after npm ci and before npm run qa:static
+  const npmCiIdx = qaBlock.indexOf("- run: npm ci --no-audit --no-fund");
+  const qaCacheIdx = qaBlock.indexOf(`uses: actions/cache@${EXPECTED_CACHE_SHA}`);
+  const qaStaticIdx = qaBlock.indexOf("run: npm run qa:static");
+  assert(
+    qaCacheIdx !== -1 &&
+      npmCiIdx !== -1 &&
+      qaStaticIdx !== -1 &&
+      qaCacheIdx > npmCiIdx &&
+      qaCacheIdx < qaStaticIdx,
+    "test.yml qa job uses pinned actions/cache after npm ci and before npm run qa:static"
+  );
+  const qaCacheBlock =
+    qaCacheIdx !== -1 && qaStaticIdx !== -1 ? qaBlock.slice(qaCacheIdx, qaStaticIdx) : "";
+  assert(
+    qaCacheBlock.includes("node_modules/.cache/eslint/cache") &&
+      qaCacheBlock.includes("node_modules/.cache/prettier/cache"),
+    "test.yml qa job caches node_modules/.cache/eslint/cache and node_modules/.cache/prettier/cache"
   );
 
   // Verify cms-publish.yml does NOT block shop publishes on npm audit
