@@ -577,8 +577,126 @@ function createMockElement(tagName = "div", options = {}) {
   return el;
 }
 
+const DEFAULT_ORIGIN = "https://yallternativeliving.com";
+const DEFAULT_HOSTNAME = "yallternativeliving.com";
+const MANAGED_GLOBALS = ["window", "document", "localStorage", "navigator"];
+
+/**
+ * Build fresh mock browser globals (`window`, `document`, `localStorage`,
+ * `navigator`), install them onto `global`, and return mutable references
+ * alongside a `restore()` cleanup function.
+ *
+ * @param {object} [options]
+ * @param {string} [options.pathname="/"] - Initial `window.location.pathname`.
+ * @param {object} [options.location] - Overrides merged onto `window.location`.
+ * @param {object} [options.navigator] - Overrides merged onto `global.navigator`.
+ * @param {object} [options.localStorage] - Custom `localStorage` mock (defaults to `createMockStorage()`).
+ * @param {object} [options.document] - Overrides merged onto `mockDocument`.
+ * @param {object} [options.window] - Overrides merged onto `mockWindow`.
+ * @returns {{ window: object, document: object, localStorage: object, navigator: object, restore: Function }}
+ */
+function installMockDomGlobals(options) {
+  const opts = options && typeof options === "object" ? options : {};
+  const locationOverrides = opts.location && typeof opts.location === "object" ? opts.location : {};
+  const origin = locationOverrides.origin !== undefined ? locationOverrides.origin : DEFAULT_ORIGIN;
+  const hostname =
+    locationOverrides.hostname !== undefined ? locationOverrides.hostname : DEFAULT_HOSTNAME;
+  const pathname =
+    opts.pathname !== undefined
+      ? opts.pathname
+      : locationOverrides.pathname !== undefined
+        ? locationOverrides.pathname
+        : "/";
+  const defaultHref = pathname === "/" ? origin : `${origin}${pathname}`;
+
+  const mockLocation = Object.assign(
+    {
+      href: defaultHref,
+      hash: "",
+      search: "",
+      pathname,
+      hostname,
+      origin
+    },
+    locationOverrides
+  );
+
+  const mockLocalStorage = opts.localStorage || createMockStorage();
+
+  const mockDocument = Object.assign(
+    {
+      documentElement: createMockElement("html"),
+      getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createElement: (tag) => createMockElement(tag),
+      body: createMockElement("body"),
+      addEventListener: () => {}
+    },
+    opts.document
+  );
+
+  const mockWindow = Object.assign(
+    {
+      document: mockDocument,
+      localStorage: mockLocalStorage,
+      matchMedia: () => ({
+        matches: false,
+        addEventListener: () => {},
+        removeEventListener: () => {}
+      }),
+      location: mockLocation,
+      addEventListener: () => {}
+    },
+    opts.window
+  );
+
+  const mockNavigator = Object.assign({ userAgent: "node" }, opts.navigator);
+
+  const installedValues = {
+    window: mockWindow,
+    document: mockDocument,
+    localStorage: mockWindow.localStorage,
+    navigator: mockNavigator
+  };
+
+  const previousDescriptors = {};
+  for (const key of MANAGED_GLOBALS) {
+    previousDescriptors[key] = Object.getOwnPropertyDescriptor(global, key);
+    Object.defineProperty(global, key, {
+      value: installedValues[key],
+      writable: true,
+      configurable: true,
+      enumerable: true
+    });
+  }
+
+  let restored = false;
+  function restore() {
+    if (restored) return;
+    restored = true;
+    for (const key of MANAGED_GLOBALS) {
+      const desc = previousDescriptors[key];
+      if (desc !== undefined) {
+        Object.defineProperty(global, key, desc);
+      } else {
+        delete global[key];
+      }
+    }
+  }
+
+  return {
+    window: mockWindow,
+    document: mockDocument,
+    localStorage: mockWindow.localStorage,
+    navigator: mockNavigator,
+    restore
+  };
+}
+
 module.exports = {
   createMockElement,
   createMockStorage,
-  createMockTextNode
+  createMockTextNode,
+  installMockDomGlobals
 };

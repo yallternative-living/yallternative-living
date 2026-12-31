@@ -9,44 +9,12 @@
 const fs = require("fs");
 const path = require("path");
 
-const { createMockElement, createMockStorage } = require("./lib/mock-dom.js");
+const { createMockElement, installMockDomGlobals } = require("./lib/mock-dom.js");
 
 // Mock browser environment for Node.js test execution
-const mockLocalStorage = createMockStorage();
-
-const mockDocument = {
-  documentElement: createMockElement("html"),
-  getElementById: () => null,
-  querySelector: () => null,
-  querySelectorAll: () => [],
-  createElement: (tag) => createMockElement(tag),
-  body: createMockElement("body"),
-  addEventListener: () => {}
-};
-
-const mockWindow = {
-  document: mockDocument,
-  localStorage: mockLocalStorage,
-  matchMedia: () => ({
-    matches: false,
-    addEventListener: () => {},
-    removeEventListener: () => {}
-  }),
-  location: {
-    href: "https://yallternativeliving.com/events.html",
-    hash: "",
-    search: "",
-    pathname: "/events.html",
-    hostname: "yallternativeliving.com",
-    origin: "https://yallternativeliving.com"
-  },
-  addEventListener: () => {}
-};
-
-global.window = mockWindow;
-global.document = mockDocument;
-global.localStorage = mockLocalStorage;
-global.navigator = { userAgent: "node" };
+const { window: mockWindow, document: mockDocument } = installMockDomGlobals({
+  pathname: "/events.html"
+});
 
 const main = require("../assets/js/main.js");
 const mainSource =

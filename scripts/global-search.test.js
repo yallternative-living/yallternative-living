@@ -16,45 +16,13 @@ const siteConfig = JSON.parse(
   fs.readFileSync(path.join(ROOT, "assets", "data", "content.json"), "utf8")
 );
 
-const { createMockElement } = require("./lib/mock-dom.js");
+const { createMockElement, installMockDomGlobals } = require("./lib/mock-dom.js");
+const { loadSearchFixtures } = require("./lib/search-test-env.js");
 
-const mockDocument = {
-  documentElement: createMockElement("html"),
-  getElementById: () => null,
-  querySelector: () => null,
-  querySelectorAll: () => [],
-  createElement: (tag) => createMockElement(tag),
-  body: createMockElement("body"),
-  addEventListener: () => {}
-};
+const { window: mockWindow } = installMockDomGlobals();
 
-const mockWindow = {
-  document: mockDocument,
-  localStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
-  matchMedia: () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} }),
-  location: { href: "https://yallternativeliving.com", hash: "", search: "", pathname: "/" },
-  addEventListener: () => {}
-};
-
-global.window = mockWindow;
-global.document = mockDocument;
-global.localStorage = mockWindow.localStorage;
-global.navigator = { userAgent: "node" };
-
-// Seed fixture catalog and events globals before loading the hydrated search index
-const fixtureProducts = JSON.parse(
-  fs.readFileSync(path.join(ROOT, "scripts", "fixtures", "catalog", "products.json"), "utf8")
-);
-const fixtureEvents = JSON.parse(
-  fs.readFileSync(path.join(ROOT, "scripts", "fixtures", "catalog", "events.json"), "utf8")
-);
-mockWindow.YL_PRODUCTS = structuredClone(fixtureProducts);
-mockWindow.YL_EVENTS = structuredClone(fixtureEvents);
-
-// Load search index data
-require(path.join(ROOT, "scripts", "fixtures", "catalog", "search-data.js"));
-
-const mainJs = require(path.join(ROOT, "assets", "js", "main.js"));
+// Seed fixture catalog, events, search index, and main.js
+const { mainJs } = loadSearchFixtures(mockWindow);
 /* Surface 4's word list, read rather than re-typed: the compliance section
    below pins the shop-grid tables against it. */
 const searchRules = require(path.join(ROOT, "scripts", "lib", "search-enrichment-rules.js"));
