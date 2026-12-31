@@ -47,6 +47,7 @@ export default [
       "assets/js/products-data.js",
       "assets/js/products-details-data.js",
       "assets/js/events-data.js",
+      "assets/js/events-past-data.js",
       "assets/js/site-reviews-data.js",
       "assets/js/content-data.js",
       "assets/js/quiz-data.js",

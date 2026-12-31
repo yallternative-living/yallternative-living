@@ -5652,7 +5652,8 @@
   function ensureSearchIndexLoaded() {
     var hasIdx = typeof window !== "undefined" && !!window.YL_SEARCH_INDEX;
     var hasEvents = typeof window !== "undefined" && !!window.YL_EVENTS;
-    if (hasIdx && hasEvents && medicalQueryRouter) {
+    var hasPastEvents = typeof window !== "undefined" && !!window.YL_EVENTS_PAST;
+    if (hasIdx && hasEvents && hasPastEvents && medicalQueryRouter) {
       if (globalSearch) globalSearch.onIndexLoaded(window.YL_SEARCH_INDEX);
       return Promise.resolve(window.YL_SEARCH_INDEX);
     }
@@ -5695,16 +5696,32 @@
       });
     };
     var idxPromise =
-      hasIdx && hasEvents
+      hasIdx && hasEvents && hasPastEvents
         ? Promise.resolve(window.YL_SEARCH_INDEX)
-        : hasEvents
+        : hasEvents && hasPastEvents
           ? loadSearchDataScript(false)
-          : loadLazyModule("events-data", "YL_EVENTS", { script: 1 })
-              .catch(function () {
-                return null;
+          : (hasEvents
+              ? Promise.resolve(window.YL_EVENTS)
+              : loadLazyModule("events-data", "YL_EVENTS", { script: 1 }).catch(function () {
+                  return null;
+                })
+            )
+              .then(function () {
+                if (typeof window === "undefined" || !window.YL_EVENTS || window.YL_EVENTS_PAST) {
+                  return null;
+                }
+                return loadLazyModule("events-past-data", "YL_EVENTS_PAST", { script: 1 }).catch(
+                  function () {
+                    return null;
+                  }
+                );
               })
               .then(function () {
-                var reload = hasIdx && typeof window !== "undefined" && !!window.YL_EVENTS;
+                var gotNewEvents =
+                  typeof window !== "undefined" &&
+                  ((!hasEvents && !!window.YL_EVENTS) ||
+                    (!hasPastEvents && !!window.YL_EVENTS_PAST));
+                var reload = hasIdx && gotNewEvents;
                 return hasIdx && !reload ? window.YL_SEARCH_INDEX : loadSearchDataScript(reload);
               });
     var medPromise = ensureMedicalQueryRouterLoaded().catch(function () {

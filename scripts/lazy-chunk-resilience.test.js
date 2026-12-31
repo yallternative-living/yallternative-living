@@ -1140,6 +1140,11 @@ async function run() {
           scriptEl.dispatchEvent("load");
           return;
         }
+        if (scriptEl.src.includes("events-past-data.js")) {
+          ctx.YL_EVENTS_PAST = [];
+          scriptEl.dispatchEvent("load");
+          return;
+        }
         if (scriptEl.src.includes("search-data.js")) {
           searchAttempts++;
           ctx.YL_SEARCH_INDEX = {

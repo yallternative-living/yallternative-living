@@ -42,6 +42,7 @@ function loadSearchFixtures(targetWindow = global.window) {
   const events = structuredClone(rawFixtureEvents);
   targetWindow.YL_PRODUCTS = products;
   targetWindow.YL_EVENTS = events;
+  targetWindow.YL_EVENTS_PAST = Array.isArray(events.past) ? events.past.slice() : [];
 
   if (!targetWindow.YL_SEARCH_INDEX) {
     delete require.cache[require.resolve(SEARCH_DATA_PATH)];

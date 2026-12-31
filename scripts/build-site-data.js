@@ -2661,6 +2661,32 @@ function assertEventDateRanges(events) {
   }
 }
 
+function isPastWorkshopEvent(ev) {
+  if (!ev || typeof ev !== "object") return false;
+  if (ev.kind === "workshop") return true;
+  if (typeof ev.ticketId === "string" && ev.ticketId.trim()) return true;
+  if (typeof ev.type === "string" && ev.type.trim().toLowerCase() === "workshop") return true;
+  return false;
+}
+
+function splitEventsForClient(events) {
+  const src = events && typeof events === "object" ? events : {};
+  const allPast = Array.isArray(src.past) ? src.past : [];
+  const pastWorkshops = [];
+  const pastMarkets = [];
+  allPast.forEach(function (ev) {
+    if (isPastWorkshopEvent(ev)) {
+      pastWorkshops.push(ev);
+    } else {
+      pastMarkets.push(ev);
+    }
+  });
+  return {
+    coreEvents: Object.assign({}, src, { past: pastWorkshops }),
+    pastMarkets: pastMarkets
+  };
+}
+
 function mergeWorkshopsIntoUpcoming(events) {
   if (!events || typeof events !== "object") return events;
   assertEventDateRanges(events);
@@ -4198,22 +4224,58 @@ function buildSiteData() {
     ";\n";
   writeFile("assets/js/products-details-data.js", productsDetailsDataJs);
 
-  /* ---------- 1b) assets/js/events-data.js ----------
+  /* ---------- 1b) assets/js/events-data.js & assets/js/events-past-data.js ----------
    window.YL_EVENTS wrapper around assets/data/events.json (the canonical,
-   CMS-edited source for markets/Pride dates). Pages load this generated file
-   directly. Never hand-edit it -- edit events.json (by hand, or via /admin)
-   and re-run this script. */
+   CMS-edited source for markets/Pride dates). Core pages load events-data.js
+   with upcoming events and past workshops only; archived non-workshop markets
+   live in assets/js/events-past-data.js, loaded by events.html and lazy-loaded
+   by global search, which merges entries into window.YL_EVENTS.past without
+   duplicates. Never hand-edit either file -- edit events.json (by hand, or via
+   /admin) and re-run this script. */
+  const splitEvents = splitEventsForClient(EVENTS);
   const eventsDataJs =
     "/**\n" +
     " * @fileoverview Auto-generated events and markets appearances data.\n" +
-    " * Wrap of assets/data/events.json into a global variable YL_EVENTS.\n" +
+    " * Wrap of assets/data/events.json (upcoming events and past workshops)\n" +
+    " * into a global variable YL_EVENTS.\n" +
     " * Do not hand-edit this file.\n" +
     " * @const {!Object}\n" +
     " */\n" +
     "window.YL_EVENTS = " +
-    JSON.stringify(EVENTS, null, 2) +
+    JSON.stringify(splitEvents.coreEvents, null, 2) +
     ";\n";
   writeFile("assets/js/events-data.js", eventsDataJs);
+
+  const eventsPastDataJs =
+    "/**\n" +
+    " * @fileoverview Auto-generated archived non-workshop markets data.\n" +
+    " * Loaded on events.html and lazy-loaded by global search to merge archived\n" +
+    " * market appearances into window.YL_EVENTS.past without duplicates.\n" +
+    " * Do not hand-edit this file.\n" +
+    " */\n" +
+    "(function (list) {\n" +
+    "  window.YL_EVENTS_PAST = list;\n" +
+    "  var ev = (window.YL_EVENTS = window.YL_EVENTS || { upcoming: [], workshops: [], past: [] });\n" +
+    "  var past = Array.isArray(ev.past) ? ev.past : (ev.past = []);\n" +
+    "  var seen = Object.create(null);\n" +
+    "  var keyOf = function (item) {\n" +
+    '    return item && (item.id || (item.name || "") + "|" + (item.date || ""));\n' +
+    "  };\n" +
+    "  for (var i = 0; i < past.length; i++) {\n" +
+    "    var existingKey = keyOf(past[i]);\n" +
+    "    if (existingKey) seen[existingKey] = 1;\n" +
+    "  }\n" +
+    "  for (var j = 0; j < list.length; j++) {\n" +
+    "    var item = list[j];\n" +
+    "    var key = keyOf(item);\n" +
+    "    if (!item || (key && seen[key])) continue;\n" +
+    "    if (key) seen[key] = 1;\n" +
+    "    past.push(item);\n" +
+    "  }\n" +
+    "})(" +
+    JSON.stringify(splitEvents.pastMarkets, null, 2) +
+    ");\n";
+  writeFile("assets/js/events-past-data.js", eventsPastDataJs);
 
   /* ---------- 1c) assets/js/site-reviews-data.js ----------
    window.YL_SITE_REVIEWS wrapper around assets/data/site-reviews.json (the
@@ -14526,6 +14588,8 @@ if (typeof module !== "undefined" && module.exports) {
     RUNTIME_QUIZ_KEYS: RUNTIME_QUIZ_KEYS,
     projectRuntimeContent: projectRuntimeContent,
     projectRuntimeQuiz: projectRuntimeQuiz,
+    isPastWorkshopEvent: isPastWorkshopEvent,
+    splitEventsForClient: splitEventsForClient,
     buildSiteData: buildSiteData
   };
 }
