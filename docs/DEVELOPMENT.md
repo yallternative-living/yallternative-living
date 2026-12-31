@@ -195,7 +195,7 @@ list of npm scripts, verification gates, and `.github/workflows/` jobs, see
 
 **Code style (dev-time only, also optional):** `npm install` also pulls
 in ESLint and Prettier for all hand-authored JS/MJS across `scripts/`,
-`assets/js/`, `admin/`, `workers/`, `cms-auth/`, `sw.js`, and
+`assets/js/`, `admin/`, `site-worker/`, `workers/`, `cms-auth/`, `sw.js`, and
 `eslint.config.mjs`. Neither is required to edit or deploy the site, but
 both run in CI (`.github/workflows/test.yml`) alongside `npm test`, so a
 PR that introduces a real lint error or an unformatted file will show a
@@ -205,15 +205,15 @@ failing check. To run the headless browser suites locally after
 `npm run test:cross-browser`).
 
 ```
-npm run lint             # ESLint (--max-warnings 0): scripts/, assets/js/, admin/, workers/, cms-auth/, sw.js, eslint.config.mjs
+npm run lint             # ESLint (--max-warnings 0): scripts/, assets/js/, admin/, site-worker/, workers/, cms-auth/, sw.js, eslint.config.mjs
 npm run format           # Prettier, writes fixes in place (all hand-authored JS/MJS)
 npm run format:check     # Prettier, fails without writing (what CI runs)
 ```
 
 `format` covers all hand-authored JS/MJS paths (`scripts/**/*.js`,
-`assets/js/**/*.js`, `admin/**/*.js`, `workers/**/*.js`, `cms-auth/**/*.js`,
-`sw.js`, `eslint.config.mjs`, skipping generated data files listed in
-`.prettierignore`) -- HTML, CSS, JSON, and markdown in this project are
+`assets/js/**/*.js`, `admin/**/*.js`, `site-worker/**/*.js`, `workers/**/*.js`,
+`cms-auth/**/*.js`, `sw.js`, `eslint.config.mjs`, skipping generated data files
+listed in `.prettierignore`) -- HTML, CSS, JSON, and markdown in this project are
 intentionally left to hand-formatting, not Prettier's opinions.
 
 ## 3. Design system (do not hand-roll new colors/fonts, use these)
@@ -326,7 +326,7 @@ whichever nav link matches the current page; the others should have no
         <li><a href="/">Home</a></li>
         <li><a href="shop.html">Shop</a></li>
         <li><a href="events.html">Events</a></li>
-        <li><a href="about.html">Our Story</a></li>
+        <li><a href="about.html">About</a></li>
         <li><a href="contact.html">Contact</a></li>
         <!--YL:nav.journal--><!--/YL:nav.journal-->
       </ul>
@@ -471,16 +471,14 @@ and a real checkout, using an **on-site cart the site owns**
 Snipcart (see `docs/STRIPE-MIGRATION.md` for the full history of that switch)
 specifically to drop Snipcart's $20/month minimum, Stripe only charges a
 per-transaction fee (2.9% + 30¢), nothing monthly. Etsy stays visible
-everywhere as a trust signal (reviews, sale count, a direct listing link on
-every product) but is no longer the only way to buy.
+as a trust signal (reviews and sale count) but is no longer the only way to buy.
 
 **What's already wired in:**
 
 - Every product card (`cardHTML()` in `main.js`) renders a primary
   **"Add to Cart"** button (class `yl-add-item`, built by the
-  `addToCartHTML()` helper) plus a small secondary **"or view the
-  listing on Etsy ↗"** link underneath, so Etsy stays the credibility
-  signal without being the checkout path.
+  `addToCartHTML()` helper) and does not render a secondary Etsy listing link
+  underneath, keeping storefront browsing focused on the on-site cart.
 - A cart icon next to the wishlist heart in the nav (`.cart-toggle`) opens
   the cart drawer; it shows a live item count via the `.cart-count` badge.
 - Clicking Add to Cart opens a slide-out drawer (`cart.js`, styled by
@@ -676,8 +674,9 @@ sessions and handle gift cards), but full step-by-step instructions are in
 10. Only after that: swap in your **live** Stripe secret key on the Worker
     and re-deploy.
 
-Etsy still fully works as a second sales channel in parallel, nothing
-here removes or blocks the "or view the listing on Etsy" links.
+Etsy still works as a second sales channel in parallel alongside the direct
+storefront, while product cards route shoppers straight to the on-site cart
+rather than rendering secondary Etsy listing links.
 
 ## 8a. Backend surface: architecture overview and canonical references
 
@@ -1635,9 +1634,11 @@ passwords — reusing `MAGIC_LINK_SECRET` and `RESEND_API_KEY`.
 4. **Reorder** resolves each line's `productId` and `variant` against the live
    catalog (`window.YL_PRODUCTS`) and calls `window.YLCart.addItems`, the
    same door the shop's own buttons use, so pricing stays server-side at
-   checkout. Gift cards, build-your-own boxes and gift sets with per-member
-   choices are listed but not re-added; sold-out options are skipped and the
-   page says so.
+   checkout. Alongside standard products, Reorder reconstructs custom boxes
+   (`custom-box`) and gift sets / bundles (`gift-set` / `bundle`) with their
+   saved per-member choices (`REORDERABLE_KINDS` in `workers/state/orders.js`
+   and `cartLinesFor()` in `assets/js/orders.js`). Gift cards and any sold-out
+   or unavailable options are skipped, and the page says so.
 
 **Where the data lives.** `orders` in D1 (schema v9; `workers/state/orders.js`),
 written by the webhook once per paid session and updated with tracking by the

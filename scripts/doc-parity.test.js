@@ -5310,7 +5310,232 @@ test("checkTestAndCiRunnerDocsParity passes on clean fixture and catches doc dri
   });
 });
 
-test("node scripts/qa-check.js --hygiene-only runs all 37 parity checks and exits 0", () => {
+test("checkGuidesContractParity passes on live repo and catches all 8 doc drifts and vacuous extractions", () => {
+  // 1) Live repository passes cleanly
+  const live = makeCollector();
+  docParity.checkGuidesContractParity(ROOT, live);
+  assert.strictEqual(
+    live.fails.length,
+    0,
+    "expected live repo checkGuidesContractParity to pass: " + live.fails.join("; ")
+  );
+  assert.strictEqual(live.oks.length, 1, "expected 1 ok from checkGuidesContractParity");
+  assert.ok(
+    live.oks[0].includes("Guides contract parity"),
+    "expected Guides contract parity ok label: " + live.oks[0]
+  );
+
+  const fixtureFiles = [
+    "docs/ANALYTICS.md",
+    "docs/DEVELOPMENT.md",
+    "docs/EDITING-GUIDE.md",
+    "admin/config.yml",
+    "site-worker/index.js",
+    "scripts/lib/analytics-proxy.js",
+    "workers/routes/analytics.js",
+    "package.json",
+    "index.html",
+    "assets/js/main.js",
+    "workers/state/orders.js",
+    "assets/js/orders.js",
+    "_redirects"
+  ];
+
+  function seedGuidesFixture(dir) {
+    fixtureFiles.forEach((rel) => {
+      writeRel(dir, rel, fs.readFileSync(path.join(ROOT, rel), "utf8"));
+    });
+  }
+
+  // 2) Negative drift fixtures for all 8 contracts
+  const driftCases = [
+    {
+      name: "Contract 1: ANALYTICS.md claims umamiWebsiteId is editable in /admin -> Site Settings",
+      file: "docs/ANALYTICS.md",
+      mutate: (s) =>
+        s.replace(
+          /the repository configuration \([\s\S]*?Site Settings UI\)/,
+          "the CMS (`/admin` → Site Settings → `umamiWebsiteId`)"
+        ),
+      expectedTokens: ["admin/config.yml", "docs/ANALYTICS.md", "umamiWebsiteId"]
+    },
+    {
+      name: "Contract 2: ANALYTICS.md claims 24-hour disk-cache TTL",
+      file: "docs/ANALYTICS.md",
+      mutate: (s) => s.replace("1-hour (`max-age=3600`)", "24-hour"),
+      expectedTokens: ["site-worker/index.js", "docs/ANALYTICS.md", "24-hour disk-cache"]
+    },
+    {
+      name: "Contract 3: ANALYTICS.md omits workers/routes/analytics.js in Umami host migration",
+      file: "docs/ANALYTICS.md",
+      mutate: (s) =>
+        s.replace(
+          /then update all \*\*three\*\* files:[\s\S]*?events\),/,
+          "then update **both** `UMAMI_SEND_ORIGIN`/`UMAMI_SEND_URL` in `scripts/lib/analytics-proxy.js` and `site-worker/index.js`,"
+        ),
+      expectedTokens: ["workers/routes/analytics.js", "docs/ANALYTICS.md", "update **both**"]
+    },
+    {
+      name: "Contract 4: DEVELOPMENT.md omits site-worker/ and site-worker/**/*.js from lint/format scope",
+      file: "docs/DEVELOPMENT.md",
+      mutate: (s) =>
+        s
+          .replace("admin/, site-worker/, workers/", "admin/, workers/")
+          .replace(
+            "`admin/**/*.js`, `site-worker/**/*.js`, `workers/**/*.js`",
+            "`admin/**/*.js`, `workers/**/*.js`"
+          ),
+      expectedTokens: ["package.json", "docs/DEVELOPMENT.md", "site-worker"]
+    },
+    {
+      name: "Contract 5: DEVELOPMENT.md header nav boilerplate labels about.html as Our Story",
+      file: "docs/DEVELOPMENT.md",
+      mutate: (s) =>
+        s.replace(
+          '<li><a href="about.html">About</a></li>',
+          '<li><a href="about.html">Our Story</a></li>'
+        ),
+      expectedTokens: ["index.html", "docs/DEVELOPMENT.md", "Our Story"]
+    },
+    {
+      name: "Contract 6: DEVELOPMENT.md claims product cards render Etsy listing links",
+      file: "docs/DEVELOPMENT.md",
+      mutate: (s) =>
+        s.replace(
+          "and does not render a secondary Etsy listing link",
+          'plus a small secondary **"or view the listing on Etsy ↗"** link'
+        ),
+      expectedTokens: ["assets/js/main.js", "docs/DEVELOPMENT.md", "or view the listing on Etsy"]
+    },
+    {
+      name: "Contract 7: DEVELOPMENT.md claims Reorder skips custom boxes and gift sets",
+      file: "docs/DEVELOPMENT.md",
+      mutate: (s) =>
+        s.replace(
+          /Alongside standard products, Reorder reconstructs[\s\S]*?and the page says so\./,
+          "Gift cards, build-your-own boxes and gift sets with per-member choices are listed but not re-added; sold-out options are skipped and the page says so."
+        ),
+      expectedTokens: ["workers/state/orders.js", "assets/js/orders.js", "docs/DEVELOPMENT.md"]
+    },
+    {
+      name: "Contract 8: EDITING-GUIDE.md claims Your Orders switch hides links on order-status page",
+      file: "docs/EDITING-GUIDE.md",
+      mutate: (s) =>
+        s.replace(
+          "off hides the links to it in the footer and on the thank-you page,",
+          "off hides the links to it in the footer, on the thank-you page and on the order-status page,"
+        ),
+      expectedTokens: ["_redirects", "docs/EDITING-GUIDE.md", "order-status page"]
+    }
+  ];
+
+  driftCases.forEach(({ name, file, mutate, expectedTokens }) => {
+    withTempDir((dir) => {
+      seedGuidesFixture(dir);
+      const target = path.join(dir, file);
+      const before = fs.readFileSync(target, "utf8");
+      const after = mutate(before);
+      assert.notStrictEqual(after, before, `drift mutator for "${name}" must modify ${file}`);
+      fs.writeFileSync(target, after, "utf8");
+
+      const c = makeCollector();
+      docParity.checkGuidesContractParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected failure for "${name}"`);
+      assert.strictEqual(c.oks.length, 0, `drifted fixture for "${name}" must not emit ok`);
+      const joined = c.fails.join(" | ");
+      expectedTokens.forEach((tok) => {
+        assert.ok(
+          joined.includes(tok),
+          `failure for "${name}" must mention "${tok}", got: ${joined}`
+        );
+      });
+    });
+  });
+
+  // 3) Vacuous-extraction guards for all 8 source contracts
+  const vacuousCases = [
+    {
+      name: "Vacuous 1: admin/config.yml missing hidden umamiWebsiteId",
+      file: "admin/config.yml",
+      mutate: () => "collections: []\n",
+      expectedToken: "admin/config.yml"
+    },
+    {
+      name: "Vacuous 2: site-worker/index.js missing cacheTtl / max-age",
+      file: "site-worker/index.js",
+      mutate: (s) => s.replace("cacheTtl: 3600", "/* removed */"),
+      expectedToken: "site-worker/index.js"
+    },
+    {
+      name: "Vacuous 3: workers/routes/analytics.js missing UMAMI_SEND_URL",
+      file: "workers/routes/analytics.js",
+      mutate: () => "export const ORDER_PAID_EVENT = 'Order Paid';\n",
+      expectedToken: "workers/routes/analytics.js"
+    },
+    {
+      name: "Vacuous 4: package.json missing site-worker in lint/format scripts",
+      file: "package.json",
+      mutate: (s) => {
+        const pkg = JSON.parse(s);
+        pkg.scripts.lint = "eslint scripts";
+        return JSON.stringify(pkg, null, 2);
+      },
+      expectedToken: "package.json"
+    },
+    {
+      name: "Vacuous 5: index.html missing #navLinks about.html link",
+      file: "index.html",
+      mutate: () => "<html><body></body></html>\n",
+      expectedToken: "index.html"
+    },
+    {
+      name: "Vacuous 6: assets/js/main.js missing addToCartHTML / cardHTML",
+      file: "assets/js/main.js",
+      mutate: () => "/* refactored */\n",
+      expectedToken: "assets/js/main.js"
+    },
+    {
+      name: "Vacuous 7a: workers/state/orders.js missing REORDERABLE_KINDS",
+      file: "workers/state/orders.js",
+      mutate: () => "export const MAX_ORDERS_LISTED = 25;\n",
+      expectedToken: "workers/state/orders.js"
+    },
+    {
+      name: "Vacuous 7b: assets/js/orders.js missing cartLinesFor kit rebuilders",
+      file: "assets/js/orders.js",
+      mutate: () => "/* refactored */\n",
+      expectedToken: "assets/js/orders.js"
+    },
+    {
+      name: "Vacuous 8: _redirects missing /order-status 301 rules",
+      file: "_redirects",
+      mutate: () => "/ /index.html 200\n",
+      expectedToken: "_redirects"
+    }
+  ];
+
+  vacuousCases.forEach(({ name, file, mutate, expectedToken }) => {
+    withTempDir((dir) => {
+      seedGuidesFixture(dir);
+      const target = path.join(dir, file);
+      const before = fs.readFileSync(target, "utf8");
+      const after = mutate(before);
+      assert.notStrictEqual(after, before, `vacuous mutator for "${name}" must modify ${file}`);
+      fs.writeFileSync(target, after, "utf8");
+
+      const c = makeCollector();
+      docParity.checkGuidesContractParity(dir, c);
+      assert.ok(c.fails.length > 0, `expected non-vacuous failure for "${name}"`);
+      assert.strictEqual(c.oks.length, 0, `vacuous extraction for "${name}" must not emit ok`);
+      assert.ok(
+        c.fails.some((f) => f.includes(expectedToken)),
+        `vacuous failure for "${name}" must mention ${expectedToken}: ${c.fails.join("; ")}`
+      );
+    });
+  });
+});
+
+test("node scripts/qa-check.js --hygiene-only runs all 38 parity checks and exits 0", () => {
   const res = spawnSync(process.execPath, [QA_CHECK, "--hygiene-only"], {
     cwd: ROOT,
     encoding: "utf8"
@@ -5355,7 +5580,8 @@ test("node scripts/qa-check.js --hygiene-only runs all 37 parity checks and exit
       res.stdout.includes("Frontend module and test stack parity") &&
       res.stdout.includes("Checkout module attribution parity") &&
       res.stdout.includes("Lazy-module frontend docs parity") &&
-      res.stdout.includes("Test and CI runner docs parity"),
+      res.stdout.includes("Test and CI runner docs parity") &&
+      res.stdout.includes("Guides contract parity"),
     "expected all parity checks in --hygiene-only output"
   );
 });

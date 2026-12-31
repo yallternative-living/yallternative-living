@@ -9199,7 +9199,468 @@ function checkTestAndCiRunnerDocsParity(root, { ok, fail }) {
 }
 
 /**
- * Runs all thirty-seven zero-dependency code-to-documentation parity checks.
+ * 38. Guides contract parity: verifies eight verified code-to-doc contracts
+ *     across `docs/ANALYTICS.md`, `docs/DEVELOPMENT.md`, and
+ *     `docs/EDITING-GUIDE.md`:
+ *     1. `admin/config.yml` declares `umamiWebsiteId` as `widget: hidden` ->
+ *        `docs/ANALYTICS.md` documents it as hidden in `/admin` rather than
+ *        editable in Site Settings UI.
+ *     2. `site-worker/index.js` serves `/porch-light/script.js` with
+ *        `cacheTtl: 3600` and `Cache-Control: public, max-age=3600` ->
+ *        `docs/ANALYTICS.md` documents the 1-hour (`max-age=3600`) cache TTL
+ *        without stale 24-hour disk-cache claims.
+ *     3. `scripts/lib/analytics-proxy.js`, `site-worker/index.js`, and
+ *        `workers/routes/analytics.js` each define `UMAMI_SEND_URL` ->
+ *        `docs/ANALYTICS.md` Umami host-migration steps list all three files.
+ *     4. `package.json` includes `site-worker` / `site-worker/**\/*.js` in
+ *        `lint`, `format`, and `format:check` -> `docs/DEVELOPMENT.md` Section 2
+ *        includes `site-worker/` and `site-worker/**\/*.js`.
+ *     5. `index.html` `#navLinks` labels `about.html` as `About` ->
+ *        `docs/DEVELOPMENT.md` header boilerplate matches that label.
+ *     6. `assets/js/main.js` `addToCartHTML()` and `cardHTML()` render no
+ *        Etsy listing link -> `docs/DEVELOPMENT.md` does not claim product cards
+ *        render `"or view the listing on Etsy"` links.
+ *     7. `workers/state/orders.js` (`REORDERABLE_KINDS`) and
+ *        `assets/js/orders.js` (`cartLinesFor`, `rebuildBundleCartLine`,
+ *        `rebuildCustomBoxCartLine`) reorder custom boxes and gift sets ->
+ *        `docs/DEVELOPMENT.md` documents kit reorder support while skipping
+ *        gift cards and unavailable options.
+ *     8. `_redirects` permanently redirects `/order-status.html` and
+ *        `/order-status` to `/orders.html` with 301 -> `docs/EDITING-GUIDE.md`
+ *        does not claim the Your Orders switch hides links on a separate
+ *        `order-status` page.
+ */
+function checkGuidesContractParity(root, { ok, fail }) {
+  const analyticsDocPath = "docs/ANALYTICS.md";
+  const devDocPath = "docs/DEVELOPMENT.md";
+  const editingDocPath = "docs/EDITING-GUIDE.md";
+  const adminConfigPath = "admin/config.yml";
+  const siteWorkerPath = "site-worker/index.js";
+  const analyticsProxyPath = "scripts/lib/analytics-proxy.js";
+  const workerAnalyticsPath = "workers/routes/analytics.js";
+  const pkgPath = "package.json";
+  const indexHtmlPath = "index.html";
+  const mainJsPath = "assets/js/main.js";
+  const ordersStatePath = "workers/state/orders.js";
+  const ordersJsPath = "assets/js/orders.js";
+  const redirectsPath = "_redirects";
+
+  const analyticsDoc = readRel(root, analyticsDocPath, { fail });
+  const devDoc = readRel(root, devDocPath, { fail });
+  const editingDoc = readRel(root, editingDocPath, { fail });
+  const adminConfigSrc = readRel(root, adminConfigPath, { fail });
+  const siteWorkerSrc = readRel(root, siteWorkerPath, { fail });
+  const analyticsProxySrc = readRel(root, analyticsProxyPath, { fail });
+  const workerAnalyticsSrc = readRel(root, workerAnalyticsPath, { fail });
+  const pkgRaw = readRel(root, pkgPath, { fail });
+  const indexHtmlSrc = readRel(root, indexHtmlPath, { fail });
+  const mainJsSrc = readRel(root, mainJsPath, { fail });
+  const ordersStateSrc = readRel(root, ordersStatePath, { fail });
+  const ordersJsSrc = readRel(root, ordersJsPath, { fail });
+  const redirectsSrc = readRel(root, redirectsPath, { fail });
+
+  if (
+    analyticsDoc === null ||
+    devDoc === null ||
+    editingDoc === null ||
+    adminConfigSrc === null ||
+    siteWorkerSrc === null ||
+    analyticsProxySrc === null ||
+    workerAnalyticsSrc === null ||
+    pkgRaw === null ||
+    indexHtmlSrc === null ||
+    mainJsSrc === null ||
+    ordersStateSrc === null ||
+    ordersJsSrc === null ||
+    redirectsSrc === null
+  ) {
+    return;
+  }
+
+  let extractionFailed = false;
+
+  // 1) Non-vacuous extraction: umamiWebsiteId widget: hidden in admin/config.yml
+  const umamiFieldMatch = /\bname:\s*umamiWebsiteId\b/.exec(adminConfigSrc);
+  const umamiOpenIdx = umamiFieldMatch
+    ? adminConfigSrc.lastIndexOf("{", umamiFieldMatch.index)
+    : -1;
+  const umamiBlock =
+    umamiOpenIdx !== -1 ? extractBalancedBlock(adminConfigSrc, umamiOpenIdx, "{", "}") : null;
+  const umamiWidgetMatch = umamiBlock ? /\bwidget:\s*(\w+)/.exec(umamiBlock) : null;
+  if (!umamiBlock || !umamiWidgetMatch || umamiWidgetMatch[1] !== "hidden") {
+    fail(
+      `Guides contract parity (${adminConfigPath} -> ${analyticsDocPath})`,
+      `could not extract umamiWebsiteId with widget: hidden from ${adminConfigPath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 2) Non-vacuous extraction: /porch-light/script.js cacheTtl & Cache-Control in site-worker/index.js
+  const siteWorkerCode = stripJsComments(siteWorkerSrc);
+  const cacheTtlMatch = /\bcacheTtl\s*:\s*(\d+)/.exec(siteWorkerCode);
+  const maxAgeMatch =
+    /headers\.set\(\s*["']Cache-Control["']\s*,\s*["']public,\s*max-age=(\d+)["']\s*\)/.exec(
+      siteWorkerCode
+    );
+  const cacheTtl = cacheTtlMatch ? Number(cacheTtlMatch[1]) : 0;
+  const maxAge = maxAgeMatch ? Number(maxAgeMatch[1]) : 0;
+  const cacheHours = cacheTtl > 0 && cacheTtl % 3600 === 0 ? cacheTtl / 3600 : 0;
+  if (!cacheTtl || !maxAge || cacheTtl !== maxAge || !cacheHours) {
+    fail(
+      `Guides contract parity (${siteWorkerPath} -> ${analyticsDocPath})`,
+      `could not extract matching cacheTtl and Cache-Control max-age from ${siteWorkerPath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 3) Non-vacuous extraction: UMAMI_SEND_URL across all three analytics files
+  const proxyCode = stripJsComments(analyticsProxySrc);
+  const workerAnalyticsCode = stripJsComments(workerAnalyticsSrc);
+  const proxySendOriginMatch = /\bUMAMI_SEND_ORIGIN\s*=\s*["']([^"']+)["']/.exec(proxyCode);
+  const proxySendUrlMatch = /\bUMAMI_SEND_URL\s*=\s*([^;\n]+)/.exec(proxyCode);
+  const siteWorkerSendUrlMatch = /\bUMAMI_SEND_URL\s*=\s*["']([^"']+)["']/.exec(siteWorkerCode);
+  const workerSendUrlMatch = /\bUMAMI_SEND_URL\s*=\s*["']([^"']+)["']/.exec(workerAnalyticsCode);
+  if (!proxySendOriginMatch || !proxySendUrlMatch) {
+    fail(
+      `Guides contract parity (${analyticsProxyPath} -> ${analyticsDocPath})`,
+      `could not extract UMAMI_SEND_ORIGIN / UMAMI_SEND_URL from ${analyticsProxyPath}`
+    );
+    extractionFailed = true;
+  }
+  if (!siteWorkerSendUrlMatch) {
+    fail(
+      `Guides contract parity (${siteWorkerPath} -> ${analyticsDocPath})`,
+      `could not extract UMAMI_SEND_URL from ${siteWorkerPath}`
+    );
+    extractionFailed = true;
+  }
+  if (!workerSendUrlMatch) {
+    fail(
+      `Guides contract parity (${workerAnalyticsPath} -> ${analyticsDocPath})`,
+      `could not extract UMAMI_SEND_URL from ${workerAnalyticsPath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 4) Non-vacuous extraction: package.json lint, format, and format:check include site-worker
+  let lintCmd;
+  let formatCmd;
+  let formatCheckCmd;
+  try {
+    const pkg = JSON.parse(pkgRaw);
+    lintCmd = pkg && pkg.scripts && typeof pkg.scripts.lint === "string" ? pkg.scripts.lint : "";
+    formatCmd =
+      pkg && pkg.scripts && typeof pkg.scripts.format === "string" ? pkg.scripts.format : "";
+    formatCheckCmd =
+      pkg && pkg.scripts && typeof pkg.scripts["format:check"] === "string"
+        ? pkg.scripts["format:check"]
+        : "";
+  } catch (err) {
+    fail(
+      `Guides contract parity (${pkgPath} -> ${devDocPath})`,
+      `invalid JSON in ${pkgPath}: ${err.message}`
+    );
+    return;
+  }
+  if (
+    !lintCmd.includes("site-worker") ||
+    !formatCmd.includes("site-worker/**/*.js") ||
+    !formatCheckCmd.includes("site-worker/**/*.js")
+  ) {
+    fail(
+      `Guides contract parity (${pkgPath} -> ${devDocPath})`,
+      `could not verify site-worker / site-worker/**/*.js scope across lint, format, and format:check in ${pkgPath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 5) Non-vacuous extraction: about.html nav label in index.html
+  const navUlMatch = /<ul\b[^>]*\bid=["']navLinks["'][^>]*>([\s\S]*?)<\/ul>/i.exec(indexHtmlSrc);
+  const aboutLinkMatch = navUlMatch
+    ? /<a\b[^>]*\bhref=["']about\.html["'][^>]*>([^<]+)<\/a>/i.exec(navUlMatch[1])
+    : null;
+  const aboutNavLabel = aboutLinkMatch ? aboutLinkMatch[1].trim() : "";
+  if (!aboutNavLabel) {
+    fail(
+      `Guides contract parity (${indexHtmlPath} -> ${devDocPath})`,
+      `could not extract about.html label inside #navLinks in ${indexHtmlPath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 6) Non-vacuous extraction: addToCartHTML and cardHTML in assets/js/main.js render no Etsy listing link
+  const mainJsCode = stripJsComments(mainJsSrc);
+  const addToCartMatch = /\bfunction\s+addToCartHTML\s*\([^)]*\)\s*\{/.exec(mainJsCode);
+  const addToCartBody = addToCartMatch
+    ? extractBalancedBlock(
+        mainJsCode,
+        addToCartMatch.index + addToCartMatch[0].length - 1,
+        "{",
+        "}"
+      )
+    : null;
+  const cardHtmlMatch = /\bfunction\s+cardHTML\s*\([^)]*\)\s*\{/.exec(mainJsCode);
+  const cardHtmlBody = cardHtmlMatch
+    ? extractBalancedBlock(mainJsCode, cardHtmlMatch.index + cardHtmlMatch[0].length - 1, "{", "}")
+    : null;
+  if (!addToCartBody || !cardHtmlBody) {
+    fail(
+      `Guides contract parity (${mainJsPath} -> ${devDocPath})`,
+      `could not extract addToCartHTML() and cardHTML() from ${mainJsPath}`
+    );
+    extractionFailed = true;
+  }
+  const cardsRenderEtsyLink =
+    (addToCartBody && /on\s+Etsy|etsyUrl/i.test(addToCartBody)) ||
+    (cardHtmlBody && /on\s+Etsy|etsyUrl/i.test(cardHtmlBody));
+
+  // 7) Non-vacuous extraction: REORDERABLE_KINDS in workers/state/orders.js and kit rebuilders in assets/js/orders.js
+  const ordersStateCode = stripJsComments(ordersStateSrc);
+  const reorderKindsMatch = /\bREORDERABLE_KINDS\s*=\s*(\[[^\]]+\])/.exec(ordersStateCode);
+  const reorderKinds = reorderKindsMatch
+    ? [...reorderKindsMatch[1].matchAll(/["']([^"']+)["']/g)].map((m) => m[1])
+    : [];
+  if (!reorderKinds.includes("gift-set") || !reorderKinds.includes("custom-box")) {
+    fail(
+      `Guides contract parity (${ordersStatePath} -> ${devDocPath})`,
+      `could not extract REORDERABLE_KINDS including "gift-set" and "custom-box" from ${ordersStatePath}`
+    );
+    extractionFailed = true;
+  }
+
+  const ordersJsCode = stripJsComments(ordersJsSrc);
+  const rebuildBundleMatch = /\bfunction\s+rebuildBundleCartLine\s*\([^)]*\)\s*\{/.exec(
+    ordersJsCode
+  );
+  const rebuildBoxMatch = /\bfunction\s+rebuildCustomBoxCartLine\s*\([^)]*\)\s*\{/.exec(
+    ordersJsCode
+  );
+  const cartLinesForMatch = /\bfunction\s+cartLinesFor\s*\([^)]*\)\s*\{/.exec(ordersJsCode);
+  const cartLinesForBody = cartLinesForMatch
+    ? extractBalancedBlock(
+        ordersJsCode,
+        cartLinesForMatch.index + cartLinesForMatch[0].length - 1,
+        "{",
+        "}"
+      )
+    : null;
+  if (
+    !rebuildBundleMatch ||
+    !rebuildBoxMatch ||
+    !cartLinesForBody ||
+    !cartLinesForBody.includes("rebuildBundleCartLine(") ||
+    !cartLinesForBody.includes("rebuildCustomBoxCartLine(")
+  ) {
+    fail(
+      `Guides contract parity (${ordersJsPath} -> ${devDocPath})`,
+      `could not extract cartLinesFor() calling rebuildBundleCartLine() and rebuildCustomBoxCartLine() from ${ordersJsPath}`
+    );
+    extractionFailed = true;
+  }
+
+  // 8) Non-vacuous extraction: /order-status(.html) 301 redirects in _redirects
+  const hasOrderStatusHtmlRedirect = /^\/order-status\.html\s+\/orders\.html\s+301\b/m.test(
+    redirectsSrc
+  );
+  const hasOrderStatusRedirect = /^\/order-status\s+\/orders\.html\s+301\b/m.test(redirectsSrc);
+  if (!hasOrderStatusHtmlRedirect || !hasOrderStatusRedirect) {
+    fail(
+      `Guides contract parity (${redirectsPath} -> ${editingDocPath})`,
+      `could not extract 301 redirects for /order-status.html and /order-status -> /orders.html from ${redirectsPath}`
+    );
+    extractionFailed = true;
+  }
+
+  if (extractionFailed) return;
+
+  let hadFailure = false;
+
+  // --- Contract 1: docs/ANALYTICS.md umamiWebsiteId hidden in /admin ---
+  const analyticsIntro = extractMarkdownSection(analyticsDoc, /^#\s+/m, /^##\s+0\./m) || "";
+  const analyticsIntroNorm = analyticsIntro.replace(/\s+/g, " ");
+  const staleAdminEditableMatch =
+    /\/admin\b[^.\n]{0,40}Site\s+Settings[^.\n]{0,40}umamiWebsiteId/i.exec(analyticsIntroNorm);
+  if (staleAdminEditableMatch) {
+    fail(
+      `Guides contract parity (${adminConfigPath} -> ${analyticsDocPath})`,
+      `stale editable-in-CMS claim "${staleAdminEditableMatch[0]}" in ${analyticsDocPath} contradicts widget: hidden for umamiWebsiteId in ${adminConfigPath}`
+    );
+    hadFailure = true;
+  }
+  if (!/\bwidget:\s*hidden\b|hidden\s+in\s+`?\/admin`?/i.test(analyticsIntroNorm)) {
+    fail(
+      `Guides contract parity (${adminConfigPath} -> ${analyticsDocPath})`,
+      `missing hidden-in-/admin note for "umamiWebsiteId" in ${analyticsDocPath} (declared widget: hidden in ${adminConfigPath})`
+    );
+    hadFailure = true;
+  }
+
+  // --- Contract 2: docs/ANALYTICS.md 1-hour /porch-light/script.js cache TTL ---
+  const analyticsSec0 = extractMarkdownSection(analyticsDoc, /^##\s+0\./m, /^##\s+1\./m) || "";
+  const analyticsSec0Norm = analyticsSec0.replace(/\s+/g, " ");
+  const staleCacheMatch = /\b24-hour\s+disk-cache\b/i.exec(analyticsSec0Norm);
+  if (staleCacheMatch) {
+    fail(
+      `Guides contract parity (${siteWorkerPath} -> ${analyticsDocPath})`,
+      `stale cache TTL "${staleCacheMatch[0]}" in ${analyticsDocPath} contradicts max-age=${maxAge} (${cacheHours}-hour) in ${siteWorkerPath}`
+    );
+    hadFailure = true;
+  }
+  const expectedCacheToken = `${cacheHours}-hour`;
+  const expectedMaxAgeToken = `max-age=${maxAge}`;
+  if (
+    !analyticsSec0Norm.includes(expectedCacheToken) ||
+    !analyticsSec0Norm.includes(expectedMaxAgeToken)
+  ) {
+    fail(
+      `Guides contract parity (${siteWorkerPath} -> ${analyticsDocPath})`,
+      `missing "${expectedCacheToken}" / "${expectedMaxAgeToken}" cache TTL in ${analyticsDocPath} (live contract in ${siteWorkerPath})`
+    );
+    hadFailure = true;
+  }
+
+  // --- Contract 3: docs/ANALYTICS.md three-file Umami host migration ---
+  const hostMoveSection =
+    extractMarkdownSection(
+      analyticsDoc,
+      /^\d+\.\s+\*\*Has Umami moved its collection host again\?\*\*/m,
+      /^\d+\.\s+\*\*Is `\/porch-light\/api\/send`/m
+    ) || "";
+  const hostMoveNorm = hostMoveSection.replace(/\s+/g, " ");
+  const staleBothFilesMatch = /\bupdate\s+\*\*both\*\*/i.exec(hostMoveNorm);
+  if (staleBothFilesMatch) {
+    fail(
+      `Guides contract parity (${analyticsProxyPath}, ${siteWorkerPath}, ${workerAnalyticsPath} -> ${analyticsDocPath})`,
+      `stale two-file claim "${staleBothFilesMatch[0]}" in ${analyticsDocPath} omits ${workerAnalyticsPath}`
+    );
+    hadFailure = true;
+  }
+  for (const requiredFile of [analyticsProxyPath, siteWorkerPath, workerAnalyticsPath]) {
+    if (!hostMoveNorm.includes(requiredFile)) {
+      fail(
+        `Guides contract parity (${requiredFile} -> ${analyticsDocPath})`,
+        `missing required host-migration file "${requiredFile}" in ${analyticsDocPath} (defines UMAMI_SEND_URL in ${requiredFile})`
+      );
+      hadFailure = true;
+    }
+  }
+  if (!hostMoveNorm.includes("UMAMI_SEND_URL")) {
+    fail(
+      `Guides contract parity (${workerAnalyticsPath} -> ${analyticsDocPath})`,
+      `missing required token "UMAMI_SEND_URL" in Umami host-migration runbook of ${analyticsDocPath} (defined in ${workerAnalyticsPath})`
+    );
+    hadFailure = true;
+  }
+
+  // --- Contract 4: docs/DEVELOPMENT.md site-worker lint/format scope ---
+  const devSec2 = extractMarkdownSection(devDoc, /^##\s+2\./m, /^##\s+3\./m) || "";
+  const lintLineMatch = /^npm run lint\b.*$/m.exec(devSec2);
+  if (!lintLineMatch || !lintLineMatch[0].includes("site-worker/")) {
+    fail(
+      `Guides contract parity (${pkgPath} -> ${devDocPath})`,
+      `missing "site-worker/" in npm run lint scope in ${devDocPath} Section 2 (live lint script in ${pkgPath})`
+    );
+    hadFailure = true;
+  }
+  if (!devSec2.includes("site-worker/**/*.js")) {
+    fail(
+      `Guides contract parity (${pkgPath} -> ${devDocPath})`,
+      `missing "site-worker/**/*.js" in Prettier format scope in ${devDocPath} Section 2 (live format scripts in ${pkgPath})`
+    );
+    hadFailure = true;
+  }
+
+  // --- Contract 5: docs/DEVELOPMENT.md header nav boilerplate about.html label ---
+  const devNavUlMatch = /<ul\b[^>]*\bid=["']navLinks["'][^>]*>([\s\S]*?)<\/ul>/i.exec(devDoc);
+  const devAboutLinkMatch = devNavUlMatch
+    ? /<a\b[^>]*\bhref=["']about\.html["'][^>]*>([^<]+)<\/a>/i.exec(devNavUlMatch[1])
+    : null;
+  const devAboutLabel = devAboutLinkMatch ? devAboutLinkMatch[1].trim() : "";
+  if (devAboutLabel !== aboutNavLabel) {
+    fail(
+      `Guides contract parity (${indexHtmlPath} -> ${devDocPath})`,
+      `header nav boilerplate about.html label "${devAboutLabel || "missing"}" in ${devDocPath} contradicts "${aboutNavLabel}" in ${indexHtmlPath}`
+    );
+    hadFailure = true;
+  }
+
+  // --- Contract 6: docs/DEVELOPMENT.md no product-card Etsy listing links ---
+  if (!cardsRenderEtsyLink) {
+    const devDocNorm = devDoc.replace(/\s+/g, " ");
+    const staleEtsyLinkMatch =
+      /or\s+view\s+the\s+listing\s+on\s+Etsy(?:\s*↗)?|direct\s+listing\s+link\s+on\s+every\s+product/i.exec(
+        devDocNorm
+      );
+    if (staleEtsyLinkMatch) {
+      fail(
+        `Guides contract parity (${mainJsPath} -> ${devDocPath})`,
+        `stale product-card Etsy link claim "${staleEtsyLinkMatch[0]}" in ${devDocPath} contradicts addToCartHTML()/cardHTML() in ${mainJsPath}`
+      );
+      hadFailure = true;
+    }
+  }
+
+  // --- Contract 7: docs/DEVELOPMENT.md orders.html Reorder kit support ---
+  const reorderSection =
+    extractMarkdownSection(
+      devDoc,
+      /^\d+\.\s+\*\*Reorder\*\*/m,
+      /^\*\*Where the data lives\.\*\*/m
+    ) || "";
+  const reorderNorm = reorderSection.replace(/\s+/g, " ");
+  const staleKitSkipMatch =
+    /build-your-own\s+boxes\s+and\s+gift\s+sets[^.]{0,80}not\s+re-added/i.exec(reorderNorm);
+  if (staleKitSkipMatch) {
+    fail(
+      `Guides contract parity (${ordersStatePath}, ${ordersJsPath} -> ${devDocPath})`,
+      `stale kit-reorder claim "${staleKitSkipMatch[0]}" in ${devDocPath} contradicts REORDERABLE_KINDS in ${ordersStatePath} and cartLinesFor() in ${ordersJsPath}`
+    );
+    hadFailure = true;
+  }
+  if (!/custom[\s-]box(?:es)?/i.test(reorderNorm) || !/gift[\s-]sets?/i.test(reorderNorm)) {
+    fail(
+      `Guides contract parity (${ordersStatePath}, ${ordersJsPath} -> ${devDocPath})`,
+      `missing custom-box / gift-set reorder documentation in ${devDocPath} (live support in ${ordersStatePath} and ${ordersJsPath})`
+    );
+    hadFailure = true;
+  }
+
+  // --- Contract 8: docs/EDITING-GUIDE.md retired order-status page switch claim ---
+  const yourOrdersSwitchSection =
+    extractMarkdownSection(
+      editingDoc,
+      /^\*\*One switch \(Site Settings → Switches & branding → Shop · Show the Your Orders/m,
+      /^\*\*Points:\*\*/m
+    ) || "";
+  const yourOrdersSwitchNorm = yourOrdersSwitchSection.replace(/\s+/g, " ");
+  const staleOrderStatusSwitchMatch = /\border-status\s+page\b/i.exec(yourOrdersSwitchNorm);
+  if (staleOrderStatusSwitchMatch) {
+    fail(
+      `Guides contract parity (${redirectsPath} -> ${editingDocPath})`,
+      `stale retired page reference "${staleOrderStatusSwitchMatch[0]}" in Your Orders switch note of ${editingDocPath} contradicts 301 redirect to /orders.html in ${redirectsPath}`
+    );
+    hadFailure = true;
+  }
+  if (
+    !/\bfooter\b/i.test(yourOrdersSwitchNorm) ||
+    !/\bthank-you\s+page\b/i.test(yourOrdersSwitchNorm)
+  ) {
+    fail(
+      `Guides contract parity (${redirectsPath} -> ${editingDocPath})`,
+      `missing active Your Orders switch locations ("footer", "thank-you page") in ${editingDocPath} (verified against ${redirectsPath})`
+    );
+    hadFailure = true;
+  }
+
+  if (!hadFailure) {
+    ok(
+      `Guides contract parity: ${analyticsDocPath}, ${devDocPath}, and ${editingDocPath} match hidden umamiWebsiteId (${adminConfigPath}), ${cacheHours}-hour /porch-light/script.js cache (${siteWorkerPath}), 3-file Umami host migration (${analyticsProxyPath}, ${siteWorkerPath}, ${workerAnalyticsPath}), site-worker lint/format scope (${pkgPath}), "${aboutNavLabel}" nav label (${indexHtmlPath}), cardHTML/addToCartHTML without Etsy links (${mainJsPath}), kit reorder support (${ordersStatePath}, ${ordersJsPath}), and retired /order-status redirect (${redirectsPath})`
+    );
+  }
+}
+
+/**
+ * Runs all thirty-eight zero-dependency code-to-documentation parity checks.
  *
  * @param {string} root
  * @param {{ ok: Function, fail: Function }} reporters
@@ -9242,6 +9703,7 @@ function runDocParityChecks(root, reporters) {
   checkCheckoutModuleAttributionParity(root, reporters);
   checkLazyModuleDocsParity(root, reporters);
   checkTestAndCiRunnerDocsParity(root, reporters);
+  checkGuidesContractParity(root, reporters);
   // workers/wrangler.toml.example was retired in favor of single-source
   // workers/wrangler.toml + repo-hygiene's runWorkerConfigHygiene check.
 }
@@ -9288,5 +9750,6 @@ module.exports = {
   checkCheckoutModuleAttributionParity,
   checkLazyModuleDocsParity,
   checkTestAndCiRunnerDocsParity,
+  checkGuidesContractParity,
   runDocParityChecks
 };
