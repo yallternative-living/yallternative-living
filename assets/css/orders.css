@@ -1158,6 +1158,80 @@
   font-weight: 700;
 }
 
+.orders-totals {
+  margin: 4px 0 16px;
+  padding-top: 10px;
+  border-top: 1px solid var(--hide);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.orders-totals-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.orders-totals-label {
+  color: var(--paper-dim);
+  font-size: 0.92rem;
+}
+
+.orders-totals-value {
+  margin: 0;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.orders-totals-row-discount .orders-totals-value {
+  color: var(--whiskey);
+}
+
+.orders-totals-row-total {
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--hide);
+}
+
+.orders-totals-row-total .orders-totals-label {
+  color: var(--paper);
+  font-weight: 700;
+}
+
+.orders-totals-row-total .orders-totals-value {
+  font-size: 1.08rem;
+  font-weight: 700;
+}
+
+.orders-totals-legacy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px 12px;
+  margin-bottom: 14px;
+}
+
+.orders-totals-legacy .orders-total {
+  margin: 0;
+}
+
+.orders-totals-load-btn {
+  background: none;
+  border: 0;
+  padding: 6px 0;
+  color: var(--whiskey);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
 .orders-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1254,14 +1328,25 @@
   }
 
   .orders-card .orders-item,
-  .order-status-result .orders-item {
+  .order-status-result .orders-item,
+  .orders-card .orders-totals,
+  .order-status-result .orders-totals,
+  .orders-card .orders-totals-row-total,
+  .order-status-result .orders-totals-row-total {
     border-top-color: #cccccc !important;
+  }
+
+  .orders-totals {
+    break-inside: avoid;
   }
 
   .orders-card[data-print-gift="true"] .orders-item-unit-price,
   .orders-card[data-print-gift="true"] .orders-total,
+  .orders-card[data-print-gift="true"] .orders-totals,
+  .orders-card[data-print-gift="true"] .orders-totals-legacy,
   .orders-card[data-print-gift="true"] .orders-gift-cards,
   .order-status-result[data-print-gift="true"] .order-status-total,
+  .order-status-result[data-print-gift="true"] .orders-totals,
   .no-print,
   .gift-receipt-claim-panel,
   .yl-copy-btn,

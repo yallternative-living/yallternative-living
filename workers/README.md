@@ -10,7 +10,7 @@
 
 `checkout.js` is the live backend for **the entire money path**. The on-site
 cart (`assets/js/cart.js`) POSTs to it and gets back a Stripe Checkout URL, and
-all **43 active backend endpoints** (`/checkout` plus the 42 entries in `ROUTES`
+all **44 active backend endpoints** (`/checkout` plus the 43 entries in `ROUTES`
 in `workers/checkout.js`, including the handlers migrated from Netlify Functions)
 live behind the same router:
 
@@ -45,6 +45,7 @@ live behind the same router:
 | `POST /api/orders/request-code`       | `{email}` -> emails a 10-minute 6-digit sign-in code for inline cart drawer auth; the SAME neutral 200 for every address |
 | `POST /api/orders/verify-code`        | `{email, code}` -> verifies the 6-digit code (5-attempt cap, burned atomically) and returns a 30-minute signed `orders-session` Bearer token |
 | `GET /api/orders?token=`              | the orders behind that link (newest 25) + points balance + email preferences + short-lived claim token; burns the link token |
+| `POST /api/orders/receipt-totals`     | `Authorization: Bearer <orders-session>` + `{sessionId}` -> returns stored itemized totals or lazily backfills a legacy D1 order row from Stripe once and caches it in D1 (rate-limited; never called during `GET /api/orders`) |
 | `POST /api/orders/email-preferences`  | `Authorization: Bearer <orders-session>` + `{topics}` or `{unsubscribeAll: true}` -> updates all four automated email topic preferences (`lifecycle`, `restock`, `market`, `birthday`), clears non-bounce/non-manual suppression on re-opt-in, and preserves hard-bounce and manual suppression records (`Cache-Control: no-store`) |
 | `POST /api/orders/claims`             | authenticated self-serve exchange / damage / wrong-item claim (`YL-RC-...` row in D1 + Resend attachments) |
 | `POST /api/orders/change-request`     | authenticated pre-fulfillment cancel or shipping-address edit request (`YL-CR-...` non-PII row in D1 + urgent email to shop) |
@@ -217,7 +218,7 @@ unnecessary Worker builds.
    with a pasted token: the pin refuses those. Set both or neither: the id
    alone refuses everyone.
 4. **Settings -> Domains & Routes.** Configured in `workers/wrangler.toml` as
-   `yallternativeliving.com/api/*` (covering all 43 `/api/*` paths listed above,
+   `yallternativeliving.com/api/*` (covering all 44 `/api/*` paths listed above,
    taking precedence over the `yallternative-site` Custom Domain), with
    `compatibility_flags = ["global_fetch_strictly_public"]` (prevents Error
    1042 on same-zone catalog fetches) and `workers_dev = false` in production.

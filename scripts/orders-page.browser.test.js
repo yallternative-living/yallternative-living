@@ -156,7 +156,8 @@ async function pageWith(browser, base, scenario) {
     giftCardUpdates: [],
     orderStatus: [],
     loyaltyRedeem: [],
-    loyaltyBalance: []
+    loyaltyBalance: [],
+    receiptTotals: []
   };
   const pageErrors = [];
   page.on("pageerror", (err) => pageErrors.push(String(err)));
@@ -343,6 +344,22 @@ async function pageWith(browser, base, scenario) {
               body: req.postData() || ""
             })
           : scenario.loyaltyBalance || { status: 404, body: { error: "Not mocked" } };
+      return respond(answer.status, answer.body);
+    }
+    if (pathname === "/api/orders/receipt-totals") {
+      seen.receiptTotals.push({
+        method: req.method(),
+        auth: req.headers().authorization || "",
+        body: req.postData() || ""
+      });
+      const answer =
+        typeof scenario.receiptTotals === "function"
+          ? scenario.receiptTotals({
+              method: req.method(),
+              auth: req.headers().authorization || "",
+              body: req.postData() || ""
+            })
+          : scenario.receiptTotals || { status: 404, body: { error: "Not mocked" } };
       return respond(answer.status, answer.body);
     }
     if (pathname && pathname.startsWith("/api/orders")) {
@@ -5363,6 +5380,319 @@ async function main() {
       mobileFlow.pageErrors.join(" | ")
     );
     await mobileFlow.context.close();
+
+    /* ------------------------------------------- itemized totals & backfill */
+    console.log(
+      "\nScenario 16: itemized order totals, lazy backfill, guest lookup, and print/gift receipt"
+    );
+    const itemizedOrders = {
+      orders: [
+        {
+          sessionId: "cs_test_itemized_1",
+          placedAt: 1757400000,
+          delivery: "ship",
+          amountSubtotalCents: 6600,
+          amountDiscountCents: 990,
+          discountCode: "WINTER15",
+          giftCardAppliedCents: 1500,
+          amountShippingCents: 650,
+          amountTaxCents: 334,
+          amountTotalCents: 5094,
+          currency: "usd",
+          status: "shipped",
+          trackingUrl: "https://tools.usps.com/go/TrackConfirmAction?tLabels=9400123",
+          items: [
+            {
+              name: `${variantProduct.name} (${liveOption.label})`,
+              quantity: 2,
+              unitCents: 3300,
+              productId: variantProduct.id,
+              variant: liveOption.label,
+              kind: "product",
+              reorderable: true
+            }
+          ]
+        },
+        {
+          sessionId: "cs_test_legacy_btn",
+          placedAt: 1751000000,
+          delivery: "ship",
+          amountSubtotalCents: null,
+          amountTotalCents: 2400,
+          currency: "usd",
+          status: "delivered",
+          items: [
+            {
+              name: plainProduct.name,
+              quantity: 1,
+              unitCents: 2400,
+              productId: plainProduct.id,
+              variant: "",
+              kind: "product",
+              reorderable: true
+            }
+          ]
+        },
+        {
+          sessionId: "cs_test_legacy_print",
+          placedAt: 1750000000,
+          delivery: "pickup",
+          amountSubtotalCents: null,
+          amountTotalCents: 1800,
+          currency: "usd",
+          status: "paid",
+          items: [
+            {
+              name: plainProduct.name,
+              quantity: 1,
+              unitCents: 1800,
+              productId: plainProduct.id,
+              variant: "",
+              kind: "product",
+              reorderable: true
+            }
+          ]
+        }
+      ],
+      loyalty: { balance: 40, threshold: 100, rewardCents: 500, pointsToReward: 60 },
+      claims: [],
+      claimToken: "v1.mock-itemized-token.sig",
+      sessionToken: "v1.mock-itemized-session.sig"
+    };
+
+    const itemizedPage = await pageWith(browser, base, {
+      list: { status: 200, body: itemizedOrders },
+      receiptTotals: ({ body }) => {
+        const parsed = JSON.parse(body || "{}");
+        if (parsed.sessionId === "cs_test_legacy_btn") {
+          return {
+            status: 200,
+            body: {
+              ok: true,
+              sessionId: "cs_test_legacy_btn",
+              cached: false,
+              amountSubtotalCents: 2400,
+              amountDiscountCents: 0,
+              discountCode: "",
+              giftCardAppliedCents: 0,
+              amountShippingCents: 0,
+              amountTaxCents: 0,
+              amountTotalCents: 2400,
+              currency: "usd"
+            }
+          };
+        }
+        return {
+          status: 200,
+          body: {
+            ok: true,
+            sessionId: parsed.sessionId,
+            cached: false,
+            amountSubtotalCents: 1800,
+            amountDiscountCents: 0,
+            discountCode: "",
+            giftCardAppliedCents: 0,
+            amountShippingCents: 0,
+            amountTaxCents: 0,
+            amountTotalCents: 1800,
+            currency: "usd"
+          }
+        };
+      },
+      orderStatus: {
+        status: 200,
+        body: {
+          found: true,
+          sessionId: "cs_live_guest_itemized",
+          status: "complete",
+          paymentStatus: "paid",
+          placedAt: 1757400000,
+          delivery: "ship",
+          amountSubtotalCents: 4200,
+          amountDiscountCents: 420,
+          discountCode: "SAVE10",
+          giftCardAppliedCents: 0,
+          amountShippingCents: 0,
+          amountTaxCents: 280,
+          amountTotalCents: 4060,
+          currency: "usd",
+          items: [{ name: plainProduct.name, quantity: 2 }]
+        }
+      }
+    });
+
+    await itemizedPage.page.goto(`${base}/orders.html?token=v1.itemized-test.sig`, {
+      waitUntil: "networkidle2"
+    });
+    await waitFor(itemizedPage.page, () => document.querySelectorAll(".orders-card").length === 3);
+
+    const itemizedInitial = await itemizedPage.page.evaluate(() => {
+      const cards = document.querySelectorAll(".orders-card");
+      const firstDl = cards[0].querySelector("dl.orders-totals");
+      const secondLegacy = cards[1].querySelector(".orders-totals-legacy");
+      const secondBtn = cards[1].querySelector(".orders-totals-load-btn");
+      return {
+        firstDlText: firstDl ? firstDl.textContent : "",
+        secondHasLegacy: Boolean(secondLegacy),
+        secondHasDl: Boolean(cards[1].querySelector("dl.orders-totals")),
+        secondBtnText: secondBtn ? secondBtn.textContent.trim() : ""
+      };
+    });
+    const fmtUsd = (cents) =>
+      new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(cents / 100);
+    const firstOrder = itemizedOrders.orders[0];
+    check(
+      "itemized portal card renders <dl class='orders-totals'> with subtotal, discount code, gift card, shipping, tax, and total paid",
+      itemizedInitial.firstDlText.includes("Subtotal") &&
+        itemizedInitial.firstDlText.includes(fmtUsd(firstOrder.amountSubtotalCents)) &&
+        itemizedInitial.firstDlText.includes(`Discount (${firstOrder.discountCode})`) &&
+        itemizedInitial.firstDlText.includes(`-${fmtUsd(firstOrder.amountDiscountCents)}`) &&
+        itemizedInitial.firstDlText.includes("Gift card") &&
+        itemizedInitial.firstDlText.includes(`-${fmtUsd(firstOrder.giftCardAppliedCents)}`) &&
+        itemizedInitial.firstDlText.includes("Shipping") &&
+        itemizedInitial.firstDlText.includes(fmtUsd(firstOrder.amountShippingCents)) &&
+        itemizedInitial.firstDlText.includes("Tax") &&
+        itemizedInitial.firstDlText.includes(fmtUsd(firstOrder.amountTaxCents)) &&
+        itemizedInitial.firstDlText.includes("Total paid") &&
+        itemizedInitial.firstDlText.includes(fmtUsd(firstOrder.amountTotalCents)),
+      JSON.stringify(itemizedInitial)
+    );
+    check(
+      "legacy portal card degrades to single Total line with 'Show itemized breakdown' button",
+      itemizedInitial.secondHasLegacy &&
+        !itemizedInitial.secondHasDl &&
+        /Show itemized breakdown/i.test(itemizedInitial.secondBtnText),
+      JSON.stringify(itemizedInitial)
+    );
+
+    // Clicking "Show itemized breakdown" POSTs /api/orders/receipt-totals with Bearer token and replaces fallback
+    await itemizedPage.page.click(".orders-card:nth-child(2) .orders-totals-load-btn");
+    const backfilledSecond = await waitFor(itemizedPage.page, () => {
+      const card = document.querySelectorAll(".orders-card")[1];
+      return Boolean(card && card.querySelector("dl.orders-totals"));
+    });
+    const secondDlText = await itemizedPage.page.evaluate(() => {
+      const dl = document.querySelectorAll(".orders-card")[1].querySelector("dl.orders-totals");
+      return dl ? dl.textContent : "";
+    });
+    check(
+      "clicking 'Show itemized breakdown' backfills via Bearer-authenticated POST /api/orders/receipt-totals",
+      backfilledSecond &&
+        itemizedPage.seen.receiptTotals.length === 1 &&
+        itemizedPage.seen.receiptTotals[0].auth === "Bearer v1.mock-itemized-session.sig" &&
+        secondDlText.includes("Subtotal") &&
+        secondDlText.includes("Free") &&
+        secondDlText.includes(fmtUsd(itemizedOrders.orders[1].amountTotalCents)),
+      JSON.stringify({ backfilledSecond, seen: itemizedPage.seen.receiptTotals, secondDlText })
+    );
+
+    // Clicking Print Receipt on the 3rd (legacy) card automatically backfills before invoking window.print()
+    await itemizedPage.page.evaluate(() => {
+      window.__printCalls = 0;
+      window.print = () => {
+        window.__printCalls += 1;
+      };
+    });
+    await itemizedPage.page.click(".orders-card:nth-child(3) .orders-print-btn");
+    const thirdPrinted = await waitFor(
+      itemizedPage.page,
+      () =>
+        window.__printCalls === 1 &&
+        Boolean(document.querySelectorAll(".orders-card")[2].querySelector("dl.orders-totals"))
+    );
+    check(
+      "standard Print Receipt on legacy card auto-backfills itemized breakdown before calling window.print()",
+      thirdPrinted && itemizedPage.seen.receiptTotals.length === 2,
+      JSON.stringify({ thirdPrinted, seen: itemizedPage.seen.receiptTotals })
+    );
+
+    // Print media: standard receipt shows .orders-totals; gift receipt hides .orders-totals & unit prices
+    await itemizedPage.page.emulateMediaType("print");
+    const itemizedPrintCheck = await itemizedPage.page.evaluate(() => {
+      const card = document.querySelectorAll(".orders-card")[0];
+      card.setAttribute("data-print-active", "true");
+      const stdTotals = window.getComputedStyle(card.querySelector(".orders-totals")).display;
+      const stdUnit = window.getComputedStyle(
+        card.querySelector(".orders-item-unit-price")
+      ).display;
+      card.setAttribute("data-print-gift", "true");
+      const giftTotals = window.getComputedStyle(card.querySelector(".orders-totals")).display;
+      const giftUnit = window.getComputedStyle(
+        card.querySelector(".orders-item-unit-price")
+      ).display;
+      card.removeAttribute("data-print-active");
+      card.removeAttribute("data-print-gift");
+      return { stdTotals, stdUnit, giftTotals, giftUnit };
+    });
+    await itemizedPage.page.emulateMediaType("screen");
+    check(
+      "standard print keeps .orders-totals visible while gift receipt hides .orders-totals and unit prices",
+      itemizedPrintCheck.stdTotals !== "none" &&
+        itemizedPrintCheck.stdUnit !== "none" &&
+        itemizedPrintCheck.giftTotals === "none" &&
+        itemizedPrintCheck.giftUnit === "none",
+      JSON.stringify(itemizedPrintCheck)
+    );
+
+    // Guest lookup on /orders.html (unauthenticated) renders inline itemized totals
+    const guestPage = await pageWith(browser, base, {
+      orderStatus: {
+        status: 200,
+        body: {
+          found: true,
+          sessionId: "cs_live_guestitemized01",
+          status: "complete",
+          paymentStatus: "paid",
+          placedAt: 1757400000,
+          delivery: "ship",
+          amountSubtotalCents: 4200,
+          amountDiscountCents: 420,
+          discountCode: "SAVE10",
+          giftCardAppliedCents: 0,
+          amountShippingCents: 0,
+          amountTaxCents: 280,
+          amountTotalCents: 4060,
+          currency: "usd",
+          items: [{ name: plainProduct.name, quantity: 2 }]
+        }
+      }
+    });
+    await guestPage.page.goto(`${base}/orders.html`, { waitUntil: "networkidle2" });
+    await guestPage.page.evaluate(() => {
+      const det = document.getElementById("ordersReceiptLookup");
+      if (det) det.open = true;
+    });
+    await guestPage.page.type("#orderQueryInput", "cs_live_guestitemized01");
+    await guestPage.page.type("#orderEmailInput", "guest@example.com");
+    await guestPage.page.evaluate(() => {
+      document.getElementById("orderStatusPageForm").requestSubmit();
+    });
+    const guestRendered = await waitFor(guestPage.page, () =>
+      Boolean(document.querySelector("#orderTimelineContainer dl.orders-totals"))
+    );
+    const guestDlText = await guestPage.page.evaluate(() => {
+      const dl = document.querySelector("#orderTimelineContainer dl.orders-totals");
+      return dl ? dl.textContent : "";
+    });
+    check(
+      "guest order-status lookup renders inline itemized totals with discount code, Free shipping, and tax",
+      guestRendered &&
+        guestDlText.includes("Subtotal") &&
+        guestDlText.includes(fmtUsd(4200)) &&
+        guestDlText.includes("Discount (SAVE10)") &&
+        guestDlText.includes(`-${fmtUsd(420)}`) &&
+        guestDlText.includes("Free") &&
+        guestDlText.includes(fmtUsd(280)) &&
+        guestDlText.includes(fmtUsd(4060)),
+      JSON.stringify({ guestRendered, guestDlText })
+    );
+    check(
+      "no uncaught page errors during itemized totals & lazy backfill browser scenario",
+      itemizedPage.pageErrors.length === 0 && guestPage.pageErrors.length === 0,
+      [...itemizedPage.pageErrors, ...guestPage.pageErrors].join(" | ")
+    );
+    await guestPage.context.close();
+    await itemizedPage.context.close();
   } finally {
     await browser.close();
     server.close();

@@ -434,20 +434,26 @@ CREATE INDEX IF NOT EXISTS inventory_holds_state ON inventory_holds (state, crea
 -- not one. Rows are small (a JSON list of name/qty/unit price per line).
 -- ---------------------------------------------------------------------------
 CREATE TABLE IF NOT EXISTS orders (
-  session_id      TEXT PRIMARY KEY,
-  email_hash      TEXT NOT NULL,
-  payment_intent  TEXT,
-  created         INTEGER NOT NULL,
-  amount_total    INTEGER NOT NULL,
-  currency        TEXT NOT NULL,
-  status          TEXT NOT NULL,
-  line_items_json TEXT NOT NULL,
-  tracking_url    TEXT,
-  shipped_at      TEXT,
-  delivery        TEXT,
-  is_gift_order   INTEGER NOT NULL DEFAULT 0,
-  hide_prices     INTEGER NOT NULL DEFAULT 0,
-  updated_at      INTEGER NOT NULL
+  session_id        TEXT PRIMARY KEY,
+  email_hash        TEXT NOT NULL,
+  payment_intent    TEXT,
+  created           INTEGER NOT NULL,
+  amount_total      INTEGER NOT NULL,
+  amount_subtotal   INTEGER,
+  amount_discount   INTEGER,
+  discount_code     TEXT,
+  gift_card_applied INTEGER,
+  amount_shipping   INTEGER,
+  amount_tax        INTEGER,
+  currency          TEXT NOT NULL,
+  status            TEXT NOT NULL,
+  line_items_json   TEXT NOT NULL,
+  tracking_url      TEXT,
+  shipped_at        TEXT,
+  delivery          TEXT,
+  is_gift_order     INTEGER NOT NULL DEFAULT 0,
+  hide_prices       INTEGER NOT NULL DEFAULT 0,
+  updated_at        INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS orders_email_hash ON orders (email_hash, created);
 CREATE INDEX IF NOT EXISTS orders_payment_intent ON orders (payment_intent);

@@ -101,8 +101,13 @@
  * v26 (2026-12-29) added partial unique indexes `order_claims_active_unique` and
  * `order_change_requests_active_unique` so concurrent submissions cannot insert
  * duplicate active claims or change requests for the same order.
+ * v27 (2026-12-30) added nullable itemized financial breakdown columns
+ * (`amount_subtotal`, `amount_discount`, `discount_code`, `gift_card_applied`,
+ * `amount_shipping`, `amount_tax`) to `orders` via additive SCHEMA_ALTERS so
+ * portal and printed receipts reconcile line items to total paid without
+ * breaking existing v26 rows.
  */
-export const SCHEMA_VERSION = 26;
+export const SCHEMA_VERSION = 27;
 
 /** Verbatim from workers/schema.sql. Keep the two in sync -- worker-state.test.js compares every statement. */
 export const SCHEMA_STATEMENTS = [
@@ -153,7 +158,7 @@ export const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS inventory_holds_state ON inventory_holds (state, created_at)`,
   // v9: the order history (see workers/schema.sql and workers/state/orders.js
   // for why the address is stored only as a hash, and why nothing sweeps it)
-  `CREATE TABLE IF NOT EXISTS orders (session_id TEXT PRIMARY KEY, email_hash TEXT NOT NULL, payment_intent TEXT, created INTEGER NOT NULL, amount_total INTEGER NOT NULL, currency TEXT NOT NULL, status TEXT NOT NULL, line_items_json TEXT NOT NULL, tracking_url TEXT, shipped_at TEXT, delivery TEXT, is_gift_order INTEGER NOT NULL DEFAULT 0, hide_prices INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS orders (session_id TEXT PRIMARY KEY, email_hash TEXT NOT NULL, payment_intent TEXT, created INTEGER NOT NULL, amount_total INTEGER NOT NULL, amount_subtotal INTEGER, amount_discount INTEGER, discount_code TEXT, gift_card_applied INTEGER, amount_shipping INTEGER, amount_tax INTEGER, currency TEXT NOT NULL, status TEXT NOT NULL, line_items_json TEXT NOT NULL, tracking_url TEXT, shipped_at TEXT, delivery TEXT, is_gift_order INTEGER NOT NULL DEFAULT 0, hide_prices INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS orders_email_hash ON orders (email_hash, created)`,
   `CREATE INDEX IF NOT EXISTS orders_payment_intent ON orders (payment_intent)`,
   // v10: the register (see workers/schema.sql and workers/state/square-sync.js
@@ -222,7 +227,13 @@ export const SCHEMA_ALTERS = [
   `ALTER TABLE orders ADD COLUMN is_gift_order INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE orders ADD COLUMN hide_prices INTEGER NOT NULL DEFAULT 0`,
   `ALTER TABLE gift_card_deliveries ADD COLUMN sending_at INTEGER`,
-  `ALTER TABLE gift_card_deliveries ADD COLUMN edit_version INTEGER NOT NULL DEFAULT 0`
+  `ALTER TABLE gift_card_deliveries ADD COLUMN edit_version INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE orders ADD COLUMN amount_subtotal INTEGER`,
+  `ALTER TABLE orders ADD COLUMN amount_discount INTEGER`,
+  `ALTER TABLE orders ADD COLUMN discount_code TEXT`,
+  `ALTER TABLE orders ADD COLUMN gift_card_applied INTEGER`,
+  `ALTER TABLE orders ADD COLUMN amount_shipping INTEGER`,
+  `ALTER TABLE orders ADD COLUMN amount_tax INTEGER`
 ];
 
 function isDuplicateColumn(err) {

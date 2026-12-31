@@ -1176,12 +1176,18 @@ async function testList() {
     Object.keys(data.orders[0]).sort(),
     [
       "allowedChangeActions",
+      "amountDiscountCents",
+      "amountShippingCents",
+      "amountSubtotalCents",
+      "amountTaxCents",
       "amountTotalCents",
       "changeRequestEligible",
       "changeRequests",
       "claims",
       "currency",
       "delivery",
+      "discountCode",
+      "giftCardAppliedCents",
       "giftCardDeliveries",
       "hidePrices",
       "isGiftOrder",
@@ -1192,7 +1198,7 @@ async function testList() {
       "status",
       "trackingUrl"
     ],
-    "each order: date, items, total, currency, status, tracking, shippedAt, delivery, reference, claims, changeRequests, giftCardDeliveries, allowedChangeActions, changeRequestEligible"
+    "each order: date, items, itemized totals, currency, status, tracking, shippedAt, delivery, reference, claims, changeRequests, giftCardDeliveries, allowedChangeActions, changeRequestEligible"
   );
   eq(
     Object.keys(data.orders[0].items[0]).sort(),
@@ -3817,6 +3823,227 @@ async function testOrdersEmailPreferences() {
    Runner
    ========================================================================== */
 
+async function testItemizedOrderTotalsAndLazyBackfill() {
+  console.log(
+    "\n12. itemized order totals persistence, /api/order-status & /api/orders/receipt-totals lazy backfill"
+  );
+  const { default: worker } = await import("../workers/checkout.js");
+  const { resetSchemaMemo } = await import("../workers/state/migrations.js");
+  const { recordOrderRow } = await import("../workers/state/orders.js");
+  const { sealSubject, signToken } = await import("../workers/state/magic-link.js");
+  const { hashEmail } = await import("../workers/state/retention.js");
+  const { ORDERS_SESSION_PURPOSE } = await import("../workers/routes/orders.js");
+
+  resetSchemaMemo();
+  const env = await makeEnv();
+  const ORIGIN = env.SITE_ORIGIN || "https://yallternativeliving.com";
+  const db = env.STATE_DB;
+  const ctx = () => ({ waitUntil() {} });
+  const buyerEmail = "itemized@example.com";
+  const buyerHash = await hashEmail(buyerEmail);
+  const otherHash = await hashEmail("other@example.com");
+
+  // 1. New order persisted with itemized totals
+  await recordOrderRow(db, {
+    sessionId: "cs_itemized_new_1",
+    email: buyerEmail,
+    paymentIntent: "pi_itemized_new_1",
+    created: 1767000000000,
+    amountTotal: 5094,
+    amountSubtotal: 6600,
+    amountDiscount: 990,
+    discountCode: "WINTER15",
+    giftCardApplied: 1500,
+    amountShipping: 650,
+    amountTax: 334,
+    currency: "usd",
+    status: "shipped",
+    delivery: "ship",
+    items: [{ name: "Appalachian Pine Tallow Balm (4 oz)", quantity: 2, unitCents: 2400 }]
+  });
+
+  // 2. Legacy order persisted without breakdown columns (all NULL)
+  await recordOrderRow(db, {
+    sessionId: "cs_itemized_legacy_1",
+    email: buyerEmail,
+    paymentIntent: "pi_itemized_legacy_1",
+    created: 1766000000000,
+    amountTotal: 3800,
+    currency: "usd",
+    status: "delivered",
+    delivery: "ship",
+    items: [{ name: "Moonlit Cedar Beard Oil", quantity: 1, unitCents: 3800 }]
+  });
+
+  const session = await signToken(env.MAGIC_LINK_SECRET, {
+    subject: await sealSubject(env.MAGIC_LINK_SECRET, buyerHash),
+    purpose: ORDERS_SESSION_PURPOSE,
+    ttlSeconds: 1800
+  });
+  const otherSession = await signToken(env.MAGIC_LINK_SECRET, {
+    subject: await sealSubject(env.MAGIC_LINK_SECRET, otherHash),
+    purpose: ORDERS_SESSION_PURPOSE,
+    ttlSeconds: 1800
+  });
+
+  // GET /api/orders returns itemized totals for new order and null breakdown for legacy order without calling Stripe
+  let stripeFetches = 0;
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    const s = String(url);
+    if (s.includes("content.json")) {
+      return new Response(JSON.stringify({ site: { enableOrderHistory: true } }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" }
+      });
+    }
+    if (s.includes("api.stripe.com/v1/checkout/sessions/cs_itemized_legacy_1")) {
+      stripeFetches += 1;
+      return new Response(
+        JSON.stringify({
+          id: "cs_itemized_legacy_1",
+          status: "complete",
+          payment_status: "paid",
+          currency: "usd",
+          created: 1766000000,
+          amount_subtotal: 4000,
+          amount_total: 3800,
+          customer_details: { email: buyerEmail },
+          total_details: { amount_discount: 500, amount_shipping: 0, amount_tax: 300 },
+          metadata: {
+            discount_code: "SAVE5",
+            promo_discount_cents: "500",
+            gift_card_redeemed_code: "YALL-NEVER-EXPOSE-1234"
+          },
+          line_items: {
+            data: [
+              { description: "Moonlit Cedar Beard Oil", quantity: 1, price: { unit_amount: 4000 } }
+            ]
+          }
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }
+    return origFetch(url, init);
+  };
+
+  try {
+    const listRes = await worker.fetch(
+      new Request("https://checkout.example/api/orders", {
+        method: "GET",
+        headers: { Origin: ORIGIN, Authorization: `Bearer ${session.token}` }
+      }),
+      env,
+      ctx()
+    );
+    eq(listRes.status, 200, "GET /api/orders succeeds with Bearer session");
+    eq(stripeFetches, 0, "GET /api/orders never calls Stripe for legacy rows");
+    const listBody = await listRes.json();
+    const newRow = listBody.orders.find((o) => o.sessionId === "cs_itemized_new_1");
+    const legacyRow = listBody.orders.find((o) => o.sessionId === "cs_itemized_legacy_1");
+    eq(newRow.amountSubtotalCents, 6600, "new order exposes amountSubtotalCents");
+    eq(newRow.amountDiscountCents, 990, "new order exposes amountDiscountCents");
+    eq(newRow.discountCode, "WINTER15", "new order exposes discountCode");
+    eq(newRow.giftCardAppliedCents, 1500, "new order exposes giftCardAppliedCents");
+    eq(newRow.amountShippingCents, 650, "new order exposes amountShippingCents");
+    eq(newRow.amountTaxCents, 334, "new order exposes amountTaxCents");
+    eq(legacyRow.amountSubtotalCents, null, "legacy order exposes null amountSubtotalCents");
+
+    // Unauthenticated POST /api/orders/receipt-totals returns 403
+    const unauth = await worker.fetch(
+      new Request("https://checkout.example/api/orders/receipt-totals", {
+        method: "POST",
+        headers: { Origin: ORIGIN, "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId: "cs_itemized_legacy_1" })
+      }),
+      env,
+      ctx()
+    );
+    eq(unauth.status, 403, "POST /api/orders/receipt-totals rejects missing Bearer token");
+
+    // Non-owner POST /api/orders/receipt-totals returns 404
+    const nonOwner = await worker.fetch(
+      new Request("https://checkout.example/api/orders/receipt-totals", {
+        method: "POST",
+        headers: {
+          Origin: ORIGIN,
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${otherSession.token}`
+        },
+        body: JSON.stringify({ sessionId: "cs_itemized_legacy_1" })
+      }),
+      env,
+      ctx()
+    );
+    eq(nonOwner.status, 404, "POST /api/orders/receipt-totals rejects non-owner session");
+
+    // First backfill call fetches Stripe once and caches in D1
+    const firstBackfill = await worker.fetch(
+      new Request("https://checkout.example/api/orders/receipt-totals", {
+        method: "POST",
+        headers: {
+          Origin: ORIGIN,
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.token}`
+        },
+        body: JSON.stringify({ sessionId: "cs_itemized_legacy_1" })
+      }),
+      env,
+      ctx()
+    );
+    eq(firstBackfill.status, 200, "first lazy backfill succeeds");
+    const firstBody = await firstBackfill.json();
+    eq(firstBody.cached, false, "first backfill reports cached: false");
+    eq(firstBody.amountSubtotalCents, 4000, "backfill returns subtotal");
+    eq(firstBody.amountDiscountCents, 500, "backfill returns promo discount");
+    eq(firstBody.discountCode, "SAVE5", "backfill returns discount code");
+    eq(firstBody.amountTaxCents, 300, "backfill returns tax");
+    eq(stripeFetches, 1, "first backfill hits Stripe exactly once");
+    assert(
+      !JSON.stringify(firstBody).includes("YALL-NEVER-EXPOSE"),
+      "backfill never leaks plaintext gift card redemption code"
+    );
+
+    // Second backfill call hits D1 cache with zero additional Stripe calls
+    const secondBackfill = await worker.fetch(
+      new Request("https://checkout.example/api/orders/receipt-totals", {
+        method: "POST",
+        headers: {
+          Origin: ORIGIN,
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.token}`
+        },
+        body: JSON.stringify({ sessionId: "cs_itemized_legacy_1" })
+      }),
+      env,
+      ctx()
+    );
+    eq(secondBackfill.status, 200, "second backfill call succeeds from D1 cache");
+    const secondBody = await secondBackfill.json();
+    eq(secondBody.cached, true, "second backfill reports cached: true");
+    eq(stripeFetches, 1, "second backfill makes zero Stripe API calls");
+
+    // POST /api/order-status returns itemized totals in cents
+    const statusRes = await worker.fetch(
+      new Request("https://checkout.example/api/order-status", {
+        method: "POST",
+        headers: { Origin: ORIGIN, "Content-Type": "application/json" },
+        body: JSON.stringify({ sessionId: "cs_itemized_legacy_1", email: buyerEmail })
+      }),
+      env,
+      ctx()
+    );
+    eq(statusRes.status, 200, "POST /api/order-status succeeds");
+    const statusBody = await statusRes.json();
+    eq(statusBody.amountSubtotalCents, 4000, "/api/order-status returns amountSubtotalCents");
+    eq(statusBody.amountDiscountCents, 500, "/api/order-status returns amountDiscountCents");
+    eq(statusBody.discountCode, "SAVE5", "/api/order-status returns discountCode");
+    eq(statusBody.amountTaxCents, 300, "/api/order-status returns amountTaxCents");
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+}
+
 (async () => {
   await testMagicLinkSubject();
   await testOrdersState();
@@ -3829,6 +4056,7 @@ async function testOrdersEmailPreferences() {
   await testRound3OrderAndHttpGuards();
   await testKitChoiceMetadataAndReorderability();
   await testOrdersEmailPreferences();
+  await testItemizedOrderTotalsAndLazyBackfill();
   testDocsAndPages();
 
   const { resetSchemaMemo } = await import("../workers/state/migrations.js");

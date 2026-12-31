@@ -257,6 +257,7 @@ import { handleGiftReceipt } from "./routes/gift-receipt.js";
 import { handleMarketAlerts, runMarketReminders } from "./routes/market-alerts.js";
 import { handleSquareWebhook, runSquareReconcile } from "./routes/square-webhook.js";
 import {
+  handleOrderReceiptTotals,
   handleOrdersEmailPreferences,
   handleOrdersList,
   handleOrdersRequestCode,
@@ -1358,6 +1359,7 @@ const ROUTES = {
   "/orders/request-code": handleOrdersRequestCode,
   "/orders/verify-code": handleOrdersVerifyCode,
   "/orders": handleOrdersList,
+  "/orders/receipt-totals": handleOrderReceiptTotals,
   "/orders/email-preferences": handleOrdersEmailPreferences,
   "/orders/claims": handleOrderClaim,
   "/orders/change-request": handleOrderChangeRequest,

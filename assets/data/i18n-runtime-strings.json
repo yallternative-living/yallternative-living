@@ -3288,6 +3288,15 @@
       "note": "live audit 2026-12-11"
     },
     {
+      "key": "orders.discountCode",
+      "text": "Discount ({code})",
+      "source": "assets/js/order-totals.js",
+      "verify": [
+        "orders.discountCode"
+      ],
+      "note": "itemized order totals discount label with promo code"
+    },
+    {
       "key": "orders.track",
       "text": "Track this shipment",
       "source": "assets/js/orders.js",

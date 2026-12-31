@@ -1704,6 +1704,96 @@ console.log("  ✓ Both the reference and the email are required and shape-check
   Object.defineProperty(global, "navigator", { configurable: true, value: origNav });
   console.log("  ✓ Shared fulfillment stepper, carrier parser, banners, and copy feedback pass");
 
+  console.log("\n  --- 15. Testing itemized order totals renderer (order-totals.js) ---");
+  const totalsMod = require("../assets/js/order-totals.js");
+  const totalsSrc = fs.readFileSync(
+    pathMod.join(__dirname, "../assets/js/order-totals.js"),
+    "utf8"
+  );
+  assert.ok(
+    !/innerHTML/i.test(totalsSrc),
+    "assets/js/order-totals.js must never mention or use innerHTML"
+  );
+
+  // Full itemized order with discount code, gift card, shipping, and tax
+  const itemizedContainer = createEl("div");
+  main.renderOrderStatusResult(itemizedContainer, {
+    found: true,
+    sessionId: "cs_itemized_ui_1",
+    status: "complete",
+    paymentStatus: "paid",
+    delivery: "ship",
+    amountSubtotalCents: 6600,
+    amountDiscountCents: 990,
+    discountCode: "WINTER15",
+    giftCardAppliedCents: 1500,
+    amountShippingCents: 650,
+    amountTaxCents: 334,
+    amountTotalCents: 5094,
+    currency: "usd",
+    items: [{ name: "Appalachian Pine Tallow Balm (4 oz)", quantity: 2 }]
+  });
+  const dlEls = findByClass(itemizedContainer, "orders-totals");
+  assert.strictEqual(dlEls.length, 1, "Itemized order renders <dl class='orders-totals'>");
+  const dlText = dlEls[0].textContent;
+  assert.ok(dlText.includes("Subtotal") && dlText.includes("$66.00"), "Renders Subtotal");
+  assert.ok(
+    dlText.includes("Discount (WINTER15)") && dlText.includes("-$9.90"),
+    "Renders Discount with code"
+  );
+  assert.ok(dlText.includes("Gift card") && dlText.includes("-$15.00"), "Renders Gift card");
+  assert.ok(dlText.includes("Shipping") && dlText.includes("$6.50"), "Renders Shipping");
+  assert.ok(dlText.includes("Tax") && dlText.includes("$3.34"), "Renders Tax");
+  assert.ok(dlText.includes("Total paid") && dlText.includes("$50.94"), "Renders Total paid");
+
+  // Zero discount/gift card/tax omitted; zero-cost shipped order shows Free
+  const freeShipDl = totalsMod.renderTotals(mockDocument, {
+    delivery: "ship",
+    amountSubtotalCents: 4500,
+    amountDiscountCents: 0,
+    giftCardAppliedCents: 0,
+    amountShippingCents: 0,
+    amountTaxCents: 0,
+    amountTotalCents: 4500,
+    currency: "usd"
+  });
+  const freeShipText = freeShipDl.textContent;
+  assert.ok(!freeShipText.includes("Discount"), "Omits zero discount row");
+  assert.ok(!freeShipText.includes("Gift card"), "Omits zero gift card row");
+  assert.ok(!freeShipText.includes("Tax"), "Omits zero tax row");
+  assert.ok(
+    freeShipText.includes("Shipping") && freeShipText.includes("Free"),
+    "Shows Free shipping on zero-cost shipped order"
+  );
+
+  // Full gift-card coverage renders $0.00 (covered by gift card)
+  const gcCoveredDl = totalsMod.renderTotals(mockDocument, {
+    delivery: "digital",
+    amountSubtotalCents: 2500,
+    amountDiscountCents: 0,
+    giftCardAppliedCents: 2500,
+    amountShippingCents: 0,
+    amountTaxCents: 0,
+    amountTotalCents: 0,
+    currency: "usd"
+  });
+  const gcCoveredText = gcCoveredDl.textContent;
+  assert.ok(!gcCoveredText.includes("Shipping"), "Omits Shipping row for zero-cost digital order");
+  assert.ok(
+    gcCoveredText.includes("$0.00 (covered by gift card)"),
+    "Displays $0.00 (covered by gift card) when fully paid by gift card"
+  );
+
+  // Legacy order with null breakdown degrades cleanly to single total line
+  const legacyEl = totalsMod.renderTotals(mockDocument, {
+    amountSubtotalCents: null,
+    amountTotalCents: 3400,
+    currency: "usd"
+  });
+  assert.strictEqual(legacyEl.tagName, "P", "Legacy order degrades to single <p> total");
+  assert.ok(legacyEl.textContent.includes("$34.00"), "Legacy order displays stored total");
+  console.log("  ✓ Itemized order totals renderer and legacy fallback pass");
+
   console.log("\nAll order-status-engine unit tests passed successfully!\n");
 })().catch((err) => {
   console.error("\n✗ Order status engine test failed:\n");

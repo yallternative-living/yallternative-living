@@ -131,6 +131,131 @@ function normalizeShippedAt(value) {
   return clean || null;
 }
 
+function nullableWhole(value) {
+  if (value === null || value === undefined || value === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.max(0, Math.round(n)) : null;
+}
+
+function sanitizeDiscountCode(value) {
+  if (typeof value !== "string") return null;
+  let out = "";
+  for (const ch of value.replace(/[\r\n\t]+/g, " ")) {
+    const code = ch.charCodeAt(0);
+    if (code >= 32 && code !== 127) out += ch;
+  }
+  const clean = out.trim().slice(0, 64);
+  return clean || null;
+}
+
+function sumGiftCardRedemptions(raw) {
+  if (typeof raw !== "string" || !raw.trim()) return 0;
+  try {
+    const list = JSON.parse(raw);
+    if (!Array.isArray(list)) return 0;
+    return list.reduce((sum, entry) => {
+      const amt = Math.round(Number(entry && entry.a) || 0);
+      return sum + (amt > 0 ? amt : 0);
+    }, 0);
+  } catch {
+    return 0;
+  }
+}
+
+/**
+ * Shared financial totals normaliser across webhook confirmation emails
+ * (`workers/routes/stripe-webhook.js`), D1 persistence (`recordOrderRow`),
+ * live Stripe lookups (`workers/state/stripe-orders.js`), and lazy legacy
+ * receipt backfills (`POST /api/orders/receipt-totals`).
+ *
+ * Accepts either a Stripe Checkout Session (`cs_*` / `expressPaymentIntentToSession`
+ * adapter) or a raw Express Checkout PaymentIntent (`pi_*`). Never returns
+ * plaintext gift card redemption codes or buyer PII.
+ *
+ * @param {object} source Stripe Checkout Session or PaymentIntent
+ * @returns {{
+ *   amountSubtotalCents: number | null,
+ *   amountDiscountCents: number,
+ *   discountCode: string | null,
+ *   giftCardAppliedCents: number,
+ *   amountShippingCents: number,
+ *   amountTaxCents: number,
+ *   amountTotalCents: number
+ * }}
+ */
+export function extractOrderTotals(source) {
+  const s = source && typeof source === "object" ? source : {};
+  const meta = s.metadata && typeof s.metadata === "object" ? s.metadata : {};
+  const discountCode = sanitizeDiscountCode(meta.discount_code);
+  const isRawPaymentIntent =
+    s.amount_total === undefined &&
+    (s.amount_received !== undefined ||
+      s.amount !== undefined ||
+      (typeof s.id === "string" && s.id.startsWith("pi_")));
+
+  if (isRawPaymentIntent) {
+    const amountTotalCents = Math.max(0, whole(s.amount_received || s.amount || 0));
+    const subtotalMeta = Number.parseInt(meta.yl_subtotal_cents, 10);
+    const amountSubtotalCents = Number.isFinite(subtotalMeta)
+      ? Math.max(0, subtotalMeta)
+      : amountTotalCents;
+    let giftCardAppliedCents = sumGiftCardRedemptions(meta.gift_card_redemptions);
+    if (!(giftCardAppliedCents > 0)) {
+      const legacyGc = Number.parseInt(meta.gift_card_amount_applied_cents, 10);
+      giftCardAppliedCents = Number.isFinite(legacyGc) && legacyGc > 0 ? legacyGc : 0;
+    }
+    const promoRaw = Number.parseInt(meta.promo_discount_cents || meta.yl_discount_cents, 10);
+    const amountDiscountCents = Number.isFinite(promoRaw) && promoRaw > 0 ? promoRaw : 0;
+    const shipRaw = Number.parseInt(meta.yl_shipping_cents, 10);
+    const amountShippingCents = Number.isFinite(shipRaw) && shipRaw > 0 ? shipRaw : 0;
+    const taxRaw = Number.parseInt(meta.yl_tax_cents, 10);
+    const amountTaxCents = Number.isFinite(taxRaw) && taxRaw > 0 ? taxRaw : 0;
+    return {
+      amountSubtotalCents,
+      amountDiscountCents,
+      discountCode,
+      giftCardAppliedCents,
+      amountShippingCents,
+      amountTaxCents,
+      amountTotalCents
+    };
+  }
+
+  const totals = s.total_details && typeof s.total_details === "object" ? s.total_details : {};
+  const amountTotalCents = Math.max(0, whole(s.amount_total, 0));
+  const amountSubtotalCents =
+    s.amount_subtotal !== null &&
+    s.amount_subtotal !== undefined &&
+    Number.isFinite(Number(s.amount_subtotal))
+      ? Math.max(0, Math.round(Number(s.amount_subtotal)))
+      : null;
+  let giftCardAppliedCents = Math.max(0, whole(meta.gift_card_amount_applied_cents, 0));
+  if (!(giftCardAppliedCents > 0)) {
+    giftCardAppliedCents = sumGiftCardRedemptions(meta.gift_card_redemptions);
+  }
+  const giftCardShipCents = Math.max(0, whole(meta.gift_card_shipping_applied_cents, 0));
+  const explicitPromoCents = Number(meta.promo_discount_cents);
+  const amountDiscountCents =
+    Number.isFinite(explicitPromoCents) && explicitPromoCents > 0
+      ? Math.round(explicitPromoCents)
+      : Math.max(
+          0,
+          whole(totals.amount_discount, 0) - Math.max(0, giftCardAppliedCents - giftCardShipCents)
+        );
+  const amountShippingCents = Math.max(0, whole(totals.amount_shipping, 0));
+  const amountTaxCents = Math.max(0, whole(totals.amount_tax, 0));
+
+  return {
+    amountSubtotalCents,
+    amountDiscountCents,
+    discountCode,
+    giftCardAppliedCents,
+    amountShippingCents,
+    amountTaxCents,
+    amountTotalCents
+  };
+}
+
 /**
  * Normalises a line for storage. Accepts either the Worker's own shape
  * (`{name, quantity, unitCents, productId, variant, kind}`) or a raw Stripe
@@ -209,11 +334,29 @@ export async function recordOrderRow(db, args, now = Date.now()) {
     Number(params.hide_prices) === 1
       ? 1
       : 0;
+  const amountSubtotal = nullableWhole(
+    params.amountSubtotal !== undefined ? params.amountSubtotal : params.amountSubtotalCents
+  );
+  const amountDiscount = nullableWhole(
+    params.amountDiscount !== undefined ? params.amountDiscount : params.amountDiscountCents
+  );
+  const discountCode = sanitizeDiscountCode(params.discountCode);
+  const giftCardApplied = nullableWhole(
+    params.giftCardApplied !== undefined ? params.giftCardApplied : params.giftCardAppliedCents
+  );
+  const amountShipping = nullableWhole(
+    params.amountShipping !== undefined ? params.amountShipping : params.amountShippingCents
+  );
+  const amountTax = nullableWhole(
+    params.amountTax !== undefined ? params.amountTax : params.amountTaxCents
+  );
   const res = await db
     .prepare(
       "INSERT OR IGNORE INTO orders (session_id, email_hash, payment_intent, created, " +
-        "amount_total, currency, status, line_items_json, tracking_url, shipped_at, delivery, " +
-        "is_gift_order, hide_prices, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        "amount_total, amount_subtotal, amount_discount, discount_code, gift_card_applied, " +
+        "amount_shipping, amount_tax, currency, status, line_items_json, tracking_url, " +
+        "shipped_at, delivery, is_gift_order, hide_prices, updated_at) VALUES (?, ?, ?, ?, ?, ?, " +
+        "?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
     )
     .bind(
       sessionId,
@@ -221,6 +364,12 @@ export async function recordOrderRow(db, args, now = Date.now()) {
       text(params.paymentIntent, 255) || null,
       whole(params.created, now) || now,
       whole(params.amountTotal),
+      amountSubtotal,
+      amountDiscount,
+      discountCode,
+      giftCardApplied,
+      amountShipping,
+      amountTax,
       (text(params.currency, 8) || "usd").toLowerCase(),
       text(params.status, 40) || "processing",
       JSON.stringify(lines),
@@ -248,7 +397,86 @@ export async function recordOrderRow(db, args, now = Date.now()) {
       .run();
     repaired = (fix && fix.meta && fix.meta.changes) === 1;
   }
+  if (!recorded && amountSubtotal !== null) {
+    const fixTotals = await db
+      .prepare(
+        "UPDATE orders SET amount_subtotal = ?, amount_discount = ?, discount_code = ?, " +
+          "gift_card_applied = ?, amount_shipping = ?, amount_tax = ?, updated_at = ? " +
+          "WHERE session_id = ? AND amount_subtotal IS NULL"
+      )
+      .bind(
+        amountSubtotal,
+        amountDiscount,
+        discountCode,
+        giftCardApplied,
+        amountShipping,
+        amountTax,
+        now,
+        sessionId
+      )
+      .run();
+    if ((fixTotals && fixTotals.meta && fixTotals.meta.changes) === 1) {
+      repaired = true;
+    }
+  }
   return { recorded, repaired, emailHash };
+}
+
+/**
+ * Lazily caches itemized financial totals on a legacy `orders` row whose
+ * `amount_subtotal` is still NULL. Scoped to `session_id` + `email_hash` and
+ * strictly conditional on `amount_subtotal IS NULL` so concurrent requests are
+ * idempotent and already-populated rows are never overwritten.
+ *
+ * @param {object} db D1 binding
+ * @param {string} sessionId
+ * @param {string} emailHash
+ * @param {object} totals Output of `extractOrderTotals`
+ * @param {number} [now]
+ * @returns {Promise<{updated: boolean}>}
+ */
+export async function backfillOrderTotals(db, sessionId, emailHash, totals, now = Date.now()) {
+  const sid = text(sessionId, 255).trim();
+  const hash = text(emailHash, 128).trim();
+  if (!db || !sid || !hash || !totals || typeof totals !== "object") {
+    return { updated: false };
+  }
+  const amountSubtotal = nullableWhole(
+    totals.amountSubtotalCents !== undefined ? totals.amountSubtotalCents : totals.amountSubtotal
+  );
+  if (amountSubtotal === null) return { updated: false };
+  const amountDiscount = nullableWhole(
+    totals.amountDiscountCents !== undefined ? totals.amountDiscountCents : totals.amountDiscount
+  );
+  const discountCode = sanitizeDiscountCode(totals.discountCode);
+  const giftCardApplied = nullableWhole(
+    totals.giftCardAppliedCents !== undefined ? totals.giftCardAppliedCents : totals.giftCardApplied
+  );
+  const amountShipping = nullableWhole(
+    totals.amountShippingCents !== undefined ? totals.amountShippingCents : totals.amountShipping
+  );
+  const amountTax = nullableWhole(
+    totals.amountTaxCents !== undefined ? totals.amountTaxCents : totals.amountTax
+  );
+  const res = await db
+    .prepare(
+      "UPDATE orders SET amount_subtotal = ?, amount_discount = ?, discount_code = ?, " +
+        "gift_card_applied = ?, amount_shipping = ?, amount_tax = ?, updated_at = ? " +
+        "WHERE session_id = ? AND email_hash = ? AND amount_subtotal IS NULL"
+    )
+    .bind(
+      amountSubtotal,
+      amountDiscount ?? 0,
+      discountCode,
+      giftCardApplied ?? 0,
+      amountShipping ?? 0,
+      amountTax ?? 0,
+      now,
+      sid,
+      hash
+    )
+    .run();
+  return { updated: (res && res.meta && res.meta.changes) === 1 };
 }
 
 /**
@@ -467,7 +695,9 @@ export function shortOrderRef(sessionId) {
 }
 
 const ORDER_COLUMNS =
-  "session_id, email_hash, created, amount_total, currency, status, line_items_json, tracking_url, shipped_at, delivery, is_gift_order, hide_prices";
+  "session_id, email_hash, created, amount_total, amount_subtotal, amount_discount, " +
+  "discount_code, gift_card_applied, amount_shipping, amount_tax, currency, status, " +
+  "line_items_json, tracking_url, shipped_at, delivery, is_gift_order, hide_prices";
 
 function mapOrderRow(row) {
   if (!row) return null;
@@ -477,12 +707,19 @@ function mapOrderRow(row) {
   } catch {
     items = [];
   }
+  const hasBreakdown = row.amount_subtotal !== null && row.amount_subtotal !== undefined;
   return {
     sessionId: row.session_id,
     emailHash: row.email_hash,
     created: whole(row.created),
     placedAt: Math.floor(Number(row.created) / 1000) || null,
     amountTotalCents: whole(row.amount_total),
+    amountSubtotalCents: hasBreakdown ? nullableWhole(row.amount_subtotal) : null,
+    amountDiscountCents: hasBreakdown ? (nullableWhole(row.amount_discount) ?? 0) : null,
+    discountCode: hasBreakdown ? sanitizeDiscountCode(row.discount_code) : null,
+    giftCardAppliedCents: hasBreakdown ? (nullableWhole(row.gift_card_applied) ?? 0) : null,
+    amountShippingCents: hasBreakdown ? (nullableWhole(row.amount_shipping) ?? 0) : null,
+    amountTaxCents: hasBreakdown ? (nullableWhole(row.amount_tax) ?? 0) : null,
     currency: row.currency || "usd",
     status: row.status || "processing",
     trackingUrl: text(row.tracking_url, 500).trim() || null,
@@ -577,9 +814,10 @@ export async function listOrders(db, emailHash, limit = MAX_ORDERS_LISTED) {
   const cap = Math.min(Math.max(Number(limit) || MAX_ORDERS_LISTED, 1), MAX_ORDERS_LISTED);
   const res = await db
     .prepare(
-      "SELECT session_id, created, amount_total, currency, status, line_items_json, tracking_url, " +
-        "shipped_at, delivery, is_gift_order, hide_prices FROM orders WHERE email_hash = ? ORDER BY " +
-        "created DESC, session_id DESC LIMIT ?"
+      "SELECT session_id, created, amount_total, amount_subtotal, amount_discount, discount_code, " +
+        "gift_card_applied, amount_shipping, amount_tax, currency, status, line_items_json, " +
+        "tracking_url, shipped_at, delivery, is_gift_order, hide_prices FROM orders WHERE " +
+        "email_hash = ? ORDER BY created DESC, session_id DESC LIMIT ?"
     )
     .bind(String(emailHash || ""), cap)
     .all();
@@ -590,10 +828,17 @@ export async function listOrders(db, emailHash, limit = MAX_ORDERS_LISTED) {
     } catch {
       items = [];
     }
+    const hasBreakdown = row.amount_subtotal !== null && row.amount_subtotal !== undefined;
     return {
       sessionId: row.session_id,
       placedAt: Math.floor(Number(row.created) / 1000) || null,
       amountTotalCents: whole(row.amount_total),
+      amountSubtotalCents: hasBreakdown ? nullableWhole(row.amount_subtotal) : null,
+      amountDiscountCents: hasBreakdown ? (nullableWhole(row.amount_discount) ?? 0) : null,
+      discountCode: hasBreakdown ? sanitizeDiscountCode(row.discount_code) : null,
+      giftCardAppliedCents: hasBreakdown ? (nullableWhole(row.gift_card_applied) ?? 0) : null,
+      amountShippingCents: hasBreakdown ? (nullableWhole(row.amount_shipping) ?? 0) : null,
+      amountTaxCents: hasBreakdown ? (nullableWhole(row.amount_tax) ?? 0) : null,
       currency: row.currency || "usd",
       status: row.status || "processing",
       trackingUrl: row.tracking_url || null,

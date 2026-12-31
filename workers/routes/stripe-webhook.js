@@ -89,6 +89,7 @@ import {
 } from "../state/gift-card-deliveries.js";
 import {
   cancelPendingOrderEmails,
+  extractOrderTotals,
   findOrderByPaymentIntent,
   markOrderStatusByPaymentIntent,
   markRefunded,
@@ -548,21 +549,13 @@ function renderGiftBadgesHtml(hasGiftWrap, hidePrices) {
 function extractOrderEmailSummary(session, isBuyer, hasWorkshop) {
   const s = session || {};
   const metadata = s.metadata || {};
-  const totals = s.total_details || {};
+  const extracted = extractOrderTotals(s);
   const totalCents = Number(s.amount_total);
-  const giftCardCents = Math.max(0, Number(metadata.gift_card_amount_applied_cents || 0));
-  const giftCardShipCents = Math.max(0, Number(metadata.gift_card_shipping_applied_cents || 0));
-  const explicitPromoCents = Number(metadata.promo_discount_cents);
-  const discountCents =
-    Number.isFinite(explicitPromoCents) && explicitPromoCents > 0
-      ? Math.round(explicitPromoCents)
-      : Math.max(
-          0,
-          Number(totals.amount_discount || 0) - Math.max(0, giftCardCents - giftCardShipCents)
-        );
-  const shippingCents = Number(totals.amount_shipping || 0);
-  const taxCents = Number(totals.amount_tax || 0);
-  const discountCode = oneLine(metadata.discount_code);
+  const giftCardCents = extracted.giftCardAppliedCents;
+  const discountCents = extracted.amountDiscountCents;
+  const shippingCents = extracted.amountShippingCents;
+  const taxCents = extracted.amountTaxCents;
+  const discountCode = extracted.discountCode || "";
   const pickupMarket = oneLine(metadata.pickup_market);
   const shipTo = pickupMarket ? [] : shipToLinesOf(s);
   const noShip = !pickupMarket && !shipTo.length && !(shippingCents > 0);
@@ -573,8 +566,8 @@ function extractOrderEmailSummary(session, isBuyer, hasWorkshop) {
   const total = Number.isFinite(totalCents) ? dollars(totalCents) : "";
 
   const moneyRows = [];
-  if (Number.isFinite(Number(s.amount_subtotal))) {
-    moneyRows.push(["Subtotal", dollars(s.amount_subtotal)]);
+  if (extracted.amountSubtotalCents !== null) {
+    moneyRows.push(["Subtotal", dollars(extracted.amountSubtotalCents)]);
   }
   if (discountCents > 0) {
     moneyRows.push([
@@ -2104,12 +2097,20 @@ async function persistOrder(session, env) {
   const isGiftOrder = metadata.is_gift_order === "true";
   const hidePrices =
     metadata.hide_prices === "true" || (isGiftOrder && metadata.hide_prices !== "false");
+  const totals = extractOrderTotals(session);
   const row = await recordOrderRow(env.STATE_DB, {
     sessionId: session.id,
     email,
     paymentIntent: paymentIntentIdOf(session),
     created: Number.isFinite(created) && created > 0 ? created * 1000 : now,
-    amountTotal: Number(session.amount_total) || 0,
+    amountTotal: totals.amountTotalCents,
+    amountSubtotal:
+      totals.amountSubtotalCents !== null ? totals.amountSubtotalCents : totals.amountTotalCents,
+    amountDiscount: totals.amountDiscountCents,
+    discountCode: totals.discountCode,
+    giftCardApplied: totals.giftCardAppliedCents,
+    amountShipping: totals.amountShippingCents,
+    amountTax: totals.amountTaxCents,
     currency: typeof session.currency === "string" ? session.currency : "usd",
     status: isGiftCardOnly && !hasFutureScheduledGiftCard ? "fulfilled" : "processing",
     delivery,

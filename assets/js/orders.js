@@ -903,11 +903,20 @@
       );
     }
 
-    var total = money(order.amountTotalCents, order.currency);
-    if (total)
-      card.appendChild(
-        el("p", "orders-total", tr("orders.total", { total: total }, "Total: " + total))
-      );
+    var totalsCtl = isFn(win()?.YL_ORDER_TOTALS?.mountOrderTotals)
+      ? win().YL_ORDER_TOTALS.mountOrderTotals(document, card, order, {
+          tr: tr,
+          request: request,
+          getSessionToken: readSavedSessionToken
+        })
+      : null;
+    if (!totalsCtl) {
+      var total = money(order.amountTotalCents, order.currency);
+      if (total)
+        card.appendChild(
+          el("p", "orders-total", tr("orders.total", { total: total }, "Total: " + total))
+        );
+    }
 
     if (isArr(order.giftCardDeliveries) && order.giftCardDeliveries.length > 0) {
       card.appendChild(mountGiftCardDeliveries(order));
@@ -946,7 +955,8 @@
           : tr("orders.printReceipt", "Print Receipt")
     );
     printBtn.addEventListener("click", () => {
-      printOrderCard(card);
+      if (totalsCtl) totalsCtl.ensureBeforePrint(printBtn, () => printOrderCard(card));
+      else printOrderCard(card);
     });
     actions.appendChild(printBtn);
     enhanceGiftOrderCard(card, actions, order);

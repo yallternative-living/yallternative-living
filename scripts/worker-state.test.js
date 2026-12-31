@@ -1756,6 +1756,120 @@ async function testMigrations() {
     "transfer_seat",
     "rebuilt order_change_requests accepts request_type = 'transfer_seat'"
   );
+
+  // v26 -> v27 upgrade: additive itemized total columns on `orders` preserve
+  // existing legacy rows with NULL breakdown fields and remain idempotent.
+  const v26Db = makeD1(new DatabaseSync(":memory:"));
+  await v26Db.prepare(SCHEMA_STATEMENTS[0]).run();
+  await v26Db
+    .prepare(
+      "CREATE TABLE orders (session_id TEXT PRIMARY KEY, email_hash TEXT NOT NULL, payment_intent TEXT, created INTEGER NOT NULL, amount_total INTEGER NOT NULL, currency TEXT NOT NULL, status TEXT NOT NULL, line_items_json TEXT NOT NULL, tracking_url TEXT, shipped_at TEXT, delivery TEXT, is_gift_order INTEGER NOT NULL DEFAULT 0, hide_prices INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL)"
+    )
+    .run();
+  await v26Db
+    .prepare(
+      "INSERT INTO orders (session_id, email_hash, payment_intent, created, amount_total, currency, status, line_items_json, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+    )
+    .bind(
+      "cs_v26_legacy",
+      "hash_v26",
+      "pi_v26",
+      1765000000000,
+      4200,
+      "usd",
+      "shipped",
+      "[]",
+      1765000000000
+    )
+    .run();
+  await v26Db
+    .prepare("INSERT INTO schema_version (id, version, applied_at) VALUES (1, 26, 1765000000000)")
+    .run();
+  const v27Upgraded = await applyMigrations(v26Db);
+  eq(
+    v27Upgraded,
+    { applied: true, version: SCHEMA_VERSION },
+    "v26 database upgrades cleanly to v27"
+  );
+  const v27Again = await applyMigrations(v26Db);
+  eq(
+    v27Again,
+    { applied: false, version: SCHEMA_VERSION },
+    "v27 migration is idempotent on re-run"
+  );
+  const { backfillOrderTotals, extractOrderTotals, findOrderForEmailHash } =
+    await import("../workers/state/orders.js");
+  const legacyOrder = await findOrderForEmailHash(v26Db, "cs_v26_legacy", "hash_v26");
+  eq(legacyOrder.amountTotalCents, 4200, "v26 legacy order preserves amountTotalCents");
+  eq(legacyOrder.amountSubtotalCents, null, "v26 legacy order has null amountSubtotalCents");
+  const bf = await backfillOrderTotals(v26Db, "cs_v26_legacy", "hash_v26", {
+    amountSubtotalCents: 5000,
+    amountDiscountCents: 1000,
+    discountCode: "WINTER15",
+    giftCardAppliedCents: 500,
+    amountShippingCents: 500,
+    amountTaxCents: 200
+  });
+  eq(bf.updated, true, "backfillOrderTotals populates NULL legacy row once");
+  const bfSecond = await backfillOrderTotals(v26Db, "cs_v26_legacy", "hash_v26", {
+    amountSubtotalCents: 9999
+  });
+  eq(bfSecond.updated, false, "backfillOrderTotals never overwrites already-populated row");
+  const populated = await findOrderForEmailHash(v26Db, "cs_v26_legacy", "hash_v26");
+  eq(populated.amountSubtotalCents, 5000, "backfilled amountSubtotalCents persists");
+  eq(populated.discountCode, "WINTER15", "backfilled discountCode persists");
+  eq(populated.giftCardAppliedCents, 500, "backfilled giftCardAppliedCents persists");
+
+  const sessionTotals = extractOrderTotals({
+    id: "cs_norm_1",
+    amount_subtotal: 6600,
+    amount_total: 5094,
+    total_details: { amount_discount: 2490, amount_shipping: 650, amount_tax: 334 },
+    metadata: {
+      discount_code: "WINTER15",
+      promo_discount_cents: "990",
+      gift_card_amount_applied_cents: "1500",
+      gift_card_redeemed_code: "YALL-SECRET-CODE-9999"
+    }
+  });
+  eq(
+    sessionTotals,
+    {
+      amountSubtotalCents: 6600,
+      amountDiscountCents: 990,
+      discountCode: "WINTER15",
+      giftCardAppliedCents: 1500,
+      amountShippingCents: 650,
+      amountTaxCents: 334,
+      amountTotalCents: 5094
+    },
+    "extractOrderTotals normalizes Checkout Session totals without exposing gift card codes"
+  );
+  const piTotals = extractOrderTotals({
+    id: "pi_express_1",
+    amount_received: 0,
+    metadata: {
+      yl_subtotal_cents: "3200",
+      promo_discount_cents: "400",
+      discount_code: "FALL10",
+      gift_card_redemptions: JSON.stringify([{ c: "YALL-SECRET-1111", a: 2800 }]),
+      yl_shipping_cents: "0",
+      yl_tax_cents: "0"
+    }
+  });
+  eq(
+    piTotals,
+    {
+      amountSubtotalCents: 3200,
+      amountDiscountCents: 400,
+      discountCode: "FALL10",
+      giftCardAppliedCents: 2800,
+      amountShippingCents: 0,
+      amountTaxCents: 0,
+      amountTotalCents: 0
+    },
+    "extractOrderTotals normalizes raw Express PaymentIntent totals"
+  );
 }
 
 /* ==========================================================================
