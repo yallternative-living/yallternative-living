@@ -259,5 +259,44 @@ test("toCheckoutPayload forwards sanitized attendees for ticket items and omits 
   });
 });
 
+test("M13: stripStoredAttendees clears sessionStorage draft and legacy localStorage attendees", () => {
+  const mem = { ss: new Map(), ls: new Map() };
+  const makeStore = (m) => ({
+    getItem: (k) => (m.has(k) ? m.get(k) : null),
+    setItem: (k, v) => m.set(k, String(v)),
+    removeItem: (k) => m.delete(k)
+  });
+  const origSs = Object.getOwnPropertyDescriptor(globalThis, "sessionStorage");
+  const origLs = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "sessionStorage", {
+    configurable: true,
+    value: makeStore(mem.ss)
+  });
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: makeStore(mem.ls)
+  });
+  try {
+    mem.ss.set("yl-cart-attendees-v1", '{"ticket-ws-1":[{"allergies":"Tree nuts"}]}');
+    const items = [
+      { id: "ticket-ws-1", qty: 1, attendees: [{ useBuyer: true, allergies: "Tree nuts" }] },
+      { id: "herb-salve", qty: 1 }
+    ];
+    attendees.stripStoredAttendees(items, "yl-cart-v1", 2);
+    assert.strictEqual(mem.ss.has("yl-cart-attendees-v1"), false, "sessionStorage draft cleared");
+    const saved = JSON.parse(mem.ls.get("yl-cart-v1"));
+    assert.strictEqual(
+      saved.items[0].attendees,
+      undefined,
+      "legacy localStorage attendees removed"
+    );
+  } finally {
+    if (origSs) Object.defineProperty(globalThis, "sessionStorage", origSs);
+    else delete globalThis.sessionStorage;
+    if (origLs) Object.defineProperty(globalThis, "localStorage", origLs);
+    else delete globalThis.localStorage;
+  }
+});
+
 console.log(`\ncart-attendees.test.js: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

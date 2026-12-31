@@ -1934,6 +1934,30 @@ async function main() {
     globalThis.fetch = savedFetch;
   }
 
+  // M12: GET /api/unfulfilled-orders returns delivery, is_gift_order, hide_prices
+  {
+    const m12Db = makeD1(new DatabaseSync(":memory:"));
+    await applyMigrations(m12Db);
+    await m12Db
+      .prepare(
+        "INSERT INTO orders (session_id, payment_intent, email_hash, created, amount_total, currency, status, delivery, is_gift_order, hide_prices, line_items_json, updated_at) " +
+          "VALUES ('cs_m12_pickup', 'pi_m12', 'hash1', 1700000000, 2000, 'usd', 'processing', 'pickup', 1, 1, '[]', 1700000000)"
+      )
+      .run();
+    const res = await handleUnfulfilledOrders(
+      request(bearer(freshOwnerToken())),
+      { ...env, STATE_DB: m12Db },
+      ORIGIN
+    );
+    assert(res.status === 200, "M12: /api/unfulfilled-orders returns 200");
+    const body = await res.json();
+    const row = body.orders && body.orders.find((o) => o.session_id === "cs_m12_pickup");
+    assert(Boolean(row), "M12: pickup gift order returned");
+    assert(row && row.delivery === "pickup", "M12: delivery column returned");
+    assert(row && Number(row.is_gift_order) === 1, "M12: is_gift_order column returned");
+    assert(row && Number(row.hide_prices) === 1, "M12: hide_prices column returned");
+  }
+
   if (failed === 0) {
     console.log(`✓ worker-fulfillment.test.js passed (${passed} assertions)`);
   } else {

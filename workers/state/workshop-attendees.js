@@ -261,14 +261,21 @@ export async function commitAttendeesForSession(db, sessionId, buyer = {}, now =
 /**
  * Extends pending attendee TTL for delayed/async payment sessions (e.g. ACH).
  */
-export async function extendPendingAttendees(db, sessionId, now = Date.now()) {
+export async function extendPendingAttendees(
+  db,
+  sessionId,
+  ttlMs = PENDING_ATTENDEE_TTL_MS,
+  now = Date.now()
+) {
   if (!db || !sessionId) return { extended: 0 };
   await ensureSchema(db);
+  const futureUpdatedAt = now + Math.max(0, (Number(ttlMs) || 0) - PENDING_ATTENDEE_TTL_MS);
   const res = await db
     .prepare(
-      "UPDATE workshop_attendees SET updated_at = ? WHERE session_id = ? AND status = 'pending'"
+      "UPDATE workshop_attendees SET updated_at = ? " +
+        "WHERE session_id = ? AND status = 'pending' AND updated_at <= ?"
     )
-    .bind(now, String(sessionId))
+    .bind(futureUpdatedAt, String(sessionId), now)
     .run();
   return { extended: (res && res.meta && res.meta.changes) || 0 };
 }

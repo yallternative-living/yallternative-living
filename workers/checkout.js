@@ -261,7 +261,9 @@ import { handleGiftNote } from "./routes/gift-note.js";
 import { handleGiftReceipt } from "./routes/gift-receipt.js";
 import { handleMarketAlerts, runMarketReminders } from "./routes/market-alerts.js";
 import {
+  MAX_WORKSHOP_SEATS_PER_ORDER,
   purgePastWorkshopAttendeePii,
+  releaseAttendeesForSession,
   savePendingAttendees,
   sweepExpiredPendingAttendees,
   validateWorkshopAttendees
@@ -915,6 +917,7 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
   const retentionProductIds = [];
   const retentionCategories = [];
   const recoveryTokens = [];
+  const workshopSeatOffsets = new Map();
 
   const lineItems = items.map((item, lineIndex) => {
     if (!item || typeof item.id !== "string" || !item.id.trim()) {
@@ -1211,11 +1214,24 @@ function buildLineItems(catalog, items, allocation, env, metadata, availability)
     let ticketAttendees = null;
     if (isTicket) {
       const wid = entry.workshopId || String(entry.id || "").replace(/^ticket-/, "");
+      const seatOffset = workshopSeatOffsets.get(wid) || 0;
+      const totalSeats = seatOffset + qty;
+      if (totalSeats > MAX_WORKSHOP_SEATS_PER_ORDER) {
+        throw new ClientError(
+          `Workshop orders are limited to ${MAX_WORKSHOP_SEATS_PER_ORDER} seats per order.`,
+          400,
+          { errorCode: "too_many_attendees" }
+        );
+      }
       const check = validateWorkshopAttendees(item.attendees, qty, wid, entry.workshopDate || "");
       if (!check.ok) {
         throw new ClientError(check.error, 400, { errorCode: check.errorCode });
       }
-      ticketAttendees = check.attendees;
+      ticketAttendees = check.attendees.map((row, idx) => ({
+        ...row,
+        seatIndex: seatOffset + idx
+      }));
+      workshopSeatOffsets.set(wid, totalSeats);
     }
 
     // Bundles have no category of their own, but every current bundle is
@@ -1649,6 +1665,7 @@ async function reclaimPriorBrowserSessions(
       if (env.STATE_DB) {
         await releaseInventoryForSession({ id }, env, "superseded").catch(() => {});
         await releasePromoRedemption(env.STATE_DB, id).catch(() => {});
+        await releaseAttendeesForSession(env.STATE_DB, id).catch(() => {});
       }
       if (env.GIFT_CARD_LEDGER && obj.metadata) {
         const codes = metadataGiftCardCodes(obj.metadata);
@@ -1739,10 +1756,18 @@ async function prepareCheckoutLineItems(env, catalog, items, body, metadata) {
 
 function assertMetadataFits(metadata, extra = 0) {
   if (Object.keys(metadata).length + extra > MAX_METADATA_KEYS) {
+    const hasGiftCards = Object.keys(metadata).some((k) => k.startsWith("gift_card_"));
+    if (hasGiftCards) {
+      throw new ClientError(
+        "Please split orders of more than 12 gift cards into separate checkouts.",
+        400,
+        { errorCode: "too_many_gift_cards" }
+      );
+    }
     throw new ClientError(
-      "Please split orders of more than 12 gift cards into separate checkouts.",
+      "This order has too many custom items for a single checkout. Please split it into separate orders.",
       400,
-      { errorCode: "too_many_gift_cards" }
+      { errorCode: "metadata_limit_exceeded" }
     );
   }
 }
@@ -2178,7 +2203,7 @@ async function evaluateCheckoutGiftCards(
       400
     );
   }
-  assertMetadataFits(metadata, 8);
+  assertMetadataFits(metadata, 9);
 
   const remainingGoodsCents = Math.max(0, totalCents - promoDiscountCents);
   const maxCoverableCents = remainingGoodsCents + shippingCents;
@@ -2649,30 +2674,10 @@ async function handleCheckout(request, env, ctx, origin) {
         params.append("cancel_url", `${env.SITE_ORIGIN}/shop.html`);
       }
 
-      // ---- Abandoned-checkout recovery -----------------------------------
-      // Stripe's hosted recovery link clones line items and metadata onto a
-      // brand-new Checkout Session up to 30 days later, bypassing /api/checkout.
-      // Only enable it for hosted sessions when the cart has no tracked
-      // inventory holds, no workshop tickets, no local market pickup, and no
-      // gift card purchase or redemption — otherwise a recovered session could
-      // oversell stock, claim expired pickups/workshops, or carry stale
-      // gift-card metadata. (Stripe rejects after_expiration.recovery on
-      // embedded sessions.)
       const cartHasGiftCardLine = lineItems.some((li) => li.isGiftCard);
       const cartHasTicketLine = lineItems.some((li) => li.isTicket);
       const checkoutHolds = holdsFromAllocation(items, allocation, CUSTOM_BOX_ID);
       const rawGiftCardListPrecheck = extractRawGiftCardCodes(body);
-      const allowHostedRecovery =
-        !isEmbedded &&
-        !checkoutHolds.length &&
-        !cartHasTicketLine &&
-        !isPickup &&
-        !cartHasGiftCardLine &&
-        rawGiftCardListPrecheck.length === 0;
-      if (allowHostedRecovery) {
-        params.append("after_expiration[recovery][enabled]", "true");
-        params.append("after_expiration[recovery][allow_promotion_codes]", "true");
-      }
 
       // Render Checkout in the language the shopper was already reading.
       // Omitted entirely when the client sent nothing recognisable, which
@@ -2835,6 +2840,31 @@ async function handleCheckout(request, env, ctx, origin) {
         }
       }
 
+      // ---- Abandoned-checkout recovery -----------------------------------
+      // Stripe's hosted recovery link clones line items and metadata onto a
+      // brand-new Checkout Session up to 30 days later, bypassing /api/checkout.
+      // Only enable it for hosted sessions when the cart has no tracked
+      // inventory holds, no workshop tickets, no local market pickup, no gift
+      // card purchase/redemption, and no promo/loyalty codes — otherwise a
+      // recovered session could oversell stock, claim expired pickups/workshops,
+      // or clone stale discount/gift-card metadata. (Stripe rejects
+      // after_expiration.recovery on embedded sessions, and promo codes are
+      // never enabled on Stripe's hosted page so every code passes through
+      // /api/checkout's D1 reservation/revocation/first-order checks.)
+      const allowHostedRecovery =
+        !isEmbedded &&
+        !checkoutHolds.length &&
+        !cartHasTicketLine &&
+        !isPickup &&
+        !cartHasGiftCardLine &&
+        rawGiftCardListPrecheck.length === 0 &&
+        allPromoMetas.length === 0 &&
+        !appliedGiftCardCouponId &&
+        activeGiftCardRedemptions.length === 0;
+      if (allowHostedRecovery) {
+        params.append("after_expiration[recovery][enabled]", "true");
+      }
+
       if (appliedGiftCardCouponId) {
         params.append("discounts[0][coupon]", appliedGiftCardCouponId);
       } else if (appliedPromotionCodeId) {
@@ -2848,16 +2878,7 @@ async function handleCheckout(request, env, ctx, origin) {
             { promo: { code: metadata.discount_code, applied: false, reason: "rejected" } }
           );
         }
-        // Stripe refuses a session carrying both `discounts` and
-        // `allow_promotion_codes`, so the code box on the hosted page is off
-        // when a code is already attached.
         params.append("discounts[0][promotion_code]", appliedPromotionCodeId);
-      } else if (
-        !cartHasGiftCardLine &&
-        activeGiftCardRedemptions.length === 0 &&
-        allPromoMetas.length === 0
-      ) {
-        params.append("allow_promotion_codes", "true");
       }
       // Storefront cart-link recovery for tracked-stock carts. Stripe hosted
       // recovery stays off whenever checkoutHolds is non-empty so expired
@@ -2865,7 +2886,14 @@ async function handleCheckout(request, env, ctx, origin) {
       // the compact ?cart= string in metadata so checkout.session.expired can
       // email a /shop.html?cart=...&recovery=1 link. Omitted when the cart has
       // gift cards, workshop tickets, or market pickup, or when it would exceed
-      // Stripe's 500-char value cap (490 headroom) or MAX_METADATA_KEYS.
+      // Stripe's 500-char value cap (490 headroom) or MAX_METADATA_KEYS
+      // (reserving 1 key when an order_note is present).
+      const hasPendingOrderNote =
+        hasPhysicalItems &&
+        Boolean(
+          typeof (body.order_note !== undefined ? body.order_note : body.orderNote) === "string" &&
+          String(body.order_note !== undefined ? body.order_note : body.orderNote).trim()
+        );
       const allowStorefrontRecovery =
         checkoutHolds.length > 0 &&
         !cartHasGiftCardLine &&
@@ -2878,7 +2906,7 @@ async function handleCheckout(request, env, ctx, origin) {
         allowStorefrontRecovery &&
         recoveryCart &&
         recoveryCart.length <= 490 &&
-        Object.keys(metadata).length < MAX_METADATA_KEYS
+        Object.keys(metadata).length < MAX_METADATA_KEYS - (hasPendingOrderNote ? 1 : 0)
       ) {
         metadata.recovery_cart = recoveryCart;
       }
@@ -3022,7 +3050,24 @@ async function handleCheckout(request, env, ctx, origin) {
         li.isTicket && Array.isArray(li.attendees) ? li.attendees : []
       );
       if (workshopAttendeeRows.length && env.STATE_DB) {
-        await savePendingAttendees(env.STATE_DB, session.id, workshopAttendeeRows);
+        try {
+          await savePendingAttendees(env.STATE_DB, session.id, workshopAttendeeRows);
+        } catch (attErr) {
+          await releaseAttendeesForSession(env.STATE_DB, session.id).catch(() => {});
+          await unwindRefusedSession(env, session.id, appliedGiftCardCouponId).catch(() => {});
+          await releaseInventoryForSession({ id: session.id }, env, "attendee-unwind").catch(
+            () => {}
+          );
+          await releasePromoRedemption(env.STATE_DB, session.id).catch(() => {});
+          if (env.GIFT_CARD_LEDGER) {
+            for (const card of activeGiftCardRedemptions) {
+              await giftCardLedger(env, card.code)
+                .release({ sessionId: session.id, reason: "attendee-unwind" })
+                .catch(() => {});
+            }
+          }
+          throw attErr;
+        }
       }
 
       const sessionReclaimToken = await signReclaimToken(env, session.id);
@@ -3113,16 +3158,23 @@ async function calculateExpressTax(env, lineItems, discountCents, shippingCents,
   params.append("customer_details[address_source]", source === "billing" ? "billing" : "shipping");
 
   let remainingDiscount = Math.min(Math.max(0, Math.round(discountCents || 0)), grossTaxable);
+  let remainingGross = grossTaxable;
   let idx = 0;
   taxableLines.forEach((li, i) => {
     const lineGross = li.unitAmount * li.qty;
     let lineDiscount = 0;
-    if (remainingDiscount > 0 && grossTaxable > 0) {
-      lineDiscount =
+    if (remainingDiscount > 0 && remainingGross > 0) {
+      lineDiscount = Math.min(
+        remainingDiscount,
+        lineGross,
         i === taxableLines.length - 1
           ? remainingDiscount
-          : Math.min(remainingDiscount, Math.round((remainingDiscount * lineGross) / grossTaxable));
+          : Math.round((remainingDiscount * lineGross) / remainingGross)
+      );
       remainingDiscount -= lineDiscount;
+      remainingGross -= lineGross;
+    } else {
+      remainingGross = Math.max(0, remainingGross - lineGross);
     }
     const netAmount = Math.max(0, lineGross - lineDiscount);
     params.append(`line_items[${idx}][amount]`, String(netAmount));
@@ -3606,6 +3658,27 @@ async function handleExpressCheckout(request, env, ctx, origin) {
       { isExpress: true }
     );
 
+    const workshopAttendeeRows = lineItems.flatMap((li) =>
+      li.isTicket && Array.isArray(li.attendees) ? li.attendees : []
+    );
+    if (workshopAttendeeRows.length && env.STATE_DB) {
+      try {
+        await savePendingAttendees(env.STATE_DB, pi.id, workshopAttendeeRows);
+      } catch (attErr) {
+        await releaseAttendeesForSession(env.STATE_DB, pi.id).catch(() => {});
+        await releaseInventoryForSession({ id: pi.id }, env, "attendee-unwind").catch(() => {});
+        await releasePromoRedemption(env.STATE_DB, pi.id).catch(() => {});
+        if (env.GIFT_CARD_LEDGER) {
+          for (const card of activeGiftCardRedemptions) {
+            await giftCardLedger(env, card.code)
+              .release({ sessionId: pi.id, reason: "attendee-unwind" })
+              .catch(() => {});
+          }
+        }
+        throw attErr;
+      }
+    }
+
     const piReclaimToken = await signReclaimToken(env, pi.id);
     return json(
       {
@@ -4022,7 +4095,7 @@ export default {
               });
               const attendees = await sweepExpiredPendingAttendees(env.STATE_DB);
               return {
-                ...inv,
+                inventoryReleased: inv,
                 promoReleased: promo.released,
                 promoSkipped: promo.skipped,
                 attendeesSwept: attendees.swept

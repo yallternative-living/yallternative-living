@@ -46,10 +46,8 @@
     }
 
     function catalogProduct(id) {
-      var list =
-        typeof window !== "undefined" && Array.isArray(window.YL_PRODUCTS)
-          ? window.YL_PRODUCTS
-          : [];
+      var raw = typeof window !== "undefined" ? window.YL_PRODUCTS : null;
+      var list = Array.isArray(raw && raw.products) ? raw.products : Array.isArray(raw) ? raw : [];
       for (var i = 0; i < list.length; i++) {
         if (list[i] && list[i].id === id) return list[i];
       }

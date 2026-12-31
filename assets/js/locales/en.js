@@ -662,6 +662,7 @@
     "cart.allergenSls": "Contains SLS",
     "cart.allergenTreeNuts": "Contains Tree Nuts (Almond Oil)",
     "cart.apply": "Apply",
+    "cart.attendeesLoadFailed": "Could not load attendee details. Please try again.",
     "cart.both": "both",
     "cart.catSalve": "salve",
     "cart.catSoak": "soak",

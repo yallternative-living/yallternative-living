@@ -390,11 +390,33 @@
     }
   };
 
+  var ATTENDEES_STORAGE_KEY = "yl-cart-attendees-v1";
+  var safeStorage = (kind) => {
+    try {
+      return typeof globalThis !== "undefined" ? globalThis[kind] : null;
+    } catch {
+      return null;
+    }
+  };
+
   var stripStoredAttendees = (items, storageKey, storageVersion) => {
+    try {
+      safeStorage("sessionStorage")?.removeItem?.(ATTENDEES_STORAGE_KEY);
+    } catch {
+      /* ignore */
+    }
     if (!(items || []).some((it) => it && it.attendees)) return;
     try {
-      var clean = items.map((it) => (it && it.attendees ? { ...it, attendees: undefined } : it));
-      localStorage.setItem(storageKey, JSON.stringify({ version: storageVersion, items: clean }));
+      var clean = items.map((it) => {
+        if (!it || !it.attendees) return it;
+        var copy = { ...it };
+        delete copy.attendees;
+        return copy;
+      });
+      safeStorage("localStorage")?.setItem?.(
+        storageKey,
+        JSON.stringify({ version: storageVersion, items: clean })
+      );
     } catch {
       /* ignore */
     }

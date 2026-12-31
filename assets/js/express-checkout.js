@@ -12,9 +12,19 @@
   "use strict";
   if (root && root.YL_EXPRESS_CHECKOUT && typeof module === "undefined") return;
 
+  var fn = (v) => typeof v === "function";
+  var str = (v) => typeof v === "string";
+  var safeSt = (k) => {
+    try {
+      return root?.[k] || null;
+    } catch {
+      return null;
+    }
+  };
+
   var utils =
     (root && root.YL_UTILS) ||
-    (typeof module !== "undefined" && module.exports && typeof require === "function"
+    (typeof module !== "undefined" && module.exports && fn(require)
       ? require("./storefront-utils.js")
       : {});
   var loadedCheckoutUtils = null;
@@ -23,7 +33,7 @@
       (typeof window !== "undefined" && window.YL_CHECKOUT_UTILS) ||
       (root && root.YL_CHECKOUT_UTILS) ||
       loadedCheckoutUtils ||
-      (typeof module !== "undefined" && module.exports && typeof require === "function"
+      (typeof module !== "undefined" && module.exports && fn(require)
         ? require("./checkout-utils.js")
         : null)
     );
@@ -32,7 +42,7 @@
     var cu = getCheckoutUtils();
     if (cu) return Promise.resolve(cu);
     var u = (typeof window !== "undefined" && window.YL_UTILS) || (root && root.YL_UTILS) || utils;
-    if (u && typeof u.loadModule === "function") {
+    if (u && fn(u.loadModule)) {
       return u.loadModule("checkout-utils", "YL_CHECKOUT_UTILS").then(function (m) {
         loadedCheckoutUtils = m;
         return m;
@@ -75,7 +85,7 @@
     lastTheme = appearance.theme;
     Object.keys(controllers).forEach(function (key) {
       var ctrl = controllers[key];
-      if (ctrl && ctrl.elements && typeof ctrl.elements.update === "function") {
+      if (ctrl && ctrl.elements && fn(ctrl.elements.update)) {
         try {
           ctrl.elements.update({ appearance: appearance });
         } catch {
@@ -133,7 +143,7 @@
     if (mountEl) {
       mountEl.hidden = false;
       mountEl.inert = true;
-      if (typeof mountEl.setAttribute === "function") {
+      if (fn(mountEl.setAttribute)) {
         mountEl.setAttribute("data-express-loading", "true");
         mountEl.setAttribute("aria-hidden", "true");
       }
@@ -144,7 +154,7 @@
   function setFallbackState(mountEl, fallbackEl, showExpress) {
     if (mountEl) {
       mountEl.inert = false;
-      if (typeof mountEl.removeAttribute === "function") {
+      if (fn(mountEl.removeAttribute)) {
         mountEl.removeAttribute("data-express-loading");
         mountEl.removeAttribute("aria-hidden");
       }
@@ -163,8 +173,8 @@
     if (!ctrl) return;
     if (ctrl.element) {
       try {
-        if (typeof ctrl.element.unmount === "function") ctrl.element.unmount();
-        if (typeof ctrl.element.destroy === "function") ctrl.element.destroy();
+        if (fn(ctrl.element.unmount)) ctrl.element.unmount();
+        if (fn(ctrl.element.destroy)) ctrl.element.destroy();
       } catch {
         /* ignore cleanup errors */
       }
@@ -195,28 +205,28 @@
 
   function formatWorkerError(ctx, res, data) {
     if (data && data.promo && data.promo.applied === false && data.promo.reason) {
-      if (ctx && typeof ctx.promoCopy === "function") {
+      if (ctx && fn(ctx.promoCopy)) {
         return ctx.promoCopy(data.promo.reason, data.promo);
       }
     }
-    var raw = data && typeof data.error === "string" ? data.error.trim() : "";
-    if (data && data.errorCode && ctx && typeof ctx.serverErrorCopy === "function") {
+    var raw = data && str(data.error) ? data.error.trim() : "";
+    if (data && data.errorCode && ctx && fn(ctx.serverErrorCopy)) {
       return ctx.serverErrorCopy(data.errorCode, data.errorParams, raw);
     }
     return raw;
   }
 
   function tr(opts, key, fallback) {
-    var fn = opts && typeof opts.tr === "function" ? opts.tr : null;
-    return fn ? fn(key, null, fallback) : utils.tr ? utils.tr(key, fallback) : fallback;
+    var tf = opts && fn(opts.tr) ? opts.tr : null;
+    return tf ? tf(key, null, fallback) : utils.tr ? utils.tr(key, fallback) : fallback;
   }
 
   function quoteErrorMessage(current, res, data) {
-    if (current && typeof current.formatError === "function") {
+    if (current && fn(current.formatError)) {
       var formatted = current.formatError(res, data);
       if (formatted) return formatted;
     }
-    if (data && typeof data.error === "string" && data.error.trim()) {
+    if (data && str(data.error) && data.error.trim()) {
       return data.error.trim();
     }
     return tr(
@@ -234,9 +244,7 @@
    * @return {!Promise<{mounted: boolean, available?: boolean}>}
    */
   function resolvePayload(current, forConfirm) {
-    return Promise.resolve(
-      typeof current.getPayload === "function" ? current.getPayload(forConfirm) : null
-    );
+    return Promise.resolve(fn(current.getPayload) ? current.getPayload(forConfirm) : null);
   }
 
   function refreshPickupQuote(c) {
@@ -267,11 +275,7 @@
             amountCents: data.amountCents,
             lineItems: Array.isArray(data.lineItems) ? data.lineItems : null
           };
-          if (
-            c.amountCents !== data.amountCents &&
-            c.elements &&
-            typeof c.elements.update === "function"
-          ) {
+          if (c.amountCents !== data.amountCents && c.elements && fn(c.elements.update)) {
             c.amountCents = data.amountCents;
             try {
               c.elements.update({ amount: data.amountCents });
@@ -289,7 +293,7 @@
     resolvePayload(current)
       .then(function (payload) {
         if (!payload || !Array.isArray(payload.items) || !payload.items.length) {
-          if (ev && typeof ev.reject === "function") ev.reject();
+          if (ev && fn(ev.reject)) ev.reject();
           return null;
         }
         var quoteBody = Object.assign(
@@ -308,21 +312,21 @@
         var res = out.res;
         var data = out.data;
         if (!res || !res.ok || !data || !data.ok) {
-          if (typeof current.onError === "function") {
+          if (fn(current.onError)) {
             current.onError(quoteErrorMessage(current, res, data));
           }
-          if (ev && typeof ev.reject === "function") ev.reject();
+          if (ev && fn(ev.reject)) ev.reject();
           return;
         }
         if (
           typeof data.amountCents === "number" &&
           data.amountCents >= STRIPE_MIN_CHARGE_CENTS &&
-          typeof ctrl.elements.update === "function"
+          fn(ctrl.elements.update)
         ) {
           ctrl.amountCents = data.amountCents;
           ctrl.elements.update({ amount: data.amountCents });
         }
-        if (ev && typeof ev.resolve === "function") {
+        if (ev && fn(ev.resolve)) {
           var resolved = {};
           if (includeShippingRates) {
             resolved.shippingRates = Array.isArray(data.shippingRates) ? data.shippingRates : [];
@@ -332,17 +336,17 @@
         }
       })
       .catch(function () {
-        if (typeof current.onError === "function") {
+        if (fn(current.onError)) {
           current.onError(quoteErrorMessage(current, null, null));
         }
-        if (ev && typeof ev.reject === "function") ev.reject();
+        if (ev && fn(ev.reject)) ev.reject();
       });
   }
 
   function mount(opts) {
     opts = opts || {};
     var surface = opts.surface || "cart";
-    var pk = typeof opts.pk === "string" ? opts.pk.trim() : "";
+    var pk = str(opts.pk) ? opts.pk.trim() : "";
     var mountEl = opts.mountEl || null;
     var fallbackEl = opts.fallbackEl || null;
     var amountCents = Math.round(Number(opts.amountCents) || 0);
@@ -362,7 +366,7 @@
         existing.pickupQuote = null;
         existing.pickupQuoteSeq = (existing.pickupQuoteSeq || 0) + 1;
       }
-      if (typeof existing.elements.update === "function" && existing.amountCents !== amountCents) {
+      if (fn(existing.elements.update) && existing.amountCents !== amountCents) {
         existing.amountCents = amountCents;
         try {
           existing.elements.update({ amount: amountCents });
@@ -432,7 +436,7 @@
           ctrl.ready = true;
           ctrl.available = available;
           setFallbackState(ctrl.mountEl, ctrl.opts.fallbackEl, available);
-          if (typeof ctrl.opts.onReady === "function") {
+          if (fn(ctrl.opts.onReady)) {
             ctrl.opts.onReady(available, (ev && ev.availablePaymentMethods) || null);
           }
         });
@@ -441,7 +445,7 @@
           ctrl.ready = true;
           ctrl.available = false;
           setFallbackState(ctrl.mountEl, ctrl.opts.fallbackEl, false);
-          if (typeof ctrl.opts.onReady === "function") {
+          if (fn(ctrl.opts.onReady)) {
             ctrl.opts.onReady(false, null);
           }
         });
@@ -449,13 +453,11 @@
         element.on("click", function (ev) {
           var current = ctrl.opts;
           var hasPhysical = Boolean(
-            typeof current.hasPhysicalItems === "function"
+            fn(current.hasPhysicalItems)
               ? current.hasPhysicalItems()
               : current.hasPhysicalItems !== false
           );
-          var isPickup = Boolean(
-            typeof current.isPickup === "function" ? current.isPickup() : current.isPickup
-          );
+          var isPickup = Boolean(fn(current.isPickup) ? current.isPickup() : current.isPickup);
           var needsShipping = hasPhysical && !isPickup;
           var subCents = Math.round(Number(current.subtotalCents || ctrl.amountCents) || 0);
           var thresholdCents = Math.round(Number(current.freeShippingThresholdCents || 4000) || 0);
@@ -475,7 +477,7 @@
           ) {
             resolveOpts.lineItems = ctrl.pickupQuote.lineItems;
           }
-          if (ev && typeof ev.resolve === "function") {
+          if (ev && fn(ev.resolve)) {
             ev.resolve(resolveOpts);
           }
         });
@@ -500,13 +502,13 @@
           var rejectPaymentSheet = function () {
             if (paymentFailedSent) return;
             paymentFailedSent = true;
-            if (ev && typeof ev.paymentFailed === "function") {
+            if (ev && fn(ev.paymentFailed)) {
               ev.paymentFailed({ reason: "fail" });
             }
           };
           var fail = function (msg) {
             rejectPaymentSheet();
-            if (typeof current.onError === "function") {
+            if (fn(current.onError)) {
               current.onError(msg || "Express checkout failed. Please try again.");
             }
           };
@@ -516,13 +518,13 @@
             .then(function (payload) {
               if (payload && payload.__promoGate) {
                 rejectPaymentSheet();
-                if (typeof current.onPromoConfirmation === "function") {
+                if (fn(current.onPromoConfirmation)) {
                   current.onPromoConfirmation(payload, function (amt) {
                     if (
                       typeof amt === "number" &&
                       amt >= STRIPE_MIN_CHARGE_CENTS &&
                       ctrl.elements &&
-                      typeof ctrl.elements.update === "function"
+                      fn(ctrl.elements.update)
                     ) {
                       ctrl.amountCents = amt;
                       try {
@@ -539,20 +541,19 @@
                 fail("Your cart is empty.");
                 return null;
               }
-              if (typeof current.onConfirmStart === "function") {
+              if (fn(current.onConfirmStart)) {
                 current.onConfirmStart(payload);
               }
-              var submitPromise =
-                typeof ctrl.elements.submit === "function"
-                  ? ctrl.elements.submit()
-                  : Promise.resolve({});
+              var submitPromise = fn(ctrl.elements.submit)
+                ? ctrl.elements.submit()
+                : Promise.resolve({});
               return submitPromise.then(function (submitRes) {
                 if (submitRes && submitRes.error) {
                   fail(submitRes.error.message);
                   return null;
                 }
                 var isPickup = Boolean(
-                  typeof current.isPickup === "function" ? current.isPickup() : current.isPickup
+                  fn(current.isPickup) ? current.isPickup() : current.isPickup
                 );
                 var shippingAddress = isPickup
                   ? null
@@ -572,30 +573,13 @@
                   email: billingDetails.email || ""
                 });
                 var coUtils = getCheckoutUtils() || {};
-                var earlierEntries =
-                  typeof coUtils.readCheckoutSessions === "function"
-                    ? coUtils.readCheckoutSessions(
-                        24 * 60 * 60 * 1000,
-                        undefined,
-                        root && root.localStorage
-                      )
-                    : [];
-                var earlier = earlierEntries.map(function (e) {
-                  return e.id;
-                });
-                if (
-                  (!Array.isArray(createBody.priorSessions) || !createBody.priorSessions.length) &&
-                  earlier.length
-                ) {
+                var ls = safeSt("localStorage");
+                var earlier = (coUtils.readCheckoutSessions?.(864e5, undefined, ls) || []).map(
+                  (e) => e.id
+                );
+                if (!createBody.priorSessions?.length && earlier.length) {
                   createBody.priorSessions = earlier;
-                  var earlierTokens =
-                    typeof coUtils.readCheckoutSessionTokens === "function"
-                      ? coUtils.readCheckoutSessionTokens(
-                          24 * 60 * 60 * 1000,
-                          undefined,
-                          root && root.localStorage
-                        )
-                      : null;
+                  var earlierTokens = coUtils.readCheckoutSessionTokens?.(864e5, undefined, ls);
                   if (earlierTokens) createBody.priorSessionTokens = earlierTokens;
                 }
                 lastCreateBody = createBody;
@@ -614,38 +598,32 @@
               var clientSecret = data && (data.clientSecret || data.client_secret);
               if (!res || !res.ok || !clientSecret) {
                 rejectPaymentSheet();
-                if (typeof current.onRefusal === "function") {
+                if (fn(current.onRefusal)) {
                   return Promise.resolve(current.onRefusal(res, data, lastCreateBody)).then(
                     function (msg) {
                       fail(
-                        (typeof msg === "string" && msg) ||
-                          (data && typeof data.error === "string" && data.error) ||
+                        (str(msg) && msg) ||
+                          (data && str(data.error) && data.error) ||
                           genericFailMsg
                       );
                       return null;
                     }
                   );
                 }
-                var formatted =
-                  typeof current.formatError === "function" ? current.formatError(res, data) : "";
-                fail(
-                  formatted ||
-                    (data && typeof data.error === "string" && data.error) ||
-                    genericFailMsg
-                );
+                var formatted = fn(current.formatError) ? current.formatError(res, data) : "";
+                fail(formatted || (data && str(data.error) && data.error) || genericFailMsg);
                 return null;
               }
-              if (data.paymentIntentId) {
-                var coSave = getCheckoutUtils();
-                if (coSave && typeof coSave.rememberCheckoutSession === "function") {
-                  coSave.rememberCheckoutSession(
-                    data.paymentIntentId,
-                    root && root.localStorage,
-                    undefined,
-                    data.reclaimToken
-                  );
-                }
-              }
+              if (data.paymentIntentId)
+                getCheckoutUtils()?.rememberCheckoutSession?.(
+                  data.paymentIntentId,
+                  safeSt("localStorage"),
+                  undefined,
+                  data.reclaimToken
+                );
+              current.stripStoredAttendees
+                ? current.stripStoredAttendees()
+                : safeSt("sessionStorage")?.removeItem?.("yl-cart-attendees-v1");
               var amountChanged =
                 typeof data.amountCents === "number" && data.amountCents !== ctrl.amountCents;
               var taxFallbackMsg = tr(
@@ -655,10 +633,7 @@
               );
               if (amountChanged) {
                 ctrl.amountCents = data.amountCents;
-                if (
-                  data.amountCents >= STRIPE_MIN_CHARGE_CENTS &&
-                  typeof ctrl.elements.update === "function"
-                ) {
+                if (data.amountCents >= STRIPE_MIN_CHARGE_CENTS && fn(ctrl.elements.update)) {
                   try {
                     ctrl.elements.update({ amount: data.amountCents });
                   } catch {
@@ -734,7 +709,7 @@
       opts.buyNowBtn || (typeof document !== "undefined" && document.getElementById("pdpBuyNow"));
     var fallbackEl =
       opts.fallbackEl ||
-      (mountEl && mountEl.parentNode && typeof mountEl.parentNode.querySelector === "function"
+      (mountEl && mountEl.parentNode && fn(mountEl.parentNode.querySelector)
         ? mountEl.parentNode.querySelector(".pdp-express")
         : null);
 
@@ -743,14 +718,14 @@
       !buyBtn ||
       buyBtn.disabled ||
       buyBtn.hidden ||
-      (typeof buyBtn.getAttribute === "function" && buyBtn.getAttribute("aria-hidden") === "true");
+      (fn(buyBtn.getAttribute) && buyBtn.getAttribute("aria-hidden") === "true");
     if (isUnpurchasable) {
       unmount("pdp");
       setFallbackState(mountEl, fallbackEl, false);
       return Promise.resolve({ mounted: false });
     }
 
-    var item = typeof opts.readBuyNowItem === "function" ? opts.readBuyNowItem(buyBtn) : null;
+    var item = fn(opts.readBuyNowItem) ? opts.readBuyNowItem(buyBtn) : null;
     if (!item || !item.id) {
       unmount("pdp");
       setFallbackState(mountEl, fallbackEl, false);
@@ -774,16 +749,14 @@
     var delta = deltaForLabel(optionsStr, variantLabel);
     var effectiveUnitPrice = Math.max(0, (isFinite(basePrice) ? basePrice : 0) + delta);
     var qty = Math.max(1, Number(item.qty) || 1);
-    var subtotalCents =
-      typeof opts.computeSubtotalCents === "function"
-        ? Math.round(Number(opts.computeSubtotalCents(item)) || 0)
-        : Math.round(effectiveUnitPrice * 100) * qty;
+    var subtotalCents = fn(opts.computeSubtotalCents)
+      ? Math.round(Number(opts.computeSubtotalCents(item)) || 0)
+      : Math.round(effectiveUnitPrice * 100) * qty;
     var isDigital =
       item.id === "yallternative-gift-card" ||
       String(item.id).indexOf("workshop-") === 0 ||
       String(item.id).indexOf("ticket-") === 0;
-    var isPickup =
-      typeof opts.isPickup === "function" ? Boolean(opts.isPickup()) : Boolean(opts.isPickup);
+    var isPickup = fn(opts.isPickup) ? Boolean(opts.isPickup()) : Boolean(opts.isPickup);
     var thresholdCents = Math.round(Number(opts.freeShippingThresholdCents || 4000) || 0);
     var shippingCents =
       subtotalCents > 0 &&
@@ -792,32 +765,27 @@
       !(thresholdCents > 0 && subtotalCents >= thresholdCents)
         ? 1000
         : 0;
-    var fullPriceCents =
-      typeof opts.computeNetAmountCents === "function"
-        ? Math.round(
-            Number(opts.computeNetAmountCents(item, subtotalCents, shippingCents, true)) || 0
-          )
-        : subtotalCents + shippingCents;
-    var promoKey = typeof opts.getPromoKey === "function" ? opts.getPromoKey() : "";
+    var fullPriceCents = fn(opts.computeNetAmountCents)
+      ? Math.round(
+          Number(opts.computeNetAmountCents(item, subtotalCents, shippingCents, true)) || 0
+        )
+      : subtotalCents + shippingCents;
+    var promoKey = fn(opts.getPromoKey) ? opts.getPromoKey() : "";
     var curKey =
       String(item.id) + "|" + String(variantLabel || "") + "|" + qty + "|" + String(promoKey || "");
     if (lastPdpKey !== null && lastPdpKey !== curKey) {
       pdpConfirmedKey = null;
-      if (
-        root &&
-        root.YL_PROMO_BANNER &&
-        typeof root.YL_PROMO_BANNER.clearPdpConfirm === "function"
-      ) {
+      if (root && root.YL_PROMO_BANNER && fn(root.YL_PROMO_BANNER.clearPdpConfirm)) {
         root.YL_PROMO_BANNER.clearPdpConfirm(false);
       }
-      if (typeof opts.onClearNotice === "function") opts.onClearNotice();
+      if (fn(opts.onClearNotice)) opts.onClearNotice();
     }
     lastPdpKey = curKey;
 
     var amountCents =
       pdpConfirmedKey && pdpConfirmedKey === curKey
         ? fullPriceCents
-        : typeof opts.computeNetAmountCents === "function"
+        : fn(opts.computeNetAmountCents)
           ? Math.round(Number(opts.computeNetAmountCents(item, subtotalCents, shippingCents)) || 0)
           : subtotalCents + shippingCents;
     if (amountCents < STRIPE_MIN_CHARGE_CENTS) {
@@ -839,9 +807,8 @@
       getPayload: function (forConfirm) {
         var latestBtn =
           (typeof document !== "undefined" && document.getElementById("pdpBuyNow")) || buyBtn;
-        var latestItem =
-          typeof opts.readBuyNowItem === "function" ? opts.readBuyNowItem(latestBtn) : item;
-        var latestPromoKey = typeof opts.getPromoKey === "function" ? opts.getPromoKey() : "";
+        var latestItem = fn(opts.readBuyNowItem) ? opts.readBuyNowItem(latestBtn) : item;
+        var latestPromoKey = fn(opts.getPromoKey) ? opts.getPromoKey() : "";
         var latestKey =
           String(latestItem.id) +
           "|" +
@@ -854,12 +821,13 @@
           pdpConfirmedKey = null;
         }
         var build = function (extra) {
-          return typeof opts.buildBuyNowPayload === "function"
+          return fn(opts.buildBuyNowPayload)
             ? opts.buildBuyNowPayload(latestItem, extra)
             : { items: [{ id: latestItem.id, qty: latestItem.qty || 1 }] };
         };
+        var noDisc = { discountCode: null, loyaltyRewardCodes: null };
         if (pdpConfirmedKey && pdpConfirmedKey === latestKey) {
-          return build({ discountCode: null });
+          return build(noDisc);
         }
         if (typeof opts.resolvePdpPromo !== "function") return build();
         return opts.resolvePdpPromo(latestItem).then(function (promoRes) {
@@ -873,12 +841,12 @@
                 btn: latestBtn
               };
             }
-            if (promoRes.notice && typeof opts.onNotice === "function") {
+            if (promoRes.notice && fn(opts.onNotice)) {
               opts.onNotice(promoRes.notice);
             }
-            return build({ discountCode: null });
+            return build(noDisc);
           }
-          if (promoRes && promoRes.notice && typeof opts.onNotice === "function") {
+          if (promoRes && promoRes.notice && fn(opts.onNotice)) {
             opts.onNotice(promoRes.notice);
           }
           return build(promoRes ? { discountCode: promoRes.discountCode } : undefined);
@@ -893,19 +861,19 @@
         var invalidate = function () {
           pdpConfirmedKey = null;
         };
-        if (typeof opts.onPromoConfirmation === "function") {
+        if (fn(opts.onPromoConfirmation)) {
           opts.onPromoConfirmation(gate, confirmFullPrice, invalidate);
           return;
         }
         var pb = root && root.YL_PROMO_BANNER;
-        if (pb && typeof pb.showPdpConfirm === "function") {
+        if (pb && fn(pb.showPdpConfirm)) {
           pb.showPdpConfirm(gate.btn, gate.promoRes, {
             ctx: opts.promoUiCtx,
             keepAfterConfirm: true,
             onConfirm: function (wrap, msgEl, confirmBtn) {
               confirmFullPrice();
               var readyMsg =
-                opts.promoUiCtx && typeof opts.promoUiCtx.tr === "function"
+                opts.promoUiCtx && fn(opts.promoUiCtx.tr)
                   ? opts.promoUiCtx.tr(
                       "cart.expressFullPriceReady",
                       null,
@@ -916,11 +884,11 @@
               var a11y =
                 (root && root.YL_A11y) || (typeof window !== "undefined" && window.YL_A11y) || null;
               var movedFocus =
-                a11y && typeof a11y.focusFallback === "function"
+                a11y && fn(a11y.focusFallback)
                   ? a11y.focusFallback([msgEl, wrap, gate.btn], { allowProgrammatic: true })
                   : false;
-              if (!movedFocus && msgEl && typeof msgEl.focus === "function") {
-                if (typeof msgEl.setAttribute === "function") {
+              if (!movedFocus && msgEl && fn(msgEl.focus)) {
+                if (fn(msgEl.setAttribute)) {
                   msgEl.setAttribute("tabindex", "-1");
                 }
                 msgEl.focus();
@@ -928,13 +896,13 @@
               if (confirmBtn && confirmBtn.parentNode) {
                 confirmBtn.parentNode.removeChild(confirmBtn);
               }
-              if (opts.promoUiCtx && typeof opts.promoUiCtx.announce === "function") {
+              if (opts.promoUiCtx && fn(opts.promoUiCtx.announce)) {
                 opts.promoUiCtx.announce(readyMsg);
               }
             },
             onAddToCart: function () {
               invalidate();
-              if (opts.promoUiCtx && typeof opts.promoUiCtx.addItem === "function") {
+              if (opts.promoUiCtx && fn(opts.promoUiCtx.addItem)) {
                 opts.promoUiCtx.addItem(gate.item);
               }
             },
@@ -942,7 +910,7 @@
           });
           return;
         }
-        if (typeof opts.onNotice === "function") {
+        if (fn(opts.onNotice)) {
           opts.onNotice(gate.promoRes.notice, confirmFullPrice);
         }
       },
@@ -995,7 +963,7 @@
       pdpObserver.observe(buyBtn, { attributes: true });
     }
     var qtyInput = document.getElementById("pdpQty");
-    if (qtyInput && typeof qtyInput.addEventListener === "function") {
+    if (qtyInput && fn(qtyInput.addEventListener)) {
       qtyInput.addEventListener("change", resync);
       qtyInput.addEventListener("input", resync);
     }
@@ -1013,7 +981,7 @@
     onReady,
     getCheckoutCtx
   ) {
-    var cartCtx = typeof getCheckoutCtx === "function" ? getCheckoutCtx() : null;
+    var cartCtx = fn(getCheckoutCtx) ? getCheckoutCtx() : null;
     var cfg =
       arguments.length === 1 && ctx && typeof ctx === "object"
         ? ctx
@@ -1042,28 +1010,25 @@
                   return formatWorkerError(cartCtx, res, data);
                 }
               : null,
-            onRefusal:
-              typeof getCheckoutCtx === "function"
-                ? function (res, data, payload) {
-                    var c = getCheckoutCtx(payload && payload.items);
-                    if (c && typeof c.loadModule === "function") {
-                      return c
-                        .loadModule("buy-now", "YL_BUY_NOW")
-                        .then(function (bn) {
-                          return bn.handleCheckoutRefusal(res, data, c).message;
-                        })
-                        .catch(function () {
-                          return (
-                            formatWorkerError(c, res, data) ||
-                            (typeof c.genericCheckoutError === "function"
-                              ? c.genericCheckoutError()
-                              : "")
-                          );
-                        });
-                    }
-                    return formatWorkerError(c, res, data);
+            onRefusal: fn(getCheckoutCtx)
+              ? function (res, data, payload) {
+                  var c = getCheckoutCtx(payload && payload.items);
+                  if (c && fn(c.loadModule)) {
+                    return c
+                      .loadModule("buy-now", "YL_BUY_NOW")
+                      .then(function (bn) {
+                        return bn.handleCheckoutRefusal(res, data, c).message;
+                      })
+                      .catch(function () {
+                        return (
+                          formatWorkerError(c, res, data) ||
+                          (fn(c.genericCheckoutError) ? c.genericCheckoutError() : "")
+                        );
+                      });
                   }
-                : null,
+                  return formatWorkerError(c, res, data);
+                }
+              : null,
             onError: onError,
             onReady: onReady,
             tr: cartCtx && cartCtx.tr
@@ -1106,15 +1071,13 @@
             computeSubtotalCents: buyNowCtx && buyNowCtx.computeSubtotalCents,
             computeNetAmountCents: buyNowCtx && buyNowCtx.computeNetAmountCents,
             formatError:
-              buyNowCtx &&
-              (typeof buyNowCtx.serverErrorCopy === "function" ||
-                typeof buyNowCtx.promoCopy === "function")
+              buyNowCtx && (fn(buyNowCtx.serverErrorCopy) || fn(buyNowCtx.promoCopy))
                 ? function (res, data) {
                     return formatWorkerError(buyNowCtx, res, data);
                   }
                 : buyNowCtx && buyNowCtx.formatError,
             onRefusal:
-              buyNowMod && typeof buyNowMod.handleCheckoutRefusal === "function" && buyNowCtx
+              buyNowMod && fn(buyNowMod.handleCheckoutRefusal) && buyNowCtx
                 ? function (res, data, payload) {
                     var c = Object.assign({}, buyNowCtx, {
                       checkoutItems: payload && payload.items,
@@ -1169,12 +1132,12 @@
       getPromoKey: cfg.getPromoKey,
       promoUiCtx: cfg.promoUiCtx,
       onNotice: function (msg) {
-        if (typeof cfg.onNotice === "function") {
+        if (fn(cfg.onNotice)) {
           cfg.onNotice(document.getElementById("pdpBuyNow") || buyBtn, msg);
         }
       },
       onError: function (msg) {
-        if (typeof cfg.onError === "function") {
+        if (fn(cfg.onError)) {
           cfg.onError(document.getElementById("pdpBuyNow") || buyBtn, msg);
         }
       }
@@ -1190,7 +1153,7 @@
     watchPdp: watchPdp,
     loadStripeJs: function () {
       var cu = getCheckoutUtils();
-      if (cu && typeof cu.loadStripeJs === "function") return cu.loadStripeJs();
+      if (cu && fn(cu.loadStripeJs)) return cu.loadStripeJs();
       return loadCheckoutUtils().then(function (m) {
         return m.loadStripeJs();
       });

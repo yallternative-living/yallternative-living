@@ -4685,7 +4685,9 @@ async function runWorkerCheckoutTests() {
           "cold unmigrated empty D1: runtime ensureSchema does not execute DDL"
         );
         assert(
-          warnings.some((w) => w.includes("wrangler d1 execute") && w.includes("schema_version=")),
+          warnings.some(
+            (w) => w.includes("wrangler d1 execute") && w.includes("workers/migrations/")
+          ),
           "cold unmigrated empty D1: logs actionable migration warning"
         );
       } finally {
@@ -5105,6 +5107,497 @@ async function runWorkerCheckoutTests() {
       );
     } finally {
       global.fetch = origFetchWh;
+    }
+  }
+
+  /* ----------------------------------------------------------------------
+     Batch 51 Wave 1: C1, H2, H3, H5, L1 regression tests
+     ---------------------------------------------------------------------- */
+  console.log("\nBatch 51 Wave 1 regressions (C1, H2, H3, H5, L1)");
+
+  // C1 + H3: no allow_promotion_codes on Checkout or recovery; no hosted recovery with promo
+  {
+    const c1Catalog = {
+      products: [{ id: "lavender-soak", name: "Lavender Soak", price: 18.0, category: "soaks" }],
+      bundles: [],
+      shop: mockCatalog.shop
+    };
+    const noPromo = await executeCheckout(
+      { items: [{ id: "lavender-soak", qty: 1 }] },
+      { catalog: c1Catalog }
+    );
+    eq(noPromo.status, 200, "C1: no-promo untracked checkout succeeds");
+    eq(
+      noPromo.sessionParams.get("allow_promotion_codes"),
+      null,
+      "C1: allow_promotion_codes is never sent on Checkout Session"
+    );
+    eq(
+      noPromo.sessionParams.get("after_expiration[recovery][allow_promotion_codes]"),
+      null,
+      "C1: after_expiration[recovery][allow_promotion_codes] is never sent"
+    );
+    eq(
+      noPromo.sessionParams.get("after_expiration[recovery][enabled]"),
+      "true",
+      "H3: clean untracked no-promo checkout may still enable hosted recovery"
+    );
+
+    const withPromo = await executeCheckout(
+      { items: [{ id: "lavender-soak", qty: 1 }], discount_code: "WAVE1" },
+      {
+        catalog: c1Catalog,
+        promoCodes: { WAVE1: mockPromo("WAVE1", { percent: 10 }) }
+      }
+    );
+    eq(withPromo.status, 200, "H3: promo checkout succeeds");
+    eq(
+      withPromo.sessionParams.get("after_expiration[recovery][enabled]"),
+      null,
+      "H3: hosted recovery is disabled when promo code is applied"
+    );
+  }
+
+  // C1: deactivatePromotionCode returning false triggers webhook retry (500)
+  {
+    const { DatabaseSync } = require("node:sqlite");
+    const { makeD1 } = require("./lib/d1-emulator.js");
+    const workerMod = await import("../workers/checkout.js");
+    const whSecret = "whsec_batch51_deact";
+    const makeSignedEvent = async (eventObj) => {
+      const payload = JSON.stringify(eventObj);
+      const ts = Math.floor(Date.now() / 1000);
+      const key = await crypto.subtle.importKey(
+        "raw",
+        new TextEncoder().encode(whSecret),
+        { name: "HMAC", hash: "SHA-256" },
+        false,
+        ["sign"]
+      );
+      const sig = await crypto.subtle.sign(
+        "HMAC",
+        key,
+        new TextEncoder().encode(`${ts}.${payload}`)
+      );
+      const hex = Array.from(new Uint8Array(sig))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+      return new Request("https://yallternativeliving.com/api/stripe-webhook", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "stripe-signature": `t=${ts},v1=${hex}`
+        },
+        body: payload
+      });
+    };
+    const dbC1 = makeD1(new DatabaseSync(":memory:"));
+    const { applyMigrations: applyMigC1 } = await import("../workers/migrations-runner.js");
+    const { reservePromoRedemption: resPromoC1 } =
+      await import("../workers/state/promo-redemptions.js");
+    await applyMigC1(dbC1);
+    await resPromoC1(dbC1, {
+      sessionId: "cs_c1_deact_false",
+      promoId: "promo_SINGLE",
+      couponId: "coup_SINGLE",
+      code: "SINGLE1"
+    });
+    const origFetch = global.fetch;
+    global.fetch = async (url, opts) => {
+      const u = String(url);
+      if (u.includes("/promotion_codes/promo_SINGLE") && (!opts || opts.method !== "POST")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            id: "promo_SINGLE",
+            code: "SINGLE1",
+            active: true,
+            max_redemptions: 1,
+            times_redeemed: 0,
+            coupon: { id: "coup_SINGLE", max_redemptions: 1, times_redeemed: 0 }
+          })
+        };
+      }
+      if (u.includes("/promotion_codes/promo_SINGLE") && opts && opts.method === "POST") {
+        // Simulate transient refusal returning active: true -> deactivatePromotionCode returns false
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ id: "promo_SINGLE", active: true })
+        };
+      }
+      if (u.includes("/line_items")) {
+        return { ok: true, status: 200, json: async () => ({ data: [], has_more: false }) };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    };
+    try {
+      const res = await workerMod.default.fetch(
+        await makeSignedEvent({
+          id: "evt_c1_deact_false_1",
+          type: "checkout.session.completed",
+          data: {
+            object: {
+              id: "cs_c1_deact_false",
+              payment_status: "paid",
+              amount_total: 1000,
+              amount_subtotal: 2000,
+              currency: "usd",
+              customer_details: { email: "buyer@example.com" },
+              metadata: {
+                promo_id: "promo_SINGLE",
+                promo_via: "ephemeral_coupon",
+                discount_code: "SINGLE1"
+              }
+            }
+          }
+        }),
+        {
+          SITE_ORIGIN: "https://yallternativeliving.com",
+          STRIPE_SECRET_KEY: "sk_test_c1",
+          STRIPE_WEBHOOK_SECRET: whSecret,
+          GIFT_CARD_LEDGER: {
+            idFromName: (n) => n,
+            get: () => ({ fetch: async () => new Response("{}") })
+          },
+          STATE_DB: dbC1
+        },
+        { waitUntil: () => {} }
+      );
+      eq(
+        res.status,
+        500,
+        "C1: deactivatePromotionCode returning false triggers 500 for Stripe retry"
+      );
+    } finally {
+      global.fetch = origFetch;
+    }
+  }
+
+  // H2: calculateExpressTax shrinking-denominator discount pro-rating [$30, $30, $5] - $50 = $15
+  {
+    const workerMod = await import("../workers/checkout.js");
+    const taxCatalog = {
+      products: [
+        { id: "item-a", name: "Item A", price: 30.0, category: "salves" },
+        { id: "item-b", name: "Item B", price: 30.0, category: "salves" },
+        { id: "item-c", name: "Item C", price: 5.0, category: "salves" },
+        { id: "yallternative-gift-card", name: "Gift Card", price: 10.0, category: "gift-cards" }
+      ],
+      bundles: [],
+      shop: { ...mockCatalog.shop, freeShippingThreshold: 0 }
+    };
+    const origFetch = global.fetch;
+    let capturedTaxBody = null;
+    global.fetch = async (url, opts) => {
+      const u = String(url);
+      if (u.endsWith("/assets/data/products.json")) {
+        return { ok: true, status: 200, json: async () => taxCatalog };
+      }
+      if (u.endsWith("/assets/data/content.json")) {
+        return { ok: true, status: 200, json: async () => ({ site: { enablePromoCodes: true } }) };
+      }
+      if (u.includes("/promotion_codes?code=FIFTYOFF")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ data: [mockPromo("FIFTYOFF", { amountCents: 5000 })] })
+        };
+      }
+      if (u.includes("/tax/calculations")) {
+        capturedTaxBody = opts && opts.body ? new URLSearchParams(opts.body.toString()) : null;
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ id: "taxcalc_h2", tax_amount_exclusive: 105 })
+        };
+      }
+      if (u.includes("/payment_intents")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ id: "pi_h2_tax", client_secret: "pi_h2_tax_secret" })
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    };
+    try {
+      const res = await workerMod.default.fetch(
+        new Request("https://yallternativeliving.com/api/express-checkout", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: "https://yallternativeliving.com"
+          },
+          body: JSON.stringify({
+            items: [
+              { id: "item-a", qty: 1 },
+              { id: "item-b", qty: 1 },
+              { id: "item-c", qty: 1 }
+            ],
+            discount_code: "FIFTYOFF",
+            shippingAddress: {
+              country: "US",
+              state: "SC",
+              postal_code: "29356",
+              city: "Landrum",
+              line1: "100 Main St"
+            }
+          })
+        }),
+        {
+          SITE_ORIGIN: "https://yallternativeliving.com",
+          STRIPE_SECRET_KEY: "sk_test_h2",
+          STRIPE_TAX_ENABLED: "true"
+        },
+        { waitUntil: () => {} }
+      );
+      eq(res.status, 200, "H2: express checkout with tax + $50 discount succeeds");
+      assert(capturedTaxBody, "H2: captured /tax/calculations payload");
+      if (capturedTaxBody) {
+        const lineAmounts = [0, 1, 2].map((i) =>
+          Number(capturedTaxBody.get(`line_items[${i}][amount]`))
+        );
+        eq(
+          lineAmounts.reduce((a, b) => a + b, 0),
+          1500,
+          "H2: sum(netAmount) equals exact $15.00 (6500 - 5000)"
+        );
+        assert(
+          lineAmounts.every((n) => n >= 0),
+          "H2: no negative taxable line amount"
+        );
+      }
+    } finally {
+      global.fetch = origFetch;
+    }
+  }
+
+  // H3: recovered full-price session webhook ignores cloned promo/gift-card metadata
+  {
+    const { extractSessionPromoIds } = await import("../workers/routes/stripe.js");
+    const recoveredSession = {
+      id: "cs_recovered_full_price",
+      recovered_from: "cs_original_expired",
+      payment_status: "paid",
+      amount_total: 2000,
+      amount_subtotal: 2000,
+      total_details: { amount_discount: 0, amount_shipping: 0, amount_tax: 0 },
+      customer_details: { email: "recovered@example.com" },
+      metadata: {
+        promo_id: "promo_CLONED",
+        discount_code: "CLONED10",
+        promo_discount_cents: "500",
+        gift_card_amount_applied_cents: "1000",
+        gift_card_redemptions: JSON.stringify([
+          { c: "YALL-AAAA-BBBB-CCCC", a: 1000, g: 1000, s: 0 }
+        ])
+      }
+    };
+    eq(
+      extractSessionPromoIds(recoveredSession),
+      [],
+      "H3: extractSessionPromoIds ignores cloned metadata.promo_id on recovered session"
+    );
+  }
+
+  // H5: Express attendee save + duplicate workshop seat aggregation & 20-seat cap + save-failure unwind
+  {
+    const { DatabaseSync } = require("node:sqlite");
+    const { makeD1 } = require("./lib/d1-emulator.js");
+    const workerMod = await import("../workers/checkout.js");
+    const dbH5 = makeD1(new DatabaseSync(":memory:"));
+    const { applyMigrations: applyMigH5 } = await import("../workers/migrations-runner.js");
+    const { getAttendeesForSession } = await import("../workers/state/workshop-attendees.js");
+    await applyMigH5(dbH5);
+    const wsCatalog = {
+      products: [],
+      bundles: [],
+      shop: mockCatalog.shop
+    };
+    const wsEvents = {
+      upcoming: [],
+      workshops: [
+        {
+          id: "ws-herbal",
+          name: "Herbal Class",
+          date: "2027-08-15",
+          price: 40,
+          spots: 25
+        }
+      ]
+    };
+    const origFetch = global.fetch;
+    global.fetch = async (url, opts) => {
+      const u = String(url);
+      if (u.endsWith("/assets/data/products.json")) {
+        return { ok: true, status: 200, json: async () => wsCatalog };
+      }
+      if (u.endsWith("/assets/data/events.json")) {
+        return { ok: true, status: 200, json: async () => wsEvents };
+      }
+      if (u.endsWith("/assets/data/content.json")) {
+        return { ok: true, status: 200, json: async () => ({ site: { enablePromoCodes: true } }) };
+      }
+      if (
+        u.includes("/payment_intents") &&
+        opts &&
+        opts.method === "POST" &&
+        !u.includes("/cancel")
+      ) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ id: "pi_h5_ws", client_secret: "pi_h5_ws_secret" })
+        };
+      }
+      return { ok: true, status: 200, json: async () => ({ status: "canceled" }) };
+    };
+    try {
+      // Duplicate lines summing to 2 seats -> continuous seatIndex 0, 1
+      const okRes = await workerMod.default.fetch(
+        new Request("https://yallternativeliving.com/api/express-checkout", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: "https://yallternativeliving.com"
+          },
+          body: JSON.stringify({
+            items: [
+              {
+                id: "ticket-ws-herbal",
+                qty: 1,
+                attendees: [{ useBuyer: true, allergies: "Mint" }]
+              },
+              {
+                id: "ticket-ws-herbal",
+                qty: 1,
+                attendees: [{ useBuyer: false, name: "Alex Guest", allergies: "Lavender" }]
+              }
+            ]
+          })
+        }),
+        {
+          SITE_ORIGIN: "https://yallternativeliving.com",
+          STRIPE_SECRET_KEY: "sk_test_h5",
+          STATE_DB: dbH5
+        },
+        { waitUntil: () => {} }
+      );
+      eq(okRes.status, 200, "H5: express workshop checkout succeeds");
+      const savedRows = await getAttendeesForSession(dbH5, "pi_h5_ws", { includePending: true });
+      eq(savedRows.length, 2, "H5: express checkout saves both pending attendee rows");
+      if (savedRows.length >= 2) {
+        eq(savedRows[0].seat_index, 0, "H5: first line seat_index is 0");
+        eq(savedRows[1].seat_index, 1, "H5: duplicate workshop line continues at seat_index 1");
+        eq(savedRows[1].allergy_notes, "Lavender", "H5: second line allergy note preserved");
+      }
+
+      // Duplicate lines summing to 21 seats (> 20 cap) -> rejected 400 too_many_attendees
+      const overCapRes = await workerMod.default.fetch(
+        new Request("https://yallternativeliving.com/api/express-checkout", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: "https://yallternativeliving.com"
+          },
+          body: JSON.stringify({
+            items: [
+              { id: "ticket-ws-herbal", qty: 15 },
+              { id: "ticket-ws-herbal", qty: 6 }
+            ]
+          })
+        }),
+        {
+          SITE_ORIGIN: "https://yallternativeliving.com",
+          STRIPE_SECRET_KEY: "sk_test_h5",
+          STATE_DB: dbH5
+        },
+        { waitUntil: () => {} }
+      );
+      eq(overCapRes.status, 400, "H5: duplicate workshop lines > 20 seats rejected with 400");
+      const overCapData = await overCapRes.json();
+      eq(
+        overCapData.errorCode,
+        "too_many_attendees",
+        "H5: duplicate workshop lines > 20 seats returns too_many_attendees"
+      );
+
+      // Save-failure unwind on handleCheckout expires Stripe session
+      let expiredUrl = "";
+      global.fetch = async (url, opts) => {
+        const u = String(url);
+        if (u.endsWith("/assets/data/products.json")) {
+          return { ok: true, status: 200, json: async () => wsCatalog };
+        }
+        if (u.endsWith("/assets/data/events.json")) {
+          return { ok: true, status: 200, json: async () => wsEvents };
+        }
+        if (u.endsWith("/assets/data/content.json")) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ site: { enablePromoCodes: true } })
+          };
+        }
+        if (u.includes("/checkout/sessions") && u.includes("/expire")) {
+          expiredUrl = u;
+          return { ok: true, status: 200, json: async () => ({ status: "expired" }) };
+        }
+        if (u.includes("/checkout/sessions") && opts && opts.method === "POST") {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({ id: "cs_h5_unwind", url: "https://checkout.stripe.com/test" })
+          };
+        }
+        return { ok: true, status: 200, json: async () => ({}) };
+      };
+      let sawAttInsert = false;
+      const failingBatchDb = {
+        prepare(sql) {
+          if (
+            typeof sql === "string" &&
+            sql.includes("INSERT OR REPLACE INTO workshop_attendees")
+          ) {
+            sawAttInsert = true;
+          }
+          return dbH5.prepare(sql);
+        },
+        async batch(stmts) {
+          if (sawAttInsert) {
+            sawAttInsert = false;
+            throw new Error("simulated attendee batch failure");
+          }
+          return dbH5.batch(stmts);
+        }
+      };
+      const unwindRes = await workerMod.default.fetch(
+        new Request("https://yallternativeliving.com/api/checkout", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Origin: "https://yallternativeliving.com"
+          },
+          body: JSON.stringify({
+            items: [{ id: "ticket-ws-herbal", qty: 1, attendees: [{ useBuyer: true }] }]
+          })
+        }),
+        {
+          SITE_ORIGIN: "https://yallternativeliving.com",
+          STRIPE_SECRET_KEY: "sk_test_h5",
+          STATE_DB: failingBatchDb
+        },
+        { waitUntil: () => {} }
+      );
+      eq(unwindRes.status, 400, "H5: savePendingAttendees failure returns 400 checkout_failed");
+      assert(
+        expiredUrl.includes("cs_h5_unwind/expire"),
+        "H5: savePendingAttendees failure unwinds/expires the created Stripe session"
+      );
+    } finally {
+      global.fetch = origFetch;
     }
   }
 

@@ -1061,6 +1061,14 @@
       "note": "the Worker's 5-a-minute limiter on /api/promo-preview (and the gift-card lookup's, which sends the same sentence)"
     },
     {
+      "key": "cart.attendeesLoadFailed",
+      "text": "Could not load attendee details. Please try again.",
+      "source": "assets/js/cart.js",
+      "verify": [
+        "Could not load attendee details. Please try again."
+      ]
+    },
+    {
       "key": "cart.promoUnavailable",
       "text": "Codes can't be checked right now. Try again in a moment.",
       "source": "assets/js/cart.js",

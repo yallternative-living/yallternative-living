@@ -37,7 +37,9 @@
   var promoCodePromptFor = (s) =>
     (isStr(s?.promoCodePrompt) ? s.promoCodePrompt.trim() : "") || "Add promo code";
 
-  var renderGiftOptionRow = (...a) => cartMilestones()?.renderGiftOptionRow?.(...a) ?? "";
+  var renderGiftOptionRow = (...a) =>
+    cartMilestones()?.renderGiftOptionRow?.(...a) ??
+    `<label class="yl-gift-opt" for="${a[0]}"><input type="checkbox" id="${a[0]}" name="${a[1]}"${a[2] ? " checked" : ""}><span>${a[5] ? `<span><b>${a[3]}</b><em>${a[5]}</em></span>` : `<b>${a[3]}</b>`}${a[4] ? `<small>${a[4]}</small>` : ""}</span></label>`;
 
   var giftRecipientHtml = (email, key, idx, lbl, err) => {
     var v = String(email || "").trim(),
@@ -1170,7 +1172,7 @@
         state.isPickup
       );
       var shipHTML = "";
-      if (milestoneStatus.message && hasPhysical) {
+      if (milestoneStatus?.message && hasPhysical) {
         var pinsHTML = "";
         if (milestoneStatus.milestones && milestoneStatus.maxThreshold > 0) {
           pinsHTML = milestoneStatus.milestones
@@ -1447,11 +1449,11 @@
           /* Name the NEXT perk, whatever it is: once the $40 tier is reached
            this line kept saying "for FREE SHIPPING!" while the meter beside
            it was already counting toward the free pocket salve. */
-          var nextPerk = milestoneStatus.nextMilestone?.reward
+          var nextPerk = milestoneStatus?.nextMilestone?.reward
             ? milestoneStatus.nextMilestone.reward
             : tr("cart.freeShippingLower", "free shipping");
           var shipExtra =
-            milestoneStatus.remaining > 0 && !state.isPickup && milestoneStatus.maxThreshold > 0
+            milestoneStatus?.remaining > 0 && !state.isPickup && milestoneStatus?.maxThreshold > 0
               ? " · " +
                 tr(
                   "tpl.mixMatchNext",
@@ -1631,6 +1633,11 @@
         }
         if (lvCtx && root.YL_LOYALTY_DRAWER) {
           loyaltyHTML = root.YL_LOYALTY_DRAWER.renderHTML(lvCtx) || "";
+          if (loyaltyHTML && state.loyaltyLoadError)
+            loyaltyHTML = loyaltyHTML.replace(
+              /<\/div>$/,
+              `<p class="yl-cart-lv-err" role="alert">${escapeHtml(state.loyaltyLoadError)}</p></div>`
+            );
         } else if (lvCtx && !state.loyaltyLoading) {
           state.loyaltyLoading = true;
           ctx.loadModule("loyalty-drawer", "YL_LOYALTY_DRAWER").then(

@@ -102,9 +102,13 @@
     ctx.rememberCheckoutSession?.(data);
     if (blocked) return;
     var cs = data?.clientSecret || data?.client_secret;
-    if (pk && cs) return openEmbeddedCheckout(cs, data.url || "", ctx).then((r) => (onDone(r), r));
+    if (pk && cs) {
+      ctx.stripStoredAttendees?.();
+      return openEmbeddedCheckout(cs, data.url || "", ctx).then((r) => (onDone(r), r));
+    }
     if (data?.url)
       return (
+        ctx.stripStoredAttendees?.(),
         onDone({ mode: "hosted" }),
         (window.location = data.url),
         { mode: "hosted", url: data.url }
@@ -203,7 +207,10 @@
         ? /^(?:expired|unknown|disabled|malformed)$/.test(String(data.promo.reason))
         : ctx.isFatalPromoReason(data.promo.reason);
       err.dp = s !== 0 && s < 500 && fatalPromo;
-      err.shopperMessage = ctx.promoCopy(data.promo.reason, data.promo);
+      err.shopperMessage = ctx.promoCopy(data.promo.reason, {
+        ...data.promo,
+        error: data.promo.error || data.error
+      });
     }
     if (s === 400) {
       if (isArr(data?.unavailable) && data.unavailable.length) err.unavailable = data.unavailable;

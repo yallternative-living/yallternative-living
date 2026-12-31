@@ -447,8 +447,13 @@ async function run() {
     eq(r.sessionParams.get("allow_promotion_codes"), null, "...and no code box on Stripe's page");
     eq(
       r.sessionParams.get("after_expiration[recovery][allow_promotion_codes]"),
-      "true",
-      "...the recovery session still takes a code (it never carries this one)"
+      null,
+      "...and recovery sessions never enable unguarded hosted promo codes"
+    );
+    eq(
+      r.sessionParams.get("after_expiration[recovery][enabled]"),
+      null,
+      "...and hosted recovery is disabled when a promo is attached"
     );
     eq(r.sessionParams.get("metadata[discount_code]"), "WELCOME10", "...metadata keeps the code");
     eq(
@@ -526,7 +531,7 @@ async function run() {
   {
     const r = await executeCheckout({ items: CART }, { promoCodes: codes });
     eq(r.sessionParams.get("discounts[0][promotion_code]"), null, "no code: no discount");
-    eq(r.sessionParams.get("allow_promotion_codes"), "true", "no code: Stripe's box stays on");
+    eq(r.sessionParams.get("allow_promotion_codes"), null, "no code: Stripe's box stays off");
     eq(r.data.promo, undefined, "no code: nothing to report");
   }
   {
@@ -872,7 +877,9 @@ async function run() {
           "preview on cold unmigrated empty D1: runtime ensureSchema does not execute DDL"
         );
         assert(
-          warnings.some((w) => w.includes("wrangler d1 execute") && w.includes("schema_version=")),
+          warnings.some(
+            (w) => w.includes("wrangler d1 execute") && w.includes("workers/migrations/")
+          ),
           "preview on cold unmigrated empty D1: logs actionable migration warning"
         );
       } finally {

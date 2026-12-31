@@ -1289,7 +1289,8 @@ async function testMigrations() {
   assert(
     emptyErr &&
       emptyErr.code === "D1_SCHEMA_BEHIND" &&
-      emptyErr.message.includes(`schema_version=${SCHEMA_VERSION}`) &&
+      emptyErr.message.includes("workers/migrations/") &&
+      !emptyErr.message.includes("workers/schema.sql") &&
       /wrangler d1 execute/i.test(emptyErr.message),
     "ensureSchema throws actionable D1_SCHEMA_BEHIND error on empty DB"
   );
@@ -1318,7 +1319,8 @@ async function testMigrations() {
     outdatedErr &&
       outdatedErr.code === "D1_SCHEMA_BEHIND" &&
       outdatedErr.message.includes(`v${SCHEMA_VERSION - 1}`) &&
-      outdatedErr.message.includes(`schema_version=${SCHEMA_VERSION}`) &&
+      outdatedErr.message.includes("workers/migrations/") &&
+      !outdatedErr.message.includes("workers/schema.sql") &&
       /wrangler d1 execute/i.test(outdatedErr.message),
     "ensureSchema throws actionable D1_SCHEMA_BEHIND error on outdated DB"
   );
@@ -2103,6 +2105,134 @@ async function testMigrations() {
     piGcShip.amountTotalCents,
     "pi_* accounting invariant holds when gift card covers shipping"
   );
+
+  // H3: recovered full-price session ignores cloned promo/gift-card metadata
+  const recoveredTotals = extractOrderTotals({
+    id: "cs_recovered_totals",
+    recovered_from: "cs_old_expired",
+    amount_total: 2000,
+    amount_subtotal: 2000,
+    total_details: { amount_discount: 0, amount_shipping: 0, amount_tax: 0 },
+    metadata: {
+      discount_code: "CLONED10",
+      promo_discount_cents: "500",
+      gift_card_amount_applied_cents: "1000",
+      gift_card_shipping_applied_cents: "600",
+      gift_card_redemptions: JSON.stringify([{ c: "YALL-AAAA-BBBB-CCCC", a: 1000, g: 400, s: 600 }])
+    }
+  });
+  eq(
+    recoveredTotals,
+    {
+      amountSubtotalCents: 2000,
+      amountDiscountCents: 0,
+      discountCode: null,
+      giftCardAppliedCents: 0,
+      amountShippingCents: 0,
+      amountTaxCents: 0,
+      amountTotalCents: 2000
+    },
+    "H3: extractOrderTotals ignores cloned promo/GC metadata on recovered sessions"
+  );
+
+  // H3: explicit metadata promo/GC goods discounts are capped by Stripe amount_discount
+  const cappedTotals = extractOrderTotals({
+    id: "cs_capped_totals",
+    amount_total: 1800,
+    amount_subtotal: 2000,
+    total_details: { amount_discount: 200, amount_shipping: 0, amount_tax: 0 },
+    metadata: {
+      promo_discount_cents: "500",
+      gift_card_amount_applied_cents: "1000"
+    }
+  });
+  eq(cappedTotals.amountDiscountCents, 200, "H3: explicit promo capped at Stripe amount_discount");
+  eq(cappedTotals.giftCardAppliedCents, 200, "H3: GC goods share capped at Stripe amount_discount");
+
+  // M2: /api/order-summary normalizes cs_* and pi_* consistently ($20 goods + $10 ship - $5 promo - $25 GC = $0)
+  {
+    const { handleOrderSummary } = await import("../workers/routes/order-summary.js");
+    const origFetchSum = global.fetch;
+    try {
+      const envSum = {
+        SITE_ORIGIN: "https://yallternativeliving.com",
+        STRIPE_SECRET_KEY: "sk_test_m2"
+      };
+      // cs_* case
+      global.fetch = async () =>
+        new Response(
+          JSON.stringify({
+            id: "cs_test_m2GcShip01",
+            status: "complete",
+            payment_status: "paid",
+            amount_subtotal: 2000,
+            amount_total: 0,
+            currency: "usd",
+            created: 1700000000,
+            total_details: { amount_discount: 2000, amount_shipping: 0, amount_tax: 0 },
+            metadata: {
+              promo_discount_cents: "500",
+              gift_card_amount_applied_cents: "2500",
+              gift_card_shipping_applied_cents: "1000"
+            }
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      const csRes = await handleOrderSummary(
+        new Request("https://yallternativeliving.com/api/order-summary", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionId: "cs_test_m2GcShip01" })
+        }),
+        envSum,
+        "https://yallternativeliving.com"
+      );
+      const csData = await csRes.json();
+      eq(csData.amountSubtotalCents, 2000, "M2 cs_*: subtotal is $20");
+      eq(csData.amountDiscountCents, 3000, "M2 cs_*: combined discount is $30 ($5 promo + $25 GC)");
+      eq(csData.giftCardAppliedCents, 2500, "M2 cs_*: gift card applied is full $25");
+      eq(csData.amountTotalCents, 0, "M2 cs_*: total is $0");
+
+      // pi_* case
+      global.fetch = async () =>
+        new Response(
+          JSON.stringify({
+            id: "pi_testM2GcShip",
+            status: "succeeded",
+            amount: 0,
+            amount_received: 0,
+            currency: "usd",
+            created: 1700000000,
+            metadata: {
+              yl_checkout_flow: "express",
+              yl_subtotal_cents: "2000",
+              yl_shipping_cents: "0",
+              promo_discount_cents: "500",
+              gift_card_redemptions: JSON.stringify([
+                { c: "YALL-AAAA-BBBB-CCCC", a: 2500, g: 1500, s: 1000 }
+              ])
+            }
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      const piRes = await handleOrderSummary(
+        new Request("https://yallternativeliving.com/api/order-summary", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ sessionId: "pi_testM2GcShip" })
+        }),
+        envSum,
+        "https://yallternativeliving.com"
+      );
+      const piData = await piRes.json();
+      eq(piData.amountSubtotalCents, 2000, "M2 pi_*: subtotal is $20");
+      eq(piData.amountDiscountCents, 3000, "M2 pi_*: combined discount is $30 ($5 promo + $25 GC)");
+      eq(piData.giftCardAppliedCents, 2500, "M2 pi_*: gift card applied is full $25");
+      eq(piData.amountTotalCents, 0, "M2 pi_*: total is $0");
+    } finally {
+      global.fetch = origFetchSum;
+    }
+  }
 
   // Stacked marketing + 2 loyalty reward codes merged cleanly (widened to 180 chars)
   const stackedTotals = extractOrderTotals({

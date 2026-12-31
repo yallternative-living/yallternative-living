@@ -823,7 +823,7 @@ async function testWorkerModules() {
   // https://docs.stripe.com/tax/calculating -- "Stripe Tax calculates tax
   // after applying discounts"), so this combination is well-defined; see
   // docs/DEVELOPMENT.md section 18 for what that means for gift cards.
-  eq(p.get("allow_promotion_codes"), "true", "tax on: promotion codes still allowed");
+  eq(p.get("allow_promotion_codes"), null, "tax on: hosted promotion codes stay disabled");
 
   /* ==========================================================
      6b. Free-shipping threshold follows the CMS, not a constant

@@ -830,6 +830,61 @@ async function run() {
     assert.strictEqual(row.allergy_notes, "");
   });
 
+  await test("extendPendingAttendees extends ACH holds for 14 days and survives 35m sweep", async () => {
+    const env = await makeEnv();
+    const now = Date.UTC(2027, 7, 1, 12, 0, 0);
+    const ASYNC_PAYMENT_HOLD_MS = 14 * 24 * 60 * 60 * 1000;
+    await attState.savePendingAttendees(
+      env.STATE_DB,
+      "cs_ach_ws_1",
+      [
+        {
+          workshopId: WORKSHOP_ID,
+          seatIndex: 0,
+          useBuyer: true,
+          attendeeName: "",
+          attendeeEmail: "",
+          allergyNotes: "Pine",
+          workshopDate: "2027-09-01"
+        }
+      ],
+      now
+    );
+    const ext = await attState.extendPendingAttendees(
+      env.STATE_DB,
+      "cs_ach_ws_1",
+      ASYNC_PAYMENT_HOLD_MS,
+      now
+    );
+    assert.strictEqual(ext.extended, 1);
+
+    // 2 hours later (past 35m PENDING_ATTENDEE_TTL_MS): still protected!
+    const twoHoursLater = now + 2 * 60 * 60 * 1000;
+    const sweep1 = await attState.sweepExpiredPendingAttendees(
+      env.STATE_DB,
+      attState.PENDING_ATTENDEE_TTL_MS,
+      twoHoursLater
+    );
+    assert.strictEqual(sweep1.swept, 0);
+    assert.strictEqual(
+      (
+        await attState.getAttendeesForSession(env.STATE_DB, "cs_ach_ws_1", {
+          includePending: true
+        })
+      ).length,
+      1
+    );
+
+    // 14 days + 1 hour later: swept cleanly!
+    const after14Days = now + ASYNC_PAYMENT_HOLD_MS + 60 * 60 * 1000;
+    const sweep2 = await attState.sweepExpiredPendingAttendees(
+      env.STATE_DB,
+      attState.PENDING_ATTENDEE_TTL_MS,
+      after14Days
+    );
+    assert.strictEqual(sweep2.swept, 1);
+  });
+
   console.log(`\nworker-workshop-attendees.test.js: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
 }

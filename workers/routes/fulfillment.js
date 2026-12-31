@@ -662,6 +662,7 @@ export async function handleUnfulfilledOrders(request, env, origin) {
 
   const res = await env.STATE_DB.prepare(
     "SELECT session_id, payment_intent, email_hash, created, amount_total, currency, status, " +
+      "delivery, is_gift_order, hide_prices, " +
       "line_items_json, tracking_url, order_note, updated_at FROM orders " +
       whereClause +
       " ORDER BY created DESC LIMIT ?"

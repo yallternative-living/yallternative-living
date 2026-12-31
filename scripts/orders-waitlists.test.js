@@ -385,6 +385,59 @@ function loadSandbox(options = {}) {
     );
   }
 
+  // 5. H11: catalogProduct reads real { products: [...] } shape for image, category, maxQty, price, variantDelta
+  {
+    const { sandbox } = loadSandbox();
+    sandbox.window.YL_PRODUCTS = {
+      products: [
+        {
+          id: "lavender-salve",
+          name: "Lavender Salve",
+          price: 16,
+          image: "assets/img/lavender-salve.jpg",
+          category: "salves",
+          stock: 4,
+          variants: {
+            options: [{ label: "4 oz", priceDelta: 8 }]
+          }
+        }
+      ]
+    };
+    let addedItem = null;
+    sandbox.YLCart = {
+      addItem: (item) => {
+        addedItem = item;
+      },
+      openDrawer: () => {}
+    };
+    const container = sandbox.document.createElement("div");
+    sandbox.YL_ORDERS_PAGE.renderOrders(container, {
+      orders: [],
+      restockSignups: [
+        {
+          id: "rs_h11",
+          productId: "lavender-salve",
+          variant: "4 oz",
+          name: "Lavender Salve",
+          kind: "product",
+          createdAt: Date.UTC(2026, 11, 24),
+          inStock: true,
+          price: 24,
+          url: "/products/lavender-salve.html"
+        }
+      ]
+    });
+    const addBtn = findOne(container, (n) => hasClass(n, "orders-waitlist-add-btn"));
+    assert(Boolean(addBtn), "H11: Add to cart button rendered for in-stock waitlist item");
+    addBtn.dispatchEvent({ type: "click" });
+    assert(Boolean(addedItem), "H11: clicking Add to cart invokes YLCart.addItem");
+    eq(addedItem.image, "assets/img/lavender-salve.jpg", "H11: preserves catalog image");
+    eq(addedItem.category, "salves", "H11: preserves catalog category");
+    eq(addedItem.maxQty, 4, "H11: preserves catalog maxQty");
+    eq(addedItem.price, 16, "H11: uses catalog base price");
+    eq(addedItem.variantDelta, 8, "H11: uses catalog variantDelta");
+  }
+
   console.log(`\norders-waitlists.test.js: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
 })();

@@ -40,7 +40,7 @@ async function verifySchema(db) {
   const version = row ? Number(row.version) : 0;
   if (version >= SCHEMA_VERSION) return { applied: false, version };
   const err = new Error(
-    `D1 schema v${version} < v${SCHEMA_VERSION}; run npm run deploy:worker (or apply workers/schema.sql and upsert schema_version=${SCHEMA_VERSION} via npx wrangler d1 execute yallternative-state --remote)`
+    `D1 schema v${version} < v${SCHEMA_VERSION}; run the versioned upgrade SQL migration(s) under workers/migrations/ via npx wrangler d1 execute yallternative-state --remote (or npm run deploy:worker) and verify schema_version before deploying`
   );
   err.code = "D1_SCHEMA_BEHIND";
   throw err;

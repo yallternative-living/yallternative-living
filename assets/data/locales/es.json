@@ -654,6 +654,7 @@
     "cart.allergenSls": "Contiene SLS",
     "cart.allergenTreeNuts": "Contiene frutos secos (aceite de almendra)",
     "cart.apply": "Aplicar",
+    "cart.attendeesLoadFailed": "No se pudieron cargar los datos de los asistentes. Inténtalo de nuevo.",
     "cart.both": "ambos",
     "cart.catSalve": "ungüento",
     "cart.catSoak": "sal de baño",

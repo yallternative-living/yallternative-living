@@ -59,7 +59,13 @@
       stockCap = (p, lbl) => (sh.sizeStockLeft ? sh.sizeStockLeft(p, lbl) : p?.stock),
       tpl = sh.i18nTplAttr || (() => ""),
       tr = sh.i18nTr || ((k, v, fb) => fb),
-      ss = root?.sessionStorage,
+      ss = (() => {
+        try {
+          return root?.sessionStorage;
+        } catch {
+          return null;
+        }
+      })(),
       hrefOf = (p) => esc(rootAbsLink("products/" + p.id + ".html")),
       imgOf = (p) => esc(rootAbsImage(p.image || ""));
 
