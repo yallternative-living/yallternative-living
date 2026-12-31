@@ -15,6 +15,10 @@
  *  10. Product page controls inside overflow: hidden containers (.pdp-accordion-summary, .pdp-qty-input,
  *      .related-card-link) draw inset :focus-visible rings that stay inside their parent clip box at
  *      desktop (1280x800) and mobile (390x844) viewports.
+ *  11. Mobile navigation drawer semantics, ancestor-aware inert, Tab trap & Spanish label.
+ *  12. Gift card fields (PDP and #giftCardModal) and #global-search-modal .search-variant-chip
+ *      use shared --focus-ring-shadow (>= 3.0:1 contrast in dark & light themes) and non-none
+ *      transparent outline for forced-colors mode.
  */
 
 const path = require("path");
@@ -1133,6 +1137,274 @@ async function run() {
       }
     } finally {
       await mobileCtx.close();
+    }
+
+    /* 12. Shared --focus-ring-shadow contrast & forced-colors outline on gift card fields and search variant chips (WCAG 2.4.7 / 1.4.11) */
+    console.log(
+      "\n[12] Shared focus-ring contrast on gift card fields & search variant chips (dark + light)"
+    );
+    async function measureSharedFocusRing(targetPage, selector) {
+      return targetPage.evaluate(async (sel) => {
+        const el = document.querySelector(sel);
+        if (!el) return { found: false };
+        // Wait a frame so newly-triggered CSS transitions register in getAnimations(), then settle them.
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        await Promise.all(el.getAnimations().map((a) => a.finished.catch(() => {})));
+
+        function parseRgba(str) {
+          if (!str) return null;
+          const m = str.match(
+            /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)(?:[,/\s]+([\d.]+))?\s*\)/i
+          );
+          if (!m) return null;
+          return {
+            r: parseFloat(m[1]),
+            g: parseFloat(m[2]),
+            b: parseFloat(m[3]),
+            a: m[4] === undefined ? 1 : parseFloat(m[4])
+          };
+        }
+
+        function compositeOver(fg, bg) {
+          const a = fg.a;
+          return {
+            r: fg.r * a + bg.r * (1 - a),
+            g: fg.g * a + bg.g * (1 - a),
+            b: fg.b * a + bg.b * (1 - a),
+            a: 1
+          };
+        }
+
+        function luminance(c) {
+          const ch = [c.r, c.g, c.b].map((v) => {
+            const s = v / 255;
+            return s <= 0.04045 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+          });
+          return 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
+        }
+
+        function contrastRatio(c1, c2) {
+          const l1 = luminance(c1);
+          const l2 = luminance(c2);
+          return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+        }
+
+        function findSurfaceBg(node) {
+          let cur = node.parentElement;
+          while (cur) {
+            const bg = parseRgba(getComputedStyle(cur).backgroundColor);
+            if (bg && bg.a >= 0.95) return bg;
+            cur = cur.parentElement;
+          }
+          return (
+            parseRgba(getComputedStyle(document.body).backgroundColor) || {
+              r: 23,
+              g: 19,
+              b: 15,
+              a: 1
+            }
+          );
+        }
+
+        const style = getComputedStyle(el);
+        const outlineColor = parseRgba(style.outlineColor);
+        const shadowColors = (style.boxShadow || "").match(/rgba?\([^)]+\)/gi) || [];
+        const parsedShadows = shadowColors.map(parseRgba).filter(Boolean);
+        const surfaceBg = findSurfaceBg(el);
+        const outerRingRaw =
+          parsedShadows.length > 0 ? parsedShadows[parsedShadows.length - 1] : null;
+        const outerRing = outerRingRaw ? compositeOver(outerRingRaw, surfaceBg) : null;
+        const ringContrast = outerRing ? contrastRatio(outerRing, surfaceBg) : 0;
+
+        const elBgRaw = parseRgba(style.backgroundColor);
+        const elBg = elBgRaw ? compositeOver(elBgRaw, surfaceBg) : surfaceBg;
+        const elFgRaw = parseRgba(style.color);
+        const elFg = elFgRaw ? compositeOver(elFgRaw, elBg) : null;
+        const textContrast = elFg ? contrastRatio(elFg, elBg) : 0;
+
+        return {
+          found: true,
+          isActive: document.activeElement === el,
+          focusVisible: el.matches(":focus-visible"),
+          outlineStyle: style.outlineStyle,
+          outlineWidth: parseFloat(style.outlineWidth) || 0,
+          outlineTransparent: !!(outlineColor && outlineColor.a === 0),
+          shadowCount: parsedShadows.length,
+          boxShadow: style.boxShadow,
+          ringContrast: Number(ringContrast.toFixed(2)),
+          textContrast: Number(textContrast.toFixed(2))
+        };
+      }, selector);
+    }
+
+    const focusThemes = ["dark", "light"];
+    const giftFieldSelectors = [
+      "#giftRecipientEmail",
+      "#giftSenderName",
+      "#giftMessage",
+      "#giftDeliverOn"
+    ];
+
+    for (const theme of focusThemes) {
+      const themeCtx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+      const themePage = await themeCtx.newPage();
+      try {
+        await themePage.addInitScript((t) => {
+          localStorage.setItem("yl-theme", t);
+        }, theme);
+
+        // 12a. Gift card PDP fields
+        const giftCardPdpPath = pdpTargets.find((t) => t.path.includes("gift-card")).path;
+        await themePage.goto(`${baseUrl}${giftCardPdpPath}`, {
+          waitUntil: "networkidle"
+        });
+        await themePage.evaluate((t) => {
+          document.documentElement.setAttribute("data-theme", t);
+        }, theme);
+
+        for (const sel of giftFieldSelectors) {
+          await themePage.evaluate((s) => {
+            const el = document.querySelector(s);
+            if (el) {
+              el.scrollIntoView({ block: "center" });
+              el.focus();
+            }
+          }, sel);
+          await themePage.keyboard.press("Shift+Tab");
+          await themePage.keyboard.press("Tab");
+
+          const ring = await measureSharedFocusRing(themePage, sel);
+          check(
+            `Gift card PDP (${theme}): ${sel} uses transparent outline & >= 3.0:1 focus ring`,
+            ring.found &&
+              ring.isActive &&
+              ring.focusVisible &&
+              ring.outlineStyle !== "none" &&
+              ring.outlineWidth >= 2 &&
+              ring.outlineTransparent &&
+              ring.shadowCount >= 2 &&
+              ring.ringContrast >= 3.0,
+            JSON.stringify(ring)
+          );
+          if (process.env.CAPTURE_A11Y_SCREENSHOTS === "1" && sel === "#giftRecipientEmail") {
+            await themePage.screenshot({ path: `/tmp/a11y-gift-pdp-focus-${theme}.png` });
+          }
+        }
+
+        // 12b. Shop #giftCardModal fields
+        await themePage.goto(`${baseUrl}/shop.html#gift-cards`, { waitUntil: "networkidle" });
+        await themePage.evaluate((t) => {
+          document.documentElement.setAttribute("data-theme", t);
+        }, theme);
+        await themePage.waitForSelector("#giftCardModal[open]");
+        await themePage.waitForSelector("#giftCardModal #giftRecipientEmail", {
+          state: "visible"
+        });
+
+        for (const sel of giftFieldSelectors) {
+          const modalSel = `#giftCardModal ${sel}`;
+          await themePage.evaluate((s) => {
+            const el = document.querySelector(s);
+            if (el) {
+              el.scrollIntoView({ block: "center" });
+              el.focus();
+            }
+          }, modalSel);
+          await themePage.keyboard.press("Shift+Tab");
+          await themePage.keyboard.press("Tab");
+
+          const ring = await measureSharedFocusRing(themePage, modalSel);
+          check(
+            `#giftCardModal (${theme}): ${sel} uses transparent outline & >= 3.0:1 focus ring`,
+            ring.found &&
+              ring.isActive &&
+              ring.focusVisible &&
+              ring.outlineStyle !== "none" &&
+              ring.outlineWidth >= 2 &&
+              ring.outlineTransparent &&
+              ring.shadowCount >= 2 &&
+              ring.ringContrast >= 3.0,
+            JSON.stringify(ring)
+          );
+          if (process.env.CAPTURE_A11Y_SCREENSHOTS === "1" && sel === "#giftRecipientEmail") {
+            await themePage.screenshot({ path: `/tmp/a11y-gift-modal-focus-${theme}.png` });
+          }
+        }
+        await themePage.keyboard.press("Escape");
+        await themePage.waitForFunction(() => !document.querySelector("#giftCardModal[open]"));
+
+        // 12c. #global-search-modal .search-variant-chip (unselected and aria-checked="true")
+        await themePage.keyboard.press(`${modifier}+k`);
+        await themePage.waitForSelector("#global-search-modal[open]");
+        await themePage.fill("#globalSearchInput", "salve");
+        await themePage.waitForSelector("#global-search-modal .search-variant-trigger", {
+          state: "visible"
+        });
+        await themePage.click("#global-search-modal .search-variant-trigger");
+        await themePage.waitForSelector(
+          "#global-search-modal .search-variant-chip:not([disabled]):not(.is-sold-out)",
+          { state: "visible" }
+        );
+
+        const chipSel =
+          "#global-search-modal .search-variant-chip:not([disabled]):not(.is-sold-out)";
+        // Trigger keyboard focus-visible on the first enabled variant chip
+        await themePage.evaluate((s) => {
+          const chip = document.querySelector(s);
+          if (chip) {
+            chip.setAttribute("tabindex", "0");
+            chip.focus();
+          }
+        }, chipSel);
+        await themePage.keyboard.press("Shift+Tab");
+        await themePage.keyboard.press("Tab");
+        await themePage.evaluate((s) => {
+          const chip = document.querySelector(s);
+          if (chip && document.activeElement !== chip) chip.focus();
+        }, chipSel);
+        // ArrowRight/ArrowLeft keeps keyboard modality active inside the radiogroup
+        await themePage.keyboard.press("ArrowRight");
+        await themePage.keyboard.press("ArrowLeft");
+
+        const unselectedChipRing = await measureSharedFocusRing(themePage, chipSel);
+        check(
+          `#global-search-modal (${theme}): unselected .search-variant-chip uses transparent outline & >= 3.0:1 focus ring`,
+          unselectedChipRing.found &&
+            unselectedChipRing.isActive &&
+            unselectedChipRing.focusVisible &&
+            unselectedChipRing.outlineStyle !== "none" &&
+            unselectedChipRing.outlineWidth >= 2 &&
+            unselectedChipRing.outlineTransparent &&
+            unselectedChipRing.shadowCount >= 2 &&
+            unselectedChipRing.ringContrast >= 3.0,
+          JSON.stringify(unselectedChipRing)
+        );
+        if (process.env.CAPTURE_A11Y_SCREENSHOTS === "1") {
+          await themePage.screenshot({ path: `/tmp/a11y-search-variant-chip-${theme}.png` });
+        }
+
+        // Verify aria-checked="true" selected chip preserves high-contrast --ink on --whiskey + focus ring
+        await themePage.evaluate((s) => {
+          const chip = document.querySelector(s);
+          if (chip) chip.setAttribute("aria-checked", "true");
+        }, chipSel);
+        const selectedChipRing = await measureSharedFocusRing(themePage, chipSel);
+        check(
+          `#global-search-modal (${theme}): focused selected .search-variant-chip[aria-checked="true"] preserves >= 4.5:1 text & >= 3.0:1 focus ring`,
+          selectedChipRing.found &&
+            selectedChipRing.isActive &&
+            selectedChipRing.focusVisible &&
+            selectedChipRing.outlineStyle !== "none" &&
+            selectedChipRing.outlineWidth >= 2 &&
+            selectedChipRing.outlineTransparent &&
+            selectedChipRing.shadowCount >= 2 &&
+            selectedChipRing.ringContrast >= 3.0 &&
+            selectedChipRing.textContrast >= 4.5,
+          JSON.stringify(selectedChipRing)
+        );
+      } finally {
+        await themeCtx.close();
+      }
     }
   } finally {
     await browser.close();

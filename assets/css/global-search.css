@@ -572,14 +572,18 @@ dialog.global-search-modal::backdrop {
     box-shadow 0.15s ease;
 }
 
-.search-variant-chip:hover:not([disabled]):not(.is-sold-out),
-.search-variant-chip:focus-visible:not([disabled]):not(.is-sold-out) {
+.search-variant-chip:hover:not([disabled]):not(.is-sold-out):not([aria-checked="true"]),
+.search-variant-chip:focus-visible:not([disabled]):not(.is-sold-out):not([aria-checked="true"]) {
   transform: translateY(-1px);
   border-color: var(--whiskey);
   background: rgba(214, 155, 92, 0.18);
   color: var(--whiskey);
-  box-shadow: 0 0 0 2px rgba(214, 155, 92, 0.35);
-  outline: none;
+}
+
+.search-variant-chip:focus-visible:not([disabled]):not(.is-sold-out) {
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  box-shadow: var(--focus-ring-shadow);
 }
 
 .search-variant-chip[aria-checked="true"] {
