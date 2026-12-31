@@ -18,10 +18,13 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const {
+  EXPECTED_ACCOUNT_ID,
   VERSION_FILE_NAME,
   BUILD_STEPS,
   parseArgs,
   checkCleanTree,
+  loadProjectEnv,
+  verifyCloudflareAccount,
   buildDist,
   verifyLiveDeploy
 } = require("./deploy-site.js");
@@ -297,6 +300,83 @@ function seedPublishDir(outDir) {
           log: () => {}
         }),
       /Live deploy verification failed.*healthOk=false/
+    );
+  });
+
+  await test("loadProjectEnv loads .env.local token, pins EXPECTED_ACCOUNT_ID, and rejects wrong account", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "yl-deploy-env-"));
+    try {
+      fs.writeFileSync(
+        path.join(tmp, ".env.local"),
+        [
+          "# local cloudflare token",
+          'CLOUDFLARE_API_TOKEN="tok_from_env_local"',
+          `CLOUDFLARE_ACCOUNT_ID=${EXPECTED_ACCOUNT_ID}`,
+          "UNRELATED_KEY=ignored"
+        ].join("\n") + "\n",
+        "utf8"
+      );
+
+      const envFromLocal = loadProjectEnv(tmp, {});
+      assert.strictEqual(envFromLocal.CLOUDFLARE_API_TOKEN, "tok_from_env_local");
+      assert.strictEqual(envFromLocal.CLOUDFLARE_ACCOUNT_ID, EXPECTED_ACCOUNT_ID);
+      assert.strictEqual(envFromLocal.UNRELATED_KEY, undefined);
+
+      const envPreserved = loadProjectEnv(tmp, { CLOUDFLARE_API_TOKEN: "tok_from_shell" });
+      assert.strictEqual(envPreserved.CLOUDFLARE_API_TOKEN, "tok_from_shell");
+      assert.strictEqual(envPreserved.CLOUDFLARE_ACCOUNT_ID, EXPECTED_ACCOUNT_ID);
+
+      assert.throws(
+        () => loadProjectEnv(tmp, { CLOUDFLARE_ACCOUNT_ID: "6bb5efe501f77807ab56926e5b7bde27" }),
+        /does not match expected/i
+      );
+
+      fs.writeFileSync(
+        path.join(tmp, ".env.local"),
+        "CLOUDFLARE_ACCOUNT_ID=6bb5efe501f77807ab56926e5b7bde27\n",
+        "utf8"
+      );
+      assert.throws(() => loadProjectEnv(tmp, {}), /does not match expected/i);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  await test("verifyCloudflareAccount accepts pinned account and rejects wrong account or failed whoami", () => {
+    verifyCloudflareAccount(
+      "/repo",
+      () => ({
+        ok: true,
+        status: 0,
+        stdout: `| Y.allternative.living@gmail.com's Account | ${EXPECTED_ACCOUNT_ID} |\n`,
+        stderr: ""
+      }),
+      { CLOUDFLARE_ACCOUNT_ID: EXPECTED_ACCOUNT_ID }
+    );
+
+    assert.throws(
+      () =>
+        verifyCloudflareAccount(
+          "/repo",
+          () => ({
+            ok: true,
+            status: 0,
+            stdout: "| Stevenmglenn0@gmail.com's Account | 6bb5efe501f77807ab56926e5b7bde27 |\n",
+            stderr: ""
+          }),
+          { CLOUDFLARE_ACCOUNT_ID: EXPECTED_ACCOUNT_ID }
+        ),
+      /not authenticated to Y\.allternative\.living@gmail\.com/i
+    );
+
+    assert.throws(
+      () =>
+        verifyCloudflareAccount(
+          "/repo",
+          () => ({ ok: false, status: 1, stdout: "", stderr: "Not logged in" }),
+          { CLOUDFLARE_ACCOUNT_ID: EXPECTED_ACCOUNT_ID }
+        ),
+      /not authenticated to Y\.allternative\.living@gmail\.com/i
     );
   });
 

@@ -34,17 +34,16 @@
   "use strict";
 
   var isFn = (x) => typeof x === "function";
+  var isStr = (x) => typeof x === "string";
+  var isArr = Array.isArray;
+  var byId = (id) => document.getElementById(id);
+  var txt = (s) => document.createTextNode(s);
+  var win = () => (typeof window !== "undefined" ? window : null);
+  var cjsReq = (p) =>
+    typeof module !== "undefined" && module.exports && isFn(require) ? require(p) : null;
 
-  var utils =
-    (typeof window !== "undefined" && window.YL_UTILS) ||
-    (typeof module !== "undefined" && module.exports && typeof require === "function"
-      ? require("./storefront-utils.js")
-      : {});
-  var fulfillment =
-    (typeof window !== "undefined" && window.YL_ORDER_FULFILLMENT) ||
-    (typeof module !== "undefined" && module.exports && typeof require === "function"
-      ? require("./order-fulfillment.js")
-      : {});
+  var utils = win()?.YL_UTILS || cjsReq("./storefront-utils.js") || {};
+  var fulfillment = win()?.YL_ORDER_FULFILLMENT || cjsReq("./order-fulfillment.js") || {};
 
   var LINK_ENDPOINT = "/api/orders/request-link";
   var LIST_ENDPOINT = "/api/orders";
@@ -62,7 +61,7 @@
   var claimSessionToken = "";
 
   function setClaimToken(token) {
-    claimSessionToken = typeof token === "string" ? token : "";
+    claimSessionToken = isStr(token) ? token : "";
   }
 
   /**
@@ -77,22 +76,22 @@
    * @return {string} Translated string or fallback text.
    */
   function tr(key, vars, fallbackEn) {
-    if (typeof vars === "string") {
+    if (isStr(vars)) {
       fallbackEn = vars;
       vars = null;
     }
     if (vars) templates[fallbackEn] = { key: key, vars: vars };
-    var t = typeof window !== "undefined" ? window.YL_T : null;
+    var t = win()?.YL_T;
     /* English is written here, with its plurals; the dictionary's English
        ("Your orders (1)") is only what a translation is made from. */
-    if (typeof t !== "function" || !inSpanish()) return fallbackEn;
+    if (!isFn(t) || !inSpanish()) return fallbackEn;
     var out;
     try {
       out = t(key, vars || {});
-    } catch (e) {
+    } catch {
       return fallbackEn;
     }
-    if (typeof out !== "string" || !out || out === key) return fallbackEn;
+    if (!isStr(out) || !out || out === key) return fallbackEn;
     /* Until the Spanish has loaded, t() answers with the dictionary's English. */
     if (vars) templates[out] = { key: key, vars: vars };
     return out;
@@ -107,14 +106,8 @@
   /** @return {boolean} Whether the shopper reads the site in Spanish. */
   function inSpanish() {
     try {
-      if (
-        typeof window !== "undefined" &&
-        window.YL_TRANSLATOR &&
-        isFn(window.YL_TRANSLATOR.getCurrentLanguage)
-      ) {
-        var live = window.YL_TRANSLATOR.getCurrentLanguage();
-        if (typeof live === "string" && live.toLowerCase() === "es") return true;
-      }
+      var live = win()?.YL_TRANSLATOR?.getCurrentLanguage?.();
+      if (isStr(live) && live.toLowerCase() === "es") return true;
     } catch {
       /* ignore */
     }
@@ -126,13 +119,9 @@
       /* ignore */
     }
     try {
-      if (
-        stored !== "en" &&
-        typeof window !== "undefined" &&
-        window.location &&
-        window.location.search
-      ) {
-        var fromUrl = new URLSearchParams(window.location.search).get("lang");
+      var search = win()?.location?.search;
+      if (stored !== "en" && search) {
+        var fromUrl = new URLSearchParams(search).get("lang");
         if (fromUrl && fromUrl.toLowerCase() === "es") return true;
       }
     } catch {
@@ -212,8 +201,8 @@
     var node = document.createElement(tag);
     if (className) node.className = className;
     if (text != null) node.textContent = text;
-    var tpl = typeof text === "string" ? templates[text] : null;
-    if (tpl && tpl.key && isFn(node.setAttribute)) {
+    var tpl = isStr(text) ? templates[text] : null;
+    if (tpl?.key && isFn(node.setAttribute)) {
       node.setAttribute("data-i18n-tpl", tpl.key);
       node.setAttribute("data-i18n-vars", JSON.stringify(tpl.vars));
     }
@@ -230,7 +219,7 @@
 
   function label(node, text) {
     node.setAttribute("aria-label", text);
-    var tpl = typeof text === "string" ? templates[text] : null;
+    var tpl = isStr(text) ? templates[text] : null;
     if (!tpl || !tpl.key) return;
     node.setAttribute("data-i18n-tpl-aria-label", tpl.key);
     node.setAttribute("data-i18n-vars", JSON.stringify(tpl.vars));
@@ -256,7 +245,7 @@
 
   function catalogProduct(id) {
     var cat = window.YL_PRODUCTS || {};
-    var list = Array.isArray(cat.products) ? cat.products : [];
+    var list = isArr(cat.products) ? cat.products : [];
     for (var i = 0; i < list.length; i++) {
       if (list[i] && list[i].id === id) return list[i];
     }
@@ -267,7 +256,7 @@
     var bare = String(id || "").replace(/^bundle-/, "");
     if (!bare) return null;
     var cat = window.YL_PRODUCTS || {};
-    var list = Array.isArray(cat.bundles) ? cat.bundles : [];
+    var list = isArr(cat.bundles) ? cat.bundles : [];
     for (var i = 0; i < list.length; i++) {
       if (list[i] && list[i].id === bare) return list[i];
     }
@@ -326,17 +315,11 @@
   }
 
   function rebuildBundleCartLine(line, bundle) {
-    if (
-      isUnavailableEntry(bundle) ||
-      !Array.isArray(bundle.productIds) ||
-      !bundle.productIds.length
-    ) {
+    if (isUnavailableEntry(bundle) || !isArr(bundle.productIds) || !bundle.productIds.length) {
       return null;
     }
     var saved =
-      line.bundleVariants &&
-      typeof line.bundleVariants === "object" &&
-      !Array.isArray(line.bundleVariants)
+      line.bundleVariants && typeof line.bundleVariants === "object" && !isArr(line.bundleVariants)
         ? line.bundleVariants
         : {};
     var picked = {};
@@ -350,8 +333,7 @@
       if (isUnavailableEntry(member)) return null;
       if (!firstMember) firstMember = member;
       baseSum += Number(member.originalPrice) || Number(member.price) || 0;
-      var opts =
-        member.variants && Array.isArray(member.variants.options) ? member.variants.options : null;
+      var opts = member.variants && isArr(member.variants.options) ? member.variants.options : null;
       if (opts && opts.length) {
         var opt = matchVariantOption(opts, saved[pid]);
         if (isOptionUnavailable(opt)) return null;
@@ -373,7 +355,7 @@
   }
 
   function rebuildCustomBoxCartLine(line) {
-    var ids = Array.isArray(line.boxProductIds)
+    var ids = isArr(line.boxProductIds)
       ? line.boxProductIds
           .map((id) => {
             return String(id || "").trim();
@@ -392,11 +374,9 @@
       if (seen[ids[s]]) return null;
       seen[ids[s]] = true;
     }
-    var eligible = Array.isArray(cfg.eligibleCategories) ? cfg.eligibleCategories : [];
+    var eligible = isArr(cfg.eligibleCategories) ? cfg.eligibleCategories : [];
     var saved =
-      line.bundleVariants &&
-      typeof line.bundleVariants === "object" &&
-      !Array.isArray(line.bundleVariants)
+      line.bundleVariants && typeof line.bundleVariants === "object" && !isArr(line.bundleVariants)
         ? line.bundleVariants
         : {};
     var picked = {};
@@ -410,8 +390,7 @@
       if (eligible.length && eligible.indexOf(member.category) === -1) return null;
       if (!firstMember) firstMember = member;
       var delta = 0;
-      var opts =
-        member.variants && Array.isArray(member.variants.options) ? member.variants.options : null;
+      var opts = member.variants && isArr(member.variants.options) ? member.variants.options : null;
       if (opts && opts.length) {
         var opt = matchVariantOption(opts, saved[pid]);
         if (!opt && !saved[pid]) {
@@ -503,8 +482,7 @@
         qty: Number(line.quantity) > 0 ? Math.round(Number(line.quantity)) : 1
       };
       if (typeof entry.stock === "number" && entry.stock > 0) cartLine.maxQty = entry.stock;
-      var options =
-        entry.variants && Array.isArray(entry.variants.options) ? entry.variants.options : null;
+      var options = entry.variants && isArr(entry.variants.options) ? entry.variants.options : null;
       if (options && options.length) {
         var wanted = String(line.variant || "").trim();
         var opt = matchVariantOption(options, wanted);
@@ -523,7 +501,7 @@
 
   function appendRebuildShopLink(statusEl) {
     if (!statusEl) return;
-    statusEl.appendChild(document.createTextNode(" "));
+    statusEl.appendChild(txt(" "));
     var link = el("a", "orders-rebuild-link", tr("orders.rebuildInShop", "Rebuild in the shop"));
     link.setAttribute("href", "shop.html");
     statusEl.appendChild(link);
@@ -629,20 +607,15 @@
         clearTimeout(fallbackTimer);
         fallbackTimer = null;
       }
-      if (typeof window !== "undefined" && isFn(window.removeEventListener)) {
-        window.removeEventListener("afterprint", cleanup);
-      }
+      win()?.removeEventListener?.("afterprint", cleanup);
     }
 
-    if (typeof window !== "undefined" && isFn(window.addEventListener)) {
-      window.addEventListener("afterprint", cleanup);
-    }
+    win()?.addEventListener?.("afterprint", cleanup);
     fallbackTimer = setTimeout(cleanup, 1500);
-    if (typeof window !== "undefined" && isFn(window.print)) {
+    if (isFn(win()?.print)) {
       try {
-        window.print();
-      } catch (e) {
-        void e;
+        win().print();
+      } catch {
         cleanup();
       }
     } else {
@@ -688,7 +661,7 @@
     if (head && !head.querySelector(".orders-gift-badge")) {
       var badge = el("span", "orders-gift-badge");
       badge.appendChild(el("span", "gift-status-dot", ""));
-      badge.appendChild(document.createTextNode("Gift Order"));
+      badge.appendChild(txt("Gift Order"));
       head.appendChild(badge);
     }
 
@@ -712,24 +685,24 @@
   }
 
   function matchOrderWorkshops(order) {
-    var data = typeof window !== "undefined" ? window.YL_EVENTS : null;
+    var data = win()?.YL_EVENTS;
     if (!data) return [];
-    var pool = (Array.isArray(data.workshops) ? data.workshops : []).concat(
-      Array.isArray(data.upcoming) ? data.upcoming : [],
-      Array.isArray(data.past) ? data.past : []
+    var pool = (isArr(data.workshops) ? data.workshops : []).concat(
+      isArr(data.upcoming) ? data.upcoming : [],
+      isArr(data.past) ? data.past : []
     );
     if (!pool.length) return [];
     var o = order || {};
     var ids = [];
-    if (Array.isArray(o.workshopIds)) {
+    if (isArr(o.workshopIds)) {
       for (var i = 0; i < o.workshopIds.length; i++) {
         var id = String(o.workshopIds[i] || "").trim();
         if (id && ids.indexOf(id) === -1) ids.push(id);
       }
     }
-    var items = Array.isArray(o.items) ? o.items : [];
+    var items = isArr(o.items) ? o.items : [];
     for (var j = 0; j < items.length; j++) {
-      var pid = items[j] && typeof items[j].productId === "string" ? items[j].productId.trim() : "";
+      var pid = isStr(items[j]?.productId) ? items[j].productId.trim() : "";
       if (pid.indexOf("ticket-") === 0) {
         var wid = pid.slice(7).trim();
         if (wid && ids.indexOf(wid) === -1) ids.push(wid);
@@ -753,8 +726,8 @@
       }
     }
     if (!matched.length && items.length) {
-      var workshopOnlyPool = (Array.isArray(data.workshops) ? data.workshops : []).concat(
-        (Array.isArray(data.past) ? data.past : []).filter((ev) => {
+      var workshopOnlyPool = (isArr(data.workshops) ? data.workshops : []).concat(
+        (isArr(data.past) ? data.past : []).filter((ev) => {
           return ev && ev.kind === "workshop";
         })
       );
@@ -881,9 +854,7 @@
       );
     }
 
-    var fulfillmentMod =
-      (typeof window !== "undefined" && window.YL_ORDER_FULFILLMENT) ||
-      (typeof require === "function" ? require("./order-fulfillment.js") : null);
+    var fulfillmentMod = win()?.YL_ORDER_FULFILLMENT || cjsReq("./order-fulfillment.js");
     var renderedCarrierCard = false;
     if (fulfillmentMod && isFn(fulfillmentMod.renderFulfillment)) {
       card.appendChild(
@@ -902,7 +873,7 @@
     card.appendChild(badgesWrap);
     paintClaimBadges(badgesWrap, order.claims, order.changeRequests);
 
-    var items = Array.isArray(order.items) ? order.items : [];
+    var items = isArr(order.items) ? order.items : [];
     if (items.length) {
       var list = el("ul", "orders-items");
       for (var i = 0; i < items.length; i++) {
@@ -938,7 +909,7 @@
         el("p", "orders-total", tr("orders.total", { total: total }, "Total: " + total))
       );
 
-    if (Array.isArray(order.giftCardDeliveries) && order.giftCardDeliveries.length > 0) {
+    if (isArr(order.giftCardDeliveries) && order.giftCardDeliveries.length > 0) {
       card.appendChild(mountGiftCardDeliveries(order));
     }
 
@@ -1060,14 +1031,9 @@
    * @return {string} Normalized points name, falling back to "Alt-Points".
    */
   function getLoyaltyPointsName() {
-    var utils =
-      typeof window !== "undefined" && window.YL_UTILS
-        ? window.YL_UTILS
-        : typeof require === "function"
-          ? require("./storefront-utils.js")
-          : null;
-    var cfg = utils && isFn(utils.getLoyaltyConfig) ? utils.getLoyaltyConfig() : null;
-    var name = cfg && typeof cfg.name === "string" ? cfg.name.trim() : "";
+    var u = win()?.YL_UTILS || cjsReq("./storefront-utils.js");
+    var cfg = u && isFn(u.getLoyaltyConfig) ? u.getLoyaltyConfig() : null;
+    var name = isStr(cfg?.name) ? cfg.name.trim() : "";
     return name || "Alt-Points";
   }
 
@@ -1111,7 +1077,7 @@
 
   function formatLoyaltyActivity(entry) {
     var reason = String((entry && entry.reason) || "").toLowerCase();
-    var oid = entry && typeof entry.orderId === "string" ? entry.orderId.trim() : "";
+    var oid = isStr(entry?.orderId) ? entry.orderId.trim() : "";
     if (reason === "order" && oid) {
       var shortId = oid
         .replace(/^cs_(?:test|live)_/, "")
@@ -1163,8 +1129,8 @@
     var toGo = Number(loyalty.pointsToReward);
     var canRedeem =
       loyalty.canRedeem === true || (loyalty.canRedeem !== false && points >= threshold);
-    var rewards = Array.isArray(loyalty.rewards) ? loyalty.rewards : [];
-    var entries = Array.isArray(loyalty.entries) ? loyalty.entries : [];
+    var rewards = isArr(loyalty.rewards) ? loyalty.rewards : [];
+    var entries = isArr(loyalty.entries) ? loyalty.entries : [];
 
     var balText = tr("orders.points", { name: name, points: points }, name + " balance: " + points);
     var balP = el("p", "orders-loyalty-balance", balText);
@@ -1273,13 +1239,7 @@
             }
             var nextLoyalty = res.data.loyalty || loyalty;
             if (lastRenderedOrdersData) lastRenderedOrdersData.loyalty = nextLoyalty;
-            if (
-              typeof window !== "undefined" &&
-              window.YL_LOYALTY_DRAWER &&
-              isFn(window.YL_LOYALTY_DRAWER.setSnapshot)
-            ) {
-              window.YL_LOYALTY_DRAWER.setSnapshot(nextLoyalty);
-            }
+            win()?.YL_LOYALTY_DRAWER?.setSnapshot?.(nextLoyalty);
             var nextBox = renderLoyalty(nextLoyalty);
             var nextStatus = nextBox.querySelector(".orders-loyalty-status");
             if (nextStatus && res.data.reward && res.data.reward.code) {
@@ -1447,11 +1407,9 @@
         var finish = () => {
           copyBtn.textContent = tr("orders.referralCopied", "Copied!");
           statusNote.textContent = tr("orders.referralCopiedStatus", "Referral link copied.");
-          if (typeof window !== "undefined" && isFn(window.setTimeout)) {
-            window.setTimeout(() => {
-              copyBtn.textContent = tr("orders.referralCopy", "Copy Link");
-            }, 1800);
-          }
+          win()?.setTimeout?.(() => {
+            copyBtn.textContent = tr("orders.referralCopy", "Copy Link");
+          }, 1800);
         };
         if (
           typeof navigator !== "undefined" &&
@@ -1469,24 +1427,24 @@
 
       var shareBtn = mkBtn(
         "btn btn-outline btn-sm orders-referral-share-btn",
-        tr("orders.referralShare", "Share")
-      );
-      shareBtn.addEventListener("click", () => {
-        if (typeof navigator !== "undefined" && isFn(navigator.share)) {
-          navigator
-            .share({
-              title: "Give $5, Get $5 at Y'allternative Living",
-              text:
-                "Get $5 off your first $20+ order of handmade self-care from Y'allternative Living" +
-                (code ? " with code " + code : "") +
-                ":",
-              url: shareUrl
-            })
-            .catch(() => {});
-        } else {
-          doCopy();
+        tr("orders.referralShare", "Share"),
+        () => {
+          if (typeof navigator !== "undefined" && isFn(navigator.share)) {
+            navigator
+              .share({
+                title: "Give $5, Get $5 at Y'allternative Living",
+                text:
+                  "Get $5 off your first $20+ order of handmade self-care from Y'allternative Living" +
+                  (code ? " with code " + code : "") +
+                  ":",
+                url: shareUrl
+              })
+              .catch(() => {});
+          } else {
+            doCopy();
+          }
         }
-      });
+      );
       row.appendChild(shareBtn);
       box.appendChild(row);
       box.appendChild(statusNote);
@@ -1494,14 +1452,12 @@
 
     if (code) {
       var codeLine = el("p", "muted orders-referral-code-line", "");
-      codeLine.appendChild(
-        document.createTextNode(tr("orders.referralCodePrefix", "Or share code "))
-      );
+      codeLine.appendChild(txt(tr("orders.referralCodePrefix", "Or share code ")));
       codeLine.appendChild(el("code", "orders-referral-code", code));
       box.appendChild(codeLine);
     }
 
-    var activeRewards = Array.isArray(referral.activeRewards) ? referral.activeRewards : [];
+    var activeRewards = isArr(referral.activeRewards) ? referral.activeRewards : [];
     var discountCents = Number(referral.discountCents) || 500;
     if (activeRewards.length > 0) {
       var rewardsWrap = el("div", "orders-referral-rewards orders-loyalty-rewards");
@@ -1558,56 +1514,54 @@
     var copyLabel = tr("orders.copyCodeBtn", "Copy code");
     var copyBtn = mkBtn(
       "btn orders-loyalty-copy-btn" + (extra.copyBtn ? " " + extra.copyBtn : ""),
-      copyLabel
-    );
-    copyBtn.addEventListener("click", () => {
-      var done = () => {
-        copyBtn.textContent = tr("orders.copiedCodeBtn", "Copied");
-        statusEl.classList.remove("is-error");
-        statusEl.textContent = tr(
-          "orders.copiedCodeNotice",
-          { code: codeStr },
-          "Copied " + codeStr + " to clipboard."
-        );
-        if (typeof window !== "undefined" && isFn(window.setTimeout)) {
-          window.setTimeout(() => {
+      copyLabel,
+      () => {
+        var done = () => {
+          copyBtn.textContent = tr("orders.copiedCodeBtn", "Copied");
+          statusEl.classList.remove("is-error");
+          statusEl.textContent = tr(
+            "orders.copiedCodeNotice",
+            { code: codeStr },
+            "Copied " + codeStr + " to clipboard."
+          );
+          win()?.setTimeout?.(() => {
             copyBtn.textContent = copyLabel;
           }, 1800);
+        };
+        if (navigator.clipboard && isFn(navigator.clipboard.writeText)) {
+          navigator.clipboard.writeText(codeStr).then(done, done);
+        } else {
+          done();
         }
-      };
-      if (navigator.clipboard && isFn(navigator.clipboard.writeText)) {
-        navigator.clipboard.writeText(codeStr).then(done, done);
-      } else {
-        done();
       }
-    });
+    );
     actions.appendChild(copyBtn);
 
     var applyBtn = mkBtn(
       "btn btn-primary orders-loyalty-apply-btn" + (extra.applyBtn ? " " + extra.applyBtn : ""),
-      tr("orders.applyToCartBtn", "Apply to cart")
-    );
-    applyBtn.addEventListener("click", () => {
-      if (window.YLCart && isFn(window.YLCart.applyPromoCode)) {
-        var applied = window.YLCart.applyPromoCode({
-          valid: true,
-          code: codeStr,
-          kind: "amount",
-          amountOffCents: Number(rw.amountCents) || fallbackCents,
-          minimumAmountCents: 0,
-          firstTimeOnly: false
-        });
-        if (applied) {
-          statusEl.classList.remove("is-error");
-          statusEl.textContent = tr(
-            "orders.rewardAppliedNotice",
-            { code: codeStr },
-            "Applied " + codeStr + " to your cart."
-          );
-          if (isFn(window.YLCart.open)) window.YLCart.open();
+      tr("orders.applyToCartBtn", "Apply to cart"),
+      () => {
+        if (window.YLCart && isFn(window.YLCart.applyPromoCode)) {
+          var applied = window.YLCart.applyPromoCode({
+            valid: true,
+            code: codeStr,
+            kind: "amount",
+            amountOffCents: Number(rw.amountCents) || fallbackCents,
+            minimumAmountCents: 0,
+            firstTimeOnly: false
+          });
+          if (applied) {
+            statusEl.classList.remove("is-error");
+            statusEl.textContent = tr(
+              "orders.rewardAppliedNotice",
+              { code: codeStr },
+              "Applied " + codeStr + " to your cart."
+            );
+            window.YLCart.open?.();
+          }
         }
       }
-    });
+    );
     actions.appendChild(applyBtn);
     row.appendChild(actions);
     return row;
@@ -1682,17 +1636,13 @@
       );
       var supportLine = el("p", "", "");
       supportLine.appendChild(
-        document.createTextNode(
-          tr("orders.emailPrefsSupportPrefix", "To restore delivery, email us at ")
-        )
+        txt(tr("orders.emailPrefsSupportPrefix", "To restore delivery, email us at "))
       );
       var mailLink = el("a", "orders-email-prefs-support-link", CONTACT_EMAIL);
       mailLink.href = "mailto:" + CONTACT_EMAIL;
       supportLine.appendChild(mailLink);
       supportLine.appendChild(
-        document.createTextNode(
-          tr("orders.emailPrefsSupportSuffix", " and we'll get you sorted out.")
-        )
+        txt(tr("orders.emailPrefsSupportSuffix", " and we'll get you sorted out."))
       );
       notice.appendChild(supportLine);
       box.appendChild(notice);
@@ -1899,7 +1849,7 @@
     lastRenderedOrdersContainer = container;
     lastRenderedOrdersData = data;
     container.textContent = "";
-    var orders = data && Array.isArray(data.orders) ? data.orders : [];
+    var orders = data && isArr(data.orders) ? data.orders : [];
     var heading = el(
       "h2",
       "orders-list-heading",
@@ -1913,10 +1863,7 @@
     );
     container.appendChild(heading);
     if (data && data.loyalty) container.appendChild(renderLoyalty(data.loyalty));
-    var site =
-      typeof window !== "undefined" && window.YL_CONTENT && window.YL_CONTENT.site
-        ? window.YL_CONTENT.site
-        : null;
+    var site = win()?.YL_CONTENT?.site || null;
     if (data && data.referral && data.referral.code && (!site || site.enablePromoCodes !== false)) {
       container.appendChild(renderReferral(data.referral));
     }
@@ -1934,16 +1881,16 @@
       return;
     }
     var list = el("div", "orders-list");
-    var topClaims = data && Array.isArray(data.claims) ? data.claims : [];
-    var topChanges = data && Array.isArray(data.changeRequests) ? data.changeRequests : [];
+    var topClaims = data && isArr(data.claims) ? data.claims : [];
+    var topChanges = data && isArr(data.changeRequests) ? data.changeRequests : [];
     for (var i = 0; i < orders.length; i++) {
       var ord = orders[i] || {};
-      if (!Array.isArray(ord.claims) && topClaims.length && ord.sessionId) {
+      if (!isArr(ord.claims) && topClaims.length && ord.sessionId) {
         ord.claims = topClaims.filter((c) => {
           return c && c.sessionId === ord.sessionId;
         });
       }
-      if (!Array.isArray(ord.changeRequests) && topChanges.length && ord.sessionId) {
+      if (!isArr(ord.changeRequests) && topChanges.length && ord.sessionId) {
         ord.changeRequests = topChanges.filter((r) => {
           return r && r.sessionId === ord.sessionId;
         });
@@ -1980,7 +1927,7 @@
   };
 
   function findActiveChangeRequest(order) {
-    if (!order || !Array.isArray(order.changeRequests)) return null;
+    if (!order || !isArr(order.changeRequests)) return null;
     for (var req of order.changeRequests) {
       if (!req || typeof req !== "object") continue;
       var s = String(req.status || "pending")
@@ -1992,7 +1939,7 @@
   }
 
   function hasSentGiftCardDelivery(order) {
-    if (!order || !Array.isArray(order.giftCardDeliveries)) return false;
+    if (!order || !isArr(order.giftCardDeliveries)) return false;
     for (var card of order.giftCardDeliveries) {
       if (
         card &&
@@ -2017,7 +1964,7 @@
       .trim()
       .toLowerCase();
     if (delivery === "digital" && hasSentGiftCardDelivery(order)) return false;
-    if (Array.isArray(order.allowedChangeActions)) {
+    if (isArr(order.allowedChangeActions)) {
       if (order.allowedChangeActions.length > 0) return true;
       if (!findActiveChangeRequest(order)) return false;
     } else if (typeof order.changeRequestEligible === "boolean") {
@@ -2025,9 +1972,9 @@
       if (!findActiveChangeRequest(order)) return false;
     }
     var rawStatus =
-      order.fulfillment && typeof order.fulfillment.status === "string" && order.fulfillment.status
-        ? order.fulfillment.status
-        : order.status || "processing";
+      (isStr(order.fulfillment?.status) && order.fulfillment.status) ||
+      order.status ||
+      "processing";
     var s = String(rawStatus).trim().toLowerCase();
     return s === "processing";
   }
@@ -2044,7 +1991,7 @@
       .toLowerCase();
     var sentGc = hasSentGiftCardDelivery(order);
 
-    if (Array.isArray(order.allowedChangeActions)) {
+    if (isArr(order.allowedChangeActions)) {
       var filtered = [];
       for (var act of order.allowedChangeActions) {
         if (act === "cancel_order" && sentGc) continue;
@@ -2180,8 +2127,8 @@
   function paintClaimBadges(container, claims, changeRequests) {
     if (!container) return;
     container.textContent = "";
-    var changes = Array.isArray(changeRequests) ? changeRequests : [];
-    var list = Array.isArray(claims) ? claims : [];
+    var changes = isArr(changeRequests) ? changeRequests : [];
+    var list = isArr(claims) ? claims : [];
     if (!changes.length && !list.length) {
       container.hidden = true;
       return;
@@ -2193,9 +2140,7 @@
       var changeBadge = el("span", "orders-claim-badge orders-change-badge");
       changeBadge.setAttribute("data-change-type", String(req.requestType || ""));
       changeBadge.appendChild(el("span", "orders-claim-badge-ref", String(req.id)));
-      changeBadge.appendChild(
-        document.createTextNode(" · " + changeRequestBadgeLabel(req.requestType))
-      );
+      changeBadge.appendChild(txt(" · " + changeRequestBadgeLabel(req.requestType)));
       container.appendChild(changeBadge);
     }
     for (var i = 0; i < list.length; i++) {
@@ -2204,9 +2149,7 @@
       var badge = el("span", "orders-claim-badge");
       badge.appendChild(el("span", "orders-claim-badge-ref", String(c.id)));
       badge.appendChild(
-        document.createTextNode(
-          " · " + claimTypeLabel(c.claimType) + " · " + claimStatusLabel(c.status)
-        )
+        txt(" · " + claimTypeLabel(c.claimType) + " · " + claimStatusLabel(c.status))
       );
       container.appendChild(badge);
     }
@@ -2221,21 +2164,11 @@
   }
 
   function getA11y() {
-    return (
-      (typeof window !== "undefined" && window.YL_A11y) ||
-      (typeof module !== "undefined" && module.exports && typeof require === "function"
-        ? require("./modules/a11y-focus-live.js")
-        : null)
-    );
+    return win()?.YL_A11y || cjsReq("./modules/a11y-focus-live.js");
   }
 
   function getA11yForms() {
-    return (
-      (typeof window !== "undefined" && window.YL_A11yForms) ||
-      (typeof module !== "undefined" && module.exports && typeof require === "function"
-        ? require("./modules/a11y-forms.js")
-        : null)
-    );
+    return win()?.YL_A11yForms || cjsReq("./modules/a11y-forms.js");
   }
 
   function focusControl(node) {
@@ -2251,13 +2184,11 @@
   }
 
   function setFieldErrorState(target, errorId, options) {
-    var forms = getA11yForms();
-    return !!(forms && forms.setFieldError && forms.setFieldError(target, errorId, options));
+    return !!getA11yForms()?.setFieldError?.(target, errorId, options);
   }
 
   function clearFieldErrorState(target, errorId) {
-    var forms = getA11yForms();
-    return !!(forms && forms.clearFieldError && forms.clearFieldError(target, errorId));
+    return !!getA11yForms()?.clearFieldError?.(target, errorId);
   }
 
   function showClaimError(errorBox, text, options) {
@@ -2446,16 +2377,15 @@
 
   function getMod(name, globalName) {
     if (modInst[name]) return modInst[name];
-    var root = typeof window !== "undefined" ? window : globalThis;
-    var mod = root && root[globalName];
-    if (!mod && typeof module !== "undefined" && module.exports && typeof require === "function") {
+    var mod = (win() || globalThis)?.[globalName];
+    if (!mod) {
       try {
-        mod = require("./" + name + ".js");
+        mod = cjsReq("./" + name + ".js");
       } catch {
         /* ignore */
       }
     }
-    return mod && mod.create ? (modInst[name] = mod.create(orderModCtx())) : null;
+    return mod?.create ? (modInst[name] = mod.create(orderModCtx())) : null;
   }
 
   function loadOrderModule(name, globalName) {
@@ -2492,7 +2422,7 @@
           : "We couldn\u2019t load this section right now."
       )
     );
-    box.appendChild(document.createTextNode(" "));
+    box.appendChild(txt(" "));
     var btn = mkBtn("btn btn-outline btn-sm", inSpanish() ? "Intentar de nuevo" : "Try again");
     btn.addEventListener("click", () => {
       if (box.parentNode) box.parentNode.removeChild(box);
@@ -2527,15 +2457,11 @@
     return loadOrderModule("orders-gift-cards", "YL_ORDERS_GIFT_CARDS").then(
       (inst) => {
         var rendered = inst.renderGiftCardDeliveries(order);
-        if (placeholder.parentNode) placeholder.parentNode.replaceChild(rendered, placeholder);
+        placeholder.parentNode?.replaceChild(rendered, placeholder);
         flushPendingGiftCards(inst);
         return rendered;
       },
-      () => {
-        showModuleLoadNotice(placeholder, () => {
-          loadGiftCardsInto(placeholder, order);
-        });
-      }
+      () => showModuleLoadNotice(placeholder, () => loadGiftCardsInto(placeholder, order))
     );
   }
 
@@ -2552,36 +2478,34 @@
     var inst = getMod(name, globalName);
     if (inst) {
       pendingDrawerSeq++;
-      inst[method].apply(null, args);
+      inst[method](...args);
       return Promise.resolve();
     }
-    if (triggerBtn && triggerBtn.getAttribute("aria-busy") === "true") {
+    if (triggerBtn?.getAttribute("aria-busy") === "true") {
       return modLoads[name] || Promise.resolve();
     }
-    if (triggerBtn) triggerBtn.setAttribute("aria-busy", "true");
+    triggerBtn?.setAttribute("aria-busy", "true");
     var seq = ++pendingDrawerSeq;
     var host =
       card ||
-      (triggerBtn &&
-        triggerBtn.closest &&
-        triggerBtn.closest(".orders-card, .order-status-result")) ||
+      triggerBtn?.closest?.(".orders-card, .order-status-result") ||
       lastRenderedOrdersContainer ||
-      (typeof document !== "undefined" && document.getElementById("ordersList")) ||
+      (typeof document !== "undefined" && byId("ordersList")) ||
       null;
-    var prev = host && host.querySelector && host.querySelector(".orders-module-error");
-    if (prev && prev.parentNode) prev.parentNode.removeChild(prev);
+    var prev = host?.querySelector?.(".orders-module-error");
+    prev?.parentNode?.removeChild(prev);
     return loadOrderModule(name, globalName).then(
       (loaded) => {
-        if (triggerBtn) triggerBtn.removeAttribute("aria-busy");
+        triggerBtn?.removeAttribute("aria-busy");
         if (seq !== pendingDrawerSeq) return;
-        loaded[method].apply(null, args);
+        loaded[method](...args);
       },
       () => {
-        if (triggerBtn) triggerBtn.removeAttribute("aria-busy");
+        triggerBtn?.removeAttribute("aria-busy");
         if (seq !== pendingDrawerSeq) return;
-        showModuleLoadNotice(host, () => {
-          openLazyDrawer(name, globalName, method, args, triggerBtn, card);
-        });
+        showModuleLoadNotice(host, () =>
+          openLazyDrawer(name, globalName, method, args, triggerBtn, card)
+        );
       }
     );
   }
@@ -2643,13 +2567,11 @@
     container.textContent = "";
     var p = el("p", "orders-notice", text);
     if (withMail) {
-      p.appendChild(document.createTextNode(" "));
+      p.appendChild(txt(" "));
       var a = el("a", "", tr("orders.emailUs", "Email us"));
       a.setAttribute("href", mailtoHref());
       p.appendChild(a);
-      p.appendChild(
-        document.createTextNode(tr("orders.emailUsTail", " and we'll look it up by hand."))
-      );
+      p.appendChild(txt(tr("orders.emailUsTail", " and we'll look it up by hand.")));
     }
     container.appendChild(p);
   }
@@ -2664,13 +2586,11 @@
    * @return {!Promise<{status: number, data: ?Object}>} Promise resolving to status and parsed data.
    */
   function request(url, options) {
-    var helper = (typeof window !== "undefined" && window.YL_FETCH_JSON) || utils.YL_FETCH_JSON;
-    return helper.fetchWithTimeoutJson(url, options).then((result) => {
-      return {
-        status: result.status,
-        data: result.isJson ? result.data : null
-      };
-    });
+    var helper = win()?.YL_FETCH_JSON || utils.YL_FETCH_JSON;
+    return helper.fetchWithTimeoutJson(url, options).then((result) => ({
+      status: result.status,
+      data: result.isJson ? result.data : null
+    }));
   }
 
   /**
@@ -2682,7 +2602,7 @@
    */
   function requestLink(email, turnstileToken) {
     var payload = { email: email };
-    if (typeof turnstileToken === "string" && turnstileToken.trim()) {
+    if (isStr(turnstileToken) && turnstileToken.trim()) {
       payload["cf-turnstile-response"] = turnstileToken.trim();
     }
     return request(LINK_ENDPOINT, {
@@ -2755,14 +2675,14 @@
    * @return {void}
    */
   function init() {
-    var form = document.getElementById("ordersRequestForm");
-    var emailInput = document.getElementById("ordersEmailInput");
-    var submitBtn = document.getElementById("ordersRequestBtn");
-    var errorEl = document.getElementById("ordersRequestError");
-    var confirmEl = document.getElementById("ordersRequestConfirm");
-    var card = document.getElementById("ordersRequestCard");
-    var resultSection = document.getElementById("ordersResultSection");
-    var listEl = document.getElementById("ordersList");
+    var form = byId("ordersRequestForm");
+    var emailInput = byId("ordersEmailInput");
+    var submitBtn = byId("ordersRequestBtn");
+    var errorEl = byId("ordersRequestError");
+    var confirmEl = byId("ordersRequestConfirm");
+    var card = byId("ordersRequestCard");
+    var resultSection = byId("ordersResultSection");
+    var listEl = byId("ordersList");
     if (!form || !listEl) return;
 
     /**
@@ -2824,13 +2744,11 @@
         false
       );
       if (!errorEl) return;
-      errorEl.appendChild(document.createTextNode(" "));
+      errorEl.appendChild(txt(" "));
       var a = el("a", "", tr("orders.emailUsLower", "email us"));
       a.setAttribute("href", mailtoHref());
       errorEl.appendChild(a);
-      errorEl.appendChild(
-        document.createTextNode(tr("orders.sendFailedTail", " from the address you ordered with."))
-      );
+      errorEl.appendChild(txt(tr("orders.sendFailedTail", " from the address you ordered with.")));
     }
 
     /* The bot check can take several seconds before the request even
@@ -2881,7 +2799,7 @@
         .then((tsToken) => {
           if (!tsToken && isFn(form.querySelector)) {
             var tsField = form.querySelector('input[name="cf-turnstile-response"]');
-            if (tsField && typeof tsField.value === "string") tsToken = tsField.value.trim();
+            if (isStr(tsField?.value)) tsToken = tsField.value.trim();
           }
           return requestLink(email, tsToken);
         })
@@ -2909,7 +2827,7 @@
                 confirmEl.setAttribute("tabindex", "-1");
                 if (isFn(confirmEl.focus)) confirmEl.focus();
               }
-              var tryWrap = document.getElementById("ordersTryAnotherWrap");
+              var tryWrap = byId("ordersTryAnotherWrap");
               if (tryWrap) tryWrap.hidden = false;
               return;
             }
@@ -2944,11 +2862,11 @@
         );
     });
 
-    var tryAnotherBtn = document.getElementById("ordersTryAnotherBtn");
+    var tryAnotherBtn = byId("ordersTryAnotherBtn");
     if (tryAnotherBtn) {
       tryAnotherBtn.addEventListener("click", () => {
         if (confirmEl) confirmEl.hidden = true;
-        var tryWrap = document.getElementById("ordersTryAnotherWrap");
+        var tryWrap = byId("ordersTryAnotherWrap");
         if (tryWrap) tryWrap.hidden = true;
         if (errorEl) {
           errorEl.textContent = "";
@@ -3002,7 +2920,7 @@
       }
     }
     function storeSession(op, value) {
-      if (op === "set" && typeof value === "string" && value) {
+      if (op === "set" && isStr(value) && value) {
         inMemorySessionToken = value;
       } else if (op === "clear") {
         inMemorySessionToken = "";
@@ -3011,7 +2929,7 @@
         var store = window.sessionStorage;
         if (!store) return inMemorySessionToken || "";
         var msg = null;
-        if (op === "set" && typeof value === "string" && value) {
+        if (op === "set" && isStr(value) && value) {
           store.setItem(SESSION_TOKEN_KEY, value);
           msg = { type: "session", token: value };
         } else if (op === "clear") {
@@ -3037,7 +2955,7 @@
     var giftToken = getGiftReceiptTokenFromUrl();
     if (giftToken) {
       if (card) card.hidden = true;
-      var statusSection = document.getElementById("orderStatusResultSection");
+      var statusSection = byId("orderStatusResultSection");
       if (statusSection) statusSection.hidden = true;
       var headerH1 = document.querySelector(".order-status-header h1");
       var headerLede = document.querySelector(".order-status-header .lede");
@@ -3134,10 +3052,10 @@
     resultFirst();
     renderNotice(listEl, tr("orders.loading", "Opening your orders…"), false);
     loadOrders(token, usingSession).then((res) => {
-      if (res.status === 200 && res.data && Array.isArray(res.data.orders)) {
+      if (res.status === 200 && res.data && isArr(res.data.orders)) {
         storeFlag("set");
-        claimSessionToken = typeof res.data.claimToken === "string" ? res.data.claimToken : "";
-        if (typeof res.data.sessionToken === "string" && res.data.sessionToken) {
+        claimSessionToken = isStr(res.data.claimToken) ? res.data.claimToken : "";
+        if (isStr(res.data.sessionToken) && res.data.sessionToken) {
           storeSession("set", res.data.sessionToken);
         }
         /* "Type the email you ordered with..." above "Your 4 orders" was
