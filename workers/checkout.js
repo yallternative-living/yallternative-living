@@ -16,6 +16,7 @@
  *   POST /api/restock                "tell me when it's back"    (routes/restock.js)
  *   POST /api/contact                contact page inquiry        (routes/contact.js)
  *   POST /api/review                 customer review submission  (routes/contact.js)
+ *   GET/POST /api/reviews/helpfulness review helpfulness votes   (routes/review-helpfulness.js)
  *   POST /api/safety-report          report a reaction (MoCRA)     (routes/safety-report.js)
  *   GET  /api/gift-note              printable gift note (owner, signed link) (routes/gift-note.js)
  *   GET  /api/inventory              live stock counts           (routes/inventory.js)
@@ -251,6 +252,10 @@ import { handleOrderStatus } from "./routes/order-status.js";
 import { handleOrderSummary } from "./routes/order-summary.js";
 import { handleRestock, runLowStockCheck, runRestockAlerts } from "./routes/restock.js";
 import { handleContact, handleReview } from "./routes/contact.js";
+import {
+  handleReviewHelpfulnessGet,
+  handleReviewHelpfulnessPost
+} from "./routes/review-helpfulness.js";
 import { handleSafetyReport } from "./routes/safety-report.js";
 import { handleGiftNote } from "./routes/gift-note.js";
 import { handleGiftReceipt } from "./routes/gift-receipt.js";
@@ -1327,6 +1332,7 @@ const ROUTES = {
   "/restock": handleRestock,
   "/contact": handleContact,
   "/review": handleReview,
+  "/reviews/helpfulness": handleReviewHelpfulnessPost,
   // MoCRA adverse-event intake -- the endpoint behind the /safety URL printed
   // on the packaging (routes/safety-report.js). Needs STATE_DB and answers 503
   // without it: a reaction report received into nowhere is the one outcome
@@ -3461,6 +3467,19 @@ export default {
       } catch (err) {
         console.error("fulfillment inventory GET failed:", err && err.stack ? err.stack : err);
         return json({ error: "Failed to load inventory." }, 500, origin, env);
+      }
+    }
+    // Review helpfulness counts & voter state (routes/review-helpfulness.js):
+    // public GET, no-store; POST toggles a vote via ROUTES below.
+    if (route === "/reviews/helpfulness" && request.method === "GET") {
+      try {
+        return await handleReviewHelpfulnessGet(request, env, origin);
+      } catch (err) {
+        if (err instanceof ClientError) {
+          return json(clientErrorBody(err), err.status || 400, origin, env);
+        }
+        console.error("reviews helpfulness GET failed:", err && err.stack ? err.stack : err);
+        return json({ error: "Review helpfulness is temporarily unavailable." }, 500, origin, env);
       }
     }
     // Lightweight readiness check (routes/health.js): public GET/HEAD, no-store.

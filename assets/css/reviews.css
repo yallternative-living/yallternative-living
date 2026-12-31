@@ -79,6 +79,12 @@
   max-width: 480px;
   margin: 0;
 }
+.reviews-search-field input[type="search"] {
+  min-height: 44px;
+}
+.pdp-reviews-filter-bar {
+  margin-bottom: 14px;
+}
 
 .review-rating-chips {
   display: flex;
@@ -118,7 +124,7 @@
   padding: 7px 32px 7px 14px;
   font-size: 0.85rem;
   font-weight: 500;
-  min-height: 36px;
+  min-height: 44px;
   max-width: 100%;
   min-width: 0;
   box-sizing: border-box;
@@ -178,6 +184,77 @@
 
 .review-card-top .stars {
   margin-bottom: 0;
+}
+.review-card-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.review-variant-tag {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.75rem;
+  font-weight: 500;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--ink-3);
+  color: var(--paper-dim);
+  border: 1px solid var(--hide);
+}
+.review-card-actions {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--hide);
+}
+.review-helpful-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font: inherit;
+  font-size: 0.82rem;
+  font-weight: 500;
+  background: transparent;
+  color: var(--paper-dim);
+  border: 1px solid var(--hide);
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    color 0.15s ease,
+    background-color 0.15s ease;
+}
+.review-helpful-btn:hover,
+.review-helpful-btn:focus-visible {
+  border-color: var(--whiskey);
+  color: var(--paper);
+}
+.review-helpful-btn:focus-visible {
+  outline: 2px solid var(--whiskey);
+  outline-offset: 2px;
+}
+.review-helpful-btn.is-voted,
+.review-helpful-btn[aria-pressed="true"] {
+  background: rgba(198, 90, 109, 0.16);
+  border-color: var(--rose);
+  color: var(--paper);
+}
+:root[data-theme="light"] .review-helpful-btn.is-voted,
+:root[data-theme="light"] .review-helpful-btn[aria-pressed="true"] {
+  background: #f6e8ea;
+  border-color: #722634;
+  color: #722634;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]):not([data-theme="light"]) .review-helpful-btn.is-voted,
+  :root:not([data-theme="dark"]):not([data-theme="light"]) .review-helpful-btn[aria-pressed="true"] {
+    background: #f6e8ea;
+    border-color: #722634;
+    color: #722634;
+  }
 }
 
 .badge-verified {
@@ -572,7 +649,9 @@
     box-shadow: none;
   }
 
-  .badge-verified {
+  .badge-verified,
+  .review-variant-tag,
+  .review-helpful-btn {
     border: 1px solid CanvasText;
     background: Canvas;
     color: CanvasText;

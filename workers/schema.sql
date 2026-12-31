@@ -712,5 +712,24 @@ CREATE TABLE IF NOT EXISTS order_auth_codes (
 );
 CREATE INDEX IF NOT EXISTS order_auth_codes_expires_at ON order_auth_codes (expires_at);
 
+-- ---------------------------------------------------------------------------
+-- v27 (2026-12-30): review_votes -- helpfulness voting on customer reviews
+-- (GET/POST /api/reviews/helpfulness in workers/routes/review-helpfulness.js).
+--
+-- Keyed by (review_id, voter_hash) so each anonymized voter holds at most one
+-- vote per review and can toggle it cleanly. `voter_hash` is a salted SHA-256
+-- prefix of the client IP (never the raw IP). `product_id` is indexed so PDP
+-- queries filter to one product without a full-table scan.
+-- ---------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS review_votes (
+  review_id  TEXT NOT NULL,
+  product_id TEXT NOT NULL DEFAULT '',
+  voter_hash TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (review_id, voter_hash)
+);
+CREATE INDEX IF NOT EXISTS review_votes_product ON review_votes (product_id, review_id);
+
+
 
 

@@ -101,8 +101,10 @@
  * v26 (2026-12-29) added partial unique indexes `order_claims_active_unique` and
  * `order_change_requests_active_unique` so concurrent submissions cannot insert
  * duplicate active claims or change requests for the same order.
+ * v27 (2026-12-30) added `review_votes` (keyed by `(review_id, voter_hash)`)
+ * for cross-user review helpfulness voting behind `/api/reviews/helpfulness`.
  */
-export const SCHEMA_VERSION = 26;
+export const SCHEMA_VERSION = 27;
 
 /** Verbatim from workers/schema.sql. Keep the two in sync -- worker-state.test.js compares every statement. */
 export const SCHEMA_STATEMENTS = [
@@ -199,7 +201,10 @@ export const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS loyalty_rewards_promo ON loyalty_rewards (promo_id)`,
   // v24: short-lived 6-digit inline sign-in codes (workers/routes/orders.js)
   `CREATE TABLE IF NOT EXISTS order_auth_codes (email_hash TEXT PRIMARY KEY, code_hash TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL)`,
-  `CREATE INDEX IF NOT EXISTS order_auth_codes_expires_at ON order_auth_codes (expires_at)`
+  `CREATE INDEX IF NOT EXISTS order_auth_codes_expires_at ON order_auth_codes (expires_at)`,
+  // v27: anonymized review helpfulness votes (workers/routes/review-helpfulness.js)
+  `CREATE TABLE IF NOT EXISTS review_votes (review_id TEXT NOT NULL, product_id TEXT NOT NULL DEFAULT '', voter_hash TEXT NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (review_id, voter_hash))`,
+  `CREATE INDEX IF NOT EXISTS review_votes_product ON review_votes (product_id, review_id)`
 ];
 
 /**

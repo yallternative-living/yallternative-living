@@ -10,7 +10,7 @@
 
 `checkout.js` is the live backend for **the entire money path**. The on-site
 cart (`assets/js/cart.js`) POSTs to it and gets back a Stripe Checkout URL, and
-all **43 active backend endpoints** (`/checkout` plus the 42 entries in `ROUTES`
+all **44 active backend endpoints** (`/checkout` plus the 43 entries in `ROUTES`
 in `workers/checkout.js`, including the handlers migrated from Netlify Functions)
 live behind the same router:
 
@@ -27,7 +27,8 @@ live behind the same router:
 | `POST /api/referral`                  | `{sessionId}` -> creates/returns the buyer's stable Give-$5/Get-$5 referral link and friend Stripe Promotion Code (rate-limited; never exposes buyer email) |
 | `POST /api/restock`                   | `{email, product, variant?}` -> stores a restock signup in D1 and emails the shop   |
 | `POST /api/contact`                   | first-party contact form (`contact.html`) -> emails the shop via Resend + sender confirmation (rate-limited, optional Turnstile) |
-| `POST /api/review`                    | first-party product review form -> emails the shop via Resend + sender confirmation; accepts multipart photo uploads up to 3 photos (`MAX_REVIEW_PHOTOS = 3`, JPEG/PNG/WebP, 4 MiB each / 10 MiB total) (rate-limited, optional Turnstile) |
+| `POST /api/review`                    | first-party product review form -> emails the shop via Resend + sender confirmation; accepts optional `variant` and multipart photo uploads up to 3 photos (`MAX_REVIEW_PHOTOS = 3`, JPEG/PNG/WebP, 4 MiB each / 10 MiB total) (rate-limited, optional Turnstile) |
+| `GET/POST /api/reviews/helpfulness`   | D1-backed review helpfulness voting (`review_votes`): `GET ?productId=` returns per-review counts and caller voted IDs; `POST {reviewId, productId?}` toggles one anonymized vote per IP hash (rate-limited via `RATE_LIMIT_COUNTER`) |
 | `POST /api/safety-report`             | a reaction report (MoCRA) -> a three-year D1 row (`adverse_events`) + two emails    |
 | `GET /api/gift-note`                  | the owner's printable 4x6 gift note for an order (signed link from the order email; prints short order ref + signed gift-receipt URL when `hide_prices` is active) |
 | `GET /api/gift-receipt`               | `?token=<gift_receipt>` (or Bearer) -> price-free, PII-free gift receipt payload (order number, date, fulfillment status, tracking link, items, active claims) for gift recipients; rate-limited per IP and per order |
@@ -217,7 +218,7 @@ unnecessary Worker builds.
    with a pasted token: the pin refuses those. Set both or neither: the id
    alone refuses everyone.
 4. **Settings -> Domains & Routes.** Configured in `workers/wrangler.toml` as
-   `yallternativeliving.com/api/*` (covering all 43 `/api/*` paths listed above,
+   `yallternativeliving.com/api/*` (covering all 44 `/api/*` paths listed above,
    taking precedence over the `yallternative-site` Custom Domain), with
    `compatibility_flags = ["global_fetch_strictly_public"]` (prevents Error
    1042 on same-zone catalog fetches) and `workers_dev = false` in production.

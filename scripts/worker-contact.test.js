@@ -786,6 +786,31 @@ async function run() {
           !resendCalls[0].body.text.includes("Est. Quantity:"),
         "general inquiry omits blank optional bulk rows"
       );
+
+      // 12. POST /api/review parses optional variant and includes it in moderation email
+      mockResend([{ status: 200 }, { status: 200 }]);
+      const variantReviewRes = await worker.fetch(
+        makeFormRequest(
+          "/api/review",
+          {
+            name: "Cassie",
+            _replyto: "cassie@example.com",
+            product: "Frankincense Salve",
+            variant: "2 oz",
+            rating: "5",
+            review: "Cleared up my winter eczema quickly."
+          },
+          { ip: "198.51.100.63" }
+        ),
+        baseEnv()
+      );
+      eq(variantReviewRes.status, 200, "review with variant returns 200");
+      ok(
+        resendCalls[0].body.text.includes("Variant: 2 oz") &&
+          resendCalls[0].body.html.includes("Variant") &&
+          resendCalls[0].body.html.includes("2 oz"),
+        "review moderation email includes optional Variant row in text and HTML"
+      );
     }
   } finally {
     global.fetch = originalFetch;

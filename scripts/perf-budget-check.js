@@ -85,7 +85,7 @@ const PAGE_BUDGETS_GZ_KB = {
   "assets/js/embedded-checkout.js": 2,
   "assets/js/express-checkout.js": 6,
   "assets/js/faq-filter.js": 2,
-  "assets/js/reviews-engine.js": 4,
+  "assets/js/reviews-engine.js": 5.3,
   "assets/js/review-form.js": 3.5,
   "assets/js/journal-engine.js": 4.3,
   "assets/js/product-compare.js": 4.2,

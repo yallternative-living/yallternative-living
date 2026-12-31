@@ -375,17 +375,27 @@
       </div>
       <div class="pdp-reviews-distribution" id="pdpReviewsDistribution"><div class="review-distribution" role="img" aria-label="Rating breakdown out of 3 reviews: 3 5-star, 0 4-star, 0 3-star, 0 2-star, 0 1-star"><div aria-hidden="true"><div class="review-dist-row"><span class="review-dist-label">5★</span><span class="review-dist-track"><span class="review-dist-fill" style="width:100%"></span></span><span class="review-dist-count">3</span></div><div class="review-dist-row"><span class="review-dist-label">4★</span><span class="review-dist-track"><span class="review-dist-fill" style="width:0%"></span></span><span class="review-dist-count">0</span></div><div class="review-dist-row"><span class="review-dist-label">3★</span><span class="review-dist-track"><span class="review-dist-fill" style="width:0%"></span></span><span class="review-dist-count">0</span></div><div class="review-dist-row"><span class="review-dist-label">2★</span><span class="review-dist-track"><span class="review-dist-fill" style="width:0%"></span></span><span class="review-dist-count">0</span></div><div class="review-dist-row"><span class="review-dist-label">1★</span><span class="review-dist-track"><span class="review-dist-fill" style="width:0%"></span></span><span class="review-dist-count">0</span></div></div></div></div>
       <div class="pdp-reviews-controls">
-        <div class="reviews-toolbar">
-          <div class="filter-row review-rating-chips" role="group" aria-label="Filter reviews by star rating"><button class="filter-pill active" type="button" data-rating="all" aria-pressed="true" data-i18n-tpl="tpl.reviewsAll" data-i18n-vars="{&quot;count&quot;:3}">All ratings (3)</button><button class="filter-pill" type="button" data-rating="5" aria-pressed="false" data-i18n-tpl-aria-label="tpl.reviewsStarAria" data-i18n-vars="{&quot;star&quot;:5,&quot;count&quot;:3}" aria-label="5 star, 3 reviews">5★ (3)</button><button class="filter-pill" type="button" data-rating="4" aria-pressed="false" disabled aria-disabled="true" data-i18n-tpl-aria-label="tpl.reviewsStarAria" data-i18n-vars="{&quot;star&quot;:4,&quot;count&quot;:0}" aria-label="4 star, 0 reviews">4★ (0)</button><button class="filter-pill" type="button" data-rating="3" aria-pressed="false" disabled aria-disabled="true" data-i18n-tpl-aria-label="tpl.reviewsStarAria" data-i18n-vars="{&quot;star&quot;:3,&quot;count&quot;:0}" aria-label="3 star, 0 reviews">3★ (0)</button><button class="filter-pill" type="button" data-rating="2" aria-pressed="false" disabled aria-disabled="true" data-i18n-tpl-aria-label="tpl.reviewsStarAria" data-i18n-vars="{&quot;star&quot;:2,&quot;count&quot;:0}" aria-label="2 star, 0 reviews">2★ (0)</button><button class="filter-pill" type="button" data-rating="1" aria-pressed="false" disabled aria-disabled="true" data-i18n-tpl-aria-label="tpl.reviewsStarAria" data-i18n-vars="{&quot;star&quot;:1,&quot;count&quot;:0}" aria-label="1 star, 0 reviews">1★ (0)</button><button class="filter-pill" type="button" data-photo-filter="true" aria-pressed="false" disabled aria-disabled="true" aria-label="With photos, 0 reviews">With photos (0)</button></div>
+        <div class="reviews-filter-container pdp-reviews-filter-bar">
+          <div class="field reviews-search-field">
+            <label for="pdpReviewSearchInput" class="sr-only">Search reviews of this product</label>
+            <div class="search-input-wrap">
+              <svg class="icon-search" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input type="search" id="pdpReviewSearchInput" name="pdp_review_search" placeholder="Search reviews of this product…" autocomplete="off">
+            </div>
+          </div>
           <div class="reviews-select-group">
             <label for="pdpReviewSort" class="sr-only">Sort reviews</label>
             <span class="yl-select-wrap"><select id="pdpReviewSort" name="pdp_review_sort" class="reviews-select">
               <option value="newest">Sort: Newest first</option>
+              <option value="helpful">Sort: Most helpful</option>
               <option value="highest">Sort: Highest rated</option>
               <option value="lowest">Sort: Lowest rated</option>
               <option value="photos" disabled>Sort: With photos first</option>
             </select></span>
           </div>
+        </div>
+        <div class="reviews-toolbar">
+          <div class="filter-row review-rating-chips" role="group" aria-label="Filter reviews by star rating"><button class="filter-pill active" type="button" data-rating="all" aria-pressed="true" data-i18n-tpl="tpl.reviewsAll" data-i18n-vars="{&quot;count&quot;:3}">All ratings (3)</button><button class="filter-pill" type="button" data-rating="5" aria-pressed="false" data-i18n-tpl-aria-label="tpl.reviewsStarAria" data-i18n-vars="{&quot;star&quot;:5,&quot;count&quot;:3}" aria-label="5 star, 3 reviews">5★ (3)</button><button class="filter-pill" type="button" data-rating="4" aria-pressed="false" disabled aria-disabled="true" data-i18n-tpl-aria-label="tpl.reviewsStarAria" data-i18n-vars="{&quot;star&quot;:4,&quot;count&quot;:0}" aria-label="4 star, 0 reviews">4★ (0)</button><button class="filter-pill" type="button" data-rating="3" aria-pressed="false" disabled aria-disabled="true" data-i18n-tpl-aria-label="tpl.reviewsStarAria" data-i18n-vars="{&quot;star&quot;:3,&quot;count&quot;:0}" aria-label="3 star, 0 reviews">3★ (0)</button><button class="filter-pill" type="button" data-rating="2" aria-pressed="false" disabled aria-disabled="true" data-i18n-tpl-aria-label="tpl.reviewsStarAria" data-i18n-vars="{&quot;star&quot;:2,&quot;count&quot;:0}" aria-label="2 star, 0 reviews">2★ (0)</button><button class="filter-pill" type="button" data-rating="1" aria-pressed="false" disabled aria-disabled="true" data-i18n-tpl-aria-label="tpl.reviewsStarAria" data-i18n-vars="{&quot;star&quot;:1,&quot;count&quot;:0}" aria-label="1 star, 0 reviews">1★ (0)</button><button class="filter-pill" type="button" data-photo-filter="true" aria-pressed="false" disabled aria-disabled="true" aria-label="With photos, 0 reviews">With photos (0)</button></div>
         </div>
         <div class="reviews-count-banner" id="pdpReviewsCountBanner" aria-live="polite">Showing 3 reviews</div>
         <div id="pdpReviewsEmptyState" class="reviews-empty-state" hidden>
@@ -398,28 +408,31 @@
             <div class="review-card-top">
               <span class="stars" data-stars="5" aria-hidden="true">★★★★★</span>
               <span class="sr-only">Rated 5 out of 5</span>
-              <span class="badge badge-verified">Verified buyer</span>
+              <div class="review-card-badges"><span class="badge badge-verified">Verified buyer</span></div>
             </div>
             <blockquote class="review-text">Smells amazing and cute design!</blockquote>
             <footer class="review-meta"><cite>Meg (Etsy)</cite> <span class="muted">&middot; Mar 2026</span> <span class="muted">&middot; <span data-i18n="reviews.postedOnEtsy">posted on Etsy</span></span></footer>
+            <div class="review-card-actions"><button type="button" class="review-helpful-btn" data-review-id="etsy-2026-03-meg" data-product-id="sugar-scrub" data-seed-count="0" aria-pressed="false"><svg class="icon-thumb-up" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/></svg> <span class="review-helpful-label">Helpful (<span class="review-helpful-count">0</span>)</span></button></div>
           </article>
           <article class="quote-card review-card">
             <div class="review-card-top">
               <span class="stars" data-stars="5" aria-hidden="true">★★★★★</span>
               <span class="sr-only">Rated 5 out of 5</span>
-              <span class="badge badge-verified">Verified buyer</span>
+              <div class="review-card-badges"><span class="badge badge-verified">Verified buyer</span></div>
             </div>
             <blockquote class="review-text">Well packaged and smells amazing!</blockquote>
             <footer class="review-meta"><cite>CJ (Etsy)</cite> <span class="muted">&middot; Nov 2025</span> <span class="muted">&middot; <span data-i18n="reviews.postedOnEtsy">posted on Etsy</span></span></footer>
+            <div class="review-card-actions"><button type="button" class="review-helpful-btn" data-review-id="etsy-2025-11-cj" data-product-id="sugar-scrub" data-seed-count="0" aria-pressed="false"><svg class="icon-thumb-up" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/></svg> <span class="review-helpful-label">Helpful (<span class="review-helpful-count">0</span>)</span></button></div>
           </article>
           <article class="quote-card review-card">
             <div class="review-card-top">
               <span class="stars" data-stars="5" aria-hidden="true">★★★★★</span>
               <span class="sr-only">Rated 5 out of 5</span>
-              <span class="badge badge-verified">Verified buyer</span>
+              <div class="review-card-badges"><span class="badge badge-verified">Verified buyer</span></div>
             </div>
             <blockquote class="review-text">Yes! Love it. This scrub is so pretty with a light fruity scent. I keep it in the kitchen to soften and moisturize my skin after washing dishes or after cutting up onions or garlic. So good for my skin. Everyone needs this by their sink.</blockquote>
             <footer class="review-meta"><cite>Mary (Etsy)</cite> <span class="muted">&middot; Aug 2025</span> <span class="muted">&middot; <span data-i18n="reviews.postedOnEtsy">posted on Etsy</span></span></footer>
+            <div class="review-card-actions"><button type="button" class="review-helpful-btn" data-review-id="etsy-2025-08-mary" data-product-id="sugar-scrub" data-seed-count="0" aria-pressed="false"><svg class="icon-thumb-up" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z"/></svg> <span class="review-helpful-label">Helpful (<span class="review-helpful-count">0</span>)</span></button></div>
           </article>
       </div>
       <div class="review-form-wrap">
