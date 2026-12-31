@@ -722,6 +722,7 @@ console.log("\n3. .github/ workflow and action pins & routing");
     ".github/workflows/test.yml",
     ".github/workflows/cms-publish.yml",
     ".github/workflows/claims-review.yml",
+    ".github/workflows/ruleset-drift.yml",
     ".github/workflows/search-enrich.yml",
     ".github/workflows/daily-build-hook.yml"
   ];
@@ -733,6 +734,51 @@ console.log("\n3. .github/ workflow and action pins & routing");
     );
     assert(!/^\s*node-version:/m.test(wf), `${rel} contains zero hardcoded node-version: inputs`);
   });
+
+  // Verify ruleset-drift.yml is read-only, scheduled + workflow_dispatch, SHA-pinned,
+  // zero-install, and runs scripts/check-ruleset-drift.js against ruleset 23845255.
+  const rulesetDriftYml = fs.readFileSync(
+    path.join(ROOT, ".github/workflows/ruleset-drift.yml"),
+    "utf8"
+  );
+  assert(
+    /^\s*schedule:\s*$/m.test(rulesetDriftYml) &&
+      /^\s*workflow_dispatch:\s*$/m.test(rulesetDriftYml),
+    "ruleset-drift.yml triggers on schedule and workflow_dispatch"
+  );
+  assert(
+    /^permissions:\n {2}contents: read\s*$/m.test(rulesetDriftYml) &&
+      !/:\s*write\b/.test(rulesetDriftYml),
+    "ruleset-drift.yml declares read-only permissions (contents: read only)"
+  );
+  assert(
+    rulesetDriftYml.includes("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1"),
+    "ruleset-drift.yml pins actions/checkout to the same full SHA as test.yml"
+  );
+  assert(
+    rulesetDriftYml.includes(`actions/setup-node@${EXPECTED_SETUP_NODE_SHA} # v7.2.0`),
+    "ruleset-drift.yml pins actions/setup-node to the same full SHA as test.yml"
+  );
+  assert(
+    rulesetDriftYml.includes("persist-credentials: false"),
+    "ruleset-drift.yml sets persist-credentials: false on checkout"
+  );
+  assert(
+    !/npm ci|npm install/.test(rulesetDriftYml),
+    "ruleset-drift.yml runs without npm ci / npm install"
+  );
+  assert(
+    /^\s*runs-on:\s*ubuntu-24\.04\s*$/m.test(rulesetDriftYml),
+    "ruleset-drift.yml pins runs-on: ubuntu-24.04"
+  );
+  assert(
+    rulesetDriftYml.includes('RULESET_ID: "23845255"') &&
+      rulesetDriftYml.includes('EXPECTED_BYPASS_APP_ID: "6469588"') &&
+      rulesetDriftYml.includes(
+        "node scripts/check-ruleset-drift.js --allow-redacted-bypass-actors"
+      ),
+    "ruleset-drift.yml runs scripts/check-ruleset-drift.js --allow-redacted-bypass-actors against ruleset ID 23845255 and expected App ID 6469588"
+  );
 
   // Verify daily-build-hook.yml runs in main-publish, serializes deploys without
   // cancelling in-flight runs, pins ubuntu-24.04, and enables npm caching.
