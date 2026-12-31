@@ -2948,24 +2948,6 @@ async function runRerenderCheck(browser, base, w, h, name, sel, revealed) {
   }
 }
 
-async function runViewportLayoutChecks(browser, base) {
-  for (const [w, h] of VIEWPORTS) {
-    await runViewportCheck(browser, base, w, h);
-  }
-}
-
-async function runScrollPreservationChecks(browser, base) {
-  /* Scroll position across a re-render. 1200x640 exercises the split
-     layout's own scroller (a short desktop window, so the region is small
-     enough that pick-up has to be scrolled to), 375x667 and 667x375 the
-     drawer-wide one. */
-  for (const [w, h] of SCROLL_PRESERVATION_CASES) {
-    for (const [name, sel, revealed] of SCROLL_PRESERVATION_TOGGLES) {
-      await runRerenderCheck(browser, base, w, h, name, sel, revealed);
-    }
-  }
-}
-
 async function runCartDrawerSuite(suiteName, runnerFn) {
   passed = 0;
   failed = 0;
@@ -3033,8 +3015,6 @@ module.exports = {
   runCartDrawerSuite,
   runViewportCheck,
   runRerenderCheck,
-  runViewportLayoutChecks,
-  runScrollPreservationChecks,
   testPhoneSingleScroller,
   testDesktopSingleScroller,
   testControlsAndPickup,
