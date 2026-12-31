@@ -510,7 +510,7 @@ every product) but is no longer the only way to buy.
 - Shipping: a flat $10 charge (inline `1000` cents assigned to `shippingCents`
   in `workers/checkout.js`) applies below the free-shipping threshold, and shipping
   is free at or above it. The threshold is **not** hardcoded in the Worker:
-  `resolveFreeShippingThresholdCents(catalog)` in `workers/checkout.js` reads
+  `resolveFreeShippingThresholdCents(catalog)` in `workers/checkout-internals.js` reads
   `shop.freeShippingThreshold` dynamically from `assets/data/products.json`
   (editable via `/admin` so the announcement bar, cart drawer, and Stripe
   Checkout stay in sync), falling back to `DEFAULT_FREE_SHIPPING_THRESHOLD_CENTS`
@@ -588,7 +588,7 @@ every product) but is no longer the only way to buy.
   order to a cheaper jurisdiction. All of these paths are covered in
   `scripts/backend-functions.test.js`.
 
-  One coupling to know about: `pickupLabelFor()` in `workers/checkout.js`
+  One coupling to know about: `pickupLabelFor()` in `workers/routes/stripe-webhook.js`
   must stay byte-identical to the `<option>` label cart.js builds for the
   pickup dropdown. Change one and change the other; the test suite pins both.
 
@@ -1065,7 +1065,7 @@ See [`workers/README.md`](../workers/README.md) and
 
 Note for whoever sets the promotion code's restrictions: sale prices are
 baked into `unit_amount` before Stripe ever sees them (see the comment
-above `applySales()` in `workers/checkout.js`), so a percentage promotion
+above `applySales()` in `workers/checkout-internals.js`), so a percentage promotion
 code stacks on top of an active sale. A minimum order value on the
 promotion code is the practical guard.
 
@@ -1269,7 +1269,7 @@ field alongside `discountPercent` (when `price` is present it is used directly;
 when omitted, `discountPercent` off the sum of component prices is used as the
 fallback, with any chosen member variant `priceDelta` added on top). Both the
 browser (`main.js` / `cart.js` for display) and the checkout Worker
-(`resolveBundlePriceDollars()` in `workers/checkout.js` for the actual Stripe
+(`resolveBundlePriceDollars()` in `workers/checkout-internals.js` for the actual Stripe
 charge) validate and derive the authoritative bundle price from the compiled
 `assets/data/products.json`, so a tampered client price is never trusted (see
 section 8). Bundles can be edited or expanded at any time: use `/admin`

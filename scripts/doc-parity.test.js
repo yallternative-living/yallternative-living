@@ -120,7 +120,8 @@ const liveChecks = [
   ["Local QA & git hooks parity", docParity.checkLocalQaAndHooksParity],
   ["CMS & README docs parity", docParity.checkCmsAndReadmeDocsParity],
   ["Worker & Stripe docs parity", docParity.checkWorkerStripeDocsParity],
-  ["Frontend module and test stack parity", docParity.checkFrontendModuleAndTestStackParity]
+  ["Frontend module and test stack parity", docParity.checkFrontendModuleAndTestStackParity],
+  ["Checkout module attribution parity", docParity.checkCheckoutModuleAttributionParity]
 ];
 
 liveChecks.forEach(([name, checkFn]) => {
@@ -4453,7 +4454,232 @@ test("checkFrontendModuleAndTestStackParity passes on clean fixture and catches 
   });
 });
 
-test("node scripts/qa-check.js --hygiene-only runs all 34 parity checks and exits 0", () => {
+test("checkCheckoutModuleAttributionParity passes on clean fixture and catches attribution drift, stale size, and vacuous extraction", () => {
+  const fixtureFiles = [
+    "workers/checkout-internals.js",
+    "workers/routes/stripe-webhook.js",
+    "workers/README.md",
+    "docs/STATE-LAYER.md",
+    "docs/DEVELOPMENT.md"
+  ];
+  const seedCheckoutAttributionFixture = (dir) => {
+    for (const rel of fixtureFiles) copyRel(dir, rel);
+  };
+
+  // Positive: clean fixture passes
+  withTempDir((dir) => {
+    seedCheckoutAttributionFixture(dir);
+    const c = makeCollector();
+    docParity.checkCheckoutModuleAttributionParity(dir, c);
+    assert.strictEqual(c.fails.length, 0, "clean fixture must pass: " + c.fails.join("; "));
+    assert.strictEqual(c.oks.length, 1, "clean fixture must emit 1 ok");
+  });
+
+  // Negative 1 (workers/README.md): stale ~211 KiB size claim
+  withTempDir((dir) => {
+    seedCheckoutAttributionFixture(dir);
+    const file = path.join(dir, "workers/README.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src.replace(
+      "builds it clean (`workers/checkout.js`",
+      "builds it clean (~211 KiB `workers/checkout.js`"
+    );
+    assert.notStrictEqual(mutated, src, "workers/README.md stale-size mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkCheckoutModuleAttributionParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/checkout.js") &&
+          f.includes("211 KiB") &&
+          f.includes("workers/README.md")
+      ),
+      "expected stale ~211 KiB failure: " + c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0, "stale size must not emit ok");
+  });
+
+  // Negative 2 (workers/README.md): STRIPE_TAX_ENABLED, isTaxEnabled/tax-probe, and routeOf() misattributed to checkout.js
+  withTempDir((dir) => {
+    seedCheckoutAttributionFixture(dir);
+    const file = path.join(dir, "workers/README.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src
+      .replace(
+        '"false"` acts as a kill switch; `workers/checkout-internals.js`)',
+        '"false"` acts as a kill switch; `workers/checkout.js`)'
+      )
+      .replace(
+        "| `checkout-internals.js` `isTaxEnabled` | `tax-probe`",
+        "| `checkout.js` `isTaxEnabled` | `tax-probe`"
+      )
+      .replace(
+        "`routeOf()` in `workers/checkout-internals.js`",
+        "`routeOf()` in `workers/checkout.js`"
+      );
+    assert.notStrictEqual(mutated, src, "workers/README.md attribution mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkCheckoutModuleAttributionParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/checkout-internals.js") &&
+          f.includes("STRIPE_TAX_ENABLED") &&
+          f.includes("workers/README.md")
+      ),
+      "expected STRIPE_TAX_ENABLED drift failure: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/checkout-internals.js") &&
+          f.includes("tax-probe") &&
+          f.includes("workers/README.md")
+      ),
+      "expected tax-probe drift failure: " + c.fails.join("; ")
+    );
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/checkout-internals.js") &&
+          f.includes("routeOf") &&
+          f.includes("workers/README.md")
+      ),
+      "expected routeOf drift failure in workers/README.md: " + c.fails.join("; ")
+    );
+  });
+
+  // Negative 3 (docs/STATE-LAYER.md): routeOf() misattributed to workers/checkout.js
+  withTempDir((dir) => {
+    seedCheckoutAttributionFixture(dir);
+    const file = path.join(dir, "docs/STATE-LAYER.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src.replace(
+      "`routeOf()` in `workers/checkout-internals.js`",
+      "`routeOf()` in `workers/checkout.js`"
+    );
+    assert.notStrictEqual(mutated, src, "docs/STATE-LAYER.md mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkCheckoutModuleAttributionParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/checkout-internals.js") &&
+          f.includes("routeOf") &&
+          f.includes("docs/STATE-LAYER.md")
+      ),
+      "expected docs/STATE-LAYER.md routeOf drift failure: " + c.fails.join("; ")
+    );
+  });
+
+  // Negative 4 (docs/DEVELOPMENT.md): all 5 helpers misattributed to workers/checkout.js
+  withTempDir((dir) => {
+    seedCheckoutAttributionFixture(dir);
+    const file = path.join(dir, "docs/DEVELOPMENT.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src
+      .replace(
+        "`resolveFreeShippingThresholdCents(catalog)` in `workers/checkout-internals.js`",
+        "`resolveFreeShippingThresholdCents(catalog)` in `workers/checkout.js`"
+      )
+      .replace(
+        "`pickupLabelFor()` in `workers/routes/stripe-webhook.js`",
+        "`pickupLabelFor()` in `workers/checkout.js`"
+      )
+      .replace(
+        "`applySales()` in `workers/checkout-internals.js`",
+        "`applySales()` in `workers/checkout.js`"
+      )
+      .replace(
+        "`resolveBundlePriceDollars()` in `workers/checkout-internals.js`",
+        "`resolveBundlePriceDollars()` in `workers/checkout.js`"
+      );
+    assert.notStrictEqual(mutated, src, "docs/DEVELOPMENT.md mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkCheckoutModuleAttributionParity(dir, c);
+    for (const [symbol, expectedSource] of [
+      ["resolveFreeShippingThresholdCents", "workers/checkout-internals.js"],
+      ["DEFAULT_FREE_SHIPPING_THRESHOLD_CENTS", "workers/checkout-internals.js"],
+      ["pickupLabelFor", "workers/routes/stripe-webhook.js"],
+      ["applySales", "workers/checkout-internals.js"],
+      ["resolveBundlePriceDollars", "workers/checkout-internals.js"]
+    ]) {
+      assert.ok(
+        c.fails.some(
+          (f) =>
+            f.includes(expectedSource) && f.includes(symbol) && f.includes("docs/DEVELOPMENT.md")
+        ),
+        `expected docs/DEVELOPMENT.md drift failure for ${symbol}: ` + c.fails.join("; ")
+      );
+    }
+  });
+
+  // Negative 5 (omission): real owning module omitted without naming checkout.js
+  withTempDir((dir) => {
+    seedCheckoutAttributionFixture(dir);
+    const file = path.join(dir, "docs/STATE-LAYER.md");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src.replace("`routeOf()` in `workers/checkout-internals.js`", "`routeOf()`");
+    assert.notStrictEqual(mutated, src, "omission mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkCheckoutModuleAttributionParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) =>
+          f.includes("workers/checkout-internals.js") &&
+          f.includes("routeOf") &&
+          f.includes("docs/STATE-LAYER.md")
+      ),
+      "expected omission failure when owning module is removed: " + c.fails.join("; ")
+    );
+  });
+
+  // Vacuous extraction 1: symbol removed from workers/checkout-internals.js
+  withTempDir((dir) => {
+    seedCheckoutAttributionFixture(dir);
+    const file = path.join(dir, "workers/checkout-internals.js");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src.replace("export function routeOf(", "export function renamedRouteOf(");
+    assert.notStrictEqual(mutated, src, "checkout-internals.js vacuous mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkCheckoutModuleAttributionParity(dir, c);
+    assert.ok(
+      c.fails.some((f) => f.includes("workers/checkout-internals.js") && f.includes("routeOf")),
+      "expected vacuous-extraction failure for checkout-internals.js: " + c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0, "vacuous extraction must not emit ok");
+  });
+
+  // Vacuous extraction 2: pickupLabelFor removed from workers/routes/stripe-webhook.js
+  withTempDir((dir) => {
+    seedCheckoutAttributionFixture(dir);
+    const file = path.join(dir, "workers/routes/stripe-webhook.js");
+    const src = fs.readFileSync(file, "utf8");
+    const mutated = src.replace(
+      "export function pickupLabelFor(",
+      "export function renamedPickupLabelFor("
+    );
+    assert.notStrictEqual(mutated, src, "stripe-webhook.js vacuous mutator must apply");
+    fs.writeFileSync(file, mutated, "utf8");
+    const c = makeCollector();
+    docParity.checkCheckoutModuleAttributionParity(dir, c);
+    assert.ok(
+      c.fails.some(
+        (f) => f.includes("workers/routes/stripe-webhook.js") && f.includes("pickupLabelFor")
+      ),
+      "expected vacuous-extraction failure for stripe-webhook.js: " + c.fails.join("; ")
+    );
+    assert.strictEqual(c.oks.length, 0, "vacuous extraction must not emit ok");
+  });
+});
+
+test("node scripts/qa-check.js --hygiene-only runs all 35 parity checks and exits 0", () => {
   const res = spawnSync(process.execPath, [QA_CHECK, "--hygiene-only"], {
     cwd: ROOT,
     encoding: "utf8"
@@ -4495,7 +4721,8 @@ test("node scripts/qa-check.js --hygiene-only runs all 34 parity checks and exit
       res.stdout.includes("Local QA & git hooks parity") &&
       res.stdout.includes("CMS & README docs parity") &&
       res.stdout.includes("Worker & Stripe docs parity") &&
-      res.stdout.includes("Frontend module and test stack parity"),
+      res.stdout.includes("Frontend module and test stack parity") &&
+      res.stdout.includes("Checkout module attribution parity"),
     "expected all parity checks in --hygiene-only output"
   );
 });
