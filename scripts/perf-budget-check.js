@@ -5,9 +5,11 @@
  * @fileoverview Performance, bundle-size, and Worker-bundling budget gate.
  *
  * Enforces explicit ceilings on minified + gzipped frontend JS/CSS payloads
- * (matching scripts/minify-assets.js's transform) and verifies that the
- * Cloudflare Worker entrypoint (`workers/checkout.js`) bundles cleanly with
- * esbuild so syntax or broken-import regressions fail CI before merging.
+ * (matching scripts/minify-assets.js's transform), verifies that all three
+ * Cloudflare Worker entrypoints (`workers/checkout.js`, `site-worker/index.js`,
+ * and `cms-auth/sveltia-auth.js`) bundle cleanly with esbuild within budget,
+ * and enforces `minify = true` across all three `wrangler.toml` configs so
+ * syntax, bloat, or broken-import regressions fail CI before merging.
  */
 
 const fs = require("fs");
@@ -37,6 +39,11 @@ const BUDGETS_GZ_KB = {
 
 const CORE_INITIAL_JS_CSS_GZ_BUDGET_KB = 120;
 const WORKER_BUNDLE_GZ_BUDGET_KB = 175;
+const WORKER_BUDGETS_GZ_KB = {
+  "workers/checkout.js": WORKER_BUNDLE_GZ_BUDGET_KB,
+  "site-worker/index.js": 3,
+  "cms-auth/sveltia-auth.js": 8
+};
 
 /* Loaded by one page, or only on demand: held to a ceiling of their own and
    left out of the core total, which is what EVERY page downloads. */
@@ -130,8 +137,11 @@ async function measureAsset(rel) {
   };
 }
 
-async function verifyWorkerBundlesCleanly() {
-  const entry = path.join(ROOT, "workers/checkout.js");
+async function bundleWorkerEntry(rel, maxGzKb, root = ROOT) {
+  const entry = path.join(root, rel);
+  if (!fs.existsSync(entry)) {
+    throw new Error(`Missing Worker entrypoint: ${rel}`);
+  }
   const res = await esbuild.build({
     entryPoints: [entry],
     bundle: true,
@@ -140,14 +150,20 @@ async function verifyWorkerBundlesCleanly() {
     format: "esm",
     platform: "neutral",
     target: "es2022",
-    mainFields: ["browser", "module", "main"]
+    mainFields: ["browser", "module", "main"],
+    logLevel: "silent"
   });
   const out = res.outputFiles && res.outputFiles[0];
   if (!out || !out.contents || out.contents.length === 0) {
-    throw new Error("workers/checkout.js produced empty bundle");
+    throw new Error(`${rel} produced empty bundle`);
   }
   const gzKb = (await gzipAsync(out.contents, { level: 9 })).length / 1024;
-  return { rawKb: out.contents.length / 1024, gzKb };
+  return { rel, rawKb: out.contents.length / 1024, gzKb, maxGzKb };
+}
+
+async function verifyWorkerBundlesCleanly(root = ROOT, targets = WORKER_BUDGETS_GZ_KB) {
+  const entries = Object.entries(targets);
+  return Promise.all(entries.map(([rel, maxGzKb]) => bundleWorkerEntry(rel, maxGzKb, root)));
 }
 
 function parseWranglerMinifySections(tomlText) {
@@ -171,6 +187,7 @@ function parseWranglerMinifySections(tomlText) {
 
 function verifyWranglerMinification(root = ROOT) {
   const checks = [
+    { rel: "wrangler.toml", requiredSections: ["", "env.staging"] },
     { rel: "workers/wrangler.toml", requiredSections: ["", "env.staging"] },
     { rel: "cms-auth/wrangler.toml", requiredSections: [""] }
   ];
@@ -209,7 +226,7 @@ async function main() {
     Promise.all(coreEntries.map(([rel]) => measureAsset(rel))),
     Promise.all(pageEntries.map(([rel]) => measureAsset(rel))),
     verifyWorkerBundlesCleanly().then(
-      (worker) => ({ ok: true, worker }),
+      (workers) => ({ ok: true, workers }),
       (err) => ({ ok: false, err })
     )
   ]);
@@ -249,16 +266,17 @@ async function main() {
   }
 
   if (workerOutcome.ok) {
-    const worker = workerOutcome.worker;
-    // Cloudflare Workers Free tier limit is 3 MB gzipped (1 MB historically); keep minified bundle under 185 KB gz.
-    const wStatus = worker.gzKb <= WORKER_BUNDLE_GZ_BUDGET_KB ? "PASS" : "FAIL";
-    console.log(
-      `  [${wStatus}] ${"workers/checkout.js bundle".padEnd(28)} raw=${worker.rawKb.toFixed(1)}KB gz=${worker.gzKb.toFixed(1)}KB (limit ${WORKER_BUNDLE_GZ_BUDGET_KB}KB)`
-    );
-    if (worker.gzKb > WORKER_BUNDLE_GZ_BUDGET_KB) {
-      failures.push(
-        `Worker bundle ${worker.gzKb.toFixed(1)}KB gz exceeds ${WORKER_BUNDLE_GZ_BUDGET_KB}KB budget`
+    // Cloudflare Workers Free tier limit is 3 MB gzipped (1 MB historically); keep minified bundles within tight per-Worker ceilings.
+    for (const worker of workerOutcome.workers) {
+      const wStatus = worker.gzKb <= worker.maxGzKb ? "PASS" : "FAIL";
+      console.log(
+        `  [${wStatus}] ${`${worker.rel} bundle`.padEnd(28)} raw=${worker.rawKb.toFixed(1)}KB gz=${worker.gzKb.toFixed(1)}KB (limit ${worker.maxGzKb}KB)`
       );
+      if (worker.gzKb > worker.maxGzKb) {
+        failures.push(
+          `${worker.rel} bundle ${worker.gzKb.toFixed(1)}KB gz exceeds ${worker.maxGzKb}KB budget`
+        );
+      }
     }
   } else {
     const err = workerOutcome.err;
@@ -284,6 +302,7 @@ async function main() {
 module.exports = {
   BUDGETS_GZ_KB,
   WORKER_BUNDLE_GZ_BUDGET_KB,
+  WORKER_BUDGETS_GZ_KB,
   measureAsset,
   verifyWorkerBundlesCleanly,
   verifyWranglerMinification

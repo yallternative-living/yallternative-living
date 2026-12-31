@@ -4455,7 +4455,7 @@ test("checkFrontendModuleAndTestStackParity passes on clean fixture and catches 
         "`assets/js/shop-tools.js` (the quiz and the box builder"
       )
       .replace(
-        "In the integration pool, 14 `*.browser.test.js` suites",
+        "Across `scripts/*.browser.test.js`, 14 `*.browser.test.js` suites",
         "Every other browser suite here drives Puppeteer. 14 `*.browser.test.js` suites"
       );
     assert.notStrictEqual(mutated, src, "AGENTS.md mutator must apply");
@@ -5076,6 +5076,8 @@ test("checkTestAndCiRunnerDocsParity passes on clean fixture and catches doc dri
     [
       "scripts/run-unit-tests.js",
       "scripts/run-integration-tests.js",
+      "scripts/run-cross-browser-tests.js",
+      "scripts/integration-shards.js",
       ".github/workflows/test.yml",
       ".github/workflows/cms-publish.yml",
       "scripts/text-layout-check.js",
@@ -5161,9 +5163,9 @@ test("checkTestAndCiRunnerDocsParity passes on clean fixture and catches doc dri
     const file = path.join(dir, "TEST_INFRA.md");
     const src = fs.readFileSync(file, "utf8");
     const mutated = src
-      .replace("as 5 shards", "as three shards")
-      .replace("--shard=N/5", "--shard=N/3")
-      .replace("across 5 shards", "across 3 shards");
+      .replace("as 8 shards", "as three shards")
+      .replace("--shard=N/8", "--shard=N/3")
+      .replace("across 8 shards", "across 3 shards");
     assert.notStrictEqual(mutated, src, "TEST_INFRA.md shard mutator must apply");
     fs.writeFileSync(file, mutated, "utf8");
     const c = makeCollector();
@@ -5189,8 +5191,8 @@ test("checkTestAndCiRunnerDocsParity passes on clean fixture and catches doc dri
     const file = path.join(dir, "AGENTS.md");
     const src = fs.readFileSync(file, "utf8");
     const mutated = src.replace(
-      "In the integration pool, 14 `*.browser.test.js` suites require `playwright` directly",
-      "In the integration pool, twelve `*.browser.test.js` suites require `playwright` directly"
+      "Across `scripts/*.browser.test.js`, 14 `*.browser.test.js` suites require `playwright` directly",
+      "Across `scripts/*.browser.test.js`, twelve `*.browser.test.js` suites require `playwright` directly"
     );
     assert.notStrictEqual(mutated, src, "AGENTS.md Playwright count mutator must apply");
     fs.writeFileSync(file, mutated, "utf8");
